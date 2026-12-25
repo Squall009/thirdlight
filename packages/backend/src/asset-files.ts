@@ -26,6 +26,7 @@ import { validateUpdateAssetsArgs, type AssetFileEntry, type AssetFilesResult, t
 
 import type { AssetImport } from './asset-import';
 import { convertsGlb, recordedFile, settingsChange, type AssetReimport, type AssetUpdate, type CommandOutcome, type RecordWithFile, type UpdateFailure, type UpdateItem, type UpdateOutcome, type UpdateSettings } from './asset-update';
+import type { RunOp } from './glb-import-settings';
 
 export type { AssetReimport } from './asset-update';
 
@@ -120,6 +121,12 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
     return r;
   };
 
+  /** A command an update needs after its own. */
+  const after = (projectId: string): RunOp => (op, args) => {
+    const r = command(projectId, op, args);
+    return r.ok ? { ok: true, revision: r.result.revision } : r;
+  };
+
   /** Look at assets' files: the ones the folder watch saw change, or these. What must be read to know is read on the import threads. */
   const look = (projectId: string, options: { changedOnly: true } | { assetIds: readonly string[] }): Promise<AssetFilesResult> =>
     service.assetFilesYielding(projectId, {
@@ -167,7 +174,7 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
   async function updateNow(projectId: string, items: readonly UpdateItem[], settings: UpdateSettings = {}): Promise<UpdateOutcome> {
     const update = await updates.prepare(projectId, items, settings);
     const nothing = update.changed.length === 0 && update.moved.length === 0;
-    return updates.apply(projectId, update, () => (nothing ? { ok: false, code: 'no_change', message: 'no asset file changed' } : command(projectId, 'updateAssets', {}))).outcome;
+    return updates.apply(projectId, update, () => (nothing ? { ok: false, code: 'no_change', message: 'no asset file changed' } : command(projectId, 'updateAssets', {})), after(projectId)).outcome;
   }
 
   /**
@@ -279,7 +286,7 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
         const { run: ran, outcome } = updates.apply(projectId, update, () => {
           const result = run();
           return result.ok ? { ok: true as const, result, answer: result } : { ok: false as const, code: result.error.code, message: result.error.message ?? result.error.code, error: result.error, answer: result };
-        });
+        }, after(projectId));
         const there = new Set(files.entries.map((e) => e.assetId));
         for (const assetId of assetIds ?? []) if (!there.has(assetId)) outcome.failed.push({ assetId, file: null, code: 'asset_not_found', message: `no asset "${assetId}" in this project` });
         return { result: ran.answer, report: { ...outcome, unchanged: files.entries.length - items.length } };

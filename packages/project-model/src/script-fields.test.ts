@@ -89,8 +89,9 @@ describe('script access marks', () => {
 // re-pinned when a fog volume's colour and density became writable;
 // re-pinned for the network object and network transform components, read-only additions;
 // re-pinned for the model's optional `lod` (read-only) and an interactor's strength becoming writable;
-// re-pinned when a character's part slots became writable (`parts.slots`, as ctx.parts writes them)).
-const PINNED_V8 = '1f4e7eb85ca19035';
+// re-pinned when a character's part slots became writable (`parts.slots`, as ctx.parts writes them);
+// re-pinned for the model's optional `springs`, a read-only addition).
+const PINNED_V8 = '4558d0c22005cf1d';
 
 /** 64-bit FNV-1a (two 32-bit lanes) of a text (project-model tests use no Node builtins). */
 function fnv(text: string): string {

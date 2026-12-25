@@ -22,11 +22,12 @@
  * another rig is rejected and left as it is.
  */
 import { MESH_LOD_RATIOS_DEFAULT } from '@thirdlight/project-model/limits';
-import { assetNameOfFile, partBonesRefusal, type FolderImportFile, type PreparedImportFile, type WorkspaceService } from '@thirdlight/workspace';
+import { assetNameOfFile, partBonesRefusal, recordFieldsOf, type FolderImportFile, type PreparedImportFile, type WorkspaceService } from '@thirdlight/workspace';
 
 import type { AssetFileCheck } from './asset-files';
 import { factsArgs, type AssetImport } from './asset-import';
 import type { FileProgress } from './file-progress';
+import type { ModelAsks } from './glb-graph-materials';
 import type { ModelExtraction, TextureExtractionReport } from './model-extraction';
 import { EXTRACT_TEXTURES_ON_NEW_IMPORT } from './model-textures';
 import type { Ktx2Mode } from './texture-encode';
@@ -44,6 +45,8 @@ export interface FolderImportReport {
   unsupported: { path: string; reason: string }[];
   /** Supported files an importer refused (why). */
   rejected: { path: string; code: string; message: string }[];
+  /** Settings new models' own files ask for that were not taken, and why (`GlbImportSettings`). */
+  settingsIgnored?: { path: string; settings: string[] }[];
   /** Models converted at import: each model's file, what became of its images, and its generated levels (the "generate LODs" setting). */
   extracted?: { path: string; images: TextureExtractionReport['images']; lods?: TextureExtractionReport['lods'] }[];
 }
@@ -73,6 +76,9 @@ interface ImportSettings {
   readonly lods: readonly number[] | null;
 }
 
+/** What a new model's file asks for. */
+export type FileAsks = ModelAsks & { path: string };
+
 type Imported = Awaited<ReturnType<AssetImport['importFile']>>;
 
 /** How many files are checked against the disk before the backend answers others. */
@@ -90,8 +96,8 @@ function wearable(f: FolderImportFile, r: Imported, rig: KnownRecord): Imported 
 export function createFolderImport(deps: FolderImportDeps) {
   const { service } = deps;
 
-  /** Inspect a folder's new files and hand them to the workspace for the coming `importAssets`. */
-  async function prepare(projectId: string, args: unknown): Promise<{ ok: true; report: FolderImportReport } | { ok: false; code: string; message: string; path?: string }> {
+  /** Inspect a folder's new files and hand them to the workspace for the coming `importAssets`; `asks`: what the new models' files ask for besides their record's fields. */
+  async function prepare(projectId: string, args: unknown): Promise<{ ok: true; report: FolderImportReport; asks?: FileAsks[] } | { ok: false; code: string; message: string; path?: string }> {
     const a = typeof args === 'object' && args !== null && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
     const folder = a['folder'];
     // Malformed args are the command's to refuse (field errors with their paths).
@@ -113,10 +119,11 @@ export function createFolderImport(deps: FolderImportDeps) {
     const job = deps.progress?.(projectId, scan.files.length);
     const imported = await importFiles(projectId, scan.files, settings, rig, report, () => job?.done()).finally(() => job?.end());
     const files = await unchanged(projectId, imported, report);
+    const asks = await takeSettings(projectId, files, report);
     const kept = service.prepareAssetImport(projectId, folder, files);
     if (!kept.ok) return { ok: false, code: kept.error.code, message: kept.error.message ?? kept.error.code };
     report.prepared = files.length;
-    return { ok: true, report };
+    return { ok: true, report, asks };
   }
 
   /**
@@ -194,6 +201,19 @@ export function createFolderImport(deps: FolderImportDeps) {
       else report.rejected.push({ path: f.path, code: 'asset_source_changed', message: `${f.path} changed while the folder was imported; import the folder again` });
     }
     return out;
+  }
+
+  /** Give new models the import settings their own files bring (`GlbImportSettings`). */
+  async function takeSettings(projectId: string, files: readonly PreparedImportFile[], report: FolderImportReport): Promise<FileAsks[]> {
+    const models = files.filter((f) => f.item.kind === 'model' && /\.glb$/i.test(f.path));
+    const read = await Promise.all(models.map((f) => deps.imports.modelAsks(projectId, { path: f.path })));
+    return models.flatMap((f, i): FileAsks[] => {
+      const asks = read[i]!;
+      if (asks === null) return [];
+      f.item = { ...f.item, ...recordFieldsOf(asks.settings) };
+      if (asks.settings.ignored.length > 0) (report.settingsIgnored ??= []).push({ path: f.path, settings: [...asks.settings.ignored] });
+      return [{ path: f.path, ...asks }];
+    });
   }
 
   /**

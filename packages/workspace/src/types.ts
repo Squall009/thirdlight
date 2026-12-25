@@ -511,7 +511,7 @@ export interface WorkspaceService {
   /** Write one uploaded file into a folder of the game folder (never over another file). */
   writeUploadedFile(projectId: string, path: string, bytes: Uint8Array): { ok: true; written: boolean } | { ok: false; error: CommandError };
   /**
-   * The args and revision the `publishAsset` with this request id runs with
+   * The args and revision the `publishAsset` (or `importAssets`) with this request id runs with
    * (the request stays as sent, so a retry is the same request); null
    * forgets them.
    */

@@ -212,7 +212,8 @@ export {
   type RigPalette,
   type RigSkeleton,
 } from './model-parts';
-export { CHARACTER_PART_KEY, CHARACTER_SPHERE_MARGIN, type CharacterPartsCounters } from './character-parts';
+export { CHARACTER_PART_KEY, type CharacterPartsCounters } from './character-parts';
+export { CHARACTER_SPHERE_MARGIN } from './skinned-spheres';
 export { groupBindOf, noteGroupBind, paletteMatricesLimit, SKIN_POOL_KEY, SkinPalettes, type SkinPaletteCounts } from './skin-palettes';
 export { paletteMatrix, SKIN_DRAW_KEY, skinnedFromPool, type SkinDraw, type SkinPaletteNodes } from './skin-draw';
 export { PartWritesSync, partsOnlyChange, type PartWritesLike, type PartWritesTarget } from './part-writes';
@@ -417,6 +418,7 @@ export { hiddenFractions, ORACLE_KINDS, type OracleKind, type OracleShare } from
 export { OCCLUSION_SWITCH_KEY, OCCLUSION_URL_PARAM, occlusionFromUrl, occlusionPyramidFromUrl, type OcclusionDiagnostics, type OcclusionSwitch } from './occlusion';
 export { LATE_COPIES_URL_PARAM, lateCopiesFromUrl, ROW_MERGE_URL_PARAM, rowMergeFromUrl, selectCopyMergedPath, type CopyMergedPath, type LateCopies } from './occlusion-instances-rule';
 export { assertArgInstanceCount, assertArgsWithinCap, COPY_DRAW_STRIDE, CopyDrawTable, NO_COPY_ROW, STATIC_ARGS_STRIDE, type CopyDrawEntry, type CopyDrawWrite, type StaticIndirectArgs } from './copy-draw-table';
+export { SPRINGS_URL_PARAM, SpringBones, parseSprings, type SpringAir, type SpringAmounts, type SpringSet } from './spring-bones';
 export { POSE_SKIP_URL_PARAM, poseSkipFromUrl, PoseSeen, seenBy, SeenBy, type PoseCounts, type PoseViews } from './pose-seen';
 // A page that draws its scene itself (the voxel world page) culls through the same culler.
 export { createOcclusionFrame, type OcclusionFrame, type OcclusionFrameOptions } from './occlusion-frame';

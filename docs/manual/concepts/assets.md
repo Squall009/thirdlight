@@ -53,15 +53,15 @@ UI document, …). Double-click a resource to open its editor.
 
 ## Through the API
 
-[`importAssets`](../reference/ops-detail-a-s.md#op-importAssets) imports a
-folder; [`updateAssets`](../reference/ops-detail-s-w.md#op-updateAssets)
-imports any number of files again; [`publishAsset`](../reference/ops-detail-a-s.md#op-publishAsset) makes
-an uploaded file an asset; [`setAssetOptions`](../reference/ops-detail-s-w.md#op-setAssetOptions)
-changes import settings; [`setLabels`](../reference/ops-detail-s-w.md#op-setLabels)
-and [`setAddress`](../reference/ops-detail-a-s.md#op-setAddress) name things
-for scripts; [`deleteAsset`](../reference/ops-detail-a-s.md#op-deleteAsset)
+[`importAssets`](../reference/ops-detail-a-r.md#op-importAssets) imports a
+folder; [`updateAssets`](../reference/ops-detail-r-w.md#op-updateAssets)
+imports any number of files again; [`publishAsset`](../reference/ops-detail-a-r.md#op-publishAsset) makes
+an uploaded file an asset; [`setAssetOptions`](../reference/ops-detail-r-w.md#op-setAssetOptions)
+changes import settings; [`setLabels`](../reference/ops-detail-r-w.md#op-setLabels)
+and [`setAddress`](../reference/ops-detail-r-w.md#op-setAddress) name things
+for scripts; [`deleteAsset`](../reference/ops-detail-a-r.md#op-deleteAsset)
 deletes a file and its sidecar, and is refused while anything uses it;
-[`deleteResources`](../reference/ops-detail-a-s.md#op-deleteResources) deletes
+[`deleteResources`](../reference/ops-detail-a-r.md#op-deleteResources) deletes
 any number of items and folders, and leaves what is still used.
 Uploads go through MCP's `tl_content_upload`. The asset fields are in
 [assets in the reference](../reference/content-blocks-dialogue-settings.md#content-assets).

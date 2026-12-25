@@ -26,12 +26,12 @@ What the engine offers, generated from its source: the objects, components and c
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
-| [Command op arguments (acknowledgeBehaviorTrust to setAddress)](ops-detail-a-s.md) | 70 sections |
-| [Command op arguments (setAnimator to writeKitTestScene)](ops-detail-s-w.md) | 46 sections |
+| [Command op arguments (acknowledgeBehaviorTrust to revokeBehaviorTrust)](ops-detail-a-r.md) | 68 sections |
+| [Command op arguments (rewriteSplines to writeKitTestScene)](ops-detail-r-w.md) | 48 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to FluidField)](types-a-f.md) | 96 sections |
-| [Types (FluidGroup to PrefabPartRemoval)](types-f-p.md) | 101 sections |
-| [Types (ProbeBake to UiEasing)](types-p-u.md) | 83 sections |
-| [Types (UiEngineAction to WindOctave)](types-u-w.md) | 45 sections |
+| [Types (FluidGroup to PrefabOverrideTargetArgs)](types-f-p.md) | 101 sections |
+| [Types (PrefabPartRemoval to UiDocument)](types-p-u.md) | 83 sections |
+| [Types (UiEasing to WindOctave)](types-u-w.md) | 46 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 14 sections |
 | [Script API types (from `BehaviorAnimatorHandle`)](script-types-behavior-animator-handle.md) | 29 sections |
@@ -65,7 +65,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `play-recording.ts`, `rebind.ts`, `storage.ts` |
 | [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 31 sections |
 | [Limits and defaults: project-model (part 2, from `manifest.ts`)](limits-project-model-2.md) | 27 sections |
-| [Limits and defaults: project-model (part 3, from `sockets.ts`)](limits-project-model-3.md) | 20 sections |
+| [Limits and defaults: project-model (part 3, from `sockets.ts`)](limits-project-model-3.md) | 21 sections |
 | [Limits and defaults: protocol](limits-protocol.md) | `bridge-voxels.ts`, `bridge.ts`, `content.ts`, `delivery.ts`, `diagnostics-bound.ts`, `http.ts`, `job-export.ts`, `m3.ts`, `play-problems.ts`, `play-sections.ts`, `wire-change.ts`, `ws-events.ts` |
 | [Limits and defaults: runtime](limits-runtime.md) | 32 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |

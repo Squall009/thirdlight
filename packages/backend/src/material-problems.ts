@@ -23,7 +23,7 @@
 import { createHash } from 'node:crypto';
 
 import { layerSheetMismatches } from '@thirdlight/project-model/layered-surface';
-import { resolveMaterial } from '@thirdlight/project-model/material-reads';
+import { parametersFilledByInstances, resolveMaterial } from '@thirdlight/project-model/material-reads';
 import { parseFillLayer, textureSlotSetKey, withAssembledSlots, type TextureSlotSet } from '@thirdlight/project-model/texture-slots';
 import type { TrimSheet } from '@thirdlight/project-model/trim-sheet';
 import { materialGraphCanonical, materialGraphProblems, type MaterialFunctionLike } from '@thirdlight/three-adapter';
@@ -50,7 +50,7 @@ export interface MaterialRow {
 }
 
 interface ContentLike {
-  readonly materials?: readonly { materialId: string; name?: string; shader?: string; params?: Readonly<Record<string, unknown>>; instanceOf?: string; graph?: unknown; parameters?: unknown; trim?: TrimSheet; layerSheets?: readonly string[] }[];
+  readonly materials?: readonly { materialId: string; name?: string; shader?: string; params?: Readonly<Record<string, unknown>>; instanceOf?: string; values?: Readonly<Record<string, unknown>>; graph?: unknown; parameters?: unknown; trim?: TrimSheet; layerSheets?: readonly string[] }[];
   readonly graphs?: readonly { graphId: string; kind: string; name?: string; graph: unknown }[];
   readonly assets?: readonly { assetId: string; kind: string }[];
 }
@@ -98,7 +98,7 @@ export function createMaterialProblemChecker(): MaterialProblemChecker {
         sets.push(set);
         return slotArrayId(set);
       });
-      const parameters = drawn!.parameters ?? m.parameters;
+      const parameters = parametersFilledByInstances({ ...m, parameters: drawn!.parameters ?? m.parameters }, content.materials ?? []);
       const textureIds = sets.length === 0 ? textureSet : new Set([...textureSet, ...sets.filter((set) => set.layers.every((id) => textureSet.has(id) || parseFillLayer(id) !== null)).map(slotArrayId)]);
       const def = { graph: drawn!.graph ?? m.graph, ...(parameters !== undefined ? { parameters } : {}) } as Parameters<typeof materialGraphProblems>[0];
       let problems: readonly MaterialProblem[];

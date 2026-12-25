@@ -133,6 +133,7 @@ export interface RecordLike {
   readonly partFor?: string;
   readonly streaming?: boolean;
   readonly lod?: { readonly screenSizes?: readonly number[]; readonly cullSize?: number };
+  readonly capsule?: { readonly radius: number; readonly height: number; readonly offset?: readonly number[] };
   readonly occluder?: string;
 }
 
@@ -216,6 +217,8 @@ export function importSettingsOf(record: RecordLike): Record<string, unknown> {
   if (record.partFor !== undefined) out['partFor'] = record.partFor;
   // A model's own LOD switch points and cull size (absent: the engine's defaults).
   if (record.lod !== undefined) out['lod'] = { ...(record.lod.screenSizes !== undefined ? { screenSizes: [...record.lod.screenSizes] } : {}), ...(record.lod.cullSize !== undefined ? { cullSize: record.lod.cullSize } : {}) };
+  // The collision capsule a player made from the model starts with.
+  if (record.capsule !== undefined) out['capsule'] = { ...record.capsule, ...(record.capsule.offset !== undefined ? { offset: [...record.capsule.offset] } : {}) };
   // What of a model hides what is behind it for occlusion culling (absent: auto).
   if (record.occluder !== undefined) out['occluder'] = record.occluder;
   // An audio file's load settings as the game uses them (the record stores only a changed one).

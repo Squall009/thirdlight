@@ -58,6 +58,7 @@ import { animatedNodes, animationClipsOf } from './model-clips';
 import { createModelFileReader, type ModelFileReader } from './model-file-worker';
 import { SKIN_INDEX_KEY } from './model-parts';
 import { sharedKtx2Loader } from './ktx2';
+import { setRestSpheres } from './skinned-spheres';
 import {
   visualLoadFailure,
   type AssetVersionDescriptor,
@@ -418,13 +419,18 @@ export function createGltfLoaderPort(options: GltfLoaderPortOptions = {}): GlbLo
       }
 
       const animations: readonly AnimationClip[] = packed?.clips ?? gltf.animations;
+      let spheres = false;
       return {
         root: gltf.scene,
         animations,
         ...(packed !== null ? { clipFacts: packed.facts } : {}),
         // SkeletonUtils.clone rebinds skinned meshes to the clone's own bones
         // (Object3D.clone would leave them driven by the original skeleton).
-        createInstance: () => cloneSkinned(gltf.scene),
+        createInstance: () => {
+          if (!spheres) setRestSpheres(gltf.scene);
+          spheres = true;
+          return cloneSkinned(gltf.scene);
+        },
         ...(skins !== undefined ? { skins } : {}),
         dispose: release,
         ownership: {

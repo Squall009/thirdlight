@@ -21,6 +21,8 @@ import type { AssetKind, Refused } from './asset-jobs';
 import type { FileProgress } from './file-progress';
 import type { ExtractionInput, ExtractionPlan, ModelExtraction } from './model-extraction';
 import { modelConversion, type ModelConversion } from './model-textures';
+import { followImages, type GraphBinding } from './glb-graph-materials';
+import type { RunOp } from './glb-import-settings';
 import type { Ktx2Mode } from './texture-encode';
 
 /** One asset imported again. */
@@ -78,8 +80,13 @@ export interface PreparedUpdate {
   readonly moved: readonly { assetId: string; from: string | null; to: string }[];
   /** Texture files written for changed models: taken back when their model stays as it was. */
   readonly written: readonly { path: string; digest: string }[];
+  /** Changed models drawn with materials of their own: their records as they are, and the pictures their files' graph materials draw. */
+  readonly pictured: readonly { record: DrawnRecord; graphs: readonly GraphBinding[] }[];
   readonly outcome: UpdateOutcome;
 }
+
+/** A model's record as far as its materials go. */
+type DrawnRecord = { assetId: string; materials?: Record<string, string>; textures?: Record<string, string> };
 
 export type CommandOutcome = { ok: true; result: MutationSuccess } | { ok: false; code: string; message: string; error?: CommandError };
 
@@ -230,11 +237,20 @@ export function createAssetUpdate(deps: AssetUpdateDeps) {
     // A new texture several models carry is listed with the first of them, which may have failed above: what counts is whether a model that goes in names it.
     const named = new Set(changed.flatMap((c) => Object.values(c.texturePaths ?? {})).map((p) => p.toLowerCase()));
     const added = [...plans.values()].flatMap((p) => p.files).filter((f) => named.has(f.path.toLowerCase()));
-    return { added, changed, moved, written, outcome };
+    // Their graph materials follow the pictures of the new files, once these are in.
+    const assets = captured.ok ? ((captured.read.content as { assets?: DrawnRecord[] } | null)?.assets ?? []) : [];
+    const drawn = new Map(assets.filter((a) => a.materials !== undefined).map((a) => [a.assetId, a]));
+    const pictured = await Promise.all(
+      changed.flatMap((c) => {
+        const record = c.texturePaths === undefined ? undefined : drawn.get(c.assetId);
+        return record === undefined ? [] : [imports.modelAsks(projectId, { path: c.reported.file }, c.reported.newDigest).then((asks) => ({ record, graphs: asks?.graphs ?? [] }))];
+      }),
+    );
+    return { added, changed, moved, written, pictured, outcome };
   }
 
-  /** Run the command (`run`) with what was prepared, and say what became of each asset. */
-  function apply<R extends CommandOutcome>(projectId: string, update: PreparedUpdate, run: () => R): { run: R; outcome: UpdateOutcome } {
+  /** Run the command (`run`) with what was prepared, and say what became of each asset; `after` runs what its models' materials need then. */
+  function apply<R extends CommandOutcome>(projectId: string, update: PreparedUpdate, run: () => R, after: RunOp): { run: R; outcome: UpdateOutcome } {
     const { outcome } = update;
     const kept = service.prepareAssetUpdate(projectId, { added: update.added, changed: update.changed, moved: update.moved.map(({ assetId, to }) => ({ assetId, sourcePath: to })) });
     const r = run();
@@ -257,6 +273,12 @@ export function createAssetUpdate(deps: AssetUpdateDeps) {
       else if (refused !== null && !refusedIds.has(m.assetId)) outcome.failed.push({ assetId: m.assetId, file: m.from, code: refused.code, message: refused.message });
     }
     outcome.extracted = outcome.extracted.filter((x) => !refusedIds.has(x.assetId));
+    const now = new Map(((change?.updated ?? []) as DrawnRecord[]).map((a) => [a.assetId, a]));
+    for (const { record, graphs } of update.pictured) {
+      const textures = now.get(record.assetId)?.textures;
+      const refused = textures === undefined ? null : followImages(service, projectId, record, graphs, textures, after);
+      if (refused !== null) outcome.failed.push({ assetId: record.assetId, file: null, code: refused.code, message: `imported again, but its graph material still draws the old pictures: ${refused.message}` });
+    }
     return { run: r, outcome };
   }
 

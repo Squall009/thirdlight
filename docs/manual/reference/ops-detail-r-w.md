@@ -1,8 +1,35 @@
-# Command op arguments (setAnimator to writeKitTestScene)
+# Command op arguments (rewriteSplines to writeKitTestScene)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Each op's arguments as the validator types them. The full validation rules for a document value are its descriptor's (components and content pages).
+
+<a id="op-rewriteSplines"></a>
+## rewriteSplines
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. Every spline of the scenes that writes into the world written again by today's spline writer, as a changed spline is (one stroke, one undo step on the project's line; hand edits kept by the fit rule). Refused with `no_change` when every spline already holds what the writer writes, or none writes into the world. The project's Problems name the splines it would change when the project opens (`splines_need_rewriting`).
+
+Arguments (`args`):
+
+```ts
+{ world: string }
+```
+
+<a id="op-setAddress"></a>
+## setAddress
+
+Writes: [`content.loadable`](content-blocks-dialogue-settings.md#content-loadable), [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
+
+Arguments (`args`):
+
+```ts
+/** `setAddress` args: one item's address (null: none). */
+interface SetAddressArgs {
+  kind: string;
+  id: string;
+  address: string | null;
+}
+```
 
 <a id="op-setAnimator"></a>
 ## setAnimator
@@ -44,6 +71,8 @@ interface SetAssetOptionsArgs {
   streaming?: boolean | null;
   /** Model only: its LOD group settings — switch points and cull size (null = the defaults). */
   lod?: ModelLodSettings | null;
+  /** The collision capsule a player made from the model starts with (null: none). */
+  capsule?: ModelCapsule | null;
   /** Model only: what of it counts as an occluder — auto (its `_OCC` nodes, else its opaque surfaces; stored as absence), occ or none. */
   occluder?: ModelOccluderMode;
   /** Model only: the voxel materials its stamped cells carry, its solid and its cover cells' (null = none chosen: its next stamp makes them). */

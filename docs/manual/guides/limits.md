@@ -80,7 +80,7 @@ The editor shows the same message under **Problems**.
 **Editor:** **File → Project Settings…**: **Quality → Rendering → Texture
 budget**.
 
-**API:** [`setSettings`](../reference/ops-detail-s-w.md#op-setSettings)
+**API:** [`setSettings`](../reference/ops-detail-r-w.md#op-setSettings)
 `{"settings": {"texture_budget_mb": 768}}`
 (see
 [the settings](../reference/content-blocks-dialogue-settings.md#content-settings)).

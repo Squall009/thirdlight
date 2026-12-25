@@ -9,6 +9,7 @@ import {
   AUDIO_LOAD_TYPES,
   isValidSourcePath,
   MODEL_OCCLUDER_MODES,
+  modelCapsuleProblems,
   modelLodProblems,
   canonicalVoxelStamp,
   validateVoxelStampField,
@@ -433,19 +434,25 @@ export function validateSetAssetOptionsArgs(args: Record<string, unknown>):
   | { ok: true; args: SetAssetOptionsArgs }
   | { ok: false; error: CommandError } {
   for (const key of Object.keys(args)) {
-    if (key !== 'assetId' && key !== 'vertexColors' && key !== 'materials' && key !== 'clipsFor' && key !== 'partFor' && key !== 'sourcePath' && key !== 'loadType' && key !== 'preload' && key !== 'streaming' && key !== 'lod' && key !== 'occluder' && key !== 'voxelStamp') {
-      return { ok: false, error: fieldUnexpected(`/args/${pointerSegment(key)}`, key, 'assetId, vertexColors, materials, clipsFor, partFor, sourcePath, loadType, preload, streaming, lod, occluder, voxelStamp') };
+    if (key !== 'assetId' && key !== 'vertexColors' && key !== 'materials' && key !== 'clipsFor' && key !== 'partFor' && key !== 'sourcePath' && key !== 'loadType' && key !== 'preload' && key !== 'streaming' && key !== 'lod' && key !== 'capsule' && key !== 'occluder' && key !== 'voxelStamp') {
+      return { ok: false, error: fieldUnexpected(`/args/${pointerSegment(key)}`, key, 'assetId, vertexColors, materials, clipsFor, partFor, sourcePath, loadType, preload, streaming, lod, capsule, occluder, voxelStamp') };
     }
   }
   if (args['assetId'] === undefined) return { ok: false, error: fieldMissing('/args/assetId', 'assetId') };
   if (typeof args['assetId'] !== 'string') return { ok: false, error: fieldType('/args/assetId', args['assetId'], 'string (asset ID)') };
-  if (args['vertexColors'] === undefined && args['materials'] === undefined && args['clipsFor'] === undefined && args['partFor'] === undefined && args['sourcePath'] === undefined && args['loadType'] === undefined && args['preload'] === undefined && args['streaming'] === undefined && args['lod'] === undefined && args['occluder'] === undefined && args['voxelStamp'] === undefined) {
-    return { ok: false, error: fieldMissing('/args/vertexColors', 'vertexColors, materials, clipsFor, partFor, sourcePath, loadType, preload, streaming, lod, occluder or voxelStamp') };
+  if (args['vertexColors'] === undefined && args['materials'] === undefined && args['clipsFor'] === undefined && args['partFor'] === undefined && args['sourcePath'] === undefined && args['loadType'] === undefined && args['preload'] === undefined && args['streaming'] === undefined && args['lod'] === undefined && args['capsule'] === undefined && args['occluder'] === undefined && args['voxelStamp'] === undefined) {
+    return { ok: false, error: fieldMissing('/args/vertexColors', 'vertexColors, materials, clipsFor, partFor, sourcePath, loadType, preload, streaming, lod, capsule, occluder or voxelStamp') };
   }
   // A model's LOD group settings (null: the defaults).
   const lod = args['lod'];
   if (lod !== undefined && lod !== null) {
     const problem = modelLodProblems(lod, '/args/lod')[0];
+    if (problem !== undefined) return { ok: false, error: { ...(problem as unknown as CommandError), cls: 'validation' } };
+  }
+  // The capsule a player made from the model starts with (null: none).
+  const capsule = args['capsule'];
+  if (capsule !== undefined && capsule !== null) {
+    const problem = modelCapsuleProblems(capsule, '/args/capsule')[0];
     if (problem !== undefined) return { ok: false, error: { ...(problem as unknown as CommandError), cls: 'validation' } };
   }
   // What of a model counts as an occluder (auto, the default, is stored as absence).
@@ -511,6 +518,7 @@ export function validateSetAssetOptionsArgs(args: Record<string, unknown>):
       ...(preload !== undefined ? { preload } : {}),
       ...(streaming !== undefined ? { streaming: streaming as boolean | null } : {}),
       ...(lod !== undefined ? { lod: lod as SetAssetOptionsArgs['lod'] } : {}),
+      ...(capsule !== undefined ? { capsule: capsule as SetAssetOptionsArgs['capsule'] } : {}),
       ...(occluder !== undefined ? { occluder: occluder as ModelOccluderMode } : {}),
       ...(voxelStamp !== undefined ? { voxelStamp: voxelStamp === null ? null : canonicalVoxelStamp(voxelStamp)! } : {}),
     },

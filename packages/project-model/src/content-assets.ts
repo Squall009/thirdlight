@@ -35,6 +35,7 @@ export const isStoredVertexColors = (v: unknown): v is StoredVertexColors => v =
 import { AUDIO_PIPELINE_NAME, AUDIO_PIPELINE_VERSION, canonicalAudioMetrics, validateAudioLoadFields, validateAudioMetrics, validateAudioRecipe, type AudioMetrics } from './audio-assets';
 import { validateTextureStreamingField } from './texture-streaming';
 import { LOD_SCREEN_SIZES_MAX, canonicalModelLod, validateModelLodField } from './model-lod';
+import { canonicalModelCapsule, validateModelCapsuleField } from './model-capsule';
 import { validateModelOccluderField } from './model-occluders';
 import { canonicalVoxelStamp, validateVoxelStampField } from './model-stamp';
 import { canonicalSkinJoints, validateSkinJoints } from './parts';
@@ -85,7 +86,7 @@ const METRIC_ORDER: Exclude<keyof AssetMetrics, 'bounds'>[] = [
 
 /** A header-only recipe (font, texture) has no `extensions` key. */
 const AUDIO_RECIPE_FIELDS = new Set(['profile', 'recipeVersion', 'toolchain']);
-const KNOWN_ASSET_FIELDS = new Set(['assetId', 'kind', 'displayName', 'currentVersion', 'versions', 'vertexColors', 'materials', 'extractTextures', 'textures', 'clipsFor', 'partFor', 'labels', 'address', 'loadType', 'preload', 'streaming', 'lod', 'occluder', 'voxelStamp']);
+const KNOWN_ASSET_FIELDS = new Set(['assetId', 'kind', 'displayName', 'currentVersion', 'versions', 'vertexColors', 'materials', 'extractTextures', 'textures', 'clipsFor', 'partFor', 'labels', 'address', 'loadType', 'preload', 'streaming', 'lod', 'capsule', 'occluder', 'voxelStamp']);
 const KNOWN_VERSION_FIELDS = new Set([
   'version',
   'sourceDigest',
@@ -593,6 +594,7 @@ export function validateAsset(a: unknown, path: string, errors: ModelErrorV2[], 
   validateAudioLoadFields(a, path, errors, v3 && kind === 'audio');
   validateTextureStreamingField(a, path, errors, v3 && kind === 'texture');
   validateModelLodField(a, path, errors, v3 && kind === 'model');
+  validateModelCapsuleField(a, path, errors, v3 && kind === 'model');
   validateModelOccluderField(a, path, errors, v3 && kind === 'model');
   validateVoxelStampField(a, path, errors, kind === 'model');
   const labels = a['labels'];
@@ -735,6 +737,7 @@ export function canonicalAssetV3(a: AssetRecordV3): AssetRecordV3 {
     ...(a.preload === false ? { preload: false as const } : {}),
     ...(typeof a.streaming === 'boolean' ? { streaming: a.streaming } : {}),
     ...(canonicalModelLod(a.lod) !== undefined ? { lod: canonicalModelLod(a.lod)! } : {}),
+    ...(a.capsule !== undefined ? { capsule: canonicalModelCapsule(a.capsule) } : {}),
     ...(a.occluder === 'occ' || a.occluder === 'none' ? { occluder: a.occluder } : {}),
     ...(canonicalVoxelStamp(a.voxelStamp) !== undefined ? { voxelStamp: canonicalVoxelStamp(a.voxelStamp)! } : {}),
     ...(a.labels !== undefined ? { labels: [...a.labels] } : {}),

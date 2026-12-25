@@ -1,8 +1,21 @@
-# Types (ProbeBake to UiEasing)
+# Types (PrefabPartRemoval to UiDocument)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-prefab-part-removal"></a>
+### PrefabPartRemoval
+
+Declared in `packages/project-model/src/prefab-links.ts`.
+
+```ts
+/** A removed part, with every part under it. Never the root. */
+interface PrefabPartRemoval {
+  part: string;
+  remove: true;
+}
+```
 
 <a id="type-probe-bake"></a>
 ### ProbeBake
@@ -177,6 +190,12 @@ interface PublishAssetArgs {
   importedAt: string;
   /** Model only: the joint names of each skin of the file (absent: not skinned, or not read). */
   skin?: ModelSkinJoints[];
+  /** Model create only: the new record's LOD group settings (`setAssetOptions` `lod`), as the backend reads them from the file. */
+  lod?: ModelLodSettings;
+  /** Model create only: the new record's capsule (`setAssetOptions` `capsule`), likewise. */
+  capsule?: ModelCapsule;
+  /** Model create only: the new record's material mapping (`setAssetOptions` `materials`), as the backend reads it from the file. */
+  materials?: Record<string, string>;
   /** Atomic version-local role mapping. */
   animation?: PublishAssetAnimation;
   /**
@@ -645,6 +664,8 @@ interface SetAssetOptionsArgs {
   streaming?: boolean | null;
   /** Model only: its LOD group settings — switch points and cull size (null = the defaults). */
   lod?: ModelLodSettings | null;
+  /** The collision capsule a player made from the model starts with (null: none). */
+  capsule?: ModelCapsule | null;
   /** Model only: what of it counts as an occluder — auto (its `_OCC` nodes, else its opaque surfaces; stored as absence), occ or none. */
   occluder?: ModelOccluderMode;
   /** Model only: the voxel materials its stamped cells carry, its solid and its cover cells' (null = none chosen: its next stamp makes them). */
@@ -1498,13 +1519,4 @@ interface UiDocument {
   preloadImages?: string[];
   root: UiWidget;
 }
-```
-
-<a id="type-ui-easing"></a>
-### UiEasing
-
-Declared in `packages/project-model/src/ui-documents.ts`.
-
-```ts
-type UiEasing = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'back';
 ```

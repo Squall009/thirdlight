@@ -14,9 +14,10 @@ import { taskLimiter } from '@thirdlight/shared';
 import { importKeyOfConverted, type HashedFile, type ImportPlace, type WorkspaceService } from '@thirdlight/workspace';
 import { readGameFolderFile } from '@thirdlight/workspace/import-files';
 
-import type { AssetJobInput, AssetJobName, AssetJobResult, AssetKind, Facts, Refused } from './asset-jobs';
+import type { AssetJobInput, AssetJobName, AssetJobResult, AssetKind, Facts, ModelSource, Refused } from './asset-jobs';
 import type { AssetWorkers } from './asset-workers';
 import type { FbxConverter } from './fbx';
+import type { ModelAsks } from './glb-graph-materials';
 import { sourceFormat } from './image-decode';
 import { KTX2_ENCODER, type Ktx2Mode, type TextureEncoder } from './texture-encode';
 
@@ -140,7 +141,13 @@ export function createAssetImport(deps: AssetImportDeps) {
     return converted.ok ? { ok: true, args: { convertedFrom: converted.convertedFrom, ...factsArgs(converted.facts) }, facts: converted.facts } : converted;
   }
 
-  return { run, encodes: encoder !== undefined, encodePicture, convertFbx, importFile };
+  /** The import settings a model's file brings (null: none, no readable GLB, or no longer the bytes `digest` names). */
+  async function modelAsks(projectId: string, source: ModelSource, digest?: string): Promise<ModelAsks | null> {
+    const r = await run(projectId, 'readAsks', { source });
+    return r.ok && (digest === undefined || r.digest === digest) ? r.asks : null;
+  }
+
+  return { run, modelAsks, encodes: encoder !== undefined, encodePicture, convertFbx, importFile };
 }
 
 export type AssetImport = ReturnType<typeof createAssetImport>;
