@@ -39,9 +39,10 @@
  *   moved or turned (its cameras were placed anew) or the static casters
  *   changed anywhere (their revision); else those that hold a static change
  *   reported where it happened (a voxel chunk meshed again, a static object
- *   listed) or something that moved (the frame's movers), and those a mover
- *   was drawn in and has left. A tile drawn before the pipeline of one of its
- *   casters was there is drawn again once it is (`left-out-draws.ts`).
+ *   listed) or something that came, left, was shown or moved (the frame's
+ *   movers), and those a posed one was drawn in and has left. A tile drawn
+ *   before the pipeline of one of its casters was there is drawn again once
+ *   it is (`left-out-draws.ts`).
  * - **A light that waits for its turn after it moved** is sampled from where
  *   its tiles were drawn (its record keeps that place): depth drawn from one
  *   place and compared from another shades whole walls for a frame. A spot
@@ -544,7 +545,7 @@ export class AdapterShadowAtlas {
 
   /** What changed in each light's views since the last frame, into its request. */
   private noteChanges(lights: readonly AtlasLight[]): void {
-    const { moved, still } = this.d.movers(this.near);
+    const { changed, moved, still } = this.d.movers(this.near);
     const revision = this.d.staticRevision();
     const statics = this.d.staticChanges?.() ?? null;
     for (const a of lights) {
@@ -558,7 +559,7 @@ export class AdapterShadowAtlas {
       const all = (1 << faces.length) - 1;
       const movers = viewsHolding(k, faces, moved);
       r.moving = movers | viewsHolding(k, faces, still);
-      r.dirty = movers | lateViews(k, faces);
+      r.dirty = movers | viewsHolding(k, faces, changed) | lateViews(k, faces);
       if (k.revision !== revision || statics?.all === true) r.dirty = all;
       else if (statics !== null) r.dirty |= viewsHolding(k, faces, statics.spheres);
       k.revision = revision;

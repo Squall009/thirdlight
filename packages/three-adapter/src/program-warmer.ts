@@ -314,6 +314,8 @@ export interface WarmDraw {
   readonly kind?: WarmKind;
   /** Compiled in the background while frames present (its `hold` keeps it from being drawn meanwhile). */
   readonly background?: boolean;
+  /** What its `hold` keeps from the frames, in them again once it is released (absent: nothing). */
+  readonly keeps?: readonly THREE.Object3D[];
   /**
    * The objects to compile, asked after `wanted` answered true: compiled with these alone (shown for the compile
    * whatever their own `visible` says), in groups. Absent: the whole scene is precompiled with it held.
@@ -369,6 +371,7 @@ export function hiddenWarmDraw(hide: readonly THREE.Object3D[], reps: readonly T
   return {
     kind: o.kind ?? 'rebuild',
     background: true,
+    keeps: hide,
     wanted: () => {
       if (typeof reps === 'function') held = reps();
       return held.length > 0;
@@ -446,6 +449,8 @@ export interface ProgramWarmerDeps {
   wantBackground?(groups: readonly (readonly THREE.Object3D[])[], done?: (ok?: boolean) => void, first?: boolean): void;
   /** Whether frames present and go on without what is being built (absent: the picture may wait for it). */
   goesOn?(): boolean;
+  /** These are in the frames again, which a held draw kept from them until now ({@link WarmDraw.keeps}). */
+  shown?(objects: readonly THREE.Object3D[]): void;
   /**
    * Ask for these objects' shadow programs, one group a frame; `presents`: those frames present
    * (absent: shadow programs are built at their first draw).
@@ -835,6 +840,7 @@ export class ProgramWarmer {
   private release(d: WarmDraw): void {
     if (!d.alive()) return;
     d.release();
+    if (d.keeps !== undefined && d.keeps.length > 0) this.deps.shown?.(d.keeps);
     this.warmed += 1;
     const t0 = this.since.get(d);
     if (t0 === undefined) return;

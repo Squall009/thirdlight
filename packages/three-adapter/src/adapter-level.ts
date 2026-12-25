@@ -100,6 +100,7 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
   };
   const place = (root: THREE.Object3D, shown: boolean): void => (shown ? graph.listStatic(root) : graph.unlistStatic(root));
   const changed = (): void => opts.onChange?.();
+  const movers = new SceneMovers();
   const warmer = new ProgramWarmer({
     idle: () => d.precompile().idle(),
     generation: () => d.precompile().generation(),
@@ -107,6 +108,8 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
     want: () => d.precompile().want(),
     wantGroups: (g) => d.precompile().wantGroups(g),
     wantBackground: (g, done, first) => d.precompile().wantBackground(g, done, first),
+    // The lamps are told in the next frame: a host drawing on demand is asked for it.
+    shown: (objects) => (movers.shown(objects), changed()),
     ...(warmSetShadowsFromUrl(pageSearch()) ? {
       // The device's part of a group ends between frames: a host drawing on demand is asked for the one that shows its draws.
       wantShadows: (g: readonly (readonly THREE.Object3D[])[], presents: boolean, done?: (ok?: boolean) => void) => d.precompile().wantShadows(g, presents, (ok) => (done?.(ok), changed())),
@@ -146,7 +149,6 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
     ...(materialLibrary !== null ? { water: () => materialLibrary.fluid.meshWater() } : {}),
   });
   // They hear what enters and leaves the scene and what moved from the render graph (none walks the scene).
-  const movers = new SceneMovers();
   graph.setMembership(bothMemberships(movers, bothMemberships(batcher, d.viewCull)));
   // Clipped decals: cut from the surfaces the graph holds, on workers of their own (the page clips without them).
   const clipWorkers = new DecalClipWorkers(opts.meshWorkerUrl !== undefined ? () => createBrowserMeshWorker(opts.meshWorkerUrl!, 'thirdlight-decals') : undefined);

@@ -37,7 +37,7 @@ export function createStageClusters(scene: THREE.Scene): StageClusters {
     sceneNames: () => ['preview'],
     canvas: null,
     shadingChanged: () => undefined,
-    movers: () => ({ moved: [], still: [] }),
+    movers: () => ({ changed: [], moved: [], still: [] }),
     staticRevision: () => 0,
     drawAgain: () => undefined,
   });

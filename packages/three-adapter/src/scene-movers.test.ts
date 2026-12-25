@@ -1,13 +1,13 @@
 /**
  * What the lamps are told of movers: a figure that stands and breathes is there but has not moved, one that steps or
- * turns has, a slow move counts once it adds up to something a shadow can show, and what comes, goes or casts from now
- * on counts once.
+ * turns has, a slow move counts once it adds up to something a shadow can show, what the graph moves counts where it
+ * was and where it is, and what comes, goes, is shown or casts from now on counts once.
  */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
 import { SceneMovers } from './scene-movers';
-import { MOVING_CASTER_KEY, STATIC_CASTER_KEY } from './shadow-casters';
+import { MOVING_CASTER_KEY, reportsOwnCasts, STATIC_CASTER_KEY } from './shadow-casters';
 
 /** The lamps asked about: one at the origin reaching 10 m. */
 const LAMP = [0, 0, 0, 10];
@@ -48,12 +48,19 @@ function figure(x: number, scale = 1) {
   return { skin, pose };
 }
 
-/** The spheres of a frame as [moved, still] (x of each), after the frame's update. */
+const xs = (s: ArrayLike<number>): number[] => Array.from({ length: s.length / 4 }, (_, i) => Math.round(s[i * 4]! * 1000) / 1000);
+
+/** The spheres of what is posed in a frame as [moved, still] (x of each), after the frame's update. */
 function frame(m: SceneMovers, lamps: readonly number[] = LAMP): [number[], number[]] {
   m.update();
   const { moved, still } = m.movers(lamps);
-  const xs = (s: ArrayLike<number>): number[] => Array.from({ length: s.length / 4 }, (_, i) => Math.round(s[i * 4]! * 1000) / 1000);
   return [xs(moved), xs(still)];
+}
+
+/** The spheres of what changed in a frame (x of each), after the frame's update. */
+function changes(m: SceneMovers): number[] {
+  m.update();
+  return xs(m.movers(LAMP).changed);
 }
 
 describe('what moves near the lamps', () => {
@@ -122,28 +129,50 @@ describe('what moves near the lamps', () => {
     expect(frame(m, [])).toEqual([[], []]);
   });
 
-  it('a part of an animated hierarchy has moved when it did, however far its hinge is; one the graph places has when the graph says so', () => {
+  it('a part of an animated hierarchy has moved when it did, however far its hinge is', () => {
     const m = new SceneMovers();
     const door = box(3);
     door.userData[MOVING_CASTER_KEY] = true;
     // Its far edge is 2 m from the hinge it turns on.
     door.geometry.translate(1.5, 0, 0);
-    const crate = box(-3);
-    for (const o of [door, crate]) m.listed(o);
+    m.listed(door);
     frame(m);
-    const xs = (): number[] => {
+    const next = (): number[] => {
       m.moved(door);
       return frame(m)[0];
     };
-    expect(xs()).toEqual([]);
+    expect(next()).toEqual([]);
     door.matrixWorld.makeRotationY(0.001).setPosition(3, 0, 0);
-    expect(xs()).toEqual([]);
+    expect(next()).toEqual([]);
     door.matrixWorld.makeRotationY(0.004).setPosition(3, 0, 0);
-    expect(xs().length).toBe(1);
-    expect(xs()).toEqual([]);
+    expect(next().length).toBe(1);
+    expect(next()).toEqual([]);
+    expect(changes(m)).toEqual([]);
+  });
+
+  it('what the graph places has moved when the graph says so, from where it was when that was last told, a step or a leap', () => {
+    const m = new SceneMovers();
+    const crate = box(-3);
+    m.listed(crate);
+    expect(changes(m)).toEqual([-3]);
     at(crate, -2.9);
     m.moved(crate);
-    expect(xs()).toEqual([-2.9]);
+    expect(changes(m)).toEqual([-2.9, -3]);
+    expect(changes(m)).toEqual([]);
+    at(crate, 8);
+    m.moved(crate);
+    expect(changes(m)).toEqual([8, -2.9]);
+    // It turns where it stands.
+    m.moved(crate);
+    expect(changes(m)).toEqual([8]);
+    // It is moved and taken out in one frame; when it comes back it is new there.
+    at(crate, 40);
+    m.unlisted(crate);
+    expect(changes(m)).toEqual([40, 8]);
+    at(crate, 1);
+    m.listed(crate);
+    expect(changes(m)).toEqual([1]);
+    expect(frame(m)).toEqual([[], []]);
   });
 
   it('what comes into the scene, leaves it or casts from now on counts once; what casts nothing never, and a static caster is the static shadows\' to tell', () => {
@@ -153,22 +182,47 @@ describe('what moves near the lamps', () => {
     const wall = box(3);
     wall.userData[STATIC_CASTER_KEY] = true;
     for (const o of [crate, ghost, wall]) m.listed(o);
-    expect(frame(m)).toEqual([[1], []]);
-    expect(frame(m)).toEqual([[], []]);
+    expect(changes(m)).toEqual([1]);
+    expect(changes(m)).toEqual([]);
     for (const o of [ghost, wall]) m.moved(o);
-    expect(frame(m)).toEqual([[], []]);
+    expect(changes(m)).toEqual([]);
     // Its model's shadow flags came after its meshes were listed.
     const root = new THREE.Group();
     root.add(ghost, box(9));
     ghost.castShadow = true;
     m.castsNow(root);
-    expect(frame(m)).toEqual([[2], []]);
+    expect(changes(m)).toEqual([2]);
     m.unlisted(crate);
     m.dropped(crate);
-    expect(frame(m)).toEqual([[1], []]);
+    expect(changes(m)).toEqual([1]);
     m.moved(crate);
     // Copies of an instance set written in place are told as they are.
     m.noteMoved([7, 0, 0, 1]);
-    expect(frame(m)).toEqual([[7], []]);
+    expect(changes(m)).toEqual([7]);
+    expect(frame(m)).toEqual([[], []]);
+  });
+
+  it('what is shown after it was kept from the frames counts once, though nothing of it moved: whatever casts below it, a static caster and a figure that stands too', () => {
+    const m = new SceneMovers();
+    const { skin } = figure(2);
+    const [crate, wall, ghost, unlisted, posts] = [box(1), box(3), box(4, false), box(5), box(500)];
+    wall.userData[STATIC_CASTER_KEY] = true;
+    for (const o of [skin, crate, wall, ghost]) m.listed(o);
+    // Many copies in one draw: it says where they are.
+    reportsOwnCasts(posts, (out) => out.set(new THREE.Vector3(6, 0, 0), 2));
+    frame(m);
+    frame(m);
+    const [root, rest] = [new THREE.Group(), new THREE.LOD()];
+    root.add(crate, new THREE.Group().add(wall, ghost));
+    rest.addLevel(unlisted, 0);
+    m.shown([root, skin, rest, posts]);
+    expect(changes(m).sort()).toEqual([1, 2, 3, 5, 6]);
+    expect(changes(m)).toEqual([]);
+    // One that does not say: it can be anywhere.
+    const batch = new THREE.InstancedMesh(crate.geometry, crate.material, 1);
+    batch.castShadow = true;
+    m.shown([batch]);
+    m.update();
+    expect(Array.from(m.movers(LAMP).changed)).toEqual([0, 0, 0, Infinity]);
   });
 });

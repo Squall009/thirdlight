@@ -27,8 +27,9 @@ the shading reads the bounce points from, made and sent in one frame after each 
 world (D1927), and a wall a bake saved between two bounce points, at times not sent (D1931). In zones with baked light:
 all of it copied and sent again at low whenever a zone came or went (D1928), lamps lit live going out for some frames
 at medium and high (D1934), a zone's bake read on the page (D1936), and its light given to all static models in one
-or two frames at medium and high (D1929). Faults that came with the fix of cause 1 and
-are gone: props that had just joined vanished for a frame (D1926), or for some where two waited for one program
+or two frames at medium and high (D1929). In the lamps' shadows: boxes, copies and figures shown a moment late had none
+(D1939), and an object set down elsewhere at once left its own behind (D1940). Faults that came with the fix of cause 1
+and are gone: props that had just joined vanished for a frame (D1926), or for some where two waited for one program
 (D1932); at low the first zone's props lost their baked light when another zone came or went (D1933); frames refused
 where the live light's textures are made anew (D1935). One that came with the fix of cause 2 and is gone: a look with
 other picture effects coming in up to half a minute late where the driver needs over three seconds for a program
