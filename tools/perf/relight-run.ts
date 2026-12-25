@@ -9,12 +9,15 @@
  * - `village`: the village perf class's block ground and its 650 static
  *   props (their distance-field files made here from the class's own model
  *   files), its sun stepped by 1° a round.
+ * - `props`: the same props, a fifth of them there at first; a round brings
+ *   the rest, moves some and takes some away (what a zone coming in and a
+ *   script moving static objects ask of the page and the GPU).
  *
  * The page (relight-page.ts) runs the product's host and light pass; every
  * update is timestamped and the GPU's clock sampled (ms × clock ÷ max clock
  * is the time at full clock). The GPU resolve is held to its CPU twin.
  *
- *   --scenes a,b   door, village (default both)
+ *   --scenes a,b   door, village, props (default the first two)
  *   --rounds N     changes per scene (default 3)
  *   --budget MS    the frame's GPU budget (default the medium tier's)
  *   --no-models    the village without its props (its block ground alone)
@@ -68,7 +71,7 @@ function doorInput(rounds: number, budgetMs: number, loadMs: number): RelightInp
   };
 }
 
-function villageInput(rounds: number, budgetMs: number, loadMs: number): RelightInput {
+function villageInput(event: 'sun' | 'props', rounds: number, budgetMs: number, loadMs: number): RelightInput {
   const plan = villagePlan();
   const files: Record<string, string> = {};
   for (const p of plan.props) {
@@ -109,7 +112,7 @@ function villageInput(rounds: number, budgetMs: number, loadMs: number): Relight
     files,
     eye: plan.camera.position,
     lights: [sunLight([0.55, -0.45, -0.7], hexColour('#ffd9a8', 2))],
-    event: 'sun',
+    event,
     rounds,
     budgetMs,
     cacheMiB: DEFAULT_SURFACE_CACHE_MIB,
@@ -174,7 +177,7 @@ export async function runRelightCli(argv: readonly string[]): Promise<void> {
     });
     await p.goto(`${site.url}/index.html`);
     for (const name of scenes) {
-      const input = name === 'door' ? doorInput(rounds, budgetMs, loadMs) : villageInput(rounds, budgetMs, loadMs);
+      const input = name === 'door' ? doorInput(rounds, budgetMs, loadMs) : villageInput(name === 'props' ? 'props' : 'sun', rounds, budgetMs, loadMs);
       if (argv.includes('--no-models')) input.models = [];
       const clock = gpuClockSampler();
       const got = (await p.evaluate((i) => (window as unknown as { __tlRelight: { run(i: unknown): Promise<Record<string, unknown>> } }).__tlRelight.run(i), input)) as Record<string, unknown>;

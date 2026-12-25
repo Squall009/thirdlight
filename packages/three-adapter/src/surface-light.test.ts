@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { CacheLight } from './surface-changes';
+import { sunLight, type CacheLight } from './surface-changes';
 import { lightFrameCpu } from './surface-light-cpu';
 import { AREA_RAYS, lightFrameOf, packLightFrame, sliceRays, splitLightFrame, type LightPassFrame } from './surface-light-frame';
 import { SHADOW_TRACE } from './surface-light-pass';
@@ -28,12 +28,12 @@ function light(over: Partial<CacheLight> & Pick<CacheLight, 'kind'>): CacheLight
   return { id: 'l', on: true, position: [0, 3, 0], direction: [0, -1, 0], color: [10, 10, 10], range: 0, cone: 0, penumbra: 0, ...over };
 }
 
-/** The mean irradiance (red) a texel at `p` facing `n` gets over `COPIES` texels. */
+/** The mean irradiance (red) a texel at `p` facing `n` gets over `COPIES` texels (a sun: one no material draws, whose light a texel holds whole). */
 function meanAt(p: V3, n: V3, l: CacheLight, scene: PackedTraceScene = EMPTY): number {
   const points = new Float32Array(COPIES * 6);
   for (let i = 0; i < COPIES; i += 1) points.set([...p, ...n], i * 6);
   const sun = l.kind === 'directional';
-  const frame: LightPassFrame = { points, slices: [{ texels: COPIES, lights: sun ? [] : [0], suns: sun ? 1 : 0, level: 0 }], lights: sun ? [] : [l], suns: sun ? [l] : [] };
+  const frame: LightPassFrame = { points, slices: [{ texels: COPIES, lights: sun ? [] : [0], suns: sun ? 1 : 0, level: 0 }], lights: sun ? [] : [l], suns: sun ? [l] : [], drawnSuns: new Set() };
   const e = lightFrameCpu(frame, scene, 7, SHADOW_TRACE);
   let s = 0;
   for (let i = 0; i < COPIES; i += 1) s += e[i * 3]!;
@@ -76,16 +76,32 @@ describe('surface cache: direct light per light kind', () => {
     const roof = packTraceScene({ blocks: [traceCells(grid, [0, 0, 0])] });
     expect(meanAt([0.5, 0, 0.5], [0, 1, 0], sun, roof)).toBe(0);
     expect(meanAt([0.5, 0, 0.5], [0, 1, 0], { ...sun, shadows: false }, roof)).toBeCloseTo((2 * 0.8) / l, 4);
-    // The sun's share (what materials take back out, drawing the sun per pixel): the cosine where it reaches, 0 in shadow.
-    const share = (scene: PackedTraceScene): number => {
-      const frame: LightPassFrame = { points: Float32Array.from([0.5, 0, 0.5, 0, 1, 0]), slices: [{ texels: 1, lights: [], suns: 1, level: 0 }], lights: [], suns: [sun] };
-      const out = new Float32Array(1);
-      const e = lightFrameCpu(frame, scene, 7, SHADOW_TRACE, out);
-      expect(e[0]).toBeCloseTo(2 * out[0]!, 5);
-      return out[0]!;
+  });
+
+  it('a sun drawn per pixel: a texel holds how much of it gets there and none of its light; of a baked one it holds the light too', () => {
+    const direction = [0.6, 0.8, 0];
+    const sun = light({ kind: 'directional', direction, color: [2, 1, 0.5] });
+    const grid = new CellGrid({ cellSize: [1, 1, 1], bounds: { min: [-20, 0, -20], max: [20, 4, 20] } });
+    for (let z = -20; z < 20; z += 1) for (let x = -20; x < 20; x += 1) grid.set(x, 3, z, { block: 'rock' });
+    const roof = packTraceScene({ blocks: [traceCells(grid, [0, 0, 0])] });
+    const lit = (scene: PackedTraceScene, l: CacheLight): { e: number[]; share: number } => {
+      const frame: LightPassFrame = { points: Float32Array.from([0.5, 0, 0.5, 0, 1, 0]), slices: [{ texels: 1, lights: [], suns: 1, level: 0 }], lights: [], suns: [l] };
+      const share = new Float32Array(1);
+      return { e: [...lightFrameCpu(frame, scene, 7, SHADOW_TRACE, share)], share: share[0]! };
     };
-    expect(share(EMPTY)).toBeCloseTo(0.8 / l, 5);
-    expect(share(roof)).toBe(0);
+    const open = lit(EMPTY, sun);
+    expect(open.e).toEqual([0, 0, 0]);
+    expect(open.share).toBeCloseTo(0.8, 5);
+    expect(lit(roof, sun)).toEqual({ e: [0, 0, 0], share: 0 });
+    // Its colour is no part of what a texel holds: black, it is there still, and shows at once when it brightens.
+    expect(lit(EMPTY, { ...sun, color: [0, 0, 0] }).share).toBeCloseTo(0.8, 5);
+    const baked = lit(EMPTY, { ...sun, mode: 'baked' });
+    expect(baked.share).toBeCloseTo(0.8, 5);
+    [2, 1, 0.5].forEach((c, i) => expect(baked.e[i]).toBeCloseTo(c * 0.8, 5));
+    // What gathers light from the texels adds the share of the one, materials take that of the other back out.
+    expect(sunLight([sun])).toEqual({ held: [0, 0, 0], apart: [2, 1, 0.5] });
+    expect(sunLight([{ ...sun, mode: 'baked' }])).toEqual({ held: [2, 1, 0.5], apart: [0, 0, 0] });
+    expect(sunLight([sun], new Set(['moon']))).toEqual({ held: [0, 0, 0], apart: [0, 0, 0] });
   });
 
   it('a point light: intensity × cosine over the distance squared, windowed to its range; a spot within its cone', () => {
@@ -205,32 +221,41 @@ describe('surface cache: direct light per light kind', () => {
     expect(two.slices.map((s) => s.suns)).toEqual([0b11, 0b10]);
   });
 
-  it('two suns: each lights the texel, and the share materials take back out is the drawn suns\' luminance share', () => {
+  it('two suns: a texel holds the light of those no material draws, and of those materials draw the share of their luminance that gets there', () => {
     const up = light({ kind: 'directional', id: 'up', direction: [0, 1, 0], color: [2, 2, 2] });
     const slant = light({ kind: 'directional', id: 'slant', direction: [0.6, 0.8, 0], color: [0, 3, 0] });
     const grid = new CellGrid({ cellSize: [1, 1, 1], bounds: { min: [-20, 0, -20], max: [20, 4, 20] } });
     for (let z = -20; z < 20; z += 1) for (let x = -20; x < 20; x += 1) grid.set(x, 3, z, { block: 'rock' });
     const roof = packTraceScene({ blocks: [traceCells(grid, [0, 0, 0])] });
-    const run = (scene: PackedTraceScene, drawn?: ReadonlySet<string>): { e: Float32Array; share: number } => {
-      const frame: LightPassFrame = { points: Float32Array.from([0.5, 0, 0.5, 0, 1, 0]), slices: [{ texels: 1, lights: [], suns: 0b11, level: 0 }], lights: [], suns: [up, { ...slant, shadows: false }], ...(drawn !== undefined ? { drawnSuns: drawn } : {}) };
+    const run = (scene: PackedTraceScene, drawn: readonly string[], dark = false): { e: Float32Array; share: number } => {
+      const suns = [up, { ...slant, shadows: false }].map((l) => (dark ? { ...l, color: [0, 0, 0] } : l));
+      const frame: LightPassFrame = { points: Float32Array.from([0.5, 0, 0.5, 0, 1, 0]), slices: [{ texels: 1, lights: [], suns: 0b11, level: 0 }], lights: [], suns, drawnSuns: new Set(drawn) };
       const out = new Float32Array(1);
       const e = lightFrameCpu(frame, scene, 7, SHADOW_TRACE, out);
       return { e, share: out[0]! };
     };
-    // Open sky: both, green from the slanted one only.
-    const open = run(EMPTY);
+    // No material draws them: both, green from the slanted one only; under the roof only the shadowless one.
+    const open = run(EMPTY, []);
     expect(open.e[0]).toBeCloseTo(2, 4);
     expect(open.e[1]).toBeCloseTo(2 + 3 * 0.8, 4);
-    const lu = 2, ls = 0.7152 * 3;
-    expect(open.share).toBeCloseTo((lu * 1 + ls * 0.8) / (lu + ls), 4);
-    // Under the roof: only the shadowless one reaches.
-    const under = run(roof);
+    expect(open.share).toBe(0);
+    const under = run(roof, []);
     expect(under.e[0]).toBeCloseTo(0, 5);
     expect(under.e[1]).toBeCloseTo(3 * 0.8, 4);
-    expect(under.share).toBeCloseTo((ls * 0.8) / (lu + ls), 4);
-    // Only the first drawn per pixel: the share is its own, exactly.
-    expect(run(EMPTY, new Set(['up'])).share).toBeCloseTo(1, 5);
-    expect(run(roof, new Set(['up'])).share).toBe(0);
+    // Materials draw both: nothing of them in its light, in the share each by its luminance.
+    const both = ['up', 'slant'];
+    const lu = 2, ls = 0.7152 * 3;
+    expect([...run(EMPTY, both).e]).toEqual([0, 0, 0]);
+    expect(run(EMPTY, both).share).toBeCloseTo((lu * 1 + ls * 0.8) / (lu + ls), 4);
+    expect(run(roof, both).share).toBeCloseTo((ls * 0.8) / (lu + ls), 4);
+    // Both black: as if they were alike.
+    expect(run(EMPTY, both, true).share).toBeCloseTo((1 + 0.8) / 2, 5);
+    // They draw the first: the share is its own, exactly, and the other's light is held.
+    const first = run(EMPTY, ['up']);
+    expect(first.share).toBeCloseTo(1, 5);
+    expect(first.e[0]).toBe(0);
+    expect(first.e[1]).toBeCloseTo(3 * 0.8, 4);
+    expect(run(roof, ['up']).share).toBe(0);
   });
 
   it('a frame reached by many lights is cut into runs within a ray budget, every texel once, its light unchanged', () => {

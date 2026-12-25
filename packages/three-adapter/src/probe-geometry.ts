@@ -9,7 +9,8 @@
  */
 import { DISTANCE_BRICK_CELLS, DISTANCE_BRICK_INSIDE, DISTANCE_BRICK_OUTSIDE, DISTANCE_BRICK_SIDE, distanceOfSample, type DistanceBrickSet } from '@thirdlight/project-model';
 
-import { brickSide, latticeKey, runSteps, type ProbeMarks, type ProbeSolid, type Steps } from './probe-bricks';
+import { latticeKey, type ProbeSolid } from './probe-bricks';
+import { runSteps, type Steps } from './steps';
 import type { TraceArchitecture, TraceBox } from './tracer-objects';
 import type { Affine } from './tracer-words';
 
@@ -95,13 +96,25 @@ export function insideDistanceBricks(set: DistanceBrickSet, local: V3): boolean 
  * over it when only a terrain's ground holds it.
  */
 export function probeSolid(input: ProbeSolidInput, hashCell: number): ProbeSolid {
+  return runSteps(probeSolidSteps(input, hashCell));
+}
+
+/** Models listed by the cells they touch in one step (a building touches hundreds). */
+const SOLID_STEP_MODELS = 32;
+
+/** `probeSolid` in steps. */
+export function* probeSolidSteps(input: ProbeSolidInput, hashCell: number): Steps<ProbeSolid> {
   const boxes = new BoxHash<TraceBox>(hashCell);
   for (const a of input.arch ?? []) for (const b of a.boxes) {
     const { min, max } = boxBounds(b);
     boxes.add(min, max, b);
   }
   const models = new BoxHash<ProbeSolidModel>(hashCell);
-  for (const m of input.models ?? []) models.add(m.min, m.max, m);
+  let listed = 0;
+  for (const m of input.models ?? []) {
+    if (++listed % SOLID_STEP_MODELS === 0) yield;
+    models.add(m.min, m.max, m);
+  }
   /** Inside a box or a model. */
   const built = (p: V3): boolean => {
     for (const b of boxes.at(p)) if (insideBox(b, p)) return true;

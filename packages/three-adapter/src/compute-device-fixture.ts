@@ -56,7 +56,10 @@ export function computeTestDevice(later = true): ComputeTestDevice {
   };
   const device = {
     queue: { writeBuffer() {}, writeTexture() {}, submit() {}, onSubmittedWorkDone: async () => undefined },
+    limits: {},
     createBuffer: buffer,
+    createTexture: () => ({ createView: () => ({}), destroy() {} }),
+    createSampler: () => ({}),
     createShaderModule: (d: { label?: string }) => ({ label: d.label }),
     createBindGroupLayout: (d: object) => d,
     createPipelineLayout: (d: object) => d,

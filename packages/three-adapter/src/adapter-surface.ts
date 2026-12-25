@@ -266,7 +266,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     plants: () => level.scatter.plants,
     currentRenderer: () => (state.disposed ? null : p.renderer.current()),
     frameSkipped: () => frame.skipped || p.precompile.active(),
-    lightSettling: () => p.surfaceLight !== null && p.surfaceLight.live && (!(p.surfaceCache!.relight.isSettled && p.surfaceCache!.probesSettled) || p.surfaceLight.viewBehind || p.surfaceLight.probesBehind),
+    lightSettling: () => p.surfaceLight?.settling === true,
     lastFrame: () => ({ drawCalls: frame.counts.drawCalls, triangles: frame.counts.triangles, samples: frame.msaaMark, batching: p.batcher !== null && frame.drawn ? p.batcher.diagnostics() : null }),
   };
   // The settle surface — present iff the `models` option was given; never rejects.

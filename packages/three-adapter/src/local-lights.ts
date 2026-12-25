@@ -28,7 +28,9 @@
 import * as THREE from 'three/webgpu';
 import { localLightModeOf, type LocalLightMode } from '@thirdlight/project-model';
 
+import { drawnBefore } from './first-draws';
 import { MaterialVariants, renderCallOf } from './material-variant';
+import { collectsDraws } from './node-builds';
 import { SURFACE_READ_CAPTURE, SURFACE_READ_KEY, SURFACE_READ_LIVE_KEY, SURFACE_READ_TEXTURES, SURFACE_READ_VARIANT, type SurfaceCacheTextures } from './surface-cache-read';
 
 /** `object.userData[LOCAL_LIGHTS_KEY]` / `material.userData[LOCAL_LIGHTS_KEY]`: a set local-light mode. */
@@ -67,6 +69,17 @@ export function drawMode(object: THREE.Object3D, material: THREE.Material): Loca
 // ---------------------------------------------------------------------------------------------------------------
 // Mode variants
 
+
+/**
+ * Whether `object`, whose turn it is to write its surface's colours, does so in this draw. A precompile takes it as it is
+ * drawn in every other frame, and so does its first frame of all: it would be left out until both programs are there.
+ */
+function writesColours(renderer: object, scene: THREE.Object3D, object: THREE.Object3D, textures: SurfaceCacheTextures): boolean {
+  if (collectsDraws(renderer)) return false;
+  if (drawnBefore(scene, object)) return true;
+  textures.missed += 1;
+  return false;
+}
 
 type LitFlags = { lights?: boolean; isNodeMaterial?: boolean; isMeshBasicNodeMaterial?: boolean; isMeshStandardMaterial?: boolean; isMeshLambertMaterial?: boolean; isMeshPhongMaterial?: boolean; isMeshToonMaterial?: boolean };
 
@@ -142,7 +155,8 @@ export function installLocalLightModes(renderer: { renderObject: RenderObjectFn 
       const named = textures === undefined ? 0 : ((object.userData[SURFACE_READ_KEY] as number | undefined) ?? 0);
       const kind = named !== 0 && (textures!.readKinds & (1 << named)) !== 0 ? named : 0;
       if (mode !== 'pixel' || kind !== 0) {
-        const v = kind === 0 ? variantFor(material, mode, 0, null, false, renderCallOf(this)) : variantFor(material, mode, kind, textures!, textures!.capture, renderCallOf(this));
+        const writes = kind !== 0 && textures!.writes(object) && writesColours(this as object, scene, object, textures!);
+        const v = kind === 0 ? variantFor(material, mode, 0, null, false, renderCallOf(this)) : variantFor(material, mode, kind, textures!, writes, renderCallOf(this));
         base.call(this, object, scene, camera, geometry, v, group, lightsNode, clippingContext, passId);
         return;
       }

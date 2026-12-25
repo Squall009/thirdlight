@@ -14,7 +14,8 @@ import type { SceneLights } from './lights-shadows';
 import type { SceneAdapterModelAsset } from './models';
 import type { RenderGraph } from './render-graph';
 import type { CacheLight } from './surface-changes';
-import { SURFACE_CACHE_KEY, SurfaceCacheHost, type SurfaceHostModel } from './surface-cache-host';
+import { SURFACE_CACHE_KEY, SurfaceCacheHost } from './surface-cache-host';
+import type { SurfaceHostModel } from './surface-models';
 import { SURFACE_READ } from './surface-cache-lookup';
 import { SURFACE_READ_KEY, SURFACE_SLOT_KEY } from './surface-cache-read';
 import { GLOW_LIGHT_MARK } from './surface-highlights';
@@ -32,23 +33,26 @@ export function createAdapterSurfaceCache(d: { opts: SceneAdapterOptions; scene:
     rows ??= new Map((opts.models?.assets ?? []).map((a) => [a.assetId, a]));
     return rows.get(assetId) ?? opts.models?.rowOf?.(assetId);
   };
-  // An entity's light layers, when not every layer (the cache's lights light what shares one with their mask).
-  const layersOf = (id: string): { layers?: number } => {
-    const mask = lightLayersOfComponents(docs.get(id)?.components);
-    return mask === LIGHT_LAYERS_ALL ? {} : { layers: mask };
-  };
-  const models = (): SurfaceHostModel[] => {
-    const out: SurfaceHostModel[] = [];
+  // One record told again and again: they are looked through several times a second, thousands in a town.
+  const now: { -readonly [K in keyof SurfaceHostModel]: SurfaceHostModel[K] } = { id: '', assetId: '', version: 0, piece: null, world: d.matrix.elements };
+  function* models(): Iterable<SurfaceHostModel> {
     for (const id of entities.staticScopes.keys()) {
-      const model = (docs.get(id)?.components as { model?: { asset?: { assetId?: string }; piece?: string } } | undefined)?.model;
-      const assetId = model?.asset?.assetId;
+      const components = docs.get(id)?.components as { model?: { asset?: { assetId?: string }; piece?: string } } | undefined;
+      const assetId = components?.model?.asset?.assetId;
       if (assetId === undefined) continue;
       const row = rowOf(assetId);
       if (row?.bricks !== true || !graph.worldMatrixOf(id, d.matrix)) continue;
-      out.push({ id, assetId, version: row.version, piece: model?.piece ?? null, world: d.matrix.elements.slice(), ...layersOf(id) });
+      now.id = id;
+      now.assetId = assetId;
+      now.version = row.version;
+      now.piece = components!.model!.piece ?? null;
+      // Its light layers, when not every layer (the cache's lights light what shares one with their mask).
+      const mask = lightLayersOfComponents(components);
+      if (mask === LIGHT_LAYERS_ALL) delete now.layers;
+      else now.layers = mask;
+      yield now;
     }
-    return out;
-  };
+  }
   const host = new SurfaceCacheHost(
     {
       models,

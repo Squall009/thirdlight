@@ -153,7 +153,7 @@ where **See-through** also makes it the choice of cameras that make none:
 | **See-through padding** | `see_through_padding_m` | 0.3 m | metres the space from the camera to the subject's body is widened by when its occluders are found (larger: pieces just beside the line of sight fade too) |
 
 The defaults and ranges are `SEE_THROUGH_DEFAULTS` and `SEE_THROUGH_LIMITS`
-in [the limits reference](../reference/limits-project-model-2.md#limits-project-model--see-through).
+in [the limits reference](../reference/limits-project-model-3.md#limits-project-model--see-through).
 
 **What fades: only true occluders.** Each frame (only when the camera or a
 subject moved) the engine finds what really stands between the camera and

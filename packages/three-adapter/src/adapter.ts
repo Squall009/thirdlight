@@ -67,6 +67,7 @@ import { TEXTURE_UNIT_PROBLEM_KEY } from './texture-unit-guard';
 import { PrecompileGate } from './precompile-gate';
 import { rebuildPrograms } from './quality-programs';
 import { skinnedBatchWarm, warmSetShadowsFromUrl, warmShownModels } from './program-warmer';
+import { colourWriteMissed } from './surface-cache-read';
 import { NextPicture } from './next-picture';
 import { listenBuildReleased, pinBuilds } from './node-builds';
 import { INSTANCE_SET_KEY } from './instancing';
@@ -245,7 +246,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   };
   attachDecalPrograms(scene, new DecalPrograms(buildAwaited('decals')));
   // What is drawn for the first time waits for its program, out of the picture (or its members drawn for it).
-  attachFirstDraws(scene, new FirstDraws(buildAwaited('first-draw'), undefined, turns));
+  attachFirstDraws(scene, new FirstDraws(buildAwaited('first-draw'), undefined, turns, colourWriteMissed));
   effects.registerGpuHide(level.interactors);
   const entities = new AdapterEntities(entityDocs, {
     graph, lights, splines: level.splines, cover: level.scatter.drawn ? level.scatter.cover : null, clipped: level.clipped, voxelDecals: level.voxelDecals, effects, materials,

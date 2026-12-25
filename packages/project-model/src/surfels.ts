@@ -294,9 +294,17 @@ export function decodeSurfelSet(dv: DataView, at: number): { set: SurfelSet; end
 function surfelVectors(dv: DataView, at: number, n: number, lo: readonly number[], ext: readonly number[]): { positions: Float32Array; normals: Float32Array } {
   const positions = new Float32Array(n * 3);
   const normals = new Float32Array(n * 3);
-  for (let i = 0, o = at; i < n; i += 1, o += 8) {
-    for (let k = 0; k < 3; k += 1) positions[i * 3 + k] = lo[k]! + (dv.getUint16(o + k * 2, true) / 65535) * ext[k]!;
-    octDecode(dv.getInt8(o + 6), dv.getInt8(o + 7), normals, i * 3);
+  const lx = lo[0]!;
+  const ly = lo[1]!;
+  const lz = lo[2]!;
+  const ex = ext[0]!;
+  const ey = ext[1]!;
+  const ez = ext[2]!;
+  for (let i = 0, o = at; i < n * 3; i += 3, o += 8) {
+    positions[i] = lx + (dv.getUint16(o, true) / 65535) * ex;
+    positions[i + 1] = ly + (dv.getUint16(o + 2, true) / 65535) * ey;
+    positions[i + 2] = lz + (dv.getUint16(o + 4, true) / 65535) * ez;
+    octDecode(dv.getInt8(o + 6), dv.getInt8(o + 7), normals, i);
   }
   return { positions, normals };
 }
@@ -320,8 +328,13 @@ function octDecode(qx: number, qy: number, out: Float32Array, at: number): void 
   let x = qx / 127;
   let y = qy / 127;
   const z = 1 - Math.abs(x) - Math.abs(y);
-  if (z < 0) [x, y] = [(1 - Math.abs(y)) * (x >= 0 ? 1 : -1), (1 - Math.abs(x)) * (y >= 0 ? 1 : -1)];
-  const l = Math.hypot(x, y, z) || 1;
+  if (z < 0) {
+    const folded = (1 - Math.abs(y)) * (x >= 0 ? 1 : -1);
+    y = (1 - Math.abs(x)) * (y >= 0 ? 1 : -1);
+    x = folded;
+  }
+  // A square root, not `Math.hypot`: a town's models hold hundreds of thousands of these, and it takes several times as long.
+  const l = Math.sqrt(x * x + y * y + z * z) || 1;
   out[at] = x / l;
   out[at + 1] = y / l;
   out[at + 2] = z / l;

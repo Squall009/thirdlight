@@ -8,26 +8,25 @@
  * timed until the cache is settled again. The GPU resolve is held to its
  * CPU twin on the same hits.
  */
-import { PROBE_VALIDITY_THRESHOLD, decodeDistanceBricks } from '@thirdlight/project-model';
+import { PROBE_VALIDITY_THRESHOLD } from '@thirdlight/project-model';
 
 import { probeUpdateCpu } from '../../packages/three-adapter/src/surface-probe-cpu';
 import { PROBE_FLOATS } from '../../packages/three-adapter/src/surface-probes';
 import { SURFACE_PAGE_TEXELS } from '../../packages/three-adapter/src/surface-cache-atlas';
 
-import { GpuResolve } from '../../packages/three-adapter/src/surface-resolve-gpu';
-import { SurfaceCacheHost, type SurfaceHostModel } from '../../packages/three-adapter/src/surface-cache-host';
-import type { CacheLight } from '../../packages/three-adapter/src/surface-changes';
+import { SurfaceCacheHost } from '../../packages/three-adapter/src/surface-cache-host';
+import type { SurfaceHostModel } from '../../packages/three-adapter/src/surface-models';
+import { sunLight, type CacheLight } from '../../packages/three-adapter/src/surface-changes';
 import { SHADOW_TRACE, lightFrameOf } from '../../packages/three-adapter/src/surface-light-pass';
 import { SurfaceLightRuntime } from '../../packages/three-adapter/src/surface-light-runtime';
 import { lightFrameCpu } from '../../packages/three-adapter/src/surface-light-cpu';
+import { SURFACE_TEXEL_LIT } from '../../packages/three-adapter/src/surface-light-wgsl';
 import { splitLightFrame } from '../../packages/three-adapter/src/surface-light-frame';
 import { SurfaceScene } from '../../packages/three-adapter/src/surface-cache-scene';
 import { packResolveTable, resolveHitCpu } from '../../packages/three-adapter/src/surface-resolve';
 import type { TracerDevice } from '../../packages/three-adapter/src/tracer-gpu';
 import { RAY_FLOATS, packTraceScene } from '../../packages/three-adapter/src/tracer-scene';
-import { traceModelInstancesOf } from '../../packages/three-adapter/src/tracer-sources';
 import { CellGrid, traceCells } from '../../packages/three-adapter/src/trace-cells-fixture';
-import { invertAffine } from '../../packages/three-adapter/src/tracer-words';
 
 type V3 = [number, number, number];
 
@@ -40,9 +39,10 @@ export interface RelightInput {
   models: { assetId: string; world: number[] }[];
   files: Record<string, string>;
   eye: V3;
-  /** The lights at the start; `event` changes them. */
+  /** The lights at the start; the `lamp` and `sun` events change them. */
   lights: CacheLight[];
-  event: 'lamp' | 'sun';
+  /** What a round changes. `props`: a fifth of the models are there at first; the rest come, then some move, then some leave. */
+  event: 'lamp' | 'sun' | 'props';
   rounds: number;
   budgetMs: number;
   cacheMiB: number;
@@ -128,22 +128,17 @@ async function run(input: RelightInput): Promise<Record<string, unknown>> {
   }
   const files = new Map(Object.entries(input.files).map(([k, v]) => [k, bytesOf(v)]));
   const models: SurfaceHostModel[] = input.models.map((m, i) => ({ id: `m${i}`, assetId: m.assetId, version: 1, piece: null, world: m.world }));
+  let placed = input.event === 'props' ? models.slice(0, Math.ceil(models.length / 5)) : models;
   const budget = input.cacheMiB * 1024 * 1024;
   const host = new SurfaceCacheHost(
     {
-      models: () => models,
+      models: () => placed,
       bricks: (assetId) => Promise.resolve(files.get(assetId)!),
     },
     budget,
     input.budgetMs,
   );
   host.setLive(true);
-  const toLocal = (w: number[]): number[] => invertAffine([w[0]!, w[4]!, w[8]!, w[12]!, w[1]!, w[5]!, w[9]!, w[13]!, w[2]!, w[6]!, w[10]!, w[14]!]);
-  const decoded = new Map([...files].map(([k, v]) => [k, decodeDistanceBricks(v)]));
-  const trace = packTraceScene({
-    blocks: [traceCells(grid, g.origin)],
-    bricks: input.models.flatMap((m) => traceModelInstancesOf(decoded.get(m.assetId)!, toLocal(m.world))),
-  });
   const load = await frameLoad(device, input.loadMs);
   const rt = await SurfaceLightRuntime.create(device as TracerDevice, host);
   const pass = rt.pass;
@@ -260,6 +255,13 @@ async function run(input: RelightInput): Promise<Record<string, unknown>> {
         lights = lights.map((l) => (l.id === 'lamp' ? { ...l, on } : l));
         events.push({ change: on ? 'lamp on' : 'lamp off', ...(await loop(10000)) });
       }
+    } else if (input.event === 'props') {
+      const moved = (m: SurfaceHostModel, i: number): SurfaceHostModel => (i % 16 === 0 ? { ...m, world: Array.from(m.world, (v, k) => (k === 12 ? v + 0.5 * (r + 1) : v)) } : m);
+      for (const [change, now] of [['the rest came', models], ['some moved', models.map(moved)], ['some left', models.filter((_, i) => i % 10 !== 3)]] as const) {
+        placed = now;
+        host.touch();
+        events.push({ change, ...(await loop(60000)) });
+      }
     } else {
       // One step of the sun: 1° about the axis across its path.
       const a = ((r + 1) * Math.PI) / 180;
@@ -273,11 +275,13 @@ async function run(input: RelightInput): Promise<Record<string, unknown>> {
       events.push({ change: `sun step ${r + 1}`, ...(await loop(20000)) });
     }
   }
+  // The scene as the host's tiles make it, packed whole here; the GPU holds it as its runtime kept it up with them, a part a frame.
+  rt.finish();
+  const scene = new SurfaceScene({ modelTiles: [...host.tiles] });
+  const hosted = packTraceScene(scene.traceSource());
+  const trace = packTraceScene({ ...scene.traceSource(), blocks: [traceCells(grid, g.origin)] });
   // The GPU resolve against its CPU twin, on GPU hits of rays from round the eye.
-  const scene = new SurfaceScene({
-    models: input.models.map((m, i) => ({ key: `m${i}`, worldToLocal: toLocal(m.world), bricks: decoded.get(m.assetId)!, version: 1 })),
-  });
-  const table = packResolveTable(scene, host.cache);
+  const table = packResolveTable(scene, host.cache, (t) => rt.scene.indexOf(t));
   const n = 65536;
   const rays = new Float32Array(n * RAY_FLOATS);
   let seed = 7;
@@ -288,9 +292,7 @@ async function run(input: RelightInput): Promise<Record<string, unknown>> {
     rays.set([input.eye[0] + (rnd() - 0.5) * 6, input.eye[1], input.eye[2] + (rnd() - 0.5) * 6, 0, d[0]! / l, d[1]! / l, d[2]! / l, 200], i * RAY_FLOATS);
   }
   const hits = await pass.tracer.trace(rays);
-  const resolve = await GpuResolve.create(device as TracerDevice);
-  resolve.setTable({ words: table.words, changed: null });
-  const texels = await resolve.resolve(pass.tracer.hitsBuffer!, n);
+  const texels = await rt.probePass.resolve.resolve(pass.tracer.hitsBuffer!, n);
   let resolved = 0;
   let mismatches = 0;
   const kinds: Record<number, number> = {};
@@ -301,7 +303,6 @@ async function run(input: RelightInput): Promise<Record<string, unknown>> {
     kinds[k] = (kinds[k] ?? 0) + 1;
     if (want[0] !== texels[i * 2] || want[1] !== texels[i * 2 + 1]) mismatches += 1;
   }
-  resolve.dispose();
   // The GPU's light against its CPU twin on the same texels, rays and random sequence.
   host.relight.markAll();
   host.update(input.eye, performance.now());
@@ -317,17 +318,20 @@ async function run(input: RelightInput): Promise<Record<string, unknown>> {
   await rb.mapAsync(0x1);
   const gpuE = new Float32Array(rb.getMappedRange().slice(0));
   rb.unmap();
-  const cpuE = lightFrameCpu(part, trace, gpuSeed, SHADOW_TRACE);
+  const shares = new Float32Array(nt);
+  const cpuE = lightFrameCpu(part, trace, gpuSeed, SHADOW_TRACE, shares);
+  // The suns a texel holds only its share of, in their colour now.
+  const suns = sunLight(part.suns).apart.reduce((t, v) => t + v, 0);
   let lit = 0;
   let close = 0;
   for (let i = 0; i < nt; i += 1) {
-    const g = gpuE[i * 4]! + gpuE[i * 4 + 1]! + gpuE[i * 4 + 2]!;
-    const c = cpuE[i * 3]! + cpuE[i * 3 + 1]! + cpuE[i * 3 + 2]!;
+    const g = gpuE[i * 4]! + gpuE[i * 4 + 1]! + gpuE[i * 4 + 2]! + Math.max(0, gpuE[i * 4 + 3]! - SURFACE_TEXEL_LIT) * suns;
+    const c = cpuE[i * 3]! + cpuE[i * 3 + 1]! + cpuE[i * 3 + 2]! + shares[i]! * suns;
     if (Math.max(g, c) <= 1e-6) continue;
     lit += 1;
     if (Math.abs(g - c) <= 0.02 * Math.max(g, c) + 1e-4) close += 1;
   }
-  const probeTwin = await probesAgainstTwin(device, host, rt, packTraceScene(host.traceSource().source));
+  const probeTwin = await probesAgainstTwin(device, host, rt, hosted, packResolveTable(scene, host.cache).words);
   rt.dispose();
   device.destroy();
   return { adapter: adapter.info?.description ?? adapter.info?.vendor ?? '', timed: pass.timed, cold, still, events, resolve: { rays: n, resolved, mismatches, kinds, tableBytes: table.words.byteLength }, light: { texels: nt, lit, within2pc: close }, probeTwin };
@@ -338,7 +342,7 @@ async function run(input: RelightInput): Promise<Record<string, unknown>> {
  * seed, the twin reading the cache's light from the atlas read
  * back (the GPU's own texels at its hits).
  */
-async function probesAgainstTwin(device: any, host: SurfaceCacheHost, rt: SurfaceLightRuntime, trace: ReturnType<typeof packTraceScene>): Promise<Record<string, number>> {
+async function probesAgainstTwin(device: any, host: SurfaceCacheHost, rt: SurfaceLightRuntime, trace: ReturnType<typeof packTraceScene>, table: Uint32Array): Promise<Record<string, number>> {
   const probes = host.probes;
   const before = probes.state.slice();
   const slots = Uint32Array.from({ length: Math.min(probes.count, 256) }, (_, i) => Math.floor((i * probes.count) / Math.min(probes.count, 256)));
@@ -368,10 +372,7 @@ async function probesAgainstTwin(device: any, host: SurfaceCacheHost, rt: Surfac
     return out;
   };
   const pages = await readLayers(atlas, SURFACE_PAGE_TEXELS, Math.ceil(host.cache.budgetBytes / (SURFACE_PAGE_TEXELS * SURFACE_PAGE_TEXELS * 8)));
-  const scene = host.resolveScene().scene;
   // The hit's texel as the GPU's resolve finds it (its CPU twin over the same tables), its light from the textures read back.
-  rt.syncProbeInputs();
-  const table = packResolveTable(scene, host.cache).words;
   const one = new Uint32Array(8);
   const onef = new Float32Array(one.buffer);
   const direct = (_p: unknown, _n: unknown, hit: Parameters<Parameters<typeof probeUpdateCpu>[0]['direct']>[2]): [number, number, number] => {
@@ -387,7 +388,8 @@ async function probesAgainstTwin(device: any, host: SurfaceCacheHost, rt: Surfac
     if (a >>> 30 === 1) {
       const d = pages[a & 0x3fffffff]!;
       const at = (y * SURFACE_PAGE_TEXELS + x) * 4;
-      return [d[at]!, d[at + 1]!, d[at + 2]!];
+      const share = Math.max(0, d[at + 3]! - SURFACE_TEXEL_LIT);
+      return [d[at]! + share * rt.sun[0]!, d[at + 1]! + share * rt.sun[1]!, d[at + 2]! + share * rt.sun[2]!];
     }
     return [0, 0, 0];
   };
@@ -396,10 +398,9 @@ async function probesAgainstTwin(device: any, host: SurfaceCacheHost, rt: Surfac
     if (dark) probes.state.fill(0);
     else probes.state.set(before);
     while (rt.probePass.busy) await frame();
-    rt.syncProbeInputs();
     rt.probePass.reload();
     const start = probes.state.slice();
-    const gpu = await new Promise<Float32Array>((resolve) => rt.probePass.run({ probes, slots, sky: rt.sky, rooms: null, atlas, rings, albedo: rt.textures.albedo!.buffer, albedoRingsAt: rt.textures.albedo!.ringsAt }, (v) => resolve(v)));
+    const gpu = await new Promise<Float32Array>((resolve) => rt.probePass.run({ probes, slots, sky: rt.sky, sun: rt.sun, rooms: null, atlas, rings, albedo: rt.textures.albedo!.buffer, albedoRingsAt: rt.textures.albedo!.ringsAt }, (v) => resolve(v)));
     probes.state.set(start);
     const cpu = probeUpdateCpu({ probes, slots, sky: rt.sky, rooms: null, seed: rt.probePass.lastSeed, scene: trace, direct });
     return { gpu, cpu };

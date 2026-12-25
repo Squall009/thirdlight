@@ -35,9 +35,11 @@ export const ARCH_ITEM_WORDS = 14;
 export const ARCH_BOX = 0;
 export const ARCH_TRIANGLE = 1;
 export const INSTANCE_WORDS = 20;
+/** Where an instance's words hold its light layers. */
+export const INSTANCE_LAYERS_WORD = 19;
 export const SET_WORDS = 12;
 /** Sample blocks along each side of the brick atlas at most (a 3D texture's default size limit is 2048 texels). */
-const ATLAS_AXIS_BLOCKS = Math.floor(2048 / DISTANCE_BRICK_SIDE);
+export const ATLAS_AXIS_BLOCKS = Math.floor(2048 / DISTANCE_BRICK_SIDE);
 
 /** Every placed set's sample blocks, side by side in a 3D texture (r8unorm; `size` texels per axis). */
 export interface BrickAtlas {
@@ -83,20 +85,19 @@ export interface TraceModelInstance {
   layers?: number;
 }
 
-/** A uniform grid over world boxes (six floats each: min xyz, max xyz) and the items' words after it. */
-function packGrid(w: Words, slot: number, boxes: readonly number[][], itemWords: number, writeItem: (at: number, i: number) => void): void {
-  const n = boxes.length;
-  w.setU(slot, n);
-  if (n === 0) {
-    w.setU(slot + 1, 0);
-    return;
-  }
+/**
+ * A uniform grid over the first `n` of `boxes` (six numbers each: min xyz, max xyz) as words: its record, its cells'
+ * list starts and the lists. `place` says where so many go (-1: nowhere: null). A listed box is named by its place, or
+ * by `names`; the items it stands for are `itemWords` words each, one after another from `items` on (null: right
+ * behind these words).
+ */
+export function gridWords(place: (words: number) => number, boxes: ArrayLike<number>, n: number, items: number | null, itemWords: number, names: ArrayLike<number> | null = null): { readonly at: number; readonly words: Uint32Array } | null {
   const lo: V3 = [Infinity, Infinity, Infinity];
   const hi: V3 = [-Infinity, -Infinity, -Infinity];
-  for (const b of boxes) {
+  for (let i = 0; i < n * 6; i += 6) {
     for (let k = 0; k < 3; k += 1) {
-      lo[k] = Math.min(lo[k]!, b[k]!);
-      hi[k] = Math.max(hi[k]!, b[k + 3]!);
+      if (boxes[i + k]! < lo[k]!) lo[k] = boxes[i + k]!;
+      if (boxes[i + k + 3]! > hi[k]!) hi[k] = boxes[i + k + 3]!;
     }
   }
   const ext: V3 = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
@@ -104,40 +105,90 @@ function packGrid(w: Words, slot: number, boxes: readonly number[][], itemWords:
   const volume = Math.max(ext[0], 1e-3) * Math.max(ext[1], 1e-3) * Math.max(ext[2], 1e-3);
   const cs = Math.max(Math.cbrt(volume / (n * CELLS_PER_ITEM)), largest / GRID_AXIS_MAX);
   const dims = ext.map((e) => Math.max(1, Math.ceil(e / cs))) as V3;
-  const cells = dims[0] * dims[1] * dims[2];
-  const at = w.alloc(GRID_WORDS);
-  w.setU(slot + 1, at);
-  for (let k = 0; k < 3; k += 1) {
-    w.setF(at + k, lo[k]!);
-    w.setU(at + 4 + k, dims[k]!);
-  }
-  w.setF(at + 3, cs);
-  const range = (b: number[]): [number, number][] => [0, 1, 2].map((k) => [Math.max(0, Math.floor((b[k]! - lo[k]!) / cs)), Math.min(dims[k]! - 1, Math.floor((b[k + 3]! - lo[k]!) / cs))]);
+  const [dx, dy] = dims;
+  const cells = dx * dy * dims[2];
+  // The cells each box lies in: their first and last along each axis.
+  const range = new Int32Array(n * 6);
   const counts = new Uint32Array(cells + 1);
-  for (const b of boxes) {
-    const r = range(b);
-    for (let z = r[2]![0]; z <= r[2]![1]; z += 1) for (let y = r[1]![0]; y <= r[1]![1]; y += 1) for (let x = r[0]![0]; x <= r[0]![1]; x += 1) counts[(z * dims[1] + y) * dims[0] + x + 1]! += 1;
+  for (let i = 0; i < n * 6; i += 6) {
+    for (let k = 0; k < 3; k += 1) {
+      range[i + k] = Math.max(0, Math.floor((boxes[i + k]! - lo[k]!) / cs));
+      range[i + k + 3] = Math.min(dims[k]! - 1, Math.floor((boxes[i + k + 3]! - lo[k]!) / cs));
+    }
+    for (let z = range[i + 2]!; z <= range[i + 5]!; z += 1) for (let y = range[i + 1]!; y <= range[i + 4]!; y += 1) for (let x = range[i]!; x <= range[i + 3]!; x += 1) counts[(z * dy + y) * dx + x + 1]! += 1;
   }
   for (let c = 0; c < cells; c += 1) counts[c + 1]! += counts[c]!;
-  const starts = w.alloc(cells + 1);
-  for (let c = 0; c <= cells; c += 1) w.setU(starts + c, counts[c]!);
-  const list = w.alloc(counts[cells]!);
-  const fill = counts.slice(0, cells);
-  boxes.forEach((b, i) => {
-    const r = range(b);
-    for (let z = r[2]![0]; z <= r[2]![1]; z += 1) for (let y = r[1]![0]; y <= r[1]![1]; y += 1) for (let x = r[0]![0]; x <= r[0]![1]; x += 1) {
-      const c = (z * dims[1] + y) * dims[0] + x;
-      w.setU(list + fill[c]!, i);
-      fill[c]! += 1;
+  const u = new Uint32Array(GRID_WORDS + cells + 1 + counts[cells]!);
+  const at = place(u.length);
+  if (at < 0) return null;
+  const starts = at + GRID_WORDS;
+  const list = starts + cells + 1;
+  const f = new Float32Array(u.buffer);
+  for (let k = 0; k < 3; k += 1) {
+    f[k] = lo[k]!;
+    u[4 + k] = dims[k]!;
+  }
+  f[3] = cs;
+  u[7] = starts;
+  u[8] = list;
+  u[9] = items ?? at + u.length;
+  u[10] = n;
+  u[11] = itemWords;
+  u.set(counts, GRID_WORDS);
+  const to = list - at;
+  for (let i = 0; i < n; i += 1) {
+    const r = i * 6;
+    const name = names === null ? i : names[i]!;
+    for (let z = range[r + 2]!; z <= range[r + 5]!; z += 1) for (let y = range[r + 1]!; y <= range[r + 4]!; y += 1) for (let x = range[r]!; x <= range[r + 3]!; x += 1) {
+      const c = (z * dy + y) * dx + x;
+      u[to + counts[c]!] = name;
+      counts[c]! += 1;
     }
-  });
-  w.setU(at + 7, starts);
-  w.setU(at + 8, list);
+  }
+  return { at, words: u };
+}
+
+/** The grid over `boxes` at the end of `w` with its items' words behind it (the header slot gets their count and its record). */
+function packGrid(w: Words, slot: number, boxes: readonly number[][], itemWords: number, writeItem: (at: number, i: number) => void): void {
+  const n = boxes.length;
+  w.setU(slot, n);
+  if (n === 0) {
+    w.setU(slot + 1, 0);
+    return;
+  }
+  const { at, words } = gridWords((length) => w.alloc(length), boxes.flat(), n, null, itemWords)!;
+  w.setU(slot + 1, at);
+  w.views(at, words.length).u.set(words);
   const items = w.alloc(n * itemWords);
-  w.setU(at + 9, items);
-  w.setU(at + 10, n);
-  w.setU(at + 11, itemWords);
   for (let i = 0; i < n; i += 1) writeItem(items + i * itemWords, i);
+}
+
+/** A set's words for `at`, its sample blocks from `firstBlock` on in the atlas: its record, then its brick table. */
+export function brickSetWords(at: number, s: DistanceBrickSet, firstBlock: number, index: number): Uint32Array {
+  const u = new Uint32Array(SET_WORDS + s.bricks.length);
+  const f = new Float32Array(u.buffer);
+  for (let k = 0; k < 3; k += 1) {
+    f[k] = s.min[k]!;
+    u[5 + k] = s.dims[k]!;
+  }
+  f[3] = s.voxel;
+  f[4] = s.band;
+  u[8] = at + SET_WORDS;
+  u[9] = firstBlock;
+  u[10] = index;
+  u.set(s.bricks, SET_WORDS);
+  return u;
+}
+
+/** An instance's words at `i` of `u` (`f`: the same as floats): `set`, its set's record, and its world box. */
+export function putInstance(u: Uint32Array, f: Float32Array, i: number, worldToLocal: Affine, set: number, min: readonly number[], max: readonly number[], layers: number): void {
+  for (let k = 0; k < 12; k += 1) f[i + k] = worldToLocal[k] ?? 0;
+  u[i + 12] = set;
+  for (let k = 0; k < 3; k += 1) {
+    f[i + 13 + k] = min[k]!;
+    f[i + 16 + k] = max[k]!;
+  }
+  u[i + INSTANCE_LAYERS_WORD] = layers;
 }
 
 /** The world box of a local box [lo, hi] through a local → world map. */
@@ -180,55 +231,47 @@ export function packArchitecture(w: Words, slot: number, arch: TraceArchitecture
   });
 }
 
-/** Makes the atlas of the sets a scene draws, in order; `blocks`: their sample blocks in all. */
-export type MakeBrickAtlas = (sets: readonly DistanceBrickSet[], blocks: number) => BrickAtlas;
-
-/** A {@link MakeBrickAtlas} that answers with its last atlas while the sets are the same: a scene whose instances moved, or that is laid out again, copies (and uploads) no samples. */
-export function keptBrickAtlas(): MakeBrickAtlas {
-  let last: { readonly sets: readonly DistanceBrickSet[]; readonly atlas: BrickAtlas } | null = null;
-  return (sets, blocks) => {
-    if (last === null || last.sets.length !== sets.length || last.sets.some((s, i) => s !== sets[i])) last = { sets: [...sets], atlas: packBrickAtlas(sets, blocks) };
-    return last.atlas;
-  };
-}
-
 /** The models section: each distinct brick set once, then the instances in their grid; the sets' samples go to the atlas. */
-export function packModelInstances(w: Words, slot: number, instances: readonly TraceModelInstance[], makeAtlas: MakeBrickAtlas = packBrickAtlas): BrickAtlas {
+export function packModelInstances(w: Words, slot: number, instances: readonly TraceModelInstance[]): BrickAtlas {
   const setAt = new Map<DistanceBrickSet, number>();
-  const sets: DistanceBrickSet[] = [];
   let blocks = 0;
-  for (const inst of instances) {
-    const s = inst.set;
-    if (setAt.has(s)) continue;
-    const at = w.alloc(SET_WORDS);
-    setAt.set(s, at);
-    sets.push(s);
-    for (let k = 0; k < 3; k += 1) {
-      w.setF(at + k, s.min[k]!);
-      w.setU(at + 5 + k, s.dims[k]!);
-    }
-    w.setF(at + 3, s.voxel);
-    w.setF(at + 4, s.band);
-    w.setU(at + 10, setAt.size - 1);
-    const table = w.alloc(s.bricks.length);
-    for (let i = 0; i < s.bricks.length; i += 1) w.setU(table + i, s.bricks[i]! >>> 0);
-    w.setU(at + 8, table);
-    w.setU(at + 9, blocks);
-    blocks += s.samples.length / DISTANCE_BRICK_SAMPLES;
+  for (const { set } of instances) {
+    if (setAt.has(set)) continue;
+    const words = brickSetWords(w.end, set, blocks, setAt.size);
+    const at = w.alloc(words.length);
+    w.views(at, words.length).u.set(words);
+    setAt.set(set, at);
+    blocks += set.samples.length / DISTANCE_BRICK_SAMPLES;
   }
-  const atlas = makeAtlas(sets, blocks);
   const bounds = instances.map((inst) => {
     const s = inst.set;
     const size = s.voxel * DISTANCE_BRICK_CELLS;
     return worldBox(invertAffine(inst.worldToLocal), s.min, [s.min[0]! + s.dims[0]! * size, s.min[1]! + s.dims[1]! * size, s.min[2]! + s.dims[2]! * size]);
   });
   packGrid(w, slot, bounds, INSTANCE_WORDS, (at, i) => {
-    putAffine(w, at, instances[i]!.worldToLocal);
-    w.setU(at + 12, setAt.get(instances[i]!.set)!);
-    for (let k = 0; k < 6; k += 1) w.setF(at + 13 + k, bounds[i]![k]!);
-    w.setU(at + 19, instances[i]!.layers ?? LIGHT_LAYERS_ALL);
+    const { worldToLocal, set, layers } = instances[i]!;
+    const { u, f } = w.views(at, INSTANCE_WORDS);
+    putInstance(u, f, 0, worldToLocal, setAt.get(set)!, bounds[i]!.slice(0, 3), bounds[i]!.slice(3), layers ?? LIGHT_LAYERS_ALL);
   });
-  return atlas;
+  return packBrickAtlas([...setAt.keys()], blocks);
+}
+
+/**
+ * Sample blocks of a set side by side along x, as a texture's texels take them (`width` texels a row, `side` rows a
+ * slice): `count` of `samples`' from the `from`th on, the first at texel (`x`, `y`, `z`).
+ */
+export function putSampleBlocks(data: Uint8Array, width: number, side: number, [x0, y0, z0]: readonly [number, number, number], samples: Uint8Array, from: number, count: number): void {
+  const S = DISTANCE_BRICK_SIDE;
+  let at = from * DISTANCE_BRICK_SAMPLES;
+  for (let b = 0; b < count; b += 1) {
+    // Byte by byte: a row is nine of them, and a view made to copy each costs many times the copy.
+    for (let z = 0; z < S; z += 1) {
+      for (let y = 0; y < S; y += 1) {
+        const to = ((z0 + z) * side + y0 + y) * width + x0 + b * S;
+        for (let x = 0; x < S; x += 1) data[to + x] = samples[at++]!;
+      }
+    }
+  }
 }
 
 /** The sets' sample blocks in atlas order (a set's blocks follow each other). */
@@ -238,19 +281,6 @@ function packBrickAtlas(sets: readonly DistanceBrickSet[], blocks: number): Bric
   const size: [number, number, number] = [Math.min(blocks, A) * S || 1, Math.min(Math.ceil(blocks / A), A) * S || 1, Math.ceil(blocks / (A * A)) * S || 1];
   const data = new Uint8Array(size[0] * size[1] * size[2]);
   let g = 0;
-  for (const s of sets) {
-    const samples = s.samples;
-    for (let b = 0; b < s.samples.length / DISTANCE_BRICK_SAMPLES; b += 1, g += 1) {
-      const [x0, y0, z0] = brickAtlasOrigin(g, A);
-      // Byte by byte: a row is nine of them, and a view made to copy each costs many times the copy.
-      let from = b * DISTANCE_BRICK_SAMPLES;
-      for (let z = 0; z < S; z += 1) {
-        for (let y = 0; y < S; y += 1) {
-          const to = ((z0 + z) * size[1] + y0 + y) * size[0] + x0;
-          for (let x = 0; x < S; x += 1) data[to + x] = samples[from++]!;
-        }
-      }
-    }
-  }
+  for (const s of sets) for (let b = 0; b < s.samples.length / DISTANCE_BRICK_SAMPLES; b += 1, g += 1) putSampleBlocks(data, size[0], size[1], brickAtlasOrigin(g, A), s.samples, b, 1);
   return { data, size, blocksPerAxis: A };
 }

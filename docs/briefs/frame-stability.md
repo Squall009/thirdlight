@@ -19,9 +19,14 @@ graphics. **No frame time on real hardware is claimed here.**
 | 10 | High's fog does twelve times medium's work (D1914) | fixed |
 
 Found on the way and fixed: a light that casts shadows, coming into a scene that draws shadows, ended the picture
-(D1912); lamps lit from another frame's place where nothing lit moved (D1913); and coming into a look with ambient
-occlusion from one without it ended the picture (D1916). Left open: a sky picture's colours step at both ends of a fade
-in a look without effects (D1917).
+(D1912); lamps lit from another frame's place where nothing lit moved (D1913); coming into a look with ambient
+occlusion from one without it ended the picture (D1916); and, all in the light on static models at medium and high, its
+lists made anew at each change (D1921), light read where it lay before (D1922), a sun that changes at once shown as a
+mix of two (D1923), bounce points left dark (D1924) and every surface's colour written in one frame (D1925). One fault
+came with the fix of cause 1 and is gone: props that had just joined vanished for a frame (D1926). Left open: a sky
+picture's colours step at both ends of a fade in a look without effects (D1917); the bounce points' tiles are made and
+sent in one frame after each placement, in scenes without a block world (D1927); a zone's saved light comes in one frame
+at low (D1928) and is written tile by tile at medium and high (D1929); two smaller single steps (D1930).
 
 ## To measure on hardware
 
@@ -51,6 +56,11 @@ in a look without effects (D1917).
   back, and enter a zone full of grass. GPU and page time of the frames in which the far atlas (the memory table's `farGpu`), the
   light's blocks (`voxelWalk`) and the cover's rows grow, GPU memory while two sizes are held, and how long the grass of a
   zone takes to stand.
+- **The light on static models** (medium, high; D1921 to D1927): `node tools/perf/run.mjs relight --scenes
+  village,props`, then a scene with many static props of its own: walk past them, let a zone full of them join and
+  leave, switch the sun from dim to bright. Page time a frame (`lighting`), GPU `lighting` and `near`, late frames,
+  how long new props stand without their light (a second is what the change allows), and whether the sun's change is
+  seen as one. In a scene without a block world also the frame in which its bounce points are placed again.
 - **9, steps of the render scale** (all tiers): `?slowFrames=5`, then on, in a view with many objects, water and
   far terrain. The frame at a step against its neighbours (page and GPU), GPU memory (it holds the largest scale's
   textures throughout), and whether a step is seen.

@@ -20,6 +20,7 @@ import type * as THREE from 'three';
 
 import { buildPacerOf } from './build-pacer';
 import type { LightingTurns } from './lighting-turns';
+import { variantSource } from './material-variant';
 import { perfMark } from './perf-marks';
 import { collectsDraws, drawnLive, drawProgram, type DrawArgs } from './node-builds';
 
@@ -48,11 +49,25 @@ export const STAND_INS_KEY = '__tlStandIns';
 type StandIns = () => Iterable<THREE.Mesh>;
 const standInsOf = (object: THREE.Object3D, scene: THREE.Object3D): StandIns | undefined => (object.userData[STAND_INS_KEY] ?? (object.parent === null ? scene.userData[STAND_INS_KEY] : undefined)) as StandIns | undefined;
 
+const NONE: readonly THREE.Material[] = Object.freeze([]);
+
 const BACK_SIDE = 1 satisfies typeof THREE.BackSide;
 const FRONT_SIDE = 0 satisfies typeof THREE.FrontSide;
 const DOUBLE_SIDE = 2 satisfies typeof THREE.DoubleSide;
 
-/** Build the program `object` is drawn with, in the background; `done` once it is built or given up on (`true`), or once `object` went first (`false`). */
+/** The mesh's own material a draw wears a variant of (itself, where it wears none). */
+function ownOf(material: THREE.Material): THREE.Material {
+  for (let m = material; ; ) {
+    const source = variantSource(m);
+    if (source === null) return m;
+    m = source;
+  }
+}
+
+/**
+ * Take `object`'s draws in a precompile, in the background; `done` once that is through or given up on (`true`), or once
+ * `object` went first (`false`). It takes them as they are at that moment, and what they wait for ({@link FirstDraws.awaited}).
+ */
 export type FirstDrawRequest = (object: THREE.Object3D, done: (tried: boolean) => void) => void;
 
 /** What a draw is drawn with: its material, and the lights (three's node of them) it is drawn under. */
@@ -72,10 +87,12 @@ interface Drawn {
 export class FirstDraws {
   /** What a live frame last drew each with: asked every draw, so nothing else is looked up for them. */
   private readonly drawn = new WeakMap<THREE.Object3D, Drawn>();
-  /** As `drawn`, of an object with several materials: drawn a group at a time, each with its own program. */
+  /** As `drawn`, of an object with several materials: drawn a group at a time, each with its own program (by the mesh's own material of it). */
   private readonly drawnGroups = new WeakMap<THREE.Object3D, WeakMap<THREE.Material, Drawn>>();
   /** Programs asked for, by three's key: since when their draws wait, how often asked, and whether one is being built. */
   private readonly waits = new Map<unknown, { readonly since: number; asks: number; building: boolean }>();
+  /** What each object's draws asked a program for, while it is being built. */
+  private readonly asked = new Map<THREE.Object3D, Set<THREE.Material>>();
   /** When a draw last built its program itself. */
   private lateAt = Number.NEGATIVE_INFINITY;
   /** Drawing what a draw left out stands for. */
@@ -85,11 +102,15 @@ export class FirstDraws {
   /** Draws left out so far, and programs asked for (diagnostics). */
   readonly counts = { leftOut: 0, asked: 0, late: 0, asBefore: 0 };
 
-  /** @param turns the scene's lights as they change (null: a change of them builds in the frame that first draws under them). */
+  /**
+   * @param turns the scene's lights as they change (null: a change of them builds in the frame that first draws under them).
+   * @param instead hears of each material something was not drawn with yet, but with what it had before.
+   */
   constructor(
     private readonly request: FirstDrawRequest,
     private readonly now: () => number = () => performance.now(),
     private readonly turns: LightingTurns | null = null,
+    private readonly instead: (material: THREE.Material) => void = () => undefined,
   ) {}
 
   /**
@@ -128,12 +149,14 @@ export class FirstDraws {
     const at = lightsNode === draw.lightsNode ? draw : { ...draw, lightsNode };
     if (kept) return this.turned(renderer, at, material, before);
     if (changed || !this.waitsFor(renderer, at, material)) return this.standing ? { material, lightsNode } : this.noteDrawn(object, material, lightsNode);
-    if (before === undefined || this.standing) return null;
+    // A stand-in's own last look may be long out of date: only another variant of the material it has now will do.
+    if (before === undefined || (this.standing && ownOf(before.material) !== ownOf(material))) return null;
     // What it had, where that still has a program: under the lights it was drawn under, else the ones there are now.
     const under = this.turns?.usable(before.lightsNode) === true ? before.lightsNode : lightsNode;
     if (this.missing(renderer, under === lightsNode ? at : { ...draw, lightsNode: under }, before.material) !== undefined) return null;
     if (under !== lightsNode) this.turns!.stays();
     this.counts.asBefore += 1;
+    this.instead(material);
     return before.lightsNode === under ? before : { material: before.material, lightsNode: under };
   }
 
@@ -190,17 +213,31 @@ export class FirstDraws {
     if (wait === undefined || (!wait.building && wait.asks < FIRST_DRAW_ASKS)) {
       // One from long ago says nothing: its program was there and has been let go since.
       if (wait === undefined || waited >= FIRST_DRAW_WAIT_MS) this.waits.set(missing, (wait = { since: now, asks: 0, building: false }));
-      const asked = wait;
-      asked.building = true;
-      asked.asks += 1;
+      const waiting = wait;
+      waiting.building = true;
+      waiting.asks += 1;
       this.counts.asked += 1;
+      const forObject = this.asked.get(object) ?? new Set<THREE.Material>();
+      this.asked.set(object, forObject.add(material));
       this.request(object, (tried) => {
-        asked.building = false;
+        waiting.building = false;
         if (!tried) this.waits.delete(missing);
+        if (forObject.delete(material) && forObject.size === 0) this.asked.delete(object);
       });
     }
     this.counts.leftOut += 1;
     return true;
+  }
+
+  /**
+   * What a precompile that takes `object` with `worn` builds besides: the variants of the same material its draws wait
+   * for. An object wears another for a frame now and then (the one that writes a lit surface's colours into the light's
+   * cache), and is taken in between: asked for like that and built as it was then, that program was never there, and the
+   * draw built it in a frame after all.
+   */
+  awaited(object: THREE.Object3D, worn: THREE.Material): readonly THREE.Material[] {
+    const all = this.asked.size === 0 ? undefined : this.asked.get(object);
+    return all === undefined ? NONE : [...all].filter((m) => m !== worn && ownOf(m) === ownOf(worn));
   }
 
   /** `object` is drawn from now on as nobody saw it before: left out again until it has its program. */
@@ -209,9 +246,14 @@ export class FirstDraws {
     this.drawnGroups.delete(object);
   }
 
+  /** Whether a live frame drew `object` already. */
+  drewBefore(object: THREE.Object3D): boolean {
+    return this.drawn.has(object) || this.drawnGroups.has(object);
+  }
+
   /** What a live frame last drew `object` with (of an object with several materials: its group of `material`). */
   private recordOf(object: THREE.Object3D, material: THREE.Material): Drawn | undefined {
-    return Array.isArray((object as THREE.Mesh).material) ? this.drawnGroups.get(object)?.get(material) : this.drawn.get(object);
+    return Array.isArray((object as THREE.Mesh).material) ? this.drawnGroups.get(object)?.get(ownOf(material)) : this.drawn.get(object);
   }
 
   private noteDrawn(object: THREE.Object3D, material: THREE.Material, lightsNode: unknown): Drawn {
@@ -227,7 +269,7 @@ export class FirstDraws {
     else {
       let of = this.drawnGroups.get(object);
       if (of === undefined) this.drawnGroups.set(object, (of = new WeakMap()));
-      of.set(material, drawn);
+      of.set(ownOf(material), drawn);
     }
     return drawn;
   }
@@ -275,6 +317,11 @@ export function attachFirstDraws(scene: THREE.Object3D, draws: FirstDraws): void
   byScene.set(scene, draws);
 }
 
+/** Whether a live frame of `scene` drew `object` already (true too where nothing of it waits for programs). */
+export function drawnBefore(scene: THREE.Object3D, object: THREE.Object3D): boolean {
+  return byScene.get(scene)?.drewBefore(object) !== false;
+}
+
 /**
  * `object`'s own material has other nodes now and what it showed so far is not worth keeping on the screen (an effect
  * whose texture came): it waits for its program as if it were new, where a draw with a changed material builds it.
@@ -313,5 +360,6 @@ export function registerFirstDraws(renderer: { renderObject: RenderObjectFn }): 
       }
     }
     base.call(this, object, scene, camera, geometry, worn.material, group, worn.lightsNode, clippingContext, passId);
+    if (collectsDraws(this as object)) for (const m of first.awaited(object, worn.material)) base.call(this, object, scene, camera, geometry, m, group, worn.lightsNode, clippingContext, passId);
   };
 }

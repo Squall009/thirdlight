@@ -7,6 +7,7 @@
  * the copy has passed, and it takes the old one's place once it is whole. Only a buffer that runs out before that
  * copies the rest at once ({@link GrowingGpuBuffer.reserve}).
  */
+import type { WordSink } from './block-table';
 import { GPU_BUFFER_USAGE, type GpuBuffer, type GpuEncoder } from './tracer-gpu';
 
 /** The part of a `GPUDevice` it calls. */
@@ -132,4 +133,14 @@ export class GrowingGpuBuffer {
     this.now?.destroy();
     this.now = null;
   }
+}
+
+/** `buffer` as the place a table's words are kept in (`block-table.ts`), with no copy of them on the page. */
+export function gpuWords(buffer: GrowingGpuBuffer): WordSink {
+  return {
+    reserve: (words) => buffer.reserve(words * 4),
+    write: (at, from, start, count) => {
+      if (count > 0) buffer.write(at * 4, from, start, count);
+    },
+  };
 }

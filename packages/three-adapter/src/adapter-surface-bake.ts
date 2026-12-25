@@ -61,6 +61,8 @@ export interface SurfaceBakeHooks {
   device(): TracerDevice | null;
   /** Why the light is not live (null: it is). */
   off(): string | null;
+  /** The probes have yet to bounce surfaces' colours as they are now. */
+  coloursBehind(): boolean;
   /** The probes' tiles as the probe lighting holds them now. */
   probeTiles(): readonly SavedProbeTile[];
   /** The lights whose light the bake keeps (baked and mixed), as they are now. */
@@ -121,9 +123,11 @@ export async function runSurfaceBake(h: SurfaceBakeHooks, o: SurfaceBakeOptions)
     const others = Math.min(savedBytes, host.cache.bytesAt(prepared.filter((t) => !ownTile(t.key)), level));
     host.setBudget(Math.ceil((savedBytes + others) / (1 - TERRAIN_RING_SHARE)));
     host.cache.setBakeLevel(level);
+    // Every surface has another place in the cache now, and its colours are written there anew.
+    host.colours.all();
     h.setPart('bounce');
     await frames(BAKE_SWITCH_FRAMES);
-    why = await until(() => host.relight.isSettled, 'lighting the surfaces…', 0.05);
+    why = await until(() => host.relight.isSettled && !h.coloursBehind(), 'lighting the surfaces…', 0.05);
     if (why !== null) return { ok: false, message: why };
     // The probes start over from the settled cache: what they blended in before (the live light's levels, lights
     // and geometry since changed) would linger in the saved probes.
@@ -131,7 +135,7 @@ export async function runSurfaceBake(h: SurfaceBakeHooks, o: SurfaceBakeOptions)
     let steady = 0;
     let layout = -1;
     const settledSteadily = (): boolean => {
-      const ok = host.relight.isSettled && host.diagnostics().probes.settled && host.probes.layout === layout;
+      const ok = host.relight.isSettled && !h.coloursBehind() && host.diagnostics().probes.settled && host.probes.layout === layout;
       layout = host.probes.layout;
       steady = ok ? steady + 1 : 0;
       return steady >= BAKE_STEADY_FRAMES;

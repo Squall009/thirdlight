@@ -7,7 +7,7 @@
  * - The cache's tiles stand where the bake put them (`SurfaceCache.setSaved`;
  *   a tile whose charts changed since is left out and keeps its per-pixel
  *   lights), on an atlas made from the saved pages; the materials read it
- *   through the same lookup (`packSurfaceLookup`, packed again when the
+ *   through the same lookup (`SurfaceLookup`, packed again when the
  *   residency changes) and the same reading variant as live, which on saved
  *   textures adds the cache's light to the per-pixel lights (those a bake
  *   saves no direct light of: mixed and realtime lights) instead of standing
@@ -41,7 +41,8 @@ import { PROBE_NEVER_LIT } from './probe-weights';
 import type { CacheLight } from './surface-changes';
 import type { SavedProbeGrid } from './surface-probes';
 import type { SurfaceSeed } from './surface-seed';
-import { BLOCK_LAYERS_HELD, LAYER_TEXELS, packSurfaceLookup } from './surface-cache-lookup';
+import type { PackedTable } from './block-table';
+import { SurfaceLookup } from './surface-cache-lookup';
 import { SURFACE_READ_LIVE_KEY, SurfaceCacheTextures } from './surface-cache-read';
 import { SURFACE_PAGE_TEXELS } from './surface-cache-atlas';
 
@@ -51,14 +52,18 @@ export interface SurfaceBakeLike {
   readonly createdAt: string;
 }
 
-/** The lookup words the reading programs take as uniforms (`SurfaceCacheTextures.setTable`): its header and the first block layers' records. */
-function uniformWords(words: Uint32Array): string {
-  const layers = words.subarray(words[1]! * 4, (words[1]! + BLOCK_LAYERS_HELD * LAYER_TEXELS) * 4);
-  return `${Array.from(words.subarray(0, 8)).join(',')}|${Array.from(layers).join(',')}`;
-}
-
 /** Shortest time (ms) between two packings of the materials' lookup while residency keeps changing (saved and live light alike). */
 export const LOOKUP_MS = 100;
+
+/** What the materials' lookup is packed from, as one text: another one asks for another packing. */
+export function lookupKey(host: SurfaceCacheHost): string {
+  return `${host.traceVersion}/${host.residencyVersion}/${host.modelSlots.version}`;
+}
+
+/** The lookup's words for what the host's cache holds, within its time for them. */
+export function packLookup(lookup: SurfaceLookup, host: SurfaceCacheHost): PackedTable {
+  return host.time.spend((more) => lookup.pack(host.tiles, host.cache, (key) => host.modelSlots.peek(key), more));
+}
 
 type Loaded = { saved: SavedSurfaceLight } | { failed: string };
 
@@ -144,16 +149,11 @@ export class AdapterSavedLight {
   private textures: SurfaceCacheTextures | null = null;
   private probeTiles: ProbeTileForGpu[] = [];
   private probesSent = false;
+  /** The lookup's words, kept between packings while the same textures are drawn. */
+  private lookup = new SurfaceLookup();
   private lookupFor = '';
   private lookupAt = -Infinity;
   private on = false;
-  /** The saved pages the textures hold, and whether the scene reads them yet (the lookup's header the programs hold). */
-  private texels = new Uint16Array(0);
-  private pages = 1;
-  /** The saved ring layers the textures hold. */
-  private rings = { texels: new Uint16Array(0), layers: 0 };
-  private exposed = false;
-  private headFor = '';
   /** What the host was last handed as the live light's start. */
   private seedKey: string | null = null;
   private diag: SavedLightDiagnostics = { scenes: 0, pages: 0, probeTiles: 0, ringLayers: 0 };
@@ -216,11 +216,11 @@ export class AdapterSavedLight {
   }
 
   /** Before a frame where the light is not live: the followed scenes' saved light, read and drawn. */
-  frame(): void {
+  frame(renderer: unknown = null): void {
     this.on = true;
     const { ready, key, error } = this.readyNow();
     if (key !== this.appliedKey) this.apply(key, ready, error);
-    this.syncLookup();
+    this.syncLookup(renderer);
   }
 
   /** The followed scenes' bakes read so far (and why one could not be). */
@@ -251,6 +251,7 @@ export class AdapterSavedLight {
     this.appliedKey = key;
     this.textures?.dispose();
     this.textures = null;
+    this.lookup = new SurfaceLookup();
     this.lookupFor = '';
     delete this.scene.userData[SURFACE_READ_LIVE_KEY];
     if (ready.length === 0) {
@@ -266,11 +267,7 @@ export class AdapterSavedLight {
     this.seedKey = key;
     this.host.seeding.set(seed);
     this.host.cache.setSaved(tiles, pages);
-    this.texels = texels;
-    this.pages = Math.max(1, pages);
-    this.rings = { texels: ringTexels, layers: ringLayers };
-    this.exposed = false;
-    this.textures = SurfaceCacheTextures.saved(texels, this.pages, ringTexels, ringLayers);
+    this.textures = SurfaceCacheTextures.saved(texels, Math.max(1, pages), ringTexels, ringLayers);
     this.probeTiles = probeTiles;
     this.probesSent = false;
     this.diag = { scenes: ready.length, pages, probeTiles: probeTiles.length, ringLayers, ...(error !== undefined ? { error } : {}) };
@@ -283,33 +280,23 @@ export class AdapterSavedLight {
     this.probesSent = true;
   }
 
-  /** The lookup packed again when what is resident changed; the scene says it may be read once it is up. */
-  private syncLookup(): void {
+  /** The lookup lacks some of what is resident (one with no tile in it yet is made with the first). */
+  get behind(): boolean {
+    if (this.textures === null || (this.lookupFor === '' && !this.host.cache.holdsAny)) return false;
+    return this.lookup.waiting > 0 || lookupKey(this.host) !== this.lookupFor;
+  }
+
+  /** The lookup packed again when what is resident changed; the scene says it may be read once a tile is in it. */
+  private syncLookup(renderer: unknown): void {
     const tex = this.textures;
     if (tex === null) return;
-    // Read once a tile is resident (a header packed before them would stay in the programs).
-    if (!this.exposed && this.host.cache.diagnostics().tiles.resident === 0) return;
-    const key = `${this.host.traceVersion}/${this.host.residencyVersion}`;
     const now = performance.now();
-    if (key !== this.lookupFor && now - this.lookupAt >= LOOKUP_MS) {
-      const words = packSurfaceLookup(this.host.resolveScene().scene, this.host.cache, (tileKey) => this.host.modelSlots.peek(tileKey));
-      // The lookup's header and first records are uniforms of the reading programs, which keep the values they were
-      // first drawn with: a header that changed once the textures are read takes textures of its own (new programs).
-      const head = uniformWords(words);
-      if (this.exposed && head !== this.headFor) {
-        tex.dispose();
-        this.textures = SurfaceCacheTextures.saved(this.texels, this.pages, this.rings.texels, this.rings.layers);
-        this.exposed = false;
-      }
-      this.headFor = head;
-      this.textures!.setTable({ words, changed: null });
-      this.lookupFor = key;
+    if (this.behind && (this.lookup.waiting > 0 || now - this.lookupAt >= LOOKUP_MS)) {
+      tex.setTable(packLookup(this.lookup, this.host), renderer);
+      this.lookupFor = lookupKey(this.host);
       this.lookupAt = now;
     }
-    if (this.lookupFor !== '') {
-      this.scene.userData[SURFACE_READ_LIVE_KEY] = this.textures!;
-      this.exposed = true;
-    }
+    if (this.lookupFor !== '') this.scene.userData[SURFACE_READ_LIVE_KEY] = tex;
   }
 
   private dropProbes(): void {

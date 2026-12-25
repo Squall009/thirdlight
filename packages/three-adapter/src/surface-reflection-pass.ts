@@ -67,6 +67,7 @@ export interface ReflectionTraceInput {
   /** The probes' records on the GPU (null: none yet; the probes then give nothing). */
   readonly records: GpuBuffer | null;
   readonly sky: Float32Array;
+  readonly sun: ArrayLike<number>;
   readonly rooms: Uint32Array | null;
   readonly atlas: GpuTexture;
   readonly rings: GpuTexture;
@@ -112,7 +113,7 @@ export class SurfaceReflectionPass {
     const d = this.device;
     const n = input.count;
     if (n === 0 || !this.tracer.ready) return;
-    const packed = packProbeWords({ probes: input.probes, slots: new Uint32Array(0), sky: input.sky, rooms: input.rooms });
+    const packed = packProbeWords({ probes: input.probes, slots: new Uint32Array(0), sky: input.sky, sun: input.sun, rooms: input.rooms });
     const words = this.words.write(packed);
     d.queue.writeBuffer(this.params, 0, probeParams(input.probes, packed, 0, n, 0, input.albedoRingsAt, input.records !== null));
     // One frame timed at a time: the next waits for the read-back.

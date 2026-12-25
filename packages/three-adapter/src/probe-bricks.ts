@@ -35,6 +35,7 @@
  *
  * Pure (no three.js, no device).
  */
+import { runSteps, type Steps } from './steps';
 
 /** Probes along a brick's edge. */
 export const PROBE_BRICK_SIDE = 4;
@@ -51,26 +52,8 @@ const PROBE_GROUND_CLEARANCE = 0.1;
 /** A brick map's empty entry. */
 export const NO_BRICK = -1;
 
-/**
- * Work done in steps: a caller holding a frame's share of main-thread time
- * takes one step at a time (`next`) and goes on next frame; `runSteps` runs
- * it through at once.
- */
-export type Steps<T> = Generator<void, T, void>;
 /** Items (probes, planes, columns) of placement work between two steps: each step stays well under a millisecond. */
 export const PLACE_STEP_ITEMS = 512;
-
-export function runSteps<T>(steps: Steps<T>): T {
-  for (;;) {
-    const r = steps.next();
-    if (r.done === true) return r.value;
-  }
-}
-
-/** Whether `v` is work in steps (a generator) rather than its result. */
-export function isSteps<T>(v: T | Steps<T>): v is Steps<T> {
-  return typeof (v as { next?: unknown } | null)?.next === 'function' && typeof (v as { [Symbol.iterator]?: unknown })[Symbol.iterator] === 'function';
-}
 
 /** The probe spacing of a level (m). */
 export function levelSpacing(spacing: number, level: number): number {
@@ -93,6 +76,47 @@ function coordsOf(key: number): [number, number, number] {
   const y = (key % (2 * KEY_Y)) - KEY_Y;
   const r = Math.floor(key / (2 * KEY_Y));
   return [Math.floor(r / (2 * KEY_XZ)) - KEY_XZ, y, (r % (2 * KEY_XZ)) - KEY_XZ];
+}
+
+/**
+ * Items by lattice key (`latticeKey`), with room for as many as are said to
+ * come: a `Map` of a hundred thousand is made larger at once, several
+ * milliseconds in the middle of a frame.
+ */
+export class LatticeIndex {
+  /** Each slot's key plus one (0: free), and its item. */
+  private readonly keys: Float64Array;
+  private readonly items: Uint32Array;
+  private readonly mask: number;
+
+  constructor(most: number) {
+    const slots = 2 ** Math.ceil(Math.log2(Math.max(2, most * 1.5)));
+    this.keys = new Float64Array(slots);
+    this.items = new Uint32Array(slots);
+    this.mask = slots - 1;
+  }
+
+  /** The slot holding `key`, or the free one it would take. */
+  private slot(key: number): number {
+    // The key's upper and lower halves (lattice coordinates: neighbours differ in few bits), mixed.
+    let h = Math.imul(key % 2 ** 32, 0x9e3779b1) ^ Math.imul(key / 2 ** 32, 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+    let i = (h ^ (h >>> 13)) & this.mask;
+    for (let k = this.keys[i]!; k !== 0 && k !== key + 1; k = this.keys[i]!) i = (i + 1) & this.mask;
+    return i;
+  }
+
+  /** The item under `key` (-1: none). */
+  get(key: number): number {
+    const i = this.slot(key);
+    return this.keys[i] === 0 ? -1 : this.items[i]!;
+  }
+
+  set(key: number, item: number): void {
+    const i = this.slot(key);
+    this.keys[i] = key + 1;
+    this.items[i] = item;
+  }
 }
 
 /**
@@ -235,11 +259,13 @@ export interface PlacedBricks {
   /** Per brick, its probes' indices (x fastest, then y, then z; `PROBE_BRICK_SIDE`³ each). */
   readonly ids: Uint32Array;
   /** Per probe: its key (`latticeKey` of its place on the finest lattice), lattice point (m), where its rays start, its finest level and its state. */
-  readonly keys: readonly number[];
-  readonly points: Float32Array;
+  readonly keys: Float64Array;
+  readonly points: Float64Array;
   readonly origins: Float32Array;
   readonly levels: Uint8Array;
   readonly states: Uint8Array;
+  /** The probe of each key. */
+  readonly index: LatticeIndex;
 }
 
 /** What the placement asks the static geometry of a point. */
@@ -259,20 +285,24 @@ export function placeProbeBricks(marks: ProbeMarks, geometry: ProbeSolid): Place
 export function* placeProbeBricksSteps(marks: ProbeMarks, geometry: ProbeSolid): Steps<PlacedBricks> {
   const spacing = marks.spacing;
   const n = PROBE_BRICK_SIDE;
-  const keys: number[] = [];
-  const index = new Map<number, number>();
-  const points: number[] = [];
-  const levels: number[] = [];
-  const candidates: { brick: ProbeBrick; ids: Uint32Array }[] = [];
+  const n3 = n ** 3;
+  // Room for every brick's probes as if none were shared (its pages are not touched before they are written).
+  const most = marks.need.reduce((sum, need) => sum + need.size, 0) * n3;
+  const bricks: ProbeBrick[] = [];
+  const ids = new Uint32Array(most);
+  const index = new LatticeIndex(most);
+  const keys = new Float64Array(most);
+  const points = new Float64Array(most * 3);
+  const levels = new Uint8Array(most);
+  let count = 0;
+  let j = 0;
   for (let level = PROBE_BRICK_LEVELS - 1; level >= 0; level -= 1) {
     const side = brickSide(spacing, level);
     const step = PROBE_LEVEL_RATIO ** level;
-    for (const k of [...marks.need[level]!].sort((a, b) => a - b)) {
+    for (const k of Float64Array.from(marks.need[level]!).sort()) {
       // A brick is its probes' worth of work.
-      if (candidates.length % (PLACE_STEP_ITEMS / n ** 3) === 0) yield;
+      if (bricks.length % (PLACE_STEP_ITEMS / n3) === 0) yield;
       const at = coordsOf(k);
-      const ids = new Uint32Array(n ** 3);
-      let j = 0;
       for (let iz = 0; iz < n; iz += 1) {
         for (let iy = 0; iy < n; iy += 1) {
           for (let ix = 0; ix < n; ix += 1) {
@@ -282,28 +312,28 @@ export function* placeProbeBricksSteps(marks: ProbeMarks, geometry: ProbeSolid):
             const lz = (at[2] * PROBE_LEVEL_RATIO + iz) * step;
             const pk = keyOf(lx, ly, lz);
             let i = index.get(pk);
-            if (i === undefined) {
-              i = keys.length;
+            if (i < 0) {
+              i = count++;
               index.set(pk, i);
-              keys.push(pk);
-              points.push(lx * spacing, ly * spacing, lz * spacing);
-              levels.push(level);
+              keys[i] = pk;
+              points[i * 3] = lx * spacing;
+              points[i * 3 + 1] = ly * spacing;
+              points[i * 3 + 2] = lz * spacing;
+              levels[i] = level;
             } else if (level < levels[i]!) levels[i] = level;
             ids[j++] = i;
           }
         }
       }
-      candidates.push({ brick: { level, at, min: [at[0] * side, at[1] * side, at[2] * side], side }, ids });
+      bricks.push({ level, at, min: [at[0] * side, at[1] * side, at[2] * side], side });
     }
   }
-  const states = new Uint8Array(keys.length);
-  const origins = Float32Array.from(points);
+  const states = new Uint8Array(count);
+  const origins = new Float32Array(count * 3);
   const o = [0, 0, 0];
-  for (let i = 0; i < keys.length; i += 1) {
+  for (let i = 0; i < count; i += 1) {
     if (i % PLACE_STEP_ITEMS === PLACE_STEP_ITEMS - 1) yield;
-    o[0] = points[i * 3]!;
-    o[1] = points[i * 3 + 1]!;
-    o[2] = points[i * 3 + 2]!;
+    for (let a = 0; a < 3; a += 1) origins[i * 3 + a] = o[a] = points[i * 3 + a]!;
     if (!geometry.solid(o)) continue;
     const s = levelSpacing(spacing, levels[i]!);
     const ground = geometry.ground?.(o) ?? null;
@@ -317,11 +347,22 @@ export function* placeProbeBricksSteps(marks: ProbeMarks, geometry: ProbeSolid):
     }
     states[i] = PROBE_PLACED_DROPPED;
   }
-  yield;
-  const kept = candidates.filter((c) => c.ids.some((i) => states[i] !== PROBE_PLACED_DROPPED));
-  const ids = new Uint32Array(kept.length * n ** 3);
-  kept.forEach((c, b) => ids.set(c.ids, b * n ** 3));
-  return { bricks: kept.map((c) => c.brick), ids, keys, points: Float32Array.from(points), origins, levels: Uint8Array.from(levels), states };
+  // The bricks with a probe left, in their order.
+  let kept = 0;
+  for (let b = 0; b < bricks.length; b += 1) {
+    if (b % PLACE_STEP_ITEMS === 0) yield;
+    const at = b * n3;
+    let holds = false;
+    for (let i = at; i < at + n3 && !holds; i += 1) holds = states[ids[i]!] !== PROBE_PLACED_DROPPED;
+    if (!holds) continue;
+    if (kept < b) {
+      ids.copyWithin(kept * n3, at, at + n3);
+      bricks[kept] = bricks[b]!;
+    }
+    kept += 1;
+  }
+  bricks.length = kept;
+  return { bricks, ids: ids.subarray(0, kept * n3), keys: keys.subarray(0, count), points: points.subarray(0, count * 3), origins, levels: levels.subarray(0, count), states, index };
 }
 
 /**
@@ -340,48 +381,75 @@ export interface BrickMap {
 
 export const EMPTY_BRICK_MAP: BrickMap = { origin: [0, 0, 0], top: 1, dims: [0, 0, 0], cells: new Int32Array(0), entries: new Int32Array(0) };
 
-/** The map of cubes (`min`, `side`: a brick of some level, `id` what the map names it by). Cubes neither overlap nor cross a coarsest cell. */
-export function buildBrickMap(cubes: readonly { readonly min: readonly number[]; readonly side: number; readonly id: number }[]): BrickMap {
+/** A brick of some level as the map takes it, named `id`. */
+export interface MapCube {
+  readonly min: readonly number[];
+  readonly side: number;
+  readonly id: number;
+}
+
+/** The map of cubes. They neither overlap nor cross a coarsest cell. */
+export function buildBrickMap(cubes: readonly MapCube[]): BrickMap {
+  return runSteps(brickMapSteps(cubes));
+}
+
+/** Cubes written into a brick map in one step (a coarsest one fills hundreds of entries). */
+const MAP_STEP_CUBES = 32;
+
+/** `buildBrickMap` in steps. */
+export function* brickMapSteps(cubes: readonly MapCube[]): Steps<BrickMap> {
   if (cubes.length === 0) return EMPTY_BRICK_MAP;
-  const top = Math.max(...cubes.map((c) => c.side));
-  const cellOf = (c: { min: readonly number[]; side: number }): number[] => [0, 1, 2].map((a) => Math.floor((c.min[a]! + c.side / 2) / top));
+  let top = 0;
+  for (const c of cubes) top = Math.max(top, c.side);
+  // Each cube's coarsest cell.
+  const at = new Int32Array(cubes.length * 3);
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
-  for (const c of cubes) {
-    const cc = cellOf(c);
+  cubes.forEach((c, i) => {
     for (let a = 0; a < 3; a += 1) {
-      lo[a] = Math.min(lo[a]!, cc[a]!);
-      hi[a] = Math.max(hi[a]!, cc[a]!);
+      const v = Math.floor((c.min[a]! + c.side / 2) / top);
+      at[i * 3 + a] = v;
+      lo[a] = Math.min(lo[a]!, v);
+      hi[a] = Math.max(hi[a]!, v);
     }
-  }
+  });
   const dims = [0, 1, 2].map((a) => hi[a]! - lo[a]! + 1) as [number, number, number];
-  const cellIndex = (cc: readonly number[]): number => cc[0]! - lo[0]! + dims[0] * (cc[1]! - lo[1]! + dims[1] * (cc[2]! - lo[2]!));
+  const cellOf = (i: number): number => at[i * 3]! - lo[0]! + dims[0] * (at[i * 3 + 1]! - lo[1]! + dims[1] * (at[i * 3 + 2]! - lo[2]!));
   const finest = new Float64Array(dims[0] * dims[1] * dims[2]).fill(Infinity);
-  for (const c of cubes) {
-    const ci = cellIndex(cellOf(c));
+  cubes.forEach((c, i) => {
+    const ci = cellOf(i);
     finest[ci] = Math.min(finest[ci]!, c.side);
-  }
+  });
   const cells = new Int32Array(finest.length * 2);
-  let at = 0;
+  let entryCount = 0;
   for (let ci = 0; ci < finest.length; ci += 1) {
     if (!Number.isFinite(finest[ci]!)) continue;
     const side = Math.round(top / finest[ci]!);
-    cells[ci * 2] = at;
+    cells[ci * 2] = entryCount;
     cells[ci * 2 + 1] = side;
-    at += side ** 3;
+    entryCount += side ** 3;
   }
-  const entries = new Int32Array(at).fill(NO_BRICK);
+  yield;
+  const entries = new Int32Array(entryCount).fill(NO_BRICK);
   // Coarse first: a finer cube writes over the coarse one round it.
-  const spans = (c: (typeof cubes)[number], f: (entry: number) => void): void => {
-    const cc = cellOf(c);
-    const ci = cellIndex(cc);
+  const order = cubes.map((_, i) => i).sort((a, b) => cubes[b]!.side - cubes[a]!.side);
+  for (let k = 0; k < order.length; k += 1) {
+    if (k % MAP_STEP_CUBES === 0) yield;
+    const i = order[k]!;
+    const c = cubes[i]!;
+    const ci = cellOf(i);
     const side = cells[ci * 2 + 1]!;
     const sub = top / side;
-    const from = [0, 1, 2].map((a) => Math.round((c.min[a]! - cc[a]! * top) / sub));
+    const from = (a: number): number => Math.round((c.min[a]! - at[i * 3 + a]! * top) / sub);
+    const [fx, fy, fz] = [from(0), from(1), from(2)];
     const span = Math.round(c.side / sub);
-    for (let z = 0; z < span; z += 1) for (let y = 0; y < span; y += 1) for (let x = 0; x < span; x += 1) f(cells[ci * 2]! + from[0]! + x + side * (from[1]! + y + side * (from[2]! + z)));
-  };
-  for (const c of [...cubes].sort((a, b) => b.side - a.side)) spans(c, (e) => (entries[e] = c.id));
+    for (let z = 0; z < span; z += 1) {
+      for (let y = 0; y < span; y += 1) {
+        const row = cells[ci * 2]! + fx + side * (fy + y + side * (fz + z));
+        entries.fill(c.id, row, row + span);
+      }
+    }
+  }
   return { origin: [lo[0]! * top, lo[1]! * top, lo[2]! * top], top, dims, cells, entries };
 }
 
