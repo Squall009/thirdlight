@@ -51,6 +51,7 @@ const disks: DiskRegions[] = [];
 
 beforeAll(async () => {
   const base = join(REPO, 'dist', 'voxel-bench');
+  mkdirSync(base, { recursive: true });
   dir = mkdtempSync(join(base, 'world-host-'));
   workerFile = await bundleWorker('stream-worker-node', join(base, `world-host-worker-${process.pid}.mjs`));
   oracle = createWorldStore(grid);

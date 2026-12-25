@@ -9,7 +9,7 @@
  * the spacing keeps the plants apart. The world is a square of ground round
  * the corner where four tiles meet, so every tile holds plants near its edges.
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import esbuild from 'esbuild';
@@ -36,6 +36,7 @@ const task = (tile: readonly [number, number], t = table(), whole = new Int32Arr
 const plantsOf = (bytes: Uint8Array | null): LargePlant[] => (bytes === null ? [] : [...decodePlantTile(bytes).plants]);
 
 beforeAll(() => {
+  mkdirSync(join(REPO, 'dist', 'voxel-bench'), { recursive: true });
   base = mkdtempSync(join(REPO, 'dist', 'voxel-bench', 'large-plants-'));
   worldDir = join(base, 'world');
   const store = createWorldStore(grid);

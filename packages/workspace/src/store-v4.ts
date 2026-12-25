@@ -85,7 +85,7 @@ import {
 
 import { clearMissingTextures, type ClearedTexture } from './dangling-textures';
 import { sha256HexNative } from './digest';
-import { RETRY_RECORD_VERSION, RETRY_RETENTION, validateRetryBlock, type DroppedRetryRecord, type RetryRecord } from './envelope';
+import { readsBack, RETRY_RECORD_VERSION, RETRY_RETENTION, validateRetryBlock, type DroppedRetryRecord, type RetryRecord } from './envelope';
 import { snapshotForeignBytes } from './recovery';
 import { pointerSegment, type LoadDetail, type UnavailableReason } from './errors';
 import { writeAtomic, type WriteOps } from './write';
@@ -310,16 +310,21 @@ function fileJsonBytes(doc: unknown): Uint8Array {
  */
 export const RETRY_RESULT_FILE_BYTES_MAX = 64 * 1024;
 
-const recordBytes = new WeakMap<RetryRecord, number>();
+/** Whether each record goes into its file (asked at every write of the file, worked out once). */
+const stored = new WeakMap<RetryRecord, boolean>();
 
-/** The retry block of a file, without the results too large for it. */
-function retryBlockOf(records: readonly RetryRecord[]): { recordVersion: number; retention: number; records: readonly RetryRecord[] } {
-  const small = (r: RetryRecord): boolean => {
-    const bytes = recordBytes.get(r) ?? JSON.stringify(r).length;
-    recordBytes.set(r, bytes);
-    return bytes <= RETRY_RESULT_FILE_BYTES_MAX;
+/** The retry block of a file, without the results too large for it and those the loader would not read back (`readsBack`). */
+function retryBlockOf(projectId: string, records: readonly RetryRecord[]): { recordVersion: number; retention: number; records: readonly RetryRecord[] } {
+  const goes = (r: RetryRecord): boolean => {
+    let goesIn = stored.get(r);
+    if (goesIn === undefined) {
+      const text = JSON.stringify(r);
+      goesIn = text.length <= RETRY_RESULT_FILE_BYTES_MAX && readsBack(JSON.parse(text), r.appliedRevision, projectId);
+      stored.set(r, goesIn);
+    }
+    return goesIn;
   };
-  return { recordVersion: RETRY_RECORD_VERSION, retention: RETRY_RETENTION, records: records.filter(small) };
+  return { recordVersion: RETRY_RECORD_VERSION, retention: RETRY_RETENTION, records: records.filter(goes) };
 }
 
 export function contentFileBytes(projectId: string, revision: number, content: ContentCatalogV4, records: readonly RetryRecord[]): Uint8Array {
@@ -329,7 +334,7 @@ export function contentFileBytes(projectId: string, revision: number, content: C
     projectId,
     revision,
     content: projectWidePart(content),
-    retry: retryBlockOf(records),
+    retry: retryBlockOf(projectId, records),
   });
 }
 
@@ -342,7 +347,7 @@ export function sceneFileBytes(projectId: string, scene: SceneV4, records: reado
     projectId,
     scene: split.scene,
     ...(split.index.length > 0 ? { blockChunks: split.index, ...(chunkFormat === 'binary' ? { [SCENE_CHUNK_FORMAT_KEY]: 'binary' } : {}) } : {}),
-    retry: retryBlockOf(records),
+    retry: retryBlockOf(projectId, records),
   });
 }
 

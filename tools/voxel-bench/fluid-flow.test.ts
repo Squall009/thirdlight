@@ -8,7 +8,7 @@
  * point form over the cells on the calling thread (the page), and from the runtime's world host (the simulation
  * thread's `flowAt`), streaming the same region files.
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { flowFieldOf, splineVoxelDefinition, SplineCurve, type SceneVoxelSpline, type SplineComponent } from '@thirdlight/project-model';
 import { VoxelWorldHost, type VoxelHostEvents } from '@thirdlight/runtime';
@@ -321,6 +321,7 @@ describe('the same flow on the page, in a worker and on the simulation thread', 
   let field: FlowField;
 
   beforeAll(async () => {
+    mkdirSync(join(REPO, 'dist', 'voxel-bench'), { recursive: true });
     dir = mkdtempSync(join(REPO, 'dist', 'voxel-bench', 'fluid-flow-'));
     workerFile = await bundleWorker('stream-worker-node', join(REPO, 'dist', 'voxel-bench', `stream-worker-flow-${process.pid}.mjs`));
     const river = townWithRiver({ speed: 1.5, width: 2, falloff: 2 });

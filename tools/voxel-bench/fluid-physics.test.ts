@@ -20,7 +20,7 @@
  *   falls, the flowing river and the lake's shore near the listener, pooled by grid cell, the nearest to a bound.
  * Counts and positions, never times.
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createPhysicsPort3D } from '@thirdlight/physics-rapier';
 import {
@@ -99,6 +99,7 @@ function fluidWorld(): PaletteStore {
 
 beforeAll(async () => {
   const base = join(REPO, 'dist', 'voxel-bench');
+  mkdirSync(base, { recursive: true });
   dir = mkdtempSync(join(base, 'fluid-physics-'));
   workerFile = await bundleWorker('stream-worker-node', join(base, `fluid-physics-worker-${process.pid}.mjs`));
   const set = new RegionSet(fluidWorld(), 'stacked', 512, TEST_WORLD_ID);
