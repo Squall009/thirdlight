@@ -45,7 +45,8 @@ import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import { VoxelFarView } from './voxel-far-mesh';
 import { VoxelKitMeshes, type VoxelKitRecordLike } from './voxel-kit-pieces';
 import { voxelTestRelief } from './voxel-relief';
-import { createVoxelSurface, VOXEL_CREASE_ATTRIBUTE, type VoxelGridRenderer, type VoxelMaterialLook } from './voxel-surface';
+import type { VoxelGridRenderer } from './voxel-grid-store';
+import { createVoxelSurface, VOXEL_CREASE_ATTRIBUTE, type VoxelMaterialLook } from './voxel-surface';
 import { kitPieceWarm, pieceProgramKey } from './voxel-warm';
 
 const grid = chunkGrid(32);

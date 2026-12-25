@@ -14,7 +14,7 @@ graphics. **No frame time on real hardware is claimed here.**
 | 5 | The sun's cached shadow map is thrown away half-drawn (D1900) | fixed |
 | 6 | Sky light is rebuilt in one frame (D1915) | fixed |
 | 7 | Page work is limited per job, not per frame (D1910) | fixed |
-| 8 | Big stores are copied whole when they grow | open |
+| 8 | Big stores are copied whole when they grow (D1918: terrain; D1919: the light's blocks; D1920: ground cover) | fixed |
 | 9 | A step of dynamic resolution is itself a hitch (D1911) | fixed |
 | 10 | High's fog does twelve times medium's work (D1914) | fixed |
 
@@ -47,6 +47,10 @@ in a look without effects (D1917).
   slices share (Budget), how long the last of a zone takes to come, and whether holes in the land are seen.
 - **10, fog** (all tiers): a street in mist with several shadowed lamps, by night and by day. GPU `fog` at high and
   medium, and the look close to: railings and branches before a lamp, the light round a lamp while standing still.
+- **8, stores that grow** (all tiers): walk a long way into land not seen yet, jump across the map in the editor and
+  back, and enter a zone full of grass. GPU and page time of the frames in which the far atlas (the memory table's `farGpu`), the
+  light's blocks (`voxelWalk`) and the cover's rows grow, GPU memory while two sizes are held, and how long the grass of a
+  zone takes to stand.
 - **9, steps of the render scale** (all tiers): `?slowFrames=5`, then on, in a view with many objects, water and
   far terrain. The frame at a step against its neighbours (page and GPU), GPU memory (it holds the largest scale's
   textures throughout), and whether a step is seen.

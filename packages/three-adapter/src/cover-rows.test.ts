@@ -13,7 +13,9 @@ import type { CopyRowsSource } from './copy-rows';
 import { COPY_ROW_FLOATS, selectCopy, type CopySelection } from './copy-rows-rule';
 import { coverPointKept, coverShare, coverShareSteps, planCover } from './cover-placement';
 import { COVER_POINT_BLOCK, CoverPointAtlas } from './cover-points-gpu';
-import { CoverRows, writeCoverPointRow } from './cover-rows';
+import { blockSlice } from './cover-row-fixture';
+import { CoverRowWriter } from './cover-row-writer';
+import { CoverRows } from './cover-rows';
 import type { InstanceSetPlan } from './instancing';
 import { LodTuning } from './lod-switch';
 import { CullView } from './view-cull';
@@ -36,8 +38,10 @@ function pointSet(n: number, cx = 0, cz = 0): CoverPointSet {
 describe('a point as a row of the culled-instance table', () => {
   it('is the copy the other path places: its place less the sink, its threshold as the rank, its turn and size', () => {
     const set = pointSet(40, 2, -1);
-    const out = new Float32Array(COPY_ROW_FLOATS * 41);
-    for (let i = 0; i < 41; i += 1) writeCoverPointRow(set, i, RULE, out, i * COPY_ROW_FLOATS);
+    const atlas = new CoverPointAtlas();
+    atlas.store(atlas.entry(2, -1, 0), set);
+    const out = new Float32Array(COPY_ROW_FLOATS * COVER_POINT_BLOCK);
+    new CoverRowWriter(atlas, RULE, blockSlice()).write(out, 0, true);
     for (let i = 0; i < 40; i += 1) {
       const p = coverPointAt(set, i);
       const c = coverPointCopy(p, RULE);
@@ -77,21 +81,22 @@ describe('a point as a row of the culled-instance table', () => {
   });
 });
 
-/** The scene's table as a cover rule's rows see it: what it took and let go. */
-function fakeTable(): { host: Record<string, unknown>; taken: CopyRowsSource[]; forgotten: CopyRowsSource[] } {
+/** The scene's table as a cover rule's rows see it: what it took (and in whose place) and let go. */
+function fakeTable(): { host: Record<string, unknown>; taken: CopyRowsSource[]; after: (CopyRowsSource | undefined)[]; forgotten: CopyRowsSource[] } {
   const taken: CopyRowsSource[] = [];
+  const after: (CopyRowsSource | undefined)[] = [];
   const forgotten: CopyRowsSource[] = [];
   const host = {
-    adoptCopies: (src: CopyRowsSource) => (taken.push(src), true),
+    adoptCopies: (src: CopyRowsSource, was?: CopyRowsSource) => (after.push(was), taken.push(src), true),
     forgetCopies: (src: CopyRowsSource) => void forgotten.push(src),
     copySets: { rowOf: () => ({}) },
     copyBuffers: () => ({}),
     drawCopies: () => undefined,
   };
-  return { host, taken, forgotten };
+  return { host, taken, after, forgotten };
 }
 
-function rowsFor(atlas: CoverPointAtlas, scene: THREE.Scene): CoverRows {
+function rowsFor(atlas: CoverPointAtlas, scene: THREE.Scene, slice = blockSlice(), changed?: () => void): CoverRows {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.6, 0.1), new THREE.MeshBasicMaterial());
   const model = { parts: [{ mesh, local: new THREE.Matrix4(), lod: -1, level: 0 }], groups: [], radius: 0.3 } as unknown as InstanceSetPlan;
   return new CoverRows({
@@ -104,6 +109,8 @@ function rowsFor(atlas: CoverPointAtlas, scene: THREE.Scene): CoverRows {
     origin: [10, 0, -5],
     place: (root, shown) => void (shown ? scene.add(root) : root.removeFromParent()),
     released: () => undefined,
+    slice,
+    ...(changed !== undefined ? { changed } : {}),
   });
 }
 
@@ -142,12 +149,17 @@ describe('a cover rule\'s point sets as one set of the table', () => {
     expect(src.world.elements[12]).toBe(10);
     expect(src.shown()).toBe(true);
     const target = new Float32Array(src.count * COPY_ROW_FLOATS);
-    expect(src.writeCopies(target, 0)).toBeNull();
-    // The chunk's set made again (300 points: the same two blocks): only they are written since the last version.
+    // The table looks at none of its places before their first write, then at those written.
+    expect(src.used).toBe(0);
+    expect(src.writeCopies(target, 0)).toEqual([0, 2 * COVER_POINT_BLOCK]);
+    expect([src.used, src.changes]).toEqual([2 * COVER_POINT_BLOCK, 2 * COVER_POINT_BLOCK]);
+    // The chunk's set made again (300 points: the same two blocks): only they are written, from the next frame on.
     const since = src.copiesVersion;
-    atlas.store(e, pointSet(300, 1, 2));
-    expect(src.copiesVersion).toBeGreaterThan(since);
     rows.update(view(), false);
+    expect(src.copiesVersion).toBe(since);
+    atlas.store(e, pointSet(300, 1, 2));
+    rows.update(view(), false);
+    expect(src.copiesVersion).toBeGreaterThan(since);
     expect(t.taken.length).toBe(1);
     const ranges = src.writeCopies(target, 0, since)!;
     const [a, b] = e.slots;
@@ -158,36 +170,63 @@ describe('a cover rule\'s point sets as one set of the table', () => {
     const at = (k: number): number => (e.slots[1]! * COVER_POINT_BLOCK + k) * COPY_ROW_FLOATS;
     expect(target[at(0)]).toBeCloseTo(coverPointAt(pointSet(300, 1, 2), 256).x, 5);
     expect(target[at(44) + 12]).toBe(0);
-    // The set let go: its blocks written again as places of no size (block 0 held one of its points).
-    expect(target[12]).not.toBe(0);
-    const v2 = src.copiesVersion;
+    // The set let go: nothing held, not shown (no rows listed).
     atlas.forget(10_000);
-    expect(src.writeCopies(target, 0, v2)!.length).toBeGreaterThan(0);
-    expect(target[12]).toBe(0);
-    // Nothing held: not shown (no rows listed).
     expect(src.shown()).toBe(false);
     rows.dispose();
     expect(t.forgotten.includes(src)).toBe(true);
   });
 
-  it('is taken again at the new size when the atlas grows', () => {
+  it('is taken again at the new size when the atlas grows, in the place of its last size: the copies there go along', () => {
     const scene = new THREE.Scene();
     const t = fakeTable();
     scene.userData[INSTANCE_CULLER_KEY] = t.host;
     const atlas = new CoverPointAtlas();
-    const rows = rowsFor(atlas, scene);
+    const slice = blockSlice();
+    const rows = rowsFor(atlas, scene, slice);
     rows.offer(scene);
     atlas.store(atlas.entry(5, 5, 0), pointSet(10, 5, 5));
     rows.update(view(), false);
     expect(t.taken.length).toBe(1);
+    const target = new Float32Array(1024 * COPY_ROW_FLOATS);
+    t.taken[0]!.writeCopies(target, 0);
     const before = atlas.capacity;
     atlas.store(atlas.entry(0, 0, 0), pointSet((before + 1) * COVER_POINT_BLOCK));
     expect(atlas.capacity).toBeGreaterThan(before);
     rows.update(view(), false);
     expect(t.taken.length).toBe(2);
     expect(rows.diagnostics().takes).toBe(2);
-    expect(t.forgotten.length === 1 && t.forgotten[0] === t.taken[0]).toBe(true);
+    expect(t.after[1]).toBe(t.taken[0]);
     expect(t.taken[1]!.count).toBe(atlas.capacity * COVER_POINT_BLOCK);
+    slice.written = 0;
+    t.taken[1]!.writeCopies(target, 512, undefined, 0);
+    expect(slice.written).toBe(2);
+    expect(target.subarray(512 * COPY_ROW_FLOATS, 522 * COPY_ROW_FLOATS)).toEqual(target.subarray(0, 10 * COPY_ROW_FLOATS));
+  });
+
+  it('writes on in the next frames where one has no time for all its points, and asks for them', () => {
+    const scene = new THREE.Scene();
+    const t = fakeTable();
+    scene.userData[INSTANCE_CULLER_KEY] = t.host;
+    const atlas = new CoverPointAtlas();
+    const slice = blockSlice();
+    let asked = 0;
+    const rows = rowsFor(atlas, scene, slice, () => void (asked += 1));
+    rows.offer(scene);
+    atlas.store(atlas.entry(0, 0, 0), pointSet(5 * COVER_POINT_BLOCK));
+    const target = new Float32Array(8 * COVER_POINT_BLOCK * COPY_ROW_FLOATS);
+    const seen: number[][] = [];
+    let since: number | undefined;
+    for (let frame = 0; frame < 5; frame += 1) {
+      slice.left = 2;
+      rows.update(view(), false);
+      const src = t.taken[0]!;
+      // As the table does: written when its version is another than the one last written.
+      if (since !== src.copiesVersion) src.writeCopies(target, 0, since);
+      since = src.copiesVersion;
+      seen.push([src.used! / COVER_POINT_BLOCK, rows.diagnostics().waiting, asked]);
+    }
+    expect(seen).toEqual([[3, 3, 1], [5, 1, 2], [6, 0, 2], [6, 0, 2], [6, 0, 2]]);
   });
 
   it('is not taken where the scene has no table (WebGL 2): the rule draws its rings; hidden, it leaves the scene', () => {

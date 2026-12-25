@@ -87,7 +87,7 @@ export interface FrameSlice {
  * surface cache's charts and trace rings 1 ms, a probe placement 1 ms; a
  * loaded scene's preparation 4 ms a step; stored scatter's sets 4 ms a frame;
  * the far field's fine nodes' blocks 4 ms an update; voxel ground cover's
- * point sets arriving on the page 1 ms a frame; the liquid settle's tick 2 ms
+ * point sets arriving on the page, and their points written out for the GPU, 1 ms a frame; the liquid settle's tick 2 ms
  * (a reading only: the settle's work is bounded by cells a tick, so it moves
  * the same on every machine, and a tick over its slice is counted, never cut);
  * an impostor atlas's views 2 ms a frame (a bake drawn whole was 15–30 ms on

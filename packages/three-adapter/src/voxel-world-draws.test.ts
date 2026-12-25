@@ -4,7 +4,7 @@ import type { ChunkDrawBatch } from '@thirdlight/voxel';
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { VoxelGridRenderer } from './voxel-surface';
+import type { VoxelGridRenderer } from './voxel-grid-store';
 import { VoxelWorldDraws } from './voxel-world-draws';
 
 const FRAME_MS = 1000 / 60;

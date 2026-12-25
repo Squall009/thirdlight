@@ -7,14 +7,16 @@
  * its threshold against the cover's share across the ground (`coverShareSteps`), its sphere against the frustum
  * (and the depth pyramid on that path); the draws are indirect, their arguments in the table's one buffer.
  *
- * A point's 16 bytes are expanded on the page into a copy's 16 floats as it arrives (place less the rule's sink,
- * threshold as the rank, turn, size): the draws then read copies exactly as stored copies' draws do (one program
- * per material and layout), and the pass reads two of the four vec4s a point. The expansion is
- * `coverPointAt` + `coverPointCopy`, the arithmetic the vertex stage of the WebGL 2 path runs.
+ * A point's 16 bytes are expanded on the page into a copy's 16 floats after it arrived (place less the rule's sink,
+ * threshold as the rank, turn, size), as many a frame as there is time for (`cover-row-writer.ts`): the draws then
+ * read copies exactly as stored copies' draws do (one program per material and layout), and the pass reads two of
+ * the four vec4s a point. The expansion is `CoverCopyReader`, the arithmetic of `coverPointAt` + `coverPointCopy`,
+ * which the vertex stage of the WebGL 2 path runs.
  *
  * A set's places are the atlas's capacity: the table takes the set with its first chunk set (before, there is
- * nothing to draw), and again at the new size when the atlas grows. Free places are written as copies of no size
- * (never kept).
+ * nothing to draw), and again at the new size when the atlas grows or is packed down, the copies its last places
+ * hold copied over. Free places are written as copies of no size (never kept); past the last point the pass looks
+ * at none.
  *
  * The scene's table is offered by the path when it knows the scene the draws go in (the page's), else by the first
  * draw of the rule's other path (its rings), which offers the scene it draws in; once one is offered the table draws
@@ -26,15 +28,16 @@
  */
 import * as THREE from 'three';
 import { StorageBufferAttribute } from 'three/webgpu';
-import { coverPointAt, coverPointCopy, INTERACTOR_DEFAULTS, type CoverPointSet, type ScatterRule } from '@thirdlight/project-model';
+import { INTERACTOR_DEFAULTS, type ScatterRule } from '@thirdlight/project-model';
 
 import { CULLED_COPIES_KEY, INSTANCE_CULLER_KEY } from './attribute-instancing';
 import type { CopyRowsMesh, CopyRowsSource } from './copy-rows';
 import { COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, installCopyRows, rowsPlacement, type CopyRowDraw } from './copy-rows-draw';
-import { COPY_ROW_FLOATS, modelSphereOf } from './copy-rows-rule';
+import { modelSphereOf } from './copy-rows-rule';
 import { COVER_DRAW_KEY, installCoverPlacement, placeSourceRoot } from './cover-gpu';
 import type { CoverPlan } from './cover-placement';
 import { COVER_POINT_BLOCK, type CoverPointAtlas } from './cover-points-gpu';
+import { CoverRowWriter, type CoverRowSlice } from './cover-row-writer';
 import { disposeSharingGeometry } from './dispose';
 import type { InstanceSetPlan } from './instancing';
 import type { LodTuning } from './lod-switch';
@@ -45,35 +48,6 @@ import { vertexReachOf } from './vertex-reach';
 import { levelNearestMetres, syncWindStill, windKeyOf } from './wind-reach';
 
 const NO_STORAGE = new StorageBufferAttribute(new Uint32Array(4), 1);
-
-/**
- * Point `i` of a chunk set as a copy's {@link COPY_ROW_FLOATS} floats at `o` of `out` (the source's frame): place
- * less the rule's sink and the point's threshold as its rank, its turn, its size thrice and no paint, its largest
- * scale; `set` null or `i` past its points: a copy of no size.
- */
-export function writeCoverPointRow(set: CoverPointSet | null, i: number, rule: Pick<ScatterRule, 'align' | 'yaw' | 'scale' | 'sink' | 'hang'>, out: Float32Array, o: number): void {
-  if (set === null || i >= set.count) {
-    out.fill(0, o, o + COPY_ROW_FLOATS);
-    out[o + 7] = 1;
-    out[o + 15] = 1;
-    return;
-  }
-  const p = coverPointAt(set, i);
-  const c = coverPointCopy(p, rule);
-  out[o] = p.x;
-  out[o + 1] = p.y - (rule.sink ?? 0);
-  out[o + 2] = p.z;
-  out[o + 3] = p.threshold;
-  out.set(c.rotation, o + 4);
-  out[o + 8] = c.scale;
-  out[o + 9] = c.scale;
-  out[o + 10] = c.scale;
-  out[o + 11] = 0;
-  out[o + 12] = c.scale;
-  out[o + 13] = 0;
-  out[o + 14] = 0;
-  out[o + 15] = 1;
-}
 
 /** One draw: a mesh of the rule's model at its level, reading its copies from the table. */
 interface RowDraw {
@@ -100,6 +74,10 @@ export interface CoverRowsOptions {
   place(root: THREE.Object3D, shown: boolean): void;
   /** The table let the set go (its renderer went): the rule draws without it again. */
   released(): void;
+  /** Points wait to be written out: another frame is wanted. */
+  changed?(): void;
+  /** What a frame gives to writing points out, shared by the rules of a path. */
+  readonly slice: CoverRowSlice;
   /** Build the draws' programs ahead of their first draw (program-warmer.ts; absent: built when first drawn). */
   warm?(d: WarmDraw): void;
   /** The programs built so far by what three keys them by, shared by the path's rules (`programKeyOf`). */
@@ -112,8 +90,10 @@ export interface CoverRowsDiagnostics {
   readonly active: boolean;
   readonly places: number;
   readonly draws: number;
-  /** Times the table took the set (its first set, then each growth of the atlas). */
+  /** Times the table took the set (its first set, then each time the atlas took another size). */
   readonly takes: number;
+  /** Blocks of points that wait to be written out. */
+  readonly waiting: number;
 }
 
 /** One cover rule of a point source as rows of the scene's culled-instance table (see the module's header). */
@@ -132,12 +112,17 @@ export class CoverRows {
   /** Shown for a precompile (its programs built ahead), whatever the view says. */
   private warming = false;
   private takes = 0;
+  /** What its places hold; moved on whenever the atlas did, or points wait for a frame with time for them. */
+  private readonly writer: CoverRowWriter;
+  private revision = 0;
+  private atlasAt = -1;
   /** The model's sphere its points' copies are tested with (scale 1, most detailed level). */
   private readonly sphere: ReturnType<typeof modelSphereOf>;
 
   constructor(private readonly o: CoverRowsOptions) {
     installCoverPlacement();
     installCopyRows();
+    this.writer = new CoverRowWriter(o.atlas, o.rule, o.slice);
     this.root.name = `cover-rows:${o.name}`;
     this.root.matrixAutoUpdate = false;
     const box = new THREE.Box3();
@@ -255,14 +240,18 @@ export class CoverRows {
 
   /**
    * Once a frame: taken by the scene's table once one was offered and the atlas holds a set (again at the atlas's
-   * size when it grew), in the scene unless hidden. Returns whether the table draws the rule (a table was offered
-   * and did not refuse it): the rule's rings are not drawn then.
+   * size when that changed), in the scene unless hidden. Returns whether the table draws the rule (a table was
+   * offered and did not refuse it): the rule's rings are not drawn then.
    */
   update(view: CullView, hidden: boolean): boolean {
     if (this.disposed) return false;
     this.view = view;
     this.hidden = hidden;
     if (this.host !== null && this.o.atlas.used > 0 && (this.table === null || this.source === null || this.source.count !== this.places())) this.adopt(this.host);
+    if (this.atlasAt !== this.o.atlas.version || this.writer.waiting > 0) {
+      this.atlasAt = this.o.atlas.version;
+      this.revision += 1;
+    }
     const placed = this.table !== null && !hidden;
     if (this.placed !== placed) {
       this.placed = placed;
@@ -279,9 +268,9 @@ export class CoverRows {
   /** The table takes the rule (again, at a new size); refused (culling of copies off): the rings draw it. */
   private adopt(table: InstanceOcclusion): void {
     const first = this.table === null;
-    if (this.source !== null && this.table !== null) this.table.forgetCopies(this.source);
     const src = this.makeSource();
-    if (!table.adoptCopies(src)) {
+    if (!table.adoptCopies(src, this.source ?? undefined)) {
+      if (this.source !== null) table.forgetCopies(this.source);
       this.unbind();
       this.host = null;
       return;
@@ -362,21 +351,15 @@ export class CoverRows {
       groups,
       meshes,
       get copiesVersion() {
-        return atlas.version;
+        return self.revision;
       },
-      writeCopies: (target, at, since) => {
-        const blocks = Math.min(atlas.capacity, count / COVER_POINT_BLOCK);
-        const ranges: number[] = [];
-        for (let b = 0; b < blocks; b += 1) {
-          if (since !== undefined && atlas.versions[b]! <= since) continue;
-          const e = atlas.owners[b] ?? null;
-          const first = atlas.firsts[b]!;
-          for (let k = 0; k < COVER_POINT_BLOCK; k += 1) writeCoverPointRow(e?.set ?? null, first + k, o.rule, target, (at + b * COVER_POINT_BLOCK + k) * COPY_ROW_FLOATS);
-          const start = b * COVER_POINT_BLOCK;
-          if (ranges.length > 0 && ranges[ranges.length - 1] === start) ranges[ranges.length - 1] = start + COVER_POINT_BLOCK;
-          else ranges.push(start, start + COVER_POINT_BLOCK);
-        }
-        return since === undefined ? null : ranges;
+      writeCopies: (target, at, since, before) => {
+        const written = self.writer.write(target, at, since === undefined, before);
+        if (self.writer.waiting > 0) o.changed?.();
+        return written;
+      },
+      get used() {
+        return self.writer.used;
       },
       get world() {
         return self.root.matrixWorld;
@@ -387,7 +370,9 @@ export class CoverRows {
       cover: o.plan.thinning,
       nearReach: null,
       blockLevels: () => null,
-      changes: 0,
+      get changes() {
+        return self.writer.used;
+      },
       tuning: o.tuning,
       vertexReach: () => {
         let r = 0;
@@ -421,7 +406,7 @@ export class CoverRows {
   }
 
   diagnostics(): CoverRowsDiagnostics {
-    return { active: this.table !== null, places: this.source?.count ?? 0, draws: this.table === null ? 0 : this.draws.length, takes: this.takes };
+    return { active: this.table !== null, places: this.source?.count ?? 0, draws: this.table === null ? 0 : this.draws.length, takes: this.takes, waiting: this.table === null ? 0 : this.writer.waiting };
   }
 
   dispose(): void {

@@ -28,7 +28,7 @@ import { fluidUnderwaterFromUrl, Underwater } from './fluid-underwater';
 import { gpuPassHides } from './gpu-pass-hides';
 import { createMaterialLibrary } from './material-library';
 import type { VoxelLookRecord } from './voxel-material-looks';
-import type { VoxelGridRenderer } from './voxel-surface';
+import type { VoxelGridRenderer } from './voxel-grid-store';
 import { voxelLiquidFromUrl } from './voxel-surface-path';
 import { VoxelWorldDraws } from './voxel-world-draws';
 

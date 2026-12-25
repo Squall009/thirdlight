@@ -758,7 +758,8 @@ page in the same commit.
   An edit inside one chunk is nine jobs of about 13–24 ms of a worker each. **Drawn** by `three-adapter`
   `voxel-cover.ts` (`VoxelCover`, the scene's `CoverView`): each species of a world is a point source of
   `CoverGpu`, its columns' sets stored in the rule's point atlas and written as rows by `CoverRows`
-  (`writeCoverPointRow`), drawn with the species' model and its materials (wind and the interaction field where a
+  (`cover-row-writer.ts`: as many blocks of 256 points a frame as its slice has time for, the rest in the next ones,
+  and copied from place to place when the atlas grows or is packed down), drawn with the species' model and its materials (wind and the interaction field where a
   material reads them), receiving shadows and casting none, out to the scatter rule's default cover distance
   (40 m, thinning from 60 % of it), or the species' own `coverDistance`, never past its world's cover reach at the
   level drawn (the draw block's `coverReachM`, the detail ring: `CoverView.setReach`, once a frame), lowered by its
@@ -791,7 +792,7 @@ page in the same commit.
   keeps each structure's box clear instead (D846); a structure grid's own surfaces grow nothing. **Budget**: the
   memory table's `voxelCover` entry (96 bytes a resident point; past it every set hands over the share of its
   points with the lowest thresholds, so cover thins evenly) and the frame arbiter's `voxelCover` slice for handing
-  arrived sets to the path. In Play, exports and the Scene view through the one batch and the one path. **What it
+  arrived sets to the path and for writing their points out. In Play, exports and the Scene view through the one batch and the one path. **What it
   cannot do**: be seen past its reach or the detail ring (the rings phase); cast a shadow; draw its first frame
   without a hitch (D844); follow a static prop a script moves. Looked at: pictures L25, L26 and the Scene view
   (plan-47b §9 "47b.9").
@@ -1035,8 +1036,8 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   level), a memory budget per tier (768 MiB at low), far GPU budget (384 MiB at low: it bounds the selection's
   estimate, not what is held; after a jump, a map jump or a teleport, the field fills past it by design until nodes
   close, 566 MiB measured on the town at low, and the memory table's `farGpu`, the far views' registry reading, shows
-  it; the brick atlas moves a jump's leftover bricks down and gives its end back when that halves it,
-  `voxel-far-trim.ts`, D871); both are entries of the one
+  it; once the field has rested a second the brick atlas moves a jump's leftover bricks down and gives its end back
+  when that halves it, a few megabytes a frame, `voxel-far-trim.ts`, D871); both are entries of the one
   memory budget table (`MEMORY_BUDGET_BY_TIER`, §6 row 7), as are the default path's own: the open regions'
   stitch (`regionStitch`, page), the walk graph (`walkGraph`, page), the sun field's GPU side (`sunField`), the walk's GPU blocks (`voxelWalk`), the
   light volume (`lightVolume`) and ground cover's resident points (`voxelCover`, page: 32 MiB at low, 64 at
@@ -1221,7 +1222,10 @@ core (`scatter.ts`; its voxel source: row 6); the spline format and curve maths;
 `screen-history.ts`; a target whose size follows the render scale (`picture-part.ts`: its texture stays, the picture takes part of it) and a draw's read of the frame behind it (`frame-copy.ts`); `dither-fade.ts`; one search core for paths and reaches (`@thirdlight/shared` `PathSearch`: A* and Dijkstra over integer nodes, typed
 arrays reused by generation, bounded and resumable runs; the walk graph's searches); one buffer grow (`@thirdlight/shared` `grownCapacity` / `grownArray`;
 `grownGpuBuffer` for raw GPU scratch buffers); one region-texture helper for a texture three owns (`region-texture.ts`:
-partial upload, grow by copy, the texture version rule; the private three hooks for it live there alone); one occupancy walk for rays (`@thirdlight/voxel` `occupancy-walk.ts`, 6-connected, level 0 then the mips and far nodes; on the GPU `voxelWalkWgsl` over the blocks the draw batches carry while something on the page reads that walk (the light volume, a bench's check; none, and nothing is packed), to the mips only: a second copy of the loop sharing three step helpers (`walk-steps.ts`), held equal by a 1,200-ray check, not one definition; `ctx.voxels.raycast` and the editor's picks; light rays stop at half coverage, the voxels', lit props' and structure stamps' joined at level 0, and carry a transmittance through the cells a body covers in part under that (a block's cover, 4 bits a cell in two page slots beside its page, found by the table entry's fourth word; the GPU walk reads the same words); `walkWithGrids` walks a world and its structure grids each in its own frame, CPU only, the grids along a ray from a
+partial upload, grow by copy, the texture version rule; the private three hooks for it live there alone); one store of
+regions in such a texture (`voxel-grid-store.ts`) and one buffer for passes of our own (`growing-gpu-buffer.ts`) that change
+their size beside the frames: the larger one is begun before the last is full and filled a few megabytes a frame
+(`STORE_COPY_BYTES`, all of them together), what is written meanwhile goes into both, and it is taken once it is whole; one occupancy walk for rays (`@thirdlight/voxel` `occupancy-walk.ts`, 6-connected, level 0 then the mips and far nodes; on the GPU `voxelWalkWgsl` over the blocks the draw batches carry while something on the page reads that walk (the light volume, a bench's check; none, and nothing is packed), to the mips only: a second copy of the loop sharing three step helpers (`walk-steps.ts`), held equal by a 1,200-ray check, not one definition; `ctx.voxels.raycast` and the editor's picks; light rays stop at half coverage, the voxels', lit props' and structure stamps' joined at level 0, and carry a transmittance through the cells a body covers in part under that (a block's cover, 4 bits a cell in two page slots beside its page, found by the table entry's fourth word; the GPU walk reads the same words); `walkWithGrids` walks a world and its structure grids each in its own frame, CPU only, the grids along a ray from a
 tile index, `GridWalkIndex`: `ctx.voxels.raycast` and the Scene view's pick); one scene realizer for the editor and games; one bone palette a character
 (`three-adapter` `model-parts.ts`: a rig instance's skinned meshes and its worn parts on one `THREE.Skeleton` in the
 rig's palette order, each part prepared once per part and rig, its joints remapped by name and its bind fitted by the one

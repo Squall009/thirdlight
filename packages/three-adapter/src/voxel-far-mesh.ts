@@ -72,7 +72,8 @@ import { viewGrazeCosine } from './voxel-cover-tint';
 import { FarVisibility } from './voxel-far-visibility';
 import { meshWarmDraw, type WarmDraw } from './program-warmer';
 import { FineBrickBuilder, fineDeviceOf, type FineBrickCheck, type FineBrickResult } from './voxel-fine-bricks';
-import type { VoxelGridRenderer, VoxelSurface } from './voxel-surface';
+import type { VoxelGridRenderer } from './voxel-grid-store';
+import type { VoxelSurface } from './voxel-surface';
 
 const TSL: N = TSLTyped;
 const RECOLOUR_SPAN = threadProfiler.span('far bricks recoloured', 'voxelApply');
@@ -234,7 +235,7 @@ export class VoxelFarView {
   }
   /** Groups rebuilt (draws replaced) since made. */
   rebuilds = 0;
-  /** The brick atlas's trims: its unused end given back after each change, a jump's survivors moved down. */
+  /** The brick atlas's changes of size: its unused end given back once the far field rests, a jump's survivors moved down. */
   readonly trimmer: FarAtlasTrimmer = new FarAtlasTrimmer({
     atlas: () => this.atlas,
     renderer: () => this.uploader(),
@@ -451,7 +452,6 @@ export class VoxelFarView {
     // Regions given from here on belong to the new version: a round reduced before it never speaks for them.
     this.owners.version++;
     if (far.seq !== undefined) this.farSeq = far.seq;
-    this.atlas?.frame();
     this.media.liquid?.apply(far.added, far.removed);
     this.media.gas?.apply(far.added, far.removed);
     for (const n of far.removed) {
@@ -522,7 +522,7 @@ export class VoxelFarView {
       this.nodesChanged(added, far.removed.map((n) => mipNodeKey(n)));
     }
     for (const g of [...this.groups.values()]) if (g.dirty) this.rebuild(g);
-    this.trimmer.run();
+    this.trimmer.changed();
     this.lastBuildMs = performance.now() - t0;
   }
 
@@ -782,7 +782,6 @@ export class VoxelFarView {
       g.copies = copies;
       mesh.onBeforeRender = (_r, scene, camera) => {
         this.checkPalette(camera);
-        this.trimmer.check();
         copies?.beforeDraw(scene, scene.overrideMaterial === null);
       };
     } else {

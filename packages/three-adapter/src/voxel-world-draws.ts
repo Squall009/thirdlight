@@ -91,7 +91,8 @@ import type { VoxelLookRecord } from './voxel-material-looks';
 import type { VoxelKitSet } from './voxel-kit-pieces';
 import { voxelWorldDecalsOf } from './voxel-world-decals';
 import { VoxelWorldLights } from './voxel-world-lights';
-import { createVoxelSurface, type VoxelGridRenderer, type VoxelSurface } from './voxel-surface';
+import { STORE_COPY_BYTES, type VoxelGridRenderer } from './voxel-grid-store';
+import { createVoxelSurface, type VoxelSurface } from './voxel-surface';
 import { NO_PIECES_END_M } from './voxel-piece-tint';
 import type { CoverTint } from './voxel-cover-tint';
 import { LightStoreChoice, voxelGasFromUrl, voxelLightStoreFromUrl, voxelLiquidFromUrl, voxelPathsFromUrl, voxelShadowsFromUrl, type VoxelLightStore } from './voxel-surface-path';
@@ -713,7 +714,7 @@ export class VoxelWorldDraws {
       for (const w of this.worlds.values()) if (!w.shared) w.view.warmRelief(true);
     }
     threadProfiler.begin(VOXEL_GRIDS_SPAN);
-    for (const w of this.worlds.values()) if (!w.shared) w.surface.grids.frame();
+    this.storesFrame();
     threadProfiler.end(VOXEL_GRIDS_SPAN);
     this.lights.frame();
     // Fog's density windows: each world's round the eye, in the tier's shape, the chunks touched read within the
@@ -787,6 +788,17 @@ export class VoxelWorldDraws {
     this.tickState.usesResult.eye = eye;
     this.tickState.usesResult.uses = uses;
     return this.tickState.usesResult;
+  }
+
+  /** The worlds' stores on the GPU that are changing their size (near, far and the light's walk), filled for a frame ({@link STORE_COPY_BYTES} between them). */
+  private storesFrame(): void {
+    const r = this.opts.renderer() as unknown as VoxelGridRenderer | null;
+    let bytes = STORE_COPY_BYTES;
+    for (const w of this.worlds.values()) {
+      if (!w.shared) bytes -= w.surface.gridRoom.frame(r, bytes).bytes;
+      bytes -= w.view.far.trimmer.frame(bytes);
+    }
+    for (const g of this.walks.values()) bytes -= g.frame(bytes);
   }
 
   /**

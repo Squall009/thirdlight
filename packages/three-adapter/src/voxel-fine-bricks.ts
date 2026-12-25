@@ -28,7 +28,7 @@ import { PipelineBuild, type ComputePipelineDevice } from './compute-pipelines';
 import { GPU_BUFFER_USAGE, GPU_MAP_READ, type GpuBuffer, type GpuEncoder, type GpuTexture } from './tracer-gpu';
 import type { FarBrickAtlas } from './voxel-far-bricks';
 import { FINE_BRICK_ROWS, FINE_BRICKS_WGSL, FINE_COLOUR_PER_ROW, FINE_COLOUR_WORDS, FINE_CORNERS, FINE_DIST_PER_ROW, FINE_DIST_WORDS, FINE_KIND, FINE_META_WORDS, FINE_NODE_BRICKS, FINE_PARAM_WORDS, FINE_ROW_BYTES, FINE_WORKGROUP, fineParams, fineScratchFloats } from './voxel-fine-bricks-wgsl';
-import type { VoxelGridRenderer } from './voxel-surface';
+import type { VoxelGridRenderer, VoxelShaderGrids } from './voxel-grid-store';
 
 /** The page flag that turns fine far bricks on (`?fineBricks=1`): what the page asks its streamer for. */
 export const FINE_BRICKS_URL_PARAM = 'fineBricks';
@@ -309,22 +309,25 @@ export class FineBrickBuilder {
     const r = this.renderer;
     const regions: THREE.Vector3[] = [];
     for (let k = 0; k < stored.length; k++) regions.push(this.atlas.allocate(r));
-    // After every allocation: a growth replaces the textures, and the copies go into the textures as they are now.
+    // After every allocation: a growth replaces the textures, and the copies go into the textures as they are now
+    // (and into the ones filled beside them, where their copy has passed the brick).
     r.initTexture(this.atlas.distance.texture);
     r.initTexture(this.atlas.colours.texture);
     const backend = r.backend as unknown as { get(t: THREE.Texture): { texture?: GpuTexture } };
-    const distTex = backend.get(this.atlas.distance.texture).texture;
-    const colourTex = backend.get(this.atlas.colours.texture).texture;
-    if (distTex === undefined || colourTex === undefined) throw new Error('fine far bricks: the atlas is not on the GPU');
     const enc = this.device.createCommandEncoder();
     const size = { width: S, height: S, depthOrArrayLayers: S };
+    const copy = (store: VoxelShaderGrids, region: THREE.Vector3, offset: number): void => {
+      for (const { texture, at } of store.placesOf(region)) {
+        const to = backend.get(texture).texture;
+        if (to === undefined) throw new Error('fine far bricks: the atlas is not on the GPU');
+        enc.copyBufferToTexture({ buffer: slot.staged, offset, bytesPerRow: FINE_ROW_BYTES, rowsPerImage: S }, { texture: to, origin: { x: at.x, y: at.y, z: at.z } }, size);
+      }
+    };
     stored.forEach((b, k) => {
-      const at = regions[k]!;
-      const origin = { x: at.x, y: at.y, z: at.z };
       const dOff = Math.floor(b / FINE_DIST_PER_ROW) * FINE_BRICK_ROWS * FINE_ROW_BYTES + (b % FINE_DIST_PER_ROW) * 12;
       const cOff = DIST_BYTES + Math.floor(b / FINE_COLOUR_PER_ROW) * FINE_BRICK_ROWS * FINE_ROW_BYTES + (b % FINE_COLOUR_PER_ROW) * S * FAR_BRICK_BAKED_BYTES;
-      enc.copyBufferToTexture({ buffer: slot.staged, offset: dOff, bytesPerRow: FINE_ROW_BYTES, rowsPerImage: S }, { texture: distTex, origin }, size);
-      enc.copyBufferToTexture({ buffer: slot.staged, offset: cOff, bytesPerRow: FINE_ROW_BYTES, rowsPerImage: S }, { texture: colourTex, origin }, size);
+      copy(this.atlas.distance, regions[k]!, dOff);
+      copy(this.atlas.colours, regions[k]!, cOff);
     });
     this.device.queue.submit([enc.finish()]);
     // Later writes to this slot's buffers queue after these copies.

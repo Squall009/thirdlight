@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { COVER_POINT_STEPS, bakeCoverPoints, coverPointAt, coverPointNormal, coverPointsBelow } from './cover-points';
+import { COVER_POINT_FLOATS, COVER_POINT_STEPS, bakeCoverPoints, coverPointAt, coverPointCopy, CoverCopyReader, coverPointNormal, coverPointsBelow, type CoverPointSet } from './cover-points';
 import { bakeScatterCell, type ScatterGround, type ScatterRect, type ScatterSurface, type ScatterRule } from './scatter';
 
 const ORIGIN = [10, 2, -5];
@@ -117,6 +117,31 @@ describe('cover point sets', () => {
       const s = Math.abs(u[0]!) + Math.abs(u[1]!) + Math.abs(u[2]!);
       const back = coverPointNormal(Math.round(((u[0]! / s) * 0.5 + 0.5) * 255), Math.round(((u[2]! / s) * 0.5 + 0.5) * 255));
       expect(Math.acos(Math.min(1, back[0] * u[0]! + back[1] * u[1]! + back[2] * u[2]!))).toBeLessThan(0.025);
+    }
+  });
+
+  it('read many at a time are the same copies, for rules that lean, turn, hang and scale as they like', () => {
+    let seed = 5;
+    const byte = (from: number, to: number): number => from + (((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) >>> 12) % (to - from));
+    const n = 3000;
+    const data = new Float32Array(n * COVER_POINT_FLOATS);
+    // Every place, height, threshold, turn and size; normals near up, and one in ten anywhere.
+    for (let i = 0; i < n; i++) {
+      const [u, v] = i % 10 === 0 ? [byte(0, 256), byte(0, 256)] : [byte(110, 146), byte(110, 146)];
+      data.set([byte(0, COVER_POINT_STEPS) + byte(0, COVER_POINT_STEPS) * COVER_POINT_STEPS, byte(0, 4000) / 100, byte(0, 256) + byte(0, 256) * 256 + byte(0, 256) * 65536, u + v * 256], i * COVER_POINT_FLOATS);
+    }
+    const set: CoverPointSet = { x0: -32, z0: 48, w: 16, d: 16, low: 0, high: 40, count: n, data };
+    for (const rule of [{}, { align: 1 }, { align: 0.4, yaw: 90, scale: [0.6, 1.8] as [number, number] }, { align: 1, hang: '-x' as const, yaw: 20 }, { hang: '+z' as const }]) {
+      const r = new CoverCopyReader(rule);
+      for (let i = 0; i < n; i++) {
+        const p = coverPointAt(set, i);
+        const c = coverPointCopy(p, rule);
+        r.read(set, i);
+        const got = [r.x, r.y, r.z, r.threshold, r.rx, r.ry, r.rz, r.rw, r.scale];
+        [p.x, p.y, p.z, p.threshold, ...c.rotation, c.scale].forEach((want, k) => {
+          if (Math.abs(got[k]! - want) > 1e-12) throw new Error(`point ${i}, value ${k}: ${got[k]} is not ${want} (${JSON.stringify(rule)})`);
+        });
+      }
     }
   });
 });

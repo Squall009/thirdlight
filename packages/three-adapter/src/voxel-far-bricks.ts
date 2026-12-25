@@ -14,7 +14,8 @@
  *   when it arrives (`queue.writeTexture` on WebGPU, `texSubImage3D` on
  *   WebGL 2) and their regions given back when it goes; the atlas grows by
  *   a copy on the GPU and gives back what its released bricks left at its
- *   end ({@link VoxelShaderGrids.trim}). Each node's brick table is a page of two more stores.
+ *   end, both a few megabytes a frame beside the frames drawn from it
+ *   (voxel-grid-store.ts). Each node's brick table is a page of two more stores.
  * - **Draw.** A node is one instance of its stored bricks' marched boxes'
  *   union, all of a group in one instanced draw with one material for every
  *   group. The box's back faces are drawn (the camera may be inside one),
@@ -53,8 +54,8 @@ import { declareVertexReach } from './vertex-reach';
 import { FAR_BOX_FROM, FAR_BOX_STEPS, FAR_NODE_CORNER_FLOAT, FAR_NODE_FLOATS, FAR_NODE_HI_FLOAT, FAR_NODE_LO_FLOAT, FAR_NODE_PAGE_FLOAT, packFarBoxCorner } from './voxel-far-cull';
 import { FAR_FINE_CELL_M_BELOW, type FarFineShade } from './voxel-far-fine-shade';
 import { farHitBrickOf, farVisibilityMaterial, farVisibilityOutput } from './voxel-far-visibility';
-import type { RegionMove } from './region-texture';
-import { VoxelShaderGrids, type RegionTexels, type VoxelGridRenderer, type VoxelSurface } from './voxel-surface';
+import { StoresInStep, VoxelShaderGrids, type RegionTexels, type VoxelGridRenderer } from './voxel-grid-store';
+import type { VoxelSurface } from './voxel-surface';
 
 const TSL: N = TSLTyped;
 const { Break, Discard, Fn, If, Loop, abs, cameraPosition, cameraProjectionMatrix, clamp, dot, float, floor, int, ivec3, length, max, min, mod, modelWorldMatrix, modelWorldMatrixInverse, normalize, positionGeometry, property, round, screenCoordinate, screenSize, select, varying, vec3, vec4 } = TSL;
@@ -66,14 +67,14 @@ export function regionKey(at: THREE.Vector3): string {
 
 /** What an atlas trim moved: each brick region's and page's new origin by its old origin's {@link regionKey}. */
 export interface FarAtlasMoves {
-  readonly bricks: Map<string, THREE.Vector3>;
-  readonly pages: Map<string, THREE.Vector3>;
+  readonly bricks: ReadonlyMap<string, THREE.Vector3>;
+  readonly pages: ReadonlyMap<string, THREE.Vector3>;
 }
 
-/** Two stores' moves alike (absent: neither asked to move). */
-function sameMoves(a: readonly RegionMove[] | undefined, b: readonly RegionMove[] | undefined): boolean {
-  if (a === undefined || b === undefined) return a === b;
-  return a.length === b.length && a.every((m, i) => m.from.equals(b[i]!.from) && m.to.equals(b[i]!.to));
+/** What a frame of the atlas's change of size did: the bytes it copied, and what a trim that is now whole moved (null: none is). */
+export interface FarAtlasStep {
+  readonly bytes: number;
+  readonly trimmed: FarAtlasMoves | null;
 }
 
 function unpackCorner(v: N): N {
@@ -113,6 +114,9 @@ export class FarBrickAtlas {
    */
   readonly pages: VoxelShaderGrids;
   readonly pageBounds: VoxelShaderGrids;
+  /** A brick's three regions share an origin, and a node's two pages: each group hands out, grows and shrinks as one. */
+  private readonly bricks = new StoresInStep([this.distance, this.colours, this.glows]);
+  private readonly nodePages: StoresInStep;
   private readonly scratch = new Uint8Array(DISTANCE_BRICK_SAMPLES * FAR_BRICK_BAKED_BYTES);
   private readonly glowScratch = new Uint8Array(DISTANCE_BRICK_SAMPLES);
   private boundsScratch: Uint8Array | null = null;
@@ -122,6 +126,7 @@ export class FarBrickAtlas {
     const page: RegionTexels = { format: THREE.RGBAFormat, bytes: 4, filter: THREE.NearestFilter };
     this.pages = new VoxelShaderGrids({ side: nodeBricks }, page);
     this.pageBounds = new VoxelShaderGrids({ side: nodeBricks }, page);
+    this.nodePages = new StoresInStep([this.pages, this.pageBounds]);
   }
 
   /** Bricks resident. */
@@ -136,9 +141,7 @@ export class FarBrickAtlas {
   /** A node's brick table (its bricks' regions as {@link add} gave them); its page's origin (null: no brick stored). */
   addPage(renderer: VoxelGridRenderer, b: FarBricks, regions: readonly THREE.Vector3[], octants = 0): THREE.Vector3 | null {
     if (regions.length === 0) return null;
-    const at = this.pages.allocate(renderer);
-    const twin = this.pageBounds.allocate(renderer);
-    if (!at.equals(twin)) throw new Error('far brick atlas: the two page stores parted');
+    const at = this.nodePages.allocate(renderer);
     this.writePage(renderer, at, b, regions, octants);
     return at;
   }
@@ -201,20 +204,12 @@ export class FarBrickAtlas {
   /** Gives a node's page back. */
   removePage(at: THREE.Vector3): void {
     this.tables.delete(regionKey(at));
-    this.pages.release(at);
-    this.pageBounds.release(at);
+    this.nodePages.release(at);
   }
 
-  /**
-   * A brick's region in every sample store (the distances, the baked colours, the glows): they hand out and grow alike,
-   * so a brick's three regions share an origin.
-   */
+  /** A brick's region: the same place in every sample store (the distances, the baked colours, the glows). */
   allocate(renderer: VoxelGridRenderer): THREE.Vector3 {
-    const at = this.distance.allocate(renderer);
-    const cAt = this.colours.allocate(renderer);
-    const gAt = this.glows.allocate(renderer);
-    if (!at.equals(cAt) || !at.equals(gAt)) throw new Error('far brick atlas: the region stores parted');
-    return at;
+    return this.bricks.allocate(renderer);
   }
 
   /**
@@ -261,52 +256,42 @@ export class FarBrickAtlas {
 
   /** Gives a node's regions back. */
   remove(regions: readonly THREE.Vector3[]): void {
-    for (const r of regions) {
-      this.distance.release(r);
-      this.colours.release(r);
-      this.glows.release(r);
-    }
+    for (const r of regions) this.bricks.release(r);
   }
 
   /**
-   * Gives back the atlas's space its released bricks and pages left at its end (the stores in step: they hand out
-   * and give back alike). True when a store shrank. With `moved`, bricks and pages still held past the smaller size
-   * are moved into it (a jump leaves the few it kept spread over the end): their new origins by their old origins'
-   * {@link regionKey}, the page tables' CPU copies re-keyed (a page holding a moved brick is the caller's to write
-   * again).
+   * Begins giving back the space its released bricks and pages left at its end. With `moving`, bricks and pages still
+   * held past the smaller size move into it (a jump leaves the few it kept spread over the end). It is done over the
+   * next frames ({@link frame}); a brick or page handed out or given back before that ends it. False: nothing to give
+   * back now.
    */
-  trim(renderer: VoxelGridRenderer, moved?: FarAtlasMoves): boolean {
-    const list = (): RegionMove[] | undefined => (moved === undefined ? undefined : []);
-    const brickMoves = list();
-    const bricks = this.distance.trim(renderer, brickMoves);
-    for (const twin of [this.colours, this.glows]) {
-      const own = list();
-      if (twin.trim(renderer, own) !== bricks || twin.capacity !== this.distance.capacity || !sameMoves(own, brickMoves)) throw new Error('far brick atlas: the region stores parted');
-    }
-    const pageMoves = list();
-    const boundMoves = list();
-    const pages = this.pages.trim(renderer, pageMoves);
-    if (this.pageBounds.trim(renderer, boundMoves) !== pages || this.pageBounds.capacity !== this.pages.capacity || !sameMoves(boundMoves, pageMoves)) throw new Error('far brick atlas: the two page stores parted');
-    if (moved !== undefined) {
-      for (const m of brickMoves!) moved.bricks.set(regionKey(m.from), m.to);
-      // The moved pages' tables under their new origins (the old and new origins never overlap: new ones were free).
-      const tables = pageMoves!.map((m) => [m.to, this.tables.get(regionKey(m.from))] as const);
-      for (const m of pageMoves!) {
-        this.tables.delete(regionKey(m.from));
-        moved.pages.set(regionKey(m.from), m.to);
-      }
-      for (const [to, table] of tables) if (table !== undefined) this.tables.set(regionKey(to), table);
-    }
-    return bricks || pages;
+  beginTrim(moving: boolean): boolean {
+    const bricks = this.bricks.beginTrim(moving);
+    return this.nodePages.beginTrim(moving) || bricks;
   }
 
-  /** Textures replaced by a growth or a trim are disposed once no frame binds them. */
-  frame(): void {
-    this.distance.frame();
-    this.colours.frame();
-    this.glows.frame();
-    this.pages.frame();
-    this.pageBounds.frame();
+  /** Its size is changing: a larger or a smaller atlas is being filled. */
+  get changing(): boolean {
+    return this.bricks.changing || this.nodePages.changing;
+  }
+
+  /**
+   * Once a frame: about `bytes` more copied into the atlas of its next size, begun by itself once few regions are
+   * free, and textures replaced two frames ago disposed. The bricks and pages a trim moved come with it, by their old
+   * origins' {@link regionKey}: their holders must take the new ones (the page tables' CPU copies have; a page naming
+   * a moved brick is the caller's to write again).
+   */
+  frame(renderer: VoxelGridRenderer, bytes: number): FarAtlasStep {
+    const b = this.bricks.frame(renderer, bytes);
+    const p = this.nodePages.frame(renderer, bytes - b.bytes);
+    if (b.trimmed === null && p.trimmed === null) return { bytes: b.bytes + p.bytes, trimmed: null };
+    const bricks = new Map((b.trimmed ?? []).map((m) => [regionKey(m.from), m.to]));
+    const pages = new Map((p.trimmed ?? []).map((m) => [regionKey(m.from), m.to]));
+    // The moved pages' tables under their new origins (the old and new origins never overlap: new ones were free).
+    const tables = (p.trimmed ?? []).map((m) => [m.to, this.tables.get(regionKey(m.from))] as const);
+    for (const from of pages.keys()) this.tables.delete(from);
+    for (const [to, table] of tables) if (table !== undefined) this.tables.set(regionKey(to), table);
+    return { bytes: b.bytes + p.bytes, trimmed: { bricks, pages } };
   }
 
   dispose(): void {
