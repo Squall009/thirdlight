@@ -1138,9 +1138,13 @@ export class VoxelStreamer {
    * ends; work no one answers (air derived around air within an update's
    * derive time, sections waiting for it) goes on after
    * {@link SETTLE_POLL_MS} at the latest, so a world of air settles too.
+   * Once the pool is closed nothing can be requested: it answers a job at once
+   * and never with a result, so asking again would not end, nor let anything
+   * else on this thread run.
    */
   async settle(maxUpdates = 100_000): Promise<void> {
     for (let i = 0; i < maxUpdates; i++) {
+      if (!this.opts.pool.open) return;
       this.update();
       if (this.idle()) return;
       await new Promise<void>((resolve) => {

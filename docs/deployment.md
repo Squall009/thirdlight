@@ -112,6 +112,18 @@ is then at `http://10.0.10.223:8501/` (token from
 before 2026-09-23 printed it there; if yours did, rotate the token (see
 below).
 
+## What the browser keeps
+
+The editor's scripts, workers, icons and decoders come from an address that
+names their build (`/editor-build/<digest>/…`), so the browser keeps them and
+a reload brings only the page and the project's data. A rebuild gives them a
+new address: reload the page after it, there is no cache to clear. Play's
+scripts are kept the same way (`/play-build/<digest>/…`).
+
+Scripts, JSON and WebAssembly go out compressed: brotli where the browser
+takes it (over https and on localhost), else gzip. A proxy in front needs no
+compression of its own.
+
 ## Behind a reverse proxy
 
 The backend accepts only the exact origins it was started with, and the

@@ -235,11 +235,16 @@ export class AdapterRenderer {
 
   /** A renderer is still being made (the next frames may be skipped). */
   starting(): boolean {
+    if (this.failed()) return false;
     const h = this.handle;
-    // No renderer yet: the next frame creates one, unless that was tried and failed.
-    if (h === null) return !this.attempted && typeof this.canvas?.getContext === 'function';
-    const state = h.info().state;
-    return state !== 'failed' && state !== 'lost' && (h.current() === null || !h.ready());
+    // No renderer yet: the next frame creates one.
+    return h === null || (h.info().state !== 'lost' && (h.current() === null || !h.ready()));
+  }
+
+  /** There is no renderer and none will come: making one was refused, or given up. */
+  failed(): boolean {
+    const h = this.handle;
+    return h === null ? this.attempted || typeof this.canvas?.getContext !== 'function' : h.info().state === 'failed';
   }
 
   /** The context listeners go; the renderer is disposed (its WebGL 2 backend drops its context). */

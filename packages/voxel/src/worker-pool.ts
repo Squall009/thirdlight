@@ -408,6 +408,11 @@ export class WorkerPool {
     for (const l of this.failureListeners.splice(0)) l(this.failure);
   }
 
+  /** Whether the pool runs jobs (its owner has not closed it). */
+  get open(): boolean {
+    return !this.closed;
+  }
+
   /** Workers jobs are sent to (a resize down leaves the busy ones past it to finish their jobs). */
   get size(): number {
     return this.active;

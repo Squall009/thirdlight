@@ -134,6 +134,8 @@ export interface QualityControl {
   choose(id: string | null): boolean;
   /** The level drawn. */
   level(): QualityLevelConfig;
+  /** Whether somebody or the device picked that level (false: it is the highest only until the renderer is up). */
+  settled(): boolean;
   /** Whether frames go through the environment renderer for the level (a level was chosen or set, or it draws without MSAA). */
   needsEnvironment(): boolean;
   /** A new environment renderer draws the level. */
@@ -229,6 +231,7 @@ export function createQualityControl(targets: QualityTargets, o: { readonly proj
       return true;
     },
     level: current,
+    settled: () => device !== null || wanted() !== null,
     needsEnvironment: () => wanted() !== null || current().msaa === 0,
     applyEnvironment(env) {
       env.setQuality(wanted());

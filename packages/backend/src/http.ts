@@ -7,14 +7,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { sessionError, statusFor, type SessionError } from '@thirdlight/protocol';
 import type { CommandError } from '@thirdlight/workspace';
 
+import { sendText } from './http-send';
 import { MAX_HTTP_BODY } from './util';
 
 export type BodyRead = { ok: true; bytes: Uint8Array } | { ok: false; error: SessionError };
 
 export const sendJson = (res: ServerResponse, status: number, body: unknown): void => {
-  res.setHeader('content-type', 'application/json');
   res.statusCode = status;
-  res.end(JSON.stringify(body));
+  sendText(res, 'application/json', JSON.stringify(body));
 };
 
 export const sendError = (res: ServerResponse, error: SessionError, statusOverride?: number): void => {

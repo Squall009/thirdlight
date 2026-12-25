@@ -72,7 +72,7 @@ function emitEditorPage() {
   console.log('build: voxel world page: -> dist/editor/voxel-world.html');
 }
 
-/** The pinned option set (normative — the same set for all three bundles). */
+/** The pinned option set (normative — the same set for every bundle; the editor's own add `EDITOR_OPTIONS`). */
 const PINNED_OPTIONS = {
   bundle: true,
   platform: 'browser',
@@ -85,6 +85,15 @@ const PINNED_OPTIONS = {
   // loader port always sets the real decoder path).
   define: { 'import.meta.url': 'location.href' },
 };
+
+/**
+ * What the editor page loads (its script and its workers) is made smaller: the
+ * code nothing calls and the spaces are left out, about half the bytes to
+ * read, compile and send at an opening. Names stay as they are written, so an
+ * error's stack still says where it happened; the map next to each script
+ * gives the line (without the source text, as an export's does).
+ */
+const EDITOR_OPTIONS = { treeShaking: true, minifyWhitespace: true, minifySyntax: true, sourcemap: 'linked', sourcesContent: false };
 
 /**
  * Every `import … from 'three'` (the engine's and three's own
@@ -217,7 +226,7 @@ for (const b of BUNDLES) {
   }
   const out = join(root, b.out);
   mkdirSync(dirname(out), { recursive: true });
-  await esbuild.build({ entryPoints: [entry], outfile: out, ...PINNED_OPTIONS, define: { ...PINNED_OPTIONS.define, ...(b.define ?? {}) }, plugins: [THREE_WEBGPU_ONLY_PLUGIN] });
+  await esbuild.build({ entryPoints: [entry], outfile: out, ...PINNED_OPTIONS, ...(b.out.startsWith('dist/editor/') ? EDITOR_OPTIONS : {}), define: { ...PINNED_OPTIONS.define, ...(b.define ?? {}) }, plugins: [THREE_WEBGPU_ONLY_PLUGIN] });
   console.log(`build: ${b.name}: ${b.entry} -> ${b.out}`);
   built += 1;
 }

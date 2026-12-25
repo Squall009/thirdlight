@@ -53,10 +53,14 @@ afterEach(() => {
 const WORLD = { world: 'w' };
 const entity = { id: 'world', name: 'World', parentId: null, kind: 'entity', active: true, visible: true, locked: false, static: true, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1], components: { voxelWorld: WORLD } } as unknown as ProjectedEntity;
 
-/** A view whose adapter draws at `level.now` (no renderer yet: nothing is uploaded, only the worker is told). */
-function view(level: { now: QualityLevelConfig | null }): SceneVoxels {
-  const adapter = { qualityLevelSettings: () => level.now, rendererStarting: () => true };
-  return new SceneVoxels({ adapter: () => adapter as never, requestRender: () => undefined, source: { url: (w) => `http://view.test/worlds/${w}`, headers: {} } });
+/**
+ * A view whose adapter draws at `level.now` (no renderer yet: nothing is uploaded, only the worker is told). The level
+ * stays unless `level.settled` says that the device may still pick another; `level.frames` counts the frames asked for.
+ */
+function view(level: { now: QualityLevelConfig | null; settled?: boolean; frames?: number }): SceneVoxels {
+  const adapter = { qualityLevelSettings: () => level.now, qualityLevelSettled: () => level.settled ?? true, rendererStarting: () => true };
+  const requestRender = (): void => void (level.frames = (level.frames ?? 0) + 1);
+  return new SceneVoxels({ adapter: () => adapter as never, requestRender, source: { url: (w) => `http://view.test/worlds/${w}`, headers: {} } });
 }
 
 const opens = () => posted.filter((m): m is Extract<SceneVoxelsIn, { t: 'open' }> => m.t === 'open');
@@ -94,6 +98,34 @@ describe("the Scene view's streaming level", () => {
     expect(atHigh.levels.level0).not.toBe(atLow.levels.level0);
     expect(opens()[1]!.ring).toEqual(atHigh.ring);
     expect({ ...opens()[1]!.levels, relief: 0 }).toEqual({ ...atHigh.levels, relief: 0 });
+    v.dispose();
+  });
+
+  it('streams a world once at an opening: not before the device has picked the level', async () => {
+    // Until the renderer is up the view counts as drawing at the highest level.
+    const level = { now: engineQualityLevel('high') as QualityLevelConfig | null, settled: false, frames: 0 };
+    const v = view(level);
+    const at = new THREE.Vector3(1, 0, 1);
+    v.sync([entity]);
+    await settle();
+    // Nothing is streamed yet, and every frame asks for the next until the level is settled.
+    for (let frame = 0; frame < 3; frame++) {
+      const asked = level.frames;
+      v.focus(at);
+      expect(level.frames).toBeGreaterThan(asked);
+    }
+    await settle();
+    expect(posted).toEqual([]);
+
+    level.now = engineQualityLevel('low');
+    level.settled = true;
+    v.focus(at);
+    await settle();
+    v.focus(at);
+    await settle();
+    expect(posted.filter((m) => m.t === 'close')).toEqual([]);
+    expect(opens()).toHaveLength(1);
+    expect(opens()[0]!.ring).toEqual(resolveVoxelWorld(WORLD, level.now).ring);
     v.dispose();
   });
 });
