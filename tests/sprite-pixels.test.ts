@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import type { N } from '../packages/three-adapter/src/effects-tsl';
 import { isPicture, pictureFreshness, pictureMark, pictureMoves } from '../packages/three-adapter/src/motion-vectors';
 import { currentShare, shareLeft, shareToLeave, TAAU_CURRENT_WEIGHT } from '../packages/three-adapter/src/post-taau';
-import { freshShare, FRESH_FRAMES, shareAfter, tapsAcross } from '../packages/three-adapter/src/sprite-material';
+import { firstOf, freshShare, FRESH_FRAMES, secondOf, shareAfter, tapsAcross, twoNumbers } from '../packages/three-adapter/src/sprite-material';
 import { evaluate } from './support/tsl-cpu';
 
 const TSL: N = TSLTyped;
@@ -38,6 +38,18 @@ describe('how a picture is read', () => {
 
   it('takes a tap for every two texels a pixel covers, and no more than eight each way', () => {
     expect([0.1, 1, 2, 2.1, 4, 7, 16, 400].map((wide) => at(tapsAcross, wide))).toEqual([1, 1, 1, 2, 2, 4, 8, 8]);
+  });
+});
+
+describe('two whole numbers handed on as one', () => {
+  it('are read as they were, though what comes between the corners of a quad is not to the last bit', () => {
+    for (const [facing, row] of [[0, 0], [2, 0], [0, 1], [1, 7], [2, 255]] as const) {
+      const both = at(twoNumbers, facing, row);
+      for (const slip of [0, -1e-4, 1e-4]) {
+        expect(at(secondOf, both + slip)).toBe(row);
+        expect(at(firstOf, both + slip)).toBeCloseTo(facing, 3);
+      }
+    }
   });
 });
 

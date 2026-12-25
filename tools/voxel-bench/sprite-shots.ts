@@ -2,7 +2,7 @@
  * The shots of sprite-room-cli.ts: what stands in the room, how it is drawn and which part of the picture is kept.
  * Each shot asks one question about how a sprite looks.
  */
-import { camera, figure, sun, walking, WALK_SPEED, type Run } from './sprite-room';
+import { camera, figure, person, sun, walking, WALK_SPEED, type Run } from './sprite-room';
 import type { Box } from './texel-count';
 
 export interface SpriteVariant {
@@ -148,13 +148,30 @@ export const SPRITE_SHOTS: readonly SpriteShot[] = [
     name: 'shadows',
     question: 'The shadow with the sun behind the camera, half to the side and straight from the side',
     build: async (run) => {
-      await figure(run, 'Stands', [-1.2, 0, 1], 'stands');
-      await figure(run, 'Stands too', [1.2, 0, 0], 'stands');
-      await camera(run, [0, 2.2, 6.5], 16);
+      await person(run, 'Turns to the view about its height', [-1.6, 0, 1]);
+      await person(run, 'Looks at the view', [0, 0, 1], { facing: 'camera' });
+      await person(run, 'Stands still', [1.6, 0, 1], { facing: 'fixed' });
+      await camera(run, [0, 2.4, 6.5], 14);
     },
-    variants: [0, 45, 90].map((yaw) => ({ ...SHARP, name: `sun-${yaw}`, note: `the sun ${yaw}° round from straight behind the camera`, change: (run: Run) => sun(run, yaw, 40) })),
+    variants: [0, 45, 90, 135].map((yaw) => ({ ...SHARP, name: `sun-${yaw}`, note: `the sun ${yaw}° round from straight behind the camera`, change: (run: Run) => sun(run, yaw, 40) })),
     frames: 1,
-    crop: centred(760, 420, 0, 40),
+    crop: centred(760, 400, 0, 20),
+  },
+  {
+    name: 'lamp',
+    question: 'People round a lamp at night: each throws its whole shadow away from it',
+    build: async (run) => {
+      await sun(run, 0, 40, 0);
+      const lamp = [-1.9, -1.4] as const;
+      for (const [i, turn] of [-150, -90, -30, 30, 90].entries()) {
+        const a = (turn * Math.PI) / 180;
+        await person(run, `Round the lamp ${i + 1}`, [lamp[0] + 1.3 * Math.cos(a), 0, lamp[1] - 1.3 * Math.sin(a)]);
+      }
+      await camera(run, [-1.9, 3.2, 5.5], 26);
+    },
+    variants: [SHARP, LOW],
+    frames: 1,
+    crop: centred(760, 480),
   },
   {
     name: 'crowd',

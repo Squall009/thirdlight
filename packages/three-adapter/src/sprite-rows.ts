@@ -25,7 +25,7 @@ const TSL: N = TSLTyped;
  * Texels a row: the picture's rectangle on its page (shares of the page; a mirrored picture's runs from its right edge
  * with a negative width); its rectangle round the pivot (metres: left, bottom, width, height); the look (three packed
  * numbers and the palette row with the facing); then the last X axis and the frame the picture changed in, the last Y
- * axis and the frame it moved in, and the last place.
+ * axis and the frame it moved in, the last place and the way the picture runs for a light ({@link SpriteRows.cast}).
  */
 const ROW_TEXELS = 6;
 const FLOATS = 4;
@@ -74,6 +74,8 @@ export interface SpriteRowNodes {
   readonly lastX: N;
   readonly lastY: N;
   readonly lastPlace: N;
+  /** The way the picture runs for a light, along the ground. */
+  readonly runs: N;
 }
 
 export class SpriteRows {
@@ -169,6 +171,14 @@ export class SpriteRows {
     this.write(row, 4, this.now, 3);
   }
 
+  /**
+   * The way `row`'s picture runs where it is turned to a light and not to the view: the angle of its right on the
+   * ground, from +X toward +Z. A shadow is drawn where no view is known, and may be kept while the view turns.
+   */
+  cast(row: number, angle: number): void {
+    this.write(row, 5, angle, 3);
+  }
+
   /** Send what changed; the bytes it took. */
   upload(renderer: RegionUploadRenderer): number {
     let bytes = 0;
@@ -210,6 +220,7 @@ export class SpriteRows {
       lastX: x.xyz,
       lastY: y.xyz,
       lastPlace: last.xyz,
+      runs: TSL.vec3(TSL.cos(last.w), 0, TSL.sin(last.w)),
     };
   }
 

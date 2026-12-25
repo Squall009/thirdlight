@@ -206,7 +206,7 @@ export class AdapterEntities {
     const { splines } = this.deps;
     const t = e.components.transform;
     const c = e.components as { spline?: SplineComponent; materials?: Record<string, string>; model?: CoverModelLike; sprite?: SpriteComponent };
-    if (c.sprite !== undefined) this.deps.sprites?.realize(e.id, c.sprite, e.components);
+    if (c.sprite !== undefined) this.deps.sprites?.realize(e.id, c.sprite, e.components, this.staticScopes.has(e.id));
     if (c.spline !== undefined) splines.set(e.id, c.spline, t.position, this.deps.vertexPaint ? pathPaintOf(e.components) : undefined);
     // A model's ground cover (its faces read once it has loaded and stands still).
     if (c.model?.scatter !== undefined) this.deps.cover?.setModel(e.id, c.model);

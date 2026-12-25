@@ -363,7 +363,7 @@ export function meshWarmDraw(kind: WarmKind, meshes: () => Iterable<THREE.Mesh>,
  * once built. Also an instance set arriving as the camera nears it: hidden until its programs are built (`built`: the
  * keys built so far, so a set sharing them shows at once).
  */
-export function hiddenWarmDraw(hide: readonly THREE.Object3D[], reps: readonly THREE.Object3D[] | (() => readonly THREE.Object3D[]), o: { readonly kind?: WarmKind; readonly built?: Set<string>; keyOf?(m: THREE.Mesh): string; alive?(): boolean } = {}): WarmDraw {
+export function hiddenWarmDraw(hide: readonly THREE.Object3D[], reps: readonly THREE.Object3D[] | (() => readonly THREE.Object3D[]), o: { readonly kind?: WarmKind; readonly built?: Set<string>; keyOf?(m: THREE.Mesh): string; alive?(): boolean; shown?(): void } = {}): WarmDraw {
   const was = new Map<THREE.Object3D, boolean>();
   // Asked once, when the draw is first wanted (what it draws then, its materials on).
   let held: readonly THREE.Object3D[] = typeof reps === 'function' ? [] : reps;
@@ -386,6 +386,7 @@ export function hiddenWarmDraw(hide: readonly THREE.Object3D[], reps: readonly T
       was.clear();
       // The programs built now need no warm for the next draw that shares them (copies: their key, `programKeyOf`).
       if (o.built !== undefined) for (const m of held) o.built.add((o.keyOf ?? programKeyOf)(m as THREE.Mesh));
+      o.shown?.();
     },
     alive: () => o.alive?.() ?? true,
   };
@@ -395,11 +396,12 @@ export function hiddenWarmDraw(hide: readonly THREE.Object3D[], reps: readonly T
  * Batches with a program of their own kind (characters' parts drawn from the palette pool, sprites drawn by their
  * rows): one whose program is not built yet (`built`: by what three keys it by, so another material of the same shape
  * counts as built) is hidden while it is built in the background, frames presenting: a new kind of character shows a
- * few frames late instead of stopping the page.
+ * few frames late instead of stopping the page. `shown`: it is drawn from now on (its shadow too, in maps that may be
+ * kept while nothing in them moves).
  */
-export function kindBatchWarm(kind: 'skinned-batch' | 'sprites', built: Set<string>): (mesh: THREE.Mesh) => WarmDraw {
+export function kindBatchWarm(kind: 'skinned-batch' | 'sprites', built: Set<string>, shown?: (mesh: THREE.Mesh) => void): (mesh: THREE.Mesh) => WarmDraw {
   const keyOf = (m: THREE.Mesh): string => colourKeyOf(m, kind) ?? programKeyOf(m);
-  return (mesh) => hiddenWarmDraw([mesh], () => (built.has(keyOf(mesh)) ? [] : [mesh]), { kind, built, keyOf, alive: () => mesh.parent !== null });
+  return (mesh) => hiddenWarmDraw([mesh], () => (built.has(keyOf(mesh)) ? [] : [mesh]), { kind, built, keyOf, alive: () => mesh.parent !== null, shown: () => shown?.(mesh) });
 }
 
 /**
@@ -709,7 +711,7 @@ export class ProgramWarmer {
             handedCount += 1;
           }
         }
-        if (d.kind === 'copies' && this.deps.wantShadows !== undefined) this.handShadows(d, own, setShadows);
+        if ((d.kind === 'copies' || d.kind === 'sprites') && this.deps.wantShadows !== undefined) this.handShadows(d, own, setShadows);
       } else {
         if (d.kind === 'rebuild') {
           this.fgColourBuilt.clear();
@@ -847,7 +849,7 @@ export class ProgramWarmer {
   }
 
   /**
-   * A copies draw's casting draws whose shadow programs are not built yet, one a shadow key (`shadowKeyOf`), to `out`
+   * A copies draw's (or a batch of sprites') casting draws whose shadow programs are not built yet, one a shadow key (`shadowKeyOf`), to `out`
    * (counted); one whose key another draw's group is building waits for that group.
    */
   private handShadows(d: WarmDraw, own: readonly THREE.Object3D[], out: Map<string, Owned>): void {

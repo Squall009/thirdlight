@@ -7,6 +7,7 @@ import { AdapterSprites } from './adapter-sprites';
 import { BATCHED_LAYER, createAutoBatcher } from './batching';
 import { RenderGraph } from './render-graph';
 import type { CpuRenderer } from './region-renderer-fixture';
+import { isStaticCaster } from './shadow-casters';
 import { SPRITE_ROW_KEY, type SpriteRows } from './sprite-rows';
 import { rowOf, rowsRenderer } from './sprite-rows-fixture';
 import { SHEET_KEEP_MS, type SpritesOption } from './sprite-sheets';
@@ -38,6 +39,9 @@ function stage(o: { load?: SpritesOption['loadTexture']; textureKey?: SpritesOpt
   const sheets = new Map([['hero', HERO]]);
   const problems: string[] = [];
   const loads: string[] = [];
+  /** Whose shadow the maps were told of since they were last read, `kept` where the one of what never moves holds it. */
+  const told: string[] = [];
+  const ids: string[] = [];
   const time = { ms: 0 };
   const sprites = new AdapterSprites({
     option: {
@@ -52,7 +56,9 @@ function stage(o: { load?: SpritesOption['loadTexture']; textureKey?: SpritesOpt
     resources: createResourceManager({ schedule: (run) => queueMicrotask(run) }),
     nodeFor: (id) => graph.nodeFor(id),
     regroup: (x) => batcher.touch(x),
+    drawOf: (m) => batcher.drawOf(m),
     changed: () => undefined,
+    shadowChanged: (mesh) => told.push(`${ids.find((id) => sprites.meshOf(id) === mesh)}${isStaticCaster(mesh) ? ' kept' : ''}`),
     now: () => time.ms,
   });
   const camera = new THREE.PerspectiveCamera();
@@ -64,10 +70,11 @@ function stage(o: { load?: SpritesOption['loadTexture']; textureKey?: SpritesOpt
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, turn, 0));
     graph.world.setLocal(id, [x, 0, z], q.toArray(), [1, 1, 1]);
   };
-  const add = (id: string, component: Partial<SpriteComponent> = {}, x = 0): void => {
+  const add = (id: string, component: Partial<SpriteComponent> = {}, x = 0, still = false): void => {
+    ids.push(id);
     graph.addEntity(id, null);
     place(id, x);
-    sprites.realize(id, { sheet: 'hero', ...component }, {});
+    sprites.realize(id, { sheet: 'hero', ...component }, { sprite: component }, still);
   };
   const remove = (id: string): void => {
     graph.removeEntity(id);
@@ -94,9 +101,11 @@ function stage(o: { load?: SpritesOption['loadTexture']; textureKey?: SpritesOpt
   });
   /** The sprites each batch draws, by the row its copies carry. */
   const drawn = (): number[][] => copies().map((b) => b.map((c) => c.row).sort((x, y) => x - y));
+  /** Whose shadow the maps were told of since the last time. */
+  const heard = (): string[] => told.splice(0).sort();
   /** Row `id` holds. */
   const row = (id: string): number[][] => rowOf(rows, renderer, sprites.meshOf(id)!.userData[SPRITE_ROW_KEY] as number);
-  return { scene, sprites, graph, camera, written, hidden, sheets, problems, loads, time, add, remove, place, frame, batches, copies, drawn, row, rows };
+  return { scene, sprites, graph, camera, written, hidden, sheets, problems, loads, time, add, remove, place, frame, batches, copies, drawn, heard, row, rows };
 }
 
 /** The frame a row shows (its place on the page), mirrored or not, and the drawn frames its picture changed and it moved in. */
@@ -155,10 +164,105 @@ describe('sprites as they are drawn', () => {
     s.camera.position.set(2, 1, 20);
     s.camera.lookAt(0, 0, 0);
     expect(s.frame()).toBe(0);
+    // On its other side, both throw their shadows the way this view runs; the one that stands shows what it did.
     s.camera.position.set(0, 1, -20);
     s.camera.lookAt(0, 0, 0);
-    expect(s.frame()).toBe(4 * 16);
+    expect(s.frame()).toBe(2 * 6 * 16);
     expect(shown(s.row('walks'))).toMatchObject({ x: 0.25, mirrored: true });
+    expect(shown(s.row('stands'))).toMatchObject({ x: 0, changed: 2 });
+    expect(s.frame()).toBe(0);
+  });
+
+  it('throw their shadows the way the view runs, in steps, and tell the maps when they take one', async () => {
+    const s = stage();
+    s.add('a', { animation: 'idle' });
+    s.add('no shadow', { animation: 'idle', castShadow: false }, 1);
+    s.add('board', { animation: 'idle', facing: 'fixed' }, 2);
+    s.frame();
+    await settle();
+    s.frame();
+    /** The view goes round by `degrees`; the angle the picture of `a` runs at. */
+    const turn = (degrees: number): number => {
+      s.camera.position.set(20 * Math.sin((degrees * Math.PI) / 180), 1, 20 * Math.cos((degrees * Math.PI) / 180));
+      s.camera.lookAt(0, 1, 0);
+      s.frame();
+      return Math.round((s.row('a')[5]![3]! * 180) / Math.PI);
+    };
+    expect([turn(0), s.heard()]).toEqual([0, []]);
+    // It follows once the view is past three sixteenths of a turn from it, and goes back as late.
+    expect([turn(30), turn(60), s.heard()]).toEqual([0, 0, []]);
+    expect([turn(70), s.heard()]).toEqual([270, ['a']]);
+    expect([turn(40), turn(25), s.heard()]).toEqual([270, 270, []]);
+    expect([turn(15), s.heard()]).toEqual([0, ['a']]);
+  });
+
+  it('are told of when another picture throws another shadow, and not for another colour', async () => {
+    const s = stage();
+    s.add('a');
+    s.add('b', {}, 2);
+    s.written.pictures.set('a', picture('idle')).set('b', picture('idle'));
+    s.frame();
+    await settle();
+    s.frame();
+    expect([s.heard(), s.frame(), s.heard()]).toEqual([[], 0, []]);
+    s.written.pictures.set('b', picture('walk', 1, 'right'));
+    s.frame();
+    expect(s.heard()).toEqual(['b']);
+    s.written.sprites.set('a', { tint: '#ff0000', flashAmount: 1 });
+    s.frame();
+    expect(s.heard()).toEqual([]);
+    s.written.sprites.set('a', { cutoff: 0.9 });
+    s.frame();
+    expect(s.heard()).toEqual(['a']);
+    // The draw all of them waited in for its program: no map holds any of them yet.
+    s.sprites.shown(s.batches()[0]!);
+    expect(s.heard()).toEqual(['a', 'b']);
+  });
+
+  it('of an object that never moves keep their shadow while they show one picture, and cast as what moves does until it has lasted', async () => {
+    const s = stage();
+    s.add('tree', {}, 0, true);
+    s.add('walks', {}, 2);
+    s.written.pictures.set('tree', picture('idle')).set('walks', picture('idle'));
+    s.frame();
+    await settle();
+    s.frame();
+    s.frame();
+    /** The rows drawn together, those whose shadow is kept first. */
+    const groups = (): number[][] => {
+      const kept = s.batches().map((b) => isStaticCaster(b));
+      return s.batches().map((b, i) => ({ b, i })).filter(({ b }) => b.visible).sort((x, y) => Number(kept[y.i]) - Number(kept[x.i])).map(({ b }) => s.drawn()[s.batches().filter((x) => x.visible).indexOf(b)]!);
+    };
+    expect([groups(), s.heard()]).toEqual([[[0], [1]], []]);
+    s.written.pictures.set('tree', picture('fall'));
+    s.written.pictures.set('tree', picture('walk', 0, 'right'));
+    s.frame();
+    // It goes out of the kept map, and is drawn with the others.
+    expect([s.heard(), groups()]).toEqual([['tree kept'], [[0, 1]]]);
+    s.written.pictures.set('tree', picture('walk', 1, 'right'));
+    s.time.ms = 1000;
+    s.frame();
+    expect(s.heard()).toEqual(['tree']);
+    s.time.ms = 2900;
+    s.frame();
+    expect([s.heard(), groups()]).toEqual([[], [[0, 1]]]);
+    s.time.ms = 3000;
+    s.frame();
+    expect([s.heard(), groups()]).toEqual([['tree kept'], [[0], [1]]]);
+    // It did not last: twice as long before it is kept again.
+    s.written.pictures.set('tree', picture('idle'));
+    s.frame();
+    expect(s.heard()).toEqual(['tree kept']);
+    s.time.ms = 6900;
+    s.frame();
+    expect(s.heard()).toEqual([]);
+    s.time.ms = 7000;
+    s.frame();
+    expect(s.heard()).toEqual(['tree kept']);
+    // An editor that moves it: the scene tells of that itself.
+    s.place('tree', 5);
+    s.frame();
+    expect([s.heard(), groups()]).toEqual([[], [[0, 1]]]);
   });
 
   it('show the side the view has of them in the frame they come in, their images here already', async () => {

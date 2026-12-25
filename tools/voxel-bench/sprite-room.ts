@@ -23,8 +23,9 @@ export const WALK_SPEED = 1.5;
 export const FRAME_RATE = 8;
 /** A figure's side (m). */
 export const FIGURE = 1;
-/** The sprite sheet the figures are cut from. */
+/** The sprite sheet the figures are cut from, and the one of the people. */
 const SHEET = 'room-figures';
+const PEOPLE = 'room-people';
 
 const RED: Rgba = [220, 30, 30, 255];
 const WHITE: Rgba = [255, 255, 255, 255];
@@ -37,6 +38,35 @@ export function patternTexel(x: number, y: number, a: Rgba, b: Rgba): Rgba {
   if (x < 2 || y < 2 || x > last || y > last) return [0, 0, 0, 0];
   return ((x >> 1) + (y >> 1)) % 2 === 1 ? a : b;
 }
+
+/** A person with the left arm up (as the picture shows it): one plain colour, so whatever light and shadow do shows on it. */
+const PERSON = [
+  '....##..........',
+  '....##...###....',
+  '....##..#####...',
+  '....##..#####...',
+  '....##..#####...',
+  '....###..###....',
+  '.....###########',
+  '......##########',
+  '.......######.##',
+  '.......######.##',
+  '.......######.##',
+  '.......######.##',
+  '.......######.##',
+  '.......######.#.',
+  '.......######...',
+  '.......######...',
+  '.......######...',
+  '.......##..##...',
+  '.......##..##...',
+  '.......##..##...',
+  '.......##..##...',
+  '.......##..##...',
+  '......###..##...',
+  '......###..###..',
+];
+const SKIN: Rgba = [214, 196, 176, 255];
 
 const add = (a: Vec3, b: Vec3): number[] => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 
@@ -63,6 +93,19 @@ export async function makeRoomMaterials(run: Run, publish: Publish): Promise<voi
         { name: 'stands', steps: [[1000]], directions: { front: ['red'] } },
         { name: 'changes', loop: true, steps: [[1000 / FRAME_RATE], [1000 / FRAME_RATE]], directions: { front: ['red', 'blue'] } },
       ],
+    },
+  });
+  const [wide, high] = [PERSON[0]!.length, PERSON.length];
+  await publish(makePng(wide, high, (x, y) => (PERSON[y]![x] === '#' ? SKIN : [0, 0, 0, 0])), 'room-person');
+  await run('setSpriteSheet', {
+    sheet: {
+      spriteSheetFormat: 1,
+      sheetId: PEOPLE,
+      name: 'Room people',
+      pixelsPerMetre: 16,
+      pages: [{ color: 'room-person', size: [wide, high] }],
+      frames: [['stands', 0, 0, 0, wide, high]],
+      animations: [{ name: 'stands', steps: [[1000]], directions: { front: ['stands'] } }],
     },
   });
   await run('setMaterial', { material: { materialId: 'room-stone', name: 'room-stone', shader: 'standard', params: { roughness: 1 }, textures: { map: 'room-stone' } } });
@@ -101,6 +144,10 @@ export async function makeRoom(run: Run): Promise<void> {
 export const figure = (run: Run, name: string, at: Vec3, animation: 'stands' | 'changes', components: Record<string, unknown> = {}): Promise<string> =>
   place(run, name, at, { kind: 'group', components: { sprite: { sheet: SHEET, animation }, ...components } });
 
+/** A person, the feet at `at`, lit as any surface is (`look`: more of the sprite). */
+export const person = (run: Run, name: string, at: Vec3, look: Record<string, unknown> = {}, components: Record<string, unknown> = {}): Promise<string> =>
+  place(run, name, at, { kind: 'group', components: { sprite: { sheet: PEOPLE, animation: 'stands', ...look }, ...components } });
+
 /** What makes a figure walk back and forth along X at `WALK_SPEED`. */
 export const walking = (metres: number): Record<string, unknown> => ({ mover: { waypoints: [[metres, 0, 0]], speed: WALK_SPEED, mode: 'pingpong' } });
 /** A camera in the room looking along −Z (tilted down by `pitch` degrees); it wins over the scene's own. */
@@ -110,9 +157,9 @@ export async function camera(run: Run, at: Vec3, pitch = 0, components: Record<s
 }
 
 /** Turns the scene's own sun: `yaw` degrees round from shining straight away from the camera (−Z), `down` degrees below the horizon. */
-export async function sun(run: Run, yaw: number, down: number): Promise<void> {
+export async function sun(run: Run, yaw: number, down: number, intensity = 1.6): Promise<void> {
   const y = (yaw * Math.PI) / 180;
   const d = (down * Math.PI) / 180;
   const direction = [Math.sin(y) * Math.cos(d), -Math.sin(d), -Math.cos(y) * Math.cos(d)].map((v) => Math.round(v * 1e6) / 1e6);
-  await run('setComponent', { entityId: 'light-0001', component: 'light', value: { type: 'directional', color: '#fff4e0', intensity: 1.6, direction, castShadow: true } });
+  await run('setComponent', { entityId: 'light-0001', component: 'light', value: { type: 'directional', color: '#fff4e0', intensity, direction, castShadow: true } });
 }

@@ -73,6 +73,18 @@ describe.each([['WebGPU', false], ['WebGL 2', true]] as const)('the rows of spri
     expect([rows.now, rows.upload(r)]).toEqual([3, 0]);
   });
 
+  it('keep the way a picture runs for a light through a move and another picture', () => {
+    const rows = new SpriteRows();
+    const r = rowsRenderer(webgl);
+    const a = rows.take();
+    rows.cast(a, 0.75);
+    rows.moved(a, new THREE.Matrix4().setPosition(5, 6, 7).elements);
+    rows.picture(a, WALK);
+    rows.look(a, LOOK);
+    rows.upload(r);
+    expect(rowOf(rows, r, a)[5]).toEqual([5, 6, 7, 0.75]);
+  });
+
   it('grow with every row kept, and give a row to the next sprite as new', () => {
     const rows = new SpriteRows();
     const r = rowsRenderer(webgl);

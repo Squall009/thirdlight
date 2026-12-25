@@ -28,6 +28,7 @@
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
+import { OWN_SHADOW_PLACE_KEY } from './cluster-lights';
 import type { N } from './effects-tsl';
 import type { PictureRooms, ScenePicture } from './picture-part';
 import { buildScreenHistory, scenePassViewZ, ScreenHistoryLight, screenHistoryAt, takesScreenHistory, type ScreenHistoryStage } from './screen-history';
@@ -111,7 +112,8 @@ class ContactShadowedNode extends (THREE.Node as unknown as new (type?: string |
 
   setup(builder: N): N {
     const c = contactShadowsOf(builder);
-    if (c === null || !takesScreenHistory(builder)) return this.inner;
+    // What is looked up elsewhere than it is drawn would find itself in its own way.
+    if (c === null || !takesScreenHistory(builder) || builder.material?.userData?.[OWN_SHADOW_PLACE_KEY] !== undefined) return this.inner;
     // Read only where the map lets the sun through: indoors and in the map's shadow a pixel skips the history's read.
     return Fn(() => {
       const s = this.inner.toVar();

@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { WebGPURenderer } from 'three/webgpu';
 
 import { ClusterGpu } from './cluster-gpu';
-import { ClusteredLights, drawsClustered, registerClusteredLights } from './cluster-lights';
+import { ClusteredLights, drawsClustered, OWN_SHADOW_PLACE_KEY, registerClusteredLights, type OwnShadowPlace } from './cluster-lights';
 import { ClusterTextures } from './cluster-pack';
 import { LayeredPointLight } from './light-layers';
 import { localLightVariant } from './local-lights';
@@ -178,6 +178,28 @@ describe('the clustered lights', () => {
       return wgslOf(r, s, box(new THREE.MeshStandardMaterial()));
     };
     expect(lamps2(1)).toBe(lamps2(12));
+  });
+
+  it('look a material up in each lamp\'s shadow where it says, with as many compares', () => {
+    const r = renderer();
+    (r as unknown as { hasCompatibility: () => boolean }).hasCompatibility = () => true;
+    const scene = litScene();
+    const clustered = new ClusteredLights(new ClusterGpu(new ClusterTextures()));
+    clustered.shadows = clustered.areas = true;
+    scene.add(clustered);
+    const compares = (src: string): number => (src.match(/textureSampleCompare\(/g) ?? []).length;
+    const material = new THREE.MeshStandardMaterial();
+    const plain = compares(wgslOf(r, scene, box(material)));
+    let asked = 0;
+    material.userData[OWN_SHADOW_PLACE_KEY] = ((lamp, texel) => {
+      asked += 1;
+      return lamp.add(texel.mul(0.8125));
+    }) satisfies OwnShadowPlace;
+    const own = wgslOf(r, scene, box(material));
+    // A spot, a point light and an area light.
+    expect(asked).toBe(3);
+    expect((own.match(/0\.8125/g) ?? []).length).toBeGreaterThanOrEqual(3);
+    expect(compares(own)).toBe(plain);
   });
 
   it('read cookies from the light tables\' texture (no unit of its own), only while a spot projects one', () => {

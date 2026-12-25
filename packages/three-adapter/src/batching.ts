@@ -148,8 +148,11 @@ export interface BatchKeyParts {
   readonly surfaceRead: number | undefined;
   /** Skinned from the palette pool: its own program, and it walks with its wearer, so it never splits by world cell. */
   readonly skinned: boolean;
-  /** A sprite, which draws by its own row of values. */
-  readonly sprite: boolean;
+  /**
+   * A sprite, which draws by its own row of values (null: none): `still` while its shadow stays as it is, `live` else.
+   * One draw casts into one of the sun's maps, and a figure that walks must not take the trees' shadows out of theirs.
+   */
+  readonly sprite: 'still' | 'live' | null;
 }
 
 /**
@@ -291,7 +294,7 @@ export function batchKeyParts(mesh: THREE.Mesh): BatchKeyParts | null {
     seeThrough: objectSeeThrough(mesh),
     surfaceRead: mesh.userData[SURFACE_READ_KEY] as number | undefined,
     skinned: (mesh as THREE.SkinnedMesh).isSkinnedMesh === true,
-    sprite: mesh.userData[SPRITE_ROW_KEY] !== undefined,
+    sprite: mesh.userData[SPRITE_ROW_KEY] === undefined ? null : isStaticCaster(mesh) ? 'still' : 'live',
   };
 }
 
@@ -325,7 +328,7 @@ export function splitsByCell(parts: BatchKeyParts, triangles: number, detailedTr
 
 /** The group key of a batchable mesh: geometry, material, shadow flags, light layers and (detailed geometry not skinned only) the world cell. */
 export function batchKey(parts: BatchKeyParts, worldPosition: readonly [number, number, number] | null, cellSize: number): string {
-  const flags = `${parts.skinned ? 'K' : ''}${parts.castShadow ? 1 : 0}${parts.receiveShadow ? 1 : 0}${parts.lightLayers === LIGHT_LAYERS_ALL ? '' : `L${parts.lightLayers}`}${parts.localLights === undefined ? '' : `M${parts.localLights}`}${parts.room === undefined ? '' : `R${parts.room}`}${parts.decalLayers === undefined ? '' : `X${parts.decalLayers}`}${parts.decalOrder === null ? '' : `D${parts.decalOrder}`}${parts.occluder === '' ? '' : `O${parts.occluder}`}${parts.seeThrough ? '' : 'S0'}${parts.surfaceRead === undefined ? '' : `C${parts.surfaceRead}`}`;
+  const flags = `${parts.skinned ? 'K' : ''}${parts.sprite === 'still' ? 'T' : ''}${parts.castShadow ? 1 : 0}${parts.receiveShadow ? 1 : 0}${parts.lightLayers === LIGHT_LAYERS_ALL ? '' : `L${parts.lightLayers}`}${parts.localLights === undefined ? '' : `M${parts.localLights}`}${parts.room === undefined ? '' : `R${parts.room}`}${parts.decalLayers === undefined ? '' : `X${parts.decalLayers}`}${parts.decalOrder === null ? '' : `D${parts.decalOrder}`}${parts.occluder === '' ? '' : `O${parts.occluder}`}${parts.seeThrough ? '' : 'S0'}${parts.surfaceRead === undefined ? '' : `C${parts.surfaceRead}`}`;
   const base = `${keyIdOf(parts.geometry)}|${keyIdOf(parts.material)}|${flags}`;
   if (worldPosition === null || parts.skinned) return base;
   return `${base}|${Math.floor(worldPosition[0] / cellSize)},${Math.floor(worldPosition[1] / cellSize)},${Math.floor(worldPosition[2] / cellSize)}`;
@@ -555,7 +558,7 @@ function countGroups(groups: Iterable<Group>): { groups: number; batched: number
 
 /** What a group's draw is made with for its kind: a skinned group's character sphere, joined anew from its members; the rows of sprites. */
 function kindDrawOptions(g: Group): { paletteBases?: true; sphere?: THREE.Sphere; rowNumbers?: true } {
-  if (g.parts.sprite) return { rowNumbers: true };
+  if (g.parts.sprite !== null) return { rowNumbers: true };
   if (g.sphere === null) return {};
   characterSphereOf(g.members, g.sphere);
   return { paletteBases: true, sphere: g.sphere };
@@ -563,7 +566,7 @@ function kindDrawOptions(g: Group): { paletteBases?: true; sphere?: THREE.Sphere
 
 /** A group's draw that has a program of its own kind is handed to the host. A skinned one reads its members' pool and their bind (they share both: a member bound otherwise is not one). */
 function markKindDraw(g: Group, mesh: THREE.Mesh, made: Pick<AutoBatcherOptions, 'skinnedMade' | 'spritesMade'>): void {
-  if (g.parts.sprite) made.spritesMade?.(mesh);
+  if (g.parts.sprite !== null) made.spritesMade?.(mesh);
   if (g.sphere === null) return;
   const first = g.members[0]!.mesh;
   const draw: SkinDraw = { pool: first.userData[SKIN_POOL_KEY] as SkinPalettes, bind: groupBindOf(first.geometry)! };
@@ -573,7 +576,7 @@ function markKindDraw(g: Group, mesh: THREE.Mesh, made: Pick<AutoBatcherOptions,
 
 /** Fewest members group `g` needs to be drawn instanced (`minGroup`: the batcher's for groups of neither kind). */
 function leastOf(g: Group, minGroup: number): number {
-  return g.parts.sprite ? BATCH_MIN_SPRITE_GROUP : g.sphere !== null ? BATCH_MIN_SKINNED_GROUP : minGroup;
+  return g.parts.sprite !== null ? BATCH_MIN_SPRITE_GROUP : g.sphere !== null ? BATCH_MIN_SKINNED_GROUP : minGroup;
 }
 
 /**
@@ -581,7 +584,7 @@ function leastOf(g: Group, minGroup: number): number {
  * come back to this one, and a batch made and let go for every such picture would be built again and again.
  */
 function restsEmpty(g: Group): boolean {
-  if (!g.parts.sprite || g.inst === null || g.members.length > 0) return false;
+  if (g.parts.sprite === null || g.inst === null || g.members.length > 0) return false;
   g.inst.mesh.visible = false;
   return true;
 }
@@ -589,7 +592,7 @@ function restsEmpty(g: Group): boolean {
 /** A batch's draw, and the members drawn in its place until its program is built (first-draws.ts; a sprite drawn by itself has another program to wait for). */
 function markBatch(g: Group, mesh: THREE.Object3D): void {
   mesh.userData['tlBatch'] = true;
-  if (!g.parts.sprite) mesh.userData[STAND_INS_KEY] = () => g.members.map((m) => m.mesh);
+  if (g.parts.sprite === null) mesh.userData[STAND_INS_KEY] = () => g.members.map((m) => m.mesh);
 }
 
 export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOptions = {}): AutoBatcher {
@@ -863,7 +866,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
     regroups += 1;
     const n = g.members.length;
     const dynamicBefore = g.inst !== null && !g.staticCaster;
-    g.staticCaster = n > 0 && g.members.every((m) => isStaticCaster(m.mesh));
+    g.staticCaster = (n > 0 || g.staticCaster) && g.members.every((m) => isStaticCaster(m.mesh));
     // Static members of a batch that cast into the dynamic map cast into the static one once it no longer does
     // (it turned static, or went and they are drawn alone): the static map lacks them. The other way round the
     // static map still holds their shadow where they are; members joining or leaving are reported where they stand.

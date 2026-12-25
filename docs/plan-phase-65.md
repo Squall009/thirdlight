@@ -115,14 +115,21 @@ A **content record in a file of its own** that names texture assets, like a dres
 
 ### R5. Shadows and light
 
-- In a shadow pass the same vertex stage turns the quad to that pass's camera (the lamp, or the sun's axis) about Y, so
-  side light casts the full silhouette of the frame shown. The program warmer builds that way ahead too.
-- The figure looks its shadow up at the same texel of the caster, moved one texel toward the light, so it is not
-  banded by the half of its own caster that stands before it. The caster's lower edge stays on the pivot.
-- A figure that animates or moves is a moving caster; one that stands still in a static object casts into the cached
-  map. Lamps redraw for it only when its outline changed, not for a tint.
+- For each light a figure stands as if on a card of its own, turned to the lamp's place or to the way the sun shines:
+  about the way up, or altogether for one that looks at the camera. A fixed picture is its own card. The shadow pass
+  draws that card, so side light casts the full silhouette of the frame shown. The program warmer builds that too.
+- The picture runs over the card as the view's right does, so a raised left arm throws its shadow on the left. A shadow
+  pass knows no view, and its map may be kept while the view turns: the way is kept in the sprite's row, in eighths of a
+  turn, and followed once the view is three sixteenths of a turn from it.
+- The figure looks its shadow up where its texel is on that card, a texel of the map toward the light and more where the
+  light slants over the card, so it is not banded by the half of its own caster that stands before it. The caster's
+  lower edge stays on the pivot.
+- A figure that animates or moves is a moving caster; one on an object that never moves casts into the kept map while it
+  shows one picture. Maps are drawn again for it only when its outline changed, not for a tint.
 - Lit by the sun, lamps, probes and the light volume as a cut-out surface; normal map optional. A **light wrap** value
   softens the hard flip a flat quad shows as a lamp passes behind it.
+- On block ground a standing figure is taken off the ground straight up where the sun's far shade and the roof are
+  looked up, not along its face, which only follows the view.
 
 ### R6. Picture
 
@@ -345,7 +352,8 @@ Two fresh agents that had not seen the plan's preferences read the code; questio
 | 65.2 | done 2026-12-25: `sprite` component; playback in the steps, page and worker alike; `ctx.sprite`; looks scripts write; events; saves in mid-animation; Problems for a missing animation or frame; a sheet an object shows or a script names isn't deleted. Drawn from 65.3 on |
 | 65.7 | done 2026-12-25: states that play a sprite's animations, their graph, Create from a sheet, the animator and timeline tabs, the timeline's sprite track, Problems for the names they use, and project saves that keep every animator's state, a model's too |
 | 65.3 | done 2026-12-25: sprites drawn in Play, exports and the Scene view, together through the automatic batches from the first one on; whole texels and no old frame under the temporal upscale; sharper texel edges at low and medium; picking, outline and see-through. Built on the late-frames branch (pull request 7) |
-| 65a: 65.4, 65.5, 65.15 | in work: 65.4 next |
+| 65.4 | done 2026-12-25: whole shadows from the sun and from lamps, thrown and received on a card turned to each light; no bands; light wrap; kept maps drawn again only for another outline; block worlds and WebGL 2 as well. Pictures `shadows` and `lamp` of `sprite-room` |
+| 65a: 65.5, 65.15 | in work: 65.5 next |
 | 65b: 65.6, 65.14, 65.13 | not started |
 
 **three.js (checked 2026-12-25).** 0.188.0 came out on 2026-12-21; the engine pins 0.187.0. Assessed against
@@ -388,3 +396,10 @@ the first of two and wraps `setViewOffset`. Nothing in this phase needs 0.188.0.
   sprite keeps the picture it shows until the images of its next one are here. The upscale's four extra reads a pixel
   are paid only by a game that ships a sheet. The figures of 65.0's walking pictures stood still, which hid the line a
   walking sprite left; found and mended here (§6). In the Scene view a sprite has no icon, as a model has none.
+- **2026-12-25, building 65.4**: the pictures showed the sun at 0°, 45°, 90° and 135° to the view and a lamp among five
+  people, at low and with the sharp settings; for that the picture room got lit people, as its patterned figures glow and
+  show no light. The reviewer's card is kept. Added to it: the way a picture runs (R5), and a rest before the shadow of
+  a still object's sprite is kept again, two seconds and twice as long each time it did not last, up to a minute, so
+  that a flag in the wind does not redraw what never moves. Contact shadows are left out for sprites: they are marched
+  from where a pixel is drawn. Light wrap stays at 0.5. With everything on (a block world, motion, both sides) a sprite's
+  program handed a pixel one value more than every device takes, and would not have been drawn: packed, two are spare now.

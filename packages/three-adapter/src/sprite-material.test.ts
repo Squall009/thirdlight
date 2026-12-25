@@ -1,11 +1,26 @@
 import * as THREE from 'three';
+import { SEE_THROUGH_DEFAULTS } from '@thirdlight/project-model';
+import { mrt, output, shadow } from 'three/tsl';
+import { RenderTarget } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
 import { createAttributeInstancedMesh } from './attribute-instancing';
+import { ClusterGpu } from './cluster-gpu';
+import { ClusteredLights, OWN_SHADOW_PLACE_KEY, registerClusteredLights } from './cluster-lights';
+import { ClusterTextures } from './cluster-pack';
 import { graphBankOf } from './graph-share';
+import { motionVectorOutput } from './motion-vectors';
+import { ContactShadowsLight, withContactShadows } from './post-contact-shadows';
+import { registerProbeLighting } from './probe-lighting';
+import { shadowKeyOf } from './program-warmer';
+import { decalVariant, ProjectedDecals } from './projected-decals';
+import { SeeThroughView } from './see-through';
+import { isStaticCaster, STATIC_CASTER_KEY } from './shadow-casters';
 import { SpriteMaterials } from './sprite-material';
 import { SPRITE_ROW_KEY, SpriteRows } from './sprite-rows';
 import { fragmentWgslOf, glslRenderer, litScene, wgslOf, wgslRenderer } from './test-wgsl';
+import { worstRenderer, worstScene } from './test-worst-scene';
+import { LIT_TEXTURE_UNITS } from './texture-units';
 import { vertexReachOf } from './vertex-reach';
 
 function image(edge = 4, colorSpace: string = THREE.SRGBColorSpace): THREE.Texture {
@@ -13,6 +28,9 @@ function image(edge = 4, colorSpace: string = THREE.SRGBColorSpace): THREE.Textu
   t.colorSpace = colorSpace;
   return t;
 }
+
+/** The most values every device hands from the vertex stage to a pixel that also asks which side it sees (WebGPU: 16 in all; WebGL 2: 15). */
+const STAGE_VALUES = 15;
 
 /** A sprite drawn by itself, and one drawn as a batch of sprites is. */
 function draws(material: THREE.Material): { alone: THREE.Mesh; together: THREE.Mesh } {
@@ -49,6 +67,104 @@ describe('the programs of sprites', () => {
       // One table of rows, and no buffer a WebGL 2 vertex stage could not read.
       expect(vertex).not.toMatch(/var<storage/);
     }
+  });
+
+  /** Under a sun and a lamp that cast shadows. */
+  function shadowed(): THREE.Scene {
+    const scene = litScene();
+    scene.traverse((o) => void ((o as THREE.DirectionalLight).isDirectionalLight === true && (o.castShadow = true)));
+    const lamps = new ClusteredLights(new ClusterGpu(new ClusterTextures()));
+    lamps.shadows = lamps.areas = true;
+    scene.add(lamps);
+    return scene;
+  }
+
+  it.each([['WebGPU', wgslRenderer, /@location\( ?\d+ ?\)(?: @interpolate\([^)]*\))? \w+ : /g], ['WebGL 2', glslRenderer, /^(?:flat )?in \w+ \w+;/gm]] as const)('look their shadows up on the card turned to each light, within what every device hands from stage to stage (%s)', (_name, make, inputs) => {
+    const materials = new SpriteMaterials(new SpriteRows());
+    const material = materials.make({ color: image(), normal: image(4, THREE.NoColorSpace), packed: image(4, THREE.NoColorSpace), emissive: image() }, 1);
+    const renderer = make();
+    registerProbeLighting(renderer as never);
+    registerClusteredLights();
+    // Depths are compared in hardware (the device's answer; there is none here).
+    Object.assign(renderer, { hasCompatibility: () => true });
+    renderer.shadowMap.enabled = true;
+    for (const mesh of Object.values(draws(material))) {
+      mesh.receiveShadow = true;
+      const fragment = fragmentWgslOf(renderer, shadowed(), mesh);
+      // Where the pixel's texel lies on it, for the sun and for each lamp of the loop.
+      expect(fragment).toMatch(/spritePivot/);
+      expect(fragment).toMatch(/spriteRuns/);
+      const taken = fragment.match(inputs) ?? [];
+      expect(taken.length).toBeGreaterThan(8);
+      expect(taken.length).toBeLessThanOrEqual(STAGE_VALUES);
+    }
+  });
+
+  it('fit every device with all there is at once: a block world\'s lights, motion, see-through, decals and every map', () => {
+    const renderer = worstRenderer();
+    const scene = worstScene({ voxel: true });
+    new SeeThroughView({ matrix: () => false, drawn: () => [], components: () => ({}), cameraTarget: () => null }, { ...SEE_THROUGH_DEFAULTS, enabled: true }).update(renderer, new THREE.PerspectiveCamera(), 0);
+    const target = new RenderTarget(1, 1, { count: 2 });
+    ['output', 'velocity'].forEach((name, i) => void (target.textures[i]!.name = name));
+    renderer.setRenderTarget(target);
+    renderer.setMRT(mrt({ output, velocity: motionVectorOutput() } as never));
+    const linear = (): THREE.Texture => image(4, THREE.NoColorSpace);
+    const material = new SpriteMaterials(new SpriteRows()).make({ color: linear(), normal: linear(), packed: linear(), emissive: image(), palette: image() }, 1);
+    for (const mesh of Object.values(draws(decalVariant(material, new ProjectedDecals())))) {
+      mesh.receiveShadow = true;
+      const fragment = fragmentWgslOf(renderer, scene, mesh);
+      const handed = [.../struct VaryingsStruct \{([^}]*)\}/.exec(wgslOf(renderer, scene, mesh))![1]!.matchAll(/@location\([^)]*\)(?: @interpolate\([^)]*\))? (\w+)/g)].map((m) => m[1]!);
+      expect(handed).toEqual(expect.arrayContaining(['tlSunLit', 'tlSunCovered', 'spriteLast']));
+      expect(handed.length, handed.join(' ')).toBeLessThanOrEqual(STAGE_VALUES);
+      expect(fragment).toContain('front_facing');
+      expect((fragment.match(/\bvar\s+\w+\s*:\s*texture_/g) ?? []).length).toBeLessThanOrEqual(LIT_TEXTURE_UNITS);
+    }
+  });
+
+  it('are taken off the ground of a block world straight up, whichever way they are turned, unless they stand still', () => {
+    const renderer = worstRenderer();
+    const { together } = draws(new SpriteMaterials(new SpriteRows()).make({ color: image() }, 1));
+    together.receiveShadow = true;
+    const program = wgslOf(renderer, worstScene({ voxel: true }), together);
+    const upTo = (end: string): string => program.slice(program.indexOf('varyings.spriteRuns ='), program.indexOf(end));
+    // Both reads of the field ask how the picture stands, after the stage that says so.
+    const off = /if \( \( \( varyings\.spriteRuns\.w[^\n]*> 1\.5 \) \) \{[^{}]*nodeVar\d+ = normalWorldGeometry;\s*\} else \{\s*nodeVar\d+ = vec3<f32>\( 0\.0, 1\.0, 0\.0 \);/g;
+    expect(upTo('varyings.tlSunLit =').match(off)).toHaveLength(1);
+    expect(upTo('varyings.tlSunCovered =').match(off)).toHaveLength(2);
+  });
+
+  it('take none of the contact shadows, which are marched from where a pixel is drawn', () => {
+    const renderer = worstRenderer();
+    const units = (mesh: THREE.Mesh, contact: boolean): number => {
+      const scene = new THREE.Scene();
+      const sun = new THREE.DirectionalLight();
+      sun.castShadow = true;
+      Object.assign(sun.shadow, { shadowNode: withContactShadows(shadow(sun as never, sun.shadow as never)) });
+      scene.add(sun, sun.target, ...(contact ? [new ContactShadowsLight()] : []));
+      mesh.receiveShadow = true;
+      return (fragmentWgslOf(renderer, scene, mesh).match(/\bvar\s+\w+\s*:\s*texture_/g) ?? []).length;
+    };
+    const box = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+    const { alone } = draws(new SpriteMaterials(new SpriteRows()).make({ color: image() }, 1));
+    expect([units(box, true) - units(box, false), units(alone, true) - units(alone, false)]).toEqual([1, 0]);
+  });
+
+  it('throw their shadows with one program, whatever sheet they are cut from', () => {
+    const materials = new SpriteMaterials(new SpriteRows());
+    const keys = Array.from({ length: 20 }, (_, i) => shadowKeyOf(draws(materials.make({ color: image(4 << (i % 3)) }, i)).together));
+    expect(new Set(keys).size).toBe(1);
+  });
+
+  it('cast into what is kept of the sun\'s shadow where their object never moves, and keep all of it when they are cloned', () => {
+    const material = new SpriteMaterials(new SpriteRows()).make({ color: image() }, 1);
+    const { alone } = draws(material.clone());
+    expect(isStaticCaster(alone)).toBe(false);
+    alone.userData[STATIC_CASTER_KEY] = true;
+    expect(isStaticCaster(alone)).toBe(true);
+    const clone = alone.material as THREE.Material & { receivedShadowPositionNode?: unknown; wrapNode?: unknown };
+    const own = material as THREE.Material & { receivedShadowPositionNode?: unknown; wrapNode?: unknown };
+    expect([clone.receivedShadowPositionNode, clone.wrapNode, clone.userData[OWN_SHADOW_PLACE_KEY]]).toEqual([own.receivedShadowPositionNode, own.wrapNode, own.userData[OWN_SHADOW_PLACE_KEY]]);
+    expect(clone.customProgramCacheKey()).toBe(own.customProgramCacheKey());
   });
 
   it('declare how far a picture comes from its object, by the object\'s scale', () => {

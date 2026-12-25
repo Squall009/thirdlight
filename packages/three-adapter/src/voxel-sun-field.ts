@@ -71,6 +71,8 @@ const TILES_SPAN = threadProfiler.span('voxel sun tiles', 'lighting');
 
 /** A material's own world normal for the march (`material.userData[SUN_FIELD_NORMAL_KEY]`; absent: the geometry's, three's `normalWorldGeometry`). */
 export const SUN_FIELD_NORMAL_KEY = 'tlSunFieldNormal';
+/** The same for one read at its vertices, whose normal says nothing of what it stands on (a picture that turns with the view). */
+export const SUN_FIELD_VERTEX_NORMAL_KEY = 'tlSunFieldVertexNormal';
 
 /** Where across the map's half side (its edge at 1) the map hands over to the march: from the first, wholly by the second. */
 export const SUN_MAP_FADE: readonly [number, number] = [0.8, 0.96];
@@ -585,10 +587,10 @@ function sunFieldOf(builder: N): SunField | null {
 }
 
 /**
- * The normal the vertex stage offsets a read by: straight up on a flat-shaded draw (a model without normals), whose
- * own is the slope between pixels, unknown before there are any.
+ * The normal the vertex stage offsets a read by: the material's own (`SUN_FIELD_VERTEX_NORMAL_KEY`), or straight up on
+ * a flat-shaded draw (a model without normals), whose own is the slope between pixels, unknown before there are any.
  */
-const vertexNormal = (builder: N, n: N): N => (builder.isFlatShading() === true ? vec3(0, 1, 0) : n);
+const vertexNormal = (builder: N, n: N): N => (builder.material?.userData?.[SUN_FIELD_VERTEX_NORMAL_KEY] as N | undefined) ?? (builder.isFlatShading() === true ? vec3(0, 1, 0) : n);
 
 /**
  * Whether a lit draw's point is under a roof, by the sun field among the build's lights (`SunField.covered`; the far
