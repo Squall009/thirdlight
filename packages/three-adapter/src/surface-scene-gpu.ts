@@ -94,11 +94,9 @@ export class SurfaceSceneGpu {
     const joined: ChangedBox[] = [];
     const late = !this.waits(now);
     const heard = (min: readonly number[], max: readonly number[]): void => void joined.push({ min, max });
-    host.time.spend((more) => scene.step(more, heard));
-    if (!scene.whole && late && now - this.partAt >= PART_MS) {
-      this.partAt = now;
-      scene.list(heard);
-    }
+    const part = late && now - this.partAt >= PART_MS;
+    if (part) this.partAt = now;
+    host.time.spend((more) => scene.step(more, heard, part));
     if (scene.whole) this.since = null;
     // The light went on without them.
     if (late && joined.length > 0) host.changes.geometriesChanged(joined);

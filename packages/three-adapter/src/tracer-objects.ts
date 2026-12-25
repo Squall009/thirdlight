@@ -28,9 +28,12 @@
  */
 import { DISTANCE_BRICK_CELLS, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, LIGHT_LAYERS_ALL, type DistanceBrickSet } from '@thirdlight/project-model';
 
+import { runSteps, type Steps } from './steps';
 import { Words, invertAffine, putAffine, worldToLocalOf, type Affine } from './tracer-words';
 
 export const GRID_WORDS = 12;
+/** Where a grid's record says where its items are. */
+export const GRID_ITEMS_WORD = 9;
 export const ARCH_ITEM_WORDS = 14;
 export const ARCH_BOX = 0;
 export const ARCH_TRIANGLE = 1;
@@ -58,6 +61,8 @@ export function brickAtlasOrigin(g: number, blocksPerAxis: number): [number, num
 const CELLS_PER_ITEM = 2;
 /** Cells per grid axis at most. */
 const GRID_AXIS_MAX = 256;
+/** Boxes a step of a grid takes. */
+const GRID_STEP_BOXES = 512;
 
 type V3 = [number, number, number];
 
@@ -92,6 +97,11 @@ export interface TraceModelInstance {
  * behind these words).
  */
 export function gridWords(place: (words: number) => number, boxes: ArrayLike<number>, n: number, items: number | null, itemWords: number, names: ArrayLike<number> | null = null): { readonly at: number; readonly words: Uint32Array } | null {
+  return runSteps(gridSteps(place, boxes, n, items, itemWords, names));
+}
+
+/** `gridWords` in steps; `boxes` and `names` stay as they are until its end. */
+export function* gridSteps(place: (words: number) => number, boxes: ArrayLike<number>, n: number, items: number | null, itemWords: number, names: ArrayLike<number> | null = null): Steps<{ readonly at: number; readonly words: Uint32Array } | null> {
   const lo: V3 = [Infinity, Infinity, Infinity];
   const hi: V3 = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < n * 6; i += 6) {
@@ -111,12 +121,14 @@ export function gridWords(place: (words: number) => number, boxes: ArrayLike<num
   const range = new Int32Array(n * 6);
   const counts = new Uint32Array(cells + 1);
   for (let i = 0; i < n * 6; i += 6) {
+    if (i % (GRID_STEP_BOXES * 6) === 0) yield;
     for (let k = 0; k < 3; k += 1) {
       range[i + k] = Math.max(0, Math.floor((boxes[i + k]! - lo[k]!) / cs));
       range[i + k + 3] = Math.min(dims[k]! - 1, Math.floor((boxes[i + k + 3]! - lo[k]!) / cs));
     }
     for (let z = range[i + 2]!; z <= range[i + 5]!; z += 1) for (let y = range[i + 1]!; y <= range[i + 4]!; y += 1) for (let x = range[i]!; x <= range[i + 3]!; x += 1) counts[(z * dy + y) * dx + x + 1]! += 1;
   }
+  yield;
   for (let c = 0; c < cells; c += 1) counts[c + 1]! += counts[c]!;
   const u = new Uint32Array(GRID_WORDS + cells + 1 + counts[cells]!);
   const at = place(u.length);
@@ -131,12 +143,13 @@ export function gridWords(place: (words: number) => number, boxes: ArrayLike<num
   f[3] = cs;
   u[7] = starts;
   u[8] = list;
-  u[9] = items ?? at + u.length;
+  u[GRID_ITEMS_WORD] = items ?? at + u.length;
   u[10] = n;
   u[11] = itemWords;
   u.set(counts, GRID_WORDS);
   const to = list - at;
   for (let i = 0; i < n; i += 1) {
+    if (i % GRID_STEP_BOXES === 0) yield;
     const r = i * 6;
     const name = names === null ? i : names[i]!;
     for (let z = range[r + 2]!; z <= range[r + 5]!; z += 1) for (let y = range[r + 1]!; y <= range[r + 4]!; y += 1) for (let x = range[r]!; x <= range[r + 3]!; x += 1) {

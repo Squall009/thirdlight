@@ -110,7 +110,7 @@ describe('probes: adaptive placement', () => {
     };
     let dropped = 0;
     for (let i = 0; i < placed.keys.length; i += 1) {
-      const pt = [...placed.points.subarray(i * 3, i * 3 + 3)];
+      const pt = [...placed.origins.subarray(i * 3, i * 3 + 3)];
       expect(solid.solid(pt)).toBe(opaqueAt(pt));
       expect(solid.ground?.(pt) ?? null).toBe(null);
       expect(placed.states[i] === PROBE_PLACED_DROPPED).toBe(opaqueAt(pt));

@@ -1,11 +1,12 @@
 /**
  * The traced scene on a page, kept while its models come and go: a model that stays costs nothing, one that comes
- * writes its own words, and only the grid that lists the models is written whole.
+ * writes its own words, and only the grid that lists the models is made whole, a part of the models at a time.
  *
  * What a ray reads is one scene at every moment. Models that come are written where nothing is listed yet, those that
  * go keep their words and samples until a grid without them is written, and a grid lists only models whose samples the
  * GPU holds. Their samples are most of a town's bytes and go up while there is time for them; until all did, the scene
- * is not {@link TraceSceneStore.whole}, and whoever lights by it waits or marks again what joins later.
+ * is not {@link TraceSceneStore.whole}, and whoever lights by it waits or marks again what joins later. A grid begun is
+ * made to its end whatever comes or goes meanwhile (something may in every frame): the next one has it.
  *
  * Block layers, terrains and architecture are fed by no scene kind any more: their header words stay zero.
  *
@@ -15,7 +16,8 @@ import { DISTANCE_BRICK_SAMPLES, type DistanceBrickSet } from '@thirdlight/proje
 
 import { BlockTable, RecordBlock, type WordSink } from './block-table';
 import type { GrowingBrickAtlas } from './tracer-brick-atlas';
-import { INSTANCE_LAYERS_WORD, INSTANCE_WORDS, SET_WORDS, brickSetWords, gridWords, putInstance } from './tracer-objects';
+import type { Steps } from './steps';
+import { GRID_ITEMS_WORD, INSTANCE_LAYERS_WORD, INSTANCE_WORDS, SET_WORDS, brickSetWords, gridSteps, putInstance } from './tracer-objects';
 import { HEADER, SCENE_HEADER_WORDS } from './tracer-scene';
 import type { Affine } from './tracer-words';
 
@@ -23,6 +25,8 @@ import type { Affine } from './tracer-words';
 const FIRST_MODELS = 256;
 /** Bytes of samples copied into a larger texture a frame. */
 const ATLAS_COPY_BYTES = 4 * 1024 * 1024;
+/** Models looked at in one step while a grid is made. */
+const STEP_MODELS = 512;
 
 /** A placed model as it is traced: its place, its distance field and its world box. */
 export interface TracedTile {
@@ -71,6 +75,9 @@ export class TraceSceneStore<T extends TracedTile> {
   private grid: { readonly at: number; readonly words: number } | null = null;
   /** The grid lists what is gone, or not yet all there is. */
   private behind = false;
+  /** The next grid, while it is made (null: none is), and whether a model came or went since it was begun. */
+  private making: Steps<readonly T[]> | null = null;
+  private changed = false;
   private syncs = 0;
   /** Models the last sync left out: the device binds no table, or holds no texture, as large as they need. */
   refused = 0;
@@ -114,15 +121,19 @@ export class TraceSceneStore<T extends TracedTile> {
       if (m.seen === this.syncs) continue;
       this.models.delete(tile);
       this.gone.push(m);
-      this.behind = true;
+      this.behind = this.changed = true;
     }
     this.records.flush();
-    // The grid says where the records are: with them elsewhere it is written now, with what can be listed.
-    if (moved) this.list();
+    // The grid says where the records are.
+    if (moved && this.grid !== null) this.table.write(this.grid.at + GRID_ITEMS_WORD, Uint32Array.of(this.records.at));
   }
 
-  /** Once a frame while not {@link whole}: what came is written, some of it and more while there is time (`more`), and once the GPU holds all of it the grid is ({@link list}). */
-  step(more: () => boolean, joined?: BoxListener): void {
+  /**
+   * Once a frame while not {@link whole}: what came is written, some of it and more while there is time (`more`), and
+   * once the GPU holds all of it a grid is made, a part at a time too; `part`: one is made now of what there is. `joined`
+   * hears the box of each model that a grid which came in lists and the one before did not.
+   */
+  step(more: () => boolean, joined?: BoxListener, part = false): void {
     this.atlas.frame(ATLAS_COPY_BYTES);
     let due = true;
     for (const s of this.arriving) {
@@ -135,15 +146,37 @@ export class TraceSceneStore<T extends TracedTile> {
       if (s.written < s.blocks) break;
       this.arriving.delete(s);
     }
-    if (this.behind && this.arriving.size === 0 && this.every((m) => this.holds(m.set))) this.list(joined);
+    if (this.making === null) {
+      if (!this.behind || (!part && (this.arriving.size > 0 || !this.every((m) => this.holds(m.set))))) return;
+      this.making = this.gridOf();
+    }
+    // A step at least: samples may come in every frame.
+    do {
+      const r = this.making.next();
+      if (r.done !== true) continue;
+      this.making = null;
+      for (const t of r.value) joined?.(t.min, t.max);
+      return;
+    } while (more());
   }
 
-  /** The grid written with every model whose samples the GPU holds, and no other; `joined` hears the box of each it did not list before. */
-  list(joined?: BoxListener): void {
-    const names = new Uint32Array(this.models.size);
-    const boxes = new Float64Array(this.models.size * 6);
+  /** A grid with every model whose samples the GPU holds, and no other, takes the place of the one there is. Returns the models that one did not list. */
+  private *gridOf(): Steps<readonly T[]> {
+    // What goes from here on is let go with the next one: this one may list it.
+    const { gone } = this;
+    this.gone = [];
+    this.changed = false;
+    const all = this.models.size;
+    const names = new Uint32Array(all);
+    const boxes = new Float64Array(all * 6);
+    const fresh: { readonly tile: T; readonly model: HeldModel }[] = [];
     let n = 0;
+    let looked = 0;
     for (const [tile, m] of this.models) {
+      // As many as there were: those that came since are the next one's.
+      if (looked === all) break;
+      looked += 1;
+      if (looked % STEP_MODELS === 0) yield;
       if (!this.holds(m.set)) continue;
       names[n] = m.index;
       for (let k = 0; k < 3; k += 1) {
@@ -151,22 +184,26 @@ export class TraceSceneStore<T extends TracedTile> {
         boxes[n * 6 + 3 + k] = tile.max[k]!;
       }
       n += 1;
-      if (!m.listed) joined?.(tile.min, tile.max);
-      m.listed = true;
+      if (!m.listed) fresh.push({ tile, model: m });
     }
-    const grid = n === 0 ? null : gridWords((words) => this.table.alloc(words), boxes, n, this.records.at, INSTANCE_WORDS, names);
-    if (grid !== null) this.table.write(grid.at, grid.words);
+    const grid = n === 0 ? null : yield* gridSteps((words) => this.table.alloc(words), boxes, n, this.records.at, INSTANCE_WORDS, names);
+    if (grid !== null) {
+      // The records may have moved meanwhile.
+      grid.words[GRID_ITEMS_WORD] = this.records.at;
+      this.table.write(grid.at, grid.words);
+    }
     this.table.write(HEADER.bricks, Uint32Array.of(grid === null ? 0 : n, grid?.at ?? 0));
     if (this.grid !== null) this.table.release(this.grid.at, this.grid.words);
     this.grid = grid === null ? null : { at: grid.at, words: grid.words.length };
     if (grid === null) this.refused += n;
+    for (const { model } of fresh) model.listed = true;
     // Nothing names them any more.
-    for (const m of this.gone) {
+    for (const m of gone) {
       this.free.push(m.index);
       this.drop(m.set);
     }
-    this.gone = [];
-    this.behind = n < this.models.size;
+    this.behind = this.changed || n < all;
+    return fresh.map(({ tile }) => tile);
   }
 
   /** A model that came: written, listed by the next grid. True: the records lie elsewhere now. */
@@ -183,7 +220,7 @@ export class TraceSceneStore<T extends TracedTile> {
     this.models.set(tile, { index, set, layers, seen: this.syncs, listed: false });
     putInstance(this.records.u, this.records.f, index * INSTANCE_WORDS, tile.worldToLocal, set.at, tile.min, tile.max, layers);
     this.records.touch(index);
-    this.behind = true;
+    this.behind = this.changed = true;
     return moved;
   }
 

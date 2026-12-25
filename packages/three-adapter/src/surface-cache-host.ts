@@ -295,7 +295,7 @@ export class SurfaceCacheHost {
     // No frame waits for what is not shown yet, or what a bake asked for.
     time.open(!light || seeding.holds);
     this.look(now);
-    this.stepProbeJob(now);
+    this.stepProbes(now);
     if (cache.isDue(at, this.changed)) time.spend((more) => cache.update(at, this.offered, this.changed, more));
     this.changed = false;
     this.syncUnits();
@@ -404,23 +404,25 @@ export class SurfaceCacheHost {
     this.placeFrameMs = 0;
   }
 
-  /** The placement being made, for this frame's share of main-thread time. */
-  private stepProbeJob(now: number): void {
-    const job = this.probeJob;
-    if (job === null) return;
+  /** The probes marked become stale, and the placement being made goes on, for this frame's share of main-thread time (a step of each at least). */
+  private stepProbes(now: number): void {
+    const { probes, probeJob: job } = this;
+    if (job === null && !probes.marking) return;
     const slice = frameArbiter.grant('probePlace');
     if (slice <= 0) return;
     const t0 = performance.now();
-    let ms = 0;
-    while (ms < slice && this.probeJob === job) {
-      const r = job.steps.next();
-      ms = performance.now() - t0;
-      if (r.done !== true) continue;
-      if (r.value) this.placedAt = now;
-      this.placedFor = job.version;
-      this.probeJob = null;
-    }
-    this.placeFrameMs = Math.max(this.placeFrameMs, ms);
+    const more = (): boolean => performance.now() - t0 < slice;
+    probes.sweepMarks(more);
+    if (job !== null)
+      do {
+        const r = job.steps.next();
+        if (r.done !== true) continue;
+        if (r.value) this.placedAt = now;
+        this.placedFor = job.version;
+        this.probeJob = null;
+      } while (this.probeJob === job && more());
+    const ms = performance.now() - t0;
+    if (job !== null) this.placeFrameMs = Math.max(this.placeFrameMs, ms);
     frameArbiter.took('probePlace', ms);
   }
 
