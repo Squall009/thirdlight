@@ -3,7 +3,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer } from 'node:http';
-import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { createBackend } from './backend';
@@ -97,6 +97,109 @@ describe('authoring static bundle', () => {
     } finally {
       await tb.teardown();
     }
+  });
+});
+
+describe('the built files as they are sent', () => {
+  let tb: TestBackend;
+  let dir: string;
+  const script = (mark: string): string => `// ${mark}\n${'export const value = 1;\n'.repeat(400)}`;
+  const picture = randomBytes(6000);
+  const get = (path: string, headers: Record<string, string> = {}, method = 'GET'): Promise<Response> => fetch(`${tb.authUrl}${path}`, { headers, method });
+  /** The base address the page names: its build. */
+  const base = async (): Promise<string> => /<head>\s*<base href="\.(\/editor-build\/[0-9a-f]{64}\/)" \/>/.exec(await (await get('/')).text())![1]!;
+  const kept = 'private, max-age=31536000, immutable';
+
+  beforeAll(async () => {
+    tb = await startBackend();
+    dir = join(tb.root, 'editor');
+    mkdirSync(join(dir, 'icons'));
+    writeFileSync(join(dir, 'index.html'), '<!doctype html>\n<html>\n  <head>\n    <title>editor</title>\n  </head>\n  <body>\n    <script src="./main.js"></script>\n  </body>\n</html>\n');
+    writeFileSync(join(dir, 'main.js'), script('first'));
+    writeFileSync(join(dir, 'short.js'), 'export {};\n');
+    writeFileSync(join(dir, 'icons', 'dot.png'), picture);
+  });
+  afterAll(async () => {
+    await tb.teardown();
+  });
+
+  it('the page names its build as its base address, and the browser keeps what is there until a file changes', async () => {
+    const before = await base();
+    expect(await base()).toBe(before);
+    const first = await get(`${before}main.js`);
+    expect(first.headers.get('cache-control')).toBe(kept);
+    expect(await first.text()).toBe(script('first'));
+
+    writeFileSync(join(dir, 'main.js'), script('built again'));
+    const after = await base();
+    expect(after).not.toBe(before);
+    expect((await get(`${after}main.js`)).headers.get('cache-control')).toBe(kept);
+    // A page that is open over the rebuild gets the script there is now, and never keeps it as the old build's.
+    const late = await get(`${before}main.js`);
+    expect(late.headers.get('cache-control')).toBe('no-cache');
+    expect(await late.text()).toBe(script('built again'));
+    expect((await get(`${before}icons/dot.png`)).headers.get('cache-control')).toBe(kept);
+    // A build this server never had promises nothing either.
+    expect((await get(`/editor-build/${'0'.repeat(64)}/main.js`)).headers.get('cache-control')).toBe('no-cache');
+  });
+
+  it('at its plain address a file is asked for again, by its digest', async () => {
+    const res = await get('/main.js');
+    expect(res.headers.get('cache-control')).toBe('no-cache');
+    const again = await get('/main.js', { 'if-none-match': res.headers.get('etag')! });
+    expect(again.status).toBe(304);
+    expect(await again.text()).toBe('');
+    writeFileSync(join(dir, 'main.js'), script('changed since'));
+    expect((await get('/main.js', { 'if-none-match': res.headers.get('etag')! })).status).toBe(200);
+  });
+
+  it.each([
+    ['gzip, deflate, br, zstd', 'br'],
+    ['gzip, deflate', 'gzip'],
+    ['br;q=0, gzip;q=0.5', 'gzip'],
+    ['identity', null],
+  ])('a script goes to a reader that takes "%s" as %s', async (accept, coding) => {
+    writeFileSync(join(dir, 'main.js'), script('sent'));
+    for (let i = 0; i < 2; i += 1) {
+      const res = await get('/main.js', { 'accept-encoding': accept });
+      expect(res.headers.get('content-encoding')).toBe(coding);
+      expect(res.headers.get('vary')).toBe('accept-encoding');
+      const length = Number(res.headers.get('content-length'));
+      if (coding === null) expect(length).toBe(script('sent').length);
+      else expect(length).toBeLessThan(script('sent').length / 10);
+      expect(await res.text()).toBe(script('sent'));
+    }
+  });
+
+  it('a picture and a short file go as they are, and HEAD says what GET would', async () => {
+    const dot = await get('/icons/dot.png');
+    expect(dot.headers.get('content-encoding')).toBeNull();
+    expect(Buffer.from(await dot.arrayBuffer()).equals(picture)).toBe(true);
+    expect((await get('/short.js')).headers.get('content-encoding')).toBeNull();
+    const head = await get('/main.js', {}, 'HEAD');
+    expect(head.headers.get('content-length')).toBe((await get('/main.js')).headers.get('content-length'));
+    expect(await head.text()).toBe('');
+  });
+
+  it('a long answer of the API is smaller on the way too', async () => {
+    const res = await fetch(`${tb.authUrl}/api/v1/projects/demo-0001/commands`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${tb.adminToken}`, 'accept-encoding': 'br' },
+      body: JSON.stringify({ op: 'queryGameConfig', projectId: 'demo-0001', args: { descriptors: true } }),
+    });
+    expect(res.headers.get('content-encoding')).toBe('br');
+    const text = await res.text();
+    expect(Number(res.headers.get('content-length'))).toBeLessThan(text.length / 4);
+    expect((JSON.parse(text) as { ok: boolean }).ok).toBe(true);
+  });
+
+  it('a build address leads to no file outside the folder', async () => {
+    const at = await base();
+    expect([400, 404]).toContain((await get(`${at}..%2f..%2f..%2fdata%2fserver.json`)).status);
+    writeFileSync(join(tb.root, 'outside.txt'), 'outside');
+    symlinkSync(join(tb.root, 'outside.txt'), join(dir, 'link.txt'));
+    expect((await get(`${at}link.txt`)).status).toBe(400);
+    expect((await get('/')).status).toBe(200);
   });
 });
 

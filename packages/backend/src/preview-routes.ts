@@ -6,7 +6,9 @@ import { type BackendConfig } from './config';
 import { decodersNeeded } from '@thirdlight/exporter';
 import { isFileArtifact, PlayContentStore, type PlayContentSet, type PlayFileArtifact, type PlayServed } from './play-content';
 import { BlobChangedError, type OpenBlobResult } from '@thirdlight/workspace';
-import { etagMatches, parsePlayBuildPath, type PlayBuildCache } from './play-build';
+import { etagMatches, KEPT_FOR_GOOD_S, sendFileBytes, sendText } from './http-send';
+import { parsePlayBuildPath, type PlayBuildCache } from './play-build';
+import { EDITOR_BUILD_PREFIX, type StaticFolder } from './static-folder';
 
 import { hex } from './util';
 import { playConnectSources, type PlayNetConfig } from './static-routes';
@@ -17,7 +19,10 @@ export interface PreviewRoutesContext {
   readonly playContent: PlayContentStore;
   readonly sendJson: (res: ServerResponse, status: number, body: unknown) => void;
   readonly parseQuery: (qs: string) => Map<string, string>;
-  readonly serveStatic: (res: ServerResponse, dir: string, urlPath: string) => void;
+  readonly serveStatic: (res: ServerResponse, folder: StaticFolder, urlPath: string) => void;
+  /** The editor's built files (its page names their build) and the preview origin's own. */
+  readonly editorFiles: StaticFolder;
+  readonly previewFiles: StaticFolder;
   readonly previewCsp: (nonce?: string, allowEval?: boolean, connect?: readonly string[]) => string;
   readonly locatorBaseHeaders: (res: ServerResponse) => void;
   readonly previewTemplate: () => string;
@@ -52,7 +57,7 @@ export interface PreviewRoutesContext {
 const PLAY_VOXELS_RE = /^\/play-content\/([^/]+)\/voxels\/([^/]+)(?:\/(regions|props)\/([^/]+)|\/(far)(?:\/([LBQG]\d{1,2}|sea)\/([^/]+))?|\/grids\/(\d{1,10})\/(regions|props)\/([^/]+)|\/(plants))?$/;
 
 export function makePreviewRoutes(ctx: PreviewRoutesContext) {
-  const { config, logStartup, playContent, sendJson, parseQuery, serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders, playBuild, openFile, onFileChanged, voxels } = ctx;
+  const { config, logStartup, playContent, sendJson, parseQuery, serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders, playBuild, openFile, onFileChanged, voxels, editorFiles, previewFiles } = ctx;
 
   /** The page's stable roots (the project's cache root, the play build). */
   const rootsOf = (set: PlayContentSet): { cacheRoot: string; buildRoot: string | null } => ({
@@ -65,25 +70,13 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
    * year's `max-age` (the URL can never mean other bytes), 304 for a
    * revalidation that names it.
    */
-  const sendImmutable = (req: IncomingMessage, res: ServerResponse, a: { bytes: Uint8Array; digest: string; contentType: string }, maxAge: number, connect: readonly string[] = []): void => {
-    const etag = `"${a.digest}"`;
-    res.setHeader('etag', etag);
-    res.setHeader('cache-control', `private, max-age=${maxAge}, immutable`);
+  const sendImmutable = (res: ServerResponse, a: { bytes: Uint8Array; digest: string; contentType: string }, maxAge: number, connect: readonly string[] = []): void => {
     res.setHeader('x-thirdlight-digest', a.digest);
     locatorBaseHeaders(res);
     // A worker script runs under its own response's policy: a play's network addresses reach its simulation worker this way.
     if (connect.length > 0) res.setHeader('content-security-policy', previewCsp(undefined, false, connect));
-    if (etagMatches(req.headers['if-none-match'], etag)) {
-      res.statusCode = 304;
-      res.end();
-      return;
-    }
-    res.setHeader('content-type', a.contentType);
-    res.setHeader('content-length', String(a.bytes.length));
-    res.end(req.method === 'HEAD' ? undefined : a.bytes);
+    sendFileBytes(res, a, a.bytes.length, () => a.bytes, maxAge);
   };
-  /** A year: digest-named bytes never change. */
-  const IMMUTABLE_MAX_AGE = 31_536_000;
 
   /**
    * One digest-named response from a project file on disk: the same headers
@@ -151,14 +144,18 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
   /** Held bytes or a file, whichever the set has at this path. */
   const sendServed = (req: IncomingMessage, res: ServerResponse, projectId: string, a: PlayServed, maxAge: number): void => {
     if (isFileArtifact(a)) sendFile(req, res, projectId, a, maxAge);
-    else sendImmutable(req, res, a, maxAge);
+    else sendImmutable(res, a, maxAge);
   };
 
-  /** `trusted`: the page request came from a trusted network — the editor then asks for no token. */
+  /**
+   * The editor's page, made for each request: its base address is the build on disk now, so every script, worker, icon
+   * and decoder it names comes from an address the browser keeps. `trusted`: the request came from a trusted network
+   * (the editor then asks for no token).
+   */
   const serveEditorPage = (res: ServerResponse, trusted = false): void => {
     let html: string;
     try {
-      html = readFileSync(join(config.editorStaticDir, 'index.html'), 'utf8');
+      html = readFileSync(join(config.editorStaticDir, 'index.html'), 'utf8').replace('<head>', `<head>\n    <base href=".${EDITOR_BUILD_PREFIX}${editorFiles.build()}/" />`);
     } catch {
       sendJson(res, 404, { ok: false, error: sessionError('invalid_request', 'validation', 'no such file') });
       return;
@@ -166,12 +163,8 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
     const pageConfig = JSON.stringify({ v: 1, previewOrigin: config.previewOrigin, ...(trusted ? { trusted: true } : {}) }).replace(/</g, '\\u003c');
     const script = `<script>window.__thirdlightEditor = ${pageConfig};</script>`;
     const i = html.indexOf('<script src="./main.js">');
-    const out = new TextEncoder().encode(i === -1 ? html.replace('</body>', `${script}</body>`) : html.slice(0, i) + script + '\n    ' + html.slice(i));
-    res.setHeader('content-type', 'text/html; charset=utf-8');
     res.setHeader('cache-control', 'no-store');
-    res.setHeader('content-length', String(out.length));
-    res.statusCode = 200;
-    res.end(out);
+    sendText(res, 'text/html; charset=utf-8', i === -1 ? html.replace('</body>', `${script}</body>`) : html.slice(0, i) + script + '\n    ' + html.slice(i));
   };
 
   /**
@@ -298,7 +291,7 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
         // A play with network endpoints asks for its scripts with `?content=` (its simulation worker connects under that policy).
         const netContent = query.get('content');
         const netSet = isContentId(netContent) ? playContent.get(netContent) : undefined;
-        sendImmutable(req, res, file, IMMUTABLE_MAX_AGE, netSet !== undefined ? playConnectSources(netSet.netPlayer, netSet.netAddresses) : []);
+        sendImmutable(res, file, KEPT_FOR_GOOD_S, netSet !== undefined ? playConnectSources(netSet.netPlayer, netSet.netAddresses) : []);
         return;
       }
       // A play's voxel worlds, read under its locator (the locator is the permission).
@@ -323,7 +316,7 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
             locatorError(res, sessionError('path_rejected', 'not_found', 'no play of this project declares this artifact'), 404);
             return;
           }
-          sendServed(req, res, cacheProject, artifact, IMMUTABLE_MAX_AGE);
+          sendServed(req, res, cacheProject, artifact, KEPT_FOR_GOOD_S);
           return;
         }
         const set = playContent.get(locator.contentId);
@@ -376,7 +369,7 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
       res.end(previewTemplate());
       return;
     }
-    serveStatic(res, config.previewStaticDir, p);
+    serveStatic(res, previewFiles, p);
   };
 
 

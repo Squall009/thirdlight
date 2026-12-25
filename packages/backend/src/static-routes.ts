@@ -1,10 +1,10 @@
 import { type ServerResponse } from 'node:http';
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { extname, normalize, resolve as pathResolve } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { sessionError } from '@thirdlight/protocol';
 import { type BackendConfig } from './config';
 
-import { MIME } from './util';
+import { KEPT_FOR_GOOD_S, sendFileBytes } from './http-send';
+import type { StaticFolder } from './static-folder';
 
 /**
  * What a play whose project lets players type a server adds to its policy: any `wss://` host (the engine checks the
@@ -39,7 +39,8 @@ export interface StaticRoutesContext {
 export function makeStaticRoutes(ctx: StaticRoutesContext) {
   const { config, sendJson } = ctx;
 
-  const serveStatic = (res: ServerResponse, dir: string, urlPath: string): void => {
+  /** One file of a built folder: at the address of the `build` that holds it the browser keeps it for good, at any other it asks each time. */
+  const serveStatic = (res: ServerResponse, folder: StaticFolder, urlPath: string, build?: string): void => {
     let p: string;
     try {
       p = decodeURIComponent(urlPath);
@@ -51,27 +52,11 @@ export function makeStaticRoutes(ctx: StaticRoutesContext) {
       sendJson(res, 400, { ok: false, error: sessionError('invalid_request', 'validation', 'bad path') });
       return;
     }
-    const rel = p === '/' ? 'index.html' : normalize(p).replace(/^\/+/, '');
-    const full = pathResolve(dir, rel);
-    if (full !== pathResolve(dir) && !full.startsWith(pathResolve(dir) + '/')) {
-      sendJson(res, 400, { ok: false, error: sessionError('invalid_request', 'validation', 'path traversal rejected') });
-      return;
-    }
     try {
-      if (!existsSync(full) || !statSync(full).isFile()) {
-        sendJson(res, 404, { ok: false, error: sessionError('invalid_request', 'validation', 'no such file') });
-        return;
-      }
-      const real = realpathSync(full);
-      const realDir = realpathSync(dir);
-      if (real !== realDir && !real.startsWith(realDir + '/')) {
-        sendJson(res, 400, { ok: false, error: sessionError('invalid_request', 'validation', 'path escape rejected') });
-        return;
-      }
-      const bytes = readFileSync(full);
-      res.setHeader('content-type', MIME[extname(full)] ?? 'application/octet-stream');
-      res.setHeader('content-length', String(bytes.length));
-      res.end(bytes);
+      const file = folder.file(p);
+      if (file === 'missing') sendJson(res, 404, { ok: false, error: sessionError('invalid_request', 'validation', 'no such file') });
+      else if (file === 'outside') sendJson(res, 400, { ok: false, error: sessionError('invalid_request', 'validation', 'path outside the folder rejected') });
+      else sendFileBytes(res, file, file.size, () => readFileSync(file.path), build !== undefined && folder.holds(build, p, file) ? KEPT_FOR_GOOD_S : 0);
     } catch {
       sendJson(res, 500, { ok: false, error: sessionError('invalid_request', 'internal', 'static read failed') });
     }
