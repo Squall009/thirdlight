@@ -688,6 +688,46 @@ describe('surface cache on the page', () => {
     expect(host.slicesThisFrame().length).toBeGreaterThan(0);
   });
 
+  it("a bake's light comes a page a frame while frames are shown, all of it before; what came since the bake is a change for it", async () => {
+    const file = encodeDistanceBricks({ sets: [buildDistanceBrickSet('', [crate(false)])!] });
+    const at = (x: number, z: number): { id: string; assetId: string; version: number; piece: null; world: number[] } => ({ id: `c${x},${z}`, assetId: 'crate', version: 3, piece: null, world: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, z, 1] });
+    // Round the eye, all near enough for the finest level.
+    const places = [-9, -6, -3, 0, 3, 6, 9];
+    const models = places.flatMap((x) => places.map((z) => at(x, z)));
+    const host = new SurfaceCacheHost({ models: () => models, bricks: () => Promise.resolve(file) }, 64 * 1024 * 1024, 1.5);
+    host.setLive(true);
+    let now = 0;
+    /** One frame: the bytes of saved light it hands on. */
+    const frame = async (light = true): Promise<number> => {
+      now += 500;
+      host.update([0, 2, 0], now, light);
+      await Promise.resolve();
+      return host.seeding.take().copies.reduce((n, { to }) => n + to.side * to.side * 8, 0);
+    };
+    for (let i = 0; i < 20; i += 1) await frame();
+    const tiles = host.savedTiles();
+    const all = tiles.reduce((n, t) => n + t.blocks.reduce((k, b) => k + b.side * b.side * 8, 0), 0);
+    expect([tiles.length, all > 2 * SURFACE_PAGE_BYTES]).toEqual([49, true]);
+    host.seeding.set({ parts: [{ tiles: new Map(tiles.map((t) => [t.key, t])), texels: new Uint16Array(4) }], probes: () => null, lights: null });
+    const given: number[] = [];
+    while (given.length === 0 || host.seeding.waiting) given.push(await frame());
+    expect(Math.max(...given)).toBeLessThanOrEqual(SURFACE_PAGE_BYTES);
+    expect(given.reduce((n, b) => n + b, 0)).toBe(all);
+    host.seeding.hold(true);
+    host.seeding.hold(false);
+    expect(await frame(false)).toBe(all);
+    // Another comes, and all of them take new blocks: those beside it are lit again over what the bake saved.
+    models.push(at(9, 12));
+    host.touch();
+    for (let i = 0; i < 5; i += 1) await frame();
+    for (const { key } of tiles) host.relight.settle(key);
+    host.setBudget(48 * 1024 * 1024);
+    expect(await frame(false)).toBe(all);
+    const again = tiles.filter(({ key }) => host.relight.isStale(key)).map((t) => t.key);
+    expect(again).toEqual(expect.arrayContaining(['c9,9/', 'c6,9/']));
+    expect(again).not.toContain('c-9,-9/');
+  });
+
   it('static models\' slots are kept per piece of an object and used again once it leaves', () => {
     const alive = new Set(['a', 'b']);
     const host = new SurfaceCacheHost({ models: () => [], bricks: () => null, modelAlive: (id) => alive.has(id) }, 64 * 1024 * 1024);

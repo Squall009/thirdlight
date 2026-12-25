@@ -28,7 +28,7 @@ import type { TileTexels } from './surface-texels';
 import type { ModelTile } from './surface-cache-scene';
 import { StaticModels, type ModelChanges, type StaticModelsDeps } from './surface-models';
 import { LiveProbes, PROBE_BUDGET_SHARE, type LiveProbeDiagnostics } from './surface-probes';
-import { SurfaceSeeding } from './surface-seed';
+import { SEEDED_BYTES, SurfaceSeeding } from './surface-seed';
 import { ProbeMarks, brickSide, type ProbeSolid } from './probe-bricks';
 import { probeSolidSteps, type ProbeSolidModel } from './probe-geometry';
 
@@ -165,7 +165,7 @@ export class SurfaceCacheHost {
     this.relight.onStale((regions) => this.probes.markBoxes(regions));
     // A surface's colour is written where it is made and the lookup holds it.
     this.colours = new SurfaceColourChanges(this.probes, () => this.looked && this.cache.waiting === 0);
-    this.seeding = new SurfaceSeeding({ cache: this.cache, relight: this.relight, changes: this.changes, probes: this.probes, tile: (key) => this.ready.get(key), listed: () => this.preparedTiles(), unitsOf: (key) => [key] });
+    this.seeding = new SurfaceSeeding({ cache: this.cache, relight: this.relight, changes: this.changes, probes: this.probes, tile: (key) => this.ready.get(key), listed: () => this.preparedTiles(), eye: this.eye });
     // A model whose file was read has tiles now.
     this.models = new StaticModels(deps, () => this.touch());
   }
@@ -299,7 +299,7 @@ export class SurfaceCacheHost {
     if (cache.isDue(at, this.changed)) time.spend((more) => cache.update(at, this.offered, this.changed, more));
     this.changed = false;
     this.syncUnits();
-    time.spend((more) => seeding.frame(this.live, more));
+    time.spend((more) => seeding.frame(this.live, more, light ? SEEDED_BYTES : Infinity));
     relight.coming = this.arriving || seeding.waiting;
     this.slices = light ? relight.plan(at, now) : [];
   }
@@ -347,6 +347,7 @@ export class SurfaceCacheHost {
     this.placeVersion += 1;
     this.offered = [...ready.values()];
     this.changed = true;
+    this.seeding.sceneChanged();
   }
 
   /**

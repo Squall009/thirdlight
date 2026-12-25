@@ -6,11 +6,11 @@
  *
  * - **Cache.** A tile made resident while the light is live, at the level
  *   the bake lit it at, on the charts it was lit with (its digest), takes
- *   the saved texels into its new blocks (`take`: the light runtime copies
- *   them in place of clearing the blocks) and its units are settled. What
- *   the saved texels lack is then marked stale on them: the direct light of
- *   `mixed` and `realtime` lights (a bake saves only `baked` lights' direct
- *   light) and of `baked` lights added, changed or gone since the bake.
+ *   the saved texels into its blocks (`take`: the light runtime writes them)
+ *   and is settled. What the saved texels lack is then marked stale on it:
+ *   the direct light of `mixed` and `realtime` lights (a bake saves only
+ *   `baked` lights' direct light) and of `baked` lights added, changed or
+ *   gone since the bake.
  *   A tile whose charts or place changed since the bake, one listed now
  *   that the bake did not save (an object added since) and one the bake
  *   saved that is no longer listed (an object gone, where its saved box
@@ -22,7 +22,11 @@
  *   (`LiveProbes.seedSteps`); those `realtime` lights reach, and those of
  *   lights or geometry changed since the bake, are stale again.
  *
- * A bake's thousands of tiles and probes take their light over frames.
+ * A bake's thousands of tiles and probes take their light over frames, the
+ * tiles nearest the eye first: a page of texels a frame, a tile of several
+ * pages over as many frames. A tile that waits for its turn is lit as any
+ * other is; one that has part of its saved light is not, until it has all of
+ * it (the bake's would go over what was lit).
  *
  * Nothing is seeded while a bake runs: a bake lights from what the scene
  * is, not from the last bake.
@@ -30,11 +34,11 @@
  * Pure (no three.js).
  */
 import type { Steps } from './steps';
-import type { AtlasBlock } from './surface-cache-atlas';
+import { SURFACE_PAGE_BYTES, SURFACE_PAGE_TEXELS, SURFACE_TEXEL_BYTES, type AtlasBlock } from './surface-cache-atlas';
 import type { SavedSurfaceTile, SurfaceCache, SurfaceTile } from './surface-cache';
 import { MARKED_BOXES, joinBoxes, type CacheLight, type ChangedBox, type SurfaceChanges } from './surface-changes';
 import type { LiveProbes, SavedProbeGrid } from './surface-probes';
-import type { SurfaceRelight } from './surface-relight';
+import { boxDistance, type SurfaceRelight } from './surface-relight';
 
 /** A bake's surfaces, as the live light starts from them (one object for as long as the bake is loaded: it tells it from others). */
 export interface SeedPart {
@@ -61,6 +65,27 @@ export interface SeedCopy {
   readonly texels: Uint16Array;
 }
 
+/** A tile that takes its saved light, block after block. */
+interface Giving {
+  readonly key: string;
+  /** Its blocks as they were when it was looked up (others once it was let go or packed again). */
+  readonly to: readonly AtlasBlock[];
+  readonly from: readonly AtlasBlock[];
+  readonly texels: Uint16Array;
+  /** The block to copy next. */
+  next: number;
+}
+
+/** A saved block's texels row by row: a whole page as it lies there, another block's rows put together in `into`. */
+export function savedBlock({ from: { page, x, y, side }, texels }: SeedCopy, into: Uint16Array): Uint16Array {
+  const stride = SURFACE_PAGE_TEXELS * 4;
+  const row = side * 4;
+  const first = (page * SURFACE_PAGE_TEXELS + y) * stride + x * 4;
+  if (row === stride) return texels.subarray(first, first + side * row);
+  for (let k = 0; k < side; k += 1) into.set(texels.subarray(first + k * stride, first + k * stride + row), k * row);
+  return into.subarray(0, side * row);
+}
+
 /** The bake that `seed` has tile `key` from, and the tile as it saved it (null: none did). */
 function savedIn(seed: SurfaceSeed | null, key: string): { readonly part: SeedPart; readonly tile: SavedSurfaceTile } | null {
   const parts = seed?.parts ?? [];
@@ -80,22 +105,28 @@ export interface SurfaceSeedingDeps {
   tile(key: string): SurfaceTile | undefined;
   /** The tiles listed now, once every surface of the loaded scenes is made (null until then). */
   listed(): readonly SurfaceTile[] | null;
-  /** A resident tile's unit keys. */
-  unitsOf(key: string): readonly string[];
+  /** The drawn eye. */
+  readonly eye: readonly number[];
 }
 
 /** Resident tiles looked up in the seed in one frame whether or not there is time for them. */
 const LOOKED_UP_LEAST = 8;
+/** Saved light copied in one frame while frames are shown (bytes; a block at least): about a millisecond of the page. */
+export const SEEDED_BYTES = SURFACE_PAGE_BYTES;
+/** What writing a block takes whatever its size, as so many bytes more. */
+const BLOCK_CALL_BYTES = 2048;
 
 export class SurfaceSeeding {
   private seed: SurfaceSeed | null = null;
   private held = false;
   private copies: SeedCopy[] = [];
   private cleared: AtlasBlock[] = [];
-  /** The resident tiles wait for the seed (the light went live), or those of bakes that came do, and those of them yet to be looked up in it. */
+  /** The resident tiles wait for the seed (the light went live), or those of bakes that came do. */
   private residentDue = false;
   private came: SeedPart[] = [];
-  private due: string[] = [];
+  /** The tiles to be looked up in the seed, in order; and the one that has part of its saved light. */
+  private readonly due = new Set<string>();
+  private giving: Giving | null = null;
   /** The probes' layout the seed was given to, and the giving under way. */
   private probeLayout = -1;
   private probeJob: { readonly layout: number; readonly steps: Steps<void> } | null = null;
@@ -133,7 +164,7 @@ export class SurfaceSeeding {
     this.uncompared = true;
     for (const key of this.redrawn.keys()) if (savedIn(seed, key)?.tile !== savedIn(was, key)?.tile) this.redrawn.delete(key);
     if (seed === null) {
-      this.due = [];
+      this.stopGiving();
       this.differs = new Map();
       this.unmarked = [];
     }
@@ -155,7 +186,20 @@ export class SurfaceSeeding {
   /** While a bake runs nothing is seeded. */
   hold(on: boolean): void {
     this.held = on;
-    if (!on) this.startOver();
+    if (on) this.stopGiving();
+    else this.startOver();
+  }
+
+  /** No tile is given saved light any more: one that has part of it is lit instead. */
+  private stopGiving(): void {
+    this.due.clear();
+    if (this.giving !== null) this.d.relight.markUnit(this.giving.key);
+    this.giving = null;
+  }
+
+  /** The scene's tiles came, went or changed: where they differ from the seed is told anew. */
+  sceneChanged(): void {
+    this.uncompared = true;
   }
 
   /** The light went live: the tiles resident by then take the seed. */
@@ -163,12 +207,13 @@ export class SurfaceSeeding {
     this.residentDue = true;
   }
 
-  /** Atlas blocks just handed to a tile on the live light: given the saved light when it holds them, else cleared. */
+  /** Atlas blocks just handed to a tile on the live light: to be cleared, and given the saved light where a bake holds it. */
   handOut(key: string, blocks: readonly AtlasBlock[]): void {
-    if (!this.tile(key)) for (const b of blocks) this.cleared.push(b);
+    for (const b of blocks) this.cleared.push(b);
+    if (!this.held && savedIn(this.seed, key) !== null) this.due.add(key);
   }
 
-  /** The blocks handed out since the last call: those to clear (they hold another tile's light) and the saved blocks to copy in. */
+  /** Since the last call: the blocks to clear (they hold another tile's light), then the saved blocks to copy in. */
   take(): { clear: AtlasBlock[]; copies: SeedCopy[] } {
     const out = { clear: this.cleared, copies: this.copies };
     this.cleared = [];
@@ -176,14 +221,14 @@ export class SurfaceSeeding {
     return out;
   }
 
-  /** A resident tile takes the saved light: true when it did. */
-  private tile(key: string): boolean {
-    const saved = this.held ? null : savedIn(this.seed, key);
-    if (saved === null) return false;
+  /** A resident tile as it takes the saved light (null: it has none, or not for how the tile is now). */
+  private lookUp(key: string): Giving | null {
+    const saved = savedIn(this.seed, key);
+    if (saved === null) return null;
     const { tile: s, part } = saved;
     const t = this.d.tile(key);
     const r = this.d.cache.residentOf(key);
-    if (t === undefined || r === null) return false;
+    if (t === undefined || r === null) return null;
     if (this.d.cache.digestOf(t) !== s.digest) {
       // Changed since the bake: an edit's marks round it (made in `frame`); its own light starts over.
       if (!this.redrawn.has(key)) {
@@ -191,16 +236,43 @@ export class SurfaceSeeding {
         this.redrawn.set(key, boxes);
         this.found(boxes);
       }
-      return false;
+      return null;
     }
-    if (s.level !== r.level || s.blocks.length !== r.blocks.length || s.blocks.some((b, i) => b.side !== r.blocks[i]!.side)) return false;
-    r.blocks.forEach((to, i) => this.copies.push({ to, from: s.blocks[i]!, texels: part.texels }));
-    for (const u of this.d.unitsOf(key)) {
-      this.d.relight.settle(u);
-      this.lit.push(u);
+    if (s.level !== r.level || s.blocks.length !== r.blocks.length || s.blocks.some((b, i) => b.side !== r.blocks[i]!.side)) return null;
+    return { key, to: r.blocks, from: s.blocks, texels: part.texels, next: 0 };
+  }
+
+  /** The tiles due take their saved light while there is time (`more`), `most` bytes of it at most. */
+  private give(more: () => boolean, most: number): void {
+    // Let go meanwhile, or packed again: its blocks may be another tile's.
+    if (this.giving !== null && this.d.cache.residentOf(this.giving.key)?.blocks !== this.giving.to) this.giving = null;
+    let bytes = this.copyOn(0, most);
+    let n = 0;
+    for (const key of this.due) {
+      if (this.giving !== null || (n >= LOOKED_UP_LEAST && !more())) return;
+      n += 1;
+      this.due.delete(key);
+      this.giving = this.lookUp(key);
+      bytes = this.copyOn(bytes, most);
     }
+  }
+
+  /** The next blocks of the tile that is given its light are copied beside `bytes` of others', as far as the frame takes them; returns the bytes with them. */
+  private copyOn(bytes: number, most: number): number {
+    const g = this.giving;
+    if (g === null) return bytes;
+    for (; g.next < g.to.length; g.next += 1) {
+      const to = g.to[g.next]!;
+      const size = to.side * to.side * SURFACE_TEXEL_BYTES + BLOCK_CALL_BYTES;
+      if (bytes > 0 && bytes + size > most) return bytes;
+      bytes += size;
+      this.copies.push({ to, from: g.from[g.next]!, texels: g.texels });
+    }
+    this.giving = null;
+    this.d.relight.settle(g.key);
+    this.lit.push(g.key);
     this.seededTiles += 1;
-    return true;
+    return bytes;
   }
 
   /** Geometry changed in these boxes since the bake. */
@@ -210,34 +282,44 @@ export class SurfaceSeeding {
   }
 
   /**
-   * Once a frame after the cache's units are synced: resident tiles waiting
-   * for the seed, and probes placed since, while there is time (`more`).
+   * Once a frame after the cache's units are synced, before its texels are
+   * planned: tiles waiting for the seed, and probes placed since, while there
+   * is time (`more`) and for `most` bytes of saved light.
    */
-  frame(live: boolean, more: () => boolean = () => true): void {
+  frame(live: boolean, more: () => boolean = () => true, most = Infinity): void {
     const { seed } = this;
     if (seed === null || this.held) return;
     if (this.uncompared) this.compare(seed);
     if (live) this.residentsDue();
-    for (let n = 0; this.due.length > 0 && (n < LOOKED_UP_LEAST || more()); n += 1) this.tile(this.due.pop()!);
+    this.give(more, most);
     this.stepProbes(seed, more);
     this.mark(seed);
+    // Not lit until it has all of its saved light; what that lacks is marked then.
+    if (this.giving !== null) this.d.relight.settle(this.giving.key);
   }
 
   /** The resident tiles that are to be looked up in the seed: all of them, or those that a bake that came has the light of. */
   private residentsDue(): void {
     if (!this.residentDue && this.came.length === 0) return;
-    const { cache } = this.d;
+    const { cache, eye } = this.d;
+    const keys: { readonly key: string; readonly d: number }[] = [];
+    const add = (key: string): void => {
+      const { min, max } = cache.residentOf(key)!;
+      keys.push({ key, d: boxDistance(min, max, eye) });
+    };
     if (this.residentDue) {
-      this.due = [];
-      cache.forEachResident((key) => this.due.push(key));
-    } else for (const part of this.came) for (const key of part.tiles.keys()) if (savedIn(this.seed, key)?.part === part && cache.residentOf(key) !== null) this.due.push(key);
+      this.due.clear();
+      this.giving = null;
+      cache.forEachResident(add);
+    } else for (const part of this.came) for (const key of part.tiles.keys()) if (savedIn(this.seed, key)?.part === part && cache.residentOf(key) !== null) add(key);
     this.residentDue = false;
     this.came = [];
+    for (const { key } of keys.sort((a, b) => a.d - b.d)) this.due.add(key);
   }
 
   /** Tiles or probes that do not have the seed's light yet. */
   get waiting(): boolean {
-    return this.due.length > 0 || this.probeJob !== null;
+    return this.due.size > 0 || this.giving !== null || this.probeJob !== null;
   }
 
   /** The probes placed and never lit take the seed's light, a few bricks a step. */
