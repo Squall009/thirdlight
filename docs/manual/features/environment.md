@@ -31,7 +31,7 @@ or farther than the focus, as a lens does: the more, the further off it is.
   camera follows or looks at, wherever it goes. While the view blends from one
   camera to another, so does the focus. Where a camera has no target, the focus
   distance holds.
-- By command ([`setEnvironment`](../reference/ops-detail-s-w.md#op-setEnvironment),
+- By command ([`setEnvironment`](../reference/ops-detail-r-w.md#op-setEnvironment),
   `post.dof`) also `maxBlur`, how wide the blur may become (a share of the
   picture's width, 0.01), and `aperture`, how soon it does: it is full
   `maxBlur / aperture` metres off the focus (0.002: 5 m).

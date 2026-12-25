@@ -124,7 +124,7 @@ reaches the plants and distance round the camera before the horizon.
 | Op | Does |
 |---|---|
 | [`addVoxelLayer`](../../reference/ops-detail-a-r.md#op-addVoxelLayer) `{world, kind, name?, below?}` | a manual layer under `below` (a layer's id) or under the props row; the world made a stack first |
-| [`setVoxelLayer`](../../reference/ops-detail-s-w.md#op-setVoxelLayer) `{world, layer, on?, name?}` | renamed, switched on or off |
+| [`setVoxelLayer`](../../reference/ops-detail-r-w.md#op-setVoxelLayer) `{world, layer, on?, name?}` | renamed, switched on or off |
 | [`moveVoxelLayer`](../../reference/ops-detail-a-r.md#op-moveVoxelLayer) `{world, layer, below?}` | moved under `below`, or to the top under the props row |
 | [`deleteVoxelLayer`](../../reference/ops-detail-a-r.md#op-deleteVoxelLayer) `{world, layer}` | a manual layer taken out (its folder kept aside for the undo) |
 | [`editVoxels`](../../reference/ops-detail-a-r.md#op-editVoxels) with `"v": 8, "layer": id` | a voxel stroke into a sculpt layer (no `layer`: the Hand edits) |

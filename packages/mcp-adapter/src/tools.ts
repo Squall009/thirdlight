@@ -19,7 +19,8 @@
  * are plain JSON Schema objects advertised via `tools/list`.
  */
 
-import { BackendClient, makeRequestId } from './backend-client';
+import { BackendClient, makeRequestId, type BackendResponse } from './backend-client';
+import { withShortLists } from './short-lists';
 import { playtestBackend, runPlaytest, type PlaytestSpec } from './playtest';
 import {
   CONTENT_ASSETS_LIMIT_MAX,
@@ -50,6 +51,7 @@ import {
   MUTATION_OPS as PROTOCOL_MUTATION_OPS,
   STRUCTURE_OPS,
   VOXEL_WORLD_OPS,
+  isFileWorkOp,
   isVoxelWorldOp,
 } from '@thirdlight/protocol';
 import {
@@ -623,9 +625,13 @@ export async function handleToolCall(
   } catch (err) {
     // Network/abort failures and unexpected throws become a structured error.
     const msg = err instanceof Error ? err.message : String(err);
-    const aborted = msg.includes('abort');
-    return toolError(aborted ? 'request to the backend timed out or was aborted' : `internal tool error: ${msg.slice(0, 128)}${causeOf(err)}`);
+    return toolError(isAborted(err) ? 'request to the backend timed out or was aborted' : `internal tool error: ${msg.slice(0, 128)}${causeOf(err)}`);
   }
+}
+
+/** Whether a request was given up on by its own bound. */
+function isAborted(err: unknown): boolean {
+  return (err instanceof Error ? err.message : String(err)).includes('abort');
 }
 
 /**
@@ -723,12 +729,26 @@ async function command(ctx: McpContext, a: Record<string, unknown>): Promise<Cal
     // createEntity/setTransform/deleteEntity require args; undo/redo take none.
     return toolError(`args is required for ${op}`);
   }
-  const res = await ctx.client.command(ctx.projectId, envelope);
+  let res: BackendResponse;
+  try {
+    res = await ctx.client.command(ctx.projectId, envelope);
+  } catch (err) {
+    if (!isFileWorkOp(op) || !isAborted(err)) throw err;
+    return stillWorking(op, requestId);
+  }
+  // A proxy in front of the backend gave up waiting.
+  if (isFileWorkOp(op) && (res.status === 502 || res.status === 503 || res.status === 504)) return stillWorking(op, requestId);
+  res = { ...res, body: withShortLists(res.body) };
   if (!isPlainObject(res.body) || res.body.ok !== true) return surfaceBackendError(res);
   // The project revision to send with the next command: past the commands the step ran after this one (stepRevision:
   // a model's first stamp materials), else this one's. A voxel op's revision is its world's, not the project's.
   const next = voxel ? undefined : isInt(res.body.stepRevision) ? res.body.stepRevision : res.body.revision;
   return toolOk(isInt(next) ? { ...res.body, nextExpectedRevision: next } : res.body);
+}
+
+/** The files of a command take longer than this call waits: the work goes on, and the same request waits for it. */
+function stillWorking(op: string, requestId: string): CallToolResult {
+  return toolError(`the backend is still working on the files of this ${op}, and goes on with it: send the same tl_command again (the same op, args and expectedRevision) with requestId "${requestId}" to wait for its answer`, { code: 'still_working', requestId });
 }
 
 /** The manual of the running build (the backend answers within its own bound). */
@@ -824,7 +844,7 @@ async function playStart(ctx: McpContext, a: Record<string, unknown>): Promise<C
   } catch (e) {
     return toolError(`the Play start did not answer (${e instanceof Error ? e.message : String(e)})`, await startStillPreparing(ctx));
   }
-  if (isPlainObject(res.body) && res.body.ok === true) return toolOk(res.body);
+  if (isPlainObject(res.body) && res.body.ok === true) return toolOk(withShortLists(res.body));
   if (res.status < 500) return surfaceBackendError(res);
   const still = await startStillPreparing(ctx);
   return { content: [{ type: 'text', text: JSON.stringify({ ...(isPlainObject(res.body) ? res.body : { ok: false }), __httpStatus: res.status, ...still }) }], isError: true };
@@ -974,7 +994,7 @@ async function contentQuery(ctx: McpContext, a: Record<string, unknown>): Promis
     if (!paged.ok) return paged.error;
     const page = { ...(paged.args as { limit?: number; offset?: number }), ...(a.problems === true ? { problems: true } : {}) };
     const res = a.check === true ? await ctx.client.checkFiles(ctx.projectId, page) : await ctx.client.contentIntegrity(ctx.projectId, page);
-    return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
+    return isPlainObject(res.body) && res.body.ok === true ? toolOk(withShortLists(res.body)) : surfaceBackendError(res);
   }
   // The v3 game-config query (commands.md) over the same shared command
   // surface; no args.

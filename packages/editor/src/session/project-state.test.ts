@@ -51,5 +51,9 @@ describe('the sprite sheets the editor has read', () => {
     expect(copy.sheet('hero')).toEqual(hero);
     copy.took({ type: 'setSpriteSheet', sheetId: 'hero', previous: hero, next: null });
     expect(copy.sheet('hero')).toBeUndefined();
+    // One of many things deleted at once.
+    copy.read(hero);
+    copy.took({ type: 'deleteResources', removed: [{ kind: 'asset', ids: ['hero-image'] }, { kind: 'spritesheet', ids: ['cape', 'hero'] }], restored: [], folders: [], kept: [], keptCount: 0 });
+    expect(copy.sheet('hero')).toBeUndefined();
   });
 });

@@ -1,8 +1,19 @@
-# Command op arguments (setAddress to writeKitTestScene)
+# Command op arguments (rewriteSplines to writeKitTestScene)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Each op's arguments as the validator types them. The full validation rules for a document value are its descriptor's (components and content pages).
+
+<a id="op-rewriteSplines"></a>
+## rewriteSplines
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. Every spline of the scenes that writes into the world written again by today's spline writer, as a changed spline is (one stroke, one undo step on the project's line; hand edits kept by the fit rule). Refused with `no_change` when every spline already holds what the writer writes, or none writes into the world. The project's Problems name the splines it would change when the project opens (`splines_need_rewriting`).
+
+Arguments (`args`):
+
+```ts
+{ world: string }
+```
 
 <a id="op-setAddress"></a>
 ## setAddress
@@ -617,6 +628,29 @@ Arguments (`args`):
 /** `unpackPrefab`: the copy becomes plain objects (ids kept). */
 interface UnpackPrefabArgs {
   entityId: string;
+}
+```
+
+<a id="op-updateAssets"></a>
+## updateAssets
+
+Writes: [`content.assets`](content-blocks-shell.md#content-assets).
+
+Arguments (`args`):
+
+```ts
+/** `updateAssets` args. */
+interface UpdateAssetsArgs {
+  /** The assets to look at (absent, and no folders either: every asset whose file changed). */
+  assetIds?: string[];
+  /** Folders of the game folder: the assets whose files are in them, at any depth. */
+  folders?: string[];
+  /** How the named PNG, JPEG and WebP textures are imported from now on: encoded to KTX2 with this encoding, or `none` (as they are). */
+  ktx2?: 'none' | 'color' | 'normal' | 'data';
+  /** Whether the named models' images are texture assets from now on. */
+  extractTextures?: boolean;
+  /** Whether the named GLB models get generated levels of detail from now on. */
+  generateLods?: boolean;
 }
 ```
 

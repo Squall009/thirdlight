@@ -56,7 +56,7 @@ shows wire values on hover and stops at breakpoints (**F9** on a node).
 3. Acknowledge that digest ([`acknowledgeBehaviorTrust`](../reference/ops-detail-a-r.md#op-acknowledgeBehaviorTrust)),
    then publish: `tl_script_publish` `{"behaviorId", "graph": true, "displayName", "expectedRevision"}`
    (over HTTP the same route with `{"graph": true, "behaviorId", "displayName", "expectedRevision", "requestId"}`).
-4. Attach it ([`setBehaviorProperties`](../reference/ops-detail-s-w.md#op-setBehaviorProperties)):
+4. Attach it ([`setBehaviorProperties`](../reference/ops-detail-r-w.md#op-setBehaviorProperties)):
    `{"entityId": "<player>", "behaviorId": "jumpcount", "values": {"per_jump": 2}}`.
 5. Play; two jumps give `counters.jumps` = 4 in the observation.
 

@@ -45,19 +45,25 @@ scene uses it.
 The **Project** tab of the bottom dock is the project window. **import…**
 uploads files; **from project folder…** imports a file already in the game
 folder; **import folder…** brings in a whole folder in one step. Choose an
-asset to see its facts, preview and import options in the Inspector. The
+asset to see its facts, preview and import options in the Inspector. Choose
+many, or a folder, and a right-click imports them again with other settings
+or deletes them, in one step and one undo
+([many files at once](../features/assets.md#many-files-at-once)). The
 **create ▾** button makes resources (a material, an animator controller, a
 UI document, …). Double-click a resource to open its editor.
 
 ## Through the API
 
 [`importAssets`](../reference/ops-detail-a-r.md#op-importAssets) imports a
-folder; [`publishAsset`](../reference/ops-detail-a-r.md#op-publishAsset) makes
-an uploaded file an asset; [`setAssetOptions`](../reference/ops-detail-s-w.md#op-setAssetOptions)
-changes import settings; [`setLabels`](../reference/ops-detail-s-w.md#op-setLabels)
-and [`setAddress`](../reference/ops-detail-s-w.md#op-setAddress) name things
+folder; [`updateAssets`](../reference/ops-detail-r-w.md#op-updateAssets)
+imports any number of files again; [`publishAsset`](../reference/ops-detail-a-r.md#op-publishAsset) makes
+an uploaded file an asset; [`setAssetOptions`](../reference/ops-detail-r-w.md#op-setAssetOptions)
+changes import settings; [`setLabels`](../reference/ops-detail-r-w.md#op-setLabels)
+and [`setAddress`](../reference/ops-detail-r-w.md#op-setAddress) name things
 for scripts; [`deleteAsset`](../reference/ops-detail-a-r.md#op-deleteAsset)
-deletes a file and its sidecar, and is refused while anything uses it.
+deletes a file and its sidecar, and is refused while anything uses it;
+[`deleteResources`](../reference/ops-detail-a-r.md#op-deleteResources) deletes
+any number of items and folders, and leaves what is still used.
 Uploads go through MCP's `tl_content_upload`. The asset fields are in
 [assets in the reference](../reference/content-blocks-shell.md#content-assets).
 

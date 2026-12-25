@@ -1,9 +1,9 @@
 /**
  * What the project window does to its items besides moving them: make a new
  * one of a kind in the folder shown (Unity's Create menu, Godot's "New
- * Resource"), rename one, delete one, make a prefab's variant. Each is one command through the session
- * client (the one mutation path) and one undo; each resolves to the refusal's
- * message, or null.
+ * Resource"), rename one, delete one or many (with folders), make a prefab's
+ * variant. Each is one command through the session client (the one mutation
+ * path) and one undo; each resolves to the refusal's message, or null.
  *
  * A new item gets an id no item of its kind has (looked up in the project
  * index, which holds every item; the editor holds only what it has read), is
@@ -12,18 +12,20 @@
  * Browser-only (React).
  */
 import { useCallback, useMemo, useState, type Dispatch } from 'react';
+import type { DeleteResourcesChange } from '@thirdlight/commands';
 import type { MaterialDef } from '@thirdlight/project-model';
 import { DIALOGUE_LIMITS, NAME_MAX, RESOURCE_KIND_TABLE, SCRIPT_LIBRARY_LIMITS, TIMELINE_LIMITS, UI_LIMITS } from '@thirdlight/project-model/limits';
 import { defaultTrimSheet } from '@thirdlight/project-model/trim-sheet';
 import { materialBadges } from '@thirdlight/project-model/voxel-materials';
 import { resolveMaterialInstancesLike, type MaterialDefLike } from '@thirdlight/three-adapter';
 
-import { docKey, type WorkspaceAction } from '../../session/editor-window';
+import { reimportArgs, type AssetUpdateView, type ReimportSettings } from '../../session/asset-reimport';
+import type { WorkspaceAction } from '../../session/editor-window';
 import { biomeGroundOptions, newBiome } from '../../session/biome-edits';
 import { newEffect } from '../../session/effect-edit';
 import { materialDefault } from '../../session/material-defaults';
 import { newMaterialGraph, templateMaterial } from '../../session/material-graph';
-import { documentOfItem, freeItemId, isAssetKind, type ProjectItem } from '../../session/project-items';
+import { docKeysOfItem, documentOfItem, freeItemId, goneIn, isAssetKind, itemKey, type ProjectItem, type ProjectSelection } from '../../session/project-items';
 import { newLibraryFiles } from '../../session/script-sources';
 import { newSpriteSheet } from '../../session/sprite-sheet-edit';
 import { newUiDocument, newUiTheme } from '../../session/ui-edit';
@@ -101,8 +103,8 @@ export interface ItemActionsDeps {
   inspect: (item: ProjectItem) => void;
   /** Open a document in the editor window. */
   openDocument: (kind: string, id: string) => void;
-  /** An item is gone (deleted): whatever showed it lets go. */
-  onDeleted: (item: ProjectItem) => void;
+  /** Items are gone (deleted): whatever showed one of them lets go. */
+  onDeleted: (isGone: (item: ProjectItem) => boolean) => void;
   /** What is chosen in the project window: an asset, and the item the Inspector shows (a new animator controller plays the clips or animations of the model or sheet among them). */
   chosen: { readonly asset: { readonly current: string | null }; readonly item: ProjectItem | null };
   clipsOf: (assetId: string) => Promise<ClipInfo[]>;
@@ -116,6 +118,10 @@ export interface ItemActions {
   rename(item: ProjectItem, name: string): Promise<string | null>;
   canDelete(kind: string): boolean;
   remove(item: ProjectItem): Promise<string | null>;
+  /** Delete many items, and folders with everything in them: one command and one undo. What something else still uses stays, named in the change. */
+  removeAll(sel: ProjectSelection): Promise<{ ok: true; change: DeleteResourcesChange } | { ok: false; message: string }>;
+  /** Import many assets' files again, folders with everything in them, with these settings from now on: one command and one undo. What could not be done is named in the report. */
+  importAgain(sel: ProjectSelection, settings: ReimportSettings): Promise<{ ok: true; report: AssetUpdateView } | { ok: false; message: string }>;
   /** The last refused delete (the Inspector shows it under the item). */
   readonly deleteError: { item: ProjectItem; message: string } | null;
   /** A prefab's variant: a new prefab made of one copy of it, shown in the Inspector after. */
@@ -336,12 +342,37 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
       const err = refusal(await c.command(op, { [idKey]: item.id }, c.projection.revision));
       setDeleteError(err === null ? null : { item, message: err });
       if (err !== null) return err;
-      const doc = documentOfItem(item);
-      if (doc !== null) workspaceDispatch({ type: 'close', key: docKey(doc) });
-      onDeleted(item);
+      workspaceDispatch({ type: 'closeAll', keys: docKeysOfItem(item) });
+      onDeleted((i) => itemKey(i) === itemKey(item));
       return null;
     },
     [clientRef, workspaceDispatch, onDeleted],
+  );
+  const removeAll = useCallback(
+    async ({ items, folders }: ProjectSelection): Promise<{ ok: true; change: DeleteResourcesChange } | { ok: false; message: string }> => {
+      const c = clientRef.current;
+      if (c === null) return { ok: false, message: 'not connected' };
+      const args = { ...(items.length > 0 ? { items: items.map((i) => ({ kind: i.kind, id: i.id })) } : {}), ...(folders.length > 0 ? { folders: [...folders] } : {}) };
+      const res = await c.command('deleteResources', args, c.projection.revision);
+      if (!res.ok) return { ok: false, message: refusal(res) ?? 'the delete was refused' };
+      const change = res.change as DeleteResourcesChange;
+      workspaceDispatch({ type: 'closeAll', keys: change.removed.flatMap((r) => r.ids.flatMap((id) => docKeysOfItem({ kind: r.kind, id }))) });
+      onDeleted(goneIn(change).item);
+      return { ok: true, change };
+    },
+    [clientRef, workspaceDispatch, onDeleted],
+  );
+
+  const importAgain = useCallback(
+    async (sel: ProjectSelection, settings: ReimportSettings): Promise<{ ok: true; report: AssetUpdateView } | { ok: false; message: string }> => {
+      const c = clientRef.current;
+      if (c === null) return { ok: false, message: 'not connected' };
+      const res = await c.command('updateAssets', reimportArgs(sel, settings), c.projection.revision);
+      // With nothing to do, or nothing that could be done, the command is refused and the report says which.
+      const report = res.ok ? res.assetUpdate : res.response.assetUpdate;
+      return report !== undefined ? { ok: true, report } : { ok: false, message: refusal(res) ?? 'the files were not imported again' };
+    },
+    [clientRef],
   );
 
   const createVariant = useCallback(
@@ -363,5 +394,5 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
   const badgeMap = useMemo(() => new Map(resolveMaterialInstancesLike(materials as unknown as MaterialDefLike[]).map((m) => [m.materialId, materialBadges(m as unknown as MaterialDef)] as const)), [materials]);
   const badges = useCallback((kind: string, id: string): readonly string[] => (kind === 'material' ? (badgeMap.get(id) ?? []) : []), [badgeMap]);
 
-  return useMemo(() => ({ createKinds, create, canRename, rename, canDelete, remove, deleteError, createVariant, badges }), [createKinds, create, canRename, rename, canDelete, remove, deleteError, createVariant, badges]);
+  return useMemo(() => ({ createKinds, create, canRename, rename, canDelete, remove, removeAll, importAgain, deleteError, createVariant, badges }), [createKinds, create, canRename, rename, canDelete, remove, removeAll, importAgain, deleteError, createVariant, badges]);
 }

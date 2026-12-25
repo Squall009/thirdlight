@@ -38,18 +38,29 @@ export interface FloodLeakPlace {
   readonly cells: number;
 }
 
+/** What the backend says of the files a command took in, beside its result or its refusal. */
+export interface FileReports {
+  /** A folder import: what its folder held besides the new assets. */
+  folderImport?: import('./folder-upload').FolderImportView;
+  /** Assets' files imported again: what became of each. */
+  assetUpdate?: import('./asset-reimport').AssetUpdateView;
+}
+
+/** The file reports of an answer's body. */
+export function fileReportsOf(body: FileReports): FileReports {
+  return { ...(body.folderImport !== undefined ? { folderImport: body.folderImport } : {}), ...(body.assetUpdate !== undefined ? { assetUpdate: body.assetUpdate } : {}) };
+}
+
 /**
  * The backend's mutation response — the fields the
  * browser needs to advance its projection and decide retries.
  */
 export type MutationResponse =
-  | { ok: true; revision: number; duplicated: boolean; change: unknown; folderImport?: import('./folder-upload').FolderImportView }
-  | {
+  | ({ ok: true; revision: number; duplicated: boolean; change: unknown } & FileReports)
+  | ({
       ok: false;
       code: string;
       message?: string;
-      /** A folder import: what its folder held besides the refusal. */
-      folderImport?: import('./folder-upload').FolderImportView;
       currentRevision?: number;
       /** `flood_leaks`: the places a refused flood would leave its bound, metres in the scene. */
       leaks?: FloodLeakPlace[];
@@ -68,7 +79,7 @@ export type MutationResponse =
       /** Where in the request the refusal points and the (bounded) value found there: a panel acts on what was refused by these, never by the message's words. */
       path?: string;
       found?: unknown;
-    };
+    } & FileReports);
 
 /** The first rule of a refusal's details (its message and path) and the count of all of them. */
 function ruleDetails(details: readonly unknown[], count: number | undefined): { details: { message?: string; path?: string }[]; detailCount: number } {
@@ -79,8 +90,8 @@ function ruleDetails(details: readonly unknown[], count: number | undefined): { 
   return { details: first === undefined ? [] : [view], detailCount: count ?? details.length };
 }
 
-/** A backend refusal (its `error`, and a folder import's report beside it) as the panels read it. */
-export function refusalResponse(error: CommandError, folderImport?: import('./folder-upload').FolderImportView): Extract<MutationResponse, { ok: false }> {
+/** A backend refusal (its `error`, and what it says of the files beside it) as the panels read it. */
+export function refusalResponse(error: CommandError, reports: FileReports = {}): Extract<MutationResponse, { ok: false }> {
   // `limits_exceeded` carries the declared bound (limit/current/max)
   // so the UI can surface the exact rejected limit
   // instead of a generic message.
@@ -102,7 +113,7 @@ export function refusalResponse(error: CommandError, folderImport?: import('./fo
     // A refused flood: where it would leave its bound (the Scene view marks the places).
     ...(Array.isArray((error as { leaks?: unknown }).leaks) ? { leaks: (error as unknown as { leaks: FloodLeakPlace[] }).leaks } : {}),
     ...(error.found !== undefined ? { found: error.found } : {}),
-    ...(folderImport !== undefined ? { folderImport } : {}),
+    ...fileReportsOf(reports),
   };
 }
 

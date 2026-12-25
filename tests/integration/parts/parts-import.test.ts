@@ -27,7 +27,7 @@ import { readModelSkins } from '@thirdlight/project-model';
 import { composeMat4, invertMat4, mat4, mulMat4, readGlb } from '@thirdlight/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { createAssetInspector } from '../../../packages/backend/src/content';
+import { createAssetInspector } from '../../../packages/backend/src/asset-inspector';
 import { generateGlbLods, type GlbLodReport } from '../../../packages/backend/src/glb-lods';
 import { api, startBackend, type TestBackend } from '../../../packages/backend/src/test-helpers';
 import { mustCommand, sendCommand, type CommandRoute } from '../../support/commands';

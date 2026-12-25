@@ -26,13 +26,14 @@ import { dirname, join, sep } from 'node:path';
 
 import { audioLoadOf, DEFAULT_ASSET_FOLDER, isValidSourcePath, MAX_FOLDER_DEPTH, textureHasStreamableChain, textureStreamingOf, DIGEST_RE, isDigest } from '@thirdlight/project-model';
 import type { ContentCatalogV4 } from '@thirdlight/project-model';
-import type { ChangeData, CommandError } from '@thirdlight/commands';
+import type { ChangeData, CommandError, KindIds } from '@thirdlight/commands';
 
 import { sha256HexNative } from './digest';
 import { contentPublishFailed, contentQuotaExceeded, pathRejected } from './errors';
 import { writeAtomic, type WriteOps } from './write';
 import type { ContentConfig, ContentContext } from './content-store';
-import { readBlobBytes, resolveProjectFile } from './content-store';
+import { committedDigest, fileDigest, readBlobBytes, rememberDigest, resolveProjectFile } from './content-store';
+import { STAMP_RACY_MS } from './file-stamps';
 import { layoutProjectJson } from './project-json';
 import { isSkippedFolderName, SIDECAR_SUFFIX } from './resource-files';
 import { assetRecordOf } from './catalog-lookup';
@@ -461,12 +462,79 @@ export function holdBytes(core: Core, ctx: ContentContext, bytes: Uint8Array): {
   return { ok: true, digest };
 }
 
+/** Whether bytes with this digest are held (checked against the file's own digest). */
+function isHeld(ctx: ContentContext, digest: string): boolean {
+  return DIGEST_RE.test(digest) && fileDigest(ctx, join(heldDir(ctx), digest)) === digest;
+}
+
 /** Held bytes with this digest (verified), or null. */
 export function readHeld(ctx: ContentContext, digest: string): Uint8Array | null {
   if (!DIGEST_RE.test(digest)) return null;
   const r = readBlobBytes(join(heldDir(ctx), digest));
   if (!r.ok || sha256HexNative(r.bytes) !== digest) return null;
   return r.bytes;
+}
+
+/**
+ * Take a game-folder file into the held bytes, so an undo can put it back.
+ *
+ * The file is renamed there, not copied: deleting thousands of files reads
+ * and writes none of them. Its times are set first (the retention counts
+ * from now), to a moment old enough that its digest stays trusted. A file
+ * that cannot be renamed (another file system, a link, a file with a second
+ * name, times that are not ours to set) is copied, then removed.
+ *
+ * `held` is the digest it is kept under; null: there was no file.
+ */
+export function holdGameFile(core: Core, ctx: ContentContext, rel: string): { ok: true; held: string | null } | { ok: false; error: CommandError } {
+  const r = resolveProjectFile(ctx, rel);
+  if (!r.ok) return { ok: true, held: null };
+  try {
+    const st = lstatSync(join(assetRoot(ctx), ...rel.split('/')));
+    const digest = st.isFile() && st.nlink === 1 ? fileDigest(ctx, r.real) : null;
+    if (digest !== null) {
+      const dir = heldDir(ctx);
+      mkdirSync(dir, { recursive: true, mode: 0o755 });
+      const target = join(dir, digest);
+      const at = new Date(Date.now() - 2 * STAMP_RACY_MS);
+      utimesSync(r.real, at, at);
+      renameSync(r.real, target);
+      rememberDigest(ctx, target, digest);
+      return { ok: true, held: digest };
+    }
+  } catch {
+    // copied below
+  }
+  const bytes = readGameFile(ctx, rel);
+  if (bytes === null) return { ok: true, held: null };
+  const held = holdBytes(core, ctx, bytes);
+  if (!held.ok) return held;
+  removeGameFile(ctx, rel);
+  return { ok: true, held: held.digest };
+}
+
+/**
+ * Put bytes back as a game-folder file: the held file renamed back, else (its
+ * bytes went back to another file that had the same ones) a copy of
+ * `elsewhere`, a game-folder file that has them. Null: done; else why not.
+ */
+function putBack(core: Core, ctx: ContentContext, rel: string, digest: string, elsewhere: string | null): string | null {
+  const t = prepareTarget(ctx, rel);
+  if (!t.ok) return t.error.message;
+  const held = join(heldDir(ctx), digest);
+  if (fileDigest(ctx, held) === digest) {
+    try {
+      renameSync(held, t.abs);
+      rememberDigest(ctx, realpathSync.native(t.abs), digest);
+      return null;
+    } catch {
+      // another file system: written below
+    }
+  }
+  const bytes = readHeld(ctx, digest) ?? (elsewhere === null ? null : readGameFile(ctx, elsewhere));
+  if (bytes === null) return 'its bytes are no longer held';
+  const w = writeGameFile(core, ctx, rel, bytes);
+  return w.ok ? null : w.error.message;
 }
 
 /** Renew held bytes' time: bytes an undo may still need are kept for the whole retention. */
@@ -742,8 +810,26 @@ export interface AssetRecordChange {
   removed: boolean;
 }
 
-/** The asset records a change replaced (empty when the change is not about assets). */
-export function assetChangesOf(change: ChangeData): AssetRecordChange[] {
+/** The asset records a change replaced (empty when the change is not about assets), from the catalogs before and after it. */
+function assetChangesOf(change: ChangeData, before: ContentCatalogV4 | null, after: ContentCatalogV4 | null): AssetRecordChange[] {
+  // A batch delete names the assets by id: gone from the catalog before it, back in the one after its undo.
+  if (change.type === 'deleteResources') {
+    const named = (lists: readonly KindIds[], catalog: ContentCatalogV4 | null): RecordLike[] => {
+      const ids = new Set(lists.filter((l) => l.kind === 'asset').flatMap((l) => l.ids));
+      return ids.size === 0 ? [] : ((catalog?.assets ?? []) as unknown as RecordLike[]).filter((a) => ids.has(a.assetId));
+    };
+    return [...named(change.removed, before).map((r) => ({ previous: r, next: null, removed: true })), ...named(change.restored, after).map((r) => ({ previous: null, next: r, removed: false }))];
+  }
+  // An update of many assets: each against its record before, its added textures' files left where they are by an undo.
+  if (change.type === 'updateAssets') {
+    const ids = new Set([...change.updated.map((r) => r.assetId), ...change.removed]);
+    const was = new Map(((before?.assets ?? []) as unknown as RecordLike[]).filter((a) => ids.has(a.assetId)).map((a) => [a.assetId, a]));
+    return [
+      ...change.updated.map((r) => ({ previous: was.get(r.assetId) ?? null, next: r as unknown as RecordLike, removed: false })),
+      ...change.added.map((r) => ({ previous: null, next: r as unknown as RecordLike, removed: false })),
+      ...change.removed.map((id) => ({ previous: was.get(id) ?? null, next: null, removed: false })),
+    ];
+  }
   const c = change as unknown as { type: string; previous?: RecordLike | null; next?: RecordLike | null; added?: RecordLike[]; removed?: RecordLike[] };
   if (c.type === 'publishAsset' || c.type === 'setAssetOptions') return [{ previous: c.previous ?? null, next: c.next ?? null, removed: false }];
   if (c.type === 'removeAsset') return [{ previous: c.previous ?? null, next: null, removed: true }];
@@ -761,15 +847,16 @@ function sidecarAt(ctx: ContentContext, file: string): SidecarDoc | null {
 
 /**
  * After a committed command: bring the game folder in step with what the
- * change did to an asset record.
+ * change did to the asset records.
  *
- * - a delete (`removeAsset`, also its redo) takes the file out (its bytes are
- *   held, so an undo puts it back) unless another asset still names it;
+ * - a delete (`removeAsset`, `deleteResources`, also their redo) takes the
+ *   files out (they are held, so an undo puts them back), each unless
+ *   another asset still names it;
  * - an undone import only forgets the asset: the file stays;
  * - a record naming another path (a move, or a re-import from another file):
  *   a file still at the old path moves;
- * - the file must have the recorded bytes: if it does not and the held bytes
- *   do (an undone replace or delete), they are written back.
+ * - the file must have the recorded bytes: if it does not and the bytes are
+ *   held (an undone replace or delete), they are put back.
  *
  * The sidecars are not written here: they hold the records, and the
  * command's own transaction writes and removes them with the project files.
@@ -777,51 +864,66 @@ function sidecarAt(ctx: ContentContext, file: string): SidecarDoc | null {
  * Returns the problems found (never fatal: the command is committed; the
  * next file check repairs sidecars).
  */
-export function syncAssetFiles(core: Core, ctx: ContentContext, change: ChangeData, contentAfter: ContentCatalogV4 | null): string[] {
-  const changes = assetChangesOf(change);
+export function syncAssetFiles(core: Core, ctx: ContentContext, change: ChangeData, contentBefore: ContentCatalogV4 | null, contentAfter: ContentCatalogV4 | null): string[] {
+  const changes = assetChangesOf(change, contentBefore, contentAfter);
   if (changes.length === 0) return [];
   const problems: string[] = [];
   const named = takenPaths(contentAfter);
-  for (const c of changes) syncOne(core, ctx, c, named, problems);
+  // The files the records say hold each digest, listed when held bytes went back to a file that had the same ones.
+  let byDigest: Map<string, string[]> | null = null;
+  const withDigest = (digest: string): readonly string[] => {
+    if (byDigest === null) {
+      byDigest = new Map();
+      for (const r of (contentAfter?.assets ?? []) as unknown as RecordLike[]) {
+        const v = currentVersionOf(r);
+        const file = fileOfRecord(r);
+        if (v === undefined || file === null) continue;
+        const d = fileFactsOfVersion(v).digest;
+        const list = byDigest.get(d);
+        if (list === undefined) byDigest.set(d, [file]);
+        else list.push(file);
+      }
+    }
+    return byDigest.get(digest) ?? [];
+  };
+  for (const c of changes) syncOne(core, ctx, c, named, withDigest, problems);
   return problems;
 }
 
-function syncOne(core: Core, ctx: ContentContext, c: AssetRecordChange, named: ReadonlySet<string>, problems: string[]): string[] {
+/** What a game-folder file's bytes hash to (null: no file, or one that cannot be read). */
+function digestOfGameFile(ctx: ContentContext, rel: string): string | null {
+  const r = resolveProjectFile(ctx, rel);
+  return r.ok ? committedDigest(ctx, r.real) : null;
+}
+
+function syncOne(core: Core, ctx: ContentContext, c: AssetRecordChange, named: ReadonlySet<string>, withDigest: (digest: string) => readonly string[], problems: string[]): void {
   const prevFile = c.previous === null ? null : fileOfRecord(c.previous);
   const nextFile = c.next === null ? null : fileOfRecord(c.next);
   const stillNamed = (file: string): boolean => named.has(file.toLowerCase());
   if (c.next === null) {
-    if (c.previous === null || prevFile === null) return problems;
-    if (c.removed && !stillNamed(prevFile)) {
-      const bytes = readGameFile(ctx, prevFile);
-      if (bytes !== null) {
-        const held = holdBytes(core, ctx, bytes);
-        if (held.ok) removeGameFile(ctx, prevFile);
-        else problems.push(`${prevFile} was kept: its bytes could not be held for undo (${held.error.message})`);
-      }
-    }
-    return problems;
+    if (prevFile === null || !c.removed || stillNamed(prevFile)) return;
+    const held = holdGameFile(core, ctx, prevFile);
+    if (!held.ok) problems.push(`${prevFile} was kept: its bytes could not be held for undo (${held.error.message})`);
+    return;
   }
-  if (nextFile === null) return problems;
+  if (nextFile === null) return;
   if (prevFile !== null && prevFile !== nextFile && c.previous !== null) {
     if (gameFileExists(ctx, prevFile) && !gameFileExists(ctx, nextFile) && !stillNamed(prevFile)) {
       if (!moveGameFile(ctx, prevFile, nextFile)) problems.push(`${prevFile} could not be moved to ${nextFile}`);
     }
   }
   const v = currentVersionOf(c.next);
-  if (v !== undefined) {
-    const want = fileFactsOfVersion(v);
-    const have = readGameFile(ctx, nextFile);
-    if (have === null || sha256HexNative(have) !== want.digest) {
-      const held = readHeld(ctx, want.digest);
-      if (held !== null) {
-        if (have !== null) holdBytes(core, ctx, have);
-        const w = writeGameFile(core, ctx, nextFile, held);
-        if (!w.ok) problems.push(`${nextFile} could not be restored: ${w.error.message}`);
-      }
-    }
-  }
-  return problems;
+  if (v === undefined) return;
+  const want = fileFactsOfVersion(v).digest;
+  if (digestOfGameFile(ctx, nextFile) === want) return;
+  // The recorded bytes: held, or in another file of the project (two assets with the same bytes, both deleted and put back).
+  const held = isHeld(ctx, want);
+  const elsewhere = held ? null : (withDigest(want).find((f) => f !== nextFile && digestOfGameFile(ctx, f) === want) ?? null);
+  // Neither: the file stays as it is, and the file check reports it.
+  if (!held && elsewhere === null) return;
+  const kept = holdGameFile(core, ctx, nextFile);
+  const why = kept.ok ? putBack(core, ctx, nextFile, want, elsewhere) : kept.error.message;
+  if (why !== null) problems.push(`${nextFile} could not be restored: ${why}`);
 }
 
 // ---- finding sidecars ---------------------------------------------------------

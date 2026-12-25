@@ -881,6 +881,19 @@ interface DeleteEntityArgs {
 }
 ```
 
+<a id="type-delete-resources-args"></a>
+### DeleteResourcesArgs
+
+Declared in `packages/commands/src/delete-resources.ts`.
+
+```ts
+/** `deleteResources` args: the items, and the folders with everything the project holds in them. */
+interface DeleteResourcesArgs {
+  items?: MoveItemRef[];
+  folders?: string[];
+}
+```
+
 <a id="type-dialogue-document"></a>
 ### DialogueDocument
 

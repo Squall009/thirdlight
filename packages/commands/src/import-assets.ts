@@ -98,9 +98,44 @@ export function validateImportAssetsArgs(args: Record<string, unknown>): { ok: t
   return { ok: true, args: out };
 }
 
-function atItem(error: CommandError, i: number): CommandError {
+/** A prepared item's refusal, its path naming the item. */
+export function atPreparedItem(error: CommandError, i: number): CommandError {
   const path = (error as { path?: string }).path;
   return typeof path === 'string' && path.startsWith('/args') ? ({ ...error, path: `/prepared/items/${i}${path.slice('/args'.length)}` } as CommandError) : error;
+}
+
+/**
+ * The records of prepared files new to the catalog. `ids`: every id taken (the
+ * new ones are added to it); `labels`: every record gets them besides its
+ * own; `rig`: the model whose parts the new models are.
+ */
+export function preparedAssetRecords(
+  items: readonly PreparedAssetImportItem[],
+  ids: Set<string>,
+  revision: number,
+  options: { labels?: readonly string[]; rig?: CommandAssetRecord } = {},
+): { ok: true; records: CommandAssetRecord[] } | { ok: false; error: CommandError } {
+  const { labels: shared = [], rig } = options;
+  const records: CommandAssetRecord[] = [];
+  for (const [i, item] of items.entries()) {
+    const { labels = [], ...facts } = item;
+    const v = validatePublishAssetArgs({ ...facts, mode: 'create' } as unknown as Record<string, unknown>);
+    if (!v.ok) return { ok: false, error: atPreparedItem(v.error, i) };
+    if (v.args.kind === undefined) return { ok: false, error: fieldMissing(`/prepared/items/${i}/kind`, 'kind') };
+    if (ids.has(v.args.assetId)) return { ok: false, error: assetIdDuplicate(v.args.assetId) };
+    ids.add(v.args.assetId);
+    const all = [...shared, ...labels];
+    if (!all.every(isAssetLabel)) return { ok: false, error: fieldValue(`/prepared/items/${i}/labels`, labels, 'labels', 'a sidecar names a label that is not one') };
+    const created = createdAssetRecord(v.args, revision);
+    const record = rig !== undefined && v.args.kind === 'model' ? ({ ...created, partFor: rig.assetId } as CommandAssetRecord) : created;
+    // The host leaves out a file whose bones the rig lacks; one that reaches the command is refused whole.
+    if (rig !== undefined && v.args.kind === 'model') {
+      const refused = partBonesRefusal(record, rig);
+      if (refused !== null) return { ok: false, error: refused };
+    }
+    records.push(all.length > 0 ? { ...record, labels: canonicalLabels(all) } : record);
+  }
+  return { ok: true, records };
 }
 
 export function applyImportAssets(input: OpInput, args: ImportAssetsArgs, prepared: PreparedAssetImport | undefined): OpOutcome {
@@ -116,27 +151,10 @@ export function applyImportAssets(input: OpInput, args: ImportAssetsArgs, prepar
     };
   }
   if (prepared.items.length === 0) return { ok: false, error: noChangeContent() };
-  const ids = new Set(catalog.assets.map((a) => a.assetId));
-  const added: CommandAssetRecord[] = [];
-  for (let i = 0; i < prepared.items.length; i++) {
-    const { labels, ...facts } = prepared.items[i]!;
-    const v = validatePublishAssetArgs({ ...facts, mode: 'create' } as unknown as Record<string, unknown>);
-    if (!v.ok) return { ok: false, error: atItem(v.error, i) };
-    if (v.args.kind === undefined) return { ok: false, error: fieldMissing(`/prepared/items/${i}/kind`, 'kind') };
-    if (ids.has(v.args.assetId)) return { ok: false, error: assetIdDuplicate(v.args.assetId) };
-    ids.add(v.args.assetId);
-    const all = [...(args.labels ?? []), ...(labels ?? [])];
-    if (!all.every(isAssetLabel)) return { ok: false, error: fieldValue(`/prepared/items/${i}/labels`, labels, 'labels', 'a sidecar names a label that is not one') };
-    const created = createdAssetRecord(v.args, input.revision);
-    const record = rig !== undefined && v.args.kind === 'model' ? ({ ...created, partFor: rig.assetId } as CommandAssetRecord) : created;
-    // The host leaves out a file whose bones the rig lacks; one that reaches the command is refused whole.
-    if (rig !== undefined && v.args.kind === 'model') {
-      const refused = partBonesRefusal(record, rig);
-      if (refused !== null) return { ok: false, error: refused };
-    }
-    added.push(all.length > 0 ? { ...record, labels: canonicalLabels(all) } : record);
-  }
-  const nextContent = withAssets(catalog, added, new Set());
+  const made = preparedAssetRecords(prepared.items, new Set(catalog.assets.map((a) => a.assetId)), input.revision, { ...(args.labels !== undefined ? { labels: args.labels } : {}), ...(rig !== undefined ? { rig } : {}) });
+  if (!made.ok) return made;
+  const added = made.records;
+  const nextContent = withAssets(catalog, added);
   const resultScene = { ...input.scene, revision: input.scene.revision + 1 };
   const gate = gateResultState({ scene: input.scene, content: catalog, manifest: input.manifest }, resultScene, nextContent);
   if (!gate.ok) return gate;
@@ -147,10 +165,10 @@ export function applyImportAssets(input: OpInput, args: ImportAssetsArgs, prepar
   return { ok: true, op: { scene: gate.scene, content: gate.content, change, inverse } };
 }
 
-/** The catalog with `add` records added and `remove` ids removed (sorted by id, as the catalog keeps them). */
-function withAssets(catalog: ContentDocument, add: readonly CommandAssetRecord[], remove: ReadonlySet<string>): ContentDocument {
-  const addIds = new Set(add.map((a) => a.assetId));
-  const assets = [...(catalog.assets as unknown as CommandAssetRecord[]).filter((a) => !remove.has(a.assetId) && !addIds.has(a.assetId)), ...deepClone(add)].sort((a, b) =>
+/** The catalog with the `put` records in it (in place of the ones with their ids) and the `remove` ids gone, sorted by id as the catalog keeps them. */
+export function withAssets(catalog: ContentDocument, put: readonly CommandAssetRecord[], remove: ReadonlySet<string> = new Set()): ContentDocument {
+  const putIds = new Set(put.map((a) => a.assetId));
+  const assets = [...(catalog.assets as unknown as CommandAssetRecord[]).filter((a) => !remove.has(a.assetId) && !putIds.has(a.assetId)), ...put].sort((a, b) =>
     a.assetId < b.assetId ? -1 : a.assetId > b.assetId ? 1 : 0,
   );
   return { ...catalog, assets: assets as unknown as ContentDocument['assets'] };
@@ -178,7 +196,7 @@ export function redoImportAssets(scene: SceneDocument, content: ContentDocument,
   if (forward.added.some((a) => ids.has(a.assetId))) return null;
   return {
     scene: { ...scene, revision: scene.revision + 1 },
-    content: withAssets(content, forward.added, new Set()),
+    content: withAssets(content, forward.added),
     change: { type: 'importAssets', folder: forward.folder, added: deepClone(forward.added), removed: [] },
   };
 }

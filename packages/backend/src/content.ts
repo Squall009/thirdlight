@@ -9,8 +9,8 @@
  * every byte read goes through the injected `WorkspaceService`, and the
  * immutable blob publication is the workspace's non-authoritative preparation
  * step, performed only after a *successful* inspection. The pure asset inspector
- * (`@thirdlight/asset-pipeline`) is constructed here and injected into the
- * workspace, which owns the staged-byte read.
+ * (`asset-inspector.ts`) is injected into the workspace, which owns the
+ * staged-byte read.
  *
  * Behavior-build jobs/publication are structurally unavailable:
  * this module has no behavior-build kind, and the command pipeline already
@@ -52,23 +52,12 @@ import {
   INSTANCE_BUFFER_INLINE_MAX,
 } from '@thirdlight/protocol';
 import { ID_RE, INSTANCE_FLOATS, MAX_INSTANCES } from '@thirdlight/project-model/limits';
-import {
-  inspectAudio,
-  inspectFont,
-  inspectGlb,
-  inspectImage,
-  AUDIO_TOOLCHAIN,
-  FONT_TOOLCHAIN,
-  IMAGE_TOOLCHAIN,
-  M2_GLTF_TOOLCHAIN,
-} from '@thirdlight/asset-pipeline';
 import { createBehaviorCompiler } from '@thirdlight/behavior-build';
 import type { BehaviorCompiler } from '@thirdlight/behavior-build';
 import {
   importKeyOfConverted,
   type CommandError,
   type IntegrityPage,
-  type StageInspector,
   type WorkspaceService,
 } from '@thirdlight/workspace';
 import { isFbx, type FbxConverter } from './fbx';
@@ -78,7 +67,7 @@ import { checkTrimSheetTexture } from './trim-check';
 import { trimSheetErrors, type TrimSheet } from '@thirdlight/project-model/trim-sheet';
 import type { TextureSlotAssembler } from './texture-slots';
 import { slotArrayRoute, slotBaseRoute, voxelMapRoute } from './texture-slot-routes';
-import { modelBricksRoute } from './model-bricks';
+import { modelBricksRoute, type ModelBrickImports } from './model-bricks';
 import { losslessOriginal, textureVersionsOf } from './texture-originals';
 import type { AssetFileCheck } from './asset-files';
 import { texturePictureRoute } from './texture-picture';
@@ -148,39 +137,7 @@ export function commandErrorToSession(e: CommandError): SessionError {
   return err;
 }
 
-// ---- the injected inspector ---------------------------------------------------
-
-/**
- * Build the workspace-injected inspector: asset-pipeline's
- * `inspectGlb`/`inspectAudio` bound to the pinned profile/recipe/toolchain.
- * The workspace supplies the job port (clock, cancellation, proposal identity) and forwards
- * the caller's typed request; the importer never reads a clock, PRNG or
- * environment variable itself.
- *
- * `request.kind === 'audio'` selects the audio header inspector;
- * `request.animation` requests the role-aware animated GLB profile.
- * Without either, the static model proposal is byte-unchanged.
- */
-export function createAssetInspector(): StageInspector {
-  return (bytes, job, request) => {
-    if (request?.kind === 'font') {
-      return inspectFont(bytes, { profile: 'font', recipeVersion: 1, toolchain: FONT_TOOLCHAIN, job });
-    }
-    if (request?.kind === 'texture') {
-      return inspectImage(bytes, { profile: 'image', recipeVersion: 1, toolchain: IMAGE_TOOLCHAIN, job });
-    }
-    if (request?.kind === 'audio') {
-      return inspectAudio(bytes, { profile: 'audio', recipeVersion: 1, toolchain: AUDIO_TOOLCHAIN, job });
-    }
-    return inspectGlb(bytes, {
-      profile: 'gltf-glb',
-      recipeVersion: 1,
-      toolchain: M2_GLTF_TOOLCHAIN,
-      job,
-      ...(request?.animation !== undefined ? { animation: request.animation } : {}),
-    });
-  };
-}
+// ---- the injected compiler ----------------------------------------------------
 
 /**
  * Build the workspace-injected behavior-source compiler (`backend`
@@ -201,6 +158,7 @@ export function createBehaviorCompilerPort(now: () => number, typeCheckWorker: U
 
 export interface ContentRouteDeps {
   service: WorkspaceService;
+  modelBricks: Pick<ModelBrickImports, 'bricks'>;
   now: () => number;
   sendJson: (res: ServerResponse, status: number, body: unknown) => void;
   sendError: (res: ServerResponse, error: SessionError, statusOverride?: number) => void;
@@ -348,7 +306,7 @@ export class ContentRoutes {
     // GET /api/v1/projects/:projectId/content/assets/:assetId/versions/:version/bricks (a model's distance-field file)
     if (n === 10 && parts[5] === 'assets' && parts[7] === 'versions' && parts[9] === 'bricks') {
       if (method !== 'GET') return this.methodNotAllowed(res, 'GET');
-      await modelBricksRoute({ service: this.deps.service, requireAuth: this.deps.requireAuth, sendError: this.deps.sendError, toSession: commandErrorToSession }, req, res, projectId, parts[6] ?? '', parts[8] ?? '');
+      await modelBricksRoute({ service: this.deps.service, modelBricks: this.deps.modelBricks, requireAuth: this.deps.requireAuth, sendError: this.deps.sendError, toSession: commandErrorToSession }, req, res, projectId, parts[6] ?? '', parts[8] ?? '');
       return true;
     }
     // GET /api/v1/projects/:projectId/content/assets/:assetId

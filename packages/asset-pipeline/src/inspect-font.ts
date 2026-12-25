@@ -201,7 +201,7 @@ export function inspectFont(bytes: Uint8Array, options: FontImportOptions): Font
   if (!(bytes instanceof Uint8Array)) throw new TypeError('inspectFont: bytes must be a Uint8Array');
   if (options.profile !== 'font' || options.recipeVersion !== 1) throw new TypeError("inspectFont: expected profile 'font', recipeVersion 1");
   const recipe: FontRecipe = { profile: 'font', recipeVersion: 1, toolchain: { ...FONT_TOOLCHAIN } };
-  const sourceDigest = sha256Hex(bytes);
+  const sourceDigest = options.job?.digest?.(bytes) ?? sha256Hex(bytes);
   const job = resolveImportJob(options.job, options, sourceDigest);
   let result: FontMetrics | ImportDiagnostic[];
   try {

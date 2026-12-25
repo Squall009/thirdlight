@@ -16,7 +16,7 @@ import { applyGraphOpsLocal } from '../graph/model';
 import type { BiomeDef, DressingDef, NetEndpoint, PlaneLock, SaveSchema } from '@thirdlight/project-model';
 import type { DialogueDocument, DialogueSettings, DialogueSpeaker, SpriteSheet } from '@thirdlight/project-model';
 import type { AnimatorController, DescriptorRegistry, GraphDocument, GraphKindDef, EnvironmentConfig, SceneEnvironment, InputConfig, LightingBake, MaterialDef, EffectDef, ScriptLibrary, UiDocument, UiTheme, TimelineAsset, GameMode, EventCue, GameShell, LoadableEntry } from '@thirdlight/project-model';
-import type { ChangeData } from '@thirdlight/commands';
+import type { ChangeData, KindIds } from '@thirdlight/commands';
 
 /** A keyed list with one record replaced or removed (null), kept in id order. */
 function replaced<T>(list: readonly T[], idOf: (x: T) => string, id: string, next: T | null): T[] {
@@ -278,8 +278,33 @@ export class SessionProjectState {
     } else if (change.type === 'setLighting') {
       if (change.next === null) delete this.lighting[change.sceneId];
       else this.lighting[change.sceneId] = structuredClone(change.next);
+    } else if (change.type === 'deleteResources') {
+      for (const r of change.removed) this.forget(r);
     }
     return true;
+  }
+
+  /** Drop the records of one kind a batch delete took out (assets, prefabs and scripts are other projections'). */
+  private forget({ kind, ids }: KindIds): void {
+    const gone = new Set(ids);
+    const left = <T>(list: readonly T[], idOf: (x: T) => string): T[] => list.filter((x) => !gone.has(idOf(x)));
+    if (kind === 'material') this.materials = left(this.materials, (m) => m.materialId);
+    else if (kind === 'animator') this.animators = left(this.animators, (c) => c.controllerId);
+    else if (kind === 'graph') this.graphs = left(this.graphs, (g) => g.graphId);
+    else if (kind === 'effect') this.effects = left(this.effects, (e) => e.effectId);
+    else if (kind === 'library') this.scriptLibraries = left(this.scriptLibraries, (l) => l.libraryId);
+    else if (kind === 'ui') this.uiDocuments = left(this.uiDocuments, (d) => d.uiDocumentId);
+    else if (kind === 'uitheme') this.uiThemes = left(this.uiThemes, (t) => t.uiThemeId);
+    else if (kind === 'dialogue') this.dialogues = left(this.dialogues, (d) => d.dialogueId);
+    else if (kind === 'timeline') this.timelines = left(this.timelines, (t) => t.timelineId);
+    else if (kind === 'dressing') this.dressings = left(this.dressings, (d) => d.dressingId);
+    else if (kind === 'biome') this.biomes = left(this.biomes, (b) => b.biomeId);
+    else if (kind === 'spritesheet') for (const id of ids) this.spriteSheets.delete(id);
+    else if (kind === 'envpreset' && this.environment !== null) {
+      const { presets, ...rest } = this.environment;
+      const kept = left(presets ?? [], (p) => p.presetId);
+      this.environment = { ...rest, ...(kept.length > 0 ? { presets: kept } : {}) };
+    }
   }
 
   /**

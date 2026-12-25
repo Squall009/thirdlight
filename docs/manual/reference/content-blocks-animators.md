@@ -10,7 +10,7 @@ The project's content blocks and their fields. Paths with `[]` are list items an
 State machines for model animation.
 
 - In every project: no
-- Written by: [`setAnimator`](ops-detail-s-w.md#op-setAnimator), [`deleteAnimator`](ops-detail-a-r.md#op-deleteAnimator)
+- Written by: [`setAnimator`](ops-detail-r-w.md#op-setAnimator), [`deleteAnimator`](ops-detail-a-r.md#op-deleteAnimator)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -112,7 +112,7 @@ State machines for model animation.
 Visual effects: particle systems authored as node graphs.
 
 - In every project: no
-- Written by: [`setEffect`](ops-detail-s-w.md#op-setEffect), [`deleteEffect`](ops-detail-a-r.md#op-deleteEffect), [`renameEffect`](ops-detail-a-r.md#op-renameEffect), [`graphEdit`](ops-detail-a-r.md#op-graphEdit)
+- Written by: [`setEffect`](ops-detail-r-w.md#op-setEffect), [`deleteEffect`](ops-detail-a-r.md#op-deleteEffect), [`renameEffect`](ops-detail-a-r.md#op-renameEffect), [`graphEdit`](ops-detail-a-r.md#op-graphEdit)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -148,7 +148,7 @@ Visual effects: particle systems authored as node graphs.
 Shared TypeScript and JSON modules every script can import as @lib/<id>.
 
 - In every project: no
-- Written by: [`setScriptLibrary`](ops-detail-s-w.md#op-setScriptLibrary), [`deleteScriptLibrary`](ops-detail-a-r.md#op-deleteScriptLibrary)
+- Written by: [`setScriptLibrary`](ops-detail-r-w.md#op-setScriptLibrary), [`deleteScriptLibrary`](ops-detail-a-r.md#op-deleteScriptLibrary)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -160,7 +160,7 @@ Shared TypeScript and JSON modules every script can import as @lib/<id>.
 The detail pieces a material type (wood, stone, …) draws a voxel world's edges, corners, roof edges, damage and material seams with, as slots: every case is a slot, filled with one or more weighted meshes each with a cube rotation (drawn in the near ring only), or left empty (plain voxel edges). One texture set a kit (its models' own, or a project material it names), a jitter for every piece, and the game's own data. Shipped whole with the build; the engine never reads the game data.
 
 - In every project: no
-- Written by: [`setVoxelKit`](ops-detail-s-w.md#op-setVoxelKit), [`deleteVoxelKit`](ops-detail-a-r.md#op-deleteVoxelKit)
+- Written by: [`setVoxelKit`](ops-detail-r-w.md#op-setVoxelKit), [`deleteVoxelKit`](ops-detail-a-r.md#op-deleteVoxelKit)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -184,7 +184,7 @@ The detail pieces a material type (wood, stone, …) draws a voxel world's edges
 What grows on voxel materials: a scatter (stored as a dressing) is an ordered list of species entries (a model, a class, a density, how its copies are spaced, sized, turned and leaned, a seed and the conditions where it grows). A voxel material names one (voxel.dressing); a material instance names another to vary the density or the plants. The cover class is made near the camera from the voxels and never stored; the large class is placed by the editor, stored by tile and stamped into the world.
 
 - In every project: no
-- Written by: [`setDressing`](ops-detail-s-w.md#op-setDressing), [`deleteDressing`](ops-detail-a-r.md#op-deleteDressing)
+- Written by: [`setDressing`](ops-detail-r-w.md#op-setDressing), [`deleteDressing`](ops-detail-a-r.md#op-deleteDressing)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -220,7 +220,7 @@ What grows on voxel materials: a scatter (stored as a dressing) is an ordered li
 Flat figures' pictures: images cut into frames, and animations made of the frames (steps with their own times and events, one to eight directions). A sheet names texture assets; an object shows it with its sprite component. Sheets no object uses and no address or label names are not shipped.
 
 - In every project: no
-- Written by: [`setSpriteSheet`](ops-detail-s-w.md#op-setSpriteSheet), [`editSpriteSheet`](ops-detail-a-r.md#op-editSpriteSheet), [`deleteSpriteSheet`](ops-detail-a-r.md#op-deleteSpriteSheet)
+- Written by: [`setSpriteSheet`](ops-detail-r-w.md#op-setSpriteSheet), [`editSpriteSheet`](ops-detail-a-r.md#op-editSpriteSheet), [`deleteSpriteSheet`](ops-detail-a-r.md#op-deleteSpriteSheet)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -251,7 +251,7 @@ Flat figures' pictures: images cut into frames, and animations made of the frame
 Which ground a voxel world's biome layer gives the top of its surface: a biome is an ordered list of rules, each a voxel material and the scatter's conditions where it holds, and a fallback material. At a column the first rule that holds wins (a rule's fade thins it into the next); none: the fallback. Read on the layers below the media tail, so wetness, waterDepth and construction are refused. Authoring only: a world ships its voxels.
 
 - In every project: no
-- Written by: [`setBiome`](ops-detail-s-w.md#op-setBiome), [`deleteBiome`](ops-detail-a-r.md#op-deleteBiome)
+- Written by: [`setBiome`](ops-detail-r-w.md#op-setBiome), [`deleteBiome`](ops-detail-a-r.md#op-deleteBiome)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -272,7 +272,7 @@ Which ground a voxel world's biome layer gives the top of its surface: a biome i
 Shared physics (and the game's defaults as game data) materials name instead of repeating them. The engine has Earth, Glass, Lava, Metal, Stone, Water, Wood; a project profile with one of their ids overrides the fields it sets.
 
 - In every project: no
-- Written by: [`setMaterialProfile`](ops-detail-s-w.md#op-setMaterialProfile), [`deleteMaterialProfile`](ops-detail-a-r.md#op-deleteMaterialProfile)
+- Written by: [`setMaterialProfile`](ops-detail-r-w.md#op-setMaterialProfile), [`deleteMaterialProfile`](ops-detail-a-r.md#op-deleteMaterialProfile)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -291,7 +291,7 @@ Shared physics (and the game's defaults as game data) materials name instead of 
 HUDs, menus and screens drawn by the game over the view (widget trees bound to script values).
 
 - In every project: no
-- Written by: [`setUiDocument`](ops-detail-s-w.md#op-setUiDocument), [`deleteUiDocument`](ops-detail-a-r.md#op-deleteUiDocument)
+- Written by: [`setUiDocument`](ops-detail-r-w.md#op-setUiDocument), [`deleteUiDocument`](ops-detail-a-r.md#op-deleteUiDocument)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -303,7 +303,7 @@ HUDs, menus and screens drawn by the game over the view (widget trees bound to s
 Named states of the running game: the input maps, camera, UI documents and ticking behavior groups of each, switched in one transition without a scene load (explore and tactical, on foot and driving, build and play…). The first mode is the one a run starts in.
 
 - In every project: no
-- Written by: [`setModes`](ops-detail-s-w.md#op-setModes)
+- Written by: [`setModes`](ops-detail-r-w.md#op-setModes)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -331,7 +331,7 @@ Named states of the running game: the input maps, camera, UI documents and ticki
 Names an object's behavior can belong to (its Behavior group component); a game mode lists the groups that tick while it is active.
 
 - In every project: no
-- Written by: [`setBehaviorGroups`](ops-detail-s-w.md#op-setBehaviorGroups)
+- Written by: [`setBehaviorGroups`](ops-detail-r-w.md#op-setBehaviorGroups)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

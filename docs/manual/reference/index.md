@@ -26,12 +26,12 @@ What the engine offers, generated from its source: the objects, components and c
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
-| [Command op arguments (acknowledgeBehaviorTrust to rewriteSplines)](ops-detail-a-r.md) | 70 sections |
-| [Command op arguments (setAddress to writeKitTestScene)](ops-detail-s-w.md) | 47 sections |
-| [Types (AcknowledgeBehaviorTrustArgs to FLUID_FIELDS)](types-a-f.md) | 95 sections |
+| [Command op arguments (acknowledgeBehaviorTrust to revokeBehaviorTrust)](ops-detail-a-r.md) | 70 sections |
+| [Command op arguments (rewriteSplines to writeKitTestScene)](ops-detail-r-w.md) | 49 sections |
+| [Types (AcknowledgeBehaviorTrustArgs to FLUID_FIELDS)](types-a-f.md) | 96 sections |
 | [Types (FluidField to PrefabOverride)](types-f-p.md) | 102 sections |
 | [Types (PrefabOverrideTargetArgs to TrimRegion)](types-p-t.md) | 89 sections |
-| [Types (TrimRow to WindOctave)](types-t-w.md) | 53 sections |
+| [Types (TrimRow to WindOctave)](types-t-w.md) | 54 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 14 sections |
 | [Script API types (from `BehaviorAnimatorHandle`)](script-types-behavior-animator-handle.md) | 29 sections |

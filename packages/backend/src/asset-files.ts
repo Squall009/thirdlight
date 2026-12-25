@@ -5,29 +5,29 @@
  * "check files"; MCP can ask too).
  *
  * - A file moved outside the editor together with its `.tlasset` sidecar is
- *   the same asset: the record takes the new path (`setAssetOptions
- *   {sourcePath}`), so every reference keeps working.
- * - A file whose bytes changed is imported again (`publishAsset` reimport):
- *   inspected where it is, or converted first (FBX to GLB, PNG/JPEG to KTX2
- *   with its encoding), what the importer made going into the import cache.
- *   A GLB whose images are extracted has them extracted again.
+ *   the same asset: the record takes the new path, so every reference keeps
+ *   working.
+ * - A file whose bytes changed is imported again: inspected where it is, or
+ *   converted first (FBX to GLB, PNG/JPEG to KTX2 with its encoding), what
+ *   the importer made going into the import cache. A GLB whose images are
+ *   extracted has them extracted again.
  * - What the import cache should hold but does not (a fresh clone, a cleared
  *   cache) is made again from the file. The same runs before Play and export.
  *
- * Each change is an ordinary command, so it goes out on the change feed and
- * can be undone. Nothing here writes project state itself.
+ * However many files that is, they are imported side by side
+ * (`asset-update.ts`) and go into the project with one `updateAssets`
+ * command: one step on the change feed, one undo. The same command from an
+ * editor or an agent names the assets, and can give them an import setting.
+ * Nothing here writes project state itself.
  */
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 
-import { AUDIO_TOOLCHAIN, FONT_TOOLCHAIN, IMAGE_TOOLCHAIN, M2_GLTF_TOOLCHAIN, loadMeshSimplifier, type ImportJobPort } from '@thirdlight/asset-pipeline';
-import { importKeyOfConverted, type AssetFileEntry, type ImportHeader, type MutationSuccess, type ResourceCheckReport, type StageInspector, type WorkspaceService } from '@thirdlight/workspace';
+import { validateUpdateAssetsArgs, type AssetFileEntry, type AssetFilesResult, type CommandError, type MutationResult, type MutationSuccess, type ResourceCheckReport, type WorkspaceService } from '@thirdlight/workspace';
 
-import type { FbxConverter } from './fbx';
-import { readGlbImages, stripGlbImages } from './glb-images';
-import { generateGlbLods } from './glb-lods';
-import type { TextureExtraction } from './model-textures';
-import { KTX2_ENCODER, type Ktx2Mode, type TextureEncoder } from './texture-encode';
+import type { AssetImport } from './asset-import';
+import { convertsGlb, recordedFile, settingsChange, type AssetReimport, type AssetUpdate, type CommandOutcome, type RecordWithFile, type UpdateFailure, type UpdateItem, type UpdateOutcome, type UpdateSettings } from './asset-update';
+
+export type { AssetReimport } from './asset-update';
 
 /** What one check did. */
 export interface AssetFileCheckReport {
@@ -39,7 +39,7 @@ export interface AssetFileCheckReport {
    */
   reimported: AssetReimport[];
   rebuilt: { assetId: string; file: string }[];
-  failed: { assetId: string; file: string | null; code: string; message: string }[];
+  failed: UpdateFailure[];
   sidecarProblems: string[];
   /** The project's resource and scene files: moves followed, files adopted, reloaded or removed (one `importResources`), problems. */
   resources: ResourceCheckReport | null;
@@ -47,17 +47,10 @@ export interface AssetFileCheckReport {
   checked: { scope: 'all' | 'changed'; visited: number; reason?: string } | null;
 }
 
-/** One asset the check imported again. */
-export interface AssetReimport {
-  assetId: string;
-  file: string;
-  /** The asset's version after the re-import. */
-  version: number;
-  reason: 'file_changed' | 'converted_again';
-  /** The file's recorded digest before the re-import. */
-  oldDigest: string;
-  /** The file's digest the re-import recorded. */
-  newDigest: string;
+/** What an `updateAssets` did besides the records its change lists. */
+export interface AssetUpdateReport extends UpdateOutcome {
+  /** How many of the assets looked at needed nothing: their files are as recorded, and the setting is theirs already or not for them. */
+  unchanged: number;
 }
 
 /** How many re-imports of one check get a Problems line of their own (the check's report lists every one). */
@@ -87,12 +80,8 @@ export function reimportProblemLines(reimported: readonly AssetReimport[]): stri
 
 export interface AssetFileCheckDeps {
   service: WorkspaceService;
-  inspector: StageInspector;
-  fbx?: FbxConverter;
-  textureEncoder?: TextureEncoder;
-  /** A model with "extract textures" on is extracted again when its file changes (absent: re-imported as it is). */
-  textures?: TextureExtraction;
-  now: () => number;
+  imports: AssetImport;
+  updates: AssetUpdate;
   /** A command the check ran was applied (the change feed). */
   onApplied: (projectId: string, result: MutationSuccess) => void;
   /** A full check (every file looked at) finished. */
@@ -101,68 +90,28 @@ export interface AssetFileCheckDeps {
   onReimported?: (projectId: string, reimported: readonly AssetReimport[]) => void;
 }
 
-export type Kind = 'model' | 'audio' | 'texture' | 'font';
-
-/** The inspector's toolchain per kind, as an import-cache version tag. */
-function toolchainTag(kind: string): string {
-  const t: Readonly<Record<string, string>> =
-    kind === 'audio' ? AUDIO_TOOLCHAIN : kind === 'texture' ? IMAGE_TOOLCHAIN : kind === 'font' ? FONT_TOOLCHAIN : M2_GLTF_TOOLCHAIN;
-  return Object.entries(t)
-    .map(([k, v]) => `${k}-${v}`)
-    .join('-')
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]/g, '-')
-    .slice(0, 64);
-}
-
-function hex(n: number): string {
-  return randomBytes(n).toString('hex');
-}
-
-function utcSecond(ms: number): string {
-  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
-
-/** What a publish records of inspected bytes; `skin`: the joint names of a model's skins (absent: none). */
-export type Facts = { sourceDigest: string; sourceByteLength: number; importRecipe: unknown; metrics: unknown; skin?: unknown[] };
-
-/** A host-side import's job port (no stage, no cancel): what the importer needs to inspect bytes the backend holds. */
-export function importJobPort(now: () => number, stageId: string, displayName?: string): ImportJobPort {
-  const expires = utcSecond(now() + 3_600_000);
-  return {
-    now,
-    isCancelled: () => false,
-    proposalId: () => `p-${hex(16)}`,
-    stageId: () => stageId,
-    expiresAt: () => expires,
-    ...(displayName !== undefined ? { suggestedDisplayName: displayName } : {}),
-  };
-}
-
-export type CommandRun = { ok: true; result: MutationSuccess } | { ok: false; code: string; message: string };
+export type CommandRun = CommandOutcome;
 
 /** One command the backend runs itself, at the project's current revision. */
 export function runCommandNow(service: WorkspaceService, projectId: string, op: string, args: Record<string, unknown>, origin: { kind: 'admin' | 'browser' | 'mcp'; clientId: string }): CommandRun {
+  const refused = (error: CommandError): CommandRun => ({ ok: false, code: error.code, message: error.message ?? error.code, error });
   const captured = service.readCapturedV3(projectId);
-  if (!captured.ok) return { ok: false, code: captured.error.code, message: captured.error.message ?? captured.error.code };
-  const r = service.runCommand({ op, projectId, expectedRevision: captured.read.revision, requestId: `req-${hex(16)}`, origin, args });
-  if (!r.ok) return { ok: false, code: r.error.code, message: r.error.message ?? r.error.code };
-  return { ok: true, result: r };
+  if (!captured.ok) return refused(captured.error);
+  const r = service.runCommand({ op, projectId, expectedRevision: captured.read.revision, requestId: `req-${randomBytes(16).toString('hex')}`, origin, args });
+  return r.ok ? { ok: true, result: r } : refused(r.error);
 }
 
-/** Inspect bytes the backend holds or made (a pack's file, a converter's output): the facts a publish records. */
-export function inspectAssetBytes(inspector: StageInspector, job: ImportJobPort, bytes: Uint8Array, kind: Kind): Facts | { code: string; message: string } {
-  const p = inspector(bytes, job, { kind }) as unknown as { status: string; sourceDigest: string; sourceByteLength: number; importRecipe?: unknown; metrics?: unknown; skin?: unknown[]; diagnostics?: { message?: string }[] };
-  if (p.status !== 'ok') return { code: 'import_rejected', message: p.diagnostics?.[0]?.message ?? 'the imported data was not accepted' };
-  return { sourceDigest: p.sourceDigest, sourceByteLength: p.sourceByteLength, importRecipe: p.importRecipe, metrics: p.metrics, ...(p.skin !== undefined ? { skin: p.skin } : {}) };
-}
+/** Files read and hashed by one job of a check. */
+const HASHED_PER_JOB = 32;
+
+type Checked = { ok: true; report: AssetFileCheckReport } | { ok: false; code: string; message: string };
 
 export function createAssetFileCheck(deps: AssetFileCheckDeps) {
-  const { service } = deps;
-  /** One check at a time per project (a focus during a long conversion waits for it). */
-  const running = new Map<string, Promise<{ ok: true; report: AssetFileCheckReport } | { ok: false; code: string; message: string }>>();
-
-  const job = (displayName?: string): ImportJobPort => importJobPort(deps.now, 'file-check', displayName);
+  const { service, imports, updates } = deps;
+  /** One check at a time per project (a focus during a long conversion waits for it), an update from outside with them. */
+  const line = new Map<string, Promise<unknown>>();
+  /** The checks running or waiting, the last of each project (a Play joins it). */
+  const checks = new Map<string, Promise<Checked>>();
 
   /** Run one command at the current revision; the result goes out on the change feed. */
   const command = (projectId: string, op: string, args: Record<string, unknown>): CommandRun => {
@@ -171,191 +120,75 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
     return r;
   };
 
-  /** Inspect bytes an importer made (a GLB, a KTX2): the facts a publish records. */
-  const inspectBytes = (bytes: Uint8Array, kind: Kind): Facts | { code: string; message: string } => inspectAssetBytes(deps.inspector, job(), bytes, kind);
-
-  /** Inspect a file where it is (the header cache first: the same bytes were seen before). */
-  const inspectFile = (projectId: string, file: string, kind: Kind, digest: string | null): Facts | { code: string; message: string } => {
-    const tag = toolchainTag(kind);
-    if (digest !== null) {
-      const h = service.readImportHeader(projectId, digest, kind, tag);
-      // A model's header written before skins were recorded has no `skin` list: the file is inspected again.
-      if (h !== null && (kind !== 'model' || Array.isArray(h.skin))) return { sourceDigest: h.sourceDigest, sourceByteLength: h.sourceByteLength, importRecipe: h.importRecipe, metrics: h.metrics, ...(h.skin !== undefined && h.skin.length > 0 ? { skin: [...h.skin] } : {}) };
-    }
-    const r = service.inspectProjectFile(projectId, file, { kind });
-    if (!r.ok) return { code: r.error.code, message: r.error.message ?? r.error.code };
-    const p = r.proposal as unknown as { status: string; sourceDigest: string; sourceByteLength: number; importRecipe?: unknown; metrics?: unknown; skin?: unknown[] };
-    if (p.status !== 'ok') return { code: 'import_rejected', message: `${file} was not accepted by the importer` };
-    const header: ImportHeader = { kind, sourceDigest: p.sourceDigest, sourceByteLength: p.sourceByteLength, importRecipe: p.importRecipe, metrics: p.metrics, ...(kind === 'model' ? { skin: p.skin ?? [] } : {}) };
-    service.writeImportHeader(projectId, header, tag);
-    return { sourceDigest: p.sourceDigest, sourceByteLength: p.sourceByteLength, importRecipe: p.importRecipe, metrics: p.metrics, ...(p.skin !== undefined ? { skin: p.skin } : {}) };
-  };
-
-  /**
-   * Convert a file again (FBX to GLB, PNG/JPEG to KTX2 as its sidecar says);
-   * what the importer made goes into the import cache. Returns the new
-   * `convertedFrom` and the facts of the made bytes.
-   */
-  const convertFile = async (projectId: string, file: string, conv: { format: string; encoding?: string }, kind: Kind): Promise<{ convertedFrom: Record<string, unknown>; facts: Facts } | { code: string; message: string }> => {
-    const src = service.conversionSource(projectId, file);
-    if (!src.ok) return { code: src.error.code, message: src.error.message ?? src.error.code };
-    let made: Uint8Array;
-    let converter: { name: string; version: string };
-    // A model's extracted images are made again by the extraction (`reextract`, `restrip`), not here.
-    if (conv.format === 'glb') return { code: 'converter_unavailable', message: `${file}: its images were extracted, and the extraction is not available here` };
-    if (conv.encoding !== undefined) {
-      const encoder = deps.textureEncoder;
-      if (encoder === undefined) return { code: 'converter_unavailable', message: 'KTX2 encoding is not available on this server' };
-      const encoded = await encoder.encode(new Uint8Array(readFileSync(src.real)), conv.encoding as Ktx2Mode);
-      if (!encoded.ok) return { code: 'conversion_failed', message: encoded.message };
-      made = encoded.ktx2;
-      conv = { ...conv, format: encoded.source.format };
-      converter = { name: KTX2_ENCODER.name, version: KTX2_ENCODER.version };
-    } else {
-      const fbx = deps.fbx;
-      if (fbx === undefined) return { code: 'converter_unavailable', message: 'FBX import needs Blender on the server (THIRDLIGHT_BLENDER)' };
-      const converted = await fbx.convert({ path: src.real });
-      if (!converted.ok) return { code: converted.code, message: converted.message };
-      made = converted.glb;
-      converter = { name: 'blender', version: converted.blenderVersion };
-    }
-    const again = service.conversionSource(projectId, file);
-    if (!again.ok || again.digest !== src.digest) return { code: 'asset_source_changed', message: `${file} changed while it was converted; the next check imports it` };
-    const convertedFrom = {
-      format: conv.format,
-      sourceDigest: src.digest,
-      sourceByteLength: src.byteLength,
-      sourcePath: file,
-      converter,
-      ...(conv.encoding !== undefined ? { encoding: conv.encoding } : {}),
-    };
-    const stored = service.writeImportedArtifact(projectId, importKeyOfConverted(convertedFrom as Parameters<typeof importKeyOfConverted>[0]), made);
-    if (!stored.ok) return { code: stored.error.code, message: stored.error.message ?? stored.error.code };
-    const facts = inspectBytes(made, kind);
-    if ('code' in facts) return facts;
-    return { convertedFrom, facts };
-  };
-
-  /**
-   * A changed GLB model file's re-import args through the shared publish
-   * step: its images extracted and its levels made again as its settings (or
-   * `extra`) say, new textures brought in with their own command. Null: not a
-   * GLB model the step can read.
-   */
-  const modelPublishArgs = async (projectId: string, e: { assetId: string; kind: string; converted?: { format: string } }, file: string, extra: Record<string, unknown> = {}): Promise<{ args: Record<string, unknown>; newDigest: string } | { code: string; message: string } | null> => {
-    const textures = deps.textures;
-    if (textures === undefined || e.kind !== 'model' || (e.converted === undefined ? !/\.glb$/i.test(file) : e.converted.format !== 'glb')) return null;
-    const src = service.conversionSource(projectId, file);
-    if (!src.ok) return { code: src.error.code, message: src.error.message ?? src.error.code };
-    const f = inspectFile(projectId, file, 'model', src.digest);
-    if ('code' in f) return f;
-    const plain: Record<string, unknown> = { sourcePath: file, ...factsArgs(f), ...extra };
-    const prepared = await textures.extractForPublish(projectId, { mode: 'reimport', assetId: e.assetId, ...plain }, (op, a) => {
-      const r = command(projectId, op, a);
-      return r.ok ? { ok: true, revision: r.result.revision, change: r.result.change } : r;
+  /** Look at assets' files: the ones the folder watch saw change, or these. What must be read to know is read on the import threads. */
+  const look = (projectId: string, options: { changedOnly: true } | { assetIds: readonly string[] }): Promise<AssetFilesResult> =>
+    service.assetFilesYielding(projectId, {
+      ...options,
+      read: async (reals) => {
+        const jobs: Promise<unknown>[] = [];
+        for (let i = 0; i < reals.length; i += HASHED_PER_JOB) jobs.push(imports.run(projectId, 'hashFiles', { reals: reals.slice(i, i + HASHED_PER_JOB) }));
+        await Promise.all(jobs);
+      },
     });
-    if (prepared !== null && !prepared.ok) return prepared;
-    const { mode: _mode, assetId: _assetId, ...args } = prepared?.args ?? plain;
-    return { args, newDigest: f.sourceDigest };
+
+  /** The assets whose files are in these folders, at any depth. */
+  const assetsIn = (projectId: string, folders: readonly string[]): string[] => {
+    if (folders.length === 0) return [];
+    const captured = service.readCapturedV3(projectId);
+    const assets = captured.ok ? (((captured.read.content as { assets?: RecordWithFile[] } | null)?.assets ?? []) as RecordWithFile[]) : [];
+    return assets.filter((a) => folders.some((f) => recordedFile(a)?.startsWith(`${f}/`) === true)).map((a) => a.assetId);
   };
+
+  /** What there is to do about the files looked at (`follow`: the missing ones are looked for where their sidecars are now). */
+  async function toUpdate(projectId: string, entries: readonly AssetFileEntry[], follow: boolean, settings: UpdateSettings = {}): Promise<UpdateItem[]> {
+    const items: UpdateItem[] = [];
+    const add = (entry: AssetFileEntry, file: string, changed: boolean): void => {
+      const why = changed ? 'file_changed' : settingsChange(entry, file, settings) ? 'settings_changed' : entry.converted?.imported === 'missing' ? 'lost' : file !== entry.file ? 'moved' : null;
+      if (why !== null) items.push({ entry, file, why });
+    };
+    for (const e of entries) if (e.file !== null && (e.status === 'ok' || e.status === 'changed')) add(e, e.file, e.status === 'changed');
+    const missing = follow ? entries.filter((e) => e.status === 'missing') : [];
+    if (missing.length === 0) return items;
+    const found = service.findMovedAssets(projectId, missing.map((e) => e.assetId));
+    const moved = missing.flatMap((entry) => {
+      const file = found.ok ? found.found[entry.assetId] : undefined;
+      return file === undefined ? [] : [{ entry, file }];
+    });
+    // A moved file is read once where it is now: it may have changed too.
+    const read = await Promise.all(moved.map((m) => imports.run(projectId, 'readSource', { path: m.file })));
+    moved.forEach(({ entry, file }, i) => {
+      const r = read[i]!;
+      add(entry, file, r.ok && r.digest !== entry.digest);
+    });
+    return items;
+  }
+
+  /** Import what was found and run its one command. */
+  async function updateNow(projectId: string, items: readonly UpdateItem[], settings: UpdateSettings = {}): Promise<UpdateOutcome> {
+    const update = await updates.prepare(projectId, items, settings);
+    const nothing = update.changed.length === 0 && update.moved.length === 0;
+    return updates.apply(projectId, update, () => (nothing ? { ok: false, code: 'no_change', message: 'no asset file changed' } : command(projectId, 'updateAssets', {}))).outcome;
+  }
 
   /**
    * Models whose images are still inside their GLB files, extracted where
-   * the file is (the project extracts every model's images): one `publishAsset`
-   * reimport each, as a changed file's. What could not be done is answered.
+   * the file is (the project extracts every model's images): all in one
+   * command, as changed files are. What could not be done is answered.
    */
   async function extractModels(projectId: string, models: readonly { assetId: string; file: string }[]): Promise<{ extracted: string[]; failed: { assetId: string; message: string }[] }> {
-    const out: { extracted: string[]; failed: { assetId: string; message: string }[] } = { extracted: [], failed: [] };
-    // A model with generated levels keeps them (the shared step makes them again at its shares).
-    for (const m of models) {
-      const made = (await modelPublishArgs(projectId, { assetId: m.assetId, kind: 'model' }, m.file, { extractTextures: true })) ?? { code: 'import_rejected', message: `${m.file} is not a GLB model file` };
-      if ('code' in made) {
-        out.failed.push({ assetId: m.assetId, message: made.message });
-        continue;
-      }
-      const r = command(projectId, 'publishAsset', { mode: 'reimport', assetId: m.assetId, ...made.args, extractTextures: true, importedAt: utcSecond(deps.now()) });
-      if (r.ok) out.extracted.push(m.assetId);
-      else out.failed.push({ assetId: m.assetId, message: r.message });
-    }
-    return out;
+    const files = await look(projectId, { assetIds: models.map((m) => m.assetId) });
+    if (!files.ok) return { extracted: [], failed: models.map(({ assetId }) => ({ assetId, message: files.error.message ?? files.error.code })) };
+    const items = files.entries.flatMap((entry): UpdateItem[] => (entry.file !== null && entry.status !== 'missing' && convertsGlb(entry, entry.file) ? [{ entry, file: entry.file, why: 'settings_changed' }] : []));
+    const there = new Set(items.map((i) => i.entry.assetId));
+    // A model with generated levels keeps them (made again at its shares).
+    const outcome = await updateNow(projectId, items, { extractTextures: true });
+    return {
+      extracted: outcome.reimported.map((r) => r.assetId),
+      failed: [...models.filter((m) => !there.has(m.assetId)).map((m) => ({ assetId: m.assetId, message: `${m.file} is not a GLB model file` })), ...outcome.failed.map(({ assetId, message }) => ({ assetId, message }))],
+    };
   }
 
-  /** The model file converted again: without its extracted images, with its generated levels (the cache lost it; the file is unchanged). */
-  const restrip = async (projectId: string, e: AssetFileEntry): Promise<{ convertedFrom: Record<string, unknown>; facts: Facts } | { code: string; message: string }> => {
-    const file = e.file!;
-    const src = service.conversionSource(projectId, file);
-    if (!src.ok) return { code: src.error.code, message: src.error.message ?? src.error.code };
-    const glb = new Uint8Array(readFileSync(src.real));
-    const read = readGlbImages(glb);
-    if (!read.ok) return { code: 'conversion_failed', message: read.message };
-    const extracted = new Set(Object.keys(e.extract?.textures ?? {}).map(Number));
-    let stripped = extracted.size > 0 ? stripGlbImages(glb, read.images, extracted) : glb;
-    if (stripped === null) return { code: 'conversion_failed', message: `${file}: its images could not be taken out again` };
-    const lods = e.converted!.lods;
-    if (lods !== undefined) {
-      const made = generateGlbLods(stripped, await loadMeshSimplifier(), lods, { skinned: e.part === true });
-      if (made.glb === null) return { code: 'conversion_failed', message: `${file}: its levels of detail could not be made again${'error' in made.report ? ` (${made.report.error})` : ''}` };
-      stripped = made.glb;
-    }
-    const convertedFrom = { format: 'glb', sourceDigest: src.digest, sourceByteLength: src.byteLength, sourcePath: file, converter: { ...e.converted!.converter }, ...(lods !== undefined ? { lods: [...lods] } : {}) };
-    const stored = service.writeImportedArtifact(projectId, importKeyOfConverted(convertedFrom), stripped);
-    if (!stored.ok) return { code: stored.error.code, message: stored.error.message ?? stored.error.code };
-    const facts = inspectBytes(stripped, 'model');
-    return 'code' in facts ? facts : { convertedFrom, facts };
-  };
-
-  /** Import a changed file again: one `publishAsset` reimport with the file's new facts. */
-  const reimport = async (projectId: string, e: AssetFileEntry, report: AssetFileCheckReport): Promise<void> => {
-    const file = e.file!;
-    const fail = (code: string, message: string): void => void report.failed.push({ assetId: e.assetId, file, code, message });
-    if (e.animated === true) return fail('animation_mapping_required', `${file} changed; the asset's animation roles must be chosen again: re-import it from the Assets tab`);
-    let args: Record<string, unknown>;
-    let newDigest: string;
-    const extracted = await modelPublishArgs(projectId, e, file);
-    if (extracted !== null) {
-      if ('code' in extracted) return fail(extracted.code, extracted.message);
-      args = extracted.args;
-      newDigest = extracted.newDigest;
-    } else if (e.converted !== undefined) {
-      const c = await convertFile(projectId, file, e.converted, e.kind as Kind);
-      if ('code' in c) return fail(c.code, c.message);
-      args = { convertedFrom: c.convertedFrom, ...factsArgs(c.facts) };
-      newDigest = c.convertedFrom.sourceDigest as string;
-    } else {
-      const f = inspectFile(projectId, file, e.kind as Kind, e.foundDigest ?? null);
-      if ('code' in f) return fail(f.code, f.message);
-      args = { sourcePath: file, ...factsArgs(f) };
-      newDigest = f.sourceDigest;
-    }
-    const r = command(projectId, 'publishAsset', { mode: 'reimport', assetId: e.assetId, ...args, importedAt: utcSecond(deps.now()) });
-    if (!r.ok) return fail(r.code, r.message);
-    const next = (r.result.change as { next?: { currentVersion?: number } }).next;
-    report.reimported.push({ assetId: e.assetId, file, version: next?.currentVersion ?? e.version + 1, reason: 'file_changed', oldDigest: e.digest, newDigest });
-  };
-
-  /** Make a converted asset's cached data again; bytes that differ from the recorded ones are a re-import. */
-  const rebuild = async (projectId: string, e: AssetFileEntry, report: AssetFileCheckReport): Promise<void> => {
-    const c = e.converted!.format === 'glb' ? await restrip(projectId, e) : await convertFile(projectId, e.file!, e.converted!, e.kind as Kind);
-    if ('code' in c) {
-      report.failed.push({ assetId: e.assetId, file: e.file, code: c.code, message: `the imported data could not be made again: ${c.message}` });
-      return;
-    }
-    const recorded = service.readBlob(projectId, { assetId: e.assetId, version: e.version });
-    if (recorded.ok) {
-      report.rebuilt.push({ assetId: e.assetId, file: e.file! });
-      return;
-    }
-    // The converter made other bytes (another Blender, another encoder): record them as the asset's data.
-    const r = command(projectId, 'publishAsset', { mode: 'reimport', assetId: e.assetId, convertedFrom: c.convertedFrom, ...factsArgs(c.facts), ...(e.extract !== undefined && Object.keys(e.extract.textures).length > 0 ? { textures: e.extract.textures } : {}), importedAt: utcSecond(deps.now()) });
-    if (!r.ok) {
-      report.failed.push({ assetId: e.assetId, file: e.file, code: r.code, message: r.message });
-      return;
-    }
-    const next = (r.result.change as { next?: { currentVersion?: number } }).next;
-    report.reimported.push({ assetId: e.assetId, file: e.file!, version: next?.currentVersion ?? e.version + 1, reason: 'converted_again', oldDigest: e.digest, newDigest: c.convertedFrom.sourceDigest as string });
-  };
-
-  async function runCheck(projectId: string, options: { reimport: boolean; relocate: boolean; assetIds?: readonly string[] }): Promise<{ ok: true; report: AssetFileCheckReport } | { ok: false; code: string; message: string }> {
+  async function runCheck(projectId: string, options: { relocate: boolean; assetIds?: readonly string[] }): Promise<Checked> {
     const report: AssetFileCheckReport = { relocated: [], reimported: [], rebuilt: [], failed: [], sidecarProblems: [], resources: null, checked: null };
     // Resource and scene files first (a material a new file brings may name an asset the check re-imports next).
     if (options.relocate) {
@@ -378,90 +211,79 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
     // Only the files the folder watch saw change are looked at, as Unity's refresh with directory monitoring
     // (every file when the watch cannot be relied on: the first check after an open, a lost event, no watch).
     // A moved file shows as changed at its old path, so moves are still followed.
-    let files = await service.assetFilesYielding(projectId, options.assetIds !== undefined ? { assetIds: options.assetIds } : { changedOnly: true });
+    const files = await look(projectId, options.assetIds !== undefined ? { assetIds: options.assetIds } : { changedOnly: true });
     if (!files.ok) return { ok: false, code: files.error.code, message: files.error.message ?? files.error.code };
-    const missing = files.entries.filter((e) => e.status === 'missing');
-    if (options.relocate && missing.length > 0) {
-      const found = service.findMovedAssets(projectId, missing.map((e) => e.assetId));
-      if (found.ok) {
-        for (const e of missing) {
-          const to = found.found[e.assetId];
-          if (to === undefined) continue;
-          const r = command(projectId, 'setAssetOptions', { assetId: e.assetId, sourcePath: to });
-          if (r.ok) report.relocated.push({ assetId: e.assetId, from: e.file, to });
-          else report.failed.push({ assetId: e.assetId, file: e.file, code: r.code, message: r.message });
-        }
-      }
-      if (report.relocated.length > 0) {
-        files = await service.assetFilesYielding(projectId, { changedOnly: true });
-        if (!files.ok) return { ok: false, code: files.error.code, message: files.error.message ?? files.error.code };
-      }
-    }
     report.sidecarProblems = files.sidecarProblems;
     report.checked = files.checked;
-    for (const e of files.entries) {
-      if (e.file === null) continue;
-      if (e.status === 'changed' && options.reimport) await reimport(projectId, e, report);
-      else if (e.status === 'ok' && e.converted?.imported === 'missing') await rebuild(projectId, e, report);
+    const items = await toUpdate(projectId, files.entries, options.relocate);
+    if (items.length > 0) {
+      const { moved, reimported, rebuilt, failed } = await updateNow(projectId, items);
+      Object.assign(report, { relocated: moved, reimported, rebuilt, failed });
     }
     // Whoever asked (the editor's check, a Play, an export), the re-imports are reported once, from here.
     if (report.reimported.length > 0) deps.onReimported?.(projectId, report.reimported);
     return { ok: true, report };
   }
 
-  const serialized = (projectId: string, options: { reimport: boolean; relocate: boolean; assetIds?: readonly string[] }): ReturnType<typeof runCheck> => {
-    const before = running.get(projectId) ?? Promise.resolve(null);
-    const next = before.then(() => runCheck(projectId, options), () => runCheck(projectId, options));
-    running.set(projectId, next);
-    void next.finally(() => {
-      if (running.get(projectId) === next) running.delete(projectId);
-    });
+  /** After everything of the project that runs commands on its files (`work` never runs beside it). */
+  const queued = <T>(projectId: string, work: () => Promise<T>): Promise<T> => {
+    const next = (line.get(projectId) ?? Promise.resolve()).then(work, work);
+    line.set(projectId, next);
+    const done = (): void => void (line.get(projectId) === next && line.delete(projectId));
+    next.then(done, done);
     return next;
   };
-  /** Older imports' extraction, after any check running (both run commands on the same files). */
-  const extractQueued = (projectId: string, models: readonly { assetId: string; file: string }[]): ReturnType<typeof extractModels> => {
-    const before = running.get(projectId) ?? Promise.resolve(null);
-    return before.then(() => extractModels(projectId, models), () => extractModels(projectId, models));
-  };
-
-  /**
-   * Import a new file where it is: the facts a `publishAsset` create (or a
-   * folder import) records. An FBX is converted to GLB first, a PNG/JPEG with
-   * a KTX2 setting encoded; what the importer made goes into the import
-   * cache.
-   */
-  const importFile = async (projectId: string, file: string, kind: Kind, options: { ktx2?: Ktx2Mode } = {}): Promise<{ kind: Kind; args: Record<string, unknown> } | { code: string; message: string }> => {
-    if (kind === 'model' && /\.fbx$/i.test(file)) {
-      const c = await convertFile(projectId, file, { format: 'fbx' }, 'model');
-      return 'code' in c ? c : { kind, args: { convertedFrom: c.convertedFrom, ...factsArgs(c.facts) } };
-    }
-    if (kind === 'texture' && options.ktx2 !== undefined && /\.(png|jpe?g|webp)$/i.test(file)) {
-      const c = await convertFile(projectId, file, { format: /\.png$/i.test(file) ? 'png' : /\.webp$/i.test(file) ? 'webp' : 'jpeg', encoding: options.ktx2 }, 'texture');
-      return 'code' in c ? c : { kind, args: { convertedFrom: c.convertedFrom, ...factsArgs(c.facts) } };
-    }
-    const f = inspectFile(projectId, file, kind, null);
-    if ('code' in f) return f;
-    return { kind, args: { sourcePath: file, ...factsArgs(f) } };
+  const checked = (projectId: string, options: Parameters<typeof runCheck>[1]): Promise<Checked> => {
+    const next = queued(projectId, () => runCheck(projectId, options));
+    checks.set(projectId, next);
+    const done = (): void => void (checks.get(projectId) === next && checks.delete(projectId));
+    next.then(done, done);
+    return next;
   };
 
   return {
-    importFile,
     /** Extract the images of models still holding them (their GLB files in the game folder), after any running check. */
-    extractModels: extractQueued,
+    extractModels: (projectId: string, models: readonly { assetId: string; file: string }[]): ReturnType<typeof extractModels> => queued(projectId, () => extractModels(projectId, models)),
     /** The whole check: resource files taken in, moved files found by their sidecars, changed files imported again, the import cache made whole. */
-    check: (projectId: string): ReturnType<typeof runCheck> => {
-      const done = serialized(projectId, { reimport: true, relocate: true });
+    check: (projectId: string): Promise<Checked> => {
+      const done = checked(projectId, { relocate: true });
       void done.then((r) => {
         if (r.ok) deps.onChecked?.(projectId);
       });
       return done;
     },
     /**
-     * These assets' files hashed against their versions, each changed one
+     * These assets' files hashed against their versions, the changed ones
      * imported again as the check does (a folder import's files already
      * imported), after any check running. Moves are left to the whole check.
      */
-    reimportChanged: (projectId: string, assetIds: readonly string[]): ReturnType<typeof runCheck> => serialized(projectId, { reimport: true, relocate: false, assetIds }),
+    reimportChanged: (projectId: string, assetIds: readonly string[]): Promise<Checked> => checked(projectId, { relocate: false, assetIds }),
+    /**
+     * An `updateAssets` an editor or an agent sent, after any check running:
+     * the files of the assets it names, by id or by their folder (every
+     * changed one without either), are imported, then its command runs
+     * (`run`) and reads what was prepared. The report says what became of
+     * each asset.
+     */
+    update: (projectId: string, args: unknown, run: () => MutationResult): Promise<{ result: MutationResult; report: AssetUpdateReport | null }> =>
+      queued(projectId, async () => {
+        const parsed = validateUpdateAssetsArgs((args ?? {}) as Record<string, unknown>);
+        // Malformed args are the command's to refuse.
+        if (!parsed.ok) return { result: run(), report: null };
+        const { assetIds, folders, ...settings } = parsed.args;
+        const named = assetIds !== undefined || folders !== undefined ? [...new Set([...(assetIds ?? []), ...assetsIn(projectId, folders ?? [])])] : undefined;
+        const files = await look(projectId, named !== undefined ? { assetIds: named } : { changedOnly: true });
+        if (!files.ok) return { result: run(), report: null };
+        const items = await toUpdate(projectId, files.entries, true, settings);
+        const update = await updates.prepare(projectId, items, settings);
+        const { run: ran, outcome } = updates.apply(projectId, update, () => {
+          const result = run();
+          return result.ok ? { ok: true as const, result, answer: result } : { ok: false as const, code: result.error.code, message: result.error.message ?? result.error.code, error: result.error, answer: result };
+        });
+        const there = new Set(files.entries.map((e) => e.assetId));
+        for (const assetId of assetIds ?? []) if (!there.has(assetId)) outcome.failed.push({ assetId, file: null, code: 'asset_not_found', message: `no asset "${assetId}" in this project` });
+        return { result: ran.answer, report: { ...outcome, unchanged: files.entries.length - items.length } };
+      }),
     /**
      * Before Play and export (Unity refreshes its asset database before
      * entering Play mode): a file changed on disk is imported again, and the
@@ -471,20 +293,16 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
      * on), and hashes a file only when its stamp changed. Moves and resource
      * files are left to the whole check.
      */
-    ensureImported: async (projectId: string): Promise<{ ok: true; report: AssetFileCheckReport } | { ok: false; code: string; message: string }> => {
+    ensureImported: async (projectId: string): Promise<Checked> => {
       // A check already running or queued (the editor's on connect or focus,
       // or another Play's) does all of this: join the last one instead of
       // queuing a second pass behind it. A file changed after that pass read
       // it is still caught when Play or the export sends it (hashed while
       // sent; a mismatch is refused and starts a check).
       // The check's report (the one joined, or this one) tells the Play what was imported again.
-      return await (running.get(projectId) ?? serialized(projectId, { reimport: true, relocate: false }));
+      return await (checks.get(projectId) ?? checked(projectId, { relocate: false }));
     },
   };
-}
-
-function factsArgs(f: Facts): Record<string, unknown> {
-  return { sourceDigest: f.sourceDigest, sourceByteLength: f.sourceByteLength, importRecipe: f.importRecipe, metrics: f.metrics, ...(f.skin !== undefined ? { skin: f.skin } : {}) };
 }
 
 export type AssetFileCheck = ReturnType<typeof createAssetFileCheck>;

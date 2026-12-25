@@ -11,7 +11,7 @@
 import { namedList, type ScenePrefabProblem, type WorkspaceService } from '@thirdlight/workspace';
 
 /** The change types that can change what assembly meets besides one carrying assembled objects. */
-const RELEVANT = new Set(['createPrefab', 'updatePrefab', 'removePrefab', 'importResources', 'moveResources']);
+const RELEVANT = new Set(['createPrefab', 'updatePrefab', 'removePrefab', 'importResources', 'moveResources', 'deleteResources']);
 
 export interface PrefabProblemChecker {
   loaded(projectId: string): void;

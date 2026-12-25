@@ -241,6 +241,7 @@ export const OWNED_FAMILIES = Object.freeze([
   { family: 'cover-reach', owner: 'packages/project-model/src/scatter.ts', names: ['SCATTER_COVER_DISTANCE_DEFAULT', 'COVER_FADE_START'] },
   { family: 'draw-distances', owner: 'packages/project-model/src/voxel-draw.ts', names: ['resolveVoxelDraw', 'objectDrawEndM', 'coverReachOf', 'COPY_LEVEL_FADE_S', 'DRAW_FADE_BAND_SHARE'] },
   // Level of detail by screen size with hysteresis, for the CPU and shaders (voxel rings keep their own rings).
+  { family: 'limited-tasks', owner: 'packages/shared/src/limited.ts', names: ['taskLimiter', 'mapLimited', 'mapLimit', 'pLimit'] },
   { family: 'lod-level', owner: 'packages/shared/src/lod-level.ts', names: ['lodLevelOf', 'lodLevelStep', 'lodSwitchMargin', 'copyLevel'] },
   // The module ids; the runtime's and the exporter's named ids alias these (a string literal id is not caught by name).
   {

@@ -13,12 +13,17 @@
  * - Moving: drag items and folders onto a folder (a tile, the tree, the
  *   breadcrumb), or cut (Ctrl/Cmd-X) and paste (Ctrl/Cmd-V) into the folder
  *   shown; each move is one command and one undo. New folder, rename folder.
+ * - Deleting: Delete, or a right-click, deletes what is chosen — thousands of
+ *   items or whole folders in one command and one undo — and lists what stays
+ *   because something still uses it.
+ * - Importing again: a right-click imports what is chosen again with other
+ *   settings (pictures encoded to KTX2, textures taken out of models), one
+ *   command and one undo for all of it.
  * - Opening: a double-click opens a folder, or the item's editor; a click
  *   shows the item in the Inspector.
  * - Making: the Create menu (the "create" button, or a right-click) makes a
  *   new item of a kind in the folder shown, named in place first (Unity's
- *   Create menu) — a material in the New material dialog, from a default;
- *   a right-click on an item also opens or deletes it.
+ *   Create menu) — a material in the New material dialog, from a default.
  *
  * Display and intent only: every change is a command through the session.
  *
@@ -31,7 +36,7 @@ import { INDEX_PAGE_DEFAULT, INDEX_PAGE_MAX } from '@thirdlight/project-model/li
 import type { FolderView, IndexEntryView, IndexQuery } from '../../session/catalog';
 import { ASSET_DRAG_TYPE, PREFAB_DRAG_TYPE, SPRITE_SHEET_DRAG_TYPE } from '../../session/placement';
 import { isSearching, PROJECT_KINDS, parseSearch, searchQuery, shownKind, typeOf, withType } from '../../session/project-search';
-import { folderKey, folderTrail, freeFolderName, isAssetKind, isWithin, itemKey, parseProjectDrag, PROJECT_DRAG_TYPE, selectionOf, type ProjectItem, type ProjectSelection } from '../../session/project-items';
+import { folderKey, folderOfPath, folderTrail, goneIn, isAssetKind, isWithin, itemKey, keysLeft, parseProjectDrag, PROJECT_DRAG_TYPE, selectionOf, type ProjectItem, type ProjectSelection } from '../../session/project-items';
 import type { TileThumbnails } from '../../viewport/thumbnails';
 import { useCatalog } from '../catalog/catalog-context';
 import { useIndexList } from '../catalog/useIndexList';
@@ -41,10 +46,12 @@ import { NewMaterialDialog } from '../material/NewMaterialDialog';
 import { LabelsBar } from '../LoadableFields';
 import type { LoadingNameActions } from '../useLoadingNames';
 import { ContextMenu } from '../ContextMenu';
-import type { MenuEntry } from '../MenuBar';
 import type { ItemActions } from './useItemActions';
 import { FolderTree } from './FolderTree';
 import { AssetTile, FolderTile, ItemTile, PieceTile, type ChooseEvent, type ProjectView } from './ProjectTiles';
+import { projectMenus } from './project-menus';
+import { useBatchPanels } from './useBatchPanels';
+import { useNaming } from './useNaming';
 import type { ProjectCommands } from './useProjectCommands';
 
 interface Props {
@@ -120,11 +127,9 @@ export function ProjectWindow(p: Props): JSX.Element {
   const [anchor, setAnchor] = useState<number | null>(null);
   const [clip, setClip] = useState<ProjectSelection | null>(null);
   const [dropping, setDropping] = useState<string | null>(null);
-  // A name being typed: a new folder's, a renamed folder's, or a new item's (`create` = its Create menu key).
   const [newMaterial, setNewMaterial] = useState<string | null>(null);
-  const [naming, setNaming] = useState<{ mode: 'new' | 'rename' | 'create'; folder: string; value: string; create?: { key: string; label: string } } | null>(null);
-  // The open menu: the Create menu under its button, or the right-click menu (on an item, or on the list).
-  const [menuAt, setMenuAt] = useState<{ x: number; y: number; item: ProjectItem | null; createOnly?: boolean } | null>(null);
+  // The open menu: the Create menu under its button, or the right-click menu (on an item, a folder, or the list).
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number; item: ProjectItem | null; folder?: string; createOnly?: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -265,35 +270,29 @@ export function ProjectWindow(p: Props): JSX.Element {
 
   const chosenFolders = [...chosen].filter((k) => k.startsWith('folder:')).map((k) => k.slice('folder:'.length));
   const renameTarget = chosenFolders.length === 1 && chosen.size === 1 ? chosenFolders[0]! : folder !== null && folder !== '' && chosen.size === 0 ? folder : null;
-  const startNew = (): void => {
-    if (folder === null) return;
-    setNaming({ mode: 'new', folder, value: freeFolderName(subfolders.map((f) => f.name)) });
-  };
+  const naming = useNaming({ folder, subfolders, commands: p.commands, actions: p.actions, run, onFolder: p.onFolder, onRenamed: () => setChosen(new Set()) });
   const startRename = (): void => {
-    if (renameTarget === null) return;
-    setNaming({ mode: 'rename', folder: renameTarget, value: renameTarget.slice(renameTarget.lastIndexOf('/') + 1) });
+    if (renameTarget !== null) naming.renameFolder(renameTarget);
   };
-  const finishNaming = async (): Promise<void> => {
-    if (naming === null) return;
-    const name = naming.value.trim();
-    if (name === '') return;
-    if (naming.mode === 'create' && naming.create !== undefined && p.actions !== undefined) {
-      if (await run(p.actions.create(naming.create.key, name))) setNaming(null);
-      return;
-    }
-    if (naming.mode === 'new') {
-      const path = naming.folder === '' ? name : `${naming.folder}/${name}`;
-      if (await run(p.commands.createFolder(path))) setNaming(null);
-      return;
-    }
-    const parent = naming.folder.includes('/') ? naming.folder.slice(0, naming.folder.lastIndexOf('/')) : '';
-    const renamed = parent === '' ? name : `${parent}/${name}`;
-    if (await run(p.commands.renameFolder(naming.folder, name))) {
-      setNaming(null);
-      // Inside the renamed folder: stay there under its new name.
-      if (folder !== null && isWithin(folder, naming.folder)) p.onFolder(`${renamed}${folder.slice(naming.folder.length)}`);
-      setChosen(new Set());
-    }
+  const batch = useBatchPanels({
+    actions: p.actions,
+    run,
+    onError: setError,
+    onDeleted: (change) => {
+      setChosen(new Set(change === null ? [] : keysLeft(chosen, change)));
+      // The folder shown went too: its parent shows.
+      if (change === null || folder === null) return;
+      const gone = goneIn(change);
+      let shown = folder;
+      while (shown !== '' && gone.folder(shown)) shown = folderOfPath(shown);
+      if (shown !== folder) p.onFolder(shown);
+    },
+    onShow: (item) => showItem(item),
+  });
+  const showItem = (item: ProjectItem): void => {
+    if (item.kind === 'folder') return p.onFolder(item.id);
+    if (item.kind === 'asset') p.onSelectAsset(item.id);
+    p.onInspect(item);
   };
 
   /** Start naming a new item of a kind (it is made in the folder shown when the name is confirmed). */
@@ -304,50 +303,22 @@ export function ProjectWindow(p: Props): JSX.Element {
       setNewMaterial(defaultName);
       return;
     }
-    setNaming({ mode: 'create', folder: folder ?? '', value: defaultName, create: { key, label } });
+    naming.create(key, label, defaultName);
   };
-  /** The Create menu: each kind, grouped into submenus where a kind has variants (graph material templates, graph kinds). */
-  const createEntries = (): MenuEntry[] => {
-    const out: MenuEntry[] = [{ label: 'Folder', disabled: folder === null, reason: 'Choose a folder of the game folder first', onSelect: startNew }];
-    const groups = new Map<string, MenuEntry[]>();
-    for (const k of p.actions?.createKinds ?? []) {
-      const entry = { label: k.label, onSelect: () => (k.immediate === true ? void run(p.actions!.create(k.key, k.defaultName)) : startCreate(k.key, k.group !== undefined ? `${k.group}: ${k.label}` : k.label, k.defaultName)) };
-      if (k.group === undefined) {
-        out.push(entry);
-        continue;
-      }
-      let g = groups.get(k.group);
-      if (g === undefined) {
-        g = [];
-        groups.set(k.group, g);
-        out.push({ label: k.group, items: g });
-      }
-      g.push(entry);
-    }
-    return out;
-  };
-  const deleteItem = async (item: ProjectItem): Promise<void> => {
-    if (p.actions === undefined) return;
-    if (await run(p.actions.remove(item))) setChosen(new Set());
-  };
-  const menuEntries = (item: ProjectItem | null): MenuEntry[] => [
-    ...(item !== null
-      ? ([
-          { label: 'Open', onSelect: () => p.onOpen(item) },
-          ...(item.kind === 'prefab' && p.actions !== undefined ? [{ label: 'Create variant', onSelect: () => void run(p.actions!.createVariant(item.id)) }] : []),
-          ...(p.actions?.canDelete(item.kind) === true ? [{ label: 'Delete', onSelect: () => void deleteItem(item) }] : []),
-          'separator',
-        ] as MenuEntry[])
-      : []),
-    { label: 'Create', items: createEntries() },
-  ];
-  /** A right-click on an item chooses it (when it is not chosen) and offers it; elsewhere in the list, the Create menu. */
+  const menus = projectMenus({ folder, chosen, actions: p.actions, naming, batch, run, startCreate, onOpen: p.onOpen, onFolder: p.onFolder });
+  /** A right-click on an item or a folder chooses it (when it is not chosen) and offers it; elsewhere in the list, the Create menu. */
   const onContextMenu = (ev: ReactMouseEvent<HTMLDivElement>): void => {
     if (p.actions === undefined) return;
     if ((ev.target as HTMLElement).closest('.tl-project__list') === null) return;
     ev.preventDefault();
     // An item tile names its kind and id; an asset tile its asset (a piece tile is part of its file: no item menu).
     const li = (ev.target as HTMLElement).closest('li');
+    const onFolder = li?.getAttribute('data-folder') ?? undefined;
+    if (onFolder !== undefined) {
+      if (!chosen.has(folderKey(onFolder))) setChosen(new Set([folderKey(onFolder)]));
+      setMenuAt({ x: ev.clientX, y: ev.clientY, item: null, folder: onFolder });
+      return;
+    }
     const kind = li?.getAttribute('data-item-kind') ?? (li?.hasAttribute('data-piece') === false ? li.getAttribute('data-kind') : null) ?? null;
     const id = li?.getAttribute('data-item-id') ?? (li?.hasAttribute('data-piece') === false ? li.getAttribute('data-asset-id') : null) ?? null;
     const item = kind !== null && id !== null ? { kind, id } : null;
@@ -366,7 +337,7 @@ export function ProjectWindow(p: Props): JSX.Element {
     const mod = ev.ctrlKey || ev.metaKey;
     const key = ev.key.toLowerCase();
     // The window's scene shortcuts are not meant here; undo, redo and an Escape with nothing here to clear are (it closes the editor window).
-    if (!(mod && (key === 'z' || key === 'y')) && !(ev.key === 'Escape' && chosen.size === 0 && clip === null)) ev.stopPropagation();
+    if (!(mod && (key === 'z' || key === 'y')) && !(ev.key === 'Escape' && chosen.size === 0 && clip === null && !batch.open)) ev.stopPropagation();
     if (mod && key === 'x') {
       ev.preventDefault();
       cut();
@@ -379,7 +350,11 @@ export function ProjectWindow(p: Props): JSX.Element {
     } else if (ev.key === 'F2') {
       ev.preventDefault();
       startRename();
+    } else if (ev.key === 'Delete' || ev.key === 'Backspace') {
+      ev.preventDefault();
+      batch.askDelete(selectionOf(chosen));
     } else if (ev.key === 'Escape') {
+      if (batch.open) return batch.close();
       setChosen(new Set());
       setClip(null);
     }
@@ -395,7 +370,7 @@ export function ProjectWindow(p: Props): JSX.Element {
   return (
     <div className="tl-project" data-folder={folder ?? ''}>
       {newMaterial !== null && p.actions !== undefined && <NewMaterialDialog defaultName={newMaterial} onCreate={(key, name) => p.actions!.create(`material:${key}`, name)} onClose={() => setNewMaterial(null)} />}
-      <FolderTree folder={folder} onFolder={(f) => p.onFolder(f)} dropping={dropping} onDragOver={dragOver} onDragLeave={() => setDropping(null)} onDrop={drop} />
+      <FolderTree folder={folder} onFolder={(f) => p.onFolder(f)} dropping={dropping} onDragOver={dragOver} onDragLeave={() => setDropping(null)} onDrop={drop} onDelete={(f) => batch.askDelete(selectionOf([folderKey(f)]))} onMenu={(f, at) => setMenuAt({ ...at, item: null, folder: f })} />
       <div className="tl-project__main" ref={listRef} tabIndex={-1} onKeyDown={onKeyDown} onContextMenu={onContextMenu}>
         <div className="tl-project__bar">
           <nav className="tl-project__crumbs" aria-label="folder path">
@@ -460,7 +435,7 @@ export function ProjectWindow(p: Props): JSX.Element {
               create ▾
             </button>
           )}
-          <button className="tl-btn tl-btn--small" disabled={folder === null || busy} onClick={startNew} title={folder === null ? 'Choose a folder of the game folder first' : 'Make a folder here'}>
+          <button className="tl-btn tl-btn--small" disabled={folder === null || busy} onClick={naming.newFolder} title={folder === null ? 'Choose a folder of the game folder first' : 'Make a folder here'}>
             new folder
           </button>
           <button className="tl-btn tl-btn--small" disabled={renameTarget === null || busy} onClick={startRename} title="Rename the chosen folder (F2)">
@@ -472,40 +447,22 @@ export function ProjectWindow(p: Props): JSX.Element {
           <button className="tl-btn tl-btn--small" disabled={clip === null || folder === null || busy} onClick={() => void paste()} title={folder === null ? 'Open a folder to paste into' : `Move what was cut into ${folder === '' ? 'the game folder' : folder} (Ctrl+V; one undo)`}>
             paste{clip !== null ? ` (${clip.items.length + clip.folders.length})` : ''}
           </button>
+          <button className="tl-btn tl-btn--small" disabled={chosen.size === 0 || busy || p.actions === undefined} onClick={() => batch.askDelete(selectionOf(chosen))} title="Delete the chosen items, and folders with everything in them (Del; one undo); what something else still uses stays">
+            delete
+          </button>
           {chosen.size > 0 && (
             <span className="tl-project__count" data-testid="project-chosen">
               {chosen.size} chosen
             </span>
           )}
-          {naming !== null && (
-            <span className="tl-project__naming">
-              {naming.create !== undefined && <span className="tl-project__naming-kind">new {naming.create.label}:</span>}
-              <input
-                className="tl-input tl-input--small"
-                aria-label={naming.create !== undefined ? 'new item name' : 'folder name'}
-                autoFocus
-                onFocus={(e) => e.target.select()}
-                value={naming.value}
-                onChange={(e) => setNaming({ ...naming, value: e.target.value })}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') void finishNaming();
-                  if (e.key === 'Escape') setNaming(null);
-                }}
-              />
-              <button className="tl-btn tl-btn--small" onClick={() => void finishNaming()}>
-                {naming.mode === 'rename' ? 'rename' : naming.mode === 'create' ? 'create' : 'make'}
-              </button>
-              <button className="tl-btn tl-btn--small" onClick={() => setNaming(null)}>
-                cancel
-              </button>
-            </span>
-          )}
+          {naming.field}
         </div>
         {error !== null && (
           <div className="tl-assets__error" role="alert" data-testid="project-error" title={error}>
             {error}
           </div>
         )}
+        {batch.panels}
         {p.loading !== undefined && labelItems.length > 1 && <LabelsBar items={labelItems} actions={p.loading} onClear={() => setChosen(new Set())} />}
         <VirtualList
           key={listKey}
@@ -577,7 +534,7 @@ export function ProjectWindow(p: Props): JSX.Element {
             );
           }}
         />
-        {menuAt !== null && <ContextMenu at={{ x: menuAt.x, y: menuAt.y }} items={menuAt.createOnly === true ? createEntries() : menuEntries(menuAt.item)} label={menuAt.createOnly === true ? 'create menu' : 'project window menu'} onClose={() => setMenuAt(null)} />}
+        {menuAt !== null && <ContextMenu at={{ x: menuAt.x, y: menuAt.y }} items={menuAt.createOnly === true ? menus.create() : menus.of(menuAt.item, menuAt.folder)} label={menuAt.createOnly === true ? 'create menu' : 'project window menu'} onClose={() => setMenuAt(null)} />}
         <div className="tl-assets__paging" data-total={list.total ?? ''}>
           {folderCount > 0 ? `${folderCount} folder(s) · ` : ''}
           {list.total ?? '…'} item(s)

@@ -33,8 +33,21 @@ interface Entry extends Stamp {
   readonly checkedAtMs: number;
 }
 
+/** A file read whole somewhere else (a worker thread): what it hashed to, with the stamp it had and when. */
+export interface HashedFile {
+  readonly real: string;
+  readonly digest: string;
+  readonly stamp: Stamp;
+  readonly atMs: number;
+}
+
 /** How long after a file's last modification a hash of it is trusted (the coarsest common file-time resolution). */
 export const STAMP_RACY_MS = 2_000;
+/**
+ * The same for a file whose stamp is compared within the operation that
+ * hashed it (`heldDigest`): one tick of a file system with fine times.
+ */
+const STAMP_TICK_MS = 20;
 /** The size of one read while hashing (a file is never held whole to be hashed). */
 export const HASH_CHUNK_BYTES = 1_048_576;
 /** The stamps' file in the import cache. */
@@ -68,7 +81,7 @@ export class FileStamps {
   private readonly entries = new Map<string, Entry>();
   private loaded = false;
   private dirty = false;
-  /** Files hashed (tests and the bench read it). */
+  /** Files hashed, here or on a thread (tests and the bench read it). */
   hashes = 0;
 
   /** `file`: where the stamps are kept between runs (null: memory only). */
@@ -107,11 +120,42 @@ export class FileStamps {
     return e.digest;
   }
 
-  /** Remember what a file with this stamp hashed to (the hash was made now). */
-  remember(real: string, stamp: Stamp, digest: string): void {
+  /** Whether a file's bytes are known without reading it: hashed before, and its stamp has not changed since. */
+  isKnown(real: string): boolean {
+    const stamp = FileStamps.stat(real);
+    return stamp !== null && this.known(real, stamp) !== null;
+  }
+
+  /** Remember what a file with this stamp hashed to (`atMs`: when it was hashed; absent: now). */
+  remember(real: string, stamp: Stamp, digest: string, atMs = this.now()): void {
     this.load();
-    this.entries.set(real, { ...stamp, digest, checkedAtMs: this.now() });
+    this.entries.set(real, { ...stamp, digest, checkedAtMs: atMs });
     this.dirty = true;
+  }
+
+  /** Remember a file a thread hashed (one that several jobs read as it is counts once). */
+  rememberHashed(f: HashedFile): void {
+    this.load();
+    const e = this.entries.get(f.real);
+    if (e === undefined || !sameStamp(e, f.stamp)) this.hashes += 1;
+    this.remember(f.real, f.stamp, f.digest, f.atMs);
+  }
+
+  /**
+   * The digest of a file nobody wrote since it was last hashed, also when it
+   * was written just before that: for a command checking the files its own
+   * preparation read a moment ago, so thousands of fresh files are not read
+   * again. On a disk whose times are coarse (2 s) a write in the same tick as
+   * the hash goes unseen here, as one just after the check would; the next
+   * file check reads such a file again (`known`). Null: written since, or
+   * never hashed.
+   */
+  heldDigest(real: string): string | null {
+    this.load();
+    const e = this.entries.get(real);
+    if (e === undefined || e.mtimeMs > e.checkedAtMs - STAMP_TICK_MS) return null;
+    const stamp = FileStamps.stat(real);
+    return stamp !== null && sameStamp(e, stamp) ? e.digest : null;
   }
 
   /** The file's current digest and stamp: the remembered one when its stamp is unchanged, else hashed now. Null: it cannot be read. */

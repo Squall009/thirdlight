@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, wr
 import { join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { modelBricksBlob, modelBricksKey } from '@thirdlight/exporter';
+import { modelBricksBlob, modelBricksKey } from '@thirdlight/workspace/import-files';
 import { testTempBase } from './testing';
 
 import { api, mkRequestId, startBackend, type TestBackend } from './test-helpers';

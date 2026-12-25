@@ -12,7 +12,7 @@ import { testTempBase } from './testing';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { createAssetInspector } from './content';
+import { createAssetInspector } from './asset-inspector';
 import { createFbxConverter, isFbx } from './fbx';
 
 const FBX = resolve(import.meta.dirname, '..', '..', '..', 'fixtures', 'import-ext', 'fbx');

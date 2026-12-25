@@ -11,12 +11,14 @@
 import { spriteSheetProblems, spriteUseProblems } from '@thirdlight/project-model/sprite-sheet-check';
 import type { WorkspaceService } from '@thirdlight/workspace';
 
+import { IMPORT_CHANGES } from './asset-changes';
+
 /** How long after the last change a check runs: a burst of edits settles first. */
 const SETTLE_MS = 100;
 
 /** The changes that can make or cure a line. */
 const CHANGES = new Set([
-  ...['setSpriteSheet', 'editSpriteSheet', 'publishAsset', 'removeAsset', 'importAssets', 'importResources', 'setAssetOptions'],
+  ...['setSpriteSheet', 'editSpriteSheet', ...IMPORT_CHANGES, 'removeAsset', 'importResources', 'deleteResources', 'setAssetOptions'],
   // A controller's states and a timeline's keys name a sheet's animations.
   ...['setAnimator', 'setTimeline'],
   // An object that shows a sheet: placed, changed, gone, or in another scene.

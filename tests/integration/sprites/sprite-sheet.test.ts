@@ -165,9 +165,16 @@ describe('sprite sheets over HTTP', () => {
     await ok('editSpriteSheet', { sheetId: 'villain', pages: [{ color: 'hero-image', size: [64, 32] }] });
     const changed = await problems((r) => r.some((m) => m.startsWith('sprite_page_changed')));
     expect(changed).toEqual([expect.stringMatching(/^sprite_page_changed: .*Villain.*64 × 32.*64 × 16/)]);
+    // A line goes with its sheet, also with one that is deleted among many things at once.
+    await ok('deleteResources', { items: [{ kind: 'spritesheet', id: 'villain' }] });
+    expect(await problems((r) => r.length === 0)).toEqual([]);
+    await ok('undo', {});
+    expect(await problems((r) => r.length > 0)).toEqual(changed);
     await ok('undo', {});
     await ok('undo', {});
     expect(await problems((r) => r.length === 0)).toEqual([]);
+    // Nobody takes the image from under its sheets.
+    expect((await send('deleteAsset', { assetId: 'hero-image' })).json).toMatchObject({ ok: false, error: { code: 'reference_in_use', assetId: 'hero-image', message: expect.stringContaining('2 references') } });
   });
 
   it('is shown by an object: its sprite is refused by what is wrong, a picture the sheet lacks is a line in Problems, and a sheet in use stays', async () => {

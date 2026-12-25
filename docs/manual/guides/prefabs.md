@@ -69,7 +69,7 @@ edit of the prefab reaches every copy, except what a copy overrides.
 4. A spawner script ([`ctx.spawn`](../reference/script-api.md#ctx-spawn),
    [`ctx.destroy`](../reference/script-api.md#ctx-destroy)), published as in
    [the script guide](scripts.md#through-the-api) and put on an empty object
-   with [`setBehaviorProperties`](../reference/ops-detail-s-w.md#op-setBehaviorProperties):
+   with [`setBehaviorProperties`](../reference/ops-detail-r-w.md#op-setBehaviorProperties):
    ```ts
    import type { BehaviorContext } from '@thirdlight/runtime';
 
@@ -97,7 +97,7 @@ edit of the prefab reaches every copy, except what a copy overrides.
 5. Play and look: the observation's `spawned` lists the live copies
    (`{count, ids}`).
 6. Override a copy: any ordinary command on its parts, for example
-   [`setComponent`](../reference/ops-detail-s-w.md#op-setComponent)
+   [`setComponent`](../reference/ops-detail-r-w.md#op-setComponent)
    `{"entityId": "<a copy>", "component": "box", "value": {"material": {"color": "#ff0000"}}}`.
    `queryEntity` on the copy answers `prefabCopy` with its overrides.
 7. Edit the prefab: `tl_content_query`
@@ -114,7 +114,7 @@ edit of the prefab reaches every copy, except what a copy overrides.
     (`instantiatePrefab {"prefabId": "lid", "sceneId": "scene-main", "parentId": "<a barrel copy>"}`),
     then `applyPrefabOverrides {"entityId": "<the lid copy>"}`: it becomes a
     nested copy in the barrel prefab.
-11. [`unpackPrefab`](../reference/ops-detail-s-w.md#op-unpackPrefab)
+11. [`unpackPrefab`](../reference/ops-detail-r-w.md#op-unpackPrefab)
     `{"entityId": "<a copy>"}` makes a copy plain objects (ids kept).
 
 ## Which to use
@@ -157,7 +157,8 @@ always a script's job.
   `reference_in_use` while a copy links it (placed, nested in another
   prefab, or as a variant's base), a block look uses it, or a script names
   its id as a string (`ctx.spawn("barrel")`); the refusal lists the uses.
-  Unpacked copies no longer count.
+  Unpacked copies no longer count. Deleting a selection or a folder
+  (`deleteResources`) leaves such a prefab where it is and says why.
 - **Projects from before schema 8** open with their copies linked and
   their differences kept as overrides; Problems names, per prefab, the
   copies that came out with overrides

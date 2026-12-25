@@ -167,10 +167,10 @@ The editor and MCP send the same commands; each is one undo step.
   parts, `path` a field (`name`, `tags`, `components/<component>/<field>`),
   and the copy's root alone means all. Applying an object added to a copy,
   named alone, makes it a part (a linked copy so applied nests).
-- [`unpackPrefab`](../reference/ops-detail-s-w.md#op-unpackPrefab) `{entityId}`
+- [`unpackPrefab`](../reference/ops-detail-r-w.md#op-unpackPrefab) `{entityId}`
   and [`createPrefabVariant`](../reference/ops-detail-a-r.md#op-createPrefabVariant)
   `{basePrefabId, prefabId, displayName}`.
-- [`updatePrefab`](../reference/ops-detail-s-w.md#op-updatePrefab) is kept as an
+- [`updatePrefab`](../reference/ops-detail-r-w.md#op-updatePrefab) is kept as an
   alias: from a linked copy of the prefab it applies all its overrides; from
   other objects it replaces the prefab's contents with them, keeping the id;
   without `fromEntity` it renames the prefab (`displayName`), as the Project

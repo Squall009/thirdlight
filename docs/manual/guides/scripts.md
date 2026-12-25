@@ -56,7 +56,7 @@ Everything a script can do: [Scripting](../features/scripting.md) and the
 Scripts are published through the route the editor's **Publish** uses:
 MCP's `tl_script_publish` sends to it, and so can any HTTP client.
 
-1. The library ([`setScriptLibrary`](../reference/ops-detail-s-w.md#op-setScriptLibrary)):
+1. The library ([`setScriptLibrary`](../reference/ops-detail-r-w.md#op-setScriptLibrary)):
    `{"libraryId": "scoring", "name": "Scoring", "files": [{"path": "src/index.ts", "text": "…"}, {"path": "src/table.json", "text": "{ \"coin\": 5, \"gem\": 25 }\n"}]}`.
 2. The script's record ([`publishBehavior`](../reference/ops-detail-a-r.md#op-publishBehavior)):
    `{"behaviorId": "scorer", "displayName": "Scorer", "mode": "declaration-create", "declaration": {"properties": []}}`.
@@ -98,7 +98,7 @@ MCP's `tl_script_publish` sends to it, and so can any HTTP client.
    `x-thirdlight-offset: 0` and `x-thirdlight-total: <length>`, then send
    `stageId` instead of `container`. A visual script publishes with
    `graph: true` instead of either ([visual scripts](visual-scripts.md)).
-5. Attach it ([`setBehaviorProperties`](../reference/ops-detail-s-w.md#op-setBehaviorProperties)):
+5. Attach it ([`setBehaviorProperties`](../reference/ops-detail-r-w.md#op-setBehaviorProperties)):
    `{"entityId": "<object>", "behaviorId": "scorer", "values": {"kind": "gem", "every": 0.5}}`.
 6. Play and observe: `counters.score` grows by 25 every half second;
    `runtime.errors` in the diagnostics holds the script's log lines with

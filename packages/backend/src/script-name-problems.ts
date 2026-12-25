@@ -16,8 +16,10 @@
  */
 import { scriptNamedItems, type ScriptNamedItem, type WorkspaceService } from '@thirdlight/workspace';
 
+import { IMPORT_CHANGES } from './asset-changes';
+
 /** The change types that can change which items scripts name or which are loadable. */
-const RELEVANT = new Set(['publishBehavior', 'setScriptLibrary', 'setScriptLibraries', 'setLabels', 'setAddress', 'publishAsset', 'importAssets', 'removeAsset', 'importResources', 'setSpriteSheet']);
+const RELEVANT = new Set(['publishBehavior', 'setScriptLibrary', 'setScriptLibraries', 'setLabels', 'setAddress', ...IMPORT_CHANGES, 'removeAsset', 'importResources', 'setSpriteSheet', 'deleteResources']);
 
 /** Items named in one Problem line (the count says how many). */
 const NAMED_PER_LINE = 6;

@@ -55,6 +55,7 @@ import {
 import {
   ID_RE,
   MAX_REQUEST_BYTES,
+  MAX_SELECTION_REQUEST_BYTES,
   REQUEST_ID_RE,
   fieldType,
   fieldMissing,
@@ -86,6 +87,8 @@ import { validatePaintVerticesArgs, type PaintVerticesArgs } from './vertex-pain
 import { validateColliderFromModelArgs, type ColliderFromModelArgs } from './collider-model-ops';
 import { validateEditSpriteSheetArgs, type EditSpriteSheetArgs } from './sprite-sheet-ops';
 import { validateCreateFolderArgs, validateMoveResourcesArgs, validateRenameFolderArgs, type CreateFolderArgs, type MoveResourcesArgs, type RenameFolderArgs } from './move-ops';
+import { validateDeleteResourcesArgs, type DeleteResourcesArgs } from './delete-resources';
+import { validateUpdateAssetsArgs, type UpdateAssetsArgs } from './update-assets';
 import {
   validateCreatePrefabArgs,
   validateCreatePrefabVariantArgs,
@@ -232,22 +235,18 @@ export function canonicalRequestByteLength(request: unknown): number {
   return bytes;
 }
 
+/** The commands that name project items: however many are selected, it is one command. */
+const SELECTION_OPS: ReadonlySet<string> = new Set(['deleteResources', 'moveResources', 'setLabels', 'updateAssets']);
+
 /**
- * The request's canonical bytes must be ≤ 65 536
+ * The request's canonical bytes must be within the op's bound
  * (`limits_exceeded` `request_bytes`), checked before argument validation and
  * after the revision check. Returns the limit error, or null.
  */
-export function checkRequestBytes(request: unknown): CommandError | null {
+export function checkRequestBytes(op: string, request: unknown): CommandError | null {
+  const max = SELECTION_OPS.has(op) ? MAX_SELECTION_REQUEST_BYTES : MAX_REQUEST_BYTES;
   const bytes = canonicalRequestByteLength(request);
-  if (bytes > MAX_REQUEST_BYTES) {
-    return limitsExceeded(
-      'request_bytes',
-      bytes,
-      MAX_REQUEST_BYTES,
-      `the canonical request exceeds the ${MAX_REQUEST_BYTES}-byte cap (${bytes})`,
-    );
-  }
-  return null;
+  return bytes > max ? limitsExceeded('request_bytes', bytes, max, `the canonical request exceeds the ${max}-byte cap (${bytes})`) : null;
 }
 
 // ---- envelope level (invalid_request) ------------------------------------------
@@ -502,6 +501,7 @@ export type ValidatedOpArgs =
   | { op: 'deleteTimeline'; args: { timelineId: string } }
   | { op: 'deleteAsset'; args: { assetId: string } }
   | { op: 'importAssets'; args: ImportAssetsArgs }
+  | { op: 'updateAssets'; args: UpdateAssetsArgs }
   | { op: 'importResources'; args: ImportResourcesArgs }
   | { op: 'deletePrefab'; args: { prefabId: string } }
   | { op: 'updatePrefab'; args: UpdatePrefabArgs }
@@ -517,6 +517,7 @@ export type ValidatedOpArgs =
   | { op: 'moveResources'; args: MoveResourcesArgs }
   | { op: 'renameFolder'; args: RenameFolderArgs }
   | { op: 'createFolder'; args: CreateFolderArgs }
+  | { op: 'deleteResources'; args: DeleteResourcesArgs }
   | { op: 'paintInstances'; args: PaintInstancesArgs }
   | { op: 'paintVertices'; args: PaintVerticesArgs }
   | { op: 'colliderFromModel'; args: ColliderFromModelArgs }
@@ -586,6 +587,70 @@ const RECORD_OP_ARGS: Readonly<Record<string, readonly [string, string | null]>>
   deleteMaterialProfile: ['profileId', null],
 };
 
+type FileOp = 'moveResources' | 'renameFolder' | 'createFolder' | 'deleteResources' | 'importAssets' | 'updateAssets' | 'importResources';
+
+/** The arguments of the commands about the project's files and folders. */
+function validateFileOpArgs(op: FileOp, args: Record<string, unknown>): ArgsValidation {
+  switch (op) {
+    case 'moveResources': {
+      const r = validateMoveResourcesArgs(args);
+      return r.ok ? { ok: true, validated: { op, args: r.args } } : r;
+    }
+    case 'renameFolder': {
+      const r = validateRenameFolderArgs(args);
+      return r.ok ? { ok: true, validated: { op, args: r.args } } : r;
+    }
+    case 'createFolder': {
+      const r = validateCreateFolderArgs(args);
+      return r.ok ? { ok: true, validated: { op, args: r.args } } : r;
+    }
+    case 'deleteResources': {
+      const r = validateDeleteResourcesArgs(args);
+      return r.ok ? { ok: true, validated: { op, args: r.args } } : r;
+    }
+    case 'importAssets': {
+      const r = validateImportAssetsArgs(args);
+      return r.ok ? { ok: true, validated: { op, args: r.args } } : r;
+    }
+    case 'updateAssets': {
+      const r = validateUpdateAssetsArgs(args);
+      return r.ok ? { ok: true, validated: { op, args: r.args } } : r;
+    }
+    case 'importResources': {
+      const r = validateImportResourcesArgs(args);
+      return r.ok ? { ok: true, validated: { op, args: r.args } } : r;
+    }
+  }
+}
+
+/** createEntities {entities: [createEntity args + ref?]} (one transaction). */
+function validateCreateEntitiesArgs(args: Record<string, unknown>): ArgsValidation {
+  for (const k of Object.keys(args)) if (k !== 'entities') return { ok: false, error: fieldUnexpected(`/args/${pointerSegment(k)}`, k, 'entities') };
+  const list = args['entities'];
+  if (list === undefined) return { ok: false, error: fieldMissing('/args/entities', 'entities') };
+  if (!Array.isArray(list)) return { ok: false, error: fieldType('/args/entities', list, 'array of createEntity args') };
+  if (list.length < 1) {
+    return { ok: false, error: fieldValue('/args/entities', list.length, 'at least 1 item', 'createEntities creates at least one entity') };
+  }
+  const refs = new Set<string>();
+  const entities: (CreateEntityArgs & { ref?: string })[] = [];
+  for (let i = 0; i < list.length; i += 1) {
+    const item = list[i];
+    const path = `/args/entities/${i}`;
+    if (!isPlainObjectStrict(item)) return { ok: false, error: fieldType(path, item, 'object (createEntity args)') };
+    const { ref, ...rest } = item;
+    if (ref !== undefined) {
+      if (typeof ref !== 'string' || !isValidName(ref)) return { ok: false, error: fieldValue(`${path}/ref`, ref, 'string, 1-128 chars, no control characters', 'ref names this item for a later parentId') };
+      if (refs.has(ref)) return { ok: false, error: fieldValue(`${path}/ref`, ref, 'a ref unique in the batch', 'two items share a ref') };
+    }
+    const r = validateCreateArgs(rest);
+    if (!r.ok) return { ok: false, error: { ...r.error, path: `${path}${(r.error.path ?? '').replace(/^\/args/, '')}` } as CommandError };
+    if (typeof ref === 'string') refs.add(ref);
+    entities.push(ref !== undefined ? { ...r.args, ref: ref as string } : r.args);
+  }
+  return { ok: true, validated: { op: 'createEntities', args: { entities } } };
+}
+
 /**
  * Per-op `args` schema pass: failures are the `field_*`
  * codes. In `applyMutation` this runs AFTER the revision check and the
@@ -602,33 +667,8 @@ export function validateOpArgs(
       if (!r.ok) return r;
       return { ok: true, validated: { op: 'createEntity', args: r.args } };
     }
-    case 'createEntities': {
-      // createEntities {entities: [createEntity args + ref?]} (one transaction).
-      for (const k of Object.keys(args)) if (k !== 'entities') return { ok: false, error: fieldUnexpected(`/args/${pointerSegment(k)}`, k, 'entities') };
-      const list = args['entities'];
-      if (list === undefined) return { ok: false, error: fieldMissing('/args/entities', 'entities') };
-      if (!Array.isArray(list)) return { ok: false, error: fieldType('/args/entities', list, 'array of createEntity args') };
-      if (list.length < 1) {
-        return { ok: false, error: fieldValue('/args/entities', list.length, 'at least 1 item', 'createEntities creates at least one entity') };
-      }
-      const refs = new Set<string>();
-      const entities: (CreateEntityArgs & { ref?: string })[] = [];
-      for (let i = 0; i < list.length; i += 1) {
-        const item = list[i];
-        const path = `/args/entities/${i}`;
-        if (!isPlainObjectStrict(item)) return { ok: false, error: fieldType(path, item, 'object (createEntity args)') };
-        const { ref, ...rest } = item;
-        if (ref !== undefined) {
-          if (typeof ref !== 'string' || !isValidName(ref)) return { ok: false, error: fieldValue(`${path}/ref`, ref, 'string, 1-128 chars, no control characters', 'ref names this item for a later parentId') };
-          if (refs.has(ref)) return { ok: false, error: fieldValue(`${path}/ref`, ref, 'a ref unique in the batch', 'two items share a ref') };
-        }
-        const r = validateCreateArgs(rest);
-        if (!r.ok) return { ok: false, error: { ...r.error, path: `${path}${(r.error.path ?? '').replace(/^\/args/, '')}` } as CommandError };
-        if (typeof ref === 'string') refs.add(ref);
-        entities.push(ref !== undefined ? { ...r.args, ref: ref as string } : r.args);
-      }
-      return { ok: true, validated: { op: 'createEntities', args: { entities } } };
-    }
+    case 'createEntities':
+      return validateCreateEntitiesArgs(args);
     case 'setLabels': {
       const r = validateSetLabelsArgs(args);
       if (!r.ok) return r;
@@ -639,21 +679,14 @@ export function validateOpArgs(
       if (!r.ok) return r;
       return { ok: true, validated: { op: 'setAddress', args: r.args } };
     }
-    case 'moveResources': {
-      const r = validateMoveResourcesArgs(args);
-      if (!r.ok) return r;
-      return { ok: true, validated: { op: 'moveResources', args: r.args } };
-    }
-    case 'renameFolder': {
-      const r = validateRenameFolderArgs(args);
-      if (!r.ok) return r;
-      return { ok: true, validated: { op: 'renameFolder', args: r.args } };
-    }
-    case 'createFolder': {
-      const r = validateCreateFolderArgs(args);
-      if (!r.ok) return r;
-      return { ok: true, validated: { op: 'createFolder', args: r.args } };
-    }
+    case 'moveResources':
+    case 'renameFolder':
+    case 'createFolder':
+    case 'deleteResources':
+    case 'importAssets':
+    case 'updateAssets':
+    case 'importResources':
+      return validateFileOpArgs(op, args);
     case 'paintInstances': {
       const r = validatePaintInstancesArgs(args);
       if (!r.ok) return r;
@@ -672,16 +705,6 @@ export function validateOpArgs(
     case 'editTerrain':
       // Retired heightfield terrain (kept as stored; nothing edits it).
       return { ok: false, error: retiredOpRefusal('a terrain edit (editTerrain)') };
-    case 'importAssets': {
-      const r = validateImportAssetsArgs(args);
-      if (!r.ok) return r;
-      return { ok: true, validated: { op: 'importAssets', args: r.args } };
-    }
-    case 'importResources': {
-      const r = validateImportResourcesArgs(args);
-      if (!r.ok) return r;
-      return { ok: true, validated: { op: 'importResources', args: r.args } };
-    }
     case 'deleteAsset':
     case 'deletePrefab':
     case 'deleteBehavior':

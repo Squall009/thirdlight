@@ -113,7 +113,7 @@ the file shows at once.
 with its pages, and `editSpriteSheet` with a `grid` cuts a page into even
 frames in one go, `<name>-<row>-<column>`. Every later change is an
 `editSpriteSheet` with only what it changes, and undo gives back only that.
-The reference has every argument: [`setSpriteSheet`](../reference/ops-detail-s-w.md#op-setSpriteSheet),
+The reference has every argument: [`setSpriteSheet`](../reference/ops-detail-r-w.md#op-setSpriteSheet),
 [`editSpriteSheet`](../reference/ops-detail-a-r.md#op-editSpriteSheet).
 
 **As a file**, as a drawing program's export script writes it:
@@ -183,8 +183,8 @@ cause is mended:
 | `sprite_frames_close` | The image is compressed and frames share a block | Import the page without an encoding |
 | `sprite_picture_missing` | An object, an animator or a timeline names an animation or a frame the sheet lacks | Pick another, or draw it; until then the game shows what the sheet has |
 
-A sheet that an object shows or a script names is not deleted. Textures stay
-when a sheet goes.
+A sheet that an object shows or a script names is not deleted, and neither is
+an image that a sheet names. The images stay when a sheet goes.
 
 ## Which side is seen
 

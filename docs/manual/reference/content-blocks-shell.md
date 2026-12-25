@@ -10,7 +10,7 @@ The project's content blocks and their fields. Paths with `[]` are list items an
 The menus around the game and its HUD, drawn with the project's UI documents: a title before play, pause, settings, controls (rebinding) and the save and load screens (project saves), the HUD shown while playing, and the game's scenes in order.
 
 - In every project: no
-- Written by: [`setShell`](ops-detail-s-w.md#op-setShell)
+- Written by: [`setShell`](ops-detail-r-w.md#op-setShell)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -43,7 +43,7 @@ The menus around the game and its HUD, drawn with the project's UI documents: a 
 Sounds the game plays when a signal is sent or an event happens (a trigger entered, something collected, damaged, touched…), by name.
 
 - In every project: no
-- Written by: [`setEventCues`](ops-detail-s-w.md#op-setEventCues)
+- Written by: [`setEventCues`](ops-detail-r-w.md#op-setEventCues)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -62,7 +62,7 @@ Sounds the game plays when a signal is sent or an event happens (a trigger enter
 Named styles and icons UI documents share.
 
 - In every project: no
-- Written by: [`setUiTheme`](ops-detail-s-w.md#op-setUiTheme), [`deleteUiTheme`](ops-detail-a-r.md#op-deleteUiTheme)
+- Written by: [`setUiTheme`](ops-detail-r-w.md#op-setUiTheme), [`deleteUiTheme`](ops-detail-a-r.md#op-deleteUiTheme)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -74,7 +74,7 @@ Named styles and icons UI documents share.
 Conversations: node graphs of lines (speaker, expression, text, voice clip), choices, conditions and effects, signals and jumps.
 
 - In every project: no
-- Written by: [`setDialogue`](ops-detail-s-w.md#op-setDialogue), [`deleteDialogue`](ops-detail-a-r.md#op-deleteDialogue), [`graphEdit`](ops-detail-a-r.md#op-graphEdit)
+- Written by: [`setDialogue`](ops-detail-r-w.md#op-setDialogue), [`deleteDialogue`](ops-detail-a-r.md#op-deleteDialogue), [`graphEdit`](ops-detail-a-r.md#op-graphEdit)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -86,7 +86,7 @@ Conversations: node graphs of lines (speaker, expression, text, voice clip), cho
 Who speaks in conversations: name, name-plate colour, portraits per expression, voice profile, text blip.
 
 - In every project: no
-- Written by: [`setSpeaker`](ops-detail-s-w.md#op-setSpeaker), [`deleteSpeaker`](ops-detail-a-r.md#op-deleteSpeaker)
+- Written by: [`setSpeaker`](ops-detail-r-w.md#op-setSpeaker), [`deleteSpeaker`](ops-detail-a-r.md#op-deleteSpeaker)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -98,7 +98,7 @@ Who speaks in conversations: name, name-plate colour, portraits per expression, 
 Text speed, auto-advance and its delay, the music/SFX duck under a voice, the backlog length, the dialogue UI document and theme.
 
 - In every project: no
-- Written by: [`setDialogueSettings`](ops-detail-s-w.md#op-setDialogueSettings)
+- Written by: [`setDialogueSettings`](ops-detail-r-w.md#op-setDialogueSettings)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -110,7 +110,7 @@ Text speed, auto-advance and its delay, the music/SFX duck under a voice, the ba
 Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals and fades on a time ruler, played by scripts or signals.
 
 - In every project: no
-- Written by: [`setTimeline`](ops-detail-s-w.md#op-setTimeline), [`deleteTimeline`](ops-detail-a-r.md#op-deleteTimeline)
+- Written by: [`setTimeline`](ops-detail-r-w.md#op-setTimeline), [`deleteTimeline`](ops-detail-a-r.md#op-deleteTimeline)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -122,7 +122,7 @@ Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals an
 Standalone node graphs, edited in the graph editor.
 
 - In every project: no
-- Written by: [`setGraph`](ops-detail-s-w.md#op-setGraph), [`deleteGraph`](ops-detail-a-r.md#op-deleteGraph), [`graphEdit`](ops-detail-a-r.md#op-graphEdit)
+- Written by: [`setGraph`](ops-detail-r-w.md#op-setGraph), [`deleteGraph`](ops-detail-a-r.md#op-deleteGraph), [`graphEdit`](ops-detail-a-r.md#op-graphEdit)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -134,7 +134,7 @@ Standalone node graphs, edited in the graph editor.
 Named tag bits objects carry.
 
 - In every project: no
-- Written by: [`setTags`](ops-detail-s-w.md#op-setTags)
+- Written by: [`setTags`](ops-detail-r-w.md#op-setTags)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -148,7 +148,7 @@ Named tag bits objects carry.
 The resources (prefabs, materials, dialogue, …) a script may load by address or label; Play and export ship them even when no scene uses them.
 
 - In every project: no
-- Written by: [`setLabels`](ops-detail-s-w.md#op-setLabels), [`setAddress`](ops-detail-s-w.md#op-setAddress)
+- Written by: [`setLabels`](ops-detail-r-w.md#op-setLabels), [`setAddress`](ops-detail-r-w.md#op-setAddress)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -164,7 +164,7 @@ The resources (prefabs, materials, dialogue, …) a script may load by address o
 Named collision layers colliders are in and script queries filter by (3D; "default" is implicit).
 
 - In every project: no
-- Written by: [`setCollisionLayers`](ops-detail-s-w.md#op-setCollisionLayers)
+- Written by: [`setCollisionLayers`](ops-detail-r-w.md#op-setCollisionLayers)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -176,7 +176,7 @@ Named collision layers colliders are in and script queries filter by (3D; "defau
 Names of the light layers by number (editor labels: objects, lights and scripts use the layer masks).
 
 - In every project: no
-- Written by: [`setLightLayers`](ops-detail-s-w.md#op-setLightLayers)
+- Written by: [`setLightLayers`](ops-detail-r-w.md#op-setLightLayers)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -188,7 +188,7 @@ Names of the light layers by number (editor labels: objects, lights and scripts 
 The servers the game may connect to. A script opens a connection by the id (ctx.net.open); Play connects to the Play address when there is one; an export writes the addresses to network.json beside index.html (editable on the server without exporting again).
 
 - In every project: no
-- Written by: [`setNetEndpoints`](ops-detail-s-w.md#op-setNetEndpoints)
+- Written by: [`setNetEndpoints`](ops-detail-r-w.md#op-setNetEndpoints)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -204,7 +204,7 @@ The servers the game may connect to. A script opens a connection by the id (ctx.
 The project save document (its version and migrations), the slot count, the engine state every save includes, the slot picture and the settings document the game writes.
 
 - In every project: no
-- Written by: [`setSaveSchema`](ops-detail-s-w.md#op-setSaveSchema)
+- Written by: [`setSaveSchema`](ops-detail-r-w.md#op-setSaveSchema)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -229,7 +229,7 @@ The project save document (its version and migrations), the slot count, the engi
 Gravity, run speed, jump, slopes, and the engine settings (step rate, sound voices, music fade, animation blend).
 
 - In every project: yes
-- Written by: [`setSettings`](ops-detail-s-w.md#op-setSettings)
+- Written by: [`setSettings`](ops-detail-r-w.md#op-setSettings)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -295,7 +295,7 @@ The project's scenes.
 The scenes loaded when the game starts (without a flow).
 
 - In every project: yes
-- Written by: [`setStartScenes`](ops-detail-s-w.md#op-setStartScenes)
+- Written by: [`setStartScenes`](ops-detail-r-w.md#op-setStartScenes)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -307,7 +307,7 @@ The scenes loaded when the game starts (without a flow).
 Imported models, audio, textures and fonts (their versions are written by the importer).
 
 - In every project: yes
-- Written by: [`publishAsset`](ops-detail-a-r.md#op-publishAsset), [`setAssetOptions`](ops-detail-s-w.md#op-setAssetOptions), [`deleteAsset`](ops-detail-a-r.md#op-deleteAsset), [`importAssets`](ops-detail-a-r.md#op-importAssets), [`setLabels`](ops-detail-s-w.md#op-setLabels), [`setAddress`](ops-detail-s-w.md#op-setAddress)
+- Written by: [`publishAsset`](ops-detail-a-r.md#op-publishAsset), [`setAssetOptions`](ops-detail-r-w.md#op-setAssetOptions), [`deleteAsset`](ops-detail-a-r.md#op-deleteAsset), [`deleteResources`](ops-detail-a-r.md#op-deleteResources), [`importAssets`](ops-detail-a-r.md#op-importAssets), [`updateAssets`](ops-detail-r-w.md#op-updateAssets), [`setLabels`](ops-detail-r-w.md#op-setLabels), [`setAddress`](ops-detail-r-w.md#op-setAddress)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -333,7 +333,7 @@ Imported models, audio, textures and fonts (their versions are written by the im
 Captured object groups placed as linked copies: a copy follows its prefab except what it overrides.
 
 - In every project: yes
-- Written by: [`createPrefab`](ops-detail-a-r.md#op-createPrefab), [`updatePrefab`](ops-detail-s-w.md#op-updatePrefab), [`instantiatePrefab`](ops-detail-a-r.md#op-instantiatePrefab), [`deletePrefab`](ops-detail-a-r.md#op-deletePrefab), [`createPrefabVariant`](ops-detail-a-r.md#op-createPrefabVariant), [`applyPrefabOverrides`](ops-detail-a-r.md#op-applyPrefabOverrides)
+- Written by: [`createPrefab`](ops-detail-a-r.md#op-createPrefab), [`updatePrefab`](ops-detail-r-w.md#op-updatePrefab), [`instantiatePrefab`](ops-detail-a-r.md#op-instantiatePrefab), [`deletePrefab`](ops-detail-a-r.md#op-deletePrefab), [`createPrefabVariant`](ops-detail-a-r.md#op-createPrefabVariant), [`applyPrefabOverrides`](ops-detail-a-r.md#op-applyPrefabOverrides)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -405,7 +405,7 @@ Which script sources the owner acknowledged.
 Each scene's saved lighting (written by the lighting bake).
 
 - In every project: no
-- Written by: [`setLighting`](ops-detail-s-w.md#op-setLighting)
+- Written by: [`setLighting`](ops-detail-r-w.md#op-setLighting)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

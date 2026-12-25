@@ -40,7 +40,7 @@ The project's content: one block per kind of document. Each block lists the ops 
 | [`settings`](content-blocks-shell.md#content-settings) | Gameplay settings | `setSettings` |
 | [`scenes`](content-blocks-shell.md#content-scenes) | Scenes | `createScene`, `renameScene`, `deleteScene` |
 | [`startScenes`](content-blocks-shell.md#content-startScenes) | Start scenes | `setStartScenes` |
-| [`assets`](content-blocks-shell.md#content-assets) | Assets | `publishAsset`, `setAssetOptions`, `deleteAsset`, `importAssets`, `setLabels`, `setAddress` |
+| [`assets`](content-blocks-shell.md#content-assets) | Assets | `publishAsset`, `setAssetOptions`, `deleteAsset`, `deleteResources`, `importAssets`, `updateAssets`, `setLabels`, `setAddress` |
 | [`prefabs`](content-blocks-shell.md#content-prefabs) | Prefabs | `createPrefab`, `updatePrefab`, `instantiatePrefab`, `deletePrefab`, `createPrefabVariant`, `applyPrefabOverrides` |
 | [`behaviors`](content-blocks-shell.md#content-behaviors) | Behaviors | `publishBehavior`, `deleteBehavior` |
 | [`behaviorTrust`](content-blocks-shell.md#content-behaviorTrust) | Script trust | `acknowledgeBehaviorTrust`, `revokeBehaviorTrust` |
