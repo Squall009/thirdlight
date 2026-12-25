@@ -4,7 +4,8 @@
  */
 import type { AssetKind, BehaviorRecord, PrefabDefinition, PropertyDeclaration, SceneV3, TagDefinition } from '@thirdlight/project-model';
 
-import type { CommandError } from './types';
+import type { CopiedRoot } from './copy-values';
+import type { CommandError, PastedObject } from './types';
 
 
 /** One `queryAssets` summary. */
@@ -143,4 +144,18 @@ export interface EntitiesQueryResult {
   offset: number;
   limit: number;
   entities: readonly SceneV3['entities'][number][];
+}
+
+/**
+ * `queryEntities {copyOf: [ids]}`: the named objects and all under them as
+ * `pasteEntities` takes them, each named one at its place in the world and
+ * under nothing. `roots`: the named ones (without those under another named
+ * one) and what each is listed under.
+ */
+export interface CopiedObjectsResult {
+  ok: true;
+  projectId: string;
+  revision: number;
+  entities: readonly PastedObject[];
+  roots: readonly CopiedRoot[];
 }

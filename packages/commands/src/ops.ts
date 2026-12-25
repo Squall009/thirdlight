@@ -75,6 +75,7 @@ import type {
   UpdateEntityInverse,
   ForwardChange,
   InverseSpec,
+  ObjectCopy,
   SceneDocument,
   V3OwnedComponent,
 } from './types';
@@ -250,6 +251,8 @@ export interface OpSuccess {
   change: ForwardChange;
   inverse: InverseSpec;
   createdId?: string;
+  /** A paste's: each copied object and its copy. */
+  copies?: ObjectCopy[];
   /** A cross-scene move's second scene as it now is. */
   otherScene?: { sceneId: string; scene: SceneDocument };
   /** Components the op wrote besides its own change (already in `scene`), recorded for undo and redo. */
@@ -540,7 +543,7 @@ export function applyCreateEntities(
 }
 
 /** The canonical values of the created entities in the validated result, in creation order. */
-function committedOf(result: SceneDocument, created: readonly Record<string, unknown>[]): EntityV3[] {
+export function committedOf(result: SceneDocument, created: readonly Record<string, unknown>[]): EntityV3[] {
   const ids = new Set(created.map((c) => c['id'] as string));
   const byId = new Map<string, EntityV3>();
   for (const e of result.entities) if (ids.has(e.id)) byId.set(e.id, e as unknown as EntityV3);
@@ -553,31 +556,35 @@ function committedOf(result: SceneDocument, created: readonly Record<string, unk
  */
 interface CreateWork {
   readonly byId: Map<string, AnyEntity>;
-  readonly taken: Set<string>;
-  /** The next number to try per id prefix (ids are allocated in order). */
-  readonly nextN: Map<string, number>;
+  readonly allocate: (prefix: string) => string | undefined;
   readonly created: Record<string, unknown>[];
 }
 
 function createWork(scene: SceneDocument, reservedIds?: ReadonlySet<string>): CreateWork {
-  const byId = entitiesById(scene);
-  // Ids are unique across the project — the other scenes' ids are reserved.
-  const taken = new Set<string>([...byId.keys(), ...(reservedIds ?? [])]);
-  return { byId, taken, nextN: new Map(), created: [] };
+  return { byId: entitiesById(scene), allocate: idAllocator(scene, reservedIds), created: [] };
 }
 
-/** The smallest free `<prefix>-N` (`entityIdAt` width), from where the last one of this prefix stopped. */
-function allocateId(work: CreateWork, prefix: string): string | undefined {
-  // One of the first `taken.size + 1` numbers is always free.
-  const last = Math.min(ENTITY_ID_MAX, work.taken.size + 1);
-  for (let n = work.nextN.get(prefix) ?? 1; n <= last; n += 1) {
-    const id = entityIdAt(prefix, n);
-    if (work.taken.has(id)) continue;
-    work.taken.add(id);
-    work.nextN.set(prefix, n + 1);
-    return id;
-  }
-  return undefined;
+/**
+ * Gives new objects of a scene their ids: the smallest free `<prefix>-N`
+ * (`entityIdAt` width), counted on from the last one of its prefix, so the
+ * thousandth costs no more than the first.
+ */
+export function idAllocator(scene: SceneDocument, reservedIds?: ReadonlySet<string>): (prefix: string) => string | undefined {
+  // Ids are unique across the project — the other scenes' ids are reserved.
+  const taken = new Set<string>([...scene.entities.map((e) => e.id), ...(reservedIds ?? [])]);
+  const nextN = new Map<string, number>();
+  return (prefix) => {
+    // One of the first `taken.size + 1` numbers is always free.
+    const last = Math.min(ENTITY_ID_MAX, taken.size + 1);
+    for (let n = nextN.get(prefix) ?? 1; n <= last; n += 1) {
+      const id = entityIdAt(prefix, n);
+      if (taken.has(id)) continue;
+      taken.add(id);
+      nextN.set(prefix, n + 1);
+      return id;
+    }
+    return undefined;
+  };
 }
 
 function depthIn(work: CreateWork, id: string): number {
@@ -667,7 +674,7 @@ function stageCreate(
   if (args.kind === 'folder') {
     // A folder is organisation only; it sits at the root or in a folder.
     if (parentId !== null && !isFolder(work.byId.get(parentId))) return fail(folderParentError('/args/parentId', parentId));
-    const id = allocateId(work, 'folder');
+    const id = work.allocate('folder');
     if (id === undefined) return fail(idExhaustion('folder'));
     add(writeHeader({ id, components: { folder: {} } }, header()));
     // A folder created with children (a multi-piece model drop): each child
@@ -718,7 +725,7 @@ function stageCreate(
     candidateComponents['surface'] = deepClone(SURFACE_PRESETS[args.surfacePreset]);
   }
   const prefix = derivedPrefix(candidateComponents);
-  const id = allocateId(work, prefix);
+  const id = work.allocate(prefix);
   if (id === undefined) return fail(idExhaustion(prefix));
   // Appended at the END (leaf ⇒ parent-before-child preserved).
   add(writeHeader({ id, components: candidateComponents }, header()));

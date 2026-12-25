@@ -20,6 +20,46 @@ function isIdentity(m: Mat4): boolean {
   return m.every((v, i) => Math.abs(v - (IDENTITY[i] as number)) < 1e-12);
 }
 
+const sameMatrix = (a: Mat4, b: Mat4): boolean => a.every((v, i) => Math.abs(v - (b[i] as number)) < 1e-12);
+
+/**
+ * The local transform under `to` of what stands at `local` under `from`
+ * (null: the scene root), so that it is where it was in the world, moved
+ * there by `offset`. Between parents with the same world matrix (two folders)
+ * only the offset changes it. Null: `to` has no inverse (a zero scale).
+ */
+export function localUnder(
+  byId: ReadonlyMap<string, HierarchyNode>,
+  local: TransformComponent,
+  from: string | null,
+  to: string | null,
+  offset?: readonly [number, number, number],
+): TransformComponent | null {
+  const oldParent = worldMatrix(byId, from);
+  const newParent = from === to ? oldParent : worldMatrix(byId, to);
+  const same = from === to || sameMatrix(oldParent, newParent);
+  if (same && offset === undefined) return local;
+  const inv = invert(newParent);
+  if (inv === null) return null;
+  const [x, y, z] = offset ?? [0, 0, 0];
+  if (same) {
+    // Only moved: its rotation and scale stay exactly as they are.
+    const by = [0, 1, 2].map((r) => (inv[r] as number) * x + (inv[4 + r] as number) * y + (inv[8 + r] as number) * z);
+    return { ...local, position: local.position.map((v, i) => roundMetres(v + (by[i] as number))) as unknown as TransformComponent['position'] };
+  }
+  const world = multiply(oldParent, compose(local));
+  world[12] = (world[12] as number) + x;
+  world[13] = (world[13] as number) + y;
+  world[14] = (world[14] as number) + z;
+  return decompose(isIdentity(inv) ? world : multiply(inv, world));
+}
+
+/** A moved coordinate without the float noise of the addition (never -0). */
+function roundMetres(v: number): number {
+  const r = Math.round(v * 1e6) / 1e6;
+  return r === 0 ? 0 : r;
+}
+
 /**
  * The local transform that keeps `id` where it is in the world under
  * `newParentId`. Returns the current local transform unchanged when both
@@ -33,12 +73,5 @@ export function worldKeepingLocal(
 ): TransformComponent | null {
   const e = byId.get(id);
   const local = e?.components.transform;
-  if (e === undefined || local === undefined) return null;
-  const oldParent = worldMatrix(byId, e.parentId ?? null);
-  const newParent = worldMatrix(byId, newParentId);
-  if (oldParent.every((v, i) => Math.abs(v - (newParent[i] as number)) < 1e-12)) return local;
-  const inv = invert(newParent);
-  if (inv === null) return null;
-  const world = multiply(oldParent, compose(local));
-  return decompose(isIdentity(inv) ? world : multiply(inv, world));
+  return e === undefined || local === undefined ? null : localUnder(byId, local, e.parentId ?? null, newParentId);
 }

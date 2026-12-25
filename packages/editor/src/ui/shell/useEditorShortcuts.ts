@@ -7,6 +7,7 @@
  * `edit-keys.ts`). Play's keys are `usePlayHere`'s.
  */
 import { useEffect, type MutableRefObject } from 'react';
+import { copyAction } from '../../session/clipboard';
 import { Gesture } from '../../session/gesture';
 import { activeDoc, type WorkspaceState } from '../../session/editor-window';
 import type { GizmoMode } from '../../viewport/viewport';
@@ -75,9 +76,11 @@ export function useEditorShortcuts(deps: EditorShortcutsDeps): void {
           void redo();
           return;
         }
-        if (mod && (key === 'd' || key === 'c' || key === 'v')) {
-          e.preventDefault();
-          void (key === 'd' ? editRef.current.duplicate() : key === 'c' ? editRef.current.copySelection() : editRef.current.paste());
+        const copying = copyAction(e);
+        if (copying !== null) {
+          // Text marked in the page (a message of the Console) is copied by the browser as well.
+          if (copying !== 'copy') e.preventDefault();
+          void editRef.current[copying]();
           return;
         }
         if (!mod && !e.altKey) {

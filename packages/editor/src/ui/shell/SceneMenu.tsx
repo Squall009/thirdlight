@@ -10,6 +10,7 @@ export function SceneMenu({ m }: { m: EditorModel }): JSX.Element | null {
   if (at === null) return null;
   const items = sceneContextMenu({
     playHere: () => void playControls.here(at),
+    pasteHere: sceneEditing.clipboardRef.current === null ? null : () => void sceneEditing.paste(at),
     goToChosen: () => viewportRef.current?.framing.goTo(selection.ids),
     goToLevel: () => viewportRef.current?.framing.goToLevel(),
     chosen: selection.ids.length === 0 ? null : hierarchyContextMenu(sceneEditing, () => void prefab.createPrefabFromSelection()),

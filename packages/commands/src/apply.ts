@@ -15,8 +15,9 @@
  * well as the scene) differs.
  */
 
-import { withKeptPartIds } from './prefab-copy-edit';
-import { routeLinkedEdit } from './prefab-stage-edit';
+import { pasteBeside } from './copy-values';
+import { routeCopyEdit, withKeptPartIds } from './prefab-copy-edit';
+import { routeStageEdit } from './prefab-stage-edit';
 import type { Manifest } from '@thirdlight/project-model';
 import { withMigrationMarksCleared } from '@thirdlight/project-model';
 
@@ -88,8 +89,9 @@ function failure(raw: unknown, error: CommandError): MutationFailure {
 
 /**
  * Build the success payload in canonical key order:
- * `ok, op, projectId, requestId, revision, duplicated, createdId? (create
- * only), change, appliedOf?/originOfApplied? (undo/redo only), history`.
+ * `ok, op, projectId, requestId, revision, duplicated, createdId? (creates
+ * only), copies? (pastes only), change, appliedOf?/originOfApplied? (undo/redo
+ * only), history`.
  */
 function success(
   op: MutationOp,
@@ -99,6 +101,7 @@ function success(
   change: MutationSuccess['change'],
   opts: {
     createdId?: string;
+    copies?: MutationSuccess['copies'];
     appliedOf?: string;
     originOfApplied?: HistoryEntry['origin'];
     undoDepth: number;
@@ -114,6 +117,7 @@ function success(
     duplicated: false,
   } as MutationSuccess;
   if (opts.createdId !== undefined) out.createdId = opts.createdId;
+  if (opts.copies !== undefined) out.copies = opts.copies;
   out.change = change;
   if (opts.appliedOf !== undefined) {
     out.appliedOf = opts.appliedOf;
@@ -162,6 +166,7 @@ function completeForward<S extends SceneDocument>(
     state: nextState,
     result: success(op, projectId, requestId, revision, applied.change, {
       createdId: applied.createdId,
+      copies: applied.copies,
       undoDepth: history.cursor,
       redoDepth: history.entries.length - history.cursor,
     }),
@@ -236,7 +241,8 @@ export function applyMutation<S extends SceneDocument>(
   const { scene } = state;
   const admitted = admitRequest(scene, request);
   if (!admitted.ok) return admitted;
-  const { envelope, args, validated: v } = admitted;
+  const { envelope } = admitted;
+  let { args, validated: v } = admitted;
 
   const revision = envelope.expectedRevision + 1;
   const input: OpInput = {
@@ -258,8 +264,21 @@ export function applyMutation<S extends SceneDocument>(
   if (state.heldVoxelIds !== undefined) input.heldVoxelIds = state.heldVoxelIds;
   if (state.modelPieces !== undefined) input.modelPieces = state.modelPieces;
 
-  // Naming a linked copy's part: stored as overrides (assembled first); naming a prefab stage's objects: the prefab changes.
-  const routed = routeLinkedEdit(state, request, v.op, args, (s, r) => applyMutation(s, r));
+  const run = (s: CommandState<SceneDocument>, r: unknown): ApplyOutcome<SceneDocument> => applyMutation(s, r);
+  // Naming a prefab stage's objects: the prefab changes.
+  let routed = routeStageEdit(state, request, v.op, args, run);
+  if (routed === null) {
+    // Objects copied by id: their values are read from the scene the command runs on (a prefab's stage runs it on its own).
+    if (v.op === 'pasteEntities' && v.args.entityIds !== undefined) {
+      const paste = pasteBeside({ ...v.args, entityIds: v.args.entityIds }, scene, state.content);
+      if (!paste.ok) return { ok: false, result: failure(request, paste.error) };
+      v = { op: v.op, args: paste.args };
+      args = paste.args as unknown as Record<string, unknown>;
+      request = { ...(request as object), args };
+    }
+    // Naming a linked copy's part: stored as overrides (assembled first).
+    routed = routeCopyEdit(state, request, v.op, args, run);
+  }
   if (routed !== null) {
     if (!routed.ok) return { ok: false, result: failure(request, routed.error) };
     return completeForward(state, v.op as ForwardOp, envelope.projectId, envelope.requestId, revision, envelope.origin, routed.op);

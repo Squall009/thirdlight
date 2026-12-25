@@ -104,6 +104,16 @@ export type EditClient = Pick<SessionClient, 'grouped'>;
 /** An object as the editor holds it now: a scene's, or a part of the open prefab (undefined: gone). */
 export type ObjectOf = (id: string) => ProjectedEntity | undefined;
 
+/** These objects without those under another of them, which go where it goes. */
+export function rootsOf(ids: readonly string[], objectOf: ObjectOf): ProjectedEntity[] {
+  const all = new Set(ids);
+  return [...all].flatMap((id) => {
+    const object = objectOf(id);
+    for (let up = object?.parentId ?? null; up !== null; up = objectOf(up)?.parentId ?? null) if (all.has(up)) return [];
+    return object === undefined ? [] : [object];
+  });
+}
+
 /**
  * Sends one edit of `ids`: a command for each scene they are in, together one
  * undo step. `argsFor` makes a scene's arguments from its objects as the

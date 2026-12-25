@@ -34,6 +34,7 @@ export { seedCellHash, fractalNoise01, latticeHash, latticeHash4, NOISE_HASH_LAN
 export { fadeRangeAt, type FadeRange } from './fade-range';
 export { distanceAttenuation, smoothstep, smoothstepSteps } from './falloff';
 export { LruCache } from './lru';
+export { copyNames } from './copy-names';
 export { mapLimited, taskLimiter } from './limited';
 export { escapePointer, hasUtf8Bom, JSON_DEPTH_LIMIT, parseStrictJsonText, type StrictJsonFailure, type StrictJsonOptions, type StrictJsonResult } from './strict-json';
 export { pageFlagOn } from './page-flags';

@@ -1,8 +1,19 @@
-# Command op arguments (rewriteSplines to writeKitTestScene)
+# Command op arguments (revokeBehaviorTrust to writeKitTestScene)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Each op's arguments as the validator types them. The full validation rules for a document value are its descriptor's (components and content pages).
+
+<a id="op-revokeBehaviorTrust"></a>
+## revokeBehaviorTrust
+
+Writes: [`content.behaviorTrust`](content-blocks-shell.md#content-behaviorTrust).
+
+Arguments (`args`):
+
+```ts
+{ sourceDigest: string }
+```
 
 <a id="op-rewriteSplines"></a>
 ## rewriteSplines

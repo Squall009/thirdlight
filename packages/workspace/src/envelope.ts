@@ -327,6 +327,7 @@ const ANSWER_FIELDS = ['ok', 'op', 'projectId', 'requestId', 'revision', 'duplic
  */
 const FURTHER_ANSWER_FIELDS: Readonly<Record<Exclude<keyof MutationSuccess, (typeof ANSWER_FIELDS)[number]> | 'terrain', ReadonlySet<string> | null>> = {
   createdId: new Set(['createEntity', 'createEntities', 'pasteEntities', 'instantiatePrefab']),
+  copies: new Set(['pasteEntities']),
   appliedOf: new Set(['undo', 'redo']),
   originOfApplied: new Set(['undo', 'redo']),
   terrain: new Set(['editTerrain']),
@@ -587,6 +588,13 @@ function validateRecordResult(
     // A new object of a scene is the change's own; one made inside a prefab is a part of the copies (or the prefab) the change names.
     const change = result['change'] as { type?: unknown; id?: unknown };
     if (change.type === 'createEntity' && change.id !== id) return rerr('createdId must equal the change id', id, '/result/createdId');
+  }
+  if ('copies' in result) {
+    const list = result['copies'];
+    const id = (v: unknown): boolean => typeof v === 'string' && ID_RE.test(v);
+    if (!Array.isArray(list) || !list.every((c) => isPlainObjectStrict(c) && id(c['from']) && id(c['id']))) {
+      return rerr('recorded result copies must be a list of {from, id}', undefined, '/result/copies');
+    }
   }
   if ('warnings' in result) {
     const list = result['warnings'];

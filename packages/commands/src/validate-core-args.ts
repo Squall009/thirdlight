@@ -20,7 +20,7 @@ import { ENTITY_FLAGS, MAX_TAGS, TAG_NAME_RE } from '@thirdlight/project-model';
 import { fieldType, fieldMissing, fieldUnexpected, fieldValue, isPlainObjectStrict, isValidName } from './errors';
 import { SURFACE_PRESET_NAMES } from '@thirdlight/project-model';
 import { isSetComponentName, SET_COMPONENT_NAMES } from './validate-content-args';
-import { furtherIdsError, ownListError } from './validate-selection';
+import { entityIdsError, furtherIdsError, ownListError } from './validate-selection';
 import type {
   BoxArgs,
   CommandError,
@@ -752,17 +752,9 @@ export function validateMoveEntitiesArgs(args: Record<string, unknown>):
   }
   const ids = args['entityIds'];
   if (ids === undefined) return { ok: false, error: fieldMissing('/args/entityIds', 'entityIds') };
-  if (!Array.isArray(ids)) return { ok: false, error: fieldType('/args/entityIds', ids, 'array of entity IDs') };
   // No count: a whole selection moves in one command (one undo step), bounded by the request's bytes.
-  if (ids.length < 1) {
-    return { ok: false, error: fieldValue('/args/entityIds', ids.length, 'at least 1 entity ID', 'moveEntities moves at least one entity') };
-  }
-  for (let i = 0; i < ids.length; i++) {
-    if (typeof ids[i] !== 'string') return { ok: false, error: fieldType(`/args/entityIds/${i}`, ids[i], 'string (entity ID)') };
-  }
-  if (new Set(ids).size !== ids.length) {
-    return { ok: false, error: fieldValue('/args/entityIds', ids, 'distinct entity IDs', 'an entity is named twice') };
-  }
+  const bad = entityIdsError(ids, 'moveEntities moves at least one entity');
+  if (bad !== null) return { ok: false, error: bad };
   if (!('parentId' in args)) return { ok: false, error: fieldMissing('/args/parentId', 'parentId') };
   const parentId = args['parentId'];
   if (parentId !== null && typeof parentId !== 'string') {

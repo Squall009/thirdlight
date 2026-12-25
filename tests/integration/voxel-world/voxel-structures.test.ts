@@ -280,8 +280,7 @@ describe('structures through the commands', () => {
 
   let copy = '';
   it('duplicates a structure: a new grid with equal voxels and overrides, independent after', async () => {
-    const value = (await query('queryEntity', { entityId: house }))['entity'] as Record<string, unknown>;
-    const r = await cmd('pasteEntities', { entities: [{ id: house, components: value['components'] }], offset: [0.5, 0, 0], sceneId: 'scene-main' });
+    const r = await cmd('pasteEntities', { entityIds: [house], offset: [0.5, 0, 0] });
     expect(r.status, JSON.stringify(r.json)).toBe(200);
     copy = r.json['createdId'] as string;
     expect((await structureOf(copy))['grid']).toBe(2);
@@ -435,9 +434,7 @@ describe('openings and their props through the commands', () => {
   });
 
   it('duplicates a structure with its props: the copy names its own', async () => {
-    const value = (await query('queryEntity', { entityId: shop }))['entity'] as Record<string, unknown>;
-    const child = (await query('queryEntity', { entityId: leaf }))['entity'] as Record<string, unknown>;
-    const r = await cmd('pasteEntities', { entities: [{ id: shop, components: value['components'] }, { id: leaf, parentId: shop, name: 'Door', components: child['components'] }], offset: [12, 0, 0], sceneId: 'scene-main' });
+    const r = await cmd('pasteEntities', { entityIds: [shop], offset: [12, 0, 0] });
     expect(r.status, JSON.stringify(r.json)).toBe(200);
     const copy = r.json['createdId'] as string;
     // The copy's opening names the copy's own leaf: nothing was dropped, so nothing is said.

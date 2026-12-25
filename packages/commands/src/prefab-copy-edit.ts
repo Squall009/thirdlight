@@ -17,7 +17,9 @@ import {
   createPrefabAssembler,
   isPrefabLink,
   keptPartIds,
+  partIdStart,
   relinkCopy,
+  startOfPartId,
   type AssemblyEntity,
   type AssemblyPrefab,
   type DeclaredProperty,
@@ -38,6 +40,11 @@ export function catalogAssembler(content: ContentDocument | undefined): PrefabAs
   const c = contentOf(content);
   const declarations = new Map<string, readonly DeclaredProperty[]>(c.behaviors.map((b) => [b.behaviorId, b.declaration.properties]));
   return createPrefabAssembler(c.prefabs as unknown as AssemblyPrefab[], { declarations });
+}
+
+/** The keys of the object properties the catalog's scripts declare: their values name objects. */
+export function objectPropertyKeys(content: ContentDocument | undefined): ReadonlySet<string> {
+  return new Set(contentOf(content).behaviors.flatMap((b) => b.declaration.properties.filter((p) => p.type === 'entityRef').map((p) => p.key)));
 }
 
 export interface CopyPart {
@@ -72,17 +79,25 @@ export function locateCopies(scene: SceneDocument, content: ContentDocument | un
     for (const [k, v] of made(copyId).partIds) if (v === id) return k;
     return undefined;
   };
+  // The copies an id can be a part of: those its start names (a derived id), or the one that keeps it for a part.
+  let holders: Map<string, string[]> | null = null;
+  const holdersOf = (id: string): string[] => {
+    if (holders === null) {
+      holders = new Map();
+      for (const [copyId, root] of links) {
+        const kept = (root.components as unknown as { prefab: { partIds?: Record<string, string> } }).prefab.partIds;
+        for (const at of [partIdStart(copyId), ...Object.values(kept ?? {})]) (holders.get(at) ?? holders.set(at, []).get(at)!).push(copyId);
+      }
+    }
+    return [...(holders.get(startOfPartId(id)) ?? []), ...(holders.get(id) ?? [])];
+  };
   const find = (id: string): CopyPart | null => {
     const own = links.get(id);
     if (own !== undefined) {
       const key = keyIn(id, id);
       return key === undefined ? null : { copyId: id, key, root: true };
     }
-    for (const [copyId, root] of links) {
-      const kept = (root.components as unknown as { prefab: { partIds?: Record<string, string> } }).prefab.partIds;
-      // A derived part id starts with its copy's id (cut to fit the id length).
-      const derived = id.length > 12 && copyId.startsWith(id.slice(0, id.length - 12)) && id.charAt(id.length - 12) === '-';
-      if (!derived && (kept === undefined || !Object.values(kept).includes(id))) continue;
+    for (const copyId of holdersOf(id)) {
       const key = keyIn(copyId, id);
       if (key !== undefined) return { copyId, key, root: false };
     }
@@ -98,19 +113,23 @@ export function locateCopies(scene: SceneDocument, content: ContentDocument | un
  */
 export function expandCopies(scene: SceneDocument, loc: CopyLocator, copyIds: ReadonlySet<string>): EntityV3[] {
   const out: EntityV3[] = [];
-  for (const e of scene.entities as EntityV3[]) {
-    if (copyIds.has(e.id)) {
-      for (const m of loc.made(e.id).entities) out.push(m as unknown as EntityV3);
+  for (const stored of scene.entities as (EntityV3 & { parentPart?: string })[]) {
+    const { parentPart, ...rest } = stored;
+    // What hangs from a part of an assembled copy (another copy, too) is under that part.
+    const onPart = parentPart !== undefined && stored.parentId !== undefined && copyIds.has(stored.parentId);
+    const e = onPart ? { ...rest, parentId: loc.made(stored.parentId as string).partIds.get(parentPart) ?? stored.parentId } : stored;
+    if (!copyIds.has(e.id)) {
+      out.push(e as EntityV3);
       continue;
     }
-    const part = (e as unknown as Obj)['parentPart'];
-    if (typeof part === 'string' && e.parentId !== undefined && copyIds.has(e.parentId)) {
-      const { parentPart: _p, ...rest } = e as unknown as Obj;
-      void _p;
-      out.push({ ...rest, parentId: loc.made(e.parentId).partIds.get(part) ?? e.parentId } as unknown as EntityV3);
-      continue;
+    for (const m of loc.made(e.id).entities as unknown as (EntityV3 & { parentPart?: string })[]) {
+      if (m.id !== e.id || !onPart) out.push(m);
+      else {
+        const { parentPart: _p, ...root } = m;
+        void _p;
+        out.push({ ...root, parentId: e.parentId } as EntityV3);
+      }
     }
-    out.push(e);
   }
   return out;
 }
@@ -178,7 +197,12 @@ export function namedIds(args: Obj): { targets: string[]; places: string[] } {
     if (o !== null && typeof o === 'object') targets.push(...str((o as Obj)['entityId']));
   }
   const places = [...str(args['parentId']), ...str(args['beforeId'])];
-  if (Array.isArray(args['entities'])) for (const it of args['entities']) if (it !== null && typeof it === 'object') places.push(...str((it as Obj)['parentId']));
+  if (Array.isArray(args['entities'])) {
+    const given = args['entities'].filter((it): it is Obj => it !== null && typeof it === 'object');
+    // A parent given along (a pasted group's) is no place in the scene.
+    const own = new Set(given.map((it) => it['id']));
+    for (const it of given) if (!own.has(it['parentId'])) places.push(...str(it['parentId']));
+  }
   return { targets, places };
 }
 
@@ -205,9 +229,12 @@ export function routeCopyEdit(
   if (NOT_ROUTED.has(op) || state.scene.schemaVersion !== 4) return null;
   const { targets, places } = namedIds(args);
   if (targets.length === 0 && places.length === 0) return null;
-  const stored = new Set(state.scene.entities.map((e) => e.id));
+  const stored = new Map(state.scene.entities.map((e) => [e.id, e]));
   // Only ids that are no stored object, or are a copy's root, can name a copy's part.
-  const maybe = (id: string): boolean => !stored.has(id) || isPrefabLink((state.scene.entities.find((e) => e.id === id)?.components as { prefab?: unknown } | undefined)?.prefab);
+  const maybe = (id: string): boolean => {
+    const e = stored.get(id);
+    return e === undefined || isPrefabLink((e.components as { prefab?: unknown }).prefab);
+  };
   if (![...targets, ...places].some(maybe)) return null;
   const loc = locateCopies(state.scene, state.content);
   if (loc === null) return null;
@@ -246,7 +273,8 @@ export function routeCopyEdit(
   // A copy placed under a copy's part: the change says what was placed, as instantiatePrefab's does.
   const placed = inner.result.change;
   if (placed.type === 'instantiatePrefab') routed = { ...routed, change: { ...(routed.change as PrefabLinkEditChange), placed: { prefabId: placed.prefabId, rootId: placed.rootId, mapping: [...placed.mapping] } }, createdId: placed.rootId };
-  return { ok: true, op: { ...routed, ...(inner.result.createdId !== undefined ? { createdId: inner.result.createdId } : {}) } };
+  const { createdId, copies: pasted } = inner.result;
+  return { ok: true, op: { ...routed, ...(createdId !== undefined ? { createdId } : {}), ...(pasted !== undefined ? { copies: pasted } : {}) } };
 }
 
 /**

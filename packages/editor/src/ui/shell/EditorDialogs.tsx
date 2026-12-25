@@ -140,7 +140,7 @@ export function EditorDialogs(props: EditorDialogsProps): JSX.Element {
               ['W / E / R', 'Move / rotate / scale tool'],
               ['Delete, Backspace', 'Delete the selection'],
               ['Ctrl+K', 'Find an object or anything in the project, and go there'],
-              ['Ctrl+D / Ctrl+C / Ctrl+V', 'Duplicate / copy / paste'],
+              ['Ctrl+D / Ctrl+C / Ctrl+V', 'Duplicate / copy / paste (right-click in the Scene view: Paste here)'],
               ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
               ['M', 'The world map (a voxel world)'],
               ['Shift+F11', 'Full screen'],

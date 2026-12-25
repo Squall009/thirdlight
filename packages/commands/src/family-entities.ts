@@ -133,8 +133,8 @@ export const entityFamily = {
     removeEntities: (state, entry, inv) => {
       const scene = state.scene;
       const gone = new Set(inv.ids);
-      if (!inv.ids.every((id) => scene.entities.some((e) => e.id === id))) return { ok: false, error: historyInvalid(entry.requestId) };
       const nextEntities = scene.entities.filter((e) => !gone.has(e.id));
+      if (scene.entities.length - nextEntities.length !== gone.size) return { ok: false, error: historyInvalid(entry.requestId) };
       const change: DeleteEntityChange = { type: 'deleteEntity', rootId: inv.ids[0] ?? '', deletedIds: [...inv.ids] };
       return finish(state, { ...withoutLayersOf(scene, gone).scene, revision: scene.revision + 1, entities: nextEntities }, state.content, change, entry.requestId);
     },
@@ -219,7 +219,8 @@ export const entityFamily = {
     },
     pasteEntities: (state, entry, f) => {
       const scene = state.scene;
-      if (scene.entities.some((e) => f.entities.some((c) => c.id === e.id))) return { ok: false, error: historyInvalid(entry.requestId) };
+      const back = new Set(f.entities.map((c) => c.id));
+      if (scene.entities.some((e) => back.has(e.id))) return { ok: false, error: historyInvalid(entry.requestId) };
       const nextEntities = [...scene.entities, ...f.entities.map((c) => deepClone(c) as unknown as EntityV3)];
       const change: ChangeData = { type: 'pasteEntities', entities: f.entities.map((c) => deepClone(c)) };
       return finish(state, { ...scene, revision: scene.revision + 1, entities: nextEntities }, state.content, change, entry.requestId);

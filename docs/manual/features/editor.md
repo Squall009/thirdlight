@@ -331,6 +331,42 @@ also when the objects are in different scenes.
   objects of the same scene. `transforms` (`setTransform`) and `values`
   (`setComponent`) give each of those its own.
 
+## Duplicate, copy and paste
+
+These work on everything chosen, with all that is under it, and each is one
+undo step however many objects there are. What they make is chosen
+afterwards, all of it, so it can be moved or deleted at once.
+
+- **Duplicate** (Ctrl/Cmd+D) puts each copy beside its original: in the same
+  scene, under the same parent, 0.5 m to the right.
+- **Copy** (Ctrl/Cmd+C) keeps the objects as they are at that moment, until
+  the next Copy or a reload of the page. They can still be pasted after the
+  originals changed or were deleted. Text marked in the page, a message of the
+  Console say, goes to the computer's clipboard with the same keys.
+- **Paste** (Ctrl/Cmd+V) puts them into the active scene, inside the chosen
+  folder if one is chosen, at the place in the world they were copied from.
+- **Paste here** (right-click in the Scene view) puts them on what is under
+  the pointer, the middle of their underside on that point.
+- **No copy hides.** A copy that would land exactly on an object of its kind
+  goes further to the right, 0.5 m at a time, until it stands by itself.
+  Objects copied together keep their places among one another.
+- **Names.** A copy of "Crate" is "Crate copy", the next one "Crate copy 2". A
+  name nothing else has where the copy goes is kept.
+- **References** between the copied objects (a camera and its target, a
+  script's object property) become references between the copies. One to an
+  object that was not copied still names that object.
+- **Prefabs.** Copying a prefab copy makes another copy of the prefab, with the
+  same changes. A part of one, copied by itself, becomes an ordinary object.
+  In a prefab opened on its own the same keys work, and the copies become part
+  of the prefab and so of every copy of it. What is pasted into it from a scene
+  goes on its root, and what is pasted into a scene from it goes where the
+  camera looks.
+- **MCP**: `pasteEntities {entityIds, offset?}` copies objects as Duplicate
+  does, each at its original's place moved by `offset` (metres in the world;
+  without it a copy stands exactly on its original). With `sceneId` or
+  `parentId` the copies go there and stay where they are in the world. The
+  answer's `copies` names each copy.
+
 ## Hierarchy: folders and flags
 
 - **Folders** (GameObject → Folder, or `createEntity {kind: "folder"}`)
