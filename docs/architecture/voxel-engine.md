@@ -1342,7 +1342,9 @@ anti-aliasing, occlusion, the first fog volume), the one there goes on being dra
 without the GPU and has its programs made, a few a frame (`stack-rehearsal.ts`, the arbiter's `postStack` slice); where
 the scene's programs are others for it (its samples, its outputs, the screen's own lights) everything in view is built
 for it beside the frames too (`next-picture.ts`), and then it takes over in one frame. A quality change and a capture
-wait for nothing. A stack that goes is freed once the one in its place has drawn, so
+wait for nothing. With sharp pixels (`RenderSettings.sharpPixels`; the drawing buffer's size is `sharpFit`'s) every picture
+is drawn at scale 1 without the temporal upscale, and the stack's SMAA leaves out what is or touches a sprite: a sprite's
+pixel writes 2 into the scene colour's alpha (`sprite-mark.ts`), which also keeps it out of the contact shadows' march. A stack that goes is freed once the one in its place has drawn, so
 passes of the same code share their programs. A precompile draws no shadow pass, so held draws' shadow programs (a
 world's shadow stand-ins; an arriving instance set's casting draws, one a shadow key: `shadowKeyOf`) are built by a real
 pass of the key light's two shadow maps, and of the lamps' atlas where a light has tiles in it, over them alone into a

@@ -40,12 +40,13 @@ export interface SpriteShot {
   zoom?: number;
 }
 
-const FIXED = 'dynamicResolution=off';
-/** The levels as they are, and the settings that draw every pixel itself. */
+const FIXED = 'dynamicResolution=off&sharpPixels=off';
+/** The levels as they are, and with sharp pixels. */
 const LOW: SpriteVariant = { name: 'low', note: 'as it is: drawn at 0.667, upscaled over time', query: `quality=low&renderScale=0.667&${FIXED}` };
 const MEDIUM: SpriteVariant = { name: 'medium', note: 'as it is', query: `quality=medium&renderScale=0.667&${FIXED}` };
 const HIGH: SpriteVariant = { name: 'high', note: 'as it is: full scale, smoothed over time', query: `quality=high&${FIXED}` };
-const SHARP: SpriteVariant = { name: 'sharp', note: 'low with full scale and no smoothing over time', query: 'quality=low', post: { antialias: 'none' }, settings: { render_scale: 1, dynamic_resolution: 0 } };
+const SHARP: SpriteVariant = { name: 'sharp', note: 'low with sharp pixels', query: 'quality=low', settings: { sharp_pixels: 1 } };
+const GRADED = { grading: { contrast: 0.05 } };
 
 const centred = (w: number, h: number, dx = 0, dy = 0) => (v: { width: number; height: number }): Box => ({ x: Math.round((v.width - w) / 2 + dx), y: Math.round((v.height - h) / 2 + dy), width: w, height: h });
 
@@ -57,7 +58,7 @@ export const SPRITE_SHOTS: readonly SpriteShot[] = [
       await figure(run, 'Stands', [0, 0, 1], 'stands');
       await camera(run, [0, 0.5, 8]);
     },
-    variants: [LOW, MEDIUM, HIGH, SHARP],
+    variants: [LOW, MEDIUM, HIGH, SHARP, { ...SHARP, name: 'sharp-medium', note: 'medium with sharp pixels', query: 'quality=medium' }, { ...SHARP, name: 'sharp-high', note: 'high with sharp pixels', query: 'quality=high' }],
     frames: 4,
     crop: centred(150, 130),
     pattern: (k) => ({ x: Math.round(k.width / 2) - 24, y: Math.round(k.height / 2) - 24, width: 48, height: 48 }),
@@ -126,19 +127,33 @@ export const SPRITE_SHOTS: readonly SpriteShot[] = [
       await figure(run, 'Stands', [1.6, 0, 0.4], 'stands');
       await camera(run, [2.4, 1, 5.5]);
     },
-    variants: [LOW, SHARP, { ...SHARP, name: 'sharp-graded', note: 'the same with a colour grade', post: { antialias: 'none', grading: { contrast: 0.05 } } }, { ...SHARP, name: 'smaa-graded', note: 'full scale, graded, with SMAA over the whole picture', post: { antialias: 'smaa', grading: { contrast: 0.05 } }, query: 'quality=low&taau=0' }],
+    variants: [
+      LOW,
+      SHARP,
+      { ...SHARP, name: 'sharp-graded', note: 'the same with a colour grade: smoothed round the sprite', post: GRADED },
+      { ...SHARP, name: 'sharp-graded-high', note: 'and at high, with a look that asks for anti-aliasing', post: { ...GRADED, antialias: 'smaa' }, query: 'quality=high' },
+      { name: 'smaa-graded', note: 'full scale without sharp pixels: SMAA over the whole picture', post: { ...GRADED, antialias: 'smaa' }, query: `quality=low&renderScale=1&taau=0&${FIXED}` },
+    ],
     frames: 1,
     crop: centred(420, 300, 30, 20),
     zoom: 2,
   },
   {
     name: 'display',
-    question: 'The sharp settings on a display scaled to 150 %',
+    question: 'Sharp pixels on screens of several sizes, and on scaled ones',
     build: async (run) => {
       await figure(run, 'Stands', [0, 0, 1], 'stands');
       await camera(run, [0, 0.5, 8]);
     },
-    variants: [{ ...SHARP, name: 'sharp-100', note: 'one display pixel a drawn pixel', displayScale: 1 }, { ...SHARP, name: 'sharp-150', note: 'the display at 150 %', displayScale: 1.5 }],
+    variants: [
+      { ...SHARP, name: 'sharp-100', note: '1280 × 720 at 100 %' },
+      { ...SHARP, name: 'sharp-125', note: '1600 × 900 at 125 %', displayScale: 1.25 },
+      { ...SHARP, name: 'sharp-150', note: 'full HD at 150 %', displayScale: 1.5 },
+      { ...SHARP, name: 'sharp-1080', note: 'full HD at 100 %', view: { width: 1920, height: 1080 } },
+      { ...SHARP, name: 'sharp-4k-150', note: '4K at 150 %: one drawn pixel for 2 × 2 of the display\'s', view: { width: 2560, height: 1440 }, displayScale: 1.5 },
+      { ...SHARP, name: 'sharp-4k', note: '4K at 100 %', view: { width: 3840, height: 2160 } },
+      { name: 'off-150', note: 'full HD at 150 % without sharp pixels, at full scale', query: `quality=low&renderScale=1&${FIXED}`, displayScale: 1.5 },
+    ],
     frames: 1,
     crop: centred(130, 120),
     pattern: (k) => ({ x: Math.round(k.width * 0.32), y: Math.round(k.height * 0.32), width: Math.round(k.width * 0.36), height: Math.round(k.height * 0.36) }),
@@ -200,7 +215,7 @@ export const SPRITE_SHOTS: readonly SpriteShot[] = [
       await figure(run, 'Behind', [1.7, 0, -2], 'stands');
       await camera(run, [0, 1, 7]);
     },
-    variants: [{ ...SHARP, name: 'none', note: 'without blur' }, { ...SHARP, name: 'blurred', note: 'depth of field focused on the middle figure', post: { antialias: 'none', dof: { enabled: true, focus: 6, aperture: 0.02, maxBlur: 0.02 } }, query: 'quality=high' }],
+    variants: [{ ...SHARP, name: 'none', note: 'without blur' }, { ...SHARP, name: 'blurred', note: 'depth of field focused on the middle figure', post: { dof: { enabled: true, focus: 6, aperture: 0.02, maxBlur: 0.02 } }, query: 'quality=high' }],
     frames: 1,
     crop: centred(820, 420),
   },

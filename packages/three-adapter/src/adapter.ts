@@ -295,6 +295,8 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   // The renderer, made on the first frame (WebGPURenderer initialises asynchronously; set up once ready).
   const renderer: AdapterRenderer = new AdapterRenderer(canvas as CanvasLike | null, opts, {
     pixelRatioCap: () => qualityControl.pixelRatioCap(),
+    sharpPixels: () => renderControl.sharpPixels(),
+    resized: () => environment.resized(),
     dropRendererState: () => {
       unlistenBuildReleased?.();
       unlistenBuildReleased = null;

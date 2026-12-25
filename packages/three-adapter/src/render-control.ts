@@ -1,11 +1,12 @@
 /**
  * The adapter's render settings: the kind of ambient occlusion, the render
- * scale and dynamic resolution (the project's `ambient_occlusion`,
- * `render_scale`, `dynamic_resolution`, or a player's settings fields), applied
- * to the environment renderer, and occlusion culling (`occlusion_culling`,
- * read by the occlusion culler), with dynamic resolution fed from each drawn
- * frame's GPU time (`gpu-timing.ts`) and frame interval, and what the GPU
- * needs told to the pacing, which picks the rate.
+ * scale, dynamic resolution and sharp pixels (the project's
+ * `ambient_occlusion`, `render_scale`, `dynamic_resolution`, `sharp_pixels`,
+ * or a player's settings fields), applied to the environment renderer, and
+ * occlusion culling (`occlusion_culling`, read by the occlusion culler), with
+ * dynamic resolution fed from each drawn frame's GPU time (`gpu-timing.ts`)
+ * and frame interval, and what the GPU needs told to the pacing, which picks
+ * the rate.
  *
  * Kept out of `adapter.ts`: the adapter creates one, tells it the settings and
  * each drawn frame, and draws through the environment renderer while
@@ -27,6 +28,11 @@ export interface RenderSettingsLike {
   readonly renderScale?: number;
   readonly dynamicResolution?: boolean;
   /**
+   * Every pixel drawn, whatever scale and dynamic resolution the project, the level and the player set: the picture is
+   * not smoothed over time, and a scaled display shows it in whole pixels of its own (adapter-renderer.ts).
+   */
+  readonly sharpPixels?: boolean;
+  /**
    * Of a level's `defaults`: the least share of the render scale the dynamic resolution they turn on draws at (absent
    * or 0: down to the least scale there is). A level that sets one draws the look as authored: a frame without post
    * effects goes straight to the canvas there, at its scale. Dynamic resolution a project or a player turned on asks no share.
@@ -38,7 +44,7 @@ export interface RenderSettingsLike {
 
 /** The project's settings (the options' own fields; one left out takes the level's default, else the engine's) under the quality level's, under a player's, under the page's flags. */
 export interface RenderControlOptions extends RenderSettingsLike {
-  /** The page's flags (`?ao=`, `?renderScale=`, `?dynamicResolution=`): over everything else (a diagnostic comparison). */
+  /** The page's flags (`?ao=`, `?renderScale=`, `?dynamicResolution=`, `?sharpPixels=`): over everything else (a diagnostic comparison). */
   readonly pinned?: RenderSettingsLike;
   /** Always draw at full resolution (the editor's Scene view: it is for editing; render scale and dynamic resolution are Play's and the export's). */
   readonly fixedScale?: boolean;
@@ -58,6 +64,8 @@ export interface RenderControlDiagnostics {
   /** The project's or player's scale (the most dynamic resolution draws at). */
   readonly renderScale: number;
   readonly dynamicResolution: boolean;
+  /** Frames are drawn with sharp pixels. */
+  readonly sharpPixels: boolean;
   /** Occlusion culling as set (the path it takes is the occlusion diagnostics'). */
   readonly occlusionCulling: OcclusionCulling;
   /** The scale frames are drawn at now. */
@@ -90,6 +98,8 @@ export interface RenderControl {
   frameDrawn(env: EnvironmentRenderer | null, now: number, cpuMs: number, gpu: GpuTiming): void;
   /** Occlusion culling as the layers set it now. */
   occlusionCulling(): OcclusionCulling;
+  /** Whether frames are drawn with sharp pixels: they are set, and no page flag draws at a scale of its own. */
+  sharpPixels(): boolean;
   diagnostics(): RenderControlDiagnostics;
 }
 
@@ -97,9 +107,9 @@ export interface RenderControl {
 /**
  * Page flags over the project's render settings (a diagnostic comparison, as
  * `?probes=off`; the perf harness's `--switches`): `?ao=off|ssao|gtao`,
- * `?renderScale=0.5…1`, `?dynamicResolution=on|off`.
+ * `?renderScale=0.5…1`, `?dynamicResolution=on|off`, `?sharpPixels=on|off`.
  */
-export const RENDER_URL_PARAMS = { ao: 'ao', renderScale: 'renderScale', dynamicResolution: 'dynamicResolution' } as const;
+export const RENDER_URL_PARAMS = { ao: 'ao', renderScale: 'renderScale', dynamicResolution: 'dynamicResolution', sharpPixels: 'sharpPixels' } as const;
 
 /** The render settings a page's query string pins (only the flags it has). */
 export function renderSettingsFromUrl(search: string): RenderSettingsLike {
@@ -107,10 +117,12 @@ export function renderSettingsFromUrl(search: string): RenderSettingsLike {
   const ao = q.get(RENDER_URL_PARAMS.ao);
   const scale = renderScaleOf(Number(q.get(RENDER_URL_PARAMS.renderScale) ?? Number.NaN));
   const dynamic = q.get(RENDER_URL_PARAMS.dynamicResolution);
+  const sharp = q.get(RENDER_URL_PARAMS.sharpPixels);
   return {
     ...(ao === 'off' || ao === 'ssao' || ao === 'gtao' ? { ambientOcclusion: ao } : {}),
     ...(scale !== undefined && q.has(RENDER_URL_PARAMS.renderScale) ? { renderScale: scale } : {}),
     ...(dynamic === 'on' || dynamic === 'off' ? { dynamicResolution: dynamic === 'on' } : {}),
+    ...(sharp === 'on' || sharp === 'off' ? { sharpPixels: sharp === 'on' } : {}),
   };
 }
 
@@ -119,9 +131,13 @@ const defined = (s: RenderSettingsLike): RenderSettingsLike => ({
   ...(s.ambientOcclusion !== undefined ? { ambientOcclusion: s.ambientOcclusion } : {}),
   ...(s.renderScale !== undefined ? { renderScale: s.renderScale } : {}),
   ...(s.dynamicResolution !== undefined ? { dynamicResolution: s.dynamicResolution } : {}),
+  ...(s.sharpPixels !== undefined ? { sharpPixels: s.sharpPixels } : {}),
   ...(s.leastScaleShare !== undefined ? { leastScaleShare: s.leastScaleShare } : {}),
   ...(s.occlusionCulling !== undefined ? { occlusionCulling: s.occlusionCulling } : {}),
 });
+
+/** What sharp pixels put over the scale and the dynamic resolution of the project, the level and the player. */
+const SHARP: RenderSettingsLike = { renderScale: RENDER_SCALE_MAX, dynamicResolution: false };
 
 export function createRenderControl(opts: RenderControlOptions = {}): RenderControl {
   let project: RenderSettingsLike = defined(opts);
@@ -131,7 +147,10 @@ export function createRenderControl(opts: RenderControlOptions = {}): RenderCont
   let held: RenderSettingsLike = {};
   const pinned: RenderSettingsLike = defined(opts.pinned ?? {});
   const fixed: RenderSettingsLike = opts.fixedScale === true ? { renderScale: RENDER_SCALE_MAX, dynamicResolution: false } : {};
-  const set = (): RenderSettingsLike => ({ ...project, ...level, ...player, ...held, ...pinned, ...fixed });
+  const set = (): RenderSettingsLike => {
+    const own = { ...project, ...level, ...player };
+    return { ...own, ...((pinned.sharpPixels ?? own.sharpPixels) === true ? SHARP : {}), ...held, ...pinned, ...fixed };
+  };
   const resolved = (): RenderSettingsLike => ({ ...under, ...set() });
   const first = resolved();
   let ao: 'off' | 'ssao' | 'gtao' = first.ambientOcclusion ?? AMBIENT_OCCLUSION_DEFAULT;
@@ -141,6 +160,9 @@ export function createRenderControl(opts: RenderControlOptions = {}): RenderCont
   /** Whether the look drawn has post effects, asked only for a level that keeps most of its scale. */
   let post = false;
   let dynamic = first.dynamicResolution === true;
+  // A picture upscaled from a page flag's own scale has no sharp pixel to keep: it is drawn as any other.
+  const sharpOf = (s: RenderSettingsLike): boolean => s.sharpPixels === true && s.dynamicResolution !== true && (renderScaleOf(s.renderScale) ?? RENDER_SCALE_MAX) === RENDER_SCALE_MAX;
+  let sharp = sharpOf(first);
   const upscale: UpscaleFilter = opts.upscale ?? 'fsr1';
   // Without dynamic resolution the range is the one scale: it steps nowhere, and still says what the GPU needs.
   const leastScale = (): number => (dynamic ? Math.max(RENDER_SCALE_MIN, renderScale * share) : renderScale);
@@ -160,11 +182,12 @@ export function createRenderControl(opts: RenderControlOptions = {}): RenderCont
     const s = renderScaleOf(next.renderScale) ?? RENDER_SCALE_MAX;
     share = set().dynamicResolution === undefined ? (under.leastScaleShare ?? 0) : 0;
     const d = next.dynamicResolution === true && (share === 0 || post);
-    const was = { renderScale, dynamic, least };
+    const was = { renderScale, dynamic, least, sharp };
     renderScale = s;
     dynamic = d;
     least = leastScale();
-    if (kind === ao && s === was.renderScale && d === was.dynamic && least === was.least) return;
+    sharp = sharpOf(next);
+    if (kind === ao && s === was.renderScale && d === was.dynamic && least === was.least && sharp === was.sharp) return;
     ao = kind;
     if (least !== was.least || s !== was.renderScale) drs.setRange(least, renderScale);
     if (s !== was.renderScale || d !== was.dynamic) drs.reset();
@@ -195,9 +218,10 @@ export function createRenderControl(opts: RenderControlOptions = {}): RenderCont
       applied = env;
       dirty = false;
       // The editor's Scene view draws on demand: no temporal upscale there (it needs frame after frame).
-      env.setRender({ ao, scale: scaleNow(), most: renderScale, dynamic, upscale, temporal: opts.fixedScale !== true });
+      env.setRender({ ao, scale: scaleNow(), most: renderScale, dynamic, upscale, temporal: opts.fixedScale !== true, sharp });
     },
     occlusionCulling: () => resolved().occlusionCulling ?? OCCLUSION_CULLING_DEFAULT,
+    sharpPixels: () => sharp,
     frameDrawn(env, now, cpuMs, gpu) {
       const interval = lastFrameAt === null ? null : now - lastFrameAt;
       lastFrameAt = now;
@@ -214,6 +238,6 @@ export function createRenderControl(opts: RenderControlOptions = {}): RenderCont
       const s = drs.frame({ now, gpuMs: gpu.recent(), besideMs, measuresGpu: gpu.measuring(), intervalMs: interval, cpuMs, budgetMs: frameTargetMs(pacing), waited });
       if (s !== before) env?.setRender({ scale: s });
     },
-    diagnostics: () => ({ ambientOcclusion: ao, renderScale, dynamicResolution: dynamic, occlusionCulling: resolved().occlusionCulling ?? OCCLUSION_CULLING_DEFAULT, scale: scaleNow(), upscale, dynamic: dynamic ? drs.state() : null }),
+    diagnostics: () => ({ ambientOcclusion: ao, renderScale, dynamicResolution: dynamic, sharpPixels: sharp, occlusionCulling: resolved().occlusionCulling ?? OCCLUSION_CULLING_DEFAULT, scale: scaleNow(), upscale, dynamic: dynamic ? drs.state() : null }),
   };
 }

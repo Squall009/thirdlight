@@ -2,12 +2,15 @@
  * The adapter's renderer: created lazily on the first frame through the one
  * renderer factory (WebGPURenderer on WebGPU or WebGL 2), set up again when a
  * new one becomes ready (a lost device), the canvas' WebGL context lifecycle,
- * and what the diagnostics report about the choice.
+ * the size of its drawing buffer, and what the diagnostics report about the
+ * choice.
  *
  * Kept apart from the adapter so the renderer's lifetime is owned in one place.
  */
+import * as THREE from 'three/webgpu';
+
 import { setDecalDepthMode } from './mesh-decals';
-import { renderPixelRatio } from './environment';
+import { renderPixelRatio, sharpFit } from './environment';
 import { adapterError, type AdapterError } from './errors';
 import { GpuErrorLog } from './gpu-errors';
 import { createRenderer, DEFAULT_RENDERER_PREFERENCE, type AnyRenderer, type RendererHandle, type RendererInfo } from './renderer-factory';
@@ -25,12 +28,18 @@ export interface CanvasLike {
   width?: number;
   height?: number;
   setAttribute?: (name: string, value: string) => void;
+  getBoundingClientRect?: () => { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
+  readonly style?: { imageRendering: string };
 }
 
 /** What a (re)created renderer sets up in the rest of the adapter. */
 export interface AdapterRendererHost {
   /** The quality level's pixel-ratio cap. */
   pixelRatioCap(): number;
+  /** Whether frames are drawn with sharp pixels (render-control.ts). */
+  sharpPixels(): boolean;
+  /** The drawing buffer has another size on a canvas of the same one: what is made to its size follows. */
+  resized(): void;
   /** Before set-up: what held the previous renderer (the environment renderer) goes. */
   dropRendererState(): void;
   /** After set-up: the parts that draw with it follow (effects, lights, the precompile). */
@@ -55,6 +64,9 @@ export class AdapterRenderer {
   readonly gpuErrors: GpuErrorLog;
   /** Releases of the WebGL context listeners this adapter owns. */
   private readonly releases: Array<() => void> = [];
+  private readonly size = new THREE.Vector2();
+  /** The canvas' own `image-rendering` while sharp pixels have theirs on it (null: they have not). */
+  private rendering: string | null = null;
 
   constructor(
     readonly canvas: CanvasLike | null,
@@ -88,6 +100,62 @@ export class AdapterRenderer {
     const w = Math.max(1, Math.floor(c?.clientWidth ?? c?.width ?? 0));
     const h = Math.max(1, Math.floor(c?.clientHeight ?? c?.height ?? 0));
     return [w, h];
+  }
+
+  /**
+   * The canvas' size, with the drawing buffer made to fit it. Only a change makes it again: the environment renderer
+   * makes its whole post stack to its size.
+   */
+  fit(renderer: AnyRenderer): [number, number] {
+    const [w, h] = this.canvasSize();
+    if (this.host.sharpPixels()) {
+      this.fitSharp(renderer);
+      return [w, h];
+    }
+    if (this.rendering !== null) {
+      this.letSharpGo();
+      this.pixelRatio = renderPixelRatio(globalThis.window?.devicePixelRatio, this.host.pixelRatioCap());
+      renderer.setPixelRatio(this.pixelRatio);
+      this.host.resized();
+    }
+    const current = renderer.getSize(this.size);
+    if (current.x !== w || current.y !== h || this.canvas?.width !== Math.floor(w * renderer.getPixelRatio())) renderer.setSize(w, h, false);
+    return [w, h];
+  }
+
+  /**
+   * The drawing buffer for sharp pixels (`sharpFit`), which the browser enlarges in whole steps, without smoothing. The
+   * display's scale is asked every time: a window moved to another screen, or zoomed, has another.
+   */
+  private fitSharp(renderer: AnyRenderer): void {
+    const { canvas } = this;
+    if (this.rendering === null) {
+      this.rendering = canvas?.style?.imageRendering ?? '';
+      if (canvas?.style !== undefined) canvas.style.imageRendering = 'pixelated';
+    }
+    const dpr = globalThis.window?.devicePixelRatio ?? 1;
+    const [w, h] = this.displayPixels(dpr);
+    const fit = sharpFit(w, h, dpr, this.host.pixelRatioCap());
+    this.pixelRatio = fit.ratio;
+    if (canvas?.width === fit.width && canvas.height === fit.height && renderer.getPixelRatio() === fit.ratio) return;
+    // three takes a size in CSS pixels and rounds it down once it is multiplied: half a pixel more comes out as asked.
+    renderer.setDrawingBufferSize((fit.width + 0.5) / fit.ratio, (fit.height + 0.5) / fit.ratio, fit.ratio);
+    this.host.resized();
+  }
+
+  /** The display's own pixels under the canvas: a browser moves a box's edges to the nearest ones. */
+  private displayPixels(dpr: number): [number, number] {
+    const box = this.canvas?.getBoundingClientRect?.();
+    if (box === undefined) {
+      const [w, h] = this.canvasSize();
+      return [Math.round(w * dpr), Math.round(h * dpr)];
+    }
+    return [Math.max(1, Math.round(box.right * dpr) - Math.round(box.left * dpr)), Math.max(1, Math.round(box.bottom * dpr) - Math.round(box.top * dpr))];
+  }
+
+  private letSharpGo(): void {
+    if (this.rendering !== null && this.canvas?.style !== undefined) this.canvas.style.imageRendering = this.rendering;
+    this.rendering = null;
   }
 
   /** The canvas says something about the frame (an export has no other in-page diagnostics surface). */
@@ -157,8 +225,9 @@ export class AdapterRenderer {
     setDecalDepthMode(depthMode);
   }
 
-  /** The quality level's pixel-ratio cap changed. */
+  /** The quality level's pixel-ratio cap changed (a sharp picture takes it with its next fit). */
   setPixelRatioCap(cap: number): void {
+    if (this.rendering !== null) return;
     this.pixelRatio = renderPixelRatio(globalThis.window?.devicePixelRatio, cap);
     this.handle?.current()?.setPixelRatio(this.pixelRatio);
   }
@@ -184,6 +253,7 @@ export class AdapterRenderer {
     }
     this.releases.length = 0;
     this.contextLost = false;
+    this.letSharpGo();
   }
 
   disposeRenderer(): void {

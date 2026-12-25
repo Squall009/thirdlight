@@ -137,7 +137,8 @@ A **content record in a file of its own** that names texture assets, like a dres
   render scale, no temporal upscaling, no dynamic resolution. Quality levels then trade shadows, lighting and effects,
   not sharpness. It is one name for settings that exist, plus the two things they leave out (§2):
   - *The display's own pixels*: one drawn pixel covers a whole number of them, enlarged without smoothing, so a
-    display scaled to 125 or 150 % is sharp too.
+    display scaled to 125 or 150 % is sharp too. At most twice the pixels the level draws, or 1920 × 1200 where that is
+    more: beyond it the next whole number is taken, so a 4K display at 150 % is drawn at 1920 × 1080.
   - *The 3D world's edges*: smoothed by the existing SMAA stage with the sprites' pixels left as they are (§10, 6);
     a look without any post effect keeps its multisampling.
 - Without the setting a sprite is as soft as the world around it, and still shows no torn edge and no old frame (R4).
@@ -253,6 +254,16 @@ under `phase-65/`). Figures are flat boxes with a checked pattern.
 | 1, 50, 200 sprites | The same 8 draws, 32 programs and 23 textures at low (6, 21 and 18 at high) |
 | Before a camera's target | Only the part in front of the target thins out, as with any object |
 
+**What 65.5 found** (2026-12-25, the same room and way, sharp pixels on):
+
+| Question | Answer |
+|---|---|
+| Even texels at every level | Yes: 4 % of the pixels mixed at 1280 × 720 at low, medium and high alike, one soft pixel at a texel's edge at most; walking and camera-following figures whole |
+| Displays | Full HD at 100, 125 and 150 %: drawn at 1920 × 1080, 6 to 9 % mixed (more pixels a texel, more soft edges beside figures that are smaller); without the setting 20 % at 150 %. 4K at 100 and 150 %: enlarged by whole numbers, no mixed pixel |
+| Edges of the 3D world | Multisampled without a post effect; with one SMAA smooths them and leaves every sprite's texel as drawn. A face thinner than a pixel still shows as dashes under a post effect, as wherever only one sample is drawn |
+| A project without the setting | Draws as before: the same program and the same passes, but for the mark in the alpha of sprites' pixels |
+| Found on the way | At high a dark line on the ground at a figure's feet: contact shadows marched the face that is turned to the view. Sprites throw none now (D1954) |
+
 The first trial (2026-12-24, 3 pixels a texel) counted more, as smaller texels have more edge: 41–53 % mixed standing,
 56–66 % walking as an ordinary object, 46–64 % walking with no motion reported, 37 % on the display at 150 %.
 
@@ -353,7 +364,8 @@ Two fresh agents that had not seen the plan's preferences read the code; questio
 | 65.7 | done 2026-12-25: states that play a sprite's animations, their graph, Create from a sheet, the animator and timeline tabs, the timeline's sprite track, Problems for the names they use, and project saves that keep every animator's state, a model's too |
 | 65.3 | done 2026-12-25: sprites drawn in Play, exports and the Scene view, together through the automatic batches from the first one on; whole texels and no old frame under the temporal upscale; sharper texel edges at low and medium; picking, outline and see-through. Built on the late-frames branch (pull request 7) |
 | 65.4 | done 2026-12-25: whole shadows from the sun and from lamps, thrown and received on a card turned to each light; no bands; light wrap; kept maps drawn again only for another outline; block worlds and WebGL 2 as well. Pictures `shadows` and `lamp` of `sprite-room` |
-| 65a: 65.5, 65.15 | in work: 65.5 next |
+| 65.5 | done 2026-12-25: `sharp_pixels` in Project Settings, a level's settings and the player's; every level at full scale with nothing smoothed over time, whole display pixels, SMAA that leaves sprites alone; the Scene view too. Pictures `sharp-*` of `sprite-room`. Its frame rate stays unverified on target hardware |
+| 65a: 65.15 | in work |
 | 65b: 65.6, 65.14, 65.13 | not started |
 
 **three.js (checked 2026-12-25).** 0.188.0 came out on 2026-12-21; the engine pins 0.187.0. Assessed against
@@ -403,3 +415,9 @@ the first of two and wraps `setViewOffset`. Nothing in this phase needs 0.188.0.
   that a flag in the wind does not redraw what never moves. Contact shadows are left out for sprites: they are marched
   from where a pixel is drawn. Light wrap stays at 0.5. With everything on (a block world, motion, both sides) a sprite's
   program handed a pixel one value more than every device takes, and would not have been drawn: packed, two are spare now.
+- **2026-12-25, building 65.5**: the setting lies over the render scale and dynamic resolution of the project, the level
+  and the player; only a page's own switches lie over it. A player may turn it on or off where a game gives them the
+  choice, and `?sharpPixels=` compares the two, as with the other render settings. A larger display is not drawn at every
+  pixel it has: at most twice the level's pixels, else the next whole number, so that a 4K display costs no more than a
+  full HD one at 100 %. Sprites write 2 in the scene colour's alpha, as §10's fifth answer has it: SMAA reads it now, focus
+  later. SMAA whatever anti-aliasing the look names: FXAA also softens the detail inside a surface.

@@ -130,7 +130,6 @@ export class AdapterFrame {
   private readonly shownLooks = new Map<string, { look: LookLike; meshes: number }>();
   private readonly viewPos: number[] = [0, 0, 0];
   private readonly viewRot: number[] = [0, 0, 0, 1];
-  private readonly tmpSize = new THREE.Vector2();
   private readonly passSize = new THREE.Vector2();
   /** The view's far plane: the lens's, raised to hold the near field's reach. */
   private readonly farPlane = new ViewFarPlane();
@@ -523,11 +522,7 @@ export class AdapterFrame {
     p.lights.followCamera(camera);
     // The follow shadow and the size first — the shadow probe is a real frame (it compiles the scene's
     // pipelines), drawn as the game will draw it.
-    const [w, h] = p.renderer.canvasSize();
-    // Resize only on a change: setSize rewrites the canvas' drawing buffer,
-    // and the environment renderer rebuilds its whole post stack on resize.
-    const current = renderer.getSize(this.tmpSize);
-    if (current.x !== w || current.y !== h || p.renderer.canvas?.width !== Math.floor(w * renderer.getPixelRatio())) renderer.setSize(w, h, false);
+    const [w, h] = p.renderer.fit(renderer);
     camera.aspect = w / h;
     // A voxel world's near field is drawn to its cover's reach whatever the lens's far plane: the far field's depth is
     // the camera's own only up to its split (far-depth.ts), and a near surface past the split loses to the far hits behind it.

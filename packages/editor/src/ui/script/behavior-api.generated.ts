@@ -4459,6 +4459,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Whether the render scale drops while the GPU runs over budget (0 off, 1 on; absent: off)."
     },
     {
+      "name": "sharp_pixels",
+      "kind": "property",
+      "detail": "number | undefined",
+      "optional": true,
+      "doc": "Whether every quality level draws the display's own pixels, none smoothed over time or enlarged softly (0 off, 1 on; absent: off)."
+    },
+    {
       "name": "occlusion_culling",
       "kind": "property",
       "detail": "number | undefined",

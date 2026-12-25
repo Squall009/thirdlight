@@ -73,6 +73,7 @@ import { buildReflections, type ReflectionsStage } from './post-reflections-pass
 import { collectingDraws } from './node-builds';
 import type { ScenePasses } from './occlusion-passes';
 import { drawInPart, drawsInPart, type PicturePart, pictureOf, PictureRooms, type ScenePicture, type TargetRoom } from './picture-part';
+import { keepSprites } from './sprite-mark';
 import { atScale, buildUpscale, scaledTexture, type ScaledTexture, type UpscaleFilter, type UpscaleStage } from './post-upscale';
 import { installMotionVectors, MOTION_TARGET } from './motion-vectors';
 import { sceneOutputs, type SceneOutputsLayout } from './scene-outputs';
@@ -245,8 +246,10 @@ export interface PostPlan {
    * measurement's reading of what the target costs; a still camera's picture is the same). Absent: drawn.
    */
   motionTarget?: boolean;
-  /** With `taau`: the scene draws sprites (`TaauInputs.pictures`). */
+  /** The game draws sprites: what the temporal upscale does beside them (`TaauInputs.pictures`), what `sharp` leaves alone, what throws no contact shadow. */
   pictures?: boolean;
+  /** Sharp pixels: SMAA smooths the 3D world and leaves the sprites as they were drawn (absent: everything). */
+  sharp?: boolean;
   /**
    * The scene's background (a colour or an sRGB sky image) is shown as a
    * display colour, not tone mapped — what the WebGL renderer does when it
@@ -447,7 +450,7 @@ function screenStages(renderer: WebGPURenderer, scene: THREE.Scene, camera: THRE
   const { aoLight, contactLight, reflectionsLight } = lights;
   const stages: (AmbientOcclusionStage | ContactShadowsStage | ReflectionsStage)[] = [];
   // The contact shadows first: the occlusion's history draws them when it carries them.
-  const contact = contactLight !== null ? buildContactShadows(renderer, scenePass, scene, contactLight, rooms) : null;
+  const contact = contactLight !== null ? buildContactShadows(renderer, scenePass, scene, contactLight, rooms, plan.pictures === true) : null;
   const occlusion = aoLight !== null && plan.ao !== null ? buildAmbientOcclusion(renderer, plan.ao.kind, scenePass, camera, aoLight, plan.ao, contact?.carried ?? null, rooms) : null;
   if (occlusion !== null) {
     stages.push(occlusion);
@@ -726,9 +729,11 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     color = plan.pictures === true ? vec4(taau.output.rgb, 1) : taau.output;
     passes.push('taau');
   } else if (plan.aa === 'smaa') {
-    const n: N = upscaling ? atScale(smaa(atRenderScale(color)), () => scale) : smaa(asTexture(color));
+    const jagged: N = upscaling ? atRenderScale(color) : asTexture(color);
+    const n: N = upscaling ? atScale(smaa(jagged), () => scale) : smaa(jagged);
     disposables.push(n);
-    color = upscaling ? n.getTextureNode() : n;
+    if (upscaling) color = n.getTextureNode();
+    else color = plan.sharp === true && plan.pictures === true ? keepSprites(sceneColor, jagged, n) : n;
     passes.push('smaa');
   } else if (plan.aa === 'fxaa') {
     const n: N = fxaa(upscaling ? atRenderScale(color) : asTexture(color));

@@ -7,9 +7,9 @@ describe('render settings', () => {
   it('reads the project settings, with defaults for what is absent or out of range', () => {
     expect(renderSettingsOf(undefined)).toEqual(RENDER_SETTINGS_DEFAULT);
     // Unset: GTAO, the kind every project drew before the setting existed (new projects write SSAO).
-    expect(renderSettingsOf({})).toEqual({ ambientOcclusion: 'gtao', renderScale: 1, dynamicResolution: false, occlusionCulling: 'auto' });
+    expect(renderSettingsOf({})).toEqual({ ambientOcclusion: 'gtao', renderScale: 1, dynamicResolution: false, sharpPixels: false, occlusionCulling: 'auto' });
     expect(renderSettingsOf(NEW_PROJECT_SETTINGS)).toMatchObject({ ambientOcclusion: 'ssao' });
-    expect(renderSettingsOf({ ambient_occlusion: 2, render_scale: 0.75, dynamic_resolution: 1 })).toEqual({ ambientOcclusion: 'gtao', renderScale: 0.75, dynamicResolution: true, occlusionCulling: 'auto' });
+    expect(renderSettingsOf({ ambient_occlusion: 2, render_scale: 0.75, dynamic_resolution: 1, sharp_pixels: 1 })).toEqual({ ambientOcclusion: 'gtao', renderScale: 0.75, dynamicResolution: true, sharpPixels: true, occlusionCulling: 'auto' });
     expect(renderSettingsOf({ ambient_occlusion: 0, render_scale: 0.2 })).toMatchObject({ ambientOcclusion: 'off', renderScale: 0.5 });
     expect(renderSettingsOf({ ambient_occlusion: 7, render_scale: 'x' })).toMatchObject({ ambientOcclusion: 'gtao', renderScale: 1 });
   });
@@ -30,7 +30,8 @@ describe('render settings', () => {
   });
 
   it('as a page applies them: the scale and dynamic resolution only where the project names them (the quality level\'s defaults otherwise)', () => {
-    expect(ownRenderSettingsOf({})).toEqual({ ambientOcclusion: RENDER_SETTINGS_DEFAULT.ambientOcclusion, occlusionCulling: RENDER_SETTINGS_DEFAULT.occlusionCulling });
+    expect(ownRenderSettingsOf({})).toEqual({ ambientOcclusion: RENDER_SETTINGS_DEFAULT.ambientOcclusion, sharpPixels: false, occlusionCulling: RENDER_SETTINGS_DEFAULT.occlusionCulling });
+    expect(ownRenderSettingsOf({ sharp_pixels: 1 }).sharpPixels).toBe(true);
     expect(ownRenderSettingsOf({ render_scale: 0.5, dynamic_resolution: 0 })).toMatchObject({ renderScale: 0.5, dynamicResolution: false });
   });
 

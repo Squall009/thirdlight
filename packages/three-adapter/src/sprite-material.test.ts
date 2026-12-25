@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SEE_THROUGH_DEFAULTS } from '@thirdlight/project-model';
-import { mrt, output, shadow } from 'three/tsl';
-import { RenderTarget } from 'three/webgpu';
+import { mrt, output, pass, shadow, vec4 } from 'three/tsl';
+import { MeshStandardNodeMaterial, NodeMaterial, RenderTarget } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
 import { createAttributeInstancedMesh } from './attribute-instancing';
@@ -10,13 +10,15 @@ import { ClusteredLights, OWN_SHADOW_PLACE_KEY, registerClusteredLights } from '
 import { ClusterTextures } from './cluster-pack';
 import { graphBankOf } from './graph-share';
 import { motionVectorOutput } from './motion-vectors';
-import { ContactShadowsLight, withContactShadows } from './post-contact-shadows';
+import { ScreenSpaceOcclusion } from './post-ao';
+import { buildContactShadows, CONTACT_SHADOW_STEPS, ContactShadowsLight, withContactShadows } from './post-contact-shadows';
 import { registerProbeLighting } from './probe-lighting';
 import { shadowKeyOf } from './program-warmer';
 import { decalVariant, ProjectedDecals } from './projected-decals';
 import { SeeThroughView } from './see-through';
 import { isStaticCaster, STATIC_CASTER_KEY } from './shadow-casters';
 import { SpriteMaterials } from './sprite-material';
+import { SPRITE_MARK } from './sprite-mark';
 import { SPRITE_ROW_KEY, SpriteRows } from './sprite-rows';
 import { fragmentWgslOf, glslRenderer, litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { worstRenderer, worstScene } from './test-worst-scene';
@@ -121,6 +123,20 @@ describe('the programs of sprites', () => {
     }
   });
 
+  it('mark what they draw in the alpha of the scene\'s colour, alone or with its motion', () => {
+    const { together } = draws(new SpriteMaterials(new SpriteRows()).make({ color: image() }, 1));
+    const renderer = wgslRenderer();
+    const marked = new RegExp(`utput(?:\\.color)? = vec4<f32>\\( Output\\.xyz, ${SPRITE_MARK}\\.0 \\);`);
+    expect(fragmentWgslOf(renderer, litScene(), together)).toMatch(marked);
+    const target = new RenderTarget(1, 1, { count: 2 });
+    ['output', 'velocity'].forEach((name, i) => void (target.textures[i]!.name = name));
+    renderer.setRenderTarget(target);
+    renderer.setMRT(mrt({ output, velocity: motionVectorOutput() } as never));
+    expect(fragmentWgslOf(renderer, litScene(), together)).toMatch(marked);
+    // Anything else opaque writes 1.
+    expect(fragmentWgslOf(renderer, litScene(), new THREE.Mesh(new THREE.PlaneGeometry(), new MeshStandardNodeMaterial()))).not.toMatch(marked);
+  });
+
   it('are taken off the ground of a block world straight up, whichever way they are turned, unless they stand still', () => {
     const renderer = worstRenderer();
     const { together } = draws(new SpriteMaterials(new SpriteRows()).make({ color: image() }, 1));
@@ -147,6 +163,22 @@ describe('the programs of sprites', () => {
     const box = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
     const { alone } = draws(new SpriteMaterials(new SpriteRows()).make({ color: image() }, 1));
     expect([units(box, true) - units(box, false), units(alone, true) - units(alone, false)]).toEqual([1, 0]);
+  });
+
+  it('throw none either: a march that comes behind one, in a game that has them, reads whose the depth is', () => {
+    const camera = new THREE.PerspectiveCamera();
+    const program = (sprites: boolean): string => {
+      const scene = new THREE.Scene();
+      const stage = buildContactShadows(wgslRenderer() as never, pass(scene, camera) as never, scene, new ContactShadowsLight(new ScreenSpaceOcclusion()), null, sprites);
+      const material = new NodeMaterial();
+      material.fragmentNode = vec4(stage.carried, 0, 0, 1) as never;
+      return fragmentWgslOf(wgslRenderer(), new THREE.Scene(), new THREE.Mesh(new THREE.PlaneGeometry(), material));
+    };
+    const textures = (wgsl: string): number => (wgsl.match(/\bvar\s+\w+\s*:\s*texture_/g) ?? []).length;
+    const [without, withThem] = [program(false), program(true)];
+    expect([textures(without), textures(withThem)]).toEqual([1, 2]);
+    // Read only where the depth there would throw one, each step on its own.
+    expect(withThem.match(/\) \{\s*(nodeVar\d+) = textureSampleLevel\([^\n]*\s*if \( \( \1\.w > 1\.015625 \) \)/g)).toHaveLength(CONTACT_SHADOW_STEPS);
   });
 
   it('throw their shadows with one program, whatever sheet they are cut from', () => {

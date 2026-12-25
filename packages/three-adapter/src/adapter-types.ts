@@ -198,10 +198,11 @@ export interface SceneAdapterOptions {
   /** The project's LOD bias and hysteresis (`lod_bias`, `lod_hysteresis`; absent: the defaults). */
   lod?: { readonly bias?: number; readonly hysteresis?: number };
   /**
-   * The render settings: ambient occlusion kind, render scale and dynamic
-   * resolution (the project's `ambient_occlusion`, `render_scale`,
-   * `dynamic_resolution`; absent: SSAO, scale 1, off) and their page
-   * diagnostics (`render-control.ts`). The editor's Scene view gives only the AO kind.
+   * The render settings: ambient occlusion kind, render scale, dynamic
+   * resolution and sharp pixels (the project's `ambient_occlusion`,
+   * `render_scale`, `dynamic_resolution`, `sharp_pixels`; absent: SSAO, scale
+   * 1, off, off) and their page diagnostics (`render-control.ts`). The
+   * editor's Scene view gives no scale: it draws at full resolution.
    */
   render?: RenderControlOptions;
   /** A quality level pinned over a player's choice and the project's (the page's `?quality=`, a diagnostic comparison; absent: none). */
@@ -558,7 +559,7 @@ export interface SceneAdapter {
   setQuality?(level: QualityLevel | null): boolean;
   /** The project's LOD bias and hysteresis (`lod_bias`, `lod_hysteresis`); unset parts keep their value. */
   setLodTuning?(tuning: { readonly bias?: number; readonly hysteresis?: number }): void;
-  /** Render settings (AO kind, render scale, dynamic resolution: a player's or the project's); unset parts keep their value. */
+  /** Render settings (AO kind, render scale, dynamic resolution, sharp pixels: a player's or the project's); unset parts keep their value. */
   setRenderSettings?(settings: RenderSettingsLike, layer?: 'project' | 'player'): void;
   /** The quality level drawn (the page's, else the chosen one, else the project's, else the device's; the highest without any). */
   qualityLevel?(): QualityLevel;

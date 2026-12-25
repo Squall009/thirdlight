@@ -211,8 +211,43 @@ export const MAX_RENDER_PIXEL_RATIO = 1;
 
 /** The pixel ratio a game view renders at on a display with `devicePixelRatio` (`cap`: the quality level's). */
 export function renderPixelRatio(devicePixelRatio: number | undefined, cap: number = MAX_RENDER_PIXEL_RATIO): number {
-  const dpr = typeof devicePixelRatio === 'number' && devicePixelRatio > 0 ? devicePixelRatio : 1;
-  return Math.min(dpr, cap);
+  return Math.min(knownPixelRatio(devicePixelRatio), cap);
+}
+
+const knownPixelRatio = (devicePixelRatio: number | undefined): number => (typeof devicePixelRatio === 'number' && devicePixelRatio > 0 ? devicePixelRatio : 1);
+
+/**
+ * The picture that is drawn at the display's own pixels whatever the display is scaled to: a full HD screen's, 1920 ×
+ * 1200 with the taller kind. A laptop's panel comes scaled to 125 or 150 % and shows as many pixels as at 100 %.
+ */
+const FULL_SCREEN_PIXELS = 1920 * 1200;
+/** How many times the pixels its quality level allows a sharp picture may have, past a full HD screen's. */
+const SHARP_PIXELS_MOST = 2;
+
+/** How a sharp picture lies on the display. */
+export interface SharpFit {
+  /** The display's pixels one drawn pixel covers, each way: a whole number, as part of one is drawn soft or uneven. */
+  readonly step: number;
+  /** The drawing buffer. */
+  readonly width: number;
+  readonly height: number;
+  /** Drawn pixels a CSS pixel. */
+  readonly ratio: number;
+}
+
+/**
+ * The size a sharp picture is drawn at on a canvas that covers `width` × `height` of the display's own pixels.
+ *
+ * As fine as whole steps allow, but not much finer than the quality level draws (`cap`, its drawn pixels a CSS pixel):
+ * that a scaled display has more is no reason to draw them all. On a 4K screen scaled to 150 % that means one for each
+ * 2 × 2 of the display's; on a full HD one, one for each.
+ */
+export function sharpFit(width: number, height: number, devicePixelRatio: number | undefined, cap: number = MAX_RENDER_PIXEL_RATIO): SharpFit {
+  const dpr = knownPixelRatio(devicePixelRatio);
+  const allowed = Math.max(FULL_SCREEN_PIXELS, SHARP_PIXELS_MOST * width * height * (cap / dpr) ** 2);
+  let step = Math.max(1, Math.floor(dpr / cap));
+  if ((width * height) / step ** 2 > allowed) step += 1;
+  return { step, width: Math.max(1, Math.round(width / step)), height: Math.max(1, Math.round(height / step)), ratio: dpr / step };
 }
 
 /**
@@ -235,8 +270,13 @@ export interface RenderOptions {
    * editor's Scene view, previews) draws the look's own FXAA or SMAA in its place.
    */
   readonly temporal: boolean;
+  /**
+   * Sharp pixels (the project's `sharp_pixels`): nothing smooths the picture over time or moves a texel. The 3D
+   * world's edges are multisampled where the frame keeps its samples, else smoothed by SMAA round what sprites drew.
+   */
+  readonly sharp: boolean;
 }
-export const RENDER_OPTIONS_DEFAULT: RenderOptions = Object.freeze({ ao: AMBIENT_OCCLUSION_DEFAULT, scale: 1, dynamic: false, upscale: 'fsr1', temporal: false });
+export const RENDER_OPTIONS_DEFAULT: RenderOptions = Object.freeze({ ao: AMBIENT_OCCLUSION_DEFAULT, scale: 1, dynamic: false, upscale: 'fsr1', temporal: false, sharp: false });
 
 export interface EnvironmentRendererOptions {
   loadTexture: (assetId: string) => Promise<THREE.Texture | null>;

@@ -8,13 +8,14 @@
  */
 import { useEffect, useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { DescriptorRegistry } from '@thirdlight/project-model';
-import { lodTuningOf, renderSettingsOf } from '@thirdlight/project-model/limits';
+import { lodTuningOf } from '@thirdlight/project-model/limits';
 import { pageSearch, resolveRendererPreference } from '@thirdlight/three-adapter';
 import { seeThroughSettingsOfProject, viewLensOf, type SeeThroughSettings } from '@thirdlight/runtime';
 import type { ProjectedEntity } from '../../session/projection';
 import type { GizmoMode } from '../../viewport/viewport';
 import { iconTableOf } from '../../viewport/icons';
 import { setEditorRendererChoice } from '../../viewport/renderer-choice';
+import { sceneViewRenderSettingsOf } from '../../viewport/viewport-look';
 import type { useInstanceBrush } from '../instances/InstanceBrush';
 import type { ClientRef, ViewportRef } from './commands';
 import { sceneViewEntities } from './useSceneViewSync';
@@ -49,17 +50,15 @@ export function useSceneViewFollow(deps: SceneViewFollowDeps) {
     viewportRef.current?.setLodTuning(lodTuningOf({ lod_bias: lodBiasSetting, lod_hysteresis: lodHysteresisSetting }));
   }, [viewportRef, lodBiasSetting, lodHysteresisSetting]);
 
-  // The project's ambient occlusion kind: the Scene view draws a look's AO as Play does (render scale and dynamic
-  // resolution are Play's and the export's: the Scene view stays at full resolution).
+  // The project's ambient occlusion kind, sharp pixels and occlusion culling: the Scene view draws and culls as Play
+  // does (the View menu can turn the culling off there). Render scale and dynamic resolution are Play's and the
+  // export's: the Scene view stays at full resolution.
   const aoSetting = settings?.['ambient_occlusion'];
-  useEffect(() => {
-    viewportRef.current?.setAmbientOcclusion(renderSettingsOf({ ambient_occlusion: aoSetting }).ambientOcclusion);
-  }, [viewportRef, aoSetting]);
-  // The project's occlusion culling: the Scene view culls as Play does (the View menu can turn it off there).
+  const sharpSetting = settings?.['sharp_pixels'];
   const occlusionSetting = settings?.['occlusion_culling'];
   useEffect(() => {
-    viewportRef.current?.setOcclusionCulling(renderSettingsOf({ occlusion_culling: occlusionSetting }).occlusionCulling);
-  }, [viewportRef, occlusionSetting]);
+    viewportRef.current?.setRenderSettings(sceneViewRenderSettingsOf({ ambient_occlusion: aoSetting, sharp_pixels: sharpSetting, occlusion_culling: occlusionSetting }));
+  }, [viewportRef, aoSetting, sharpSetting, occlusionSetting]);
 
   // The See-through preview draws with the project's see-through settings (the preview's own on/off over theirs).
   const seeThroughSettings = JSON.stringify(seeThroughSettingsOfProject(settings));

@@ -29,6 +29,7 @@ import { carryGraphOnClone, drawThroughBank, GraphBank, textureShape } from './g
 import { clipLast, clipMotion, clipNow, lastCameraRight, lastCameraUp, needsPreviousPlace, OWN_FRESHNESS_KEY, OWN_MOTION_KEY, OWN_PREVIOUS_POSITION_KEY, shownPixel } from './motion-vectors';
 import { STEADY_SHAPE_KEY } from './shadow-casters';
 import { placeForSun, placeOnCard, SpriteNodeMaterial, towardLight, turnedTo, type CardAxes } from './sprite-light';
+import { markedOutput } from './sprite-mark';
 import { FACING, SPRITE_ROW_KEY, type SpriteRows } from './sprite-rows';
 import { declareVertexReach } from './vertex-reach';
 import { maxScaleOf } from './view-cull';
@@ -306,6 +307,7 @@ export class SpriteMaterials {
         m.receivedShadowPositionNode = this.underSun;
         m.colorNode = colour;
         m.emissiveNode = glow;
+        m.outputNode = markedOutput;
         m.wrapNode = this.wrap;
         if (normal !== null) m.normalNode = normal;
         if (page.packed !== undefined) {

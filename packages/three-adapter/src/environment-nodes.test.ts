@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { WebGPURenderer } from 'three/webgpu';
 
+import type { EnvironmentLike } from './environment';
 import type { FogVolumeBox, PostNumbers, PostPlan } from './environment-nodes';
 import { VoxelIndoorLight } from './voxel-indoor-light';
 
@@ -216,6 +217,66 @@ describe('environment renderer on WebGPURenderer', () => {
     env2.render(camera);
     expect(built.at(-1)!.plan).toMatchObject({ aa: 'none', upscale: { filter: 'fsr1', scale: 0.6 } });
     env2.dispose();
+  });
+
+  it.each(['low', 'medium', 'high'])('sharp pixels at %s: nothing smoothed over time, the edges multisampled while the frame keeps its samples and by SMAA once an effect takes them', (quality) => {
+    const webgpu = Object.assign(nodeRenderer(), { backend: { isWebGPUBackend: true } });
+    const env = createEnvironmentRenderer(webgpu, new THREE.Scene(), { loadTexture: async () => null, pictures: true });
+    const camera = new THREE.PerspectiveCamera();
+    env.setRender({ temporal: true, scale: 1, sharp: true });
+    const passes = (look: EnvironmentLike['post']): readonly string[] => {
+      env.set({ quality, post: look });
+      env.render(camera);
+      return env.diagnostics().passes;
+    };
+    // No effect: straight to the canvas, with its samples.
+    expect(passes({})).toEqual([]);
+    expect(webgpu.render).toHaveBeenCalledTimes(1);
+    for (const effect of [{ grading: { contrast: 0.05 } }, { antialias: 'taau', grading: { contrast: 0.05 } }, { antialias: 'fxaa', vignette: { enabled: true } }] as const) {
+      expect(passes(effect)).toEqual(['render', 'output', 'grading', 'smaa']);
+      expect(built.at(-1)!.plan).toMatchObject({ aa: 'smaa', sharp: true, pictures: true, samples: 0, upscale: null });
+    }
+    // Turned off and on again in front of the same look, whose own SMAA is over the sprites too.
+    const own = { antialias: 'smaa', grading: { contrast: 0.05 } } as const;
+    env.setRender({ temporal: false, sharp: false });
+    expect(passes(own)).toEqual(['render', 'output', 'grading', 'smaa']);
+    expect(built.at(-1)!.plan.sharp).toBe(false);
+    env.setRender({ sharp: true });
+    passes(own);
+    expect(built.at(-1)!.plan.sharp).toBe(true);
+    // Depth of field and bloom where the level draws them.
+    const blurred = passes({ dof: { enabled: true, focus: 4 } });
+    expect(blurred).toEqual(quality === 'high' ? ['render', 'dof', 'output', 'smaa'] : []);
+    env.dispose();
+  });
+
+  it('sharp pixels take from a look with anti-aliasing alone no more than that: what a level draws beside it stays', () => {
+    const webgpu = Object.assign(nodeRenderer(), { backend: { isWebGPUBackend: true } });
+    const env = createEnvironmentRenderer(webgpu, new THREE.Scene(), { loadTexture: async () => null });
+    const camera = new THREE.PerspectiveCamera();
+    const drawn = (quality: string, sharp: boolean): PostPlan | null => {
+      env.setRender({ temporal: true, sharp });
+      env.set({ quality, post: { toneMapping: 'aces', antialias: 'smaa' }, sky: { mode: 'color', color: '#336699' } });
+      const before = built.length;
+      env.render(camera);
+      return built.length > before ? built.at(-1)!.plan : null;
+    };
+    const plain = drawn('high', false)!;
+    expect(plain.aa).toBe('taau');
+    // High's contact shadows and reflections come with the look, and read a depth without samples.
+    expect(drawn('high', true)).toMatchObject({ aa: 'smaa', contactShadows: plain.contactShadows, reflections: plain.reflections, samples: 0, displayBackground: null });
+    expect([plain.contactShadows, plain.reflections !== null]).toEqual([true, true]);
+    // Low has neither: straight to the canvas, the sky under the tone curve as the look had it.
+    expect(drawn('low', true)).toBeNull();
+    expect(env.diagnostics().post).toBe(false);
+    // A level without MSAA smooths the edges of a look that asks for it, and leaves one that does not.
+    env.set({ quality: 'bare', qualityLevels: [{ id: 'bare', msaa: 0 }], post: { antialias: 'fxaa' } });
+    env.render(camera);
+    expect(built.at(-1)!.plan).toMatchObject({ aa: 'smaa', samples: 0 });
+    env.set({ quality: 'bare', qualityLevels: [{ id: 'bare', msaa: 0 }], post: {} });
+    env.render(camera);
+    expect(built.at(-1)!.plan).toMatchObject({ aa: 'none', samples: 0 });
+    env.dispose();
   });
 
   it('render settings: the AO kind and a render scale rebuild the stack; under dynamic resolution a scale change only moves it', () => {

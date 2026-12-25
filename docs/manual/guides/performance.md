@@ -94,7 +94,9 @@ old and new in turn, because two runs of one build differ too.
   the sun's shadow map, the shadow atlas lamps share, ambient occlusion);
   **dynamic resolution**
   (`dynamic_resolution` 1) lowers the render scale by itself while frames
-  run long. See [lighting](lighting.md).
+  run long. See [lighting](lighting.md). [Sharp pixels](../features/debugging.md#ambient-occlusion-render-scale-and-dynamic-resolution)
+  (`sharp_pixels` 1, for sprites and pixel art) turn both off: every level
+  then draws every pixel.
 - **Memory budgets**: textures (at least 512 MiB, scaled with the machine's
   memory; `texture_budget_mb` caps it), voxel material textures (scaled the
   same way) and each voxel world's own. See

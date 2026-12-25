@@ -53,7 +53,7 @@ import {
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import type { DecalComponent, InstanceBrush, InstanceStroke } from '@thirdlight/project-model';
 import * as THREE from 'three';
-import type { OcclusionCulling, EnvironmentBlendView } from '@thirdlight/runtime';
+import type { EnvironmentBlendView } from '@thirdlight/runtime';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { ProjectedEntity } from '../session/projection';
 import { effectiveFlagsOf, type EffectiveEntityFlags } from '../session/hierarchy';
@@ -78,7 +78,7 @@ import { EntityOverlays } from './entity-overlays';
 import type { SceneViewAssets } from './scene-assets';
 import { ViewPreviews } from './view-previews';
 import type { FrameInsets } from './frame-view';
-import { ViewportLook } from './viewport-look';
+import { ViewportLook, type SceneViewRenderSettings } from './viewport-look';
 import { CameraOverlay, type TimelinePreview } from './camera-overlay';
 import { SceneQueries } from './scene-queries';
 import { ViewFraming } from './view-framing';
@@ -427,7 +427,7 @@ export class Viewport {
       snapshot: { scene: { schemaVersion: 4, entities: [] }, scenes: [] } as never,
       resources: assets.resources,
       background: SCENE_BACKGROUND,
-      // The project's LOD tuning, AO kind and occlusion culling as last set.
+      // The project's LOD tuning and render settings as last set.
       ...this.look.adapterOptions(),
       // The voxel worlds answer the rooms the previews' subject stands in, as a game page's do (see-through-preview.ts).
       seeThrough: { rooms: this.voxels.views.rooms },
@@ -504,14 +504,9 @@ export class Viewport {
     this.look.setLodTuning(tuning);
   }
 
-  /** The project's ambient occlusion kind changed: a look's AO is drawn with it. */
-  setAmbientOcclusion(kind: 'off' | 'ssao' | 'gtao'): void {
-    this.look.setAmbientOcclusion(kind);
-  }
-
-  /** The project's occlusion culling setting changed: the view culls as Play does. */
-  setOcclusionCulling(mode: OcclusionCulling): void {
-    this.look.setOcclusionCulling(mode);
+  /** The project's render settings changed: a look's AO, the edges and the culling are drawn as Play draws them. */
+  setRenderSettings(settings: SceneViewRenderSettings): void {
+    this.look.setRenderSettings(settings);
   }
 
   /** A loaded instance buffer (the copies' transforms), if here. */

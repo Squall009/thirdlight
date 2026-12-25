@@ -1398,8 +1398,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
           // The page's ?renderer= flag, else the project's render_backend setting.
           // GPU timestamps for the perf harness, the stats overlay and dynamic resolution (a project's, or a player's field that may turn it on).
           renderer: { ...resolveRendererPreference({ url: pageSearch(), setting: settings.render_backend }), depthBuffer: depthBufferOf(settings), trackTimestamp: o.measureGpu === true || statsOverlayModeOf(settings) !== 'off' || renderSettings.dynamicResolution || pinnedRender.dynamicResolution === true || qualityLevels.some((l) => l.dynamicResolution === true) || manifest.saveSchema?.settings?.some((f) => f.engine === 'dynamicResolution') === true },
-          // The project's AO kind, render scale and dynamic resolution (the quality level's, then a player's settings
-          // fields apply over them), the page's ?ao=, ?renderScale=, ?dynamicResolution= (over all of them),
+          // The project's AO kind, render scale, dynamic resolution and sharp pixels (the quality level's, then a player's
+          // settings fields apply over them), the page's ?ao=, ?renderScale=, ?dynamicResolution=, ?sharpPixels= (over all of them),
           // ?upscale=bilinear and ?slowFrames= diagnostics, and the pacing both ways: the frame budget from the cap the
           // frames are paced by (a page pin included, never under the display's refresh), what the GPU needs back to it.
           render: { ...ownRenderSettingsOf(settings), pinned: pinnedRender, upscale: upscaleFilterFromUrl(pageSearch()), slowFramesMs: slowFramesFromUrl(pageSearch()), pacing: (gpu) => host.runtime?.framePacing?.(gpu) },

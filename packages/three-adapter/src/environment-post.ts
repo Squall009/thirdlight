@@ -93,6 +93,21 @@ function drawnAntialias(aa: NonNullable<PostLike['antialias']>, own: PostLike['a
   return own === 'fxaa' ? 'fxaa' : 'smaa';
 }
 
+/**
+ * The anti-aliasing with sharp pixels: never one that smooths over time or moves a texel. The 3D world's edges keep
+ * their multisampling where nothing else the frame draws needs a scene pass without samples; there SMAA smooths them,
+ * also for a look that names no anti-aliasing (its other effect took the samples from it), and leaves alone what
+ * sprites drew. `w`: what is wanted besides.
+ */
+function sharpAntialias(w: PostWanted, named: boolean, level: QualityLevelConfig): 'none' | 'smaa' {
+  // Contact shadows and reflections are drawn with a look's effects and read the depth of a pass without samples.
+  const withLook = named && (w.contact || w.reflections !== null);
+  return anyPost({ ...w, aa: 'none' }) || withLook || (named && level.msaa === 0) ? 'smaa' : 'none';
+}
+
+/** Whether a look names an anti-aliasing of its own. */
+const namesAntialias = (post: PostLike | undefined): boolean => (post?.antialias ?? 'none') !== 'none';
+
 /** The passes and effects a look at a level wants drawn. `fogMarch`: the march's tier row, null while no density window holds gas. */
 interface PostWanted {
   readonly bloom: boolean;
@@ -138,7 +153,7 @@ function lookEffects(p: PostLike | undefined, ao: boolean): LookEffects {
  * a look without anti-aliasing draws through the stack but is no look effect,
  * so it brings no contact shadows or reflections the look would not draw.
  */
-const lookPost = (w: PostWanted, post: PostLike | undefined): boolean => w.bloom || w.ssao || w.dof || w.fogVolumes || w.grading || (w.aa !== 'none' && (post?.antialias ?? 'none') !== 'none');
+const lookPost = (w: PostWanted, post: PostLike | undefined): boolean => w.bloom || w.ssao || w.dof || w.fogVolumes || w.grading || namesAntialias(post);
 
 let contactOff: boolean | null = null;
 /** `?contactShadows=0`: none at any level (a comparison of what they cost and change). */
@@ -421,7 +436,7 @@ export class EnvironmentPost {
     const p = d.post();
     const level = d.level();
     const lighting = levelLighting(level);
-    return {
+    const w: PostWanted = {
       ...lookEffects(p, render.ao !== 'off'),
       fogVolumes: this.volumes.length > 0,
       underwater: options.underwater?.() != null,
@@ -435,6 +450,7 @@ export class EnvironmentPost {
       // Not a post effect: the scene drawn into the stack's texture for the auto-exposure meter (the picture as without).
       meter: d.exposure.wanted(),
     };
+    return render.sharp ? { ...w, aa: sharpAntialias(w, namesAntialias(p), level) } : w;
   }
 
   /**
@@ -607,7 +623,7 @@ export class EnvironmentPost {
     // Neither the look's numbers nor its colour table are in the key, nor the exposure (a renderer setting) or the
     // scale: the built stack takes them as they are. Nor the level: what it changes (the wanted passes, the post,
     // MSAA) is, so a level that draws the same stack rebuilds nothing.
-    const key = JSON.stringify({ w: { ...w, meter: !needed && w.meter }, lamps: w.fogVolumes ? levelLighting(level).fog.volumeLampPoints : null, looks, tone: post?.toneMapping ?? null, stages: stages.key(), noMsaa, displayBackground, ao: w.ssao ? render.ao : null, upscale: upscaling ? render.upscale : null, twoPass: scenePasses !== null, view: scenePasses?.view()?.key ?? null });
+    const key = JSON.stringify({ w: { ...w, meter: !needed && w.meter }, sharp: render.sharp, lamps: w.fogVolumes ? levelLighting(level).fog.volumeLampPoints : null, looks, tone: post?.toneMapping ?? null, stages: stages.key(), noMsaa, displayBackground, ao: w.ssao ? render.ao : null, upscale: upscaling ? render.upscale : null, twoPass: scenePasses !== null, view: scenePasses?.view()?.key ?? null });
     return { key, w, looks, needed, noMsaa, displayBackground };
   }
 
@@ -641,6 +657,7 @@ export class EnvironmentPost {
       bloom: n.bloom,
       grading: n.grading,
       aa: w.aa,
+      sharp: render.sharp,
       motionView: taauFromUrl() === 'motion',
       pictures: options.pictures === true,
       displayBackground: need.displayBackground,

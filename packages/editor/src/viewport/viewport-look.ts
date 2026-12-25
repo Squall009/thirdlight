@@ -2,14 +2,15 @@
  * The Scene view's look: the lighting mode (the editor's key + fill rig, or
  * the scene's own lights, look and lightmaps as Play shows them), the
  * project environment and bakes, the preset-blend preview, and the project's
- * render settings (LOD tuning, ambient occlusion, occlusion culling).
- * Kept here so an adapter made again (another
- * renderer) is given them all.
+ * render settings (LOD tuning, ambient occlusion, sharp pixels, occlusion
+ * culling). Kept here so an adapter made again (another renderer) is given
+ * them all.
  *
  * Browser-only (the scene adapter).
  */
 import type { EnvironmentLike, LightingBakeLike, SceneAdapter } from '@thirdlight/three-adapter';
-import { AMBIENT_OCCLUSION_DEFAULT, type EnvironmentBlendView, type OcclusionCulling } from '@thirdlight/runtime';
+import { renderSettingsOf, type RenderSettings } from '@thirdlight/project-model/limits';
+import type { EnvironmentBlendView } from '@thirdlight/runtime';
 import type { ProjectedEntity } from '../session/projection';
 import type { SceneSource } from './scene-source';
 
@@ -23,6 +24,14 @@ export interface ViewportLookHost {
 
 export type LightingMode = 'editor' | 'game';
 
+/** The project's render settings the Scene view follows. Not its render scale or dynamic resolution: it is for editing, at full resolution. */
+export type SceneViewRenderSettings = Pick<RenderSettings, 'ambientOcclusion' | 'sharpPixels' | 'occlusionCulling'>;
+
+export function sceneViewRenderSettingsOf(settings: unknown): SceneViewRenderSettings {
+  const { ambientOcclusion, sharpPixels, occlusionCulling } = renderSettingsOf(settings);
+  return { ambientOcclusion, sharpPixels, occlusionCulling };
+}
+
 /** What the editor rig still draws with of the project environment: its quality levels and starting level (null: neither). */
 function qualityOnly(env: EnvironmentLike | null): EnvironmentLike | null {
   const quality = env?.quality;
@@ -33,9 +42,7 @@ function qualityOnly(env: EnvironmentLike | null): EnvironmentLike | null {
 export class ViewportLook {
   /** The project's LOD bias and hysteresis (null: the defaults). */
   private lodTuning: { bias: number; hysteresis: number } | null = null;
-  private aoKind: 'off' | 'ssao' | 'gtao' = AMBIENT_OCCLUSION_DEFAULT;
-  /** The project's occlusion culling (null: not set, the default). */
-  private occlusionCulling: OcclusionCulling | null = null;
+  private render: SceneViewRenderSettings = sceneViewRenderSettingsOf({});
   /** The project environment, the bakes and the lighting mode as last set. */
   private environmentValue: EnvironmentLike | null = null;
   private environmentSet = false;
@@ -49,11 +56,11 @@ export class ViewportLook {
   constructor(private readonly host: ViewportLookHost) {}
 
   /** What a new adapter is made with (the render settings as last set). */
-  adapterOptions(): { lod?: { bias: number; hysteresis: number }; render: { ambientOcclusion: 'off' | 'ssao' | 'gtao'; fixedScale: true; occlusionCulling?: OcclusionCulling } } {
+  adapterOptions(): { lod?: { bias: number; hysteresis: number }; render: SceneViewRenderSettings & { fixedScale: true } } {
     return {
       ...(this.lodTuning !== null ? { lod: this.lodTuning } : {}),
-      // The project's AO kind; full resolution whatever the quality level's render scale (the Scene view is for editing).
-      render: { ambientOcclusion: this.aoKind, fixedScale: true, ...(this.occlusionCulling !== null ? { occlusionCulling: this.occlusionCulling } : {}) },
+      // Full resolution whatever the quality level's render scale.
+      render: { ...this.render, fixedScale: true },
     };
   }
 
@@ -84,17 +91,11 @@ export class ViewportLook {
     this.host.requestRender();
   }
 
-  setAmbientOcclusion(kind: 'off' | 'ssao' | 'gtao'): void {
-    if (kind === this.aoKind) return;
-    this.aoKind = kind;
-    this.host.adapter().setRenderSettings?.({ ambientOcclusion: kind }, 'project');
-    this.host.requestRender();
-  }
-
-  setOcclusionCulling(mode: OcclusionCulling): void {
-    if (mode === this.occlusionCulling) return;
-    this.occlusionCulling = mode;
-    this.host.adapter().setRenderSettings?.({ occlusionCulling: mode }, 'project');
+  setRenderSettings(next: SceneViewRenderSettings): void {
+    const { render } = this;
+    if (next.ambientOcclusion === render.ambientOcclusion && next.sharpPixels === render.sharpPixels && next.occlusionCulling === render.occlusionCulling) return;
+    this.render = next;
+    this.host.adapter().setRenderSettings?.(next, 'project');
     this.host.requestRender();
   }
 
