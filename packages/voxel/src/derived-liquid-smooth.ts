@@ -42,6 +42,13 @@ export const LIQUID_JOIN_STEPS = SHAPE_FULL;
 /** The spare byte of a side strip closing a seam between two joined tops whose corners disagree. */
 export const LIQUID_JOIN = 2;
 
+/**
+ * No top. Heights are counted from the unit's floor, so a surface in the rows under it (a river running down past the
+ * floor) has a height below 0, never this low: a mark within reach would take that surface for none, and the units
+ * over and under the floor would draw their shared corners at two heights.
+ */
+export const NO_TOP = -0x8000;
+
 /** Rounds sum / n half up, in integers. */
 function meanOf(sum: number, n: number): number {
   return Math.floor((2 * sum + n) / (2 * n));
@@ -69,7 +76,7 @@ export class LiquidSurface {
       const list = this.tops[(x + 1) * w + z + 1]!;
       for (let y = y0; y <= y1; y++) {
         const t = c.top(x, y, z);
-        if (t >= 0) list.push(t);
+        if (t !== NO_TOP) list.push(t);
       }
     }
   }
@@ -83,13 +90,13 @@ export class LiquidSurface {
   }
 
   /**
-   * The top of column (x, z) (−1 … e) that joins a top `h` steps high in column (ox, oz), or −1: none. The column's
+   * The top of column (x, z) (−1 … e) that joins a top `h` steps high in column (ox, oz), or {@link NO_TOP}. The column's
    * own top at `h` joins itself. A top carried over a bank (`ox` null) stands over ground of its own, so only the
    * other column is looked through.
    */
   near(x: number, z: number, h: number, ox: number | null, oz: number): number {
     const list = this.tops[(x + 1) * this.w + z + 1]!;
-    let best = -1;
+    let best = NO_TOP;
     let gap = LIQUID_JOIN_STEPS + 1;
     for (const t of list) {
       const d = Math.abs(t - h);
@@ -98,8 +105,8 @@ export class LiquidSurface {
         best = t;
       }
     }
-    if (best < 0 || (x === ox && z === oz)) return best;
-    return this.closedBetween(x, z, best, h) || (ox !== null && this.closedBetween(ox, oz, best, h)) ? -1 : best;
+    if (best === NO_TOP || (x === ox && z === oz)) return best;
+    return this.closedBetween(x, z, best, h) || (ox !== null && this.closedBetween(ox, oz, best, h)) ? NO_TOP : best;
   }
 
   /**
@@ -112,7 +119,7 @@ export class LiquidSurface {
     let n = 0;
     for (let x = cx - 1; x <= cx; x++) for (let z = cz - 1; z <= cz; z++) {
       const t = this.near(x, z, h, ox, oz);
-      if (t < 0) continue;
+      if (t === NO_TOP) continue;
       sum += t;
       n++;
     }

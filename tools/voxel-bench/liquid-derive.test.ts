@@ -1,7 +1,8 @@
 /**
  * The liquid part on real worlds against a reference read of the cells: every face it draws and none it does not,
- * each vertex's depth to the bed and distance to the shore, read again here from the store cell by cell (across
- * chunk borders) by the part's written rules; a bank dug away shows no wall, a fall cut into a slope shows its face;
+ * each vertex's depth to the bed, distance to the shore and rise to the surface's slope, read again here from the
+ * store cell by cell (across chunk borders) by the part's written rules; a bank dug away shows no wall, a fall cut into
+ * a slope shows its face, two levels less than a cell apart meet in a ramp;
  * the eye-in-liquid test on real chunks.
  */
 import {
@@ -127,7 +128,39 @@ class Cells {
     }
     return Math.floor((2 * sum + n) / (2 * n));
   }
+
+  /**
+   * The top of column (x, z) that is one surface with a top `h` high in column (ox, oz): the nearest to it, at most a
+   * cell away (more is a fall), with no closed cell in either column from the one's row to the other's; null: none.
+   */
+  near(x: number, z: number, h: number, ox: number, oz: number): number | null {
+    const row = (t: number): number => Math.ceil(t / S) - 1;
+    let best: number | null = null;
+    for (let y = row(h) - 2; y <= row(h) + 2; y++) {
+      const t = this.top(x, y, z);
+      if (t !== null && Math.abs(t - h) <= S && (best === null || Math.abs(t - h) < Math.abs(best - h))) best = t;
+    }
+    if (best === null || (x === ox && z === oz)) return best;
+    for (let y = row(Math.min(best, h)); y <= row(Math.max(best, h)); y++) if (this.kind(x, y, z) === CLOSED || this.kind(ox, y, oz) === CLOSED) return null;
+    return best;
+  }
+
+  /** The height corner (cx, cz) of a top `h` high in column (ox, oz) is drawn at: the rounded mean of the tops round the corner that are one surface with it. */
+  corner(cx: number, cz: number, h: number, ox: number, oz: number): number {
+    let sum = 0;
+    let n = 0;
+    for (let i = cx - 1; i <= cx; i++) for (let k = cz - 1; k <= cz; k++) {
+      const t = this.near(i, k, h, ox, oz);
+      if (t === null) continue;
+      sum += t;
+      n++;
+    }
+    return Math.floor((2 * sum + n) / (2 * n));
+  }
 }
+
+/** A depth at a vertex drawn `rise` steps off the height it was read at. */
+const risen = (depth: number, rise: number): number => Math.max(0, Math.min(LIQUID_DEPTH_CAP, depth + rise));
 
 const SIDES: ReadonlyArray<readonly [number, number, number]> = [
   [LIQUID_FACE.px, 1, 0],
@@ -136,12 +169,12 @@ const SIDES: ReadonlyArray<readonly [number, number, number]> = [
   [LIQUID_FACE.nz, 0, -1],
 ];
 
-/** What the reference expects of one face of one cell: its span (steps, world rows) and its four vertices' depth and shore. */
+/** What the reference expects of one face of one cell: its span (steps, world rows) and its four vertices. */
 interface Want {
   material: number;
   lo: number;
   hi: number;
-  /** Each vertex's depth, shore and flow (x, y, z). */
+  /** Each vertex's depth, shore, flow (x, y, z) and rise off the face's own height. */
   verts: number[][];
 }
 
@@ -159,7 +192,10 @@ function fallAt(dx: number, dz: number, drop: number, material: number): number[
   return o;
 }
 
-/** Every face the cells of chunk (cx, cy, cz) show, by `face:x:y:z` (world cells). */
+/**
+ * Every face the cells of chunk (cx, cy, cz) show, by `face:x:y:z` (world cells), and the strips closing a seam
+ * between two tops of one surface whose corners disagree, by `seam:face:x:z:foot` (the foot in steps).
+ */
 function reference(cells: Cells, cx: number, cy: number, cz: number): Map<string, Want> {
   const out = new Map<string, Want>();
   const [ox, oy, oz] = [cx * E, cy * E, cz * E];
@@ -169,28 +205,51 @@ function reference(cells: Cells, cx: number, cy: number, cz: number): Map<string
     const material = cells.material(x, y, z);
     const corners = [[x, z], [x + 1, z], [x + 1, z + 1], [x, z + 1]] as const;
     const t = cells.top(x, y, z);
-    if (t !== null) out.set(`${LIQUID_FACE.py}:${x}:${y}:${z}`, { material, lo: t, hi: t, verts: corners.map(([a, b]) => [cells.cornerDepth(a, y, b, true), cells.shore(a, y, b), ...flowAt(cells, a, y, b, t, material)]) });
+    if (t !== null) out.set(`${LIQUID_FACE.py}:${x}:${y}:${z}`, { material, lo: t, hi: t, verts: corners.map(([a, b]) => {
+      const rise = cells.corner(a, b, t, x, z) - t;
+      return [risen(cells.cornerDepth(a, y, b, true), rise), cells.shore(a, y, b), ...flowAt(cells, a, y, b, t, material), rise];
+    }) });
     const b = cells.bottom(x, y, z);
-    if (b !== null) out.set(`${LIQUID_FACE.ny}:${x}:${y}:${z}`, { material, lo: b, hi: b, verts: corners.map(([a, c]) => [cells.cornerDepth(a, y, c, false), cells.shore(a, y, c), ...flowAt(cells, a, y, c, b, material)]) });
+    if (b !== null) out.set(`${LIQUID_FACE.ny}:${x}:${y}:${z}`, { material, lo: b, hi: b, verts: corners.map(([a, c]) => [cells.cornerDepth(a, y, c, false), cells.shore(a, y, c), ...flowAt(cells, a, y, c, b, material), 0]) });
+    // The column's surface at this cell: its own top, or that of the cell over it.
+    const surface = t ?? (cells.kind(x, y + 1, z) > 0 ? cells.top(x, y + 1, z) : null);
     for (const [face, dx, dz] of SIDES) {
-      const nb = cells.kind(x + dx, y, z + dz);
-      let lo = -1;
-      if (nb > 0 && nb < h) lo = nb;
-      else if (nb === OPEN && cells.groundRow(x + dx, y, z + dz) < cells.groundRow(x, y, z)) lo = 0;
-      if (lo < 0) continue;
-      const y0 = y * S + lo;
-      const y1 = y * S + h;
+      const [nx, nz] = [x + dx, z + dz];
       const px = dx > 0 ? x + 1 : x;
       const pz = dz > 0 ? z + 1 : z;
       const a = dx !== 0 ? [px, z] : [x, pz];
       const c = dx !== 0 ? [px, z + 1] : [x + 1, pz];
       const sa = cells.shore(a[0]!, y, a[1]!);
       const sc = cells.shore(c[0]!, y, c[1]!);
+      const joined = surface === null ? null : cells.near(nx, nz, surface, x, z);
+      if (joined !== null) {
+        // One surface with the neighbour's: no step between them, only what this top's corners stand over the neighbour's.
+        if (t === null) continue;
+        const [oa, oc] = [cells.corner(a[0]!, a[1]!, t, x, z), cells.corner(c[0]!, c[1]!, t, x, z)];
+        const [la, lc] = [Math.min(oa, cells.corner(a[0]!, a[1]!, joined, nx, nz)), Math.min(oc, cells.corner(c[0]!, c[1]!, joined, nx, nz))];
+        if (la === oa && lc === oc) continue;
+        const [foot, head] = [Math.min(la, lc), Math.max(oa, oc)];
+        const low = fallAt(dx, dz, head - foot, material);
+        const high = fallAt(dx, dz, 0, material);
+        const at = (height: number): number => cells.depth(x, y, z, height);
+        out.set(`seam:${face}:${x}:${z}:${foot}`, { material, lo: foot, hi: head, verts: [[at(la), sa, ...low, la - foot], [at(lc), sc, ...low, lc - foot], [at(oc), sc, ...high, oc - head], [at(oa), sa, ...high, oa - head]] });
+        continue;
+      }
+      const nb = cells.kind(nx, y, nz);
+      let lo = -1;
+      if (nb > 0 && nb < h) lo = nb;
+      else if (nb === OPEN && cells.groundRow(nx, y, nz) < cells.groundRow(x, y, z)) lo = 0;
+      if (lo < 0) continue;
+      const y0 = y * S + lo;
+      const y1 = y * S + h;
+      // Its edge follows this top's corners, its foot those of the lower top it stands on.
+      const [ra, rc] = t === null ? [0, 0] : [cells.corner(a[0]!, a[1]!, t, x, z) - y1, cells.corner(c[0]!, c[1]!, t, x, z) - y1];
+      const [fa, fc] = lo === 0 || cells.top(nx, y, nz) !== y0 ? [0, 0] : [cells.corner(a[0]!, a[1]!, y0, nx, nz) - y0, cells.corner(c[0]!, c[1]!, y0, nx, nz) - y0];
       const d0 = cells.depth(x, y, z, y0);
       const d1 = cells.depth(x, y, z, y1);
       const low = fallAt(dx, dz, y1 - y0, material);
       const high = fallAt(dx, dz, 0, material);
-      out.set(`${face}:${x}:${y}:${z}`, { material, lo: y0, hi: y1, verts: [[d0, sa, ...low], [d0, sc, ...low], [d1, sc, ...high], [d1, sa, ...high]] });
+      out.set(`${face}:${x}:${y}:${z}`, { material, lo: y0, hi: y1, verts: [[risen(d0, fa), sa, ...low, fa], [risen(d0, fc), sc, ...low, fc], [risen(d1, rc), sc, ...high, rc], [risen(d1, ra), sa, ...high, ra]] });
     }
   }
   return out;
@@ -204,7 +263,7 @@ function drawn(l: LiquidPart | null | undefined, cx: number, cy: number, cz: num
     const q = liquidQuad(l!, k);
     // A top carried under a bank is the bank's (liquid-bank.test.ts), not a face of the liquid's own cells.
     if (q.bank) continue;
-    const verts = q.vertices.map((v) => [v.depth, v.shore, ...v.flow]);
+    const verts = q.vertices.map((v) => [v.depth, v.shore, ...v.flow, v.rise]);
     const flat = q.face === LIQUID_FACE.py || q.face === LIQUID_FACE.ny;
     if (flat) {
       const cellsX = (q.max[0] - q.min[0]) / S;
@@ -216,6 +275,16 @@ function drawn(l: LiquidPart | null | undefined, cx: number, cy: number, cz: num
         expect(out.has(key), `face ${key} drawn twice`).toBe(false);
         out.set(key, { material: q.material, lo: oy * S + q.min[1], hi: oy * S + q.max[1], verts: cellsX * cellsZ > 1 ? [verts[0]!, verts[0]!, verts[0]!, verts[0]!] : verts });
       }
+    } else if (q.join) {
+      // Its edges in the world's steps: a quad's own heights start at its unit's floor, the rest is in its vertices' rise.
+      const heights = q.vertices.map((v, i) => oy * S + (i < 2 ? q.min[1] : q.max[1]) + v.rise);
+      const foot = Math.min(heights[0]!, heights[1]!);
+      const head = Math.max(heights[2]!, heights[3]!);
+      const x = q.face === LIQUID_FACE.px ? q.min[0] / S - 1 : q.min[0] / S;
+      const z = q.face === LIQUID_FACE.pz ? q.min[2] / S - 1 : q.min[2] / S;
+      const key = `seam:${q.face}:${ox + x}:${oz + z}:${foot}`;
+      expect(out.has(key), `${key} drawn twice`).toBe(false);
+      out.set(key, { material: q.material, lo: foot, hi: head, verts: q.vertices.map((v, i) => [v.depth, v.shore, ...v.flow, heights[i]! - (i < 2 ? foot : head)]) });
     } else {
       const x = q.face === LIQUID_FACE.px ? q.min[0] / S - 1 : q.face === LIQUID_FACE.nx ? q.min[0] / S : q.min[0] / S;
       const z = q.face === LIQUID_FACE.pz ? q.min[2] / S - 1 : q.face === LIQUID_FACE.nz ? q.min[2] / S : q.min[2] / S;
@@ -229,9 +298,9 @@ function drawn(l: LiquidPart | null | undefined, cx: number, cy: number, cz: num
 }
 
 /** Compares every chunk of `store` holding liquid with the reference; returns counts by face kind. */
-function compareWorld(store: PaletteStore, name: string): { chunks: number; tops: number; bottoms: number; sides: number; sideKeys: string[]; depths: Set<number>; shores: Set<number> } {
+function compareWorld(store: PaletteStore, name: string): { chunks: number; tops: number; bottoms: number; sides: number; seams: number; sideKeys: string[]; depths: Set<number>; shores: Set<number> } {
   const cells = new Cells(store);
-  const tally = { chunks: 0, tops: 0, bottoms: 0, sides: 0, sideKeys: [] as string[], depths: new Set<number>(), shores: new Set<number>() };
+  const tally = { chunks: 0, tops: 0, bottoms: 0, sides: 0, seams: 0, sideKeys: [] as string[], depths: new Set<number>(), shores: new Set<number>() };
   for (const key of store.chunkKeys()) {
     const { cx, cy, cz } = chunkOfKey(grid, key);
     const part = deriveFromStore(store, cx, cy, cz, WORLD_RULES).liquid;
@@ -245,9 +314,10 @@ function compareWorld(store: PaletteStore, name: string): { chunks: number; tops
     for (const [k, w] of want) {
       const g = got.get(k)!;
       expect({ material: g.material, lo: g.lo, hi: g.hi, verts: g.verts }, `${name} face ${k}`).toEqual(w);
-      const face = Number(k.split(':')[0]);
-      if (face === LIQUID_FACE.py) tally.tops++;
-      else if (face === LIQUID_FACE.ny) tally.bottoms++;
+      const [face] = k.split(':');
+      if (face === String(LIQUID_FACE.py)) tally.tops++;
+      else if (face === String(LIQUID_FACE.ny)) tally.bottoms++;
+      else if (face === 'seam') tally.seams++;
       else {
         tally.sides++;
         tally.sideKeys.push(k);
@@ -269,7 +339,7 @@ describe('the liquid part against a reference read of the cells, on real worlds'
     const t = compareWorld(store, 'town');
     console.log(JSON.stringify({ town: { ...t, depths: [...t.depths].sort((a, b) => a - b), shores: [...t.shores].sort((a, b) => a - b) } }));
     expect(t.tops).toBeGreaterThan(100);
-    expect(t.sides).toBe(0);
+    expect(t.sides + t.seams).toBe(0);
     expect(t.bottoms).toBe(0);
     // Waterline corners at 0, the middle of a pond past the cap; every pond is three cells deep on a flat bed, its top
     // cell filled to 12.
@@ -338,7 +408,7 @@ describe('the side rule on hand-made cases', () => {
     expect(compareWorld(past, 'dug past the bed').sides).toBe(18);
   });
 
-  it('shows a bottom only where the cell under the liquid is open, and the step between two fills', () => {
+  it('shows a bottom only where the cell under the liquid is open; two fills of one row meet in a ramp, with no side between them', () => {
     const s = createWorldStore(grid);
     for (let x = 0; x <= 9; x++) for (let z = 0; z <= 9; z++) putVoxel(s, x, 0, z, MAT.rock, C.terrain);
     // A shelf of rock at row 4 with water on it; the shelf's cells under x 4–5 open: the water over them is seen from below.
@@ -351,8 +421,20 @@ describe('the side rule on hand-made cases', () => {
     expect(facesToward(s, LIQUID_FACE.ny)).toBeGreaterThan(0);
     const t = compareWorld(s, 'shelf');
     expect(t.bottoms).toBe(12);
-    // The step from the full cells (x 5) down to the fill of 7 (x 6): one face a cell along z.
-    expect(t.sides).toBe(6);
+    // The full cells (x 5) and the fill of 7 (x 6) are less than a cell apart.
+    expect(t.sides + t.seams).toBe(0);
+  });
+
+  it('shows the step between two fills more than a cell apart, from the lower one\'s level up its own row', () => {
+    const s = createWorldStore(grid);
+    for (let x = 0; x <= 9; x++) for (let y = 0; y <= 4; y++) for (let z = 0; z <= 9; z++) putVoxel(s, x, y, z, MAT.rock, C.terrain);
+    // One pool, its bed at row 0: water three cells deep up to x 4, a fill of 7 on the bed past it.
+    for (let x = 2; x <= 7; x++) for (let z = 2; z <= 7; z++) for (let y = 1; y <= 4; y++) {
+      if (x <= 4 ? y <= 3 : y === 1) putVoxel(s, x, y, z, MAT.water, C.liquid, x <= 4 ? 15 : 7);
+      else s.setVoxel(x, y, z, AIR);
+    }
+    expect(compareWorld(s, 'two depths').sides).toBe(6);
+    expect(facesToward(s, LIQUID_FACE.px)).toBe(6);
   });
 });
 
