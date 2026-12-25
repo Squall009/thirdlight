@@ -18,17 +18,18 @@ category's use against it (`FRAME_BUDGET_BY_TIER` in project-model's `quality-le
 frame arbiter hands out (`frameArbiter` in `@thirdlight/shared`: one table every system that spreads work over
 frames reads its milliseconds from; on a game's page, while its frames are shown, those with work to do share what
 drawing leaves of the frame less 4 ms, at least 15 % of it: each in proportion to its slice, what one leaves passed
-on, one that ran over waiting until its next parts made up for it; a player's voxel edit alone does not wait), the
-tier's memory budgets with the bytes each system holds now (`MEMORY_BUDGET_BY_TIER` beside the frame
-budget: one entry per budget a system keeps, each the constant that system reads, summed against the tier's page
-and GPU target; `counters.memory`, the Profiler tab's Memory table), and the last long frames with what every
-thread did over them. A page's tools read all of it as plain data
-through `window.__tlProfiler.read()`; the perf harness and `tools/voxel-bench` headroom print each thread's CPU a
-frame from it. The GPU appears as pass shares only: at a frame-rate cap its timestamps are not milliseconds, and
-the headroom meter (`run.mjs headroom`) measures its room on demand. Recording costs about a microsecond a span
-(about 25 spans a page frame), and nothing is built until something reads it. The editor's **Profiler** tab, the
-overlay's profiler view (Shift+F3), capture files and the `tl_diagnostics` profile digest show it:
-[The frame profiler](profiler.md).
+on, one that ran over waiting until its next parts made up for it; a player's voxel edit alone does not wait,
+and where the frames last more than two and a half intervals without these systems, as with software graphics,
+each has its slice whatever the others take), the tier's memory budgets with the bytes each system holds now
+(`MEMORY_BUDGET_BY_TIER` beside the frame budget: one entry per budget a system keeps, each the constant that
+system reads, summed against the tier's page and GPU target; `counters.memory`, the Profiler tab's Memory
+table), and the last long frames with what every thread did over them. A page's tools read all of it as plain
+data through `window.__tlProfiler.read()`; the perf harness and `tools/voxel-bench` headroom print each thread's
+CPU a frame from it. The GPU appears as pass shares only: at a frame-rate cap its timestamps are not
+milliseconds, and the headroom meter (`run.mjs headroom`) measures its room on demand. Recording costs about a
+microsecond a span (about 25 spans a page frame), and nothing is built until something reads it. The editor's
+**Profiler** tab, the overlay's profiler view (Shift+F3), capture files and the `tl_diagnostics` profile digest
+show it: [The frame profiler](profiler.md).
 
 **Benchmark projects.** Five classes — small (100 entities), medium (2000
 entities, 50 materials, 20 effects), large (16 000 entities over 10 scenes,
