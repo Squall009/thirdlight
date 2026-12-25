@@ -54,6 +54,8 @@ export interface ExportFileWriter {
 
 export interface ExportContext {
   projectId: string;
+  /** The game's name, the exported page's title (absent: the project's id). */
+  title?: string;
   /**
    * The injected workspace service (types-only edge — the exporter never
    * constructs one; the backend passes its instance).

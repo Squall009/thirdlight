@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { HostDom, HostDomNode } from './dom';
-import { createRunNotice, PICTURE_FAILS_SHOWN_AFTER_MS, PICTURE_LOST_SHOWN_AFTER_MS, PICTURE_WHOLE_WAIT_MS, RUN_NOTICE_TICK_MS, type RunNotice } from './run-notice';
+import { createRunNotice, showStartFailed, PICTURE_FAILS_SHOWN_AFTER_MS, PICTURE_LOST_SHOWN_AFTER_MS, PICTURE_WHOLE_WAIT_MS, RUN_NOTICE_TICK_MS, type RunNotice } from './run-notice';
 
 class FakeNode implements HostDomNode {
   children: FakeNode[] = [];
@@ -80,6 +80,20 @@ describe('the notice of a game that cannot go on', () => {
     expect(restart).toHaveBeenCalledOnce();
     p.notice.dispose();
     expect(p.container.children).toHaveLength(0);
+  });
+
+  it('a game that could not start: what to do about it, the reason, and a button that tries it again', () => {
+    const again = vi.fn();
+    const said = (graphics: boolean, reason: string) => {
+      const container = new FakeNode('body');
+      showStartFailed({ dom: { createElement: (t: string) => new FakeNode(t) } as HostDom, container, reason, graphics, again });
+      const nodes = container.every();
+      nodes.find((n) => n.tag === 'button')!.click();
+      return nodes.map((n) => n.textContent).filter((t) => t !== '').join(' | ');
+    };
+    expect(said(false, 'Failed to fetch')).toMatch(/^The game could not start \| .*Check the connection.* \| Failed to fetch \| Try again$/);
+    expect(said(true, 'no WebGPU adapter')).toMatch(/^The game could not start \| It draws with WebGPU.* \| no WebGPU adapter \| Try again$/);
+    expect(again).toHaveBeenCalledTimes(2);
   });
 
   it('a page that cannot start it anew says who can', () => {

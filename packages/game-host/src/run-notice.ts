@@ -10,6 +10,8 @@
  * ground they stand on) keeps it until it is whole.
  *
  * The state is looked at from a timer: neither a run nor a renderer that ended draws a frame that could.
+ *
+ * A game that could not even start has the same box ({@link showStartFailed}).
  */
 import { SCENE_READY_WAIT_S } from '@thirdlight/runtime';
 
@@ -28,6 +30,61 @@ const DETAIL_LIMIT = 240;
 
 /** What the player is told. */
 export type RunTrouble = 'run_ended' | 'picture_lost' | 'picture_gone' | 'picture_fails';
+
+interface BoxParts {
+  /** What it is about (the box's own mark, for tools). */
+  readonly mark: string;
+  readonly title: string;
+  readonly text: string;
+  /** The reason in small type ('': none). */
+  readonly detail: string;
+  /** The way out (null: none). */
+  readonly button: { readonly label: string; readonly press: () => void } | null;
+}
+
+/** Puts the box over everything in the container, its button held by the keyboard. */
+function noticeBox(dom: HostDom, container: HostDomNode, parts: BoxParts): HostDomNode {
+  const root = dom.createElement('div');
+  root.setAttribute?.('data-tl-run-notice', parts.mark);
+  root.setAttribute?.('role', 'alert');
+  styleNode(root, 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000a;z-index:2147482980;font:16px/1.45 system-ui,sans-serif;color:#f4f1e8');
+  const panel = dom.createElement('div');
+  styleNode(panel, 'max-width:min(440px,86vw);padding:20px 24px;border-radius:12px;background:#1b2330;display:flex;flex-direction:column;gap:10px;text-align:center;box-shadow:0 10px 40px #0008');
+  const line = (text: string, css: string): void => {
+    const el = dom.createElement('div');
+    el.textContent = text;
+    styleNode(el, css);
+    panel.appendChild(el);
+  };
+  line(parts.title, 'font-size:22px');
+  line(parts.text, '');
+  if (parts.detail !== '') line(parts.detail.slice(0, DETAIL_LIMIT), 'font-size:12px;color:#9aa4b2;overflow-wrap:anywhere;user-select:text');
+  root.appendChild(panel);
+  container.appendChild(root);
+  const way = parts.button;
+  if (way === null) return root;
+  const button = dom.createElement('button');
+  button.textContent = way.label;
+  button.setAttribute?.('type', 'button');
+  styleNode(button, 'font:inherit;padding:8px 14px;border-radius:8px;cursor:pointer;color:inherit;background:#ffffff26;border:2px solid #f4f1e8;align-self:center');
+  button.addEventListener?.('click', way.press);
+  panel.appendChild(button);
+  (button as { focus?: () => void }).focus?.();
+  return root;
+}
+
+/** What a page says whose game could not start: because it was given no graphics (`graphics`), or for any other reason. */
+export function showStartFailed(deps: { readonly dom: HostDom; readonly container: HostDomNode; readonly reason: string; readonly graphics: boolean; readonly again: () => void }): void {
+  noticeBox(deps.dom, deps.container, {
+    mark: 'start_failed',
+    title: 'The game could not start',
+    text: deps.graphics
+      ? 'It draws with WebGPU, which did not start here. Try again in a few minutes if the game ran here before; otherwise a newer graphics driver may help, and in a browser a current version of Chrome or Edge.'
+      : 'Something it needs could not be loaded. Check the connection, then try again.',
+    detail: deps.reason,
+    button: { label: 'Try again', press: deps.again },
+  });
+}
 
 const TITLES: Readonly<Record<RunTrouble, string>> = {
   run_ended: 'The game stopped',
@@ -89,38 +146,17 @@ export function createRunNotice(deps: RunNoticeDeps): RunNotice {
     box = null;
     shown = trouble;
     if (trouble === null) return;
-    const { dom } = deps;
-    const root = dom.createElement('div');
-    root.setAttribute?.('data-tl-run-notice', trouble);
-    root.setAttribute?.('role', 'alert');
-    styleNode(root, 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000a;z-index:2147482980;font:16px/1.45 system-ui,sans-serif;color:#f4f1e8');
-    const panel = dom.createElement('div');
-    styleNode(panel, 'max-width:min(440px,86vw);padding:20px 24px;border-radius:12px;background:#1b2330;display:flex;flex-direction:column;gap:10px;text-align:center;box-shadow:0 10px 40px #0008');
-    const line = (text: string, css: string): void => {
-      const el = dom.createElement('div');
-      el.textContent = text;
-      styleNode(el, css);
-      panel.appendChild(el);
-    };
-    line(TITLES[trouble], 'font-size:22px');
+    const { dom, restart } = deps;
     const mends = trouble === 'picture_lost';
-    line(mends || deps.restart !== undefined ? TEXTS[trouble] : `${TEXTS[trouble]} ${RESTART_ELSEWHERE}`, '');
-    if (detail !== '') line(detail.slice(0, DETAIL_LIMIT), 'font-size:12px;color:#9aa4b2;overflow-wrap:anywhere;user-select:text');
-    root.appendChild(panel);
-    deps.container.appendChild(root);
-    box = root;
-    if (mends) return;
     // A game that held the pointer gives it back, or nothing here could be clicked.
-    (dom as { exitPointerLock?: () => void }).exitPointerLock?.();
-    const { restart } = deps;
-    if (restart === undefined) return;
-    const button = dom.createElement('button');
-    button.textContent = RESTART_LABEL;
-    button.setAttribute?.('type', 'button');
-    styleNode(button, 'font:inherit;padding:8px 14px;border-radius:8px;cursor:pointer;color:inherit;background:#ffffff26;border:2px solid #f4f1e8;align-self:center');
-    button.addEventListener?.('click', () => restart());
-    panel.appendChild(button);
-    (button as { focus?: () => void }).focus?.();
+    if (!mends) (dom as { exitPointerLock?: () => void }).exitPointerLock?.();
+    box = noticeBox(dom, deps.container, {
+      mark: trouble,
+      title: TITLES[trouble],
+      text: mends || restart !== undefined ? TEXTS[trouble] : `${TEXTS[trouble]} ${RESTART_ELSEWHERE}`,
+      detail,
+      button: mends || restart === undefined ? null : { label: RESTART_LABEL, press: restart },
+    });
   };
 
   const look = (): void => {

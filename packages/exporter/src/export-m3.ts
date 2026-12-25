@@ -85,26 +85,40 @@ interface ExportScript {
   built: M2BundleResult;
 }
 
-/** The minimal export page: `<canvas id="game">` + the HUD
- * root + the relative module script. The HUD is the host-owned DOM. */
-const INDEX_HTML = `<!doctype html>
+/**
+ * The minimal export page: `<canvas id="game">` + the HUD root + the relative
+ * module script. The HUD is the host-owned DOM. The script itself says why a
+ * game does not start; one that never came (the network) cannot, so the page
+ * says that.
+ */
+const indexHtml = (title: string): string => `<!doctype html>
 <html>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Thirdlight Export</title>
+    <title>${title.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</title>
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1015; }
       #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
       #hud, #hud-root { position: fixed; top: 8px; left: 8px; font: 12px/1.4 system-ui, sans-serif; color: #9aa4b2; }
       #hud.error { color: #f87171; }
+      #hud.unread { inset: 0; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; font-size: 16px; color: #f4f1e8; }
+      #hud.unread button { font: inherit; padding: 8px 14px; border-radius: 8px; cursor: pointer; color: inherit; background: #ffffff26; border: 2px solid #f4f1e8; }
     </style>
   </head>
   <body>
     <canvas id="game"></canvas>
     <div id="hud">loading</div>
     <div id="hud-root"></div>
-    <script src="./js/main.js" type="module"></script>
+    <script>
+      function gameUnread() {
+        var hud = document.getElementById('hud');
+        hud.className = 'unread';
+        hud.innerHTML = 'The game could not be loaded.<button type="button" onclick="location.reload()">Try again</button>';
+        hud.lastChild.focus();
+      }
+    </script>
+    <script src="./js/main.js" type="module" onerror="gameUnread()"></script>
   </body>
 </html>
 `;
@@ -398,8 +412,9 @@ export async function exportProjectM3(
       if (!w.ok) return fail('scan_forbidden_content', 'internal', `the ${sc.what} WASM fails container validation (${w.code})`);
     }
   }
+  const index = indexHtml(ctx.title ?? ctx.projectId);
   const textFiles = [
-    { name: 'index.html', text: INDEX_HTML },
+    { name: 'index.html', text: index },
     { name: MANIFEST_NAME, text: new TextDecoder().decode(manifestBytes) },
     { name: SCENE_NAME, text: new TextDecoder().decode(closure.sceneBytes) },
   ];
@@ -417,7 +432,7 @@ export async function exportProjectM3(
   const staging = opened.staging;
   try {
     const written = await writeOutput(ctx, staging, closure, patterns, {
-      index: new TextEncoder().encode(INDEX_HTML),
+      index: new TextEncoder().encode(index),
       scripts,
       manifestBytes,
       parsedManifest,

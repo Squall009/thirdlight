@@ -73,9 +73,9 @@ players get.
 
 - **Serve over HTTP.** `file://` does not load.
 - **Players need WebGPU.** An exported game draws only with WebGPU: a browser without it, or a page that is not a
-  secure context (https, or `localhost`), shows "This game needs WebGPU: " and the browser's reason, and starts
-  nothing (no WebGL 2 fallback: its voxel worlds would draw without their fine detail). Play and the editor still
-  fall back as [Rendering](../features/rendering.md#renderer-backends) says.
+  secure context (https, or `localhost`), says "The game could not start", what may help and the browser's reason, and
+  starts nothing (no WebGL 2 fallback: its voxel worlds would draw without their fine detail). Play and the editor
+  still fall back as [Rendering](../features/rendering.md#renderer-backends) says.
 - **Optional headers**: `Cross-Origin-Opener-Policy: same-origin` and
   `Cross-Origin-Embedder-Policy: require-corp` let the simulation worker
   share memory with the page (one copy less per frame); it works the same
@@ -83,9 +83,9 @@ players get.
 - **Players on a bad line.** A file the network loses (a model, a texture, a
   sound, a scene, the game's workers) is asked for again for half a minute,
   a voxel world's files for as long as the world is loaded: a line that drops
-  for a few seconds costs nothing. Only the page itself (`index.html` and
-  `js/main.js`) stays at "loading" when it is lost, until the player loads it
-  again.
+  for a few seconds costs nothing. A game that cannot start even so (or one of
+  whose files is damaged) says "The game could not start" and the reason, with
+  a **Try again** button that loads the page anew.
 - **The export is one revision.** Edit, then export again; each export is
   a new folder named after its revision.
 - **Start checks refuse some projects**: an object kept loaded in two

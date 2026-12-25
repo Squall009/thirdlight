@@ -24,14 +24,15 @@
  * Every file is read by its manifest or catalog path relative to the page:
  * the bundle names no artifact itself, so its code is the same for any
  * project size. A model that fails to prepare is an on-page error and the
- * game plays on without it.
+ * game plays on without it; a start that fails says why in a box with a button
+ * that tries it again.
  *
  * Browser-only: DOM + WebGPU (without it the page says so and starts nothing).
  */
 import { canQuitFromOrigin, classifySystem, sha256HexAsync } from '@thirdlight/shared';
 import { NET_DEPLOY_FILE, parseNetDeployFile } from '@thirdlight/project-model';
-import { createStartTimings, openRuntimeContent, shippedVoxelPorts, type HostDomNode } from '@thirdlight/game-host';
-import { exportWebGpuCheck, startGamePage, type GamePageManifest } from '@thirdlight/game-host/game-page';
+import { createStartTimings, openRuntimeContent, shippedVoxelPorts, type HostDom, type HostDomNode } from '@thirdlight/game-host';
+import { exportWebGpuCheck, showStartFailed, startGamePage, type GamePageManifest } from '@thirdlight/game-host/game-page';
 import { SCRIPT_ERROR_PROBLEM, type RuntimeSnapshot, type SimulationModuleSpec } from '@thirdlight/runtime';
 // The simulation module specs this manifest names (generated per export; nothing else is linked).
 import { moduleSpecs } from 'thirdlight:export-modules';
@@ -54,6 +55,12 @@ function hud(text: string, isError: boolean): void {
     el.textContent = text;
     el.className = isError ? 'error' : '';
   }
+}
+
+/** The game does not start: the player is told why, and can try it again. */
+function startFailed(reason: string, graphics: boolean): void {
+  hud('', false);
+  showStartFailed({ dom: document as unknown as HostDom, container: document.body as unknown as HostDomNode, reason, graphics, again: () => location.reload() });
 }
 
 /** A declared artifact, by its manifest or catalog path, next to index.html. */
@@ -90,7 +97,7 @@ async function main(): Promise<void> {
     const noWebGpu = await exportWebGpuCheck((navigator as unknown as { gpu?: Parameters<typeof exportWebGpuCheck>[0] }).gpu, globalThis.isSecureContext === true);
     timings.end('webgpuCheck');
     if (noWebGpu !== null) {
-      hud(noWebGpu, true);
+      startFailed(noWebGpu, true);
       return;
     }
     const io = { read: readArtifact, sha256Hex: sha256HexAsync };
@@ -164,7 +171,8 @@ async function main(): Promise<void> {
     else if (document.getElementById('hud')?.className !== 'error') hud('', false);
     window.addEventListener('pagehide', () => game.dispose(), { once: true });
   } catch (e) {
-    hud(`export error: ${(e instanceof Error ? e.message : String(e)).slice(0, 160)}`, true);
+    console.error(e);
+    startFailed(e instanceof Error ? e.message : String(e), false);
   }
 }
 
