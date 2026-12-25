@@ -35,6 +35,11 @@ export interface SavedSurfaceTile {
   readonly max?: readonly number[];
 }
 
+/** The saved bakes' tiles by key: the same record each time while what it says stays. */
+export interface SavedTiles {
+  get(key: string): SavedSurfaceTile | undefined;
+}
+
 /** Level 0 (10 cm texels) reaches this far (m); each level after doubles the distance, as the texels double. */
 export const SURFACE_LEVEL_METRES = 12;
 /** A resident tile keeps its level until its distance is this share past the level's edge, so a still eye does not flip levels. */
@@ -89,6 +94,8 @@ interface Resident {
   packing: TilePacking;
   charts: readonly SurfaceChart[];
   blocks: AtlasBlock[];
+  /** The bake's record it stands by (null: it is lit live). */
+  saved: SavedSurfaceTile | null;
 }
 
 /** A tile and what is kept of it. */
@@ -139,8 +146,8 @@ export class SurfaceCache {
   private stats = { offered: 0, beyond: 0, evicted: 0, allocated: 0, relevelled: 0, ms: 0, peak: 0 };
   /** A bake's run: every tile at this level whatever its distance, coarser only where the budget has no room (null: by distance). */
   private bakeLevel: number | null = null;
-  /** A saved bake drawn (no live light): the tiles it holds stand where it put them, nothing else is resident (null: live residency). */
-  private saved: ReadonlyMap<string, SavedSurfaceTile> | null = null;
+  /** Saved bakes drawn (no live light): the tiles they hold stand where they put them, nothing else is resident (null: live residency). */
+  private saved: SavedTiles | null = null;
   private savedPages = 0;
   /** How far level 0 reaches (m): the lighting tier's reach × `SURFACE_LEVEL_METRES`. */
   private levelMetres = SURFACE_LEVEL_METRES;
@@ -193,24 +200,31 @@ export class SurfaceCache {
   }
 
   /**
-   * Draw a saved bake (`tiles` by key, on `pages` pages; null: live
-   * residency again). A tile is resident where the bake put it while its
-   * charts are the ones it was lit with.
+   * Draw saved bakes (their `tiles`, on `pages` pages; null: live residency
+   * again). A tile is resident where its bake put it while its charts are
+   * the ones it was lit with. Where bakes were drawn before, the tiles
+   * whose record is still the same stay resident: a bake that comes or goes
+   * changes nothing of the others'.
    */
-  setSaved(tiles: ReadonlyMap<string, SavedSurfaceTile> | null, pages = 0): void {
-    this.evictAll();
+  setSaved(tiles: SavedTiles | null, pages = 0): void {
+    if (tiles === null && this.saved === null) return;
+    if (tiles === null || this.saved === null) {
+      this.evictAll();
+      this.atlas = new PageAtlas(0);
+    } else for (const [key, r] of this.rows) if (r.held !== null && r.held.saved !== tiles.get(key)) this.evict(r);
     this.saved = tiles;
     this.savedPages = pages;
-    this.atlas = new PageAtlas(0);
     this.at = null;
+    // The next update has something to place.
+    this.undecided = tiles === null || this.offered.some((r) => r.held === null && tiles.get(r.tile.key) !== undefined);
   }
 
-  /** The atlas's pages: the budget's, or the saved bake's. */
+  /** The atlas's pages: the budget's, or the saved bakes'. */
   get pageCount(): number {
     return this.saved !== null ? this.savedPages : this.atlas.pages;
   }
 
-  /** Whether a saved bake is drawn. */
+  /** Whether saved bakes are drawn. */
   get drawsSaved(): boolean {
     return this.saved !== null;
   }
@@ -310,7 +324,7 @@ export class SurfaceCache {
       this.undecided = true;
       if (!putOff && !more()) return;
     }
-    if (this.saved !== null) this.decideSaved();
+    if (this.saved !== null) this.decideSaved(this.saved, eye);
     else if (this.undecided || this.moved(eye)) this.decide(eye);
     this.undecided = false;
     this.at ??= [eye[0]!, eye[1]!, eye[2]!];
@@ -407,16 +421,16 @@ export class SurfaceCache {
     }
   }
 
-  /** The offered tiles a saved bake holds, on its blocks (a tile whose charts changed since is not drawn from it). */
-  private decideSaved(): void {
-    const saved = this.saved!;
+  /** The offered tiles the saved bakes hold, on their blocks (a tile whose charts changed since is not drawn from one), nearest first. */
+  private decideSaved(saved: SavedTiles, eye: readonly number[]): void {
     if (!this.undecided && this.at !== null) return;
     this.stats.beyond = 0;
-    this.due = [];
-    for (const r of this.offered) {
-      r.want = saved.has(r.tile.key) ? 0 : -1;
-      if (r.held === null && r.want >= 0) this.due.push(r);
+    this.due = this.offered.filter((r) => r.held === null && saved.get(r.tile.key) !== undefined);
+    for (const r of this.due) {
+      r.d = boxDistance(r.tile, eye);
+      r.moves = false;
     }
+    this.due.sort((a, b) => a.d - b.d);
   }
 
   /** Those waiting for a place get it, nearest first: a few that came whatever the time, and every one held at another level before (its light would go out). */
@@ -442,12 +456,12 @@ export class SurfaceCache {
   private takeSaved(r: Row, s: SavedSurfaceTile): void {
     const packing = this.packed(r, s.level);
     if (packing.blocks.length !== s.blocks.length || packing.blocks.some((side, i) => side !== s.blocks[i]!.side || s.blocks[i]!.page >= this.savedPages) || this.digest(r) !== s.digest) return;
-    this.hold(r, s.level, packing, [...s.blocks]);
+    this.hold(r, s.level, packing, [...s.blocks], s);
   }
 
-  private hold(r: Row, level: number, packing: TilePacking, blocks: AtlasBlock[]): void {
+  private hold(r: Row, level: number, packing: TilePacking, blocks: AtlasBlock[], saved: SavedSurfaceTile | null = null): void {
     const { min, max, version, key } = r.tile;
-    r.held = { min, max, version, level, packing, charts: this.chartsOf(r), blocks };
+    r.held = { min, max, version, level, packing, charts: this.chartsOf(r), blocks, saved };
     this.residents += 1;
     this.allocated.push(key);
   }

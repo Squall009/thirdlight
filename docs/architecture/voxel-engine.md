@@ -966,7 +966,11 @@ page in the same commit.
   are kept on the GPU the same way (`ProbeBrickKeeper`, out of the slice `probeTiles`): only those whose light changed
   are written, and a new one comes in once all its probes have light, the wider one round it lighting its place until
   then. And where probes are placed but none round a surface is lit yet the flat ambient
-  stays (`probeLitShare`). **Low draws no volume** (owner 2026-12-04): direct light and shadows only, and in its place
+  stays (`probeLitShare`). Scenes' saved light stays where it is while others come and go: where no light is made, each
+  bake's pages have layers of their own in one texture (`SavedPages`), sent in the same slice, and materials read the
+  same textures from the first bake on; where light is made, a bake that comes gives its light to its own tiles only
+  (`SurfaceSeeding.set`). What materials read before others took its place goes once nothing is drawn with it
+  (`WornTextures`), as a draw keeps its program until the next one is there. **Low draws no volume** (owner 2026-12-04): direct light and shadows only, and in its place
   the volume read's stand-in with no cells, the flat ambient, sky and environment term at the tier's `indoorShare`
   (0.2) where the sun field covers a point (the same cover and share as the read's, below; `voxel-indoor-light.ts`,
   a light of the scene built where the volume's read is, present only while a voxel world is drawn and the volume is

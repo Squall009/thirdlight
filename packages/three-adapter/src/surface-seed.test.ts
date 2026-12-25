@@ -37,7 +37,7 @@ function bakeOf(tiles: readonly SurfaceTile[], lights: readonly CacheLight[] = [
     const r = cache.residentOf(t.key)!;
     saved.set(t.key, { digest: cache.digestOf(t), level: r.level, blocks: r.blocks, min: t.min, max: t.max });
   }
-  return { tiles: saved, texels: new Uint16Array(4), probes: () => null, lights };
+  return { parts: [{ tiles: saved, texels: new Uint16Array(4) }], probes: () => null, lights };
 }
 
 /** The live light over `tiles`: all of them resident, as the page's cache host has them. */
@@ -83,7 +83,7 @@ describe('the live light starts from a bake', () => {
       frames += 1;
     } while (seeding.waiting && frames < 100);
     expect(frames).toBe(Math.ceil(50 / 8));
-    for (const t of tiles) expect(copied.get(nameOf(cache.residentOf(t.key)!.blocks[0]!)), t.key).toBe(nameOf(seed.tiles.get(t.key)!.blocks[0]!));
+    for (const t of tiles) expect(copied.get(nameOf(cache.residentOf(t.key)!.blocks[0]!)), t.key).toBe(nameOf(seed.parts[0]!.tiles.get(t.key)!.blocks[0]!));
     // From 51 m to 69 m: the things at 52 … 68, and the one at 48 only if it reached so far.
     expect(stale()).toEqual(['t13', 't14', 't15', 't16', 't17']);
     // Nothing more once all have it.
@@ -131,6 +131,71 @@ describe('the live light starts from a bake', () => {
     expect(seeding.take().copies).toHaveLength(50);
     expect(stale()).toEqual([]);
     expect(relight.isSettled).toBe(true);
+  });
+
+  it('another scene\'s bake gives its own tiles their light when it comes, each time, and leaves the others what was lit on them since', () => {
+    const tiles = row();
+    const [a, b] = [tiles.slice(0, 25), tiles.slice(25)];
+    const [ofA, ofB] = [bakeOf(a), bakeOf(b)];
+    const { cache, relight, seeding, stale } = live(tiles);
+    /** Everything given that is due: the tiles that got light from a bake, and those left stale, which are lit then. */
+    const given = (...bakes: SurfaceSeed[]): { got: string[]; marked: string[] } => {
+      seeding.set({ parts: bakes.flatMap((s) => s.parts), probes: () => null, lights: [] });
+      const got: string[] = [];
+      for (let n = 0; n === 0 || seeding.waiting; n += 1) {
+        if (n > 100) throw new Error('never done');
+        seeding.frame(true, NEVER);
+        const to = new Set(seeding.take().copies.map((c) => nameOf(c.to)));
+        got.push(...tiles.filter((t) => to.has(nameOf(cache.residentOf(t.key)!.blocks[0]!))).map((t) => t.key));
+      }
+      const marked = stale();
+      for (const key of marked) relight.settle(key);
+      return { got: got.sort(), marked };
+    };
+    const keys = (of: readonly SurfaceTile[]): string[] => of.map((t) => t.key).sort();
+    // The second scene stands there already: what is new since the first one's bake.
+    expect(given(ofA)).toMatchObject({ got: keys(a), marked: expect.arrayContaining(keys(b)) as string[] });
+    expect(given(ofA, ofB)).toEqual({ got: keys(b), marked: [] });
+    expect(given(ofA).got).toEqual([]);
+    expect(given(ofA, ofB)).toEqual({ got: keys(b), marked: [] });
+    // A bake ran on this page: all light went, and both give theirs again.
+    seeding.hold(true);
+    seeding.hold(false);
+    expect(given(ofA, ofB).got).toEqual(keys(tiles));
+  });
+
+  it('what a scene changed since its bake is marked once, not again when another scene\'s bake comes', () => {
+    const tiles = row();
+    const [a, b] = [tiles.slice(0, 25), tiles.slice(25)];
+    const [ofA, ofB] = [bakeOf(a), bakeOf(b)];
+    const moved: Readonly<Record<string, number>> = { t10: 41.5, t24: 97.5 };
+    const now = tiles.filter((t) => t.key !== 't3').map((t) => (moved[t.key] !== undefined ? thing(t.key, moved[t.key]!) : t));
+    const { relight, seeding, stale } = live(now);
+    const run = (...bakes: SurfaceSeed[]): string[] => {
+      seeding.set({ parts: bakes.flatMap((s) => s.parts), probes: () => null, lights: [] });
+      for (let n = 0; n === 0 || seeding.waiting; n += 1) seeding.frame(true);
+      const marked = stale();
+      for (const key of marked) relight.settle(key);
+      return marked;
+    };
+    expect(run(ofA)).toEqual(expect.arrayContaining(['t2', 't4', 't9', 't10', 't11', 't23', 't24']));
+    // The second one's own light knows nothing of what changed beside it: that much of it is.
+    const r = bounceRayMetres(2);
+    const near = b.filter((t) => [96, 97.5].some((x) => boxesTouch(t.min, t.max, [x - r, -r, -r], [x + 1 + r, 1 + r, 1 + r]))).map((t) => t.key);
+    expect(near).toContain('t25');
+    expect(run(ofA, ofB)).toEqual(near);
+    // The same thing changed against the first one's bake made again: that one says so anew.
+    expect(run(bakeOf(a), ofB)).toEqual(expect.arrayContaining(['t9', 't10', 't11']));
+  });
+
+  it('of two bakes with a tile of one key it has the later one\'s light', () => {
+    const tiles = row();
+    const [first, second] = [bakeOf(tiles), bakeOf(tiles.slice(10, 20))];
+    const { seeding } = live(tiles);
+    seeding.set({ parts: [...first.parts, ...second.parts], probes: () => null, lights: [] });
+    seeding.frame(true);
+    const { copies } = seeding.take();
+    expect([first, second].map((s) => copies.filter((c) => c.texels === s.parts[0]!.texels).length)).toEqual([40, 10]);
   });
 
   it('the probes take theirs a few bricks a frame; placed again meanwhile, the new ones are given it from the start', () => {
