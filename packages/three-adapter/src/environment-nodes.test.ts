@@ -17,7 +17,7 @@ import { VoxelIndoorLight } from './voxel-indoor-light';
 
 /** Each use of three's PMREM generator for a sky: a map handed out (none of its draws made), or a light made into one. */
 const pmremBakes: ('map' | 'light')[] = [];
-const built: { plan: PostPlan; updates: FogVolumeBox[][]; renders: number; plainRenders: number; meterAsks: number; disposed: boolean; luts: (THREE.Texture | null)[]; params: PostNumbers[]; scales: number[]; most: (number | undefined)[] }[] = [];
+const built: { plan: PostPlan; updates: FogVolumeBox[][]; renders: number; plainRenders: number; meterAsks: number; disposed: boolean; luts: (THREE.Texture | null)[]; params: PostNumbers[]; scales: number[]; most: (number | undefined)[]; holds: boolean[] }[] = [];
 const pipelineEvents: string[] = [];
 
 vi.mock('three/webgpu', async (importOriginal) => {
@@ -44,7 +44,7 @@ vi.mock('./environment-nodes', async (importOriginal) => {
     buildPostPipeline: (_renderer: unknown, _scene: unknown, _camera: unknown, plan: PostPlan) => {
       const idx = built.length;
       pipelineEvents.push(`build:${idx}`);
-      const rec = { plan, updates: [] as FogVolumeBox[][], renders: 0, plainRenders: 0, meterAsks: 0, disposed: false, luts: [] as (THREE.Texture | null)[], params: [] as PostNumbers[], scales: [] as number[], most: [] as (number | undefined)[] };
+      const rec = { plan, updates: [] as FogVolumeBox[][], renders: 0, plainRenders: 0, meterAsks: 0, disposed: false, luts: [] as (THREE.Texture | null)[], params: [] as PostNumbers[], scales: [] as number[], most: [] as (number | undefined)[], holds: [] as boolean[] };
       built.push(rec);
       const passes = ['render', ...(plan.ao ? [plan.ao.kind] : []), ...(plan.fogMarch ? ['fogMarch'] : []), ...(plan.fogVolumes ? ['fogVolumes'] : []), ...(plan.dof ? ['dof'] : []), ...(plan.bloom ? ['bloom'] : []), 'output', ...(plan.grading ? ['grading'] : []), ...(plan.aa !== 'none' ? [plan.aa] : []), ...(plan.upscale ? [plan.upscale.filter] : [])];
       return {
@@ -58,7 +58,7 @@ vi.mock('./environment-nodes', async (importOriginal) => {
         },
         internalSize: () => null,
         temporalHolding: () => (plan.aa === 'taau' ? false : null),
-        setTemporalHold: () => undefined,
+        setTemporalHold: (allowed: boolean) => rec.holds.push(allowed),
         meterSource: () => (rec.meterAsks += 1, null),
         setParams: (p: PostNumbers) => rec.params.push(p),
         render: () => {
@@ -377,6 +377,50 @@ describe('environment renderer on WebGPURenderer', () => {
     expect(renderer.toneMappingExposure).toBe(1);
     env.dispose();
     expect(scene.children).toHaveLength(0);
+  });
+
+  it('lets a still view hold its picture but in the frames in which the look, the sun or something in view changes', () => {
+    let onScreen = false;
+    const turns = { stamp: 0, over: (n: number) => n !== Number.POSITIVE_INFINITY || !onScreen, retire: (dispose: () => void) => dispose() };
+    const env = createEnvironmentRenderer(Object.assign(nodeRenderer(), { backend: { isWebGPUBackend: true }, copyTextureToTexture: () => undefined }), new THREE.Scene(), { loadTexture: async () => null, ahead: { turns, toCome: () => [] } });
+    const camera = new THREE.PerspectiveCamera();
+    const base = { sky: { mode: 'gradient' as const, topColor: '#4080ff' }, post: { grading: { contrast: 0.1 } } };
+    /** What the stack is told in this frame and in the two after it. */
+    const holds = (): boolean[] => {
+      const { holds: told } = built.at(-1) ?? { holds: [] };
+      told.length = 0;
+      for (let i = 0; i < 3; i += 1) env.render(camera);
+      onScreen = true;
+      return built.at(-1)!.holds.slice(-3);
+    };
+    env.set(base);
+    expect(holds()).toEqual([false, true, true]);
+    expect(holds()).toEqual([true, true, true]);
+    env.setBlend({ ...base, fog: { mode: 'exp2', color: '#808080', density: 0.01 } });
+    expect(holds()).toEqual([false, true, true]);
+    // The project's own look changes below a blend: nothing of it is seen.
+    env.set({ ...base, post: { exposure: 2, grading: { contrast: 0.1 } } });
+    expect(holds()).toEqual([true, true, true]);
+    env.setBlend(null);
+    expect(holds()).toEqual([false, true, true]);
+    env.setBlend(null);
+    expect(holds()).toEqual([true, true, true]);
+    env.setKeyLightDirection([0, -1, -1]);
+    expect(holds()).toEqual([false, true, true]);
+    env.setKeyLightDirection([0, -1, -1]);
+    expect(holds()).toEqual([true, true, true]);
+    env.setAnimating(true);
+    expect(holds()).toEqual([false, false, false]);
+    env.setAnimating(false);
+    expect(holds()).toEqual([true, true, true]);
+    // A sky's light is made again some frames after its last: until it is there the picture is not the last one.
+    const lit = (topColor: string): boolean[] => {
+      env.setBlend({ ...base, sky: { mode: 'gradient', topColor } });
+      return holds();
+    };
+    expect(lit('#ff8040')).toEqual([false, true, true]);
+    expect(lit('#80ff40')).toEqual([false, false, false]);
+    env.dispose();
   });
 
   it('a blended sky has its light made again into the same map, only past the threshold, at most every 30th frame', () => {
