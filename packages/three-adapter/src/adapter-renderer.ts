@@ -38,8 +38,6 @@ export interface AdapterRendererHost {
   pixelRatioCap(): number;
   /** Whether frames are drawn with sharp pixels (render-control.ts). */
   sharpPixels(): boolean;
-  /** The drawing buffer has another size on a canvas of the same one: what is made to its size follows. */
-  resized(): void;
   /** Before set-up: what held the previous renderer (the environment renderer) goes. */
   dropRendererState(): void;
   /** After set-up: the parts that draw with it follow (effects, lights, the precompile). */
@@ -116,7 +114,6 @@ export class AdapterRenderer {
       this.letSharpGo();
       this.pixelRatio = renderPixelRatio(globalThis.window?.devicePixelRatio, this.host.pixelRatioCap());
       renderer.setPixelRatio(this.pixelRatio);
-      this.host.resized();
     }
     const current = renderer.getSize(this.size);
     if (current.x !== w || current.y !== h || this.canvas?.width !== Math.floor(w * renderer.getPixelRatio())) renderer.setSize(w, h, false);
@@ -140,7 +137,6 @@ export class AdapterRenderer {
     if (canvas?.width === fit.width && canvas.height === fit.height && renderer.getPixelRatio() === fit.ratio) return;
     // three takes a size in CSS pixels and rounds it down once it is multiplied: half a pixel more comes out as asked.
     renderer.setDrawingBufferSize((fit.width + 0.5) / fit.ratio, (fit.height + 0.5) / fit.ratio, fit.ratio);
-    this.host.resized();
   }
 
   /** The display's own pixels under the canvas: a browser moves a box's edges to the nearest ones. */

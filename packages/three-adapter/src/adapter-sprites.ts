@@ -96,7 +96,7 @@ const rgb = (hex: string): number => parseInt(hex.slice(1), 16);
 
 function lookOf(c: SpriteComponent, over: SpriteLookOverride | undefined): SpriteLookValues {
   const v = { ...SPRITE_DEFAULTS, ...c, ...over };
-  return { tint: rgb(v.tint), flash: rgb(v.flash), flashAmount: v.flashAmount, cutoff: v.cutoff, lightWrap: v.lightWrap, paletteRow: v.paletteRow, facing: FACING[v.facing] };
+  return { tint: rgb(v.tint), flash: rgb(v.flash), flashAmount: v.flashAmount, cutoff: v.cutoff, lightWrap: v.lightWrap, paletteRow: v.paletteRow, inFocus: v.inFocus, facing: FACING[v.facing] };
 }
 
 /** One sprite as it is drawn. */

@@ -880,7 +880,8 @@ export interface PostConfig {
   grading?: { contrast?: number; saturation?: number; brightness?: number; tint?: string; lut?: string; lift?: number; gamma?: number; gain?: number };
   vignette?: { enabled: boolean; darkness?: number; offset?: number };
   ssao?: { enabled: boolean; radius?: number; intensity?: number };
-  dof?: { enabled: boolean; focus?: number; aperture?: number; maxBlur?: number };
+  /** Depth of field: `followTarget` focuses on what the live camera follows or looks at, and at `focus` metres where it has no target. */
+  dof?: { enabled: boolean; focus?: number; followTarget?: boolean; aperture?: number; maxBlur?: number };
   /** `taau`: temporal upscaling (WebGPU in Play and exports; SMAA in its place elsewhere). */
   antialias?: AntialiasKind;
 }
@@ -1241,7 +1242,7 @@ export function validatePost(value: unknown, path: string, errors: ModelErrorV2[
     },
     vignette: { enabled: { kind: 'bool' }, darkness: { kind: 'num', min: 0, max: 1 }, offset: { kind: 'num', min: 0, max: 2 } },
     ssao: { enabled: { kind: 'bool' }, radius: { kind: 'num', min: 0.01, max: 4 }, intensity: { kind: 'num', min: 0, max: 4 } },
-    dof: { enabled: { kind: 'bool' }, focus: { kind: 'num', min: 0.1, max: 1000 }, aperture: { kind: 'num', min: 0, max: 0.1 }, maxBlur: { kind: 'num', min: 0, max: 0.05 } },
+    dof: { enabled: { kind: 'bool' }, focus: { kind: 'num', min: 0.1, max: 1000 }, followTarget: { kind: 'bool' }, aperture: { kind: 'num', min: 0, max: 0.1 }, maxBlur: { kind: 'num', min: 0, max: 0.05 } },
   };
   for (const [k, rules] of Object.entries(sub)) {
     if (v[k] !== undefined) checkFields(v[k], `${path}/${k}`, rules, k === 'grading' || o.effectsPartial === true ? [] : ['enabled'], errors);

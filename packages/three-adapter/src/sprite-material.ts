@@ -30,7 +30,7 @@ import { clipLast, clipMotion, clipNow, lastCameraRight, lastCameraUp, needsPrev
 import { STEADY_SHAPE_KEY } from './shadow-casters';
 import { placeForSun, placeOnCard, SpriteNodeMaterial, towardLight, turnedTo, type CardAxes } from './sprite-light';
 import { markedOutput } from './sprite-mark';
-import { FACING, SPRITE_ROW_KEY, type SpriteRows } from './sprite-rows';
+import { FACING, SPRITE_ROW_KEY, standOf, type SpriteRows } from './sprite-rows';
 import { declareVertexReach } from './vertex-reach';
 import { maxScaleOf } from './view-cull';
 import { SUN_FIELD_VERTEX_NORMAL_KEY } from './voxel-sun-field';
@@ -80,15 +80,10 @@ const vTint: N = varyingProperty('vec4', 'spriteTint');
 const vFlash: N = varyingProperty('vec4', 'spriteFlash');
 /** The pivot in view space; the light wrap. */
 const vPivot: N = varyingProperty('vec4', 'spritePivot');
-/** The way the picture runs for a light, in view space; how it stands and its palette row ({@link twoNumbers}). */
+/** The way the picture runs for a light, in view space; how it stands (`standOf`). */
 const vRuns: N = varyingProperty('vec4', 'spriteRuns');
 /** What its last place on the screen has more than this one (clip x, y and w: nothing at all where it stands); how new the picture is. */
 const vLast: N = varyingProperty('vec4', 'spriteLast');
-
-/** How a sprite stands (one of four) and a whole number, as one; and each of them again. */
-export const twoNumbers = (facing: N, whole: N): N => facing.add(whole.mul(4));
-export const secondOf = (both: N): N => floor(both.add(0.5).div(4));
-export const firstOf = (both: N): N => both.sub(secondOf(both).mul(4));
 
 /** What the colour's read of the page leaves for the maps beside it. */
 const pageNormal: N = property('vec3', 'spriteNormal');
@@ -130,17 +125,18 @@ function vertexStage(rows: SpriteRows): N {
     const column = (i: number): N => (batch ? (instanceColumn(i) as N) : TSL.modelWorldMatrix.element(i));
     const [x, y, place] = [0, 1, 3].map((i) => column(i).xyz.toVar()) as [N, N, N];
     const row = rows.nodes(batch ? column(1).w : ownRow);
+    const facing = standOf.facing(row.stand).toVar();
     const corner = positionGeometry.xy;
     const at = row.at.xy.add(corner.mul(row.at.zw)).toVar();
     const shadow = isShadow(builder);
     const camera = TSL.cameraWorldMatrix;
-    const turned = shadow ? turnedTo(towardLight(TSL.cameraProjectionMatrix, camera, TSL.cameraPosition, place), WORLD_UP, row.runs, isWhole(row.facing)) : turnedToView(row.facing, camera.element(0).xyz, camera.element(1).xyz);
-    const { right, up } = pictureAxes(row.facing, turned, x, y);
+    const turned = shadow ? turnedTo(towardLight(TSL.cameraProjectionMatrix, camera, TSL.cameraPosition, place), WORLD_UP, row.runs, isWhole(facing)) : turnedToView(facing, camera.element(0).xyz, camera.element(1).xyz);
+    const { right, up } = pictureAxes(facing, turned, x, y);
     const world = place.add(right.mul(at.x)).add(up.mul(at.y)).toVar();
 
     vAt.assign(vec4(row.on.xy.add(vec2(corner.x, float(1).sub(corner.y)).mul(row.on.zw)), at.x.mul(length(x)), at.y.mul(length(y))));
     vFrame.assign(vec4(min(row.on.x, row.on.x.add(row.on.z)), row.on.y, abs(row.on.z), row.on.w));
-    vRuns.assign(vec4(TSL.cameraViewMatrix.mul(vec4(row.runs, 0)).xyz, twoNumbers(row.facing, row.paletteRow)));
+    vRuns.assign(vec4(TSL.cameraViewMatrix.mul(vec4(row.runs, 0)).xyz, row.stand));
     const kept = float(1).sub(row.shares.x);
     vTint.assign(vec4(row.tint.mul(kept), row.shares.y));
     if (!shadow) {
@@ -151,7 +147,7 @@ function vertexStage(rows: SpriteRows): N {
       TSL.normalLocal.assign(batch ? out : TSL.transpose(mat3(TSL.modelWorldMatrix)).mul(out));
     }
     if (needsPreviousPlace(builder)) {
-      const last = pictureAxes(row.facing, turnedToView(row.facing, lastCameraRight, lastCameraUp), select(row.moved, row.lastX, x), select(row.moved, row.lastY, y));
+      const last = pictureAxes(facing, turnedToView(facing, lastCameraRight, lastCameraUp), select(row.moved, row.lastX, x), select(row.moved, row.lastY, y));
       const was = clipLast(select(row.moved, row.lastPlace, place).add(last.right.mul(at.x)).add(last.up.mul(at.y)));
       vLast.assign(vec4(was.sub(clipNow(world)).xyw, freshShare(row.pictureAge)));
     }
@@ -166,7 +162,7 @@ type PageNodes = Partial<Record<(typeof SLOTS)[number], N>> & { readonly color: 
 function texelColour(page: PageNodes, texel: N): N {
   const c = page.color.load(texel).toVar();
   if (page.palette === undefined) return c;
-  const own = page.palette.load(ivec2(round(c.r.mul(255)), secondOf(vRuns.w))).toVar();
+  const own = page.palette.load(ivec2(round(c.r.mul(255)), standOf.paletteRow(vRuns.w))).toVar();
   return vec4(own.rgb, own.a.mul(c.a));
 }
 
@@ -231,13 +227,13 @@ function normalStage(): N {
 
 /** Where this pixel is looked up in a light's shadow, in view space (`placeOnCard`). */
 function onCard(toLight: (from: N) => N, texel: N): N {
-  const facing = firstOf(vRuns.w).toVar();
+  const facing = standOf.facing(vRuns.w).toVar();
   const point = { pivot: vPivot.xyz, runs: vRuns.xyz, across: vAt.z, along: vAt.w, whole: isWhole(facing), fixed: isFixed(facing), place: TSL.positionView, face: TSL.normalViewGeometry };
   return placeOnCard(point, TSL.cameraViewMatrix.element(1).xyz, toLight, texel);
 }
 const underLamp: OwnShadowPlace = (lamp, texel) => onCard((from) => lamp.sub(from), texel);
 /** The way a picture is taken off the ground it stands on (the vertex stage): straight up, whichever way it is turned. */
-const offTheGround: N = select(isFixed(firstOf(vRuns.w)), TSL.normalWorldGeometry, WORLD_UP);
+const offTheGround: N = select(isFixed(standOf.facing(vRuns.w)), TSL.normalWorldGeometry, WORLD_UP);
 
 /** How far the pixel moved over the screen: by nothing, to the last bit, where the vertex stage found no difference. */
 function motionStage(): N {
@@ -262,6 +258,7 @@ export class SpriteMaterials {
   private readonly underSun: N = placeForSun(onCard);
   private readonly wrap: N = vPivot.w;
   private readonly fresh: N = vLast.w;
+  private readonly marked: N = markedOutput(standOf.inFocus(vRuns.w));
 
   constructor(rows: SpriteRows) {
     this.position = vertexStage(rows);
@@ -307,7 +304,7 @@ export class SpriteMaterials {
         m.receivedShadowPositionNode = this.underSun;
         m.colorNode = colour;
         m.emissiveNode = glow;
-        m.outputNode = markedOutput;
+        m.outputNode = this.marked;
         m.wrapNode = this.wrap;
         if (normal !== null) m.normalNode = normal;
         if (page.packed !== undefined) {

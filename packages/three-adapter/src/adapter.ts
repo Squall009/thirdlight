@@ -297,7 +297,6 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   const renderer: AdapterRenderer = new AdapterRenderer(canvas as CanvasLike | null, opts, {
     pixelRatioCap: () => qualityControl.pixelRatioCap(),
     sharpPixels: () => renderControl.sharpPixels(),
-    resized: () => environment.resized(),
     dropRendererState: () => {
       unlistenBuildReleased?.();
       unlistenBuildReleased = null;
@@ -399,11 +398,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       renderControl, lodTuning: graph.lodTuning,
       setLightLimits: (limits) => lights.setLimits(limits),
       programsChanged: () => void rebuildPrograms(scene, precompile, level.warmer),
-      setPixelRatioCap: (cap) => {
-        renderer.setPixelRatioCap(cap);
-        // The post stack follows the new drawing-buffer size.
-        environment.resized();
-      },
+      setPixelRatioCap: (cap) => renderer.setPixelRatioCap(cap),
       environment: () => environment.renderer,
       setShadowAtlas: (side: number) => clusters.setShadowAtlas(side),
       ...(opts.textureStreamer !== undefined ? { setTextureBudget: (bytes: number) => opts.textureStreamer!.setBudget(bytes) } : {}),

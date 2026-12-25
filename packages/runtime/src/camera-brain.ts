@@ -24,6 +24,7 @@ import { virtualCameraOcclusion, type CameraOcclusion } from '@thirdlight/projec
 
 import type { ActionFrame } from './actions';
 import { blendExposureLook, cameraExposureLook, type ExposureFields, type ExposureLook } from './auto-exposure';
+import { blendFocus, focusOn, type CameraFocus } from './camera-focus';
 import { newPullIn, pullInDistance, resetPullIn, type PullInState } from './camera-pull-in';
 import {
   applyShake,
@@ -215,6 +216,8 @@ export interface CameraViewInfo {
   readonly region?: string | null;
   /** The object the live camera follows or frames (absent: none) — what block layers' cut-aways test by default. */
   readonly target?: string;
+  /** Where that object is along the view, blended with the camera blend (absent: the view has no target): what a look's depth of field follows. */
+  readonly focus?: CameraFocus;
   /** See-through as the game's scripts set it (absent: no call yet; the project's settings stand). */
   readonly seeThrough?: import('./see-through-control').SeeThroughScriptState;
   /**
@@ -362,12 +365,12 @@ export class CameraBrain {
   private liveId: string | null = null;
   /** The camera a timeline forces live (null: none); it wins over a game mode's camera. */
   private timelineOverrideId: string | null = null;
-  private blend: { from: CameraPose; fromId: string | null; fromLive: boolean; steps: number; total: number; style: CameraBlendStyle; fromOcclusion: CameraOcclusion | null; fromExposure: ExposureLook | null } | null = null;
+  private blend: { from: CameraPose; fromId: string | null; fromLive: boolean; steps: number; total: number; style: CameraBlendStyle; fromOcclusion: CameraOcclusion | null; fromExposure: ExposureLook | null; fromFocus: CameraFocus | null } | null = null;
   /**
    * The occlusion mode on screen (null: no camera's), whether a camera evaluated this step was pulled in past a
-   * collider (the step is a cut), and the auto-exposure on screen (null: none).
+   * collider (the step is a cut), and the auto-exposure and the focus on screen (null: none).
    */
-  private readonly occl: { view: CameraOcclusion | null; cut: boolean; exposure: ExposureLook | null } = { view: null, cut: false, exposure: null };
+  private readonly occl: { view: CameraOcclusion | null; cut: boolean; exposure: ExposureLook | null; focus: CameraFocus | null } = { view: null, cut: false, exposure: null, focus: null };
   /** A blend a script asked for with the change it made (used by the next switch). */
   private pendingBlend: { style: CameraBlendStyle; seconds: number } | null = null;
   private impulses: Impulse[] = [];
@@ -457,6 +460,7 @@ export class CameraBrain {
     this.overrideId = null;
     this.occl.view = null;
     this.occl.exposure = null;
+    this.occl.focus = null;
   }
 
   /**
@@ -744,10 +748,10 @@ export class CameraBrain {
         cut = true;
       } else if (this.blend === null && (leaving !== undefined || this.liveId === null)) {
         // From the camera that was live, still moving (or the base pose).
-        this.blend = { from: newPose(), fromId: this.liveId, fromLive: true, steps: 0, total: Math.max(1, Math.round(seconds * this.hz)), style, fromOcclusion: this.occl.view, fromExposure: this.occl.exposure };
+        this.blend = { from: newPose(), fromId: this.liveId, fromLive: true, steps: 0, total: Math.max(1, Math.round(seconds * this.hz)), style, fromOcclusion: this.occl.view, fromExposure: this.occl.exposure, fromFocus: this.occl.focus };
       } else {
         // Interrupted blend (or a camera that left): from the blended view, frozen.
-        this.blend = { from: copyPose(this.unshaken, newPose()), fromId: null, fromLive: false, steps: 0, total: Math.max(1, Math.round(seconds * this.hz)), style, fromOcclusion: this.occl.view, fromExposure: this.occl.exposure };
+        this.blend = { from: copyPose(this.unshaken, newPose()), fromId: null, fromLive: false, steps: 0, total: Math.max(1, Math.round(seconds * this.hz)), style, fromOcclusion: this.occl.view, fromExposure: this.occl.exposure, fromFocus: this.occl.focus };
       }
       // A camera going live starts from where its rig is now (no damping lag from a previous pivot, no old pull-in).
       if (next !== null) {
@@ -763,9 +767,11 @@ export class CameraBrain {
 
     // Advance and evaluate the live camera (it alone reads input and rides its rail).
     this.occl.cut = false;
+    let focus: CameraFocus | null = null;
     if (next !== null) {
       this.advance(next, action, dt);
       this.evaluate(next, world, dt);
+      focus = this.targetPoint(next, world, this.targetAt) ? focusOn(next.pose, this.targetAt) : null;
     }
     // A blend source that is a live camera keeps moving while the view leaves it.
     const b = this.blend;
@@ -777,11 +783,13 @@ export class CameraBrain {
         else if (src !== undefined) {
           this.evaluate(src, world, dt);
           fromPose = src.pose;
+          b.fromFocus = this.targetPoint(src, world, this.targetAt) ? focusOn(src.pose, this.targetAt) : null;
         } else {
           // The source left mid-blend: continue from where it was.
           b.fromLive = false;
           copyPose(this.unshaken, b.from);
           fromPose = b.from;
+          b.fromFocus = this.occl.focus;
         }
       } else fromPose = b.from;
     }
@@ -793,13 +801,15 @@ export class CameraBrain {
       blendPoses(fromPose, target, w, this.unshaken);
       // A mode cannot be half one and half the other: the incoming camera's from the blend's midpoint.
       this.occl.view = t < 0.5 ? b.fromOcclusion : (next?.occlusion ?? null);
-      // The exposure settings blend as the pose does.
+      // The exposure settings and the focus blend as the pose does.
       this.occl.exposure = blendExposureLook(b.fromExposure, next?.exposure ?? null, w);
+      this.occl.focus = blendFocus(b.fromFocus, focus, w);
       if (t >= 1) this.blend = null;
     } else {
       copyPose(target, this.unshaken);
       this.occl.view = next?.occlusion ?? null;
       this.occl.exposure = next?.exposure ?? null;
+      this.occl.focus = focus;
     }
 
     // Shake: the live camera's constant shake (weighted by the blend) and the impulses.
@@ -1295,6 +1305,7 @@ export class CameraBrain {
       ...(this.regions.size > 0 && live?.data.rig === 'track' ? { region: live.region } : {}),
       // The live camera's target object, when it has one.
       ...(live !== undefined && live.target !== null ? { target: live.target } : {}),
+      ...(this.occl.focus !== null ? { focus: this.occl.focus } : {}),
     };
   }
 

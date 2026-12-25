@@ -47,8 +47,8 @@
  *   frame). Its size and edges stay as authored.
  * - `interactor.strength` — how hard the object presses into the interaction
  *   field (foliage bending round it); the renderer reads it the frame after.
- * - `sprite.tint/flash/flashAmount/cutoff/lightWrap/paletteRow` — how a sprite
- *   looks; the renderer reads it the frame after (what it plays: `ctx.sprite`).
+ * - `sprite.tint/flash/flashAmount/cutoff/lightWrap/paletteRow/inFocus` — how a
+ *   sprite looks; the renderer reads it the frame after (what it plays: `ctx.sprite`).
  * - `parts.slots` — which part a slot of a character wears (`{slot: {asset}}`,
  *   `null`: back to the authored slot), as `ctx.parts` writes them (parts.ts);
  *   the renderer wears a part once it has loaded.
@@ -116,7 +116,7 @@ export interface BehaviorEntityHandle {
    * `color`/`intensity`/`range`, mover `speed`/`active`, `materialParams` ({ material: { parameter: value } }),
    * `materials` ({ slot: materialId | null } on a model, box or instance set: shown once the material has loaded),
    * interactor `strength` (how hard it bends foliage; drawn the frame after), sprite `tint`, `flash`, `flashAmount`,
-   * `cutoff`, `lightWrap` and `paletteRow` (what it plays: `ctx.sprite`), parts `slots` ({ slot: { asset } | null }
+   * `cutoff`, `lightWrap`, `paletteRow` and `inFocus` (what it plays: `ctx.sprite`), parts `slots` ({ slot: { asset } | null }
    * on a model: the part worn there, shown once loaded; `ctx.parts` writes the same slots at once).
    * Any other field is refused: the result names it (nothing of a refused patch is written).
    * @graphNode Set component

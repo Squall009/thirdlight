@@ -10,12 +10,13 @@
 import { frameTimeMs } from './frame-time';
 import { voxelWorldDecalsOf } from './voxel-world-decals';
 import * as THREE from 'three';
-import type { ExposureLook } from '@thirdlight/runtime';
+import type { CameraViewInfo } from '@thirdlight/runtime';
 import { frameArbiter, threadProfiler as P } from '@thirdlight/shared';
 import { applyStampedCut, coverReach } from './stamped-draw-cut';
 
 import { putBackOnThrow, type OwnTargetRenderer } from './own-target-draw';
 import { buildPacerOf } from './build-pacer';
+import { CameraSteps } from './camera-steps';
 import { drawWithAsyncPipelines, setPrecompileSyncBuild } from './node-builds';
 import { dedupedSceneDrawables } from './program-warmer';
 import type { AdapterEffects } from './adapter-effects';
@@ -95,9 +96,10 @@ type FrameRuntime = {
   takeMaterialChanges?: () => MaterialRenderChangeLike[];
   materialSwaps?: () => ReadonlyMap<string, MaterialMappingLike>;
   isPaused?: boolean;
-  /** The view's auto-exposure on screen and whether a loaded camera has one (camera brain `CameraViewInfo`). */
-  cameraView?: () => { exposure?: ExposureLook; autoExposureLoaded?: true } | null;
+  /** The view on screen: the live camera and what it follows, its auto-exposure and where its target is. */
+  cameraView?: () => CameraView | null;
 };
+type CameraView = Partial<CameraViewInfo>;
 
 export class AdapterFrame {
   /** The hidden set last derived from (the runtime hands out the same set while nothing changes). */
@@ -133,6 +135,7 @@ export class AdapterFrame {
   private readonly passSize = new THREE.Vector2();
   /** The view's far plane: the lens's, raised to hold the near field's reach. */
   private readonly farPlane = new ViewFarPlane();
+  private readonly cameraSteps = new CameraSteps();
   /** The frame's view as the pose test reads it, and the shadowed local lights' reach (scratch). */
   private readonly poseFrustum = new THREE.Frustum();
   private readonly poseMatrix = new THREE.Matrix4();
@@ -217,8 +220,8 @@ export class AdapterFrame {
     if (lightsTouched) this.p.selectLights();
   }
 
-  /** The view as the runtime's camera brain resolved it (the engine owns the view), interpolated like every transform. */
-  private applyResolvedCamera(): void {
+  /** The view as the runtime's camera brain resolved it (the engine owns the view), interpolated like every transform, and stepped where its camera asks for it. */
+  private applyResolvedCamera(view: CameraView | null): void {
     const camera = this.p.state.camera;
     if (camera === null) return;
     const { viewPos, viewRot } = this;
@@ -230,6 +233,7 @@ export class AdapterFrame {
     camera.near = lens.near;
     this.farPlane.setLens(camera, lens.far);
     camera.far = lens.far;
+    if (view !== null) this.cameraSteps.follow(camera, view, this.p.entities.docs, this.p.graph);
   }
 
   /**
@@ -353,11 +357,12 @@ export class AdapterFrame {
       const worldError = this.syncWorld();
       P.end(FS.sync);
       if (worldError !== null) return { ok: false, error: worldError };
-      this.applyResolvedCamera();
+      const view = this.rt.cameraView?.() ?? null;
+      this.applyResolvedCamera(view);
       this.syncEntityLooks();
       this.stepPresentation();
       const camera = p.state.camera!;
-      const [w, h] = this.prepareView(renderer, camera);
+      this.prepareView(renderer, camera);
       // Shadows on before the draw (and before the precompile below, so the programs are built with
       // them); the first frame with the key light's shadow is its probe: if it throws, shadows go off
       // (soft degradation: the `shadows`/`shadowReason` pair is the diagnostic) and it is drawn again without.
@@ -366,8 +371,8 @@ export class AdapterFrame {
       p.surfaceLight?.prepare(renderer);
       p.probes.beforeFrame(renderer as unknown as Parameters<typeof p.probes.beforeFrame>[0], camera);
       try {
-        p.environment.beforeFrame(renderer, w, h, p.environmentFrame);
-        const view = this.rt.cameraView?.() ?? null;
+        p.environment.renderer?.setFocus(view?.focus ?? null);
+        p.environment.beforeFrame(renderer, p.environmentFrame);
         p.environment.renderer?.setExposure(view?.exposure ?? null, view?.autoExposureLoaded === true);
       } catch (e) {
         return { ok: false, error: adapterError('render_failed', `render failed: ${String(e)}`) };
@@ -515,8 +520,8 @@ export class AdapterFrame {
     P.end(FS.animation);
   }
 
-  /** The canvas size, then everything each view draws for this camera, culled; the drawing size is returned. */
-  private prepareView(renderer: AnyRenderer, camera: THREE.PerspectiveCamera): [number, number] {
+  /** The canvas size, then everything each view draws for this camera, culled. */
+  private prepareView(renderer: AnyRenderer, camera: THREE.PerspectiveCamera): void {
     const p = this.p;
     const { graph, level, viewCull } = p;
     p.lights.followCamera(camera);
@@ -591,7 +596,6 @@ export class AdapterFrame {
     P.begin(FS.lights);
     p.clusters.frame(renderer as unknown as Parameters<typeof p.clusters.frame>[0], camera);
     P.end(FS.lights);
-    return [w, h];
   }
 
   /** The decal pages that arrived go to the GPU; the projected decals' table and index follow their decals. */

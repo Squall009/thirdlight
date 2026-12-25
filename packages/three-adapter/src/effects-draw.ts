@@ -34,6 +34,7 @@ import { drawnAnew } from './first-draws';
 import { frameDepth } from './frame-copy';
 import { GraphBank, textureShape } from './graph-share';
 import { motionFrameSeconds, needsPreviousPlace, OWN_PREVIOUS_POSITION_KEY } from './motion-vectors';
+import { addLight } from './sprite-mark';
 import { VOLUME_PARTICLE_CENTRE_KEY, VOLUME_READ_KIND_KEY } from './voxel-light-volume-layout';
 
 const TSL: N = TSLTyped;
@@ -197,7 +198,7 @@ export function applyBlend(m: THREE.Material, blend: string): void {
   m.side = THREE.DoubleSide;
   switch (blend) {
     case 'additive':
-      m.blending = THREE.AdditiveBlending;
+      addLight(m);
       break;
     case 'premultiplied':
       m.blending = THREE.CustomBlending;

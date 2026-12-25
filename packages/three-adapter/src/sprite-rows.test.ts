@@ -5,7 +5,7 @@ import type { ShownFrame } from './sprite-pictures';
 import { FACING, SpriteRows, type SpriteLookValues } from './sprite-rows';
 import { rowOf, rowsRenderer } from './sprite-rows-fixture';
 
-const LOOK: SpriteLookValues = { tint: 0xff8000, flash: 0x0000ff, flashAmount: 1, cutoff: 0.5, lightWrap: 0, paletteRow: 7, facing: FACING.camera };
+const LOOK: SpriteLookValues = { tint: 0xff8000, flash: 0x0000ff, flashAmount: 1, cutoff: 0.5, lightWrap: 0, paletteRow: 7, inFocus: true, facing: FACING.camera };
 const WALK: ShownFrame = { frame: { page: 0, on: [0.25, 0.5, 0.125, 0.5], at: [-1, 0, 3, 2] }, mirrored: false };
 
 describe.each([['WebGPU', false], ['WebGL 2', true]] as const)('the rows of sprites (%s)', (_name, webgl) => {
@@ -21,7 +21,7 @@ describe.each([['WebGPU', false], ['WebGL 2', true]] as const)('the rows of spri
     expect(rowOf(rows, r, a)).toEqual([
       [0.25, 0.5, 0.125, 0.5],
       [-1, 0, 3, 2],
-      [0xff8000, 0x0000ff, 0xff8000, 7 * 4 + 1],
+      [0xff8000, 0x0000ff, 0xff8000, 7 * 8 + 4 + 1],
       [0, 0, 0, 1],
       [0, 0, 0, -(2 ** 22)],
       [0, 0, 0, 0],

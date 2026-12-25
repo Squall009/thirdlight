@@ -38,6 +38,7 @@ export const sprite: ComponentDescriptor = {
     num('flashAmount', 'Flash amount', '0: the picture\'s own colours, 1: the flash colour alone.', { min: L.flashAmount.min, max: L.flashAmount.max, step: 0.05, default: D.flashAmount, group: 'Look' }),
     num('cutoff', 'Cut-off', 'Nothing is drawn where the picture\'s alpha is below it.', { min: L.cutoff.min, max: L.cutoff.max, step: 0.05, default: D.cutoff, group: 'Look' }),
     num('lightWrap', 'Light wrap', 'How far light reaches round the figure: 0 lights it as a flat board, 1 from every side alike.', { min: L.lightWrap.min, max: L.lightWrap.max, step: 0.05, default: D.lightWrap, group: 'Look' }),
+    bool('inFocus', 'Always in focus', "Stays sharp whatever its distance, where the look's depth of field blurs the world around it.", { default: D.inFocus, group: 'Look' }),
     bool('castShadow', 'Casts shadows', 'Casts the outline of the picture it shows.', { default: true, omitDefault: true, group: 'Light' }),
     bool('receiveShadow', 'Receives shadows', 'Shows the realtime shadows falling on it.', { default: true, omitDefault: true, group: 'Light' }),
     lightLayerMask('lightLayers', 'Light layers', 'The light layers it is in: only lights whose light mask shares one of them light it, and it casts shadows only for lights whose shadow caster mask shares one.', 1, { group: 'Light' }),

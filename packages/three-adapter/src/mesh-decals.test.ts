@@ -78,11 +78,12 @@ describe('a decal material', () => {
     expect(meshes['crack']!.renderOrder).toBe(stain.renderOrder + 5);
     expect(decalRenderOrderFor(DECAL_LIMITS.sortOrderMax)).toBeLessThan(MERGED_RENDER_ORDER);
     expect(decalRenderOrderFor(DECAL_LIMITS.sortOrderMin)).toBeLessThan(decalRenderOrderFor(DECAL_LIMITS.sortOrderMax));
-    // Multiply: the unlit stain times the surface (the alpha kept); add: the lit colour added.
+    // Multiply: the unlit stain times the surface; add: the lit colour added. Both keep the alpha.
     const soot = meshes['soot']!.material as THREE.Material;
     expect(soot.type).toBe('MeshBasicNodeMaterial');
     expect([soot.blending, soot.blendSrc, soot.blendDst, soot.blendSrcAlpha, soot.blendDstAlpha]).toEqual([THREE.CustomBlending, THREE.ZeroFactor, THREE.SrcColorFactor, THREE.ZeroFactor, THREE.OneFactor]);
-    expect((meshes['glow']!.material as THREE.Material).blending).toBe(THREE.AdditiveBlending);
+    const glow = meshes['glow']!.material as THREE.Material;
+    expect([glow.blending, glow.blendSrc, glow.blendDst, glow.blendSrcAlpha, glow.blendDstAlpha]).toEqual([THREE.CustomBlending, THREE.SrcAlphaFactor, THREE.OneFactor, THREE.ZeroFactor, THREE.OneFactor]);
   });
 
   it('takes the fixed depth offset only with a standard depth buffer', async () => {

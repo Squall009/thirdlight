@@ -567,7 +567,7 @@ const COMPONENT_BASES: Record<string, J[]> = {
     { rig: 'fixed', autoExposure: true, exposureMin: 0.25, exposureBrightenSpeed: 2, exposureDarkenSpeed: 5, exposureMetering: 'average', exposureCompensation: -0.5 },
     { rig: 'follow', priority: 5, enabled: false, target: 'spawn-0001', targetOffset: [0, 1.5, 0], distance: 6, minDistance: 1, maxDistance: 20, yaw: 30, pitch: 25, pitchMin: -20, pitchMax: 60, yawAction: 'look', pitchAction: 'tilt', rotateSpeed: 90, zoomAction: 'zoom', zoomSpeed: 5, collision: false, collisionRadius: 0.3, damping: 0.2, fovY: 50, near: 0.2, far: 500, blend: 'linear', blendTime: 1, letterbox: 0.1, shakeAmplitude: 0.05, shakeFrequency: 6, shakeRotation: 1 },
     { rig: 'orbitPoint', distance: 15, minDistance: 5, maxDistance: 40, yaw: 45, pitch: 45, pitchMin: 20, pitchMax: 70, pitchAction: 'tilt', rotateSpeed: 60, zoomAction: 'zoom', zoomSpeed: 10, turnLeftAction: 'left', turnRightAction: 'right', yawStep: 90, turnTime: 0.3, point: [1, 0, 2], damping: 0.1, blend: 'cut' },
-    { rig: 'topDown', target: 'spawn-0001', distance: 12, yaw: 90, damping: 0 },
+    { rig: 'topDown', target: 'spawn-0001', distance: 12, yaw: 90, damping: 0, pixelsPerMetre: 32 },
     { rig: 'fixed', target: 'spawn-0001', blend: 'eased', blendTime: 2 },
     { rig: 'rail', path: 'path-0001', progress: 0.25, railSpeed: 3, railMode: 'pingpong', target: 'spawn-0001' },
     // The track rig.
@@ -612,7 +612,7 @@ const COMPONENT_BASES: Record<string, J[]> = {
   animator: [{ controller: 'ctl-a', parameters: { speed: 1, grounded: true }, startTime: 0.25 }, { controller: 'ctl-a', randomStart: true, lookAt: { head: { bone: 'Head', yaw: 60, pitch: 30 }, neck: { bone: 'Neck', yaw: 30, pitch: 20 }, chest: { bone: 'Spine', yaw: 15, pitch: 10 }, target: 'spawn-0001', weight: 0.5, weightParameter: 'speed', turnSpeed: 180 } }, { controller: 'ctl-a', lookAt: { head: { bone: 'Head', yaw: 60, pitch: 30 }, point: [1, 2, 3] } }],
   parts: [{ slots: { chest: { asset: 'part-a', castShadow: false }, boots: { asset: null } } }, { slots: {} }],
   sprite: [
-    { sheet: 'hero', animation: 'Walk', speed: 1.5, randomStart: true, direction: 'movement', facing: 'camera', tint: '#ff8800', flash: '#ff0000', flashAmount: 0.25, cutoff: 0.4, lightWrap: 0.75, paletteRow: 2, castShadow: false, receiveShadow: false, lightLayers: 3 },
+    { sheet: 'hero', animation: 'Walk', speed: 1.5, randomStart: true, direction: 'movement', facing: 'camera', tint: '#ff8800', flash: '#ff0000', flashAmount: 0.25, cutoff: 0.4, lightWrap: 0.75, paletteRow: 2, inFocus: true, castShadow: false, receiveShadow: false, lightLayers: 3 },
     { sheet: 'hero', frame: 'hero-0' },
   ],
   faceMovement: [{ yawRight: 90, yawLeft: -90, turnSeconds: 0.12 }, { mode: 'velocity', yawOffset: -90, turnSeconds: 0.2 }],
@@ -631,7 +631,7 @@ const POST_FULL = {
   grading: { contrast: 0.1, saturation: 0.1, brightness: 0.1, tint: '#ffffff', lut: 'tex-a', lift: 0, gamma: 1, gain: 1 },
   vignette: { enabled: true, darkness: 0.5, offset: 1 },
   ssao: { enabled: true, radius: 0.5, intensity: 1 },
-  dof: { enabled: false, focus: 10, aperture: 0.002, maxBlur: 0.01 },
+  dof: { enabled: false, focus: 10, followTarget: true, aperture: 0.002, maxBlur: 0.01 },
 };
 const WIND_FULL = { direction: [1, 0], strength: 0.5, gust: 0.4, gustFrequency: 0.3, turbulence: 0.3, noise: 'tex-noise', speed: 6, scale: 24, octave: { scale: 0.3, speed: 1.5 } };
 // A scene's look.
@@ -650,7 +650,7 @@ const ENV_BASES: J[] = [
       {
         id: 'low',
         name: 'Low',
-        post: { bloom: { enabled: false, strength: 0.3, radius: 0.2, threshold: 1 }, ssao: { enabled: true, radius: 0.3, intensity: 1 }, dof: { enabled: false, focus: 5, aperture: 0.001, maxBlur: 0.005 }, antialias: 'fxaa' },
+        post: { bloom: { enabled: false, strength: 0.3, radius: 0.2, threshold: 1 }, ssao: { enabled: true, radius: 0.3, intensity: 1 }, dof: { enabled: false, focus: 5, followTarget: false, aperture: 0.001, maxBlur: 0.005 }, antialias: 'fxaa' },
         renderScale: 0.75,
         pixelRatio: 1,
         msaa: 0,

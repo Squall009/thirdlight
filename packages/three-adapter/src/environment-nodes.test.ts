@@ -134,7 +134,7 @@ describe('environment renderer on WebGPURenderer', () => {
     expect(scene.environment).toBeNull();
   });
 
-  it('plans the post stack per quality level and rebuilds only on a change (not on same-size frames)', () => {
+  it('plans the post stack per quality level and rebuilds only on a change', () => {
     const renderer = nodeRenderer();
     const scene = new THREE.Scene();
     const env = createEnvironmentRenderer(renderer, scene, { loadTexture: async () => null });
@@ -143,10 +143,7 @@ describe('environment renderer on WebGPURenderer', () => {
       quality: 'high',
       post: { toneMapping: 'aces', bloom: { enabled: true, strength: 1.5 }, ssao: { enabled: true, radius: 0.3 }, dof: { enabled: true, focus: 4 }, grading: { lift: 0.2 }, vignette: { enabled: true, darkness: 0.7 }, antialias: 'smaa' },
     });
-    for (let i = 0; i < 5; i++) {
-      env.resize(800, 600);
-      env.render(camera);
-    }
+    for (let i = 0; i < 5; i++) env.render(camera);
     expect(built).toHaveLength(1);
     const plan = built[0]!.plan;
     expect(plan.bloom).toEqual({ strength: 1.5, radius: 0.4, threshold: 0.85 });
@@ -735,6 +732,30 @@ describe('environment renderer on WebGPURenderer', () => {
       draw(look('gone', 0.9, 30));
       await settle();
       expect(built[0]!.luts.slice(2)).toEqual([null, null]);
+      expect(built).toHaveLength(1);
+      env.dispose();
+    });
+
+    it('is focused where the view has its target, as far as it has one, by a number a frame', () => {
+      const { env, draw } = playing();
+      const focused = (): number | undefined => built[0]!.params.at(-1)?.dof?.focus;
+      draw({ antialias: 'fxaa', dof: { ...dof, followTarget: true } });
+      // Nothing is followed yet: the look's own distance.
+      expect(built[0]!.plan.dof).toMatchObject({ focus: 12 });
+      env.setFocus({ distance: 6, share: 1 });
+      draw();
+      expect(focused()).toBe(6);
+      // Halfway through a blend to a camera that follows nothing.
+      env.setFocus({ distance: 6, share: 0.5 });
+      draw();
+      expect(focused()).toBe(9);
+      env.setFocus(null);
+      draw();
+      expect(focused()).toBe(12);
+      // A look that does not ask for it keeps its own distance.
+      env.setFocus({ distance: 6, share: 1 });
+      draw({ antialias: 'fxaa', dof });
+      expect(focused()).toBe(12);
       expect(built).toHaveLength(1);
       env.dispose();
     });

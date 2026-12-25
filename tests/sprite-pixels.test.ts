@@ -12,7 +12,8 @@ import { describe, expect, it } from 'vitest';
 import type { N } from '../packages/three-adapter/src/effects-tsl';
 import { isPicture, pictureFreshness, pictureMark, pictureMoves } from '../packages/three-adapter/src/motion-vectors';
 import { currentShare, shareLeft, shareToLeave, TAAU_CURRENT_WEIGHT } from '../packages/three-adapter/src/post-taau';
-import { firstOf, freshShare, FRESH_FRAMES, secondOf, shareAfter, tapsAcross, twoNumbers } from '../packages/three-adapter/src/sprite-material';
+import { freshShare, FRESH_FRAMES, shareAfter, tapsAcross } from '../packages/three-adapter/src/sprite-material';
+import { FACING, packedStand, standOf } from '../packages/three-adapter/src/sprite-rows';
 import { evaluate } from './support/tsl-cpu';
 
 const TSL: N = TSLTyped;
@@ -41,13 +42,16 @@ describe('how a picture is read', () => {
   });
 });
 
-describe('two whole numbers handed on as one', () => {
+describe('how a sprite stands, whether it stays in focus and its palette row, handed on as one number', () => {
   it('are read as they were, though what comes between the corners of a quad is not to the last bit', () => {
-    for (const [facing, row] of [[0, 0], [2, 0], [0, 1], [1, 7], [2, 255]] as const) {
-      const both = at(twoNumbers, facing, row);
-      for (const slip of [0, -1e-4, 1e-4]) {
-        expect(at(secondOf, both + slip)).toBe(row);
-        expect(at(firstOf, both + slip)).toBeCloseTo(facing, 3);
+    for (const facing of Object.values(FACING)) {
+      for (const inFocus of [false, true]) {
+        for (const paletteRow of [0, 1, 7, 255]) {
+          const all = packedStand({ facing, inFocus, paletteRow });
+          for (const slip of [0, -1e-4, 1e-4]) {
+            expect([at(standOf.facing, all + slip), at(standOf.inFocus, all + slip), at(standOf.paletteRow, all + slip)]).toEqual([facing, inFocus ? 1 : 0, paletteRow]);
+          }
+        }
       }
     }
   });

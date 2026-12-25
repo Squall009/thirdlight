@@ -20,9 +20,8 @@ function stage(css: { width: number; height: number; left?: number; top?: number
   let sizes = 0;
   const target = new THREE.CanvasTarget(canvas as unknown as HTMLCanvasElement);
   target.addEventListener('resize' as never, () => (sizes += 1));
-  let resized = 0;
-  const renderer = new AdapterRenderer(canvas, {}, { pixelRatioCap: () => state.cap, sharpPixels: () => state.sharp, resized: () => (resized += 1), dropRendererState: () => undefined, adopted: () => undefined });
-  return { canvas, renderer, three: target as unknown as AnyRenderer, sizes: () => sizes, resized: () => resized, drawn: () => [canvas.width, canvas.height] };
+  const renderer = new AdapterRenderer(canvas, {}, { pixelRatioCap: () => state.cap, sharpPixels: () => state.sharp, dropRendererState: () => undefined, adopted: () => undefined });
+  return { canvas, renderer, three: target as unknown as AnyRenderer, sizes: () => sizes, drawn: () => [canvas.width, canvas.height] };
 }
 
 const display = (percent: number): void => void vi.stubGlobal('window', { devicePixelRatio: percent / 100 });
@@ -60,7 +59,7 @@ describe('the game\'s canvas', () => {
     expect(s.canvas.style.imageRendering).toBe('pixelated');
     const before = s.sizes();
     s.renderer.fit(s.three);
-    expect([s.sizes(), s.resized()]).toEqual([before, 1]);
+    expect(s.sizes()).toBe(before);
   });
 
   it('takes the pixels a box between two of them is drawn on', () => {
@@ -80,11 +79,11 @@ describe('the game\'s canvas', () => {
     // A 4K screen at 150 %: the same size to the page.
     display(150);
     s.renderer.fit(s.three);
-    expect([...s.drawn(), s.renderer.pixelRatio, s.resized()]).toEqual([1920, 1080, 0.75, 2]);
+    expect([...s.drawn(), s.renderer.pixelRatio]).toEqual([1920, 1080, 0.75]);
     state.cap = 2;
     s.renderer.setPixelRatioCap(2);
     s.renderer.fit(s.three);
-    expect([...s.drawn(), s.resized()]).toEqual([3840, 2160, 3]);
+    expect(s.drawn()).toEqual([3840, 2160]);
   });
 
   it('is as it was once the player turns sharp pixels off, and when the game is gone', () => {
@@ -95,7 +94,7 @@ describe('the game\'s canvas', () => {
     state.sharp = false;
     s.renderer.fit(s.three);
     expect(s.drawn()).toEqual([1280, 720]);
-    expect([s.canvas.style.imageRendering, s.renderer.pixelRatio, s.resized()]).toEqual(['auto', 1, 2]);
+    expect([s.canvas.style.imageRendering, s.renderer.pixelRatio]).toEqual(['auto', 1]);
     state.sharp = true;
     s.renderer.fit(s.three);
     s.renderer.dispose();

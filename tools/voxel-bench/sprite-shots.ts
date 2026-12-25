@@ -2,7 +2,9 @@
  * The shots of sprite-room-cli.ts: what stands in the room, how it is drawn and which part of the picture is kept.
  * Each shot asks one question about how a sprite looks.
  */
-import { camera, figure, person, sun, walking, WALK_SPEED, type Run } from './sprite-room';
+import { DEFAULT_QUALITY_LEVELS } from '@thirdlight/project-model';
+
+import { box, camera, figure, FIGURE, PATTERN_TEXELS, person, sun, turnZ, walking, WALK_SPEED, type Run } from './sprite-room';
 import type { Box } from './texel-count';
 
 export interface SpriteVariant {
@@ -15,8 +17,8 @@ export interface SpriteVariant {
   post?: Record<string, unknown>;
   /** Project settings set before it (they stay for the variants after it). */
   settings?: Record<string, unknown>;
-  /** More changes before it (they stay too). */
-  change?: (run: Run) => Promise<unknown>;
+  /** More changes before it (they stay too); `built` is what the shot's build answered. */
+  change?: (run: Run, built: unknown) => Promise<unknown>;
   /** The display's scale (2 on a phone or a laptop at 200 %). */
   displayScale?: number;
   view?: { width: number; height: number };
@@ -47,7 +49,21 @@ const MEDIUM: SpriteVariant = { name: 'medium', note: 'as it is', query: `qualit
 const HIGH: SpriteVariant = { name: 'high', note: 'as it is: full scale, smoothed over time', query: `quality=high&${FIXED}` };
 const SHARP: SpriteVariant = { name: 'sharp', note: 'low with sharp pixels', query: 'quality=low', settings: { sharp_pixels: 1 } };
 const GRADED = { grading: { contrast: 0.05 } };
+const BLUR = { dof: { enabled: true, focus: 6, aperture: 0.02, maxBlur: 0.02 } };
+/** The levels a project ships that wants its blur at low and medium too: theirs switch it off. */
+const atEveryLevel = (run: Run): Promise<unknown> => run('setEnvironment', { environment: { qualityLevels: DEFAULT_QUALITY_LEVELS.map(({ post, ...level }) => ({ ...level, post: { ...post, dof: { enabled: true } } })) } });
 
+/** Many frames of a small picture, and from how far away a pixel of the figures is four of its (m, at a view 50 degrees high). */
+const SMALL = { width: 640, height: 360 };
+const FOUR = SMALL.height / ((4 * PATTERN_TEXELS) / FIGURE) / (2 * Math.tan((25 * Math.PI) / 180));
+/** The shot's camera (its build answers its settings) as it is, and moving the picture by whole pixels of the figures' sheet. */
+const unstepped: SpriteVariant = { ...SHARP, view: SMALL, name: 'smooth', note: 'as the camera moves', change: (run, built) => setCamera(run, built, {}) };
+const stepped: SpriteVariant = { ...SHARP, view: SMALL, name: 'stepped', note: 'by whole pixels of the sheet', change: (run, built) => setCamera(run, built, { pixelsPerMetre: PATTERN_TEXELS / FIGURE }) };
+interface BuiltCamera {
+  entityId: string;
+  virtualCamera: Record<string, unknown>;
+}
+const setCamera = (run: Run, built: unknown, more: Record<string, unknown>): Promise<unknown> => run('setComponent', { entityId: (built as BuiltCamera).entityId, component: 'virtualCamera', value: { ...(built as BuiltCamera).virtualCamera, ...more } });
 const centred = (w: number, h: number, dx = 0, dy = 0) => (v: { width: number; height: number }): Box => ({ x: Math.round((v.width - w) / 2 + dx), y: Math.round((v.height - h) / 2 + dy), width: w, height: h });
 
 export const SPRITE_SHOTS: readonly SpriteShot[] = [
@@ -119,6 +135,35 @@ export const SPRITE_SHOTS: readonly SpriteShot[] = [
     variants: [LOW, HIGH, SHARP],
     frames: 5,
     crop: centred(420, 260),
+  },
+  {
+    name: 'slides',
+    question: 'A camera that slides slowly past a figure that stands: how does the picture move?',
+    build: async (run) => {
+      await figure(run, 'Stands', [0, 0, 1], 'stands');
+      const virtualCamera = { rig: 'fixed', priority: 1000, fovY: 50 };
+      const entityId = await camera(run, [-0.3, 0.5, 1 + FOUR], 0, { virtualCamera, mover: { waypoints: [[0.6, 0, 0]], speed: 0.15, mode: 'pingpong' } });
+      return { entityId, virtualCamera };
+    },
+    variants: [unstepped, stepped],
+    frames: 12,
+    every: 5,
+    crop: centred(200, 90),
+  },
+  {
+    name: 'catches',
+    question: 'A camera that follows somebody and catches up with them when they stop: do they stand still in it as they walk, and how does it come to rest?',
+    build: async (run) => {
+      const target = await figure(run, 'Walks', [-0.75, 0, 1], 'stands', { mover: { waypoints: [[1.5, 0, 0]], speed: WALK_SPEED, mode: 'pingpong', wait: 1.5 } });
+      const virtualCamera = { rig: 'track', priority: 1000, fovY: 50, target, trackOffset: [0, 0.5, FOUR], damping: 0.4 };
+      const entityId = await camera(run, [-0.75, 0.5, 1 + FOUR], 0, { virtualCamera });
+      return { entityId, virtualCamera };
+    },
+    variants: [unstepped, stepped],
+    // A walk and the rest after it.
+    frames: 50,
+    every: 3,
+    crop: centred(300, 90),
   },
   {
     name: 'edges',
@@ -208,15 +253,23 @@ export const SPRITE_SHOTS: readonly SpriteShot[] = [
   },
   {
     name: 'focus',
-    question: 'A blurred background with a figure at the focus distance and one before and behind it',
+    question: 'A blurred room: a figure in focus, one before it, two far behind of which the left always stays sharp, and a post close to the camera before that one',
     build: async (run) => {
       await figure(run, 'At', [0, 0, 1], 'stands');
       await figure(run, 'Before', [-1.1, 0, 3], 'stands');
-      await figure(run, 'Behind', [1.7, 0, -2], 'stands');
+      await person(run, 'Always sharp', [1.3, 0, -2], { inFocus: true });
+      await person(run, 'Behind', [2.4, 0, -2]);
+      await box(run, 'Near post', [0.33, 1, 5], [0.05, 2, 0.05], {}, turnZ(-3));
       await camera(run, [0, 1, 7]);
     },
-    variants: [{ ...SHARP, name: 'none', note: 'without blur' }, { ...SHARP, name: 'blurred', note: 'depth of field focused on the middle figure', post: { dof: { enabled: true, focus: 6, aperture: 0.02, maxBlur: 0.02 } }, query: 'quality=high' }],
+    variants: [
+      { ...SHARP, name: 'none', note: 'without blur' },
+      { ...SHARP, name: 'blurred', note: 'low with sharp pixels, focused on the middle figure', post: BLUR, change: atEveryLevel },
+      { ...SHARP, name: 'blurred-high', note: 'the same at high', post: BLUR, query: 'quality=high' },
+      { ...LOW, name: 'blurred-low', note: 'at low as it is, upscaled over time', post: BLUR, change: atEveryLevel },
+    ],
     frames: 1,
     crop: centred(820, 420),
+    zoom: 2,
   },
 ];

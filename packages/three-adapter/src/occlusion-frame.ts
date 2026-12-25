@@ -22,8 +22,6 @@ export interface OcclusionFrame {
   /** The path frames cull on now. */
   path(): OcclusionPath;
   diagnostics(): OcclusionDiagnostics;
-  /** The canvas size in CSS pixels. */
-  setSize(width: number, height: number, pixelRatio: number): void;
   dispose(): void;
 }
 
@@ -48,14 +46,12 @@ export function createOcclusionFrame(o: OcclusionFrameOptions): OcclusionFrame {
   });
   let pipeline: PostPipeline | null = null;
   let twoPass: boolean | null = null;
-  const size = { width: 1, height: 1, pixelRatio: 1 };
   const build = (): PostPipeline => {
     const passes = culler.scenePasses();
     if (pipeline !== null && twoPass === (passes !== null)) return pipeline;
     pipeline?.dispose();
     twoPass = passes !== null;
     pipeline = buildPostPipeline(renderer, scene, camera, { ao: null, fogVolumes: false, dof: null, bloom: null, grading: null, aa: 'none', displayBackground: null, samples: 0, upscale: null, scenePasses: passes });
-    pipeline.setSize(size.width, size.height, size.pixelRatio);
     return pipeline;
   };
   return {
@@ -67,10 +63,6 @@ export function createOcclusionFrame(o: OcclusionFrameOptions): OcclusionFrame {
     },
     path: () => culler.path(),
     diagnostics: () => culler.diagnostics(),
-    setSize(width, height, pixelRatio) {
-      Object.assign(size, { width, height, pixelRatio });
-      pipeline?.setSize(width, height, pixelRatio);
-    },
     dispose() {
       pipeline?.dispose();
       pipeline = null;

@@ -71,6 +71,7 @@ function run(node: N, round: (v: number) => number, memo: Map<unknown, Value>): 
         '-': () => each(a, b, (x, y) => x - y),
         '*': () => (isMatrix(a) && Array.isArray(b) ? timesColumn(a, b) : each(a, b, (x, y) => x * y)),
         '/': () => each(a, b, (x, y) => x / y),
+        '%': () => each(a, b, (x, y) => x % y),
         '>': () => a > b,
         '<': () => a < b,
         '==': () => a === b,

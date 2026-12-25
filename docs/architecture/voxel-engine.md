@@ -1353,7 +1353,10 @@ the scene's programs are others for it (its samples, its outputs, the screen's o
 for it beside the frames too (`next-picture.ts`), and then it takes over in one frame. A quality change and a capture
 wait for nothing. With sharp pixels (`RenderSettings.sharpPixels`; the drawing buffer's size is `sharpFit`'s) every picture
 is drawn at scale 1 without the temporal upscale, and the stack's SMAA leaves out what is or touches a sprite: a sprite's
-pixel writes 2 into the scene colour's alpha (`sprite-mark.ts`), which also keeps it out of the contact shadows' march. A stack that goes is freed once the one in its place has drawn, so
+pixel writes 2 into the scene colour's alpha (`sprite-mark.ts`), which also keeps it out of the contact shadows' march; one
+that always stays in focus writes 3, and the depth of field (`post-dof.ts`, on `own-target-draw.ts` and `picture-part.ts`,
+its arithmetic in `dof-gather.ts`) takes no such pixel into its blur. A draw that adds light leaves that alpha as it was
+(`addLight`). A stack that goes is freed once the one in its place has drawn, so
 passes of the same code share their programs. A precompile draws no shadow pass, so held draws' shadow programs (a
 world's shadow stand-ins; an arriving instance set's casting draws, one a shadow key: `shadowKeyOf`) are built by a real
 pass of the key light's two shadow maps, and of the lamps' atlas where a light has tiles in it, over them alone into a

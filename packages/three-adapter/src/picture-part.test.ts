@@ -211,7 +211,6 @@ describe('a stack under a scale that steps', () => {
     r.initRenderTarget = vi.fn();
     const lights: ScreenStageLights = { aoLight: new ScreenSpaceOcclusion(null), contactLight: new ContactShadowsLight(), reflectionsLight: new ReflectionsLight() };
     const pipeline = buildPostPipeline(r, new THREE.Scene(), new THREE.PerspectiveCamera(), plan, lights);
-    pipeline.setSize(1280, 720, 1);
     const made = vi.spyOn(THREE.RenderTarget.prototype, 'dispose');
     return {
       pipeline,

@@ -100,12 +100,12 @@ async function shoot(browser: Browser, shot: SpriteShot): Promise<{ rows: Row[];
     const run: Run = (op, args) => mustCommand(be, op, args, { clientId: 'sprite-room', noChangeIsDone: true });
     await makeRoomMaterials(run, (bytes, name) => publishBytes(be, bytes, 'texture', name));
     await makeRoom(run);
-    await shot.build(run);
+    const built = await shot.build(run);
     for (const v of shot.variants) {
       if (VARIANTS.length > 0 && !VARIANTS.includes(v.name)) continue;
       await run('setEnvironment', { sceneId: 'scene-main', environment: { sky: { mode: 'procedural', environmentIntensity: 0.1 }, post: v.post ?? {} } });
       if (v.settings !== undefined) await run('setSettings', { settings: v.settings });
-      if (v.change !== undefined) await v.change(run);
+      if (v.change !== undefined) await v.change(run, built);
       const res = await be.admin(`projects/${be.projectId}/export`);
       if (res.status !== 200) throw new Error(`export refused: ${JSON.stringify(res.json).slice(0, 400)}`);
       const site = await serveDir(join(be.exportRoot, String(res.json['outputDir'])), { isolated: true });

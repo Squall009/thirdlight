@@ -1577,7 +1577,8 @@ interface PostConfig {
   grading?: { contrast?: number; saturation?: number; brightness?: number; tint?: string; lut?: string; lift?: number; gamma?: number; gain?: number };
   vignette?: { enabled: boolean; darkness?: number; offset?: number };
   ssao?: { enabled: boolean; radius?: number; intensity?: number };
-  dof?: { enabled: boolean; focus?: number; aperture?: number; maxBlur?: number };
+  /** Depth of field: `followTarget` focuses on what the live camera follows or looks at, and at `focus` metres where it has no target. */
+  dof?: { enabled: boolean; focus?: number; followTarget?: boolean; aperture?: number; maxBlur?: number };
   /** `taau`: temporal upscaling (WebGPU in Play and exports; SMAA in its place elsewhere). */
   antialias?: AntialiasKind;
 }

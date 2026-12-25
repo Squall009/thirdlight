@@ -59,6 +59,8 @@ export interface SpriteComponent {
   lightWrap?: number;
   /** The row of the sheet's palette it is coloured by (sheets with a palette). */
   paletteRow?: number;
+  /** Stays sharp whatever its distance, where depth of field blurs what is as far away. */
+  inFocus?: boolean;
   castShadow?: boolean;
   receiveShadow?: boolean;
   lightLayers?: number;
@@ -77,6 +79,7 @@ export const SPRITE_DEFAULTS = Object.freeze({
   /** A figure lit from behind is darker than one lit from the front, not black. */
   lightWrap: 0.5,
   paletteRow: 0,
+  inFocus: false,
 } as const);
 
 export const SPRITE_COMPONENT_LIMITS = Object.freeze({
@@ -88,7 +91,7 @@ export const SPRITE_COMPONENT_LIMITS = Object.freeze({
 });
 
 /** The look values a script writes while the game runs, over the component's. */
-export const SPRITE_LOOK_FIELDS = ['tint', 'flash', 'flashAmount', 'cutoff', 'lightWrap', 'paletteRow'] as const;
+export const SPRITE_LOOK_FIELDS = ['tint', 'flash', 'flashAmount', 'cutoff', 'lightWrap', 'paletteRow', 'inFocus'] as const;
 export type SpriteLookOverride = Readonly<Partial<Pick<SpriteComponent, (typeof SPRITE_LOOK_FIELDS)[number]>>>;
 
 const FIELDS = ['sheet', 'animation', 'frame', 'speed', 'randomStart', 'direction', 'facing', ...SPRITE_LOOK_FIELDS, 'castShadow', 'receiveShadow', 'lightLayers'] as const satisfies readonly (keyof SpriteComponent)[];
@@ -128,7 +131,7 @@ export function validateSpriteComponent(value: unknown, path: string, errors: Mo
       err(errors, 'field_value', `${path}/${k}`, `${k} is ${k === 'paletteRow' ? 'a whole number ' : ''}from ${min} to ${max}`, v);
     }
   }
-  for (const k of ['castShadow', 'receiveShadow'] as const) {
+  for (const k of ['inFocus', 'castShadow', 'receiveShadow'] as const) {
     if (value[k] !== undefined && typeof value[k] !== 'boolean') err(errors, 'field_type', `${path}/${k}`, `${k} is true or false`, value[k]);
   }
   validateLightLayerMask(value['lightLayers'], `${path}/lightLayers`, errors, 1);

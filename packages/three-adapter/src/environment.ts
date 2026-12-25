@@ -66,7 +66,7 @@ function inPartSpan(span: SpanId, draw: () => void): void {
     P.end(span);
   }
 }
-import type { ExposureLook } from '@thirdlight/runtime';
+import type { CameraFocus, ExposureLook } from '@thirdlight/runtime';
 
 /** Structural copies of the project-model environment types. */
 export interface SkyLike {
@@ -107,7 +107,7 @@ export interface PostLike {
   readonly grading?: { readonly contrast?: number; readonly saturation?: number; readonly brightness?: number; readonly tint?: string; readonly lut?: string; readonly lift?: number; readonly gamma?: number; readonly gain?: number };
   readonly vignette?: { readonly enabled: boolean; readonly darkness?: number; readonly offset?: number };
   readonly ssao?: { readonly enabled: boolean; readonly radius?: number; readonly intensity?: number };
-  readonly dof?: { readonly enabled: boolean; readonly focus?: number; readonly aperture?: number; readonly maxBlur?: number };
+  readonly dof?: { readonly enabled: boolean; readonly focus?: number; readonly followTarget?: boolean; readonly aperture?: number; readonly maxBlur?: number };
   readonly antialias?: 'none' | 'fxaa' | 'smaa' | 'taau';
 }
 export interface EnvironmentLike {
@@ -351,8 +351,8 @@ export interface EnvironmentRenderer {
    * has one (the stack then keeps the scene in a texture for the meter, so a camera switch builds nothing).
    */
   setExposure(look: ExposureLook | null, loaded: boolean): void;
-  /** Canvas size in CSS pixels. */
-  resize(width: number, height: number): void;
+  /** Where the target of the camera on screen is (null: it has none): what a look whose depth of field follows it is focused on. */
+  setFocus(focus: CameraFocus | null): void;
   /** `samples` = the MSAA samples the scene is drawn with (0: none — a level without MSAA, or a post stack with its own anti-aliasing). */
   diagnostics(): { post: boolean; passes: string[]; fallback: string | null; quality: QualityLevel; samples: number; iblRebakes: number; render: { ao: RenderOptions['ao']; scale: number; dynamic: boolean; upscale: UpscaleFilter | 'taau' | null; internal: [number, number] | null; taauHolding: boolean | null }; reflections: ReflectionStats | null; exposure: ExposureDiagnostics };
   /** The MSAA samples of the last frame path (allocation-free, for a per-frame read). */
@@ -523,8 +523,8 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       return post.stack.compileAsync(camera, objects);
     },
     setExposure: (look, loaded) => exposure.set(look, loaded),
-    resize(w, h) {
-      post.resize(Math.max(1, Math.floor(w)), Math.max(1, Math.floor(h)));
+    setFocus(focus) {
+      post.focus = focus;
     },
     samples: () => post.samples,
     diagnostics() {

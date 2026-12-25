@@ -18,6 +18,7 @@
 import * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import { BLOOM_DEFAULTS, levelLighting, levelPost, type QualityLevelConfig } from '@thirdlight/project-model';
+import type { CameraFocus } from '@thirdlight/runtime';
 import { frameArbiter } from '@thirdlight/shared';
 
 import type { EnvironmentRendererOptions, FogVolumeLike, PostLike, RenderOptions } from './environment';
@@ -210,8 +211,14 @@ class ScreenLights {
   }
 }
 
-/** The numbers of a look's effects, for those `w` has (null: an effect it has not). */
-function postNumbers(post: PostLike | undefined, w: Pick<PostWanted, 'bloom' | 'grading' | 'dof' | 'ssao'>): PostNumbers {
+/** How far from the camera is sharp (m): the look's own distance, or where the view has its target, as far as it has one. */
+function focusDistance(dof: PostLike['dof'], view: CameraFocus | null): number {
+  const own = dof?.focus ?? 10;
+  return dof?.followTarget === true && view !== null ? own + (view.distance - own) * view.share : own;
+}
+
+/** The numbers of a look's effects, for those `w` has (null: an effect it has not), in a view of `focus`. */
+function postNumbers(post: PostLike | undefined, w: Pick<PostWanted, 'bloom' | 'grading' | 'dof' | 'ssao'>, focus: CameraFocus | null): PostNumbers {
   const g = post?.grading;
   return {
     grading: w.grading
@@ -228,7 +235,7 @@ function postNumbers(post: PostLike | undefined, w: Pick<PostWanted, 'bloom' | '
         }
       : null,
     bloom: w.bloom ? { strength: post?.bloom?.strength ?? BLOOM_DEFAULTS.strength, radius: post?.bloom?.radius ?? BLOOM_DEFAULTS.radius, threshold: post?.bloom?.threshold ?? BLOOM_DEFAULTS.threshold } : null,
-    dof: w.dof ? { focus: post?.dof?.focus ?? 10, aperture: post?.dof?.aperture ?? 0.002, maxBlur: post?.dof?.maxBlur ?? 0.01 } : null,
+    dof: w.dof ? { focus: focusDistance(post?.dof, focus), aperture: post?.dof?.aperture ?? 0.002, maxBlur: post?.dof?.maxBlur ?? 0.01 } : null,
     ao: w.ssao ? { radius: post?.ssao?.radius ?? 0.5, intensity: post?.ssao?.intensity ?? 1 } : null,
   };
 }
@@ -304,6 +311,8 @@ interface PostWay {
 export class EnvironmentPost {
   /** Why no stack is drawn though one is wanted (null: nothing went wrong). */
   fallback: string | null = null;
+  /** Where the view has its target (null: it has none). */
+  focus: CameraFocus | null = null;
   /** The stages a measurement hides. */
   readonly stages: PostStageHides;
   private readonly turns: TurnsLike;
@@ -321,8 +330,6 @@ export class EnvironmentPost {
   private lut: string | null = null;
   private lutRead: { readonly id: string; readonly image: THREE.Texture } | null = null;
   private volumes: readonly FogVolumeLike[] = [];
-  private width = 1;
-  private height = 1;
   /** The effects of the looks that may come, by their post at a level. */
   private readonly effects = new WeakMap<PostLike, { readonly level: QualityLevelConfig; readonly of: LookEffects }>();
 
@@ -366,13 +373,6 @@ export class EnvironmentPost {
     this.volumes = volumes.slice(0, MAX_FOG_VOLUMES);
   }
 
-  resize(width: number, height: number): void {
-    // The node passes follow the canvas size themselves (only the depth of field's pixel blur needs it).
-    if (width === this.width && height === this.height) return;
-    [this.width, this.height] = [width, height];
-    for (const w of [this.way, this.coming]) w?.stack?.setSize(width, height, this.d.renderer.getPixelRatio());
-  }
-
   /** Whether the look drawn now has post effects of its own. */
   looksPost(): boolean {
     return lookPost(this.wanted(), this.d.post());
@@ -391,7 +391,7 @@ export class EnvironmentPost {
   follow(camera: THREE.Camera): void {
     const now = this.wanted();
     this.build(camera, now, this.held(now));
-    this.stack?.setParams(postNumbers(this.d.post(), now));
+    this.stack?.setParams(postNumbers(this.d.post(), now, this.focus));
     this.followLut();
   }
 
@@ -643,7 +643,7 @@ export class EnvironmentPost {
     if (!need.needed && !w.meter) return null;
     const kind = this.screenOf(need, camera);
     const perspective = camera instanceof THREE.PerspectiveCamera;
-    const n = postNumbers(this.d.post(), w);
+    const n = postNumbers(this.d.post(), w, this.focus);
     const scenePasses = options.scenePasses?.() ?? null;
     return {
       ao: n.ao !== null && perspective && render.ao !== 'off' ? { kind: render.ao, ...n.ao } : null,
@@ -702,7 +702,6 @@ export class EnvironmentPost {
     if (plan === null) return;
     try {
       const p = buildPostPipeline(renderer, scene, way.camera, this.stages.plan(plan), { aoLight: screen.ao, contactLight: screen.contact, reflectionsLight: screen.reflections });
-      p.setSize(this.width, this.height, renderer.getPixelRatio());
       way.stack = p;
       this.fallback = null;
     } catch (e) {

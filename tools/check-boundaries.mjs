@@ -203,10 +203,9 @@ export const NODE_SIDE_ALLOWED = {
         'tsl',
         // environment-nodes.ts: the physical sky and the post
         // stack on WebGPURenderer — three's TSL sky mesh and node passes
-        // (GTAO, depth of field, bloom, SMAA, FXAA) inside a RenderPipeline.
+        // (GTAO, bloom, SMAA, FXAA) inside a RenderPipeline.
         'examples/jsm/objects/SkyMesh.js',
         'examples/jsm/tsl/display/GTAONode.js',
-        'examples/jsm/tsl/display/DepthOfFieldNode.js',
         'examples/jsm/tsl/display/BloomNode.js',
         'examples/jsm/tsl/display/SMAANode.js',
         'examples/jsm/tsl/display/FXAANode.js',

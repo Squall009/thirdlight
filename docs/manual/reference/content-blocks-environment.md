@@ -33,6 +33,7 @@ The quality levels, the default level and the environment presets (each scene ha
 | `qualityLevels[].post.dof` | object |  |  | **Depth of field.** Blur away from the focus distance. |
 | `qualityLevels[].post.dof.enabled` | bool | `true` |  | **On.** Off: off at this level. |
 | `qualityLevels[].post.dof.focus` | number | `10` | 0.1 – 1000, step 0.1, m | **Focus.** Sharp at this distance. |
+| `qualityLevels[].post.dof.followTarget` | bool | `false` |  | **Focus on the camera's target.** Sharp at what the live camera follows or looks at, wherever that goes; at the focus distance where it has no target. |
 | `qualityLevels[].post.dof.aperture` | number | `0.002` | 0 – 0.1, step 0.0005 | **Aperture.** Blur amount. |
 | `qualityLevels[].post.dof.maxBlur` | number | `0.01` | 0 – 0.05, step 0.001 | **Max blur.** Blur limit. |
 | `qualityLevels[].renderScale` | number |  | 0.5 – 1, step 0.05 | **Render scale.** Drawn at this share of the resolution, FSR 1 upscaled (absent: render_scale). |
@@ -124,6 +125,7 @@ The quality levels, the default level and the environment presets (each scene ha
 | `presets[].post.dof` | object |  |  | **Depth of field.** Blur away from the focus distance. |
 | `presets[].post.dof.enabled` | bool | `true` |  | **On.** Turns depth of field on. (required) |
 | `presets[].post.dof.focus` | number | `10` | 0.1 – 1000, step 0.1, m | **Focus.** Sharp at this distance. |
+| `presets[].post.dof.followTarget` | bool | `false` |  | **Focus on the camera's target.** Sharp at what the live camera follows or looks at, wherever that goes; at the focus distance where it has no target. |
 | `presets[].post.dof.aperture` | number | `0.002` | 0 – 0.1, step 0.0005 | **Aperture.** Blur amount. |
 | `presets[].post.dof.maxBlur` | number | `0.01` | 0 – 0.05, step 0.001 | **Max blur.** Blur limit. |
 | `presets[].lights` | list of objects, ≤ 32 items |  |  | **Lights.** Light values (later entries win per field). |

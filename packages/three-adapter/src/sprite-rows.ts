@@ -24,7 +24,7 @@ const TSL: N = TSLTyped;
 /**
  * Texels a row: the picture's rectangle on its page (shares of the page; a mirrored picture's runs from its right edge
  * with a negative width); its rectangle round the pivot (metres: left, bottom, width, height); the look (three packed
- * numbers and the palette row with the facing); then the last X axis and the frame the picture changed in, the last Y
+ * numbers, and {@link standOf} in the fourth); then the last X axis and the frame the picture changed in, the last Y
  * axis and the frame it moved in, the last place and the way the picture runs for a light ({@link SpriteRows.cast}).
  */
 const ROW_TEXELS = 6;
@@ -52,8 +52,19 @@ export interface SpriteLookValues {
   readonly cutoff: number;
   readonly lightWrap: number;
   readonly paletteRow: number;
+  /** Depth of field leaves it sharp. */
+  readonly inFocus: boolean;
   readonly facing: (typeof FACING)[keyof typeof FACING];
 }
+
+/** How a sprite stands (one of four), whether it stays in focus, and its palette row: one whole number, and each of them again from it (the pixel's may be off by a hair). */
+export const packedStand = (v: Pick<SpriteLookValues, 'facing' | 'inFocus' | 'paletteRow'>): number => v.facing + (v.inFocus ? 4 : 0) + v.paletteRow * 8;
+export const standOf = {
+  facing: (stand: N): N => TSL.floor(stand.add(0.5)).mod(4),
+  /** 1 or 0. */
+  inFocus: (stand: N): N => TSL.floor(stand.add(0.5).div(4)).mod(2),
+  paletteRow: (stand: N): N => TSL.floor(stand.add(0.5).div(8)),
+};
 
 const byte = (v: number): number => Math.round(Math.min(1, Math.max(0, v)) * 255);
 
@@ -65,8 +76,8 @@ export interface SpriteRowNodes {
   readonly flash: N;
   /** Flash amount, cut-off and light wrap. */
   readonly shares: N;
-  readonly paletteRow: N;
-  readonly facing: N;
+  /** {@link standOf} reads it. */
+  readonly stand: N;
   /** Frames drawn since the picture changed (0: it is new; below 0: long ago, the count went round). */
   readonly pictureAge: N;
   /** Whether the last place is that of the frame before this one (else it did not move). */
@@ -158,7 +169,7 @@ export class SpriteRows {
   }
 
   look(row: number, v: SpriteLookValues): void {
-    this.data.set([v.tint, v.flash, byte(v.flashAmount) * 65536 + byte(v.cutoff) * 256 + byte(v.lightWrap), v.paletteRow * 4 + v.facing], this.touch(row, 2));
+    this.data.set([v.tint, v.flash, byte(v.flashAmount) * 65536 + byte(v.cutoff) * 256 + byte(v.lightWrap), packedStand(v)], this.touch(row, 2));
   }
 
   /** `row`'s sprite stands elsewhere in this frame than it was drawn last: its world matrix then. */
@@ -213,8 +224,7 @@ export class SpriteRows {
       tint: TSL.sRGBTransferEOTF(bytes(look.x)),
       flash: TSL.sRGBTransferEOTF(bytes(look.y)),
       shares: bytes(look.z),
-      paletteRow: look.w.div(4).floor(),
-      facing: look.w.mod(4),
+      stand: look.w,
       pictureAge: this.frame.sub(x.w),
       moved: y.w.equal(this.frame),
       lastX: x.xyz,

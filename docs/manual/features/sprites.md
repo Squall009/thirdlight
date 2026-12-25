@@ -251,7 +251,8 @@ visual scripts have a node for each.
 **The look** can change while the game runs:
 `ctx.entity(id).set('sprite', { … })` with **tint** (multiplies the colours),
 **flash** and **flashAmount** (0 to 1: the whole figure turns to one colour, as
-when it is hit), **cutoff**, **lightWrap** and **paletteRow**.
+when it is hit), **cutoff**, **lightWrap**, **paletteRow** and
+[**inFocus**](#in-and-out-of-focus).
 
 **By an animator.** With an [animator](animation.md) on the object its states
 play the animations: idle, walk and attack follow parameters and conditions as
@@ -301,6 +302,23 @@ round them. A game whose look rests on its pixels turns on
 [Sharp pixels](debugging.md#ambient-occlusion-render-scale-and-dynamic-resolution)
 (Project Settings → Quality → Rendering): every level then draws every pixel,
 also on a display scaled to 125 or 150 %.
+
+**A camera that moves slowly** over pixel art makes its columns wider and
+narrower in turn. [**Pixels per metre**](scenes-and-cameras.md#cameras-virtual-cameras)
+on the camera, set to the sheet's number, moves the picture by whole texels
+instead. A figure the camera follows does not step: it stands still in the
+picture as it walks.
+
+## In and out of focus
+
+A look can blur what is off its focus ([depth of field](environment.md#depth-of-field)):
+the far end of the street melts away, and something close to the camera with
+it. The focus can be a distance, or the camera's target wherever that goes.
+
+**Always in focus** keeps a sprite sharp however near or far it stands, so a
+row of people in the depth of a scene stays readable in a blurred street. None
+of its colours run into the blur round it, and something blurred that stands
+before it still lies over it. A script can switch it (`inFocus`).
 
 ## What they cost
 

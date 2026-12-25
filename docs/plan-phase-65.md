@@ -74,7 +74,7 @@ A **content record in a file of its own** that names texture assets, like a dres
 
 - Fields: sheet, animation or one frame held, direction (as the object is turned, from movement, or one side to every
   view), speed, a random start, tint, flash colour and amount, opacity cut-off, light wrap, palette row, casts and
-  receives shadows, light layers, facing mode; the focus exemption (R6) comes with 65.14.
+  receives shadows, light layers, facing mode, always in focus (R6).
 - **Facing modes**: upright and turned to the camera about Y (default), fully to the camera, fixed in the world.
 - The simulation keeps the figure's heading in world terms; which direction's frames that shows is worked out per view
   from the camera's heading, with hysteresis at the borders.
@@ -145,7 +145,8 @@ A **content record in a file of its own** that names texture assets, like a dres
 - **Focus** (65.14): depth of field may follow the live camera's target, and marked sprites stay sharp with no halo: a
   sprite marks its pixels in the scene colour's alpha, and an own depth of field stage takes no marked pixel into its
   blur (§10, 5). Allowed at low and medium where the project turns it on, its cost reported.
-- **Camera step** (65.14): optional snapping to whole texels at the target's distance, for `track` and `fixed` cameras.
+- **Camera step** (65.14): optional, on a camera of any rig: what it moves by itself over the picture at its target's
+  distance goes by whole texels; what it moves together with its target does not, or the target would tremble in it.
 
 ### R7. Editor
 
@@ -264,6 +265,17 @@ under `phase-65/`). Figures are flat boxes with a checked pattern.
 | A project without the setting | Draws as before: the same program and the same passes, but for the mark in the alpha of sprites' pixels |
 | Found on the way | At high a dark line on the ground at a figure's feet: contact shadows marched the face that is turned to the view. Sprites throw none now (D1954) |
 
+**What 65.14 found** (2026-12-25, the same room and way; pictures `focus`, `slides`, `catches`):
+
+| Question | Answer |
+|---|---|
+| A figure that always stays in focus, 9 m behind the focus | Sharp to its last pixel at low, high and with sharp pixels; the wall round it keeps its own colours up to its edge |
+| A thin post close to the camera before that figure | Its blur lies over the figure as over the wall beside it, and the figure shows through its edge |
+| The figure in focus, before a bright doorway | Untouched; no light of the doorway on it and none of it in the doorway |
+| Drawn beside the same calculated on numbers, six scenes, WebGPU and WebGL 2 | Equal to within 0.0005 of the light (0.0085 where a distance is rounded across a limit) |
+| A slow slide past a figure that stands, 4 pixels a texel | Without steps the picture moves by one pixel at a time and its columns change width; with them it rests, then moves by 4, and every column keeps its width |
+| A camera that follows somebody and catches up when they stop | They stand still in the picture as they walk; the rest of the way goes by whole texels |
+
 The first trial (2026-12-24, 3 pixels a texel) counted more, as smaller texels have more edge: 41–53 % mixed standing,
 56–66 % walking as an ordinary object, 46–64 % walking with no motion reported, 37 % on the display at 150 %.
 
@@ -367,7 +379,8 @@ Two fresh agents that had not seen the plan's preferences read the code; questio
 | 65.5 | done 2026-12-25: `sharp_pixels` in Project Settings, a level's settings and the player's; every level at full scale with nothing smoothed over time, whole display pixels, SMAA that leaves sprites alone; the Scene view too. Pictures `sharp-*` of `sprite-room`. Its frame rate stays unverified on target hardware |
 | 65.15 | done 2026-12-25: the manual's page on sprites; the boot check's scene has a walking sprite, so the editor, Play, the headless play and an export with the backend stopped all start with one |
 | 65.6 | done 2026-12-25: the sheet's tab (cut by a grid or by the picture, animations, times, events, sides, mirrors, maps, notes on compressed pages), a preview that plays as the game does, a sheet dragged into the scene, sprites that play in the Scene view and stand at a timeline's playhead as in the game, the animator's preview with a figure |
-| 65b: 65.14, 65.13 | not started |
+| 65.14 | done 2026-12-25: a depth of field of the engine's own that no sharp colour runs out of; focus on the camera's target, through blends too; sprites that always stay in focus, by a script as well; cameras that move by whole pixels of the art. Pictures `focus`, `slides`, `catches`. What it takes on a graphics card stays unmeasured |
+| 65.13 | next |
 
 **three.js (checked 2026-12-25).** 0.188.0 came out on 2026-12-21; the engine pins 0.187.0. Assessed against
 `docs/three-upgrade-checklist.md` by comparing the two packages' sources: none of the 63 members our hooks use is gone by
@@ -440,3 +453,12 @@ the first of two and wraps `setViewOffset`. Nothing in this phase needs 0.188.0.
   moves is hard to work in; **Gizmos → Play sprites** has them play. A timeline's playhead runs the game's own playback
   up to it, so what is seen there is what the game shows, and a test compares the two at every step. The outline tree
   takes no sheet that is dropped on it, as it takes no prefab.
+- **2026-12-25, building 65.14**: three's depth of field takes every pixel round one that is blurred, so what is sharp
+  runs out of it; ours has a layer for what is nearer than the focus and one for what is farther, and a sharp pixel is in
+  neither (`dof-gather.ts`, `post-dof.ts`). The arithmetic is written once for the shader and for numbers, and tests run
+  the whole of it on small pictures. The first pictures showed two flaws at the edge of what is blurred close to the
+  camera: it moved by whole pixels of the half-size picture, and a bright sky leaked into the middle of a dark post.
+  Both were mended before it went in. three's stage also filled a background without a sky with black; ours leaves it. The
+  size path the post stack kept for three's stage alone is gone. A camera's steps are the page's: the simulation's camera,
+  replays and scripts know nothing of them. They are offered for every rig, not for `track` and `fixed` alone: what
+  counts is not the rig but whether the camera moves by itself or along with its target.

@@ -126,7 +126,8 @@ describe('the programs of sprites', () => {
   it('mark what they draw in the alpha of the scene\'s colour, alone or with its motion', () => {
     const { together } = draws(new SpriteMaterials(new SpriteRows()).make({ color: image() }, 1));
     const renderer = wgslRenderer();
-    const marked = new RegExp(`utput(?:\\.color)? = vec4<f32>\\( Output\\.xyz, ${SPRITE_MARK}\\.0 \\);`);
+    // Its own mark, or the higher one, as its row says.
+    const marked = new RegExp(`utput(?:\\.color)? = vec4<f32>\\( Output\\.xyz, \\( tsl_mod_float\\( .*spriteRuns\\.w.*, 2\\.0 \\) \\+ ${SPRITE_MARK}\\.0 \\) \\);`);
     expect(fragmentWgslOf(renderer, litScene(), together)).toMatch(marked);
     const target = new RenderTarget(1, 1, { count: 2 });
     ['output', 'velocity'].forEach((name, i) => void (target.textures[i]!.name = name));
@@ -144,7 +145,7 @@ describe('the programs of sprites', () => {
     const program = wgslOf(renderer, worstScene({ voxel: true }), together);
     const upTo = (end: string): string => program.slice(program.indexOf('varyings.spriteRuns ='), program.indexOf(end));
     // Both reads of the field ask how the picture stands, after the stage that says so.
-    const off = /if \( \( \( varyings\.spriteRuns\.w[^\n]*> 1\.5 \) \) \{[^{}]*nodeVar\d+ = normalWorldGeometry;\s*\} else \{\s*nodeVar\d+ = vec3<f32>\( 0\.0, 1\.0, 0\.0 \);/g;
+    const off = /if \([^\n]*varyings\.spriteRuns\.w[^\n]*> 1\.5 \) \) \{[^{}]*nodeVar\d+ = normalWorldGeometry;\s*\} else \{\s*nodeVar\d+ = vec3<f32>\( 0\.0, 1\.0, 0\.0 \);/g;
     expect(upTo('varyings.tlSunLit =').match(off)).toHaveLength(1);
     expect(upTo('varyings.tlSunCovered =').match(off)).toHaveLength(2);
   });

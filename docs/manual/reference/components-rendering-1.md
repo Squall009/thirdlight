@@ -100,6 +100,7 @@ Shows a flat figure from a sprite sheet, standing in the 3D world on this object
 | `flashAmount` | number | `0` | 0 – 1, step 0.05 | **Flash amount.** 0: the picture's own colours, 1: the flash colour alone. (scripts read and write) |
 | `cutoff` | number | `0.5` | 0 – 1, step 0.05 | **Cut-off.** Nothing is drawn where the picture's alpha is below it. (scripts read and write) |
 | `lightWrap` | number | `0.5` | 0 – 1, step 0.05 | **Light wrap.** How far light reaches round the figure: 0 lights it as a flat board, 1 from every side alike. (scripts read and write) |
+| `inFocus` | bool | `false` |  | **Always in focus.** Stays sharp whatever its distance, where the look's depth of field blurs the world around it. (scripts read and write) |
 | `castShadow` | bool | `true` |  | **Casts shadows.** Casts the outline of the picture it shows. (stored only when not the default; scripts read) |
 | `receiveShadow` | bool | `true` |  | **Receives shadows.** Shows the realtime shadows falling on it. (stored only when not the default; scripts read) |
 | `lightLayers` | int (light layer mask) | `255` | 1 – 255, step 1 | **Light layers.** The light layers it is in: only lights whose light mask shares one of them light it, and it casts shadows only for lights whose shadow caster mask shares one. (stored only when not the default; scripts read) |
