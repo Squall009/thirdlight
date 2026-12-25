@@ -155,6 +155,27 @@ describe('the page\'s systems share what a frame has for them', () => {
     for (const m of whole.slice(1)) expect([...m.values()].reduce((x, y) => x + y, 0)).toBeLessThan(step + 1);
   });
 
+  it('knows how long a system\'s steps are however often it asked in vain', () => {
+    const { a, draw } = calm(12);
+    // A step of 6 ms in a frame with room for 2.5: it waits until that is made up for, and asks again and again meanwhile.
+    a.took('staticMerge', 6 + 0 * a.grant('staticMerge'));
+    draw(6);
+    let waited = 0;
+    for (; waited < 20; waited += 1) {
+      const others = a.grant('surfacePrepare');
+      a.took('surfacePrepare', others);
+      if (a.grant('staticMerge') > 0) {
+        // Its frame: nobody goes before it, a step of it leaves no room for them.
+        expect(others).toBe(0);
+        break;
+      }
+      for (let i = 0; i < 40; i += 1) a.took('staticMerge', 0 * a.grant('staticMerge'));
+      draw(others);
+    }
+    expect(waited).toBeGreaterThan(0);
+    expect(waited).toBeLessThan(10);
+  });
+
   it('keeps nobody waiting for ever', () => {
     const r = play({ hz: 144, drawMs: 6, work: ZONE });
     for (const w of ZONE) {
@@ -224,6 +245,92 @@ describe('the page\'s systems share what a frame has for them', () => {
     a.shown(FRAME_MS + 12);
     at = null;
     expect(all()).toEqual(own);
+  });
+});
+
+describe('a page whose frames come late whatever its systems take', () => {
+  /** A page's frames, each begun `everyMs` after the one before and drawn in `drawMs` of the page; its systems work in `between`, once it is drawn. */
+  function page(drawMs: number): { a: FrameArbiter; frame: (everyMs: number, between?: () => void) => void } {
+    let at = 0;
+    const a = new FrameArbiter(() => at);
+    a.setInterval(FRAME_MS);
+    return {
+      a,
+      frame: (everyMs, between) => {
+        a.beginFrame(at);
+        a.shown(at + drawMs);
+        a.endFrame();
+        between?.();
+        at += everyMs;
+      },
+    };
+  }
+
+  /** A software renderer's frame (ms): a dozen intervals. */
+  const SLOW_MS = 12 * FRAME_MS;
+  /** Such frames by when it is known that the page draws so, and frames in time by when it is known that it does no more. */
+  const KNOWN = 10;
+
+  it('gives each its slice as often as it asks for it', () => {
+    const { a, frame } = page(12);
+    // The land's changes come with the simulation's messages, some in every frame; a step of them is longer than a frame has room for.
+    const got: number[][] = [];
+    const messages = (): void => {
+      const parts: number[] = [];
+      for (let i = 0; i < 5; i += 1) {
+        const ms = a.grant('voxelBatch');
+        parts.push(ms);
+        a.took('voxelBatch', ms > 0 ? 7 : 0);
+      }
+      got.push(parts);
+    };
+    for (let i = 0; i < 3 * KNOWN; i += 1) frame(SLOW_MS, messages);
+    // Held back at first, most ask in vain...
+    const first = got.slice(0, 3).flat();
+    expect(first.filter((ms) => ms > 0).length).toBeLessThan(first.length / 2);
+    // ...and no more once that is known, each time as if it were alone.
+    expect(got.slice(KNOWN).flat()).toEqual(new Array<number>(5 * 2 * KNOWN).fill(FRAME_MS / 4));
+    expect(a.sharedMs).toBeNull();
+    expect(a.grant('staticMerge')).toBe(4);
+  });
+
+  it('stays one with short frames among the long ones', () => {
+    // A browser shows two frames at once where the GPU got through two.
+    const { a, frame } = page(12);
+    for (let i = 0; i < 2 * KNOWN; i += 1) frame(i % 2 === 0 ? SLOW_MS : 1);
+    for (let i = 0; i < 4 * KNOWN; i += 1) {
+      frame(i % 2 === 0 ? SLOW_MS : 1);
+      expect(a.sharedMs).toBeNull();
+    }
+  });
+
+  it('shares again once its frames come in time, with nothing to make up for', () => {
+    const { a, frame } = page(12);
+    for (let i = 0; i < 2 * KNOWN; i += 1) frame(SLOW_MS, () => a.took('voxelBatch', 7 + 0 * a.grant('voxelBatch')));
+    expect(a.sharedMs).toBeNull();
+    for (let i = 0; i < KNOWN; i += 1) frame(FRAME_MS);
+    const room = a.sharedMs!;
+    expect(room).toBeCloseTo(PAGE_WORK_SHARE * FRAME_MS, 5);
+    expect(a.grant('voxelBatch')).toBeCloseTo(room, 5);
+    a.took('voxelBatch', room);
+    expect(a.grant('staticMerge')).toBe(0);
+  });
+
+  it('is not one with a hitch or two, however long', () => {
+    const { a, frame } = page(12);
+    for (let i = 0; i < 60; i += 1) {
+      frame(i % 20 < 2 ? 100 * SLOW_MS : FRAME_MS);
+      expect(a.sharedMs).not.toBeNull();
+    }
+  });
+
+  it('is not one that its systems make late', () => {
+    // Whatever they take of each frame, and with drawing that leaves nothing of it: the next begins with the first refresh after both.
+    for (let ms = 0; ms < 8 * FRAME_MS; ms += 0.7) {
+      const { a, frame } = page(FRAME_MS);
+      for (let i = 0; i < 4 * KNOWN; i += 1) frame(Math.ceil(1 + ms / FRAME_MS - 1e-9) * FRAME_MS, () => a.took('voxelBatch', ms));
+      expect(a.sharedMs, `${ms.toFixed(1)} ms`).not.toBeNull();
+    }
   });
 });
 

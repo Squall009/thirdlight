@@ -28,7 +28,10 @@
  * waits until its next ones make up for it, and one whose steps are longer
  * than what is left of a frame waits for the next. Nothing is shared where no
  * frame is shown (the start, a picture held for its programs), in an editor's
- * views, or on a worker.
+ * views, or on a worker; nor on a page whose frames come so late, one after the
+ * other, that what the systems take makes no difference to it (a software
+ * renderer's, {@link LATE_ANYWAY}): held back to a part of an interval in frames
+ * of many, what arrives there would pile up faster than it is worked off.
  *
  * One arbiter per thread (each page and worker has its own copy of this
  * module): the page's host installs its tier's slices on the page, the
@@ -57,6 +60,15 @@ const USUAL_INTERVAL_MS = 1000 / 60;
 const LEAST_PART = 1 / 16;
 /** Frames after which a system waits no longer for what it went beyond before to be made up for. */
 const MOST_WAITS = 8;
+/**
+ * Frames longer than this many intervals, without what the systems took of them, are late whatever they take: one that
+ * they made late is at most two long without them (its own work fits in one, and the display's next refresh may be
+ * nearly another away).
+ */
+const LATE_ANYWAY = 2.5;
+/** The most intervals a frame counts for in how long the page's frames are, and its weight in that: a hitch or two, however long, are not how the page draws. */
+const LONGEST_COUNTED = 6;
+const LENGTH_WEIGHT = 1 / 8;
 /** How fast what a frame's own work needs is taken to have fallen from its last peak, a frame. */
 const PEAK_FALL = 0.1;
 /** The same for the length of a system's steps, each time it worked: a long one among short ones comes again. */
@@ -187,6 +199,16 @@ class PageWork {
   private readonly takers = new Map<FrameSliceId, Taker>();
   /** The one that waited longest for a frame with room for a step of it: this one is kept for that. */
   private next: Taker | null = null;
+  /** When the last frame was drawn, and what the systems took since (ms). */
+  private drawnAt: number | null = null;
+  private takenSince = 0;
+  /** How long the page's frames are without what the systems take of them (intervals). */
+  private length = 1;
+
+  /** The page's frames come late whatever its systems take: each has its slice, whatever the others take. */
+  get late(): boolean {
+    return this.length > LATE_ANYWAY;
+  }
 
   open(at: number, intervalMs: number): void {
     this.at = at;
@@ -205,6 +227,7 @@ class PageWork {
 
   /** The part of its own slice `id` has now (ms; 0: it waits for the next frame). */
   part(id: FrameSliceId, own: number): number {
+    if (this.late) return own;
     const t = this.takers.get(id) ?? { own, part: null, owed: 0, step: 0, waited: 0, asked: false, more: false, hadMore: false };
     this.takers.set(id, t);
     t.own = own;
@@ -236,22 +259,31 @@ class PageWork {
 
   took(id: FrameSliceId, ms: number): void {
     this.taken += ms;
+    this.takenSince += ms;
     const t = this.takers.get(id);
     if (t === undefined || t.part === null) return;
-    const beyond = ms - t.part;
+    const { part } = t;
+    t.part = null;
+    // It asked in vain: how long its steps are is known no better than before.
+    if (part === 0 && ms === 0) return;
+    const beyond = ms - part;
     if (beyond >= 0) {
       t.more = true;
       t.owed += beyond;
     }
     // Longer beyond its part than the part was: the first step already was.
-    t.step = Math.max(beyond > t.part ? ms : beyond, t.step * (1 - STEP_FALL));
-    t.part = null;
+    t.step = Math.max(beyond > part ? ms : beyond, t.step * (1 - STEP_FALL));
   }
 
   /** The frame was drawn at `nowMs`: what it took beside the systems is kept free in the next ones. */
   drawn(nowMs: number): void {
     const own = Math.min(this.interval, Math.max(0, nowMs - this.at! - this.taken));
     this.drawing = Math.max(own, this.drawing + (own - this.drawing) * PEAK_FALL);
+    if (this.drawnAt !== null) this.length += (Math.min(LONGEST_COUNTED, (nowMs - this.drawnAt - this.takenSince) / this.interval) - this.length) * LENGTH_WEIGHT;
+    this.drawnAt = nowMs;
+    this.takenSince = 0;
+    // Who waited has its turn, and owes nothing once the frames are shared again.
+    if (this.late) this.takers.clear();
   }
 }
 
@@ -343,7 +375,7 @@ export class FrameArbiter {
 
   /** What the page's systems may take of this frame together (ms; null: each has its slice, whatever the others take). */
   get sharedMs(): number | null {
-    return this.showing && this.page.at !== null ? this.page.room : null;
+    return this.showing && this.page.at !== null && !this.page.late ? this.page.room : null;
   }
 
   /** Whether the page's systems share its frames, the one they are in begun. */
