@@ -147,14 +147,21 @@ describe('the view an editor opens with', () => {
 
 describe('the view a scene opens with', () => {
   const places: Record<string, V3> = { tree: [-12, 0, -9], walker: [0, 0, 0], post: [4, 1, -3], sun: [0, 90, 0], start: [0, 0, 400] };
-  /** The view after the scene's objects were framed. */
-  function opened(objects: readonly { id: string; kind: string; components?: Record<string, unknown> }[]): { position: number[]; target: number[] } {
+  /** A view before its scene opened, moving as the orbit controls do: every move is reported. `kept`: where it last stood. */
+  function closed(kept: { position: V3; target: V3 } | null = null) {
     const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 1000);
     camera.position.set(6, 5, 8);
-    const orbit = { target: new THREE.Vector3(), update: () => undefined };
+    const orbit = { target: new THREE.Vector3(), update: () => framing.moved() };
     const queries = { worldOf: (id: string) => new THREE.Matrix4().setPosition(...places[id]!), boundsOf: () => new THREE.Box3() };
-    new ViewFraming({ adapter: () => ({}), camera, orbit, queries, requestRender: () => undefined } as never).frameAll(objects.map((o) => ({ components: {}, ...o })) as never);
-    return { position: camera.position.toArray(), target: orbit.target.toArray() };
+    const memory = { view: () => kept, moved: (pose: { position: V3; target: V3 }) => void (kept = pose) };
+    const framing = new ViewFraming({ adapter: () => ({}), camera, orbit, queries, memory, requestRender: () => undefined } as never);
+    return { framing, far: () => camera.far, now: () => ({ position: camera.position.toArray(), target: orbit.target.toArray() }), kept: () => kept };
+  }
+  /** The view after the scene's objects were framed. */
+  function opened(objects: readonly { id: string; kind: string; components?: Record<string, unknown> }[]): { position: number[]; target: number[] } {
+    const view = closed();
+    view.framing.openLevel(objects.map((o) => ({ components: {}, ...o })) as never);
+    return view.now();
   }
 
   it('sees the sprites whole beside the models; lights and empty objects are no content', () => {
@@ -172,6 +179,122 @@ describe('the view a scene opens with', () => {
 
   it('is left as it is where there is nothing to see', () => {
     expect(opened([{ id: 'sun', kind: 'light' }, { id: 'start', kind: 'entity' }])).toEqual({ position: [6, 5, 8], target: [0, 0, 0] });
+  });
+
+  it('is the one the project was left with, seeing as far as the whole level needs', () => {
+    const left = { position: [300, 2, 40] as V3, target: [300, 1, 35] as V3 };
+    const view = closed(left);
+    // The level is 600 m across: framed whole it would be seen from about as far.
+    places['far'] = [600, 0, 0];
+    view.framing.openLevel([{ id: 'walker', kind: 'model', components: {} }, { id: 'far', kind: 'model', components: {} }] as never);
+    expect(view.now()).toEqual(left);
+    expect(view.far()).toBeGreaterThan(5000);
+  });
+
+  it("is not remembered before the level is open, nor on an edit mode's own stage, and is there again after it", () => {
+    const view = closed();
+    view.framing.setPose({ position: [1, 1, 1], target: [0, 0, 0] });
+    expect(view.kept()).toBeNull();
+    view.framing.openLevel([]);
+    const here = { position: [9, 9, 9] as V3, target: [8, 8, 8] as V3 };
+    view.framing.setPose(here);
+    expect(view.kept()).toEqual(here);
+    const back = view.framing.leaveScene();
+    view.framing.setPose({ position: [0, 1, 2], target: [0, 0, 0] });
+    expect(view.kept()).toEqual(here);
+    back();
+    expect(view.now()).toEqual(here);
+    view.framing.setPose({ position: [3, 3, 3], target: [0, 0, 0] });
+    expect(view.kept()).toEqual({ position: [3, 3, 3], target: [0, 0, 0] });
+  });
+});
+
+describe('going to the chosen objects (F) and to the whole level (Home)', () => {
+  /** What each object draws, and where it is; `pad` stands on structure cells, `ground` names the voxel worlds. */
+  const drawn: Record<string, [V3, V3]> = { pebble: [[10, 1, -20], [10.2, 1.2, -19.8]], hall: [[-40, 0, -40], [0, 12, 0]] };
+  const places: Record<string, V3> = { pebble: [10.1, 1.1, -19.9], hall: [-20, 0, -20], lamp: [5, 3, 5], pad: [80, 0, 0], ground: [0, 0, 0] };
+  const box = (b: [V3, V3]): THREE.Box3 => new THREE.Box3(new THREE.Vector3(...b[0]), new THREE.Vector3(...b[1]));
+
+  /** The view after F on `ids` (or after Home, in a level of `ids`), from 40 m off looking level along -X and a little down. */
+  function gone(ids: string[], far = 1000, home = false) {
+    const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, far);
+    camera.position.set(40, 10, 0);
+    const orbit = { target: new THREE.Vector3(0, 6, 0), update: () => undefined };
+    const queries = {
+      subtreesOf: (roots: string[]) => roots.map((id) => [id]),
+      worldOf: (id: string) => (places[id] === undefined ? null : new THREE.Matrix4().setPosition(...places[id])),
+      boxesOf: (all: Iterable<string>) => new Map([...all].filter((id) => drawn[id] !== undefined).map((id) => [id, box(drawn[id]!)])),
+    };
+    const framing = new ViewFraming({
+      adapter: () => ({}),
+      camera,
+      orbit,
+      queries,
+      cellsOf: (id: string) => (id === 'pad' ? box([[78, 0, -2], [82, 1, 2]]) : null),
+      landOf: (world: string) => (world === 'land' ? box([[-2000, -50, -2000], [2000, 200, 2000]]) : null),
+      synced: new Map(ids.map((id) => [id, { id, components: id === 'ground' ? { voxelWorld: { world: 'land' } } : {} }])),
+      requestRender: () => undefined,
+    } as never);
+    const went = home ? framing.goToLevel() : framing.goTo(ids);
+    return { went, position: camera.position.toArray() as V3, target: orbit.target.toArray() as V3, distance: camera.position.distanceTo(orbit.target), far: camera.far };
+  }
+
+  it('comes near a small object, looking the way it looked', () => {
+    const v = gone(['pebble']);
+    expect(v.target.map((x) => Math.round(x * 100) / 100)).toEqual([10.1, 1.1, -19.9]);
+    expect(v.distance).toBeLessThan(1);
+    expect(seesWhole({ min: drawn['pebble']![0], max: drawn['pebble']![1] }, v.position, v.target, 50, 16 / 9)).toBe(true);
+    // 4 m down over 40 m: not lifted to the slope an editor's own frames keep.
+    expect(pitchOf(v.position, v.target)).toBeCloseTo((Math.atan2(4, 40) * 180) / Math.PI, 6);
+    expect(headingOf(v.position, v.target)).toBeCloseTo(Math.PI / 2, 6);
+  });
+
+  it('sees all of the chosen ones, and gives what draws nothing some room', () => {
+    const both = gone(['pebble', 'hall']);
+    expect(seesWhole({ min: [-40, 0, -40], max: [10.2, 12, 0] }, both.position, both.target, 50, 16 / 9)).toBe(true);
+    const lamp = gone(['lamp']);
+    expect(lamp.target).toEqual([5, 3, 5]);
+    expect(lamp.distance).toBeGreaterThan(4);
+    expect(lamp.distance).toBeLessThan(6);
+  });
+
+  it("goes by a structure's cells and by a voxel world's land, which their objects do not draw", () => {
+    expect(gone(['pad']).target).toEqual([80, 0.5, 0]);
+    const land = gone(['ground']);
+    expect(land.target).toEqual([0, 75, 0]);
+    expect(land.far).toBeGreaterThan(land.distance * 9);
+  });
+
+  it('shows the whole level from above, whatever way the view was turned; its lights only when there is nothing else', () => {
+    const level = gone(['pebble', 'hall', 'lamp', 'pad'], 1000, true);
+    expect(seesWhole({ min: [-40, 0, -40], max: [82, 12, 2] }, level.position, level.target, 50, 16 / 9)).toBe(true);
+    expect(level.target).toEqual([21, 6, -19]);
+    expect(pitchOf(level.position, level.target)).toBeCloseTo(FRAME_PITCH_MIN_DEG, 6);
+    expect(gone(['pebble', 'ground'], 1000, true).target).toEqual([0, 75, 0]);
+    expect(gone(['lamp'], 1000, true).target).toEqual([5, 3, 5]);
+  });
+
+  it('keeps the horizon it had, and stays where it is when nothing chosen is there', () => {
+    expect(gone(['pebble'], 40_000).far).toBe(40_000);
+    expect(gone(['gone'])).toMatchObject({ went: false, position: [40, 10, 0], target: [0, 6, 0] });
+  });
+});
+
+describe('a side view', () => {
+  it('is slid by as much as the point it orbits moves under the pointer, until it is turned', () => {
+    const camera = new THREE.PerspectiveCamera(90, 2, 0.1, 100);
+    camera.position.set(3, 8, 6);
+    const orbit = { target: new THREE.Vector3(1, 2, 3), update: () => undefined, domElement: { clientHeight: 500 } };
+    const framing = new ViewFraming({ camera, orbit, requestRender: () => undefined } as never);
+    expect(framing.sideStep()).toBeNull();
+    for (const plane of [{ axis: 'z', origin: 0 }, { axis: 'x', origin: 4 }] as const) {
+      framing.sideView(plane);
+      // 90 degrees high: the view is twice as high there as it is far.
+      expect(framing.sideStep()).toBeCloseTo((2 * camera.position.distanceTo(orbit.target)) / 500, 9);
+    }
+    const { position, target } = framing.pose();
+    framing.setPose({ position, target: [target[0], target[1] + 0.05, target[2]] });
+    expect(framing.sideStep()).toBeNull();
   });
 });
 

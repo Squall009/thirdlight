@@ -23,7 +23,7 @@ const DECL = { properties: [] } as never;
 const T = { rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
 const at = (x: number, y: number, z = 0): unknown => ({ position: [x, y, z], ...T });
 
-function port(): unknown {
+function port(placed: { x: number; y: number; z: number }[]): unknown {
   const neutral = { x: 0, y: 0, z: 0 };
   let p = { x: 3, y: 0.91, z: 0 };
   return {
@@ -33,6 +33,7 @@ function port(): unknown {
     },
     placeCharacter(c: { x: number; y: number; z: number }) {
       p = { ...c };
+      placed.push({ ...c });
       return { ok: true, supportNormal: { x: 0, y: 1, z: 0 } };
     },
     characterClearance() {
@@ -86,6 +87,7 @@ function harness(opts: { script?: (ctx: Ctx) => void; exit?: Record<string, unkn
   const registry = createSimulationRegistry();
   registerSimulationModule(registry, spec.id, spec);
   const now = { t: 0 };
+  const placed: { x: number; y: number; z: number }[] = [];
   const res = instantiateRuntime({
     snapshot: {
       snapshotId: 'tr-0001@r1',
@@ -101,7 +103,7 @@ function harness(opts: { script?: (ctx: Ctx) => void; exit?: Record<string, unkn
     registry,
     modules: [spec.id],
     actions: { sample: (i: number) => neutralFrame(i) },
-    physics: port() as never,
+    physics: port(placed) as never,
     settings: {},
     clock: () => now.t,
     driver: { kind: 'manual' },
@@ -133,7 +135,7 @@ function harness(opts: { script?: (ctx: Ctx) => void; exit?: Record<string, unkn
   };
   const loaded = (): string[] => rt.sceneSet!().batches.map((b) => b.sceneId);
   const errors = (): { code: string; message: string }[] => (rt.getDiagnostics() as { diagnostics: { errors: { code: string; message: string }[] } }).diagnostics.errors;
-  return { rt, tick, serve, loaded, history, errors };
+  return { rt, tick, serve, loaded, history, errors, placed };
 }
 
 describe('scene transitions', () => {
@@ -259,5 +261,30 @@ describe('scene transitions', () => {
     ask = 2;
     h.tick(2);
     expect(h.loaded()).toEqual(['scene-main', 'scene-b']);
+  });
+});
+
+describe('a start at a place', () => {
+  it('waits for the chosen scene, then stands the character there; respawns use that scene\'s spawn', () => {
+    let respawn = false;
+    const h = harness({
+      script: (ctx) => {
+        if (respawn) (ctx as unknown as { lifecycle: { respawn(): boolean } }).lifecycle.respawn();
+        respawn = false;
+      },
+    });
+    expect(h.rt.requestArrival!('scene-none', { place: { position: [45, 0.5, 2] } })).toMatchObject({ ok: false, error: { code: 'scene_invalid' } });
+    expect(h.rt.requestScene!('load', 'scene-b')).toEqual({ ok: true });
+    expect(h.rt.requestArrival!('scene-b', { spawnId: 'spawn-b', place: { position: [45, 0.5, 2], yaw: 90 } })).toEqual({ ok: true });
+    h.placed.length = 0;
+    h.tick(3);
+    expect(h.placed).toEqual([]);
+    h.serve();
+    h.tick(2);
+    // Its default capsule reaches 0.9 m below its origin; it starts just over the place.
+    expect(h.placed).toEqual([{ x: 45, y: 1.5, z: 2 }]);
+    respawn = true;
+    h.tick(2);
+    expect(h.placed).toEqual([{ x: 45, y: 1.5, z: 2 }, { x: 41, y: 1, z: 0 }]);
   });
 });

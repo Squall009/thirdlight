@@ -1,8 +1,9 @@
 /**
- * Moving the Scene view's camera onto things: focus (orbit around an
- * object), framing an object, a box or the whole level from the present
- * heading in the part of the view the editor's panels leave, and the working
- * view an edit mode enters with.
+ * Moving the Scene view's camera onto things: going to the chosen objects
+ * (F) or the whole level (Home), framing an object or a box from the present
+ * heading in the part of the view the editor's panels leave, the working view
+ * an edit mode enters with, and coming back to where the view last stood in
+ * the project.
  *
  * Browser-only (three.js, the scene adapter).
  */
@@ -10,8 +11,9 @@ import type { SceneAdapter } from '@thirdlight/three-adapter';
 import * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { ProjectedEntity } from '../session/projection';
+import type { ViewMemory } from '../session/view-memory';
 import { showsSprite } from './entity-overlays';
-import { ENTRY_LEVEL_DEG, framePose, insideBox, NO_INSETS, viewPitchDeg, viewShowsBox, type FrameInsets } from './frame-view';
+import { ENTRY_LEVEL_DEG, FRAME_OBJECT_RADIUS_MIN, FRAME_RADIUS_MIN, framePose, NO_INSETS, viewPitchDeg, viewShowsBox, type FrameHow, type FrameInsets } from './frame-view';
 import type { SceneQueries } from './scene-queries';
 
 /**
@@ -34,6 +36,14 @@ export interface ViewFramingHost {
   readonly camera: THREE.PerspectiveCamera;
   readonly orbit: OrbitControls;
   readonly queries: SceneQueries;
+  /** The box (world metres) round what an object stands for but does not draw itself: a structure's cells; null: none. */
+  readonly cellsOf: (id: string) => THREE.Box3 | null;
+  /** The box (world metres) round a voxel world's land; null: not open, or none known yet. */
+  readonly landOf: (world: string) => THREE.Box3 | null;
+  /** Every object in the view, by id. */
+  readonly synced: ReadonlyMap<string, ProjectedEntity>;
+  /** Where the view last stood in this project. */
+  readonly memory: Pick<ViewMemory, 'view' | 'moved'>;
   readonly requestRender: () => void;
 }
 
@@ -44,10 +54,16 @@ function box3(b: LocalBox): THREE.Box3 {
 export class ViewFraming {
   /** What covers the view's sides (an editor's open panels): frames fit and centre in the rest. */
   private insets: (() => FrameInsets) | null = null;
+  private inScene_ = false;
 
   constructor(private readonly host: ViewFramingHost) {}
 
-  /** The view as it is now (a mode on a stage of its own puts it back when it closes). */
+  /** The view stands in the scene: the level is open, and no edit mode has the view on a stage of its own. Only there is its place remembered. */
+  get inScene(): boolean {
+    return this.inScene_;
+  }
+
+  /** The view as it is now. */
   pose(): ViewPose {
     const { camera, orbit } = this.host;
     return { position: [camera.position.x, camera.position.y, camera.position.z], target: [orbit.target.x, orbit.target.y, orbit.target.z] };
@@ -61,32 +77,86 @@ export class ViewFraming {
     requestRender();
   }
 
+  /** The level's first look: where the view last stood in the project, or the whole level. */
+  openLevel(entities: readonly ProjectedEntity[]): void {
+    this.frameAll(entities);
+    const kept = this.host.memory.view();
+    if (kept !== null) this.setPose(kept);
+    this.inScene_ = true;
+  }
+
+  /** Leave the scene for a stage of its own; what is returned brings the view back to where it was. */
+  leaveScene(): () => void {
+    const before = this.pose();
+    this.inScene_ = false;
+    return () => {
+      this.inScene_ = true;
+      this.setPose(before);
+    };
+  }
+
+  /** The view moved. */
+  moved(): void {
+    if (this.inScene_) this.host.memory.moved(this.pose());
+  }
+
+  /** The view reaches well past what it looks at, and as far as it did: going closer to one thing keeps the horizon. */
+  private seeAsFarAs(distance: number): void {
+    const { camera } = this.host;
+    if (camera.far >= distance * 10) return;
+    camera.far = distance * 10;
+    camera.updateProjectionMatrix();
+  }
+
   setInsets(read: (() => FrameInsets) | null): void {
     this.insets = read;
   }
 
+  /** The box round what an object draws (`drawn`) or stands for: a structure's cells, a voxel world's land. */
+  private shownBox(id: string, drawn: ReadonlyMap<string, THREE.Box3>): THREE.Box3 {
+    const { cellsOf, landOf, synced } = this.host;
+    const box = new THREE.Box3();
+    const world = (synced.get(id)?.components['voxelWorld'] as { world?: string } | undefined)?.world;
+    for (const part of [drawn.get(id), cellsOf(id), world === undefined ? null : landOf(world)]) if (part) box.union(part);
+    return box;
+  }
+
   /**
-   * Orbit around the entity's world position, keeping the view direction and
-   * distance — unless that puts the camera inside what the entity draws (a
-   * building's walls): then the view frames it from outside. A terrain is
-   * ground, not walls: a view low over it is inside its box but sees it, so F
-   * orbits it.
+   * Go to objects the way the view looks now, near enough that all of them, with what is under them, fill what the
+   * panels leave of it. One that shows nothing of itself (a spawn, a light) is the place it is at, with some room
+   * round it. False: none of them is in the scene.
    */
-  focus(id: string): void {
-    const { adapter, camera, orbit, queries } = this.host;
+  goTo(ids: readonly string[]): boolean {
+    const { adapter, queries } = this.host;
     adapter().sync?.();
-    const m = queries.worldOf(id);
-    if (m === null) return;
-    const world = new THREE.Vector3().setFromMatrixPosition(m);
-    const offset = camera.position.clone().sub(orbit.target);
-    const box = queries.boundsOf(queries.subtreeIds(id), () => true);
-    if (!box.isEmpty() && insideBox(world.clone().add(offset).toArray(), { min: box.min.toArray(), max: box.max.toArray() }, camera.near)) {
-      this.fitBox(box);
-      return;
-    }
-    orbit.target.copy(world);
-    camera.position.copy(world).add(offset);
-    orbit.update();
+    const families = queries.subtreesOf(ids);
+    const drawn = queries.boxesOf(new Set(families.flat()));
+    const all = new THREE.Box3();
+    let radiusMin = FRAME_OBJECT_RADIUS_MIN;
+    ids.forEach((id, i) => {
+      const box = new THREE.Box3();
+      for (const member of families[i]!) box.union(this.shownBox(member, drawn));
+      const at = box.isEmpty() ? queries.worldOf(id) : null;
+      if (at !== null) {
+        box.expandByPoint(new THREE.Vector3().setFromMatrixPosition(at));
+        radiusMin = FRAME_RADIUS_MIN;
+      }
+      all.union(box);
+    });
+    if (all.isEmpty()) return false;
+    this.fitBox(all, { radiusMin, anyPitch: true });
+    return true;
+  }
+
+  /** The whole level from the way the view faces, looking down at it: all that its objects draw or stand for, or, when none of them shows anything, where they are. */
+  goToLevel(): void {
+    const { adapter, queries, synced } = this.host;
+    adapter().sync?.();
+    const drawn = queries.boxesOf(synced.keys());
+    const all = new THREE.Box3();
+    for (const id of synced.keys()) all.union(this.shownBox(id, drawn));
+    if (all.isEmpty()) this.goTo([...synced.keys()]);
+    else this.fitBox(all);
   }
 
   /** Frame an object from the current view direction: `localBox` (its own frame) or else the meshes it draws. */
@@ -96,11 +166,7 @@ export class ViewFraming {
     const world = queries.worldOf(id);
     if (world === null) return false;
     const box = localBox !== undefined ? box3(localBox).applyMatrix4(world) : queries.boundsOf(queries.subtreeIds(id), () => true);
-    if (box.isEmpty()) {
-      this.focus(id);
-      return true;
-    }
-    this.fitBox(box);
+    this.fitBox(box.isEmpty() ? box.expandByPoint(new THREE.Vector3().setFromMatrixPosition(world)) : box);
     return true;
   }
 
@@ -139,8 +205,7 @@ export class ViewFraming {
     const dir = heading.multiplyScalar(Math.cos(pitch)).setY(Math.sin(pitch));
     orbit.target.copy(center);
     camera.position.copy(center).addScaledVector(dir, distance);
-    camera.far = Math.max(1000, distance * 10);
-    camera.updateProjectionMatrix();
+    this.seeAsFarAs(distance);
     orbit.update();
     this.host.requestRender();
     return true;
@@ -164,8 +229,20 @@ export class ViewFraming {
     requestRender();
   }
 
-  /** Frame every entity (the whole level) from the current view direction. */
-  frameAll(entities: readonly ProjectedEntity[]): void {
+  /**
+   * How far a pixel's drag slides a side view (metres, at the point it orbits), as the orbit controls slide any view;
+   * null: the view is none. A side view looks level and straight along X or Z: `sideView` puts it so, and no hand does.
+   */
+  sideStep(): number | null {
+    const { camera, orbit } = this.host;
+    const look = orbit.target.clone().sub(camera.position);
+    const distance = look.length();
+    if (Math.max(Math.abs(look.y), Math.min(Math.abs(look.x), Math.abs(look.z))) > 1e-4 * distance) return null;
+    return (2 * distance * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, orbit.domElement?.clientHeight ?? 1);
+  }
+
+  /** The level's objects from the current view direction, by where they stand: their models may still be loading. */
+  private frameAll(entities: readonly ProjectedEntity[]): void {
     const { queries } = this.host;
     this.host.adapter().sync?.();
     const box = new THREE.Box3();
@@ -187,15 +264,11 @@ export class ViewFraming {
   }
 
   /** The camera outside `box`, looking at it whole in the part of the view the panels leave (`framePose`: the view's heading, a pitch looking down). */
-  private fitBox(box: THREE.Box3): void {
+  private fitBox(box: THREE.Box3, how: FrameHow = {}): void {
     const { camera, orbit } = this.host;
-    const pose = framePose({ min: box.min.toArray(), max: box.max.toArray() }, camera.position.toArray(), orbit.target.toArray(), camera.fov, camera.aspect, this.insets?.() ?? NO_INSETS);
-    orbit.target.set(...pose.target);
-    camera.position.set(...pose.position);
-    camera.far = Math.max(1000, pose.distance * 10);
-    camera.updateProjectionMatrix();
-    orbit.update();
-    this.host.requestRender();
+    const pose = framePose({ min: box.min.toArray(), max: box.max.toArray() }, camera.position.toArray(), orbit.target.toArray(), camera.fov, camera.aspect, this.insets?.() ?? NO_INSETS, how);
+    this.seeAsFarAs(pose.distance);
+    this.setPose(pose);
   }
 
   /** Frame a box in world metres. */

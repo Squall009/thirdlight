@@ -106,6 +106,11 @@ export class CommandSender {
     return isFileWorkOp(op) ? this.ownCommands.enqueue(() => Promise.resolve()).then(run) : this.ownCommands.enqueue(run);
   }
 
+  /** Resolves once every command issued so far has its answer (files being worked on for an import are not waited for). */
+  settled(): Promise<void> {
+    return this.ownCommands.enqueue(() => Promise.resolve());
+  }
+
   /**
    * Wait until the change feed has brought the projection to `revision`
    * (bounded by `CHANGE_FEED_CATCH_UP_MS`; past it the state is read again,

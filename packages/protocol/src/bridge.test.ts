@@ -89,6 +89,7 @@ describe('allowlist constants (v2)', () => {
         'tl.profile.result',
         'tl.ready',
         'tl.screenshot.result',
+        'tl.stop.request',
         'tl.stopped',
         'tl.voxels.streams',
       ].sort(),
@@ -277,9 +278,11 @@ describe('preview → editor validators', () => {
     expect(validateBridgePreviewToEditor({ v: 2, type: 'tl.input.result', playSessionId: play, requestId: req, ok: false, error: { code: 'input_relay_conflict' } }).ok).toBe(true);
   });
 
-  it('tl.stopped', () => {
-    expect(validateBridgePreviewToEditor({ v: 2, type: 'tl.stopped', playSessionId: play }).ok).toBe(true);
-    expect(validateBridgePreviewToEditor({ v: 2, type: 'tl.stopped' }).ok).toBe(false);
+  it('tl.stop.request, tl.stopped', () => {
+    for (const type of ['tl.stop.request', 'tl.stopped']) {
+      expect(validateBridgePreviewToEditor({ v: 2, type, playSessionId: play }).ok).toBe(true);
+      expect(validateBridgePreviewToEditor({ v: 2, type }).ok).toBe(false);
+    }
   });
 
   it('tl.screenshot.result (ok ⇒ dataUrl+width+height; not-ok ⇒ error)', () => {

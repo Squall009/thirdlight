@@ -15,6 +15,8 @@ import { Gesture } from '../../session/gesture';
 import { startsCopy } from '../../session/prefab-copy';
 import { boxedObjects, boxedSelection, pickedSelection, type Selection } from '../../session/scene-pick';
 import { loadSnapSettings, type SnapSettings } from '../../session/snapping';
+import { ViewMemory } from '../../session/view-memory';
+import { FLY_SPEED } from '../../viewport/fly-camera';
 import { Viewport } from '../../viewport/viewport';
 import type { ModelFiles } from '../../viewport/model-files';
 import { createSceneViewAssets } from '../../viewport/scene-assets';
@@ -63,6 +65,8 @@ export interface EditorMountDeps {
   setInstanceChunks: Dispatch<SetStateAction<Record<string, number>>>;
   setSelection: Dispatch<SetStateAction<Selection>>;
   setSelectedCopy: Dispatch<SetStateAction<number | null>>;
+  /** Where on the page the Scene view's right-click menu is open. */
+  setSceneMenuAt: Dispatch<SetStateAction<{ x: number; y: number } | null>>;
   setSnapSettingsState: Dispatch<SetStateAction<SnapSettings>>;
   setTileThumbnails: Dispatch<SetStateAction<TileThumbnails | null>>;
   setCatalogTick: Dispatch<SetStateAction<number>>;
@@ -73,7 +77,7 @@ export interface EditorMountDeps {
 export function useEditorMount(deps: EditorMountDeps): void {
   // The viewport and session client are made once per mount: the effect reads the first render's deps.
   useEffect(() => {
-    const { cfg, clientRef, viewportRef, viewportHostRef, gestureRef, modelFilesRef, materialLibraryRef, loadTextureRef, previewTextureRef, workspaceRef, snappingRef, shiftRef, enterEditModeRef, play, content, editCopies, forgetAssetPreview, refreshEntities, setLiveTransform, setUi, setCenterTab, workspaceDispatch, setSessionClient, setSceneRenderer, setViewFailures, setInstanceChunks, setSelection, setSelectedCopy, setSnapSettingsState, setTileThumbnails, setCatalogTick, reportFailure, setNotice } = deps;
+    const { cfg, clientRef, viewportRef, viewportHostRef, gestureRef, modelFilesRef, materialLibraryRef, loadTextureRef, previewTextureRef, workspaceRef, snappingRef, shiftRef, enterEditModeRef, play, content, editCopies, forgetAssetPreview, refreshEntities, setLiveTransform, setUi, setCenterTab, workspaceDispatch, setSessionClient, setSceneRenderer, setViewFailures, setInstanceChunks, setSelection, setSelectedCopy, setSceneMenuAt, setSnapSettingsState, setTileThumbnails, setCatalogTick, reportFailure, setNotice } = deps;
     const { setPlaying, setPlayInfo, bridgeRef, forwardRelayRef } = play;
     if (!cfg.current.ok) return;
     const config = cfg.current.config;
@@ -138,6 +142,7 @@ export function useEditorMount(deps: EditorMountDeps): void {
         showFailures();
       },
     });
+    const viewMemory = new ViewMemory(window.localStorage, config.projectId, FLY_SPEED);
     const viewport = new Viewport(canvas, {
       onPick: (id, how) => setSelection((now) => pickedSelection(now, id, how)),
       onBox: (objects, box, add) => {
@@ -190,8 +195,14 @@ export function useEditorMount(deps: EditorMountDeps): void {
         showFailures();
       },
       onDoublePick: (entityId) => void enterEditModeRef.current(entityId, undefined, true),
+      // As in the Hierarchy, the menu is about what was clicked: chosen now, unless it is among the chosen.
+      onMenu: (x, y, id) => {
+        setSelection((now) => (id === null || now.ids.includes(id) ? now : pickedSelection(now, id, 'replace')));
+        setSceneMenuAt({ x, y });
+      },
     }, {
       assets: sceneAssets,
+      memory: viewMemory,
       snapping: () => snappingRef.current && !shiftRef.current,
       renderer: initialRenderer,
       // The project's voxel worlds, read by range from the backend with the editor's token (in the view's worker).
@@ -233,9 +244,13 @@ export function useEditorMount(deps: EditorMountDeps): void {
     refreshEntities();
 
     const onResize = (): void => viewport.resize();
+    const onPageHide = (): void => viewMemory.keepNow();
     window.addEventListener('resize', onResize);
+    window.addEventListener('pagehide', onPageHide);
     return () => {
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('pagehide', onPageHide);
+      viewMemory.keepNow();
       unsubscribe();
       setSessionClient(null);
       client.dispose();

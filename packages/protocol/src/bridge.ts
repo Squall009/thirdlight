@@ -58,6 +58,8 @@ export const BRIDGE_PREVIEW_TO_EDITOR_TYPES = [
   'tl.ready',
   'tl.load.progress',
   'tl.input.result',
+  // Play's key was pressed inside the game (it has the keyboard): the editor stops the play.
+  'tl.stop.request',
   'tl.stopped',
   'tl.screenshot.result',
   'tl.diagnostics.result',
@@ -423,6 +425,7 @@ export function validateBridgePreviewToEditor(value: unknown): Verdict {
       if (!verdict.ok) return { ok: false, reason: verdict.reason };
       return { ok: true };
     }
+    case 'tl.stop.request':
     case 'tl.stopped': {
       const bad = rejectUnknown(m, ['v', 'type', 'playSessionId']);
       if (bad) return { ok: false, reason: bad.reason, path: bad.path };

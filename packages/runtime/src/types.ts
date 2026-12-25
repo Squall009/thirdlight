@@ -11,6 +11,7 @@
 import type { EntityV3, Quat, RepeatedRowFields, Vec3 } from '@thirdlight/project-model';
 
 import type { ActionFrame, ActionSource, DebugCommandCall } from './actions';
+import type { ArrivalTarget } from './character-placement';
 import type { ErrorCode, RuntimeError } from './errors';
 import { registryBrand, type SimulationPhase, type TransformState } from './types-simulation';
 import { type DebugCommandState, type DecalRequest, type EffectRequest } from './types-behavior';
@@ -217,8 +218,8 @@ export interface Runtime {
   provideScene?(sceneId: string, result: { ok: true; entities: readonly EntityV3[] } | { ok: false; message: string }): { ok: true } | { ok: false; error: RuntimeError };
   /** Request a load/unload from outside a step (host, MCP); same rules as `ctx.scenes`. */
   requestScene?(op: 'load' | 'unload', sceneId: string, options?: SceneLoadOptions): { ok: true } | { ok: false; error: RuntimeError };
-  /** A start's spawn: the character arrives there once the scene is loaded. */
-  requestArrival?(sceneId: string, spawnId: string): { ok: true } | { ok: false; error: RuntimeError };
+  /** Where a start puts the character (a spawn, a place), once the scene is loaded. */
+  requestArrival?(sceneId: string, to: ArrivalTarget): { ok: true } | { ok: false; error: RuntimeError };
   /** Why `requestScene(op, sceneId)` would be refused now (null: accepted); changes nothing. */
   sceneRequestProblem?(op: 'load' | 'unload', sceneId: string): string | null;
   /** The scenes being loaded, the transition waiting and the last swap (a loading screen, the fade). */

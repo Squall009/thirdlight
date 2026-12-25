@@ -30,6 +30,23 @@ describe('play start options', () => {
     }
   });
 
+  it('takes a place the character starts at, with a scene or without; not with a save, which decides that itself', () => {
+    const start = { sceneId: 'scene-arena', place: { position: [10.5, 2, -4], yaw: 90 } };
+    expect(parsePlayStartRequest({ options: start })).toEqual({ ok: true, request: { demo: true, start } });
+    expect(parsePlayStartRequest({ options: { place: { position: [0, 0, 0] } } })).toEqual({ ok: true, request: { demo: true, start: { place: { position: [0, 0, 0] } } } });
+    const bads: [unknown, string][] = [
+      [[1, 2, 3], '/options/place'],
+      [{ position: [1, 2, 3], scale: 2 }, '/options/place'],
+      [{ position: [1, 2] }, '/options/place/position'],
+      [{ position: [1, 2, '3'] }, '/options/place/position'],
+      [{ position: [1, Number.NaN, 3] }, '/options/place/position'],
+      [{ position: [1, 2, 3e6] }, '/options/place/position'],
+      [{ position: [1, 2, 3], yaw: 400 }, '/options/place/yaw'],
+    ];
+    for (const [place, path] of bads) expect(parsePlayStartRequest({ options: { place } }), JSON.stringify(place)).toMatchObject({ ok: false, error: { path } });
+    expect(parsePlayStartRequest({ options: { place: { position: [0, 0, 0] }, saveSlot: '2' } })).toMatchObject({ ok: false, error: { path: '/options/place' } });
+  });
+
   it('takes where each endpoint connects (live, a recording, a mock script in the game folder), rebuilt field by field', () => {
     const net = { game: { source: 'recording', file: 'runs/login.json', connection: 2 }, chat: { source: 'mock', script: 'net/mock.mjs' }, auth: { source: 'live' } };
     expect(parsePlayStartRequest({ options: { net } })).toEqual({ ok: true, request: { demo: true, start: { net } } });

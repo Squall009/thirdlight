@@ -60,7 +60,7 @@ import { flowFieldOf } from '@thirdlight/project-model/fluid-flow';
 import { resolveVoxelWorld, type VoxelWorldComponent } from '@thirdlight/project-model/voxel-world';
 import { structureGridBox } from '@thirdlight/project-model/voxel-structure';
 import type { VoxelTextureMap } from '@thirdlight/project-model/voxel-materials';
-import { CHUNK_EDGES, flowFieldKey, GridFrame, type CoverClearBoxes, gridDrawName, gridPlacementProblem, VOXEL_SIZE_M, worldReliefRing, type GridPlacement, type PlacedGrid, type ReliefRingSettings } from '@thirdlight/voxel';
+import { CHUNK_EDGES, flowFieldKey, GridFrame, type CoverClearBoxes, gridDrawName, gridPlacementProblem, VOXEL_SIZE_M, WORLD_GRID_ID, worldReliefRing, type GridPlacement, type PlacedGrid, type ReliefRingSettings } from '@thirdlight/voxel';
 import type { VoxelsChangedPayload } from '@thirdlight/protocol';
 import { CoverTintsHeld, createTextureStreamer, VoxelKitMeshes, VoxelWorldDraws, drawnLevelsOf, type VoxelDrawnLevels, MAP_FILE_UNLISTED, wholeFileSource, type SceneAdapter, type StreamSource, type VoxelMapFile, type TextureStreamer, type VoxelGridRenderer, type VoxelKitSet, type VoxelLookRecord } from '@thirdlight/three-adapter';
 import { memoryBudgetBytes } from '@thirdlight/project-model/limits';
@@ -153,6 +153,21 @@ function postLayerFocus(source: SceneVoxelsSource, worlds: Iterable<string>, sen
     // A hint only: a world that is not layered answers without work, and a lost hint costs order, never content.
     void fetch(`${source.url(name)}/layers/focus`, { method: 'POST', headers: { ...source.headers, 'content-type': 'application/json' }, body }).catch(() => undefined);
   }
+}
+
+/** The structure whose grid a pick met (undefined: the world's own cells). */
+export function structureMet(voxels: Pick<SceneVoxels, 'mapInput'>, hit: ScenePickHit): MapStructure | undefined {
+  return hit.grid === WORLD_GRID_ID ? undefined : voxels.mapInput().structures.find((s) => s.world === hit.world && s.place.gridId === hit.grid);
+}
+
+/**
+ * The structure object whose grid a ray (world metres) meets first, nearer than `within` metres, as the worker's walk
+ * through every world and its grids answers (null: none, or the world's own cells first); null at once when no
+ * structure is drawn (no pick to wait for).
+ */
+export function structureOnRay(voxels: Pick<SceneVoxels, 'mapInput' | 'pickHit'>, origin: THREE.Vector3, dir: THREE.Vector3, within: number): Promise<string | null> | null {
+  if (voxels.mapInput().structures.length === 0) return null;
+  return voxels.pickHit(origin, dir, within)?.then((hit) => (hit === null ? undefined : structureMet(voxels, hit))?.id ?? null) ?? null;
 }
 
 export class SceneVoxels {
@@ -627,17 +642,13 @@ export class SceneVoxels {
   }
 
   /**
-   * The structure object whose grid a ray (world metres) meets first, nearer than `within` metres, as the worker's
-   * walk through every world and its grids answers (null: none, or the world's own cells first); null at once when no
-   * structure is drawn (no pick to wait for).
+   * The box (world metres) round a world's land: what the view draws of it near where it looks, which is all of a
+   * small world, or, before any of it is drawn, the box of its listed region files; null: not open, or none known yet.
    */
-  pick(origin: THREE.Vector3, dir: THREE.Vector3, within: number): Promise<string | null> | null {
-    if (this.worker === null || this.structures.size === 0) return null;
-    return this.pickHit(origin, dir, within)!.then((hit) => {
-      if (hit === null || hit.grid === 0) return null;
-      for (const [entity, s] of this.structures) if (s.world === hit.world && s.grid === hit.grid) return entity;
-      return null;
-    });
+  landBox(world: string): THREE.Box3 | null {
+    if (!this.open.has(world)) return null;
+    const files = this.states.get(world)?.extent ?? null;
+    return this.draws.landBox(world) ?? (files === null ? null : new THREE.Box3(new THREE.Vector3(...files.min), new THREE.Vector3(...files.max)));
   }
 
   /**

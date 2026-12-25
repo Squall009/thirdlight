@@ -284,6 +284,9 @@ export class VoxelFarView {
     this.root.name = 'voxel-far';
     this.root.matrixAutoUpdate = false;
     markOwnMatrices(this.root);
+    // Met by no ray: its shade is a picture held up at the camera, which every ray through the view would meet first,
+    // and its bricks and media stand where the GPU puts them, not where their geometry is.
+    this.root.raycast = () => false;
     this.palette = new FarBrickPalette(opts.surface, opts.glows, opts.looks);
     this.cover = new FarCover(opts.grid, opts.origin);
     this.media = new FarMediaViews(opts.grid, opts.liquidLook === undefined ? null : new FarLiquidView(opts.grid, opts.origin, this.cover, opts.liquidLook), opts.gasLook === undefined ? null : new FarGasView(opts.grid, opts.origin, opts.gasLook));

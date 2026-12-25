@@ -70,6 +70,7 @@ import type { StructureArm, StructureToolCallbacks } from './structure-tool';
 import type { VoxelBrushArm, VoxelBrushCallbacks, VoxelBrushTool } from './voxel-brush-tool';
 import { aimAtPointer } from './scene-queries';
 import type { BrushStore } from '../session/brush';
+import type { ViewMemory } from '../session/view-memory';
 import { ViewportTools } from './tool-input';
 import { SceneVisibility } from './scene-visibility';
 import { ViewIsolationState, type ViewIsolation } from './view-isolation';
@@ -78,6 +79,7 @@ import { EntityOverlays } from './entity-overlays';
 import type { SceneViewAssets } from './scene-assets';
 import { ViewPreviews } from './view-previews';
 import type { FrameInsets } from './frame-view';
+import { FlyCamera } from './fly-camera';
 import { ViewportLook, type SceneViewRenderSettings } from './viewport-look';
 import { CameraOverlay, type TimelinePreview } from './camera-overlay';
 import { SceneQueries } from './scene-queries';
@@ -87,11 +89,13 @@ import { SelectionGizmo, type GizmoMode } from './selection-gizmo';
 import type { DraggedTo } from './group-drag';
 import { ChosenView } from './chosen-view';
 import { SelectTool } from './select-tool';
+import { PlayHere } from './play-here';
 import { ViewPointer } from './view-pointer';
 import { ViewMarks } from './view-marks';
 import { ViewGround } from './view-ground';
+import { ViewHint } from './view-hint';
 import { SceneViewLighting } from './lighting-view';
-import { SceneVoxels, type SceneVoxelsSource } from './scene-voxels';
+import { SceneVoxels, structureOnRay, type SceneVoxelsSource } from './scene-voxels';
 import type { VoxelsChangedPayload } from '@thirdlight/protocol';
 
 export interface ViewportCallbacks {
@@ -123,6 +127,8 @@ export interface ViewportCallbacks {
   onModelFailures?: (failures: ReadonlyMap<string, { code: string; message: string }>) => void;
   /** An object was double-clicked (no tool armed, no edit mode open): its edit mode, if it has one, opens. */
   onDoublePick?: (entityId: string) => void;
+  /** The right button was clicked at a place on the page, over an object or not (null; no edit mode open): the view's menu opens there. */
+  onMenu?: (clientX: number, clientY: number, entityId: string | null) => void;
 }
 
 export { WORK_VIEW_SKY } from './view-framing';
@@ -227,16 +233,23 @@ export class Viewport {
   private readonly marks = new ViewMarks();
   private readonly look: ViewportLook;
   private readonly queries: SceneQueries;
-  /** Framing, focus and the view's pose. */
+  /** Framing and the view's pose. */
   readonly framing: ViewFraming;
+  private readonly fly: FlyCamera;
+  /** Where "Play from here" starts. */
+  readonly playHere: PlayHere;
   private readonly cameras: CameraOverlay;
   private readonly copies: CopySelection;
   private readonly pointer: ViewPointer;
   /** The voxel worlds the open scenes' `voxelWorld` objects name, streamed around where the view looks. */
   private readonly voxels: SceneVoxels;
 
-  /** `voxels`: where the project's voxel worlds are read (none: they are not drawn). */
-  constructor(canvas: HTMLCanvasElement, cb: ViewportCallbacks, options: { assets: SceneViewAssets; snapping?: () => boolean; renderer?: { preference: RendererPreference; source: RendererPreferenceSource }; voxels?: SceneVoxelsSource }) {
+  /** `memory`: what this browser keeps of the view; `voxels`: where the project's voxel worlds are read (none: they are not drawn). */
+  constructor(
+    canvas: HTMLCanvasElement,
+    cb: ViewportCallbacks,
+    options: { assets: SceneViewAssets; snapping?: () => boolean; renderer?: { preference: RendererPreference; source: RendererPreferenceSource }; voxels?: SceneVoxelsSource; memory: ViewMemory },
+  ) {
     this.root = canvas;
     this.cb = cb;
     this.assets = options.assets;
@@ -301,7 +314,40 @@ export class Viewport {
       focus: () => this.orbit.target,
       snapping: () => this.snapping(),
     });
-    this.framing = new ViewFraming({ adapter: () => this.adapter, camera: this.camera, orbit: this.orbit, queries: this.queries, requestRender: () => this.requestRender() });
+    this.framing = new ViewFraming({
+      adapter: () => this.adapter,
+      camera: this.camera,
+      orbit: this.orbit,
+      queries: this.queries,
+      cellsOf: (id) => this.voxels.structureBox(id),
+      landOf: (world) => this.voxels.landBox(world),
+      synced: this.synced,
+      memory: options.memory,
+      requestRender: () => this.requestRender(),
+    });
+    // The right button flies; what it did, sliding the view, is the middle one's (and Shift with the left one).
+    this.orbit.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: null };
+    const hint = new ViewHint(() => this.root);
+    this.fly = new FlyCamera({
+      canvas: () => this.root,
+      allowed: () => !this.views.map.isOpen,
+      pose: () => this.framing.pose(),
+      setPose: (pose) => this.framing.setPose(pose),
+      slides: () => this.framing.sideStep(),
+      speed: { read: () => options.memory.flySpeed(), write: (v) => options.memory.setFlySpeed(v) },
+      say: (text) => hint.say(text),
+    });
+    this.playHere = new PlayHere({
+      camera: this.camera,
+      root: () => this.root,
+      queries: this.queries,
+      voxels: () => this.voxels,
+      synced: this.synced,
+      entityOf: (o) => this.adapter.entityOf?.(o) ?? null,
+      focus: () => this.orbit.target,
+      pointer: () => this.pointer.over,
+      elsewhere: () => (this.views.map.isOpen ? 'go to a place on the map first (click it)' : this.framing.inScene ? null : 'the view is not in the scene now'),
+    });
     this.cameras = new CameraOverlay({
       overlay: this.overlay,
       root: () => this.root,
@@ -314,7 +360,10 @@ export class Viewport {
     });
     this.tools = this.makeTools(canvas);
     this.orbit.target.set(0, 0.5, 0);
-    this.orbit.addEventListener('change', () => this.requestRender());
+    this.orbit.addEventListener('change', () => {
+      this.requestRender();
+      if (!this.views.map.isOpen) this.framing.moved();
+    });
 
     this.gizmo = new SelectionGizmo(canvas, {
       camera: this.camera,
@@ -336,6 +385,8 @@ export class Viewport {
     this.pointer = new ViewPointer({
       root: () => this.root,
       tools: this.tools,
+      fly: this.fly,
+      menuAsked: (x, y, id) => this.cb.onMenu?.(x, y, id),
       gizmo: () => this.gizmo,
       isolation: this.isolation,
       selectedId: () => this.selectedId,
@@ -347,7 +398,7 @@ export class Viewport {
       voxelPick: (x, y, picked) => {
         this.queries.aim(x, y);
         const ray = this.queries.raycaster.ray;
-        const p = this.voxels.pick(ray.origin, ray.direction, Math.min(this.queries.pickedAt, this.camera.far));
+        const p = structureOnRay(this.voxels, ray.origin, ray.direction, Math.min(this.queries.pickedAt, this.camera.far));
         return p?.then((s) => (s !== null && this.synced.has(s) && this.queries.pickable(s) ? s : picked)) ?? null;
       },
       copyPicked: (id, index) => this.cb.onCopyPick?.(id, index),
@@ -654,11 +705,6 @@ export class Viewport {
   /** Where something dropped at a pointer position lands (the first visible surface, the ground plane, the focus point). */
   dropPoint(clientX: number, clientY: number): [number, number, number] {
     return this.queries.dropPoint(clientX, clientY);
-  }
-
-  /** Orbit around the entity (framing it from outside when the view would be inside what it draws). */
-  focus(id: string): void {
-    this.framing.focus(id);
   }
 
   /** The Game view is in front (the view draws nothing meanwhile). */
@@ -1024,11 +1070,6 @@ export class Viewport {
 
   getSelectedCopy(): { entityId: string; index: number } | null {
     return this.copies.selection;
-  }
-
-  /** Frame every entity (the whole level) from the current view direction. */
-  frameAll(entities: readonly ProjectedEntity[]): void {
-    this.framing.frameAll(entities);
   }
 
   /** What covers the view's sides (an editor's open panels): frames fit and centre in the rest. */

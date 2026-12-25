@@ -7,7 +7,8 @@
  * building framed is seen whole from outside its walls, never from inside.
  * It keeps the view's heading and its pitch while that looks down at a
  * sensible slope: a level view (or one from below) is lifted, a view
- * straight down eased off, so walls and their tops both show.
+ * straight down eased off, so walls and their tops both show. F keeps the
+ * way the view looks as it is (`anyPitch`): it only goes there.
  *
  * Docked panels cover part of the view: the frame fits and centres in what
  * they leave free (`FrameInsets`), so a wide building is never half under a
@@ -28,6 +29,8 @@ export const FRAME_PITCH_MIN_DEG = 20;
 export const FRAME_PITCH_MAX_DEG = 65;
 /** The smallest radius framed (metres): a point or a tiny object is framed as this much around it. */
 export const FRAME_RADIUS_MIN = 2;
+/** The smallest radius of drawn objects F goes to (metres): a pebble fills a good part of the view. */
+export const FRAME_OBJECT_RADIUS_MIN = 0.25;
 
 /** A view looking down less than this (degrees) is nearly level: on entering an editor it is framed, not kept. */
 export const ENTRY_LEVEL_DEG = 10;
@@ -77,15 +80,21 @@ export interface FramePose {
   readonly distance: number;
 }
 
+/** How a frame may differ from the editors' own: the least radius it goes to, and any pitch the view has kept. */
+export interface FrameHow {
+  readonly radiusMin?: number;
+  readonly anyPitch?: boolean;
+}
+
 /**
  * The pose that frames `box` (world metres) from the view at `eye` looking
  * at `target`, for a vertical view angle `fovYDeg` and `aspect` (width /
  * height).
  */
-export function framePose(box: { readonly min: V3; readonly max: V3 }, eye: V3, target: V3, fovYDeg: number, aspect: number, insets: FrameInsets = NO_INSETS): FramePose {
+export function framePose(box: { readonly min: V3; readonly max: V3 }, eye: V3, target: V3, fovYDeg: number, aspect: number, insets: FrameInsets = NO_INSETS, how: FrameHow = {}): FramePose {
   const center: [number, number, number] = [(box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2, (box.min[2] + box.max[2]) / 2];
   const half = Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]) / 2;
-  const radius = Math.max(FRAME_RADIUS_MIN, half);
+  const radius = Math.max(how.radiusMin ?? FRAME_RADIUS_MIN, half);
   const [left, right] = freeSpan(insets.left, insets.right);
   const [top, bottom] = freeSpan(insets.top, insets.bottom);
   const tanY = Math.tan((fovYDeg * Math.PI) / 360);
@@ -112,7 +121,7 @@ export function framePose(box: { readonly min: V3; readonly max: V3 }, eye: V3, 
     hz /= flat;
   }
   const pitchNow = flat < 1e-6 ? (up >= 0 ? 90 : -90) : (Math.atan2(up, flat) * 180) / Math.PI;
-  const pitch = (Math.min(FRAME_PITCH_MAX_DEG, Math.max(FRAME_PITCH_MIN_DEG, pitchNow)) * Math.PI) / 180;
+  const pitch = ((how.anyPitch === true ? pitchNow : Math.min(FRAME_PITCH_MAX_DEG, Math.max(FRAME_PITCH_MIN_DEG, pitchNow))) * Math.PI) / 180;
   const c = Math.cos(pitch);
   const dir: V3 = [hx * c, Math.sin(pitch), hz * c];
   // The target moves so the box's centre shows at the free part's centre (`cx`, `cy` on screen at the target's depth).

@@ -32,6 +32,7 @@ import { editModeFor, editModeVia, isSceneMode, type EditModeHost } from '../edi
 import { SceneToolWindows } from '../tools/SceneToolWindows';
 import { EditorDialogs } from './EditorDialogs';
 import { editorMenus, hierarchyContextMenu } from './menus';
+import { SceneMenu } from './SceneMenu';
 import { AssetsTab, type AssetsTabProps } from './AssetsTab';
 import { BottomDock } from './BottomDock';
 import { InspectorDock } from './InspectorDock';
@@ -135,8 +136,9 @@ function renderSceneStage(m: EditorModel): JSX.Element {
     >
       <div ref={viewportHostRef} className="tl-viewport-host" />
       {centerTab === 'scene' && <WorldMapPanel map={m.worldMap} />}
+      {centerTab === 'scene' && <SceneMenu m={m} />}
       {centerTab === 'game' && !playing && (
-        <div className="tl-app__game-empty">Press ▶ play to run the game here.</div>
+        <div className="tl-app__game-empty">Press ▶ play (Ctrl+Enter) to run the game here.</div>
       )}
       {ui.external !== null && (
         <div className="tl-notice tl-notice--external" role="alert">
@@ -378,6 +380,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
           return plane !== undefined ? { onSideView: () => viewportRef.current?.framing.sideView(plane) } : {};
         })()}
         onPlay={() => void play()}
+        onPlayHere={() => void m.playHere()}
         onPlayFrom={() => {
           dialogs.setPlayFromForm((f) => ({ ...f, busy: false, error: null }));
           dialogs.setDialog('playFrom');

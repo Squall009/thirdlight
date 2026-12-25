@@ -33,7 +33,7 @@ import { Catalog } from './catalog';
 import { planAssetQuery } from './asset-browser';
 import { type Transform } from './gesture';
 import { type CompileDiagnosticView } from './behavior-publication';
-import { fromWireChange, type PlayStartProgress, type VoxelsChangedPayload } from '@thirdlight/protocol';
+import { fromWireChange, type PlayStartOptions, type PlayStartProgress, type VoxelsChangedPayload } from '@thirdlight/protocol';
 import type { BehaviorRecord, EntityV3, PrefabDefinition, TrustEntry } from '@thirdlight/project-model';
 import { ASSET_QUERY_PAGE_MAX } from '@thirdlight/project-model/limits';
 import { SessionProjectState } from './project-state';
@@ -791,7 +791,9 @@ export class SessionClientCore extends SessionProjectState {
    * from a scene, with script variables or a project save (slot 1-99; the same body
    * `tl_play_start` sends; the backend resolves it).
    */
-  async playStart(demo = false, start?: { sceneId?: string; mode?: string; variables?: Record<string, unknown>; save?: Record<string, unknown>; saveSlot?: string }): Promise<PlayStartResult> {
+  async playStart(demo = false, start?: PlayStartOptions): Promise<PlayStartResult> {
+    // An edit made just before is in the play.
+    await this.commands.settled();
     const r = await this.api<PlayStartResult>('/projects/' + this.cfg.projectId + '/play', { options: { demo, ...(start ?? {}) } });
     this.play.begin(r);
     return r;

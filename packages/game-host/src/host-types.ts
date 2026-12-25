@@ -19,6 +19,7 @@ import type {
   LoadedSceneBatch,
   ModeView,
   ProjectSaveFile,
+  StandingPlace,
 } from '@thirdlight/runtime';
 import type { ScenePreloader } from './scene-preload';
 import type { ResourceManager } from '@thirdlight/runtime';
@@ -309,6 +310,8 @@ export interface GameStartOptions {
   readonly scenes?: readonly string[];
   /** ...and the player spawn it starts at (absent: the game's own). */
   readonly spawnId?: string;
+  /** Where the character starts standing (in the chosen scene, else the start scenes), in place of the spawn; respawns still use that. */
+  readonly place?: StandingPlace;
   /** The game mode the run starts in (validated by the backend against the project's modes). */
   readonly mode?: string;
   /** A project save document loaded at the first step (slot 0), or a project save slot of this page. */

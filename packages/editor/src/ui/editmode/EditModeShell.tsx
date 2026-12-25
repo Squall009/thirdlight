@@ -125,9 +125,7 @@ export function EditModeShell(p: EditModeShellProps): JSX.Element | null {
   const ownStage = kind !== undefined && !isSceneMode(kind) && kind.ownStage === true;
   useEffect(() => {
     const framing = p.viewportRef.current?.framing;
-    if (entityId === null || !ownStage || framing === undefined) return undefined;
-    const before = framing.pose();
-    return () => framing.setPose(before);
+    return entityId === null || !ownStage ? undefined : framing?.leaveScene();
   }, [entityId, ownStage, p.viewportRef]);
 
   /** Whether the object shows in the view now (a few points over its middle find it). */

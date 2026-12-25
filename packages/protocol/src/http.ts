@@ -9,7 +9,7 @@
  *
  * Pure: no I/O.
  */
-import { ID_RE } from '@thirdlight/project-model/limits';
+import { ID_RE, MAX_LEN } from '@thirdlight/project-model/limits';
 import { netLinkConditionsOf, netSourcesOf, PROJECT_SAVE_FORMAT, SCRIPT_SAVE_LIMITS, type NetEndpointSource } from '@thirdlight/project-model/limits';
 import type { NetLinkConditions } from '@thirdlight/project-model';
 
@@ -94,8 +94,15 @@ export interface PlayStartRequest {
   start?: PlayStartOptions;
 }
 
+/** A place the player character starts at: where it stands (world metres, its feet) and the way it faces. */
+export interface PlayStartPlace {
+  position: [number, number, number];
+  /** Degrees about +Y (0 faces +Z, 90 +X; absent: the way the character is authored). */
+  yaw?: number;
+}
+
 /**
- * Where Play starts and with what — a scene, a game mode, script
+ * Where Play starts and with what — a scene, a place in it, a game mode, script
  * variables (what the scripts' `ctx.save` holds from step 0) and/or a
  * project save (a save document, or one of the page's project save
  * slots). The
@@ -103,6 +110,8 @@ export interface PlayStartRequest {
  */
 export interface PlayStartOptions {
   sceneId?: string;
+  /** Where the player character starts, in place of a player spawn (in `sceneId`'s world; absent: the start scenes'). */
+  place?: PlayStartPlace;
   mode?: string;
   variables?: Record<string, unknown>;
   save?: Record<string, unknown>;
@@ -138,12 +147,13 @@ export const PLAY_START_PROJECT_SAVE_MAX_BYTES = 1_048_576;
 const PLAY_SAVE_SLOT_RE = /^[1-9][0-9]?$/;
 
 const PLAY_START_FIELDS = new Map([
-  ['options', '{ demo?: boolean, sceneId?, mode?, variables?, save?, saveSlot?, threads?, link?, net? }'],
+  ['options', '{ demo?: boolean, sceneId?, place?, mode?, variables?, save?, saveSlot?, threads?, link?, net? }'],
   ['sessionId', 'sess- + 32 hex (optional: the browser session to play in)'],
 ]);
 const PLAY_OPTIONS_FIELDS = new Map([
   ['demo', 'boolean (default true)'],
   ['sceneId', 'a scene id: Play starts there'],
+  ['place', '{ position: [x, y, z], yaw? }: the player character starts standing there (world metres; yaw in degrees about +Y)'],
   ['mode', 'a game mode id (checked once the project has game modes)'],
   ['variables', `{ key: JSON value } (at most ${PLAY_START_VARIABLES_MAX}; what the scripts' ctx.save holds from step 0)`],
   ['save', 'a project save document { format: "thirdlight.save", version, doc, ... } (at most 1 MiB)'],
@@ -160,6 +170,14 @@ function parsePlayStartOptions(o: Record<string, unknown>): { ok: true; start: P
   if (o.sceneId !== undefined) {
     if (typeof o.sceneId !== 'string' || !PLAY_SCENE_ID_RE.test(o.sceneId)) return bad('/options/sceneId', 'options.sceneId must be a scene id');
     start.sceneId = o.sceneId;
+  }
+  if (o.place !== undefined) {
+    const p = o.place;
+    if (!isPlainObject(p) || Object.keys(p).some((k) => k !== 'position' && k !== 'yaw')) return bad('/options/place', 'options.place must be { position: [x, y, z], yaw? }');
+    const at = p.position;
+    if (!Array.isArray(at) || at.length !== 3 || !at.every((v) => typeof v === 'number' && Math.abs(v) <= MAX_LEN)) return bad('/options/place/position', `options.place.position must be three numbers of at most ${MAX_LEN} either way (world metres)`);
+    if (p.yaw !== undefined && !(typeof p.yaw === 'number' && Math.abs(p.yaw) <= 360)) return bad('/options/place/yaw', 'options.place.yaw must be a number -360 to 360 (degrees about +Y)');
+    start.place = { position: [at[0] as number, at[1] as number, at[2] as number], ...(p.yaw !== undefined ? { yaw: p.yaw as number } : {}) };
   }
   if (o.mode !== undefined) {
     if (typeof o.mode !== 'string' || !PLAY_MODE_ID_RE.test(o.mode)) return bad('/options/mode', 'options.mode must be a game mode id (1-64 of A-Z a-z 0-9 _ . : -)');
@@ -207,7 +225,8 @@ function parsePlayStartOptions(o: Record<string, unknown>): { ok: true; start: P
     start.net = n.value;
   }
   if (start.save !== undefined && start.saveSlot !== undefined) return bad('/options/saveSlot', 'give options.save or options.saveSlot, not both');
-  if (start.sceneId !== undefined && (start.save !== undefined || start.saveSlot !== undefined)) return bad('/options/sceneId', 'a save decides where the game continues: give options.sceneId or a save, not both');
+  const where = start.sceneId !== undefined ? 'sceneId' : start.place !== undefined ? 'place' : null;
+  if (where !== null && (start.save !== undefined || start.saveSlot !== undefined)) return bad(`/options/${where}`, `a save decides where the game continues: give options.${where} or a save, not both`);
   return { ok: true, start: Object.keys(start).length > 0 ? start : undefined };
 }
 

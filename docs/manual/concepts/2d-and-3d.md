@@ -105,7 +105,8 @@ in the step that collision arrives, on a plane or free. See
   markers) move freely, so background props can stand at any depth.
 - The toolbar's **side view** button (shown while the active scene has a
   plane) puts the Scene view's camera on the plane's normal, level, looking
-  back across it (the lens stays perspective).
+  back across it (the lens stays perspective). A right or middle drag slides
+  it along the plane; a left drag turns it out of the side view.
 - The menus and "+ Add component" offer every shape in every project: Box,
   Flat box (depth), Polygon (prism), Sphere, Capsule, Cylinder, Convex hull
   and Mesh, and GameObject → Gameplay → **One-way platform**. A flat box or

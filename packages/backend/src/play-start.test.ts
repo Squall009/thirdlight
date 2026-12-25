@@ -20,6 +20,13 @@ describe('resolvePlayStart', () => {
     expect(resolvePlayStart({ threads: 'single' }, { content: {}, scenes, startScenes: ['scene-hub'], sceneId: 'scene-hub' })).toEqual({ ok: true, start: { threads: 'single' }, notes: [] });
   });
 
+  it('a place goes through beside the scene\'s spawn (respawns use that); without a scene it is in the start scenes', () => {
+    const project = { content: {}, scenes, startScenes: ['scene-hub'], sceneId: 'scene-hub' };
+    const place = { position: [10, 2, -4] as [number, number, number], yaw: 90 };
+    expect(resolvePlayStart({ sceneId: 'scene-arena', place }, project)).toEqual({ ok: true, start: { sceneId: 'scene-arena', scenes: ['scene-hub', 'scene-arena'], spawnId: 'spawn-0009', place }, notes: [] });
+    expect(resolvePlayStart({ place }, project)).toEqual({ ok: true, start: { place }, notes: [] });
+  });
+
   it('refuses unknown scenes and saves without a save schema; a mode is checked once modes exist, noted otherwise', () => {
     const plain = { content: {}, scenes, startScenes: ['scene-hub'], sceneId: 'scene-hub' };
     expect(resolvePlayStart({ sceneId: 'scene-none' }, plain)).toMatchObject({ ok: false });

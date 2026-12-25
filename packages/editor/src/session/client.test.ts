@@ -181,6 +181,27 @@ describe('SessionClient.grouped', () => {
   });
 });
 
+describe('SessionClient.playStart', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('waits for the edits made just before, so the game has them', async () => {
+    const be = fakeBackend();
+    const started = vi.fn(async (url: string, init: { body?: string }) => {
+      if (!url.endsWith('/play')) return be.fetchStub(url, init);
+      be.log.push('play');
+      return new Response(JSON.stringify({ playSessionId: 'play-1' }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    vi.stubGlobal('fetch', started);
+    const c = makeClient();
+    // Typed in two fields, the second stored as the field loses the keyboard to the Play key.
+    const edits = [edit(c, 'a'), edit(c, 'b')];
+    await c.playStart(false, { place: { position: [1, 2, 3] } });
+    expect(be.log).toEqual(['a', 'b', 'play']);
+    expect(JSON.parse(started.mock.calls.at(-1)![1].body!)).toEqual({ options: { demo: false, place: { position: [1, 2, 3] } } });
+    await Promise.all(edits);
+  });
+});
+
 describe('SessionClient reconnect', () => {
   afterEach(() => {
     vi.useRealTimers();
