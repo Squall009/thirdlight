@@ -8,7 +8,7 @@
  * status the client shows.
  */
 
-import type { CommandError } from '@thirdlight/commands';
+import type { CommandError, ObjectCopy } from '@thirdlight/commands';
 import { isFileWorkOp, RESOURCE_CREATING_OPS } from '@thirdlight/protocol';
 import { fileReportsOf, makeEnvelope, makeRequestId, refusalResponse, type CommandOutcome, type FileReports, type MutationResponse, type Origin } from './envelope';
 import type { BiomeMapView } from './heightmap-import';
@@ -20,6 +20,8 @@ export interface CommandResultOk extends FileReports {
   ok: true;
   revision: number;
   createdId?: string;
+  /** A paste's copies, each beside what it is a copy of. */
+  copies?: readonly ObjectCopy[];
   libraryStage?: { dependents: { behaviorId: string; outputDigest: string }[]; compiled: number };
   /** The applied change (a folder import lists the assets it added). */
   change?: unknown;
@@ -136,7 +138,8 @@ export class CommandSender {
       // An item under an object that already exists goes to that object's scene.
       const named = (id: unknown): boolean => typeof id === 'string' && this.host.projection.getEntity(id) !== undefined;
       const parented = op === 'createEntities' ? Array.isArray(a['entities']) && (a['entities'] as { parentId?: unknown }[]).some((x) => named(x?.parentId)) : named(a['parentId']);
-      if (!parented && a['sceneId'] === undefined) args = { ...a, sceneId: activeScene };
+      // Copies of objects named by id stand beside them, in the scene those are in.
+      if (!parented && a['sceneId'] === undefined && a['entityIds'] === undefined) args = { ...a, sceneId: activeScene };
     }
     // A new scene or resource goes into the current folder (a record the op only changes stays where its file is).
     const folder = this.host.newItemFolder();
@@ -197,12 +200,13 @@ export class CommandSender {
         const note = incomplete ?? (skipped !== undefined && skipped.length > 0 ? { code: 'undo_skipped', message: `${op} skipped ${skipped.length} step${skipped.length === 1 ? '' : 's'} no longer held: ${skipped[0]!.reason}` } : undefined);
         this.host.report({ save: 'saved', error: note !== undefined ? { code: note.code, message: note.message } : null, conflict: null });
         const createdId = (r as { createdId?: unknown }).createdId;
+        const copies = (r as { copies?: CommandResultOk['copies'] }).copies;
         // A staged library commit says which scripts it recompiled (once each).
         const libraryStage = (r as { libraryStage?: CommandResultOk['libraryStage'] }).libraryStage;
         const terrain = (r as { terrain?: CommandResultOk['terrain'] }).terrain;
         const layers = (r as { layers?: CommandResultOk['layers'] }).layers;
         const biomeMap = (r as { biomeMap?: BiomeMapView }).biomeMap;
-        return { ok: true, revision: r.revision, change: r.change, ...(layers !== undefined ? { layers } : {}), ...(biomeMap !== undefined ? { biomeMap } : {}), ...(typeof createdId === 'string' ? { createdId } : {}), ...(libraryStage !== undefined ? { libraryStage } : {}), ...fileReportsOf(r), ...(terrain !== undefined ? { terrain } : {}) };
+        return { ok: true, revision: r.revision, change: r.change, ...(layers !== undefined ? { layers } : {}), ...(biomeMap !== undefined ? { biomeMap } : {}), ...(typeof createdId === 'string' ? { createdId } : {}), ...(copies !== undefined ? { copies } : {}), ...(libraryStage !== undefined ? { libraryStage } : {}), ...fileReportsOf(r), ...(terrain !== undefined ? { terrain } : {}) };
       }
       if (r.code === 'revision_conflict') {
         const current = r.currentRevision ?? -1;

@@ -225,8 +225,17 @@ function hash53(text: string): number {
  * The copy's id leads it (a part sorts and reads next to its copy).
  */
 export function prefabPartId(copyId: string, partKey: string): string {
-  const hash = hash53(`${copyId}\u0000${partKey}`).toString(36).padStart(PART_HASH_LENGTH, '0');
-  return `${copyId.slice(0, ID_MAX_LENGTH - PART_HASH_LENGTH - 1)}-${hash}`;
+  return `${partIdStart(copyId)}${hash53(`${copyId}\u0000${partKey}`).toString(36).padStart(PART_HASH_LENGTH, '0')}`;
+}
+
+/** What the derived ids of a copy's parts start with: the copy's id, cut so that the whole fits an id's length. */
+export function partIdStart(copyId: string): string {
+  return `${copyId.slice(0, ID_MAX_LENGTH - PART_HASH_LENGTH - 1)}-`;
+}
+
+/** The start of an id as a derived part id has it: the copies with that `partIdStart` are the ones it can be a part of. */
+export function startOfPartId(id: string): string {
+  return id.slice(0, -PART_HASH_LENGTH);
 }
 
 /** What every prefab stage's root id starts with (see `prefabStageId`). */

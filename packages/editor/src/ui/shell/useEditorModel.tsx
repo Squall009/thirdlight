@@ -73,6 +73,7 @@ import { useEntityIndexes } from './useEntityIndexes';
 import { useWorldMap } from '../map/useWorldMap';
 import { useVoxelViews } from './useVoxelViews';
 import { useFindBox } from '../find/useFindBox';
+import { waitFor } from '../wait-for';
 
 export function useEditorModel() {
   const cfg = useRef(readEditorConfig());
@@ -99,11 +100,9 @@ export function useEditorModel() {
   const [ui, setUi] = useState<ClientUiState>({ connection: 'idle', save: 'idle', error: null, conflict: null, revision: 0, undoDepth: 0, redoDepth: 0, external: null, problems: [], filesProgress: null });
   /** A prefab opened on its own: its objects are drawn, picked and inspected beside the scenes' while its editor is open. */
   const prefabStage = usePrefabStage(clientRef, ui.revision);
-  const openPrefabRef = useRef(prefabStage.stage);
-  openPrefabRef.current = prefabStage.stage;
-  const refreshStage = prefabStage.refresh;
+  const { stageRef: openPrefabRef, refresh: refreshStage } = prefabStage;
   /** An object as the editor holds it now: a scene's, or a part of the open prefab. */
-  const objectOf = useCallback<ObjectOf>((id) => clientRef.current?.projection.getEntity(id) ?? openPrefabRef.current?.entities.find((e) => e.id === id), []);
+  const objectOf = useCallback<ObjectOf>((id) => clientRef.current?.projection.getEntity(id) ?? openPrefabRef.current?.entities.find((e) => e.id === id), [openPrefabRef]);
   const stageEntities = prefabStage.stage?.entities;
   const entities = useMemo(() => (stageEntities === undefined ? sceneEntities : [...sceneEntities, ...stageEntities]), [sceneEntities, stageEntities]);
   const [gizmoMode, setGizmoMode] = useState<GizmoMode>('translate');
@@ -245,10 +244,15 @@ export function useEditorModel() {
   const { selectedIdRef, selectionRef, iconTable } = useSceneViewFollow({ clientRef, viewportRef, settings, seeThroughPreview, entities, selection, gizmoMode, instanceBrush, registry, setLightingMode, setSelectedCopy });
   const { sameWindowTurn, forget: forgetSelection } = useSelectionAcrossWindow(windowOpen, selection, setSelection, (id) => clientRef.current?.projection.getEntity(id) !== undefined);
   const selectLater = useCallback(() => {
-    const pick = sameWindowTurn(setSelectedId);
-    // An object made in an open prefab is drawn (and selectable) once the stage is read again.
-    return (id: string | null): void => (openPrefabRef.current !== null && id !== null ? void refreshStage().then(() => pick(id)) : pick(id));
-  }, [refreshStage, sameWindowTurn, setSelectedId]);
+    const pick = sameWindowTurn(setSelection);
+    return async (ids: readonly string[], primary = ids[0]): Promise<void> => {
+      // An object made in an open prefab is drawn (and selectable) once the stage is read again; what an answer is too
+      // long to hold arrives with the change feed.
+      await refreshStage();
+      await waitFor(() => (ids.every((id) => objectOf(id) !== undefined) ? true : null));
+      pick({ ids: [...ids], primary: primary ?? null });
+    };
+  }, [objectOf, refreshStage, sameWindowTurn]);
   // Drop selected ids whose entity is gone (deleted, undone).
   useEffect(() => {
     const present = new Set(entities.map((e) => e.id));
@@ -276,8 +280,8 @@ export function useEditorModel() {
     if (s === null) return null;
     const chosen = selectedIdRef.current;
     return chosen !== null && s.entities.some((e) => e.id === chosen) ? chosen : s.rootId;
-  }, [selectedIdRef]);
-  const sceneEditing = useSceneEditing({ clientRef, objectOf, viewportRef, modelFilesRef, selectedIdRef, selectionRef, setSelectedId, selectLater, setSelectedCopy, setNotice, reportFailure, registry, refreshEntities, createParent });
+  }, [openPrefabRef, selectedIdRef]);
+  const sceneEditing = useSceneEditing({ clientRef, objectOf, viewportRef, modelFilesRef, selectedIdRef, selectionRef, openPrefabRef, refreshStage, setSelectedId, selectLater, setSelectedCopy, setNotice, reportFailure, registry, refreshEntities, createParent });
   const { editCopiesRef, rename, move, sceneAction } = sceneEditing;
   useFullScreenKey();
   useEditorShortcuts({ viewportRef, gestureRef, shiftRef, workspaceRef, editModeShownRef, selectionRef, setSelectedId, setGizmoMode, scene: sceneEditing, notice: setNotice });

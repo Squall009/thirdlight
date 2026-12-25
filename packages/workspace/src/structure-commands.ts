@@ -490,7 +490,13 @@ export class StructureCommands {
     const copies = new Map<string, number>();
     const op = String(env.op);
     if (!BRINGING_OPS.has(op) || typeof env.args !== 'object' || env.args === null) return { ok: true, env, copies };
-    const args = structuredClone(env.args) as Record<string, unknown>;
+    let args = structuredClone(env.args) as Record<string, unknown>;
+    // A copied building gets a grid of its own in its value, so a paste that names one is read as the paste of values.
+    if (op === 'pasteEntities' && this.namesStructure(projectId, args['entityIds'], held())) {
+      const read = this.service.pasteByValues(projectId, args);
+      if (!read.ok) return { ok: false, error: read.error as Refusal['error'] };
+      args = read.args;
+    }
     const gen = this.worlds.generator;
     const fresh = async (value: Record<string, unknown>, path: string): Promise<Record<string, unknown> | Refusal> => {
       const world = value['world'];
@@ -590,6 +596,16 @@ export class StructureCommands {
       }
     }
     return { ok: true, env: { ...env, args }, copies };
+  }
+
+  /** Whether a structure is among the named objects or under one of them. */
+  private namesStructure(projectId: string, ids: unknown, held: ReadonlyMap<string, Held>): boolean {
+    if (!Array.isArray(ids) || held.size === 0) return false;
+    const named = new Set<unknown>(ids);
+    const parents = new Map<string, string | undefined>();
+    for (const sc of this.scenes(projectId)) for (const e of (sc as { entities?: Array<{ id: string; parentId?: string }> }).entities ?? []) parents.set(e.id, e.parentId);
+    for (const h of held.values()) for (let id: string | undefined = h.entityId; id !== undefined; id = parents.get(id)) if (named.has(id)) return true;
+    return false;
   }
 
   /** The prop objects (the structure's children) its openings name now and no longer name with `next`'s openings. */

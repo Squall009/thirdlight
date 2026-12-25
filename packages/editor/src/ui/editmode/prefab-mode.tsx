@@ -16,6 +16,7 @@
  */
 import { useRef, type JSX, type MouseEvent, type ReactNode } from 'react';
 
+import { copyAction, type CopyAction } from '../../session/clipboard';
 import { nextSelection } from '../../session/hierarchy';
 import type { ProjectedEntity } from '../../session/projection';
 import type { Selection } from '../../session/scene-pick';
@@ -32,6 +33,8 @@ export interface PrefabModeHost {
   readonly select: (next: Selection) => void;
   /** Delete them, in the prefab and so in every copy. */
   readonly remove: () => void;
+  /** Duplicate or copy them, or paste what was copied: into the prefab, and so into every copy. */
+  readonly copying: (action: CopyAction) => void;
   /** The one Inspector, drawn in the column while the prefab editor shows. */
   readonly inspector: () => ReactNode;
 }
@@ -109,9 +112,14 @@ export const prefabMode: ObjectEditModeKind = {
   meta: () => 'Every copy follows its edits',
   // The prefab opened, not its root object: a variant's root is its base's, and would name the base.
   title: ({ host }) => (host.prefab.stage !== null ? host.prefab.prefabName(host.prefab.stage.prefabId) : null),
-  rail: [{ id: 'objects', label: 'Objects', glyph: 'stack', hint: 'Pick an object of the prefab and change it in the column, or press Del to delete it; every copy follows.', navigate: 'A drag orbits; a click picks an object of the prefab.' }],
+  rail: [{ id: 'objects', label: 'Objects', glyph: 'stack', hint: 'Pick an object of the prefab and change it in the column. Del deletes it, Ctrl+D duplicates it; every copy follows.', keys: [{ keys: ['Ctrl', 'D'], label: 'Duplicate' }, { keys: ['Ctrl', 'C'], label: 'Copy' }, { keys: ['Ctrl', 'V'], label: 'Paste' }], navigate: 'A drag orbits; a click picks an object of the prefab.' }],
   tools: [],
   key: (e, { prefab }) => {
+    const copying = copyAction(e);
+    if (copying !== null) {
+      prefab.copying(copying);
+      return true;
+    }
     if ((e.key !== 'Delete' && e.key !== 'Backspace') || prefab.selection.primary === null) return false;
     prefab.remove();
     return true;

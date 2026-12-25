@@ -435,10 +435,10 @@ export { canonicalLoadable, ENV_PRESETS_LIST, isAddress, isLoadable, liveLoadabl
 // Prefabs spawned into a running game (the snapshot/manifest carry them).
 export { PREFAB_EXCLUDED_COMPONENTS, PREFAB_V4_COMPONENTS, canonicalPrefabs, validatePrefabDefinitions } from './content';
 // Linked copies: the override format, part paths and ids, nesting cycles, and assembly into plain objects.
-export { isPartKey, isPrefabLink, keptPartIds, nestedPrefabIds, partPathKey, partPathOf, prefabNestingCycles, prefabPartId, prefabStageId, prefabStageRootOf, validatePrefabLink, PART_PATH_SEPARATOR, PREFAB_STAGE_ID_PREFIX, type PrefabFieldOverride, type PrefabFieldRemoval, type PrefabLinkComponent, type PrefabOverride, type PrefabPartRemoval } from './prefab-links';
+export { isPartKey, isPrefabLink, keptPartIds, nestedPrefabIds, partIdStart, partPathKey, partPathOf, prefabNestingCycles, prefabPartId, prefabStageId, prefabStageRootOf, startOfPartId, validatePrefabLink, PART_PATH_SEPARATOR, PREFAB_STAGE_ID_PREFIX, type PrefabFieldOverride, type PrefabFieldRemoval, type PrefabLinkComponent, type PrefabOverride, type PrefabPartRemoval } from './prefab-links';
 export { relinkCopy, type RelinkResult } from './prefab-relink';
 export { applyPartField, assembleSceneEntities, createPrefabAssembler, sceneObjectsAssembled, flatPrefabEntities, isPrivateProperty, type AssemblyEntity, type AssemblyPrefab, type AssemblyPrefabEntity, type PrefabAssembler, type PrefabAssemblerOptions, type PrefabAssemblyProblem, type PrefabAssemblyProblemCode } from './prefab-assembly';
-export { COMPONENT_ENTITY_REFS, componentRefsNaming, mapComponentRefs, mapRefsInValue, valueAtPath, setValueAtPath } from './prefab-entity-refs';
+export { COMPONENT_ENTITY_REFS, componentRefsNaming, mapComponentRefs, mapOverrideRefs, valueAtPath, setValueAtPath } from './prefab-entity-refs';
 export { declarationBytes } from './content-behaviors';
 export {
   INSTANCE_FLOATS,

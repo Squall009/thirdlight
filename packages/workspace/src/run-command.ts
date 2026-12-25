@@ -7,7 +7,7 @@
 import { admitRequest, type CommandError, type MutationResult } from '@thirdlight/commands';
 import { deepFreezeExceptViews } from '@thirdlight/shared';
 
-import { runCommandV4 } from './command-v4';
+import { pasteByValues, runCommandV4 } from './command-v4';
 import { requestDigest } from './digest';
 import { envelopeInvalidRequest, externalChangeUnreadable, externalChangeUnresolved, projectNotFound, projectUnavailable, requestIdReused, workspaceClosed } from './errors';
 import { canonicalIssue, envelopeProjectId, envelopeRequestId, failRequest, invalidRequestFor } from './request-envelope';
@@ -141,5 +141,11 @@ export function createCommandRunner(core: Core) {
     return { answer: null, session: s, digest: D };
   }
 
-  return { runCommand, runPreparedCommand, answerNow };
+  /** The service's `pasteByValues`. A project no command can run on gives the arguments back: the command says why. */
+  function pasteOfValues(projectId: string, args: Record<string, unknown>): ReturnType<typeof pasteByValues> {
+    const o = ensureSession(core, projectId);
+    return o.kind === 'open' && o.session.v4 ? pasteByValues(o.session, args) : { ok: true, args };
+  }
+
+  return { runCommand, runPreparedCommand, answerNow, pasteOfValues };
 }

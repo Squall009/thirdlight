@@ -36,6 +36,7 @@ import { verifySplineData, withSplineFollows } from './spline-follows';
 import { planStructurePropFollows } from './structure-prop-follows';
 import { planInstanceBounds, replaceSentBounds } from './instance-bounds-follows';
 import { assembledChange, prefabViewOf } from './prefab-view';
+import { pastedValues } from './copied-objects';
 import { SCENE_ROUTED_ARG, SCENE_ROUTED_CREATES } from './scene-routing';
 import { catalogV4Of, commandContentOf, crossSceneEntities, projectRuleError, sceneMissing, sceneNotEmpty, sceneRequired, sceneV4Of } from './content-shapes';
 
@@ -116,15 +117,19 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
   const req = request as { op?: unknown; args?: unknown };
   const op = typeof req.op === 'string' ? req.op : '';
   const args = (req.args !== null && typeof req.args === 'object' && !Array.isArray(req.args) ? req.args : {}) as Record<string, unknown>;
-  // A linked copy's part is no stored object: the assembled view says which scene holds it.
-  // A prefab stage's object is in no scene: the edit changes the prefab, carried by the primary scene as any catalog edit.
-  const target = targetSceneV4(state, s.history, op, args, (id) => prefabViewOf(s)?.derived.get(id)?.sceneId ?? (prefabStageRootOf(id) !== null ? primarySceneIdV4(state) : null));
+  const target = targetSceneV4(state, s.history, op, args, partSceneOf(s, state));
   if (!target.ok) return failRequest(request, target.error);
   // `sceneId` on a create names the scene; the pure layer never sees it.
   let pureRequest = request;
   if (Object.hasOwn(SCENE_ROUTED_CREATES, op) && SCENE_ROUTED_ARG in args) {
     const { [SCENE_ROUTED_ARG]: _s, ...rest } = args;
     pureRequest = { ...(request as object), args: rest };
+  }
+  // Objects copied by id into another place than their own: the paste of the values they have where they are.
+  const elsewhere = op === 'pasteEntities' && target.sceneId !== null ? pastedValues(state, prefabViewOf(s), args, target.sceneId, false) : null;
+  if (elsewhere !== null) {
+    if (!elsewhere.ok) return failRequest(request, elsewhere.error);
+    pureRequest = { ...(request as object), args: elsewhere.args };
   }
   // A move within its own scene names no other scene.
   if (op === 'moveEntities' && 'sceneId' in args && target.otherSceneId === undefined) {
@@ -508,6 +513,28 @@ function primarySceneIdV4(state: V4State): string {
 }
 
 /**
+ * The scene of an object no scene stores: a linked copy's part is in the one
+ * the assembled view says; a prefab stage's object is in none, and an edit
+ * of it changes the prefab, carried by the primary scene as any catalog edit.
+ */
+const partSceneOf = (s: ProjectSession, state: V4State) => (id: string): string | null => prefabViewOf(s)?.derived.get(id)?.sceneId ?? (prefabStageRootOf(id) !== null ? primarySceneIdV4(state) : null);
+
+/**
+ * A `pasteEntities` naming objects as the paste of their values, `sceneId`
+ * named: for a host that changes what is pasted before the command runs
+ * (structure-commands.ts). Any other arguments are given back as they are.
+ */
+export function pasteByValues(s: ProjectSession, args: Record<string, unknown>): { ok: true; args: Record<string, unknown> } | { ok: false; error: CommandError } {
+  const state = s.v4 as V4State;
+  const target = targetSceneV4(state, s.history, 'pasteEntities', args, partSceneOf(s, state));
+  if (!target.ok) return target;
+  if (target.sceneId === null) return { ok: true, args };
+  const read = pastedValues(state, prefabViewOf(s), args, target.sceneId, true);
+  if (read === null) return { ok: true, args };
+  return read.ok ? { ok: true, args: { ...read.args, sceneId: target.sceneId } } : read;
+}
+
+/**
  * The scene a v4 command edits — from the entity ids it names
  * (ids are unique across scenes), `args.sceneId` or the parent for a create,
  * the history entry for undo/redo; null for a content-only command. A command
@@ -555,7 +582,13 @@ function targetSceneV4(
     }
     // No default scene: a new object goes into the scene named, or its parent's.
     const parentScene = sceneOf(args['parentId']);
-    if (parentScene === null) return { ok: false, error: sceneRequired() };
+    if (parentScene === null) {
+      if (op !== 'pasteEntities' || args['entityIds'] === undefined) return { ok: false, error: sceneRequired() };
+      // Copies of objects named by id stand beside them.
+      const from = scenesOf(args['entityIds']);
+      if (from.size > 1) return cross('/args/entityIds');
+      return { ok: true, sceneId: [...from][0] ?? primarySceneIdV4(state) };
+    }
     return { ok: true, sceneId: parentScene };
   }
   if (op === 'createEntities') {

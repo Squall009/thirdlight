@@ -85,7 +85,8 @@ world's `voxelWorld` object. Its transform is its grid's place: a position
 and a turn about the vertical axis only (a tilt or a scale is refused);
 moving or turning it rewrites no voxel. `createEntity` or `setComponent`
 with the component makes one (the backend gives it the next free grid),
-`pasteEntities` copies its grid with its voxels and hand edits, and
+`pasteEntities` (Duplicate, Paste) gives a copy a grid of its own with the
+same voxels and hand edits, and
 `deleteEntity` empties its grid; each is one undo step with its voxels. The
 answer adds the world's stroke under `voxels`: per structure the cells
 written, the hand edits kept and absorbed, and the misfits (cells a hand

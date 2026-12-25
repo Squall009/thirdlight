@@ -4,12 +4,10 @@
  * copies, the scenes' controls, flags and tags, transforms, undo and redo.
  * Each is an ordinary command through the one client path.
  */
-import { useCallback, useRef, type MutableRefObject } from 'react';
-import { draggedRoots, subtreeOrder } from '../../session/hierarchy';
+import { useCallback, useRef } from 'react';
 import { deleteEntitiesArgs } from '../../session/delete-entities';
-import { pasteValuesOf, type SelectionRead } from '../../session/copy-values';
 import { presetValue } from '../../session/descriptor-fields';
-import { byScene, componentEdits, editArgs, editScenes, sameArgs, takenTransform, type ComponentChange, type ObjectOf } from '../../session/edit-selection';
+import { byScene, componentEdits, editArgs, editScenes, rootsOf, sameArgs, takenTransform, type ComponentChange } from '../../session/edit-selection';
 import type { SessionClient } from '../../session/client';
 import type { ProjectedEntity } from '../../session/projection';
 import { withCopy, withoutCopy, type CopyTransform } from '../../session/instance-copies';
@@ -19,21 +17,13 @@ import { restingAnimation } from '../../session/sprite-sheet-edit';
 import type { SceneAction } from '../Hierarchy';
 import type { EntityFlag } from '../Inspector';
 import { waitFor } from '../wait-for';
-import type { ClientRef, ModelsRef, ReportFailure, SetNotice, ViewportRef } from './commands';
+import type { ModelsRef } from './commands';
+import { useCopyPaste, type CopyPasteDeps } from './useCopyPaste';
 
-export interface SceneEditingDeps {
-  clientRef: ClientRef;
-  objectOf: ObjectOf;
-  viewportRef: ViewportRef;
+export interface SceneEditingDeps extends CopyPasteDeps {
   modelFilesRef: ModelsRef;
-  selectedIdRef: MutableRefObject<string | null>;
-  selectionRef: MutableRefObject<string[]>;
   setSelectedId: (id: string | null) => void;
-  /** Taken before a command is sent: selects what it made when it answers, unless the editor window opened or closed meanwhile. */
-  selectLater: () => (id: string | null) => void;
   setSelectedCopy: (index: number | null) => void;
-  setNotice: SetNotice;
-  reportFailure: ReportFailure;
   registry: DescriptorRegistry | null;
   refreshEntities: () => void;
   /** The object new objects are made under (null: a scene's root): an open prefab's, which they join. */
@@ -56,7 +46,7 @@ export function useSceneEditing(deps: SceneEditingDeps) {
       { kind: 'box', parentId, name: `box-${Date.now() % 10000}`, transform: { position } },
       c.projection.revision,
     );
-    if (res.ok && res.createdId !== undefined) select(res.createdId);
+    if (res.ok && res.createdId !== undefined) void select([res.createdId]);
   }, [clientRef, createParent, selectLater, viewportRef]);
   const del = useCallback(async () => {
     const c = clientRef.current;
@@ -69,10 +59,7 @@ export function useSceneEditing(deps: SceneEditingDeps) {
     }
     // Every selected subtree in one deleteEntity for each scene (one undo step; a
     // child of a selected entity goes with it).
-    const ids = selectionRef.current.length > 0 ? selectionRef.current : [selectedIdRef.current];
-    const above = new Map<string, ProjectedEntity>();
-    for (const id of ids) for (let e = objectOf(id); e !== undefined && !above.has(e.id); e = e.parentId !== null ? objectOf(e.parentId) : undefined) above.set(e.id, e);
-    const scenes = byScene(draggedRoots([...above.values()], ids).flatMap((id) => above.get(id) ?? []));
+    const scenes = byScene(rootsOf(selectionRef.current.length > 0 ? selectionRef.current : [selectedIdRef.current], objectOf));
     const removed = await c.grouped(async (scope) => {
       // A refused command keeps the selection: what was deleted leaves it as the objects go, what was not stays selected.
       for (const args of scenes.flatMap((objects) => deleteEntitiesArgs(objects.map((e) => e.id)))) {
@@ -104,7 +91,7 @@ export function useSceneEditing(deps: SceneEditingDeps) {
       const at = position ?? (parentId !== null ? [0, 0, 0] : focus.map((v) => Math.round(v * 4) / 4));
       const select = selectLater();
       const res = await c.command('createEntity', { parentId, transform: { position: at }, ...args }, c.projection.revision);
-      if (res.ok && res.createdId !== undefined) select(res.createdId);
+      if (res.ok && res.createdId !== undefined) void select([res.createdId]);
       else reportFailure(what, res);
     },
     [clientRef, createParent, reportFailure, selectLater, viewportRef],
@@ -132,60 +119,9 @@ export function useSceneEditing(deps: SceneEditingDeps) {
     [createEntityAt, registry, setNotice],
   );
 
-  /** The full values of the selection's subtrees (parents first), read from the backend; a linked copy stays one. */
-  const selectionValues = useCallback(async (): Promise<Record<string, unknown>[] | null> => {
-    const c = clientRef.current;
-    if (!c) return null;
-    const ids = selectionRef.current.length > 0 ? selectionRef.current : selectedIdRef.current !== null ? [selectedIdRef.current] : [];
-    if (ids.length === 0) return null;
-    const order = subtreeOrder(c.projection.listEntities(), ids);
-    const read = await Promise.all(order.map((id) => c.queryEntity(id)));
-    const failed = read.find((r) => !r.ok);
-    if (failed !== undefined && !failed.ok) {
-      setNotice(`Copy failed: ${failed.error.message}`);
-      return null;
-    }
-    return pasteValuesOf(read as unknown as SelectionRead[]);
-  }, [clientRef, selectedIdRef, selectionRef, setNotice]);
-
-  /** Edit → Duplicate (Ctrl+D): the whole selection with its children, 0.5 m to the right, one undo. */
-  const duplicate = useCallback(async () => {
-    const c = clientRef.current;
-    const values = await selectionValues();
-    if (!c || values === null) return;
-    const sceneId = c.projection.listEntities().find((e) => e.id === values[0]?.['id'])?.sceneId;
-    // The duplicated roots are named "<name> copy" (their children keep their names).
-    const ids = new Set(values.map((v) => v['id']));
-    const named = values.map((v) => (ids.has(v['parentId']) ? v : { ...v, name: `${String(v['name'] ?? v['id'])} copy`.slice(0, 128) }));
-    const select = selectLater();
-    const res = await c.command('pasteEntities', { entities: named, offset: [0.5, 0, 0], ...(sceneId !== undefined ? { sceneId } : {}) }, c.projection.revision);
-    if (res.ok && res.createdId !== undefined) select(res.createdId);
-    else reportFailure('Duplicate', res);
-  }, [clientRef, reportFailure, selectionValues, selectLater]);
-
-  /** Edit → Copy (Ctrl+C): remember the selection's values (any scene). */
-  const clipboardRef = useRef<Record<string, unknown>[] | null>(null);
-  const copySelection = useCallback(async () => {
-    const values = await selectionValues();
-    if (values === null) return;
-    clipboardRef.current = values;
-    setNotice(`Copied ${values.length} object${values.length === 1 ? '' : 's'}`, 'info');
-  }, [selectionValues, setNotice]);
-
-  /** Edit → Paste (Ctrl+V): into the active scene, inside the selected folder if one is selected. */
-  const paste = useCallback(async () => {
-    const c = clientRef.current;
-    const values = clipboardRef.current;
-    if (!c || values === null) return;
-    const target = selectedIdRef.current !== null ? c.projection.listEntities().find((e) => e.id === selectedIdRef.current) : undefined;
-    const parentId = target?.kind === 'folder' ? target.id : null;
-    const select = selectLater();
-    const res = await c.command('pasteEntities', { entities: values, parentId }, c.projection.revision);
-    if (res.ok && res.createdId !== undefined) select(res.createdId);
-    else reportFailure('Paste', res);
-  }, [clientRef, reportFailure, selectedIdRef, selectLater]);
-  const editRef = useRef({ duplicate, copySelection, paste });
-  editRef.current = { duplicate, copySelection, paste };
+  const { duplicate, copy, paste, clipboardRef } = useCopyPaste(deps);
+  const editRef = useRef({ duplicate, copy, paste });
+  editRef.current = { duplicate, copy, paste };
 
   /**
    * Edit an instance set's copies — the new copy list is
@@ -331,7 +267,7 @@ export function useSceneEditing(deps: SceneEditingDeps) {
     const parentId = sel?.kind === 'folder' ? sel.id : null;
     const select = selectLater();
     const res = await c.command('createEntity', { kind: 'folder', name: 'Folder', parentId }, c.projection.revision);
-    if (res.ok && res.createdId !== undefined) select(res.createdId);
+    if (res.ok && res.createdId !== undefined) void select([res.createdId]);
     else reportFailure('Create folder', res);
   }, [clientRef, reportFailure, selectedIdRef, selectLater]);
   /**
@@ -357,7 +293,7 @@ export function useSceneEditing(deps: SceneEditingDeps) {
   }, [clientRef]);
 
   return {
-    newBox, del, rename, createEntityAt, createSprite, createEmpty, createLight, duplicate, clipboardRef, copySelection, paste, editRef, editCopiesRef,
+    newBox, del, rename, createEntityAt, createSprite, createEmpty, createLight, duplicate, clipboardRef, copy, paste, editRef, editCopiesRef,
     move, sceneAction, setTag, setFlag, createFolder, editTransform, undo, redo,
   };
 }

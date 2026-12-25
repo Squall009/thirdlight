@@ -16,7 +16,7 @@ import { assembleSceneEntities, prefabPartId, prefabStageId, prefabStageRootOf, 
 import { contentOf } from './content-ops';
 import { prefabOverrideUnsupported, type CommandError } from './errors';
 import { deepClone, gateResultState, type OpSuccess } from './ops';
-import { catalogAssembler, namedIds, routeCopyEdit } from './prefab-copy-edit';
+import { catalogAssembler, namedIds } from './prefab-copy-edit';
 import type { PrefabLinkEditChange } from './prefab-link-types';
 import type { ApplyOutcome, CommandState, ContentDocument, SceneDocument } from './types';
 
@@ -42,6 +42,14 @@ export function prefabStage(content: ContentDocument | undefined, prefabId: stri
   const root = stageRoot(prefabId, d.entities[0]?.components.transform);
   const made = assembleSceneEntities([root as unknown as AssemblyEntity], catalogAssembler(content));
   return { rootId: root.id, entities: made.entities };
+}
+
+/** The open prefab an id names an object of, as a scene that holds its stage alone, stored (null: the id is no open prefab's, or its prefab is gone). */
+export function stageScene(content: ContentDocument | undefined, id: string): { prefabId: string; scene: SceneDocument } | null {
+  const found = stagePrefabOf(content, id);
+  if (found === null || found === undefined) return null;
+  const root = stageRoot(found.prefabId, found.transform);
+  return { prefabId: found.prefabId, scene: { schemaVersion: 4, sceneId: root.id, revision: 0, entities: [root] } as unknown as SceneDocument };
 }
 
 /**
@@ -71,6 +79,7 @@ export function routeStageEdit(
   if (other !== undefined) return { ok: false, error: prefabOverrideUnsupported(other.id, `an edit in a prefab's stage names only that prefab's objects ("${other.id}" is not one)`) };
   if (state.otherScene !== undefined) return { ok: false, error: prefabOverrideUnsupported(first.id, "a prefab's objects stay in the prefab") };
   const root = stageRoot(prefabId, transform);
+  if (op === 'pasteEntities' && targets.includes(root.id)) return { ok: false, error: prefabOverrideUnsupported(root.id, 'a prefab has one root, so there is no copy of it inside the prefab: copy the objects under it, or place the prefab once more') };
   const bare = JSON.stringify(root);
   // The stage holds the copy alone: the scene's block cells belong to layers it does not hold.
   const { blocks: _blocks, ...rest } = state.scene as SceneDocument & { blocks?: unknown };
@@ -112,20 +121,9 @@ export function routeStageEdit(
   const gate = gateResultState({ scene: state.scene, content: state.content, manifest: state.manifest }, { ...state.scene, revision: state.scene.revision + 1 }, applied.state.content);
   if (!gate.ok) return gate;
   // An object made in the stage is named by the id it has there now that it is a part.
-  const made = edited.result.createdId;
-  const madeKey = made === undefined ? undefined : Object.entries(kept).find(([, id]) => id === made)?.[0];
-  const createdId = madeKey !== undefined ? prefabPartId(root.id, madeKey) : made;
+  const keyOfMade = new Map(Object.entries(kept).map(([key, id]) => [id, key]));
+  const nowNamed = (id: string): string => (keyOfMade.has(id) ? prefabPartId(root.id, keyOfMade.get(id) as string) : id);
+  const { createdId, copies } = edited.result;
   const change: PrefabLinkEditChange = { type: 'prefabLinkEdit', copyIds: [], previous: [], next: [], removedIds: [], ...(prefabs.length > 0 ? { prefabs } : {}) };
-  return { ok: true, op: { scene: gate.scene, ...(gate.content !== undefined ? { content: gate.content } : {}), change, inverse: { kind: 'prefabLinkEdit' }, ...(createdId !== undefined ? { createdId } : {}) } };
-}
-
-/** A command that names a prefab stage's objects (the prefab changes) or a linked copy's parts (overrides); null: neither. */
-export function routeLinkedEdit(
-  state: CommandState<SceneDocument>,
-  request: unknown,
-  op: string,
-  args: Obj,
-  run: (state: CommandState<SceneDocument>, request: unknown) => ApplyOutcome<SceneDocument>,
-): ReturnType<typeof routeStageEdit> {
-  return routeStageEdit(state, request, op, args, run) ?? routeCopyEdit(state, request, op, args, run);
+  return { ok: true, op: { scene: gate.scene, ...(gate.content !== undefined ? { content: gate.content } : {}), change, inverse: { kind: 'prefabLinkEdit' }, ...(createdId !== undefined ? { createdId: nowNamed(createdId) } : {}), ...(copies !== undefined ? { copies: copies.map((c) => ({ from: c.from, id: nowNamed(c.id) })) } : {}) } };
 }

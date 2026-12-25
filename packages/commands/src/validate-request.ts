@@ -235,8 +235,8 @@ export function canonicalRequestByteLength(request: unknown): number {
   return bytes;
 }
 
-/** The commands that name project items: however many are selected, it is one command. */
-const SELECTION_OPS: ReadonlySet<string> = new Set(['deleteResources', 'moveResources', 'setLabels', 'updateAssets']);
+/** The commands on a selection, of project items or (pasted) of objects: however many are selected, it is one command. */
+const SELECTION_OPS: ReadonlySet<string> = new Set(['deleteResources', 'moveResources', 'setLabels', 'updateAssets', 'pasteEntities']);
 
 /** Whether a request names several objects (`entityIds`): a selection of the scene, one command however many it holds. */
 function namesObjects(request: unknown): boolean {

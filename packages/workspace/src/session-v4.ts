@@ -6,7 +6,7 @@
  */
 
 import { createCommandState, describePrefabCopy, filterEntitiesByComponent, queryAssets, queryBehaviors, queryGameConfig, queryPrefabs } from '@thirdlight/commands';
-import type { HistoryState, QueryOp as QueryOpName } from '@thirdlight/commands';
+import type { CopiedObjectsResult, HistoryState, QueryOp as QueryOpName } from '@thirdlight/commands';
 import { blockChunkStorageOf } from '@thirdlight/project-model';
 import { composeV4, defaultInputFor, DESCRIPTORS, SCENE_OBJECT_BUDGET_BYTES, sceneObjectBytes, effectiveEntityFlags, GRAPH_KINDS, glbClipDurations, liveLoadable, migrateModelAnimations, readModelGeometry, validateContentV4, validateSceneV4, type ContentCatalogV3, type Manifest, type ModelErrorV3, type ProjectManifestV2, type SceneV3, type SceneV4 } from '@thirdlight/project-model';
 
@@ -77,6 +77,7 @@ import { fileOfRecord, sidecarPath, type RecordLike } from './asset-files';
 import { commandContentOf } from './content-shapes';
 import { buildIndex, updateIndex } from './project-index';
 import { serveQueryIndex } from './query-index';
+import { readCopiedObjects } from './copied-objects';
 import { prefabViewOf } from './prefab-view';
 import type { OwnershipRecord } from './ownership';
 import type { QueryResult } from './types';
@@ -1084,9 +1085,21 @@ function failure(op: string, projectId: string, error: import('@thirdlight/comma
   return { ok: false, op, projectId, error } as unknown as QueryResult;
 }
 
+/** `queryEntities {copyOf: [ids]}`: the objects, whatever scenes or open prefab hold them, as a paste takes them. */
+function copiesQuery(s: ProjectSession, state: V4State, op: QueryOp, projectId: string, a: Record<string, unknown>): QueryResult {
+  for (const k of Object.keys(a)) if (k !== 'copyOf') return failure(op, projectId, queryFieldUnexpected(`/args/${pointerSegment(k)}`, k, 'copyOf alone'));
+  const ids = a['copyOf'];
+  if (!Array.isArray(ids) || ids.length === 0 || !ids.every((x): x is string => typeof x === 'string')) return failure(op, projectId, fieldValueType('/args/copyOf', ids, 'a list of object ids', 'copyOf names the objects to copy'));
+  const read = readCopiedObjects(state, prefabViewOf(s), ids);
+  if (!read.ok) return failure(op, projectId, read.error);
+  const { entities, roots } = read;
+  return { ok: true, projectId, revision: state.revision, entities, roots } satisfies CopiedObjectsResult as unknown as QueryResult;
+}
+
 /**
  * The v4 queries. `queryEntities` takes an optional `sceneId` (default: all
  * scenes, in index order, with `entitySceneIds` naming each entity's scene);
+ * with `copyOf` it gives those objects as `pasteEntities` takes them;
  * `queryEntity` reports the entity's `sceneId`; `queryProject` lists the
  * scene index and the start set; `queryGameConfig` adds them too (and,
  * with `args.descriptors: true`, the descriptor registry).
@@ -1257,8 +1270,9 @@ export function serveQueryV4(s: ProjectSession, op: QueryOp, projectId: string, 
     return out as unknown as QueryResult;
   }
   // queryEntities
+  if (a['copyOf'] !== undefined) return copiesQuery(s, state, op, projectId, a);
   for (const k of Object.keys(a)) {
-    if (!['limit', 'offset', 'component', 'sceneId'].includes(k)) return failure(op, projectId, queryFieldUnexpected(`/args/${pointerSegment(k)}`, k, 'limit, offset, component, sceneId'));
+    if (!['limit', 'offset', 'component', 'sceneId'].includes(k)) return failure(op, projectId, queryFieldUnexpected(`/args/${pointerSegment(k)}`, k, 'limit, offset, component, sceneId (or copyOf alone)'));
   }
   let limit = 100;
   if (a['limit'] !== undefined) {

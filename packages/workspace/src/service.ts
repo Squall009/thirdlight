@@ -170,7 +170,7 @@ function buildService(core: Core): WorkspaceService {
 
   // ---- mutation pipeline (run-command.ts) ----------------
 
-  const { runCommand, runPreparedCommand, answerNow } = createCommandRunner(core);
+  const { runCommand, runPreparedCommand, answerNow, pasteOfValues } = createCommandRunner(core);
 
   // ---- queries --------------------------------------------------------------
 
@@ -515,6 +515,7 @@ function buildService(core: Core): WorkspaceService {
     runCommand,
     runPreparedCommand,
     answerNow,
+    pasteByValues: pasteOfValues,
     query,
     createProject,
     releaseWorkspace,

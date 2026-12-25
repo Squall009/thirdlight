@@ -37,8 +37,10 @@ interface MutationSuccess {
   revision: number;
   /** Always `false` from the pure layer; workspace replays set `true`. */
   duplicated: false;
-  /** createEntity only. */
+  /** The object a create or a paste made (its first). */
   createdId?: string;
+  /** pasteEntities: each copied object's copy (what is under one comes with it and is not named), in the order the objects have in the scene. */
+  copies?: ObjectCopy[];
   /** v4 projects: the scene the command edited (absent for scene-index changes). */
   sceneId?: string;
   change: ChangeData;
@@ -138,7 +140,7 @@ interface MutationFailure {
 | [`renameScene`](ops-detail-a-r.md#op-renameScene) | SceneIndexArgs | `scenes` |
 | [`renameVoxelWorld`](ops-detail-a-r.md#op-renameVoxelWorld) | { world: string; to: string } |  |
 | [`revertPrefabOverrides`](ops-detail-a-r.md#op-revertPrefabOverrides) | PrefabOverrideTargetArgs |  |
-| [`revokeBehaviorTrust`](ops-detail-a-r.md#op-revokeBehaviorTrust) | { sourceDigest: string } | `behaviorTrust` |
+| [`revokeBehaviorTrust`](ops-detail-r-w.md#op-revokeBehaviorTrust) | { sourceDigest: string } | `behaviorTrust` |
 | [`rewriteSplines`](ops-detail-r-w.md#op-rewriteSplines) | { world: string } |  |
 | [`setAddress`](ops-detail-r-w.md#op-setAddress) | SetAddressArgs | `loadable`, `assets` |
 | [`setAnimator`](ops-detail-r-w.md#op-setAnimator) | { controller: AnimatorController } | `animators` |

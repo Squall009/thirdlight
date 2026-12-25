@@ -1,4 +1,4 @@
-# Command op arguments (acknowledgeBehaviorTrust to revokeBehaviorTrust)
+# Command op arguments (acknowledgeBehaviorTrust to revertPrefabOverrides)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -762,19 +762,28 @@ Arguments (`args`):
 
 ```ts
 /**
- * `pasteEntities`: create copies of full entity values in one transaction
- * (Duplicate, Copy/Paste — also across scenes). See `paste-ops.ts`.
+ * `pasteEntities`: create copies of objects in one transaction (Duplicate,
+ * Copy/Paste — also across scenes). The objects are named (`entityIds`) or
+ * their values given (`entities`): one of the two. See `paste-ops.ts`.
  */
 interface PasteEntitiesArgs {
-  entities: { id: string; parentId?: string; components: Record<string, unknown> }[];
-  /** The parent of the pasted roots (null = scene root); absent = each root's own parentId. */
+  /** Copies of these values, each with a new id. A root without a place of its own in the scene stands where its transform says. */
+  entities?: PastedObject[];
+  /**
+   * Copies of these objects and everything under them, in document order,
+   * each under its original's parent, at its original's place, and named a copy
+   * of it ("Crate copy"). In another scene (`sceneId`) they stand at the same
+   * place in the world.
+   */
+  entityIds?: string[];
+  /** The parent of the pasted roots (null = scene root), where they stay where they are in the world; absent = each root's own parentId. */
   parentId?: string | null;
-  /** Added to the positions of the copies placed in world space. */
+  /** Moves the copies by this much in the world. */
   offset?: [number, number, number];
 }
 ```
 
-Also `sceneId?: string` (read before validation): The scene the pasted objects go into. Required unless `parentId` names an object (then the object's scene; naming both, they must match). Missing both: refused with `field_missing` at `/args/sceneId`.
+Also `sceneId?: string` (read before validation): The scene the copies go into. With neither this nor a `parentId` naming an object (then the object's scene; naming both, they must match), copies of `entityIds` stay in the scene of their originals (all of one scene), and values (`entities`) are refused with `field_missing` at `/args/sceneId`.
 
 <a id="op-plantsAdd"></a>
 ## plantsAdd
@@ -995,15 +1004,4 @@ interface PrefabOverrideTargetArgs {
   path?: string;
   all?: boolean;
 }
-```
-
-<a id="op-revokeBehaviorTrust"></a>
-## revokeBehaviorTrust
-
-Writes: [`content.behaviorTrust`](content-blocks-shell.md#content-behaviorTrust).
-
-Arguments (`args`):
-
-```ts
-{ sourceDigest: string }
 ```

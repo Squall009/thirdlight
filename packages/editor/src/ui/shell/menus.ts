@@ -80,10 +80,13 @@ export interface EditorMenuInput {
   dialogs: EditorDialogsState;
 }
 
+/** Why there is nothing to paste. */
+const NOTHING_COPIED = 'copy something first';
+
 export function editorMenus(input: EditorMenuInput): Menu[] {
   const { registry, sceneHeaders, closedScenes, entities, selected, selectedId, chosen, ui, snapping, setSnapping, snapSettings } = input;
   const { gizmos, setGizmos, effectPreview, setEffectPreview, spritesPlay, setSpritesPlay, occlusionView, setOcclusionView, sceneLighting, setSceneLighting, workspace, workspaceDispatch, setCenterTab, setBottomTab, showProject, openProjectSettings, showToolWindow, openDecals, createPrefabFromSelection, createStructure, resync } = input;
-  const { clipboardRef, copySelection, createEmpty, createEntityAt, createFolder, createLight, del, duplicate, newBox, paste, redo, undo } = input.scene;
+  const { clipboardRef, copy, createEmpty, createEntityAt, createFolder, createLight, del, duplicate, newBox, paste, redo, undo } = input.scene;
   const { addComponentTo, colliderFromModel3D, editComponent } = input.entity;
   const { setDialog, openExport, setSnapDraft } = input.dialogs;
   const noSelection = selectedId === null;
@@ -151,8 +154,8 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
         { label: 'Redo', shortcut: 'Ctrl+Y', disabled: ui.redoDepth === 0, reason: 'nothing to redo', onSelect: () => void redo() },
         'separator',
         { label: 'Duplicate', shortcut: 'Ctrl+D', disabled: noSelection, reason: need, onSelect: () => void duplicate() },
-        { label: 'Copy', shortcut: 'Ctrl+C', disabled: noSelection, reason: need, onSelect: () => void copySelection() },
-        { label: 'Paste', shortcut: 'Ctrl+V', disabled: clipboardRef.current === null, reason: 'copy something first', onSelect: () => void paste() },
+        { label: 'Copy', shortcut: 'Ctrl+C', disabled: noSelection, reason: need, onSelect: () => void copy() },
+        { label: 'Paste', shortcut: 'Ctrl+V', disabled: clipboardRef.current === null, reason: NOTHING_COPIED, onSelect: () => void paste() },
         { label: 'Delete', shortcut: 'Del', disabled: noSelection, reason: need, onSelect: () => void del() },
         'separator',
         { label: 'Find…', shortcut: 'Ctrl+K', onSelect: input.openFind },
@@ -316,10 +319,11 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
   return menus;
 }
 
-/** The Scene view's right-click menu: playing from that place, going to things, and what the chosen objects' rows offer (null: none is chosen). */
-export function sceneContextMenu(p: { playHere: () => void; goToChosen: () => void; goToLevel: () => void; chosen: MenuEntry[] | null }): MenuEntry[] {
+/** The Scene view's right-click menu: playing from that place, pasting on it (null: nothing is copied), going to things, and what the chosen objects' rows offer (null: none is chosen). */
+export function sceneContextMenu(p: { playHere: () => void; pasteHere: (() => void) | null; goToChosen: () => void; goToLevel: () => void; chosen: MenuEntry[] | null }): MenuEntry[] {
   return [
     { label: 'Play from here', shortcut: 'Ctrl+Shift+Enter', onSelect: p.playHere },
+    { label: 'Paste here', disabled: p.pasteHere === null, reason: NOTHING_COPIED, onSelect: () => p.pasteHere?.() },
     'separator',
     { label: 'Go to the selection', shortcut: 'F', disabled: p.chosen === null, reason: 'nothing is chosen', onSelect: p.goToChosen },
     { label: 'Go to the whole level', shortcut: 'Home', onSelect: p.goToLevel },
@@ -328,12 +332,13 @@ export function sceneContextMenu(p: { playHere: () => void; goToChosen: () => vo
 }
 
 /** The Hierarchy's context menu (right-click a row): what the menu bar does to the selection. */
-export function hierarchyContextMenu(scene: Pick<SceneEditing, 'duplicate' | 'copySelection' | 'del'>, createPrefabFromSelection: () => void): MenuEntry[] {
+export function hierarchyContextMenu(scene: Pick<SceneEditing, 'duplicate' | 'copy' | 'paste' | 'clipboardRef' | 'del'>, createPrefabFromSelection: () => void): MenuEntry[] {
   return [
     { label: 'Create prefab from selection', onSelect: createPrefabFromSelection },
     'separator',
     { label: 'Duplicate', shortcut: 'Ctrl+D', onSelect: () => void scene.duplicate() },
-    { label: 'Copy', shortcut: 'Ctrl+C', onSelect: () => void scene.copySelection() },
+    { label: 'Copy', shortcut: 'Ctrl+C', onSelect: () => void scene.copy() },
+    { label: 'Paste', shortcut: 'Ctrl+V', disabled: scene.clipboardRef.current === null, reason: NOTHING_COPIED, onSelect: () => void scene.paste() },
     { label: 'Delete', shortcut: 'Del', onSelect: () => void scene.del() },
   ];
 }

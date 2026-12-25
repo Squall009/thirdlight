@@ -522,9 +522,8 @@ describe('a fog body as a structure\'s child', () => {
     const before = folderState();
     const sourceFiles = gridFiles();
     const world0 = folderState('grid-0');
-    const values = [await entity(house), await entity(child)].map((e) => ({ id: e['id'], name: e['name'], ...(e['parentId'] !== undefined ? { parentId: e['parentId'] } : {}), components: e['components'] }));
-    // The editor's Duplicate: the selection with its children, 0.5 m to the right.
-    const dup = await ok('pasteEntities', { sceneId: 'scene-main', entities: values, offset: [0.5, 0, 0] });
+    // The editor's Duplicate: the house (its children come with it), 0.5 m to the right.
+    const dup = await ok('pasteEntities', { entityIds: [house], offset: [0.5, 0, 0] });
     const copy = dup['createdId'] as string;
     const c = await structureOf(copy);
     expect(c.grid).toBeGreaterThan(gridId);

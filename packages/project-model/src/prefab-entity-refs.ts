@@ -10,6 +10,7 @@
  */
 
 import { isPlainObject } from '@thirdlight/shared';
+import type { PrefabOverride } from './prefab-links';
 
 export const COMPONENT_ENTITY_REFS: readonly string[] = Object.freeze([
   'virtualCamera/target',
@@ -67,7 +68,7 @@ export function mapComponentRefs(components: Record<string, unknown>, map: (id: 
  * relative to the components: a whole component, an object in it, or the
  * reference itself). Values that hold no reference come back unchanged.
  */
-export function mapRefsInValue(path: string, value: unknown, map: (id: string) => string | undefined): unknown {
+function mapRefsInValue(path: string, value: unknown, map: (id: string) => string | undefined): unknown {
   let out = value;
   for (const ref of COMPONENT_ENTITY_REFS) {
     if (ref === path) {
@@ -83,4 +84,23 @@ export function mapRefsInValue(path: string, value: unknown, map: (id: string) =
     setValueAtPath(out as Record<string, unknown>, rest, to);
   }
   return out;
+}
+
+/**
+ * A linked copy's override with every object its value names mapped: an
+ * object property of a script (`refKeys`: the keys of those) and a component
+ * reference (a camera's target). The same override when it names none `map`
+ * knows.
+ */
+export function mapOverrideRefs(o: PrefabOverride, map: (id: string) => string | undefined, refKeys: ReadonlySet<string>): PrefabOverride {
+  if (!('value' in o)) return o;
+  const segs = o.path.split('/');
+  if (segs[0] !== 'components') return o;
+  if (segs[1] !== 'behavior') return { ...o, value: mapRefsInValue(segs.slice(1).join('/'), o.value, map) };
+  const one = (v: unknown): unknown => (typeof v === 'string' ? (map(v) ?? v) : v);
+  const all = (values: unknown): unknown => (isPlainObject(values) ? Object.fromEntries(Object.entries(values).map(([k, v]) => [k, refKeys.has(k) ? one(v) : v])) : values);
+  // One value, every value, or the whole component.
+  if (segs.length === 4 && segs[2] === 'values') return refKeys.has(segs[3] as string) ? { ...o, value: one(o.value) } : o;
+  if (segs.length === 3 && segs[2] === 'values') return { ...o, value: all(o.value) };
+  return segs.length === 2 && isPlainObject(o.value) ? { ...o, value: { ...o.value, values: all(o.value['values']) } } : o;
 }

@@ -339,6 +339,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
       selection,
       select: setSelection,
       remove: () => void m.sceneEditing.del(),
+      copying: (action) => void m.sceneEditing[action](),
       inspector: () => inspector('edit'),
     },
   };
