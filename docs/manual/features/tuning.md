@@ -83,7 +83,7 @@ its reason (the same line is next to its constant in the code):
 | Dialogue | 1,024 nodes per conversation; 256 dialogue variables; 8,192 seen lines | One conversation is one document; the variables and the seen set are saved with the game |
 | Model rigs | 4,194,304 key numbers per model, packed (clips past it are left out) | What one model adds to the catalog; per model, never per project |
 | Folder listing | 500 entries per `tl_content_query target="projectFiles"` listing | A page of one folder; the project window and `queryIndex` page through any number of files |
-| Command request | 64 KiB per request (a folder import names the folder, not its files); 16 MiB for one that names project items (`deleteResources`, `moveResources`, `setLabels`: over 100,000 of them) | One request's parse; larger edits are staged or name a folder |
+| Command request | 64 KiB per request (a folder import names the folder, not its files); 16 MiB for one that names project items (`deleteResources`, `moveResources`, `setLabels`: over 100,000 of them) or several objects (`entityIds`) | One request's parse; larger edits are staged or name a folder |
 | Upload stages | 8 open and 128 MiB staged per project at once | Uploads in flight in the backend; each is committed or expires |
 | Scripts | 256 KiB of source, 16 files of 64 KiB each, 128 KiB compiled output per script; no count of scripts (a game runs as many as it has) | One compile and one module |
 | Model import | 2,000,000 vertices, 4,000,000 triangles, 256 animations (16,384 channels), 64 images, 512 MiB decoded (geometry and images) per model | What one model's inspection and the page's decode hold |

@@ -525,6 +525,18 @@ function targetSceneV4(
     for (const [sid, sc] of state.scenes) if (sc.entities.some((e) => e.id === id)) return sid;
     return partScene(id);
   };
+  /** The scenes several named objects sit in, each scene walked once (an id no scene holds adds none). */
+  const scenesOf = (ids: unknown): Set<string> => {
+    const left = new Set((Array.isArray(ids) ? (ids as unknown[]) : []).filter((x): x is string => typeof x === 'string'));
+    const out = new Set<string>();
+    if (left.size === 0) return out;
+    for (const [sid, sc] of state.scenes) for (const e of sc.entities) if (left.delete(e.id)) out.add(sid);
+    for (const id of left) {
+      const at = partScene(id);
+      if (at !== null) out.add(at);
+    }
+    return out;
+  };
   const cross = (path: string): { ok: false; error: CommandError } => ({ ok: false, error: crossSceneEntities(path) });
   if (op === 'undo' || op === 'redo') {
     const entry = op === 'undo' ? history.entries[history.cursor - 1] : history.entries[history.cursor];
@@ -564,8 +576,7 @@ function targetSceneV4(
     return { ok: true, sceneId: parentScene };
   }
   if (op === 'moveEntities') {
-    const ids = Array.isArray(args['entityIds']) ? (args['entityIds'] as unknown[]) : [];
-    const scenes = new Set(ids.map(sceneOf).filter((x): x is string => x !== null));
+    const scenes = scenesOf(args['entityIds']);
     // Into another scene: the objects' scene is the carrier, the named one the other scene the move edits.
     const into = args['sceneId'];
     if (into !== undefined) {
@@ -589,7 +600,6 @@ function targetSceneV4(
     const own = sceneOf(args['entityId']);
     const parent = sceneOf(args['parentId']);
     if (own !== null && parent !== null && own !== parent) return cross('/args/parentId');
-    return { ok: true, sceneId: own ?? primarySceneIdV4(state) };
   }
   if (op === 'createPrefab') return { ok: true, sceneId: sceneOf(args['sourceEntityId']) ?? primarySceneIdV4(state) };
   if (op === 'updatePrefab') return { ok: true, sceneId: sceneOf(args['fromEntity']) ?? primarySceneIdV4(state) };
@@ -604,7 +614,12 @@ function targetSceneV4(
     const on = (args['animation'] ?? args['bakeDecal']) as { entityId?: unknown } | undefined;
     return { ok: true, sceneId: on !== undefined ? sceneOf(on.entityId) : null };
   }
-  if ('entityId' in args) return { ok: true, sceneId: sceneOf(args['entityId']) ?? primarySceneIdV4(state) };
+  if ('entityId' in args) {
+    const own = sceneOf(args['entityId']);
+    // An edit of several objects is one scene's edit.
+    if (own !== null && [...scenesOf(args['entityIds'])].some((s) => s !== own)) return cross('/args/entityIds');
+    return { ok: true, sceneId: own ?? primarySceneIdV4(state) };
+  }
   return { ok: true, sceneId: null };
 }
 

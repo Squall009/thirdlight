@@ -1,12 +1,14 @@
 /**
  * The Scene view's pointer input: the armed tools see it first (in the
  * capture phase, before the orbit and gizmo controls); a left click that is
- * not a drag picks (or deselects), a click on a copy of the selected instance
+ * not a drag picks (or deselects; with Shift it adds to what is chosen, with
+ * Ctrl it is the select tool's), a click on a copy of the selected instance
  * set selects that copy, and a double-click opens the object's edit mode.
  *
  * Browser-only (DOM events).
  */
 import type { ProjectedEntity } from '../session/projection';
+import { pickHow, type PickHow } from '../session/scene-pick';
 import type { CopySelection } from './copy-selection';
 import type { SceneQueries } from './scene-queries';
 import type { SelectionGizmo } from './selection-gizmo';
@@ -19,10 +21,12 @@ export interface ViewPointerHost {
   readonly gizmo: () => SelectionGizmo;
   readonly isolation: ViewIsolationState;
   readonly selectedId: () => string | null;
+  /** The one chosen object (null: none, or several). */
+  readonly onlySelected: () => string | null;
   readonly synced: ReadonlyMap<string, ProjectedEntity>;
   readonly queries: SceneQueries;
   readonly copies: CopySelection;
-  readonly picked: (entityId: string | null) => void;
+  readonly picked: (entityId: string | null, how: PickHow) => void;
   /**
    * What a click picks among the voxel worlds' structure grids, given what it picked among the drawn objects: the
    * structure object if a grid's cells are nearer (null: no voxel pick to wait for).
@@ -35,7 +39,7 @@ export interface ViewPointerHost {
 
 export class ViewPointer {
   private downAt: { x: number; y: number } | null = null;
-  /** Clicks made: a voxel pick answering after a later click is dropped. */
+  /** Clicks made: a plain click whose voxel pick answers after a later click is dropped. */
   private clicks = 0;
 
   constructor(private readonly host: ViewPointerHost) {}
@@ -107,22 +111,27 @@ export class ViewPointer {
     // A left click (no drag, not on a gizmo handle) picks or deselects; in an edit mode its tools own the clicks.
     const gizmo = this.host.gizmo();
     if (e.button !== 0 || down === null || gizmo.dragging || gizmo.axis !== null || this.host.isolation.active) return;
-    if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > CLICK_SLOP_PX) return;
-    // With an instance set selected, a click on one of its copies selects that copy.
-    const sel = this.host.selectedId();
-    if (sel !== null && this.host.synced.get(sel)?.instances !== undefined) {
-      const copy = this.host.copies.pick(e.clientX, e.clientY, sel);
+    if (Math.hypot(e.clientX - down.x, e.clientY - down.y) <= CLICK_SLOP_PX) this.click(e);
+  };
+
+  /** A click that chooses: what is under the pointer replaces the selection, or with a key held joins or leaves it. */
+  click(e: PointerEvent): void {
+    const how = pickHow(e);
+    // With an instance set selected, a plain click on one of its copies selects that copy.
+    const set = this.host.onlySelected();
+    if (how === 'replace' && set !== null && this.host.synced.get(set)?.instances !== undefined) {
+      const copy = this.host.copies.pick(e.clientX, e.clientY, set);
       if (copy !== null) {
-        this.host.copyPicked(sel, copy);
+        this.host.copyPicked(set, copy);
         return;
       }
     }
     const id = this.host.queries.pick(e.clientX, e.clientY);
     const voxel = this.host.voxelPick?.(e.clientX, e.clientY, id) ?? null;
-    if (voxel === null) return this.host.picked(id);
+    if (voxel === null) return this.host.picked(id, how);
     const click = ++this.clicks;
     void voxel.then((v) => {
-      if (click === this.clicks) this.host.picked(v);
+      if (click === this.clicks || how !== 'replace') this.host.picked(v, how);
     });
-  };
+  }
 }

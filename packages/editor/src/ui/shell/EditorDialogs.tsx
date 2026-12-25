@@ -126,6 +126,9 @@ export function EditorDialogs(props: EditorDialogsProps): JSX.Element {
         <table className="tl-shortcuts">
           <tbody>
             {[
+              ['Ctrl+click', 'Take an object in or out of the selection (Scene view and Hierarchy)'],
+              ['Ctrl+drag', 'Scene view: choose what lies inside a box (with Shift: as well)'],
+              ['Shift+click', 'Hierarchy: select a range; Scene view: one more object'],
               ['W / E / R', 'Move / rotate / scale tool'],
               ['F', 'Frame the selection'],
               ['Delete, Backspace', 'Delete the selection'],

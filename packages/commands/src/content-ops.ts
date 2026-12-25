@@ -648,71 +648,86 @@ function declarationOrderChangedKeys(
   );
 }
 
-export function applySetBehaviorProperties(
-  input: OpInput,
-  args: SetBehaviorPropertiesArgs,
-): OpOutcome {
-  const catalog = contentOf(input.content);
-  const index = input.scene.entities.findIndex((e) => e.id === args.entityId);
-  if (index < 0) return { ok: false, error: entityNotFound(args.entityId) };
+/** One object's planned script: its index, the component before, the one to write (null: removed) and the keys that change. */
+interface BehaviorWrite {
+  index: number;
+  previous: BehaviorComponent | null;
+  next: BehaviorComponent | null;
+  changedKeys: string[];
+}
+
+/** What `behaviorId` and `values` make of one object's script (not yet validated with the scene), or why they cannot. */
+function planBehaviorWrite(input: OpInput, catalog: ContentDocument, ctx: ValueContext, entityId: string, behaviorId: string | null, values: Record<string, unknown>, idPath: string): { ok: true; write: BehaviorWrite } | { ok: false; error: CommandError } {
+  const index = input.scene.entities.findIndex((e) => e.id === entityId);
+  if (index < 0) return { ok: false, error: entityNotFound(entityId) };
   const entity = input.scene.entities[index] as EntityV3;
   if ((entity.components as { camera?: unknown }).camera !== undefined) {
     return {
       ok: false,
-      error: fieldValue(
-        '/args/entityId',
-        args.entityId,
-        'an entity that is not the camera',
-        'the camera entity may not carry a behavior component',
-      ),
+      error: fieldValue(idPath, entityId, 'an entity that is not the camera', 'the camera entity may not carry a behavior component'),
     };
   }
   const entityBehavior = behaviorOf(entity);
   const previous = entityBehavior !== undefined ? deepClone(entityBehavior) : null;
 
-  let next: BehaviorComponent | null = null;
-  let changedKeys: string[] = [];
-  if (args.behaviorId !== null) {
-    const record = catalog.behaviors.find((b) => b.behaviorId === args.behaviorId);
-    if (record === undefined) return { ok: false, error: behaviorNotFound(args.behaviorId) };
-    const filled = fillDeclaredValues(
-      record.declaration,
-      (args.values ?? {}) as Record<string, unknown>,
-      valueContext(input.scene, catalog),
-      args.behaviorId,
-      previous !== null ? (previous.values as Record<string, import('@thirdlight/project-model').PropertyValue>) : undefined,
-    );
-    if (!filled.ok) return { ok: false, error: filled.error };
-    next = { behaviorId: args.behaviorId, values: filled.values };
-    const baseline: Record<string, unknown> = {};
-    for (const p of record.declaration.properties) {
-      const prevValue =
-        previous !== null && Object.prototype.hasOwnProperty.call(previous.values, p.key)
-          ? previous.values[p.key]
-          : p.default;
-      baseline[p.key] = prevValue;
-    }
-    changedKeys = declarationOrderChangedKeys(
-      record.declaration.properties.map((p) => p.key),
-      next.values as Record<string, unknown>,
-      baseline,
-    );
-  } else if (previous !== null) {
+  if (behaviorId === null) {
+    if (previous === null) return { ok: true, write: { index, previous, next: null, changedKeys: [] } };
     // Removal: keys in the previous declaration's order when it resolves.
     const prevDecl = catalog.behaviors.find((b) => b.behaviorId === previous.behaviorId);
-    changedKeys =
+    const changedKeys =
       prevDecl !== undefined
         ? prevDecl.declaration.properties.map((p) => p.key).filter((k) => k in previous.values)
         : Object.keys(previous.values);
+    return { ok: true, write: { index, previous, next: null, changedKeys } };
   }
 
-  const cloned = deepClone(entity);
-  const components: Record<string, unknown> = { ...componentsRecord(cloned) };
-  if (next === null) delete components['behavior'];
-  else components['behavior'] = next;
-  const newEntity = { ...cloned, components };
+  const record = catalog.behaviors.find((b) => b.behaviorId === behaviorId);
+  if (record === undefined) return { ok: false, error: behaviorNotFound(behaviorId) };
+  const filled = fillDeclaredValues(
+    record.declaration,
+    values,
+    ctx,
+    behaviorId,
+    previous !== null ? (previous.values as Record<string, import('@thirdlight/project-model').PropertyValue>) : undefined,
+  );
+  if (!filled.ok) return { ok: false, error: filled.error };
+  const next: BehaviorComponent = { behaviorId, values: filled.values };
+  const baseline: Record<string, unknown> = {};
+  for (const p of record.declaration.properties) {
+    const prevValue =
+      previous !== null && Object.prototype.hasOwnProperty.call(previous.values, p.key)
+        ? previous.values[p.key]
+        : p.default;
+    baseline[p.key] = prevValue;
+  }
+  const changedKeys = declarationOrderChangedKeys(
+    record.declaration.properties.map((p) => p.key),
+    next.values as Record<string, unknown>,
+    baseline,
+  );
+  return { ok: true, write: { index, previous, next, changedKeys } };
+}
+
+/**
+ * `setBehaviorProperties`: one object's script and its property values (and,
+ * with `entityIds`, more objects') in one transaction. As `setComponent`: the
+ * first object's write is the change, the others' go with it as follow-ups.
+ */
+export function applySetBehaviorProperties(
+  input: OpInput,
+  args: SetBehaviorPropertiesArgs,
+): OpOutcome {
+  const catalog = contentOf(input.content);
+  const ctx = valueContext(input.scene, catalog);
+  const ids = [args.entityId, ...(args.entityIds ?? [])];
+  const writes: BehaviorWrite[] = [];
   const nextEntities = [...input.scene.entities];
-  nextEntities[index] = newEntity as unknown as EntityV3;
+  for (const [i, id] of ids.entries()) {
+    const planned = planBehaviorWrite(input, catalog, ctx, id, args.behaviorId, args.values ?? {}, i === 0 ? '/args/entityId' : `/args/entityIds/${i - 1}`);
+    if (!planned.ok) return planned;
+    writes.push(planned.write);
+    nextEntities[planned.write.index] = withComponent(nextEntities[planned.write.index] as EntityV3, 'behavior', planned.write.next);
+  }
   const resultScene = { ...input.scene, revision: input.scene.revision + 1, entities: nextEntities };
 
   const gate = gateResultState(
@@ -721,20 +736,23 @@ export function applySetBehaviorProperties(
     catalog,
   );
   if (!gate.ok) return gate;
+  const main = writes[0] as BehaviorWrite;
   const change: SetBehaviorPropertiesChange = {
     type: 'setBehaviorProperties',
     id: args.entityId,
-    previous,
-    next,
-    changedKeys,
+    previous: main.previous,
+    next: main.next,
+    changedKeys: main.changedKeys,
   };
+  const follows: ComponentFollow[] = writes.slice(1).map((w, i) => ({ entityId: ids[i + 1] as string, component: 'behavior', restore: w.previous, next: w.next }));
   return {
     ok: true,
     op: {
       scene: gate.scene,
       content: gate.content,
       change,
-      inverse: { kind: 'setBehaviorProperties', id: args.entityId, restore: previous },
+      inverse: { kind: 'setBehaviorProperties', id: args.entityId, restore: main.previous },
+      ...(follows.length > 0 ? { follows } : {}),
     },
   };
 }
@@ -855,7 +873,7 @@ export function applySetComponent(input: OpInput, args: SetComponentArgs): OpOut
   const writes: ComponentWrite[] = [];
   for (const [i, id] of ids.entries()) {
     const own = i > 0 && args.values !== undefined;
-    const planned = planComponentWrite(input, catalog, id, args.component, own ? (args.values![i - 1] as Record<string, unknown>) : args.value, own ? `/args/values/${i - 1}` : '/args/value');
+    const planned = planComponentWrite(input, catalog, id, args.component, own ? (args.values![i - 1] as Record<string, unknown> | null) : args.value, own ? `/args/values/${i - 1}` : '/args/value');
     if (!planned.ok) return planned;
     writes.push(planned.write);
   }

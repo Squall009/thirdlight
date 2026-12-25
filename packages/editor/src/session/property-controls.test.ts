@@ -12,7 +12,8 @@ import {
   deriveBehaviorControls,
   derivePropertyControls,
   parseControlInput,
-  planSetBehaviorProperties,
+  planPropertyEdit,
+  differingProperties,
   validatePropertyValue,
 } from './property-controls';
 
@@ -142,34 +143,22 @@ describe('invalid numeric/reference input is rejected with an actionable error',
 });
 
 describe('one property edit is one typed setBehaviorProperties command', () => {
-  it('sends the whole declared values map so other properties are preserved', () => {
-    const plan = planSetBehaviorProperties('model-0003', 'behavior-0001', DECLARATION, STORED, 'speed', 1.25);
-    expect(plan.ok).toBe(true);
-    if (!plan.ok) return;
-    expect(plan.args.entityId).toBe('model-0003');
-    expect(plan.args.behaviorId).toBe('behavior-0001');
-    // Every declared key is present (omitted keys take their declaration
-    // default on the backend, so a partial map would reset them).
-    expect(Object.keys(plan.args.values ?? {})).toEqual(DECLARATION.properties.map((p) => p.key));
-    expect(plan.args.values).toMatchObject({ speed: 1.25, label: 'Lantern', target: 'group-0001', mode: 'run' });
-  });
-
-  it('fills untouched absent keys from the declaration default', () => {
-    const plan = planSetBehaviorProperties('model-0003', 'behavior-0001', DECLARATION, {}, 'speed', 2);
-    expect(plan.ok).toBe(true);
-    if (!plan.ok) return;
-    expect(plan.args.values).toMatchObject({ speed: 2, label: 'Lantern', visible: true, offset: [0, 0.5, 0], mode: 'idle', target: null });
+  it('sends the edited key alone (the command keeps the other values of each object)', () => {
+    expect(planPropertyEdit('behavior-0001', DECLARATION, 'speed', 1.25)).toEqual({ ok: true, values: { speed: 1.25 } });
   });
 
   it('rejects an undeclared key and an invalid value', () => {
-    expect(planSetBehaviorProperties('model-0003', 'behavior-0001', DECLARATION, STORED, 'nope', 1)).toMatchObject({
-      ok: false,
-      error: { code: 'property_unknown' },
-    });
-    expect(planSetBehaviorProperties('model-0003', 'behavior-0001', DECLARATION, STORED, 'speed', 99999)).toMatchObject({
-      ok: false,
-      error: { code: 'property_value' },
-    });
+    expect(planPropertyEdit('behavior-0001', DECLARATION, 'nope', 1)).toMatchObject({ ok: false, error: { code: 'property_unknown' } });
+    expect(planPropertyEdit('behavior-0001', DECLARATION, 'speed', 99999)).toMatchObject({ ok: false, error: { code: 'property_value' } });
+  });
+
+  it('several objects of one script: names the properties whose values differ (an absent one is its default)', () => {
+    const controls = derivePropertyControls(DECLARATION, STORED);
+    const differing = (...recorded: Record<string, unknown>[]): string[] => [...differingProperties(controls, recorded)].sort();
+    expect(differing(STORED, { ...STORED })).toEqual([]);
+    expect(differing({ ...STORED, speed: 9 })).toEqual(['speed']);
+    const { mode: _mode, ...withoutMode } = STORED;
+    expect(differing(withoutMode)).toEqual(STORED.mode === DECLARATION.properties.find((x) => x.key === 'mode')?.default ? [] : ['mode']);
   });
 });
 

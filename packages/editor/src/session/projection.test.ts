@@ -51,6 +51,27 @@ describe('Projection — applyMutationApplied (dedup + gap rule)', () => {
     expect(p.revision).toBe(2);
   });
 
+  it('applies an edit of several objects to each: they follow the first one, or stand in an updateEntity\'s own list', () => {
+    const p = new Projection();
+    p.hydrate(full(1, [ent('a'), ent('b'), ent('c')]));
+    let revision = 1;
+    const apply = (change: unknown): void => {
+      revision += 1;
+      expect(p.applyMutationApplied({ requestId: `req-${revision}`, revision, change } as MutationApplied).applied).toBe(true);
+    };
+    const place = (x: number) => ({ position: [x, 1, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
+    apply({ type: 'setTransform', id: 'a', previous: place(0), next: place(5), follows: [{ entityId: 'b', component: 'transform', previous: place(0), next: place(6) }] });
+    apply({ type: 'setBehaviorProperties', id: 'a', previous: null, next: { behaviorId: 'spin', values: { speed: 2 } }, follows: [{ entityId: 'b', component: 'behavior', previous: null, next: { behaviorId: 'spin', values: { speed: 2 } } }] });
+    apply({ type: 'setComponent', id: 'a', component: 'light', previous: null, next: { type: 'point' }, changedFields: ['type'], follows: [{ entityId: 'b', component: 'light', previous: null, next: { type: 'point' } }] });
+    const fields = (name: string) => ({ name, parentId: null, static: true });
+    apply({ type: 'updateEntity', id: 'a', previous: { name: 'a', parentId: null }, next: fields('a'), order: null, others: [{ id: 'b', previous: { name: 'b', parentId: null }, next: fields('b') }] });
+    const [a, b, c] = p.listEntities();
+    expect([a!.position, b!.position, c!.position]).toEqual([[5, 1, 0], [6, 1, 0], [0, 0, 0]]);
+    expect([a, b, c].map((e) => e!.components['behavior'])).toEqual([{ behaviorId: 'spin', values: { speed: 2 } }, { behaviorId: 'spin', values: { speed: 2 } }, undefined]);
+    expect([a, b, c].map((e) => e!.components['light'])).toEqual([{ type: 'point' }, { type: 'point' }, undefined]);
+    expect([a, b, c].map((e) => e!.static)).toEqual([true, true, false]);
+  });
+
   it('dedups a repeated requestId (our own command echoed back)', () => {
     const p = new Projection();
     p.hydrate(full(1, [ent('a')]));

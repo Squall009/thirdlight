@@ -238,13 +238,19 @@ export function canonicalRequestByteLength(request: unknown): number {
 /** The commands that name project items: however many are selected, it is one command. */
 const SELECTION_OPS: ReadonlySet<string> = new Set(['deleteResources', 'moveResources', 'setLabels', 'updateAssets']);
 
+/** Whether a request names several objects (`entityIds`): a selection of the scene, one command however many it holds. */
+function namesObjects(request: unknown): boolean {
+  const args = (request as { args?: { entityIds?: unknown } | null } | null)?.args;
+  return Array.isArray(args?.entityIds);
+}
+
 /**
  * The request's canonical bytes must be within the op's bound
  * (`limits_exceeded` `request_bytes`), checked before argument validation and
  * after the revision check. Returns the limit error, or null.
  */
 export function checkRequestBytes(op: string, request: unknown): CommandError | null {
-  const max = SELECTION_OPS.has(op) ? MAX_SELECTION_REQUEST_BYTES : MAX_REQUEST_BYTES;
+  const max = SELECTION_OPS.has(op) || namesObjects(request) ? MAX_SELECTION_REQUEST_BYTES : MAX_REQUEST_BYTES;
   const bytes = canonicalRequestByteLength(request);
   return bytes > max ? limitsExceeded('request_bytes', bytes, max, `the canonical request exceeds the ${max}-byte cap (${bytes})`) : null;
 }

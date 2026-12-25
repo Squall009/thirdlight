@@ -31,6 +31,7 @@ import { COLLIDER_SHAPE_TYPES, MAX_BEHAVIOR_SOURCE_BYTES, MAX_IMPORT_BYTES, isVa
 import { COMPONENT_FIELD_ORDER } from './v3';
 import { RETIRED_COMPONENTS, SURFACE_PRESET_NAMES } from '@thirdlight/project-model';
 import { retiredOpRefusal } from './retired-format-check';
+import { furtherIdsError, ownListError } from './validate-selection';
 import type {
   AcknowledgeBehaviorTrustArgs,
   ApplySurfacePresetArgs,
@@ -465,8 +466,8 @@ export function validateSetBehaviorPropertiesArgs(
   args: Record<string, unknown>,
 ): ArgsOk<SetBehaviorPropertiesArgs> | { ok: false; error: CommandError } {
   for (const key of Object.keys(args)) {
-    if (key !== 'entityId' && key !== 'behaviorId' && key !== 'values') {
-      return { ok: false, error: fieldUnexpected(`/args/${key}`, key, 'entityId, behaviorId, values (optional)') };
+    if (key !== 'entityId' && key !== 'behaviorId' && key !== 'values' && key !== 'entityIds') {
+      return { ok: false, error: fieldUnexpected(`/args/${key}`, key, 'entityId, behaviorId, values and entityIds (optional)') };
     }
   }
   if (args['entityId'] === undefined) {
@@ -499,6 +500,11 @@ export function validateSetBehaviorPropertiesArgs(
       };
     }
     out.values = args['values'] as Record<string, PropertyValue>;
+  }
+  if (args['entityIds'] !== undefined) {
+    const refused = furtherIdsError(args['entityIds'], out.entityId, 'setBehaviorProperties writes');
+    if (refused !== null) return { ok: false, error: refused };
+    out.entityIds = args['entityIds'] as string[];
   }
   return { ok: true, args: out };
 }
@@ -633,30 +639,23 @@ export function validateSetComponentArgs(
 ): ArgsOk<SetComponentArgs> | { ok: false; error: CommandError } {
   const { entityIds, ...one } = args;
   if (entityIds === undefined) return validateSetComponentOne(one);
-  if (!Array.isArray(entityIds)) return { ok: false, error: fieldType('/args/entityIds', entityIds, 'array of entity IDs') };
-  // No count: a whole selection is edited in one command (one undo step), bounded by the request's bytes.
-  if (entityIds.length < 1) {
-    return { ok: false, error: fieldValue('/args/entityIds', entityIds.length, 'at least 1 entity ID', 'setComponent writes at least one further entity') };
-  }
-  for (let i = 0; i < entityIds.length; i++) {
-    if (typeof entityIds[i] !== 'string') return { ok: false, error: fieldType(`/args/entityIds/${i}`, entityIds[i], 'string (entity ID)') };
-  }
-  if (new Set(entityIds).size !== entityIds.length || entityIds.includes(one['entityId'])) {
-    return { ok: false, error: fieldValue('/args/entityIds', entityIds, 'distinct entity IDs other than entityId', 'an entity is named twice') };
-  }
-  const { values, ...first } = one;
+  const refused = furtherIdsError(entityIds, one['entityId'], 'setComponent writes');
+  if (refused !== null) return { ok: false, error: refused };
+  const ids = entityIds as string[];
+  const { values: own, ...first } = one;
   const r = validateSetComponentOne(first);
   if (!r.ok) return r;
-  if (values === undefined) return { ok: true, args: { ...r.args, entityIds: entityIds as string[] } };
-  if (!Array.isArray(values) || values.length !== entityIds.length) return { ok: false, error: fieldType('/args/values', values, `array of ${entityIds.length} partial values (one per entityIds entry)`) };
-  const checked: Record<string, unknown>[] = [];
+  if (own === undefined) return { ok: true, args: { ...r.args, entityIds: ids } };
+  const misfit = ownListError(own, ids.length, '/args/values', 'partial values');
+  if (misfit !== null) return { ok: false, error: misfit };
+  const values = own as unknown[];
+  const checked: (Record<string, unknown> | null)[] = [];
   for (let i = 0; i < values.length; i++) {
-    const v = validateSetComponentOne({ entityId: entityIds[i], component: first['component'], value: values[i] });
+    const v = validateSetComponentOne({ entityId: ids[i], component: first['component'], value: values[i] });
     if (!v.ok) return { ok: false, error: { ...v.error, path: v.error.path?.replace(/^\/args\/value/, `/args/values/${i}`) } as CommandError };
-    if (v.args.value === null) return { ok: false, error: fieldType(`/args/values/${i}`, null, 'object (a partial value; a removal goes in value)') };
     checked.push(v.args.value);
   }
-  return { ok: true, args: { ...r.args, entityIds: entityIds as string[], values: checked } };
+  return { ok: true, args: { ...r.args, entityIds: ids, values: checked } };
 }
 
 function validateSetComponentOne(

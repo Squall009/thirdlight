@@ -20,6 +20,7 @@ import { ENTITY_FLAGS, MAX_TAGS, TAG_NAME_RE } from '@thirdlight/project-model';
 import { fieldType, fieldMissing, fieldUnexpected, fieldValue, isPlainObjectStrict, isValidName } from './errors';
 import { SURFACE_PRESET_NAMES } from '@thirdlight/project-model';
 import { isSetComponentName, SET_COMPONENT_NAMES } from './validate-content-args';
+import { furtherIdsError, ownListError } from './validate-selection';
 import type {
   BoxArgs,
   CommandError,
@@ -525,12 +526,33 @@ export function validateSetAssetOptionsArgs(args: Record<string, unknown>):
   };
 }
 
+/** A command's non-empty partial transform at `path`. */
+function validatePartialTransform(t: unknown, path: string): { ok: true; transform: PartialTransformArgs } | { ok: false; error: CommandError } {
+  if (!isPlainObjectStrict(t)) {
+    return { ok: false, error: fieldType(path, t, 'object with any non-empty subset of position, rotation, scale') };
+  }
+  const checked = validateTransformArgs(t, path);
+  if ('error' in checked) return { ok: false, error: checked.error };
+  if (checked.position === undefined && checked.rotation === undefined && checked.scale === undefined) {
+    return {
+      ok: false,
+      error: fieldValue(
+        path,
+        {},
+        'non-empty object: at least one of position, rotation, scale',
+        'transform must be a non-empty partial transform (empty object changes nothing)',
+      ),
+    };
+  }
+  return { ok: true, transform: checked };
+}
+
 export function validateSetTransformArgs(args: Record<string, unknown>):
   | { ok: true; args: SetTransformArgs }
   | { ok: false; error: CommandError } {
   for (const key of Object.keys(args)) {
-    if (key !== 'entityId' && key !== 'transform') {
-      return { ok: false, error: fieldUnexpected(`/args/${pointerSegment(key)}`, key, 'entityId, transform') };
+    if (key !== 'entityId' && key !== 'transform' && key !== 'entityIds' && key !== 'transforms') {
+      return { ok: false, error: fieldUnexpected(`/args/${pointerSegment(key)}`, key, 'entityId, transform, entityIds and transforms (optional)') };
     }
   }
   if (args['entityId'] === undefined) {
@@ -542,35 +564,28 @@ export function validateSetTransformArgs(args: Record<string, unknown>):
   if (args['transform'] === undefined) {
     return { ok: false, error: fieldMissing('/args/transform', 'transform') };
   }
-  const t = args['transform'];
-  if (!isPlainObjectStrict(t)) {
-    return {
-      ok: false,
-      error: fieldType(
-        '/args/transform',
-        t,
-        'object with any non-empty subset of position, rotation, scale',
-      ),
-    };
+  const first = validatePartialTransform(args['transform'], '/args/transform');
+  if (!first.ok) return first;
+  const one = { entityId: args['entityId'], transform: first.transform };
+  const more = args['entityIds'];
+  const own = args['transforms'];
+  if (more === undefined) {
+    if (own !== undefined) return { ok: false, error: fieldMissing('/args/entityIds', 'entityIds (transforms are the further objects\' own)') };
+    return { ok: true, args: one };
   }
-  const checked = validateTransformArgs(t, '/args/transform');
-  if ('error' in checked) return { ok: false, error: checked.error };
-  if (
-    checked.position === undefined &&
-    checked.rotation === undefined &&
-    checked.scale === undefined
-  ) {
-    return {
-      ok: false,
-      error: fieldValue(
-        '/args/transform',
-        {},
-        'non-empty object: at least one of position, rotation, scale',
-        'transform must be a non-empty partial transform (empty object changes nothing)',
-      ),
-    };
+  const refused = furtherIdsError(more, one.entityId, 'setTransform places');
+  if (refused !== null) return { ok: false, error: refused };
+  const entityIds = more as string[];
+  if (own === undefined) return { ok: true, args: { ...one, entityIds } };
+  const misfit = ownListError(own, entityIds.length, '/args/transforms', 'partial transforms');
+  if (misfit !== null) return { ok: false, error: misfit };
+  const transforms: PartialTransformArgs[] = [];
+  for (const [i, t] of (own as unknown[]).entries()) {
+    const checked = validatePartialTransform(t, `/args/transforms/${i}`);
+    if (!checked.ok) return checked;
+    transforms.push(checked.transform);
   }
-  return { ok: true, args: { entityId: args['entityId'], transform: checked } };
+  return { ok: true, args: { ...one, entityIds, transforms } };
 }
 
 export function validateDeleteArgs(args: Record<string, unknown>):
@@ -589,24 +604,18 @@ export function validateDeleteArgs(args: Record<string, unknown>):
   }
   const more = args['entityIds'];
   if (more === undefined) return { ok: true, args: { entityId: args['entityId'] } };
-  if (!Array.isArray(more)) return { ok: false, error: fieldType('/args/entityIds', more, 'array of entity IDs') };
-  // No count: a whole selection is deleted in one command (one undo step), bounded by the request's bytes.
-  if (more.length < 1) {
-    return { ok: false, error: fieldValue('/args/entityIds', more.length, 'at least 1 entity ID', 'deleteEntity removes at least one further entity') };
-  }
-  for (let i = 0; i < more.length; i++) {
-    if (typeof more[i] !== 'string') return { ok: false, error: fieldType(`/args/entityIds/${i}`, more[i], 'string (entity ID)') };
-  }
-  if (new Set(more).size !== more.length || more.includes(args['entityId'])) {
-    return { ok: false, error: fieldValue('/args/entityIds', more, 'distinct entity IDs other than entityId', 'an entity is named twice') };
-  }
+  const refused = furtherIdsError(more, args['entityId'], 'deleteEntity removes');
+  if (refused !== null) return { ok: false, error: refused };
   return { ok: true, args: { entityId: args['entityId'], entityIds: more as string[] } };
 }
+
+/** The tag lists `updateEntity` takes: the whole set, or what to add to and take off the tags each object has. */
+const TAG_LISTS = ['tags', 'addTags', 'removeTags'] as const;
 
 export function validateUpdateEntityArgs(args: Record<string, unknown>):
   | { ok: true; args: UpdateEntityArgs }
   | { ok: false; error: CommandError } {
-  const KNOWN_UPDATE = ['entityId', 'name', 'parentId', ...ENTITY_FLAGS, 'tags'];
+  const KNOWN_UPDATE = ['entityId', 'name', 'parentId', ...ENTITY_FLAGS, ...TAG_LISTS, 'entityIds'];
   for (const key of Object.keys(args)) {
     if (!KNOWN_UPDATE.includes(key)) {
       return { ok: false, error: fieldUnexpected(`/args/${pointerSegment(key)}`, key, KNOWN_UPDATE.join(', ')) };
@@ -639,16 +648,30 @@ export function validateUpdateEntityArgs(args: Record<string, unknown>):
     if (typeof v !== 'boolean') return { ok: false, error: fieldType(`/args/${flag}`, v, 'boolean') };
     out[flag] = v;
   }
-  const tags = args['tags'];
-  if (tags !== undefined) {
-    if (!Array.isArray(tags) || tags.length > MAX_TAGS) return { ok: false, error: fieldType('/args/tags', tags, `array of up to ${MAX_TAGS} tag names`) };
+  for (const list of TAG_LISTS) {
+    const tags = args[list];
+    if (tags === undefined) continue;
+    if (!Array.isArray(tags) || tags.length > MAX_TAGS) return { ok: false, error: fieldType(`/args/${list}`, tags, `array of up to ${MAX_TAGS} tag names`) };
     for (let i = 0; i < tags.length; i++) {
-      if (typeof tags[i] !== 'string') return { ok: false, error: fieldType(`/args/tags/${i}`, tags[i], 'string (tag name)') };
+      if (typeof tags[i] !== 'string') return { ok: false, error: fieldType(`/args/${list}/${i}`, tags[i], 'string (tag name)') };
     }
-    out.tags = tags as string[];
+    out[list] = tags as string[];
   }
-  if (out.name === undefined && out.parentId === undefined && ENTITY_FLAGS.every((f) => out[f] === undefined) && out.tags === undefined) {
-    return { ok: false, error: fieldMissing('/args/name', `name, parentId, ${ENTITY_FLAGS.join(', ')} or tags`) };
+  if (out.tags !== undefined && (out.addTags !== undefined || out.removeTags !== undefined)) {
+    return { ok: false, error: fieldValue('/args/tags', out.tags, 'tags, or addTags and removeTags', 'tags replaces the whole set; addTags and removeTags change the set each object has') };
+  }
+  if (out.name === undefined && out.parentId === undefined && ENTITY_FLAGS.every((f) => out[f] === undefined) && TAG_LISTS.every((l) => out[l] === undefined)) {
+    return { ok: false, error: fieldMissing('/args/name', `name, parentId, ${ENTITY_FLAGS.join(', ')}, ${TAG_LISTS.join(', ')}`) };
+  }
+  const more = args['entityIds'];
+  if (more !== undefined) {
+    const refused = furtherIdsError(more, out.entityId, 'updateEntity changes');
+    if (refused !== null) return { ok: false, error: refused };
+    if (out.name !== undefined || out.parentId !== undefined) {
+      const key = out.name !== undefined ? 'name' : 'parentId';
+      return { ok: false, error: fieldValue(`/args/${key}`, out[key], 'absent with entityIds (flags and tags only)', 'a name is one object\'s own, and moveEntities files several objects under a parent') };
+    }
+    out.entityIds = more as string[];
   }
   return { ok: true, args: out };
 }

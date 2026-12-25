@@ -24,25 +24,39 @@
  * Overrides list, Open prefab, Unpack) and its overridden fields marked, with
  * a right-click Revert / Apply to prefab (`usePrefabCopy`).
  *
+ * With several objects chosen it shows the last one, and an edit goes to every
+ * one it fits (the flags, the tags, the transform, a component they carry, a
+ * script they share), each keeping its other values. A field whose values
+ * differ says so; a section that stands for some of them says for how many.
+ * The name is one object's own, and so are a prefab copy's overrides.
+ *
  * Browser-only (React).
  */
 import { CommitField } from './CommitField';
-import type { JSX, ReactNode } from 'react';
+import { useMemo, type JSX, type ReactNode } from 'react';
 import type { ComponentDescriptor, DescriptorRegistry, PropertyDeclaration } from '@thirdlight/project-model';
 import type { ProjectedEntity } from '../session/projection';
 import type { EffectiveEntityFlags } from '../session/hierarchy';
-import { deriveBehaviorControls } from '../session/property-controls';
-import { addEntries, componentOp, componentPatch, firstReference, removable, seedsOf, type FieldPath } from '../session/descriptor-fields';
+import { deriveBehaviorControls, differingProperties } from '../session/property-controls';
+import { componentOp, componentPatch, fieldFits, firstReference, removable, seedsOf, type FieldPath } from '../session/descriptor-fields';
+import type { ComponentChange } from '../session/edit-selection';
+import { carriers, otherValues, selectionAddEntries } from '../session/selection-fields';
 import type { GizmoMode } from '../viewport/viewport';
 import { PropertyControlList, type ControlErrorView } from './PropertyControls';
 import { AddComponent, ComponentSection, type AddExtra, type FieldContext } from './DescriptorFields';
 import { FieldMarksContext, type FieldMarks } from './field-marks';
+import { DIFFERS, OtherValuesContext } from './other-values';
+import { ValueCheckbox } from './ValueCheckbox';
 
-/** A field edit's patch made again from a component value (null: nothing to change there). */
-export type PatchRebase = (current: Record<string, unknown>) => Record<string, unknown> | null;
+/** Parts of a component shown with their defaults while absent (so a value typed there gives an object the part). */
+const ALWAYS_SHOWN: Readonly<Record<string, readonly string[]>> = { controller: ['capsule'] };
+
+/** The ids of some objects (an edit names the objects it goes to). */
+const idsOf = (objects: readonly ProjectedEntity[]): string[] => objects.map((e) => e.id);
 
 interface Props {
-  entity: ProjectedEntity | null;
+  /** The chosen objects, the one shown first (empty: nothing is chosen). */
+  chosen: readonly ProjectedEntity[];
   /** The object's edit mode, opened by the button under its name (null: it has none). */
   /** The object's edit mode: the button into it, and the fields it edits there instead of here (by component). */
   editAction?: { label: string; enter: () => void; skips?: Readonly<Record<string, readonly string[]>>; also?: { label: string; enter: () => void } } | null;
@@ -61,35 +75,36 @@ interface Props {
   /** The last property-command error (bounded), when one occurred. */
   propertyError: ControlErrorView | null;
   componentError: ControlErrorView | null;
-  onEditProperty: (entityId: string, key: string, raw: string) => void;
+  onEditProperty: (entityIds: readonly string[], key: string, raw: string) => void;
   /**
-   * One component edit (a partial top-level value) or, with null, its removal — one command. `rebase` makes the
-   * same edit's patch from the component as it is when the command is sent: an edit made before the last one
-   * came back must not write the older value over it.
+   * One edit of a component of these objects or, with null, its removal — one undo step. The change makes each
+   * object's patch from the component as it is when the command is sent: an edit made before the last one came
+   * back must not write the older value over it.
    */
-  onComponentEdit: (entityId: string, component: string, patch: Record<string, unknown> | null, rebase?: PatchRebase) => void;
+  onComponentEdit: (entityIds: readonly string[], component: string, change: ComponentChange | null) => void;
   /** "+ Add component" with the descriptor's value (or the picked one). */
-  onAddComponent: (entityId: string, component: string, value: Record<string, unknown>) => void;
-  /** Size the capsule to the entity's models. */
-  onFitCapsule?: (entityId: string) => void;
+  onAddComponent: (entityIds: readonly string[], component: string, value: Record<string, unknown>) => void;
+  /** Size each object's capsule to its models. */
+  onFitCapsule?: (entityIds: readonly string[]) => void;
   /** The name of the player this entity hangs under (it collides with that capsule), else null. */
   capsuleOwner?: string | null;
   onRename: (entityId: string, name: string) => void;
-  onEditTransform: (entityId: string, patch: { position?: number[]; rotation?: number[]; scale?: number[] }, rebase?: PatchRebase) => void;
-  /** The entity's effective (inherited) flags. */
+  onEditTransform: (entityIds: readonly string[], change: ComponentChange) => void;
+  /** The shown object's effective (inherited) flags. */
   flags: EffectiveEntityFlags | null;
   /** Display name of an entity id (for "inherited from …"). */
   entityName: (id: string) => string;
-  /** How many entities are selected in the hierarchy. */
-  selectionCount: number;
-  onSetFlag: (entityId: string, flag: EntityFlag, value: boolean) => void;
+  onSetFlag: (entityIds: readonly string[], flag: EntityFlag, value: boolean) => void;
   /** The project tag registry. */
   tags: readonly { bit: number; name: string }[];
-  onSetTags: (entityId: string, names: string[]) => void;
+  /** Put a tag on these objects, or take it off; their other tags stay. */
+  onSetTag: (entityIds: readonly string[], name: string, on: boolean) => void;
   /** Custom section bodies by component (e.g. the material mapping, which knows the model's material names). */
   bodies?: Partial<Record<string, ReactNode>>;
   /** Extra widgets after a component's fields (e.g. surface presets). */
   extensions?: Partial<Record<string, ReactNode>>;
+  /** Which of several chosen objects a section with a body of its own edits (else: the ones that carry the component). */
+  scopes?: Partial<Record<string, string>>;
   /** Sections shown even while the component is absent (their body adds it). */
   alwaysShow?: readonly string[];
   /** Extra "+ Add component" actions (a collider from the model's outline). */
@@ -97,13 +112,12 @@ interface Props {
 }
 
 /**
- * The entity's tags. A checkbox is the entity's own tag; a tag
- * a folder above passes down is marked as inherited (it counts either way).
+ * The objects' tags. A checkbox is the objects' own tag; a tag a folder above
+ * the object passes down is marked as inherited (it counts either way).
  */
-function TagControls(props: { entity: ProjectedEntity; flags: EffectiveEntityFlags | null; tags: Props['tags']; onSetTags: Props['onSetTags'] }): JSX.Element {
-  const { entity, flags, tags } = props;
-  const own = entity.tags;
-  const inherited = flags?.inheritedTags ?? 0;
+function TagControls(props: { chosen: readonly ProjectedEntity[]; flags: EffectiveEntityFlags | null; tags: Props['tags']; onSetTag: Props['onSetTag'] }): JSX.Element {
+  const { chosen, flags, tags } = props;
+  const inherited = chosen.length === 1 ? (flags?.inheritedTags ?? 0) : 0;
   return (
     <div className="tl-inspector__section tl-inspector__tags" aria-label="tags">
       <div className="tl-panel__title">Tags</div>
@@ -112,17 +126,14 @@ function TagControls(props: { entity: ProjectedEntity; flags: EffectiveEntityFla
       ) : (
         tags.map((t) => {
           const bit = 1 << t.bit;
-          const mine = (own & bit) !== 0;
+          const tagged = chosen.filter((e) => (e.tags & bit) !== 0);
           return (
             <label key={t.bit} className="tl-flag" data-tag={t.name}>
-              <input
-                type="checkbox"
-                aria-label={`tag ${t.name}`}
-                checked={mine}
-                onChange={(e) => {
-                  const names = tags.filter((x) => (x.bit === t.bit ? e.target.checked : (own & (1 << x.bit)) !== 0)).map((x) => x.name);
-                  props.onSetTags(entity.id, names);
-                }}
+              <ValueCheckbox
+                label={`tag ${t.name}`}
+                checked={tagged.length === chosen.length}
+                differs={tagged.length > 0 && tagged.length < chosen.length}
+                onChange={(on) => props.onSetTag(idsOf(on ? chosen.filter((e) => !tagged.includes(e)) : tagged), t.name, on)}
               />
               <span>{t.name}</span>
               {(inherited & bit) !== 0 && <span className="tl-flag__inherited" data-inherited-tag={t.name}>inherited from a folder</span>}
@@ -146,23 +157,26 @@ const FLAG_ROWS = [
 ] as const;
 
 /**
- * The hierarchy flags. Each checkbox is the entity's own value; an
- * inherited value (from a folder above, or an inactive parent) is shown next
+ * The hierarchy flags. Each checkbox is the objects' own value; a value one
+ * object inherits (from a folder above, or an inactive parent) is shown next
  * to it and wins.
  */
-function FlagControls(props: { entity: ProjectedEntity; flags: EffectiveEntityFlags | null; entityName: (id: string) => string; onSetFlag: Props['onSetFlag'] }): JSX.Element {
-  const { entity, flags } = props;
+function FlagControls(props: { chosen: readonly ProjectedEntity[]; flags: EffectiveEntityFlags | null; entityName: (id: string) => string; onSetFlag: Props['onSetFlag'] }): JSX.Element {
+  const { chosen } = props;
+  const flags = chosen.length === 1 ? props.flags : null;
   return (
     <div className="tl-inspector__section tl-inspector__flags" aria-label="hierarchy flags">
       {FLAG_ROWS.map(({ flag, label, hint }) => {
         // A folder is not in the game, so it has nothing to hide.
-        if (flag === 'visible' && entity.kind === 'folder') return null;
-        const own = entity[flag];
+        const objects = flag === 'visible' ? chosen.filter((e) => e.kind !== 'folder') : chosen;
+        if (objects.length === 0) return null;
+        const set = objects.filter((e) => e[flag]);
+        const own = set.length === objects.length;
         const from = flag === 'visible' ? undefined : flags?.inheritedFrom[flag];
         const effective = flag === 'visible' ? own : (flags?.[flag] ?? own);
         return (
           <label key={flag} className="tl-flag" title={hint}>
-            <input type="checkbox" aria-label={label} checked={own} onChange={(e) => props.onSetFlag(entity.id, flag, e.target.checked)} />
+            <ValueCheckbox label={label} checked={own} differs={!own && set.length > 0} onChange={(on) => props.onSetFlag(idsOf(objects.filter((e) => e[flag] !== on)), flag, on)} />
             <span>{label}</span>
             {from !== undefined && (
               <span className="tl-flag__inherited" data-flag={flag}>
@@ -203,7 +217,11 @@ function CapsuleExtras(props: { stored: boolean; onFit: () => void; onDefault: (
   );
 }
 
-export function Inspector({ entity, editAction, gizmoMode, onGizmoMode, registry, fieldContext, declarations, copyHeader, fieldMarks, propertyError, componentError, onEditProperty, onComponentEdit, onAddComponent, onFitCapsule, capsuleOwner, onRename, onEditTransform, flags, entityName, selectionCount, onSetFlag, tags, onSetTags, bodies, extensions, alwaysShow, addExtras }: Props): JSX.Element {
+export function Inspector(props: Props): JSX.Element {
+  const { chosen, editAction, gizmoMode, onGizmoMode, registry, fieldContext, declarations, copyHeader, fieldMarks, propertyError, componentError, onEditProperty, onComponentEdit, onAddComponent, onFitCapsule } = props;
+  const { capsuleOwner, onRename, onEditTransform, flags, entityName, onSetFlag, tags, onSetTag, bodies, extensions, scopes, alwaysShow, addExtras } = props;
+  const entity = chosen[0] ?? null;
+  const several = chosen.length > 1;
   const isFolder = entity?.kind === 'folder';
   const behavior =
     entity?.behaviorId !== undefined
@@ -220,15 +238,21 @@ export function Inspector({ entity, editAction, gizmoMode, onGizmoMode, registry
   const components = entity?.components ?? {};
   const present = new Set(Object.keys(components));
   const sections = registry === null || entity === null ? [] : registry.components.filter((c) => c.name !== 'folder' && (present.has(c.name) || (alwaysShow ?? []).includes(c.name)));
+  const others = useMemo(() => (several && registry !== null ? otherValues(registry.components, chosen, ALWAYS_SHOWN) : null), [several, registry, chosen]);
+  const addable = useMemo(() => (registry === null || isFolder ? [] : selectionAddEntries(registry, chosen)), [registry, isFolder, chosen]);
+  /** The chosen objects a component's section stands for. */
+  const holders = (component: string): string[] => idsOf(carriers(chosen, component));
+  const scopeOf = (component: string): string | undefined => {
+    const count = several && present.has(component) ? carriers(chosen, component).length : chosen.length;
+    return scopes?.[component] ?? (count < chosen.length ? `on ${count} of ${chosen.length}` : undefined);
+  };
   const edit = (c: ComponentDescriptor, value: Record<string, unknown>) => (path: FieldPath, next: unknown): void => {
     const root = c.value;
-    if (entity === null || root.type !== 'object') return;
+    if (root.type !== 'object') return;
     const fill = { seeds: seedsOf(c), pick: (f: Parameters<typeof firstReference>[0]) => firstReference(f, fieldContext) };
-    const rebase: PatchRebase = (current) => componentPatch(root, current, path, next, fill);
-    const patch = rebase(value);
-    if (patch === null) return;
-    if (c.name === 'transform') onEditTransform(entity.id, patch as { position?: number[]; rotation?: number[]; scale?: number[] }, rebase);
-    else onComponentEdit(entity.id, c.name, patch, rebase);
+    const change: ComponentChange = (current) => (fieldFits(root, current, path, value, ALWAYS_SHOWN[c.name]) ? componentPatch(root, current, path, next, fill) : null);
+    if (c.name === 'transform') onEditTransform(holders(c.name), change);
+    else onComponentEdit(holders(c.name), c.name, change);
   };
   // The inspected object's own model offers its bones (an animator's look-at chain).
   // Its model's parts are offered for a part slot.
@@ -253,13 +277,14 @@ export function Inspector({ entity, editAction, gizmoMode, onGizmoMode, registry
           <CommitField
             className="tl-inspector__name"
             label="name"
-            title="name"
+            title={several ? 'The name of the object shown, the last one chosen (a name is one object\'s own)' : 'name'}
             value={entity.name}
             onCommit={(raw) => {
               if (raw.trim() !== '') onRename(entity.id, raw.trim());
             }}
           />
-          <div className="tl-inspector__kind">{entity.kind}{selectionCount > 1 ? ` · ${selectionCount} selected` : ''}</div>
+          <div className="tl-inspector__kind">{entity.kind}{several ? ` · ${chosen.length} selected` : ''}</div>
+          {several && <p className="tl-inspector__hint">An edit goes to every chosen object it fits. {DIFFERS} marks values that differ.</p>}
           {editAction !== undefined && editAction !== null && (
             <button type="button" className="tl-btn tl-btn--edit-mode" title={`${editAction.label}: a full-screen editor on the Scene view (or double-click the object)`} onClick={editAction.enter}>
               {editAction.label}
@@ -270,23 +295,26 @@ export function Inspector({ entity, editAction, gizmoMode, onGizmoMode, registry
               {editAction.also.label}
             </button>
           )}
-          <FlagControls entity={entity} flags={flags} entityName={entityName} onSetFlag={onSetFlag} />
-          <TagControls entity={entity} flags={flags} tags={tags} onSetTags={onSetTags} />
+          <FlagControls chosen={chosen} flags={flags} entityName={entityName} onSetFlag={onSetFlag} />
+          <TagControls chosen={chosen} flags={flags} tags={tags} onSetTag={onSetTag} />
           {isFolder && <p className="tl-inspector__hint">A folder only organises: it has no transform, and filing objects in it keeps where they are. Active, Locked and Static set here reach everything inside.</p>}
           {copyHeader}
           {registry === null && <p className="tl-inspector__hint">Loading the component descriptions…</p>}
 
           <FieldMarksContext.Provider value={fieldMarks ?? null}>
+          <OtherValuesContext.Provider value={others}>
           {sections.map((c) => {
             const value = (components[c.name] ?? {}) as Record<string, unknown>;
             const op = componentOp(c.name);
+            const scope = scopeOf(c.name);
             const common = {
               desc: c,
               value,
               ctx: selfContext,
               onEdit: edit(c, value),
               ...(op === null ? { readOnly: true } : {}),
-              ...(present.has(c.name) && removable(c.name) ? { onRemove: () => onComponentEdit(entity.id, c.name, null) } : {}),
+              ...(present.has(c.name) && removable(c.name) ? { onRemove: () => onComponentEdit(holders(c.name), c.name, null) } : {}),
+              ...(scope !== undefined ? { scope } : {}),
               ...(editAction?.skips?.[c.name] !== undefined ? { skip: editAction.skips[c.name] } : {}),
             };
             if (c.name === 'behavior') {
@@ -305,7 +333,8 @@ export function Inspector({ entity, editAction, gizmoMode, onGizmoMode, registry
                         ) : (
                           <PropertyControlList
                             controls={behavior.controls}
-                            onCommit={(key, raw) => onEditProperty(entity.id, key, raw)}
+                            differing={differingProperties(behavior.controls, carriers(chosen, 'behavior').slice(1).map((e) => e.behaviorValues ?? {}))}
+                            onCommit={(key, raw) => onEditProperty(holders('behavior'), key, raw)}
                             // Object properties pick from the objects of this scene (the command resolves them there).
                             entityOptions={fieldContext.entities.filter((e) => fieldContext.sceneId === undefined || e.sceneId === undefined || e.sceneId === fieldContext.sceneId).map((e) => ({ id: e.id, label: e.name }))}
                           />
@@ -322,15 +351,15 @@ export function Inspector({ entity, editAction, gizmoMode, onGizmoMode, registry
               );
             }
             if (c.name === 'controller') {
-              const stored = (value as { capsule?: unknown }).capsule !== undefined;
+              const own = carriers(chosen, c.name).some((e) => (e.components['controller'] as { capsule?: unknown }).capsule !== undefined);
               return (
                 <ComponentSection
                   key={c.name}
                   {...common}
                   className="tl-inspector__collision"
-                  data={{ capsule: stored ? 'own' : 'default' }}
-                  expandAbsent={['capsule']}
-                  extension={<CapsuleExtras stored={stored} onFit={() => onFitCapsule?.(entity.id)} onDefault={() => onComponentEdit(entity.id, 'controller', { capsule: null })} />}
+                  data={{ capsule: own ? 'own' : 'default' }}
+                  expandAbsent={ALWAYS_SHOWN['controller']!}
+                  extension={<CapsuleExtras stored={own} onFit={() => onFitCapsule?.(holders('controller'))} onDefault={() => onComponentEdit(holders('controller'), 'controller', (current) => (current['capsule'] !== undefined ? { capsule: null } : null))} />}
                 />
               );
             }
@@ -354,6 +383,7 @@ export function Inspector({ entity, editAction, gizmoMode, onGizmoMode, registry
             const extension = extensions?.[c.name];
             return <ComponentSection key={c.name} {...common} {...(body !== undefined ? { body } : {})} {...(extension !== undefined ? { extension } : {})} />;
           })}
+          </OtherValuesContext.Provider>
           </FieldMarksContext.Provider>
 
           {entity.controller !== true && (capsuleOwner ?? null) !== null && !isFolder && (
@@ -370,7 +400,7 @@ export function Inspector({ entity, editAction, gizmoMode, onGizmoMode, registry
           )}
 
           {registry !== null && !isFolder && (
-            <AddComponent entries={addEntries(registry, present)} components={registry.components} ctx={fieldContext} onAdd={(component, value) => onAddComponent(entity.id, component, value)} {...(addExtras !== undefined ? { extras: addExtras } : {})} />
+            <AddComponent entries={addable} components={registry.components} ctx={fieldContext} onAdd={(entry, value) => onAddComponent(entry.takers, entry.component, value)} {...(addExtras !== undefined ? { extras: addExtras } : {})} />
           )}
 
           <p className="tl-inspector__hint">

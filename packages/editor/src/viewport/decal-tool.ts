@@ -47,6 +47,7 @@ import { BrushCursor, tokenColour } from './brush-cursor';
 import { DecalMarks } from './decal-marks';
 import { ringGeometry, ringLine } from './helper-shapes';
 import { aimAtPointer } from './scene-queries';
+import { boxBetween, ScreenBox } from './screen-box';
 
 /** The preview's object id: never a stored id (a NUL lead, as the generators' own objects have). */
 export const DECAL_PREVIEW_ID = '\u0000decal-tool-preview';
@@ -193,6 +194,8 @@ export class DecalTool {
   private grip: GripDrag | null = null;
   private press: { x: number; y: number } | null = null;
   private select: SelectPress | null = null;
+  /** The rectangle a box selection drags out. */
+  private readonly selectBox = new ScreenBox();
   private hoverId: string | null = null;
   private stroke: { scatter: ScatterStroke; last: THREE.Vector3; batch: RequestBatcher<Record<string, unknown>> } | null = null;
   private readonly ray = new THREE.Raycaster();
@@ -313,7 +316,7 @@ export class DecalTool {
     if (sel !== null) {
       if (!sel.dragging && Math.hypot(e.clientX - sel.x, e.clientY - sel.y) <= this.slopPx) return true;
       sel.dragging = true;
-      if (sel.box) this.marks.setBox(this.host.canvas(), { x: sel.x, y: sel.y }, { x: e.clientX, y: e.clientY });
+      if (sel.box) this.selectBox.draw(this.host.canvas(), boxBetween(sel, { x: e.clientX, y: e.clientY }));
       else this.moveDecal(sel, e.clientX, e.clientY);
       this.host.requestRender();
       return true;
@@ -412,7 +415,7 @@ export class DecalTool {
     const sel = this.select;
     if (sel !== null) {
       this.select = null;
-      this.marks.setBox(this.host.canvas(), null);
+      this.selectBox.clear();
       if (sel.hit !== null && sel.moved !== null) this.host.previewTransform(sel.hit.id, null);
       this.host.requestRender();
       return true;
@@ -455,6 +458,7 @@ export class DecalTool {
     this.unstore?.();
     this.control.dispose();
     this.cursor.dispose();
+    this.selectBox.clear();
     this.marks.dispose();
     this.strokeMarks.removeFromParent();
     this.strokeRing.dispose();
@@ -601,7 +605,7 @@ export class DecalTool {
   /** A press's release in Select: a click picks, a box picks what is in it, a move is stored. */
   private endSelect(sel: SelectPress, clientX: number, clientY: number): void {
     const a = this.arm_!;
-    this.marks.setBox(this.host.canvas(), null);
+    this.selectBox.clear();
     if (sel.hit !== null && sel.dragging) {
       if (sel.moved === null) return;
       const id = sel.hit.id;
@@ -614,12 +618,11 @@ export class DecalTool {
     }
     let picked: string[];
     if (sel.box && sel.dragging) {
-      const [x0, x1] = [Math.min(sel.x, clientX), Math.max(sel.x, clientX)];
-      const [y0, y1] = [Math.min(sel.y, clientY), Math.max(sel.y, clientY)];
+      const box = boxBetween(sel, { x: clientX, y: clientY });
       picked = this.pickable()
         .filter(({ world }) => {
           const c = this.clientAt(new THREE.Vector3().setFromMatrixPosition(world));
-          return c !== null && c.x >= x0 && c.x <= x1 && c.y >= y0 && c.y <= y1;
+          return c !== null && c.x >= box.left && c.x <= box.right && c.y >= box.top && c.y <= box.bottom;
         })
         .map(({ t }) => t.id);
     } else picked = sel.hit === null ? [] : [sel.hit.id];

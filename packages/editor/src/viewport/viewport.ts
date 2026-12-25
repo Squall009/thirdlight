@@ -22,7 +22,7 @@
  * The class is the view's surface and its frame; the areas are parts behind
  * small host interfaces: the look (`viewport-look.ts`), the camera overlays (`camera-overlay.ts`), where
  * things are and picking (`scene-queries.ts`), framing (`view-framing.ts`),
- * the gizmo (`selection-gizmo.ts`) and instance copies
+ * the chosen objects (`chosen-view.ts`), the gizmo (`selection-gizmo.ts`) and instance copies
  * (`copy-selection.ts`), pointer input (`view-pointer.ts`) and the frame's
  * reports (`view-marks.ts`).
  *
@@ -58,10 +58,10 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { ProjectedEntity } from '../session/projection';
 import { effectiveFlagsOf, type EffectiveEntityFlags } from '../session/hierarchy';
 import type { DescriptorRegistry, PlaneLock } from '@thirdlight/project-model';
-import { gizmoPlaneAxis } from '../session/scene-planes';
 import { HelperOverlay } from './helper-overlay';
 import type { WaterLeakMark } from './water-leaks';
 import type { CopyTransform } from '../session/instance-copies';
+import { withoutGone, type BoxContents, type PickHow, type Selection } from '../session/scene-pick';
 import { iconTableOf } from './icons';
 import { planSync, removedIds, helperRelevant } from './sync-plan';
 import { decalSurfaceOf, DECAL_PREVIEW_ID, type DecalArm, type DecalToolCallbacks } from './decal-tool';
@@ -84,19 +84,25 @@ import { SceneQueries } from './scene-queries';
 import { ViewFraming } from './view-framing';
 import { CopySelection } from './copy-selection';
 import { SelectionGizmo, type GizmoMode } from './selection-gizmo';
+import type { DraggedTo } from './group-drag';
+import { ChosenView } from './chosen-view';
+import { SelectTool } from './select-tool';
 import { ViewPointer } from './view-pointer';
 import { ViewMarks } from './view-marks';
 import { ViewGround } from './view-ground';
-import { SelectionOutline } from './selection-outline';
 import { SceneViewLighting } from './lighting-view';
 import { SceneVoxels, type SceneVoxelsSource } from './scene-voxels';
 import type { VoxelsChangedPayload } from '@thirdlight/protocol';
 
 export interface ViewportCallbacks {
-  onPick: (entityId: string | null) => void;
+  /** A click chose an object (null: nothing was under it). */
+  onPick: (entityId: string | null, how: PickHow) => void;
+  /** A box was dragged with Ctrl held over the view's `objects`: what it holds, to choose in place of the selection or (`add`) beside it. */
+  onBox?: (objects: readonly ProjectedEntity[], box: BoxContents, add: boolean) => void;
   onGestureBegin: (entityId: string) => void;
   onGestureFrame: (entityId: string, transform: { position: number[]; rotation: number[]; scale: number[] }) => void;
-  onGestureEnd: (entityId: string, transform: { position: number[]; rotation: number[]; scale: number[] }) => void | Promise<void>;
+  /** The gizmo let go of the object it stands on and (`others`) the chosen ones it moved with it. */
+  onGestureEnd: (entityId: string, transform: { position: number[]; rotation: number[]; scale: number[] }, others: readonly DraggedTo[]) => void | Promise<void>;
   /**
    * A descriptor handle (waypoint, size, outline corner, …) was dragged
    * and dropped, or a corner deleted — the component value to store (one
@@ -168,7 +174,7 @@ export class Viewport {
         return m === null ? null : (new THREE.Vector3().setFromMatrixPosition(m).toArray() as [number, number, number]);
       },
       staticOf: (id) => this.hierarchyFlags.get(id)?.static === true,
-      select: (id) => this.cb.onPick(id),
+      select: (id) => this.cb.onPick(id, 'replace'),
       helpers: (shown) => {
         this.entityOverlays.setGizmos({ icons: shown && this.gizmos.icons, lights: shown && this.gizmos.lights });
         this.requestRender();
@@ -176,7 +182,6 @@ export class Viewport {
     },
   });
   private readonly entityOverlays: EntityOverlays;
-  private selectedId: string | null = null;
   /** An edit mode's isolation: what is drawn and what can be hit while a mode is open. */
   private readonly isolation = new ViewIsolationState({
     subtreeIds: (id) => this.queries.subtreeIds(id),
@@ -192,7 +197,6 @@ export class Viewport {
   });
   /** Effective flags from the last sync (inactive = hidden, locked = not pickable/movable). */
   private hierarchyFlags: ReadonlyMap<string, EffectiveEntityFlags> = new Map();
-  private folderIds = new Set<string>();
   private gizmoMode: GizmoMode = 'translate';
   private readonly ground: ViewGround;
   /** The helper overlay: collider outlines, component areas, the selection's handles. */
@@ -214,7 +218,8 @@ export class Viewport {
   );
   /** The entity object each entity was last synced from (the projection is copy-on-write). */
   private readonly synced = new Map<string, ProjectedEntity>();
-  private readonly outline = new SelectionOutline(this.overlay);
+  /** The chosen objects: their outlines, what the gizmo moves of them, what a box holds. */
+  private readonly chosen: ChosenView;
   /** The project's instance-set chunk size (sets without their own use it). */
   private instanceChunk: number | undefined = undefined;
   /** The last synced entities. */
@@ -251,7 +256,21 @@ export class Viewport {
     // The view's own drawing (grid, gizmo, outlines, handles, brush cursors) is never an occludee.
     markHostDrawing(this.overlay);
     this.entityOverlays = new EntityOverlays({ adapter: () => this.adapter, requestRender: () => this.requestRender() });
-    // Before the adapter: content it reports while it is made reaches the selected copy (none yet).
+    // These two before the adapter: content it reports while it is made asks what is chosen (nothing yet).
+    this.chosen = new ChosenView({
+      adapter: () => this.adapter,
+      root: () => this.root,
+      camera: this.camera,
+      overlay: this.overlay,
+      synced: this.synced,
+      projected: () => this.projected,
+      flags: () => this.hierarchyFlags,
+      isolation: this.isolation,
+      queries: () => this.queries,
+      planes: () => this.helpers.planes,
+      shownIcons: () => this.entityOverlays.shownIcons(),
+      structureBox: (id) => this.voxels.structureBox(id),
+    });
     this.copies = new CopySelection({
       adapter: () => this.adapter,
       root: () => this.root,
@@ -309,7 +328,7 @@ export class Viewport {
       snapping: () => this.snapping(),
       gestureBegin: (id) => this.cb.onGestureBegin(id),
       gestureFrame: (id, t) => this.cb.onGestureFrame(id, t),
-      gestureEnd: (id, t) => void this.cb.onGestureEnd(id, t),
+      gestureEnd: (id, t, others) => void this.cb.onGestureEnd(id, t, others),
       copyTransform: (id, index, t) => this.cb.onCopyTransform?.(id, index, t),
       requestRender: () => this.requestRender(),
     });
@@ -320,10 +339,11 @@ export class Viewport {
       gizmo: () => this.gizmo,
       isolation: this.isolation,
       selectedId: () => this.selectedId,
+      onlySelected: () => (this.chosen.selection.ids.length === 1 ? this.selectedId : null),
       synced: this.synced,
       queries: this.queries,
       copies: this.copies,
-      picked: (id) => this.cb.onPick(id),
+      picked: (id, how) => this.cb.onPick(id, how),
       voxelPick: (x, y, picked) => {
         this.queries.aim(x, y);
         const ray = this.queries.raycaster.ray;
@@ -352,13 +372,19 @@ export class Viewport {
       helpers: this.helpers,
       canvas: () => this.root,
       selectedId: () => this.selectedId,
-      reselect: () => this.setSelected(this.selectedId),
+      reselect: () => this.setSelection(this.chosen.selection),
       gizmoAxis: () => this.gizmo.axis,
       snapping: () => this.snapping(),
       requestRender: () => this.requestRender(),
       handleEdit: (id, component, value) => this.cb.onHandleEdit?.(id, component, value),
       refused: (m) => this.cb.onHandleRefused?.(m),
       map: this.views.map.tool,
+      select: new SelectTool({
+        canvas: () => this.root,
+        free: () => !this.isolation.active && !this.tools.router.anyArmed(this.selectedId),
+        clicked: (e) => this.pointer.click(e),
+        boxed: (box, add) => this.cb.onBox?.(this.projected, this.chosen.contentsOf(box), add),
+      }),
       brush: {
         scene: this.overlay,
         camera: this.camera,
@@ -477,7 +503,7 @@ export class Viewport {
     this.assets.report();
     // An instance buffer arrived — the selected copy's stand-in and box follow it.
     if (this.copies.selection !== null && !this.gizmo.dragging) this.copies.sync();
-    this.outline.dirty = true;
+    this.chosen.outline.dirty = true;
     this.requestRender();
   }
 
@@ -652,7 +678,7 @@ export class Viewport {
    */
   setIsolation(iso: ViewIsolation | null): void {
     if (!this.isolation.set(iso)) return;
-    this.setSelected(this.selectedId);
+    this.setSelection(this.chosen.selection);
   }
 
   /** The entities whose helpers are drawn: the shown ones, only the edited ones in an edit mode. */
@@ -701,8 +727,8 @@ export class Viewport {
     const root = this.root;
     // The world as the adapter will draw it: the gizmo's frame, the selection outline, the copy box follow it.
     adapter.sync?.();
-    if (!this.gizmo.dragging) this.gizmo.placeFrame(this.selectedId);
-    if (this.outline.dirty || this.gizmo.dragging) this.updateSelectionOutline();
+    if (!this.gizmo.dragging) this.gizmo.placeFrame(this.gizmo.targetId);
+    if (this.chosen.outline.dirty || this.gizmo.dragging) this.chosen.drawOutlines();
     // Where the handle grips are on screen (tests drag them); grips keep their screen size.
     this.helpers.scaleGrips();
     root.setAttribute('data-size-handles', JSON.stringify(this.helpers.sizeHandleClientPoints()));
@@ -843,8 +869,8 @@ export class Viewport {
         if (helperRelevant(this.synced.get(id))) helpers = true;
         this.entityOverlays.remove(id);
         this.synced.delete(id);
-        if (this.selectedId === id) this.setSelected(null);
       }
+      if (this.chosen.selection.ids.some((id) => removed.has(id))) this.setSelection(withoutGone(this.chosen.selection, (id) => removed.has(id)));
       if (!structural) {
         structural = true;
         this.deriveFlags(entities);
@@ -868,9 +894,9 @@ export class Viewport {
     if (helpers || structural || selectionTouched) this.helpers.sync(shown);
     else this.helpers.setEntities(shown);
     this.stampGizmoCounts();
-    this.outline.dirty = true;
+    this.chosen.outline.dirty = true;
     // A selection that became locked or a folder loses its gizmo.
-    if (this.selectedId !== null && !this.gizmo.dragging && (selectionTouched || structural)) this.setSelected(this.selectedId);
+    if (this.selectedId !== null && !this.gizmo.dragging && (selectionTouched || structural)) this.setSelection(this.chosen.selection);
     const ms = Math.round((performance.now() - t0) * 100) / 100;
     this.root.setAttribute('data-sync', JSON.stringify({ entities: entities.length, processed: changed.length, removed: removed.size, full, ms }));
     this.requestRender();
@@ -879,7 +905,6 @@ export class Viewport {
   /** The hierarchy flags, the folders and the hidden (inactive) objects. */
   private deriveFlags(entities: readonly ProjectedEntity[]): void {
     this.hierarchyFlags = effectiveFlagsOf(entities);
-    this.folderIds = new Set(entities.filter((e) => e.kind === 'folder').map((e) => e.id));
     const hidden = new Set<string>();
     const statics = new Set<string>();
     for (const [id, f] of this.hierarchyFlags) {
@@ -913,34 +938,37 @@ export class Viewport {
     this.root.setAttribute('data-grid', String(this.gizmos.grid));
   }
 
-  /** Set the selected entity (drives the gizmo, the selection outline and the selection's helper handles). */
-  setSelected(id: string | null, mode: GizmoMode = this.gizmoMode): void {
+  /** The chosen object the handles, the previews and the Inspector are on (null: nothing is chosen). */
+  private get selectedId(): string | null {
+    return this.chosen.selection.primary;
+  }
+
+  /** Set the chosen objects (drives the gizmo, their outlines and icons, and the primary's helper handles). */
+  setSelection(next: Selection, mode: GizmoMode = this.gizmoMode): void {
+    const id = next.primary;
     if (this.selectedId !== id) this.copies.clear();
-    this.selectedId = id;
+    this.chosen.selection = next;
     this.gizmoMode = mode;
-    this.entityOverlays.setSelected(id);
-    this.outline.dirty = true;
+    this.entityOverlays.setSelected(new Set(next.ids));
+    this.chosen.outline.dirty = true;
     // A virtual camera's preview (where its rig puts it) shows while it is selected.
     this.cameras.showSelected();
     // A selected copy of an instance set takes the gizmo.
     this.copies.sync();
-    // No gizmo on a folder (no transform) or a locked entity.
-    const movable = id !== null && !this.folderIds.has(id) && this.hierarchyFlags.get(id)?.locked !== true && this.synced.has(id);
-    const take = this.tools.router.anyArmed(id) || this.isolation.active ? null : { copy: this.copies.selection !== null && this.copies.placed, entity: movable };
-    // A body on a plane (its own, or its scene's default) is moved in the plane and turned about its normal only.
-    this.gizmo.aim(id, take, mode, gizmoPlaneAxis(id === null ? undefined : this.synced.get(id), this.helpers.planes));
+    this.aimGizmo();
     this.helpers.setSelected(id);
     this.views.seeThrough.apply(this.adapter, id, this.projected);
     this.stampGizmoCounts();
     this.requestRender();
   }
 
-  /** An outline around the selection's drawn bounds (what the adapter draws for it: a box, a model, an instance set). */
-  private updateSelectionOutline(): void {
+  /** The gizmo on what it moves: the selected copy of an instance set, or the chosen objects (none while a tool or an edit mode has the view). */
+  private aimGizmo(): void {
     const id = this.selectedId;
-    // A structure object draws nothing itself: its box is its grid's cells where they stand.
-    const box = id === null || this.hierarchyFlags.get(id)?.active === false || this.isolation.active ? null : (this.voxels.structureBox(id) ?? this.queries.boundsOf([id], () => true));
-    this.outline.update(this.root, id, box);
+    if (this.tools.router.anyArmed(id) || this.isolation.active) return this.gizmo.aim([], false, this.gizmoMode);
+    if (id !== null && this.copies.selection !== null && this.copies.placed) return this.gizmo.aim([id], true, this.gizmoMode);
+    const { ids, lock } = this.chosen.moved(this.gizmoMode);
+    this.gizmo.aim(ids, false, this.gizmoMode, lock);
   }
 
   /** The entity under a pointer position (client coords), or null. */
@@ -960,7 +988,7 @@ export class Viewport {
   /** Each scene's default plane: the colliders' outlines and the gizmo's plane lock follow them. */
   setScenePlanes(planes: ReadonlyMap<string, PlaneLock>): void {
     this.helpers.setScenePlanes(planes);
-    this.setSelected(this.selectedId);
+    this.setSelection(this.chosen.selection);
   }
 
   /** The project's lens (its camera settings): a virtual camera without its own uses it. */
@@ -991,7 +1019,7 @@ export class Viewport {
   /** Select one copy of the selected instance set (null: the whole set). */
   setSelectedCopy(index: number | null): void {
     this.copies.select(index);
-    this.setSelected(this.selectedId);
+    this.setSelection(this.chosen.selection);
   }
 
   getSelectedCopy(): { entityId: string; index: number } | null {
@@ -1036,7 +1064,7 @@ export class Viewport {
     this.views.effects.release();
     this.views.dispose();
     this.copies.dispose();
-    this.outline.dispose();
+    this.chosen.outline.dispose();
     this.ground.dispose();
     this.entityOverlays.dispose();
     this.helpers.dispose();

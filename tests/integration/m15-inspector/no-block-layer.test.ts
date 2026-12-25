@@ -37,7 +37,7 @@ function input(): EditorMenuInput {
       entities: [],
       selected: null,
       selectedId: null,
-      selectedComponents: new Set<string>(),
+      chosen: [],
       ui: { canUndo: false, canRedo: false },
       snapping: true,
       snapSettings: { translateM: 1, rotateDeg: 15, scale: 0.1 },

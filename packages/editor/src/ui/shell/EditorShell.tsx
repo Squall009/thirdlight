@@ -12,8 +12,10 @@
 import type { JSX } from 'react';
 import type { SessionClient } from '../../session/client';
 import { ASSET_DRAG_TYPE, PREFAB_DRAG_TYPE, SPRITE_SHEET_DRAG_TYPE, parseAssetDrag } from '../../session/placement';
+import { withEntry } from '../../session/edit-selection';
 import { startsCopy } from '../../session/prefab-copy';
 import { publishFileAsset } from '../../session/publish-file';
+import { drawnShape } from '../../session/selection-fields';
 import { MenuBar } from '../MenuBar';
 import { Hierarchy, type SceneAction } from '../Hierarchy';
 import { Toolbar } from '../Toolbar';
@@ -98,8 +100,8 @@ function renderSceneStage(m: EditorModel): JSX.Element {
           const materialId = ev.dataTransfer.getData(MATERIAL_DRAG_TYPE);
           const id = viewportRef.current?.pickAt(ev.clientX, ev.clientY) ?? null;
           const target = id !== null ? clientRef.current?.projection.getEntity(id) : undefined;
-          if (target !== undefined && (target.kind === 'model' || target.kind === 'box' || target.instances !== undefined)) {
-            void entityEditing.setEntityMaterials(target.id, { ...(target.materials ?? {}), '*': materialId });
+          if (target !== undefined && drawnShape(target) !== null) {
+            void entityEditing.editMaterials('materials', [target.id], (own) => withEntry(own, ['*'], materialId));
             setSelectedId(target.id);
           } else setNotice('Drop a material on a model or a box.');
           return;
@@ -192,10 +194,8 @@ function renderSceneStage(m: EditorModel): JSX.Element {
 
 /** The editor's shell for a project (`projectId`: the page's project). */
 export function renderEditorShell(m: EditorModel, projectId: string): JSX.Element {
-  const { animatorTools, assetActions, assetSummary, assets, bake, bottomTab, centerTab, cfg, clientRef, closeSettings, closedScenes, content, cue, dialogs, docCmds, docState, dropAsset, editMode, effectPreview, entities, entityEditing, fieldContext, fileCheck, filePicker, gizmoMode, gizmos, groupUsage, hierarchyFlags, iconTable, inspect, inspectedItem, instanceBrush, instanceChunks, items, layerUsage, lightingMode, loadTextureRef, modelFilesRef, modes, move, notice, noticeTone, occlusionView, openDocument, play, playMode, playSession, playStarting, playing, prefab, previewTextureRef, problems, projectSearch, projectSettings, registry, rename, reportFailure, resync, saveSchema, sceneAction, sceneEditing, sceneHeaders, sceneRenderer, sceneView, scripting, seeThroughPreview, selectedCopy, selectedEntity, selectedId, selection, sessionClient, setBottomTab, setCenterTab, setEffectPreview, setFilePicker, setGizmoMode, setGizmos, setLightingMode, setNotice, setOcclusionView, setProjectSearch, setSeeThroughPreview, setSelectedCopy, setSelectedId, setSelection, setSnapSettingsState, setSnapping, setWindPreview, settings, settingsWindow, showToolWindow, sizes, snapSettings, snapping, splitter, stop, structureKey, tagUsage, tileThumbnails, toolWindows, ui, uiPreviewAssets, viewFailures, viewportRef, windPreview, windowOpen, workareaRef, workspace, workspaceDispatch } = m;
+  const { animatorTools, assetActions, assetSummary, assets, bake, bottomTab, centerTab, cfg, chosen, clientRef, closeSettings, closedScenes, content, cue, dialogs, docCmds, docState, dropAsset, editMode, effectPreview, entities, entityEditing, fieldContext, fileCheck, filePicker, gizmoMode, gizmos, groupUsage, hierarchyFlags, iconTable, inspect, inspectedItem, instanceBrush, instanceChunks, items, layerUsage, lightingMode, loadTextureRef, modelFilesRef, modes, move, notice, noticeTone, occlusionView, openDocument, play, playMode, playSession, playStarting, playing, prefab, previewTextureRef, problems, projectSearch, projectSettings, registry, rename, reportFailure, resync, saveSchema, sceneAction, sceneEditing, sceneHeaders, sceneRenderer, sceneView, scripting, seeThroughPreview, selectedCopy, selectedEntity, selectedId, selection, sessionClient, setBottomTab, setCenterTab, setEffectPreview, setFilePicker, setGizmoMode, setGizmos, setLightingMode, setNotice, setOcclusionView, setProjectSearch, setSeeThroughPreview, setSelectedCopy, setSelectedId, setSelection, setSnapSettingsState, setSnapping, setWindPreview, settings, settingsWindow, showToolWindow, sizes, snapSettings, snapping, splitter, stop, structureKey, tagUsage, tileThumbnails, toolWindows, ui, uiPreviewAssets, viewFailures, viewportRef, windPreview, windowOpen, workareaRef, workspace, workspaceDispatch } = m;
   const selected = selectedEntity;
-  /** The components the selection carries (the Component menu's add/remove state). */
-  const selectedComponents = new Set<string>(selected === null ? [] : Object.keys(selected.components));
   /** The selection's edit mode (the Inspector's Edit button). */
   const selectedEditMode = editModeFor(selected);
   const selectedVia = editModeVia(selected, entities);
@@ -232,7 +232,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
     entities,
     selected,
     selectedId,
-    selectedComponents,
+    chosen,
     ui,
     snapping,
     setSnapping,
@@ -291,7 +291,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
       play={playSession}
       entities={entities}
       selected={selected}
-      selection={selection}
+      chosen={chosen}
       hierarchyFlags={hierarchyFlags}
       fieldContext={fieldContext}
       gizmoMode={gizmoMode}
@@ -336,8 +336,9 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
     prefab: {
       stage: m.prefabStage.stage,
       prefabName: (id) => m.prefabSummaries.find((p) => p.prefabId === id)?.displayName ?? id,
-      selectedId: selection.primary,
-      select: (id) => setSelection({ ids: id === null ? [] : [id], primary: id }),
+      selection,
+      select: setSelection,
+      remove: () => void m.sceneEditing.del(),
       inspector: () => inspector('edit'),
     },
   };

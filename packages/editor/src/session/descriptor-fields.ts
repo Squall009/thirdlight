@@ -34,6 +34,7 @@ import type {
   DescriptorRegistry,
   FieldCondition,
   FieldDescriptor,
+  MapFieldDescriptor,
   ObjectFieldDescriptor,
 } from '@thirdlight/project-model';
 import { isPlainObject } from '@thirdlight/shared';
@@ -375,6 +376,50 @@ export function fieldAt(root: FieldDescriptor, value: unknown, path: FieldPath):
     } else return null;
   }
   return f;
+}
+
+/** The sibling that says which keys a map takes (an animator's starting values: its controller's parameters), if one does. */
+function keySourceOf(f: MapFieldDescriptor): string | null {
+  if (f.keyRef === 'animatorParameter') return 'controller';
+  return f.value.type === 'json' && f.value.typedBy === 'effectParameter' ? 'effectId' : null;
+}
+
+/**
+ * Whether an edit at `path`, made on the component `shown`, fits another one:
+ * the same variant of every field on the way applies to both (a light's
+ * intensity in candela is not a directional light's factor), a list has the
+ * item, an optional part is there (`alwaysShown`: top-level parts shown with
+ * their defaults while absent), and a map whose keys a sibling names has the
+ * same sibling (two effects have different parameters).
+ */
+export function fieldFits(root: FieldDescriptor, other: unknown, path: FieldPath, shown: unknown, alwaysShown: readonly string[] = []): boolean {
+  let f: FieldDescriptor = root;
+  let at: { value: unknown; level?: Level }[] = [{ value: other }, { value: shown }];
+  for (const [i, p] of path.entries()) {
+    const [theirs, ours] = at.map((x) => x.value);
+    if (f.type === 'object') {
+      const desc: ObjectFieldDescriptor = f;
+      const levels = at.map((x): Level => ({ desc, value: isPlainObject(x.value) ? x.value : {}, ...(x.level !== undefined ? { parent: x.level } : {}) }));
+      const [next, same] = levels.map((l) => desc.fields.find((x) => x.key === p && applies(x, l)));
+      if (next === undefined || next !== same) return false;
+      const inner = levels[0]!.value[String(p)];
+      if (inner === undefined && next.type === 'object' && next.required !== true && i < path.length - 1 && !(i === 0 && alwaysShown.includes(next.key))) return false;
+      if (next.type === 'map') {
+        const source = keySourceOf(next);
+        if (source !== null && getAt(theirs, [source]) !== getAt(ours, [source])) return false;
+      }
+      f = next;
+      at = levels.map((level) => ({ value: level.value[String(p)], level }));
+      continue;
+    }
+    if (f.type === 'list') {
+      if (!Array.isArray(theirs) || Number(p) >= theirs.length) return false;
+      f = f.item;
+    } else if (f.type === 'map') f = f.value;
+    else return false;
+    at = at.map((x) => ({ value: getAt(x.value, [p]), ...(x.level !== undefined ? { level: x.level } : {}) }));
+  }
+  return true;
 }
 
 export function getAt(value: unknown, path: FieldPath): unknown {

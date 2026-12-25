@@ -100,4 +100,15 @@ export interface UpdateEntityArgs {
   keepLoaded?: boolean;
   /** The entity's own tags, by name (replaces the whole set; [] clears). */
   tags?: string[];
+  /** Tags put on the ones each object has, by name (not with `tags`). */
+  addTags?: string[];
+  /** Tags taken off the ones each object has, by name (not with `tags`). */
+  removeTags?: string[];
+  /**
+   * More objects that take the same flags and tags, in the same transaction:
+   * one revision, one undo — an edit of a multi-selection. Distinct, without
+   * `entityId`; not with `name` (one object's own) or `parentId`
+   * (`moveEntities` files several).
+   */
+  entityIds?: string[];
 }

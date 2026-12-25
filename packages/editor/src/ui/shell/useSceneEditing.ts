@@ -9,17 +9,21 @@ import { draggedRoots, subtreeOrder } from '../../session/hierarchy';
 import { deleteEntitiesArgs } from '../../session/delete-entities';
 import { pasteValuesOf, type SelectionRead } from '../../session/copy-values';
 import { presetValue } from '../../session/descriptor-fields';
+import { byScene, componentEdits, editArgs, editScenes, sameArgs, takenTransform, type ComponentChange, type ObjectOf } from '../../session/edit-selection';
+import type { SessionClient } from '../../session/client';
+import type { ProjectedEntity } from '../../session/projection';
 import { withCopy, withoutCopy, type CopyTransform } from '../../session/instance-copies';
 import type { DescriptorRegistry, InstanceStroke, LightComponent } from '@thirdlight/project-model';
 import { NAME_MAX } from '@thirdlight/project-model/limits';
 import { restingAnimation } from '../../session/sprite-sheet-edit';
 import type { SceneAction } from '../Hierarchy';
-import type { EntityFlag, PatchRebase } from '../Inspector';
+import type { EntityFlag } from '../Inspector';
 import { waitFor } from '../wait-for';
 import type { ClientRef, ModelsRef, ReportFailure, SetNotice, ViewportRef } from './commands';
 
 export interface SceneEditingDeps {
   clientRef: ClientRef;
+  objectOf: ObjectOf;
   viewportRef: ViewportRef;
   modelFilesRef: ModelsRef;
   selectedIdRef: MutableRefObject<string | null>;
@@ -37,7 +41,7 @@ export interface SceneEditingDeps {
 }
 
 export function useSceneEditing(deps: SceneEditingDeps) {
-  const { clientRef, viewportRef, modelFilesRef, selectedIdRef, selectionRef, setSelectedId, selectLater, setSelectedCopy, setNotice, reportFailure, registry, refreshEntities, createParent } = deps;
+  const { clientRef, objectOf, viewportRef, modelFilesRef, selectedIdRef, selectionRef, setSelectedId, selectLater, setSelectedCopy, setNotice, reportFailure, registry, refreshEntities, createParent } = deps;
   // ---- toolbar actions (all delegated to the backend) ---------------------
   const newBox = useCallback(async () => {
     const c = clientRef.current;
@@ -63,16 +67,25 @@ export function useSceneEditing(deps: SceneEditingDeps) {
       await editCopiesRef.current.remove(copy.entityId, copy.index);
       return;
     }
-    // Every selected subtree in one deleteEntity (one undo step; a child of a
-    // selected entity goes with it).
-    const ids = draggedRoots(c.projection.listEntities(), selectionRef.current.length > 0 ? selectionRef.current : [selectedIdRef.current]);
-    // A refused command keeps the selection: what was deleted leaves it as the objects go, what was not stays selected.
-    for (const args of deleteEntitiesArgs(ids)) {
-      const res = await c.command('deleteEntity', args, c.projection.revision);
-      if (!res.ok) return;
-    }
-    setSelectedId(null);
-  }, [clientRef, selectedIdRef, selectionRef, setSelectedId, viewportRef]);
+    // Every selected subtree in one deleteEntity for each scene (one undo step; a
+    // child of a selected entity goes with it).
+    const ids = selectionRef.current.length > 0 ? selectionRef.current : [selectedIdRef.current];
+    const above = new Map<string, ProjectedEntity>();
+    for (const id of ids) for (let e = objectOf(id); e !== undefined && !above.has(e.id); e = e.parentId !== null ? objectOf(e.parentId) : undefined) above.set(e.id, e);
+    const scenes = byScene(draggedRoots([...above.values()], ids).flatMap((id) => above.get(id) ?? []));
+    const removed = await c.grouped(async (scope) => {
+      // A refused command keeps the selection: what was deleted leaves it as the objects go, what was not stays selected.
+      for (const args of scenes.flatMap((objects) => deleteEntitiesArgs(objects.map((e) => e.id)))) {
+        const res = await scope.command('deleteEntity', args, scope.projection.revision);
+        if (!res.ok) {
+          reportFailure('Delete', res);
+          return false;
+        }
+      }
+      return true;
+    });
+    if (removed) setSelectedId(null);
+  }, [clientRef, objectOf, reportFailure, selectedIdRef, selectionRef, setSelectedId, viewportRef]);
   const rename = useCallback(async (entityId: string, name: string) => {
     const c = clientRef.current;
     if (!c) return;
@@ -293,18 +306,23 @@ export function useSceneEditing(deps: SceneEditingDeps) {
       }
     }
   }, [clientRef, reportFailure, setNotice]);
-  /** Set an entity's own tags, by name. */
-  const setEntityTags = useCallback(async (entityId: string, names: string[]) => {
+  /** One edit of these objects as one undo step, a command for each scene they are in (`argsFor`: null for nothing to change). */
+  const editObjects = useCallback(async (what: string, op: string, entityIds: readonly string[], argsFor: (objects: ProjectedEntity[]) => Record<string, unknown> | null): Promise<boolean> => {
     const c = clientRef.current;
-    if (!c) return;
-    reportFailure('Set tags', await c.command('updateEntity', { entityId, tags: names }, c.projection.revision));
-  }, [clientRef, reportFailure]);
-  /** Set one hierarchy flag (active / locked / static) on an entity. */
-  const setFlag = useCallback(async (entityId: string, flag: EntityFlag, value: boolean) => {
-    const c = clientRef.current;
-    if (!c) return;
-    reportFailure(`Set ${flag}`, await c.command('updateEntity', { entityId, [flag]: value }, c.projection.revision));
-  }, [clientRef, reportFailure]);
+    if (!c) return false;
+    return editScenes<SessionClient>(c, objectOf, entityIds, argsFor, async (scope, args) => {
+      const res = await scope.command(op, args, scope.projection.revision);
+      reportFailure(what, res);
+      return res.ok;
+    });
+  }, [clientRef, objectOf, reportFailure]);
+  /** Put a tag on these objects, or take it off; their other tags stay. */
+  const setTag = useCallback(
+    (entityIds: readonly string[], name: string, on: boolean) => editObjects('Set tags', 'updateEntity', entityIds, (objects) => sameArgs(objects, { [on ? 'addTags' : 'removeTags']: [name] })),
+    [editObjects],
+  );
+  /** Set one hierarchy flag (active / locked / static) on these objects. */
+  const setFlag = useCallback((entityIds: readonly string[], flag: EntityFlag, value: boolean) => editObjects(`Set ${flag}`, 'updateEntity', entityIds, (objects) => sameArgs(objects, { [flag]: value })), [editObjects]);
   /** GameObject → Folder: inside the selected folder, else at the root. */
   const createFolder = useCallback(async () => {
     const c = clientRef.current;
@@ -316,22 +334,17 @@ export function useSceneEditing(deps: SceneEditingDeps) {
     if (res.ok && res.createdId !== undefined) select(res.createdId);
     else reportFailure('Create folder', res);
   }, [clientRef, reportFailure, selectedIdRef, selectLater]);
-  // With `rebase` the patch is made when the command is sent, from the transform the editor's earlier edits left.
-  const editTransform = useCallback(async (entityId: string, patch: { position?: number[]; rotation?: number[]; scale?: number[] }, rebase?: PatchRebase) => {
-    const c = clientRef.current;
-    if (!c) return;
-    const args =
-      rebase === undefined
-        ? { entityId, transform: patch }
-        : () => {
-            const e = c.projection.getEntity(entityId);
-            const fresh = e === undefined ? null : rebase({ position: e.position, rotation: e.rotation, scale: e.scale });
-            return { entityId, transform: fresh ?? patch };
-          };
-    const res = await c.command('setTransform', args, c.projection.revision);
-    if (!res.ok) refreshEntities();
-    reportFailure('Transform edit', res);
-  }, [clientRef, refreshEntities, reportFailure]);
+  /**
+   * A typed transform value of these objects; each patch is made when the command is sent, from the transform the
+   * editor's earlier edits left. Of several, the ones that may not turn or scale so are left out (one alone is told why).
+   */
+  const editTransform = useCallback(async (entityIds: readonly string[], change: ComponentChange) => {
+    const taken: ComponentChange = (current, object) => {
+      const patch = change(current, object);
+      return patch === null || entityIds.length < 2 ? patch : takenTransform(patch, object);
+    };
+    if (!(await editObjects('Transform edit', 'setTransform', entityIds, (objects) => editArgs(componentEdits(objects, 'transform', taken), 'transform', 'transforms')))) refreshEntities();
+  }, [editObjects, refreshEntities]);
   const undo = useCallback(async () => {
     const c = clientRef.current;
     if (!c) return;
@@ -345,7 +358,7 @@ export function useSceneEditing(deps: SceneEditingDeps) {
 
   return {
     newBox, del, rename, createEntityAt, createSprite, createEmpty, createLight, duplicate, clipboardRef, copySelection, paste, editRef, editCopiesRef,
-    move, sceneAction, setEntityTags, setFlag, createFolder, editTransform, undo, redo,
+    move, sceneAction, setTag, setFlag, createFolder, editTransform, undo, redo,
   };
 }
 

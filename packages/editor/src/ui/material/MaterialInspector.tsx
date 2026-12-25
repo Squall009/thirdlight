@@ -35,6 +35,7 @@ import { defaultTrimSheet } from '@thirdlight/project-model/trim-sheet';
 import { TrimSheetTable, type TrimCheck } from './TrimSheetTable';
 import { DecalCellPicker } from './DecalCellPicker';
 import { OpenItemButton } from '../catalog/item-opener';
+import { DIFFERS_LABEL } from '../other-values';
 import { MaterialVoxelSection } from './MaterialVoxelSection';
 
 /** The DataTransfer type a dragged material carries (dropped onto an object in the Scene view). */
@@ -462,23 +463,20 @@ export function MaterialMappingEditor(props: {
   sourceNames: readonly string[];
   mapping: Readonly<Record<string, string>> | null;
   materials: readonly MaterialDef[];
-  onChange: (mapping: Record<string, string> | null) => void;
+  /** One slot takes a material ('*': all of them), or its own again (undefined). */
+  onChange: (slot: string, materialId: string | undefined) => void;
+  /** Whether the chosen objects this mapping edits have different materials in a slot. */
+  differs?: (slot: string) => boolean;
   /**
    * The object's overrides of its graph materials' public
    * parameters (the `materialParams` component) — shown for the graph
    * materials the mapping (or `inherited`, the model asset's default
    * mapping) uses; absent = no override section (e.g. an asset's defaults).
    */
-  overrides?: { value: Readonly<Record<string, Readonly<Record<string, MaterialParameterValue>>>> | null; inherited: Readonly<Record<string, string>> | null; onChange: (next: Record<string, Record<string, MaterialParameterValue>> | null) => void };
+  overrides?: OverridesProps;
 }): JSX.Element {
   const rows = ['*', ...props.sourceNames];
   const current = props.mapping ?? {};
-  const set = (slot: string, materialId: string): void => {
-    const next: Record<string, string> = { ...current };
-    if (materialId === '') delete next[slot];
-    else next[slot] = materialId;
-    props.onChange(Object.keys(next).length > 0 ? next : null);
-  };
   return (
     <div className="tl-inspector__section" aria-label={props.label}>
       <div className="tl-panel__title">{props.label}</div>
@@ -486,7 +484,12 @@ export function MaterialMappingEditor(props: {
       {rows.map((slot) => (
         <label key={slot} className="tl-field">
           <span className="tl-field__label">{slot === '*' ? 'all materials' : slot}</span>
-          <select className="tl-input" aria-label={`material for ${slot === '*' ? 'all' : slot}`} value={current[slot] ?? ''} onChange={(e) => set(slot, e.target.value)}>
+          <select className="tl-input" aria-label={`material for ${slot === '*' ? 'all' : slot}`} value={props.differs?.(slot) === true ? DIFFERS_LABEL : (current[slot] ?? '')} onChange={(e) => props.onChange(slot, e.target.value === '' ? undefined : e.target.value)}>
+            {props.differs?.(slot) === true && (
+              <option value={DIFFERS_LABEL} disabled>
+                {DIFFERS_LABEL}
+              </option>
+            )}
             <option value="">{slot === '*' ? '— the file’s own —' : '— as above —'}</option>
             {props.materials.map((m) => (
               <option key={m.materialId} value={m.materialId}>
@@ -502,8 +505,18 @@ export function MaterialMappingEditor(props: {
   );
 }
 
+interface OverridesProps {
+  /** The object's own values, by material and parameter. */
+  value: Readonly<Record<string, Readonly<Record<string, MaterialParameterValue>>>> | null;
+  inherited: Readonly<Record<string, string>> | null;
+  /** One parameter of a material takes a value, or the material's own again (undefined). */
+  onChange: (materialId: string, key: string, value: MaterialParameterValue | undefined) => void;
+  /** Whether the chosen objects these overrides edit have different values of a parameter. */
+  differs?: (materialId: string, key: string) => boolean;
+}
+
 /** Per-object values for the public parameters of the graph materials an object uses. */
-function ParameterOverrides(p: { mapping: Readonly<Record<string, string>>; materials: readonly MaterialDef[]; value: Readonly<Record<string, Readonly<Record<string, MaterialParameterValue>>>> | null; inherited: Readonly<Record<string, string>> | null; onChange: (next: Record<string, Record<string, MaterialParameterValue>> | null) => void }): JSX.Element | null {
+function ParameterOverrides(p: OverridesProps & { mapping: Readonly<Record<string, string>>; materials: readonly MaterialDef[] }): JSX.Element | null {
   const used = [...new Set([...Object.values(p.inherited ?? {}), ...Object.values(p.mapping)])];
   // A data parameter's cells are written by scripts at run time, never overridden per object here.
   const overridable = (x: { visibility?: string; type: string }): boolean => x.visibility !== 'private' && x.type !== 'data';
@@ -511,15 +524,6 @@ function ParameterOverrides(p: { mapping: Readonly<Record<string, string>>; mate
   const resolved = resolvedMaterials(p.materials);
   const graphs = used.map((id) => resolved.find((m) => m.materialId === id)).filter((m): m is MaterialDef => m !== undefined && m.graph !== undefined && (m.parameters ?? []).some(overridable));
   if (graphs.length === 0) return null;
-  const set = (materialId: string, key: string, v: MaterialParameterValue | undefined): void => {
-    const next: Record<string, Record<string, MaterialParameterValue>> = Object.fromEntries(Object.entries(p.value ?? {}).map(([k, o]) => [k, { ...o }]));
-    const own = next[materialId] ?? {};
-    if (v === undefined) delete own[key];
-    else own[key] = v;
-    if (Object.keys(own).length > 0) next[materialId] = own;
-    else delete next[materialId];
-    p.onChange(Object.keys(next).length > 0 ? next : null);
-  };
   return (
     <div className="tl-material-overrides" aria-label="material parameter overrides">
       {graphs.map((m) => (
@@ -529,11 +533,17 @@ function ParameterOverrides(p: { mapping: Readonly<Record<string, string>>; mate
             .filter(overridable)
             .map((x) => {
               const over = p.value?.[m.materialId]?.[x.key];
+              const differs = p.differs?.(m.materialId, x.key) === true;
               return (
                 <div key={x.key} className={over !== undefined ? 'tl-param is-set' : 'tl-param'} data-param={x.key}>
                   <span className="tl-field__label" title={x.tooltip}>{x.label ?? x.key}</span>
-                  <ParameterValue key={JSON.stringify(over ?? x.default)} param={{ ...x, default: over ?? x.default }} label={`${m.name} ${x.key}`} onCommit={(v) => set(m.materialId, x.key, v as MaterialParameterValue)} />
-                  <button className="tl-btn tl-btn--small tl-param__reset" disabled={over === undefined} aria-label={`reset ${m.name} ${x.key}`} title="Use the material's value" onClick={() => set(m.materialId, x.key, undefined)}>
+                  <ParameterValue key={JSON.stringify(over ?? x.default)} param={{ ...x, default: over ?? x.default }} label={`${m.name} ${x.key}`} onCommit={(v) => p.onChange(m.materialId, x.key, v as MaterialParameterValue)} />
+                  {differs && (
+                    <button className="tl-btn tl-btn--small" aria-label={`use for all ${m.name} ${x.key}`} title="The chosen objects have different values: give every one the value shown" onClick={() => p.onChange(m.materialId, x.key, over ?? (x.default as MaterialParameterValue))}>
+                      differs: use for all
+                    </button>
+                  )}
+                  <button className="tl-btn tl-btn--small tl-param__reset" disabled={over === undefined && !differs} aria-label={`reset ${m.name} ${x.key}`} title="Use the material's value" onClick={() => p.onChange(m.materialId, x.key, undefined)}>
                     ↺
                   </button>
                 </div>
