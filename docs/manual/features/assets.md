@@ -381,9 +381,9 @@ import). From then on they are the asset's settings like any other, and a
 re-import of a changed file leaves them as they are. A setting that is not
 valid is left out and reported (`folderImport.settingsIgnored`,
 `textureExtraction.settingsIgnored`); the file still comes in. The foliage
-material is its own undo step, before the import's; a graph material, its
-instance and their binding are steps after it, so the project's revision then
-is past the one the import answers.
+material is its own undo step, before the import's. A graph material, its
+instance and their binding are commands after it, so the project's revision
+then is past the one the import answers; one undo takes them back with it.
 
 ## Packed textures and texture arrays
 

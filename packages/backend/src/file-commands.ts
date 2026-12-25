@@ -14,7 +14,8 @@
  *
  * The materials new models' own files ask for (`GlbImportSettings`) are
  * commands of their own: the shared foliage ones ahead of the import that
- * names them, the graph ones after it, because they name its textures.
+ * names them, the graph ones after it, because they name its textures (one
+ * undo takes those back with it).
  */
 import type { CommandError, MutationResult, WorkspaceService } from '@thirdlight/workspace';
 
@@ -22,7 +23,7 @@ import type { AssetFileCheck } from './asset-files';
 import { recordedFile } from './asset-update';
 import type { FolderImport } from './folder-import';
 import { bindGraphMaterials } from './glb-graph-materials';
-import { commandsBeside, makeFoliageMaterials } from './glb-import-settings';
+import { commandsAfter, commandsBeside, makeFoliageMaterials } from './glb-import-settings';
 
 export interface FileCommandDeps {
   readonly service: WorkspaceService;
@@ -55,15 +56,16 @@ export function createFileCommands({ service, folderImport, assetFiles }: FileCo
     const refuse = (r: { code: string; message: string; path?: string }): MutationResult => ({ ok: false, error: { code: r.code, cls: 'validation', message: r.message, ...(r.path !== undefined ? { path: r.path } : {}) } as CommandError });
     if (!prep.ok) return { result: refuse(prep), report: {} };
     const { report, asks = [] } = prep;
-    const beside = commandsBeside(service, env, applied);
-    const refused = makeFoliageMaterials(service, projectId, asks.map((a) => a.settings), beside);
+    const refused = makeFoliageMaterials(service, projectId, asks.map((a) => a.settings), commandsBeside(service, env, applied));
     if (refused !== null) return { result: refuse(refused), report: { folderImport: report } };
     const result = runNow(env, applied);
     if (result.ok && result.duplicated === false) {
+      const bind = commandsAfter(service, projectId, commandsBeside(service, env, applied));
       for (const { path, graphs } of asks) {
-        const failed = graphs.length === 0 ? [] : bindGraphMaterials(service, projectId, (r) => recordedFile(r) === path, graphs, beside);
+        const failed = graphs.length === 0 ? [] : bindGraphMaterials(service, projectId, (r) => recordedFile(r) === path, graphs, bind.run);
         if (failed.length > 0) (report.settingsIgnored ??= []).push({ path, settings: failed });
       }
+      bind.done();
     }
     // The folder's files already imported that changed come in again after it (also when nothing in it was new).
     if (result.ok ? result.duplicated === false : result.error.code === 'no_change') await folderImport.reimportKnown(projectId, report, env['args']);

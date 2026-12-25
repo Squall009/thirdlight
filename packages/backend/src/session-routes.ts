@@ -1,7 +1,7 @@
 import type { SkillRefresh } from './skill-refresh';
 import type { FileCommands } from './file-commands';
 import { bindGraphMaterials, type GraphBinding } from './glb-graph-materials';
-import { commandsBeside } from './glb-import-settings';
+import { commandsAfter, commandsBeside } from './glb-import-settings';
 import type { ExtractionCommandResult, TextureExtraction, TextureExtractionReport } from './model-textures';
 import type { HeadlessEditors } from './headless';
 import { randomBytes } from 'node:crypto';
@@ -321,7 +321,9 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
         applied(projectId, result, envOrigin, session);
         // The graph materials the new model's file brings name the textures of its import, so they come after it.
         if (graphs.length > 0 && extraction !== null && result.duplicated === false) {
-          const failed = bindGraphMaterials(service, projectId, (r) => r.assetId === (env.args as { assetId?: unknown }).assetId, graphs, commandsBeside(service, env, (r) => applied(projectId, r, envOrigin, undefined)));
+          const bind = commandsAfter(service, projectId, commandsBeside(service, env, (r) => applied(projectId, r, envOrigin, undefined)));
+          const failed = bindGraphMaterials(service, projectId, (r) => r.assetId === (env.args as { assetId?: unknown }).assetId, graphs, bind.run);
+          bind.done();
           if (failed.length > 0) extraction.settingsIgnored = [...(extraction.settingsIgnored ?? []), ...failed];
         }
         // What the backend did for the command besides its change (a replayed one is answered from its record).
