@@ -73,6 +73,11 @@ export interface SwapReport {
   readonly nodes: ReadonlyArray<readonly [number, number, number, number]>;
   /** The storage chunks whose draws the swap replaces (their `chunk` events came just before it), in key order. */
   readonly chunks: ReadonlyArray<readonly [number, number, number]>;
+  /**
+   * The surfaces, collision, navigation, light and occupancy of every section of the swap stand: it brought only
+   * shader data or the media's parts. What the chunks took from streaming since the last swap does not count.
+   */
+  readonly shaderOnly: boolean;
 }
 
 /** A chunk's derive results and events, as the streamer reports them (derive units are sections). */
@@ -907,6 +912,7 @@ export class SectionDerives {
     }
     if (g.seams !== null && g.seams !== 'none' && !g.seams.done) return;
     g.open = false;
+    let shaderOnly = true;
     const meshUs: number[] = [];
     const deriveUs: number[] = [];
     for (const m of members) {
@@ -919,7 +925,7 @@ export class SectionDerives {
         meshUs.push(Number(times.meshUs.toFixed(1)));
         deriveUs.push(Number((times.evaluateUs + times.meshUs + times.consumersUs).toFixed(1)));
       }
-      if (out !== null) this.commit(m, out);
+      if (out !== null && geometryParts(this.commit(m, out))) shaderOnly = false;
     }
     for (const id of g.ids) this.groups.delete(id);
     const chunks = [...new Map(members.map((m) => [m.chunk, [m.cx, m.cy, m.cz] as const])).entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1]);
@@ -929,7 +935,7 @@ export class SectionDerives {
     if (g.seams !== 'none') g.seams.commit();
     const nodes = g.seams === 'none' ? [] : g.seams.nodes.slice();
     this.host.counters.swaps++;
-    this.host.emit({ type: 'swap', report: { groups: g.ids.slice(), sections: members.length, jobs: g.jobs, workerUs: { sum: Math.round(g.workerUs), max: Math.round(g.workerUsMax) }, mainMs: Number(g.mainMs.toFixed(3)), meshUs, deriveUs, ms: Number((performance.now() - g.startedAt).toFixed(2)), chunks, nodes } });
+    this.host.emit({ type: 'swap', report: { groups: g.ids.slice(), sections: members.length, jobs: g.jobs, workerUs: { sum: Math.round(g.workerUs), max: Math.round(g.workerUsMax) }, mainMs: Number(g.mainMs.toFixed(3)), meshUs, deriveUs, ms: Number((performance.now() - g.startedAt).toFixed(2)), chunks, nodes, shaderOnly } });
   }
 
   /** A section's new result: held for its group, or in at once. */
@@ -945,7 +951,8 @@ export class SectionDerives {
     this.commit(s, out);
   }
 
-  private commit(s: Section, out: DeriveOutput): void {
+  /** Puts a section's new result in; answers the parts it replaced (DERIVED_PART bits). */
+  private commit(s: Section, out: DeriveOutput): number {
     s.derive = 'no';
     s.parts = 0;
     const reliefOnly = s.reliefOnly;
@@ -979,7 +986,7 @@ export class SectionDerives {
       s.derived = { ...s.derived, assembly, hash };
       this.setParts(s, assembly);
       this.touch(s, parts, false);
-      return;
+      return parts;
     }
     // A ring change gives the same canonical bytes (the relief part lies outside them): bodies and the rest stand.
     this.touch(s, ALL_DERIVED_PARTS, reliefOnly && s.derived?.assembly != null && out.assembly !== null && s.derived.hash === out.hash);
@@ -991,6 +998,7 @@ export class SectionDerives {
       this.host.setPart(s.cx, s.cy, s.cz, `${RELIEF_PART}#${s.id}`, 0);
     }
     this.host.emit({ type: 'derived', cx: s.sx, cy: s.sy, cz: s.sz });
+    return ALL_DERIVED_PARTS;
   }
 
   /** A section's budget parts: its derived data, and apart from it its relief mesh (the relief share's). */

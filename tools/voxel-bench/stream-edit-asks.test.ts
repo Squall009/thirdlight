@@ -1,20 +1,30 @@
 /**
- * Two edits that touch no derive section in common but change one drawn level-1 node swap together, both of them
- * (real `worker_threads` workers, region files on disk; the shared world: stream-fixture.ts).
+ * What a streamer says of an edit's swap (real `worker_threads` workers, region files on disk; the shared world:
+ * stream-fixture.ts).
  *
+ * Two edits that touch no derive section in common but change one drawn level-1 node swap together, both of them.
  * Each edit is a level-0 group of its own; the node they change makes one mip group of both, which waits until both
  * have asked and the seams reading the node are rebuilt, then tells every asker at once. The first told swaps and
  * commits the mip group, which ends every ask: an ask ended that way was skipped, so the other edit never swapped,
  * its sections' results held for ever and its chunks never drawn (the lamps pictures' run-time paints: level 1 drawn
  * over a room's floor, where level 0 never came).
+ *
+ * A paint's swap says the shapes stand, whatever its chunks took from streaming before it.
  */
 import { join } from 'node:path';
-import { applyEdit, canonicalEditCommand, chunkOfKey, createWorldStore, jobRadius, voxel, VOXEL_ROLE, VoxelStreamer, WORLD_RULES, type StreamRing, type SwapReport } from '@thirdlight/voxel';
+import { applyEdit, canonicalEditCommand, chunkOfKey, createWorldStore, jobRadius, voxel, VOXEL_ROLE, VoxelStreamer, WORLD_RULES, type PaletteStore, type StreamRing, type SwapReport } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
 import { DiskRegions } from './stream-node';
-import { copyOracle, dir, disks, grid, oracle, pool, useStreamWorld } from './stream-fixture';
+import { copyOracle, dir, disks, grid, oracle, pool, RING, useStreamWorld } from './stream-fixture';
 
 useStreamWorld();
+
+/** The top cell of the ground in column (x, z) of a store. */
+function surfaceOf(store: PaletteStore, x: number, z: number): number {
+  const v = voxel();
+  for (let y = 300; y > -300; y--) if (store.voxelAt(x, y, z, v).material !== 0 && v.role !== VOXEL_ROLE.liquid) return y;
+  throw new Error(`no ground at ${x}, ${z}`);
+}
 
 describe('streamer: edits sharing a drawn node', () => {
   it('two edits in different sections under one drawn level-1 node beside level 0 both swap, in one task', async () => {
@@ -45,11 +55,7 @@ describe('streamer: edits sharing a drawn node', () => {
       if (e.type === 'swap') swaps.push({ task, report: e.report });
     });
     const truth = copyOracle();
-    const v = voxel();
-    const surface = (x: number, z: number): number => {
-      for (let y = 300; y > -300; y--) if (truth.voxelAt(x, y, z, v).material !== 0 && v.role !== VOXEL_ROLE.liquid) return y;
-      throw new Error(`no ground at ${x}, ${z}`);
-    };
+    const surface = (x: number, z: number): number => surfaceOf(truth, x, z);
     s.setFocus(0, midY, 0);
     await s.settle();
 
@@ -83,4 +89,31 @@ describe('streamer: edits sharing a drawn node', () => {
     expect(of(groups[0]!)[0]!.task).toBe(of(groups[1]!)[0]!.task);
     expect(swaps.some((w) => w.report.nodes.some(([l, x, y, z]) => l === 1 && x === 1 && y === ny && z === 0))).toBe(true);
   }, 180_000);
+});
+
+describe('streamer: what a swap brought', () => {
+  it('a paint is only shader data though its chunks streamed in since the last swap; a dig is not', async () => {
+    const disk = new DiskRegions(join(dir, 'world'));
+    disks.push(disk);
+    const s = new VoxelStreamer({ store: createWorldStore(grid), source: disk.source(grid, 'stacked', 512), pool: pool(2), ring: RING, budgetBytes: 256 * 1024 * 1024, dependencyRadius: jobRadius(WORLD_RULES), derive: true, rules: WORLD_RULES });
+    const swaps: SwapReport[] = [];
+    s.on((e) => {
+      if (e.type === 'swap') swaps.push(e.report);
+    });
+    const y = surfaceOf(oracle, 4, 4);
+    s.setFocus(4, y, 4);
+    await s.settle();
+    expect(s.derivedOf(0, y >> 5, 0)?.assembly, 'the chunk under the focus derived').toBeTruthy();
+    const box = { min: [3, y, 3], max: [5, y, 5] } as const;
+    const swapOf = async (group: number): Promise<SwapReport> => {
+      await s.settle();
+      return swaps.find((r) => r.groups.includes(group))!;
+    };
+    const paint = await swapOf(s.edit(canonicalEditCommand({ v: 2, grid: 0, kind: 'fill', ...box, mode: 'paint', voxel: { material: 42, role: VOXEL_ROLE.terrain, wetness: 5 } })).group);
+    expect(paint.chunks).toContainEqual([0, y >> 5, 0]);
+    expect(paint.shaderOnly).toBe(true);
+    const dig = await swapOf(s.edit(canonicalEditCommand({ v: 2, grid: 0, kind: 'fill', ...box, mode: 'dig' })).group);
+    expect(dig.chunks).toContainEqual([0, y >> 5, 0]);
+    expect(dig.shaderOnly).toBe(false);
+  }, 60_000);
 });

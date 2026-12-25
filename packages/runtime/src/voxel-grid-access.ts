@@ -233,8 +233,6 @@ export interface PendingChange {
  */
 export class VoxelChanges {
   private readonly pending = new Map<string, PendingChange>();
-  /** Storage chunks announced since each grid's last swap, and whether only their shader data changed. */
-  private readonly only = new Map<number, Map<string, boolean>>();
   /** The change whose commands are being applied (a group may swap before its edit call returns). */
   private applying: PendingChange | null = null;
   /** Each grid's pieces reported resident, and the boxes arrived and left since the last report (`residency`). */
@@ -268,18 +266,8 @@ export class VoxelChanges {
     if (c.groups.size === 0 && c.swapped.size > 0) this.report(c);
   }
 
-  /** A chunk of `grid` took new results (shader data alone or more). */
-  chunk(grid: number, cx: number, cy: number, cz: number, shaderOnly: boolean): void {
-    let m = this.only.get(grid);
-    if (m === undefined) this.only.set(grid, (m = new Map()));
-    const id = `${cx},${cy},${cz}`;
-    m.set(id, (m.get(id) ?? true) && shaderOnly);
-  }
-
   /** `grid` swapped: the changes whose groups it closed take its chunks (as world boxes); those complete are reported. */
   swap(grid: number, r: SwapReport, boxOf: (cx: number, cy: number, cz: number) => VoxelBox): void {
-    const only = this.only.get(grid) ?? new Map<string, boolean>();
-    this.only.delete(grid);
     const done = new Set<PendingChange>();
     for (const g of r.groups) {
       const key = `${grid}:${g}`;
@@ -289,11 +277,8 @@ export class VoxelChanges {
       this.pending.delete(key);
       p.groups.delete(key);
       p.swapped.add(key);
-      for (const [cx, cy, cz] of r.chunks) {
-        const id = `${cx},${cy},${cz}`;
-        p.chunks.set(`${grid}|${id}`, boxOf(cx, cy, cz));
-        p.shaderOnly &&= only.get(id) ?? false;
-      }
+      for (const [cx, cy, cz] of r.chunks) p.chunks.set(`${grid}|${cx},${cy},${cz}`, boxOf(cx, cy, cz));
+      p.shaderOnly &&= r.shaderOnly;
       if (p.groups.size === 0 && p !== this.applying) done.add(p);
     }
     for (const p of done) this.report(p);
@@ -328,7 +313,6 @@ export class VoxelChanges {
   /** A new run or the world gone: nothing waits (what is resident stays known while the world is). */
   clear(gone = false): void {
     this.pending.clear();
-    this.only.clear();
     this.arrived = [];
     this.left = [];
     if (gone) this.resident.clear();
