@@ -1,9 +1,10 @@
 # The editor
 
-The editor's layout and its shared tools: the editor window and its tabs,
-the script editor, the Inspector, the Hierarchy's folders and flags, tags,
-icons and gizmos, the Scene view's handles and the node graph editor. How
-editor and API relate: [the editor and the API](../concepts/editor-and-api.md).
+The editor's layout and its shared tools: the find box, the editor window
+and its tabs, the script editor, the Inspector, the Hierarchy's folders and
+flags, tags, icons and gizmos, the Scene view's handles and the node graph
+editor. How editor and API relate:
+[the editor and the API](../concepts/editor-and-api.md).
 The dock's windows for lighting and the environment are in
 [Lighting](lighting.md) and [Environment](environment.md).
 
@@ -101,6 +102,32 @@ window), **Console** and **Problems** (Window menu lists just those).
   edit landed first is sent again once the change feed brought that edit
   (a whole-document edit built from the older view is still refused and
   shown, so nothing is undone silently).
+
+## Finding things
+
+**Ctrl+K** (Cmd+K on a Mac), **Edit → Find…** or **Find** at the right of the
+menu bar opens one search box over whatever you are doing: code, an item's
+window, Project Settings, an edit mode. It finds the objects of every scene,
+also of scenes that are not open, and every item of the project: scenes,
+prefabs, materials, scripts, models, sounds and the rest.
+
+- **Type** words of the name, in any order: `wall old` finds *Old stone
+  wall*. The closest names come first: the name itself, then names that
+  start with what you typed. An id finds its object or item too, and a file
+  name its item. The
+  [search words of the project window](assets.md#the-project-window) work
+  here as well (`t:material`, `l:voice`), and `t:object` leaves only objects.
+- **Enter** goes there. An object is chosen, framed in the Scene view and
+  shown in the Hierarchy; its scene is opened first when it is not open. An
+  item opens as with a double-click in the project window. One without an
+  editor, such as a model or a sound, is shown in its folder and in the
+  Inspector.
+- **Shift+Enter** shows it in its list instead: an object in the Hierarchy,
+  without moving the view, and an item in its folder.
+- **The last row** under a heading leads to everything found there, when
+  there is more: the Hierarchy, filtered, or the project window, searched.
+- **Esc** or **Ctrl+K** closes the box, and the keyboard is back where it
+  was.
 
 ## Editor window
 
@@ -322,8 +349,12 @@ also when the objects are in different scenes.
   transform. Delete removes every selected subtree in one undo step.
 - **Long lists.** Above 400 rows the list is windowed: only the rows in view
   (and a margin) are in the page, with a fixed row height, so thousands of
-  objects scroll, select and rename as fast as a few. Selecting an object in
-  the Scene view scrolls its row into view. The filter works on every row.
+  objects scroll, select and rename as fast as a few.
+- **What is chosen shows.** An object chosen somewhere else, by a click in the
+  Scene view or in the [find box](#finding-things), comes into view in the
+  list: what it is collapsed under opens, once, so you can collapse it again.
+- **The filter** lists every object with the words you type in its name or
+  id, in any order, also under collapsed rows.
 - **Flags** (inspector: Active, Locked, Static; `updateEntity {active,
   locked, static}`) are stored on the entity in the scene, only when they
   differ from the default.

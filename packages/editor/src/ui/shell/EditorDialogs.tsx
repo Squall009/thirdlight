@@ -139,6 +139,7 @@ export function EditorDialogs(props: EditorDialogsProps): JSX.Element {
               ['Shift+click', 'Hierarchy: select a range; Scene view: one more object'],
               ['W / E / R', 'Move / rotate / scale tool'],
               ['Delete, Backspace', 'Delete the selection'],
+              ['Ctrl+K', 'Find an object or anything in the project, and go there'],
               ['Ctrl+D / Ctrl+C / Ctrl+V', 'Duplicate / copy / paste'],
               ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
               ['M', 'The world map (a voxel world)'],

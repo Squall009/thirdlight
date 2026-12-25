@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { draggedRoots, dropTarget, dropZoneAt, effectiveFlagsOf, nextSelection, sceneDrop, visibleRows } from './hierarchy';
+import { closedAbove, draggedRoots, dropTarget, dropZoneAt, effectiveFlagsOf, nextSelection, sceneDrop, visibleRows } from './hierarchy';
 import { Projection, type ProjectedEntity } from './projection';
 
 function e(id: string, parentId: string | null, kind: ProjectedEntity['kind'] = 'box', extra: Partial<ProjectedEntity> = {}): ProjectedEntity {
@@ -29,6 +29,27 @@ describe('visibleRows', () => {
 
   it('a filter shows matches with their ancestors, even under a collapsed row', () => {
     expect(visibleRows(tree(), new Set(['F']), 'a1').map((r) => r.id)).toEqual(['F', 'a', 'a1']);
+  });
+
+  it('a filter of several words asks for each of them, in any order', () => {
+    const walls = [e('w1', null, 'box', { name: 'Old wall' }), e('w2', null, 'box', { name: 'Wall' })];
+    expect(visibleRows(walls, new Set(), 'WALL old').map((r) => r.id)).toEqual(['w1']);
+  });
+});
+
+describe('showing an object under closed rows', () => {
+  const objects = tree().map((x) => ({ ...x, sceneId: 'level' }));
+  const get = (id: string): ProjectedEntity | undefined => objects.find((x) => x.id === id);
+
+  it('names what it is closed under: the objects above it and its scene, not what is closed elsewhere', () => {
+    expect(closedAbove(get, new Set(['F', 'scene:level', 'b', 'scene:other']), 'a1').sort()).toEqual(['F', 'scene:level']);
+    expect(closedAbove(get, new Set(['F', 'a']), 'a1').sort()).toEqual(['F', 'a']);
+  });
+
+  it('names nothing for a row that shows already, a closed row of its own children, or an object that is gone', () => {
+    expect(closedAbove(get, new Set(['b', 'G']), 'a1')).toEqual([]);
+    expect(closedAbove(get, new Set(['a1']), 'a1')).toEqual([]);
+    expect(closedAbove(get, new Set(['F']), 'gone')).toEqual([]);
   });
 });
 

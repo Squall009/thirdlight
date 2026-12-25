@@ -1,0 +1,23 @@
+/* ---- The find box (ui/find): one field over the page, what it found below it. ---- */
+.tl-find__backdrop { position: fixed; inset: 0; z-index: 35; background: rgba(0, 0, 0, .35); display: flex; justify-content: center; align-items: flex-start; padding: 11vh 16px 16px; }
+.tl-find { width: min(660px, 100%); max-height: 76vh; display: flex; flex-direction: column; overflow: hidden; background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 16px 48px rgba(0, 0, 0, .6); }
+.tl-find__input { flex: none; margin: 0; padding: 13px 16px; border: 0; border-bottom: 1px solid var(--line); outline: none; background: var(--surface-0); color: var(--text); font: inherit; font-size: 15px; }
+.tl-find__input::placeholder { color: var(--text-faint); }
+.tl-find__list { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 4px 6px 6px; }
+.tl-find__head { padding: 7px 8px 3px; color: var(--text-dim); font-size: var(--text-xs); font-weight: 600; letter-spacing: .02em; }
+.tl-find__head > span { margin-left: 4px; color: var(--text-faint); font-weight: 400; }
+/* The picture, the name, where it is (cut first when there is no room), what it is. */
+.tl-find__row { display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 8px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
+.tl-find__row:hover { background: var(--surface-2); }
+.tl-find__row.is-active { background: var(--select-bg); box-shadow: inset 0 0 0 1px var(--select-line); }
+.tl-find__icon { flex: none; width: 18px; height: 18px; object-fit: contain; }
+.tl-find__name { flex: 0 1 auto; min-width: 6em; overflow: hidden; text-overflow: ellipsis; }
+.tl-find__place { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-faint); font-size: var(--text-xs); }
+.tl-find__kind { flex: none; color: var(--text-dim); font-size: var(--text-xs); }
+.tl-find__all { padding-left: 27px; color: var(--text-dim); }
+.tl-find__note { padding: 12px 10px; color: var(--text-dim); line-height: 1.6; }
+.tl-find__note.is-error { color: var(--warn); }
+.tl-find__foot { flex: none; display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 7px 14px; border-top: 1px solid var(--line); color: var(--text-faint); font-size: var(--text-xs); }
+.tl-find kbd, .tl-menubar__find kbd { padding: 0 5px; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--surface-2); color: var(--text-dim); font: inherit; font-size: var(--text-xs); }
+.tl-menubar__find { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; padding: 3px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-0); color: var(--text-dim); font: inherit; cursor: pointer; }
+.tl-menubar__find:hover { color: var(--text); border-color: var(--line-strong); }

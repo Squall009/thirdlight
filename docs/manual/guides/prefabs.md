@@ -18,9 +18,8 @@ edit of the prefab reaches every copy, except what a copy overrides.
    size. Children come along, so a prefab can be a whole group.
 2. Select it and choose **GameObject → Create prefab from selection** (also
    in the Hierarchy's right-click menu). The prefab is made at once, named
-   after the object. It is in the project window under `t:prefab` (or the
-   `assets/prefabs` folder; **All assets** with *any kind* lists asset
-   files only).
+   after the object. It is in the project window's `assets/prefabs` folder;
+   `t:prefab` in its search lists every prefab.
 3. Choose the prefab in the project window. Its Inspector shows its **id**
    (generated, for example `prefab-7902b2e2c166558e`): a script spawns the
    prefab by this id. **place copy** puts one copy where the source object

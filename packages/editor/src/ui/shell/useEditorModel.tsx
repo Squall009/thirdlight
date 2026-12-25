@@ -72,6 +72,7 @@ import { usePlayHere } from './usePlayHere';
 import { useEntityIndexes } from './useEntityIndexes';
 import { useWorldMap } from '../map/useWorldMap';
 import { useVoxelViews } from './useVoxelViews';
+import { useFindBox } from '../find/useFindBox';
 
 export function useEditorModel() {
   const cfg = useRef(readEditorConfig());
@@ -108,8 +109,6 @@ export function useEditorModel() {
   const [gizmoMode, setGizmoMode] = useState<GizmoMode>('translate');
   /** The bottom dock's active panel. */
   const [bottomTab, setBottomTab] = useState<BottomTab>('assets');
-  /** A search the project window is asked to show (the GameObject menu's "Prefab copy…"); `n` makes a repeat a new request. */
-  const [projectSearch, setProjectSearch] = useState<{ text: string; n: number } | null>(null);
   /**
    * The centre's Scene/Game view and the editor window with its open items
    * (remembered per project in the layout storage).
@@ -244,7 +243,7 @@ export function useEditorModel() {
   });
 
   const { selectedIdRef, selectionRef, iconTable } = useSceneViewFollow({ clientRef, viewportRef, settings, seeThroughPreview, entities, selection, gizmoMode, instanceBrush, registry, setLightingMode, setSelectedCopy });
-  const sameWindowTurn = useSelectionAcrossWindow(windowOpen, selection, setSelection, (id) => clientRef.current?.projection.getEntity(id) !== undefined);
+  const { sameWindowTurn, forget: forgetSelection } = useSelectionAcrossWindow(windowOpen, selection, setSelection, (id) => clientRef.current?.projection.getEntity(id) !== undefined);
   const selectLater = useCallback(() => {
     const pick = sameWindowTurn(setSelectedId);
     // An object made in an open prefab is drawn (and selectable) once the stage is read again.
@@ -429,6 +428,7 @@ export function useEditorModel() {
   const voxelBrush = useVoxelBrush({ clientRef, viewportRef, materials, dressings: content.dressings, biomes: content.biomes });
 
   const scripting = useScripting({ clientRef, projectId: cfg.current.ok ? cfg.current.config.projectId : null, behaviorViews, scriptLibraries: content.scriptLibraries, refreshEntities, workspace, workspaceDispatch, openDocument, playInfo });
+  const find = useFindBox({ clientRef, viewportRef, workspaceRef, workspaceDispatch, closeSettings, setSelection, forgetSelection, leaveEditMode: editMode.leave, showProjectTab: () => setBottomTab('assets'), open: assets.projectWindow.open, inspect, memoryOf: scripting.memoryOf });
 
   // A rejected token is forgotten and asked for again; an unknown project
   // goes back to the picker.
@@ -464,7 +464,7 @@ export function useEditorModel() {
 
   return {
     activate, openPrefab, prefabStage, sceneEntities, worldMap, voxelViews, spritesPlay, setSpritesPlay, playControls, sceneMenuAt, setSceneMenuAt,
-    activeScene, animatorTools, paletteRun, assetActions, assetDropActive, assetSummary, assets, bake, bottomTab, centerTab, cfg, chosen, clientRef, closeSettings, closedScenes, content, cue, decalAtlas, decalTools, dialogs, docCmds, docState, dropAsset, editMode, effectPreview, entities, entityEditing, fieldContext, fileCheck, filePicker, gizmoMode, gizmos, groupUsage, hierarchyFlags, iconTable, inspect, inspectedItem, instanceBrush, instanceChunks, items, layerUsage, lightingMode, loadTextureRef, materials, modelFilesRef, modes, move, newMaterialId, notice, noticeTone, occlusionView, openDocument, play, playIframeRef, playInfo, playMode, playStarting, playRenderer, playSession, playing, prefab, prefabSummaries, previewSrc, previewTextureRef, problems, projectSearch, projectSettings, registry, rename, reportFailure, resync, saveSchema, sceneAction, sceneEditing, sceneHeaders, sceneRenderer, sceneView, scripting, seeThroughPreview, selectedCopy, selectedEntity, selectedId, selection, sessionClient, setAssetDropActive, setBottomTab, setCenterTab, setEffectPreview, setFilePicker, setGizmoMode, setGizmos, setLightingMode, setNotice, setOcclusionView, setProjectSearch, setSeeThroughPreview, setSelectedCopy, setSelectedId, setSelection, setSnapSettingsState, setSnapping, setWindPreview, settings, settingsWindow, showToolWindow, sizes, snapSettings, snapping, splitter, stageRef, stop, structureKey, tagUsage, tileThumbnails, toolWindows, ui, uiPreviewAssets, vertexPaint, structureTools, voxelBrush, viewFailures, viewportHostRef, viewportRef, windPreview, windowOpen, workareaRef, workspace, workspaceDispatch, gate,
+    activeScene, animatorTools, paletteRun, assetActions, assetDropActive, assetSummary, assets, bake, bottomTab, centerTab, cfg, chosen, clientRef, closeSettings, closedScenes, content, cue, decalAtlas, decalTools, dialogs, docCmds, docState, dropAsset, editMode, effectPreview, entities, entityEditing, fieldContext, fileCheck, filePicker, find, gizmoMode, gizmos, groupUsage, hierarchyFlags, iconTable, inspect, inspectedItem, instanceBrush, instanceChunks, items, layerUsage, lightingMode, loadTextureRef, materials, modelFilesRef, modes, move, newMaterialId, notice, noticeTone, occlusionView, openDocument, play, playIframeRef, playInfo, playMode, playStarting, playRenderer, playSession, playing, prefab, prefabSummaries, previewSrc, previewTextureRef, problems, projectSettings, registry, rename, reportFailure, resync, saveSchema, sceneAction, sceneEditing, sceneHeaders, sceneRenderer, sceneView, scripting, seeThroughPreview, selectedCopy, selectedEntity, selectedId, selection, sessionClient, setAssetDropActive, setBottomTab, setCenterTab, setEffectPreview, setFilePicker, setGizmoMode, setGizmos, setLightingMode, setNotice, setOcclusionView, setSeeThroughPreview, setSelectedCopy, setSelectedId, setSelection, setSnapSettingsState, setSnapping, setWindPreview, settings, settingsWindow, showToolWindow, sizes, snapSettings, snapping, splitter, stageRef, stop, structureKey, tagUsage, tileThumbnails, toolWindows, ui, uiPreviewAssets, vertexPaint, structureTools, voxelBrush, viewFailures, viewportHostRef, viewportRef, windPreview, windowOpen, workareaRef, workspace, workspaceDispatch, gate,
   };
 }
 

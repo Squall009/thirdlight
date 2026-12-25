@@ -5,7 +5,7 @@
  * the index version goes up for any change but an edit of scene objects.
  */
 import type { AssetSummary } from '@thirdlight/commands';
-import { ASSET_QUERY_PAGE_MAX } from '@thirdlight/project-model/limits';
+import { ASSET_QUERY_PAGE_MAX, INDEX_PAGE_MAX } from '@thirdlight/project-model/limits';
 import { describe, expect, it } from 'vitest';
 
 import { Catalog } from './catalog';
@@ -62,6 +62,25 @@ describe('the catalog', () => {
     catalog.changed('publishAsset');
     expect(catalog.version).toBe(v + 1);
     expect(catalog.assetAbsent('gone')).toBe(false);
+  });
+
+  it('says where an entry is in the order of a query, page after page, and null for one the query does not have', async () => {
+    const entries = Array.from({ length: INDEX_PAGE_MAX * 2 + 5 }, (_, i) => ({ kind: i % 2 === 0 ? 'material' : 'texture', id: `e${Math.floor(i / 2)}`, path: null, name: `E ${i}`, labels: [] }));
+    const asked: Record<string, unknown>[] = [];
+    const catalog = new Catalog(
+      async (_op, args) => {
+        asked.push(args);
+        const offset = (args['offset'] as number | undefined) ?? 0;
+        return { ok: true, total: entries.length, entries: entries.slice(offset, offset + (args['limit'] as number)) };
+      },
+      { assets: new ContentProjection(), prefabs: new PrefabProjection(), resources: { get: () => undefined, put: () => undefined } },
+    );
+    const at = INDEX_PAGE_MAX * 2 + 3;
+    // Two entries share the id; the kind tells them apart.
+    expect(await catalog.placeOf({ folder: 'a' }, 'texture', `e${Math.floor(at / 2)}`)).toBe(at);
+    expect(asked.map((a) => [a['folder'], a['offset'] ?? 0])).toEqual([['a', 0], ['a', INDEX_PAGE_MAX], ['a', INDEX_PAGE_MAX * 2]]);
+    expect(await catalog.placeOf({ folder: 'a' }, 'material', 'nothing')).toBeNull();
+    expect(asked).toHaveLength(6);
   });
 
   it('answers the first entry of some kinds once it has read it', async () => {

@@ -35,7 +35,7 @@ import { INDEX_PAGE_DEFAULT, INDEX_PAGE_MAX } from '@thirdlight/project-model/li
 
 import type { FolderView, IndexEntryView, IndexQuery } from '../../session/catalog';
 import { ASSET_DRAG_TYPE, PREFAB_DRAG_TYPE, SPRITE_SHEET_DRAG_TYPE } from '../../session/placement';
-import { isSearching, PROJECT_KINDS, parseSearch, searchQuery, shownKind, typeOf, withType } from '../../session/project-search';
+import { isSearching, PROJECT_KINDS, parseSearch, searchQuery, shownKind, typeOf, withType, type ProjectSort } from '../../session/project-search';
 import { folderKey, folderOfPath, folderTrail, goneIn, isAssetKind, isWithin, itemKey, keysLeft, parseProjectDrag, PROJECT_DRAG_TYPE, selectionOf, type ProjectItem, type ProjectSelection } from '../../session/project-items';
 import type { TileThumbnails } from '../../viewport/thumbnails';
 import { useCatalog } from '../catalog/catalog-context';
@@ -52,6 +52,7 @@ import { AssetTile, FolderTile, ItemTile, PieceTile, type ChooseEvent, type Proj
 import { projectMenus } from './project-menus';
 import { useBatchPanels } from './useBatchPanels';
 import { useNaming } from './useNaming';
+import { useProjectAsk, type ProjectAsk } from './useProjectAsk';
 import type { ProjectCommands } from './useProjectCommands';
 
 interface Props {
@@ -66,8 +67,9 @@ interface Props {
   commands: ProjectCommands;
   /** New items, deletes (the Create menu and the right-click menu). */
   actions?: ItemActions;
-  /** A search asked for from outside (a menu's "Prefab copy…"); each new `n` applies it once. */
-  search?: { text: string; n: number } | null;
+  /** What is asked for from outside: a search, or an item to show in its folder. */
+  ask: ProjectAsk | null;
+  onAsked: () => void;
   loading?: LoadingNameActions;
   thumbnails: TileThumbnails | null;
   /** The selected model's pieces (a file of 2+ expands into piece tiles). */
@@ -75,8 +77,6 @@ interface Props {
   /** A model file's name (a piece tile's title). */
   fileName: (assetId: string) => string;
 }
-
-type Sort = '' | 'name' | 'kind' | 'path';
 
 /**
  * What one dragged item also is besides a project item: a model or texture
@@ -119,7 +119,7 @@ function useSubfolders(folder: string | null): readonly FolderView[] {
 export function ProjectWindow(p: Props): JSX.Element {
   const { catalog } = useCatalog();
   const [text, setText] = useState('');
-  const [sort, setSort] = useState<Sort>('');
+  const [sort, setSort] = useState<ProjectSort>('');
   const [descending, setDescending] = useState(false);
   const [view, setView] = useState<ProjectView>('grid');
   const [size, setSize] = useState(DEFAULT_TILE);
@@ -135,21 +135,18 @@ export function ProjectWindow(p: Props): JSX.Element {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [openAt, setOpenAt] = useState<number | null>(null);
 
-  // Searched everywhere (All assets lists any kind a `t:` names).
-  const asked = p.search ?? null;
-  const { onFolder } = p;
-  useEffect(() => {
-    if (asked === null) return;
-    setText(asked.text);
-    onFolder(null);
-  }, [asked, onFolder]);
   const search = useMemo(() => parseSearch(text), [text]);
   const searching = isSearching(search);
   const folder = p.folder;
-  const query = useMemo<IndexQuery>(() => ({ ...searchQuery(search, folder), ...(sort !== '' ? { sort } : {}), ...(descending ? { descending: true } : {}) }), [search, folder, sort, descending]);
+  const query = useMemo<IndexQuery>(() => ({ ...searchQuery(search, folder, sort), ...(descending ? { descending: true } : {}) }), [search, folder, sort, descending]);
   const list = useIndexList(query);
   const subfolders = useSubfolders(folder !== null && !searching ? folder : null);
   const folderCount = subfolders.length;
+  const show = (f: string | null, words: string): void => {
+    setText(words);
+    p.onFolder(f);
+  };
+  const askedPlace = useProjectAsk({ ask: p.ask, taken: p.onAsked, folder, text, query, show, choose: (item) => setChosen(new Set([itemKey(item)])) });
 
   // A new folder or search: nothing chosen, the list from its top.
   const listKey = `${folder ?? '*'}|${text}|${sort}|${descending ? 1 : 0}|${view}`;
@@ -375,7 +372,7 @@ export function ProjectWindow(p: Props): JSX.Element {
         <div className="tl-project__bar">
           <nav className="tl-project__crumbs" aria-label="folder path">
             {folder === null ? (
-              <span className="tl-project__crumb is-current">All assets</span>
+              <span className="tl-project__crumb is-current">{searching ? 'The whole project' : 'All assets'}</span>
             ) : (
               [{ path: '', name: 'Game folder' }, ...trail.map((t) => ({ path: t, name: t.slice(t.lastIndexOf('/') + 1) }))].map((c, i, all) => (
                 <span key={c.path} className="tl-project__crumb-wrap">
@@ -394,7 +391,7 @@ export function ProjectWindow(p: Props): JSX.Element {
               ))
             )}
           </nav>
-          <input className="tl-input tl-input--small tl-project__search" type="search" aria-label="search the project" placeholder="t:audio l:voice name" value={text} onChange={(e) => setText(e.target.value)} title={folder === null ? 'Search every asset: t:<kind> (t:audio, t:material, t:scene…), l:<label>, and a part of the name, id or file' : `Search ${folder === '' ? 'the game folder' : folder} and its subfolders: t:<kind>, l:<label>, and a part of the name, id or file`} />
+          <input className="tl-input tl-input--small tl-project__search" type="search" aria-label="search the project" placeholder="t:audio l:voice name" value={text} onChange={(e) => setText(e.target.value)} title={`Search ${folder === null ? 'the whole project' : `${folder === '' ? 'the game folder' : folder} and its subfolders`}: words of the name, id or file, t:<kind> (t:audio, t:material, t:scene…), l:<label>`} />
           <select className="tl-input tl-input--small" aria-label="filter by kind" value={kindNow ?? ''} onChange={(e) => setText(withType(text, e.target.value === '' ? null : e.target.value))}>
             <option value="">any kind</option>
             {PROJECT_KINDS.map((k) => (
@@ -403,8 +400,8 @@ export function ProjectWindow(p: Props): JSX.Element {
               </option>
             ))}
           </select>
-          <select className="tl-input tl-input--small" aria-label="sort" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-            <option value="">kind, id</option>
+          <select className="tl-input tl-input--small" aria-label="sort" value={sort} onChange={(e) => setSort(e.target.value as ProjectSort)}>
+            <option value="">{search.text !== '' ? 'closest name' : 'kind, id'}</option>
             <option value="name">name</option>
             <option value="kind">kind, name</option>
             <option value="path">file</option>
@@ -474,6 +471,7 @@ export function ProjectWindow(p: Props): JSX.Element {
           padding={view === 'grid' ? TILE_PADDING : 0}
           {...(view === 'grid' ? { minItemWidth: size } : {})}
           overscan={3}
+          scrollToIndex={askedPlace === null ? null : folderCount + askedPlace}
           onRange={(from, to) => list.need(Math.max(0, from - folderCount - (insert?.count ?? 0)), Math.max(0, to - folderCount))}
           empty={<li className="tl-row tl-row--empty">{list.total === null ? 'loading…' : searching ? 'nothing found' : folder === null ? 'no assets' : 'empty folder'}</li>}
           renderItem={(i) => {

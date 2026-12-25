@@ -116,9 +116,13 @@ pieces load when it is chosen, not to draw its tile).
   names (`t:AudioClip`, `t:Texture2D`, `t:Prefab`), `l:voice` (several `l:`
   must all match), `f:voxel` (materials with that badge: `mesh`, `voxel`,
   `kit`, `liquid`, `decal`, `graph`, shown on each material's tile; see
-  [voxel materials](voxel/materials.md#voxel-materials)), the rest a part of
-  the name, id or file; in a folder the search covers its subfolders. The
-  kind menu writes the `t:` for you.
+  [voxel materials](voxel/materials.md#voxel-materials)), and words of the
+  name, id or file in any order, the closest names first unless the sort menu
+  says otherwise. From **All assets** the search covers the whole project,
+  every kind of item; in a folder, that folder and its subfolders. The kind
+  menu writes the `t:` for you. **Ctrl+K** finds items from anywhere in the
+  editor, and objects of the scenes too
+  ([Finding things](editor.md#finding-things)).
 - **Choosing**: click, Ctrl/Cmd-click, Shift-click (a range, also past the
   tiles on screen), Ctrl/Cmd-A. The labels bar labels every chosen asset and
   resource at once; the Inspector sets the chosen item's address and labels.

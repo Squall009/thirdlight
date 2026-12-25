@@ -22,6 +22,7 @@ import { ProjectWindow } from './project/ProjectWindow';
 import type { ProjectCommands } from './project/useProjectCommands';
 import type { ImportSettings } from './useAssetImport';
 import type { ItemActions } from './project/useItemActions';
+import type { ProjectAsk } from './project/useProjectAsk';
 
 interface Props {
   importState: AssetImportState;
@@ -65,8 +66,9 @@ interface Props {
   onInspect: (item: ProjectItem) => void;
   /** The Create menu, deletes. */
   actions?: ItemActions;
-  /** A search the project window is asked to show. */
-  search?: { text: string; n: number } | null;
+  /** What the project window is asked to show (a search, an item in its folder); it says when it took it. */
+  ask: ProjectAsk | null;
+  onAsked: () => void;
   /** Moves, folder renames and new folders. */
   projectCommands: ProjectCommands;
 }
@@ -107,7 +109,8 @@ export function AssetBrowser(p: Props): JSX.Element {
         selectedAssetId={p.selectedAssetId}
         onSelectAsset={p.onSelect}
         onInspect={p.onInspect}
-        {...(p.search !== undefined ? { search: p.search } : {})}
+        ask={p.ask}
+        onAsked={p.onAsked}
         onOpen={p.onOpenItem}
         commands={p.projectCommands}
         {...(p.actions !== undefined ? { actions: p.actions } : {})}
