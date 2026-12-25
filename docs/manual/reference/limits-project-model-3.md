@@ -26,6 +26,13 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-spline-water-foam-default"></a>`SPLINE_WATER_FOAM_DEFAULT` | `1.5` |  |
 | <a id="limit-spline-width-default"></a>`SPLINE_WIDTH_DEFAULT` | `4` | A point without a width of its own, and a spline without `width`, is this wide (m): a lane and its verges. |
 
+<a id="limits-project-model--sprite-sheet"></a>
+## `sprite-sheet.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-sprite-limits"></a>`SPRITE_LIMITS` | `{"pixelsPerMetre":{"min":0.01,"max":4096},"fullMax":16384,"stepMs":{"min":1,"max":600000}}` |  |
+
 <a id="limits-project-model--streaming-limits"></a>
 ## `streaming-limits.ts`
 

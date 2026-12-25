@@ -373,7 +373,7 @@ The same commands, with `tl_command` over MCP:
   next command at `stepRevision`** (MCP's `tl_command` answers it as
   `nextExpectedRevision`); one sent at the answer's `revision` is refused
   `revision_conflict`.
-- [`deleteDressing`](../../reference/ops-detail-a-s.md#op-deleteDressing)
+- [`deleteDressing`](../../reference/ops-detail-a-r.md#op-deleteDressing)
   `{dressingId}`: refused while a material names it; clear the material's
   field first.
 - Read them with `tl_content_query` or `queryGameConfig` (`dressings`,

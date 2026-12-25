@@ -1,8 +1,157 @@
-# Types (UiEngineAction to WindOctave)
+# Types (TrimSheet to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-trim-sheet"></a>
+### TrimSheet
+
+Declared in `packages/project-model/src/trim-sheet.ts`.
+
+```ts
+/** A trim sheet's row table (a trim material's `trim`). */
+interface TrimSheet {
+  /** The sheet's size in pixels [width, height] (level 0 of its textures). */
+  size: [number, number];
+  /** Pixels per metre along u (each row may set its own). */
+  texelDensity: number;
+  /** Pixels above and below every row that repeat its edge (or continue its wrap). */
+  padding: number;
+  /** At least one row, or none on a decal page (a sheet with cells, used as a decal source): every reader takes none. */
+  rows: TrimRow[];
+  /** Decal cells (absent: none). */
+  cells?: TrimCell[];
+  /**
+   * Rows are drawn at their real metre height (absent: the way sheets were
+   * drawn before, each part fitted to a whole number of rows — stored sheets
+   * keep their look until this is turned on). See `trimRunMapping`.
+   */
+  realHeight?: boolean;
+}
+```
+
+<a id="type-ui-action"></a>
+### UiAction
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+/** What a button click (or an input submit, a cancel, a focus) does. */
+type UiAction =
+  /** Raise a UI event to scripts (on the next input frame). */
+  | { do: 'event'; name: string; value?: UiScalar | UiBinding }
+  /** An engine action of the game shell (resume, quit to title, save, load, set a setting, …). */
+  | { do: 'engine'; action: UiEngineAction; screen?: 'title' | 'pause' | 'settings' | 'controls' | 'save' | 'load'; scene?: string; slot?: string; setting?: SettingsEngineBinding; value?: number | string; step?: number; input?: string; device?: 'keyboardMouse' | 'gamepad'; index?: number; part?: 'negative' | 'positive' | 'up' | 'down' | 'left' | 'right'; policy?: 'swap' | 'refuse' | 'allow' }
+  /** Show / hide / toggle a UI document (through the input frame, so replays hold). */
+  | { do: 'show' | 'hide' | 'toggle'; doc: string }
+  /** Play a tween of this document (presentation only). */
+  | { do: 'play'; tween: string; widget?: string }
+  /** Switch to a game mode (through the input frame, so replays hold). */
+  | { do: 'mode'; mode: string }
+  /**
+   * A dialogue input (on the next input frame, so replays hold):
+   * advance (or reveal the rest of the line), choose (the list item's index,
+   * or `value`), skip (toggle skipping seen lines), auto (toggle
+   * auto-advance), backlog (toggle the backlog view).
+   */
+  | { do: 'dialogue'; input: UiDialogueInput; value?: number }
+  /**
+   * Submit a text input of this document (`input`: its id; one in the same list item first): its `onSubmit` runs with
+   * its text as Enter would (a password's once, secret), without taking the focus from where it is.
+   */
+  | { do: 'submit'; input: string };
+```
+
+<a id="type-ui-bindable"></a>
+### UiBindable
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+type UiBindable<T> = T | UiBinding;
+```
+
+<a id="type-ui-binding"></a>
+### UiBinding
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+/** A value from the view model: `{ "bind": "path" }` (`"!path"` negates a boolean). */
+interface UiBinding {
+  bind: string;
+}
+```
+
+<a id="type-ui-color"></a>
+### UiColor
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+/** A colour: `#rgb`, `#rrggbb` or `#rrggbbaa`. */
+type UiColor = string;
+```
+
+<a id="type-ui-dialogue-input"></a>
+### UiDialogueInput
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+type UiDialogueInput = 'advance' | 'choose' | 'skip' | 'auto' | 'backlog';
+```
+
+<a id="type-ui-document"></a>
+### UiDocument
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+interface UiDocument {
+  uiDocumentId: string;
+  name: string;
+  /** Z-order layer (−100–100, higher on top; absent 0). Documents of one layer stack in show order. */
+  layer?: number;
+  /** A modal document blocks the documents under it and takes the focus (absent false). */
+  modal?: boolean;
+  /** Take the keyboard/gamepad focus when shown (absent: `modal`). */
+  focus?: boolean;
+  /** The input action map active while it has the focus (absent: every map stays active). */
+  actionMap?: string;
+  theme?: string;
+  /**
+   * Scale with the view: `reference` [w, h] px drawn to fit the view
+   * (`fit`), its width or its height, to cover it (`cover`: the box larger
+   * than the view, centred) or to fit and grow the box to the view's aspect
+   * (`expand`: anchors 0 and 1 are the view's edges).
+   */
+  scale?: { reference: [number, number]; mode: UiScaleMode };
+  styles?: Record<string, UiStyle>;
+  icons?: Record<string, UiIcon>;
+  tweens?: Record<string, UiTween>;
+  showTween?: string;
+  hideTween?: string;
+  initialFocus?: string;
+  /** What the cancel input (Back, pad B) does while it has the focus. */
+  onCancel?: UiAction | UiAction[];
+  /** The sounds of every widget that takes the pointer or the focus, unless its style or itself names one. */
+  sounds?: UiSounds;
+  /** Texture asset ids fetched and decoded when the document opens (before widgets reference them). */
+  preloadImages?: string[];
+  root: UiWidget;
+}
+```
+
+<a id="type-ui-easing"></a>
+### UiEasing
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+type UiEasing = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'back';
+```
 
 <a id="type-ui-engine-action"></a>
 ### UiEngineAction

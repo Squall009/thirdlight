@@ -317,6 +317,7 @@ export const NODE_SIDE_ALLOWED = {
         'voxel-set-files', // whether a voxel set's texture is a single-image KTX2 with its chain (refused, flat, named)
         'model-stamp', // which stamped objects' cells do not collide, for the Problems line when they have no collider
         'biome', // which material ids a biome names that the project has no ground material for (its Problems line)
+        'sprite-sheet-check', // what a sprite sheet's images lack or changed to (its Problems lines)
       ],
     },
   },

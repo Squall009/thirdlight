@@ -64,9 +64,11 @@ A **content record in a file of its own** that names texture assets, like a dres
   grid is sliced by one small command the backend expands, and a whole sheet comes in from a `<name>.spritesheet.json`
   in the game's folder through the resource import that exists. That JSON is the record itself, versioned; converters
   from other tools live in game repos.
-- Lossless by default. Import warns about frames without enough padding and maps of a different size. No cap on sheets,
-  frames or animations. A bad record is refused; a texture that is missing or has changed is a Problems row, never a
-  refusal to open the project.
+- Lossless by default. Frames need no empty pixels between them: the engine reads no pixel outside a frame's rectangle
+  (R4). Only a compressed image spreads one frame's colours into the next, by its blocks of 4 × 4 pixels. Problems
+  names frames that share a block, maps of a different size, and a texture that is missing or has another shape than the
+  frames were cut from; none of these keeps the project from opening. A bad record is refused. No cap on sheets,
+  frames or animations.
 
 ### R2. Sprite component (object)
 
@@ -325,7 +327,8 @@ Two fresh agents that had not seen the plan's preferences read the code; questio
 | Item | State |
 |---|---|
 | 65.0 | done 2026-12-25: §6's pictures, §10's answers, R1–R6 rewritten to them; the picture tool is `sprite-room` |
-| 65a: 65.1–65.5, 65.15 | in work: 65.1 next |
+| 65.1 | done 2026-12-25: sheets as files, `setSpriteSheet`, `editSpriteSheet` (patches both ways, grid), `deleteSpriteSheet`; Problems; shipped when an object, a prefab or a script's address uses them; read through the project index |
+| 65a: 65.2–65.5, 65.15 | in work: 65.2 next |
 | 65b: 65.6, 65.7, 65.14, 65.13 | not started |
 
 **three.js (checked 2026-12-25).** 0.188.0 came out on 2026-12-21; the engine pins 0.187.0. Assessed against
@@ -345,6 +348,8 @@ the first of two and wraps `setViewOffset`. Nothing in this phase needs 0.188.0.
   65.14. 65.6 now follows 65.3, not 65.2: its Scene view draws sprites as Play does.
 - **2026-12-25, owner**: work through all the parts until they are complete. Read as: no stop after the proof, no waiting
   for Low 60, 65a and 65b in order, without the owner's hardware as before. 65.8–65.12 stay out.
+- **2026-12-25, building 65.1**: no rule about padding. The drawing clamps every read to the frame's own rectangle, so
+  frames may touch; a warning would have sent people to repack sheets for nothing. It stays for compressed images.
 - **2026-12-25, the independent reviewer**: §10. It changed the plan in four places: sheets have pages; frames and steps
   are rows and edits are ops; sprites are batch members and not rows of the stored copies' table; all directions of an
   animation share their timing.

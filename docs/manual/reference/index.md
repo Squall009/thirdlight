@@ -21,17 +21,17 @@ What the engine offers, generated from its source: the objects, components and c
 | [Content documents](content.md) | Content blocks |
 | [Content documents (environment to input)](content-blocks-environment.md) | environment — Environment, input — Input |
 | [Content documents (materials to materials)](content-blocks-materials.md) | materials — Materials |
-| [Content documents (animators to speakers)](content-blocks-animators.md) | 15 sections |
-| [Content documents (dialogueSettings to lighting)](content-blocks-dialogue-settings.md) | 17 sections |
+| [Content documents (animators to behaviorGroups)](content-blocks-animators.md) | animators — Animator controllers, effects — Effects, scriptLibraries — Script libraries, voxelKits — Voxel kits, dressings — Scatters, spriteSheets — Sprite sheets, biomes — Biomes, materialProfiles — Physical profiles, uiDocuments — UI documents, modes — Game modes, behaviorGroups — Behavior groups |
+| [Content documents (shell to lighting)](content-blocks-shell.md) | 22 sections |
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
-| [Command op arguments (acknowledgeBehaviorTrust to setAnimator)](ops-detail-a-s.md) | 70 sections |
-| [Command op arguments (setAssetOptions to writeKitTestScene)](ops-detail-s-w.md) | 44 sections |
-| [Types (AcknowledgeBehaviorTrustArgs to FluidGroup)](types-a-f.md) | 96 sections |
-| [Types (FogConfig to PrefabPartRemoval)](types-f-p.md) | 100 sections |
-| [Types (ProbeBake to UiEasing)](types-p-u.md) | 83 sections |
-| [Types (UiEngineAction to WindOctave)](types-u-w.md) | 44 sections |
+| [Command op arguments (acknowledgeBehaviorTrust to rewriteSplines)](ops-detail-a-r.md) | 70 sections |
+| [Command op arguments (setAddress to writeKitTestScene)](ops-detail-s-w.md) | 47 sections |
+| [Types (AcknowledgeBehaviorTrustArgs to FLUID_FIELDS)](types-a-f.md) | 95 sections |
+| [Types (FluidField to PrefabOverride)](types-f-p.md) | 102 sections |
+| [Types (PrefabOverrideTargetArgs to TrimRow)](types-p-t.md) | 88 sections |
+| [Types (TrimSheet to WindOctave)](types-t-w.md) | 52 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 14 sections |
 | [Script API types (from `BehaviorAnimatorHandle`)](script-types-behavior-animator-handle.md) | 29 sections |
@@ -65,11 +65,11 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `play-recording.ts`, `rebind.ts`, `storage.ts` |
 | [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 31 sections |
 | [Limits and defaults: project-model (part 2, from `manifest.ts`)](limits-project-model-2.md) | 27 sections |
-| [Limits and defaults: project-model (part 3, from `sockets.ts`)](limits-project-model-3.md) | 20 sections |
+| [Limits and defaults: project-model (part 3, from `sockets.ts`)](limits-project-model-3.md) | 21 sections |
 | [Limits and defaults: protocol](limits-protocol.md) | `bridge-voxels.ts`, `bridge.ts`, `content.ts`, `delivery.ts`, `diagnostics-bound.ts`, `http.ts`, `job-export.ts`, `m3.ts`, `play-problems.ts`, `play-sections.ts`, `wire-change.ts`, `ws-events.ts` |
 | [Limits and defaults: runtime](limits-runtime.md) | 32 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |
-| [MCP tools (part 2, from tl_command: Materials, instances, graph materials and material functions)](mcp-tools-2.md) | 17 sections |
+| [MCP tools (part 2, from tl_command: Materials, instances, graph materials and material functions)](mcp-tools-2.md) | 18 sections |
 | [MCP tools (part 3, from tl_command: Project UI: documents, widgets, styles, actions)](mcp-tools-3.md) | `tl_content_job`, `tl_content_query`, `tl_content_upload` |
 | [MCP tools (part 4, from tl_diagnostics)](mcp-tools-4.md) | 13 sections |
 

@@ -41,10 +41,10 @@ use a material's [scatter](../features/voxel/scatter.md) (see
    `{"transforms": [x, y, z, qx, qy, qz, qw, sx, sy, sz, …]}` (up to 4,096
    copies inline) answers `{"ok": true, "digest": "…", "count": 50}`. MCP:
    `tl_instance_buffer {transforms}`.
-2. Make the set: [`createEntity`](../reference/ops-detail-a-s.md#op-createEntity)
+2. Make the set: [`createEntity`](../reference/ops-detail-a-r.md#op-createEntity)
    `{"sceneId": "scene-main", "kind": "group", "name": "Rocks", "components": {"instances": {"asset": {"assetId": "<model>"}, "buffer": "<digest>", "count": 50}}}`
    ([`instances`](../reference/components-rendering-1.md#component-instances)).
-3. Brush strokes: [`paintInstances`](../reference/ops-detail-a-s.md#op-paintInstances)
+3. Brush strokes: [`paintInstances`](../reference/ops-detail-a-r.md#op-paintInstances)
    `{"entityId": "<set>", "mode": "paint", "dabs": [[12, 1, 12], [13, 1, 13]], "brush": {"radius": 3, "density": 0.5, "spacing": 1, "scale": [0.8, 1.2], "yaw": 360, "align": 0, "seed": 7}}`.
    The same stroke always gives the same copies; painting it again adds
    none.

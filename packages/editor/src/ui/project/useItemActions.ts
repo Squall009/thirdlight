@@ -89,6 +89,7 @@ const DELETE_OP: Readonly<Record<string, string>> = {
   timeline: 'deleteTimeline',
   dressing: 'deleteDressing',
   biome: 'deleteBiome',
+  spritesheet: 'deleteSpriteSheet',
 };
 
 export interface ItemActionsDeps {
@@ -270,6 +271,8 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
           return ['setScriptLibrary', { libraryId: id, name }];
         case 'prefab':
           return ['updatePrefab', { prefabId: id, displayName: name }];
+        case 'spritesheet':
+          return ['editSpriteSheet', { sheetId: id, name }];
         case 'biome': {
           const b = one(biomes, 'biomeId');
           return b === undefined ? null : ['setBiome', { biome: { ...b, name } }];
@@ -280,7 +283,7 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
     },
     [materials, graphs, animators, timelines, uiDocuments, uiThemes, biomes],
   );
-  const canRename = useCallback((kind: string) => ['material', 'graph', 'animator', 'timeline', 'ui', 'uitheme', 'effect', 'dialogue', 'library', 'prefab', 'biome'].includes(kind), []);
+  const canRename = useCallback((kind: string) => ['material', 'graph', 'animator', 'timeline', 'ui', 'uitheme', 'effect', 'dialogue', 'library', 'prefab', 'biome', 'spritesheet'].includes(kind), []);
   const rename = useCallback(
     async (item: ProjectItem, rawName: string): Promise<string | null> => {
       const c = clientRef.current;

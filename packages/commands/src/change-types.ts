@@ -363,6 +363,30 @@ export interface SetDressingInverse {
   restore: import('@thirdlight/project-model').DressingDef | null;
 }
 
+/** `setSpriteSheet`/`deleteSpriteSheet` change data: one sprite sheet before and after (null = none). */
+export interface SetSpriteSheetChange {
+  type: 'setSpriteSheet';
+  sheetId: string;
+  previous: import('@thirdlight/project-model').SpriteSheet | null;
+  next: import('@thirdlight/project-model').SpriteSheet | null;
+}
+export interface SetSpriteSheetInverse {
+  kind: 'setSpriteSheet';
+  sheetId: string;
+  restore: import('@thirdlight/project-model').SpriteSheet | null;
+}
+/** `editSpriteSheet` change data: what the edit made different in one sheet (an undo carries the patch back). */
+export interface EditSpriteSheetChange {
+  type: 'editSpriteSheet';
+  sheetId: string;
+  patch: import('@thirdlight/project-model').SpriteSheetPatch;
+}
+export interface EditSpriteSheetInverse {
+  kind: 'editSpriteSheet';
+  sheetId: string;
+  patch: import('@thirdlight/project-model').SpriteSheetPatch;
+}
+
 /** `setMaterialProfile`/`deleteMaterialProfile` change data: one of the project's physical profiles before and after (null = none). */
 export interface SetMaterialProfileChange {
   type: 'setMaterialProfile';
@@ -836,6 +860,8 @@ export type ChangeData =
   | SetKitChange
   | SetVoxelKitChange
   | SetDressingChange
+  | SetSpriteSheetChange
+  | EditSpriteSheetChange
   | SetBiomeChange
   | SetMaterialProfileChange
   | SetUiChange
@@ -897,6 +923,8 @@ export type ForwardChange =
   | SetKitChange
   | SetVoxelKitChange
   | SetDressingChange
+  | SetSpriteSheetChange
+  | EditSpriteSheetChange
   | SetBiomeChange
   | SetMaterialProfileChange
   | SetUiChange
@@ -1113,6 +1141,8 @@ export type InverseSpec =
   | SetKitInverse
   | SetVoxelKitInverse
   | SetDressingInverse
+  | SetSpriteSheetInverse
+  | EditSpriteSheetInverse
   | SetBiomeInverse
   | SetMaterialProfileInverse
   | GraphEditInverse

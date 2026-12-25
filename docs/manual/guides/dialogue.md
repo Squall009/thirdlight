@@ -73,7 +73,7 @@ the conditions and effects on dialogue variables.
        {"id": "w7", "from": {"node": "no", "port": "next"}, "to": {"node": "end", "port": "in"}}]}}}
    ```
    Later edits can go node by node with
-   [`graphEdit`](../reference/ops-detail-a-s.md#op-graphEdit) (owner kind
+   [`graphEdit`](../reference/ops-detail-a-r.md#op-graphEdit) (owner kind
    `dialogue`).
 3. Publish and attach the script ([the script guide](scripts.md#through-the-api)).
 4. Play, press interact as test input, and observe `dialogue`: `running`,

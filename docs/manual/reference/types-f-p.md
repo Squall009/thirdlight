@@ -1,8 +1,33 @@
-# Types (FogConfig to PrefabPartRemoval)
+# Types (FluidField to PrefabOverride)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-fluid-field"></a>
+### FluidField
+
+Declared in `packages/project-model/src/voxel-fluid.ts`.
+
+```ts
+/** One field of a group: its kind and, for numbers, its range. */
+type FluidField =
+  | { readonly kind: 'color' }
+  | { readonly kind: 'number'; readonly min: number; readonly max: number; readonly int?: true }
+  | { readonly kind: 'bool' }
+  | { readonly kind: 'vec2'; readonly min: number; readonly max: number }
+  | { readonly kind: 'texture' }
+  | { readonly kind: 'audio' };
+```
+
+<a id="type-fluid-group"></a>
+### FluidGroup
+
+Declared in `packages/project-model/src/voxel-fluid.ts`.
+
+```ts
+type FluidGroup = keyof typeof FLUID_FIELDS;
+```
 
 <a id="type-fog-config"></a>
 ### FogConfig
@@ -53,6 +78,24 @@ Declared in `packages/project-model/src/frame-rate-cap.ts`.
 
 ```ts
 type FrameRateCap = (typeof FRAME_RATE_CAPS)[number];
+```
+
+<a id="type-frame-rect"></a>
+### FrameRect
+
+Declared in `packages/project-model/src/sprite-sheet.ts`.
+
+```ts
+type FrameRect = [id: string, page: number, x: number, y: number, w: number, h: number];
+```
+
+<a id="type-frame-trim"></a>
+### FrameTrim
+
+Declared in `packages/project-model/src/sprite-sheet.ts`.
+
+```ts
+type FrameTrim = [trimX: number, trimY: number, fullW: number, fullH: number];
 ```
 
 <a id="type-game-data-json"></a>
@@ -1582,40 +1625,4 @@ Declared in `packages/project-model/src/prefab-links.ts`.
 ```ts
 /** One difference a copy keeps from its prefab, on the part `part` names. */
 type PrefabOverride = PrefabFieldOverride | PrefabFieldRemoval | PrefabPartRemoval;
-```
-
-<a id="type-prefab-override-target-args"></a>
-### PrefabOverrideTargetArgs
-
-Declared in `packages/commands/src/prefab-link-types.ts`.
-
-```ts
-/**
- * Names the overrides of one copy: `entityId` is the copy (its root) or one
- * of its parts. `part` names a part of the copy by its part path (a removed
- * part has no object to name); `path` one field of that part (`name`,
- * `tags`, `components/<component>[/<field>…]`). `all` names every override
- * of the copy (and, to apply, the objects added to it). To apply, `entityId`
- * may also name an object added to a copy, alone: it becomes a part of that
- * copy's prefab (a linked copy added so nests in it).
- */
-interface PrefabOverrideTargetArgs {
-  entityId: string;
-  part?: string;
-  path?: string;
-  all?: boolean;
-}
-```
-
-<a id="type-prefab-part-removal"></a>
-### PrefabPartRemoval
-
-Declared in `packages/project-model/src/prefab-links.ts`.
-
-```ts
-/** A removed part, with every part under it. Never the root. */
-interface PrefabPartRemoval {
-  part: string;
-  remove: true;
-}
 ```

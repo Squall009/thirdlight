@@ -65,7 +65,7 @@ fields: [Material graph nodes](../reference/graph-material.md).
    `{"entityId": "<object>", "component": "materialParams", "value": {"glow": {"tint": "#20a040"}}}`.
 4. An instance: `setMaterial` with
    `{"material": {"materialId": "glow-red", "name": "Glow red", "shader": "standard", "params": {}, "textures": {}, "instanceOf": "glow", "values": {"tint": "#c02020"}}}`.
-5. Later graph edits ([`graphEdit`](../reference/ops-detail-a-s.md#op-graphEdit)):
+5. Later graph edits ([`graphEdit`](../reference/ops-detail-a-r.md#op-graphEdit)):
    `{"owner": {"kind": "material", "id": "glow"}, "ops": [{"op": "addNodes", "nodes": [...]}, {"op": "connect", "edges": [...]}]}`,
    one undo step for the whole list.
 6. Play and take a screenshot: both objects show the rim; the override's

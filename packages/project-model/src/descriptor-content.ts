@@ -54,6 +54,7 @@ import { asset, bool, color, enm, entity, ID, int, json, list, map, NAME, num, o
 import { NET_ADDRESS_PLAYER, NET_URL_MAX_LENGTH } from './net-endpoints';
 import { ASSET_KINDS, type ContentBlockDescriptor, type DescriptorJson, type DescriptorUnit, type FieldDescriptor, type ListFieldDescriptor, type ObjectFieldDescriptor } from './descriptor-types';
 import { MODE_ITEM } from './descriptor-components';
+import { spriteSheets } from './sprite-sheet-descriptor';
 
 // ---- content blocks ----------------------------------------------------------------
 
@@ -596,6 +597,7 @@ export const CONTENT: readonly ContentBlockDescriptor[] = [
     ]), { default: [] }),
     ops: ['setDressing', 'deleteDressing'],
   },
+  spriteSheets,
   {
     key: 'biomes',
     label: 'Biomes',

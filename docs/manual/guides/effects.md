@@ -64,7 +64,7 @@ visual only: the game simulation never reads them back.
         {"id": "e6", "from": {"node": "update", "port": "then"}, "to": {"node": "grav", "port": "in"}},
         {"id": "e7", "from": {"node": "output", "port": "then"}, "to": {"node": "bb", "port": "in"}}]}}]}}
    ```
-   Later edits of one system: [`graphEdit`](../reference/ops-detail-a-s.md#op-graphEdit)
+   Later edits of one system: [`graphEdit`](../reference/ops-detail-a-r.md#op-graphEdit)
    `{"owner": {"kind": "effect", "id": "sparks/main"}, "ops": [...]}`.
 2. Play it on an object ([`effect`](../reference/components-rendering-1.md#component-effect)):
    `setComponent {"entityId": "<object>", "component": "effect", "value": {"effectId": "sparks"}}`.

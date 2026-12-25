@@ -1,4 +1,4 @@
-# Types (AcknowledgeBehaviorTrustArgs to FluidGroup)
+# Types (AcknowledgeBehaviorTrustArgs to FLUID_FIELDS)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -1159,6 +1159,20 @@ Declared in `packages/voxel/src/edit-command.ts`.
 type EditMode = 'place' | 'add' | 'dig' | 'paint';
 ```
 
+<a id="type-edit-sprite-sheet-args"></a>
+### EditSpriteSheetArgs
+
+Declared in `packages/commands/src/sprite-sheet-ops.ts`.
+
+```ts
+/** `editSpriteSheet`'s args: a patch, whose pages may leave their size out, and a grid to cut. */
+interface EditSpriteSheetArgs extends Omit<SpriteSheetPatch, 'pages'> {
+  sheetId: string;
+  pages?: (Omit<SpritePage, 'size'> & { size?: [number, number] })[];
+  grid?: SpriteGrid;
+}
+```
+
 <a id="type-edit-version"></a>
 ### EditVersion
 
@@ -1554,29 +1568,4 @@ Declared in `packages/project-model/src/voxel-fluid.ts`.
  * scattering past 100 a metre are opaque within a centimetre; waves past 20 m high or 1 km long are not a surface's).
  */
 const FLUID_FIELDS: Readonly<{ readonly look: { readonly deepColor: { readonly kind: "color"; }; readonly shallowColor: { readonly kind: "color"; }; readonly absorption: { readonly kind: "number"; readonly min: 0; readonly max: 100; }; readonly scattering: { readonly kind: "number"; readonly min: 0; readonly max: 100; }; readonly roughness: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; readonly refraction: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; readonly normalMap: { readonly kind: "texture"; }; readonly normalScale: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; readonly normalTiling: { readonly kind: "number"; readonly min: 0.01; readonly max: 100; }; readonly fresnel: { readonly kind: "number"; readonly min: 0; readonly max: 10; }; readonly glow: { readonly kind: "bool"; }; }; readonly waves: { readonly amplitude: { readonly kind: "number"; readonly min: 0; readonly max: 20; }; readonly wavelength: { readonly kind: "number"; readonly min: 0.1; readonly max: 1000; }; readonly steepness: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; readonly count: { readonly kind: "number"; readonly min: 0; readonly max: 8; readonly int: true; }; readonly windTurn: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; readonly windDrive: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; }; readonly flow: { readonly speedScale: { readonly kind: "number"; readonly min: 0; readonly max: 10; }; readonly stretch: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; readonly drift: { readonly kind: "vec2"; readonly min: -10; readonly max: 10; }; readonly flowRate: { readonly kind: "number"; readonly min: 0; readonly max: 100; }; }; readonly foam: { readonly shoreWidth: { readonly kind: "number"; readonly min: 0; readonly max: 20; }; readonly speedThreshold: { readonly kind: "number"; readonly min: 0; readonly max: 50; }; readonly interaction: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; readonly texture: { readonly kind: "texture"; }; }; readonly caustics: { readonly on: { readonly kind: "bool"; }; readonly strength: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; readonly scale: { readonly kind: "number"; readonly min: 0.1; readonly max: 100; }; }; readonly underwater: { readonly fogColor: { readonly kind: "color"; }; readonly density: { readonly kind: "number"; readonly min: 0; readonly max: 100; }; readonly tint: { readonly kind: "color"; }; readonly muffle: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; }; readonly sound: { readonly still: { readonly kind: "audio"; }; readonly flowing: { readonly kind: "audio"; }; readonly falling: { readonly kind: "audio"; }; }; }>;
-```
-
-<a id="type-fluid-field"></a>
-### FluidField
-
-Declared in `packages/project-model/src/voxel-fluid.ts`.
-
-```ts
-/** One field of a group: its kind and, for numbers, its range. */
-type FluidField =
-  | { readonly kind: 'color' }
-  | { readonly kind: 'number'; readonly min: number; readonly max: number; readonly int?: true }
-  | { readonly kind: 'bool' }
-  | { readonly kind: 'vec2'; readonly min: number; readonly max: number }
-  | { readonly kind: 'texture' }
-  | { readonly kind: 'audio' };
-```
-
-<a id="type-fluid-group"></a>
-### FluidGroup
-
-Declared in `packages/project-model/src/voxel-fluid.ts`.
-
-```ts
-type FluidGroup = keyof typeof FLUID_FIELDS;
 ```

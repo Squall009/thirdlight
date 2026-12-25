@@ -165,6 +165,7 @@ function packIds(pack: Pack): { list: string; key: string; id: string }[] {
     setBlockType: ['blockTypes', 'block', 'blockId'],
     setKit: ['kits', 'kit', 'kitId'],
     setDressing: ['dressings', 'dressing', 'dressingId'],
+    setSpriteSheet: ['spriteSheets', 'sheet', 'sheetId'],
     setEffect: ['effects', 'effect', 'effectId'],
   };
   for (const c of pack.commands) {

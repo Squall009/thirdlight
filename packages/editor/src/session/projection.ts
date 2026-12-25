@@ -745,6 +745,9 @@ export class Projection {
       case 'setDressing':
       // Biomes (read from the next full state).
       case 'setBiome':
+      // Sprite sheets (read from the project index by id: a sheet lists its frames, and a game holds many).
+      case 'setSpriteSheet':
+      case 'editSpriteSheet':
       // Physical profiles (read from the next full state).
       case 'setMaterialProfile':
       // UI documents and themes too.

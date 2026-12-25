@@ -38,6 +38,7 @@
     "./voxel-cover": "./src/voxel-dressing-source.ts",
     "./dressing": "./src/dressing.ts",
     "./biome": "./src/biome.ts",
+    "./sprite-sheet-check": "./src/sprite-sheet-check.ts",
     "./model-levels": "./src/model-levels.ts",
     "./model-stamp": "./src/model-stamp.ts",
     "./voxel-surface-textures": "./src/voxel-surface-textures.ts",

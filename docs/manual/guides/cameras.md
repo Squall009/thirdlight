@@ -52,7 +52,7 @@ what is on screen to the new one (**Blend in**: cut, linear or eased over
 
 ## Through the API
 
-1. The follow camera ([`createEntity`](../reference/ops-detail-a-s.md#op-createEntity)):
+1. The follow camera ([`createEntity`](../reference/ops-detail-a-r.md#op-createEntity)):
    `{"sceneId": "scene-main", "kind": "group", "name": "Follow camera", "components": {"virtualCamera": {"rig": "follow", "target": "<player>", "targetOffset": [0, 1, 0], "distance": 9, "pitch": 10, "damping": 0.2, "priority": 10}}}`.
 2. The overview: `{"sceneId": "scene-main", "kind": "group", "name": "Overview camera", "transform": {"position": [8, 9, 22]}, "components": {"virtualCamera": {"rig": "fixed", "target": "<landmark>", "priority": 0, "blend": "eased", "blendTime": 1}}}`.
 3. Publish the script above ([the script guide](scripts.md#through-the-api))

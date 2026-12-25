@@ -20,6 +20,11 @@ export interface ShippedMaterialsInput {
   readonly assets: readonly { readonly materials?: unknown }[];
 }
 
+/** Every object of a build's scenes (a capture without a scene list holds its one scene). */
+export function buildEntities(read: { readonly scene?: unknown; readonly scenes?: readonly unknown[] | undefined }): readonly { readonly components?: unknown }[] {
+  return (read.scenes ?? [read.scene]).flatMap((sc) => (sc as { entities?: { components?: unknown }[] } | null | undefined)?.entities ?? []);
+}
+
 /** The shipped materials, resolved (undefined: the content has no material list). */
 export function shippedMaterials(o: ShippedMaterialsInput): MaterialDef[] | undefined {
   const content = o.content as { materials?: MaterialDef[]; prefabs?: PrefabDefinition[]; effects?: EffectDef[]; timelines?: TimelineAsset[]; voxelKits?: { material?: string }[] } | null;
@@ -53,8 +58,7 @@ export function shippedMaterials(o: ShippedMaterialsInput): MaterialDef[] | unde
 export function shippedMaterialsOfCapture(read: { readonly projectId: string; readonly revision: number; readonly scene: unknown; readonly content: unknown; readonly scenes?: readonly unknown[] }, sha256: (bytes: Uint8Array) => string): MaterialDef[] | undefined | null {
   const view = captureContentViewV3(read.scene, read.content, { projectId: read.projectId, revision: read.revision }, read.scenes, loadableAssetIds(read.content), sha256);
   if (!view.ok) return null;
-  const entities = read.scenes !== undefined ? read.scenes.flatMap((sc) => ((sc as { entities?: { components?: unknown }[] }).entities ?? [])) : ((read.scene as { entities?: { components?: unknown }[] } | null)?.entities ?? []);
-  return shippedMaterials({ content: read.content, entities, assets: view.normalized.assets });
+  return shippedMaterials({ content: read.content, entities: buildEntities(read), assets: view.normalized.assets });
 }
 
 /**

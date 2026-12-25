@@ -31,6 +31,7 @@ import { GRAPH_KINDS } from './graph-kinds';
 import { canonicalEffects, validateEffects } from './effects';
 import { RETIRED_CONTENT_KEYS, retiredCopy, validateRetiredValue, type RetiredObject } from './retired-formats';
 import { canonicalDressings, validateDressings, type DressingDef } from './dressing';
+import { canonicalSpriteSheets, validateSpriteSheets, type SpriteSheet } from './sprite-sheet';
 import { canonicalBiomes, validateBiomes, type BiomeDef } from './biome';
 import { canonicalVoxelKits, validateVoxelKits, type VoxelKit } from './voxel-kit';
 import { canonicalModes, validateBehaviorGroups, validateModeReferences, validateModes } from './modes';
@@ -134,8 +135,8 @@ function validateContentV3Value(doc: Record<string, unknown>, version: 3 | 4 = 3
     if (doc[key] === undefined) errors.push(fieldMissing(`/${pointerSegment(key)}`, key));
   }
   for (const k of Object.keys(doc)) {
-    if (!required.includes(k) && k !== 'tags' && !(version === 4 && k === 'game') && !(version === 4 && (k === 'materials' || k === 'environment' || k === 'lighting' || k === 'animators' || k === 'input' || k === 'flow' || k === 'graphs' || k === 'effects' || k === 'scriptLibraries' || k === 'blockTypes' || k === 'cellFields' || k === 'blockStamps' || k === 'collisionLayers' || k === 'saveSchema' || k === 'uiDocuments' || k === 'uiThemes' || k === 'timelines' || k === 'modes' || k === 'behaviorGroups' || k === 'dialogues' || k === 'speakers' || k === 'dialogueSettings' || k === 'eventCues' || k === 'shell' || k === 'loadable' || k === 'lightLayers' || k === 'kits' || k === 'voxelKits' || k === 'dressings' || k === 'biomes' || k === 'materialProfiles' || k === 'netEndpoints'))) {
-      errors.push(unexpectedField(`/${pointerSegment(k)}`, k, [...required, 'tags (optional)', ...(version === 4 ? ['materials (optional)', 'environment (optional)', 'lighting (optional)', 'animators (optional)', 'input (optional)', 'graphs (optional)', 'effects (optional)', 'scriptLibraries (optional)', 'blockTypes (optional)', 'cellFields (optional)', 'blockStamps (optional)', 'collisionLayers (optional)', 'saveSchema (optional)', 'uiDocuments (optional)', 'uiThemes (optional)', 'timelines (optional)', 'modes (optional)', 'behaviorGroups (optional)', 'dialogues (optional)', 'speakers (optional)', 'dialogueSettings (optional)', 'eventCues (optional)', 'shell (optional)', 'loadable (optional)', 'lightLayers (optional)', 'kits (optional)', 'voxelKits (optional)', 'dressings (optional)', 'biomes (optional)', 'materialProfiles (optional)', 'netEndpoints (optional)'] : [])].join(', ')));
+    if (!required.includes(k) && k !== 'tags' && !(version === 4 && k === 'game') && !(version === 4 && (k === 'materials' || k === 'environment' || k === 'lighting' || k === 'animators' || k === 'input' || k === 'flow' || k === 'graphs' || k === 'effects' || k === 'scriptLibraries' || k === 'blockTypes' || k === 'cellFields' || k === 'blockStamps' || k === 'collisionLayers' || k === 'saveSchema' || k === 'uiDocuments' || k === 'uiThemes' || k === 'timelines' || k === 'modes' || k === 'behaviorGroups' || k === 'dialogues' || k === 'speakers' || k === 'dialogueSettings' || k === 'eventCues' || k === 'shell' || k === 'loadable' || k === 'lightLayers' || k === 'kits' || k === 'voxelKits' || k === 'dressings' || k === 'spriteSheets' || k === 'biomes' || k === 'materialProfiles' || k === 'netEndpoints'))) {
+      errors.push(unexpectedField(`/${pointerSegment(k)}`, k, [...required, 'tags (optional)', ...(version === 4 ? ['materials (optional)', 'environment (optional)', 'lighting (optional)', 'animators (optional)', 'input (optional)', 'graphs (optional)', 'effects (optional)', 'scriptLibraries (optional)', 'blockTypes (optional)', 'cellFields (optional)', 'blockStamps (optional)', 'collisionLayers (optional)', 'saveSchema (optional)', 'uiDocuments (optional)', 'uiThemes (optional)', 'timelines (optional)', 'modes (optional)', 'behaviorGroups (optional)', 'dialogues (optional)', 'speakers (optional)', 'dialogueSettings (optional)', 'eventCues (optional)', 'shell (optional)', 'loadable (optional)', 'lightLayers (optional)', 'kits (optional)', 'voxelKits (optional)', 'dressings (optional)', 'spriteSheets (optional)', 'biomes (optional)', 'materialProfiles (optional)', 'netEndpoints (optional)'] : [])].join(', ')));
     }
   }
   if (version === 4 && doc['scenes'] !== undefined) {
@@ -280,6 +281,8 @@ function validateContentV3Value(doc: Record<string, unknown>, version: 3 | 4 = 3
   if (version === 4 && doc['voxelKits'] !== undefined && !same('voxelKits')) validateVoxelKits(doc['voxelKits'], '/voxelKits', errors, trusted('voxelKits'));
   // Dressings (v4): their shapes and format; the models their species name are not checked (a missing one grows nothing).
   if (version === 4 && doc['dressings'] !== undefined && !same('dressings')) validateDressings(doc['dressings'], '/dressings', errors, trusted('dressings'));
+  // Sprite sheets (v4): their shapes and what they name in themselves; a missing or changed texture is a Problem, not a refusal.
+  if (version === 4 && doc['spriteSheets'] !== undefined && !same('spriteSheets')) validateSpriteSheets(doc['spriteSheets'], '/spriteSheets', errors, trusted('spriteSheets'));
   // Biomes (v4): their shapes, format and refused conditions; a material id no material holds is a Problem, not a refusal.
   if (version === 4 && doc['biomes'] !== undefined && !same('biomes')) validateBiomes(doc['biomes'], '/biomes', errors, trusted('biomes'));
   // The physical profiles (v4), and what the materials' physical, voxel and kit fields name.
@@ -443,7 +446,7 @@ export function isNormalizedContent(c: unknown): boolean {
 }
 
 /** The lists whose records are each a project resource (a file of its own), capped one by one. */
-const RESOURCE_LISTS = ['assets', 'prefabs', 'behaviors', 'materials', 'animators', 'graphs', 'effects', 'scriptLibraries', 'uiDocuments', 'uiThemes', 'dialogues', 'timelines', 'kits', 'voxelKits', 'dressings', 'biomes'] as const;
+const RESOURCE_LISTS = ['assets', 'prefabs', 'behaviors', 'materials', 'animators', 'graphs', 'effects', 'scriptLibraries', 'uiDocuments', 'uiThemes', 'dialogues', 'timelines', 'kits', 'voxelKits', 'dressings', 'spriteSheets', 'biomes'] as const;
 
 /** The environment's presets: a list inside `environment`, each preset its own file too. */
 function envPresetsOf(c: Record<string, unknown> | undefined): unknown {
@@ -575,6 +578,7 @@ const CANONICAL_KEYS: readonly CanonicalKey[] = [
   { key: 'kits', canon: (l: RetiredObject[]) => sortedRecord(l, (k) => String(k['kitId'])).map(retiredCopy), idOf: (k: RetiredObject) => String(k['kitId']), present: nonEmpty },
   { key: 'voxelKits', canon: canonicalVoxelKits, idOf: (k: VoxelKit) => k.voxelKitId, present: nonEmpty },
   { key: 'dressings', canon: canonicalDressings, idOf: (d: DressingDef) => d.dressingId, present: nonEmpty },
+  { key: 'spriteSheets', canon: canonicalSpriteSheets, idOf: (s: SpriteSheet) => s.sheetId, present: nonEmpty },
   { key: 'biomes', canon: canonicalBiomes, idOf: (b: BiomeDef) => b.biomeId, present: nonEmpty },
   { key: 'materialProfiles', canon: canonicalMaterialProfiles, present: nonEmpty },
   { key: 'uiDocuments', canon: canonicalUiDocuments, idOf: (d: { uiDocumentId: string }) => d.uiDocumentId, present: nonEmpty },

@@ -33,10 +33,12 @@ const TYPE_ALIASES: Readonly<Record<string, readonly string[]>> = {
   uidocument: ['ui'],
   conversation: ['dialogue'],
   scatter: ['dressing'],
+  sprite: ['spritesheet'],
+  spriteatlas: ['spritesheet'],
 };
 
-/** The words the window shows for a kind whose stored name is not the one the editor uses (the `dressing` kind is a material's scatter). */
-const KIND_SHOWN: Readonly<Record<string, string>> = { dressing: 'scatter' };
+/** The words the window shows for a kind whose stored name is not the one the editor uses (the `dressing` kind is a material's scatter), or is no word. */
+const KIND_SHOWN: Readonly<Record<string, string>> = { dressing: 'scatter', spritesheet: 'sprite sheet' };
 
 /** A kind as the window shows it (its tile, the kind filter); `t:` takes either word. */
 export function shownKind(kind: string): string {

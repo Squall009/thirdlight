@@ -58,7 +58,7 @@ MCP's `tl_script_publish` sends to it, and so can any HTTP client.
 
 1. The library ([`setScriptLibrary`](../reference/ops-detail-s-w.md#op-setScriptLibrary)):
    `{"libraryId": "scoring", "name": "Scoring", "files": [{"path": "src/index.ts", "text": "…"}, {"path": "src/table.json", "text": "{ \"coin\": 5, \"gem\": 25 }\n"}]}`.
-2. The script's record ([`publishBehavior`](../reference/ops-detail-a-s.md#op-publishBehavior)):
+2. The script's record ([`publishBehavior`](../reference/ops-detail-a-r.md#op-publishBehavior)):
    `{"behaviorId": "scorer", "displayName": "Scorer", "mode": "declaration-create", "declaration": {"properties": []}}`.
 3. Check it compiles: `tl_script_publish`
    `{"behaviorId": "scorer", "check": true, "files": [{"path": "src/index.ts", "text": "…"}]}`
@@ -80,7 +80,7 @@ MCP's `tl_script_publish` sends to it, and so can any HTTP client.
    `"expectedRevision"` instead of `check` (`ownedTransforms: ["@self"]`
    when it moves its own object). While the source's digest is not
    acknowledged the answer is `behavior_trust_unacknowledged` with its
-   `sourceDigest`: send [`acknowledgeBehaviorTrust`](../reference/ops-detail-a-s.md#op-acknowledgeBehaviorTrust)
+   `sourceDigest`: send [`acknowledgeBehaviorTrust`](../reference/ops-detail-a-r.md#op-acknowledgeBehaviorTrust)
    `{"sourceDigest"}` and publish again. The script's source and each new
    library version it uses are acknowledged once each. The answer names the
    new revision and the declaration.

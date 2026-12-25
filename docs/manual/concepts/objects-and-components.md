@@ -64,9 +64,9 @@ under its section and changes nothing.
 
 ## Through the API
 
-- [`createEntity`](../reference/ops-detail-a-s.md#op-createEntity) makes an
+- [`createEntity`](../reference/ops-detail-a-r.md#op-createEntity) makes an
   object in a scene (or under a parent);
-  [`createEntities`](../reference/ops-detail-a-s.md#op-createEntities) makes
+  [`createEntities`](../reference/ops-detail-a-r.md#op-createEntities) makes
   many in one command.
 - [`setComponent`](../reference/ops-detail-s-w.md#op-setComponent) sets a
   component's fields; a `null` value removes the component.
@@ -74,7 +74,7 @@ under its section and changes nothing.
   turns or scales an object.
 - [`updateEntity`](../reference/ops-detail-s-w.md#op-updateEntity) renames it,
   changes its parent, its flags or its tags.
-- [`deleteEntity`](../reference/ops-detail-a-s.md#op-deleteEntity) removes it.
+- [`deleteEntity`](../reference/ops-detail-a-r.md#op-deleteEntity) removes it.
 
 Scripts read and write components of objects in the running game with
 [`ctx.entity`](../reference/script-api.md#ctx-entity). That changes the

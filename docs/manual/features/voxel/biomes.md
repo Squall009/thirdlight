@@ -108,7 +108,7 @@ compiled when the world opens, nearest the camera first.
 
 An existing world
 takes a map with `importBiomeMap {world, layer?, image, colours, tolerance?,
-metresPerPixel?, origin?}` ([op](../../reference/ops-detail-a-s.md#op-importBiomeMap)):
+metresPerPixel?, origin?}` ([op](../../reference/ops-detail-a-r.md#op-importBiomeMap)):
 into the biome layer `layer` names, else the lowest, else a new one above
 the highest heightmap layer; placed as the heightmap is unless it says.
 Either is one undo step.
@@ -124,7 +124,7 @@ writes the ground after it. A brush paints, it never clears: clear with the
 layer's mask. A patch narrower than about twice the blend width (24 m) mixes
 with the biome round it and shows only in part. Over MCP: `editLayer` with
 `"op": "biome"` and `"biome"` an id of the layer's table
-([op](../../reference/ops-detail-a-s.md#op-editLayer)).
+([op](../../reference/ops-detail-a-r.md#op-editLayer)).
 
 **Biome here** on the [Rules rail](world-editor.md#rules) reads, for a held
 point, the biome the column takes (and whether the blend changed it), the

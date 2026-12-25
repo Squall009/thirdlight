@@ -1,8 +1,96 @@
-# Content documents (dialogueSettings to lighting)
+# Content documents (shell to lighting)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The project's content blocks and their fields. Paths with `[]` are list items and `{}` map values.
+
+<a id="content-shell"></a>
+## shell — Game shell
+
+The menus around the game and its HUD, drawn with the project's UI documents: a title before play, pause, settings, controls (rebinding) and the save and load screens (project saves), the HUD shown while playing, and the game's scenes in order.
+
+- In every project: no
+- Written by: [`setShell`](ops-detail-s-w.md#op-setShell)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `screens` | object |  |  | **Screens.** The UI document drawn for each shell screen. Its buttons use the engine actions: resume, continue, back, open a screen, save or load a slot, set a setting, rebind, next scene (deprecated), load, unload or reload a scene. |
+| `screens.title` | uiDocument id |  |  | **Title.** Shown before play (the game waits behind it); absent: the game starts at once. |
+| `screens.pause` | uiDocument id |  |  | **Pause.** Shown while paused (absent: the engine's pause panel, with Resume only). |
+| `screens.settings` | uiDocument id |  |  | **Settings.** Opened by the settings or open action (volumes, quality). |
+| `screens.controls` | uiDocument id |  |  | **Controls.** The rebinding screen (rebind actions; $flow.input lists the actions and their keys). |
+| `screens.save` | uiDocument id |  |  | **Save.** Save slots (project saves; $flow.saves lists them). |
+| `screens.load` | uiDocument id |  |  | **Load.** Load slots (project saves). |
+| `simulate` | object |  |  | **While shown.** What runs under each screen: the engine pause (no steps), or the scripts outside behavior groups (physics and grouped scripts held) — a title or menu its scripts animate. |
+| `simulate.title` | enum: `pause`, `scripts` | `"pause"` |  | **Title.** What runs while the title screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
+| `simulate.pause` | enum: `pause`, `scripts` | `"pause"` |  | **Pause.** What runs while the pause screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
+| `simulate.settings` | enum: `pause`, `scripts` | `"pause"` |  | **Settings.** What runs while the settings screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
+| `simulate.controls` | enum: `pause`, `scripts` | `"pause"` |  | **Controls.** What runs while the controls screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
+| `simulate.save` | enum: `pause`, `scripts` | `"pause"` |  | **Save.** What runs while the save screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
+| `simulate.load` | enum: `pause`, `scripts` | `"pause"` |  | **Load.** What runs while the load screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
+| `hud` | list of uiDocument id, distinct |  |  | **HUD.** UI documents shown while the game plays (hidden behind the menus); bind to $flow.counters, $flow.health, $flow.prompts or script values. As many as the game needs, drawn in list order (later ones on top). |
+| `scenes` | list of objects |  |  | **Scene list.** The game's scenes in order, each with the spawn a kept player arrives at when it loads. Next scene (deprecated) moves along it. |
+| `scenes[].scene` | scene id |  |  | **Scene.** A scene of the project. (required) |
+| `scenes[].spawn` | object id (with `playerSpawn`), any scene |  |  | **Spawn.** The player spawn the character starts at (in that scene; absent: it stays where it is). |
+| `scenes[].fade` | number |  | 0 – 5, step 0.05 | **Fade.** Seconds the view fades out before a move to this scene and back in after it (absent or 0: no fade; the previous scene stays in view until this one is drawn). |
+| `scenes[].fadeColor` | color |  |  | **Fade colour.** The colour the view fades to (absent: black). |
+| `pause` | bool | `true` |  | **Pause allowed.** The pause input opens the pause screen. |
+| `status` | bool | `false` |  | **Status line.** A small debug line: the shell screen, the listed scene and the input prompts. |
+
+<a id="content-eventCues"></a>
+## eventCues — Event sounds
+
+Sounds the game plays when a signal is sent or an event happens (a trigger entered, something collected, damaged, touched…), by name.
+
+- In every project: no
+- Written by: [`setEventCues`](ops-detail-s-w.md#op-setEventCues)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `eventCues` | list of objects | `[]` |  | **Event sounds.** One row per signal or event that plays a sound. |
+| `eventCues[].on` | enum: `signal`, `event` | `"signal"` |  | **On.** A signal (by its name) or an event scripts see in ctx.events (by its type: enter, exit, collected, damaged, died, contact…, or an animator clip event's name). (required) |
+| `eventCues[].name` | string, 1–64 chars | `"trigger"` |  | **Name.** The signal's name, or the event's type or name. (required) |
+| `eventCues[].entity` | object id, any scene |  |  | **Object.** Only this object's events (absent: any object's). (applies when `on` is `event`) |
+| `eventCues[].assetId` | asset id (audio) |  |  | **Sound.** The audio asset played. (required) |
+| `eventCues[].volume` | number | `1` | 0 – 1, step 0.05 | **Volume.** How loud (0–1). |
+| `eventCues[].bus` | enum: `sfx`, `music`, `voice`, `ui` | `"sfx"` |  | **Bus.** The mixer bus it plays on. |
+| `eventCues[].maxLateMs` | int | `500` | 0 – 60000, step 1, ms | **Late by at most.** When its file is not loaded yet, it still starts this long after the event; later it is dropped. |
+
+<a id="content-uiThemes"></a>
+## uiThemes — UI themes
+
+Named styles and icons UI documents share.
+
+- In every project: no
+- Written by: [`setUiTheme`](ops-detail-s-w.md#op-setUiTheme), [`deleteUiTheme`](ops-detail-a-r.md#op-deleteUiTheme)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `uiThemes` | list of JSON: `UiTheme` ([UiTheme](types-t-w.md#type-ui-theme)) | `[]` |  | **UI themes.** The project's themes (each its own file). |
+
+<a id="content-dialogues"></a>
+## dialogues — Dialogues
+
+Conversations: node graphs of lines (speaker, expression, text, voice clip), choices, conditions and effects, signals and jumps.
+
+- In every project: no
+- Written by: [`setDialogue`](ops-detail-s-w.md#op-setDialogue), [`deleteDialogue`](ops-detail-a-r.md#op-deleteDialogue), [`graphEdit`](ops-detail-a-r.md#op-graphEdit)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `dialogues` | list of JSON: `DialogueDocument` ([DialogueDocument](types-a-f.md#type-dialogue-document)) | `[]` |  | **Dialogues.** The project's conversations (each its own file). |
+
+<a id="content-speakers"></a>
+## speakers — Speakers
+
+Who speaks in conversations: name, name-plate colour, portraits per expression, voice profile, text blip.
+
+- In every project: no
+- Written by: [`setSpeaker`](ops-detail-s-w.md#op-setSpeaker), [`deleteSpeaker`](ops-detail-a-r.md#op-deleteSpeaker)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `speakers` | list of JSON: `DialogueSpeaker` ([DialogueSpeaker](types-a-f.md#type-dialogue-speaker)) | `[]` |  | **Speakers.** The project's speakers. |
 
 <a id="content-dialogueSettings"></a>
 ## dialogueSettings — Dialogue settings
@@ -22,11 +110,11 @@ Text speed, auto-advance and its delay, the music/SFX duck under a voice, the ba
 Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals and fades on a time ruler, played by scripts or signals.
 
 - In every project: no
-- Written by: [`setTimeline`](ops-detail-s-w.md#op-setTimeline), [`deleteTimeline`](ops-detail-a-s.md#op-deleteTimeline)
+- Written by: [`setTimeline`](ops-detail-s-w.md#op-setTimeline), [`deleteTimeline`](ops-detail-a-r.md#op-deleteTimeline)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `timelines` | list of JSON: `TimelineAsset` ([TimelineAsset](types-p-u.md#type-timeline-asset)) | `[]` |  | **Timelines.** The project's timelines (each its own file). |
+| `timelines` | list of JSON: `TimelineAsset` ([TimelineAsset](types-p-t.md#type-timeline-asset)) | `[]` |  | **Timelines.** The project's timelines (each its own file). |
 
 <a id="content-graphs"></a>
 ## graphs — Graphs
@@ -34,7 +122,7 @@ Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals an
 Standalone node graphs, edited in the graph editor.
 
 - In every project: no
-- Written by: [`setGraph`](ops-detail-s-w.md#op-setGraph), [`deleteGraph`](ops-detail-a-s.md#op-deleteGraph), [`graphEdit`](ops-detail-a-s.md#op-graphEdit)
+- Written by: [`setGraph`](ops-detail-s-w.md#op-setGraph), [`deleteGraph`](ops-detail-a-r.md#op-deleteGraph), [`graphEdit`](ops-detail-a-r.md#op-graphEdit)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -60,12 +148,12 @@ Named tag bits objects carry.
 The resources (prefabs, materials, dialogue, …) a script may load by address or label; Play and export ship them even when no scene uses them.
 
 - In every project: no
-- Written by: [`setLabels`](ops-detail-s-w.md#op-setLabels), [`setAddress`](ops-detail-a-s.md#op-setAddress)
+- Written by: [`setLabels`](ops-detail-s-w.md#op-setLabels), [`setAddress`](ops-detail-s-w.md#op-setAddress)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
 | `loadable` | list of objects | `[]` |  | **Loadable resources.** One entry per resource with an address or labels. |
-| `loadable[].kind` | enum: `prefab`, `behavior`, `material`, `animator`, `graph`, `effect`, `library`, `ui`, `uitheme`, `dialogue`, `timeline`, `envpreset` | `"prefab"` |  | **Kind.** The resource kind. (required) |
+| `loadable[].kind` | enum: `prefab`, `behavior`, `material`, `animator`, `graph`, `effect`, `library`, `ui`, `uitheme`, `dialogue`, `timeline`, `envpreset`, `spritesheet` | `"prefab"` |  | **Kind.** The resource kind. (required) |
 | `loadable[].id` | string, id, 1–64 chars |  |  | **Id.** The resource id. (required; format id) |
 | `loadable[].address` | string, 1–128 chars |  |  | **Address.** The one name a script loads it by (unique in the project). |
 | `loadable[].labels` | list of string, 1–64 chars, ≥ 1 items, distinct |  |  | **Labels.** Names a script loads it by, with everything else carrying them (ascending). |
@@ -133,7 +221,7 @@ The project save document (its version and migrations), the slot count, the engi
 | `thumbnail.height` | int |  | 16 – 512, step 1 | **Height.** Pixels. (required) |
 | `thumbnail.format` | enum: `jpeg`, `webp` |  |  | **Format.** JPEG or WebP. (required) |
 | `thumbnail.quality` | number |  | 0.1 – 1, step 0.05 | **Quality.** Encoder quality. |
-| `settings` | list of JSON: `SettingsField` ([SettingsField](types-p-u.md#type-settings-field)) |  |  | **Settings document.** The fields the game's settings screen writes (ctx.saves.setSetting): { key, type: bool\|number\|string\|enum, default, label?, min?, max?, values?, engine?: music\|sfx\|ui\|quality\|frameRateCap }. |
+| `settings` | list of JSON: `SettingsField` ([SettingsField](types-p-t.md#type-settings-field)) |  |  | **Settings document.** The fields the game's settings screen writes (ctx.saves.setSetting): { key, type: bool\|number\|string\|enum, default, label?, min?, max?, values?, engine?: music\|sfx\|ui\|quality\|frameRateCap }. |
 
 <a id="content-settings"></a>
 ## settings — Gameplay settings
@@ -192,7 +280,7 @@ Gravity, run speed, jump, slopes, and the engine settings (step rate, sound voic
 The project's scenes.
 
 - In every project: yes
-- Written by: [`createScene`](ops-detail-a-s.md#op-createScene), [`renameScene`](ops-detail-a-s.md#op-renameScene), [`deleteScene`](ops-detail-a-s.md#op-deleteScene)
+- Written by: [`createScene`](ops-detail-a-r.md#op-createScene), [`renameScene`](ops-detail-a-r.md#op-renameScene), [`deleteScene`](ops-detail-a-r.md#op-deleteScene)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -218,7 +306,7 @@ The scenes loaded when the game starts (without a flow).
 Imported models, audio, textures and fonts (their versions are written by the importer).
 
 - In every project: yes
-- Written by: [`publishAsset`](ops-detail-a-s.md#op-publishAsset), [`setAssetOptions`](ops-detail-s-w.md#op-setAssetOptions), [`deleteAsset`](ops-detail-a-s.md#op-deleteAsset), [`importAssets`](ops-detail-a-s.md#op-importAssets), [`setLabels`](ops-detail-s-w.md#op-setLabels), [`setAddress`](ops-detail-a-s.md#op-setAddress)
+- Written by: [`publishAsset`](ops-detail-a-r.md#op-publishAsset), [`setAssetOptions`](ops-detail-s-w.md#op-setAssetOptions), [`deleteAsset`](ops-detail-a-r.md#op-deleteAsset), [`importAssets`](ops-detail-a-r.md#op-importAssets), [`setLabels`](ops-detail-s-w.md#op-setLabels), [`setAddress`](ops-detail-s-w.md#op-setAddress)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -244,7 +332,7 @@ Imported models, audio, textures and fonts (their versions are written by the im
 Captured object groups placed as linked copies: a copy follows its prefab except what it overrides.
 
 - In every project: yes
-- Written by: [`createPrefab`](ops-detail-a-s.md#op-createPrefab), [`updatePrefab`](ops-detail-s-w.md#op-updatePrefab), [`instantiatePrefab`](ops-detail-a-s.md#op-instantiatePrefab), [`deletePrefab`](ops-detail-a-s.md#op-deletePrefab), [`createPrefabVariant`](ops-detail-a-s.md#op-createPrefabVariant), [`applyPrefabOverrides`](ops-detail-a-s.md#op-applyPrefabOverrides)
+- Written by: [`createPrefab`](ops-detail-a-r.md#op-createPrefab), [`updatePrefab`](ops-detail-s-w.md#op-updatePrefab), [`instantiatePrefab`](ops-detail-a-r.md#op-instantiatePrefab), [`deletePrefab`](ops-detail-a-r.md#op-deletePrefab), [`createPrefabVariant`](ops-detail-a-r.md#op-createPrefabVariant), [`applyPrefabOverrides`](ops-detail-a-r.md#op-applyPrefabOverrides)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -269,7 +357,7 @@ Captured object groups placed as linked copies: a copy follows its prefab except
 Published scripts and their declared properties.
 
 - In every project: yes
-- Written by: [`publishBehavior`](ops-detail-a-s.md#op-publishBehavior), [`deleteBehavior`](ops-detail-a-s.md#op-deleteBehavior)
+- Written by: [`publishBehavior`](ops-detail-a-r.md#op-publishBehavior), [`deleteBehavior`](ops-detail-a-r.md#op-deleteBehavior)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -304,7 +392,7 @@ Published scripts and their declared properties.
 Which script sources the owner acknowledged.
 
 - In every project: yes
-- Written by: [`acknowledgeBehaviorTrust`](ops-detail-a-s.md#op-acknowledgeBehaviorTrust), [`revokeBehaviorTrust`](ops-detail-a-s.md#op-revokeBehaviorTrust)
+- Written by: [`acknowledgeBehaviorTrust`](ops-detail-a-r.md#op-acknowledgeBehaviorTrust), [`revokeBehaviorTrust`](ops-detail-a-r.md#op-revokeBehaviorTrust)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

@@ -120,9 +120,9 @@ and `ctx.shell.nextScene()` are deprecated (one Problems line per Play); see the
 
 ## Through the API
 
-1. The level ([`createScene`](../reference/ops-detail-a-s.md#op-createScene)):
+1. The level ([`createScene`](../reference/ops-detail-a-r.md#op-createScene)):
    `{"name": "Level 1", "sceneId": "level-1"}`, then its objects with
-   [`createEntity`](../reference/ops-detail-a-s.md#op-createEntity) and
+   [`createEntity`](../reference/ops-detail-a-r.md#op-createEntity) and
    `"sceneId": "level-1"`, for example
    `{"sceneId": "level-1", "kind": "box", "name": "Item", "transform": {"position": [1.8, 0.91, 0]}, "box": {"size": [0.4, 0.4, 0.4]}, "components": {"collectible": {"counter": "items"}}}`.
    The answer names the new object in `createdId`.

@@ -61,7 +61,7 @@ detail is in [Lighting](../features/lighting.md).
 
 Everything the editor does, the bake included:
 
-- Lights: [`createEntity`](../reference/ops-detail-a-s.md#op-createEntity) with
+- Lights: [`createEntity`](../reference/ops-detail-a-r.md#op-createEntity) with
   `components.light`, e.g. `{"type": "point", "color": "#ffd9a0",
   "intensity": 30, "range": 8, "lightMask": 2, "mode": "mixed"}`.
 - Static: [`updateEntity`](../reference/ops-detail-s-w.md#op-updateEntity)
@@ -71,7 +71,7 @@ Everything the editor does, the bake included:
   `lightLayers` mask (bit n = layer n + 1).
 - Quality levels: [`setEnvironment`](../reference/ops-detail-s-w.md#op-setEnvironment)
   without `sceneId`, `environment.qualityLevels`
-  ([`QualityLevelConfig`](../reference/types-p-u.md#type-quality-level-config))
+  ([`QualityLevelConfig`](../reference/types-p-t.md#type-quality-level-config))
   and `environment.quality` (the starting level). A level's `lighting` names
   its tier; its own `surfaceCacheMiB`, `surfaceLightMs`, `contactShadows`
   and `reflections` lay over the tier's, e.g. `{"id": "medium", "name":

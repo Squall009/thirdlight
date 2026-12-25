@@ -3,7 +3,7 @@
 # generate-phase9-icons.sh: kinds "A flat minimalist UI icon: <thing>. Simple bold vector shapes, <colours>, soft rounded
 # edges, no text, no letters, no drop shadow, centered, the icon fills most of the frame, on a plain background.";
 # actions "A flat minimalist UI toolbar icon: <thing>. One simple bold glyph, <colours>, thick rounded strokes, ..." (same tail).
-# A source names a phase-9 object icon reused for its kind (no prompt).
+# A source names a phase-9 object icon reused for its kind (no prompt). The spritesheet kind is drawn as vector art, kept beside this file.
 # The kit kind was made on the container backend (Qwen-Image Turbo, 8 steps).
 # Objects (the hierarchy rows and Scene view billboards) used the kinds prompt on the Studio's container backend (Qwen-Image Turbo, 8 steps); alpha cleaned with tools/png-alpha-clean.py.
 # name	group	source	seed	job	thing	colours
@@ -76,3 +76,4 @@ water	material	-	3507	013d1f08-723a-4d35-b9ee-e2a218d46e6d	a glossy translucent 
 unlit	material	-	3508	e6c069da-7d65-4026-8769-c0fbd87f527f	a flat-shaded solid orange disc, no lighting	-
 atlas	material	-	3509	ab8f81af-6c91-4024-870a-61e58a8bbdcf	a modular wall corner of repeating atlas panels lined up across the joins	-
 biome	kind	objects/terrain.webp	-	-	-	-
+spritesheet	kind	-	-	-	drawn as vector art (tools/icons/spritesheet.svg, rendered to 256 px): four frames of a walking figure, one of them lit, a sprite sheet	blue, pale blue, amber and red

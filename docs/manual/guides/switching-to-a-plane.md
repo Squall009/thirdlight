@@ -123,8 +123,8 @@ the exit next to the plane calls. See [input](input.md) for the maps.
 ## Through the API
 
 1. Create the project from the 3D starter, then the floor, pit, platforms,
-   pipes and camera with [`createEntity`](../reference/ops-detail-a-s.md#op-createEntity)
-   and [`editVoxels`](../reference/ops-detail-a-s.md#op-editVoxels) (the values
+   pipes and camera with [`createEntity`](../reference/ops-detail-a-r.md#op-createEntity)
+   and [`editVoxels`](../reference/ops-detail-a-r.md#op-editVoxels) (the values
    above).
 2. Publish the script ([the script guide](scripts.md#through-the-api)) and
    attach it with [`setBehaviorProperties`](../reference/ops-detail-s-w.md#op-setBehaviorProperties)
