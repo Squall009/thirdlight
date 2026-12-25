@@ -4,6 +4,7 @@ import { bindGraphMaterials, type GraphBinding } from './glb-graph-materials';
 import { commandsAfter, commandsBeside } from './glb-import-settings';
 import type { ExtractionCommandResult, TextureExtraction, TextureExtractionReport } from './model-textures';
 import type { HeadlessEditors } from './headless';
+import type { PlayManager } from './play';
 import { randomBytes } from 'node:crypto';
 import { type IncomingMessage, type ServerResponse } from 'node:http';
 import { MAX_SELECTION_REQUEST_BYTES } from '@thirdlight/project-model/limits';
@@ -64,12 +65,11 @@ export interface SessionRoutesContext {
   readonly headless: HeadlessEditors;
   /** Brings an older engine's copy of the agent skill in the project's folder up to date. */
   readonly refreshSkill: SkillRefresh['project'];
-  /** The owner of a play went away (its play is stopped after the grace period). */
-  readonly onOwnerLost: (sessionId: string, detail?: string) => void;
+  readonly plays: Pick<PlayManager, 'onOwnerDisconnected' | 'onOwnerRuns' | 'describeEnd' | 'get'>;
 }
 
 export function makeSessionRoutes(ctx: SessionRoutesContext) {
-  const { timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, onOwnerLost, fileCommands, textures, voxelCommand, undoTimeline, voxelApplied, structures } = ctx;
+  const { timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, plays, fileCommands, textures, voxelCommand, undoTimeline, voxelApplied, structures } = ctx;
   // The undo depths a client starts from are the one line's (project entries and voxel strokes).
   const fullState: SessionRoutesContext['fullState'] = (projectId) => {
     const st = ctx.fullState(projectId);
@@ -97,7 +97,7 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
       sendError(res, parsedReq.error);
       return;
     }
-    const { projectId, sessionId, clientInfo } = parsedReq.request;
+    const { projectId, sessionId, clientInfo, playSessionId } = parsedReq.request;
     if (scope !== 'admin' && scope !== `authoring:${projectId}`) {
       sendError(res, sessionError('unauthorized', 'validation', 'the token scope does not cover this project'));
       return;
@@ -113,7 +113,7 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
     if (current !== undefined && current.sessionId !== sessionId && clientInfo?.label !== 'headless' && current.clientInfo?.label === 'headless') {
       const old = current.sessionId;
       sessions.evictProject(projectId);
-      onOwnerLost(old, "the owner's editor browser took the project over from the backend's headless editor that ran it");
+      plays.onOwnerDisconnected(old, "the owner's editor browser took the project over from the backend's headless editor that ran it");
       await headless.evict(projectId);
     }
     const est = sessions.establish(projectId, sessionId, clientInfo, newConnId(), nowMs());
@@ -123,6 +123,7 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
       return;
     }
     ctx.refreshSkill(projectId);
+    plays.onOwnerRuns(projectId, sessionId, playSessionId, est.session.pendingPlayStarted?.playSessionId);
     const wsToken = newWsToken();
     sessions.allocateWsToken(wsToken, est.session, timeouts.wsTokenTtlSeconds * 1000, nowMs());
     const state = fullState(projectId);
@@ -141,7 +142,16 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
       history: state.history,
       workspace: state.workspace,
       ...(state.content !== undefined ? { content: state.content } : {}),
+      ...(playSessionId !== undefined ? playGone(playSessionId) : {}),
     });
+  };
+
+  /** Why the play a page says it runs is not live here any more ({}: it is). */
+  const playGone = (playSessionId: string): { playEnded?: string } => {
+    const rec = plays.get(playSessionId);
+    if (rec === undefined) return { playEnded: 'the backend was started again' };
+    const ended = plays.describeEnd(rec);
+    return ended === null ? {} : { playEnded: ended.message };
   };
 
   const listSessions = async (req: IncomingMessage, res: ServerResponse, query: Map<string, string>): Promise<void> => {

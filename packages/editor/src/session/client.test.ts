@@ -243,7 +243,8 @@ describe('SessionClient.playStart', () => {
     const edits = [edit(c, 'a'), edit(c, 'b')];
     await c.playStart(false, { place: { position: [1, 2, 3] } });
     expect(be.log).toEqual(['a', 'b', 'play']);
-    expect(JSON.parse(started.mock.calls.at(-1)![1].body!)).toEqual({ options: { demo: false, place: { position: [1, 2, 3] } } });
+    // Named, so that a backend this page is just connecting to again starts it here and not in an editor of its own.
+    expect(JSON.parse(started.mock.calls.at(-1)![1].body!)).toEqual({ sessionId: 'sess-' + '0'.repeat(32), options: { demo: false, place: { position: [1, 2, 3] } } });
     await Promise.all(edits);
   });
 });
@@ -288,6 +289,94 @@ describe('SessionClient reconnect', () => {
     expect(fetchStub).toHaveBeenCalledTimes(4);
     await vi.advanceTimersByTimeAsync(2000);
     expect(fetchStub).toHaveBeenCalledTimes(5);
+    c.dispose();
+  });
+
+  /** A client connected over a stand-in socket. `lost`: requests whose path ends so fail, as on a line that is down. */
+  async function connected() {
+    vi.useFakeTimers();
+    const sockets: { onopen: () => void; onclose: (ev: { code: number; reason: string }) => void }[] = [];
+    vi.stubGlobal('window', globalThis);
+    vi.stubGlobal(
+      'WebSocket',
+      class {
+        static readonly OPEN = 1;
+        readonly readyState = 1;
+        onopen = (): void => undefined;
+        onclose = (): void => undefined;
+        constructor() {
+          sockets.push(this);
+          queueMicrotask(() => this.onopen());
+        }
+        send(): void {}
+        close(): void {}
+      },
+    );
+    const net = { lost: '', playEnded: undefined as string | undefined, asked: [] as string[], signIns: [] as Record<string, unknown>[] };
+    vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => {
+      const path = url.split('/api/v1')[1]!;
+      net.asked.push(path);
+      if (net.lost !== '' && path.endsWith(net.lost)) throw new TypeError('fetch failed');
+      const body = JSON.parse(init?.body ?? '{}') as Record<string, unknown>;
+      if (path === '/sessions') net.signIns.push(body);
+      const answer = path === '/sessions' ? { ok: true, connId: 'c', wsToken: 't', revision: 1, playEnded: net.playEnded } : path.endsWith('/play') ? { playSessionId: `play-${net.asked.filter((p) => p.endsWith('/play')).length}` } : { ok: path.endsWith('/stop') };
+      return new Response(JSON.stringify(answer), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    const told: [string, string][] = [];
+    const c = new SessionClient(
+      { projectId: 'p', authoringOrigin: 'http://authoring.test', previewOrigin: 'http://preview.test', authoringToken: 't' },
+      { onState: () => undefined, onSceneChanged: () => undefined, onPlayStarted: () => undefined, onPlayStopped: () => undefined, onPlayLost: (id, why) => told.push([id, why]) },
+      'sess-' + '0'.repeat(32),
+    );
+    await c.connect();
+    expect(c.connectionStatus).toBe('connected');
+    /** The socket ends so; answers after the client had the time to connect again. */
+    const drop = async (code: number, reason = ''): Promise<void> => {
+      sockets.at(-1)!.onclose({ code, reason });
+      await vi.advanceTimersByTimeAsync(2100);
+    };
+    return { c, net, told, drop, sockets };
+  }
+
+  it('a socket the network lost, and one the backend closed because the machine slept, is opened again; one taken over by another tab is not', async () => {
+    const { c, drop, sockets } = await connected();
+    await drop(1006);
+    expect(c.connectionStatus).toBe('connected');
+    await drop(1000, 'heartbeat_timeout');
+    expect(c.connectionStatus).toBe('connected');
+    expect(sockets).toHaveLength(3);
+    await drop(1000, 'detached');
+    expect(c.connectionStatus).toBe('disconnected');
+    expect(sockets).toHaveLength(3);
+    c.dispose();
+  });
+
+  it('connecting again names the play this page runs, and says when the backend no longer has it', async () => {
+    const { c, net, told, drop } = await connected();
+    expect(net.signIns.at(-1)).not.toHaveProperty('playSessionId');
+    await c.playStart();
+    await drop(1006);
+    expect(net.signIns.at(-1)).toMatchObject({ playSessionId: 'play-1' });
+    expect(told).toEqual([]);
+    net.playEnded = 'the backend was started again';
+    await drop(1006);
+    expect(told).toEqual([['play-1', 'the backend was started again']]);
+    c.dispose();
+  });
+
+  it('a stop the network loses still ends the play: it is not named again, and the next Play asks for the stop first', async () => {
+    const { c, net, drop } = await connected();
+    await c.playStart();
+    net.lost = '/stop';
+    await c.playStop('play-1');
+    await drop(1006);
+    expect(net.signIns.at(-1)).not.toHaveProperty('playSessionId');
+    net.lost = '';
+    net.asked.length = 0;
+    await c.playStart();
+    await c.playStop('play-2');
+    await c.playStart();
+    expect(net.asked).toEqual(['/projects/p/play/play-1/stop', '/projects/p/play', '/projects/p/play/play-2/stop', '/projects/p/play']);
     c.dispose();
   });
 

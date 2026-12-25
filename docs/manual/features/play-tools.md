@@ -221,8 +221,9 @@ A play that has ended says why. `tl_game_observe`, `tl_diagnostics`,
 on it answer `play_not_found` with `ended {reason, presented, at, detail?}`
 (`request`, `preview_failed` with the preview's code and message,
 `preview_timeout`, `expired`, `session_lost` — the editor page that ran it
-closed, reloaded or lost its connection, or the owner's browser took the
-project over from the headless editor) and the reason in the message. A play
+closed or was loaded anew, another browser opened the project while the page
+was gone, or the owner's browser took the project over from the headless
+editor) and the reason in the message. A play
 that ended before it was presented (other than by a Stop or a reported
 preview failure) is also listed in the project's problems
 (`tl_diagnostics` without a play id). The backend keeps the last 64 ended
@@ -240,14 +241,27 @@ crash or a kill); it reads the file once at start and empties it.
 
 ## How long a play lives
 
-A play ends by itself after 30 minutes in which nothing used it (`ended`
-reason `expired`). Anything that reads or drives it (`tl_game_observe`,
-`tl_game_control`, `tl_input_exercise`, `tl_screenshot`, `tl_diagnostics`)
-pushes that limit forward: `tl_play_start` answers its `expiresAt`. The
-play's content (its scenes, scripts and files, `playContent.expiresAt`)
-stays readable for as long as the play lives, so a long play-test can still
-load a scene it unloaded, and for a minute after the play is stopped (a
-play that ends by itself after its 30 minutes takes its content with it).
+A play in a person's editor lasts for as long as that editor is open. One
+that the backend's own headless editor runs ends by itself after 30 minutes
+in which nothing used it (`ended` reason `expired`). Anything that reads or
+drives it (`tl_game_observe`, `tl_game_control`, `tl_input_exercise`,
+`tl_screenshot`, `tl_diagnostics`) pushes that limit forward:
+`tl_play_start` answers its `expiresAt`. The play's content (its scenes,
+scripts and files, `playContent.expiresAt`) stays readable for as long as
+the play lives, so a long play-test can still load a scene it unloaded, and
+for a minute after the play is stopped (a play that ends by itself after
+its 30 minutes takes its content with it).
+
+**When the editor's connection breaks** (the line drops, the computer
+sleeps), the game runs on in the page and the play waits for it with its
+files. The editor connects again by itself, within seconds of the line
+being back, and the play goes on. Until then tools that ask the page get
+`session_unavailable`; `tl_play_stop` works. A play whose page is not back
+within the 30 minutes ends (`expired`), as does one whose page is loaded
+anew or whose project another browser opens (`session_lost`). An editor
+that comes back with a play the backend no longer has says so over the
+game: what the game has not loaded yet stays missing, so stop it and press
+Play again.
 
 ## Where a Play's start time went
 

@@ -35,6 +35,8 @@ import { utf8Len, type OriginDoc } from './util';
 
 /** How long a closing backend waits for a client to answer its close frame before it drops the socket. */
 export const WS_CLOSE_GRACE_MS = 2000;
+/** The close code of a connection that ended without a close frame. */
+const WS_CLOSE_ABNORMAL = 1006;
 
 export interface WsChannelDeps {
   readonly timeouts: BackendTimeouts;
@@ -53,6 +55,8 @@ export interface WsChannelDeps {
 export function createWsChannel(deps: WsChannelDeps) {
   const { timeouts, nowMs, sessions, logStartup, recordProblem } = deps;
   const wss = new WebSocketServer({ noServer: true });
+  /** The connections closed because nothing was heard from them. */
+  const silent = new WeakSet<WebSocket>();
 
   const attachSocket = (ws: WebSocket, session: SessionRecord): void => {
     const state = deps.attachRevision(session.projectId);
@@ -64,6 +68,7 @@ export function createWsChannel(deps: WsChannelDeps) {
     const plays = deps.plays();
     sessions.bindSocket(session, ws);
     ws.send(makeAttached(session.connId, state.revision));
+    plays.onOwnerConnected(session.sessionId);
     // One-shot `play.started` delivery.
     if (session.pendingPlayStarted !== null) {
       const held = session.pendingPlayStarted;
@@ -78,8 +83,10 @@ export function createWsChannel(deps: WsChannelDeps) {
       sessions.touch(session, nowMs());
       handleMessage(ws, session, data);
     });
+    ws.on('pong', () => sessions.touch(session, nowMs()));
     let detached = false;
-    const onDetach = (): void => {
+    /** `broke`: the connection ended without the page saying that it goes. */
+    const onDetach = (broke: boolean): void => {
       if (detached) return;
       const s = sessions.sessionForSessionId(session.sessionId);
       // Only the connection currently bound to the session detaches it —
@@ -91,10 +98,14 @@ export function createWsChannel(deps: WsChannelDeps) {
       sessions.detachSocket(session, nowMs());
       // A replaced socket (closed by a re-attach) is not an owner loss —
       // the owner is binding a fresh connection.
-      if (!replaced) plays.onOwnerDisconnected(session.sessionId);
+      if (replaced) return;
+      // A page that closes or loads anew says so (a close frame). One whose line dropped or whose machine slept still
+      // runs its game, and connects again; the backend's own headless editor is started anew instead.
+      if (broke && session.clientInfo?.label !== 'headless') plays.onOwnerAway(session.sessionId);
+      else plays.onOwnerDisconnected(session.sessionId);
     };
-    ws.on('close', onDetach);
-    ws.on('error', onDetach);
+    ws.on('close', (code) => onDetach(code === WS_CLOSE_ABNORMAL || silent.has(ws)));
+    ws.on('error', () => onDetach(true));
   };
 
   /** Count a protocol error; close 1008 at the 10/60 s bound. */
@@ -370,17 +381,24 @@ export function createWsChannel(deps: WsChannelDeps) {
     sendToProject(projectId, frame);
   };
 
-  // The silent-drop sweeper (60 s ⇒ close 1000 `heartbeat_timeout`).
+  // The silent-drop sweeper (60 s ⇒ close 1000 `heartbeat_timeout`). It asks each connection for a sign of life of its
+  // own (a WebSocket ping, answered by the browser itself): a tab long hidden sends its heartbeats once a minute at most.
   const sweepIntervalMs = Math.max(250, (timeouts.silentDropSeconds * 1000) / 4);
   const sweepTimer = setInterval(() => {
     const now = nowMs();
     for (const s of sessions.all()) {
-      if (s.connected && s.socket !== null && now - s.lastActivityAt > timeouts.silentDropSeconds * 1000) {
-        try {
+      if (!s.connected || s.socket === null) continue;
+      try {
+        if (now - s.lastActivityAt > timeouts.silentDropSeconds * 1000) {
+          silent.add(s.socket);
           s.socket.close(1000, 'heartbeat_timeout');
-        } catch {
-          // already gone
+        } else {
+          s.socket.ping();
+          // A person's play-test lasts as long as they play, whether or not a tool looks at it.
+          if (s.clientInfo?.label !== 'headless') deps.plays().keepFor(s.sessionId);
         }
+      } catch {
+        // already gone
       }
     }
   }, sweepIntervalMs);
