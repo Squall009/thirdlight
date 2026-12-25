@@ -32,7 +32,7 @@ import { InstanceOcclusion } from './occlusion-instances';
 import { DECAL_LAYERS_KEY } from './projected-decals';
 import { hiddenWarmDraw, oneByProgramKey, programKeyOf, ProgramWarmer, shadowKeyOf } from './program-warmer';
 import { STATIC_CASTER_KEY, StaticShadowRevision } from './shadow-casters';
-import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
+import { fragmentWgslOf, litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { CullView, ViewCuller } from './view-cull';
 import type { ModelInstance } from './visual';
 import { syncWindStill, WIND_REACH_KEY, WIND_STILL_ATTRIBUTE } from './wind-reach';
@@ -468,6 +468,34 @@ describe('copy merged draws integration', () => {
     otherPathMesh.userData = { ...groupMeshes[0]!.userData, [COPY_ROW_KEY]: { ...(groupMeshes[0]!.userData[COPY_ROW_KEY] as CopyRowDraw), mergedPath: 'per-row' } };
     expect(programKeyOf(otherPathMesh)).not.toBe(programKeyOf(groupMeshes[0]!));
 
+    occ.dispose();
+  });
+
+  it('the first program built already leaves out the pixels a fading copy does not keep; a shadow stays whole', () => {
+    installGpuCopies();
+    const renderer = rendererWithFeature(true);
+    const occ = new InstanceOcclusion(renderer, { drawing: 1, firstPass: () => true }, undefined, undefined, undefined, true);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new MeshStandardNodeMaterial());
+    const world = new THREE.Matrix4();
+    const meshes = [{ mesh, group: 0, level: 0, near: false, staticAll: true }];
+    occ.adoptCopies(makeSource({ count: 4, meshes, share: { groups: [{ distances: [0], culls: false }], meshes, world }, world }));
+    const camera = new THREE.PerspectiveCamera();
+    occ.update([], camera, undefined, makeCullView(camera));
+    const merged = [...occ.mergedDraws.groups()][0]!.mesh;
+    const scene = litScene();
+    // Built once: three keeps the first program of a kind for every draw of it.
+    const pixels = fragmentWgslOf(renderer, scene, merged);
+    expect(pixels).toMatch(/tlCopyFade[^;]*vec3<f32>/);
+    expect(pixels.match(/\bdiscard\b/g)).toHaveLength(1);
+    expect(fragmentWgslOf(renderer, scene, mesh)).not.toMatch(/tlCopyFade|\bdiscard\b/);
+
+    const shadow = new MeshStandardNodeMaterial();
+    (shadow as unknown as { isShadowPassMaterial: boolean }).isShadowPassMaterial = true;
+    const caster = new THREE.Mesh(merged.geometry, shadow);
+    caster.userData = merged.userData;
+    const cast = wgslOf(renderer, scene, caster);
+    expect(cast).toMatch(/instanceIndex/);
+    expect(cast).not.toMatch(/tlCopyFade|\bdiscard\b/);
     occ.dispose();
   });
 
