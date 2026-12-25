@@ -74,7 +74,9 @@ describe('manifest-v5: every optional block', () => {
     // The voxel materials' map files (H1): a row a (map, texture), read back in map then texture order.
     const mapRow = (map: 'albedo' | 'normal', texture: string, materials: number[]) => ({ map, texture, id: `vmap-${texture}`, width: 64, height: 64, levels: 7, byteLength: 5000, encoding: 'uastc' as const, materials });
     const maps = [mapRow('normal', 'stone-n', [2, 1]), mapRow('albedo', 'stone-a', [1, 2])];
-    const v5 = capture(v5Of(v4Input, { voxelWorlds: [world], voxelKits: [kit], dressings: [dressing], voxelMaterialMaps: maps }));
+    // A sprite sheet an object shows (its record in canonical form).
+    const sheet = { spriteSheetFormat: 1 as const, sheetId: 'hero', name: 'Hero', pixelsPerMetre: 32, pages: [{ color: 'asset-1', size: [64, 64] as [number, number] }], frames: [['idle-0', 0, 0, 0, 32, 48] as [string, number, number, number, number, number]], animations: [{ name: 'idle', loop: true as const, steps: [[400]] as [number][], directions: { front: ['idle-0'] } }] };
+    const v5 = capture(v5Of(v4Input, { voxelWorlds: [world], voxelKits: [kit], dressings: [dressing], voxelMaterialMaps: maps, spriteSheets: [sheet] }));
     expect(Object.keys(v5.manifest)).toEqual([...MANIFEST_KEYS_V5]);
     expect(v5.manifest['start']).toEqual(['scene-a']);
     expect(validateManifestV5(JSON.parse(new TextDecoder().decode(v5.bytes))).ok).toBe(true);
@@ -95,6 +97,7 @@ describe('manifest-v5: every optional block', () => {
     expect(b['voxelWorlds']).toEqual([{ ...world, files: [world.files[1], world.files[0]] }]);
     expect(b['voxelKits']).toEqual([kit]);
     expect(b['dressings']).toEqual([dressing]);
+    expect(b['spriteSheets']).toEqual([sheet]);
     expect(b['voxelMaterialMaps']).toEqual([mapRow('albedo', 'stone-a', [1, 2]), mapRow('normal', 'stone-n', [1, 2])]);
     // What the simulation reads of each asset, and the names scripts load by.
     expect(b['facts']).toEqual([{ assetId: 'asset-1', kind: 'model' }]);
@@ -189,6 +192,15 @@ describe('manifest-v5: scenes and their dependencies', () => {
     const scene = { entities: [{ id: 'spawner', components: { spawner: { prefabId: 'pf-crate' }, effect: { effectId: 'fx-sparks' }, audioSource: { assetId: 'boom' } } }] };
     expect(scanDependencies(tables, [scene])).toEqual(['boom', 'crate', 'spark', 'wood']);
     expect(scanDependencies(tables, [{ entities: [] }])).toEqual([]);
+  });
+
+  it('ids are unique in one kind only: a sprite sheet and a prefab of one name both bring in what they name', () => {
+    const tables = dependencyTables({
+      assets: [{ assetId: 'hero-walk', kind: 'texture' }, { assetId: 'hero-normal', kind: 'texture' }, { assetId: 'crate', kind: 'model' }, { assetId: 'unused', kind: 'texture' }],
+      prefabs: [{ prefabId: 'hero', entities: [{ components: { model: { asset: { assetId: 'crate' } } } }] } as never],
+      spriteSheets: [{ sheetId: 'hero', pages: [{ color: 'hero-walk', size: [64, 64], normal: 'hero-normal' }] } as never],
+    });
+    expect(scanDependencies(tables, [{ entities: [{ components: { sprite: { sheet: 'hero' } } }] }])).toEqual(['crate', 'hero-normal', 'hero-walk']);
   });
 });
 

@@ -57,7 +57,7 @@ export function workspaceHostOf(input: WorkspaceHostInput): WorkspaceHost {
   const { dialogueCommand, dialogueError, effectCommand, effectError, graphDocCommand, materialError, onTimelinePreview, saveMaterial, sendGraphEdit, setUiError, showGraph, timelineCommand, timelineError, uiCommand, uiError } = input.docCmds;
   const { activePlay, behaviorError, behaviorProps, checkScript, checkVisualScript, libraryDrafts, libraryDraftsVersion, onLibraryDraftChange, publishScript, publishVisualScript, saveDeclaration, saveLibrary, scriptDrafts, sourceFocus } = input.scripting;
   const { animatorError, animatorGraphEdit, animatorProps, deleteAnimator, previewAnimator, saveAnimator } = input.animator;
-  const { clipsOf, skeletonOf } = input.animator;
+  const { animatorSheet, clipsOf, pickAnimatorSheet, skeletonOf } = input.animator;
   const workspaceHost: WorkspaceHost = {
     animator: animatorProps,
     animatorDocument: (controllerId) => ({
@@ -78,6 +78,8 @@ export function workspaceHostOf(input: WorkspaceHostInput): WorkspaceHost {
       onGraphEdit: animatorGraphEdit,
       onSelection: (ownerId, ids) => setAnimatorSelection({ ownerId, ids }),
       focus: animatorFocus,
+      sheet: animatorSheet(controllerId),
+      onSheet: (sheetId) => pickAnimatorSheet(controllerId, sheetId),
     }),
     behavior: behaviorProps,
     script: {
@@ -138,6 +140,7 @@ export function workspaceHostOf(input: WorkspaceHostInput): WorkspaceHost {
     preview: {
       environment: shownEnvironment as unknown as PreviewDeps['environment'],
       loadTexture: (assetId) => loadTextureRef.current?.(assetId) ?? Promise.resolve(null),
+      textureKey: (assetId) => `${assetId}@${clientRef.current?.content.resolveVersion(assetId)?.version ?? ''}`,
       previewTexture: (key, show) => previewTextureRef.current?.(key, show) ?? null,
       loadModel: async (assetId, piece) => {
         const r = await modelFilesRef.current?.prepared(assetId);
@@ -221,6 +224,18 @@ export function workspaceHostOf(input: WorkspaceHostInput): WorkspaceHost {
       onSave: (timeline, base) => timelineCommand('setTimeline', { timeline }, base),
       onPreview: onTimelinePreview,
       modes: modes.map((m) => m.modeId),
+    },
+    spriteSheet: {
+      nameOf: (sheetId) => clientRef.current?.catalog.spriteSheet(sheetId)?.name,
+      // The page's own texels: neither turned, nor its colours changed by its alpha or a colour profile.
+      readPicture: async (assetId) => {
+        const c = clientRef.current;
+        if (c === null) return null;
+        await c.catalog.ensureAssets([assetId]);
+        const at = c.content.resolveVersion(assetId);
+        return at === null ? null : createImageBitmap(await c.texturePicture(assetId, at.version), { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      },
+      onEdit: (sheetId, edit) => input.docCmds.spriteSheetCommand('editSpriteSheet', { sheetId, ...edit }),
     },
     ui: {
       documents: uiDocuments,

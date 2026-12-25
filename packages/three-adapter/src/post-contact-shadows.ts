@@ -23,14 +23,20 @@
  *
  * Everything in the depth buffer casts, an object whose own shadow is off
  * included (the depth holds no caster flags): a contact shadow is short, and
- * the alternative, a caster mask target, costs every draw a write.
+ * the alternative, a caster mask target, costs every draw a write. Sprites do
+ * not: the depth holds them as the view sees them, and to the sun they stand
+ * turned another way (`sprite-light.ts`), so on the ground at a figure's feet
+ * its picture's lower edge would lie beside its shadow as a line. They mark
+ * the colour's alpha as it is (`sprite-mark.ts`).
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
+import { OWN_SHADOW_PLACE_KEY } from './cluster-lights';
 import type { N } from './effects-tsl';
 import type { PictureRooms, ScenePicture } from './picture-part';
 import { buildScreenHistory, scenePassViewZ, ScreenHistoryLight, screenHistoryAt, takesScreenHistory, type ScreenHistoryStage } from './screen-history';
+import { holdsSprite } from './sprite-mark';
 
 const TSL: N = TSLTyped;
 const { If, float, Fn, getViewPosition, interleavedGradientNoise, max, mix, perspectiveDepthToViewZ, screenCoordinate, smoothstep, uniform, uv, vec2, vec3, vec4 } = TSL;
@@ -111,7 +117,8 @@ class ContactShadowedNode extends (THREE.Node as unknown as new (type?: string |
 
   setup(builder: N): N {
     const c = contactShadowsOf(builder);
-    if (c === null || !takesScreenHistory(builder)) return this.inner;
+    // What is looked up elsewhere than it is drawn would find itself in its own way.
+    if (c === null || !takesScreenHistory(builder) || builder.material?.userData?.[OWN_SHADOW_PLACE_KEY] !== undefined) return this.inner;
     // Read only where the map lets the sun through: indoors and in the map's shadow a pixel skips the history's read.
     return Fn(() => {
       const s = this.inner.toVar();
@@ -154,9 +161,13 @@ function keyLightOf(scene: THREE.Object3D): THREE.DirectionalLight | null {
   return null;
 }
 
-/** The contact shadows of a scene pass toward `scene`'s key light, fed to `light` (or handed to its carrier's history as `carried`). */
-export function buildContactShadows(renderer: THREE.WebGPURenderer, scenePass: ScenePicture, scene: THREE.Object3D, light: ContactShadowsLight, rooms: PictureRooms | null = null): ContactShadowsStage {
+/**
+ * The contact shadows of a scene pass toward `scene`'s key light, fed to `light` (or handed to its carrier's history
+ * as `carried`). `sprites`: the pass may hold some, which throw none.
+ */
+export function buildContactShadows(renderer: THREE.WebGPURenderer, scenePass: ScenePicture, scene: THREE.Object3D, light: ContactShadowsLight, rooms: PictureRooms | null = null, sprites = false): ContactShadowsStage {
   const depth: N = scenePass.getTextureNode('depth');
+  const marks: N | null = sprites ? scenePass.getTextureNode('output') : null;
   const projection = uniform(new THREE.Matrix4());
   const inverse = uniform(new THREE.Matrix4());
   // Toward the sun in view space, as long as the march (0: no sun, nothing shadowed).
@@ -186,7 +197,8 @@ export function buildContactShadows(renderer: THREE.WebGPURenderer, scenePass: S
       const ahead = sz.sub(qz);
       const inside = quv.x.greaterThanEqual(0).and(quv.x.lessThanEqual(1)).and(quv.y.greaterThanEqual(0)).and(quv.y.lessThanEqual(1));
       const shadowed = inside.and(ahead.greaterThan(qz.negate().mul(CONTACT_SHADOW_BIAS).add(CONTACT_SHADOW_BIAS_M))).and(ahead.lessThan(CONTACT_SHADOW_THICKNESS_METRES));
-      hit.assign(max(hit, shadowed.select(float(1), float(0))));
+      if (marks === null) hit.assign(max(hit, shadowed.select(float(1), float(0))));
+      else If(shadowed, () => void hit.assign(max(hit, holdsSprite(marks.sample(quv).level(0).a).select(float(0), float(1)))));
     }
     const fade = float(1).sub(smoothstep(CONTACT_SHADOW_FADE_METRES[0], CONTACT_SHADOW_FADE_METRES[1], p.z.negate()));
     return float(1).sub(hit.mul(fade));

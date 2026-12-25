@@ -247,6 +247,10 @@ export { audioDurationsFromAssetRows, capsuleHalfTotal, colliderSpecs3D, modelBo
 export type { ModelBounds } from './types';
 // Animators and ctx.input.
 export { AnimatorMachine, ANIMATOR_SPEED_LIMITS, MAX_SCRIPT_MORPHS, type AnimatorControllerLike, type AnimatorLayerLike, type AnimatorPose, type AnimatorPoseLayer } from './animator';
+// The animators and sprites of a game's objects, and one sprite's playback: the editor's previews and its Scene view play them as the game does.
+export { AnimatorSystem, type AnimatorSystemHost } from './animator-system';
+export { SpritePlayer, type SpritePlayState } from './sprite-player';
+export type { SpritePicture, SpriteSave, SpritesSave } from './sprite-system';
 // Sockets and the rig poser (model nodes posed by an animator pose, as three.js poses them).
 export { MAX_SOCKET_ATTACHMENTS, SocketSystem, type SocketAttachment, type SocketHost } from './sockets';
 export { RigPoser, sampleChannel } from './rig-pose';
@@ -316,12 +320,13 @@ export type { BehaviorCollectible, BehaviorHealth, BehaviorHitbox, BehaviorPatro
 export { DEFAULT_RANDOM_SEED, MAX_RANDOM_STREAMS, randomSeedOf } from './random';
 export type { BehaviorRandom, BehaviorRandomStream } from './types';
 export { MAX_MESSAGES_PER_STEP } from './blocks';
-export type { AnimatorEventRecord, AudioFinishedEvent, AudioMusicOptions, AudioMusicState, AudioPlayOptions, AudioStingerOptions, BehaviorAnimatorControl, BehaviorAnimatorHandle, BehaviorAudio, BehaviorDecals, BehaviorEffects, BehaviorSave, EffectParamsRefusal, EffectParamsResult, DecalRequest, EffectRequest } from './types';
+export type { AnimatorEventRecord, AudioFinishedEvent, AudioMusicOptions, AudioMusicState, AudioPlayOptions, AudioStingerOptions, BehaviorAnimatorControl, BehaviorAnimatorHandle, BehaviorSpriteHandle, BehaviorAudio, BehaviorDecals, BehaviorEffects, BehaviorSave, EffectParamsRefusal, EffectParamsResult, DecalRequest, EffectRequest } from './types';
 // The 3D kinematic character controller module.
 export { CHARACTER_3D_MODULE_ID, RUN_ACTION, character3DSpec, createCharacter3DModule, type Character3DStatus } from './character3d';
 export { character3DPhysicsOf } from './scene-set';
 // The camera framework — the script API, the brain and its pure rig maths (the editor's frustum previews use it).
 export type { BehaviorCamera, BehaviorCameraState, CameraBlendOptions } from './types';
+export type { CameraFocus } from './camera-focus';
 export { CameraBrain, MAX_SHAKE_IMPULSES, type CameraPathData, type CameraViewInfo, type CameraWorld, type VirtualCameraData, type VirtualCameraState } from './camera-brain';
 // Auto-exposure: the look a view carries (the brain blends it) and the adaptation the renderer runs.
 export { adaptExposure, blendExposureLook, cameraExposureLook, exposureRange, meteredLogLuminance, meterWeight, targetExposure, EXPOSURE_KEY, METER_MIN_LUMINANCE, type ExposureLook } from './auto-exposure';
@@ -485,6 +490,7 @@ export type { GameMode } from '@thirdlight/project-model';
 export {
   TimelineSystem,
   TIMELINE_MAX_PLAYING,
+  cueAnimator,
   evaluateTimelineAt,
   timelineBindings,
   timelineEase,

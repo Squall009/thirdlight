@@ -5,7 +5,7 @@
  */
 
 import type { OpFamily } from './op-table-types';
-import type { BiomeDef, DressingDef, EffectDef, GraphDocument, GraphOp, RetiredObject, VoxelKit } from '@thirdlight/project-model';
+import type { BiomeDef, DressingDef, EffectDef, GraphDocument, GraphOp, RetiredObject, SpriteSheet, VoxelKit } from '@thirdlight/project-model';
 import { contentOf } from './content-ops';
 import { historyInvalid } from './errors';
 import { applyDeleteGraph, applyGraphEdit, applySetGraph, editOwnerGraph, withGraphDocument } from './graph-ops';
@@ -13,6 +13,7 @@ import { applyDeleteEffect, applyRenameEffect, applySetEffect, effectsOf, withEf
 import { applyDeleteKit, applySetKit, kitsOf, withKit } from './retired-block-ops';
 import { applyDeleteVoxelKit, applySetVoxelKit, voxelKitsOf, withVoxelKit } from './voxel-kit-ops';
 import { applyDeleteDressing, applySetDressing, dressingsOf, withDressing } from './dressing-ops';
+import { applyDeleteSpriteSheet, applyEditSpriteSheet, applySetSpriteSheet, replaySpriteSheetPatch, spriteSheetsOf, withSpriteSheet } from './sprite-sheet-ops';
 import { applyDeleteBiome, applySetBiome, biomesOf, withBiome } from './biome-ops';
 import { applyDeleteUi, applySetUiDocument, applySetUiTheme, uiOf, withUi } from './ui-ops';
 import { applyDeleteDialogueValue, applySetDialogue, applySetDialogueSettings, applySetSpeaker, dialogueValueOf, withDialogueValue } from './dialogue-ops';
@@ -36,6 +37,9 @@ export const documentFamily = {
     deleteVoxelKit: { apply: (input, args) => applyDeleteVoxelKit(input, args), records: [['setVoxelKit', 'setVoxelKit']] },
     setDressing: { apply: (input, args) => applySetDressing(input, args as { dressing: DressingDef }), records: [['setDressing', 'setDressing']] },
     deleteDressing: { apply: (input, args) => applyDeleteDressing(input, args), records: [['setDressing', 'setDressing']] },
+    setSpriteSheet: { apply: (input, args) => applySetSpriteSheet(input, args as { sheet: SpriteSheet }), records: [['setSpriteSheet', 'setSpriteSheet']] },
+    editSpriteSheet: { apply: (input, args) => applyEditSpriteSheet(input, args), records: [['editSpriteSheet', 'editSpriteSheet']] },
+    deleteSpriteSheet: { apply: (input, args) => applyDeleteSpriteSheet(input, args), records: [['setSpriteSheet', 'setSpriteSheet']] },
     setBiome: { apply: (input, args) => applySetBiome(input, args as { biome: BiomeDef }), records: [['setBiome', 'setBiome']] },
     deleteBiome: { apply: (input, args) => applyDeleteBiome(input, args), records: [['setBiome', 'setBiome']] },
     setUiDocument: { apply: (input, args) => applySetUiDocument(input, args), records: [['setUi', 'setUi']] },
@@ -146,6 +150,17 @@ export const documentFamily = {
       const change: ChangeData = { type: 'setDressing', dressingId: inv.dressingId, previous: before === null ? null : deepClone(before), next: inv.restore === null ? null : deepClone(inv.restore) };
       return finish(state, bumped(scene), withDressing(content, inv.dressingId, inv.restore), change, entry.requestId);
     },
+    setSpriteSheet: (state, entry, inv) => {
+      const content = contentOf(state.content);
+      const before = spriteSheetsOf(content).find((s) => s.sheetId === inv.sheetId) ?? null;
+      const change: ChangeData = { type: 'setSpriteSheet', sheetId: inv.sheetId, previous: deepClone(before), next: deepClone(inv.restore) };
+      return finish(state, bumped(state.scene), withSpriteSheet(content, inv.sheetId, inv.restore), change, entry.requestId);
+    },
+    editSpriteSheet: (state, entry, inv) => {
+      const next = replaySpriteSheetPatch(contentOf(state.content), inv.sheetId, inv.patch);
+      if (next === null) return { ok: false, error: historyInvalid(entry.requestId) };
+      return finish(state, bumped(state.scene), next, { type: 'editSpriteSheet', sheetId: inv.sheetId, patch: deepClone(inv.patch) }, entry.requestId);
+    },
     setBiome: (state, entry, inv) => {
       const scene = state.scene;
       const content = contentOf(state.content);
@@ -239,6 +254,17 @@ export const documentFamily = {
       const before = dressingsOf(content).find((d) => d.dressingId === f.dressingId) ?? null;
       const change: ChangeData = { type: 'setDressing', dressingId: f.dressingId, previous: before === null ? null : deepClone(before), next: f.next === null ? null : deepClone(f.next) };
       return finish(state, bumped(scene), withDressing(content, f.dressingId, f.next), change, entry.requestId);
+    },
+    setSpriteSheet: (state, entry, f) => {
+      const content = contentOf(state.content);
+      const before = spriteSheetsOf(content).find((s) => s.sheetId === f.sheetId) ?? null;
+      const change: ChangeData = { type: 'setSpriteSheet', sheetId: f.sheetId, previous: deepClone(before), next: deepClone(f.next) };
+      return finish(state, bumped(state.scene), withSpriteSheet(content, f.sheetId, f.next), change, entry.requestId);
+    },
+    editSpriteSheet: (state, entry, f) => {
+      const next = replaySpriteSheetPatch(contentOf(state.content), f.sheetId, f.patch);
+      if (next === null) return { ok: false, error: historyInvalid(entry.requestId) };
+      return finish(state, bumped(state.scene), next, { type: 'editSpriteSheet', sheetId: f.sheetId, patch: deepClone(f.patch) }, entry.requestId);
     },
     setBiome: (state, entry, f) => {
       const scene = state.scene;

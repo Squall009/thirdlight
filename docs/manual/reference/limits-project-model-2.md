@@ -219,7 +219,7 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-render-scale-default"></a>`RENDER_SCALE_DEFAULT` | `1` |  |
 | <a id="limit-render-scale-max"></a>`RENDER_SCALE_MAX` | `1` |  |
 | <a id="limit-render-scale-min"></a>`RENDER_SCALE_MIN` | `0.5` | The render scale's range. Below half the resolution FSR 1 can no longer rebuild edges (AMD's lowest preset, "performance", is 0.5); 1 is the screen's own resolution (the render pixel ratio's cap still applies). |
-| <a id="limit-render-settings-default"></a>`RENDER_SETTINGS_DEFAULT` | `{"ambientOcclusion":"gtao","renderScale":1,"dynamicResolution":false,"occlusionCulling":"auto"}` |  |
+| <a id="limit-render-settings-default"></a>`RENDER_SETTINGS_DEFAULT` | `{"ambientOcclusion":"gtao","renderScale":1,"dynamicResolution":false,"sharpPixels":false,"occlusionCulling":"auto"}` |  |
 
 <a id="limits-project-model--repeated-rows"></a>
 ## `repeated-rows.ts`

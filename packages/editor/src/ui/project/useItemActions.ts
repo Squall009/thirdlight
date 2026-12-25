@@ -27,10 +27,11 @@ import { materialDefault } from '../../session/material-defaults';
 import { newMaterialGraph, templateMaterial } from '../../session/material-graph';
 import { docKeysOfItem, documentOfItem, freeItemId, goneIn, isAssetKind, itemKey, type ProjectItem, type ProjectSelection } from '../../session/project-items';
 import { newLibraryFiles } from '../../session/script-sources';
+import { newSpriteSheet } from '../../session/sprite-sheet-edit';
 import { newUiDocument, newUiTheme } from '../../session/ui-edit';
-import { newAnimatorController, type ClipInfo } from '../animator/parts';
+import { modelMotions, newAnimatorController, spriteMotions, type ClipInfo } from '../animator/parts';
 import { newTimeline } from '../timeline/TimelineDocument';
-import { MODEL_KINDS } from '../catalog/RefPicker';
+import { MODEL_KINDS, SPRITE_SHEET_KINDS } from '../catalog/RefPicker';
 import { refusal, type ClientRef } from '../shell/commands';
 import type { ProjectContent } from '../shell/useProjectContent';
 
@@ -91,6 +92,7 @@ const DELETE_OP: Readonly<Record<string, string>> = {
   timeline: 'deleteTimeline',
   dressing: 'deleteDressing',
   biome: 'deleteBiome',
+  spritesheet: 'deleteSpriteSheet',
 };
 
 export interface ItemActionsDeps {
@@ -103,8 +105,8 @@ export interface ItemActionsDeps {
   openDocument: (kind: string, id: string) => void;
   /** Items are gone (deleted): whatever showed one of them lets go. */
   onDeleted: (isGone: (item: ProjectItem) => boolean) => void;
-  /** The model chosen in the project window (a new animator controller uses its clips), or null. */
-  chosenModel: () => string | null;
+  /** What is chosen in the project window: an asset, and the item the Inspector shows (a new animator controller plays the clips or animations of the model or sheet among them). */
+  chosen: { readonly asset: { readonly current: string | null }; readonly item: ProjectItem | null };
   clipsOf: (assetId: string) => Promise<ClipInfo[]>;
 }
 
@@ -129,7 +131,9 @@ export interface ItemActions {
 }
 
 export function useItemActions(deps: ItemActionsDeps): ItemActions {
-  const { clientRef, content, workspaceDispatch, inspect, openDocument, onDeleted, chosenModel, clipsOf } = deps;
+  const { clientRef, content, workspaceDispatch, inspect, openDocument, onDeleted, clipsOf } = deps;
+  const chosenAsset = deps.chosen.asset;
+  const chosenSheet = deps.chosen.item?.kind === 'spritesheet' ? deps.chosen.item.id : null;
   const { materials, graphs, graphKinds, animators, timelines, uiDocuments, uiThemes, biomes } = content;
   const [deleteError, setDeleteError] = useState<ItemActions['deleteError']>(null);
 
@@ -142,7 +146,10 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
       ...GRAPH_MATERIAL_TEMPLATES.map((t) => ({ key: `graph-material:${t.value}`, label: t.label, defaultName: t.value === '' ? 'New graph material' : `New ${t.label.toLowerCase()} material`, group: 'Graph material' })),
       { key: 'animator', label: 'Animator controller', defaultName: 'New animator' },
       { key: 'animator-locomotion', label: 'Animator controller: character locomotion', defaultName: 'Character locomotion' },
+      { key: 'animator-sprite', label: 'Animator controller of a sprite', defaultName: 'New sprite animator' },
+      { key: 'animator-sprite-locomotion', label: 'Animator controller of a sprite: character locomotion', defaultName: 'Sprite locomotion' },
       ...graphKindIds.map((k) => ({ key: `graph:${k}`, label: graphKinds[k]!.label, defaultName: `New ${graphKinds[k]!.label.toLowerCase()}`, group: 'Graph' })),
+      { key: 'spritesheet', label: 'Sprite sheet', defaultName: 'New sprite sheet' },
       { key: 'effect', label: 'Effect', defaultName: 'New effect' },
       { key: 'dialogue', label: 'Dialogue', defaultName: 'New conversation' },
       { key: 'timeline', label: 'Timeline', defaultName: 'New timeline' },
@@ -165,7 +172,7 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
         if (!added.ok) return added.error.message;
         return null;
       }
-      const kind = head === 'graph-material' || head === 'trim-material' ? 'material' : head === 'animator-locomotion' ? 'animator' : head;
+      const kind = head === 'graph-material' || head === 'trim-material' ? 'material' : head.startsWith('animator-') ? 'animator' : head;
       const name = rawName.trim().slice(0, nameMaxOf(kind));
       if (name === '') return 'give it a name';
       const id = await freeItemId(name, kind, (ids) => c.catalog.taken(ids, [kind]));
@@ -189,9 +196,22 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
         case 'animator':
         case 'animator-locomotion': {
           // The model chosen in the project window, else the project's first.
-          const model = chosenModel() ?? (await c.catalog.page({ kinds: MODEL_KINDS }, 0, 1)).entries[0]?.id ?? null;
+          const asset = chosenAsset.current;
+          const model = (asset !== null && c.content.getAsset(asset)?.kind === 'model' ? asset : null) ?? (await c.catalog.page({ kinds: MODEL_KINDS }, 0, 1)).entries[0]?.id ?? null;
           if (model === null) return 'import a model with animation clips first';
-          const made = newAnimatorController(head === 'animator-locomotion', id, name, model, await clipsOf(model));
+          const made = newAnimatorController(head === 'animator-locomotion', id, name, modelMotions(model, await clipsOf(model)));
+          if (typeof made === 'string') return made;
+          err = await run('setAnimator', { controller: made });
+          break;
+        }
+        case 'animator-sprite':
+        case 'animator-sprite-locomotion': {
+          // The sheet chosen in the project window, else the project's first.
+          const sheetId = chosenSheet ?? (await c.catalog.page({ kinds: SPRITE_SHEET_KINDS }, 0, 1)).entries[0]?.id ?? null;
+          if (sheetId !== null) await c.catalog.ensureResources('spritesheet', [sheetId]);
+          const sheet = sheetId === null ? undefined : c.catalog.spriteSheet(sheetId);
+          if (sheet === undefined) return 'make a sprite sheet with animations first';
+          const made = newAnimatorController(head === 'animator-sprite-locomotion', id, name, spriteMotions(sheet));
           if (typeof made === 'string') return made;
           err = await run('setAnimator', { controller: made });
           break;
@@ -200,6 +220,12 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
           if (graphKinds[arg] === undefined) return `no graph kind ${arg}`;
           err = await run('setGraph', { graph: { graphId: id, kind: arg, name, graph: { nodes: [], edges: [] } } });
           break;
+        case 'spritesheet': {
+          // The image chosen in the project window is its first page; without one its tab asks for it.
+          const asset = chosenAsset.current;
+          err = await run('setSpriteSheet', { sheet: newSpriteSheet(id, name, asset !== null && c.content.getAsset(asset)?.kind === 'texture' ? asset : null) });
+          break;
+        }
         case 'effect':
           err = await run('setEffect', { effect: newEffect(id, name) });
           break;
@@ -236,7 +262,7 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
       if (doc !== null && (head !== 'material' || made?.graph !== undefined)) openDocument(doc.kind, doc.id);
       return null;
     },
-    [clientRef, graphKinds, materials, chosenModel, clipsOf, inspect, openDocument],
+    [clientRef, graphKinds, materials, chosenAsset, chosenSheet, clipsOf, inspect, openDocument],
   );
 
   const renameArgs = useCallback(
@@ -276,6 +302,8 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
           return ['setScriptLibrary', { libraryId: id, name }];
         case 'prefab':
           return ['updatePrefab', { prefabId: id, displayName: name }];
+        case 'spritesheet':
+          return ['editSpriteSheet', { sheetId: id, name }];
         case 'biome': {
           const b = one(biomes, 'biomeId');
           return b === undefined ? null : ['setBiome', { biome: { ...b, name } }];
@@ -286,7 +314,7 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
     },
     [materials, graphs, animators, timelines, uiDocuments, uiThemes, biomes],
   );
-  const canRename = useCallback((kind: string) => ['material', 'graph', 'animator', 'timeline', 'ui', 'uitheme', 'effect', 'dialogue', 'library', 'prefab', 'biome'].includes(kind), []);
+  const canRename = useCallback((kind: string) => ['material', 'graph', 'animator', 'timeline', 'ui', 'uitheme', 'effect', 'dialogue', 'library', 'prefab', 'biome', 'spritesheet'].includes(kind), []);
   const rename = useCallback(
     async (item: ProjectItem, rawName: string): Promise<string | null> => {
       const c = clientRef.current;

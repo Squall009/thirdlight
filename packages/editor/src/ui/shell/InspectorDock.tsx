@@ -137,7 +137,7 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
   const { animators, behaviorViews, dialogues, effects, graphKinds, graphs, materials } = props.content;
   const { activeAnimatorId, activeDialogueId, activeEffectId, activeMaterialId, activeVisualId, activeVisualTarget, animatorSelection, animatorTargets, dialogueSelection, effectSelection, effectSystems } = props.docState;
   const { graphSelection, graphsContext, materialSelection, openGraph, setAnimatorFocus, setAnimatorSelection, setAnimatorTargets, visualSelection } = props.docState;
-  const { animatorGraphEdit, clipsOf, saveAnimator } = props.animator;
+  const { animatorGraphEdit, animatorSheet, clipsOf, saveAnimator } = props.animator;
   const { sendGraphEdit } = props.docCmds;
   const { observeEntity, playInfo, playing } = props.play;
   const activeVisual = activeVisualId !== null ? (behaviorViews.find((b) => b.behaviorId === activeVisualId) ?? null) : null;
@@ -177,6 +177,7 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
             setAnimatorFocus(null);
           }}
           onFocus={(id) => setAnimatorFocus({ id, nonce: Date.now() })}
+          sheet={animatorSheet(activeAnimatorId)}
         />
       </div>
     ) : activeVisual?.graph !== undefined && graphKinds['behavior'] !== undefined ? (
@@ -310,6 +311,7 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
           checkTrim: async (texture, trim) => props.clientRef.current?.checkTrimSheet(texture, trim) ?? { ok: false, error: { code: 'network', message: 'not connected' } },
         }}
         biomes={{ list: props.content.biomes, command: dressingCommand }}
+        onPlaceSprite={(id) => void props.scene.createSprite(id)}
         prefab={{
           definitions: props.content.prefabSummaries,
           targets: props.prefab.overrideTargets,

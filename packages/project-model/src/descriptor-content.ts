@@ -54,6 +54,7 @@ import { asset, bool, color, enm, entity, ID, int, json, list, map, NAME, num, o
 import { NET_ADDRESS_PLAYER, NET_URL_MAX_LENGTH } from './net-endpoints';
 import { ASSET_KINDS, type ContentBlockDescriptor, type DescriptorJson, type DescriptorUnit, type FieldDescriptor, type ListFieldDescriptor, type ObjectFieldDescriptor } from './descriptor-types';
 import { MODE_ITEM } from './descriptor-components';
+import { spriteSheets } from './sprite-sheet-descriptor';
 
 // ---- content blocks ----------------------------------------------------------------
 
@@ -156,6 +157,7 @@ const POST = obj('post', 'Post-processing', 'Tone mapping, exposure and screen e
   ]),
   effect('dof', 'Depth of field', 'Blur away from the focus distance.', [
     num('focus', 'Focus', 'Sharp at this distance.', { min: 0.1, max: 1000, step: 0.1, unit: 'm', default: 10 }),
+    bool('followTarget', "Focus on the camera's target", 'Sharp at what the live camera follows or looks at, wherever that goes; at the focus distance where it has no target.', { default: false }),
     num('aperture', 'Aperture', 'Blur amount.', { min: 0, max: 0.1, step: 0.0005, default: 0.002 }),
     num('maxBlur', 'Max blur', 'Blur limit.', { min: 0, max: 0.05, step: 0.001, default: 0.01 }),
   ]),
@@ -596,6 +598,7 @@ export const CONTENT: readonly ContentBlockDescriptor[] = [
     ]), { default: [] }),
     ops: ['setDressing', 'deleteDressing'],
   },
+  spriteSheets,
   {
     key: 'biomes',
     label: 'Biomes',

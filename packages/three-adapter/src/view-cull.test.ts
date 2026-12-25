@@ -63,6 +63,26 @@ describe('view culling inside a draw', () => {
     expect(drawnFor(inst.mesh, cam)).toBe(4);
   });
 
+  it('a draw the view had copies of draws none once its last copy is gone, though it is shown', () => {
+    const inst = createAttributeInstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 2);
+    at(0, -5).toArray(inst.array, 0);
+    inst.count = 1;
+    inst.markChanged();
+    inst.mesh.updateMatrixWorld();
+    const culler = new ViewCuller();
+    culler.add(inst);
+    const cam = viewCamera();
+    culler.update(cam);
+    expect(drawnFor(inst.mesh, cam)).toBe(1);
+    inst.count = 0;
+    inst.markChanged();
+    culler.update(cam);
+    expect(drawnFor(inst.mesh, cam)).toBe(0);
+    expect(drawnFor(inst.mesh, new THREE.OrthographicCamera())).toBe(0);
+    // A culler on the GPU reads how many the view holds from the same place.
+    expect(inst.viewDraw()?.count).toBe(0);
+  });
+
   it("a batch spread over the scene and a merged cell draw only what the view sees; the slots' order is the writers'", () => {
     const scene = new THREE.Scene();
     const geometry = new THREE.BoxGeometry();

@@ -35,15 +35,15 @@ export { MAX_INSTANCES, SCENE_LIMITS_V3 } from './types-v3';
 // The animation role keys and the built-in surface rows (the importer, the protocol and the editor name them).
 export { ANIMATION_ROLE_KEYS, SURFACE_PRESET_NAMES, SURFACE_PRESETS } from './types-v3';
 export { EVENT_CUE_LIMITS } from './event-cues';
-// The virtual cameras' occlusion modes and defaults (the MCP docs name them).
-export { CAMERA_EXPOSURE_METERING, CAMERA_OCCLUSION_MODES, VIRTUAL_CAMERA_DEFAULTS } from './cameras';
+// The virtual cameras' occlusion modes, defaults and ranges (the MCP docs name them).
+export { CAMERA_EXPOSURE_METERING, CAMERA_OCCLUSION_MODES, VIRTUAL_CAMERA_DEFAULTS, VIRTUAL_CAMERA_LIMITS } from './cameras';
 export { MODE_LIMITS } from './modes';
 export { MAX_ANIMATOR_LAYERS } from './animator';
 export { MATERIAL_DATA_MAX } from './material-graph-kinds';
 export { PROJECT_SAVE_FORMAT, SAVE_LIMITS, SCRIPT_SAVE_LIMITS, SETTINGS_ENGINE_BINDINGS } from './save-schema';
 // The frame-rate caps (the Saves panel's settings field and the UI action's choices).
 export { FRAME_RATE_CAP_CHOICES } from './frame-rate-cap';
-export { AMBIENT_OCCLUSION_DEFAULT, AMBIENT_OCCLUSION_KINDS, AMBIENT_OCCLUSION_NEW_PROJECT, OCCLUSION_CULLING_DEFAULT, OCCLUSION_CULLING_MODES, OCCLUSION_CULLING_SETTING_VALUES, RENDER_SCALE_MAX, RENDER_SCALE_MIN, renderSettingsOf } from './render-settings';
+export { AMBIENT_OCCLUSION_DEFAULT, AMBIENT_OCCLUSION_KINDS, AMBIENT_OCCLUSION_NEW_PROJECT, OCCLUSION_CULLING_DEFAULT, OCCLUSION_CULLING_MODES, OCCLUSION_CULLING_SETTING_VALUES, RENDER_SCALE_MAX, RENDER_SCALE_MIN, renderSettingsOf, type RenderSettings } from './render-settings';
 export { ENVIRONMENT_PRESET_LIMITS } from './environment-presets';
 export { DEFAULT_LIGHTING_TIER, LIGHTING_TIERS, lightingTierValues, DEFAULT_CONTACT_SHADOWS, DEFAULT_QUALITY_LEVELS, DEFAULT_REFLECTIONS, REFLECTION_QUALITIES, VOXEL_LIGHT_MODES, DEFAULT_SURFACE_CACHE_MIB, SAVED_SURFACE_CACHE_MIB, MSAA_SAMPLE_COUNTS, PIXEL_RATIO_CAP_MAX, PIXEL_RATIO_CAP_MIN, memoryBudgetBytes, MEMORY_SCALE_MAX, QUALITY_LEVEL_ID_RE, qualityLevelsOf, DEFAULT_SHADOW_ATLAS, SHADOW_ATLAS_SIZES, SHADOW_MAP_SIZES, SURFACE_CACHE_MIB_MAX, SURFACE_CACHE_MIB_MIN, DEFAULT_SURFACE_LIGHT_MS, SURFACE_LIGHT_MS_MAX, SURFACE_LIGHT_MS_MIN } from './quality-levels';
 export { MAX_TRANSITION_FADE, MAX_TRANSITION_UNLOADS } from './blocks';
@@ -55,6 +55,8 @@ export { AREA_LIGHT_DEFAULTS, AREA_LIGHT_SHAPES, AREA_LIGHT_SIZE_MAX } from './a
 export { KIT_LIMITS, VOXEL_KIT_FORMAT, VOXEL_KIT_LIMITS } from './voxel-kit';
 export { DRESSING_CLASSES, DRESSING_FORMAT, DRESSING_LIMITS } from './dressing';
 export { BIOME_FORMAT, BIOME_LIMITS, BIOME_REFUSED_CONDITIONS } from './biome';
+export { SPRITE_COMPONENT_LIMITS, SPRITE_DEFAULTS, SPRITE_FACINGS, SPRITE_LOOK_FIELDS, SPRITE_TURNS } from './sprite';
+export { SPRITE_DIRECTION_SETS, SPRITE_DIRECTIONS, SPRITE_LIMITS, SPRITE_SHEET_FORMAT } from './sprite-sheet';
 // The material model's ranges and the engine's physical profiles.
 export { ENGINE_MATERIAL_PROFILES, PHYSICAL_DEFAULTS, PHYSICAL_LIMITS } from './material-profiles';
 export { VOXEL_MATERIAL_LIMITS, VOXEL_MATERIAL_USES } from './voxel-materials';
@@ -81,7 +83,7 @@ export { EFFECT_LIMITS } from './effects';
 export { GRAPH_LIMITS } from './graph';
 export { PAINT_BRUSH_LIMITS } from './paint-brush';
 export { SCRIPT_LIBRARY_LIMITS } from './script-libraries';
-export { TIMELINE_LIMITS } from './timelines';
+export { TIMELINE_LIMITS, TIMELINE_TARGET_TRACKS } from './timelines';
 export { UI_INPUT_KEY_CODES, UI_INPUT_MAX_CHARS, UI_INPUT_MAX_KEYS, UI_LIMITS } from './ui-documents';
 export { MAX_LIGHTMAP_ATLASES, MAX_LIGHTMAP_ENTRIES } from './lighting';
 export { DIALOGUE_LIMITS } from './dialogue';

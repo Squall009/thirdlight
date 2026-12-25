@@ -50,6 +50,7 @@ import { frameArbiter } from '@thirdlight/shared';
 import { DECAL_LAYERS_ALL, decalClipGeometryHash, decalClipKey, decalClipMeshBytes, sortDecalClipReceivers, type DecalClipMesh, type DecalClipProjector } from '@thirdlight/project-model';
 
 import { BATCH_KEY } from './batching';
+import { SPRITE_ROW_KEY } from './sprite-rows';
 import { answerDecalClipJob, type DecalClipJobReply, type DecalClipJobRequest, type DecalClipReceiverData } from './decal-clip-worker';
 import { DECAL_FADE_ATTRIBUTE } from './decal-material';
 import type { ProjectedDecalLike } from './decal-projectors';
@@ -276,7 +277,8 @@ export function isDecalSurface(o: THREE.Object3D): boolean {
   const m = o as THREE.Mesh;
   if (m.isMesh !== true || (m as THREE.InstancedMesh).isInstancedMesh === true || (m as unknown as { isBatchedMesh?: boolean }).isBatchedMesh === true) return false;
   const d = m.userData;
-  if (d[CLIPPED_DECAL_KEY] !== undefined || (d[BATCH_KEY] === undefined && d[DECAL_SURFACE_KEY] !== true)) return false;
+  // A sprite is a picture that turns to the view: there is nothing on it to cut a mark from.
+  if (d[CLIPPED_DECAL_KEY] !== undefined || d[SPRITE_ROW_KEY] !== undefined || (d[BATCH_KEY] === undefined && d[DECAL_SURFACE_KEY] !== true)) return false;
   const mats = Array.isArray(m.material) ? m.material : [m.material];
   // A decal over a decal is the decals' sort order's job; a see-through surface (water, glass) takes no mark.
   for (const mat of mats) if (mat === undefined || decalDrawOf(mat) !== null || mat.transparent === true) return false;

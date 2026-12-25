@@ -88,6 +88,10 @@ export const V3_MUTATION_OPS = [
   // Dressings
   'setDressing',
   'deleteDressing',
+  // Sprite sheets
+  'setSpriteSheet',
+  'editSpriteSheet',
+  'deleteSpriteSheet',
   // Biomes
   'setBiome',
   'deleteBiome',

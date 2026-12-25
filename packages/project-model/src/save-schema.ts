@@ -100,7 +100,7 @@ export const SAVE_SECTIONS = ['grid', 'materials', 'spawned', 'storage', 'enviro
 export type SaveSection = (typeof SAVE_SECTIONS)[number];
 
 /** Engine settings a settings field may drive (the host applies them). */
-export const SETTINGS_ENGINE_BINDINGS = ['music', 'sfx', 'ui', 'quality', 'frameRateCap', 'ambientOcclusion', 'renderScale', 'dynamicResolution', 'master', 'voice', 'padStyle', 'textureMemory'] as const;
+export const SETTINGS_ENGINE_BINDINGS = ['music', 'sfx', 'ui', 'quality', 'frameRateCap', 'ambientOcclusion', 'renderScale', 'dynamicResolution', 'sharpPixels', 'master', 'voice', 'padStyle', 'textureMemory'] as const;
 export type SettingsEngineBinding = (typeof SETTINGS_ENGINE_BINDINGS)[number];
 /** The bindings that are a volume (a number 0–1): the master over every bus, and each bus. */
 export const SETTINGS_VOLUME_BINDINGS = ['master', 'music', 'sfx', 'ui', 'voice'] as const satisfies readonly SettingsEngineBinding[];
@@ -135,7 +135,7 @@ export interface SettingsField {
   values?: string[];
   /**
    * An engine setting this field drives (master/music/sfx/ui/voice: a number 0–1; quality: an enum of the project's quality level ids (low/medium/high unless it lists its own); frameRateCap: an enum of 30/60/120/none;
-   * ambientOcclusion: an enum of off/ssao/gtao; renderScale: a number within 0.5–1; dynamicResolution: a bool;
+   * ambientOcclusion: an enum of off/ssao/gtao; renderScale: a number within 0.5–1; dynamicResolution, sharpPixels: a bool;
    * padStyle: an enum of auto/xbox/playstation/switch/generic, the pad button labels shown; textureMemory: a number
    * within 1–`MEMORY_SCALE_MAX`, the scale of the cache-like GPU budgets: it lowers the machine's, and raises it only
    * where the figure the GPU is judged by was not reported: a discrete card's own memory (the desktop build reports none),
@@ -218,8 +218,8 @@ function validateField(f: unknown, path: string, errors: ModelErrorV2[]): void {
       if (type !== 'enum' || !Array.isArray(f['values']) || !f['values'].every((v) => (PAD_STYLES as readonly unknown[]).includes(v))) errors.push(bad(`${path}/engine`, engine, `a field driving the pad button style is an enum of ${PAD_STYLES.join(', ')}`, `an enum of ${PAD_STYLES.join(' | ')}`));
     } else if (engine === 'textureMemory') {
       if (type !== 'number' || typeof f['min'] !== 'number' || typeof f['max'] !== 'number' || f['min'] < 1 || f['max'] > MEMORY_SCALE_MAX) errors.push(bad(`${path}/engine`, engine, `a field driving the texture memory is a number with min ≥ 1 and max ≤ ${MEMORY_SCALE_MAX} (the scale of the texture budgets)`, `a number field (min ≥ 1, max ≤ ${MEMORY_SCALE_MAX})`));
-    } else if (engine === 'dynamicResolution') {
-      if (type !== 'bool') errors.push(bad(`${path}/engine`, engine, 'a field driving dynamic resolution is a bool', 'a bool field'));
+    } else if (engine === 'dynamicResolution' || engine === 'sharpPixels') {
+      if (type !== 'bool') errors.push(bad(`${path}/engine`, engine, `a field driving ${engine === 'sharpPixels' ? 'sharp pixels' : 'dynamic resolution'} is a bool`, 'a bool field'));
     } else if (engine === 'quality') {
       // Which levels the project has is the environment's (content.ts checks the two together).
       if (type !== 'enum' || !Array.isArray(f['values']) || !f['values'].every((v) => typeof v === 'string' && QUALITY_LEVEL_ID_RE.test(v))) errors.push(bad(`${path}/engine`, engine, 'a field driving the quality is an enum of quality level ids (the project\'s levels: low, medium and high unless it lists its own)', 'an enum of level ids'));

@@ -85,6 +85,7 @@ import { validateImportResourcesArgs, type ImportResourcesArgs } from './import-
 import { validatePaintInstancesArgs, type PaintInstancesArgs } from './instance-stroke-ops';
 import { validatePaintVerticesArgs, type PaintVerticesArgs } from './vertex-paint-ops';
 import { validateColliderFromModelArgs, type ColliderFromModelArgs } from './collider-model-ops';
+import { validateEditSpriteSheetArgs, type EditSpriteSheetArgs } from './sprite-sheet-ops';
 import { validateCreateFolderArgs, validateMoveResourcesArgs, validateRenameFolderArgs, type CreateFolderArgs, type MoveResourcesArgs, type RenameFolderArgs } from './move-ops';
 import { validateDeleteResourcesArgs, type DeleteResourcesArgs } from './delete-resources';
 import { validateUpdateAssetsArgs, type UpdateAssetsArgs } from './update-assets';
@@ -477,6 +478,9 @@ export type ValidatedOpArgs =
   | { op: 'deleteVoxelKit'; args: { voxelKitId: string } }
   | { op: 'setDressing'; args: { dressing: import('@thirdlight/project-model').DressingDef } }
   | { op: 'deleteDressing'; args: { dressingId: string } }
+  | { op: 'setSpriteSheet'; args: { sheet: import('@thirdlight/project-model').SpriteSheet } }
+  | { op: 'editSpriteSheet'; args: EditSpriteSheetArgs }
+  | { op: 'deleteSpriteSheet'; args: { sheetId: string } }
   | { op: 'setBiome'; args: { biome: import('@thirdlight/project-model').BiomeDef } }
   | { op: 'deleteBiome'; args: { biomeId: string } }
   | { op: 'setUiDocument'; args: { document: import('@thirdlight/project-model').UiDocument } }
@@ -575,6 +579,8 @@ const RECORD_OP_ARGS: Readonly<Record<string, readonly [string, string | null]>>
   deleteVoxelKit: ['voxelKitId', null],
   setDressing: ['dressing', 'dressingFormat, dressingId, name, species'],
   deleteDressing: ['dressingId', null],
+  setSpriteSheet: ['sheet', 'spriteSheetFormat, sheetId, name, pixelsPerMetre, pivot?, palette?, pages, frames, animations'],
+  deleteSpriteSheet: ['sheetId', null],
   setBiome: ['biome', 'biomeFormat, biomeId, name, colour, depthM, rules, fallback'],
   deleteBiome: ['biomeId', null],
   setMaterialProfile: ['profile', 'profileId, name, density?, friction?, restitution?, flowRate?, gameData?'],
@@ -839,9 +845,9 @@ export function validateOpArgs(
       }
       return { ok: true, validated: { op, args } as ValidatedOpArgs };
     }
-    case 'setKit':
-    case 'deleteKit': case 'setVoxelKit': case 'deleteVoxelKit': case 'setDressing': case 'deleteDressing': case 'setBiome': case 'deleteBiome': case 'setMaterialProfile': case 'deleteMaterialProfile': {
-      // One record set {kit | dressing | biome | profile}, or deleted by its id (the records' values are the model's; here the shapes).
+    case 'editSpriteSheet': return validateEditSpriteSheetArgs(args);
+    case 'setKit': case 'deleteKit': case 'setVoxelKit': case 'deleteVoxelKit': case 'setDressing': case 'deleteDressing': case 'setSpriteSheet': case 'deleteSpriteSheet': case 'setBiome': case 'deleteBiome': case 'setMaterialProfile': case 'deleteMaterialProfile': {
+      // One record set {kit | dressing | sheet | biome | profile}, or deleted by its id (the records' values are the model's; here the shapes).
       const [key, shape] = RECORD_OP_ARGS[op]!, set = shape !== null;
       for (const k of Object.keys(args)) if (k !== key) return { ok: false, error: fieldUnexpected(`/args/${pointerSegment(k)}`, k, key) };
       if (args[key] === undefined) return { ok: false, error: fieldMissing(`/args/${key}`, key) };

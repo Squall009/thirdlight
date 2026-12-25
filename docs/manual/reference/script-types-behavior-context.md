@@ -44,6 +44,8 @@ export interface BehaviorContext {
   readonly input: BehaviorInputView;
   /** An entity's animator (`ctx.animator(id)?.set('speed', 1)`), or null when it has none. */
   readonly animator?: (entityId: string) => BehaviorAnimatorHandle | null;
+  /** An entity's sprite (`ctx.sprite(id)?.play('walk')`), or null when it has none. */
+  readonly sprite?: (entityId: string) => BehaviorSpriteHandle | null;
   /**
    * Last step's clip events, the enter/exit events of the triggers this instance owns, and
    * the health, collect, patrol and contact events of the objects it owns (its own, those below it, and
@@ -497,6 +499,8 @@ export interface GameplaySettings {
   render_scale?: number;
   /** Whether the render scale drops while the GPU runs over budget (0 off, 1 on; absent: off). */
   dynamic_resolution?: number;
+  /** Whether every quality level draws the display's own pixels, none smoothed over time or enlarged softly (0 off, 1 on; absent: off). */
+  sharp_pixels?: number;
   /** Whether what solid objects hide is left out of the view (0 off, 1 auto: none for now, 2 on; absent: auto). */
   occlusion_culling?: number;
   /** Retired with world streaming: the value a project kept, read by nothing in the engine. */

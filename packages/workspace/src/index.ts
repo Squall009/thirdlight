@@ -98,7 +98,7 @@ export { CONTENT_STORAGE_VERSION } from './store-v4';
 export type { IndexEntry } from './project-index';
 export type { ResourceCheckReport } from './resource-check';
 // The ids scripts name in string literals (the delete guard, the loadability Problem, the upgrade).
-export { literalsIn, scriptNamedAssets, scriptsNaming } from './script-names';
+export { literalsIn, scriptNamedItems, scriptsNaming, type ScriptNamedItem } from './script-names';
 export { SCRIPT_NAMED_LABEL, UPGRADE_REPORT_FILE } from './upgrade-loadable';
 // A block layer's level checks (the backend's Problems after block edits).
 export { paintMismatches, type PaintMeshCache, type PaintMismatchRow } from './paint-checks';

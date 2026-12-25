@@ -16,9 +16,11 @@
  */
 import { isKtx2 } from '@thirdlight/shared';
 import * as THREE from 'three';
+import type { SpriteSheet } from '@thirdlight/project-model';
+import { spriteSheetTextures } from '@thirdlight/project-model/sprite-sheet-edit';
 import { parseFillLayer } from '@thirdlight/project-model/texture-slots';
 import { createResourceManager, type ResourceManager, type ResourceObservation } from '@thirdlight/runtime';
-import { createMaterialLibrary, decodeTexture, type MaterialLibrary, type SceneAdapterModelAsset, type SceneAdapterModels } from '@thirdlight/three-adapter';
+import { createMaterialLibrary, decodeTexture, type MaterialLibrary, type SceneAdapterModelAsset, type SceneAdapterModels, type SceneAdapterOptions } from '@thirdlight/three-adapter';
 
 import type { SessionClient } from '../session/client';
 import { parseDecalPageTextureKey } from '../session/decal-atlas';
@@ -40,10 +42,14 @@ export interface SceneViewAssets {
   readonly materialLibrary: MaterialLibrary;
   /** The model rows and bytes the scene adapter realizes placements from (rows follow reimports). */
   readonly models: SceneAdapterModels;
+  /** The sprite sheets the scene adapter draws sprites from, as last edited. */
+  readonly sprites: NonNullable<SceneAdapterOptions['sprites']>;
   /** The editor's own reads of model files (pieces, colliders, thumbnails, previews). */
   readonly files: ModelFiles;
   /** What decides how an asset's placements are drawn (its version, vertex colours, default materials, images). */
   assetKey(assetId: string): string;
+  /** What decides how a sheet's sprites are drawn (its record and its images' versions; '' while they are being read). */
+  sheetKey(sheetId: string): string;
   /** Report what is resident now (a model or texture arrived). */
   report(): void;
   dispose(): void;
@@ -217,6 +223,23 @@ export function createSceneViewAssets(o: {
     loadTexture,
     ...(o.onSetBuilt !== undefined ? { onInstanceSetBuilt: o.onSetBuilt } : {}),
   };
+  const versionOf = (assetId: string): number => client.content.resolveVersion(assetId)?.version ?? 0;
+  /** A sheet once its record and its images' facts are read; the ones that are not are asked for (the view hears when they come). */
+  const sheetOf = (sheetId: string): SpriteSheet | undefined => {
+    const sheet = client.catalog.spriteSheet(sheetId);
+    if (sheet === undefined) {
+      void client.catalog.ensureResources('spritesheet', [sheetId]);
+      return undefined;
+    }
+    const unread = spriteSheetTextures(sheet).filter((id) => client.content.getAsset(id) === undefined && !client.catalog.assetAbsent(id));
+    if (unread.length === 0) return sheet;
+    void client.catalog.ensureAssets(unread);
+    return undefined;
+  };
+  /** A number for each sheet record read: an edited sheet is another one. */
+  const sheetNumbers = new WeakMap<SpriteSheet, number>();
+  let sheetsSeen = 0;
+  const sprites: NonNullable<SceneAdapterOptions['sprites']> = { sheet: sheetOf, loadTexture, textureKey: (assetId) => `${assetId}@${versionOf(assetId)}` };
   const files = new ModelFiles({
     resolve: client.assetByteResolver(),
     resources,
@@ -251,7 +274,15 @@ export function createSceneViewAssets(o: {
     mapBytes: (map, texture) => client.voxelMapBytes(texture, map),
     materialLibrary,
     models,
+    sprites,
     files,
+    sheetKey: (sheetId) => {
+      const sheet = sheetOf(sheetId);
+      if (sheet === undefined) return '';
+      let n = sheetNumbers.get(sheet);
+      if (n === undefined) sheetNumbers.set(sheet, (n = sheetsSeen += 1));
+      return [n, ...spriteSheetTextures(sheet).map(versionOf)].join('|');
+    },
     assetKey: (assetId) => {
       const row = rowOf(assetId);
       return row === undefined ? '' : JSON.stringify([row.version, row.vertexColors ?? null, row.materials ?? null, row.textures ?? null, row.clipsFor ?? null, row.partFor ?? null, row.lod ?? null, row.occluder ?? null]);

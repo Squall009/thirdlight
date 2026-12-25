@@ -31,6 +31,8 @@ import type { ModelErrorV2, ModelResultV2 } from './errors';
 import type { CapturedAsset, CapturedContent, ContentCatalog, ImportRecipe, PropertyValue } from './types-v2';
 import type { ContentCatalogV3, SceneV3 } from './types-v3';
 import { dressingModels, namedDressings, type DressingDef } from './dressing';
+import { spriteSheetTextures } from './sprite-sheet';
+import { shippedSpriteSheets } from './sprite-sheet-use';
 import { voxelKitImages, voxelKitMeshes, type VoxelKit } from './voxel-kit';
 
 function tag(errors: readonly ModelErrorV2[], document: 'scene' | 'content'): ModelErrorV2[] {
@@ -196,6 +198,8 @@ export function collectAssetRefsV3(
   // cover and large alike, so a stored large species ships with its dressing. A model the project lacks ships
   // nothing and grows nothing.
   for (const d of namedDressings(content as { materials?: MaterialDef[]; dressings?: DressingDef[] })) for (const id of dressingModels(d)) if (records.has(id)) setRef(id);
+  // The images of the sprite sheets objects show or scripts may load. One the project lacks ships nothing (Problems names it).
+  for (const s of shippedSpriteSheets(content, scene.entities)) for (const id of spriteSheetTextures(s)) if (records.has(id)) setRef(id);
   // The textures a model's images were extracted into travel with the model.
   const extracted = new Map(content.assets.map((a) => [a.assetId, (a as { textures?: Record<string, string> }).textures]));
   for (const assetId of [...refs.keys()]) for (const id of Object.values(extracted.get(assetId) ?? {})) setRef(id);

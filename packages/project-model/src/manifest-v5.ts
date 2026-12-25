@@ -75,6 +75,7 @@ import type { GameplaySettings } from './types-v2';
 import { isDigest } from './content-helpers';
 import { canonicalShippedVoxelWorld, shippedVoxelWorldsProblem, type ShippedVoxelWorld } from '@thirdlight/voxel';
 import { canonicalDressings, validateDressings, type DressingDef } from './dressing';
+import { canonicalSpriteSheets, validateSpriteSheets, type SpriteSheet } from './sprite-sheet';
 import { canonicalVoxelKits, validateVoxelKits, type VoxelKit } from './voxel-kit';
 import type { ModelErrorV2 } from './errors';
 
@@ -184,6 +185,8 @@ export const CATALOG_BLOCK_KEYS = [
   'dressings',
   // The voxel materials' map files, one KTX2 a (map, texture) as made once, each shipped with its mip parts: H1, add-only.
   'voxelMaterialMaps',
+  // The sprite sheets objects use or scripts may load (each its record as authored): add-only.
+  'spriteSheets',
 ] as const;
 export type CatalogBlockKey = (typeof CATALOG_BLOCK_KEYS)[number];
 
@@ -265,6 +268,8 @@ export type CaptureManifestV5Input = Omit<CaptureManifestV2Input, 'assets' | 'sc
   voxelKits?: readonly VoxelKit[];
   /** The dressings the shipped voxel materials name (absent or empty: none). */
   dressings?: readonly DressingDef[];
+  /** The sprite sheets the build's objects use or its scripts may load (absent or empty: none). */
+  spriteSheets?: readonly SpriteSheet[];
   /** The voxel materials' map files (absent or empty: none; the page draws flat colours for the sets). */
   voxelMaterialMaps?: readonly VoxelMaterialMapRow[];
   /** SHA-256 (lowercase hex) of the files' bytes (default: project-model's portable one). */
@@ -402,6 +407,7 @@ export function captureManifestV5(input: CaptureManifestV5Input): CaptureManifes
   if (shared.length > 0) blocks.dependencies = shared;
   if (input.voxelKits !== undefined && input.voxelKits.length > 0) blocks.voxelKits = canonicalVoxelKits(input.voxelKits);
   if (input.dressings !== undefined && input.dressings.length > 0) blocks.dressings = canonicalDressings(input.dressings);
+  if (input.spriteSheets !== undefined && input.spriteSheets.length > 0) blocks.spriteSheets = canonicalSpriteSheets(input.spriteSheets);
   if (input.voxelMaterialMaps !== undefined && input.voxelMaterialMaps.length > 0) blocks.voxelMaterialMaps = canonicalVoxelMaterialMaps(input.voxelMaterialMaps);
   if (input.voxelWorlds !== undefined && input.voxelWorlds.length > 0) blocks.voxelWorlds = [...input.voxelWorlds].sort((a, b) => (a.world < b.world ? -1 : a.world > b.world ? 1 : 0)).map(canonicalShippedVoxelWorld);
   const fileRows: CatalogBlockRow[] = [];
@@ -610,7 +616,7 @@ export function catalogRootProblem(doc: unknown): string | null {
 }
 
 /** The blocks that are lists (their parts concatenate). */
-const LIST_BLOCKS: ReadonlySet<string> = new Set(['tags', 'effects', 'animators', 'prefabs', 'collisionLayers', 'uiThemes', 'modes', 'timelines', 'eventCues', 'materials', 'materialFunctions', 'uiDocuments', 'buffers', 'media', 'behaviors', 'loadable', 'facts', 'dependencies', 'voxelWorlds', 'voxelKits', 'dressings', 'voxelMaterialMaps']);
+const LIST_BLOCKS: ReadonlySet<string> = new Set(['tags', 'effects', 'animators', 'prefabs', 'collisionLayers', 'uiThemes', 'modes', 'timelines', 'eventCues', 'materials', 'materialFunctions', 'uiDocuments', 'buffers', 'media', 'behaviors', 'loadable', 'facts', 'dependencies', 'voxelWorlds', 'voxelKits', 'dressings', 'voxelMaterialMaps', 'spriteSheets']);
 
 /** Why a list of catalog entries is not one (null: it is): shape, ascending ids. */
 export function catalogEntriesProblem(v: unknown): string | null {
@@ -662,6 +668,11 @@ export function catalogBlockProblem(key: CatalogBlockKey, value: unknown, contex
       const errors: ModelErrorV2[] = [];
       validateDressings(value, '/dressings', errors);
       return errors.length === 0 ? null : `dressings: ${errors[0]!.message} (${errors[0]!.path ?? ''})`;
+    }
+    case 'spriteSheets': {
+      const errors: ModelErrorV2[] = [];
+      validateSpriteSheets(value, '/spriteSheets', errors);
+      return errors.length === 0 ? null : `spriteSheets: ${errors[0]!.message} (${errors[0]!.path ?? ''})`;
     }
     case 'voxelKits': {
       const errors: ModelErrorV2[] = [];

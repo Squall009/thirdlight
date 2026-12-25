@@ -31,7 +31,7 @@
  * Browser-only (DOM, WebGL/WebGPU, Web Audio, Web Crypto).
  */
 import { pageFlagOn, sha256HexAsync, type SystemFamilies } from '@thirdlight/shared';
-import { audioSpatialOf, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, PHYSICS_3D_MODULE_ID, scanDependencies, textureBudgetBoundOf, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type PadStyle, type ModelColliderTable, type SaveSchema, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
+import { audioSpatialOf, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, PHYSICS_3D_MODULE_ID, scanDependencies, spriteTimings, textureBudgetBoundOf, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type PadStyle, type ModelColliderTable, type SaveSchema, type SpriteSheet, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
 import { assetVersionKey, createResourceManager, fixedStepHzOf, voxelCoverTable, type VoxelCoverTable, ownRenderSettingsOf, EMBEDDED_TEXTURES_LISTED, embeddedTextureBytes, qualityLevelOf, qualityLevelsOf, renderSettingsOf, seeThroughSettingsOfProject, type ResourceManager, type ResourceObservation, type NetLinkConditions } from '@thirdlight/runtime';
 import { attachBrowserInput, DEFAULT_INPUT_CONFIG, DEFAULT_INPUT_CONFIG_3D, focusGameSurface, type InputConfigLike } from '@thirdlight/input';
 import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, lateCopiesFromUrl, rowMergeFromUrl, poseSkipFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, createModelFileReader, type ModelFileReader, SCATTER_URL_PARAM, SPLINES_URL_PARAM, SPRINGS_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, staticShiftFromUrl, SKIN_BATCHING_URL_PARAM, SHARE_ROWS_URL_PARAM, SET_SHADOWS_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, type StreamSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
@@ -127,7 +127,7 @@ import {
   type VerifiedAssetReader,
 } from './index';
 import { pageAudio } from './page-audio';
-import { mipPartsOf, modelBricksOf } from './asset-reader';
+import { mipPartsOf, modelBricksOf, type StartAssetSources } from './asset-reader';
 import { composeOverlay } from './overlay-capture';
 import { statsOverlayModeOf } from './stats-overlay';
 import { pageProfile } from './page-profile';
@@ -171,6 +171,8 @@ export interface GamePageManifest {
   lighting?: Record<string, LightingBakeLike>;
   /** The animator controllers. */
   animators?: unknown[];
+  /** The sprite sheets the game's sprites show. */
+  spriteSheets?: SpriteSheet[];
   /** Model rigs (sockets are resolved on them). */
   rigs?: Record<string, unknown>;
   /** The models' `_COL` parts (colliders `{type: 'model'}` are made of them). */
@@ -464,6 +466,7 @@ function pageAssetLoader(o: {
   for (const x of m.materialFunctions ?? []) resourcesById.set((x as { graphId: string }).graphId, x);
   for (const x of m.effects ?? []) resourcesById.set((x as { effectId: string }).effectId, x);
   for (const x of m.animators ?? []) resourcesById.set(x.controllerId, x);
+  for (const x of m.spriteSheets ?? []) resourcesById.set(x.sheetId, x);
   const loadable = async (): Promise<readonly LoadableEntryLike[]> => (o.catalog.version === 4 ? (m.loadable ?? []) : o.catalog.loadable());
   /** The ids a key names (sorted): its address, else an asset or a resource with that id, else every entry with that label. */
   const resolve = async (key: string): Promise<string[]> => {
@@ -479,7 +482,7 @@ function pageAssetLoader(o: {
     // Every asset the named assets and resources need: the rows read so far know every asset a
     // project-wide resource names (the build's shared dependency list); a named asset is looked up.
     const named = await Promise.all(ids.map((id) => o.catalog.lookup(id)));
-    const tables = dependencyTables({ assets: o.catalog.known(), ...(m.materials !== undefined ? { materials: m.materials as { materialId: string }[] } : {}), ...(m.materialFunctions !== undefined ? { functions: m.materialFunctions as { graphId: string }[] } : {}), ...(m.effects !== undefined ? { effects: m.effects as { effectId: string }[] } : {}), ...(m.animators !== undefined ? { animators: m.animators } : {}), ...(m.prefabs !== undefined ? { prefabs: m.prefabs } : {}) });
+    const tables = dependencyTables({ assets: o.catalog.known(), ...(m.spriteSheets !== undefined ? { spriteSheets: m.spriteSheets } : {}), ...(m.materials !== undefined ? { materials: m.materials as { materialId: string }[] } : {}), ...(m.materialFunctions !== undefined ? { functions: m.materialFunctions as { graphId: string }[] } : {}), ...(m.effects !== undefined ? { effects: m.effects as { effectId: string }[] } : {}), ...(m.animators !== undefined ? { animators: m.animators } : {}), ...(m.prefabs !== undefined ? { prefabs: m.prefabs } : {}) });
     const roots = ids.map((id, i) => (named[i] !== undefined ? id : resourcesById.get(id)));
     const needed = scanDependencies(tables, roots);
     const rows = (await Promise.all(needed.map((id) => o.catalog.lookup(id)))).filter((r): r is NonNullable<typeof r> => r !== undefined);
@@ -690,18 +693,37 @@ function materialTexturesOf(manifest: GamePageManifest): (materialId: string) =>
   };
 }
 
-/** The adapter's materials, environment, lighting and light options (textures from the verified bytes). */
-function materialsOptionOf(manifest: GamePageManifest, env: GamePageManifest['environment'], scenes: { start: string | null; look(sceneId: string): SceneLookLike | null } | null, loadTexture: NonNullable<SceneAdapterOptions['materials']>['loadTexture'], streamer: TextureStreamer, loadBytes: (assetId: string) => Promise<Uint8Array>, onProblem?: (code: string, message: string) => void): { materials?: SceneAdapterOptions['materials']; environment?: SceneAdapterOptions['environment']; lighting?: SceneAdapterOptions['lighting']; lights: NonNullable<SceneAdapterOptions['lights']> } {
+/** The build's files, and its records that name some (what a scene's own files are found with). */
+function assetSourcesOf(m: GamePageManifest): Omit<StartAssetSources, 'entities' | 'startSceneIds' | 'environment'> {
+  return {
+    assets: m.assets,
+    ...(m.materials !== undefined ? { materials: m.materials } : {}),
+    ...(m.materialFunctions !== undefined ? { materialFunctions: m.materialFunctions } : {}),
+    ...(m.effects !== undefined ? { effects: m.effects } : {}),
+    ...(m.spriteSheets !== undefined ? { spriteSheets: m.spriteSheets } : {}),
+    ...(m.lighting !== undefined ? { lighting: m.lighting } : {}),
+  };
+}
+
+/** The project's sprite sheets and their images (none: the build ships no sheet). */
+function spritesOptionOf(manifest: GamePageManifest, loadTexture: NonNullable<SceneAdapterOptions['sprites']>['loadTexture'], onProblem?: (code: string, message: string) => void): Pick<SceneAdapterOptions, 'sprites'> {
+  if (manifest.spriteSheets === undefined || manifest.spriteSheets.length === 0) return {};
+  const byId = new Map(manifest.spriteSheets.map((s) => [s.sheetId, s]));
+  return { sprites: { sheet: (id) => byId.get(id), loadTexture, ...(onProblem !== undefined ? { onProblem } : {}) } };
+}
+
+/** The adapter's materials, sprites, environment, lighting and light options (textures from the verified bytes). */
+function materialsOptionOf(manifest: GamePageManifest, env: GamePageManifest['environment'], scenes: { start: string | null; look(sceneId: string): SceneLookLike | null } | null, loadTexture: NonNullable<SceneAdapterOptions['materials']>['loadTexture'], streamer: TextureStreamer, loadBytes: (assetId: string) => Promise<Uint8Array>, onProblem?: (code: string, message: string) => void): Pick<SceneAdapterOptions, 'materials' | 'sprites' | 'environment' | 'lighting' | 'lights'> {
   // A sky, a cookie or a lightmap is not a mesh's surface whose size on screen says what it needs: a streamed texture they draw is kept at full size.
   const loadWhole: typeof loadTexture = (assetId) =>
     loadTexture(assetId).then((t) => {
       if (t !== null) streamer.pin(t);
       return t;
     });
-  const lights = { loadTexture: loadWhole };
-  if (manifest.materials === undefined && env === undefined && manifest.lighting === undefined && scenes === null) return { lights };
+  const plain = { lights: { loadTexture: loadWhole }, ...spritesOptionOf(manifest, loadTexture, onProblem) };
+  if (manifest.materials === undefined && env === undefined && manifest.lighting === undefined && scenes === null) return plain;
   return {
-    lights,
+    ...plain,
     // The scenes' looks: the active scene's is drawn (the adapter draws nothing until there is a look, presets or a blend).
     ...(scenes !== null
       ? { environment: { value: manifest.environment ?? {}, loadTexture: loadWhole, scenes: scenes as NonNullable<NonNullable<SceneAdapterOptions['environment']>['scenes']> } }
@@ -741,6 +763,8 @@ function runtimeSnapshotOf(authored: RuntimeSnapshot, content: RuntimeContent<Ga
   const snapshot = resolveSnapshotHierarchy({
     ...authored,
     ...(manifest.animators !== undefined ? { animators: manifest.animators } : {}),
+    // How long each picture of the sprite sheets shows (where a picture is cut from its image is the renderer's).
+    ...(manifest.spriteSheets !== undefined ? { sprites: spriteTimings(manifest.spriteSheets) } : {}),
     // The prefabs scripts spawn.
     ...(manifest.prefabs !== undefined ? { prefabs: manifest.prefabs } : {}),
     ...(manifest.blockTypes !== undefined ? { blockTypes: manifest.blockTypes } : {}),
@@ -1281,14 +1305,10 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     // game composes (the adapter never receives unverified bytes); the others when they are asked for.
     try {
       const startRows = startSceneAssets({
-        assets: manifest.assets,
+        ...assetSourcesOf(manifest),
         entities: snapshot.scene.entities,
         ...(manifest.scenes !== undefined ? { startSceneIds: manifest.scenes.filter((r) => r.start).map((r) => r.sceneId) } : {}),
-        ...(manifest.materials !== undefined ? { materials: manifest.materials } : {}),
-        ...(manifest.materialFunctions !== undefined ? { materialFunctions: manifest.materialFunctions } : {}),
-        ...(manifest.effects !== undefined ? { effects: manifest.effects } : {}),
         ...(environment !== undefined ? { environment } : {}),
-        ...(manifest.lighting !== undefined ? { lighting: manifest.lighting } : {}),
       });
       timings?.begin('assets');
       // Held until the start scenes' models, textures and sounds took what they need (below).
@@ -1378,8 +1398,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
           // The page's ?renderer= flag, else the project's render_backend setting.
           // GPU timestamps for the perf harness, the stats overlay and dynamic resolution (a project's, or a player's field that may turn it on).
           renderer: { ...resolveRendererPreference({ url: pageSearch(), setting: settings.render_backend }), depthBuffer: depthBufferOf(settings), trackTimestamp: o.measureGpu === true || statsOverlayModeOf(settings) !== 'off' || renderSettings.dynamicResolution || pinnedRender.dynamicResolution === true || qualityLevels.some((l) => l.dynamicResolution === true) || manifest.saveSchema?.settings?.some((f) => f.engine === 'dynamicResolution') === true },
-          // The project's AO kind, render scale and dynamic resolution (the quality level's, then a player's settings
-          // fields apply over them), the page's ?ao=, ?renderScale=, ?dynamicResolution= (over all of them),
+          // The project's AO kind, render scale, dynamic resolution and sharp pixels (the quality level's, then a player's
+          // settings fields apply over them), the page's ?ao=, ?renderScale=, ?dynamicResolution=, ?sharpPixels= (over all of them),
           // ?upscale=bilinear and ?slowFrames= diagnostics, and the pacing both ways: the frame budget from the cap the
           // frames are paced by (a page pin included, never under the display's refresh), what the GPU needs back to it.
           render: { ...ownRenderSettingsOf(settings), pinned: pinnedRender, upscale: upscaleFilterFromUrl(pageSearch()), slowFramesMs: slowFramesFromUrl(pageSearch()), pacing: (gpu) => host.runtime?.framePacing?.(gpu) },
@@ -1485,13 +1505,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
         reader: assetReader,
         catalog: content.catalog,
         resources,
-        sources: {
-          assets: manifest.assets,
-          ...(manifest.materials !== undefined ? { materials: manifest.materials } : {}),
-          ...(manifest.materialFunctions !== undefined ? { materialFunctions: manifest.materialFunctions } : {}),
-          ...(manifest.effects !== undefined ? { effects: manifest.effects } : {}),
-          ...(manifest.lighting !== undefined ? { lighting: manifest.lighting } : {}),
-        },
+        sources: assetSourcesOf(manifest),
       }),
     );
     // A project save slot's picture (a data URL) for the page — a game's load screen, tests.

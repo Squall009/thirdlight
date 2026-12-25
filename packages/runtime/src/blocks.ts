@@ -984,8 +984,9 @@ export class GameplayBlocks {
     }
   }
 
-  /** A plain step without a physics world (no simulation modules), after its turnover: the primitives step. */
-  stepPrimitivesOnly(): void {
+  /** A plain step without a physics world (no simulation modules), after its turnover: movers move and the primitives step. */
+  stepWithoutPhysics(): void {
+    this.moversStep(undefined);
     if (!this.primitives.active && this.facers.size === 0) return;
     this.primitives.afterPhysics(true);
     if (this.facers.size > 0) this.turnFacers(1 / this.host.hz);

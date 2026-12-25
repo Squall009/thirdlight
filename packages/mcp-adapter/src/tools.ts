@@ -197,6 +197,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         folders: { type: 'boolean', description: 'target="index": also list the subfolders of folder (the folder tree)' },
         sort: { type: 'string', enum: ['name', 'kind', 'path'], description: 'target="index": the order (default kind:id)' },
         descending: { type: 'boolean', description: 'target="index": the other way' },
+        records: { type: 'boolean', description: 'target="index" with kind and id: that resource\'s whole record (a sprite sheet, a graph, …)' },
         materialId: { type: 'string', description: 'target="materials": one material' },
         voxelKitId: { type: 'string', description: 'target="voxelKits": one voxel kit' },
         check: { type: 'boolean', description: 'target="integrity": check the game folder first (moved files, changed files imported again)' },
@@ -1085,6 +1086,12 @@ async function contentQuery(ctx: McpContext, a: Record<string, unknown>): Promis
     if (a.badges !== undefined) {
       if (!Array.isArray(a.badges) || !a.badges.every((l) => typeof l === 'string')) return toolError('badges must be an array of strings');
       args.badges = a.badges;
+    }
+    if (a.records !== undefined) {
+      // One record a call: a page of whole records would not fit a tool result.
+      if (typeof a.records !== 'boolean') return toolError('records must be a boolean');
+      if (a.records && (a.kind === undefined || a.id === undefined)) return toolError('records: true answers one resource: name its kind and id');
+      args.records = a.records;
     }
     const paged = pageArgs(a);
     if (!paged.ok) return paged.error;

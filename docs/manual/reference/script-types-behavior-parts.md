@@ -1,8 +1,57 @@
-# Script API types (from `BehaviorSaves`)
+# Script API types (from `BehaviorParts`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-parts"></a>
+## `BehaviorParts`
+
+```ts
+/**
+ * `ctx.parts` — the parts a character wears (a chest, boots, a weapon): skinned meshes made for its model (the
+ * rig), moved by its animator. A change shows once the part has loaded (the old part stays drawn until then, and
+ * the animation never restarts); load a part ahead with `ctx.assets.load(partId)` to have it ready.
+ */
+export interface BehaviorParts {
+  /**
+   * Wear a part in a slot of an object (its model is the rig; the part's "Part for" names that model). True when
+   * accepted (`get` reads it back at once); false and a warning in the play log when refused: an unknown object,
+   * an object without a model, a slot name that is not an identifier (or past the slots an object may have), or an
+   * asset that is not a part of this rig.
+   * @graphNode Wear part
+   * @graphLabel entityId object
+   * @graphAsset assetId model
+   */
+  set(entityId: string, slot: string, assetId: string): boolean;
+  /**
+   * Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an
+   * object without a model or a bad slot name.
+   * @graphNode Take off part
+   * @graphLabel entityId object
+   */
+  clear(entityId: string, slot: string): boolean;
+  /**
+   * The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object
+   * unknown.
+   * @graphPure
+   * @graphNode Part worn
+   * @graphLabel entityId object
+   */
+  get(entityId: string, slot: string): string | null;
+  /**
+   * Every slot of an object and the part worn in it (null: empty); empty for an unknown object.
+   * @graphNode skip a map of slots; read one with Part worn
+   */
+  slots(entityId: string): Readonly<Record<string, string | null>>;
+  /**
+   * Many slot writes at once (a crowd dressed in one step; `assetId` null empties the slot), each checked as `set`
+   * and `clear` check it. Returns how many were accepted.
+   * @graphNode skip a list of writes; use Wear part in a loop
+   */
+  setMany(batch: readonly { readonly entityId: string; readonly slot: string; readonly assetId: string | null }[]): number;
+}
+```
 
 <a id="script-type-behavior-saves"></a>
 ## `BehaviorSaves`
@@ -847,7 +896,8 @@ export interface BehaviorEntityHandle {
    * transform `position`/`rotation`/`scale` (not a physics body, the camera or a static object), light
    * `color`/`intensity`/`range`, mover `speed`/`active`, `materialParams` ({ material: { parameter: value } }),
    * `materials` ({ slot: materialId | null } on a model, box or instance set: shown once the material has loaded),
-   * interactor `strength` (how hard it bends foliage; drawn the frame after), parts `slots` ({ slot: { asset } | null }
+   * interactor `strength` (how hard it bends foliage; drawn the frame after), sprite `tint`, `flash`, `flashAmount`,
+   * `cutoff`, `lightWrap`, `paletteRow` and `inFocus` (what it plays: `ctx.sprite`), parts `slots` ({ slot: { asset } | null }
    * on a model: the part worn there, shown once loaded; `ctx.parts` writes the same slots at once).
    * Any other field is refused: the result names it (nothing of a refused patch is written).
    * @graphNode Set component
@@ -1202,107 +1252,5 @@ export interface IntentTransformWrite {
   moduleId: string;
   entityId: string;
   position: { x?: number; y?: number; z?: number };
-}
-```
-
-<a id="script-type-controller-intents"></a>
-## `ControllerIntents`
-
-```ts
-/** One player controller's channels of a step (the `IntentSet` fields a controller reads). */
-export interface ControllerIntents {
-  readonly move: number | null;
-  readonly jump: JumpPhase | null;
-  readonly moveY?: number | null;
-  readonly characterMove?: { readonly x: number; readonly z: number; readonly run: boolean } | null;
-  readonly characterPlace?: { readonly x: number; readonly y: number; readonly z: number } | null;
-  readonly characterEnabled?: boolean | null;
-  readonly impulse?: { readonly x: number; readonly y: number; readonly z: number };
-  readonly characterYaw?: number;
-  readonly inputHeld?: boolean;
-}
-```
-
-<a id="script-type-vec2"></a>
-## `Vec2`
-
-```ts
-export interface Vec2 {
-  x: number;
-  y: number;
-}
-```
-
-<a id="script-type-character-move-result3-d"></a>
-## `CharacterMoveResult3D`
-
-```ts
-/** The port's per-step character result. */
-export interface CharacterMoveResult3D {
-  requested: PhysicsVec3;
-  applied: PhysicsVec3;
-  position: PhysicsVec3;
-  grounded: boolean;
-  supportNormal: PhysicsVec3;
-  contacts: { ground: boolean; wall: boolean; head: boolean; steepSlope: boolean };
-  snapped: boolean;
-  groundEntityId?: string | null;
-  /** How far a moving (kinematic) body moved into the character this step; the correction may exceed the request by this much. */
-  kinematicSlack?: number;
-}
-```
-
-<a id="script-type-physics-plane"></a>
-## `PhysicsPlane`
-
-```ts
-/**
- * The plane a body is locked to: its normal's world axis (X or Z) and where
- * it lies along that axis (m). The project model's `plane` field.
- */
-export type PhysicsPlane = PlaneLock;
-```
-
-<a id="script-type-physics-query-filter"></a>
-## `PhysicsQueryFilter`
-
-```ts
-/** Which objects a 3D query sees (every part optional; absent: all colliders). */
-export interface PhysicsQueryFilter {
-  /** Only objects carrying at least one of these tags. */
-  tags?: readonly string[];
-  /** Only colliders in at least one of these collision layers ("default": colliders that list no layers). */
-  layers?: readonly string[];
-  /** Objects to skip (their ids). */
-  exclude?: readonly string[];
-}
-```
-
-<a id="script-type-raycast-hit"></a>
-## `RaycastHit`
-
-```ts
-/** A ray hit on the caller's plane (`raycast` with {x, y}): the object, the distance and the surface normal in the plane. */
-export interface RaycastHit {
-  entityId: string;
-  distance: number;
-  normal: Vec2;
-}
-```
-
-<a id="script-type-physics-hit"></a>
-## `PhysicsHit`
-
-```ts
-/** A 3D ray or pick hit. */
-export interface PhysicsHit {
-  /** The object whose collider was hit. */
-  entityId: string;
-  /** Where the ray hit [x, y, z]. */
-  point: [number, number, number];
-  /** The surface normal there [x, y, z] (unit). */
-  normal: [number, number, number];
-  /** Metres from the ray's origin. */
-  distance: number;
 }
 ```

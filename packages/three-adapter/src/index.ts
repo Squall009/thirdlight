@@ -15,6 +15,9 @@
  * @thirdlight/runtime, three.
  */
 export { createSceneAdapter, type SceneAdapter, type SceneAdapterDiagnostics, type SceneAdapterOptions, type ScreenshotResult, type FrameDrawnInfo } from './adapter';
+// A sprite drawn on its own (the editor's previews), and what a view draws sprites from.
+export { SpriteStand, spriteSheetBox } from './sprite-stand';
+export type { SpritesOption } from './sprite-sheets';
 export type { SceneRuntime } from './adapter-types';
 export { ERROR_CODES, RENDER_NOT_READY, type AdapterError, type AdapterErrorCode } from './errors';
 // The one renderer factory (Play/export, the Scene view, previews).

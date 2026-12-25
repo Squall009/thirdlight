@@ -1,5 +1,5 @@
 /**
- * How an entity's drawables meet the lights: whether its box, model or
+ * How an entity's drawables meet the lights: whether its box, model, sprite or
  * instance set casts and receives the key light's shadow, which light
  * layers it is in (light-layers.ts), which decal layers projected decals
  * mark it in (projected-decals.ts), how its local lights are shaded
@@ -17,7 +17,7 @@ import { applyObjectOccluder, isOccluderStandin } from './occluders';
 import { applyObjectSeeThrough, seeThroughOfComponents } from './see-through';
 
 /**
- * Whether an entity's box, model or instance set casts and
+ * Whether an entity's box, model, sprite or instance set casts and
  * receives the directional light's realtime shadow — its component's
  * `castShadow` / `receiveShadow`, true when absent (solid geometry blocks the
  * light and shows the shadows falling on it), except an instance set's
@@ -25,8 +25,9 @@ import { applyObjectSeeThrough, seeThroughOfComponents } from './see-through';
  * descriptors).
  */
 export function shadowFlagsOf(components: unknown): { cast: boolean; receive: boolean } {
-  const c = components as { box?: { castShadow?: unknown; receiveShadow?: unknown }; model?: { castShadow?: unknown; receiveShadow?: unknown }; instances?: { castShadow?: unknown; receiveShadow?: unknown } };
-  const part = c.box ?? c.model;
+  type Flags = { castShadow?: unknown; receiveShadow?: unknown };
+  const c = components as { box?: Flags; model?: Flags; sprite?: Flags; instances?: Flags };
+  const part = c.box ?? c.model ?? c.sprite;
   if (part === undefined && c.instances !== undefined) return { cast: c.instances.castShadow === true, receive: c.instances.receiveShadow !== false };
   return { cast: part?.castShadow !== false, receive: part?.receiveShadow !== false };
 }

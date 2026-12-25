@@ -9,6 +9,7 @@
  */
 import { createContext, useContext, useEffect, useMemo, useState, type JSX, type ReactNode } from 'react';
 
+import type { SpriteSheet } from '@thirdlight/project-model';
 import type { AssetView } from '../../session/content-projection';
 import type { Catalog } from '../../session/catalog';
 
@@ -54,6 +55,27 @@ export function useAssetSummaries(ids: readonly string[]): (AssetView | undefine
   }, [view.catalog, view.version, key]);
   // The context changes when records arrive (`loaded`), so the view draws again then.
   return ids.map((id) => view.asset(id));
+}
+
+/**
+ * Sprite sheets by id for a view: the ones not read yet are asked for, and
+ * the view draws again when they arrive or an edit changes one (undefined
+ * until then, or when there is no such sheet).
+ */
+export function useSpriteSheets(ids: readonly string[]): (SpriteSheet | undefined)[] {
+  const view = useCatalog();
+  const key = ids.join('\u0000');
+  useEffect(() => {
+    if (view.catalog === null || key === '') return;
+    void view.catalog.ensureResources('spritesheet', key.split('\u0000'));
+  }, [view.catalog, view.version, key]);
+  // The context changes when records arrive (`loaded`) and when a sheet is edited (`version`).
+  return ids.map((id) => view.catalog?.spriteSheet(id));
+}
+
+/** One sprite sheet by id for a view (null: none asked for). */
+export function useSpriteSheet(sheetId: string | null): SpriteSheet | undefined {
+  return useSpriteSheets(sheetId === null || sheetId === '' ? [] : [sheetId])[0];
 }
 
 /**

@@ -1,8 +1,96 @@
-# Content documents (dialogueSettings to lighting)
+# Content documents (shell to lighting)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The project's content blocks and their fields. Paths with `[]` are list items and `{}` map values.
+
+<a id="content-shell"></a>
+## shell — Game shell
+
+The menus around the game and its HUD, drawn with the project's UI documents: a title before play, pause, settings, controls (rebinding) and the save and load screens (project saves), the HUD shown while playing, and the game's scenes in order.
+
+- In every project: no
+- Written by: [`setShell`](ops-detail-r-w.md#op-setShell)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `screens` | object |  |  | **Screens.** The UI document drawn for each shell screen. Its buttons use the engine actions: resume, continue, back, open a screen, save or load a slot, set a setting, rebind, next scene (deprecated), load, unload or reload a scene. |
+| `screens.title` | uiDocument id |  |  | **Title.** Shown before play (the game waits behind it); absent: the game starts at once. |
+| `screens.pause` | uiDocument id |  |  | **Pause.** Shown while paused (absent: the engine's pause panel, with Resume only). |
+| `screens.settings` | uiDocument id |  |  | **Settings.** Opened by the settings or open action (volumes, quality). |
+| `screens.controls` | uiDocument id |  |  | **Controls.** The rebinding screen (rebind actions; $flow.input lists the actions and their keys). |
+| `screens.save` | uiDocument id |  |  | **Save.** Save slots (project saves; $flow.saves lists them). |
+| `screens.load` | uiDocument id |  |  | **Load.** Load slots (project saves). |
+| `simulate` | object |  |  | **While shown.** What runs under each screen: the engine pause (no steps), or the scripts outside behavior groups (physics and grouped scripts held) — a title or menu its scripts animate. |
+| `simulate.title` | enum: `pause`, `scripts` | `"pause"` |  | **Title.** What runs while the title screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
+| `simulate.pause` | enum: `pause`, `scripts` | `"pause"` |  | **Pause.** What runs while the pause screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
+| `simulate.settings` | enum: `pause`, `scripts` | `"pause"` |  | **Settings.** What runs while the settings screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
+| `simulate.controls` | enum: `pause`, `scripts` | `"pause"` |  | **Controls.** What runs while the controls screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
+| `simulate.save` | enum: `pause`, `scripts` | `"pause"` |  | **Save.** What runs while the save screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
+| `simulate.load` | enum: `pause`, `scripts` | `"pause"` |  | **Load.** What runs while the load screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
+| `hud` | list of uiDocument id, distinct |  |  | **HUD.** UI documents shown while the game plays (hidden behind the menus); bind to $flow.counters, $flow.health, $flow.prompts or script values. As many as the game needs, drawn in list order (later ones on top). |
+| `scenes` | list of objects |  |  | **Scene list.** The game's scenes in order, each with the spawn a kept player arrives at when it loads. Next scene (deprecated) moves along it. |
+| `scenes[].scene` | scene id |  |  | **Scene.** A scene of the project. (required) |
+| `scenes[].spawn` | object id (with `playerSpawn`), any scene |  |  | **Spawn.** The player spawn the character starts at (in that scene; absent: it stays where it is). |
+| `scenes[].fade` | number |  | 0 – 5, step 0.05 | **Fade.** Seconds the view fades out before a move to this scene and back in after it (absent or 0: no fade; the previous scene stays in view until this one is drawn). |
+| `scenes[].fadeColor` | color |  |  | **Fade colour.** The colour the view fades to (absent: black). |
+| `pause` | bool | `true` |  | **Pause allowed.** The pause input opens the pause screen. |
+| `status` | bool | `false` |  | **Status line.** A small debug line: the shell screen, the listed scene and the input prompts. |
+
+<a id="content-eventCues"></a>
+## eventCues — Event sounds
+
+Sounds the game plays when a signal is sent or an event happens (a trigger entered, something collected, damaged, touched…), by name.
+
+- In every project: no
+- Written by: [`setEventCues`](ops-detail-r-w.md#op-setEventCues)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `eventCues` | list of objects | `[]` |  | **Event sounds.** One row per signal or event that plays a sound. |
+| `eventCues[].on` | enum: `signal`, `event` | `"signal"` |  | **On.** A signal (by its name) or an event scripts see in ctx.events (by its type: enter, exit, collected, damaged, died, contact…, or an animator clip event's name). (required) |
+| `eventCues[].name` | string, 1–64 chars | `"trigger"` |  | **Name.** The signal's name, or the event's type or name. (required) |
+| `eventCues[].entity` | object id, any scene |  |  | **Object.** Only this object's events (absent: any object's). (applies when `on` is `event`) |
+| `eventCues[].assetId` | asset id (audio) |  |  | **Sound.** The audio asset played. (required) |
+| `eventCues[].volume` | number | `1` | 0 – 1, step 0.05 | **Volume.** How loud (0–1). |
+| `eventCues[].bus` | enum: `sfx`, `music`, `voice`, `ui` | `"sfx"` |  | **Bus.** The mixer bus it plays on. |
+| `eventCues[].maxLateMs` | int | `500` | 0 – 60000, step 1, ms | **Late by at most.** When its file is not loaded yet, it still starts this long after the event; later it is dropped. |
+
+<a id="content-uiThemes"></a>
+## uiThemes — UI themes
+
+Named styles and icons UI documents share.
+
+- In every project: no
+- Written by: [`setUiTheme`](ops-detail-r-w.md#op-setUiTheme), [`deleteUiTheme`](ops-detail-a-r.md#op-deleteUiTheme)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `uiThemes` | list of JSON: `UiTheme` ([UiTheme](types-t-w.md#type-ui-theme)) | `[]` |  | **UI themes.** The project's themes (each its own file). |
+
+<a id="content-dialogues"></a>
+## dialogues — Dialogues
+
+Conversations: node graphs of lines (speaker, expression, text, voice clip), choices, conditions and effects, signals and jumps.
+
+- In every project: no
+- Written by: [`setDialogue`](ops-detail-r-w.md#op-setDialogue), [`deleteDialogue`](ops-detail-a-r.md#op-deleteDialogue), [`graphEdit`](ops-detail-a-r.md#op-graphEdit)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `dialogues` | list of JSON: `DialogueDocument` ([DialogueDocument](types-a-f.md#type-dialogue-document)) | `[]` |  | **Dialogues.** The project's conversations (each its own file). |
+
+<a id="content-speakers"></a>
+## speakers — Speakers
+
+Who speaks in conversations: name, name-plate colour, portraits per expression, voice profile, text blip.
+
+- In every project: no
+- Written by: [`setSpeaker`](ops-detail-r-w.md#op-setSpeaker), [`deleteSpeaker`](ops-detail-a-r.md#op-deleteSpeaker)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `speakers` | list of JSON: `DialogueSpeaker` ([DialogueSpeaker](types-a-f.md#type-dialogue-speaker)) | `[]` |  | **Speakers.** The project's speakers. |
 
 <a id="content-dialogueSettings"></a>
 ## dialogueSettings — Dialogue settings
@@ -26,7 +114,7 @@ Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals an
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `timelines` | list of JSON: `TimelineAsset` ([TimelineAsset](types-p-u.md#type-timeline-asset)) | `[]` |  | **Timelines.** The project's timelines (each its own file). |
+| `timelines` | list of JSON: `TimelineAsset` ([TimelineAsset](types-p-t.md#type-timeline-asset)) | `[]` |  | **Timelines.** The project's timelines (each its own file). |
 
 <a id="content-graphs"></a>
 ## graphs — Graphs
@@ -65,7 +153,7 @@ The resources (prefabs, materials, dialogue, …) a script may load by address o
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
 | `loadable` | list of objects | `[]` |  | **Loadable resources.** One entry per resource with an address or labels. |
-| `loadable[].kind` | enum: `prefab`, `behavior`, `material`, `animator`, `graph`, `effect`, `library`, `ui`, `uitheme`, `dialogue`, `timeline`, `envpreset` | `"prefab"` |  | **Kind.** The resource kind. (required) |
+| `loadable[].kind` | enum: `prefab`, `behavior`, `material`, `animator`, `graph`, `effect`, `library`, `ui`, `uitheme`, `dialogue`, `timeline`, `envpreset`, `spritesheet` | `"prefab"` |  | **Kind.** The resource kind. (required) |
 | `loadable[].id` | string, id, 1–64 chars |  |  | **Id.** The resource id. (required; format id) |
 | `loadable[].address` | string, 1–128 chars |  |  | **Address.** The one name a script loads it by (unique in the project). |
 | `loadable[].labels` | list of string, 1–64 chars, ≥ 1 items, distinct |  |  | **Labels.** Names a script loads it by, with everything else carrying them (ascending). |
@@ -133,7 +221,7 @@ The project save document (its version and migrations), the slot count, the engi
 | `thumbnail.height` | int |  | 16 – 512, step 1 | **Height.** Pixels. (required) |
 | `thumbnail.format` | enum: `jpeg`, `webp` |  |  | **Format.** JPEG or WebP. (required) |
 | `thumbnail.quality` | number |  | 0.1 – 1, step 0.05 | **Quality.** Encoder quality. |
-| `settings` | list of JSON: `SettingsField` ([SettingsField](types-p-u.md#type-settings-field)) |  |  | **Settings document.** The fields the game's settings screen writes (ctx.saves.setSetting): { key, type: bool\|number\|string\|enum, default, label?, min?, max?, values?, engine?: music\|sfx\|ui\|quality\|frameRateCap }. |
+| `settings` | list of JSON: `SettingsField` ([SettingsField](types-p-t.md#type-settings-field)) |  |  | **Settings document.** The fields the game's settings screen writes (ctx.saves.setSetting): { key, type: bool\|number\|string\|enum, default, label?, min?, max?, values?, engine?: music\|sfx\|ui\|quality\|frameRateCap }. |
 
 <a id="content-settings"></a>
 ## settings — Gameplay settings
@@ -173,8 +261,9 @@ Gravity, run speed, jump, slopes, and the engine settings (step rate, sound voic
 | `lod_bias` | number | `1` | 0.25 – 4, step 0.1, × | **LOD bias.** Scales where every model switches to its coarser levels and stops being drawn: 2 keeps each level twice as far, 0.5 switches at half the distance (cheaper). Each model sets its own switch points in its import settings. |
 | `lod_hysteresis` | number | `0.1` | 0 – 0.5, step 0.1 | **LOD hysteresis.** A model switches back to its finer level only this share of the switch distance closer than where it switched, so one standing at a switch point does not flicker. |
 | `ambient_occlusion` | int (one of 0 = Off, 1 = SSAO (fast, half resolution), 2 = GTAO (quality)) | `2` | step 1 | **Ambient occlusion.** The kind of ambient occlusion drawn where a scene's look turns it on (Post → Ambient occlusion). It darkens only the indirect light (ambient, sky and probe light) in creases and corners, never the sun or per-pixel lamps. SSAO is the fast one new projects start with; GTAO is darker and more exact, at about twice the cost, and what a project draws when it does not set this. A player's settings field bound to ambientOcclusion overrides it. |
-| `render_scale` | number | `1` | 0.5 – 1, step 0.1, × | **Render scale.** The share of the screen's resolution Play and the export draw the 3D view at (0.5–1), upscaled to the screen with AMD FSR 1 (edge-adaptive upscaling and sharpening). 0.75 draws about half the pixels. The Scene view always draws at full resolution. A player's settings field bound to renderScale overrides it. |
-| `dynamic_resolution` | int (one of 0 = Off, 1 = On) | `0` | step 1 | **Dynamic resolution.** Lowers the render scale (down to 0.5) while the GPU takes longer than a frame (the frame-rate cap, else 60 fps) and raises it again, up to the render scale, when it has room. It changes slowly and waits longer after a change that did not hold, so it does not flicker. A player's settings field bound to dynamicResolution overrides it. |
+| `render_scale` | number | `1` | 0.5 – 1, step 0.1, × | **Render scale.** The share of the screen's resolution Play and the export draw the 3D view at (0.5–1), upscaled to the screen with AMD FSR 1 (edge-adaptive upscaling and sharpening). 0.75 draws about half the pixels. The Scene view always draws at full resolution. A player's settings field bound to renderScale overrides it. No effect while sharp pixels are on. |
+| `dynamic_resolution` | int (one of 0 = Off, 1 = On) | `0` | step 1 | **Dynamic resolution.** Lowers the render scale (down to 0.5) while the GPU takes longer than a frame (the frame-rate cap, else 60 fps) and raises it again, up to the render scale, when it has room. It changes slowly and waits longer after a change that did not hold, so it does not flicker. A player's settings field bound to dynamicResolution overrides it. No effect while sharp pixels are on. |
+| `sharp_pixels` | int (one of 0 = Off, 1 = On) | `0` | step 1 | **Sharp pixels.** Draws every pixel at every quality level, for sprites and pixel art: full render scale, no temporal anti-aliasing and no dynamic resolution, whatever the project, the level or the player sets for those, and on a scaled display (125 %, 150 %) a whole number of the display's own pixels for each one drawn. The edges of the 3D world stay smooth; sprites are left as drawn. Low and Medium then draw 2.25 times the pixels, so check the frame rate on the slowest machine the game is for. A player's settings field bound to sharpPixels overrides it. |
 | `occlusion_culling` | int (one of 0 = Off, 1 = Auto, 2 = On) | `1` | step 1 | **Occlusion culling.** Leaves out of the view what walls, hills and other solid objects hide (the picture stays the same). On: a depth pyramid on WebGPU; WebGL 2 culls nothing. Auto (unset): on only where a voxel far field draws; elsewhere turn it on where you measure a gain. Shadows always draw everything. A quality level may set its own; ?occlusion=off\|hiz pins a path. |
 | `voxel_piece_seed` | int | `0` | 0 – 4294967295, step 1 | **Voxel detail seed.** Which of a voxel kit slot's meshes each edge, corner and roof-edge piece draws, and how it is jittered, follow this number and the piece's place in the world: every scene draws the same on every load. Change it for another arrangement of the same kit meshes. |
 | `voxel_workers` | int | `12` | 1 – 12, step 1 | **Voxel workers.** The most background threads a page of the game uses to load and build its voxel worlds (Play and the export). Unset, the machine's threads less three, at most 12; this only lowers that, never raises it. The open worlds share them. |
@@ -261,7 +350,7 @@ Captured object groups placed as linked copies: a copy follows its prefab except
 | `prefabs[].entities[].name` | string, name, 1–128 chars |  |  | **Name.** The object name. (written by a tool; format name) |
 | `prefabs[].entities[].parentLocalId` | string, id, 1–64 chars |  |  | **Parent.** The parent inside the prefab (none: a root). (may be null; written by a tool; format id) |
 | `prefabs[].entities[].tags` | int |  | 0 – 4294967295, step 1 | **Tags.** The tag bits each copy carries (a 32-bit mask). (written by a tool) |
-| `prefabs[].entities[].components` | components (42 kinds) |  |  | **Components.** The prefab component vocabulary. (required; written by a tool; allowed: `transform`, `model`, `box`, `behavior`, `collider`, `controller`, `playerSpawn`, `light`, `surface`, `modelAnimation`, `materials`, `fogVolume`, `animator`, `mover`, `trigger`, `switch`, `health`, `audioSource`, `faceMovement`, `collectible`, `patrol`, `hitbox`, `climbVolume`, `gravity`, `netObject`, `netTransform`, `materialParams`, `effect`, `virtualCamera`, `cameraPath`, `blockFootprint`, `socketAttach`, `behaviorGroup`, `cameraRegion`, `probeVolume`, `spline`, `architecture`, `decal`, `windZone`, `interactor`, `voxelPortal`, `parts`) |
+| `prefabs[].entities[].components` | components (43 kinds) |  |  | **Components.** The prefab component vocabulary. (required; written by a tool; allowed: `transform`, `model`, `box`, `behavior`, `collider`, `controller`, `playerSpawn`, `light`, `surface`, `modelAnimation`, `materials`, `fogVolume`, `animator`, `mover`, `trigger`, `switch`, `health`, `audioSource`, `faceMovement`, `collectible`, `patrol`, `hitbox`, `climbVolume`, `gravity`, `netObject`, `netTransform`, `materialParams`, `effect`, `virtualCamera`, `cameraPath`, `blockFootprint`, `socketAttach`, `behaviorGroup`, `cameraRegion`, `probeVolume`, `spline`, `architecture`, `decal`, `windZone`, `interactor`, `voxelPortal`, `parts`, `sprite`) |
 
 <a id="content-behaviors"></a>
 ## behaviors — Behaviors

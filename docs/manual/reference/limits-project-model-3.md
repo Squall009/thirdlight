@@ -49,6 +49,21 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-spring-wind-max"></a>`SPRING_WIND_MAX` | `3` | The most of the wind that may reach an object's springs (1: as it blows). |
 
+<a id="limits-project-model--sprite-sheet"></a>
+## `sprite-sheet.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-sprite-limits"></a>`SPRITE_LIMITS` | `{"pixelsPerMetre":{"min":0.01,"max":4096},"fullMax":16384,"stepMs":{"min":1,"max":600000}}` |  |
+
+<a id="limits-project-model--sprite"></a>
+## `sprite.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-sprite-component-limits"></a>`SPRITE_COMPONENT_LIMITS` | `{"speed":{"min":0,"max":10},"flashAmount":{"min":0,"max":1},"cutoff":{"min":0,"max":1},"lightWrap":{"min":0,"max":1},"paletteRow":{"min":0,"max":4095}}` |  |
+| <a id="limit-sprite-defaults"></a>`SPRITE_DEFAULTS` | `{"speed":1,"direction":"object","facing":"upright","tint":"#ffffff","flash":"#ffffff","flashAmount":0,"cutoff":0.5,"lightWrap":0.5,"paletteRow":0,"inFocus":false}` | The values a sprite has while its component leaves them out. |
+
 <a id="limits-project-model--streaming-limits"></a>
 ## `streaming-limits.ts`
 

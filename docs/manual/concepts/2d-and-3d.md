@@ -117,8 +117,10 @@ The **2D starter** (Projects page) is a side-view level: a scene with a
 default plane, Z at 0, its character on the arcade profile. The **3D
 starter** is a free 3D scene: the character with a follow / orbit camera,
 a small square of voxel ground growing the Basic Kit's meadow, a sun and a
-sky.
-Either can gain the other's kind of play: give a 3D scene a side-on stretch
+sky. The **sprite starter** is a free 3D scene too, whose people and plants
+are flat pixel art: [sprites](../features/sprites.md) on a square of blocks in
+the evening sun.
+Each can gain another's kind of play: give a 3D scene a side-on stretch
 with `setPlane`, or free a side-view character for a 3D room.
 
 ## Older side-view projects

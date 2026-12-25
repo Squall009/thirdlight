@@ -330,14 +330,10 @@ export function cellPicker(camera: THREE.Camera, streamer: VoxelStreamer, origin
 /**
  * `?occlusion=hiz|off`: the page's frames drawn through the engine's occlusion culler and a scene pass (the pyramid
  * path culls the kit pieces' copies on WebGPU; `off` the same pass without it, to compare); null: no flag, the page
- * draws its scene itself. It follows the window's size.
+ * draws its scene itself.
  */
 export function pageOcclusion(renderer: unknown, backend: string, scene: THREE.Scene, camera: THREE.Camera): OcclusionFrame | null {
   const path = occlusionFromUrl(location.search);
   if (path === null) return null;
-  const frame = createOcclusionFrame({ renderer: renderer as never, backend: backend === 'webgl2' ? 'webgl2' : 'webgpu', scene, camera, path });
-  const fit = (): void => frame.setSize(innerWidth, innerHeight, 1);
-  fit();
-  addEventListener('resize', fit);
-  return frame;
+  return createOcclusionFrame({ renderer: renderer as never, backend: backend === 'webgl2' ? 'webgl2' : 'webgpu', scene, camera, path });
 }

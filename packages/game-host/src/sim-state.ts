@@ -5,7 +5,7 @@
  * The encoder sends only what changed since the last frame: each entity's
  * last two finished steps as one transferred `Float64Array` (all entities, or
  * only the ones that changed when few did), the committed game view when a step committed a new one, the
- * hidden/fading entities, animator poses, counters and the save state when
+ * hidden/fading entities, animator poses, sprites' pictures, counters and the save state when
  * they differ, the scene set when the runtime rebuilt it (entities only for a
  * batch the page does not have yet), and the queued audio and effect requests.
  * With shared memory (a cross-origin-isolated page) the transforms go through
@@ -20,7 +20,7 @@
  * (the MCP observation, bots and the determinism tests compare them).
  */
 import { AUDIO_MAX_QUEUED_COMMANDS, clampAlpha, DEFAULT_FIXED_STEP_HZ, EFFECT_MAX_QUEUED_REQUESTS, interpolateTransformInto, materialChangeKey, type TransformState } from '@thirdlight/runtime';
-import { applyUiOutputToModel, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type CameraViewInfo, type Runtime, type RuntimeDiagnostics, type RuntimeDiagnosticsHead, type SceneSetView, type PointerSample, type UiOutput, type UiShownDocument, type ModeView } from '@thirdlight/runtime';
+import { applyUiOutputToModel, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type CameraViewInfo, type Runtime, type RuntimeDiagnostics, type RuntimeDiagnosticsHead, type SceneSetView, type PointerSample, type UiOutput, type UiShownDocument, type ModeView, type SpritePicture, type WrittenVisuals } from '@thirdlight/runtime';
 import { CAMERA_POSE_FLOATS, STEP_PAIR_STRIDE, TRANSFORM_STRIDE, type FrameState, type SceneEntities, type SceneSetWire } from './sim-protocol';
 import { deepFreeze, threadProfiler } from '@thirdlight/shared';
 
@@ -54,11 +54,12 @@ export class FrameEncoder {
   private idsDirty = true;
   private readonly pool: ArrayBuffer[] = [];
   private hidden: string[] | null = null;
-  /** The switched-off objects and the light overrides last sent. */
+  /** The switched-off objects last sent. */
   private inactive: string[] | null = null;
-  private lightsRef: unknown = null;
-  private fogVolumesRef: string | null = null;
-  private interactorsRef: string | null = null;
+  /** The values scripts wrote for the renderer as last sent, by kind (absent: none). */
+  private readonly writtenSent = new Map<string, string>();
+  /** The sprites' pictures last sent (the runtime hands out a new record only when a picture changes). */
+  private readonly pictures = new Map<string, SpritePicture>();
   /** The written parts last sent (their owner and revision; null: none sent). */
   private partsSent: { readonly of: unknown; readonly revision: number } | null = null;
   /** The material swaps last sent ('': none). */
@@ -265,37 +266,23 @@ export class FrameEncoder {
       this.hidden = [...hidden];
       out.hidden = this.hidden;
     }
-    // The switched-off objects (audio sources go silent) and the light values scripts wrote.
+    // The switched-off objects (audio sources go silent), then the values scripts wrote for the renderer.
     const inactive = rt.inactiveEntities?.();
     if (inactive !== undefined && !sameSet(inactive, this.inactive ?? [])) {
       this.inactive = [...inactive];
       out.inactive = this.inactive;
     }
-    const lights = rt.lightOverrides?.();
-    if (lights !== undefined && (lights.size > 0 || this.lightsRef !== null)) {
-      const key = lights.size === 0 ? null : JSON.stringify([...lights]);
-      if (key !== this.lightsRef) {
-        this.lightsRef = key;
-        out.lights = [...lights].map(([id, l]) => [id, { ...l }] as const);
-      }
-    }
     const written = rt.writtenVisuals?.();
-    const fog = written?.fogVolumes;
-    if (fog !== undefined && (fog.size > 0 || this.fogVolumesRef !== null)) {
-      const key = fog.size === 0 ? null : JSON.stringify([...fog]);
-      if (key !== this.fogVolumesRef) {
-        this.fogVolumesRef = key;
-        out.fogVolumes = [...fog].map(([id, f]) => [id, { ...f }] as const);
-      }
-    }
-    const presses = written?.interactors;
-    if (presses !== undefined && (presses.size > 0 || this.interactorsRef !== null)) {
-      const key = presses.size === 0 ? null : JSON.stringify([...presses]);
-      if (key !== this.interactorsRef) {
-        this.interactorsRef = key;
-        out.interactors = [...presses].map(([id, f]) => [id, { ...f }] as const);
-      }
-    }
+    const lights = this.changedValues('lights', rt.lightOverrides?.());
+    if (lights !== null) out.lights = lights;
+    const fogVolumes = this.changedValues('fogVolumes', written?.fogVolumes);
+    if (fogVolumes !== null) out.fogVolumes = fogVolumes;
+    const interactors = this.changedValues('interactors', written?.interactors);
+    if (interactors !== null) out.interactors = interactors;
+    const sprites = this.changedValues('sprites', written?.sprites);
+    if (sprites !== null) out.sprites = sprites;
+    const pictures = this.changedPictures(written?.pictures);
+    if (pictures.length > 0) out.pictures = pictures;
     // The parts written on characters (only when they changed; never for a game that wrote none).
     const parts = written?.parts;
     if (parts !== undefined && (parts.slots.size > 0 || this.partsSent !== null) && (this.partsSent?.of !== parts || this.partsSent.revision !== parts.revision)) {
@@ -500,6 +487,38 @@ export class FrameEncoder {
     return { state: out, transfer };
   }
 
+  /** One kind of values scripts wrote for the renderer when they changed since the last frame (the whole list; [] when cleared), else null. */
+  private changedValues<T extends object>(kind: string, values: ReadonlyMap<string, T> | undefined): readonly (readonly [string, T])[] | null {
+    if (values === undefined || (values.size === 0 && !this.writtenSent.has(kind))) return null;
+    const key = values.size === 0 ? '' : JSON.stringify([...values]);
+    if (key === this.writtenSent.get(kind)) return null;
+    if (key === '') this.writtenSent.delete(kind);
+    else this.writtenSent.set(kind, key);
+    return [...values].map(([id, v]) => [id, { ...v }] as const);
+  }
+
+  /** The sprites' pictures that changed since the last frame (a playing animation: mostly its step alone). */
+  private changedPictures(now: ReadonlyMap<string, SpritePicture> | undefined): (readonly [string, SpritePicture | number | null])[] {
+    const { pictures } = this;
+    const rows: (readonly [string, SpritePicture | number | null])[] = [];
+    if (now === undefined || (now.size === 0 && pictures.size === 0)) return rows;
+    for (const [id, p] of now) {
+      const last = pictures.get(id);
+      if (last === p) continue;
+      pictures.set(id, p);
+      const stepOnly = last !== undefined && last.sheet === p.sheet && last.animation === p.animation && last.frame === p.frame && last.direction === p.direction;
+      rows.push([id, stepOnly ? p.step : p]);
+    }
+    if (pictures.size > now.size) {
+      for (const id of pictures.keys()) {
+        if (now.has(id)) continue;
+        pictures.delete(id);
+        rows.push([id, null]);
+      }
+    }
+    return rows;
+  }
+
   private takeBuffer(bytes: number): ArrayBuffer {
     for (let i = 0; i < this.pool.length; i += 1) {
       const b = this.pool[i]!;
@@ -570,14 +589,13 @@ export class FrameMirror {
   /** The switched-off objects and the light values scripts wrote. */
   inactive: ReadonlySet<string> = new Set();
   lights: ReadonlyMap<string, import('@thirdlight/runtime').LightOverride> = new Map();
-  /** The fog volume values scripts wrote. */
-  fogVolumes: ReadonlyMap<string, import('@thirdlight/runtime').FogVolumeOverride> = new Map();
-  interactors: ReadonlyMap<string, import('@thirdlight/runtime').InteractorOverride> = new Map();
-  /** The parts scripts wrote on characters (a new revision with every frame that carried them). */
-  parts: import('@thirdlight/runtime').PartWrites = { revision: 0, slots: new Map() };
-  /** The fog volume and interactor values and the parts scripts wrote, as the runtime hands them to the renderer. */
-  writtenVisuals(): import('@thirdlight/runtime').WrittenVisuals {
-    return { fogVolumes: this.fogVolumes, interactors: this.interactors, parts: this.parts };
+  /** What sprites show: one map, with a new record only for a picture that changed. */
+  private readonly pictures = new Map<string, SpritePicture>();
+  /** The other values scripts wrote for the renderer (each replaced by the frame that carries it; the parts with a new revision). */
+  private written: Omit<Required<WrittenVisuals>, 'pictures'> = { fogVolumes: new Map(), interactors: new Map(), sprites: new Map(), parts: { revision: 0, slots: new Map() } };
+  /** The values scripts wrote for the renderer and what sprites show, as the runtime hands them to it. */
+  writtenVisuals(): WrittenVisuals {
+    return { ...this.written, pictures: this.pictures };
   }
   /** The material swaps of objects. */
   swapEntities: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map();
@@ -820,10 +838,17 @@ export class FrameMirror {
     if (s.hidden !== undefined) this.hidden = new Set(s.hidden);
     if (s.inactive !== undefined) this.inactive = new Set(s.inactive);
     if (s.lights !== undefined) this.lights = new Map(s.lights);
-    if (s.fogVolumes !== undefined) this.fogVolumes = new Map(s.fogVolumes);
-    if (s.interactors !== undefined) this.interactors = new Map(s.interactors);
+    if (s.fogVolumes !== undefined) this.written = { ...this.written, fogVolumes: new Map(s.fogVolumes) };
+    if (s.interactors !== undefined) this.written = { ...this.written, interactors: new Map(s.interactors) };
+    if (s.sprites !== undefined) this.written = { ...this.written, sprites: new Map(s.sprites) };
+    if (s.parts !== undefined) this.written = { ...this.written, parts: { revision: this.written.parts.revision + 1, slots: new Map(s.parts) } };
+    for (const [id, p] of s.pictures ?? []) {
+      const last = this.pictures.get(id);
+      if (p === null) this.pictures.delete(id);
+      else if (typeof p !== 'number') this.pictures.set(id, p);
+      else if (last !== undefined) this.pictures.set(id, { ...last, step: p });
+    }
     if (s.swaps !== undefined) this.swapEntities = new Map(s.swaps.entities);
-    if (s.parts !== undefined) this.parts = { revision: this.parts.revision + 1, slots: new Map(s.parts) };
     if (s.looks !== undefined) this.looks = new Map(s.looks);
     if (s.poses !== undefined) this.poses = new Map(s.poses);
     if (s.counters !== undefined) this.counters = s.counters;

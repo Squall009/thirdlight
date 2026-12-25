@@ -567,7 +567,7 @@ const COMPONENT_BASES: Record<string, J[]> = {
     { rig: 'fixed', autoExposure: true, exposureMin: 0.25, exposureBrightenSpeed: 2, exposureDarkenSpeed: 5, exposureMetering: 'average', exposureCompensation: -0.5 },
     { rig: 'follow', priority: 5, enabled: false, target: 'spawn-0001', targetOffset: [0, 1.5, 0], distance: 6, minDistance: 1, maxDistance: 20, yaw: 30, pitch: 25, pitchMin: -20, pitchMax: 60, yawAction: 'look', pitchAction: 'tilt', rotateSpeed: 90, zoomAction: 'zoom', zoomSpeed: 5, collision: false, collisionRadius: 0.3, damping: 0.2, fovY: 50, near: 0.2, far: 500, blend: 'linear', blendTime: 1, letterbox: 0.1, shakeAmplitude: 0.05, shakeFrequency: 6, shakeRotation: 1 },
     { rig: 'orbitPoint', distance: 15, minDistance: 5, maxDistance: 40, yaw: 45, pitch: 45, pitchMin: 20, pitchMax: 70, pitchAction: 'tilt', rotateSpeed: 60, zoomAction: 'zoom', zoomSpeed: 10, turnLeftAction: 'left', turnRightAction: 'right', yawStep: 90, turnTime: 0.3, point: [1, 0, 2], damping: 0.1, blend: 'cut' },
-    { rig: 'topDown', target: 'spawn-0001', distance: 12, yaw: 90, damping: 0 },
+    { rig: 'topDown', target: 'spawn-0001', distance: 12, yaw: 90, damping: 0, pixelsPerMetre: 32 },
     { rig: 'fixed', target: 'spawn-0001', blend: 'eased', blendTime: 2 },
     { rig: 'rail', path: 'path-0001', progress: 0.25, railSpeed: 3, railMode: 'pingpong', target: 'spawn-0001' },
     // The track rig.
@@ -611,6 +611,10 @@ const COMPONENT_BASES: Record<string, J[]> = {
   audioSource: [{ assetId: 'cue-a', volume: 0.8, range: 12 }, { assetId: 'cue-a', volume: 0.8, range: 12, distanceModel: 'inverse', refDistance: 2, rolloff: 1.5 }],
   animator: [{ controller: 'ctl-a', parameters: { speed: 1, grounded: true }, startTime: 0.25 }, { controller: 'ctl-a', randomStart: true, lookAt: { head: { bone: 'Head', yaw: 60, pitch: 30 }, neck: { bone: 'Neck', yaw: 30, pitch: 20 }, chest: { bone: 'Spine', yaw: 15, pitch: 10 }, target: 'spawn-0001', weight: 0.5, weightParameter: 'speed', turnSpeed: 180 } }, { controller: 'ctl-a', lookAt: { head: { bone: 'Head', yaw: 60, pitch: 30 }, point: [1, 2, 3] } }],
   parts: [{ slots: { chest: { asset: 'part-a', castShadow: false }, boots: { asset: null } } }, { slots: {} }],
+  sprite: [
+    { sheet: 'hero', animation: 'Walk', speed: 1.5, randomStart: true, direction: 'movement', facing: 'camera', tint: '#ff8800', flash: '#ff0000', flashAmount: 0.25, cutoff: 0.4, lightWrap: 0.75, paletteRow: 2, inFocus: true, castShadow: false, receiveShadow: false, lightLayers: 3 },
+    { sheet: 'hero', frame: 'hero-0' },
+  ],
   faceMovement: [{ yawRight: 90, yawLeft: -90, turnSeconds: 0.12 }, { mode: 'velocity', yawOffset: -90, turnSeconds: 0.2 }],
   modelAnimation: [{ assetId: 'model-a', version: 1, roles: { idle: { clipIndex: 0 }, run: { clipIndex: 1 }, airborne: { clipIndex: 2 } } }],
   behavior: [{ behaviorId: 'beh-a', values: { speed: 3 } }],
@@ -627,7 +631,7 @@ const POST_FULL = {
   grading: { contrast: 0.1, saturation: 0.1, brightness: 0.1, tint: '#ffffff', lut: 'tex-a', lift: 0, gamma: 1, gain: 1 },
   vignette: { enabled: true, darkness: 0.5, offset: 1 },
   ssao: { enabled: true, radius: 0.5, intensity: 1 },
-  dof: { enabled: false, focus: 10, aperture: 0.002, maxBlur: 0.01 },
+  dof: { enabled: false, focus: 10, followTarget: true, aperture: 0.002, maxBlur: 0.01 },
 };
 const WIND_FULL = { direction: [1, 0], strength: 0.5, gust: 0.4, gustFrequency: 0.3, turbulence: 0.3, noise: 'tex-noise', speed: 6, scale: 24, octave: { scale: 0.3, speed: 1.5 } };
 // A scene's look.
@@ -646,7 +650,7 @@ const ENV_BASES: J[] = [
       {
         id: 'low',
         name: 'Low',
-        post: { bloom: { enabled: false, strength: 0.3, radius: 0.2, threshold: 1 }, ssao: { enabled: true, radius: 0.3, intensity: 1 }, dof: { enabled: false, focus: 5, aperture: 0.001, maxBlur: 0.005 }, antialias: 'fxaa' },
+        post: { bloom: { enabled: false, strength: 0.3, radius: 0.2, threshold: 1 }, ssao: { enabled: true, radius: 0.3, intensity: 1 }, dof: { enabled: false, focus: 5, followTarget: false, aperture: 0.001, maxBlur: 0.005 }, antialias: 'fxaa' },
         renderScale: 0.75,
         pixelRatio: 1,
         msaa: 0,
@@ -946,7 +950,7 @@ function runAllProbes(): void {
   EFFECT_BASES.forEach((b, i) => probe(`effects[${i}]`, (v) => errorsOf((e) => validateEffects(v, '', e)), b, '', block('effects'), 'effects:'));
   ANIMATOR_BASES.forEach((b, i) => probe(`animators[${i}]`, (v) => errorsOf((e) => validateAnimators(v, '', e)), b, '', block('animators'), 'animators:'));
   probe('tags', (v) => errorsOf((e) => validateTagRegistry(v, '', e)), [{ bit: 3, name: 'walker' }], '', block('tags'), 'tags:');
-  probe('settings', contentErrors, contentDoc({ settings: { gravity_y: -19.62, run_speed: 4, jump_velocity: 7, max_fall_speed: -30, max_slope_climb_deg: 45, min_slope_slide_deg: 30, fixed_step_hz: 240, audio_voices: 12, music_fade_s: 2, animation_crossfade_s: 0.3, render_backend: 1, sim_thread: 2, debug_console: 1, random_seed: 7, depth_buffer: 2, audio_spatial: 2, instance_chunk_m: 16, texture_budget_mb: 256, camera_fov_deg: 50, camera_near_m: 0.3, camera_far_m: 400, import_extract_textures: 1, stats_overlay: 2, frame_rate_cap: 30, hidden_step_hz: 4, lod_bias: 1.5, lod_hysteresis: 0.2, ambient_occlusion: 2, render_scale: 0.75, dynamic_resolution: 1, occlusion_culling: 0, voxel_piece_seed: 1234567, voxel_workers: 6, see_through: 1, see_through_radius: 0.3, see_through_softness: 0.5, see_through_max_fade: 0.6, see_through_depth_margin_m: 0.5, see_through_fade_s: 0.4, see_through_padding_m: 0.6 } }), '/settings', block('settings'), 'settings:');
+  probe('settings', contentErrors, contentDoc({ settings: { gravity_y: -19.62, run_speed: 4, jump_velocity: 7, max_fall_speed: -30, max_slope_climb_deg: 45, min_slope_slide_deg: 30, fixed_step_hz: 240, audio_voices: 12, music_fade_s: 2, animation_crossfade_s: 0.3, render_backend: 1, sim_thread: 2, debug_console: 1, random_seed: 7, depth_buffer: 2, audio_spatial: 2, instance_chunk_m: 16, texture_budget_mb: 256, camera_fov_deg: 50, camera_near_m: 0.3, camera_far_m: 400, import_extract_textures: 1, stats_overlay: 2, frame_rate_cap: 30, hidden_step_hz: 4, lod_bias: 1.5, lod_hysteresis: 0.2, ambient_occlusion: 2, render_scale: 0.75, dynamic_resolution: 1, sharp_pixels: 1, occlusion_culling: 0, voxel_piece_seed: 1234567, voxel_workers: 6, see_through: 1, see_through_radius: 0.3, see_through_softness: 0.5, see_through_max_fade: 0.6, see_through_depth_margin_m: 0.5, see_through_fade_s: 0.4, see_through_padding_m: 0.6 } }), '/settings', block('settings'), 'settings:');
   probe('scenes', contentErrors, contentDoc(), '/scenes', block('scenes'), 'scenes:');
   probe('startScenes', contentErrors, contentDoc(), '/startScenes', block('startScenes'), 'startScenes:');
   const anims = { ...MODEL_ASSET, assetId: 'anims-0001', displayName: 'Anims', vertexColors: 'tint', materials: { '*': 'mat-a' }, extractTextures: true, textures: { '0': 'tex-albedo' }, clipsFor: MODEL_ASSET['assetId'], labels: ['level-3', 'voice'], address: 'anims/walk', occluder: 'occ' };
@@ -968,6 +972,8 @@ function runAllProbes(): void {
   // A dressing: a large species, whose spacing runs to the scatter rules' bound (a cover species' ends at the fields' reach), with its drawing fields; a cover species with its reach.
   probe('dressings', contentErrors, contentDoc({ dressings: [{ dressingFormat: 1, dressingId: 'meadow', name: 'Meadow', species: [{ model: 'grass-tuft', piece: 'tuft', class: 'large', density: 2, spacing: 0.5, clearOthers: 3, scale: [0.8, 1.2], yaw: 180, align: 0.5, sink: 0.2, seed: 3, conditions: { slope: { max: 30 } }, castShadow: true, shadowDistance: 40, blobShadow: 1, impostorSize: 0.02, bendAway: 0.5 }] }] }), '/dressings', block('dressings'), 'dressings:');
   probe('dressings (cover)', contentErrors, contentDoc({ dressings: [{ dressingFormat: 1, dressingId: 'meadow', name: 'Meadow', species: [{ model: 'grass-tuft', class: 'cover', density: 4, sink: 0.05, hang: '+z', float: true, coverDistance: 25, bendAway: 0.3 }] }] }), '/dressings', block('dressings'), 'dressings:');
+  // A sprite sheet: a page with all its maps, a pivot and a palette, an animation with every flag.
+  probe('spriteSheets', contentErrors, contentDoc({ spriteSheets: [{ spriteSheetFormat: 1, sheetId: 'hero', name: 'Hero', pixelsPerMetre: 32, pivot: [0, 2], palette: 'hero-colours', pages: [{ color: 'hero-a', size: [64, 64], normal: 'hero-n', packed: 'hero-p', emissive: 'hero-e' }], frames: [['idle-0', 0, 0, 0, 32, 48]], animations: [{ name: 'idle', loop: true, pingPong: true, steps: [[100, 'blink']], directions: { front: ['idle-0'] } }] }] }), '/spriteSheets', block('spriteSheets'), 'spriteSheets:');
   // A biome: every field, a rule with conditions and one without (the conditions are the scatter's, probed above).
   probe('biomes', contentErrors, contentDoc({ biomes: [{ biomeFormat: 1, biomeId: 'hills', name: 'Hills', colour: '#5a8f3c', depthM: 1, rules: [{ material: 4, conditions: { slope: { min: 40 } } }, { material: 3 }], fallback: 3 }] }), '/biomes', block('biomes'), 'biomes:');
   // UI documents and themes (json items).

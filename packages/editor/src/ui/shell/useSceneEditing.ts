@@ -11,6 +11,8 @@ import { pasteValuesOf, type SelectionRead } from '../../session/copy-values';
 import { presetValue } from '../../session/descriptor-fields';
 import { withCopy, withoutCopy, type CopyTransform } from '../../session/instance-copies';
 import type { DescriptorRegistry, InstanceStroke, LightComponent } from '@thirdlight/project-model';
+import { NAME_MAX } from '@thirdlight/project-model/limits';
+import { restingAnimation } from '../../session/sprite-sheet-edit';
 import type { SceneAction } from '../Hierarchy';
 import type { EntityFlag, PatchRebase } from '../Inspector';
 import { waitFor } from '../wait-for';
@@ -93,6 +95,17 @@ export function useSceneEditing(deps: SceneEditingDeps) {
       else reportFailure(what, res);
     },
     [clientRef, createParent, reportFailure, selectLater, viewportRef],
+  );
+  /** An object that shows a sprite sheet: on the point it was dropped at, else where the camera looks. */
+  const createSprite = useCallback(
+    async (sheetId: string, at?: number[]) => {
+      await clientRef.current?.catalog.ensureResources('spritesheet', [sheetId]);
+      const sheet = clientRef.current?.catalog.spriteSheet(sheetId);
+      const animation = sheet === undefined ? null : restingAnimation(sheet);
+      const components = { sprite: { sheet: sheetId, ...(animation !== null ? { animation } : {}) } };
+      return createEntityAt('Place sprite', { ...(at !== undefined ? { parentId: null } : {}), kind: 'group', name: (sheet?.name ?? sheetId).slice(0, NAME_MAX), components }, at);
+    },
+    [clientRef, createEntityAt],
   );
   const createEmpty = useCallback(() => createEntityAt('Create empty', { kind: 'group', name: `entity-${Date.now() % 10000}` }), [createEntityAt]);
   // The lights are the descriptor's add value and presets (one table for this menu and "+ Add component").
@@ -331,7 +344,7 @@ export function useSceneEditing(deps: SceneEditingDeps) {
   }, [clientRef]);
 
   return {
-    newBox, del, rename, createEntityAt, createEmpty, createLight, duplicate, clipboardRef, copySelection, paste, editRef, editCopiesRef,
+    newBox, del, rename, createEntityAt, createSprite, createEmpty, createLight, duplicate, clipboardRef, copySelection, paste, editRef, editCopiesRef,
     move, sceneAction, setEntityTags, setFlag, createFolder, editTransform, undo, redo,
   };
 }

@@ -60,13 +60,14 @@ function expectCurrent(template: string, projectDir: string, bySetup: string[] =
 }
 
 let setupRoot = '';
-/** The broken template's setup: a material, then (unless mended) a graph whose id is not an id. */
-function writeSetup(mended: boolean): void {
+/** The broken template's setup: a material, then (unless mended) a graph whose id is not an id; `more`: commands after them. */
+function writeSetup(mended: boolean, more: readonly { op: string; args: Record<string, unknown> }[] = []): void {
   const dir = join(setupRoot, 'templates', 'broken-setup', 'setup');
   mkdirSync(dir, { recursive: true });
   const commands = [
     { op: 'setMaterial', args: { material: { materialId: 'setup-paint', name: 'Paint', shader: 'standard', params: {}, textures: {} } } },
     ...(mended ? [] : [{ op: 'setGraph', args: { graph: { graphId: 'Not An Id' } } }]),
+    ...more,
   ];
   writeFileSync(join(dir, 'pack.json'), JSON.stringify({ format: 1, packId: 'broken-setup', name: 'broken setup', description: 'test', folder: 'assets/setup', assets: [], commands }));
 }
@@ -240,6 +241,27 @@ describe('a template whose setup stops', () => {
     expect((read.read.content as unknown as { materials: { materialId: string }[] }).materials.map((m) => m.materialId)).toContain('setup-paint');
   });
 
+  it('makes a building with its blocks; one it cannot make is named by its object, and the world written before it goes too', async () => {
+    const T = (position: number[]) => ({ position, rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
+    const block = (id: number, materialId: string, use: string) => ({ op: 'setMaterial', args: { material: { materialId, name: materialId, shader: 'standard', params: {}, textures: {}, voxel: { id, use } } } });
+    const group = (name: string, position: number[], components: Record<string, unknown>) => ({ op: 'createEntity', args: { sceneId: 'scene-main', kind: 'group', name, transform: T(position), components } });
+    const house = (world: string) => ({
+      voxelStructure: { world, footprint: [{ id: 'main', points: [[0, 0], [8, 0], [8, 6], [0, 6]] }], storeys: 1, storeyHeight: 6, foundationDepth: 1, roof: { shape: 'gable', overhang: 1, axis: 'x' }, materials: { wall: 1, floor: 1, roof: 1, foundation: 1, stair: 1 }, openings: [], stairs: [] },
+    });
+    const yard = [block(1, 'stone', 'construction'), block(2, 'grass', 'terrain'), { op: 'createVoxelWorld', args: { world: 'yard', start: { kind: 'flat', height: 0, material: 2, min: [-16, -16], max: [16, 16] } } }, group('Yard', [0, 0, 0], { voxelWorld: { world: 'yard' } }), group('House', [1, 0, -4], house('yard'))];
+    writeSetup(true, [...yard, group('Shed', [-5, 0, 0], house('nowhere'))]);
+    const res = await create('b4');
+    expect(res.status).toBe(500);
+    expect(((await res.json()) as { error: { message: string } }).error.message).toContain('createEntity Shed');
+    expect(existsSync(join(dataRoot, 'projects', 'b4'))).toBe(false);
+    writeSetup(true, yard);
+    const again = await create('b4');
+    expect(again.status, (await again.clone().text()).slice(0, 400)).toBe(201);
+    const seen = await fetch(`${base}/api/v1/projects/b4/commands`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json', origin: AUTHORING_ORIGIN }, body: JSON.stringify({ op: 'queryVoxels', projectId: 'b4', args: { world: 'yard', points: [[3, 1.25, -0.75]] } }) });
+    const at = (await seen.json()) as { points?: unknown[] };
+    expect(at.points?.[0], JSON.stringify(at).slice(0, 900)).toMatchObject({ cell: { material: 1, roleName: 'wall' } });
+  });
+
   it('in a game folder: unregisters it, removes only what creation made, keeps the user\'s files; the retry gets the agent skill', async () => {
     writeSetup(false);
     const game = mkdtempSync(join(testTempBase(), 'tl-game-'));
@@ -271,7 +293,7 @@ describe('a template whose setup stops', () => {
   });
 });
 
-describe('the 3D starter', () => {
+describe('the 3D starters', () => {
   let backend: Backend;
   let teardown: () => Promise<void>;
   let base: string;
@@ -287,16 +309,17 @@ describe('the 3D starter', () => {
   afterAll(async () => {
     await teardown();
   });
-  const call = async (op: string, args: Record<string, unknown> = {}, extra: Record<string, unknown> = {}): Promise<Record<string, any>> =>
-    (await (await fetch(`${base}/api/v1/projects/w3/commands`, {
+  const callOn = async (projectId: string, op: string, args: Record<string, unknown> = {}, extra: Record<string, unknown> = {}): Promise<Record<string, any>> =>
+    (await (await fetch(`${base}/api/v1/projects/${projectId}/commands`, {
       method: 'POST',
       headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json', origin: AUTHORING_ORIGIN },
-      body: JSON.stringify({ op, projectId: 'w3', args, ...extra }),
+      body: JSON.stringify({ op, projectId, args, ...extra }),
     })).json()) as Record<string, any>;
 
   it('is listed with its picture beside the 2D starter, and a project made from it is a voxel world with the Basic Kit\'s cover and nothing to undo', async () => {
     const res = await fetch(`${base}/api/v1/templates`, { headers: { authorization: `Bearer ${ADMIN}` } });
     const list = ((await res.json()) as { templates: Array<{ id: string; name: string; packs: string[]; picture?: string }> }).templates;
+    const call = (op: string, args?: Record<string, unknown>, extra?: Record<string, unknown>): Promise<Record<string, any>> => callOn('w3', op, args, extra);
     expect(list.map((t) => t.id)).toEqual(expect.arrayContaining(['starter', 'starter-3d']));
     const t3 = list.find((t) => t.id === 'starter-3d')!;
     expect(t3).toMatchObject({ name: '3D starter', packs: ['basic-kit'] });
@@ -347,7 +370,55 @@ describe('the 3D starter', () => {
     // The template is where the project starts: undo has nothing to take, the world's making included.
     const q = await call('queryProject');
     const undo = await call('undo', {}, { expectedRevision: q['revision'], requestId: `req-${'c'.repeat(32)}` });
-    expect(undo['error']?.code ?? undo['code']).toBe('history_empty');
+    expect(undo['error']?.code ?? undo['code'], JSON.stringify(undo).slice(0, 600)).toBe('history_empty');
     expect(existsSync(join(backend._test.service.projectDir('w3')!, VOXEL_WORLDS_FOLDER, 'ground', VOXEL_WORLD_MANIFEST))).toBe(true);
+  }, 120000);
+
+  it('the sprite starter: its setup draws the figures, builds the square with a house on it, and seats everything on the ground', async () => {
+    const res = await fetch(`${base}/api/v1/templates`, { headers: { authorization: `Bearer ${ADMIN}` } });
+    const listed = ((await res.json()) as { templates: Array<{ id: string; name: string; packs: string[]; picture?: string }> }).templates.find((t) => t.id === 'starter-sprites')!;
+    expect(listed).toMatchObject({ name: 'Sprite starter', packs: [] });
+    expect(listed.picture).toMatch(/^data:image\/webp;base64,/);
+    const made = await fetch(`${base}/api/v1/admin/projects`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json' }, body: JSON.stringify({ projectId: 'sq', name: 'Square', template: 'starter-sprites' }) });
+    expect(made.status, (await made.clone().text()).slice(0, 600)).toBe(201);
+    const call = (op: string, args?: Record<string, unknown>, extra?: Record<string, unknown>): Promise<Record<string, any>> => callOn('sq', op, args, extra);
+    const read = backend._test.service.readCapturedV3('sq');
+    if (!read.ok) throw new Error('no project');
+    const content = read.read.content as unknown as Record<string, any>;
+    expect(content['settings']).toMatchObject({ sharp_pixels: 1 });
+    expect(content['spriteSheets'].map((s: { sheetId: string }) => s.sheetId).sort()).toEqual(['gardener', 'keeper', 'props', 'walker']);
+    // A person is drawn from three sides, the fourth is one of them flipped.
+    const walk = content['spriteSheets'].find((s: { sheetId: string }) => s.sheetId === 'walker').animations.find((a: { name: string }) => a.name === 'Walk');
+    expect(Object.keys(walk.directions).sort()).toEqual(['back', 'front', 'left', 'right']);
+    expect(walk.directions.left).toEqual({ mirror: 'right' });
+    const entities = (read.read.scene as { entities: unknown }).entities as { id: string; name: string; components: Record<string, any> }[];
+    const named = (n: string): { id: string; components: Record<string, any> } => entities.find((e) => e.name === n)!;
+    const player = named('Player');
+    expect(player.components['sprite']).toMatchObject({ sheet: 'walker', direction: 'movement' });
+    expect(player.components['animator']).toMatchObject({ controller: 'person' });
+    // The object is where the feet are: a sprite stands there, and the capsule on it.
+    const { capsule } = player.components['controller'];
+    expect(capsule.offset[1]).toBe(capsule.height / 2);
+    expect(named('Follow camera').components['virtualCamera']).toMatchObject({ rig: 'follow', target: player.id, occlusion: 'seeThrough' });
+    const look = (read.read.scenes?.[0] as { environment?: { post?: { dof?: unknown } } } | undefined)?.environment;
+    expect(look?.post?.dof).toMatchObject({ enabled: true, followTarget: true });
+    // What stands on the ground stands on it: neither in it nor over it, on the terrace too.
+    const standing = entities.filter((e) => e.components['sprite'] !== undefined && e.components['sprite'].facing !== 'fixed');
+    expect(standing.length).toBeGreaterThanOrEqual(10);
+    const at = standing.map((e) => e.components['transform'].position as number[]);
+    const under = (await call('queryVoxels', { world: 'square', points: at.map(([x, , z]) => [x, z]) }))['points'] as { surface: { height: number } | null }[];
+    expect(under.map((p, i) => [standing[i]!.name, p.surface?.height])).toEqual(standing.map((e, i) => [e.name, at[i]![1]]));
+    expect(new Set(at.map((p) => p[1]))).toEqual(new Set([0, 1]));
+    // The house's own command wrote its blocks: its front wall stands behind the painted door and windows.
+    const boards = entities.filter((e) => e.components['sprite']?.facing === 'fixed').map((e) => e.components['transform'].position as [number, number, number]);
+    const walls = await call('queryVoxels', { world: 'square', points: boards.map(([x, y, z]) => [x, y + 0.75, z - 0.25]) });
+    for (const p of walls['points']) expect(p, JSON.stringify(walls).slice(0, 900)).toMatchObject({ cell: { material: 4, roleName: 'wall' } });
+    expect(boards).toHaveLength(3);
+    const problems = await fetch(`${base}/api/v1/projects/sq/problems`, { headers: { authorization: `Bearer ${ADMIN}`, origin: AUTHORING_ORIGIN } });
+    expect(((await problems.json()) as { problems: unknown[] }).problems).toEqual([]);
+    expectCurrent('starter-sprites', join(dataRoot, 'projects', 'sq'));
+    const q = await call('queryProject');
+    const undo = await call('undo', {}, { expectedRevision: q['revision'], requestId: `req-${'d'.repeat(32)}` });
+    expect(undo['error']?.code ?? undo['code'], JSON.stringify(undo).slice(0, 600)).toBe('history_empty');
   }, 120000);
 });

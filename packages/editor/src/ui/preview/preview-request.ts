@@ -11,7 +11,7 @@
  * re-render without a change does not ask again.
  */
 import { createContext, useContext, useEffect } from 'react';
-import type { AnimatorController, DialogueDocument, EffectDef, MaterialDef, UiDocument, UiTheme } from '@thirdlight/project-model';
+import type { AnimatorController, DialogueDocument, EffectDef, MaterialDef, SpriteDirection, SpriteSheet, UiDocument, UiTheme } from '@thirdlight/project-model';
 import type { MaterialFunctionLike } from '@thirdlight/three-adapter';
 
 import type { DialogueDocumentProps } from '../dialogue/DialogueDocument';
@@ -25,8 +25,13 @@ export type PreviewRequest =
   | { readonly kind: 'material'; readonly materialId: string; readonly materials: readonly MaterialDef[]; readonly functions: readonly MaterialFunctionLike[] }
   /** An effect looping on its timeline. */
   | { readonly kind: 'effect'; readonly effect: EffectDef }
-  /** A controller running on its model; `onStates` hears every layer's current state. */
-  | { readonly kind: 'animator'; readonly controller: AnimatorController; readonly onStates?: (names: readonly string[]) => void }
+  /** A controller running on its model, or on a sprite of `sheet` (null: none is here yet); `onStates` hears every layer's current state. */
+  | { readonly kind: 'animator'; readonly controller: AnimatorController; readonly sheet?: SpriteSheet | null; readonly onStates?: (names: readonly string[]) => void }
+  /**
+   * A sheet's animation, or one frame of it, as a sprite. `side`: the one the editor works on (null: as the view turns);
+   * `hold`: a step it looks at (a new object for each look); `onStep` hears the step that shows.
+   */
+  | { readonly kind: 'sprite'; readonly sheet: SpriteSheet; readonly animation: string | null; readonly frame: string | null; readonly side: SpriteDirection | null; readonly hold: { readonly at: number } | null; readonly onStep?: (step: number | null) => void }
   /** A timeline at its playhead, shown on its scene (the editor applies the playhead to the Scene view). */
   | { readonly kind: 'timeline'; readonly timelineId: string }
   /** A conversation played by the game's dialogue UI over its scene; `selection` offers "from the selected node". */
@@ -43,6 +48,8 @@ export function previewKey(r: PreviewRequest): string {
       return `effect:${r.effect.effectId}`;
     case 'animator':
       return `animator:${r.controller.controllerId}`;
+    case 'sprite':
+      return `sprite:${r.sheet.sheetId}`;
     case 'timeline':
       return `timeline:${r.timelineId}`;
     case 'dialogue':

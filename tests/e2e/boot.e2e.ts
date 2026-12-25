@@ -6,14 +6,15 @@
  *
  * One backend for the file, its project holding a small made voxel world
  * (flat ground with a wall, written into the project's folder before the
- * editor opens it) under a `voxelWorld` object. The backend may open its
- * own headless editor (the MCP test). The export test stops the backend,
+ * editor opens it) under a `voxelWorld` object, and a sprite that walks up
+ * and down on it. The backend may open its own headless editor (the MCP test). The export test stops the backend,
  * so it runs last; every other test needs only what beforeAll made, so any
  * one of them can run alone.
  *
  * "Nothing errors": no console error, no uncaught page error, no request
  * that failed or answered 4xx/5xx, on every page a test opens.
  */
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -26,9 +27,10 @@ import { VOXEL_WORLDS_FOLDER, writeVoxelWorld } from '@thirdlight/workspace';
 import { flatGround, placeWallBeamBanister } from '../../tools/voxel-bench/scenes';
 import { TEST_WORLD_ID } from '../../tools/voxel-bench/test-world-id';
 import { mustCommand } from '../support/commands';
+import { makePng } from '../support/png-make';
 import { nodeServeFs, serveRequest } from '../../packages/desktop-shell/src/serve';
 import { serveDir } from '../support/serve-dir';
-import { startBackend, type E2EBackend } from './backend';
+import { publishBytes, startBackend, type E2EBackend } from './backend';
 // @ts-expect-error — a plain .mjs helper shared with the Playwright config
 import { browserLibs } from './browser-env.mjs';
 import { decodePng } from './png';
@@ -36,6 +38,8 @@ import { expect, test, type Page } from './pw';
 
 const REPO = resolve(import.meta.dirname, '..', '..');
 const WORLD = 'boot';
+/** The sprite's image: a figure's two steps, 8 × 16 pixels each. */
+const STEPS = makePng(16, 16, (x, y) => (Math.abs((x % 8) - 3.5) < 3 - (y > 9 && x > 7 ? 1 : 0) ? [200, 90 + 8 * y, 60, 255] : [0, 0, 0, 0]));
 /** Generous: a cold backend, a first WebGPU pipeline build, a worker start on a loaded shared host. */
 const START_MS = 60_000;
 
@@ -54,6 +58,15 @@ test.beforeAll(async () => {
   writeVoxelWorld(join(be.projectDir, VOXEL_WORLDS_FOLDER, WORLD), { worldId: hex, edge: 32, layout: 'stacked', footprint: 512 }, store);
   const made = await mustCommand(be, 'createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: 'Boot world', transform: { position: [0, 0, 0] }, components: { voxelWorld: { world: WORLD } } }, { clientId: 'e2e-boot' });
   worldObject = String(made['createdId']);
+  await publishBytes(be, STEPS, 'texture', 'boot-steps');
+  await mustCommand(be, 'setSpriteSheet', {
+    sheet: {
+      ...{ spriteSheetFormat: 1, sheetId: 'boot-walker', name: 'Walker', pixelsPerMetre: 10, pages: [{ color: 'boot-steps' }] },
+      frames: [['a', 0, 0, 0, 8, 16], ['b', 0, 8, 0, 8, 16]],
+      animations: [{ name: 'Walk', loop: true, steps: [[150], [150]], directions: { right: ['a', 'b'], left: { mirror: 'right' } } }],
+    },
+  });
+  await mustCommand(be, 'createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: 'Walker', transform: { position: [2, 0, 2] }, components: { sprite: { sheet: 'boot-walker', direction: 'movement' }, mover: { waypoints: [[4, 0, 0]], speed: 1.5, mode: 'pingpong' } } });
 });
 
 test.afterAll(async () => {
@@ -170,7 +183,9 @@ test('5. the export runs on its own, served statically with the backend stopped'
   const site = await serveDir(gameRoot, { handler: (req) => serveRequest(req, { root: gameRoot, fs, allowEval }) });
   const errors = watch(page);
   const outside: string[] = [];
+  const read: string[] = [];
   page.on('request', (r) => {
+    read.push(r.url());
     if (!r.url().startsWith(site.url)) outside.push(r.url());
   });
   try {
@@ -180,6 +195,8 @@ test('5. the export runs on its own, served statically with the backend stopped'
     await expect.poll(() => game.evaluate(() => ((window as unknown as { __thirdlightObserve?: () => Obs }).__thirdlightObserve?.() ?? null)?.state ?? null), { timeout: START_MS }).toBe('running');
     const chunks = (): Promise<number> => game.evaluate((_c, w) => (window as unknown as { __tlVoxelPlay?: { stats(): { worlds: Record<string, { chunks: number }> } } }).__tlVoxelPlay?.stats().worlds[w]?.chunks ?? 0, WORLD);
     await expect.poll(chunks, { timeout: START_MS, message: 'the export draws the voxel world' }).toBeGreaterThan(0);
+    const steps = `content/sha256/${createHash('sha256').update(STEPS).digest('hex')}`;
+    await expect.poll(() => read.some((url) => url.includes(steps)), { timeout: START_MS, message: "the export reads the sprite's image" }).toBe(true);
     expect(errors).toEqual([]);
     expect(await page.evaluate(() => crossOriginIsolated), 'the shell\'s isolation headers take').toBe(true);
     expect(outside, 'every request stays inside the export').toEqual([]);

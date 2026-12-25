@@ -21,6 +21,31 @@ or the graph's "Set component" node); the box's size and edges stay as
 authored. The written values show from the next frame, are saved with the
 game's other written fields and go back to the authored ones on a new run.
 
+## Depth of field
+
+**Depth of field** (Environment window, post-processing) blurs what is nearer
+or farther than the focus, as a lens does: the more, the further off it is.
+
+- **Focus distance** is what is sharp, in metres from the camera.
+- **Focus on the camera's target** makes that the distance of what the live
+  camera follows or looks at, wherever it goes. While the view blends from one
+  camera to another, so does the focus. Where a camera has no target, the focus
+  distance holds.
+- By command ([`setEnvironment`](../reference/ops-detail-r-w.md#op-setEnvironment),
+  `post.dof`) also `maxBlur`, how wide the blur may become (a share of the
+  picture's width, 0.01), and `aperture`, how soon it does: it is full
+  `maxBlur / aperture` metres off the focus (0.002: 5 m).
+
+What is sharp keeps its edge, and none of its colours run into the blur behind
+it. Something blurred close to the camera lies softly over what is behind it. A
+sprite can be [**Always in focus**](sprites.md#in-and-out-of-focus).
+
+The engine's low and medium levels leave depth of field out. A game that rests
+on it gives its project [quality levels of its own](debugging.md#quality-levels)
+and turns *Depth of field* on in them. What it takes there has not been measured
+on a graphics card yet: compare the post stack's time with and without it
+([Measure GPU](profiler.md)) on the slowest machine the game is for.
+
 ## Height fog
 
 A scene's look (and an environment preset) can carry an exponential

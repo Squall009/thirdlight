@@ -1,8 +1,110 @@
-# Script API types (from `CharacterState3D`)
+# Script API types (from `ControllerIntents`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-controller-intents"></a>
+## `ControllerIntents`
+
+```ts
+/** One player controller's channels of a step (the `IntentSet` fields a controller reads). */
+export interface ControllerIntents {
+  readonly move: number | null;
+  readonly jump: JumpPhase | null;
+  readonly moveY?: number | null;
+  readonly characterMove?: { readonly x: number; readonly z: number; readonly run: boolean } | null;
+  readonly characterPlace?: { readonly x: number; readonly y: number; readonly z: number } | null;
+  readonly characterEnabled?: boolean | null;
+  readonly impulse?: { readonly x: number; readonly y: number; readonly z: number };
+  readonly characterYaw?: number;
+  readonly inputHeld?: boolean;
+}
+```
+
+<a id="script-type-vec2"></a>
+## `Vec2`
+
+```ts
+export interface Vec2 {
+  x: number;
+  y: number;
+}
+```
+
+<a id="script-type-character-move-result3-d"></a>
+## `CharacterMoveResult3D`
+
+```ts
+/** The port's per-step character result. */
+export interface CharacterMoveResult3D {
+  requested: PhysicsVec3;
+  applied: PhysicsVec3;
+  position: PhysicsVec3;
+  grounded: boolean;
+  supportNormal: PhysicsVec3;
+  contacts: { ground: boolean; wall: boolean; head: boolean; steepSlope: boolean };
+  snapped: boolean;
+  groundEntityId?: string | null;
+  /** How far a moving (kinematic) body moved into the character this step; the correction may exceed the request by this much. */
+  kinematicSlack?: number;
+}
+```
+
+<a id="script-type-physics-plane"></a>
+## `PhysicsPlane`
+
+```ts
+/**
+ * The plane a body is locked to: its normal's world axis (X or Z) and where
+ * it lies along that axis (m). The project model's `plane` field.
+ */
+export type PhysicsPlane = PlaneLock;
+```
+
+<a id="script-type-physics-query-filter"></a>
+## `PhysicsQueryFilter`
+
+```ts
+/** Which objects a 3D query sees (every part optional; absent: all colliders). */
+export interface PhysicsQueryFilter {
+  /** Only objects carrying at least one of these tags. */
+  tags?: readonly string[];
+  /** Only colliders in at least one of these collision layers ("default": colliders that list no layers). */
+  layers?: readonly string[];
+  /** Objects to skip (their ids). */
+  exclude?: readonly string[];
+}
+```
+
+<a id="script-type-raycast-hit"></a>
+## `RaycastHit`
+
+```ts
+/** A ray hit on the caller's plane (`raycast` with {x, y}): the object, the distance and the surface normal in the plane. */
+export interface RaycastHit {
+  entityId: string;
+  distance: number;
+  normal: Vec2;
+}
+```
+
+<a id="script-type-physics-hit"></a>
+## `PhysicsHit`
+
+```ts
+/** A 3D ray or pick hit. */
+export interface PhysicsHit {
+  /** The object whose collider was hit. */
+  entityId: string;
+  /** Where the ray hit [x, y, z]. */
+  point: [number, number, number];
+  /** The surface normal there [x, y, z] (unit). */
+  normal: [number, number, number];
+  /** Metres from the ray's origin. */
+  distance: number;
+}
+```
 
 <a id="script-type-character-state3-d"></a>
 ## `CharacterState3D`
@@ -1152,95 +1254,5 @@ export interface CameraBlendOptions {
   blend?: 'cut' | 'linear' | 'eased';
   /** Seconds (0–30). */
   time?: number;
-}
-```
-
-<a id="script-type-behavior-camera-state"></a>
-## `BehaviorCameraState`
-
-```ts
-/** A virtual camera's live rig values (`ctx.camera.get`). */
-export interface BehaviorCameraState {
-  readonly rig: 'follow' | 'orbitPoint' | 'topDown' | 'fixed' | 'rail';
-  readonly enabled: boolean;
-  readonly priority: number;
-  /** It is the live camera. */
-  readonly live: boolean;
-  /** The target entity ('' for none). */
-  readonly target: string;
-  readonly distance: number;
-  /** Degrees (a snapped rig: the step it turns to). */
-  readonly yaw: number;
-  readonly pitch: number;
-  /** A rail camera's place along its path (0–1). */
-  readonly progress: number;
-  readonly railSpeed: number;
-  readonly fovY: number;
-  readonly letterbox: number;
-}
-```
-
-<a id="script-type-save-meta"></a>
-## `SaveMeta`
-
-```ts
-/** What a save shows in the slot list (`ctx.saves.save(slot, meta)`). */
-export interface SaveMeta {
-  /** A title for the slot (up to 128 characters). */
-  title?: string;
-  /** The chapter (up to 128 characters). */
-  chapter?: string;
-  /** The location (up to 128 characters). */
-  location?: string;
-  /** Keep a small picture of the view with the slot. */
-  thumbnail?: boolean;
-  /** The game's own fields for the slot card (at most 8 names → texts of up to 128 characters), returned by `slots()`. */
-  meta?: Readonly<Record<string, string>>;
-}
-```
-
-<a id="script-type-save-slot-info"></a>
-## `SaveSlotInfo`
-
-```ts
-/** One used slot as the slot list shows it (`ctx.saves.slots()`). */
-export interface SaveSlotInfo {
-  /** The slot number (1 – the project's slot count). */
-  readonly slot: number;
-  /** The texts the game gave when it saved (empty when none). */
-  readonly title: string;
-  readonly chapter: string;
-  readonly location: string;
-  /** Play time in seconds when it was saved. */
-  readonly playSeconds: number;
-  /** When it was saved (ISO 8601, the player's clock). */
-  readonly savedAt: string;
-  /** The save document's schema version. */
-  readonly version: number;
-  /** The size of the stored document (bytes of JSON). */
-  readonly bytes: number;
-  /** Whether the slot has a picture of the view. */
-  readonly thumbnail: boolean;
-  /** The game's own fields the save gave (`meta`: names → texts within `SAVE_LIMITS.metaBytes`; {} when none). */
-  readonly meta: Readonly<Record<string, string>>;
-  /** Set when the stored slot cannot be read (it is never loaded). */
-  readonly damaged?: string;
-}
-```
-
-<a id="script-type-save-result"></a>
-## `SaveResult`
-
-```ts
-/** The outcome of one save, load or delete, or a settings document storage refused (`ctx.saves.results()`). */
-export interface SaveResult {
-  readonly op: 'save' | 'load' | 'delete' | 'settings';
-  /** The slot (0: a document given at the start, e.g. by `tl_play_start`, and the settings document). */
-  readonly slot: number;
-  readonly ok: boolean;
-  /** Why it failed. */
-  readonly reason?: string;
-  /** Set when the player's storage refused it. */
-  readonly code?: SaveStorageCode;
 }
 ```

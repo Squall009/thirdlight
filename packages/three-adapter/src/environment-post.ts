@@ -18,6 +18,7 @@
 import * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import { BLOOM_DEFAULTS, levelLighting, levelPost, type QualityLevelConfig } from '@thirdlight/project-model';
+import type { CameraFocus } from '@thirdlight/runtime';
 import { frameArbiter } from '@thirdlight/shared';
 
 import type { EnvironmentRendererOptions, FogVolumeLike, PostLike, RenderOptions } from './environment';
@@ -93,6 +94,21 @@ function drawnAntialias(aa: NonNullable<PostLike['antialias']>, own: PostLike['a
   return own === 'fxaa' ? 'fxaa' : 'smaa';
 }
 
+/**
+ * The anti-aliasing with sharp pixels: never one that smooths over time or moves a texel. The 3D world's edges keep
+ * their multisampling where nothing else the frame draws needs a scene pass without samples; there SMAA smooths them,
+ * also for a look that names no anti-aliasing (its other effect took the samples from it), and leaves alone what
+ * sprites drew. `w`: what is wanted besides.
+ */
+function sharpAntialias(w: PostWanted, named: boolean, level: QualityLevelConfig): 'none' | 'smaa' {
+  // Contact shadows and reflections are drawn with a look's effects and read the depth of a pass without samples.
+  const withLook = named && (w.contact || w.reflections !== null);
+  return anyPost({ ...w, aa: 'none' }) || withLook || (named && level.msaa === 0) ? 'smaa' : 'none';
+}
+
+/** Whether a look names an anti-aliasing of its own. */
+const namesAntialias = (post: PostLike | undefined): boolean => (post?.antialias ?? 'none') !== 'none';
+
 /** The passes and effects a look at a level wants drawn. `fogMarch`: the march's tier row, null while no density window holds gas. */
 interface PostWanted {
   readonly bloom: boolean;
@@ -138,7 +154,7 @@ function lookEffects(p: PostLike | undefined, ao: boolean): LookEffects {
  * a look without anti-aliasing draws through the stack but is no look effect,
  * so it brings no contact shadows or reflections the look would not draw.
  */
-const lookPost = (w: PostWanted, post: PostLike | undefined): boolean => w.bloom || w.ssao || w.dof || w.fogVolumes || w.grading || (w.aa !== 'none' && (post?.antialias ?? 'none') !== 'none');
+const lookPost = (w: PostWanted, post: PostLike | undefined): boolean => w.bloom || w.ssao || w.dof || w.fogVolumes || w.grading || namesAntialias(post);
 
 let contactOff: boolean | null = null;
 /** `?contactShadows=0`: none at any level (a comparison of what they cost and change). */
@@ -195,8 +211,14 @@ class ScreenLights {
   }
 }
 
-/** The numbers of a look's effects, for those `w` has (null: an effect it has not). */
-function postNumbers(post: PostLike | undefined, w: Pick<PostWanted, 'bloom' | 'grading' | 'dof' | 'ssao'>): PostNumbers {
+/** How far from the camera is sharp (m): the look's own distance, or where the view has its target, as far as it has one. */
+function focusDistance(dof: PostLike['dof'], view: CameraFocus | null): number {
+  const own = dof?.focus ?? 10;
+  return dof?.followTarget === true && view !== null ? own + (view.distance - own) * view.share : own;
+}
+
+/** The numbers of a look's effects, for those `w` has (null: an effect it has not), in a view of `focus`. */
+function postNumbers(post: PostLike | undefined, w: Pick<PostWanted, 'bloom' | 'grading' | 'dof' | 'ssao'>, focus: CameraFocus | null): PostNumbers {
   const g = post?.grading;
   return {
     grading: w.grading
@@ -213,7 +235,7 @@ function postNumbers(post: PostLike | undefined, w: Pick<PostWanted, 'bloom' | '
         }
       : null,
     bloom: w.bloom ? { strength: post?.bloom?.strength ?? BLOOM_DEFAULTS.strength, radius: post?.bloom?.radius ?? BLOOM_DEFAULTS.radius, threshold: post?.bloom?.threshold ?? BLOOM_DEFAULTS.threshold } : null,
-    dof: w.dof ? { focus: post?.dof?.focus ?? 10, aperture: post?.dof?.aperture ?? 0.002, maxBlur: post?.dof?.maxBlur ?? 0.01 } : null,
+    dof: w.dof ? { focus: focusDistance(post?.dof, focus), aperture: post?.dof?.aperture ?? 0.002, maxBlur: post?.dof?.maxBlur ?? 0.01 } : null,
     ao: w.ssao ? { radius: post?.ssao?.radius ?? 0.5, intensity: post?.ssao?.intensity ?? 1 } : null,
   };
 }
@@ -289,6 +311,8 @@ interface PostWay {
 export class EnvironmentPost {
   /** Why no stack is drawn though one is wanted (null: nothing went wrong). */
   fallback: string | null = null;
+  /** Where the view has its target (null: it has none). */
+  focus: CameraFocus | null = null;
   /** The stages a measurement hides. */
   readonly stages: PostStageHides;
   private readonly turns: TurnsLike;
@@ -306,8 +330,6 @@ export class EnvironmentPost {
   private lut: string | null = null;
   private lutRead: { readonly id: string; readonly image: THREE.Texture } | null = null;
   private volumes: readonly FogVolumeLike[] = [];
-  private width = 1;
-  private height = 1;
   /** The effects of the looks that may come, by their post at a level. */
   private readonly effects = new WeakMap<PostLike, { readonly level: QualityLevelConfig; readonly of: LookEffects }>();
 
@@ -351,13 +373,6 @@ export class EnvironmentPost {
     this.volumes = volumes.slice(0, MAX_FOG_VOLUMES);
   }
 
-  resize(width: number, height: number): void {
-    // The node passes follow the canvas size themselves (only the depth of field's pixel blur needs it).
-    if (width === this.width && height === this.height) return;
-    [this.width, this.height] = [width, height];
-    for (const w of [this.way, this.coming]) w?.stack?.setSize(width, height, this.d.renderer.getPixelRatio());
-  }
-
   /** Whether the look drawn now has post effects of its own. */
   looksPost(): boolean {
     return lookPost(this.wanted(), this.d.post());
@@ -376,7 +391,7 @@ export class EnvironmentPost {
   follow(camera: THREE.Camera): void {
     const now = this.wanted();
     this.build(camera, now, this.held(now));
-    this.stack?.setParams(postNumbers(this.d.post(), now));
+    this.stack?.setParams(postNumbers(this.d.post(), now, this.focus));
     this.followLut();
   }
 
@@ -421,7 +436,7 @@ export class EnvironmentPost {
     const p = d.post();
     const level = d.level();
     const lighting = levelLighting(level);
-    return {
+    const w: PostWanted = {
       ...lookEffects(p, render.ao !== 'off'),
       fogVolumes: this.volumes.length > 0,
       underwater: options.underwater?.() != null,
@@ -435,6 +450,7 @@ export class EnvironmentPost {
       // Not a post effect: the scene drawn into the stack's texture for the auto-exposure meter (the picture as without).
       meter: d.exposure.wanted(),
     };
+    return render.sharp ? { ...w, aa: sharpAntialias(w, namesAntialias(p), level) } : w;
   }
 
   /**
@@ -607,7 +623,7 @@ export class EnvironmentPost {
     // Neither the look's numbers nor its colour table are in the key, nor the exposure (a renderer setting) or the
     // scale: the built stack takes them as they are. Nor the level: what it changes (the wanted passes, the post,
     // MSAA) is, so a level that draws the same stack rebuilds nothing.
-    const key = JSON.stringify({ w: { ...w, meter: !needed && w.meter }, lamps: w.fogVolumes ? levelLighting(level).fog.volumeLampPoints : null, looks, tone: post?.toneMapping ?? null, stages: stages.key(), noMsaa, displayBackground, ao: w.ssao ? render.ao : null, upscale: upscaling ? render.upscale : null, twoPass: scenePasses !== null, view: scenePasses?.view()?.key ?? null });
+    const key = JSON.stringify({ w: { ...w, meter: !needed && w.meter }, sharp: render.sharp, lamps: w.fogVolumes ? levelLighting(level).fog.volumeLampPoints : null, looks, tone: post?.toneMapping ?? null, stages: stages.key(), noMsaa, displayBackground, ao: w.ssao ? render.ao : null, upscale: upscaling ? render.upscale : null, twoPass: scenePasses !== null, view: scenePasses?.view()?.key ?? null });
     return { key, w, looks, needed, noMsaa, displayBackground };
   }
 
@@ -627,7 +643,7 @@ export class EnvironmentPost {
     if (!need.needed && !w.meter) return null;
     const kind = this.screenOf(need, camera);
     const perspective = camera instanceof THREE.PerspectiveCamera;
-    const n = postNumbers(this.d.post(), w);
+    const n = postNumbers(this.d.post(), w, this.focus);
     const scenePasses = options.scenePasses?.() ?? null;
     return {
       ao: n.ao !== null && perspective && render.ao !== 'off' ? { kind: render.ao, ...n.ao } : null,
@@ -641,7 +657,9 @@ export class EnvironmentPost {
       bloom: n.bloom,
       grading: n.grading,
       aa: w.aa,
+      sharp: render.sharp,
       motionView: taauFromUrl() === 'motion',
+      pictures: options.pictures === true,
       displayBackground: need.displayBackground,
       // The post stack renders without MSAA (as the archived EffectComposer did); a plain frame keeps the renderer's.
       samples: anyPost(w) || need.noMsaa ? 0 : renderer.samples,
@@ -684,7 +702,6 @@ export class EnvironmentPost {
     if (plan === null) return;
     try {
       const p = buildPostPipeline(renderer, scene, way.camera, this.stages.plan(plan), { aoLight: screen.ao, contactLight: screen.contact, reflectionsLight: screen.reflections });
-      p.setSize(this.width, this.height, renderer.getPixelRatio());
       way.stack = p;
       this.fallback = null;
     } catch (e) {

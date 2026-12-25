@@ -1,32 +1,30 @@
 /**
- * Scripts that name an asset which is not loadable.
+ * Scripts that name an asset or a sprite sheet which is not loadable.
  *
  * A build ships what scenes reference and what has an address or a label.
- * A script that names an asset by its id in a string literal
- * (`ctx.audio.play("door-open")`) gets it only if one of those holds, so the
- * project's Problems say which scripts name which assets that have neither
- * (Unity's Addressables load only addressable assets by key).
+ * A script that names one by its id in a string literal
+ * (`ctx.audio.play("door-open")`, `ctx.sprite(id).setSheet("cape")`) gets it
+ * only if one of those holds, so the project's Problems say which scripts
+ * name which that have neither (Unity's Addressables load only addressable
+ * assets by key).
  *
  * Checked when the project loads and after a change that can change the
- * answer (a script or library published, an asset's labels or address, an
- * asset added or removed); a script's literals are kept by its source
+ * answer (a script or library published, an item's labels or address, an
+ * item added or removed); a script's literals are kept by its source
  * digest, so a check reads only scripts that changed. The Problem is logged
- * when the set of such assets changes and is not empty.
+ * when the set of such items changes and is not empty.
  */
-import { scriptNamedAssets, type WorkspaceService } from '@thirdlight/workspace';
+import { scriptNamedItems, type ScriptNamedItem, type WorkspaceService } from '@thirdlight/workspace';
 
 import { IMPORT_CHANGES } from './asset-changes';
 
-/** The change types that can change which assets scripts name or which are loadable. */
-const RELEVANT = new Set(['publishBehavior', 'setScriptLibrary', 'setScriptLibraries', 'setLabels', 'setAddress', ...IMPORT_CHANGES, 'removeAsset', 'importResources', 'deleteResources']);
+/** The change types that can change which items scripts name or which are loadable. */
+const RELEVANT = new Set(['publishBehavior', 'setScriptLibrary', 'setScriptLibraries', 'setLabels', 'setAddress', ...IMPORT_CHANGES, 'removeAsset', 'importResources', 'setSpriteSheet', 'deleteResources']);
 
-/** Assets named in one Problem line (the count says how many). */
+/** Items named in one Problem line (the count says how many). */
 const NAMED_PER_LINE = 6;
 
-export interface ScriptNameRow {
-  readonly assetId: string;
-  readonly scripts: readonly string[];
-}
+type ScriptNameRow = Pick<ScriptNamedItem, 'id' | 'kind' | 'scripts'>;
 
 export interface ScriptNameChecker {
   /** Check now (logging a changed, non-empty set); null: the project cannot be read. */
@@ -40,9 +38,11 @@ export interface ScriptNameChecker {
 }
 
 export function scriptNameProblemLine(rows: readonly ScriptNameRow[]): string {
-  const shown = rows.slice(0, NAMED_PER_LINE).map((r) => `"${r.assetId}" (${r.scripts[0]}${r.scripts.length > 1 ? ` and ${r.scripts.length - 1} more` : ''})`);
-  const what = rows.length === 1 ? 'A script names an asset that isn\'t loadable' : `Scripts name ${rows.length} assets that aren't loadable`;
-  return `${what}: ${shown.join(', ')}${rows.length > NAMED_PER_LINE ? ', …' : ''}. Give it an address or a label (Inspector, Assets tab, or setLabels/setAddress); a build ships an asset only when a scene references it or it is loadable.`;
+  const shown = rows.slice(0, NAMED_PER_LINE).map((r) => `"${r.id}" (${r.scripts[0]}${r.scripts.length > 1 ? ` and ${r.scripts.length - 1} more` : ''})`);
+  const sheets = rows.filter((r) => r.kind === 'spritesheet').length;
+  const [one, many] = sheets === 0 ? ['an asset', 'assets'] : sheets === rows.length ? ['a sprite sheet', 'sprite sheets'] : ['', 'assets and sprite sheets'];
+  const what = rows.length === 1 ? `A script names ${one} that isn't loadable` : `Scripts name ${rows.length} ${many} that aren't loadable`;
+  return `${what}: ${shown.join(', ')}${rows.length > NAMED_PER_LINE ? ', …' : ''}. Give it an address or a label (Inspector, project window, or setLabels/setAddress); a build ships it only when a scene references it or it is loadable.`;
 }
 
 export function createScriptNameChecker(deps: {
@@ -63,9 +63,9 @@ export function createScriptNameChecker(deps: {
       const r = deps.service.readSourceBlob(projectId, { digest });
       return r.ok ? r.bytes : null;
     };
-    const rows = scriptNamedAssets(read, captured.read.content as Parameters<typeof scriptNamedAssets>[1], cache)
+    const rows = scriptNamedItems(read, captured.read.content as Parameters<typeof scriptNamedItems>[1], cache)
       .filter((n) => !n.loadable)
-      .map((n) => ({ assetId: n.assetId, scripts: n.scripts }));
+      .map(({ id, kind, scripts }) => ({ id, kind, scripts }));
     const key = JSON.stringify(rows);
     if (last.get(projectId) !== key) {
       last.set(projectId, key);

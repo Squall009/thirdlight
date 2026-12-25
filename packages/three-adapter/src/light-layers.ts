@@ -109,10 +109,11 @@ export function applyObjectLightLayers(root: THREE.Object3D, mask: number): bool
   return changed;
 }
 
-/** The light layers an entity's drawables are in: its box, model or instance set `lightLayers`. */
+/** The light layers an entity's drawables are in: its box, model, sprite or instance set `lightLayers`. */
 export function lightLayersOfComponents(components: unknown): number {
-  const c = components as { box?: { lightLayers?: unknown }; model?: { lightLayers?: unknown }; instances?: { lightLayers?: unknown } } | undefined;
-  return lightLayerMaskOf((c?.box ?? c?.model ?? c?.instances)?.lightLayers);
+  type Layers = { lightLayers?: unknown };
+  const c = components as { box?: Layers; model?: Layers; sprite?: Layers; instances?: Layers } | undefined;
+  return lightLayerMaskOf((c?.box ?? c?.model ?? c?.sprite ?? c?.instances)?.lightLayers);
 }
 
 /** A light's two masks. */

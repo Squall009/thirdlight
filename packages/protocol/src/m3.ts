@@ -120,6 +120,9 @@ export const CHANGE_TYPES = [
   'setVoxelKit',
   // Dressings.
   'setDressing',
+  // Sprite sheets (an edit carries what differs).
+  'setSpriteSheet',
+  'editSpriteSheet',
   // Biomes.
   'setBiome',
   // Physical profiles.

@@ -207,6 +207,8 @@ export type {
   SetKitChange,
   SetVoxelKitChange,
   SetDressingChange,
+  SetSpriteSheetChange,
+  EditSpriteSheetChange,
   SetBiomeChange,
   SetMaterialProfileChange,
   SetEffectInverse,
@@ -268,6 +270,7 @@ export type {
 // Block-layer commands and the helpers queries and projections share.
 export { voxelKitsOf } from './voxel-kit-ops';
 export { dressingsOf } from './dressing-ops';
+export { spriteSheetsOf, type EditSpriteSheetArgs } from './sprite-sheet-ops';
 export { biomesOf } from './biome-ops';
 export { instanceFloatsOf, planInstanceStroke, validatePaintInstancesArgs, type PaintInstancesArgs, type PreparedInstanceStroke } from './instance-stroke-ops';
 export { planVertexPaint, validatePaintVerticesArgs, type PaintVerticesArgs, type PreparedVertexPaint, type VertexPaintBlob, type VertexPaintReads } from './vertex-paint-ops';

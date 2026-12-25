@@ -94,7 +94,7 @@ const materialKeyOf = (m: THREE.Material): string => (graphBankOf(m) === null ? 
 const MATERIAL_KEY_SKIP = /^(is[A-Z]|_)|^(visible|version|uuid|name|opacity|userData|iridescenceThicknessRange)$/;
 const MATERIAL_ENUM_PROPS = new Set(['side', 'blending', 'combine', 'normalMapType']);
 const ALLOWED_PLAIN_MATERIAL_USER_DATA = new Set([SHARED_MATERIAL_KEY, 'gltfExtensions']);
-const PLAIN_KEY_KINDS: ReadonlySet<WarmKind> = new Set<WarmKind>(['model', 'stamped-model', 'skinned-batch']);
+const PLAIN_KEY_KINDS: ReadonlySet<WarmKind> = new Set<WarmKind>(['model', 'stamped-model', 'skinned-batch', 'sprites']);
 const protoGetterCache = new WeakMap<object, readonly string[]>();
 
 function materialKeys(obj: object): string[] {
@@ -259,14 +259,15 @@ export const WARM_GROUP_DRAWS = 16;
 
 /**
  * What a held draw is, counted by kind (diagnostics; `voxel-*`: a voxel surface in one pass; `skinned-batch`:
- * characters' parts drawn instanced from the palette pool; `copies-shadow`: a held copies draw's shadow programs;
+ * characters' parts drawn instanced from the palette pool; `sprites`: sprites drawn together;
+ * `copies-shadow`: a held copies draw's shadow programs;
  * `decals`: an object's program with projected decals, drawn without them meanwhile; `effects`: an effect's particles,
  * before it first plays).
  */
-export type WarmKind = 'kit-piece' | 'model' | 'stamped-model' | 'voxel-colour' | 'voxel-ground' | 'voxel-shadow' | 'voxel-depth' | 'cover' | 'far' | 'copies' | 'copies-shadow' | 'skinned-batch' | 'decals' | 'first-draw' | 'effects' | 'rebuild';
+export type WarmKind = 'kit-piece' | 'model' | 'stamped-model' | 'voxel-colour' | 'voxel-ground' | 'voxel-shadow' | 'voxel-depth' | 'cover' | 'far' | 'copies' | 'copies-shadow' | 'skinned-batch' | 'sprites' | 'decals' | 'first-draw' | 'effects' | 'rebuild';
 
 /** The kinds a held draw may be, in the order diagnostics list them. */
-export const WARM_KINDS: readonly WarmKind[] = Object.freeze(['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-ground', 'voxel-shadow', 'voxel-depth', 'cover', 'far', 'copies', 'copies-shadow', 'skinned-batch', 'decals', 'first-draw', 'effects', 'rebuild']);
+export const WARM_KINDS: readonly WarmKind[] = Object.freeze(['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-ground', 'voxel-shadow', 'voxel-depth', 'cover', 'far', 'copies', 'copies-shadow', 'skinned-batch', 'sprites', 'decals', 'first-draw', 'effects', 'rebuild']);
 
 /**
  * The page flag for the same-hour comparison: `?warmSetShadows=off` builds held draws' shadow programs at their first
@@ -394,13 +395,14 @@ export function hiddenWarmDraw(hide: readonly THREE.Object3D[], reps: readonly T
 }
 
 /**
- * Characters' parts drawn from the palette pool: one whose program is not built yet (`built`: by what three keys it
- * by, so another material of the same shape counts as built) is hidden while it is built in the background, frames
- * presenting: a new kind of character shows a few frames late instead of stopping the page.
+ * Batches with a program of their own kind (characters' parts drawn from the palette pool, sprites drawn by their
+ * rows): one whose program is not built yet (`built`: by what three keys it by, so another material of the same shape
+ * counts as built) is hidden while it is built in the background, frames presenting: a new kind of character shows a
+ * few frames late instead of stopping the page.
  */
-export function skinnedBatchWarm(built: Set<string>): (mesh: THREE.Mesh) => WarmDraw {
-  const keyOf = (m: THREE.Mesh): string => colourKeyOf(m, 'skinned-batch') ?? programKeyOf(m);
-  return (mesh) => hiddenWarmDraw([mesh], () => (built.has(keyOf(mesh)) ? [] : [mesh]), { kind: 'skinned-batch', built, keyOf, alive: () => mesh.parent !== null });
+export function kindBatchWarm(kind: 'skinned-batch' | 'sprites', built: Set<string>): (mesh: THREE.Mesh) => WarmDraw {
+  const keyOf = (m: THREE.Mesh): string => colourKeyOf(m, kind) ?? programKeyOf(m);
+  return (mesh) => hiddenWarmDraw([mesh], () => (built.has(keyOf(mesh)) ? [] : [mesh]), { kind, built, keyOf, alive: () => mesh.parent !== null });
 }
 
 /**
@@ -712,7 +714,7 @@ export class ProgramWarmer {
             handedCount += 1;
           }
         }
-        if (d.kind === 'copies' && this.deps.wantShadows !== undefined) this.handShadows(d, own, setShadows);
+        if ((d.kind === 'copies' || d.kind === 'sprites') && this.deps.wantShadows !== undefined) this.handShadows(d, own, setShadows);
       } else {
         if (d.kind === 'rebuild') {
           this.fgColourBuilt.clear();
@@ -851,7 +853,7 @@ export class ProgramWarmer {
   }
 
   /**
-   * A copies draw's casting draws whose shadow programs are not built yet, one a shadow key (`shadowKeyOf`), to `out`
+   * A copies draw's (or a batch of sprites') casting draws whose shadow programs are not built yet, one a shadow key (`shadowKeyOf`), to `out`
    * (counted); one whose key another draw's group is building waits for that group.
    */
   private handShadows(d: WarmDraw, own: readonly THREE.Object3D[], out: Map<string, Owned>): void {

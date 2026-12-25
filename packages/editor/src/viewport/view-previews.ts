@@ -2,20 +2,21 @@
  * The Scene view's previews and debug views: what the View and Gizmos
  * menus switch on in this view only, never saved and never in Play or an
  * export. Today the See-through and Cut-away previews (with their pin), the
- * occlusion views, the selected objects' effects, the world map (a mode of
- * the view's camera) and the voxel debug views (Regions, Walk graph, Roles,
+ * occlusion views, the selected objects' effects, the sprites' playback, the
+ * world map (a mode of the view's camera) and the voxel debug views (Regions, Walk graph, Roles,
  * built by the view's worker: scene-voxel-views.ts); each is
  * its own module, and this one wires them to the view (its adapter, canvas,
  * selection and redraws), so a new preview or view is added here rather
  * than to the viewport.
  */
 import { occlusionFromUrl, pageSearch, type EffectComponentLike, type EffectDefLike } from '@thirdlight/three-adapter';
-import type { SeeThroughSettings } from '@thirdlight/runtime';
+import type { AnimatorControllerLike, SeeThroughSettings } from '@thirdlight/runtime';
 import type * as THREE from 'three';
 import type { ProjectedEntity } from '../session/projection';
 import { EffectPreview, type EffectPreviewHost } from './effect-preview';
 import { SceneViewOcclusion, type OcclusionViewState } from './occlusion-view';
 import { PreviewPin } from './preview-pin';
+import type { SceneSprites } from './scene-sprites';
 import { SeeThroughPreview } from './see-through-preview';
 import type { VoxelViewsOn } from '../voxel-world/scene-voxels-wire';
 import { WorldMap, type WorldMapHost } from './world-map';
@@ -26,6 +27,8 @@ export interface ViewPreviewsHost extends EffectPreviewHost {
   selected(): string | null;
   /** The entities the view draws, as last synced. */
   projected(): readonly ProjectedEntity[];
+  /** The sprites of the scenes it draws. */
+  sprites(): SceneSprites;
   /** What the world map reads of the view besides (its camera's orbit, its voxel worlds, where objects stand, a selection). */
   readonly map: Omit<WorldMapHost, 'camera' | 'canvas' | 'overlay' | 'projected' | 'requestRender'>;
 }
@@ -122,5 +125,11 @@ export class ViewPreviews {
    */
   setEffect(on: boolean, defs: readonly EffectDefLike[], target: { id: string; component: EffectComponentLike } | null, loadTexture: ((assetId: string) => Promise<THREE.Texture | null>) | null): void {
     this.effects.set(on, defs, target, loadTexture);
+  }
+
+  /** The Gizmos menu's Play sprites, with the project's animators: what a sprite's own has it play. */
+  setSprites(playing: boolean, animators: readonly AnimatorControllerLike[]): void {
+    this.host.sprites().set(playing, animators);
+    this.host.requestRender();
   }
 }

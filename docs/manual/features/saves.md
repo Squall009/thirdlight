@@ -3,7 +3,7 @@
 Project save slots, what a save keeps, the save schema and its settings
 document, where saves are stored and what a refused write says. Step by
 step: [the saves guide](../guides/saves.md); the fields:
-[Project saves](../reference/content-blocks-dialogue-settings.md#content-saveSchema).
+[Project saves](../reference/content-blocks-shell.md#content-saveSchema).
 
 ## Saves
 
@@ -48,7 +48,9 @@ Project Settings → **Saves** (MCP: `setSaveSchema {schema | null}`):
   *script storage* (`ctx.save`), *environment* (the preset blend,
   `ctx.environment`), *dialogue* (its variables and the lines seen),
   *objects' state* (`components`: health, collectibles, patrols and
-  hitboxes as the game changed them), *where the play stands* (`world`,
+  hitboxes as the game changed them, the states and parameters of the
+  animators and what the [sprites](sprites.md) show; a save made before animators were kept
+  leaves them as they are), *where the play stands* (`world`,
   above).
   A section the schema includes but a save lacks is reset to the run's start
   on load (a missing world leaves the scenes as they are).

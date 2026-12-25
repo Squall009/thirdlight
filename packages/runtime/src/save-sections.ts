@@ -2,7 +2,8 @@
  * The engine state a project save's sections capture and restore (the
  * `SaveSectionsPort` the runtime's saves use): material values, `ctx.save`
  * storage, spawned copies, dialogue, the environment
- * blend and the objects' components, plus where the play stands (`world`).
+ * blend and the objects' components (with where their animators and sprites
+ * stood), plus where the play stands (`world`).
  *
  * The runtime hands over the parts that own each section; this module only
  * routes a section to its owner and checks the shapes the runtime keeps
@@ -10,6 +11,7 @@
  */
 import { COUNTER_NAME_RULE, SCRIPT_SAVE_LIMITS } from '@thirdlight/project-model';
 
+import type { AnimationSave, AnimatorSystem } from './animator-system';
 import type { GameplayBlocks } from './blocks';
 import type { DialogueRunner } from './dialogue';
 import type { EntityAccess, EntityFieldsSave } from './entity-access';
@@ -56,6 +58,7 @@ export interface SaveSectionOwners {
   /** Whether a scene is loaded now (a saved active scene comes back only then). */
   sceneLoaded(sceneId: string): boolean;
   readonly entityAccess: EntityAccess;
+  readonly animators: AnimatorSystem;
   /** The gameplay blocks now (null without them). */
   blocks(): GameplayBlocks | null;
   spawnedCopies(): SavedSpawnCopy[];
@@ -92,7 +95,8 @@ export function saveSectionsPort(o: SaveSectionOwners): SaveSectionsPort {
           const counters = blocks?.countersView() ?? {};
           // The fields scripts wrote (ctx.entity(id).set), only when there are any.
           const fields = o.entityAccess.saveState();
-          return { ...state, ...(Object.keys(counters).length > 0 ? { counters } : {}), ...(Object.keys(fields).length > 0 ? { fields } : {}) };
+          // The animators and sprites come last: where they stand that their components alone would not bring them.
+          return { ...state, ...(Object.keys(counters).length > 0 ? { counters } : {}), ...(Object.keys(fields).length > 0 ? { fields } : {}), ...o.animators.saveState() };
         }
       }
     },
@@ -119,6 +123,12 @@ export function saveSectionsPort(o: SaveSectionOwners): SaveSectionsPort {
           if (typeof value === 'object' && value !== null && !Array.isArray(value) && 'fields' in value) {
             const { fields, ...others } = value as Record<string, unknown>;
             const problem = o.entityAccess.checkState(fields);
+            if (problem !== null) return problem;
+            value = others;
+          }
+          if (typeof value === 'object' && value !== null && !Array.isArray(value) && ('animators' in value || 'sprites' in value)) {
+            const { animators, sprites, ...others } = value as Record<string, unknown>;
+            const problem = o.animators.checkState({ animators, sprites });
             if (problem !== null) return problem;
             value = others;
           }
@@ -162,11 +172,12 @@ export function saveSectionsPort(o: SaveSectionOwners): SaveSectionsPort {
           o.environment.restoreState(value as EnvironmentSaveState | undefined, (id) => o.sceneLoaded(id));
           return null;
         case 'components': {
-          const { counters, fields, ...rest } = (value ?? {}) as Record<string, unknown>;
+          const { counters, fields, animators, sprites, ...rest } = (value ?? {}) as Record<string, unknown>;
           const blocks = o.blocks();
           blocks?.primitives.restoreState(rest as PrimitivesSaveState);
           const skipped = blocks?.setCounters((counters ?? {}) as Record<string, unknown>) ?? [];
           o.entityAccess.restoreState(fields as EntityFieldsSave | undefined);
+          o.animators.restoreState({ animators, sprites } as AnimationSave);
           return skipped.length === 0 ? null : `counters not restored (${COUNTER_NAME_RULE}, with a number): ${skipped.slice(0, 8).map((k) => JSON.stringify(k.slice(0, 40))).join(', ')}${skipped.length > 8 ? ` and ${skipped.length - 8} more` : ''}`;
         }
       }

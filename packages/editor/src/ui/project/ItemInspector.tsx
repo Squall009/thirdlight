@@ -38,6 +38,8 @@ export interface ItemInspectorProps {
   loading?: LoadingNameActions;
   asset: Omit<AssetInspectorProps, 'assetId' | 'loading' | 'onDelete' | 'deleteError'>;
   materials: { list: readonly MaterialDef[]; save: (material: MaterialDef, base: MaterialDef | null) => void; error: string | null; checkTrim?: TrimCheck };
+  /** Put a sprite of a sheet where the Scene view looks. */
+  onPlaceSprite: (sheetId: string) => void;
   /** The project's biomes and the command the Biome card sends (absent: no card). */
   biomes?: { list: readonly BiomeDef[]; command: (op: 'setBiome', args: Record<string, unknown>) => Promise<string | null> };
   prefab: Omit<PrefabInspectorProps, 'prefabId' | 'definition' | 'onDelete' | 'deleteError'> & { definitions: readonly PrefabSummaryView[] };
@@ -126,6 +128,11 @@ function ResourceInspector(p: ItemInspectorProps & { deleteError: string | null 
             {opens(item) && (
               <button className="tl-btn tl-btn--small" onClick={() => p.open(item)} title="Open its editor (or double-click it in the project window)">
                 open
+              </button>
+            )}
+            {e.kind === 'spritesheet' && (
+              <button className="tl-btn tl-btn--small" onClick={() => p.onPlaceSprite(e.id)} title="Put a sprite of it into the scene, where the camera looks (or drag it into the Scene view)">
+                place
               </button>
             )}
             {actions.canDelete(e.kind) && e.kind !== 'material' && (

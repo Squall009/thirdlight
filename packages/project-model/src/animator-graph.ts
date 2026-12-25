@@ -8,13 +8,14 @@
  *   `<controllerId>@<n>` for override layer n): the fixed nodes `ENTRY` (its
  *   one wire goes to the layer's entry state) and `ANY` (Any State), one node
  *   per state (node id = state id; type `state` = a clip, `blend` = a 1D blend
- *   tree, `empty` = nothing, override layers only; the node fields mirror the
- *   state's fields) and one wire per ordered pair of states that has
+ *   tree, `empty` = nothing, override layers only, `sprite` = a sprite's
+ *   animation, the only one in a sprite's controller; the node fields mirror
+ *   the state's fields) and one wire per ordered pair of states that has
  *   transitions (id `T` + a hash of the pair; the pair's transitions — their
  *   conditions, crossfade, exit time, order — stay in the controller, edited
  *   with `setAnimator`). Connecting a new pair adds one transition (exit time
- *   1, crossfade 0.1 s: plays the source to its end, a short blend);
- *   disconnecting a wire removes the pair's transitions.
+ *   1, crossfade 0.1 s: plays the source to its end, a short blend; a sprite's
+ *   changes at once); disconnecting a wire removes the pair's transitions.
  * - **a blend tree** (owner id `<controllerId>#<stateId>`): the fixed `OUT`
  *   (Blend) node and one `clip` node per blend child (`C<i>`, in threshold
  *   order), each wired into `OUT`. Every clip node is a child (the wires are
@@ -30,6 +31,7 @@
  */
 import { ID_RE } from './validate';
 import {
+  animatorFamily,
   canonicalAnimatorController,
   validateAnimatorController,
   type AnimatorBlendChild,
@@ -42,6 +44,8 @@ import {
 } from './animator';
 import type { ModelErrorV2 } from './errors';
 import { canonicalGraphData, type GraphData, type GraphEdge, type GraphNode, type GraphPoint, type GraphPortRef, type GraphValue } from './graph';
+
+export { animatorFamily } from './animator';
 
 export type AnimatorOwnerTarget = { controllerId: string; layer: number } | { controllerId: string; blendState: string };
 
@@ -173,6 +177,10 @@ function autoLayout(l: Layer): Map<string, GraphPoint> {
 
 const clipData = (c: AnimatorClipRef): Record<string, GraphValue> => ({ clip: c.clip, asset: c.assetId, ...(c.duration !== 1 ? { duration: c.duration } : {}) });
 
+/** The node type of a state, by what it plays. */
+const STATE_NODES: Readonly<Record<AnimatorMotion['kind'], string>> = { clip: 'state', blend1d: 'blend', empty: 'empty', sprite: 'sprite' };
+const STATE_NODE_TYPES: readonly string[] = Object.values(STATE_NODES);
+
 function stateNode(s: AnimatorState, position: GraphPoint, collapsed: boolean): GraphNode {
   const data: Record<string, GraphValue> = { name: s.name };
   if (s.speed !== 1) data['speed'] = s.speed;
@@ -180,7 +188,8 @@ function stateNode(s: AnimatorState, position: GraphPoint, collapsed: boolean): 
   if (s.speedParameter !== undefined) data['speedParameter'] = s.speedParameter;
   if (s.motion.kind === 'clip') Object.assign(data, clipData(s.motion.clip));
   if (s.motion.kind === 'blend1d') data['parameter'] = s.motion.parameter;
-  return { id: s.id, type: s.motion.kind === 'clip' ? 'state' : s.motion.kind === 'blend1d' ? 'blend' : 'empty', position, ...(collapsed ? { collapsed: true as const } : {}), data };
+  if (s.motion.kind === 'sprite') data['animation'] = s.motion.animation;
+  return { id: s.id, type: STATE_NODES[s.motion.kind], position, ...(collapsed ? { collapsed: true as const } : {}), data };
 }
 
 function layoutExtras(l: AnimatorLayout | undefined): Pick<GraphData, 'groups' | 'comments'> {
@@ -192,8 +201,9 @@ function layoutExtras(l: AnimatorLayout | undefined): Pick<GraphData, 'groups' |
 
 /**
  * A controller's graph for an owner target, with the graph kind id
- * (`animator` for the base layer, `animator-layer` for an override layer,
- * `animator-blend` for a blend tree), or null when the target is not there.
+ * (`animator` for the base layer, `animator-sprite` for that of a sprite's
+ * controller, `animator-layer` for an override layer, `animator-blend` for a
+ * blend tree), or null when the target is not there.
  */
 export function animatorGraphOf(c: AnimatorController, target: AnimatorOwnerTarget): { kindId: string; graph: GraphData } | null {
   if ('blendState' in target) {
@@ -230,7 +240,8 @@ export function animatorGraphOf(c: AnimatorController, target: AnimatorOwnerTarg
   ];
   const edges: GraphEdge[] = [wire(ENTRY_WIRE, ref(ENTRY, 'out'), ref(l.entry, 'in'))];
   for (const p of animatorTransitionPairs(l.transitions)) edges.push(wire(p.id, ref(p.from, 'out'), ref(p.to, 'in')));
-  return { kindId: target.layer === 0 ? 'animator' : 'animator-layer', graph: canonicalGraphData({ nodes, edges, ...layoutExtras(l.layout) }) };
+  const kindId = target.layer > 0 ? 'animator-layer' : animatorFamily(c) === 'sprite' ? 'animator-sprite' : 'animator';
+  return { kindId, graph: canonicalGraphData({ nodes, edges, ...layoutExtras(l.layout) }) };
 }
 
 // ---- write -------------------------------------------------------------------------------
@@ -250,6 +261,9 @@ function firstClip(c: AnimatorController): AnimatorClipRef | null {
   }
   return null;
 }
+
+/** The animation a sprite's state plays ('': it plays none); a new state starts with the first one's until another is picked. */
+const animationOf = (s: AnimatorState | undefined): string => (s?.motion.kind === 'sprite' ? s.motion.animation : '');
 
 /** A clip from node fields: the picked clip, else `fallback`. */
 function clipFrom(d: Record<string, GraphValue>, fallback: AnimatorClipRef | null): AnimatorClipRef | null {
@@ -295,13 +309,14 @@ function writeLayer(c: AnimatorController, layer: number, graph: GraphData): Ani
   const entryNode = graph.nodes.find((n) => n.type === 'entry');
   const anyNode = graph.nodes.find((n) => n.type === 'any');
   if (entryNode === undefined || anyNode === undefined) return { ok: false, message: 'a layer graph keeps its Entry and Any State nodes' };
-  const stateNodes = graph.nodes.filter((n) => n.type === 'state' || n.type === 'blend' || n.type === 'empty');
+  const stateNodes = graph.nodes.filter((n) => STATE_NODE_TYPES.includes(n.type));
   if (stateNodes.length === 0) return { ok: false, message: 'a layer keeps at least one state' };
   const bad = stateNodes.find((n) => !ID_RE.test(n.id));
   if (bad !== undefined) return { ok: false, message: `a state id is lower-case letters, digits, _ and - (starting with a letter or digit): "${bad.id}"` };
   const reroute = graph.edges.find((e) => (e.reroutes ?? []).length > 0);
   if (reroute !== undefined) return { ok: false, message: 'animator transition wires have no reroute points' };
 
+  const sprite = animatorFamily(c) === 'sprite';
   const first = firstClip(c);
   const numeric = c.parameters.find((p) => p.type === 'float' || p.type === 'int');
   const old = new Map(l.states.map((s) => [s.id, s]));
@@ -324,8 +339,12 @@ function writeLayer(c: AnimatorController, layer: number, graph: GraphData): Ani
         if (first === null) return { ok: false, message: 'a blend tree needs a clip; give a state a clip first' };
         motion = { kind: 'blend1d', parameter, children: [{ threshold: 0, clip: first }, { threshold: 1, clip: first }] };
       }
+    } else if (n.type === 'sprite') {
+      const animation = str(d['animation']) || animationOf(prev) || animationOf(l.states[0]);
+      if (animation === '') return { ok: false, message: `state "${n.id}" needs an animation (set its Animation field)` };
+      motion = { kind: 'sprite', animation };
     } else motion = { kind: 'empty' };
-    const name = str(d['name']) || prev?.name || (motion.kind === 'clip' ? motion.clip.clip : motion.kind === 'blend1d' ? 'Blend tree' : 'Empty');
+    const name = str(d['name']) || prev?.name || (motion.kind === 'clip' ? motion.clip.clip : motion.kind === 'sprite' ? motion.animation : motion.kind === 'blend1d' ? 'Blend tree' : 'Empty');
     const speedParameter = str(d['speedParameter']);
     states.push({ id: n.id, name, motion, speed: numOr(d['speed'], 1), ...(speedParameter !== '' ? { speedParameter } : {}), loop: d['loop'] !== false, position: [n.position[0], n.position[1]] });
   }
@@ -341,8 +360,8 @@ function writeLayer(c: AnimatorController, layer: number, graph: GraphData): Ani
     if (had.has(key)) continue;
     had.add(key);
     // A new wire: play the source to its end (exit time 1), then a short 0.1 s crossfade — a
-    // neutral start the Inspector refines with conditions.
-    transitions.push({ from: fromId(e.from.node), to: e.to.node, conditions: [], duration: 0.1, exitTime: 1 });
+    // neutral start the Inspector refines with conditions. Pictures are not mixed: a sprite's cuts.
+    transitions.push({ from: fromId(e.from.node), to: e.to.node, conditions: [], duration: sprite ? 0 : 0.1, exitTime: 1 });
   }
 
   const entryWire = graph.edges.find((e) => e.from.node === entryNode.id);

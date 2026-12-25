@@ -1,16 +1,19 @@
 /**
- * The preview pane's animator controls — the controller runs on its model in
- * the pane (the runtime's own state machine posing it each frame), with the
- * playback speed and the parameters as sliders, checkboxes and trigger
- * buttons (nothing saved). An edited controller restarts the preview with the
- * values kept; the editor-only layout does not restart it. The readout
- * element carries the current states and clip time (tests read them).
+ * The preview pane's animator controls — the controller runs in the pane on
+ * its model or on a sprite of its sheet (the runtime's own state machine
+ * plays it each frame), with the playback speed and the parameters as
+ * sliders, checkboxes and trigger buttons (nothing saved). An edited
+ * controller or sheet restarts the preview with the values kept; the
+ * editor-only layout does not restart it. The readout element carries the
+ * current states and clip time (tests read them).
  *
  * Browser-only (React).
  */
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
-import type { AnimatorParameter } from '@thirdlight/project-model';
+import type { AnimatorController, AnimatorParameter, SpriteSheet } from '@thirdlight/project-model';
+import type * as THREE from 'three';
 
+import { startFigure, type SpritePreviewSource } from '../../viewport/preview-sprite';
 import { ModelSubject } from '../../viewport/preview-subjects';
 import type { AnimatorPreview as RunningPreview } from '../animator/parts';
 import { useSubject, type PreviewControlsProps } from './use-subject';
@@ -19,10 +22,34 @@ import type { PreviewRenderer } from '../../viewport/preview-renderer';
 /** How often the readout follows the running controller (ms). */
 const READOUT_INTERVAL_MS = 100;
 
+/** A sprite's controller running on a figure of its sheet. */
+function startSprite(controller: AnimatorController, sheet: SpriteSheet | null, parent: THREE.Object3D, source: SpritePreviewSource): RunningPreview | string {
+  if (sheet === null) return 'pick the sprite sheet whose animations its states play';
+  const { machine, time, ...figure } = startFigure(controller, sheet, parent, source);
+  let elapsed = 0;
+  return {
+    ...figure,
+    step: (dt) => {
+      elapsed += dt;
+      figure.step(dt);
+    },
+    set: (name, value) => void machine.set(name, value),
+    trigger: (name) => void machine.trigger(name),
+    state: () => machine.stateName(),
+    layerStates: () => [machine.stateName()],
+    setSpeed: (speed) => void machine.setSpeed(speed),
+    clipTime: time,
+    elapsed: () => elapsed,
+  };
+}
+
 export function AnimatorPreview({ renderer, request, deps }: PreviewControlsProps<'animator'>): JSX.Element {
-  const controller = request.controller;
+  const { controller, sheet } = request;
   // The game's view of the controller (the editor-only layout does not restart the preview).
   const contentKey = useMemo(() => JSON.stringify(controller, (k, v: unknown) => (k === 'layout' || k === 'position' ? undefined : v)), [controller]);
+  // An edited sheet is another record.
+  const worn = useRef({ sheet, runs: 0 });
+  if (worn.current.sheet !== sheet) worn.current = { sheet, runs: worn.current.runs + 1 };
   const [values, setValues] = useState<Record<string, number | boolean>>({});
   // The preview's playback speed (kept across restarts, like the parameter values).
   const [speed, setSpeed] = useState(1);
@@ -39,10 +66,10 @@ export function AnimatorPreview({ renderer, request, deps }: PreviewControlsProp
   return (
     <div className="tl-animator-preview" aria-label="animator preview panel">
       {controller.states.length === 0 ? (
-        <p className="tl-hint">Add a state with a clip to preview the controller.</p>
+        <p className="tl-hint">Add a state with {sheet === undefined ? 'a clip' : 'an animation'} to preview the controller.</p>
       ) : (
-        // A new content key is a new run (the values and speed carry over).
-        <Run key={contentKey} renderer={renderer} request={request} deps={deps} live={live} valuesRef={valuesRef} speedRef={speedRef} />
+        // A new content key or sheet is a new run (the values and speed carry over).
+        <Run key={`${worn.current.runs}|${contentKey}`} renderer={renderer} request={request} deps={deps} live={live} valuesRef={valuesRef} speedRef={speedRef} />
       )}
       <div className="tl-animator__row">
         <span className="tl-animator__param" title="Playback speed of every clip and crossfade (scripts: ctx.animator(id).setSpeed).">
@@ -98,7 +125,10 @@ function Run(p: PreviewControlsProps<'animator'> & { renderer: PreviewRenderer; 
     () =>
       new ModelSubject(
         `animator:${p.request.controller.controllerId}`,
-        async (parent) => latest.current.deps.startAnimator(latest.current.request.controller, parent),
+        async (parent) => {
+          const { deps, request } = latest.current;
+          return request.sheet === undefined ? deps.startAnimator(request.controller, parent) : startSprite(request.controller, request.sheet, parent, deps);
+        },
         (r) => {
           if (typeof r === 'string') {
             setError(r);

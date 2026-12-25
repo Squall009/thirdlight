@@ -44,6 +44,7 @@ import { AdapterModels } from './adapter-models';
 import type { AdapterParts, AdapterState } from './adapter-parts';
 import { AdapterRenderer, type CanvasLike } from './adapter-renderer';
 import { AdapterScenes } from './adapter-scenes';
+import { AdapterSprites } from './adapter-sprites';
 import { createAdapterSurface } from './adapter-surface';
 import { createAutoBatcher, markBatchable, unitBoxGeometry } from './batching';
 import type { PoolDeviceLimits } from './occlusion-instances-rule';
@@ -66,7 +67,7 @@ import { OCCLUSION_ORACLE_KEY, runOcclusionOracle, type OracleOptions } from './
 import { TEXTURE_UNIT_PROBLEM_KEY } from './texture-unit-guard';
 import { PrecompileGate } from './precompile-gate';
 import { rebuildPrograms } from './quality-programs';
-import { skinnedBatchWarm, warmSetShadowsFromUrl, warmShownModels } from './program-warmer';
+import { kindBatchWarm, warmSetShadowsFromUrl, warmShownModels } from './program-warmer';
 import { colourWriteMissed } from './surface-cache-read';
 import { NextPicture } from './next-picture';
 import { listenBuildReleased, pinBuilds } from './node-builds';
@@ -83,7 +84,7 @@ import { RenderGraph } from './render-graph';
 import { pageSearch, type AnyRenderer } from './renderer-factory';
 import { PROBES_URL_PARAM } from './probe-lighting';
 import { createScenePreparations } from './scene-preparation';
-import { attachSceneShadows, StaticShadowRevision } from './shadow-casters';
+import { attachSceneShadows, isStaticCaster, StaticShadowRevision } from './shadow-casters';
 import { markStatic, staticScopeOf } from './static-merge';
 import { textureHolds } from './texture-holds';
 import { ViewCuller } from './view-cull';
@@ -153,8 +154,9 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
    * scene that holds what it shows; one that shows nothing has no Object3D.
    */
   const graph = new RenderGraph(scene, (entityId) => {
-    const c = entityDocs.get(entityId)?.components as { animator?: unknown; modelAnimation?: unknown } | undefined;
-    return c?.animator !== undefined || c?.modelAnimation !== undefined;
+    const c = entityDocs.get(entityId)?.components as { animator?: unknown; modelAnimation?: unknown; sprite?: unknown } | undefined;
+    // An animator that plays a sprite's pictures poses nothing.
+    return (c?.animator !== undefined && c.sprite === undefined) || c?.modelAnimation !== undefined;
   });
   if (opts.lod !== undefined) graph.lodTuning.set(opts.lod);
   // Tools reading the scene (the perf harness) find the frame's LOD switches with it.
@@ -211,10 +213,10 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   /** What batches, instance-set chunks and merged cells draw is culled inside against the frame's camera. */
   const viewCull = new ViewCuller();
   /** Repeated objects drawn instanced (absent when the option turns it off). */
-  /** A skinned batch's program is its own (the pool's skinning): built ahead of its first draw, once a program key. */
-  const skinnedWarm = skinnedBatchWarm(new Set<string>());
-  const skinnedMade = (mesh: THREE.Mesh): void => level.warmer.add(skinnedWarm(mesh));
-  const batcher = opts.batching === false ? null : createAutoBatcher(scene, { merging: opts.merging ?? 'load', viewCull, park: (o, on) => graph.park(o, on), drawOwner: (m) => drawOwner(m, (o) => surface.entityOf?.(o) ?? null), skinnedMade, ...(staticChanged !== null ? { staticChanged } : {}) });
+  /** A skinned batch's program is its own (the pool's skinning), and so is a batch of sprites': built ahead of its first draw, once a program key. */
+  const warmed = (warm: ReturnType<typeof kindBatchWarm>) => (mesh: THREE.Mesh): void => level.warmer.add(warm(mesh));
+  const [skinnedMade, spritesMade] = [warmed(kindBatchWarm('skinned-batch', new Set())), warmed(kindBatchWarm('sprites', new Set()))];
+  const batcher = opts.batching === false ? null : createAutoBatcher(scene, { merging: opts.merging ?? 'load', viewCull, park: (o, on) => graph.park(o, on), drawOwner: (m) => drawOwner(m, (o) => surface.entityOf?.(o) ?? null), skinnedMade, spritesMade, ...(staticChanged !== null ? { staticChanged } : {}) });
   /** The bone palettes characters' parts are drawn instanced from (the device's limits read when the first character comes). */
   const skinPalettes = batcher === null || opts.skinBatching === false ? null : new SkinPalettes(() => (renderer.current() as { backend?: { device?: { limits?: PoolDeviceLimits } | null } } | null)?.backend?.device?.limits);
   // A scene dump (the perf harness's plain page) reads the parked drawables with the scene.
@@ -249,8 +251,13 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   // What is drawn for the first time waits for its program, out of the picture (or its members drawn for it).
   attachFirstDraws(scene, new FirstDraws(buildAwaited('first-draw'), undefined, turns, colourWriteMissed));
   effects.registerGpuHide(level.interactors);
+  const sprites = opts.sprites === undefined ? null : new AdapterSprites({
+    option: opts.sprites, resources, nodeFor: (id) => graph.nodeFor(id), regroup: (o) => batcher?.touch(o), whole: (t) => opts.textureStreamer?.pin(t), changed: () => opts.onChange?.(), now: () => performance.now(),
+    // The lamps hear of what never moves with the sun's kept map, and of the rest with what moves.
+    shadowChanged: (mesh, { center: c, radius }) => (staticChanged !== null && isStaticCaster(mesh) ? staticChanged(mesh) : level.movers.noteMoved([c.x, c.y, c.z, radius])),
+  });
   const entities = new AdapterEntities(entityDocs, {
-    graph, lights, splines: level.splines, cover: level.scatter.drawn ? level.scatter.cover : null, clipped: level.clipped, voxelDecals: level.voxelDecals, effects, materials,
+    graph, lights, splines: level.splines, cover: level.scatter.drawn ? level.scatter.cover : null, clipped: level.clipped, voxelDecals: level.voxelDecals, effects, sprites, materials,
     lightmaps: () => state.lightmaps, realization: () => models.realization, unitBox, vertexPaint: opts.vertexPaint !== false,
   });
   // A stamped model coming, going or near its end is drawn by its fade copies (beside the scene's listed drawables).
@@ -289,6 +296,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   // The renderer, made on the first frame (WebGPURenderer initialises asynchronously; set up once ready).
   const renderer: AdapterRenderer = new AdapterRenderer(canvas as CanvasLike | null, opts, {
     pixelRatioCap: () => qualityControl.pixelRatioCap(),
+    sharpPixels: () => renderControl.sharpPixels(),
     dropRendererState: () => {
       unlistenBuildReleased?.();
       unlistenBuildReleased = null;
@@ -390,11 +398,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       renderControl, lodTuning: graph.lodTuning,
       setLightLimits: (limits) => lights.setLimits(limits),
       programsChanged: () => void rebuildPrograms(scene, precompile, level.warmer),
-      setPixelRatioCap: (cap) => {
-        renderer.setPixelRatioCap(cap);
-        // The post stack follows the new drawing-buffer size.
-        environment.resized();
-      },
+      setPixelRatioCap: (cap) => renderer.setPixelRatioCap(cap),
       environment: () => environment.renderer,
       setShadowAtlas: (side: number) => clusters.setShadowAtlas(side),
       ...(opts.textureStreamer !== undefined ? { setTextureBudget: (bytes: number) => opts.textureStreamer!.setBudget(bytes) } : {}),
@@ -468,12 +472,12 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   tiledSet.of = (id) => models.realization?.isTiledSet?.(id) === true;
   scenes.followProbes();
   // Pipelines precompiled ahead of a present (precompile-gate.ts).
-  const precompile = new PrecompileGate(() => state.disposed, () => renderer.backend === 'webgpu');
+  const precompile = new PrecompileGate(() => state.disposed, () => renderer.backend === 'webgpu', () => opts.onChange?.());
   // The clustered lights' object for the lights realized so far (its shading change asks for the precompile).
   clustersNow = clusters;
   clusters.syncLight();
   const parts: AdapterParts = {
-    opts, scene, state, graph, materials, effects, entities, scenes, models, renderer, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, skinPalettes, viewCull, isolation, occlusion, precompile, turns, qualityControl, renderControl, gpuTiming, gpuLoad,
+    opts, scene, state, graph, materials, effects, entities, sprites, scenes, models, renderer, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, skinPalettes, viewCull, isolation, occlusion, precompile, turns, qualityControl, renderControl, gpuTiming, gpuLoad,
     afterReady: new ProgramsAfterReady(),
     clockStart, selectLights, regroupEntity,
     environmentFrame: {

@@ -70,6 +70,7 @@ import { slotArrayRoute, slotBaseRoute, voxelMapRoute } from './texture-slot-rou
 import { modelBricksRoute, type ModelBrickImports } from './model-bricks';
 import { losslessOriginal, textureVersionsOf } from './texture-originals';
 import type { AssetFileCheck } from './asset-files';
+import { texturePictureRoute } from './texture-picture';
 import { THUMBNAIL_BYTES_MAX, type ThumbnailCache } from './thumbnails';
 import { zipEntries, zipRead, type ZipEntry } from './zip-read';
 import { DIGEST_RE } from '@thirdlight/project-model/content-helpers';
@@ -294,6 +295,12 @@ export class ContentRoutes {
     if (n === 10 && parts[5] === 'assets' && parts[7] === 'versions' && parts[9] === 'bytes') {
       if (method !== 'GET') return this.methodNotAllowed(res, 'GET');
       this.assetBytes(req, res, projectId, parts[6] ?? '', parts[8] ?? '');
+      return true;
+    }
+    // GET /api/v1/projects/:projectId/content/assets/:assetId/versions/:version/picture (a texture as an image a browser decodes)
+    if (n === 10 && parts[5] === 'assets' && parts[7] === 'versions' && parts[9] === 'picture') {
+      if (method !== 'GET') return this.methodNotAllowed(res, 'GET');
+      await texturePictureRoute({ service: this.deps.service, textureEncoder: this.deps.textureEncoder, requireAuth: this.deps.requireAuth, sendError: this.deps.sendError, toSession: commandErrorToSession }, req, res, projectId, parts[6] ?? '', parts[8] ?? '');
       return true;
     }
     // GET /api/v1/projects/:projectId/content/assets/:assetId/versions/:version/bricks (a model's distance-field file)

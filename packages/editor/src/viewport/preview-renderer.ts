@@ -273,7 +273,6 @@ export class PreviewRenderer implements PreviewStage {
     this.environmentRenderer?.dispose();
     this.environmentGeneration = this.handle.generation();
     const env = createEnvironmentRenderer(r, this.scene, { loadTexture: this.options.loadTexture });
-    env.resize(Math.max(1, this.canvas.clientWidth), Math.max(1, this.canvas.clientHeight));
     env.setKeyLightDirection([-3, -5, -4]);
     env.set(this.environmentValue);
     this.environmentRenderer = env;
@@ -291,7 +290,6 @@ export class PreviewRenderer implements PreviewStage {
     const size = r.getSize(new THREE.Vector2());
     if (size.x === w && size.y === h) return;
     r.setSize(w, h, false);
-    this.environmentRenderer?.resize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }

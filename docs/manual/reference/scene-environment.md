@@ -99,6 +99,7 @@ Tone mapping, exposure and screen effects.
 | `post.dof` | object |  |  | **Depth of field.** Blur away from the focus distance. |
 | `post.dof.enabled` | bool | `true` |  | **On.** Turns depth of field on. (required) |
 | `post.dof.focus` | number | `10` | 0.1 – 1000, step 0.1, m | **Focus.** Sharp at this distance. |
+| `post.dof.followTarget` | bool | `false` |  | **Focus on the camera's target.** Sharp at what the live camera follows or looks at, wherever that goes; at the focus distance where it has no target. |
 | `post.dof.aperture` | number | `0.002` | 0 – 0.1, step 0.0005 | **Aperture.** Blur amount. |
 | `post.dof.maxBlur` | number | `0.01` | 0 – 0.05, step 0.001 | **Max blur.** Blur limit. |
 

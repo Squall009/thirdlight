@@ -1,7 +1,7 @@
 /**
  * The Animator's wiring: saving and deleting controllers, a controller's
  * live preview, a model's clips, skeleton and node names, "clips for" a
- * rig and the bones a rig is missing.
+ * rig and the bones a rig is missing, and the sheet of a sprite's controller.
  */
 import * as THREE from 'three';
 import { useCallback, useRef, useState } from 'react';
@@ -26,7 +26,8 @@ export function useAnimatorTools(deps: AnimatorToolsDeps) {
   const { clientRef, modelFilesRef, reportFailure, animators, openDocument, sendGraphEdit } = deps;
   const [animatorError, setAnimatorError] = useState<string | null>(null);
   // The Animator's live preview — the controller's model realized under the
-  // preview pane's stage, posed every pane frame by the runtime's state machine.
+  // preview pane's stage, posed every pane frame by the runtime's state machine
+  // (a sprite's controller needs no file: its pane starts it itself).
   const previewAnimator = useCallback(async (controller: AnimatorController, parent: THREE.Object3D): Promise<AnimatorPreview | string> => {
     const c = clientRef.current;
     const m = modelFilesRef.current;
@@ -160,6 +161,18 @@ export function useAnimatorTools(deps: AnimatorToolsDeps) {
     }
     return [...wanted].filter((n) => n !== '' && !have.has(n)).sort();
   }, [modelFilesRef]);
+  // The sheet a sprite controller's editors take the names of its animations from: the one picked in its
+  // tab, else that of an object in the open scenes that plays it (a controller names no sheet).
+  const [pickedSheets, setPickedSheets] = useState<Readonly<Record<string, string>>>({});
+  const animatorSheet = (controllerId: string): string | null => {
+    if (pickedSheets[controllerId] !== undefined) return pickedSheets[controllerId];
+    for (const e of clientRef.current?.projection.listEntities() ?? []) {
+      const { animator, sprite } = e.components as { animator?: { controller?: unknown }; sprite?: { sheet?: unknown } };
+      if (animator?.controller === controllerId && typeof sprite?.sheet === 'string') return sprite.sheet;
+    }
+    return null;
+  };
+  const pickAnimatorSheet = (controllerId: string, sheetId: string): void => setPickedSheets((s) => ({ ...s, [controllerId]: sheetId }));
   const animatorProps: AnimatorControllersProps = {
     controllers: animators,
     clipsOf,
@@ -171,7 +184,7 @@ export function useAnimatorTools(deps: AnimatorToolsDeps) {
   };
   const animatorGraphEdit = (ownerId: string, ops: GraphOp[]): Promise<string | null> => sendGraphEdit({ kind: 'animator', id: ownerId }, ops);
 
-  return { animatorError, previewAnimator, saveAnimator, deleteAnimator, clipsOf, modelNodesOf, modelSkinnedOf, skeletonOf, setAssetClipsFor, missingBones, animatorProps, animatorGraphEdit };
+  return { animatorError, previewAnimator, saveAnimator, deleteAnimator, clipsOf, modelNodesOf, modelSkinnedOf, skeletonOf, setAssetClipsFor, missingBones, animatorProps, animatorGraphEdit, animatorSheet, pickAnimatorSheet };
 }
 
 export type AnimatorTools = ReturnType<typeof useAnimatorTools>;

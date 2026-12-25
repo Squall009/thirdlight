@@ -282,6 +282,64 @@ describe('camera brain', () => {
     near(b.view().position, [6, 1, 3]);
   });
 
+  it('says how far along the view its target is: the point it follows, not the way to it', () => {
+    const at: Record<string, number[]> = { hero: [0, 0, 0], 'vc-t': [0, 0, 0], 'vc-f': [3, 4, 0], 'vc-n': [0, 0, 9] };
+    const track = new CameraBrain(HZ, LENS);
+    // It looks down -Z and holds still while the target walks about in its dead zone.
+    track.add([cam('vc-t', { rig: 'track', target: 'hero', targetOffset: [0, 1, 0], trackOffset: [0, 0, 8], deadZone: [20, 20, 20] })]);
+    run(track, 1, world(at));
+    expect(track.view().focus).toEqual({ distance: 8, share: 1 });
+    at['hero'] = [6, 1, -2.5];
+    run(track, 1, world(at));
+    expect(track.view().focus).toEqual({ distance: 10.5, share: 1 });
+    // Behind the camera, or not loaded: the view is of nothing.
+    at['hero'] = [0, 0, 9];
+    run(track, 1, world(at));
+    expect(track.view().focus).toBeUndefined();
+    delete at['hero'];
+    run(track, 1, world(at));
+    expect(track.view().focus).toBeUndefined();
+
+    at['hero'] = [0, 0, 0];
+    const look = new CameraBrain(HZ, LENS);
+    look.add([cam('vc-f', { rig: 'fixed', target: 'hero' })]);
+    run(look, 1, world(at));
+    expect(look.view().focus!.distance).toBeCloseTo(5, 9);
+    const still = new CameraBrain(HZ, LENS);
+    still.add([cam('vc-n', { rig: 'fixed' })]);
+    run(still, 1, world(at));
+    expect(still.view().focus).toBeUndefined();
+  });
+
+  it('the focus blends with the view, each camera by its own share, and an interrupted blend goes on from it', () => {
+    const w = world({ hero: [0, 0, 0], 'vc-a': [0, 0, 4], 'vc-b': [0, 0, 12], 'vc-c': [0, 0, 1] });
+    const b = new CameraBrain(HZ, LENS);
+    const linear = { rig: 'fixed', blend: 'linear', blendTime: 1 } as const;
+    b.add([cam('vc-a', { ...linear, target: 'hero', priority: 1 }), cam('vc-b', { ...linear, target: 'hero', enabled: false, priority: 2 }), cam('vc-c', { ...linear, enabled: false, priority: 3 })]);
+    const focus = (): number[] => [b.view().focus?.distance ?? -1, b.view().focus?.share ?? 0];
+    run(b, 1, w);
+    near(focus(), [4, 1]);
+    b.activate('vc-b');
+    run(b, 30, w);
+    near(focus(), [6, 1]);
+    // To a camera without a target: the distance stays what it was, and has less and less to say.
+    b.activate('vc-c');
+    run(b, 30, w);
+    near(focus(), [6, 0.75]);
+    run(b, 60, w);
+    near(focus(), [6, 0.25]);
+    run(b, 30, w);
+    near(focus(), [-1, 0]);
+    // Back from it: only the camera with a target says how far.
+    b.deactivate('vc-c', { blend: 'linear', time: 1 });
+    run(b, 60, w);
+    near(focus(), [12, 0.5]);
+    run(b, 60, w);
+    near(focus(), [12, 1]);
+    b.reset();
+    expect(b.view().focus).toBeUndefined();
+  });
+
   it('shake is seeded: two brains shake alike, it fades out, and it never moves the unshaken blend', () => {
     const make = () => {
       const b = new CameraBrain(HZ, LENS);

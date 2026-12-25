@@ -97,6 +97,9 @@ export const ASSET_DRAG_TYPE = 'application/x-thirdlight-asset';
 /** The DataTransfer type a prefab tile drags (its prefab id): dropped in the Scene view it places a linked copy. */
 export const PREFAB_DRAG_TYPE = 'application/x-thirdlight-prefab';
 
+/** The DataTransfer type a sprite sheet's tile drags (its id): dropped in the Scene view it places a sprite of it. */
+export const SPRITE_SHEET_DRAG_TYPE = 'application/x-thirdlight-sprite-sheet';
+
 /** What an asset tile drags: a whole model file or one piece of it. */
 export interface AssetDragPayload {
   assetId: string;

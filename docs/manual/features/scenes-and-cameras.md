@@ -394,6 +394,16 @@ scenery), **Letterbox** (black bars over the top and bottom, each that share
 of the view height, blended with the camera) and a constant **Shake**
 (amplitude, frequency, rotation).
 
+**Pixel art.** **Pixels per metre** (any rig; the
+[sprite sheet](sprites.md)'s own number) moves the picture in whole pixels of
+that size at the target's distance. Without it the columns of a pixel picture
+change their width one after the other while the view slides slowly. What the
+camera moves together with its target is not stepped: the figure it follows
+stands still in the picture, and the world goes past smoothly. The steps show in
+a pan of the camera's own and in the ease that catches up with somebody who has
+stopped. Only what is drawn is stepped, by at most half a pixel of the art:
+replays, scripts and `worldToScreen` have the camera as it moves.
+
 **Depth precision.** Project settings → Quality → Rendering → **Depth precision**
 (`depth_buffer`): Standard (the default), Logarithmic or Reversed Z. The last
 two keep close objects sharp while scenery kilometres away still sorts
@@ -437,9 +447,12 @@ and camera path points are Scene handles (one undo step per drag).
 
 **Observing.** `tl_game_observe` (and `window.__thirdlightObserve()` in an
 export) reports `camera: { live, blend: {from, progress, style} | null,
-position, rotation, fovY, near, far, letterbox, shake, occlusion?,
-seeThroughLoaded?, seeThrough?, exposure?, autoExposureLoaded? }` while the
-game has virtual cameras (`occlusion`: the mode of the camera on screen;
+position, rotation, fovY, near, far, letterbox, shake, target?, focus?,
+occlusion?, seeThroughLoaded?, seeThrough?, exposure?, autoExposureLoaded? }`
+while the game has virtual cameras (`target`: what the live camera follows or
+looks at; `focus`: how far along the view that is, `{distance, share}`, with a
+`share` below 1 while the view blends to or from a camera without one;
+`occlusion`: the mode of the camera on screen;
 `seeThroughLoaded` while a loaded camera chooses see-through; `seeThrough`
 once a script set it; `exposure`: the auto-exposure on screen, blended —
 `{auto, min, max, brighten, darken, center, compensation}`;

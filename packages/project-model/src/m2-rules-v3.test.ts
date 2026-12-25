@@ -303,10 +303,11 @@ describe('gameplay settings resolution', () => {
       'frame_rate_cap',
       'lod_bias',
       'lod_hysteresis',
-      // Ambient occlusion (0 off, 1 SSAO, 2 GTAO), render scale (0.5–1), dynamic resolution (0 off, 1 on).
+      // Ambient occlusion (0 off, 1 SSAO, 2 GTAO), render scale (0.5–1), dynamic resolution and sharp pixels (0 off, 1 on).
       'ambient_occlusion',
       'render_scale',
       'dynamic_resolution',
+      'sharp_pixels',
       // Occlusion culling (0 off, 1 auto, 2 on; absent: auto).
       'occlusion_culling',
       // The memory streamed world cells may take (MiB; absent: 768).

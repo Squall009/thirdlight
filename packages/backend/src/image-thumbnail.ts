@@ -34,6 +34,7 @@ export async function makeImageThumbnail(bytes: Uint8Array, edge = ASSET_THUMBNA
     return null;
   }
   const scale = Math.min(1, edge / Math.max(img.width, img.height));
+  if (scale === 1) return encodeRgbaPng(img.data, img.width, img.height);
   const w = Math.max(1, Math.round(img.width * scale));
   const h = Math.max(1, Math.round(img.height * scale));
   const out = new Uint8Array(w * h * 4);

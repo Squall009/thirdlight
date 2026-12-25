@@ -5,7 +5,7 @@ import { FramePacer } from '@thirdlight/runtime';
 
 import type { EnvironmentRenderer } from './environment';
 import type { GpuTiming } from './gpu-timing';
-import { createRenderControl, type RenderControl, type RenderControlOptions } from './render-control';
+import { createRenderControl, renderSettingsFromUrl, type RenderControl, type RenderControlOptions, type RenderSettingsLike } from './render-control';
 
 /** The environment renderer as the render control sees it: whether the look has post effects, and what it was told. */
 function stage(post = true): { env: EnvironmentRenderer; look: { post: boolean }; told: { scale?: number; dynamic?: boolean }[] } {
@@ -144,6 +144,57 @@ describe('the rate and the resolution a page settles at', () => {
     expect(r.rates.length).toBeLessThan(12);
     expect(r.fps).toBeLessThan(30.5);
     expect(r.uneven).toBeLessThan(10);
+  });
+});
+
+describe('sharp pixels', () => {
+  /** What is drawn at the engine's medium level, which draws at a scale of its own with dynamic resolution. */
+  const drawn = (o: RenderControlOptions, player: RenderSettingsLike = {}): RenderControl => {
+    const control = atLevel('medium', o);
+    control.set(player);
+    return control;
+  };
+  const SHARP = { sharpPixels: true, renderScale: 1, dynamicResolution: false, scale: 1 };
+
+  it('are off unless they are set, and then draw every pixel, whatever scale the project, the level or the player sets', () => {
+    expect(drawn({}).diagnostics()).toMatchObject({ sharpPixels: false, renderScale: UPSCALED_RENDER_SCALE, dynamicResolution: true });
+    expect(drawn({ sharpPixels: true }).diagnostics()).toMatchObject(SHARP);
+    const all = drawn({ sharpPixels: true, renderScale: 0.6, dynamicResolution: true }, { renderScale: 0.5, dynamicResolution: true });
+    all.setLevel({ renderScale: 0.7, dynamicResolution: true });
+    expect(all.diagnostics()).toMatchObject(SHARP);
+    expect(all.needsEnvironment()).toBe(false);
+  });
+
+  it('are the player\'s to turn on or off, with the scale that was set coming back', () => {
+    const { env, told } = stage();
+    const control = drawn({ sharpPixels: true, renderScale: 0.6 });
+    control.apply(env);
+    expect(told.at(-1)).toMatchObject({ sharp: true, scale: 1, most: 1, dynamic: false });
+    control.set({ sharpPixels: false });
+    control.apply(env);
+    expect(told.at(-1)).toMatchObject({ sharp: false, scale: 0.6, dynamic: true });
+    control.set({ sharpPixels: true });
+    expect(control.sharpPixels()).toBe(true);
+  });
+
+  it('give way to the page\'s flags: turned off, or a picture upscaled from a scale of its own', () => {
+    expect(drawn({ sharpPixels: true, pinned: { sharpPixels: false } }).diagnostics()).toMatchObject({ sharpPixels: false, renderScale: UPSCALED_RENDER_SCALE, dynamicResolution: true });
+    expect(drawn({ sharpPixels: true, pinned: { renderScale: 0.75 } }).diagnostics()).toMatchObject({ sharpPixels: false, renderScale: 0.75 });
+    expect(drawn({ pinned: { sharpPixels: true } }).diagnostics()).toMatchObject(SHARP);
+    expect(renderSettingsFromUrl('?sharpPixels=on')).toEqual({ sharpPixels: true });
+    expect(renderSettingsFromUrl('?sharpPixels=off&quality=low')).toEqual({ sharpPixels: false });
+    expect(renderSettingsFromUrl('?sharpPixels=maybe')).toEqual({});
+  });
+
+  it('keep the scale however long the GPU takes', () => {
+    const { env } = stage();
+    const control = drawn({ sharpPixels: true });
+    const gpu = { recent: () => 40, measuring: () => true } as unknown as GpuTiming;
+    for (let i = 0; i < 300; i += 1) {
+      control.apply(env);
+      control.frameDrawn(env, (i * 1000) / 60, 3, gpu);
+    }
+    expect(control.diagnostics()).toMatchObject(SHARP);
   });
 });
 

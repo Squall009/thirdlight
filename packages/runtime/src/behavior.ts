@@ -79,6 +79,7 @@ import type {
   BehaviorCamera,
   BehaviorEnvironment,
   BehaviorSockets,
+  BehaviorSpriteHandle,
   BehaviorDebug,
   BehaviorUi,
   BehaviorStats,
@@ -193,6 +194,8 @@ export interface BehaviorContext {
   readonly input: BehaviorInputView;
   /** An entity's animator (`ctx.animator(id)?.set('speed', 1)`), or null when it has none. */
   readonly animator?: (entityId: string) => BehaviorAnimatorHandle | null;
+  /** An entity's sprite (`ctx.sprite(id)?.play('walk')`), or null when it has none. */
+  readonly sprite?: (entityId: string) => BehaviorSpriteHandle | null;
   /**
    * Last step's clip events, the enter/exit events of the triggers this instance owns, and
    * the health, collect, patrol and contact events of the objects it owns (its own, those below it, and
@@ -1033,9 +1036,8 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
         if (src.scenes !== undefined) fields['scenes'] = { value: src.scenes, enumerable: true };
         // The step's input actions by name.
         fields['input'] = { get: () => inputFor(src.action, src), enumerable: true };
-        // Animators (`ctx.animator(id)?.set(...)`); last step's clip
-        // events and the owned triggers' enter/exit events.
-        if (src.animators !== undefined) fields['animator'] = { value: src.animators.of, enumerable: true };
+        // Animators and sprites (`ctx.animator(id)?.set(...)`); last step's events of both and the owned triggers' enter/exit events.
+        if (src.animators !== undefined) Object.assign(fields, { animator: { value: src.animators.of, enumerable: true }, sprite: { value: src.animators.sprite, enumerable: true } });
         if (src.animators !== undefined || src.triggerEvents !== undefined || src.primitiveEvents !== undefined) fields['events'] = { get: () => eventsFor(instance, src), enumerable: true };
         // Named step-counted timers of this instance.
         fields['timers'] = { value: instance.timers.api, enumerable: true };

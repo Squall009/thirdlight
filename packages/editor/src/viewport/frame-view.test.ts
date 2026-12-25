@@ -1,6 +1,8 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
 import { ENTRY_LEVEL_DEG, FRAME_PITCH_MAX_DEG, FRAME_PITCH_MIN_DEG, framePose, insideBox, unionBoxes, viewShowsBox, type FrameInsets } from './frame-view';
+import { ViewFraming } from './view-framing';
 
 type V3 = [number, number, number];
 const pitchOf = (position: readonly number[], target: readonly number[]): number => (Math.atan2(position[1]! - target[1]!, Math.hypot(position[0]! - target[0]!, position[2]! - target[2]!)) * 180) / Math.PI;
@@ -140,6 +142,36 @@ describe('the view an editor opens with', () => {
     expect(viewShowsBox(layer, [40, 30, 40], [16, 0, 16], 50, 16 / 9)).toBe(true);
     // Looking away from it.
     expect(viewShowsBox(layer, [40, 30, 40], [80, 0, 80], 50, 16 / 9)).toBe(false);
+  });
+});
+
+describe('the view a scene opens with', () => {
+  const places: Record<string, V3> = { tree: [-12, 0, -9], walker: [0, 0, 0], post: [4, 1, -3], sun: [0, 90, 0], start: [0, 0, 400] };
+  /** The view after the scene's objects were framed. */
+  function opened(objects: readonly { id: string; kind: string; components?: Record<string, unknown> }[]): { position: number[]; target: number[] } {
+    const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 1000);
+    camera.position.set(6, 5, 8);
+    const orbit = { target: new THREE.Vector3(), update: () => undefined };
+    const queries = { worldOf: (id: string) => new THREE.Matrix4().setPosition(...places[id]!), boundsOf: () => new THREE.Box3() };
+    new ViewFraming({ adapter: () => ({}), camera, orbit, queries, requestRender: () => undefined } as never).frameAll(objects.map((o) => ({ components: {}, ...o })) as never);
+    return { position: camera.position.toArray(), target: orbit.target.toArray() };
+  }
+
+  it('sees the sprites whole beside the models; lights and empty objects are no content', () => {
+    const sprite = { sheet: 'figures' };
+    const { position, target } = opened([
+      { id: 'tree', kind: 'entity', components: { sprite } },
+      { id: 'walker', kind: 'entity', components: { sprite } },
+      { id: 'post', kind: 'model' },
+      { id: 'sun', kind: 'light' },
+      { id: 'start', kind: 'entity' },
+    ]);
+    expect(target).toEqual([-4, 0.5, -4.5]);
+    expect(seesWhole({ min: [-12, 0, -9], max: [4, 1, 0] }, position, target, 50, 16 / 9)).toBe(true);
+  });
+
+  it('is left as it is where there is nothing to see', () => {
+    expect(opened([{ id: 'sun', kind: 'light' }, { id: 'start', kind: 'entity' }])).toEqual({ position: [6, 5, 8], target: [0, 0, 0] });
   });
 });
 

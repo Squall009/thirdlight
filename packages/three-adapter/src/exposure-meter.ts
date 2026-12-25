@@ -98,7 +98,8 @@ export class ExposureMeter {
     const at = uv().add(vec2(((i + 0.5) / TAPS - 0.5) / (METER_WIDTH * BLOCK), ((j + 0.5) / TAPS - 0.5) / (METER_HEIGHT * BLOCK)));
     const front: N = this.source.sample(at);
     const back: N = mix(this.backColor, this.backTexture.sample(at).rgb, this.backFromTexture);
-    const rgb: N = front.rgb.add(back.mul(float(1).sub(front.a)).mul(this.backWeight));
+    // (An alpha above 1 is a sprite's mark, sprite-mark.ts.)
+    const rgb: N = front.rgb.add(back.mul(float(1).sub(front.a).max(0)).mul(this.backWeight));
     return log2(clamp(luminance(rgb), METER_MIN_LUMINANCE, MAX_LUMINANCE));
   });
   // The block of the fine grid under each texel (rows may come mirrored on one backend: a whole block either way).

@@ -72,11 +72,12 @@
  * again for it.
  *
  * Because the bits are per draw, a subject is drawn on its own while it is
- * one ({@link SUBJECT_DRAW_KEY}): a batch or a merged cell is one draw for
- * many objects and would fade the subject with its neighbours. Subjects are
- * few and usually move (static batching leaves them out in other engines
- * too), so this costs a draw or two, where telling instances or merged
- * vertices apart would cost every batch an attribute and its program.
+ * one ({@link SUBJECT_DRAW_KEY}; a sprite through a batch to itself): a batch
+ * or a merged cell is one draw for many objects and would fade the subject
+ * with its neighbours. Subjects are few and usually move (static batching
+ * leaves them out in other engines too), so this costs a draw or two, where
+ * telling instances or merged vertices apart would cost every batch an
+ * attribute and its program.
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
@@ -99,7 +100,7 @@ const { Fn, If, all, cameraWorldMatrix, float, int, max, min, mix, normalViewGeo
 
 /** `object.userData[SEE_THROUGH_KEY] === false`: the drawable never fades (absent: it takes part). */
 export const SEE_THROUGH_KEY = '__tlSeeThrough';
-/** `mesh.userData[SUBJECT_DRAW_KEY] === true`: its object is a see-through subject now, drawn out of batches and merged cells. */
+/** `mesh.userData[SUBJECT_DRAW_KEY] === true`: its object is a see-through subject now, which shares its draw with no other. */
 export const SUBJECT_DRAW_KEY = '__tlSeeThroughSubject';
 export { SEE_THROUGH_ROOM_DRAW_KEY, type SeeThroughRoom, type SeeThroughRooms } from './see-through-room-shell';
 
@@ -813,6 +814,8 @@ export interface SeeThroughDeps extends SeeThroughEntities {
   onProblem?(code: string, message: string): void;
   /** The meshes under `root` became or stopped being a subject's: group them again (the batcher's `touch`). */
   regroup?(root: THREE.Object3D): void;
+  /** What draws a mesh of a subject in its place (a sprite's batch, which is its alone; null: the mesh itself). */
+  drawOf?(mesh: THREE.Mesh): THREE.Object3D | null;
   /** The rooms the subjects stand in (a page's voxel worlds; absent: none). */
   rooms?(): SeeThroughRooms | null;
   /** Cut-away on or off whatever the camera says (absent: the camera's `cutAway`; the page's `?seethrough=cutaway`). */
@@ -1309,7 +1312,8 @@ export class SeeThroughView implements SeeThroughControl {
 
   private markSelf(root: THREE.Object3D, slot: number): void {
     const frame = this.frame;
-    root.traverse((o) => {
+    root.traverse((x) => {
+      const o = (x as THREE.Mesh).isMesh === true ? (this.d.drawOf?.(x as THREE.Mesh) ?? x) : x;
       const m = this.self.get(o);
       if (m !== undefined && m.frame === frame) m.bits |= 1 << slot;
       else if (m !== undefined) {

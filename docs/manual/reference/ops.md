@@ -101,6 +101,7 @@ interface MutationFailure {
 | [`deleteScene`](ops-detail-a-r.md#op-deleteScene) | SceneIndexArgs | `scenes` |
 | [`deleteScriptLibrary`](ops-detail-a-r.md#op-deleteScriptLibrary) | { libraryId: string } | `scriptLibraries` |
 | [`deleteSpeaker`](ops-detail-a-r.md#op-deleteSpeaker) | { speakerId: string } | `speakers` |
+| [`deleteSpriteSheet`](ops-detail-a-r.md#op-deleteSpriteSheet) | { sheetId: string } | `spriteSheets` |
 | [`deleteTimeline`](ops-detail-a-r.md#op-deleteTimeline) | { timelineId: string } | `timelines` |
 | [`deleteUiDocument`](ops-detail-a-r.md#op-deleteUiDocument) | { uiDocumentId: string } | `uiDocuments` |
 | [`deleteUiTheme`](ops-detail-a-r.md#op-deleteUiTheme) | { uiThemeId: string } | `uiThemes` |
@@ -109,6 +110,7 @@ interface MutationFailure {
 | [`deleteVoxelWorld`](ops-detail-a-r.md#op-deleteVoxelWorld) | { world: string } |  |
 | [`editBlocks`](ops-detail-a-r.md#op-editBlocks) | { entityId: string; edits: unknown[] } |  |
 | [`editLayer`](ops-detail-a-r.md#op-editLayer) | { world: string; command: { v: 1; world: string; layer: number; op: 'raise' \| 'lower' \| 'smooth' \| 'flatten' \| 'paint' \| |  |
+| [`editSpriteSheet`](ops-detail-a-r.md#op-editSpriteSheet) | EditSpriteSheetArgs | `spriteSheets` |
 | [`editTerrain`](ops-detail-a-r.md#op-editTerrain) | { entityId: string } |  |
 | [`editVoxels`](ops-detail-a-r.md#op-editVoxels) | { world: string; command: VoxelEditCommand } |  |
 | [`graphEdit`](ops-detail-a-r.md#op-graphEdit) | { owner: { kind: string; id: string }; ops: GraphOp[] } | `effects`, `dialogues`, `graphs` |
@@ -171,6 +173,7 @@ interface MutationFailure {
 | [`setSettings`](ops-detail-r-w.md#op-setSettings) | SetSettingsArgs | `settings` |
 | [`setShell`](ops-detail-r-w.md#op-setShell) | { shell: GameShell \| null } | `shell` |
 | [`setSpeaker`](ops-detail-r-w.md#op-setSpeaker) | { speaker: DialogueSpeaker } | `speakers` |
+| [`setSpriteSheet`](ops-detail-r-w.md#op-setSpriteSheet) | { sheet: SpriteSheet } | `spriteSheets` |
 | [`setStartScenes`](ops-detail-r-w.md#op-setStartScenes) | SceneIndexArgs | `startScenes` |
 | [`setTags`](ops-detail-r-w.md#op-setTags) | SetTagsArgs | `tags` |
 | [`setTimeline`](ops-detail-r-w.md#op-setTimeline) | { timeline: TimelineAsset } | `timelines` |

@@ -6,10 +6,10 @@
  * visual script's generated source too) and in each script library file.
  * A mention inside quotes in a comment counts too (the safe side).
  *
- * Two rules read it: an asset or prefab a script names is not deleted, and a
- * script that names an asset which is not loadable (no address, no label)
- * is a Problem, since a build ships only what scenes reference and what is
- * loadable.
+ * Two rules read it: an asset, prefab or sprite sheet a script names is not
+ * deleted, and a script that names an asset or a sheet which is not loadable
+ * (no address, no label) is a Problem, since a build ships only what scenes
+ * reference and what is loadable.
  */
 import { isLoadable, type ContentCatalogV4 } from '@thirdlight/project-model';
 import type { ContentDocument } from '@thirdlight/commands';
@@ -94,14 +94,26 @@ export function scriptsNaming(read: Read, content: ContentLike, id: string): { p
   return out;
 }
 
+/** An item of the project scripts name: ids are unique across both kinds in what a script loads. */
+export interface ScriptNamedItem {
+  readonly id: string;
+  readonly kind: 'asset' | 'spritesheet';
+  readonly loadable: boolean;
+  /** The scripts that name it. */
+  readonly scripts: readonly string[];
+}
+
 /**
- * Every asset some script names, with the scripts that name it (ascending by
- * asset id). `cache` keeps a source container's literals by digest, so a
- * check after each edit reads only the scripts that changed.
+ * Every asset and sprite sheet some script names, with the scripts that name
+ * it (ascending by id). `cache` keeps a source container's literals by
+ * digest, so a check after each edit reads only the scripts that changed.
  */
-export function scriptNamedAssets(read: Read, content: ContentLike, cache?: Map<string, Set<string>>): { assetId: string; loadable: boolean; scripts: string[] }[] {
-  const assets = new Map((content.assets as readonly { assetId: string; address?: string; labels?: readonly string[] }[]).map((a) => [a.assetId, a]));
-  const named = new Map<string, string[]>();
+export function scriptNamedItems(read: Read, content: ContentLike, cache?: Map<string, Set<string>>): ScriptNamedItem[] {
+  type Record = { address?: string; labels?: readonly string[] };
+  const items = new Map<string, { kind: ScriptNamedItem['kind']; loadable: boolean; scripts: string[] }>();
+  const note = (id: string, kind: ScriptNamedItem['kind'], record: Record): void => void items.set(id, { kind, loadable: isLoadable(record), scripts: [] });
+  for (const s of (content as { spriteSheets?: readonly (Record & { sheetId: string })[] }).spriteSheets ?? []) note(s.sheetId, 'spritesheet', s);
+  for (const a of content.assets as readonly (Record & { assetId: string })[]) note(a.assetId, 'asset', a);
   for (const s of scriptTexts(read, content)) {
     let literals = s.digest !== null ? cache?.get(s.digest) : undefined;
     if (literals === undefined) {
@@ -110,12 +122,7 @@ export function scriptNamedAssets(read: Read, content: ContentLike, cache?: Map<
       literals = literalsIn(text);
       if (s.digest !== null) cache?.set(s.digest, literals);
     }
-    for (const id of literals) {
-      if (!assets.has(id)) continue;
-      const list = named.get(id) ?? [];
-      list.push(s.label);
-      named.set(id, list);
-    }
+    for (const id of literals) items.get(id)?.scripts.push(s.label);
   }
-  return [...named.keys()].sort().map((assetId) => ({ assetId, loadable: isLoadable(assets.get(assetId)!), scripts: named.get(assetId)! }));
+  return [...items].filter(([, x]) => x.scripts.length > 0).map(([id, x]) => ({ id, ...x })).sort((a, b) => (a.id < b.id ? -1 : 1));
 }

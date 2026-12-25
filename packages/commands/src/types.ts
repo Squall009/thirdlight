@@ -204,7 +204,7 @@ export type {
   SetCellFieldsInverse, SetComponentChange, SetComponentInverse, SetDialogueChange, SetDialogueInverse,
   SetEffectChange, SetEffectInverse, SetEnvironmentChange, SetEnvironmentInverse, SetEventCuesChange,
   SetEventCuesInverse, SetGraphChange, SetGraphInverse, SetInputChange, SetInputInverse, SetKitChange,
-  SetKitInverse, SetVoxelKitChange, SetVoxelKitInverse, SetDressingChange, SetDressingInverse, SetBiomeChange, SetBiomeInverse, SetMaterialProfileChange, SetMaterialProfileInverse, SetLightingChange, SetLightingInverse, SetMaterialChange, SetMaterialInverse, SetModesChange,
+  SetKitInverse, SetVoxelKitChange, SetVoxelKitInverse, SetDressingChange, SetDressingInverse, SetSpriteSheetChange, SetSpriteSheetInverse, EditSpriteSheetChange, EditSpriteSheetInverse, SetBiomeChange, SetBiomeInverse, SetMaterialProfileChange, SetMaterialProfileInverse, SetLightingChange, SetLightingInverse, SetMaterialChange, SetMaterialInverse, SetModesChange,
   SetModesInverse, SetSaveSchemaChange, SetSaveSchemaInverse, SetSceneIndexChange, SetSceneIndexInverse,
   SetScenePlaneChange, SetScenePlaneInverse, SetScriptLibrariesChange, SetScriptLibrariesInverse,
   SetScriptLibraryChange, SetScriptLibraryInverse, SetSettingsChange, SetSettingsInverse, SetShellChange,

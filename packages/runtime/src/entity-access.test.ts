@@ -181,11 +181,11 @@ describe('EntityAccess', () => {
     expect(t.h('mist').get('fogVolume')).toMatchObject({ density: 0.25, color: '#dfe7ef' });
     t.next();
     expect(t.h('mist').get('fogVolume')).toEqual({ size: [6, 3, 4], density: 0.75, color: '#ff2000', falloff: 0.5, heightFalloff: 0 });
-    expect(t.access.fogVolumeOverrides().get('mist')).toEqual({ color: '#ff2000', density: 0.75 });
+    expect(t.access.visuals.fogVolumes.get('mist')).toEqual({ color: '#ff2000', density: 0.75 });
     // A later write of one field keeps the other.
     t.h('mist').set('fogVolume', { density: 0.1 });
     t.next();
-    expect(t.access.fogVolumeOverrides().get('mist')).toEqual({ color: '#ff2000', density: 0.1 });
+    expect(t.access.visuals.fogVolumes.get('mist')).toEqual({ color: '#ff2000', density: 0.1 });
     const saved = t.access.saveState();
     expect(saved).toEqual({ mist: { fogVolume: { color: '#ff2000', density: 0.1 } } });
     expect(t.access.digestText()).not.toBeNull();
@@ -196,14 +196,14 @@ describe('EntityAccess', () => {
     expect(t.access.checkState({ box: { fogVolume: { density: 0.5 } } })).toMatch(/writes the fogVolume of "box", which has none/);
     // A new run puts the authored values back; the save brings the written ones again.
     t.access.reset();
-    expect(t.access.fogVolumeOverrides().size).toBe(0);
+    expect(t.access.visuals.fogVolumes.size).toBe(0);
     expect(t.h('mist').get('fogVolume')).toMatchObject({ density: 0.25, color: '#dfe7ef' });
     expect(t.access.digestText()).toBeNull();
     t.access.restoreState(JSON.parse(JSON.stringify(saved)));
     expect(t.h('mist').get('fogVolume')).toMatchObject({ density: 0.1, color: '#ff2000' });
     // The object leaves: its writes go with it.
     t.access.removed(new Set(['mist']));
-    expect(t.access.fogVolumeOverrides().size).toBe(0);
+    expect(t.access.visuals.fogVolumes.size).toBe(0);
   });
 
   it("an interactor's strength written by a script reads back the next step, is saved, restored and put back by a new run; its radius and recovery stay fixed", () => {
@@ -216,19 +216,46 @@ describe('EntityAccess', () => {
     expect(t.h('presser').get('interactor')).toMatchObject({ strength: 1 });
     t.next();
     expect(t.h('presser').get('interactor')).toEqual({ radius: 1.2, strength: 0.25, recovery: 0.5 });
-    expect(t.access.interactorOverrides().get('presser')).toEqual({ strength: 0.25 });
+    expect(t.access.visuals.interactors.get('presser')).toEqual({ strength: 0.25 });
     const saved = t.access.saveState();
     expect(saved).toEqual({ presser: { interactor: { strength: 0.25 } } });
     expect(t.access.checkState(JSON.parse(JSON.stringify(saved)))).toBeNull();
     expect(t.access.checkState({ presser: { interactor: { radius: 3 } } })).toMatch(/interactor\.radius is fixed/);
     expect(t.access.checkState({ box: { interactor: { strength: 1 } } })).toMatch(/writes the interactor of "box", which has none/);
     t.access.reset();
-    expect(t.access.interactorOverrides().size).toBe(0);
+    expect(t.access.visuals.interactors.size).toBe(0);
     expect(t.access.digestText()).toBeNull();
     t.access.restoreState(JSON.parse(JSON.stringify(saved)));
     expect(t.h('presser').get('interactor')).toMatchObject({ strength: 0.25 });
     t.access.removed(new Set(['presser']));
-    expect(t.access.interactorOverrides().size).toBe(0);
+    expect(t.access.visuals.interactors.size).toBe(0);
+  });
+
+  it("a sprite's look written by a script reads back the next step, is saved, restored and put back by a new run; what it plays and how it stands is not written here", () => {
+    const t = harness([ent('hero', { sprite: { sheet: 'sheet-hero', animation: 'walk', cutoff: 0.4 } }), ent('box', {})]);
+    expect(t.h('hero').set('sprite', { animation: 'run' })).toMatchObject({ ok: false, code: 'field_not_writable', field: 'sprite.animation' });
+    expect(t.h('hero').set('sprite', { facing: 'camera' })).toMatchObject({ ok: false, code: 'field_not_writable', field: 'sprite.facing' });
+    expect(t.h('hero').set('sprite', { flashAmount: 2 })).toMatchObject({ ok: false, code: 'field_value', field: 'sprite.flashAmount' });
+    expect(t.h('hero').set('sprite', { paletteRow: 1.5 })).toMatchObject({ ok: false, code: 'field_value', field: 'sprite.paletteRow' });
+    expect(t.h('box').set('sprite', { tint: '#ff0000' })).toMatchObject({ ok: false, code: 'component_missing' });
+    expect(t.h('hero').set('sprite', { tint: '#ff0000', flashAmount: 0.5 }).ok).toBe(true);
+    expect(t.access.visuals.sprites!.size).toBe(0);
+    t.next();
+    expect(t.h('hero').get('sprite')).toMatchObject({ sheet: 'sheet-hero', cutoff: 0.4, tint: '#ff0000', flashAmount: 0.5 });
+    t.h('hero').set('sprite', { flashAmount: 0 });
+    t.next();
+    expect(t.access.visuals.sprites!.get('hero')).toEqual({ tint: '#ff0000', flashAmount: 0 });
+    const saved = JSON.parse(JSON.stringify(t.access.saveState()));
+    expect(saved).toEqual({ hero: { sprite: { tint: '#ff0000', flashAmount: 0 } } });
+    expect(t.access.checkState(saved)).toBeNull();
+    expect(t.access.checkState({ hero: { sprite: { sheet: 'other' } } })).toMatch(/sprite\.sheet is fixed/);
+    t.access.reset();
+    expect(t.access.visuals.sprites!.size).toBe(0);
+    expect(t.access.digestText()).toBeNull();
+    t.access.restoreState(saved);
+    expect(t.h('hero').get('sprite')).toMatchObject({ tint: '#ff0000' });
+    t.access.removed(new Set(['hero']));
+    expect(t.access.visuals.sprites!.size).toBe(0);
   });
 
   it('objects that leave take their writes along', () => {

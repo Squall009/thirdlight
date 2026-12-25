@@ -1,8 +1,102 @@
-# Script API types (from `VoxelSurfaceWater`)
+# Script API types (from `PropertyVisibility`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-property-visibility"></a>
+## `PropertyVisibility`
+
+```ts
+/** Declared-property visibility (Unity-like public/private). */
+export type PropertyVisibility = 'public' | 'private';
+```
+
+<a id="script-type-save-storage-codes"></a>
+## `SAVE_STORAGE_CODES`
+
+```ts
+/**
+ * Why the player's storage refused a write, for the game's own message
+ * (the browser's text is the result's `reason`): the disk or the site's
+ * quota is full, the page has no storage (IndexedDB off, a private window
+ * that refuses it), or any other refusal.
+ */
+export const SAVE_STORAGE_CODES: readonly ["storage_full", "storage_unavailable", "storage_failed"];
+```
+
+<a id="script-type-save-section"></a>
+## `SaveSection`
+
+```ts
+export type SaveSection = (typeof SAVE_SECTIONS)[number];
+```
+
+<a id="script-type-world-save"></a>
+## `WorldSave`
+
+```ts
+/**
+ * Where the play stands in a save — the scenes loaded (in load
+ * order), the spawn respawns use, the game shell's scene list entry (-1:
+ * none) and the character (the controller's object) with its velocity (m/s)
+ * and the way it faces (degrees about +Y, as
+ * `characterState().facing` reads it; older saves have none), or null
+ * without a character. With several player controllers `character` is the
+ * first's and `characters` holds the others by their object (absent: a save
+ * of one player, or an older one — the others stay where they are).
+ */
+export interface WorldSave {
+  readonly scenes: readonly string[];
+  readonly activeSpawn: string | null;
+  readonly listedScene: number;
+  readonly character: SavedCharacter | null;
+  readonly characters?: Readonly<Record<string, SavedCharacter>>;
+}
+```
+
+<a id="script-type-plane-axis"></a>
+## `PlaneAxis`
+
+```ts
+export type PlaneAxis = (typeof PLANE_AXES)[number];
+```
+
+<a id="script-type-gamepad-families"></a>
+## `GAMEPAD_FAMILIES`
+
+```ts
+/** The gamepad families glyphs distinguish (detected from the pad's id). */
+export const GAMEPAD_FAMILIES: readonly ["xbox", "playstation", "switch", "generic"];
+```
+
+<a id="script-type-input-binding-device"></a>
+## `InputBindingDevice`
+
+```ts
+/** Where a binding comes from. */
+export type InputBindingDevice = 'keyboard' | 'mouse' | 'gamepad';
+```
+
+<a id="script-type-debug-command-arg-type"></a>
+## `DebugCommandArgType`
+
+```ts
+/** The type of a debug command argument. */
+export type DebugCommandArgType = 'number' | 'string' | 'boolean';
+```
+
+<a id="script-type-voxel-region-kind"></a>
+## `VoxelRegionKind`
+
+```ts
+/**
+ * What a region is to a game: a `room` (enclosed: complete, nothing of it under open sky, not at the world's edge),
+ * the `outdoors` (some cell of it under open sky), a `portal` (a door or window opening between regions), or
+ * `unknown` (it reaches space not loaded yet, or the world's edge: not a room, not known to be outdoors).
+ */
+export type VoxelRegionKind = 'room' | 'outdoors' | 'portal' | 'unknown';
+```
 
 <a id="script-type-voxel-surface-water"></a>
 ## `VoxelSurfaceWater`

@@ -108,7 +108,8 @@ export const model: ComponentDescriptor = {
   handles: [],
   icon: 'model',
   excludes: [
-    { component: 'box', reason: 'an object shows one model or box' },
+    { component: 'box', reason: 'an object shows a model, a box or a sprite' },
+    { component: 'sprite', reason: 'an object shows a model, a box or a sprite' },
     { component: 'instances', reason: 'an instance set places its own model many times' },
   ],
   prefab: true,
@@ -135,7 +136,8 @@ export const box: ComponentDescriptor = {
   handles: [{ kind: 'box3', label: 'Size', bind: { size: 'size' }, space: 'local', follows: 'transform' }],
   icon: 'box',
   excludes: [
-    { component: 'model', reason: 'an object shows one model or box' },
+    { component: 'model', reason: 'an object shows a model, a box or a sprite' },
+    { component: 'sprite', reason: 'an object shows a model, a box or a sprite' },
     { component: 'instances', reason: 'an instance set places its own model many times' },
   ],
   prefab: true,
@@ -460,6 +462,7 @@ export const virtualCamera: ComponentDescriptor = {
     num('progress', 'Progress', 'Where along the path it starts (0: the first point, 1: the end).', { when: when('rig', 'rail'), min: VCL.progress.min, max: VCL.progress.max, step: 0.01, default: VCD.progress }),
     num('railSpeed', 'Rail speed', 'How fast it rides the path (negative: backwards; 0: stays until a script moves it).', { when: when('rig', 'rail'), min: VCL.railSpeed.min, max: VCL.railSpeed.max, step: 0.5, unit: 'm/s', default: VCD.railSpeed }),
     enm('railMode', 'At the end', 'Stop at the end, loop to the start, or ride back and forth.', CAMERA_RAIL_MODES, { when: when('rig', 'rail'), default: VCD.railMode, labels: { once: 'Stop', loop: 'Loop', pingpong: 'Back and forth' } }),
+    num('pixelsPerMetre', 'Pixels per metre', "Moves the picture in whole pixels of this many a metre, at the target's distance (the sprite sheet's own number): a slow pan steps as pixel art does. It moves along with its target smoothly. Absent: smoothly always.", { min: VCL.pixelsPerMetre.min, max: VCL.pixelsPerMetre.max, step: 1 }),
     num('fovY', 'Field of view', 'Vertical field of view (absent: the project\'s camera setting).', { min: VCL.fovY.min, max: VCL.fovY.max, step: 1, unit: 'deg', group: 'Lens' }),
     num('near', 'Near', 'The near clipping plane (absent: the project\'s camera setting).', { min: VCL.near.min, max: VCL.near.max, step: 0.01, unit: 'm', group: 'Lens' }),
     num('far', 'Far', 'The far clipping plane (absent: the project\'s camera setting).', { min: VCL.far.min, max: VCL.far.max, step: 10, unit: 'm', group: 'Lens' }),
@@ -744,7 +747,7 @@ export const instances: ComponentDescriptor = {
   icon: 'instances',
   iconCount: { path: 'count', one: 'copy', many: 'copies' },
   excludes: [
-    ...['box', 'model', 'collider', 'controller', 'modelAnimation', 'playerSpawn', 'light'].map((c) => ({ component: c, reason: 'an instance set is one model placed many times, with nothing of its own' })),
+    ...['box', 'model', 'sprite', 'collider', 'controller', 'modelAnimation', 'playerSpawn', 'light'].map((c) => ({ component: c, reason: 'an instance set is one model placed many times, with nothing of its own' })),
   ],
   prefab: false,
 };
@@ -894,14 +897,14 @@ const LOOK_BONE = (key: string, label: string, tooltip: string, required: boolea
 export const animator: ComponentDescriptor = {
   name: 'animator',
   label: 'Animator',
-  tooltip: 'Plays the model\'s animations with an animator controller (a state machine).',
+  tooltip: 'Plays the animations of the object\'s model or sprite with an animator controller (a state machine).',
   category: 'Animation',
   value: obj('animator', 'Animator', 'The controller and this object\'s starting parameter values.', [
-    ref('controller', 'Controller', 'The animator controller.', 'animator', { required: true }),
+    ref('controller', 'Controller', 'The animator controller: one whose states play a model\'s clips on a model, one whose states play a sprite\'s animations on a sprite.', 'animator', { required: true }),
     map('parameters', 'Parameters', 'Starting values for the controller\'s parameters (absent: the controller\'s defaults).', 'Parameter', json('*', 'Value', 'A number or true/false.', { typedBy: 'animatorParameter' }), { keyRef: 'animatorParameter', maxEntries: MAX_ANIMATOR_PARAMETERS }),
     num('startTime', 'Start time', 'Where the entry states start, in normalized time (0–1 of their length).', { min: 0, max: 1, step: 0.05, when: when('randomStart', false) }),
     bool('randomStart', 'Random start', 'Start at a random time from the game\'s seeded random numbers (the project\'s random seed and this object\'s id), so copies do not move in step and a replay starts them alike.', { default: false }),
-    obj('lookAt', 'Look at', 'Turns the head (and the neck and chest) toward a target after the clips pose them; scripts set the target and the weight (ctx.animator(id)?.setLookTarget / setLookWeight).', [
+    obj('lookAt', 'Look at', 'On a model: turns the head (and the neck and chest) toward a target after the clips pose them; scripts set the target and the weight (ctx.animator(id)?.setLookTarget / setLookWeight).', [
       LOOK_BONE('head', 'Head', 'The head bone: it ends facing the target (within the limits).', true),
       LOOK_BONE('neck', 'Neck', 'An optional neck bone that takes part of the turn.', false),
       LOOK_BONE('chest', 'Chest', 'An optional chest bone that takes part of the turn.', false),
@@ -914,7 +917,7 @@ export const animator: ComponentDescriptor = {
   ]),
   add: { kind: 'pick', value: {}, pick: ['controller'] },
   handles: [],
-  requiresAnyOf: { components: ['model'], reason: 'an animator plays the object\'s model' },
+  requiresAnyOf: { components: ['model', 'sprite'], reason: 'an animator plays the object\'s model or sprite' },
   excludes: [],
   prefab: true,
 };

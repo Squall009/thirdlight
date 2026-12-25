@@ -26,6 +26,7 @@ import { createOccluderProblemChecker } from './occluder-problems';
 import { createPaintProblemChecker } from './paint-problems';
 import { createScriptNameChecker } from './script-name-problems';
 import { createDressingModelProblemChecker } from './dressing-model-problems';
+import { createSpriteProblemChecker } from './sprite-problems';
 import type { VoxelKitCheckReport } from '@thirdlight/project-model/voxel-kit-check';
 import { createVoxelKitProblemChecker } from './voxel-kit-problems';
 import { createVoxelSetProblemChecker } from './voxel-set-problems';
@@ -157,6 +158,8 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
   const stampPasses = createStampPassProblemChecker({ service, recordProblem: as('workspace'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
   // Dressing species whose model is missing, has one level only, or ends on a heavy level (checked on load and after changes).
   const dressingModels = createDressingModelProblemChecker({ service, recordProblem: as('workspace'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
+  // Sprite sheets whose images are missing, changed, or compressed with their frames too close (checked on load and after sheet and asset changes).
+  const spriteProblems = createSpriteProblemChecker({ service, recordProblem: as('workspace'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
   // Models still holding images when the project extracts every model's: extracted where their files are, the rest listed.
   const heldImages = createHeldImagesChecker({ service, extract: deps.assetFiles.extractModels, recordProblem: as('import'), logStartup, closed });
 
@@ -221,6 +224,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       occluderProblems.loaded(projectId);
       stampPasses.loaded(projectId);
       dressingModels.loaded(projectId);
+      spriteProblems.loaded(projectId);
       // A diagnostic only: regenerating is a command the designer sends (one undoable step), never done on open.
       const due = deps.structuresDue?.(projectId) ?? 0;
       splineProblems.loaded(projectId);
@@ -237,7 +241,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
      * Problems query, editor load or change that matters to it) records again what still holds. Nothing runs now.
      */
     cleared(projectId: string): void {
-      for (const c of [missingFiles, scriptNames, voxelKitProblems, seamProblems, heldImages, prefabProblems, migrated2D, retiredSystems, voxelSets, biomeProblems, paintProblems, heightProblems, occluderProblems, stampPasses, dressingModels, splineProblems]) c.forget(projectId);
+      for (const c of [missingFiles, scriptNames, voxelKitProblems, seamProblems, heldImages, prefabProblems, migrated2D, retiredSystems, voxelSets, biomeProblems, paintProblems, heightProblems, occluderProblems, stampPasses, dressingModels, spriteProblems, splineProblems]) c.forget(projectId);
       materialChecker.forget(projectId);
     },
     /** An editor loading the project: its materials are checked (once; after that, after each change). */
@@ -269,6 +273,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       occluderProblems.changed(projectId, change);
       stampPasses.changed(projectId);
       dressingModels.changed(projectId);
+      spriteProblems.changed(projectId, change);
       for (const line of audioPlaybackProblems(change)) recordProblem(projectId, 'import', 'audio_browser_support', line);
     },
     /** No material check after close (it would open the project again). */

@@ -18,7 +18,7 @@ Arguments (`args`):
 <a id="op-setAddress"></a>
 ## setAddress
 
-Writes: [`content.loadable`](content-blocks-dialogue-settings.md#content-loadable), [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
+Writes: [`content.loadable`](content-blocks-shell.md#content-loadable), [`content.assets`](content-blocks-shell.md#content-assets).
 
 Arguments (`args`):
 
@@ -47,7 +47,7 @@ Types: [`AnimatorController`](types-a-f.md#type-animator-controller).
 <a id="op-setAssetOptions"></a>
 ## setAssetOptions
 
-Writes: [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
+Writes: [`content.assets`](content-blocks-shell.md#content-assets).
 
 Arguments (`args`):
 
@@ -131,7 +131,7 @@ Arguments (`args`):
 { stamp: RetiredObject }
 ```
 
-Types: [`RetiredObject`](types-p-u.md#type-retired-object).
+Types: [`RetiredObject`](types-p-t.md#type-retired-object).
 
 <a id="op-setBlockType"></a>
 ## setBlockType
@@ -144,7 +144,7 @@ Arguments (`args`):
 { block: RetiredObject }
 ```
 
-Types: [`RetiredObject`](types-p-u.md#type-retired-object).
+Types: [`RetiredObject`](types-p-t.md#type-retired-object).
 
 <a id="op-setCellFields"></a>
 ## setCellFields
@@ -157,12 +157,12 @@ Arguments (`args`):
 { fields: RetiredObject[] }
 ```
 
-Types: [`RetiredObject`](types-p-u.md#type-retired-object).
+Types: [`RetiredObject`](types-p-t.md#type-retired-object).
 
 <a id="op-setCollisionLayers"></a>
 ## setCollisionLayers
 
-Writes: [`content.collisionLayers`](content-blocks-dialogue-settings.md#content-collisionLayers).
+Writes: [`content.collisionLayers`](content-blocks-shell.md#content-collisionLayers).
 
 Arguments (`args`):
 
@@ -202,7 +202,7 @@ interface SetComponentArgs {
 <a id="op-setDialogue"></a>
 ## setDialogue
 
-Writes: [`content.dialogues`](content-blocks-animators.md#content-dialogues).
+Writes: [`content.dialogues`](content-blocks-shell.md#content-dialogues).
 
 Arguments (`args`):
 
@@ -215,7 +215,7 @@ Types: [`GraphData`](types-f-p.md#type-graph-data).
 <a id="op-setDialogueSettings"></a>
 ## setDialogueSettings
 
-Writes: [`content.dialogueSettings`](content-blocks-dialogue-settings.md#content-dialogueSettings).
+Writes: [`content.dialogueSettings`](content-blocks-shell.md#content-dialogueSettings).
 
 Arguments (`args`):
 
@@ -262,12 +262,12 @@ Arguments (`args`):
 { environment: EnvironmentConfig | SceneEnvironment; sceneId?: string }
 ```
 
-Types: [`EnvironmentConfig`](types-a-f.md#type-environment-config), [`SceneEnvironment`](types-p-u.md#type-scene-environment).
+Types: [`EnvironmentConfig`](types-a-f.md#type-environment-config), [`SceneEnvironment`](types-p-t.md#type-scene-environment).
 
 <a id="op-setEventCues"></a>
 ## setEventCues
 
-Writes: [`content.eventCues`](content-blocks-animators.md#content-eventCues).
+Writes: [`content.eventCues`](content-blocks-shell.md#content-eventCues).
 
 Arguments (`args`):
 
@@ -280,7 +280,7 @@ Types: [`EventCue`](types-a-f.md#type-event-cue).
 <a id="op-setGraph"></a>
 ## setGraph
 
-Writes: [`content.graphs`](content-blocks-dialogue-settings.md#content-graphs).
+Writes: [`content.graphs`](content-blocks-shell.md#content-graphs).
 
 Arguments (`args`):
 
@@ -314,12 +314,12 @@ Arguments (`args`):
 { kit: RetiredObject }
 ```
 
-Types: [`RetiredObject`](types-p-u.md#type-retired-object).
+Types: [`RetiredObject`](types-p-t.md#type-retired-object).
 
 <a id="op-setLabels"></a>
 ## setLabels
 
-Writes: [`content.loadable`](content-blocks-dialogue-settings.md#content-loadable), [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
+Writes: [`content.loadable`](content-blocks-shell.md#content-loadable), [`content.assets`](content-blocks-shell.md#content-assets).
 
 Arguments (`args`):
 
@@ -335,7 +335,7 @@ interface SetLabelsArgs {
 <a id="op-setLighting"></a>
 ## setLighting
 
-Writes: [`content.lighting`](content-blocks-dialogue-settings.md#content-lighting).
+Writes: [`content.lighting`](content-blocks-shell.md#content-lighting).
 
 Arguments (`args`):
 
@@ -348,7 +348,7 @@ Types: [`LightingBake`](types-f-p.md#type-lighting-bake).
 <a id="op-setLightLayers"></a>
 ## setLightLayers
 
-Writes: [`content.lightLayers`](content-blocks-dialogue-settings.md#content-lightLayers).
+Writes: [`content.lightLayers`](content-blocks-shell.md#content-lightLayers).
 
 Arguments (`args`):
 
@@ -398,7 +398,7 @@ Types: [`GameMode`](types-f-p.md#type-game-mode).
 <a id="op-setNetEndpoints"></a>
 ## setNetEndpoints
 
-Writes: [`content.netEndpoints`](content-blocks-dialogue-settings.md#content-netEndpoints).
+Writes: [`content.netEndpoints`](content-blocks-shell.md#content-netEndpoints).
 
 Arguments (`args`):
 
@@ -411,7 +411,7 @@ Types: [`NetEndpoint`](types-f-p.md#type-net-endpoint).
 <a id="op-setSaveSchema"></a>
 ## setSaveSchema
 
-Writes: [`content.saveSchema`](content-blocks-dialogue-settings.md#content-saveSchema).
+Writes: [`content.saveSchema`](content-blocks-shell.md#content-saveSchema).
 
 Arguments (`args`):
 
@@ -419,7 +419,7 @@ Arguments (`args`):
 { schema: SaveSchema | null }
 ```
 
-Types: [`SaveSchema`](types-p-u.md#type-save-schema).
+Types: [`SaveSchema`](types-p-t.md#type-save-schema).
 
 <a id="op-setScenePlane"></a>
 ## setScenePlane
@@ -443,12 +443,12 @@ Arguments (`args`):
 ScriptLibraryPatch
 ```
 
-Types: [`ScriptLibraryPatch`](types-p-u.md#type-script-library-patch).
+Types: [`ScriptLibraryPatch`](types-p-t.md#type-script-library-patch).
 
 <a id="op-setSettings"></a>
 ## setSettings
 
-Writes: [`content.settings`](content-blocks-dialogue-settings.md#content-settings).
+Writes: [`content.settings`](content-blocks-shell.md#content-settings).
 
 Arguments (`args`):
 
@@ -463,7 +463,7 @@ interface SetSettingsArgs {
 <a id="op-setShell"></a>
 ## setShell
 
-Writes: [`content.shell`](content-blocks-animators.md#content-shell).
+Writes: [`content.shell`](content-blocks-shell.md#content-shell).
 
 Arguments (`args`):
 
@@ -476,7 +476,7 @@ Types: [`GameShell`](types-f-p.md#type-game-shell).
 <a id="op-setSpeaker"></a>
 ## setSpeaker
 
-Writes: [`content.speakers`](content-blocks-animators.md#content-speakers).
+Writes: [`content.speakers`](content-blocks-shell.md#content-speakers).
 
 Arguments (`args`):
 
@@ -486,10 +486,23 @@ Arguments (`args`):
 
 Types: [`DialogueSpeaker`](types-a-f.md#type-dialogue-speaker).
 
+<a id="op-setSpriteSheet"></a>
+## setSpriteSheet
+
+Writes: [`content.spriteSheets`](content-blocks-animators.md#content-spriteSheets).
+
+Arguments (`args`):
+
+```ts
+{ sheet: SpriteSheet }
+```
+
+Types: [`SpriteSheet`](types-p-t.md#type-sprite-sheet).
+
 <a id="op-setStartScenes"></a>
 ## setStartScenes
 
-Writes: [`content.startScenes`](content-blocks-dialogue-settings.md#content-startScenes).
+Writes: [`content.startScenes`](content-blocks-shell.md#content-startScenes).
 
 Arguments (`args`):
 
@@ -506,7 +519,7 @@ type SceneIndexArgs =
 <a id="op-setTags"></a>
 ## setTags
 
-Writes: [`content.tags`](content-blocks-dialogue-settings.md#content-tags).
+Writes: [`content.tags`](content-blocks-shell.md#content-tags).
 
 Arguments (`args`):
 
@@ -524,7 +537,7 @@ interface SetTagsArgs {
 <a id="op-setTimeline"></a>
 ## setTimeline
 
-Writes: [`content.timelines`](content-blocks-dialogue-settings.md#content-timelines).
+Writes: [`content.timelines`](content-blocks-shell.md#content-timelines).
 
 Arguments (`args`):
 
@@ -532,7 +545,7 @@ Arguments (`args`):
 { timeline: TimelineAsset }
 ```
 
-Types: [`TimelineAsset`](types-p-u.md#type-timeline-asset).
+Types: [`TimelineAsset`](types-p-t.md#type-timeline-asset).
 
 <a id="op-setTransform"></a>
 ## setTransform
@@ -557,12 +570,12 @@ Arguments (`args`):
 { document: UiDocument }
 ```
 
-Types: [`UiDocument`](types-p-u.md#type-ui-document).
+Types: [`UiDocument`](types-t-w.md#type-ui-document).
 
 <a id="op-setUiTheme"></a>
 ## setUiTheme
 
-Writes: [`content.uiThemes`](content-blocks-animators.md#content-uiThemes).
+Writes: [`content.uiThemes`](content-blocks-shell.md#content-uiThemes).
 
 Arguments (`args`):
 
@@ -570,7 +583,7 @@ Arguments (`args`):
 { theme: UiTheme }
 ```
 
-Types: [`UiTheme`](types-u-w.md#type-ui-theme).
+Types: [`UiTheme`](types-t-w.md#type-ui-theme).
 
 <a id="op-setVoxelKit"></a>
 ## setVoxelKit
@@ -583,7 +596,7 @@ Arguments (`args`):
 { kit: VoxelKit }
 ```
 
-Types: [`VoxelKit`](types-u-w.md#type-voxel-kit).
+Types: [`VoxelKit`](types-t-w.md#type-voxel-kit).
 
 <a id="op-setVoxelLayer"></a>
 ## setVoxelLayer
@@ -623,7 +636,7 @@ interface UnpackPrefabArgs {
 <a id="op-updateAssets"></a>
 ## updateAssets
 
-Writes: [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
+Writes: [`content.assets`](content-blocks-shell.md#content-assets).
 
 Arguments (`args`):
 
@@ -668,7 +681,7 @@ interface UpdateEntityArgs {
 <a id="op-updatePrefab"></a>
 ## updatePrefab
 
-Writes: [`content.prefabs`](content-blocks-dialogue-settings.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-shell.md#content-prefabs).
 
 Arguments (`args`):
 

@@ -12,8 +12,8 @@
  * stays, and the rest is tried again, until nothing dangles: a record used
  * only by others of the selection goes with them. What the rules do not read
  * (a prefab's objects, what a placed copy changes) counts too, and a script's
- * string literal keeps an asset or a prefab: as for a single delete, which
- * asks `usesUnchecked`.
+ * string literal keeps an asset, a prefab or a sprite sheet: as for a single
+ * delete, which asks `usesUnchecked`.
  *
  * The files follow after the command committed: the transaction removes the
  * resource files and the sidecars, `syncAssetFiles` takes the asset files
@@ -41,6 +41,8 @@ interface Item {
 }
 
 const ASSET_KINDS: ReadonlySet<string> = new Set(['asset', 'model', 'texture', 'audio', 'font']);
+/** What scripts name by id in a string literal (`ctx.spawn("crate")`, `ctx.sprite(id).setSheet("cape")`): the kinds a single delete asks the scripts about. */
+const NAMED_BY_SCRIPTS: ReadonlySet<string> = new Set(['asset', 'prefab', 'spritesheet']);
 const KIND_BY_NAME = new Map(RESOURCE_KINDS.map((k) => [k.kind, k]));
 const KIND_BY_LIST = new Map(RESOURCE_KINDS.map((k) => [k.list, k]));
 const keyOf = (i: Item): string => `${i.kind}:${i.id}`;
@@ -193,12 +195,12 @@ function stillUsed(state: V4State, selected: ReadonlyMap<string, Item>, read: Re
       if (broken.length > 0) return { ok: false, errors: broken };
       use(firstBreaking(going, (items) => without(items).errors.length > 0), userOf(errors[0]!, next, scenes));
     }
-    if (going.some((i) => i.kind === 'asset' || i.kind === 'prefab')) {
+    if (going.some((i) => NAMED_BY_SCRIPTS.has(i.kind))) {
       literals ??= scriptLiterals(read, state.content);
       for (const script of literals) {
         // A script that goes in the same delete keeps nothing.
         if (selected.has(script.owner) && !uses.has(script.owner)) continue;
-        for (const id of script.literals()) for (const i of byId.get(id) ?? []) if (i.kind === 'asset' || i.kind === 'prefab') use(i, script.label);
+        for (const id of script.literals()) for (const i of byId.get(id) ?? []) if (NAMED_BY_SCRIPTS.has(i.kind)) use(i, script.label);
       }
     }
     if (found.size === 0) return { ok: true, uses };

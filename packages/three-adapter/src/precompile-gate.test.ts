@@ -78,6 +78,44 @@ describe('the precompile gate', () => {
     expect(gate.idle()).toBe(true);
   });
 
+  it('asks for a frame each time something was built while frames present: a view that draws only when asked goes on to the end', async () => {
+    // Its next frame, once it was asked for one.
+    let asked = 0;
+    const gate = new PrecompileGate(() => false, () => false, () => void (asked += 1));
+    const start = job();
+    gate.holds(() => false, () => start.job);
+    start.settle();
+    await flush();
+    gate.holds(() => false, null);
+    gate.presented();
+    // The first picture's own wait asks for nothing: a held frame is asked for again by whoever skipped it.
+    expect(asked).toBe(0);
+    const made: (() => void)[] = [];
+    const broken = { n: 0 };
+    const compile = (objects: readonly unknown[]): Precompile => {
+      if (objects.includes(broken)) throw new Error('no program');
+      return { ...job().job, done: Promise.resolve() };
+    };
+    const shadows = (): Precompile => ({ ...compile([]), pipelines: new Promise<void>((r) => void made.push(r)) });
+    const told: string[] = [];
+    for (const [name, object] of [['first', { n: 1 }], ['broken', broken], ['second', { n: 2 }]] as const) gate.wantBackground([[object]] as never, () => void told.push(name), false, true);
+    gate.wantShadows([[{ n: 3 }]] as never, true, () => void told.push('shadow'));
+    // One frame is asked for when they are handed; from there on each is asked for by what was built.
+    let frames = 0;
+    for (asked = 1; asked > 0 && frames < 20; frames += 1) {
+      asked = 0;
+      gate.holds(() => false, compile as never, shadows as never);
+      await flush();
+      if (made.length > 0 && asked === 0) {
+        made.pop()!();
+        await flush();
+      }
+    }
+    expect(told).toEqual(['first', 'broken', 'second', 'shadow']);
+    expect(gate.idle()).toBe(true);
+    expect(frames).toBeLessThan(20);
+  });
+
   it('compiles a group handed alone by itself, as it was handed, among those that share a run', async () => {
     const gate = new PrecompileGate(() => false);
     const start = job();
@@ -153,7 +191,8 @@ describe('the precompile gate', () => {
     /** Frames present; each compile is one of `runs`, in the order they were started, and moves only when it is settled by hand. */
     async function presenting() {
       vi.useFakeTimers({ toFake: ['performance'], now: 0 });
-      const gate = new PrecompileGate(() => false);
+      let asked = 0;
+      const gate = new PrecompileGate(() => false, () => false, () => void (asked += 1));
       const start = job();
       gate.holds(() => false, () => start.job);
       start.settle();
@@ -179,7 +218,7 @@ describe('the precompile gate', () => {
         await flush();
         return held;
       };
-      return { gate, runs, told, want, frame };
+      return { gate, runs, told, want, frame, asked: () => asked };
     }
 
     it('is reported once its programs are there all the same: the groups after it do not wait for it, nor does the gate', async () => {
@@ -195,9 +234,11 @@ describe('the precompile gate', () => {
       await flush();
       expect(g.told).toEqual(['next there']);
       expect(g.gate.idle()).toBe(true);
+      const asked = g.asked();
       g.runs[0]!.settle();
       await flush();
       expect(g.told).toEqual(['next there', 'slow there']);
+      expect(g.asked(), 'a view that draws only when asked shows it too').toBe(asked + 1);
       expect(g.gate.diagnostics()?.gaveUp).toBe(1);
       await g.frame(PRECOMPILE_WAIT_MS);
       expect(g.told, 'told once').toHaveLength(2);

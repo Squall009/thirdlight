@@ -7,6 +7,7 @@ import {
   instantiateRuntime,
   registerSimulationModule,
 } from './index';
+import { validateRuntimeSnapshot } from './snapshot';
 import { deepFreeze } from '@thirdlight/shared';
 import { baseScene, cloneJson, snapshotOf, boxMotionSpec } from './test-helpers';
 
@@ -160,6 +161,16 @@ describe('snapshot validation', () => {
       expect(typeof e.code).toBe('string');
       expect(typeof e.path).toBe('string');
       expect(typeof e.message).toBe('string');
+    }
+  });
+
+  it('takes the times of the sprite sheets of a v4 game, and refuses a table that is not one', () => {
+    const v4 = (sprites: unknown) => ({ ...(snapshotOf(cloneJson(baseScene())) as object), ...(sprites !== undefined ? { sprites } : {}) });
+    const times = [{ sheetId: 'hero', animations: [{ name: 'walk', loop: true, steps: [[100, 'left'], [100]] }] }];
+    expect(validateRuntimeSnapshot(v4(times))).toMatchObject({ sprites: times });
+    expect(validateRuntimeSnapshot(v4(undefined))).toMatchObject({ sprites: [] });
+    for (const wrong of [{}, [{ sheetId: 'hero' }], [{ sheetId: 'hero', animations: [{ name: 'walk', steps: [] }] }], [{ sheetId: 'hero', animations: [{ name: 'walk', steps: [['fast']] }] }]]) {
+      expect(badSnapshot(v4(wrong)), JSON.stringify(wrong)).toMatchObject({ code: 'snapshot_invalid', reason: 'shape', path: '/sprites' });
     }
   });
 

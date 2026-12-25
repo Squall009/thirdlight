@@ -47,7 +47,9 @@
  *   camera blend.
  *   Each camera also sets how the view blends to it (cut, linear, eased over
  *   `blendTime`), its lens (`fovY`, `near`, `far`: absent = the project's camera settings),
- *   a letterbox amount and a constant shake.
+ *   a letterbox amount and a constant shake. With `pixelsPerMetre` its picture
+ *   moves in whole pixels of that size at the target's distance; what it moves
+ *   along with its target stays smooth, or the target would tremble in it.
  * - `cameraRegion`: an axis-aligned box (centred on its object;
  *   the object's rotation is not used) that, while a track camera's target is
  *   inside it, gives that camera its own dead zone, bounds (offsets from the
@@ -62,6 +64,7 @@
  *
  * Pure: no I/O, no three.js.
  */
+import { SPRITE_LIMITS } from './sprite-sheet';
 import { ID_RE } from './validate';
 import type { ModelErrorV2 } from './errors';
 import { isPlainObject } from '@thirdlight/shared';
@@ -258,6 +261,8 @@ export const VIRTUAL_CAMERA_LIMITS = Object.freeze({
   /** Auto-exposure's bounds (exposure multipliers, as the look's), its speeds (per second; 0: never that way) and compensation (stops). */
   exposure: { min: 0.01, max: 64 },
   exposureSpeed: { min: 0, max: 50 },
+  /** Pixels a metre, as a sprite sheet's. */
+  pixelsPerMetre: SPRITE_LIMITS.pixelsPerMetre,
   exposureCompensation: { min: -8, max: 8 },
 });
 
@@ -342,6 +347,8 @@ export interface VirtualCameraComponent {
   exposureMetering?: CameraExposureMetering;
   /** Auto-exposure: stops over (positive) or under middle grey. */
   exposureCompensation?: number;
+  /** The picture moves in whole pixels of this many a metre, at the target's distance (absent: smoothly). */
+  pixelsPerMetre?: number;
 }
 
 export interface CameraPathComponent {
@@ -414,6 +421,8 @@ export const VIRTUAL_CAMERA_FIELDS = [
   'exposureDarkenSpeed',
   'exposureMetering',
   'exposureCompensation',
+  // Last again.
+  'pixelsPerMetre',
 ] as const;
 export const CAMERA_PATH_FIELDS = ['points', 'closed', 'smooth'] as const;
 export const CAMERA_PATH_LIMITS = Object.freeze({ minPoints: 2, maxPoints: 64, coordinate: 1e6 });
@@ -459,6 +468,7 @@ const NUMBER_FIELDS: readonly (readonly [keyof VirtualCameraComponent, { min: nu
   ['exposureBrightenSpeed', VIRTUAL_CAMERA_LIMITS.exposureSpeed],
   ['exposureDarkenSpeed', VIRTUAL_CAMERA_LIMITS.exposureSpeed],
   ['exposureCompensation', VIRTUAL_CAMERA_LIMITS.exposureCompensation],
+  ['pixelsPerMetre', VIRTUAL_CAMERA_LIMITS.pixelsPerMetre],
 ];
 const ACTION_FIELDS = ['yawAction', 'pitchAction', 'zoomAction', 'turnLeftAction', 'turnRightAction'] as const;
 

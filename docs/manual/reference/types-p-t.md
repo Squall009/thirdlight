@@ -1,8 +1,41 @@
-# Types (PrefabPartRemoval to UiDocument)
+# Types (PrefabOverride to TrimCell)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-prefab-override"></a>
+### PrefabOverride
+
+Declared in `packages/project-model/src/prefab-links.ts`.
+
+```ts
+/** One difference a copy keeps from its prefab, on the part `part` names. */
+type PrefabOverride = PrefabFieldOverride | PrefabFieldRemoval | PrefabPartRemoval;
+```
+
+<a id="type-prefab-override-target-args"></a>
+### PrefabOverrideTargetArgs
+
+Declared in `packages/commands/src/prefab-link-types.ts`.
+
+```ts
+/**
+ * Names the overrides of one copy: `entityId` is the copy (its root) or one
+ * of its parts. `part` names a part of the copy by its part path (a removed
+ * part has no object to name); `path` one field of that part (`name`,
+ * `tags`, `components/<component>[/<field>…]`). `all` names every override
+ * of the copy (and, to apply, the objects added to it). To apply, `entityId`
+ * may also name an object added to a copy, alone: it becomes a part of that
+ * copy's prefab (a linked copy added so nests in it).
+ */
+interface PrefabOverrideTargetArgs {
+  entityId: string;
+  part?: string;
+  path?: string;
+  all?: boolean;
+}
+```
 
 <a id="type-prefab-part-removal"></a>
 ### PrefabPartRemoval
@@ -783,7 +816,7 @@ Declared in `packages/project-model/src/save-schema.ts`.
 
 ```ts
 /** Engine settings a settings field may drive (the host applies them). */
-const SETTINGS_ENGINE_BINDINGS: readonly ["music", "sfx", "ui", "quality", "frameRateCap", "ambientOcclusion", "renderScale", "dynamicResolution", "master", "voice", "padStyle", "textureMemory"];
+const SETTINGS_ENGINE_BINDINGS: readonly ["music", "sfx", "ui", "quality", "frameRateCap", "ambientOcclusion", "renderScale", "dynamicResolution", "sharpPixels", "master", "voice", "padStyle", "textureMemory"];
 ```
 
 <a id="type-settings-engine-binding"></a>
@@ -812,7 +845,7 @@ interface SettingsField {
   values?: string[];
   /**
    * An engine setting this field drives (master/music/sfx/ui/voice: a number 0–1; quality: an enum of the project's quality level ids (low/medium/high unless it lists its own); frameRateCap: an enum of 30/60/120/none;
-   * ambientOcclusion: an enum of off/ssao/gtao; renderScale: a number within 0.5–1; dynamicResolution: a bool;
+   * ambientOcclusion: an enum of off/ssao/gtao; renderScale: a number within 0.5–1; dynamicResolution, sharpPixels: a bool;
    * padStyle: an enum of auto/xbox/playstation/switch/generic, the pad button labels shown; textureMemory: a number
    * within 1–`MEMORY_SCALE_MAX`, the scale of the cache-like GPU budgets: it lowers the machine's, and raises it only
    * where the figure the GPU is judged by was not reported: a discrete card's own memory (the desktop build reports none),
@@ -962,6 +995,183 @@ interface SkyConfig {
   /** Image-based lighting strength from the sky (0 = none). */
   environmentIntensity?: number;
 }
+```
+
+<a id="type-sprite-directions"></a>
+### SPRITE_DIRECTIONS
+
+Declared in `packages/project-model/src/sprite-sheet.ts`.
+
+```ts
+/** The directions in the order a figure turns through them, 45 degrees each, from facing the player to its left side. */
+const SPRITE_DIRECTIONS: readonly ["front", "front-right", "right", "back-right", "back", "back-left", "left", "front-left"];
+```
+
+<a id="type-sprite-sheet-format"></a>
+### SPRITE_SHEET_FORMAT
+
+Declared in `packages/project-model/src/sprite-sheet.ts`.
+
+```ts
+const SPRITE_SHEET_FORMAT: 1;
+```
+
+<a id="type-sprite-turns"></a>
+### SPRITE_TURNS
+
+Declared in `packages/project-model/src/sprite.ts`.
+
+```ts
+/** Where a figure faces when it is not one side fixed to every view. */
+const SPRITE_TURNS: readonly ["object", "movement"];
+```
+
+<a id="type-sprite-animation"></a>
+### SpriteAnimation
+
+Declared in `packages/project-model/src/sprite-sheet.ts`.
+
+```ts
+interface SpriteAnimation {
+  name: string;
+  /** Starts again at its end (absent: it stops on its last picture). */
+  loop?: true;
+  /** Plays its steps back before it ends or starts again. */
+  pingPong?: true;
+  steps: SpriteStepRow[];
+  directions: Partial<Record<SpriteDirection, SpriteDirectionFrames>>;
+}
+```
+
+<a id="type-sprite-direction"></a>
+### SpriteDirection
+
+Declared in `packages/project-model/src/sprite-sheet.ts`.
+
+```ts
+type SpriteDirection = (typeof SPRITE_DIRECTIONS)[number];
+```
+
+<a id="type-sprite-direction-frames"></a>
+### SpriteDirectionFrames
+
+Declared in `packages/project-model/src/sprite-sheet.ts`.
+
+```ts
+/** A direction's frames, one a step, or the direction it is the mirror image of. */
+type SpriteDirectionFrames = string[] | { mirror: SpriteDirection };
+```
+
+<a id="type-sprite-frame-row"></a>
+### SpriteFrameRow
+
+Declared in `packages/project-model/src/sprite-sheet.ts`.
+
+```ts
+/** A frame as stored; {@link spriteFrame} reads it. */
+type SpriteFrameRow = FrameRect | [...FrameRect, ...FrameTrim] | [...FrameRect, ...FrameTrim, pivotX: number, pivotY: number];
+```
+
+<a id="type-sprite-grid"></a>
+### SpriteGrid
+
+Declared in `packages/project-model/src/sprite-sheet-edit.ts`.
+
+```ts
+/** An even grid of cells on one page: the short way to say hundreds of frames. */
+interface SpriteGrid {
+  /** The page's place in the list (absent 0). */
+  page?: number;
+  /** A cell's width and height in pixels. */
+  cell: [number, number];
+  /** Pixels before the first cell, from the left and from the top (absent none). */
+  margin?: [number, number];
+  /** Pixels between two cells, across and down (absent none). */
+  spacing?: [number, number];
+  /** Columns and rows (absent: as many as fit). */
+  count?: [number, number];
+  /** The frames are called `<name>-<row>-<column>`, both from 0 (absent: `p<page>`). */
+  name?: string;
+}
+```
+
+<a id="type-sprite-page"></a>
+### SpritePage
+
+Declared in `packages/project-model/src/sprite-sheet.ts`.
+
+```ts
+interface SpritePage {
+  /** The colour texture's asset id; its alpha cuts the figure out. */
+  color: string;
+  /** The page's size in pixels as the frames were cut from it. */
+  size: [number, number];
+  normal?: string;
+  packed?: string;
+  emissive?: string;
+}
+```
+
+<a id="type-sprite-sheet"></a>
+### SpriteSheet
+
+Declared in `packages/project-model/src/sprite-sheet.ts`.
+
+```ts
+interface SpriteSheet {
+  spriteSheetFormat: typeof SPRITE_SHEET_FORMAT;
+  sheetId: string;
+  name: string;
+  pixelsPerMetre: number;
+  pivot?: [number, number];
+  palette?: string;
+  pages: SpritePage[];
+  frames: SpriteFrameRow[];
+  animations: SpriteAnimation[];
+}
+```
+
+<a id="type-sprite-sheet-patch"></a>
+### SpriteSheetPatch
+
+Declared in `packages/project-model/src/sprite-sheet-edit.ts`.
+
+```ts
+interface SpriteSheetPatch {
+  name?: string;
+  pixelsPerMetre?: number;
+  /** Null: the sheet has none of its own (the middle of a frame's bottom edge). */
+  pivot?: [number, number] | null;
+  /** Null: the sheet is not an indexed one. */
+  palette?: string | null;
+  /** The whole list: a sheet has a handful of pages, and frames name them by their place. */
+  pages?: SpritePage[];
+  removeFrames?: string[];
+  /** Frames added, or put in place of the one with their id. */
+  frames?: SpriteFrameRow[];
+  removeAnimations?: string[];
+  /** Animations added, or put in place of the one with their name. */
+  animations?: SpriteAnimation[];
+}
+```
+
+<a id="type-sprite-step-row"></a>
+### SpriteStepRow
+
+Declared in `packages/project-model/src/sprite-sheet.ts`.
+
+```ts
+/** A step as stored: its milliseconds, then the names of the events it sends as it starts. */
+type SpriteStepRow = [ms: number, ...events: string[]];
+```
+
+<a id="type-sprite-turn"></a>
+### SpriteTurn
+
+Declared in `packages/project-model/src/sprite.ts`.
+
+```ts
+type SpriteTurn = (typeof SPRITE_TURNS)[number];
 ```
 
 <a id="type-stair-facing"></a>
@@ -1141,7 +1351,7 @@ const TIMELINE_EASINGS: readonly ["linear", "step", "easeIn", "easeOut", "easeIn
 Declared in `packages/project-model/src/timelines.ts`.
 
 ```ts
-const TIMELINE_TRACK_TYPES: readonly ["camera", "transform", "animator", "audio", "dialogue", "effect", "activation", "signal", "fade", "letterbox", "wait", "material", "materialSwap", "environment", "mode", "character"];
+const TIMELINE_TRACK_TYPES: readonly ["camera", "transform", "animator", "sprite", "audio", "dialogue", "effect", "activation", "signal", "fade", "letterbox", "wait", "material", "materialSwap", "environment", "mode", "character"];
 ```
 
 <a id="type-timeline-asset"></a>
@@ -1197,12 +1407,21 @@ interface TimelineKey {
   position?: [number, number, number];
   rotation?: [number, number, number, number];
   scale?: [number, number, number];
-  // animator / audio
+  // animator, audio
   kind?: 'set' | 'trigger' | 'play' | 'music' | 'release' | 'stinger' | 'sfx';
   name?: string;
   value?: TimelineValue | boolean;
   fade?: number;
   layer?: number;
+  // sprite
+  /** An animation of the sheet, played from its start. */
+  animation?: string;
+  /** One frame of the sheet, held. */
+  frame?: string;
+  /** How fast its animations play from here on (1: as the sheet has them). */
+  speed?: number;
+  direction?: SpriteTurn | SpriteDirection;
+  // audio
   asset?: string;
   volume?: number;
   loop?: boolean;
@@ -1280,7 +1499,7 @@ interface TimelineTrack {
   name?: string;
   /** A muted track does nothing (editing aid). */
   muted?: boolean;
-  /** The bound object (a slot name): transform, animator, activation, material. */
+  /** The bound object (a slot name) of the tracks in {@link TIMELINE_TARGET_TRACKS}. */
   target?: string;
   keys: TimelineKey[];
   /** camera: what happens at the end (absent: release). */
@@ -1329,194 +1548,5 @@ interface TrimCell {
   name: string;
   /** [x, y, width, height] in pixels, inside the sheet. */
   rect: [number, number, number, number];
-}
-```
-
-<a id="type-trim-region"></a>
-### TrimRegion
-
-Declared in `packages/project-model/src/voxel-trim-layout.ts`.
-
-```ts
-/**
- * The trim layouts for voxel kit detail pieces, as the kit check reads
- * them (docs/architecture/voxel-trim-layout.md, v1): a kit's layout is
- * its own choice, a recommendation, never a standard. The one named
- * layout, `detail-trim`, is the engine's example, so its rows stay
- * labelled draft; a kit declaring its own sheet layout is checked against
- * that, labelled as the kit's.
- *
- * Pixels are on the authored sheet (glTF convention: v from the top). A
- * field or strip tiles in u (any u is inside it); a cap is one square
- * cell. A UV must stay half a texel inside its region.
- */
-interface TrimRegion {
-  readonly id: string;
-  readonly kind: 'field' | 'strip' | 'profiled' | 'cap';
-  /** The region's real height (field, strips) or side (caps), metres. */
-  readonly metres: number;
-  /** Usable pixel rows, top to bottom (exclusive end). */
-  readonly y: readonly [number, number];
-  /** Usable pixel columns of a cap cell (absent: tiles in u). */
-  readonly x?: readonly [number, number];
-}
-```
-
-<a id="type-trim-row"></a>
-### TrimRow
-
-Declared in `packages/project-model/src/trim-sheet.ts`.
-
-```ts
-/** A row's place on the sheet: pixel rows `top` (inclusive) to `bottom` (exclusive), counted from the image's top. */
-interface TrimRow {
-  /** The semantic slot the row fills (an id: `floor`, `lower_wall`, …); unique on the sheet. */
-  slot: string;
-  top: number;
-  bottom: number;
-  /** Pixels per metre along u for this row (absent: the sheet's). */
-  texelDensity?: number;
-  /** The row tiles in v too (its padding continues its wrap, and strips may stack it up a wall). */
-  tileV?: boolean;
-}
-```
-
-<a id="type-trim-sheet"></a>
-### TrimSheet
-
-Declared in `packages/project-model/src/trim-sheet.ts`.
-
-```ts
-/** A trim sheet's row table (a trim material's `trim`). */
-interface TrimSheet {
-  /** The sheet's size in pixels [width, height] (level 0 of its textures). */
-  size: [number, number];
-  /** Pixels per metre along u (each row may set its own). */
-  texelDensity: number;
-  /** Pixels above and below every row that repeat its edge (or continue its wrap). */
-  padding: number;
-  /** At least one row, or none on a decal page (a sheet with cells, used as a decal source): every reader takes none. */
-  rows: TrimRow[];
-  /** Decal cells (absent: none). */
-  cells?: TrimCell[];
-  /**
-   * Rows are drawn at their real metre height (absent: the way sheets were
-   * drawn before, each part fitted to a whole number of rows — stored sheets
-   * keep their look until this is turned on). See `trimRunMapping`.
-   */
-  realHeight?: boolean;
-}
-```
-
-<a id="type-ui-action"></a>
-### UiAction
-
-Declared in `packages/project-model/src/ui-documents.ts`.
-
-```ts
-/** What a button click (or an input submit, a cancel, a focus) does. */
-type UiAction =
-  /** Raise a UI event to scripts (on the next input frame). */
-  | { do: 'event'; name: string; value?: UiScalar | UiBinding }
-  /** An engine action of the game shell (resume, quit to title, save, load, set a setting, …). */
-  | { do: 'engine'; action: UiEngineAction; screen?: 'title' | 'pause' | 'settings' | 'controls' | 'save' | 'load'; scene?: string; slot?: string; setting?: SettingsEngineBinding; value?: number | string; step?: number; input?: string; device?: 'keyboardMouse' | 'gamepad'; index?: number; part?: 'negative' | 'positive' | 'up' | 'down' | 'left' | 'right'; policy?: 'swap' | 'refuse' | 'allow' }
-  /** Show / hide / toggle a UI document (through the input frame, so replays hold). */
-  | { do: 'show' | 'hide' | 'toggle'; doc: string }
-  /** Play a tween of this document (presentation only). */
-  | { do: 'play'; tween: string; widget?: string }
-  /** Switch to a game mode (through the input frame, so replays hold). */
-  | { do: 'mode'; mode: string }
-  /**
-   * A dialogue input (on the next input frame, so replays hold):
-   * advance (or reveal the rest of the line), choose (the list item's index,
-   * or `value`), skip (toggle skipping seen lines), auto (toggle
-   * auto-advance), backlog (toggle the backlog view).
-   */
-  | { do: 'dialogue'; input: UiDialogueInput; value?: number }
-  /**
-   * Submit a text input of this document (`input`: its id; one in the same list item first): its `onSubmit` runs with
-   * its text as Enter would (a password's once, secret), without taking the focus from where it is.
-   */
-  | { do: 'submit'; input: string };
-```
-
-<a id="type-ui-bindable"></a>
-### UiBindable
-
-Declared in `packages/project-model/src/ui-documents.ts`.
-
-```ts
-type UiBindable<T> = T | UiBinding;
-```
-
-<a id="type-ui-binding"></a>
-### UiBinding
-
-Declared in `packages/project-model/src/ui-documents.ts`.
-
-```ts
-/** A value from the view model: `{ "bind": "path" }` (`"!path"` negates a boolean). */
-interface UiBinding {
-  bind: string;
-}
-```
-
-<a id="type-ui-color"></a>
-### UiColor
-
-Declared in `packages/project-model/src/ui-documents.ts`.
-
-```ts
-/** A colour: `#rgb`, `#rrggbb` or `#rrggbbaa`. */
-type UiColor = string;
-```
-
-<a id="type-ui-dialogue-input"></a>
-### UiDialogueInput
-
-Declared in `packages/project-model/src/ui-documents.ts`.
-
-```ts
-type UiDialogueInput = 'advance' | 'choose' | 'skip' | 'auto' | 'backlog';
-```
-
-<a id="type-ui-document"></a>
-### UiDocument
-
-Declared in `packages/project-model/src/ui-documents.ts`.
-
-```ts
-interface UiDocument {
-  uiDocumentId: string;
-  name: string;
-  /** Z-order layer (−100–100, higher on top; absent 0). Documents of one layer stack in show order. */
-  layer?: number;
-  /** A modal document blocks the documents under it and takes the focus (absent false). */
-  modal?: boolean;
-  /** Take the keyboard/gamepad focus when shown (absent: `modal`). */
-  focus?: boolean;
-  /** The input action map active while it has the focus (absent: every map stays active). */
-  actionMap?: string;
-  theme?: string;
-  /**
-   * Scale with the view: `reference` [w, h] px drawn to fit the view
-   * (`fit`), its width or its height, to cover it (`cover`: the box larger
-   * than the view, centred) or to fit and grow the box to the view's aspect
-   * (`expand`: anchors 0 and 1 are the view's edges).
-   */
-  scale?: { reference: [number, number]; mode: UiScaleMode };
-  styles?: Record<string, UiStyle>;
-  icons?: Record<string, UiIcon>;
-  tweens?: Record<string, UiTween>;
-  showTween?: string;
-  hideTween?: string;
-  initialFocus?: string;
-  /** What the cancel input (Back, pad B) does while it has the focus. */
-  onCancel?: UiAction | UiAction[];
-  /** The sounds of every widget that takes the pointer or the focus, unless its style or itself names one. */
-  sounds?: UiSounds;
-  /** Texture asset ids fetched and decoded when the document opens (before widgets reference them). */
-  preloadImages?: string[];
-  root: UiWidget;
 }
 ```

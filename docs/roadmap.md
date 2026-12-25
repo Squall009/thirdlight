@@ -200,6 +200,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 29. **62 Prop hitches in exports** (owner, 2026-12-17; investigation `docs/briefs/perf-hitches-2026-12-17.md`, plan `docs/plan-phase-62.md`, approved 2026-12-17): props into the static shadow map, three's static flag, shadow sources by look, set shadow programs built ahead and kept, D1703, a keyboard-free capture (`--tl-capture=60`). DONE + merged + deployed 2026-12-17 (394ccd70). Next for hitches: fix 5 (fewer set draws, D1700) and the map steps (D1704); on the owner's word.
 30. **63 The frame on Steam-CT** (owner, 2026-12-18; plan `docs/plan-phase-63.md`, reviewed): the owner's captures show a CPU-bound page (GPU idle), the 30 Hz cap not holding (frames of 1 and 2 refreshes), ~4–5 ms fixed a scene render, characters' poses 4.5 ms; pacer fix, spans + CPU profile, unseen characters' poses skipped; tests on this host (same hardware). DONE + merged + deployed 2026-12-18 (cd7e094ae).
 31. **64 Quit, fewer set draws, static map steps** (owner, 2026-12-18; plan `docs/plan-phase-64.md`, reviewed, approved with changes): U15 quit (`quit` action, `ctx.app.quit()`), fix 5 (D1751/D1700: one render object a material group), D1704 (the static map shifted at a step). DONE 2026-12-19 (`phase-64`): U15 proven under Xvfb, fix 5 −1.77 ms first render (pool 2.88 MB), static shift −0.50 ms (`inStrip: 0`, D1800 open for overlap `aSky` patch).
+32. **65 Sprites in a 3D world** (owner; plan `docs/plan-phase-65.md`, split by the owner 2026-12-24, reviewed, built and merged 2026-12-25, all its parts in a row): 65.0 a proof in pictures drawn without the owner's hardware; 65a a working sprite (import, place, animate, light, export); 65b the workflow (editor, animator states and timeline, focus and camera step, a starter). What it costs on a graphics card is to be measured. Its five other items are in the noted list below.
 - **Held by the owner 2026-12-12**: G33 curved/tapered construction. **55 Worlds and content on demand: not
   needed (owner 2026-12-13)**: a web export already fetches each region file from its server only when the camera
   first reaches it, so a player downloads what they visit and a published change costs only the changed files; a whole-
@@ -208,6 +209,21 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 
 **The order sticks through 48 and the merge to main, which is the priority; nothing is inserted before it**
 (owner, 2026-11-26). Noted for after the merge (add a line here, do not start it):
+- **Music loop points and pixel UI** (was 65.8; owner, 2026-12-24: a small batch when a game needs it; S): start and end on
+  an audio asset, gapless, for long tracks too (audio loops whole files, and tracks over 60 s stream through a media
+  element); a nearest-scaling option for UI images and styles, 9-slice included, and a whole-number UI scale (the 9-slice
+  canvas smooths today). Done when the loop has no gap at the join and UI texels are even at whole scales.
+- **Screen transitions** (was 65.9; owner, 2026-12-24, as above; M, changes the renderer): a wipe driven by a greyscale mask
+  a project may supply, a mosaic and a dissolve between the old and the new picture, for scene loads, mode switches and
+  timelines (today: a plain colour fade). Done when each kind runs over a load with no empty or stale frame.
+- **String tables** (was 65.10; owner, 2026-12-24, as above; M): a table per language for dialogue ids and UI text keys, a
+  fallback language, a script lookup and a report of missing entries (dialogue lines have ids for it, no table reads
+  them). Done when the language switches at run time and missing entries are listed.
+- **Coverage-keeping mips** (was 65.11, D1300; owner, 2026-12-24, as above; S): fine cut-outs vanish with distance, leaves
+  and far sprites alike. Done when a 45 % mask keeps its coverage down the mip chain.
+- **Moving bodies on paths** (was 65.12; owner, 2026-12-24, as above; M, lowest priority): an optional set of moving discs a
+  path query avoids; `findPath` stays voxels only, and games can steer round bodies today. Done when two walkers pass
+  each other in a corridor wide enough for both.
 - TOP's U15 (2026-12-17): a game can quit itself (engine action `quit`, `ctx.app.quit()` after saves, `canQuit` false in Play and browsers); waits for the owner.
 - **Render bundles for the GPU-culled draws, pass-aware** (59e.1, plan-59 §9 and Results 59e.0): 94–95 % of the settled demo's main-pass draws are GPU-culled indirect draws and the draws are about three quarters of its 7–12 ms, but three r187 gives the two-pass frame's renders one render context, so a `BundleGroup` would replay the first render's set in the second; needs per-render bundle groups and the instanced occluders' two lists kept apart, checked in pictures. Also seen: the dynamic shadow map walks 1,786 objects and lists 384 to draw 37.
 - **Cutting the other long voxel jobs** (59a.3): mip downsamples (224 ms), level ≥ 1 derives (200 ms), `voxel-cover` (up to 756 ms) and seams (81 ms) still run whole on one worker; each needs a job field (octants, sections at a level, quarter footprints, face strips): a protocol step for the reviewer. They delay streaming, not frames.

@@ -1,7 +1,7 @@
 # Animation
 
 Animator controllers (states, transitions, blend trees, layers and bone
-masks, look-at), character parts worn on a rig, and sockets: objects riding
+masks, look-at; the states of a sprite's animations), character parts worn on a rig, and sockets: objects riding
 on a model's nodes. Step by
 step: [the animator guide](../guides/animator.md). Each node of the animator
 graphs: [Animator layer](../reference/graph-animator.md).
@@ -101,6 +101,39 @@ to the model it animates: its clips then appear in the Animator's clip lists
 for that model (as `clip · file`) and play on it, matched by bone names (the
 field reports animated bones the rig does not have; those stay still). MCP:
 `setAssetOptions {assetId, clipsFor: rigAssetId | null}`.
+
+**A sprite's animations.** An object that shows a [sprite](sprites.md) takes an animator
+too, whose states play animations of its sprite sheet by their names. Make
+one with Create → **Animator controller of a sprite**, or **Animator
+controller of a sprite: character locomotion** (from the sheet's idle and run
+or walk, and jump, fall and land where it has them): the sheet shown in the
+Inspector is used, else the project's first. Parameters, conditions, exit
+times (how often the animation has gone through), speeds and Any State work as
+above. Pictures do not mix, so a transition cuts: it has no crossfade and
+nothing to interrupt, and there are no layers, blend trees, morph targets or
+clip events (a sheet's steps name their own events, and scripts hear them in
+`ctx.events` as a clip's).
+
+- A controller names animations, not a sheet, so figures drawn alike share
+  one. The sheet picked in the tab's toolbar is where the **Animation**
+  pickers take their names from: that of an object that plays the controller,
+  until you pick another. A name the sheet of an object lacks is a line in
+  Problems; in the game the picture before it stays, with a warning.
+- Only a controller of sprite animations goes on a sprite, and only one of
+  clips on a model; the other is refused.
+- The states say what is shown: `ctx.sprite(id)`'s `play`, `queue`, `stop`,
+  `show` and `setSpeed` then change nothing (a warning once), while turning
+  the figure (`setDirection`, `face`) and changing its sheet work as before.
+- The sprite's own speed multiplies the states'.
+- The preview pane runs the controller on a figure of that sheet: set its
+  parameters and fire its triggers there.
+
+MCP: `setAnimator` with `motion: {kind: "sprite", animation}` in every state;
+the graph's kind is `animator-sprite`.
+
+**Saves.** A project save that includes the objects' state brings every
+animator back into its states, at the time in them and in the crossfade it was
+in, with its parameters (see [Saves](saves.md)).
 
 **Older projects' idle/run/airborne animation.** A model object that still has the
 old `modelAnimation` profile keeps playing it until the project is opened

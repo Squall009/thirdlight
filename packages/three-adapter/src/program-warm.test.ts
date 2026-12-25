@@ -36,7 +36,7 @@ import { AFTER_PYRAMID_KEY } from './occlusion-passes';
 import { SEE_THROUGH_KEY } from './see-through';
 import { SURFACE_READ_KEY } from './surface-cache-read';
 import { VoxelWorldDraws } from './voxel-world-draws';
-import { dedupedSceneDrawables, DRAWN_ELSEWHERE_KEY, hiddenWarmDraw, meshWarmDraw, programKeyOf, programsStateOf, ProgramWarmer, sceneLightingWarmDraw, skinnedBatchWarm, WARM_GROUP_DRAWS, warmShownModels, type WarmKind } from './program-warmer';
+import { dedupedSceneDrawables, DRAWN_ELSEWHERE_KEY, hiddenWarmDraw, meshWarmDraw, programKeyOf, programsStateOf, ProgramWarmer, sceneLightingWarmDraw, kindBatchWarm, WARM_GROUP_DRAWS, warmShownModels, type WarmKind } from './program-warmer';
 import { RenderGraph } from './render-graph';
 import { StampedDrawCut } from './stamped-draw-cut';
 import { wgslOf, wgslRenderer } from './test-wgsl';
@@ -658,7 +658,7 @@ describe('a scene\'s programs warmed at its load', () => {
       wantBackground: (g, done) => g.forEach((objs, i) => asked.push({ objs: [...objs], done: () => (done as unknown as (i: number) => void)?.(i) })),
     });
     const scene = new THREE.Scene();
-    const warm = skinnedBatchWarm(new Set());
+    const warm = kindBatchWarm('skinned-batch', new Set());
     const batch = (material: THREE.Material): THREE.Mesh => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(), material);
       scene.add(m);
@@ -679,6 +679,42 @@ describe('a scene\'s programs warmed at its load', () => {
     warmer.frame();
     expect([second.visible, cutout.visible]).toEqual([true, false]);
     expect(asked).toHaveLength(2);
+  });
+
+  it('hands a batch of sprites over with its shadow\'s program, and says when it is drawn from then on', () => {
+    const waits: (() => void)[] = [];
+    const shadows: THREE.Object3D[][] = [];
+    const shown: THREE.Object3D[] = [];
+    const warmer = new ProgramWarmer({
+      idle: () => false,
+      want: () => undefined,
+      wantGroups: () => undefined,
+      wantBackground: (_g, done) => void waits.push(() => done?.(true)),
+      wantShadows: (g, _presents, done) => {
+        shadows.push(...g.map((objs) => [...objs]));
+        waits.push(() => done?.(true));
+      },
+      shown: (objects) => void shown.push(...objects),
+    });
+    const scene = new THREE.Scene();
+    const warm = kindBatchWarm('sprites', new Set());
+    const batch = (castShadow: boolean): THREE.Mesh => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshStandardMaterial());
+      m.castShadow = castShadow;
+      scene.add(m);
+      warmer.add(warm(m));
+      return m;
+    };
+    const casts = batch(true);
+    warmer.frame();
+    expect([casts.visible, shadows, shown]).toEqual([false, [[casts]], []]);
+    for (const done of waits.splice(0)) done();
+    warmer.frame();
+    expect([casts.visible, shown]).toEqual([true, [casts]]);
+    // The next one waits for nothing: it is in the maps from the frame it comes in.
+    const next = batch(true);
+    warmer.frame();
+    expect([next.visible, shadows.length, shown.length]).toEqual([true, 1, 1]);
   });
 
   it('re-warms hidden or parent-hidden foreground model and skinned-batch reps on rebuild while skipping detached ones', () => {

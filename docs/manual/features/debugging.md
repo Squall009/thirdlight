@@ -180,7 +180,7 @@ performance harness always runs with `none`.
 
 ## Ambient occlusion, render scale and dynamic resolution
 
-Three render
+Four render
 settings a game sets in **Project Settings → Quality → Rendering** and a
 player may change:
 
@@ -249,11 +249,36 @@ player may change:
   than any frame: the pictures' textures keep the size of the highest scale and
   a smaller picture uses a part of them (so GPU memory does not shrink with the
   scale); SMAA, FXAA and FSR 1 still make theirs again.
+- **Sharp pixels** (`sharp_pixels`, 0 off — the default — or 1) draws every
+  pixel at every quality level, for a game whose [sprites](sprites.md) or
+  pixel art should keep their edges: the render scale stays 1, dynamic
+  resolution off and nothing is smoothed over time, whatever the project, the
+  level and the player set for those. A level then trades shadows, light and
+  effects, not sharpness.
+  - *On a scaled display* (125 %, 150 %) a game is otherwise drawn at one
+    pixel for each CSS pixel and enlarged by the browser, which softens it.
+    With sharp pixels each drawn pixel covers a whole number of the display's
+    own, enlarged without smoothing. A full HD screen is drawn at its own
+    1920 × 1080 whatever it is scaled to. A larger one is drawn at its own
+    pixels as long as they are at most twice those the level would draw, and
+    else at one for each 2 × 2 of them: a 4K screen at 150 % or 200 % is drawn
+    at 1920 × 1080. A level's **Pixel ratio cap** above 1 allows more.
+  - *Edges of the 3D world* stay smooth: multisampled where the look has no
+    post effect, and by SMAA where it has one, which leaves the sprites'
+    pixels as they were drawn.
+  - *What it costs*: low and medium draw 2.25 times the pixels they do at
+    their scale of 0.667, and SMAA adds its three passes to a look with an
+    effect. That has not been measured on a graphics card yet: as an
+    estimate, a scene whose GPU time at low is under 7 ms should still make
+    60 frames a second, and one under 15 ms at medium an even 30. Try it on
+    the slowest machine the game is for (`?sharpPixels=on` and `off` on an
+    export's address compare the two), or leave the choice to the player.
+  The Scene view draws with it too.
 
 A player's setting: a field of the save schema's settings document bound to
 the engine with `engine: 'ambientOcclusion'` (an enum of `off`, `ssao`,
-`gtao`), `'renderScale'` (a number field with `min` ≥ 0.5 and `max` ≤ 1) or
-`'dynamicResolution'` (a bool) applies the value the player set — from the
+`gtao`), `'renderScale'` (a number field with `min` ≥ 0.5 and `max` ≤ 1),
+`'dynamicResolution'` or `'sharpPixels'` (a bool) applies the value the player set — from the
 start and whenever the document is written (the game's settings screen, or a
 script's `ctx.saves.setSetting`). A field the player never changed leaves the
 quality level and the project's setting alone: its default is what the
@@ -262,7 +287,7 @@ the project's starting level; volume and `frameRateCap` fields apply their
 default from the start). The stored settings document keeps only the fields
 the player set. The Saves panel gives a new binding its shape.
 Play diagnostics report `renderer.render` (`ambientOcclusion`, `renderScale`,
-`dynamicResolution`, the `scale` drawn now, `upscale` (`fsr1`, `bilinear` or
+`dynamicResolution`, `sharpPixels`, the `scale` drawn now, `upscale` (`fsr1`, `bilinear` or
 `taau`), `internal`: the scene's size in pixels, `taauHolding`: temporal
 upscaling held a still picture on the last frame, and dynamic resolution's
 state: its source `gpu` or `frame`, the last load, steps down and up).

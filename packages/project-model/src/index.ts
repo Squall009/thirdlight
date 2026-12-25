@@ -551,7 +551,7 @@ export {
   type GraphPortType,
   type GraphValue,
 } from './graph';
-export { ANIMATOR_BLEND_GRAPH_KIND, ANIMATOR_GRAPH_KIND, ANIMATOR_LAYER_GRAPH_KIND, GRAPH_KINDS, TEST_GRAPH_KIND } from './graph-kinds';
+export { ANIMATOR_BLEND_GRAPH_KIND, ANIMATOR_GRAPH_KIND, ANIMATOR_LAYER_GRAPH_KIND, ANIMATOR_SPRITE_GRAPH_KIND, GRAPH_KINDS, TEST_GRAPH_KIND } from './graph-kinds';
 // Visual scripts (the `behavior` graph kinds, their node catalogue and compile checks).
 export {
   BEHAVIOR_API_NODES,
@@ -701,6 +701,29 @@ export {
 // Dressings (content.dressings): what grows on the voxel materials that name them (voxel.dressing), as ordered species entries.
 export { canonicalDressing, canonicalDressings, DRESSING_CLASSES, DRESSING_COVER_FIELDS, DRESSING_COVER_PLACEMENT_FIELDS, DRESSING_DRAWING_FIELDS, DRESSING_FORMAT, DRESSING_LARGE_FIELDS, DRESSING_LAST_LEVEL_TRIANGLES_ADVISED, DRESSING_LIMITS, dressingModels, dressingSpeciesRule, namedDressings, PLANT_BRUSH_LIMITS, validateDressing, validateDressings, type DressingAreaBox, type DressingClass, type DressingConditions, type DressingDef, type DressingNoise, type DressingSpecies } from './dressing';
 export { BIOME_FORMAT, BIOME_LIMITS, BIOME_REFUSED_CONDITIONS, biomeGroundIds, biomeMissingMaterials, canonicalBiome, canonicalBiomes, validateBiome, validateBiomes, type BiomeDef, type BiomeMissingMaterial, type BiomeRule } from './biome';
+// Sprite sheets (content.spriteSheets): images cut into frames and the animations of a flat figure; edits as patches; what Problems says of them.
+export {
+  canonicalSpriteSheet, canonicalSpriteSheets, SPRITE_DIRECTION_SETS, SPRITE_DIRECTIONS, SPRITE_LIMITS, SPRITE_PAGE_MAPS, SPRITE_SHEET_FORMAT, spriteDirectionFrames, spriteFrame, spriteSheetTextures, validateSpriteSheet, validateSpriteSheets,
+  type SpriteAnimation, type SpriteDirection, type SpriteDirectionFrames, type SpriteFrame, type SpriteFrameRow, type SpritePage, type SpriteSheet, type SpriteStepRow,
+} from './sprite-sheet';
+export { applySpriteSheetPatch, SPRITE_PATCH_FIELDS, spriteGridFrames, spriteSheetDiff, type SpriteGrid, type SpriteSheetPatch } from './sprite-sheet-edit';
+export { closeSpriteFrames, COMPRESSED_BLOCK_PX, spriteSheetProblems, spriteUseProblems, type SpriteSheetProblem } from './sprite-sheet-check';
+export { entitySpriteSheet, shippedSpriteSheets } from './sprite-sheet-use';
+export { spriteTimings, spriteTimingsProblem, type SpriteAnimationTiming, type SpriteTiming } from './sprite-timing';
+export {
+  canonicalSprite,
+  SPRITE_COMPONENT_LIMITS,
+  SPRITE_DEFAULTS,
+  SPRITE_FACINGS,
+  SPRITE_FIELDS,
+  SPRITE_LOOK_FIELDS,
+  SPRITE_TURNS,
+  validateSpriteComponent,
+  type SpriteComponent,
+  type SpriteFacing,
+  type SpriteLookOverride,
+  type SpriteTurn,
+} from './sprite';
 // The voxel source of the rule scatter core: a chunk's cover points from its cells and its materials' dressings.
 export { bakedSpeciesRule, VOXEL_COVER_JOB, VOXEL_COVER_REACH_M, voxelCoverJobHandlers, voxelCoverOfCells, voxelCoverPoints, voxelCoverTable, voxelCoverTransfer, voxelPointScatterSurface, voxelScatterSurface, voxelSurfaceReader, type PointSurfaceSource, type VoxelCoverDressing, type VoxelCoverInput, type VoxelCoverOutput, type VoxelCoverSet, type VoxelCoverTable, type VoxelSpeciesSurface, type VoxelSurfaceReader } from './voxel-dressing-source';
 export { coverGroundTint, coverSpeciesCoverage, coverSpeciesReachM, modelDrawnAlbedo, modelFootprintM2, voxelCoverTints, type CoverGroundTint, type CoverModelRead, type CoverTexels, type CoverSpeciesPart, type CoverTintReads } from './voxel-cover-tint-source';
@@ -880,6 +903,7 @@ export {
   ANIMATOR_PARAMETER_TYPES,
   ANIMATOR_RESERVED_GRAPH_ID_RE,
   animatorAssetIds,
+  animatorFamily,
   animatorsForRuntime,
   animatorStates,
   canonicalAnimatorController,
@@ -898,6 +922,7 @@ export {
   type AnimatorConditionOp,
   type AnimatorController,
   type AnimatorEvent,
+  type AnimatorFamily,
   type AnimatorLayer,
   type AnimatorLayout,
   type AnimatorLookAt,

@@ -61,13 +61,15 @@ image or six cube faces) with its image-based lighting, fog, fog volumes
 in games without level bounds) and the whole post stack per quality level —
 ambient occlusion, depth of field, bloom, grading with lift/gamma/gain, the
 LUT and the vignette, SMAA/FXAA and AgX/ACES/Neutral tone mapping — as
-three's node post-processing. A level's own look works the same (once
+node post-processing, three's or the engine's own (the
+[depth of field](environment.md#depth-of-field)). A level's own look works the same (once
 compared, 21 environments, with the old WebGL renderer's reference images;
 now judged from a phase's pictures). Differences from the old WebGL renderer you may
 see: scene fog is mixed before tone mapping (the WebGL renderer mixed it
 after when there was no post stack), so its tint is a little different;
-ambient occlusion has a different noise pattern and depth of field a
-slightly different blur shape; the low quality level also turns MSAA off;
+ambient occlusion has a different noise pattern; the colours of what depth of
+field leaves sharp no longer run into the blur round it; the low quality level
+also turns MSAA off;
 bloom compares its threshold with the exposed colour, fades in over a soft
 knee below it and glows with only the part above it (the old renderer glowed
 with the whole colour of anything over the threshold, before exposure), so a

@@ -140,7 +140,7 @@ function stocked(tag: string): { dir: string; open: () => WorkspaceService } {
   const s = p.open();
   try {
     for (const id of ['crate', 'barrel', 'rig', 'moves', 'tuft', 'log-end']) asset(s, 'model', id, 'models');
-    for (const id of ['rock-map', 'moss-map', 'spare-map', 'logo', 'badge', 'face', 'sky', 'star', 'button']) asset(s, 'texture', id, 'textures');
+    for (const id of ['rock-map', 'moss-map', 'spare-map', 'logo', 'badge', 'face', 'sky', 'star', 'button', 'hero-page', 'cape-page']) asset(s, 'texture', id, 'textures');
     for (const id of ['step', 'voice', 'door', 'hum']) asset(s, 'audio', id, 'sounds');
     ok(s, 'setAssetOptions', { assetId: 'moves', clipsFor: 'rig' });
     ok(s, 'setMaterial', material('rock', 'rock-map'));
@@ -155,7 +155,7 @@ function stocked(tag: string): { dir: string; open: () => WorkspaceService } {
     ok(s, 'setEffect', { effect: { effectId: 'smoke', name: 'Smoke', duration: 2, loop: true, seed: 1, bounds: { center: [0, 1, 0], size: [4, 4, 4] }, systems: [] } });
     const clip = { kind: 'clip', clip: { assetId: 'moves', clip: 'idle', duration: 1 } };
     for (const id of ['walker', 'swimmer']) ok(s, 'setAnimator', { controller: { controllerId: id, name: id, parameters: [], states: [{ id: 'idle', name: 'Idle', motion: clip, speed: 1, loop: true }], transitions: [], entry: 'idle', events: [] } });
-    ok(s, 'setScriptLibrary', { libraryId: 'sounds', name: 'Sounds', files: [{ path: 'src/index.ts', text: 'export const DOOR = "door";\n' }] });
+    ok(s, 'setScriptLibrary', { libraryId: 'sounds', name: 'Sounds', files: [{ path: 'src/index.ts', text: 'export const DOOR = "door";\nexport const CAPE = "cape";\n' }] });
     ok(s, 'setScriptLibrary', { libraryId: 'maths', name: 'Maths', files: [{ path: 'src/index.ts', text: 'export const TWO = 2;\n' }] });
     for (const id of ['spinner', 'idler']) ok(s, 'publishBehavior', { behaviorId: id, displayName: id, mode: 'declaration-create', declaration: { properties: [] } });
     ok(s, 'setUiTheme', { theme: { uiThemeId: 'dark', name: 'Dark', styles: { button: { fontSize: 24 } }, icons: { badge: { asset: 'badge' } } } });
@@ -183,7 +183,21 @@ function stocked(tag: string): { dir: string; open: () => WorkspaceService } {
     ok(s, 'deleteEntity', { entityId: stackId });
     prefabOf(s, 'painted', { kind: 'box' });
     prefabOf(s, 'spare', { kind: 'group' });
+    // Sprite sheets: one the scene shows, one only a prefab shows, one only a placed copy of it changed to, one only a script names, one in nothing.
+    const sheet = (sheetId: string, color: string): Result => ok(s, 'setSpriteSheet', { sheet: { spriteSheetFormat: 1, sheetId, name: sheetId, pages: [{ color, size: [64, 64] }], pixelsPerMetre: 16, frames: [['f', 0, 0, 0, 16, 16]], animations: [] } });
+    for (const id of ['hero', 'villager', 'winter', 'spare-sheet']) sheet(id, 'hero-page');
+    sheet('cape', 'cape-page');
+    const flat = (name: string, sheetId: string): string => {
+      const id = madeId(ok(s, 'createEntity', { sceneId: 'scene-main', kind: 'group', name }));
+      ok(s, 'setComponent', { entityId: id, component: 'sprite', value: { sheet: sheetId } });
+      return id;
+    };
+    flat('Hero', 'hero');
+    const guard = flat('Guard', 'villager');
+    ok(s, 'createPrefab', { prefabId: 'guard', displayName: 'Guard', sourceEntityId: guard });
+    ok(s, 'deleteEntity', { entityId: guard });
     // What the scene and the project's settings use.
+    ok(s, 'setComponent', { entityId: madeId(ok(s, 'instantiatePrefab', { sceneId: 'scene-main', prefabId: 'guard' })), component: 'sprite', value: { sheet: 'winter' } });
     ok(s, 'instantiatePrefab', { sceneId: 'scene-main', prefabId: 'stack' });
     // A placed copy that wears another material than its prefab, and an object that gives a graph material another texture.
     const copy = ok(s, 'instantiatePrefab', { sceneId: 'scene-main', prefabId: 'painted' });
@@ -223,6 +237,7 @@ const SINGLE: Readonly<Record<string, [op: string, idKey: string]>> = {
   voxelkit: ['deleteVoxelKit', 'voxelKitId'],
   dressing: ['deleteDressing', 'dressingId'],
   biome: ['deleteBiome', 'biomeId'],
+  spritesheet: ['deleteSpriteSheet', 'sheetId'],
 };
 
 describe('deleting many items in one command', () => {
@@ -253,6 +268,12 @@ describe('deleting many items in one command', () => {
         'audio:door': 'asset "door" cannot be deleted: used by library sounds (src/index.ts)',
         'uitheme:dark': 'uitheme "dark" cannot be deleted: used by ui hud',
         'prefab:box': 'prefab "box" cannot be deleted: used by prefab stack',
+        'spritesheet:hero': 'spritesheet "hero" cannot be deleted: used by scene Main (Hero)',
+        'spritesheet:villager': 'spritesheet "villager" cannot be deleted: used by prefab guard',
+        'spritesheet:winter': 'spritesheet "winter" cannot be deleted: used by scene Main (a copy of guard)',
+        'spritesheet:cape': 'spritesheet "cape" cannot be deleted: used by library sounds (src/index.ts)',
+        'spritesheet:spare-sheet': 'goes',
+        'texture:cape-page': 'asset "cape-page" cannot be deleted: used by spritesheet cape',
       });
     } finally {
       s.close();
@@ -270,7 +291,7 @@ describe('deleting many items in one command', () => {
       expect(revision(s)).toBe(at + 1);
       const stays = kept(r);
       // What only the selection used went with it, however long the chain: timeline, dialogue, dialogue, voice.
-      for (const id of ['timeline:opening', 'dialogue:intro', 'dialogue:talk', 'asset:voice', 'material:graphed', 'graph:tint', 'animator:swimmer', 'library:sounds', 'asset:door', 'envpreset:night', 'asset:sky', 'prefab:spare', 'voxelkit:log']) expect(gone(r), id).toContain(id);
+      for (const id of ['timeline:opening', 'dialogue:intro', 'dialogue:talk', 'asset:voice', 'material:graphed', 'graph:tint', 'animator:swimmer', 'library:sounds', 'asset:door', 'envpreset:night', 'asset:sky', 'prefab:spare', 'voxelkit:log', 'spritesheet:cape', 'asset:cape-page']) expect(gone(r), id).toContain(id);
       expect(stays).toEqual({
         'scene:scene-main': 'a scene is deleted on its own, once it is empty (deleteScene)',
         'prefab:stack': 'used by scene Main (a copy of stack)',
@@ -295,6 +316,11 @@ describe('deleting many items in one command', () => {
         'asset:logo': 'used by ui hud',
         'asset:badge': 'used by uitheme dark',
         'asset:face': "used by the project's speakers",
+        'spritesheet:hero': 'used by scene Main (Hero)',
+        'prefab:guard': 'used by scene Main (a copy of guard)',
+        'spritesheet:villager': 'used by prefab guard',
+        'spritesheet:winter': 'used by scene Main (a copy of guard)',
+        'asset:hero-page': 'used by spritesheet winter',
       });
       expect(r.change!.keptCount).toBe(Object.keys(stays).length);
       // Every selected item either went or stayed, and the index and the game folder have exactly what stayed.

@@ -91,7 +91,7 @@ prefab's slots (a pooled copy keeps what a script dressed it in).
 
 What stays in the scene is what the scene itself keeps: an instance set,
 vertex paint, folders, voxel worlds, structures, water and fog bodies. The exact list
-is in [prefabs in the reference](../reference/content-blocks-dialogue-settings.md#content-prefabs).
+is in [prefabs in the reference](../reference/content-blocks-shell.md#content-prefabs).
 
 The scene's own rules hold for copies: a player controller is a root object,
 the live camera is the enabled one with the highest priority, and a scene's

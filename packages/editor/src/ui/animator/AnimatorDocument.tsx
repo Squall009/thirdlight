@@ -2,7 +2,8 @@
  * The "Animator: <controller>" tab of the editor window — the controller's
  * state machine on the graph framework.
  *
- * - The graph: the layer's states (clip, blend tree, empty), the fixed Entry
+ * - The graph: the layer's states (clip, blend tree, empty; a sprite's
+ *   animation in a sprite's controller, which has one layer), the fixed Entry
  *   and Any State nodes and one wire per state pair with transitions (a
  *   count on the wire when a pair has several). Every gesture is one
  *   `graphEdit` on owner kind `animator` (the backend writes it into the
@@ -24,12 +25,12 @@ import { useEffect, useMemo, useState, type JSX } from 'react';
 import type { AnimatorController, AnimatorLayer, GraphValue } from '@thirdlight/project-model';
 
 import { GraphEditor } from '../../graph/GraphEditor';
-import { animatorBlendStateOf, animatorGraphOf, animatorLayerOf, animatorOwnerId, animatorTransitionPairs, parseAnimatorOwnerId, type AnimatorOwnerTarget } from '@thirdlight/project-model/animator-graph';
+import { animatorBlendStateOf, animatorFamily, animatorGraphOf, animatorLayerOf, animatorOwnerId, animatorTransitionPairs, parseAnimatorOwnerId, type AnimatorOwnerTarget } from '@thirdlight/project-model/animator-graph';
 import type { GraphKindDef, GraphOp } from '../../graph/model';
-import { allStateIds, LayerSettings, MAX_LAYERS, newId, ParameterList, useClipChoices, useRigOf, type BoneInfo, type ClipInfo } from './parts';
+import { allStateIds, LayerSettings, MAX_LAYERS, newId, ParameterList, useClipChoices, useRigOf, useSheetOf, type BoneInfo, type ClipInfo } from './parts';
 import { usePreview } from '../preview/preview-request';
 import { EditorToolbar, ToolButton, ToolbarSpacer } from '../chrome/EditorChrome';
-import { MODEL_KINDS, RefPicker, useFirstEntry } from '../catalog/RefPicker';
+import { MODEL_KINDS, RefPicker, SPRITE_SHEET_KINDS, useFirstEntry } from '../catalog/RefPicker';
 
 export interface AnimatorDocumentProps {
   controllerId: string;
@@ -50,6 +51,9 @@ export interface AnimatorDocumentProps {
   onSelection: (ownerId: string, ids: readonly string[]) => void;
   /** An item to select and frame (from the Inspector). */
   focus: { id: string; nonce: number } | null;
+  /** The sheet a sprite's controller takes its animations' names from (null: none chosen, no object plays it), and choosing another. */
+  sheet: string | null;
+  onSheet: (sheetId: string) => void;
 }
 
 /** The target to show: the requested one when it still exists, else the base layer. */
@@ -68,6 +72,8 @@ function layerOfState(c: AnimatorController, stateId: string): number {
 
 export function AnimatorDocument(p: AnimatorDocumentProps): JSX.Element {
   const controller = p.controllers.find((c) => c.controllerId === p.controllerId) ?? null;
+  const sprites = controller !== null && animatorFamily(controller) === 'sprite';
+  const { sheetId, sheet } = useSheetOf(sprites, p.sheet);
   const firstAsset = useRigOf(controller);
   const firstModel = useFirstEntry(MODEL_KINDS).first;
   const [picked, setModel] = useState<string>('');
@@ -75,7 +81,7 @@ export function AnimatorDocument(p: AnimatorDocumentProps): JSX.Element {
     if (firstAsset !== undefined) setModel(firstAsset);
   }, [firstAsset]);
   // The controller's rig, else the model picked, else the project's first model.
-  const model = picked !== '' ? picked : (firstAsset ?? firstModel ?? '');
+  const model = sprites ? '' : picked !== '' ? picked : (firstAsset ?? firstModel ?? '');
   const clips = useClipChoices(model, p.clipsOf);
   const [bones, setBones] = useState<BoneInfo[]>([]);
   useEffect(() => {
@@ -86,7 +92,8 @@ export function AnimatorDocument(p: AnimatorDocumentProps): JSX.Element {
     };
   }, [model]); // eslint-disable-line react-hooks/exhaustive-deps -- bones reload when the model changes; skeletonOf is a new closure each render
   const [previewStates, setPreviewStates] = useState<readonly string[]>([]);
-  usePreview(useMemo(() => (controller !== null ? { kind: 'animator' as const, controller, onStates: setPreviewStates } : null), [controller]));
+  const figure = sprites ? (sheet ?? null) : undefined;
+  usePreview(useMemo(() => (controller !== null ? { kind: 'animator' as const, controller, ...(figure !== undefined ? { sheet: figure } : {}), onStates: setPreviewStates } : null), [controller, figure]));
 
   const target = controller !== null ? resolveTarget(controller, p.target) : null;
   const ownerId = target !== null ? animatorOwnerId(target) : '';
@@ -120,6 +127,12 @@ export function AnimatorDocument(p: AnimatorDocumentProps): JSX.Element {
       return { name: 'Blend tree', ...(numeric !== undefined ? { parameter: numeric.name } : {}) };
     }
     if (type === 'empty') return { name: 'Empty' };
+    if (type === 'sprite') {
+      // The sheet's next animation no state plays yet.
+      const played = new Set(controller.states.map((s) => (s.motion.kind === 'sprite' ? s.motion.animation : '')));
+      const a = sheet?.animations.find((x) => !played.has(x.name)) ?? sheet?.animations[0];
+      return a === undefined ? undefined : { name: a.name, animation: a.name, ...(a.loop === true ? {} : { loop: false }) };
+    }
     if (type === 'clip' && target !== null && 'blendState' in target) {
       const s = animatorBlendStateOf(controller, target.blendState);
       const top = s?.motion.kind === 'blend1d' ? Math.max(...s.motion.children.map((k) => k.threshold)) : 0;
@@ -141,14 +154,20 @@ export function AnimatorDocument(p: AnimatorDocumentProps): JSX.Element {
   return (
     <div className="tl-animator-doc" aria-label="animator">
       <EditorToolbar label="animator toolbar">
-        <RefPicker aria="animator model" kinds={MODEL_KINDS} value={model} none={model === '' ? '— no model —' : null} title="The model whose clips the pickers list" onPick={setModel} />
-        <ToolButton
-          action="layer"
-          label="Add layer"
-          disabled={(controller.layers?.length ?? 0) >= MAX_LAYERS}
-          title="An override layer: its own states on the bones of its mask (e.g. an upper-body attack while running)"
-          onClick={addLayer}
-        />
+        {sprites ? (
+          <RefPicker aria="animator sprite sheet" kinds={SPRITE_SHEET_KINDS} value={sheetId ?? ''} none={sheetId === null ? '— no sprite sheet —' : null} title="The sprite sheet whose animations the pickers list" onPick={p.onSheet} />
+        ) : (
+          <>
+            <RefPicker aria="animator model" kinds={MODEL_KINDS} value={model} none={model === '' ? '— no model —' : null} title="The model whose clips the pickers list" onPick={setModel} />
+            <ToolButton
+              action="layer"
+              label="Add layer"
+              disabled={(controller.layers?.length ?? 0) >= MAX_LAYERS}
+              title="An override layer: its own states on the bones of its mask (e.g. an upper-body attack while running)"
+              onClick={addLayer}
+            />
+          </>
+        )}
         <ToolbarSpacer />
         <ToolButton action="delete" label="Delete controller" onClick={() => p.onDelete(controller.controllerId)} />
       </EditorToolbar>
@@ -157,20 +176,22 @@ export function AnimatorDocument(p: AnimatorDocumentProps): JSX.Element {
           {p.error}
         </p>
       )}
-      <div className="tl-animator__layers" role="tablist" aria-label="animator layers">
-        {layerTabs.map((l, i) => (
-          <button
-            key={i}
-            type="button"
-            role="tab"
-            aria-selected={layerIndex === i}
-            className={`tl-button${layerIndex === i ? ' is-active' : ''}`}
-            onClick={() => p.onTarget(animatorOwnerId({ controllerId: controller.controllerId, layer: i }))}
-          >
-            {i === 0 ? 'Base layer' : (l as AnimatorLayer).name}
-          </button>
-        ))}
-      </div>
+      {!sprites && (
+        <div className="tl-animator__layers" role="tablist" aria-label="animator layers">
+          {layerTabs.map((l, i) => (
+            <button
+              key={i}
+              type="button"
+              role="tab"
+              aria-selected={layerIndex === i}
+              className={`tl-button${layerIndex === i ? ' is-active' : ''}`}
+              onClick={() => p.onTarget(animatorOwnerId({ controllerId: controller.controllerId, layer: i }))}
+            >
+              {i === 0 ? 'Base layer' : (l as AnimatorLayer).name}
+            </button>
+          ))}
+        </div>
+      )}
       {blendState !== null && (
         <nav className="tl-animator-doc__path" aria-label="graph path">
           <button type="button" className="tl-button" onClick={() => p.onTarget(animatorOwnerId({ controllerId: controller.controllerId, layer: layerIndex }))}>

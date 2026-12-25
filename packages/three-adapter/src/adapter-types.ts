@@ -41,7 +41,7 @@ import type { AnyRenderer, RendererFactoryDeps, RendererInfo, RendererMemoryCoun
  * which answers the same calls without a simulation. Everything the adapter
  * reads beyond these is optional (cast where read).
  */
-export type SceneRuntime = Pick<Runtime, 'getInterpolatedState'> & Partial<Pick<Runtime, 'getDiagnostics' | 'forEachInterpolated' | 'forEachMoved' | 'sceneSet' | 'hiddenEntities' | 'entityLooks' | 'readCameraView'>>;
+export type SceneRuntime = Pick<Runtime, 'getInterpolatedState'> & Partial<Pick<Runtime, 'getDiagnostics' | 'forEachInterpolated' | 'forEachMoved' | 'sceneSet' | 'hiddenEntities' | 'entityLooks' | 'readCameraView' | 'writtenVisuals'>>;
 
 /** The runtime instance driving this scene (frame source + camera). */
 export interface SceneAdapterOptions {
@@ -188,6 +188,8 @@ export interface SceneAdapterOptions {
     /** Told on every renderer state change (initialising, ready, lost, rebuilt, failed): a host showing it. */
     readonly onChange?: (info: RendererInfo) => void;
   };
+  /** The project's sprite sheets and their images (absent: sprites are not drawn). */
+  sprites?: import('./sprite-sheets').SpritesOption;
   /**
    * The game's visual effects (the manifest's `effects`). The
    * adapter plays `effect` components (play on start; their signals) and the
@@ -198,10 +200,11 @@ export interface SceneAdapterOptions {
   /** The project's LOD bias and hysteresis (`lod_bias`, `lod_hysteresis`; absent: the defaults). */
   lod?: { readonly bias?: number; readonly hysteresis?: number };
   /**
-   * The render settings: ambient occlusion kind, render scale and dynamic
-   * resolution (the project's `ambient_occlusion`, `render_scale`,
-   * `dynamic_resolution`; absent: SSAO, scale 1, off) and their page
-   * diagnostics (`render-control.ts`). The editor's Scene view gives only the AO kind.
+   * The render settings: ambient occlusion kind, render scale, dynamic
+   * resolution and sharp pixels (the project's `ambient_occlusion`,
+   * `render_scale`, `dynamic_resolution`, `sharp_pixels`; absent: SSAO, scale
+   * 1, off, off) and their page diagnostics (`render-control.ts`). The
+   * editor's Scene view gives no scale: it draws at full resolution.
    */
   render?: RenderControlOptions;
   /** A quality level pinned over a player's choice and the project's (the page's `?quality=`, a diagnostic comparison; absent: none). */
@@ -417,6 +420,8 @@ export interface SceneAdapterDiagnostics {
   gpu?: RendererMemoryCounts;
   /** The effect player — the executor (webgpu | cpu) and its caps, what plays; ABSENT without the `effects` option. */
   effects?: EffectsDiagnostics;
+  /** The sprites of the loaded scenes; ABSENT when the host has no sprite sheets. */
+  sprites?: import('./adapter-sprites').SpriteDrawDiagnostics;
   /**
    * The automatic instancing of the last frame (groups, objects drawn through them, objects drawn alone); ABSENT when off or before the first drawn frame.
    * `programs` — the node programs the batches are drawn with (every pass; groups of one material and vertex layout share one).
@@ -559,7 +564,7 @@ export interface SceneAdapter {
   setQuality?(level: QualityLevel | null): boolean;
   /** The project's LOD bias and hysteresis (`lod_bias`, `lod_hysteresis`); unset parts keep their value. */
   setLodTuning?(tuning: { readonly bias?: number; readonly hysteresis?: number }): void;
-  /** Render settings (AO kind, render scale, dynamic resolution: a player's or the project's); unset parts keep their value. */
+  /** Render settings (AO kind, render scale, dynamic resolution, sharp pixels: a player's or the project's); unset parts keep their value. */
   setRenderSettings?(settings: RenderSettingsLike, layer?: 'project' | 'player'): void;
   /** The quality level drawn (the page's, else the chosen one, else the project's, else the device's; the highest without any). */
   qualityLevel?(): QualityLevel;
