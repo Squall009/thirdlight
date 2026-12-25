@@ -19,6 +19,7 @@
 import * as THREE from 'three/webgpu';
 import { PROBE_ARTIFACT_ROW_PROBES, PROBE_ATLAS_PADDING, PROBE_GPU_TEXELS, PROBE_SH_TEXELS, PROBE_TEXELS, probeArtifactSize, type ProbeGridRecord } from '@thirdlight/project-model';
 
+import { PROBE_BRICK_SIDE } from './probe-bricks';
 import { probeWeight } from './probe-weights';
 
 export { PROBE_WEIGHT_FILLED, PROBE_WEIGHT_MOVED, PROBE_WEIGHT_VALID, probeWeight } from './probe-weights';
@@ -52,6 +53,9 @@ export const PROBE_TEXEL_BYTES = 8;
 export function packedProbeDepth(resolution: readonly number[]): number {
   return PROBE_GPU_TEXELS * (resolution[2]! + 2 * PROBE_ATLAS_PADDING);
 }
+
+/** Half floats of a packed brick (`probe-bricks.ts`). */
+export const PROBE_BRICK_HALVES = PROBE_BRICK_SIDE * PROBE_BRICK_SIDE * 4 * packedProbeDepth([PROBE_BRICK_SIDE, PROBE_BRICK_SIDE, PROBE_BRICK_SIDE]);
 
 export interface PackedProbeTile {
   /** RGBA half floats, nx × ny × depth (x fastest). */
@@ -150,9 +154,8 @@ export function readPackedProbe(packed: PackedProbeTile, ix: number, iy: number,
   return w;
 }
 
-/** Texels per tile in the tile table, and tiles per line of the table texture. */
+/** Texels per tile in the tile table. */
 export const TABLE_TEXELS = 3;
-export const TABLE_ROWS_PER_LINE = 256;
 /** Floats of one table row. */
 export const TABLE_ROW_FLOATS = TABLE_TEXELS * 4;
 
@@ -220,6 +223,13 @@ export class ProbeAtlasLayout {
       }
     }
     return null;
+  }
+
+  /** How many tiles of `ny` rows fit as it is. */
+  room(ny: number): number {
+    let n = 0;
+    for (const runs of this.free) for (const [from, to] of runs) n += Math.floor((to - from) / ny);
+    return n;
   }
 
   /** Give back a placed tile's rows. */

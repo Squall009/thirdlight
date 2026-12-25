@@ -25,14 +25,14 @@
  * The resident tiles (the ones nearest the camera, probe-residency.ts) share
  * one 3D texture (probe-atlas.ts: three's `LightProbeGrid` atlas layout per
  * tile, each in its own region), with a table of the tiles and a spatial
- * index (probe-index.ts). A pixel inside its object's likely tile (per-object
+ * index (probe-tables.ts, probe-index.ts). A pixel inside its object's likely tile (per-object
  * uniforms, picked on the CPU through the index) needs no lookup; one
  * outside it looks up its cell of the index and tests the few tiles listed
  * there (where tiles share a face the first one in the table, which holds
  * the same probes there) — constant work a pixel and an object however many
  * tiles are loaded. Live probes' bricks (probe-bricks.ts) tile space
  * without overlapping and are not in the index: where no tile holds the
- * pixel, the brick map after the index names its finest brick in two reads. A frame samples one texture, and a new tile builds no
+ * pixel, the bricks' map (probe-brick-cells.ts) names its finest brick in two reads. A frame samples one texture, and a new tile builds no
  * program. Probes hold
  * first-order light (four samples a pixel). The sample keeps to one side of the walls
  * the bake found between probes (`probeSamplePoint`), so light does not leak
@@ -59,12 +59,12 @@ import { isReflectionsNode } from './post-reflections';
 import { ProbeTileStore, type ResidentProbeTile } from './probe-atlas';
 import { PROBE_INDEX_WIDTH, probeRowAt } from './probe-index';
 import { texelTexture } from './texel-texture-node';
-import { PACKED_LIGHT_TEXELS, TABLE_ROW_FLOATS, TABLE_TEXELS } from './probe-pack';
+import { PACKED_LIGHT_TEXELS, TABLE_TEXELS } from './probe-pack';
 import { probeLitShare } from './probe-weights';
 
 /** TSL untyped: three's typings lag the node API used here. */
 const TSL: N = TSLTyped;
-const { Break, If, Loop, NodeUpdateType, float, int, ivec2, luminance, max, mix, normalWorld, positionWorld, property, select, smoothstep, step, texture3D, uniform, vec3, vec4 } = TSL;
+const { Break, If, Loop, NodeUpdateType, float, int, ivec2, luminance, max, mix, normalWorld, positionWorld, property, renderGroup, select, smoothstep, step, texture3D, uniform, vec3, vec4 } = TSL;
 
 /** How far off a surface (a share of the spacing, along its normal) the side of a wall is decided. */
 const SIDE_BIAS = 0.05;
@@ -157,19 +157,15 @@ class ObjectTile {
       const g = (object as THREE.Mesh).geometry;
       if (g !== undefined && g.boundingSphere === null) g.computeBoundingSphere();
       _centre.copy(g?.boundingSphere?.center ?? _centre.set(0, 0, 0)).applyMatrix4(object.matrixWorld);
-      let r = probeRowAt(store.indexOf, store.boxes, _centre);
-      // Live probes' bricks: every pixel looks up its own (a brick next to one of another level holds other light on
-      // their shared face, so the object's brick and the pixel's own could differ there by which object drew it).
-      if (r >= 0 && store.brickRows.has(r)) r = -1;
+      // Bricks are not in the index: every pixel looks up its own (a brick next to one of another level holds other light
+      // on their shared face, so the object's brick and the pixel's own could differ there by which object drew it).
+      const r = probeRowAt(store.indexOf, store.boxes, _centre);
       this.picked.set(object, { frame, revision: store.revision, row: r });
       return r;
     };
     const texel = (k: number) => (v: THREE.Vector4, { object, frameId }: { object: THREE.Object3D; frameId?: number }) => {
       const r = row(object, frameId ?? 0);
-      if (r < 0) return v.set(0, 0, 0, 0);
-      const o = r * TABLE_ROW_FLOATS + k * 4;
-      const t = this.light.store.tableData;
-      return v.set(t[o]!, t[o + 1]!, t[o + 2]!, t[o + 3]!);
+      return r < 0 ? v.set(0, 0, 0, 0) : this.light.store.tables.readRow(r, k, v);
     };
     const update = (k: number): N => {
       const u = uniform(new THREE.Vector4());
@@ -200,14 +196,14 @@ function shIrradiance(n: N, s: N[]): N {
 /** The packed texture's nodes and uniforms one light's node (and the debug view) read. */
 export interface ProbeTextureNodes {
   readonly atlas: N;
-  /** The spatial index (probe-index.ts) and the tile table in one texture, the table from texel `tableAt` (a uniform). */
+  /** The tables in one texture (probe-tables.ts): the tiles' rows from texel `tableAt` (a uniform). */
   readonly lookup: N;
   readonly tableAt: N;
-  /** The index's grid: its corner, 1 / its cell size and its cells per axis. */
+  /** The spatial index's grid (probe-index.ts): its corner, where its cells start, 1 / its cell size and its cells per axis. */
   readonly indexOrigin: N;
   readonly indexInvCell: N;
   readonly indexDims: N;
-  /** The live bricks' map after the index (probe-index.ts `withBrickMap`): its corner and coarsest side, its cells per axis and where its cells start. */
+  /** The bricks' map (probe-brick-cells.ts): its corner and coarsest side, its cells per axis and where its cells start. */
   readonly brickOrigin: N;
   readonly brickDims: N;
   /** 1 / the packed texture's size. */
@@ -218,39 +214,42 @@ export interface ProbeTextureNodes {
 
 export function probeTextureNodes(light: ProbeLighting): ProbeTextureNodes {
   const s = light.store;
+  // Of every draw at once: a still object's own uniforms are not sent again when the tables change under it.
+  const ofAll = (value: unknown): N => uniform(value).setGroup(renderGroup);
   const nodes: ProbeTextureNodes = {
     atlas: texture3D(s.atlas),
-    lookup: texelTexture(s.lookup),
-    tableAt: uniform(0),
-    indexOrigin: uniform(new THREE.Vector4()),
-    indexInvCell: uniform(new THREE.Vector4()),
-    indexDims: uniform(new THREE.Vector4()),
-    brickOrigin: uniform(new THREE.Vector4()),
-    brickDims: uniform(new THREE.Vector4()),
-    atlasScale: uniform(new THREE.Vector3(1, 1, 1)),
+    lookup: texelTexture(s.tables.texture),
+    tableAt: ofAll(0),
+    indexOrigin: ofAll(new THREE.Vector4()),
+    indexInvCell: ofAll(new THREE.Vector4()),
+    indexDims: ofAll(new THREE.Vector4()),
+    brickOrigin: ofAll(new THREE.Vector4()),
+    brickDims: ofAll(new THREE.Vector4()),
+    atlasScale: ofAll(new THREE.Vector3(1, 1, 1)),
     sync(l) {
       const st = l.store;
+      const { tables } = st;
       nodes.atlas.value = st.atlas;
-      nodes.lookup.value = st.lookup;
-      nodes.tableAt.value = st.tableAt;
-      nodes.indexOrigin.value.set(...st.indexOf.origin, 0);
-      nodes.indexInvCell.value.set(...st.indexOf.invCell, 0);
-      nodes.indexDims.value.set(...st.indexOf.dims, 0);
-      const b = st.indexOf.bricks;
-      nodes.brickOrigin.value.set(...b.origin, b.top);
-      nodes.brickDims.value.set(...b.dims, st.indexOf.brickCellsAt);
+      nodes.lookup.value = tables.texture;
+      nodes.tableAt.value = tables.rowsTexel;
+      nodes.indexOrigin.value.set(...tables.index.origin, tables.indexTexel);
+      nodes.indexInvCell.value.set(...tables.index.invCell, 0);
+      nodes.indexDims.value.set(...tables.index.dims, 0);
+      const { map } = tables;
+      nodes.brickOrigin.value.set(...map.origin, map.top);
+      nodes.brickDims.value.set(...map.dims, map.at / 4);
       nodes.atlasScale.value.set(1 / st.atlas.image.width, 1 / st.atlas.image.height, 1 / st.atlas.image.depth);
     },
   };
   return nodes;
 }
 
-/** Texel `k` of table row `row` (an int node): the table runs on from `tableAt` in the lookup texture. */
+/** Texel `k` of table row `row` (an int node): the rows run on from `tableAt` in the lookup texture. */
 export function tableTexel(t: ProbeTextureNodes, row: N, k: number): N {
   return indexTexel(t, int(t.tableAt).add(row.mul(TABLE_TEXELS).add(k)));
 }
 
-/** Texel `e` (an int node) of the lookup texture (the index's texels come first). */
+/** Texel `e` (an int node) of the lookup texture. */
 function indexTexel(t: ProbeTextureNodes, e: N): N {
   return t.lookup.load(ivec2(e.mod(PROBE_INDEX_WIDTH), e.div(PROBE_INDEX_WIDTH)));
 }
@@ -349,7 +348,7 @@ class ProbeLightingNode extends (THREE.Node as unknown as new () => { updateType
       const inIndex = cf.greaterThanEqual(vec3(0)).all().and(cf.lessThan(t.indexDims.xyz).all());
       If(inIndex, () => {
         const c = int(cf.x.add(t.indexDims.x.mul(cf.y.add(t.indexDims.y.mul(cf.z)))));
-        const head = indexTexel(t, c);
+        const head = indexTexel(t, int(t.indexOrigin.w).add(c));
         const start = int(head.x);
         Loop(int(head.y), ({ i }: { i: N }) => {
           const row = int(indexTexel(t, start.add(i)).x);

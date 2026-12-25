@@ -18,7 +18,9 @@ export interface CpuRenderer extends RegionTextureRenderer {
   copied: number[];
 }
 
-export function cpuRenderer(webgl: boolean, bytesPerTexel: number): CpuRenderer {
+/** `bytesPerTexel`: of every texture, or of each. */
+export function cpuRenderer(webgl: boolean, bytesPerTexel: number | ((t: THREE.Texture) => number)): CpuRenderer {
+  const bytesOf = (t: THREE.Texture): number => (typeof bytesPerTexel === 'number' ? bytesPerTexel : bytesPerTexel(t));
   const store = new Map<THREE.Texture, Uint8Array>();
   const size = (t: THREE.Texture): [number, number, number] => {
     const im = t.image as { width: number; height: number; depth?: number };
@@ -28,17 +30,18 @@ export function cpuRenderer(webgl: boolean, bytesPerTexel: number): CpuRenderer 
     let a = store.get(t);
     if (a === undefined) {
       const [w, h, d] = size(t);
-      store.set(t, (a = new Uint8Array(w * h * d * bytesPerTexel)));
+      store.set(t, (a = new Uint8Array(w * h * d * bytesOf(t))));
     }
     return a;
   };
   const writeBox = (dst: THREE.Texture, src: Uint8Array, box: TexelBox): void => {
     const [w, h] = size(dst);
     const d = of(dst);
-    const row = box.width * bytesPerTexel;
+    const bytes = bytesOf(dst);
+    const row = box.width * bytes;
     for (let z = 0; z < box.depth; z++) for (let y = 0; y < box.height; y++) {
       const from = (z * box.height + y) * row;
-      d.set(src.subarray(from, from + row), (((box.z + z) * h + box.y + y) * w + box.x) * bytesPerTexel);
+      d.set(src.subarray(from, from + row), (((box.z + z) * h + box.y + y) * w + box.x) * bytes);
     }
   };
   const gpuOf = new Map<object, THREE.Texture>();
@@ -69,7 +72,7 @@ export function cpuRenderer(webgl: boolean, bytesPerTexel: number): CpuRenderer 
                 for (const b of buffers) for (const c of b) c();
               },
               writeTexture: (dst: { texture: object; origin: { x: number; y: number; z: number } }, data: ArrayBufferView, layout: { bytesPerRow: number; rowsPerImage: number }, s: { width: number; height: number; depthOrArrayLayers: number }) => {
-                if (layout.bytesPerRow !== s.width * bytesPerTexel || layout.rowsPerImage !== s.height) throw new Error('a store uploads tightly packed rows');
+                if (layout.bytesPerRow !== s.width * bytesOf(gpuOf.get(dst.texture)!) || layout.rowsPerImage !== s.height) throw new Error('a store uploads tightly packed rows');
                 r.writes++;
                 writeBox(gpuOf.get(dst.texture)!, new Uint8Array(data.buffer, data.byteOffset, data.byteLength), { ...dst.origin, width: s.width, height: s.height, depth: s.depthOrArrayLayers });
               },
@@ -97,8 +100,10 @@ export function cpuRenderer(webgl: boolean, bytesPerTexel: number): CpuRenderer 
       r.copied.push(n.x * n.y * n.z);
       const [dw, dh] = size(dst);
       const d = of(dst);
-      for (let z = b.min.z; z < b.max.z; z++) for (let y = b.min.y; y < b.max.y; y++) for (let x = b.min.x; x < b.max.x; x++) {
-        for (let k = 0; k < bytesPerTexel; k++) d[(((o.z + z - b.min.z) * dh + o.y + y - b.min.y) * dw + o.x + x - b.min.x) * bytesPerTexel + k] = s[((z * h + y) * w + x) * bytesPerTexel + k]!;
+      const bytes = bytesOf(dst);
+      for (let z = b.min.z; z < b.max.z; z++) for (let y = b.min.y; y < b.max.y; y++) {
+        const from = ((z * h + y) * w + b.min.x) * bytes;
+        d.set(s.subarray(from, from + n.x * bytes), (((o.z + z - b.min.z) * dh + o.y + y - b.min.y) * dw + o.x) * bytes);
       }
     },
   };

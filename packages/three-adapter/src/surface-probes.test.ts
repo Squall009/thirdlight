@@ -161,6 +161,64 @@ describe("an update's words", () => {
   });
 });
 
+describe('which grids hold probes that changed', () => {
+  const told = (live: LiveProbes): string[] => {
+    const out = new Set<string>();
+    live.takeChangedGrids((gi) => out.add(live.grids[gi]!.key));
+    return [...out].sort();
+  };
+  const holding = (live: LiveProbes, probes: readonly number[]): string[] => live.grids.filter((g) => live.lattice.subarray(g.at, g.at + 4 ** 3).some((i) => probes.includes(i))).map((g) => g.key).sort();
+
+  it('are told once: those round the probes that took light, also over a placement; a grid is lit once all its probes are', () => {
+    const live = new LiveProbes(SPACING, 1);
+    live.place(floor('wide', 6, 6, (p) => p[0]! < 1.5 && p[1]! < 1.5));
+    expect([live.changes, told(live)]).toEqual([false, []]);
+    const light = (probes: readonly number[]): void => {
+      const values = new Float32Array(probes.length * PROBE_FLOATS);
+      probes.forEach((_, k) => {
+        values.fill(0.5, k * PROBE_FLOATS, k * PROBE_FLOATS + 12);
+        values[k * PROBE_FLOATS + PROBE_UPDATES_AT] = 1;
+      });
+      live.accept(Uint32Array.from(probes), values, true, 0);
+    };
+    const some = [3, 200, live.count - 1].filter((i) => live.probeLit(i));
+    light(some);
+    light(some);
+    expect(live.changes).toBe(true);
+    expect(told(live)).toEqual(holding(live, some));
+    expect([live.changes, told(live)]).toEqual([false, []]);
+    const g = live.grids.findIndex((b) => b.level === 0);
+    const own = [...new Set(live.lattice.subarray(live.grids[g]!.at, live.grids[g]!.at + 4 ** 3))].filter((i) => live.probeLit(i));
+    light(own.slice(1).filter((i) => !some.includes(i)));
+    expect(live.gridLit(g)).toBe(some.includes(own[0]!));
+    light([own[0]!]);
+    expect(live.gridLit(g)).toBe(true);
+    // Not taken yet when the probes are placed again: told under the grids there are then.
+    const at = own.map((i) => [...live.positions.subarray(i * 3, i * 3 + 3)].join());
+    live.place(floor('narrower', 5, 6, (p) => p[0]! < 1.5 && p[1]! < 1.5));
+    const now = Array.from({ length: live.count }, (_, i) => i).filter((i) => at.includes([...live.positions.subarray(i * 3, i * 3 + 3)].join()));
+    expect(now.length).toBe(own.length);
+    expect(told(live)).toEqual(holding(live, now));
+  });
+
+  it('a probe a wall came round, or that stood in one that went, is told as changed', () => {
+    const inWall = (p: readonly number[]): boolean => p[0]! > 5.5 && p[0]! < 6.5;
+    const live = new LiveProbes(SPACING, 1);
+    live.place(floor('free', 4, 2));
+    settle(live, 0.5);
+    told(live);
+    live.place(floor('walled', 4, 2, inWall));
+    const dropped = Array.from({ length: live.count }, (_, i) => i).filter((i) => !live.probeLit(i));
+    expect(dropped.length).toBeGreaterThan(0);
+    expect(told(live)).toEqual(holding(live, dropped));
+    live.place(floor('free again', 4, 2));
+    expect(told(live)).toEqual(holding(live, Array.from({ length: live.count }, (_, i) => i).filter((i) => live.positions[i * 3]! > 5.5 && live.positions[i * 3]! < 6.5)));
+    // Placed again as they were: nothing changed.
+    live.place(floor('the same', 4, 2));
+    expect(told(live)).toEqual([]);
+  });
+});
+
 describe("a bake's saved light on the live probes", () => {
   /** What a bake saved: every grid's points with the light `c`, none at the points `skip` names. */
   const saved = (live: LiveProbes, c: number, skip: (key: string, l: number) => boolean = () => false): ((key: string) => SavedProbeGrid | null) => {

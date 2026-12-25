@@ -14,10 +14,10 @@
  *   in for them.
  * - A terrain's rings stand where the bake put them (its texels read at the
  *   same wrapped places as live), while the terrain is loaded.
- * - The probes' tiles (rooms' grids and bricks, as the live probes held
- *   them) go to the probe lighting as the live ones do (`setLive`), so
- *   moving objects, foliage and every lit material read them through the
- *   same sparse lookup.
+ * - The probes' bricks (as the live probes held them; `saved-bricks.ts`) go
+ *   to the probe lighting as the live ones do (`setLive`), so moving
+ *   objects, foliage and every lit material read them through the same
+ *   sparse lookup.
  *
  * Several loaded scenes' bakes are drawn together: each one's pages follow
  * the ones before it.
@@ -31,7 +31,7 @@ import { pageFlagOn } from '@thirdlight/shared';
 import type { ProbeLightingHost } from './probe-grids';
 import { PROBES_URL_PARAM } from './probe-lighting';
 import { pageSearch } from './renderer-factory';
-import type { ProbeTileForGpu } from './probe-atlas';
+import { SavedBricks } from './saved-bricks';
 import type { SurfaceCacheHost } from './surface-cache-host';
 import type { SavedSurfaceTile } from './surface-cache';
 import { savedSurfaceFromFiles, type SavedProbeTile, type SavedSurfaceLight } from './surface-bake-file';
@@ -91,7 +91,7 @@ function savedProbeGrid(t: SavedProbeTile): SavedProbeGrid {
 }
 
 /** The followed scenes' saved light together: each scene's pages after the ones before it, and its ring layers. */
-function merged(ready: readonly [string, SavedSurfaceLight][]): { texels: Uint16Array<ArrayBuffer>; pages: number; tiles: Map<string, SavedSurfaceTile>; probeTiles: ProbeTileForGpu[]; seed: SurfaceSeed; ringTexels: Uint16Array<ArrayBuffer>; ringLayers: number } {
+function merged(ready: readonly [string, SavedSurfaceLight][]): { texels: Uint16Array<ArrayBuffer>; pages: number; tiles: Map<string, SavedSurfaceTile>; seed: SurfaceSeed; ringTexels: Uint16Array<ArrayBuffer>; ringLayers: number } {
   const pageHalves = SURFACE_PAGE_TEXELS * SURFACE_PAGE_TEXELS * 4;
   const pages = ready.reduce((n, [, s]) => n + s.pages, 0);
   const texels = new Uint16Array(Math.max(1, pages) * pageHalves);
@@ -100,18 +100,13 @@ function merged(ready: readonly [string, SavedSurfaceLight][]): { texels: Uint16
   const ringLayers = 0;
   const ringTexels = new Uint16Array(0);
   const tiles = new Map<string, SavedSurfaceTile>();
-  const probeTiles: ProbeTileForGpu[] = [];
   const grids = new Map<string, SavedProbeTile>();
   let lights: CacheLight[] | null = [];
   let at = 0;
-  for (const [sceneId, s] of ready) {
+  for (const [, s] of ready) {
     texels.set(s.texels, at * pageHalves);
     for (const t of s.tiles) tiles.set(t.key, { digest: t.digest, level: t.level, blocks: t.blocks.map((b) => ({ ...b, page: b.page + at })), ...(t.min !== undefined && t.max !== undefined ? { min: t.min, max: t.max } : {}) });
-    for (const p of s.probes) {
-      const [nx, ny] = p.resolution;
-      probeTiles.push({ key: `saved:${sceneId}:${p.key}`, sceneId, grid: { min: [...p.min], max: [...p.max], resolution: [...p.resolution], asset: '' }, packed: { data: p.data, nx, ny, depth: p.data.length / (nx * ny * 4) }, validity: p.validity, ...(p.brick ? { brick: true } : {}) });
-      grids.set(p.key, p);
-    }
+    for (const p of s.probes) grids.set(p.key, p);
     lights = lights === null || s.lights === undefined ? null : [...lights, ...s.lights];
     at += s.pages;
   }
@@ -123,7 +118,7 @@ function merged(ready: readonly [string, SavedSurfaceLight][]): { texels: Uint16
     if (g === undefined) decoded.set(key, (g = savedProbeGrid(t)));
     return g;
   };
-  return { texels, pages, tiles, probeTiles, seed: { tiles, texels, probes, lights }, ringTexels, ringLayers };
+  return { texels, pages, tiles, seed: { tiles, texels, probes, lights }, ringTexels, ringLayers };
 }
 
 export interface SavedLightDiagnostics {
@@ -144,10 +139,10 @@ export class AdapterSavedLight {
   private bakes: Readonly<Record<string, { surface?: SurfaceBakeLike } | undefined>> = {};
   private followed: string[] = [];
   private readonly loads = new Map<string, Loaded | 'loading'>();
-  /** What is drawn now: its key (scenes and bakes), textures and probe tiles. */
+  /** What is drawn now: its key (scenes and bakes), textures and probes. */
   private appliedKey = '';
   private textures: SurfaceCacheTextures | null = null;
-  private probeTiles: ProbeTileForGpu[] = [];
+  private bricks = new SavedBricks();
   private probesSent = false;
   /** The lookup's words, kept between packings while the same textures are drawn. */
   private lookup = new SurfaceLookup();
@@ -262,27 +257,33 @@ export class AdapterSavedLight {
       this.diag = { scenes: 0, pages: 0, probeTiles: 0, ringLayers: 0, ...(error !== undefined ? { error } : {}) };
       return;
     }
-    const { texels, pages, tiles, probeTiles, seed, ringTexels, ringLayers } = merged(ready);
+    const { texels, pages, tiles, seed, ringTexels, ringLayers } = merged(ready);
     // The same saved light starts the live light once it runs.
     this.seedKey = key;
     this.host.seeding.set(seed);
     this.host.cache.setSaved(tiles, pages);
     this.textures = SurfaceCacheTextures.saved(texels, Math.max(1, pages), ringTexels, ringLayers);
-    this.probeTiles = probeTiles;
-    this.probesSent = false;
-    this.diag = { scenes: ready.length, pages, probeTiles: probeTiles.length, ringLayers, ...(error !== undefined ? { error } : {}) };
+    this.bricks.set(ready);
+    if (this.bricks.count === 0) this.dropProbes();
+    this.diag = { scenes: ready.length, pages, probeTiles: this.bricks.count, ringLayers, ...(error !== undefined ? { error } : {}) };
   }
 
   /** Before the frame's programs are built: the saved probes join the probe lighting (as live ones do). */
   prepare(): void {
-    if (!this.on || !this.probesOn || this.probes === null || this.probesSent || this.probeTiles.length === 0) return;
-    this.probes.setLive(this.probeTiles, new Set(this.probeTiles.map((t) => t.key)));
+    if (!this.on || !this.probesOn || this.probes === null || this.probesSent || this.bricks.count === 0) return;
+    this.probes.setLive(this.bricks);
     this.probesSent = true;
   }
 
-  /** The lookup lacks some of what is resident (one with no tile in it yet is made with the first). */
+  /** Some of the saved light is not drawn yet: the lookup lacks some of what is resident, or probes are still to come. */
   get behind(): boolean {
-    if (this.textures === null || (this.lookupFor === '' && !this.host.cache.holdsAny)) return false;
+    if (this.textures === null) return false;
+    return this.lookupBehind || (this.probesOn && this.probes !== null && this.bricks.count > 0 && (!this.probesSent || this.probes.behind));
+  }
+
+  /** The lookup lacks some of what is resident (one with no tile in it yet is made with the first). */
+  private get lookupBehind(): boolean {
+    if (this.lookupFor === '' && !this.host.cache.holdsAny) return false;
     return this.lookup.waiting > 0 || lookupKey(this.host) !== this.lookupFor;
   }
 
@@ -291,7 +292,7 @@ export class AdapterSavedLight {
     const tex = this.textures;
     if (tex === null) return;
     const now = performance.now();
-    if (this.behind && (this.lookup.waiting > 0 || now - this.lookupAt >= LOOKUP_MS)) {
+    if (this.lookupBehind && (this.lookup.waiting > 0 || now - this.lookupAt >= LOOKUP_MS)) {
       tex.setTable(packLookup(this.lookup, this.host), renderer);
       this.lookupFor = lookupKey(this.host);
       this.lookupAt = now;
@@ -300,8 +301,8 @@ export class AdapterSavedLight {
   }
 
   private dropProbes(): void {
-    if (this.probesSent) this.probes?.setLive(null, new Set());
-    this.probeTiles = [];
+    if (this.probesSent) this.probes?.setLive(null);
+    this.bricks = new SavedBricks();
     this.probesSent = false;
   }
 
@@ -315,8 +316,8 @@ export class AdapterSavedLight {
     this.textures?.dispose();
     this.textures = null;
     if (this.host.cache.drawsSaved) this.host.cache.setSaved(null);
-    // The live probes take the probe lighting over themselves (their hold); here only the saved ones go.
-    this.probeTiles = [];
+    // The live probes take the probe lighting over themselves (their hold): what it has of the saved ones stands in until then.
+    this.bricks = new SavedBricks();
     this.probesSent = false;
   }
 
