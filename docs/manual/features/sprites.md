@@ -345,8 +345,12 @@ sets for it, each a setting of its own to change.
 - **Colours** stay as they were drawn with the tone mapping *neutral*; the
   other curves pale them.
 - **The light** comes from one side and low, so that every figure throws a
-  long shadow; the sky's own light is weak and blue. A lamp and the windows
-  glow through the look's bloom.
+  long shadow; the sky fills the shade with a weak violet. The sun's **Shadow
+  normal bias** is 0.05 m: with less, a sun this low draws faint stripes on
+  flat ground. A lamp and the windows glow through the look's bloom.
+- **The sky** is an evening gradient. A bright daylight sky glows through the
+  bloom as well and lays a white veil over what stands before it, a figure in
+  the sheet's preview among them.
 - **Sharp pixels** is on.
 - **The blocks** wear the same pixels as the figures: 16 a metre. A block's
   texture is drawn at eight times that size (a texel is 8 × 8 pixels of the

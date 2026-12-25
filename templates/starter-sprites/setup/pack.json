@@ -2943,8 +2943,11 @@
     "sceneId": "scene-main",
     "environment": {
      "sky": {
-      "mode": "procedural",
-      "environmentIntensity": 0.25
+      "mode": "gradient",
+      "topColor": "#7d92cc",
+      "horizonColor": "#e9c3a8",
+      "bottomColor": "#66627a",
+      "environmentIntensity": 1.6
      },
      "fog": {
       "mode": "exp2",

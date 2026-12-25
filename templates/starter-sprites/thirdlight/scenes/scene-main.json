@@ -73,7 +73,8 @@
               -0.55,
               -0.45
             ],
-            "castShadow": true
+            "castShadow": true,
+            "shadowNormalBias": 0.05
           }
         }
       },

@@ -307,7 +307,8 @@ const LOOK: Command = {
   args: {
     sceneId: SCENE,
     environment: {
-      sky: { mode: 'procedural', environmentIntensity: 0.25 },
+      // An evening sky no brighter than a white: a daylight one would glow through the bloom and lay a veil over whatever stands before it.
+      sky: { mode: 'gradient', topColor: '#7d92cc', horizonColor: '#e9c3a8', bottomColor: '#66627a', environmentIntensity: 1.6 },
       fog: { mode: 'exp2', color: '#c9a7a0', density: 0.006 },
       post: {
         // Colours stay as they were drawn (the other curves pale them).

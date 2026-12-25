@@ -481,3 +481,5 @@ the first of two and wraps `setViewOffset`. Nothing in this phase needs 0.188.0.
   WebGPU drawn in software. Two things were mended. What had to wait for its program stayed away from the Scene view
   until the view was moved, the figures and the icons among it (D1955, older than this branch). And the view a scene
   opens with took in boxes and models only, so the starter opened on its lamp; it takes in sprites too now.
+  The starter itself got an evening sky: its daylight one glowed through the bloom behind a figure and washed out the
+  preview of its sheet. And its sun's shadow offset is 5 cm, for faint stripes lay on the paving (D1957).
