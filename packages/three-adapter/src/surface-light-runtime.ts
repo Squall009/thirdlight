@@ -45,6 +45,7 @@ import { RESOLVE_PAGE, RESOLVE_RING } from './surface-resolve';
 import { TEXEL_POINT_FLOATS, tileTexelAddresses } from './surface-texels';
 import { GPU_BUFFER_USAGE as USAGE, GPU_TEXTURE_USAGE as TEXTURE, RAY_COST_WEIGHT, grownGpuBuffer, type GpuBuffer, type GpuTexture, type TracerDevice } from './tracer-gpu';
 import { SurfaceClearPass } from './surface-clear-pass';
+import { savedBlock } from './surface-seed';
 import { SurfaceProbePass } from './surface-probe-pass';
 import { SurfaceReflectionPass } from './surface-reflection-pass';
 import { SurfaceSceneGpu } from './surface-scene-gpu';
@@ -121,6 +122,8 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
   /** The page's time to say where a frame's texels are. */
   private readonly time = new FrameSpending('surfaceTexels');
   private addresses = new Uint32Array(0);
+  /** A saved block's rows put together (the largest that is no whole page). */
+  private readonly rows = new Uint16Array((SURFACE_PAGE_TEXELS / 2) ** 2 * 4);
   /** GPU ms a ray of the pass costs (an average over the timed runs; null until the first). */
   private msPerRay: number | null = null;
   /** The scene the passes trace and the tables of its light. */
@@ -208,27 +211,20 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
   }
 
   /**
-   * The atlas blocks newly handed to tiles: cleared, or given the saved
-   * light a bake left for them (`SurfaceSeeding`); their colours cleared (a
-   * new texture is cleared already).
+   * The atlas blocks newly handed to tiles are cleared, and their colours
+   * (a new texture is cleared already); then the tiles whose turn it is are
+   * given the light a bake saved for them (`SurfaceSeeding`).
    */
   private clearFresh(): void {
     const { clear, copies } = this.host.seeding.take();
-    if (this.atlas === null) return;
-    // Cleared first: a block handed out and seeded in one frame keeps its saved light.
-    const fresh = [...clear, ...copies.map((c) => c.to)].filter((b) => b.page < this.atlasLayers);
-    this.clear.run(fresh, this.atlas, this.albedoForProbes().buffer);
-    const row = SURFACE_PAGE_TEXELS * 4;
-    for (const s of copies) {
-      const b = s.to;
-      if (b.page >= this.atlasLayers) continue;
-      // The saved block's rows, one after another (a page holds SURFACE_PAGE_TEXELS rows of RGBA halves).
-      const block = new Uint16Array(b.side * b.side * 4);
-      for (let y = 0; y < b.side; y += 1) {
-        const at = (s.from.page * SURFACE_PAGE_TEXELS + s.from.y + y) * row + s.from.x * 4;
-        block.set(s.texels.subarray(at, at + b.side * 4), y * b.side * 4);
-      }
-      this.device.queue.writeTexture({ texture: this.atlas, origin: [b.x, b.y, b.page] }, block, { bytesPerRow: b.side * SURFACE_TEXEL_BYTES, rowsPerImage: b.side }, [b.side, b.side, 1]);
+    const { atlas, atlasLayers } = this;
+    if (atlas === null) return;
+    // Cleared first: a block handed out and given its light in one frame keeps it.
+    this.clear.run(clear.filter((b) => b.page < atlasLayers), atlas, this.albedoForProbes().buffer);
+    for (const c of copies) {
+      const { page, x, y, side } = c.to;
+      if (page >= atlasLayers) continue;
+      this.device.queue.writeTexture({ texture: atlas, origin: [x, y, page] }, savedBlock(c, this.rows), { bytesPerRow: side * SURFACE_TEXEL_BYTES, rowsPerImage: side }, [side, side, 1]);
     }
   }
 
@@ -251,7 +247,7 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
   /** A frame that lights nothing yet: what came in is brought to the GPU (behind a loading screen, all of it). */
   arrive(now = performance.now()): void {
     this.ensureTextures();
-    this.clearFresh();
+    this.host.time.spend(() => this.clearFresh());
     this.scene.frame(now);
   }
 
