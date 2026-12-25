@@ -106,6 +106,8 @@ interface EditModeBase {
   readonly rail: readonly EditRailMode[];
   /** The Scene view's tools (`SceneTool` names on the view's tool router) whose keys this mode routes. */
   readonly tools: readonly string[];
+  /** A key that is neither the shared map's nor a tool's (true: taken). */
+  key?(e: KeyboardEvent, host: EditModeHost): boolean;
 }
 
 /** A scene's edit mode (decals): the whole scene is drawn, only the objects with its component are picked. */

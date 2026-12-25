@@ -30,8 +30,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Command op arguments (rewriteSplines to writeKitTestScene)](ops-detail-r-w.md) | 49 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to FLUID_FIELDS)](types-a-f.md) | 96 sections |
 | [Types (FluidField to PrefabFieldRemoval)](types-f-p.md) | 102 sections |
-| [Types (PrefabOverride to TrimCell)](types-p-t.md) | 89 sections |
-| [Types (TrimRegion to WindOctave)](types-t-w.md) | 55 sections |
+| [Types (PrefabOverride to TimelineValue)](types-p-t.md) | 88 sections |
+| [Types (TrimCell to WindOctave)](types-t-w.md) | 56 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 14 sections |
 | [Script API types (from `BehaviorAnimatorHandle`)](script-types-behavior-animator-handle.md) | 29 sections |

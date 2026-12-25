@@ -1,10 +1,11 @@
 /**
  * The Scene view's transform gizmo. It moves a stand-in whose parent frame is
  * the selection's parent's world matrix (so its pose is the local transform)
- * or the selected instance copy's stand-in. A drag previews the transform
- * locally (the entity drawn where the drag has it) and its release is handed
- * to the caller as one command; Esc during a drag resets it and the release
- * sends nothing.
+ * or the selected instance copy's stand-in. The other chosen objects follow
+ * the one it stands on (`group-drag.ts`). A drag previews the transforms
+ * locally (the entities drawn where the drag has them) and its release is
+ * handed to the caller as one edit; Esc during a drag resets it and the
+ * release sends nothing.
  *
  * Browser-only (three.js controls).
  */
@@ -12,10 +13,12 @@ import * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import type { PlaneAxis } from '@thirdlight/project-model';
+import { transformFreedom } from '@thirdlight/project-model/transform-freedom';
 import type { ProjectedEntity } from '../session/projection';
 import { clampScale, getSnapSettings } from '../session/snapping';
 import type { CopyTransform } from '../session/instance-copies';
 import type { CopySelection } from './copy-selection';
+import { GroupDrag, type DraggedTo, type Standing } from './group-drag';
 import { frameObject, type SceneQueries } from './scene-queries';
 import type { SceneSource } from './scene-source';
 
@@ -42,7 +45,8 @@ export interface SelectionGizmoHost {
   readonly snapping: () => boolean;
   readonly gestureBegin: (entityId: string) => void;
   readonly gestureFrame: (entityId: string, t: GizmoTransform) => void;
-  readonly gestureEnd: (entityId: string, t: GizmoTransform) => void;
+  /** `others`: where the drag left the other objects it moved. */
+  readonly gestureEnd: (entityId: string, t: GizmoTransform, others: readonly DraggedTo[]) => void;
   readonly copyTransform: (entityId: string, index: number, t: CopyTransform) => void;
   readonly requestRender: () => void;
 }
@@ -50,6 +54,10 @@ export interface SelectionGizmoHost {
 export class SelectionGizmo {
   private readonly gizmo: TransformControls;
   private target: string | null = null;
+  /** The other objects a drag of it moves. */
+  private others: readonly string[] = [];
+  /** How they follow the drag in flight (null: none follows). */
+  private group: GroupDrag | null = null;
   /** The gizmo moves this stand-in; its parent frame is the selection's parent's world matrix, so its pose is the local transform. */
   private readonly frame = frameObject();
   private readonly proxy = new THREE.Object3D();
@@ -79,6 +87,7 @@ export class SelectionGizmo {
       this.applySnapping();
       // A copy of an instance set previews locally; its release stores one buffer.
       if (gizmo.object === host.copies.proxy) return;
+      this.group = this.others.length > 0 ? new GroupDrag(this.standing(id), this.others.map((o) => this.standing(o))) : null;
       host.gestureBegin(id);
     });
     gizmo.addEventListener('objectChange', () => {
@@ -88,9 +97,10 @@ export class SelectionGizmo {
         host.copies.previewDrag();
         return;
       }
-      // The entity is drawn where the drag has it (the adapter places it from this local transform).
+      // The entities are drawn where the drag has them (the adapter places each from this local transform).
       const t = this.read();
       host.source.setOverride(id, t);
+      for (const o of this.group?.at(t) ?? []) host.source.setOverride(o.id, o.transform);
       host.gestureFrame(id, t);
     });
     gizmo.addEventListener('mouseUp', () => {
@@ -104,15 +114,20 @@ export class SelectionGizmo {
         else host.copyTransform(sel.entityId, sel.index, host.copies.read());
         return;
       }
-      if (!id) return;
-      if (cancelled) {
-        host.source.setOverride(id, null);
+      const group = this.group;
+      this.group = null;
+      // Esc, or its object is gone: the ones it moved with it stand where they stood.
+      if (!id || cancelled) {
+        this.release(id);
         host.requestRender();
         return;
       }
-      // Drawn where the drag left it until the projection has the stored transform (or the gesture is undone).
+      // Drawn where the drag left them until the projection has the stored transforms (or the gesture is undone).
+      const t = this.read();
+      const others = group?.at(t) ?? [];
       this.settling.add(id);
-      host.gestureEnd(id, this.read());
+      for (const o of others) this.settling.add(o.id);
+      host.gestureEnd(id, t, others);
     });
   }
 
@@ -138,7 +153,25 @@ export class SelectionGizmo {
 
   /** The gizmo drags this entity now. */
   holds(id: string): boolean {
-    return this.drag && id === this.target;
+    return this.drag && (id === this.target || (this.onEntity && this.others.includes(id)));
+  }
+
+  /** An entity as it stands now, for the others to follow or to follow with. */
+  private standing(id: string): Standing {
+    const local = this.host.source.localOf(id);
+    const e = this.host.synced.get(id);
+    const parentId = e?.parentId ?? null;
+    return {
+      id,
+      local: { position: [...(local?.position ?? [0, 0, 0])], rotation: [...(local?.rotation ?? [0, 0, 0, 1])], scale: [...(local?.scale ?? [1, 1, 1])] },
+      parent: parentId === null ? null : this.host.queries.worldOf(parentId),
+      freedom: transformFreedom(e?.components ?? {}),
+    };
+  }
+
+  /** The dragged entities are drawn as authored again. */
+  private release(id: string | null): void {
+    for (const x of id === null ? this.others : [id, ...this.others]) this.host.source.setOverride(x, null);
   }
 
   /** The gizmo moves the entity's stand-in (not an instance copy's). */
@@ -171,7 +204,7 @@ export class SelectionGizmo {
     if (!this.drag || this.cancelled) return false;
     this.gizmo.reset();
     this.cancelled = true;
-    if (this.target !== null && this.onEntity) this.host.source.setOverride(this.target, null);
+    if (this.target !== null && this.onEntity) this.release(this.target);
     return true;
   }
 
@@ -192,12 +225,15 @@ export class SelectionGizmo {
   }
 
   /**
-   * Put the gizmo on the selection: the selected copy's stand-in, the
-   * entity's (when it can move), or nowhere (`copy` / `entity` false).
+   * Put the gizmo on the first of `moved` (the chosen entities it moves; empty: nowhere), or on the selected copy
+   * of that entity's instance set (`copy`).
    */
-  aim(id: string | null, take: { copy: boolean; entity: boolean } | null, mode: GizmoMode, lock: PlaneAxis | null = null): void {
-    const target = take === null ? null : take.copy ? this.host.copies.proxy : id && take.entity ? this.proxy : null;
-    if (id && target) {
+  aim(moved: readonly string[], copy: boolean, mode: GizmoMode, lock: PlaneAxis | null = null): void {
+    const [id, ...others] = moved;
+    // A drag in flight keeps the objects it began with.
+    if (!this.drag) this.others = copy ? [] : others;
+    if (id !== undefined) {
+      const target = copy ? this.host.copies.proxy : this.proxy;
       if (!this.drag) this.placeFrame(id);
       if (this.gizmo.object !== target) this.gizmo.attach(target);
       this.gizmo.setMode(mode);

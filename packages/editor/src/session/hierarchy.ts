@@ -91,7 +91,7 @@ export function nextSelection(
   anchor: string | null,
   id: string,
   mods: { toggle: boolean; range: boolean },
-  rows: readonly TreeRow[],
+  rows: readonly Pick<TreeRow, 'id'>[],
 ): { ids: string[]; primary: string | null; anchor: string | null } {
   if (mods.range && anchor !== null) {
     const order = rows.map((r) => r.id);

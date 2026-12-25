@@ -102,8 +102,14 @@ interface SetBehaviorPropertiesArgs {
   entityId: string;
   /** `null` removes the component. */
   behaviorId: string | null;
-  /** Partial map of declared keys; omitted keys take their declaration default. */
+  /** Partial map of declared keys; an omitted key keeps the object's own value, or takes its declaration default when it has none. */
   values?: Record<string, PropertyValue>;
+  /**
+   * More objects that take the same script and `values` (each keeps its other
+   * values), in the same transaction: one revision, one undo — an edit of a
+   * multi-selection. Distinct, without `entityId`.
+   */
+  entityIds?: string[];
 }
 ```
 
@@ -194,8 +200,9 @@ interface SetComponentArgs {
    * With `entityIds`: each further object's own partial value, in the same
    * order (absent: `value` for each) — a field edited on a multi-selection
    * whose other parts differ per object (one decal's width among sizes).
+   * `null` removes the component from that object.
    */
-  values?: Record<string, unknown>[];
+  values?: (Record<string, unknown> | null)[];
 }
 ```
 
@@ -556,6 +563,14 @@ Arguments (`args`):
 interface SetTransformArgs {
   entityId: string;
   transform: PartialTransformArgs;
+  /**
+   * More objects placed with `entityId` in the same transaction: one
+   * revision, one undo — a multi-selection moved together. Distinct, without
+   * `entityId`.
+   */
+  entityIds?: string[];
+  /** With `entityIds`: each further object's own partial transform, in the same order (absent: `transform` for each). */
+  transforms?: PartialTransformArgs[];
 }
 ```
 
@@ -675,6 +690,17 @@ interface UpdateEntityArgs {
   keepLoaded?: boolean;
   /** The entity's own tags, by name (replaces the whole set; [] clears). */
   tags?: string[];
+  /** Tags put on the ones each object has, by name (not with `tags`). */
+  addTags?: string[];
+  /** Tags taken off the ones each object has, by name (not with `tags`). */
+  removeTags?: string[];
+  /**
+   * More objects that take the same flags and tags, in the same transaction:
+   * one revision, one undo — an edit of a multi-selection. Distinct, without
+   * `entityId`; not with `name` (one object's own) or `parentId`
+   * (`moveEntities` files several).
+   */
+  entityIds?: string[];
 }
 ```
 

@@ -13,6 +13,7 @@ import type { DescriptorRegistry, EffectComponent } from '@thirdlight/project-mo
 import type { SessionClient } from '../../session/client';
 import type { ProjectedEntity } from '../../session/projection';
 import { effectiveFlagsOf } from '../../session/hierarchy';
+import { chosenObjects } from '../../session/edit-selection';
 import { collectSignals } from '../../session/descriptor-fields';
 import type { FieldContext } from '../DescriptorFields';
 import type { ClientRef, ViewportRef } from './commands';
@@ -37,6 +38,8 @@ export interface EntityIndexesDeps {
   loadTextureRef: MutableRefObject<((assetId: string) => Promise<THREE.Texture | null>) | null>;
   entities: ProjectedEntity[];
   selectedId: string | null;
+  /** Every chosen object (the selected one among them). */
+  selectedIds: string[];
   liveTransform: { id: string; position: number[]; rotation: number[]; scale: number[] } | null;
   content: Pick<Content, 'materials' | 'animators' | 'effects' | 'behaviorViews' | 'prefabSummaries'>;
   registry: DescriptorRegistry | null;
@@ -46,7 +49,7 @@ export interface EntityIndexesDeps {
 }
 
 export function useEntityIndexes(deps: EntityIndexesDeps) {
-  const { clientRef, viewportRef, loadTextureRef, entities, selectedId, liveTransform, registry, effectPreview } = deps;
+  const { clientRef, viewportRef, loadTextureRef, entities, selectedId, selectedIds, liveTransform, registry, effectPreview } = deps;
   const { materials, animators, effects, behaviorViews, prefabSummaries } = deps.content;
   const { behaviorGroups, modes, lightLayers } = deps.settings;
   const { modelNodesOf, modelSkinnedOf } = deps.animator;
@@ -56,6 +59,8 @@ export function useEntityIndexes(deps: EntityIndexesDeps) {
     const t = { position: liveTransform.position, rotation: liveTransform.rotation, scale: liveTransform.scale };
     return { ...base, ...t, components: base.components['transform'] !== undefined ? { ...base.components, transform: t } : base.components };
   }, [entities, selectedId, liveTransform]);
+  /** The chosen objects, the selected one first: what an Inspector edit reaches. */
+  const chosen = useMemo(() => chosenObjects(entities, selectedEntity, selectedIds), [entities, selectedEntity, selectedIds]);
   // The tree's shape (entities added or removed, parents, order, names, flags, kinds) and the open scenes.
   // The edit-mode effect preview follows the toggle, the selection's effect component and the effects.
   const selectedEffect = selectedEntity !== null ? (selectedEntity.components['effect'] as EffectComponent | undefined) : undefined;
@@ -151,5 +156,5 @@ export function useEntityIndexes(deps: EntityIndexesDeps) {
     () => ({ ...fieldContextBase, ...(selectedSceneId !== undefined ? { sceneId: selectedSceneId } : {}) }),
     [fieldContextBase, selectedSceneId],
   );
-  return { selectedEntity, structureKey, hierarchyFlags, tagUsage, layerUsage, groupUsage, fieldContext };
+  return { selectedEntity, chosen, structureKey, hierarchyFlags, tagUsage, layerUsage, groupUsage, fieldContext };
 }

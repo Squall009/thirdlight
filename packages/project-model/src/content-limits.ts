@@ -34,19 +34,19 @@ export const MAX_PREFAB_DEPTH = 16;
 export const MAX_PREFAB_BYTES = MAX_CONTENT_FILE_BYTES;
 /**
  * The largest command request, in canonical bytes (the whole envelope). It
- * bounds what one parse and one undo step carry, and with it how many
- * objects one command names: a selection is moved, pasted, edited or
- * deleted in one command (one undo step) with no count of its own. Only a
- * stream of batches (a scatter or decal stroke as it is drawn) is split by
- * these bytes. Defined here, not in commands, because the editor reads model
- * limits but not commands.
+ * bounds what one parse and one undo step carry. A stream of batches (a
+ * scatter or decal stroke as it is drawn) is split by these bytes. Defined
+ * here, not in commands, because the editor reads model limits but not
+ * commands.
  */
 export const MAX_REQUEST_BYTES = 65_536;
 /**
- * The largest request of a command that names project items (delete, move or
- * label a selection of the project window). An item takes at most about a
- * hundred bytes and a selection may be every file of a project, so this
- * leaves room for more than a hundred thousand.
+ * The largest request of a command that names a selection: items of the
+ * project window (delete, move, label), or objects of a scene (`entityIds`:
+ * edit, move, delete), one command and one undo step however many are
+ * chosen. An item takes at most about a hundred bytes, an object with its
+ * own transform about three hundred, and a selection may be a whole project
+ * or scene, so this leaves room for more than fifty thousand.
  */
 export const MAX_SELECTION_REQUEST_BYTES = 16_777_216;
 /** The most overrides one prefab instantiation request carries (commands and the editor's planner check it). */

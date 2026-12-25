@@ -3,8 +3,8 @@
  * terrain shaped again by the splines the command added, moved, changed or
  * removed, a spline's made mesh and pieces (the project host's), a baked
  * decal's object turning into a model of the baked file (the publish's own),
- * the further objects of a `setComponent` given several (its own), and the
- * props standing in a structure's openings (their transforms, the openings'
+ * the further objects of an edit given several (their transform, script or
+ * component; its own), and the props standing in a structure's openings (their transforms, the openings'
  * `prop`).
  *
  * The host plans its follow-ups after the command's own change (it reads and
@@ -20,10 +20,11 @@ import { gateResultState } from './ops';
 import type { CommandState, HistoryEntry, MutationSuccess, OwnedComponent, SceneDocument } from './types';
 
 /**
- * The components a follow-up can write: the host's and ops' own, and any
- * owned component a `setComponent` writes on more objects than its first.
+ * The components a follow-up can write: the host's and ops' own, and any an
+ * edit writes on more objects than its first (`setComponent`'s, a transform,
+ * a script).
  */
-export type FollowedComponent = 'terrain' | 'spline' | 'decal' | 'model' | 'materials' | 'transform' | OwnedComponent;
+export type FollowedComponent = 'terrain' | 'spline' | 'decal' | 'model' | 'materials' | 'transform' | 'behavior' | OwnedComponent;
 
 /** One component written with a command (null: absent). */
 export interface ComponentFollow {
@@ -44,14 +45,19 @@ type AnyEntity = { id: string; components: Record<string, unknown> };
 
 /** The scene with each follow-up's `restore` (undo) or `next` (redo) value put in. */
 export function withFollows<S extends SceneDocument>(scene: S, follows: readonly ComponentFollow[], side: 'restore' | 'next'): S {
-  const byId = new Map(follows.map((f) => [f.entityId, f]));
-  const list = side === 'restore' ? [...follows].reverse() : follows;
-  if (list.length === 0) return scene;
+  if (follows.length === 0) return scene;
+  // Each object's own follow-ups, in the order they are put in (an edit of a selection names thousands of objects).
+  const byId = new Map<string, ComponentFollow[]>();
+  for (const f of side === 'restore' ? [...follows].reverse() : follows) {
+    const own = byId.get(f.entityId);
+    if (own === undefined) byId.set(f.entityId, [f]);
+    else own.push(f);
+  }
   const entities = (scene.entities as unknown as AnyEntity[]).map((e) => {
-    if (!byId.has(e.id)) return e;
+    const own = byId.get(e.id);
+    if (own === undefined) return e;
     const components = { ...e.components };
-    for (const f of list) {
-      if (f.entityId !== e.id) continue;
+    for (const f of own) {
       const v = f[side];
       if (v === null || v === undefined) delete components[f.component];
       else components[f.component] = structuredClone(v);

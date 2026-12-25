@@ -435,10 +435,11 @@ export class Projection {
     const structureBefore = this.structureN;
     const kinds = new Map<string, ProjectedEntity['kind']>();
     const result = this.applyChangeInner(change, kinds);
-    // Components the project host wrote with the change (terrains shaped by splines): their values as written.
+    // Components written with the change (the further objects of an edit of several, terrains shaped by splines): their values as written.
     for (const f of (change as { follows?: readonly { entityId: string; component: string; next: unknown }[] }).follows ?? []) {
-      // A transform written with the change (a prop moved with its opening) is the object's place, as a setTransform.
+      // A transform is the object's place, as a setTransform, and a script its own value, as a setBehaviorProperties.
       if (f.component === 'transform') this.applyChangeInner({ type: 'setTransform', id: f.entityId, next: f.next } as unknown as ChangeData, kinds);
+      else if (f.component === 'behavior') this.applyChangeInner({ type: 'setBehaviorProperties', id: f.entityId, next: f.next } as unknown as ChangeData, kinds);
       else this.applyChangeInner({ type: 'setComponent', id: f.entityId, component: f.component, previous: null, next: f.next, changedFields: [] } as unknown as ChangeData, kinds);
     }
     // The objects linked prefab copies make, as the change left them (whole values in, ids out).
@@ -494,17 +495,20 @@ export class Projection {
         return true;
       }
       case 'updateEntity': {
+        for (const h of [{ id: change.id, next: change.next }, ...(change.others ?? [])]) {
+          const p = this.edit(h.id);
+          if (!p) return false;
+          p.name = h.next.name ?? p.id;
+          p.parentId = h.next.parentId;
+          p.active = h.next.active !== false;
+          p.visible = h.next.visible !== false;
+          p.locked = h.next.locked === true;
+          p.static = h.next.static === true;
+          p.keepLoaded = h.next.keepLoaded === true;
+          p.tags = typeof h.next.tags === 'number' ? h.next.tags >>> 0 : 0;
+        }
         const p = this.edit(change.id);
-        if (!p) return false;
-        p.name = change.next.name ?? p.id;
-        p.parentId = change.next.parentId;
-        p.active = change.next.active !== false;
-        p.visible = change.next.visible !== false;
-        p.locked = change.next.locked === true;
-        p.static = change.next.static === true;
-        p.keepLoaded = change.next.keepLoaded === true;
-        p.tags = typeof change.next.tags === 'number' ? change.next.tags >>> 0 : 0;
-        if (change.transform !== undefined) {
+        if (p && change.transform !== undefined) {
           p.position = [...change.transform.next.position];
           p.rotation = [...change.transform.next.rotation];
           p.scale = [...change.transform.next.scale];

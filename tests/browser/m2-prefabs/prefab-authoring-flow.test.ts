@@ -41,7 +41,7 @@ import {
 import {
   deriveOverrideTargets,
   derivePropertyControls,
-  planSetBehaviorProperties,
+  planPropertyEdit,
 } from '../../../packages/editor/src/session/property-controls';
 import type { ChangeData } from '@thirdlight/commands';
 import type { BehaviorRecord, Entity, PrefabDefinition } from '@thirdlight/project-model';
@@ -192,16 +192,17 @@ describe('a definition/declaration change never rewrites a copy', () => {
 });
 
 describe('editing one copy and MCP-origin convergence', () => {
-  it('builds the full values map for an edit and applies it as an ordinary change', () => {
+  it('sends the edited property alone and applies the result as an ordinary change', () => {
     const scene = new Projection();
     scene.hydrate({ revision: AFTER.scene.revision, entities: AFTER.scene.entities });
     const declaration = DECLARATIONS.get('behavior-0001')!;
     const current = scene.getEntity('model-0001')?.behaviorValues ?? {};
-    const plan = planSetBehaviorProperties('model-0001', 'behavior-0001', declaration, current, 'speed', 8.5);
-    expect(plan.ok).toBe(true);
+    const plan = planPropertyEdit('behavior-0001', declaration, 'speed', 8.5);
+    expect(plan).toEqual({ ok: true, values: { speed: 8.5 } });
     if (!plan.ok) return;
-    // Applying the change (as the backend would publish its result) converges
-    // the projection: the WS event is origin-independent.
+    // The command keeps the values an edit leaves out, so its result holds
+    // them all. Applying the change (as the backend would publish it)
+    // converges the projection: the WS event is origin-independent.
     const res = scene.applyMutationApplied({
       requestId: 'req-60600000000000000000000000000009',
       revision: AFTER.scene.revision + 1,
@@ -209,7 +210,7 @@ describe('editing one copy and MCP-origin convergence', () => {
         type: 'setBehaviorProperties',
         id: 'model-0001',
         previous: { behaviorId: 'behavior-0001', values: { ...current } } as never,
-        next: { behaviorId: 'behavior-0001', values: plan.args.values! },
+        next: { behaviorId: 'behavior-0001', values: { ...current, ...plan.values } },
         changedKeys: ['speed'],
       } as ChangeData,
     });

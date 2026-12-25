@@ -2,16 +2,18 @@
  * The Scene view's tools and the routing of pointer input to them.
  *
  * Every tool that edits in the Scene view (vertex paint, terrain, decal grips, structures, the voxel brush, the
- * selection's handle grips, the instance brush) is a `SceneTool`. The viewport hands each pointer event to
- * the `ToolRouter` first; only what no tool takes reaches the viewport's own
- * behaviour (the gizmo, orbiting, click-to-pick). An armed tool owns the
- * left button, so the gizmo stands aside while any tool is armed. An
- * editor's tools in Navigate (no tool in hand) are armed but take no press:
- * a left drag orbits, and the release, when it was a click, selects.
+ * selection's handle grips, the instance brush) is a `SceneTool`, and so is
+ * choosing with Ctrl held (`select-tool.ts`). The viewport hands each pointer
+ * event to the `ToolRouter` first; only what no tool takes reaches the
+ * viewport's own behaviour (the gizmo, orbiting, click-to-pick). An armed
+ * tool owns the left button, so the gizmo stands aside while any tool is
+ * armed. An editor's tools in Navigate (no tool in hand) are armed but take
+ * no press: a left drag orbits, and the release, when it was a click, selects.
  *
  * The router's order is the tools' priority: a vertex paint press on
  * something paintable wins over the terrain tools, those over the
- * Decal tool's grips, those over handle grips, those over the brush.
+ * Decal tool's grips, those over handle grips, those over the brush, that
+ * over choosing with Ctrl held.
  */
 
 import * as THREE from 'three';
@@ -180,6 +182,8 @@ export interface ViewportToolsHost {
   refused(message: string): void;
   /** The world map's input (open, it takes clicks first: a jump or a marker's selection). */
   readonly map?: SceneTool;
+  /** Choosing objects with Ctrl held (what no other tool takes). */
+  readonly select?: SceneTool;
   /** The view's sides of the Decal tool, the vertex paint tool and the instance brush. */
   decal: DecalToolHost;
   paint: VertexPaintToolHost;
@@ -258,7 +262,7 @@ export class ViewportTools {
       },
     );
     // The voxel brush before the structure tool: a structure's hand edits arm both, the structure tool in Navigate.
-    this.router = new ToolRouter({ canvas: () => host.canvas(), setOrbit: (on) => (host.orbit.enabled = on) }, [...(host.map !== undefined ? [host.map] : []), this.paintTool(), this.decalTool(), this.voxelBrushTool(), this.structureTool(), this.handleTool(), this.brushTool()], ['voxel-brush', 'structure', 'terrain', 'handles', 'brush', 'decal', 'paint']);
+    this.router = new ToolRouter({ canvas: () => host.canvas(), setOrbit: (on) => (host.orbit.enabled = on) }, [...(host.map !== undefined ? [host.map] : []), this.paintTool(), this.decalTool(), this.voxelBrushTool(), this.structureTool(), this.handleTool(), this.brushTool(), ...(host.select !== undefined ? [host.select] : [])], ['voxel-brush', 'structure', 'terrain', 'handles', 'brush', 'decal', 'paint']);
   }
 
   /** The instance brush paints or erases copies of this set (null: off): the shared settings in `store`, the copies' own in `brush`. */

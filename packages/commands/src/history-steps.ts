@@ -128,7 +128,7 @@ export function requireEntity(scene: SceneDocument, id: string): number {
   return scene.entities.findIndex((e) => e.id === id);
 }
 
-/** Re-apply an entity header (+ order) and describe it as an updateEntity change. */
+/** Re-apply an entity header (+ order, and the headers of an edit's further objects) and describe it as an updateEntity change. */
 export function applyHeader(
   state: CommandState<SceneDocument>,
   id: string,
@@ -136,13 +136,15 @@ export function applyHeader(
   order: readonly string[] | null,
   requestId: string,
   transform?: TransformComponent,
+  further: readonly { id: string; header: EntityHeader }[] = [],
 ): ApplyResult {
   const scene = state.scene;
-  const current = scene.entities.find((e) => e.id === id);
+  const byId = new Map(scene.entities.map((e) => [e.id, e as AnyEntity]));
+  const current = byId.get(id);
   if (current === undefined) return { ok: false, error: historyInvalid(requestId) };
   // Older records carry a two-field header; the flags default.
   const next: EntityHeader = fullHeader(header);
-  const result = withEntityHeader(scene, id, next, order, transform);
+  const result = withEntityHeader(scene, id, next, order, transform, further);
   if (result === null) return { ok: false, error: historyInvalid(requestId) };
   const previous = entityHeader(current as AnyEntity);
   const change: UpdateEntityChange = {
@@ -152,6 +154,7 @@ export function applyHeader(
     next,
     changedFields: headerChangedFields(previous, next),
     order: order === null ? null : { previous: scene.entities.map((e) => e.id), next: [...order] },
+    ...(further.length > 0 ? { others: further.map((f) => ({ id: f.id, previous: entityHeader(byId.get(f.id) as AnyEntity), next: fullHeader(f.header) })) } : {}),
   };
   const before = (current as AnyEntity).components.transform;
   if (transform !== undefined && before !== undefined) change.transform = { previous: deepClone(before), next: deepClone(transform) };

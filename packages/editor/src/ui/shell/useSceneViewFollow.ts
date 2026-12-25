@@ -106,8 +106,8 @@ export function useSceneViewFollow(deps: SceneViewFollowDeps) {
 
   // Selection → gizmo, and to the backend (tools can inspect the selection).
   useEffect(() => {
-    viewportRef.current?.setSelected(selectedId, gizmoMode);
-  }, [viewportRef, selectedId, gizmoMode]);
+    viewportRef.current?.setSelection(selection, gizmoMode);
+  }, [viewportRef, selection, gizmoMode]);
   // Another selection drops the selected copy (and the brush's mode, in its hook).
   useEffect(() => {
     setSelectedCopy(null);

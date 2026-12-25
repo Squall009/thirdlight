@@ -1,8 +1,23 @@
-# Types (TrimRegion to WindOctave)
+# Types (TrimCell to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-trim-cell"></a>
+### TrimCell
+
+Declared in `packages/project-model/src/trim-sheet.ts`.
+
+```ts
+/** A decal cell's place on the sheet: a named rectangle in pixels, [x, y] its top-left corner counted from the image's top-left. */
+interface TrimCell {
+  /** The cell's name (an id), unique among the sheet's cells; decal materials name it. */
+  name: string;
+  /** [x, y, width, height] in pixels, inside the sheet. */
+  rect: [number, number, number, number];
+}
+```
 
 <a id="type-trim-region"></a>
 ### TrimRegion
@@ -598,6 +613,17 @@ interface UpdateEntityArgs {
   keepLoaded?: boolean;
   /** The entity's own tags, by name (replaces the whole set; [] clears). */
   tags?: string[];
+  /** Tags put on the ones each object has, by name (not with `tags`). */
+  addTags?: string[];
+  /** Tags taken off the ones each object has, by name (not with `tags`). */
+  removeTags?: string[];
+  /**
+   * More objects that take the same flags and tags, in the same transaction:
+   * one revision, one undo — an edit of a multi-selection. Distinct, without
+   * `entityId`; not with `name` (one object's own) or `parentId`
+   * (`moveEntities` files several).
+   */
+  entityIds?: string[];
 }
 ```
 

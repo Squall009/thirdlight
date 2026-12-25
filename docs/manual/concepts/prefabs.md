@@ -52,8 +52,10 @@ Inspector. Only the prefab is shown, at its root's own place, in the active
 scene's look. Each change there is one command and one undo step, and every
 copy follows at once, except what a copy overrides. A nested copy inside it
 shows as a copy: its edits are overrides on it (double-click one of its
-objects to open that prefab). The root's place, name and tags are each
-copy's own, so the prefab editor refuses them. **Done** or Esc leaves.
+objects to open that prefab). Ctrl/Cmd+click and Shift+click in its list
+choose several objects, as in the Hierarchy; Del deletes them. The root's
+place, name and tags are each copy's own, so the prefab editor refuses
+them. **Done** or Esc leaves.
 
 ## Nesting and variants
 

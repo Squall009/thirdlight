@@ -766,6 +766,8 @@ export interface UpdateEntityChange {
   changedFields: readonly EntityHeaderField[];
   order: { previous: readonly string[]; next: readonly string[] } | null;
   transform?: { previous: TransformComponent; next: TransformComponent };
+  /** The further objects of an edit of several (its flags and tags), each header before and after. */
+  others?: readonly { id: string; previous: EntityHeader; next: EntityHeader }[];
 }
 
 /** One entity `moveEntities` moved: its parent and local transform before and after (null transform: a folder). */
@@ -1051,6 +1053,8 @@ export interface UpdateEntityInverse {
   order: readonly string[] | null;
   /** The local transform before a world-keeping reparent (absent: unchanged). */
   transform?: TransformComponent;
+  /** The further objects' headers before the edit (absent: it was of one object). */
+  others?: readonly { id: string; restore: EntityHeader }[];
 }
 
 /** Undo of a cross-scene move: the moved objects as they were, at their place in the source scene's order. */

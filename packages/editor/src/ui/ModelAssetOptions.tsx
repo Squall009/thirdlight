@@ -13,6 +13,7 @@ import type { AssetView } from '../session/content-projection';
 import { ClipsForField } from './ClipsForField';
 import { PartForField } from './PartForField';
 import { MaterialMappingEditor } from './material/MaterialInspector';
+import { withEntry } from '../session/edit-selection';
 import { stampCleared, stampMaterialOptions, withStampMaterial } from '../session/model-stamp-edits';
 
 export function ModelAssetOptions(p: {
@@ -40,7 +41,7 @@ export function ModelAssetOptions(p: {
         missingBones={p.missingBones}
       />
       <PartForField assetId={p.asset.assetId} partFor={p.asset.partFor ?? null} onChange={p.onPartFor} />
-      <MaterialMappingEditor label="Default materials (every placement)" sourceNames={p.sourceMaterials} mapping={p.asset.materials ?? null} materials={p.materials} onChange={p.onMaterials} />
+      <MaterialMappingEditor label="Default materials (every placement)" sourceNames={p.sourceMaterials} mapping={p.asset.materials ?? null} materials={p.materials} onChange={(slot, id) => p.onMaterials(withEntry(p.asset.materials, [slot], id) as Record<string, string> | null)} />
       {p.onStamp !== undefined && <StampSection asset={p.asset} materials={p.materials} onStamp={p.onStamp} />}
     </>
   );

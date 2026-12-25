@@ -50,7 +50,7 @@ export const entityFamily = {
   },
   undo: {
     updateEntity: (state, entry, inv) => {
-      return applyHeader(state, inv.id, inv.restore, inv.order, entry.requestId, inv.transform);
+      return applyHeader(state, inv.id, inv.restore, inv.order, entry.requestId, inv.transform, inv.others?.map((o) => ({ id: o.id, header: o.restore })));
     },
     moveEntities: (state, entry, inv) => {
       const f = entry.change as MoveEntitiesChange;
@@ -141,7 +141,7 @@ export const entityFamily = {
   },
   redo: {
     updateEntity: (state, entry, f) => {
-      return applyHeader(state, f.id, f.next, f.order?.next ?? null, entry.requestId, f.transform?.next);
+      return applyHeader(state, f.id, f.next, f.order?.next ?? null, entry.requestId, f.transform?.next, f.others?.map((o) => ({ id: o.id, header: o.next })));
     },
     moveEntitiesScene: (state, entry, f) => {
       const scene = state.scene;

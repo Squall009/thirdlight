@@ -53,6 +53,7 @@ import {
   fieldValue,
   type CommandError,
 } from './errors';
+import type { ComponentFollow } from './follow-ops';
 import type {
   ChangedField,
   ChangeData,
@@ -252,7 +253,7 @@ export interface OpSuccess {
   /** A cross-scene move's second scene as it now is. */
   otherScene?: { sceneId: string; scene: SceneDocument };
   /** Components the op wrote besides its own change (already in `scene`), recorded for undo and redo. */
-  follows?: import('./follow-ops').ComponentFollow[];
+  follows?: ComponentFollow[];
 }
 
 export type OpOutcome =
@@ -748,68 +749,68 @@ function animationRoleError(
 
 const FIELD_ORDER: readonly ChangedField[] = ['position', 'rotation', 'scale'];
 
-export function applySetTransform(scene: SceneDocument, args: SetTransformArgs, content?: ContentDocument): OpOutcome {
-  const byId = entitiesById(scene);
-  const index = scene.entities.findIndex((e) => e.id === args.entityId);
-  if (index < 0) return { ok: false, error: entityNotFound(args.entityId) };
-  const current = scene.entities[index] as AnyEntity;
-
-  // A provided field REPLACES the whole field (no component-wise
-  // merge); absent fields are unchanged. `previous` is the entity's
-  // canonical transform; `next` is the candidate (values checked by the
-  // result-scene validation below).
-  const currentTransform = current.components.transform;
-  if (currentTransform === undefined) {
-    return {
-      ok: false,
-      error: fieldValue('/args/entityId', args.entityId, 'an entity with a transform', 'a folder has no transform; move the objects filed in it instead'),
-    };
-  }
-  const previous = deepClone(currentTransform);
-  const next = {
-    position: [...previous.position],
-    rotation: [...previous.rotation],
-    scale: [...previous.scale],
-  };
+/** `current` with the fields `patch` gives, each replaced whole (no component-wise merge), and the fields it gave. */
+function patchedTransform(current: TransformComponent, patch: SetTransformArgs['transform']): { next: TransformComponent; changedFields: ChangedField[] } {
+  const next = deepClone(current) as unknown as Record<ChangedField, number[]>;
   const changedFields: ChangedField[] = [];
   for (const f of FIELD_ORDER) {
-    const v = args.transform[f];
-    if (v !== undefined) {
-      if (f === 'position') next.position = [...v];
-      else if (f === 'rotation') next.rotation = [...v];
-      else next.scale = [...v];
-      changedFields.push(f);
-    }
+    const v = patch[f];
+    if (v === undefined) continue;
+    next[f] = [...v];
+    changedFields.push(f);
   }
+  return { next: next as unknown as TransformComponent, changedFields };
+}
 
-  const newEntity = {
-    ...deepClone(current),
-    components: { ...deepClone(current.components), transform: next },
-  };
+/**
+ * `setTransform`: one object's local transform (and, with `entityIds`, more
+ * objects', each its own or the same) in one transaction. The first object's
+ * is the change; the others' go with it as follow-ups.
+ */
+export function applySetTransform(scene: SceneDocument, args: SetTransformArgs, content?: ContentDocument): OpOutcome {
+  const indexOf = new Map(scene.entities.map((e, i) => [e.id, i]));
+  const ids = [args.entityId, ...(args.entityIds ?? [])];
   const nextEntities: unknown[] = [...scene.entities];
-  nextEntities[index] = newEntity;
+  const writes: { id: string; index: number; previous: TransformComponent; changedFields: ChangedField[] }[] = [];
+  for (const [i, id] of ids.entries()) {
+    const index = indexOf.get(id);
+    if (index === undefined) return { ok: false, error: entityNotFound(id) };
+    const current = scene.entities[index] as AnyEntity;
+    const transform = current.components.transform;
+    if (transform === undefined) {
+      return {
+        ok: false,
+        error: fieldValue(i === 0 ? '/args/entityId' : `/args/entityIds/${i - 1}`, id, 'an entity with a transform', 'a folder has no transform; move the objects filed in it instead'),
+      };
+    }
+    // The values are checked by the result-scene validation below.
+    const { next, changedFields } = patchedTransform(transform, (i > 0 ? args.transforms?.[i - 1] : undefined) ?? args.transform);
+    nextEntities[index] = { ...deepClone(current), components: { ...deepClone(current.components), transform: next } };
+    writes.push({ id, index, previous: deepClone(transform), changedFields });
+  }
   const result = { ...scene, revision: scene.revision + 1, entities: nextEntities };
   // A v3 result is validated together with the (unchanged) content block.
   const gate = content !== undefined ? gateResultState({ scene, content }, result, content) : gateResultState({ scene }, result);
   if (!gate.ok) return gate;
 
-  const canonicalNext = deepClone(
-    (gate.scene.entities[index] as AnyEntity).components.transform as TransformComponent,
-  );
+  const canonical = (index: number): TransformComponent => deepClone((gate.scene.entities[index] as AnyEntity).components.transform as TransformComponent);
+  const [main, ...rest] = writes as [(typeof writes)[number], ...typeof writes];
   const change: SetTransformChange = {
     type: 'setTransform',
-    id: args.entityId,
-    previous: deepClone(previous),
-    next: canonicalNext,
-    changedFields,
+    id: main.id,
+    previous: main.previous,
+    next: canonical(main.index),
+    changedFields: main.changedFields,
   };
+  const follows: ComponentFollow[] = rest.map((w) => ({ entityId: w.id, component: 'transform', restore: w.previous, next: canonical(w.index) }));
   return {
     ok: true,
     op: {
       scene: gate.scene,
       change,
       // Restore the FULL previous transform (all three fields).
-      inverse: { kind: 'setTransform', id: args.entityId, restore: deepClone(previous) },
+      inverse: { kind: 'setTransform', id: main.id, restore: deepClone(main.previous) },
+      ...(follows.length > 0 ? { follows } : {}),
     },
   };
 }
@@ -996,9 +997,9 @@ function writeHeader(entity: Record<string, unknown>, header: EntityHeader): Rec
 }
 
 /**
- * The candidate scene with `id`'s header replaced, its local transform
- * replaced when `transform` is given and, when given, the entities reordered
- * to `order` (the full id order). Null when `id` or an id in `order` is
+ * The candidate scene with `id`'s header replaced (and each of `others`'),
+ * its local transform replaced when `transform` is given and, when given, the
+ * entities reordered to `order` (the full id order). Null when an id is
  * unknown. Shared by the forward op, undo and redo.
  */
 export function withEntityHeader(
@@ -1007,15 +1008,19 @@ export function withEntityHeader(
   header: EntityHeader,
   order: readonly string[] | null,
   transform?: TransformComponent,
+  others: readonly { id: string; header: EntityHeader }[] = [],
 ): Record<string, unknown> | null {
-  const index = scene.entities.findIndex((e) => e.id === id);
-  if (index < 0) return null;
-  let updated = writeHeader(deepClone(scene.entities[index]) as unknown as Record<string, unknown>, header);
-  if (transform !== undefined) {
-    updated = { ...updated, components: { ...(updated['components'] as Record<string, unknown>), transform: deepClone(transform) } };
-  }
-  let entities: unknown[] = [...scene.entities];
-  entities[index] = updated;
+  const headers = new Map([{ id, header }, ...others].map((h) => [h.id, h.header]));
+  let written = 0;
+  let entities: unknown[] = scene.entities.map((e) => {
+    const own = headers.get(e.id);
+    if (own === undefined) return e;
+    written += 1;
+    const updated = writeHeader(deepClone(e) as unknown as Record<string, unknown>, own);
+    if (e.id !== id || transform === undefined) return updated;
+    return { ...updated, components: { ...(updated['components'] as Record<string, unknown>), transform: deepClone(transform) } };
+  });
+  if (written !== headers.size) return null;
   if (order !== null) {
     const reordered = reorder(entities, order);
     if (reordered === null) return null;
@@ -1041,10 +1046,11 @@ export function folderParentError(path: string, parentId: string): CommandError 
   return fieldValue(path, parentId, 'null (root) or the id of a folder', 'a folder sits at the root or inside another folder, never under an object');
 }
 
-/** The mask for tag names (matched ignoring case) against the registry. */
+/** The mask for tag names (matched ignoring case) against the registry; `path` is the argument they came in. */
 export function tagMaskOf(
   names: readonly string[],
   registry: readonly TagDefinition[],
+  path = '/args/tags',
 ): { ok: true; mask: number } | { ok: false; error: CommandError } {
   let mask = 0;
   for (let i = 0; i < names.length; i++) {
@@ -1053,7 +1059,7 @@ export function tagMaskOf(
     if (tag === undefined) {
       return {
         ok: false,
-        error: fieldValue(`/args/tags/${i}`, name, `one of the project's tags: ${registry.map((t) => t.name).join(', ') || '(none defined)'}`, 'unknown tag name (define it in the project tags first)'),
+        error: fieldValue(`${path}/${i}`, name, `one of the project's tags: ${registry.map((t) => t.name).join(', ') || '(none defined)'}`, 'unknown tag name (define it in the project tags first)'),
       };
     }
     mask = (mask | (1 << tag.bit)) >>> 0;
@@ -1061,26 +1067,57 @@ export function tagMaskOf(
   return { ok: true, mask };
 }
 
+/** The flags and tags an `updateEntity` gives an object, over the ones it has; the tag names read once for every object. */
+function flagsAndTags(args: UpdateEntityArgs, registry: readonly TagDefinition[]): { ok: true; over: (previous: EntityHeader) => EntityHeader } | { ok: false; error: CommandError } {
+  // Tags are named in the request and stored as the mask.
+  const masks = { tags: null as number | null, addTags: null as number | null, removeTags: null as number | null };
+  for (const list of ['tags', 'addTags', 'removeTags'] as const) {
+    const names = args[list];
+    if (names === undefined) continue;
+    const mask = tagMaskOf(names, registry, `/args/${list}`);
+    if (!mask.ok) return mask;
+    masks[list] = mask.mask;
+  }
+  return {
+    ok: true,
+    over: (previous) => ({
+      ...previous,
+      active: args.active ?? previous.active,
+      visible: args.visible ?? previous.visible,
+      locked: args.locked ?? previous.locked,
+      static: args.static ?? previous.static,
+      keepLoaded: args.keepLoaded ?? previous.keepLoaded === true,
+      tags: (((masks.tags ?? previous.tags ?? 0) | (masks.addTags ?? 0)) & ~(masks.removeTags ?? 0)) >>> 0,
+    }),
+  };
+}
+
+/**
+ * `updateEntity`: one object's name, parent, flags and tags; with
+ * `entityIds`, the same flags and tags on more objects in the same
+ * transaction (each keeps the rest of its header).
+ */
 export function applyUpdateEntity(scene: SceneDocument, args: UpdateEntityArgs, content?: ContentDocument): OpOutcome {
   const index = scene.entities.findIndex((e) => e.id === args.entityId);
   if (index < 0) return { ok: false, error: entityNotFound(args.entityId) };
   const entity = scene.entities[index] as AnyEntity;
+  const given = flagsAndTags(args, content?.tags ?? []);
+  if (!given.ok) return given;
   const previous = entityHeader(entity);
   const next: EntityHeader = {
+    ...given.over(previous),
     name: args.name ?? previous.name,
     parentId: args.parentId !== undefined ? args.parentId : previous.parentId,
-    active: args.active ?? previous.active,
-    visible: args.visible ?? previous.visible,
-    locked: args.locked ?? previous.locked,
-    static: args.static ?? previous.static,
-    keepLoaded: args.keepLoaded ?? previous.keepLoaded === true,
-    tags: previous.tags,
   };
-  if (args.tags !== undefined) {
-    // Tags are named in the request and stored as the mask.
-    const mask = tagMaskOf(args.tags, content?.tags ?? []);
-    if (!mask.ok) return { ok: false, error: mask.error };
-    next.tags = mask.mask;
+  const others: { id: string; previous: EntityHeader; next: EntityHeader }[] = [];
+  if (args.entityIds !== undefined) {
+    const byId = entitiesById(scene);
+    for (const id of args.entityIds) {
+      const other = byId.get(id);
+      if (other === undefined) return { ok: false, error: entityNotFound(id) };
+      const was = entityHeader(other);
+      others.push({ id, previous: was, next: given.over(was) });
+    }
   }
 
   let order: UpdateEntityChange['order'] = null;
@@ -1115,7 +1152,7 @@ export function applyUpdateEntity(scene: SceneDocument, args: UpdateEntityArgs, 
     if (local !== undefined && kept !== null && kept !== local) transform = { previous: deepClone(local), next: kept };
   }
 
-  const result = withEntityHeader(scene, args.entityId, next, order?.next ?? null, transform?.next);
+  const result = withEntityHeader(scene, args.entityId, next, order?.next ?? null, transform?.next, others.map((o) => ({ id: o.id, header: o.next })));
   if (result === null) return { ok: false, error: entityNotFound(args.entityId) };
   const gate = content !== undefined ? gateResultState({ scene, content }, result, content) : gateResultState({ scene }, result);
   if (!gate.ok) return gate;
@@ -1127,8 +1164,15 @@ export function applyUpdateEntity(scene: SceneDocument, args: UpdateEntityArgs, 
     next,
     changedFields: headerChangedFields(previous, next),
     order,
+    ...(others.length > 0 ? { others } : {}),
   };
-  const inverse: UpdateEntityInverse = { kind: 'updateEntity', id: args.entityId, restore: previous, order: order?.previous ?? null };
+  const inverse: UpdateEntityInverse = {
+    kind: 'updateEntity',
+    id: args.entityId,
+    restore: previous,
+    order: order?.previous ?? null,
+    ...(others.length > 0 ? { others: others.map((o) => ({ id: o.id, restore: o.previous })) } : {}),
+  };
   if (transform !== undefined) {
     const canonical = (gate.scene.entities[gate.scene.entities.findIndex((e) => e.id === args.entityId)] as AnyEntity).components.transform;
     change.transform = { previous: transform.previous, next: deepClone(canonical ?? transform.next) };

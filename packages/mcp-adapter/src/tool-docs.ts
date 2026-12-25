@@ -148,8 +148,8 @@ export const TOOL_DETAILS = {
     '(expectedRevision). The answer\'s nextExpectedRevision is the expectedRevision for the next command: the answer\'s stepRevision when the step ran commands after yours ' +
     '(followed [{op, ok, requestId, revision}]: setDressing or setMaterial naming a large species\' model new to the stamps makes its two stamp materials and its voxelStamp), else revision; ' +
     'a command sent at revision after such a step is refused revision_conflict. warnings [{code, message, …}] names what a command wrote that was not kept though it applied: ' +
-    'opening_prop_dropped {entityId, openingId, prop} when an opening\'s prop names no child of the structure with a voxelPortal (a prop is that child\'s id, never a model id). Scene ops: createEntity (kind group|box|model|folder), setTransform, ' +
-    'updateEntity (rename/reparent/flags/tags: {entityId, name?, parentId?, active?, visible?, locked?, static?, tags?: [tag names]}; visible false: the game starts the object hidden (drawn once a script\'s setVisible / entity().set or a timeline activation key shows it; it still simulates, unlike active false; not on folders); a reparent keeps ' +
+    'opening_prop_dropped {entityId, openingId, prop} when an opening\'s prop names no child of the structure with a voxelPortal (a prop is that child\'s id, never a model id). Scene ops: createEntity (kind group|box|model|folder), setTransform ({entityId, transform, entityIds?: more objects of the same scene, one undo, transforms?: [one per entityIds entry] their own}), ' +
+    'updateEntity (rename/reparent/flags/tags: {entityId, name?, parentId?, active?, visible?, locked?, static?, tags?: [tag names] | addTags?, removeTags?, entityIds?}; visible false: the game starts the object hidden (drawn once a script\'s setVisible / entity().set or a timeline activation key shows it; it still simulates, unlike active false; not on folders); a reparent keeps ' +
     'the world position), moveEntities (file entities with their subtrees, keeping world positions: ' +
     '{entityIds, parentId|null, beforeId?, sceneId? (into another scene: ids and references kept, one undo)}), deleteEntity ({entityId, entityIds?: more objects, one undo}), undo, redo. A folder has no transform and sits at the ' +
     'root or in another folder; folders pass active/locked/static and their tags down to their subtree. ' +
@@ -158,11 +158,11 @@ export const TOOL_DETAILS = {
     'tl_inspect target="project" (tags) and each entity shows its own and effective tag names. Content ops: publishAsset, publishBehavior, ' +
     'setBehaviorProperties, setComponent {entityId, component, value} (a partial value: each top-level field present replaces that ' +
     'field, null removes an optional one; on an object without the component a complete value adds it; value null removes the ' +
-    'component — every owned component, box/camera/model included; model {piece: name|null} changes the piece; entityIds: [ids] gives more objects the same value in one undo step, values: [one partial value per entityIds entry] their own), setSettings, acknowledgeBehaviorTrust, createPrefab, ' +
+    'component — every owned component, box/camera/model included; model {piece: name|null} changes the piece; entityIds: [ids] gives more objects the same value in one undo step, values: [one partial value per entityIds entry] their own, null for one takes the component off it), setSettings, acknowledgeBehaviorTrust, createPrefab, ' +
     'instantiatePrefab. Script properties: publishBehavior {behaviorId, displayName, mode: declaration-create|declaration-update, declaration: {properties: [{key, label, ' +
     'type: number|boolean|string|enum|vec3|entityRef|assetRef, default, min?, max?, step?, maxLength?, values? (enum), bounds? (vec3), visibility?: public|private (default public), ' +
     'group?, header?, tooltip?}]}}; public properties are shown in the Inspector of every object with the script and set per object with setBehaviorProperties ' +
-    '{entityId, behaviorId, values}; private ones are not shown and not settable (property_private): the script always reads the default. A script may declare ' +
+    '{entityId, behaviorId, values, entityIds?}; private ones are not shown and not settable (property_private): the script always reads the default. A script may declare ' +
     'its properties in its src/index.ts instead (export const properties = {speed: property.number(3, {min: 0, group: "Movement"}), secret: property.private.number(1)}): ' +
     'the compiler derives the declaration from the code, which wins over a JSON declaration sent with the source. ' +
     'Visual scripts: publishBehavior {mode: "declaration-create", ..., graph: {nodes, edges}} creates a behavior whose logic is a node graph (graph kind "behavior"; ' +

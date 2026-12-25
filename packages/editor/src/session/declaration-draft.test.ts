@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { PropertyDeclaration } from '@thirdlight/project-model';
 
 import { declarationOf, draftsOf, newPropertyDraft, retype } from './declaration-draft';
-import { derivePropertyControls, planSetBehaviorProperties } from './property-controls';
+import { derivePropertyControls, planPropertyEdit } from './property-controls';
 
 const DECLARATION: PropertyDeclaration = {
   properties: [
@@ -55,12 +55,7 @@ describe('the Inspector hides private properties', () => {
     expect(controls[1]).toMatchObject({ header: 'Gait' });
   });
 
-  it('a property edit never sends a private key and a private edit is refused', () => {
-    const plan = planSetBehaviorProperties('box-1', 'mover-a', DECLARATION, { speed: 5, secret: 9 }, 'speed', 6);
-    if (!plan.ok) throw new Error(JSON.stringify(plan.error));
-    expect(Object.keys(plan.args.values ?? {})).not.toContain('secret');
-    expect(plan.args.values?.['speed']).toBe(6);
-    const refused = planSetBehaviorProperties('box-1', 'mover-a', DECLARATION, {}, 'secret', 2);
-    expect(refused).toMatchObject({ ok: false, error: { code: 'property_private' } });
+  it('an edit of a private property is refused', () => {
+    expect(planPropertyEdit('mover-a', DECLARATION, 'secret', 2)).toMatchObject({ ok: false, error: { code: 'property_private' } });
   });
 });

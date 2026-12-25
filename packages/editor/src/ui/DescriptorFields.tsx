@@ -9,6 +9,11 @@
  * The accessible name of a field is its component and path
  * (`fieldAria`: "trigger radius", "mover waypoints 1 x", "position x").
  *
+ * With several objects chosen (`OtherValuesContext`) a field whose values
+ * differ says so instead of showing one of them, and an edit of a part of a
+ * value (one axis, one layer, one list item) is a function of the stored
+ * value, so every object keeps its own other parts.
+ *
  * Browser-only (React).
  */
 import { CommitField } from './CommitField';
@@ -20,8 +25,11 @@ import { RefPicker } from './catalog/RefPicker';
 import { SpriteShownField } from './sprite/SpriteFields';
 import { OpenItemButton } from './catalog/item-opener';
 import { FieldMarksContext } from './field-marks';
+import { DIFFERS, DIFFERS_LABEL, DIFFERS_OPTION, useOtherValues } from './other-values';
+import { ValueCheckbox } from './ValueCheckbox';
 import {
   assetPickerQuery,
+  deepEqual,
   entityChoices,
   firstReference,
   INDEX_REF_TARGETS,
@@ -112,12 +120,12 @@ function Row(p: { f: FieldDescriptor; label?: string; isDefault: boolean; childr
 }
 
 /** A number (or int) with its text box and, when both ends are bounded, a slider (commits on release). */
-function NumberWidget(p: RowProps & { shown: number | undefined; aria: string }): JSX.Element {
+function NumberWidget(p: RowProps & { shown: number | undefined; aria: string; differs: boolean }): JSX.Element {
   const range = sliderRange(p.f);
   const [slide, setSlide] = useState<number | null>(null);
-  useEffect(() => setSlide(null), [p.shown]);
+  useEffect(() => setSlide(null), [p.shown, p.differs]);
   const commitSlide = (): void => {
-    if (slide === null || slide === p.shown) return;
+    if (slide === null || (slide === p.shown && !p.differs)) return;
     const r = checkNumber(p.f, slide);
     if (!r.ok) p.onFail(r.message);
     else p.onEdit(p.path, r.value);
@@ -128,7 +136,8 @@ function NumberWidget(p: RowProps & { shown: number | undefined; aria: string })
         className="tl-input tl-input--num"
         label={p.aria}
         title={p.f.tooltip}
-        value={p.shown === undefined ? '' : formatNumber(p.shown)}
+        value={p.shown === undefined || p.differs ? '' : formatNumber(p.shown)}
+        placeholder={p.differs ? DIFFERS : undefined}
         onCommit={(raw) => {
           const r = parseNumberInput(p.f, raw);
           if (!r.ok) return p.onFail(r.message);
@@ -157,8 +166,11 @@ function NumberWidget(p: RowProps & { shown: number | undefined; aria: string })
  * One number box per part. An edit is a function of the stored value (`valueOf` reads its parts), so the other
  * parts are taken as stored when the edit is applied, not as last drawn.
  */
-function VectorWidget(p: RowProps & { shown: readonly number[]; valueOf: (stored: unknown) => number[]; aria: string; labels: readonly string[]; euler?: boolean; leaveLastOf?: (stored: unknown) => boolean }): JSX.Element {
+function VectorWidget(p: RowProps & { shown: readonly number[]; others: readonly unknown[]; valueOf: (stored: unknown) => number[]; aria: string; labels: readonly string[]; euler?: boolean; leaveLastOf?: (stored: unknown) => boolean }): JSX.Element {
   const f = p.f as { min?: number; max?: number; label: string };
+  const others = p.others.map(p.valueOf);
+  const text = (n: number | undefined): string => (n === undefined ? '' : formatNumber(n));
+  const differs = p.labels.map((_, i) => others.some((o) => text(o[i]) !== text(p.shown[i])));
   const same = p.f.type === 'vec2' || p.f.type === 'vec3' ? p.f.same : undefined;
   return (
     <span className="tl-vec__nums">
@@ -168,7 +180,8 @@ function VectorWidget(p: RowProps & { shown: readonly number[]; valueOf: (stored
           className="tl-vec__num"
           label={`${p.aria} ${l}`}
           title={`${p.f.label} ${l}`}
-          value={p.shown[i] === undefined ? '' : formatNumber(p.shown[i]!)}
+          value={differs[i] === true ? '' : text(p.shown[i])}
+          placeholder={differs[i] === true ? DIFFERS : undefined}
           onCommit={(raw) => {
             const n = Number(raw);
             if (raw.trim() === '' || !Number.isFinite(n)) return p.onFail(`${p.f.label} ${l}: a number`);
@@ -190,16 +203,29 @@ function VectorWidget(p: RowProps & { shown: readonly number[]; valueOf: (stored
   );
 }
 
-function ColorWidget(p: { aria: string; value: string; onCommit: (v: string) => void }): JSX.Element {
-  const [draft, setDraft] = useState(p.value);
-  useEffect(() => setDraft(p.value), [p.value]);
-  return <input type="color" aria-label={p.aria} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => draft.toLowerCase() !== p.value.toLowerCase() && p.onCommit(draft)} />;
+function ColorWidget(p: { aria: string; value: string; differs: boolean; onCommit: (v: string) => void }): JSX.Element {
+  // The colour picked and not stored yet (null: none was picked).
+  const [draft, setDraft] = useState<string | null>(null);
+  useEffect(() => setDraft(null), [p.value, p.differs]);
+  return (
+    <>
+      <input
+        type="color"
+        aria-label={p.aria}
+        value={draft ?? p.value}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => draft !== null && (p.differs || draft.toLowerCase() !== p.value.toLowerCase()) && p.onCommit(draft)}
+      />
+      {p.differs && draft === null && <span className="tl-inspector__hint">{DIFFERS_LABEL}</span>}
+    </>
+  );
 }
 
-function SelectWidget(p: { aria: string; value: string; options: readonly { value: string; label: string }[]; none: string | null; onPick: (v: string) => void }): JSX.Element {
+function SelectWidget(p: { aria: string; value: string; differs: boolean; options: readonly { value: string; label: string }[]; none: string | null; onPick: (v: string) => void }): JSX.Element {
   const known = p.value === '' || p.options.some((o) => o.value === p.value);
   return (
-    <select className="tl-input" aria-label={p.aria} value={p.value} onChange={(e) => p.onPick(e.target.value)}>
+    <select className="tl-input" aria-label={p.aria} value={p.differs ? DIFFERS_LABEL : p.value} onChange={(e) => p.onPick(e.target.value)}>
+      {p.differs && DIFFERS_OPTION}
       {(p.none !== null || p.value === '') && <option value="">{p.none ?? '— choose —'}</option>}
       {!known && <option value={p.value}>{p.value}</option>}
       {p.options.map((o) => (
@@ -217,7 +243,10 @@ export function FieldRow(p: RowProps): JSX.Element | null {
   const aria = fieldAria(p.component, p.path);
   const stored = p.value;
   const shown = stored !== undefined ? stored : f.default;
-  const isDefault = stored === undefined;
+  const others = useOtherValues(p.component)(p.path);
+  const isDefault = stored === undefined && others.every((v) => v === undefined);
+  // The chosen objects hold different values here (an absent one holds the default).
+  const differs = others.some((v) => !deepEqual(v !== undefined ? v : f.default, shown));
   const optional = f.required !== true;
   const kind = widgetFor(f);
   const listId = useId();
@@ -232,6 +261,7 @@ export function FieldRow(p: RowProps): JSX.Element | null {
           <Row f={f} label={p.label} isDefault={isDefault}>
             <SelectWidget
               aria={aria}
+              differs={differs}
               value={typeof shown === 'number' ? String(shown) : ''}
               options={choices.map((v) => ({ value: String(v), label: intChoiceLabel(f, v) }))}
               none={optional && f.default === undefined ? '—' : null}
@@ -241,7 +271,7 @@ export function FieldRow(p: RowProps): JSX.Element | null {
         );
       return (
         <Row f={f} label={p.label} isDefault={isDefault}>
-          <NumberWidget {...p} aria={aria} shown={typeof shown === 'number' ? shown : undefined} />
+          <NumberWidget {...p} aria={aria} shown={typeof shown === 'number' ? shown : undefined} differs={differs} />
         </Row>
       );
     }
@@ -249,7 +279,13 @@ export function FieldRow(p: RowProps): JSX.Element | null {
       // One checkbox per layer; a box whose removal the field's min refuses (an object's last layer) is disabled.
       // A skinned model's absent decal layers are none, not the field's every-layer default.
       const noneWhenAbsent = p.value === undefined && f.type === 'int' && f.mask === 'decalLayers' && p.component === 'model' && p.ctx.selfId !== undefined && p.ctx.modelSkinned?.(p.ctx.selfId) === true;
-      const mask = noneWhenAbsent ? 0 : typeof shown === 'number' ? shown : 0;
+      const maskOf = (v: unknown): number => {
+        if (v === undefined && noneWhenAbsent) return 0;
+        const m = v !== undefined ? v : f.default;
+        return typeof m === 'number' ? m : 0;
+      };
+      const mask = maskOf(stored);
+      const masks = others.map(maskOf);
       const names = f.type === 'int' && f.mask === 'lightLayers' ? p.ctx.lightLayerNames : undefined;
       return (
         <Row f={f} label={p.label} isDefault={isDefault}>
@@ -257,10 +293,16 @@ export function FieldRow(p: RowProps): JSX.Element | null {
             {Array.from({ length: maskBitCount(f) }, (_, bit) => {
               const label = lightLayerLabel(names, bit);
               const on = (mask & (1 << bit)) !== 0;
-              const next = toggledMask(f, mask, bit, !on);
+              const bitDiffers = masks.some((m) => ((m & (1 << bit)) !== 0) !== on);
               return (
                 <label key={bit} className="tl-flag" title={`Layer ${bit + 1}`}>
-                  <input type="checkbox" aria-label={`${aria} ${label}`} checked={on} disabled={next === null} onChange={() => next !== null && p.onEdit(p.path, next)} />
+                  <ValueCheckbox
+                    label={`${aria} ${label}`}
+                    checked={on}
+                    differs={bitDiffers}
+                    disabled={!bitDiffers && toggledMask(f, mask, bit, !on) === null}
+                    onChange={(next) => p.onEdit(p.path, (v: unknown) => toggledMask(f, maskOf(v), bit, next) ?? v)}
+                  />
                   <span>{label}</span>
                 </label>
               );
@@ -272,7 +314,7 @@ export function FieldRow(p: RowProps): JSX.Element | null {
     case 'bool':
       return (
         <label className={`tl-flag tl-desc__row${isDefault ? ' is-default' : ''}`} title={f.tooltip} data-field={f.key}>
-          <input type="checkbox" aria-label={aria} checked={shown === true} onChange={(e) => p.onEdit(p.path, e.target.checked)} />
+          <ValueCheckbox label={aria} checked={shown === true} differs={differs} onChange={(on) => p.onEdit(p.path, on)} />
           <span>{p.label ?? fieldLabel(f)}</span>
         </label>
       );
@@ -280,7 +322,7 @@ export function FieldRow(p: RowProps): JSX.Element | null {
       const options = f.type === 'enum' ? f.options : [];
       return (
         <Row f={f} label={p.label} isDefault={isDefault}>
-          <SelectWidget aria={aria} value={typeof shown === 'string' ? shown : ''} options={options} none={optional && f.default === undefined ? '—' : null} onPick={(v) => (v === '' ? clear() : p.onEdit(p.path, v))} />
+          <SelectWidget aria={aria} differs={differs} value={typeof shown === 'string' ? shown : ''} options={options} none={optional && f.default === undefined ? '—' : null} onPick={(v) => (v === '' ? clear() : p.onEdit(p.path, v))} />
         </Row>
       );
     }
@@ -295,7 +337,7 @@ export function FieldRow(p: RowProps): JSX.Element | null {
       };
       return (
         <Row f={f} label={p.label} isDefault={isDefault} className="tl-vec">
-          <VectorWidget {...p} aria={aria} shown={arrOf(shown)} valueOf={(s) => arrOf(orDefault(s))} labels={labels} leaveLastOf={leaveLastOf} />
+          <VectorWidget {...p} aria={aria} shown={arrOf(shown)} others={others} valueOf={(s) => arrOf(orDefault(s))} labels={labels} leaveLastOf={leaveLastOf} />
         </Row>
       );
     }
@@ -303,14 +345,14 @@ export function FieldRow(p: RowProps): JSX.Element | null {
       const eulerFrom = (v: unknown): number[] => eulerOf(Array.isArray(v) ? (v as number[]) : [0, 0, 0, 1]);
       return (
         <Row f={f} label={`${p.label ?? f.label} (deg)`} isDefault={isDefault} className="tl-vec">
-          <VectorWidget {...p} aria={aria} shown={eulerFrom(shown)} valueOf={(s) => eulerFrom(s !== undefined ? s : f.default)} labels={['x', 'y', 'z']} euler />
+          <VectorWidget {...p} aria={aria} shown={eulerFrom(shown)} others={others} valueOf={(s) => eulerFrom(s !== undefined ? s : f.default)} labels={['x', 'y', 'z']} euler />
         </Row>
       );
     }
     case 'color':
       return (
         <Row f={f} label={p.label} isDefault={isDefault}>
-          <ColorWidget aria={aria} value={typeof shown === 'string' ? shown : '#ffffff'} onCommit={(v) => p.onEdit(p.path, v)} />
+          <ColorWidget aria={aria} differs={differs} value={typeof shown === 'string' ? shown : '#ffffff'} onCommit={(v) => p.onEdit(p.path, v)} />
         </Row>
       );
     case 'asset': {
@@ -321,7 +363,7 @@ export function FieldRow(p: RowProps): JSX.Element | null {
           {q === null ? (
             <span className="tl-hint">needs a model</span>
           ) : (
-            <RefPicker aria={aria} kinds={q.kinds} {...(q.partFor !== undefined ? { partFor: q.partFor } : {})} value={typeof shown === 'string' ? shown : ''} none={optional || f.nullable === true ? 'none' : null} onPick={(v) => (v === '' ? clear() : p.onEdit(p.path, v))} />
+            <RefPicker aria={aria} differs={differs} kinds={q.kinds} {...(q.partFor !== undefined ? { partFor: q.partFor } : {})} value={typeof shown === 'string' ? shown : ''} none={optional || f.nullable === true ? 'none' : null} onPick={(v) => (v === '' ? clear() : p.onEdit(p.path, v))} />
           )}
         </Row>
       );
@@ -332,14 +374,14 @@ export function FieldRow(p: RowProps): JSX.Element | null {
       const options = entityChoices(f, p.ctx.entities, p.ctx.sceneId).map((e) => ({ value: e.id, label: anyScene && e.sceneId !== undefined ? `${e.name} (${sceneName(e.sceneId)})` : e.name }));
       return (
         <Row f={f} label={p.label} isDefault={isDefault}>
-          <SelectWidget aria={aria} value={typeof shown === 'string' ? shown : ''} options={options} none={optional || f.nullable === true ? 'none' : null} onPick={(v) => (v === '' ? clear() : p.onEdit(p.path, v))} />
+          <SelectWidget aria={aria} differs={differs} value={typeof shown === 'string' ? shown : ''} options={options} none={optional || f.nullable === true ? 'none' : null} onPick={(v) => (v === '' ? clear() : p.onEdit(p.path, v))} />
         </Row>
       );
     }
     case 'scene':
       return (
         <Row f={f} label={p.label} isDefault={isDefault}>
-          <SelectWidget aria={aria} value={typeof shown === 'string' ? shown : ''} options={p.ctx.scenes.map((s) => ({ value: s.sceneId, label: s.name }))} none={optional ? 'none' : null} onPick={(v) => (v === '' ? clear() : p.onEdit(p.path, v))} />
+          <SelectWidget aria={aria} differs={differs} value={typeof shown === 'string' ? shown : ''} options={p.ctx.scenes.map((s) => ({ value: s.sceneId, label: s.name }))} none={optional ? 'none' : null} onPick={(v) => (v === '' ? clear() : p.onEdit(p.path, v))} />
         </Row>
       );
     case 'ref': {
@@ -347,7 +389,7 @@ export function FieldRow(p: RowProps): JSX.Element | null {
       if (INDEX_REF_TARGETS.has(target)) {
         return (
           <Row f={f} label={p.label} isDefault={isDefault}>
-            <RefPicker aria={aria} kinds={[target]} value={typeof shown === 'string' ? shown : ''} none={optional ? 'none' : null} onPick={(v) => (v === '' ? clear() : p.onEdit(p.path, v))} />
+            <RefPicker aria={aria} differs={differs} kinds={[target]} value={typeof shown === 'string' ? shown : ''} none={optional ? 'none' : null} onPick={(v) => (v === '' ? clear() : p.onEdit(p.path, v))} />
           </Row>
         );
       }
@@ -360,7 +402,7 @@ export function FieldRow(p: RowProps): JSX.Element | null {
         if (params !== undefined)
           return (
             <Row f={f} label={p.label} isDefault={isDefault}>
-              <SelectWidget aria={aria} value={typeof shown === 'string' ? shown : ''} options={params.map((x) => ({ value: x.name, label: x.name }))} none={optional ? 'none' : null} onPick={(v) => (v === '' ? clear() : p.onEdit(p.path, v))} />
+              <SelectWidget aria={aria} differs={differs} value={typeof shown === 'string' ? shown : ''} options={params.map((x) => ({ value: x.name, label: x.name }))} none={optional ? 'none' : null} onPick={(v) => (v === '' ? clear() : p.onEdit(p.path, v))} />
             </Row>
           );
       }
@@ -368,14 +410,14 @@ export function FieldRow(p: RowProps): JSX.Element | null {
       if (list === undefined) {
         return (
           <Row f={f} label={p.label} isDefault={isDefault}>
-            <CommitField label={aria} title={f.tooltip} value={typeof shown === 'string' ? shown : ''} onCommit={(raw) => (raw.trim() === '' ? clear() : p.onEdit(p.path, raw.trim()))} />
+            <CommitField label={aria} title={f.tooltip} value={typeof shown === 'string' && !differs ? shown : ''} placeholder={differs ? DIFFERS_LABEL : undefined} onCommit={(raw) => (raw.trim() === '' ? clear() : p.onEdit(p.path, raw.trim()))} />
           </Row>
         );
       }
       return (
         <Row f={f} label={p.label} isDefault={isDefault}>
           <span className="tl-ref">
-            <SelectWidget aria={aria} value={typeof shown === 'string' ? shown : ''} options={list.map((r) => ({ value: r.id, label: r.name }))} none={optional ? 'none' : null} onPick={(v) => (v === '' ? clear() : p.onEdit(p.path, v))} />
+            <SelectWidget aria={aria} differs={differs} value={typeof shown === 'string' ? shown : ''} options={list.map((r) => ({ value: r.id, label: r.name }))} none={optional ? 'none' : null} onPick={(v) => (v === '' ? clear() : p.onEdit(p.path, v))} />
             <OpenItemButton kind={target} id={typeof shown === 'string' ? shown : ''} aria={aria} />
           </span>
         </Row>
@@ -392,7 +434,7 @@ export function FieldRow(p: RowProps): JSX.Element | null {
         if (Array.isArray(nodes) && nodes.length > 0) {
           return (
             <Row f={f} label={p.label} isDefault={isDefault}>
-              <SelectWidget aria={aria} value={typeof shown === 'string' ? shown : ''} options={nodes.map((n) => ({ value: n, label: n }))} none={null} onPick={(v) => (v === '' ? undefined : p.onEdit(p.path, v))} />
+              <SelectWidget aria={aria} differs={differs} value={typeof shown === 'string' ? shown : ''} options={nodes.map((n) => ({ value: n, label: n }))} none={null} onPick={(v) => (v === '' ? undefined : p.onEdit(p.path, v))} />
             </Row>
           );
         }
@@ -406,6 +448,7 @@ export function FieldRow(p: RowProps): JSX.Element | null {
               of={f.format === 'spriteFrame' ? 'frame' : 'animation'}
               sheetId={typeof sheetId === 'string' ? sheetId : null}
               value={typeof shown === 'string' ? shown : ''}
+              differs={differs}
               label={aria}
               onPick={(name) => (name === null ? clear() : p.onEdit(p.path.slice(0, -1), (was: Record<string, unknown>) => ({ ...was, animation: undefined, frame: undefined, [f.key]: name })))}
             />
@@ -418,7 +461,8 @@ export function FieldRow(p: RowProps): JSX.Element | null {
             label={aria}
             title={f.tooltip}
             multiline={kind === 'multiline'}
-            value={typeof shown === 'string' ? shown : ''}
+            value={typeof shown === 'string' && !differs ? shown : ''}
+            placeholder={differs ? DIFFERS_LABEL : undefined}
             {...(kind === 'signal' ? { list: listId } : {})}
             onCommit={(raw) => {
               const t = kind === 'multiline' ? raw : raw.trim();
@@ -446,7 +490,7 @@ export function FieldRow(p: RowProps): JSX.Element | null {
       return (
         <Row f={f} label={p.label} isDefault={isDefault}>
           <span className="tl-desc__readonly" aria-label={aria}>
-            {shown === undefined ? '—' : typeof shown === 'string' || typeof shown === 'number' || typeof shown === 'boolean' ? String(shown) : JSON.stringify(shown).slice(0, 240)}
+            {differs ? DIFFERS_LABEL : shown === undefined ? '—' : typeof shown === 'string' || typeof shown === 'number' || typeof shown === 'boolean' ? String(shown) : JSON.stringify(shown).slice(0, 240)}
           </span>
         </Row>
       );
@@ -455,7 +499,9 @@ export function FieldRow(p: RowProps): JSX.Element | null {
 
 function ObjectWidget(p: RowProps & { aria: string }): JSX.Element {
   const f = p.f as ObjectFieldDescriptor;
-  const present = p.value !== undefined && p.value !== null;
+  const has = (v: unknown): boolean => v !== undefined && v !== null;
+  const present = has(p.value);
+  const some = useOtherValues(p.component)(p.path).some((v) => has(v) !== present);
   const optional = f.required !== true;
   const expanded = present || p.expandAbsent?.includes(f.key) === true || !optional;
   return (
@@ -467,13 +513,23 @@ function ObjectWidget(p: RowProps & { aria: string }): JSX.Element {
             ×
           </button>
         )}
+        {optional && some && <span className="tl-inspector__hint"> {present ? 'not on every chosen object' : 'on some of the chosen objects'}</span>}
       </legend>
       {expanded ? (
         <ObjectFields desc={f} value={present ? (p.value as Record<string, unknown>) : {}} parent={p.level} path={p.path} component={p.component} ctx={p.ctx} onEdit={p.onEdit} onFail={p.onFail} />
       ) : (
         <div className="tl-desc__absent">
           <span className="tl-inspector__hint">none</span>
-          <button type="button" className="tl-btn tl-btn--small" aria-label={`add ${p.aria}`} onClick={() => p.onEdit(p.path, startValue(f, p.level, { scene: p.ctx.scenes.find((s) => s.sceneId !== p.ctx.sceneId)?.sceneId ?? p.ctx.scenes[0]?.sceneId }))}>
+          <button
+            type="button"
+            className="tl-btn tl-btn--small"
+            aria-label={`add ${p.aria}`}
+            onClick={() => {
+              const start = startValue(f, p.level, { scene: p.ctx.scenes.find((s) => s.sceneId !== p.ctx.sceneId)?.sceneId ?? p.ctx.scenes[0]?.sceneId });
+              // An object that has the part keeps its own.
+              p.onEdit(p.path, (v: unknown) => (has(v) ? v : start));
+            }}
+          >
             + add
           </button>
         </div>
@@ -485,10 +541,17 @@ function ObjectWidget(p: RowProps & { aria: string }): JSX.Element {
 
 function ListWidget(p: RowProps & { aria: string }): JSX.Element {
   const f = p.f;
+  const others = useOtherValues(p.component)(p.path);
   if (f.type !== 'list') return <></>;
-  const items = Array.isArray(p.value) ? (p.value as unknown[]) : Array.isArray(f.default) ? (f.default as unknown[]) : [];
+  const listOf = (v: unknown): readonly unknown[] => (Array.isArray(v) ? (v as unknown[]) : Array.isArray(f.default) ? (f.default as unknown[]) : []);
+  const items = listOf(p.value);
+  const lengthsDiffer = others.some((v) => listOf(v).length !== items.length);
   const max = f.length ?? f.maxItems ?? Infinity;
   const min = f.length ?? f.minItems ?? 0;
+  // An edit replaces the whole list, made from the list stored when it is applied (one shown from its default is then
+  // stored); a list too short for it, or already at its limit, stays as it is.
+  const edit = (fits: (list: readonly unknown[]) => boolean, make: (list: readonly unknown[]) => unknown): void =>
+    p.onEdit(p.path, (v: unknown) => (fits(listOf(v)) ? make(listOf(v)) : v));
   // A list of references (a HUD's documents) starts a new item at the first choice; a listed scene at the first scene.
   const fresh = (): unknown =>
     startValue(f.item, undefined, { scene: p.ctx.scenes[0]?.sceneId }) ??
@@ -497,21 +560,20 @@ function ListWidget(p: RowProps & { aria: string }): JSX.Element {
   return (
     <div className="tl-desc__list" aria-label={p.aria} title={f.tooltip} data-field={f.key}>
       <div className="tl-field__label">
-        {fieldLabel(f)} ({items.length})
+        {fieldLabel(f)} ({items.length}){lengthsDiffer && ' — the other chosen objects have more or fewer'}
       </div>
       {items.map((x, i) => (
         <div className="tl-desc__item" key={i}>
-          {/* An item edit replaces the whole list (a list shown from its default is then stored). */}
-          <FieldRow {...p} f={f.item} value={x} path={[...p.path, i]} label={String(i + 1)} onEdit={(at, next) => p.onEdit(p.path, setAt(items, at.slice(p.path.length), next))} />
+          <FieldRow {...p} f={f.item} value={x} path={[...p.path, i]} label={String(i + 1)} onEdit={(at, next) => edit((list) => i < list.length, (list) => setAt(list, at.slice(p.path.length), next))} />
           {items.length > min && (
-            <button type="button" className="tl-btn tl-btn--small" aria-label={`remove ${p.aria} ${i + 1}`} onClick={() => p.onEdit(p.path, items.filter((_, j) => j !== i))}>
+            <button type="button" className="tl-btn tl-btn--small" aria-label={`remove ${p.aria} ${i + 1}`} onClick={() => edit((list) => i < list.length && list.length > min, (list) => list.filter((_, j) => j !== i))}>
               ×
             </button>
           )}
         </div>
       ))}
       {items.length < max && fresh() !== undefined && (
-        <button type="button" className="tl-btn tl-btn--small" aria-label={`add ${p.aria}`} onClick={() => p.onEdit(p.path, [...items, fresh()])}>
+        <button type="button" className="tl-btn tl-btn--small" aria-label={`add ${p.aria}`} onClick={() => edit((list) => list.length < max, (list) => [...list, fresh()])}>
           + add
         </button>
       )}
@@ -528,13 +590,15 @@ function AnimatorParametersWidget(p: RowProps & { aria: string; params: readonly
   const stored = p.value !== null && typeof p.value === 'object' && !Array.isArray(p.value) ? (p.value as Record<string, unknown>) : {};
   const known = new Set(p.params.map((x) => x.name));
   const settable = p.params.filter((x) => x.type !== 'trigger');
+  const othersAt = useOtherValues(p.component);
   return (
     <div className="tl-desc__list" aria-label={p.aria} title={p.f.tooltip} data-field={p.f.key}>
       <div className="tl-field__label">{fieldLabel(p.f)}</div>
       {settable.length === 0 && <span className="tl-inspector__hint">the controller has no parameters with a starting value</span>}
       {settable.map((param) => {
         const v = stored[param.name];
-        const isDefault = v === undefined;
+        const others = othersAt([...p.path, param.name]);
+        const isDefault = v === undefined && others.every((x) => x === undefined);
         const aria = `${p.aria} ${param.name}`;
         const reset = !isDefault && (
           <button type="button" className="tl-btn tl-btn--small" aria-label={`reset ${aria}`} title="Back to the controller's default" onClick={() => p.onEdit([...p.path, param.name], undefined)}>
@@ -542,18 +606,19 @@ function AnimatorParametersWidget(p: RowProps & { aria: string; params: readonly
           </button>
         );
         if (param.type === 'bool') {
-          const shown = typeof v === 'boolean' ? v : param.default === true;
+          const onOf = (x: unknown): boolean => (typeof x === 'boolean' ? x : param.default === true);
           return (
             <div className={`tl-desc__item${isDefault ? ' is-default' : ''}`} key={param.name}>
               <label className="tl-flag">
-                <input type="checkbox" aria-label={aria} checked={shown} onChange={(e) => p.onEdit([...p.path, param.name], e.target.checked)} />
+                <ValueCheckbox label={aria} checked={onOf(v)} differs={others.some((x) => onOf(x) !== onOf(v))} onChange={(on) => p.onEdit([...p.path, param.name], on)} />
                 <span>{param.name}</span>
               </label>
               {reset}
             </div>
           );
         }
-        const shown = typeof v === 'number' ? v : typeof param.default === 'number' ? param.default : 0;
+        const numberOf = (x: unknown): string => formatNumber(typeof x === 'number' ? x : typeof param.default === 'number' ? param.default : 0);
+        const differs = others.some((x) => numberOf(x) !== numberOf(v));
         return (
           <div className={`tl-desc__row${isDefault ? ' is-default' : ''}`} key={param.name} data-field={param.name}>
             <span className="tl-field__label">
@@ -561,7 +626,8 @@ function AnimatorParametersWidget(p: RowProps & { aria: string; params: readonly
             </span>
             <div className="tl-desc__control">
               <CommitField
-                value={formatNumber(shown)}
+                value={differs ? '' : numberOf(v)}
+                placeholder={differs ? DIFFERS : undefined}
                 label={aria}
                 onCommit={(raw) => {
                   const n = Number(raw.trim());
@@ -597,14 +663,20 @@ function AnimatorParametersWidget(p: RowProps & { aria: string; params: readonly
 function EffectParametersWidget(p: RowProps & { aria: string; params: readonly { key: string; type: string; default: number | number[] | string; label?: string }[] }): JSX.Element {
   const stored = p.value !== null && typeof p.value === 'object' && !Array.isArray(p.value) ? (p.value as Record<string, unknown>) : {};
   const known = new Set(p.params.map((x) => x.key));
+  const othersAt = useOtherValues(p.component);
   return (
     <div className="tl-desc__list" aria-label={p.aria} title={p.f.tooltip} data-field={p.f.key}>
       <div className="tl-field__label">{fieldLabel(p.f)}</div>
       {p.params.length === 0 && <span className="tl-inspector__hint">the effect has no public parameters</span>}
       {p.params.map((param) => {
         const v = stored[param.key];
-        const isDefault = v === undefined;
-        const shown = v === undefined ? param.default : v;
+        const others = othersAt([...p.path, param.key]);
+        const isDefault = v === undefined && others.every((x) => x === undefined);
+        const textOf = (x: unknown): string => {
+          const value = x === undefined ? param.default : x;
+          return param.type === 'color' ? String(value) : Array.isArray(value) ? value.map((n) => formatNumber(Number(n))).join(', ') : formatNumber(Number(value));
+        };
+        const differs = others.some((x) => textOf(x) !== textOf(v));
         const aria = `${p.aria} ${param.key}`;
         const set = (next: unknown): void => p.onEdit([...p.path, param.key], next);
         return (
@@ -614,10 +686,14 @@ function EffectParametersWidget(p: RowProps & { aria: string; params: readonly {
             </span>
             <div className="tl-desc__control">
               {param.type === 'color' ? (
-                <input type="color" aria-label={aria} value={String(shown)} onChange={(e) => set(e.target.value.toLowerCase())} />
+                <>
+                  <input type="color" aria-label={aria} value={textOf(v)} onChange={(e) => set(e.target.value.toLowerCase())} />
+                  {differs && <span className="tl-inspector__hint">{DIFFERS_LABEL}</span>}
+                </>
               ) : (
                 <CommitField
-                  value={Array.isArray(shown) ? shown.map((x) => formatNumber(Number(x))).join(', ') : formatNumber(Number(shown))}
+                  value={differs ? '' : textOf(v)}
+                  placeholder={differs ? DIFFERS : undefined}
                   label={aria}
                   onCommit={(raw) => {
                     const parts = raw.split(',').map((x) => Number(x.trim()));
@@ -698,7 +774,8 @@ function MapWidget(p: RowProps & { aria: string }): JSX.Element {
               // list does: the entry's own picker then changes it (there is no picker before the entry exists).
               const v = startValue(f.value) ?? (f.value.type === 'ref' ? firstReference(f.value, p.ctx) : undefined);
               if (v === undefined) return p.onFail(`${f.label}: nothing to pick yet`);
-              p.onEdit([...p.path, key.trim()], v);
+              // An object that has the entry keeps its own.
+              p.onEdit([...p.path, key.trim()], (own: unknown) => (own !== undefined ? own : v));
               setKey('');
             }}
           >
@@ -794,6 +871,8 @@ export function ComponentSection(p: {
   /** Extra attributes on the section (tests, styling). */
   data?: Record<string, string>;
   className?: string;
+  /** Which of several chosen objects the section edits (absent: every one). */
+  scope?: string;
 }): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const valueKey = JSON.stringify(p.value);
@@ -810,6 +889,7 @@ export function ComponentSection(p: {
         {...(overridden ? { onContextMenu: (ev: { preventDefault(): void; clientX: number; clientY: number }) => { ev.preventDefault(); marks.menu(p.desc.name, [], { x: ev.clientX, y: ev.clientY }); } } : {})}
       >
         <span className="tl-panel__title">{p.desc.label}</span>
+        {p.scope !== undefined && <span className="tl-inspector__hint" data-scope="">{p.scope}</span>}
         {p.onRemove !== undefined && (
           <button type="button" className="tl-btn tl-btn--small" aria-label={`remove ${p.desc.name}`} title={`Remove ${p.desc.label}`} onClick={p.onRemove}>
             remove
@@ -860,17 +940,18 @@ export interface AddExtra {
   readonly run: () => void;
 }
 
-export function AddComponent(p: {
-  entries: readonly AddEntry[];
+export function AddComponent<E extends AddEntry>(p: {
+  entries: readonly E[];
   components: readonly ComponentDescriptor[];
   ctx: FieldContext;
-  onAdd: (component: string, value: Record<string, unknown>) => void;
+  /** Add an entry's component with its value, or the one picked. */
+  onAdd: (entry: E, value: Record<string, unknown>) => void;
   extras?: readonly AddExtra[];
 }): JSX.Element {
-  const [picking, setPicking] = useState<{ component: string; draft: Record<string, unknown> } | null>(null);
+  const [picking, setPicking] = useState<{ entry: E; draft: Record<string, unknown> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const categories = [...new Set(p.entries.map((e) => e.category))];
-  const desc = picking !== null ? p.components.find((c) => c.name === picking.component) : undefined;
+  const desc = picking !== null ? p.components.find((c) => c.name === picking.entry.component) : undefined;
   return (
     <div className="tl-inspector__section tl-desc__add">
       <select
@@ -887,10 +968,10 @@ export function AddComponent(p: {
           if (entry === undefined || !entry.enabled) return;
           setError(null);
           const value = (entry.value ?? {}) as Record<string, unknown>;
-          if (entry.pick.length > 0) setPicking({ component: entry.component, draft: JSON.parse(JSON.stringify(value)) as Record<string, unknown> });
+          if (entry.pick.length > 0) setPicking({ entry, draft: JSON.parse(JSON.stringify(value)) as Record<string, unknown> });
           else {
             setPicking(null);
-            p.onAdd(entry.component, value);
+            p.onAdd(entry, value);
           }
         }}
       >
@@ -930,7 +1011,7 @@ export function AddComponent(p: {
                 path={path}
                 component={desc.name}
                 ctx={p.ctx}
-                onEdit={(at, next) => setPicking({ component: desc.name, draft: setAt(picking.draft, at, next) as Record<string, unknown> })}
+                onEdit={(at, next) => setPicking({ entry: picking.entry, draft: setAt(picking.draft, at, next) as Record<string, unknown> })}
                 onFail={setError}
               />
             );
@@ -943,7 +1024,7 @@ export function AddComponent(p: {
                 const r = pickedValue(desc, picking.draft);
                 if (!r.ok) return setError(`choose ${r.missing.join(', ')} first`);
                 setPicking(null);
-                p.onAdd(desc.name, r.value);
+                p.onAdd(picking.entry, r.value);
               }}
             >
               Add

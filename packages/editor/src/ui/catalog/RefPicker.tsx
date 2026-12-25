@@ -19,6 +19,7 @@ import { useCatalog } from './catalog-context';
 import { useIndexList } from './useIndexList';
 import { VirtualList } from './VirtualList';
 import { OpenItemButton, useItemOpener } from './item-opener';
+import { DIFFERS_LABEL, DIFFERS_OPTION } from '../other-values';
 
 /** The most choices a picker shows as a plain select (one index page: the first page has them all); more are searched. */
 export const PICKER_SELECT_MAX = INDEX_PAGE_DEFAULT;
@@ -62,6 +63,8 @@ export interface RefPickerProps {
   partFor?: string;
   /** The id chosen ('' or null: none). */
   value: string | null;
+  /** Several objects are edited and name different ones (none is shown as chosen). */
+  differs?: boolean;
   onPick: (id: string) => void;
   /** The label of the "no value" choice (null: a value is required). */
   none?: string | null;
@@ -139,9 +142,9 @@ export function EntryName(p: { id: string; kinds: readonly string[] }): JSX.Elem
  * (a material, an effect, a script, …; not an asset such as a texture).
  */
 export function RefPicker(p: RefPickerProps): JSX.Element {
-  const value = p.value ?? '';
+  const value = p.differs === true ? '' : (p.value ?? '');
   const current = useEntryName(value === '' ? null : value, p.kinds);
-  const control = <RefPickerControl {...p} current={current} />;
+  const control = <RefPickerControl {...p} value={value} current={current} />;
   const kind = current !== null && current !== undefined ? current.kind : null;
   // The wrapper only where "Open" shows, so other pickers keep their layout.
   if (useItemOpener(value === '' ? null : kind) === null) return control;
@@ -168,8 +171,9 @@ function RefPickerControl(p: RefPickerProps & { current: IndexEntryView | null |
     }
     const listed = value === '' || entries.some((e) => e.id === value) || (p.extra ?? []).some((x) => x.value === value);
     return (
-      <select className={p.className ?? 'tl-input'} aria-label={p.aria} title={p.title} disabled={p.disabled} value={value} onChange={(e) => p.onPick(e.target.value)}>
-        {(p.none !== null && p.none !== undefined) || value === '' ? <option value="">{p.none ?? '— choose —'}</option> : null}
+      <select className={p.className ?? 'tl-input'} aria-label={p.aria} title={p.title} disabled={p.disabled} value={p.differs === true ? DIFFERS_LABEL : value} onChange={(e) => p.onPick(e.target.value)}>
+        {p.differs === true && DIFFERS_OPTION}
+        {(p.none !== null && p.none !== undefined) || (value === '' && p.differs !== true) ? <option value="">{p.none ?? '— choose —'}</option> : null}
         {(p.extra ?? []).map((x) => (
           <option key={`extra:${x.value}`} value={x.value}>
             {x.label}
@@ -219,7 +223,7 @@ function SearchPicker(p: RefPickerProps & { labelOf: (e: IndexEntryView) => stri
     setOpen(false);
     setText('');
   };
-  const shown = value === '' ? (p.none ?? '') : (extra.find((x) => x.value === value)?.label ?? (p.current !== undefined && p.current !== null ? p.labelOf(p.current) : p.current === null ? `${value} (missing)` : '…'));
+  const shown = p.differs === true ? DIFFERS_LABEL : value === '' ? (p.none ?? '') : (extra.find((x) => x.value === value)?.label ?? (p.current !== undefined && p.current !== null ? p.labelOf(p.current) : p.current === null ? `${value} (missing)` : '…'));
   return (
     <span className={`tl-picker${open ? ' is-open' : ''}`} ref={rootRef}>
       <button type="button" className={p.className ?? 'tl-input tl-picker__button'} aria-label={p.aria} aria-haspopup="listbox" aria-expanded={open} title={p.title ?? shown} disabled={p.disabled} data-value={value} onClick={() => setOpen((o) => !o)}>

@@ -13,6 +13,8 @@
 import { useState, type JSX } from 'react';
 import type { PropertyControl } from '../session/property-controls';
 import { formatPropertyValue } from '../session/property-controls';
+import { DIFFERS, DIFFERS_LABEL, DIFFERS_OPTION } from './other-values';
+import { ValueCheckbox } from './ValueCheckbox';
 
 export interface ControlErrorView {
   code: string;
@@ -42,14 +44,18 @@ function inputMode(control: PropertyControl): string {
 
 function PropertyRow({
   control,
+  differs,
   onCommit,
   entityOptions,
 }: {
   control: PropertyControl;
+  differs: boolean;
   onCommit: (raw: string) => void;
   entityOptions?: readonly EntityRefOption[];
 }): JSX.Element {
-  const [draft, setDraft] = useState(() => formatPropertyValue(control.current));
+  // The text the box starts from: the stored value, or nothing while the chosen objects' values differ.
+  const seed = differs ? '' : formatPropertyValue(control.current);
+  const [draft, setDraft] = useState(seed);
   const shown = control.error;
   const commit = (raw: string): void => {
     onCommit(raw);
@@ -66,10 +72,11 @@ function PropertyRow({
       {control.type === 'enum' ? (
         <select
           className="tl-prop__input"
-          value={formatPropertyValue(control.current)}
+          value={differs ? DIFFERS_LABEL : formatPropertyValue(control.current)}
           onChange={(e) => commit(e.target.value)}
           title={control.constraintText}
         >
+          {differs && DIFFERS_OPTION}
           {(control.constraints.values ?? []).map((v) => (
             <option key={v} value={v}>
               {v}
@@ -81,10 +88,11 @@ function PropertyRow({
         <select
           className="tl-prop__input"
           data-entity-ref={control.key}
-          value={formatPropertyValue(control.current)}
+          value={differs ? DIFFERS_LABEL : formatPropertyValue(control.current)}
           onChange={(e) => commit(e.target.value)}
           title={control.constraintText}
         >
+          {differs && DIFFERS_OPTION}
           <option value="">none</option>
           {typeof control.current === 'string' && !entityOptions.some((o) => o.id === control.current) && (
             <option value={control.current}>{control.current} (missing)</option>
@@ -96,27 +104,21 @@ function PropertyRow({
           ))}
         </select>
       ) : control.type === 'boolean' ? (
-        <input
-          className="tl-prop__check"
-          type="checkbox"
-          checked={control.current === true}
-          onChange={(e) => commit(e.target.checked ? 'true' : 'false')}
-          title={control.constraintText}
-        />
+        <ValueCheckbox className="tl-prop__check" checked={control.current === true} differs={differs} onChange={(on) => commit(on ? 'true' : 'false')} title={control.constraintText} />
       ) : (
         <input
           className="tl-prop__input"
           type={inputMode(control)}
           value={draft}
-          placeholder={formatPropertyValue(control.default)}
+          placeholder={differs ? DIFFERS : formatPropertyValue(control.default)}
           title={control.constraintText}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={() => {
-            if (draft !== formatPropertyValue(control.current)) commit(draft);
+            if (draft !== seed) commit(draft);
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') commit(draft);
-            if (e.key === 'Escape') setDraft(formatPropertyValue(control.current));
+            if (e.key === 'Escape') setDraft(seed);
           }}
         />
       )}
@@ -131,12 +133,17 @@ function PropertyRow({
   );
 }
 
+const NONE: ReadonlySet<string> = new Set();
+
 export function PropertyControlList({
   controls,
+  differing = NONE,
   onCommit,
   entityOptions,
 }: {
   controls: readonly PropertyControl[];
+  /** The properties whose values differ between the objects these controls edit. */
+  differing?: ReadonlySet<string>;
   onCommit: (key: string, raw: string) => void;
   /** The objects object properties may name (a picker instead of an id field). */
   entityOptions?: readonly EntityRefOption[];
@@ -144,7 +151,7 @@ export function PropertyControlList({
   if (controls.length === 0) return <div className="tl-inspector__empty">no public properties</div>;
   // Remount on a committed value change so the input re-seeds from the
   // authoritative value (the row keeps local draft state while typing).
-  const row = (c: PropertyControl): JSX.Element => <PropertyRow key={`${c.key}:${formatPropertyValue(c.current)}`} control={c} onCommit={(raw) => onCommit(c.key, raw)} {...(entityOptions !== undefined ? { entityOptions } : {})} />;
+  const row = (c: PropertyControl): JSX.Element => <PropertyRow key={`${c.key}:${differing.has(c.key) ? DIFFERS : formatPropertyValue(c.current)}`} control={c} differs={differing.has(c.key)} onCommit={(raw) => onCommit(c.key, raw)} {...(entityOptions !== undefined ? { entityOptions } : {})} />;
   // Ungrouped properties first, then one foldable section per
   // group (in the order the groups first appear in the declaration).
   const groups: string[] = [];

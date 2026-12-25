@@ -13,7 +13,9 @@ import { useCallback, useMemo, type JSX, type RefObject } from 'react';
 import type { ModelFiles } from '../../viewport/model-files';
 import type { ProjectedEntity } from '../../session/projection';
 import { effectiveFlagsOf } from '../../session/hierarchy';
-import { addEntries } from '../../session/descriptor-fields';
+import { deepEqual } from '../../session/descriptor-fields';
+import { withEntry } from '../../session/edit-selection';
+import { carriers, drawnShape, selectionAddEntries, slotHolders } from '../../session/selection-fields';
 import type { FieldContext } from '../DescriptorFields';
 import { Inspector } from '../Inspector';
 import { indexKindsOfAssetField } from '../catalog/RefPicker';
@@ -89,7 +91,8 @@ export interface InspectorDockProps {
   play: PlaySession;
   entities: ProjectedEntity[];
   selected: ProjectedEntity | null;
-  selection: { ids: string[]; primary: string | null };
+  /** Every chosen object, the selected one first (an edit goes to all of them). */
+  chosen: readonly ProjectedEntity[];
   hierarchyFlags: ReturnType<typeof effectiveFlagsOf>;
   fieldContext: FieldContext;
   gizmoMode: GizmoMode;
@@ -336,9 +339,14 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
 /** The height sliders' track (m) of a model's cover rules. */
 const COVER_HEIGHT_TRACK: readonly [number, number] = [-20, 100];
 
-/** The Inspector of the selected object (several selected: the primary one). */
+type MaterialParams = Record<string, Record<string, number | number[] | string>>;
+
+/** An object's own values of its graph materials' parameters, by material. */
+const paramsOf = (e: ProjectedEntity): MaterialParams | null => (e.components['materialParams'] as MaterialParams | undefined) ?? null;
+
+/** The Inspector of the chosen objects: the selected one is shown, an edit goes to all of them. */
 function EntityInspector(props: InspectorDockProps): JSX.Element {
-  const { clientRef, viewportRef, entities, selected, selection, hierarchyFlags, fieldContext, gizmoMode, setGizmoMode, instanceChunks, selectedCopy, setSelectedCopy, instanceBrush, reportFailure, setNotice } = props;
+  const { clientRef, viewportRef, entities, selected, chosen, hierarchyFlags, fieldContext, gizmoMode, setGizmoMode, instanceChunks, selectedCopy, setSelectedCopy, instanceBrush, reportFailure, setNotice } = props;
   const readFineBake = useCallback((world: string, run?: boolean): Promise<FineBakeState> => clientRef.current?.voxelFineBake(world, run) ?? Promise.resolve(null), [clientRef]);
   // New world…: its two commands through the editor's client, and the terrain materials flat ground may take.
   const newWorldHost = useMemo((): NewWorldHost => ({
@@ -360,25 +368,36 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
   const { declarations, materials, registry } = props.content;
   const { settings, tags } = props.settings;
   const copy = usePrefabCopy({ clientRef, selected, entities, runTypedCommand: props.entity.runTypedCommand, setNotice, openPrefab: props.openPrefab });
-  const { addComponentTo, applyPreset, colliderFromModel3D, componentError, editComponent, editProperty, fitCapsuleToModel, propertyError, selectedSourceMaterials, setEntityMaterialParams, setEntityMaterials } = props.entity;
-  const { editCopiesRef, editTransform, rename, setEntityTags, setFlag } = props.scene;
+  const { addComponentTo, applyPreset, colliderFromModel3D, componentError, editComponent, editProperty, fitCapsuleToModel, propertyError, selectedSourceMaterials, editMaterials } = props.entity;
+  const { editCopiesRef, editTransform, rename, setTag, setFlag } = props.scene;
+  /** The chosen objects a section of this component edits, by id. */
+  const holders = (component: string): string[] => carriers(chosen, component).map((e) => e.id);
+  // The sections with tools of their own edit the object shown, whatever else is chosen.
+  const shownOnly = selected !== null && chosen.length > 1 ? `only ${selected.name}` : undefined;
+  /** The materials an object's model file maps to by itself (its own mapping goes over them). */
+  const inheritedMaterials = (e: ProjectedEntity): Readonly<Record<string, string>> | null => (e.assetId !== undefined ? (clientRef.current?.content.getAsset(e.assetId)?.materials ?? null) : null);
+  /** The chosen objects that use a material: an override of its parameters goes to each. */
+  const materialUsers = (materialId: string): ProjectedEntity[] => chosen.filter((e) => [...Object.values(inheritedMaterials(e) ?? {}), ...Object.values(e.materials ?? {})].includes(materialId));
   // Ground cover on a model's upward faces: its cover rules, one setComponent.
   const coverSection = (component: 'model'): JSX.Element | null => {
     const c = selected?.components[component] as { scatter?: ScatterRule[] } | undefined;
     if (selected === null || c === undefined) return null;
     return (
-      <ScatterRulesEditor
-        key={`${selected.id}:${component}`}
-        rules={c.scatter ?? []}
-        blocks={false}
-        coverOnly
-        height={COVER_HEIGHT_TRACK}
-        layerField={() => null}
-        onApply={async (rules) => {
-          await editComponent(selected.id, component, { scatter: rules.length > 0 ? rules : null });
-          return true;
-        }}
-      />
+      <>
+        {shownOnly !== undefined && <p className="tl-inspector__hint">Its ground cover rules: {shownOnly}.</p>}
+        <ScatterRulesEditor
+          key={`${selected.id}:${component}`}
+          rules={c.scatter ?? []}
+          blocks={false}
+          coverOnly
+          height={COVER_HEIGHT_TRACK}
+          layerField={() => null}
+          onApply={async (rules) => {
+            await editComponent([selected.id], component, () => ({ scatter: rules.length > 0 ? rules : null }));
+            return true;
+          }}
+        />
+      </>
     );
   };
   const modelCover = coverSection('model');
@@ -386,7 +405,7 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
     <>
     {copy.menu}
     <Inspector
-      entity={selected}
+      chosen={chosen}
       editAction={props.editMode}
       gizmoMode={gizmoMode}
       onGizmoMode={setGizmoMode}
@@ -395,12 +414,12 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
       fieldMarks={copy.marks}
       propertyError={propertyError}
       componentError={componentError}
-      onEditProperty={(entityId, key, raw) => void editProperty(entityId, key, raw)}
+      onEditProperty={(ids, key, raw) => void editProperty(ids, key, raw)}
       registry={registry}
       fieldContext={fieldContext}
-      onComponentEdit={(entityId, component, patch, rebase) => void editComponent(entityId, component, patch, rebase)}
-      onAddComponent={(entityId, component, value) => void addComponentTo(entityId, component, value)}
-      onFitCapsule={(entityId) => void fitCapsuleToModel(entityId)}
+      onComponentEdit={(ids, component, change) => void editComponent(ids, component, change)}
+      onAddComponent={(ids, component, value) => void addComponentTo(ids, component, value)}
+      onFitCapsule={(ids) => void fitCapsuleToModel(ids)}
       capsuleOwner={(() => {
         // A child of the player collides with the player's capsule.
         let parent = selected?.parentId ?? null;
@@ -413,31 +432,35 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
         return null;
       })()}
       onRename={(entityId, name) => void rename(entityId, name)}
-      onEditTransform={(entityId, patch, rebase) => void editTransform(entityId, patch, rebase)}
+      onEditTransform={(ids, change) => void editTransform(ids, change)}
       flags={selected !== null ? (hierarchyFlags.get(selected.id) ?? null) : null}
       entityName={(id) => entities.find((e) => e.id === id)?.name ?? id}
-      selectionCount={selection.ids.length}
-      onSetFlag={(entityId, flag, value) => void setFlag(entityId, flag, value)}
+      onSetFlag={(ids, flag, value) => void setFlag(ids, flag, value)}
       tags={tags}
-      onSetTags={(entityId, names) => void setEntityTags(entityId, names)}
+      onSetTag={(ids, name, on) => void setTag(ids, name, on)}
       // Descriptor-keyed custom widgets — the material mapping knows the
       // model's own material names; a surface offers the built-in presets.
-      alwaysShow={selected !== null && (selected.kind === 'model' || selected.kind === 'box' || selected.instances !== undefined) ? ['materials'] : []}
+      alwaysShow={selected !== null && drawnShape(selected) !== null ? ['materials'] : []}
+      scopes={{
+        ...(shownOnly !== undefined ? { voxelStructure: shownOnly, waterBody: shownOnly, fogBody: shownOnly, voxelWorld: shownOnly } : {}),
+        ...(chosen.length > 1 && slotHolders(chosen, '*').length < chosen.length ? { materials: `on ${slotHolders(chosen, '*').length} of ${chosen.length}` } : {}),
+      }}
       addExtras={(() => {
         if (selected === null || registry === null) return [];
         // "Add component → Water body": filled from where the object stands (its world, its height, the first liquid).
         const water = selected.components['waterBody'] !== undefined ? [] : [{ id: 'water-body', label: 'Water body', category: 'Rendering' as const, enabled: true, reason: null, run: () => void props.structure.water.add(selected).then((why) => why !== null && setNotice(why)) }];
         // "Add collider → box / polygon from model outline" (where a collider may be added).
         if (selected.components['collider'] !== undefined) return water;
-        const entry = addEntries(registry, new Set(Object.keys(selected.components))).find((x) => x.component === 'collider');
+        const entry = selectionAddEntries(registry, chosen).find((x) => x.component === 'collider');
         const enabled = entry?.enabled === true;
         const reason = entry?.reason ?? null;
-        // Colliders from the model (its _COL node, else its geometry).
+        // Colliders from the model (its _COL node, else its geometry), on every chosen object that can take one.
+        const takers = entry?.takers ?? [];
         return [
-          { id: 'collider-box-model', label: 'Collider: Box from model', category: 'Physics' as const, enabled, reason, run: () => void colliderFromModel3D(selected.id, 'box') },
-          { id: 'collider-convex-model', label: 'Collider: Convex hull from model', category: 'Physics' as const, enabled, reason, run: () => void colliderFromModel3D(selected.id, 'convex') },
-          { id: 'collider-mesh-model', label: 'Collider: Mesh from model', category: 'Physics' as const, enabled, reason, run: () => void colliderFromModel3D(selected.id, 'mesh') },
-          { id: 'collider-compound-model', label: 'Collider: Compound of the _COL parts', category: 'Physics' as const, enabled, reason, run: () => void colliderFromModel3D(selected.id, 'compound') },
+          { id: 'collider-box-model', label: 'Collider: Box from model', category: 'Physics' as const, enabled, reason, run: () => void colliderFromModel3D(takers, 'box') },
+          { id: 'collider-convex-model', label: 'Collider: Convex hull from model', category: 'Physics' as const, enabled, reason, run: () => void colliderFromModel3D(takers, 'convex') },
+          { id: 'collider-mesh-model', label: 'Collider: Mesh from model', category: 'Physics' as const, enabled, reason, run: () => void colliderFromModel3D(takers, 'mesh') },
+          { id: 'collider-compound-model', label: 'Collider: Compound of the _COL parts', category: 'Physics' as const, enabled, reason, run: () => void colliderFromModel3D(takers, 'compound') },
           ...water,
         ];
       })()}
@@ -451,11 +474,13 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
                   sourceNames={selected.kind === 'box' ? [] : selectedSourceMaterials}
                   mapping={selected.materials ?? null}
                   materials={materials}
-                  onChange={(mapping) => void setEntityMaterials(selected.id, mapping)}
+                  onChange={(slot, id) => void editMaterials('materials', slotHolders(chosen, slot).map((e) => e.id), (own) => withEntry(own, [slot], id))}
+                  differs={(slot) => slotHolders(chosen, slot).some((e) => (e.materials?.[slot] ?? '') !== (selected.materials?.[slot] ?? ''))}
                   overrides={{
-                    value: (selected.components['materialParams'] as Record<string, Record<string, number | number[] | string>> | undefined) ?? null,
-                    inherited: selected.assetId !== undefined ? (clientRef.current?.content.getAsset(selected.assetId)?.materials ?? null) : null,
-                    onChange: (next) => void setEntityMaterialParams(selected.id, next),
+                    value: paramsOf(selected),
+                    inherited: inheritedMaterials(selected),
+                    onChange: (materialId, key, value) => void editMaterials('materialParams', materialUsers(materialId).map((e) => e.id), (own) => withEntry(own, [materialId, key], value)),
+                    differs: (materialId, key) => materialUsers(materialId).some((e) => !deepEqual(paramsOf(e)?.[materialId]?.[key], paramsOf(selected)?.[materialId]?.[key])),
                   }}
                 />
               ),
@@ -528,16 +553,16 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
                 <>
                     {/* Colliders from the model (its _COL node, else its geometry). */}
                     <div className="tl-inspector__modes">
-                      <button className="tl-btn" onClick={() => void colliderFromModel3D(selected.id, 'box')}>
+                      <button className="tl-btn" onClick={() => void colliderFromModel3D(holders('collider'), 'box')}>
                         Box from model
                       </button>
-                      <button className="tl-btn" onClick={() => void colliderFromModel3D(selected.id, 'convex')}>
+                      <button className="tl-btn" onClick={() => void colliderFromModel3D(holders('collider'), 'convex')}>
                         Convex hull from model
                       </button>
-                      <button className="tl-btn" onClick={() => void colliderFromModel3D(selected.id, 'mesh')}>
+                      <button className="tl-btn" onClick={() => void colliderFromModel3D(holders('collider'), 'mesh')}>
                         Mesh from model
                       </button>
-                      <button className="tl-btn" onClick={() => void colliderFromModel3D(selected.id, 'compound')}>
+                      <button className="tl-btn" onClick={() => void colliderFromModel3D(holders('collider'), 'compound')}>
                         Compound of _COL parts
                       </button>
                     </div>
@@ -550,7 +575,7 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
               surface: (
                 <label className="tl-field">
                   <span className="tl-field__label">Preset</span>
-                  <select className="tl-input" aria-label="surface preset" value="" onChange={(e) => e.target.value !== '' && void applyPreset(selected.id, e.target.value as SurfacePresetName)}>
+                  <select className="tl-input" aria-label="surface preset" value="" onChange={(e) => e.target.value !== '' && void applyPreset(holders('surface'), e.target.value as SurfacePresetName)}>
                     <option value="">apply a preset…</option>
                     {SURFACE_PRESET_NAMES.map((n) => (
                       <option key={n} value={n}>
