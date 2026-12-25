@@ -20,6 +20,8 @@ import { DataTexture, RGBAFormat, type CompressedTexture, type Texture } from 't
 
 import { pageThreads } from '@thirdlight/voxel';
 
+import { decoderFiles } from './decoder-files';
+
 /**
  * KTX2Loader picks the GPU format to transcode to from the renderer's
  * compressed-texture extensions. The loader does not own the game's renderer,
@@ -55,6 +57,19 @@ const KTX2_WORKERS_MAX = 8;
 export function ktx2WorkerCount(threads: number | undefined): number {
   if (threads === undefined || !Number.isFinite(threads)) return KTX2_WORKERS_MIN;
   return Math.max(KTX2_WORKERS_MIN, Math.min(KTX2_WORKERS_MAX, Math.floor(threads) - 1));
+}
+
+/** Settles once `loader` has its transcoder's files. */
+export function transcoderReady(loader: KTX2Loader): Promise<void> {
+  return decoderFiles(loader, () => loader.init(), () => (loader.transcoderPending = null));
+}
+
+/** What `loader` makes of a KTX2's bytes (the buffer is given away). */
+async function parsed(loader: KTX2Loader, buffer: ArrayBuffer): Promise<CompressedTexture | DataTexture> {
+  await transcoderReady(loader);
+  return new Promise((resolve, reject) => {
+    void loader.parse(buffer, (t: CompressedTexture | DataTexture) => resolve(t), (e: unknown) => reject(e instanceof Error ? e : new Error(String(e))));
+  });
 }
 
 /** The page's KTX2Loader for `decoderBase` (made on first need). */
@@ -124,10 +139,7 @@ export function decodeKtx2(bytes: ArrayBuffer | Uint8Array, give = false): Promi
   const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   // A fresh buffer: the loader hands it to a worker (transferred) and caches tasks by buffer.
   const whole = give && view.byteLength === view.buffer.byteLength && view.buffer instanceof ArrayBuffer;
-  const buffer = whole ? (view.buffer as ArrayBuffer) : view.slice().buffer;
-  return new Promise((resolve, reject) => {
-    void loader.parse(buffer, (t: CompressedTexture | DataTexture) => resolve(t), (e: unknown) => reject(e instanceof Error ? e : new Error(String(e))));
-  });
+  return parsed(loader, whole ? (view.buffer as ArrayBuffer) : view.slice().buffer);
 }
 
 let rgba: { base: string; loader: KTX2Loader } | null = null;
@@ -147,9 +159,5 @@ export function decodeKtx2Rgba(bytes: ArrayBuffer | Uint8Array): Promise<Compres
     loader.detectSupport({ isWebGPURenderer: false, extensions: { has: () => false, get: () => null } } as unknown as Parameters<KTX2Loader['detectSupport']>[0]);
     rgba = { base, loader };
   }
-  const loader = rgba.loader;
-  const buffer = (bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)).slice().buffer;
-  return new Promise((resolve, reject) => {
-    void loader.parse(buffer, (t: CompressedTexture | DataTexture) => resolve(t), (e: unknown) => reject(e instanceof Error ? e : new Error(String(e))));
-  });
+  return parsed(rgba.loader, (bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)).slice().buffer);
 }

@@ -412,7 +412,7 @@ async function main(): Promise<void> {
     }
     // Draws and bodies follow the batcher (above): chunks, level nodes, their seams and the levels chosen.
     if (e.type === 'node') return levelLog.node(e.level, frames);
-    if (e.type === 'damaged' || e.type === 'mismatch' || e.type === 'chunk' || e.type === 'seams' || e.type === 'levels' || e.type === 'relief') return;
+    if (e.type === 'damaged' || e.type === 'unreached' || e.type === 'mismatch' || e.type === 'chunk' || e.type === 'seams' || e.type === 'levels' || e.type === 'relief') return;
     if (e.type === 'shader' || e.type === 'liquid' || e.type === 'gas') {
       // Only the shader data (material or wetness) or a medium's part (only between air and a liquid or a gas)
       // changed: bodies stand as they are; the view uploads the chunk's grid, or replaces its liquid or gas mesh.

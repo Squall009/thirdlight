@@ -126,7 +126,7 @@ import {
   type WorldColumns,
   type SettleStats,
 } from '@thirdlight/voxel';
-import { frameSliceMs, residentBytes, threadProfiler } from '@thirdlight/shared';
+import { frameSliceMs, readAgain, residentBytes, threadProfiler, UNREACHABLE_WAIT_MS, UnreachableError } from '@thirdlight/shared';
 
 import type { ColliderShape3D, PhysicsPort3D } from './ports';
 import type { PortalProp } from './voxel-portals';
@@ -434,6 +434,18 @@ function tellUnread(events: VoxelHostEvents, world: string, reason: string): voi
   events.problem?.(VOXEL_CHUNK_UNREADABLE, `voxel world "${world}": ground that could not be read is missing (${reason})`);
 }
 
+/** Says that a world's files cannot be reached: once, until one of them was read again. */
+function reachNote(events: VoxelHostEvents, world: string): (e: StreamEvent) => void {
+  let said = false;
+  return (e) => {
+    if (e.type === 'loaded') said = false;
+    else if (e.type === 'unreached' && !said) {
+      said = true;
+      events.warn(`voxel world "${world}": its ground cannot be read just now (${e.reason}); it is asked for again until it comes`);
+    }
+  };
+}
+
 /** What a world's host holds and does (diagnostics): its stream, its pool and its far field. */
 export interface VoxelHostStats {
   readonly world: string;
@@ -595,8 +607,14 @@ export class VoxelWorldHost {
     });
     if (ports === null) return;
     this.opening = true;
-    ports.open(this.name, component.sea !== undefined ? { sea: component.sea } : {}).then(
-      (conn) => this.connect(conn),
+    const reached = reachNote(events, this.name);
+    const open = (): Promise<VoxelWorldConnection> =>
+      ports.open(this.name, component.sea !== undefined ? { sea: component.sea } : {}).catch((e: unknown) => {
+        if (e instanceof UnreachableError) reached({ type: 'unreached', reason: e.message });
+        throw e;
+      });
+    readAgain(open, () => (this.disposed ? null : UNREACHABLE_WAIT_MS)).then(
+      (conn) => this.connect(conn, reached),
       (e: unknown) => {
         this.opening = false;
         if (!this.disposed) events.warn(`voxel world "${this.name}" could not be opened: ${e instanceof Error ? e.message : String(e)}`);
@@ -604,7 +622,7 @@ export class VoxelWorldHost {
     );
   }
 
-  private connect(conn: VoxelWorldConnection): void {
+  private connect(conn: VoxelWorldConnection, reached: (e: StreamEvent) => void): void {
     if (this.disposed) {
       conn.pool.close();
       conn.close?.();
@@ -667,6 +685,7 @@ export class VoxelWorldHost {
     this.paths = paths;
     this.unregister.push(residentBytes.register('walkGraph', () => walk.bytes + paths.bytes));
     streamer.on((e) => this.onStream(e));
+    streamer.on(reached);
     conn.present?.(streamer, s.sectionEdge, regions, channel);
     // The structure grids: their own streamers in the world's pool under its job ids, a body each.
     for (const g of conn.grids ?? []) {
@@ -677,6 +696,7 @@ export class VoxelWorldHost {
       conn.presentGrid?.(g.place, host.streamer, s.sectionEdge);
       // A change of `ctx.voxels` in the grid is reported once its swap is in, its pieces as world boxes.
       const id = g.place.gridId;
+      host.streamer.on(reached);
       host.streamer.on((e) => {
         if (this.disposed) return;
         if (e.type === 'loaded' || e.type === 'unloaded') this.changes.residency(id, e.type === 'loaded', e.cx, e.cy, e.cz, (cx, cy, cz) => gridChunkBox(host, cx, cy, cz));

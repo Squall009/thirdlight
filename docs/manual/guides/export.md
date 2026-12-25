@@ -80,6 +80,12 @@ players get.
   `Cross-Origin-Embedder-Policy: require-corp` let the simulation worker
   share memory with the page (one copy less per frame); it works the same
   without them.
+- **Players on a bad line.** A file the network loses (a model, a texture, a
+  sound, a scene, the game's workers) is asked for again for half a minute,
+  a voxel world's files for as long as the world is loaded: a line that drops
+  for a few seconds costs nothing. Only the page itself (`index.html` and
+  `js/main.js`) stays at "loading" when it is lost, until the player loads it
+  again.
 - **The export is one revision.** Edit, then export again; each export is
   a new folder named after its revision.
 - **Start checks refuse some projects**: an object kept loaded in two

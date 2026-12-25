@@ -31,7 +31,7 @@
  *   are read again and they and their neighbours (whose meshes read them)
  *   are meshed again and replaced each alone.
  */
-import { FocusQueue, frameSliceMs, threadProfiler } from '@thirdlight/shared';
+import { FocusQueue, frameSliceMs, readAgain, threadProfiler, UNREACHABLE_WAIT_MS } from '@thirdlight/shared';
 
 import { rulesRef, type AssemblyRuleSet } from './assembly';
 import { DISTANCE_BRICK_SAMPLES } from './distance-brick-format';
@@ -547,7 +547,7 @@ export class FarField {
       },
     });
     this.seen = new FarSeenLog(opts.seenTurnMs ?? FAR_SEEN_TURN_MS, opts.source.maxLevel);
-    opts.source.index().then(
+    this.reached(() => opts.source.index()).then(
       (idx) => {
         this.index = idx;
         this.fineNodes.setIndex(idx);
@@ -1001,7 +1001,7 @@ export class FarField {
     this.reading = true;
     const t0 = performance.now();
     try {
-      await this.readNeighbourhoods(unread);
+      await this.reached(() => this.readNeighbourhoods(unread));
       this.samples.readMs.add(performance.now() - t0);
     } catch (e) {
       this.failed = e instanceof Error ? e.message : String(e);
@@ -1013,6 +1013,11 @@ export class FarField {
     for (const n of unread) this.read.done.add(mipNodeKey(n));
     this.reading = false;
     if (!this.closed) void this.pump();
+  }
+
+  /** A read of the far cache, asked again while it cannot be reached (the network) and the far field is open. */
+  private reached<T>(read: () => Promise<T>): Promise<T> {
+    return readAgain(read, () => (this.closed ? null : UNREACHABLE_WAIT_MS));
   }
 
   /** Whether a node's 27 cells are read (a mesh job can be sent). */
@@ -1348,7 +1353,7 @@ export class FarField {
       for (const [level, nodes] of fineByLevel) src.invalidate(level, nodes);
     }
     this.rereads++;
-    this.reread(ancestors).then(
+    this.reached(() => this.reread(ancestors)).then(
       () => {
         this.rereads--;
         this.update();

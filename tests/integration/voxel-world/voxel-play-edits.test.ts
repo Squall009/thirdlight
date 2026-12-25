@@ -260,6 +260,6 @@ describe('Play hears the edits made while it runs', () => {
     expect(tiles.map((t) => t.tile)).toEqual([[0, 0], [-1, 0]]);
     for (const t of tiles) expect(t.plants).toEqual([]);
     // The locator serves the play's worlds alone.
-    await expect(read('other', [[0, 0]])).rejects.toThrow(/404/);
+    await expect(read('other', [[0, 0]])).rejects.toThrow('no scene of this play names that voxel world');
   });
 });

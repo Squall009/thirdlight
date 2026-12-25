@@ -14,14 +14,21 @@
  * of another world or grid is refused and its chunks are reported damaged,
  * never read. Which files exist is the world's to say: a region its
  * manifest does not list is air, one it lists that cannot be read is
- * damaged.
+ * damaged. A byte source that could not be reached (an `UnreachableError`)
+ * says nothing of the file: the read throws it, and a later one opens the
+ * file anew.
  */
+import { UnreachableError } from '@thirdlight/shared';
+
 import { chunksPerRegionSide, type ChunkCoord, type ChunkGrid, type RegionFootprint } from './coords';
 import { openRegion, readRegionChunks, REGION_READ_GAP_BYTES, regionFileName, type RegionByteSource, type RegionChunkRead, type RegionIndex, type RegionLayout, type RegionUpgradeStep } from './region-file';
 
 /** Anything that reads chunks by coordinate. */
 export interface ChunkSource {
-  /** One result per chunk, in the order asked; a damaged chunk is reported, never read as air. */
+  /**
+   * One result per chunk, in the order asked; a damaged chunk is reported, never read as air. Rejects with an
+   * `UnreachableError` when it cannot be asked just now (the network): nothing is known of the chunks then.
+   */
   read(chunks: readonly ChunkCoord[]): Promise<RegionChunkRead[]>;
   /** Bytes the source holds in memory (open tables, and files a byte source keeps whole), counted in the streaming budget. */
   memoryBytes(): number;
@@ -66,6 +73,8 @@ interface OpenRegion {
   bytes: number;
   /** Why the file could not be opened (its chunks are then reported damaged). */
   error: string | null;
+  /** The file could not be asked for (it is not kept then: the next read opens it anew). */
+  unreached: UnreachableError | null;
 }
 
 export class RegionChunkSource implements ChunkSource {
@@ -76,7 +85,7 @@ export class RegionChunkSource implements ChunkSource {
   /** Requests and bytes fetched, opening tables included. */
   requests = 0;
   fetchedBytes = 0;
-  /** Reads done again with the region's table read again, after damage. */
+  /** Reads done again with the region's table read again, after damage or no answer. */
   retries = 0;
 
   constructor(private readonly opts: RegionChunkSourceOptions) {
@@ -112,7 +121,7 @@ export class RegionChunkSource implements ChunkSource {
               return b;
             },
           };
-    const r: OpenRegion = { source, raw, index: Promise.resolve(null), bytes: 0, error: null };
+    const r: OpenRegion = { source, raw, index: Promise.resolve(null), bytes: 0, error: null, unreached: null };
     if (source !== null) {
       const o = this.opts;
       const expect = { worldId: o.worldId, gridId: o.gridId, layout: o.layout, grid: o.grid, footprint: o.footprint, ...this.addressOf(at) };
@@ -122,7 +131,10 @@ export class RegionChunkSource implements ChunkSource {
           return index;
         },
         (e: unknown) => {
-          r.error = `region ${name}: ${e instanceof Error ? e.message : String(e)}`;
+          if (e instanceof UnreachableError) {
+            r.unreached = e;
+            if (this.regions.get(name) === r) this.regions.delete(name);
+          } else r.error = `region ${name}: ${e instanceof Error ? e.message : String(e)}`;
           return null;
         },
       );
@@ -144,10 +156,14 @@ export class RegionChunkSource implements ChunkSource {
     await Promise.all(
       [...groups].map(async ([name, idx]) => {
         const asked = idx.map((i) => chunks[i]!);
-        let reads = await this.readGroup(name, asked);
+        let reads = await this.readGroup(name, asked).catch((e: unknown) => {
+          if (e instanceof UnreachableError) return null;
+          throw e;
+        });
         // A file replaced since its table was read (an edit saved by its writer) gives bytes that fail their
-        // checksum or a refused range: the table is read again once, and only damage that stays is reported.
-        if (reads.some((r) => r.kind === 'damaged')) {
+        // checksum or a refused range: the table is read again once, and only damage that stays is reported. One
+        // lost request is asked again at once too.
+        if (reads === null || reads.some((r) => r.kind === 'damaged')) {
           this.retries++;
           this.regions.delete(name);
           reads = await this.readGroup(name, asked);
@@ -161,6 +177,7 @@ export class RegionChunkSource implements ChunkSource {
   private async readGroup(name: string, asked: readonly ChunkCoord[]): Promise<RegionChunkRead[]> {
     const r = this.region(name, asked[0]!);
     const index = await r.index;
+    if (r.unreached !== null) throw r.unreached;
     if (r.error !== null) return asked.map((c) => ({ cx: c.cx, cy: c.cy, cz: c.cz, kind: 'damaged', reason: r.error! }));
     if (index === null || r.source === null) return asked.map((c) => ({ cx: c.cx, cy: c.cy, cz: c.cz, kind: 'air' }));
     try {
@@ -168,6 +185,7 @@ export class RegionChunkSource implements ChunkSource {
       // Each names its file: it is what gets put back.
       return reads.map((c) => (c.kind === 'damaged' ? { ...c, reason: `region ${name}: ${c.reason}` } : c));
     } catch (e) {
+      if (e instanceof UnreachableError) throw e;
       // A failed range read is not air: report the chunks so they are retried or repaired.
       const reason = `region ${name}: ${e instanceof Error ? e.message : String(e)}`;
       return asked.map((c) => ({ cx: c.cx, cy: c.cy, cz: c.cz, kind: 'damaged', reason }));
@@ -183,6 +201,7 @@ export class RegionChunkSource implements ChunkSource {
     const at = { cx: rx * this.side, cy: this.opts.layout === 'stacked' ? ry * this.side : 0, cz: rz * this.side };
     const r = this.region(this.nameOf(at), at);
     const index = await r.index;
+    if (r.unreached !== null) throw r.unreached;
     if (r.error !== null) throw new Error(r.error);
     return index;
   }

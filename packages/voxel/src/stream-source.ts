@@ -10,7 +10,13 @@
  * (region files by range, whole files in an export, layers laid over the
  * base), the streamer sees chunks landing and swapping, nothing more. The
  * streamer keeps the plan, the budget, the derives and the overlay.
+ *
+ * A source that cannot be reached (the network) is asked again after a wait
+ * for as long as its chunks are wanted: until then they are chunks not read
+ * yet, where a damaged one is given up.
  */
+import { UNREACHABLE_WAIT_MS, UnreachableError } from '@thirdlight/shared';
+
 import type { ChunkPayload } from './chunk-wire';
 import { ALL_DERIVED_PARTS } from './record';
 import { chunkKey, type ChunkGrid } from './coords';
@@ -151,8 +157,11 @@ export interface StreamSourceHost {
 export class StreamSource {
   /** Source reads in flight (first loads and refreshes). */
   reads = 0;
-  /** Refresh loads decoding, and the newest refresh's token. */
+  /** Refresh loads decoding (and refreshes waiting to be read again), and the newest refresh's token. */
   readonly refreshes = { live: 0, seq: 0 };
+  /** When a source that could not be reached is asked again (`performance.now()` ms), and the refreshes to read again then. */
+  private askAgainAt = 0;
+  private readonly unreadRefreshes: Array<{ readonly list: readonly StreamChunk[]; readonly token: number; readonly versions: readonly number[] }> = [];
   /** The chunks to read in order ({@link setWanted}), and how far the reads got. */
   wanted: readonly WantedChunk[] = [];
   cursor = 0;
@@ -196,9 +205,15 @@ export class StreamSource {
     }
   }
 
-  /** Reads the next wanted chunks in batches while reads and the pool have room. */
+  /** Reads the next wanted chunks in batches while reads and the pool have room (nothing while the source is out of reach). */
   request(): void {
     const h = this.host;
+    if (performance.now() < this.askAgainAt) return;
+    for (const r of this.unreadRefreshes.splice(0)) {
+      this.refreshes.live--;
+      const still = r.list.flatMap((c, i) => (h.chunks.get(c.key) === c && c.phase === 'resident' && c.refresh === r.token ? [i] : []));
+      if (still.length > 0) this.readRefresh(still.map((i) => r.list[i]!), r.token, still.map((i) => r.versions[i]!));
+    }
     const batch = h.opts.readBatch ?? 64;
     const maxReads = h.opts.maxReads ?? DEFAULT_STREAM_READS;
     // Most chunks read are air or uniform and need no worker: reads go on while the pool has room for what waits.
@@ -237,6 +252,13 @@ export class StreamSource {
         .then(
           (reads) => this.onReads(list, reads),
           (e: unknown) => {
+            if (e instanceof UnreachableError) {
+              // As if never asked for: they are read once the source answers, if they are still wanted.
+              for (const c of list) if (h.chunks.get(c.key) === c && c.phase === 'reading') h.chunks.delete(c.key);
+              this.cursor = 0;
+              this.unreached(e);
+              return;
+            }
             const reason = e instanceof Error ? e.message : String(e);
             this.onReads(
               list,
@@ -249,6 +271,13 @@ export class StreamSource {
           h.poke();
         });
     }
+  }
+
+  /** The source could not be reached: it is left alone for a while. */
+  private unreached(e: UnreachableError): void {
+    this.askAgainAt = performance.now() + UNREACHABLE_WAIT_MS;
+    this.host.counters.unreached++;
+    this.host.emit({ type: 'unreached', reason: e.message });
   }
 
   private onReads(list: readonly StreamChunk[], reads: readonly RegionChunkRead[]): void {
@@ -359,7 +388,13 @@ export class StreamSource {
       .read(list)
       .then(
         (reads) => list.forEach((c, i) => this.onRefreshRead(c, token, versions[i]!, reads[i]!)),
-        () => {
+        (e: unknown) => {
+          if (e instanceof UnreachableError) {
+            this.refreshes.live++;
+            this.unreadRefreshes.push({ list, token, versions });
+            this.unreached(e);
+            return;
+          }
           for (const c of list) if (c.refresh === token) refreshDropped(c, h.counters, h.derives());
         },
       )

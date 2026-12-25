@@ -19,6 +19,12 @@ of the [voxel chapter](index.md).
   of ground ahead of a moving camera read before it gets there. Loading,
   decoding and building meshes happen in background workers; drawing
   happens on the page.
+- **A network that drops.** What cannot be reached (a line that drops, a
+  server that restarts) is asked for again every two seconds for as long as
+  it is wanted: the ground and the far view come in once the line is back,
+  and the console says once that the world cannot be read just now. A file
+  that is not there or is damaged is not waited for: its ground stays
+  missing, and Problems names it.
 - **Workers.** A page uses all of the machine's threads but three for this,
   at most 12 (an 8-thread laptop gets 5, a 16-thread desktop 12); the
   worlds open at once share them, and the project setting `voxel_workers`

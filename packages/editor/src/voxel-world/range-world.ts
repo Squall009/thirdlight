@@ -18,7 +18,7 @@
  * changed chunks again (and only those: nothing near is derived again).
  */
 import { decompress } from 'fzstd';
-import { hexToBytes } from '@thirdlight/shared';
+import { hexToBytes, reach, readAgain, utf8Decode } from '@thirdlight/shared';
 import { chunkGrid, farSeaSource, regionFilesColumns, type FarSeaSource, type WorldColumns, ComposedChunkSource, decodeSeaMask, pageVoxelWorkers, SEA_MASK_FILE, SeaChunkSource, type SeaMask, type SeaSpec, FAR_BAKED_LEVELS, FAR_FOLLOW_SETTLE_MS, FAR_MIN_LEVEL, FAR_GAS_LEVELS, FAR_LIQUID_LEVELS, eventTargetWorker, gridChunkExtent, OPEN_REGION_FILES, regionFarSource, RegionChunkSource, STREAM_POOL_SETTINGS, WORLD_GRID_ID, WorkerPool, type CellBox, type ChunkBox, type ChunkCoord, type ChunkEdge, type ChunkGrid, type ChunkSource, type FarNodeSource, type PlacedGrid, placedGridProblem, type VoxelStreamer } from '@thirdlight/voxel';
 import { rangeByteSource, type RangeReadStats } from './range-reads';
 
@@ -175,9 +175,9 @@ async function readSea(url: string, headers: Readonly<Record<string, string>>, i
   }
   const spec = info.sea;
   if (file.etag === sea.etag && sea.state !== null && sea.state.spec.level === spec.level && sea.state.spec.material === spec.material) return false;
-  const res = await fetch(`${url}/far/sea/${SEA_MASK_FILE}`, { headers });
-  if (!res.ok) return false;
-  sea.state = { spec, mask: decodeSeaMask(new Uint8Array(await res.arrayBuffer())) };
+  const mask = await readAgain(() => reach(SEA_MASK_FILE, () => fetch(`${url}/far/sea/${SEA_MASK_FILE}`, { headers }))).catch(() => null);
+  if (mask === null) return false;
+  sea.state = { spec, mask: decodeSeaMask(new Uint8Array(mask.bytes)) };
   sea.etag = file.etag;
   return true;
 }
@@ -200,8 +200,7 @@ function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, manif
   let building: string | null = null;
   const ready = (async (): Promise<FarNodeSource> => {
     for (;;) {
-      const res = await fetch(`${url}/far`, { headers });
-      const info = (await res.json()) as FarInfo;
+      const info = await readJson<FarInfo>('the far cache', `${url}/far`, headers);
       if (info.ok && info.manifest !== undefined) {
         building = null;
         await readSea(url, headers, info, sea);
@@ -219,7 +218,7 @@ function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, manif
       }
       if (info.error?.code !== 'far_cache_building') {
         building = null;
-        throw new Error(info.error?.message ?? `far cache: HTTP ${res.status}`);
+        throw new Error(info.error?.message ?? 'the far cache has no manifest');
       }
       building = info.error.message;
       await new Promise((ok) => setTimeout(ok, FAR_CACHE_POLL_MS));
@@ -255,10 +254,14 @@ function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, manif
   };
 }
 
+/** A route's JSON answer (`what` names it in an error), asked for again while the network loses the request. */
+async function readJson<T>(what: string, url: string, headers: Readonly<Record<string, string>>): Promise<T> {
+  return JSON.parse(utf8Decode(new Uint8Array((await readAgain(() => reach(what, () => fetch(url, { headers })))).bytes))) as T;
+}
+
 async function readInfo(url: string, headers: Readonly<Record<string, string>>): Promise<{ manifest: VoxelWorldManifest; files: NonNullable<WorldInfo['files']>; grids: NonNullable<WorldInfo['grids']>; props: NonNullable<WorldInfo['props']> }> {
-  const res = await fetch(url, { headers });
-  const info = (await res.json()) as WorldInfo;
-  if (!info.ok || info.manifest === undefined) throw new Error(info.error?.message ?? `HTTP ${res.status}`);
+  const info = await readJson<WorldInfo>('the voxel world', url, headers);
+  if (!info.ok || info.manifest === undefined) throw new Error(info.error?.message ?? 'the voxel world has no manifest');
   return { manifest: info.manifest, files: info.files ?? [], grids: info.grids ?? [], props: info.props ?? [] };
 }
 
@@ -428,7 +431,7 @@ export class RangeWorld {
     this.farChanged.clear();
     if (chunks.length === 0) return;
     try {
-      const info = (await (await fetch(`${this.o.url}/far`, { headers: this.o.headers ?? {} })).json()) as FarInfo;
+      const info = await readJson<FarInfo>('the far cache', `${this.o.url}/far`, this.o.headers ?? {});
       if (info.ok) this.seaMoved(await readSea(this.o.url, this.o.headers ?? {}, info, this.sea));
     } catch {
       // The backend is gone (stopped, restarting): its far cache is read again whole when the world is opened again.
@@ -450,7 +453,7 @@ export class RangeWorld {
       this.seaTimer = null;
       void (async () => {
         try {
-          const info = (await (await fetch(`${this.o.url}/far`, { headers: this.o.headers ?? {} })).json()) as FarInfo;
+          const info = await readJson<FarInfo>('the far cache', `${this.o.url}/far`, this.o.headers ?? {});
           // A cache still being built answers later: its sea is read with the far info then.
           if (info.ok) this.seaMoved(await readSea(this.o.url, this.o.headers ?? {}, info, this.sea));
         } catch {

@@ -57,7 +57,8 @@ import type { ModelFile } from '@thirdlight/project-model/model-file';
 import { animatedNodes, animationClipsOf } from './model-clips';
 import { createModelFileReader, type ModelFileReader } from './model-file-worker';
 import { SKIN_INDEX_KEY } from './model-parts';
-import { sharedKtx2Loader } from './ktx2';
+import { decoderFiles } from './decoder-files';
+import { sharedKtx2Loader, transcoderReady } from './ktx2';
 import { setRestSpheres } from './skinned-spheres';
 import {
   visualLoadFailure,
@@ -146,6 +147,12 @@ const DECODER_EXTENSIONS: Readonly<Record<string, 'draco' | 'basis'>> = {
   KHR_draco_mesh_compression: 'draco',
   KHR_texture_basisu: 'basis',
 };
+
+/** Settles once `draco` has its decoder's files. */
+function dracoReady(draco: DRACOLoader): Promise<void> {
+  const files = draco as unknown as { decoderPending: Promise<unknown> | null };
+  return decoderFiles(draco, () => (draco.preload(), files.decoderPending!), () => (files.decoderPending = null));
+}
 
 function messageOf(e: unknown): string {
   if (e instanceof Error) return e.message;
@@ -350,17 +357,23 @@ export function createGltfLoaderPort(options: GltfLoaderPortOptions = {}): GlbLo
       const assetCopies = new Set<Texture>();
       if (loadOptions.images !== undefined) loader.register(extractedImagesPlugin(loadOptions.images, assetCopies));
       if (loadOptions.turn !== undefined) loader.register(turnsPlugin(loadOptions.turn));
+      const decoders: Promise<void>[] = [];
       if (needs.has('draco')) {
         if (draco === null) {
           draco = new DRACOLoader();
           draco.setDecoderPath(`${options.decoderBase}draco/`);
         }
         loader.setDRACOLoader(draco);
+        decoders.push(dracoReady(draco));
       }
       if (needs.has('basis')) {
         // The page's one KTX2Loader (KTX2 texture assets share it).
-        loader.setKTX2Loader(sharedKtx2Loader(options.decoderBase!));
+        const ktx2 = sharedKtx2Loader(options.decoderBase!);
+        loader.setKTX2Loader(ktx2);
+        decoders.push(transcoderReady(ktx2));
       }
+      // One that does not come is left to the parse: its textures stay out, its meshes refuse the model.
+      await Promise.allSettled(decoders);
       let gltf: GLTF;
       try {
         // A document as an object is what the parser takes when it has no container to open (its types name only the latter).

@@ -48,6 +48,7 @@
  * a change of any other world is never sent. An export's ports have none.
  */
 import type { QualityLevelConfig, VoxelCoverTable, VoxelMaterialSources, VoxelWorldConnection, VoxelWorldOpenOptions, VoxelWorldPorts } from '@thirdlight/runtime';
+import { readAgain } from '@thirdlight/shared';
 import { ChunkCoverStream, ChunkDrawBatcher, clearBoxesInFrame, GridFrame, STAMP_CLASS, GRID_STAMP_URL_PARAM, gridDrawName, gridPlacementProblem, parseGridPlacements, setFineBricks, STRUCTURE_STAMP_RULES, VOXEL_GRIDS_URL_PARAM, VOXEL_DETAIL_URL_PARAM, type GridPlacement, type StructureStampRule, streamerWalkBlocks, streamerWalkSource, worldPieceTable, type ChunkDrawBatch, type CoverClearBoxes, type FarSeenWire, type PieceKitSource, type PieceTable, type VoxelStreamer } from '@thirdlight/voxel';
 
 /**
@@ -143,6 +144,7 @@ export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDra
         const gridCovers: Array<{ readonly cover: ChunkCoverStream; readonly frame: GridFrame }> = [];
         // A bench's placement moves a grid the route or catalog places: its box is the route's (none there: left out).
         const routed = new Map((conn.placements ?? []).map((p) => [p.gridId, p]));
+        const openGrid = async (gridId: number) => (await readAgain(async () => conn.openGrid?.(gridId))) ?? null;
         const placed = await Promise.all(
           (grids.get(world) ?? conn.placements ?? []).map(async (at) => {
             const box = routed.get(at.gridId)?.box;
@@ -151,11 +153,16 @@ export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDra
               return null;
             }
             const place = { gridId: at.gridId, position: at.position, yawRad: at.yawRad, box };
-            const g = (await conn.openGrid?.(place.gridId)) ?? null;
+            const g = await openGrid(place.gridId);
             if (g === null) console.warn(`[voxels] world ${world} lists no structure grid ${place.gridId}: its placement is left out`);
             return g === null ? null : { place, source: g.source, extent: g.extent };
           }),
-        );
+        ).catch((e: unknown) => {
+          // Not opened after all: whoever asked opens the world again from the start.
+          conn.pool.close();
+          conn.close?.();
+          throw e;
+        });
         return {
           grid: conn.grid,
           worldId: conn.worldId,

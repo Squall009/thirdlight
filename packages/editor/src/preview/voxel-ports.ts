@@ -24,6 +24,7 @@
  */
 import type { VoxelWorldConnection } from '@thirdlight/runtime';
 import type { FollowedVoxelPorts, PlayVoxelChange, VoxelStreamsReport } from '@thirdlight/game-host';
+import { reach, readAgain, utf8Decode } from '@thirdlight/shared';
 import { chunkKey, type ChunkCoord, type PlantTilesRead, type ShippedPlant, type VoxelStreamer } from '@thirdlight/voxel';
 import { RangeWorld, refreshGridChunks, type WorldChange } from '../voxel-world/range-world';
 
@@ -148,9 +149,9 @@ export function playVoxelPorts(root: string, workerUrl: string, streams: VoxelSt
 /** The tiles of a world's large plants as Play draws them: the backend's plants route under the play's locator. */
 export function playVoxelPlantTiles(root: string): PlantTilesRead {
   return async (world, tiles) => {
-    const r = await fetch(`${root}${encodeURIComponent(world)}/plants?tiles=${tiles.map((t) => `${t[0]},${t[1]}`).join(';')}`);
-    if (!r.ok) throw new Error(`plants route answered ${r.status}`);
-    const a = (await r.json()) as { tiles?: ReadonlyArray<{ tile: readonly [number, number]; plants: readonly ShippedPlant[] }> };
+    const url = `${root}${encodeURIComponent(world)}/plants?tiles=${tiles.map((t) => `${t[0]},${t[1]}`).join(';')}`;
+    const r = await readAgain(() => reach(`the plants of ${world}`, () => fetch(url)));
+    const a = JSON.parse(utf8Decode(new Uint8Array(r.bytes))) as { tiles?: ReadonlyArray<{ tile: readonly [number, number]; plants: readonly ShippedPlant[] }> };
     return (a.tiles ?? []).map((t) => ({ tile: t.tile, plants: t.plants }));
   };
 }

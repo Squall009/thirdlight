@@ -38,7 +38,7 @@ import { moduleSpecs } from 'thirdlight:export-modules';
 import { exportContentReader } from './export-content-reader';
 
 /** The simulation worker's bundle, next to this one (relative to the page). */
-const EXPORT_SIM_WORKER_PATH = './js/sim-worker.js';
+const EXPORT_SIM_WORKER_PATH = 'js/sim-worker.js';
 /** The view's worker (`js/mesh-worker.js`, only in an export with assets, block layers or terrain; without it the page does its work). */
 const EXPORT_MESH_WORKER_PATH = './js/mesh-worker.js';
 /** The physics backend (`js/physics-3d.js`, only in the export of a game that needs physics). */
@@ -121,6 +121,7 @@ async function main(): Promise<void> {
       // A streamed audio file plays from its path next to index.html.
       assetUrl: (path) => new URL(path, document.baseURI).href,
       workerUrl: new URL(EXPORT_SIM_WORKER_PATH, document.baseURI).href,
+      readWorker: () => readArtifact(EXPORT_SIM_WORKER_PATH),
       meshWorkerUrl: new URL(EXPORT_MESH_WORKER_PATH, document.baseURI).href,
       filesRoot: new URL('./', document.baseURI).href,
       physics3dUrl: new URL(EXPORT_PHYSICS_3D_PATH, location.href).href,
