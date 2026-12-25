@@ -14,6 +14,8 @@ import { SurfaceCache, surfaceLevelFor, type SurfaceTexel, type SurfaceTile } fr
 import { surfelLevelFor } from './surface-cache-atlas';
 import { invertAffine } from './tracer-words';
 import { SurfaceCacheHost, SurfaceModelSlots } from './surface-cache-host';
+import type { CacheLight } from './surface-changes';
+import { PROBE_FLOATS, PROBE_UPDATES_AT } from './surface-probes';
 import { markStaticModelRead } from './adapter-surface-cache';
 import type { EntityDoc } from './adapter-entities';
 import type { SceneAdapterOptions } from './adapter-types';
@@ -623,6 +625,50 @@ describe('surface cache on the page', () => {
     for (let i = 0; host.diagnostics().preparing > 0 && i < 1000; i += 1) await step();
     expect(host.diagnostics()).toMatchObject({ preparing: 0, tiles: { offered: 1000, resident: 1000 } });
     expect(marks).toBe(1);
+  });
+
+  it('a lamp that joins marks the probes round it in the frames after, whether or not they are being placed again', async () => {
+    const file = encodeDistanceBricks({ sets: [buildDistanceBrickSet('', [crate(false)])!] });
+    const at = (x: number): { id: string; assetId: string; version: number; piece: null; world: number[] } => ({ id: `c${x}`, assetId: 'crate', version: 3, piece: null, world: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 1, 5, 1] });
+    const models = [0, 40, 80].map(at);
+    const host = new SurfaceCacheHost({ models: () => models, bricks: () => Promise.resolve(file) }, 64 * 1024 * 1024, 1.5);
+    let now = 0;
+    const lamp = (x: number): CacheLight => ({ id: 'lamp', kind: 'point', on: true, position: [x, 3, 5], direction: [0, -1, 0], color: [40, 40, 40], range: 4, cone: 0, penumbra: 0 });
+    /** Frames until the probes are placed and nothing marked waits for them. */
+    const run = async (): Promise<void> => {
+      for (let n = 0; n < 20 || host.probes.marking || host.diagnostics().probes.probes === 0; n += 1) {
+        if (n > 500) throw new Error('never done');
+        now += 500;
+        host.update([4, 2, 4], now);
+        await Promise.resolve();
+      }
+    };
+    const light = (): void => {
+      for (let n = 0; !host.probes.isSettled; n += 1) {
+        if (n > 500) throw new Error('the probes never settle');
+        const probes = host.probes.plan([4, 2, 4], n);
+        const values = new Float32Array(probes.length * PROBE_FLOATS);
+        for (let k = 0; k < probes.length; k += 1) values[k * PROBE_FLOATS + PROBE_UPDATES_AT] = 1;
+        host.probes.accept(probes, values, true, n);
+      }
+    };
+    await run();
+    light();
+    host.setLights([lamp(0)]);
+    await run();
+    const near = host.diagnostics().probes.stale;
+    expect(near).toBeGreaterThan(0);
+    expect(near).toBeLessThan(host.probes.count / 2);
+    // Another crate comes in the same frames as the lamp goes where it is: its probes are new, and those of the crate beside it marked.
+    light();
+    models.push(at(120));
+    host.touch();
+    host.setLights([lamp(80)]);
+    await run();
+    expect(host.probesSettled).toBe(false);
+    expect(host.diagnostics().probes.stale).toBeGreaterThan(near);
+    light();
+    expect(host.probesSettled).toBe(true);
   });
 
   it('plans no surface light while told not to, and goes on once it may', async () => {

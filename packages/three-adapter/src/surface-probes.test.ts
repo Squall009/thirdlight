@@ -123,6 +123,7 @@ describe('the live probes as their scene changes', () => {
     for (const boxes of rounds) {
       settle(live, 0.5);
       live.markBoxes(boxes);
+      live.sweepMarks(() => true);
       const want: number[] = [];
       for (let i = 0; i < live.count; i += 1) {
         const p = live.positions.subarray(i * 3, i * 3 + 3);
@@ -133,7 +134,73 @@ describe('the live probes as their scene changes', () => {
     }
     settle(live, 0.5);
     live.markBoxes(null);
+    live.sweepMarks(() => true);
     expect(live.diagnostics().stale).toBe(live.count);
+  });
+
+  it('a frame marks a part of them: none is missed that was marked while others were, and until all are it is not settled', () => {
+    const live = new LiveProbes(SPACING, 1);
+    live.place(floor('wide', 24, 24));
+    settle(live, 0.5);
+    const wide = 24 * SIDE;
+    const at = (from: number, to: number): { min: number[]; max: number[] } => ({ min: [from * wide, -1, -1], max: [to * wide, SIDE + 1, wide + 1] });
+    const inside = (boxes: readonly { min: readonly number[]; max: readonly number[] }[]): number[] => {
+      const out: number[] = [];
+      for (let i = 0; i < live.count; i += 1) if (boxes.some(({ min, max }) => [0, 1, 2].every((k) => live.positions[i * 3 + k]! >= min[k]! && live.positions[i * 3 + k]! <= max[k]!))) out.push(i);
+      return out;
+    };
+    const boxes = [at(0.6, 0.9)];
+    live.markBoxes(boxes);
+    expect(live.isSettled).toBe(false);
+    let frames = 0;
+    let most = 0;
+    let was = 0;
+    const frame = (): void => {
+      live.sweepMarks(() => false);
+      const now = live.diagnostics();
+      expect(now.settled).toBe(false);
+      most = Math.max(most, now.stale - was);
+      was = now.stale;
+      frames += 1;
+    };
+    frame();
+    // One more when the first has begun, where the sweep has been already; and one it lies in.
+    for (const b of [at(0, 0.2), at(0.05, 0.1)]) {
+      boxes.push(b);
+      live.markBoxes([b]);
+      frame();
+    }
+    while (live.marking) frame();
+    expect(marked(live)).toEqual(inside(boxes));
+    expect(frames).toBeGreaterThan(5);
+    expect(most).toBeLessThan(live.count / 4);
+    // Placed again before a mark was looked through: the probes that stay are marked all the same, beside those that came.
+    settle(live, 0.5);
+    const late = at(0.3, 0.5);
+    live.markBoxes([late]);
+    live.sweepMarks(() => false);
+    const places = (): string[] => Array.from({ length: live.count }, (_, i) => live.positions.subarray(i * 3, i * 3 + 3).join());
+    const had = new Set(places());
+    live.place(floor('wider', 26, 24));
+    live.sweepMarks(() => true);
+    const stay = new Set(inside([late]));
+    expect(stay.size).toBeGreaterThan(0);
+    expect(live.diagnostics().stale).toBe(places().filter((p, i) => stay.has(i) || !had.has(p)).length);
+    // Marked nearer than what an update was planned for: the next one has them, not only those the ones before set aside.
+    settle(live, 0.5);
+    live.markBoxes([at(0.8, 0.9)]);
+    live.sweepMarks(() => true);
+    live.plan([0, 0, 0], 0);
+    const near = [at(0, 0.02)];
+    live.markBoxes(near);
+    live.sweepMarks(() => true);
+    const next = live.plan([0, 0, 0], 1);
+    expect(next.length).toBeGreaterThan(0);
+    expect([...next].filter((i) => !inside(near).includes(i))).toEqual([]);
+    // Everything starts over: a mark that waited has nothing to add to it.
+    live.markBoxes(null);
+    live.restart();
+    expect(live.marking).toBe(false);
   });
 });
 
@@ -267,6 +334,17 @@ describe("a bake's saved light on the live probes", () => {
     // Given again: every probe has light of its own now.
     expect(live.seed(saved(live, 0.9))).toBe(0);
     expect(live.layout).toBe(layout + 1);
+  });
+
+  it('settles what was marked before it was given, though no frame had marked those probes yet', () => {
+    const live = new LiveProbes(SPACING, 1);
+    live.place(floor('wide', 24, 24));
+    live.markBoxes(null);
+    expect(live.marking).toBe(true);
+    live.seed(saved(live, 0.75));
+    expect(live.isSettled).toBe(true);
+    live.sweepMarks(() => true);
+    expect(live.diagnostics().stale).toBe(0);
   });
 
   it('a probe no saved grid has light for waits for the live light; one a neighbouring grid saved takes it from there', () => {

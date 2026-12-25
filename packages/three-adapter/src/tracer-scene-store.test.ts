@@ -123,11 +123,13 @@ describe('the traced scene on the GPU', () => {
     const here = Array.from({ length: 5 }, () => model(r, SETS[0]));
     const all = [...first, ...late, ...here];
     store.sync(all, () => 1);
-    frame(NEVER);
-    expect(store.whole).toBe(false);
     const joined: string[] = [];
     const hear = (min: readonly number[]): void => void joined.push(min.join());
-    store.list(hear);
+    // Asked for once: it is made in the frames after, though samples go on arriving.
+    store.step(NEVER, hear, true);
+    expect(store.whole).toBe(false);
+    expect(joined).toEqual([]);
+    for (let i = 0; i < 8 && joined.length === 0; i += 1) store.step(NEVER, hear);
     // The kind that is there already joined; the scene is not whole yet.
     expect(joined.sort()).toEqual(here.map((t) => t.min.join()).sort());
     expect(store.whole).toBe(false);
@@ -141,22 +143,77 @@ describe('the traced scene on the GPU', () => {
     found(all).forEach((g, i) => expect(g.t).toBeCloseTo(whole[i]!.t, 4));
   });
 
-  it('more models than there was room for: the scene stays whole while its records move', () => {
+  it('more models than there was room for: whenever their records move, a ray finds one whole scene', () => {
     const r = mulberry32(6);
     const { store, frame, found } = kept();
-    let now = Array.from({ length: 200 }, () => model(r, SETS[0]));
-    store.sync(now, () => 1);
+    const many = (n: number): ModelTile[] => Array.from({ length: n }, () => model(r, SETS[0]));
+    const first = many(200);
+    store.sync(first, () => 1);
     while (!store.whole) frame(time(99));
-    const more = Array.from({ length: 200 }, () => model(r, SETS[0]));
-    store.sync([...now, ...more], () => 1);
-    // Their samples are there: they are listed with the move.
-    now = [...now, ...more];
+    // The records have room for these; for those that come while the grid with them is made, elsewhere, and other kinds' words lie where they were.
+    const second = [...first, ...many(20)];
+    const third = [...second, ...many(200), ...SETS.slice(1).map((set) => model(r, set))];
+    const scenes = [first, second, third].map(packed);
+    let seen = 0;
+    const look = (): void => {
+      const got = found(third);
+      const one = scenes.findIndex((s) => got.every((g, i) => Math.abs(g.t - s[i]!.t) < 1e-4));
+      expect(one).toBeGreaterThanOrEqual(seen);
+      seen = one;
+    };
+    store.sync(second, () => 1);
+    look();
+    frame(NEVER);
+    look();
+    expect(seen).toBe(0);
+    store.sync(third, () => 1);
+    look();
+    let had = false;
+    while (!store.whole) {
+      frame(NEVER);
+      look();
+      had ||= seen === 1;
+    }
+    expect([had, seen]).toEqual([true, 2]);
+    // A model in other light layers is the same model, elsewhere on no grid.
+    store.sync(third, (t) => (t === third[0] ? 2 : 1));
+    expect(store.whole).toBe(true);
+  });
+
+  it('models that come and go in every frame: each is there a few frames later, and what a ray finds was there', () => {
+    const r = mulberry32(12);
+    const { store, frame, found } = kept();
+    const all = Array.from({ length: 700 }, () => model(r, SETS[0]));
+    const heard = new Set<string>();
+    const hear = (min: readonly number[]): void => void heard.add(min.join());
+    const HERE = 620;
+    store.sync(all.slice(0, HERE), () => 1);
+    while (!store.whole) frame(NEVER, hear);
+    let latest = 0;
+    for (let k = 1; k <= all.length - HERE; k += 1) {
+      // The first of them leaves, another comes, and there is no time beyond one step.
+      store.sync(all.slice(k, HERE + k), () => 1);
+      frame(NEVER, hear);
+      expect(store.whole).toBe(false);
+      let there = HERE + k - 1;
+      while (!heard.has(all[there]!.min.join())) there -= 1;
+      latest = Math.max(latest, HERE + k - 1 - there);
+      if (k % 13 > 0) continue;
+      // Only models that are, or were a moment ago: none of another's words, none twice.
+      const some = found(all.slice(Math.max(0, k - 20), HERE + k));
+      const most = packed(all.slice(Math.max(0, k - 20), HERE + k));
+      const least = packed(all.slice(k, there + 1));
+      const far = (t: number): number => (t < 0 ? Infinity : t);
+      some.forEach((g, i) => {
+        expect(far(g.t)).toBeGreaterThanOrEqual(far(most[i]!.t) - 1e-3);
+        expect(far(g.t)).toBeLessThanOrEqual(far(least[i]!.t) + 1e-3);
+      });
+    }
+    expect(latest).toBeLessThan(20);
+    while (!store.whole) frame(NEVER, hear);
+    const now = all.slice(-HERE);
     const want = packed(now);
     found(now).forEach((g, i) => expect(g.t).toBeCloseTo(want[i]!.t, 4));
-    expect(store.whole).toBe(true);
-    // A model in other light layers is the same model, elsewhere on no grid.
-    store.sync(now, (t) => (t === now[0] ? 2 : 1));
-    expect(store.whole).toBe(true);
   });
 
   it('leaves out what a device cannot bind, and says how many', () => {
