@@ -13,6 +13,7 @@ import { useState, type JSX } from 'react';
 import type { DeleteResourcesChange } from '@thirdlight/commands';
 
 import { countOf, deleteQuestion, deleteResult, type ProjectItem, type ProjectSelection } from '../../session/project-items';
+import { shownKind } from '../../session/project-search';
 import { useCatalog } from '../catalog/catalog-context';
 import type { ItemActions } from './useItemActions';
 
@@ -104,7 +105,7 @@ export function useDeleteChosen(d: DeleteDeps): DeleteChosen {
               {step.change.kept.map((k) => (
                 <li key={`${k.kind}:${k.id}`}>
                   <button onClick={() => d.onShow({ kind: k.kind, id: k.id })} title={k.kind === 'folder' ? 'Open the folder' : 'Show it in the Inspector'}>
-                    {k.kind} {k.id}
+                    {shownKind(k.kind)} {k.id}
                   </button>
                   <span title={k.why}>{k.why}</span>
                 </li>
