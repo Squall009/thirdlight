@@ -6,7 +6,8 @@
  * - a `publishAsset` create does the same, and what the request says itself goes first;
  * - a re-import leaves the record's settings as they are;
  * - a graph material becomes one project material and an instance a model, with the file's own images, bound after the
- *   import; the instance follows the images of a file imported again;
+ *   import; the instance follows the images of a file imported again; one undo takes all of it back with the import;
+ * - a file saved while the settings of its folder's models are read is left for the next import, and the others come in;
  * - settings that are not valid are left out and reported, and the file still comes in.
  */
 import { createHash } from 'node:crypto';
@@ -16,6 +17,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { glbBytes, readGlb } from '@thirdlight/shared';
 
+import { createAssetImport } from './asset-import';
+import { createAssetWorkers } from './asset-workers';
+import { createFolderImport } from './folder-import';
 import { encodeRgbaPng } from './image-thumbnail';
 import { api, mkRequestId, startBackend, type TestBackend } from './test-helpers';
 
@@ -211,6 +215,57 @@ describe('import settings a model file brings', () => {
     expect(await publish('emil', pictured([7, 8, 9], { ...HAIR, textures: { colour: 'normalTexture' } }))).toEqual([expect.stringContaining('normalTexture')]);
     expect(await publish('fred', pictured([10, 11, 12], { ...HAIR, graph: { nodes: [{ id: 'x', type: 'nonsense', position: [0, 0] }], edges: [] } }))).toEqual([expect.stringContaining('plain material')]);
     for (const id of ['dora', 'emil', 'fred']) expect(row(id)).not.toHaveProperty('materials');
+  });
+
+  it('takes the materials made for an import back with it in one undo', async () => {
+    const all = () => ({ assets: read().content.assets.map((a) => a.assetId), materials: (read().content.materials ?? []).map((m) => [m.materialId, m.values]) });
+    /** One undo is back at `before`, one redo at what the work made. */
+    const oneStep = async (before: ReturnType<typeof all>): Promise<void> => {
+      const made = all();
+      expect((await command('undo', {})).status).toBe(200);
+      expect(all()).toEqual(before);
+      expect((await command('redo', {})).status).toBe(200);
+      expect(all()).toEqual(made);
+    };
+    put('assets/twins/gina.glb', pictured([11, 90, 90]));
+    put('assets/twins/hans.glb', pictured([12, 90, 90]));
+    const before = all();
+    expect((await command('importAssets', { folder: 'assets/twins' })).status).toBe(200);
+    expect(material(row('gina')?.materials?.['leaves'])?.values).toEqual({ colour: row('gina')!.textures!['0'] });
+    await oneStep(before);
+
+    const was = all();
+    put('assets/twins/gina.glb', pictured([13, 90, 90]));
+    expect((await command('updateAssets', { folders: ['assets/twins'] })).status).toBe(200);
+    expect(all().materials).not.toEqual(was.materials);
+    await oneStep(was);
+  });
+
+  it('leaves a file saved while the settings are read for the next import, and takes the others', async () => {
+    const { service } = tb.backend._test;
+    for (const id of ['late-a', 'late-b', 'late-c']) put(`assets/late/${id}.glb`, model(TREE, id));
+    const imports = createAssetImport({ service, workers: createAssetWorkers(null) });
+    const folderImport = createFolderImport({
+      service,
+      assetFiles: { reimportChanged: () => Promise.reject(new Error('not used')) },
+      now: Date.now,
+      // Whoever makes the models saves the second one while the first one's settings are read.
+      imports: {
+        ...imports,
+        modelAsks: async (...args) => {
+          const asks = await imports.modelAsks(...args);
+          if ('path' in args[1] && args[1].path.endsWith('late-a.glb')) put('assets/late/late-b.glb', model(TREE, 'saved again'));
+          return asks;
+        },
+      },
+    });
+    const prepared = await folderImport.prepare(PID, { folder: 'assets/late' });
+    if (!prepared.ok) throw new Error(prepared.message);
+    expect(prepared.report.rejected.map((r) => [r.path, r.code])).toEqual([['assets/late/late-b.glb', 'asset_source_changed']]);
+    expect(prepared.asks?.map((a) => a.path)).toEqual(['assets/late/late-a.glb', 'assets/late/late-c.glb']);
+    const run = service.runPreparedCommand({ op: 'importAssets', projectId: PID, expectedRevision: read().revision, requestId: mkRequestId(), origin: { kind: 'mcp', clientId: 'settings-test' }, args: { folder: 'assets/late' } });
+    expect(run.ok, JSON.stringify(run)).toBe(true);
+    expect(['late-a', 'late-b', 'late-c'].map((id) => row(id)?.lod)).toEqual([TREE.lod, undefined, TREE.lod]);
   });
 
   it('gives a player made from a character the capsule its file brings, until it has one of its own', async () => {

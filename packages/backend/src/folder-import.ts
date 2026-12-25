@@ -118,12 +118,14 @@ export function createFolderImport(deps: FolderImportDeps) {
     const report: FolderImportReport = { folder, prepared: 0, skipped: scan.known, unsupported: scan.unsupported, rejected: [] };
     const job = deps.progress?.(projectId, scan.files.length);
     const imported = await importFiles(projectId, scan.files, settings, rig, report, () => job?.done()).finally(() => job?.end());
+    // The settings first: every model is read again for them, and a file saved meanwhile is one `unchanged` finds.
+    const asks = await takeSettings(projectId, imported, report);
     const files = await unchanged(projectId, imported, report);
-    const asks = await takeSettings(projectId, files, report);
     const kept = service.prepareAssetImport(projectId, folder, files);
     if (!kept.ok) return { ok: false, code: kept.error.code, message: kept.error.message ?? kept.error.code };
     report.prepared = files.length;
-    return { ok: true, report, asks };
+    const taken = new Set(files.map((f) => f.path));
+    return { ok: true, report, asks: asks.filter((a) => taken.has(a.path)) };
   }
 
   /**

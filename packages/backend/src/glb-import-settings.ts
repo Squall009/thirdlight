@@ -25,6 +25,19 @@ export function commandsBeside(service: WorkspaceService, env: Record<string, un
   };
 }
 
+/** The commands an import needs right after its own (`run`), which one undo takes back with it: told when they are `done`. */
+export function commandsAfter(service: Pick<WorkspaceService, 'groupHistory'>, projectId: string, run: RunOp): { run: RunOp; done: () => void } {
+  let ran = 0;
+  return {
+    run: (op, args) => {
+      const r = run(op, args);
+      if (r.ok) ran += 1;
+      return r;
+    },
+    done: () => void (ran > 0 && service.groupHistory(projectId, ran + 1)),
+  };
+}
+
 /**
  * The foliage materials `settings` name that the project does not have yet, each made with its own command ahead of the
  * import's. A material of that id that is there already is used as it is: the owner may have changed it. Answers the
