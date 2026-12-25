@@ -21,7 +21,7 @@ out is the engine's default.
   presets; a click makes the material from one. Or give any material the voxel use
   `liquid` in the Inspector.
 - Over MCP: `setMaterial` with `voxel: {id, use: "liquid", fluid: {…}}`
-  ([`setMaterial`](../../reference/ops-detail-s-w.md#op-setMaterial)).
+  ([`setMaterial`](../../reference/ops-detail-r-w.md#op-setMaterial)).
 
 ### The presets
 
@@ -119,7 +119,7 @@ reshape a guide afterwards as any spline.
 Both are optional fields of a world's `voxelWorld` component, set in the
 world object's Inspector (each on or off, a level and a liquid; the level
 also dragged by a ring over the world object) or with `setComponent`
-([the component's fields](../../reference/components-rendering-1.md#component-voxelWorld)).
+([the component's fields](../../reference/components-rendering-2.md#component-voxelWorld)).
 
 - **The sea** (`sea {level, material}`): the open water connected to the
   world's edge below its level. Its cells are composed where the world is

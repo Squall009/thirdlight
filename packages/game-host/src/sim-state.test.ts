@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { createSimulationRegistry, instantiateRuntime, neutralFrame, type Runtime } from '@thirdlight/runtime';
+import { createSimulationRegistry, instantiateRuntime, neutralFrame, type Runtime, type SpritePicture } from '@thirdlight/runtime';
 
 import { FrameEncoder, FrameMirror, MIRROR_AUDIO_LIMIT, MIRROR_EFFECT_LIMIT } from './sim-state';
 import { STEP_PAIR_STRIDE, TRANSFORM_STRIDE } from './sim-protocol';
@@ -58,14 +58,50 @@ describe('FrameEncoder → FrameMirror: what scripts wrote', () => {
     const first = enc.encode(rt as never, 2, {}).state;
     expect(first.interactors).toEqual([['presser', { strength: 0.25 }]]);
     m.apply(first);
-    expect(m.interactors.get('presser')).toEqual({ strength: 0.25 });
+    expect(m.writtenVisuals().interactors.get('presser')).toEqual({ strength: 0.25 });
     // Unchanged: not sent again.
     expect(enc.encode(rt as never, 3, {}).state.interactors).toBeUndefined();
     presses.clear();
     const cleared = enc.encode(rt as never, 4, {}).state;
     expect(cleared.interactors).toEqual([]);
     m.apply(cleared);
-    expect(m.interactors.size).toBe(0);
+    expect(m.writtenVisuals().interactors.size).toBe(0);
+  });
+
+  it('hands the page what sprites show: the whole picture first, then the step alone, and who is gone; nothing while nothing changes', () => {
+    const picture = (step: number, direction: SpritePicture['direction'] = 'object'): SpritePicture => ({ sheet: 'hero', animation: 'walk', step, frame: null, direction });
+    const pictures = new Map<string, SpritePicture>([['a', picture(0)], ['b', picture(2)]]);
+    const looks = new Map<string, { tint?: string }>();
+    const rt = { getDiagnostics: () => ({ ok: false }), interpolationAlpha: 0, forEachInterpolated: () => true, writtenVisuals: () => ({ fogVolumes: new Map(), interactors: new Map(), sprites: looks, pictures }) };
+    const enc = new FrameEncoder({ shared: false });
+    const m = new FrameMirror();
+    let seq = 0;
+    const send = () => {
+      const s = structuredClone(enc.encode(rt as never, (seq += 1), {}).state);
+      m.apply(s);
+      return s;
+    };
+    expect(send().pictures).toEqual([['a', picture(0)], ['b', picture(2)]]);
+    const shown = m.writtenVisuals().pictures!;
+    const b = shown.get('b');
+    expect(send().pictures).toBeUndefined();
+    pictures.set('a', picture(1));
+    expect(send().pictures).toEqual([['a', 1]]);
+    expect(shown.get('a')).toEqual(picture(1));
+    expect(shown.get('b')).toBe(b);
+    pictures.set('a', picture(2, 'left'));
+    pictures.delete('b');
+    pictures.set('c', picture(0));
+    looks.set('a', { tint: '#ff0000' });
+    const last = send();
+    expect(last.pictures).toEqual([['a', picture(2, 'left')], ['c', picture(0)], ['b', null]]);
+    expect(last.sprites).toEqual([['a', { tint: '#ff0000' }]]);
+    expect([...shown]).toEqual([['a', picture(2, 'left')], ['c', picture(0)]]);
+    expect(m.writtenVisuals().sprites!.get('a')).toEqual({ tint: '#ff0000' });
+    pictures.clear();
+    looks.clear();
+    expect(send()).toMatchObject({ pictures: [['a', null], ['c', null]], sprites: [] });
+    expect(shown.size).toBe(0);
   });
 });
 

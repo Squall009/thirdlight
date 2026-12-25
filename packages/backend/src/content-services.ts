@@ -77,7 +77,7 @@ export function createContentServices(deps: ContentServicesDeps) {
   const textureSlots: TextureSlotAssembler = { ...createTextureSlotAssembler({ service, encoder: textureEncoder, now: nowMs, heights: heightChecks, refused: (projectId, code, message) => recordProblem(projectId, 'import', code, message) }), decalPages: decalPages.assemble, voxelMap: voxelMaps.file, voxelMapStats: voxelMaps.stats };
   // A model's "extract textures" import setting: its images become texture assets.
   const extraction = createModelExtraction({ service, imports, now: nowMs });
-  const textures = createTextureExtraction({ service, extraction });
+  const textures = createTextureExtraction({ service, imports, extraction });
   const progress = createFileProgress({ sendToProject: deps.sendToProject, nowMs });
   // The game folder is the truth for assets: moved and changed files, the import cache.
   const assetFiles = createAssetFileCheck({

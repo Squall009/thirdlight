@@ -27,7 +27,7 @@ import { dialogueForRuntime, instancePaintBlobs, vertexPaintBlobs, type Dialogue
 import { boundVoxelKits, type DressingDef, type GameMode, type ShippedVoxelWorld, type VoxelKit } from '@thirdlight/project-model';
 import type { EventCue, GameShell, TimelineAsset } from '@thirdlight/project-model';
 import type { AnimatorController, EnvironmentConfig, PrefabDefinition, InputConfig, LightingMap, MaterialDef, UiDocument, UiTheme } from '@thirdlight/project-model';
-import { animatorsForRuntime, effectsForRuntime, type EffectDef, materialFunctionsForRuntime, materialsForRuntime, type GraphDocument, captureContentViewV3, captureManifestV5, restampManifestV5, type CatalogFile, dependencyTables, scanDependencies, M3_ENGINE_PINS, resolveMediaIdentityV3, type GameplaySettings, type ManifestAssetInputV2, type ManifestAssetInputV5, type ManifestBehaviorInput, type MediaBlock, type RuntimeContentManifestV5, type ManifestSceneRow, planeLockOf, type PlaneLock, resolveRequiredModules, materialsInUse, decalSheetsOf, resolveMaterialInstances, hasTextureSlots, hasVoxelSurfaceTextures, withAssembledSlots, withLayerSheetRows, textureSlotSetKey, loadableAssetIds, loadableResourceIds, loadableRows, scriptLibraryContainerText, scriptLibraryDigest, type ScriptLibrary } from '@thirdlight/project-model';
+import { animatorsForRuntime, effectsForRuntime, type EffectDef, materialFunctionsForRuntime, materialsForRuntime, type GraphDocument, captureContentViewV3, captureManifestV5, restampManifestV5, type CatalogFile, dependencyTables, scanDependencies, M3_ENGINE_PINS, resolveMediaIdentityV3, type GameplaySettings, type ManifestAssetInputV2, type ManifestAssetInputV5, type ManifestBehaviorInput, type MediaBlock, type RuntimeContentManifestV5, type ManifestSceneRow, planeLockOf, type PlaneLock, resolveRequiredModules, materialsInUse, decalSheetsOf, resolveMaterialInstances, hasTextureSlots, hasVoxelSurfaceTextures, withAssembledSlots, withLayerSheetRows, textureSlotSetKey, loadableAssetIds, loadableResourceIds, loadableRows, scriptLibraryContainerText, scriptLibraryDigest, shippedSpriteSheets, type ScriptLibrary } from '@thirdlight/project-model';
 import { partBindChecks } from './closure-parts';
 import { collidersOfModel } from './closure-model-colliders';
 import { shipModelBricks, staticModelUses } from './model-bricks';
@@ -37,7 +37,7 @@ import { ASSET_QUERY_PAGE_MAX, audioLoadOf, COLLIDER_3D_LIMITS, MODEL_RIG_LIMITS
 import type { BlobFile, WorkspaceService } from '@thirdlight/workspace';
 
 import { closureDecalPages, hasDecalMaterials, withDecalPages, type ClosureDecalPageArrays } from './closure-decal-pages';
-import { shippedDressingsBlock, shippedMaterials } from './closure-materials';
+import { buildEntities, shippedDressingsBlock, shippedMaterials } from './closure-materials';
 import { closureSlotArrays, readWhole, voxelTexturesBlock, withVoxelArrays, type ClosureSlotArrays, type ClosureTextureSlots } from './closure-texture-slots';
 import type { GzipPort } from './export-types';
 import { closureInputWithoutRetired } from './closure-retired';
@@ -872,10 +872,7 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
   let usedMemo: MaterialDef[] | undefined | null = null;
   const usedMaterialsOf = (): MaterialDef[] | undefined => {
     if (usedMemo !== null) return usedMemo;
-    const entities = input.scenes !== undefined
-      ? input.scenes.flatMap((sc) => ((sc as { entities?: { components?: unknown }[] }).entities ?? []))
-      : ((input.scene as { entities?: { components?: unknown }[] } | null)?.entities ?? []);
-    usedMemo = allMaterials === undefined ? undefined : shippedMaterials({ content: input.content, entities, assets: view.assets });
+    usedMemo = allMaterials === undefined ? undefined : shippedMaterials({ content: input.content, entities: buildEntities(input), assets: view.assets });
     return usedMemo;
   };
   // 5a. Per-layer texture slots: each distinct list a used material draws with ships as one
@@ -1061,8 +1058,9 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
     const runtimeFunctions = usedMaterials !== undefined ? materialFunctionsForRuntime(usedMaterials, (content['graphs'] as GraphDocument[] | undefined) ?? []) : undefined;
     const runtimeEffects = content['effects'] !== undefined ? effectsForRuntime(content['effects'] as EffectDef[]) : undefined;
     const runtimeAnimators = content['animators'] !== undefined ? animatorsForRuntime(content['animators'] as AnimatorController[]) : undefined;
+    const spriteSheets = shippedSpriteSheets(content, buildEntities(input));
     // What each scene, each model and the project-wide blocks need of the shipped assets (the catalog's dependency lists).
-    const tables = dependencyTables({ assets: builtRows.length > 0 ? [...view.assets, ...builtRows] : view.assets, ...(runtimeMaterials !== undefined ? { materials: runtimeMaterials } : {}), ...(runtimeFunctions !== undefined ? { functions: runtimeFunctions } : {}), ...(runtimeEffects !== undefined ? { effects: runtimeEffects } : {}), ...(runtimeAnimators !== undefined ? { animators: runtimeAnimators } : {}), prefabs: prefabDefs });
+    const tables = dependencyTables({ assets: builtRows.length > 0 ? [...view.assets, ...builtRows] : view.assets, ...(runtimeMaterials !== undefined ? { materials: runtimeMaterials } : {}), ...(runtimeFunctions !== undefined ? { functions: runtimeFunctions } : {}), ...(runtimeEffects !== undefined ? { effects: runtimeEffects } : {}), ...(runtimeAnimators !== undefined ? { animators: runtimeAnimators } : {}), prefabs: prefabDefs, spriteSheets });
     const lighting = content['lighting'] as LightingMap | undefined;
     const sceneDependencies = new Map<string, readonly string[]>(derived?.sceneDependencies ?? []);
     if (derived?.sceneDependencies === undefined) {
@@ -1153,7 +1151,7 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
       ...(input.scenes !== undefined ? { scenes: sceneRows.map((r) => ({ ...r, dependencies: sceneDependencies.get(r.sceneId) ?? [] })), buffers: [...buffers.entries(), ...blockData.filter((a) => !buffers.has(a.digest)).map((a) => [a.digest, a.bytes.length] as const), ...brickBuffers].sort(([a], [b]) => (a < b ? -1 : 1)).map(([digest, byteLength]) => ({ digest, byteLength })) } : {}),
       start: input.startScenes ?? [],
       dependencies: sharedDependencies,
-      ...(input.voxelWorlds !== undefined && input.voxelWorlds.length > 0 ? { voxelWorlds: input.voxelWorlds } : {}), ...(content['voxelKits'] !== undefined ? { voxelKits: boundVoxelKits(content['voxelKits'] as VoxelKit[], allMaterials ?? []) } : {}), ...voxelTexturesBlock(slotArrays), ...shippedDressingsBlock(content['dressings'] as DressingDef[] | undefined, usedMaterialsOf() ?? []),
+      ...(input.voxelWorlds !== undefined && input.voxelWorlds.length > 0 ? { voxelWorlds: input.voxelWorlds } : {}), ...(content['voxelKits'] !== undefined ? { voxelKits: boundVoxelKits(content['voxelKits'] as VoxelKit[], allMaterials ?? []) } : {}), ...voxelTexturesBlock(slotArrays), ...shippedDressingsBlock(content['dressings'] as DressingDef[] | undefined, usedMaterialsOf() ?? []), spriteSheets,
       media,
       moduleIds,
       enginePins: M3_ENGINE_PINS,

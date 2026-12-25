@@ -54,6 +54,20 @@ export interface RelightSlice {
   readonly to: number;
 }
 
+/** Slices cut after their first `texels` texels: `slices` hold those, `left` the ones after. */
+export function cutSlices(planned: readonly RelightSlice[], texels: number): { slices: RelightSlice[]; left: RelightSlice[] } {
+  const slices: RelightSlice[] = [];
+  const left: RelightSlice[] = [];
+  let room = texels;
+  for (const { unit, from, to } of planned) {
+    const cut = from + Math.min(room, to - from);
+    if (cut > from) slices.push({ unit, from, to: cut });
+    if (cut < to) left.push({ unit, from: cut, to });
+    room -= cut - from;
+  }
+  return { slices, left };
+}
+
 export interface RelightDiagnostics {
   /** Live updates run (a budget and a pass to run them; the low tier and WebGL 2 draw saved light). */
   readonly live: boolean;
@@ -83,6 +97,24 @@ interface UnitState {
   since: number;
   /** Texels already handed out since it became stale. */
   cursor: number;
+  /** Its place in the frame's order (the least first): how far it is, nearer the longer it waits. */
+  rank: number;
+}
+
+/** Whether `a` is lit before `b`. */
+const goesBefore = (a: UnitState, b: UnitState): boolean => a.rank < b.rank || (a.rank === b.rank && a.unit.key < b.unit.key);
+
+/** Puts the entry at `i` of a binary heap (the first to be lit on top) of `n` units where it belongs among those below it. */
+function sink(heap: UnitState[], i: number, n: number): void {
+  const s = heap[i]!;
+  for (;;) {
+    let below = i * 2 + 1;
+    if (below + 1 < n && goesBefore(heap[below + 1]!, heap[below]!)) below += 1;
+    if (below >= n || !goesBefore(heap[below]!, s)) break;
+    heap[i] = heap[below]!;
+    i = below;
+  }
+  heap[i] = s;
 }
 
 export function boxDistance(min: readonly number[], max: readonly number[], p: readonly number[]): number {
@@ -100,13 +132,45 @@ function facesAway(u: RelightUnit, c: readonly number[]): boolean {
   return p !== undefined && p[0]! * c[0]! + p[1]! * c[1]! + p[2]! * c[2]! - p[3]! < -1e-3;
 }
 
-function boxesTouch(aMin: readonly number[], aMax: readonly number[], bMin: readonly number[], bMax: readonly number[]): boolean {
+/** The box round all of `boxes` (at least one). */
+export function boxRound(boxes: readonly { readonly min: readonly number[]; readonly max: readonly number[] }[]): { min: number[]; max: number[] } {
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (const b of boxes) {
+    for (let k = 0; k < 3; k += 1) {
+      min[k] = Math.min(min[k]!, b.min[k]!);
+      max[k] = Math.max(max[k]!, b.max[k]!);
+    }
+  }
+  return { min, max };
+}
+
+export function boxesTouch(aMin: readonly number[], aMax: readonly number[], bMin: readonly number[], bMax: readonly number[]): boolean {
   for (let k = 0; k < 3; k += 1) if (aMin[k]! > bMax[k]! || aMax[k]! < bMin[k]!) return false;
   return true;
 }
 
-/** Called with a marked box (null: everything): probes listen (they keep their own stale state). */
-export type StaleListener = (min: readonly number[] | null, max: readonly number[] | null) => void;
+/** A part of the world whose light is stale: a box, or what a light at `centre` reaches (`reach` metres; its box then). */
+export interface StaleRegion {
+  readonly min: readonly number[];
+  readonly max: readonly number[];
+  readonly centre?: readonly number[];
+  readonly reach?: number;
+}
+
+/** What a light at `centre` reaching `reach` metres lights. */
+export function litRegion(centre: readonly number[], reach: number): StaleRegion {
+  return { min: centre.map((v) => v - reach), max: centre.map((v) => v + reach), centre, reach };
+}
+
+/** Whether a unit is in a region: a light's does not hold what is out of its reach, nor flat units it is behind. */
+function inRegion(u: RelightUnit, { min, max, centre, reach }: StaleRegion): boolean {
+  if (!boxesTouch(u.min, u.max, min, max)) return false;
+  return centre === undefined || (boxDistance(u.min, u.max, centre) <= reach! && !facesAway(u, centre));
+}
+
+/** Called with what a change marked (null: everything): probes listen (they keep their own stale state). */
+export type StaleListener = (regions: readonly StaleRegion[] | null) => void;
 
 export class SurfaceRelight {
   private readonly units = new Map<string, UnitState>();
@@ -120,6 +184,8 @@ export class SurfaceRelight {
   private lastSettle: { ms: number; frames: number } | null = null;
   private relit = 0;
   private marks = 0;
+  /** Units are still to come in (tiles found that have no place yet): the scene is not settled, though all there is may be lit. */
+  coming = false;
 
   /** `budgetMs`: GPU time a frame may spend (0: no live updates). */
   constructor(private budgetMs: number, private live = budgetMs > 0) {}
@@ -136,7 +202,7 @@ export class SurfaceRelight {
   add(unit: RelightUnit): void {
     const had = this.units.get(unit.key);
     if (had?.stale === true) this.staleCount -= 1;
-    this.units.set(unit.key, { unit, stale: false, since: this.frame, cursor: 0 });
+    this.units.set(unit.key, { unit, stale: false, since: this.frame, cursor: 0, rank: 0 });
     this.stale(this.units.get(unit.key)!);
   }
 
@@ -173,40 +239,52 @@ export class SurfaceRelight {
     s.cursor = 0;
   }
 
-  /** Every unit touching the box is stale; listeners hear of it. Returns the units marked. */
-  markBox(min: readonly number[], max: readonly number[]): number {
-    this.marks += 1;
-    let n = 0;
-    for (const s of this.units.values()) {
-      if (!boxesTouch(s.unit.min, s.unit.max, min, max)) continue;
-      this.stale(s);
-      n += 1;
-    }
-    for (const l of this.listeners) l(min, max);
+  /**
+   * Every unit in one of the regions is stale; listeners hear of them
+   * together. One change of many things (a map coming in, a street of lamps
+   * flickering) is one call: thousands of units are looked at once, not once
+   * for each region. Returns the units marked.
+   */
+  mark(regions: readonly StaleRegion[]): number {
+    const n = this.markIn(regions, this.units.values());
+    if (regions.length > 0) for (const l of this.listeners) l(regions);
     return n;
   }
 
-  /**
-   * Every unit within `r` of a light at `c` is stale, but for flat units the
-   * light is behind (it cannot reach them) and units `keep` leaves out (the
-   * light's rooms do not reach them); listeners hear of its box. Returns the
-   * units marked.
-   */
-  markSphere(c: readonly number[], r: number, keep?: (unit: RelightUnit) => boolean, quiet = false): number {
-    this.marks += 1;
-    let n = 0;
-    for (const s of this.units.values()) {
-      if (boxDistance(s.unit.min, s.unit.max, c) > r || facesAway(s.unit, c)) continue;
-      if (keep !== undefined && !keep(s.unit)) continue;
-      this.stale(s);
-      n += 1;
+  /** Of these units, the ones in one of the regions (null: every one) are stale; listeners hear nothing (the caller marks the probes itself). */
+  markAmong(keys: Iterable<string>, regions: readonly StaleRegion[] | null): number {
+    const units: UnitState[] = [];
+    for (const key of keys) {
+      const s = this.units.get(key);
+      if (s !== undefined) units.push(s);
     }
-    // Quiet: the caller marks the probes itself (they may hold this light already).
-    if (quiet) return n;
-    const min = c.map((v) => v - r);
-    const max = c.map((v) => v + r);
-    for (const l of this.listeners) l(min, max);
+    if (regions !== null) return this.markIn(regions, units);
+    this.marks += 1;
+    for (const s of units) this.stale(s);
+    return units.length;
+  }
+
+  private markIn(regions: readonly StaleRegion[], units: Iterable<UnitState>): number {
+    if (regions.length === 0) return 0;
+    this.marks += regions.length;
+    const all = boxRound(regions);
+    let n = 0;
+    for (const s of units) {
+      const u = s.unit;
+      if (!boxesTouch(u.min, u.max, all.min, all.max)) continue;
+      for (const r of regions) {
+        if (!inRegion(u, r)) continue;
+        this.stale(s);
+        n += 1;
+        break;
+      }
+    }
     return n;
+  }
+
+  /** `mark` of one box. */
+  markBox(min: readonly number[], max: readonly number[]): number {
+    return this.mark([{ min, max }]);
   }
 
   /** Units a light at `c` reaching `r` lights (for the checks). */
@@ -220,7 +298,13 @@ export class SurfaceRelight {
   markAll(): void {
     this.marks += 1;
     for (const s of this.units.values()) this.stale(s);
-    for (const l of this.listeners) l(null, null);
+    for (const l of this.listeners) l(null);
+  }
+
+  /** What the units bounce changed, everywhere, and no unit's own light: only the listeners hear of it. */
+  bounceChanged(): void {
+    this.marks += 1;
+    for (const l of this.listeners) l(null);
   }
 
   /**
@@ -239,15 +323,6 @@ export class SurfaceRelight {
         this.settling ??= { ms: -1, frame: this.frame };
       } else s.cursor = Math.min(s.cursor, sl.from);
       this.relit -= sl.to - sl.from;
-    }
-  }
-
-  /** These units are stale; listeners hear nothing (the caller marks the probes itself). */
-  markUnits(keys: Iterable<string>): void {
-    this.marks += 1;
-    for (const key of keys) {
-      const s = this.units.get(key);
-      if (s !== undefined) this.stale(s);
     }
   }
 
@@ -280,18 +355,30 @@ export class SurfaceRelight {
 
   /** Stale unit keys, in the order `plan` would take them from `eye`. */
   order(eye: readonly number[]): string[] {
-    return this.ordered(eye).map((s) => s.unit.key);
+    const heap = this.heaped(eye);
+    const out: string[] = [];
+    for (let n = heap.length; n > 0; ) out.push(this.first(heap, n--).unit.key);
+    return out;
   }
 
-  private ordered(eye: readonly number[]): UnitState[] {
-    const list: { s: UnitState; k: number }[] = [];
+  /** The stale units as a heap: a frame takes a few of what may be thousands, so only those are put in order. */
+  private heaped(eye: readonly number[]): UnitState[] {
+    const heap: UnitState[] = [];
     for (const s of this.units.values()) {
       if (!s.stale) continue;
-      const age = this.frame - s.since;
-      list.push({ s, k: boxDistance(s.unit.min, s.unit.max, eye) / 2 ** (age / RELIGHT_AGING_FRAMES) });
+      s.rank = boxDistance(s.unit.min, s.unit.max, eye) / 2 ** ((this.frame - s.since) / RELIGHT_AGING_FRAMES);
+      heap.push(s);
     }
-    list.sort((a, b) => a.k - b.k || (a.s.unit.key < b.s.unit.key ? -1 : 1));
-    return list.map((e) => e.s);
+    for (let i = (heap.length >> 1) - 1; i >= 0; i -= 1) sink(heap, i, heap.length);
+    return heap;
+  }
+
+  /** The first unit of a heap of `n`, taken from it. */
+  private first(heap: UnitState[], n: number): UnitState {
+    const top = heap[0]!;
+    heap[0] = heap[n - 1]!;
+    sink(heap, 0, n - 1);
+    return top;
   }
 
   /**
@@ -309,8 +396,9 @@ export class SurfaceRelight {
     if (!this.live) return [];
     const out: RelightSlice[] = [];
     let left = this.texelsPerFrame;
-    for (const s of this.ordered(eye)) {
-      if (left <= 0) break;
+    const heap = this.heaped(eye);
+    for (let n = heap.length; n > 0 && left > 0; ) {
+      const s = this.first(heap, n--);
       const take = Math.min(left, s.unit.texels - s.cursor);
       if (take > 0) out.push({ unit: s.unit, from: s.cursor, to: s.cursor + take });
       s.cursor += take;
@@ -327,7 +415,7 @@ export class SurfaceRelight {
   }
 
   private settled(now: number): void {
-    if (this.settling === null) return;
+    if (this.settling === null || this.coming) return;
     const start = this.settling.ms < 0 ? now : this.settling.ms;
     this.lastSettle = { ms: now - start, frames: this.frame - this.settling.frame };
     this.settling = null;
@@ -347,8 +435,9 @@ export class SurfaceRelight {
     this.texelsPerFrame = this.countFor(this.msPerTexel);
   }
 
+  /** Nothing waits for light, and no unit is on its way. */
   get isSettled(): boolean {
-    return this.staleCount === 0;
+    return this.staleCount === 0 && !this.coming;
   }
 
   /** Units touching a box (for the checks and the probes). */
@@ -360,16 +449,7 @@ export class SurfaceRelight {
 
   /** The units' common world box (null: none). */
   bounds(): { min: number[]; max: number[] } | null {
-    if (this.units.size === 0) return null;
-    const min = [Infinity, Infinity, Infinity];
-    const max = [-Infinity, -Infinity, -Infinity];
-    for (const s of this.units.values()) {
-      for (let k = 0; k < 3; k += 1) {
-        min[k] = Math.min(min[k]!, s.unit.min[k]!);
-        max[k] = Math.max(max[k]!, s.unit.max[k]!);
-      }
-    }
-    return { min, max };
+    return this.units.size === 0 ? null : boxRound(Array.from(this.units.values(), (s) => s.unit));
   }
 
   /** Each stale unit's world box (the editor's stale-pages view). */
@@ -382,7 +462,7 @@ export class SurfaceRelight {
     for (const s of this.units.values()) if (s.stale) staleTexels += s.unit.texels - s.cursor;
     return {
       live: this.live,
-      settled: this.staleCount === 0,
+      settled: this.isSettled,
       stalePages: this.staleCount,
       staleTexels,
       units: this.units.size,

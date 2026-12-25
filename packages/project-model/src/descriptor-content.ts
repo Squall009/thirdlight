@@ -44,7 +44,7 @@ import { ANTIALIAS_KINDS, BLOOM_DEFAULTS, BLOOM_LIMITS, DEFAULT_WIND, HEIGHT_FOG
 import { MATERIAL_DATA_MAX, MATERIAL_PARAMETER_TYPES } from './material-graph-kinds';
 import { TRIM_DENSITY_MAX, TRIM_DENSITY_MIN, TRIM_PADDING_MAX, TRIM_SHEET_DEFAULTS, TRIM_SHEET_SIZE_MAX, TRIM_STARTER_LAYOUT } from './trim-sheet';
 import { LOD_BIAS_MAX, LOD_BIAS_MIN } from './model-lod';
-import { DEFAULT_LIGHTING_TIER, LIGHTING_TIERS, lightingTierValues, LOW_FRAME_RATE_CAP, MSAA_SAMPLE_COUNTS, PIXEL_RATIO_CAP_MAX, PIXEL_RATIO_CAP_MIN, QUALITY_POST_EFFECTS, UPSCALED_RENDER_SCALE, REFLECTION_QUALITIES, SHADOW_ATLAS_SIZES, SHADOW_MAP_SIZES, SURFACE_CACHE_MIB_MAX, SURFACE_CACHE_MIB_MIN, SURFACE_LIGHT_MS_MAX, SURFACE_LIGHT_MS_MIN, levelVoxels, VOXEL_LIGHT_MODES, VOXEL_RING_SCALE_MAX, VOXEL_RING_SCALE_MIN, VOXEL_TEXEL_DENSITIES } from './quality-levels';
+import { DEFAULT_LIGHTING_TIER, LIGHTING_TIERS, lightingTierValues, LOW_FRAME_RATE_CAP, MSAA_SAMPLE_COUNTS, PIXEL_RATIO_CAP_MAX, PIXEL_RATIO_CAP_MIN, QUALITY_POST_EFFECTS, UPSCALED_RENDER_SCALE, REFLECTION_QUALITIES, SHADOW_ATLAS_SIZES, SHADOW_MAP_SIZES, SURFACE_CACHE_MIB_MAX, SURFACE_CACHE_MIB_MIN, SURFACE_LIGHT_MS_MAX, SURFACE_LIGHT_MS_MIN, levelLeastScaleShare, levelVoxels, VOXEL_LIGHT_MODES, VOXEL_RING_SCALE_MAX, VOXEL_RING_SCALE_MIN, VOXEL_TEXEL_DENSITIES } from './quality-levels';
 import { FRAME_RATE_CAPS } from './frame-rate-cap';
 import { VOXEL_AUTHORED_TEXEL_DENSITY } from './voxel-surface-textures';
 import { AMBIENT_OCCLUSION_KINDS, OCCLUSION_CULLING_MODES, RENDER_SCALE_MAX, RENDER_SCALE_MIN } from './render-settings';
@@ -54,6 +54,7 @@ import { asset, bool, color, enm, entity, ID, int, json, list, map, NAME, num, o
 import { NET_ADDRESS_PLAYER, NET_URL_MAX_LENGTH } from './net-endpoints';
 import { ASSET_KINDS, type ContentBlockDescriptor, type DescriptorJson, type DescriptorUnit, type FieldDescriptor, type ListFieldDescriptor, type ObjectFieldDescriptor } from './descriptor-types';
 import { MODE_ITEM } from './descriptor-components';
+import { spriteSheets } from './sprite-sheet-descriptor';
 
 // ---- content blocks ----------------------------------------------------------------
 
@@ -156,6 +157,7 @@ const POST = obj('post', 'Post-processing', 'Tone mapping, exposure and screen e
   ]),
   effect('dof', 'Depth of field', 'Blur away from the focus distance.', [
     num('focus', 'Focus', 'Sharp at this distance.', { min: 0.1, max: 1000, step: 0.1, unit: 'm', default: 10 }),
+    bool('followTarget', "Focus on the camera's target", 'Sharp at what the live camera follows or looks at, wherever that goes; at the focus distance where it has no target.', { default: false }),
     num('aperture', 'Aperture', 'Blur amount.', { min: 0, max: 0.1, step: 0.0005, default: 0.002 }),
     num('maxBlur', 'Max blur', 'Blur limit.', { min: 0, max: 0.05, step: 0.001, default: 0.01 }),
   ]),
@@ -230,7 +232,7 @@ const QUALITY_LEVEL = obj('level', 'Quality level', 'Graphics settings players p
 
 const ENVIRONMENT: FieldDescriptor = obj('environment', 'Environment', 'The quality levels, the one a game starts at, and the presets; each scene has its own sky, fog, post-processing and wind.', [
   str('quality', 'Quality', 'The quality level a game starts at, one of the levels\' ids (players change it in Settings; absent: the highest level whose lighting tier the device fits, an untiered level counting as medium).', { minLength: 1 }),
-  list('qualityLevels', 'Quality levels', `The project's quality levels, lowest first (absent: the engine's low, medium and high, one per lighting tier: low draws no bloom, capped at ${LOW_FRAME_RATE_CAP} fps; low and medium no AO or depth of field, at a ${UPSCALED_RENDER_SCALE} render scale with dynamic resolution and temporal upscaling).`, QUALITY_LEVEL, { minItems: 1 }),
+  list('qualityLevels', 'Quality levels', `The project's quality levels, lowest first (absent: the engine's low, medium and high, one per lighting tier: low draws no bloom, capped at ${LOW_FRAME_RATE_CAP} fps; low and medium no AO or depth of field, at a ${UPSCALED_RENDER_SCALE} render scale with dynamic resolution and temporal upscaling; high at the project's render scale, down to ${Math.round(100 * levelLeastScaleShare({ lighting: 'high' }))} % of it while the GPU is over budget).`, QUALITY_LEVEL, { minItems: 1 }),
   list('presets', 'Presets', 'Named looks scripts switch or blend to at run time (ctx.environment), laid over the active scene\'s look.', PRESET),
 ]);
 
@@ -596,6 +598,7 @@ export const CONTENT: readonly ContentBlockDescriptor[] = [
     ]), { default: [] }),
     ops: ['setDressing', 'deleteDressing'],
   },
+  spriteSheets,
   {
     key: 'biomes',
     label: 'Biomes',

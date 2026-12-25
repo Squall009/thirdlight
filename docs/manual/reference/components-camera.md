@@ -64,6 +64,7 @@ A camera shot the game cuts or blends to: follow/orbit a target, orbit a point i
 | `progress` | number | `0` | 0 – 1, step 0.01 | **Progress.** Where along the path it starts (0: the first point, 1: the end). (applies when `rig` is `rail`; scripts read) |
 | `railSpeed` | number | `0` | -1000 – 1000, step 0.5, m/s | **Rail speed.** How fast it rides the path (negative: backwards; 0: stays until a script moves it). (applies when `rig` is `rail`; scripts read) |
 | `railMode` | enum: `once`, `loop`, `pingpong` | `"once"` |  | **At the end.** Stop at the end, loop to the start, or ride back and forth. (applies when `rig` is `rail`; scripts read; choices: `once` = Stop, `loop` = Loop, `pingpong` = Back and forth) |
+| `pixelsPerMetre` | number |  | 0.01 – 4096, step 1 | **Pixels per metre.** Moves the picture in whole pixels of this many a metre, at the target's distance (the sprite sheet's own number): a slow pan steps as pixel art does. It moves along with its target smoothly. Absent: smoothly always. (scripts read) |
 | `fovY` | number |  | 1 – 179, step 1, deg | **Field of view.** Vertical field of view (absent: the project's camera setting). (scripts read) |
 | `near` | number |  | 0.001 – 100000, step 0.01, m | **Near.** The near clipping plane (absent: the project's camera setting). (scripts read) |
 | `far` | number |  | 0.01 – 10000000, step 10, m | **Far.** The far clipping plane (absent: the project's camera setting). (scripts read) |

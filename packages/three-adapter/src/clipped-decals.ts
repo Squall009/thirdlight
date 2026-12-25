@@ -46,10 +46,11 @@
  * drawing while a changed receiver's new clip is made.
  */
 import * as THREE from 'three';
-import { frameSliceMs } from '@thirdlight/shared';
+import { frameArbiter } from '@thirdlight/shared';
 import { DECAL_LAYERS_ALL, decalClipGeometryHash, decalClipKey, decalClipMeshBytes, sortDecalClipReceivers, type DecalClipMesh, type DecalClipProjector } from '@thirdlight/project-model';
 
 import { BATCH_KEY } from './batching';
+import { SPRITE_ROW_KEY } from './sprite-rows';
 import { answerDecalClipJob, type DecalClipJobReply, type DecalClipJobRequest, type DecalClipReceiverData } from './decal-clip-worker';
 import { DECAL_FADE_ATTRIBUTE } from './decal-material';
 import type { ProjectedDecalLike } from './decal-projectors';
@@ -276,7 +277,8 @@ export function isDecalSurface(o: THREE.Object3D): boolean {
   const m = o as THREE.Mesh;
   if (m.isMesh !== true || (m as THREE.InstancedMesh).isInstancedMesh === true || (m as unknown as { isBatchedMesh?: boolean }).isBatchedMesh === true) return false;
   const d = m.userData;
-  if (d[CLIPPED_DECAL_KEY] !== undefined || (d[BATCH_KEY] === undefined && d[DECAL_SURFACE_KEY] !== true)) return false;
+  // A sprite is a picture that turns to the view: there is nothing on it to cut a mark from.
+  if (d[CLIPPED_DECAL_KEY] !== undefined || d[SPRITE_ROW_KEY] !== undefined || (d[BATCH_KEY] === undefined && d[DECAL_SURFACE_KEY] !== true)) return false;
   const mats = Array.isArray(m.material) ? m.material : [m.material];
   // A decal over a decal is the decals' sort order's job; a see-through surface (water, glass) takes no mark.
   for (const mat of mats) if (mat === undefined || decalDrawOf(mat) !== null || mat.transparent === true) return false;
@@ -763,9 +765,9 @@ export class ClippedDecals implements SurfaceListener {
   /** Jobs to free workers (or made on the page when there are none, within the frame's budget). */
   private dispatch(): void {
     if (this.queue.length === 0) return;
-    // Clips the page makes itself in a frame when there are no workers: the frame arbiter's slice (at least one).
-    let pageLeft = frameSliceMs('decalClip');
-    let pageMade = 0;
+    // What the page has for clips it makes itself, without workers (null: none made in this frame yet), and what they took.
+    let slice: number | null = null;
+    let pageMs = 0;
     const wanted = new Set<string | null>();
     for (const r of this.decals.values()) wanted.add(r.key);
     while (this.queue.length > 0) {
@@ -779,20 +781,21 @@ export class ClippedDecals implements SurfaceListener {
         continue;
       }
       if (w === 'page') {
-        if (pageMade > 0 && pageLeft <= 0) return;
+        slice ??= frameArbiter.grant('decalClip');
+        if (pageMs >= slice) break;
         this.queue.shift();
         const t0 = performance.now();
         const reply = answerDecalClipJob({ t: 'decalClip', job: 0, projector: job.projector, receivers: job.receivers.map((r) => ({ geometry: r.geometry, matrix: r.matrix, data: r.g.data })) }, this.pageHeld);
         this.pageHeld.clear();
         if (reply.ok) this.arrived(job.key, reply.mesh, 'page', reply.ms);
         else this.failed(job.key, reply.message);
-        pageMade += 1;
-        pageLeft -= performance.now() - t0;
+        pageMs += performance.now() - t0;
         continue;
       }
       this.queue.shift();
       this.post(w, job);
     }
+    if (pageMs > 0) frameArbiter.took('decalClip', pageMs);
   }
 
   /** Send `job` to worker `w`: the receivers it does not hold go with it; past its bound, the oldest it holds are let go. */

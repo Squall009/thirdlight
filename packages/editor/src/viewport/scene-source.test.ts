@@ -34,7 +34,7 @@ function entity(id: string, over: Partial<ProjectedEntity> = {}): ProjectedEntit
 }
 
 function setup(entities: ProjectedEntity[]): { source: SceneSource; adapter: SceneAdapter } {
-  const source = new SceneSource({ assetKey: () => '', instanceChunkSize: () => undefined });
+  const source = new SceneSource({ assetKey: () => '', sheetKey: () => '', sheet: () => undefined, instanceChunkSize: () => undefined });
   source.setCamera(new THREE.PerspectiveCamera());
   source.sync(entities, null);
   const adapter = createSceneAdapter(null, { runtime: source, snapshot: { scene: { schemaVersion: 4, entities: [] }, scenes: [] } as never });
@@ -78,6 +78,23 @@ describe('SceneSource through the scene adapter', () => {
     expect(at(adapter, 'a')).toEqual([3, 0, 0]);
   });
 
+  it('a sprite sheet that was read or edited makes its sprites again, and nothing else', () => {
+    const version = { hero: '' };
+    const source = new SceneSource({ assetKey: () => '', sheetKey: (id) => version[id as 'hero'], sheet: () => undefined, instanceChunkSize: () => undefined });
+    const transform = { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+    const entities = [entity('a'), entity('s', { kind: 'entity', components: { transform, sprite: { sheet: 'hero' } } })];
+    const docs = (): readonly unknown[] => {
+      source.sync(entities, null);
+      return source.sceneSet().batches.flatMap((b) => b.entities);
+    };
+    const [box, sprite] = docs();
+    expect(docs()).toEqual([box, sprite]);
+    version.hero = '1';
+    const after = docs();
+    expect([after[0] === box, after[1] === sprite]).toEqual([true, false]);
+    expect(docs()[1]).toBe(after[1]);
+  });
+
   it('a gizmo override draws the entity there until it is cleared', () => {
     const { source, adapter } = setup([entity('a')]);
     source.setOverride('a', { position: [0, 5, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
@@ -113,11 +130,16 @@ describe('SceneSource through the scene adapter', () => {
   it('editor lighting replaces the scenes’ lights with the rig', () => {
     const sun = entity('sun', { kind: 'light', components: { transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, light: { type: 'directional', color: '#ffffff', intensity: 2, direction: [0, -1, 0] } } });
     const { source, adapter } = setup([sun]);
-    const lights = (): THREE.Light[] => adapter.threeScene!().children.filter((o): o is THREE.Light => (o as THREE.Light).isLight === true);
-    expect(lights().map((l) => l.intensity)).toEqual([2]);
+    const on = (): unknown => {
+      const seen = adapter.diagnostics();
+      return seen.ok ? seen.diagnostics.lights : seen.error;
+    };
+    expect(on()).toMatchObject({ directional: 'sun', ambient: null });
     source.setRig(true, [sun]);
     adapter.sync!();
-    expect(lights().map((l) => l.type).sort()).toEqual(['AmbientLight', 'DirectionalLight']);
-    expect(lights().some((l) => l.intensity === 2)).toBe(false);
+    expect(on()).toMatchObject({ directional: expect.stringContaining('editor-rig:key'), ambient: expect.stringContaining('editor-rig:fill') });
+    source.setRig(false, [sun]);
+    adapter.sync!();
+    expect(on()).toMatchObject({ directional: 'sun', ambient: null });
   });
 });

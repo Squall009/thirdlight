@@ -47,6 +47,8 @@
  *   frame). Its size and edges stay as authored.
  * - `interactor.strength` — how hard the object presses into the interaction
  *   field (foliage bending round it); the renderer reads it the frame after.
+ * - `sprite.tint/flash/flashAmount/cutoff/lightWrap/paletteRow/inFocus` — how a
+ *   sprite looks; the renderer reads it the frame after (what it plays: `ctx.sprite`).
  * - `parts.slots` — which part a slot of a character wears (`{slot: {asset}}`,
  *   `null`: back to the authored slot), as `ctx.parts` writes them (parts.ts);
  *   the renderer wears a part once it has loaded.
@@ -54,10 +56,11 @@
  * A new run puts every written field back as authored. Pure simulation
  * state: no I/O, no three.js.
  */
-import { MAX_MATERIAL_SLOTS, PARTS_MAX_SLOTS, SCRIPT_OBJECT_COMPONENT, checkScriptPatch, scriptComponentAccess, scriptSnapshot, validateMaterialMapping, type EntityV3, type FogVolumeOverride, type InteractorOverride, type ModelErrorV2, type PartSlot, type ScriptWriteCode } from '@thirdlight/project-model';
+import { MAX_MATERIAL_SLOTS, PARTS_MAX_SLOTS, SCRIPT_OBJECT_COMPONENT, checkScriptPatch, scriptComponentAccess, scriptSnapshot, validateMaterialMapping, type EntityV3, type FogVolumeOverride, type InteractorOverride, type ModelErrorV2, type PartSlot, type ScriptWriteCode, type SpriteLookOverride } from '@thirdlight/project-model';
 import { clipMessage } from './errors';
 import type { MaterialParamValue, RuntimeMaterials } from './material-params';
 import { RuntimeParts, type PartWriteCode, type PartWrites } from './parts';
+import type { SpritePicture } from './sprite-system';
 import type { DiagnosticErrorEntry, TransformState } from './types';
 
 /**
@@ -112,7 +115,8 @@ export interface BehaviorEntityHandle {
    * transform `position`/`rotation`/`scale` (not a physics body, the camera or a static object), light
    * `color`/`intensity`/`range`, mover `speed`/`active`, `materialParams` ({ material: { parameter: value } }),
    * `materials` ({ slot: materialId | null } on a model, box or instance set: shown once the material has loaded),
-   * interactor `strength` (how hard it bends foliage; drawn the frame after), parts `slots` ({ slot: { asset } | null }
+   * interactor `strength` (how hard it bends foliage; drawn the frame after), sprite `tint`, `flash`, `flashAmount`,
+   * `cutoff`, `lightWrap`, `paletteRow` and `inFocus` (what it plays: `ctx.sprite`), parts `slots` ({ slot: { asset } | null }
    * on a model: the part worn there, shown once loaded; `ctx.parts` writes the same slots at once).
    * Any other field is refused: the result names it (nothing of a refused patch is written).
    * @graphNode Set component
@@ -144,10 +148,27 @@ export interface LightOverride {
   readonly shadowCasterMask?: number;
 }
 
-/** The written values only the renderer reads (fog volumes drawn, interactors pressing), by object. */
+/**
+ * The components a script writes as plain values the renderer reads: what it
+ * wrote is kept as one patch an object, over the authored value.
+ */
+const PATCHED = ['light', 'fogVolume', 'interactor', 'sprite'] as const;
+interface Patches {
+  readonly light: Map<string, LightOverride>;
+  readonly fogVolume: Map<string, FogVolumeOverride>;
+  readonly interactor: Map<string, InteractorOverride>;
+  readonly sprite: Map<string, SpriteLookOverride>;
+}
+type Patch = Readonly<Record<string, unknown>>;
+const isPatched = (component: string): component is (typeof PATCHED)[number] => (PATCHED as readonly string[]).includes(component);
+
+/** The written values only the renderer reads (fog volumes drawn, interactors pressing, how sprites look), by object, and what each sprite shows. */
 export interface WrittenVisuals {
   readonly fogVolumes: ReadonlyMap<string, FogVolumeOverride>;
   readonly interactors: ReadonlyMap<string, InteractorOverride>;
+  readonly sprites?: ReadonlyMap<string, SpriteLookOverride>;
+  /** Every loaded sprite's picture (a new record only when it changed). */
+  readonly pictures?: ReadonlyMap<string, SpritePicture>;
   /** The parts scripts put on characters (slot → part, over the authored slots). */
   readonly parts?: PartWrites;
 }
@@ -162,8 +183,11 @@ export type EntityFieldsSave = Readonly<Record<string, {
   readonly voxelPortal?: { readonly open: boolean };
   readonly fogVolume?: FogVolumeOverride;
   readonly interactor?: InteractorOverride;
+  readonly sprite?: SpriteLookOverride;
   readonly parts?: Readonly<Record<string, PartSlot>>;
 }>>;
+/** What a saved record may hold. */
+const SAVED_FIELDS: readonly string[] = ['active', 'visible', 'mover', 'materials', 'voxelPortal', 'parts', ...PATCHED];
 
 /** What the runtime gives the access (read at the moment of use). */
 export interface EntityAccessHost {
@@ -226,16 +250,13 @@ export class EntityAccess {
   /** Objects a script switched off, and the effective set (with their children). */
   private readonly selfInactive = new Set<string>();
   private inactiveSet: ReadonlySet<string> = NO_SET;
-  private readonly lights = new Map<string, LightOverride>();
+  private readonly patches: Patches = { light: new Map(), fogVolume: new Map(), interactor: new Map(), sprite: new Map() };
   private readonly visibleWrites = new Map<string, boolean>();
   private readonly moverWrites = new Map<string, { speed?: number; active?: boolean }>();
   /** The material swaps scripts and timelines made (slot → material, over the authored mapping). */
   private readonly swaps = new Map<string, Readonly<Record<string, string>>>();
   /** The portals scripts opened or shut (`voxelPortal.open`, over the authored state). */
   private readonly portals = new Map<string, boolean>();
-  /** The fog volumes' colour and density scripts wrote (over the authored ones). */
-  private readonly fogVolumes = new Map<string, FogVolumeOverride>();
-  private readonly interactors = new Map<string, InteractorOverride>();
   /** The parts written on characters (`ctx.parts`, `set('parts')`) and the `ctx.parts` face. */
   readonly parts: RuntimeParts;
   /** The same maps, as the renderer reads them (kept in place: a frame reads them as they are now). */
@@ -250,7 +271,7 @@ export class EntityAccess {
   constructor(private readonly host: EntityAccessHost) {
     const access = this;
     this.parts = new RuntimeParts({ doc: (id) => host.doc(id), partRigs: () => host.partRigs(), warn: (message) => host.warnParts(message) });
-    this.visuals = { fogVolumes: this.fogVolumes, interactors: this.interactors, parts: this.parts };
+    this.visuals = { fogVolumes: this.patches.fogVolume, interactors: this.patches.interactor, sprites: this.patches.sprite, parts: this.parts };
     this.control = Object.freeze({
       handle(writer: string, ref: unknown): BehaviorEntityHandle | null {
         if (ref === null || ref === undefined || ref === '') return null;
@@ -316,17 +337,12 @@ export class EntityAccess {
 
   /** The light values scripts wrote, by object. */
   lightOverrides(): ReadonlyMap<string, LightOverride> {
-    return this.lights;
+    return this.patches.light;
   }
 
-  /** The fog volume values scripts wrote, by object. */
-  fogVolumeOverrides(): ReadonlyMap<string, FogVolumeOverride> {
-    return this.fogVolumes;
-  }
-
-  /** The interactor values scripts wrote, by object. */
-  interactorOverrides(): ReadonlyMap<string, InteractorOverride> {
-    return this.interactors;
+  /** A component's value with what scripts wrote over it. */
+  private patched(component: keyof Patches, id: string, authored: Patch): Patch {
+    return { ...authored, ...(this.patches[component].get(id) ?? {}) };
   }
 
   private get(id: string, component: unknown): Readonly<Record<string, unknown>> | null {
@@ -351,10 +367,6 @@ export class EntityAccess {
         if (authored === undefined && swap === undefined) return null;
         return scriptSnapshot(component, { ...(authored ?? {}), ...(swap ?? {}) });
       }
-      case 'light': {
-        const l = c['light'] as Readonly<Record<string, unknown>> | undefined;
-        return l === undefined ? null : scriptSnapshot(component, { ...l, ...(this.lights.get(id) ?? {}) });
-      }
       case 'mover': {
         const m = c['mover'] as Readonly<Record<string, unknown>> | undefined;
         if (m === undefined) return null;
@@ -366,21 +378,13 @@ export class EntityAccess {
         const open = this.portals.get(id);
         return v === undefined ? null : scriptSnapshot(component, open === undefined ? v : { ...v, open });
       }
-      case 'fogVolume': {
-        const v = c['fogVolume'] as Readonly<Record<string, unknown>> | undefined;
-        return v === undefined ? null : scriptSnapshot(component, { ...v, ...(this.fogVolumes.get(id) ?? {}) });
-      }
-      case 'interactor': {
-        const v = c['interactor'] as Readonly<Record<string, unknown>> | undefined;
-        return v === undefined ? null : scriptSnapshot(component, { ...v, ...(this.interactors.get(id) ?? {}) });
-      }
       case 'parts': {
         const worn = this.parts.worn(id, doc);
         return worn === null ? null : scriptSnapshot(component, { slots: worn });
       }
       default: {
-        const v = c[component] as Readonly<Record<string, unknown>> | undefined;
-        return v === undefined ? null : scriptSnapshot(component, v);
+        const v = c[component] as Patch | undefined;
+        return v === undefined ? null : scriptSnapshot(component, isPatched(component) ? this.patched(component, id, v) : v);
       }
     }
   }
@@ -439,7 +443,7 @@ export class EntityAccess {
     } else {
       const v = c[name] as Readonly<Record<string, unknown>> | undefined;
       if (v === undefined) return this.refuse(writer, name, 'component_missing', `object "${id}" has no ${name}`);
-      current = name === 'light' ? { ...v, ...(this.lights.get(id) ?? {}) } : name === 'fogVolume' ? { ...v, ...(this.fogVolumes.get(id) ?? {}) } : name === 'interactor' ? { ...v, ...(this.interactors.get(id) ?? {}) } : name === 'voxelPortal' && this.portals.has(id) ? { ...v, open: this.portals.get(id) } : v;
+      current = isPatched(name) ? this.patched(name, id, v) : name === 'voxelPortal' && this.portals.has(id) ? { ...v, open: this.portals.get(id) } : v;
     }
     const checked = checkScriptPatch(name, current, patch);
     if (!checked.ok) return this.refuse(writer, checked.problem.field, checked.problem.code, `object "${id}": ${checked.problem.message}`);
@@ -629,12 +633,6 @@ export class EntityAccess {
         }
         return false;
       }
-      case 'light': {
-        const next: Record<string, unknown> = { ...(this.lights.get(w.id) ?? {}) };
-        for (const [key, value] of w.fields) next[key] = value;
-        this.lights.set(w.id, Object.freeze(next) as LightOverride);
-        return false;
-      }
       case 'mover': {
         const patch: { speed?: number; active?: boolean } = {};
         for (const [key, value] of w.fields) {
@@ -654,24 +652,13 @@ export class EntityAccess {
       case 'parts':
         for (const [slot, v] of Object.entries(w.fields[0]![1] as Record<string, { asset: string | null; castShadow?: boolean } | null>)) this.parts.write(w.id, slot, v === null ? null : { asset: v.asset, ...(v.castShadow === false ? { castShadow: false as const } : {}) });
         return false;
-      case 'fogVolume': {
-        const next: Record<string, unknown> = { ...(this.fogVolumes.get(w.id) ?? {}) };
-        for (const [key, value] of w.fields) next[key] = value;
-        this.fogVolumes.set(w.id, Object.freeze(next) as FogVolumeOverride);
-        return false;
-      }
-      case 'interactor': {
-        const next: Record<string, unknown> = { ...(this.interactors.get(w.id) ?? {}) };
-        for (const [key, value] of w.fields) next[key] = value;
-        this.interactors.set(w.id, Object.freeze(next) as InteractorOverride);
-        return false;
-      }
       case 'materialParams': {
         const map = w.fields[0]![1] as Readonly<Record<string, Readonly<Record<string, unknown>>>>;
         for (const [materialId, params] of Object.entries(map)) for (const [param, value] of Object.entries(params)) this.host.materials.scriptApply(w.id, materialId, param, value as MaterialParamValue | null);
         return false;
       }
       default:
+        if (isPatched(w.component)) (this.patches[w.component] as Map<string, Patch>).set(w.id, Object.freeze({ ...this.patches[w.component].get(w.id), ...Object.fromEntries(w.fields) }));
         return false;
     }
   }
@@ -711,13 +698,11 @@ export class EntityAccess {
   removed(ids: ReadonlySet<string>): void {
     for (const id of ids) {
       this.selfInactive.delete(id);
-      this.lights.delete(id);
       this.visibleWrites.delete(id);
       this.moverWrites.delete(id);
       this.swaps.delete(id);
       this.portals.delete(id);
-      this.fogVolumes.delete(id);
-      this.interactors.delete(id);
+      for (const k of PATCHED) this.patches[k].delete(id);
     }
     this.parts.removed(ids);
     if (this.inactiveSet.size > 0) {
@@ -734,12 +719,10 @@ export class EntityAccess {
     this.queue = [];
     this.selfInactive.clear();
     this.refreshInactive();
-    this.lights.clear();
     this.visibleWrites.clear();
     this.moverWrites.clear();
     this.portals.clear();
-    this.fogVolumes.clear();
-    this.interactors.clear();
+    for (const k of PATCHED) this.patches[k].clear();
     this.parts.clear();
     this.clearSwaps();
   }
@@ -755,31 +738,33 @@ export class EntityAccess {
 
   /** The written fields as digest text (null while none is written: every other digest is unchanged). */
   digestText(): string | null {
-    if (this.selfInactive.size === 0 && this.lights.size === 0 && this.moverWrites.size === 0 && this.visibleWrites.size === 0 && this.swaps.size === 0 && this.portals.size === 0 && this.fogVolumes.size === 0 && this.interactors.size === 0 && this.parts.size === 0) return null;
+    if (this.selfInactive.size === 0 && this.moverWrites.size === 0 && this.visibleWrites.size === 0 && this.swaps.size === 0 && this.portals.size === 0 && this.parts.size === 0 && PATCHED.every((k) => this.patches[k].size === 0)) return null;
     return JSON.stringify(this.saveState());
   }
 
   /** The written fields for a save document (components section, `fields`), sorted by object. */
   saveState(): EntityFieldsSave {
-    const ids = new Set([...this.selfInactive, ...this.lights.keys(), ...this.visibleWrites.keys(), ...this.moverWrites.keys(), ...this.swaps.keys(), ...this.portals.keys(), ...this.fogVolumes.keys(), ...this.interactors.keys(), ...this.parts.ids()]);
-    const out: Record<string, { active?: false; visible?: boolean; light?: LightOverride; mover?: { speed?: number; active?: boolean }; materials?: Readonly<Record<string, string>>; voxelPortal?: { open: boolean }; fogVolume?: FogVolumeOverride; interactor?: InteractorOverride; parts?: Readonly<Record<string, PartSlot>> }> = {};
+    const ids = new Set([...this.selfInactive, ...this.visibleWrites.keys(), ...this.moverWrites.keys(), ...this.swaps.keys(), ...this.portals.keys(), ...PATCHED.flatMap((k) => [...this.patches[k].keys()]), ...this.parts.ids()]);
+    const out: Record<string, EntityFieldsSave[string]> = {};
     for (const id of [...ids].sort()) {
-      const light = this.lights.get(id);
+      const patch = (k: keyof Patches): Patch => {
+        const v = this.patches[k].get(id);
+        return v !== undefined ? { [k]: { ...v } } : {};
+      };
       const mover = this.moverWrites.get(id);
       const visible = this.visibleWrites.get(id);
       const swap = this.swaps.get(id);
-      const fog = this.fogVolumes.get(id);
-      const press = this.interactors.get(id);
       const parts = this.parts.saved(id);
       out[id] = {
         ...(this.selfInactive.has(id) ? { active: false as const } : {}),
         ...(visible !== undefined ? { visible } : {}),
-        ...(light !== undefined ? { light: { ...light } } : {}),
+        ...patch('light'),
         ...(mover !== undefined ? { mover: { ...mover } } : {}),
         ...(swap !== undefined ? { materials: { ...swap } } : {}),
         ...(this.portals.has(id) ? { voxelPortal: { open: this.portals.get(id)! } } : {}),
-        ...(fog !== undefined ? { fogVolume: { ...fog } } : {}),
-        ...(press !== undefined ? { interactor: { ...press } } : {}),
+        ...patch('fogVolume'),
+        ...patch('interactor'),
+        ...patch('sprite'),
         ...(parts !== undefined ? { parts } : {}),
       };
     }
@@ -793,7 +778,7 @@ export class EntityAccess {
       const doc = this.host.doc(id);
       if (typeof rec !== 'object' || rec === null || Array.isArray(rec)) return `fields of "${id.slice(0, 64)}" is not an object`;
       const r = rec as Record<string, unknown>;
-      for (const k of Object.keys(r)) if (k !== 'active' && k !== 'visible' && k !== 'light' && k !== 'mover' && k !== 'materials' && k !== 'voxelPortal' && k !== 'fogVolume' && k !== 'interactor' && k !== 'parts') return `fields of "${id.slice(0, 64)}": unknown "${k.slice(0, 32)}"`;
+      for (const k of Object.keys(r)) if (!SAVED_FIELDS.includes(k)) return `fields of "${id.slice(0, 64)}": unknown "${k.slice(0, 32)}"`;
       if (doc === undefined) return `the save writes fields of "${id.slice(0, 64)}", which is not in this game`;
       const c = doc.components as unknown as Record<string, Record<string, unknown> | undefined>;
       if (r['active'] !== undefined && r['active'] !== false) return `fields of "${id.slice(0, 64)}": active is false or absent`;
@@ -812,7 +797,7 @@ export class EntityAccess {
         if (c['voxelPortal'] === undefined) return `the save opens or shuts the portal of "${id.slice(0, 64)}", which has none`;
         if (typeof v !== 'object' || v === null || typeof v.open !== 'boolean' || Object.keys(v).length !== 1) return `fields of "${id.slice(0, 64)}": voxelPortal is { open: true or false }`;
       }
-      for (const comp of ['light', 'mover', 'fogVolume', 'interactor'] as const) {
+      for (const comp of ['mover', ...PATCHED] as const) {
         if (r[comp] === undefined) continue;
         const cur = c[comp];
         if (cur === undefined) return `the save writes the ${comp} of "${id.slice(0, 64)}", which has none`;
@@ -833,15 +818,13 @@ export class EntityAccess {
         this.host.setVisible(id, r.visible);
         this.visibleWrites.set(id, r.visible);
       }
-      if (r.light !== undefined) this.lights.set(id, Object.freeze({ ...r.light }));
+      for (const k of PATCHED) if (r[k] !== undefined) (this.patches[k] as Map<string, Patch>).set(id, Object.freeze({ ...r[k] }));
       if (r.mover !== undefined) {
         this.host.setMover(id, r.mover);
         this.moverWrites.set(id, { ...r.mover });
       }
       if (r.materials !== undefined) this.applySwap(id, r.materials);
       if (r.voxelPortal !== undefined) this.portals.set(id, r.voxelPortal.open);
-      if (r.fogVolume !== undefined) this.fogVolumes.set(id, Object.freeze({ ...r.fogVolume }));
-      if (r.interactor !== undefined) this.interactors.set(id, Object.freeze({ ...r.interactor }));
       for (const [slot, v] of Object.entries(r.parts ?? {})) this.parts.write(id, slot, v);
     }
     this.refreshInactive();

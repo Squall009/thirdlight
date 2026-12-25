@@ -1,7 +1,7 @@
 /**
  * A digest of the committed simulation state after one step —
  * every entity's transform (exact float bits), the counters, the hidden
- * entities, the look overrides, the animator poses, the scene set's revision
+ * entities, the look overrides, the animator poses, what the sprites show, the scene set's revision
  * and spawned entities and the resolved camera and the project UI state. Two runs
  * with the same inputs produce the same digest at every step: the check that
  * the simulation worker computes exactly what the page computes.
@@ -61,6 +61,8 @@ export function stepDigest(rt: Runtime): string {
   if (looks !== undefined && looks.size > 0) h.text(JSON.stringify([...looks].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))));
   const poses = (rt as { animatorPoses?: () => ReadonlyMap<string, unknown> }).animatorPoses?.();
   if (poses !== undefined) for (const [id, p] of poses) h.text(`${id}=${JSON.stringify(p)}`);
+  // What the sprites show (only a game with sprites has any, so every other digest is unchanged).
+  for (const [id, p] of rt.writtenVisuals?.().pictures ?? []) h.text(`${id}=${JSON.stringify(p)}`);
   const set = rt.sceneSet?.();
   if (set !== undefined) {
     h.num(set.revision);
@@ -127,8 +129,8 @@ export function stepDigest(rt: Runtime): string {
  * a play, so a replay's copies have higher ids) and hashes which scenes are
  * loaded instead of the scene set's revision (it grows across restarts). It
  * covers every object's transform, the counters, the hidden and switched-off
- * objects, the fields scripts wrote, the looks, the animator poses, the
- * loaded scenes and spawned copies, the resolved camera, the UI's view model
+ * objects, the fields scripts wrote, the looks, the animator poses, what the
+ * sprites show, the loaded scenes and spawned copies, the resolved camera, the UI's view model
  * and shown documents, the material values, the environment blend and the
  * game mode (the committed transforms; the interpolated ones hold the
  * last frame's timing). It leaves out the logs of when things happened (sounds,
@@ -169,6 +171,7 @@ export function runDigest(rt: Runtime): { readonly stepIndex: number; readonly r
   if (looks !== undefined && looks.size > 0) h.text(JSON.stringify(byId(looks)));
   const poses = (rt as { animatorPoses?: () => ReadonlyMap<string, unknown> }).animatorPoses?.();
   if (poses !== undefined) for (const [id, p] of byId(poses)) h.text(`${id}=${JSON.stringify(p)}`);
+  for (const [id, p] of byId(rt.writtenVisuals?.().pictures ?? [])) h.text(`${id}=${JSON.stringify(p)}`);
   const set = rt.sceneSet?.();
   if (set !== undefined) {
     const status = set.status as Readonly<Record<string, string>>;

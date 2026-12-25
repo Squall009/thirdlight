@@ -16,7 +16,7 @@
  */
 import type { AssetSummary } from '@thirdlight/commands';
 import { ASSET_QUERY_PAGE_MAX, INDEX_PAGE_MAX } from '@thirdlight/project-model/limits';
-import type { PrefabDefinition } from '@thirdlight/project-model';
+import type { PrefabDefinition, SpriteSheet } from '@thirdlight/project-model';
 
 /** One index entry as a list shows it (no reference lists: `refs: false`). */
 export interface IndexEntryView {
@@ -165,8 +165,8 @@ class ByIdReader<T> {
 export interface CatalogStores {
   readonly assets: { has(id: string): boolean; put(summaries: readonly AssetSummary[]): void };
   readonly prefabs: { hasDefinition(id: string): boolean; getDefinition(id: string): PrefabDefinition | undefined; putDefinitions(defs: readonly PrefabDefinition[]): void };
-  /** Resource records read by id (conversations, …): whether one is held, and where they go. */
-  readonly resources: { has(kind: string, id: string): boolean; put(kind: string, records: readonly Record<string, unknown>[]): void };
+  /** Resource records read by id (conversations, sprite sheets): the one held, and where they go. */
+  readonly resources: { get(kind: string, id: string): object | undefined; put(kind: string, records: readonly Record<string, unknown>[]): void };
 }
 
 export class Catalog {
@@ -355,6 +355,11 @@ export class Catalog {
     return this.resourceReaders.get(kind)?.isAbsent(id) === true;
   }
 
+  /** A sprite sheet read so far (undefined: not read yet, or none). */
+  spriteSheet(sheetId: string): SpriteSheet | undefined {
+    return this.stores.resources.get('spritesheet', sheetId) as SpriteSheet | undefined;
+  }
+
   /** Prefab definitions by id. */
   ensurePrefabs(ids: Iterable<string>): Promise<void> {
     return this.prefabReader.ensure(ids);
@@ -370,7 +375,7 @@ export class Catalog {
     let reader = this.resourceReaders.get(kind);
     if (reader === undefined) {
       reader = new ByIdReader<Record<string, unknown>>(
-        (id) => this.stores.resources.has(kind, id),
+        (id) => this.stores.resources.get(kind, id) !== undefined,
         async (page) => {
           const r = await this.query('queryIndex', { kind, ids: page, records: true, refs: false, limit: INDEX_PAGE_MAX });
           if (r['ok'] !== true) return { records: [], missing: [] };

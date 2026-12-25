@@ -78,7 +78,7 @@ import { DRAWN_ELSEWHERE_KEY, programKeyOf, type WarmDraw } from './program-warm
 import { levelNearestMetres, syncWindStill, windKeyOf } from './wind-reach';
 
 const TSL: N = TSLTyped;
-const { Fn, Loop, abs, float, instanceIndex, int, ivec2, length, max, modelWorldMatrix, normalLocal, normalize, positionLocal, positionPrevious, select, uint, uniform, vec3, vec4 } = TSL;
+const { Fn, Loop, abs, float, instanceIndex, int, ivec2, length, max, modelWorldMatrix, normalLocal, normalize, positionLocal, positionPrevious, select, tangentLocal, uint, uniform, vec3, vec4 } = TSL;
 
 /** `mesh.userData[GPU_COPIES_KEY]`: the draw's state its vertex stage binds ({@link CopyDraw}). */
 export const GPU_COPIES_KEY = '__tlGpuCopies';
@@ -231,6 +231,8 @@ const copiesPlacement: CoverPlacement = {
       positionPrevious.assign(select(c.kept, rotate(c.quat, pp.mul(c.scale)).add(c.pos), c.pos));
     }
     if (b.hasGeometryAttribute?.('normal') !== false) normalLocal.assign(normalize(rotate(c.quat, normalize(uLocal.mul(vec4(normalLocal, 0)).xyz).div(safeScale(c.scale)))));
+    // A normal map's own frame turns with the copy.
+    if (b.hasGeometryAttribute?.('tangent') === true) tangentLocal.assign(rotate(c.quat, uLocal.mul(vec4(tangentLocal, 0)).xyz.mul(c.scale)));
   }, 'void') as unknown as () => void,
 };
 

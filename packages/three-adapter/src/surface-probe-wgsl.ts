@@ -22,10 +22,12 @@
  * grids, `GRID_WORDS` each, the lattice naming each grid point's probe, the
  * brick map), then per probe of the update `PROBE_SLOT_WORDS` (its index,
  * its room, where its rays start and how far they run), the sky's four RGB
- * coefficients, the rooms (`surface-rooms.ts`).
+ * coefficients, the suns' colour texels hold a share of (`sunLight`), the
+ * rooms (`surface-rooms.ts`).
  */
 import { RESOLVE_PAGE, RESOLVE_RING } from './surface-resolve';
 import { SURFACE_PAGE_TEXELS } from './surface-cache-atlas';
+import { SURFACE_TEXEL_LIT } from './surface-light-wgsl';
 import { ALBEDO_CELLS, ALBEDO_PAGE_STEP, ALBEDO_RING_STEP } from './surface-cache-lookup';
 import { NO_ROOM, ROOM_EXIT_MARGIN, roomsWgsl } from './surface-room-words';
 import { GOLDEN_ANGLE, GRID_WORDS, NO_BRICK_WORD, PROBE_AXIS_RAYS, PROBE_RAYS, PROBE_SH_RAYS, SH_E0, SH_E1, SH_Y0, SH_Y1 } from './surface-probes';
@@ -37,6 +39,10 @@ import { TERRAIN_RINGS_MAX, TERRAIN_RING_TEXELS } from './surface-cache-atlas';
 export const PROBE_WORKGROUP = 64;
 /** Words per probe of an update: its index, room, position and its rays' length. */
 export const PROBE_SLOT_WORDS = 6;
+/** Words of the sky's coefficients (the suns' colour comes after them, then the rooms). */
+export const SKY_WORDS = 12;
+/** Words of the suns' colour. */
+export const SUN_COLOUR_WORDS = 3;
 /** Vec4s of a probe's record (`PROBE_FLOATS` / 4). */
 export const PROBE_VEC4S = 6;
 
@@ -183,15 +189,16 @@ fn probesAt(qq: vec3f, n: vec3f) -> vec3f {
   if (b == ${NO_BRICK_WORD}u) { return vec3f(0.0); }
   return gridIrr(b, qq, n);
 }
-// A hit's direct light from its cache texel (none when its surface is not resident).
+// A hit's direct light from its cache texel (none when its surface is not resident): what the texel holds, and its share of the suns it holds only the share of, in their colour of the moment.
 fn texelLight(r: u32) -> vec3f {
   let a = T[r * 2u];
   let b = T[r * 2u + 1u];
   let kind = a >> 30u;
   let xy = vec2i(i32(b & 0xffffu), i32(b >> 16u));
-  if (kind == ${RESOLVE_PAGE}u) { return textureLoad(atlas, xy, i32(a & 0x3fffffffu), 0).rgb; }
-  if (kind == ${RESOLVE_RING}u) { return textureLoad(rings, xy, i32(((a >> 3u) & 0x7ffffffu) * ${TERRAIN_RINGS_MAX}u + (a & 7u)), 0).rgb; }
-  return vec3f(0.0);
+  var t = vec4f(0.0);
+  if (kind == ${RESOLVE_PAGE}u) { t = textureLoad(atlas, xy, i32(a & 0x3fffffffu), 0); }
+  if (kind == ${RESOLVE_RING}u) { t = textureLoad(rings, xy, i32(((a >> 3u) & 0x7ffffffu) * ${TERRAIN_RINGS_MAX}u + (a & 7u)), 0); }
+  return t.rgb + max(t.a - ${SURFACE_TEXEL_LIT.toFixed(1)}, 0.0) * wv(P.skyAt + ${SKY_WORDS}u);
 }
 
 // A hit's surface colour as the materials drawing it last put it in the cache (alpha 0: none drawn yet, the default).

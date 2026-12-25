@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
-import { alignedSkyRotation, applySkyRotation, cubePixelDirection, equirectPixelDirection, findSkySun, skyRotationRadians, wrapDegrees, type SkyPixels } from './sky-rotation';
+import { alignedSkyRotation, cubePixelDirection, equirectPixelDirection, findSkySun, skyRotationRadians, turnBackground, turnEnvironment, wrapDegrees, type SkyPixels } from './sky-rotation';
 
 /** An RGBA image filled by `fill(x, y)` → [r, g, b]. */
 function image(width: number, height: number, fill: (x: number, y: number) => readonly number[]): SkyPixels {
@@ -31,13 +31,15 @@ function turned(d: readonly number[], deg: number): THREE.Vector3 {
 const azimuthOf = (v: THREE.Vector3): number => THREE.MathUtils.radToDeg(Math.atan2(v.z, v.x));
 
 describe('sky rotation', () => {
-  it('only texture skies turn; the scene turns background and environment alike', () => {
+  it('only texture skies turn, the picture behind the scene and its light each by its own', () => {
     expect(skyRotationRadians({ mode: 'texture', rotation: 90 })).toBeCloseTo(Math.PI / 2, 12);
     expect(skyRotationRadians({ mode: 'texture' })).toBe(0);
     expect(skyRotationRadians({ mode: 'procedural', rotation: 90 })).toBe(0);
     expect(skyRotationRadians(undefined)).toBe(0);
     const scene = new THREE.Scene();
-    applySkyRotation(scene, 1.25);
+    turnBackground(scene, 1.25);
+    expect([scene.backgroundRotation.y, scene.environmentRotation.y]).toEqual([1.25, 0]);
+    turnEnvironment(scene, 1.25);
     expect([scene.backgroundRotation.y, scene.environmentRotation.y]).toEqual([1.25, 1.25]);
     expect(wrapDegrees(270)).toBe(-90);
     expect(wrapDegrees(-180)).toBe(180);

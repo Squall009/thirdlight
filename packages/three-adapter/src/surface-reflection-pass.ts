@@ -16,6 +16,7 @@
  *
  * Only the WebGPU calls this uses are typed (`tracer-gpu.ts`'s types).
  */
+import { compileCompute, type ComputePipeline } from './compute-pipelines';
 import { EXACT_TRACE } from './tracer-cpu-math';
 import { GPU_BUFFER_USAGE as USAGE, RAY_COST_WEIGHT, type GpuBuffer, type GpuTracer, type GpuTexture, type TracerDevice } from './tracer-gpu';
 import type { GpuResolve } from './surface-resolve-gpu';
@@ -66,6 +67,7 @@ export interface ReflectionTraceInput {
   /** The probes' records on the GPU (null: none yet; the probes then give nothing). */
   readonly records: GpuBuffer | null;
   readonly sky: Float32Array;
+  readonly sun: ArrayLike<number>;
   readonly rooms: Uint32Array | null;
   readonly atlas: GpuTexture;
   readonly rings: GpuTexture;
@@ -74,8 +76,6 @@ export interface ReflectionTraceInput {
   /** The resolve pass with the tables of the traced scene (the probes' own). */
   readonly resolve: GpuResolve;
 }
-
-type Pipeline = { getBindGroupLayout(i: number): unknown };
 
 interface QueryDevice extends TracerDevice {
   readonly features?: { has(f: string): boolean };
@@ -95,7 +95,7 @@ export class SurfaceReflectionPass {
   lastMs: number | null = null;
   lastRays = 0;
 
-  private constructor(private readonly device: QueryDevice, private readonly tracer: GpuTracer, private readonly gather: Pipeline) {
+  private constructor(private readonly device: QueryDevice, private readonly tracer: GpuTracer, private readonly gather: ComputePipeline) {
     this.params = device.createBuffer({ size: 64, usage: USAGE.UNIFORM | USAGE.COPY_DST, label: 'reflection params' });
     this.words = new ProbeWordsBuffer(device, 'reflection words');
     this.noRecords = device.createBuffer({ size: 96, usage: USAGE.STORAGE, label: 'reflection no probes' });
@@ -105,11 +105,7 @@ export class SurfaceReflectionPass {
   }
 
   static async create(device: TracerDevice, tracer: GpuTracer): Promise<SurfaceReflectionPass> {
-    const module = device.createShaderModule({ code: REFLECTION_GATHER_WGSL, label: 'reflection gather' });
-    const info = await module.getCompilationInfo?.();
-    const errors = info?.messages.filter((m) => m.type === 'error') ?? [];
-    if (errors.length > 0) throw new Error(`reflection gather WGSL: ${errors.map((m) => `${m.lineNum}: ${m.message}`).join('; ')}`);
-    return new SurfaceReflectionPass(device as QueryDevice, tracer, device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' }, label: 'reflection gather' }));
+    return new SurfaceReflectionPass(device as QueryDevice, tracer, await compileCompute(device, REFLECTION_GATHER_WGSL, 'reflection gather'));
   }
 
   /** Trace the rays, resolve their hits' texels and gather their light, in one submit. */
@@ -117,7 +113,7 @@ export class SurfaceReflectionPass {
     const d = this.device;
     const n = input.count;
     if (n === 0 || !this.tracer.ready) return;
-    const packed = packProbeWords({ probes: input.probes, slots: new Uint32Array(0), sky: input.sky, rooms: input.rooms });
+    const packed = packProbeWords({ probes: input.probes, slots: new Uint32Array(0), sky: input.sky, sun: input.sun, rooms: input.rooms });
     const words = this.words.write(packed);
     d.queue.writeBuffer(this.params, 0, probeParams(input.probes, packed, 0, n, 0, input.albedoRingsAt, input.records !== null));
     // One frame timed at a time: the next waits for the read-back.

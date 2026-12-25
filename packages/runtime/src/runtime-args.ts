@@ -87,6 +87,8 @@ export interface RuntimeArgs {
   queryTags: LiveTagIndex | null;
   /** The controllers, and the snapshot scene's entities (their `animator` components). */
   animatorControllers: readonly AnimatorControllerLike[];
+  /** How long each picture of the game's sprite sheets shows. */
+  spriteSheets: readonly import('@thirdlight/project-model').SpriteTiming[];
   initialEntities: readonly EntityV3[];
   /** The prefab definitions scripts spawn. */
   prefabs: readonly PrefabDefinition[];

@@ -42,6 +42,9 @@ export interface EditorMenuInput {
   setGizmos: Dispatch<SetStateAction<{ icons: boolean; lights: boolean; colliders: boolean; gameplay: boolean; grid: boolean }>>;
   effectPreview: boolean;
   setEffectPreview: Dispatch<SetStateAction<boolean>>;
+  /** The Scene view plays its sprites. */
+  spritesPlay: boolean;
+  setSpritesPlay: Dispatch<SetStateAction<boolean>>;
   /** The Scene view's occlusion culling switches (the View menu). */
   occlusionView: OcclusionViewState;
   setOcclusionView: Dispatch<SetStateAction<OcclusionViewState>>;
@@ -76,7 +79,7 @@ export interface EditorMenuInput {
 
 export function editorMenus(input: EditorMenuInput): Menu[] {
   const { registry, sceneHeaders, closedScenes, entities, selected, selectedId, selectedComponents, ui, snapping, setSnapping, snapSettings } = input;
-  const { gizmos, setGizmos, effectPreview, setEffectPreview, occlusionView, setOcclusionView, sceneLighting, setSceneLighting, workspace, workspaceDispatch, setCenterTab, setBottomTab, showProject, openProjectSettings, showToolWindow, openDecals, createPrefabFromSelection, createStructure, resync } = input;
+  const { gizmos, setGizmos, effectPreview, setEffectPreview, spritesPlay, setSpritesPlay, occlusionView, setOcclusionView, sceneLighting, setSceneLighting, workspace, workspaceDispatch, setCenterTab, setBottomTab, showProject, openProjectSettings, showToolWindow, openDecals, createPrefabFromSelection, createStructure, resync } = input;
   const { clipboardRef, copySelection, createEmpty, createEntityAt, createFolder, createLight, del, duplicate, newBox, paste, redo, undo } = input.scene;
   const { addComponentTo, colliderFromModel3D, editComponent } = input.entity;
   const { setDialog, openExport, setSnapDraft } = input.dialogs;
@@ -176,6 +179,7 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
         { label: 'Model from asset…', onSelect: () => showProject('t:model') },
         { label: 'Instance set…', onSelect: () => setDialog('instances') },
         { label: 'Structure', onSelect: () => createStructure() },
+        { label: 'Sprite from sheet…', onSelect: () => showProject('t:spritesheet') },
         { label: 'Prefab copy…', onSelect: () => showProject('t:prefab') },
         'separator',
         { label: 'Create prefab from selection', disabled: noSelection, reason: need, onSelect: () => createPrefabFromSelection() },
@@ -228,6 +232,7 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
         { label: `Gameplay paths and areas: ${gizmos.gameplay ? 'on' : 'off'}`, onSelect: () => setGizmos((g) => ({ ...g, gameplay: !g.gameplay })) },
         { label: `Grid: ${gizmos.grid ? 'on' : 'off'}`, onSelect: () => setGizmos((g) => ({ ...g, grid: !g.grid })) },
         { label: `Play selected effects: ${effectPreview ? 'on' : 'off'}`, onSelect: () => setEffectPreview((v) => !v) },
+        { label: `Play sprites: ${spritesPlay ? 'on' : 'off'}`, onSelect: () => setSpritesPlay((v) => !v) },
       ],
     },
     {

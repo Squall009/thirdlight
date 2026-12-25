@@ -113,8 +113,14 @@ export class MaterialSubject implements PreviewSubject {
 /** A realized object in the stage and how to let go of it. */
 export interface PreviewObject {
   readonly root: THREE.Object3D;
+  /** The space it takes (absent: what its meshes take), and the way it is first looked at from. */
+  readonly box?: THREE.Box3;
+  readonly from?: THREE.Vector3;
   /** Before each frame (an animator steps here). */
   step?(dtSeconds: number): void;
+  /** Right before the stage draws, and once it has. */
+  toDraw?(stage: PreviewStage): void;
+  drawn?(): void;
   dispose(): void;
 }
 
@@ -150,7 +156,7 @@ export class ModelSubject implements PreviewSubject {
         if (this.disposed) return;
         if (typeof r !== 'string') {
           this.object = r;
-          stage.frame(new THREE.Box3().setFromObject(r.root), new THREE.Vector3(1, 0.6, 1.2));
+          stage.frame(r.box ?? new THREE.Box3().setFromObject(r.root), r.from ?? new THREE.Vector3(1, 0.6, 1.2));
         }
         this.onResult?.(r);
       },
@@ -160,10 +166,15 @@ export class ModelSubject implements PreviewSubject {
     );
   }
 
-  update(_stage: PreviewStage, now: number): void {
+  update(stage: PreviewStage, now: number): void {
     const dt = this.last === null ? 0 : previewFrameSeconds(now, this.last);
     this.last = now;
     this.object?.step?.(dt);
+    this.object?.toDraw?.(stage);
+  }
+
+  afterRender(): void {
+    this.object?.drawn?.();
   }
 
   dispose(): void {

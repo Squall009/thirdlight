@@ -61,6 +61,7 @@ import { MeshBasicNodeMaterial, MeshPhysicalNodeMaterial, MeshStandardNodeMateri
 
 import { instanceDrawnIndex } from './attribute-instancing';
 import { LIT, litMainDirectionWorld, MeshCustomLitNodeMaterial } from './custom-lit';
+import { frameDepth } from './frame-copy';
 import { carryGraphOnClone, type GraphReads } from './graph-share';
 import { copyRoot, normalGreenSign } from './node-materials';
 import { LOCAL_LIGHTS_KEY } from './local-lights';
@@ -873,9 +874,9 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
           problem(scope, node.id, 'warning', 'the scene behind a surface exists only for pixels (not in a vertex offset); far is used');
           return { depth: { t: 'float', n: T.float(SCENE_DEPTH_FAR) }, behind: { t: 'float', n: T.float(SCENE_DEPTH_FAR) } };
         }
-        // The scene's depth under this pixel as drawn before this surface (three copies the depth buffer right before
-        // the surface draws: the opaque scene, transparent surfaces drawing after it), along the view in metres.
-        const sceneZ = T.perspectiveDepthToViewZ(T.viewportDepthTexture().x, T.cameraNear, T.cameraFar);
+        // The scene's depth under this pixel as drawn before this surface (the depth buffer copied right before the
+        // surface draws: the opaque scene, transparent surfaces drawing after it), along the view in metres.
+        const sceneZ = T.perspectiveDepthToViewZ(frameDepth().x, T.cameraNear, T.cameraFar);
         return { depth: { t: 'float', n: sceneZ.negate() }, behind: { t: 'float', n: T.max(T.positionView.z.sub(sceneZ), 0) } };
       }
       // ---- lighting

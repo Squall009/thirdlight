@@ -49,7 +49,7 @@ The Script function node catalogue: port types, then each category's nodes with 
 - [Set animator trigger](graph-behavior-3.md#node-behavior--api-animator-trigger) (`api.animator.trigger`, as in `behavior`): Set a trigger (it resets when a transition uses it). An empty entity means this object.
 - [Animator parameter](graph-behavior-3.md#node-behavior--api-animator-get) (`api.animator.get`, as in `behavior`): A parameter's value (undefined for an unknown name). An empty entity means this object.
 - [Animator state](graph-behavior-3.md#node-behavior--api-animator-state) (`api.animator.state`, as in `behavior`): The current state's name (of the base layer, or of override layer `layer` — 1 is the first). An empty entity means this object.
-- [Play animator state](graph-behavior-3.md#node-behavior--api-animator-play) (`api.animator.play`, as in `behavior`): Go to a state by name over `fade` seconds (0: at once), on layer `layer` (0: the base layer, 1 the first override layer), the state starting at normalized time `time` (0–1 of its length; 0: its beginning). False for an unknown state or layer, or a time below 0. An empty entity means this object.
+- [Play animator state](graph-behavior-3.md#node-behavior--api-animator-play) (`api.animator.play`, as in `behavior`): Go to a state by name over `fade` seconds (0: at once; a sprite's states always change at once), on layer `layer` (0: the base layer, 1 the first override layer), the state starting at normalized time `time` (0–1 of its length; 0: its beginning). False for an unknown state or layer, or a time below 0. An empty entity means this object.
 - [Set look target](graph-behavior-3.md#node-behavior--api-animator-set-look-target) (`api.animator.setLookTarget`, as in `behavior`): The object the look-at constraint turns the head toward (its origin), or null for nothing (the head turns back at its turn speed). False when the animator has no look-at. An empty entity means this object.
 - [Set look point](graph-behavior-3.md#node-behavior--api-animator-set-look-point) (`api.animator.setLookPoint`, as in `behavior`): A world point [x, y, z] the look-at constraint turns the head toward (in place of a target object). False when the animator has no look-at or the point is not three finite numbers. An empty entity means this object.
 - [Set look weight](graph-behavior-3.md#node-behavior--api-animator-set-look-weight) (`api.animator.setLookWeight`, as in `behavior`): The look-at constraint's weight (0–1; 0: the clip pose alone — the head turns back at its turn speed). False when the animator has no look-at or the weight is outside 0–1. An empty entity means this object.
@@ -58,32 +58,50 @@ The Script function node catalogue: port types, then each category's nodes with 
 - [Set morph weight](graph-behavior-3.md#node-behavior--api-animator-set-morph) (`api.animator.setMorph`, as in `behavior`): Set a morph target's weight (0–1) by its name in the model (over the controller's parameter binding of that target, if any). An empty entity means this object.
 - [Morph weight](graph-behavior-3.md#node-behavior--api-animator-morph) (`api.animator.morph`, as in `behavior`): A morph target's weight now (0 when nothing sets it). An empty entity means this object.
 
+<a id="graph-behavior-function--sprite"></a>
+## Sprite
+
+- [Play sprite animation](graph-behavior-3.md#node-behavior--api-sprite-play) (`api.sprite.play`, as in `behavior`): Play an animation of its sheet from the start. The one that plays already goes on, unless `restart` starts it again. Without a name it goes on where it was held, or starts again when it had ended. What waited in the queue goes. False when the sheet has no such animation: the picture stays. An empty entity means this object.
+- [Queue sprite animation](graph-behavior-3.md#node-behavior--api-sprite-queue) (`api.sprite.queue`, as in `behavior`): Play an animation when the one that plays now reaches its end (a looping one: the end of this round), after those that wait already; at once while nothing plays. False when the sheet has no such animation. An empty entity means this object.
+- [Hold sprite picture](graph-behavior-3.md#node-behavior--api-sprite-stop) (`api.sprite.stop`, as in `behavior`): Hold the picture it shows. `play()` goes on from there. An empty entity means this object.
+- [Show sprite frame](graph-behavior-3.md#node-behavior--api-sprite-show) (`api.sprite.show`, as in `behavior`): Show one frame of its sheet instead of an animation, until one is played (an item's picture, a lever's other side). An empty entity means this object.
+- [Set sprite speed](graph-behavior-3.md#node-behavior--api-sprite-set-speed) (`api.sprite.setSpeed`, as in `behavior`): Set the playback speed: 1 as the sheet has it, 0 holds the picture. False for a value outside 0–10. An empty entity means this object.
+- [Sprite speed](graph-behavior-3.md#node-behavior--api-sprite-speed) (`api.sprite.speed`, as in `behavior`): The playback speed. An empty entity means this object.
+- [Set sprite direction](graph-behavior-3.md#node-behavior--api-sprite-set-direction) (`api.sprite.setDirection`, as in `behavior`): Where the figure faces: `object` (as its object is turned), `movement` (the way it last moved), or one side every view sees: `front`, `front-right`, `right`, `back-right`, `back`, `back-left`, `left`, `front-left`. False for another word. An empty entity means this object.
+- [Turn sprite to](graph-behavior-3.md#node-behavior--api-sprite-face) (`api.sprite.face`, as in `behavior`): Turn the figure to a direction on the ground (world x and z, any length), until `setDirection` says otherwise. Every view shows the side it then sees. False for 0, 0. An empty entity means this object.
+- [Set sprite sheet](graph-behavior-4.md#node-behavior--api-sprite-set-sheet) (`api.sprite.setSheet`, as in `behavior`): Show another sprite sheet (another costume): it goes on in the animation of the same name, else at the start of that sheet's first. False when the game has no such sheet. An empty entity means this object.
+- [Sprite sheet](graph-behavior-4.md#node-behavior--api-sprite-sheet) (`api.sprite.sheet`, as in `behavior`): The id of the sprite sheet it shows. An empty entity means this object.
+- [Sprite animation](graph-behavior-4.md#node-behavior--api-sprite-animation) (`api.sprite.animation`, as in `behavior`): The name of its animation ("" while it shows one frame). An empty entity means this object.
+- [Sprite step](graph-behavior-4.md#node-behavior--api-sprite-step) (`api.sprite.step`, as in `behavior`): Which step of its animation shows, from 0. An empty entity means this object.
+- [Sprite time](graph-behavior-4.md#node-behavior--api-sprite-time) (`api.sprite.time`, as in `behavior`): Seconds into its animation, as at speed 1. An empty entity means this object.
+- [Sprite playing](graph-behavior-4.md#node-behavior--api-sprite-playing) (`api.sprite.playing`, as in `behavior`): Whether its animation plays: false once one that does not loop has reached its end, while it is held, and while one frame shows. An empty entity means this object.
+
 <a id="graph-behavior-function--timers"></a>
 ## Timers
 
-- [Start timer](graph-behavior-3.md#node-behavior--api-timers-after) (`api.timers.after`, as in `behavior`): Fire once, `seconds` from this step. Returns `false` (and changes nothing) when a one-shot timer of that name and length is already running — a script may call it every step; a different length restarts it.
-- [Start repeating timer](graph-behavior-3.md#node-behavior--api-timers-every) (`api.timers.every`, as in `behavior`): Fire every `seconds`, the first time `seconds` from this step. Returns `false` (and changes nothing) when a repeating timer of that name and period is already running.
-- [Timer fired](graph-behavior-3.md#node-behavior--api-timers-fired) (`api.timers.fired`, as in `behavior`): True in the step the timer fires (in every phase of that step).
-- [Cancel timer](graph-behavior-3.md#node-behavior--api-timers-cancel) (`api.timers.cancel`, as in `behavior`): Stop a timer; `false` when none of that name was running.
+- [Start timer](graph-behavior-4.md#node-behavior--api-timers-after) (`api.timers.after`, as in `behavior`): Fire once, `seconds` from this step. Returns `false` (and changes nothing) when a one-shot timer of that name and length is already running — a script may call it every step; a different length restarts it.
+- [Start repeating timer](graph-behavior-4.md#node-behavior--api-timers-every) (`api.timers.every`, as in `behavior`): Fire every `seconds`, the first time `seconds` from this step. Returns `false` (and changes nothing) when a repeating timer of that name and period is already running.
+- [Timer fired](graph-behavior-4.md#node-behavior--api-timers-fired) (`api.timers.fired`, as in `behavior`): True in the step the timer fires (in every phase of that step).
+- [Cancel timer](graph-behavior-4.md#node-behavior--api-timers-cancel) (`api.timers.cancel`, as in `behavior`): Stop a timer; `false` when none of that name was running.
 
 <a id="graph-behavior-function--signals"></a>
 ## Signals
 
-- [Emit signal](graph-behavior-3.md#node-behavior--api-signals-emit) (`api.signals.emit`, as in `behavior`): Send a named signal; switches, doors and scripts see it in the next step.
-- [Signal received](graph-behavior-3.md#node-behavior--api-signals-on) (`api.signals.on`, as in `behavior`): Emitted in the previous step (by a switch, a trigger or a script).
+- [Emit signal](graph-behavior-4.md#node-behavior--api-signals-emit) (`api.signals.emit`, as in `behavior`): Send a named signal; switches, doors and scripts see it in the next step.
+- [Signal received](graph-behavior-4.md#node-behavior--api-signals-on) (`api.signals.on`, as in `behavior`): Emitted in the previous step (by a switch, a trigger or a script).
 
 <a id="graph-behavior-function--messages"></a>
 ## Messages
 
-- [Send message](graph-behavior-3.md#node-behavior--api-messages-send) (`api.messages.send`, as in `behavior`): Send a message (name: 1–64 letters, digits or _ . : -) with an optional value (a number, text of at most 256 characters or true/false) to every script, or only to the scripts on entity `target`. `false` when it is refused (a bad name or value, or the step's limit).
-- [Messages received](graph-behavior-3.md#node-behavior--api-messages-received) (`api.messages.received`, as in `behavior`): The messages of that name sent in the previous step to every script or to this entity, in send order.
+- [Send message](graph-behavior-4.md#node-behavior--api-messages-send) (`api.messages.send`, as in `behavior`): Send a message (name: 1–64 letters, digits or _ . : -) with an optional value (a number, text of at most 256 characters or true/false) to every script, or only to the scripts on entity `target`. `false` when it is refused (a bad name or value, or the step's limit).
+- [Messages received](graph-behavior-4.md#node-behavior--api-messages-received) (`api.messages.received`, as in `behavior`): The messages of that name sent in the previous step to every script or to this entity, in send order.
 
 <a id="graph-behavior-function--game"></a>
 ## Game
 
-- [Counter value](graph-behavior-3.md#node-behavior--api-game-counter) (`api.game.counter`, as in `behavior`): The current value of one of the run's counters (0 when it was never added to).
-- [Add to counter](graph-behavior-3.md#node-behavior--api-game-add) (`api.game.add`, as in `behavior`): Add to one of the run's named counters; HUD documents read them (`$flow.counters.<name>`). A name is a letter or _, then up to 31 letters, digits or _ (what a save keeps): any other name is refused (false, one Problems line) and no counter changes.
-- [Player health](graph-behavior-3.md#node-behavior--api-game-health) (`api.game.health`, as in `behavior`): A player character's health (a controller's object: `entityId`, absent: the first player controller), or null when it has none. An empty entity means this object.
+- [Counter value](graph-behavior-4.md#node-behavior--api-game-counter) (`api.game.counter`, as in `behavior`): The current value of one of the run's counters (0 when it was never added to).
+- [Add to counter](graph-behavior-4.md#node-behavior--api-game-add) (`api.game.add`, as in `behavior`): Add to one of the run's named counters; HUD documents read them (`$flow.counters.<name>`). A name is a letter or _, then up to 31 letters, digits or _ (what a save keeps): any other name is refused (false, one Problems line) and no counter changes.
+- [Player health](graph-behavior-4.md#node-behavior--api-game-health) (`api.game.health`, as in `behavior`): A player character's health (a controller's object: `entityId`, absent: the first player controller), or null when it has none. An empty entity means this object.
 - [Set visible](graph-behavior-4.md#node-behavior--api-game-set-visible) (`api.game.setVisible`, as in `behavior`): Show or hide an entity (and its children) until the next run; it still collides and triggers. An empty entity means this object.
 
 <a id="graph-behavior-function--health"></a>
@@ -169,31 +187,31 @@ The Script function node catalogue: port types, then each category's nodes with 
 <a id="graph-behavior-function--save"></a>
 ## Save
 
-- [Saved value](graph-behavior-4.md#node-behavior--api-save-get) (`api.save.get`, as in `behavior`): The value kept under `key` (undefined when there is none).
-- [Save value](graph-behavior-4.md#node-behavior--api-save-set) (`api.save.set`, as in `behavior`): Keep a value under `key`; `false` when it does not fit (a bad key, 64 keys, 4 KB).
-- [Remove saved value](graph-behavior-4.md#node-behavior--api-save-remove) (`api.save.remove`, as in `behavior`): Forget the value under `key`.
-- [Saved keys](graph-behavior-4.md#node-behavior--api-save-keys) (`api.save.keys`, as in `behavior`): The keys of the kept values.
+- [Saved value](graph-behavior-5.md#node-behavior--api-save-get) (`api.save.get`, as in `behavior`): The value kept under `key` (undefined when there is none).
+- [Save value](graph-behavior-5.md#node-behavior--api-save-set) (`api.save.set`, as in `behavior`): Keep a value under `key`; `false` when it does not fit (a bad key, 64 keys, 4 KB).
+- [Remove saved value](graph-behavior-5.md#node-behavior--api-save-remove) (`api.save.remove`, as in `behavior`): Forget the value under `key`.
+- [Saved keys](graph-behavior-5.md#node-behavior--api-save-keys) (`api.save.keys`, as in `behavior`): The keys of the kept values.
 
 <a id="graph-behavior-function--splines"></a>
 ## Splines
 
-- [Spline length](graph-behavior-4.md#node-behavior--api-splines-length) (`api.splines.length`, as in `behavior`): Metres along an object's spline (null when the object carries none or is not loaded). An empty entity means this object.
-- [Spline point at](graph-behavior-4.md#node-behavior--api-splines-at) (`api.splines.at`, as in `behavior`): The place and cross-section `distance` metres along an object's spline (clamped to its ends; a closed one wraps), or null without one. An empty entity means this object.
-- [Nearest on spline](graph-behavior-4.md#node-behavior--api-splines-nearest) (`api.splines.nearest`, as in `behavior`): The nearest place on an object's spline to a world position (`level`: measured across the ground, x and z only), or null without one. An empty entity means this object.
+- [Spline length](graph-behavior-5.md#node-behavior--api-splines-length) (`api.splines.length`, as in `behavior`): Metres along an object's spline (null when the object carries none or is not loaded). An empty entity means this object.
+- [Spline point at](graph-behavior-5.md#node-behavior--api-splines-at) (`api.splines.at`, as in `behavior`): The place and cross-section `distance` metres along an object's spline (clamped to its ends; a closed one wraps), or null without one. An empty entity means this object.
+- [Nearest on spline](graph-behavior-5.md#node-behavior--api-splines-nearest) (`api.splines.nearest`, as in `behavior`): The nearest place on an object's spline to a world position (`level`: measured across the ground, x and z only), or null without one. An empty entity means this object.
 
 <a id="graph-behavior-function--voxels"></a>
 ## Voxels
 
-- [Worlds](graph-behavior-4.md#node-behavior--api-voxels-worlds) (`api.voxels.worlds`, as in `behavior`): The loaded worlds' names, in load order.
-- [Voxels changes](graph-behavior-4.md#node-behavior--api-voxels-changes) (`api.voxels.changes`, as in `behavior`): The changes swapped in since the previous step, every world's, in swap order.
-- [Voxels waits](graph-behavior-4.md#node-behavior--api-voxels-waits) (`api.voxels.waits`, as in `behavior`): The `whenResident` waits answered at this step's start.
-- [Voxels saves](graph-behavior-4.md#node-behavior--api-voxels-saves) (`api.voxels.saves`, as in `behavior`): The saves (`save()`) answered at this step's start.
-- [Voxels paths](graph-behavior-4.md#node-behavior--api-voxels-paths) (`api.voxels.paths`, as in `behavior`): The paths (`findPath`) answered at this step's start, in the order asked.
-- [Voxels reaches](graph-behavior-4.md#node-behavior--api-voxels-reaches) (`api.voxels.reaches`, as in `behavior`): The reaches (`reach`) answered at this step's start, in the order asked.
-- [Voxels mismatches](graph-behavior-4.md#node-behavior--api-voxels-mismatches) (`api.voxels.mismatches`, as in `behavior`): The restored chunks found made on other world files than now, since the previous step, and whether the save was kept there.
-- [Voxel at](graph-behavior-4.md#node-behavior--api-voxels-get) (`api.voxels.get`, as in `behavior`): The voxel at a world position, or null where the world is not loaded there (never air for that). Inside a structure: its voxel where its cell is not air, else the world's own.
-- [Light coverage at](graph-behavior-4.md#node-behavior--api-voxels-coverage-at) (`api.voxels.coverageAt`, as in `behavior`): How much of the light a cell at a world position blocks, 0 (open) to 1 (solid): the world's own voxels joined with the props marked `affectsLighting` standing in it (never part of the voxels, never saved). In a structure's cell that is not air, the structure's own coverage. Null where the world is not loaded there, or the cell's piece is not built yet.
-- [Save voxel changes](graph-behavior-4.md#node-behavior--api-voxels-save) (`api.voxels.save`, as in `behavior`): Make a save of the game's changes to the world (its structures' too): returns the save's id, answered in `ctx.voxels.saves` at a later step with the save's bytes (and the same as text for a save document).
+- [Worlds](graph-behavior-5.md#node-behavior--api-voxels-worlds) (`api.voxels.worlds`, as in `behavior`): The loaded worlds' names, in load order.
+- [Voxels changes](graph-behavior-5.md#node-behavior--api-voxels-changes) (`api.voxels.changes`, as in `behavior`): The changes swapped in since the previous step, every world's, in swap order.
+- [Voxels waits](graph-behavior-5.md#node-behavior--api-voxels-waits) (`api.voxels.waits`, as in `behavior`): The `whenResident` waits answered at this step's start.
+- [Voxels saves](graph-behavior-5.md#node-behavior--api-voxels-saves) (`api.voxels.saves`, as in `behavior`): The saves (`save()`) answered at this step's start.
+- [Voxels paths](graph-behavior-5.md#node-behavior--api-voxels-paths) (`api.voxels.paths`, as in `behavior`): The paths (`findPath`) answered at this step's start, in the order asked.
+- [Voxels reaches](graph-behavior-5.md#node-behavior--api-voxels-reaches) (`api.voxels.reaches`, as in `behavior`): The reaches (`reach`) answered at this step's start, in the order asked.
+- [Voxels mismatches](graph-behavior-5.md#node-behavior--api-voxels-mismatches) (`api.voxels.mismatches`, as in `behavior`): The restored chunks found made on other world files than now, since the previous step, and whether the save was kept there.
+- [Voxel at](graph-behavior-5.md#node-behavior--api-voxels-get) (`api.voxels.get`, as in `behavior`): The voxel at a world position, or null where the world is not loaded there (never air for that). Inside a structure: its voxel where its cell is not air, else the world's own.
+- [Light coverage at](graph-behavior-5.md#node-behavior--api-voxels-coverage-at) (`api.voxels.coverageAt`, as in `behavior`): How much of the light a cell at a world position blocks, 0 (open) to 1 (solid): the world's own voxels joined with the props marked `affectsLighting` standing in it (never part of the voxels, never saved). In a structure's cell that is not air, the structure's own coverage. Null where the world is not loaded there, or the cell's piece is not built yet.
+- [Save voxel changes](graph-behavior-5.md#node-behavior--api-voxels-save) (`api.voxels.save`, as in `behavior`): Make a save of the game's changes to the world (its structures' too): returns the save's id, answered in `ctx.voxels.saves` at a later step with the save's bytes (and the same as text for a save document).
 
 <a id="graph-behavior-function--camera"></a>
 ## Camera
@@ -235,31 +253,3 @@ The Script function node catalogue: port types, then each category's nodes with 
 - [Wear part](graph-behavior-5.md#node-behavior--api-parts-set) (`api.parts.set`, as in `behavior`): Wear a part in a slot of an object (its model is the rig; the part's "Part for" names that model). True when accepted (`get` reads it back at once); false and a warning in the play log when refused: an unknown object, an object without a model, a slot name that is not an identifier (or past the slots an object may have), or an asset that is not a part of this rig. An empty entity means this object.
 - [Take off part](graph-behavior-5.md#node-behavior--api-parts-clear) (`api.parts.clear`, as in `behavior`): Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an object without a model or a bad slot name. An empty entity means this object.
 - [Part worn](graph-behavior-5.md#node-behavior--api-parts-get) (`api.parts.get`, as in `behavior`): The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object unknown. An empty entity means this object.
-
-<a id="graph-behavior-function--saves"></a>
-## Saves
-
-- [Save version](graph-behavior-5.md#node-behavior--api-saves-version) (`api.saves.version`, as in `behavior`): The save document's schema version (0: the project declares no save schema).
-- [Save slot count](graph-behavior-5.md#node-behavior--api-saves-slot-count) (`api.saves.slotCount`, as in `behavior`): How many slots the game offers.
-- [Write save document](graph-behavior-5.md#node-behavior--api-saves-write) (`api.saves.write`, as in `behavior`): Replace the project's save document (any JSON value); false when it is not JSON or larger than 1 MiB.
-- [Save document](graph-behavior-5.md#node-behavior--api-saves-read) (`api.saves.read`, as in `behavior`): The project's save document (a copy; null before one is written or loaded).
-- [Save to slot](graph-behavior-5.md#node-behavior--api-saves-save) (`api.saves.save`, as in `behavior`): Save to a slot at the end of this step (the document and the engine sections of the schema); the outcome arrives in `results()`. `meta.meta`: the game's own fields for the slot card (names → texts; the record at most 4 KiB as JSON). False for a slot the game does not have or a meta that does not fit.
-- [Load slot](graph-behavior-5.md#node-behavior--api-saves-load) (`api.saves.load`, as in `behavior`): Load a slot: when storage answers, the document is migrated and restored at the end of that step (the outcome in `results()`).
-- [Delete slot](graph-behavior-5.md#node-behavior--api-saves-delete) (`api.saves.delete`, as in `behavior`): Delete a slot (the outcome in `results()`).
-- [Save slots](graph-behavior-5.md#node-behavior--api-saves-slots) (`api.saves.slots`, as in `behavior`): The used slots with what they show (title, chapter, location, play time, when, picture, the game's own `meta` fields).
-- [Save slots ready](graph-behavior-5.md#node-behavior--api-saves-ready) (`api.saves.ready`, as in `behavior`): Whether the slot list has arrived from storage (it is empty before).
-- [Save results](graph-behavior-5.md#node-behavior--api-saves-results) (`api.saves.results`, as in `behavior`): The outcomes that arrived this step (saves, loads and deletes).
-- [Save storage](graph-behavior-5.md#node-behavior--api-saves-storage) (`api.saves.storage`, as in `behavior`): The player's storage: whether the browser keeps the game's saves under disk pressure (`persisted`, asked for at the first save) and the site's `usage` and `quota` in bytes; null where the browser does not say.
-- [Play time](graph-behavior-5.md#node-behavior--api-saves-play-seconds) (`api.saves.playSeconds`, as in `behavior`): Play time in seconds (restored with a loaded save).
-- [Setting](graph-behavior-5.md#node-behavior--api-saves-setting) (`api.saves.setting`, as in `behavior`): A value of the project settings document (its default until the player changes it).
-- [Settings document](graph-behavior-5.md#node-behavior--api-saves-settings) (`api.saves.settings`, as in `behavior`): The whole project settings document (a copy).
-- [Set setting](graph-behavior-5.md#node-behavior--api-saves-set-setting) (`api.saves.setSetting`, as in `behavior`): Change a value of the project settings document (kept in the player's browser; an engine setting it drives — volume, quality — applies at once). False when the key is unknown or the value does not fit.
-
-<a id="graph-behavior-function--assets"></a>
-## Assets
-
-- [Load assets](graph-behavior-5.md#node-behavior--api-assets-load) (`api.assets.load`, as in `behavior`): Start loading the asset or resource with this id or address, or every one with this label. Returns the handle (0 when the key is not an id, an address or a label). The state is 'loading' until the assets are ready, a later step.
-- [Release assets](graph-behavior-5.md#node-behavior--api-assets-release) (`api.assets.release`, as in `behavior`): Let go of what a handle loaded (a handle still loading is let go once it arrives). False for an unknown or released handle.
-- [Assets state](graph-behavior-5.md#node-behavior--api-assets-state) (`api.assets.state`, as in `behavior`): A handle's state: 'loading', 'ready', 'failed', or null for an unknown or released handle.
-- [Assets ready](graph-behavior-5.md#node-behavior--api-assets-ready) (`api.assets.ready`, as in `behavior`): True once a handle's assets are loaded.
-- [Assets error](graph-behavior-5.md#node-behavior--api-assets-error) (`api.assets.error`, as in `behavior`): Why a failed handle failed ('' otherwise).

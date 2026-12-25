@@ -1,31 +1,19 @@
 /**
- * A Static draw reading the surface cache while the cache's lookup outgrows its first buffer: three's own observer
- * (with the engine's refresh rules installed through `NodeMaterial.setupObserver`) asks no refresh of an unchanged
- * draw, and three rebinds a storage node whose buffer was swapped only on a full refresh. The draw is refreshed fully
- * once when the table it binds was replaced by a larger one, and not again while the table keeps its buffer; a draw
- * not reading the cache keeps three's own answers.
+ * A Static draw reading the surface cache while the cache's lookup outgrows its first buffer, or saved light's pages
+ * the texture they are in: three's own observer (with the engine's refresh rules installed through
+ * `NodeMaterial.setupObserver`) asks no refresh of an unchanged draw, and three rebinds a storage or texture node whose
+ * buffer or texture was swapped only on a full refresh. The draw is refreshed fully once when what it binds was
+ * replaced by a larger one, and not again while that stays; a draw not reading the cache keeps three's own answers.
  */
 import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
+import { unchangedDraw } from './reading-draw-fixture';
+import { SavedPages } from './saved-pages';
 import { SURFACE_READ_TEXTURES, SURFACE_READ_VARIANT, SurfaceCacheTextures } from './surface-cache-read';
+import { cpuRenderer } from './region-renderer-fixture';
 
 const { FULL } = THREE.RenderObjectRefreshType;
-
-/** One unchanged Static draw of `material` as three's renderer hands it to the observer its build made, and a frame counter. */
-function drawOf(material: THREE.Material): () => number {
-  const geometry = new THREE.BoxGeometry();
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.matrixAutoUpdate = false;
-  mesh.updateMatrixWorld();
-  const observer = (material as unknown as { setupObserver(b: object): { needsRefresh(ro: object, f: object): number } }).setupObserver({ material, object: mesh, context: {} });
-  const attributes = { disposeVersion: 0, has: () => true };
-  const canvas = {};
-  const renderer = { getMRT: () => null, getRenderTarget: () => null, getOutputRenderTarget: () => null, getCanvasTarget: () => canvas };
-  const renderObject = { object: mesh, material, geometry, lightsNode: new THREE.LightsNode(), bundle: null, scene: new THREE.Scene(), context: { width: 64, height: 64 }, renderer, _geometries: { attributes }, getVertexBuffers: () => [], getIndex: () => null };
-  let renderId = 0;
-  return () => observer.needsRefresh(renderObject, { renderer, renderId: ++renderId });
-}
 
 /** Lookup words (the header says no layers, terrains, architecture or models). */
 const words = (): Uint32Array => new Uint32Array(1024);
@@ -39,8 +27,8 @@ describe('a reading draw when the surface lookup outgrows its buffer', () => {
     const reading = new THREE.MeshStandardNodeMaterial();
     Object.assign(reading, { [SURFACE_READ_VARIANT]: 1, [SURFACE_READ_TEXTURES]: tex });
     const plain = new THREE.MeshStandardNodeMaterial();
-    const refresh = drawOf(reading);
-    const plainRefresh = drawOf(plain);
+    const refresh = unchangedDraw(reading);
+    const plainRefresh = unchangedDraw(plain);
     // The first frame refreshes fully (three's own answer), then an unchanged Static draw gets none.
     expect(refresh()).toBe(FULL);
     expect(plainRefresh()).toBe(FULL);
@@ -64,6 +52,47 @@ describe('a reading draw when the surface lookup outgrows its buffer', () => {
     expect([refresh(), refresh()].includes(FULL)).toBe(false);
     // A draw that does not read the cache is left to three.
     expect([plainRefresh(), plainRefresh()].includes(FULL)).toBe(false);
+    tex.dispose();
+  });
+
+  it('is refreshed fully once when saved light\'s pages went into a larger texture, which the lookup\'s node has then', () => {
+    const pages = new SavedPages();
+    const tex = new SurfaceCacheTextures(1, 0, pages.texture);
+    const reading = new THREE.MeshStandardNodeMaterial();
+    Object.assign(reading, { [SURFACE_READ_VARIANT]: 1, [SURFACE_READ_TEXTURES]: tex });
+    const refresh = unchangedDraw(reading);
+    const bound = (): unknown => (tex.atlasNode as unknown as { value: unknown }).value;
+    expect(refresh()).toBe(FULL);
+    tex.setSavedPages(pages.texture);
+    expect([refresh(), refresh()].includes(FULL)).toBe(false);
+    const first = pages.texture;
+    expect(bound()).toBe(first);
+    pages.take(cpuRenderer(false, 8), 3);
+    tex.setSavedPages(pages.texture);
+    expect(pages.texture).not.toBe(first);
+    expect(bound()).toBe(pages.texture);
+    expect(refresh()).toBe(FULL);
+    expect([refresh(), refresh()].includes(FULL)).toBe(false);
+    // The pages are not the lookup's to let go.
+    let gone = 0;
+    pages.texture.addEventListener('dispose', () => (gone += 1));
+    tex.dispose();
+    expect(gone).toBe(0);
+    pages.dispose();
+  });
+
+  it('says that it was drawn with, once for all draws since it was asked last', () => {
+    const tex = new SurfaceCacheTextures(4, 0);
+    const reading = new THREE.MeshStandardNodeMaterial();
+    Object.assign(reading, { [SURFACE_READ_VARIANT]: 1, [SURFACE_READ_TEXTURES]: tex });
+    const draw = unchangedDraw(reading);
+    expect(tex.takeDrawn()).toBe(false);
+    draw();
+    draw();
+    expect([tex.takeDrawn(), tex.takeDrawn()]).toEqual([true, false]);
+    // Also where nothing of the draw is refreshed.
+    draw();
+    expect(tex.takeDrawn()).toBe(true);
     tex.dispose();
   });
 });

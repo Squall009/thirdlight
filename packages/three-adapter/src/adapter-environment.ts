@@ -14,9 +14,11 @@ import type { UnderwaterStage } from './fluid-underwater';
 import type { FogMarchStage } from './fog-march';
 import { createEnvironmentRenderer, environmentTextureIds, type EnvironmentLike, type EnvironmentRenderer, type FogVolumeLike } from './environment';
 import { EnvironmentLook } from './environment-look';
+import type { TurnsLike } from './light-abilities';
 import type { LightmapSet } from './lightmaps';
 import type { SceneLights } from './lights-shadows';
 import type { MaterialLibrary } from './material-library';
+import type { NextPictureLike } from './environment-post';
 import type { ScenePasses } from './occlusion-passes';
 import type { AnyRenderer } from './renderer-factory';
 import { textureHolds, type TextureHolds } from './texture-holds';
@@ -37,6 +39,12 @@ export interface EnvironmentFrameHost {
   underwater?(expected?: boolean): UnderwaterStage | null;
   /** Fog's march (null: no view's density window holds gas; `expected`: nor may come to). */
   fogMarch?(expected?: boolean): FogMarchStage | null;
+  /** The scene's turns: a fog of another kind changes every program that takes fog. */
+  readonly turns: TurnsLike;
+  /** What makes another stack's picture ready beside the frames (none: the frame that first draws through it does). */
+  next?(): NextPictureLike | undefined;
+  /** The loaded scenes (one of them may be the next to give the look). */
+  scenes(): Iterable<string>;
 }
 
 export class AdapterEnvironment {
@@ -45,8 +53,6 @@ export class AdapterEnvironment {
   renderer: EnvironmentRenderer | null = null;
   /** The environment's textures (held while it exists). */
   private holds: TextureHolds | null = null;
-  /** The size last handed to the environment renderer (it rebuilds its post stack on a change). */
-  private size: [number, number] | null = null;
   /** The scenes' looks (absent: the environment's value is the whole look). */
   private readonly sceneLooks: NonNullable<SceneAdapterOptions['environment']>['scenes'] | null;
 
@@ -82,24 +88,18 @@ export class AdapterEnvironment {
     this.look.apply();
   }
 
-  /** The renderer was replaced (or the drawing-buffer size changes): what held the old one goes. */
+  /** The renderer was replaced: what held the old one goes. */
   drop(): void {
     this.renderer?.dispose();
     this.renderer = null;
-    this.size = null;
-  }
-
-  /** The post stack follows a new drawing-buffer size. */
-  resized(): void {
-    this.size = null;
   }
 
   /**
    * Before the draw: the environment renderer made when something needs it (a quality level also applies
    * without a project environment: a level without MSAA draws through a plain pass), then the frame's key
-   * light, fog volumes and size set on it.
+   * light and fog volumes set on it.
    */
-  beforeFrame(renderer: AnyRenderer, w: number, h: number, host: EnvironmentFrameHost): void {
+  beforeFrame(renderer: AnyRenderer, host: EnvironmentFrameHost): void {
     const look = this.look;
     // With the scenes' looks given, only once there is something to draw (a look, presets, a blend):
     // a game whose scenes set no look renders as one without an environment.
@@ -110,8 +110,9 @@ export class AdapterEnvironment {
       // from their images and never changes them), so a texture used by both is decoded once.
       const envTextures = textureHolds(this.resources, this.opts.environment?.loadTexture ?? (async () => null));
       const onChange = this.opts.onChange;
+      const next = host.next?.();
       // A sky image that arrives later is drawn by the next frame (a host drawing on demand is told).
-      this.renderer = createEnvironmentRenderer(renderer, this.scene, { loadTexture: (id) => envTextures.get(id, 'environment'), scenePasses: () => host.scenePasses(), underwater: (expected) => host.underwater?.(expected) ?? null, fogMarch: (expected) => host.fogMarch?.(expected) ?? null, ...(onChange !== undefined ? { onChange } : {}) });
+      this.renderer = createEnvironmentRenderer(renderer, this.scene, { loadTexture: (id) => envTextures.get(id, 'environment'), pictures: this.opts.sprites !== undefined, scenePasses: () => host.scenePasses(), underwater: (expected) => host.underwater?.(expected) ?? null, fogMarch: (expected) => host.fogMarch?.(expected) ?? null, ahead: { turns: host.turns, ...(next !== undefined ? { next } : {}), toCome: () => look.toCome(host.scenes()) }, ...(onChange !== undefined ? { onChange } : {}) });
       this.holds = envTextures;
       this.renderer.set(this.effective());
       host.created(this.renderer);
@@ -126,10 +127,6 @@ export class AdapterEnvironment {
     const keyDir = host.keyDirection();
     env.setKeyLightDirection(keyDir !== undefined ? [keyDir[0], keyDir[1], keyDir[2]] : null);
     env.setFogVolumes(host.fogVolumes());
-    if (this.size === null || this.size[0] !== w || this.size[1] !== h) {
-      this.size = [w, h];
-      env.resize(w, h);
-    }
   }
 
   /** A new project environment (an editing host's): other textures need a new environment renderer. */

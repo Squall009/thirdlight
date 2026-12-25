@@ -11,11 +11,11 @@
  *   pass order: scene (its lit materials taking the last frame's ambient
  *   occlusion into their indirect light, `post-ao.ts`) → the voxel gas's march
  *   (`fog-march.ts`) → fog volumes → depth of
- *   field → bloom → output (tone mapping + sRGB) → grading / LUT / vignette →
+ *   field (`post-dof.ts`) → bloom → output (tone mapping + sRGB) → grading / LUT / vignette →
  *   SMAA / FXAA → upscale (render scale below 1, `post-upscale.ts`), or the
  *   temporal upscale in place of both (`post-taau.ts`). The fog
  *   volume and grading passes mirror the archived (WebGL) GLSL line by line;
- *   AO, DOF, bloom, SMAA, FXAA and FSR 1 are three's TSL display nodes.
+ *   AO, bloom, SMAA, FXAA and FSR 1 are three's TSL display nodes.
  *
  * Pure three.js (`three/webgpu`, `three/tsl`, examples); nothing here needs a
  * GPU until a renderer builds the nodes.
@@ -60,20 +60,24 @@ import {
   renderGroup,
 } from 'three/tsl';
 import { MeshBasicNodeMaterial, RenderPipeline, type WebGPURenderer } from 'three/webgpu';
-import { dof } from 'three/examples/jsm/tsl/display/DepthOfFieldNode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { smaa } from 'three/examples/jsm/tsl/display/SMAANode.js';
 import { fxaa } from 'three/examples/jsm/tsl/display/FXAANode.js';
 import type { MeterSource } from './exposure-meter';
 import { PhysicalSky } from './physical-sky';
-import { buildAmbientOcclusion, type AmbientOcclusionStage, type AoKind, type ScreenSpaceOcclusion } from './post-ao';
+import { buildAmbientOcclusion, type AmbientOcclusionStage, type AoKind, type OcclusionNumbers, type ScreenSpaceOcclusion } from './post-ao';
 import { buildContactShadows, type ContactShadowsLight, type ContactShadowsStage } from './post-contact-shadows';
+import { buildDof, type DofStage } from './post-dof';
 import { REFLECTION_LAYER, REFLECTION_LEVELS, type ReflectionsLight } from './post-reflections';
 import { buildReflections, type ReflectionsStage } from './post-reflections-pass';
+import { collectingDraws } from './node-builds';
 import type { ScenePasses } from './occlusion-passes';
+import { drawInPart, drawsInPart, type PicturePart, pictureOf, PictureRooms, type ScenePicture, type TargetRoom } from './picture-part';
+import { keepSprites } from './sprite-mark';
 import { atScale, buildUpscale, scaledTexture, type ScaledTexture, type UpscaleFilter, type UpscaleStage } from './post-upscale';
 import { installMotionVectors, MOTION_TARGET } from './motion-vectors';
-import { sceneOutputs } from './scene-outputs';
+import { sceneOutputs, type SceneOutputsLayout } from './scene-outputs';
+import { inRehearsal, OwnPrograms } from './stack-rehearsal';
 import { buildTaau, type TaauStage } from './post-taau';
 import type { FogMarchStage } from './fog-march';
 import type { UnderwaterStage } from './fluid-underwater';
@@ -181,9 +185,12 @@ export function gradientSkyUniforms(m: THREE.Material): { top: { value: THREE.Co
  */
 export function imageSkyMaterial(source: { color: THREE.Color } | { equirect: THREE.Texture } | { cube: THREE.CubeTexture }): THREE.Material {
   const m = new MeshBasicNodeMaterial();
-  if ('equirect' in source) m.colorNode = texture(source.equirect, equirectUV(normalize(positionLocal)));
-  else if ('cube' in source) m.colorNode = cubeTexture(source.cube, normalize(positionLocal));
-  else m.color.copy(source.color);
+  if ('color' in source) m.color.copy(source.color);
+  else {
+    const image = 'equirect' in source ? texture(source.equirect, equirectUV(normalize(positionLocal))) : cubeTexture(source.cube, normalize(positionLocal));
+    m.colorNode = image;
+    m.userData['skyImage'] = image;
+  }
   m.vertexNode = Fn(() => {
     const p: N = modelViewProjection;
     p.z.assign(p.w);
@@ -197,10 +204,15 @@ export function imageSkyMaterial(source: { color: THREE.Color } | { equirect: TH
   return m;
 }
 
+/** An image sky's dome shows `image`, one of the kind it was made for (a texture of the same program). */
+export function setSkyImage(m: THREE.Material, image: THREE.Texture): void {
+  (m.userData['skyImage'] as { value: THREE.Texture }).value = image;
+}
+
 /** What the post stack does (already reduced by the quality level). */
 export interface PostPlan {
   /** Ambient occlusion on the lit materials' indirect light (`post-ao.ts`). */
-  ao: { kind: AoKind; radius: number; intensity: number } | null;
+  ao: ({ readonly kind: AoKind } & OcclusionNumbers) | null;
   /** Screen-space contact shadows on the key light's light (`post-contact-shadows.ts`; absent: none). */
   contactShadows?: boolean;
   /** Reflections on glossy surfaces at a quality, with traced rays where the screen misses or not (`post-reflections.ts`; absent or null: none). */
@@ -234,6 +246,10 @@ export interface PostPlan {
    * measurement's reading of what the target costs; a still camera's picture is the same). Absent: drawn.
    */
   motionTarget?: boolean;
+  /** The game draws sprites: what the temporal upscale does beside them (`TaauInputs.pictures`), what `sharp` leaves alone, what throws no contact shadow. */
+  pictures?: boolean;
+  /** Sharp pixels: SMAA smooths the 3D world and leaves the sprites as they were drawn (absent: everything). */
+  sharp?: boolean;
   /**
    * The scene's background (a colour or an sRGB sky image) is shown as a
    * display colour, not tone mapped — what the WebGL renderer does when it
@@ -245,13 +261,23 @@ export interface PostPlan {
   displayBackground: 'color' | 'image' | null;
   /** MSAA samples of the scene pass (0: none). */
   samples: number;
-  /** Drawn at a share of the screen's resolution and upscaled (null: at the screen's; `scale` is the first frame's, `setScale` moves it). */
-  upscale: { filter: UpscaleFilter; scale: number } | null;
+  /**
+   * Drawn at a share of the screen's resolution and upscaled (null: at the screen's; `scale` is the first frame's,
+   * `setScale` moves it). `most`: the largest scale it steps to (absent: `scale`); its textures are made for that one,
+   * and a step makes none again (picture-part.ts).
+   */
+  upscale: { filter: UpscaleFilter; scale: number; most?: number } | null;
   /** The scene pass's render drawn in two passes with a depth pyramid between them (occlusion-passes.ts; absent or null: one). */
   scenePasses?: ScenePasses | null;
   /** The pyramid shown instead of the picture (`?occlusion=pyramid`; absent or null: the picture). */
   pyramidView?: ReturnType<ScenePasses['view']>;
 }
+
+/**
+ * The numbers of a look's effects, put into a built stack each frame. Null: the look has not the effect, and one the
+ * stack holds rests: its passes are not drawn and the picture is as without it.
+ */
+export type PostNumbers = Pick<PostPlan, 'grading' | 'bloom' | 'dof'> & { readonly ao: OcclusionNumbers | null };
 
 /** A fog volume in world space (min/max corners). */
 export interface FogVolumeBox {
@@ -264,27 +290,30 @@ export interface FogVolumeBox {
 }
 
 export interface PostPipeline {
-  /** The pass names, in order (diagnostics). */
+  /** The names of the passes it draws, in order (diagnostics; an effect at rest draws none). */
   readonly passes: readonly string[];
   /** Before a frame: the camera's matrices, the fog volumes and the key light's direction (away from the sun; the underwater view's sun). */
   update(camera: THREE.Camera, volumes: readonly FogVolumeBox[], keyLight?: readonly [number, number, number] | null): void;
   /** The LUT strip arrived (its height is the LUT size). */
   setLut(lut: THREE.Texture | null): void;
-  /** The canvas size in CSS pixels (the depth of field's blur is in pixels). */
-  setSize(width: number, height: number, pixelRatio: number): void;
-  /** The render scale (a pipeline built with `upscale`; else ignored): every scaled target follows at the next frame. */
-  setScale(scale: number): void;
+  /** The render scale, and the largest one it may step to (a pipeline built with `upscale`; else ignored): every scaled target follows at the next frame. */
+  setScale(scale: number, most?: number): void;
   /** The scene pass's size in pixels as last drawn (null before the first frame). */
   internalSize(): [number, number] | null;
   /** Whether the temporal upscale held a still picture on the last frame (null: none in this stack). */
   temporalHolding(): boolean | null;
-  /** Whether the temporal upscale may hold a still view's picture (not while something in view moves by itself). */
+  /** Whether the temporal upscale may hold a still view's picture (not while something in view moves by itself, or the look changes). */
   setTemporalHold(allowed: boolean): void;
   /** What the auto-exposure meters: the scene pass's colour as last drawn (linear, before bloom, exposure and tone mapping) and the background laid under it. */
   meterSource(): MeterSource;
-  /** New grading / vignette / bloom numbers for the built passes (uniforms: no rebuild, no new program). */
-  setParams(params: Pick<PostPlan, 'grading' | 'bloom'>): void;
+  /** The effects' numbers for the built passes (uniforms: no rebuild, no new program). */
+  setParams(params: PostNumbers): void;
   render(): void;
+  /**
+   * Make what the stack's own passes draw with, about `ms` of it, before the stack draws (`stack-rehearsal.ts`): whether
+   * all of it is there (asked again each frame until it is).
+   */
+  rehearse(ms: number): boolean;
   /**
    * The frame without the stack, for a measurement of what the stack costs (the `post` hide of gpu-headroom.ts):
    * the scene pass drawn into the target `render` draws it into (its size, samples, outputs and two-pass split, so
@@ -324,24 +353,106 @@ function noMotion(disposables: { dispose(): void }[]): N {
   return texture(t);
 }
 
+/** The grading of a picture, its LUT and its vignette (the archived (WebGL) TlGradingShader, line by line). */
+interface GradingStage {
+  readonly node: N;
+  /** 0: the picture as it comes. */
+  readonly drawn: N;
+  /** Null: nothing is graded. */
+  setNumbers(g: PostPlan['grading']): void;
+  /** The LUT strip (its height is the LUT size); null: none. */
+  setLut(lut: THREE.Texture | null): void;
+  dispose(): void;
+}
+
+function buildGrading(input: N, numbers: NonNullable<PostPlan['grading']>): GradingStage {
+  const lutNode: N = texture(blankLut());
+  const lutSize = uniform(0);
+  const drawn = uniform(1);
+  const u = {
+    brightness: uniform(0),
+    contrast: uniform(0),
+    saturation: uniform(0),
+    lift: uniform(0),
+    gamma: uniform(1),
+    gain: uniform(1),
+    vignette: uniform(0),
+    vignetteOffset: uniform(1),
+  };
+  const tint = uniform(new THREE.Color());
+  const setNumbers = (g: PostPlan['grading']): void => {
+    drawn.value = g !== null ? 1 : 0;
+    if (g === null) return;
+    for (const k of Object.keys(u) as (keyof typeof u)[]) u[k].value = g[k];
+    tint.value.set(g.tint);
+  };
+  setNumbers(numbers);
+  const lutLookup = Fn(([cIn]: [N]) => {
+    // A horizontal strip: lutSize tiles of lutSize × lutSize (blue picks the tile).
+    const n = lutSize;
+    const b = clamp(cIn.b, 0, 1).mul(n.sub(1)).toVar();
+    const b0 = b.floor();
+    const b1 = min(b0.add(1), n.sub(1));
+    const inTile = clamp(cIn.rg, 0, 1).mul(n.sub(1)).add(0.5).div(vec2(n.mul(n), n)).toVar();
+    const c0 = lutNode.sample(inTile.add(vec2(b0.div(n), 0))).rgb;
+    const c1 = lutNode.sample(inTile.add(vec2(b1.div(n), 0))).rgb;
+    return mix(c0, c1, b.sub(b0));
+  });
+  const node = Fn(() => {
+    const texel = input.toVar();
+    If(drawn.greaterThan(0), () => {
+      const c = texel.rgb.add(u.brightness).toVar();
+      c.assign(c.sub(0.5).mul(u.contrast.add(1)).add(0.5));
+      const l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c.assign(mix(vec3(l), c, u.saturation.add(1)));
+      // Lift raises the blacks (whites stay), gain scales, gamma bends the mid-tones.
+      c.assign(c.add(u.lift.mul(vec3(1).sub(c))).mul(u.gain));
+      c.assign(pow(max(c, vec3(0)), vec3(float(1).div(u.gamma))));
+      c.mulAssign(tint);
+      If(lutSize.greaterThan(1), () => {
+        c.assign(lutLookup(c));
+      });
+      const d = uv().sub(0.5).mul(u.vignetteOffset);
+      c.mulAssign(mix(float(1), float(1).sub(dot(d, d).mul(2)), u.vignette));
+      texel.assign(vec4(clamp(c, 0, 1), texel.a));
+    });
+    return texel;
+  })();
+  return {
+    node,
+    drawn,
+    setNumbers,
+    setLut(lut) {
+      const old = lutNode.value as THREE.Texture;
+      lutNode.value = lut ?? blankLut();
+      old.dispose();
+      lutSize.value = lut === null ? 0 : ((lut.image as { height?: number } | null)?.height ?? 0);
+    },
+    dispose: () => (lutNode.value as THREE.Texture).dispose(),
+  };
+}
+
 /** The screen-history stages a stack draws after its scene pass (ambient occlusion, contact shadows, reflections), driven as one. */
 interface ScreenStages {
   /** Their nodes, built into the pipeline's output so it draws them. */
   readonly nodes: readonly N[];
   setScale(sceneScale: number): void;
+  /** The ambient occlusion's numbers (nothing without one). */
+  setOcclusion(numbers: OcclusionNumbers): void;
   beforeFrame(camera: THREE.Camera): void;
   afterFrame(camera: THREE.Camera): void;
 }
 
 /** The stages for the lights given (null: that stage is not drawn). */
-function screenStages(renderer: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, scenePass: N, lights: ScreenStageLights, plan: PostPlan, passes: string[], disposables: { dispose(): void }[]): ScreenStages {
+function screenStages(renderer: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, scenePass: ScenePicture, lights: ScreenStageLights, plan: PostPlan, passes: string[], disposables: { dispose(): void }[], rooms: PictureRooms | null): ScreenStages {
   const { aoLight, contactLight, reflectionsLight } = lights;
   const stages: (AmbientOcclusionStage | ContactShadowsStage | ReflectionsStage)[] = [];
   // The contact shadows first: the occlusion's history draws them when it carries them.
-  const contact = contactLight !== null ? buildContactShadows(renderer, scenePass, scene, contactLight) : null;
-  if (aoLight !== null && plan.ao !== null) {
-    stages.push(buildAmbientOcclusion(renderer, plan.ao.kind, scenePass, camera, aoLight, { radius: plan.ao.radius, intensity: plan.ao.intensity }, contact?.carried ?? null));
-    passes.push(plan.ao.kind);
+  const contact = contactLight !== null ? buildContactShadows(renderer, scenePass, scene, contactLight, rooms, plan.pictures === true) : null;
+  const occlusion = aoLight !== null && plan.ao !== null ? buildAmbientOcclusion(renderer, plan.ao.kind, scenePass, camera, aoLight, plan.ao, contact?.carried ?? null, rooms) : null;
+  if (occlusion !== null) {
+    stages.push(occlusion);
+    passes.push(plan.ao!.kind);
   }
   if (contact !== null) {
     stages.push(contact);
@@ -349,16 +460,24 @@ function screenStages(renderer: WebGPURenderer, scene: THREE.Scene, camera: THRE
   }
   if (reflectionsLight !== null && plan.reflections) {
     const aoDrawsRow = aoLight !== null && plan.ao !== null && aoLight.host === reflectionsLight;
-    stages.push(buildReflections(renderer, scenePass, scene, reflectionsLight, REFLECTION_LEVELS[plan.reflections.quality], plan.reflections.traced, aoLight === null, plan.aa === 'taau' && plan.motionTarget !== false ? scenePass.getTextureNode(MOTION_TARGET) : null, !aoDrawsRow));
+    stages.push(buildReflections(renderer, scenePass, scene, reflectionsLight, REFLECTION_LEVELS[plan.reflections.quality], plan.reflections.traced, aoLight === null, plan.aa === 'taau' && plan.motionTarget !== false ? scenePass.getTextureNode(MOTION_TARGET) : null, !aoDrawsRow, rooms));
     passes.push('reflections');
   }
   disposables.push(...stages);
   return {
     nodes: stages.flatMap((st) => (st.passes !== null ? [st.passes] : [])),
     setScale: (sceneScale) => stages.forEach((st) => st.setScale(sceneScale)),
+    setOcclusion: (numbers) => occlusion?.setNumbers(numbers),
     beforeFrame: (cam) => stages.forEach((st) => st.beforeFrame(cam)),
     afterFrame: (cam) => stages.forEach((st) => st.afterFrame(cam)),
   };
+}
+
+/** `pass` as a stack reads it: its picture in part of its textures (`rooms`), else three's own nodes. */
+function inRooms(pass: N, rooms: PictureRooms | null): { picture: ScenePicture; part: PicturePart | null } {
+  if (rooms === null) return { picture: pass, part: null };
+  const part = drawInPart(pass.renderTarget as THREE.RenderTarget, rooms.at());
+  return { picture: pictureOf(pass, part), part };
 }
 
 /** The scene's screen-history lights a plan feeds (null: none of that kind in the scene). */
@@ -368,6 +487,23 @@ export interface ScreenStageLights {
   reflectionsLight: ReflectionsLight | null;
 }
 const NO_SCREEN_LIGHTS: ScreenStageLights = { aoLight: null, contactLight: null, reflectionsLight: null };
+
+/** The stages of `plan` that read what the scene pass writes beside its colour, and what it writes for them. */
+function scenePassStages(renderer: WebGPURenderer, camera: THREE.Camera, plan: PostPlan, lights: { readonly ao: boolean; readonly reflections: boolean }): { wantsAo: boolean; wantsReflections: boolean; layout: SceneOutputsLayout } {
+  const perspective = camera instanceof THREE.PerspectiveCamera;
+  const wantsAo = plan.ao !== null && perspective && lights.ao;
+  // A logarithmic depth buffer's depths are not the projection's: no reflections there.
+  const wantsReflections = plan.reflections != null && perspective && lights.reflections && renderer.logarithmicDepthBuffer !== true;
+  // The outputs are the renderer's for their layout, held by the pipeline (scene-outputs.ts). Reflections read each
+  // pixel's roughness beside its normal (AO reads the normal's rgb only). The temporal upscale reads each pixel's motion.
+  return { wantsAo, wantsReflections, layout: { normal: wantsReflections ? (wantsAo ? 'reflections' : 'reflections-packed') : wantsAo ? 'view' : null, motion: plan.aa === 'taau' && plan.motionTarget !== false } };
+}
+
+/** What the scene's programs are built for in the scene pass of a stack drawn by `plan` with all its lights: two of the same key share them. */
+export function scenePassKey(renderer: WebGPURenderer, camera: THREE.Camera, plan: PostPlan): string {
+  const { layout } = scenePassStages(renderer, camera, plan, { ao: true, reflections: true });
+  return `${plan.samples}|${layout.normal}|${layout.motion}`;
+}
 
 /** `lights`: the scene's occlusion, contact-shadows and reflections lights, which a plan with `ao`, `contactShadows` or `reflections` feeds. */
 export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, plan: PostPlan, lights: ScreenStageLights = NO_SCREEN_LIGHTS): PostPipeline {
@@ -384,17 +520,29 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
   disposables.push(scenePass);
   const upscaling = plan.upscale !== null;
   let scale = plan.upscale?.scale ?? 1;
+  /** The sizes the scaled targets keep, their pictures drawn into part of them (null: made again at each step). */
+  const rooms = plan.upscale !== null && drawsInPart(renderer) ? new PictureRooms(renderer, plan.upscale.most ?? scale) : null;
   const scaled: ScaledTexture[] = [];
-  /** `color` drawn into its own target at the scale (the input of a node that samples a texture). */
-  const atRenderScale = (c: N): N => {
-    const t = scaledTexture(c, scale);
+  const scaledBy = (c: N, room: Readonly<TargetRoom> | null): ScaledTexture => {
+    const t = scaledTexture(c, scale, room);
     scaled.push(t);
-    return t.node;
+    return t;
   };
+  /** The picture's size in the frame about to be drawn. */
+  const drawnSize = (): Readonly<TargetRoom> => {
+    renderer.getDrawingBufferSize(screenSize);
+    drawn.width = Math.floor(screenSize.x * scale);
+    drawn.height = Math.floor(screenSize.y * scale);
+    return drawn;
+  };
+  const screenSize = new THREE.Vector2();
+  const drawn: TargetRoom = { width: 1, height: 1 };
+  /** `color` drawn into its own target at the scale (the input of a node that samples a texture and sizes itself by it). */
+  const atRenderScale = (c: N): N => scaledBy(c, null).node;
   /**
-   * `c` as a texture node a display node samples. Given anything else, three's display nodes (SMAA, FXAA, depth
-   * of field) draw it into a target of their own (`convertToTexture`) that their `dispose` never frees, so each
-   * rebuilt stack would keep the last one's: the pipeline makes that target here and frees it with itself.
+   * `c` as a texture node a display node samples. Given anything else, three's display nodes (SMAA, FXAA) draw it
+   * into a target of their own (`convertToTexture`) that their `dispose` never frees, so each rebuilt stack would
+   * keep the last one's: the pipeline makes that target here and frees it with itself.
    */
   const asTexture = (c: N): N => {
     if (c.isTextureNode === true || c.isSampleNode === true) return c;
@@ -403,32 +551,29 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     disposables.push(t);
     return t;
   };
-  const wantsAo = plan.ao !== null && perspective && aoLight !== null;
-  // A logarithmic depth buffer's depths are not the projection's: no reflections there.
-  const wantsReflections = plan.reflections != null && perspective && reflectionsLight !== null && renderer.logarithmicDepthBuffer !== true;
-  // The outputs are the renderer's for their layout, held by the pipeline (scene-outputs.ts). Reflections read each
-  // pixel's roughness beside its normal (AO reads the normal's rgb only). The temporal upscale reads each pixel's motion.
   const temporal = plan.aa === 'taau';
-  const motionDrawn = temporal && plan.motionTarget !== false;
+  const { wantsAo, wantsReflections, layout } = scenePassStages(renderer, camera, plan, { ao: aoLight !== null, reflections: reflectionsLight !== null });
+  const motionDrawn = layout.motion;
   if (motionDrawn) installMotionVectors();
-  const outputs = sceneOutputs(renderer, { normal: wantsReflections ? (wantsAo ? 'reflections' : 'reflections-packed') : wantsAo ? 'view' : null, motion: motionDrawn });
+  const outputs = sceneOutputs(renderer, layout);
   const sceneMrt: N = outputs?.mrt ?? null;
   if (sceneMrt !== null) scenePass.setMRT(sceneMrt);
   // Without AO only the reflections read it: 8 bits a channel.
   if (wantsReflections && !wantsAo) (scenePass.getTexture('normal') as THREE.Texture).type = THREE.UnsignedByteType;
-  const depth: N = scenePass.getTextureNode('depth');
-  const sceneColor: N = scenePass.getTextureNode('output');
+  const { picture, part } = inRooms(scenePass, rooms);
+  const depth: N = picture.getTextureNode('depth');
+  const sceneColor: N = picture.getTextureNode('output');
   let color: N = sceneColor;
 
   // Camera matrices of the drawn camera (the pipeline's own quad has another camera).
   const invProjection = uniform(new THREE.Matrix4());
   const cameraWorld = uniform(new THREE.Matrix4());
 
-  const screen = screenStages(renderer, scene, camera, scenePass, { aoLight: wantsAo ? aoLight : null, contactLight: perspective && plan.contactShadows === true ? contactLight : null, reflectionsLight: wantsReflections ? reflectionsLight : null }, plan, passes, disposables);
+  const screen = screenStages(renderer, scene, camera, picture, { aoLight: wantsAo ? aoLight : null, contactLight: perspective && plan.contactShadows === true ? contactLight : null, reflectionsLight: wantsReflections ? reflectionsLight : null }, plan, passes, disposables, rooms);
 
   // ---- the voxel gas's march, then the fog volumes -----------------------------------------------
   // Over everything the scene pass drew (transparent draws too: none writes the depth it marches to).
-  const march = plan.fogMarch != null ? plan.fogMarch.build({ color, depth, invProjection, cameraWorld, lights: () => postSceneLights(renderer, scene), scale, temporal: plan.aa === 'taau' }) : null;
+  const march = plan.fogMarch != null ? plan.fogMarch.build({ color, depth, invProjection, cameraWorld, lights: () => postSceneLights(renderer, scene), scale, rooms, temporal: plan.aa === 'taau' }) : null;
   if (march !== null) {
     color = march.node;
     disposables.push(march);
@@ -445,18 +590,36 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     passes.push('underwater');
   }
 
-  // ---- depth of field (three's DOF node; the archived (WebGL) Bokeh parameters mapped) ----------
-  // Legacy: blur radius (UV) = clamp(|distance − focus| · aperture, 0, maxBlur), gathered at
-  // up to 0.4 of it with the aspect folded into X: in pixels 0.4 · maxBlur · width at full blur.
-  // Node DOF: CoC = smoothstep(0, focalLength, |distance − focus|), radius = CoC · bokehScale px.
-  const bokehScale = uniform(1);
-  let dofPlan: PostPlan['dof'] = null;
+  // ---- depth of field ----------------------------------------------------------------------------
+  const own = new OwnPrograms(renderer, scene, () => {
+    rooms?.follow();
+    screen.beforeFrame(camera);
+    drawFrame(renderer, scene, plan.displayBackground, bgScene, bgColor, pipeline);
+  });
+  /** The effects a stack may hold at rest: 0 while the look has it not, and the picture skips it. */
+  const inPicture: Record<'fogVolumes' | 'dof' | 'bloom' | 'grading', N> = { fogVolumes: fog?.count, dof: uniform(1), bloom: uniform(1), grading: null };
+  const rests = (effect: string): boolean => effect in inPicture && inPicture[effect as keyof typeof inPicture].value === 0;
+  /** `node`'s own passes are drawn while the look has the effect, and once in any case: its programs are there when it comes. */
+  const drawnWhile = (effect: keyof typeof inPicture, node: N): void => {
+    const draw = node.updateBefore.bind(node) as (frame: unknown) => unknown;
+    let built = false;
+    node.updateBefore = (frame: unknown): unknown => {
+      if ((built || own.made) && rests(effect) && !inRehearsal()) return undefined;
+      built ||= !inRehearsal();
+      return draw(frame);
+    };
+  };
+  let dof: DofStage | null = null;
   if (plan.dof !== null && perspective) {
-    dofPlan = plan.dof;
-    const focalLength = dofPlan.maxBlur / Math.max(1e-6, dofPlan.aperture);
-    const dofNode: N = dof(upscaling ? atRenderScale(color) : asTexture(color), scenePass.getViewZNode(), uniform(dofPlan.focus), uniform(focalLength), bokehScale);
-    disposables.push(dofNode);
-    color = dofNode;
+    const sharp = color;
+    // The scene pass's own picture where nothing was laid over it, else that drawn into a texture first.
+    const input = upscaling && color !== sceneColor ? scaledBy(color, rooms?.at() ?? null) : { node: asTexture(color) };
+    dof = buildDof({ color: input.node, picture, pictures: plan.pictures === true, size: drawnSize, rooms });
+    disposables.push(dof);
+    const drawing: N = 'drawn' in input ? input.drawn : input.node;
+    if (drawing.isRTTNode === true) drawnWhile('dof', drawing);
+    drawnWhile('dof', dof.drawn);
+    color = select(inPicture.dof.greaterThan(0), dof.output, sharp);
     passes.push('dof');
   }
 
@@ -467,9 +630,9 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     bloomNode = bloom(color, plan.bloom.strength * 3, plan.bloom.radius, plan.bloom.threshold);
     bloomNode.highPassFn = exposedBrightPass;
     disposables.push(bloomNode);
-    if (upscaling) bloomNode.setResolutionScale(BLOOM_RESOLUTION_SCALE * scale);
+    drawnWhile('bloom', bloomNode);
     // UnrealBloom adds its glow onto the picture (alpha unchanged).
-    color = vec4(color.rgb.add(bloomNode.rgb), color.a);
+    color = vec4(color.rgb.add(select(inPicture.bloom.greaterThan(0), bloomNode.rgb, vec3(0))), color.a);
     passes.push('bloom');
   }
 
@@ -514,6 +677,15 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
       }
     };
   }
+  // Without the frame's draws the scene's textures are made at the frame's size, for the passes that read them.
+  const drawScene = scenePass.updateBefore.bind(scenePass) as (frame: unknown) => unknown;
+  scenePass.updateBefore = (frame: unknown): unknown => {
+    if (!inRehearsal()) return drawScene(frame);
+    renderer.getDrawingBufferSize(screenSize);
+    scenePass.setSize(screenSize.x, screenSize.y);
+    renderer.initRenderTarget((scenePass as { renderTarget: THREE.RenderTarget }).renderTarget);
+    return undefined;
+  };
   const bgScene = plan.displayBackground === 'image' ? new THREE.Scene() : null;
   // A colour background: the scene's colour (working space, as three clears with it), set each frame.
   const bgColor: N = plan.displayBackground === 'color' ? uniform(new THREE.Color()) : null;
@@ -523,7 +695,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     if (bgScene !== null) {
       bgPass = pass(bgScene, camera, { depthBuffer: false });
       disposables.push(bgPass);
-      source = bgPass.getTextureNode('output');
+      source = inRooms(bgPass, rooms).picture.getTextureNode('output');
     } else source = vec4(bgColor, 1);
     // Exposed with the picture (one exposure for the whole frame, fixed or adapted), but not tone mapped: at
     // exposure 1 the sky is the colour the project picked, as the archived WebGL renderer showed it.
@@ -532,51 +704,11 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     color = vec4(fg.rgb.add(bg.rgb.mul(float(1).sub(fg.a))), fg.a.add(bg.a.mul(float(1).sub(fg.a))));
   }
 
-  // ---- grading, LUT, vignette (the archived (WebGL) TlGradingShader, line by line) --------------
-  const lutNode: N = texture(blankLut());
-  const lutSize = uniform(0);
-  let gradingUniforms: Record<string, N> | null = null;
-  if (plan.grading !== null) {
-    const g = plan.grading;
-    const uBrightness = uniform(g.brightness);
-    const uContrast = uniform(g.contrast);
-    const uSaturation = uniform(g.saturation);
-    const uTint = uniform(new THREE.Color(g.tint));
-    const uLift = uniform(g.lift);
-    const uGamma = uniform(g.gamma);
-    const uGain = uniform(g.gain);
-    const uVignette = uniform(g.vignette);
-    const uVignetteOffset = uniform(g.vignetteOffset);
-    gradingUniforms = { brightness: uBrightness, contrast: uContrast, saturation: uSaturation, tint: uTint, lift: uLift, gamma: uGamma, gain: uGain, vignette: uVignette, vignetteOffset: uVignetteOffset };
-    const input = color;
-    const lutLookup = Fn(([cIn]: [N]) => {
-      // A horizontal strip: lutSize tiles of lutSize × lutSize (blue picks the tile).
-      const n = lutSize;
-      const b = clamp(cIn.b, 0, 1).mul(n.sub(1)).toVar();
-      const b0 = b.floor();
-      const b1 = min(b0.add(1), n.sub(1));
-      const inTile = clamp(cIn.rg, 0, 1).mul(n.sub(1)).add(0.5).div(vec2(n.mul(n), n)).toVar();
-      const c0 = lutNode.sample(inTile.add(vec2(b0.div(n), 0))).rgb;
-      const c1 = lutNode.sample(inTile.add(vec2(b1.div(n), 0))).rgb;
-      return mix(c0, c1, b.sub(b0));
-    });
-    color = Fn(() => {
-      const texel = input.toVar();
-      const c = texel.rgb.add(uBrightness).toVar();
-      c.assign(c.sub(0.5).mul(uContrast.add(1)).add(0.5));
-      const l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      c.assign(mix(vec3(l), c, uSaturation.add(1)));
-      // Lift raises the blacks (whites stay), gain scales, gamma bends the mid-tones.
-      c.assign(c.add(uLift.mul(vec3(1).sub(c))).mul(uGain));
-      c.assign(pow(max(c, vec3(0)), vec3(float(1).div(uGamma))));
-      c.mulAssign(uTint);
-      If(lutSize.greaterThan(1), () => {
-        c.assign(lutLookup(c));
-      });
-      const d = uv().sub(0.5).mul(uVignetteOffset);
-      c.mulAssign(mix(float(1), float(1).sub(dot(d, d).mul(2)), uVignette));
-      return vec4(clamp(c, 0, 1), texel.a);
-    })();
+  // ---- grading, LUT, vignette -------------------------------------------------------------------
+  const grading = plan.grading !== null ? buildGrading(color, plan.grading) : null;
+  if (grading !== null) {
+    color = grading.node;
+    inPicture.grading = grading.drawn;
     passes.push('grading');
   }
 
@@ -584,14 +716,17 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
   // anti-aliased input), then upscaled; the temporal upscale does both from the scaled picture.
   let taau: TaauStage | null = null;
   if (temporal) {
-    taau = buildTaau({ beauty: atRenderScale(color), depth: scenePass.getTextureNode('depth'), motion: motionDrawn ? scenePass.getTextureNode(MOTION_TARGET) : noMotion(disposables), camera });
+    const room = rooms?.at() ?? null;
+    taau = buildTaau({ beauty: scaledBy(color, room), depth, motion: motionDrawn ? picture.getTextureNode(MOTION_TARGET) : noMotion(disposables), camera, pictures: plan.pictures === true, size: drawnSize, room });
     disposables.push(taau);
-    color = taau.output;
+    color = plan.pictures === true ? vec4(taau.output.rgb, 1) : taau.output;
     passes.push('taau');
   } else if (plan.aa === 'smaa') {
-    const n: N = upscaling ? atScale(smaa(atRenderScale(color)), () => scale) : smaa(asTexture(color));
+    const jagged: N = upscaling ? atRenderScale(color) : asTexture(color);
+    const n: N = upscaling ? atScale(smaa(jagged), () => scale) : smaa(jagged);
     disposables.push(n);
-    color = upscaling ? n.getTextureNode() : n;
+    if (upscaling) color = n.getTextureNode();
+    else color = plan.sharp === true && plan.pictures === true ? keepSprites(sceneColor, jagged, n) : n;
     passes.push('smaa');
   } else if (plan.aa === 'fxaa') {
     const n: N = fxaa(upscaling ? atRenderScale(color) : asTexture(color));
@@ -615,30 +750,31 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     color = vec4(c.rgb, c.a.add(node.x.mul(0)));
   }
 
+  /** The scale three's own node makes a glow's targets at: the largest, where the others stay too. */
+  const nodeScale = (): number => rooms?.most ?? scale;
   const applyScale = (): void => {
     scenePass.setResolutionScale(scale);
     bgPass?.setResolutionScale(scale);
     screen.setScale(scale);
     march?.setScale(scale);
     for (const t of scaled) t.setScale(scale);
-    bloomNode?.setResolutionScale(BLOOM_RESOLUTION_SCALE * scale);
+    bloomNode?.setResolutionScale(BLOOM_RESOLUTION_SCALE * nodeScale());
     upscale?.setScale(scale);
-    bokehScale.value = bokehBase * scale;
   };
-  let bokehBase = 1;
+  if (plan.dof !== null) dof?.set(plan.dof);
   if (upscaling) applyScale();
 
   // The resolved reflections instead of the picture (a debug view; the picture stays in the graph, × 0).
   if (wantsReflections && plan.reflections?.view === true && reflectionsLight !== null) {
     const c = color;
-    const h: N = texture(reflectionsLight.historyTarget.texture).sample(uv()).depth(int(REFLECTION_LAYER));
+    const h: N = reflectionsLight.history.sample(uv()).depth(int(REFLECTION_LAYER));
     color = vec4(h.rgb.mul(h.a), c.a.mul(0).add(1));
     passes.push('reflectionsView');
   }
   // The motion vectors instead of the picture (a debug view): 0.5 grey is still, red and green each way.
   if (motionDrawn && plan.motionView === true) {
     const c = color;
-    const v: N = scenePass.getTextureNode(MOTION_TARGET).sample(uv());
+    const v: N = picture.getTextureNode(MOTION_TARGET).sample(uv());
     color = vec4(v.xy.mul(MOTION_VIEW_GAIN).add(0.5), float(0.5), c.a.mul(0).add(1));
     passes.push('motionView');
   }
@@ -660,7 +796,9 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
   const plain = (): RenderPipeline => (plainPipeline ??= plainFrame(renderer, sceneColor, bgColor));
 
   return {
-    passes,
+    get passes() {
+      return passes.filter((p) => !rests(p));
+    },
     update(cam, volumes, keyLight) {
       const lens = cam as { near?: number; far?: number };
       viewNear.value = lens.near ?? 0.1;
@@ -671,42 +809,23 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
       plan.fogMarch?.update(cam, keyLight ?? null);
       plan.underwater?.update(cam, keyLight ?? null);
     },
-    setLut(lut) {
-      const old = lutNode.value as THREE.Texture;
-      lutNode.value = lut ?? blankLut();
-      old.dispose();
-      lutSize.value = lut === null ? 0 : ((lut.image as { height?: number } | null)?.height ?? 0);
-    },
+    setLut: (lut) => grading?.setLut(lut),
     setParams(params) {
-      const g = params.grading;
-      if (g !== null && gradingUniforms !== null) {
-        gradingUniforms['brightness'].value = g.brightness;
-        gradingUniforms['contrast'].value = g.contrast;
-        gradingUniforms['saturation'].value = g.saturation;
-        (gradingUniforms['tint'].value as THREE.Color).set(g.tint);
-        gradingUniforms['lift'].value = g.lift;
-        gradingUniforms['gamma'].value = g.gamma;
-        gradingUniforms['gain'].value = g.gain;
-        gradingUniforms['vignette'].value = g.vignette;
-        gradingUniforms['vignetteOffset'].value = g.vignetteOffset;
-      }
+      for (const effect of ['dof', 'bloom'] as const) inPicture[effect].value = params[effect] !== null ? 1 : 0;
+      grading?.setNumbers(params.grading);
       const b = params.bloom;
       if (b !== null && bloomNode !== null) {
         bloomNode.strength.value = b.strength * 3;
         bloomNode.radius.value = b.radius;
         bloomNode.threshold.value = b.threshold;
       }
+      if (params.dof !== null) dof?.set(params.dof);
+      if (params.ao !== null) screen.setOcclusion(params.ao);
     },
-    setSize(width, height, pixelRatio) {
-      void height;
-      if (dofPlan !== null) {
-        bokehBase = 0.4 * dofPlan.maxBlur * width * pixelRatio;
-        bokehScale.value = bokehBase * scale;
-      }
-    },
-    setScale(next) {
-      if (!upscaling || next === scale) return;
+    setScale(next, most = next) {
+      if (!upscaling || (next === scale && (rooms === null || most === rooms.most))) return;
       scale = next;
+      if (rooms !== null) rooms.most = most;
       applyScale();
     },
     internalSize() {
@@ -716,6 +835,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     meterSource: () => ({
       scene: scenePass.getTexture('output') as THREE.Texture,
       background: bgPass !== null ? (bgPass.getTexture('output') as THREE.Texture) : bgColor !== null ? (bgColor.value as THREE.Color) : null,
+      part,
     }),
     temporalHolding: () => taau?.holding() ?? null,
     setTemporalHold: (allowed) => taau?.setHoldAllowed(allowed),
@@ -726,6 +846,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
       return pc;
     },
     render() {
+      rooms?.follow();
       screen.beforeFrame(camera);
       try {
         drawFrame(renderer, scene, plan.displayBackground, bgScene, bgColor, pipeline);
@@ -734,13 +855,15 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
       }
     },
     renderPlain() {
+      rooms?.follow();
       drawFrame(renderer, scene, plan.displayBackground, bgScene, bgColor, plain());
     },
+    rehearse: (ms) => own.make(ms),
     dispose() {
       const free = (): void => {
         pipeline.dispose();
         plainPipeline?.dispose();
-        (lutNode.value as THREE.Texture).dispose();
+        grading?.dispose();
         for (const d of disposables) d.dispose();
         outputs?.release();
       };
@@ -820,7 +943,7 @@ export function postSceneLights(renderer: WebGPURenderer, scene: THREE.Scene): r
  * at `lampPoints` points along each volume's span, each by its share of what the eye sees (fog-volume-ray.ts), moved each frame
  * where the stack is `temporal`. `lights` are the scene's.
  */
-function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N, lights: () => readonly THREE.Object3D[], lampPoints: number, temporal: boolean): { node: N; setVolumes(volumes: readonly FogVolumeBox[]): void } {
+function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N, lights: () => readonly THREE.Object3D[], lampPoints: number, temporal: boolean): { node: N; /** How many are drawn. */ count: N; setVolumes(volumes: readonly FogVolumeBox[]): void } {
   const count = uniform(0, 'int');
   // Moves the lamps' points each frame (fog-march.ts fogPixelJitter); wrapped as the march's is.
   const frame = uniform(0);
@@ -830,9 +953,8 @@ function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N, lights:
   const vDensity: N = uniformArray(new Array<number>(MAX_FOG_VOLUMES).fill(0), 'float');
   const vFalloff: N = uniformArray(new Array<number>(MAX_FOG_VOLUMES).fill(0), 'float');
   const vHeight: N = uniformArray(new Array<number>(MAX_FOG_VOLUMES).fill(0), 'float');
-  const node: N = Fn(() => {
+  const fogged: N = Fn(([src]: [N]) => {
     const coord = uv();
-    const src = base.toVar();
     const d = depth.sample(coord).x;
     const view = getViewPosition(coord, d, invProjection);
     const world = cameraWorld.mul(vec4(view, 1)).xyz;
@@ -893,9 +1015,15 @@ function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N, lights:
     });
     const f = float(1).sub(exp(optical.negate()));
     return vec4(mix(src.rgb, fogColor, f), src.a);
+  });
+  const node: N = Fn(() => {
+    const src = base.toVar();
+    If(count.greaterThan(0), () => void src.assign(fogged(src)));
+    return src;
   })();
   return {
     node,
+    count,
     setVolumes(volumes) {
       frame.value = ((frame.value as number) + 1) % 1024;
       const n = Math.min(MAX_FOG_VOLUMES, volumes.length);
@@ -957,6 +1085,8 @@ export interface Precompile {
   aside<T>(draw: () => T): T;
   /** Give the renderer its own target and outputs back now (the holder stopped waiting; what is left builds at its first draw). */
   release(): void;
+  /** What it left to the device's own threads when `done` settled: what it built is there once this settles too (absent: nothing). */
+  readonly pipelines?: Promise<unknown>;
 }
 
 /** Nothing to compile (a disposed renderer). */
@@ -1027,9 +1157,12 @@ export function compileIntoTarget(renderer: WebGPURenderer, scene: THREE.Scene, 
     // changed computes a fresh lighting cache key instead of reusing the prior compile's key.
     const info = (renderer as unknown as { info?: { calls?: number } }).info;
     if (typeof info?.calls === 'number') info.calls += 1;
-    job = r.compileAsync(root, camera, objects === undefined ? null : scene, () => {
-      last = performance.now();
-    });
+    // Its draws are collected before it first waits: as the next frames draw them, whatever the screen shows now.
+    job = collectingDraws(renderer, () =>
+      r.compileAsync(root, camera, objects === undefined ? null : scene, () => {
+        last = performance.now();
+      }),
+    );
   } catch (e) {
     release();
     throw e;

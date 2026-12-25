@@ -34,6 +34,7 @@ import type { NodeBuilder } from 'three/webgpu';
 import { DECAL_LIMITS } from '@thirdlight/project-model';
 
 import { MATERIAL_NO_SHADOW_KEY } from './material-keys';
+import { addLight } from './sprite-mark';
 
 export type DecalBlendMode = 'blend' | 'multiply' | 'add';
 
@@ -180,7 +181,7 @@ export function installDecalDraw(material: THREE.Material, draw: DecalDraw): voi
   m.transparent = true;
   m.depthWrite = false;
   m.depthTest = true;
-  if (draw.blend === 'add') m.blending = THREE.AdditiveBlending;
+  if (draw.blend === 'add') addLight(m);
   else if (draw.blend === 'multiply') {
     // The colour drawn is the stain (1 where it leaves the surface alone): the surface times it; the alpha the
     // scene pass keeps (where the background shows) is left as it was.

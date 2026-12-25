@@ -75,6 +75,23 @@ export function lookChain(c: LookAtLike): LookAtBoneLike[] {
 }
 
 /** One animator's look-at state: the current angles and what scripts set. */
+/** A look-at as a save keeps it: a script's target and weight (absent: the authored ones), and how far the head is turned, degrees. */
+export interface LookAtSave {
+  readonly target?: string | readonly [number, number, number] | null;
+  readonly weight?: number;
+  readonly yaw: number;
+  readonly pitch: number;
+}
+
+/** Why a saved look-at cannot be read (null: it can, or there is none). */
+export function lookAtSaveProblem(v: unknown): string | null {
+  if (v === undefined) return null;
+  const { target, weight, yaw, pitch } = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
+  const point = Array.isArray(target) && target.length === 3 && target.every((x) => Number.isFinite(x));
+  const fits = (target === undefined || target === null || typeof target === 'string' || point) && (weight === undefined || Number.isFinite(weight)) && Number.isFinite(yaw) && Number.isFinite(pitch);
+  return fits ? null : 'looks at an object, a point or nothing, with a weight and two angles';
+}
+
 export class LookAtState {
   yaw = 0;
   pitch = 0;
@@ -116,6 +133,23 @@ export class LookAtState {
       this.yaw += (dy / dist) * max;
       this.pitch += (dp / dist) * max;
     }
+  }
+
+  /** Whether a script has set where it looks: the head finds an authored target by itself. */
+  kept(): boolean {
+    return this.target !== undefined || this.weight !== undefined;
+  }
+
+  save(): LookAtSave {
+    const { target, weight, yaw, pitch } = this;
+    return { ...(target !== undefined ? { target } : {}), ...(weight !== undefined ? { weight } : {}), yaw, pitch };
+  }
+
+  restore(s: LookAtSave): void {
+    this.target = s.target;
+    this.weight = s.weight;
+    this.yaw = s.yaw;
+    this.pitch = s.pitch;
   }
 
   /** The pose part (null while the head is straight). */

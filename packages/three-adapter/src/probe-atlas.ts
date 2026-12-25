@@ -1,25 +1,25 @@
 /**
  * The resident probe tiles on the GPU: one 3D texture all of them share
- * (probe-pack.ts lays it out), the tile table and the spatial index
- * (probe-index.ts) the shader finds a pixel's tile with.
+ * (probe-pack.ts lays it out) and the tables the shader finds a pixel's tile
+ * with (probe-tables.ts).
  *
  * Incremental: a tile that arrives is uploaded into its own region (one
  * copy of its packed bytes; on WebGPU `queue.writeTexture`, on WebGL 2
- * `texSubImage3D`), a tile that goes gives its region back, and nothing else
- * is touched. The texture itself is allocated on the GPU only (no CPU copy
- * of it); when it has to grow, the old one is copied into the new one on the
- * GPU. The table and the index are small (16 bytes a texel; a few per tile)
- * and are rebuilt whole when the set changes. Another renderer (the graphics
- * device was lost) has none of it: the texture starts again and every tile
- * is uploaded once more.
+ * `texSubImage3D`) and its row and places written, a tile that goes gives
+ * them back, and nothing else is touched. The texture itself is allocated on
+ * the GPU only (no CPU copy of it); when it has to grow, the old one is
+ * copied into the new one on the GPU. Another renderer (the graphics device
+ * was lost) has none of it: {@link ProbeTileStore.anew}, and every tile is
+ * uploaded once more.
  */
 import * as THREE from 'three/webgpu';
 import type { ProbeGridRecord } from '@thirdlight/project-model';
+import { grownArray, grownCapacity } from '@thirdlight/shared';
 
-import { EMPTY_BRICK_MAP, buildBrickMap } from './probe-bricks';
-import { buildProbeIndex, EMPTY_PROBE_INDEX, PROBE_INDEX_WIDTH, withBrickMap, type ProbeIndexWithBricks } from './probe-index';
+import type { ProbeIndex } from './probe-index';
 import { copyTextureInto, freshTexture as fresh, uploadTextureRegion, type RegionTextureRenderer } from './region-texture';
-import { ProbeAtlasLayout, probeFade, probeTableRow, TABLE_ROW_FLOATS, TABLE_ROWS_PER_LINE, TABLE_TEXELS, type PackedProbeTile, type ProbePlace } from './probe-pack';
+import { ProbeAtlasLayout, probeFade, probeTableRow, PROBE_TEXEL_BYTES, type PackedProbeTile, type ProbePlace } from './probe-pack';
+import { ProbeTables } from './probe-tables';
 
 /** Largest edge of the packed probe texture (texels): WebGPU's default 3D texture limit (WebGL 2 desktop GPUs give at least as much). */
 export const PROBE_PACK_MAX_EDGE = 2048;
@@ -33,8 +33,6 @@ export interface ProbeTileForGpu {
   readonly packed: PackedProbeTile;
   /** Each probe's validity (PROBE_VALID, PROBE_MOVED or PROBE_FILLED), for the debug view. */
   readonly validity: Float32Array;
-  /** A brick of live probes (`probe-bricks.ts`): found through the brick map, not the index. */
-  readonly brick?: boolean;
 }
 
 /** A tile on the GPU: its table row and its place in the texture. */
@@ -45,6 +43,7 @@ export interface ResidentProbeTile {
   readonly validity: Float32Array;
   readonly row: number;
   readonly at: ProbePlace;
+  /** A brick (`probe-bricks.ts`): found through the bricks' map, not the index. */
   readonly brick: boolean;
 }
 
@@ -78,55 +77,34 @@ function placeholderAtlas(): THREE.Data3DTexture {
   return fresh(tex);
 }
 
-function floatTexture(data: Float32Array, width: number, height: number): THREE.DataTexture {
-  const tex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.FloatType);
-  tex.minFilter = THREE.NearestFilter;
-  tex.magFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  return fresh(tex);
-}
-
-/** Upload one packed tile into its place. */
-function upload(renderer: ProbeUploadRenderer, atlas: THREE.Data3DTexture, tile: PackedProbeTile, at: ProbePlace): void {
-  // RGBA half floats: 8 bytes a texel.
-  uploadTextureRegion(renderer, atlas, tile.data, { x: at.x, y: at.y, z: 0, width: tile.nx, height: tile.ny, depth: tile.depth }, 8);
-}
-
 export interface ProbeSyncResult {
   /** Tiles uploaded now, and their bytes; tiles that did not fit the texture within its budget. */
   readonly uploaded: number;
   readonly uploadedBytes: number;
   readonly unplaced: number;
+  /** The texture was started again (a tile wider or deeper than its columns came): what else was on it is not any more. */
+  readonly restarted: boolean;
 }
+
+/** A tile to place: what a table row and a place are made for. */
+export type TileToPlace = Omit<ProbeTileForGpu, 'packed'> & { readonly packed: Pick<PackedProbeTile, 'nx' | 'ny' | 'depth'>; readonly brick?: boolean };
 
 export class ProbeTileStore {
   atlas: THREE.Data3DTexture = placeholderAtlas();
-  /**
-   * The lookups in one texture, {@link PROBE_INDEX_WIDTH} texels wide: the
-   * spatial index's rows first, then the tile table from texel
-   * {@link tableAt} (`TABLE_TEXELS` a row). One texture, not one each, so
-   * the probes take two of a lit program's texture units (`texture-units.ts`).
-   */
-  lookup: THREE.DataTexture = floatTexture(new Float32Array(PROBE_INDEX_WIDTH * 4), PROBE_INDEX_WIDTH, 1);
-  /** The table's first texel in {@link lookup} (past the index's rows). */
-  tableAt = 0;
-  indexOf: ProbeIndexWithBricks = withBrickMap(EMPTY_PROBE_INDEX, EMPTY_BRICK_MAP);
-  /** The table (row × TABLE_ROW_FLOATS) and per row its box, for the CPU's picks. */
-  tableData: Float32Array = new Float32Array(TABLE_ROWS_PER_LINE * TABLE_ROW_FLOATS);
-  boxes: Float32Array = new Float32Array(TABLE_ROWS_PER_LINE * 6);
-  /** The resident tiles in table order (scene, then the record's order). */
-  tiles: readonly ResidentProbeTile[] = [];
-  /** Table rows of live probes' bricks. */
-  brickRows: ReadonlySet<number> = new Set();
+  readonly tables = new ProbeTables();
+  /** Per row, its tile's box, for the CPU's pick of an object's tile (the bricks are picked by the pixels). */
+  boxes = new Float32Array(256 * 6);
   unplaced = 0;
-  /** Counts the changes of the resident set (tiles, places or textures): the light rebinds lit objects when it changes. */
+  /** Counts what makes lit objects take the textures or their own tile again: the light rebinds them when it changes. */
   revision = 0;
+  /** Counts the changes of which tiles are resident. */
+  changes = 0;
+  /** Counts the changes of what single probes of resident tiles are (light reaches live ones one by one; the debug view shows it). */
+  validityVersion = 0;
   private layout: ProbeAtlasLayout | null = null;
   private readonly resident = new Map<string, ResidentProbeTile>();
-  private freeRows: number[] = [];
-  private rows = 0;
-  /** The renderer the tiles were uploaded with (null: none yet). */
-  private by: ProbeUploadRenderer | null = null;
+  /** The resident tiles in table order (null: to be listed again). */
+  private listed: readonly ResidentProbeTile[] | null = [];
   /** Textures replaced, disposed once no frame can still bind them. */
   private retired: { texture: THREE.Texture; frames: number }[] = [];
 
@@ -135,9 +113,19 @@ export class ProbeTileStore {
     return this.resident.size;
   }
 
+  /** The resident tiles, in table order (scene, then the record's order; bricks as they came). */
+  get tiles(): readonly ResidentProbeTile[] {
+    return (this.listed ??= [...this.resident.values()]);
+  }
+
+  /** The index of the tiles that are not bricks. */
+  get indexOf(): ProbeIndex {
+    return this.tables.index;
+  }
+
   /** The textures' bytes on the GPU. */
   get gpuBytes(): number {
-    return (this.layout?.bytes() ?? 0) + (this.lookup.image.data as Float32Array).byteLength;
+    return (this.layout?.bytes() ?? 0) + this.tables.bytes;
   }
 
   /**
@@ -145,87 +133,125 @@ export class ProbeTileStore {
    * tile not in `keep` (tiles still wanted stay while their replacement
    * loads). Uploads only what arrived. `shape`: the widest and deepest tile
    * that may come (the followed scenes' tiles), so a later one does not start
-   * the texture again; another renderer than the last one does.
+   * the texture again.
    */
   sync(ready: readonly ProbeTileForGpu[], keep: ReadonlySet<string>, renderer: ProbeUploadRenderer, budget: number, shape?: { columnWidth: number; depth: number }, maxEdge = PROBE_PACK_MAX_EDGE): ProbeSyncResult {
-    let changed = false;
-    for (const [key, t] of this.resident) {
-      if (keep.has(key)) continue;
-      this.layout?.release(t.at, t.grid.resolution[1]);
-      this.resident.delete(key);
-      this.freeRows.push(t.row);
-      changed = true;
-    }
+    const before = this.changes;
+    for (const [key, t] of this.resident) if (!keep.has(key)) this.drop(t);
     // Columns as wide as the widest tile and as deep as the deepest; a wider or deeper one starts the texture again.
-    let columnWidth = Math.max(this.layout?.columnWidth ?? 1, shape?.columnWidth ?? 1);
-    let depth = Math.max(this.layout?.depth ?? 1, shape?.depth ?? 1);
+    let { columnWidth, depth } = shape ?? { columnWidth: 1, depth: 1 };
     for (const t of ready) {
       columnWidth = Math.max(columnWidth, t.packed.nx);
       depth = Math.max(depth, t.packed.depth);
     }
-    if (this.layout === null || columnWidth > this.layout.columnWidth || depth > this.layout.depth || renderer !== this.by) {
-      this.layout = new ProbeAtlasLayout(columnWidth, depth, maxEdge);
-      this.retire(this.atlas);
-      this.atlas = placeholderAtlas();
-      this.revision++;
-      for (const t of this.resident.values()) this.freeRows.push(t.row);
-      this.resident.clear();
-      this.by = renderer;
-      changed = true;
-    }
-    const layout = this.layout;
+    const restarted = this.open(columnWidth, depth, maxEdge);
     let uploaded = 0;
     let uploadedBytes = 0;
     let unplaced = 0;
     for (const t of ready) {
       if (this.resident.has(t.key)) continue;
-      let at = layout.place(t.packed.ny);
-      if (at === null) {
-        const before = { cols: layout.cols, height: layout.height };
-        if (layout.grow(t.packed.ny, budget)) {
-          this.growTexture(renderer, before);
-          at = layout.place(t.packed.ny);
-        }
-      }
-      if (at === null) {
+      const placed = this.place(t, renderer, budget);
+      if (placed === null) {
         unplaced++;
         continue;
       }
-      upload(renderer, this.atlas, t.packed, at);
+      this.write(renderer, placed.at, t.packed);
       uploaded++;
       uploadedBytes += t.packed.data.byteLength;
-      const row = this.freeRows.length > 0 ? this.freeRows.pop()! : this.rows++;
-      this.resident.set(t.key, { key: t.key, sceneId: t.sceneId, grid: t.grid, validity: t.validity, row, at, brick: t.brick === true });
-      changed = true;
     }
     this.unplaced = unplaced;
-    if (changed) this.rebuildLookups(ready, renderer);
-    if (this.resident.size === 0 && this.layout.cols > 0) {
-      // Nothing resident: give the texture back.
-      this.retire(this.atlas);
-      this.atlas = placeholderAtlas();
-      this.revision++;
-      this.layout = null;
-      this.freeRows = [];
-      this.rows = 0;
-    }
-    return { uploaded, uploadedBytes, unplaced };
+    if (this.changes !== before) this.relist(ready);
+    if (this.resident.size === 0) this.close();
+    this.flush(renderer);
+    return { uploaded, uploadedBytes, unplaced, restarted };
   }
 
-  /**
-   * A resident tile's probes changed (live probes; the same size): its
-   * region is uploaded again in place. False: it is not resident.
-   */
-  refresh(key: string, packed: PackedProbeTile, renderer: ProbeUploadRenderer): boolean {
-    const t = this.resident.get(key);
-    if (t === undefined) return false;
-    upload(renderer, this.atlas, packed, t.at);
+  /** Columns for tiles this wide and deep; where they are narrower than that every tile goes, and the texture is started again (true). */
+  open(columnWidth: number, depth: number, maxEdge = PROBE_PACK_MAX_EDGE): boolean {
+    const { layout } = this;
+    if (layout !== null && columnWidth <= layout.columnWidth && depth <= layout.depth) return false;
+    for (const t of this.resident.values()) this.drop(t);
+    this.close();
+    this.layout = new ProbeAtlasLayout(Math.max(columnWidth, layout?.columnWidth ?? 1), Math.max(depth, layout?.depth ?? 1), maxEdge);
     return true;
   }
 
-  /** The texture at the layout's new size, the old one's contents copied in on the GPU. */
-  private growTexture(renderer: ProbeUploadRenderer, before: { cols: number; height: number }): void {
+  /** How large (m) the coarsest bricks to come are. */
+  setCoarsest(side: number): void {
+    this.tables.setCoarsest(side, this.tiles.filter((t) => t.brick));
+  }
+
+  /** Another renderer draws from now on, which has nothing of this: every tile goes, and the tables are sent whole. */
+  anew(): void {
+    for (const t of this.resident.values()) this.drop(t);
+    this.relist([]);
+    this.close();
+    this.tables.anew();
+  }
+
+  /** Nothing is resident: the texture is given back ({@link open} begins another). */
+  close(): void {
+    if ((this.layout?.cols ?? 0) > 0) {
+      this.retire(this.atlas);
+      this.atlas = placeholderAtlas();
+      this.revision++;
+    }
+    this.layout = null;
+  }
+
+  /** A place and a row for `t` (null: it does not fit the texture within `budget`); its probes are to be written there. */
+  place(t: TileToPlace, renderer: ProbeUploadRenderer, budget: number): ResidentProbeTile | null {
     const layout = this.layout!;
+    const { ny } = t.packed;
+    let at = layout.place(ny);
+    if (at === null && this.grow(ny, renderer, budget)) at = layout.place(ny);
+    if (at === null) return null;
+    const brick = t.brick === true;
+    const row = this.tables.takeRow(probeTableRow(t.grid, at));
+    if (brick) this.tables.putBrick(t.grid, row);
+    else this.revision++;
+    if (this.boxes.length < (row + 1) * 6) this.boxes = grownArray(this.boxes, grownCapacity(this.boxes.length, (row + 1) * 6));
+    this.boxes.set(t.grid.min, row * 6);
+    this.boxes.set(t.grid.max, row * 6 + 3);
+    const placed: ResidentProbeTile = { key: t.key, sceneId: t.sceneId, grid: t.grid, validity: t.validity, row, at, brick };
+    this.resident.set(t.key, placed);
+    this.listed = null;
+    this.changes++;
+    return placed;
+  }
+
+  /** `t` is not drawn from here on: its place and row are another's. */
+  drop(t: ResidentProbeTile): void {
+    this.layout!.release(t.at, t.grid.resolution[1]);
+    if (t.brick) this.tables.takeBrick(t.grid);
+    else this.revision++;
+    this.tables.giveRow(t.row);
+    this.resident.delete(t.key);
+    this.listed = null;
+    this.changes++;
+  }
+
+  /** Room for `count` tiles of `ny` rows more, made at once: they come a few a frame, and each growth copies the texture. */
+  reserve(count: number, ny: number, renderer: ProbeUploadRenderer, budget: number): void {
+    const layout = this.layout!;
+    this.tables.reserveRows(this.resident.size + count);
+    const before = { cols: layout.cols, height: layout.height };
+    while (layout.room(ny) < count && layout.grow(ny, budget));
+    this.resized(before, renderer);
+  }
+
+  private grow(ny: number, renderer: ProbeUploadRenderer, budget: number): boolean {
+    const layout = this.layout!;
+    const before = { cols: layout.cols, height: layout.height };
+    if (!layout.grow(ny, budget)) return false;
+    this.resized(before, renderer);
+    return true;
+  }
+
+  /** The texture at the layout's size now, the old one's contents copied in on the GPU. */
+  private resized(before: { cols: number; height: number }, renderer: ProbeUploadRenderer): void {
+    const layout = this.layout!;
+    if (layout.cols === before.cols && layout.height === before.height) return;
     const next = gpuOnlyTexture(layout.width, layout.height, layout.depth);
     copyTextureInto(renderer, this.atlas, next, { width: before.cols * layout.columnWidth, height: before.height, depth: layout.depth });
     this.retire(this.atlas);
@@ -233,51 +259,29 @@ export class ProbeTileStore {
     this.revision++;
   }
 
-  /**
-   * The table (rows of the resident tiles) and the index, in table order,
-   * written into the textures in place (uploaded now: an object whose own
-   * data did not change does not upload its textures on WebGL 2); a texture
-   * too small is replaced by one twice the size.
-   */
-  private rebuildLookups(order: readonly ProbeTileForGpu[], renderer: ProbeUploadRenderer): void {
+  /** A tile's probes (or those of tiles one below the other, as one) into its place. */
+  write(renderer: ProbeUploadRenderer, at: ProbePlace, tile: PackedProbeTile): void {
+    uploadTextureRegion(renderer, this.atlas, tile.data, { x: at.x, y: at.y, z: 0, width: tile.nx, height: tile.ny, depth: tile.depth }, PROBE_TEXEL_BYTES);
+  }
+
+  /** The tiles in table order: `order`'s, then those no longer in it (kept while their replacement loads). The index is made for it. */
+  private relist(order: readonly ProbeTileForGpu[]): void {
+    const listed = new Set<ResidentProbeTile>();
+    for (const t of order) {
+      const r = this.resident.get(t.key);
+      if (r !== undefined) listed.add(r);
+    }
+    for (const t of this.resident.values()) listed.add(t);
+    this.listed = [...listed];
+    this.tables.setIndex(this.listed.filter((t) => !t.brick).map((t) => ({ row: t.row, min: t.grid.min, max: t.grid.max, fade: probeFade(t.grid) })));
+  }
+
+  /** What changed in the tables goes to the GPU (after a frame's changes, before anything is drawn with them). */
+  flush(renderer: ProbeUploadRenderer): void {
+    const was = this.tables.flush(renderer);
+    if (was === null) return;
+    this.retire(was);
     this.revision++;
-    const lines = Math.max(1, Math.ceil(this.rows / TABLE_ROWS_PER_LINE));
-    if (this.tableData.length < lines * TABLE_ROWS_PER_LINE * TABLE_ROW_FLOATS) {
-      const height = 2 ** Math.ceil(Math.log2(lines));
-      this.tableData = new Float32Array(height * TABLE_ROWS_PER_LINE * TABLE_ROW_FLOATS);
-      this.boxes = new Float32Array(height * TABLE_ROWS_PER_LINE * 6);
-    } else this.tableData.fill(0);
-    const ranked = order.map((t) => this.resident.get(t.key)).filter((t): t is ResidentProbeTile => t !== undefined);
-    // Resident tiles no longer in `order` (kept while their replacement loads) go last.
-    const listed = new Set(ranked.map((t) => t.key));
-    for (const t of this.resident.values()) if (!listed.has(t.key)) ranked.push(t);
-    for (const t of ranked) {
-      this.tableData.set(probeTableRow(t.grid, t.at), t.row * TABLE_ROW_FLOATS);
-      this.boxes.set([...t.grid.min, ...t.grid.max], t.row * 6);
-    }
-    this.tiles = ranked;
-    const tiles = buildProbeIndex(ranked.filter((t) => !t.brick).map((t) => ({ row: t.row, min: t.grid.min, max: t.grid.max, fade: probeFade(t.grid) })));
-    const bricks = ranked.filter((t) => t.brick);
-    this.brickRows = new Set(bricks.map((t) => t.row));
-    const index = withBrickMap(tiles, buildBrickMap(bricks.map((t) => ({ min: t.grid.min, side: t.grid.max[0] - t.grid.min[0], id: t.row }))));
-    this.indexOf = index;
-    // The index's rows, then the table (whole lines of it, so the texture grows by doubling only).
-    const tableAt = index.height * PROBE_INDEX_WIDTH;
-    const texels = tableAt + lines * TABLE_ROWS_PER_LINE * TABLE_TEXELS;
-    if (this.lookup.image.height * PROBE_INDEX_WIDTH < texels) {
-      const height = 2 ** Math.ceil(Math.log2(Math.ceil(texels / PROBE_INDEX_WIDTH)));
-      this.retire(this.lookup);
-      this.lookup = floatTexture(new Float32Array(height * PROBE_INDEX_WIDTH * 4), PROBE_INDEX_WIDTH, height);
-      this.revision++;
-    }
-    const data = this.lookup.image.data as Float32Array;
-    data.set(index.data);
-    data.fill(0, index.data.length, tableAt * 4);
-    data.set(this.tableData.subarray(0, Math.min(this.tableData.length, data.length - tableAt * 4)), tableAt * 4);
-    data.fill(0, tableAt * 4 + this.tableData.length);
-    this.tableAt = tableAt;
-    this.lookup.needsUpdate = true;
-    renderer.initTexture(this.lookup);
   }
 
   private retire(texture: THREE.Texture): void {
@@ -295,6 +299,6 @@ export class ProbeTileStore {
     for (const r of this.retired) r.texture.dispose();
     this.retired = [];
     this.atlas.dispose();
-    this.lookup.dispose();
+    this.tables.dispose();
   }
 }

@@ -11,7 +11,8 @@ character. Side views are planes, not a kind of project:
 The player (the object with the controller) collides as an upright capsule.
 Select it: the Player controller section's **Collision** group shows the capsule's radius,
 height (end caps included, at least twice the radius) and offset (where the
-capsule's centre sits relative to the object's origin). Without an own
+capsule's centre sits relative to the object's origin). A model that brings a capsule (its [file's settings](assets.md)) gives it to
+the player when the controller is added. Without an own
 capsule it uses the default — radius 0.3 m, height 1.8 m, centred. **Fit to model** sizes it to the player's
 model and its children's models (their height, half the smaller of width and
 depth, the feet at their lowest point); **Default** goes back to the default.

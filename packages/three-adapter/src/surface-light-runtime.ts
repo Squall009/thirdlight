@@ -11,12 +11,16 @@
  *   `TERRAIN_RINGS_MAX` per terrain holding rings.
  *
  * A texel's light is its irradiance (rgb, the light's colour × intensity
- * as three counts it; a pixel's diffuse light is albedo × it / π).
+ * as three counts it; a pixel's diffuse light is albedo × it / π), but for
+ * the suns materials draw per pixel, of which it holds a share in its alpha
+ * (`sunHeld`).
  *
- * The scene the shadow rays trace is the host's (`traceSource`), packed
- * again when it changed, at most every `REPACK_MS`, and then only in the
- * sections that changed (`TraceScenePacker`), within the device's storage
- * binding size.
+ * The scene the shadow rays trace, and the tables that say where a hit's
+ * light is, are kept up with the host's tiles a part a frame
+ * (`surface-scene-gpu.ts`); stale texels and probes wait while what came is
+ * not all there. The page says where each texel to light is in the world, so
+ * a frame lights as many as the frame arbiter's `surfaceTexels` slice has
+ * time for, however fast its GPU.
  *
  * The textures are made by whoever draws them (`SurfaceTextureSource`: the
  * page's renderer, so materials sample them), else here; a block of the
@@ -25,25 +29,27 @@
  *
  * After the texels, the host's stale probes (`LiveProbes`) are updated by
  * the probe pass (`surface-probe-pass.ts`), which reads these textures at
- * its rays' hits through the resolve tables (packed again with the traced
- * scene, and when the cache's residency changed). A look at the cache
+ * its rays' hits through the resolve tables. A look at the cache
  * (`setView`) keeps a copy of every texel's point and light on the CPU, read
  * back a frame late, for a debug drawing.
  */
+import { FrameSpending, grownCapacity } from '@thirdlight/shared';
+import { compileCompute, type ComputePipeline } from './compute-pipelines';
 import { SURFACE_PAGE_TEXELS, SURFACE_TEXEL_BYTES, SURFACE_TEXEL_METRES } from './surface-cache-atlas';
 import { markTexturesLost, type SurfaceCacheHost } from './surface-cache-host';
-import type { CacheLight } from './surface-changes';
-import { lightFrameOf, sliceRays, splitLightFrame } from './surface-light-frame';
-import type { RelightSlice } from './surface-relight';
+import { sunLight, type CacheLight } from './surface-changes';
+import { cacheSuns, lightFrameOf, sliceRays, splitLightFrame } from './surface-light-frame';
+import { cutSlices } from './surface-relight';
 import { SurfaceLightPass } from './surface-light-pass';
 import { RESOLVE_PAGE, RESOLVE_RING } from './surface-resolve';
 import { TEXEL_POINT_FLOATS, tileTexelAddresses } from './surface-texels';
-import { GPU_BUFFER_USAGE as USAGE, GPU_TEXTURE_USAGE as TEXTURE, RAY_COST_WEIGHT, type GpuBuffer, type GpuTexture, type TracerDevice } from './tracer-gpu';
-import { DEFAULT_STORAGE_BINDING_BYTES, TraceScenePacker } from './tracer-scene-packer';
+import { GPU_BUFFER_USAGE as USAGE, GPU_TEXTURE_USAGE as TEXTURE, RAY_COST_WEIGHT, grownGpuBuffer, type GpuBuffer, type GpuTexture, type TracerDevice } from './tracer-gpu';
+import { SurfaceClearPass } from './surface-clear-pass';
+import { savedBlock } from './surface-seed';
 import { SurfaceProbePass } from './surface-probe-pass';
 import { SurfaceReflectionPass } from './surface-reflection-pass';
-import { SurfaceResolveTable } from './surface-resolve';
-import { ALBEDO_CELLS, ALBEDO_PAGE_STEP, albedoWords } from './surface-cache-lookup';
+import { SurfaceSceneGpu } from './surface-scene-gpu';
+import { ALBEDO_CELLS, albedoWords } from './surface-cache-lookup';
 import { TERRAIN_RINGS_MAX, TERRAIN_RING_TEXELS } from './surface-cache-atlas';
 
 /**
@@ -59,8 +65,6 @@ export const MAX_PASS_RAYS = 1 << 21;
  * on the Iris Xe at its floor clock), so fewer would only slow the light.
  */
 export const MIN_PASS_RAYS = 1 << 16;
-/** Shortest time (ms) between packing the traced scene again after it changed. */
-export const REPACK_MS = 250;
 
 const WORKGROUP = 64;
 
@@ -83,17 +87,13 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
 }
 `;
 
-/** What the debug look at the cache holds: each lit texel's point, normal and light, by unit, with the unit's texel size (m). */
+/** What the debug look at the cache holds: each lit texel's point, normal and light (four floats, as the cache's texel holds it), by unit, with the unit's texel size (m). */
 export interface SurfaceCacheView {
   /** Bumped when a unit's texels changed. */
   readonly version: number;
   /** Read-backs of lit texels still on their way. */
   readonly viewReading: number;
   forEach(cb: (points: Float32Array, light: Float32Array, texels: number, size: number) => void): void;
-}
-
-interface Pipeline {
-  getBindGroupLayout(i: number): unknown;
 }
 
 /** Which of the cache's light textures. */
@@ -118,23 +118,21 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
   private ringLayers = 0;
   private addrBuf: GpuBuffer | null = null;
   private readonly countBuf: GpuBuffer;
-  private points: Float32Array | null = null;
+  private points: Float32Array<ArrayBuffer> | null = null;
+  /** The page's time to say where a frame's texels are. */
+  private readonly time = new FrameSpending('surfaceTexels');
   private addresses = new Uint32Array(0);
-  private sceneVersion = -1;
+  /** A saved block's rows put together (the largest that is no whole page). */
+  private readonly rows = new Uint16Array((SURFACE_PAGE_TEXELS / 2) ** 2 * 4);
   /** GPU ms a ray of the pass costs (an average over the timed runs; null until the first). */
   private msPerRay: number | null = null;
-  private packedAt = -Infinity;
-  private readonly packer: TraceScenePacker;
-  /** Words the last scene that did not fit the binding needed (0: it fit). */
-  private overWords = 0;
+  /** The scene the passes trace and the tables of its light. */
+  readonly scene: SurfaceSceneGpu;
   private viewOn = false;
-  /** The resolve tables' trace and residency versions (-1: none yet). */
-  /** The resolve tables' words, kept between packings. */
-  private readonly resolveTable = new SurfaceResolveTable();
-  private resolvedFor = -1;
-  private resolvedResidency = -1;
   /** The sky the probes see where nothing is hit (radiance SH: `SkyProbe`'s). */
   sky = new Float32Array(12);
+  /** The suns' colour of the moment that texels hold only their share of (`sunLight`): the probes and the reflections add it. */
+  sun: readonly number[] = [0, 0, 0];
   /** Hears each timed probe update (GPU ms, probes, the parts: rays, trace, resolve, gather). */
   onProbeTimed: ((ms: number, probes: number, passes: readonly number[]) => void) | null = null;
   private readonly viewUnits = new Map<string, { points: Float32Array; light: Float32Array; texels: number; size: number }>();
@@ -144,27 +142,17 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
   /** Hears each timed run of the pass (GPU ms, texels, and its three passes' ms): the measurements read it. */
   onTimed: ((ms: number, texels: number, passes: readonly number[]) => void) | null = null;
 
-  private zeros: Uint8Array | null = null;
   private noAlbedo: GpuBuffer | null = null;
 
-  private constructor(private readonly device: TracerDevice, private readonly host: SurfaceCacheHost, readonly pass: SurfaceLightPass, private readonly scatter: Pipeline, readonly probePass: SurfaceProbePass, readonly reflectionPass: SurfaceReflectionPass, private readonly source: SurfaceTextureSource | null) {
+  private constructor(private readonly device: TracerDevice, private readonly host: SurfaceCacheHost, readonly pass: SurfaceLightPass, private readonly scatter: ComputePipeline, private readonly clear: SurfaceClearPass, readonly probePass: SurfaceProbePass, readonly reflectionPass: SurfaceReflectionPass, private readonly source: SurfaceTextureSource | null) {
     this.countBuf = device.createBuffer({ size: 16, usage: USAGE.UNIFORM | USAGE.COPY_DST, label: 'surface scatter count' });
-    this.packer = new TraceScenePacker(device.limits?.maxStorageBufferBindingSize ?? DEFAULT_STORAGE_BINDING_BYTES);
-  }
-
-  /** Bytes the traced scene needed when it last did not fit a storage binding (0: it fits). */
-  get sceneOverBytes(): number {
-    return this.overWords * 4;
+    this.scene = new SurfaceSceneGpu(device, host, pass.tracer, probePass.resolve);
   }
 
   static async create(device: TracerDevice, host: SurfaceCacheHost, source: SurfaceTextureSource | null = null): Promise<SurfaceLightRuntime> {
     const pass = await SurfaceLightPass.create(device);
-    const module = device.createShaderModule({ code: SCATTER_WGSL, label: 'surface scatter' });
-    const info = await module.getCompilationInfo?.();
-    const errors = info?.messages.filter((m) => m.type === 'error') ?? [];
-    if (errors.length > 0) throw new Error(`surface scatter WGSL: ${errors.map((m) => `${m.lineNum}: ${m.message}`).join('; ')}`);
-    const scatter = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' }, label: 'surface scatter' });
-    return new SurfaceLightRuntime(device, host, pass, scatter, await SurfaceProbePass.create(device, pass.tracer), await SurfaceReflectionPass.create(device, pass.tracer), source);
+    const [scatter, clear, probes, reflections] = await Promise.all([compileCompute(device, SCATTER_WGSL, 'surface scatter'), SurfaceClearPass.create(device), SurfaceProbePass.create(device, pass.tracer), SurfaceReflectionPass.create(device, pass.tracer)]);
+    return new SurfaceLightRuntime(device, host, pass, scatter, clear, probes, reflections, source);
   }
 
   /** The atlas and ring textures (null until the first frame made them; they can be copied out: a bake saves them, a check reads them). */
@@ -223,79 +211,55 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
   }
 
   /**
-   * The atlas blocks newly handed to tiles: cleared, or given the saved
-   * light a bake left for them (`SurfaceSeeding`); their colours cleared (a
-   * new texture is cleared already).
+   * The atlas blocks newly handed to tiles are cleared, and their colours
+   * (a new texture is cleared already); then the tiles whose turn it is are
+   * given the light a bake saved for them (`SurfaceSeeding`).
    */
   private clearFresh(): void {
-    const { clear: fresh, copies: seeds } = this.host.seeding.take();
-    if ((fresh.length === 0 && seeds.length === 0) || this.atlas === null) return;
-    const q = this.device.queue;
-    // Cleared first: a block handed out and seeded in one frame keeps its saved light.
-    const cleared = new Set(fresh);
-    for (const b of [...fresh, ...seeds.map((s) => s.to)]) {
-      if (b.page >= this.atlasLayers) continue;
-      const bytes = b.side * b.side * SURFACE_TEXEL_BYTES;
-      if (this.zeros === null || this.zeros.length < bytes) this.zeros = new Uint8Array(bytes);
-      if (cleared.has(b)) q.writeTexture({ texture: this.atlas, origin: [b.x, b.y, b.page] }, this.zeros.subarray(0, bytes), { bytesPerRow: b.side * SURFACE_TEXEL_BYTES, rowsPerImage: b.side }, [b.side, b.side, 1]);
-      const a = this.albedo;
-      if (a === null || b.page >= a.pages) continue;
-      // Its colours' rows (a word per ALBEDO_PAGE_STEP² texels).
-      const row = SURFACE_PAGE_TEXELS / ALBEDO_PAGE_STEP;
-      const w = Math.max(1, b.side / ALBEDO_PAGE_STEP);
-      for (let y = 0; y < w; y += 1) q.writeBuffer(a.buffer, (b.page * ALBEDO_CELLS + (b.y / ALBEDO_PAGE_STEP + y) * row + b.x / ALBEDO_PAGE_STEP) * 4, this.zeros.subarray(0, w * 4));
-    }
-    const row = SURFACE_PAGE_TEXELS * 4;
-    for (const s of seeds) {
-      const b = s.to;
-      if (b.page >= this.atlasLayers) continue;
-      // The saved block's rows, one after another (a page holds SURFACE_PAGE_TEXELS rows of RGBA halves).
-      const block = new Uint16Array(b.side * b.side * 4);
-      for (let y = 0; y < b.side; y += 1) {
-        const at = (s.from.page * SURFACE_PAGE_TEXELS + s.from.y + y) * row + s.from.x * 4;
-        block.set(s.texels.subarray(at, at + b.side * 4), y * b.side * 4);
-      }
-      q.writeTexture({ texture: this.atlas, origin: [b.x, b.y, b.page] }, block, { bytesPerRow: b.side * SURFACE_TEXEL_BYTES, rowsPerImage: b.side }, [b.side, b.side, 1]);
+    const { clear, copies } = this.host.seeding.take();
+    const { atlas, atlasLayers } = this;
+    if (atlas === null) return;
+    // Cleared first: a block handed out and given its light in one frame keeps it.
+    this.clear.run(clear.filter((b) => b.page < atlasLayers), atlas, this.albedoForProbes().buffer);
+    for (const c of copies) {
+      const { page, x, y, side } = c.to;
+      if (page >= atlasLayers) continue;
+      this.device.queue.writeTexture({ texture: atlas, origin: [x, y, page] }, savedBlock(c, this.rows), { bytesPerRow: side * SURFACE_TEXEL_BYTES, rowsPerImage: side }, [side, side, 1]);
     }
   }
 
-  /** The traced scene, packed again when the host's changed (not more often than `REPACK_MS`). */
-  private syncScene(now: number): boolean {
-    // The version first: the scene is made (and packed) at most every REPACK_MS while it keeps changing.
-    const v = this.host.traceVersion;
-    if (v === this.sceneVersion) return true;
-    if (this.sceneVersion >= 0 && now - this.packedAt < REPACK_MS) return true;
-    const { source, version } = this.host.traceSource();
-    const packed = this.packer.pack(source);
-    if (packed.fits) this.pass.updateScene(packed);
-    else if (this.overWords === 0) console.warn(`surface light: the traced scene needs ${(packed.neededWords * 4 / 2 ** 20).toFixed(1)} MiB, over the ${(this.device.limits?.maxStorageBufferBindingSize ?? DEFAULT_STORAGE_BINDING_BYTES) / 2 ** 20} MiB a storage binding holds: the last scene that fit is traced`);
-    this.overWords = packed.fits ? 0 : packed.neededWords;
-    this.sceneVersion = version;
-    this.packedAt = now;
-    return true;
-  }
-
-  /** Ids of the suns materials draw per pixel (absent: every sun): the share a texel's alpha holds. */
+  /** Ids of the suns materials draw per pixel (absent: every sun): a texel's alpha holds its share of them. */
   drawnSuns: ReadonlySet<string> | undefined = undefined;
 
   /** One frame (after the host's `update`): light its planned texels, write them into the textures, then update stale probes. */
   frame(lights: readonly CacheLight[], now = performance.now()): void {
+    const { apart } = sunLight(cacheSuns(lights), this.drawnSuns);
+    // The debug look shows it on the texels read back so far.
+    if (this.viewOn && apart.some((v, k) => v !== this.sun[k])) this.version += 1;
+    this.sun = apart;
+    this.arrive(now);
+    const waits = this.scene.waits(now);
+    if (waits) this.host.relight.giveBack(this.host.slicesThisFrame());
+    else this.lightTexels(lights);
+    this.updateProbes(now, waits);
+  }
+
+  /** A frame that lights nothing yet: what came in is brought to the GPU (behind a loading screen, all of it). */
+  arrive(now = performance.now()): void {
     this.ensureTextures();
-    this.clearFresh();
-    this.lightTexels(lights, now);
-    this.updateProbes(now);
+    this.host.time.spend(() => this.clearFresh());
+    this.scene.frame(now);
   }
 
   /** The stale probes nearest the eye, within their share of the budget (one update on the GPU at a time). */
-  private updateProbes(now: number): void {
+  private updateProbes(now: number, waits: boolean): void {
     const probes = this.host.probes;
     probes.tick(this.host.relight.isSettled);
-    if (probes.count === 0 || this.probePass.busy) return;
+    if (waits || probes.count === 0 || this.probePass.busy) return;
     const slots = probes.plan(this.host.eye, now);
     if (slots.length === 0) return;
-    if (!this.syncProbeInputs(now)) return;
     const layout = probes.layout;
-    this.probePass.run({ probes, slots, sky: this.sky, rooms: null, atlas: this.atlas!, rings: this.rings!, albedo: this.albedoForProbes().buffer, albedoRingsAt: this.albedoForProbes().ringsAt }, (values, ms, passes) => {
+    this.probePass.run({ probes, slots, sky: this.sky, sun: this.sun, rooms: null, atlas: this.atlas!, rings: this.rings!, albedo: this.albedoForProbes().buffer, albedoRingsAt: this.albedoForProbes().ringsAt }, (values, ms, passes) => {
       if (probes.layout !== layout) return;
       probes.accept(slots, values, this.host.relight.isSettled, performance.now());
       if (ms === null) return;
@@ -304,22 +268,10 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
     });
   }
 
-  /**
-   * What a probe update reads, up to date: the traced scene, the cache's
-   * textures and the resolve tables (packed with the traced scene, the same
-   * object order, and again when the residency changed). False: no tables yet.
-   */
-  syncProbeInputs(now = performance.now()): boolean {
-    this.syncScene(now);
+  /** What the passes read is up to date with the host, all of it (a check reads the light back). */
+  finish(): void {
     this.ensureTextures();
-    // The tables follow the packed scene (the same version), never a newer one the pack has not caught up with.
-    const version = this.host.traceVersion;
-    if (version === this.sceneVersion && (version !== this.resolvedFor || this.host.residencyVersion !== this.resolvedResidency)) {
-      this.probePass.resolve.setTable(this.resolveTable.pack(this.host.resolveScene().scene, this.host.cache));
-      this.resolvedFor = version;
-      this.resolvedResidency = this.host.residencyVersion;
-    }
-    return this.resolvedFor >= 0;
+    this.scene.finish();
   }
 
   /**
@@ -329,53 +281,46 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
    * tables or textures).
    */
   traceReflections(rays: GpuBuffer, out: GpuBuffer, count: number): boolean {
-    if (!this.syncProbeInputs() || this.atlas === null || this.rings === null || !this.pass.tracer.ready) return false;
+    if (!this.scene.ready || this.atlas === null || this.rings === null) return false;
     const albedo = this.albedoForProbes();
     const probes = this.host.probes;
-    this.reflectionPass.run({ rays, out, count, probes, records: this.probePass.recordsFor(probes), sky: this.sky, rooms: null, atlas: this.atlas, rings: this.rings, albedo: albedo.buffer, albedoRingsAt: albedo.ringsAt, resolve: this.probePass.resolve });
+    this.reflectionPass.run({ rays, out, count, probes, records: this.probePass.recordsFor(probes), sky: this.sky, sun: this.sun, rooms: null, atlas: this.atlas, rings: this.rings, albedo: albedo.buffer, albedoRingsAt: albedo.ringsAt, resolve: this.probePass.resolve });
     return true;
   }
 
-  private lightTexels(lights: readonly CacheLight[], now: number): void {
-    const slices = this.host.slicesThisFrame();
-    if (slices.length === 0) return;
-    this.syncScene(now);
-    this.ensureTextures();
-    const f = lightFrameOf(this.host, lights, this.points, this.host.cache.rayScale, this.drawnSuns);
+  private lightTexels(lights: readonly CacheLight[]): void {
+    const planned = this.host.slicesThisFrame();
+    if (planned.length === 0) return;
+    // As many as the frame's GPU time allows (the rays a texel casts change with the lights reaching it; the planned
+    // count of texels cannot know), and as the page has time to say where they are; a bake's are all lit.
+    const budget = this.msPerRay === null ? Infinity : Math.max(MIN_PASS_RAYS, this.host.relightBudgetMs / this.msPerRay);
+    const { time } = this;
+    time.open(this.host.seeding.holds);
+    const f = time.spend((more) => lightFrameOf(this.host, lights, this.points, this.host.cache.rayScale, this.drawnSuns, { rays: budget, more }));
     this.points = f.points;
     const texels = f.slices.reduce((n, s) => n + s.texels, 0);
-    if (this.addresses.length < texels * 2) this.addresses = new Uint32Array(texels * 2 * 2);
-    let at = 0;
-    const sizes: number[] = [];
-    const starts: number[] = [];
-    for (const s of slices) {
-      starts.push(at);
-      const src = this.host.texelsOf(s.unit.key);
-      const n = s.to - s.from;
-      sizes.push(src === null ? 0 : SURFACE_TEXEL_METRES * 2 ** src.level);
-      if (src === null) this.addresses.fill(0, at * 2, (at + n) * 2);
-      else tileTexelAddresses(src, s.from, s.to, this.addresses, at * 2);
-      at += n;
-    }
+    const { slices, left } = cutSlices(planned, texels);
+    this.host.relight.giveBack(left);
+    if (this.addresses.length < texels * 2) this.addresses = new Uint32Array(grownCapacity(this.addresses.length, texels * 2, 256));
+    const lit: { key: string; from: number; to: number; total: number; size: number }[] = [];
+    time.spend(() => {
+      let at = 0;
+      for (const { unit, from, to } of slices) {
+        const src = this.host.texelsOf(unit.key);
+        lit.push({ key: unit.key, from, to, total: unit.texels, size: src === null ? 0 : SURFACE_TEXEL_METRES * 2 ** src.level });
+        if (src === null) this.addresses.fill(0, at * 2, (at + to - from) * 2);
+        else tileTexelAddresses(src, from, to, this.addresses, at * 2);
+        at += to - from;
+      }
+    });
+    time.close();
     const d = this.device;
     const read = this.viewOn ? d.createBuffer({ size: texels * 16, usage: USAGE.MAP_READ | USAGE.COPY_DST, label: 'surface cache view read' }) : null;
-    // In parts no larger than a binding holds, as many as the frame's GPU time allows (the rays a texel
-    // casts change with the lights reaching it; the planned count of texels cannot know): each part is
-    // lit, then written into the textures; what is left waits for the next frames.
-    const budget = this.msPerRay === null ? Infinity : Math.max(MIN_PASS_RAYS, this.host.relightBudgetMs / this.msPerRay);
-    const parts = splitLightFrame(f, Math.max(1, Math.min(MAX_PASS_RAYS, budget)));
-    let rays = 0;
-    let done = 0;
-    for (const part of parts) {
+    // In parts no larger than a binding holds: each is lit, then written into the textures.
+    for (const part of splitLightFrame(f, MAX_PASS_RAYS)) {
       const partRays = part.frame.slices.reduce((k, sl) => k + sl.texels * sliceRays(part.frame, sl), 0);
-      if (done > 0 && rays + partRays > budget) break;
-      rays += partRays;
-      done += 1;
       const n = part.frame.slices.reduce((k, s) => k + s.texels, 0);
-      if (this.addrBuf === null || this.addrBuf.size < n * 8) {
-        this.addrBuf?.destroy();
-        this.addrBuf = d.createBuffer({ size: Math.max(256, 2 ** Math.ceil(Math.log2(n * 8))), usage: USAGE.STORAGE | USAGE.COPY_DST, label: 'surface scatter addresses' });
-      }
+      this.addrBuf = grownGpuBuffer(d, this.addrBuf, n * 8, USAGE.STORAGE | USAGE.COPY_DST, 'surface scatter addresses');
       d.queue.writeBuffer(this.addrBuf, 0, this.addresses.subarray(part.first * 2, (part.first + n) * 2));
       d.queue.writeBuffer(this.countBuf, 0, new Uint32Array([n, 0, 0, 0]));
       this.pass.run(part.frame, (ms, t, passes) => {
@@ -407,18 +352,7 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
       if (read !== null) enc.copyBufferToBuffer(out, 0, read, part.first * 16, n * 16);
       d.queue.submit([enc.finish()]);
     }
-    const lit = done < parts.length ? parts[done]!.first : texels;
-    if (lit < texels) {
-      let g = 0;
-      const back: RelightSlice[] = [];
-      for (const s of slices) {
-        const n = s.to - s.from;
-        if (g + n > lit) back.push({ unit: s.unit, from: s.from + Math.max(0, lit - g), to: s.to });
-        g += n;
-      }
-      this.host.relight.giveBack(back);
-    }
-    if (read !== null) this.keepView(read, slices.map((s, i) => ({ key: s.unit.key, from: s.from, to: Math.min(s.to, s.from + Math.max(0, lit - starts[i]!)), total: s.unit.texels, size: sizes[i]! })), f.points.slice(0, texels * TEXEL_POINT_FLOATS));
+    if (read !== null) this.keepView(read, lit, f.points.slice(0, texels * TEXEL_POINT_FLOATS));
   }
 
   private keepView(read: GpuBuffer, slices: readonly { key: string; from: number; to: number; total: number; size: number }[], points: Float32Array): void {
@@ -433,13 +367,13 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
         let at = 0;
         for (const s of slices) {
           let u = this.viewUnits.get(s.key);
-          if (u === undefined || u.texels !== s.total) this.viewUnits.set(s.key, (u = { points: new Float32Array(s.total * TEXEL_POINT_FLOATS), light: new Float32Array(s.total * 3), texels: s.total, size: s.size }));
+          if (u === undefined || u.texels !== s.total) this.viewUnits.set(s.key, (u = { points: new Float32Array(s.total * TEXEL_POINT_FLOATS), light: new Float32Array(s.total * 4), texels: s.total, size: s.size }));
           u.size = s.size;
           for (let i = s.from; i < s.to; i += 1, at += 1) {
             u.points.set(points.subarray(at * TEXEL_POINT_FLOATS, at * TEXEL_POINT_FLOATS + TEXEL_POINT_FLOATS), i * TEXEL_POINT_FLOATS);
             // A texel with no place on a surface is left out of the drawing.
             const none = points[at * TEXEL_POINT_FLOATS + 3] === 0 && points[at * TEXEL_POINT_FLOATS + 4] === 0 && points[at * TEXEL_POINT_FLOATS + 5] === 0;
-            u.light.set(none ? [-1, -1, -1] : e.subarray(at * 4, at * 4 + 3), i * 3);
+            u.light.set(none ? [-1, -1, -1, 0] : e.subarray(at * 4, at * 4 + 4), i * 4);
           }
         }
         this.version += 1;
@@ -459,8 +393,10 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
     this.noAlbedo?.destroy();
     this.addrBuf?.destroy();
     this.countBuf.destroy();
+    this.clear.dispose();
     this.probePass.dispose();
     this.reflectionPass.dispose();
+    this.scene.dispose();
     this.pass.dispose();
     this.atlas = this.rings = this.addrBuf = null;
     this.albedo = null;

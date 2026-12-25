@@ -10,7 +10,7 @@
  *
  * "Uses" come from the same generic scan the build's dependency lists use
  * (`scanDependencies`): a scene, a prefab, a material, an effect, an animator,
- * a model's material map or a project-wide block (UI, shell, environment …)
+ * a sprite sheet, a model's material map or a project-wide block (UI, shell, environment …)
  * uses an asset when it names it directly or through the resources it names.
  *
  * The start scenes' draw set is what a Play needs before its first frame:
@@ -23,7 +23,7 @@ import { dependencyTables, scanDependencies, type DependencyScanTables } from '.
 /** Who uses an asset: one document of the project (its kind and id). */
 export interface MissingFileUser {
   /** `project` is a project-wide block (`id` is its key: `uiDocuments`, `shell`, `environment` …); `asset` a model whose material map names it. */
-  readonly kind: 'scene' | 'prefab' | 'material' | 'effect' | 'animator' | 'asset' | 'project';
+  readonly kind: 'scene' | 'prefab' | 'material' | 'effect' | 'animator' | 'spritesheet' | 'asset' | 'project';
   readonly id: string;
 }
 
@@ -78,6 +78,7 @@ interface ContentLike {
   readonly effects?: readonly { readonly effectId: string }[];
   readonly animators?: readonly { readonly controllerId: string }[];
   readonly prefabs?: readonly { readonly prefabId: string }[];
+  readonly spriteSheets?: readonly { readonly sheetId: string }[];
   readonly lighting?: Readonly<Record<string, unknown>>;
 }
 
@@ -85,7 +86,7 @@ interface SceneLike {
   readonly sceneId: string;
 }
 
-/** The scan tables of the authored content (every material, function, effect, animator and prefab). */
+/** The scan tables of the authored content (every material, function, effect, animator, prefab and sprite sheet). */
 function tablesOf(content: ContentLike): DependencyScanTables {
   return dependencyTables({
     assets: content.assets ?? [],
@@ -94,6 +95,7 @@ function tablesOf(content: ContentLike): DependencyScanTables {
     effects: content.effects ?? [],
     animators: content.animators ?? [],
     prefabs: content.prefabs ?? [],
+    spriteSheets: content.spriteSheets ?? [],
   });
 }
 
@@ -115,7 +117,7 @@ export function startDrawSet(content: unknown, scenes: readonly unknown[], start
 
 /**
  * Who uses each of `assetIds`: every scene, prefab, material, effect,
- * animator, model material map and project-wide block whose scan reaches it.
+ * animator, sprite sheet, model material map and project-wide block whose scan reaches it.
  */
 export function assetUsers(content: unknown, scenes: readonly unknown[], assetIds: ReadonlySet<string>): Map<string, MissingFileUser[]> {
   const c = (content ?? {}) as ContentLike;
@@ -135,6 +137,7 @@ export function assetUsers(content: unknown, scenes: readonly unknown[], assetId
   for (const m of c.materials ?? []) note({ kind: 'material', id: m.materialId }, [m]);
   for (const e of c.effects ?? []) note({ kind: 'effect', id: e.effectId }, [e]);
   for (const a of c.animators ?? []) note({ kind: 'animator', id: a.controllerId }, [a]);
+  for (const s of c.spriteSheets ?? []) note({ kind: 'spritesheet', id: s.sheetId }, [s]);
   for (const a of c.assets ?? []) if (a.kind === 'model' && a.materials !== undefined) note({ kind: 'asset', id: a.assetId }, [a.materials]);
   const wide = projectWideRoots(content as Record<string, unknown>);
   wide.forEach((root, i) => {

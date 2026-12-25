@@ -101,9 +101,9 @@ describe('instance sets loaded by tile, on a project on disk', () => {
     }
   };
   const tick = (): Promise<void> => new Promise((res) => setImmediate(res));
-  /** Until reads are answered and `done` holds (bounded). */
+  /** Until reads are answered and `done` holds. Bounded in turns with no read on its way: how many a read takes is the host's load. */
   const flush = async (done: () => boolean = () => true): Promise<void> => {
-    for (let i = 0; i < 4000; i++) {
+    for (let i = 0; i < 4000; i += inflight === 0 ? 1 : 0) {
       await tick();
       if (inflight === 0 && r.counters().pending === 0 && done()) {
         for (let k = 0; k < 4; k++) await tick();

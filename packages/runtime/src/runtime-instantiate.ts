@@ -363,6 +363,7 @@ export function instantiateRuntime(
     // The tag index 3D queries filter by.
     queryTags: liveTags,
     animatorControllers: snap.animators as unknown as readonly AnimatorControllerLike[],
+    spriteSheets: snap.sprites,
     initialEntities: scene.entities as unknown as readonly EntityV3[],
     prefabs: snap.prefabs,
     modelBounds: snap.modelBounds,

@@ -2,13 +2,14 @@
  * The shadow atlas's plan (pure): tiles never overlap and stay inside the
  * atlas, sizes follow the rank, small rank changes move nothing, a full
  * atlas leaves the lowest-ranked lights unshadowed (and the light a better
- * one displaces fades out before its tile is given away), and the redraws
- * stay within their share of the atlas a frame without starving any tile.
+ * one displaces fades out before its tile is given away), a light out of view
+ * keeps its tiles until another needs them, and a frame draws no more views
+ * than its limit without starving any.
  */
 import { mulberry32 } from '@thirdlight/shared';
 import { describe, expect, it } from 'vitest';
 
-import { ATLAS_EVICT_MARGIN, ATLAS_FADE_SECONDS, ATLAS_FADE_STEP_MAX, ATLAS_HOLD_FRAMES, ATLAS_REDRAW_SHARE, ATLAS_REDRAW_WAIT_FRAMES, FACE_TILE_MAX, FACE_TILE_MIN, QuadAllocator, ShadowAtlasPlan, shadowRank, SPOT_TILE_MAX, SPOT_TILE_MIN, tileSizeFor, type AtlasGrant, type AtlasRequest, type AtlasTile } from './shadow-atlas';
+import { ATLAS_EVICT_MARGIN, ATLAS_FADE_SECONDS, ATLAS_FADE_STEP_MAX, ATLAS_HOLD_FRAMES, ATLAS_REDRAW_SHARE, ATLAS_REDRAW_WAIT_FRAMES, atlasViewsAFrame, FACE_TILE_MAX, FACE_TILE_MIN, QuadAllocator, ShadowAtlasPlan, shadowRank, SPOT_TILE_MAX, SPOT_TILE_MIN, tileSizeFor, type AtlasGrant, type AtlasRequest, type AtlasTile } from './shadow-atlas';
 
 function overlaps(a: AtlasTile, b: AtlasTile): boolean {
   return a.x < b.x + b.size && b.x < a.x + a.size && a.y < b.y + b.size && b.y < a.y + a.size;
@@ -27,7 +28,16 @@ function expectDisjoint(tiles: readonly AtlasTile[], side: number): void {
 }
 
 const keys = Array.from({ length: 64 }, (_, i) => ({ light: i }));
-const req = (i: number, rank: number, dirty = false, fade = 1): AtlasRequest => ({ key: keys[i]!, rank, fade, dirty });
+/** A light with one view (a spot), and one seen through several (a point light's six), some of them `dirty` (bits). */
+const req = (i: number, rank: number, dirty = 0): AtlasRequest => ({ key: keys[i]!, rank, fade: 1, dirty });
+const cube = (i: number, rank: number, dirty = 0, faces = 6): AtlasRequest => ({ ...req(i, rank, dirty), faces });
+const ALL = 0b111111;
+
+/** The views (bits) a grant draws this frame, and how many. */
+const viewsOf = (g: AtlasGrant | undefined): number => (g === undefined || g.draw === null ? 0 : g.views);
+const count = (bits: number): number => bits.toString(2).replaceAll('0', '').length;
+const viewsDrawn = (g: ReadonlyMap<object, AtlasGrant>): number => [...g.values()].reduce((n, x) => n + count(viewsOf(x)), 0);
+const texelsDrawn = (g: ReadonlyMap<object, AtlasGrant>): number => [...g.values()].reduce((n, x) => n + count(viewsOf(x)) * (x.draw?.[0]?.size ?? 0) ** 2, 0);
 
 /** Run frames of 1/60 s until the grants settle (fades done). */
 function settle(plan: ShadowAtlasPlan, requests: readonly AtlasRequest[], frames = 40): ReadonlyMap<object, AtlasGrant> {
@@ -81,9 +91,8 @@ describe('the shadow atlas plan', () => {
     const plan = new ShadowAtlasPlan(4096);
     const requests = Array.from({ length: 20 }, (_, i) => req(i, 2 / (i + 1)));
     const first = plan.update(requests, 1 / 60);
-    // New tiles: drawn (within the frame's share), not sampled until drawn, then faded in.
-    const drawnTexels = [...first.values()].reduce((s, g) => s + (g.draw?.[0]?.size ?? 0) ** 2, 0);
-    expect(drawnTexels).toBeLessThanOrEqual(4096 * 4096 * ATLAS_REDRAW_SHARE);
+    // New tiles: drawn (as many as a frame draws), not sampled until drawn, then faded in.
+    expect(viewsDrawn(first)).toBe(atlasViewsAFrame(4096));
     const g0 = first.get(keys[0]!)!;
     expect(g0.draw).not.toBeNull();
     expect(g0.intensity).toBeGreaterThan(0);
@@ -98,7 +107,7 @@ describe('the shadow atlas plan', () => {
     // Settled and clean: nothing is drawn again.
     expect([...plan.update(requests, 1 / 60).values()].every((x) => x.draw === null)).toBe(true);
     // A dirty light's tile only.
-    const dirty = plan.update(requests.map((r, i) => (i === 3 ? { ...r, dirty: true } : r)), 1 / 60);
+    const dirty = plan.update(requests.map((r, i) => (i === 3 ? { ...r, dirty: 1 } : r)), 1 / 60);
     expect([...dirty.entries()].filter(([, x]) => x.draw !== null).map(([k]) => k)).toEqual([keys[3]]);
   });
 
@@ -200,25 +209,9 @@ describe('the shadow atlas plan', () => {
     expect(g.get(keys[0]!)!.tiles).toBeNull();
   });
 
-  it('drops a light out of view at once, and redraws within the frame\'s share, best rank first', () => {
-    const plan = new ShadowAtlasPlan(2048);
-    const many = Array.from({ length: 40 }, (_, i) => req(i, 1 / (i + 1)));
-    settle(plan, many, 80);
-    expectDisjoint([...plan.update(many, 1 / 60).values()].map((x) => x.tiles?.[0] ?? null).filter((t): t is AtlasTile => t !== null), 2048);
-    // Every tile dirty: a quarter of the atlas a frame at most, best first; the rest keep their depth.
-    const all = plan.update(many.map((r) => ({ ...r, dirty: true })), 1 / 60);
-    const drawn = [...all.values()].filter((x) => x.draw !== null);
-    expect(drawn.reduce((s, x) => s + x.draw![0]!.size ** 2, 0)).toBeLessThanOrEqual(2048 * 2048 * ATLAS_REDRAW_SHARE);
-    expect(all.get(keys[0]!)!.draw).not.toBeNull();
-    expect([...all.values()].every((x) => x.tiles === null || x.intensity > 0)).toBe(true);
-    // Out of view (rank 0): no tile, no shadow.
-    const g = plan.update([req(0, 0), ...many.slice(1)], 1 / 60);
-    expect(g.get(keys[0]!)).toBeUndefined();
-  });
   it('gives a light with faces all of them or none, one size, inside the face sizes, beside spots', () => {
     const plan = new ShadowAtlasPlan(2048);
-    const cube = (i: number, rank: number, faces = 6): AtlasRequest => ({ ...req(i, rank), faces });
-    let g = settle(plan, [req(0, 1), cube(1, 1), cube(2, 0.05, 5)]);
+    let g = settle(plan, [req(0, 1), cube(1, 1), cube(2, 0.05, 0, 5)]);
     const spot = g.get(keys[0]!)!.tiles!;
     const point = g.get(keys[1]!)!.tiles!;
     const area = g.get(keys[2]!)!.tiles!;
@@ -238,58 +231,6 @@ describe('the shadow atlas plan', () => {
     const second = g.get(keys[1]!)!.tiles;
     expect(second === null || second.length === 6).toBe(true);
     expect(small.diagnostics().used).toBeLessThanOrEqual(1);
-    // Every face of a dirty light is drawn together.
-    const d = small.update([{ ...cube(0, 1), dirty: true }, cube(1, 0.9)], 1 / 60);
-    expect(d.get(keys[0]!)!.draw?.length).toBe(6);
-  });
-  it('redraws every dirty tile within a few frames while a moving caster keeps the best lamp dirty on the low tier', () => {
-    // The low tier's 2,048 atlas: a near spot's 1,024 tile is the whole frame's share, a point light's six 512 faces
-    // more than it. A character walks between them, so both stay dirty every frame.
-    const side = 2048;
-    const plan = new ShadowAtlasPlan(side);
-    const cube = (i: number, rank: number, dirty: boolean): AtlasRequest => ({ ...req(i, rank, dirty), faces: 6 });
-    const lamps = (dirty: boolean, extra: AtlasRequest[] = []): AtlasRequest[] => [req(0, 1, dirty), req(1, 0.6, dirty), cube(2, 0.5, dirty), ...extra];
-    settle(plan, lamps(false), 80);
-    expect(plan.diagnostics()).toMatchObject({ tiled: 3, waiting: 0 });
-    expect(plan.update(lamps(false), 1 / 60).get(keys[0]!)!.tiles![0]!.size).toBe(1024);
-    const bound = ATLAS_REDRAW_WAIT_FRAMES + 3;
-    const lastDrawn = new Map<object, number>();
-    const longest = new Map<object, number>();
-    let newcomerDrawn = -1;
-    let newcomerShown = -1;
-    let reported = 0;
-    for (let f = 0; f < 120; f += 1) {
-      // Half way, a fourth lamp comes into view: its new tile is drawn, then shown, within the bound too.
-      const g = plan.update(lamps(true, f >= 60 ? [req(3, 0.3, true)] : []), 1 / 60);
-      const spent = [...g.values()].reduce((n, x) => n + (x.draw === null ? 0 : x.draw.length * x.draw[0]!.size ** 2), 0);
-      const tiles = [...g.values()].filter((x) => x.draw !== null).length;
-      if (tiles > 1) expect(spent).toBeLessThanOrEqual(side * side * ATLAS_REDRAW_SHARE);
-      for (const [key, x] of g) {
-        if (x.draw === null) continue;
-        longest.set(key, Math.max(longest.get(key) ?? 0, f - (lastDrawn.get(key) ?? (key === keys[3] ? 59 : -1))));
-        lastDrawn.set(key, f);
-      }
-      expect(plan.diagnostics()).toMatchObject({ drawn: tiles, drawnTexels: spent });
-      reported = Math.max(reported, plan.diagnostics().longestWait);
-      const n = g.get(keys[3]!);
-      if (n !== undefined && n.draw !== null && newcomerDrawn < 0) newcomerDrawn = f;
-      if (n !== undefined && n.intensity > 0 && newcomerShown < 0) {
-        newcomerShown = f;
-        expect(newcomerDrawn, 'shown only once drawn').toBeGreaterThanOrEqual(0);
-      }
-    }
-    for (const k of [keys[0]!, keys[1]!, keys[2]!, keys[3]!]) {
-      expect(lastDrawn.get(k), `light ${(k as { light: number }).light} drawn`).toBeGreaterThanOrEqual(120 - bound);
-      expect(longest.get(k)!, `light ${(k as { light: number }).light}'s longest wait`).toBeLessThanOrEqual(bound);
-    }
-    expect(newcomerDrawn - 60).toBeLessThanOrEqual(bound);
-    // The diagnostics' longest wait is the frames between draws less the frame drawn.
-    expect(reported).toBe(Math.max(...longest.values()) - 1);
-    expect(newcomerShown).toBeGreaterThanOrEqual(newcomerDrawn);
-    // With four tiles that each fill the share the turns go round; with two, the best lamp still redraws most frames.
-    let best = 0;
-    for (let f = 0; f < 60; f += 1) if (plan.update([req(0, 1, true), req(1, 0.6, true), cube(2, 0.5, false), req(3, 0.3, false)], 1 / 60).get(keys[0]!)!.draw !== null) best += 1;
-    expect(best).toBeGreaterThanOrEqual(40);
   });
 
   it('keeps a full atlas\'s holder against a light of about its rank, and gives way to one clearly better', () => {
@@ -305,5 +246,192 @@ describe('the shadow atlas plan', () => {
     const h = settle(plan, clear, 60);
     expect(h.get(keys[1]!)!.tiles?.[0]).toEqual({ x: 0, y: 0, size: 512 });
     expect(h.get(keys[0]!)!.tiles).toBeNull();
+  });
+
+  it('keeps the tiles of a light out of view, and draws in them only what changed meanwhile when it is seen again', () => {
+    const plan = new ShadowAtlasPlan(2048);
+    const seen = [req(0, 1), cube(1, 0.6)];
+    const before = settle(plan, seen).get(keys[1]!)!.tiles;
+    // The view turns away for a second: the light is unlit and unshadowed, its tiles stay; something moves in one view.
+    for (let f = 0; f < 60; f += 1) expect(plan.update([req(0, 1), cube(1, 0, f === 30 ? 0b100 : 0)], 1 / 60).get(keys[1]!)).toBeUndefined();
+    expect(plan.diagnostics()).toMatchObject({ tiled: 1, unseen: 1, drawn: 0 });
+    expect(plan.moving(), 'a still view ends though a light out of it has something to draw').toBe(false);
+    const back = plan.update(seen, 1 / 60).get(keys[1]!)!;
+    // At once, at its full strength, from the tiles it had: one view drawn, not six.
+    expect(back.tiles).toEqual(before);
+    expect(back.intensity).toBe(1);
+    expect(viewsOf(back)).toBe(0b100);
+    // One that moved while it was out of view has nothing worth keeping: new tiles, faded in.
+    plan.update([req(0, 1), { ...cube(1, 0), moved: true }], 1 / 60);
+    expect(plan.diagnostics().unseen).toBe(0);
+    expect(plan.update(seen, 1 / 60).get(keys[1]!)!.intensity).toBeLessThan(0.2);
+  });
+
+  it('takes the room a light in view asks for from the lights out of view, the one unseen the longest first', () => {
+    // A 1,024 atlas: four 512 tiles, all held.
+    const plan = new ShadowAtlasPlan(1024);
+    const four = (unseen: readonly number[]): AtlasRequest[] => [0, 1, 2, 3].map((i) => req(i, unseen.includes(i) ? 0 : 0.2));
+    settle(plan, four([]));
+    plan.update(four([2]), 1 / 60);
+    plan.update(four([2, 1]), 1 / 60);
+    // A new light has a tile at once, at the size it asks for (nobody fades out for it), in the place of light 2's.
+    const g = plan.update([...four([2, 1]), req(4, 0.2)], 1 / 60);
+    expect(g.get(keys[4]!)!.draw?.[0]?.size).toBe(512);
+    expect(plan.holds(keys[2]!)).toBe(false);
+    expect(plan.holds(keys[1]!)).toBe(true);
+    // Light 2 comes back and takes light 1's; light 1 comes back to a full atlas, and one in view does not give way to its like.
+    plan.update([...four([1]), req(4, 0.2)], 1 / 60);
+    expect(plan.holds(keys[1]!)).toBe(false);
+    const full = settle(plan, [...four([]), req(4, 0.2)]);
+    expect([...full.entries()].filter(([, x]) => x.tiles === null).map(([k]) => k)).toEqual([keys[1]]);
+  });
+
+  it('draws no more views a frame than its limit, however many lights are dirty, and every view within its turn', () => {
+    const views = (hz: number | null): number[] => [512, 1024, 2048, 4096, 8192].map((side) => atlasViewsAFrame(side, hz === null ? null : 1000 / hz));
+    expect(views(null)).toEqual([2, 3, 4, 6, 10]);
+    expect(views(30)).toEqual(views(null));
+    expect(views(60)).toEqual(views(null));
+    // As many a second on a faster display, not as many a frame.
+    expect(views(120)).toEqual([2, 2, 2, 3, 5]);
+    expect(views(144)).toEqual([2, 2, 2, 3, 4]);
+    for (const side of [512, 1024, 2048, 4096, 8192]) {
+      const plan = new ShadowAtlasPlan(side);
+      const limit = atlasViewsAFrame(side);
+      // Spots and point lights, all in the atlas: something moves in every view of every one of them, every frame.
+      const lights = Array.from({ length: 12 }, (_, i) => (i % 3 === 2 ? cube(i, 0.1 / (i + 1), ALL) : req(i, 0.1 / (i + 1), 1)));
+      const held = settle(plan, lights, 120);
+      const views = [...held.values()].reduce((n, g) => n + (g.tiles?.length ?? 0), 0);
+      expect(views).toBeGreaterThan(limit);
+      const drawnAt = new Map<string, number>();
+      let longest = 0;
+      let reported = 0;
+      const frames = 240;
+      for (let f = 0; f < frames; f += 1) {
+        const g = plan.update(lights, 1 / 60);
+        expect(viewsDrawn(g)).toBe(limit);
+        expect(texelsDrawn(g)).toBeLessThanOrEqual(side * side * ATLAS_REDRAW_SHARE);
+        expect(plan.diagnostics()).toMatchObject({ drawn: viewsDrawn(g), drawnTexels: texelsDrawn(g) });
+        reported = Math.max(reported, plan.diagnostics().longestWait);
+        for (const [key, x] of g) {
+          for (let v = 0; v < (x.tiles?.length ?? 0); v += 1) {
+            const name = `${(key as { light: number }).light}/${v}`;
+            if ((viewsOf(x) & (1 << v)) !== 0) drawnAt.set(name, f);
+            if (f >= views) longest = Math.max(longest, f - (drawnAt.get(name) ?? -1));
+          }
+        }
+      }
+      // The best light has its view every frame; the others share the rest, a light a turn and a view of it at least.
+      expect(drawnAt.size).toBe(views);
+      const round = Math.ceil((lights.length - 1) / (limit - 1)) + 1;
+      expect(reported, `${side}: the longest a light waited`).toBeLessThanOrEqual(round);
+      expect(longest, `${side}: the longest a view waited`).toBeLessThanOrEqual(6 * (round + 1));
+    }
+  });
+
+  it('draws the light largest on screen every frame while characters walk by, and the others and a newcomer in their turn', () => {
+    // The low tier's 2,048 atlas, four views a frame: a near spot, a second one, a point light, and one that comes into view.
+    const plan = new ShadowAtlasPlan(2048);
+    const lamps = (dirty: boolean, extra: AtlasRequest[] = []): AtlasRequest[] => [req(0, 1, dirty ? 1 : 0), req(1, 0.6, dirty ? 1 : 0), cube(2, 0.5, dirty ? ALL : 0), ...extra];
+    settle(plan, lamps(false), 80);
+    expect(plan.diagnostics()).toMatchObject({ tiled: 3, waiting: 0, drawn: 0 });
+    const bound = ATLAS_REDRAW_WAIT_FRAMES + 3;
+    const lastDrawn = new Map<object, number>();
+    let newcomerShown = -1;
+    for (let f = 0; f < 120; f += 1) {
+      const g = plan.update(lamps(true, f >= 60 ? [req(3, 0.3, 1)] : []), 1 / 60);
+      expect(viewsDrawn(g)).toBeLessThanOrEqual(atlasViewsAFrame(2048));
+      expect(viewsOf(g.get(keys[0]!)), `frame ${f}: the best light`).toBe(1);
+      for (const [key, x] of g) if (viewsOf(x) !== 0) lastDrawn.set(key, f);
+      for (const [key, x] of g) if (x.tiles !== null) expect(f - (lastDrawn.get(key) ?? 0)).toBeLessThanOrEqual(bound);
+      const n = g.get(keys[3]!);
+      if (n !== undefined && n.intensity > 0 && newcomerShown < 0) newcomerShown = f;
+    }
+    expect(newcomerShown).toBeGreaterThanOrEqual(60);
+    expect(newcomerShown).toBeLessThanOrEqual(60 + bound);
+  });
+
+  it('draws only the views told dirty, once more when what moved there has left, and none of a light nothing changed for', () => {
+    const plan = new ShadowAtlasPlan(4096);
+    settle(plan, [cube(0, 1), cube(1, 0.8)]);
+    const frame = (dirty: number, moving: number): number => {
+      const g = plan.update([cube(0, 1), { ...cube(1, 0.8, dirty), moving }], 1 / 60);
+      expect(viewsOf(g.get(keys[0]!))).toBe(0);
+      return viewsOf(g.get(keys[1]!));
+    };
+    expect(frame(0b10, 0b10)).toBe(0b10);
+    // It stands there: nothing to draw.
+    expect(frame(0, 0b10)).toBe(0);
+    // It walks on into the next view: that one, and the one it left, which still showed it.
+    expect(frame(0b100, 0b100)).toBe(0b110);
+    expect(frame(0, 0b100)).toBe(0);
+    // It is gone.
+    expect(frame(0, 0)).toBe(0b100);
+    expect(frame(0, 0)).toBe(0);
+  });
+
+  it('draws a new light\'s views over several frames and samples them once all are there; a resized one keeps its old tiles until then', () => {
+    const plan = new ShadowAtlasPlan(1024);
+    const limit = atlasViewsAFrame(1024);
+    let drawn = 0;
+    let frames = 0;
+    for (; drawn !== ALL; frames += 1) {
+      const g = plan.update([cube(0, 0.1)], 1 / 60).get(keys[0]!)!;
+      expect(count(g.views)).toBeLessThanOrEqual(limit);
+      drawn |= g.views;
+      expect(g.tiles !== null).toBe(drawn === ALL);
+    }
+    expect(frames).toBe(Math.ceil(6 / limit));
+    settle(plan, [cube(0, 0.1)]);
+    const old = plan.update([cube(0, 0.1)], 1 / 60).get(keys[0]!)!.tiles!;
+    // Nearer: larger tiles after the hold. Every frame shows the light with six tiles that were all drawn.
+    drawn = 0;
+    for (let f = 0; f < ATLAS_HOLD_FRAMES + 4; f += 1) {
+      const g = plan.update([cube(0, 0.25)], 1 / 60).get(keys[0]!)!;
+      drawn |= g.views;
+      expect(g.intensity).toBe(1);
+      expect(g.tiles![0]!.size).toBe(drawn === ALL ? old[0]!.size * 2 : old[0]!.size);
+    }
+    expect(drawn).toBe(ALL);
+  });
+
+  it('draws the views of a light that moved together, and says it is not in place until then', () => {
+    const plan = new ShadowAtlasPlan(2048);
+    const best = req(0, 1, 1);
+    settle(plan, [best, cube(1, 0.5)]);
+    const moved = { ...cube(1, 0.5), moved: true };
+    // Three views are left beside the best light's: six at once is more than a frame's, so it goes when two frames had room for them.
+    const first = plan.update([best, moved], 1 / 60).get(keys[1]!)!;
+    expect(viewsOf(first)).toBe(0);
+    expect(first.inPlace).toBe(false);
+    expect(first.tiles).not.toBeNull();
+    const second = plan.update([best, cube(1, 0.5)], 1 / 60).get(keys[1]!)!;
+    expect(viewsOf(second)).toBe(ALL);
+    expect(second.inPlace).toBe(true);
+    // One carried about (it moves every frame): all its views every second frame, never a part of them.
+    for (let f = 0; f < 20; f += 1) {
+      const g = plan.update([best, moved], 1 / 60).get(keys[1]!)!;
+      expect(viewsOf(g)).toBe(f % 2 === 1 ? ALL : 0);
+      expect(g.inPlace).toBe(f % 2 === 1);
+    }
+    // The light largest on screen is drawn where it is every frame.
+    for (let f = 0; f < 5; f += 1) expect(viewsOf(plan.update([{ ...cube(1, 2), moved: true }, best], 1 / 60).get(keys[1]!))).toBe(ALL);
+  });
+
+  it('draws nothing more once nothing moves, and tells a host drawing on demand when that is', () => {
+    const plan = new ShadowAtlasPlan(2048);
+    const lights = [req(0, 1), cube(1, 0.5), cube(2, 0.1), req(3, 0.2)];
+    settle(plan, lights, 80);
+    expect(plan.diagnostics()).toMatchObject({ tiled: 4, drawn: 0 });
+    // Every view dirty in one frame (a change anywhere): the frames it asks for draw each view once.
+    plan.update(lights.map((r) => ({ ...r, dirty: ALL })), 1 / 60);
+    let views = plan.diagnostics().drawn;
+    let frames = 1;
+    while (plan.moving() && frames < 100) {
+      plan.update(lights, 1 / 60);
+      views += plan.diagnostics().drawn;
+      frames += 1;
+    }
+    expect(views).toBe(14);
+    expect(frames).toBe(Math.ceil(14 / atlasViewsAFrame(2048)));
   });
 });

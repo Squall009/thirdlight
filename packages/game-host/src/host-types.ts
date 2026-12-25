@@ -156,7 +156,7 @@ export interface HostRenderAdapter {
   /** What the page's GPU measurement drives (gpu-measure.ts; the three-adapter `SceneAdapter` makes it). */
   gpuMeasure?(): import('./gpu-measure').GpuMeasureTarget | null;
   /** A player's render settings (AO kind, render scale, dynamic resolution; unset parts keep their value). */
-  setRenderSettings?(settings: { readonly ambientOcclusion?: 'off' | 'ssao' | 'gtao'; readonly renderScale?: number; readonly dynamicResolution?: boolean }): void;
+  setRenderSettings?(settings: { readonly ambientOcclusion?: 'off' | 'ssao' | 'gtao'; readonly renderScale?: number; readonly dynamicResolution?: boolean; readonly sharpPixels?: boolean }): void;
   /** The page's machine figure (a player's "texture memory" setting goes to it). */
   pageMemory?(): { setPlayer(scale: number | null): void };
 }

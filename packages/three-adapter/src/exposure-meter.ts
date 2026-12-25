@@ -28,6 +28,7 @@ import { METER_MIN_LUMINANCE } from '@thirdlight/runtime';
 import type { N } from './effects-tsl';
 import { readbackOwner } from './frame-parts';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
+import { partTexture, PicturePart } from './picture-part';
 
 const TSL = TSLTyped as unknown as Record<string, N>;
 const { Fn, clamp, float, ivec2, log2, luminance, mix, screenCoordinate, texture, uniform, uv, vec2, vec4 } = TSL;
@@ -40,6 +41,8 @@ const { Fn, clamp, float, ivec2, log2, luminance, mix, screenCoordinate, texture
 export interface MeterSource {
   readonly scene: THREE.Texture;
   readonly background: THREE.Texture | THREE.Color | null;
+  /** The part of both textures the frame took (absent or null: all of them). */
+  readonly part?: PicturePart | null;
 }
 
 /** The metered grid read back (texels across and down). */
@@ -51,6 +54,9 @@ const BLOCK = 8;
 const TAPS = 4;
 /** Half-float's largest value: a hotter pixel (a sun disc, an overflow) meters as this. */
 const MAX_LUMINANCE = 65504;
+
+/** A picture that takes all of its texture. */
+const WHOLE = new PicturePart();
 
 interface ReadingRenderer extends OwnTargetRenderer {
   readRenderTargetPixelsAsync(t: THREE.RenderTarget, x: number, y: number, w: number, h: number): Promise<ArrayBufferView>;
@@ -78,9 +84,10 @@ export class ExposureMeter {
   /** The newest metered grid (mean log2 luminance per texel, RGBA floats: red read) and how many readings came. */
   latest: Float32Array | null = null;
   readings = 0;
-  private readonly source: N = texture(new THREE.Texture());
+  private readonly part = new PicturePart();
+  private readonly source: N = partTexture(new THREE.Texture(), this.part);
   // The background under the scene's alpha: an image's texture or a colour, weighted 0 when the scene has none.
-  private readonly backTexture: N = texture(new THREE.Texture());
+  private readonly backTexture: N = partTexture(new THREE.Texture(), this.part);
   private readonly backColor: N = uniform(new THREE.Color());
   private readonly backFromTexture: N = uniform(0);
   private readonly backWeight: N = uniform(0);
@@ -91,7 +98,8 @@ export class ExposureMeter {
     const at = uv().add(vec2(((i + 0.5) / TAPS - 0.5) / (METER_WIDTH * BLOCK), ((j + 0.5) / TAPS - 0.5) / (METER_HEIGHT * BLOCK)));
     const front: N = this.source.sample(at);
     const back: N = mix(this.backColor, this.backTexture.sample(at).rgb, this.backFromTexture);
-    const rgb: N = front.rgb.add(back.mul(float(1).sub(front.a)).mul(this.backWeight));
+    // (An alpha above 1 is a sprite's mark, sprite-mark.ts.)
+    const rgb: N = front.rgb.add(back.mul(float(1).sub(front.a).max(0)).mul(this.backWeight));
     return log2(clamp(luminance(rgb), METER_MIN_LUMINANCE, MAX_LUMINANCE));
   });
   // The block of the fine grid under each texel (rows may come mirrored on one backend: a whole block either way).
@@ -103,9 +111,10 @@ export class ExposureMeter {
    * Meter `scene` (the scene pass's colour, just drawn) and start its read-back — unless a read-back is in
    * flight: a grid that would never be read is not drawn, so the meter runs once per read-back (every few frames).
    */
-  measure(renderer: unknown, { scene, background }: MeterSource): void {
+  measure(renderer: unknown, { scene, background, part }: MeterSource): void {
     if (this.disposed || this.busy) return;
     const r = renderer as ReadingRenderer;
+    this.part.copy(part ?? WHOLE);
     this.source.value = scene;
     const image = background !== null && (background as THREE.Texture).isTexture === true ? (background as THREE.Texture) : null;
     // Without an image the texture slot still binds a live texture (the scene's), weighted out.

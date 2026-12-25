@@ -26,7 +26,7 @@
  * it the project's environment and LOD tuning and a player's choice; a change
  * applies at once (nothing per frame).
  */
-import { deviceLightingTier, deviceQualityLevel, levelLighting, levelScalingIsEngineDefault, memoryBudgetBytes, qualityLevelOf, qualityLevelsOf, type DeviceGpuInfo, type DeviceLightingTier, type LightingTier, type QualityLevelConfig } from '@thirdlight/project-model';
+import { DEFAULT_QUALITY_LEVELS, deviceLightingTier, deviceQualityLevel, levelLeastScaleShare, levelLighting, levelScalingIsEngineDefault, memoryBudgetBytes, qualityLevelOf, qualityLevelsOf, type DeviceGpuInfo, type DeviceLightingTier, type LightingTier, type QualityLevelConfig } from '@thirdlight/project-model';
 
 import { MAX_RENDER_PIXEL_RATIO, type EnvironmentRenderer } from './environment';
 import { PageMemory, type PageMemoryDiagnostics } from './page-memory-machine';
@@ -181,15 +181,16 @@ export function createQualityControl(targets: QualityTargets, o: { readonly proj
     // The engine's levels' scale and dynamic resolution are defaults: a project's own render_scale and
     // dynamic_resolution settings stay its own, also where the project copied the engine's level. A
     // project's own scale on a level sets it over the project's.
-    const scaling = { ...(l.renderScale !== undefined ? { renderScale: l.renderScale } : {}), ...(l.dynamicResolution !== undefined ? { dynamicResolution: l.dynamicResolution } : {}) };
     const engine = levelScalingIsEngineDefault(l);
+    const from = engine ? DEFAULT_QUALITY_LEVELS.find((d) => d.id === l.id)! : l;
+    const scaling = { ...(from.renderScale !== undefined ? { renderScale: from.renderScale } : {}), ...(from.dynamicResolution !== undefined ? { dynamicResolution: from.dynamicResolution } : {}) };
     targets.renderControl.setLevel(
       {
         ...(l.ambientOcclusion !== undefined ? { ambientOcclusion: l.ambientOcclusion } : {}),
         ...(engine ? {} : scaling),
         ...(l.occlusionCulling !== undefined ? { occlusionCulling: l.occlusionCulling } : {}),
       },
-      engine ? scaling : {},
+      engine ? { ...scaling, leastScaleShare: levelLeastScaleShare(l) } : {},
     );
     targets.lodTuning.set({ ...projectLod, ...(l.lodBias !== undefined ? { bias: l.lodBias } : {}) });
     const lit = levelLighting(l);

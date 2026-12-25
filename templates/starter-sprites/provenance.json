@@ -1,0 +1,5 @@
+{
+  "template": "starter-sprites",
+  "generatedBy": "templates/starter-sprites/tools/build-template.mts",
+  "note": "Original content: every picture is drawn, pixel by pixel, by the scripts beside that one (people.mts, scenery.mts, props.mts); no downloaded or third-party content. setup/pack.json lists the files with their digests."
+}

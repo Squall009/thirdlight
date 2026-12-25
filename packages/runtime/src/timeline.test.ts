@@ -9,6 +9,7 @@ import { canonicalTimeline, timelineRefs, validateTimeline, type ModelErrorV2, t
 import type { ActionFrame } from './actions';
 import { dialogueForRuntime } from '@thirdlight/project-model';
 import { DialogueRunner } from './dialogue';
+import { SpriteSystem } from './sprite-system';
 import { evaluateTimelineAt, timelineEase, transformTrackAt, valueTrackAt, TimelineSystem, type TimelineHost, type TimelineTransformPose } from './timeline';
 
 const HZ = 60;
@@ -346,6 +347,54 @@ describe('the system', () => {
     validateTimeline({ ...tl, tracks: [{ trackId: 'x', type: 'materialSwap', target: 'house', keys: [{ time: 0, materials: {} }, { time: 1, materials: { roof: 'Not An Id!' } }] }] }, '', bad as never);
     expect(bad.map((e) => (e as { path: string }).path)).toEqual(['/tracks/0/keys/0/materials', '/tracks/0/keys/1/materials/roof']);
     expect(timelineRefs([tl]).materials).toEqual(['mat-ash', 'mat-burnt']);
+  });
+
+  it('sprite keys play, hold, slow and turn the bound sprite; what is wrong with one is refused; an object without a sprite warns once', () => {
+    const errors = (key: Record<string, unknown>): string[] => {
+      const found: ModelErrorV2[] = [];
+      validateTimeline({ timelineId: 't', name: 'T', duration: 3, slots: [{ name: 'actor' }], tracks: [{ trackId: 's', type: 'sprite', target: 'actor', keys: [{ time: 0, ...key }] }] }, '', found);
+      return found.map((e) => `${e.code} ${e.path}`);
+    };
+    for (const ok of [{ animation: 'Walk left' }, { frame: 'barrel' }, { speed: 0 }, { direction: 'movement' }, { animation: 'walk', speed: 2, direction: 'back-left' }]) expect(errors(ok), JSON.stringify(ok)).toEqual([]);
+    expect(errors({})).toEqual(['field_missing /tracks/0/keys/0']);
+    expect(errors({ animation: 'walk', frame: 'barrel' })).toEqual(['field_unexpected /tracks/0/keys/0/frame']);
+    expect(errors({ speed: 11, direction: 'up' })).toEqual(['field_value /tracks/0/keys/0/speed', 'field_value /tracks/0/keys/0/direction']);
+    expect(errors({ animation: 'walk', fade: 1 })).toEqual(['field_unexpected /tracks/0/keys/0/fade']);
+
+    const f = fakeHost();
+    f.host.sprite = { cue: (id, k) => (f.log.push(`cue ${id} ${k.animation ?? k.frame ?? ''} ${k.speed ?? ''}`), id === 'actor'), pass: (id, steps) => void f.log.push(`pass ${id} ${steps}`) };
+    const tl = canonicalTimeline({ timelineId: 't', name: 'T', duration: 1, slots: [{ name: 'a', entity: 'actor' }, { name: 'b', entity: 'other' }], tracks: [{ trackId: 's', type: 'sprite', target: 'a', keys: [{ time: 0.1, animation: 'walk', speed: 2 }, { time: 0.5, frame: 'barrel' }] }, { trackId: 'o', type: 'sprite', target: 'b', keys: [{ time: 0.2, speed: 1 }, { time: 0.3, speed: 2 }] }] });
+    const sys = new TimelineSystem([tl], HZ, f.host);
+    sys.play('t');
+    for (let i = 0; i < 61; i++) sys.step(i, null);
+    expect(f.log).toEqual(['cue actor walk 2', 'cue other  1', 'warn timeline "t": "other" has no sprite', 'cue other  2', 'cue actor barrel ']);
+  });
+
+  it('a skipped timeline leaves its sprites where watching it would have, wherever it is skipped', () => {
+    const sheet = { sheetId: 'hero', animations: [{ name: 'idle', loop: true as const, steps: [[70], [90]] as [number][] }, { name: 'open', steps: [[100], [150], [300]] as [number][] }] };
+    const tl = canonicalTimeline({ timelineId: 't', name: 'T', duration: 2, slots: [{ name: 'door', entity: 'door' }], tracks: [{ trackId: 's', type: 'sprite', target: 'door', keys: [{ time: 0.5, animation: 'open' }, { time: 1.4, animation: 'idle', speed: 1.5, direction: 'left' }] }] });
+    /** The door's picture and its place in it, some steps after the timeline has ended. */
+    const played = (skipAt: number): unknown => {
+      const sprites = new SpriteSystem([sheet], { hz: HZ, seed: 0, inactive: () => new Set(), stepIndex: () => 0, worldMatrix: () => false, warn: () => {} });
+      sprites.add([{ id: 'door', components: { sprite: { sheet: 'hero' } } } as never]);
+      const sys = new TimelineSystem([tl], HZ, { ...fakeHost().host, sprite: sprites.timelinePort });
+      const h = sys.play('t');
+      let i = 0;
+      const step = (): void => {
+        // The timelines step before the sprites, as in the game.
+        sys.step(i++, null);
+        sprites.step([]);
+      };
+      while (sys.state(h) !== 'ended') {
+        if (i === skipAt) sys.skip(h);
+        step();
+      }
+      for (let k = 0; k < 7; k++) step();
+      return [sprites.pictures.get('door'), sprites.saveState()['door']];
+    };
+    const watched = played(-1);
+    expect(watched).toMatchObject([{ animation: 'idle', direction: 'left' }, { speed: 1.5 }]);
+    for (const at of [0, 1, 20, 29, 30, 31, 60, 83, 84, 85, 119]) expect(played(at), `skipped at step ${at}`).toEqual(watched);
   });
 
   it('environment keys switch presets through the port; skip applies them at once', () => {

@@ -34,13 +34,8 @@ import { batchRefusal } from './batching';
 import { buildCharacterLod, characterDrawn, copySkinned, drawsOf, takeRigMeshes, type CharacterLodMember, type RigLodMesh } from './character-lod';
 import { preparePart, rigSkeletonOf, shareRigSkeleton, wearPartMesh, type PartPrepareResult, type PreparedPart, type RigSkeleton } from './model-parts';
 import { noteGroupBind, SKIN_POOL_KEY, type SkinPalettes } from './skin-palettes';
+import { CHARACTER_SPHERE_MARGIN } from './skinned-spheres';
 import type { ModelInstance, PreparedVisualResource } from './visual';
-
-/**
- * How much the character's bind-pose sphere grows (a fraction of its
- * radius): ordinary clips (a swing of the arms, a step) stay inside it.
- */
-export const CHARACTER_SPHERE_MARGIN = 0.25;
 
 /** `mesh.userData[CHARACTER_PART_KEY]`: the slot whose part this skinned mesh draws. */
 export const CHARACTER_PART_KEY = '__tlPart';

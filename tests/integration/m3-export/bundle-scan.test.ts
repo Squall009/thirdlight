@@ -218,9 +218,9 @@ describe('M3 export bundle re-measurement + production parity', () => {
     const addons = inputs.filter((p) => p.includes('three/examples/jsm/')).map((p) => p.slice(p.indexOf('three/examples/jsm/') + 'three/examples/jsm/'.length)).sort();
     // GLTFLoader and its two utils, plus three's Draco/KTX2
     // loaders with their helpers and the meshopt decoder, plus
-    // the node post passes of the WebGPURenderer path (the DOF
-    // node pulls in the Gaussian blur node, SSAO its depth-aware blur; FSR 1
-    // upscales a render scale below 1, TAAU with its helpers the temporal upscale), and the LTC tables of three's rectangle-light maths (area lights' highlights) — nothing else (baked probes draw
+    // the node post passes of the WebGPURenderer path (SSAO pulls in
+    // its depth-aware blur; FSR 1
+    // upscales a render scale below 1, TAAU with its helpers the temporal upscale), and the LTC tables of three's rectangle-light maths (area lights' highlights) — nothing else (depth of field is the engine's own; baked probes draw
     // through the engine's own probe lighting, not three's grid; the physical
     // sky is the engine's own copy of three's TSL sky, its clouds on the
     // engine's drift). The WebGL sky, EffectComposer passes and shaders are
@@ -235,11 +235,9 @@ describe('M3 export bundle re-measurement + production parity', () => {
       'loaders/KTX2Loader.js',
       'math/ColorSpaces.js',
       'tsl/display/BloomNode.js',
-      'tsl/display/DepthOfFieldNode.js',
       'tsl/display/FSR1Node.js',
       'tsl/display/FXAANode.js',
       'tsl/display/GTAONode.js',
-      'tsl/display/GaussianBlurNode.js',
       'tsl/display/SMAANode.js',
       'tsl/display/SSAONode.js',
       'tsl/display/TAAUNode.js',

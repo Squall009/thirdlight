@@ -46,6 +46,11 @@ nothing), so one timeline serves any actors.
   with [`ctx.character`](gameplay.md#scene-transitions-impulses-facing-camera-tracking-looks-and-event-sounds).
 - **Animator** — set a parameter, fire a trigger, or go to a state (with a
   crossfade) on the target's animator.
+- **Sprite** — the target's [sprite](sprites.md) plays an animation of its sheet from its
+  start, or holds one frame; **speed** sets how fast its animations play from
+  the key on, **direction** where the figure faces. What it plays stays when
+  the timeline ends. On an object with an animator only the direction works:
+  its states say what is shown, so use an Animator track for that.
 - **Audio** — music change (crossfade; no asset: silence), give the music back,
   a stinger, an SFX (optional loop, length, position of a
   bound object). The track can give the music back when the timeline ends.
@@ -88,7 +93,8 @@ run starts**) or when a signal fires (**Play on signal**). Its **skip action**
 **Skip** applies each track's end state at once: the last camera (cut), the
 transforms, material values, fade and letterbox at the end, the remaining
 animator parameter sets and state changes (triggers are dropped), the
-remaining music changes (the music owner and track end as if played; stingers
+sprites' remaining keys (each sprite is where it would be had the timeline
+played), the remaining music changes (the music owner and track end as if played; stingers
 and SFX are not played, the sounds it started stop), the remaining activation
 keys, the remaining signals (unless a key says drop), the remaining character
 keys (a walk becomes a placement on its mark, a walk under way lands there,
@@ -111,7 +117,9 @@ dragged along the ruler (one command per drag), a key inspector for the
 selected key, **Add key at playhead**. Clicking or dragging the ruler scrubs:
 the Scene view stays visible above the timeline and shows the bound objects
 where the timeline puts them and the live camera's frustum at that time;
-animator tracks show the state their keys lead to; a character track shows
+animator tracks show the state their keys lead to; a sprite that the timeline
+moves or cues shows the picture and the side it has in the game at that time;
+a character track shows
 the character on its keys' marks (a walk slides it there by the next key;
 Play walks it at its own speed); sound, effects, signals and dialogue play in
 Play only. A character key starts where the character stands (**Capture the

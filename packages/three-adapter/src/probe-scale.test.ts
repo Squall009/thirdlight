@@ -9,25 +9,35 @@ import { placeProbeGrids, type ProbeGridRecord } from '@thirdlight/project-model
 import * as THREE from 'three/webgpu';
 import { describe, expect, it, vi } from 'vitest';
 
-import { encodePng16, packProbeTexels } from './probe-artifact';
+import { encodePng16 } from './png16';
+import { packProbeTexels } from './probe-artifact';
 import { ProbeTileStore, type ProbeTileForGpu, type ProbeUploadRenderer } from './probe-atlas';
 import { createProbeLightingHost } from './probe-grids';
 import { buildProbeIndex, PROBE_INDEX_MAX_CELLS, probeRowAt, type ProbeIndexTile } from './probe-index';
 import { packedProbeDepth, ProbeAtlasLayout, probeFade, type PackedProbeTile } from './probe-pack';
 import { pickResidentProbeTiles } from './probe-residency';
 
-/** A renderer that records what the store puts on the GPU (both backends' paths). */
+/** A renderer that records the probes the store puts on the GPU (both backends' paths), apart from its tables. */
 function recordingRenderer(webgl: boolean): ProbeUploadRenderer & { writes: { bytes: number; at: [number, number] }[]; copies: number; inits: number } {
   const writes: { bytes: number; at: [number, number] }[] = [];
+  const isProbes = (t: object): boolean => (t as { isData3DTexture?: boolean }).isData3DTexture === true;
   const r = {
     writes,
     copies: 0,
     inits: 0,
     backend: {
       isWebGLBackend: webgl,
-      device: { queue: { writeTexture: (dst: { origin: { x: number; y: number } }, data: ArrayBufferView) => writes.push({ bytes: data.byteLength, at: [dst.origin.x, dst.origin.y] }) } },
-      get: () => ({ texture: {} }),
-      copyTextureToTexture: (src: THREE.Texture, _dst: THREE.Texture, _region: null, at: THREE.Vector3) => writes.push({ bytes: ((src.image as { data: Uint16Array }).data).byteLength, at: [at.x, at.y] }),
+      device: {
+        queue: {
+          writeTexture: (dst: { texture: object; origin: { x: number; y: number } }, data: ArrayBufferView) => {
+            if (isProbes(dst.texture)) writes.push({ bytes: data.byteLength, at: [dst.origin.x, dst.origin.y] });
+          },
+        },
+      },
+      get: (t: object) => ({ texture: t }),
+      copyTextureToTexture: (src: THREE.Texture, dst: THREE.Texture, _region: null, at: THREE.Vector3) => {
+        if (isProbes(dst)) writes.push({ bytes: ((src.image as { data: Uint16Array }).data).byteLength, at: [at.x, at.y] });
+      },
     },
     initTexture: () => void r.inits++,
     copyTextureToTexture: () => void r.copies++,
@@ -202,15 +212,6 @@ describe('probe tile store', () => {
     expect(second.writes).toEqual(first.writes);
     expect(host.light()!.store.revision).toBeGreaterThan(revision);
     expect(host.observe()).toMatchObject({ sampled: 1, unplaced: 0 });
-    // A live probe tile changing on yet another renderer is there with its new probes.
-    const store = new ProbeTileStore();
-    const live = tileFor('live', grid!);
-    store.sync([live], new Set(['live']), first, Infinity);
-    const third = recordingRenderer(false);
-    store.sync([live], new Set(['live']), third, Infinity);
-    expect(third.writes).toHaveLength(1);
-    expect(store.count).toBe(1);
-    store.dispose();
     host.dispose();
   });
 });

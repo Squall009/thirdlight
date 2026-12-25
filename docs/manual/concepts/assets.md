@@ -26,7 +26,8 @@ it.
 
 Things you make inside Thirdlight are **resources**: materials, prefabs,
 scripts, animator controllers, graphs, effects, script libraries, UI
-documents and themes, dialogues, timelines and environment presets. Each is
+documents and themes, dialogues, timelines, environment presets and [sprite
+sheets](../features/sprites.md). Each is
 one `<name>.<kind>.json` file in the game folder. Resources and assets are
 listed, searched and moved in the same Project window.
 
@@ -53,18 +54,18 @@ UI document, …). Double-click a resource to open its editor.
 
 ## Through the API
 
-[`importAssets`](../reference/ops-detail-a-s.md#op-importAssets) imports a
-folder; [`updateAssets`](../reference/ops-detail-s-w.md#op-updateAssets)
-imports any number of files again; [`publishAsset`](../reference/ops-detail-a-s.md#op-publishAsset) makes
-an uploaded file an asset; [`setAssetOptions`](../reference/ops-detail-s-w.md#op-setAssetOptions)
-changes import settings; [`setLabels`](../reference/ops-detail-s-w.md#op-setLabels)
-and [`setAddress`](../reference/ops-detail-a-s.md#op-setAddress) name things
-for scripts; [`deleteAsset`](../reference/ops-detail-a-s.md#op-deleteAsset)
+[`importAssets`](../reference/ops-detail-a-r.md#op-importAssets) imports a
+folder; [`updateAssets`](../reference/ops-detail-r-w.md#op-updateAssets)
+imports any number of files again; [`publishAsset`](../reference/ops-detail-a-r.md#op-publishAsset) makes
+an uploaded file an asset; [`setAssetOptions`](../reference/ops-detail-r-w.md#op-setAssetOptions)
+changes import settings; [`setLabels`](../reference/ops-detail-r-w.md#op-setLabels)
+and [`setAddress`](../reference/ops-detail-r-w.md#op-setAddress) name things
+for scripts; [`deleteAsset`](../reference/ops-detail-a-r.md#op-deleteAsset)
 deletes a file and its sidecar, and is refused while anything uses it;
-[`deleteResources`](../reference/ops-detail-a-s.md#op-deleteResources) deletes
+[`deleteResources`](../reference/ops-detail-a-r.md#op-deleteResources) deletes
 any number of items and folders, and leaves what is still used.
 Uploads go through MCP's `tl_content_upload`. The asset fields are in
-[assets in the reference](../reference/content-blocks-dialogue-settings.md#content-assets).
+[assets in the reference](../reference/content-blocks-shell.md#content-assets).
 
 There is no limit on how many assets or resources a project holds. Limits
 apply to the size of one file and to the game's memory; see

@@ -8,7 +8,7 @@ Every declaration the script API reaches, as the runtime declares it (doc commen
 ## `BehaviorAnimatorHandle`
 
 ```ts
-/** One entity's animator, as a script sees it. */
+/** One entity's animator, as a script sees it: the states of its model's clips, or of its sprite's animations. */
 export interface BehaviorAnimatorHandle {
   /**
    * Set a float/int/bool parameter; false for an unknown name or a wrong type.
@@ -36,7 +36,7 @@ export interface BehaviorAnimatorHandle {
    */
   state(layer?: number): string;
   /**
-   * Go to a state by name over `fade` seconds (0: at once), on layer `layer` (0: the base layer, 1 the first override layer), the state starting at normalized time `time` (0–1 of its length; 0: its beginning). False for an unknown state or layer, or a time below 0.
+   * Go to a state by name over `fade` seconds (0: at once; a sprite's states always change at once), on layer `layer` (0: the base layer, 1 the first override layer), the state starting at normalized time `time` (0–1 of its length; 0: its beginning). False for an unknown state or layer, or a time below 0.
    * @graphNode Play animator state
    * @graphLabel state state
    */
@@ -86,16 +86,114 @@ export interface BehaviorAnimatorHandle {
 }
 ```
 
+<a id="script-type-behavior-sprite-handle"></a>
+## `BehaviorSpriteHandle`
+
+```ts
+/**
+ * A sprite's playback (`ctx.sprite(id)`): the animations of its sprite sheet,
+ * which way the figure faces, and the sheet itself. Its colours are fields of
+ * its component (`ctx.entity(id).set('sprite', { tint })`). Where the object
+ * has an animator, its states say what plays (`ctx.animator(id)`): `play`,
+ * `queue`, `stop`, `show` and `setSpeed` then change nothing (a warning once,
+ * false); turning the figure and changing its sheet stay.
+ */
+export interface BehaviorSpriteHandle {
+  /**
+   * Play an animation of its sheet from the start. The one that plays already goes on, unless `restart` starts it again. Without a name it goes on where it was held, or starts again when it had ended. What waited in the queue goes. False when the sheet has no such animation: the picture stays.
+   * @graphNode Play sprite animation
+   * @graphLabel name animation
+   */
+  play(name?: string, restart?: boolean): boolean;
+  /**
+   * Play an animation when the one that plays now reaches its end (a looping one: the end of this round), after those that wait already; at once while nothing plays. False when the sheet has no such animation.
+   * @graphNode Queue sprite animation
+   * @graphLabel name animation
+   */
+  queue(name: string): boolean;
+  /**
+   * Hold the picture it shows. `play()` goes on from there.
+   * @graphNode Hold sprite picture
+   */
+  stop(): void;
+  /**
+   * Show one frame of its sheet instead of an animation, until one is played (an item's picture, a lever's other side).
+   * @graphNode Show sprite frame
+   * @graphLabel frame frame
+   */
+  show(frame: string): boolean;
+  /**
+   * Set the playback speed: 1 as the sheet has it, 0 holds the picture. False for a value outside 0–10.
+   * @graphNode Set sprite speed
+   * @graphDefault speed 1
+   */
+  setSpeed(speed: number): boolean;
+  /**
+   * The playback speed.
+   * @graphPure
+   * @graphNode Sprite speed
+   */
+  speed(): number;
+  /**
+   * Where the figure faces: `object` (as its object is turned), `movement` (the way it last moved), or one side every view sees: `front`, `front-right`, `right`, `back-right`, `back`, `back-left`, `left`, `front-left`. False for another word.
+   * @graphNode Set sprite direction
+   */
+  setDirection(direction: string): boolean;
+  /**
+   * Turn the figure to a direction on the ground (world x and z, any length), until `setDirection` says otherwise. Every view shows the side it then sees. False for 0, 0.
+   * @graphNode Turn sprite to
+   */
+  face(x: number, z: number): boolean;
+  /**
+   * Show another sprite sheet (another costume): it goes on in the animation of the same name, else at the start of that sheet's first. False when the game has no such sheet.
+   * @graphNode Set sprite sheet
+   * @graphLabel sheetId sheet
+   */
+  setSheet(sheetId: string): boolean;
+  /**
+   * The id of the sprite sheet it shows.
+   * @graphPure
+   * @graphNode Sprite sheet
+   */
+  sheet(): string;
+  /**
+   * The name of its animation ("" while it shows one frame).
+   * @graphPure
+   * @graphNode Sprite animation
+   */
+  animation(): string;
+  /**
+   * Which step of its animation shows, from 0.
+   * @graphPure
+   * @graphNode Sprite step
+   */
+  step(): number;
+  /**
+   * Seconds into its animation, as at speed 1.
+   * @graphPure
+   * @graphNode Sprite time
+   */
+  time(): number;
+  /**
+   * Whether its animation plays: false once one that does not loop has reached its end, while it is held, and while one frame shows.
+   * @graphPure
+   * @graphNode Sprite playing
+   */
+  playing(): boolean;
+}
+```
+
 <a id="script-type-animator-event-record"></a>
 ## `AnimatorEventRecord`
 
 ```ts
-/** A clip event an animator passed. */
+/** An event an animator's clip or a sprite's animation passed. */
 export interface AnimatorEventRecord {
   readonly entityId: string;
   readonly name: string;
+  /** The clip's name, or the sprite's animation. */
   readonly clip: string;
-  /** The step in which the clip passed the event. */
+  /** The step in which it was passed. */
   readonly stepIndex: number;
 }
 ```
@@ -1047,54 +1145,5 @@ export interface BehaviorMaterials {
    * @graphLabel materialId material
    */
   getData(entityId: string, param: string, x: number, y: number, materialId?: string): number[] | null;
-}
-```
-
-<a id="script-type-behavior-parts"></a>
-## `BehaviorParts`
-
-```ts
-/**
- * `ctx.parts` — the parts a character wears (a chest, boots, a weapon): skinned meshes made for its model (the
- * rig), moved by its animator. A change shows once the part has loaded (the old part stays drawn until then, and
- * the animation never restarts); load a part ahead with `ctx.assets.load(partId)` to have it ready.
- */
-export interface BehaviorParts {
-  /**
-   * Wear a part in a slot of an object (its model is the rig; the part's "Part for" names that model). True when
-   * accepted (`get` reads it back at once); false and a warning in the play log when refused: an unknown object,
-   * an object without a model, a slot name that is not an identifier (or past the slots an object may have), or an
-   * asset that is not a part of this rig.
-   * @graphNode Wear part
-   * @graphLabel entityId object
-   * @graphAsset assetId model
-   */
-  set(entityId: string, slot: string, assetId: string): boolean;
-  /**
-   * Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an
-   * object without a model or a bad slot name.
-   * @graphNode Take off part
-   * @graphLabel entityId object
-   */
-  clear(entityId: string, slot: string): boolean;
-  /**
-   * The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object
-   * unknown.
-   * @graphPure
-   * @graphNode Part worn
-   * @graphLabel entityId object
-   */
-  get(entityId: string, slot: string): string | null;
-  /**
-   * Every slot of an object and the part worn in it (null: empty); empty for an unknown object.
-   * @graphNode skip a map of slots; read one with Part worn
-   */
-  slots(entityId: string): Readonly<Record<string, string | null>>;
-  /**
-   * Many slot writes at once (a crowd dressed in one step; `assetId` null empties the slot), each checked as `set`
-   * and `clear` check it. Returns how many were accepted.
-   * @graphNode skip a list of writes; use Wear part in a loop
-   */
-  setMany(batch: readonly { readonly entityId: string; readonly slot: string; readonly assetId: string | null }[]): number;
 }
 ```

@@ -38,8 +38,8 @@ export interface HostSavesConfig {
   readonly setVolume?: (bus: SettingsVolumeBinding, value: number) => void;
   /** Apply a player's frame-rate cap (30, 60, 120 or 'none'). */
   readonly setFrameRateCap?: (fps: string) => void;
-  /** Apply a player's render settings (AO kind, render scale, dynamic resolution). */
-  readonly setRenderSettings?: (settings: { readonly ambientOcclusion?: 'off' | 'ssao' | 'gtao'; readonly renderScale?: number; readonly dynamicResolution?: boolean }) => void;
+  /** Apply a player's render settings (AO kind, render scale, dynamic resolution, sharp pixels). */
+  readonly setRenderSettings?: (settings: { readonly ambientOcclusion?: 'off' | 'ssao' | 'gtao'; readonly renderScale?: number; readonly dynamicResolution?: boolean; readonly sharpPixels?: boolean }) => void;
   /** Apply a player's "texture memory" (a scale of the cache-like GPU budgets, 1 to `MEMORY_SCALE_MAX`). */
   readonly setTextureMemory?: (scale: number) => void;
   /** Apply a player's pad button style (the labels glyphs show). */
@@ -76,6 +76,8 @@ export function startHostSaves(c: HostSavesConfig): ProjectSaveService {
         if (scale !== undefined) c.setRenderSettings?.({ renderScale: scale });
       } else if (binding === 'dynamicResolution') {
         if (typeof value === 'boolean') c.setRenderSettings?.({ dynamicResolution: value });
+      } else if (binding === 'sharpPixels') {
+        if (typeof value === 'boolean') c.setRenderSettings?.({ sharpPixels: value });
       } else if (binding === 'textureMemory') {
         if (typeof value === 'number' && Number.isFinite(value)) c.setTextureMemory?.(value);
       } else if (binding === 'padStyle') {

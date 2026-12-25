@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
-import { environmentHasLook, layerEnvironment, type EnvironmentLike } from './environment';
+import { environmentHasLook, layerEnvironment, sharpFit, type EnvironmentLike } from './environment';
 import { cloudDriftUniform, createSkyMesh, followCamera } from './environment-nodes';
 
 const BASE: EnvironmentLike & { wind?: unknown } = {
@@ -72,5 +72,48 @@ describe('the sky round the camera', () => {
     }
     // The sky's own size is unchanged: it is drawn on the far plane, so the far plane never clips it.
     expect(sky.scale.x).toBe(4500);
+  });
+});
+
+describe('the size a sharp picture is drawn at', () => {
+  /** The canvas over a whole screen of `width` × `height` pixels of its own, scaled to `percent`. */
+  const on = (width: number, height: number, percent: number, cap?: number): [number, number, number] => {
+    const f = sharpFit(width, height, percent / 100, cap);
+    return [f.width, f.height, f.step];
+  };
+
+  it.each([
+    [1280, 720, 100, 1280, 720, 1],
+    [1920, 1080, 100, 1920, 1080, 1],
+    [3840, 2160, 100, 3840, 2160, 1],
+    // A laptop's panel shows as many pixels scaled as not.
+    [1920, 1080, 125, 1920, 1080, 1],
+    [1920, 1080, 150, 1920, 1080, 1],
+    [1920, 1200, 175, 1920, 1200, 1],
+    [2560, 1440, 125, 2560, 1440, 1],
+    // A 4K screen's are past what a quality level means by one drawn pixel a CSS pixel.
+    [2560, 1440, 150, 1280, 720, 2],
+    [3840, 2160, 150, 1920, 1080, 2],
+    [3840, 2160, 175, 1920, 1080, 2],
+    [3840, 2160, 200, 1920, 1080, 2],
+    [3840, 2160, 250, 1920, 1080, 2],
+    [3840, 2160, 300, 1280, 720, 3],
+    [1080, 2400, 300, 360, 800, 3],
+    // Zoomed out, a CSS pixel is less than one of the display's.
+    [1920, 1080, 80, 1920, 1080, 1],
+  ])('%i × %i at %i %%: %i × %i, each pixel %i of the display\'s', (width, height, percent, w, h, step) => {
+    expect(on(width, height, percent)).toEqual([w, h, step]);
+  });
+
+  it('follows a quality level that draws more of a dense display', () => {
+    expect(on(3840, 2160, 150, 1.5)).toEqual([3840, 2160, 1]);
+    expect(on(3840, 2160, 200, 2)).toEqual([3840, 2160, 1]);
+  });
+
+  it('says how many pixels it draws for a CSS pixel, and is never without one', () => {
+    expect(sharpFit(3840, 2160, 1.5).ratio).toBe(0.75);
+    expect(sharpFit(1921, 1081, 2)).toEqual({ step: 2, width: 961, height: 541, ratio: 1 });
+    expect(sharpFit(0, 0, 3)).toEqual({ step: 3, width: 1, height: 1, ratio: 1 });
+    expect(sharpFit(800, 600, undefined)).toEqual({ step: 1, width: 800, height: 600, ratio: 1 });
   });
 });

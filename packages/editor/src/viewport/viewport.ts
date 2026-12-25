@@ -53,7 +53,7 @@ import {
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import type { DecalComponent, InstanceBrush, InstanceStroke } from '@thirdlight/project-model';
 import * as THREE from 'three';
-import type { OcclusionCulling, EnvironmentBlendView } from '@thirdlight/runtime';
+import type { EnvironmentBlendView } from '@thirdlight/runtime';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { ProjectedEntity } from '../session/projection';
 import { effectiveFlagsOf, type EffectiveEntityFlags } from '../session/hierarchy';
@@ -78,7 +78,7 @@ import { EntityOverlays } from './entity-overlays';
 import type { SceneViewAssets } from './scene-assets';
 import { ViewPreviews } from './view-previews';
 import type { FrameInsets } from './frame-view';
-import { ViewportLook } from './viewport-look';
+import { ViewportLook, type SceneViewRenderSettings } from './viewport-look';
 import { CameraOverlay, type TimelinePreview } from './camera-overlay';
 import { SceneQueries } from './scene-queries';
 import { ViewFraming } from './view-framing';
@@ -159,6 +159,7 @@ export class Viewport {
     requestRender: () => this.requestRender(),
     selected: () => this.selectedId,
     projected: () => this.projected,
+    sprites: () => this.source.sprites,
     map: {
       orbit: () => this.orbit,
       voxels: () => this.voxels,
@@ -239,6 +240,8 @@ export class Viewport {
     this.rendererInfoNow = { requested: this.rendererChoice.preference, source: this.rendererChoice.source, backend: null, api: null, state: 'initialising', reason: 'choosing a backend', recoveries: 0 };
     this.source = new SceneSource({
       assetKey: (assetId) => this.assets.assetKey(assetId),
+      sheetKey: (sheetId) => this.assets.sheetKey(sheetId),
+      sheet: (sheetId) => this.assets.sprites.sheet(sheetId),
       instanceChunkSize: () => this.instanceChunk,
     });
     this.source.setCamera(this.camera);
@@ -426,7 +429,7 @@ export class Viewport {
       snapshot: { scene: { schemaVersion: 4, entities: [] }, scenes: [] } as never,
       resources: assets.resources,
       background: SCENE_BACKGROUND,
-      // The project's LOD tuning, AO kind and occlusion culling as last set.
+      // The project's LOD tuning and render settings as last set.
       ...this.look.adapterOptions(),
       // The voxel worlds answer the rooms the previews' subject stands in, as a game page's do (see-through-preview.ts).
       seeThrough: { rooms: this.voxels.views.rooms },
@@ -459,6 +462,7 @@ export class Viewport {
       materials: { library: assets.materialLibrary, defs: [], wind: null, loadTexture: assets.loadTexture },
       environment: { value: {}, loadTexture: assets.loadTexture },
       lights: { loadTexture: assets.loadTexture },
+      sprites: assets.sprites,
       lighting: { bakes: {}, loadTexture: assets.loadTexture, loadBytes: assets.loadBytes },
     });
     adapter.threeScene?.().add(this.overlay);
@@ -502,14 +506,9 @@ export class Viewport {
     this.look.setLodTuning(tuning);
   }
 
-  /** The project's ambient occlusion kind changed: a look's AO is drawn with it. */
-  setAmbientOcclusion(kind: 'off' | 'ssao' | 'gtao'): void {
-    this.look.setAmbientOcclusion(kind);
-  }
-
-  /** The project's occlusion culling setting changed: the view culls as Play does. */
-  setOcclusionCulling(mode: OcclusionCulling): void {
-    this.look.setOcclusionCulling(mode);
+  /** The project's render settings changed: a look's AO, the edges and the culling are drawn as Play draws them. */
+  setRenderSettings(settings: SceneViewRenderSettings): void {
+    this.look.setRenderSettings(settings);
   }
 
   /** A loaded instance buffer (the copies' transforms), if here. */
@@ -716,6 +715,7 @@ export class Viewport {
     const renderer = adapter.currentRenderer?.() ?? null;
     // The effect preview steps before the frame and keeps the view drawing while it plays.
     const playing = this.views.effects.step(renderer);
+    const spritesPlay = this.source.sprites.step(performance.now());
     // Animated materials (wind, water) tick with the frame (the adapter ticks them) and keep the view drawing;
     // nothing else draws unless something asked for a frame (render on demand).
     const animated = this.assets.materialLibrary.animated();
@@ -747,7 +747,7 @@ export class Viewport {
     this.marks.failures(adapter, this.cb.onModelFailures);
     // The live light settles over frames (a lamp switched, a bake's light restored): drawn again until it has. A
     // moving fluid alone keeps drawing without holding the view unsettled.
-    const busy = playing || this.views.occlusion.animating || this.sceneLighting.animating || adapter.lightSettling?.() === true;
+    const busy = playing || spritesPlay || this.views.occlusion.animating || this.sceneLighting.animating || adapter.lightSettling?.() === true;
     if (busy || animated) this.requestRender(!busy && !this.assets.materialLibrary.animated(true));
     if (!playing) this.views.effects.idle();
   }

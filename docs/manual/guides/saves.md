@@ -4,7 +4,7 @@
 your scripts keep, plus the game's own record of where the play stands.
 Everything a save can hold and where it is stored:
 [Saves](../features/saves.md); the fields:
-[Project saves](../reference/content-blocks-dialogue-settings.md#content-saveSchema);
+[Project saves](../reference/content-blocks-shell.md#content-saveSchema);
 the calls: [`ctx.saves`](../reference/script-api.md#ctx-saves) and
 [`ctx.save`](../reference/script-api.md#ctx-save).
 
@@ -60,7 +60,7 @@ Play keeps its own apart from exported games.
 
 ## Through the API
 
-1. [`setSaveSchema`](../reference/ops-detail-s-w.md#op-setSaveSchema):
+1. [`setSaveSchema`](../reference/ops-detail-r-w.md#op-setSaveSchema):
    `{"schema": {"version": 1, "slots": 3, "sections": ["storage", "components"], "legacyWorld": false}}`.
 2. Publish and attach the script ([the script guide](scripts.md#through-the-api)).
 3. Play, raise the save (test input or a UI event), then observe:

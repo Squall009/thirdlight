@@ -60,6 +60,7 @@ import { blockControls, saveStoreControl, socketControlOf, timelineControlOf } f
 import { UiState, type UiEventRecord, type UiOutput, type UiStateView } from './ui';
 import { EngineStatsHolder } from './engine-stats';
 import type { FramePacingStats } from './frame-pacing';
+import type { GpuNeeds } from './steady-rate';
 import { FrameLoop } from './frame-loop';
 import { hiddenCatchUpSeconds } from './hidden-floor';
 import { ModeState, type ModeView } from './modes';
@@ -423,7 +424,7 @@ export class RuntimeInstance implements Runtime {
       rigOf: (id) => this.sockets.rigOf(id),
       worldMatrix: (id, out) => this.sockets.worldMatrix(id, out),
       warn: (message) => this.faults.log('thirdlight.runtime:animator', 'warn', message),
-    });
+    }, args.spriteSheets);
     this.animators.add(args.initialEntities);
     // The audio intent log (clip lengths from the snapshot's recorded durations).
     this.audio = new AudioMixer(this.sim.hz, args.audioDurations, () => this.sim.stepIndex);
@@ -689,6 +690,7 @@ export class RuntimeInstance implements Runtime {
       get environment() { return rt.environment; },
       sceneLoaded: (sceneId) => rt.scenes.isLoaded(sceneId),
       get entityAccess() { return rt.entityAccess; },
+      get animators() { return rt.animators; },
       blocks: () => rt.blocks,
       spawnedCopies: () => rt.entities.spawnRequests.savedCopies(),
       spawnedCopiesProblem: (value) => rt.entities.spawnRequests.savedCopiesProblem(value),
@@ -805,9 +807,9 @@ export class RuntimeInstance implements Runtime {
     return this.entityAccess.lightOverrides();
   }
 
-  /** The fog volume and interactor values scripts wrote (`ctx.entity(id).set('fogVolume' | 'interactor', …)`), by object; only the renderer reads them. */
+  /** The fog volume, interactor and sprite values scripts wrote (`ctx.entity(id).set('fogVolume' | 'interactor' | 'sprite', …)`), by object, and what each sprite shows; only the renderer reads them. */
   writtenVisuals(): WrittenVisuals {
-    return this.entityAccess.visuals;
+    return { ...this.entityAccess.visuals, pictures: this.animators.sprites.pictures };
   }
 
   /** The fields scripts wrote, as digest text (null while none: every other digest is unchanged). */
@@ -1228,10 +1230,10 @@ export class RuntimeInstance implements Runtime {
       return true;
     }
     // Signals, events and messages turn over every step (a step with physics turns them over in beforeStep below);
-    // a plain step without a physics world runs the generic primitives (patrols walk; no world for their probes).
+    // a plain step without a physics world runs the movers and the generic primitives (patrols walk; no world for their probes).
     const held = this.modes.physicsHeld;
     if (this.sim.physics3d === undefined || held) this.blocks?.turnover(stepOrdinal);
-    if (this.sim.physics3d === undefined && !held) this.blocks?.stepPrimitivesOnly();
+    if (this.sim.physics3d === undefined && !held) this.blocks?.stepWithoutPhysics();
     // A respawn places the character (a plain step has no intent phase).
     try {
       this.chars.placement.respawn3DNow();
@@ -1493,7 +1495,8 @@ export class RuntimeInstance implements Runtime {
     return this.sim.stateName !== 'disposed' && this.loop.pacer.pinCap(fps);
   }
 
-  framePacing(): FramePacingStats {
+  framePacing(gpu?: GpuNeeds): FramePacingStats {
+    if (gpu !== undefined) this.loop.pacer.gpuNeeds(gpu);
     return this.loop.pacer.stats();
   }
 

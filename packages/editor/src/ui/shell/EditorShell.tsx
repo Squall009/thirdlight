@@ -11,7 +11,7 @@
  */
 import type { JSX } from 'react';
 import type { SessionClient } from '../../session/client';
-import { ASSET_DRAG_TYPE, PREFAB_DRAG_TYPE, parseAssetDrag } from '../../session/placement';
+import { ASSET_DRAG_TYPE, PREFAB_DRAG_TYPE, SPRITE_SHEET_DRAG_TYPE, parseAssetDrag } from '../../session/placement';
 import { startsCopy } from '../../session/prefab-copy';
 import { publishFileAsset } from '../../session/publish-file';
 import { MenuBar } from '../MenuBar';
@@ -82,7 +82,7 @@ function renderSceneStage(m: EditorModel): JSX.Element {
           ev.dataTransfer.dropEffect = 'copy';
           return;
         }
-        if (centerTab !== 'scene' || !(ev.dataTransfer.types.includes(ASSET_DRAG_TYPE) || ev.dataTransfer.types.includes(PREFAB_DRAG_TYPE))) return;
+        if (centerTab !== 'scene' || ![ASSET_DRAG_TYPE, PREFAB_DRAG_TYPE, SPRITE_SHEET_DRAG_TYPE].some((t) => ev.dataTransfer.types.includes(t))) return;
         ev.preventDefault();
         ev.dataTransfer.dropEffect = 'copy';
         if (!assetDropActive) setAssetDropActive(true);
@@ -115,6 +115,13 @@ function renderSceneStage(m: EditorModel): JSX.Element {
             return box === null || at === undefined ? null : at[1] - box.min[1]!;
           };
           if (prefabId !== '' && at !== undefined) void m.prefab.placeAt(prefabId, at, rest);
+          return;
+        }
+        if (centerTab === 'scene' && ev.dataTransfer.types.includes(SPRITE_SHEET_DRAG_TYPE)) {
+          // A sprite sheet: a sprite of it that stands where it is dropped.
+          ev.preventDefault();
+          const at = viewportRef.current?.dropPoint(ev.clientX, ev.clientY);
+          if (at !== undefined) void m.sceneEditing.createSprite(ev.dataTransfer.getData(SPRITE_SHEET_DRAG_TYPE), at);
           return;
         }
         if (centerTab !== 'scene' || !ev.dataTransfer.types.includes(ASSET_DRAG_TYPE)) return;
@@ -234,6 +241,8 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
     setGizmos,
     effectPreview,
     setEffectPreview,
+    spritesPlay: m.spritesPlay,
+    setSpritesPlay: m.setSpritesPlay,
     occlusionView,
     setOcclusionView,
     sceneLighting: bake.sceneLighting,

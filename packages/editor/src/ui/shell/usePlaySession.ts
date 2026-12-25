@@ -423,7 +423,7 @@ export function usePlaySession(
   }, [clientRef, playInfo]);
   // The play loads from its own content locator on the preview origin.
   // The editor page's ?renderer= flag is passed on to the play page (and ?batching=off, ?threads=, ?simDelayMs=, ?frameRateCap=,
-  // the render settings' ?ao=, ?renderScale=, ?dynamicResolution=, ?upscale=bilinear, ?slowFrames=, ?voxelPaths=,
+  // the render settings' ?ao=, ?renderScale=, ?dynamicResolution=, ?sharpPixels=, ?upscale=bilinear, ?slowFrames=, ?voxelPaths=,
   // ?voxelShadows=, ?voxelSun=, ?voxelLight=, ?farPass=, ?fineBricks=, ?fineTexture=, ?voxelGrids=, ?gridStamp=, ?voxelDetail=, ?propCells= and ?coverTint=, and the culling
   // comparisons ?occlusion= and ?portals=off, which the Scene view draws with too).
   const previewSrc =
@@ -454,7 +454,7 @@ function cullingFlags(search: string): string {
   return `${occlusion !== null ? `&${OCCLUSION_URL_PARAM}=${encodeURIComponent(occlusion)}` : ''}`;
 }
 
-/** The page's render-setting flags (`?ao=`, `?renderScale=`, `?dynamicResolution=`) as Play's query part. */
+/** The page's render-setting flags (`?ao=`, `?renderScale=`, `?dynamicResolution=`, `?sharpPixels=`) as Play's query part. */
 function renderFlags(search: string): string {
   const pinned = renderSettingsFromUrl(search);
   const taau = taauFlag(search);
@@ -464,5 +464,5 @@ function renderFlags(search: string): string {
   // the fluids' underwater stage left out of the post output and their look without its detail pattern; interactive fog on or off at any tier.
   const q = new URLSearchParams(search);
   const voxel = [VOXEL_PATHS_URL_PARAM, VOXEL_LIQUID_URL_PARAM, VOXEL_GAS_URL_PARAM, VOXEL_SHADOWS_URL_PARAM, VOXEL_SUN_URL_PARAM, VOXEL_LIGHT_URL_PARAM, SURFACE_READ_URL_PARAM, VOLUME_SETTINGS_URL_PARAM, FAR_PASS_URL_PARAM, FAR_FEEDBACK_URL_PARAM, FINE_BRICKS_URL_PARAM, FINE_TEXTURE_URL_PARAM, VOXEL_GRIDS_URL_PARAM, GRID_STAMP_URL_PARAM, FLUID_UNDERWATER_URL_PARAM, FLUID_LOOK_URL_PARAM, FOG_INTERACTIVE_URL_PARAM, VOXEL_DETAIL_URL_PARAM, PROP_CELLS_URL_PARAM, COVER_TINT_URL_PARAM].map((k) => (q.get(k) !== null ? `&${k}=${encodeURIComponent(q.get(k)!)}` : '')).join('');
-  return `${voxel}${taau !== null ? `&${TAAU_URL_PARAM}=${taau}` : ''}${pinned.ambientOcclusion !== undefined ? `&${RENDER_URL_PARAMS.ao}=${pinned.ambientOcclusion}` : ''}${pinned.renderScale !== undefined ? `&${RENDER_URL_PARAMS.renderScale}=${pinned.renderScale}` : ''}${pinned.dynamicResolution !== undefined ? `&${RENDER_URL_PARAMS.dynamicResolution}=${pinned.dynamicResolution ? 'on' : 'off'}` : ''}`;
+  return `${voxel}${taau !== null ? `&${TAAU_URL_PARAM}=${taau}` : ''}${pinned.ambientOcclusion !== undefined ? `&${RENDER_URL_PARAMS.ao}=${pinned.ambientOcclusion}` : ''}${pinned.renderScale !== undefined ? `&${RENDER_URL_PARAMS.renderScale}=${pinned.renderScale}` : ''}${pinned.dynamicResolution !== undefined ? `&${RENDER_URL_PARAMS.dynamicResolution}=${pinned.dynamicResolution ? 'on' : 'off'}` : ''}${pinned.sharpPixels !== undefined ? `&${RENDER_URL_PARAMS.sharpPixels}=${pinned.sharpPixels ? 'on' : 'off'}` : ''}`;
 }

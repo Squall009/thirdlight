@@ -11,6 +11,7 @@ import type {
   PrefabDefinition,
   ResolvedSceneV3,
   TagDefinition,
+  SpriteTiming,
 } from '@thirdlight/project-model';
 
 /** One entity of any supported normalized scene version. */
@@ -53,6 +54,8 @@ export interface RuntimeSnapshot {
   scenes?: readonly RuntimeSceneRow[];
   /** v4 only, optional: the project's animator controllers (`content.animators`). */
   animators?: readonly AnimatorController[];
+  /** v4 only, optional: how long each picture of the project's sprite sheets shows (`spriteTimings` of `content.spriteSheets`). */
+  sprites?: readonly SpriteTiming[];
   /** v4 only, optional: the project's prefab definitions (`ctx.spawn`). */
   prefabs?: readonly PrefabDefinition[];
   /**

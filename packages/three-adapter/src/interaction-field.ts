@@ -48,9 +48,9 @@ import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 
 import { CameraWindow, scrolledSource, WindowTargets } from './camera-window';
-import { releaseStorage } from './dispose';
+import { GrowingPass } from './compute-passes';
 import type { N } from './effects-tsl';
-import { grownCapacity, type ScalarOps } from '@thirdlight/shared';
+import type { ScalarOps } from '@thirdlight/shared';
 import { TSL_SCALAR_OPS } from './field-ops';
 import type { SubjectBend } from './subject-bend';
 import { untransformedTexture } from './texel-texture-node';
@@ -189,17 +189,13 @@ export class InteractionField {
   private readonly base: N = TSL.uniform(0).setGroup(TSL.renderGroup);
   /** The pass's inputs. */
   private readonly u = { moved: TSL.uniform(new THREE.Vector2()), dt: TSL.uniform(0), shift: TSL.uniform(0), count: TSL.uniform(0, 'int') };
-  private stamps: N = null;
-  private capacity = 0;
-  private pass: N = null;
+  private readonly work = new GrowingPass(STAMP_FLOATS, STAMP_CAPACITY_START, (stamps) => this.makePass(stamps));
   private baseHeight: number | null = null;
   /** The field changes until then (seconds): the last change plus the slowest recovery. */
   private settleUntil = -Infinity;
   private lastLongest = 0;
   private readonly last = { packed: new Float32Array(0), count: 0 };
   private stampCount = 0;
-  /** The renderer the pass last ran on (its storage is released there). */
-  private renderer: FieldRenderer | null = null;
   /** Passes run so far (diagnostics, tests). */
   passes = 0;
 
@@ -231,6 +227,10 @@ export class InteractionField {
       }
       return false;
     }
+    const work = this.work.fit(renderer, stamps.count);
+    // Its program is on the way, or a larger one for stamps it has no room for: they press once it is there, moving or not.
+    if (work === null || work.capacity < stamps.count) this.settleUntil = Math.max(this.settleUntil, now + QUIET_MARGIN_S);
+    if (work === null) return true;
     this.window.follow(eye[0], eye[2]);
     // A move past the window clears it all: kept in a range an int holds.
     (this.u.moved.value as THREE.Vector2).set(clampMove(this.window.moved[0]), clampMove(this.window.moved[1]));
@@ -238,10 +238,10 @@ export class InteractionField {
     this.baseHeight = base;
     this.base.value = base;
     this.u.dt.value = Math.max(0, dt);
-    this.upload(renderer, stamps, base);
-    this.u.count.value = stamps.count;
-    this.renderer = renderer;
-    void renderer.compute(this.pass);
+    const count = Math.min(stamps.count, work.capacity);
+    this.upload(work.storage.value, stamps, count, base);
+    this.u.count.value = count;
+    void renderer.compute(work.pass);
     this.targets.commit(renderer);
     this.passes += 1;
     this.live.value = 1;
@@ -288,7 +288,7 @@ export class InteractionField {
 
   /** GPU bytes the field holds (0 until its first pass). */
   bytes(): number {
-    return this.targets.bytes() + this.capacity * STAMP_FLOATS * 4;
+    return this.targets.bytes() + this.work.bytes;
   }
 
   /** What the field holds now (diagnostics). */
@@ -330,30 +330,16 @@ export class InteractionField {
   }
 
   dispose(): void {
-    this.pass?.dispose?.();
-    this.pass = null;
-    if (this.stamps !== null) releaseStorage(this.renderer, [this.stamps.value]);
-    this.renderer = null;
-    this.stamps = null;
-    this.capacity = 0;
+    this.work.dispose();
     this.targets.dispose();
   }
 
-  /** The frame's stamps into the buffer (grown, and the pass made again, when they do not fit), heights made relative. */
-  private upload(renderer: FieldRenderer, stamps: InteractionStamps, base: number): void {
-    if (this.pass === null || stamps.count > this.capacity) {
-      const cap = grownCapacity(this.capacity, Math.max(stamps.count, 1), STAMP_CAPACITY_START);
-      this.pass?.dispose?.();
-      if (this.stamps !== null) releaseStorage(this.renderer ?? renderer, [this.stamps.value]);
-      this.capacity = cap;
-      this.stamps = TSL.instancedArray(new Float32Array(cap * STAMP_FLOATS), 'vec4');
-      this.pass = this.makePass();
-    }
-    const attr = this.stamps.value as THREE.BufferAttribute;
+  /** The frame's first `count` stamps into the pass's storage, heights made relative. */
+  private upload(attr: THREE.BufferAttribute, stamps: InteractionStamps, count: number, base: number): void {
     const dst = attr.array as Float32Array;
-    const n = stamps.count * STAMP_FLOATS;
+    const n = count * STAMP_FLOATS;
     dst.set(stamps.packed.subarray(0, n));
-    for (let k = 0; k < stamps.count; k++) {
+    for (let k = 0; k < count; k++) {
       dst[k * STAMP_FLOATS + 4]! -= base;
       dst[k * STAMP_FLOATS + 5]! -= base;
     }
@@ -364,12 +350,11 @@ export class InteractionField {
     }
   }
 
-  private makePass(): N {
+  private makePass(stamps: N): N {
     const T = INTERACTION_TEXELS;
     const readA = untransformedTexture(this.targets.read[0]!);
     const readB = untransformedTexture(this.targets.read[1]!);
     const [writeA, writeB] = this.targets.write;
-    const stamps = this.stamps;
     const { moved, dt, shift, count } = this.u;
     const win = this.window;
     return TSL.Fn(() => {

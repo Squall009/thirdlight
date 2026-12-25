@@ -931,6 +931,15 @@ export class SessionClient extends SessionClientCore {
     return new Uint8Array(await res.arrayBuffer());
   }
 
+  /** A texture as a picture a browser decodes, texel for texel (a compressed one as the game draws it). */
+  async texturePicture(assetId: string, version: number): Promise<Blob> {
+    const res = await fetch(`${this.cfg.authoringOrigin}/api/v1/projects/${this.cfg.projectId}/content/assets/${assetId}/versions/${version}/picture`, {
+      headers: { authorization: `Bearer ${this.cfg.authoringToken}`, origin: this.cfg.authoringOrigin },
+    });
+    if (!res.ok) throw new Error(`picture read failed (HTTP ${res.status})`);
+    return res.blob();
+  }
+
   /** An image of the project read as a heightmap import reads it (`queryVoxels {heightmap}`): its size, format and, with a placement, extent and heights. */
   async heightmapRead(args: Record<string, unknown>): Promise<{ ok: true; read: HeightmapRead } | { ok: false; message: string }> {
     try {

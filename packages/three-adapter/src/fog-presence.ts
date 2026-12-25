@@ -33,11 +33,14 @@
  *   {@link FOG_WAKE_FADE_M} above the top and under the feet): one simulated
  *   layer, so fog on another storey (a bank under a bridge the mover
  *   crosses) is untouched.
- * - **Cost**: nothing is made or run until a window holding an interactive
- *   gas meets something that presses (the interaction field's own rule): no
- *   texture reaches the GPU, no pass is built, the march's program reads no
- *   field. The pass stops once everything cleared has had the longest regrow
- *   time of the window's interactive gases to fill back.
+ * - **Cost**: no pass is made or run until a window holding an interactive
+ *   gas meets something that presses (the interaction field's own rule); its
+ *   program is then built beside the frames, the fog whole until it is
+ *   there. The pass stops once everything cleared has had the longest regrow
+ *   time of the window's interactive gases to fill back. The march's program
+ *   reads the field in every world whose records hold such a gas, switched
+ *   by {@link FogPresence.live}'s uniform, so the first step into the fog
+ *   builds no program.
  *
  * The arithmetic of a texel's step and the march's thinning is written once
  * over {@link ScalarOps}: the pass and the march run it on nodes, the
@@ -48,6 +51,7 @@ import * as TSLTyped from 'three/tsl';
 import { residentBytes, type ScalarOps } from '@thirdlight/shared';
 
 import { CameraWindow, scrolledSource, windowEdgeSteps, windowUvSteps, WindowTargets } from './camera-window';
+import { dropPass, passReady } from './compute-passes';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { fallSteps, INTERACTION_CELL_M, INTERACTION_TEXELS, PRESSED_EPSILON, type InteractionField } from './interaction-field';
@@ -231,11 +235,6 @@ export class FogPresence {
     return (this.live.value as number) > 0;
   }
 
-  /** Whether the field's pass was ever made (from then on the march's program reads it). */
-  get made(): boolean {
-    return this.pass !== null;
-  }
-
   /**
    * The frame's step, after the interaction field's pass: runs while something presses into it and for the
    * `longestRegrow` seconds (the window's interactive gases' slowest) after. `wind` the global wind's velocity (m/s,
@@ -250,6 +249,9 @@ export class FogPresence {
       this.rest();
       return false;
     }
+    this.pass ??= this.makePass();
+    // Its program is on the way: the field stays as it is.
+    if (!passReady(renderer, this.pass)) return true;
     this.window.follow(eye[0], eye[2]);
     const moved = this.window.moved;
     const drift = this.drift.step(wind, dt);
@@ -264,7 +266,6 @@ export class FogPresence {
     const iw = this.interaction.window;
     (this.u.press.value as THREE.Vector4).set(iw.originX, iw.originZ, 1 / iw.side, this.interaction.isLive() ? 1 : 0);
     this.u.dt.value = dt;
-    this.pass ??= this.makePass();
     this.renderer = renderer;
     void renderer.compute(this.pass);
     this.targets.commit(renderer);
@@ -304,7 +305,7 @@ export class FogPresence {
 
   dispose(): void {
     this.offBytes();
-    this.pass?.dispose?.();
+    dropPass(this.pass);
     this.pass = null;
     this.renderer = null;
     this.targets.dispose();

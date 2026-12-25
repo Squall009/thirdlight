@@ -1,4 +1,4 @@
-# Content documents (animators to speakers)
+# Content documents (animators to behaviorGroups)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -10,7 +10,7 @@ The project's content blocks and their fields. Paths with `[]` are list items an
 State machines for model animation.
 
 - In every project: no
-- Written by: [`setAnimator`](ops-detail-s-w.md#op-setAnimator), [`deleteAnimator`](ops-detail-a-s.md#op-deleteAnimator)
+- Written by: [`setAnimator`](ops-detail-r-w.md#op-setAnimator), [`deleteAnimator`](ops-detail-a-r.md#op-deleteAnimator)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -112,7 +112,7 @@ State machines for model animation.
 Visual effects: particle systems authored as node graphs.
 
 - In every project: no
-- Written by: [`setEffect`](ops-detail-s-w.md#op-setEffect), [`deleteEffect`](ops-detail-a-s.md#op-deleteEffect), [`renameEffect`](ops-detail-a-s.md#op-renameEffect), [`graphEdit`](ops-detail-a-s.md#op-graphEdit)
+- Written by: [`setEffect`](ops-detail-r-w.md#op-setEffect), [`deleteEffect`](ops-detail-a-r.md#op-deleteEffect), [`renameEffect`](ops-detail-a-r.md#op-renameEffect), [`graphEdit`](ops-detail-a-r.md#op-graphEdit)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -148,11 +148,11 @@ Visual effects: particle systems authored as node graphs.
 Shared TypeScript and JSON modules every script can import as @lib/<id>.
 
 - In every project: no
-- Written by: [`setScriptLibrary`](ops-detail-s-w.md#op-setScriptLibrary), [`deleteScriptLibrary`](ops-detail-a-s.md#op-deleteScriptLibrary)
+- Written by: [`setScriptLibrary`](ops-detail-r-w.md#op-setScriptLibrary), [`deleteScriptLibrary`](ops-detail-a-r.md#op-deleteScriptLibrary)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `scriptLibraries` | list of JSON: `ScriptLibrary` ([ScriptLibrary](types-p-u.md#type-script-library)) | `[]` |  | **Script libraries.** The project's libraries (each its own file). |
+| `scriptLibraries` | list of JSON: `ScriptLibrary` ([ScriptLibrary](types-p-t.md#type-script-library)) | `[]` |  | **Script libraries.** The project's libraries (each its own file). |
 
 <a id="content-voxelKits"></a>
 ## voxelKits — Voxel kits
@@ -160,7 +160,7 @@ Shared TypeScript and JSON modules every script can import as @lib/<id>.
 The detail pieces a material type (wood, stone, …) draws a voxel world's edges, corners, roof edges, damage and material seams with, as slots: every case is a slot, filled with one or more weighted meshes each with a cube rotation (drawn in the near ring only), or left empty (plain voxel edges). One texture set a kit (its models' own, or a project material it names), a jitter for every piece, and the game's own data. Shipped whole with the build; the engine never reads the game data.
 
 - In every project: no
-- Written by: [`setVoxelKit`](ops-detail-s-w.md#op-setVoxelKit), [`deleteVoxelKit`](ops-detail-a-s.md#op-deleteVoxelKit)
+- Written by: [`setVoxelKit`](ops-detail-r-w.md#op-setVoxelKit), [`deleteVoxelKit`](ops-detail-a-r.md#op-deleteVoxelKit)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -171,10 +171,10 @@ The detail pieces a material type (wood, stone, …) draws a voxel world's edges
 | `voxelKits[].version` | int | `1` | ≥ 1, step 1 | **Version.** The kit's own revision (a positive integer its author moves). (required) |
 | `voxelKits[].materialType` | string, id, 1–64 chars |  |  | **Material type.** The material type the kit dresses (wood, stone, …): every material of the type shares its pieces. (required; format id) |
 | `voxelKits[].materials` | list of int, distinct |  |  | **Materials.** Test binding: the voxel material ids (1-4095) the kit applies to, until materials name their kit. |
-| `voxelKits[].slots` | JSON: `Record<string, VoxelKitSlot>` ([VoxelKitSlot](types-u-w.md#type-voxel-kit-slot)) |  |  | **Slots.** {caseId: {meshes: [{mesh, rotation?, weight?, mirror?}, …], gameData?}}: a slot a case of the case catalogue (edge-out-top, edge-out-vertical, edge-out-bottom, edge-in-top, edge-in-vertical, edge-in-bottom, corner-out-top, corner-out-bottom, corner-in-top, corner-in-bottom, roof-ridge, roof-eave, roof-gable, roof-hip, roof-valley, damage-stage-2, damage-stage-3, seam-horizontal, seam-vertical), every one optional (left out: nothing drawn); a seam slot dresses the line where two materials of one role meet on a flat wall, from each of the two materials' kits that fills it (both draw where both do: Problems names the place); a mesh is {assetId, digest (the GLB's SHA-256), node?}; rotation one of the 24 cube rotations 0-23 (absent 0); weight in (0, 1000], absent 1; mirror true draws it mirrored across its case's run (a handed piece's other hand). Which mesh a piece draws follows the project's voxel detail seed. (required) |
+| `voxelKits[].slots` | JSON: `Record<string, VoxelKitSlot>` ([VoxelKitSlot](types-t-w.md#type-voxel-kit-slot)) |  |  | **Slots.** {caseId: {meshes: [{mesh, rotation?, weight?, mirror?}, …], gameData?}}: a slot a case of the case catalogue (edge-out-top, edge-out-vertical, edge-out-bottom, edge-in-top, edge-in-vertical, edge-in-bottom, corner-out-top, corner-out-bottom, corner-in-top, corner-in-bottom, roof-ridge, roof-eave, roof-gable, roof-hip, roof-valley, damage-stage-2, damage-stage-3, seam-horizontal, seam-vertical), every one optional (left out: nothing drawn); a seam slot dresses the line where two materials of one role meet on a flat wall, from each of the two materials' kits that fills it (both draw where both do: Problems names the place); a mesh is {assetId, digest (the GLB's SHA-256), node?}; rotation one of the 24 cube rotations 0-23 (absent 0); weight in (0, 1000], absent 1; mirror true draws it mirrored across its case's run (a handed piece's other hand). Which mesh a piece draws follows the project's voxel detail seed. (required) |
 | `voxelKits[].jitter` | number | `1` | 0 – 4, step 0.05 | **Jitter.** How far every piece moves into the solid and twists, as a share of the engine's stagger (1: 1/64-1/32 cell in, up to 2°; 0: on the lattice; at most 4). |
 | `voxelKits[].trimLayout` | string, id, 1–64 chars |  |  | **Trim layout.** The trim layout the pieces' UVs follow (absent: the kit uses no trim sheet, or its own sheet layout). (format id) |
-| `voxelKits[].sheetLayout` | JSON: `VoxelKitSheetLayout` ([VoxelKitSheetLayout](types-u-w.md#type-voxel-kit-sheet-layout)) |  |  | **Sheet layout.** The kit's own sheet instead of a named trim layout: {size (16-16384 px a side), pxPerMetre, regions: [{id, kind: field\|strip\|profiled\|cap, metres, y: [top, end), x?: [left, end) (caps only)}]}; its strips get world-anchored U and the kit check reads its regions. Voxel faces keep the 4 × 4 m tiling textures. |
+| `voxelKits[].sheetLayout` | JSON: `VoxelKitSheetLayout` ([VoxelKitSheetLayout](types-t-w.md#type-voxel-kit-sheet-layout)) |  |  | **Sheet layout.** The kit's own sheet instead of a named trim layout: {size (16-16384 px a side), pxPerMetre, regions: [{id, kind: field\|strip\|profiled\|cap, metres, y: [top, end), x?: [left, end) (caps only)}]}; its strips get world-anchored U and the kit check reads its regions. Voxel faces keep the 4 × 4 m tiling textures. |
 | `voxelKits[].material` | material id |  |  | **Material.** The project material whose texture set every piece draws (its colour, normal and ORM maps, colour, roughness and metalness), so the pieces' models need no images of their own. Absent: each piece draws its model's own material. |
 | `voxelKits[].gameData` | JSON |  |  | **Game data.** The game's own data for the kit (break, sound, physics defaults …): JSON nested at most 32 deep, shipped as it is, never read by the engine. |
 
@@ -184,7 +184,7 @@ The detail pieces a material type (wood, stone, …) draws a voxel world's edges
 What grows on voxel materials: a scatter (stored as a dressing) is an ordered list of species entries (a model, a class, a density, how its copies are spaced, sized, turned and leaned, a seed and the conditions where it grows). A voxel material names one (voxel.dressing); a material instance names another to vary the density or the plants. The cover class is made near the camera from the voxels and never stored; the large class is placed by the editor, stored by tile and stamped into the world.
 
 - In every project: no
-- Written by: [`setDressing`](ops-detail-s-w.md#op-setDressing), [`deleteDressing`](ops-detail-a-s.md#op-deleteDressing)
+- Written by: [`setDressing`](ops-detail-r-w.md#op-setDressing), [`deleteDressing`](ops-detail-a-r.md#op-deleteDressing)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -214,13 +214,44 @@ What grows on voxel materials: a scatter (stored as a dressing) is an ordered li
 | `dressings[].species[].coverDistance` | number |  | 1 – 10000, step 1, m | **Cover distance.** Cover only: metres from the camera the cover reaches, thinning out to nothing there (absent: 40). (applies when `class` is `cover`) |
 | `dressings[].species[].bendAway` | number |  | 0 – 4, step 0.1 | **Bend away.** How readily the plants give way to passing subjects, a factor on each one's push (0: never; absent: 1). Only a foliage material bends. |
 
+<a id="content-spriteSheets"></a>
+## spriteSheets — Sprite sheets
+
+Flat figures' pictures: images cut into frames, and animations made of the frames (steps with their own times and events, one to eight directions). A sheet names texture assets; an object shows it with its sprite component. Sheets no object uses and no address or label names are not shipped.
+
+- In every project: no
+- Written by: [`setSpriteSheet`](ops-detail-r-w.md#op-setSpriteSheet), [`editSpriteSheet`](ops-detail-a-r.md#op-editSpriteSheet), [`deleteSpriteSheet`](ops-detail-a-r.md#op-deleteSpriteSheet)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `spriteSheets` | list of objects | `[]` |  | **Sprite sheets.** The project's sprite sheets (each its own file, <name>.spritesheet.json). |
+| `spriteSheets[].spriteSheetFormat` | int | `1` | 1 – 1, step 1 | **Format.** The sheet record's format (1); a newer one is refused. (required; written by a tool) |
+| `spriteSheets[].sheetId` | string, id, 1–64 chars |  |  | **Id.** The stable sheet id. (required; format id) |
+| `spriteSheets[].name` | string, name, 1–128 chars |  |  | **Name.** Shown in the project window. (required; format name) |
+| `spriteSheets[].pixelsPerMetre` | number | `32` | 0.01 – 4096, step 1 | **Pixels per metre.** How many of the pages' pixels make a metre in the world: a figure 48 pixels tall is 1.5 m at 32. (required) |
+| `spriteSheets[].pivot` | vec2 [x, y] |  | -16384 – 16384, step 0.5, px | **Pivot.** The point the figure stands on (its feet), in pixels from the middle of the untrimmed frame's bottom edge: x to the right, y up (absent: that middle). |
+| `spriteSheets[].palette` | asset id (texture) |  |  | **Palette.** An indexed sheet's colours: a page pixel's red value (0-255) names the column of this texture, the sprite names the row. So variants of a figure share one sheet (absent: the pages hold their own colours). |
+| `spriteSheets[].pages` | list of objects | `[]` |  | **Pages.** The images the frames are cut from; a frame names its page by its place in this list. (required) |
+| `spriteSheets[].pages[].color` | asset id (texture) |  |  | **Image.** The colour texture; its alpha cuts the figure out. Import it without compression: compressed pixels lose their exact colours. (required) |
+| `spriteSheets[].pages[].size` | vec2 [w, h] |  | 1 – 4096, step 1, px | **Size.** The image's width and height as the frames were cut. The commands fill it in from the image when it is left out. (required) |
+| `spriteSheets[].pages[].normal` | asset id (texture) |  |  | **Normal map.** A normal map of the same size and layout. |
+| `spriteSheets[].pages[].packed` | asset id (texture) |  |  | **Packed map.** Occlusion in red, roughness in green, metalness in blue; the same size and layout. |
+| `spriteSheets[].pages[].emissive` | asset id (texture) |  |  | **Emissive map.** What glows by itself; the same size and layout. |
+| `spriteSheets[].frames` | JSON: `SpriteFrameRow[]` ([SpriteFrameRow](types-p-t.md#type-sprite-frame-row)) |  |  | **Frames.** Rows, whole pixels from the page's top left corner: [id, page, x, y, w, h]; for a trimmed frame then trimX, trimY, fullW, fullH (where the rectangle stands in the frame as drawn, and that frame's size, at most 16384); for a frame with a pivot of its own then pivotX, pivotY. A rectangle outside its page is refused. (required) |
+| `spriteSheets[].animations` | list of objects | `[]` |  | **Animations.** What a sprite plays, by name. (required) |
+| `spriteSheets[].animations[].name` | string, name, 1–128 chars |  |  | **Name.** What scripts and animator states call it. (required; format name) |
+| `spriteSheets[].animations[].loop` | bool | `false` |  | **Loop.** Starts again at its end (absent: it stops on its last picture). (stored only when not the default) |
+| `spriteSheets[].animations[].pingPong` | bool | `false` |  | **Ping-pong.** Plays its steps back before it ends or starts again. (stored only when not the default) |
+| `spriteSheets[].animations[].steps` | JSON: `SpriteStepRow[]` ([SpriteStepRow](types-p-t.md#type-sprite-step-row)) |  |  | **Steps.** Rows [milliseconds, ...events] in order: how long each picture stays (whole, 1-600000) and the events it sends as it starts. (required) |
+| `spriteSheets[].animations[].directions` | JSON: `Partial<Record<SpriteDirection, SpriteDirectionFrames>>` ([SpriteDirection](types-p-t.md#type-sprite-direction), [SpriteDirectionFrames](types-p-t.md#type-sprite-direction-frames)) |  |  | **Directions.** The frame of every step for each direction, by the side of the figure the player sees: {front} or {right, left} or {front, right, back, left} or {front, front-right, right, back-right, back, back-left, left, front-left}. A direction is a list of frame ids, one a step, or {mirror: another direction}, that one flipped. All directions share the steps' times and events. (required) |
+
 <a id="content-biomes"></a>
 ## biomes — Biomes
 
 Which ground a voxel world's biome layer gives the top of its surface: a biome is an ordered list of rules, each a voxel material and the scatter's conditions where it holds, and a fallback material. At a column the first rule that holds wins (a rule's fade thins it into the next); none: the fallback. Read on the layers below the media tail, so wetness, waterDepth and construction are refused. Authoring only: a world ships its voxels.
 
 - In every project: no
-- Written by: [`setBiome`](ops-detail-s-w.md#op-setBiome), [`deleteBiome`](ops-detail-a-s.md#op-deleteBiome)
+- Written by: [`setBiome`](ops-detail-r-w.md#op-setBiome), [`deleteBiome`](ops-detail-a-r.md#op-deleteBiome)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -241,7 +272,7 @@ Which ground a voxel world's biome layer gives the top of its surface: a biome i
 Shared physics (and the game's defaults as game data) materials name instead of repeating them. The engine has Earth, Glass, Lava, Metal, Stone, Water, Wood; a project profile with one of their ids overrides the fields it sets.
 
 - In every project: no
-- Written by: [`setMaterialProfile`](ops-detail-s-w.md#op-setMaterialProfile), [`deleteMaterialProfile`](ops-detail-a-s.md#op-deleteMaterialProfile)
+- Written by: [`setMaterialProfile`](ops-detail-r-w.md#op-setMaterialProfile), [`deleteMaterialProfile`](ops-detail-a-r.md#op-deleteMaterialProfile)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -260,11 +291,11 @@ Shared physics (and the game's defaults as game data) materials name instead of 
 HUDs, menus and screens drawn by the game over the view (widget trees bound to script values).
 
 - In every project: no
-- Written by: [`setUiDocument`](ops-detail-s-w.md#op-setUiDocument), [`deleteUiDocument`](ops-detail-a-s.md#op-deleteUiDocument)
+- Written by: [`setUiDocument`](ops-detail-r-w.md#op-setUiDocument), [`deleteUiDocument`](ops-detail-a-r.md#op-deleteUiDocument)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `uiDocuments` | list of JSON: `UiDocument` ([UiDocument](types-p-u.md#type-ui-document)) | `[]` |  | **UI documents.** The project's documents (each its own file). |
+| `uiDocuments` | list of JSON: `UiDocument` ([UiDocument](types-t-w.md#type-ui-document)) | `[]` |  | **UI documents.** The project's documents (each its own file). |
 
 <a id="content-modes"></a>
 ## modes — Game modes
@@ -272,7 +303,7 @@ HUDs, menus and screens drawn by the game over the view (widget trees bound to s
 Named states of the running game: the input maps, camera, UI documents and ticking behavior groups of each, switched in one transition without a scene load (explore and tactical, on foot and driving, build and play…). The first mode is the one a run starts in.
 
 - In every project: no
-- Written by: [`setModes`](ops-detail-s-w.md#op-setModes)
+- Written by: [`setModes`](ops-detail-r-w.md#op-setModes)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -300,96 +331,8 @@ Named states of the running game: the input maps, camera, UI documents and ticki
 Names an object's behavior can belong to (its Behavior group component); a game mode lists the groups that tick while it is active.
 
 - In every project: no
-- Written by: [`setBehaviorGroups`](ops-detail-s-w.md#op-setBehaviorGroups)
+- Written by: [`setBehaviorGroups`](ops-detail-r-w.md#op-setBehaviorGroups)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
 | `behaviorGroups` | list of string, identifier, 1–32 chars, distinct | `[]` |  | **Behavior groups.** The group names. |
-
-<a id="content-shell"></a>
-## shell — Game shell
-
-The menus around the game and its HUD, drawn with the project's UI documents: a title before play, pause, settings, controls (rebinding) and the save and load screens (project saves), the HUD shown while playing, and the game's scenes in order.
-
-- In every project: no
-- Written by: [`setShell`](ops-detail-s-w.md#op-setShell)
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `screens` | object |  |  | **Screens.** The UI document drawn for each shell screen. Its buttons use the engine actions: resume, continue, back, open a screen, save or load a slot, set a setting, rebind, next scene (deprecated), load, unload or reload a scene. |
-| `screens.title` | uiDocument id |  |  | **Title.** Shown before play (the game waits behind it); absent: the game starts at once. |
-| `screens.pause` | uiDocument id |  |  | **Pause.** Shown while paused (absent: the engine's pause panel, with Resume only). |
-| `screens.settings` | uiDocument id |  |  | **Settings.** Opened by the settings or open action (volumes, quality). |
-| `screens.controls` | uiDocument id |  |  | **Controls.** The rebinding screen (rebind actions; $flow.input lists the actions and their keys). |
-| `screens.save` | uiDocument id |  |  | **Save.** Save slots (project saves; $flow.saves lists them). |
-| `screens.load` | uiDocument id |  |  | **Load.** Load slots (project saves). |
-| `simulate` | object |  |  | **While shown.** What runs under each screen: the engine pause (no steps), or the scripts outside behavior groups (physics and grouped scripts held) — a title or menu its scripts animate. |
-| `simulate.title` | enum: `pause`, `scripts` | `"pause"` |  | **Title.** What runs while the title screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
-| `simulate.pause` | enum: `pause`, `scripts` | `"pause"` |  | **Pause.** What runs while the pause screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
-| `simulate.settings` | enum: `pause`, `scripts` | `"pause"` |  | **Settings.** What runs while the settings screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
-| `simulate.controls` | enum: `pause`, `scripts` | `"pause"` |  | **Controls.** What runs while the controls screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
-| `simulate.save` | enum: `pause`, `scripts` | `"pause"` |  | **Save.** What runs while the save screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
-| `simulate.load` | enum: `pause`, `scripts` | `"pause"` |  | **Load.** What runs while the load screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
-| `hud` | list of uiDocument id, distinct |  |  | **HUD.** UI documents shown while the game plays (hidden behind the menus); bind to $flow.counters, $flow.health, $flow.prompts or script values. As many as the game needs, drawn in list order (later ones on top). |
-| `scenes` | list of objects |  |  | **Scene list.** The game's scenes in order, each with the spawn a kept player arrives at when it loads. Next scene (deprecated) moves along it. |
-| `scenes[].scene` | scene id |  |  | **Scene.** A scene of the project. (required) |
-| `scenes[].spawn` | object id (with `playerSpawn`), any scene |  |  | **Spawn.** The player spawn the character starts at (in that scene; absent: it stays where it is). |
-| `scenes[].fade` | number |  | 0 – 5, step 0.05 | **Fade.** Seconds the view fades out before a move to this scene and back in after it (absent or 0: no fade; the previous scene stays in view until this one is drawn). |
-| `scenes[].fadeColor` | color |  |  | **Fade colour.** The colour the view fades to (absent: black). |
-| `pause` | bool | `true` |  | **Pause allowed.** The pause input opens the pause screen. |
-| `status` | bool | `false` |  | **Status line.** A small debug line: the shell screen, the listed scene and the input prompts. |
-
-<a id="content-eventCues"></a>
-## eventCues — Event sounds
-
-Sounds the game plays when a signal is sent or an event happens (a trigger entered, something collected, damaged, touched…), by name.
-
-- In every project: no
-- Written by: [`setEventCues`](ops-detail-s-w.md#op-setEventCues)
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `eventCues` | list of objects | `[]` |  | **Event sounds.** One row per signal or event that plays a sound. |
-| `eventCues[].on` | enum: `signal`, `event` | `"signal"` |  | **On.** A signal (by its name) or an event scripts see in ctx.events (by its type: enter, exit, collected, damaged, died, contact…, or an animator clip event's name). (required) |
-| `eventCues[].name` | string, 1–64 chars | `"trigger"` |  | **Name.** The signal's name, or the event's type or name. (required) |
-| `eventCues[].entity` | object id, any scene |  |  | **Object.** Only this object's events (absent: any object's). (applies when `on` is `event`) |
-| `eventCues[].assetId` | asset id (audio) |  |  | **Sound.** The audio asset played. (required) |
-| `eventCues[].volume` | number | `1` | 0 – 1, step 0.05 | **Volume.** How loud (0–1). |
-| `eventCues[].bus` | enum: `sfx`, `music`, `voice`, `ui` | `"sfx"` |  | **Bus.** The mixer bus it plays on. |
-| `eventCues[].maxLateMs` | int | `500` | 0 – 60000, step 1, ms | **Late by at most.** When its file is not loaded yet, it still starts this long after the event; later it is dropped. |
-
-<a id="content-uiThemes"></a>
-## uiThemes — UI themes
-
-Named styles and icons UI documents share.
-
-- In every project: no
-- Written by: [`setUiTheme`](ops-detail-s-w.md#op-setUiTheme), [`deleteUiTheme`](ops-detail-a-s.md#op-deleteUiTheme)
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `uiThemes` | list of JSON: `UiTheme` ([UiTheme](types-u-w.md#type-ui-theme)) | `[]` |  | **UI themes.** The project's themes (each its own file). |
-
-<a id="content-dialogues"></a>
-## dialogues — Dialogues
-
-Conversations: node graphs of lines (speaker, expression, text, voice clip), choices, conditions and effects, signals and jumps.
-
-- In every project: no
-- Written by: [`setDialogue`](ops-detail-s-w.md#op-setDialogue), [`deleteDialogue`](ops-detail-a-s.md#op-deleteDialogue), [`graphEdit`](ops-detail-a-s.md#op-graphEdit)
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `dialogues` | list of JSON: `DialogueDocument` ([DialogueDocument](types-a-f.md#type-dialogue-document)) | `[]` |  | **Dialogues.** The project's conversations (each its own file). |
-
-<a id="content-speakers"></a>
-## speakers — Speakers
-
-Who speaks in conversations: name, name-plate colour, portraits per expression, voice profile, text blip.
-
-- In every project: no
-- Written by: [`setSpeaker`](ops-detail-s-w.md#op-setSpeaker), [`deleteSpeaker`](ops-detail-a-s.md#op-deleteSpeaker)
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `speakers` | list of JSON: `DialogueSpeaker` ([DialogueSpeaker](types-a-f.md#type-dialogue-speaker)) | `[]` |  | **Speakers.** The project's speakers. |

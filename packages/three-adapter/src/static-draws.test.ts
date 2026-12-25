@@ -405,6 +405,36 @@ describe('static set draws', () => {
     pool.dispose();
   });
 
+  it('goes on with a shadow pass\'s draws when a light that casts shadows comes: they read no light', () => {
+    installMotionVectors();
+    installAttributeInstancing();
+    const scene = new THREE.Scene();
+    const casting = (): THREE.DirectionalLight => Object.assign(new THREE.DirectionalLight(), { castShadow: true });
+    const sun = casting();
+    const lightsNode = new LightsNode().setLights([sun]);
+    const canvas = {};
+    const renderer = { getMRT: () => null, getRenderTarget: () => null, getOutputRenderTarget: () => null, getCanvasTarget: () => canvas };
+    const shadow = new NodeMaterial() as NodeMaterial & { isShadowPassMaterial?: boolean };
+    shadow.isShadowPassMaterial = true;
+    shadow.colorNode = TSL.vec4(0, 0, 0, 1);
+    // One that moves by itself (three compares it) and one of a set (the rule here does).
+    const draws = [false, true].map((still) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), shadow);
+      mesh.static = still;
+      scene.add(mesh);
+      const observer = (shadow as unknown as { setupObserver(b: object): Observer }).setupObserver({ material: shadow, object: mesh, geometry: mesh.geometry, context: {} });
+      const renderObject = { object: mesh, material: shadow, geometry: mesh.geometry, lightsNode, bundle: null, scene, context: { width: 64, height: 64 }, renderer, _geometries: { attributes: { disposeVersion: 0, has: () => true } }, getVertexBuffers: () => [], getIndex: () => null };
+      return (renderId: number): number => observer.needsRefresh(renderObject, { renderer, renderId });
+    });
+    const pass = (renderId: number): number[] => (staticDrawsFrame(renderer), draws.map((refresh) => refresh(renderId)));
+    for (let i = 1; i <= 3; i += 1) pass(i);
+    lightsNode.setLights([sun, casting()]);
+    // The pass's shared values once, and no draw made again.
+    expect(pass(4)).toEqual([RenderObjectRefreshType.SHARED, RenderObjectRefreshType.SHARED]);
+    lightsNode.setLights([]);
+    expect(pass(5)).toEqual([RenderObjectRefreshType.SHARED, RenderObjectRefreshType.SHARED]);
+  });
+
   it('clears hasNode only on plain constant-color ShadowMaterial passes and keeps FULL for cutout, displaced, or depth shadow passes', () => {
     installMotionVectors();
     installAttributeInstancing();

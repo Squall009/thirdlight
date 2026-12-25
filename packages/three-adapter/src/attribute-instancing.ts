@@ -69,6 +69,8 @@ const CULLED_MARKER_FLOAT = 7;
  */
 export const PALETTE_BASE_ATTRIBUTE = 'tlPaletteBase';
 const PALETTE_BASE_FLOAT = CULLED_MARKER_FLOAT;
+/** Where the number of an instance's own row of values rides (a sprite's: sprite-material.ts reads it there). No draw has both this and a palette base. */
+const ROW_NUMBER_FLOAT = PALETTE_BASE_FLOAT;
 
 /** The columns' names. */
 const COLUMNS = [0, 1, 2, 3].map((i) => `${INSTANCE_MATRIX_ATTRIBUTE}${i}`);
@@ -343,6 +345,8 @@ const applyColumns = Fn((builder: NodeBuilder) => {
   // Velocity passes: the columns are the current matrices (no previous copy; batches are redrawn every frame).
   if (b.needsPreviousData?.() === true) (positionPrevious as unknown as { assign(v: unknown): void }).assign(m.mul(positionPrevious).xyz);
   if (b.hasGeometryAttribute?.('normal') === true) (normalLocal as unknown as { assign(v: unknown): void }).assign(transformNormal(normalLocal, m as never));
+  // A normal map's own frame turns with the copy (three's `instance()` leaves it, its `batch()` turns it).
+  if (b.hasGeometryAttribute?.('tangent') === true) (tangentLocal as unknown as { assign(v: unknown): void }).assign((mat3(m as never) as unknown as { mul(v: unknown): unknown }).mul(tangentLocal));
 }, 'void');
 
 /** What a culled draw's vertex stage last read, per render object (each camera's draw has its own). */
@@ -558,6 +562,8 @@ export interface AttributeInstancedMesh extends ViewCullable, CullableCopies {
   readonly surfaceSlots: Float32Array | null;
   /** Each slot's palette base (its character's first matrix in the pool), `capacity` long, on a draw made `paletteBases` (else null): written beside the matrices as the paint slots are. */
   readonly paletteBases: Float32Array | null;
+  /** The number of each slot's row of values, `capacity` long, on a draw made `rowNumbers` (else null): written beside the matrices as the paint slots are. */
+  readonly rowNumbers: Float32Array | null;
   /** Instance `i`'s matrix (mesh space). */
   getMatrixAt(i: number, out: THREE.Matrix4): THREE.Matrix4;
   /** What the view's draw holds, as culled for the current view (null: not culled for it; every pass draws all). */
@@ -668,6 +674,8 @@ export interface AttributeInstancingOptions {
   readonly surfaceSlots?: boolean;
   /** The instances are skinned from the palette pool at the bases they carry (`paletteBases`; a draw of its own program). */
   readonly paletteBases?: boolean;
+  /** The instances' material reads a row of values each, by the number they carry (`rowNumbers`). */
+  readonly rowNumbers?: boolean;
   /**
    * The sphere each instance is culled and bounded by, in the instance's frame (absent: the source geometry's). Read
    * whenever the instances are: its owner may change it before marking them changed.
@@ -675,16 +683,17 @@ export interface AttributeInstancingOptions {
   readonly sphere?: THREE.Sphere;
 }
 
-/** What rides in each copy's spare floats (paint and surface-cache slots, palette bases). */
-interface Riders {
-  readonly paint: Float32Array | null;
-  readonly surface: Float32Array | null;
-  readonly bases: Float32Array | null;
+/** What rides in each copy's spare floats, as the draw's options ask (paint and surface-cache slots, palette bases, row numbers). */
+type Riders = Pick<AttributeInstancedMesh, 'paintSlots' | 'surfaceSlots' | 'paletteBases' | 'rowNumbers'>;
+
+function makeRiders(capacity: number, o: AttributeInstancingOptions): Riders {
+  const slots = (on: boolean | undefined): Float32Array | null => (on === true ? new Float32Array(capacity) : null);
+  return { paintSlots: slots(o.painted), surfaceSlots: slots(o.surfaceSlots), paletteBases: slots(o.paletteBases), rowNumbers: slots(o.rowNumbers) };
 }
 
 /** The riders in their copies' spare floats, copied with them (`order`: the slot each place draws). */
 function writeRiders(target: Float32Array, at: number, n: number, riders: Riders, order?: Uint32Array): void {
-  for (const [slots, float] of [[riders.paint, PAINT_SLOT_FLOAT], [riders.surface, SURFACE_SLOT_FLOAT], [riders.bases, PALETTE_BASE_FLOAT]] as const) {
+  for (const [slots, float] of [[riders.paintSlots, PAINT_SLOT_FLOAT], [riders.surfaceSlots, SURFACE_SLOT_FLOAT], [riders.paletteBases, PALETTE_BASE_FLOAT], [riders.rowNumbers, ROW_NUMBER_FLOAT]] as const) {
     if (slots === null) continue;
     for (let i = 0; i < n; i += 1) target[(at + i) * INSTANCE_MATRIX_FLOATS + float] = slots[order === undefined ? i : order[i]!]!;
   }
@@ -692,7 +701,7 @@ function writeRiders(target: Float32Array, at: number, n: number, riders: Riders
 
 /** The markers of the riders a draw's programs tell apart (paint, palette bases), views of their floats (never read). */
 function addRiderMarkers(geometry: THREE.BufferGeometry, buffer: THREE.InterleavedBuffer, riders: Riders, columns: THREE.InterleavedBufferAttribute[]): void {
-  for (const [slots, name, float] of [[riders.paint, PAINT_SLOT_ATTRIBUTE, PAINT_SLOT_FLOAT], [riders.bases, PALETTE_BASE_ATTRIBUTE, PALETTE_BASE_FLOAT]] as const) {
+  for (const [slots, name, float] of [[riders.paintSlots, PAINT_SLOT_ATTRIBUTE, PAINT_SLOT_FLOAT], [riders.paletteBases, PALETTE_BASE_ATTRIBUTE, PALETTE_BASE_FLOAT]] as const) {
     if (slots === null) continue;
     const marker = new THREE.InterleavedBufferAttribute(buffer, 1, float);
     geometry.setAttribute(name, marker);
@@ -731,10 +740,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     geometry.setAttribute(name, column);
     return column;
   });
-  const paintSlots = options.painted === true ? new Float32Array(capacity) : null;
-  const surfaceSlots = options.surfaceSlots === true ? new Float32Array(capacity) : null;
-  const paletteBases = options.paletteBases === true ? new Float32Array(capacity) : null;
-  const riders: Riders = { paint: paintSlots, surface: surfaceSlots, bases: paletteBases };
+  const riders = makeRiders(capacity, options);
   addRiderMarkers(geometry, buffer, riders, columns);
   geometry.instanceCount = 0;
   if (source.boundingSphere === null) source.computeBoundingSphere();
@@ -886,9 +892,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     ...(options.group !== undefined ? { group: options.group } : {}),
     capacity,
     array,
-    paintSlots,
-    surfaceSlots,
-    paletteBases,
+    ...riders,
     count: 0,
     get inView() {
       return culledFor !== null && culledStamp === culledFor.stamp ? inView : includedCount;
@@ -1026,9 +1030,9 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     markChanged(known) {
       const n = Math.max(0, Math.min(capacity, handle.count));
       geometry.instanceCount = n;
-      drawnCount = n;
+      drawnCount = inView = n;
       slotsVersion += 1;
-      // Matrices or the count changed: drawn in slot order (all of them) until the view culls them again.
+      // Matrices or the count changed: drawn in slot order (all of them) until the view culls them again; one left empty is not culled.
       copySlotOrder();
       culledFor = null;
       spheresStale = true;

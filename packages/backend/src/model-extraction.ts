@@ -49,6 +49,8 @@ export interface TextureExtractionReport {
   created: string[];
   /** The levels of detail generated (the "generate LODs" setting), or why none were. */
   lods?: GlbLodReport | { error: string };
+  /** Settings the new model's own file asks for that were not taken, and why (`GlbImportSettings`). */
+  settingsIgnored?: string[];
 }
 
 /** A model to convert. */

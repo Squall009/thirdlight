@@ -74,6 +74,8 @@ export interface ModelComponent {
    * a copy each). A model that wears parts draws from one palette whatever this says (`parts.ts`).
    */
   skeleton?: import('./parts').ModelSkeletonMode;
+  /** How much its hair, cloth and soft tissue swing here, where its file has spring joints (absent: as the file says). */
+  springs?: import('./springs').ModelSprings;
 }
 
 /** Seven-type property value vocabulary. */
@@ -550,6 +552,7 @@ export interface PrefabComponentsV4Extra {
   interactor?: EntityComponentsV3['interactor'];
   socketAttach?: EntityComponentsV3['socketAttach'];
   parts?: EntityComponentsV3['parts'];
+  sprite?: EntityComponentsV3['sprite'];
   spline?: EntityComponentsV3['spline'];
   architecture?: EntityComponentsV3['architecture'];
 }
@@ -688,6 +691,8 @@ export interface GameplaySettings {
   render_scale?: number;
   /** Whether the render scale drops while the GPU runs over budget (0 off, 1 on; absent: off). */
   dynamic_resolution?: number;
+  /** Whether every quality level draws the display's own pixels, none smoothed over time or enlarged softly (0 off, 1 on; absent: off). */
+  sharp_pixels?: number;
   /** Whether what solid objects hide is left out of the view (0 off, 1 auto: none for now, 2 on; absent: auto). */
   occlusion_culling?: number;
   /** Retired with world streaming: the value a project kept, read by nothing in the engine. */

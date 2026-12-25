@@ -50,7 +50,7 @@ function windowOf(d2: number, reach: number): number {
  * it with this `seed`, its shadow rays traced through `scene` with `opts`;
  * `sunShare` (one a texel) takes the drawn suns' share of it, the pass's
  * alpha less `SURFACE_TEXEL_LIT` (their summed colour × it is their light
- * there).
+ * there, which the irradiance leaves out: `sunHeld`).
  */
 export function lightFrameCpu(frame: LightPassFrame, scene: PackedTraceScene, seed: number, opts: TraceOptions, sunShare?: Float32Array): Float32Array {
   const { words } = packLightFrame(frame);

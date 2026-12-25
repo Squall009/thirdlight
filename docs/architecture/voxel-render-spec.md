@@ -936,7 +936,7 @@ batches carry a node's `bricks` instead of its `mesh`.
 
 **Drawn as bricks** (three-adapter `voxel-far-bricks.ts`): every stored brick's samples are a 9³ region of a shared
 r8 (filtered) 3D texture and its baked samples a region of a twin RGBA8 (filtered) one, uploaded per brick, given
-back when its node goes, the atlas grown by a GPU copy (the voxel surface's region store); a baked sample is the
+back when its node goes, the atlas grown by GPU copies over frames (`voxel-grid-store.ts`, the near field's store too); a baked sample is the
 look word's far colour from a palette the GPU draws with the surface's own `farColour` (`voxel-far-palette.ts`,
 256² RGBA8, read back once and again when the material table uploads; resident bricks holding a changed word are
 baked again) and its occlusion. Each node's brick table is a page of two more stores (a stored brick's region, its

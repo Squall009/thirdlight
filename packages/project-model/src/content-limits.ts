@@ -227,6 +227,7 @@ export const RESOURCE_CREATING_OPS: readonly string[] = [
   'setKit',
   'setVoxelKit',
   'setDressing',
+  'setSpriteSheet',
   'setBiome',
   'setScriptLibrary',
   'setUiDocument',

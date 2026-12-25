@@ -4,16 +4,12 @@
  * CPU twin, `surface-probe-cpu.ts`, compute them; this holds where they
  * are, which wait for light, and what the probe lighting draws).
  *
- * - **Where.** A grid per room of generated architecture, inset from its
- *   walls (project-model `placeProbeGrids`), listed first; elsewhere bricks
- *   dense near geometry and sparse in open space (`probe-bricks.ts`, from
- *   what the static scene marks: `probe-geometry.ts`), found through a
- *   sparse map (`buildBrickMap`). A probe belongs to its room (a room
- *   grid's probes to its room; a brick's to the room it stands in, or
- *   none). A brick's probe standing in a room is never lit (its room's grid
- *   holds that light): it would carry the room's light through the wall to
- *   the outside's points next to it. A brick's probe inside geometry is
- *   moved out or dropped (never lit, no weight); a room grid's is dropped.
+ * - **Where.** Bricks dense near geometry and sparse in open space
+ *   (`probe-bricks.ts`, from what the static scene marks:
+ *   `probe-geometry.ts`), found through a sparse map (`buildBrickMap`). A
+ *   probe inside geometry is moved out or dropped (never lit, no weight).
+ *   The lookup and the shaders also take a grid per room, listed first:
+ *   none is made (the passes are fed no rooms, `surface-room-words.ts`).
  * - **Light.** Each update casts `PROBE_SH_RAYS` rays (a spherical
  *   Fibonacci set, turned at random each time) and `PROBE_AXIS_RAYS` along
  *   the axes. A ray that hits a static surface reads its cache texel's
@@ -39,10 +35,13 @@
  *
  * Pure (no three.js, no device).
  */
-import { PROBE_VALIDITY_THRESHOLD, ROOM_PROBE_INSET, placeProbeGrids, type ProbeGridBox } from '@thirdlight/project-model';
+import { PROBE_VALIDITY_THRESHOLD, ROOM_PROBE_INSET, type ProbeGridBox } from '@thirdlight/project-model';
 
-import { EMPTY_BRICK_MAP, PROBE_BRICK_SIDE, PROBE_PLACED_DROPPED, PROBE_PLACED_MOVED, PLACE_STEP_ITEMS, brickMapAt, buildBrickMap, isSteps, levelSpacing, placeProbeBricksSteps, runSteps, type BrickMap, type PlacedBricks, type ProbeMarks, type ProbeSolid, type Steps } from './probe-bricks';
+import { ProbeMarksSweep, SWEEP_GROUP, type MarkedBox } from './probe-marks-sweep';
+import { ProbeRecords } from './probe-records';
+import { EMPTY_BRICK_MAP, PROBE_BRICK_SIDE, PROBE_PLACED_DROPPED, PROBE_PLACED_MOVED, PLACE_STEP_ITEMS, brickMapAt, brickMapSteps, levelSpacing, placeProbeBricksSteps, type BrickMap, type LatticeIndex, type MapCube, type PlacedBricks, type ProbeMarks, type ProbeSolid } from './probe-bricks';
 import { PROBE_WEIGHT_FILLED, PROBE_WEIGHT_MOVED, PROBE_WEIGHT_VALID } from './probe-weights';
+import { isSteps, runSteps, type Steps } from './steps';
 import { NO_ROOM, roomHoldsCpu } from './surface-room-words';
 
 /** The golden angle (radians): the turn between neighbours of a Fibonacci sphere, the probes' ray and sky directions (its WGSL takes it as a generated constant). */
@@ -111,6 +110,10 @@ const PROBE_ORIGIN_NUDGE = [0.0013, 0.0017, 0.0011];
 /** Updates one ordering of the stale probes feeds (`LiveProbes.plan`). */
 const PLAN_AHEAD = 8;
 
+/** Bricks laid out, and grid points listed, in one step of a placement. */
+const STEP_BRICKS = 128;
+const STEP_POINTS = 8192;
+
 /** A waiting probe's squared distance factor after `frames` frames: its distance halves every `PROBE_AGING_FRAMES` (looked up, not raised). */
 const AGING = Float32Array.from({ length: PROBE_AGING_FRAMES * 20 + 1 }, (_, f) => 0.25 ** (f / PROBE_AGING_FRAMES));
 function agingOf(frames: number): number {
@@ -146,9 +149,9 @@ export interface ProbeGeometry {
   readonly solid: ProbeSolid;
 }
 
-/** What the probes are placed from outside rooms. */
+/** What the probes are placed from. */
 export interface ProbePlacement {
-  /** Nothing is placed again while this (and the rooms) stay. */
+  /** Nothing is placed again while this stays. */
   readonly key: string;
   /** Asked only when the key changed (made at once, or in steps). */
   readonly geometry: () => ProbeGeometry | Steps<ProbeGeometry>;
@@ -204,15 +207,6 @@ export function edgeWalls(grid: ProbeGridBox, along: Float32Array, out: Float32A
       out[i * 6 + a * 2] = 1;
       out[i * 6 + a * 2 + 1] = (fromLo / s + (1 - fromHi / s)) / 2;
     }
-  }
-}
-
-/** Where probe `ix, iy, iz` of a grid stands (its lattice point). */
-function latticePoint(g: ProbeGridBox, ix: number, iy: number, iz: number, out: number[]): void {
-  const at = [ix, iy, iz];
-  for (let a = 0; a < 3; a += 1) {
-    const n = g.resolution[a]!;
-    out[a] = n > 1 ? g.min[a]! + ((g.max[a]! - g.min[a]!) * at[a]!) / (n - 1) : g.min[a]!;
   }
 }
 
@@ -339,9 +333,68 @@ export interface ProbeLayoutWords {
   readonly mapAt: number;
 }
 
+/** The grids' table, the lattice and the brick map as the passes read them, in steps. */
+function* layoutWordsSteps(grids: readonly LiveProbeGrid[], lattice: Uint32Array, map: BrickMap): Steps<ProbeLayoutWords> {
+  const latticeAt = grids.length * GRID_WORDS;
+  const mapAt = latticeAt + lattice.length;
+  const cellsAt = mapAt + BRICK_MAP_WORDS;
+  const entriesAt = cellsAt + map.cells.length;
+  const u = new Uint32Array(entriesAt + map.entries.length);
+  const f = new Float32Array(u.buffer);
+  for (let k = 0; k < grids.length; k += 1) {
+    if (k % PLACE_STEP_ITEMS === PLACE_STEP_ITEMS - 1) yield;
+    const g = grids[k]!;
+    const at = k * GRID_WORDS;
+    f.set(g.min, at);
+    f.set(g.max, at + 3);
+    u.set(g.resolution, at + 6);
+    u[at + 9] = latticeAt + g.at;
+    u[at + 10] = g.room;
+    u[at + 11] = g.level;
+  }
+  yield;
+  u.set(lattice, latticeAt);
+  f.set(map.origin, mapAt);
+  f[mapAt + 3] = map.top;
+  u.set(map.dims, mapAt + 4);
+  u[mapAt + 7] = cellsAt;
+  u[mapAt + 8] = entriesAt;
+  u.set(map.cells, cellsAt);
+  // An empty entry (`NO_BRICK`) is all ones as a word: `NO_BRICK_WORD`.
+  u.set(map.entries, entriesAt);
+  yield;
+  return { words: u, latticeAt, mapAt };
+}
+
+/** What a placement's probes are, and which of the old ones they were (`LiveProbes.placeSteps`). */
+interface CarriedProbes {
+  readonly positions: Float32Array;
+  readonly around: Float32Array;
+  readonly reach: Float32Array;
+  readonly rooms: Uint32Array;
+  readonly excluded: Uint8Array;
+  readonly moved: Uint8Array;
+  /** Per new probe, the old one it was (-1: none), and the other way round. */
+  readonly was: Int32Array;
+  readonly became: Int32Array;
+  /** Those with no light yet, and those whose record says something else of whether they were moved. */
+  readonly fresh: number[];
+  readonly flagged: number[];
+  /** Probes a tile holds as something else than they are now: dropped where they stood free or the other way round, or moved. */
+  readonly other: number[];
+  lit: number;
+  movedCount: number;
+}
+
 /** The probe lighting's tile key of a live grid (what a bake saves its tile under). */
 export function liveProbeTileKey(g: Pick<LiveProbeGrid, 'key'>): string {
-  return `live:${g.key}`;
+  return `${LIVE_TILE}${g.key}`;
+}
+const LIVE_TILE = 'live:';
+
+/** The grid a tile key is of (`liveProbeTileKey`'s inverse). */
+export function gridKeyOfTile(key: string): string {
+  return key.startsWith(LIVE_TILE) ? key.slice(LIVE_TILE.length) : key;
 }
 
 /**
@@ -362,29 +415,33 @@ export class LiveProbes implements ProbeLookup {
   grids: LiveProbeGrid[] = [];
   roomGrids = 0;
   /** Per grid point (from each grid's `at`), its probe. */
-  lattice = new Uint32Array(0);
+  lattice: Uint32Array = new Uint32Array(0);
   map: BrickMap = EMPTY_BRICK_MAP;
-  /** Probe records (`PROBE_FLOATS` each): what the pass wrote, read back. */
-  state = new Float32Array(0);
+  private readonly records = new ProbeRecords(PROBE_FLOATS);
   /** Where each probe's rays start, and how far they run (m). */
-  positions = new Float32Array(0);
-  reach = new Float32Array(0);
-  rooms = new Uint32Array(0);
+  positions: Float32Array = new Float32Array(0);
+  reach: Float32Array = new Float32Array(0);
+  rooms: Uint32Array = new Uint32Array(0);
   /** Bumped when the probes were placed again (the pass uploads them and the probes start over). */
   layout = 0;
-  /** Per probe, the grids holding it and where (pairs of grid and point index, from `holdersAt[i]` to `holdersAt[i + 1]`). */
-  holdersAt = new Uint32Array(1);
-  holders = new Uint32Array(0);
-  /** Per probe, what names its place across placements (a room grid's point, or a brick probe's lattice key). */
-  private keys: (string | number)[] = [];
+  /** Per probe, the grids holding it (from `holdersAt[i]` to `holdersAt[i + 1]`). */
+  private holdersAt = new Uint32Array(1);
+  private holders = new Uint32Array(0);
+  /** Which probe stands where (by lattice key): what names a probe's place across placements. */
+  private index: LatticeIndex | null = null;
+  /** The placement's before that, whose memory the next one's takes. */
+  private spareIndex: LatticeIndex | null = null;
+  /** The regions marked whose probes are yet to be marked. */
+  private readonly marks = new ProbeMarksSweep();
   private stale = new Uint8Array(0);
-  /** Probes never lit: a brick's standing in a room, or dropped inside geometry. */
-  private excluded = new Uint8Array(0);
+  /** Probes never lit: dropped inside geometry. */
+  private excluded: Uint8Array = new Uint8Array(0);
   private since = new Int32Array(0);
   private marked = new Int32Array(0);
   private staleCount = 0;
   private frame = 0;
-  private placedFor = '';
+  /** The placement's key (null: none; undefined: never placed). */
+  private placedFor: string | null | undefined = undefined;
   private perUpdate = PROBE_START_COUNT;
   private msPerProbe: number | null = null;
   private msUsed: number | null = null;
@@ -396,15 +453,23 @@ export class LiveProbes implements ProbeLookup {
   private placeMs = 0;
   /** The placement's bricks per level and its lit and moved probes. */
   private counts = { bricks: [0, 0, 0] as readonly number[], lit: 0, moved: 0 };
-  private words: ProbeLayoutWords | null = null;
+  private words: ProbeLayoutWords = runSteps(layoutWordsSteps([], this.lattice, this.map));
   /** Scratch for `plan`: the stale probes' keys and indices. */
   private order = { keys: new Float32Array(0), order: new Uint32Array(0) };
   /** The nearest stale probes of the last ordering (`plan` picks among them for a few updates): keys, indices, how many, plans since, and where the eye was. */
   private queue = { keys: new Float32Array(0), order: new Uint32Array(0), length: 0, plans: 0, eye: [Infinity, Infinity, Infinity] };
-  /** Probes whose records changed since `takeChangedProbes`. */
-  private changed = new Set<number>();
+  /** Probes that took saved light since `takeSeeded`. */
+  private seeded = 0;
+  /** Probes whose records changed since `takeChangedGrids`, each once (`isChanged`). */
+  private changed: number[] = [];
+  private isChanged: Uint8Array = new Uint8Array(0);
 
   constructor(readonly spacing: number, private budgetMs: number) {}
+
+  /** Probe records (`PROBE_FLOATS` each): what the pass wrote, read back. */
+  get state(): Float32Array {
+    return this.records.now;
+  }
 
   setBudget(ms: number): void {
     this.budgetMs = ms;
@@ -425,10 +490,9 @@ export class LiveProbes implements ProbeLookup {
   }
 
   /**
-   * Place the probes: the rooms' grids, and bricks from `placement` (null:
-   * none outside rooms); nothing changes while its key and the rooms stay.
-   * A probe at a place it held before keeps its light and its stale state.
-   * True when they were placed again.
+   * Place the probes: bricks from `placement` (null: none); nothing changes
+   * while its key stays. A probe at a place it held before keeps its light
+   * and its stale state. True when they were placed again.
    */
   place(placement: ProbePlacement | null): boolean {
     return runSteps(this.placeSteps(placement));
@@ -440,188 +504,176 @@ export class LiveProbes implements ProbeLookup {
    * kept ones hold by then.
    */
   *placeSteps(placement: ProbePlacement | null): Steps<boolean> {
-    // The passes are fed no rooms (surface-room-words.ts): no room has a grid of its own.
-    const roomBoxes: { min: number[]; max: number[] }[] = [];
-    const key = JSON.stringify([placement?.key ?? null, roomBoxes]);
+    const key = placement?.key ?? null;
     if (key === this.placedFor) return false;
-    let busy = 0;
-    let t0 = performance.now();
+    const work = this.placing(placement, key);
     // Main-thread time spent (between steps only: the time a caller waits between them is not the placement's).
-    const step = function* (): Steps<void> {
+    let busy = 0;
+    for (;;) {
+      const t0 = performance.now();
+      const { done } = work.next();
       busy += performance.now() - t0;
+      if (done === true) break;
       yield;
-      t0 = performance.now();
-    };
-    const roomTiles = roomBoxes.map((box, i) => ({ i, ok: box.max.every((v, a) => v > box.min[a]!) }));
-    const boxes = placeProbeGrids(null, this.spacing, [], roomBoxes.filter((_, i) => roomTiles[i]!.ok));
-    // A room's tiles come first, in its order: the grids of room i are those over its inset box.
-    const owners = roomTiles.filter((r) => r.ok).map((r) => r.i);
+    }
+    this.placeMs = busy;
+    return true;
+  }
+
+  private *placing(placement: ProbePlacement | null, key: string | null): Steps<void> {
     const made = placement?.geometry() ?? null;
-    let geometry: ProbeGeometry | null = null;
-    if (made !== null && isSteps(made)) {
-      for (let r = made.next(); ; r = made.next()) {
-        if (r.done === true) {
-          geometry = r.value;
-          break;
-        }
-        yield* step();
-      }
-    } else geometry = made;
-    let placed: PlacedBricks | null = null;
-    if (geometry !== null) {
-      const g = geometry;
-      const work = (function* (): Steps<PlacedBricks> {
-        return yield* placeProbeBricksSteps(yield* g.marks.finishSteps(), g.solid);
-      })();
-      for (let r = work.next(); ; r = work.next()) {
-        if (r.done === true) {
-          placed = r.value;
-          break;
-        }
-        yield* step();
-      }
-    }
-    const grids: LiveProbeGrid[] = [];
-    let points = 0;
-    for (const box of boxes) {
-      const ownerIdx = owners.findIndex((i) => {
-        const rb = roomBoxes[i]!;
-        return box.min.every((v, a) => v >= rb.min[a]! - 1e-6) && box.max.every((v, a) => v <= rb.max[a]! + 1e-6);
-      });
-      const room = ownerIdx >= 0 ? owners[ownerIdx]! : NO_ROOM;
-      grids.push({ ...box, key: `${box.min.join(',')}|${box.max.join(',')}|${box.resolution.join(',')}|${room}`, at: points, room, level: -1 });
-      points += box.resolution[0] * box.resolution[1] * box.resolution[2];
-    }
-    const roomProbes = points;
+    const geometry = made !== null && isSteps(made) ? yield* made : made;
+    const again = this.spareIndex;
+    this.spareIndex = null;
+    const placed = geometry === null ? null : yield* placeProbeBricksSteps(yield* geometry.marks.finishSteps(), geometry.solid, again);
+    yield;
+    const bricks = placed?.bricks ?? [];
+    const count = placed?.keys.length ?? 0;
     const n3 = PROBE_BRICK_SIDE ** 3;
-    for (const b of placed?.bricks ?? []) {
+    const lattice = placed?.ids ?? new Uint32Array(0);
+    const grids: LiveProbeGrid[] = [];
+    const cubes: MapCube[] = [];
+    const levels = [0, 0, 0];
+    for (const b of bricks) {
+      if (grids.length % STEP_BRICKS === STEP_BRICKS - 1) yield;
       const max = [b.min[0] + b.side, b.min[1] + b.side, b.min[2] + b.side] as [number, number, number];
-      grids.push({ min: [...b.min], max, resolution: [PROBE_BRICK_SIDE, PROBE_BRICK_SIDE, PROBE_BRICK_SIDE], key: `b${b.level}:${b.at.join(',')}`, at: points, room: NO_ROOM, level: b.level });
-      points += n3;
+      grids.push({ min: [...b.min], max, resolution: [PROBE_BRICK_SIDE, PROBE_BRICK_SIDE, PROBE_BRICK_SIDE], key: `b${b.level}:${b.at.join(',')}`, at: grids.length * n3, room: NO_ROOM, level: b.level });
+      cubes.push({ min: b.min, side: b.side, id: cubes.length });
+      levels[b.level]! += 1;
     }
-    const count = roomProbes + (placed?.keys.length ?? 0);
-    const lattice = new Uint32Array(points);
-    for (let i = 0; i < roomProbes; i += 1) lattice[i] = i;
-    if (placed !== null) for (let i = 0; i < placed.ids.length; i += 1) lattice[roomProbes + i] = roomProbes + placed.ids[i]!;
-    const oldIndex = new Map(this.keys.map((k, i) => [k, i]));
-    yield* step();
-    const next = {
-      positions: new Float32Array(count * 3),
-      reach: new Float32Array(count),
-      rooms: new Uint32Array(count),
-      keys: new Array<string | number>(count),
-      excluded: new Uint8Array(count),
-      moved: new Uint8Array(count),
-      /** Per probe, the old probe it was (-1: none), whose light and stale state it takes when the placement is put in. */
-      was: new Int32Array(count).fill(-1),
-    };
-    const setProbe = (i: number, key: string | number, origin: ArrayLike<number>, point: ArrayLike<number>, room: number, level: number, excluded: boolean, moved: boolean): void => {
-      next.keys[i] = key;
-      for (let a = 0; a < 3; a += 1) next.positions[i * 3 + a] = origin[a]! + PROBE_ORIGIN_NUDGE[a]!;
-      next.reach[i] = PROBE_RAY_SPACINGS * levelSpacing(this.spacing, level);
-      next.rooms[i] = room;
-      if (excluded) {
-        next.excluded[i] = 1;
-        return;
-      }
-      next.was[i] = oldIndex.get(key) ?? -1;
-      next.moved[i] = moved ? 1 : 0;
-    };
-    const p = [0, 0, 0];
-    for (const g of grids.slice(0, boxes.length)) {
-      const [nx, ny, nz] = g.resolution;
-      for (let iz = 0; iz < nz; iz += 1) for (let iy = 0; iy < ny; iy += 1) for (let ix = 0; ix < nx; ix += 1) {
-        latticePoint(g, ix, iy, iz, p);
-        const l = ix + iy * nx + iz * nx * ny;
-        // A room's probe inside geometry (a slab through its wall, a pillar) is dropped as a brick's is: its rays start
-        // in the solid, and what they hit faces out of the room, where the probes read there are the outside's.
-        setProbe(g.at + l, `${g.key}#${l}`, p, p, g.room, 0, geometry?.solid.solid(p) === true, false);
-      }
-    }
-    if (placed !== null) {
-      for (let k = 0; k < placed.keys.length; k += 1) {
-        if (k % PLACE_STEP_ITEMS === PLACE_STEP_ITEMS - 1) yield* step();
-        const pt = placed.points.subarray(k * 3, k * 3 + 3);
-        const st = placed.states[k]!;
-        setProbe(roomProbes + k, placed.keys[k]!, placed.origins.subarray(k * 3, k * 3 + 3), pt, NO_ROOM, placed.levels[k]!, st === PROBE_PLACED_DROPPED, st === PROBE_PLACED_MOVED);
-      }
-    }
-    yield* step();
+    const map = yield* brickMapSteps(cubes);
+    const words = yield* layoutWordsSteps(grids, lattice, map);
     // Who holds each probe (a brick's face probes are its neighbours' too): their tiles take its changes.
     const holdersAt = new Uint32Array(count + 1);
-    for (let k = 0; k < points; k += 1) holdersAt[lattice[k]! + 1]! += 1;
-    for (let i = 0; i < count; i += 1) holdersAt[i + 1]! += holdersAt[i]!;
-    const holders = new Uint32Array(points * 2);
+    for (let k = 0; k < lattice.length; k += 1) {
+      if (k % STEP_POINTS === 0) yield;
+      holdersAt[lattice[k]! + 1]! += 1;
+    }
+    for (let i = 0; i < count; i += 1) {
+      if (i % STEP_POINTS === 0) yield;
+      holdersAt[i + 1]! += holdersAt[i]!;
+    }
+    const holders = new Uint32Array(lattice.length);
     const fill = holdersAt.slice(0, count);
-    grids.forEach((g, gi) => {
-      const n = g.resolution[0] * g.resolution[1] * g.resolution[2];
-      for (let l = 0; l < n; l += 1) {
-        const at = fill[lattice[g.at + l]!]!++;
-        holders[at * 2] = gi;
-        holders[at * 2 + 1] = l;
-      }
-    });
-    yield* step();
-    const map = buildBrickMap(grids.slice(boxes.length).map((g, i) => ({ min: g.min, side: g.max[0] - g.min[0], id: boxes.length + i })));
-    yield* step();
+    for (let k = 0; k < lattice.length; k += 1) {
+      if (k % STEP_POINTS === 0) yield;
+      holders[fill[lattice[k]!]!++] = Math.floor(k / n3);
+    }
+    const next = yield* this.carriedSteps(placed, count);
+    const { became, excluded, fresh, moved } = next;
+    const records = yield* this.records.carry(next.was);
+    yield;
     // Put in at once: the kept probes take their light and stale state as they are now.
-    const old = { state: this.state, stale: this.stale, since: this.since, marked: this.marked, changed: this.changed, count: this.count };
-    /** Old probe → new, for those placed where they were. */
-    const carried = new Map<number, number>();
+    this.records.put(records, became);
+    for (const i of next.flagged) this.state[i * PROBE_FLOATS + PROBE_MOVED_AT] = moved[i]!;
+    const old = { stale: this.stale, since: this.since, marked: this.marked, changed: this.changed };
+    const stale = new Uint8Array(count);
+    const since = new Int32Array(count);
+    const marked = new Int32Array(count);
+    for (let r = 0; r < records.runs.length; r += 3) {
+      const [i, from, n] = [records.runs[r]!, records.runs[r + 1]!, records.runs[r + 2]!];
+      stale.set(old.stale.subarray(from, from + n), i);
+      since.set(old.since.subarray(from, from + n), i);
+      marked.set(old.marked.subarray(from, from + n), i);
+    }
+    for (const i of fresh) {
+      stale[i] = 1;
+      since[i] = this.frame;
+    }
+    if (fresh.length > 0) this.settling ??= -1;
+    let waiting = 0;
+    for (let i = 0; i < count; i += 1) waiting += stale[i]!;
     this.placedFor = key;
     this.grids = grids;
-    this.roomGrids = boxes.length;
     this.lattice = lattice;
     this.map = map;
-    this.state = new Float32Array(count * PROBE_FLOATS);
+    this.words = words;
     this.positions = next.positions;
     this.reach = next.reach;
     this.rooms = next.rooms;
-    this.keys = next.keys;
-    this.stale = new Uint8Array(count);
-    this.excluded = next.excluded;
-    this.since = new Int32Array(count);
-    this.marked = new Int32Array(count);
-    this.staleCount = 0;
-    this.words = null;
-    let lit = 0;
-    let moved = 0;
-    for (let i = 0; i < count; i += 1) {
-      if (next.excluded[i] === 1) continue;
-      lit += 1;
-      const was = next.was[i]!;
-      if (was >= 0 && was < old.count) {
-        carried.set(was, i);
-        this.state.set(old.state.subarray(was * PROBE_FLOATS, (was + 1) * PROBE_FLOATS), i * PROBE_FLOATS);
-        this.since[i] = old.since[was]!;
-        this.marked[i] = old.marked[was]!;
-        if (old.stale[was] === 1) {
-          this.stale[i] = 1;
-          this.staleCount += 1;
-        }
-      } else this.markProbe(i);
-      this.state[i * PROBE_FLOATS + PROBE_MOVED_AT] = next.moved[i]!;
-      moved += next.moved[i]!;
-    }
+    this.spareIndex = placed === null ? null : this.index;
+    this.index = placed?.index ?? null;
+    this.stale = stale;
+    this.excluded = excluded;
+    this.since = since;
+    this.marked = marked;
+    this.staleCount = waiting;
     this.holdersAt = holdersAt;
     this.holders = holders;
-    const bricks = [0, 0, 0];
-    for (const g of grids) if (g.level >= 0) bricks[g.level]! += 1;
-    this.counts = { bricks, lit, moved };
+    this.counts = { bricks: levels, lit: next.lit, moved: next.movedCount };
     this.layout += 1;
     // Changes not yet taken go on under the probes' new indices: tiles kept across the placement take them too.
-    this.changed = new Set();
-    for (const o of old.changed) {
-      const i = carried.get(o);
-      if (i !== undefined) this.changed.add(i);
-    }
+    this.changed = next.other;
+    this.isChanged = new Uint8Array(count);
+    for (const i of next.other) this.isChanged[i] = 1;
+    for (const o of old.changed) if (became[o]! >= 0) this.touch(became[o]!);
+    this.marks.follow(next.positions, next.around);
     this.queue.plans = PLAN_AHEAD;
-    this.placeMs = busy + performance.now() - t0;
-    return true;
+  }
+
+  /** What each new probe is, and which old one it was (its light and stale state are taken when the placement is put in). */
+  private *carriedSteps(placed: PlacedBricks | null, count: number): Steps<CarriedProbes> {
+    const out: CarriedProbes = {
+      positions: new Float32Array(count * 3),
+      around: new Float32Array(Math.ceil(count / SWEEP_GROUP) * 6),
+      reach: new Float32Array(count),
+      rooms: new Uint32Array(count).fill(NO_ROOM),
+      excluded: new Uint8Array(count),
+      moved: new Uint8Array(count),
+      was: new Int32Array(count).fill(-1),
+      became: new Int32Array(this.count).fill(-1),
+      fresh: [],
+      flagged: [],
+      other: [],
+      lit: 0,
+      movedCount: 0,
+    };
+    if (placed === null) return out;
+    const { positions, around } = out;
+    for (let i = 0; i < count; i += 1) {
+      if (i % PLACE_STEP_ITEMS === PLACE_STEP_ITEMS - 1) yield;
+      const box = Math.floor(i / SWEEP_GROUP) * 6;
+      for (let a = 0; a < 3; a += 1) {
+        positions[i * 3 + a] = placed.origins[i * 3 + a]! + PROBE_ORIGIN_NUDGE[a]!;
+        const v = positions[i * 3 + a]!;
+        around[box + a] = i % SWEEP_GROUP === 0 ? v : Math.min(around[box + a]!, v);
+        around[box + 3 + a] = i % SWEEP_GROUP === 0 ? v : Math.max(around[box + 3 + a]!, v);
+      }
+      out.reach[i] = PROBE_RAY_SPACINGS * levelSpacing(this.spacing, placed.levels[i]!);
+      const placedAs = placed.states[i]!;
+      const was = this.index?.get(placed.keys[i]!) ?? -1;
+      const moved = placedAs === PROBE_PLACED_MOVED ? 1 : 0;
+      if (was >= 0 && (this.excluded[was] !== (placedAs === PROBE_PLACED_DROPPED ? 1 : 0) || (this.probeMoved(was) ? 1 : 0) !== moved)) out.other.push(i);
+      if (placedAs === PROBE_PLACED_DROPPED) {
+        out.excluded[i] = 1;
+        continue;
+      }
+      out.lit += 1;
+      out.moved[i] = moved;
+      out.movedCount += moved;
+      // One that stood inside geometry has no light to keep: it starts as a new one does.
+      const kept = was >= 0 && this.excluded[was] === 0;
+      if ((kept && this.probeMoved(was) ? 1 : 0) !== moved) out.flagged.push(i);
+      if (!kept) {
+        out.fresh.push(i);
+        continue;
+      }
+      out.was[i] = was;
+      out.became[was] = i;
+    }
+    return out;
   }
 
   get count(): number {
     return this.rooms.length;
+  }
+
+  /** Probe `i`'s record changed: the tiles holding it take it again. */
+  private touch(i: number): void {
+    this.records.wrote(i);
+    if (this.isChanged[i] === 1) return;
+    this.isChanged[i] = 1;
+    this.changed.push(i);
   }
 
   private markProbe(i: number): void {
@@ -635,60 +687,99 @@ export class LiveProbes implements ProbeLookup {
     this.marked[i] = 0;
   }
 
+  /** `seedSteps` at once. Returns how many took the saved light. */
+  seed(saved: (key: string) => SavedProbeGrid | null): number {
+    runSteps(this.seedSteps(saved));
+    return this.takeSeeded();
+  }
+
+  /** How many probes took saved light since the last call. */
+  takeSeeded(): number {
+    const n = this.seeded;
+    this.seeded = 0;
+    return n;
+  }
+
   /**
    * Probes placed and not yet updated take the light a bake saved for them
    * (`saved`: a grid's saved probes by its tile key, null where none match
    * its box and resolution): their light, the walls between them as cuts
    * along their axes (what the axis rays would have seen), settled. The
-   * light of a probe already updated live is its own. Returns how many took
-   * the saved light (any: `layout` changes, so the records are uploaded).
+   * light of a probe already updated live, or updated while the steps are
+   * taken, is its own. Where any took it `layout` changes at the end (the
+   * records are uploaded). A placement put in meanwhile ends it: the probes
+   * that are left are to be seeded again.
    */
-  seed(saved: (key: string) => SavedProbeGrid | null): number {
+  *seedSteps(saved: (key: string) => SavedProbeGrid | null): Steps<void> {
+    const { layout, grids, lattice, state } = this;
+    // What was marked before is not what the saved light lacks: it must not be marked again after it.
+    while (this.marks.waiting) {
+      this.sweepMarks(() => false);
+      yield;
+      if (this.layout !== layout) return;
+    }
+    /** Probes never updated; `TOOK` once they hold saved light. */
     const fresh = new Uint8Array(this.count);
-    for (let i = 0; i < this.count; i += 1) fresh[i] = this.excluded[i] === 0 && this.state[i * PROBE_FLOATS + PROBE_UPDATES_AT]! < 1 ? 1 : 0;
+    for (let i = 0; i < fresh.length; i += 1) fresh[i] = this.excluded[i] === 0 && state[i * PROBE_FLOATS + PROBE_UPDATES_AT]! < 1 ? 1 : 0;
+    const TOOK = 2;
+    /** Whether probe `i` still waits, or holds what it took here and no update since. */
+    const takes = (i: number): boolean => fresh[i] === (state[i * PROBE_FLOATS + PROBE_UPDATES_AT]! < 1 ? 1 : TOOK) && state[i * PROBE_FLOATS + PROBE_UPDATES_AT]! <= PROBE_MIN_UPDATES;
     const light = new Float32Array(12);
     const walls = new Float32Array(6);
-    let n = 0;
-    for (const g of this.grids) {
+    let any = false;
+    for (let gi = 0; gi < grids.length; gi += 1) {
+      if (gi % (PLACE_STEP_ITEMS / SWEEP_GROUP) === 0) {
+        yield;
+        if (this.layout !== layout) return;
+      }
+      const g = grids[gi]!;
+      const [nx, ny, nz] = g.resolution;
+      const points = nx * ny * nz;
+      let waits = false;
+      for (let l = 0; l < points && !waits; l += 1) waits = fresh[lattice[g.at + l]!] !== 0;
+      if (!waits) continue;
       const t = saved(liveProbeTileKey(g));
       if (t === null || [0, 1, 2].some((k) => t.resolution[k] !== g.resolution[k] || Math.abs(t.min[k]! - g.min[k]!) > 1e-4 || Math.abs(t.max[k]! - g.max[k]!) > 1e-4)) continue;
-      const [nx, ny, nz] = g.resolution;
       const offset = [1, nx, nx * ny];
-      for (let l = 0; l < nx * ny * nz; l += 1) {
-        const i = this.lattice[g.at + l]!;
-        if (fresh[i] === 0) continue;
+      for (let l = 0; l < points; l += 1) {
+        const i = lattice[g.at + l]!;
+        if (!takes(i)) continue;
         const got = t.read(l, light, walls);
         if (got === null) continue;
         const at = i * PROBE_FLOATS;
-        if (this.state[at + PROBE_UPDATES_AT]! < 1) {
-          this.state.set(light, at);
-          this.state[at + PROBE_VALIDITY_AT] = got.filled ? 1 : 0;
+        if (fresh[i] !== TOOK) {
+          fresh[i] = TOOK;
+          state.set(light, at);
+          state[at + PROBE_VALIDITY_AT] = got.filled ? 1 : 0;
           // As if updated often: a later update blends in at the least share.
-          this.state[at + PROBE_UPDATES_AT] = PROBE_MIN_UPDATES;
+          state[at + PROBE_UPDATES_AT] = PROBE_MIN_UPDATES;
           if (this.stale[i] === 1) {
             this.stale[i] = 0;
             this.staleCount -= 1;
           }
-          this.changed.add(i);
-          n += 1;
+          this.touch(i);
+          this.seeded += 1;
+          any = true;
         }
         if (g.room !== NO_ROOM) continue;
         // A cut at share s of the edge to the next point: this probe saw a surface s along it, the next one 1 − s back.
         const p = [l % nx, Math.floor(l / nx) % ny, Math.floor(l / (nx * ny))];
         for (let a = 0; a < 3; a += 1) {
           if (!(walls[a * 2]! > 0.5) || p[a]! >= g.resolution[a]! - 1) continue;
-          const next = this.lattice[g.at + l + offset[a]!]!;
-          if (fresh[next] === 0) continue;
+          const next = lattice[g.at + l + offset[a]!]!;
+          if (!takes(next)) continue;
           const step = (g.max[a]! - g.min[a]!) / (g.resolution[a]! - 1);
           const share = Math.min(0.999, Math.max(0.001, walls[a * 2 + 1]!));
-          this.state[at + PROBE_AXES_AT + a * 2] = share * step;
-          this.state[next * PROBE_FLOATS + PROBE_AXES_AT + a * 2 + 1] = (1 - share) * step;
+          state[at + PROBE_AXES_AT + a * 2] = share * step;
+          state[next * PROBE_FLOATS + PROBE_AXES_AT + a * 2 + 1] = (1 - share) * step;
+          // Either may have taken its light, and been told of, with another grid some frames ago.
+          this.touch(i);
+          this.touch(next);
         }
       }
     }
     // The GPU's records are put there again only on a new layout: saved light seeded after the first upload must reach it.
-    if (n > 0) this.layout += 1;
-    return n;
+    if (any) this.layout += 1;
   }
 
   /**
@@ -703,8 +794,9 @@ export class LiveProbes implements ProbeLookup {
       const at = i * PROBE_FLOATS;
       this.state.fill(0, at, at + PROBE_UPDATES_AT + 1);
       this.markProbe(i);
-      this.changed.add(i);
+      this.touch(i);
     }
+    this.marks.drop();
     this.queue.plans = PLAN_AHEAD;
     this.owed = 0;
     this.layout += 1;
@@ -712,18 +804,31 @@ export class LiveProbes implements ProbeLookup {
 
   /** The probes in a box are stale (null: all of them). */
   markBox(min: readonly number[] | null, max: readonly number[] | null): void {
-    // Newly marked probes may be nearer than the kept ordering's: order again.
-    this.queue.plans = PLAN_AHEAD;
-    const P = this.positions;
-    const count = this.count;
-    for (let i = 0; i < count; i += 1) {
-      if (min !== null && max !== null && (P[i * 3]! < min[0]! || P[i * 3]! > max[0]! || P[i * 3 + 1]! < min[1]! || P[i * 3 + 1]! > max[1]! || P[i * 3 + 2]! < min[2]! || P[i * 3 + 2]! > max[2]!)) continue;
-      this.markProbe(i);
-    }
+    this.markBoxes(min === null || max === null ? null : [{ min, max }]);
+  }
+
+  /** The probes in one of the boxes are stale (null: all of them), once `sweepMarks` has come to them. */
+  markBoxes(boxes: readonly MarkedBox[] | null): void {
+    this.marks.add(boxes);
+  }
+
+  /** Regions were marked whose probes are not all stale yet. */
+  get marking(): boolean {
+    return this.marks.waiting;
+  }
+
+  /** The marked regions' probes become stale: some of them, and more while there is time (`more`). */
+  sweepMarks(more: () => boolean): void {
+    if (!this.marks.waiting) return;
+    const mark = (i: number): void => this.markProbe(i);
+    do this.marks.step(mark);
+    while (this.marks.waiting && more());
+    // They may be nearer than the kept ordering's: order again.
+    if (!this.marks.waiting) this.queue.plans = PLAN_AHEAD;
   }
 
   get isSettled(): boolean {
-    return this.staleCount === 0;
+    return this.staleCount === 0 && !this.marks.waiting;
   }
 
   /**
@@ -814,7 +919,7 @@ export class LiveProbes implements ProbeLookup {
       const before = e0[0]! + e0[1]! + e0[2]!;
       const after = e1[0]! + e1[1]! + e1[2]!;
       const share = Math.abs(after - before) / Math.max(after, before, 1e-6);
-      this.changed.add(i);
+      this.touch(i);
       this.marked[i]! += 1;
       const done = (share <= PROBE_SETTLE_SHARE && this.marked[i]! >= PROBE_MIN_UPDATES) || this.marked[i]! >= PROBE_MAX_UPDATES;
       if (had >= 1 && done && settledDirect) {
@@ -845,11 +950,33 @@ export class LiveProbes implements ProbeLookup {
     this.perUpdate = Math.min(PROBE_MAX_COUNT, Math.max(PROBE_MIN_COUNT, Math.floor(this.budgetMs / Math.max(this.msPerProbe, 1e-9) / 64) * 64));
   }
 
-  /** The probes whose records changed since the last call (their tiles take them again). */
-  takeChangedProbes(): number[] {
-    const out = [...this.changed];
-    this.changed.clear();
-    return out;
+  /** A probe's record changed since the last call of `takeChangedGrids`. */
+  get changes(): boolean {
+    return this.changed.length > 0;
+  }
+
+  /**
+   * Tells the grids holding a probe whose record changed since the last call (one again for each such probe). The walls
+   * of the points before it, which its axis rays decide too, are the same grids'.
+   */
+  takeChangedGrids(tell: (grid: number) => void): void {
+    const { changed, isChanged, holdersAt, holders } = this;
+    for (const i of changed) {
+      isChanged[i] = 0;
+      for (let h = holdersAt[i]!; h < holdersAt[i + 1]!; h += 1) tell(holders[h]!);
+    }
+    this.changed = [];
+  }
+
+  /** Whether every probe of grid `gi` has light (those dropped inside geometry never have any). */
+  gridLit(gi: number): boolean {
+    const g = this.grids[gi]!;
+    const points = g.resolution[0] * g.resolution[1] * g.resolution[2];
+    for (let l = 0; l < points; l += 1) {
+      const i = this.lattice[g.at + l]!;
+      if (this.excluded[i] === 0 && this.state[i * PROBE_FLOATS + PROBE_UPDATES_AT]! < 1) return false;
+    }
+    return true;
   }
 
   /** Probe `i`'s weight in the probe lighting (`liveProbeWeight`). */
@@ -867,66 +994,13 @@ export class LiveProbes implements ProbeLookup {
     return this.state[i * PROBE_FLOATS + PROBE_MOVED_AT]! > 0;
   }
 
-  /**
-   * The walls of point `l` of grid `gi` (`out`: per axis the cut flag and
-   * the cut's share of the edge to the next point along it), as `edgeWalls`
-   * gives them from what its and that point's probes' axis rays saw; none in
-   * a room's grid (a room's probes see only their room).
-   */
-  probeWalls(gi: number, l: number, out: number[]): number[] {
-    out.fill(0);
-    const g = this.grids[gi]!;
-    if (g.room !== NO_ROOM) return out;
-    const n = g.resolution;
-    const at = [l % n[0], Math.floor(l / n[0]) % n[1], Math.floor(l / (n[0] * n[1]))];
-    const offset = [1, n[0], n[0] * n[1]];
-    const i = this.lattice[g.at + l]!;
-    for (let a = 0; a < 3; a += 1) {
-      if (at[a]! >= n[a]! - 1) continue;
-      const step = (g.max[a]! - g.min[a]!) / (n[a]! - 1);
-      const next = this.lattice[g.at + l + offset[a]!]!;
-      const fromLo = this.state[i * PROBE_FLOATS + PROBE_AXES_AT + a * 2]!;
-      const fromHi = this.state[next * PROBE_FLOATS + PROBE_AXES_AT + a * 2 + 1]!;
-      if (!(fromLo > 0 && fromLo < step && fromHi > 0 && fromHi < step)) continue;
-      out[a * 2] = 1;
-      out[a * 2 + 1] = (fromLo / step + (1 - fromHi / step)) / 2;
-    }
-    return out;
-  }
-
-  /** The grids' table, the lattice and the brick map as the passes read them (made once a layout). */
+  /** The grids' table, the lattice and the brick map as the passes read them (made with the placement). */
   layoutWords(): ProbeLayoutWords {
-    if (this.words !== null) return this.words;
-    const map = this.map;
-    const latticeAt = this.grids.length * GRID_WORDS;
-    const mapAt = latticeAt + this.lattice.length;
-    const cellsAt = mapAt + BRICK_MAP_WORDS;
-    const entriesAt = cellsAt + map.cells.length;
-    const u = new Uint32Array(entriesAt + map.entries.length);
-    const f = new Float32Array(u.buffer);
-    this.grids.forEach((g, k) => {
-      const at = k * GRID_WORDS;
-      f.set(g.min, at);
-      f.set(g.max, at + 3);
-      u.set(g.resolution, at + 6);
-      u[at + 9] = latticeAt + g.at;
-      u[at + 10] = g.room;
-      u[at + 11] = g.level;
-    });
-    u.set(this.lattice, latticeAt);
-    f.set(map.origin, mapAt);
-    f[mapAt + 3] = map.top;
-    u.set(map.dims, mapAt + 4);
-    u[mapAt + 7] = cellsAt;
-    u[mapAt + 8] = entriesAt;
-    u.set(map.cells, cellsAt);
-    for (let k = 0; k < map.entries.length; k += 1) u[entriesAt + k] = map.entries[k]! < 0 ? NO_BRICK_WORD : map.entries[k]!;
-    this.words = { words: u, latticeAt, mapAt };
     return this.words;
   }
 
   diagnostics(): LiveProbeDiagnostics {
     const { bricks, lit, moved } = this.counts;
-    return { grids: this.grids.length, bricks, probes: this.count, lit, moved, stale: this.staleCount, settled: this.staleCount === 0, perUpdate: this.perUpdate, msUsed: this.msUsed, lastSettleMs: this.lastSettleMs, updates: this.updates, placeMs: this.placeMs };
+    return { grids: this.grids.length, bricks, probes: this.count, lit, moved, stale: this.staleCount, settled: this.isSettled, perUpdate: this.perUpdate, msUsed: this.msUsed, lastSettleMs: this.lastSettleMs, updates: this.updates, placeMs: this.placeMs };
   }
 }

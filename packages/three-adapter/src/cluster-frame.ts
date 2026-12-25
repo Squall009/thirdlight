@@ -19,11 +19,14 @@
  *   their place every frame.
  * - **The light that draws them** (`ClusteredLights`, cluster-lights.ts) is
  *   in the scene while any point, spot or area light is realized or an
- *   effect light pool is there (`syncLight`, after each selection of the
- *   lights, and when the area lights or pools change), so the first lamp
- *   builds the lit programs once and later ones build nothing; the first
- *   area light and the first effect light pool build them once more (their
- *   code is left out of scenes without them).
+ *   effect light pool is there, and what its programs can do follows the
+ *   lights each frame (`light-abilities.ts`), so the first lamp builds the
+ *   lit programs once and later ones build nothing; the first area light,
+ *   the first shadow, cookie or layer and the first effect light pool build
+ *   them once more (their code is left out of scenes without them), beside
+ *   the frames. Until every program on the screen has it, a lamp waits: one
+ *   whose layers cannot be tested yet, an area light, and every lamp while
+ *   the light itself is new; a shadow or a cookie comes after its lamp.
  * - **One grid per camera**, its builder and packed data kept with it; the
  *   GPU textures (one pair a renderer) take the camera drawn now.
  * - **A budget, not a count**: past `CLUSTER_INDEX_MIB` the lowest-ranked
@@ -53,8 +56,10 @@ import { CookieAtlas, COOKIE_LTC_SHARE, type CookieRequest } from './cookie-atla
 import { effectLightPoolsIn, type EffectLights } from './effect-lights';
 import { CLUSTER_INDEX_MIB, CLUSTER_INDEX_WORDS, ClusterTextures } from './cluster-pack';
 import { ltcTablesTexture } from './cluster-area';
+import { LightAbilities, NO_TURNS, type TurnsLike } from './light-abilities';
 import { isLayeredLight, lightCookieOf, roomKeyOf } from './light-layers';
 import type { SceneLights } from './lights-shadows';
+import type { FrameMovers } from './scene-movers';
 import { AdapterShadowAtlas, type AtlasLight, type AtlasRenderer } from './shadow-atlas-draw';
 import { shadowRank, type ShadowAtlasDiagnostics } from './shadow-atlas';
 import { lightReachOf } from './surface-changes';
@@ -64,6 +69,11 @@ import { sendStorage } from './storage-growth';
 
 /** Frames the diagnostics' means are taken over. */
 export const CLUSTER_STATS_FRAMES = 60;
+
+/** What the lit programs hold of the lamps: the clustered light at all (`light`), and what its loop can do. */
+const CLUSTER_ABILITIES = ['light', 'layered', 'areas', 'uncached', 'shadows', 'cookies'] as const;
+type ClusterAbility = (typeof CLUSTER_ABILITIES)[number];
+type ClusterNeeds = Record<ClusterAbility, boolean>;
 
 /** What the clusters did, as the diagnostics report it (means over the last `CLUSTER_STATS_FRAMES` frames). */
 export interface ClusterDiagnostics {
@@ -102,10 +112,12 @@ export interface AdapterClustersDeps {
   /** The scenes loaded now (the overflow warning names them). */
   readonly sceneNames: () => readonly string[];
   readonly canvas: { setAttribute?(name: string, value: string): void } | null;
-  /** The view's programs changed (the heat map went on or off): built ahead, and drawn again. */
+  /** The view's programs changed (a lamp of a new kind, the heat map on or off): built ahead, and drawn again. */
   readonly shadingChanged: () => void;
-  /** What moved this frame (spheres x, y, z, r) and the static casters' revision: a shadow tile they can reach is drawn again. */
-  readonly movers: () => ArrayLike<number>;
+  /** The scene's programs as they turn to its lights (absent: they are built where they are first drawn). */
+  readonly turns?: TurnsLike;
+  /** What moved near the shadowed lights (spheres x, y, z, r) and what stands still there, and the static casters' revision: a shadow view a mover is in is drawn again. */
+  readonly movers: (lamps: ArrayLike<number>) => FrameMovers;
   readonly staticRevision: () => number;
   /** The static casters' changes reported where they happened since the last frame (null: none kept): a tile whose view one reaches is drawn again. */
   readonly staticChanges?: () => LocalShadowChanges | null;
@@ -133,6 +145,8 @@ function scratchValue(): ClusterLightValue & { position: Float64Array; color: Fl
   return { kind: 'point', position: new Float64Array(3), reach: 0, color: new Float64Array(3), direction: new Float64Array(3), u: new Float64Array(3), v: new Float64Array(3), turn: new Float64Array([0, 0, 0, 1]), decay: 2, cosOuter: -1, cosInner: -1, mask: LIGHT_LAYERS_ALL, room: -1, shadow: -1, cookie: -1, visible: true, twoSided: false, unbounded: false, uncached: false };
 }
 
+const NONE_LISTED: ReadonlySet<string> = new Set();
+
 /** Whether an area light casts shadows (they do unless told not to, as the surface cache traces them). */
 const areaCasts = (a: AreaDoc): boolean => a.light.castShadow !== false;
 
@@ -148,14 +162,19 @@ export class AdapterClusters {
   /** The lists on the renderer drawn last (made again for another renderer). */
   private gpu = new ClusterGpu(new ClusterTextures());
   private gpuRenderer: unknown = null;
-  /** The light whose node draws the clustered lights (in the scene while any point or spot light is realized). */
+  /** The light whose node draws the clustered lights (null: none was needed yet; in the scene while its abilities say so). */
   private light: ClusteredLights | null = null;
+  /** What its programs can do, those asked for and those on the screen. */
+  private readonly abilities: LightAbilities<ClusterAbility>;
+  private readonly need: ClusterNeeds = { light: false, layered: false, areas: false, uncached: false, shadows: false, cookies: false };
+  /** The lamps listed last (their entities), and those that go on without their layers' test while its programs are built. */
+  private readonly listed: string[] = [];
+  private untested: ReadonlySet<string> = NONE_LISTED;
   private readonly heat: { wanted: boolean; light: ClusterHeatLight | null } = { wanted: false, light: null };
   private areas: AreaDoc[] = [];
   private areasAt = -Infinity;
-  /** The effect light pools in the scene this frame (and whether any is layered, as the light was last set). */
+  /** The effect light pools in the scene this frame. */
   private readonly pools: EffectLights[] = [];
-  private poolsSeen = { any: false, layered: false };
   private readonly value = scratchValue();
   private readonly m = new THREE.Matrix4();
   private readonly viewInverse = new THREE.Matrix4();
@@ -176,8 +195,6 @@ export class AdapterClusters {
   private readonly cookieSpots: { slot: number; texture: THREE.Texture }[] = [];
   private readonly cookieRequests: CookieRequest[] = [];
   private readonly cookieTiles = new Map<THREE.Texture, number>();
-  /** Some realized spot projects a cookie (seen or not): the light's `cookies` follows it (a cookie arrives on its own time). */
-  private anyCookie = false;
   /** An area light's shadow key by its entity (the documents are read again now and then). */
   private readonly areaKeys = new Map<string, object>();
   /** The last frame's numbers and the sums toward the next means. */
@@ -190,6 +207,7 @@ export class AdapterClusters {
 
   constructor(private readonly d: AdapterClustersDeps, heatView = false) {
     this.heat.wanted = heatView;
+    this.abilities = new LightAbilities(CLUSTER_ABILITIES, d.turns ?? NO_TURNS);
     this.atlas = new AdapterShadowAtlas({ movers: d.movers, staticRevision: d.staticRevision, ...(d.staticChanges !== undefined ? { staticChanges: d.staticChanges } : {}) }, DEFAULT_SHADOW_ATLAS);
     this.cookieAtlas = new CookieAtlas(() => d.drawAgain());
   }
@@ -211,50 +229,52 @@ export class AdapterClusters {
   }
 
   /**
-   * The clustered lights' object in the scene while any point or spot light is
-   * realized, testing layers while any of them is layered (after the lights
-   * were selected: realized, released, hidden, or turned plain or layered).
+   * The lights were selected (realized, released, hidden, or turned plain or layered): the clustered light and what its
+   * programs can do follow them now, before the frame that lists them. `held`: the next picture waits for its programs
+   * and is about to build them.
    */
-  syncLight(): void {
+  syncLight(held = false): void {
     // The entities changed: the area lights are read again now (not only every `DOC_LIGHTS_MS`).
     this.areasAt = performance.now();
     this.readAreas();
-    let any = this.areas.length > 0;
-    let layered = this.areas.some((a) => lightLayerMaskOf(a.light.lightMask) !== LIGHT_LAYERS_ALL);
-    let shadows = this.areas.some(areaCasts);
-    let cookies = false;
-    this.d.lights.forEachLight((_id, kind, light) => {
-      if (kind !== 'point' && kind !== 'spot') return;
-      any = true;
-      if (isLayeredLight(light)) layered = true;
-      if (light.castShadow) shadows = true;
-      if (lightCookieOf(light) !== null) cookies = true;
-    });
-    const pools = this.poolState();
-    any ||= pools.any;
-    layered ||= pools.layered;
-    this.poolsSeen = pools;
-    const shape = { layered, areas: this.areas.length > 0, uncached: pools.any, shadows, cookies };
-    if (any && this.light === null) {
-      this.light = new ClusteredLights(this.gpu);
-      Object.assign(this.light, shape);
-      this.d.scene.add(this.light);
-      this.d.shadingChanged();
-    } else if (!any && this.light !== null) {
-      this.light.removeFromParent();
-      this.light.dispose();
-      this.light = null;
-      this.d.shadingChanged();
-    } else if (this.light !== null && (this.light.layered !== shape.layered || this.light.areas !== shape.areas || this.light.uncached !== shape.uncached || this.light.shadows !== shape.shadows || this.light.cookies !== shape.cookies)) {
-      Object.assign(this.light, shape);
-      this.d.shadingChanged();
-    }
+    effectLightPoolsIn(this.d.scene, this.pools);
+    if (this.follow() && !held) this.d.shadingChanged();
   }
 
-  /** Whether an effect light pool is in the scene, and whether any asks for layer tests. */
-  private poolState(): { any: boolean; layered: boolean } {
-    const pools = effectLightPoolsIn(this.d.scene, this.pools);
-    return { any: pools.length > 0, layered: pools.some((p) => p.abilities.layered) };
+  /** The clustered light in the scene, able to do what the lights as they are now need. Whether its programs are others. */
+  private follow(): boolean {
+    const a = this.abilities;
+    const layered = a.asked.layered;
+    if (!a.follow(this.needs(), performance.now())) return false;
+    // Lamps on the screen whose layers begin to count go on as they were until every program tests them.
+    if (a.asked.layered && !layered) this.untested = a.shown.layered ? NONE_LISTED : new Set(this.listed);
+    if (a.asked.light) {
+      this.light ??= new ClusteredLights(this.gpu);
+      const { layered, areas, uncached, shadows, cookies } = a.asked;
+      Object.assign(this.light, { layered, areas, uncached, shadows, cookies });
+      if (this.light.parent === null) this.d.scene.add(this.light);
+    } else this.light?.removeFromParent();
+    return true;
+  }
+
+  /** What the realized lights (on or not) and the effect light pools need of the programs now. */
+  private needs(): ClusterNeeds {
+    const n = this.need;
+    const { areas, pools } = this;
+    n.uncached = pools.length > 0;
+    n.areas = areas.length > 0;
+    n.light = n.uncached || n.areas;
+    n.layered = pools.some((p) => p.abilities.layered) || areas.some((a) => lightLayerMaskOf(a.light.lightMask) !== LIGHT_LAYERS_ALL);
+    n.shadows = areas.some(areaCasts);
+    n.cookies = false;
+    this.d.lights.forEachLight((_id, kind, light) => {
+      if (kind !== 'point' && kind !== 'spot') return;
+      n.light = true;
+      if (isLayeredLight(light)) n.layered = true;
+      if (light.castShadow) n.shadows = true;
+      if (lightCookieOf(light) !== null) n.cookies = true;
+    });
+    return n;
   }
 
   /**
@@ -298,6 +318,14 @@ export class AdapterClusters {
     return out;
   }
 
+  /**
+   * Build the programs `objects` (held draws) take in the lamps' shadows before a frame draws them there; with
+   * `pipelines` they are there once the promises added settle. Returns the passes drawn (0: no lamp casts a shadow).
+   */
+  warmShadowCasters(renderer: unknown, objects: readonly THREE.Object3D[], pipelines: Promise<void>[] | null): number {
+    return this.atlas.warmCasters(renderer as AtlasRenderer, this.d.scene, objects, pipelines);
+  }
+
   /** Lights the heat map draws the lists of (0 while it is off). */
   heatLights(): number {
     return this.heat.light !== null ? this.last.packed : 0;
@@ -307,19 +335,14 @@ export class AdapterClusters {
   frame(renderer: ClusterUploadRenderer, camera: THREE.Camera & { near: number; far: number }): void {
     const t0 = performance.now();
     if (this.gpuRenderer !== null && renderer !== this.gpuRenderer) this.dropGpu();
-    // A pool came or went, or the area lights did (read again on their own clock): the light follows.
-    const pools = this.poolState();
-    const hadAreas = this.areas.length > 0;
     if (t0 - this.areasAt >= DOC_LIGHTS_MS) {
       this.areasAt = t0;
       this.readAreas();
     }
-    if (pools.any !== this.poolsSeen.any || pools.layered !== this.poolsSeen.layered || hadAreas !== this.areas.length > 0) this.syncLight();
+    effectLightPoolsIn(this.d.scene, this.pools);
+    // A lamp spawned, a pool come or gone, a cookie arrived, an ability no lamp needed for long: the light follows.
+    if (this.follow()) this.d.shadingChanged();
     this.gather();
-    if (this.light !== null && this.light.cookies !== this.anyCookie) {
-      this.light.cookies = this.anyCookie;
-      this.d.shadingChanged();
-    }
     const tg = performance.now();
     let view = this.views.get(camera);
     if (view === undefined) {
@@ -344,6 +367,7 @@ export class AdapterClusters {
       view.packed = build.packed;
       t1 = performance.now();
       bytes = gpu.upload(build.grid, view.textures, packed, camera.projectionMatrix.elements, this.viewInverse.elements);
+      // The lights are in the camera's space: with nothing drawn that moved, a draw would read those of another frame.
       sendStorage(renderer, gpu.lists.attribute);
       const l = this.last;
       l.lights = build.lights;
@@ -366,7 +390,7 @@ export class AdapterClusters {
     // The tiles that need it drawn now, before the frame's render samples them.
     this.atlas.draw(renderer as unknown as AtlasRenderer, this.d.scene, camera);
     this.writeAtlas();
-    if (this.atlas.moving()) this.d.drawAgain();
+    if (this.atlas.moving() || this.abilities.coming) this.d.drawAgain();
   }
 
   /** The atlas's counts on the canvas when they change (pages without another diagnostics surface read them). */
@@ -477,17 +501,21 @@ export class AdapterClusters {
     console.warn(`Light clusters: ${overflow} light(s) left out of some cells they reach in ${names === '' ? 'this view' : `scene ${names}`}: the lists' ${CLUSTER_INDEX_MIB} MiB budget is full (the lowest-ranked lights go first).`);
   }
 
-  /** The local lights now, into `input`. */
+  /** The local lights now, into `input`: those every program on the screen can draw. */
   private gather(): void {
     const input = this.input;
     input.clear();
     this.shadowed.length = 0;
     this.cookieSpots.length = 0;
-    this.anyCookie = false;
+    this.listed.length = 0;
+    const can = this.abilities.shown;
+    if (!can.light) return;
     const hidden = this.d.hidden();
     const v = this.value;
     this.d.lights.forEachLight((id, kind, light) => {
       if (kind !== 'point' && kind !== 'spot') return;
+      const narrow = isLayeredLight(light);
+      if (narrow && !can.layered && !this.untested.has(id)) return;
       const e = light.matrixWorld.elements;
       const k = light.intensity;
       v.kind = kind;
@@ -502,7 +530,7 @@ export class AdapterClusters {
       v.unbounded = !(point.distance > 0);
       v.decay = point.decay;
       // A layered light lights its layers and its room alone; a plain one lights everything.
-      const layered = isLayeredLight(light);
+      const layered = narrow && can.layered;
       v.mask = layered ? light.lightMask : LIGHT_LAYERS_ALL;
       v.room = layered ? (roomKeyOf(light) ?? -1) : -1;
       // Off: switched off by the selection (its entity hidden, or its room not seen).
@@ -530,12 +558,13 @@ export class AdapterClusters {
         _turn.toArray(v.turn as unknown as number[]);
       }
       const slot = input.add(v);
-      const map = lightCookieOf(light);
-      if (map !== null) this.anyCookie = true;
-      const cookie = v.visible ? map : null;
+      if (v.visible) this.listed.push(id);
+      const cookie = v.visible && can.cookies ? lightCookieOf(light) : null;
+      const casts = light.castShadow && can.shadows;
       if (cookie !== null) this.cookieSpots.push({ slot, texture: cookie });
       // A spot's cookie needs its shadow record (its projection); a point light's is found by its turn alone.
-      if ((light.castShadow && v.visible) || (cookie !== null && kind === 'spot')) {
+      const projects = cookie !== null && kind === 'spot';
+      if (casts || projects) {
         const a = this.nextShadowed();
         a.slot = slot;
         a.key = light;
@@ -547,12 +576,12 @@ export class AdapterClusters {
         a.range = point.distance > 0 ? point.distance : 0;
         a.seen = v.visible;
         a.casterMask = isLayeredLight(light) ? light.shadowCasterMask : LIGHT_LAYERS_ALL;
-        a.shadowed = light.castShadow && v.visible;
-        a.cookie = cookie !== null;
+        a.shadowed = casts;
+        a.cookie = projects;
         a.twoSided = false;
       }
     });
-    for (const a of this.areas) this.addArea(a, hidden);
+    if (can.areas) for (const a of this.areas) this.addArea(a, hidden);
     for (const p of this.pools) this.addEffectLights(p);
   }
 
@@ -577,7 +606,7 @@ export class AdapterClusters {
       v.color[2] = s.color.b * s.intensity;
       v.reach = lightReachOf(s.distance, v.color);
       v.decay = s.decay;
-      v.mask = s.mask;
+      v.mask = this.abilities.shown.layered ? s.mask : LIGHT_LAYERS_ALL;
       this.input.add(v);
     }
     v.uncached = false;
@@ -600,9 +629,12 @@ export class AdapterClusters {
 
   /** An area light: its rectangle in its entity's local XZ plane, facing local −Y; a line along local X. */
   private addArea(a: AreaDoc, hidden: ReadonlySet<string>): void {
+    const can = this.abilities.shown;
+    const l = a.light;
+    const mask = lightLayerMaskOf(l.lightMask);
+    if (mask !== LIGHT_LAYERS_ALL && !can.layered && !this.untested.has(a.id)) return;
     if (!this.d.graph.worldMatrixOf(a.id, this.m)) return;
     const e = this.m.elements;
-    const l = a.light;
     const v = this.value;
     const line = l.shape === 'line';
     const hw = (l.width ?? 1) / 2;
@@ -625,12 +657,13 @@ export class AdapterClusters {
     v.decay = 2;
     v.twoSided = l.twoSided === true;
     v.unbounded = false;
-    v.mask = lightLayerMaskOf(l.lightMask);
+    v.mask = can.layered ? mask : LIGHT_LAYERS_ALL;
     v.room = -1;
     const node = this.d.graph.node(a.id);
     v.visible = !hidden.has(a.id) && this.d.roomSeen(node === undefined ? undefined : roomKeyOf(node));
     const slot = this.input.add(v);
-    if (!areaCasts(a) || !v.visible) return;
+    if (v.visible) this.listed.push(a.id);
+    if (!areaCasts(a) || !can.shadows) return;
     // Its faces from its rectangle's middle, turned with it (scale left out).
     const s = this.nextShadowed();
     this.m.decompose(s.position, s.rotation, _scale);
@@ -641,7 +674,7 @@ export class AdapterClusters {
     s.turn = s.rotation;
     s.reach = v.reach;
     s.range = l.range ?? 0;
-    s.seen = true;
+    s.seen = v.visible;
     s.casterMask = lightLayerMaskOf(l.shadowCasterMask);
     s.shadowed = true;
     s.cookie = false;

@@ -6,10 +6,12 @@
  *
  * Kept apart from the adapter so the model path is wired in one place.
  */
+import type { ResourceManager } from '@thirdlight/runtime';
+import { frameArbiter } from '@thirdlight/shared';
+import type * as THREE from 'three';
+
 import { frameTimeMs } from './frame-time';
 import type { SetImpostors } from './scatter-host';
-import type * as THREE from 'three';
-import type { ResourceManager } from '@thirdlight/runtime';
 
 import type { SceneAdapterOptions } from './adapter-types';
 import { ANIMATION_MAX_DELTA_SECONDS, type AnimationRoleView } from './animation';
@@ -24,6 +26,7 @@ import { PoseSeen, type PoseCounts, type PoseViews } from './pose-seen';
 import type { WarmDraw } from './program-warmer';
 import type { RenderGraph } from './render-graph';
 import type { SkinPalettes } from './skin-palettes';
+import { SpringBones, type SpringAmounts, type SpringView } from './spring-bones';
 
 /** What the realization reaches in the rest of the adapter. */
 export interface AdapterModelsHost {
@@ -63,6 +66,17 @@ export interface AdapterModelsHost {
   readonly drawOf?: (mesh: THREE.Mesh) => THREE.Object3D | null;
 }
 
+/** A model an animator plays: its instance, the player, and its spring joints (null: its file has none, or they are off). */
+interface Player {
+  readonly instance: unknown;
+  readonly root: THREE.Object3D;
+  readonly player: AnimatorPlayer;
+  readonly springs: SpringBones | null;
+}
+
+/** Springs as their file says. */
+const AS_MADE: SpringAmounts = {};
+
 export class AdapterModels {
   /** The realization (null: no `models` option, a config error, or disposed). */
   realization: ModelsRealization | null = null;
@@ -74,7 +88,10 @@ export class AdapterModels {
   startIn = true;
   private configError: AdapterError | null = null;
   /** The animator poses the runtime committed, played on the models. */
-  private readonly animatorPlayers = new Map<string, { instance: unknown; root: THREE.Object3D; player: AnimatorPlayer }>();
+  private readonly animatorPlayers = new Map<string, Player>();
+  /** What this frame's springs read (null: spring joints are off), and how many swung in it. */
+  private springView: SpringView | null = null;
+  private swung = { characters: 0, joints: 0 };
   /** The parts the running game wrote on its characters, worn through the realization. */
   private readonly partWrites: PartWritesSync;
   /** The previous frame's time (ms) for the clamped role-controller delta (null: a fresh anchor). */
@@ -85,6 +102,8 @@ export class AdapterModels {
   readonly skipped = new Set<string>();
   /** Characters whose drawn pose is older than the runtime's (skipped since): a reader of their bones poses them first. */
   private readonly stale = new Set<string>();
+  /** An object's components as the page holds them now (the frame gives it). */
+  private componentsOf: ((entityId: string) => unknown) | null = null;
   /** The graph the poses go to (the last `animate`'s). */
   private graph: RenderGraph | null = null;
 
@@ -160,13 +179,20 @@ export class AdapterModels {
     this.realization?.focusSets?.(eye.x, eye.y, eye.z, typeof performance !== 'undefined' ? performance.now() : 0);
   }
 
-  /** Attach ready queued instance sets within `budgetMs` (use `Infinity` before first present). */
-  drainPendingSets(budgetMs: number, now?: () => number): number {
-    return this.realization?.drainPendingSets?.(budgetMs, now) ?? 0;
+  /** Instance sets whose models arrived are attached: all of them before the first picture (`drawn`: it was), then as frames have time for it. */
+  attachSets(drawn: boolean): void {
+    const r = this.realization;
+    if ((r?.pendingSetCount?.() ?? 0) === 0) return;
+    const slice = drawn ? frameArbiter.grant('instanceAttach') : Infinity;
+    if (slice <= 0) return;
+    const t0 = performance.now();
+    r!.drainPendingSets!(slice);
+    if (drawn) frameArbiter.took('instanceAttach', performance.now() - t0);
   }
 
   /** The parts the runtime's written slots name, put on (once a frame, before the draw). */
   syncParts(writes: PartWritesLike | undefined, components: (entityId: string) => unknown): void {
+    this.componentsOf = components;
     if (this.realization !== null) this.partWrites.update(writes, components, this.realization);
   }
 
@@ -193,7 +219,9 @@ export class AdapterModels {
    * frame after mount or a suspend/resume is a fresh anchor: no fast-forward), then the animator poses. The
    * controllers install no rAF, no timer, no mixer listener — there is no second loop.
    */
-  animate(graph: RenderGraph, views: PoseViews | null = null): void {
+  animate(graph: RenderGraph, views: PoseViews | null = null, springs: SpringView | null = null): void {
+    this.springView = springs;
+    this.swung = { characters: 0, joints: 0 };
     this.skipped.clear();
     const realization = this.realization;
     if (realization === null) return;
@@ -234,7 +262,9 @@ export class AdapterModels {
         if (found === null) continue;
         const rig = found.assetId;
         // Clips of an animation-only asset marked "clips for" this model's asset.
-        rec = { instance: found.instance, root: found.instance.root, player: createAnimatorPlayer(found.instance.root, found.instance.animationClips(), rig, { clipsOf: (clipAssetId) => realization.clipsOf(clipAssetId, rig, id) }) };
+        // The springs first: they read the joints at rest, before any clip.
+        const springs = this.opts.springs === false ? null : SpringBones.of(found.instance.root);
+        rec = { springs, instance: found.instance, root: found.instance.root, player: createAnimatorPlayer(found.instance.root, found.instance.animationClips(), rig, { clipsOf: (clipAssetId) => realization.clipsOf(clipAssetId, rig, id) }) };
         this.animatorPlayers.set(id, rec);
       }
       const node = graph.node(id);
@@ -245,10 +275,32 @@ export class AdapterModels {
       }
       // Poses for an object taken in as static (its animator came later): posed from now on, not baked.
       graph.ensureAnimated(id);
-      rec.player.apply(pose, node === undefined);
+      this.pose(id, rec, pose, node === undefined);
       this.stale.delete(id);
       if (node !== undefined) this.seen?.posedNow(id, node, rec.root);
     }
+  }
+
+  /** The clips' pose, then what swings on it. */
+  private pose(id: string, rec: Player, pose: AnimatorPoseLike, compose: boolean): void {
+    const { springs } = rec;
+    springs?.restore();
+    rec.player.apply(pose, compose);
+    if (springs === null || this.springView === null) return;
+    if (!springs.frame(this.springView, this.amountsOf(id))) return;
+    this.swung.characters += 1;
+    this.swung.joints += springs.joints;
+    if (compose) rec.root.updateMatrixWorld(true);
+  }
+
+  /** How much an object's springs swing (its `model.springs`). */
+  private amountsOf(id: string): SpringAmounts {
+    return (this.componentsOf?.(id) as { model?: { springs?: SpringAmounts } } | undefined)?.model?.springs ?? AS_MADE;
+  }
+
+  /** The characters whose spring joints swung this frame, and their joints. */
+  springCounts(): { readonly characters: number; readonly joints: number } {
+    return this.swung;
   }
 
   /** This frame's pose counts (null: skipping is off). */
@@ -267,7 +319,7 @@ export class AdapterModels {
     const graph = this.graph;
     if (rec === undefined || pose === undefined || graph === null) return;
     graph.ensureAnimated(entityId);
-    rec.player.apply(pose, false);
+    this.pose(entityId, rec, pose, false);
     graph.poseEntity(entityId);
     this.stale.delete(entityId);
     this.skipped.delete(entityId);

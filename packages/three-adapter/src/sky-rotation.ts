@@ -4,9 +4,9 @@
  * The turn is three's `scene.backgroundRotation` and
  * `scene.environmentRotation` (both renderers' node paths read them: the
  * background through `backgroundRotation`, every lit material's
- * environment lookup through `materialEnvRotation`), so the background and
- * the image-based lighting cannot disagree; cross-fade domes turn their mesh
- * by the same angle. A turn of θ moves what the image shows in direction d to
+ * environment lookup through `materialEnvRotation`), both by the sky's one
+ * angle, so the background and the image-based lighting cannot disagree;
+ * cross-fade domes turn their mesh by it too. A turn of θ moves what the image shows in direction d to
  * Ry(θ)·d (counter-clockwise seen from above).
  *
  * "Align the sky's sun to the key light" needs the sun's direction in the
@@ -34,10 +34,19 @@ export function skyRotationRadians(sky: RotatableSky | null | undefined): number
   return (skyTurnDegrees(sky) * Math.PI) / 180;
 }
 
-/** Turn the scene's background and environment lighting together (a uniform each: no new program). */
-export function applySkyRotation(scene: THREE.Scene, radians: number): void {
-  if (scene.backgroundRotation.y !== radians || scene.backgroundRotation.x !== 0 || scene.backgroundRotation.z !== 0) scene.backgroundRotation.set(0, radians, 0);
-  if (scene.environmentRotation.y !== radians || scene.environmentRotation.x !== 0 || scene.environmentRotation.z !== 0) scene.environmentRotation.set(0, radians, 0);
+/** Turn `r` to `radians` about +Y alone. */
+function turnTo(r: THREE.Euler, radians: number): void {
+  if (r.y !== radians || r.x !== 0 || r.z !== 0) r.set(0, radians, 0);
+}
+
+/** Turn the picture behind the scene (a uniform: no new program). */
+export function turnBackground(scene: THREE.Scene, radians: number): void {
+  turnTo(scene.backgroundRotation, radians);
+}
+
+/** Turn the light of the scene's sky (a uniform: no new program). */
+export function turnEnvironment(scene: THREE.Scene, radians: number): void {
+  turnTo(scene.environmentRotation, radians);
 }
 
 /** RGBA pixels, row 0 at the top (canvas `getImageData`). */

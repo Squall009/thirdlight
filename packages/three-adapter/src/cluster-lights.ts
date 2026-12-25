@@ -143,11 +143,21 @@ function biased(builder: N, depth: N, bias: N): N {
 }
 
 /**
+ * `material.userData[OWN_SHADOW_PLACE_KEY]`: a material whose pixels are looked up in a lamp's shadow elsewhere than
+ * where they are drawn (a picture that throws its shadow turned to the lamp, `sprite-light.ts`): the place in view
+ * space, for a lamp at `lamp` (view space) whose map's texels are `texel` metres wide there. Contact shadows, which
+ * are marched from where a pixel is drawn, are left out of it.
+ */
+export const OWN_SHADOW_PLACE_KEY = '__tlOwnShadowPlace';
+export type OwnShadowPlace = (lamp: N, texel: N) => N;
+
+/**
  * How a shadow is read: `surface`, a lit surface's (the point moved along its normal by the record's share of its
  * distance, against acne, then four compares); `point`, a point in the air's (fog: it has no normal, and a filtered
- * edge is lost in the fog it lights, so the point where it is and one compare, the record's bias alone).
+ * edge is lost in the fog it lights, so the point where it is and one compare, the record's bias alone); or at the
+ * place a function answers for a texel's width there, with a surface's compares.
  */
-export type ShadowRead = 'surface' | 'point';
+export type ShadowRead = 'surface' | 'point' | ((texel: N) => N);
 
 /** Hardware depth compares round `uv` (four 2 × 2 a texel apart, or one at `uv` when `read` is `point`), clamped a texel inside the tile from `corner` across `size` (shares of the atlas). */
 function atlasPcf(t: ClusterNodes, uv: N, corner: N, size: N, ref: N, read: ShadowRead = 'surface'): N {
@@ -160,9 +170,11 @@ function atlasPcf(t: ClusterNodes, uv: N, corner: N, size: N, ref: N, read: Shad
   return tap(-1, -1).add(tap(1, -1)).add(tap(-1, 1)).add(tap(1, 1)).mul(0.25);
 }
 
-/** The place a shadow is read at: `surface` moved along its normal by the record's `share` of `distance` (a lit surface's), or as it is (a point's). */
+/** The place a shadow is read at: `surface` moved along its normal by the record's `share` of `distance` (a lit surface's), as it is (a point's), or its material's own. */
 function shadowPlace(surface: N, share: N, distance: N, read: ShadowRead): N {
-  return read === 'point' ? surface : surface.add(normalView.mul(share.mul(distance)));
+  if (read === 'point') return surface;
+  const off = share.mul(distance);
+  return read === 'surface' ? surface.add(normalView.mul(off)) : read(off);
 }
 
 /** A spot's record at texel `at` (an int node) applied to view position `p` (vec4): the atlas place, not yet over w. */
@@ -310,10 +322,10 @@ class ClusterLightsNode extends (THREE.Node as unknown as new () => { updateType
   }
 
   /** An area light's shadow (its record from `record`, -1: none) at `surface`, in a variable set only where it has one. */
-  private areaShadow(builder: N, record: N, surface: N, distance: N): N {
+  private areaShadow(builder: N, record: N, surface: N, distance: N, read: ShadowRead): N {
     const shade = float(1).toVar();
     If(record.greaterThanEqual(0), () => {
-      shade.assign(cubeShadow(builder, this.t, int(record), surface, distance));
+      shade.assign(cubeShadow(builder, this.t, int(record), surface, distance, read));
     });
     return shade;
   }
@@ -338,6 +350,7 @@ class ClusterLightsNode extends (THREE.Node as unknown as new () => { updateType
     const shadows = this.light.shadows;
     const cookies = this.light.cookies;
     const ltc = this.ltc;
+    const ownPlace = builder.material?.userData?.[OWN_SHADOW_PLACE_KEY] as OwnShadowPlace | undefined;
     // A build reading the surface cache: the lights the cache does not hold go to its own sums (kept whole there).
     const uncachedSums = this.light.uncached ? ((builder.context[UNCACHED_LIGHT_CONTEXT] as LightSums | undefined) ?? null) : null;
     const diffuse = vec3(0).toVar('tlClusterLightsDiffuse');
@@ -356,6 +369,7 @@ class ClusterLightsNode extends (THREE.Node as unknown as new () => { updateType
           const r1 = clusterLightTexel(t, index, 1).toVar();
           const field = int(r1.w).toVar();
           const kind = field.bitAnd(3);
+          const read: ShadowRead = ownPlace === undefined ? 'surface' : (texel) => ownPlace(r0.xyz, texel);
           // Each light's terms on their own where the cache's lights and the others are summed apart.
           const one = uncachedSums !== null ? { directDiffuse: vec3(0).toVar(), directSpecular: vec3(0).toVar() } : { directDiffuse: diffuse, directSpecular: specular };
           const sinkBefore = uncachedSums !== null && uncachedSums.modelSink !== null ? vec3(uncachedSums.modelSink).toVar() : null;
@@ -378,7 +392,7 @@ class ClusterLightsNode extends (THREE.Node as unknown as new () => { updateType
                     });
                   if (shadows)
                     If(r3.w.greaterThanEqual(0), () => {
-                      colour.mulAssign(spotShadow(builder, t, int(r3.w), surface, distance));
+                      colour.mulAssign(spotShadow(builder, t, int(r3.w), surface, distance, read));
                     });
                 });
             }).Else(() => {
@@ -390,7 +404,7 @@ class ClusterLightsNode extends (THREE.Node as unknown as new () => { updateType
                   });
                 if (shadows)
                   If(r3.w.greaterThanEqual(0), () => {
-                    colour.mulAssign(cubeShadow(builder, t, int(r3.w), surface, distance));
+                    colour.mulAssign(cubeShadow(builder, t, int(r3.w), surface, distance, read));
                   });
               }
             });
@@ -405,7 +419,7 @@ class ClusterLightsNode extends (THREE.Node as unknown as new () => { updateType
               const r2 = clusterLightTexel(t, index, 2).toVar();
               const r3 = clusterLightTexel(t, index, 3).toVar();
               const layerGate = layered ? this.layerTest(builder, r2.w) : null;
-              const shade = shadows ? this.areaShadow(builder, r3.w, surface, distance) : null;
+              const shade = shadows ? this.areaShadow(builder, r3.w, surface, distance, read) : null;
               const areaGate = shade === null ? layerGate : layerGate === null ? shade : layerGate.mul(shade);
               shadeAreaLight({ builder, ltc, centre: r0.xyz, reach: r0.w, colour: r1.xyz, u: r2.xyz, v: r3.xyz, twoSided: field.bitAnd(CLUSTER_TWO_SIDED).notEqual(0), toLight, distance, gate: areaGate, reflectedLight: one });
             });

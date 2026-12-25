@@ -20,6 +20,7 @@ import { SEE_THROUGH_MASK_EDGE, type SeeThroughCut, type SeeThroughFocus } from 
 import { createAttributeInstancedMesh } from './attribute-instancing';
 import { batchKey, batchKeyParts, batchRefusal, BATCH_KEY, createAutoBatcher } from './batching';
 import { digestOf } from './material-graph';
+import { SPRITE_ROW_KEY } from './sprite-rows';
 import { STATIC_KEY } from './static-merge';
 import { applyObjectSeeThrough, circleRect, emptyPack, mayFade, objectSeeThrough, packSubject, SEE_THROUGH_CELL_BIT, SEE_THROUGH_CUT_CELL_BIT, SEE_THROUGH_KEY, SEE_THROUGH_ROOM_DRAW_KEY, seeThroughBoxBit, seeThroughEntitiesOf, seeThroughFadeAt, seeThroughOfComponents, SeeThroughView, subjectExtent, type SeeThroughEntities, type SeeThroughScripted, type SubjectExtent, type SubjectPack } from './see-through';
 import { SEE_THROUGH_CUT_EDGE, SeeThroughCellMask, type SeeThroughCellSet } from './see-through-cell-mask';
@@ -716,6 +717,38 @@ describe('a subject drawn in a batch or a merged cell', () => {
     expect(batchRefusal(s0)).toBeNull();
     expect(drawnAlone(s0)).toBe(false);
     expect(b.drawOf(s0)).toBe(batch);
+    view.dispose();
+    b.dispose();
+  });
+
+  it('a sprite goes to a batch of its own instead, which is never faded for it', () => {
+    const scene = new THREE.Scene();
+    const [quad, page] = [new THREE.PlaneGeometry(), new THREE.MeshStandardMaterial()];
+    const sprites: Record<string, THREE.Mesh> = {};
+    for (let i = 0; i < 3; i++) {
+      const m = new THREE.Mesh(quad, page);
+      m.position.set(i * 2 - 2, 0.9, 0);
+      m.userData[BATCH_KEY] = true;
+      m.userData[SPRITE_ROW_KEY] = i;
+      scene.add(m);
+      sprites[`s${i}`] = m;
+    }
+    const b = createAutoBatcher(scene);
+    for (const m of Object.values(sprites)) b.listed(m);
+    const drawOf = (m: THREE.Mesh): THREE.Object3D | null => b.drawOf(m);
+    const view = new SeeThroughView({ ...plain(sprites), components: () => ({}), cameraTarget: () => 's0', regroup: (o) => b.touch(o), drawOf }, { ...ON, fadeTime: 0 });
+    frame(view, b, 0);
+    const [own, shared] = [drawOf(sprites['s0']!)!, drawOf(sprites['s1']!)!];
+    expect(Object.values(sprites).filter(drawnAlone)).toEqual([]);
+    expect(own).not.toBe(shared);
+    expect(drawOf(sprites['s2']!)).toBe(shared);
+    expect([view.bitsFor(own), view.bitsFor(shared)]).toEqual([0, 1]);
+    // Off: it shares again, and nothing is left of the batch it had.
+    view.set({ enabled: false });
+    frame(view, b, 16);
+    frame(view, b, 32);
+    expect(drawOf(sprites['s0']!)).toBe(shared);
+    expect(own.parent).toBeNull();
     view.dispose();
     b.dispose();
   });

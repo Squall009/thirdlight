@@ -1,8 +1,291 @@
-# Graph: Visual script (part 6, from Stats prepared (`api.stats.prepared`))
+# Graph: Visual script (part 6, from Play UI tween (`api.ui.play`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-ui-play"></a>
+### Play UI tween (`api.ui.play`)
+
+Play a tween of a document (on a widget, or the whole document). Presentation only.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `docId` "document" (string)
+- `tween` (string)
+- `widgetId` "widget" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `docId` | document | string | `""` | ≤ 256 chars |
+| `tween` | tween | string | `""` | ≤ 256 chars |
+| `widgetId` | widget | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-ui-focus"></a>
+### Focus UI widget (`api.ui.focus`)
+
+Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `docId` "document" (string)
+- `widgetId` "widget" (string)
+- `index` "list item" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `docId` | document | string | `""` | ≤ 256 chars |
+| `widgetId` | widget | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-ui-set-text"></a>
+### Set UI input text (`api.ui.setText`)
+
+Set a text input's text (cut to its `maxLength`), shown at once, while the field is being typed in too (the caret goes to the end); it raises no change event. `index` names the list item the input is in. A password takes only `''` (clearing it). `false` for an unknown document, a bad widget id or index, or a text longer than 256 characters. Presentation only: not in the digest, and a replay sets i
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `docId` "document" (string)
+- `widgetId` "widget" (string)
+- `text` (string)
+- `index` "list item" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `docId` | document | string | `""` | ≤ 256 chars |
+| `widgetId` | widget | string | `""` | ≤ 256 chars |
+| `text` | text | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-ui-view"></a>
+### UI view (`api.ui.view`)
+
+The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
+
+Outputs:
+
+- `width` (number)
+- `height` (number)
+- `aspect` (number)
+- `pixelRatio` "pixel ratio" (number)
+
+<a id="node-behavior--api-ui-events"></a>
+### UI events (`api.ui.events`)
+
+The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order.
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-ui-event"></a>
+### UI event (`api.ui.event`)
+
+The first UI event of this step with this name (a button's or an input's event), or null.
+
+Inputs:
+
+- `name` (string)
+
+Outputs:
+
+- `secret` (boolean)
+- `name` (string)
+- `length` (number)
+- `kind` (string)
+- `doc` (string)
+- `widget` (string)
+- `value` (number): type from field `value_type`
+- `index` (number)
+- `from_widget` "from widget" (string)
+- `from_index` "from index" (number)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | name | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
+
+<a id="graph-behavior--stats"></a>
+## Stats
+
+- Stats fps (`api.stats.fps`): Frames drawn per second over the window.
+- Stats frame ms (`api.stats.frameMs`): The time from one frame to the next (ms).
+- Stats cpu ms (`api.stats.cpuMs`): The page thread's work per frame (ms): the simulation's steps when it runs on the page, the frame's host work and the draw calls' submission.
+- Stats gpu ms (`api.stats.gpuMs`): The GPU's time per frame (ms) from timestamp queries; null where the browser or GPU has none (not measured).
+- Stats draw calls (`api.stats.drawCalls`): Draw calls of the last frame.
+- Stats triangles (`api.stats.triangles`): Triangles of the last frame.
+- Stats texture bytes (`api.stats.textureBytes`): Texture bytes resident on the GPU (streamed and fixed, images inside models included).
+- Stats texture budget bytes (`api.stats.textureBudgetBytes`): The texture budget (bytes): the machine's, under the setting texture_budget_mb where set (an upper bound).
+- Stats geometry bytes (`api.stats.geometryBytes`): Geometry bytes of the loaded models.
+- Stats entities (`api.stats.entities`): Objects in the simulation.
+- Stats quality (`api.stats.quality`): The quality level drawn: its id ("low", "medium", "high", or one of the project's own levels).
+- Stats frame rate cap (`api.stats.frameRateCap`): The frame-rate cap the page draws under (30, 60 or 120 fps), or null for none (the display's rate).
+- Stats occlusion (`api.stats.occlusion`): Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's).
+- Stats lighting (`api.stats.lighting`): The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes).
+- Stats prepared (`api.stats.prepared`): How far the shaders the page builds ahead have come: a loading or title screen can show a bar of `done` over `total` and let the player go on before it is full; the rest are then built while the game runs, one now and then, each perhaps a late frame.
+- Stats window ms (`api.stats.windowMs`): The window the times are measured over (ms).
+- Stats audio (`api.stats.audio`): Whether the page's sound is on (reported again as soon as it changes): `locked` until the browser lets it start (an editor's Play starts it at once; an exported page opened cold needs the player's first click, tap or key), `unlocked` once it plays, `blocked` when the browser refused it or there is no output device, `unsupported` without Web Audio. A title screen can say "press any key" while it is
+
+<a id="node-behavior--api-stats-fps"></a>
+### Stats fps (`api.stats.fps`)
+
+Frames drawn per second over the window.
+
+Outputs:
+
+- `value` (number)
+
+<a id="node-behavior--api-stats-frame-ms"></a>
+### Stats frame ms (`api.stats.frameMs`)
+
+The time from one frame to the next (ms).
+
+Outputs:
+
+- `avg` (number)
+- `worst` (number)
+
+<a id="node-behavior--api-stats-cpu-ms"></a>
+### Stats cpu ms (`api.stats.cpuMs`)
+
+The page thread's work per frame (ms): the simulation's steps when it runs on the page, the frame's host work and the draw calls' submission.
+
+Outputs:
+
+- `avg` (number)
+- `worst` (number)
+
+<a id="node-behavior--api-stats-gpu-ms"></a>
+### Stats gpu ms (`api.stats.gpuMs`)
+
+The GPU's time per frame (ms) from timestamp queries; null where the browser or GPU has none (not measured).
+
+Outputs:
+
+- `avg` (number)
+- `worst` (number)
+- `found` (boolean)
+
+<a id="node-behavior--api-stats-draw-calls"></a>
+### Stats draw calls (`api.stats.drawCalls`)
+
+Draw calls of the last frame.
+
+Outputs:
+
+- `value` (number)
+
+<a id="node-behavior--api-stats-triangles"></a>
+### Stats triangles (`api.stats.triangles`)
+
+Triangles of the last frame.
+
+Outputs:
+
+- `value` (number)
+
+<a id="node-behavior--api-stats-texture-bytes"></a>
+### Stats texture bytes (`api.stats.textureBytes`)
+
+Texture bytes resident on the GPU (streamed and fixed, images inside models included).
+
+Outputs:
+
+- `value` (number)
+
+<a id="node-behavior--api-stats-texture-budget-bytes"></a>
+### Stats texture budget bytes (`api.stats.textureBudgetBytes`)
+
+The texture budget (bytes): the machine's, under the setting texture_budget_mb where set (an upper bound).
+
+Outputs:
+
+- `value` (number)
+
+<a id="node-behavior--api-stats-geometry-bytes"></a>
+### Stats geometry bytes (`api.stats.geometryBytes`)
+
+Geometry bytes of the loaded models.
+
+Outputs:
+
+- `value` (number)
+
+<a id="node-behavior--api-stats-entities"></a>
+### Stats entities (`api.stats.entities`)
+
+Objects in the simulation.
+
+Outputs:
+
+- `value` (number)
+
+<a id="node-behavior--api-stats-quality"></a>
+### Stats quality (`api.stats.quality`)
+
+The quality level drawn: its id ("low", "medium", "high", or one of the project's own levels).
+
+Outputs:
+
+- `value` (string)
+
+<a id="node-behavior--api-stats-frame-rate-cap"></a>
+### Stats frame rate cap (`api.stats.frameRateCap`)
+
+The frame-rate cap the page draws under (30, 60 or 120 fps), or null for none (the display's rate).
+
+Outputs:
+
+- `value` (number)
+- `found` (boolean)
+
+<a id="node-behavior--api-stats-occlusion"></a>
+### Stats occlusion (`api.stats.occlusion`)
+
+Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's).
+
+Outputs:
+
+- `path` (string)
+- `tested` (number)
+- `culled` (number)
+
+<a id="node-behavior--api-stats-lighting"></a>
+### Stats lighting (`api.stats.lighting`)
+
+The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes).
+
+Outputs:
+
+- `tier` (string)
+- `live` (boolean)
+- `settled` (boolean)
+- `nearSettled` "near settled" (boolean)
 
 <a id="node-behavior--api-stats-prepared"></a>
 ### Stats prepared (`api.stats.prepared`)

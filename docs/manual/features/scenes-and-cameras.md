@@ -123,7 +123,9 @@ unique across the whole project. One command edits one scene.
   scene's directional light is on and the others are off; the same for
   ambient and hemisphere lights, each kind on its own (a scene with only a
   sun keeps the fill light below it). When that scene unloads, the previous
-  one's light comes back. Point, spot and area lights of every loaded
+  one's light comes back. Such a change only sets values: no program is
+  built for it, and the sun changes together with its shadows once those are
+  drawn, a few frames later. Point, spot and area lights of every loaded
   scene are all on (no count; each pixel loops over the lights of its light
   cluster). The Scene view applies the same rule to the open scenes, in
   hierarchy order. Play diagnostics (`renderer.lights`) name the
@@ -246,9 +248,17 @@ unique across the whole project. One command edits one scene.
 ## Preparing a scene, and scene transitions
 
 A scene loaded during play is prepared before it appears:
-its file, models, textures and instance buffers are read and parsed first,
-so the frame that shows it shows all of it (its status stays `loading`
-until then). A voxel world streams the chunks round the camera once the
+its file, models, textures and instance buffers are read and parsed first
+(its status stays `loading` until then). A scene that joins the loaded ones
+then comes into the picture over the next frames, as many objects a frame as
+fit about an eighth of it (two thousand objects take a second or two), and
+the picture never stops for it: an object that needs a new shader appears
+when that is built. A scene that is unloaded goes the same way, its lights
+at once. A scene that takes another's place (`unload`) is shown whole in one
+frame, and the last picture stays until its shaders are built: to walk from
+one part of a world into the next without a stop, load the next scene without
+`unload` and unload the one left behind once the player is past the border.
+A voxel world streams the chunks round the camera once the
 scene is in. The scenes a game is likely to
 load next — the targets of the scene transitions in its loaded scenes and
 the shell's next listed scene — are read ahead in the background (at most
@@ -384,6 +394,16 @@ scenery), **Letterbox** (black bars over the top and bottom, each that share
 of the view height, blended with the camera) and a constant **Shake**
 (amplitude, frequency, rotation).
 
+**Pixel art.** **Pixels per metre** (any rig; the
+[sprite sheet](sprites.md)'s own number) moves the picture in whole pixels of
+that size at the target's distance. Without it the columns of a pixel picture
+change their width one after the other while the view slides slowly. What the
+camera moves together with its target is not stepped: the figure it follows
+stands still in the picture, and the world goes past smoothly. The steps show in
+a pan of the camera's own and in the ease that catches up with somebody who has
+stopped. Only what is drawn is stepped, by at most half a pixel of the art:
+replays, scripts and `worldToScreen` have the camera as it moves.
+
 **Depth precision.** Project settings → Quality → Rendering → **Depth precision**
 (`depth_buffer`): Standard (the default), Logarithmic or Reversed Z. The last
 two keep close objects sharp while scenery kilometres away still sorts
@@ -427,9 +447,12 @@ and camera path points are Scene handles (one undo step per drag).
 
 **Observing.** `tl_game_observe` (and `window.__thirdlightObserve()` in an
 export) reports `camera: { live, blend: {from, progress, style} | null,
-position, rotation, fovY, near, far, letterbox, shake, occlusion?,
-seeThroughLoaded?, seeThrough?, exposure?, autoExposureLoaded? }` while the
-game has virtual cameras (`occlusion`: the mode of the camera on screen;
+position, rotation, fovY, near, far, letterbox, shake, target?, focus?,
+occlusion?, seeThroughLoaded?, seeThrough?, exposure?, autoExposureLoaded? }`
+while the game has virtual cameras (`target`: what the live camera follows or
+looks at; `focus`: how far along the view that is, `{distance, share}`, with a
+`share` below 1 while the view blends to or from a camera without one;
+`occlusion`: the mode of the camera on screen;
 `seeThroughLoaded` while a loaded camera chooses see-through; `seeThrough`
 once a script set it; `exposure`: the auto-exposure on screen, blended —
 `{auto, min, max, brighten, darken, center, compensation}`;

@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { chunkGrid, type ChunkDrawBatch } from '@thirdlight/voxel';
-import type { VoxelGridRenderer } from './voxel-surface';
+import type { VoxelGridRenderer } from './voxel-grid-store';
 import { VoxelWorldDraws } from './voxel-world-draws';
 
 function page(): { draws: VoxelWorldDraws; asked: string[]; roots(): string[]; give(world: string, extra?: Partial<ChunkDrawBatch>): void } {

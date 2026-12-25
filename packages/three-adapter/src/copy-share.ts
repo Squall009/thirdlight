@@ -270,6 +270,7 @@ export class ModelShare {
     return {
       kind: 'copies',
       background: true,
+      keeps: this.meshes,
       objects: () => held,
       wanted: () => {
         // Marked past the wind's reach before the precompile sees them (the mark keys their programs).

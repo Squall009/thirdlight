@@ -237,6 +237,8 @@ export interface EntityComponentsV3 extends EntityComponentsV2 {
   fogBody?: import('./fog-body').FogBodyComponent;
   /** v4 only: the parts the object's model wears, by slot (`parts.ts`). */
   parts?: import('./parts').PartsComponent;
+  /** v4 only: a flat figure from a sprite sheet, standing on the object's place. */
+  sprite?: import('./sprite').SpriteComponent;
   /** v4 only: vertex paint on the object's model meshes or its generated mesh's paths. */
   vertexPaint?: import('./vertex-paint').VertexPaintComponent;
   /** v4 only: a heightfield terrain (retired: kept as stored, read by nothing; retired-formats.ts). */
@@ -491,6 +493,8 @@ export interface AssetRecordV3 {
   streaming?: boolean;
   /** Model only: its LOD group settings — switch points and cull size (absent: the defaults; `model-lod.ts`). */
   lod?: import('./model-lod').ModelLodSettings;
+  /** Model only: the collision capsule a player made from it starts with (`model-capsule.ts`). */
+  capsule?: import('./model-capsule').ModelCapsule;
   /** Model only: what of it counts as an occluder — only its `_OCC` nodes, or nothing (absent: auto; `model-occluders.ts`). */
   occluder?: import('./model-occluders').ModelOccluderMode;
   /** Model only: the voxel materials its stamped cells carry (absent: made by its first stamp; `model-stamp.ts`). */
@@ -547,6 +551,8 @@ export interface ContentCatalogV4 extends Omit<ContentCatalogV3, 'game'> {
   voxelKits?: import('./voxel-kit').VoxelKit[];
   /** Dressings: what grows on the voxel materials that name them, as ordered species entries (shipped with the materials that name them; absent = none). */
   dressings?: import('./dressing').DressingDef[];
+  /** Sprite sheets: images cut into frames, and animations of them (shipped when an object uses one or a script may load it; absent = none). */
+  spriteSheets?: import('./sprite-sheet').SpriteSheet[];
   /** Biomes: the ground materials a voxel world's biome layer gives, by rules (authoring only, never shipped; absent = none). */
   biomes?: import('./biome').BiomeDef[];
   /** The project's physical profiles (by id; one with an engine profile's id overrides it; absent = the engine's only). */

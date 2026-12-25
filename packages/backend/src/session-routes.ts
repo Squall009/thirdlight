@@ -1,6 +1,8 @@
 import type { SkillRefresh } from './skill-refresh';
 import type { FileCommands } from './file-commands';
-import type { TextureExtraction, TextureExtractionReport } from './model-textures';
+import { bindGraphMaterials, type GraphBinding } from './glb-graph-materials';
+import { commandsAfter, commandsBeside } from './glb-import-settings';
+import type { ExtractionCommandResult, TextureExtraction, TextureExtractionReport } from './model-textures';
 import type { HeadlessEditors } from './headless';
 import { randomBytes } from 'node:crypto';
 import { type IncomingMessage, type ServerResponse } from 'node:http';
@@ -12,6 +14,23 @@ import { SessionRegistry, type SessionRecord } from './sessions';
 import { SESSION_LIST_MAX, newConnId, newWsToken, type OriginDoc } from './util';
 
 import type { Problem, SessionView } from './backend';
+
+/** Commands an import needs ahead of its own (its textures, its foliage materials): each told to the project's clients, and the last refusal kept as it is. */
+function commandsAhead(service: WorkspaceService, applied: (r: Extract<MutationResult, { ok: true }>) => void): { run: (request: Record<string, unknown>) => ExtractionCommandResult; refused: () => CommandError | null } {
+  let refused: CommandError | null = null;
+  return {
+    run: (request) => {
+      const r = service.runCommand(request);
+      if (!r.ok) {
+        refused = r.error;
+        return { ok: false, code: r.error.code, message: r.error.message ?? r.error.code };
+      }
+      applied(r);
+      return { ok: true, revision: r.revision, change: r.change };
+    },
+    refused: () => refused,
+  };
+}
 
 export interface SessionRoutesContext {
   readonly timeouts: { readonly wsTokenTtlSeconds: 60; readonly silentDropSeconds: 60; readonly presentTimeoutSeconds: 15; readonly inactivityTtlSeconds: number; readonly relayTimeoutSeconds: 10; readonly stopAckTimeoutSeconds: 5; readonly protocolErrorWindowSeconds: 60; readonly protocolErrorLimit: 10; };
@@ -264,33 +283,26 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
         if (prep.ok) stagePrep = { dependents: prep.dependents, compiled: prep.compiled };
       }
       // A folder's files, or assets' files imported again: read and converted first, then taken in by the command.
-      const files = await fileCommands?.(projectId, env);
+      const files = await fileCommands?.(projectId, env, (r) => applied(projectId, r, envOrigin, session));
       if (files !== undefined && files !== null) {
         if (!files.result.ok) return sendRefusal(res, projectId, envelope.op, files.result, files.report);
-        applied(projectId, files.result, envOrigin, session);
         return sendJson(res, 200, { ...files.result, ...files.report });
       }
-      // A model publish with "extract textures" on: its images become texture assets first (their own command).
+      // A model publish: its images become texture assets first, and the foliage materials its file asks for are made (their own commands).
+      const first = commandsAhead(service, (r) => applied(projectId, r, envOrigin, undefined));
       let extraction: TextureExtractionReport | null = null;
+      let graphs: GraphBinding[] = [];
       if (envelope.op === 'publishAsset' && textures !== undefined) {
-        let refused: CommandError | null = null;
-        const prep = await textures.beforePublish(projectId, env, (request) => {
-          const r = service.runCommand(request);
-          if (!r.ok) {
-            refused = r.error;
-            return { ok: false, code: r.error.code, message: r.error.message ?? r.error.code };
-          }
-          if (r.duplicated === false) notifyMutationApplied(projectId, r.requestId, r.revision, envOrigin, r.change, (r as { sceneId?: string }).sceneId);
-          return { ok: true, revision: r.revision, change: r.change };
-        });
+        const prep = await textures.beforePublish(projectId, env, first.run);
         if (prep !== null && !prep.ok) {
           recordProblem(projectId, 'import', prep.code, `publishAsset: ${prep.message}`);
           // The textures' own command's refusal as it is (a stale revision is the publish's too).
-          const error = refused as CommandError | null;
+          const error = first.refused();
           sendJson(res, error !== null ? statusFor(error.cls) : 400, { ok: false, error: error !== null ? { ...error, message: prep.message } : { code: prep.code, cls: 'validation', message: prep.message } });
           return;
         }
         if (prep !== null) extraction = prep.report;
+        if (prep?.graphs !== undefined) graphs = prep.graphs;
       }
       if (envelope.op === 'undo' || envelope.op === 'redo') {
         await stepRoute(res, projectId, envelope.op, env, envOrigin, session);
@@ -307,6 +319,13 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
       if (envelope.op === 'publishAsset' && typeof env['requestId'] === 'string') service.preparePublish(projectId, env['requestId'], null);
       if (result.ok) {
         applied(projectId, result, envOrigin, session);
+        // The graph materials the new model's file brings name the textures of its import, so they come after it.
+        if (graphs.length > 0 && extraction !== null && result.duplicated === false) {
+          const bind = commandsAfter(service, projectId, commandsBeside(service, env, (r) => applied(projectId, r, envOrigin, undefined)));
+          const failed = bindGraphMaterials(service, projectId, (r) => r.assetId === (env.args as { assetId?: unknown }).assetId, graphs, bind.run);
+          bind.done();
+          if (failed.length > 0) extraction.settingsIgnored = [...(extraction.settingsIgnored ?? []), ...failed];
+        }
         // What the backend did for the command besides its change (a replayed one is answered from its record).
         const prepared = result.duplicated === false ? { ...(extraction !== null ? { textureExtraction: extraction } : {}), ...(stagePrep !== null ? { libraryStage: stagePrep } : {}) } : {};
         // The result names the assembled objects a big prefab edit changed only up to a bound; the WS feed carries them all.

@@ -31,8 +31,10 @@ import type { GpuPlaySystem } from './effects-gpu-batch';
 import { dressEffect, drawValue, EffectDrawValues, particleNodes, particleGeometry, setDrawValues, takeParticles, type EffectDrawNodes, type EffectShapes, type ParticleAttributes } from './effects-share';
 import type { N } from './effects-tsl';
 import { drawnAnew } from './first-draws';
+import { frameDepth } from './frame-copy';
 import { GraphBank, textureShape } from './graph-share';
 import { motionFrameSeconds, needsPreviousPlace, OWN_PREVIOUS_POSITION_KEY } from './motion-vectors';
+import { addLight } from './sprite-mark';
 import { VOLUME_PARTICLE_CENTRE_KEY, VOLUME_READ_KIND_KEY } from './voxel-light-volume-layout';
 
 const TSL: N = TSLTyped;
@@ -196,7 +198,7 @@ export function applyBlend(m: THREE.Material, blend: string): void {
   m.side = THREE.DoubleSide;
   switch (blend) {
     case 'additive':
-      m.blending = THREE.AdditiveBlending;
+      addLight(m);
       break;
     case 'premultiplied':
       m.blending = THREE.CustomBlending;
@@ -340,7 +342,7 @@ function billboardNodes(o: BillboardShape, texture: THREE.Texture): EffectDrawNo
   // Soft particles (WebGPU): fade where the quad meets the scene, over the soft distance.
   if (o.soft) {
     const softness = drawValue(0.25, (v) => v.soft);
-    const sceneZ = TSL.perspectiveDepthToViewZ(TSL.viewportDepthTexture().x, TSL.cameraNear, TSL.cameraFar);
+    const sceneZ = TSL.perspectiveDepthToViewZ(frameDepth().x, TSL.cameraNear, TSL.cameraFar);
     opacity = opacity.mul(TSL.clamp(TSL.positionView.z.sub(sceneZ).div(softness), 0, 1));
   }
   return { position, normal, color: vec4(o.blend === 'multiply' ? tinted.mul(alpha) : tinted, 1), opacity, centre: center, bank };

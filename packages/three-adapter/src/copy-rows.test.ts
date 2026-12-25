@@ -420,6 +420,86 @@ describe('a set of copies as the table rows', () => {
     expect(dirty).toEqual([[(at + 64) * 16, (at + 128) * 16]]);
   });
 
+  it('hands a set\'s copies on to the set that takes its place: they stand where they were until its first write, and its places are given back then', () => {
+    const room = 4096;
+    const copies = new RangeAllocator(room);
+    const given: [number, number][] = [];
+    const h = { ...host(), allocCopies: (n: number) => copies.alloc(n), releaseCopies: (b: number, n: number) => (given.push([b, n]), copies.release(b, n)) };
+    const m = h.matrices.array as Float32Array;
+    const table = new CopyRowsTable({ compute: () => undefined } as never, h, LAYOUT);
+    const writes: (number | undefined)[][] = [];
+    // Each copy its set's number; the next size reads the ones before it where they stand.
+    const sized = (count: number, tag: number): CopyRowsSource => ({
+      ...source(count, 1, false),
+      copiesVersion: tag,
+      writeCopies: (t, at, since, before) => {
+        writes.push([tag, since, before]);
+        for (let i = 0; i < count; i += 1) t[(at + i) * 16] = before === undefined ? tag : t[(before + (i % 64)) * 16]! + 100;
+        return null;
+      },
+    });
+    const frame = (): number[] => {
+      const rows: CopyRow[] = [];
+      table.list(rows as unknown[], () => true);
+      table.writeCopies();
+      return [...new Set(rows.map((r) => r.copies))];
+    };
+    const [a, b, c, d] = [sized(64, 1), sized(128, 2), sized(256, 3), sized(300, 4)];
+    table.adopt(a);
+    const [atA] = frame();
+    table.adopt(b, a);
+    // Its places are still held, and its own draws gone.
+    expect([given.length, table.rowOf(a, a.meshes[0]!.mesh)]).toEqual([0, null]);
+    const [atB] = frame();
+    expect(writes).toEqual([[1, undefined, undefined], [2, undefined, atA]]);
+    expect(given).toEqual([[atA, 64]]);
+    expect([atB === atA, m[atB! * 16], m[(atB! + 127) * 16]]).toEqual([false, 101, 101]);
+    // Taken twice before a frame lists it: the size in between, never written, hands on what it was handed.
+    table.adopt(c, b);
+    table.adopt(d, c);
+    expect(given.length).toBe(1);
+    frame();
+    expect(writes[2]).toEqual([4, undefined, atB]);
+    expect(given.slice(1)).toEqual([[atB, 128]]);
+    // Let go before it was listed: both sizes' places go.
+    const e = sized(320, 5);
+    table.adopt(e, d);
+    given.length = 0;
+    table.forget(e);
+    expect(given.map(([, n]) => n)).toEqual([300]);
+    // Where both do not fit, the last size goes first and the copies are written anew.
+    const f = sized(2500, 6);
+    const g = sized(3000, 7);
+    copies.limit = room;
+    table.adopt(f);
+    frame();
+    table.adopt(g, f);
+    writes.length = 0;
+    expect(frame().length).toBe(1);
+    expect(writes).toEqual([[7, undefined, undefined]]);
+  });
+
+  it('looks at the copies a set has in use, and again at more once it says so', () => {
+    const table = new CopyRowsTable({ compute: () => undefined } as never, host(), LAYOUT);
+    let used = 64;
+    const cover: CopyRowsSource = { ...source(256, 1, false), cover: { full: 21, reach: 80, min: 0.1 }, get used() { return used; }, get changes() { return used; } };
+    table.adopt(cover);
+    const view = new CullView();
+    const cam = new THREE.PerspectiveCamera();
+    cam.updateMatrixWorld(true);
+    view.set(cam);
+    const counted = (): number => {
+      const rows: CopyRow[] = [];
+      table.list(rows as unknown[], () => true);
+      table.writeCopies();
+      table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(12 * 16), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 16), 1) }, 0);
+      return dataOf(table).d[headerOfChunk(table, 0) + 1]!;
+    };
+    expect(counted()).toBe(64);
+    used = 192;
+    expect(counted()).toBe(192);
+  });
+
   it('clamps a level chain longer than a copy\'s state holds to its first levels, names it once, and masks the level it writes', () => {
     const renderer = { compute: () => undefined } as never;
     const told: Array<[string, number]> = [];

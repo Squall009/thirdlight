@@ -45,7 +45,7 @@
  * version records the path of its original (FBX, PNG/JPEG).
  */
 
-import { canonicalModelLod, type ModelLodSettings, type ModelVoxelStamp } from '@thirdlight/project-model';
+import { canonicalModelCapsule, canonicalModelLod, type ModelCapsule, type ModelLodSettings, type ModelVoxelStamp } from '@thirdlight/project-model';
 
 import { assetKindMismatch, assetNotFound } from './errors';
 import { partBonesRefusal } from './part-options';
@@ -58,7 +58,7 @@ export function applySetAssetOptions(input: OpInput, args: SetAssetOptionsArgs):
   const catalog = contentOf(input.content);
   const existing = (catalog.assets as unknown as CommandAssetRecord[]).find((a) => a.assetId === args.assetId);
   if (existing === undefined) return { ok: false, error: assetNotFound(args.assetId) };
-  const modelOnly = args.vertexColors !== undefined || args.materials !== undefined || args.clipsFor !== undefined || args.partFor !== undefined || args.lod !== undefined || args.occluder !== undefined || args.voxelStamp !== undefined;
+  const modelOnly = args.vertexColors !== undefined || args.materials !== undefined || args.clipsFor !== undefined || args.partFor !== undefined || args.lod !== undefined || args.capsule !== undefined || args.occluder !== undefined || args.voxelStamp !== undefined;
   if (modelOnly && assetKindOf(existing) !== 'model') return { ok: false, error: assetKindMismatch(args.assetId, 'model', assetKindOf(existing)) };
   const audioOnly = args.loadType !== undefined || args.preload !== undefined;
   if (audioOnly && assetKindOf(existing) !== 'audio') return { ok: false, error: assetKindMismatch(args.assetId, 'audio', assetKindOf(existing)) };
@@ -101,6 +101,10 @@ export function applySetAssetOptions(input: OpInput, args: SetAssetOptionsArgs):
     const { lod: _lod, ...rest } = next as CommandAssetRecord & { lod?: ModelLodSettings };
     const lod = args.lod === null ? undefined : canonicalModelLod(args.lod);
     next = (lod === undefined ? rest : { ...rest, lod }) as CommandAssetRecord;
+  }
+  if (args.capsule !== undefined) {
+    const { capsule: _k, ...rest } = next as CommandAssetRecord & { capsule?: ModelCapsule };
+    next = (args.capsule === null ? rest : { ...rest, capsule: canonicalModelCapsule(args.capsule) }) as CommandAssetRecord;
   }
   if (args.occluder !== undefined) {
     const { occluder: _o, ...rest } = next as CommandAssetRecord & { occluder?: string };

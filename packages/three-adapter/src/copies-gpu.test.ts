@@ -203,7 +203,8 @@ describe('stored copies on the GPU', () => {
     const all = count(new THREE.OrthographicCamera());
     expect(inView).toBeGreaterThan(0);
     expect(inView).toBeLessThan(all);
-    const stage = buildTaau({ beauty: TSL.texture(new THREE.Texture()), depth: TSL.texture(new THREE.Texture()), motion: TSL.texture(new THREE.Texture()), camera: cam });
+    const target = new THREE.RenderTarget(853, 480);
+    const stage = buildTaau({ beauty: { node: TSL.texture(target.texture), target }, depth: TSL.texture(new THREE.Texture()), motion: TSL.texture(new THREE.Texture()), camera: cam, size: () => target, room: null });
     const node = stage.output as unknown as { setViewOffset(w: number, h: number): void; clearViewOffset(): void };
     const before = [...cam.projectionMatrix.elements];
     for (let frame = 0; frame < 3; frame += 1) {

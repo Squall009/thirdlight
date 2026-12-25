@@ -19,7 +19,7 @@ export type { RuntimeSnapshotEntity, RuntimeScene, RuntimeSnapshot, RuntimeEvent
 export { SIMULATION_PHASE_ORDER } from './types-simulation';
 export type { InstantiateConfig, TransformState, SimEntityData, SimState, ModuleConfig, ScriptStop, Character3DQueries, SimulationModule, SimulationPhase, PlayerCapsule, ModuleResetContext, SimulationPhaseModule, StepContext, ClimbQuery, BehaviorShell, SimulationModuleSpec, SimulationRegistry } from './types-simulation';
 export type { BehaviorMessage, BehaviorMessages, BehaviorMessageControl, TriggerEventRecord, HealthEventRecord, ContactEventRecord, PatrolEventRecord, CollectEventRecord, PrimitiveEventRecord, BehaviorTimers, BehaviorSpawnControl, BehaviorSave, DebugCommandArgType, DebugCommandArgSpec, DebugCommandOptions, DebugCommandSpec, DebugCommandArgs, DebugCommandState, BehaviorDebug, AudioFinishedEvent, AudioPlayOptions, AudioStingerOptions, AudioMusicOptions, AudioMusicState, BehaviorAudio, EffectRequest, BehaviorEffects, EffectParamsRefusal, EffectParamsResult, DecalRequest, BehaviorDecals } from './types-behavior';
-export type { CameraBlendOptions, BehaviorCameraState, BehaviorUiEvent, BehaviorUiView, BehaviorStats, BehaviorStatsAudio, BehaviorStatsOcclusion, BehaviorStatsPrepared, BehaviorStatsTime, BehaviorStatsLighting, BehaviorLighting, BehaviorDisplay, AppQuitResult, BehaviorApp, EnvironmentChangeOptions, BehaviorEnvironment, WindChange, BehaviorUi, DialogueVariableValue, BehaviorDialogueEvent, BehaviorDialogueState, BehaviorDialogueHistoryEntry, BehaviorDialogue, BehaviorModeEvent, BehaviorModeTransition, BehaviorModes, BehaviorLifecycle, BehaviorTimelineEvent, BehaviorTimeline, BehaviorCamera, BehaviorSockets, BehaviorSignals, BehaviorGameState, BehaviorHealth, BehaviorPatrol, BehaviorHitbox, BehaviorCollectible, BehaviorCharacter, CharacterWalkOptions, BehaviorLookValue, BehaviorLook, BehaviorAnimatorHandle, BehaviorAnimatorControl, AnimatorEventRecord, BehaviorTagQuery } from './types-behavior-world';
+export type { CameraBlendOptions, BehaviorCameraState, BehaviorUiEvent, BehaviorUiView, BehaviorStats, BehaviorStatsAudio, BehaviorStatsOcclusion, BehaviorStatsPrepared, BehaviorStatsTime, BehaviorStatsLighting, BehaviorLighting, BehaviorDisplay, AppQuitResult, BehaviorApp, EnvironmentChangeOptions, BehaviorEnvironment, WindChange, BehaviorUi, DialogueVariableValue, BehaviorDialogueEvent, BehaviorDialogueState, BehaviorDialogueHistoryEntry, BehaviorDialogue, BehaviorModeEvent, BehaviorModeTransition, BehaviorModes, BehaviorLifecycle, BehaviorTimelineEvent, BehaviorTimeline, BehaviorCamera, BehaviorSockets, BehaviorSignals, BehaviorGameState, BehaviorHealth, BehaviorPatrol, BehaviorHitbox, BehaviorCollectible, BehaviorCharacter, CharacterWalkOptions, BehaviorLookValue, BehaviorLook, BehaviorAnimatorHandle, BehaviorSpriteHandle, BehaviorAnimatorControl, AnimatorEventRecord, BehaviorTagQuery } from './types-behavior-world';
 export { registryBrand as SIM_REGISTRY_BRAND };
 
 /** Lifecycle states. */
@@ -70,7 +70,7 @@ export interface Runtime {
   inactiveEntities?(): ReadonlySet<string>;
   /** The light values scripts wrote (`ctx.entity(id).set('light', …)`); the renderer applies them. */
   lightOverrides?(): ReadonlyMap<string, import('./entity-access').LightOverride>;
-  /** The fog volume and interactor values scripts wrote (`ctx.entity(id).set('fogVolume' | 'interactor', …)`), which only the renderer reads. */
+  /** The fog volume, interactor and sprite values scripts wrote (`ctx.entity(id).set('fogVolume' | 'interactor' | 'sprite', …)`) and what each sprite shows, which only the renderer reads. */
   writtenVisuals?(): import('./entity-access').WrittenVisuals;
   /** The material swaps made (slot → material over each object's authored mapping); the renderer puts them on once loaded. */
   materialSwaps?(): ReadonlyMap<string, Readonly<Record<string, string>>>;
@@ -166,8 +166,8 @@ export interface Runtime {
    * measurement), or follow the game's again (undefined); false for another value.
    */
   pinFrameRateCap?(fps: unknown): boolean;
-  /** How the animation frames were paced under the cap. */
-  framePacing?(): import('./frame-pacing').FramePacingStats;
+  /** How the animation frames were paced under the cap. With `gpu` the pacing is told first what the GPU needs for a frame, and takes a rate that fits it. */
+  framePacing?(gpu?: import('./steady-rate').GpuNeeds): import('./frame-pacing').FramePacingStats;
   /** The objects riding on sockets now (entity, target, node; a stable array while nothing changes). */
   socketAttachments?(): readonly { readonly entityId: string; readonly target: string; readonly node: string }[];
   /**

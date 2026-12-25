@@ -27,9 +27,11 @@
  * is made by ordinary commands when a project is created from it. A voxel
  * world op (`createVoxelWorld`, a stroke) runs on the project's undo line,
  * not in the project history a pack's add is grouped into, so only a caller
- * that hands the add a runner for them (a new project's setup, whose history
- * starts afresh after it) may send one; a pack added to an existing project
- * is refused one before anything runs.
+ * that hands the add what runs them ({@link PackVoxels}: a new project's
+ * setup, whose history starts afresh after it) may send one; a pack added to
+ * an existing project is refused one before anything runs. The same caller's
+ * commands that write voxels beside the project (a building, water, a road)
+ * write them, as a client's do.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -37,7 +39,7 @@ import { join } from 'node:path';
 
 import { ID_RE } from '@thirdlight/project-model/limits';
 import { isVoxelWorldOp } from '@thirdlight/protocol';
-import { RETIRED_FORMAT_CODE, type MutationSuccess, type VoxelCommandResult, type WorkspaceService } from '@thirdlight/workspace';
+import { RETIRED_FORMAT_CODE, type MutationSuccess, type StructureCommandOutcome, type VoxelCommandResult, type WorkspaceService } from '@thirdlight/workspace';
 
 import { runCommandNow } from './asset-files';
 import { factsOfBytes, type Facts } from './asset-jobs';
@@ -166,6 +168,7 @@ function packIds(pack: Pack): { list: string; key: string; id: string }[] {
     setBlockType: ['blockTypes', 'block', 'blockId'],
     setKit: ['kits', 'kit', 'kitId'],
     setDressing: ['dressings', 'dressing', 'dressingId'],
+    setSpriteSheet: ['spriteSheets', 'sheet', 'sheetId'],
     setEffect: ['effects', 'effect', 'effectId'],
   };
   for (const c of pack.commands) {
@@ -182,8 +185,13 @@ export type PackAddResult =
 
 type Origin = { kind: 'admin' | 'browser' | 'mcp'; clientId: string };
 
-/** Runs a voxel world command envelope on the project's undo line (the backend's voxel route does the same). */
-export type PackVoxelRunner = (projectId: string, envelope: Record<string, unknown>) => Promise<VoxelCommandResult>;
+/** What writes a new project's voxel worlds while its setup runs, on the project's undo line (the backend's command route does the same). */
+export interface PackVoxels {
+  /** Runs a voxel world op's envelope. */
+  readonly run: (projectId: string, envelope: Record<string, unknown>) => Promise<VoxelCommandResult>;
+  /** Runs a project command that writes voxels with it (a building, water, a road); null: this one writes none. */
+  readonly withProject: (projectId: string, envelope: Record<string, unknown>) => Promise<StructureCommandOutcome> | null;
+}
 
 export interface PackInstallerDeps {
   service: WorkspaceService;
@@ -212,7 +220,7 @@ export function createPackInstaller(deps: PackInstallerDeps) {
    * importer); a command refused partway takes back what ran before it, so
    * no half-added pack outlives the in-memory undo history (a restart).
    */
-  const install = async (projectId: string, pack: Pack, files: ReadonlyMap<string, Uint8Array>, origin: Origin, voxels?: PackVoxelRunner): Promise<PackAddResult> => {
+  const install = async (projectId: string, pack: Pack, files: ReadonlyMap<string, Uint8Array>, origin: Origin, voxels?: PackVoxels): Promise<PackAddResult> => {
     const r = await addCommands(projectId, pack, files, origin, voxels);
     // A voxel world op is a step of the undo line, not of the project history: neither grouped nor undone here (a
     // new project's setup that stops is taken back whole, its folder with it).
@@ -257,7 +265,7 @@ export function createPackInstaller(deps: PackInstallerDeps) {
     }
     return null;
   };
-  const addCommands = async (projectId: string, pack: Pack, files: ReadonlyMap<string, Uint8Array>, origin: Origin, voxels: PackVoxelRunner | undefined): Promise<PackAddResult> => {
+  const addCommands = async (projectId: string, pack: Pack, files: ReadonlyMap<string, Uint8Array>, origin: Origin, voxels: PackVoxels | undefined): Promise<PackAddResult> => {
     const packId = pack.packId;
     const captured = service.readCapturedV3(projectId);
     if (!captured.ok) return { ok: false, status: 404, code: captured.error.code, message: captured.error.message ?? captured.error.code };
@@ -279,15 +287,30 @@ export function createPackInstaller(deps: PackInstallerDeps) {
     let revision = captured.read.revision;
     const refs = new Map<string, string>();
     let lastChange: unknown = null;
+    const applied = (r: MutationSuccess, id: string, ref?: string): void => {
+      deps.onApplied(projectId, r, origin);
+      revision = r.revision;
+      lastChange = r.change;
+      added.push({ op: r.op, id });
+      const made = (r as { createdId?: unknown }).createdId;
+      if (ref !== undefined && typeof made === 'string') refs.set(ref, made);
+    };
     const run = (op: string, args: Record<string, unknown>, id: string, ref?: string): PackAddResult | null => {
       const r = runCommandNow(service, projectId, op, withRefs(args, refs) as Record<string, unknown>, origin);
       if (!r.ok) return { ok: false, status: 400, code: r.code, message: `${op} ${id}: ${r.message}`, added };
-      deps.onApplied(projectId, r.result, origin);
-      revision = r.result.revision;
-      lastChange = r.result.change;
-      added.push({ op, id });
-      const made = (r.result as { createdId?: unknown }).createdId;
-      if (ref !== undefined && typeof made === 'string') refs.set(ref, made);
+      applied(r.result, id, ref);
+      return null;
+    };
+    const envelope = (c: PackCommand): Record<string, unknown> => ({ op: c.op, projectId, requestId: `req-${randomBytes(16).toString('hex')}`, origin, args: withRefs(c.args, refs) });
+    /** A command that writes voxels with it, where the caller can write them; undefined: it is an ordinary one. */
+    const runWithVoxels = async (c: PackCommand, id: string): Promise<PackAddResult | null | undefined> => {
+      const running = voxels?.withProject(projectId, { ...envelope(c), expectedRevision: revision });
+      if (running === undefined || running === null) return undefined;
+      const { result, followed } = await running;
+      if (!result.ok) return { ok: false, status: 400, code: result.error.code, message: `${c.op} ${id}: ${result.error.message ?? result.error.code}`, added };
+      applied(result, id, c.ref);
+      // What the command brought with it (a stamped model's first materials) moved the revision too.
+      for (const r of followed ?? []) if (r.ok) applied(r, id);
       return null;
     };
     for (const { asset: a, ...p } of inspected) {
@@ -309,9 +332,9 @@ export function createPackInstaller(deps: PackInstallerDeps) {
     const skipped: { op: string; id: string }[] = [];
     const skippedRefs = new Set<string>();
     for (const c of pack.commands) {
-      const id = packIds({ ...pack, assets: [], commands: [c] })[0]?.id ?? c.ref ?? (typeof c.args['world'] === 'string' ? c.args['world'] : c.op);
+      const id = packIds({ ...pack, assets: [], commands: [c] })[0]?.id ?? c.ref ?? [c.args['world'], c.args['name']].find((v) => typeof v === 'string') ?? c.op;
       if (isVoxelWorldOp(c.op) && voxels !== undefined && !refsIn(c.args).some((name) => skippedRefs.has(name))) {
-        const v = await voxels(projectId, { op: c.op, projectId, requestId: `req-${randomBytes(16).toString('hex')}`, origin, args: withRefs(c.args, refs) });
+        const v = await voxels.run(projectId, envelope(c));
         if (!v.ok) return { ok: false, status: 400, code: v.error.code, message: `${c.op} ${id}: ${v.error.message}`, added };
         added.push({ op: c.op, id });
         continue;
@@ -321,7 +344,8 @@ export function createPackInstaller(deps: PackInstallerDeps) {
         if (c.ref !== undefined) skippedRefs.add(c.ref);
         continue;
       }
-      const stopped = run(c.op, c.args, id, c.ref);
+      const written = await runWithVoxels(c, id);
+      const stopped = written === undefined ? run(c.op, c.args, id, c.ref) : written;
       if (stopped !== null && !stopped.ok && stopped.code === RETIRED_FORMAT_CODE) {
         skipped.push({ op: c.op, id });
         if (c.ref !== undefined) skippedRefs.add(c.ref);

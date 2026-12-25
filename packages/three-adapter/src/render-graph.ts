@@ -293,8 +293,6 @@ export class RenderGraph {
   private keepLast: ReadonlySet<string> = new Set();
   /** Bumped when entities or their parts change (the hidden set is derived again). */
   revision = 0;
-  /** A part was added or left since the last `setHidden`: every node's parts are set again. */
-  private dirtyVisibility = false;
   private writes: MatrixWrites = { entities: 0, drawables: 0, posed: 0 };
   private writesTotal = 0;
   private placedNow = 0;
@@ -631,39 +629,30 @@ export class RenderGraph {
    * the children included.
    */
   setHidden(own: ReadonlySet<string>): ReadonlySet<string> {
+    // Down from each, any depth; a parent cycle (reported by the world table) ends where it closes. What is not hidden
+    // is not looked at: this runs whenever something comes or goes, in a world of any size.
     const out = new Set<string>();
-    if (own.size > 0) {
-      const memo = new Map<string, boolean>();
-      // Any depth; a parent cycle (reported by the world table) ends where it closes.
-      const hiddenUp = (id: string): boolean => {
-        const known = memo.get(id);
-        if (known !== undefined) return known;
-        let h = own.has(id);
-        memo.set(id, h);
-        if (!h) {
-          const parent = this.world.parentOf(id);
-          if (parent !== null && parent !== undefined) h = hiddenUp(parent);
-        }
-        memo.set(id, h);
-        return h;
-      };
-      for (const id of own) out.add(id);
-      for (const id of this.nodes.keys()) if (hiddenUp(id)) out.add(id);
+    const open = [...own];
+    for (let id = open.pop(); id !== undefined; id = open.pop()) {
+      if (out.has(id)) continue;
+      out.add(id);
+      for (const kid of this.kids.get(id) ?? []) open.push(kid);
     }
     const before = this.hidden;
     this.hidden = out;
-    for (const [id, node] of this.nodes) {
-      const h = out.has(id);
-      if (h === before.has(id) && !this.dirtyVisibility) continue;
-      // Hidden drawables leave the scene; lights are switched by the light selection (which leaves hidden ones off).
-      for (const p of this.held.get(node)?.parts ?? []) {
-        if ((p.object as THREE.Light).isLight === true) continue;
-        p.hidden = h;
-        this.gate(p);
-      }
-    }
-    this.dirtyVisibility = false;
+    for (const id of before) if (!out.has(id)) this.hideParts(id, false);
+    for (const id of out) if (!before.has(id)) this.hideParts(id, true);
     return out;
+  }
+
+  /** Hidden drawables leave the scene; lights are switched by the light selection (which leaves hidden ones off). */
+  private hideParts(id: string, hidden: boolean): void {
+    const node = this.nodes.get(id);
+    for (const p of node === undefined ? [] : (this.held.get(node)?.parts ?? [])) {
+      if ((p.object as THREE.Light).isLight === true) continue;
+      p.hidden = hidden;
+      this.gate(p);
+    }
   }
 
   /**
@@ -841,7 +830,7 @@ export class RenderGraph {
       // (A loose object's own parents are its owner's to show and hide.)
       let above = hiddenAbove;
       if (node !== null) for (let n: THREE.Object3D | null = o.parent; n !== null && n !== sub.parent && n !== node; n = n.parent) if (!n.visible) above = true;
-      const part: Part = { object: o, owner: sub, root, offset, gates, listed: false, hidden: false, cut: node !== null && this.cutIds.has(node.entityId), fade: node !== null ? (this.fadeIds.get(node.entityId) ?? 0) : 0, fading: false, hiddenAbove: above, matrixAutoUpdate: o.matrixAutoUpdate, matrixWorldAutoUpdate: o.matrixWorldAutoUpdate, posed };
+      const part: Part = { object: o, owner: sub, root, offset, gates, listed: false, hidden: node !== null && (o as THREE.Light).isLight !== true && this.hidden.has(node.entityId), cut: node !== null && this.cutIds.has(node.entityId), fade: node !== null ? (this.fadeIds.get(node.entityId) ?? 0) : 0, fading: false, hiddenAbove: above, matrixAutoUpdate: o.matrixAutoUpdate, matrixWorldAutoUpdate: o.matrixWorldAutoUpdate, posed };
       // Placed (static, loose) or posed by its hierarchy (animated): either way the scene's own matrix walks
       // (the renderer's, the batcher's, the texture streamer's) have nothing to compose for it. A posed part
       // left to them was composed again on every walk (a village-sized level with ~170 character parts: 1–2 walks a frame).
@@ -854,7 +843,6 @@ export class RenderGraph {
       if (this.surfaces !== null && !above && (o as THREE.Mesh).isMesh === true && gates.every((g) => g.level === 0)) this.surfaces.added(o);
       const nearest = gates[gates.length - 1];
       if (nearest !== undefined) o.traverse((x) => void (x.userData[LOD_OWNER_KEY] = nearest.sw.lod));
-      this.dirtyVisibility = true;
       this.gate(part);
       // A static mesh's child nodes would come into the scene with it: they hang beside it, their offset baked.
       if (baked && o.children.length > 0 && (o as THREE.Light).isLight !== true && o.parent !== null && o.parent !== node) {
@@ -967,8 +955,6 @@ export class RenderGraph {
       w.object.removeEventListener('childremoved', w.removed as never);
     }
     h.watches = keepWatches;
-    // A new part list may show it hidden or not: visibility is set again at the next `setHidden`.
-    this.dirtyVisibility = true;
   }
 
   /** In the scene or not, as its LOD levels and the hidden entities say. */

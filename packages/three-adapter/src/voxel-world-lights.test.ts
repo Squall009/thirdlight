@@ -10,7 +10,7 @@ import { isProbeHeld } from './probe-lighting';
 /** A device whose every call answers an empty object: what is asked here is which lights stand in the scene. */
 function device(uploads: { texture: unknown; y: number }[]): object {
   const queue = { writeTexture: (dst: { texture: { of: unknown }; origin: { y: number } }) => void uploads.push({ texture: dst.texture.of, y: dst.origin.y }), writeBuffer: () => undefined, submit: () => undefined };
-  const made: object = new Proxy({}, { get: (_t, k) => k === 'queue' ? queue : (k === 'then' ? undefined : k === 'features' ? new Set() : k === 'limits' ? {} : k === 'getCompilationInfo' ? () => Promise.resolve({ messages: [] }) : () => made) });
+  const made: object = new Proxy({}, { get: (_t, k) => k === 'queue' ? queue : (k === 'then' ? undefined : k === 'features' ? new Set() : k === 'limits' ? {} : k === 'getCompilationInfo' ? () => Promise.resolve({ messages: [] }) : k === 'createComputePipelineAsync' ? () => Promise.resolve(made) : () => made) });
   return made;
 }
 

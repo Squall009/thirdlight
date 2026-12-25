@@ -8,8 +8,10 @@ default plane (Scene settings, Z at 0) its bodies stay on, and the toolbar's
 3D game pick the **3D starter** instead: the same character with a follow
 camera on a 64 m square of flat voxel ground whose grass grows the Basic
 Kit's Meadow, a gravel material to paint paths with, a sun and sky (see
-[Voxel worlds](../features/voxel/index.md)); the steps below are the same,
-its objects differ. A large world (a valley, an island, kilometres of land)
+[Voxel worlds](../features/voxel/index.md)). For pixel-art figures in a lit
+3D world pick the **Sprite starter**: a walker, two people, a house and a
+lamp on a square of blocks (see [Sprites](../features/sprites.md)). The steps
+below are the same, the objects differ. A large world (a valley, an island, kilometres of land)
 starts from a heightmap: [make a world from a heightmap](../features/voxel/creating.md#make-a-world-from-a-heightmap)
 is the first step, before any sculpting.
 
@@ -26,7 +28,8 @@ is the first step, before any sculpting.
      [Projects and scenes](../concepts/projects-and-scenes.md)).
    - **Start from**: the **2D starter** card. Each template shows a picture
      and one line on what it holds; *Empty scene* gives you just a camera,
-     lights and the physical sky, the *3D starter* a 3D world to walk in.
+     lights and the physical sky, the *3D starter* a 3D world to walk in, the
+     *Sprite starter* one with pixel-art figures.
 3. Press **Create and open**. The editor opens on the new project.
 
 ## What you see
@@ -74,7 +77,8 @@ backend on its default port:
 # The templates this engine has.
 curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8501/api/v1/templates
 
-# Create the project from the 2D starter ("starter-3d" for the 3D starter).
+# Create the project from the 2D starter ("starter-3d" for the 3D starter,
+# "starter-sprites" for the sprite starter).
 curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -d '{"projectId": "my-first-game", "name": "My first game", "template": "starter"}' \
   http://127.0.0.1:8501/api/v1/admin/projects
@@ -117,7 +121,7 @@ digits, new for each command. A command sent with an old revision is
 refused with `revision_conflict` and changes nothing; read the revision
 again and resend. `{"op": "undo", …}` undoes the last change. The request
 and every op are listed in the reference: [the request](../reference/ops.md#op-request),
-[setTransform](../reference/ops-detail-s-w.md#op-setTransform).
+[setTransform](../reference/ops-detail-r-w.md#op-setTransform).
 
 AI tools send the same commands through MCP (`tl_command`). See
 [The editor and the API](../concepts/editor-and-api.md).

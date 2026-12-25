@@ -2,7 +2,8 @@ import { createResourceManager } from '@thirdlight/runtime';
 import { type ProbeGridRecord } from '@thirdlight/project-model';
 import { describe, expect, it } from 'vitest';
 
-import { encodePng16, packProbeTexels } from './probe-artifact';
+import { encodePng16 } from './png16';
+import { packProbeTexels } from './probe-artifact';
 import { createProbeGridSet } from './probe-grids';
 
 /** A tile file of `resolution` probes, every SH term `value`. */

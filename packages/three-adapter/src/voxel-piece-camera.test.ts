@@ -36,7 +36,8 @@ import { isPieceDraw, pieceCopyMatrix, pieceDrawColumns, pieceDrawCopies } from 
 import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import { VoxelKitMeshes, type VoxelKitRecordLike } from './voxel-kit-pieces';
 import { PIECE_SOURCE_KEY } from './voxel-piece-batches';
-import { createVoxelSurface, type VoxelGridRenderer } from './voxel-surface';
+import type { VoxelGridRenderer } from './voxel-grid-store';
+import { createVoxelSurface } from './voxel-surface';
 
 const grid = chunkGrid(32);
 const R = jobRadius(WORLD_RULES);

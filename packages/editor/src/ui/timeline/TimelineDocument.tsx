@@ -20,10 +20,13 @@
  */
 import { useEffect, useMemo, useRef, useState, type JSX, type PointerEvent as ReactPointerEvent } from 'react';
 import type { AnimatorController, TimelineAsset, TimelineKey, TimelineTrack, TimelineTrackType } from '@thirdlight/project-model';
-import { AnimatorMachine, evaluateTimelineAt, previewFrameSeconds, TIMELINE_EASINGS, TIMELINE_TARGET_TRACKS, TIMELINE_TRACK_TYPES, type AnimatorControllerLike } from '@thirdlight/runtime';
+import { AnimatorMachine, cueAnimator, evaluateTimelineAt, previewFrameSeconds, TIMELINE_EASINGS, TIMELINE_TARGET_TRACKS, TIMELINE_TRACK_TYPES, type AnimatorControllerLike } from '@thirdlight/runtime';
+import { useSpriteSheets } from '../catalog/catalog-context';
 import { AUDIO_KINDS, MATERIAL_KINDS, RefPicker, useFirstEntry } from '../catalog/RefPicker';
 import { usePreview } from '../preview/preview-request';
 import { EditorToolbar, EmptyState, ToolButton, ToolbarSeparator, ToolbarSpacer } from '../chrome/EditorChrome';
+import { facingOf, isCharacter, newKey, round3, spriteOf } from './new-key';
+import { SpriteKeyFields } from './SpriteKeyFields';
 
 export interface TimelineEntityLike {
   id: string;
@@ -35,6 +38,7 @@ export interface TimelineEntityLike {
 }
 
 export interface TimelinePreviewValue {
+  timeline: TimelineAsset;
   time: number;
   transforms: ReadonlyMap<string, { position?: readonly number[]; rotation?: readonly number[]; scale?: readonly number[] }>;
   camera: { entityId: string; progress: number | null } | null;
@@ -59,12 +63,12 @@ export interface TimelineDocumentProps {
 /** Keys snap to the fixed step of 60 Hz (the runtime counts keys in steps). */
 const SNAP = 60;
 const snap = (t: number): number => Math.round(t * SNAP) / SNAP;
-const round3 = (v: number): number => Math.round(v * 1000) / 1000;
 
 const TYPE_LABEL: Record<TimelineTrackType, string> = {
   camera: 'Camera',
   transform: 'Transform',
   animator: 'Animator',
+  sprite: 'Sprite',
   audio: 'Audio',
   dialogue: 'Dialogue',
   effect: 'Effect',
@@ -80,14 +84,15 @@ const TYPE_LABEL: Record<TimelineTrackType, string> = {
   character: 'Character',
 };
 
-/** The way an object faces (degrees about +Y) from its rotation. */
-const facingOf = (q: readonly number[]): number => round3((2 * Math.atan2(q[1] ?? 0, q[3] ?? 1) * 180) / Math.PI);
-/** Whether an object is a player character (a Character controller: the character track moves it, not a transform track). */
-const isCharacter = (e: TimelineEntityLike | undefined): boolean => e?.components['controller'] !== undefined;
-
 /** A new timeline: five seconds, no slots or tracks yet. */
 export function newTimeline(timelineId: string, name: string): TimelineAsset {
   return { timelineId, name, duration: 5, tracks: [] };
+}
+
+/** The sprite sheets of the objects a timeline is bound to, each once. */
+function sheetsOf(tl: TimelineAsset | null, entities: readonly TimelineEntityLike[]): string[] {
+  const bound = new Set((tl?.slots ?? []).map((s) => s.entity));
+  return [...new Set(entities.filter((e) => bound.has(e.id)).flatMap((e) => spriteOf(e)?.sheetId ?? []))];
 }
 
 function keyLabel(t: TimelineTrack, k: TimelineKey): string {
@@ -96,6 +101,8 @@ function keyLabel(t: TimelineTrack, k: TimelineKey): string {
       return k.release === true ? 'release' : (k.camera ?? '');
     case 'animator':
       return `${k.kind ?? ''} ${k.name ?? ''}`;
+    case 'sprite':
+      return [k.animation ?? k.frame ?? '', k.speed !== undefined ? `×${round3(k.speed)}` : '', k.direction ?? ''].filter((x) => x !== '').join(' ');
     case 'audio':
       return `${k.kind ?? ''} ${k.asset ?? ''}`;
     case 'signal':
@@ -131,9 +138,7 @@ function animatorAt(controller: AnimatorController | undefined, track: TimelineT
     for (let s = 0; s <= steps; s += 1) {
       for (const { k, s: ks } of keys) {
         if (ks !== s) continue;
-        if (k.kind === 'set' && k.value !== undefined) m.set(k.name ?? '', k.value as number | boolean);
-        else if (k.kind === 'trigger') m.trigger(k.name ?? '');
-        else if (k.kind === 'play') m.play(k.name ?? '', k.fade ?? 0, k.layer ?? 0);
+        cueAnimator(m, k);
       }
       if (s < steps) m.step(1 / SNAP);
     }
@@ -150,6 +155,9 @@ export function TimelineDocument(props: TimelineDocumentProps): JSX.Element {
   const [zoom, setZoom] = useState(80);
   const [selected, setSelected] = useState<{ trackId: string; index: number } | null>(null);
   const firstSound = useFirstEntry(AUDIO_KINDS).first;
+  // The sheets of the sprites it is bound to: their animations and frames are what a sprite track's keys name.
+  const sheetIds = useMemo(() => sheetsOf(draft ?? stored, props.entities), [draft, stored, props.entities]);
+  const spriteSheets = useSpriteSheets(sheetIds);
   const [playing, setPlaying] = useState(false);
   const [addType, setAddType] = useState<TimelineTrackType>('transform');
   const [localError, setLocalError] = useState<string | null>(null);
@@ -165,7 +173,7 @@ export function TimelineDocument(props: TimelineDocumentProps): JSX.Element {
   useEffect(() => {
     if (tl === null) return;
     const p = evaluateTimelineAt(tl, Math.min(time, tl.duration));
-    onPreview({ time, transforms: p.transforms, camera: p.camera });
+    onPreview({ timeline: tl, time, transforms: p.transforms, camera: p.camera });
   }, [tl, time, onPreview]);
   useEffect(() => () => onPreview(null), [onPreview]);
 
@@ -212,52 +220,6 @@ export function TimelineDocument(props: TimelineDocumentProps): JSX.Element {
     return id === undefined ? undefined : props.entities.find((e) => e.id === id);
   };
 
-  const defaultKey = (t: TimelineTrack, at: number): TimelineKey | string => {
-    const time = round3(snap(Math.min(at, tl.duration)));
-    switch (t.type) {
-      case 'camera':
-        return slots.length > 0 ? { time, camera: slots[0]!.name } : 'add a slot bound to a virtual camera first';
-      case 'transform': {
-        const e = boundEntity(t.target);
-        if (e === undefined) return 'bind the track\'s slot to an object first';
-        return { time, position: [e.position[0] ?? 0, e.position[1] ?? 0, e.position[2] ?? 0], rotation: [e.rotation[0] ?? 0, e.rotation[1] ?? 0, e.rotation[2] ?? 0, e.rotation[3] ?? 1] };
-      }
-      case 'animator':
-        return { time, kind: 'set', name: 'speed', value: 1 };
-      case 'audio':
-        return firstSound !== null ? { time, kind: 'music', asset: firstSound, fade: 1 } : { time, kind: 'release' };
-      case 'dialogue':
-        return { time, dialogue: 'dialogue' };
-      case 'effect':
-        return props.effects.length > 0 ? { time, effect: props.effects[0]!.id } : 'the project has no effects';
-      case 'activation':
-        return { time, active: false };
-      case 'signal':
-        return { time, name: 'cue' };
-      case 'fade':
-        return { time, value: 1 };
-      case 'letterbox':
-        return { time, value: 0.12 };
-      case 'wait':
-        return { time, action: props.actions[0] ?? 'confirm' };
-      case 'material':
-        return { time, value: 0 };
-      case 'materialSwap':
-        // Every slot back to the object's own material until one is picked.
-        return { time, materials: { '*': null } };
-      case 'environment':
-        return { time, preset: 'preset' };
-      case 'mode':
-        return props.modes.length > 0 ? { time, mode: props.modes[0]! } : 'the project has no game modes';
-      case 'character': {
-        // The first key puts it where it stands; later ones walk it there (moved with the key's position).
-        const e = boundEntity(t.target);
-        if (!isCharacter(e)) return 'bind the track\'s slot to a player character (an object with a Character controller) first';
-        return { time, mode: t.keys.length === 0 ? 'place' : 'walk', position: [round3(e!.position[0] ?? 0), round3(e!.position[1] ?? 0), round3(e!.position[2] ?? 0)], facing: facingOf(e!.rotation) };
-      }
-    }
-  };
-
   const addTrack = (): void => {
     if (TIMELINE_TARGET_TRACKS.includes(addType) && slots.length === 0) {
       setLocalError('add a slot first: this track acts on a bound object');
@@ -274,7 +236,7 @@ export function TimelineDocument(props: TimelineDocumentProps): JSX.Element {
       setLocalError('select a track (click its lane) first');
       return;
     }
-    const k = defaultKey(selTrack, time);
+    const k = newKey(selTrack, round3(snap(Math.min(time, tl.duration))), { slots, bound: boundEntity, sheet: (id) => spriteSheets[sheetIds.indexOf(id)], firstSound, effects: props.effects, actions: props.actions, modes: props.modes });
     if (typeof k === 'string') {
       setLocalError(k);
       return;
@@ -465,6 +427,11 @@ export function TimelineDocument(props: TimelineDocumentProps): JSX.Element {
         if (k.kind === 'set') f.push(text('value (number or true/false)', k.value === undefined ? undefined : String(k.value), (v) => setKey({ value: v === 'true' ? true : v === 'false' ? false : Number(v ?? 0) })));
         if (k.kind === 'play') f.push(num('fade', k.fade, (v) => setKey({ fade: v })));
         break;
+      case 'sprite': {
+        const shown = spriteOf(boundEntity(t.target));
+        f.push(<SpriteKeyFields key="sprite" k={k} sheet={shown === null ? undefined : spriteSheets[sheetIds.indexOf(shown.sheetId)]} animated={shown?.animated === true} setKey={setKey} />);
+        break;
+      }
       case 'audio':
         f.push(
           choice('kind', k.kind, ['music', 'release', 'stinger', 'sfx'], (v) => setKey({ kind: v as TimelineKey['kind'], ...(v === 'release' ? { asset: undefined } : { asset: k.asset ?? firstSound ?? undefined }), ...(v !== 'sfx' ? { loop: undefined, duration: undefined, at: undefined } : {}) })),

@@ -484,10 +484,11 @@ export class InstanceOcclusion implements InstanceCullerHost {
   /**
    * A copy set's draws become rows (WebGPU): its copies are picked in compute every frame it is shown. False:
    * not here (the culling of copies is off, or the set has nothing to draw); the set draws as without a table.
+   * `after`: the set whose place it takes (its other size), let go with this.
    */
-  adoptCopies(src: CopyRowsSource): boolean {
+  adoptCopies(src: CopyRowsSource, after?: CopyRowsSource): boolean {
     if (this.disposed || this.failed !== null) return false;
-    return this.copyRows.adopt(src);
+    return this.copyRows.adopt(src, after);
   }
 
   /** A copy set is gone (its places given back). */

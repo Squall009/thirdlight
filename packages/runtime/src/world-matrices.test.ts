@@ -82,6 +82,41 @@ describe('WorldMatrices', () => {
     expect(w.indexOf('a')).toBeUndefined();
   });
 
+  it('stands every row where its parents put it after any order of comings, goings and new parents', () => {
+    const w = new WorldMatrices();
+    const parents = new Map<string, string | null>();
+    const at = new Map<string, number>();
+    let seed = 7;
+    const random = (n: number): number => (seed = (seed * 48271) % 2147483647) % n;
+    // A row's world X is its own offset and those of its parents that are there.
+    const expected = (id: string): number => at.get(id)! + (parents.get(id) != null && parents.has(parents.get(id)!) ? expected(parents.get(id)!) : 0);
+    for (let step = 0; step < 3000; step += 1) {
+      const n = random(40);
+      const id = `e${n}`;
+      if (random(3) === 0) {
+        parents.delete(id);
+        at.delete(id);
+        w.remove(id);
+      } else {
+        // A parent of a lower number: no cycles; often not there (yet).
+        const parent = n === 0 || random(4) === 0 ? null : `e${random(n)}`;
+        const isNew = !parents.has(id);
+        parents.set(id, parent);
+        if (isNew) at.set(id, 1 + random(9));
+        w.add(id, parent);
+        w.setLocal(id, [at.get(id)!, 0, 0], [0, 0, 0, 1], [1, 1, 1]);
+      }
+      if (random(3) > 0) continue;
+      w.update();
+      const p: number[] = [];
+      for (const known of parents.keys()) {
+        w.position(known, p);
+        expect(p[0]).toBe(expected(known));
+      }
+    }
+    expect(w.cycles).toBe(0);
+  });
+
   it('composes only what moved: an idle table composes nothing, a moved parent its subtree', () => {
     const w = new WorldMatrices();
     w.add('root', null);

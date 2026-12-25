@@ -68,13 +68,15 @@ image or six cube faces) with its image-based lighting, fog, fog volumes
 in games without level bounds) and the whole post stack per quality level —
 ambient occlusion, depth of field, bloom, grading with lift/gamma/gain, the
 LUT and the vignette, SMAA/FXAA and AgX/ACES/Neutral tone mapping — as
-three's node post-processing. A level's own look works the same (once
+node post-processing, three's or the engine's own (the
+[depth of field](environment.md#depth-of-field)). A level's own look works the same (once
 compared, 21 environments, with the old WebGL renderer's reference images;
 now judged from a phase's pictures). Differences from the old WebGL renderer you may
 see: scene fog is mixed before tone mapping (the WebGL renderer mixed it
 after when there was no post stack), so its tint is a little different;
-ambient occlusion has a different noise pattern and depth of field a
-slightly different blur shape; the low quality level also turns MSAA off;
+ambient occlusion has a different noise pattern; the colours of what depth of
+field leaves sharp no longer run into the blur round it; the low quality level
+also turns MSAA off;
 bloom compares its threshold with the exposed colour, fades in over a soft
 knee below it and glows with only the part above it (the old renderer glowed
 with the whole colour of anything over the threshold, before exposure), so a
@@ -146,7 +148,7 @@ through (`occlusion: "seeThrough"`; the others pull the camera in or do
 nothing, see [Scenes and cameras](scenes-and-cameras.md#cameras-virtual-cameras)).
 It is on while such a camera is on screen; a blend switches at its midpoint
 and the fade eases. The look is set in Project Settings → Quality →
-Rendering (MCP: [`setSettings`](../reference/ops-detail-s-w.md#op-setSettings)),
+Rendering (MCP: [`setSettings`](../reference/ops-detail-r-w.md#op-setSettings)),
 where **See-through** also makes it the choice of cameras that make none:
 
 | Setting | Key | Default | |
@@ -160,7 +162,7 @@ where **See-through** also makes it the choice of cameras that make none:
 | **See-through padding** | `see_through_padding_m` | 0.3 m | metres the space from the camera to the subject's body is widened by when its occluders are found (larger: pieces just beside the line of sight fade too) |
 
 The defaults and ranges are `SEE_THROUGH_DEFAULTS` and `SEE_THROUGH_LIMITS`
-in [the limits reference](../reference/limits-project-model-2.md#limits-project-model--see-through).
+in [the limits reference](../reference/limits-project-model-3.md#limits-project-model--see-through).
 
 **What fades: only true occluders.** Each frame (only when the camera or a
 subject moved) the engine finds what really stands between the camera and

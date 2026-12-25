@@ -74,7 +74,7 @@
  */
 import type { ClusterLights } from './cluster-build';
 import * as THREE from 'three';
-import { residentBytes, threadProfiler, wallClock } from '@thirdlight/shared';
+import { frameArbiter, residentBytes, threadProfiler, wallClock } from '@thirdlight/shared';
 import type { FogWindowGrid, FogWindowRenderer, FogWindowStats } from './fog-density-window';
 import { chunkGrid, FloatingOrigin, MATERIAL_BITS, type FarGlowPalette, reliefFade, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SKY_NONE, SkyColumns, VOXEL_SIZE_M, WETNESS_MAX, type ChunkDrawBatch, type ChunkDrawWire, type ChunkEdge, type ChunkReliefWire, type FarSeenWire, type GridPlaceWire, type LiquidPart, type CellBox, GridFrame } from '@thirdlight/voxel';
 import { farGlowPalette } from './voxel-far-glow';
@@ -91,13 +91,14 @@ import type { VoxelMaterialPoolStats } from './voxel-material-pool';
 import type { ResidencyUse } from './voxel-material-residency';
 import type { LevelCopyRenderer } from './region-texture';
 import type { VoxelMapFile } from './voxel-slot-files';
-import { VoxelBatchStage, voxelBatchFrameMs } from './voxel-batch-stage';
+import { pageGrantMs, VoxelBatchStage, voxelBatchFrameMs } from './voxel-batch-stage';
 import { DEFAULT_QUALITY_LEVELS, levelLighting, levelVoxels, memoryBudgetBytes, qualityLevelOf, voxelWorldBlendMetres, type QualityLevelConfig, type ResolvedVoxelDraw, type TextureSlotSet, type VoxelTextureMap } from '@thirdlight/project-model';
 import type { VoxelLookRecord } from './voxel-material-looks';
 import type { VoxelKitSet } from './voxel-kit-pieces';
 import { voxelWorldDecalsOf } from './voxel-world-decals';
 import { VoxelWorldLights } from './voxel-world-lights';
-import { createVoxelSurface, type VoxelGridRenderer, type VoxelSurface } from './voxel-surface';
+import { STORE_COPY_BYTES, type VoxelGridRenderer } from './voxel-grid-store';
+import { createVoxelSurface, type VoxelSurface } from './voxel-surface';
 import { NO_PIECES_END_M } from './voxel-piece-tint';
 import type { CoverTint } from './voxel-cover-tint';
 import { LightStoreChoice, voxelGasFromUrl, voxelLightStoreFromUrl, voxelLiquidFromUrl, voxelPathsFromUrl, voxelShadowsFromUrl, type VoxelLightStore } from './voxel-surface-path';
@@ -455,11 +456,12 @@ export class VoxelWorldDraws {
   private readonly looks: WorldLooks;
   /** The liquid programs every world draws with (made with the first view; the records kept for it). */
   private fluidLooks: VoxelFluidLooks | null = null;
-  /** The liquid hidden by a GPU measurement's `fluids` hide. */
-  private liquidHidden = false;
   private fluidRecords: readonly VoxelLookRecord[] = [];
-  /** A view's switches: whether relief vertices move (false: the relief meshes draw flat), and whether gas draws as the density overlay. */
-  private readonly shown = { displace: true, gasOverlay: false };
+  /**
+   * A view's switches: whether relief vertices move (false: the relief meshes draw flat), whether gas draws as the
+   * density overlay, and whether liquid is hidden (a GPU measurement's `fluids` hide).
+   */
+  private readonly shown = { displace: true, gasOverlay: false, noLiquid: false };
   private readonly focus = new THREE.Vector3();
 
   /** The near and far draws' entries in the page's GPU measurement (taken out on dispose). */
@@ -616,8 +618,8 @@ export class VoxelWorldDraws {
 
   /** Hides or shows every world's liquid, near and far (a GPU measurement's `fluids` hide; nothing is rebuilt). */
   hideLiquid(hidden: boolean): void {
-    this.liquidHidden = hidden;
-    for (const w of this.worlds.values()) liquidHiddenIn(w.view, this.liquidHidden);
+    this.shown.noLiquid = hidden;
+    for (const w of this.worlds.values()) liquidHiddenIn(w.view, hidden);
     this.opts.applied?.();
   }
 
@@ -694,8 +696,9 @@ export class VoxelWorldDraws {
   }
 
   /**
-   * Makes and shows waiting batches in order within what is left of this frame's budget (at least one draw a frame,
-   * so a batch always moves on). Without animation frames (a test, a worker) every batch is shown whole at once.
+   * Makes and shows waiting batches in order within what is left of this frame's budget (at least one draw where it
+   * has any), and of what the frame has beside the page's other work unless an edit waits among them: the player
+   * looks at that. Without animation frames (a test, a worker) every batch is shown whole at once.
    */
   private pump(): void {
     if (this.waiting.length === 0) return;
@@ -706,19 +709,23 @@ export class VoxelWorldDraws {
 
   private pumpWithin(): void {
     const frames = typeof requestAnimationFrame === 'function';
-    const budget = voxelBatchFrameMs(frameInterval(this.tickState.frameTimes));
-    while (this.waiting.length > 0) {
-      // Past the budget nothing more is made until the next frame (which begins with none spent, so it makes at least one draw).
-      if (frames && this.spent >= budget) return;
+    const interval = frameInterval(this.tickState.frameTimes);
+    let left = frames ? voxelBatchFrameMs(interval) - this.spent : Infinity;
+    if (left <= 0) return;
+    if (frames && !this.waiting.some((w) => w.b.swaps.length > 0)) left = Math.min(left, pageGrantMs('voxelBatch', interval));
+    const from = performance.now();
+    let at = from;
+    while (this.waiting.length > 0 && at - from < left) {
       const w = this.waiting[0]!;
-      const t0 = performance.now();
-      const shown = this.step(w, frames ? () => this.spent + (performance.now() - t0) < budget : () => true);
-      const ms = performance.now() - t0;
-      this.spent += ms;
-      w.ms += ms;
-      if (!shown) return;
+      const shown = this.step(w, () => performance.now() - from < left);
+      const now = performance.now();
+      w.ms += now - at;
+      at = now;
+      if (!shown) break;
       this.waiting.shift();
     }
+    this.spent += at - from;
+    if (frames) frameArbiter.took('voxelBatch', at - from);
   }
 
   /** The median of the page's newest frame intervals (null: too few frames yet). */
@@ -745,7 +752,7 @@ export class VoxelWorldDraws {
       for (const w of this.worlds.values()) if (!w.shared) w.view.warmRelief(true);
     }
     threadProfiler.begin(VOXEL_GRIDS_SPAN);
-    for (const w of this.worlds.values()) if (!w.shared) w.surface.grids.frame();
+    this.storesFrame();
     threadProfiler.end(VOXEL_GRIDS_SPAN);
     this.lights.frame();
     // Fog's density windows: each world's round the eye, in the tier's shape, the chunks touched read within the
@@ -819,6 +826,17 @@ export class VoxelWorldDraws {
     this.tickState.usesResult.eye = eye;
     this.tickState.usesResult.uses = uses;
     return this.tickState.usesResult;
+  }
+
+  /** The worlds' stores on the GPU that are changing their size (near, far and the light's walk), filled for a frame ({@link STORE_COPY_BYTES} between them). */
+  private storesFrame(): void {
+    const r = this.opts.renderer() as unknown as VoxelGridRenderer | null;
+    let bytes = STORE_COPY_BYTES;
+    for (const w of this.worlds.values()) {
+      if (!w.shared) bytes -= w.surface.gridRoom.frame(r, bytes).bytes;
+      bytes -= w.view.far.trimmer.frame(bytes);
+    }
+    for (const g of this.walks.values()) bytes -= g.frame(bytes);
   }
 
   /**
@@ -904,7 +922,7 @@ export class VoxelWorldDraws {
       const origin = new FloatingOrigin({ grid });
       const view = new VoxelChunkView({ grid, origin, surface: base.surface, renderer, kits: this.kitSet, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farLooks.glows, farLooks: this.farLooks, sharedPieces: base.view.pieces, gasChanged: () => this.worlds.get(place.world)?.view.gases.gridChanged(place.grid) });
       view.rebuilt = () => this.rebuilt(name);
-      liquidHiddenIn(view, this.liquidHidden);
+      liquidHiddenIn(view, this.shown.noLiquid);
       view.gases.setOverlay(this.shown.gasOverlay);
       view.root.name = `voxel-world ${name}`;
       const at = this.places.get(name) ?? place;
@@ -944,7 +962,7 @@ export class VoxelWorldDraws {
     const warmRelief = qualityLevel === null ? true : levelVoxels(qualityLevel).relief > 0;
     const view = new VoxelChunkView({ grid, origin, surface, renderer, kits: this.kitSet, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, warmRelief, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farLooks.glows, farLooks: this.farLooks, ...(this.opts.farSeen !== undefined && farFeedbackFromUrl(pageSearch()) ? { onFarSeen: (seen: FarSeenWire) => this.opts.farSeen!(name, seen) } : {}), ...(this.opts.fineUnavailable !== undefined ? { onFineUnavailable: () => this.opts.fineUnavailable!(name) } : {}), ...((t) => (t !== null ? { fineTexture: t } : {}))(fineTextureFromUrl(pageSearch())) });
     view.rebuilt = () => this.rebuilt(name);
-    liquidHiddenIn(view, this.liquidHidden);
+    liquidHiddenIn(view, this.shown.noLiquid);
     view.gases.setOverlay(this.shown.gasOverlay);
     const sunField = this.lights.open(name, edge, scene);
     if (sunField !== null)
@@ -1168,9 +1186,9 @@ export class VoxelWorldDraws {
     return { worlds, batches: this.batches, applied: this.applied, replaced: this.replaced, waiting: this.waiting.length, staging: { ...this.staging } };
   }
 
-  /** Whether a world shown may come to hold a liquid or a gas: its records have one. */
-  private expects(use: 'liquid' | 'gas'): boolean {
-    return this.worlds.size > 0 && this.fluidRecords.some((m) => m.voxel?.use === use);
+  /** Whether a world shown may come to hold a liquid or a gas (`interactive`: one that movers clear): its records have one. */
+  private expects(use: 'liquid' | 'gas' | 'interactive'): boolean {
+    return this.worlds.size > 0 && this.fluidRecords.some((m) => (use === 'interactive' ? m.voxel?.gas?.interactive === true : m.voxel?.use === use));
   }
 
   /** The page's liquid programs, made with the first view (the material library is the adapter's, there by then). */
@@ -1187,7 +1205,7 @@ export class VoxelWorldDraws {
         this.unregister.push(
           library.fogMarch.watch(function* () {
             for (const w of worlds.values()) if (!w.shared) yield w.view.gases;
-          }, () => this.expects('gas')),
+          }, { gas: () => this.expects('gas'), interactive: () => this.expects('interactive') }),
         );
     }
     return this.fluidLooks;

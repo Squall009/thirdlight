@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { COVER_POINT_FLOATS, COVER_POINT_STEPS, DEFAULT_QUALITY_LEVELS, dressingSpeciesRule, INTERACTOR_DEFAULTS, memoryBudgetBytes, MEMORY_BUDGET_BY_TIER, resolveVoxelWorld, SCATTER_COVER_DISTANCE_DEFAULT, type VoxelWorldComponent, VOXEL_COVER_BUDGET_BYTES_BY_TIER, VOXEL_COVER_POINT_BYTES, type CoverPointSet, type DressingSpecies, type ScatterRule } from '@thirdlight/project-model';
 import { FRAME_SLICE_DEFAULTS, frameArbiter, residentBytes } from '@thirdlight/shared';
 import { chunkGrid, type ChunkCoverWire, type ChunkDrawBatch } from '@thirdlight/voxel';
@@ -19,12 +19,12 @@ import type { CopyRowsSource } from './copy-rows';
 import { COPY_ROW_KEY, rowsPlacement, type CopyRowDraw } from './copy-rows-draw';
 import { COPY_ROW_FLOATS, selectCopy, type CopySelection } from './copy-rows-rule';
 import { COVER_DRAW_KEY } from './cover-gpu';
-import { writeCoverPointRow } from './cover-rows';
+import { referenceRow, unhurriedCover } from './cover-row-fixture';
 import { CoverView } from './cover-view';
 import { CullView } from './view-cull';
 import type { ModelInstance } from './visual';
 import { VOXEL_COVER_SOURCE, VoxelCover, type PointCoverPath } from './voxel-cover';
-import type { VoxelGridRenderer } from './voxel-surface';
+import type { VoxelGridRenderer } from './voxel-grid-store';
 import { VoxelWorldDraws } from './voxel-world-draws';
 
 const EDGE = 32;
@@ -96,6 +96,7 @@ function liveRows(src: CopyRowsSource): Float32Array[] {
   return out;
 }
 
+beforeEach(unhurriedCover);
 afterEach(() => frameArbiter.install(FRAME_SLICE_DEFAULTS));
 
 describe('voxel ground cover through the point-set cover path', () => {
@@ -115,17 +116,15 @@ describe('voxel ground cover through the point-set cover path', () => {
     expect(g.pointSets).toBe(3);
     expect(g.points).toBe(460);
     expect(g.pointsPending).toBe(0);
-    // The table took both species; their rows are the points, each the copy `writeCoverPointRow` makes of it.
+    // The table took both species; their rows are the points, each the copy the other path places.
     expect(g.rowRules).toBe(2);
     expect(s.table.taken.length).toBe(2);
     const rows = s.table.taken.map((src) => liveRows(src));
     expect(rows.map((r) => r.length).sort((x, y) => x - y)).toEqual([40, 420]);
     const grassRows = rows.find((r) => r.length === 420)!;
-    const want = new Float32Array(COPY_ROW_FLOATS);
     const has = (row: Float32Array): boolean => grassRows.some((r) => r.every((v, k) => v === row[k]));
     for (const [points, n] of [[a, 300], [b, 120]] as const) for (const i of [0, 1, n - 1]) {
-      writeCoverPointRow(points, i, GRASS, want, 0);
-      expect(has(want), `point ${i}`).toBe(true);
+      expect(has(referenceRow(points, i, GRASS)), `point ${i}`).toBe(true);
     }
     // In the grid's own metres: the world grid's cell 0 lies at the world's origin.
     for (const r of grassRows) expect(r[0]! >= 0 && r[0]! <= 32 && r[2]! >= 0 && r[2]! <= 16 && r[1] === 4.5).toBe(true);
@@ -254,14 +253,14 @@ describe('voxel ground cover through the point-set cover path', () => {
     // Room again: whole sets.
     cover.setBudget(Infinity);
     expect(take()!.count).toBe(800);
-    // A slice of no time hands over one set a frame; the rest wait for the next frames.
-    frameArbiter.install({ ...FRAME_SLICE_DEFAULTS, voxelCover: { ...FRAME_SLICE_DEFAULTS.voxelCover, ms: 0 } });
+    // A slice of next to no time hands over one set a frame; the rest wait for the next frames.
+    frameArbiter.install({ ...FRAME_SLICE_DEFAULTS, voxelCover: { ...FRAME_SLICE_DEFAULTS.voxelCover, ms: 1e-6 } });
     for (let i = 0; i < 5; i++) cover.ask(id, i % 2, 0, (p) => got.push(p));
     cover.frame();
     expect([got.length, cover.stats().pending]).toEqual([1, 4]);
     cover.frame();
     expect([got.length, cover.stats().pending]).toEqual([2, 3]);
-    frameArbiter.install({ ...FRAME_SLICE_DEFAULTS, voxelCover: { ...FRAME_SLICE_DEFAULTS.voxelCover, ms: 1000 } });
+    unhurriedCover();
     cover.frame();
     expect([got.length, cover.stats().pending]).toEqual([5, 0]);
     // A set asked of a column that holds none answers none.

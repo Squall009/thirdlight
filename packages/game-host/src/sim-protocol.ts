@@ -266,6 +266,10 @@ export interface FrameState {
   readonly fogVolumes?: readonly (readonly [string, import('@thirdlight/runtime').FogVolumeOverride])[];
   /** The interactor values scripts wrote when they changed (the whole list; [] when cleared). */
   readonly interactors?: readonly (readonly [string, import('@thirdlight/runtime').InteractorOverride])[];
+  /** How scripts made sprites look when that changed (the whole list; [] when cleared). */
+  readonly sprites?: readonly (readonly [string, import('@thirdlight/project-model').SpriteLookOverride])[];
+  /** What sprites show, for those that changed: the whole picture, its step alone when only that did, or null for a sprite that is gone. */
+  readonly pictures?: readonly (readonly [string, import('@thirdlight/runtime').SpritePicture | number | null])[];
   /** The parts scripts wrote on characters when they changed (the whole list; [] when cleared). */
   readonly parts?: readonly (readonly [string, Readonly<Record<string, import('@thirdlight/project-model').PartSlot>>])[];
   /** The objects' material swaps when they changed (the whole list). */

@@ -99,7 +99,9 @@ export type V3OwnedComponent =
   /** v4 scenes only: a box of fog's definition, its gas voxels written by the backend. */
   | 'fogBody'
   /** v4 scenes only: the parts a model wears, by slot. */
-  | 'parts';
+  | 'parts'
+  /** v4 scenes only: a flat figure from a sprite sheet. */
+  | 'sprite';
 
 /** Every `setComponent`-owned component (the base five plus the six v3 ones). */
 export type OwnedComponent =
@@ -363,6 +365,30 @@ export interface SetDressingInverse {
   kind: 'setDressing';
   dressingId: string;
   restore: import('@thirdlight/project-model').DressingDef | null;
+}
+
+/** `setSpriteSheet`/`deleteSpriteSheet` change data: one sprite sheet before and after (null = none). */
+export interface SetSpriteSheetChange {
+  type: 'setSpriteSheet';
+  sheetId: string;
+  previous: import('@thirdlight/project-model').SpriteSheet | null;
+  next: import('@thirdlight/project-model').SpriteSheet | null;
+}
+export interface SetSpriteSheetInverse {
+  kind: 'setSpriteSheet';
+  sheetId: string;
+  restore: import('@thirdlight/project-model').SpriteSheet | null;
+}
+/** `editSpriteSheet` change data: what the edit made different in one sheet (an undo carries the patch back). */
+export interface EditSpriteSheetChange {
+  type: 'editSpriteSheet';
+  sheetId: string;
+  patch: import('@thirdlight/project-model').SpriteSheetPatch;
+}
+export interface EditSpriteSheetInverse {
+  kind: 'editSpriteSheet';
+  sheetId: string;
+  patch: import('@thirdlight/project-model').SpriteSheetPatch;
 }
 
 /** `setMaterialProfile`/`deleteMaterialProfile` change data: one of the project's physical profiles before and after (null = none). */
@@ -838,6 +864,8 @@ export type ChangeData =
   | SetKitChange
   | SetVoxelKitChange
   | SetDressingChange
+  | SetSpriteSheetChange
+  | EditSpriteSheetChange
   | SetBiomeChange
   | SetMaterialProfileChange
   | SetUiChange
@@ -901,6 +929,8 @@ export type ForwardChange =
   | SetKitChange
   | SetVoxelKitChange
   | SetDressingChange
+  | SetSpriteSheetChange
+  | EditSpriteSheetChange
   | SetBiomeChange
   | SetMaterialProfileChange
   | SetUiChange
@@ -1119,6 +1149,8 @@ export type InverseSpec =
   | SetKitInverse
   | SetVoxelKitInverse
   | SetDressingInverse
+  | SetSpriteSheetInverse
+  | EditSpriteSheetInverse
   | SetBiomeInverse
   | SetMaterialProfileInverse
   | GraphEditInverse

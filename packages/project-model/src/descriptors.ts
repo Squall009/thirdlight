@@ -48,6 +48,8 @@ import { voxelStructure } from './voxel-structure-descriptor';
 import { waterBody } from './water-body-descriptor';
 import { fogBody } from './fog-body-descriptor';
 import { parts } from './parts-descriptor';
+import { sprite } from './sprite-descriptor';
+import { SPRITE_LOOK_FIELDS } from './sprite';
 import { COMPONENT_ICONS, type ComponentDescriptor, type DescriptorRegistry, type FieldDescriptor, HANDLE_KINDS, HANDLE_ROLES, type ObjectFieldDescriptor } from './descriptor-types';
 import { animator, audioSource, behavior, behaviorGroupC, box, cameraPath, cameraRegion, climbVolume, collectible, collider, controller, effectComponent, ENTITY, faceMovement, fogVolume, folder, gravityC, health, hitbox, instances, light, materialParams, materials, model, modelAnimation, mover, netObject, netTransform, patrol, playerSpawn, prefab, probeVolume, socketAttach, surface, switchC, transform, trigger, virtualCamera } from './descriptor-components';
 import { CONTENT, SCENE_ENVIRONMENT } from './descriptor-content';
@@ -61,6 +63,7 @@ const COMPONENTS: readonly ComponentDescriptor[] = [
   transform,
   model,
   box,
+  sprite,
   materials,
   materialParams,
   effectComponent,
@@ -143,6 +146,8 @@ const SCRIPT_WRITABLE: Readonly<Record<string, readonly string[]>> = {
   interactor: ['strength'],
   // Which part a slot wears (a chest, boots): the renderer loads it and keeps the old one until it is ready.
   parts: ['slots'],
+  // How the figure looks: its colours, its palette row, its cut-off and how light reaches round it (what it plays: ctx.sprite).
+  sprite: SPRITE_LOOK_FIELDS,
 };
 
 function markField(f: FieldDescriptor, read: boolean, write: boolean): FieldDescriptor {

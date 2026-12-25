@@ -27,7 +27,7 @@ function catalogOver(known: ReadonlySet<string>): { catalog: Catalog; calls: { o
       if (op === 'queryIndex') return { ok: true, total: 1, entries: [{ kind: 'model', id: 'first', path: null, name: 'First', labels: [] }] };
       return { ok: false };
     },
-    { assets: content, prefabs: new PrefabProjection(), resources: { has: () => false, put: () => undefined } },
+    { assets: content, prefabs: new PrefabProjection(), resources: { get: () => undefined, put: () => undefined } },
   );
   return { catalog, calls, content };
 }

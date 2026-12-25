@@ -5,6 +5,7 @@ import { BATCH_KEY, createAutoBatcher } from './batching';
 import { snapToLightGrid, staticShadowSize, STATIC_SHADOW_STEP } from './cached-shadow';
 import { RenderGraph } from './render-graph';
 import { CHANGING_ALPHA_KEY, DrawnCasters, isStaticCaster, MOVING_CASTER_KEY, STATIC_CASTER_KEY, StaticShadowRevision } from './shadow-casters';
+import { SPRITE_ROW_KEY } from './sprite-rows';
 import { STATIC_KEY } from './static-merge';
 
 const box = (mat: THREE.Material = new THREE.MeshBasicMaterial()): THREE.Mesh => new THREE.Mesh(new THREE.BoxGeometry(), mat);
@@ -236,6 +237,41 @@ describe('the cached static shadow map', () => {
     batcher.update(camera);
     expect(isStaticCaster(scene.children.find((o) => o.userData['tlBatch'] === true)!)).toBe(true);
     expect(revision.value).toBeGreaterThan(before);
+  });
+
+  it('draws sprites whose shadow stays apart from those that change, and one that is kept again redraws where it stands only', () => {
+    const scene = new THREE.Scene();
+    const revision = new StaticShadowRevision();
+    const batcher = createAutoBatcher(scene, { merging: 'off', staticChanged: (where) => (where === null ? revision.bump() : revision.touched(where)) });
+    const [quad, page] = [new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial()];
+    const sprite = (row: number, still: boolean): THREE.Mesh => {
+      const m = new THREE.Mesh(quad, page);
+      m.position.set(row, 0, 0);
+      m.userData[BATCH_KEY] = true;
+      m.userData[SPRITE_ROW_KEY] = row;
+      if (still) m.userData[STATIC_CASTER_KEY] = true;
+      scene.add(m);
+      batcher.listed(m);
+      return m;
+    };
+    const tree = sprite(0, true);
+    const walker = sprite(1, false);
+    const camera = new THREE.PerspectiveCamera();
+    batcher.update(camera);
+    const [kept, live] = [tree, walker].map((m) => batcher.drawOf(m)!) as [THREE.Object3D, THREE.Object3D];
+    expect([kept === live, isStaticCaster(kept), isStaticCaster(live)]).toEqual([false, true, false]);
+    // The tree is felled: it is drawn with what changes, and its old draw rests.
+    tree.userData[MOVING_CASTER_KEY] = true;
+    batcher.touch(tree);
+    batcher.update(camera);
+    expect([batcher.drawOf(tree), kept.visible]).toEqual([live, false]);
+    const before = revision.value;
+    delete tree.userData[MOVING_CASTER_KEY];
+    batcher.touch(tree);
+    batcher.update(camera);
+    expect([batcher.drawOf(tree), kept.visible, isStaticCaster(kept)]).toEqual([kept, true, true]);
+    expect(revision.value).toBe(before);
+    expect(revision.drain((s) => s.center.x < 0.5)).toBe(true);
   });
 });
 

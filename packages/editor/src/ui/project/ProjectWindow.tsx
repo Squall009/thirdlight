@@ -34,7 +34,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { INDEX_PAGE_DEFAULT, INDEX_PAGE_MAX } from '@thirdlight/project-model/limits';
 
 import type { FolderView, IndexEntryView, IndexQuery } from '../../session/catalog';
-import { ASSET_DRAG_TYPE, PREFAB_DRAG_TYPE } from '../../session/placement';
+import { ASSET_DRAG_TYPE, PREFAB_DRAG_TYPE, SPRITE_SHEET_DRAG_TYPE } from '../../session/placement';
 import { isSearching, PROJECT_KINDS, parseSearch, searchQuery, shownKind, typeOf, withType } from '../../session/project-search';
 import { folderKey, folderOfPath, folderTrail, goneIn, isAssetKind, isWithin, itemKey, keysLeft, parseProjectDrag, PROJECT_DRAG_TYPE, selectionOf, type ProjectItem, type ProjectSelection } from '../../session/project-items';
 import type { TileThumbnails } from '../../viewport/thumbnails';
@@ -81,12 +81,14 @@ type Sort = '' | 'name' | 'kind' | 'path';
 /**
  * What one dragged item also is besides a project item: a model or texture
  * drops into the Scene view, the Hierarchy and texture fields; a material
- * onto an object; a prefab into the Scene view as a linked copy.
+ * onto an object; a prefab into the Scene view as a linked copy, a sprite
+ * sheet as a sprite of it.
  */
 function setOneItemDrag(dt: DataTransfer, entry: IndexEntryView, piece: string | null): void {
   if (entry.kind === 'model' || entry.kind === 'texture') dt.setData(ASSET_DRAG_TYPE, JSON.stringify(piece === null ? { assetId: entry.id, kind: entry.kind } : { assetId: entry.id, kind: entry.kind, piece }));
   if (entry.kind === 'material') dt.setData(MATERIAL_DRAG_TYPE, entry.id);
   if (entry.kind === 'prefab') dt.setData(PREFAB_DRAG_TYPE, entry.id);
+  if (entry.kind === 'spritesheet') dt.setData(SPRITE_SHEET_DRAG_TYPE, entry.id);
 }
 const TILE_GAP = 8;
 const TILE_PADDING = 8;

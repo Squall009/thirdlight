@@ -1,8 +1,24 @@
-# Limits and defaults: project-model (part 3, from `sockets.ts`)
+# Limits and defaults: project-model (part 3, from `see-through.ts`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The limits and defaults `@thirdlight/project-model` defines, by source file. Values are the running build's.
+
+<a id="limits-project-model--see-through"></a>
+## `see-through.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-see-through-defaults"></a>`SEE_THROUGH_DEFAULTS` | `{"enabled":false,"radius":0.2,"softness":0.4,"maxFade":0.75,"depthMargin":0.25,"fadeTime":0.25,"padding":0.3}` | The settings a project starts with: off; a circle of radius a fifth of the view's height, soft over 40 % of it, thinning to a 75 % dither. |
+| <a id="limit-see-through-limits"></a>`SEE_THROUGH_LIMITS` | `{"radius":{"min":0,"max":1},"softness":{"min":0,"max":1},"maxFade":{"min":0,"max":0.95},"depthMargin":{"min":0,"max":100},"fadeTime":{"min":0,"max":10},"padding":{"min":0,"max":10}}` | The range of each number (max fade stays below 1: what is in front never vanishes). |
+
+<a id="limits-project-model--shape-2d-3d"></a>
+## `shape-2d-3d.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-default-collider-depth"></a>`DEFAULT_COLLIDER_DEPTH` | `1` | The depth (m) a 2D shape gets when its collider names none: a side-scroller's tile is about a metre deep. |
+| <a id="limit-max-collider-depth"></a>`MAX_COLLIDER_DEPTH` | `128` | The deepest a 2D shape is made (m): the collider extent either side of its plane. |
 
 <a id="limits-project-model--sockets"></a>
 ## `sockets.ts`
@@ -25,6 +41,28 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-spline-water-flow-default"></a>`SPLINE_WATER_FLOW_DEFAULT` | `1` | A river's flow along the spline (m/s) and how far its foam reaches in from each bank (m). |
 | <a id="limit-spline-water-foam-default"></a>`SPLINE_WATER_FOAM_DEFAULT` | `1.5` |  |
 | <a id="limit-spline-width-default"></a>`SPLINE_WIDTH_DEFAULT` | `4` | A point without a width of its own, and a spline without `width`, is this wide (m): a lane and its verges. |
+
+<a id="limits-project-model--springs"></a>
+## `springs.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-spring-wind-max"></a>`SPRING_WIND_MAX` | `3` | The most of the wind that may reach an object's springs (1: as it blows). |
+
+<a id="limits-project-model--sprite-sheet"></a>
+## `sprite-sheet.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-sprite-limits"></a>`SPRITE_LIMITS` | `{"pixelsPerMetre":{"min":0.01,"max":4096},"fullMax":16384,"stepMs":{"min":1,"max":600000}}` |  |
+
+<a id="limits-project-model--sprite"></a>
+## `sprite.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-sprite-component-limits"></a>`SPRITE_COMPONENT_LIMITS` | `{"speed":{"min":0,"max":10},"flashAmount":{"min":0,"max":1},"cutoff":{"min":0,"max":1},"lightWrap":{"min":0,"max":1},"paletteRow":{"min":0,"max":4095}}` |  |
+| <a id="limit-sprite-defaults"></a>`SPRITE_DEFAULTS` | `{"speed":1,"direction":"object","facing":"upright","tint":"#ffffff","flash":"#ffffff","flashAmount":0,"cutoff":0.5,"lightWrap":0.5,"paletteRow":0,"inFocus":false}` | The values a sprite has while its component leaves them out. |
 
 <a id="limits-project-model--streaming-limits"></a>
 ## `streaming-limits.ts`

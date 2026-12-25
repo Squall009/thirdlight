@@ -36,7 +36,7 @@ import { AFTER_PYRAMID_KEY } from './occlusion-passes';
 import { SEE_THROUGH_KEY } from './see-through';
 import { SURFACE_READ_KEY } from './surface-cache-read';
 import { VoxelWorldDraws } from './voxel-world-draws';
-import { dedupedSceneDrawables, DRAWN_ELSEWHERE_KEY, hiddenWarmDraw, meshWarmDraw, programKeyOf, programsStateOf, ProgramWarmer, sceneLightingWarmDraw, skinnedBatchWarm, WARM_GROUP_DRAWS, warmShownModels, type WarmKind } from './program-warmer';
+import { dedupedSceneDrawables, DRAWN_ELSEWHERE_KEY, hiddenWarmDraw, meshWarmDraw, programKeyOf, programsStateOf, ProgramWarmer, sceneLightingWarmDraw, kindBatchWarm, WARM_GROUP_DRAWS, warmShownModels, type WarmKind } from './program-warmer';
 import { RenderGraph } from './render-graph';
 import { StampedDrawCut } from './stamped-draw-cut';
 import { wgslOf, wgslRenderer } from './test-wgsl';
@@ -45,7 +45,8 @@ import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import { VoxelFarView } from './voxel-far-mesh';
 import { VoxelKitMeshes, type VoxelKitRecordLike } from './voxel-kit-pieces';
 import { voxelTestRelief } from './voxel-relief';
-import { createVoxelSurface, VOXEL_CREASE_ATTRIBUTE, type VoxelGridRenderer, type VoxelMaterialLook } from './voxel-surface';
+import type { VoxelGridRenderer } from './voxel-grid-store';
+import { createVoxelSurface, VOXEL_CREASE_ATTRIBUTE, type VoxelMaterialLook } from './voxel-surface';
 import { kitPieceWarm, pieceProgramKey } from './voxel-warm';
 
 const grid = chunkGrid(32);
@@ -187,6 +188,45 @@ describe('a scene\'s programs warmed at its load', () => {
     graph.nodeFor('again')!.add(again);
     expect(await p.frame()).toBe(false);
     expect(p.groups().length).toBe(3);
+  });
+
+  it('stops no frame for a world opened while frames present: its shadow stand-ins stay hidden, their programs built one draw a frame', async () => {
+    const settled: Precompile = { done: Promise.resolve(), lastProgressAt: () => performance.now(), aside: (draw) => draw(), release: () => undefined };
+    /** A page whose first picture was drawn (`live`) or not when the world is opened. */
+    const open = async (live: boolean) => {
+      const gate = new PrecompileGate(() => false, () => true);
+      const warmer = new ProgramWarmer({ idle: () => gate.idle(), goesOn: () => gate.goesOn(), want: () => gate.want(), wantGroups: (g) => gate.wantGroups(g), wantBackground: (g, done, first) => gate.wantBackground(g, done, first), wantShadows: (g, presents, done) => gate.wantShadows(g, presents, done) });
+      const passes: (readonly THREE.Object3D[])[] = [];
+      let held = 0;
+      const frame = async (): Promise<void> => {
+        warmer.frame();
+        if (gate.holds(() => false, () => settled, (objects) => (passes.push(objects), settled))) held += 1;
+        await Promise.resolve();
+        await Promise.resolve();
+      };
+      await frame();
+      if (live) gate.presented();
+      held = 0;
+      const v = chunkView(null, true);
+      v.warm((d) => warmer.add(d));
+      const seen: boolean[] = [];
+      for (let i = 0; i < 60 && (i < 2 || warmer.stats().waiting > 0 || !gate.idle()); i += 1) {
+        await frame();
+        for (const g of passes) for (const o of g) seen.push(o.visible);
+      }
+      expect(warmer.stats().waiting).toBe(0);
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.every((x) => !x)).toBe(true);
+      v.dispose();
+      return { held, passes: passes.map((g) => g.length) };
+    };
+    const live = await open(true);
+    expect(live.held).toBe(0);
+    expect(live.passes.every((n) => n === 1)).toBe(true);
+    // Before the first picture everything is built that it needs.
+    const first = await open(false);
+    expect(first.held).toBeGreaterThan(0);
+    expect(first.passes.flat().reduce((a, b) => a + b, 0)).toBe(live.passes.length);
   });
 
   it('hands each kind and pass to the warmer: kit pieces, models, stamped models, voxel surfaces in the view, the shadow maps and as depth-only casters, far draws', async () => {
@@ -618,7 +658,7 @@ describe('a scene\'s programs warmed at its load', () => {
       wantBackground: (g, done) => g.forEach((objs, i) => asked.push({ objs: [...objs], done: () => (done as unknown as (i: number) => void)?.(i) })),
     });
     const scene = new THREE.Scene();
-    const warm = skinnedBatchWarm(new Set());
+    const warm = kindBatchWarm('skinned-batch', new Set());
     const batch = (material: THREE.Material): THREE.Mesh => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(), material);
       scene.add(m);
@@ -639,6 +679,42 @@ describe('a scene\'s programs warmed at its load', () => {
     warmer.frame();
     expect([second.visible, cutout.visible]).toEqual([true, false]);
     expect(asked).toHaveLength(2);
+  });
+
+  it('hands a batch of sprites over with its shadow\'s program, and says when it is drawn from then on', () => {
+    const waits: (() => void)[] = [];
+    const shadows: THREE.Object3D[][] = [];
+    const shown: THREE.Object3D[] = [];
+    const warmer = new ProgramWarmer({
+      idle: () => false,
+      want: () => undefined,
+      wantGroups: () => undefined,
+      wantBackground: (_g, done) => void waits.push(() => done?.(true)),
+      wantShadows: (g, _presents, done) => {
+        shadows.push(...g.map((objs) => [...objs]));
+        waits.push(() => done?.(true));
+      },
+      shown: (objects) => void shown.push(...objects),
+    });
+    const scene = new THREE.Scene();
+    const warm = kindBatchWarm('sprites', new Set());
+    const batch = (castShadow: boolean): THREE.Mesh => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshStandardMaterial());
+      m.castShadow = castShadow;
+      scene.add(m);
+      warmer.add(warm(m));
+      return m;
+    };
+    const casts = batch(true);
+    warmer.frame();
+    expect([casts.visible, shadows, shown]).toEqual([false, [[casts]], []]);
+    for (const done of waits.splice(0)) done();
+    warmer.frame();
+    expect([casts.visible, shown]).toEqual([true, [casts]]);
+    // The next one waits for nothing: it is in the maps from the frame it comes in.
+    const next = batch(true);
+    warmer.frame();
+    expect([next.visible, shadows.length, shown.length]).toEqual([true, 1, 1]);
   });
 
   it('re-warms hidden or parent-hidden foreground model and skinned-batch reps on rebuild while skipping detached ones', () => {

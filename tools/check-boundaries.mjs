@@ -203,10 +203,9 @@ export const NODE_SIDE_ALLOWED = {
         'tsl',
         // environment-nodes.ts: the physical sky and the post
         // stack on WebGPURenderer — three's TSL sky mesh and node passes
-        // (GTAO, depth of field, bloom, SMAA, FXAA) inside a RenderPipeline.
+        // (GTAO, bloom, SMAA, FXAA) inside a RenderPipeline.
         'examples/jsm/objects/SkyMesh.js',
         'examples/jsm/tsl/display/GTAONode.js',
-        'examples/jsm/tsl/display/DepthOfFieldNode.js',
         'examples/jsm/tsl/display/BloomNode.js',
         'examples/jsm/tsl/display/SMAANode.js',
         'examples/jsm/tsl/display/FXAANode.js',
@@ -317,6 +316,7 @@ export const NODE_SIDE_ALLOWED = {
         'voxel-set-files', // whether a voxel set's texture is a single-image KTX2 with its chain (refused, flat, named)
         'model-stamp', // which stamped objects' cells do not collide, for the Problems line when they have no collider
         'biome', // which material ids a biome names that the project has no ground material for (its Problems line)
+        'sprite-sheet-check', // what a sprite sheet's images lack or changed to (its Problems lines)
       ],
     },
   },
@@ -462,6 +462,8 @@ export const NODE_SIDE_ALLOWED = {
         'material-schema', // the inspector is built from the table the model validates against
         'graph', // the graph editor's projection is the backend's own op code
         'animator-graph', // the Animator tab shows the graph the backend applies its edits to
+        'sprite-sheet-edit', // an edited sprite sheet is worked out by the patch code the backend applies, and its images are the ones a build lists
+        'sprite-sheet-check', // the sheet editor marks on the page what Problems says of the sheet
         'voxel-cover', // the voxel workers serve the ground cover job Play and an export serve (the Scene view grows what a game grows)
         'effects', // a new effect is built from the defaults the backend accepts
         'effect-graph-kinds', // effect graph ports resolve as the backend resolves them

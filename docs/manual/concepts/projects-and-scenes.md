@@ -63,10 +63,10 @@ may refer to an object in another.
   header to make it the active scene: new objects go there. **+ Scene**
   makes a new one. Which scenes are open is remembered by your browser, not
   by the project.
-- **Through the API.** [`createScene`](../reference/ops-detail-a-s.md#op-createScene),
-  [`setStartScenes`](../reference/ops-detail-s-w.md#op-setStartScenes), and
+- **Through the API.** [`createScene`](../reference/ops-detail-a-r.md#op-createScene),
+  [`setStartScenes`](../reference/ops-detail-r-w.md#op-setStartScenes), and
   `sceneId` on every command that creates an object (there is no default
   scene).
 
 Related: [objects and components](objects-and-components.md),
-[game flow](game-flow.md), [the scene list and start scenes in the reference](../reference/content-blocks-dialogue-settings.md#content-scenes).
+[game flow](game-flow.md), [the scene list and start scenes in the reference](../reference/content-blocks-shell.md#content-scenes).

@@ -171,6 +171,7 @@ describe('start-scene assets', () => {
     rowFor('lm-start', 'texture', b('t7')),
     rowFor('lm-later', 'texture', b('t8')),
     rowFor('tex-unused', 'texture', b('t9')),
+    rowFor('tex-sheet', 'texture', b('t10')),
     rowFor('song', 'audio', b('m')),
   ]);
   it('follows what the start scenes use, and nothing else', async () => {
@@ -182,6 +183,7 @@ describe('start-scene assets', () => {
         { id: 'e2', components: { box: {}, materials: { '*': 'mat-graph' } } },
         { id: 'e3', components: { effect: { effectId: 'fx-1' } } },
         { id: 'e4', components: { audioSource: { asset: 'song' }, decal: { texture: 'tex-direct' } } },
+        { id: 'e5', components: { sprite: { sheet: 'sheet-1' } } },
       ],
       materials: [
         { materialId: 'mat-1', textures: { map: 'tex-mat' } },
@@ -191,10 +193,11 @@ describe('start-scene assets', () => {
       ],
       materialFunctions: [{ graphId: 'fn-1', graph: { nodes: [{ type: 'sampleTexture', data: { texture: 'tex-fn' } }] } }],
       effects: [{ effectId: 'fx-1', systems: [{ graph: { nodes: [{ data: { texture: 'tex-fx' } }] } }] }],
+      spriteSheets: [{ sheetId: 'sheet-1', pages: [{ color: 'tex-sheet' }] }, { sheetId: 'sheet-unused', pages: [{ color: 'tex-unused' }] }],
       environment: { sky: { texture: 'tex-sky' } },
       lighting: { main: { atlases: ['lm-start'] }, later: { atlases: ['lm-later'] } },
     });
-    expect(picked.map((r) => r.assetId).sort()).toEqual(['lm-start', 'model-a', 'tex-direct', 'tex-fn', 'tex-fx', 'tex-mat', 'tex-model-mat', 'tex-sky']);
+    expect(picked.map((r) => r.assetId).sort()).toEqual(['lm-start', 'model-a', 'tex-direct', 'tex-fn', 'tex-fx', 'tex-mat', 'tex-model-mat', 'tex-sheet', 'tex-sky']);
   });
 });
 

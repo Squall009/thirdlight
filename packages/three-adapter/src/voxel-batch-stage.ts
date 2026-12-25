@@ -17,12 +17,13 @@
  * swap is late by a few frames instead of one frame being long.
  */
 import { FRAME_RATE_CAPS } from '@thirdlight/project-model';
-import { FRAME_WORK_RESERVE_MS, frameArbiter, frameSliceMs, type FrameSliceId } from '@thirdlight/shared';
+import { frameArbiter, frameSliceMs, type FrameSliceId } from '@thirdlight/shared';
 import type { ChunkDrawBatch } from '@thirdlight/voxel';
 import type { VoxelBatchApplied, VoxelChunkView, VoxelPreparedDraw } from './voxel-chunk-view';
 
-/** The longest frame interval the budget is taken from: the slowest frame-rate cap's (a hidden page's frames come seconds apart). */
+/** The longest frame interval a slice is taken from: the slowest frame-rate cap's (a hidden page's frames come seconds apart). */
 const SLOWEST_FRAME_MS = 1000 / Math.min(...FRAME_RATE_CAPS);
+const sliceInterval = (intervalMs: number | null): number => (intervalMs === null || !(intervalMs > 0) ? SLOWEST_FRAME_MS : Math.min(intervalMs, SLOWEST_FRAME_MS));
 
 /**
  * Milliseconds a frame may spend making staged draws at a frame interval (unknown: the slowest cap's): the frame
@@ -30,15 +31,12 @@ const SLOWEST_FRAME_MS = 1000 / Math.min(...FRAME_RATE_CAPS);
  * feedback keep the rest (a whole swap at the town took 80–131 ms in one task).
  */
 export function voxelBatchFrameMs(intervalMs: number | null): number {
-  return pageSliceMs('voxelBatch', intervalMs);
+  return frameSliceMs('voxelBatch', sliceInterval(intervalMs));
 }
 
-/** Milliseconds a page slice gives at a frame interval (unknown, or slower than the slowest cap: the slowest cap's), capped by remaining frame headroom when tracked. */
-export function pageSliceMs(id: FrameSliceId, intervalMs: number | null): number {
-  const interval = intervalMs === null || !(intervalMs > 0) ? SLOWEST_FRAME_MS : Math.min(intervalMs, SLOWEST_FRAME_MS);
-  const base = frameSliceMs(id, interval);
-  const rem = frameArbiter.remainingMs(typeof performance !== 'undefined' ? performance.now() : 0, FRAME_WORK_RESERVE_MS);
-  return rem === null ? base : Math.min(base, rem);
+/** Milliseconds a page slice has in this frame at a frame interval (unknown, or slower than the slowest cap: the slowest cap's). */
+export function pageGrantMs(id: FrameSliceId, intervalMs: number | null): number {
+  return frameArbiter.grant(id, sliceInterval(intervalMs));
 }
 
 export class VoxelBatchStage {

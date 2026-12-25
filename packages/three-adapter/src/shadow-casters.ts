@@ -154,6 +154,34 @@ export function casterMeetsRegion(o: THREE.Object3D, meets: CasterRegionTest, sc
 }
 
 /**
+ * The world sphere everything `o` casts lies in, written to `out` (null: not known, it may be anywhere): what it
+ * reports of its copies, else its own bounds where three culls it by them.
+ */
+export function castsWithin(o: THREE.Object3D, out: THREE.Sphere): THREE.Sphere | null {
+  const reported = selfReporting.get(o);
+  if (reported !== undefined) return reported(out);
+  const m = o as THREE.Mesh & { boundingSphere?: THREE.Sphere | null };
+  if (m.isMesh !== true || !m.frustumCulled) return null;
+  let local = m.boundingSphere;
+  if (local === undefined) {
+    // The bounds of an instanced geometry are its one copy's, wherever its instances stand.
+    if ((m.geometry as THREE.InstancedBufferGeometry).isInstancedBufferGeometry === true) return null;
+    if (m.geometry.boundingSphere === null) m.geometry.computeBoundingSphere();
+    local = m.geometry.boundingSphere;
+  }
+  if (local === null) return null;
+  out.copy(local).applyMatrix4(m.matrixWorld);
+  return Number.isFinite(out.radius + out.center.x + out.center.y + out.center.z) ? out : null;
+}
+
+/** Whether something `o` casts can lie within `region`, by the tightest bounds known of it (none known: it can). */
+export function castsNear(o: THREE.Object3D, region: THREE.Sphere): boolean {
+  const s = castsWithin(o, scratchSphere);
+  if (s !== null && !s.intersectsSphere(region)) return false;
+  return casterMeetsRegion(o, (part) => part.intersectsSphere(region), scratchSphere) !== false;
+}
+
+/**
  * The casters a static map was drawn with and what each wore (its material
  * and their versions). A change made in place, which reports nothing (a
  * texture arriving, a graph compiled again, a material swapped, wind or a
@@ -310,6 +338,19 @@ export class StaticShadowRevision {
     this.keepLocal(x, y, z, radius);
     if (this.arrivals.length >= CHANGES_KEPT * 4) this.arrivals.length = 0;
     this.arrivals.push(x, y, z, radius);
+  }
+
+  /**
+   * What casts below `root` became static casters where it stands (a static object's model attached; its world matrices
+   * are current): arrivals, a mesh each. One whose bounds are not known counts as a change anywhere.
+   */
+  arrivedUnder(root: THREE.Object3D): void {
+    root.traverse((o) => {
+      if (!o.castShadow || (o as THREE.Mesh).isMesh !== true || !isStaticCaster(o)) return;
+      const s = castsWithin(o, scratchSphere);
+      if (s === null) this.bump();
+      else this.arrived(s.center.x, s.center.y, s.center.z, s.radius);
+    });
   }
 
   /**

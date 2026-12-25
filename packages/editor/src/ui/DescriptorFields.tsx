@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import type { ComponentDescriptor, FieldDescriptor, MapFieldDescriptor, ObjectFieldDescriptor } from '@thirdlight/project-model';
 import { lightLayerLabel } from '@thirdlight/project-model/limits';
 import { RefPicker } from './catalog/RefPicker';
+import { SpriteShownField } from './sprite/SpriteFields';
 import { OpenItemButton } from './catalog/item-opener';
 import { FieldMarksContext } from './field-marks';
 import {
@@ -395,6 +396,21 @@ export function FieldRow(p: RowProps): JSX.Element | null {
             </Row>
           );
         }
+      }
+      // What a sprite shows is picked from its sheet; it plays an animation or shows a frame, so one takes the other's place.
+      if (f.type === 'string' && (f.format === 'spriteAnimation' || f.format === 'spriteFrame')) {
+        const sheetId = p.level?.value['sheet'];
+        return (
+          <Row f={f} label={p.label} isDefault={isDefault}>
+            <SpriteShownField
+              of={f.format === 'spriteFrame' ? 'frame' : 'animation'}
+              sheetId={typeof sheetId === 'string' ? sheetId : null}
+              value={typeof shown === 'string' ? shown : ''}
+              label={aria}
+              onPick={(name) => (name === null ? clear() : p.onEdit(p.path.slice(0, -1), (was: Record<string, unknown>) => ({ ...was, animation: undefined, frame: undefined, [f.key]: name })))}
+            />
+          </Row>
+        );
       }
       return (
         <Row f={f} label={p.label} isDefault={isDefault}>

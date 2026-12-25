@@ -22,11 +22,12 @@ import type { ModelBounds, RuntimeSceneRow, RuntimeScene, RuntimeSnapshot } from
 import { runtimeDialogueDataProblem, validateSaveSchema, type RuntimeDialogueData, type SaveSchema } from '@thirdlight/project-model';
 import { canonicalTimelines, validateTimelines, type TimelineAsset } from '@thirdlight/project-model';
 import { canonicalEventCues, validateEventCues, type EventCue } from '@thirdlight/project-model';
+import { spriteTimingsProblem, type SpriteTiming } from '@thirdlight/project-model';
 import { materialCatalogProblem, type RuntimeMaterialCatalog } from './material-params';
 import { effectParametersProblem, type RuntimeEffectParameters } from './presentation-requests';
 export { deepFreeze } from '@thirdlight/shared';
 
-const WRAPPER_FIELDS = new Set(['snapshotId', 'projectId', 'revision', 'scene', 'tags', 'scenes', 'animators', 'prefabs', 'modelBounds', 'rigs', 'modelColliders', 'materialCatalog', 'effectParameters', 'materialIds', 'partRigs', 'uiDocuments', 'modes', 'saveSchema', 'audioDurations', 'timelines', 'eventCues', 'sceneList', 'environmentPresets', 'dialogue']);
+const WRAPPER_FIELDS = new Set(['snapshotId', 'projectId', 'revision', 'scene', 'tags', 'scenes', 'animators', 'sprites', 'prefabs', 'modelBounds', 'rigs', 'modelColliders', 'materialCatalog', 'effectParameters', 'materialIds', 'partRigs', 'uiDocuments', 'modes', 'saveSchema', 'audioDurations', 'timelines', 'eventCues', 'sceneList', 'environmentPresets', 'dialogue']);
 const SCENE_ID_RE = ID_RE;
 
 /**
@@ -48,6 +49,7 @@ export function validateRuntimeSnapshot(
       tags: readonly TagDefinition[];
       scenes: readonly RuntimeSceneRow[] | null;
       animators: readonly AnimatorController[];
+      sprites: readonly SpriteTiming[];
       prefabs: readonly PrefabDefinition[];
       modelBounds: Readonly<Record<string, ModelBounds>>;
       audioDurations: Readonly<Record<string, number>>;
@@ -169,18 +171,7 @@ export function validateRuntimeSnapshot(
   const shotScene = sceneVersion === 4 && Array.isArray(rawEntities) ? { ...(snap.scene as object), entities: sceneCamerasAsShots(rawEntities) } : snap.scene;
   // v4: the start scenes merged into one runtime scene (no per-scene limits).
   const sceneResult = sceneVersion === 4 ? validateMergedSceneV4(shotScene) : validateSceneV3(snap.scene);
-  if (!sceneResult.ok) {
-    const errors: readonly ModelErrorV3[] = sceneResult.errors;
-    return {
-      error: {
-        code: 'snapshot_invalid',
-        reason: 'scene_validation',
-        message: clipSceneMessage(errors),
-        errors: errors.slice(0, 10),
-        errorTotal: errors.length,
-      },
-    };
-  }
+  if (!sceneResult.ok) return sceneProblem(sceneResult.errors);
   // The game never sees folders or inactive entities (resolved
   // once here, at scene load).
   const resolved = resolveSceneHierarchy(sceneResult.normalized);
@@ -209,9 +200,7 @@ export function validateRuntimeSnapshot(
   if (snap.tags !== undefined) {
     const tagErrors: ModelErrorV2[] = [];
     validateTagRegistry(snap.tags, '/tags', tagErrors);
-    if (tagErrors.length > 0) {
-      return { error: { code: 'snapshot_invalid', reason: 'scene_validation', message: clipSceneMessage(tagErrors), errors: tagErrors.slice(0, 10), errorTotal: tagErrors.length } };
-    }
+    if (tagErrors.length > 0) return sceneProblem(tagErrors);
     tags = snap.tags as TagDefinition[];
   }
   // The optional v4 animator controllers.
@@ -220,10 +209,15 @@ export function validateRuntimeSnapshot(
     if (sceneVersion !== 4) return { error: { code: 'snapshot_invalid', reason: 'shape', path: '/animators', message: 'snapshot field "animators" is v4-only' } };
     const animatorErrors: ModelErrorV2[] = [];
     validateAnimators(snap.animators, '/animators', animatorErrors);
-    if (animatorErrors.length > 0) {
-      return { error: { code: 'snapshot_invalid', reason: 'scene_validation', message: clipSceneMessage(animatorErrors), errors: animatorErrors.slice(0, 10), errorTotal: animatorErrors.length } };
-    }
+    if (animatorErrors.length > 0) return sceneProblem(animatorErrors);
     animators = snap.animators as AnimatorController[];
+  }
+  // The optional v4 sprite sheets, as their animations' picture times.
+  let sprites: readonly SpriteTiming[] = [];
+  if (snap.sprites !== undefined) {
+    const message = sceneVersion !== 4 ? 'snapshot field "sprites" is v4-only' : spriteTimingsProblem(snap.sprites);
+    if (message !== null) return { error: { code: 'snapshot_invalid', reason: 'shape', path: '/sprites', message } };
+    sprites = snap.sprites as readonly SpriteTiming[];
   }
   // The optional v4 prefab definitions (`ctx.spawn`).
   let prefabs: readonly PrefabDefinition[] = [];
@@ -231,9 +225,7 @@ export function validateRuntimeSnapshot(
     if (sceneVersion !== 4) return { error: { code: 'snapshot_invalid', reason: 'shape', path: '/prefabs', message: 'snapshot field "prefabs" is v4-only' } };
     const prefabErrors: ModelErrorV2[] = [];
     validatePrefabDefinitions(snap.prefabs, '/prefabs', prefabErrors, 4);
-    if (prefabErrors.length > 0) {
-      return { error: { code: 'snapshot_invalid', reason: 'scene_validation', message: clipSceneMessage(prefabErrors), errors: prefabErrors.slice(0, 10), errorTotal: prefabErrors.length } };
-    }
+    if (prefabErrors.length > 0) return sceneProblem(prefabErrors);
     prefabs = snap.prefabs as PrefabDefinition[];
   }
   // The optional v4 model bounds (assetId -> the model's recorded bounds).
@@ -430,7 +422,12 @@ export function validateRuntimeSnapshot(
     if (starts === 0) return bad('at least one scene must be a start scene');
     scenes = snap.scenes as RuntimeSceneRow[];
   }
-  return { scene, sceneVersion, snapshotId, projectId, revision, tags, scenes, animators, prefabs, modelBounds, audioDurations, ...(rigs !== undefined ? { rigs } : {}), ...(modelColliders !== undefined ? { modelColliders } : {}), ...(materialCatalog !== undefined ? { materialCatalog } : {}), ...(effectParameters !== undefined ? { effectParameters: effectParameters as RuntimeEffectParameters } : {}), ...(materialIds !== undefined ? { materialIds } : {}), ...(partRigs !== undefined ? { partRigs: Object.freeze({ ...(partRigs as Record<string, string>) }) } : {}), uiDocuments, ...(saveSchema !== undefined ? { saveSchema } : {}), ...(timelines !== undefined ? { timelines } : {}), ...(eventCues !== undefined ? { eventCues } : {}), ...(sceneList !== undefined ? { sceneList } : {}), ...(modes !== undefined ? { modes } : {}), ...(environmentPresets !== undefined ? { environmentPresets } : {}), ...(dialogue !== undefined ? { dialogue } : {}) };
+  return { scene, sceneVersion, snapshotId, projectId, revision, tags, scenes, animators, sprites, prefabs, modelBounds, audioDurations, ...(rigs !== undefined ? { rigs } : {}), ...(modelColliders !== undefined ? { modelColliders } : {}), ...(materialCatalog !== undefined ? { materialCatalog } : {}), ...(effectParameters !== undefined ? { effectParameters: effectParameters as RuntimeEffectParameters } : {}), ...(materialIds !== undefined ? { materialIds } : {}), ...(partRigs !== undefined ? { partRigs: Object.freeze({ ...(partRigs as Record<string, string>) }) } : {}), uiDocuments, ...(saveSchema !== undefined ? { saveSchema } : {}), ...(timelines !== undefined ? { timelines } : {}), ...(eventCues !== undefined ? { eventCues } : {}), ...(sceneList !== undefined ? { sceneList } : {}), ...(modes !== undefined ? { modes } : {}), ...(environmentPresets !== undefined ? { environmentPresets } : {}), ...(dialogue !== undefined ? { dialogue } : {}) };
+}
+
+/** The refusal of a snapshot whose content the model's own checks refuse. */
+function sceneProblem(errors: readonly (ModelErrorV2 | ModelErrorV3)[]): { error: RuntimeError } {
+  return { error: { code: 'snapshot_invalid', reason: 'scene_validation', message: clipSceneMessage(errors), errors: errors.slice(0, 10), errorTotal: errors.length } };
 }
 
 function clipSceneMessage(errors: readonly (ModelErrorV2 | ModelErrorV3)[]): string {

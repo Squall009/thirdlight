@@ -15,6 +15,9 @@
  * @thirdlight/runtime, three.
  */
 export { createSceneAdapter, type SceneAdapter, type SceneAdapterDiagnostics, type SceneAdapterOptions, type ScreenshotResult, type FrameDrawnInfo } from './adapter';
+// A sprite drawn on its own (the editor's previews), and what a view draws sprites from.
+export { SpriteStand, spriteSheetBox } from './sprite-stand';
+export type { SpritesOption } from './sprite-sheets';
 export type { SceneRuntime } from './adapter-types';
 export { ERROR_CODES, RENDER_NOT_READY, type AdapterError, type AdapterErrorCode } from './errors';
 // The one renderer factory (Play/export, the Scene view, previews).
@@ -212,7 +215,8 @@ export {
   type RigPalette,
   type RigSkeleton,
 } from './model-parts';
-export { CHARACTER_PART_KEY, CHARACTER_SPHERE_MARGIN, type CharacterPartsCounters } from './character-parts';
+export { CHARACTER_PART_KEY, type CharacterPartsCounters } from './character-parts';
+export { CHARACTER_SPHERE_MARGIN } from './skinned-spheres';
 export { groupBindOf, noteGroupBind, paletteMatricesLimit, SKIN_POOL_KEY, SkinPalettes, type SkinPaletteCounts } from './skin-palettes';
 export { paletteMatrix, SKIN_DRAW_KEY, skinnedFromPool, type SkinDraw, type SkinPaletteNodes } from './skin-draw';
 export { PartWritesSync, partsOnlyChange, type PartWritesLike, type PartWritesTarget } from './part-writes';
@@ -330,7 +334,7 @@ export {
   type RenderOptions,
   type SkyLike,
 } from './environment';
-export { alignedSkyRotation, applySkyRotation, azimuthDeg, cubePixelDirection, equirectPixelDirection, findSkySun, skyRotationRadians, skyTurnDegrees, wrapDegrees, type SkyPixels, type SkySun } from './sky-rotation';
+export { alignedSkyRotation, azimuthDeg, cubePixelDirection, equirectPixelDirection, findSkySun, skyRotationRadians, skyTurnDegrees, wrapDegrees, type SkyPixels, type SkySun } from './sky-rotation';
 // Ambient occlusion on the indirect light, render scale with FSR 1 upscaling, dynamic resolution.
 export { AO_RESOLUTION_SCALE } from './post-ao';
 export { FSR_SHARPNESS, UPSCALE_URL_PARAM, upscaleFilterFromUrl, type UpscaleFilter } from './post-upscale';
@@ -353,7 +357,8 @@ export {
 // Decoded textures held in a resource manager by who draws with them (the editor's Scene view holds its cookies, sky and lightmaps so).
 export { textureHolds, type TextureHolds } from './texture-holds';
 // Probe grids: the tile files of the earlier bakes and their loaded tiles (Play, export, the Scene view); the saved lighting's files.
-export { atlasFromSamples, decodeProbeArtifact, encodePng16, packProbeTexels } from './probe-artifact';
+export { atlasFromSamples, decodeProbeArtifact, packProbeTexels } from './probe-artifact';
+export { encodePng16 } from './png16';
 export { decodeSavedSurface, encodeSavedSurface, savedSurfaceFiles, savedSurfaceFromFiles, SURFACE_BAKE_VERSION, type SavedProbeTile, type SavedSurfaceLight, type SavedTileRecord } from './surface-bake-file';
 export { SURFACE_TEXEL_METRES } from './surface-cache-atlas';
 export { BAKE_TIMEOUT_MS, type SurfaceBakeOptions, type SurfaceBakeOutcome } from './adapter-surface-bake';
@@ -417,6 +422,7 @@ export { hiddenFractions, ORACLE_KINDS, type OracleKind, type OracleShare } from
 export { OCCLUSION_SWITCH_KEY, OCCLUSION_URL_PARAM, occlusionFromUrl, occlusionPyramidFromUrl, type OcclusionDiagnostics, type OcclusionSwitch } from './occlusion';
 export { LATE_COPIES_URL_PARAM, lateCopiesFromUrl, ROW_MERGE_URL_PARAM, rowMergeFromUrl, selectCopyMergedPath, type CopyMergedPath, type LateCopies } from './occlusion-instances-rule';
 export { assertArgInstanceCount, assertArgsWithinCap, COPY_DRAW_STRIDE, CopyDrawTable, NO_COPY_ROW, STATIC_ARGS_STRIDE, type CopyDrawEntry, type CopyDrawWrite, type StaticIndirectArgs } from './copy-draw-table';
+export { SPRINGS_URL_PARAM, SpringBones, parseSprings, type SpringAir, type SpringAmounts, type SpringSet } from './spring-bones';
 export { POSE_SKIP_URL_PARAM, poseSkipFromUrl, PoseSeen, seenBy, SeenBy, type PoseCounts, type PoseViews } from './pose-seen';
 // A page that draws its scene itself (the voxel world page) culls through the same culler.
 export { createOcclusionFrame, type OcclusionFrame, type OcclusionFrameOptions } from './occlusion-frame';
@@ -428,7 +434,8 @@ export { applyModelOccluders, isOccluderStandin, OCCLUDER_EARLY_RENDER_ORDER, OC
 export { markHostDrawing, markOccludee, OCCLUDEE_KIND_KEY, occludeeFactsOf, occludeeKindOf, OccludeeRegistry, occludeeWorldBounds, type Occludee } from './occludees';
 // Voxel surfaces: the shader that blends materials from the shader data, and the grids' GPU home.
 export { CRACK_TEXELS, crackTexelsFromPixels, engineCrackTexels, browserCrackDecoder, type CrackImageDecoder } from './voxel-crack-texture';
-export { createVoxelSurface, VOXEL_CREASE_ATTRIBUTE, VOXEL_CRACK_ATTRIBUTE, VOXEL_GRID_MAX_EDGE, VOXEL_OWNER_ATTRIBUTE, VOXEL_PATTERNS, VOXEL_SURFACE_KEY, VoxelShaderGrids, type VoxelGridRenderer, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceLayout, type VoxelReliefSettings, type VoxelSurfaceObject, type VoxelSurfaceOptions, type VoxelSurfaceTextureArrays } from './voxel-surface';
+export { STORE_COPY_BYTES, VOXEL_GRID_MAX_EDGE, VoxelShaderGrids, type VoxelGridRenderer } from './voxel-grid-store';
+export { createVoxelSurface, VOXEL_CREASE_ATTRIBUTE, VOXEL_CRACK_ATTRIBUTE, VOXEL_OWNER_ATTRIBUTE, VOXEL_PATTERNS, VOXEL_SURFACE_KEY, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceLayout, type VoxelReliefSettings, type VoxelSurfaceObject, type VoxelSurfaceOptions, type VoxelSurfaceTextureArrays } from './voxel-surface';
 export { SURFACE_READ_URL_PARAM } from './adapter-surface-light';
 export { VOLUME_SETTINGS_URL_PARAM } from './voxel-light-volume-settings';
 export { FLUID_LOOK_URL_PARAM } from './fluid-shader';

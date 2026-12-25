@@ -128,7 +128,7 @@ describe('the occupancy walk on derived worlds', () => {
 
   it('walks the packed blocks (the GPU mirror) exactly as the derive sections they were packed from', () => {
     const src = town.source();
-    const table = new WalkTable(64, 4);
+    const table = new WalkTable(64);
     for (let bx = town.min[0]; bx <= town.max[0]; bx++) for (let by = town.min[1]; by <= town.max[1]; by++) for (let bz = town.min[2]; bz <= town.max[2]; bz++) {
       const p = packWalkBlock(src, 0, bx, by, bz);
       expect(p).not.toBeNull();

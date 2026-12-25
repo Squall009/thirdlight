@@ -100,13 +100,20 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
   };
   const place = (root: THREE.Object3D, shown: boolean): void => (shown ? graph.listStatic(root) : graph.unlistStatic(root));
   const changed = (): void => opts.onChange?.();
+  const movers = new SceneMovers();
   const warmer = new ProgramWarmer({
     idle: () => d.precompile().idle(),
     generation: () => d.precompile().generation(),
+    goesOn: () => d.precompile().goesOn(),
     want: () => d.precompile().want(),
     wantGroups: (g) => d.precompile().wantGroups(g),
     wantBackground: (g, done, first) => d.precompile().wantBackground(g, done, first),
-    ...(warmSetShadowsFromUrl(pageSearch()) ? { wantShadows: (g: readonly (readonly THREE.Object3D[])[], presents: boolean, done?: () => void) => d.precompile().wantShadows(g, presents, done) } : {}),
+    // The lamps are told in the next frame: a host drawing on demand is asked for it.
+    shown: (objects) => (movers.shown(objects), changed()),
+    ...(warmSetShadowsFromUrl(pageSearch()) ? {
+      // The device's part of a group ends between frames: a host drawing on demand is asked for the one that shows its draws.
+      wantShadows: (g: readonly (readonly THREE.Object3D[])[], presents: boolean, done?: (ok?: boolean) => void) => d.precompile().wantShadows(g, presents, (ok) => (done?.(ok), changed())),
+    } : {}),
   });
   // Rule scatter: stored copies and ground cover (scatter-host.ts).
   const scatter = createScatterHost({
@@ -142,7 +149,6 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
     ...(materialLibrary !== null ? { water: () => materialLibrary.fluid.meshWater() } : {}),
   });
   // They hear what enters and leaves the scene and what moved from the render graph (none walks the scene).
-  const movers = new SceneMovers();
   graph.setMembership(bothMemberships(movers, bothMemberships(batcher, d.viewCull)));
   // Clipped decals: cut from the surfaces the graph holds, on workers of their own (the page clips without them).
   const clipWorkers = new DecalClipWorkers(opts.meshWorkerUrl !== undefined ? () => createBrowserMeshWorker(opts.meshWorkerUrl!, 'thirdlight-decals') : undefined);
@@ -157,7 +163,7 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
   type ViewLike = { target?: string; seeThrough?: SeeThroughScripted; occlusion?: string; seeThroughLoaded?: true };
   const viewOf = (): ViewLike | null | undefined => (opts.runtime as { cameraView?: () => ViewLike | null }).cameraView?.();
   const st = opts.seeThrough;
-  const seeThrough = new SeeThroughView({ ...seeThroughEntitiesOf(graph), components: (id) => d.components(id), cameraTarget: () => viewOf()?.target ?? null, scripted: () => viewOf()?.seeThrough ?? null, cameraOcclusion: () => viewOf()?.occlusion ?? null, cameraLoaded: () => viewOf()?.seeThroughLoaded === true, ...(st?.pinned !== undefined ? { pinned: st.pinned } : {}), ...(st?.pinnedCut !== undefined ? { pinnedCut: st.pinnedCut } : {}), ...(st?.rooms !== undefined ? { rooms: () => st.rooms ?? null } : {}), ...(st?.prebuild === true ? { prebuild: true } : {}), requestPrecompile: () => d.precompile().want(), onChange: changed, regroup: (o) => batcher?.touch(o), ...(st?.onProblem !== undefined ? { onProblem: st.onProblem } : {}) }, st?.settings);
+  const seeThrough = new SeeThroughView({ ...seeThroughEntitiesOf(graph), components: (id) => d.components(id), cameraTarget: () => viewOf()?.target ?? null, scripted: () => viewOf()?.seeThrough ?? null, cameraOcclusion: () => viewOf()?.occlusion ?? null, cameraLoaded: () => viewOf()?.seeThroughLoaded === true, ...(st?.pinned !== undefined ? { pinned: st.pinned } : {}), ...(st?.pinnedCut !== undefined ? { pinnedCut: st.pinnedCut } : {}), ...(st?.rooms !== undefined ? { rooms: () => st.rooms ?? null } : {}), ...(st?.prebuild === true ? { prebuild: true } : {}), requestPrecompile: () => d.precompile().want(), onChange: changed, regroup: (o) => batcher?.touch(o), drawOf: (m) => batcher?.drawOf(m) ?? null, ...(st?.onProblem !== undefined ? { onProblem: st.onProblem } : {}) }, st?.settings);
   // Every object with an interactor presses into the interaction field, and so do the same subjects, see-through on or off.
   const interactors = new InteractorView({ ...seeThroughEntitiesOf(graph), components: (id) => d.components(id), cameraTarget: () => viewOf()?.target ?? null, named: () => seeThrough.subjects(), interactors: () => d.interactors(), written: (id) => d.interactorWrites().get(id), onChange: changed }, materialLibrary?.interaction ?? null);
   return {

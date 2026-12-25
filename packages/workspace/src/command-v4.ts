@@ -90,21 +90,25 @@ const DELETES: Readonly<Record<string, { kind: DeletedKind; key: string }>> = {
   deleteAsset: { kind: 'asset', key: 'assetId' },
   deletePrefab: { kind: 'prefab', key: 'prefabId' },
   deleteBehavior: { kind: 'behavior', key: 'behaviorId' },
+  deleteSpriteSheet: { kind: 'sprite sheet', key: 'sheetId' },
 };
-/** The deletes of a record an object can name: a prefab's objects count too, which no rule of the project reads. */
+/** Of those, the ones scripts name by id in a string literal (`ctx.spawn("crate")`, `ctx.sprite(id).setSheet("cape")`): such a name is a use too. */
+const NAMED_BY_SCRIPTS: ReadonlySet<string> = new Set(['deleteAsset', 'deletePrefab', 'deleteSpriteSheet']);
+/** The deletes of a record an object can name (its kind as a resource): a prefab's objects count too, which no rule of the project reads. */
 const OBJECT_DELETES: Readonly<Record<string, { kind: string; key: string }>> = {
   ...DELETES,
   deleteMaterial: { kind: 'material', key: 'materialId' },
   deleteAnimator: { kind: 'animator', key: 'controllerId' },
   deleteEffect: { kind: 'effect', key: 'effectId' },
+  deleteSpriteSheet: { kind: 'spritesheet', key: 'sheetId' },
 };
 
 export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: string): MutationResult {
   const state = s.v4 as V4State;
-  // A publish the host prepared runs with its prepared args and revision (`D` stays the sent request's).
+  // A publish (or a folder import) the host prepared runs with its prepared args and revision (`D` stays the sent request's).
   let request = sent;
   const rid = (sent as { requestId?: unknown }).requestId;
-  const prepared = (sent as { op?: unknown }).op === 'publishAsset' && typeof rid === 'string' ? s.preparedPublishes?.get(rid) : undefined;
+  const prepared = ['publishAsset', 'importAssets'].includes((sent as { op?: string }).op ?? '') && typeof rid === 'string' ? s.preparedPublishes?.get(rid) : undefined;
   if (prepared !== undefined) {
     s.preparedPublishes!.delete(rid as string);
     request = { ...(sent as object), expectedRevision: prepared.expectedRevision, args: prepared.args };
@@ -136,15 +140,15 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
       return failRequest(request, sceneNotEmpty(args['sceneId'], doomed.entities.length));
     }
   }
-  // An asset or prefab a script names as a string literal (`ctx.spawn("crate")`) is in use too.
   const readSource = (digest: string): Uint8Array | null => {
     const r = readSourceBlob(core, contentCtx(s), { digest });
     return r.ok ? r.bytes : null;
   };
-  if ((op === 'deleteAsset' || op === 'deletePrefab') && typeof args[op === 'deleteAsset' ? 'assetId' : 'prefabId'] === 'string') {
-    const id = args[op === 'deleteAsset' ? 'assetId' : 'prefabId'] as string;
+  const deleted = DELETES[op];
+  if (deleted !== undefined && NAMED_BY_SCRIPTS.has(op) && typeof args[deleted.key] === 'string') {
+    const id = args[deleted.key] as string;
     const named = scriptsNaming(readSource, commandContentOf(state.content), id);
-    if (named.length > 0) return failRequest(request, contentInUse(op === 'deleteAsset' ? 'asset' : 'prefab', id, named));
+    if (named.length > 0) return failRequest(request, contentInUse(deleted.kind, id, named));
   }
   const reserved = new Set<string>();
   for (const [id, sc] of state.scenes) {
@@ -389,7 +393,6 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
   composeV4([...nextScenes.values()], nextContent, errors, newRevision);
   const objects = OBJECT_DELETES[op];
   if (errors.length === 0 && objects !== undefined) errors.push(...usesUnchecked(objects.kind, String(args[objects.key]), [...nextScenes.values()], nextContent, state.content.prefabs));
-  const deleted = DELETES[op];
   if (errors.length > 0 && deleted !== undefined) {
     // What no longer resolves in the other scenes names it.
     return refuse(contentInUse(deleted.kind, String(args[deleted.key]), errors));

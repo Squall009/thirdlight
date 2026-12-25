@@ -71,6 +71,8 @@ const TILES_SPAN = threadProfiler.span('voxel sun tiles', 'lighting');
 
 /** A material's own world normal for the march (`material.userData[SUN_FIELD_NORMAL_KEY]`; absent: the geometry's, three's `normalWorldGeometry`). */
 export const SUN_FIELD_NORMAL_KEY = 'tlSunFieldNormal';
+/** The same for one read at its vertices, whose normal says nothing of what it stands on (a picture that turns with the view). */
+export const SUN_FIELD_VERTEX_NORMAL_KEY = 'tlSunFieldVertexNormal';
 
 /** Where across the map's half side (its edge at 1) the map hands over to the march: from the first, wholly by the second. */
 export const SUN_MAP_FADE: readonly [number, number] = [0.8, 0.96];
@@ -258,6 +260,11 @@ export class SunField {
   /** A far node no longer drawn. */
   farRemoved(key: string): void {
     this.far.remove(key);
+  }
+
+  /** Whether a row or a tile waits for a frame. */
+  get due(): boolean {
+    return this.rowsLeft > 0 || this.near.waiting > 0 || this.far.window.waiting > 0;
   }
 
   /** Tiles waiting (near, far). */
@@ -580,10 +587,10 @@ function sunFieldOf(builder: N): SunField | null {
 }
 
 /**
- * The normal the vertex stage offsets a read by: straight up on a flat-shaded draw (a model without normals), whose
- * own is the slope between pixels, unknown before there are any.
+ * The normal the vertex stage offsets a read by: the material's own (`SUN_FIELD_VERTEX_NORMAL_KEY`), or straight up on
+ * a flat-shaded draw (a model without normals), whose own is the slope between pixels, unknown before there are any.
  */
-const vertexNormal = (builder: N, n: N): N => (builder.isFlatShading() === true ? vec3(0, 1, 0) : n);
+const vertexNormal = (builder: N, n: N): N => (builder.material?.userData?.[SUN_FIELD_VERTEX_NORMAL_KEY] as N | undefined) ?? (builder.isFlatShading() === true ? vec3(0, 1, 0) : n);
 
 /**
  * Whether a lit draw's point is under a roof, by the sun field among the build's lights (`SunField.covered`; the far
@@ -609,6 +616,8 @@ class SunShadowedNode extends (THREE.Node as unknown as new (type?: string | nul
   readonly up: N = uniform(new THREE.Vector3(0, 0, 1)).setGroup(renderGroup);
   /** 0 until the square is known: the march alone then. */
   readonly half: N = uniform(0).setGroup(renderGroup);
+  /** How much of its shade the light has (0: it shines as if it cast none). */
+  readonly amount: N = uniform(1).setGroup(renderGroup);
 
   constructor(readonly inner: N) {
     super();
@@ -620,6 +629,10 @@ class SunShadowedNode extends (THREE.Node as unknown as new (type?: string | nul
   }
 
   setup(builder: N): N {
+    return mix(float(1), this.shade(builder), this.amount);
+  }
+
+  private shade(builder: N): N {
     const field = sunFieldOf(builder);
     if (field === null || builder.renderer?.backend?.isWebGPUBackend !== true) return this.inner;
     const m = builder.material ?? {};
@@ -701,16 +714,17 @@ export interface SunFieldRenderer {
 const lightAt = new THREE.Vector3();
 const worldUp = new THREE.Vector3(0, 1, 0);
 
-/** What the key light's shadow becomes: the node to give `light.shadow.shadowNode` and its square's follow. */
+/** What the key light's shadow becomes: the node to give `light.shadow.shadowNode`, its square's follow, and how much of its shade the light has (0 … 1). */
 export interface SunShadowed {
   readonly node: N;
   follow(centre: THREE.Vector3, dir: THREE.Vector3, half: number, distance: number): void;
+  setAmount(amount: number): void;
 }
 
 /** The key light's shadow node `inner` with the sun field's march where a build's lights hold a field. */
 export function sunShadowed(inner: N): SunShadowed {
   const s = new SunShadowedNode(TSL.nodeObject(inner));
-  return { node: TSL.nodeObject(s), follow: (c, d, h, dist) => s.follow(c, d, h, dist) };
+  return { node: TSL.nodeObject(s), follow: (c, d, h, dist) => s.follow(c, d, h, dist), setAmount: (amount) => void (s.amount.value = amount) };
 }
 
 /** What the key light's follow tells the field each frame (the scene's shadow link holds it). */

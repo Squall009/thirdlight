@@ -2,12 +2,13 @@
  * The right-dock Inspector while an "Animator: <controller>" tab
  * is in front — the GraphInspector with the animator's extension:
  *
- * - a state: name, clip (or blend parameter + "Open blend tree"), speed and
- *   its × parameter, loop, "Set as entry state", clip events, its outgoing
- *   transitions (click one to select its wire);
+ * - a state: name, clip (or blend parameter + "Open blend tree", or a
+ *   sprite's animation), speed and its × parameter, loop, "Set as entry
+ *   state", clip events, its outgoing transitions (click one to select its
+ *   wire);
  * - a transition wire (a state pair): its transitions in priority order,
- *   each with conditions, crossfade, exit time and interruption; add
- *   another, reorder, remove; delete the wire;
+ *   each with conditions, exit time, and between a model's states crossfade
+ *   and interruption; add another, reorder, remove; delete the wire;
  * - a blend tree's clip: threshold, clip and ground speed; the Blend node: the parameter.
  *
  * Node fields go through `graphEdit` (setNodeData / connect / remove: the
@@ -19,12 +20,13 @@
  */
 import { useEffect, useState, type JSX } from 'react';
 import { CommitField, NumberField } from '../CommitField';
-import type { AnimatorCondition, AnimatorController, AnimatorState, AnimatorTransition, GraphNode, GraphValue } from '@thirdlight/project-model';
+import type { AnimatorCondition, AnimatorController, AnimatorState, AnimatorTransition, GraphNode, GraphValue, SpriteSheet } from '@thirdlight/project-model';
 
 import { GraphInspector } from '../../graph/GraphInspector';
-import { ANIMATOR_ANY, ANIMATOR_ENTRY, ANIMATOR_ENTRY_WIRE, animatorBlendStateOf, animatorGraphOf, animatorLayerOf, animatorOwnerId, animatorTransitionPairs, parseAnimatorOwnerId, type AnimatorOwnerTarget } from '@thirdlight/project-model/animator-graph';
+import { ANIMATOR_ANY, ANIMATOR_ENTRY, ANIMATOR_ENTRY_WIRE, animatorBlendStateOf, animatorFamily, animatorGraphOf, animatorLayerOf, animatorOwnerId, animatorTransitionPairs, parseAnimatorOwnerId, type AnimatorOwnerTarget } from '@thirdlight/project-model/animator-graph';
 import { nodeDefOf, type GraphKindDef, type GraphOp } from '../../graph/model';
-import { ClipSelect, paramOptions, useClipChoices, useRigOf, type ClipInfo } from './parts';
+import { SpriteAnimationSelect } from '../sprite/SpriteFields';
+import { ClipSelect, paramOptions, useClipChoices, useRigOf, useSheetOf, type ClipInfo } from './parts';
 
 export interface AnimatorInspectorProps {
   controller: AnimatorController;
@@ -39,6 +41,8 @@ export interface AnimatorInspectorProps {
   onTarget: (ownerId: string) => void;
   /** Select and frame an item of the graph in front. */
   onFocus: (id: string) => void;
+  /** The sheet chosen in a sprite controller's tab, or an object's that plays it (null: neither). */
+  sheet: string | null;
 }
 
 function withLayerTransitions(c: AnimatorController, layer: number, transitions: AnimatorTransition[]): AnimatorController {
@@ -70,6 +74,8 @@ export function AnimatorInspector(p: AnimatorInspectorProps): JSX.Element {
   const kind = view !== null ? p.kinds[view.kindId] : undefined;
   const model = useRigOf(c) ?? '';
   const clips = useClipChoices(model, p.clipsOf);
+  const sprites = animatorFamily(c) === 'sprite';
+  const { sheet } = useSheetOf(sprites, p.sheet);
   if (view === null || kind === undefined) return <div className="tl-inspector__empty">Loading…</div>;
   const graph = view.graph;
   const edit = (ops: GraphOp[]): void => void p.onGraphEdit(animatorOwnerId(target), ops).then(setError);
@@ -111,7 +117,7 @@ export function AnimatorInspector(p: AnimatorInspectorProps): JSX.Element {
     }
     if (node?.type === 'entry') return <p className="tl-hint">Entry: the layer starts in the state its wire goes to ({stateName(layer?.entry ?? '')}). Drag a new wire from Entry to change it.</p>;
     if (node?.type === 'any') return <p className="tl-hint">Any State: its transitions may fire from every state of the layer (drag a wire from it to a state).</p>;
-    if (node !== undefined && (node.type === 'state' || node.type === 'blend' || node.type === 'empty')) {
+    if (node !== undefined && (node.type === 'state' || node.type === 'blend' || node.type === 'empty' || node.type === 'sprite')) {
       const s = layer?.states.find((x) => x.id === node.id);
       if (s === undefined) return null;
       return (
@@ -123,6 +129,7 @@ export function AnimatorInspector(p: AnimatorInspectorProps): JSX.Element {
           kind={kind}
           clips={clips}
           model={model}
+          sheet={sheet}
           entry={layer?.entry === s.id}
           edit={edit}
           onSave={p.onSave}
@@ -143,6 +150,7 @@ export function AnimatorInspector(p: AnimatorInspectorProps): JSX.Element {
           title={`${stateName(pair.from)} → ${stateName(pair.to)}`}
           transitions={layer.transitions}
           indices={pair.indices}
+          cuts={sprites}
           onChange={(next) => p.onSave(withLayerTransitions(c, layerIndex, next))}
           onDeleteWire={() => edit([{ op: 'disconnect', ids: [edge.id] }])}
           onError={setError}
@@ -178,6 +186,8 @@ interface StateFieldsProps {
   kind: GraphKindDef;
   clips: Parameters<typeof ClipSelect>[0]['clips'];
   model: string;
+  /** The sheet a sprite state's animations are picked from. */
+  sheet: SpriteSheet | undefined;
   entry: boolean;
   edit: (ops: GraphOp[]) => void;
   onSave: (c: AnimatorController) => void;
@@ -186,7 +196,7 @@ interface StateFieldsProps {
   onOpenBlend: () => void;
 }
 
-function StateFields({ controller: c, state: s, node, kind, clips, model, entry, edit, onSave, outgoing, onFocus, onOpenBlend }: StateFieldsProps): JSX.Element {
+function StateFields({ controller: c, state: s, node, kind, clips, model, sheet, entry, edit, onSave, outgoing, onFocus, onOpenBlend }: StateFieldsProps): JSX.Element {
   const set = (patch: Record<string, GraphValue>): void => edit([{ op: 'setNodeData', id: node.id, data: dataWith(node, kind, patch) }]);
   return (
     <div aria-label="state inspector">
@@ -200,6 +210,13 @@ function StateFields({ controller: c, state: s, node, kind, clips, model, entry,
         <label className="tl-field">
           <span>Clip</span>
           <ClipSelect value={s.motion.clip} clips={clips} model={model} label="state clip" onPick={(k) => set({ clip: k.clip, asset: k.assetId, duration: k.duration })} />
+        </label>
+      )}
+      {s.motion.kind === 'sprite' && (
+        <label className="tl-field">
+          <span>Animation</span>
+          {/* The sheet says whether it loops: picking it takes that over. */}
+          <SpriteAnimationSelect sheet={sheet} value={s.motion.animation} label="state animation" onPick={(a) => a !== null && set({ animation: a.name, loop: a.loop === true })} />
         </label>
       )}
       {s.motion.kind === 'blend1d' && (
@@ -323,12 +340,14 @@ interface TransitionListProps {
   /** The layer's whole list (the pair's are at `indices`, in priority order). */
   transitions: AnimatorTransition[];
   indices: number[];
+  /** Between a sprite's states: the picture changes at once, with no crossfade and nothing to interrupt. */
+  cuts: boolean;
   onChange: (next: AnimatorTransition[]) => void;
   onDeleteWire: () => void;
   onError: (e: string | null) => void;
 }
 
-function TransitionList({ controller: c, title, transitions, indices, onChange, onDeleteWire, onError }: TransitionListProps): JSX.Element {
+function TransitionList({ controller: c, title, transitions, indices, cuts, onChange, onDeleteWire, onError }: TransitionListProps): JSX.Element {
   const put = (index: number, next: AnimatorTransition): void => onChange(transitions.map((t, i) => (i === index ? next : t)));
   const first = transitions[indices[0]!]!;
   return (
@@ -370,7 +389,7 @@ function TransitionList({ controller: c, title, transitions, indices, onChange, 
             >
               Add condition
             </button>
-            <NumberRow label="transition duration" title="crossfade (s)" value={t.duration} min={0} max={10} onCommit={(v) => put(index, { ...t, duration: v })} />
+            {!cuts && <NumberRow label="transition duration" title="crossfade (s)" value={t.duration} min={0} max={10} onCommit={(v) => put(index, { ...t, duration: v })} />}
             <label className="tl-field tl-field--check">
               <input
                 type="checkbox"
@@ -384,14 +403,16 @@ function TransitionList({ controller: c, title, transitions, indices, onChange, 
               />
               <span>exit time</span>
             </label>
-            {t.exitTime !== undefined && <NumberRow label="transition exit time" title="exit time (normalized)" value={t.exitTime} min={0} max={100} onCommit={(v) => put(index, { ...t, exitTime: v })} />}
-            <label className="tl-field">
-              <span>interruption</span>
-              <select className="tl-input" aria-label="transition interruption" value={t.interruption ?? 'none'} onChange={(e) => put(index, { ...t, interruption: e.target.value as 'none' | 'source' })}>
-                <option value="none">none</option>
-                <option value="source">by the source state</option>
-              </select>
-            </label>
+            {t.exitTime !== undefined && <NumberRow label="transition exit time" title={cuts ? 'after playing (times)' : 'exit time (normalized)'} value={t.exitTime} min={0} max={100} onCommit={(v) => put(index, { ...t, exitTime: v })} />}
+            {!cuts && (
+              <label className="tl-field">
+                <span>interruption</span>
+                <select className="tl-input" aria-label="transition interruption" value={t.interruption ?? 'none'} onChange={(e) => put(index, { ...t, interruption: e.target.value as 'none' | 'source' })}>
+                  <option value="none">none</option>
+                  <option value="source">by the source state</option>
+                </select>
+              </label>
+            )}
           </fieldset>
         );
       })}

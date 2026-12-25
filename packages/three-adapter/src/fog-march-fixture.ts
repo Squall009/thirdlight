@@ -47,10 +47,11 @@ export function gasSource(looks: ReadonlyMap<number, FogSlotLook>): FogMarchSour
   return { window, root: new THREE.Object3D(), originM: () => [0, 0, 0], overlay: false, gasLook: (m) => looks.get(m)! };
 }
 
-/** The march at `row` with `source`'s gas, on a page whose interaction field is `interaction`. */
+/** The march at `row` with `source`'s gas (its world's records hold just that), on a page whose interaction field is `interaction`. */
 export function marchWith(row: FogTierSettings, source: FogMarchSource, interaction = new InteractionField()): { march: FogMarch; interaction: InteractionField } {
   const march = new FogMarch(() => row, () => undefined, interaction);
-  march.watch(() => [source]);
+  const looks = [...source.window!.slotMaterials].filter((m) => m !== 0).map((m) => source.gasLook(m));
+  march.watch(() => [source], { gas: () => true, interactive: () => looks.some((l) => l.regrowSeconds > 0) });
   return { march, interaction };
 }
 

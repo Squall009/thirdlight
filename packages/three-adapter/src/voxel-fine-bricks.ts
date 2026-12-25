@@ -24,10 +24,11 @@
 import * as THREE from 'three';
 import { DISTANCE_BRICK_INSIDE, DISTANCE_BRICK_OUTSIDE, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, FAR_BRICK_BAKED_BYTES, farBrickOcclusion, farBricksFromBlock, mipNodeKey, SHAPE_FULL, unpackFarFine, type ChunkGrid, type FarBricks, type FarFineCells, type MipNode } from '@thirdlight/voxel';
 
+import { PipelineBuild, type ComputePipelineDevice } from './compute-pipelines';
 import { GPU_BUFFER_USAGE, GPU_MAP_READ, type GpuBuffer, type GpuEncoder, type GpuTexture } from './tracer-gpu';
 import type { FarBrickAtlas } from './voxel-far-bricks';
 import { FINE_BRICK_ROWS, FINE_BRICKS_WGSL, FINE_COLOUR_PER_ROW, FINE_COLOUR_WORDS, FINE_CORNERS, FINE_DIST_PER_ROW, FINE_DIST_WORDS, FINE_KIND, FINE_META_WORDS, FINE_NODE_BRICKS, FINE_PARAM_WORDS, FINE_ROW_BYTES, FINE_WORKGROUP, fineParams, fineScratchFloats } from './voxel-fine-bricks-wgsl';
-import type { VoxelGridRenderer } from './voxel-surface';
+import type { VoxelGridRenderer, VoxelShaderGrids } from './voxel-grid-store';
 
 /** The page flag that turns fine far bricks on (`?fineBricks=1`): what the page asks its streamer for. */
 export const FINE_BRICKS_URL_PARAM = 'fineBricks';
@@ -77,12 +78,11 @@ export interface FineBrickCheck {
 }
 
 /** The part of a `GPUDevice` the build calls. */
-interface FineDevice {
+interface FineDevice extends ComputePipelineDevice {
   createBuffer(desc: { size: number; usage: number; label?: string }): GpuBuffer;
   createShaderModule(desc: { code: string; label?: string }): unknown;
   createBindGroupLayout(desc: Record<string, unknown>): unknown;
   createPipelineLayout(desc: Record<string, unknown>): unknown;
-  createComputePipeline(desc: Record<string, unknown>): unknown;
   createBindGroup(desc: Record<string, unknown>): unknown;
   createCommandEncoder(): GpuEncoder & { copyBufferToTexture(src: Record<string, unknown>, dst: Record<string, unknown>, size: Record<string, number>): void };
   readonly queue: { writeBuffer(b: GpuBuffer, offset: number, data: ArrayBufferView): void; submit(list: unknown[]): void };
@@ -124,7 +124,8 @@ export function fineDeviceOf(renderer: VoxelGridRenderer): unknown {
 
 export class FineBrickBuilder {
   private readonly device: FineDevice;
-  private readonly pipelines: Record<'ypass' | 'xpass' | 'zpass' | 'classify' | 'bake', unknown>;
+  /** The build's passes in the order they run, and the workgroups each takes for a block. */
+  private readonly passes: readonly { readonly build: PipelineBuild; groups(corners: number): number }[];
   private readonly layout: unknown;
   private readonly slots: Slot[] = [];
   private readonly queue: FineJob[] = [];
@@ -148,8 +149,16 @@ export class FineBrickBuilder {
     const group = d.createBindGroupLayout({ label: 'fine far bricks', entries: [entry(0, 'uniform'), entry(1, 'read-only-storage'), entry(2, 'read-only-storage'), entry(3, 'storage'), entry(4, 'storage'), entry(5, 'storage'), entry(6, 'read-only-storage')] });
     this.layout = group;
     const layout = d.createPipelineLayout({ bindGroupLayouts: [group] });
-    const make = (entryPoint: string): unknown => d.createComputePipeline({ layout, compute: { module, entryPoint }, label: `fine far bricks ${entryPoint}` });
-    this.pipelines = { ypass: make('ypass'), xpass: make('xpass'), zpass: make('zpass'), classify: make('classify'), bake: make('bake') };
+    const build = (entryPoint: string): PipelineBuild => new PipelineBuild(d, { layout, compute: { module, entryPoint }, label: `fine far bricks ${entryPoint}` });
+    const C = FINE_CORNERS;
+    const groups = (threads: number): number => Math.ceil(threads / FINE_WORKGROUP);
+    this.passes = [
+      { build: build('ypass'), groups: (m) => groups(m * m * C) },
+      { build: build('xpass'), groups: (m) => groups(2 * C * m * C) },
+      { build: build('zpass'), groups: () => groups(C * C * C) },
+      { build: build('classify'), groups: () => FINE_NODE_BRICKS },
+      { build: build('bake'), groups: () => FINE_NODE_BRICKS },
+    ];
   }
 
   /** GPU bytes the build's buffers hold. */
@@ -184,9 +193,9 @@ export class FineBrickBuilder {
     });
   }
 
-  /** Starts the waiting builds this frame's budget and the free slots allow. */
+  /** Starts the waiting builds this frame's budget and the free slots allow (none while the passes are compiled). */
   private frame(): void {
-    if (this.disposed || this.queue.length === 0) return;
+    if (this.disposed || this.queue.length === 0 || this.passes.some((p) => p.build.ready === null)) return;
     let started = 0;
     let cells = 0;
     while (this.queue.length > 0) {
@@ -239,21 +248,13 @@ export class FineBrickBuilder {
     const cells = f.cells.length % 2 === 0 ? f.cells : Uint16Array.from({ length: f.cells.length + 1 }, (_, i) => f.cells[i] ?? 0);
     d.queue.writeBuffer(slot.cells, 0, cells);
     d.queue.writeBuffer(slot.words, 0, Uint32Array.from(f.words));
-    const m = n + 1;
-    const C = FINE_CORNERS;
-    const groups = (threads: number): number => Math.ceil(threads / FINE_WORKGROUP);
     const enc = d.createCommandEncoder();
     const pass = enc.beginComputePass({ label: 'fine far bricks' });
-    const run = (p: unknown, count: number): void => {
-      pass.setPipeline(p);
+    for (const p of this.passes) {
+      pass.setPipeline(p.build.ready);
       pass.setBindGroup(0, slot.bind);
-      pass.dispatchWorkgroups(count);
-    };
-    run(this.pipelines.ypass, groups(m * m * C));
-    run(this.pipelines.xpass, groups(2 * C * m * C));
-    run(this.pipelines.zpass, groups(C * C * C));
-    run(this.pipelines.classify, FINE_NODE_BRICKS);
-    run(this.pipelines.bake, FINE_NODE_BRICKS);
+      pass.dispatchWorkgroups(p.groups(n + 1));
+    }
     pass.end();
     enc.copyBufferToBuffer(slot.meta, 0, slot.read, 0, META_BYTES);
     enc.copyBufferToBuffer(slot.staged, 0, slot.read, META_BYTES, job.check ? DIST_BYTES + COLOUR_BYTES : DIST_BYTES);
@@ -308,22 +309,25 @@ export class FineBrickBuilder {
     const r = this.renderer;
     const regions: THREE.Vector3[] = [];
     for (let k = 0; k < stored.length; k++) regions.push(this.atlas.allocate(r));
-    // After every allocation: a growth replaces the textures, and the copies go into the textures as they are now.
+    // After every allocation: a growth replaces the textures, and the copies go into the textures as they are now
+    // (and into the ones filled beside them, where their copy has passed the brick).
     r.initTexture(this.atlas.distance.texture);
     r.initTexture(this.atlas.colours.texture);
     const backend = r.backend as unknown as { get(t: THREE.Texture): { texture?: GpuTexture } };
-    const distTex = backend.get(this.atlas.distance.texture).texture;
-    const colourTex = backend.get(this.atlas.colours.texture).texture;
-    if (distTex === undefined || colourTex === undefined) throw new Error('fine far bricks: the atlas is not on the GPU');
     const enc = this.device.createCommandEncoder();
     const size = { width: S, height: S, depthOrArrayLayers: S };
+    const copy = (store: VoxelShaderGrids, region: THREE.Vector3, offset: number): void => {
+      for (const { texture, at } of store.placesOf(region)) {
+        const to = backend.get(texture).texture;
+        if (to === undefined) throw new Error('fine far bricks: the atlas is not on the GPU');
+        enc.copyBufferToTexture({ buffer: slot.staged, offset, bytesPerRow: FINE_ROW_BYTES, rowsPerImage: S }, { texture: to, origin: { x: at.x, y: at.y, z: at.z } }, size);
+      }
+    };
     stored.forEach((b, k) => {
-      const at = regions[k]!;
-      const origin = { x: at.x, y: at.y, z: at.z };
       const dOff = Math.floor(b / FINE_DIST_PER_ROW) * FINE_BRICK_ROWS * FINE_ROW_BYTES + (b % FINE_DIST_PER_ROW) * 12;
       const cOff = DIST_BYTES + Math.floor(b / FINE_COLOUR_PER_ROW) * FINE_BRICK_ROWS * FINE_ROW_BYTES + (b % FINE_COLOUR_PER_ROW) * S * FAR_BRICK_BAKED_BYTES;
-      enc.copyBufferToTexture({ buffer: slot.staged, offset: dOff, bytesPerRow: FINE_ROW_BYTES, rowsPerImage: S }, { texture: distTex, origin }, size);
-      enc.copyBufferToTexture({ buffer: slot.staged, offset: cOff, bytesPerRow: FINE_ROW_BYTES, rowsPerImage: S }, { texture: colourTex, origin }, size);
+      copy(this.atlas.distance, regions[k]!, dOff);
+      copy(this.atlas.colours, regions[k]!, cOff);
     });
     this.device.queue.submit([enc.finish()]);
     // Later writes to this slot's buffers queue after these copies.

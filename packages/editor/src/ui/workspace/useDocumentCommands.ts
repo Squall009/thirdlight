@@ -1,9 +1,9 @@
 /**
  * The commands of the documents the editor window and the Inspector edit:
  * materials, the environment, conversations, effects, timelines, UI
- * documents and themes, standalone graphs and every graph edit (queued, so a
- * burst of gestures never races its own revision), with each kind's last
- * refusal. New items and deletes are the project window's
+ * documents and themes, sprite sheets, standalone graphs and every graph edit
+ * (queued, so a burst of gestures never races its own revision), with each
+ * kind's last refusal. New items and deletes are the project window's
  * (ui/project/useItemActions.ts).
  */
 import { useCallback, useRef, useState, type Dispatch } from 'react';
@@ -21,10 +21,35 @@ export interface DocumentCommandsDeps {
   setGraphFocus: (focus: { id: string; nonce: number } | null) => void;
 }
 
+/**
+ * Commands that go out one at a time, each after the one before is applied
+ * here: a burst of gestures never races its own revision, and a quick second
+ * edit is made on what is stored. Resolves with the refusal's words, or null.
+ */
+function useQueuedCommand(clientRef: ClientRef): (op: string, args: Record<string, unknown>) => Promise<string | null> {
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  return useCallback(
+    (op, args) => {
+      const run = async (): Promise<string | null> => {
+        const c = clientRef.current;
+        if (!c) return 'not connected';
+        const res = await c.command(op, args, c.projection.revision);
+        if (res.ok) {
+          for (let i = 0; i < 150 && c.projection.revision < res.revision; i++) await new Promise((r) => setTimeout(r, 20));
+        }
+        return refusal(res);
+      };
+      const next = queue.current.then(run, run);
+      queue.current = next;
+      return next;
+    },
+    [clientRef],
+  );
+}
+
 export function useDocumentCommands(deps: DocumentCommandsDeps) {
   const { clientRef, viewportRef, workspaceDispatch, setGraphFocus } = deps;
   const [graphsError, setGraphsError] = useState<string | null>(null);
-  const graphQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   const [effectError, setEffectError] = useState<string | null>(null);
   const [dialogueError, setDialogueError] = useState<string | null>(null);
   const [timelineError, setTimelineError] = useState<string | null>(null);
@@ -75,39 +100,10 @@ export function useDocumentCommands(deps: DocumentCommandsDeps) {
   const onTimelinePreview = useCallback((p: TimelinePreviewValue | null) => {
     viewportRef.current?.setTimelinePreview(p);
   }, [viewportRef]);
-  // UI document/theme commands go out one at a time (each after the previous is applied
-  // here), so a queued edit is always made on the latest stored value. Resolves with a refusal or null.
-  const uiQueueRef = useRef<Promise<unknown>>(Promise.resolve());
-  const uiCommand = useCallback((op: 'setUiDocument' | 'deleteUiDocument' | 'setUiTheme' | 'deleteUiTheme', args: Record<string, unknown>): Promise<string | null> => {
-    const run = async (): Promise<string | null> => {
-      const c = clientRef.current;
-      if (!c) return 'not connected';
-      const res = await c.command(op, args, c.projection.revision);
-      if (res.ok) {
-        for (let i = 0; i < 150 && c.projection.revision < res.revision; i++) await new Promise((r) => setTimeout(r, 20));
-      }
-      return refusal(res);
-    };
-    const next = uiQueueRef.current.then(run, run);
-    uiQueueRef.current = next;
-    return next;
-  }, [clientRef]);
-  // Graph edits go out one at a time (each after the previous is
-  // applied here), so a burst of gestures never races its own revision.
-  const sendGraphEdit = useCallback((owner: { kind: string; id: string }, ops: GraphOp[]): Promise<string | null> => {
-    const run = async (): Promise<string | null> => {
-      const c = clientRef.current;
-      if (!c) return 'not connected';
-      const res = await c.command('graphEdit', { owner, ops }, c.projection.revision);
-      if (res.ok) {
-        for (let i = 0; i < 100 && c.projection.revision < res.revision; i++) await new Promise((r) => setTimeout(r, 20));
-      }
-      return refusal(res);
-    };
-    const p = graphQueueRef.current.then(run, run);
-    graphQueueRef.current = p;
-    return p;
-  }, [clientRef]);
+  const uiCommand = useQueuedCommand(clientRef);
+  const spriteSheetCommand = useQueuedCommand(clientRef);
+  const graphEdit = useQueuedCommand(clientRef);
+  const sendGraphEdit = useCallback((owner: { kind: string; id: string }, ops: GraphOp[]) => graphEdit('graphEdit', { owner, ops }), [graphEdit]);
   const graphDocCommand = useCallback(async (op: 'setGraph' | 'deleteGraph', args: Record<string, unknown>): Promise<boolean> => {
     const c = clientRef.current;
     if (!c) return false;
@@ -138,7 +134,7 @@ export function useDocumentCommands(deps: DocumentCommandsDeps) {
 
   return {
     graphsError, effectError, dialogueError, timelineError, uiError, setUiError, materialError,
-    saveMaterial, saveEnvironment, saveSceneEnvironment, dressingCommand, dialogueCommand, effectCommand, timelineCommand, onTimelinePreview, uiCommand, sendGraphEdit, graphDocCommand, showGraph,
+    saveMaterial, saveEnvironment, saveSceneEnvironment, dressingCommand, dialogueCommand, effectCommand, timelineCommand, onTimelinePreview, uiCommand, spriteSheetCommand, sendGraphEdit, graphDocCommand, showGraph,
   };
 }
 

@@ -19,7 +19,10 @@ import { buildDistanceBrickSet, placeProbeGrids, probeCount } from '@thirdlight/
 
 import { NO_BRICK, PROBE_BRICK_SIDE, PROBE_PLACED_DROPPED, PROBE_PLACED_MOVED, PROBE_PLACED_VALID, ProbeMarks, brickMapAt, brickSide, latticeKey, levelSpacing, placeProbeBricks, type PlacedBricks, type ProbeSolid } from './probe-bricks';
 import { insideDistanceBricks, probeSolid } from './probe-geometry';
-import { EMPTY_PROBE_INDEX, PROBE_INDEX_WIDTH, probeRowAt, withBrickMap } from './probe-index';
+import { coarsestSide } from './probe-brick-cells';
+import { probeTableRow } from './probe-pack';
+import { ProbeTables } from './probe-tables';
+import { probeRenderer, shaderBrickAt, tableNumbers } from './probe-tables-fixture';
 import { LiveProbes, PROBE_FLOATS, PROBE_UPDATES_AT, liveProbeWeight, probesIrradianceAt, shIrradiance } from './surface-probes';
 import { CellGrid } from './trace-cells-fixture';
 import { SurfaceCacheHost } from './surface-cache-host';
@@ -107,7 +110,7 @@ describe('probes: adaptive placement', () => {
     };
     let dropped = 0;
     for (let i = 0; i < placed.keys.length; i += 1) {
-      const pt = [...placed.points.subarray(i * 3, i * 3 + 3)];
+      const pt = [...placed.origins.subarray(i * 3, i * 3 + 3)];
       expect(solid.solid(pt)).toBe(opaqueAt(pt));
       expect(solid.ground?.(pt) ?? null).toBe(null);
       expect(placed.states[i] === PROBE_PLACED_DROPPED).toBe(opaqueAt(pt));
@@ -156,30 +159,23 @@ describe('probes: adaptive placement', () => {
     expect(placed.states[placed.keys.indexOf(latticeKey(20, 2, 0))]).toBe(PROBE_PLACED_VALID);
   });
 
-  it('the brick map finds the finest brick a search over every brick finds, also as the shaders read it from the index texture', () => {
+  it('the brick map finds the finest brick a search over every brick finds, and so do the shaders in the texture they read', () => {
     const { marks, solid } = town();
     const placed = placeProbeBricks(marks(), solid);
     const live = new LiveProbes(SPACING, 0.5);
     live.place({ key: 'town', geometry: () => ({ marks: marks(), solid }) });
     const map = live.map;
-    // The map's ids are the live grids' (after the rooms' grids, none here): brick i is grid i.
-    const index = withBrickMap(EMPTY_PROBE_INDEX, map);
-    const boxes = new Float32Array(live.grids.length * 6);
-    live.grids.forEach((g, i) => boxes.set([...g.min, ...g.max], i * 6));
-    const texel = (e: number): number[] => [...index.data.subarray(e * 4, e * 4 + 4)];
-    // The shader's arithmetic over the texture (probe-lighting.ts), the point held inside the map.
-    const shader = (p: readonly number[]): number => {
-      const top = map.top;
-      const hi = map.origin.map((o, a) => o + map.dims[a]! * top - 1e-3);
-      const q = p.map((v, a) => Math.min(hi[a]!, Math.max(map.origin[a]!, v)));
-      const cf = q.map((v, a) => Math.min(map.dims[a]! - 1, Math.floor((v - map.origin[a]!) / top)));
-      const head = texel(index.brickCellsAt + cf[0]! + map.dims[0] * (cf[1]! + map.dims[1] * cf[2]!));
-      const side = head[1]!;
-      if (side <= 0) return -1;
-      const sub = q.map((v, a) => Math.min(side - 1, Math.max(0, Math.floor(((v - map.origin[a]! - cf[a]! * top) * side) / top))));
-      return texel(head[0]! + sub[0]! + side * (sub[1]! + side * sub[2]!))[0]!;
-    };
-    expect(index.data.length % (PROBE_INDEX_WIDTH * 4)).toBe(0);
+    // Brick i is grid i, and takes row i here.
+    const gpu = probeRenderer();
+    const tables = new ProbeTables();
+    tables.setCoarsest(coarsestSide(SPACING), []);
+    live.grids.forEach((g, i) => {
+      expect(tables.takeRow(probeTableRow(g, { x: 0, y: 0 }))).toBe(i);
+      tables.putBrick(g, i);
+    });
+    tables.flush(gpu);
+    const numbers = tableNumbers(gpu, tables.texture);
+    const shader = (p: readonly number[]): number => shaderBrickAt(numbers, tables.map, p);
     for (let k = 0; k < 4000; k += 1) {
       const p = [-60 + rnd() * 120, -20 + rnd() * 80, -60 + rnd() * 120];
       const want = bruteBrick(placed, p);
@@ -187,7 +183,6 @@ describe('probes: adaptive placement', () => {
       // The shader holds a point outside the map at its edge (its light fades from there).
       const top = map.top;
       expect(shader(p)).toBe(bruteBrick(placed, p.map((v, a) => Math.min(map.origin[a]! + map.dims[a]! * top - 1e-3, Math.max(map.origin[a]!, v)))));
-      if (want !== NO_BRICK) expect(probeRowAt(index, boxes, { x: p[0]!, y: p[1]!, z: p[2]! })).toBe(want);
     }
   });
 

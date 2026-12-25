@@ -105,7 +105,7 @@ import {
   VoxelStreamer,
   WETNESS_MAX,
 } from '@thirdlight/voxel';
-import { applyChunkDrawBatch, createGpuTiming, createRenderer, createVoxelSurface, fineTextureFromUrl, rendererMemory, resolveRendererPreference, settleFarPalette, VoxelChunkView, VoxelKitMeshes, type FarPaletteState, type VoxelGridRenderer } from '@thirdlight/three-adapter';
+import { applyChunkDrawBatch, createGpuTiming, createRenderer, createVoxelSurface, fineTextureFromUrl, rendererMemory, resolveRendererPreference, settleFarPalette, STORE_COPY_BYTES, VoxelChunkView, VoxelKitMeshes, type FarPaletteState, type VoxelGridRenderer } from '@thirdlight/three-adapter';
 import { VOXEL_MATERIAL_LIMITS } from '@thirdlight/project-model/limits';
 import { bindViewInput, cellPicker, walkByKeys, pageFar, pageFarHooks, pageFarState, pageLevel, pageOcclusion, pageQualityHook, PageRelief, PageSun, reliefParams } from './page-view';
 import { pageKitPieces, readVoxelKits } from './kit-pieces';
@@ -556,7 +556,9 @@ async function main(): Promise<void> {
     else renderer.render(scene, camera);
     renderMs.add(performance.now() - r0);
     kitScene.update(camera, origin.origin);
-    surface.grids.frame();
+    // The near and the far stores changing their size are filled beside the frames.
+    surface.gridRoom.frame(renderer as unknown as VoxelGridRenderer, STORE_COPY_BYTES);
+    meshes.far.trimmer.frame(STORE_COPY_BYTES);
     gpu.afterFrame(renderer);
     frames++;
     // Rewritten on the first frame drawn, then every 15: the line written before the loop says 'streaming…', and

@@ -109,8 +109,11 @@ function windZoneGizmo(z: NonNullable<ReturnType<typeof windZoneOf>>): THREE.Gro
 function buildKeyOf(e: ProjectedEntity): string {
   const l = e.light;
   const facing = e.playerSpawn === true ? ((e.components['playerSpawn'] as { yaw?: number } | undefined)?.yaw ?? null) : null;
-  return JSON.stringify([e.kind, l === undefined ? null : [l.type, l.direction ?? null, l.range ?? null, l.angle ?? null, l.mode ?? null, l.shape ?? null, l.width ?? null, l.height ?? null, l.twoSided ?? null], e.fogVolume !== undefined, e.playerSpawn === true, facing, probeVolumeSize(e), windZoneOf(e)]);
+  return JSON.stringify([e.kind, showsSprite(e), l === undefined ? null : [l.type, l.direction ?? null, l.range ?? null, l.angle ?? null, l.mode ?? null, l.shape ?? null, l.width ?? null, l.height ?? null, l.twoSided ?? null], e.fogVolume !== undefined, e.playerSpawn === true, facing, probeVolumeSize(e), windZoneOf(e)]);
 }
+
+/** Whether the object is seen by itself, as a sprite of a sheet. */
+export const showsSprite = (e: Pick<ProjectedEntity, 'components'>): boolean => ((e.components['sprite'] as { sheet?: string } | undefined)?.sheet ?? '') !== '';
 
 interface Built {
   readonly group: THREE.Group;
@@ -139,7 +142,7 @@ export class EntityOverlays {
     this.host = host;
   }
 
-  /** Build or update an entity's overlays (none for what the adapter draws itself: boxes, models, folders). */
+  /** Build or update an entity's overlays (no icon for what the adapter draws itself: boxes, models, sprites; none at all for folders). */
   sync(e: ProjectedEntity): void {
     const key = buildKeyOf(e);
     let b = this.built.get(e.id);
@@ -268,8 +271,8 @@ export class EntityOverlays {
       b.icon = this.addIcon(group, e);
       return b;
     }
-    // An empty entity: a spawn icon when it is a player spawn, an axis cross otherwise.
-    b.icon = this.addIcon(group, e);
+    // An empty entity: a spawn icon when it is a player spawn, an axis cross otherwise. One that shows a sprite has none.
+    if (!showsSprite(e)) b.icon = this.addIcon(group, e);
     // A spawn's facing, as an arrow (its yaw, degrees about +Y, 0 = +Z).
     const yaw = e.playerSpawn === true ? (e.components['playerSpawn'] as { yaw?: number } | undefined)?.yaw : undefined;
     if (typeof yaw === 'number') {

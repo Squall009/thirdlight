@@ -11,3 +11,4 @@ export { runCoverWorker } from './cover-worker';
 export { runScatterWorker } from './scatter-worker';
 export { runDecalClipWorker } from './decal-clip-worker';
 export { runModelFileWorker, type BuildFileReader } from './model-file-worker';
+export { runSavedLightWorker } from './saved-light-worker';

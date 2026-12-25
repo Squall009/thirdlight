@@ -1,13 +1,18 @@
 /**
  * Pipelines precompiled ahead of a present: no frame builds programs while it
- * is drawn. Before the first present, after a scene attached, after a change
- * of the shading (a light switched on or off) and with a new renderer, the
- * scene is compiled as the frame would draw it (`compileAsync`); frames are
- * skipped meanwhile, so the last picture stays.
+ * is drawn. Before the first present, after a scene took another's place and
+ * with a new renderer, the scene is compiled as the frame would draw it
+ * (`compileAsync`); frames are skipped meanwhile, so the last picture stays.
+ * A change of the shading alone (a light switched on or off) holds nothing
+ * once frames present: they go on with the programs they have while the others
+ * are built (`turned`, lighting-turns.ts).
  *
  * A compile that runs too long (PRECOMPILE_WAIT_MS) or stops moving
  * (PRECOMPILE_STALL_MS: a device that never answers, a pipeline that failed)
- * is given up on: the frame draws and builds what is left itself.
+ * is given up on: the frame draws and builds what is left itself. What a
+ * compile given up on was asked for goes on being made: whoever waits for a
+ * group of it still hears when it is there, at the latest one wait after it
+ * was begun.
  *
  * Draws held for their programs (program-warmer.ts) come as groups of
  * objects: each group is its own compile of those objects alone, one a
@@ -18,11 +23,11 @@
  * Held draws' shadow programs come as shadow groups: each is built by a real
  * pass of the key light's shadow maps over the group alone, before the
  * frame's own passes (a precompile cannot draw a shadow pass), one group a
- * frame. A group of draws kept hidden while held (an instance set) lets its
- * frame present: the hidden draws are in no pass of it. A group of draws
- * shown while held (a voxel stand-in, drawing nothing) holds the present,
- * and no frame presents between two such groups: a stand-in shown would
- * build its shadow program in that frame.
+ * frame. The held draws are hidden, so in no pass of that frame, and it
+ * presents; what the first picture waits for (a voxel world's stand-ins)
+ * holds it, and no frame presents between two such groups. The pass's pipelines are left to
+ * the device's own threads once frames present: the group's draws wait for
+ * them, the frames and the groups after it do not.
  * Shadow and background groups are built in the order they were handed, and
  * a group handed with a `done` reports itself built, so the draws handed
  * first can show while later ones still build.
@@ -53,6 +58,20 @@ const BACKGROUND_RUN_DRAWS = 6;
  */
 export type PrecompileReason = 'start' | 'scene' | 'group' | 'quality' | 'background' | 'shadows';
 
+/** A group whose programs are on their way, since when, and who is told once they are there. */
+interface OnItsWay {
+  readonly since: number;
+  readonly told: ((ok: boolean) => void) | undefined;
+}
+
+/** A precompile that runs, and the group it is of (undefined: the whole scene). */
+interface Run {
+  readonly startedAt: number;
+  readonly reason: PrecompileReason;
+  readonly job: Precompile;
+  readonly group: readonly THREE.Object3D[] | undefined;
+}
+
 export interface PrecompileStats {
   runs: number;
   failed: number;
@@ -80,7 +99,7 @@ export class PrecompileGate {
   /** Wanted before the next present: the first one, and after a scene attached (or a new renderer). */
   private wanted: PrecompileReason | null = 'start';
   /** The precompile running (frames are skipped until it settles, stops moving, or the wait passed). */
-  private run: { readonly startedAt: number; readonly reason: PrecompileReason; readonly job: Precompile } | null = null;
+  private run: Run | null = null;
   /** The last precompile that settled, reported with the next drawn frame. */
   private settled: { readonly startedAt: number; readonly ms: number } | null = null;
   /** Since when the first present waits for the start scenes' content. */
@@ -102,8 +121,12 @@ export class PrecompileGate {
   /** The order shadow and background groups were handed in: built in that order, so draws handed first show first. */
   private readonly seqOf = new WeakMap<readonly THREE.Object3D[], number>();
   private seq = 0;
-  /** Background groups built alone: a run of several they were in failed. */
+  /** Background groups built alone: asked to be, or a run of several they were in failed. */
   private readonly alone = new WeakSet<readonly THREE.Object3D[]>();
+  /** Groups built but for the pipelines the device still makes, and since when. */
+  private readonly making = new Set<OnItsWay>();
+  /** Groups given up on that somebody was to be told of: nothing here waits for them. */
+  private readonly late = new Set<OnItsWay>();
   /** Shadow groups still to build, one a held frame. */
   private shadows: { readonly group: readonly THREE.Object3D[]; readonly presents: boolean }[] = [];
   /** Queued next held group run before the first present without sleeping for a frame-rate cap tick. */
@@ -112,13 +135,44 @@ export class PrecompileGate {
   private epoch = 0;
   private readonly counts: PrecompileStats = { runs: 0, failed: 0, gaveUp: 0, lastMs: 0, groups: 0, qualityHolds: 0, qualityHoldMs: 0, qualityHoldsOver: 0, background: 0, shadowGroups: 0, shadowMs: 0 };
 
-  /** @param disposed whether the adapter is gone (a compile settling after that counts nothing). */
-  constructor(private readonly disposed: () => boolean) {}
+  /**
+   * @param disposed whether the adapter is gone (a compile settling after that counts nothing).
+   * @param turns whether what is on the screen can go on with the programs it has while others are built for it.
+   * @param drawAgain something was built while frames present (or could not be): what waited for it shows in the next
+   *   frame, and the next group starts in one. A host that draws only when asked has to be asked for it.
+   */
+  constructor(
+    private readonly disposed: () => boolean,
+    private readonly turns: () => boolean = () => false,
+    private readonly drawAgain: () => void = () => undefined,
+  ) {}
 
-  /** Something changed the programs: compile before the next present (the first present's wait stays the first's). */
+  /** Something changed the programs and the picture with them: compile before the next present (the first present's wait stays the first's). */
   want(): void {
     this.epoch += 1;
     this.wanted ??= 'scene';
+  }
+
+  /**
+   * The scene's lit programs are other ones now. Frames that present go on with those they have while the others are
+   * built in the background; before the first present, or where they cannot, the next present waits for them.
+   */
+  turned(): void {
+    if (this.goesOn()) this.epoch += 1;
+    else this.want();
+  }
+
+  /**
+   * Something came into the scene. Frames that present leave its draws out until their programs are there
+   * (first-draws.ts); before the first present, or where they cannot, the next present waits for them.
+   */
+  arrived(): void {
+    if (!this.goesOn()) this.want();
+  }
+
+  /** Whether frames present and need not stop for a program. */
+  goesOn(): boolean {
+    return this.presenting && this.turns();
   }
 
   /** Frames are presented from now on. */
@@ -155,12 +209,14 @@ export class PrecompileGate {
 
   /**
    * Compile these groups one at a time while frames present (their draws are kept hidden by the caller meanwhile);
-   * `done` is called as each has been built (or failed). `first`: ahead of the groups that wait.
+   * `done` is called as each has been built (or failed). `first`: ahead of the groups that wait. `alone`: each compiled
+   * as it is handed, never with others.
    */
-  wantBackground(groups: readonly (readonly THREE.Object3D[])[], done?: (ok: boolean) => void, first = false): void {
+  wantBackground(groups: readonly (readonly THREE.Object3D[])[], done?: (ok: boolean) => void, first = false, alone = false): void {
     for (const g of groups) {
       if (g.length === 0) continue;
       this.queue(this.background, g, done);
+      if (alone) this.alone.add(g);
       if (!first) continue;
       this.background.unshift(this.background.pop()!);
       this.seqOf.set(g, 0);
@@ -174,8 +230,8 @@ export class PrecompileGate {
   }
 
   /**
-   * Build these groups' shadow programs, each by a real shadow pass over it alone; `presents`: its draws stay hidden
-   * while held, so its frame presents (otherwise the frame is held); `done` as for `wantBackground`.
+   * Build these groups' shadow programs, each by a real shadow pass over it alone; `presents`: its frame presents
+   * (otherwise it is held: the picture waits for the group); `done` as for `wantBackground`.
    */
   wantShadows(groups: readonly (readonly THREE.Object3D[])[], presents = false, done?: (ok: boolean) => void): void {
     for (const g of groups) if (g.length > 0) this.queue(this.shadows, g, done, { group: g, presents });
@@ -231,6 +287,8 @@ export class PrecompileGate {
     this.qualitySince = null;
     this.background = [];
     this.shadows = [];
+    this.making.clear();
+    this.late.clear();
   }
 
   /** Monotonic generation counter bumped whenever precompile state resets or gives up. */
@@ -243,9 +301,9 @@ export class PrecompileGate {
     return this.wanted === 'start' && (this.startHeldSince === null || now - this.startHeldSince < PRECOMPILE_WAIT_MS) && startHeld();
   }
 
-  /** Nothing wanted, no group waiting and nothing running. */
+  /** Nothing wanted, no group waiting and nothing running or being made. */
   idle(): boolean {
-    return this.wanted === null && this.run === null && this.groups.length === 0 && this.world.length === 0 && this.background.length === 0 && this.shadows.length === 0;
+    return this.wanted === null && this.run === null && this.groups.length === 0 && this.world.length === 0 && this.background.length === 0 && this.shadows.length === 0 && this.making.size === 0;
   }
 
   /** A precompile that holds the present runs now (frames that are not captures are skipped). */
@@ -264,6 +322,8 @@ export class PrecompileGate {
    * background). A background compile holds nothing: false while it runs.
    */
   running(now: number): boolean {
+    for (const m of this.making) if (now - m.since >= PRECOMPILE_WAIT_MS) this.made(m);
+    for (const m of this.late) if (now - m.since >= PRECOMPILE_WAIT_MS) this.came(m, false);
     const r = this.run;
     if (r === null) return false;
     const deadline = r.reason === 'quality' ? this.qualitySince! + PRECOMPILE_STALL_MS : r.startedAt + PRECOMPILE_WAIT_MS;
@@ -273,7 +333,44 @@ export class PrecompileGate {
     this.epoch += 1;
     this.counts.gaveUp += 1;
     if (r.reason === 'quality') this.endHold(now, true);
+    this.letGo(r);
     return false;
+  }
+
+  /** `run` is given up on. Its compile goes on by itself: a driver may need longer for one program than the frames and the groups after it wait. */
+  private letGo(run: Run): void {
+    const told = run.group === undefined ? undefined : this.doneOf.get(run.group);
+    if (told === undefined) return;
+    const m: OnItsWay = { since: run.startedAt, told };
+    this.late.add(m);
+    run.job.done.then(
+      () => this.came(m, true),
+      () => this.came(m, false),
+    );
+  }
+
+  /** A group given up on is there after all (`ok`), or is not and is waited for no longer. */
+  private came(m: OnItsWay, ok: boolean): void {
+    if (!this.late.delete(m)) return;
+    m.told?.(ok);
+    if (!this.disposed()) this.drawAgain();
+  }
+
+  /** A group's own work is over: it is reported built, or once the pipelines it left to the device are there. */
+  private report(group: readonly THREE.Object3D[], ok: boolean, pipelines: Promise<unknown> | undefined): void {
+    const told = this.doneOf.get(group);
+    if (!ok || pipelines === undefined) return void told?.(ok);
+    const m: OnItsWay = { since: performance.now(), told };
+    this.making.add(m);
+    const made = (): void => this.made(m);
+    pipelines.then(made, made);
+  }
+
+  /** The device made (or refused) what `m` waited for, or is waited for no longer. */
+  private made(m: OnItsWay): void {
+    if (!this.making.delete(m)) return;
+    m.told?.(true);
+    if (!this.disposed()) this.drawAgain();
   }
 
   /** A quality change's hold ended (`gaveUp`: its world groups left are built in the background instead). */
@@ -356,14 +453,15 @@ export class PrecompileGate {
       this.epoch += 1;
       this.counts.failed += 1;
       if (group !== undefined) this.doneOf.get(group)?.(false);
+      this.drawAgain();
       return false;
     }
-    const run = { startedAt: now, reason, job };
+    const run: Run = { startedAt: now, reason, job, group };
     this.run = run;
     const settle = (failed: boolean): void => {
       if (this.run !== run) return;
       this.run = null;
-      if (group !== undefined) this.doneOf.get(group)?.(!failed);
+      if (group !== undefined) this.report(group, !failed, job.pipelines);
       if (this.disposed()) return;
       const endedAt = performance.now();
       const ms = endedAt - run.startedAt;
@@ -379,6 +477,7 @@ export class PrecompileGate {
       if (this.groups.length === 0) this.groupsSince = null;
       // The last world group built: the hold ends and frames present (the rest builds in the background).
       if (run.reason === 'quality' && this.world.length === 0) this.endHold(endedAt, false);
+      if (reason === 'background' || presents) this.drawAgain();
       if (chain !== null && chain() && this.hasHeldWork(shadows !== null)) {
         this.clearChain();
         this.chainTimer = setTimeout(() => {

@@ -16,8 +16,8 @@ let queue: Promise<void> = Promise.resolve();
 // `{id, compose: {sources, layer, size, lossless}, mode}` composes a decal page;
 // `{id, plan: {bytes, pixelsMax, stripePixels}, mode}` encodes an image, or plans its stripes past the limit (each
 // job's pixels moved back); `{id, stripe: job, mode}` encodes one; `{id, assemble: {plan, ktx2s}, mode}` joins them;
-// `{id, thumbnail: bytes}` makes an image's tile thumbnail (a PNG); `{id, decode: {bytes, maxPixels}}` an image's RGBA.
-parentPort?.on('message', (m: { id: number; bytes?: Uint8Array; pack?: { sources: Uint8Array[]; layers: PackLayer[]; lossless?: (Uint8Array | null)[]; effort?: EncodeEffort; uastc?: boolean }; compose?: { sources: Uint8Array[]; layer: ComposeLayer; size: number; lossless?: (Uint8Array | null)[]; effort?: EncodeEffort }; thumbnail?: Uint8Array; plan?: { bytes: Uint8Array; pixelsMax: number; stripePixels: number }; stripe?: UastcStripeJob; assemble?: { plan: Pick<UastcStripePlan, 'width' | 'height' | 'topStripes'>; ktx2s: Uint8Array[] }; decode?: { bytes: Uint8Array; maxPixels: number }; mode: Ktx2Mode }) => {
+// `{id, thumbnail: {bytes, edge}}` makes an image's thumbnail (a PNG); `{id, decode: {bytes, maxPixels}}` an image's RGBA.
+parentPort?.on('message', (m: { id: number; bytes?: Uint8Array; pack?: { sources: Uint8Array[]; layers: PackLayer[]; lossless?: (Uint8Array | null)[]; effort?: EncodeEffort; uastc?: boolean }; compose?: { sources: Uint8Array[]; layer: ComposeLayer; size: number; lossless?: (Uint8Array | null)[]; effort?: EncodeEffort }; thumbnail?: { bytes: Uint8Array; edge?: number }; plan?: { bytes: Uint8Array; pixelsMax: number; stripePixels: number }; stripe?: UastcStripeJob; assemble?: { plan: Pick<UastcStripePlan, 'width' | 'height' | 'topStripes'>; ktx2s: Uint8Array[] }; decode?: { bytes: Uint8Array; maxPixels: number }; mode: Ktx2Mode }) => {
   queue = queue.then(async () => {
     if (m.decode !== undefined) {
       const r = await decodeTextureRgba(m.decode.bytes, m.decode.maxPixels);
@@ -36,7 +36,7 @@ parentPort?.on('message', (m: { id: number; bytes?: Uint8Array; pack?: { sources
       return;
     }
     if (m.thumbnail !== undefined) {
-      const png = await makeImageThumbnail(m.thumbnail);
+      const png = await makeImageThumbnail(m.thumbnail.bytes, m.thumbnail.edge);
       parentPort!.postMessage({ id: m.id, result: { thumbnail: png } }, png !== null ? [png.buffer as ArrayBuffer] : []);
       return;
     }

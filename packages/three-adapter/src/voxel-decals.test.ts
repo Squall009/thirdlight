@@ -43,7 +43,8 @@ import { wgslOf, wgslRenderer } from './test-wgsl';
 import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import { VoxelKitMeshes, type VoxelKitRecordLike } from './voxel-kit-pieces';
 import { attachVoxelWorldDecals, voxelWorldDecalsOf, VoxelWorldDecals } from './voxel-world-decals';
-import { createVoxelSurface, type VoxelGridRenderer } from './voxel-surface';
+import type { VoxelGridRenderer } from './voxel-grid-store';
+import { createVoxelSurface } from './voxel-surface';
 
 installProjectedDecalSteps();
 

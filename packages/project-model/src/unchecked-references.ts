@@ -3,9 +3,9 @@
  *
  * The rules read the objects a scene stores. A prefab's own objects, the
  * fields a placed copy changes in its parts, a texture an object gives a
- * graph material's parameter and a script's default asset are read only
- * where they are drawn or run: a project with such a gap (a model's file
- * deleted outside the editor) still opens and takes edits.
+ * graph material's parameter, a script's default asset and a sprite sheet's
+ * images are read only where they are drawn or run: a project with such a gap
+ * (a model's file deleted outside the editor) still opens and takes edits.
  *
  * A delete must not make the gap. It asks here with the content it would
  * leave, and refuses or keeps what is still named. The prefab objects go
@@ -18,6 +18,7 @@ import { resolveMaterialInstances, type MaterialDef } from './materials';
 import { createPrefabAssembler, type AssemblyEntity, type AssemblyPrefab } from './prefab-assembly';
 import { isPrefabLink } from './prefab-links';
 import { composeSceneV4, sceneReferenceRules } from './project-v4';
+import { spriteSheetTextures } from './sprite-sheet';
 import type { ContentCatalogV4, SceneV4 } from './types-v3';
 import { withFound } from './validate';
 
@@ -116,5 +117,8 @@ export function uncheckedReferenceErrors(scenes: readonly SceneV4[], content: Co
       if (p.type === 'assetRef' && typeof p.default === 'string' && p.default !== '' && !assets.has(p.default)) errors.push(missing(`/behaviors/${i}/declaration/properties/${j}/default`, p.default, "a script property's default asset is not in this project"));
     }),
   );
+  (content.spriteSheets ?? []).forEach((s, i) => {
+    for (const id of spriteSheetTextures(s)) if (!assets.has(id)) errors.push(missing(`/spriteSheets/${i}`, id, 'a sprite sheet names an image this project does not have'));
+  });
   return errors;
 }

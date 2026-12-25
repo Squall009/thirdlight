@@ -3,12 +3,14 @@
  * from the authored data on each sync with the runtime's own rig maths, the
  * pose Play starts it at, before input moves it; shown while selected) and
  * the timeline tab's scrub preview — the bound objects at the timeline's
- * time (the runtime's own evaluation, `evaluateTimelineAt`) and the live
- * camera's frustum there. Presentation only: nothing is written to the
- * project. The game's aspect and the project's lens shape the frustums.
+ * time (the runtime's own evaluation, `evaluateTimelineAt`), what their
+ * sprites show there (`scene-sprites.ts`) and the live camera's frustum.
+ * Presentation only: nothing is written to the project. The game's aspect and
+ * the project's lens shape the frustums.
  *
  * Browser-only (three.js).
  */
+import type { TimelineAsset } from '@thirdlight/project-model';
 import * as THREE from 'three';
 import { VIEW_LENS_DEFAULTS } from '@thirdlight/runtime';
 import type { ProjectedEntity } from '../session/projection';
@@ -19,7 +21,7 @@ import type { SceneSource } from './scene-source';
 const DEFAULT_GAME_ASPECT = 16 / 9;
 
 type Pose = { position?: readonly number[]; rotation?: readonly number[]; scale?: readonly number[] };
-export type TimelinePreview = { time: number; transforms: ReadonlyMap<string, Pose>; camera: { entityId: string; progress: number | null } | null };
+export type TimelinePreview = { timeline: TimelineAsset; time: number; transforms: ReadonlyMap<string, Pose>; camera: { entityId: string; progress: number | null } | null };
 
 export interface CameraOverlayHost {
   readonly overlay: THREE.Object3D;
@@ -121,6 +123,7 @@ export class CameraOverlay {
       this.timelineFrustum = null;
     }
     const p = this.timeline;
+    source.sprites.look(p?.timeline ?? null, p?.time);
     if (p === null) {
       root().setAttribute('data-timeline-preview', '');
       this.host.requestRender();

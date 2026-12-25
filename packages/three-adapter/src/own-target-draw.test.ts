@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { ExposureMeter } from './exposure-meter';
-import { drawIntoOwnTarget, pmremWithOutputsAside, putBackOnThrow, type PmremLike } from './own-target-draw';
+import { drawIntoOwnTarget, putBackOnThrow } from './own-target-draw';
 import { FarBrickPalette } from './voxel-far-palette';
 import type { VoxelSurface } from './voxel-surface';
 
@@ -106,6 +106,7 @@ describe('a draw into a target of its own', () => {
 
   it('puts the renderer back when a frame throws inside its scene pass, and leaves a frame that ends alone', () => {
     const scene = scenePass();
+    const drawn = new THREE.Scene();
     const { renderer, state } = recordingRenderer(null, null);
     const three = Object.assign(renderer, { toneMapping: THREE.ACESFilmicToneMapping as THREE.ToneMapping, outputColorSpace: THREE.SRGBColorSpace as string, contextNode: null as unknown });
     const pass = (): void => {
@@ -116,41 +117,42 @@ describe('a draw into a target of its own', () => {
       three.setMRT(scene.mrt);
     };
     expect(() =>
-      putBackOnThrow(three, () => {
+      putBackOnThrow(three, drawn, () => {
         pass();
         throw new Error('a draw failed');
       }),
     ).toThrow('a draw failed');
     expect(state).toEqual({ target: null, face: 0, level: 0, mrt: null });
     expect([three.toneMapping, three.outputColorSpace, three.contextNode]).toEqual([THREE.ACESFilmicToneMapping, THREE.SRGBColorSpace, null]);
-    putBackOnThrow(three, pass);
+    putBackOnThrow(three, drawn, pass);
     expect(state.target).toBe(scene.target);
   });
 
-  it("bakes a sky's PMREM with no outputs while the scene pass holds its two: three's cube camera keeps whatever is set", () => {
-    const scene = scenePass();
-    const { renderer, state, drawn } = recordingRenderer(scene.target, scene.mrt);
-    const three = Object.assign(renderer, { coordinateSystem: THREE.WebGPUCoordinateSystem, xr: { enabled: false }, reversedDepthBuffer: false, autoClear: true });
-    const cube = new THREE.CubeRenderTarget(16);
-    const sky = new THREE.Scene();
-    // A generator whose bake draws as three's does: its cube camera sets its target face by face, never the outputs.
-    const generator: PmremLike = {
-      fromScene: (s) => {
-        new THREE.CubeCamera(0.1, 100, cube).update(three as unknown as THREE.Renderer, s);
-        return { texture: cube.texture, dispose: () => undefined };
-      },
-      fromEquirectangular: () => ({ texture: cube.texture, dispose: () => undefined }),
-      fromCubemap: () => ({ texture: cube.texture, dispose: () => undefined }),
-      dispose: () => undefined,
-    };
-    generator.fromScene(sky);
-    expect(drawn.length).toBe(6);
-    expect(drawn.every((d) => d.mrt === scene.mrt), 'unwrapped, the six faces draw with the scene pass\'s outputs (an empty output struct)').toBe(true);
-    drawn.length = 0;
-    pmremWithOutputsAside(renderer, generator).fromScene(sky);
-    expect(drawn.map((d) => [d.target, d.face, d.mrt])).toEqual([0, 1, 2, 3, 4, 5].map((f) => [cube, f, null]));
-    expect(state.target).toBe(scene.target);
-    expect(state.mrt).toBe(scene.mrt);
-    cube.dispose();
+  it('puts the scene and the way it is drawn back when a frame throws inside a shadow pass, which draws everything black', () => {
+    const { renderer } = recordingRenderer(null, null);
+    const clear = { color: new THREE.Color('#204060'), alpha: 1 };
+    let way: unknown = null;
+    const three = Object.assign(renderer, {
+      getRenderObjectFunction: () => way,
+      setRenderObjectFunction: (fn: unknown) => void (way = fn),
+      getClearColor: (into: THREE.Color) => into.copy(clear.color),
+      getClearAlpha: () => clear.alpha,
+      setClearColor: (color: THREE.Color, alpha: number) => void ((clear.color = color.clone()), (clear.alpha = alpha)),
+    });
+    const drawn = new THREE.Scene();
+    drawn.name = 'the level';
+    const sky = (drawn.background = new THREE.Color('#88aaff'));
+    expect(() =>
+      putBackOnThrow(three, drawn, () => {
+        three.setRenderObjectFunction('as shadows');
+        three.setClearColor(new THREE.Color(0), 0);
+        drawn.name = 'Shadow Map';
+        drawn.background = null;
+        drawn.overrideMaterial = new THREE.MeshBasicMaterial();
+        throw new Error('a caster failed');
+      }),
+    ).toThrow('a caster failed');
+    expect([drawn.name, drawn.background, drawn.overrideMaterial, way]).toEqual(['the level', sky, null, null]);
+    expect([clear.color.getHexString(), clear.alpha]).toEqual(['204060', 1]);
   });
 });

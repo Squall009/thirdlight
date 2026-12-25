@@ -17,6 +17,8 @@ import { freeTexture, textureByteSize } from './resource-bytes';
 export interface TextureHolds {
   /** The decoded texture, held for `holder` (null when it is not available). */
   get(assetId: string, holder: string): Promise<THREE.Texture | null>;
+  /** The texture if it is decoded already, held for `holder` (undefined: `get` it): what draws with it needs no frame more. */
+  now(assetId: string, holder: string): THREE.Texture | undefined;
   /** Stop holding one texture for `holder`. */
   release(assetId: string, holder: string): void;
   /** Stop holding everything `holder` holds. */
@@ -46,6 +48,11 @@ export function textureHolds(resources: ResourceManager | undefined, load: (asse
   return {
     get(assetId, holder) {
       return manager.acquire<THREE.Texture>(kind, assetId, tag + holder, decode(assetId)).catch(() => null);
+    },
+    now(assetId, holder) {
+      const here = manager.peek<THREE.Texture>(kind, assetId);
+      if (here !== undefined) manager.hold(kind, assetId, tag + holder);
+      return here;
     },
     release(assetId, holder) {
       manager.release(kind, assetId, tag + holder);

@@ -56,8 +56,9 @@ export const TEST_GRAPH_KIND: GraphKindDef = {
 
 // ---- The animator controller's graphs (owner kind `animator`) ----------------
 //
-// A controller layer is a state machine: state nodes (a clip, a blend tree
-// or — override layers only — nothing), the fixed Entry (its one wire names
+// A controller layer is a state machine: state nodes (a clip, a blend tree or
+// — override layers only — nothing; in a sprite's controller an animation of
+// its sheet, and nothing else), the fixed Entry (its one wire names
 // the layer's first state) and Any State, and transition wires (one wire per
 // ordered pair of states; the pair's transitions — conditions, crossfade,
 // exit time — are listed on the wire in the Inspector). A blend tree state
@@ -124,6 +125,25 @@ export const ANIMATOR_LAYER_GRAPH_KIND: GraphKindDef = {
   ],
 };
 
+/** The states of a sprite's controller: each plays one animation of the sheet the object's sprite shows. */
+export const ANIMATOR_SPRITE_GRAPH_KIND: GraphKindDef = {
+  ...ANIMATOR_GRAPH_KIND,
+  kind: 'animator-sprite',
+  label: 'Animator of a sprite',
+  nodes: [
+    ...ANIMATOR_NODES.filter((n) => n.type === 'entry' || n.type === 'any'),
+    {
+      type: 'sprite',
+      label: 'State',
+      category: 'States',
+      description: "Plays one animation of the object's sprite sheet, from its first picture.",
+      ...TRANSITION_PORTS,
+      titleField: 'name',
+      fields: [{ key: 'animation', label: 'Animation', type: 'string', default: '', maxLength: 128 }, ...STATE_COMMON_FIELDS, SPEED_PARAMETER_FIELD],
+    },
+  ],
+};
+
 /** A 1D blend tree state's clips. */
 export const ANIMATOR_BLEND_GRAPH_KIND: GraphKindDef = {
   kind: 'animator-blend',
@@ -156,6 +176,7 @@ export const GRAPH_KINDS: Readonly<Record<string, GraphKindDef>> = {
   [TEST_GRAPH_KIND.kind]: TEST_GRAPH_KIND,
   [ANIMATOR_GRAPH_KIND.kind]: ANIMATOR_GRAPH_KIND,
   [ANIMATOR_LAYER_GRAPH_KIND.kind]: ANIMATOR_LAYER_GRAPH_KIND,
+  [ANIMATOR_SPRITE_GRAPH_KIND.kind]: ANIMATOR_SPRITE_GRAPH_KIND,
   [ANIMATOR_BLEND_GRAPH_KIND.kind]: ANIMATOR_BLEND_GRAPH_KIND,
   // Visual scripts (owner kind `behavior`).
   [BEHAVIOR_GRAPH_KIND.kind]: BEHAVIOR_GRAPH_KIND,

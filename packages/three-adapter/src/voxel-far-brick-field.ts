@@ -20,7 +20,7 @@ import { DISTANCE_BRICK_BAND_VOXELS, DISTANCE_BRICK_CELLS, DISTANCE_BRICK_SIDE, 
 
 import type { N } from './effects-tsl';
 import { texelTexture3D } from './texel-texture-node';
-import type { VoxelShaderGrids } from './voxel-surface';
+import type { VoxelShaderGrids } from './voxel-grid-store';
 import { addHeaviest, heaviestTwo } from './voxel-surface-sets';
 
 const TSL: N = TSLTyped;

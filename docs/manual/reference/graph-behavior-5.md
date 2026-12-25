@@ -1,8 +1,317 @@
-# Graph: Visual script (part 5, from Camera)
+# Graph: Visual script (part 5, from Save)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="graph-behavior--save"></a>
+## Save
+
+- Saved value (`api.save.get`): The value kept under `key` (undefined when there is none).
+- Save value (`api.save.set`): Keep a value under `key`; `false` when it does not fit (a bad key, 64 keys, 4 KB).
+- Remove saved value (`api.save.remove`): Forget the value under `key`.
+- Saved keys (`api.save.keys`): The keys of the kept values.
+
+<a id="node-behavior--api-save-get"></a>
+### Saved value (`api.save.get`)
+
+The value kept under `key` (undefined when there is none).
+
+Inputs:
+
+- `key` (string)
+
+Outputs:
+
+- `value` (number): type from field `value_type`
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `key` | key | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
+
+<a id="node-behavior--api-save-set"></a>
+### Save value (`api.save.set`)
+
+Keep a value under `key`; `false` when it does not fit (a bad key, 64 keys, 4 KB).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `key` (string)
+- `value` (number): type from field `value_type`
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `key` | key | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
+| `value` | value | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-save-remove"></a>
+### Remove saved value (`api.save.remove`)
+
+Forget the value under `key`.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `key` (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `key` | key | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-save-keys"></a>
+### Saved keys (`api.save.keys`)
+
+The keys of the kept values.
+
+Outputs:
+
+- `value` (list)
+
+<a id="graph-behavior--splines"></a>
+## Splines
+
+- Spline length (`api.splines.length`): Metres along an object's spline (null when the object carries none or is not loaded). An empty entity means this object.
+- Spline point at (`api.splines.at`): The place and cross-section `distance` metres along an object's spline (clamped to its ends; a closed one wraps), or null without one. An empty entity means this object.
+- Nearest on spline (`api.splines.nearest`): The nearest place on an object's spline to a world position (`level`: measured across the ground, x and z only), or null without one. An empty entity means this object.
+
+<a id="node-behavior--api-splines-length"></a>
+### Spline length (`api.splines.length`)
+
+Metres along an object's spline (null when the object carries none or is not loaded). An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+
+Outputs:
+
+- `value` (number)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-splines-at"></a>
+### Spline point at (`api.splines.at`)
+
+The place and cross-section `distance` metres along an object's spline (clamped to its ends; a closed one wraps), or null without one. An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+- `distance` (number)
+
+Outputs:
+
+- `distance` (number)
+- `position` (vector)
+- `tangent` (vector)
+- `right` (vector)
+- `up` (vector)
+- `width` (number)
+- `roll` (number)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `distance` | distance | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-splines-nearest"></a>
+### Nearest on spline (`api.splines.nearest`)
+
+The nearest place on an object's spline to a world position (`level`: measured across the ground, x and z only), or null without one. An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+- `position` (vector)
+- `level` (boolean)
+
+Outputs:
+
+- `distance` (number)
+- `position` (vector)
+- `offset` (number)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `position` | position | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+| `level` | level | boolean | `false` |  |
+
+<a id="graph-behavior--voxels"></a>
+## Voxels
+
+- Worlds (`api.voxels.worlds`): The loaded worlds' names, in load order.
+- Voxels changes (`api.voxels.changes`): The changes swapped in since the previous step, every world's, in swap order.
+- Voxels waits (`api.voxels.waits`): The `whenResident` waits answered at this step's start.
+- Voxels saves (`api.voxels.saves`): The saves (`save()`) answered at this step's start.
+- Voxels paths (`api.voxels.paths`): The paths (`findPath`) answered at this step's start, in the order asked.
+- Voxels reaches (`api.voxels.reaches`): The reaches (`reach`) answered at this step's start, in the order asked.
+- Voxels mismatches (`api.voxels.mismatches`): The restored chunks found made on other world files than now, since the previous step, and whether the save was kept there.
+- Voxel at (`api.voxels.get`): The voxel at a world position, or null where the world is not loaded there (never air for that). Inside a structure: its voxel where its cell is not air, else the world's own.
+- Light coverage at (`api.voxels.coverageAt`): How much of the light a cell at a world position blocks, 0 (open) to 1 (solid): the world's own voxels joined with the props marked `affectsLighting` standing in it (never part of the voxels, never saved). In a structure's cell that is not air, the structure's own coverage. Null where the world is not loaded there, or the cell's piece is not built yet.
+- Save voxel changes (`api.voxels.save`): Make a save of the game's changes to the world (its structures' too): returns the save's id, answered in `ctx.voxels.saves` at a later step with the save's bytes (and the same as text for a save document).
+
+<a id="node-behavior--api-voxels-worlds"></a>
+### Worlds (`api.voxels.worlds`)
+
+The loaded worlds' names, in load order.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (list)
+
+<a id="node-behavior--api-voxels-changes"></a>
+### Voxels changes (`api.voxels.changes`)
+
+The changes swapped in since the previous step, every world's, in swap order.
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-voxels-waits"></a>
+### Voxels waits (`api.voxels.waits`)
+
+The `whenResident` waits answered at this step's start.
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-voxels-saves"></a>
+### Voxels saves (`api.voxels.saves`)
+
+The saves (`save()`) answered at this step's start.
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-voxels-paths"></a>
+### Voxels paths (`api.voxels.paths`)
+
+The paths (`findPath`) answered at this step's start, in the order asked.
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-voxels-reaches"></a>
+### Voxels reaches (`api.voxels.reaches`)
+
+The reaches (`reach`) answered at this step's start, in the order asked.
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-voxels-mismatches"></a>
+### Voxels mismatches (`api.voxels.mismatches`)
+
+The restored chunks found made on other world files than now, since the previous step, and whether the save was kept there.
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-voxels-get"></a>
+### Voxel at (`api.voxels.get`)
+
+The voxel at a world position, or null where the world is not loaded there (never air for that). Inside a structure: its voxel where its cell is not air, else the world's own.
+
+Inputs:
+
+- `x` (number)
+- `y` (number)
+- `z` (number)
+
+Outputs:
+
+- `material` (number)
+- `role` (number)
+- `shape` (number)
+- `wetness` (number)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `x` | x | number | `0` | -1000000000 – 1000000000 |
+| `y` | y | number | `0` | -1000000000 – 1000000000 |
+| `z` | z | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-voxels-coverage-at"></a>
+### Light coverage at (`api.voxels.coverageAt`)
+
+How much of the light a cell at a world position blocks, 0 (open) to 1 (solid): the world's own voxels joined with the props marked `affectsLighting` standing in it (never part of the voxels, never saved). In a structure's cell that is not air, the structure's own coverage. Null where the world is not loaded there, or the cell's piece is not built yet.
+
+Inputs:
+
+- `x` (number)
+- `y` (number)
+- `z` (number)
+
+Outputs:
+
+- `value` (number)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `x` | x | number | `0` | -1000000000 – 1000000000 |
+| `y` | y | number | `0` | -1000000000 – 1000000000 |
+| `z` | z | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-voxels-save"></a>
+### Save voxel changes (`api.voxels.save`)
+
+Make a save of the game's changes to the world (its structures' too): returns the save's id, answered in `ctx.voxels.saves` at a later step with the save's bytes (and the same as text for a save document).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (number)
 
 <a id="graph-behavior--camera"></a>
 ## Camera
@@ -1143,286 +1452,3 @@ Fields:
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
 | `docId` | document | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-ui-play"></a>
-### Play UI tween (`api.ui.play`)
-
-Play a tween of a document (on a widget, or the whole document). Presentation only.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `docId` "document" (string)
-- `tween` (string)
-- `widgetId` "widget" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `docId` | document | string | `""` | ≤ 256 chars |
-| `tween` | tween | string | `""` | ≤ 256 chars |
-| `widgetId` | widget | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-ui-focus"></a>
-### Focus UI widget (`api.ui.focus`)
-
-Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `docId` "document" (string)
-- `widgetId` "widget" (string)
-- `index` "list item" (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `docId` | document | string | `""` | ≤ 256 chars |
-| `widgetId` | widget | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-ui-set-text"></a>
-### Set UI input text (`api.ui.setText`)
-
-Set a text input's text (cut to its `maxLength`), shown at once, while the field is being typed in too (the caret goes to the end); it raises no change event. `index` names the list item the input is in. A password takes only `''` (clearing it). `false` for an unknown document, a bad widget id or index, or a text longer than 256 characters. Presentation only: not in the digest, and a replay sets i
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `docId` "document" (string)
-- `widgetId` "widget" (string)
-- `text` (string)
-- `index` "list item" (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `docId` | document | string | `""` | ≤ 256 chars |
-| `widgetId` | widget | string | `""` | ≤ 256 chars |
-| `text` | text | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-ui-view"></a>
-### UI view (`api.ui.view`)
-
-The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
-
-Outputs:
-
-- `width` (number)
-- `height` (number)
-- `aspect` (number)
-- `pixelRatio` "pixel ratio" (number)
-
-<a id="node-behavior--api-ui-events"></a>
-### UI events (`api.ui.events`)
-
-The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order.
-
-Outputs:
-
-- `value` (list)
-
-<a id="node-behavior--api-ui-event"></a>
-### UI event (`api.ui.event`)
-
-The first UI event of this step with this name (a button's or an input's event), or null.
-
-Inputs:
-
-- `name` (string)
-
-Outputs:
-
-- `secret` (boolean)
-- `name` (string)
-- `length` (number)
-- `kind` (string)
-- `doc` (string)
-- `widget` (string)
-- `value` (number): type from field `value_type`
-- `index` (number)
-- `from_widget` "from widget" (string)
-- `from_index` "from index" (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `name` | name | string | `""` | ≤ 256 chars |
-| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
-
-<a id="graph-behavior--stats"></a>
-## Stats
-
-- Stats fps (`api.stats.fps`): Frames drawn per second over the window.
-- Stats frame ms (`api.stats.frameMs`): The time from one frame to the next (ms).
-- Stats cpu ms (`api.stats.cpuMs`): The page thread's work per frame (ms): the simulation's steps when it runs on the page, the frame's host work and the draw calls' submission.
-- Stats gpu ms (`api.stats.gpuMs`): The GPU's time per frame (ms) from timestamp queries; null where the browser or GPU has none (not measured).
-- Stats draw calls (`api.stats.drawCalls`): Draw calls of the last frame.
-- Stats triangles (`api.stats.triangles`): Triangles of the last frame.
-- Stats texture bytes (`api.stats.textureBytes`): Texture bytes resident on the GPU (streamed and fixed, images inside models included).
-- Stats texture budget bytes (`api.stats.textureBudgetBytes`): The texture budget (bytes): the machine's, under the setting texture_budget_mb where set (an upper bound).
-- Stats geometry bytes (`api.stats.geometryBytes`): Geometry bytes of the loaded models.
-- Stats entities (`api.stats.entities`): Objects in the simulation.
-- Stats quality (`api.stats.quality`): The quality level drawn: its id ("low", "medium", "high", or one of the project's own levels).
-- Stats frame rate cap (`api.stats.frameRateCap`): The frame-rate cap the page draws under (30, 60 or 120 fps), or null for none (the display's rate).
-- Stats occlusion (`api.stats.occlusion`): Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's).
-- Stats lighting (`api.stats.lighting`): The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes).
-- Stats prepared (`api.stats.prepared`): How far the shaders the page builds ahead have come: a loading or title screen can show a bar of `done` over `total` and let the player go on before it is full; the rest are then built while the game runs, one now and then, each perhaps a late frame.
-- Stats window ms (`api.stats.windowMs`): The window the times are measured over (ms).
-- Stats audio (`api.stats.audio`): Whether the page's sound is on (reported again as soon as it changes): `locked` until the browser lets it start (an editor's Play starts it at once; an exported page opened cold needs the player's first click, tap or key), `unlocked` once it plays, `blocked` when the browser refused it or there is no output device, `unsupported` without Web Audio. A title screen can say "press any key" while it is
-
-<a id="node-behavior--api-stats-fps"></a>
-### Stats fps (`api.stats.fps`)
-
-Frames drawn per second over the window.
-
-Outputs:
-
-- `value` (number)
-
-<a id="node-behavior--api-stats-frame-ms"></a>
-### Stats frame ms (`api.stats.frameMs`)
-
-The time from one frame to the next (ms).
-
-Outputs:
-
-- `avg` (number)
-- `worst` (number)
-
-<a id="node-behavior--api-stats-cpu-ms"></a>
-### Stats cpu ms (`api.stats.cpuMs`)
-
-The page thread's work per frame (ms): the simulation's steps when it runs on the page, the frame's host work and the draw calls' submission.
-
-Outputs:
-
-- `avg` (number)
-- `worst` (number)
-
-<a id="node-behavior--api-stats-gpu-ms"></a>
-### Stats gpu ms (`api.stats.gpuMs`)
-
-The GPU's time per frame (ms) from timestamp queries; null where the browser or GPU has none (not measured).
-
-Outputs:
-
-- `avg` (number)
-- `worst` (number)
-- `found` (boolean)
-
-<a id="node-behavior--api-stats-draw-calls"></a>
-### Stats draw calls (`api.stats.drawCalls`)
-
-Draw calls of the last frame.
-
-Outputs:
-
-- `value` (number)
-
-<a id="node-behavior--api-stats-triangles"></a>
-### Stats triangles (`api.stats.triangles`)
-
-Triangles of the last frame.
-
-Outputs:
-
-- `value` (number)
-
-<a id="node-behavior--api-stats-texture-bytes"></a>
-### Stats texture bytes (`api.stats.textureBytes`)
-
-Texture bytes resident on the GPU (streamed and fixed, images inside models included).
-
-Outputs:
-
-- `value` (number)
-
-<a id="node-behavior--api-stats-texture-budget-bytes"></a>
-### Stats texture budget bytes (`api.stats.textureBudgetBytes`)
-
-The texture budget (bytes): the machine's, under the setting texture_budget_mb where set (an upper bound).
-
-Outputs:
-
-- `value` (number)
-
-<a id="node-behavior--api-stats-geometry-bytes"></a>
-### Stats geometry bytes (`api.stats.geometryBytes`)
-
-Geometry bytes of the loaded models.
-
-Outputs:
-
-- `value` (number)
-
-<a id="node-behavior--api-stats-entities"></a>
-### Stats entities (`api.stats.entities`)
-
-Objects in the simulation.
-
-Outputs:
-
-- `value` (number)
-
-<a id="node-behavior--api-stats-quality"></a>
-### Stats quality (`api.stats.quality`)
-
-The quality level drawn: its id ("low", "medium", "high", or one of the project's own levels).
-
-Outputs:
-
-- `value` (string)
-
-<a id="node-behavior--api-stats-frame-rate-cap"></a>
-### Stats frame rate cap (`api.stats.frameRateCap`)
-
-The frame-rate cap the page draws under (30, 60 or 120 fps), or null for none (the display's rate).
-
-Outputs:
-
-- `value` (number)
-- `found` (boolean)
-
-<a id="node-behavior--api-stats-occlusion"></a>
-### Stats occlusion (`api.stats.occlusion`)
-
-Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's).
-
-Outputs:
-
-- `path` (string)
-- `tested` (number)
-- `culled` (number)
-
-<a id="node-behavior--api-stats-lighting"></a>
-### Stats lighting (`api.stats.lighting`)
-
-The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes).
-
-Outputs:
-
-- `tier` (string)
-- `live` (boolean)
-- `settled` (boolean)
-- `nearSettled` "near settled" (boolean)

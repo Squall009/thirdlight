@@ -14,6 +14,7 @@
  * quadratic in a large graph whose every node has a warning).
  */
 import type { GraphDocument, GraphKindDef, GraphNode, MaterialDef } from '@thirdlight/project-model';
+import { parametersFilledByInstances } from '@thirdlight/project-model/material-reads';
 import { materialGraphProblems, type MaterialFunctionLike } from '@thirdlight/three-adapter';
 
 import { diagnoseGraph, portsResolver } from '../graph/model';
@@ -77,7 +78,8 @@ export function materialIssuesOf(materials: readonly MaterialDef[], graphs: read
     const rules = diagnoseGraph(kind, g, portsResolver(kind, g, materialPortContext(m.parameters, graphs, kinds)));
     // Per-layer slots compile as their array's key.
     const input = slotProblemInput(m, textures);
-    const compiled = materialGraphProblems({ graph: g, ...(input.parameters !== undefined ? { parameters: input.parameters as unknown as Parameters<typeof materialGraphProblems>[0]['parameters'] } : {}) }, functions, input.textureIds);
+    const parameters = parametersFilledByInstances({ ...m, parameters: input.parameters }, materials);
+    const compiled = materialGraphProblems({ graph: g, ...(parameters !== undefined ? { parameters: parameters as unknown as Parameters<typeof materialGraphProblems>[0]['parameters'] } : {}) }, functions, input.textureIds);
     const label = labeller(kind, g.nodes);
     return [...rules, ...compiled].map((p, i) => ({
       key: `material:${m.materialId}:${i}`,

@@ -26,8 +26,9 @@ every thread, as the page does. Nothing is read while the tab is closed.
   own ms without what ran inside), the simulation's ticks in it each with its spans, and each job by worker.
 - **Budget.** The tier's budget per thread and category (every tier 60 Hz), beside the mean and
   worst own time a frame over the kept frames and the use; a category over its budget is marked red. Under it the
-  GPU's planned shares and the frame arbiter's time slices (what the streaming and upload steps may each spend a
-  frame: a table of limits, not a scheduler; they are not summed against the frame).
+  GPU's planned shares and the frame arbiter's time slices (the most each streaming and upload step may spend a
+  frame) and, while a game's frames are shown, what the page's may take of a frame together: they share what drawing
+  leaves of it.
 - **Counters.** Draw calls and triangles of the last frame, instance copies (and those in view), page heap,
   texture and geometry memory, GPU resources, voxel chunks, instances, triangles and far-field memory, the job
   queues (and the voxel workers' longest job by kind, lane and chunk-tree level), and the profiler's own cost (spans a frame and a span's cost). Under them the **Memory** table: every
@@ -104,7 +105,7 @@ address takes it, and each file is an ordinary download. A bad value writes noth
 Beside it a desktop build takes `--tl-cpu-profile` (a CPU profile of the page over the first capture's window, or
 every window with `=repeat`, valid with `--tl-capture` only), `--tl-trace=<10–30>` (one browser trace window a run: the compositor, the GPU process and frame
 scheduling) and `--tl-page=<name>=<value>` (a page flag from a fixed list: `occlusion=off`,
-`frameRateCap=30|60|120|none`, `poseSkip=off`, `lateCopies=same`), for a comparison without a build; the files and
+`frameRateCap=30|60|120|none`, `poseSkip=off`, `springs=off`, `lateCopies=same`), for a comparison without a build; the files and
 rules are in the desktop export guide's [Taking a capture](../guides/desktop-export.md#taking-a-capture).
 
 Each file is the capture above (the profile as it was at the window's end: the last frames of each thread, the

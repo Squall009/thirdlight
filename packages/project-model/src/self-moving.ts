@@ -63,6 +63,7 @@ export const SELF_MOVING_COMPONENTS: Readonly<Record<string, boolean>> = Object.
   waterBody: false,
   fogBody: false,
   parts: false,
+  sprite: false,
 });
 
 /** Whether an entity with these components is moved by one of them. */

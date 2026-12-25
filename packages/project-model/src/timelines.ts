@@ -16,6 +16,9 @@
  * - `transform`  the target's transform [position, rotation, scale, easing];
  * - `animator`   the target's animator [kind set | trigger | play, name,
  *                value, fade, layer];
+ * - `sprite`     the target's sprite, when no animator plays it [animation
+ *                from its start, or one frame held, speed], and with or
+ *                without one where the figure faces [direction];
  * - `audio`      [kind music | release | stinger | sfx, asset, fade, volume,
  *                loop, duration, at (a slot: positional), maxLateMs (how late
  *                a stinger or sfx whose file is not ready may still start)]; track
@@ -52,7 +55,9 @@
 import { canonicalJsonValue } from '@thirdlight/shared';
 import { AUDIO_MAX_LATE_MS_LIMIT } from './content-limits';
 import { MAX_MATERIAL_SLOTS } from './materials';
-import { ID_RE } from './validate';
+import { SPRITE_COMPONENT_LIMITS, SPRITE_TURNS, type SpriteTurn } from './sprite';
+import { SPRITE_DIRECTIONS, type SpriteDirection } from './sprite-sheet';
+import { ID_RE, isValidName } from './validate';
 import type { ModelErrorV2 } from './errors';
 import { isPlainObject } from './validate';
 
@@ -78,7 +83,7 @@ export const TIMELINE_LIMITS = Object.freeze({
   params: 16,
 });
 
-export const TIMELINE_TRACK_TYPES = ['camera', 'transform', 'animator', 'audio', 'dialogue', 'effect', 'activation', 'signal', 'fade', 'letterbox', 'wait', 'material', 'materialSwap', 'environment', 'mode', 'character'] as const;
+export const TIMELINE_TRACK_TYPES = ['camera', 'transform', 'animator', 'sprite', 'audio', 'dialogue', 'effect', 'activation', 'signal', 'fade', 'letterbox', 'wait', 'material', 'materialSwap', 'environment', 'mode', 'character'] as const;
 export type TimelineTrackType = (typeof TIMELINE_TRACK_TYPES)[number];
 
 /** How a value moves from the previous key to this one (`step`: holds the previous value, then jumps). */
@@ -86,7 +91,7 @@ export const TIMELINE_EASINGS = ['linear', 'step', 'easeIn', 'easeOut', 'easeInO
 export type TimelineEasing = (typeof TIMELINE_EASINGS)[number];
 
 /** Tracks that act on one bound object (`target` is required). */
-export const TIMELINE_TARGET_TRACKS: readonly TimelineTrackType[] = ['transform', 'animator', 'activation', 'material', 'materialSwap', 'character'];
+export const TIMELINE_TARGET_TRACKS: readonly TimelineTrackType[] = ['transform', 'animator', 'sprite', 'activation', 'material', 'materialSwap', 'character'];
 
 /** How a character key moves its character: `place` puts it there at once, `walk` has its controller walk it there. */
 export const TIMELINE_CHARACTER_MODES = ['place', 'walk'] as const;
@@ -109,12 +114,21 @@ export interface TimelineKey {
   position?: [number, number, number];
   rotation?: [number, number, number, number];
   scale?: [number, number, number];
-  // animator / audio
+  // animator, audio
   kind?: 'set' | 'trigger' | 'play' | 'music' | 'release' | 'stinger' | 'sfx';
   name?: string;
   value?: TimelineValue | boolean;
   fade?: number;
   layer?: number;
+  // sprite
+  /** An animation of the sheet, played from its start. */
+  animation?: string;
+  /** One frame of the sheet, held. */
+  frame?: string;
+  /** How fast its animations play from here on (1: as the sheet has them). */
+  speed?: number;
+  direction?: SpriteTurn | SpriteDirection;
+  // audio
   asset?: string;
   volume?: number;
   loop?: boolean;
@@ -159,7 +173,7 @@ export interface TimelineTrack {
   name?: string;
   /** A muted track does nothing (editing aid). */
   muted?: boolean;
-  /** The bound object (a slot name): transform, animator, activation, material. */
+  /** The bound object (a slot name) of the tracks in {@link TIMELINE_TARGET_TRACKS}. */
   target?: string;
   keys: TimelineKey[];
   /** camera: what happens at the end (absent: release). */
@@ -216,6 +230,7 @@ const TRACK_EXTRA: Record<TimelineTrackType, readonly string[]> = {
   camera: ['end', 'endBlend', 'endBlendTime'],
   transform: ['target'],
   animator: ['target'],
+  sprite: ['target'],
   audio: ['releaseMusic'],
   dialogue: [],
   effect: [],
@@ -234,6 +249,7 @@ const KEY_FIELDS: Record<TimelineTrackType, readonly string[]> = {
   camera: ['time', 'camera', 'release', 'blend', 'blendTime', 'progress', 'easing'],
   transform: ['time', 'position', 'rotation', 'scale', 'easing'],
   animator: ['time', 'kind', 'name', 'value', 'fade', 'layer'],
+  sprite: ['time', 'animation', 'frame', 'speed', 'direction'],
   audio: ['time', 'kind', 'asset', 'fade', 'volume', 'loop', 'duration', 'at', 'maxLateMs'],
   dialogue: ['time', 'dialogue', 'node', 'wait'],
   effect: ['time', 'effect', 'duration', 'at', 'position', 'params'],
@@ -333,6 +349,16 @@ function validateKey(type: TimelineTrackType, k: unknown, path: string, duration
       if (k['kind'] !== 'play' && (k['fade'] !== undefined || k['layer'] !== undefined)) err(errors, 'field_unexpected', path, 'fade and layer belong to a play key', undefined, 'kind play');
       num(errors, k['fade'], `${path}/fade`, 0, 10, 'fade (seconds)');
       if (k['layer'] !== undefined && !(Number.isInteger(k['layer']) && isNum(k['layer'], 0, 15))) err(errors, 'field_value', `${path}/layer`, 'layer is an integer 0–15', k['layer'], '0..15');
+      break;
+    }
+    case 'sprite': {
+      const { animation, frame } = k;
+      if (animation !== undefined && !(typeof animation === 'string' && isValidName(animation))) err(errors, 'field_value', `${path}/animation`, "animation is the name of one of the sheet's animations", animation, 'a name');
+      if (frame !== undefined && !(typeof frame === 'string' && isValidName(frame))) err(errors, 'field_value', `${path}/frame`, "frame is the id of one of the sheet's frames", frame, 'a frame id');
+      if (animation !== undefined && frame !== undefined) err(errors, 'field_unexpected', `${path}/frame`, 'a sprite key plays an animation or holds one frame', frame, 'animation | frame');
+      num(errors, k['speed'], `${path}/speed`, SPRITE_COMPONENT_LIMITS.speed.min, SPRITE_COMPONENT_LIMITS.speed.max, 'speed');
+      oneOf(errors, k['direction'], `${path}/direction`, [...SPRITE_TURNS, ...SPRITE_DIRECTIONS], 'direction');
+      if (animation === undefined && frame === undefined && k['speed'] === undefined && k['direction'] === undefined) err(errors, 'field_missing', path, 'a sprite key plays an animation, holds a frame, sets the speed or turns the figure', undefined, 'animation | frame | speed | direction');
       break;
     }
     case 'audio': {

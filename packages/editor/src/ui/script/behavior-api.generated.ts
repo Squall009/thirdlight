@@ -116,13 +116,14 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
     {
       "name": "clip",
       "kind": "property",
-      "detail": "string"
+      "detail": "string",
+      "doc": "The clip's name, or the sprite's animation."
     },
     {
       "name": "stepIndex",
       "kind": "property",
       "detail": "number",
-      "doc": "The step in which the clip passed the event."
+      "doc": "The step in which it was passed."
     }
   ],
   "AudioMusicState": [
@@ -174,7 +175,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "play",
       "kind": "method",
       "detail": "(state: string, fade?: number | undefined, layer?: number | undefined, time?: number | undefined): boolean",
-      "doc": "Go to a state by name over `fade` seconds (0: at once), on layer `layer` (0: the base layer, 1 the first override layer), the state starting at normalized time `time` (0–1 of its length; 0: its beginning). False for an unknown state or laye"
+      "doc": "Go to a state by name over `fade` seconds (0: at once; a sprite's states always change at once), on layer `layer` (0: the base layer, 1 the first override layer), the state starting at normalized time `time` (0–1 of its length; 0: its begin"
     },
     {
       "name": "setLookTarget",
@@ -730,6 +731,14 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "returns": "BehaviorAnimatorHandle",
       "optional": true,
       "doc": "An entity's animator (`ctx.animator(id)?.set('speed', 1)`), or null when it has none."
+    },
+    {
+      "name": "sprite",
+      "kind": "method",
+      "detail": "(entityId: string): BehaviorSpriteHandle | null",
+      "returns": "BehaviorSpriteHandle",
+      "optional": true,
+      "doc": "An entity's sprite (`ctx.sprite(id)?.play('walk')`), or null when it has none."
     },
     {
       "name": "events",
@@ -2620,6 +2629,92 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "The nearest place on an object's spline to a world position (`level`: measured across the ground, x and z only), or null without one."
     }
   ],
+  "BehaviorSpriteHandle": [
+    {
+      "name": "play",
+      "kind": "method",
+      "detail": "(name?: string | undefined, restart?: boolean | undefined): boolean",
+      "doc": "Play an animation of its sheet from the start. The one that plays already goes on, unless `restart` starts it again. Without a name it goes on where it was held, or starts again when it had ended. What waited in the queue goes. False when t"
+    },
+    {
+      "name": "queue",
+      "kind": "method",
+      "detail": "(name: string): boolean",
+      "doc": "Play an animation when the one that plays now reaches its end (a looping one: the end of this round), after those that wait already; at once while nothing plays. False when the sheet has no such animation."
+    },
+    {
+      "name": "stop",
+      "kind": "method",
+      "detail": "(): void",
+      "doc": "Hold the picture it shows. `play()` goes on from there."
+    },
+    {
+      "name": "show",
+      "kind": "method",
+      "detail": "(frame: string): boolean",
+      "doc": "Show one frame of its sheet instead of an animation, until one is played (an item's picture, a lever's other side)."
+    },
+    {
+      "name": "setSpeed",
+      "kind": "method",
+      "detail": "(speed: number): boolean",
+      "doc": "Set the playback speed: 1 as the sheet has it, 0 holds the picture. False for a value outside 0–10."
+    },
+    {
+      "name": "speed",
+      "kind": "method",
+      "detail": "(): number",
+      "doc": "The playback speed."
+    },
+    {
+      "name": "setDirection",
+      "kind": "method",
+      "detail": "(direction: string): boolean",
+      "doc": "Where the figure faces: `object` (as its object is turned), `movement` (the way it last moved), or one side every view sees: `front`, `front-right`, `right`, `back-right`, `back`, `back-left`, `left`, `front-left`. False for another word."
+    },
+    {
+      "name": "face",
+      "kind": "method",
+      "detail": "(x: number, z: number): boolean",
+      "doc": "Turn the figure to a direction on the ground (world x and z, any length), until `setDirection` says otherwise. Every view shows the side it then sees. False for 0, 0."
+    },
+    {
+      "name": "setSheet",
+      "kind": "method",
+      "detail": "(sheetId: string): boolean",
+      "doc": "Show another sprite sheet (another costume): it goes on in the animation of the same name, else at the start of that sheet's first. False when the game has no such sheet."
+    },
+    {
+      "name": "sheet",
+      "kind": "method",
+      "detail": "(): string",
+      "doc": "The id of the sprite sheet it shows."
+    },
+    {
+      "name": "animation",
+      "kind": "method",
+      "detail": "(): string",
+      "doc": "The name of its animation (\"\" while it shows one frame)."
+    },
+    {
+      "name": "step",
+      "kind": "method",
+      "detail": "(): number",
+      "doc": "Which step of its animation shows, from 0."
+    },
+    {
+      "name": "time",
+      "kind": "method",
+      "detail": "(): number",
+      "doc": "Seconds into its animation, as at speed 1."
+    },
+    {
+      "name": "playing",
+      "kind": "method",
+      "detail": "(): boolean",
+      "doc": "Whether its animation plays: false once one that does not loop has reached its end, while it is held, and while one frame shows."
+    }
+  ],
   "BehaviorStats": [
     {
       "name": "fps",
@@ -4362,6 +4457,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "number | undefined",
       "optional": true,
       "doc": "Whether the render scale drops while the GPU runs over budget (0 off, 1 on; absent: off)."
+    },
+    {
+      "name": "sharp_pixels",
+      "kind": "property",
+      "detail": "number | undefined",
+      "optional": true,
+      "doc": "Whether every quality level draws the display's own pixels, none smoothed over time or enlarged softly (0 off, 1 on; absent: off)."
     },
     {
       "name": "occlusion_culling",

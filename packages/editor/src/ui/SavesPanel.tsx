@@ -202,7 +202,7 @@ export function SavesPanel({ schema, error, onSave, onClearPlaySave, note }: Pro
                 const { engine: _e, ...rest } = f;
                 const v = e.target.value;
                 // A field driving the frame-rate cap is an enum of its choices (none: the display's rate).
-                // The render settings' fields take their shapes too (AO an enum of its kinds, the scale a 0.5–1 number, dynamic resolution a bool), the pad style an enum of its styles, the texture memory a 1–MEMORY_SCALE_MAX scale.
+                // The render settings' fields take their shapes too (AO an enum of its kinds, the scale a 0.5–1 number, dynamic resolution and sharp pixels a bool), the pad style an enum of its styles, the texture memory a 1–MEMORY_SCALE_MAX scale.
                 const capField =
                   v === 'frameRateCap'
                     ? { type: 'enum' as const, values: [...FRAME_RATE_CAP_CHOICES], default: 'none' }
@@ -210,7 +210,7 @@ export function SavesPanel({ schema, error, onSave, onClearPlaySave, note }: Pro
                       ? { type: 'enum' as const, values: [...AMBIENT_OCCLUSION_KINDS], default: AMBIENT_OCCLUSION_NEW_PROJECT }
                       : v === 'renderScale'
                         ? { type: 'number' as const, min: RENDER_SCALE_MIN, max: RENDER_SCALE_MAX, default: RENDER_SCALE_MAX }
-                        : v === 'dynamicResolution'
+                        : v === 'dynamicResolution' || v === 'sharpPixels'
                           ? { type: 'bool' as const, default: false }
                           : v === 'padStyle'
                             ? { type: 'enum' as const, values: [...PAD_STYLES], default: 'auto' }

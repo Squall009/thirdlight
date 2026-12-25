@@ -76,6 +76,19 @@ type MaterialFields = THREE.Material & {
  */
 export const SHADOW_POSITION_ATTRIBUTE_KEY = '__tlShadowPositionAttribute';
 
+/** What every light's shadow pass colours a plain caster with (only its alpha is read, and it is whole). */
+const PLAIN_SHADOW = vec4(0, 0, 0, 1);
+
+/**
+ * `material`, the one three draws a light's shadow passes with, given the colour every light's is given. Three makes
+ * each light's its own node, and a program is keyed by its nodes: the sun's two maps each built the program of every
+ * plain caster, and so did a lamp atlas made again for another quality level.
+ */
+export function withPlainShadow(material: THREE.Material): THREE.Material {
+  (material as THREE.NodeMaterial).colorNode = PLAIN_SHADOW;
+  return material;
+}
+
 /** A shadow mask that keeps every pixel (`maskShadowNode`): a material masked by the view alone casts whole, as one with no mask. */
 export const WHOLE_SHADOW: unknown = bool(true);
 
@@ -356,8 +369,8 @@ export type ShadowRenderObjectFn = (object: THREE.Object3D, ...rest: unknown[]) 
 
 /**
  * Three's shadow render-object function `base` with the material it hands on swapped for its shadow source
- * ({@link shadowSourceOf}); every shadow pass of the key light's maps (drawn or warm) goes through it, so the two key
- * a caster alike.
+ * ({@link shadowSourceOf}); every shadow pass of the key light's maps and of the lamps' atlas (drawn or warm) goes
+ * through it, so the drawn and the warm key a caster alike.
  */
 export function withShadowSources(base: ShadowRenderObjectFn, renderer: object): ShadowRenderObjectFn {
   const cache = rendererCacheOf(renderer);

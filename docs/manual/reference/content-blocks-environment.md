@@ -10,12 +10,12 @@ The project's content blocks and their fields. Paths with `[]` are list items an
 The quality levels, the default level and the environment presets (each scene has its own look).
 
 - In every project: no
-- Written by: [`setEnvironment`](ops-detail-s-w.md#op-setEnvironment)
+- Written by: [`setEnvironment`](ops-detail-r-w.md#op-setEnvironment)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
 | `quality` | string, ≥ 1 chars |  |  | **Quality.** The quality level a game starts at, one of the levels' ids (players change it in Settings; absent: the highest level whose lighting tier the device fits, an untiered level counting as medium). |
-| `qualityLevels` | list of objects, ≥ 1 items |  |  | **Quality levels.** The project's quality levels, lowest first (absent: the engine's low, medium and high, one per lighting tier: low draws no bloom, capped at 60 fps; low and medium no AO or depth of field, at a 0.667 render scale with dynamic resolution and temporal upscaling). |
+| `qualityLevels` | list of objects, ≥ 1 items |  |  | **Quality levels.** The project's quality levels, lowest first (absent: the engine's low, medium and high, one per lighting tier: low draws no bloom, capped at 60 fps; low and medium no AO or depth of field, at a 0.667 render scale with dynamic resolution and temporal upscaling; high at the project's render scale, down to 80 % of it while the GPU is over budget). |
 | `qualityLevels[]` | object |  |  | **Quality level.** Graphics settings players pick from. (rules: Level ids are unique.) |
 | `qualityLevels[].id` | string, 1–32 chars |  |  | **Id.** Named by environment.quality, a player's setting and game-control setQuality. (required) |
 | `qualityLevels[].name` | string, 1–64 chars |  |  | **Name.** Shown to players (absent: the id). |
@@ -33,6 +33,7 @@ The quality levels, the default level and the environment presets (each scene ha
 | `qualityLevels[].post.dof` | object |  |  | **Depth of field.** Blur away from the focus distance. |
 | `qualityLevels[].post.dof.enabled` | bool | `true` |  | **On.** Off: off at this level. |
 | `qualityLevels[].post.dof.focus` | number | `10` | 0.1 – 1000, step 0.1, m | **Focus.** Sharp at this distance. |
+| `qualityLevels[].post.dof.followTarget` | bool | `false` |  | **Focus on the camera's target.** Sharp at what the live camera follows or looks at, wherever that goes; at the focus distance where it has no target. |
 | `qualityLevels[].post.dof.aperture` | number | `0.002` | 0 – 0.1, step 0.0005 | **Aperture.** Blur amount. |
 | `qualityLevels[].post.dof.maxBlur` | number | `0.01` | 0 – 0.05, step 0.001 | **Max blur.** Blur limit. |
 | `qualityLevels[].renderScale` | number |  | 0.5 – 1, step 0.05 | **Render scale.** Drawn at this share of the resolution, FSR 1 upscaled (absent: render_scale). |
@@ -124,6 +125,7 @@ The quality levels, the default level and the environment presets (each scene ha
 | `presets[].post.dof` | object |  |  | **Depth of field.** Blur away from the focus distance. |
 | `presets[].post.dof.enabled` | bool | `true` |  | **On.** Turns depth of field on. (required) |
 | `presets[].post.dof.focus` | number | `10` | 0.1 – 1000, step 0.1, m | **Focus.** Sharp at this distance. |
+| `presets[].post.dof.followTarget` | bool | `false` |  | **Focus on the camera's target.** Sharp at what the live camera follows or looks at, wherever that goes; at the focus distance where it has no target. |
 | `presets[].post.dof.aperture` | number | `0.002` | 0 – 0.1, step 0.0005 | **Aperture.** Blur amount. |
 | `presets[].post.dof.maxBlur` | number | `0.01` | 0 – 0.05, step 0.001 | **Max blur.** Blur limit. |
 | `presets[].lights` | list of objects, ≤ 32 items |  |  | **Lights.** Light values (later entries win per field). |
@@ -146,7 +148,7 @@ The quality levels, the default level and the environment presets (each scene ha
 Actions and their bindings.
 
 - In every project: no
-- Written by: [`setInput`](ops-detail-s-w.md#op-setInput)
+- Written by: [`setInput`](ops-detail-r-w.md#op-setInput)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

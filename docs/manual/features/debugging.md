@@ -180,7 +180,7 @@ performance harness always runs with `none`.
 
 ## Ambient occlusion, render scale and dynamic resolution
 
-Three render
+Four render
 settings a game sets in **Project Settings → Quality → Rendering** and a
 player may change:
 
@@ -225,10 +225,12 @@ player may change:
   WebGPU in Play and the export only; WebGL 2 and the editor's Scene view
   (drawn only when something changes) draw SMAA in its place.
 - **Dynamic resolution** (`dynamic_resolution`, 0 off — the default — or 1)
-  lowers the render scale, down to 0.5, while the GPU takes longer than a
+  lowers the render scale, down to 0.5 (where only the engine's high level
+  turns it on, to 80 % of the render scale), while the GPU takes longer than a
   frame and raises it again, up to the render scale, when it has room. A
   frame is the interval of the cap the frames are paced by (a page's
-  `?frameRateCap=` pin over the game's; no cap: 60 fps), never shorter than
+  `?frameRateCap=` pin over the game's; no cap: as many whole refreshes as
+  still make 60 fps, a 144 Hz display's two), never shorter than
   the refreshes a frame is shown for (a level held at an even 30, a 50 Hz display, or a
   cap of 120 on a 60 Hz one). It reads the GPU's time from timestamp
   queries (turned on for it), the voxel light volume's update with it; where
@@ -238,12 +240,45 @@ player may change:
   six fast ones (twelve at an even 30: as many frames) predicted to stay fast
   at the higher scale, and a step up that does not hold doubles the wait for
   the next one, so the scale does not flicker. A step up leaves the same few
-  milliseconds free at an even 30 as at 60.
+  milliseconds free at an even 30 as at 60. Timestamps leave out a part of what
+  a frame costs the GPU: frames that keep coming late while the page waits for
+  them (in 4 of the last 16 windows) count as a GPU at its limit whatever the
+  timestamps add up to, until half a minute has passed without one
+  (`unseenMs`: what was added). When frames are to come faster again the scale
+  that fits the shorter time is taken at once. On WebGPU a step costs no more
+  than any frame: the pictures' textures keep the size of the highest scale and
+  a smaller picture uses a part of them (so GPU memory does not shrink with the
+  scale); SMAA, FXAA and FSR 1 still make theirs again.
+- **Sharp pixels** (`sharp_pixels`, 0 off — the default — or 1) draws every
+  pixel at every quality level, for a game whose [sprites](sprites.md) or
+  pixel art should keep their edges: the render scale stays 1, dynamic
+  resolution off and nothing is smoothed over time, whatever the project, the
+  level and the player set for those. A level then trades shadows, light and
+  effects, not sharpness.
+  - *On a scaled display* (125 %, 150 %) a game is otherwise drawn at one
+    pixel for each CSS pixel and enlarged by the browser, which softens it.
+    With sharp pixels each drawn pixel covers a whole number of the display's
+    own, enlarged without smoothing. A full HD screen is drawn at its own
+    1920 × 1080 whatever it is scaled to. A larger one is drawn at its own
+    pixels as long as they are at most twice those the level would draw, and
+    else at one for each 2 × 2 of them: a 4K screen at 150 % or 200 % is drawn
+    at 1920 × 1080. A level's **Pixel ratio cap** above 1 allows more.
+  - *Edges of the 3D world* stay smooth: multisampled where the look has no
+    post effect, and by SMAA where it has one, which leaves the sprites'
+    pixels as they were drawn.
+  - *What it costs*: low and medium draw 2.25 times the pixels they do at
+    their scale of 0.667, and SMAA adds its three passes to a look with an
+    effect. That has not been measured on a graphics card yet: as an
+    estimate, a scene whose GPU time at low is under 7 ms should still make
+    60 frames a second, and one under 15 ms at medium an even 30. Try it on
+    the slowest machine the game is for (`?sharpPixels=on` and `off` on an
+    export's address compare the two), or leave the choice to the player.
+  The Scene view draws with it too.
 
 A player's setting: a field of the save schema's settings document bound to
 the engine with `engine: 'ambientOcclusion'` (an enum of `off`, `ssao`,
-`gtao`), `'renderScale'` (a number field with `min` ≥ 0.5 and `max` ≤ 1) or
-`'dynamicResolution'` (a bool) applies the value the player set — from the
+`gtao`), `'renderScale'` (a number field with `min` ≥ 0.5 and `max` ≤ 1),
+`'dynamicResolution'` or `'sharpPixels'` (a bool) applies the value the player set — from the
 start and whenever the document is written (the game's settings screen, or a
 script's `ctx.saves.setSetting`). A field the player never changed leaves the
 quality level and the project's setting alone: its default is what the
@@ -252,7 +287,7 @@ the project's starting level; volume and `frameRateCap` fields apply their
 default from the start). The stored settings document keeps only the fields
 the player set. The Saves panel gives a new binding its shape.
 Play diagnostics report `renderer.render` (`ambientOcclusion`, `renderScale`,
-`dynamicResolution`, the `scale` drawn now, `upscale` (`fsr1`, `bilinear` or
+`dynamicResolution`, `sharpPixels`, the `scale` drawn now, `upscale` (`fsr1`, `bilinear` or
 `taau`), `internal`: the scene's size in pixels, `taauHolding`: temporal
 upscaling held a still picture on the last frame, and dynamic resolution's
 state: its source `gpu` or `frame`, the last load, steps down and up).
@@ -272,11 +307,18 @@ budgets; largest shadow map 2048), medium (no ambient occlusion or depth of
 field; drawn at render scale 0.667, a 1080p screen from 1280 × 720, with
 dynamic resolution — for low and medium both only where the project sets no
 `render_scale` or `dynamic_resolution` of its own) and high (the look as
-authored, at the project's render scale). A level's `frameRateCap` (30, 60
+authored, at the project's render scale; dynamic resolution, unless the
+project sets its own, lowers it to 80 % at most, only while the GPU is over
+its budget, in a scene whose look has post effects — one without is drawn
+straight to the screen, as authored). A level's `frameRateCap` (30, 60
 or 120) paces the frames with the game's own cap: the lower one holds, and
 dynamic resolution budgets from it. A level with a cap keeps to it, a late frame
 now and then included; one without draws every display refresh it can, and where it
-keeps missing them every second or third, evenly, down to 30 a second. Low is designed to a memory budget
+keeps missing them every second or third, evenly, down to 30 a second. Resolution
+goes first: a slower rate is taken when more than one frame in ten is late over 120 and no
+lower scale would end it, or when a few in every hundred stay late for four times as long and the GPU
+needs longer than the refresh (or the slower rate is still 60 or more). A faster
+one is tried again only when the page's work and the GPU's time fit it. Low is designed to a memory budget
 (`LOW_MEMORY_BUDGET_MIB`: about 4 GB of an 8 GB minimum-spec machine, page
 heap 1.5 GiB and GPU memory 2.5 GiB), which the voxel headroom and coverage
 benches report against; the other levels have none of their own yet, and none

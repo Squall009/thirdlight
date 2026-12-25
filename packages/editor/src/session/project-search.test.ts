@@ -34,4 +34,10 @@ describe('the project window search', () => {
     expect(kindsOfType('scatter')).toEqual(['dressing']);
     expect(kindsOfType('dressing')).toEqual(['dressing']);
   });
+
+  it('shows a sprite sheet in words, and t:sprite finds it', () => {
+    expect(shownKind('spritesheet')).toBe('sprite sheet');
+    expect(kindsOfType('sprite')).toEqual(['spritesheet']);
+    expect(kindsOfType('SpriteAtlas')).toEqual(['spritesheet']);
+  });
 });

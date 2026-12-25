@@ -124,6 +124,10 @@ function isFixedNodeMaterial(material: THREE.Material, builder: NodeBuilder): bo
 /** The builds whose draws are asked what they read (`node-inputs.ts`), where three would refresh them fully every pass. */
 const asked = new WeakSet<NodeBuilder>();
 
+const NO_LIGHTS: readonly never[] = Object.freeze([]);
+/** The lights a shadow pass's draw is compared by: none. */
+const noLights = (): readonly never[] => NO_LIGHTS;
+
 /** Whether the draws of `builder` are refreshed by what its program reads. */
 export function asksInputs(builder: NodeBuilder): boolean {
   return asked.has(builder);
@@ -136,8 +140,11 @@ function hookObserver(): boolean {
   hooked = typeof observe === 'function';
   if (typeof observe !== 'function') return false;
   proto.setupObserver = function setupObserverWithRules(builder) {
-    const observer = observe.call(this, builder) as { hasNode?: boolean; needsRefresh?: NeedsRefresh } | null;
+    const observer = observe.call(this, builder) as { hasNode?: boolean; needsRefresh?: NeedsRefresh; getLights?: () => readonly unknown[] } | null;
     if (observer === null || typeof observer !== 'object' || typeof observer.needsRefresh !== 'function') return observer;
+    // A shadow pass's program reads no light, and three keeps its draws whatever lights come: compared by them, a draw
+    // would be asked for a light it has no record of, and the frame would throw in the middle of the pass.
+    if ((this as { isShadowPassMaterial?: boolean }).isShadowPassMaterial === true) observer.getLights = noLights;
     if (observer.hasNode === true) {
       if (isPlainShadowMaterial(this, builder) || isFixedNodeMaterial(this, builder)) observer.hasNode = false;
       else if (readsByInputs(builder)) {

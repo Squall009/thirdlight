@@ -20,12 +20,22 @@
  * turn speed (`look-at.ts`). Its turn is part of the pose, so the renderer
  * and the sockets apply it after the clips.
  *
+ * The objects' sprites (`sprite-system.ts`) live and step with the animators:
+ * they load, leave and start over with the same objects, and what their
+ * animations send reaches scripts and sounds as the clips' events do. An
+ * animator whose states name a sprite's animations plays them on the sprite of
+ * its object, which moves on right after the machines.
+ *
+ * A save keeps the animators that stand elsewhere than a fresh start brings
+ * them: parameters, states and crossfades under way, and what scripts set.
+ *
  * Pure and deterministic (no clock, no `Math.random`).
  */
-import type { EntityV3 } from '@thirdlight/project-model';
+import { animatorFamily, type EntityV3, type SpriteTiming } from '@thirdlight/project-model';
 
-import { AnimatorMachine, type AnimatorControllerLike, type AnimatorPose } from './animator';
-import { LookAtState, anglesToward, transformPoint, type LookAtLike } from './look-at';
+import { AnimatorMachine, animatorSaveProblem, type AnimatorControllerLike, type AnimatorMachineSave, type AnimatorPose } from './animator';
+import { SpriteSystem, type SpritesSave } from './sprite-system';
+import { LookAtState, anglesToward, lookAtSaveProblem, transformPoint, type LookAtLike, type LookAtSave } from './look-at';
 import { seededUnit } from './random';
 import { invertMat4, mat4, type Mat4 } from '@thirdlight/shared';
 import type { RigPoser } from './rig-pose';
@@ -85,11 +95,24 @@ interface Animated {
   look: LookAtState | null;
 }
 
+/** An animator's record in a save. */
+export interface AnimatorSave extends AnimatorMachineSave {
+  readonly look?: LookAtSave;
+}
+
+/** What a save keeps of the animators and the sprites. No `animators` at all: it was made before saves kept them. */
+export interface AnimationSave {
+  readonly animators?: Readonly<Record<string, AnimatorSave>>;
+  readonly sprites?: SpritesSave;
+}
+
 const NO_FEEDS: ReadonlyMap<string, NetAnimatorFeed> = new Map();
 
 export class AnimatorSystem {
   private readonly controllers = new Map<string, AnimatorControllerLike>();
   private readonly machines = new Map<string, Animated>();
+  /** Records of a restored save whose objects are not loaded yet. */
+  private readonly waiting = new Map<string, AnimatorSave>();
   /** Parent ids of the loaded entities (the player's model may be a child of the player). */
   private readonly parentOf = new Map<string, string>();
   private fired: readonly AnimatorEventRecord[] = Object.freeze([]);
@@ -97,13 +120,17 @@ export class AnimatorSystem {
   private readonly motion = new Map<string, { wasGrounded: boolean; lastPos: [number, number, number] | null }>();
   /** `ctx.animators`. */
   readonly control: BehaviorAnimatorControl;
+  readonly sprites: SpriteSystem;
 
   constructor(
     controllers: readonly AnimatorControllerLike[],
     private readonly host: AnimatorSystemHost,
+    sheets: readonly SpriteTiming[] = [],
   ) {
     for (const c of controllers) this.controllers.set(c.controllerId, c);
+    this.sprites = new SpriteSystem(sheets, host);
     this.control = Object.freeze({
+      sprite: (entityId: string) => this.sprites.handle(String(entityId)),
       of: (entityId: string): BehaviorAnimatorHandle | null => {
         const rec = this.machines.get(String(entityId));
         if (rec === undefined) return null;
@@ -141,7 +168,7 @@ export class AnimatorSystem {
     });
   }
 
-  /** The clip events of the last step (scripts see them this step). */
+  /** The events of the last step, the clips' and the sprites' (scripts see them this step). */
   get events(): readonly AnimatorEventRecord[] {
     return this.fired;
   }
@@ -174,8 +201,14 @@ export class AnimatorSystem {
     return look === null ? pose : { ...pose, look };
   }
 
-  /** Start an animator for every entity of these that has one (and whose controller exists). */
+  /** Start an animator for every entity of these that has one (and whose controller exists), and the sprites. */
   add(entities: readonly EntityV3[]): void {
+    this.sprites.add(entities);
+    this.addMachines(entities);
+    this.resume(entities.map((e) => e.id));
+  }
+
+  private addMachines(entities: readonly EntityV3[]): void {
     for (const e of entities) {
       if (e.parentId !== undefined) this.parentOf.set(e.id, e.parentId);
       const a = (e.components as { animator?: AnimatorComponentLike }).animator;
@@ -184,11 +217,13 @@ export class AnimatorSystem {
       if (controller === undefined) continue;
       // A random start comes from the game's seed and the object's id: a replay (or a reload) starts it alike.
       const start = a.randomStart === true ? seededUnit(this.host.seed, 'animator-start', e.id) : (a.startTime ?? 0);
-      this.machines.set(e.id, { machine: new AnimatorMachine(controller, a.parameters ?? {}, start), entity: e, look: a.lookAt !== undefined ? new LookAtState(a.lookAt) : null });
+      const stage = animatorFamily(controller) === 'sprite' ? this.sprites.stage(e.id) : null;
+      this.machines.set(e.id, { machine: new AnimatorMachine(controller, a.parameters ?? {}, start, stage), entity: e, look: a.lookAt !== undefined ? new LookAtState(a.lookAt) : null });
     }
   }
 
   remove(ids: ReadonlySet<string>): void {
+    this.sprites.remove(ids);
     for (const id of ids) {
       this.machines.delete(id);
       this.parentOf.delete(id);
@@ -197,11 +232,64 @@ export class AnimatorSystem {
 
   /** Back to the entry states (a replay or a new run). */
   reset(): void {
-    const entities = [...this.machines.values()].map((r) => r.entity);
-    this.machines.clear();
-    this.add(entities);
+    this.waiting.clear();
+    this.sprites.reset();
+    this.startOver();
     this.fired = Object.freeze([]);
     this.motion.clear();
+  }
+
+  private startOver(): void {
+    this.addMachines([...this.machines.values()].map((r) => r.entity));
+  }
+
+  // ---- saves -------------------------------------------------------------------
+
+  saveState(): AnimationSave {
+    const rows: Record<string, AnimatorSave> = Object.fromEntries(this.waiting);
+    for (const [id, { machine, look }] of this.machines) {
+      if (machine.kept() || look?.kept() === true) rows[id] = { ...machine.save(), ...(look !== null ? { look: look.save() } : {}) };
+    }
+    const sprites = this.sprites.saveState(new Set(Object.keys(rows)));
+    return {
+      ...(this.controllers.size > 0 ? { animators: Object.fromEntries(Object.entries(rows).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) } : {}),
+      ...(Object.keys(sprites).length > 0 ? { sprites } : {}),
+    };
+  }
+
+  /** Why saved animators and sprites cannot be restored (null: they can). */
+  checkState(v: { readonly animators?: unknown; readonly sprites?: unknown }): string | null {
+    const rows = v.animators;
+    if (rows !== undefined && (typeof rows !== 'object' || rows === null || Array.isArray(rows))) return "the components section's animators map objects to where their animators stood";
+    for (const [id, row] of Object.entries((rows ?? {}) as Record<string, unknown>)) {
+      const problem = animatorSaveProblem(row) ?? lookAtSaveProblem((row as AnimatorSave).look);
+      if (problem !== null) return `the animator of "${id.slice(0, 64)}" ${problem}`;
+    }
+    return v.sprites === undefined ? null : this.sprites.checkState(v.sprites);
+  }
+
+  /** Every animator and sprite where the save left it; one it does not name starts over. A save made before animators were kept leaves them as they are. */
+  restoreState(v: AnimationSave): void {
+    this.sprites.restoreState(v.sprites);
+    if (v.animators !== undefined) {
+      this.waiting.clear();
+      for (const [id, row] of Object.entries(v.animators)) this.waiting.set(id, row);
+      this.startOver();
+    }
+    this.resume([...this.machines.keys(), ...this.sprites.pictures.keys()]);
+  }
+
+  /** The loaded ones of `ids` where the restored save left them: the animators first, then the sprites they play. */
+  private resume(ids: readonly string[]): void {
+    for (const id of this.waiting.size > 0 ? ids : []) {
+      const rec = this.machines.get(id);
+      const row = this.waiting.get(id);
+      if (rec === undefined || row === undefined) continue;
+      this.waiting.delete(id);
+      rec.machine.restore(row);
+      if (row.look !== undefined) rec.look?.restore(row.look);
+    }
+    this.sprites.resume(ids);
   }
 
   /** The object of `owners` (player characters, networked objects) an object is or is under, or null. */
@@ -238,15 +326,20 @@ export class AnimatorSystem {
     return { speed: Math.hypot(p[0] - last[0], p[2] - last[2]) * hz, vy: (p[1] - last[1]) * hz, grounded, landed };
   }
 
-  /** Advance every animator by one fixed step. */
+  /** Advance every animator and every sprite by one fixed step. */
   step(): void {
-    if (this.machines.size === 0) return;
+    const fired: AnimatorEventRecord[] = [];
+    if (this.machines.size > 0) this.stepMachines(fired);
+    if (this.sprites.size > 0) this.sprites.step(fired);
+    if (fired.length > 0 || this.fired.length > 0) this.fired = Object.freeze(fired);
+  }
+
+  private stepMachines(fired: AnimatorEventRecord[]): void {
     // Every player character's motion once a step (whether or not one of its animators steps).
     const ids = this.host.characterIds();
     const motions = new Map(ids.map((id) => [id, this.characterMotion(id)]));
     const characters = new Set(ids);
     const feeds = this.host.netFeeds?.() ?? NO_FEEDS;
-    const fired: AnimatorEventRecord[] = [];
     const dt = 1 / this.host.hz;
     const off = this.host.inactive();
     const stepIndex = this.host.stepIndex();
@@ -271,7 +364,6 @@ export class AnimatorSystem {
       for (const e of machine.step(dt)) fired.push(Object.freeze({ entityId: id, name: e.name, clip: e.clip, stepIndex }));
       if (rec.look !== null) this.stepLook(id, rec.machine, rec.look, dt);
     }
-    this.fired = Object.freeze(fired);
   }
 
   private readonly mWorld = mat4();

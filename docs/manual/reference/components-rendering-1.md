@@ -12,7 +12,8 @@ Shows an imported 3D model (a whole file or one named piece of it).
 - Category: Rendering
 - Added: from "+ Add component" after picking `asset/assetId` (the rest starts as `{"asset":{}}`)
 - On prefab objects: yes
-- Cannot share an object with [`box`](#component-box): an object shows one model or box
+- Cannot share an object with [`box`](#component-box): an object shows a model, a box or a sprite
+- Cannot share an object with [`sprite`](#component-sprite): an object shows a model, a box or a sprite
 - Cannot share an object with [`instances`](#component-instances): an instance set places its own model many times
 - Icon: model
 
@@ -29,13 +30,18 @@ Shows an imported 3D model (a whole file or one named piece of it).
 | `decalLayers` | int | `255` | 0 – 255, step 1 | **Decal layers.** The decal layers projected decals mark it in: a decal marks it when their layers share one (none: no projected decal marks it). Absent: every layer, none for a skinned model: a projector fixed in the world slides over a moving skin. (scripts read) |
 | `occluder` | bool | `true` |  | **Occluder.** Hides what is behind it from the view for occlusion culling. Off for what should never hide anything (it is drawn after the occluders are tested). (stored only when not the default; scripts read) |
 | `seeThrough` | bool | `true` |  | **See-through.** Thins to a dither between the camera and a subject (Rendering → See-through). Off: always solid. (stored only when not the default; scripts read) |
-| `scatter` | JSON: `ScatterRule[]` ([ScatterRule](types-p-u.md#type-scatter-rule)) |  |  | **Ground cover.** Cover rules ({cover: true, …}, the scatter rule format) on its faces that look up, made near the camera (the Ground cover panel). (written by a tool; scripts read) |
+| `scatter` | JSON: `ScatterRule[]` ([ScatterRule](types-p-t.md#type-scatter-rule)) |  |  | **Ground cover.** Cover rules ({cover: true, …}, the scatter rule format) on its faces that look up, made near the camera (the Ground cover panel). (written by a tool; scripts read) |
 | `affectsLighting` | bool | `false` |  | **Affects lighting.** Blocks light in a voxel world: its shape is stamped into the world's lighting occupancy (never its voxels). On for large static props (boulders, trees); off for small ones, which only receive light. (stored only when not the default; scripts read) |
 | `stamp` | bool | `true` |  | **Stamped.** Off: a Static object never stamps its model's cells into a voxel world's prop overlay (on, the default: a Static object whose model has a stamp does). (stored only when not the default; scripts read) |
 | `lod` | object |  |  | **Levels of detail.** This object's own switch points in place of its model's (absent: the model's Levels of detail): a piece that shares a file with larger pieces switches at its own sizes. (scripts read) |
 | `lod.screenSizes` | list of number, 1–8 items |  |  | **Switch sizes.** Below each screen size (the share of the view's height the piece covers) the next level takes over; decreasing, each in (0, 1], 1-8. |
 | `lod.cullSize` | number |  | > 0, < 1, step 0.001 | **Cull size.** Below this screen size the object is not drawn (absent: always drawn; less than 1). |
 | `skeleton` | enum: `shared` |  |  | **Skeleton.** Shared: its skinned meshes draw from one bone palette (one skeleton for the whole model) instead of a copy each. A model wearing parts always shares one. (scripts read) |
+| `springs` | object |  |  | **Swinging parts.** How much the model's spring joints swing here, when its file has any (a character's hair, cloak, skirt): 0 is off, 1 is as the file says. They need an animator on the object. (scripts read) |
+| `springs.hair` | number | `1` | 0 – 1, step 0.05 | **Hair.** How much hair swings (0: only as the clips move it). |
+| `springs.cloth` | number | `1` | 0 – 1, step 0.05 | **Cloth.** How much cloaks and skirts swing (0: only as the clips move them). |
+| `springs.body` | number | `1` | 0 – 1, step 0.05 | **Body.** How much soft tissue moves, where the file has it (0: not at all). |
+| `springs.wind` | number | `1` | 0 – 3, step 0.1 | **Wind.** How much of the scene's wind and wind zones reaches them (1: as it blows; 0: only their own movement). |
 
 <a id="component-box"></a>
 ## box — Box
@@ -45,7 +51,8 @@ A simple coloured box (blocking out a level, placeholders).
 - Category: Rendering
 - Added: from "+ Add component", starting as `{"size":[1,1,1],"material":{"color":"#b0b0b0"}}`
 - On prefab objects: yes
-- Cannot share an object with [`model`](#component-model): an object shows one model or box
+- Cannot share an object with [`model`](#component-model): an object shows a model, a box or a sprite
+- Cannot share an object with [`sprite`](#component-sprite): an object shows a model, a box or a sprite
 - Cannot share an object with [`instances`](#component-instances): an instance set places its own model many times
 - Icon: box
 
@@ -67,6 +74,41 @@ Scene-view handles:
 | Handle | Kind | Edits | Space | Shown when |
 |---|---|---|---|---|
 | Size | box3 | size → `size` | local (follows transform) |  |
+
+<a id="component-sprite"></a>
+## sprite — Sprite
+
+Shows a flat figure from a sprite sheet, standing in the 3D world on this object's place, and plays its animations. Scripts drive it with ctx.sprite.
+
+- Category: Rendering
+- Added: from "+ Add component" after picking `sheet` (the rest starts as `{}`)
+- On prefab objects: yes
+- Cannot share an object with [`model`](#component-model): an object shows a model, a box or a sprite
+- Cannot share an object with [`box`](#component-box): an object shows a model, a box or a sprite
+- Cannot share an object with [`instances`](#component-instances): an instance set places its own model many times
+- Icon: sprite
+- Rule: The object's place is the point the figure stands on, its scale makes the picture larger.
+- Rule: Shows an animation or one frame, never both.
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `sheet` | spritesheet id |  |  | **Sprite sheet.** The sheet its pictures come from. (required; scripts read) |
+| `animation` | string, spriteAnimation, 1–128 chars |  |  | **Animation.** The animation that plays from the start (empty: the sheet's first by name). With an animator on the object, its states say what plays. (scripts read; format spriteAnimation) |
+| `frame` | string, spriteFrame, 1–128 chars |  |  | **Frame.** One frame of the sheet, shown instead of an animation: a prop cut out of the sheet. (scripts read; format spriteFrame) |
+| `speed` | number | `1` | 0 – 10, step 0.1, × | **Speed.** How fast the animation plays: 1 as the sheet has it, 0 holds the picture. An animator's speeds are multiplied by it. (scripts read) |
+| `randomStart` | bool | `false` |  | **Random start.** Start anywhere in the animation, by the project's random seed and this object's id: a crowd does not move in step, and a replay starts it alike. (stored only when not the default; scripts read) |
+| `direction` | enum: `object`, `movement`, `front`, `front-right`, `right`, `back-right`, `back`, `back-left`, `left`, `front-left` | `"object"` |  | **Direction.** Where the figure faces: as the object is turned, the way it last moved, or one side every view sees. The sheet's direction nearest to it is shown. (scripts read; choices: `object` = As the object is turned, `movement` = The way it moves, `front` = Always the front, `front-right` = Always front right, `right` = Always right, `back-right` = Always back right, `back` = Always the back, `back-left` = Always back left, `left` = Always left, `front-left` = Always front left) |
+| `facing` | enum: `upright`, `camera`, `fixed` | `"upright"` |  | **Stands.** Upright: turned to the view about the vertical. Parallel to the screen: tilted with it too (steep and top-down views). Fixed: as the object is turned, like a painted board. (scripts read; choices: `upright` = Upright, `camera` = Parallel to the screen, `fixed` = Fixed) |
+| `tint` | color | `"#ffffff"` |  | **Tint.** Multiplies the picture's colours. (scripts read and write) |
+| `paletteRow` | int | `0` | 0 – 4095, step 1 | **Palette row.** The row of the sheet's palette it is coloured by, from 0 (sheets with a palette). (scripts read and write) |
+| `flash` | color | `"#ffffff"` |  | **Flash colour.** The colour the whole figure turns to, by the flash amount (a hit, a pickup). (scripts read and write) |
+| `flashAmount` | number | `0` | 0 – 1, step 0.05 | **Flash amount.** 0: the picture's own colours, 1: the flash colour alone. (scripts read and write) |
+| `cutoff` | number | `0.5` | 0 – 1, step 0.05 | **Cut-off.** Nothing is drawn where the picture's alpha is below it. (scripts read and write) |
+| `lightWrap` | number | `0.5` | 0 – 1, step 0.05 | **Light wrap.** How far light reaches round the figure: 0 lights it as a flat board, 1 from every side alike. (scripts read and write) |
+| `inFocus` | bool | `false` |  | **Always in focus.** Stays sharp whatever its distance, where the look's depth of field blurs the world around it. (scripts read and write) |
+| `castShadow` | bool | `true` |  | **Casts shadows.** Casts the outline of the picture it shows. (stored only when not the default; scripts read) |
+| `receiveShadow` | bool | `true` |  | **Receives shadows.** Shows the realtime shadows falling on it. (stored only when not the default; scripts read) |
+| `lightLayers` | int (light layer mask) | `255` | 1 – 255, step 1 | **Light layers.** The light layers it is in: only lights whose light mask shares one of them light it, and it casts shadows only for lights whose shadow caster mask shares one. (stored only when not the default; scripts read) |
 
 <a id="component-materials"></a>
 ## materials — Materials
@@ -144,6 +186,7 @@ One model placed many times (grass, rocks, trees), stored as a binary transform 
 - On prefab objects: no
 - Cannot share an object with [`box`](#component-box): an instance set is one model placed many times, with nothing of its own
 - Cannot share an object with [`model`](#component-model): an instance set is one model placed many times, with nothing of its own
+- Cannot share an object with [`sprite`](#component-sprite): an instance set is one model placed many times, with nothing of its own
 - Cannot share an object with [`collider`](components-physics.md#component-collider): an instance set is one model placed many times, with nothing of its own
 - Cannot share an object with [`controller`](components-physics.md#component-controller): an instance set is one model placed many times, with nothing of its own
 - Cannot share an object with [`modelAnimation`](components-animation.md#component-modelAnimation): an instance set is one model placed many times, with nothing of its own
@@ -269,7 +312,7 @@ Paint on the object's vertices, 4 bytes (R, G, B, A) each, beside the mesh: its 
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `meshes` | JSON: `VertexPaintMesh[]` ([VertexPaintMesh](types-u-w.md#type-vertex-paint-mesh)) |  |  | **Meshes.** A model's painted meshes: [{mesh, vertices, positions, paint}]: mesh the node path and primitive ("Body/Hull#0"), vertices and positions (a hash) what it was painted on, paint the SHA-256 of 4 bytes a vertex. A reimport that changes a mesh keeps its paint but does not draw it (Problems: paint_mismatch). (written by a tool) |
+| `meshes` | JSON: `VertexPaintMesh[]` ([VertexPaintMesh](types-t-w.md#type-vertex-paint-mesh)) |  |  | **Meshes.** A model's painted meshes: [{mesh, vertices, positions, paint}]: mesh the node path and primitive ("Body/Hull#0"), vertices and positions (a hash) what it was painted on, paint the SHA-256 of 4 bytes a vertex. A reimport that changes a mesh keeps its paint but does not draw it (Problems: paint_mismatch). (written by a tool) |
 | `paths` | JSON: `PathPaintGrid[]` ([PathPaintGrid](types-f-p.md#type-path-paint-grid)) |  |  | **Paths.** A spline mesh's paint in path space, which survives regeneration (a retired architecture's path keys are kept as stored, read by nothing): [{path, side, origin, size, paint}]: path outline:<id>, building:<id>, element:<id> or spline; side left, right (wall faces) or top (faces looking up or down); a grid of points 0.25 m apart along the path and up or across it, origin and size in points; paint the SHA-256 of 4 bytes a point. (written by a tool) |
 
 <a id="component-windZone"></a>
@@ -389,62 +432,3 @@ Scene-view handles:
 | Spline | spline | points → `points` | local |  |
 
 GameObject menu: Level → Spline, Level → Road, Level → River
-
-<a id="component-voxelWorld"></a>
-## voxelWorld — Voxel world
-
-Streams one of the project's voxel worlds (voxels/<world>/) round the camera while this scene is loaded.
-
-- Category: Rendering
-- Added: from "+ Add component", starting as `{"world":"world"}`
-- On prefab objects: no
-- Rule: The world is the project's folder voxels/<world>/; it streams while the scene holding this object is loaded.
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `world` | string, id, 1–64 chars | `"world"` |  | **World.** The world's name: its folder voxels/<world>/ in the project (lower-case letters, digits, - and _). (required; scripts read; format id) |
-| `ring` | object |  |  | **Load ring.** Where chunks load round the focus and how far past it they stay (the hysteresis). (scripts read) |
-| `ring.loadRadius` | number | `192` | 1 – 100000, step 1, m | **Load radius.** Metres across the ground within which chunks load. |
-| `ring.unloadRadius` | number |  | 1 – 100000, step 1, m | **Unload radius.** Metres across the ground past which loaded chunks go (below the load radius: taken as it; empty: the load radius + 32 m). |
-| `ring.loadHeight` | number | `96` | 1 – 100000, step 1, m | **Load height.** Metres above and below within which chunks load. |
-| `ring.unloadHeight` | number |  | 1 – 100000, step 1, m | **Unload height.** Metres above and below past which loaded chunks go (below the load height: taken as it; empty: the load height + 32 m). |
-| `collision` | object |  |  | **Collision ring.** Where loaded chunks have colliders round a focus (never past the load ring). (scripts read) |
-| `collision.radius` | number | `48` | 1 – 100000, step 1, m | **Radius.** Metres across the ground. |
-| `collision.height` | number | `24` | 1 – 100000, step 1, m | **Height.** Metres above and below. |
-| `levels` | object |  |  | **Detail levels.** Where the world is drawn coarser, from full detail near the camera and characters to 2 m voxels far out (level 0 always covers the collision ring). (scripts read) |
-| `levels.level0` | number | `64` | 1 – 100000, step 1, m | **Full detail.** Metres across the ground within which the world is drawn at full detail (0.5 m voxels) with its kit pieces; at least the collision radius + 8 m. |
-| `levels.level1` | number | `128` | 1 – 100000, step 1, m | **Level 1.** Metres across the ground within which 1 m voxels are drawn; past it, 2 m voxels to the load ring (below full detail: taken as it). |
-| `levels.relief` | number | `16` | 0 – 100000, step 1, m | **Relief.** Metres from the focus within which surfaces are drawn with relief: meshed finer and moved by their materials' heights, fading out toward it (0: none; past full detail: taken as it). How fine is the quality level's voxel relief; no tier draws any unless its level sets one. |
-| `quality` | map key → object |  |  | **Per quality level.** The distances at a quality level, by the level's id: a scale of the distances above (absent: the level's voxel ring scale), or distances of its own (each one replaces the scaled one). (scripts read) |
-| `quality{}.scale` | number |  | 0.25 – 4, step 0.05, × | **Scale.** Every distance above times this at the level. |
-| `quality{}.ring` | object |  |  | **Load ring.** Where chunks load round the focus and how far past it they stay (the hysteresis). |
-| `quality{}.ring.loadRadius` | number |  | 1 – 100000, step 1, m | **Load radius.** Metres across the ground within which chunks load. |
-| `quality{}.ring.unloadRadius` | number |  | 1 – 100000, step 1, m | **Unload radius.** Metres across the ground past which loaded chunks go (below the load radius: taken as it; empty: the load radius + 32 m). |
-| `quality{}.ring.loadHeight` | number |  | 1 – 100000, step 1, m | **Load height.** Metres above and below within which chunks load. |
-| `quality{}.ring.unloadHeight` | number |  | 1 – 100000, step 1, m | **Unload height.** Metres above and below past which loaded chunks go (below the load height: taken as it; empty: the load height + 32 m). |
-| `quality{}.collision` | object |  |  | **Collision ring.** Where loaded chunks have colliders round a focus (never past the load ring). |
-| `quality{}.collision.radius` | number |  | 1 – 100000, step 1, m | **Radius.** Metres across the ground. |
-| `quality{}.collision.height` | number |  | 1 – 100000, step 1, m | **Height.** Metres above and below. |
-| `quality{}.levels` | object |  |  | **Detail levels.** Where the world is drawn coarser, from full detail near the camera and characters to 2 m voxels far out (level 0 always covers the collision ring). |
-| `quality{}.levels.level0` | number |  | 1 – 100000, step 1, m | **Full detail.** Metres across the ground within which the world is drawn at full detail (0.5 m voxels) with its kit pieces; at least the collision radius + 8 m. |
-| `quality{}.levels.level1` | number |  | 1 – 100000, step 1, m | **Level 1.** Metres across the ground within which 1 m voxels are drawn; past it, 2 m voxels to the load ring (below full detail: taken as it). |
-| `quality{}.levels.relief` | number |  | 0 – 100000, step 1, m | **Relief.** Metres from the focus within which surfaces are drawn with relief: meshed finer and moved by their materials' heights, fading out toward it (0: none; past full detail: taken as it). How fine is the quality level's voxel relief; no tier draws any unless its level sets one. |
-| `sectionEdge` | int (one of 8, 16, 32) | `16` | step 1 | **Section edge.** Voxels along the edge of the sections a chunk is rebuilt in after an edit: smaller rebuilds less per edit, larger draws fewer pieces. (scripts read) |
-| `savedFields` | list of enum: `material`, `role`, `shape`, `wetness`, distinct | `["material","role","shape"]` |  | **Saved fields.** The fields of the game's changes to the world that a game save keeps; the rest are dropped on quit (wetness, by default, which weather sets again). (scripts read) |
-| `decalLayers` | int | `255` | 0 – 255, step 1 | **Decal layers.** The decal layers projected decals mark it in: a decal marks it when their layers share one (none: no projected decal marks it). Absent: every layer. (stored only when not the default; scripts read) |
-| `blendMetres` | number | `0.25` | 0 – 0.5, step 0.05, m | **Material blend.** Metres over which neighbouring voxel materials blend where neither sets its own blend (0: hard cell lines; the smaller wins where two meet). Changes live, no remesh. (scripts read) |
-| `bakeLevel` | number (one of 2, 1, 0.5) | `2` | m | **Brick bake.** How fine the world's far bricks are baked into its cache: 2 m (the cache's own levels), 1 m or 0.5 m (baked too: more disk and a longer bake). Baked to 0.5 m round the camera, the world draws baked bricks past the detail ring; otherwise it keeps its level-1/2 mesh rings there unless Fine build is compute. A world two scenes name is baked to the finer. (scripts read) |
-| `fineBuild` | enum: `off`, `compute` | `"off"` |  | **Fine build.** Whether the 0.5 m and 1 m bricks past the detail ring that the bake does not hold are built while playing: off (the mesh rings draw there) or compute (built on the GPU, WebGPU only; WebGL 2 keeps the mesh rings). With a 1 m bake, compute builds only the 0.5 m band. (scripts read) |
-| `sea` | object |  |  | **Sea.** The world's sea: the open water connected to the world's edge below its level, composed where the world is read (never stored as cells). Ground below the level that the sea does not reach stays dry; a breach the game digs fills from the sea. (scripts read) |
-| `sea.level` | number |  | -16384 – 16384, step 0.5, m | **Level.** The surface’s height in the scene (metres; the ring over the world object drags it). (required; Scene handle: height) |
-| `sea.material` | int |  | 1 – 4095, step 1 | **Liquid.** The liquid's voxel material (its id, 1-4095; a material whose voxel use is liquid). (required) |
-| `waterTable` | object |  |  | **Water table.** The world's water table: ground dug open below its level while playing fills with its liquid (in the editor only strokes made with its preview on). Open cells the world already has, a dry lake bed or a cave, stay dry. (scripts read) |
-| `waterTable.level` | number |  | -16384 – 16384, step 0.5, m | **Level.** The surface’s height in the scene (metres; the ring over the world object drags it). (required; Scene handle: height) |
-| `waterTable.material` | int |  | 1 – 4095, step 1 | **Liquid.** The liquid's voxel material (its id, 1-4095; a material whose voxel use is liquid). (required) |
-
-Scene-view handles:
-
-| Handle | Kind | Edits | Space | Shown when |
-|---|---|---|---|---|
-| Sea level | height | height → `sea/level` | local |  |
-| Water table level | height | height → `waterTable/level` | local |  |

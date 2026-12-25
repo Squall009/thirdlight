@@ -261,3 +261,99 @@ export function coverPointCopy(p: CoverPoint, rule: Pick<ScatterRule, 'align' | 
   const sc = rule.scale ?? [1, 1];
   return { rotation: copyRotation(p.normal[0], p.normal[1], p.normal[2], rule.align ?? 0, coverTurnDeg(p.yaw, p.normal[0], p.normal[2], rule)), scale: sc[0] + p.scale * (sc[1] - sc[0]) };
 }
+
+/** Leans a reader keeps, by the low bits of a normal's two bytes. */
+const LEANS_KEPT = 4096;
+const LEAN_MASK = Math.sqrt(LEANS_KEPT) - 1;
+
+/**
+ * A rule's copies of many points, one after the other: what {@link coverPointAt} and {@link coverPointCopy} answer,
+ * put in the reader's own fields. A page places tens of thousands of points in the frames a zone's cover arrives, and
+ * most of the time those two take goes to what they make for each point: here the turns a byte can say are worked out
+ * once, and the leans of the ground's normals kept as they come (the points of a slope share theirs).
+ */
+export class CoverCopyReader {
+  x = 0;
+  y = 0;
+  z = 0;
+  threshold = 0;
+  rx = 0;
+  ry = 0;
+  rz = 0;
+  rw = 1;
+  scale = 1;
+  /** Per byte of a point's turn: the sine and cosine of half of it (a rule that hangs turns by the ground too: worked out a point). */
+  private readonly turns: Float64Array | null;
+  private readonly leanOf = new Int32Array(LEANS_KEPT).fill(-1);
+  /** Per lean kept: its turn from up, and the ground's normal across. */
+  private readonly leans = new Float64Array(LEANS_KEPT * 6);
+  private readonly smallest: number;
+  private readonly range: number;
+
+  constructor(private readonly rule: Pick<ScatterRule, 'align' | 'yaw' | 'scale' | 'hang'>) {
+    const [a, b] = rule.scale ?? [1, 1];
+    this.smallest = a;
+    this.range = b - a;
+    this.turns = rule.hang !== undefined ? null : new Float64Array(512);
+    for (let t = 0; t < 256 && this.turns !== null; t++) {
+      const q = copyRotation(0, 1, 0, 0, coverTurnDeg(share(t), 0, 0, rule));
+      this.turns[t * 2] = q[1];
+      this.turns[t * 2 + 1] = q[3];
+    }
+  }
+
+  /** Where the lean of a normal's bytes stands in {@link leans}. */
+  private leanAt(n: number): number {
+    const v = Math.floor(n / 256);
+    const u = n - v * 256;
+    const slot = (u & LEAN_MASK) + (v & LEAN_MASK) * (LEAN_MASK + 1);
+    if (this.leanOf[slot] !== n) {
+      const [nx, ny, nz] = coverPointNormal(u, v);
+      const q = copyRotation(nx, ny, nz, this.rule.align ?? 0, 0);
+      this.leans.set(q, slot * 6);
+      this.leans[slot * 6 + 4] = nx;
+      this.leans[slot * 6 + 5] = nz;
+      this.leanOf[slot] = n;
+    }
+    return slot * 6;
+  }
+
+  /** Point `i` of `set` as the rule's copy of it. */
+  read(set: CoverPointSet, i: number): this {
+    const d = set.data;
+    const o = i * COVER_POINT_FLOATS;
+    const xz = d[o]!;
+    const row = Math.floor(xz / COVER_POINT_STEPS);
+    const bytes = d[o + 2]!;
+    const high = Math.floor(bytes / 65536);
+    const mid = Math.floor(bytes / 256);
+    const turn = mid - high * 256;
+    this.x = set.x0 + ((xz - row * COVER_POINT_STEPS) / (COVER_POINT_STEPS - 1)) * set.w;
+    this.y = d[o + 1]!;
+    this.z = set.z0 + (row / (COVER_POINT_STEPS - 1)) * set.d;
+    this.threshold = share(bytes - mid * 256);
+    this.scale = this.smallest + share(high) * this.range;
+    const L = this.leans;
+    const l = this.leanAt(d[o + 3]!);
+    let sin: number;
+    let cos: number;
+    if (this.turns !== null) {
+      sin = this.turns[turn * 2]!;
+      cos = this.turns[turn * 2 + 1]!;
+    } else {
+      const half = (coverTurnDeg(share(turn), L[l + 4]!, L[l + 5]!, this.rule) * Math.PI) / 180 / 2;
+      sin = Math.sin(half);
+      cos = Math.cos(half);
+    }
+    // The lean after the turn about up (0, sin, 0, cos).
+    const ax = L[l]!;
+    const ay = L[l + 1]!;
+    const az = L[l + 2]!;
+    const aw = L[l + 3]!;
+    this.rx = ax * cos - az * sin;
+    this.ry = aw * sin + ay * cos;
+    this.rz = az * cos + ax * sin;
+    this.rw = aw * cos - ay * sin;
+    return this;
+  }
+}

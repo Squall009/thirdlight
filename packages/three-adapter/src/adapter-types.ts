@@ -41,15 +41,15 @@ import type { AnyRenderer, RendererFactoryDeps, RendererInfo, RendererMemoryCoun
  * which answers the same calls without a simulation. Everything the adapter
  * reads beyond these is optional (cast where read).
  */
-export type SceneRuntime = Pick<Runtime, 'getInterpolatedState'> & Partial<Pick<Runtime, 'getDiagnostics' | 'forEachInterpolated' | 'forEachMoved' | 'sceneSet' | 'hiddenEntities' | 'entityLooks' | 'readCameraView'>>;
+export type SceneRuntime = Pick<Runtime, 'getInterpolatedState'> & Partial<Pick<Runtime, 'getDiagnostics' | 'forEachInterpolated' | 'forEachMoved' | 'sceneSet' | 'hiddenEntities' | 'entityLooks' | 'readCameraView' | 'writtenVisuals'>>;
 
 /** The runtime instance driving this scene (frame source + camera). */
 export interface SceneAdapterOptions {
   runtime: SceneRuntime;
   /**
-   * The block mesh worker's script (`block-mesh-worker.ts` bundled): block
-   * chunks are meshed off the frame. Absent (or it fails to load): they mesh
-   * on the page.
+   * The view's worker script (`mesh-worker-script.ts` bundled): ground cover,
+   * scatter sets and clipped decals are made and saved lighting is read off
+   * the frame. Absent (or it fails to load): on the page.
    */
   meshWorkerUrl?: string;
   /**
@@ -75,6 +75,8 @@ export interface SceneAdapterOptions {
   rowMerge?: boolean;
   /** Skip the poses of characters no view or shadow draws this frame (default true; `?poseSkip=off`: false, a diagnostic comparison). */
   poseSkip?: boolean;
+  /** Swing the spring joints of posed characters (default true; `?springs=off`: false, a diagnostic comparison). */
+  springs?: boolean;
   /** A problem for the game's author from occlusion culling (its setting on a renderer that cannot cull), once. */
   occlusionProblem?: (code: string, message: string) => void;
   /** A problem for the game's author from the GPU: work it refused (an uncaptured WebGPU error), once a message. */
@@ -186,6 +188,8 @@ export interface SceneAdapterOptions {
     /** Told on every renderer state change (initialising, ready, lost, rebuilt, failed): a host showing it. */
     readonly onChange?: (info: RendererInfo) => void;
   };
+  /** The project's sprite sheets and their images (absent: sprites are not drawn). */
+  sprites?: import('./sprite-sheets').SpritesOption;
   /**
    * The game's visual effects (the manifest's `effects`). The
    * adapter plays `effect` components (play on start; their signals) and the
@@ -196,10 +200,11 @@ export interface SceneAdapterOptions {
   /** The project's LOD bias and hysteresis (`lod_bias`, `lod_hysteresis`; absent: the defaults). */
   lod?: { readonly bias?: number; readonly hysteresis?: number };
   /**
-   * The render settings: ambient occlusion kind, render scale and dynamic
-   * resolution (the project's `ambient_occlusion`, `render_scale`,
-   * `dynamic_resolution`; absent: SSAO, scale 1, off) and their page
-   * diagnostics (`render-control.ts`). The editor's Scene view gives only the AO kind.
+   * The render settings: ambient occlusion kind, render scale, dynamic
+   * resolution and sharp pixels (the project's `ambient_occlusion`,
+   * `render_scale`, `dynamic_resolution`, `sharp_pixels`; absent: SSAO, scale
+   * 1, off, off) and their page diagnostics (`render-control.ts`). The
+   * editor's Scene view gives no scale: it draws at full resolution.
    */
   render?: RenderControlOptions;
   /** A quality level pinned over a player's choice and the project's (the page's `?quality=`, a diagnostic comparison; absent: none). */
@@ -234,6 +239,14 @@ export interface SceneAdapterOptions {
    * drawn alone until it is ready; `off` merges nothing (tests compare).
    */
   merging?: 'load' | 'background' | 'off';
+  /**
+   * A scene that joins or leaves the loaded ones while frames present is
+   * realized or let go a few objects a frame (`adapter-scenes.ts`), and all
+   * the page spreads over frames shares what each has left for it (the frame
+   * arbiter's `grant`): a running game. Absent: at once, in the next sync,
+   * for a host that reads what it just loaded (the editor's Scene view).
+   */
+  slicedScenes?: boolean;
   /**
    * Projected decals (`decal` components in `projected` mode) laid over the
    * lit surfaces under them (`decal-projectors.ts`; default true). False:
@@ -397,6 +410,9 @@ export interface SceneAdapterDiagnostics {
     readonly posed?: number;
     readonly poseSkipped?: number;
     readonly poseOccluded?: number;
+    /** Of those posed, the characters whose spring joints swung in the last frame, and their joints (spring-bones.ts; absent: none). */
+    readonly springs?: number;
+    readonly springJoints?: number;
   };
   /** The renderer's live GPU resources (three's `renderer.info`); ABSENT
    *  until a renderer exists. Flat counts while a scene runs — growth means
@@ -404,6 +420,8 @@ export interface SceneAdapterDiagnostics {
   gpu?: RendererMemoryCounts;
   /** The effect player — the executor (webgpu | cpu) and its caps, what plays; ABSENT without the `effects` option. */
   effects?: EffectsDiagnostics;
+  /** The sprites of the loaded scenes; ABSENT when the host has no sprite sheets. */
+  sprites?: import('./adapter-sprites').SpriteDrawDiagnostics;
   /**
    * The automatic instancing of the last frame (groups, objects drawn through them, objects drawn alone); ABSENT when off or before the first drawn frame.
    * `programs` — the node programs the batches are drawn with (every pass; groups of one material and vertex layout share one).
@@ -546,7 +564,7 @@ export interface SceneAdapter {
   setQuality?(level: QualityLevel | null): boolean;
   /** The project's LOD bias and hysteresis (`lod_bias`, `lod_hysteresis`); unset parts keep their value. */
   setLodTuning?(tuning: { readonly bias?: number; readonly hysteresis?: number }): void;
-  /** Render settings (AO kind, render scale, dynamic resolution: a player's or the project's); unset parts keep their value. */
+  /** Render settings (AO kind, render scale, dynamic resolution, sharp pixels: a player's or the project's); unset parts keep their value. */
   setRenderSettings?(settings: RenderSettingsLike, layer?: 'project' | 'player'): void;
   /** The quality level drawn (the page's, else the chosen one, else the project's, else the device's; the highest without any). */
   qualityLevel?(): QualityLevel;
@@ -605,9 +623,10 @@ export interface SceneAdapter {
   cameraEye?(): readonly number[] | null;
   /**
    * Prepare a scene before it loads — its model files read
-   * and parsed, instance buffers decoded and the textures `textures` names
-   * decoded — and keep them until the scene is realized (or `release`), so
-   * the frame that attaches it draws it whole. `ready` never rejects.
+   * and parsed, instance buffers decoded, the textures `textures` names
+   * decoded and its saved lighting read — and keep them until the scene is
+   * realized (or `release`), so the frame that attaches it draws it whole.
+   * `ready` never rejects.
    */
   prepareScene?(sceneId: string, entities: readonly { readonly id: string; readonly components: unknown }[], textures?: readonly string[]): { readonly ready: Promise<void>; release(): void };
   /**
@@ -699,7 +718,7 @@ export interface SceneAdapter {
   probeLighting?(): ProbeLighting | null;
   /** The last frame was not drawn (the renderer starting, a precompile running): a host drawing on demand asks again. */
   frameSkipped?(): boolean;
-  /** Whether the live light still has work (stale texels or probes, a sky change or probe tiles not drawn yet, or texels its cache view has not drawn yet): a view drawn on demand draws again until it settles. */
+  /** Whether the next frames bring more of the static surfaces' light (models not looked at or placed yet, stale texels or probes, a sky change or probe tiles not drawn yet, or texels its cache view has not drawn yet): a view drawn on demand draws again until they do not. */
   lightSettling?(): boolean;
   /** The last drawn frame's draw calls, triangles, MSAA samples and batches, without the whole diagnostics walk. */
   lastFrame?(): { drawCalls: number; triangles: number; samples: number; batching: AutoBatcherDiagnostics | null };

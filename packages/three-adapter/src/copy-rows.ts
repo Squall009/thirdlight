@@ -96,9 +96,12 @@ export interface CopyRowsSource {
   /**
    * The copies' {@link COPY_ROW_FLOATS} floats into `target` from copy `at`: every copy, or (with `since`, the
    * version last written) only those changed since, returned as [start, end) pairs of copies; null: every copy
-   * was written.
+   * was written. `before`: the copies of the set this one takes the place of still stand from there on (its first
+   * write only): what both hold is copied from them.
    */
-  writeCopies(target: Float32Array, at: number, since?: number): readonly number[] | null;
+  writeCopies(target: Float32Array, at: number, since?: number, before?: number): readonly number[] | null;
+  /** Only its first so many copies are looked at now (absent: all; it moves {@link changes}): the rest need not be written. */
+  readonly used?: number;
   /** Ground cover: what the set's places are (a set of point sets) and how it thins across the ground; absent: stored copies. */
   readonly cover?: CoverThinning | null;
   /**
@@ -125,7 +128,7 @@ export interface CopyRowsSource {
    */
   blockLevels(): Int16Array | null;
   /**
-   * Changes whenever its blocks' levels, its falloff or its end may have (absent: they may every frame). What else its
+   * Changes whenever its blocks' levels, its falloff, its end or {@link used} may have (absent: they may every frame). What else its
    * selection reads (its copies, world, tuning, vertices' reach) is asked on its own.
    */
   readonly changes?: number;
@@ -185,6 +188,8 @@ interface CopySet {
   state: number;
   readonly places: number;
   copied: number;
+  /** The copies' places of the set it took the place of, held until its own are first written (null: none). */
+  before: { readonly copies: number; readonly count: number } | null;
   /** Its own outputs (none when it draws through a share). */
   readonly outputs: Output[];
   readonly selections: Selections;
@@ -506,8 +511,11 @@ export class CopyRowsTable {
     return this.drawTable.mergedPath;
   }
 
-  /** A set's draws become table rows, its own or its share's (false: it cannot: nothing to draw). */
-  adopt(src: CopyRowsSource): boolean {
+  /**
+   * A set's draws become table rows, its own or its share's (false: it cannot: nothing to draw). `after`: the set it
+   * takes the place of (another size of it), let go with this once its copies there were handed on.
+   */
+  adopt(src: CopyRowsSource, after?: CopyRowsSource): boolean {
     if (this.sets.has(src)) return true;
     if (src.count <= 0 || src.meshes.length === 0) return false;
     const groups = Math.max(1, src.groups.length);
@@ -518,7 +526,9 @@ export class CopyRowsTable {
     const share = src.share ?? null;
     const entry = share === null ? null : this.shareOf(share);
     const own = entry === null ? this.makeOutputs(src.groups, src.meshes, src.count, src.cover !== undefined, src.world, false) : null;
-    const set: CopySet = { src, copies: -1, state: -1, places: src.count * groups, copied: Number.NaN, outputs: own?.outputs ?? [], selections: entry?.selections ?? own!.selections, listed: false, asked: Asked.Gone, refused: false, share: entry, shareAt: -1, composed: Number.NaN, world: new Float64Array(16).fill(Number.NaN), moves: 0, composedAt: -1, chunkAt: -1, headAt: -1, headN: 0, floatAt: -1, floatN: 0, active: false, chunksWrittenHeadAt: -1, dataAt: Number.NaN, given: { changes: Number.NaN, moves: -1, tuning: -1, invZoom: Number.NaN, reach: Number.NaN } };
+    const before = after === undefined ? null : takeWritten(this.sets.get(after));
+    if (after !== undefined) this.forget(after);
+    const set: CopySet = { src, copies: -1, state: -1, places: src.count * groups, copied: Number.NaN, before, outputs: own?.outputs ?? [], selections: entry?.selections ?? own!.selections, listed: false, asked: Asked.Gone, refused: false, share: entry, shareAt: -1, composed: Number.NaN, world: new Float64Array(16).fill(Number.NaN), moves: 0, composedAt: -1, chunkAt: -1, headAt: -1, headN: 0, floatAt: -1, floatN: 0, active: false, chunksWrittenHeadAt: -1, dataAt: Number.NaN, given: { changes: Number.NaN, moves: -1, tuning: -1, invZoom: Number.NaN, reach: Number.NaN } };
     if (entry !== null) this.join(entry, set);
     this.sets.set(src, set);
     this.held.drop();
@@ -773,6 +783,7 @@ export class CopyRowsTable {
     this.held.drop();
     this.sets.delete(src);
     this.unplace(set);
+    dropBefore(this.host, set);
     freeOutputDrawRows(this.drawTable, set.outputs, this.host.onFreeRow);
     this.leave(set);
     this.releaseSelection(set);
@@ -919,7 +930,8 @@ export class CopyRowsTable {
     const h = this.host;
     let placedNew = set.refused;
     if (set.copies < 0) {
-      if (!takePlaces(this.host, set, set.src.count, set.places)) return this.refuse(set);
+      // Where both sizes of a set do not fit, its last one goes first (all its copies are written again then).
+      if (!takePlaces(h, set, set.src.count, set.places) && !(dropBefore(h, set) && takePlaces(h, set, set.src.count, set.places))) return this.refuse(set);
       set.copied = Number.NaN;
       placedNew = true;
     }
@@ -1484,6 +1496,7 @@ export class CopyRowsTable {
     for (const set of [...this.sets.values()]) {
       this.sets.delete(set.src);
       this.unplace(set);
+      dropBefore(this.host, set);
       freeOutputDrawRows(this.drawTable, set.outputs, this.host.onFreeRow);
       this.leave(set);
       this.releaseSelection(set);
@@ -1513,6 +1526,27 @@ function givePlaces(host: CopyRowsHost, of: { copies: number; state: number }, c
   if (of.state >= 0) host.release(of.state, places);
   of.copies = -1;
   of.state = -1;
+}
+
+/** The places of a set's written copies taken from it, for the set that takes its place to read them from (null: it has none). */
+function takeWritten(set: CopySet | undefined): CopySet['before'] {
+  if (set === undefined) return null;
+  // Never written itself: what it was handed.
+  let written = set.before;
+  set.before = null;
+  if (set.copies >= 0 && !Number.isNaN(set.copied)) {
+    written = { copies: set.copies, count: set.src.count };
+    set.copies = -1;
+  }
+  return written;
+}
+
+/** The places a set held of the one before it given back; false: it holds none. */
+function dropBefore(host: CopyRowsHost, set: CopySet): boolean {
+  if (set.before === null) return false;
+  host.releaseCopies(set.before.copies, set.before.count);
+  set.before = null;
+  return true;
 }
 
 /** Both taken; false: they do not fit. */
@@ -1559,7 +1593,7 @@ function writeSelection(set: CopySet, d: Uint32Array, headers: number, spans: Wr
     const flags = (srcGroups[g]?.culls === true ? SELECT_CULLS : 0) | (hasCover ? SELECT_COVER : thins ? SELECT_THINS : 0);
     let v = set.copies;
     if (d[h] !== v) { d[h] = v; spans.mark(h); }
-    v = set.src.count;
+    v = set.src.used ?? set.src.count;
     if (d[h + 1] !== v) { d[h + 1] = v; spans.mark(h + 1); }
     v = set.state + g * set.src.count;
     if (d[h + 2] !== v) { d[h + 2] = v; spans.mark(h + 2); }
@@ -1600,11 +1634,12 @@ function writeSelection(set: CopySet, d: Uint32Array, headers: number, spans: Wr
 
 function writeSetCopies(host: CopyRowsHost, set: CopySet, m: Float32Array): boolean {
   if (set.copied === set.src.copiesVersion) return false;
-  const ranges = set.src.writeCopies(m, set.copies, Number.isNaN(set.copied) ? undefined : set.copied);
+  const ranges = set.src.writeCopies(m, set.copies, Number.isNaN(set.copied) ? undefined : set.copied, set.before?.copies);
+  dropBefore(host, set);
   if (ranges === null) host.dirtyMatrices(set.copies * COPY_ROW_FLOATS, (set.copies + set.src.count) * COPY_ROW_FLOATS);
   else for (let i = 0; i + 1 < ranges.length; i += 2) host.dirtyMatrices((set.copies + ranges[i]!) * COPY_ROW_FLOATS, (set.copies + ranges[i + 1]!) * COPY_ROW_FLOATS);
   set.copied = set.src.copiesVersion;
-  return true;
+  return ranges === null || ranges.length > 0;
 }
 
 function makeBuffer(type: 'uint' | 'float', n: number, name: string): StorageBufferAttribute {

@@ -144,11 +144,14 @@ export function gpuTextureOf(renderer: RegionUploadRenderer, texture: THREE.Text
  * Makes `next` on the GPU and copies the texels of `from` inside `keep`
  * (texels from the origin, an empty box copying nothing) to the same places
  * in it: a texture grown, or shrunk to a part that holds everything in use.
+ * With `z` only the layers from there on, `depth` of them: a copy made in
+ * parts, a few layers a frame.
  */
-export function copyTextureInto(renderer: RegionTextureRenderer, from: THREE.Texture, next: THREE.Texture, keep: { readonly width: number; readonly height: number; readonly depth: number }): void {
+export function copyTextureInto(renderer: RegionTextureRenderer, from: THREE.Texture, next: THREE.Texture, keep: { readonly z?: number; readonly width: number; readonly height: number; readonly depth: number }): void {
   renderer.initTexture(next);
   if (keep.width <= 0 || keep.height <= 0 || keep.depth <= 0) return;
-  renderer.copyTextureToTexture(from, next, new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(keep.width, keep.height, keep.depth)), new THREE.Vector3(0, 0, 0));
+  const at = new THREE.Vector3(0, 0, keep.z ?? 0);
+  renderer.copyTextureToTexture(from, next, new THREE.Box3(at, new THREE.Vector3(keep.width, keep.height, at.z + keep.depth)), at.clone());
 }
 
 /**

@@ -182,7 +182,10 @@ function camPose(out: CameraPoseScratch, pose: readonly number[], o: number): vo
 function pacingControls(pacer: FramePacer, gone: () => boolean): Pick<Runtime, 'pinFrameRateCap' | 'framePacing'> {
   return {
     pinFrameRateCap: (fps: unknown): boolean => !gone() && pacer.pinCap(fps),
-    framePacing: () => pacer.stats(),
+    framePacing: (gpu) => {
+      if (gpu !== undefined) pacer.gpuNeeds(gpu);
+      return pacer.stats();
+    },
   };
 }
 
@@ -300,7 +303,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     const startMs = performance.now();
     // Whether this animation frame draws (not early for the frame-rate cap), and whether the next one will.
     const t = typeof frameTime === 'number' ? frameTime : startMs;
-    const draws = pacer.frame(t);
+    const draws = pacer.frame(t, startMs);
     const now = clock.at(t / 1000);
     // (1) The newest finished frame of the worker, if one arrived.
     if (arrived.length > 0) freshSinceDraw = true;

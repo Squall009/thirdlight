@@ -1,6 +1,6 @@
 /**
  * A quality change without a program storm. A shadow map size change resizes
- * the suns' maps in place: the same lights (three keys every lit program by
+ * the sun's maps in place: the same light (three keys every lit program by
  * its lights' ids, checked on three's own `LightsNode` key), no shading
  * change, no precompile, the maps sized again at their next draw. A level
  * that changes programs asks one: the voxel worlds' and the environment's
@@ -28,7 +28,7 @@ import { StaticShadowRevision } from './shadow-casters';
 afterEach(() => vi.restoreAllMocks());
 
 function sceneLights(scene: THREE.Scene, shading: { n: number }): SceneLights {
-  return createSceneLights({ scene, startView: [0, 2, 6], resources: {} as never, loadCookie: null, bakedLight: () => false, place: () => undefined, shadingChanged: () => void (shading.n += 1), tagBits: new Map(), staticShadows: new StaticShadowRevision() });
+  return createSceneLights({ scene, resources: {} as never, loadCookie: null, bakedLight: () => false, place: () => undefined, shadingChanged: () => void (shading.n += 1), tagBits: new Map(), staticShadows: new StaticShadowRevision() });
 }
 
 const SUN = { id: 'sun', components: { light: { type: 'directional', color: '#ffffff', intensity: 1, direction: [0.5, -1, 0.4], castShadow: true, shadowMapSize: 4096 } } };
@@ -110,13 +110,15 @@ function drawnScene() {
 }
 
 describe('a quality change without a program storm', () => {
-  it('resizes the suns\' shadow maps in place: the same lights and three\'s lit key, no shading change, the maps sized again at their next draw', () => {
+  it('resizes the sun\'s shadow maps in place: the same light and three\'s lit key, no shading change, the maps sized again at their next draw', () => {
     const scene = new THREE.Scene();
     const shading = { n: 0 };
     const lights = sceneLights(scene, shading);
+    const camera = new THREE.PerspectiveCamera();
     lights.setLimits({ shadowMapSize: 2048 });
     lights.realize(SUN);
     lights.select(() => 0, new Set());
+    lights.followCamera(camera);
     const sun = scene.children.find((c): c is THREE.DirectionalLight => (c as THREE.DirectionalLight).isDirectionalLight === true)!;
     const node = cachedOf(sun);
     const id = sun.id;
@@ -125,6 +127,7 @@ describe('a quality change without a program storm', () => {
     expect([sun.shadow.mapSize.x, node.mapSize, lights.diagnostics().shadowMapSize]).toEqual([2048, 2048, 2048]);
     // Up: the cap lifted, the light's own 4096.
     lights.setLimits({ shadowMapSize: null });
+    lights.followCamera(camera);
     const now = scene.children.find((c): c is THREE.DirectionalLight => (c as THREE.DirectionalLight).isDirectionalLight === true)!;
     expect(now).toBe(sun);
     expect([now.id, cachedOf(now)]).toEqual([id, node]);
@@ -138,6 +141,7 @@ describe('a quality change without a program storm', () => {
     expect(stand.schedule.pending).toBe(true);
     // Down again: the same.
     lights.setLimits({ shadowMapSize: 1024 });
+    lights.followCamera(camera);
     expect([sun.shadow.mapSize.x, node.mapSize, shading.n, litKey([sun])]).toEqual([1024, 1024, before, key]);
     // What realizing the light again (the old way) would have done: another id, another key for every lit program.
     const again = new THREE.DirectionalLight();
@@ -164,6 +168,9 @@ describe('a quality change without a program storm', () => {
     const lights = sceneLights(scene, shading);
     lights.realize(SUN);
     lights.select(() => 0, new Set());
+    const camera = new THREE.PerspectiveCamera();
+    lights.followCamera(camera);
+    shading.n = 0;
     const sun = scene.children.find((c) => (c as THREE.DirectionalLight).isDirectionalLight === true)!;
     const p = page();
     const levels: QualityLevelConfig[] = [
@@ -186,6 +193,7 @@ describe('a quality change without a program storm', () => {
     );
     await p.start();
     expect(q.choose('b')).toBe(true);
+    lights.followCamera(camera);
     expect([asked, shading.n, p.gate.idle()]).toEqual([0, 0, true]);
     expect(scene.children.find((c) => (c as THREE.DirectionalLight).isDirectionalLight === true)).toBe(sun);
     expect((sun as THREE.DirectionalLight).shadow.mapSize.x).toBe(4096);

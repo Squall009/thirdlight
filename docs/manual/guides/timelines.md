@@ -4,7 +4,7 @@
 black under letterbox bars while a crate rises, then a signal tells your
 scripts the intro is over. **Jump** skips it. Every track and key:
 [Timelines](../features/timelines.md) and
-[TimelineAsset](../reference/types-p-u.md#type-timeline-asset); the calls:
+[TimelineAsset](../reference/types-p-t.md#type-timeline-asset); the calls:
 [`ctx.timeline`](../reference/script-api.md#ctx-timeline).
 
 A timeline has a **duration**, **tracks** of **keys** and **markers**.
@@ -50,7 +50,7 @@ environment presets, and walk, place and turn player characters.
 
 ## Through the API
 
-1. [`setTimeline`](../reference/ops-detail-s-w.md#op-setTimeline):
+1. [`setTimeline`](../reference/ops-detail-r-w.md#op-setTimeline):
    ```json
    {"timeline": {"timelineId": "intro", "name": "Intro", "duration": 3, "skipAction": "jump",
      "slots": [{"name": "crate", "entity": "box-0004"}],
@@ -90,7 +90,7 @@ In the editor:
    walks it at its own speed; the preview does not.
 
 Through the API, the same timeline
-([`setTimeline`](../reference/ops-detail-s-w.md#op-setTimeline); `model-000001`
+([`setTimeline`](../reference/ops-detail-r-w.md#op-setTimeline); `model-000001`
 is the 3D starter's player, read yours with `tl_inspect`):
 
 ```json

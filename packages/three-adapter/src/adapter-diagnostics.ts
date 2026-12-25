@@ -32,12 +32,12 @@ const renderObjectsOf = (renderer: unknown): RenderObjects | undefined => (rende
  * The parts block of the diagnostics and of `tl_game_observe` (undefined while no character wears or failed a part and
  * no animator posed one), with the last frame's pose counts when poses are skipped (`poses`; null: skipping is off).
  */
-export function partsDiagnostics(realization: Pick<ModelsRealization, 'partsCounters' | 'failures'>, poses: PoseCounts | null = null): SceneAdapterDiagnostics['parts'] {
+export function partsDiagnostics(realization: Pick<ModelsRealization, 'partsCounters' | 'failures'>, poses: PoseCounts | null = null, springs: { readonly characters: number; readonly joints: number } | null = null): SceneAdapterDiagnostics['parts'] {
   const parts = realization.partsCounters();
   const posing = poses !== null && poses.posed + poses.skipped > 0;
   if (parts.characters === 0 && parts.failed === 0 && !posing) return undefined;
   const failures = [...realization.failures()].filter(([, f]) => f.code.startsWith('part_')).slice(0, PARTS_FAILURES_LISTED).map(([assetId, f]) => ({ assetId, code: f.code, message: f.message }));
-  return { ...parts, failures, ...(poses !== null ? { posed: poses.posed, poseSkipped: poses.skipped, poseOccluded: poses.occluded } : {}) };
+  return { ...parts, failures, ...(poses !== null ? { posed: poses.posed, poseSkipped: poses.skipped, poseOccluded: poses.occluded } : {}), ...(springs !== null && springs.characters > 0 ? { springs: springs.characters, springJoints: springs.joints } : {}) };
 }
 
 export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneAdapterDiagnostics {
@@ -68,12 +68,13 @@ export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneA
   // The `models` counters block — present iff the `models` option was given and the adapter is not disposed.
   const realization = p.models.realization;
   if (realization !== null && !disposed) d.models = realization.counters();
-  const parts = realization !== null && !disposed ? partsDiagnostics(realization, p.models.poseCounts()) : undefined;
+  const parts = realization !== null && !disposed ? partsDiagnostics(realization, p.models.poseCounts(), p.models.springCounts()) : undefined;
   if (parts !== undefined) d.parts = parts;
   const liveRenderer = handle !== null && !disposed ? handle.current() : null;
   if (liveRenderer !== null) d.gpu = rendererMemory(liveRenderer);
   const fx = disposed ? null : p.effects.diagnostics();
   if (fx !== null) d.effects = fx;
+  if (!disposed && p.sprites !== null) d.sprites = p.sprites.diagnostics();
   const occlusion = disposed ? null : p.occlusion.diagnostics();
   if (!disposed && frame.drawn) drawnDiagnostics(p, d, liveRenderer, occlusion?.copies ?? null);
   const clusters = disposed ? null : p.clusters.diagnostics();
