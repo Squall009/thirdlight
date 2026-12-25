@@ -1,6 +1,6 @@
 # Plan — phase 65: sprites in a 3D world (HD-2D / 2.5D)
 
-**Status: BUILT 2026-12-25, waiting for the owner's merge** (pull request 5, after pull request 7). Proposed 2026-12-22,
+**Status: BUILT and merged 2026-12-25** (pull request 5, after pull request 7, at the owner's word). Proposed 2026-12-22,
 split 2026-12-24 into a proof (65.0), 65a (a working sprite) and 65b (the workflow); all of their parts are done, as the
 owner asked on 2026-12-25: in a row, without a stop after the proof and without waiting for Low 60. It was done without
 direct access to the owner's hardware: what §6 lists as owed is still to be measured there. An independent reviewer has
@@ -495,4 +495,5 @@ the first of two and wraps `setViewOffset`. Nothing in this phase needs 0.188.0.
   7's way holds for all that waits and stays (D1939); the sprites' own is gone, and people round a lamp were looked at
   again: their shadows are whole. `tools/gate.sh check` on the result: build, lint and the boot tests green; of 1,432
   files of tests ten red, the nine known ones and `three-hooks`, red on `main` since pull request 9 for want of a row in
-  the upgrade checklist, which its own follow-up adds.
+  the upgrade checklist. Its follow-up (pull request 10, the import's files alone) brought that row: joined after the
+  check, with the backend's and the import's tests green.
