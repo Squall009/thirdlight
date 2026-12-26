@@ -17,7 +17,7 @@
  */
 import { decomposeMat4, invertMat4, mat4, quatMultiply, type Mat4, type Quat } from '@thirdlight/shared';
 
-import { AHEAD_SIZE, BODY_SIZE, describeAhead, FEET_AT, FEET_SPEED, FrameSearch, HANDS_AT, HIPS_AT, HIPS_SPEED, MATCH_AHEAD } from './frame-search';
+import { AHEAD_SIZE, BODY_SIZE, describeAhead, FEET_AT, FEET_SPEED, FrameSearch, HANDS_AT, HIPS_AT, HIPS_SPEED, MATCH_AHEAD, PATH_FACING } from './frame-search';
 import { ClipPath, GATHERS, goesOf, legsOf, nodesOf, readClip, type Goes, type MatchMotionLike, type ReadClip, type ReadModel, type Use } from './motion-clips';
 import { goOn, seen, stepTo, type PathPoint } from './path-point';
 import type { RigPoser } from './rig-pose';
@@ -54,6 +54,9 @@ const TAIL = 0.3;
 const STANDS_LOW = 0.06;
 const STANDS_STILL = 0.8;
 
+/** A clip stands where its path leads less far than this in a third of a second (of the legs' length), and turns less (radians). */
+const RESTS = 0.05;
+
 /** A set none of whose clips goes this much of the legs' length a second has no path to match. */
 const TRAVELS = 0.3;
 
@@ -83,8 +86,9 @@ export class MotionFrames {
   private readonly bodies: Float32Array;
   /** 1: a search may pick it. */
   private readonly open: Uint8Array;
-  /** Seconds a character on its feet may play on from it. */
+  /** Seconds a character on its feet may play on from it, and for how many of them it goes on standing (0: it goes somewhere). */
   private readonly left: Float32Array;
+  private readonly rests: Float32Array;
   /** Which feet stand: 1 the first, 2 the second. */
   private readonly down: Uint8Array;
   private readonly clipOf: Uint16Array;
@@ -132,6 +136,7 @@ export class MotionFrames {
     this.bodies = new Float32Array(this.count * BODY_SIZE);
     this.open = new Uint8Array(this.count);
     this.left = new Float32Array(this.count);
+    this.rests = new Float32Array(this.count);
     this.down = new Uint8Array(this.count);
     this.clipOf = new Uint16Array(this.count);
     const low = model.balls.map((y) => y + STANDS_LOW * this.legs);
@@ -144,7 +149,7 @@ export class MotionFrames {
     for (const use of new Set(read.map((r) => r.use))) {
       if (goesOf(use) === 'once' || use === 'air' || use === 'pushed') continue;
       const usual = framesFor(use);
-      const range = { first: this.clips.find((c) => c.use === use)!.first, count: usual + (use === 'stand' ? framesFor('pushed') : 0), usual, ahead: this.ahead, bodies: this.bodies, open: this.open };
+      const range = { first: this.clips.find((c) => c.use === use)!.first, count: usual + (use === 'stand' ? framesFor('pushed') : 0), usual, ahead: this.ahead, bodies: this.bodies, open: this.open, left: this.left, rests: this.rests };
       this.searches.set(use, goesOf(use) === 'ground' ? new FrameSearch(range, null, false) : new FrameSearch(range, this.legs, this.hasHands));
     }
   }
@@ -206,6 +211,18 @@ export class MotionFrames {
       if (goes !== 'once') describeAhead(this.ahead, i * AHEAD_SIZE, MATCH_AHEAD.map((seconds) => stepTo(p, goesOnTo.at(f + seconds / step))), goes === 'wall');
     }
     this.close(r, first);
+    if (goes !== 'once') this.rest(first, count, step, loops);
+  }
+
+  /** For how long a clip goes on standing from each of its frames. */
+  private rest(first: number, count: number, step: number, loops: boolean): void {
+    const stands = (i: number): boolean => {
+      const at = i * AHEAD_SIZE;
+      return Math.hypot(this.ahead[at]!, this.ahead[at + 1]!) < RESTS * this.legs && Math.abs(this.ahead[at + PATH_FACING]!) < RESTS;
+    };
+    let on = loops ? Infinity : 0;
+    for (let i = first; loops && i < first + count; i += 1) if (!stands(i)) on = 0;
+    for (let i = first + count - 1; i >= first; i -= 1) this.rests[i] = on = stands(i) ? on + step : 0;
   }
 
   /** The pieces of a clip for moves made once: its jumps, or all of it. */

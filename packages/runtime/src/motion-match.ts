@@ -71,7 +71,19 @@ const DRAWN = 0.5;
 const TURNED = 0.6;
 /** How far the body may be from the object (of the legs' length, and radians). */
 const LEASH = 0.25;
+/** The same into a wall, or somebody who does not give way. */
+const LEASH_AGAINST = 0.05;
 const LEASH_TURN = 1;
+/**
+ * It has come to rest when it has stood for so many seconds, slower than this (of the legs' length a second). Where that is
+ * further from the object than this (of the legs' length, and radians) it goes there, this fast, with small steps.
+ */
+const RESTS_AFTER = 0.25;
+const STILL = 0.05;
+const MISPLACED = 0.08;
+const MISTURNED = 0.15;
+const SETTLES = 0.4;
+const SETTLES_TURN = 1.2;
 /** A move made once has faded in after this much of it, but in no less than so many seconds. */
 const FADED_AFTER = 0.4;
 const FADES_IN = 0.08;
@@ -116,6 +128,9 @@ export class MotionMatch implements AnimatorMatch {
   private readonly ahead = new Float64Array(AHEAD_SIZE);
   private readonly pose = new Float64Array(BODY_SIZE);
   private readonly blend: number;
+  /** How long it has stood still (s), and whether it goes to where the object is. */
+  private still = 0;
+  private settles = false;
   /** What the heaviest part played in the last step. */
   private last: ReturnType<AnimatorMatch['played']> = [];
   /** How often another frame was taken. */
@@ -393,7 +408,7 @@ export class MotionMatch implements AnimatorMatch {
   private time(p: Part, play: AlongWay | InTheAir, dt: number): void {
     const { vy, hands } = this.path.does;
     if (play instanceof InTheAir) play.step(vy, dt);
-    else play.step(hands?.progress ?? 1, hands?.way ?? null, this.path.scale);
+    else play.step(hands?.progress ?? 1, hands?.way ?? null, this.path.scale, dt);
     p.time = play.time;
     p.at = play.at;
   }
@@ -423,6 +438,17 @@ export class MotionMatch implements AnimatorMatch {
     return sum;
   }
 
+  get rests(): boolean {
+    return this.still > RESTS_AFTER;
+  }
+
+  /** Whether it stands still in this step, on both feet and wanting nothing else. */
+  private standsStill(legs: number): boolean {
+    const { path } = this;
+    const [x, z] = path.wants() ?? [0, 0];
+    return !path.jolted && Math.max(Math.hypot(path.vx, path.vz), Math.hypot(x, z)) < STILL * legs && this.standing().every((s) => s);
+  }
+
   private moveBody(step: PathPoint, dt: number): void {
     const { path } = this;
     const legs = this.frames.legs * path.scale;
@@ -432,14 +458,22 @@ export class MotionMatch implements AnimatorMatch {
     const [dx, dz] = [path.now.x - this.body.x, path.now.z - this.body.z];
     const off = Math.hypot(dx, dz);
     const turn = angleDelta(this.body.yaw, path.now.yaw);
-    // Drawn to the object by a share of the way the clip itself makes.
+    this.still = this.standsStill(legs) ? this.still + dt : 0;
+    this.settles = this.rests && (off > (this.settles ? 0.1 : 1) * MISPLACED * legs || Math.abs(turn) > (this.settles ? 0.1 : 1) * MISTURNED);
+    // Drawn to the object by a share of the way the clip itself makes, or that small steps make.
     const way = Math.hypot(step.x, step.z);
     if (off > 1e-9) {
-      const go = onFeet ? Math.max(Math.min(off * near, way * DRAWN), off - LEASH * legs) : off * near;
+      const go = onFeet ? Math.max(Math.min(off * near, this.settles ? SETTLES * legs * dt : way * DRAWN), off - LEASH * legs) : off * near;
       this.body.x += (dx / off) * go;
       this.body.z += (dz / off) * go;
     }
-    const most = onFeet ? Math.abs(step.yaw) * DRAWN + (way / legs) * TURNED : Infinity;
+    if (onFeet && path.against !== null) {
+      const [x, z] = path.against;
+      const into = Math.max(0, (this.body.x - path.now.x) * x + (this.body.z - path.now.z) * z - LEASH_AGAINST * legs);
+      this.body.x -= x * into;
+      this.body.z -= z * into;
+    }
+    const most = !onFeet ? Infinity : this.settles ? SETTLES_TURN * dt : Math.abs(step.yaw) * DRAWN + (way / legs) * TURNED;
     this.body.yaw = angleDelta(0, this.body.yaw + Math.sign(turn) * Math.max(Math.min(Math.abs(turn) * near, most), Math.abs(turn) - LEASH_TURN));
   }
 

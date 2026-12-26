@@ -105,6 +105,26 @@ const reaches: BodyClip = {
   },
 };
 
+/** Who came from below takes hold at the highest point, the legs behind: the hang after it is a little lower, and the body sinks into the arms. */
+const HIGHEST: Swing = { hips: [0, 0.06, 0.01], feet: [0, 0.06, -0.08], toes: 0, apart: 0, nod: 4, lean: 0 };
+/** A clip that ends hanging, but at the highest point. */
+const endsHigh = (clip: BodyClip): BodyClip => ({
+  ...clip,
+  body: (t) => {
+    const b = clip.body(t);
+    const k = eased(Math.max(0, (t - 0.5) / 0.5));
+    const by = (a: Vec3, to: Vec3): Vec3 => plus(a, to[0] * k, to[1] * k, to[2] * k);
+    return {
+      ...b,
+      hips: by(b.hips, HIGHEST.hips),
+      pelvis: plus(b.pelvis, HIGHEST.nod * k, 0, 0),
+      back: plus(b.back, -0.4 * HIGHEST.nod * k, 0, 0),
+      head: plus(b.head, -0.5 * HIGHEST.nod * k, 0, 0),
+      feet: b.feet.map((f): Foot => ({ ...f, at: by(f.at, HIGHEST.feet) })) as [Foot, Foot],
+    };
+  },
+});
+
 /** After a leap to the left the legs go on that way, and come back. */
 const SWING_S = 1.6;
 const settleLeft: BodyClip = {
@@ -275,8 +295,8 @@ export const MOVES: readonly Move[] = [
     ...both(cornerLeft('Wall corner left', { inner: false, on: 'wall' }), 'Wall corner right'), ...both(cornerLeft('Wall inner corner left', { inner: true, on: 'wall' }), 'Wall inner corner right'),
   ]),
   ...uses('climbUp', [own('Pull up')]),
-  ...uses('jumpUp', [goes('Jump up', thrown([0, 0.9, 0.35]))]),
-  ...uses('leap', [goes('Leap up', thrown([0, 0.9, 0])), ...both(leapLeft, 'Leap right')]),
+  ...uses('jumpUp', [endsHigh(goes('Jump up', thrown([0, 0.9, 0.35])))]),
+  ...uses('leap', [endsHigh(goes('Leap up', thrown([0, 0.9, 0]))), ...both(leapLeft, 'Leap right')]),
   ...uses('wall', [
     goes('Wall', NOWHERE), climbs('Wall up', [0, 1, 0]), climbs('Wall down', [0, -1, 0]), ...both(climbs('Wall left', [0.6, 0, 0]), 'Wall right'),
     ...both(slants('Wall up left', 1), 'Wall up right'), ...both(slants('Wall down left', -1), 'Wall down right'),

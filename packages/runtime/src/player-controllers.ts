@@ -35,7 +35,7 @@ import {
 import type { BodyMeeting3D, CharacterPush3D } from './ports-bodies';
 import type { EntityV3 } from '@thirdlight/project-model';
 import { capsuleAtHeight, character3DOf, character3DPhysicsOf, playerCapsuleOf } from './scene-set';
-import { REELS, type Character3DStatus } from './character-moves';
+import { heldBack, REELS, type Character3DStatus } from './character-moves';
 import type { Doing, Going } from './motion-path';
 import type { CapsuleControl, GameplaySettings, PlayerCapsule, SimulationPhase, TransformState } from './types';
 
@@ -90,6 +90,9 @@ interface ControllerState {
   shove: Readonly<PhysicsVec3> | null;
   /** m/s: what is left of what pushes and throws gave it along the ground. */
   reels: number;
+  /** m: how far along x and z people and things kept it from going in the last step. */
+  keptX: number;
+  keptZ: number;
 }
 
 /** A character's legs give out at this many times its running speed: at that speed it pushes on nothing any more. */
@@ -187,6 +190,8 @@ export class PlayerControllers {
       offsetZ: controllerCapsuleOffsetZ(controller),
       shove: null,
       reels: 0,
+      keptX: 0,
+      keptZ: 0,
     });
     this.list = Object.freeze([...this.list, id]);
     this.names = Object.freeze([...new Set([...this.names, ...held])]);
@@ -334,7 +339,9 @@ export class PlayerControllers {
   /** How a controller's character goes about, for the clips of its animators: where its input takes it, and what it does besides. */
   going(id: string): Going {
     const steering = this.host.status3D(id)?.steering ?? null;
-    return { steering: steering === null ? null : { ...steering, pushed: (this.byId.get(id)?.reels ?? 0) > REELS }, does: this.doing(id), carry: this.host.carry3D(id), turned: 0 };
+    const { reels, keptX, keptZ } = this.byId.get(id) ?? { reels: 0, keptX: 0, keptZ: 0 };
+    const { hz } = this.host;
+    return { steering: steering === null ? null : { ...heldBack(steering, keptX * hz, keptZ * hz), pushed: reels > REELS }, does: this.doing(id), carry: this.host.carry3D(id), turned: 0 };
   }
 
   /** Whether something carried a controller in the last step, how fast it rose, how low it is and what its hands did (on a ladder what they do on a wall). */
@@ -474,6 +481,7 @@ export class PlayerControllers {
 
   /** A character among the loose bodies, then among people and animals: `move` takes what they do to it in this step; the speed they leave it with is answered (null: none). */
   private meet(c: ControllerState, move: PhysicsVec3): Readonly<PhysicsVec3> | null {
+    const { x, z } = move;
     const met = this.host.meet?.(move, c.push, c.portId) ?? null;
     if (met !== null) {
       move.x += met.move.x;
@@ -482,6 +490,7 @@ export class PlayerControllers {
       move.z += met.move.z;
     }
     const thrown = this.host.bump?.(c.id, move) ?? null;
+    [c.keptX, c.keptZ] = [x - move.x, z - move.z];
     const shove = { x: (met?.shove.x ?? 0) + (thrown?.x ?? 0), y: (met?.shove.y ?? 0) + (thrown?.y ?? 0), z: (met?.shove.z ?? 0) + (thrown?.z ?? 0) };
     return shove.x === 0 && shove.y === 0 && shove.z === 0 ? null : shove;
   }

@@ -39,6 +39,9 @@ const NO_TURN = 0.2;
 /** A flight that begins without a jump begins at its highest point. */
 const FALLS_FROM = 0.5;
 
+/** s: how soon a clip is where the body is, when the way of the move bends elsewhere than its own: there the nearest place in it leaps on. */
+const CATCHES_UP = 0.05;
+
 /** What a move is looked for by. */
 export interface OnceWanted {
   /** The body as it is (null: any). */
@@ -146,6 +149,9 @@ function nearestOn(ay: number, az: number, by: number, bz: number, y: number, z:
 export class AlongWay implements OncePlay {
   readonly at: PathPoint;
   private frame = 0;
+  /** While it follows a track: the frame that is nearest to the body, and how many a second it plays (null: it has not begun). */
+  private nearest = 0;
+  private pace: number | null = null;
   /** The highest it was, and whether it comes down from there. */
   private high = 0;
   private comesDown = false;
@@ -179,8 +185,8 @@ export class AlongWay implements OncePlay {
     return track.map((v, k) => v - (k % 2 === 0 ? y : z));
   }
 
-  /** The move is `progress` (0–1) done, on its way. */
-  step(progress: number, way: ParkourWay | null, scale: number): void {
+  /** The move is `progress` (0–1) done, on its way, `dt` seconds on. */
+  step(progress: number, way: ParkourWay | null, scale: number, dt: number): void {
     const { piece, at, frames } = this;
     const { count } = frames.clips[piece.clip]!;
     at.yaw = piece.way.yaw * (progress - 1);
@@ -193,7 +199,8 @@ export class AlongWay implements OncePlay {
       at.y = this.comesDown ? piece.top - ((piece.top - piece.way.y) * (way.top - y)) / Math.max(1e-6, way.top - way.whole.y) : piece.top - ((way.top - y) / scale) * up;
       at.z = piece.way.z - ((way.whole.z - way.gone.z) / scale) * Math.max(0, deep);
       at.x = piece.way.x * progress + (way.gone.x - way.whole.x * progress) / scale;
-      this.frame = this.nearestFrame(this.track, at.y, at.z);
+      this.nearest = this.nearestFrame(this.track, at.y, at.z);
+      this.follow((count - 1) / Math.max(1e-3, way.seconds), dt);
       return;
     }
     this.frame = Math.max(this.frame, progress * (count - 1));
@@ -212,13 +219,26 @@ export class AlongWay implements OncePlay {
     [at.x, at.y, at.z] = [this.out[0]! - x, this.out[1]! - y, this.out[2]! - z];
   }
 
-  /** The place of the clip's track nearest to a height and a depth, from where it plays on. */
+  /** Play on to the nearest frame: smoothly where that leaps, and without a delay where it goes evenly. `usual`: frames a second. */
+  private follow(usual: number, dt: number): void {
+    if (this.pace === null) {
+      [this.frame, this.pace] = [this.nearest, usual];
+      return;
+    }
+    const next = this.frame + this.pace * dt;
+    const left = this.nearest - next;
+    const k = 1 - Math.exp(-dt / CATCHES_UP);
+    this.pace = Math.max(0, this.pace + ((2 - k - 2 * Math.sqrt(1 - k)) * left) / dt);
+    this.frame = Math.min(this.frames.clips[this.piece.clip]!.count - 1, Math.max(this.frame, next + k * left));
+  }
+
+  /** The place of the clip's track nearest to a height and a depth, from the last one on. */
   private nearestFrame(track: Float64Array, y: number, z: number): number {
-    let [best, found] = [Infinity, this.frame];
-    for (let f = Math.floor(this.frame); f < track.length / 2 - 1; f += 1) {
+    let [best, found] = [Infinity, this.nearest];
+    for (let f = Math.floor(this.nearest); f < track.length / 2 - 1; f += 1) {
       const [k, d] = nearestOn(track[f * 2]!, track[f * 2 + 1]!, track[f * 2 + 2]!, track[f * 2 + 3]!, y, z);
       if (d < best - 1e-9) [best, found] = [d, f + k];
     }
-    return Math.max(this.frame, found);
+    return Math.max(this.nearest, found);
   }
 }

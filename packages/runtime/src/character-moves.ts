@@ -33,6 +33,8 @@ export interface Steering {
   readonly stopsIn?: number;
   /** A push gave it part of its velocity, and it has not caught itself yet. */
   readonly pushed?: boolean;
+  /** The way to what keeps it from going where it would, as a unit vector (null, absent: nothing does). */
+  readonly against?: readonly [number, number] | null;
 }
 
 /** m/s: what a push leaves somebody with, when that is enough to throw them off their stride. */
@@ -111,15 +113,34 @@ export function speedsUp(vx: number, vz: number, tx: number, tz: number): boolea
   return speed > 1e-9 && vx * tx + vz * tz >= 0 && speed >= Math.hypot(vx, vz);
 }
 
-/** What is left of the velocity (tx, tz) along the wall the last move ran into (all of it without one). */
-export function besideWall(tx: number, tz: number, last: CharacterMoveResult3D | undefined): [number, number] {
-  if (last === undefined || !last.contacts.wall) return [tx, tz];
-  const x = last.requested.x - last.applied.x;
-  const z = last.requested.z - last.applied.z;
+/** What is left of the velocity (tx, tz) when the share `of` it (0–1) is gone that goes the way `to`, a unit vector. */
+function lessWay(tx: number, tz: number, [x, z]: readonly [number, number], of = 1): [number, number] {
+  const into = Math.max(0, tx * x + tz * z) * of;
+  return [tx - x * into, tz - z * into];
+}
+
+/** The way to the wall the last move ran into, as a unit vector (null: it ran into none). */
+export function wallOf(last: CharacterMoveResult3D | undefined): readonly [number, number] | null {
+  if (last === undefined || !last.contacts.wall) return null;
+  const [x, z] = [last.requested.x - last.applied.x, last.requested.z - last.applied.z];
   const n = Math.hypot(x, z);
-  if (n < 1e-7) return [tx, tz];
-  const into = Math.max(0, (tx * x + tz * z) / n);
-  return [tx - (x / n) * into, tz - (z / n) * into];
+  return n < 1e-7 ? null : [x / n, z / n];
+}
+
+/** What is left of the velocity (tx, tz) beside a wall that way (all of it without one). */
+export const besideWall = (tx: number, tz: number, wall: readonly [number, number] | null): [number, number] => (wall === null ? [tx, tz] : lessWay(tx, tz, wall));
+
+/** The steering of somebody whom others kept from going (x, z) metres a second of it: as much of what it is after is in vain. */
+export function heldBack(s: Steering, x: number, z: number): Steering {
+  const n = Math.hypot(x, z);
+  if (n < 1e-7) return s;
+  const to = [x / n, z / n] as const;
+  const into = s.vx * to[0] + s.vz * to[1];
+  if (into < 1e-3) return s;
+  const of = Math.min(1, n / into);
+  const [vx, vz] = lessWay(s.vx, s.vz, to, of);
+  const [toX, toZ] = lessWay(s.toX, s.toZ, to, of);
+  return { ...s, vx, vz, toX, toZ, against: to };
 }
 
 /**

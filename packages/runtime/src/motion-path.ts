@@ -129,6 +129,11 @@ export class MotionPath {
     return this.steering?.pushed === true;
   }
 
+  /** The way to what keeps it from going on (null: nothing does). */
+  get against(): readonly [number, number] | null {
+    return this.steering?.against ?? null;
+  }
+
   /** What it wants to do, as numbers that jump when the steering does (null: watched, it gives no warning). */
   wants(): readonly [x: number, z: number, yaw: number] | null {
     const s = this.steering;

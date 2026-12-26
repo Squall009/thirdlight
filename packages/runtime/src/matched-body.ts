@@ -100,7 +100,7 @@ export class MatchedBody implements AnimatorMatchStage {
     const [left, right] = match.standing();
     const holds = (foot: 0 | 1): boolean => weight * rig.baseShare(feet.nodes[foot], pose) > 0.5;
     const { now, scale } = this.path;
-    this.bones = [...roots, ...feet.step({ ...pose, placed: roots }, { x: now.x, z: now.z, yaw: now.yaw, scale }, [left && holds(0), right && holds(1)], dt)];
+    this.bones = [...roots, ...feet.step({ ...pose, placed: roots }, { x: now.x, z: now.z, yaw: now.yaw, scale }, [left && holds(0), right && holds(1)], dt, match.rests)];
   }
 
   /** A pose of its machine with the bones in their place: as the last step left them, and before the first where they start. */

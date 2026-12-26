@@ -24,7 +24,7 @@ export const MATCH_AHEAD: readonly number[] = Object.freeze([1 / 3, 2 / 3, 1]);
 
 /** The path ahead: where it is (two numbers a point), then which way it faces (two numbers a point). */
 const PATH_AT = 0;
-const PATH_FACING = 6;
+export const PATH_FACING = 6;
 export const AHEAD_SIZE = 12;
 
 /** The body's numbers. */
@@ -51,6 +51,15 @@ const FAR = 20;
 export const counted = (d: number): number => (d * FAR) / (d + FAR);
 /** The distance that counts `c`. */
 const uncounted = (c: number): number => (c < FAR ? (c * FAR) / (FAR - c) : Infinity);
+
+/**
+ * How a clip would go on past its end is a guess, and it has to be left before it gets there: a frame counts this much
+ * further away when all of the path ahead is guessed. And one that stands now but not for these seconds counts a little
+ * further away than one that does: before a walk begins somebody stands as well as anybody, but only for that moment.
+ */
+const GUESSED = 8;
+const RESTLESS = 1;
+const RESTS_FOR = 3;
 
 /** Frames in a group the search can pass over, and groups in a larger one. */
 const SMALL = 16;
@@ -91,6 +100,9 @@ export interface SearchedFrames {
   readonly bodies: Float32Array;
   /** By frame of the motion: 1: the search may pick it. */
   readonly open: Uint8Array;
+  /** By frame of the motion: the seconds a character may play on from it, and for how many of them it goes on standing (0: it goes somewhere). */
+  readonly left: Float32Array;
+  readonly rests: Float32Array;
   /** How many of these are for every day: the rest is only looked at when it is asked for, and no measure of what is usual. */
   readonly usual: number;
 }
@@ -99,6 +111,8 @@ export class FrameSearch {
   /** Numbers in a description. */
   readonly size: number;
   private readonly described: Float32Array;
+  /** How much further away each frame counts because its clip has to be left soon. */
+  private readonly brief: Float32Array;
   private readonly mean: Float64Array;
   private readonly scale: Float64Array;
   /** Least and most of each number in groups of frames, and in groups of those. */
@@ -117,6 +131,11 @@ export class FrameSearch {
     }
     this.described = new Float32Array(of.count * this.size);
     for (let i = 0; i < of.count; i += 1) for (let k = 0; k < this.size; k += 1) this.described[i * this.size + k] = (this.read(i, k) - this.mean[k]!) * this.scale[k]!;
+    const all = MATCH_AHEAD[MATCH_AHEAD.length - 1]!;
+    this.brief = Float32Array.from({ length: of.count }, (_, i) => {
+      const [left, rests] = [of.left[of.first + i]!, of.rests[of.first + i]!];
+      return GUESSED * Math.max(0, 1 - left / all) + (rests > 0 ? RESTLESS * Math.max(0, 1 - rests / RESTS_FOR) : 0);
+    });
     this.small = this.bounds(SMALL);
     this.large = this.bounds(SMALL * LARGE);
   }
@@ -182,7 +201,7 @@ export class FrameSearch {
     for (let k = 0; k < out.size; k += 1) numbers[k] = ((k < AHEAD_SIZE ? ahead[k]! : body![k - AHEAD_SIZE]!) - this.mean[k]!) * this.scale[k]!;
   }
 
-  /** How far a frame (of the motion) is from a wanted description: the squared distance of the paths, and what the bodies' counts (once it is past `most`, any number from there on). */
+  /** How far a frame (of the motion) is from a wanted description: the squared distance of the paths, how soon it has to be left, and what the bodies' counts (once it is past `most`, any number from there on). */
   distance(frame: number, wanted: WantedFrame, most = Infinity): number {
     const at = (frame - this.of.first) * this.size;
     const sum = (from: number, to: number, limit: number): number => {
@@ -190,7 +209,8 @@ export class FrameSearch {
       for (let k = from; k < to && d < limit; k += 1) d += (this.described[at + k]! - wanted.numbers[k]!) ** 2;
       return d;
     };
-    const path = sum(0, AHEAD_SIZE, most);
+    const brief = this.brief[frame - this.of.first]!;
+    const path = brief + sum(0, AHEAD_SIZE, most - brief);
     return path >= most || wanted.size === AHEAD_SIZE ? path : path + counted(sum(AHEAD_SIZE, wanted.size, uncounted(most - path)));
   }
 

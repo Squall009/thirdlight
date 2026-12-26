@@ -18,9 +18,9 @@ export const YARD = 44;
 /** The character's origin is its middle, so it starts half its height over the floor. */
 export const STANDS = 0.91;
 /** The recorded people run slower than the climbing starter's character, and jump less high. */
-const GAP = 2.2;
-/** The hall's wall over the square. */
-const HALL = -9.2;
+const GAP = 2.6;
+/** The hall's wall over the square: it stands behind the gap. */
+const HALL = -7 - GAP;
 
 const SUITS = [['suit-green', 'Suit: green', '#6f9468'], ['suit-purple', 'Suit: purple', '#7d6d96'], ['suit-brown', 'Suit: brown', '#94785c'], ['suit-red', 'Suit: on their way', '#b9483a'], ['suit-yellow', 'Suit: steps aside', '#dcac38'], ['suit-black', 'Suit: stands firm', '#2c2f36']] as const;
 

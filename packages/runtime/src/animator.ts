@@ -113,6 +113,8 @@ export interface AnimatorMatch {
   root(): { readonly node: string; readonly translation: readonly [number, number, number]; readonly rotation: readonly [number, number, number, number] };
   /** Which feet stand now. */
   standing(): readonly [boolean, boolean];
+  /** It has come to rest: a foot that is out of place may step to where it belongs. */
+  readonly rests: boolean;
   /** What the object stands on moved it by (x, z). */
   carry(x: number, z: number): void;
 }
