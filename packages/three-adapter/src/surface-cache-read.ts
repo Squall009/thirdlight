@@ -42,7 +42,7 @@ import { buildsHighlights, cacheVisibility } from './surface-highlights';
 import { UNCACHED_LIGHT_CONTEXT, type LightSums } from './cluster-lights';
 import { SURFACE_TEXEL_LIT } from './surface-light-wgsl';
 import { TERRAIN_RINGS_MAX, TERRAIN_RING_TEXELS } from './surface-cache-atlas';
-import { addRefreshRule, type NeedsRefresh } from './observer-refresh';
+import { addRefreshRule, refreshOnReplaced, type NeedsRefresh } from './observer-refresh';
 import { growStorageByCopy, sendStorage } from './storage-growth';
 
 /** TSL untyped: three's typings lag the node API used here. */
@@ -113,22 +113,17 @@ export function buildSurfaceRead(builder: { material?: unknown }): number {
   return ((builder.material as Record<string, unknown> | undefined)?.[SURFACE_READ_VARIANT] as number | undefined) ?? 0;
 }
 
-/** Per reading draw: which buffers and textures its bindings were last refreshed with (`SurfaceCacheTextures.revision`). */
-const revisionSeen = new WeakMap<object, number>();
 let tableRefreshInstalled = false;
 
 /**
- * A reading draw's refresh: three rebinds a storage or texture node whose `value` was swapped only on a full refresh,
- * which an unchanged Static draw does not get, so a draw that last bound a lookup buffer or saved pages outgrown since
- * is refreshed fully once (else it reads the old, smaller ones and misses all that was added after it).
+ * A reading draw's refresh: full once after the lookup buffer or the saved pages it binds were outgrown (else it reads
+ * the old, smaller ones and misses all that was added after it).
  */
 function refreshOnGrowth(needs: NeedsRefresh, tex: SurfaceCacheTextures): NeedsRefresh {
+  const refresh = refreshOnReplaced(needs, tex);
   return (renderObject, frame) => {
     tex.drawn = true;
-    const refresh = needs(renderObject, frame);
-    if (revisionSeen.get(renderObject) === tex.revision) return refresh;
-    revisionSeen.set(renderObject, tex.revision);
-    return THREE.RenderObjectRefreshType.FULL;
+    return refresh(renderObject, frame);
   };
 }
 
