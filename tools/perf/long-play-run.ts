@@ -6,8 +6,8 @@
  * their compiled code (heap-picture.ts), DOM nodes, listeners and audio nodes, the graphics memory held and dropped
  * (gpu-ledger.ts), the renderer's geometries, textures and programs, what each of the engine's systems says it holds,
  * the browser's processes, the frames since the lap began. Which of them creep up is long-play.ts's to say; for a heap
- * the run then names the kinds of things there are more of after every lap and the calls that made them (V8's sampling
- * profiler), for the graphics memory the calls that made what is left (the ledger).
+ * the run then names the kinds of things there are more of after every lap, for the graphics memory the calls that made
+ * what is left (the ledger). When the page's heap creeps up, some more laps are played for the calls that made it.
  *
  *   --laps N          laps played (default 10: two to warm up, the others compared; six is the fewest that say anything)
  *   --speed M         metres a second the character is carried (default 40): the same things done, sooner or later
@@ -29,73 +29,35 @@ import { join } from 'node:path';
 import type { CDPSession, Page } from '@playwright/test';
 
 import { processMemory } from '../voxel-bench/browser-memory';
-import { PERF_ROOT, startPerfBackend } from './backend';
+import { PERF_ROOT } from './backend';
 import { launch } from './browser';
 import { parseViewport, serveStatic } from './frame-run';
 import { installGpuLedger, ledgerGrowth, readGpuLedger, type GpuLedger, type LedgerRow } from './gpu-ledger';
 import { readHeapPicture, type HeapPicture } from './heap-picture';
 import { installPerfInstrumentation, readSample, startRecording } from './instrument';
 import { LEAST_LAPS, tellTrends, trendsOf, type LapSample, type Trend } from './long-play';
-import { buildLongPlayGame, LAP_KEY, LAP_M, LAPS_COUNTER } from './long-play-game';
+import { LAP_M } from './long-play-game';
+import { atRest, exportLongPlayGame, faultsOf, lapsDone, playLap, sleep, until } from './long-play-page';
 import { summarize } from './stats';
 
-const PROJECT = 'long-play';
 /** Laps at the start that are not compared: programs are built, caches and pools fill. */
 const WARM_LAPS = 2;
 /** What the streaming leaves standing at a lap's end differs by a few chunks: the laps are compared as if it did not. */
 const CHUNKS = 'ground chunks';
-/** A lap (or the game's start) that takes longer than this has stopped. */
-const LAP_TIMEOUT_MS = 300_000;
-/** The streaming is at rest once what it drew has not changed for this long; a game that never rests is sampled after `REST_AT_MOST_MS`. */
-const REST_MS = 3000;
-const REST_AT_MOST_MS = 30_000;
 /** The makers, and the kinds of things, named for each sum that creeps up; the report lists more of the kinds. */
 const MAKERS_TOLD = 5;
 const KINDS_KEPT = 30;
-/** What one maker's share of the page's heap may rise by over the compared laps (MiB), and how many of its callers name it. */
+/** The laps played for the makers of what creeps up, what one maker's share of the page's heap may rise by over them (MiB), and how many of its callers name it. */
+const MAKER_LAPS = LEAST_LAPS;
 const MAKER_MAY_RISE_MIB = 0.1;
 const MAKER_CALLS = 4;
 
 /** A picture of a heap takes the page some seconds, a big one's many. */
 const PICTURE_TIMEOUT_MS = 120_000;
 
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const MiB = (bytes: number): number => Math.round((bytes / 1048576) * 100) / 100;
 const bytesOf = (rows: readonly LedgerRow[]): number => rows.reduce((n, r) => n + r.bytes, 0);
 const countOf = (rows: readonly LedgerRow[]): number => rows.reduce((n, r) => n + r.n, 0);
-
-/** The laps the game has done (null: the page shows no game yet). */
-const lapsDone = (page: Page): Promise<number | null> =>
-  page.evaluate((counter) => {
-    const o = (window as unknown as { __thirdlightObserve?: () => { stepIndex?: number; counters?: Record<string, number> } | null }).__thirdlightObserve?.();
-    return o == null || (o.stepIndex ?? 0) === 0 ? null : (o.counters?.[counter] ?? 0);
-  }, LAPS_COUNTER);
-
-async function until(page: Page, what: string, done: () => Promise<boolean>): Promise<void> {
-  const t0 = Date.now();
-  while (!(await done())) {
-    if (Date.now() - t0 > LAP_TIMEOUT_MS) throw new Error(`${what} did not come within ${LAP_TIMEOUT_MS / 1000} s: ${JSON.stringify(await page.evaluate(() => (window as unknown as { __thirdlightObserve?: () => unknown }).__thirdlightObserve?.() ?? null)).slice(0, 600)}`);
-    await sleep(250);
-  }
-}
-
-/** Until the ground's streaming has left what is drawn alone for a while. */
-async function atRest(page: Page): Promise<void> {
-  const t0 = Date.now();
-  let last = '';
-  let since = t0;
-  while (Date.now() - since < REST_MS && Date.now() - t0 < REST_AT_MOST_MS) {
-    const now = await page.evaluate(() => {
-      const s = (window as unknown as { __tlProfiler?: { read(): { counters: { voxels?: unknown } } } }).__tlProfiler?.read();
-      return JSON.stringify(s?.counters.voxels ?? null);
-    });
-    if (now !== last) {
-      last = now;
-      since = Date.now();
-    }
-    await sleep(500);
-  }
-}
 
 /** One heap at a lap's end, or several of one name added up. */
 interface Heap {
@@ -151,6 +113,7 @@ class WorkerHeaps {
       const chunks: string[] = [];
       this.chunks.set(session, chunks);
       await this.ask(session, 'HeapProfiler.takeHeapSnapshot', { reportProgress: false }, PICTURE_TIMEOUT_MS);
+      await this.ask(session, 'HeapProfiler.disable');
       this.chunks.delete(session);
       const picture = chunks.length === 0 ? null : readHeapPicture(chunks);
       const sum = sums.get(name) ?? { made: 0, code: 0, buffers: 0, pictures: [] };
@@ -181,13 +144,18 @@ interface Sessions {
 
 const metricsOf = async (cdp: CDPSession): Promise<Record<string, number>> => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
 
-/** The page's heap as V8 pictures it (null: too big for one); its text goes to `file` where one is given. */
-async function pagePicture(cdp: CDPSession, file: string | null): Promise<HeapPicture | null> {
+/**
+ * The page's heap as V8 pictures it (null: too big for one); its text goes to `file` where one is given. In a session of
+ * its own that ends with it: the process keeps what a picture took for as long as its session goes on.
+ */
+async function pagePicture(page: Page, file: string | null): Promise<HeapPicture | null> {
+  const cdp = await page.context().newCDPSession(page);
   const chunks: string[] = [];
-  const take = (e: { chunk: string }): void => void chunks.push(e.chunk);
-  cdp.on('HeapProfiler.addHeapSnapshotChunk', take);
+  cdp.on('HeapProfiler.addHeapSnapshotChunk', (e) => void chunks.push(e.chunk));
+  await cdp.send('HeapProfiler.enable');
   await cdp.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false });
-  cdp.off('HeapProfiler.addHeapSnapshotChunk', take);
+  await cdp.send('HeapProfiler.disable');
+  await cdp.detach();
   if (file !== null) writeFileSync(file, '');
   if (file !== null) for (const chunk of chunks) appendFileSync(file, chunk);
   return readHeapPicture(chunks);
@@ -225,7 +193,7 @@ async function sampleOf(page: Page, cdp: Sessions, snapshot: string | null): Pro
     return { three: { ...c?.gpuResources }, chunks: c?.voxels?.['chunks'], held: (c?.memory?.rows ?? []).filter((r) => r.resident !== null && r.resident > 0).map((r) => [r.id, r.resident!] as const) };
   });
   const processes = await processMemory(cdp.browser);
-  const picture = await pagePicture(cdp.page, snapshot);
+  const picture = await pagePicture(page, snapshot);
   const workers = await cdp.workers.read();
   const heaps = new Map<string, Heap>([['page', { made: picture?.made ?? used.usedSize, code: picture?.code ?? 0, buffers: used.backingStorageSize ?? 0, pictures: picture === null ? [] : [picture] }], ...[...workers].map(([name, heap]) => [`worker ${name}`, heap] as const)]);
   return {
@@ -268,6 +236,9 @@ async function aliveByMaker(cdp: CDPSession): Promise<Record<string, number>> {
   return Object.fromEntries([...bytes].map(([made, n]) => [`${made} MiB`, n / 1048576]));
 }
 
+/** Whether a counter whose name starts like this creeps up as it should not. */
+const creepsUp = (trends: readonly Trend[], sum: string): boolean => trends.some((t) => t.grows && t.judged && t.counter.startsWith(sum));
+
 interface Lap extends LapSample {
   readonly seconds: number;
   readonly frames: number;
@@ -288,7 +259,7 @@ interface Played {
   readonly laps: Lap[];
   /** After each lap, how many of each kind of thing the heaps hold. */
   readonly kinds: LapSample[];
-  /** After each lap from the end of the warm-up on, what is alive of what the page made since, by its makers. */
+  /** When the page's heap creeps up: after each of some more laps, what is alive of what the page made since they began, by its makers. */
   readonly alive: LapSample[];
   /** What graphics memory was held and dropped at the end of the warm-up and at the end. */
   readonly ledgers: { readonly warm: GpuLedger | null; readonly last: GpuLedger };
@@ -298,7 +269,6 @@ interface Played {
 async function play(dir: string, o: PlayOptions, log: (s: string) => void): Promise<Played> {
   const site = await serveStatic(dir);
   const browser = await launch('webgpu', o.gpu);
-  const errors: string[] = [];
   try {
     const context = await browser.newContext({ viewport: o.viewport });
     await context.addInitScript(installPerfInstrumentation);
@@ -306,16 +276,7 @@ async function play(dir: string, o: PlayOptions, log: (s: string) => void): Prom
     const page = await context.newPage();
     // A picture of the heap stops the page for seconds: the frame that waited for it is the test's doing.
     let pictured = false;
-    const fault = (s: string): void => {
-      errors.push(s.slice(0, 600));
-      log(`error in the page: ${s.slice(0, 300)}`);
-    };
-    page.on('console', (m) => {
-      if (m.type() === 'error') fault(m.text());
-      else if (m.type() === 'warning' && !(pictured && /a frame took|no frame for/.test(m.text()))) log(`the page warns: ${m.text().slice(0, 300)}`);
-    });
-    page.on('pageerror', (e) => fault(e.message));
-    page.on('crash', () => fault('the page crashed'));
+    const errors = faultsOf(page, log, (warning) => pictured && /a frame took|no frame for/.test(warning));
     const pageCdp = await context.newCDPSession(page);
     const cdp: Sessions = { page: pageCdp, browser: await browser.newBrowserCDPSession(), workers: new WorkerHeaps(pageCdp) };
     await pageCdp.send('HeapProfiler.enable');
@@ -330,7 +291,6 @@ async function play(dir: string, o: PlayOptions, log: (s: string) => void): Prom
 
     const laps: Lap[] = [];
     const kinds: LapSample[] = [];
-    const alive: LapSample[] = [];
     let warm: GpuLedger | null = null;
     let last: GpuLedger = { held: [], dropped: [] };
     for (let lap = 1; lap <= o.laps; lap += 1) {
@@ -339,13 +299,12 @@ async function play(dir: string, o: PlayOptions, log: (s: string) => void): Prom
       const busy0 = (await metricsOf(pageCdp))['TaskDuration'] ?? 0;
       if (o.every !== null) await sleep(o.every * 1000);
       else {
-        const done = (await lapsDone(page)) ?? 0;
-        await page.keyboard.press(LAP_KEY, { delay: 120 });
-        for (let shot = 1; o.shots !== null && lap === 1 && shot <= 5; shot += 1) {
-          await sleep(4000);
-          await page.screenshot({ path: `${o.shots}-${shot}.jpg`, type: 'jpeg', quality: 80 });
-        }
-        await until(page, `the end of lap ${lap}`, async () => ((await lapsDone(page)) ?? 0) > done);
+        await playLap(page, `lap ${lap}`, async () => {
+          for (let shot = 1; o.shots !== null && lap === 1 && shot <= 5; shot += 1) {
+            await sleep(4000);
+            await page.screenshot({ path: `${o.shots}-${shot}.jpg`, type: 'jpeg', quality: 80 });
+          }
+        });
       }
       const seconds = (Date.now() - t0) / 1000;
       const { frames } = await page.evaluate(readSample, true);
@@ -358,13 +317,22 @@ async function play(dir: string, o: PlayOptions, log: (s: string) => void): Prom
       laps.push({ lap, seconds, frames: f.n, values });
       kinds.push({ lap, values: { ...sample.kinds, [CHUNKS]: values[CHUNKS] ?? 0 } });
       last = sample.ledger;
-      if (lap === WARM_LAPS) {
-        warm = sample.ledger;
-        await pageCdp.send('HeapProfiler.startSampling', { samplingInterval: 16_384 });
-      } else if (lap > WARM_LAPS) alive.push({ lap, values: await aliveByMaker(pageCdp) });
+      if (lap === WARM_LAPS) warm = sample.ledger;
       log(`lap ${lap} of ${o.laps}: ${seconds.toFixed(0)} s, ${f.n} frames (p50 ${f.p50} ms, p95 ${f.p95} ms); page ${values['page heap MiB']} + ${values['page buffers MiB']} MiB, graphics ${values['gpu buffers MiB']} + ${values['gpu textures MiB']} MiB, ${values['gpu dropped MiB']} MiB dropped`);
       await sleep(500);
       pictured = false;
+    }
+    const alive: LapSample[] = [];
+    if (o.every === null && creepsUp(trendsOf(laps, WARM_LAPS, undefined, CHUNKS), 'page heap')) {
+      log(`the page's heap creeps up: ${MAKER_LAPS} more laps for the calls that made what stays`);
+      // Not from the start: while V8 keeps this record, the process keeps every text the pictures name.
+      await pageCdp.send('HeapProfiler.startSampling', { samplingInterval: 16_384 });
+      for (let lap = 1; lap <= MAKER_LAPS; lap += 1) {
+        await playLap(page, `lap ${o.laps + lap}`);
+        await atRest(page);
+        await pageCdp.send('HeapProfiler.collectGarbage');
+        alive.push({ lap, values: await aliveByMaker(pageCdp) });
+      }
     }
     return { laps, kinds, alive, ledgers: { warm, last }, errors };
   } finally {
@@ -373,12 +341,12 @@ async function play(dir: string, o: PlayOptions, log: (s: string) => void): Prom
   }
 }
 
-/** What the page made since the warm-up and more of which is alive after every lap, by the calls that made it, the most first. */
+/** What more is alive of after every one of those laps, by the calls that made it, the most first. */
 function heapMakers(alive: readonly LapSample[]): Trend[] {
   // A maker a lap has nothing of made nothing that is left: its line starts at none.
   const makers = [...new Set(alive.flatMap((s) => Object.keys(s.values)))];
   const laps = alive.map((s) => ({ lap: s.lap, values: Object.fromEntries(makers.map((m) => [m, s.values[m] ?? 0])) }));
-  return trendsOf(laps, WARM_LAPS, { mib: MAKER_MAY_RISE_MIB, countedMib: MAKER_MAY_RISE_MIB, count: Number.POSITIVE_INFINITY })
+  return trendsOf(laps, 0, { mib: MAKER_MAY_RISE_MIB, countedMib: MAKER_MAY_RISE_MIB, count: Number.POSITIVE_INFINITY })
     .filter((t) => t.grows)
     .sort((x, y) => y.aLap - x.aLap);
 }
@@ -396,7 +364,7 @@ function risingKinds(kinds: readonly LapSample[], laps: number): Trend[] {
 /** What creeps up, the most first: of a heap the kinds there are more of after every lap (and, of the page's, their makers), of the graphics memory what was made since the warm-up. */
 function tellMakers(trends: readonly Trend[], kinds: readonly Trend[], heap: readonly Trend[], { ledgers: { warm, last } }: Played): string[] {
   if (warm === null) return [];
-  const creeps = (sum: string): boolean => trends.some((t) => t.grows && t.judged && t.counter.startsWith(sum));
+  const creeps = (sum: string): boolean => creepsUp(trends, sum);
   const more = trends.filter((t) => t.grows && t.judged && t.counter.endsWith(' heap MiB')).flatMap((t) => {
     const of = `${t.counter.slice(0, -' heap MiB'.length)}: `;
     return kinds.filter((k) => k.counter.startsWith(of)).slice(0, MAKERS_TOLD).map((k) => `  ${Math.round(k.aLap * 10) / 10} more a lap in the heap of the ${k.counter} (now ${k.last})`);
@@ -431,18 +399,9 @@ export async function runLongPlayCli(argv: readonly string[]): Promise<void> {
 
   let dir = given;
   if (dir === undefined) {
-    mkdirSync(runDir, { recursive: true });
-    const be = await startPerfBackend(join(runDir, 'data'), join(runDir, 'exports'));
-    try {
-      const t0 = Date.now();
-      await buildLongPlayGame(be, PROJECT, speed);
-      const res = await be.post(`/api/v1/admin/projects/${PROJECT}/export`, {});
-      if (res.status !== 200) throw new Error(`export failed: ${JSON.stringify(res.json).slice(0, 400)}`);
-      dir = join(be.exportRoot, String(res.json['outputDir']));
-      log(`built and exported in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
-    } finally {
-      await be.stop();
-    }
+    const t0 = Date.now();
+    dir = await exportLongPlayGame(runDir, speed);
+    log(`built and exported in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
   }
   const laps = number('laps', WARM_LAPS + LEAST_LAPS + 2);
   const played = await play(dir, { laps, every, viewport: parseViewport(get('viewport'), { width: 320, height: 180 }), query: get('query') ?? '', gpu: argv.includes('--gpu'), shots: get('shots') ?? null, snapshots }, log);

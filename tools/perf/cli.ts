@@ -32,6 +32,7 @@
  *   clusters [options]             the clustered light lists' CPU build and pack for the many-lights class's lights, main-thread ms and bytes uploaded a frame (tools/perf/cluster-bench.ts)
  *   see-through-cpu [options]      see-through's occluder search over 600 instanced members and its box merge, CPU ms a frame (tools/perf/see-through-bench.ts)
  *   long-play [options]            whether what a game holds, or its frame time, creeps up over hours: a game that does the same every lap, sampled at each lap's end (tools/perf/long-play-run.ts)
+ *   frame-work [options]           whether a change made a game's frames dearer: what they ask the graphics API for, counted over a lap of the long play's game and compared with a stored level (tools/perf/frame-work-run.ts)
  *   look-accept [options]          the look scenes played: the starter character walking, a block dug, the sun run through the day, a lamp switched behind a shut door; frame windows and re-light times at the 60 Hz cap, shots and a webm per scene (tools/perf/look-accept.ts)
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -53,6 +54,11 @@ if (argv[0] === 'batch') {
 if (argv[0] === 'long-play') {
   const { runLongPlayCli } = await import('./long-play-run');
   await runLongPlayCli(argv.slice(1));
+  process.exit(process.exitCode ?? 0);
+}
+if (argv[0] === 'frame-work') {
+  const { runFrameWorkCli } = await import('./frame-work-run');
+  await runFrameWorkCli(argv.slice(1));
   process.exit(process.exitCode ?? 0);
 }
 if (argv[0] === 'village') {

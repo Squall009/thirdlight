@@ -537,6 +537,37 @@ their trend and never fail it.
 - `--snapshots DIR` writes the page's heap after the warm-up and at the end:
   the Memory panel of Chrome's DevTools compares the two.
 
+**The work of a frame** (`node tools/perf/run.mjs frame-work`; `--help` lists
+its options) shows whether a change made a game's frames dearer. It plays two
+laps of the same game at each quality level and counts, frame by frame, what is
+asked of the graphics card (`tools/perf/frame-work.ts`): passes and the pixels
+each may draw to, draws, compute dispatches, bind groups, bytes written,
+uploaded and copied, buffers and textures made, and the programs built, with
+those a frame had to wait for. A frame's time says little on a machine without
+a graphics card, or on one that is busy; these counts say the same everywhere.
+They are compared with a stored level (`tests/perf/frame-work/`, a file for
+each quality level), and a run with a count over its own ends with exit code 1:
+
+- a frame's usual work where the camera stands and nothing streams,
+- its mean over the second lap,
+- the most of all but one in a hundred of that lap's frames: what is meant to
+  be spread over frames and is not shows here,
+- the programs built by the end of the first lap,
+- the programs a frame waited for, which must be none: each is a stutter.
+
+Drawn in software a frame takes a third of a second, and a page that late does
+at once what it would have spread over frames. So the page has a clock of its
+own there on which a frame comes every thirtieth of a second and drawing takes
+no time (`tools/perf/steady-clock.ts`).
+
+- GitHub counts every night after a change, beside the long play; a red night
+  opens an issue for that quality level.
+- Where a frame is meant to cost more than it did (a new effect that is on by
+  default), store the new level with the change that raises it: `frame-work
+  --write-level tests/perf/frame-work`, or the file a night on GitHub leaves in
+  its report. A level that a saving left too high is stored again the same way,
+  or a later rise hides under it.
+
 The editor's own round trips (document tabs, previews, Play started and
 stopped) have no test: the archived `archive/tests-e2e/memory.e2e.ts` did each
 20 to 50 times. The Scene view's canvas carries the renderer's counts in

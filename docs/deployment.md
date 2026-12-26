@@ -328,9 +328,11 @@ no graphics card, so pictures and frame rates stay with this host's
 on a pull request that changes the lockfile, whether a package has a known
 security problem (`npm audit`). `.github/workflows/long-play.yml` plays a test
 game for ten laps every night after a change and is red when its memory creeps
-up ([Performance](manual/features/performance.md)). A red run stands on the
+up, and plays it at Low, Medium and High and is red when a frame asks more of
+the graphics card than it did
+([Performance](manual/features/performance.md)). A red run stands on the
 repository's Actions page; the two on a schedule also open an issue with what
-they found (one open issue each), which reaches everyone who watches the
-repository. GitHub stops schedules in a public repository after 60 days
+they found (one open issue for each check), which reaches everyone who watches
+the repository. GitHub stops schedules in a public repository after 60 days
 without a commit. The files name the Node version they run on
 (`node-version`).
