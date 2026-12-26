@@ -43,6 +43,7 @@ import {
 } from './dof-gather';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS as O } from './field-ops';
+import { isHeldAt } from './held-draws';
 import { drawIntoOwnTarget } from './own-target-draw';
 import { drawInPart, partTexture, type PictureRooms, type ScenePicture, type TargetRoom } from './picture-part';
 import { staysSharp } from './sprite-mark';
@@ -153,11 +154,13 @@ export function buildDof(inputs: DofInputs): DofStage {
 
   const pixelAt = (texel: N): DofPixel<N, N> => {
     const c = color.load(ivec2(texel)).toVar();
+    const away = perspectiveDepthToViewZ(depth.load(ivec2(texel)).x, picture._cameraNear, picture._cameraFar).negate().toVar();
     return {
       // Nothing endless goes into an average.
       rgb: clamp(c.rgb, 0, DOF_FAR_AWAY),
       alpha: clamp(c.a, 0, 1),
-      at: perspectiveDepthToViewZ(depth.load(ivec2(texel)).x, picture._cameraNear, picture._cameraFar).negate().toVar(),
+      // What is held in the view stays sharp, as if it stood in the focus: its depth says that it is held, not how far away it is.
+      at: select(isHeldAt(away, picture._cameraNear), lens.focus, away).toVar(),
       keeps: inputs.pictures ? staysSharp(scene.load(ivec2(texel)).a).toVar() : TSL.bool(false),
     };
   };

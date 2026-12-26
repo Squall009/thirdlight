@@ -27,6 +27,7 @@
 import * as THREE from 'three';
 
 import { relativeTo } from './character-parts';
+import { heldSightOf } from './held-sight';
 import { CHARACTER_SPHERE_MARGIN } from './skinned-spheres';
 import { acrossLight, maxScaleOf, type ShadowCover } from './view-cull';
 
@@ -130,6 +131,8 @@ export class PoseSeen {
   wanted(id: string, node: THREE.Object3D, root: THREE.Object3D, hidden: boolean): boolean {
     const views = this.views;
     if (views === null) return true;
+    // In front of the camera, wherever its bones reach.
+    if (!hidden && heldSightOf(node) !== undefined) return true;
     const b = this.boundOf(id, node, root);
     const w = this.placed(node, b);
     // A hidden entity's drawables are out of the scene wherever they are.

@@ -27,6 +27,11 @@
  * its last world matrix, and both clip positions are worked out per vertex
  * from the vertex stage's final places.
  *
+ * What is held in the view moves with the camera, a few centimetres from it:
+ * its places are taken in the camera's axes, not the world's (which, far from
+ * its origin, are too coarse for that), and across the screen by its own field
+ * of view ({@link heldMotion}).
+ *
  * Beside its motion a draw may say that it is a picture and how new it is
  * ({@link OWN_FRESHNESS_KEY}): a surface that changed what it shows where it
  * stands has no motion that tells of it.
@@ -41,9 +46,10 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
 import type { N } from './effects-tsl';
+import { heldAcross, heldAcrossWas, isHeldDraw } from './held-sight';
 
 const TSL: N = TSLTyped;
-const { abs, max, modelWorldMatrix, positionLocal, positionPrevious, renderGroup, select, subBuild, uniform, varying, vec4 } = TSL;
+const { abs, max, modelWorldMatrix, positionLocal, positionPrevious, positionView, renderGroup, select, subBuild, uniform, varying, vec4 } = TSL;
 
 /**
  * `material.userData[OWN_PREVIOUS_POSITION_KEY] = true`: the material's
@@ -67,6 +73,10 @@ export const shownPixel: N = uniform(1).setGroup(renderGroup);
 /** The camera's view-projection this frame and the last (unjittered; set once a frame by {@link setMotionCamera}). */
 const viewProjection: N = uniform(new THREE.Matrix4()).setGroup(renderGroup);
 const lastViewProjection: N = uniform(new THREE.Matrix4()).setGroup(renderGroup);
+/** Its projection alone, this frame and the last, and its last view (kept in doubles: what a held object's last place is brought into). */
+const projectionNow: N = uniform(new THREE.Matrix4()).setGroup(renderGroup);
+const projectionLast: N = uniform(new THREE.Matrix4()).setGroup(renderGroup);
+const views = { now: new THREE.Matrix4(), last: new THREE.Matrix4() };
 /** The last frame's camera's right and up in the world: how a picture that turns to the view stood then. */
 export const lastCameraRight: N = uniform(new THREE.Vector3(1, 0, 0)).setGroup(renderGroup);
 export const lastCameraUp: N = uniform(new THREE.Vector3(0, 1, 0)).setGroup(renderGroup);
@@ -79,6 +89,8 @@ export function setMotionCamera(projection: THREE.Matrix4, viewInverse: THREE.Ma
   const { right, up } = cameraAxes;
   const roll = (): void => {
     now.multiplyMatrices(projection, viewInverse);
+    (projectionNow.value as THREE.Matrix4).copy(projection);
+    views.now.copy(viewInverse);
     // A view matrix is a camera's turned back: its rows are the camera's axes.
     const e = viewInverse.elements;
     right.set(e[0]!, e[4]!, e[8]!);
@@ -86,6 +98,8 @@ export function setMotionCamera(projection: THREE.Matrix4, viewInverse: THREE.Ma
   };
   if (!cameraSeen) roll();
   (lastViewProjection.value as THREE.Matrix4).copy(now);
+  (projectionLast.value as THREE.Matrix4).copy(projectionNow.value as THREE.Matrix4);
+  views.last.copy(views.now);
   (lastCameraRight.value as THREE.Vector3).copy(right);
   (lastCameraUp.value as THREE.Vector3).copy(up);
   roll();
@@ -100,6 +114,9 @@ export const clipMotion = (now: N, was: N): N => now.xy.div(now.w).sub(was.xy.di
 /** Each drawn object's world matrix as it was drawn on the last frame. */
 const lastWorld = new WeakMap<THREE.Object3D, THREE.Matrix4>();
 
+/** Whether three gives a mesh's last places in its frame of now: its bones place it in the world, and it is brought back from there by its matrix of now. */
+const lastPlacesNow = (o: THREE.Object3D): boolean => (o as THREE.SkinnedMesh).isSkinnedMesh === true && (o as THREE.SkinnedMesh).bindMode === THREE.AttachedBindMode;
+
 /**
  * A draw's motion on screen (NDC, this frame's place minus the last's): the
  * vertex now and as it was (its object's last matrix, its own last place),
@@ -110,10 +127,10 @@ class ObjectMotionNode extends (THREE.Node as unknown as new (type: string) => {
     return 'ObjectMotionNode';
   }
 
-  /** The drawn object's last world matrix (the object's own uniform). */
+  /** What takes the drawn object's last places to the world, or held in the view to the last frame's view (the object's own uniform). */
   readonly lastModel: N = uniform(new THREE.Matrix4());
 
-  constructor() {
+  constructor(private readonly held = false) {
     super('vec2');
     this.updateType = TSL.NodeUpdateType.OBJECT;
   }
@@ -124,19 +141,25 @@ class ObjectMotionNode extends (THREE.Node as unknown as new (type: string) => {
       last = object.matrixWorld.clone();
       lastWorld.set(object, last);
     }
-    (this.lastModel.value as THREE.Matrix4).copy(last);
+    const from = lastPlacesNow(object) ? object.matrixWorld : last;
+    const to = this.lastModel.value as THREE.Matrix4;
+    if (this.held) to.multiplyMatrices(views.last, from);
+    else to.copy(from);
     last.copy(object.matrixWorld);
   }
 
   setup(): N {
-    const now = varying(viewProjection.mul(modelWorldMatrix.mul(vec4(positionLocal, 1))));
-    const was = varying(lastViewProjection.mul(this.lastModel.mul(vec4(positionPrevious, 1))));
-    return clipMotion(now, was);
+    const last = this.lastModel.mul(vec4(positionPrevious, 1));
+    if (!this.held) return clipMotion(varying(viewProjection.mul(modelWorldMatrix.mul(vec4(positionLocal, 1)))), varying(lastViewProjection.mul(last)));
+    const now = varying(projectionNow.mul(vec4(positionView, 1)));
+    const was = varying(projectionLast.mul(last));
+    return now.xy.div(now.w).mul(heldAcross).sub(was.xy.div(was.w).mul(heldAcrossWas));
   }
 }
 
-/** The motion of the draw being built. */
+/** The motion of the draw being built, and of one held in the view. */
 export const objectMotion: N = TSL.nodeObject(new ObjectMotionNode());
+export const heldMotion: N = TSL.nodeObject(new ObjectMotionNode(true));
 
 /** The node of `nodes` that keeps the drawn object's last matrix: run once a refresh, or that matrix is this frame's (undefined: none). */
 export function motionNodeOf(nodes: readonly unknown[]): { readonly lastModel: N } | undefined {
@@ -208,7 +231,7 @@ class MotionVectorNode extends (THREE.Node as unknown as new (type?: string) => 
   setup(builder: N): N {
     const m = builder.material as THREE.Material | null;
     if (m !== null && blendsOver(m)) return vec4(keepValueOf(m));
-    const moved = (m?.userData[OWN_MOTION_KEY] as N | undefined) ?? objectMotion;
+    const moved = (m?.userData[OWN_MOTION_KEY] as N | undefined) ?? (isHeldDraw(m) ? heldMotion : objectMotion);
     const fresh = m?.userData[OWN_FRESHNESS_KEY] as N | undefined;
     return vec4(moved, fresh === undefined ? 0 : pictureMark(fresh, moved.x, moved.y), 1);
   }
