@@ -1,0 +1,155 @@
+/**
+ * What a skinned batch draws in a shadow map: the members that map takes.
+ *
+ * A batch's draw in the view holds the members the view sees; any other camera draws them all (view-cull.ts). For
+ * rigid copies that costs little. A character's vertices are skinned, and a crowd spread over a town would be skinned
+ * whole into the sun's map and again into every face of every lamp that has one of them near. So a shadow pass draws
+ * a skinned batch through a draw of its own here: the same geometry and marks, its instances the members whose spheres
+ * meet the map's box and, for the sun's moving map, what the view reads of it. They are picked right before the draw;
+ * three submits each pass on its own, so the list written for one pass is not the one the pass before it draws.
+ */
+import * as THREE from 'three';
+
+import { columnsGeometry, INSTANCE_MATRIX_FLOATS, makeInstancedMesh, writeRiders, type AttributeInstancedMesh, type ColumnsGeometry } from './attribute-instancing';
+import { disposeSharingGeometry } from './dispose';
+import { setCasterBoundsTest, type CasterRegionTest } from './shadow-casters';
+
+/** `mesh.userData[PASS_CASTERS_KEY]`: a batch's {@link PassCasters}. */
+const PASS_CASTERS_KEY = '__tlPassCasters';
+
+const PLANES = 6;
+const _projection = new THREE.Matrix4();
+const _frustum = new THREE.Frustum();
+const _planes = new Float64Array(PLANES * 4);
+const _sphere = new THREE.Sphere();
+
+/** The planes `camera` sees between (inward), as three takes them for its own test of a draw. */
+function planesOf(camera: THREE.Camera): Float64Array {
+  _projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  _frustum.setFromProjectionMatrix(_projection, camera.coordinateSystem, camera.reversedDepth);
+  for (let i = 0; i < PLANES; i += 1) {
+    const { normal, constant } = _frustum.planes[i]!;
+    _planes[i * 4] = normal.x;
+    _planes[i * 4 + 1] = normal.y;
+    _planes[i * 4 + 2] = normal.z;
+    _planes[i * 4 + 3] = constant;
+  }
+  return _planes;
+}
+
+/** The sphere as three's (one object, used again). */
+function sphereAt(x: number, y: number, z: number, r: number): THREE.Sphere {
+  _sphere.center.set(x, y, z);
+  _sphere.radius = r;
+  return _sphere;
+}
+
+/** Whether a sphere lies wholly outside one of `planes`. */
+function outside(planes: Float64Array, x: number, y: number, z: number, r: number): boolean {
+  for (let k = 0; k < PLANES * 4; k += 4) if (planes[k]! * x + planes[k + 1]! * y + planes[k + 2]! * z + planes[k + 3]! < -r) return true;
+  return false;
+}
+
+export class PassCasters {
+  /** What the pass draws in the batch's place (in no scene: the passes hand it to three themselves). */
+  readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>;
+  private readonly own: ColumnsGeometry;
+  /** The slots picked for the pass at hand, and those the buffer holds (`held` of them, as the slots stood at `heldVersion`). */
+  private readonly picked: Uint32Array;
+  private readonly slots: Uint32Array;
+  private held = 0;
+  private heldVersion = -1;
+
+  /** `batch` draws `source`; its draw's marks (its light layers, its pool) are this one's. */
+  constructor(
+    private readonly batch: AttributeInstancedMesh,
+    source: THREE.BufferGeometry,
+  ) {
+    this.own = columnsGeometry(source, batch.capacity, batch);
+    this.picked = new Uint32Array(batch.capacity);
+    this.slots = new Uint32Array(batch.capacity);
+    const mesh = makeInstancedMesh(this.own.geometry, batch.mesh.material as THREE.Material, batch.paletteBases !== null);
+    mesh.name = `${batch.mesh.name}:casters`;
+    mesh.castShadow = true;
+    mesh.frustumCulled = false;
+    mesh.userData = batch.mesh.userData;
+    this.mesh = mesh;
+    batch.mesh.userData[PASS_CASTERS_KEY] = this;
+    setCasterBoundsTest(batch.mesh, (meets) => this.anyMeets(meets));
+  }
+
+  /**
+   * Draw the members `camera`'s map takes (and `meets` accepts; null: no more is asked of them) in the pass about to
+   * draw. Returns how many.
+   */
+  pick(camera: THREE.Camera, meets: CasterRegionTest | null): number {
+    const { batch, picked, slots } = this;
+    const spheres = batch.slotSpheres();
+    const planes = planesOf(camera);
+    let n = 0;
+    let same = batch.slotsVersion === this.heldVersion;
+    for (let i = 0; i < batch.count; i += 1) {
+      const x = spheres[i * 4]!, y = spheres[i * 4 + 1]!, z = spheres[i * 4 + 2]!, r = spheres[i * 4 + 3]!;
+      if (outside(planes, x, y, z, r)) continue;
+      if (meets !== null && !meets(sphereAt(x, y, z, r))) continue;
+      if (slots[n] !== i) same = false;
+      picked[n] = i;
+      n += 1;
+    }
+    this.own.geometry.instanceCount = n;
+    this.mesh.material = batch.mesh.material as THREE.Material;
+    // The same members as the last pass drew, or fewer of them from the first on: the buffer holds them already.
+    if (same && n <= this.held) return n;
+    this.write(n);
+    return n;
+  }
+
+  private write(n: number): void {
+    const { batch, picked, slots } = this;
+    const { drawn, buffer } = this.own;
+    for (let at = 0; at < n; at += 1) {
+      const from = picked[at]! * INSTANCE_MATRIX_FLOATS;
+      const to = at * INSTANCE_MATRIX_FLOATS;
+      for (let k = 0; k < INSTANCE_MATRIX_FLOATS; k += 1) drawn[to + k] = batch.array[from + k]!;
+      slots[at] = picked[at]!;
+    }
+    writeRiders(drawn, 0, n, batch, picked);
+    this.held = n;
+    this.heldVersion = batch.slotsVersion;
+    if (n === 0) return;
+    // A list no pass drew is written over whole.
+    buffer.clearUpdateRanges();
+    buffer.addUpdateRange(0, n * INSTANCE_MATRIX_FLOATS);
+    buffer.needsUpdate = true;
+  }
+
+  private anyMeets(meets: CasterRegionTest): boolean {
+    const spheres = this.batch.slotSpheres();
+    for (let i = 0; i < this.batch.count; i += 1) if (meets(sphereAt(spheres[i * 4]!, spheres[i * 4 + 1]!, spheres[i * 4 + 2]!, spheres[i * 4 + 3]!))) return true;
+    return false;
+  }
+
+  dispose(): void {
+    if (this.batch.mesh.userData[PASS_CASTERS_KEY] !== this) return;
+    delete this.batch.mesh.userData[PASS_CASTERS_KEY];
+    setCasterBoundsTest(this.batch.mesh, null);
+    (this.mesh as unknown as { dispose?: () => void }).dispose?.();
+    disposeSharingGeometry(this.own.geometry, this.own.columns);
+  }
+}
+
+/** Have `batch` (it casts, and draws `source`) drawn member by member in the shadow maps, for as long as it is there. */
+export function castByPass(batch: AttributeInstancedMesh, source: THREE.BufferGeometry): PassCasters {
+  const casters = new PassCasters(batch, source);
+  const dispose = batch.dispose.bind(batch);
+  batch.dispose = () => {
+    casters.dispose();
+    dispose();
+  };
+  return casters;
+}
+
+/** `o`'s casters, when a shadow pass draws it member by member (null: it draws there as it does anywhere). */
+export function passCastersOf(o: THREE.Object3D): PassCasters | null {
+  return (o.userData[PASS_CASTERS_KEY] as PassCasters | undefined) ?? null;
+}

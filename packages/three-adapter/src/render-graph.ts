@@ -743,6 +743,12 @@ export class RenderGraph {
     return sw.kept;
   }
 
+  /** Whether `o` is in the scene now, itself or below a drawable that is (its level of detail is drawn and nothing hides it). */
+  draws(o: THREE.Object3D): boolean {
+    for (let n: THREE.Object3D | null = o; n !== null; n = n.parent) if (this.inScene.has(n) || this.parked.has(n)) return true;
+    return false;
+  }
+
   /** Whether an entity (or an ancestor) is hidden now. */
   isHidden(id: string): boolean {
     return this.hidden.has(id);

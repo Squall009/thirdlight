@@ -289,6 +289,14 @@ describe('static set draws', () => {
       pool.attach(s);
       return s;
     });
+    /** Every character moved on, and its palette written. */
+    const poseFrame = (): void => {
+      for (const s of skels) {
+        s.bones[0]!.position.x += 1;
+        s.bones[0]!.updateMatrixWorld(true);
+      }
+      pool.write();
+    };
     pool.write();
 
     const makeSkinnedGeo = (): THREE.BufferGeometry => {
@@ -356,20 +364,26 @@ describe('static set draws', () => {
     expect(runPass('color', colorRenderer, false)).toEqual([FULL, FULL, FULL, FULL]);
 
     // Frame 2: motion target rolls over after Frame 1's FULL refresh.
-    pool.write();
+    poseFrame();
     expect(runPass('color', colorRenderer)).toEqual([FULL, FULL, FULL, FULL]);
 
     // Frames 3-5: palette updates toggle frameValue and bump attribute.version; only 1 batch uploads per renderer.
     for (let f = 0; f < 3; f += 1) {
-      pool.write();
+      poseFrame();
       const answers = runPass('color', colorRenderer);
       expect(countOf(answers, FULL)).toBe(1);
       expect(countOf(answers, SHARED)).toBeLessThanOrEqual(1);
       expect(countOf(answers, NONE)).toBeGreaterThanOrEqual(2);
     }
 
-    // Two-pass frame sharing one renderer: shadow uploads once; colour gets 0 FULL, 1 SHARED, 3 NONE.
+    // Everyone stands still: the other half catches up in one more upload, then no batch uploads anything.
     pool.write();
+    expect(countOf(runPass('color', colorRenderer), FULL)).toBe(1);
+    pool.write();
+    expect(countOf(runPass('color', colorRenderer), FULL)).toBe(0);
+
+    // Two-pass frame sharing one renderer: shadow uploads once; colour gets 0 FULL, 1 SHARED, 3 NONE.
+    poseFrame();
     const sharedRenderer = colorRenderer;
     const shadowAnswers = runPass('shadow', sharedRenderer);
     expect(countOf(shadowAnswers, FULL)).toBe(1);
@@ -390,7 +404,7 @@ describe('static set draws', () => {
     expect(bigSkels.length).toBe(20);
     pool.write();
     expect(runPass('color', colorRenderer)).toEqual([FULL, FULL, FULL, FULL]);
-    pool.write();
+    poseFrame();
     const afterGrow = runPass('color', colorRenderer);
     expect(countOf(afterGrow, FULL)).toBe(1);
     expect(countOf(afterGrow, NONE)).toBeGreaterThanOrEqual(2);

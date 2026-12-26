@@ -70,6 +70,8 @@ export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneA
   if (realization !== null && !disposed) d.models = realization.counters();
   const parts = realization !== null && !disposed ? partsDiagnostics(realization, p.models.poseCounts(), p.models.springCounts()) : undefined;
   if (parts !== undefined) d.parts = parts;
+  const characters = realization !== null && !disposed ? realization.characterCounts() : null;
+  if (characters !== null && characters.characters > 0) d.characters = characters;
   const liveRenderer = handle !== null && !disposed ? handle.current() : null;
   if (liveRenderer !== null) d.gpu = rendererMemory(liveRenderer);
   const fx = disposed ? null : p.effects.diagnostics();

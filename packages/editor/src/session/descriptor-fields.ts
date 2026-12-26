@@ -210,12 +210,12 @@ export function applies(f: FieldDescriptor, level: Level): boolean {
   return conditionsOf(f).every((c) => holds(c, level, 0));
 }
 
-/** The fields shown for a value: those that apply (one per key). */
+/** The fields shown for a value: those that apply (one per key) and are still read. */
 export function visibleFields(level: Level): FieldDescriptor[] {
   const seen = new Set<string>();
   const out: FieldDescriptor[] = [];
   for (const f of level.desc.fields) {
-    if (seen.has(f.key) || !applies(f, level)) continue;
+    if (f.retired === true || seen.has(f.key) || !applies(f, level)) continue;
     seen.add(f.key);
     out.push(f);
   }

@@ -132,16 +132,15 @@ describe('the shared skeleton', () => {
     plain.instance.dispose();
   });
 
-  it('in a realized scene: the object with the option draws from one skeleton, the one without keeps a copy per mesh', async () => {
+  it('in a realized scene every placed model draws from one skeleton of its own', async () => {
     const bytes = skinnedFigureGlb({ seed: 3, jointCount: JOINTS, meshes: [{ from: 0, to: 8 }, { from: 8, to: 15 }, { from: 15, to: 22 }] });
     const holders = new Map<string, THREE.Object3D>();
     const made = createModelsRealization({
       schemaVersion: 4,
       models: { assets: [{ assetId: 'asset-rig', version: 1, sourceDigest: 'ab'.repeat(32) }], animation: [], resolveBytes: () => Promise.resolve(bytes.slice().buffer) },
       loader: createGltfLoaderPort(),
-      modelEntities: new Map([['shared', 'asset-rig'], ['plain', 'asset-rig']]),
+      modelEntities: new Map([['a', 'asset-rig'], ['b', 'asset-rig']]),
       modelAnimationEntities: new Map(),
-      modelShared: new Set(['shared']),
       holderFor: (id) => {
         let h = holders.get(id);
         if (h === undefined) holders.set(id, (h = new THREE.Group()));
@@ -151,9 +150,10 @@ describe('the shared skeleton', () => {
     });
     if (!made.ok) throw new Error(made.error.message);
     expect(await made.realization.settled()).toMatchObject({ ok: true, instances: 2 });
-    const skeletons = (id: string): number => new Set(skinnedOf(holders.get(id)!).map((m) => m.skeleton)).size;
-    expect(skeletons('shared')).toBe(1);
-    expect(skeletons('plain')).toBe(3);
+    const skeletons = (id: string): THREE.Skeleton[] => [...new Set(skinnedOf(holders.get(id)!).map((m) => m.skeleton))];
+    expect(skeletons('a')).toHaveLength(1);
+    expect(skeletons('b')).toHaveLength(1);
+    expect(skeletons('a')[0]).not.toBe(skeletons('b')[0]);
     made.realization.dispose();
   });
 
