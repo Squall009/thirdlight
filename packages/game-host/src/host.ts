@@ -55,6 +55,7 @@ import {
   type SimulationModuleSpec,
   type GameplaySettings,
   type PhysicsPort3D,
+  type RosterEntry,
   type RuntimeError,
   type Runtime,
   type RuntimeSnapshot,
@@ -68,6 +69,7 @@ import type { MenuSample } from '@thirdlight/input';
 import type { AudioObservation, GameAudioOwner } from './audio';
 import type { HostDom, HostDomNode } from './dom';
 import { actionPrompts, resolveCursorMode, type InputConfigLike } from './bindings';
+import { createHostPlayers } from './host-players';
 import { createInputBindings, createPadStyleHolder, type InputBindingsController, type PadStyleHolder } from './rebind';
 import { createSettingsStore } from './storage';
 import { startWhere } from './start-where';
@@ -323,6 +325,8 @@ export interface GameRuntimeArgs {
   readonly variables?: Readonly<Record<string, unknown>>;
   /** The game mode runs start in (a start option). */
   readonly startMode?: string;
+  /** Who is in the game when it starts (absent: as many at this machine as the project's player settings say). */
+  readonly roster?: readonly RosterEntry[];
   /** The stored project settings document. */
   readonly projectSettings?: Readonly<Record<string, unknown>>;
   /** How the scenes' voxel worlds are opened (absent: they stream nothing). */
@@ -333,8 +337,6 @@ export interface GameRuntimeArgs {
   readonly system?: import('@thirdlight/shared').SystemFamilies;
   /** Whether this build can quit itself (`ctx.app.canQuit`; absent: false). */
   readonly canQuit?: boolean;
-  /** Who is in the game when it starts (absent: the players at this machine the project starts with). */
-  readonly roster?: readonly import('@thirdlight/runtime').RosterEntry[];
   /** The sockets of the game's online sessions, and a server's rules (absent: it is played on this machine only). */
   readonly online?: import('@thirdlight/runtime').OnlineSetup;
 }
@@ -382,12 +384,12 @@ export function composeGameRuntime(args: GameRuntimeArgs): { ok: true; runtime: 
     ...(args.driver !== undefined ? { driver: { kind: args.driver.kind } } : {}),
     ...(args.variables !== undefined ? { variables: args.variables } : {}),
     ...(args.startMode !== undefined ? { startMode: args.startMode } : {}),
+    ...(args.roster !== undefined ? { roster: args.roster } : {}),
     ...(args.projectSettings !== undefined ? { projectSettings: args.projectSettings } : {}),
     ...(args.voxels !== undefined ? { voxels: args.voxels } : {}),
     ...(args.net !== undefined ? { net: args.net } : {}),
     ...(args.system !== undefined ? { system: args.system } : {}),
     ...(args.canQuit === true ? { canQuit: true } : {}),
-    ...(args.roster !== undefined ? { roster: args.roster } : {}),
     ...(args.online !== undefined ? { online: args.online } : {}),
   });
   if (res.ok === false) {
@@ -537,6 +539,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
   /** The player's bindings (created at mount when the game has an input config). */
   let bindings: InputBindingsController | null = null;
   const padStyle = createPadStyleHolder(config.input);
+  const servicePlayers = createHostPlayers(config.snapshot, config.input);
   /** What the host loads from assets (glyph images, sounds) and the resource manager it is held in. */
   const assets: HostAssets = createHostAssets(config, () => !disposed && mounted);
   const hostAudio: HostAudio = createHostAudio({
@@ -915,6 +918,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     serviceReadAhead(runtime);
     P.lap(HS.input);
     debugConsole?.frame();
+    servicePlayers(runtime);
     serviceBindings(runtime);
     serviceUi(runtime);
     // (1) The menu/control channel — serviced BETWEEN frames, never on a tick. What it asks for (a restart, a UI
@@ -924,21 +928,13 @@ export function createGameHost(config: GameHostConfig): GameHost {
     const uiFocus = uiLayer !== null && uiLayer.hasFocus();
     // The game modes (their input maps); a game with modes has the engine pause.
     const modeView = serviceModes(runtime);
-    if (shellCtl !== null) {
-      // The game shell takes what the focused document left (pause, cancel, the pause panel's navigation).
-      const raw = config.input.sampleUi?.() ?? { up: false, down: false, left: false, right: false, submit: menu.confirm, cancel: false, pause: false };
-      const rest = uiFocus ? uiLayer!.handleEdges(raw) : raw;
-      shellCtl.handleEdges(rest);
-    } else if (modeView !== null) {
-      const raw = config.input.sampleUi?.() ?? { up: false, down: false, left: false, right: false, submit: menu.confirm, cancel: false, pause: false };
-      const rest = uiFocus ? uiLayer!.handleEdges(raw) : raw;
-      if (rest.pause) setScenePause(!scenePaused);
-      else if (pausePanel?.shown === true) pausePanel.handleEdges(rest);
-    } else {
-      // Read every frame, dropped without a focused document: a press belongs to what had the focus when it went down.
-      const edges = config.input.sampleUi?.(!uiFocus) ?? (menu.confirm ? { up: false, down: false, left: false, right: false, submit: true, cancel: false, pause: false } : undefined);
-      if (uiFocus && edges !== undefined) uiLayer!.handleEdges(edges);
-    }
+    // Read every frame, dropped when nothing takes menu edges: a press belongs to what had the focus when it went down.
+    const edges = config.input.sampleUi?.(shellCtl === null && modeView === null && !uiFocus) ?? { up: false, down: false, left: false, right: false, submit: menu.confirm, cancel: false, pause: false };
+    const rest = uiFocus ? uiLayer!.handleEdges(edges) : edges;
+    // The game shell, or the engine pause of a game with modes, takes what the document left (pause, cancel, the pause panel's navigation).
+    if (shellCtl !== null) shellCtl.handleEdges(rest);
+    else if (modeView !== null && rest.pause) setScenePause(!scenePaused);
+    else if (modeView !== null && pausePanel?.shown === true) pausePanel.handleEdges(rest);
     if (menu.mute) {
       const st = config.audio.status();
       void control(st.state === 'ready' && st.muted ? 'unmute' : 'mute');
@@ -1046,6 +1042,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
       else if (!mv.modes.includes(start.mode)) return { ok: false, reason: `the game has no mode "${start.mode}"` };
       else applied.push(`mode ${start.mode}`);
     }
+    if (start.roster !== undefined) applied.push(`${start.roster.length} players`);
     return { ok: true, applied };
   };
 
@@ -1084,7 +1081,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         onFrame: hostFrame,
         ...(config.variables !== undefined ? { variables: config.variables } : {}), ...(config.voxels !== undefined ? { voxels: config.voxels } : {}), ...(config.net !== undefined ? { net: config.net } : {}),
         ...(saveSchema !== undefined ? { projectSettings: readProjectSettings(saveSchema, config.saveStorage, saveNamespace) } : {}),
-        ...(config.start?.mode !== undefined ? { startMode: config.start.mode } : {}), ...(config.system !== undefined ? { system: config.system } : {}), ...(quitCtl.canQuit ? { canQuit: true } : {}),
+        ...(config.start?.mode !== undefined ? { startMode: config.start.mode } : {}), ...(config.start?.roster !== undefined ? { roster: config.start.roster } : {}), ...(config.system !== undefined ? { system: config.system } : {}), ...(quitCtl.canQuit ? { canQuit: true } : {}),
       });
     }
     if (!composed.ok) return composed;

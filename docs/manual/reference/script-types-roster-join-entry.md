@@ -84,6 +84,18 @@ export interface ProjectSaveFile {
 }
 ```
 
+<a id="script-type-player-device-status"></a>
+## `PlayerDeviceStatus`
+
+```ts
+/** What a further player at this machine plays with. */
+export interface PlayerDeviceStatus {
+  readonly device: InputDeviceStatus;
+  /** Every action labelled for their gamepad, while its family is another than the first player's (absent: the entry's own list says it). */
+  readonly actions?: readonly InputActionStatus[];
+}
+```
+
 <a id="script-type-dialogue-input-kind"></a>
 ## `DialogueInputKind`
 

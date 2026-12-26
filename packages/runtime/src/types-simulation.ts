@@ -411,6 +411,8 @@ export interface StepContext {
   readonly players?: import('./types-players').BehaviorPlayers;
   /** This step's frame with the input of the player an object belongs to in place of its own (absent: everybody reads `action`). */
   readonly actionFor?: (entityId: string) => ActionFrame;
+  /** That player's input as scripts read it, with their own device (null: the object's is the step's own, `action`). */
+  readonly inputFor?: (entityId: string) => import('./behavior').BehaviorInputView | null;
   /**
    * This context as one player controller reads it: its own player's input
    * and view in place of the first local player's; null for a controller

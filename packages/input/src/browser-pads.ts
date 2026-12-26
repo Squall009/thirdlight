@@ -63,8 +63,9 @@ export function createPadTracker(host: PadHost) {
    * Pick the active pad: the lowest-index connected
    * standard-mapped pad showing activity; the current pad stays active until
    * it is lost or a lower-index active pad appears. Reconciles index reuse.
+   * `taken`: the slots of pads somebody else plays with.
    */
-  const pickActive = (list: ArrayLike<Gamepad | null>): Gamepad | null => {
+  const pickActive = (list: ArrayLike<Gamepad | null>, taken: (slot: number) => boolean = () => false): Gamepad | null => {
     const standard: Gamepad[] = [];
     for (let i = 0; i < list.length; i += 1) {
       const gp = list[i];
@@ -80,7 +81,13 @@ export function createPadTracker(host: PadHost) {
         deviceLost(gp.index, 'index_reuse');
       }
       tracked.set(gp.index, gp.id);
-      standard.push(gp);
+      if (!taken(i)) standard.push(gp);
+      else if (gp.index === activeIndex) {
+        // It is another player's from now on: what it held is not this one's any more.
+        activeIndex = null;
+        activeId = null;
+        host.freshActivation();
+      }
     }
 
     if (activeIndex !== null) {
@@ -115,10 +122,10 @@ export function createPadTracker(host: PadHost) {
   /**
    * A button of any standard pad that went down since the last sample (any
    * pad, active or not: "press any button" wakes one). A pad first seen with
-   * a button held does not count; `skip`: a press is already known, or a rebind takes it; `held`: the slot of a pad
-   * a pad keyboard holds (its presses type).
+   * a button held does not count; `skip`: a press is already known, or a rebind takes it; `out`: the slots of pads
+   * whose presses are not the frame's (a pad keyboard types with one, another player plays with one).
    */
-  const notePresses = (list: ArrayLike<Gamepad | null>, skip: boolean, held: number | null = null): { device: 'gamepad'; code: string } | null => {
+  const notePresses = (list: ArrayLike<Gamepad | null>, skip: boolean, out: (slot: number) => boolean = () => false): { device: 'gamepad'; code: string } | null => {
     const seen = new Map<number, boolean[]>();
     let press: { device: 'gamepad'; code: string } | null = null;
     for (let i = 0; i < list.length; i += 1) {
@@ -127,7 +134,7 @@ export function createPadTracker(host: PadHost) {
       const now = padButtons(gp);
       seen.set(gp.index, now);
       const before = padsSeen.get(gp.index);
-      if (before === undefined || skip || press !== null || i === held) continue;
+      if (before === undefined || skip || press !== null || out(i)) continue;
       const hit = now.findIndex((d, k) => d && before[k] !== true);
       if (hit >= 0 && hit <= 31) press = { device: 'gamepad', code: `button${hit}` };
     }

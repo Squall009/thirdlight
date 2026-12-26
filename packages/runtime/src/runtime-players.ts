@@ -51,6 +51,8 @@ export interface PlayersControl {
   view(): readonly PlayerView[];
   /** Somebody joins, leaves or drives something from the step after the next sampled one on (why it is refused; null: queued). */
   queue(entry: unknown): string | null;
+  /** Somebody sits down at this machine and gets the lowest free number (why they cannot; null: queued). A game whose server names the players asks that server instead. */
+  join(name?: string): string | null;
   /** Who plays and drives what, as digest text (null in a project without player settings while nobody was told to drive anything). */
   digestText(): string | null;
 }
@@ -59,7 +61,8 @@ export interface PlayersControl {
 export interface PlayersHost {
   readonly controllers: PlayerControllers;
   readonly physics3d: PhysicsPort3D | undefined;
-  readonly inputStatus: InputStatusView;
+  /** The device a player uses and its labels (null: nobody's, the first local player's). */
+  inputStatus(slot: number | null): InputStatusView;
   readonly setCursor: (mode: 'free' | 'locked' | 'auto') => void;
   transform(id: string): TransformState | undefined;
   /** An object's parent (null: none; undefined: it is not in the game). */
@@ -175,6 +178,20 @@ export class RuntimePlayers implements PlayersControl {
     if (this.queued.length >= MAX_ROSTER_ENTRIES) return `at most ${MAX_ROSTER_ENTRIES} roster entries may wait for the next step`;
     this.queued.push(checked.entry);
     return null;
+  }
+
+  join(name?: string): string | null {
+    if (this.recorded) return null;
+    const { slot, problem } = this.seatFor([...this.pending, ...this.queued]);
+    return slot === null ? problem : this.queue(localJoin(slot, name));
+  }
+
+  /** The number the next player at this machine gets once these entries took effect (null: why there is none). */
+  private seatFor(entries: readonly RosterEntry[]): { readonly slot: number | null; readonly problem: string | null } {
+    const now = this.roster.list.map((s) => ({ op: 'join' as const, slot: s.slot, id: s.id, name: s.name, local: s.local }));
+    const ahead = new PlayerRoster(this.roster.limits, [...now, ...entries]);
+    const problem = ahead.localProblem();
+    return { slot: problem === null ? ahead.freeSlot() : null, problem };
   }
 
   /** A sampled frame's entries: they take effect at the start of the next step. */
@@ -535,14 +552,23 @@ export class RuntimePlayers implements PlayersControl {
     };
   }
 
-  /** A player's input this step as scripts read it (one view per frame). */
-  private inputOf(slot: number): BehaviorInputView {
-    const frame = this.frames.of(this.roster.get(slot) !== undefined ? slot : null);
-    const made = this.inputs.get(slot);
+  /** A player's input this step as scripts read it (one view per frame; null: nobody's, every action at rest). */
+  private inputOf(player: number | null): BehaviorInputView {
+    const slot = player !== null && this.roster.get(player) !== undefined ? player : null;
+    const frame = this.frames.of(slot);
+    const made = this.inputs.get(player ?? 0);
     if (made !== undefined && made.frame === frame) return made.view;
-    const view = inputView(frame, this.host.setCursor, this.host.inputStatus);
-    this.inputs.set(slot, { frame, view });
+    const view = inputView(frame, this.host.setCursor, this.host.inputStatus(slot));
+    this.inputs.set(player ?? 0, { frame, view });
     return view;
+  }
+
+  /** The input a script on an object reads: its player's on a player's character (null: the step's own, the first local player's). */
+  inputFor(entityId: string): BehaviorInputView | null {
+    if (this.oneForAll) return null;
+    const owner = this.ownerOf(entityId);
+    const slot = owner === undefined ? this.roster.firstLocal : owner;
+    return this.frames.of(slot) === this.frames.step ? null : this.inputOf(slot);
   }
 
   /** The player an object belongs to: who drives it, or the character it hangs under (null: a character nobody drives now; undefined: nobody's). */
@@ -652,10 +678,8 @@ export class RuntimePlayers implements PlayersControl {
   /** A script's join at this machine: the slot they get at the next step's start (0: refused, the play log says why). */
   private scriptJoin(options: { readonly name?: string } | undefined): number {
     // Who else comes or goes at the same boundary counts.
-    const ahead = new PlayerRoster(this.roster.limits, [...this.roster.list.map((s) => ({ op: 'join' as const, slot: s.slot, id: s.id, name: s.name, local: s.local })), ...this.pending]);
-    const slot = ahead.freeSlot();
-    const problem = ahead.localProblem();
-    if (problem !== null || slot === null) {
+    const { slot, problem } = this.seatFor(this.pending);
+    if (slot === null) {
       this.host.warn(`ctx.players.join: ${problem}`);
       return 0;
     }

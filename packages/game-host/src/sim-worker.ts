@@ -255,6 +255,7 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         driver: { kind: 'manual' },
         ...(m.variables !== undefined ? { variables: m.variables } : {}),
         ...(m.startMode !== undefined ? { startMode: m.startMode } : {}),
+        ...(m.roster !== undefined ? { roster: m.roster } : {}),
         ...(m.projectSettings !== undefined ? { projectSettings: m.projectSettings } : {}),
         ...(m.system !== undefined ? { system: m.system } : {}),
         ...(m.canQuit === true ? { canQuit: true } : {}),

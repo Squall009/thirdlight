@@ -98,7 +98,7 @@ export async function startHeadlessGame(o: HeadlessGameOptions): Promise<Headles
   const linked = manifest as unknown as { behaviors?: ManifestBehaviorRow[]; enginePins?: { id: string; version: string; apiVersion: number }[] };
   const behaviorModules = await linkBehaviorModules(linked.behaviors ?? [], linked.enginePins ?? [], o.importModule);
 
-  const physicsConfig = physicsConfigOf(manifest, snapshot);
+  const physicsConfig = physicsConfigOf(manifest, snapshot, o.roster);
   let physics: PhysicsPort3D | undefined;
   if (physicsConfig !== null) {
     const made = await (await o.loadPhysics3D()).createPhysicsPort3D(physicsConfig as never);

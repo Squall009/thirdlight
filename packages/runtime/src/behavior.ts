@@ -987,7 +987,7 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
         });
       };
 
-      const inputFor = createInputViews();
+      const inputOf = createInputViews();
       /** `ctx.debug` per runtime debug control (made once). */
       const debugViews = new WeakMap<NonNullable<StepContext['debug']>, BehaviorDebug>();
       const debugOf = (control: NonNullable<StepContext['debug']>): BehaviorDebug => {
@@ -1034,7 +1034,7 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
         };
         if (src.scenes !== undefined) fields['scenes'] = { value: src.scenes, enumerable: true };
         // The step's input actions by name (its player's, on a player's character).
-        fields['input'] = { get: () => inputFor(src.actionFor?.(instance.entityId) ?? src.action, src), enumerable: true };
+        fields['input'] = { get: () => src.inputFor?.(instance.entityId) ?? inputOf(src), enumerable: true };
         // Animators and sprites (`ctx.animator(id)?.set(...)`); last step's events of both and the owned triggers' enter/exit events.
         if (src.animators !== undefined) Object.assign(fields, { animator: { value: src.animators.of, enumerable: true }, sprite: { value: src.animators.sprite, enumerable: true } });
         if (src.animators !== undefined || src.triggerEvents !== undefined || src.primitiveEvents !== undefined) fields['events'] = { get: () => eventsFor(instance, src), enumerable: true };
@@ -1651,31 +1651,15 @@ const NO_INPUT_STATUS: InputStatusView = Object.freeze({
   request: (): void => undefined,
 });
 
-/**
- * `ctx.input` of the step's frames (each player's own): one view per frame
- * object, shared by every instance and phase of the step.
- */
-function createInputViews(): (frame: ActionFrame, src: StepContext) => BehaviorInputView {
-  // `setCursor` goes to the runtime's cursor channel (one per runtime).
-  const make = (frame: ActionFrame, src: StepContext): BehaviorInputView => inputView(frame, src.cursor?.request, src.inputStatus);
-  // The step's own frame, which nearly every script reads, and the other players' (none in a game of one).
-  let own: ActionFrame | null = null;
-  let ownView: BehaviorInputView | null = null;
-  const others = new Map<ActionFrame, BehaviorInputView>();
-  let step = -1;
-  return (frame, src) => {
-    if (frame === src.action) {
-      if (frame === own && ownView !== null) return ownView;
-      own = frame;
-      return (ownView = make(frame, src));
-    }
-    if (step !== src.stepIndex) {
-      step = src.stepIndex;
-      others.clear();
-    }
-    let view = others.get(frame);
-    if (view === undefined) others.set(frame, (view = make(frame, src)));
-    return view;
+/** `ctx.input` of the step's own frame: one view per frame object, shared by every instance and phase of the step. */
+function createInputViews(): (src: StepContext) => BehaviorInputView {
+  let frame: ActionFrame | null = null;
+  let view: BehaviorInputView | null = null;
+  return (src) => {
+    if (frame === src.action && view !== null) return view;
+    frame = src.action;
+    // `setCursor` goes to the runtime's cursor channel (one per runtime).
+    return (view = inputView(frame, src.cursor?.request, src.inputStatus));
   };
 }
 

@@ -7,7 +7,7 @@
  * loads the renderer: its types are read, never its code.
  */
 import type { InputConfigLike } from '@thirdlight/input';
-import { defaultInputFor, isStampedModelRow, PHYSICS_3D_MODULE_ID, spriteTimings, type ModelColliderTable, type SaveSchema, type SpriteSheet } from '@thirdlight/project-model';
+import { defaultInputFor, isStampedModelRow, PHYSICS_3D_MODULE_ID, spriteTimings, type ModelColliderTable, type PlayersConfig, type SaveSchema, type SpriteSheet } from '@thirdlight/project-model';
 import {
   audioDurationsFromAssetRows,
   effectParametersOf,
@@ -22,6 +22,7 @@ import {
   type GameMode,
   type GameplaySettings,
   type PhysicsInitConfig3D,
+  type RosterEntry,
   type RuntimeDialogueData,
   type RuntimeEventCue,
   type RuntimeSnapshot,
@@ -64,6 +65,8 @@ export interface GamePageManifest {
   dialogue?: RuntimeDialogueData;
   /** The game modes (the runtime switches them; the first is the start mode). */
   modes?: GameMode[];
+  /** The players the game is for (absent: one, on every device). */
+  players?: PlayersConfig;
   environment?: EnvironmentLike & { wind?: WindLike };
   /** The scenes' bakes. */
   lighting?: Record<string, LightingBakeLike>;
@@ -226,6 +229,7 @@ export function runtimeSnapshotOf(authored: RuntimeSnapshot, content: RuntimeCon
     // Script sounds' finished events are computed from the recorded durations.
     ...(audioDurations !== undefined ? { audioDurations } : {}),
     ...(modeRows !== undefined ? { modes: modeRows } : {}),
+    ...(manifest.players !== undefined ? { players: manifest.players } : {}),
     // The environment preset ids scripts switch and blend to (ctx.environment).
     ...(presetIds.length > 0 ? { environmentPresets: presetIds } : {}),
     ...(sceneRows !== null ? { scenes: sceneRows } : {}),
@@ -241,13 +245,16 @@ export function moduleIdsOf(manifest: GamePageManifest): string[] {
 /**
  * The physics world the game starts with (null: it plays without one). A plain
  * scene (no player controller) has none unless another scene, a prefab or a
- * script needs the backend: the world then starts without a player.
+ * script needs the backend: the world then starts without a player. (`roster`:
+ * who is in the game when it starts; absent: the players the project starts with.)
  */
-export function physicsConfigOf(manifest: GamePageManifest, snapshot: RuntimeSnapshot): PhysicsInitConfig3D | null {
+export function physicsConfigOf(manifest: GamePageManifest, snapshot: RuntimeSnapshot, roster?: readonly RosterEntry[]): PhysicsInitConfig3D | null {
   return physics3DConfigOf(snapshot.scene.entities as never, manifest.settings, {
     layers: manifest.collisionLayers ?? [],
     required: moduleIdsOf(manifest).includes(PHYSICS_3D_MODULE_ID),
     ...(snapshot.modelColliders !== undefined ? { modelColliders: snapshot.modelColliders } : {}),
+    ...(snapshot.players !== undefined ? { players: snapshot.players } : {}),
+    ...(roster !== undefined ? { roster } : {}),
   });
 }
 

@@ -40,9 +40,46 @@ describe('the input entry of a frame', () => {
     expect(m.device).toEqual({ kind: 'keyboardMouse' });
     expect(m.events!.map((e) => e.type)).toEqual(['started', 'rebound']);
   });
+
+  it('says what each further player at the machine plays with, by slot; a bad one is named', () => {
+    const players = { '2': { device: { kind: 'gamepad', id: 'pad', family: 'playstation' }, actions: ENTRY.actions! }, '3': { device: { kind: 'gamepad', family: 'generic', missing: true } } } as const;
+    const r = validateInputStatus({ players });
+    if (!r.ok) throw new Error(r.message);
+    expect(r.input.players).toEqual(players);
+    expect(Object.isFrozen(r.input.players!['2']!.actions)).toBe(true);
+    const bad = (p: unknown): string => {
+      const v = validateInputStatus({ players: p });
+      return v.ok ? 'ok' : v.field;
+    };
+    expect(bad([])).toBe('input/players');
+    expect(bad({ '0': players['3'] })).toBe('input/players/0');
+    expect(bad({ '02': players['3'] })).toBe('input/players/02');
+    expect(bad({ '2': {} })).toBe('input/players/2/device');
+    expect(bad({ '2': { device: { kind: 'keyboardMouse', missing: true } } })).toBe('input/players/2/device/missing');
+    expect(bad({ '2': { device: { kind: 'gamepad' }, actions: 'all' } })).toBe('input/players/2/actions');
+    // Two entries before one step: all of them are the newer entry's.
+    expect(mergeInputStatus({ players }, { players: { '2': players['2'] } })!.players).toEqual({ '2': players['2'] });
+    expect(mergeInputStatus({ players }, { profile: 'default' })!.players).toEqual(players);
+  });
 });
 
 describe('ctx.input: device, bindings, glyphs, rebind requests', () => {
+  it('each player reads their own device and its labels, everything else as the first does', () => {
+    const st = new RuntimeInputStatus();
+    const frame = { stepIndex: 0 };
+    const crossed = ENTRY.actions!.map((a) => (a.name === 'jump' ? { ...a, bindings: [a.bindings[0]!, { ...a.bindings[1]!, label: 'Cross' }] } : a));
+    st.apply({ ...ENTRY, players: { '2': { device: { kind: 'gamepad', family: 'playstation' }, actions: crossed }, '3': { device: { kind: 'gamepad', family: 'xbox', missing: true } } } });
+    const [first, second, third] = [inputView(frame, undefined, st.view), inputView(frame, undefined, st.viewOf(2)), inputView(frame, undefined, st.viewOf(3))];
+    expect([first.glyphLabel('jump'), second.glyphLabel('jump'), third.glyphLabel('jump')]).toEqual(['A', 'Cross', 'A']);
+    expect([first.device().missing, second.device().missing, third.device().missing]).toEqual([undefined, undefined, true]);
+    expect(second.rebinding()).toEqual({ action: 'jump', index: 0 });
+    // Kept until the host says otherwise; a player it lists no more reads the first's.
+    st.apply(undefined);
+    expect(second.device().family).toBe('playstation');
+    st.apply({ players: {} });
+    expect(second.device()).toEqual(ENTRY.device);
+  });
+
   it('reads what the host sent (kept until it changes; events for one step) and queues requests (8 a step)', () => {
     const st = new RuntimeInputStatus();
     const frame = { stepIndex: 0, moveX: 0, jump: 'none' as const };

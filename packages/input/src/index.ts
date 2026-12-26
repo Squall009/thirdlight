@@ -15,7 +15,8 @@
  *   objects to device state for the evaluator, and handles text-field
  *   suppression, focus loss/hidden tab/pagehide suspension with fresh
  *   activation, hot gamepad connect/disconnect and index reuse, and a
- *   structured unavailable state for a blocked/insecure/absent gamepad API.
+ *   structured unavailable state for a blocked/insecure/absent gamepad API,
+ *   and gives each player at the machine a device of their own (`setPlayers`).
  *   `detach()`/`dispose()` remove every listener and clear held state,
  *   idempotently.
  *
@@ -30,6 +31,8 @@
 export { attachBrowserInput, focusGameSurface, type UiSample } from './browser';
 // Listen-for-input rebinding and the frame's input entry.
 export type { CaptureInputOptions, CapturedInput } from './browser';
+// Several players at one machine, each on a device of their own.
+export type { LocalPlayers, PlayerDeviceInfo } from './browser';
 export {
   createMenuController,
   MENU_CONFIRM_CODES,
