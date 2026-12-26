@@ -84,13 +84,17 @@ export async function playLap(page: Page, what: string, meanwhile?: () => Promis
   await until(page, `the end of ${what}`, async () => ((await lapsDone(page)) ?? 0) > done);
 }
 
-/** What the page draws of the ground now, as text to compare (null: its workers still make some, or some of what they made waits to be drawn). */
+/**
+ * What the page has of the ground now, as text to compare (null: its workers still make some, or some of what they
+ * made waits to be drawn): what it draws, and how many batches it has taken, for much of what still comes after a lap
+ * draws nothing (chunks of rock or air, the heights of ground far off) and has the sun's shadows worked out again.
+ */
 export function groundIn(page: Page): Promise<string | null> {
   return page.evaluate(() => {
-    const profiler = (window as unknown as { __tlProfiler?: { read(): { counters: Pick<ProfileReport['counters'], 'queues' | 'voxels'> } } }).__tlProfiler;
-    const { queues, voxels } = profiler?.read().counters ?? {};
+    const w = window as unknown as { __tlProfiler?: { read(): { counters: Pick<ProfileReport['counters'], 'queues' | 'voxels'> } }; __tlVoxelPlay?: { stats(): { applied: number } } };
+    const { queues, voxels } = w.__tlProfiler?.read().counters ?? {};
     const busy = queues != null && queues.queued + queues.backgroundQueued + queues.inFlight > 0;
-    return busy || (voxels?.batchesWaiting ?? 0) > 0 ? null : JSON.stringify(voxels ?? {});
+    return busy || (voxels?.batchesWaiting ?? 0) > 0 ? null : JSON.stringify([voxels ?? {}, w.__tlVoxelPlay?.stats().applied]);
   });
 }
 
