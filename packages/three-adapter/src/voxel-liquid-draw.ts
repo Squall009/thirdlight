@@ -20,6 +20,11 @@
  *   in its stand-in colour. The programs are made with the first liquid face
  *   (a world without liquid compiles nothing) and made again when the tier's
  *   terms change.
+ * - **Far water** is these liquids too: a view's far water asks for each
+ *   liquid's programs here ({@link VoxelFluidLooks.far}), so a record, a
+ *   normal map or the tier changes both alike. Where near water gives way to
+ *   it, its tops' vertices say whether the far field holds the water under
+ *   them ({@link LiquidTops}; voxel-fluid-handover.ts writes it).
  * - **What it draws with**: the material library's clock and the waves'
  *   wind, held running while any program is made where the page animates its
  *   fluids (`FluidLibrary.hold`; Play, exports and the Scene view, whose wind
@@ -37,6 +42,8 @@ import { cameraRelative } from './camera-relative';
 import { disposeObjectTree } from './dispose';
 import { markOccludee } from './occludees';
 import type { N } from './effects-tsl';
+import { FLUID_BAND_KEY, FLUID_HELD_ATTRIBUTE, NO_FLUID_BAND_M, objectBandEnd, type FluidBandEnd } from './fluid-band';
+import { applyFarFluidShader, farFluidGraphInputs, type FarFluidDraw } from './fluid-far-shader';
 import { applyFluidShader, FLUID_RENDER_ORDER, fluidGraphInputs, FluidUniforms, type FluidEnv, type FluidSurface } from './fluid-shader';
 import { recordGlow } from './material-glow';
 import type { FluidLibrary } from './material-library';
@@ -44,10 +51,11 @@ import type { FluidNear } from './material-library-fluid';
 import { VOLUME_READ_KIND_KEY } from './voxel-light-volume-layout';
 import { geometryBytes } from './voxel-medium-geometry';
 import type { VoxelLookRecord } from './voxel-material-looks';
-import type { FarLiquidLook } from './voxel-far-liquid';
+import type { FarFluidLooks, FarFluidWear } from './voxel-far-liquid';
+import { NO_SCREEN_HISTORY_KEY } from './screen-history';
 
 const TSL: N = TSLTyped;
-const { attribute, float, modelWorldMatrix, uniform, vec4 } = TSL;
+const { attribute, float, modelWorldMatrix, renderGroup, uniform, vec4 } = TSL;
 
 /** The liquid geometry's per-vertex data: depth to the bed (m), distance to the shore (m), facing up (0/1), moved by the waves (0/1). */
 export const VOXEL_FLUID_DATA_ATTRIBUTE = 'voxelFluidData';
@@ -58,6 +66,8 @@ export const VOXEL_FLUID_FLOW_ATTRIBUTE = 'voxelFluidFlow';
 export const VOXEL_LIQUID_KEY = '__tlVoxelLiquid';
 /** `mesh.userData[VOXEL_LIQUID_IDS_KEY]`: the voxel id of each of its geometry's groups. */
 const VOXEL_LIQUID_IDS_KEY = '__tlVoxelLiquidIds';
+/** `mesh.userData[LIQUID_TOPS_KEY]`: where its water faces up ({@link LiquidTops}). */
+export const LIQUID_TOPS_KEY = '__tlVoxelLiquidTops';
 
 const STEP_M = VOXEL_SIZE_M / LIQUID_STEPS_PER_CELL;
 const DEPTH_M = STEP_M;
@@ -73,6 +83,23 @@ function vertexOf(l: LiquidPart, k: number, v: number): [number, number, number,
   return [(b[at]! | (b[at + 1]! << 8)) * DEPTH_M, b[at + 2]! * SHORE_M, i8(b[at + 3]!) * FLOW_MS, i8(b[at + 4]!) * FLOW_MS, i8(b[at + 5]!) * FLOW_MS, i8(b[at + 6]!)];
 }
 
+/** A top face of a chunk's liquid: its ground (cells of the chunk), its mean height (metres from the chunk's corner), its liquid, and its vertices (rows along z of columns along x, from `first`). */
+export interface LiquidTop {
+  readonly x0: number;
+  readonly z0: number;
+  readonly x1: number;
+  readonly z1: number;
+  readonly y: number;
+  readonly id: number;
+  readonly first: number;
+}
+
+/** Where a chunk's liquid faces up, and whether it shows any other face (a fall's side, a bottom). */
+export interface LiquidTops {
+  readonly tops: readonly LiquidTop[];
+  readonly sides: boolean;
+}
+
 /** A chunk's liquid as a geometry, its groups by material ({@link VoxelLiquidGeometry.ids}); null: no face. */
 export interface VoxelLiquidGeometry {
   readonly geometry: THREE.BufferGeometry;
@@ -80,6 +107,7 @@ export interface VoxelLiquidGeometry {
   readonly ids: readonly number[];
   /** Faces of the part drawn (its quads; a top is cut into cells beside). */
   readonly quads: number;
+  readonly tops: LiquidTops;
 }
 
 /**
@@ -97,6 +125,8 @@ export function liquidGeometry(part: LiquidPart | null | undefined): VoxelLiquid
   const flow: number[] = [];
   const index: number[] = [];
   const ids: number[] = [];
+  const tops: LiquidTop[] = [];
+  let sides = false;
   const groups: Array<[number, number]> = [];
   let groupStart = 0;
   let last = -1;
@@ -135,6 +165,8 @@ export function liquidGeometry(part: LiquidPart | null | undefined): VoxelLiquid
       const up = n[1]! > 0 ? 1 : 0;
       const cellsX = up === 1 ? Math.max(1, Math.round((q.max[0] - q.min[0]) / S)) : 1;
       const cellsZ = up === 1 ? Math.max(1, Math.round((q.max[2] - q.min[2]) / S)) : 1;
+      if (up === 1) tops.push({ x0: q.min[0] / S, z0: q.min[2] / S, x1: q.max[0] / S, z1: q.max[2] / S, y: (q.min[1] + (v[0]![5]! + v[1]![5]! + v[2]![5]! + v[3]![5]!) / 4) * STEP_M, id: q.material, first: pos.length / 3 });
+      else sides = true;
       const at: number[][] = [];
       for (let j = 0; j <= cellsZ; j++) {
         const row: number[] = [];
@@ -151,6 +183,7 @@ export function liquidGeometry(part: LiquidPart | null | undefined): VoxelLiquid
       // A side: along z (an x side) or x (a z side), then up; its top edge moves with the surface it meets, its foot
       // only where it stands on a lower liquid's surface (not on a cell's floor: a fall's lip over open space); a
       // strip closing a seam between two tops stands on a surface at both edges.
+      sides = true;
       const along = axis === 0 ? 2 : 0;
       const foot = q.extra === LIQUID_JOIN || q.min[1] % S !== 0 ? 1 : 0;
       const corner = (c: number): number[] => {
@@ -170,14 +203,15 @@ export function liquidGeometry(part: LiquidPart | null | undefined): VoxelLiquid
   geo.setAttribute(VOXEL_FLUID_DATA_ATTRIBUTE, new THREE.BufferAttribute(new Float32Array(data), 4));
   geo.setAttribute(VOXEL_FLUID_FLOW_ATTRIBUTE, new THREE.BufferAttribute(new Float32Array(flow), 3));
   const vertices = pos.length / 3;
+  geo.setAttribute(FLUID_HELD_ATTRIBUTE, new THREE.BufferAttribute(new Float32Array(vertices), 1));
   geo.setIndex(new THREE.BufferAttribute(vertices < 65536 ? new Uint16Array(index) : new Uint32Array(index), 1));
   groups.forEach(([start, count], g) => geo.addGroup(start, count, g));
   geo.computeBoundingSphere();
-  return { geometry: geo, ids, quads: part.count };
+  return { geometry: geo, ids, quads: part.count, tops: { tops, sides } };
 }
 
-/** What the voxel liquid's surface hands the fluid shader: the per-vertex data, the flow turned into the world's frame. */
-export function voxelFluidSurface(): FluidSurface {
+/** What the voxel liquid's surface hands the fluid shader: the per-vertex data, the flow turned into the world's frame, where it gives way to the far water round `eye` (world x and z). */
+export function voxelFluidSurface(eye: N): FluidSurface {
   const d = attribute(VOXEL_FLUID_DATA_ATTRIBUTE, 'vec4');
   return {
     depth: d.x,
@@ -186,7 +220,7 @@ export function voxelFluidSurface(): FluidSurface {
     waveOn: d.w,
     flow: modelWorldMatrix.mul(vec4(attribute(VOXEL_FLUID_FLOW_ATTRIBUTE, 'vec3'), 0)).xyz,
     uv: null,
-    uvFlow: null,
+    band: { end: objectBandEnd, eye, held: attribute(FLUID_HELD_ATTRIBUTE, 'float') },
   };
 }
 
@@ -197,14 +231,53 @@ function stillFluidLibrary(): Pick<FluidLibrary, 'env' | 'terms' | 'hold' | 'tex
   return { env, terms: () => LIGHTING_TIER_SETTINGS.high.fluid, hold: () => () => undefined, texture: async () => null, release: () => undefined, graph: () => null, onTier: () => () => undefined };
 }
 
-/** One liquid material's look: its block's uniforms, its program (built-in or a graph's), the normal map it waits for. */
+type HeldGraph = { readonly material: THREE.Material; release(): void };
+
+/** One liquid material's look: its block's uniforms, its program (built-in or a graph's), its far water's in each view that draws it, the normal map it waits for. */
 interface FluidLook {
   readonly uniforms: FluidUniforms;
   readonly builtIn: MeshStandardNodeMaterial;
-  graph: { readonly material: THREE.Material; release(): void } | null;
+  graph: HeldGraph | null;
+  readonly far: Set<FarWear>;
   normalMapId: string | null;
   normalMap: THREE.Texture | null;
   key: string;
+}
+
+/** A liquid material of the fluid shader's, lit as a voxel surface by the light volume (its read and its indoor share), not as a prop. */
+function fluidMaterial(name: string): MeshStandardNodeMaterial {
+  const m = cameraRelative(new MeshStandardNodeMaterial());
+  m.name = name;
+  m.userData[VOLUME_READ_KIND_KEY] = 'surface';
+  return m;
+}
+
+/** One liquid's far water in one view: the deep part's program and the rest's, or its graph's in place of both. */
+class FarWear implements FarFluidWear {
+  readonly deep = fluidMaterial('voxel far liquid, deep');
+  readonly clear = fluidMaterial('voxel far liquid');
+  graph: HeldGraph | null = null;
+
+  constructor(
+    readonly draw: FarFluidDraw,
+    private readonly left: (wear: FarWear) => void,
+  ) {
+    // The deep part is opaque only because nothing shows through it: it is lit as the blended water beside it is.
+    this.deep.userData[NO_SCREEN_HISTORY_KEY] = true;
+  }
+
+  get parts(): FarFluidWear['parts'] {
+    if (this.graph !== null) return [{ part: 'clear', material: this.graph.material }];
+    return [{ part: 'deep', material: this.deep }, { part: 'clear', material: this.clear }];
+  }
+
+  release(): void {
+    this.left(this);
+    this.graph?.release();
+    this.graph = null;
+    this.deep.dispose();
+    this.clear.dispose();
+  }
 }
 
 /** What a liquid record gives its look: its resolved block, its glow, its graph's material id, its normal map. */
@@ -222,9 +295,9 @@ export function liquidRecordFluid(m: Pick<MaterialDef, 'params' | 'textures'> & 
 
 /**
  * The liquid programs of a page (shared by its worlds' views): one a liquid voxel id, made when a chunk first shows
- * it, kept in step with the records and the tier.
+ * it, and its far water's for each view that draws any, kept in step with the records and the tier.
  */
-export class VoxelFluidLooks {
+export class VoxelFluidLooks implements FarFluidLooks {
   private readonly lib: Pick<FluidLibrary, 'env' | 'terms' | 'hold' | 'texture' | 'release' | 'graph' | 'onTier'>;
   private readonly looks = new Map<number, FluidLook>();
   private records = new Map<number, FluidRecordLook>();
@@ -233,7 +306,8 @@ export class VoxelFluidLooks {
   private readonly offTier: () => void;
   private readonly holder = `voxel-fluid:${Math.random().toString(36).slice(2)}`;
   private readonly changed = new Set<() => void>();
-  private readonly recordsChanged = new Set<() => void>();
+  /** The eye near water gives way to far water round (world x and z; {@link setEye}). */
+  readonly eye: N = uniform(new THREE.Vector2()).setGroup(renderGroup);
   /** Where each view draws these liquids. */
   private readonly views = new Set<FluidNear>();
   private terms: FluidTierSettings;
@@ -265,10 +339,9 @@ export class VoxelFluidLooks {
     return () => void this.changed.delete(listener);
   }
 
-  /** Called when the records the looks are made from changed (the far water takes its looks again). */
-  onRecords(listener: () => void): () => void {
-    this.recordsChanged.add(listener);
-    return () => void this.recordsChanged.delete(listener);
+  /** Before a frame: where the page's eye is (world x and z). */
+  setEye(x: number, z: number): void {
+    (this.eye.value as THREE.Vector2).set(x, z);
   }
 
   /** A view drawing these liquids, by where it draws them (the ripples rest while no view draws any in their reach); returns its leave. */
@@ -282,13 +355,14 @@ export class VoxelFluidLooks {
     return false;
   }
 
-  /** How liquid `id` looks from far: its deep and shallow colours, its absorption, its roughness and its glow (× the deep colour, as near; black: none). */
-  farLook(id: number): FarLiquidLook {
-    const r = this.recordOf(id);
-    const colour = new THREE.Color(r.fluid.look.deepColor);
-    const glow = r.glow !== null && r.fluid.look.glow ? colour.clone().multiply(new THREE.Color(r.glow[0], r.glow[1], r.glow[2])) : new THREE.Color(0, 0, 0);
-    // A resolved block holds every field (its defaults filled in).
-    return { colour, shallow: new THREE.Color(r.fluid.look.shallowColor), absorption: r.fluid.look.absorption!, roughness: r.fluid.look.roughness!, glow };
+  /** Liquid `id`'s far water programs for a view that draws it as `draw` says, until released ({@link onChanged} tells of a material's change, as near). */
+  far(id: number, draw: FarFluidDraw): FarFluidWear {
+    const look = this.look(id);
+    const wear = new FarWear(draw, (w) => void look.far.delete(w));
+    look.far.add(wear);
+    this.buildFar(look, wear);
+    this.graphFar(this.recordOf(id), look, wear);
+    return wear;
   }
 
   /** The records the looks are made from (instances resolved here). True when a look changed. */
@@ -305,7 +379,6 @@ export class VoxelFluidLooks {
     this.records = next;
     this.recordMaterials = ids;
     if (same) return false;
-    for (const l of this.recordsChanged) l();
     let reassign = false;
     for (const [id, look] of this.looks) reassign = this.refresh(id, look) || reassign;
     if (reassign) for (const l of this.changed) l();
@@ -337,11 +410,7 @@ export class VoxelFluidLooks {
     if (look !== undefined) return look;
     if (this.animate) this.releaseClock ??= this.lib.hold((x, z, reach) => this.near(x, z, reach));
     const r = this.recordOf(id);
-    const m = cameraRelative(new MeshStandardNodeMaterial());
-    m.name = 'voxel liquid';
-    // Lit as a voxel surface by the light volume (its read and its indoor share), not as a prop.
-    m.userData[VOLUME_READ_KIND_KEY] = 'surface';
-    look = { uniforms: new FluidUniforms(r.fluid, r.glow), builtIn: m, graph: null, normalMapId: null, normalMap: null, key: '' };
+    look = { uniforms: new FluidUniforms(r.fluid, r.glow), builtIn: fluidMaterial('voxel liquid'), graph: null, far: new Set(), normalMapId: null, normalMap: null, key: '' };
     this.looks.set(id, look);
     this.refresh(id, look);
     return look;
@@ -365,21 +434,43 @@ export class VoxelFluidLooks {
     }
     this.build(look);
     if (r.graph !== null) {
-      const inputs = fluidGraphInputs(look.uniforms, voxelFluidSurface(), this.lib.env, this.terms);
-      look.graph = this.lib.graph(r.graph, inputs.graph, inputs.vertexOffset);
-      if (look.graph !== null) {
-        cameraRelative(look.graph.material as MeshStandardNodeMaterial);
-        look.graph.material.userData[VOLUME_READ_KIND_KEY] = 'surface';
-        this.programs++;
-      }
+      const inputs = fluidGraphInputs(look.uniforms, voxelFluidSurface(this.eye), this.lib.env, this.terms);
+      look.graph = this.graph(r.graph, inputs);
     }
+    for (const f of look.far) this.graphFar(r, look, f);
     return hadGraph !== null || look.graph !== null;
   }
 
+  /** The built-in programs of a look, near and far, made for the tier's terms and its normal map as they are now. */
   private build(look: FluidLook): void {
-    applyFluidShader(look.builtIn, look.uniforms, voxelFluidSurface(), this.lib.env, this.terms, look.normalMap);
+    applyFluidShader(look.builtIn, look.uniforms, voxelFluidSurface(this.eye), this.lib.env, this.terms, look.normalMap);
     look.builtIn.needsUpdate = true;
     this.programs++;
+    for (const f of look.far) this.buildFar(look, f);
+  }
+
+  private buildFar(look: FluidLook, f: FarWear): void {
+    for (const part of ['deep', 'clear'] as const) {
+      applyFarFluidShader(f[part], part, look.uniforms, f.draw, this.lib.env, this.terms, look.normalMap);
+      f[part].needsUpdate = true;
+      this.programs++;
+    }
+  }
+
+  /** The graph a far water draws in place of the built-in look (none: the record names none). */
+  private graphFar(r: FluidRecordLook, look: FluidLook, f: FarWear): void {
+    f.graph?.release();
+    f.graph = r.graph === null ? null : this.graph(r.graph, farFluidGraphInputs(look.uniforms, f.draw, this.lib.env, this.terms));
+  }
+
+  /** Material `materialId`'s graph drawn as a liquid (null: no such graph). */
+  private graph(materialId: string, inputs: ReturnType<typeof fluidGraphInputs>): HeldGraph | null {
+    const g = this.lib.graph(materialId, inputs.graph, inputs);
+    if (g === null) return null;
+    cameraRelative(g.material as MeshStandardNodeMaterial);
+    g.material.userData[VOLUME_READ_KIND_KEY] = 'surface';
+    this.programs++;
+    return g;
   }
 
   private loadNormalMap(id: number, look: FluidLook, assetId: string): void {
@@ -408,6 +499,7 @@ export class VoxelFluidLooks {
   dispose(): void {
     this.offTier();
     for (const look of this.looks.values()) {
+      for (const f of [...look.far]) f.release();
       look.builtIn.dispose();
       look.graph?.release();
       look.normalMap?.dispose();
@@ -431,6 +523,7 @@ export function liquidMesh(part: LiquidPart | null | undefined, looks: VoxelFlui
   mesh.renderOrder = FLUID_RENDER_ORDER;
   mesh.userData[VOXEL_LIQUID_KEY] = true;
   mesh.userData[VOXEL_LIQUID_IDS_KEY] = g.ids;
+  mesh.userData[LIQUID_TOPS_KEY] = g.tops;
   mesh.userData['quads'] = g.quads;
   return mesh;
 }
@@ -463,6 +556,9 @@ export class VoxelLiquidDraws {
   private nearest: THREE.Mesh | null = null;
   /** Hidden for a GPU measurement (the `fluids` category): the meshes kept, none drawn, new ones made hidden. */
   private hidden = false;
+  /** Where these meshes give way to the far water (voxel-fluid-handover.ts sets it; until then nowhere), and those with nothing left to draw. */
+  readonly band: FluidBandEnd = { endM: NO_FLUID_BAND_M };
+  private readonly resting = new WeakSet<THREE.Mesh>();
 
   constructor(
     looks: VoxelFluidLooks | null,
@@ -500,8 +596,23 @@ export class VoxelLiquidDraws {
   /** A chunk's liquid mesh (null: no liquid face, or liquid not drawn), culled whole like its surface; counted once {@link shown}. */
   mesh(part: LiquidPart | null | undefined): THREE.Mesh | null {
     const mesh = this.drawn ? liquidMesh(part, this.looks, this.shadows) : null;
-    if (mesh !== null) markOccludee(mesh, 'single');
+    if (mesh === null) return null;
+    markOccludee(mesh, 'single');
+    mesh.userData[FLUID_BAND_KEY] = this.band;
     return mesh;
+  }
+
+  /** The liquid meshes drawn now. */
+  get drawnMeshes(): Iterable<THREE.Mesh> {
+    return this.live;
+  }
+
+  /** Leaves a liquid mesh out of the frame while all of it has given way to the far water (or takes it in again). */
+  rest(mesh: THREE.Mesh, resting: boolean): void {
+    if (this.resting.has(mesh) === resting) return;
+    if (resting) this.resting.add(mesh);
+    else this.resting.delete(mesh);
+    mesh.visible = !this.hidden && !resting;
   }
 
   /** What a chunk's draw keeps of a liquid part for the eye (null: liquid not drawn, or none). */
@@ -518,7 +629,7 @@ export class VoxelLiquidDraws {
   /** Hides or shows every liquid mesh (a GPU measurement's hide; nothing is rebuilt, what they hold stays). */
   setHidden(hidden: boolean): void {
     this.hidden = hidden;
-    for (const m of this.live) m.visible = !hidden;
+    for (const m of this.live) m.visible = !hidden && !this.resting.has(m);
   }
 
   /** A liquid mesh began to be drawn. */

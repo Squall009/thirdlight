@@ -123,7 +123,7 @@ page in the same commit.
   the entity's own drawables out, not its children or lights; the model row's `stamped` from the asset row's
   `voxelStamp`). **One mask**: the batches' near cover carries each chunk's drawn level (`NearCoverWire.levels`: 0, 1,
   2, or none where the far field draws; sent with or without a far field), which the far liquid reads as level 0 and
-  the cut reads on the CPU (`FarCover.levelAt`). The derive of a level below the world's resolved `propCellsLevel` (3
+  the cut and the water's hand-over read on the CPU (`FarCover.levelAt`). The derive of a level below the world's resolved `propCellsLevel` (3
   at every tier: levels 0, 1 and 2) reads prop cells as level 0 does, open (role-traits `propCellsOpenAt`,
   `openRolesAt`: no body, no face, no shader entry, the ground under a trunk closed; derived data v44; the streamer's
   jobs are told the level and its nodes derive again when it changes); from that level up, and in the far field,
@@ -518,11 +518,11 @@ page in the same commit.
   rounding along the cells), and the liquid's runs for the eye test) is one more mesh of the chunk's draw
   (`voxel-liquid-draw.ts`): its tops cut into 0.5 m cells so the waves have vertices, its quads grouped by
   material, each group that liquid material's program. The program is transparent and sorted before the other
-  blended draws (`FLUID_RENDER_ORDER`), depth tested and written, both faces; its vertex stage moves the tops by the
+  blended draws (`FLUID_RENDER_ORDER`), depth tested and written, both faces in one draw; its vertex stage moves the tops by the
   one wave sum (below), faded to nothing over the first metre from the shore; its pixels colour by depth from the
   scene's depth copy (absorption and scattering), refract a scene-colour copy where the tier has one (else the
-  liquid blends over the scene untinted), reflect as a lit material does (the sky and the environment, the
-  screen-space reflections where the tier draws them), drag their detail normals with the flow in two phases, foam
+  liquid blends over the scene untinted), reflect as a lit material does (the sky and the environment; the
+  screen-space reflections are for opaque surfaces), drag their detail normals with the flow in two phases, foam
   at shores (the shore the farther of the cells' distance and the water's depth there, so the band follows the drawn
   waterline), in fast flow and where things move, and add the material's glow. A material's block is its
   `voxel.fluid` over its params read as a `water` material's; a material naming a graph draws the graph with the
@@ -534,6 +534,15 @@ page in the same commit.
   written in, read by the glows and emitters only); nothing else of the light volume reads liquid. Mesh water (a
   `water` material, a made spline's water) draws the same shader with no shore or flow of its own. Structure grids
   draw their liquid the same way (the same derive and chunk view; not looked at in a picture).
+  **From near to far.** The far field's water (below, *Liquid past the detail ring*) is drawn with the same look: the
+  shader's own functions at a pixel, over level faces (`fluid-far-shader.ts`). What a pixel is too wide to show of a wave
+  or of the detail pattern leaves its normal and widens its roughness on both sides alike, and waves that are in the
+  normal alone are read where a view ray would have met them raised (`fluid-filter.ts`), so flat water shows an eye
+  what raised water does. The near water gives way to the far within the detail ring (`fluid-band.ts` in the shaders,
+  `voxel-fluid-handover.ts` before each frame, `VoxelWorldDraws` holding both): over the last third of it its waves
+  sink to the level, over the last eighth its pixels go by the fades' dither while the far water draws exactly those,
+  and it ends short of every edge the near field cuts it at, so neither the ring's ragged rim nor a chunk still to
+  stream in is seen; what the far field does not hold (a brook, water under a bridge) stays.
   **Ripples**: a ripple field round the camera (three-adapter `fluid-ripples.ts`, the material library's, on a
   `CameraWindow` of the tier's size × 0.125 m, §6 row 4), one compute step a frame of a damped wave equation, pushed
   by the interaction field's movers (a walker or swimmer moving through the water; one standing still makes none)
@@ -856,21 +865,30 @@ page in the same commit.
   only liquid (a stroke of water, a body regenerated without a bank to wet, an undo of one: no node or brick is built,
   `voxel-far-liquid-build.ts`). Each column keeps its **depth** too (channel version 2: a byte in 0.25 m steps, 255
   no bed in reach), read on down past the liquid top to the first far-body cell; a coarser level takes the mean of
-  the columns under it holding its liquid. The far field reads it with each brick node and draws it as flat quads
-  (merged by height, liquid and a log2-metre depth band, each carrying its four corners' depths, interpolated) in the
-  fluid's shallow-to-deep colour by 1 − e^(−absorption × depth), as near water, each a column further where the node's ground beside lies under it at the column's middle and
-  stands at or above it at its outer edge (`farLiquidBankRects`: no square far shore, no shelf over a drop, no plate
-  under flat ground round a pond),
-  lit with the sky's reflection and fogged (three-adapter `voxel-far-liquid.ts`), hidden where level 0
-  draws (its own liquid) and over the coarser rings' ground, which draw none. The sea is in it where the far build
-  composes it, to the world's edge, and past it to the horizon from the world's sea alone (three-adapter
-  `voxel-far-sea.ts` `FarSeaView`, voxel `far-sea.ts`: four flat quads round the sea mask's box out to the far draws'
+  the columns under it holding its liquid. The far field reads it with each brick node as rectangles (merged by height,
+  liquid and a log2-metre depth band, each carrying its four corners' depths), each a column further where the node's
+  ground beside lies under it at the column's middle and stands at or above it at its outer edge (`farLiquidBankRects`: no
+  square far shore, no shelf over a drop, no plate under flat ground round a pond), and draws them as level faces in the
+  near water's look (three-adapter `voxel-far-liquid.ts`, `fluid-far-shader.ts`; §3 *From near to far*). **What it
+  costs**: one buffer of rectangles a liquid whatever the nodes, written again in place by a far change, and two draws of
+  it: its deep part, which no eye sees through, opaque (the depth pyramid culls the sea bed under it), and the rest
+  blended; the programs of a liquid are made once and built ahead. The waves are worked out at its pixels alone, and what
+  a pixel is too wide to show is not: the fine pattern is left out where none of it shows. Near and far water read that
+  pattern from one small tile (`fluid-pattern.ts`); worked out at the pixel it was over half of all a water pixel took. **Where**: over the far field's ground,
+  in the far draws' depth, and over the near field's (its coarser rings, which draw no liquid, and level-0 chunks past the
+  hand-over), in the camera's own, so the waterline is where the drawn ground crosses it; hidden elsewhere in the chunks
+  level 0 draws, whose water is the near one. Its open waves go over with the distance into bent ones, groups and a chop
+  of longer and longer waves (`fluid-far-waves.ts`), or a wide view of the sea would show the same few waves in rows. Its
+  rectangles lie at the level the near water of the place was seen to have, where that is within the channel's height
+  step. The far field makes the nodes under the near field last, but those whose drawn stand-in holds water as any
+  other (`FarField`): the near field covers their ground and not their water. The sea is in the channel where the far
+  build composes it, to the world's edge, and past it to the horizon from the world's sea alone (three-adapter
+  `voxel-far-sea.ts` `FarSeaView`, voxel `far-sea.ts`: rings of rectangles round the sea mask's box out to the far draws'
   reach, and the mask's sea columns of region columns no region file covers, merged into rectangles; laid out as far
-  rectangles at the sea's level, deep, and drawn by the far water's one geometry and program, hidden where level 0
-  draws; a far rectangle of the sea's liquid within one height step of the level is drawn at it, so the two meet
-  flush; nothing stored, no region file read, a world with no sea draws none; drawn only: past the mask's box no cell
-  is composed for swimmers or `ctx.water`). Not drawn: in fine nodes and the
-  mesh fallback. The far nodes' and the stream mips' liquid cells are read by no draw.
+  rectangles at the sea's level, deep, in the buffer of the sea's liquid; nothing stored, no region file read, a world
+  with no sea draws none; drawn only: past the mask's box no cell is composed for swimmers or `ctx.water`). Not drawn: in
+  fine nodes and the mesh fallback; the flow of a river, which the channel does not keep (its waves stand but for the
+  drift, and it does not foam where it runs fast). The far nodes' and the stream mips' liquid cells are read by no draw.
 - **Fog past the density window**: the far cache's **gas channel** (§6 row 3; F2, far cache format 5, `G<level>/`,
   format spec §3.11): per far node, one run of gas a 2 m column (bottom, top, mean density, gas; a coarser level the
   2 × 2 columns under it joined), built **from level-0 cells** with the nodes (the 2 m level keeps about half a deep

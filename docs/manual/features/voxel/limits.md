@@ -43,7 +43,8 @@ Each page says the limits of what it describes:
   plays the Basic Kit's three, drawn as plain squares until they get a
   texture); caustics on the ground under shallow water seen from above;
   swimming in the sea past the world's region files (drawn to the horizon,
-  but no water there for bodies or `ctx.water`); far water in
+  but no water there for bodies or `ctx.water`); a river's current in its
+  water far away (its waves stand there); far water in
   worlds baked finer than 2 m; fluids mixing (lava meeting water),
   temperature or damage (a game's, on `ctx.water`); a fluid's own pressure
   (water does not rise through a U-bend).

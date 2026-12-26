@@ -140,8 +140,15 @@ export class ScreenHistoryLight extends THREE.Light {
   }
 }
 
+/**
+ * `material.userData[NO_SCREEN_HISTORY_KEY] = true`: an opaque material that takes no screen history (one surface drawn
+ * in part opaque and in part blended, which must be lit alike: a voxel world's far water).
+ */
+export const NO_SCREEN_HISTORY_KEY = '__tlNoScreenHistory';
+
 /** Whether a build takes a screen history (opaque materials and mesh decals). */
 export function takesScreenHistory(builder: N): boolean {
+  if (builder.material?.userData?.[NO_SCREEN_HISTORY_KEY] === true) return false;
   return !(builder.material?.transparent === true && decalDrawOf(builder.material) === null);
 }
 
