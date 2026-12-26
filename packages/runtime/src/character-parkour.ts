@@ -262,7 +262,9 @@ export class CharacterParkour {
     if (this.plan !== null) return this.follow(h, i, this.plan);
     if (this.ledge !== null) return this.hang(h, i, this.ledge);
     if (this.wall !== null) return this.climb(h, i, this.wall);
-    if (i.busy || this.wait > 0) return null;
+    // It lets things be for a moment after it let go, but a jump from the ground is a new wish.
+    const jumps = i.grounded && i.wantsJump;
+    if (i.busy || (this.wait > 0 && !jumps)) return null;
     // Where nothing is marked, a character that takes only what is marked casts no ray.
     const may = (take: ParkourTake, part: ClimbPart): boolean => take === 'any' || (take === 'marked' && climb?.marks?.any(part) === true);
     const ledges = may(this.s.ledgeGrab, 'ledges');
@@ -272,7 +274,7 @@ export class CharacterParkour {
       this.leaning = 0;
       return ledges || walls || vault ? this.fromAir(h, i, ledges, walls, vault) : null;
     }
-    if (i.wantsJump) return ledges || walls || vault ? this.fromGround(h, i, ledges, walls, vault) : null;
+    if (jumps) return ledges || walls || vault ? this.fromGround(h, i, ledges, walls, vault) : null;
     return walls ? this.lean(h, i) : null;
   }
 

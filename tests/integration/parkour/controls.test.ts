@@ -144,6 +144,14 @@ describe('letting go', () => {
     expect(p.steps[199]).toMatchObject({ grounded: true });
   });
 
+  it('and takes hold again with a jump as soon as it has landed', async () => {
+    const p = await play('single', sceneOf({ letGoAction: 'crouch' }, START, [box]), upTo((s) => ({ jump: between(s, 154, 160), actions: { crouch: between(s, 120, 125) } })), 240);
+    expect(p.steps[153]).toMatchObject({ move: null, grounded: true });
+    // Within the time it lets things be in the air.
+    expect(153 - p.steps.findIndex((s, i) => i > 118 && s.move === null)).toBeLessThan(0.3 * HZ);
+    expect(movesOf(p.steps)).toEqual(['jumpUp', 'hang', 'jumpUp', 'hang']);
+  });
+
   it('from a script, which reads what the character does with its hands', async () => {
     const script = behaviorModule('hands', `
 export default {
