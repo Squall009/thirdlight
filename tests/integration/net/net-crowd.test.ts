@@ -6,7 +6,9 @@
  *
  * - All 500 come in within the steps the spawn budget gives and take a row.
  * - While the paths run, every one of the 500 moves at every step, stands on
- *   its own path's line, and its animator reads `moving` at the path's speed.
+ *   its own path's line, and its animator reads `moving` at the path's speed:
+ *   from the first step on where the view is near, and within a quarter of a
+ *   second for the hundred who are a kilometre away.
  * - Once the paths have ended all 500 stand at their last points.
  *
  * What it costs to draw them is a browser's measurement (none here); the
@@ -21,11 +23,13 @@ import { startNet, T } from './net-objects-harness';
 
 type Any = any;
 const CROWD = 500;
+/** So many of them stand near the view. */
+const NEAR = 400;
 const OFFSET = 7_654_321.5;
 const SPEED = 1.5;
-/** Each character walks 3 m along +x from its own start on a 25 × 20 grid. */
+/** Each character walks 3 m along +x from its own start on a grid, 25 in a row. */
 const LEG_M = 3;
-const startOf = (i: number): [number, number, number] => [(i % 25) * 4, 0, Math.floor(i / 25) * 4];
+const startOf = (i: number): [number, number, number] => [(i % 25) * 2, 0, Math.floor(i / 25) * 2 + (i < NEAR ? 0 : 1000)];
 
 const clip = (id: string) => ({ id: `st-${id}`, name: id, motion: { kind: 'clip', clip: { assetId: 'asset-0001', clip: id, duration: 1 } }, speed: 1, loop: true });
 const LOCO = {
@@ -96,6 +100,7 @@ describe('the crowd: 500 networked characters on paths', () => {
           walkingSteps += 1;
           let moved = 0;
           let fed = 0;
+          const toldFar = t > start + 250 + 1000 / 120;
           for (let i = 0; i < CROWD; i++) {
             const [x0, , z0] = startOf(i);
             const p = now[i]!;
@@ -103,9 +108,9 @@ describe('the crowd: 500 networked characters on paths', () => {
             expect(p[2]).toBeCloseTo(z0, 9);
             expect(p[0]! - x0).toBeCloseTo(((t - start) / 1000) * SPEED, 6);
             const m = rt.animators.machine(entity[i]!);
-            if (m.get('moving') === true && Math.abs((m.get('speed') as number) - SPEED) < 1e-9) fed += 1;
+            if ((i < NEAR || toldFar) && m.get('moving') === true && Math.abs((m.get('speed') as number) - SPEED) < 1e-9) fed += 1;
           }
-          expect([moved, fed]).toEqual([CROWD, CROWD]);
+          expect([moved, fed]).toEqual([CROWD, toldFar ? CROWD : NEAR]);
           movedAll += 1;
         }
         prev = now;

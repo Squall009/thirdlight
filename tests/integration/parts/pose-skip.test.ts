@@ -16,9 +16,20 @@
  * - A reader of a skipped character's bones (`nodePoses`, as `renderedNodes`)
  *   poses it first: the bone and what hangs on it read as the twin's.
  * - One held in the view (hands, a tool) is posed wherever it stands.
+ *
+ * And those the view draws where nobody could tell whether they are posed:
+ *
+ * - Far away one is posed only as often as what moves on it is seen, a few of
+ *   a crowd in each frame: no bone is half a pixel from its twin's, however
+ *   they walk, turn, and the view comes near or zooms in.
+ * - Past its model's cull size it is not posed at all, and it is in the frame
+ *   that draws it again.
+ * - A part put on it stands in its place from the frame it comes in.
+ * - One the simulation speaks of now and then goes on in between, by the clock
+ *   of what is drawn.
  */
 import * as THREE from 'three';
-import { createResourceManager } from '@thirdlight/runtime';
+import { createResourceManager, type AnimatorPose } from '@thirdlight/runtime';
 import type { SceneAdapterModelAsset } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { describe, expect, it } from 'vitest';
@@ -36,13 +47,17 @@ import { skinnedFigureGlb } from '../../support/skinned-figures';
 const JOINTS = 22;
 const RIG = 'asset-rig';
 const CHEST = 'asset-chest';
+/** The rig in three levels, not drawn once it is smaller than a hundredth of the picture's height. */
+const ENDS = 'asset-ends';
 const FILES: Record<string, Uint8Array> = {
   [RIG]: skinnedFigureGlb({ seed: 7, jointCount: JOINTS, from: 0, to: 10 }),
   [CHEST]: skinnedFigureGlb({ seed: 1, jointCount: JOINTS, from: 10, to: 16, clip: false, materialName: 'chest' }),
+  [ENDS]: skinnedFigureGlb({ seed: 7, jointCount: JOINTS, levels: 3 }),
 };
 const ROWS: SceneAdapterModelAsset[] = [
   { assetId: RIG, version: 1, sourceDigest: 'ab'.repeat(32) },
   { assetId: CHEST, version: 1, sourceDigest: 'ab'.repeat(32), partFor: RIG },
+  { assetId: ENDS, version: 1, sourceDigest: 'ab'.repeat(32), lod: { cullSize: 0.01 } },
 ];
 const COUNT = 69;
 const IN_VIEW = 20;
@@ -58,7 +73,7 @@ function placeOf(i: number): [number, number, number] {
 }
 
 /** The animator's pose at `t` (the simulation's: clip times and weights, a crossfade of two clips). */
-const poseAt = (t: number): AnimatorPoseLike => ({ clips: [{ assetId: RIG, clip: 'idle', time: t % 2, weight: 0.7 }, { assetId: RIG, clip: 'walk', time: (t * 1.3) % 2, weight: 0.3 }] });
+const poseAt = (t: number, assetId: string): AnimatorPoseLike => ({ clips: [{ assetId, clip: 'idle', time: t % 2, weight: 0.7 }, { assetId, clip: 'walk', time: (t * 1.3) % 2, weight: 0.3 }] });
 
 interface Page {
   readonly models: AdapterModels;
@@ -66,9 +81,14 @@ interface Page {
   readonly ids: string[];
   readonly poses: Map<string, AnimatorPoseLike>;
   readonly places: Map<string, [number, number, number]>;
+  /** Which way each looks (absent: ahead), as a turn about y in radians. */
+  readonly turns: Map<string, number>;
+  /** The moment the frame draws (s). */
+  seconds: number;
+  readonly rig: string;
 }
 
-async function page(skip: boolean, count = COUNT): Promise<Page> {
+async function page(skip: boolean, count = COUNT, { rig = RIG, worn = true }: { rig?: string; worn?: boolean } = {}): Promise<Page> {
   const ids = Array.from({ length: count }, (_, i) => `c${i}`);
   const poses = new Map<string, AnimatorPoseLike>();
   const places = new Map(ids.map((id, i) => [id, placeOf(i)] as const));
@@ -78,12 +98,13 @@ async function page(skip: boolean, count = COUNT): Promise<Page> {
     graph.world.setLocal(id, places.get(id)!, [0, 0, 0, 1], [1, 1, 1]);
   }
   graph.update();
+  const made = { seconds: 0, rig };
   const opts = {
-    snapshot: { scene: { schemaVersion: 4, entities: ids.map((id) => ({ id, components: { model: { asset: { assetId: RIG } }, parts: { slots: { chest: { asset: CHEST } } } } })) } },
+    snapshot: { scene: { schemaVersion: 4, entities: ids.map((id) => ({ id, components: { model: { asset: { assetId: rig } }, ...(rig === RIG ? { parts: { slots: worn ? { chest: { asset: CHEST } } : {} } } : {}) } })) } },
     models: { assets: ROWS, animation: [], resolveBytes: (assetId: string) => Promise.resolve(FILES[assetId]!.slice().buffer) },
     modelsLoader: createGltfLoaderPort(),
     // The simulation's side as the page reads it: the animators' newest poses.
-    runtime: { animatorPoses: () => poses, getDiagnostics: () => ({ ok: true, diagnostics: { stepIndex: 0 } }) },
+    runtime: { animatorPoses: () => poses, get drawnSeconds() { return made.seconds; }, getDiagnostics: () => ({ ok: true, diagnostics: { stepIndex: 0 } }) },
     poseSkip: skip,
   } as unknown as SceneAdapterOptions;
   const models = new AdapterModels(opts, {
@@ -102,8 +123,8 @@ async function page(skip: boolean, count = COUNT): Promise<Page> {
   });
   expect(await models.settled()).toMatchObject({ ok: true });
   for (let i = 0; i < 100 && models.realization!.partsCounters().loading > 0; i++) await new Promise((res) => setTimeout(res, 20));
-  expect(models.realization!.partsCounters().worn).toBe(count);
-  return { models, graph, ids, poses, places };
+  expect(models.realization!.partsCounters().worn).toBe(rig === RIG && worn ? count : 0);
+  return Object.assign(made, { models, graph, ids, poses, places, turns: new Map<string, number>() });
 }
 
 function viewCamera(lookZ = -1): THREE.PerspectiveCamera {
@@ -114,15 +135,19 @@ function viewCamera(lookZ = -1): THREE.PerspectiveCamera {
   return camera;
 }
 
-function viewsOf(camera: THREE.Camera, o: { lights?: number[]; hidden?: (m: THREE.Object3D) => boolean } = {}): PoseViews {
+function viewsOf(camera: THREE.PerspectiveCamera, o: { lights?: number[]; hidden?: (m: THREE.Object3D) => boolean; lines?: number } = {}): PoseViews {
   const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-  return { frustum, keyCover: KEY, lights: o.lights ?? [], ...(o.hidden !== undefined ? { hiddenWhole: o.hidden } : {}) };
+  return { frustum, keyCover: KEY, lights: o.lights ?? [], ...(o.hidden !== undefined ? { hiddenWhole: o.hidden } : {}), ...(o.lines !== undefined ? { lens: { camera, lines: o.lines } } : {}) };
 }
 
-/** One frame as the adapter's: the poses at `t`, the world placed, the poses for this frame's views, the hierarchies composed. */
-function frame(p: Page, t: number, views: PoseViews | null): void {
-  for (const id of p.ids) p.poses.set(id, poseAt(t));
-  for (const id of p.ids) p.graph.world.setLocal(id, p.places.get(id)!, [0, 0, 0, 1], [1, 1, 1]);
+/** One frame as the adapter's: everybody's pose (the one at `t`), the world placed, the poses for this frame's views, the hierarchies composed. */
+function frame(p: Page, t: number, views: PoseViews | null, pose = poseAt(t, p.rig)): void {
+  p.seconds = t;
+  for (const id of p.ids) p.poses.set(id, pose);
+  for (const id of p.ids) {
+    const half = (p.turns.get(id) ?? 0) / 2;
+    p.graph.world.setLocal(id, p.places.get(id)!, [0, Math.sin(half), 0, Math.cos(half)], [1, 1, 1]);
+  }
   p.graph.update();
   p.models.animate(p.graph, views);
   p.graph.poseAnimated(p.models.skipped);
@@ -165,7 +190,7 @@ describe('poses of characters nothing draws', () => {
     const moved = movedBy(p, () => frame(p, 0.6, viewsOf(camera, { lights: lamp })));
     const counts = p.models.poseCounts()!;
     // 20 in view, 5 in the key light's moving reach, 2 in the lamp's.
-    expect(counts).toEqual({ posed: 27, skipped: COUNT - 27, occluded: 0 });
+    expect(counts).toEqual({ posed: 27, skipped: COUNT - 27, kept: 0, occluded: 0 });
     expect([...p.models.skipped].sort()).toEqual([...far].sort());
     // The skipped ones' bones are where the frame before left them, though their clips moved on.
     expect([...moved].sort()).toEqual(p.ids.filter((id) => !far.includes(id)).sort());
@@ -225,7 +250,7 @@ describe('poses of characters nothing draws', () => {
     for (let f = 0; f < 5; f += 1) {
       frame(p, f * 0.1, viewsOf(camera, { hidden }));
       frame(twin, f * 0.1, viewsOf(camera));
-      expect(p.models.poseCounts()).toEqual({ posed: 2, skipped: 0, occluded: 1 });
+      expect(p.models.poseCounts()).toEqual({ posed: 2, skipped: 0, kept: 0, occluded: 1 });
     }
     expect(worst(worldsOf(bonesOf(p, 'c0')), worldsOf(bonesOf(twin, 'c0')))).toBeLessThan(TOLERANCE);
   });
@@ -281,5 +306,172 @@ describe('poses of characters nothing draws', () => {
     expect(movedBy(p, () => frame(p, 0.3, viewsOf(viewCamera()))).size).toBe(COUNT);
     expect(p.models.poseCounts()).toBeNull();
     expect(p.models.skipped.size).toBe(0);
+  });
+});
+
+describe('poses of characters far away in the view', () => {
+  const LINES = 1080;
+  const DT = 1 / 60;
+  const at = new THREE.Vector3();
+  /** The farthest any bone of `ids` is from its twin's, in pixels of the picture. */
+  const apart = (p: Page, twin: Page, camera: THREE.PerspectiveCamera, ids = p.ids): number => {
+    let most = 0;
+    for (const id of ids) {
+      const theirs = bonesOf(twin, id);
+      for (const [i, bone] of bonesOf(p, id).entries()) {
+        const a = at.setFromMatrixPosition(bone.matrixWorld).project(camera).toArray();
+        const b = at.setFromMatrixPosition(theirs[i]!.matrixWorld).project(camera).toArray();
+        most = Math.max(most, (Math.hypot((a[0] - b[0]) * camera.aspect, a[1] - b[1]) * LINES) / 2);
+      }
+    }
+    return most;
+  };
+  const noShadow = (camera: THREE.PerspectiveCamera): PoseViews => ({ ...viewsOf(camera, { lines: LINES }), keyCover: null });
+  const lookingFar = (): THREE.PerspectiveCamera => {
+    const camera = viewCamera();
+    camera.far = 10_000;
+    camera.updateProjectionMatrix();
+    return camera;
+  };
+
+  it('are as often as it shows: evenly over the frames, and no bone half a pixel from where it would be', async () => {
+    const count = 60;
+    const [p, twin] = [await page(true, count), await page(false, count)];
+    const camera = lookingFar();
+    const both = (t: number): void => {
+      frame(p, t, noShadow(camera));
+      frame(twin, t, noShadow(camera));
+    };
+    // From 1 to 4 km away, some of them walking across the view, some on the spot, some turning round.
+    const walk = (f: number): void => {
+      for (const q of [p, twin]) for (const [i, id] of q.ids.entries()) {
+        q.places.set(id, [(i % 20) * 30 - 300 + (i % 3 === 0 ? f * DT * 3 : 0), 0, -1000 - i * 50]);
+        if (i % 3 === 1) q.turns.set(id, f * DT * 2);
+      }
+    };
+    let [most, posed, worstApart] = [0, 0, 0];
+    const FRAMES = 90;
+    for (let f = 0; f < FRAMES; f += 1) {
+      walk(f);
+      both(f * DT);
+      const counts = p.models.poseCounts()!;
+      expect(counts.posed + counts.kept).toBe(count);
+      if (f === 0) continue;
+      most = Math.max(most, counts.posed);
+      posed += counts.posed / (FRAMES - 1);
+      worstApart = Math.max(worstApart, apart(p, twin, camera));
+    }
+    expect(posed).toBeLessThan(count / 4);
+    expect(most).toBeLessThan(2 * posed + 2);
+    // They do stand still between two poses: something is let go by.
+    expect(worstApart).toBeGreaterThan(0.02);
+    expect(worstApart).toBeLessThan(0.5);
+    // Through a lens that brings them near, and with the view beside them, they are posed at once.
+    const t = FRAMES * DT;
+    camera.zoom = 40;
+    camera.lookAt(-300, 1.6, -1000);
+    camera.updateMatrixWorld();
+    camera.updateProjectionMatrix();
+    both(t);
+    expect(p.models.skipped.has('c0')).toBe(false);
+    expect(apart(p, twin, camera, ['c0'])).toBeLessThan(0.01);
+    camera.zoom = 1;
+    camera.position.set(-300, 1.6, -990);
+    camera.lookAt(-300, 1.6, -1000);
+    camera.updateMatrixWorld();
+    camera.updateProjectionMatrix();
+    both(t + DT);
+    expect(p.models.skipped.has('c0')).toBe(false);
+    expect(apart(p, twin, camera, ['c0'])).toBeLessThan(0.01);
+    // Near ones are posed in every frame.
+    for (let f = 2; f < 6; f += 1) {
+      both(t + f * DT);
+      expect(p.models.skipped.has('c0')).toBe(false);
+    }
+  });
+
+  it("past its model's cull size it is not, and is again in the frame that draws it", async () => {
+    const [p, twin] = [await page(true, 1, { rig: ENDS }), await page(false, 1, { rig: ENDS })];
+    const camera = lookingFar();
+    const drawn = (q: Page): number => skinnedOf(q, 'c0').filter((m) => q.graph.draws(m)).length;
+    const both = (t: number): void => {
+      for (const q of [p, twin]) {
+        frame(q, t, noShadow(camera));
+        q.graph.updateLods(camera);
+      }
+    };
+    /** It comes and goes along the view. */
+    const stand = (z: number): void => {
+      for (const q of [p, twin]) q.places.set('c0', [0, 0, -z]);
+    };
+    let t = 0;
+    stand(2000);
+    both(t);
+    expect(drawn(twin)).toBe(0);
+    let [kept, shown] = [0, 0];
+    // From 2 km to where a hundredth of the height begins and on, by 7 m a frame, and out again.
+    const way = [...Array.from({ length: 280 }, (_, f) => 2000 - f * 7), ...Array.from({ length: 280 }, (_, f) => 47 + f * 7)];
+    for (const z of way) {
+      t += DT;
+      stand(z);
+      both(t);
+      expect(drawn(p), `${z} m`).toBe(drawn(twin));
+      if (drawn(twin) === 0) {
+        if (p.models.poseCounts()!.kept === 1) kept += 1;
+        continue;
+      }
+      shown += 1;
+      expect(apart(p, twin, camera), `${z} m`).toBeLessThan(0.5);
+    }
+    expect(shown).toBeGreaterThan(30);
+    // (It is posed now and then as it goes, to know how far away its levels of detail are.)
+    expect(kept).toBeGreaterThan(0.95 * (way.length - shown));
+    expect(kept).toBeGreaterThan(200);
+  });
+
+  it('have a part that is put on them in its place, in the frame that draws it first', async () => {
+    const [p, twin] = [await page(true, 1, { worn: false }), await page(false, 1, { worn: false })];
+    const camera = lookingFar();
+    const both = (t: number): void => {
+      for (const q of [p, twin]) {
+        q.places.set('c0', [40, 0, -3000]);
+        frame(q, t, noShadow(camera));
+      }
+    };
+    let t = 0;
+    const until = (what: () => boolean): void => {
+      for (let i = 0; i < 60 && !what(); i += 1) both((t += DT));
+      expect(what()).toBe(true);
+    };
+    until(() => p.models.poseCounts()!.kept === 1);
+    for (const q of [p, twin]) {
+      const models = q.models.realization!;
+      models.setParts('c0', { chest: { asset: CHEST } });
+      for (let i = 0; i < 100 && models.partsCounters().worn === 0; i += 1) await new Promise((res) => setTimeout(res, 20));
+      expect(models.partsCounters().worn).toBe(1);
+    }
+    both((t += DT));
+    const parts = (q: Page): THREE.SkinnedMesh[] => skinnedOf(q, 'c0');
+    expect(parts(p).length).toBe(2);
+    expect(worst(worldsOf(parts(p)), worldsOf(parts(twin)))).toBeLessThan(TOLERANCE);
+    // And they are left alone again afterwards.
+    until(() => p.models.poseCounts()!.kept === 1);
+  });
+
+  it('go on between what the simulation says of them, by the clock of what is drawn', async () => {
+    const [p, twin] = [await page(true, 1), await page(false, 1)];
+    const camera = viewCamera();
+    const since = 0.4;
+    const { clips } = poseAt(since, RIG);
+    const told: AnimatorPose = { state: 'idle', clips: clips.map((c) => ({ ...c, rate: c.clip === 'walk' ? 1.3 : 1, length: 2, loops: true })), since };
+    let most = 0;
+    // (The last two frames draw the same moment: the game stands.)
+    for (const t of [...Array.from({ length: 200 }, (_, f) => since + f * DT), 3.75, 3.75]) {
+      frame(p, t, viewsOf(camera), told);
+      frame(twin, t, viewsOf(camera));
+      most = Math.max(most, worst(worldsOf(bonesOf(p, 'c0')), worldsOf(bonesOf(twin, 'c0'))));
+    }
+    expect(p.models.poseCounts()).toMatchObject({ posed: 1 });
+    expect(most).toBeLessThan(TOLERANCE);
   });
 });

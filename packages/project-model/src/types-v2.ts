@@ -189,6 +189,8 @@ export type ColliderShape = ColliderPrimitiveShape | ColliderCompoundShape | Col
 
 /** What a follow camera does at a collider between it and its target: it stops in front of it, or looks past it. */
 export type ColliderCameraMode = 'stop' | 'pass';
+/** What eyes do at a collider: they see what is in front of it, or through it. */
+export type ColliderSightMode = 'stop' | 'pass';
 
 export interface ColliderComponent {
   shape: ColliderShape;
@@ -202,6 +204,8 @@ export interface ColliderComponent {
   depth?: number;
   /** What a follow camera does at it (absent: it looks past people, animals and loose objects and stops at everything else). */
   camera?: ColliderCameraMode;
+  /** Whether those who notice others (`senses`) see through it (absent: they do not). */
+  sight?: ColliderSightMode;
 }
 
 /**
@@ -612,6 +616,7 @@ export interface PrefabComponentsV4Extra {
   physicsBody?: EntityComponentsV3['physicsBody'];
   characterBody?: EntityComponentsV3['characterBody'];
   walker?: EntityComponentsV3['walker'];
+  senses?: EntityComponentsV3['senses'];
   socketAttach?: EntityComponentsV3['socketAttach'];
   viewAttach?: EntityComponentsV3['viewAttach'];
   parts?: EntityComponentsV3['parts'];
@@ -740,6 +745,8 @@ export interface GameplaySettings {
   audio_voices?: number;
   music_fade_s?: number;
   animation_crossfade_s?: number;
+  /** m along the ground: how far from a player or a camera animators run in every step, not a few times a second (absent: `ANIMATION_RANGE_DEFAULT`). */
+  animation_range_m?: number;
   /** The renderer backend (0 WebGL legacy, 1 auto, 2 WebGPU, 3 WebGL 2; absent: 0). */
   render_backend?: number;
   /** Where the simulation runs in Play and the export (1 a worker, 2 the page's main thread; absent: 1). */

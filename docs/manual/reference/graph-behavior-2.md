@@ -1,8 +1,100 @@
-# Graph: Visual script (part 2, from Get item (`list.get`))
+# Graph: Visual script (part 2, from Cross product (`vec.cross`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--vec-cross"></a>
+### Cross product (`vec.cross`)
+
+a × b
+
+Inputs:
+
+- `a` (vector)
+- `b` (vector)
+
+Outputs:
+
+- `result` (vector)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `a` | a | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+| `b` | b | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+
+<a id="node-behavior--vec-lerp"></a>
+### Lerp vectors (`vec.lerp`)
+
+a + (b − a) × t
+
+Inputs:
+
+- `a` (vector)
+- `b` (vector)
+- `t` (number)
+
+Outputs:
+
+- `result` (vector)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `a` | a | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+| `b` | b | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+| `t` | t | number | `0` | -1000000000 – 1000000000 |
+
+<a id="graph-behavior--lists"></a>
+## Lists
+
+- Make list (`list.make`): A list of the first "count" items (unwired items are their type's zero). Lists keep at most 1024 items. List nodes never change a list: they give a new one (store it with Set variable).
+- List length (`list.length`): The number of items.
+- Get item (`list.get`): The item at an index (0 is the first; found is false outside the list).
+- Set item (`list.set`): The list with the item at an index replaced (unchanged outside the list).
+- Add item (`list.add`): The list with an item added at the end (at most 1024 items: more is a script error).
+- Remove item (`list.remove`): The list without the item at an index.
+- List contains (`list.contains`): true when an item equals the value.
+- Index of (`list.indexOf`): The index of the first item equal to the value (−1 when none).
+
+<a id="node-behavior--list-make"></a>
+### Make list (`list.make`)
+
+A list of the first "count" items (unwired items are their type's zero). Lists keep at most 1024 items. List nodes never change a list: they give a new one (store it with Set variable).
+
+Inputs:
+
+- `item1` "item 1" (number): type from field `of`
+- `item2` "item 2" (number): type from field `of`
+- `item3` "item 3" (number): type from field `of`
+- `item4` "item 4" (number): type from field `of`
+
+Outputs:
+
+- `list` (list)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `of` | Items | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
+| `count` | Count | number | `0` | 0 – 4 |
+
+<a id="node-behavior--list-length"></a>
+### List length (`list.length`)
+
+The number of items.
+
+Inputs:
+
+- `list` (list)
+
+Outputs:
+
+- `result` (number)
 
 <a id="node-behavior--list-get"></a>
 ### Get item (`list.get`)
@@ -1055,6 +1147,7 @@ Fields:
 - Settings audio voices (`api.settings.audio_voices`): 
 - Settings music fade s (`api.settings.music_fade_s`): 
 - Settings animation crossfade s (`api.settings.animation_crossfade_s`): 
+- Settings animation range m (`api.settings.animation_range_m`): m along the ground: how far from a player or a camera animators run in every step, not a few times a second (absent: `ANIMATION_RANGE_DEFAULT`).
 - Settings render backend (`api.settings.render_backend`): The renderer backend (0 WebGL legacy, 1 auto, 2 WebGPU, 3 WebGL 2; absent: 0).
 - Settings sim thread (`api.settings.sim_thread`): Where the simulation runs in Play and the export (1 a worker, 2 the page's main thread; absent: 1).
 - Settings texture budget mb (`api.settings.texture_budget_mb`): An upper bound on the texture budget of Play and the export in MiB (absent: the machine's budget, at least `TEXTURE_BUDGET_DEFAULT_MB`).
@@ -1175,6 +1268,16 @@ Outputs:
 ### Settings animation crossfade s (`api.settings.animation_crossfade_s`)
 
 
+
+Outputs:
+
+- `value` (number)
+- `found` (boolean)
+
+<a id="node-behavior--api-settings-animation-range-m"></a>
+### Settings animation range m (`api.settings.animation_range_m`)
+
+m along the ground: how far from a player or a camera animators run in every step, not a few times a second (absent: `ANIMATION_RANGE_DEFAULT`).
 
 Outputs:
 
@@ -1390,60 +1493,3 @@ Outputs:
 
 - `value` (number)
 - `found` (boolean)
-
-<a id="graph-behavior--physics"></a>
-## Physics
-
-- Character result (`api.physics.characterResult`): A player controller's result of the last completed step (`entityId`, absent: this script's own character, else the first player's), or `undefined` before the first step. An empty entity means this object.
-- Set plane (`api.physics.setPlane`): Lock an object's body (its collider, or its player controller's character) to an axis-aligned plane — `{ axis: 'x' | 'z', origin }`, the plane's normal and where it lies along it (m) — or free it again (null), at the next step boundary. A locked body does not move along the normal and only turns about it: locking snaps it onto the plane and drops its speed along the normal; freeing leaves it where An empty entity means this object.
-- Plane of (`api.physics.planeOf`): The plane an object's body or player character is locked to now (`{ axis, origin }`), or null when it is free (or has no body). An empty entity means this object.
-- Is suspended (`api.physics.isSuspended`): Whether an object's body is suspended this step. Streaming loads collision only round the camera, its target and the players: a player character, patrol or gravity body over streamed ground whose collision is not loaded stands still (no gravity, no movement, no contacts) with its state kept, and resumes in the step that ground's collision arrives. False for anything else. An empty entity means this object.
-- Raycast (`api.physics.raycast`): A ray on the caller's plane: `origin` and `direction` are 2D ({x, y}: x along the plane's right, y up), the ray runs in the plane the calling object is locked to (else z = 0) and hits the colliders that cross it — the nearest one's object, its distance and the surface normal in the plane, or null. `[x, y, z]` arrays make it a 3D ray (the next form). Counted with the other queries (at most 1,024 a
-- Overlap box (`api.physics.overlapBox`): The objects whose colliders overlap a box on the caller's plane — 2D centre and half extents ({x, y}), the plane the calling object is locked to (else z = 0); sorted ids, at most 64. `[x, y, z]` arrays make it a 3D box (the next form). Counted with the rays.
-- Overlap circle (`api.physics.overlapCircle`): The objects whose colliders overlap a circle on the caller's plane (2D centre {x, y}; the plane the calling object is locked to, else z = 0) — counted with the rays. A sphere is `overlapSphere`.
-- Character state (`api.physics.characterState`): A player character's state after the last completed step (`entityId`, absent: this script's own character, else the first player's) — position, velocity, grounding, contacts, whether its controller is on and whether it is climbing a ledge — or undefined (before the first step, or not a player controller). An empty entity means this object.
-- Raycast 3D (`api.physics.raycast3d`): The 3D `raycast` under its former name (`raycast` takes [x, y, z] the same way).
-- Overlap sphere (`api.physics.overlapSphere`): The objects whose colliders overlap a sphere (sorted ids, at most 64).
-- Overlap box 3D (`api.physics.overlapBox3d`): The 3D `overlapBox` under its former name (`overlapBox` takes [x, y, z] the same way).
-- Overlap capsule (`api.physics.overlapCapsule`): The objects whose colliders overlap an upright capsule (total height, end caps included), optionally turned by a quaternion [x, y, z, w].
-- Pick at screen point (`api.physics.pickAt`): What is under a screen point (x, y 0–1 from the top left): the ray from the active camera (`ctx.camera.screenToRay`) cast into the colliders, within `maxDistance` (default 1000 m).
-- Pick at pointer (`api.physics.pickAtPointer`): What is under the pointer this step (null while the pointer is outside the view or never moved); with a locked cursor, what is at the view's centre.
-
-<a id="node-behavior--api-physics-character-result"></a>
-### Character result (`api.physics.characterResult`)
-
-A player controller's result of the last completed step (`entityId`, absent: this script's own character, else the first player's), or `undefined` before the first step. An empty entity means this object.
-
-Inputs:
-
-- `entityId` "player" (string)
-
-Outputs:
-
-- `requested_x` "requested x" (number)
-- `requested_y` "requested y" (number)
-- `requested_z` "requested z" (number)
-- `applied_x` "applied x" (number)
-- `applied_y` "applied y" (number)
-- `applied_z` "applied z" (number)
-- `position_x` "position x" (number)
-- `position_y` "position y" (number)
-- `position_z` "position z" (number)
-- `grounded` (boolean)
-- `supportNormal_x` "support normal x" (number)
-- `supportNormal_y` "support normal y" (number)
-- `supportNormal_z` "support normal z" (number)
-- `contacts_ground` "contacts ground" (boolean)
-- `contacts_wall` "contacts wall" (boolean)
-- `contacts_head` "contacts head" (boolean)
-- `contacts_steepSlope` "contacts steep slope" (boolean)
-- `snapped` (boolean)
-- `groundEntityId` "ground entity" (string)
-- `kinematicSlack` "kinematic slack" (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | player | string | `""` | ≤ 256 chars |

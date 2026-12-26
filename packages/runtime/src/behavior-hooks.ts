@@ -30,6 +30,21 @@ import { CTX_LATER_FIX, hookEnded, hookStarted } from './ctx-guard';
 import type { BehaviorCallbackName, BehaviorContext, BehaviorProperties, LoadedBehaviorSpec } from './behavior';
 import type { AnimatorEventRecord, BehaviorMessages, ModuleConfig, PrimitiveEventRecord, SimulationPhase, StepContext, TriggerEventRecord } from './types';
 
+/** The callback each event of the objects a script owns goes to. */
+const CALLBACK_OF: Readonly<Partial<Record<PrimitiveEventRecord['type'], BehaviorCallbackName>>> = {
+  contact: 'onContact',
+  separate: 'onContact',
+  impact: 'onImpact',
+  arrived: 'onWalk',
+  blocked: 'onWalk',
+  noticed: 'onNotice',
+  lost: 'onNotice',
+  forgotten: 'onNotice',
+  heard: 'onHear',
+};
+/** ... in the order they run in. */
+export const OWNED_CALLBACKS: readonly BehaviorCallbackName[] = [...new Set(Object.values(CALLBACK_OF))];
+
 /** One behavior instance (one entity carrying `components.behavior`). */
 export interface BehaviorInstance {
   entityId: string;
@@ -121,6 +136,7 @@ function quietly(thenable: unknown): void {
 export function createHookRunner(input: HookRunnerInput): HookRunner {
   const { behaviorId, spec, prepared, triggerCallbacks, beginInstanceStep, contextFor, ownsTrigger, cfg } = input;
   const hasStep = typeof spec.step === 'function';
+  const owned = OWNED_CALLBACKS.filter((name) => spec[name] !== undefined);
 
   /** A script error thrown by `step` or a callback (`what`), as the host's failure. */
   const scriptFailure = (e: unknown, what: string): Error => {
@@ -271,18 +287,11 @@ export function createHookRunner(input: HookRunnerInput): HookRunner {
         if (ownsTrigger(instance, t.trigger)) callback(instance, t.type === 'enter' ? 'onTriggerEnter' : 'onTriggerExit', src, t);
       }
     }
-    if (spec.onContact !== undefined) {
+    for (const name of owned) {
       const list = src.primitiveEvents;
       if (list !== undefined) for (let i = 0; i < list.length; i += 1) {
         const e = list[i]!;
-        if ((e.type === 'contact' || e.type === 'separate') && ownsTrigger(instance, e.entity)) callback(instance, 'onContact', src, e);
-      }
-    }
-    if (spec.onImpact !== undefined) {
-      const list = src.primitiveEvents;
-      if (list !== undefined) for (let i = 0; i < list.length; i += 1) {
-        const e = list[i]!;
-        if (e.type === 'impact' && ownsTrigger(instance, e.entity)) callback(instance, 'onImpact', src, e);
+        if (CALLBACK_OF[e.type] === name && ownsTrigger(instance, e.entity)) callback(instance, name, src, e);
       }
     }
     if (spec.onMessage !== undefined) {

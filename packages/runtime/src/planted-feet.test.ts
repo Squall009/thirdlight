@@ -23,6 +23,20 @@ const planted = (): PlantedFeet => PlantedFeet.of(POSER, ['foot_L', 'foot_R'])!;
 const bones = (pose: AnimatorPose, placed: AnimatorPose['placed']): AnimatorPose => ({ ...pose, placed });
 /** The body slides on by a centimetre a step. */
 const slid = (i: number, scale = 1): Stand => ({ x: 3 + 0.01 * i, z: -2, yaw: FACING, scale });
+/** A step on: how far each ball is drawn beside and over where the clip has it. */
+const off = (feet: PlantedFeet, at: Stand, down: readonly [boolean, boolean], rests = false): { beside: number; over: number }[] => {
+  const pose = bones(STANDING, feet.step(STANDING, at, down, DT, rests));
+  return ['toe_L', 'toe_R'].map((toe) => {
+    const [a, b] = [place(toe, pose, at), place(toe, STANDING, at)];
+    return { beside: Math.hypot(a[0] - b[0], a[2] - b[2]), over: a[1] - b[1] };
+  });
+};
+/** Feet that stand while the body goes on by so many centimetres, and then stops. */
+const behind = (centimetres: number): PlantedFeet => {
+  const feet = planted();
+  for (let i = 0; i <= centimetres + 10; i += 1) feet.step(STANDING, slid(Math.min(i, centimetres)), [true, true], DT);
+  return feet;
+};
 
 describe('feet that stand', () => {
   it('stay on their spot while the body goes on, at their height and turned as animated', () => {
@@ -71,6 +85,34 @@ describe('feet that stand', () => {
     for (let i = 1; i < off.length; i += 1) expect(off[i]).toBeLessThanOrEqual(off[i - 1]!);
     expect(off[15]).toBeLessThan(0.01);
     expect(feet.step(STANDING, at, [false, false], DT)).toEqual([]);
+  });
+
+  it('set off from rest when they are let go: the leg does not jump after the body', () => {
+    const feet = behind(10);
+    let [last, went] = [0.1, 0];
+    for (let i = 0; i < 30; i += 1) {
+      const { beside } = off(feet, slid(10), [false, false])[0]!;
+      // No faster in one step than two thirds of a metre a second more.
+      expect(Math.abs(last - beside - went), `after ${i} steps`).toBeLessThan(0.011);
+      [last, went] = [beside, last - beside];
+    }
+    expect(last).toBeLessThan(1e-4);
+  });
+
+  it('are put in their places one after the other when the character has come to rest', () => {
+    const feet = behind(12);
+    expect(off(feet, slid(12), [true, true]).map((f) => f.beside > 0.11)).toEqual([true, true]);
+    const highest = [0, 0];
+    for (let i = 0; i < 60; i += 1) {
+      const now = off(feet, slid(12), [true, true], true);
+      expect(now.filter((f) => f.over > 1e-6).length, `after ${i} steps`).toBeLessThanOrEqual(1);
+      now.forEach((f, side) => (highest[side] = Math.max(highest[side]!, f.over)));
+    }
+    for (const h of highest) expect(h).toBeGreaterThan(0.03);
+    for (const f of off(feet, slid(12), [true, true], true)) expect(f.beside).toBeLessThan(1e-6);
+    // One that stands a little off stays where it is.
+    const near = behind(5);
+    for (let i = 0; i < 60; i += 1) for (const f of off(near, slid(5), [true, true], true)) expect(f).toMatchObject({ beside: expect.closeTo(0.05, 6), over: expect.closeTo(0, 6) });
   });
 
   it('let go of a spot no leg could hold, go along with the ground, and forget it when put elsewhere', () => {

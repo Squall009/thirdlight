@@ -1,8 +1,18 @@
-# Types (PathPaintGrid to StructureStair)
+# Types (PATH_PAINT_SIDES to StructureStair)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-path-paint-sides"></a>
+### PATH_PAINT_SIDES
+
+Declared in `packages/project-model/src/vertex-paint.ts`.
+
+```ts
+/** The sides of a path its paint is kept for: the faces to the left and right of travel, and the faces looking up or down. */
+const PATH_PAINT_SIDES: readonly ["left", "right", "top"];
+```
 
 <a id="type-path-paint-grid"></a>
 ### PathPaintGrid

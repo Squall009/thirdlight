@@ -70,7 +70,7 @@ function game(objects: Record<string, Some>, solids: readonly StaticColliderSpec
     planeOf: () => null, followsServer: () => false, players: () => [], player: () => null, throwPlayer: () => undefined, impacts: () => undefined,
   });
   const world = { ids: () => level.keys(), of: (id: string) => level.get(id) ?? null, at: (id: string) => level.get(id) ?? null, watch: (f: ((id: string) => void) | null) => void (changed = f) };
-  const nav = new NavSystem({ solids: () => (solids === null ? undefined : world), hz: HZ, slopeDeg: 45 });
+  const nav = new NavSystem({ solids: () => (solids === null ? undefined : world), hz: HZ, slopeDeg: 45, sight: { clear: () => true } });
   const walkers = new WalkerSystem({
     ...live, hz: HZ, nav, people, solid: () => solids !== null,
     facers: () => ({ facingOf: (id: string) => models.get(id) ?? null, lead: (id: string, yaw: number) => models.has(id) && models.set(id, yaw) !== undefined }) as never,
@@ -699,7 +699,7 @@ describe.each([{ where: 'near a player', near: Infinity }, { where: 'far from ev
       expect(g.walkers.steering('p1')).toBeNull();
       g.api.go('p1', [20, 0, 0]);
       g.go(30);
-      expect(g.walkers.steering('p1')).toMatchObject({ vx: expect.any(Number), toX: expect.any(Number), acceleration: 5, turnSpeed: 2 * Math.PI });
+      expect(g.walkers.steering('p1')).toMatchObject({ vx: expect.any(Number), toX: expect.any(Number), acceleration: 5, turnSpeed: 2 * Math.PI, stopsIn: expect.any(Number) });
       expect(g.walkers.steering('p2')).toBeNull();
     });
   });

@@ -25,7 +25,7 @@
  */
 import { CONTROLLER_ACTION_DEFAULTS, MODULE_IDS, character3DSettingsOf, controllerActionsOf, controllerCapsuleOf, controllerCapsuleOffsetZ, controllerMovementOf, controllerSwimOf } from '@thirdlight/project-model';
 import { actionPhase } from './actions';
-import { angleDelta, approach2, besideWall, CLIMB_GRAB_INPUT, climbInputOf, facingWanted, letsGo, moveOf, originOf, speedsUp, turnToward, writeFacing, yawOf, type Character3DStatus, type ControllerOne, type Steering } from './character-moves';
+import { angleDelta, approach2, besideWall, CLIMB_GRAB_INPUT, climbInputOf, facingWanted, letsGo, moveOf, originOf, speedsUp, turnToward, wallOf, writeFacing, yawOf, type Character3DStatus, type ControllerOne, type Steering } from './character-moves';
 import { createArcadeOne } from './character-arcade';
 import { LedgeClimb } from './character-ledge';
 import { parkourOf } from './character-parkour';
@@ -486,8 +486,9 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
 
   const steering = (): Steering | null => {
     if (steer === null || ledge.climbing) return null;
-    const [toX, toZ] = besideWall(steer.x, steer.z, prev);
-    return { vx, vz, toX, toZ, acceleration: S.acceleration * steer.share, deceleration: S.deceleration * steer.share, turn: steer.yaw === null ? (S.faceMovement || S.faceView ? 0 : null) : angleDelta(yaw, steer.yaw), turnSpeed: turnStep * hz };
+    const against = wallOf(prev);
+    const [toX, toZ] = besideWall(steer.x, steer.z, against);
+    return { vx, vz, toX, toZ, against, acceleration: S.acceleration * steer.share, deceleration: S.deceleration * steer.share, turn: steer.yaw === null ? (S.faceMovement || S.faceView ? 0 : null) : angleDelta(yaw, steer.yaw), turnSpeed: turnStep * hz };
   };
 
   return {
@@ -495,7 +496,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     controllerStep,
     transformStep,
     restart,
-    status: (): Character3DStatus => ({ enabled, climbing: ledge.climbing || parkour.active, climbVolume: climbing, swimming: swim.swimming, yaw, stance: stance.current, height: stance.height, parkour: parkour.state(), steering: steering() }),
+    status: (): Character3DStatus => ({ enabled, climbing: ledge.climbing || parkour.active, climbVolume: climbing, swimming: swim.swimming, yaw, stance: stance.current, height: stance.height, parkour: parkour.state(), parkourWay: parkour.way(), steering: steering() }),
   };
 }
 

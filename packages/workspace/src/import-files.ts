@@ -32,6 +32,7 @@ export { graphInstanceId, graphMaterialOf, readGlbImportSettings } from './glb-i
 export { propStampBlob, type StampImageDecode } from './prop-stamps';
 export { modelBricksBlob, modelBricksKey, propStampKey } from '@thirdlight/project-model';
 export { modelNamesOf, type ModelNames } from './model-names';
+export { joinShapes, shapeFloors, type RoughShape } from './model-shapes';
 export type { PlacedFile } from './placed-files';
 export type { FoundReceipt } from './studio-receipts';
 

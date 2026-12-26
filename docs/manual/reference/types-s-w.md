@@ -1006,7 +1006,9 @@ type V3OwnedComponent =
   /** v4 scenes only: a person or an animal that is pushed aside. */
   | 'characterBody'
   /** v4 scenes only: it walks to places by itself. */
-  | 'walker';
+  | 'walker'
+  /** v4 scenes only: it sees and hears others. */
+  | 'senses';
 ```
 
 <a id="type-vec3"></a>

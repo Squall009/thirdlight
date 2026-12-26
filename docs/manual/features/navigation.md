@@ -75,6 +75,69 @@ still taken when there is no other way. This is how somebody comes up from
 the side or from behind: ask for a way that avoids the ground the other one
 looks at.
 
+## Places to go to
+
+```ts
+import type { BehaviorContext } from '@thirdlight/runtime';
+
+interface State {
+  asked: number;
+}
+
+export default {
+  instantiate: (): State => ({ asked: 0 }),
+  step(s: State, ctx: BehaviorContext): void {
+    if (ctx.phase !== 'intent' || ctx.nav === undefined) return;
+    const me = ctx.entityId;
+    const who = ctx.senses?.best(me) ?? null;
+    if (s.asked === 0 && who !== null && who.seen) {
+      const [x, y, z] = who.at;
+      s.asked = ctx.nav.findPlaces(ctx.world.transform(me)!.position, {
+        hiddenFrom: [[x, y + 0.93 * who.height, z]],
+        low: 1.1,
+        sees: [[x, y + 0.7 * who.height, z]],
+        apart: [{ at: who.at, radius: 6 }],
+      });
+    }
+    for (const found of ctx.nav.places) {
+      if (found.search === s.asked && found.places.length > 0) ctx.walker?.go(me, found.places[0]!.at, 4);
+    }
+  },
+};
+```
+
+`findPlaces(from, options)` looks for somewhere to go: here for cover, out of
+sight of somebody's eyes for one who crouches there (1.1 m tall), from where
+one sees them on getting up or after a step aside, and no nearer to them than
+six metres. As with `findPath` the answer comes some steps later, once, in
+`ctx.nav.places`: `places`, the nearest first, each with
+
+- `at`, where one stands;
+- `way`, about how many metres the way there is;
+- `look`, where one stands to see what `sees` names: at the place, upright, or
+  a step beside it (null when nothing was to be seen).
+
+With nothing found the list is empty, and `reason` says so when nobody even
+looked: `from` (no floor where one is), `invalid`, `busy`, `no_physics`.
+
+| Option | What it asks for |
+| --- | --- |
+| `within` | No way there is longer (15 m; at most 50) |
+| `count`, `gap` | So many places (1; at most 16), so far from each other (1.5 m) |
+| `hiddenFrom` | Out of sight of all of these points, eight at most: the eyes one hides from |
+| `low` | How tall one is while one hides: crouched, so that a low wall is enough (absent: standing) |
+| `sees`, `eyes` | All of these points are seen from there, upright or after a step aside, by eyes this high (0.93 of the height) |
+| `apart` | Not in one of these rounds, sixteen at most: where others stand or go, too near to somebody |
+| `side` | Only on one side of a point: `{ of: them, toward: [their left], degrees: 90 }` is a place on their flank, behind them with a point behind them |
+| `avoid` | Ground the ways there rather go round, as for `findPath` |
+| `order` | `near`: the nearest first. `any`: by chance, for somebody who strolls about; each question gives others, and the same ones in every run |
+| `radius`, `height` | Who goes there, as for `findPath` |
+
+What one sees and what hides one is what [Senses](senses.md) go by: glass and
+people hide nobody. Whoever hides has their head, shoulders and knees out of
+sight. The rest is a wish, not a promise: by the time they are there the other
+one may have walked round the corner, so ask again now and then.
+
 ## What is in the way, and what is not
 
 What counts is what characters collide with, so an object is in the way
@@ -114,7 +177,8 @@ stand or was taken away. All of it is done in counted pieces, about a fifth of
 a millisecond a step while there is something to do and nothing when there is
 not; with many questions waiting up to three times that. The first question in
 a level is answered within about half a second, in a very crowded one within
-two or three; later ones mostly within a few steps. The Profiler shows it as
+two or three; later ones mostly within a few steps, and those for places
+within some 15 to 30. The Profiler shows it as
 **finding ways** under Scripts.
 
 The work is counted, not timed. The same game gives the same answers in the

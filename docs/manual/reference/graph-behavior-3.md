@@ -1,8 +1,65 @@
-# Graph: Visual script (part 3, from Set plane (`api.physics.setPlane`))
+# Graph: Visual script (part 3, from Physics)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="graph-behavior--physics"></a>
+## Physics
+
+- Character result (`api.physics.characterResult`): A player controller's result of the last completed step (`entityId`, absent: this script's own character, else the first player's), or `undefined` before the first step. An empty entity means this object.
+- Set plane (`api.physics.setPlane`): Lock an object's body (its collider, or its player controller's character) to an axis-aligned plane — `{ axis: 'x' | 'z', origin }`, the plane's normal and where it lies along it (m) — or free it again (null), at the next step boundary. A locked body does not move along the normal and only turns about it: locking snaps it onto the plane and drops its speed along the normal; freeing leaves it where An empty entity means this object.
+- Plane of (`api.physics.planeOf`): The plane an object's body or player character is locked to now (`{ axis, origin }`), or null when it is free (or has no body). An empty entity means this object.
+- Is suspended (`api.physics.isSuspended`): Whether an object's body is suspended this step. Streaming loads collision only round the camera, its target and the players: a player character, patrol or gravity body over streamed ground whose collision is not loaded stands still (no gravity, no movement, no contacts) with its state kept, and resumes in the step that ground's collision arrives. False for anything else. An empty entity means this object.
+- Raycast (`api.physics.raycast`): A ray on the caller's plane: `origin` and `direction` are 2D ({x, y}: x along the plane's right, y up), the ray runs in the plane the calling object is locked to (else z = 0) and hits the colliders that cross it — the nearest one's object, its distance and the surface normal in the plane, or null. `[x, y, z]` arrays make it a 3D ray (the next form). Counted with the other queries (at most 1,024 a
+- Overlap box (`api.physics.overlapBox`): The objects whose colliders overlap a box on the caller's plane — 2D centre and half extents ({x, y}), the plane the calling object is locked to (else z = 0); sorted ids, at most 64. `[x, y, z]` arrays make it a 3D box (the next form). Counted with the rays.
+- Overlap circle (`api.physics.overlapCircle`): The objects whose colliders overlap a circle on the caller's plane (2D centre {x, y}; the plane the calling object is locked to, else z = 0) — counted with the rays. A sphere is `overlapSphere`.
+- Character state (`api.physics.characterState`): A player character's state after the last completed step (`entityId`, absent: this script's own character, else the first player's) — position, velocity, grounding, contacts, whether its controller is on and whether it is climbing a ledge — or undefined (before the first step, or not a player controller). An empty entity means this object.
+- Raycast 3D (`api.physics.raycast3d`): The 3D `raycast` under its former name (`raycast` takes [x, y, z] the same way).
+- Overlap sphere (`api.physics.overlapSphere`): The objects whose colliders overlap a sphere (sorted ids, at most 64).
+- Overlap box 3D (`api.physics.overlapBox3d`): The 3D `overlapBox` under its former name (`overlapBox` takes [x, y, z] the same way).
+- Overlap capsule (`api.physics.overlapCapsule`): The objects whose colliders overlap an upright capsule (total height, end caps included), optionally turned by a quaternion [x, y, z, w].
+- Pick at screen point (`api.physics.pickAt`): What is under a screen point (x, y 0–1 from the top left): the ray from the active camera (`ctx.camera.screenToRay`) cast into the colliders, within `maxDistance` (default 1000 m).
+- Pick at pointer (`api.physics.pickAtPointer`): What is under the pointer this step (null while the pointer is outside the view or never moved); with a locked cursor, what is at the view's centre.
+
+<a id="node-behavior--api-physics-character-result"></a>
+### Character result (`api.physics.characterResult`)
+
+A player controller's result of the last completed step (`entityId`, absent: this script's own character, else the first player's), or `undefined` before the first step. An empty entity means this object.
+
+Inputs:
+
+- `entityId` "player" (string)
+
+Outputs:
+
+- `requested_x` "requested x" (number)
+- `requested_y` "requested y" (number)
+- `requested_z` "requested z" (number)
+- `applied_x` "applied x" (number)
+- `applied_y` "applied y" (number)
+- `applied_z` "applied z" (number)
+- `position_x` "position x" (number)
+- `position_y` "position y" (number)
+- `position_z` "position z" (number)
+- `grounded` (boolean)
+- `supportNormal_x` "support normal x" (number)
+- `supportNormal_y` "support normal y" (number)
+- `supportNormal_z` "support normal z" (number)
+- `contacts_ground` "contacts ground" (boolean)
+- `contacts_wall` "contacts wall" (boolean)
+- `contacts_head` "contacts head" (boolean)
+- `contacts_steepSlope` "contacts steep slope" (boolean)
+- `snapped` (boolean)
+- `groundEntityId` "ground entity" (string)
+- `kinematicSlack` "kinematic slack" (number)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | player | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-physics-set-plane"></a>
 ### Set plane (`api.physics.setPlane`)
@@ -1321,111 +1378,3 @@ Fields:
 |---|---|---|---|---|
 | `entityId` | entity | string | `""` | ≤ 256 chars |
 | `speed` | speed | number | `1` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-animator-speed"></a>
-### Animation speed (`api.animator.speed`)
-
-This animator's playback speed. An empty entity means this object.
-
-Inputs:
-
-- `entityId` "entity" (string)
-
-Outputs:
-
-- `value` (number)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-animator-set-morph"></a>
-### Set morph weight (`api.animator.setMorph`)
-
-Set a morph target's weight (0–1) by its name in the model (over the controller's parameter binding of that target, if any). An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `name` "morph target" (string)
-- `weight` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `name` | morph target | string | `""` | ≤ 256 chars |
-| `weight` | weight | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-animator-morph"></a>
-### Morph weight (`api.animator.morph`)
-
-A morph target's weight now (0 when nothing sets it). An empty entity means this object.
-
-Inputs:
-
-- `entityId` "entity" (string)
-- `name` "morph target" (string)
-
-Outputs:
-
-- `value` (number)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `name` | morph target | string | `""` | ≤ 256 chars |
-
-<a id="graph-behavior--sprite"></a>
-## Sprite
-
-- Play sprite animation (`api.sprite.play`): Play an animation of its sheet from the start. The one that plays already goes on, unless `restart` starts it again. Without a name it goes on where it was held, or starts again when it had ended. What waited in the queue goes. False when the sheet has no such animation: the picture stays. An empty entity means this object.
-- Queue sprite animation (`api.sprite.queue`): Play an animation when the one that plays now reaches its end (a looping one: the end of this round), after those that wait already; at once while nothing plays. False when the sheet has no such animation. An empty entity means this object.
-- Hold sprite picture (`api.sprite.stop`): Hold the picture it shows. `play()` goes on from there. An empty entity means this object.
-- Show sprite frame (`api.sprite.show`): Show one frame of its sheet instead of an animation, until one is played (an item's picture, a lever's other side). An empty entity means this object.
-- Set sprite speed (`api.sprite.setSpeed`): Set the playback speed: 1 as the sheet has it, 0 holds the picture. False for a value outside 0–10. An empty entity means this object.
-- Sprite speed (`api.sprite.speed`): The playback speed. An empty entity means this object.
-- Set sprite direction (`api.sprite.setDirection`): Where the figure faces: `object` (as its object is turned), `movement` (the way it last moved), or one side every view sees: `front`, `front-right`, `right`, `back-right`, `back`, `back-left`, `left`, `front-left`. False for another word. An empty entity means this object.
-- Turn sprite to (`api.sprite.face`): Turn the figure to a direction on the ground (world x and z, any length), until `setDirection` says otherwise. Every view shows the side it then sees. False for 0, 0. An empty entity means this object.
-- Set sprite sheet (`api.sprite.setSheet`): Show another sprite sheet (another costume): it goes on in the animation of the same name, else at the start of that sheet's first. False when the game has no such sheet. An empty entity means this object.
-- Sprite sheet (`api.sprite.sheet`): The id of the sprite sheet it shows. An empty entity means this object.
-- Sprite animation (`api.sprite.animation`): The name of its animation ("" while it shows one frame). An empty entity means this object.
-- Sprite step (`api.sprite.step`): Which step of its animation shows, from 0. An empty entity means this object.
-- Sprite time (`api.sprite.time`): Seconds into its animation, as at speed 1. An empty entity means this object.
-- Sprite playing (`api.sprite.playing`): Whether its animation plays: false once one that does not loop has reached its end, while it is held, and while one frame shows. An empty entity means this object.
-
-<a id="node-behavior--api-sprite-play"></a>
-### Play sprite animation (`api.sprite.play`)
-
-Play an animation of its sheet from the start. The one that plays already goes on, unless `restart` starts it again. Without a name it goes on where it was held, or starts again when it had ended. What waited in the queue goes. False when the sheet has no such animation: the picture stays. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `name` "animation" (string)
-- `restart` (boolean)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `name` | animation | string | `""` | ≤ 256 chars |
-| `restart` | restart | boolean | `false` |  |

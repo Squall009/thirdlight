@@ -240,6 +240,6 @@ export { bakeFarBricks, farBrickContentKey, farBricksFolder, FAR_REBUILT_FOLDER,
 export { DRESSING_MODEL_MISSING, DRESSING_MODEL_ONE_LEVEL, DRESSING_MODEL_TRIANGLES, dressingModelRows, type DressingModelLevels, type DressingModelRow } from './dressing-models';
 export { missingPieceLines, MODEL_PIECE_MISSING, type ModelPieceNames } from './missing-pieces';
 export { kitSteps, SETUP_SUFFIX, type KitContext, type KitSteps } from './kit-setup';
-export { lostNameLine, lostNames, type LostName, type ModelNames } from './model-names';
+export { lostNameLine, lostNames, piecesInUse, type LostName, type ModelNames } from './model-names';
 export { takenBack, type PlacedFile } from './placed-files';
 export { isReceiptFileName, receiptFilePath, RECEIPT_FORMAT, RECEIPT_SUFFIX, writeReceipt, type FoundReceipt, type StudioReceipt } from './studio-receipts';

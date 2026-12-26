@@ -1,8 +1,116 @@
-# Graph: Visual script (part 4, from Queue sprite animation (`api.sprite.queue`))
+# Graph: Visual script (part 4, from Animation speed (`api.animator.speed`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-animator-speed"></a>
+### Animation speed (`api.animator.speed`)
+
+This animator's playback speed. An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+
+Outputs:
+
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-animator-set-morph"></a>
+### Set morph weight (`api.animator.setMorph`)
+
+Set a morph target's weight (0–1) by its name in the model (over the controller's parameter binding of that target, if any). An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `name` "morph target" (string)
+- `weight` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `name` | morph target | string | `""` | ≤ 256 chars |
+| `weight` | weight | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-animator-morph"></a>
+### Morph weight (`api.animator.morph`)
+
+A morph target's weight now (0 when nothing sets it). An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+- `name` "morph target" (string)
+
+Outputs:
+
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `name` | morph target | string | `""` | ≤ 256 chars |
+
+<a id="graph-behavior--sprite"></a>
+## Sprite
+
+- Play sprite animation (`api.sprite.play`): Play an animation of its sheet from the start. The one that plays already goes on, unless `restart` starts it again. Without a name it goes on where it was held, or starts again when it had ended. What waited in the queue goes. False when the sheet has no such animation: the picture stays. An empty entity means this object.
+- Queue sprite animation (`api.sprite.queue`): Play an animation when the one that plays now reaches its end (a looping one: the end of this round), after those that wait already; at once while nothing plays. False when the sheet has no such animation. An empty entity means this object.
+- Hold sprite picture (`api.sprite.stop`): Hold the picture it shows. `play()` goes on from there. An empty entity means this object.
+- Show sprite frame (`api.sprite.show`): Show one frame of its sheet instead of an animation, until one is played (an item's picture, a lever's other side). An empty entity means this object.
+- Set sprite speed (`api.sprite.setSpeed`): Set the playback speed: 1 as the sheet has it, 0 holds the picture. False for a value outside 0–10. An empty entity means this object.
+- Sprite speed (`api.sprite.speed`): The playback speed. An empty entity means this object.
+- Set sprite direction (`api.sprite.setDirection`): Where the figure faces: `object` (as its object is turned), `movement` (the way it last moved), or one side every view sees: `front`, `front-right`, `right`, `back-right`, `back`, `back-left`, `left`, `front-left`. False for another word. An empty entity means this object.
+- Turn sprite to (`api.sprite.face`): Turn the figure to a direction on the ground (world x and z, any length), until `setDirection` says otherwise. Every view shows the side it then sees. False for 0, 0. An empty entity means this object.
+- Set sprite sheet (`api.sprite.setSheet`): Show another sprite sheet (another costume): it goes on in the animation of the same name, else at the start of that sheet's first. False when the game has no such sheet. An empty entity means this object.
+- Sprite sheet (`api.sprite.sheet`): The id of the sprite sheet it shows. An empty entity means this object.
+- Sprite animation (`api.sprite.animation`): The name of its animation ("" while it shows one frame). An empty entity means this object.
+- Sprite step (`api.sprite.step`): Which step of its animation shows, from 0. An empty entity means this object.
+- Sprite time (`api.sprite.time`): Seconds into its animation, as at speed 1. An empty entity means this object.
+- Sprite playing (`api.sprite.playing`): Whether its animation plays: false once one that does not loop has reached its end, while it is held, and while one frame shows. An empty entity means this object.
+
+<a id="node-behavior--api-sprite-play"></a>
+### Play sprite animation (`api.sprite.play`)
+
+Play an animation of its sheet from the start. The one that plays already goes on, unless `restart` starts it again. Without a name it goes on where it was held, or starts again when it had ended. What waited in the queue goes. False when the sheet has no such animation: the picture stays. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `name` "animation" (string)
+- `restart` (boolean)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `name` | animation | string | `""` | ≤ 256 chars |
+| `restart` | restart | boolean | `false` |  |
 
 <a id="node-behavior--api-sprite-queue"></a>
 ### Queue sprite animation (`api.sprite.queue`)
@@ -1215,94 +1323,3 @@ Fields:
 - Set look (`api.look.set`): Give an object (and every mesh under it) a look override — a glow (emissive colour and intensity) and/or a tint — replacing any it had, until cleared or a new run. False for an object not loaded or a bad value. An empty entity means this object.
 - Clear look (`api.look.clear`): Give an object its own look back. False when it had no override. An empty entity means this object.
 - Look of (`api.look.get`): The object's look override now, or null when it has none. An empty entity means this object.
-
-<a id="node-behavior--api-look-set"></a>
-### Set look (`api.look.set`)
-
-Give an object (and every mesh under it) a look override — a glow (emissive colour and intensity) and/or a tint — replacing any it had, until cleared or a new run. False for an object not loaded or a bad value. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "object" (string)
-- `emissive` (string)
-- `emissiveIntensity` "emissive intensity" (number)
-- `tint` (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | object | string | `""` | ≤ 256 chars |
-| `emissive` | emissive | string | `""` | ≤ 256 chars |
-| `tint` | tint | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-look-clear"></a>
-### Clear look (`api.look.clear`)
-
-Give an object its own look back. False when it had no override. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "object" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | object | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-look-get"></a>
-### Look of (`api.look.get`)
-
-The object's look override now, or null when it has none. An empty entity means this object.
-
-Inputs:
-
-- `entityId` "object" (string)
-
-Outputs:
-
-- `emissive` (string)
-- `emissiveIntensity` "emissive intensity" (number)
-- `tint` (string)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | object | string | `""` | ≤ 256 chars |
-
-<a id="graph-behavior--audio"></a>
-## Audio
-
-- Play sound (`api.audio.play`): Play an audio asset of any length (volume 0–1). Returns its handle (0 when refused: a bad id, more than 32 plays in one step or 64 sounds alive). The sound belongs to the script's object: it stops (fading out over `fadeOut` seconds, 0) when the object leaves the game — its scene unloads or reloads; `owner: 'scene'` ties it to the object's scene instead, `owner: 'none'` to nothing. Options: `loop`, An empty entity means this object.
-- Stop sound (`api.audio.stop`): Stop a sound, fading out over `fadeSeconds` (0: now). Its finished event (reason "stopped") arrives in the step after the fade ends.
-- Fade sound (`api.audio.fade`): Fade a sound's volume to `to` (0–1) over `seconds` (linear, whole steps).
-- Set sound volume (`api.audio.setVolume`): Set a sound's volume (0–1) now.
-- Set sound pitch (`api.audio.setPitch`): Set a sound's pitch — its playback rate, 0.25–4 (1: as recorded; it plays faster or slower too).
-- Set sound loop (`api.audio.setLoop`): Loop a sound or let it end at the end of its clip.
-- Sound playing (`api.audio.playing`): Whether a sound is still playing (its finished event has not happened).
-- Sound volume (`api.audio.volumeOf`): A sound's volume now (its fade included; 0 when it is not playing).
-- Sound finished (`api.audio.finished`): True in the step after a sound finished (it ended or was stopped).
-- Set music (`api.audio.music`): Play an audio asset as the music track (looped), crossfading over `fadeSeconds` (1); null fades to silence. The scripts then own the music until `releaseMusic`. The track belongs to the script's object (`options.owner`: `scene`, `none`): when that goes, the music is released over the same fade.
-- Release music (`api.audio.releaseMusic`): Give the music back to the host (silence: the engine has no level-flow music), crossfading over `fadeSeconds` (1).
-- Play stinger (`api.audio.stinger`): Play a stinger (a short musical phrase) once over the music: the track ducks to `duck` (0.3) while it plays and comes back after it, both over `fade` seconds (0.25). Returns its handle.
-- Duck music (`api.audio.duck`): Duck the music to `level` (0–1; 0.3) over `seconds` (0.25) until `unduck`. The deepest duck alive wins (a stinger's, dialogue voice's).
-- Unduck music (`api.audio.unduck`): End the script's music duck over `seconds` (0.25).
-- Music state (`api.audio.musicState`): Who picks the music (the scripts or the host), the scripts' track and the duck now.
-- Set bus volume (`api.audio.setBusVolume`): Mix a bus (sfx, music, voice, ui) or the master over them all to `volume` (0–1) over `seconds` (0), on top of the player's volume setting.
-- Bus volume (`api.audio.busVolume`): The scripts' mix of a bus now (1 unless set).
-- Stop all sounds (`api.audio.stopAll`): Stop every sound on `bus` (sfx, music, voice, ui; every bus when absent) over `fadeSeconds` (0), whoever started it; on the music bus (or every bus) the scripts' music track is released too. Returns how many sounds it stopped.

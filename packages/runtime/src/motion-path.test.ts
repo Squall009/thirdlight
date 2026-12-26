@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { angleDelta, approach2, speedsUp, turnToward, type Steering } from './character-moves';
-import type { PathPoint } from './motion-frames';
 import { MotionPath } from './motion-path';
+import type { PathPoint } from './path-point';
 
 const DT = 1 / 60;
 const AHEAD = [1 / 3, 2 / 3, 1];

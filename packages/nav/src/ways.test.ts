@@ -133,7 +133,7 @@ describe('a way', () => {
     level.way(at(-38, -38), at(38, 38));
     let [work, metres] = [0, 0];
     for (let n = 0; n < 12; n += 1) {
-      const id = level.map.ask(level.map.floors(level.gait), { from: at(r() * 76 - 38, r() * 76 - 38), to: at(r() * 76 - 38, r() * 76 - 38), radius: 0.3 });
+      const id = level.ask({ from: at(r() * 76 - 38, r() * 76 - 38), to: at(r() * 76 - 38, r() * 76 - 38), radius: 0.3 });
       while (!level.ways.has(id)) work += level.map.update(5_000).find;
       metres += level.ways.get(id)!.length;
     }

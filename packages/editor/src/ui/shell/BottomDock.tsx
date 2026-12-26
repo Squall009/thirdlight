@@ -95,7 +95,7 @@ export function BottomDock(props: BottomDockProps): JSX.Element {
       />
     )}
     {bottomTab === 'assets' && <AssetsTab {...props.assetsTab} />}
-    {bottomTab === 'studio' && studio !== null && <StudioPanel studio={studio} thumbnails={props.assetsTab.tileThumbnails} onShow={(id) => (props.assetsTab.assets.setSelectedAssetId(id), props.assetsTab.inspect({ kind: 'asset', id }))} />}
+    {bottomTab === 'studio' && studio !== null && <StudioPanel studio={studio} thumbnails={props.assetsTab.tileThumbnails} onShow={props.assetsTab.assets.showAsset} />}
     {bottomTab === 'profiler' && <ProfilerPanel playSessionId={playing && playInfo !== null ? playInfo.playSessionId : null} readProfile={props.play.profilePlay} />}
     </div>
   );

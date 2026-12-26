@@ -271,6 +271,7 @@ export { audioDurationsFromAssetRows, capsuleHalfTotal, colliderSpecs3D, modelBo
 export type { ModelBounds } from './types';
 // Animators and ctx.input.
 export { AnimatorMachine, ANIMATOR_SPEED_LIMITS, MAX_SCRIPT_MORPHS, type AnimatorControllerLike, type AnimatorLayerLike, type AnimatorPose, type AnimatorPoseLayer } from './animator';
+export { poseAhead } from './pose-ahead';
 // The animators and sprites of a game's objects, and one sprite's playback: the editor's previews and its Scene view play them as the game does.
 export { AnimatorSystem, type AnimatorSystemHost } from './animator-system';
 export { AnimatorOnTheSpot } from './animator-on-the-spot';
@@ -313,8 +314,9 @@ export { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS } from '@thirdlight/project-mode
 export { FOLIAGE_NEAR_METRES, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, SCATTER_COVER_DISTANCE_DEFAULT, SCATTER_LIMITS, storedScatterRules, type ScatterCell, type ScatterRule } from '@thirdlight/project-model';
 export type { BehaviorVoxels, BehaviorVoxelWorld, VoxelBox, VoxelChange, VoxelChangeKind, VoxelEditResult, VoxelField, VoxelMaterialInfo, VoxelMismatch, VoxelMismatchChoice, VoxelPaint, VoxelRayHit, VoxelRayOptions, VoxelRefusal, VoxelRefused, VoxelRegion, VoxelPortalInfo, VoxelRegionInfo, VoxelRegionKind, VoxelRestoreResult, VoxelRingChange, VoxelRings, VoxelRingsResult, VoxelSaveAnswer, VoxelValue, VoxelSurface, VoxelSurfaceGas, VoxelSurfaceOptions, VoxelSurfaceWater, VoxelWaitAnswer, VoxelWrite } from './voxel-api';
 export { OBSERVE_PATH_POINTS_MAX, OBSERVE_PATHS_MAX, OBSERVE_ROOMS_MAX, type ObservedPath, type VoxelWorldObservation } from './voxel-observe';
-export type { BehaviorNav, NavAvoid, NavPathAnswer, NavPathOptions, NavPathStatus } from './nav-api';
+export type { BehaviorNav, NavAvoid, NavPathAnswer, NavPathOptions, NavPathStatus, NavPlace, NavPlacesAnswer, NavPlacesOptions } from './nav-api';
 export type { BehaviorWalker, WalkerState, WalkEventRecord, WalkStatus } from './walker-api';
+export type { BehaviorSenses, HeardEventRecord, NoticeEventRecord, SensedOther } from './sense-api';
 export type { BehaviorWater, FluidEventRecord, WaterAt, WaterHit } from './water-api';
 export { FLUID_EVENT_BAND_M, RuntimeWater, WATER_FOOT_LIFT_M, WATER_RAY_MAX_M } from './runtime-water';
 export { FluidEffects, MIST_HEIGHT_M, MIST_MAX_PLAYS, MIST_MIN_DROP_M, MIST_RADIUS_M, SPLASH_FULL_SPEED_MS, SPLASH_MIN_SPEED_MS, WAKE_INTERVAL_S, WAKE_MIN_SPEED_MS, type FluidEffectRequest, type FluidEffectsSource } from './fluid-effects';
@@ -471,7 +473,7 @@ export { LIGHTING_TIER_SETTINGS, levelLighting } from '@thirdlight/project-model
 export { DEFAULT_QUALITY_LEVELS, qualityLevelOf, qualityLevelsOf, type QualityLevelConfig } from '@thirdlight/project-model';
 // The simulation's step rate when a project sets none (project-model's).
 export { DEFAULT_FIXED_STEP_HZ, fixedStepHzOf, hiddenStepHzOf, NET_LINK_DEFAULT_SEED, netLinkConditionsOf, type NetLinkConditions } from '@thirdlight/project-model';
-export { clampAlpha, previewFrameSeconds } from './frame-clock';
+export { clampAlpha, drawnSecondsAt, previewFrameSeconds } from './frame-clock';
 export { BEHAVIOR_STATS_AUDIO, ENGINE_STATS_NONE, PROGRAMS_STATES, STATS_WINDOW_MS, engineStatsOf, engineStatsReportOf, farGpuBytesOfReport, programsStateOfReport, type EngineStatsReport, type ProgramsState } from './engine-stats';
 export {
   MAX_FRAME_UI_EVENTS,

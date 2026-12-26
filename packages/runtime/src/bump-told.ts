@@ -18,6 +18,8 @@ export class BumpTold implements BodyAnimatorFeed {
   bumped = false;
   bumpX = 0;
   bumpZ = 0;
+  /** m: how much room they still have to make for somebody. */
+  room = 0;
   /** m/s: how fast they went over the ground in this step. */
   private speed = 0;
   /** The way this step's bumps send them (world, any length). */
@@ -28,7 +30,7 @@ export class BumpTold implements BodyAnimatorFeed {
 
   /** They stand on the ground, at rest. */
   reset(): void {
-    this.pace = this.speed = this.velocityY = this.feltX = this.feltZ = 0;
+    this.pace = this.speed = this.velocityY = this.feltX = this.feltZ = this.room = 0;
     this.landed = this.bumped = false;
     this.grounded = true;
     this.aloneAt = -1;
@@ -47,11 +49,12 @@ export class BumpTold implements BodyAnimatorFeed {
     this.speed = speed;
   }
 
-  /** Nothing happens to them, and nobody follows how they move: by step `step` (of `dt` s) their object went from `from` to `to`, falling at `falling` m/s. */
+  /** Nothing happens to them, and nobody follows how they move: by step `step` (of `dt` s) their object went from `from` to `to`, falling at `falling` m/s. Who asks now and then hears what came of all the steps since. */
   alone(step: number, dt: number, from: readonly number[], to: readonly number[], falling: number): void {
     if (this.aloneAt === step) return;
+    const since = this.aloneAt < 0 ? 1 : step - this.aloneAt;
     this.aloneAt = step;
-    this.next(dt);
+    this.next(dt * since);
     this.goes(Math.hypot(to[0]! - from[0]!, to[2]! - from[2]!) / dt);
     this.height(0, 0, falling);
   }

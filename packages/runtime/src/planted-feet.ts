@@ -11,12 +11,16 @@
  *   (two bones: the knee stays in the plane it bends in). The foot keeps its
  *   own rotation.
  * - A spot further away than a leg could hold is let go. What is left of a
- *   difference fades out while the foot is in the air.
+ *   difference goes while the foot is in the air: it sets off from rest and
+ *   catches up, as a foot does.
+ * - Nobody rests in half a stride: once the character has come to rest, a foot
+ *   that stands far from where the animation has it is lifted a little and put
+ *   there, one after the other.
  *
- * Only over the ground (x and z): heights stay the animation's. Stepped with
- * the simulation, from the pose it is given. Pure and deterministic.
+ * Otherwise heights stay the animation's. Stepped with the simulation, from
+ * the pose it is given. Pure and deterministic.
  */
-import { composeMat4, decomposeMat4, mat4, mulMat4, quatMultiply, type Mat4, type Quat } from '@thirdlight/shared';
+import { composeMat4, decomposeMat4, mat4, mulMat4, quatMultiply, smoothstep, type Mat4, type Quat } from '@thirdlight/shared';
 
 import type { AnimatorPlacedBone, AnimatorPose } from './animator';
 import { quatConj } from './look-at';
@@ -24,10 +28,14 @@ import type { RigPoser } from './rig-pose';
 
 type Vec3 = [number, number, number];
 
-/** Seconds in which half of a let-go foot's difference goes. */
-const FADES = 0.05;
+/** How soon a let-go foot is where the animation has it: its difference goes as a damped spring's, this many radians a second. From rest half of it is gone in 0.07 s. */
+const COMES_BACK = 25;
 /** A foot is let go when the spot is this much of the leg's length from where the animation has it. */
 const LETS_GO = 0.35;
+/** At rest a foot is put in its place when it is this far from it (of the leg's length): in so many seconds, lifted so high in between. */
+const MISPLACED = 0.09;
+const PUT_IN = 0.32;
+const LIFTED = 0.05;
 /** A leg never straightens more than this much of its length (a locked knee snaps). */
 const REACH = 0.998;
 /** Differences below this much of a leg's length are none. */
@@ -43,8 +51,11 @@ interface Leg {
 interface Standing {
   /** The spot on the ground (world x, z), or null in the air. */
   spot: [number, number] | null;
-  /** What the ball is moved by now (world x, z). */
-  by: [number, number];
+  /** What the ball is moved by now (world), and how fast that changes (a second). */
+  by: Vec3;
+  going: Vec3;
+  /** It is being put in its place: since when (seconds), and what it was moved by then (null: it is not). */
+  put: { time: number; readonly from: Vec3 } | null;
 }
 
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -71,6 +82,15 @@ export interface Stand {
   readonly scale: number;
 }
 
+/** A foot in the air: what it was moved by goes, until less than `none` of it is left. */
+function comeBack(s: Standing, none: number, dt: number): void {
+  const left = Math.exp(-COMES_BACK * dt);
+  const pull = along(s.by, COMES_BACK, s.going);
+  s.by = along(along(pull, dt, s.by), left);
+  s.going = along(along(pull, -COMES_BACK * dt, s.going), left);
+  if (size(s.by) < none && size(s.going) * dt < none) [s.by, s.going] = [[0, 0, 0], [0, 0, 0]];
+}
+
 export class PlantedFeet {
   /** The feet's nodes, the left one first. */
   readonly nodes: readonly [number, number];
@@ -85,7 +105,7 @@ export class PlantedFeet {
   private constructor(private readonly poser: RigPoser, legs: readonly [Leg, Leg]) {
     this.legs = legs;
     this.nodes = [legs[0].nodes[2], legs[1].nodes[2]];
-    this.standing = legs.map(() => ({ spot: null, by: [0, 0] }));
+    this.standing = legs.map(() => ({ spot: null, by: [0, 0, 0], going: [0, 0, 0], put: null }));
     const all = new Set<number>();
     for (const leg of legs) for (let i: number = leg.nodes[3]; i >= 0; i = poser.rig.nodes[i]!.parent) all.add(i);
     this.chain = [...all].sort((a, b) => a - b);
@@ -113,7 +133,9 @@ export class PlantedFeet {
   reset(): void {
     for (const s of this.standing) {
       s.spot = null;
-      s.by = [0, 0];
+      s.by = [0, 0, 0];
+      s.going = [0, 0, 0];
+      s.put = null;
     }
   }
 
@@ -124,36 +146,53 @@ export class PlantedFeet {
 
   /**
    * One step on: the legs' bones for the pose the clips gave, with the feet
-   * the animation has standing (`down`) on their spots.
+   * the animation has standing (`down`) on their spots. `rests`: the character
+   * has come to rest.
    */
-  step(pose: AnimatorPose, stand: Stand, down: readonly [boolean, boolean], dt: number): AnimatorPlacedBone[] {
-    const holds = this.standing.some((s, i) => down[i] || s.spot !== null || s.by[0] !== 0 || s.by[1] !== 0);
+  step(pose: AnimatorPose, stand: Stand, down: readonly [boolean, boolean], dt: number, rests = false): AnimatorPlacedBone[] {
+    const holds = this.standing.some((s, i) => down[i] || s.spot !== null || size(s.by) > 0);
     if (!holds) return [];
     this.readChain(pose);
     const [c, k] = [Math.cos(stand.yaw), Math.sin(stand.yaw)];
     const out: AnimatorPlacedBone[] = [];
+    if (rests) this.putOne(stand.scale);
     this.legs.forEach((leg, i) => {
       const s = this.standing[i]!;
       const ball = placeOf(this.at.get(leg.nodes[3])!);
       const x = stand.x + (ball[0] * c + ball[2] * k) * stand.scale;
       const z = stand.z + (ball[2] * c - ball[0] * k) * stand.scale;
       const length = leg.length * stand.scale;
-      if (!down[i]) s.spot = null;
-      else if (s.spot === null) s.spot = [x + s.by[0], z + s.by[1]];
-      if (s.spot !== null) {
-        s.by = [s.spot[0] - x, s.spot[1] - z];
-        if (Math.hypot(s.by[0], s.by[1]) > LETS_GO * length) s.spot = null;
-      }
-      if (s.spot === null) {
-        const left = Math.pow(0.5, dt / FADES);
-        s.by = [s.by[0] * left, s.by[1] * left];
-        if (Math.hypot(s.by[0], s.by[1]) < NONE * length) s.by = [0, 0];
-      }
-      if (s.by[0] === 0 && s.by[1] === 0) return;
-      const by: Vec3 = [(s.by[0] * c - s.by[1] * k) / stand.scale, 0, (s.by[0] * k + s.by[1] * c) / stand.scale];
+      const was = s.by;
+      if (!down[i]) [s.spot, s.put] = [null, null];
+      else if (s.spot === null && s.put === null) s.spot = [x + s.by[0], z + s.by[2]];
+      if (s.spot !== null && Math.hypot(s.spot[0] - x, s.spot[1] - z) > LETS_GO * length) s.spot = null;
+      if (s.put !== null) this.goOnPutting(s, s.put, length, dt);
+      else if (s.spot === null) comeBack(s, NONE * length, dt);
+      else s.by = [s.spot[0] - x, 0, s.spot[1] - z];
+      if (s.put !== null || s.spot !== null) s.going = along(sub(s.by, was), 1 / dt);
+      if (size(s.by) === 0) return;
+      const by: Vec3 = [(s.by[0] * c - s.by[2] * k) / stand.scale, s.by[1] / stand.scale, (s.by[0] * k + s.by[2] * c) / stand.scale];
       out.push(...this.reach(leg, by));
     });
     return out;
+  }
+
+  /** The foot furthest from its place is lifted, unless one is on its way or both stand well. */
+  private putOne(scale: number): void {
+    if (this.standing.some((s) => s.spot === null)) return;
+    const off = this.standing.map((s, i) => size(s.by) / (this.legs[i]!.length * scale));
+    const s = this.standing[off[1]! > off[0]! ? 1 : 0]!;
+    if (Math.max(...off) < MISPLACED) return;
+    s.spot = null;
+    s.put = { time: 0, from: s.by };
+  }
+
+  /** A foot on its way to its place. */
+  private goOnPutting(s: Standing, put: { time: number; readonly from: Vec3 }, length: number, dt: number): void {
+    put.time += dt;
+    const k = smoothstep(0, PUT_IN, put.time);
+    s.by = along(put.from, 1 - k, [0, LIFTED * length * Math.sin(Math.PI * k), 0]);
+    if (put.time >= PUT_IN) [s.by, s.put] = [[0, 0, 0], null];
   }
 
   private readChain(pose: AnimatorPose): void {

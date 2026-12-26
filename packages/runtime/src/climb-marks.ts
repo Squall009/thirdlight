@@ -7,7 +7,7 @@
  */
 import { CLIMB_EDGE_MAX_Y, climbMarkOf, type ClimbMark, type EntityV3, type VoxelMaterialInfo } from '@thirdlight/project-model';
 import { rotate3 } from './geometry3';
-import { gridBodyId } from './voxel-bodies';
+import { gridBodyId, voxelWorldOf } from './voxel-bodies';
 import { worldTransformOf } from './world-transform';
 
 import type { PhysicsVec3 } from './ports';
@@ -76,8 +76,6 @@ const MAX_DEPTH = 64;
  * material, so the nearest solid cell behind it answers.
  */
 const INSIDE_M = [0.05, 0.25, 0.5, 0.75] as const;
-/** What the ids of a voxel world's bodies start with, before the world's name and a colon (voxel-world-host.ts). */
-const VOXEL_BODY = 'voxel:';
 
 export class ClimbMarks {
   private readonly marks = new Map<string, ClimbSaid>();
@@ -127,8 +125,8 @@ export class ClimbMarks {
       at = this.host.parentOf(at);
     }
     const voxels = this.host.voxels;
-    if (voxels === undefined || !id.startsWith(VOXEL_BODY)) return null;
-    const world = id.slice(VOXEL_BODY.length, id.indexOf(':', VOXEL_BODY.length));
+    const world = voxelWorldOf(id);
+    if (voxels === undefined || world === null) return null;
     for (const d of INSIDE_M) {
       const m = voxels.materialAt(world, p.x - n.x * d, p.y - n.y * d, p.z - n.z * d);
       if (m !== null) return m.climb;

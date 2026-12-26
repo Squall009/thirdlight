@@ -65,7 +65,7 @@ deletes a file and its sidecar, and is refused while anything uses it;
 [`deleteResources`](../reference/ops-detail-a-r.md#op-deleteResources) deletes
 any number of items and folders, and leaves what is still used.
 Uploads go through MCP's `tl_content_upload`. The asset fields are in
-[assets in the reference](../reference/content-blocks-shell.md#content-assets).
+[assets in the reference](../reference/content-blocks-behavior-groups.md#content-assets).
 
 There is no limit on how many assets or resources a project holds. Limits
 apply to the size of one file and to the game's memory; see

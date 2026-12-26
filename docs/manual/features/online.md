@@ -6,8 +6,8 @@ engine moves from what the server says, and tools to test all of it without
 the server. The server, its protocol, its login and what every message means
 are the game's: the engine carries bytes and keeps time. The script calls:
 [`ctx.net`](../reference/script-types-behavior-nav.md#script-type-behavior-net),
-[`ctx.net.time`](../reference/script-types-spline-pose.md#script-type-behavior-net-time) and
-[`ctx.net.objects`](../reference/script-types-spline-pose.md#script-type-behavior-net-objects)
+[`ctx.net.time`](../reference/script-types-behavior-random-stream.md#script-type-behavior-net-time) and
+[`ctx.net.objects`](../reference/script-types-behavior-net-objects.md#script-type-behavior-net-objects)
 (generated from the build).
 
 The engine does not host games: there is no engine server, no replication of
@@ -20,7 +20,7 @@ server through its script.
 servers scripts may open, each with an id, the `wss://` address an export
 connects to and an optional Play address (a server on your own machine:
 `ws://` is allowed there for localhost and private addresses only). Fields:
-[Network endpoints](../reference/content-blocks-shell.md#content-netEndpoints);
+[Network endpoints](../reference/content-blocks-behavior-groups.md#content-netEndpoints);
 MCP: `setNetEndpoints`. An address carries no credentials, query or fragment: a token goes in the game's own
 messages.
 

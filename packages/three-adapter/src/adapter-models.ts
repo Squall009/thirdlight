@@ -6,7 +6,7 @@
  *
  * Kept apart from the adapter so the model path is wired in one place.
  */
-import type { ResourceManager } from '@thirdlight/runtime';
+import { poseAhead, type AnimatorPose, type ResourceManager } from '@thirdlight/runtime';
 import { frameArbiter } from '@thirdlight/shared';
 import type * as THREE from 'three';
 
@@ -15,7 +15,7 @@ import type { SetImpostors } from './scatter-host';
 
 import type { SceneAdapterOptions } from './adapter-types';
 import { ANIMATION_MAX_DELTA_SECONDS, type AnimationRoleView } from './animation';
-import { createAnimatorPlayer, type AnimatorPlayer, type AnimatorPoseLike } from './animator-player';
+import { createAnimatorPlayer, type AnimatorPlayer } from './animator-player';
 import { modelRefsOf } from './entity-refs';
 import type { AdapterError } from './errors';
 import type { CopyBandEnd } from './copies-gpu';
@@ -245,13 +245,13 @@ export class AdapterModels {
     if (delta > ANIMATION_MAX_DELTA_SECONDS) delta = ANIMATION_MAX_DELTA_SECONDS;
     // The role controllers integrate time: they step every frame, seen or not.
     realization.update(delta);
-    this.seen?.begin(views, graph.revision);
+    this.seen?.begin(views, graph, this.opts.runtime.drawnSeconds ?? now / 1000);
     this.applyAnimatorPoses(realization, graph, views === null ? null : this.seen);
     this.seen?.end();
   }
 
-  private posesNow(): ReadonlyMap<string, AnimatorPoseLike> | undefined {
-    return (this.opts.runtime as { animatorPoses?: () => ReadonlyMap<string, AnimatorPoseLike> }).animatorPoses?.();
+  private posesNow(): ReadonlyMap<string, AnimatorPose> | undefined {
+    return (this.opts.runtime as { animatorPoses?: () => ReadonlyMap<string, AnimatorPose> }).animatorPoses?.();
   }
 
   private applyAnimatorPoses(realization: ModelsRealization, graph: RenderGraph, seen: PoseSeen | null): void {
@@ -281,7 +281,7 @@ export class AdapterModels {
       }
       this.pose(id, rec, pose, graph, node === undefined);
       this.stale.delete(id);
-      if (node !== undefined) this.seen?.posedNow(id, node, rec.root);
+      if (node !== undefined) this.seen?.posedNow(id, node, rec.root, rec.playing?.player.waits !== true);
     }
   }
 
@@ -308,14 +308,16 @@ export class AdapterModels {
   }
 
   /** The clips' pose, then what swings on it. */
-  private pose(id: string, rec: Player, pose: AnimatorPoseLike, graph: RenderGraph, compose: boolean): void {
+  private pose(id: string, rec: Player, pose: AnimatorPose, graph: RenderGraph, compose: boolean): void {
     // Poses for an object taken in as static (its animator came later): posed from now on, not baked. Its player binds
     // to the nodes as they hang then.
     graph.ensureAnimated(id);
     const { player, springs } = this.playingOn(id, rec);
     graph.setPoser(id, player);
     springs?.restore();
-    player.apply(pose, compose);
+    // Far from everybody who plays the runtime makes a pose now and then: it is played on to the moment this frame draws.
+    const now = this.opts.runtime.drawnSeconds;
+    player.apply(pose.since === undefined || now === undefined ? pose : poseAhead(pose, now - pose.since), compose);
     if (springs === null || this.springView === null) return;
     // They swing from where the clips put the bones.
     player.place();
@@ -357,7 +359,7 @@ export class AdapterModels {
     this.stale.delete(entityId);
     this.skipped.delete(entityId);
     const node = graph.node(entityId);
-    if (node !== undefined) this.seen?.posedNow(entityId, node, rec.root);
+    if (node !== undefined) this.seen?.posedNow(entityId, node, rec.root, rec.playing?.player.waits !== true);
   }
 
   /** The poses an animator gave a model's named nodes (null: it has no animator player); a skipped pose is set first. */

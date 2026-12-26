@@ -53,6 +53,9 @@ Implicit conversions:
 - On destroy (`event.destroy`): Runs when this object has left the game (destroyed, or its scene unloaded), after On disable. The object is already gone; a restart does not run it.
 - On contact (`event.contact`): Runs once per contact (or separation) of a hitbox this script owns — on its object, below it, or named by one of its entity variables — with another hitbox or the character, in the step after it happened.
 - On impact (`event.impact`): Runs once per hit of an object this script owns — its object, one below it, or named by one of its entity variables — in the step after it happened: a physics body that was knocked harder than its impact speed, or anything such a body ran into. Speed is how much the body was slowed or thrown (m/s).
+- On walk (`event.walk`): Runs when a walker this script owns — its object, one below it, or named by one of its entity variables — is where it was sent (arrived), or finds no way there (blocked), in the step after.
+- On notice (`event.notice`): Runs when somebody with senses this script owns — its object, one below it, or named by one of its entity variables — notices somebody (noticed), has them out of sight (lost) or has not seen or heard them for as long as they remember (forgotten), in the step after. Other is whom, at where their feet are as far as is known.
+- On hear (`event.hear`): Runs when somebody with senses this script owns — its object, one below it, or named by one of its entity variables — hears a noise (Make a noise), in the step after: what it was, who made it (empty: nobody) and where.
 - On UI event (`event.ui`): Runs once per UI event of this step (a button's event, a submitted input, a document shown or hidden), filtered by event name when set.
 
 <a id="node-behavior--event-start"></a>
@@ -319,6 +322,61 @@ Fields:
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
 | `entity` | Only object (empty: any) | string | `""` | ≤ 64 chars |
+
+<a id="node-behavior--event-walk"></a>
+### On walk (`event.walk`)
+
+Runs when a walker this script owns — its object, one below it, or named by one of its entity variables — is where it was sent (arrived), or finds no way there (blocked), in the step after.
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `entity` (string)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `when` | When | enum | `"arrived"` | `arrived`, `blocked` |
+| `entity` | Only walker (empty: any) | string | `""` | ≤ 64 chars |
+
+<a id="node-behavior--event-notice"></a>
+### On notice (`event.notice`)
+
+Runs when somebody with senses this script owns — its object, one below it, or named by one of its entity variables — notices somebody (noticed), has them out of sight (lost) or has not seen or heard them for as long as they remember (forgotten), in the step after. Other is whom, at where their feet are as far as is known.
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `entity` (string)
+- `other` (string)
+- `at` (vector)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `when` | When | enum | `"noticed"` | `noticed`, `lost`, `forgotten` |
+| `entity` | Only this one (empty: any) | string | `""` | ≤ 64 chars |
+
+<a id="node-behavior--event-hear"></a>
+### On hear (`event.hear`)
+
+Runs when somebody with senses this script owns — its object, one below it, or named by one of its entity variables — hears a noise (Make a noise), in the step after: what it was, who made it (empty: nobody) and where.
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `entity` (string)
+- `name` (string)
+- `other` (string)
+- `at` (vector)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | Only this noise (empty: any) | string | `""` | ≤ 64 chars |
 
 <a id="node-behavior--event-ui"></a>
 ### On UI event (`event.ui`)
@@ -1704,95 +1762,3 @@ Fields:
 |---|---|---|---|---|
 | `a` | a | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
 | `b` | b | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-
-<a id="node-behavior--vec-cross"></a>
-### Cross product (`vec.cross`)
-
-a × b
-
-Inputs:
-
-- `a` (vector)
-- `b` (vector)
-
-Outputs:
-
-- `result` (vector)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `a` | a | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-| `b` | b | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-
-<a id="node-behavior--vec-lerp"></a>
-### Lerp vectors (`vec.lerp`)
-
-a + (b − a) × t
-
-Inputs:
-
-- `a` (vector)
-- `b` (vector)
-- `t` (number)
-
-Outputs:
-
-- `result` (vector)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `a` | a | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-| `b` | b | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-| `t` | t | number | `0` | -1000000000 – 1000000000 |
-
-<a id="graph-behavior--lists"></a>
-## Lists
-
-- Make list (`list.make`): A list of the first "count" items (unwired items are their type's zero). Lists keep at most 1024 items. List nodes never change a list: they give a new one (store it with Set variable).
-- List length (`list.length`): The number of items.
-- Get item (`list.get`): The item at an index (0 is the first; found is false outside the list).
-- Set item (`list.set`): The list with the item at an index replaced (unchanged outside the list).
-- Add item (`list.add`): The list with an item added at the end (at most 1024 items: more is a script error).
-- Remove item (`list.remove`): The list without the item at an index.
-- List contains (`list.contains`): true when an item equals the value.
-- Index of (`list.indexOf`): The index of the first item equal to the value (−1 when none).
-
-<a id="node-behavior--list-make"></a>
-### Make list (`list.make`)
-
-A list of the first "count" items (unwired items are their type's zero). Lists keep at most 1024 items. List nodes never change a list: they give a new one (store it with Set variable).
-
-Inputs:
-
-- `item1` "item 1" (number): type from field `of`
-- `item2` "item 2" (number): type from field `of`
-- `item3` "item 3" (number): type from field `of`
-- `item4` "item 4" (number): type from field `of`
-
-Outputs:
-
-- `list` (list)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `of` | Items | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
-| `count` | Count | number | `0` | 0 – 4 |
-
-<a id="node-behavior--list-length"></a>
-### List length (`list.length`)
-
-The number of items.
-
-Inputs:
-
-- `list` (list)
-
-Outputs:
-
-- `result` (number)

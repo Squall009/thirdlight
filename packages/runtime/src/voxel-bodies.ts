@@ -29,19 +29,26 @@ const IDENTITY = Object.freeze({ x: 0, y: 0, z: 0, w: 1 });
 /** What the port takes of one mesh: ground past it is cut into several. */
 const MESH_LIMITS = Object.freeze({ maxVertices: COLLIDER_3D_LIMITS.meshVertices, maxTriangles: COLLIDER_3D_LIMITS.meshTriangles });
 
-/** Whose name a voxel world's body of cells drawn nowhere holds (`voxel:<world>:undrawn:cx,cy,cz`; a world's name holds no colon). */
+/** What the ids of a voxel world's bodies start with, before the world's name (which holds no colon) and a colon. */
+const VOXEL_BODY = 'voxel:';
+/** What the id of a body of cells drawn nowhere holds (`voxel:<world>:undrawn:cx,cy,cz`). */
 const UNDRAWN_BODY = ':undrawn:';
+
+/** The voxel world a physics collider belongs to (null: it is none of one). */
+export function voxelWorldOf(id: string): string | null {
+  return id.startsWith(VOXEL_BODY) ? id.slice(VOXEL_BODY.length, id.indexOf(':', VOXEL_BODY.length)) : null;
+}
 
 /**
  * Whether a physics collider id is a voxel world's body of cells drawn nowhere (a barrier): a camera looks through
  * it; characters, bodies and scripts' queries still meet it.
  */
 export function isUndrawnBody(id: string): boolean {
-  return id.startsWith('voxel:') && id.includes(UNDRAWN_BODY);
+  return id.startsWith(VOXEL_BODY) && id.includes(UNDRAWN_BODY);
 }
 
 /** The physics collider id of a structure's cells: its grid's one in a world. */
-export const gridBodyId = (world: string, gridId: number): string => `voxel:${world}:grid-${gridId}`;
+export const gridBodyId = (world: string, gridId: number): string => `${VOXEL_BODY}${world}:grid-${gridId}`;
 
 /**
  * Whether this event is the last of the chunks a streamer tells of together, so the bodies made of them go to the port
@@ -97,8 +104,8 @@ export class SectionBodies implements CollisionBodies<SectionCollision> {
   /** The world grid's: each chunk's ground is a thing of its own, its cells drawn nowhere another ({@link isUndrawnBody}). */
   static ofWorld(port: PhysicsPort3D, grid: ChunkGrid, world: string): SectionBodies {
     return new SectionBodies(port, grid, null, [
-      { cells: 'drawn', whole: (cx, cy, cz) => `voxel:${world}:${cx},${cy},${cz}` },
-      { cells: 'undrawn', whole: (cx, cy, cz) => `voxel:${world}${UNDRAWN_BODY}${cx},${cy},${cz}` },
+      { cells: 'drawn', whole: (cx, cy, cz) => `${VOXEL_BODY}${world}:${cx},${cy},${cz}` },
+      { cells: 'undrawn', whole: (cx, cy, cz) => `${VOXEL_BODY}${world}${UNDRAWN_BODY}${cx},${cy},${cz}` },
     ]);
   }
 

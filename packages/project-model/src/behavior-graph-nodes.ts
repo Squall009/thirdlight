@@ -241,6 +241,34 @@ const EVENT_NODES: readonly GraphNodeDef[] = [
     fields: [textField('entity', 'Only object (empty: any)')],
   },
   {
+    type: 'event.walk',
+    label: 'On walk',
+    category: 'Events',
+    description: 'Runs when a walker this script owns — its object, one below it, or named by one of its entity variables — is where it was sent (arrived), or finds no way there (blocked), in the step after.',
+    inputs: [],
+    outputs: [THEN, port('entity', 'entity', 'string')],
+    fields: [typeField('when', 'When', ['arrived', 'blocked'], 'arrived'), textField('entity', 'Only walker (empty: any)')],
+  },
+  {
+    type: 'event.notice',
+    label: 'On notice',
+    category: 'Events',
+    description: 'Runs when somebody with senses this script owns — its object, one below it, or named by one of its entity variables — notices somebody (noticed), has them out of sight (lost) or has not seen or heard them for as long as they remember (forgotten), in the step after. Other is whom, at where their feet are as far as is known.',
+    inputs: [],
+    outputs: [THEN, port('entity', 'entity', 'string'), port('other', 'other', 'string'), port('at', 'at', 'vector')],
+    fields: [typeField('when', 'When', ['noticed', 'lost', 'forgotten'], 'noticed'), textField('entity', 'Only this one (empty: any)')],
+  },
+  {
+    type: 'event.hear',
+    label: 'On hear',
+    category: 'Events',
+    description: 'Runs when somebody with senses this script owns — its object, one below it, or named by one of its entity variables — hears a noise (Make a noise), in the step after: what it was, who made it (empty: nobody) and where.',
+    inputs: [],
+    outputs: [THEN, port('entity', 'entity', 'string'), port('name', 'name', 'string'), port('other', 'other', 'string'), port('at', 'at', 'vector')],
+    titleField: 'name',
+    fields: [textField('name', 'Only this noise (empty: any)')],
+  },
+  {
     type: 'event.ui',
     label: 'On UI event',
     category: 'Events',
@@ -252,12 +280,15 @@ const EVENT_NODES: readonly GraphNodeDef[] = [
 ];
 
 /** Event nodes that are behavior callbacks (the compiler emits them as the spec's methods), by callback. */
-export const CALLBACK_EVENT_NODES: Readonly<Record<string, 'onEnable' | 'onDisable' | 'onDestroy' | 'onContact' | 'onImpact' | 'onUiEvent'>> = {
+export const CALLBACK_EVENT_NODES: Readonly<Record<string, 'onEnable' | 'onDisable' | 'onDestroy' | 'onContact' | 'onImpact' | 'onWalk' | 'onNotice' | 'onHear' | 'onUiEvent'>> = {
   'event.enable': 'onEnable',
   'event.disable': 'onDisable',
   'event.destroy': 'onDestroy',
   'event.contact': 'onContact',
   'event.impact': 'onImpact',
+  'event.walk': 'onWalk',
+  'event.notice': 'onNotice',
+  'event.hear': 'onHear',
   'event.ui': 'onUiEvent',
 };
 

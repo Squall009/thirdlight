@@ -36,10 +36,12 @@ import type { BodyFeeds } from './animator-system';
 import type { SuspensionCandidates } from './body-suspension';
 import { BumpBody, type BumpWorld } from './bump-body';
 import { BumpContacts, type Bumper } from './bump-contacts';
+import { goingOf } from './bump-going';
 import type { BumpTold } from './bump-told';
 import { Footing } from './footing';
 import { finiteVec } from './geometry3';
 import { LooseContacts, type LooseBodiesAsked } from './loose-contacts';
+import { ONLY_SEEN, type Going } from './motion-path';
 import { NearList, type NearPlayers } from './near-players';
 import { isUnder } from './parent-frame';
 import { planReach, planShape } from './plan-shapes';
@@ -134,7 +136,7 @@ export class CharacterBodySystem {
   private swaying = 0;
   private readonly met = { x: 0, z: 0 };
   private readonly leans: readonly [Leaning, Leaning] = [new Leaning(this.bodies, false), new Leaning(this.bodies, true)];
-  private readonly told: BodyFeeds;
+  private readonly told: Feeds;
 
   constructor(private readonly host: CharacterBodyHost) {
     this.footing = new Footing(() => host.physics3d);
@@ -156,6 +158,7 @@ export class CharacterBodySystem {
       busy: (b) => b.busy,
       comes: (b) => {
         this.byX.push(b);
+        if (b.settings.animate) this.told.came.add(b.id);
         if (!b.busy) b.rests(this.world);
       },
       goes: (b) => {
@@ -244,6 +247,7 @@ export class CharacterBodySystem {
       for (const b of this.arrived) if (this.bodies.get(b.id) === b && !off.has(b.id)) this.list.add(b);
       this.arrived = [];
     }
+    this.list.follow();
     this.list.step();
   }
 
@@ -491,6 +495,17 @@ export class CharacterBodySystem {
     return this.told;
   }
 
+  /** Whether an object is one of these. */
+  has(id: string): boolean {
+    return this.bodies.has(id);
+  }
+
+  /** How one of these goes about, for the clips of its animators. */
+  going(id: string): Going {
+    const b = this.bodies.get(id);
+    return b === undefined ? ONLY_SEEN : goingOf(b, this.world.dt);
+  }
+
   /** What one of these sounds like when it is bumped into (null: nothing, or it is none). */
   soundOf(id: string): ImpactSound | null {
     return this.sounds.get(id) ?? null;
@@ -594,8 +609,13 @@ export class CharacterBodySystem {
   }
 }
 
+const NOBODY: readonly string[] = Object.freeze([]);
+
 /** What the animators are told: somebody who takes no part is looked at when theirs ask. */
 class Feeds implements BodyFeeds {
+  /** Who takes part since the animators ran last. */
+  readonly came = new Set<string>();
+
   constructor(private readonly bodies: ReadonlyMap<string, BumpBody>, private readonly look: (b: BumpBody) => void) {}
 
   get size(): number {
@@ -610,6 +630,17 @@ class Feeds implements BodyFeeds {
     const b = this.bodies.get(id);
     if (b !== undefined && !b.near) this.look(b);
     return b?.told;
+  }
+
+  takesPart(id: string): boolean {
+    return this.bodies.get(id)?.near === true;
+  }
+
+  take(): readonly string[] {
+    if (this.came.size === 0) return NOBODY;
+    const ids = [...this.came];
+    this.came.clear();
+    return ids;
   }
 }
 

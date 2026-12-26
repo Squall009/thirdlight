@@ -31,7 +31,7 @@ import { PresentationRequests } from './presentation-requests';
 import { saveSectionsPort } from './save-sections';
 import { RuntimeSaves, type SaveEvent, type SaveRequest, type SaveSectionsPort, type WorldSave } from './project-saves';
 import { AppControl } from './app-control';
-import { HIDDEN_STEP_HZ_MIN, hiddenStepHzOf, projectFrameRateCap, seeThroughSettingsOfProject } from '@thirdlight/project-model';
+import { animationRangeOf, HIDDEN_STEP_HZ_MIN, hiddenStepHzOf, projectFrameRateCap, seeThroughSettingsOfProject } from '@thirdlight/project-model';
 
 import { type InputBindingRequest } from './input-status';
 import {
@@ -62,6 +62,7 @@ import { UiState, type UiEventRecord, type UiOutput, type UiStateView } from './
 import { EngineStatsHolder } from './engine-stats';
 import type { FramePacingStats } from './frame-pacing';
 import type { GpuNeeds } from './steady-rate';
+import { drawnSecondsAt } from './frame-clock';
 import { FrameLoop } from './frame-loop';
 import { hiddenCatchUpSeconds } from './hidden-floor';
 import { ModeState, type ModeView } from './modes';
@@ -71,6 +72,7 @@ import type { BehaviorLogLevel } from './intents';
 
 import { type AnimatorPose } from './animator';
 import { AnimatorSystem } from './animator-system';
+import { modelSizes } from './model-size';
 import { randomSeedOf } from './random';
 import { AudioMixer, type AudioCommand } from './audio-mixer';
 import { createScriptAudio } from './script-audio';
@@ -141,7 +143,8 @@ export class RuntimeInstance implements Runtime {
   }
   /** Which snapshot, revision and modules run, and on which clock (the diagnostics' head). */
   private readonly ident: { readonly snapshotId: string; readonly revision: number; readonly clockLabel: 'performance' | 'injected'; readonly modules: readonly string[] };
-  private readonly isM2: boolean;
+  /** Whether a step runs a whole game (physics, scripts and all) or transforms alone, and for how many steps a character drops through a platform. */
+  private readonly stepping: { readonly m2: boolean; readonly dropThroughSteps: number };
   private readonly actions: ActionSource;
   /** Where the active camera's yaw comes from (the camera framework sets it; null: world axes). */
   private cameraYawSource: (() => number | undefined) | null = null;
@@ -149,8 +152,6 @@ export class RuntimeInstance implements Runtime {
   private readonly controllers: PlayerControllers;
   /** Who plays: everybody's input, and the character each drives (the host names who joins and leaves). */
   readonly players: RuntimePlayers;
-  /** The engine timing in steps. */
-  private readonly timing: { settleSteps: number; dropThroughSteps: number };
   /** The scripts' saved values (ctx.save; kept across restarts). */
   private readonly saveStore = new Map<string, unknown>();
   /** `ctx.save` over the store. */
@@ -244,7 +245,7 @@ export class RuntimeInstance implements Runtime {
       }
     };
     this.frame = new FrameDriver(this.sim, {
-      step: () => guarded(() => (this.isM2 ? this.stepOnceM2() : this.stepOnce())),
+      step: () => guarded(() => (this.stepping.m2 ? this.stepOnceM2() : this.stepOnce())),
       prerollStep: () => guarded(() => this.stepOnceM2(neutralFrame(this.sim.stepIndex))),
       pausedBoundary: () => this.scenes.applyOps(false),
       timeScale: () => (this.modes.active ? this.modes.timeScale() : null),
@@ -259,8 +260,7 @@ export class RuntimeInstance implements Runtime {
     });
     this.run.driverKind = args.driverKind;
     this.run.onFrame = args.onFrame;
-    this.isM2 = args.isM2;
-    this.timing = args.timing;
+    this.stepping = { m2: args.isM2, dropThroughSteps: args.timing.dropThroughSteps };
     this.actions = args.actions;
     // Injected variables are the scripts' saved values from step 0.
     // And again at every restart (a replay, a shell's new game), so every start begins with them.
@@ -346,6 +346,7 @@ export class RuntimeInstance implements Runtime {
       get bodies() { return rt.chars.bodies; },
       get people() { return rt.chars.people; },
       get walkers() { return rt.chars.walkers; },
+      get senses() { return rt.chars.senses; },
       get planes() { return rt.chars.planes; },
       get splines() { return rt.splines; },
       get controllers() { return rt.controllers; },
@@ -443,11 +444,12 @@ export class RuntimeInstance implements Runtime {
       parkourOf: (id) => this.controllers.parkour(id),
       transformOf: (id) => this.sim.curr.get(id),
       grounded: (id) => this.controllers.grounded(id),
-      steering: (id) => this.controllers.steering(id) ?? this.chars.walkers.steering(id),
-      carry: (id) => this.blocks?.carry.of(id) ?? [0, 0, 0],
+      going: this.chars.going,
       inactive: () => this.entityAccess.inactive(),
       netFeeds: () => this.net.objects.feeds(),
       bodyFeeds: () => this.chars.people.feeds(),
+      nearby: this.chars.nearby.withRange(animationRangeOf(this.sim.settings)),
+      sizeOf: modelSizes(this.sim, args.modelBounds),
       stepIndex: () => this.sim.stepIndex,
       // The look-at reads the models' rigs and world matrices the sockets keep.
       rigOf: (id) => this.sockets.rigOf(id),
@@ -536,6 +538,7 @@ export class RuntimeInstance implements Runtime {
       parentOf: (id: string) => rt.sim.entities.get(id)?.parentId ?? (rt.sim.entities.has(id) ? null : undefined),
       componentsOf: (id: string) => rt.sim.entities.get(id)?.componentKinds ?? (rt.sim.entities.has(id) ? [] : undefined),
       poseOf: (id: string) => rt.animators.poseOf(id),
+      poseAge: (pose) => rt.animators.poseAge(pose),
       warn: (message: string) => rt.faults.log('thirdlight.runtime:sockets', 'warn', message),
     });
     this.sockets.add(args.initialEntities);
@@ -601,6 +604,7 @@ export class RuntimeInstance implements Runtime {
       voxels: this.entities.voxels,
       nav: this.chars.nav,
       walkers: this.chars.walkers,
+      senses: this.chars.senses,
       system: args.system,
       app: this.run.app.api,
     });
@@ -745,6 +749,7 @@ export class RuntimeInstance implements Runtime {
       get bodies() { return rt.chars.bodies; },
       get people() { return rt.chars.people; },
       get walkers() { return rt.chars.walkers; },
+      get senses() { return rt.chars.senses; },
       blocks: () => rt.blocks,
       spawnedCopies: () => rt.entities.spawnRequests.savedCopies(),
       spawnedCopiesProblem: (value) => rt.entities.spawnRequests.savedCopiesProblem(value),
@@ -974,7 +979,7 @@ export class RuntimeInstance implements Runtime {
       clockWarningCount: this.frame.clock.clockWarningCount,
       ...this.faults.base(),
     };
-    if (!this.isM2) return { ok: true, diagnostics: base };
+    if (!this.stepping.m2) return { ok: true, diagnostics: base };
     const m2: RuntimeDiagnostics = {
       ...base,
       ...this.faults.phasedFields(this.actions, this.controllers.first, { inputSamples: this.input.samples, droppedInputSteps: this.frame.clock.droppedInputSteps, settleSteps: this.frame.settleSteps, physicsSteps: this.chars.physicsSteps, intentCommitCount: this.phases.commitCount }),
@@ -1061,6 +1066,11 @@ export class RuntimeInstance implements Runtime {
    */
   get interpolationRate(): number {
     return this.frame.interpolationRate();
+  }
+
+  /** The simulation's clock at the moment the last frame draws (what the page plays the clips of characters far away by). */
+  get drawnSeconds(): number {
+    return drawnSecondsAt(this.sim.stepIndex, this.interpolationAlpha, 1 / this.sim.hz);
   }
 
   /**
@@ -1292,9 +1302,7 @@ export class RuntimeInstance implements Runtime {
     // a plain step without a physics world runs the movers and the generic primitives (patrols walk; no world for their probes).
     const held = this.modes.physicsHeld;
     // Those on patrol who find their own way need the floors in a game without scripts too.
-    P.begin(S.nav);
-    this.chars.nav.step();
-    P.end(S.nav);
+    this.chars.lookAbout();
     if (this.sim.physics3d === undefined || held) this.blocks?.turnover(stepOrdinal);
     if (this.sim.physics3d === undefined && !held) this.blocks?.stepWithoutPhysics();
     // A respawn places the character (a plain step has no intent phase).
@@ -1436,11 +1444,9 @@ export class RuntimeInstance implements Runtime {
     else this.blocks?.beforeStep(ordinal);
     P.end(S.blocks);
     this.chars.placement.beginStep();
-    action = this.players.dropThrough(this.timing.dropThroughSteps);
-    // The floors follow what moved, and the ways asked for are looked for: this step's scripts read the answers.
-    P.begin(S.nav);
-    this.chars.nav.step();
-    P.end(S.nav);
+    action = this.players.dropThrough(this.stepping.dropThroughSteps);
+    // This step's scripts read the answers.
+    this.chars.lookAbout();
     // The pre-step copy goes into the reused buffer `prev` does not hold.
     const backupMirror = this.sim.spareMirror();
     backupMirror.copyFrom(this.sim.curr, this.sim.currShape);
