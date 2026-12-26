@@ -109,6 +109,7 @@ export async function makeRoomMaterials(run: Run, publish: Publish): Promise<voi
     },
   });
   await run('setMaterial', { material: { materialId: 'room-stone', name: 'room-stone', shader: 'standard', params: { roughness: 1 }, textures: { map: 'room-stone' } } });
+  await run('setMaterial', { material: { materialId: 'room-crate', name: 'room-crate', shader: 'standard', params: { roughness: 1, color: '#000000', emissive: '#ffffff' }, textures: { emissiveMap: 'room-pattern' } } });
 }
 
 /** An entity of the room, placed relative to it. */
@@ -120,6 +121,10 @@ async function place(run: Run, name: string, at: Vec3, args: Record<string, unkn
 /** A box of the room. */
 export const box = (run: Run, name: string, at: Vec3, size: Vec3, components: Record<string, unknown> = {}, rotation?: readonly number[]): Promise<string> =>
   place(run, name, at, { kind: 'box', box: { size }, components }, rotation);
+
+/** A crate a metre wide with the figures' pattern on its sides, its foot at `at`. */
+export const crate = (run: Run, name: string, at: Vec3, components: Record<string, unknown> = {}, rotation?: readonly number[]): Promise<string> =>
+  box(run, name, [at[0], at[1] + 0.5, at[2]], [1, 1, 1], { materials: { '*': 'room-crate' }, ...components }, rotation);
 
 /** Quaternion of a turn about +Y (degrees). */
 export const turnY = (deg: number): number[] => [0, Math.sin((deg * Math.PI) / 360), 0, Math.cos((deg * Math.PI) / 360)];
