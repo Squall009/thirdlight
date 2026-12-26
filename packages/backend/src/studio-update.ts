@@ -1,7 +1,7 @@
 /**
- * What Thirdlight Studio makes differently now, put in the place of what lies
- * in the project: one click. Everything that uses the asset stays as it is,
- * because the asset stays the same one.
+ * What Thirdlight Studio makes differently now, or by a recipe changed from
+ * here, put in the place of what lies in the project: one click. Everything
+ * that uses the asset stays as it is, because the asset stays the same one.
  *
  * The order matters. The new files are fetched and held first; then it is
  * said what would stop working or be replaced, and nothing goes on without a
@@ -9,7 +9,7 @@
  * the assets imported again. All of it is one undo step. An asset that cannot
  * take its new file gets its old one back.
  */
-import type { StudioConcern, StudioFileSide, StudioUpdateReport } from '@thirdlight/protocol';
+import type { StudioConcern, StudioFileSide, StudioKeep, StudioRecipe, StudioUpdateReport } from '@thirdlight/protocol';
 import { mapLimited } from '@thirdlight/shared';
 import { kitSteps, lostNameLine, lostNames, receiptFilePath, SETUP_SUFFIX, takenBack, writeReceipt, type PlacedFile, type WorkspaceService } from '@thirdlight/workspace';
 import { sha256HexNative } from '@thirdlight/workspace/import-files';
@@ -20,6 +20,7 @@ import { recordedFile, type RecordWithFile, type UpdateOutcome } from './asset-u
 import type { FolderImport } from './folder-import';
 import type { OrderedAsset, StudioAnswer, StudioClient, StudioRefusal, StudioRow } from './studio-client';
 import { allCompared, type StudioLooks } from './studio-looks';
+import { NOT_SET_UP, type StudioRecipes } from './studio-recipes';
 import type { UpdateUndos } from './studio-undo';
 
 /** Files fetched side by side. */
@@ -35,6 +36,7 @@ export interface StudioUpdateDeps {
   readonly assetFiles: Pick<AssetFileCheck, 'withFiles'>;
   readonly folderImport: Pick<FolderImport, 'importFiles'>;
   readonly looks: StudioLooks;
+  readonly recipes: Pick<StudioRecipes, 'make' | 'sharedWith'>;
   readonly undos: UpdateUndos;
   readonly client: () => StudioClient | null;
   readonly nowMs: () => number;
@@ -45,6 +47,18 @@ export interface StudioUpdateRequest {
   readonly paths: readonly string[];
   /** The ones a person said yes to, knowing what `confirm` said of them. */
   readonly anyway?: readonly string[];
+}
+
+/** One asset by a recipe that was changed from here. */
+export interface StudioChangeRequest {
+  readonly path: string;
+  readonly recipe: StudioRecipe;
+  /** The version of what it is saved as in Studio that was changed (null: it is not saved there). */
+  readonly version: number | null;
+  /** Whose the change is, which has to be said when other games use what it is saved as. */
+  readonly keep?: StudioKeep;
+  /** A person said yes, knowing what `confirm` said. */
+  readonly anyway?: boolean;
 }
 
 /** One delivery on its way into the project. */
@@ -58,13 +72,11 @@ interface Delivery {
   readonly notes: string[];
 }
 
-const NOT_SET_UP: StudioRefusal = { ok: false, code: 'studio_unavailable', message: 'no Thirdlight Studio is set up on this server' };
-
 type Version = RecordWithFile['versions'][number] & { readonly sourceDigest?: string };
 type Content = { readonly assets?: readonly (Omit<RecordWithFile, 'versions'> & { readonly kind: string; readonly versions: readonly Version[]; readonly extractTextures?: boolean })[] } | null;
 
 export function createStudioUpdate(deps: StudioUpdateDeps) {
-  const { service, imports, looks } = deps;
+  const { service, imports, looks, recipes } = deps;
   const pause = (): Promise<void> => new Promise((go) => setTimeout(go, POLL_MS));
 
   const project = (projectId: string): { content: Content; scenes: readonly unknown[] } => {
@@ -179,9 +191,9 @@ export function createStudioUpdate(deps: StudioUpdateDeps) {
     }
   }
 
-  /** Put the deliveries in place and bring the project in step; the ones that could not go in are back as they were. */
-  async function write(projectId: string, rows: readonly StudioRow[], ready: ReadonlyMap<string, OrderedAsset>, report: { updated: StudioUpdateReport['updated'][number][]; refused: StudioUpdateReport['refused'][number][] }): Promise<void> {
-    await deps.assetFiles.withFiles(projectId, async (files) => {
+  /** Put the deliveries in place and bring the project in step; the ones that could not go in are back as they were. Answers whether an undo takes it back. */
+  async function write(projectId: string, rows: readonly StudioRow[], ready: ReadonlyMap<string, OrderedAsset>, report: Outcome): Promise<boolean> {
+    return deps.assetFiles.withFiles(projectId, async (files) => {
       const byFile = looks.assetsByFile(projectId);
       const placed: Delivery[] = [];
       for (const row of rows) {
@@ -217,15 +229,43 @@ export function createStudioUpdate(deps: StudioUpdateDeps) {
         rest.push(...d.files.filter((f) => !byFile.has(f.path)));
         report.updated.push({ path: d.row.path, assetIds: d.assetIds, notes: d.notes });
       }
-      if (files.ran.length > 0) deps.undos.add(projectId, files.ran[0]!, rest);
+      const [first] = files.ran;
+      if (first !== undefined) deps.undos.add(projectId, first, rest);
+      return first !== undefined;
     });
   }
 
-  async function run(projectId: string, c: StudioClient, paths: readonly string[], anyway: ReadonlySet<string>): Promise<StudioAnswer<StudioUpdateReport>> {
-    const updated: StudioUpdateReport['updated'][number][] = [];
-    const refused: StudioUpdateReport['refused'][number][] = [];
-    const answer = (confirm: readonly StudioConcern[] = []): StudioAnswer<StudioUpdateReport> => ({ ok: true, value: { updated, refused, confirm, revision: service.undoHistory(projectId)?.revision ?? 0 } });
+  /** What became of each asset on the way. */
+  interface Outcome {
+    readonly updated: StudioUpdateReport['updated'][number][];
+    readonly refused: StudioUpdateReport['refused'][number][];
+  }
+  const answer = (projectId: string, { updated, refused }: Outcome, more: Partial<Pick<StudioUpdateReport, 'confirm' | 'sharedWith' | 'undo'>> = {}): StudioAnswer<StudioUpdateReport> => ({
+    ok: true,
+    value: { updated, refused, confirm: [], undo: false, revision: service.undoHistory(projectId)?.revision ?? 0, ...more },
+  });
 
+  /** Put these in the project: first what a person should know, then (`ready`) what Studio hands out for them, then the files. */
+  async function bring(projectId: string, rows: readonly StudioRow[], anyway: ReadonlySet<string>, outcome: Outcome, ready: () => Promise<StudioAnswer<ReadonlyMap<string, OrderedAsset>>>): Promise<StudioAnswer<StudioUpdateReport>> {
+    const byFile = looks.assetsByFile(projectId);
+    const confirm: StudioConcern[] = [];
+    for (const row of rows) {
+      const lines = anyway.has(row.path) ? [] : await concernsOf(projectId, row, byFile);
+      if (lines.length > 0) confirm.push({ path: row.path, lines });
+    }
+    if (confirm.length > 0 || rows.length === 0) return answer(projectId, outcome, { confirm });
+    // What is there now is held before anybody may replace it: an undo puts it back.
+    const there = rows.flatMap((r) => [r.path, ...r.files.flatMap((f) => (f.before !== null && f.after !== null ? [receiptFilePath(r.path, f.name)] : []))]);
+    const kept = await imports.run(projectId, 'holdFiles', { paths: there });
+    if (!kept.ok) return { ok: false, code: 'studio_refused', message: kept.message };
+    const handed = await ready();
+    if (!handed.ok) return handed;
+    const undo = await write(projectId, rows, handed.value, outcome);
+    return answer(projectId, outcome, { undo });
+  }
+
+  async function run(projectId: string, c: StudioClient, paths: readonly string[], anyway: ReadonlySet<string>): Promise<StudioAnswer<StudioUpdateReport>> {
+    const outcome: Outcome = { updated: [], refused: [] };
     // The files as they are this moment, and Studio's word on them.
     const first = await looks.report(projectId, c);
     const game = first === null ? null : await looks.until(projectId, c, first, (g) => allCompared(g.rows.filter((r) => paths.includes(r.path))));
@@ -234,39 +274,55 @@ export function createStudioUpdate(deps: StudioUpdateDeps) {
     for (const path of paths) {
       const row = game?.value.rows.find((r) => r.path === path);
       if (row?.state !== 'changed') {
-        refused.push({ path, why: row === undefined ? 'nothing of Thirdlight Studio lies there' : (row.error ?? (row.state === 'gone' ? row.why.join('; ') : 'it is as Thirdlight Studio makes it now')) });
+        outcome.refused.push({ path, why: row === undefined ? 'nothing of Thirdlight Studio lies there' : (row.error ?? (row.state === 'gone' ? row.why.join('; ') : 'it is as Thirdlight Studio makes it now')) });
         continue;
       }
       const here = await fetchRow(projectId, c, row);
       if (!('ok' in here)) rows.push(here);
       else if (here.code === 'studio_unavailable') return here;
-      else refused.push({ path, why: here.message });
+      else outcome.refused.push({ path, why: here.message });
     }
-
-    const byFile = looks.assetsByFile(projectId);
-    const confirm: StudioConcern[] = [];
-    for (const row of rows) {
-      const lines = anyway.has(row.path) ? [] : await concernsOf(projectId, row, byFile);
-      if (lines.length > 0) confirm.push({ path: row.path, lines });
-    }
-    if (confirm.length > 0 || rows.length === 0) return answer(confirm);
-
-    // What is there now is held before anybody may replace it: an undo puts it back.
-    const there = rows.flatMap((r) => [r.path, ...r.files.flatMap((f) => (f.before !== null && f.after !== null ? [receiptFilePath(r.path, f.name)] : []))]);
-    const kept = await imports.run(projectId, 'holdFiles', { paths: there });
-    if (!kept.ok) return { ok: false, code: 'studio_refused', message: kept.message };
-    const ready = await order(projectId, c, rows.map((r) => r.path));
-    if (!ready.ok) return ready;
-    const before = refused.length;
-    await write(projectId, rows, ready.value, { updated, refused });
+    const before = outcome.refused.length;
+    const r = await bring(projectId, rows, anyway, outcome, () => order(projectId, c, rows.map((x) => x.path)));
     // Said in Studio too, where the approval would otherwise wait for somebody to write it.
-    const why = Object.fromEntries(refused.slice(before).map((r) => [r.path, r.why]));
+    const why = Object.fromEntries(outcome.refused.slice(before).map((x) => [x.path, x.why]));
     if (Object.keys(why).length > 0) await c.refused(looks.nameOf(projectId), why);
-    return answer();
+    return r;
   }
 
-  /** Update these assets; answers what became of each, or what needs a yes first. */
-  return async function update(projectId: string, { paths, anyway = [] }: StudioUpdateRequest): Promise<StudioAnswer<StudioUpdateReport>> {
+  /** The asset by a changed recipe, over the one in the project; the recipe is saved in Studio first, unless only this game is to have it. */
+  async function change(projectId: string, c: StudioClient, { path, recipe, version, keep, anyway }: StudioChangeRequest): Promise<StudioAnswer<StudioUpdateReport>> {
+    const outcome: Outcome = { updated: [], refused: [] };
+    // The files as they are this moment: what Studio thinks of them does not matter here.
+    const game = await looks.report(projectId, c);
+    if (game?.ok === false) return game;
+    const row = game?.value.rows.find((r) => r.path === path);
+    if (row === undefined) return { ok: false, code: 'studio_refused', message: 'nothing of Thirdlight Studio lies there' };
+    if (keep === undefined && version !== null) {
+      const others = await recipes.sharedWith(projectId, recipe.name);
+      if (!others.ok) return others;
+      if (others.value.length > 0) return answer(projectId, outcome, { sharedWith: others.value });
+    }
+    const made = await recipes.make(projectId, path, recipe);
+    if (!made.ok) return made;
+    const { files, about } = made.value;
+    for (const f of files) {
+      const kept = await imports.run(projectId, 'holdFetched', { bytes: f.content, digest: f.sha256 }, { holds: f.bytes });
+      if (!kept.ok) return { ok: false, code: 'studio_damaged', message: `${f.name} could not be kept: ${kept.message}` };
+    }
+    const listed = files.map(({ name, sha256, bytes }) => ({ name, sha256, bytes }));
+    const [was, is] = [new Map(row.files.map((f) => [f.name, f.before])), new Map(listed.map((f) => [f.name, { sha256: f.sha256, bytes: f.bytes }]))];
+    const changed: StudioRow = { ...row, files: [...new Set([...was.keys(), ...is.keys()])].map((name) => ({ name, before: was.get(name) ?? null, after: is.get(name) ?? null })) };
+    return bring(projectId, [changed], new Set(anyway === true ? [path] : []), outcome, async () => {
+      const saved = keep === 'game' || version === null ? null : await c.save(recipe, version);
+      if (saved?.ok === false) return saved;
+      const said = { ...about, saved_as: saved === null ? null : `${recipe.name}@${saved.value.version}` };
+      return { ok: true, value: new Map([[path, { path, disk: Object.fromEntries(was), files: listed, about: said }]]) };
+    });
+  }
+
+  /** Do something about these assets, each marked as being updated meanwhile, and look again afterwards; the ones already under way are said. */
+  async function working(projectId: string, paths: readonly string[], work: (c: StudioClient, mine: readonly string[]) => Promise<StudioAnswer<StudioUpdateReport>>): Promise<StudioAnswer<StudioUpdateReport>> {
     const c = deps.client();
     if (c === null) return NOT_SET_UP;
     const { updating } = looks.of(projectId);
@@ -274,16 +330,24 @@ export function createStudioUpdate(deps: StudioUpdateDeps) {
     for (const p of mine) updating.add(p);
     looks.tell(projectId);
     try {
-      const r = await run(projectId, c, mine, new Set(anyway));
+      const r = await work(c, mine);
       if (!r.ok) return r;
       const busy = paths.filter((p) => !mine.includes(p)).map((path) => ({ path, why: 'it is being updated already' }));
-      if (r.value.updated.length > 0) looks.done(projectId, r.value.updated.map((u) => u.path));
+      if (r.value.updated.length > 0) await looks.done(projectId, r.value.updated.map((u) => u.path));
       return busy.length === 0 ? r : { ok: true, value: { ...r.value, refused: [...r.value.refused, ...busy] } };
     } finally {
       for (const p of mine) updating.delete(p);
       looks.tell(projectId);
       void looks.look(projectId);
     }
+  }
+
+  return {
+    /** Bring these assets up to date; answers what became of each, or what needs a yes first. */
+    update: (projectId: string, { paths, anyway = [] }: StudioUpdateRequest): Promise<StudioAnswer<StudioUpdateReport>> => working(projectId, paths, (c, mine) => run(projectId, c, mine, new Set(anyway))),
+    /** Make one asset by a changed recipe and put it in the place of the one that is there. */
+    change: (projectId: string, request: StudioChangeRequest): Promise<StudioAnswer<StudioUpdateReport>> =>
+      working(projectId, [request.path], (c, mine) => (mine.length === 0 ? Promise.resolve(answer(projectId, { updated: [], refused: [] })) : change(projectId, c, request))),
   };
 }
 export type StudioUpdate = ReturnType<typeof createStudioUpdate>;

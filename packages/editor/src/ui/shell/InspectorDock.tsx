@@ -70,6 +70,7 @@ import { WorldWaterFields } from '../water/WorldWaterFields';
 import { FogBodyFields } from '../fog/FogBodyFields';
 import { fogBodyBoxes, fogBodyLatticeText } from '../../session/fog-body-box';
 import { SplineVoxelFields } from '../spline/SplineVoxelFields';
+import { StudioSection } from '../studio/StudioSection';
 import type { WaterBodyValue } from './useWaterTools';
 import type { FogBodyValue } from './useFogBodyTools';
 import type { StructureTools } from './useStructureTools';
@@ -500,7 +501,8 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
         selected === null
           ? {}
           : {
-              ...(modelCover !== null ? { model: modelCover } : {}),
+              // Its model's own: where it came from, when that is a Thirdlight Studio, and its ground cover rules.
+              ...(modelCover !== null ? { model: <>{selected.assetId !== undefined && <StudioSection assetId={selected.assetId} thumbnails={props.tileThumbnails} ofObject />}{modelCover}</> } : {}),
               // What the spline writes into its scene's voxel world: named materials, and the backend's report of its last write.
               ...(selected.components['spline'] !== undefined ? { spline: <SplineVoxelFields entity={selected} tools={props.structure.splines} /> } : {}),
               ...(typeof (selected.components['voxelWorld'] as { world?: unknown } | undefined)?.world === 'string'

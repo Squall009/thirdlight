@@ -365,7 +365,7 @@ export function useEditorModel() {
   /** Models the scene view could not show (never silent). */
 
   // What came from Thirdlight Studio (nothing without one).
-  const studio = useStudio({ client: sessionClient, viewportRef, modelFilesRef, notice, setNotice });
+  const studio = useStudio({ client: sessionClient, scenes: (sceneHeaders ?? []).map((h) => h.sceneId), viewportRef, modelFilesRef, notice, setNotice });
 
   const assets = useAssetsWindow({
     clientRef,
