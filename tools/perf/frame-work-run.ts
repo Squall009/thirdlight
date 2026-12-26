@@ -28,7 +28,7 @@ import { PERF_ROOT } from './backend';
 import { launch } from './browser';
 import { parseViewport, serveStatic } from './frame-run';
 import { compareWork, installFrameWork, leastWork, levelOf, recordWork, RUNS_A_LEVEL, takeFrameWork, tellWork, WORK, type PlayedFrames, type RecordedWork, type Work, type WorkLevel, type WorkRow } from './frame-work';
-import { exportLongPlayGame, faultsOf, groundIn, openLongPlay, playLap, sleep } from './long-play-page';
+import { exportLongPlayGame, faultsOf, groundIn, openLongPlay, playLap, REST_MS, sleep } from './long-play-page';
 import { installSteadyClock } from './steady-clock';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -75,8 +75,10 @@ async function frames(page: Page, atLeast: number): Promise<WorkRow[]> {
 async function untilRest(page: Page, log: (s: string) => void, atRest = REST_FRAMES): Promise<WorkRow[]> {
   const streams = STREAMS.map((w) => WORK.indexOf(w));
   const rows: WorkRow[] = [];
+  let drawn: string | null = null;
   const t0 = Date.now();
-  for (let quiet = 0; quiet < atRest; ) {
+  let since = t0;
+  for (let quiet = 0; quiet < atRest || Date.now() - since < REST_MS; ) {
     if (Date.now() - t0 > REST_AT_MOST_MS) {
       log(`still not at rest after ${rows.length} frames`);
       break;
@@ -85,8 +87,12 @@ async function untilRest(page: Page, log: (s: string) => void, atRest = REST_FRA
       rows.push(row);
       quiet = streams.some((i) => row[i]! > 0) ? 0 : quiet + 1;
     }
-    // A busy machine can draw many frames over ground that none of them shows yet.
-    if ((await groundIn(page)) === null) quiet = 0;
+    // A busy machine can draw many frames over ground that none of them shows yet; and pieces of it that come or leave
+    // make nothing new, but the sun's shadows are worked out again for each.
+    const now = await groundIn(page);
+    if (now === null || now !== drawn) quiet = 0;
+    drawn = now;
+    if (quiet === 0) since = Date.now();
   }
   return rows;
 }

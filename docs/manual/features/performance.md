@@ -578,7 +578,8 @@ no time (`tools/perf/steady-clock.ts`).
 - Where a frame is meant to cost more than it did (a new effect that is on by
   default), store the level anew with the change that raises it. Start the
   night's workflow by hand on the branch with *levels*: it counts six times at
-  each quality level. Give the reports it leaves (`frame-work-<time>.json`) to
+  each quality level, or at the one chosen, an hour at the longest. Give the
+  reports it leaves (`frame-work-<time>.json`) to
   `frame-work --store A,B,…`: the level is compared with runs of those
   machines, so it is of them too.
 - A saving's level is stored again the same way, or a later rise hides under it.

@@ -18,7 +18,7 @@ const LAP_TIMEOUT_MS = 1_800_000;
  * The ground is in once what is drawn of it has not changed for this long (drawn in software the last few chunks after
  * a lap came six seconds behind the others); a game that never rests is let go after `REST_AT_MOST_MS`.
  */
-const REST_MS = 10_000;
+export const REST_MS = 10_000;
 const REST_AT_MOST_MS = 120_000;
 
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
