@@ -87,6 +87,6 @@ No new clock, window, budget or worker.
 
 | Part | What | State |
 |---|---|---|
-| C1, C2 | Marks (object, ledge, voxel material) through model, commands, tools and editor; grab, hang, along, corners, up, down, leap; jump up a wall, climb walls, vault | in review 2026-12-26: 58 tests of the moves in the page and the worker, on blocks, moving things, voxel ground and a turned building |
+| C1, C2 | Marks (object, ledge, voxel material) through model, commands, tools and editor; grab, hang, along, corners, up, down, leap; jump up a wall, climb walls, vault | in review 2026-12-26: 66 tests of the moves in the page and the worker, on blocks, moving things, voxel ground and a turned building |
 | C3 | Animator feeds, a state timed by a parameter, climbing clips for the starter character | next |
 | C4 | A playable course as a project template, its tests and pictures, the manual | next |
