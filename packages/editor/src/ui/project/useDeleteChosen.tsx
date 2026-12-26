@@ -1,7 +1,8 @@
 /**
  * Deleting what is chosen in the project window: one command and one undo
  * however many files go. One item goes at once, as with its Inspector's
- * delete. Several, or a folder, are asked about first (how many items the
+ * delete; a model that took along what its import made for it says so.
+ * Several, or a folder, are asked about first (how many items the
  * folders hold is read from the index). What something outside the selection
  * still uses stays (the backend decides), and is listed afterwards with what
  * uses it.
@@ -12,17 +13,17 @@ import { useState, type JSX } from 'react';
 
 import type { DeleteResourcesChange } from '@thirdlight/commands';
 
-import { countOf, deleteQuestion, deleteResult, type ProjectItem, type ProjectSelection } from '../../session/project-items';
+import { countOf, deleteQuestion, deleteResult, tookAlong, type ProjectItem, type ProjectSelection } from '../../session/project-items';
 import { shownKind } from '../../session/project-search';
 import { useCatalog } from '../catalog/catalog-context';
-import type { ItemActions } from './useItemActions';
+import type { DeleteAnswer, ItemActions } from './useItemActions';
 
 export interface DeleteDeps {
   readonly actions: ItemActions | undefined;
   /** Runs a command and shows its refusal; whether it was applied. */
   readonly run: (what: Promise<string | null>) => Promise<boolean>;
-  /** A delete was applied: what it took out is no longer chosen or shown (null: the one item it was about). */
-  readonly onDeleted: (change: DeleteResourcesChange | null) => void;
+  /** A delete was applied: what it took out is no longer chosen or shown. */
+  readonly onDeleted: (change: DeleteResourcesChange) => void;
   /** Show an item, or a folder, that stayed. */
   readonly onShow: (item: ProjectItem) => void;
 }
@@ -37,7 +38,7 @@ export interface DeleteChosen {
 }
 
 /** `inside`: how many items the selected folders hold (null: not read yet). */
-type Step = { readonly at: 'ask'; readonly sel: ProjectSelection; readonly inside: number | null } | { readonly at: 'busy'; readonly what: string } | { readonly at: 'done'; readonly change: DeleteResourcesChange };
+type Step = { readonly at: 'ask'; readonly sel: ProjectSelection; readonly inside: number | null } | { readonly at: 'busy'; readonly what: string } | { readonly at: 'done'; readonly change: DeleteResourcesChange; readonly said: string };
 
 export function useDeleteChosen(d: DeleteDeps): DeleteChosen {
   const { catalog } = useCatalog();
@@ -48,7 +49,7 @@ export function useDeleteChosen(d: DeleteDeps): DeleteChosen {
     if (sel.items.length === 1 && sel.folders.length === 0) {
       setStep(null);
       // A kind with a delete of its own answers with that one's refusal.
-      if (d.actions.canDelete(sel.items[0]!.kind)) void d.run(d.actions.remove(sel.items[0]!)).then((ok) => ok && d.onDeleted(null));
+      if (d.actions.canDelete(sel.items[0]!.kind)) void applied(d.actions.remove(sel.items[0]!), (change) => tookAlong(sel.items[0]!, change));
       else void confirm(sel);
       return;
     }
@@ -61,19 +62,24 @@ export function useDeleteChosen(d: DeleteDeps): DeleteChosen {
     );
   };
 
-  const confirm = async (sel: ProjectSelection): Promise<void> => {
-    const { actions } = d;
-    if (actions === undefined) return;
-    setStep({ at: 'busy', what: countOf(sel) });
+  /** Wait for a delete and show what it did (`say`: in a sentence, null: nothing to say). */
+  const applied = async (sent: Promise<DeleteAnswer>, say: (change: DeleteResourcesChange) => string | null): Promise<void> => {
     let change: DeleteResourcesChange | null = null;
     await d.run(
-      actions.removeAll(sel).then((r) => {
+      sent.then((r) => {
         if (r.ok) change = r.change;
         return r.ok ? null : r.message;
       }),
     );
-    setStep(change === null ? null : { at: 'done', change });
+    const said = change === null ? null : say(change);
+    setStep(change === null || said === null ? null : { at: 'done', change, said });
     if (change !== null) d.onDeleted(change);
+  };
+
+  const confirm = async (sel: ProjectSelection): Promise<void> => {
+    if (d.actions === undefined) return;
+    setStep({ at: 'busy', what: countOf(sel) });
+    await applied(d.actions.removeAll(sel), deleteResult);
   };
 
   const panel = step !== null && (
@@ -81,7 +87,7 @@ export function useDeleteChosen(d: DeleteDeps): DeleteChosen {
       {step.at === 'ask' && (
         <div className="tl-project__batch-line">
           <strong>{deleteQuestion(step.sel, step.inside)}</strong>
-          <span>What something else still uses stays, and is listed. One undo brings everything back.</span>
+          <span>What something else still uses stays, and is listed. A model takes along the materials and pictures its import made for it. One undo brings everything back.</span>
           <button className="tl-btn tl-btn--small tl-btn--danger" autoFocus onClick={() => void confirm(step.sel)}>
             delete
           </button>
@@ -94,7 +100,7 @@ export function useDeleteChosen(d: DeleteDeps): DeleteChosen {
       {step.at === 'done' && (
         <>
           <div className="tl-project__batch-line">
-            <strong>{deleteResult(step.change)}</strong>
+            <strong>{step.said}</strong>
             {step.change.keptCount > 0 && <span>{step.change.keptCount.toLocaleString('en-US')} of what was chosen stay{step.change.keptCount === 1 ? 's' : ''}:</span>}
             <button className="tl-btn tl-btn--small" onClick={() => setStep(null)}>
               close

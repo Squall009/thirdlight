@@ -129,6 +129,8 @@ export interface RecordLike {
   readonly versions: readonly VersionLike[];
   readonly vertexColors?: string;
   readonly materials?: Readonly<Record<string, string>>;
+  /** A model's: the texture asset each image of its file became. */
+  readonly textures?: Readonly<Record<string, string>>;
   readonly clipsFor?: string;
   readonly partFor?: string;
   readonly streaming?: boolean;
@@ -750,6 +752,11 @@ export function readHeader(ctx: ContentContext, key: ImportKey): ImportHeader | 
 
 // ---- file names -------------------------------------------------------------
 
+const LEFT_BY_FILE_BROWSERS: ReadonlySet<string> = new Set(['.ds_store', 'thumbs.db', 'desktop.ini']);
+
+/** Whether a file is one an operating system's file browser leaves in a folder: nobody's work. */
+export const isLeftByFileBrowser = (name: string): boolean => LEFT_BY_FILE_BROWSERS.has(name.toLowerCase());
+
 /** A file name stem from an asset's name (letters, digits, `-`, `_`, `.`, spaces as `-`). */
 export function fileStem(name: string, fallback: string): string {
   const s = name
@@ -760,6 +767,16 @@ export function fileStem(name: string, fallback: string): string {
     .slice(0, 96);
   return s.length > 0 ? s : fallback;
 }
+
+const PICTURE_FOLDER_SUFFIX = '_textures';
+
+/** The folder an import writes a model's pictures to: beside the model's file, named after it. */
+export function pictureFolderOf(folder: string, stem: string): string {
+  return `${folder}/${stem}${PICTURE_FOLDER_SUFFIX}`;
+}
+
+/** Whether a folder has the name of one `pictureFolderOf` gives. */
+export const isPictureFolderName = (folder: string): boolean => folder.endsWith(PICTURE_FOLDER_SUFFIX);
 
 /** The file extension for bytes of a kind and format. */
 export function extensionFor(kind: string, metrics: unknown, convertedFormat?: string): string {

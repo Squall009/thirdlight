@@ -59,6 +59,10 @@
  * members that moved are copied. An idle frame of a static scene does
  * neither (diagnostics count both per frame).
  *
+ * The motion vectors ask where a member was drawn last, which a group's
+ * columns do not say once it moved: a member that moves is listed with the
+ * matrix it had (`last-places.ts`) for as long as the frame is not drawn.
+ *
  * A group is drawn through instance-matrix columns of its own
  * geometry (`attribute-instancing.ts`), not a `THREE.InstancedMesh`: three
  * builds a node program for every instanced object on its own, while groups
@@ -73,6 +77,9 @@ import { LIGHT_LAYERS_ALL, type LocalLightMode } from '@thirdlight/project-model
 import { grownCapacity } from '@thirdlight/shared';
 
 import { createAttributeInstancedMesh, type AttributeInstancedMesh } from './attribute-instancing';
+import { LAST_PLACES_KEY, LastPlaces } from './last-places';
+import { motionVectorsInstalled } from './motion-vectors';
+import type { RegionUploadRenderer } from './region-texture';
 import { updateSceneMatrices } from './scene-matrices';
 import { CUTAWAY_MESH_KEY } from './cutaway-layer';
 import { STAND_INS_KEY } from './first-draws';
@@ -486,6 +493,10 @@ export interface AutoBatcher extends BatchMembership {
    * repeat the work).
    */
   update(camera: THREE.Camera): void;
+  /** Send where the members that moved were drawn last (after {@link update}, before the frame is drawn). */
+  upload(renderer: RegionUploadRenderer): void;
+  /** The frame prepared by the last {@link update} is on the screen: what moves from now on moves from there. */
+  drawn(): void;
   /**
    * Something that decides the group of the meshes under `o` may have
    * changed — a material, the shadow flags, the layers, per-object material
@@ -535,6 +546,8 @@ interface Member {
   fresh: boolean;
   /** Its vertex paint as of its last regroup (null: none). */
   paint: Uint8Array | null;
+  /** The number of its row among the last places (0: it has not moved since the last drawn frame). */
+  lastPlace: number;
 }
 
 interface Group {
@@ -569,10 +582,10 @@ function countGroups(groups: Iterable<Group>): { groups: number; batched: number
   return { groups: n, batched, single: 0 };
 }
 
-/** What a group's draw is made with for its kind: a skinned group's character sphere, joined anew from its members; the rows of sprites. */
-function kindDrawOptions(g: Group): { paletteBases?: true; sphere?: THREE.Sphere; rowNumbers?: true } {
+/** What a group's draw is made with for its kind: a skinned group's character sphere, joined anew from its members; the rows of sprites; any other's last places. */
+function kindDrawOptions(g: Group): { paletteBases?: true; sphere?: THREE.Sphere; rowNumbers?: true; lastPlaces?: true } {
   if (g.parts.sprite !== null) return { rowNumbers: true };
-  if (g.sphere === null) return {};
+  if (g.sphere === null) return { lastPlaces: true };
   characterSphereOf(g.members, g.sphere);
   return { paletteBases: true, sphere: g.sphere };
 }
@@ -612,6 +625,72 @@ function endOwnBatches(groups: Map<string, Group>, isMember: (mesh: THREE.Mesh) 
   }
 }
 
+/** Copy member `m`'s draw matrix (its world matrix, scaled as its batch mark says) into its slot of `array`; true when it changed. */
+function writeDrawMatrix(array: Float32Array, m: Member): boolean {
+  const e = m.mesh.matrixWorld.elements;
+  const scale = m.scale;
+  const sx = scale === null ? 1 : (scale[0] ?? 1);
+  const sy = scale === null ? 1 : (scale[1] ?? 1);
+  const sz = scale === null ? 1 : (scale[2] ?? 1);
+  const o = m.slot * 16;
+  let changed = false;
+  for (let k = 0; k < 16; k += 1) {
+    const s = k < 3 ? sx : k < 7 && k > 3 ? sy : k < 11 && k > 7 ? sz : 1;
+    // Compared as stored (float32): a float64 product never equals its stored copy, which would re-upload every frame.
+    const v = Math.fround(e[k]! * s);
+    if (array[o + k] !== v) {
+      array[o + k] = v;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/**
+ * The members that moved since the last drawn frame, listed with where they were drawn then (`last-places.ts`). They
+ * are listed before their slots are written, so also one that leaves its batch for another one's keeps its last place.
+ */
+class MovedMembers {
+  readonly places = new LastPlaces();
+  private readonly listed: Member[] = [];
+  /** A slot as it was before its member's matrix was written. */
+  private readonly before = new Float32Array(16);
+
+  /** Before a frame is prepared: those listed for a frame drawn meanwhile stand where they are drawn, and their batches are sent once more to say so. */
+  begin(written: Set<Group>): void {
+    if (!this.places.next()) return;
+    for (const m of this.listed) {
+      m.lastPlace = 0;
+      if (m.group !== null) written.add(m.group);
+    }
+    this.listed.length = 0;
+  }
+
+  /** Copy `m`'s draw matrix into its slot of its batch, and list it when that moves it; true when it did. */
+  move(array: Float32Array, m: Member): boolean {
+    const o = m.slot * 16;
+    for (let k = 0; k < 16; k += 1) this.before[k] = array[o + k]!;
+    if (!writeDrawMatrix(array, m)) return false;
+    if (m.lastPlace > 0 || !motionVectorsInstalled()) return true;
+    m.lastPlace = this.places.add(this.before, 0);
+    this.listed.push(m);
+    return true;
+  }
+
+  /** A batch is about to be sent: which of its copies moved, and from where. */
+  mark(inst: AttributeInstancedMesh, members: readonly Member[]): void {
+    const rows = inst.lastPlaces;
+    if (rows === null) return;
+    let any = false;
+    for (const m of members) {
+      rows[m.slot] = m.lastPlace;
+      if (m.lastPlace > 0) any = true;
+    }
+    if (any) inst.mesh.userData[LAST_PLACES_KEY] = this.places;
+    else delete inst.mesh.userData[LAST_PLACES_KEY];
+  }
+}
+
 /** A batch's draw, and the members drawn in its place until its program is built (first-draws.ts; a sprite drawn by itself has another program to wait for). */
 function markBatch(g: Group, mesh: THREE.Object3D): void {
   mesh.userData['tlBatch'] = true;
@@ -631,6 +710,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
   const changedGroups = new Set<Group>();
   /** Groups whose instance matrices changed this frame (uploaded once). */
   const writtenGroups = new Set<Group>();
+  const moves = new MovedMembers();
   let enabled = true;
   let disposed = false;
   let marked = 0;
@@ -771,24 +851,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
   /** Copy member `m`'s draw matrix into its slot; true when it changed. */
   const writeMatrix = (g: Group, m: Member): boolean => {
     copies += 1;
-    const array = g.inst!.array;
-    const e = m.mesh.matrixWorld.elements;
-    const scale = m.scale;
-    const sx = scale === null ? 1 : (scale[0] ?? 1);
-    const sy = scale === null ? 1 : (scale[1] ?? 1);
-    const sz = scale === null ? 1 : (scale[2] ?? 1);
-    const o = m.slot * 16;
-    let changed = false;
-    for (let k = 0; k < 16; k += 1) {
-      const s = k < 3 ? sx : k < 7 && k > 3 ? sy : k < 11 && k > 7 ? sz : 1;
-      // Compared as stored (float32): a float64 product never equals its stored copy, which would re-upload every frame.
-      const v = Math.fround(e[k]! * s);
-      if (array[o + k] !== v) {
-        array[o + k] = v;
-        changed = true;
-      }
-    }
-    return changed;
+    return writeDrawMatrix(g.inst!.array, m);
   };
 
   const join = (g: Group, m: Member, scale: readonly number[] | null): void => {
@@ -975,7 +1038,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
         if (mesh.isMesh !== true || mesh.userData['tlBatch'] === true) return;
         let m = members.get(mesh);
         if (m === undefined) {
-          m = { mesh, root: o, group: null, slot: -1, scale: null, cx: 0, cy: 0, cz: 0, marked: false, batched: false, scope: null, parts: null, wanting: false, merged: false, layered: false, movedAt: -Infinity, fresh: true, paint: null };
+          m = { mesh, root: o, group: null, slot: -1, scale: null, cx: 0, cy: 0, cz: 0, marked: false, batched: false, scope: null, parts: null, wanting: false, merged: false, layered: false, movedAt: -Infinity, fresh: true, paint: null, lastPlace: 0 };
           members.set(mesh, m);
         } else {
           // Listed again on its own (a node moved out from below a mesh): it belongs to the nearer listing.
@@ -1042,6 +1105,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
         return;
       }
       const t = now();
+      moves.begin(writtenGroups);
       // A material changed in place (`needsUpdate`: transparency, visibility, maps): its members are grouped again.
       for (const g of groups.values()) {
         const v = g.parts.material.version;
@@ -1058,6 +1122,9 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
           m.movedAt = t;
           if (m.wanting || m.merged) mergeCheck.add(m);
         }
+        // Its slot is written first: until then it says where the member was drawn last, also of one that leaves for another cell's batch.
+        const inst = m.batched ? g.inst : null;
+        const moved = inst !== null && moves.move(inst.array, m);
         if (g.detailed) {
           const { cx, cy, cz } = m;
           cellOf(m);
@@ -1066,7 +1133,8 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
             continue;
           }
         }
-        if (g.inst !== null && m.batched && writeMatrix(g, m)) writtenGroups.add(g);
+        if (inst !== null) copies += 1;
+        if (moved) writtenGroups.add(g);
       }
       movedNow.clear();
       for (const m of dirty) regroup(m);
@@ -1092,12 +1160,15 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       mergeCheck.clear();
       for (const g of writtenGroups) {
         if (g.inst === null) continue;
+        moves.mark(g.inst, g.members);
         g.inst.count = g.members.length;
         g.inst.markChanged();
       }
       writtenGroups.clear();
       finish();
     },
+    upload: (renderer) => void moves.places.upload(renderer),
+    drawn: () => moves.places.drawn(),
     diagnostics: () => ({
       ...counts,
       single: Math.max(0, marked - counts.batched - mergedCount),
@@ -1151,6 +1222,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       byRoot.clear();
       dirty.clear();
       movedNow.clear();
+      moves.places.dispose();
       disposed = true;
     },
   };

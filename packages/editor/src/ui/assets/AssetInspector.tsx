@@ -159,7 +159,7 @@ export function AssetInspector(p: AssetInspectorProps): JSX.Element | null {
             className="tl-btn tl-btn--small"
             aria-label={`delete asset ${a.displayName}`}
             onClick={() => p.onDelete(a.assetId)}
-            title="Remove this asset from the project (refused while an object, prefab, material, document or script still uses it; one undo brings it back)"
+            title="Remove this asset from the project, and with a model the materials and pictures its import made for it, unless something else uses them (refused while an object, prefab, material, document or script still uses the asset; one undo brings everything back)"
           >
             delete
           </button>

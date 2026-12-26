@@ -355,6 +355,8 @@ its `textures/`, Blender's export layout), the KTX2 is encoded from that PNG
 instead of the lossy copy inside; a PNG of another size is not taken.
 Every publish of a model takes the same step: an upload, a folder import,
 the file check's re-import of a changed file, and a pack's models.
+Deleting the model takes these pictures along
+([below](#deleting-assets-prefabs-and-scripts)).
 
 The project setting **Import → Extract model textures**
 (`import_extract_textures`: 0 *New models*, the default; 1 *Every model*)
@@ -410,6 +412,8 @@ valid is left out and reported (`folderImport.settingsIgnored`,
 material is its own undo step, before the import's. A graph material, its
 instance and their binding are commands after it, so the project's revision
 then is past the one the import answers; one undo takes them back with it.
+All of these materials go again with the last model that wears them
+([Deleting](#deleting-assets-prefabs-and-scripts)).
 
 ## Packed textures and texture arrays
 
@@ -690,6 +694,25 @@ An asset's file and its `.tlasset` leave the game folder with it. Their bytes
 are kept aside while the project stays open, so one undo brings it back as it
 was.
 
+**A model takes along what its import made for it**, by this delete and by the
+one of many below, in the same undo: the pictures the import wrote out of its
+file (those of earlier versions of the file too) and their
+`<model>_textures/` folder once that is empty; its own instances of the graph
+materials the file brought; and the graph or foliage material it shared, with
+the last model that wore it. The editor says what went along. What stays:
+
+- whatever something else still uses (a material that another object wears
+  stays with its pictures);
+- what somebody put there or changed: a picture beside the model or in its
+  `textures/`, any other file in the picture folder, a material made or changed
+  by hand;
+- what may be in use without a reference that says so: a picture or material
+  with an address or a label, and a picture a packed texture was made of.
+
+Over MCP such a delete answers as `deleteResources` (its change lists all that
+was removed); a model without anything of the kind answers as any other asset
+(`removeAsset`).
+
 **Many at once.** `deleteResources {items?: [{kind, id}], folders?:
 ["assets/old"]}` deletes any number of assets and resources, and folders with
 everything the project holds in them: one command, one revision, one undo.
@@ -698,7 +721,8 @@ In the project window it is Delete with several items or a folder chosen.
 - What something outside the selection still uses stays, and the answer says
   what uses it (`kept`: kind, id and why). Items used only by others of the
   selection go with them, so a level's prefab, its materials and their
-  textures go together.
+  textures go together. What a chosen model takes along (above) is not named
+  in `kept` when it stays, for nobody asked for it.
 - A scene is not deleted this way (delete it on its own, once it is empty).
 - A folder goes when nothing is left in it. A file the project does not track
   (notes, a `.blend`) is never deleted, so its folder stays with it.

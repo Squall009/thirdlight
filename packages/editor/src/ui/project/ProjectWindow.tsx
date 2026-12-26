@@ -276,9 +276,9 @@ export function ProjectWindow(p: Props): JSX.Element {
     run,
     onError: setError,
     onDeleted: (change) => {
-      setChosen(new Set(change === null ? [] : keysLeft(chosen, change)));
+      setChosen(new Set(keysLeft(chosen, change)));
       // The folder shown went too: its parent shows.
-      if (change === null || folder === null) return;
+      if (folder === null) return;
       const gone = goneIn(change);
       let shown = folder;
       while (shown !== '' && gone.folder(shown)) shown = folderOfPath(shown);
