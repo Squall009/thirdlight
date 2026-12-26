@@ -1,0 +1,24 @@
+{
+  "name": "@thirdlight/game-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Thirdlight game server: a Node program that runs an exported game's simulation with no page, lets players join it over the network and keeps its saves on disk. Bundled at build time into one program every game's dedicated server and every player-hosted game runs.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@thirdlight/game-host": "0.1.0",
+    "@thirdlight/physics-rapier": "0.1.0",
+    "@thirdlight/project-model": "0.1.0",
+    "@thirdlight/runtime": "0.1.0",
+    "@thirdlight/shared": "0.1.0",
+    "@thirdlight/voxel": "0.1.0",
+    "fzstd": "0.1.1",
+    "ws": "8.23.4"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "sideEffects": false
+}
