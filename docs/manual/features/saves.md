@@ -3,7 +3,7 @@
 Project save slots, what a save keeps, the save schema and its settings
 document, where saves are stored and what a refused write says. Step by
 step: [the saves guide](../guides/saves.md); the fields:
-[Project saves](../reference/content-blocks-shell.md#content-saveSchema).
+[Project saves](../reference/content-blocks-behavior-groups.md#content-saveSchema).
 
 ## Saves
 
@@ -51,7 +51,8 @@ Project Settings → **Saves** (MCP: `setSaveSchema {schema | null}`):
   hitboxes as the game changed them, where
   [loose objects](physics.md#loose-objects-crates-barrels-balls) lie and how
   they move, where [people and animals](physics.md#people-and-animals-you-bump-into)
-  stand who do not go back after a push, the states and parameters of the
+  stand who do not go back after a push, where [walkers](walkers.md) are and
+  where they are going, the states and parameters of the
   animators and what the [sprites](sprites.md) show; a save made before animators were kept
   leaves them as they are), *where the play stands* (`world`,
   above).

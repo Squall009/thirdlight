@@ -11,6 +11,9 @@
  * the editor feed's `voxelsChanged` comes here, and the chunks it names are
  * read again and swap in together. A revision missed (the feed is best
  * effort) or files changed behind the backend: the world is read again whole.
+ * The far nodes over a change follow once the backend's far cache has it,
+ * which an edit mode puts off until it is left: the page hears whether they
+ * wait (`farView`) and can ask for them now (`farNow`).
  * A kit or piece seed change sets the streamer's piece table, which derives
  * again only the chunks whose pieces it changes, swapping in as one group.
  *
@@ -46,7 +49,7 @@
  */
 import { readAgain, UNREACHABLE_WAIT_MS, UnreachableError } from '@thirdlight/shared';
 import { ChunkCoverStream, ChunkDrawBatcher, chunksPerRegionSide, STAMP_CLASS, type CoverClearBoxes, type FlowField, chunkDrawBatchTransfer, chunkKey, FarWalkNodes, flowArrowsIn, residentFlowCells, streamerSurfaceSource, streamerWalkSource, VOXEL_SIZE_M, walkRay, walkWithGrids, worldPieceTable, worldStreamer, type ChunkCoord, type PlacedGrid, type PieceKitSource, type VoxelStreamer, type WalkSource } from '@thirdlight/voxel';
-import { RangeWorld, type WorldChange } from './range-world';
+import { RangeWorld, type FarView, type WorldChange } from './range-world';
 import { SceneOverlays, type OverlayWorld } from './scene-voxels-overlays';
 import { SceneRooms } from './scene-voxels-rooms';
 import { SceneGridStream } from './scene-voxels-grids';
@@ -243,6 +246,13 @@ async function open(m: Extract<SceneVoxelsIn, { t: 'open' }>): Promise<void> {
   w.pieces = { kits: kits.kits, seed: kits.pieceSeed };
   const streamer = worldStreamer({ grid: world.grid, source: world.source, pool: world.pool, pieces: worldPieceTable(kits.kits, kits.pieceSeed), far: world.far }, m);
   w.world = world;
+  world.streamedBy(streamer);
+  const farView = (view: FarView): void => {
+    if (!w.closed) post({ t: 'farView', world: w.name, view });
+  };
+  world.onFarView = farView;
+  // Nothing waits in a world just read (the page may still show what waited in the reader before it).
+  farView('current');
   w.streamer = streamer;
   if (flowNow !== null) streamer.flow.set(flowNow);
   // The far nodes drawn, kept for the walk before the batches hand their buffers to the page.
@@ -282,6 +292,7 @@ async function open(m: Extract<SceneVoxelsIn, { t: 'open' }>): Promise<void> {
   if (focus !== null) streamer.setFocus(focus.x, focus.y, focus.z);
   if (mapEye !== null) streamer.setMap(mapEye);
   void stream(w, streamer);
+  world.placeGrids(streamer, w.places.values());
   syncGrids(w);
   for (const c of w.early.splice(0)) await change(w, c);
 }
@@ -401,6 +412,7 @@ scope.onmessage = (e) => {
       const w = worlds.get(m.world);
       if (w === undefined) break;
       w.places = new Map(m.places.map((p) => [p.gridId, p]));
+      if (w.world !== null && w.streamer !== null) w.world.placeGrids(w.streamer, m.places);
       syncGrids(w);
       break;
     }
@@ -420,6 +432,9 @@ scope.onmessage = (e) => {
       else void change(w, m.change);
       break;
     }
+    case 'farNow':
+      void worlds.get(m.world)?.world?.farCurrent();
+      break;
     case 'relief': {
       const w = worlds.get(m.world);
       if (w === undefined) break;

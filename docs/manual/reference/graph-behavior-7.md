@@ -1,8 +1,112 @@
-# Graph: Visual script (part 7, from Choose option (`api.dialogue.choose`))
+# Graph: Visual script (part 7, from Dialogue)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="graph-behavior--dialogue"></a>
+## Dialogue
+
+- Start dialogue (`api.dialogue.start`): Start a conversation (at its Start, a named entry, or any node); bindings are values its lines and conditions read as $name. Returns the conversation number, or 0 (unknown dialogue, entry or node, or one is running).
+- Stop dialogue (`api.dialogue.stop`): End the running conversation.
+- Dialogue running (`api.dialogue.isRunning`): A conversation is running (this one, when given).
+- Dialogue state (`api.dialogue.current`): The conversation now (null when none).
+- Advance dialogue (`api.dialogue.advance`): Advance: reveal the rest of the line, or go on after it.
+- Choose option (`api.dialogue.choose`): Pick an option of the choice shown (0 = the first shown).
+- Resume dialogue (`api.dialogue.resume`): Continue after a Signal node that waits.
+- Set dialogue skip (`api.dialogue.setSkip`): Skip lines already seen (until an unseen line or a choice).
+- Set dialogue auto (`api.dialogue.setAuto`): The player's auto-advance (null: the project's setting).
+- Set text speed (`api.dialogue.setTextSpeed`): The player's text speed in characters per second (0: whole lines at once; null: the project's setting).
+- Dialogue events (`api.dialogue.events`): The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
+- Dialogue event (`api.dialogue.event`): The first dialogue event of the previous step of this kind (and signal name), or null.
+- Dialogue variable (`api.dialogue.get`): A dialogue variable (null when unset).
+- Set dialogue variable (`api.dialogue.set`): Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
+- Line seen (`api.dialogue.seen`): The line (or option) was seen: "dialogueId/nodeId".
+
+<a id="node-behavior--api-dialogue-start"></a>
+### Start dialogue (`api.dialogue.start`)
+
+Start a conversation (at its Start, a named entry, or any node); bindings are values its lines and conditions read as $name. Returns the conversation number, or 0 (unknown dialogue, entry or node, or one is running).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `dialogueId` "dialogue" (string)
+- `entry` (string)
+- `node` (string)
+- `bindings` (map)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `dialogueId` | dialogue | string | `""` | ≤ 256 chars |
+| `entry` | entry | string | `""` | ≤ 256 chars |
+| `node` | node | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-dialogue-stop"></a>
+### Stop dialogue (`api.dialogue.stop`)
+
+End the running conversation.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+<a id="node-behavior--api-dialogue-is-running"></a>
+### Dialogue running (`api.dialogue.isRunning`)
+
+A conversation is running (this one, when given).
+
+Inputs:
+
+- `conversation` (number)
+
+Outputs:
+
+- `value` (boolean)
+
+<a id="node-behavior--api-dialogue-current"></a>
+### Dialogue state (`api.dialogue.current`)
+
+The conversation now (null when none).
+
+Outputs:
+
+- `conversation` (number)
+- `dialogueId` "dialogue" (string)
+- `nodeId` "node" (string)
+- `kind` (string)
+- `speaker` (string)
+- `text` (string)
+- `revealed` (number)
+- `total` (number)
+- `options` (list)
+- `found` (boolean)
+
+<a id="node-behavior--api-dialogue-advance"></a>
+### Advance dialogue (`api.dialogue.advance`)
+
+Advance: reveal the rest of the line, or go on after it.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
 
 <a id="node-behavior--api-dialogue-choose"></a>
 ### Choose option (`api.dialogue.choose`)

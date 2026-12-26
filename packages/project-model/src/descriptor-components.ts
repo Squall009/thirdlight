@@ -36,6 +36,7 @@ import { COLLIDER_CAMERA_MODES } from './collider-fields';
 import { DEFAULT_COLLIDER_DEPTH, MAX_COLLIDER_DEPTH } from './shape-2d-3d';
 import { SOCKET_ATTACH_CONFLICTS, SOCKET_ATTACH_LIMITS } from './sockets';
 import { heldInViewExcludes } from './view-attach-descriptor';
+import { walkerExcludes } from './walker-descriptor';
 import { MODEL_SKELETON_MODES } from './parts';
 import { MODE_BLENDS, MODE_DEFAULTS, MODE_LIMITS, MODE_PHYSICS, MODE_UNGROUPED } from './modes';
 import { CAMERA_BLENDS, CAMERA_EXPOSURE_METERING, CAMERA_OCCLUSION_MODES, CAMERA_PATH_LIMITS, CAMERA_RAIL_MODES, CAMERA_REGION_DEFAULTS, CAMERA_REGION_LIMITS, FIRST_PERSON_PITCH_DEFAULTS as FPD, VIRTUAL_CAMERA_DEFAULTS as VCD, VIRTUAL_CAMERA_LIMITS as VCL, VIRTUAL_CAMERA_RIGS } from './cameras';
@@ -409,6 +410,7 @@ export const controller: ComponentDescriptor = {
     { component: 'gravity', reason: 'the character falls under its own controller' },
     { component: 'netTransform', reason: 'the character moves by input, not by its server' },
     { component: 'characterBody', reason: 'the controller says how big, heavy and strong the character is' },
+    walkerExcludes('controller'),
   ],
   prefab: true,
   rules: PHYSICS_RULES,
@@ -624,7 +626,7 @@ export const socketAttach: ComponentDescriptor = {
   // A socket needs its target (picked first; the node starts as a placeholder name picked from the target's list next).
   add: { kind: 'pick', value: {}, pick: ['target'] },
   handles: [],
-  excludes: [...SOCKET_ATTACH_CONFLICTS.map((c) => ({ component: c, reason: 'a physics body is posed by physics, not by a socket' })), heldInViewExcludes('socketAttach'), { component: 'characterBody', reason: 'what rides a socket is held, not pushed aside' }],
+  excludes: [...SOCKET_ATTACH_CONFLICTS.map((c) => ({ component: c, reason: 'a physics body is posed by physics, not by a socket' })), heldInViewExcludes('socketAttach'), walkerExcludes('socketAttach'), { component: 'characterBody', reason: 'what rides a socket is held, not pushed aside' }],
   prefab: true,
 };
 
@@ -1010,7 +1012,7 @@ export const mover: ComponentDescriptor = {
   ],
   icon: 'mover',
   handles: [{ kind: 'path', label: 'Waypoints', bind: { points: 'waypoints' }, space: 'local', loop: when('mode', 'loop') }],
-  excludes: [{ component: 'controller', reason: 'the player moves by input, not along waypoints' }, { component: 'socketAttach', reason: 'a socket poses the object every step; a mover follows its waypoints' }, { component: 'patrol', reason: 'a mover and a patrol would both move it' }, { component: 'gravity', reason: 'a mover sets its position itself' }, { component: 'netTransform', reason: 'a mover and its server would both move it' }, { component: 'physicsBody', reason: 'a mover follows its waypoints, whatever is in its way' }, heldInViewExcludes('mover')],
+  excludes: [{ component: 'controller', reason: 'the player moves by input, not along waypoints' }, { component: 'socketAttach', reason: 'a socket poses the object every step; a mover follows its waypoints' }, { component: 'patrol', reason: 'a mover and a patrol would both move it' }, { component: 'gravity', reason: 'a mover sets its position itself' }, { component: 'netTransform', reason: 'a mover and its server would both move it' }, { component: 'physicsBody', reason: 'a mover follows its waypoints, whatever is in its way' }, heldInViewExcludes('mover'), walkerExcludes('mover')],
   prefab: true,
 };
 
@@ -1346,6 +1348,7 @@ export const netTransform: ComponentDescriptor = {
     { component: 'gravity', reason: 'its server sets its height' },
     { component: 'physicsBody', reason: 'its server moves it, not physics' },
     heldInViewExcludes('netTransform'),
+    walkerExcludes('netTransform'),
   ],
   prefab: true,
 };

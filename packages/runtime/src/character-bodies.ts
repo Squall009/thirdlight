@@ -36,11 +36,14 @@ import type { BodyFeeds } from './animator-system';
 import type { SuspensionCandidates } from './body-suspension';
 import { BumpBody, type BumpWorld } from './bump-body';
 import { BumpContacts, type Bumper } from './bump-contacts';
+import { goingOf } from './bump-going';
 import type { BumpTold } from './bump-told';
 import { Footing } from './footing';
 import { finiteVec } from './geometry3';
 import { LooseContacts, type LooseBodiesAsked } from './loose-contacts';
+import { ONLY_SEEN, type Going } from './motion-path';
 import { NearList, type NearPlayers } from './near-players';
+import { isUnder } from './parent-frame';
 import { planReach, planShape } from './plan-shapes';
 import type { PhysicsPlane, PhysicsPort3D, PhysicsVec3 } from './ports';
 import type { Bystander3D, BystanderShove3D } from './ports-bodies';
@@ -339,6 +342,11 @@ export class CharacterBodySystem {
     return here.some((b) => this.host.suspended(b.id)) ? here.filter((b) => !this.host.suspended(b.id)) : here;
   }
 
+  /** The player characters in the game, where they are now. */
+  playersNow(): readonly Player[] {
+    return this.host.players().map((id) => this.playerNow(id)).filter((p): p is Player => p !== null);
+  }
+
   /** A player character where it is now (null: it takes no part). */
   private playerNow(id: string): Player | null {
     const now = this.host.player(id);
@@ -399,7 +407,7 @@ export class CharacterBodySystem {
       return;
     }
     const here = this.loadedOf(this.near());
-    const players = this.host.players().map((id) => this.playerNow(id)).filter((p): p is Player => p !== null);
+    const players = this.playersNow();
     let lively = false;
     for (const b of here) {
       this.look(b);
@@ -455,15 +463,8 @@ export class CharacterBodySystem {
 
   /** One is under the other (a rider on a horse). */
   private belongTogether(a: string, b: string): boolean {
-    const under = (id: string, of: string): boolean => {
-      let up = this.host.parentOf(id);
-      for (let depth = 0; up !== null && up !== undefined && depth < 64; depth += 1) {
-        if (up === of) return true;
-        up = this.host.parentOf(up);
-      }
-      return false;
-    };
-    return under(a, b) || under(b, a);
+    const parentOf = (id: string): string | null | undefined => this.host.parentOf(id);
+    return isUnder(a, b, parentOf) || isUnder(b, a, parentOf);
   }
 
   /** The step's bumps as events, one for each side. */
@@ -490,6 +491,17 @@ export class CharacterBodySystem {
   /** How each of those moves whose animators are told. */
   feeds(): BodyFeeds {
     return this.told;
+  }
+
+  /** Whether an object is one of these. */
+  has(id: string): boolean {
+    return this.bodies.has(id);
+  }
+
+  /** How one of these goes about, for the clips of its animators. */
+  going(id: string): Going {
+    const b = this.bodies.get(id);
+    return b === undefined ? ONLY_SEEN : goingOf(b, this.world.dt);
   }
 
   /** What one of these sounds like when it is bumped into (null: nothing, or it is none). */
@@ -535,6 +547,22 @@ export class CharacterBodySystem {
     const before = worldTransformOf(b.id, this.host.prev(), parentOf)?.position;
     const velocity = [0, 1, 2].map((k) => (now === undefined || before === undefined ? 0 : (now[k]! - before[k]!) * this.host.hz)) as [number, number, number];
     return { velocity, settings: b.settings, awake: velocity.some((v) => v !== 0) };
+  }
+
+  /** The body of an object that walks by itself, switched off or not (undefined: it has none). */
+  bodyOf(id: string): BumpBody | undefined {
+    return this.bodies.get(id);
+  }
+
+  /** An object was put somewhere: if it is one of these it stands there now. */
+  put(id: string): void {
+    this.bodies.get(id)?.start(this.world);
+  }
+
+  /** An object is to be held by the world in this step, wherever it is: it takes part. */
+  joins(id: string): void {
+    const b = this.bodies.get(id);
+    if (b !== undefined) this.list.joins(b);
   }
 
   /** Throw one of these by (x, y, z) m/s (false: it is none, gives way to nobody, or its ground is not loaded). */

@@ -29,7 +29,7 @@ Arguments (`args`):
 <a id="op-setAddress"></a>
 ## setAddress
 
-Writes: [`content.loadable`](content-blocks-shell.md#content-loadable), [`content.assets`](content-blocks-shell.md#content-assets).
+Writes: [`content.loadable`](content-blocks-behavior-groups.md#content-loadable), [`content.assets`](content-blocks-behavior-groups.md#content-assets).
 
 Arguments (`args`):
 
@@ -58,7 +58,7 @@ Types: [`AnimatorController`](types-a-f.md#type-animator-controller).
 <a id="op-setAssetOptions"></a>
 ## setAssetOptions
 
-Writes: [`content.assets`](content-blocks-shell.md#content-assets).
+Writes: [`content.assets`](content-blocks-behavior-groups.md#content-assets).
 
 Arguments (`args`):
 
@@ -94,7 +94,7 @@ interface SetAssetOptionsArgs {
 <a id="op-setBehaviorGroups"></a>
 ## setBehaviorGroups
 
-Writes: [`content.behaviorGroups`](content-blocks-animators.md#content-behaviorGroups).
+Writes: [`content.behaviorGroups`](content-blocks-behavior-groups.md#content-behaviorGroups).
 
 Arguments (`args`):
 
@@ -179,7 +179,7 @@ Types: [`RetiredObject`](types-p-s.md#type-retired-object).
 <a id="op-setCollisionLayers"></a>
 ## setCollisionLayers
 
-Writes: [`content.collisionLayers`](content-blocks-shell.md#content-collisionLayers).
+Writes: [`content.collisionLayers`](content-blocks-behavior-groups.md#content-collisionLayers).
 
 Arguments (`args`):
 
@@ -220,7 +220,7 @@ interface SetComponentArgs {
 <a id="op-setDialogue"></a>
 ## setDialogue
 
-Writes: [`content.dialogues`](content-blocks-shell.md#content-dialogues).
+Writes: [`content.dialogues`](content-blocks-behavior-groups.md#content-dialogues).
 
 Arguments (`args`):
 
@@ -233,7 +233,7 @@ Types: [`GraphData`](types-f-p.md#type-graph-data).
 <a id="op-setDialogueSettings"></a>
 ## setDialogueSettings
 
-Writes: [`content.dialogueSettings`](content-blocks-shell.md#content-dialogueSettings).
+Writes: [`content.dialogueSettings`](content-blocks-behavior-groups.md#content-dialogueSettings).
 
 Arguments (`args`):
 
@@ -285,7 +285,7 @@ Types: [`EnvironmentConfig`](types-a-f.md#type-environment-config), [`SceneEnvir
 <a id="op-setEventCues"></a>
 ## setEventCues
 
-Writes: [`content.eventCues`](content-blocks-shell.md#content-eventCues).
+Writes: [`content.eventCues`](content-blocks-behavior-groups.md#content-eventCues).
 
 Arguments (`args`):
 
@@ -298,7 +298,7 @@ Types: [`EventCue`](types-a-f.md#type-event-cue).
 <a id="op-setGraph"></a>
 ## setGraph
 
-Writes: [`content.graphs`](content-blocks-shell.md#content-graphs).
+Writes: [`content.graphs`](content-blocks-behavior-groups.md#content-graphs).
 
 Arguments (`args`):
 
@@ -337,7 +337,7 @@ Types: [`RetiredObject`](types-p-s.md#type-retired-object).
 <a id="op-setLabels"></a>
 ## setLabels
 
-Writes: [`content.loadable`](content-blocks-shell.md#content-loadable), [`content.assets`](content-blocks-shell.md#content-assets).
+Writes: [`content.loadable`](content-blocks-behavior-groups.md#content-loadable), [`content.assets`](content-blocks-behavior-groups.md#content-assets).
 
 Arguments (`args`):
 
@@ -366,7 +366,7 @@ Types: [`LightingBake`](types-f-p.md#type-lighting-bake).
 <a id="op-setLightLayers"></a>
 ## setLightLayers
 
-Writes: [`content.lightLayers`](content-blocks-shell.md#content-lightLayers).
+Writes: [`content.lightLayers`](content-blocks-behavior-groups.md#content-lightLayers).
 
 Arguments (`args`):
 
@@ -416,7 +416,7 @@ Types: [`GameMode`](types-f-p.md#type-game-mode).
 <a id="op-setNetEndpoints"></a>
 ## setNetEndpoints
 
-Writes: [`content.netEndpoints`](content-blocks-shell.md#content-netEndpoints).
+Writes: [`content.netEndpoints`](content-blocks-behavior-groups.md#content-netEndpoints).
 
 Arguments (`args`):
 
@@ -429,7 +429,7 @@ Types: [`NetEndpoint`](types-f-p.md#type-net-endpoint).
 <a id="op-setOnline"></a>
 ## setOnline
 
-Writes: [`content.online`](content-blocks-shell.md#content-online).
+Writes: [`content.online`](content-blocks-behavior-groups.md#content-online).
 
 Arguments (`args`):
 
@@ -442,7 +442,7 @@ Types: [`SetOnlineArgs`](types-p-s.md#type-set-online-args).
 <a id="op-setPlayers"></a>
 ## setPlayers
 
-Writes: [`content.players`](content-blocks-shell.md#content-players).
+Writes: [`content.players`](content-blocks-behavior-groups.md#content-players).
 
 Arguments (`args`):
 
@@ -455,7 +455,7 @@ Types: [`SetPlayersArgs`](types-p-s.md#type-set-players-args).
 <a id="op-setSaveSchema"></a>
 ## setSaveSchema
 
-Writes: [`content.saveSchema`](content-blocks-shell.md#content-saveSchema).
+Writes: [`content.saveSchema`](content-blocks-behavior-groups.md#content-saveSchema).
 
 Arguments (`args`):
 
@@ -492,7 +492,7 @@ Types: [`ScriptLibraryPatch`](types-p-s.md#type-script-library-patch).
 <a id="op-setSettings"></a>
 ## setSettings
 
-Writes: [`content.settings`](content-blocks-shell.md#content-settings).
+Writes: [`content.settings`](content-blocks-behavior-groups.md#content-settings).
 
 Arguments (`args`):
 
@@ -507,7 +507,7 @@ interface SetSettingsArgs {
 <a id="op-setShell"></a>
 ## setShell
 
-Writes: [`content.shell`](content-blocks-shell.md#content-shell).
+Writes: [`content.shell`](content-blocks-behavior-groups.md#content-shell).
 
 Arguments (`args`):
 
@@ -520,7 +520,7 @@ Types: [`GameShell`](types-f-p.md#type-game-shell).
 <a id="op-setSpeaker"></a>
 ## setSpeaker
 
-Writes: [`content.speakers`](content-blocks-shell.md#content-speakers).
+Writes: [`content.speakers`](content-blocks-behavior-groups.md#content-speakers).
 
 Arguments (`args`):
 
@@ -546,7 +546,7 @@ Types: [`SpriteSheet`](types-p-s.md#type-sprite-sheet).
 <a id="op-setStartScenes"></a>
 ## setStartScenes
 
-Writes: [`content.startScenes`](content-blocks-shell.md#content-startScenes).
+Writes: [`content.startScenes`](content-blocks-behavior-groups.md#content-startScenes).
 
 Arguments (`args`):
 
@@ -563,7 +563,7 @@ type SceneIndexArgs =
 <a id="op-setTags"></a>
 ## setTags
 
-Writes: [`content.tags`](content-blocks-shell.md#content-tags).
+Writes: [`content.tags`](content-blocks-behavior-groups.md#content-tags).
 
 Arguments (`args`):
 
@@ -581,7 +581,7 @@ interface SetTagsArgs {
 <a id="op-setTimeline"></a>
 ## setTimeline
 
-Writes: [`content.timelines`](content-blocks-shell.md#content-timelines).
+Writes: [`content.timelines`](content-blocks-behavior-groups.md#content-timelines).
 
 Arguments (`args`):
 
@@ -627,7 +627,7 @@ Types: [`UiDocument`](types-s-w.md#type-ui-document).
 <a id="op-setUiTheme"></a>
 ## setUiTheme
 
-Writes: [`content.uiThemes`](content-blocks-shell.md#content-uiThemes).
+Writes: [`content.uiThemes`](content-blocks-behavior-groups.md#content-uiThemes).
 
 Arguments (`args`):
 
@@ -688,7 +688,7 @@ interface UnpackPrefabArgs {
 <a id="op-updateAssets"></a>
 ## updateAssets
 
-Writes: [`content.assets`](content-blocks-shell.md#content-assets).
+Writes: [`content.assets`](content-blocks-behavior-groups.md#content-assets).
 
 Arguments (`args`):
 
@@ -744,7 +744,7 @@ interface UpdateEntityArgs {
 <a id="op-updatePrefab"></a>
 ## updatePrefab
 
-Writes: [`content.prefabs`](content-blocks-shell.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-behavior-groups.md#content-prefabs).
 
 Arguments (`args`):
 

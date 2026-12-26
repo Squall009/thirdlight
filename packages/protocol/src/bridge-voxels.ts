@@ -20,7 +20,7 @@ import type { VoxelsChangedPayload } from './ws-events';
 export const BRIDGE_VOXEL_CHANGE_MAX_BYTES = BRIDGE_MESSAGE_MAX_BYTES - 1024;
 
 /** The change fields a play reads (the feed's, without op, requestId and origin). */
-const CHANGE_KEYS = ['world', 'revision', 'chunks', 'reread', 'box', 'parts', 'materialSwaps', 'files', 'grids', 'water', 'plantTiles'] as const;
+const CHANGE_KEYS = ['world', 'before', 'revision', 'chunks', 'reread', 'box', 'parts', 'materialSwaps', 'files', 'grids', 'water', 'plantTiles'] as const;
 const BOX_KEYS = ['minX', 'minY', 'minZ', 'maxX', 'maxY', 'maxZ'] as const;
 
 /** A change as the bridge carries it (`whole`: only its world and revision; read the world again). */
@@ -39,7 +39,7 @@ const ints = (v: unknown, n: number): boolean => Array.isArray(v) && v.length ==
 const list = (v: unknown, each: (x: unknown) => boolean): boolean => Array.isArray(v) && v.every(each);
 const boxOk = (v: unknown): boolean => isPlainObject(v) && Object.keys(v).length === BOX_KEYS.length && BOX_KEYS.every((k) => int(v[k]));
 const chunksOk = (v: unknown): boolean => list(v, (c) => ints(c, 3));
-const isVoxelWorldName = (v: unknown): v is string => typeof v === 'string' && VOXEL_WORLD_NAME_RE.test(v);
+export const isVoxelWorldName = (v: unknown): v is string => typeof v === 'string' && VOXEL_WORLD_NAME_RE.test(v);
 
 /** Why a bridged change is refused (null: it is one). */
 export function bridgeVoxelChangeProblem(v: unknown): string | null {
@@ -51,6 +51,7 @@ export function bridgeVoxelChangeProblem(v: unknown): string | null {
     return null;
   }
   for (const k of Object.keys(v)) if (!(CHANGE_KEYS as readonly string[]).includes(k)) return `unknown change field "${k}"`;
+  if (!int(v['before'], 0) || v['before'] > v['revision']) return 'change.before must be an integer from 0 to change.revision';
   if (!chunksOk(v['chunks'])) return 'change.chunks must be [cx, cy, cz] lists';
   if (v['reread'] !== undefined && v['reread'] !== 'box') return 'change.reread must be "box"';
   if (!boxOk(v['box'])) return 'change.box must be a cell box';

@@ -1,8 +1,26 @@
-# Graph: Script function (part 3, from Sockets)
+# Graph: Script function (part 3, from Camera)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Script function node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="graph-behavior-function--camera"></a>
+## Camera
+
+- [Activate camera](graph-behavior-5.md#node-behavior--api-camera-activate) (`api.camera.activate`, as in `behavior`): Enable a virtual camera and bring it in front of the cameras of its priority (it goes live unless a higher priority is enabled). `false` when there is no such camera.
+- [Deactivate camera](graph-behavior-5.md#node-behavior--api-camera-deactivate) (`api.camera.deactivate`, as in `behavior`): Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
+- [Set camera priority](graph-behavior-5.md#node-behavior--api-camera-set-priority) (`api.camera.setPriority`, as in `behavior`): Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
+- [Set camera target](graph-behavior-5.md#node-behavior--api-camera-set-target) (`api.camera.setTarget`, as in `behavior`): Point a camera at another target entity ('' for none). An empty entity means this object.
+- [Set camera rig](graph-behavior-5.md#node-behavior--api-camera-set) (`api.camera.set`, as in `behavior`): Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset, how fast it turns (rotateSpeed: degrees a second at full input; pointerSpeed: degrees for 100 pixels of mouse movement), and a first person camera's lean (−1 left to 1 right; null gives it back to its
+- [Turn camera](graph-behavior-5.md#node-behavior--api-camera-turn) (`api.camera.turn`, as in `behavior`): Turn a camera by whole steps (an orbit-a-point camera: its turn step; positive turns left).
+- [Shake camera](graph-behavior-5.md#node-behavior--api-camera-shake) (`api.camera.shake`, as in `behavior`): Shake the view: up to `amplitude` metres (and `rotation` degrees), `frequency` times a second (default 8), fading out over `seconds`. Seeded: the same run shakes the same way (`seed` picks another pattern).
+- [Kick camera](graph-behavior-5.md#node-behavior--api-camera-kick) (`api.camera.kick`, as in `behavior`): Kick the view and let it swing back within `seconds` (default 0.3): a shot's recoil, a blow. `up`, `side` (to the right) and `roll` (tilted to the right) are degrees at its height, an eighth of the way in. Kicks add up. What a script aims through the view (`screenToRay`) goes where the kicked view looks. For a recoil the player has to pull back down, turn the camera itself too (`set` its pitch). `
+- [Set see-through](graph-behavior-5.md#node-behavior--api-camera-set-see-through) (`api.camera.setSeeThrough`, as in `behavior`): Change see-through (each field optional; the rest stay as the project or an earlier call set them): what stands between the camera and a subject thins to a dither in a soft circle round it. Whether it is on is the live camera's choice (its occlusion mode) until a call names `enabled`, which then holds over every camera; `enabled: null` gives it back to the cameras. `subjects` are entity ids (as ma
+- [Live camera](graph-behavior-5.md#node-behavior--api-camera-live) (`api.camera.live`, as in `behavior`): The live virtual camera, or null while none is (the view holds the default pose).
+- [Camera blending](graph-behavior-5.md#node-behavior--api-camera-blending) (`api.camera.blending`, as in `behavior`): A blend between two cameras is in progress.
+- [Camera state](graph-behavior-5.md#node-behavior--api-camera-get) (`api.camera.get`, as in `behavior`): A virtual camera's live rig values, or null when there is no such camera.
+- [World to screen](graph-behavior-5.md#node-behavior--api-camera-world-to-screen) (`api.camera.worldToScreen`, as in `behavior`): Where a world point appears on screen (x, y 0–1 from the top left), how far in front of the camera it is, and whether it is in view.
+- [Screen to ray](graph-behavior-5.md#node-behavior--api-camera-screen-to-ray) (`api.camera.screenToRay`, as in `behavior`): The ray from the camera through a screen point (x, y 0–1 from the top left): its origin and unit direction.
 
 <a id="graph-behavior-function--sockets"></a>
 ## Sockets
@@ -16,10 +34,10 @@ The Script function node catalogue: port types, then each category's nodes with 
 ## Materials
 
 - [Set material parameter](graph-behavior-5.md#node-behavior--api-materials-set) (`api.materials.set`, as in `behavior`): Set a parameter on one object: a number (float), 2–4 numbers (vec2–4), "#rrggbb" (colour) or a texture asset id of the game ("" for none). Other objects wearing the material keep their values. False when refused. An empty entity means this object.
-- [Material parameter](graph-behavior-5.md#node-behavior--api-materials-get) (`api.materials.get`, as in `behavior`): A parameter's value on an object now: what a script set, else the object's authored override, else the material's default (null: no such parameter, or a data parameter). An empty entity means this object.
-- [Reset material parameter](graph-behavior-5.md#node-behavior--api-materials-reset) (`api.materials.reset`, as in `behavior`): Put a parameter (or, without one, every parameter scripts set) of an object back to its authored value; a data parameter back to its starting cells. An empty entity means this object.
-- [Write material data](graph-behavior-5.md#node-behavior--api-materials-set-data) (`api.materials.setData`, as in `behavior`): Write a rectangle of cells of a data parameter: x, y, width, height in cells (cell [0, 0] sits at UV (0, 0)); bytes = RGBA 0–255 per cell, row by row from y (width × height × 4 numbers). False when refused (outside the grid, wrong length). An empty entity means this object.
-- [Material data cell](graph-behavior-5.md#node-behavior--api-materials-get-data) (`api.materials.getData`, as in `behavior`): One cell of a data parameter on an object as [r, g, b, a] (0–255), or null (no such parameter or cell). An empty entity means this object.
+- [Material parameter](graph-behavior-6.md#node-behavior--api-materials-get) (`api.materials.get`, as in `behavior`): A parameter's value on an object now: what a script set, else the object's authored override, else the material's default (null: no such parameter, or a data parameter). An empty entity means this object.
+- [Reset material parameter](graph-behavior-6.md#node-behavior--api-materials-reset) (`api.materials.reset`, as in `behavior`): Put a parameter (or, without one, every parameter scripts set) of an object back to its authored value; a data parameter back to its starting cells. An empty entity means this object.
+- [Write material data](graph-behavior-6.md#node-behavior--api-materials-set-data) (`api.materials.setData`, as in `behavior`): Write a rectangle of cells of a data parameter: x, y, width, height in cells (cell [0, 0] sits at UV (0, 0)); bytes = RGBA 0–255 per cell, row by row from y (width × height × 4 numbers). False when refused (outside the grid, wrong length). An empty entity means this object.
+- [Material data cell](graph-behavior-6.md#node-behavior--api-materials-get-data) (`api.materials.getData`, as in `behavior`): One cell of a data parameter on an object as [r, g, b, a] (0–255), or null (no such parameter or cell). An empty entity means this object.
 
 <a id="graph-behavior-function--parts"></a>
 ## Parts
@@ -149,11 +167,11 @@ The Script function node catalogue: port types, then each category's nodes with 
 <a id="graph-behavior-function--dialogue"></a>
 ## Dialogue
 
-- [Start dialogue](graph-behavior-6.md#node-behavior--api-dialogue-start) (`api.dialogue.start`, as in `behavior`): Start a conversation (at its Start, a named entry, or any node); bindings are values its lines and conditions read as $name. Returns the conversation number, or 0 (unknown dialogue, entry or node, or one is running).
-- [Stop dialogue](graph-behavior-6.md#node-behavior--api-dialogue-stop) (`api.dialogue.stop`, as in `behavior`): End the running conversation.
-- [Dialogue running](graph-behavior-6.md#node-behavior--api-dialogue-is-running) (`api.dialogue.isRunning`, as in `behavior`): A conversation is running (this one, when given).
-- [Dialogue state](graph-behavior-6.md#node-behavior--api-dialogue-current) (`api.dialogue.current`, as in `behavior`): The conversation now (null when none).
-- [Advance dialogue](graph-behavior-6.md#node-behavior--api-dialogue-advance) (`api.dialogue.advance`, as in `behavior`): Advance: reveal the rest of the line, or go on after it.
+- [Start dialogue](graph-behavior-7.md#node-behavior--api-dialogue-start) (`api.dialogue.start`, as in `behavior`): Start a conversation (at its Start, a named entry, or any node); bindings are values its lines and conditions read as $name. Returns the conversation number, or 0 (unknown dialogue, entry or node, or one is running).
+- [Stop dialogue](graph-behavior-7.md#node-behavior--api-dialogue-stop) (`api.dialogue.stop`, as in `behavior`): End the running conversation.
+- [Dialogue running](graph-behavior-7.md#node-behavior--api-dialogue-is-running) (`api.dialogue.isRunning`, as in `behavior`): A conversation is running (this one, when given).
+- [Dialogue state](graph-behavior-7.md#node-behavior--api-dialogue-current) (`api.dialogue.current`, as in `behavior`): The conversation now (null when none).
+- [Advance dialogue](graph-behavior-7.md#node-behavior--api-dialogue-advance) (`api.dialogue.advance`, as in `behavior`): Advance: reveal the rest of the line, or go on after it.
 - [Choose option](graph-behavior-7.md#node-behavior--api-dialogue-choose) (`api.dialogue.choose`, as in `behavior`): Pick an option of the choice shown (0 = the first shown).
 - [Resume dialogue](graph-behavior-7.md#node-behavior--api-dialogue-resume) (`api.dialogue.resume`, as in `behavior`): Continue after a Signal node that waits.
 - [Set dialogue skip](graph-behavior-7.md#node-behavior--api-dialogue-set-skip) (`api.dialogue.setSkip`, as in `behavior`): Skip lines already seen (until an unseen line or a choice).

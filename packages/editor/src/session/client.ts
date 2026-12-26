@@ -984,10 +984,11 @@ export class SessionClient extends SessionClientCore {
 
   /**
    * A voxel world's fine bake as its far info answers it (null: the world asks none, or its far cache is still being
-   * built); `run` pauses (false) or resumes (true) it first.
+   * built); `run` pauses (false) or resumes (true) it first. Read again and again while it bakes, so it builds nothing
+   * of what the far cache waits for.
    */
   async voxelFineBake(world: string, run?: boolean): Promise<{ bakeLevel: number; baking: boolean; paused: boolean; failed?: string; levels: Array<{ level: number; done: number; total: number }> } | null> {
-    const url = `${this.cfg.authoringOrigin}/api/v1/projects/${this.cfg.projectId}/voxels/${encodeURIComponent(world)}/far${run === undefined ? '' : '/bake'}`;
+    const url = `${this.cfg.authoringOrigin}/api/v1/projects/${this.cfg.projectId}/voxels/${encodeURIComponent(world)}/far${run === undefined ? '?settle=never' : '/bake'}`;
     const res = await fetch(url, {
       method: run === undefined ? 'GET' : 'POST',
       headers: { authorization: `Bearer ${this.cfg.authoringToken}`, origin: this.cfg.authoringOrigin, ...(run === undefined ? {} : { 'content-type': 'application/json' }) },

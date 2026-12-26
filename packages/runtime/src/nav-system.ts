@@ -207,6 +207,7 @@ export class NavSystem {
       this.asked.delete(id);
       done?.(way);
     });
+    this.map.complete = false;
     // What is there already lies still, as far as anybody knows. In one order, whatever came and went before.
     for (const id of [...bodies.ids()].sort()) this.stirred.set(id, -Infinity);
     bodies.watch((id) => void this.stirred.set(id, this.now));
@@ -241,7 +242,7 @@ export class NavSystem {
         done += at === -Infinity ? this.settle(id, mover, false) : TAKE_WORK;
       }
     }
-    this.allIn = true;
+    this.allIn = this.map!.complete = true;
     return done;
   }
 
@@ -315,7 +316,7 @@ export class NavSystem {
       this.ready.push(Object.freeze({ path, status: 'unreachable', reason, points: Object.freeze([]), length: 0 }));
       return path;
     };
-    const avoid = options !== undefined && (typeof options !== 'object' || options === null) ? null : avoidOf(options?.avoid);
+    const avoid = options !== undefined && (typeof options !== 'object' || options === null) ? null : roundsOf(options?.avoid);
     if (!isPoint(from) || !isPoint(to) || avoid === null) return refuse('invalid');
     if (this.host.solids() === undefined) return refuse('no_physics');
     const w = this.walker(options?.radius, options?.height);
@@ -329,7 +330,8 @@ export class NavSystem {
   }
 }
 
-function avoidOf(v: NavPathOptions['avoid']): { x: number; z: number; radius: number; cost: number }[] | null {
+/** Ground to rather go round, as the ways are asked for (null: it is malformed). */
+export function roundsOf(v: NavPathOptions['avoid']): { x: number; z: number; radius: number; cost: number }[] | null {
   if (v === undefined) return [];
   if (!Array.isArray(v) || v.length > AVOIDED) return null;
   const out: { x: number; z: number; radius: number; cost: number }[] = [];

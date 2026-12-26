@@ -107,7 +107,7 @@ A ladder or a net that is not a wall is a
 
 `ctx.physics.characterState(id).parkour` is what the character does with its
 hands, or null:
-[`{move, object, progress, along, up}`](../reference/script-types-ui-event-kind.md#script-type-character-parkour-state).
+[`{move, object, progress, along, up}`](../reference/script-types-behavior-timeline-event.md#script-type-character-parkour-state).
 `move` is `grab` (to an edge it just caught), `hang`, `corner`, `climbUp`,
 `jumpUp`, `leap`, `wall` or `vault`; `object` what it holds; `progress` how
 far the move is (0–1); `along` and `up` its speed to its right and up. While
@@ -132,8 +132,11 @@ object, is switched off and on:
 
 ## Animating it
 
-The player's animator gets four parameters by itself, when its controller
-defines them:
+There are two ways. In a [motion matching](../guides/motion-matching.md) state
+a clip says which move it is for, and the state picks and times it by itself:
+no parameters, no transitions. Or draw a state for each move. The player's
+animator gets four parameters for that by itself, when its controller defines
+them:
 
 | Parameter | What it is |
 |---|---|

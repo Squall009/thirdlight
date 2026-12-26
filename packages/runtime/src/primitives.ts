@@ -12,9 +12,10 @@
  *   its `onCollect` signal and a `collected` event; it comes back after its
  *   `respawn` time (never without one) or when a script restores it.
  * - `patrol`: an object that walks by itself — along waypoints (the mover's
- *   path code), or straight ahead turning at walls and ledges (a ray ahead at
- *   the middle of its body, a ray down just past its front); a `turned` event
- *   each time it turns around.
+ *   path code; one with a `walker` finds its own way from each to the next), or
+ *   straight ahead turning at walls and ledges (a ray ahead at the middle of
+ *   its body, a ray down just past its front); a `turned` event each time it
+ *   turns around.
  * - `hitbox`: an area (a box, or a sphere; a circle is the sphere of its radius) whose
  *   contacts with other hitboxes and with the character are `contact` and
  *   `separate` events for both sides, carrying the other object and the
@@ -33,7 +34,7 @@ import { characterBodyOf } from '@thirdlight/project-model';
 import { WHAT_HOLDS, type PhysicsPort3D } from './ports';
 import type { HealthEventRecord, PrimitiveEventRecord, TransformState } from './types';
 import { isPlainObject } from '@thirdlight/shared';
-import { advancePath, pathLengths, type PathState } from './path-follower';
+import { advancePath, nextPoint, nextStretch, pathLengths, type PathState } from './path-follower';
 
 type Vec3 = [number, number, number];
 
@@ -88,6 +89,8 @@ interface Fall extends Frame {
   scale: number;
   /** m/s along Y (negative: falling). */
   vy: number;
+  /** It stands where its middle is, as somebody who walks by themselves does, not on whatever is under its sides. */
+  middle: boolean;
 }
 
 /**
@@ -127,6 +130,17 @@ export interface PushedHook {
   rising(id: string): boolean;
 }
 
+/** What a patrol and a fall ask about somebody who walks by themselves (`walkers.ts`). */
+export interface WalkersHook {
+  has(id: string): boolean;
+  /** Its patrol sends it to a waypoint (as its own transform is given), and from there on at once (`on`) or not: whether it is there, or finds that it does not get there. */
+  patrols(id: string, to: readonly number[], speed: number, on: boolean): boolean;
+  /** Its patrol stops. */
+  patrolEnds(id: string): void;
+  /** The floor has it at its height in this step. */
+  onFloor(id: string): boolean;
+}
+
 /** What the primitives need from the gameplay blocks. */
 export interface PrimitivesHost {
   readonly hz: number;
@@ -151,6 +165,8 @@ export interface PrimitivesHost {
   suspended?(id: string): boolean;
   /** Those who can be bumped into (absent: nobody is). */
   readonly pushed?: PushedHook;
+  /** Those who walk by themselves (absent: nobody does). */
+  readonly walkers?: WalkersHook;
   /** The project's gravity (m/s² along Y) and fall speed cap (m/s, negative) for gravity bodies (absent: −19.62, −30). */
   readonly gravityY?: number;
   readonly maxFallSpeed?: number;
@@ -310,7 +326,7 @@ export class Primitives {
     }
     const g = c['gravity'];
     if (g !== undefined) {
-      this.falls.set(id, { id, start: [num(position[0], 0), num(position[1], 0), num(position[2], 0)], ...frameOf(g['size'], c['characterBody'], scale), scale: num(g['scale'], 1), vy: 0 });
+      this.falls.set(id, { id, start: [num(position[0], 0), num(position[1], 0), num(position[2], 0)], ...frameOf(g['size'], c['characterBody'], scale), scale: num(g['scale'], 1), vy: 0, middle: c['walker'] !== undefined });
     }
     const hb = c['hitbox'];
     if (hb !== undefined) {
@@ -512,8 +528,12 @@ export class Primitives {
     if (p.path !== null) {
       const m = p.path;
       const before = m.dir;
-      advancePath(m, dt);
-      this.belongs(p.id, m.pos);
+      const walkers = this.host.walkers;
+      if (walkers?.has(p.id) === true) this.sendOn(p.id, m, dt, walkers);
+      else {
+        advancePath(m, dt);
+        this.belongs(p.id, m.pos);
+      }
       if (m.dir !== before) this.push({ type: 'turned', entity: p.id, reason: 'end', direction: frozen3(this.pathDirection(m)), stepIndex: this.step - 1 });
       return;
     }
@@ -537,7 +557,19 @@ export class Primitives {
     this.belongs(p.id, e.pos);
   }
 
-  /** A walker's way has it at `pos`; somebody who was pushed stands beside it. */
+  /** Somebody who walks by themselves goes from one waypoint to the next, whatever is between the two, for as long as it takes them; past one they cannot get to. */
+  private sendOn(id: string, m: PathState, dt: number, walkers: WalkersHook): void {
+    if (m.waiting > 0) {
+      m.waiting = Math.max(0, m.waiting - dt);
+      return;
+    }
+    const turns = m.mode !== 'loop' && m.segment === (m.dir === 1 ? m.lengths.length - 1 : 0);
+    if (!walkers.patrols(id, nextPoint(m), m.speed, m.wait === 0 && !turns)) return;
+    nextStretch(m);
+    m.waiting = m.wait;
+  }
+
+  /** A patroller's way has it at `pos`; somebody who was pushed stands beside it. */
   private belongs(id: string, pos: readonly number[]): void {
     if (this.host.pushed?.place(id, pos) !== true) this.write(id, pos);
   }
@@ -579,6 +611,10 @@ export class Primitives {
    * on it (speed 0), else it falls. An edge walker's own height follows.
    */
   private fall(f: Fall, dt: number): void {
+    if (this.host.walkers?.onFloor(f.id) === true) {
+      f.vy = 0;
+      return;
+    }
     const t = this.host.curr.get(f.id);
     const c = this.host.worldOf(f.id);
     if (t === undefined || c === null) return;
@@ -595,9 +631,11 @@ export class Primitives {
       if (d !== null && (best === null || d < best)) best = d;
     };
     ray(c[0], c[2]);
-    ray(c[0] - hx, c[2]);
-    ray(c[0] + hx, c[2]);
-    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) ray(c[0] + sx * hx, c[2] + sz * hz);
+    if (!f.middle) {
+      ray(c[0] - hx, c[2]);
+      ray(c[0] + hx, c[2]);
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) ray(c[0] + sx * hx, c[2] + sz * hz);
+    }
     let dy: number;
     if (best !== null) {
       // Landed (or resting): the underside on the highest floor found.
@@ -608,6 +646,12 @@ export class Primitives {
     t.position[1] += dy;
     const p = this.patrols.get(f.id);
     if (p?.edges != null) p.edges.pos[1] = t.position[1];
+  }
+
+  /** An object's own position. */
+  private placeOf(id: string): Vec3 | null {
+    const p = this.host.curr.get(id)?.position;
+    return p === undefined ? null : [p[0]!, p[1]!, p[2]!];
   }
 
   private write(id: string, pos: readonly number[]): void {
@@ -747,6 +791,12 @@ export class Primitives {
     const p = this.patrols.get(id);
     if (p === undefined) return false;
     p.active = active;
+    const walkers = this.host.walkers;
+    if (walkers?.has(id) === true) {
+      if (!active) walkers.patrolEnds(id);
+      // It has been somewhere else meanwhile, and walks on from there.
+      else if (p.edges !== null) p.edges.pos = this.placeOf(id) ?? p.edges.pos;
+    }
     return true;
   }
 
@@ -833,7 +883,7 @@ export class Primitives {
         sorted(this.patrols).map(([id, p]) =>
           p.edges !== null
             ? [id, { p: [...p.edges.pos], d: [...p.edges.dir], w: p.edges.waiting, a: p.active }]
-            : [id, { p: [...p.path!.pos], d: [0, 0, 0], w: p.path!.waiting, a: p.active, s: p.path!.segment, u: p.path!.along, r: p.path!.dir }],
+            : [id, { p: [...((this.host.walkers?.has(id) === true ? this.placeOf(id) : null) ?? p.path!.pos)], d: [0, 0, 0], w: p.path!.waiting, a: p.active, s: p.path!.segment, u: p.path!.along, r: p.path!.dir }],
         ),
       );
     }

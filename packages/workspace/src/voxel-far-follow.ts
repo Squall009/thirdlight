@@ -27,8 +27,13 @@
  * whatever it holds, so they wait until enough chunk columns are gathered, or long enough, or the compile settled
  * ({@link FarFollow.flush}). The batches come nearest the camera first, so the far batches do too: a world-wide
  * change reaches the far field round the camera before the horizon, a few rebuilds in all.
+ *
+ * A world the editor has an edit mode open on is held ({@link FarFollow.hold}): every stroke is gathered and none
+ * built, and leaving the mode ({@link FarFollow.release}) builds them in one rebuild. A reader that must have the
+ * cache as the world is now (a game starting, an export) still gets it: {@link FarFollow.settle} builds a held
+ * world's changes too, and the mode goes on gathering.
  */
-import { FAR_FOLLOW_BATCH_COLUMNS, FAR_FOLLOW_BATCH_MS, FAR_FOLLOW_SETTLE_MS, type ChunkCoord } from '@thirdlight/voxel';
+import { FAR_FOLLOW_BATCH_COLUMNS, FAR_FOLLOW_BATCH_MS, FAR_FOLLOW_HELD_COLUMNS, FAR_FOLLOW_SETTLE_MS, type ChunkCoord } from '@thirdlight/voxel';
 import { farBuildStop, stopFarBuild } from './voxel-far-stop';
 
 /** When a layer compile's gathered far changes are built: at `columns` chunk columns gathered, or `ms` after the first. */
@@ -123,6 +128,8 @@ export class FarFollow<R> {
   private readonly running = new Map<string, Running<R>>();
   /** By world, the last turn taken at writing its far cache. */
   private readonly turns = new Map<string, Promise<void>>();
+  /** The worlds held: what they gather waits for {@link release}. */
+  private readonly held = new Set<string>();
   /** The last rebuild's answer and how many commands it held, by world (diagnostics, the far route). */
   readonly last = new Map<string, { readonly result: FarFollowResult<R>; readonly commands: number; readonly chunks: number; readonly at: number }>();
 
@@ -131,6 +138,8 @@ export class FarFollow<R> {
     private readonly rebuild: (key: string, before: number, chunks: ChunkCoord[], channels: FarChannelChunks, run: FarRun) => Promise<FarFollowLanded<R>>,
     private readonly settleMs = FAR_FOLLOW_SETTLE_MS,
     private readonly batch: FarFollowBatch = { columns: FAR_FOLLOW_BATCH_COLUMNS, ms: FAR_FOLLOW_BATCH_MS },
+    /** Chunk columns a held world gathers at most. */
+    private readonly heldColumns = FAR_FOLLOW_HELD_COLUMNS,
   ) {}
 
   /** The revision the far cache had when the world's gathered (or building) changes began (undefined: none). */
@@ -144,15 +153,38 @@ export class FarFollow<R> {
   }
 
   /**
+   * Holds a world's rebuilds: what it gathered and what its changes add waits until it is let go of, a reader asks for
+   * the cache as it must be now ({@link settle}), or it is more than a session of strokes gathers
+   * (`FAR_FOLLOW_HELD_COLUMNS`). A rebuild under way goes on.
+   */
+  hold(key: string): void {
+    this.held.add(key);
+    const g = this.gathered.get(key);
+    if (g === undefined || g.timer === null) return;
+    clearTimeout(g.timer);
+    g.timer = null;
+  }
+
+  /** Lets go of a held world: what it gathered is built now, in one rebuild. */
+  release(key: string): void {
+    if (this.held.delete(key)) this.flush(key);
+  }
+
+  /** Whether changes of a held world wait for it to be let go of. */
+  waits(key: string): boolean {
+    return this.held.has(key) && this.gathered.has(key);
+  }
+
+  /**
    * Gathers a command's chunks (`before`: the world's revision before it, the far cache's if none are gathered or being built yet; `only`: the side channels
    * the command alone moved there, null: more; `gasMoved`, for a change that moved more: whether it moved gas too);
    * answers how many wait.
    */
   add(key: string, before: number, chunks: Iterable<ChunkCoord>, only: FarChannelsOnly | null = null, gasMoved = true): number {
     const g = this.gather(key, before, chunks, only, gasMoved);
+    if (this.held.has(key)) return this.keep(key, g);
     if (g.timer !== null) clearTimeout(g.timer);
-    const held = g;
-    held.timer = setTimeout(() => void this.start(key, held), this.settleMs);
+    g.timer = setTimeout(() => void this.start(key, g), this.settleMs);
     return waiting(g);
   }
 
@@ -163,16 +195,24 @@ export class FarFollow<R> {
    */
   addBatch(key: string, before: number, chunks: Iterable<ChunkCoord>): number {
     const g = this.gather(key, before, chunks, null, true);
+    if (this.held.has(key)) return this.keep(key, g);
     if (g.columns.size >= this.batch.columns) void this.start(key, g);
     // A command's settle under way stands (it is sooner); else the batch's time from the first gathered.
     else if (g.timer === null) g.timer = setTimeout(() => void this.start(key, g), this.batch.ms);
     return waiting(g);
   }
 
-  /** Builds what the world has gathered now, without waiting for it (a compile settled: nothing more joins its last batch). */
+  /** What a held world gathers waits, up to the most it may gather. */
+  private keep(key: string, g: Gathered<R>): number {
+    const n = waiting(g);
+    if (g.columns.size >= this.heldColumns) void this.start(key, g);
+    return n;
+  }
+
+  /** Builds what the world has gathered now, without waiting for it (a compile settled: nothing more joins its last batch); a held world's waits on. */
   flush(key: string): void {
     const g = this.gathered.get(key);
-    if (g !== undefined) void this.start(key, g);
+    if (g !== undefined && !this.held.has(key)) void this.start(key, g);
   }
 
   private gather(key: string, before: number, chunks: Iterable<ChunkCoord>, only: FarChannelsOnly | null, gasMoved: boolean): Gathered<R> {

@@ -13,7 +13,7 @@ this page changes it. The players at one machine share its one view.
 
 **File → Project Settings… → Players → Add players** makes it a game of two,
 where the second player joins with a press. The fields
-([`players`](../reference/content-blocks-shell.md#content-players); MCP:
+([`players`](../reference/content-blocks-behavior-groups.md#content-players); MCP:
 `setPlayers`):
 
 - **Most players**: in one game, every machine counted (1–64).

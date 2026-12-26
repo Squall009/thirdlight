@@ -1,8 +1,119 @@
-# Graph: Visual script (part 6, from Parts)
+# Graph: Visual script (part 6, from Material parameter (`api.materials.get`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-materials-get"></a>
+### Material parameter (`api.materials.get`)
+
+A parameter's value on an object now: what a script set, else the object's authored override, else the material's default (null: no such parameter, or a data parameter). An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+- `param` "parameter" (string)
+- `materialId` "material" (string)
+
+Outputs:
+
+- `value` (number): type from field `value_type`
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `param` | parameter | string | `""` | ≤ 256 chars |
+| `materialId` | material | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
+
+<a id="node-behavior--api-materials-reset"></a>
+### Reset material parameter (`api.materials.reset`)
+
+Put a parameter (or, without one, every parameter scripts set) of an object back to its authored value; a data parameter back to its starting cells. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `param` "parameter" (string)
+- `materialId` "material" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `param` | parameter | string | `""` | ≤ 256 chars |
+| `materialId` | material | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-materials-set-data"></a>
+### Write material data (`api.materials.setData`)
+
+Write a rectangle of cells of a data parameter: x, y, width, height in cells (cell [0, 0] sits at UV (0, 0)); bytes = RGBA 0–255 per cell, row by row from y (width × height × 4 numbers). False when refused (outside the grid, wrong length). An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `param` "parameter" (string)
+- `x` (number)
+- `y` (number)
+- `w` (number)
+- `h` (number)
+- `bytes` (list)
+- `materialId` "material" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `param` | parameter | string | `""` | ≤ 256 chars |
+| `x` | x | number | `0` | -1000000000 – 1000000000 |
+| `y` | y | number | `0` | -1000000000 – 1000000000 |
+| `w` | w | number | `1` | -1000000000 – 1000000000 |
+| `h` | h | number | `1` | -1000000000 – 1000000000 |
+| `materialId` | material | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-materials-get-data"></a>
+### Material data cell (`api.materials.getData`)
+
+One cell of a data parameter on an object as [r, g, b, a] (0–255), or null (no such parameter or cell). An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+- `param` "parameter" (string)
+- `x` (number)
+- `y` (number)
+- `materialId` "material" (string)
+
+Outputs:
+
+- `value` (vector)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `param` | parameter | string | `""` | ≤ 256 chars |
+| `x` | x | number | `0` | -1000000000 – 1000000000 |
+| `y` | y | number | `0` | -1000000000 – 1000000000 |
+| `materialId` | material | string | `""` | ≤ 256 chars |
 
 <a id="graph-behavior--parts"></a>
 ## Parts
@@ -1383,108 +1494,4 @@ True in the first step after the lighting settled (the event: a loading screen m
 
 Outputs:
 
-- `value` (boolean)
-
-<a id="graph-behavior--dialogue"></a>
-## Dialogue
-
-- Start dialogue (`api.dialogue.start`): Start a conversation (at its Start, a named entry, or any node); bindings are values its lines and conditions read as $name. Returns the conversation number, or 0 (unknown dialogue, entry or node, or one is running).
-- Stop dialogue (`api.dialogue.stop`): End the running conversation.
-- Dialogue running (`api.dialogue.isRunning`): A conversation is running (this one, when given).
-- Dialogue state (`api.dialogue.current`): The conversation now (null when none).
-- Advance dialogue (`api.dialogue.advance`): Advance: reveal the rest of the line, or go on after it.
-- Choose option (`api.dialogue.choose`): Pick an option of the choice shown (0 = the first shown).
-- Resume dialogue (`api.dialogue.resume`): Continue after a Signal node that waits.
-- Set dialogue skip (`api.dialogue.setSkip`): Skip lines already seen (until an unseen line or a choice).
-- Set dialogue auto (`api.dialogue.setAuto`): The player's auto-advance (null: the project's setting).
-- Set text speed (`api.dialogue.setTextSpeed`): The player's text speed in characters per second (0: whole lines at once; null: the project's setting).
-- Dialogue events (`api.dialogue.events`): The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
-- Dialogue event (`api.dialogue.event`): The first dialogue event of the previous step of this kind (and signal name), or null.
-- Dialogue variable (`api.dialogue.get`): A dialogue variable (null when unset).
-- Set dialogue variable (`api.dialogue.set`): Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
-- Line seen (`api.dialogue.seen`): The line (or option) was seen: "dialogueId/nodeId".
-
-<a id="node-behavior--api-dialogue-start"></a>
-### Start dialogue (`api.dialogue.start`)
-
-Start a conversation (at its Start, a named entry, or any node); bindings are values its lines and conditions read as $name. Returns the conversation number, or 0 (unknown dialogue, entry or node, or one is running).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `dialogueId` "dialogue" (string)
-- `entry` (string)
-- `node` (string)
-- `bindings` (map)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (number)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `dialogueId` | dialogue | string | `""` | ≤ 256 chars |
-| `entry` | entry | string | `""` | ≤ 256 chars |
-| `node` | node | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-dialogue-stop"></a>
-### Stop dialogue (`api.dialogue.stop`)
-
-End the running conversation.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-<a id="node-behavior--api-dialogue-is-running"></a>
-### Dialogue running (`api.dialogue.isRunning`)
-
-A conversation is running (this one, when given).
-
-Inputs:
-
-- `conversation` (number)
-
-Outputs:
-
-- `value` (boolean)
-
-<a id="node-behavior--api-dialogue-current"></a>
-### Dialogue state (`api.dialogue.current`)
-
-The conversation now (null when none).
-
-Outputs:
-
-- `conversation` (number)
-- `dialogueId` "dialogue" (string)
-- `nodeId` "node" (string)
-- `kind` (string)
-- `speaker` (string)
-- `text` (string)
-- `revealed` (number)
-- `total` (number)
-- `options` (list)
-- `found` (boolean)
-
-<a id="node-behavior--api-dialogue-advance"></a>
-### Advance dialogue (`api.dialogue.advance`)
-
-Advance: reveal the rest of the line, or go on after it.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-
-Outputs:
-
-- `then` "" (exec): one wire
 - `value` (boolean)

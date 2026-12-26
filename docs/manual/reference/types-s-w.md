@@ -1047,6 +1047,8 @@ type V3OwnedComponent =
   | 'physicsBody'
   /** v4 scenes only: a person or an animal that is pushed aside. */
   | 'characterBody'
+  /** v4 scenes only: it walks to places by itself. */
+  | 'walker'
   /** v4 scenes only: who decides the object in an online game. */
   | 'sharing';
 ```

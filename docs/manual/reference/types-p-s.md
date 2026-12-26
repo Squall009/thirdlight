@@ -1,8 +1,23 @@
-# Types (PasteEntitiesArgs to StrokeSurfaceSample)
+# Types (PastedObject to StrokeSurfaceSample)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-pasted-object"></a>
+### PastedObject
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+/** An object's value as a paste takes it: what it is stored as, or read as (`queryEntities {copyOf}`). */
+interface PastedObject {
+  id: string;
+  parentId?: string;
+  components: Record<string, unknown>;
+  [field: string]: unknown;
+}
+```
 
 <a id="type-paste-entities-args"></a>
 ### PasteEntitiesArgs

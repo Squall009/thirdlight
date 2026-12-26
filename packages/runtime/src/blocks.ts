@@ -42,7 +42,7 @@ import { controllerCapsuleOffsetZ, controllerTuningOf } from '@thirdlight/projec
 import { rotate3, segmentBoxDistance2, segmentPointDistance2, segmentSegmentDistance2, sub3, type V3 } from './geometry3';
 import { ModelFacers } from './model-facers';
 import { advancePath, pathLengths, reversePath, type PathState } from './path-follower';
-import { Primitives, type PushedHook } from './primitives';
+import { Primitives, type PushedHook, type WalkersHook } from './primitives';
 
 /**
  * Script messages per step (`ctx.messages.send`): far above what
@@ -247,8 +247,16 @@ export interface BlocksHost {
   suspended?(id: string): boolean;
   /** Those who can be bumped into (absent: nobody is). */
   readonly pushed?: BlocksPushedHook;
+  /** Those who walk by themselves (absent: nobody does). */
+  readonly walkers?: BlocksWalkersHook;
   /** The machines of an online game (absent: this one is alone). */
   readonly online?: BlocksOnlineHook | null;
+}
+
+/** What the blocks ask about those who walk by themselves, besides what a patrol does. */
+export interface BlocksWalkersHook extends WalkersHook {
+  /** Everybody who is on their way takes a step. */
+  step(): void;
 }
 
 /** What the blocks ask about the machines of an online game, and tell them. */
@@ -376,6 +384,7 @@ export class GameplayBlocks {
       idleWith: (off) => host.online?.idleWith(off) ?? off,
       ...(host.suspended !== undefined ? { suspended: (id: string) => host.suspended!(id) } : {}),
       ...(host.pushed !== undefined ? { pushed: host.pushed } : {}),
+      ...(host.walkers !== undefined ? { walkers: host.walkers } : {}),
       ...(host.gravityY !== undefined ? { gravityY: host.gravityY } : {}),
       ...(host.maxFallSpeed !== undefined ? { maxFallSpeed: host.maxFallSpeed } : {}),
     });
@@ -935,6 +944,7 @@ export class GameplayBlocks {
    */
   afterPhysics(actionOf: (characterId: string) => ActionFrame): void {
     this.host.pushed?.noteWrites();
+    this.host.walkers?.step();
     const { idle } = this;
     this.primitives.afterPhysics(true);
     if (this.facers.size > 0) this.facers.step(1 / this.host.hz, idle);
@@ -961,6 +971,7 @@ export class GameplayBlocks {
   stepWithoutPhysics(): void {
     this.moversStep(undefined);
     this.host.pushed?.noteWrites();
+    this.host.walkers?.step();
     if (!this.primitives.active && this.facers.size === 0) return;
     this.primitives.afterPhysics(true);
     if (this.facers.size > 0) this.facers.step(1 / this.host.hz, this.idle);

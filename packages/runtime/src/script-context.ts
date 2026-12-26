@@ -51,6 +51,7 @@ import type {
 import type { PrimitiveEventRecord } from './types-behavior';
 import type { BehaviorOnline } from './types-online';
 import type { SystemFamilies } from '@thirdlight/shared';
+import type { WalkerSystem } from './walkers';
 
 /** No primitives' events (a game without gameplay blocks). */
 const NO_PRIMITIVE_EVENTS: readonly PrimitiveEventRecord[] = Object.freeze([]);
@@ -110,6 +111,7 @@ export interface ScriptContextParts {
   viewFacing(id: string): number | undefined;
   readonly voxels: RuntimeVoxels;
   readonly nav: NavSystem;
+  readonly walkers: WalkerSystem;
   /** The player's browser and system families (`ctx.system`, frozen; a start argument, never simulation state). */
   readonly system: SystemFamilies;
   /** Whether this build can quit itself and the quit request (`ctx.app`, frozen). */
@@ -221,6 +223,8 @@ function contextFields(p: ScriptContextParts, phase: SimulationPhase, modes: Beh
   fields['voxels'] = { value: p.voxels.api, enumerable: true };
   // The ways over what is solid.
   fields['nav'] = { value: p.nav.api, enumerable: true };
+  // Those who walk them.
+  fields['walker'] = { value: p.walkers.api, enumerable: true };
   // Their fluids (ctx.water; the character controllers read it too).
   fields['water'] = { value: p.voxels.water.api, enumerable: true };
   // Graph-material parameters per object.

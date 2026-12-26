@@ -1,17 +1,42 @@
 {
   "template": "starter-motion",
   "generatedBy": "templates/starter-motion/tools/build-template.mts",
-  "note": "The floor's picture and the setup are made by the script above; the character is the 2D starter's (templates/starter/provenance.json). The recorded motion is third-party content under a licence that asks a game that ships it to credit it: the template's HUD does, and a game made from it keeps the line or puts it in its own credits.",
+  "note": "The pictures and the setup are made by the script above; the character is the 2D starter's (templates/starter/provenance.json), the clips the usual states play are the climbing and the street starter's (links to their files, made for them). The recorded motion is third-party content under licences that ask a game that ships it to credit it: the template's HUD does, and a game made from it keeps the lines or puts them in its own credits.",
   "assets": [
     {
       "id": "movement",
       "kind": "model",
       "path": "setup/assets/Movement.glb",
-      "madeBy": "templates/starter-motion/tools/build-motion.mts: 25 captured clips carried over to the starter character's skeleton",
-      "source": "Open Motion Project, Advanced Computing Center for the Arts and Design (ACCAD), The Ohio State University: the \"Male 2\" set",
-      "sourceUrl": "https://accad.osu.edu/research/motion-lab/system-data",
-      "licence": "CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/)",
-      "credit": "Motion data: Open Motion Project by ACCAD/The Ohio State University, CC BY 3.0"
+      "madeBy": "templates/starter-motion/tools/build-motion.mts: recordings from three sets, cut and carried over to the starter character's skeleton (some with left and right changed)",
+      "sources": [
+        {
+          "what": "walks, runs, starts, stops, turns, sidesteps and two of the jumps",
+          "source": "Open Motion Project, Advanced Computing Center for the Arts and Design (ACCAD), The Ohio State University: the \"Male 2\" set",
+          "sourceUrl": "https://accad.osu.edu/research/motion-lab/system-data",
+          "licence": "CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/)",
+          "credit": "Motion data: Open Motion Project by ACCAD/The Ohio State University, CC BY 3.0"
+        },
+        {
+          "what": "the other jumps",
+          "source": "Jose Luis Ponton et al.: data of \"Environment-aware Motion Matching\"",
+          "sourceUrl": "https://zenodo.org/records/17220516",
+          "licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
+          "credit": "Jumps: Environment-aware Motion Matching by J. L. Ponton et al., CC BY 4.0"
+        },
+        {
+          "what": "people pushed off balance",
+          "source": "Thomas Chatagnon et al., INRIA: the DeCIMo experiment",
+          "sourceUrl": "https://zenodo.org/records/10512652",
+          "licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
+          "credit": "Pushes: DeCIMo by T. Chatagnon et al., INRIA, CC BY 4.0"
+        }
+      ]
+    },
+    {
+      "id": "climbing",
+      "kind": "model",
+      "path": "setup/assets/Climbing.glb",
+      "madeBy": "templates/starter-motion/tools/build-climb.mts: moves set by hand, made for this template and the climbing starter"
     }
   ]
 }

@@ -165,7 +165,7 @@ export class HeightmapImports {
     this.deps.written?.(projectId, world);
     const { heightmap, box, cells, materials: columns } = written.out.written;
     const made: ImportedHeightmap = { ...written.step, box, cells };
-    const result: VoxelCommandApplied = { ...answer(IMPORT_HEIGHTMAP_OP, typeof rid === 'string' ? rid : null, made, made.after.revision, 'after', performance.now() - t0), heightmap, ...(columns !== undefined ? { materials: columns } : {}) };
+    const result: VoxelCommandApplied = { ...answer(IMPORT_HEIGHTMAP_OP, typeof rid === 'string' ? rid : null, made, [made.before.revision, made.after.revision], 'after', performance.now() - t0), heightmap, ...(columns !== undefined ? { materials: columns } : {}) };
     this.keep(rid, result);
     return { result, made };
   }
@@ -243,6 +243,8 @@ export class HeightmapImports {
     if (!existsSync(join(dir, VOXEL_WORLD_MANIFEST))) return { result: refuse('world_not_found', 'not_found', `the project has no voxel world ${world}`, '/args/world') };
     const expected = envelope.expectedRevision;
     let m = readVoxelWorldManifest(dir);
+    // A world made a stack below moves on twice: the answer's change begins here.
+    const first = m.revision;
     if (expected !== undefined && expected !== m.revision) return { result: { ok: false, error: { code: 'revision_conflict', cls: 'conflict', message: `voxel world ${world} is at revision ${m.revision}, not ${String(expected)}: read the world again, then send the import again`, expectedRevision: typeof expected === 'number' ? expected : -1, currentRevision: m.revision } } };
     const hm = m.layers?.find((l) => l.kind === 'heightmap');
     const parsed = parseBiomeMapSpec(Object.fromEntries(Object.entries(args).filter(([k]) => k !== 'world' && k !== 'layer')), '/args', [], hm?.kind === 'heightmap' ? hm.settings : undefined);
@@ -281,7 +283,7 @@ export class HeightmapImports {
     const { report } = written.out;
     const box = biomeMapBox(spec, report.width, report.height, { minY: WORLD_CELL_MIN_Y, maxY: WORLD_CELL_MAX_Y });
     const made: ImportedHeightmap = { ...written.step, box, cells: report.samples * BIOME_GRID.sampleCells ** 2 };
-    const result: VoxelCommandApplied = { ...answer(IMPORT_BIOME_MAP_OP, typeof rid === 'string' ? rid : null, made, made.after.revision, 'after', performance.now() - t0), biomeMap: report, layers: { queued: 0, layer: target.id } };
+    const result: VoxelCommandApplied = { ...answer(IMPORT_BIOME_MAP_OP, typeof rid === 'string' ? rid : null, made, [first, made.after.revision], 'after', performance.now() - t0), biomeMap: report, layers: { queued: 0, layer: target.id } };
     this.keep(rid, result);
     return { result, made };
   }
@@ -315,7 +317,7 @@ export class HeightmapImports {
     }
     made.left = next.layers === undefined ? left.hash : stackDigest(next);
     this.deps.written?.(projectId, made.world);
-    return answer(op, requestId, made, next.revision, back, performance.now() - t0);
+    return answer(op, requestId, made, [now.revision, next.revision], back, performance.now() - t0);
   }
 
   /** The import's files moved out of the grid's folder into `<aside>/<away>/`, and those kept in `<aside>/<back>/` moved into it. */
@@ -385,10 +387,10 @@ function stackDigest(m: VoxelWorldManifest): string {
 }
 
 /**
- * An import's (or its step's) answer: the box written and the files as they are after it (`side`: the import's own, or
- * the ones before it), never its chunks (millions over a few km): `reread: 'box'` tells a client to read again what it
+ * An import's (or its step's) answer: the world's revisions before and after it, the box written and the files as they
+ * are after it (`side`: the import's own, or the ones before it), never its chunks (millions over a few km): `reread: 'box'` tells a client to read again what it
  * holds in the box. Every derived part made stale.
  */
-function answer(op: VoxelCommandApplied['op'], requestId: string | null, made: Pick<ImportedHeightmap, 'world' | 'box' | 'cells' | 'files'>, revision: number, side: 'before' | 'after', ms: number): VoxelCommandApplied {
-  return { ok: true, op, requestId, world: made.world, revision, far: null, cells: made.cells, chunks: [], reread: 'box', box: made.box, parts: ALL_DERIVED_PARTS, materialSwaps: [], files: made.files.map((f) => ({ name: f.name, etag: f[side] })), undoable: 0, redoable: 0, stroke: NO_STROKE, duplicated: false, ms: { apply: 0, save: ms } };
+function answer(op: VoxelCommandApplied['op'], requestId: string | null, made: Pick<ImportedHeightmap, 'world' | 'box' | 'cells' | 'files'>, [before, revision]: readonly [number, number], side: 'before' | 'after', ms: number): VoxelCommandApplied {
+  return { ok: true, op, requestId, world: made.world, before, revision, far: null, cells: made.cells, chunks: [], reread: 'box', box: made.box, parts: ALL_DERIVED_PARTS, materialSwaps: [], files: made.files.map((f) => ({ name: f.name, etag: f[side] })), undoable: 0, redoable: 0, stroke: NO_STROKE, duplicated: false, ms: { apply: 0, save: ms } };
 }

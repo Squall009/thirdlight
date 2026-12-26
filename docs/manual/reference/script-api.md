@@ -70,6 +70,7 @@ What `step(state, ctx)` and the other callbacks receive. A member's own page sec
 | `ctx.splines?` | property | `BehaviorSplines \| undefined` | [`BehaviorSplines`](script-types-behavior-input-view.md#script-type-behavior-splines) | The splines of the loaded scenes — a place and cross-section along one, its length, the nearest place on it. |
 | `ctx.voxels?` | property | `BehaviorVoxels \| undefined` | [`BehaviorVoxels`](script-types-behavior-input-view.md#script-type-behavior-voxels) | The voxel worlds of the loaded scenes — read a voxel at a world position (null where the world is not loaded), set, dig and paint regions (read at once; meshes and colliders follow in one swap), wait for a region to load, and the changes swapped in. |
 | `ctx.nav?` | property | `BehaviorNav \| undefined` | [`BehaviorNav`](script-types-behavior-nav.md#script-type-behavior-nav) | Ways over what is solid in the loaded scenes — the way a walker of a size goes from one place to another, the nearest place to stand, whether one can walk straight. |
+| `ctx.walker?` | property | `BehaviorWalker \| undefined` | [`BehaviorWalker`](script-types-behavior-nav.md#script-type-behavior-walker) | Objects that walk to places by themselves (the `walker` component): sending them, and what they do. |
 | `ctx.water?` | property | `BehaviorWater \| undefined` | [`BehaviorWater`](script-types-behavior-nav.md#script-type-behavior-water) | The fluids of the loaded voxel worlds — the fluid at a point (depth, surface height with its waves, flow), the first surface a ray crosses, and the objects that went in or came out. |
 | `ctx.spawn?` | method | `(prefabId: string, options: { position: readonly number[]; rotation?: readonly number[] \| undefined; scale?: number \| readonly number[] \| undefined; properties?: Readonly<Record<string, unknown>> \| undefined; }): string \| null` |  | Copy a project prefab into the running game; returns the new root id (or null at an engine limit). |
 | `ctx.destroy?` | method | `(entityId: string): boolean` |  | Remove a spawned entity at the next step boundary. |
@@ -90,13 +91,13 @@ What `step(state, ctx)` and the other callbacks receive. A member's own page sec
 | `ctx.system` | property | `SystemFamilies` | [`SystemFamilies`](script-types-behavior-nav.md#script-type-system-families) | The player's browser and operating system, by family name only (read-only, frozen): `browser` is `'Chrome'`, `'Firefox'`, `'Safari'`, `'Edge'`, `'desktop'` (the desktop build) or `'other'`; `os` is `'Windows'`, `'macOS'`, `'Linux'`, `'Android'`, `'iOS'` or `'other'`. |
 | `ctx.app` | property | `BehaviorApp` | [`BehaviorApp`](script-types-behavior-nav.md#script-type-behavior-app) | Whether this build can quit itself (`canQuit`: true only in a desktop build outside Play) and `quit()` to request closing after this step finishes and pending saves settle. |
 | `ctx.lighting?` | property | `BehaviorLighting \| undefined` | [`BehaviorLighting`](script-types-behavior-nav.md#script-type-behavior-lighting) | The lighting on this device: the quality level's lighting tier, whether it runs live, whether it has settled, and `justSettled` in the step after it settled. |
-| `ctx.dialogue?` | property | `BehaviorDialogue \| undefined` | [`BehaviorDialogue`](script-types-behavior-nav.md#script-type-behavior-dialogue) | Conversations — start a dialogue, advance, choose, skip seen lines, auto-advance, dialogue variables, the backlog and the events of lines, choices and signals. |
-| `ctx.modes?` | property | `BehaviorModes \| undefined` | [`BehaviorModes`](script-types-behavior-modes.md#script-type-behavior-modes) | The game modes — the current mode, switching (input maps, camera, UI, ticking groups together), enter/exit events. |
-| `ctx.lifecycle?` | property | `BehaviorLifecycle \| undefined` | [`BehaviorLifecycle`](script-types-behavior-modes.md#script-type-behavior-lifecycle) | The run lifecycle — respawn the character at a spawn, restart the run. |
-| `ctx.timeline?` | property | `BehaviorTimeline \| undefined` | [`BehaviorTimeline`](script-types-behavior-modes.md#script-type-behavior-timeline) | Timelines — play, pause, skip, seek and stop project timelines; their events and markers. |
-| `ctx.environment?` | property | `BehaviorEnvironment \| undefined` | [`BehaviorEnvironment`](script-types-behavior-modes.md#script-type-behavior-environment) | The environment presets — switch or blend sky, fog, lights, exposure and grading at run time. |
-| `ctx.entity?` | method | `(entityId: string \| null): BehaviorEntityHandle \| null` | [`BehaviorEntityHandle`](script-types-behavior-modes.md#script-type-behavior-entity-handle) | One loaded object by id (an object property's value, a spawned copy's id, `ctx.entityId`) — read any component (`get`: the step-start state of its script-readable fields) and write the fields marked writable (`set`: applied at the end of the step). |
-| `ctx.shell?` | property | `BehaviorShell \| undefined` | [`BehaviorShell`](script-types-behavior-modes.md#script-type-behavior-shell) | Deprecated: the game shell's scene list — move to the next entry (the shell's nextScene action). |
+| `ctx.dialogue?` | property | `BehaviorDialogue \| undefined` | [`BehaviorDialogue`](script-types-behavior-dialogue.md#script-type-behavior-dialogue) | Conversations — start a dialogue, advance, choose, skip seen lines, auto-advance, dialogue variables, the backlog and the events of lines, choices and signals. |
+| `ctx.modes?` | property | `BehaviorModes \| undefined` | [`BehaviorModes`](script-types-behavior-dialogue.md#script-type-behavior-modes) | The game modes — the current mode, switching (input maps, camera, UI, ticking groups together), enter/exit events. |
+| `ctx.lifecycle?` | property | `BehaviorLifecycle \| undefined` | [`BehaviorLifecycle`](script-types-behavior-dialogue.md#script-type-behavior-lifecycle) | The run lifecycle — respawn the character at a spawn, restart the run. |
+| `ctx.timeline?` | property | `BehaviorTimeline \| undefined` | [`BehaviorTimeline`](script-types-behavior-dialogue.md#script-type-behavior-timeline) | Timelines — play, pause, skip, seek and stop project timelines; their events and markers. |
+| `ctx.environment?` | property | `BehaviorEnvironment \| undefined` | [`BehaviorEnvironment`](script-types-behavior-dialogue.md#script-type-behavior-environment) | The environment presets — switch or blend sky, fog, lights, exposure and grading at run time. |
+| `ctx.entity?` | method | `(entityId: string \| null): BehaviorEntityHandle \| null` | [`BehaviorEntityHandle`](script-types-behavior-dialogue.md#script-type-behavior-entity-handle) | One loaded object by id (an object property's value, a spawned copy's id, `ctx.entityId`) — read any component (`get`: the step-start state of its script-readable fields) and write the fields marked writable (`set`: applied at the end of the step). |
+| `ctx.shell?` | property | `BehaviorShell \| undefined` | [`BehaviorShell`](script-types-behavior-dialogue.md#script-type-behavior-shell) | Deprecated: the game shell's scene list — move to the next entry (the shell's nextScene action). |
 
 <a id="ctx-docs"></a>
 ## Context members in full
@@ -179,6 +180,8 @@ refused); optional, like `grid` and `surface`, because contexts made outside the
 
 <a id="ctx-nav"></a>**`ctx.nav`** — Ways over what is solid in the loaded scenes — the way a walker of a size goes from one place to another, the nearest
 place to stand, whether one can walk straight. Optional like `voxels`.
+
+<a id="ctx-walker"></a>**`ctx.walker`** — Objects that walk to places by themselves (the `walker` component): sending them, and what they do.
 
 <a id="ctx-water"></a>**`ctx.water`** — The fluids of the loaded voxel worlds — the fluid at a point (depth, surface height with its waves, flow), the first
 surface a ray crosses, and the objects that went in or came out. Optional like `voxels`.
@@ -264,7 +267,7 @@ marked writable (`set`: applied at the end of the step). Null for no id or an ob
 |---|---|---|---|---|
 | `behaviorId` | property | `string` |  |  |
 | `sourceDigest` | property | `string` |  |  |
-| `declaration` | property | `PropertyDeclaration` | [`PropertyDeclaration`](script-types-behavior-modes.md#script-type-property-declaration) |  |
+| `declaration` | property | `PropertyDeclaration` | [`PropertyDeclaration`](script-types-behavior-dialogue.md#script-type-property-declaration) |  |
 | `enginePins` | property | `readonly BehaviorEnginePin[]` |  |  |
 
 <a id="script-behavior-instance-info"></a>

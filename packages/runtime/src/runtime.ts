@@ -355,6 +355,7 @@ export class RuntimeInstance implements Runtime {
       get colliders() { return rt.chars.colliders; },
       get bodies() { return rt.chars.bodies; },
       get people() { return rt.chars.people; },
+      get walkers() { return rt.chars.walkers; },
       get planes() { return rt.chars.planes; },
       get splines() { return rt.splines; },
       get controllers() { return rt.controllers; },
@@ -422,8 +423,7 @@ export class RuntimeInstance implements Runtime {
       parkourOf: (id) => this.controllers.parkour(id),
       transformOf: (id) => this.sim.curr.get(id),
       grounded: (id) => this.controllers.grounded(id),
-      steering: (id) => this.controllers.steering(id),
-      carry: (id) => this.blocks?.carry.of(id) ?? [0, 0, 0],
+      going: this.chars.going,
       inactive: () => this.entityAccess.inactive(),
       led: () => this.online?.away,
       netFeeds: () => this.net.objects.feeds(),
@@ -503,6 +503,7 @@ export class RuntimeInstance implements Runtime {
         sceneTransition: (triggerId, t) => rt.scenes.beginTransition(triggerId, t),
         suspended: (id) => rt.chars.suspension.has(id),
         pushed: this.chars.people,
+        walkers: this.chars.walkers,
         get online() { return rt.online; },
         effect: (r) => void rt.presentation.pushEffect({ op: r.op, effectId: r.effectId, entityId: r.entityId, position: r.position, params: null, source: r.source }),
       },
@@ -585,6 +586,7 @@ export class RuntimeInstance implements Runtime {
       viewFacing: (id) => this.views.facing(id),
       voxels: this.entities.voxels,
       nav: this.chars.nav,
+      walkers: this.chars.walkers,
       system: args.system,
       app: this.run.app.api,
     });
@@ -735,6 +737,7 @@ export class RuntimeInstance implements Runtime {
       get animators() { return rt.animators; },
       get bodies() { return rt.chars.bodies; },
       get people() { return rt.chars.people; },
+      get walkers() { return rt.chars.walkers; },
       blocks: () => rt.blocks,
       spawnedCopies: () => rt.entities.spawnRequests.savedCopies(),
       spawnedCopiesProblem: (value) => rt.entities.spawnRequests.savedCopiesProblem(value),
@@ -1286,6 +1289,10 @@ export class RuntimeInstance implements Runtime {
     // Signals, events and messages turn over every step (a step with physics turns them over in beforeStep below);
     // a plain step without a physics world runs the movers and the generic primitives (patrols walk; no world for their probes).
     const held = this.modes.physicsHeld;
+    // Those on patrol who find their own way need the floors in a game without scripts too.
+    P.begin(S.nav);
+    this.chars.nav.step();
+    P.end(S.nav);
     if (this.sim.physics3d === undefined || held) this.blocks?.turnover(stepOrdinal);
     if (this.sim.physics3d === undefined && !held) this.blocks?.stepWithoutPhysics();
     // A respawn places the character (a plain step has no intent phase).

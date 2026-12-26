@@ -277,6 +277,7 @@ export class LayerColumnStrokes {
     if (samples === 0) return refuse('no_change', 'validation', 'the stroke changes no sample of the layer');
     const maskMade = mask && l.mask === undefined;
     const { staged, removed, files } = grid.finish(mask ? (l.mask?.files ?? []) : l.files);
+    const before = w.manifest.revision;
     const refused = this.write(w, this.withFiles(l, file, files), staged, removed);
     if (refused !== null) return refused;
     const id = await w.undo.put(grid.before);
@@ -289,7 +290,7 @@ export class LayerColumnStrokes {
     // A mask switched on changes every region's key, not only the stroke's: the rest are keyed again.
     const compiled = await this.host.compiler.follow(w, index, [box]);
     if (maskMade) this.host.compiler.rekey(w);
-    const answer = await this.host.strokes.answer(w, 'editLayer', requestId, stroke, compiled.compiled?.cells ?? 0, box, [box], compiled, l.id, t0, t1);
+    const answer = await this.host.strokes.answer(w, { op: 'editLayer', requestId, before, stroke, cells: compiled.compiled?.cells ?? 0, box, boxes: [box], compiled, layer: l.id, t0, t1 });
     return this.host.strokes.remember(w, requestId, { ...answer, layers: { ...answer.layers!, samples } });
   }
 
@@ -327,6 +328,7 @@ export class LayerColumnStrokes {
       const { mask: _off, ...rest } = next;
       next = rest as VoxelLayer;
     }
+    const before = w.manifest.revision;
     const refused = this.write(w, next, staged, removed);
     if (refused !== null) {
       from.push({ ...top, id: await w.undo.put(record) });
@@ -337,7 +339,7 @@ export class LayerColumnStrokes {
     const boxes = top.boxes ?? [top.box];
     const compiled = await this.host.compiler.follow(w, stack.findIndex((x) => x.id === l.id), boxes);
     if (cols.maskMade) this.host.compiler.rekey(w);
-    const answer = await this.host.strokes.answer(w, op, requestId, top.stroke, compiled.compiled?.cells ?? 0, top.box, boxes, compiled, l.id, t0, t1);
+    const answer = await this.host.strokes.answer(w, { op, requestId, before, stroke: top.stroke, cells: compiled.compiled?.cells ?? 0, box: top.box, boxes, compiled, layer: l.id, t0, t1 });
     return this.host.strokes.remember(w, requestId, answer);
   }
 }

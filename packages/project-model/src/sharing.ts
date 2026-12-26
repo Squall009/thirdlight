@@ -45,6 +45,7 @@ export const SHARED_KINDS: Readonly<Record<string, Exclude<SharingWay, 'none'>>>
   health: 'server',
   collectible: 'server',
   patrol: 'server',
+  walker: 'server',
   gravity: 'server',
   physicsBody: 'server',
   characterBody: 'server',

@@ -49,6 +49,54 @@ export interface BehaviorNav {
 }
 ```
 
+<a id="script-type-behavior-walker"></a>
+## `BehaviorWalker`
+
+```ts
+/**
+ * Walkers: objects that go to places by themselves (the `walker` component).
+ * One is sent somewhere once; it finds the way round walls, through doors and
+ * up stairs, goes round those who stand and walk there, and looks for another
+ * way when a door shuts before it. Every call answers false for an object
+ * that is none.
+ */
+export interface BehaviorWalker {
+  /**
+   * Sends a walker to a point (world metres; the floor under it, down to 2 m, is meant). `speed` (m/s): its own when
+   * absent. `within` (m, default 0.1): this near is near enough. When it is there `ctx.events` has `arrived`, when
+   * there is no way there `blocked`.
+   *
+   * Sent again to a place that moves (who it follows), it changes its way as it goes: a script may do so every step.
+   * A patrol of its own stops; `ctx.patrol.setActive(entityId, true)` takes it up again.
+   * @graphNode Walk to
+   */
+  go(entityId: string, to: readonly [number, number, number], speed?: number, within?: number): boolean;
+  /**
+   * A walker stops where it is, and its patrol too.
+   * @graphNode Stop walking
+   */
+  stop(entityId: string): boolean;
+  /**
+   * A walker faces a point (world metres), standing or walking, until it is told to face something else: call it every
+   * step for something that moves. Without a point it faces where it goes again, and stays as it is while it stands.
+   * @graphNode Face a point
+   */
+  face(entityId: string, at?: readonly [number, number, number] | null): boolean;
+  /**
+   * Ground a walker rather goes round from its next way on (at most 8 rounds, as for `ctx.nav.findPath`; an empty list:
+   * none): where a fight is, or in front of who is on guard.
+   * @graphNode skip a round is an object, which a graph input cannot take yet
+   */
+  avoid(entityId: string, rounds: readonly NavAvoid[]): boolean;
+  /**
+   * What a walker does now (null: the object is none).
+   * @graphNode Walker state
+   * @graphPure
+   */
+  get(entityId: string): WalkerState | null;
+}
+```
+
 <a id="script-type-behavior-water"></a>
 ## `BehaviorWater`
 
@@ -1019,115 +1067,5 @@ export interface BehaviorLighting {
    * @graphNode Lighting just settled
    */
   readonly justSettled: boolean;
-}
-```
-
-<a id="script-type-behavior-dialogue"></a>
-## `BehaviorDialogue`
-
-```ts
-/**
- * `ctx.dialogue` — conversations (dialogue graphs of the
- * project). A script starts one; the engine runs it in the simulation (the
- * typewriter reveal, voice clips on the voice bus with music and effects
- * ducked, auto-advance, skip-if-seen, choices, conditions and effects on the
- * dialogue variables) and shows it in the dialogue UI document. Player input
- * (advance, choose, skip, auto, backlog) arrives as input-frame entries, so
- * replays hold. Calls take effect at the end of the step; events are seen in
- * the next step.
- */
-export interface BehaviorDialogue {
-  /**
-   * Start a conversation (at its Start, a named entry, or any node); bindings are values its lines and conditions read as $name. Returns the conversation number, or 0 (unknown dialogue, entry or node, or one is running).
-   * @graphNode Start dialogue
-   * @graphLabel dialogueId dialogue
-   */
-  start(dialogueId: string, options?: { entry?: string; node?: string; bindings?: Readonly<Record<string, DialogueVariableValue>> }): number;
-  /**
-   * End the running conversation.
-   * @graphNode Stop dialogue
-   */
-  stop(): boolean;
-  /**
-   * A conversation is running (this one, when given).
-   * @graphPure
-   * @graphNode Dialogue running
-   */
-  isRunning(conversation?: number): boolean;
-  /**
-   * The conversation now (null when none).
-   * @graphPure
-   * @graphNode Dialogue state
-   */
-  current(): BehaviorDialogueState | null;
-  /**
-   * Advance: reveal the rest of the line, or go on after it.
-   * @graphNode Advance dialogue
-   */
-  advance(): boolean;
-  /**
-   * Pick an option of the choice shown (0 = the first shown).
-   * @graphNode Choose option
-   */
-  choose(index: number): boolean;
-  /**
-   * Continue after a Signal node that waits.
-   * @graphNode Resume dialogue
-   */
-  resume(): boolean;
-  /**
-   * Skip lines already seen (until an unseen line or a choice).
-   * @graphNode Set dialogue skip
-   */
-  setSkip(on: boolean): void;
-  /**
-   * The player's auto-advance (null: the project's setting).
-   * @graphNode Set dialogue auto
-   */
-  setAuto(on: boolean | null): void;
-  /**
-   * The player's text speed in characters per second (0: whole lines at once; null: the project's setting).
-   * @graphNode Set text speed
-   */
-  setTextSpeed(charsPerSecond: number | null): void;
-  /**
-   * The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
-   * @graphPure
-   * @graphNode Dialogue events
-   */
-  events(): readonly BehaviorDialogueEvent[];
-  /**
-   * The first dialogue event of the previous step of this kind (and signal name), or null.
-   * @graphPure
-   * @graphNode Dialogue event
-   */
-  event(kind: 'start' | 'lineStart' | 'lineEnd' | 'choice' | 'chosen' | 'signal' | 'end', name?: string): BehaviorDialogueEvent | null;
-  /**
-   * A dialogue variable (null when unset).
-   * @graphPure
-   * @graphNode Dialogue variable
-   */
-  get(name: string): DialogueVariableValue;
-  /**
-   * Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
-   * @graphNode Set dialogue variable
-   */
-  set(name: string, value: DialogueVariableValue): boolean;
-  /**
-   * Every dialogue variable.
-   * @graphNode skip a map of values; use Dialogue variable
-   */
-  variables(): Readonly<Record<string, DialogueVariableValue>>;
-  /**
-   * The line (or option) was seen: "dialogueId/nodeId".
-   * @graphPure
-   * @graphNode Line seen
-   */
-  seen(key: string): boolean;
-  /**
-   * The backlog: the lines shown and options picked, oldest first.
-   * @graphNode skip a list of records; UI documents bind dialogue.backlog
-   */
-  history(): readonly BehaviorDialogueHistoryEntry[];
 }
 ```

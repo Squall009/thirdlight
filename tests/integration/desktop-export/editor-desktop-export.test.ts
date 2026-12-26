@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { testTempBase } from '../../../packages/backend/src/testing';
-import { api, AUTHORING_ORIGIN, mkRequestId, PREVIEW_ORIGIN, startBackend, type TestBackend } from '../../../packages/backend/src/test-helpers';
+import { api, AUTHORING_ORIGIN, PREVIEW_ORIGIN, startBackend, type TestBackend } from '../../../packages/backend/src/test-helpers';
 import { electronZipName, type DesktopPlatform } from '../../../packages/backend/src/desktop/cache';
 import { fakeElectronZip, fakeNodeRelease, fakePin } from '../../../packages/backend/src/desktop/fixtures';
 import { DESKTOP_BUILD_DIR } from '../../../packages/backend/src/desktop/prune';
@@ -26,6 +26,7 @@ import {
   toggleBuild,
   type BuildChoice,
 } from '../../../packages/editor/src/session/export-builds';
+import { mustCommand, type CommandRoute } from '../../support/commands';
 
 const REPO = resolve(import.meta.dirname, '..', '..', '..');
 const PID = 'demo-0001';
@@ -111,13 +112,7 @@ describe('the export dialog against a real backend', () => {
     rmSync(cacheRoot, { recursive: true, force: true });
   });
 
-  /** One command at the project's revision; answers the revision after it. */
-  const command = async (op: string, args: Record<string, unknown>): Promise<void> => {
-    const at = tb.backend._test.service.readCapturedV3(PID);
-    if (!at.ok) throw new Error(at.error.code);
-    const made = await api(`${tb.authUrl}/api/v1/projects/${PID}/commands`, { body: { op, projectId: PID, requestId: mkRequestId(), expectedRevision: at.read.revision, args, origin: { kind: 'mcp', clientId: 'test' } }, token: tb.authToken, origin: null });
-    expect(made.status, JSON.stringify(made.json)).toBe(200);
-  };
+  const route: CommandRoute = { projectId: PID, command: async (body) => (await api(`${tb.authUrl}/api/v1/projects/${PID}/commands`, { body, token: tb.authToken, origin: null })).json as Record<string, unknown> };
 
   it('a first export (no choice) sends {} and lists no build', async () => {
     const storage = memoryStorage();
@@ -130,8 +125,8 @@ describe('the export dialog against a real backend', () => {
   }, 240_000);
 
   it('the remembered choice is packed; the dialog lists it with sizes, downloads it, and reports what the next export pruned', async () => {
-    await command('setPlayers', { players: { max: 4 } });
-    await command('setOnline', { online: {} });
+    await mustCommand(route, 'setPlayers', { players: { max: 4 } });
+    await mustCommand(route, 'setOnline', { online: {} });
     const storage = memoryStorage();
     saveBuildChoice(storage, { desktop: ['linux-x64', 'windows-x64'], server: ['linux-arm64'] });
     const first = await client.exportProject(askedBuilds(loadBuildChoice(storage), true));
@@ -150,7 +145,7 @@ describe('the export dialog against a real backend', () => {
     }
 
     // A change makes a new revision; its builds replace the older ones, and the answer names those with their sizes.
-    await command('createScene', { sceneId: 'level-two', name: 'Level two' });
+    await mustCommand(route, 'createScene', { sceneId: 'level-two', name: 'Level two' });
     const second = await client.exportProject({ desktop: ['windows-x64', 'linux-x64'], server: [] });
     expect(second.error, JSON.stringify(second.error)).toBeUndefined();
     expect(second.revision).toBeGreaterThan(first.revision!);

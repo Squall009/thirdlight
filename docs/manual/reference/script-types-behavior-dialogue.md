@@ -1,8 +1,118 @@
-# Script API types (from `BehaviorModes`)
+# Script API types (from `BehaviorDialogue`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-dialogue"></a>
+## `BehaviorDialogue`
+
+```ts
+/**
+ * `ctx.dialogue` — conversations (dialogue graphs of the
+ * project). A script starts one; the engine runs it in the simulation (the
+ * typewriter reveal, voice clips on the voice bus with music and effects
+ * ducked, auto-advance, skip-if-seen, choices, conditions and effects on the
+ * dialogue variables) and shows it in the dialogue UI document. Player input
+ * (advance, choose, skip, auto, backlog) arrives as input-frame entries, so
+ * replays hold. Calls take effect at the end of the step; events are seen in
+ * the next step.
+ */
+export interface BehaviorDialogue {
+  /**
+   * Start a conversation (at its Start, a named entry, or any node); bindings are values its lines and conditions read as $name. Returns the conversation number, or 0 (unknown dialogue, entry or node, or one is running).
+   * @graphNode Start dialogue
+   * @graphLabel dialogueId dialogue
+   */
+  start(dialogueId: string, options?: { entry?: string; node?: string; bindings?: Readonly<Record<string, DialogueVariableValue>> }): number;
+  /**
+   * End the running conversation.
+   * @graphNode Stop dialogue
+   */
+  stop(): boolean;
+  /**
+   * A conversation is running (this one, when given).
+   * @graphPure
+   * @graphNode Dialogue running
+   */
+  isRunning(conversation?: number): boolean;
+  /**
+   * The conversation now (null when none).
+   * @graphPure
+   * @graphNode Dialogue state
+   */
+  current(): BehaviorDialogueState | null;
+  /**
+   * Advance: reveal the rest of the line, or go on after it.
+   * @graphNode Advance dialogue
+   */
+  advance(): boolean;
+  /**
+   * Pick an option of the choice shown (0 = the first shown).
+   * @graphNode Choose option
+   */
+  choose(index: number): boolean;
+  /**
+   * Continue after a Signal node that waits.
+   * @graphNode Resume dialogue
+   */
+  resume(): boolean;
+  /**
+   * Skip lines already seen (until an unseen line or a choice).
+   * @graphNode Set dialogue skip
+   */
+  setSkip(on: boolean): void;
+  /**
+   * The player's auto-advance (null: the project's setting).
+   * @graphNode Set dialogue auto
+   */
+  setAuto(on: boolean | null): void;
+  /**
+   * The player's text speed in characters per second (0: whole lines at once; null: the project's setting).
+   * @graphNode Set text speed
+   */
+  setTextSpeed(charsPerSecond: number | null): void;
+  /**
+   * The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
+   * @graphPure
+   * @graphNode Dialogue events
+   */
+  events(): readonly BehaviorDialogueEvent[];
+  /**
+   * The first dialogue event of the previous step of this kind (and signal name), or null.
+   * @graphPure
+   * @graphNode Dialogue event
+   */
+  event(kind: 'start' | 'lineStart' | 'lineEnd' | 'choice' | 'chosen' | 'signal' | 'end', name?: string): BehaviorDialogueEvent | null;
+  /**
+   * A dialogue variable (null when unset).
+   * @graphPure
+   * @graphNode Dialogue variable
+   */
+  get(name: string): DialogueVariableValue;
+  /**
+   * Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
+   * @graphNode Set dialogue variable
+   */
+  set(name: string, value: DialogueVariableValue): boolean;
+  /**
+   * Every dialogue variable.
+   * @graphNode skip a map of values; use Dialogue variable
+   */
+  variables(): Readonly<Record<string, DialogueVariableValue>>;
+  /**
+   * The line (or option) was seen: "dialogueId/nodeId".
+   * @graphPure
+   * @graphNode Line seen
+   */
+  seen(key: string): boolean;
+  /**
+   * The backlog: the lines shown and options picked, oldest first.
+   * @graphNode skip a list of records; UI documents bind dialogue.backlog
+   */
+  history(): readonly BehaviorDialogueHistoryEntry[];
+}
+```
 
 <a id="script-type-behavior-modes"></a>
 ## `BehaviorModes`
@@ -1105,6 +1215,19 @@ export interface PatrolEventRecord {
 }
 ```
 
+<a id="script-type-walk-event-record"></a>
+## `WalkEventRecord`
+
+```ts
+/** A walker got where it was sent, or finds no way there (in `ctx.events`, seen in the step after). */
+export interface WalkEventRecord {
+  readonly type: 'arrived' | 'blocked';
+  /** The walker. */
+  readonly entity: string;
+  readonly stepIndex: number;
+}
+```
+
 <a id="script-type-collect-event-record"></a>
 ## `CollectEventRecord`
 
@@ -1202,112 +1325,5 @@ export interface BodyMotion {
   readonly weight: number;
   /** It came to rest: nothing moves it until something touches it (a person: nobody pushes it, and it stands where it belongs). */
   readonly asleep: boolean;
-}
-```
-
-<a id="script-type-character-walk-options"></a>
-## `CharacterWalkOptions`
-
-```ts
-/** `ctx.character.walkTo`'s options. */
-export interface CharacterWalkOptions {
-  /** At the run speed. */
-  run?: boolean;
-  /** How near the mark counts as arrived (m, 0.01–100; absent: 0.1). */
-  arrive?: number;
-  /** Degrees about +Y to face once arrived (absent: as it walked in). */
-  facing?: number;
-  /** The player controller's object (absent: this script's own character, else the first player's). */
-  entityId?: string;
-}
-```
-
-<a id="script-type-behavior-look-value"></a>
-## `BehaviorLookValue`
-
-```ts
-/**
- * A look override (`ctx.look.set`): an emissive glow and a tint
- * multiplied into the object's own colour, on every mesh under the object.
- */
-export interface BehaviorLookValue {
-  /** The glow colour ('#rrggbb'). */
-  emissive?: string;
-  /** How strongly it glows (0–4; absent with a glow colour: 1). */
-  emissiveIntensity?: number;
-  /** A colour ('#rrggbb') multiplied into the object's own colour. */
-  tint?: string;
-}
-```
-
-<a id="script-type-audio-play-options"></a>
-## `AudioPlayOptions`
-
-```ts
-/** Options of `ctx.audio.play`. */
-export interface AudioPlayOptions {
-  /** 0–1 (1). */
-  volume?: number;
-  /** Loop until stopped (false). */
-  loop?: boolean;
-  /** Playback rate, 0.25–4 (1: as recorded; 2: an octave up and twice as fast). */
-  pitch?: number;
-  /** The bus (sfx). */
-  bus?: 'sfx' | 'music' | 'voice' | 'ui';
-  /** Seconds to fade in from silence (0). */
-  fadeIn?: number;
-  /** Positional: follow this entity (`position` is then an offset from it). */
-  entityId?: string;
-  /** Positional: world position in metres (or the offset from `entityId`). */
-  position?: readonly number[];
-  /** Positional: linear, inverse or exponential (linear). */
-  distanceModel?: 'linear' | 'inverse' | 'exponential';
-  /** Positional: full volume within this distance, m (2). */
-  refDistance?: number;
-  /** Positional: silent (linear) or no more fading (others) beyond this distance, m (30). */
-  maxDistance?: number;
-  /** Positional: how fast it fades (1). */
-  rolloff?: number;
-  /**
-   * How late it may still start, in ms (500): a sound whose file is not
-   * ready when it is played starts when it is, unless that is later than
-   * this; then it is dropped (the audio observation says which happened).
-   * 0: now or never. The simulation's timing never waits for it.
-   */
-  maxLateMs?: number;
-  /**
-   * What the sound belongs to (`object`): it stops when the script's object
-   * leaves the game (its scene unloads or reloads, a spawned copy is
-   * destroyed); `scene`: when the object's scene unloads or reloads (a
-   * spawned copy's: with the copy); `none`: it plays until stopped.
-   */
-  owner?: 'object' | 'scene' | 'none';
-  /** Seconds it fades out over when its owner stops it (0). */
-  fadeOut?: number;
-}
-```
-
-<a id="script-type-audio-finished-event"></a>
-## `AudioFinishedEvent`
-
-```ts
-/** A script sound's end (`ctx.audio.events()`), seen in the step after it happened. */
-export interface AudioFinishedEvent {
-  readonly kind: 'finished';
-  readonly handle: number;
-  readonly assetId: string;
-  /** `ended`: it played to its end; `stopped`: a script stopped it (after its fade). */
-  readonly reason: 'ended' | 'stopped';
-}
-```
-
-<a id="script-type-audio-music-options"></a>
-## `AudioMusicOptions`
-
-```ts
-/** Options of `ctx.audio.music`. */
-export interface AudioMusicOptions {
-  /** What the track belongs to (`object`; see `AudioPlayOptions.owner`): when it goes, the music is released over the track's fade. */
-  owner?: 'object' | 'scene' | 'none';
 }
 ```

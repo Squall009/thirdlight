@@ -26,6 +26,8 @@ export interface StanceWorld {
 }
 
 const IDENTITY: readonly number[] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+/** An axis of an object this short along the ground points straight up or down (it is 1 long). */
+const UPRIGHT = 1e-6;
 const vec: number[] = [0, 0, 0];
 const was: number[] = [0, 0, 0];
 
@@ -141,13 +143,19 @@ export class PlanStance {
       s.az = Math.cos(yaw);
       return;
     }
-    const r = t.rotation;
-    rotateInto(vec, r[0]!, r[1]!, r[2]!, r[3]!, 0, 0, 1);
-    this.outward(vec, vec[0]!, vec[1]!, vec[2]!);
+    this.axis(vec, t.rotation, 0, 1);
+    // One whose +Z points straight up or down (they lie, or their model was made with Z up) stands the way they did before they were tipped over.
+    if (Math.hypot(vec[0]!, vec[2]!) < UPRIGHT) this.axis(vec, t.rotation, vec[1]! > 0 ? -1 : 1, 0);
     const level = Math.hypot(vec[0]!, vec[2]!);
-    if (level < 1e-6) return;
+    if (level < UPRIGHT) return;
     s.ax = vec[0]! / level;
     s.az = vec[2]! / level;
+  }
+
+  /** `out` := a way in the object's own axes (none of it along X), in the world. */
+  private axis(out: number[], r: readonly number[], y: number, z: number): void {
+    rotateInto(out, r[0]!, r[1]!, r[2]!, r[3]!, 0, y, z);
+    this.outward(out, out[0]!, out[1]!, out[2]!);
   }
 
   // ---- moving the shape ----------------------------------------------------------------------

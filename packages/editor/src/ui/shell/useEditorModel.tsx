@@ -322,8 +322,8 @@ export function useEditorModel() {
   editModeShownRef.current = editMode.shown;
   // The stage is kept only while the prefab editor is open (leaving it, or opening another editor, closes it).
   const modeKind = editMode.state?.kind;
-  // The Cut-away preview, the previews' pin and the Voxels debug views (the View menu's; P pins); a voxel editor shows the barriers.
-  const voxelViews = useVoxelViews(viewportRef, setNotice, editMode.shown && (modeKind === 'world' || modeKind === 'structure'));
+  // The View menu's voxel views (P pins the previews). The distant view of the world being edited waits for Done, but where it is what is seen (Play's, the map's).
+  const voxelViews = useVoxelViews({ clientRef, viewportRef, setNotice, voxelEditing: editMode.shown && (modeKind === 'world' || modeKind === 'structure'), holdFar: centerTab === 'game' || worldMap.state.open ? null : editMode.voxelWorld });
   useEffect(() => {
     if (modeKind !== 'prefab' && prefabStage.stage !== null) closeStage();
   }, [modeKind, prefabStage.stage, closeStage]);

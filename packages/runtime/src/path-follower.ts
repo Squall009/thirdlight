@@ -59,33 +59,36 @@ export function advancePath(m: PathState, dt: number): void {
     }
     budget -= remaining;
     m.along = m.dir === 1 ? len : 0;
-    // At a point: wait, then pick the next segment.
-    const atEnd = m.dir === 1 ? m.segment === m.lengths.length - 1 : m.segment === 0;
-    if (m.mode === 'loop') {
-      // A reversed loop goes round the other way.
-      if (m.dir === 1) {
-        m.segment = (m.segment + 1) % m.lengths.length;
-        m.along = 0;
-      } else {
-        m.segment = (m.segment + m.lengths.length - 1) % m.lengths.length;
-        m.along = m.lengths[m.segment] ?? 0;
-      }
-    } else if (atEnd) {
-      if (m.mode === 'once') {
-        m.done = true;
-        break;
-      }
-      m.dir = m.dir === 1 ? -1 : 1;
-    } else {
-      m.segment += m.dir;
-      m.along = m.dir === 1 ? 0 : m.lengths[m.segment] ?? 0;
-    }
+    // At a point: pick the next stretch, and wait.
+    nextStretch(m);
+    if (m.done) break;
     if (m.wait > 0) {
       m.waiting = m.wait;
       budget = 0;
     }
   }
   m.pos = pathPosition(m);
+}
+
+/** The end of a stretch is reached: the path goes on along the next one, back at an end, or it is over (`done`). */
+export function nextStretch(m: PathState): void {
+  const atEnd = m.dir === 1 ? m.segment === m.lengths.length - 1 : m.segment === 0;
+  if (m.mode === 'loop') {
+    // A reversed loop goes round the other way.
+    m.segment = (m.segment + m.dir + m.lengths.length) % m.lengths.length;
+  } else if (!atEnd) m.segment += m.dir;
+  else {
+    if (m.mode === 'once') m.done = true;
+    else m.dir = m.dir === 1 ? -1 : 1;
+    // Back along the same one, from the end it has reached.
+    return;
+  }
+  m.along = m.dir === 1 ? 0 : m.lengths[m.segment] ?? 0;
+}
+
+/** The point the stretch a path is on leads to. */
+export function nextPoint(m: PathState): Vec3 {
+  return m.points[m.dir === 1 ? (m.segment + 1) % m.points.length : m.segment]!;
 }
 
 /**

@@ -10,6 +10,7 @@ import type { ComponentDescriptor } from './descriptor-types';
 import { impactFieldDescriptors } from './impact-descriptor';
 import { ENGINE_MATERIAL_PROFILES } from './material-profiles';
 import { PHYSICS_BODY_DEFAULTS, PHYSICS_BODY_LIMITS, PHYSICS_BODY_TURNS } from './physics-body';
+import { walkerExcludes } from './walker-descriptor';
 
 const L = PHYSICS_BODY_LIMITS;
 const D = PHYSICS_BODY_DEFAULTS;
@@ -56,6 +57,7 @@ export const physicsBody: ComponentDescriptor = {
     { component: 'netTransform', reason: 'its server moves it' },
     { component: 'faceMovement', reason: 'physics turns it' },
     { component: 'characterBody', reason: 'physics moves it: a character body is a person or an animal who stands and walks' },
+    walkerExcludes('physicsBody'),
   ],
   prefab: true,
   rules: [

@@ -565,6 +565,7 @@ const OWNED: readonly OwnedComponent[] = [
   'sprite',
   'physicsBody',
   'characterBody',
+  'walker',
   'sharing',
 ];
 // Box and model are added (a complete value) and removed
@@ -624,12 +625,14 @@ const REMOVABLE: readonly OwnedComponent[] = [
   'sprite',
   'physicsBody',
   'characterBody',
+  'walker',
   'sharing',
 ];
 /** The components whose ADD value may be `{}` (playerSpawn has no fields; the controller's capsule is optional). */
 // A gravity body's fields are all optional too (the project's gravity on a 1 m body), a physics body's (a hollow box of its size),
-// a character body's (an adult), a climb mark's (its ledges can be held, and it can be vaulted) and an object's online sharing (the server decides it).
-const MARKER_COMPONENTS: readonly string[] = ['controller', 'playerSpawn', 'gravity', 'physicsBody', 'characterBody', 'climbable', 'sharing'];
+// a character body's (an adult), a walker's (an adult in no hurry), a climb mark's (its ledges can be held, and it can be
+// vaulted) and an object's online sharing (the server decides it).
+const MARKER_COMPONENTS: readonly string[] = ['controller', 'playerSpawn', 'gravity', 'physicsBody', 'characterBody', 'walker', 'climbable', 'sharing'];
 const UNOWNED = ['transform', 'behavior', 'prefab'];
 
 /** Whether `setComponent` takes this component (createEntity's refusal names it). */
@@ -870,6 +873,7 @@ function validateSetComponentOne(
     component === 'sprite' ||
     component === 'physicsBody' ||
     component === 'characterBody' ||
+    component === 'walker' ||
     component === 'sharing'
   ) {
     // The v3 field values (types, ranges, requiredness, the role-binding

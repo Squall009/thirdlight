@@ -185,6 +185,20 @@ export const FAR_FOLLOW_SETTLE_MS = 250;
 export const FAR_FOLLOW_BATCH_COLUMNS = 256;
 /** How long a layer compile's far follow gathers at most before it rebuilds (ms). */
 export const FAR_FOLLOW_BATCH_MS = 10_000;
+/**
+ * Chunk columns a world held by an edit mode gathers at most before they are built all the same (a square kilometre):
+ * strokes by hand stay under it for a whole session, while a change of the whole of a large world would gather
+ * millions of chunks in memory.
+ */
+export const FAR_FOLLOW_HELD_COLUMNS = 4096;
+/**
+ * What a read of the far cache builds first of the changes the cache waits for: `always`, all of them, so it is
+ * answered as the world is now; `unheld`, all of them unless an edit mode holds the world (refused `far_cache_held`
+ * then); `never`, none (the cache as it stands, with the sea's mask as the last change left it).
+ */
+export type FarSettle = 'always' | 'unheld' | 'never';
+/** The refusals of a far cache read that hold for a while only (its reader asks again): it is being built, or an edit mode holds it. */
+export const FAR_LATER_CODES: ReadonlySet<string> = new Set(['far_cache_building', 'far_cache_held']);
 
 /**
  * Far nodes a re-read after an edit reads at once, nearest the eye first (the shared moving-focus queue's rings, a

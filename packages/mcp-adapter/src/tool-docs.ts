@@ -35,6 +35,7 @@ import {
   ENGINE_MATERIAL_PROFILES,
   DEFAULT_CONTROLLER_PUSH,
   CHARACTER_BODY_DEFAULTS,
+  WALKER_DEFAULTS,
   CHARACTER_BODY_LIMITS,
   PHYSICS_BODY_DEFAULTS,
   PHYSICS_BODY_TURNS,
@@ -407,7 +408,9 @@ export const TOOL_DETAILS = {
     `characterBody {capsule? {radius, height, offset?} m (absent = radius 0.3, height 1.8, centred), length? m (along its Z, for what is longer than wide: a dog, a cow), weight? kg (${CHARACTER_BODY_DEFAULTS.weight}), givesWay? (${CHARACTER_BODY_DEFAULTS.givesWay}; false: it stands like a post), balance? m/s (${CHARACTER_BODY_DEFAULTS.balance}: a harder bump throws it and it staggers), sway? 0-${CHARACTER_BODY_LIMITS.sway.max} (${CHARACTER_BODY_DEFAULTS.sway}: how far it leans with a bump, drawn only), stepAside? s (${CHARACTER_BODY_DEFAULTS.stepAside}: how long before a player would run into it it makes room), returns? (${CHARACTER_BODY_DEFAULTS.returns}), returnDelay? s (${CHARACTER_BODY_DEFAULTS.returnDelay}), returnSpeed? m/s (${CHARACTER_BODY_DEFAULTS.returnSpeed}), animate? (${CHARACTER_BODY_DEFAULTS.animate}: its animators and those below it get speed, grounded and velocityY, the triggers bumped and landed, bumpX and bumpZ), impactSpeed? m/s (${CHARACTER_BODY_DEFAULTS.impactSpeed}), impactSound?, impactVolume?, impactFullSpeed?, impactRange?} ` +
     'makes an object a person or an animal that can be bumped into: player characters push it aside by their controller\'s pushStrength against its weight and wade through a crowd, two of them part by weight, and it goes back to where it was. It needs no collider (with one, rays hit it and crates bump into it). It may stand, walk a patrol or a mover, or be moved by a script, a server or its parent: a push stays on top of that. Not with controller, physicsBody, socketAttach or viewAttach. ' +
     'Scripts: ctx.body.get, push and blast act on it as on a loose object; ctx.body.setActive(id, false) takes it out of everybody\'s way (it lies there, somebody carries it), true puts it back. A bump is an "impact" event for both sides. With returns: false a save keeps where it was pushed to. ' +
-    `Project saves (v4): setSaveSchema {schema: {version (1+), slots (1-${SAVE_LIMITS.slots}), migrations?: [{from, name}], sections?: [${SAVE_SECTIONS.join('|')}] (components: health, collectibles, patrols, hitboxes, physics bodies, pushed characters), ` +
+    `walker {speed? m/s (${WALKER_DEFAULTS.speed}), acceleration? m/s² (${WALKER_DEFAULTS.acceleration}), turnSpeed? deg/s (${WALKER_DEFAULTS.turnSpeed}), avoids? (${WALKER_DEFAULTS.avoids}: it goes round others)} makes an object walk to places by itself, round walls, through doors, up steps of 0.3 m, out of other people's way, turned to where it goes; its characterBody says how wide and tall it is (none: an adult nobody bumps into). A patrol with waypoints on the same object sends it from point to point. Not with controller, mover, physicsBody, socketAttach or netTransform; with a collider it needs a characterBody. ` +
+    'Scripts: ctx.walker.go(id, [x, y, z], speed?, within? m (0.1)) once (or every step after somebody who moves), stop(id), face(id, point?), avoid(id, [{at, radius, cost}]), get(id) -> {status: idle|walking|arrived|blocked, speed, left, to}; ctx.events has {type: "arrived" | "blocked", entity} (also for setEventCues). It does not jump, climb or open doors. ' +
+    `Project saves (v4): setSaveSchema {schema: {version (1+), slots (1-${SAVE_LIMITS.slots}), migrations?: [{from, name}], sections?: [${SAVE_SECTIONS.join('|')}] (components: health, collectibles, patrols, hitboxes, physics bodies, pushed characters, walkers), ` +
     `thumbnail?: {width, height (16-${SAVE_LIMITS.thumbnailSide} px), format: jpeg|webp, quality?}, settings?: [{key, type: bool|number|string|enum, default, label?, min?, max?, values?, ` +
     'engine?: music|sfx|ui|quality}]} | null}; scripts use ctx.saves.write(doc)/read()/save(slot, {title?, chapter?, location?, thumbnail?})/load(slot)/' +
     `delete(slot)/slots()/results()/migration(name, fn)/setting(key)/setSetting(key, value) (${SAVE_LIMITS.documentBytes / 1_048_576} MiB per slot; saves live in the browser). ` +
@@ -901,6 +904,7 @@ const COMMAND_AREAS: readonly { id: string; title: string; from: string }[] = [
   { id: 'light-layers', title: 'Light layers and local lights', from: 'Light layers (' },
   { id: 'colliders', title: 'Collider shapes, loose objects (physicsBody) and colliderFromModel', from: 'Collider shapes: every primitive' },
   { id: 'character-bodies', title: 'People and animals that can be bumped into (characterBody)', from: 'characterBody {capsule?' },
+  { id: 'walkers', title: 'People and animals that walk to places by themselves (walker)', from: 'walker {speed? m/s' },
   { id: 'saves', title: 'Project saves', from: 'Project saves (v4): setSaveSchema' },
   { id: 'gameplay-blocks', title: 'Gameplay blocks: mover, trigger, switch, controller, spawn, audio source', from: 'Gameplay blocks (v4;' },
   { id: 'script-api', title: 'Script calls: signals, physics, audio, save, spawn, timers, events', from: 'Scripts use ctx.signals.emit' },

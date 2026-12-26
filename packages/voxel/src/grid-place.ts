@@ -113,6 +113,27 @@ export class GridFrame {
   }
 }
 
+/** The world cells a box of a structure grid's cells lies over where the grid stands (inclusive). */
+export function gridBoxInWorld(b: CellBox, place: GridPlacement): CellBox {
+  const f = new GridFrame(place);
+  const m = VOXEL_SIZE_M;
+  let minX = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxZ = -Infinity;
+  for (const x of [b.minX, b.maxX + 1]) {
+    for (const z of [b.minZ, b.maxZ + 1]) {
+      const [wx, , wz] = f.toWorld(x * m, 0, z * m);
+      minX = Math.min(minX, wx);
+      maxX = Math.max(maxX, wx);
+      minZ = Math.min(minZ, wz);
+      maxZ = Math.max(maxZ, wz);
+    }
+  }
+  const y0 = place.position[1] / m;
+  return { minX: Math.floor(minX / m), maxX: Math.floor(maxX / m), minY: Math.floor(y0 + b.minY), maxY: Math.floor(y0 + b.maxY + 1), minZ: Math.floor(minZ / m), maxZ: Math.floor(maxZ / m) };
+}
+
 /** A structure grid as the lattice rule reads it: where its object stands and its structure's box. */
 export interface LatticeGrid {
   readonly place: GridPlacement;

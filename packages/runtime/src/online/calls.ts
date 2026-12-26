@@ -80,6 +80,7 @@ const edit: Rule = { of: 'edit', arg: -1, answer: true };
 const animator = object('animator', { each: true });
 const sprite = object('sprite', { each: true });
 const place = object('place');
+const walker = object('walker', { each: true });
 
 /** Every call that changes something others see, by the name it has for a script. */
 const RULES: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
@@ -87,6 +88,7 @@ const RULES: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
   messages: { send: object(undefined, { arg: 3 }) },
   health: { damage: object('health'), heal: object('health') },
   patrol: { setActive: object('patrol'), turn: object('patrol') },
+  walker: { go: walker, stop: walker, face: walker, avoid: walker },
   hitbox: { setActive: object('hitbox') },
   collectible: { restore: object('collected') },
   look: { set: object('look'), clear: object('look') },

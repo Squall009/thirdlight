@@ -627,7 +627,7 @@ describe('voxel world routes', () => {
       return changes()[n - 1]!;
     };
     /** What the feed must carry of an answer: everything a view reads again by. */
-    const asFeed = (a: Record<string, unknown>, origin: unknown): Record<string, unknown> => ({ type: 'voxelsChanged', op: a.op, world: FEED_WORLD, revision: a.revision, chunks: a.chunks, box: a.box, parts: a.parts, materialSwaps: a.materialSwaps, files: a.files, requestId: a.requestId, origin });
+    const asFeed = (a: Record<string, unknown>, origin: unknown): Record<string, unknown> => ({ type: 'voxelsChanged', op: a.op, world: FEED_WORLD, before: a.before, revision: a.revision, chunks: a.chunks, box: a.box, parts: a.parts, materialSwaps: a.materialSwaps, files: a.files, requestId: a.requestId, origin });
 
     // MCP: the real adapter (tool schema, envelope, origin) over an in-memory transport, against this backend.
     const server = createMcpServer({ client: new BackendClient({ authoringOrigin: base(), token: TOKEN }), projectId: PROJECT, clientId: 'voxel-mcp' });

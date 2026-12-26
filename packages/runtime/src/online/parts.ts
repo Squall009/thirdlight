@@ -19,6 +19,8 @@ import type { CharacterTold } from '../player-controllers';
 import { entityLookOf, type EntityLook } from '../primitives';
 import type { SocketRide } from '../sockets';
 import { spriteRecordProblem, type SpriteTold } from '../sprite-system';
+import { WALK_STATUSES } from '../walker-api';
+import type { WalkerTold } from '../walkers';
 import type { OnlineGame } from './game';
 import type { ObjectPart, SharedMap, SharedPart } from './replica';
 import { WireError } from './wire';
@@ -52,13 +54,17 @@ const isTruth = (v: unknown): v is boolean => typeof v === 'boolean';
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const areNumbers = (v: unknown, n: number): boolean => Array.isArray(v) && v.length === n && v.every(isNumber);
 
+const isPoint = (v: unknown): boolean => isPlainObject(v) && [v['x'], v['y'], v['z'], v['yaw']].every(isNumber);
+/** The way of what a character does with its hands. */
+const isWay = (v: unknown): boolean => v === null || (isPlainObject(v) && [v['nr'], v['top'], v['seconds']].every(isNumber) && isPoint(v['whole']) && isPoint(v['gone']));
+
 const isRide = (v: unknown): boolean => v === null || (isPlainObject(v) && isText(v['target']) && isText(v['node']) && areNumbers(v['position'], 3) && areNumbers(v['rotation'], 4) && areNumbers(v['scale'], 3));
 
 function isCharacter(v: unknown): boolean {
   if (!isPlainObject(v)) return false;
   const { parkour, climbVolume, ground, stance, height } = v;
   const hands = parkour === null || (isPlainObject(parkour) && isText(parkour['move']) && isText(parkour['object']) && isNumber(parkour['progress']) && isNumber(parkour['along']) && isNumber(parkour['up']));
-  return hands && [v['enabled'], v['climbing'], v['swimming'], v['grounded']].every(isTruth) && [climbVolume, ground].every((x) => x === null || isText(x)) && (CONTROLLER_STANCES as readonly unknown[]).includes(stance) && isNumber(height) && height > 0;
+  return hands && isWay(v['parkourWay']) && [v['enabled'], v['climbing'], v['swimming'], v['grounded']].every(isTruth) && [climbVolume, ground].every((x) => x === null || isText(x)) && (CONTROLLER_STANCES as readonly unknown[]).includes(stance) && isNumber(height) && height > 0;
 }
 
 const isMaterialEntry = (v: unknown): boolean => isPlainObject(v) && isText(v['materialId']) && (v['values'] === undefined || isPlainObject(v['values'])) && (v['data'] === undefined || isPlainObject(v['data']));
@@ -71,7 +77,7 @@ type StateOwners = Pick<OnlineGame, 'sim' | 'chars' | 'blocks' | 'entityAccess' 
 
 export function onlineState(own: StateOwners): OnlineState {
   const { entityAccess, materials, sockets, animators, saveStore, dialogue } = own;
-  const { controllers } = own.chars;
+  const { controllers, walkers } = own.chars;
   const { sprites } = animators;
   const prims = (): GameplayBlocks['primitives'] | undefined => own.blocks()?.primitives;
   const steps = (ms: number): number => Math.max(0, Math.round((ms / 1000) * own.sim.hz));
@@ -132,6 +138,14 @@ export function onlineState(own: StateOwners): OnlineState {
         now: (id) => prims()?.patrolOf(id)?.active === true,
         fits: isTruth,
         become: (id, v) => void prims()?.setPatrolActive(id, v),
+      }),
+      part<WalkerTold>('walker', {
+        has: (id) => walkers.has(id),
+        plain: (id) => walkers.tells(id)[0] === 'idle',
+        mark: (id) => walkers.tells(id).join(),
+        now: (id) => walkers.tells(id),
+        fits: (v) => Array.isArray(v) && v.length === 2 && (WALK_STATUSES as readonly unknown[]).includes(v[0]) && (v[1] === null || areNumbers(v[1], 3)),
+        become: (id, v) => walkers.follow(id, v),
       }),
       part<EntityLook | null>('look', {
         has: () => true,

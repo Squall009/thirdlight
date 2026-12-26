@@ -1377,7 +1377,9 @@ export class VoxelStreamer {
    * Reads chunks again because the source changed them (another writer
    * applied and saved an edit). Resident chunks keep their content until the
    * new content lands, then swap it in; chunks still being read or decoded
-   * are read again; others load as usual when they are wanted.
+   * are read again; others load as usual when they are wanted. The far nodes
+   * over them stay as they are: the far cache follows a change after its
+   * answer, and the caller reads them again (`far.refresh`) once it has.
    *
    * `box`, when the caller knows it (the cells the edit could change,
    * `editBounds`), bounds what is rebuilt: the refreshed chunks and every
@@ -1410,7 +1412,6 @@ export class VoxelStreamer {
     const followed = new Set((follow?.chunks ?? []).map((c) => `${c.cx},${c.cy},${c.cz}`));
     const all = follow === undefined ? chunks : [...chunks, ...follow.chunks.filter((c) => !chunks.some((d) => d.cx === c.cx && d.cy === c.cy && d.cz === c.cz))];
     this.opts.source.invalidate?.(all);
-    this.far?.refresh(all);
     const list: StreamChunk[] = [];
     const token = ++this.source.refreshes.seq;
     const group = this.derives?.newGroup() ?? 0;

@@ -33,9 +33,9 @@ describe('catalog constants', () => {
       ['attached', 'error', 'game.control.request', 'game.observe.request', 'input.request', 'lighting.bake.request', 'mutation.applied', 'play.diagnostics.request', 'play.started', 'play.stop.request', 'play.stopped', 'pong', 'screenshot.request', 'voxelsChanged'].sort(),
     );
   });
-  it('client → server: exactly the set + input.result + the relay acks + selection.changed + the lighting bake\'s answer', () => {
+  it('client → server: exactly the set + input.result + the relay acks + selection.changed + the edited voxel world + the lighting bake\'s answer', () => {
     expect([...CLIENT_EVENT_TYPES].sort()).toEqual(
-      ['game.control.ack', 'game.observe.ack', 'input.result', 'lighting.bake.ack', 'ping', 'play.diagnostics.ack', 'play.preview.failed', 'play.preview.progress', 'play.preview.ready', 'play.stopped.ack', 'screenshot.ack', 'selection.changed', 'play.problem'].sort(),
+      ['game.control.ack', 'game.observe.ack', 'input.result', 'lighting.bake.ack', 'ping', 'play.diagnostics.ack', 'play.preview.failed', 'play.preview.progress', 'play.preview.ready', 'play.stopped.ack', 'screenshot.ack', 'selection.changed', 'voxels.editing', 'play.problem'].sort(),
     );
   });
   it('lighting.bake.ack: a relay id, ok with what it did or an error, nothing else', () => {
@@ -45,6 +45,11 @@ describe('catalog constants', () => {
     expect(parseInboundEvent({ type: 'lighting.bake.ack', relayId: id, ok: false }).ok).toBe(false);
     expect(parseInboundEvent({ type: 'lighting.bake.ack', relayId: id, ok: true, message: 'x'.repeat(2000) }).ok).toBe(false);
     expect(parseInboundEvent({ type: 'lighting.bake.ack', relayId: id, ok: true, extra: 1 }).ok).toBe(false);
+  });
+  it('voxels.editing: the voxel world an edit mode is open on, or null, nothing else', () => {
+    expect(parseInboundEvent({ type: 'voxels.editing', world: 'isle' })).toEqual({ ok: true, event: { type: 'voxels.editing', world: 'isle' } });
+    expect(parseInboundEvent({ type: 'voxels.editing', world: null })).toEqual({ ok: true, event: { type: 'voxels.editing', world: null } });
+    for (const bad of [{}, { world: '../isle' }, { world: 4 }, { world: 'isle', extra: 1 }]) expect(parseInboundEvent({ type: 'voxels.editing', ...bad }).ok, JSON.stringify(bad)).toBe(false);
   });
   it('play.problem: a play id, a lowercase code and a bounded line', () => {
     const id = `play-${hex32}`;

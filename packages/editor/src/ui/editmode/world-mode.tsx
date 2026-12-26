@@ -751,6 +751,7 @@ export const worldMode: SceneEditModeKind = {
     { id: 'select', label: 'Select', glyph: 'select', hint: 'Box cells of the world or a building, then copy or cut them and paste them elsewhere, turned or mirrored.', navigate: WHAT_NAVIGATE },
   ],
   tools: ['voxel-brush'],
+  voxelWorld: ({ focus, entities }) => editedWorld({ focus, host: { entities } }),
   column: (view) => {
     const Column = COLUMNS[view.mode] ?? SculptColumn;
     return <Column key={view.mode} {...view} />;

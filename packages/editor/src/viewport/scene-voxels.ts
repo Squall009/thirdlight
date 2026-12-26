@@ -71,6 +71,7 @@ import type { MapPlantTile, MapStructure } from './world-map-markers';
 import { WaterLeakMarkers, type WaterLeakMark } from './water-leaks';
 import { ScenePlants, type PickedPlant } from './scene-plants';
 import { SceneVoxelViews } from './scene-voxel-views';
+import { SceneFarViews } from './scene-voxels-far';
 import { workerStartedAgain, type WorkerStartedAgain } from './worker-started-again';
 
 /** Where the editor reads a project's voxel worlds: the backend's route of a world and the headers it needs. */
@@ -236,6 +237,8 @@ export class SceneVoxels {
   private readonly plants: ScenePlants | null;
   /** The View menu's voxel debug views, and the rooms the see-through subjects stand in (both answered by the worker). */
   readonly views: SceneVoxelViews;
+  /** What the worlds' distant views miss of the changes applied, and the ask to bring one up to date now. */
+  readonly farViews = new SceneFarViews((m) => this.post(m));
   /** The levels the worlds are drawn at (their batches' one mask): where stamped models and large plants draw instead of their cells. */
   readonly levels: VoxelDrawnLevels = drawnLevelsOf(() => this.draws, () => this.coverTints.now());
   /** The ground's colour where its cover ends, read from the cover species' models as Play reads them (`coverTintsOf`). */
@@ -502,6 +505,8 @@ export class SceneVoxels {
         this.reads.delete(m.id);
       } else if (m.t === 'overlay') {
         this.views.received(m);
+      } else if (m.t === 'farView') {
+        this.farViews.received(m.world, m.view);
       } else if (m.t === 'state') {
         this.states.set(m.world, m);
         this.problems.delete(m.world);

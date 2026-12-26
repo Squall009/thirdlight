@@ -199,7 +199,7 @@ export class BumpContacts {
     // To the side it already is on; dead ahead of the player, to the player's left.
     const [sx, sz] = miss > 1e-3 ? [missX / miss, missZ / miss] : [vz / speed, -vx / speed];
     const far = Math.min(SIDESTEP, needs / Math.max(until, w.dt)) * w.dt;
-    b.sidestep(sx * far, sz * far);
+    b.sidestep(sx * far, sz * far, needs);
   }
 
   // ---- two others ----------------------------------------------------------------------------

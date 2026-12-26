@@ -48,7 +48,7 @@ export const VIEW_ATTACH_FIELDS = ['camera', 'position', 'rotation', 'scale', 'f
 export const VIEW_ATTACH_LIMITS = Object.freeze({ offset: 100, scaleMin: 0.001, scaleMax: 1000, fovY: VIRTUAL_CAMERA_LIMITS.fovY });
 
 /** The components a held object cannot carry: each places its object itself. */
-export const VIEW_ATTACH_CONFLICTS = ['collider', 'controller', 'mover', 'patrol', 'gravity', 'faceMovement', 'netTransform', 'socketAttach', 'characterBody', 'virtualCamera'] as const;
+export const VIEW_ATTACH_CONFLICTS = ['collider', 'controller', 'mover', 'patrol', 'gravity', 'faceMovement', 'netTransform', 'socketAttach', 'characterBody', 'walker', 'virtualCamera'] as const;
 
 function err(errors: ModelErrorV2[], code: string, path: string, message: string, found?: unknown, expected?: string): void {
   errors.push({ code, path, message, ...(found !== undefined ? { found } : {}), ...(expected !== undefined ? { expected } : {}) } as ModelErrorV2);

@@ -1,8 +1,115 @@
-# Script API types (from `AudioStingerOptions`)
+# Script API types (from `CharacterWalkOptions`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-character-walk-options"></a>
+## `CharacterWalkOptions`
+
+```ts
+/** `ctx.character.walkTo`'s options. */
+export interface CharacterWalkOptions {
+  /** At the run speed. */
+  run?: boolean;
+  /** How near the mark counts as arrived (m, 0.01–100; absent: 0.1). */
+  arrive?: number;
+  /** Degrees about +Y to face once arrived (absent: as it walked in). */
+  facing?: number;
+  /** The player controller's object (absent: this script's own character, else the first player's). */
+  entityId?: string;
+}
+```
+
+<a id="script-type-behavior-look-value"></a>
+## `BehaviorLookValue`
+
+```ts
+/**
+ * A look override (`ctx.look.set`): an emissive glow and a tint
+ * multiplied into the object's own colour, on every mesh under the object.
+ */
+export interface BehaviorLookValue {
+  /** The glow colour ('#rrggbb'). */
+  emissive?: string;
+  /** How strongly it glows (0–4; absent with a glow colour: 1). */
+  emissiveIntensity?: number;
+  /** A colour ('#rrggbb') multiplied into the object's own colour. */
+  tint?: string;
+}
+```
+
+<a id="script-type-audio-play-options"></a>
+## `AudioPlayOptions`
+
+```ts
+/** Options of `ctx.audio.play`. */
+export interface AudioPlayOptions {
+  /** 0–1 (1). */
+  volume?: number;
+  /** Loop until stopped (false). */
+  loop?: boolean;
+  /** Playback rate, 0.25–4 (1: as recorded; 2: an octave up and twice as fast). */
+  pitch?: number;
+  /** The bus (sfx). */
+  bus?: 'sfx' | 'music' | 'voice' | 'ui';
+  /** Seconds to fade in from silence (0). */
+  fadeIn?: number;
+  /** Positional: follow this entity (`position` is then an offset from it). */
+  entityId?: string;
+  /** Positional: world position in metres (or the offset from `entityId`). */
+  position?: readonly number[];
+  /** Positional: linear, inverse or exponential (linear). */
+  distanceModel?: 'linear' | 'inverse' | 'exponential';
+  /** Positional: full volume within this distance, m (2). */
+  refDistance?: number;
+  /** Positional: silent (linear) or no more fading (others) beyond this distance, m (30). */
+  maxDistance?: number;
+  /** Positional: how fast it fades (1). */
+  rolloff?: number;
+  /**
+   * How late it may still start, in ms (500): a sound whose file is not
+   * ready when it is played starts when it is, unless that is later than
+   * this; then it is dropped (the audio observation says which happened).
+   * 0: now or never. The simulation's timing never waits for it.
+   */
+  maxLateMs?: number;
+  /**
+   * What the sound belongs to (`object`): it stops when the script's object
+   * leaves the game (its scene unloads or reloads, a spawned copy is
+   * destroyed); `scene`: when the object's scene unloads or reloads (a
+   * spawned copy's: with the copy); `none`: it plays until stopped.
+   */
+  owner?: 'object' | 'scene' | 'none';
+  /** Seconds it fades out over when its owner stops it (0). */
+  fadeOut?: number;
+}
+```
+
+<a id="script-type-audio-finished-event"></a>
+## `AudioFinishedEvent`
+
+```ts
+/** A script sound's end (`ctx.audio.events()`), seen in the step after it happened. */
+export interface AudioFinishedEvent {
+  readonly kind: 'finished';
+  readonly handle: number;
+  readonly assetId: string;
+  /** `ended`: it played to its end; `stopped`: a script stopped it (after its fade). */
+  readonly reason: 'ended' | 'stopped';
+}
+```
+
+<a id="script-type-audio-music-options"></a>
+## `AudioMusicOptions`
+
+```ts
+/** Options of `ctx.audio.music`. */
+export interface AudioMusicOptions {
+  /** What the track belongs to (`object`; see `AudioPlayOptions.owner`): when it goes, the music is released over the track's fade. */
+  owner?: 'object' | 'scene' | 'none';
+}
+```
 
 <a id="script-type-audio-stinger-options"></a>
 ## `AudioStingerOptions`
@@ -413,6 +520,37 @@ export interface NavPathAnswer {
   readonly points: readonly (readonly [number, number, number])[];
   /** How long it is (m). */
   readonly length: number;
+}
+```
+
+<a id="script-type-nav-avoid"></a>
+## `NavAvoid`
+
+```ts
+/** Ground a way goes round where it can. */
+export interface NavAvoid {
+  /** Its middle. */
+  readonly at: readonly [number, number, number];
+  /** How far from its middle it reaches (m). */
+  readonly radius: number;
+  /** How much longer the way round may be: a metre through its middle counts as so many metres more, less toward its rim. */
+  readonly cost: number;
+}
+```
+
+<a id="script-type-walker-state"></a>
+## `WalkerState`
+
+```ts
+/** What a walker does (`ctx.walker.get`). */
+export interface WalkerState {
+  readonly status: WalkStatus;
+  /** m/s: how fast it walks now. */
+  readonly speed: number;
+  /** m: how far it still is along its way (null: it is on none, or its way is being looked for). */
+  readonly left: number | null;
+  /** Where it was sent last (null: nowhere). */
+  readonly to: readonly [number, number, number] | null;
 }
 ```
 
@@ -1087,150 +1225,4 @@ export interface BehaviorUiView {
   /** Device pixels per CSS px. */
   readonly pixelRatio: number;
 }
-```
-
-<a id="script-type-behavior-ui-event"></a>
-## `BehaviorUiEvent`
-
-```ts
-/** One UI event of this step (from the input frame), as a script reads it. */
-export interface BehaviorUiEvent extends Omit<UiEventRecord, 'secret'> {
-  /**
-   * A password input's submit: `value` is its text, in this step only (a replay reads as many `*`). Recordings,
-   * observations, diagnostics and saves never hold it; keep it out of script state and send it with `{ secret: true }`.
-   */
-  readonly secret?: true;
-  /** Whose it is, by number: the first player at the machine it happened at (1 in a game of one player). A server of an online game hears everybody's. */
-  readonly player: number;
-}
-```
-
-<a id="script-type-behavior-stats-time"></a>
-## `BehaviorStatsTime`
-
-```ts
-/** A frame time over the stats window: the mean and the slowest frame, in ms. */
-export interface BehaviorStatsTime {
-  readonly avg: number;
-  readonly worst: number;
-}
-```
-
-<a id="script-type-behavior-stats-occlusion"></a>
-## `BehaviorStatsOcclusion`
-
-```ts
-/** Occlusion culling in the last frame: what hidden draws the view left out. */
-export interface BehaviorStatsOcclusion {
-  /** The path it culls on: 'hiz' (a depth pyramid on the GPU, WebGPU) or 'off'. */
-  readonly path: 'off' | 'hiz';
-  /** Draws tested against what is in front of them. */
-  readonly tested: number;
-  /** Draws left out of the view because something in front hides them. */
-  readonly culled: number;
-}
-```
-
-<a id="script-type-behavior-stats-lighting"></a>
-## `BehaviorStatsLighting`
-
-```ts
-/** The lighting the page draws, as `ctx.stats.lighting` reports it. */
-export interface BehaviorStatsLighting {
-  /** The quality level's lighting tier: low (saved light only, always on WebGL 2), medium or high (live). */
-  readonly tier: 'low' | 'medium' | 'high';
-  /** Whether the static surfaces' light is computed live on this device. */
-  readonly live: boolean;
-  /** Whether it has caught up: live, nothing left to light again; saved, the saved light read. */
-  readonly settled: boolean;
-  /**
-   * Whether the voxel light round the camera has settled (the light volume's bricks within about 8 m lit to their
-   * settle count, nothing near still to be looked at; a brick waiting for a slot in the volume's pool is not waited
-   * for), and the near voxel materials' textures resident (or on a full pool's mean-colour fallback, counted); true where
-   * no volume is drawn and no texture set streams. What `ctx.scenes.ready` waits for besides
-   * the voxels drawn round the focus, until the scene was first ready after its load.
-   */
-  readonly nearSettled: boolean;
-}
-```
-
-<a id="script-type-behavior-stats-prepared"></a>
-## `BehaviorStatsPrepared`
-
-```ts
-/** What the page prepares ahead of drawing it (shaders for the most part), as `ctx.stats.prepared` reports it. */
-export interface BehaviorStatsPrepared {
-  /** Prepared so far. */
-  readonly done: number;
-  /** Asked for so far; grows as scenes load. */
-  readonly total: number;
-}
-```
-
-<a id="script-type-behavior-stats-audio"></a>
-## `BehaviorStatsAudio`
-
-```ts
-/** Whether the page's sound is on (`ctx.stats.audio`). */
-export type BehaviorStatsAudio = 'locked' | 'unlocked' | 'blocked' | 'unsupported';
-```
-
-<a id="script-type-net-link-stats"></a>
-## `NetLinkStats`
-
-```ts
-/** One connection's counters (the endpoint's latest connection). */
-export interface NetLinkStats {
-  /** The endpoint id. */
-  readonly endpoint: string;
-  /** 'connecting', 'open', 'closing' or 'closed'. */
-  readonly state: NetConnectionState;
-  /** The smoothed round trip (ms) of the game's ping samples (`ctx.net.time.sample`), or null before the first. */
-  readonly rttMs: number | null;
-  /** Messages and bytes received since the connection opened. */
-  readonly messagesIn: number;
-  readonly bytesIn: number;
-  /** Messages and bytes sent since the connection opened. */
-  readonly messagesOut: number;
-  readonly bytesOut: number;
-  /** Messages and bytes each way over the last whole second of game time. */
-  readonly messagesInPerSecond: number;
-  readonly bytesInPerSecond: number;
-  readonly messagesOutPerSecond: number;
-  readonly bytesOutPerSecond: number;
-  /** Events that arrived and wait for a step (the step budget's queue). */
-  readonly queued: number;
-}
-```
-
-<a id="script-type-system-browser"></a>
-## `SystemBrowser`
-
-```ts
-/** A browser family; `desktop` is the engine's own desktop build, `other` anything not named. */
-export type SystemBrowser = 'Chrome' | 'Firefox' | 'Safari' | 'Edge' | 'desktop' | 'other';
-```
-
-<a id="script-type-system-os"></a>
-## `SystemOs`
-
-```ts
-/** An operating-system family; `other` anything not named. */
-export type SystemOs = 'Windows' | 'macOS' | 'Linux' | 'Android' | 'iOS' | 'other';
-```
-
-<a id="script-type-app-quit-result"></a>
-## `AppQuitResult`
-
-```ts
-/** What `ctx.app.quit()` returns. */
-export type AppQuitResult = { readonly ok: true } | { readonly ok: false; readonly code: 'cannot_quit' };
-```
-
-<a id="script-type-dialogue-variable-value"></a>
-## `DialogueVariableValue`
-
-```ts
-/** A value of a dialogue variable or binding. */
-export type DialogueVariableValue = number | string | boolean | null;
 ```

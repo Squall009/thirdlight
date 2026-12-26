@@ -30,6 +30,7 @@
 import { ID_RE } from '@thirdlight/project-model';
 import type { BehaviorSplines } from './splines';
 import type { BehaviorNav } from './nav-api';
+import type { BehaviorWalker } from './walker-api';
 import type { BehaviorVoxels } from './voxel-api';
 import type { BehaviorWater } from './water-api';
 import type { BehaviorEntityHandle } from './entity-access';
@@ -259,6 +260,8 @@ export interface BehaviorContext {
    * place to stand, whether one can walk straight. Optional like `voxels`.
    */
   readonly nav?: BehaviorNav;
+  /** Objects that walk to places by themselves (the `walker` component): sending them, and what they do. */
+  readonly walker?: BehaviorWalker;
   /**
    * The fluids of the loaded voxel worlds — the fluid at a point (depth, surface height with its waves, flow), the first
    * surface a ray crosses, and the objects that went in or came out. Optional like `voxels`.
@@ -1075,7 +1078,7 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
         // Debug commands (the handler, when given, runs once per call of this step).
         if (src.debug !== undefined) fields['debug'] = { value: debugOf(src.debug), enumerable: true };
         // The splines, the voxel worlds, the ways, the network, the parts characters wear, who plays and with whom.
-        for (const k of ['splines', 'voxels', 'nav', 'water', 'net', 'parts', 'players', 'online'] as const) if (src[k] !== undefined) fields[k] = { value: src[k], enumerable: true };
+        for (const k of ['splines', 'voxels', 'nav', 'walker', 'water', 'net', 'parts', 'players', 'online'] as const) if (src[k] !== undefined) fields[k] = { value: src[k], enumerable: true };
         // Graph-material parameters per object.
         if (src.materials !== undefined) fields['materials'] = { value: src.materials, enumerable: true };
         // Project saves.

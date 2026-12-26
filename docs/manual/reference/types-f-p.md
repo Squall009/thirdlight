@@ -1,4 +1,4 @@
-# Types (FLUID_FIELDS to PastedObject)
+# Types (FLUID_FIELDS to PartialTransformArgs)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -846,6 +846,29 @@ interface LoadableItemRef {
 }
 ```
 
+<a id="type-match-uses"></a>
+### MATCH_USES
+
+Declared in `packages/project-model/src/animator.ts`.
+
+```ts
+/**
+ * What a clip of a matching set may be for besides going about upright: how
+ * low the character is, whether it is in the air, and what it does with its
+ * hands.
+ */
+const MATCH_USES: readonly ["crouch", "prone", "pushed", "air", "grab", "hang", "corner", "climbUp", "jumpUp", "leap", "wall", "vault"];
+```
+
+<a id="type-match-use"></a>
+### MatchUse
+
+Declared in `packages/project-model/src/animator.ts`.
+
+```ts
+type MatchUse = (typeof MATCH_USES)[number];
+```
+
 <a id="type-material-parameter-types"></a>
 ### MATERIAL_PARAMETER_TYPES
 
@@ -1524,20 +1547,5 @@ interface PartialTransformArgs {
   position?: readonly number[];
   rotation?: readonly number[];
   scale?: readonly number[];
-}
-```
-
-<a id="type-pasted-object"></a>
-### PastedObject
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-/** An object's value as a paste takes it: what it is stored as, or read as (`queryEntities {copyOf}`). */
-interface PastedObject {
-  id: string;
-  parentId?: string;
-  components: Record<string, unknown>;
-  [field: string]: unknown;
 }
 ```

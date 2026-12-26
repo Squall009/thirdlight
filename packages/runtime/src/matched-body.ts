@@ -16,10 +16,10 @@
 import { mat4, type Mat4 } from '@thirdlight/shared';
 
 import type { AnimatorMatch, AnimatorMatchLike, AnimatorMatchStage, AnimatorPlacedBone, AnimatorPose } from './animator';
-import type { Steering } from './character-moves';
+import { angleDelta } from './character-moves';
 import type { MotionFrames } from './motion-frames';
 import { MotionMatch } from './motion-match';
-import { MotionPath } from './motion-path';
+import { MotionPath, ONLY_SEEN, type Going } from './motion-path';
 import { PlantedFeet } from './planted-feet';
 import type { RigPoser } from './rig-pose';
 
@@ -52,7 +52,7 @@ export class MatchedBody implements AnimatorMatchStage {
     const rig = this.host.rig();
     const frames = rig === null ? null : this.host.framesOf(rig, motion);
     if (rig === null || frames === null) return null;
-    if (!this.path.seen) this.see(null, 1);
+    if (!this.path.seen) this.see(ONLY_SEEN, 1);
     this.feetOf.set(motion, motion.plantFeet === false ? null : this.feetNamed(rig, frames.feet));
     return new MotionMatch(motion, frames, this.path, this.host.phase);
   }
@@ -64,20 +64,23 @@ export class MatchedBody implements AnimatorMatchStage {
     return feet;
   }
 
-  private see(steering: Steering | null, dt: number): void {
+  private see({ steering, turned }: Going, dt: number): void {
     const m = this.world;
-    if (this.host.worldMatrix(m)) this.path.move(m[12]!, m[14]!, Math.atan2(m[8]!, m[10]!), Math.hypot(m[8]!, m[9]!, m[10]!), steering, dt);
+    if (this.host.worldMatrix(m)) this.path.move(m[12]!, m[14]!, angleDelta(0, Math.atan2(m[8]!, m[10]!) + turned), Math.hypot(m[8]!, m[9]!, m[10]!), steering, dt);
   }
 
-  /** A step begins: the object has moved, `carry` of it with what it stands on, and `steering` is what its controller is after (null: it has none). */
-  move(playing: Matches, steering: Steering | null, carry: readonly [number, number, number], dt: number): void {
-    const [x, , z] = carry;
+  /** A step begins: the object has moved, and goes about like this. */
+  move(playing: Matches, going: Going, dt: number): void {
+    const [x, , z] = going.carry;
     if (x !== 0 || z !== 0) {
       this.path.carry(x, z);
       for (const p of playing) p.match.carry(x, z);
       for (const feet of this.feet.values()) feet?.carry(x, z);
     }
-    this.see(steering, dt);
+    // It begins where its first step finds it: only who drew it before that knows where it was until then.
+    if (this.bones === null) this.path.seen = false;
+    this.see(going, dt);
+    this.path.does = going.does;
     if (this.path.placed) for (const feet of this.feet.values()) feet?.reset();
   }
 
@@ -99,7 +102,7 @@ export class MatchedBody implements AnimatorMatchStage {
     const [left, right] = match.standing();
     const holds = (foot: 0 | 1): boolean => weight * rig.baseShare(feet.nodes[foot], pose) > 0.5;
     const { now, scale } = this.path;
-    this.bones = [...roots, ...feet.step({ ...pose, placed: roots }, { x: now.x, z: now.z, yaw: now.yaw, scale }, [left && holds(0), right && holds(1)], dt)];
+    this.bones = [...roots, ...feet.step({ ...pose, placed: roots }, { x: now.x, z: now.z, yaw: now.yaw, scale }, [left && holds(0), right && holds(1)], dt, match.rests)];
   }
 
   /** A pose of its machine with the bones in their place: as the last step left them, and before the first where they start. */

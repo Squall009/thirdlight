@@ -505,7 +505,7 @@ export {
 } from './blocks';
 // What of a scene a character may hold and jump over, and what its controller does with it.
 export { CLIMB_EDGE_MAX_Y, CLIMB_MARK_DEFAULTS, CLIMB_MARK_FIELDS, CLIMB_SIDE_MAX_Y, CLIMB_TOP_MIN_Y, LEDGE_FIELDS, LEDGE_LENGTH, climbMarkOf, type ClimbMark, type LedgeComponent } from './climb-marks';
-export { CONTROLLER_PARKOUR_FIELDS, CONTROLLER_PARKOUR_LIMITS, DEFAULT_CONTROLLER_PARKOUR, PARKOUR_TAKES, controllerParkourOf, type ControllerParkourSettings, type ParkourTake } from './controller-parkour';
+export { CONTROLLER_PARKOUR_FIELDS, CONTROLLER_PARKOUR_LIMITS, DEFAULT_CONTROLLER_PARKOUR, PARKOUR_MOVES, PARKOUR_TAKES, controllerParkourOf, type ControllerParkourSettings, type ParkourMove, type ParkourTake } from './controller-parkour';
 // The one counter-name rule (scripts, collectibles and the save loader).
 export { COUNTER_NAME_RE, COUNTER_NAME_RULE, isCounterName } from './counter-names';
 // The generic node-graph model and the registered graph kinds.
@@ -844,7 +844,7 @@ export {
   type RigInterpolation,
   type RigPath,
 } from './model-rig';
-export { findFeet } from './body-bones';
+export { findFeet, findHands } from './body-bones';
 // The material node catalogue (material graphs and material functions).
 export { FLAT_NORMAL_TEXEL, TEXTURE_ABSENT_VALUES, type TextureAbsent } from './material-graph-kinds';
 export { MATERIAL_BUILTIN_SOURCES, MATERIAL_DATA_MAX, MATERIAL_FUNCTION_GRAPH_KIND, MATERIAL_GRAPH_KIND, MATERIAL_PARAMETER_TYPES, MATERIAL_VALUE_TYPES, type MaterialParameterType } from './material-graph-kinds';
@@ -945,6 +945,8 @@ export {
   MAX_ANIMATOR_LAYERS,
   LOOK_AT_LIMITS,
   MATCH_BLEND,
+  MATCH_USE_LABELS,
+  MATCH_USES,
   MAX_BLEND_GROUND_SPEED,
   MAX_LAYER_MASK,
   MAX_MATCH_CLIPS,
@@ -964,12 +966,14 @@ export {
   type AnimatorLayout,
   type AnimatorLookAt,
   type AnimatorLookAtBone,
+  type AnimatorMatchClip,
   type AnimatorMatchMotion,
   type AnimatorMotion,
   type AnimatorParameter,
   type AnimatorParameterType,
   type AnimatorState,
   type AnimatorTransition,
+  type MatchUse,
 } from './animator';
 // Baked lighting.
 export {
@@ -1004,6 +1008,7 @@ export * from './interactor';
 // Physics bodies, the bodies of people and animals, what a knock on either is, and the weight and strength a player pushes them with.
 export * from './physics-body';
 export * from './character-body';
+export * from './walker';
 export * from './bump-range';
 export * from './impact-fields';
 export * from './controller-push';
