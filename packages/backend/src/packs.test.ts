@@ -363,6 +363,16 @@ describe('a pack that brings scripts', () => {
     expect(project().named('Follower')).toBeUndefined();
   });
 
+  it('says which command was refused and why', async () => {
+    // A character stands upright: its object cannot be turned in the scene.
+    const turned = { op: 'createEntity', args: { sceneId: 'scene-main', kind: 'group', name: 'Turned', transform: { position: [0, 1, 0], rotation: [0, 1, 0, 0] }, components: { controller: {} } } };
+    write({ ...PACK_WITH_SCRIPTS, commands: [...PACK_WITH_SCRIPTS.commands, turned] }, { follow: FOLLOW, watch: WATCH });
+    const refused = await add('followers');
+    expect(refused.status, JSON.stringify(refused.json)).toBe(400);
+    expect(refused.json['error'].message).toMatch(/^createEntity Turned: .*rotation/s);
+    expect(project().named('Follower')).toBeUndefined();
+  });
+
   it('publishes them before its commands, which put them on objects and point them at each other; one undo takes it all out', async () => {
     // Something of the user's own before it: the undo of the pack leaves it.
     const own = runCommandNow(tb.backend._test.service, P, 'createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Mine', transform: { position: [0, 0, 0] } }, { kind: 'admin', clientId: 'packs-test' });
