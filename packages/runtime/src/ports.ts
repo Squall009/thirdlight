@@ -478,6 +478,12 @@ export interface PhysicsPort3D {
   overlap?(shape: OverlapShape3D, center: PhysicsVec3, rotation?: PhysicsQuat, filter?: PhysicsQueryFilter3D): string[];
   /** Query only — the clearance of a character's capsule (absent id: the first) if its origin were at `origin`. */
   characterClearance?(origin: PhysicsVec3, characterId?: string): CharacterClearanceResult3D;
+  /**
+   * Query only — the share (0–1) of `delta` a character's capsule (absent
+   * id: the first) moves, were its origin at `origin`, before it meets a
+   * collider (1: nothing is in the way; the characters are left out).
+   */
+  characterSweep?(origin: PhysicsVec3, delta: PhysicsVec3, characterId?: string): number;
   /** Re-place a character (its origin; absent id: the first) and return its clearance there; clears its motion caches. */
   placeCharacter?(origin: PhysicsVec3, characterId?: string): CharacterClearanceResult3D;
   /**
