@@ -59,6 +59,8 @@ export interface BackendTestOptions {
   blenderPath?: string;
   /** The server's own backups: their folder and the time between two rounds. */
   backups?: { dir: string; everyMinutes: number };
+  /** The address of Thirdlight Studio the server is started with. */
+  studioUrl?: string;
   /** The folder watch (false: off; `maxEventsPerTurn`: the count taken as an overflow). */
   fileWatch?: false | { maxEventsPerTurn?: number };
   /** An existing data root (a backend started again over the last one's folder) and the token that opened it. */
@@ -89,6 +91,7 @@ export async function startBackend(opts: BackendTestOptions = {}): Promise<TestB
     ...(opts.blenderPath !== undefined ? { blenderPath: opts.blenderPath } : {}),
     ...(opts.fileWatch !== undefined ? { fileWatch: opts.fileWatch } : {}),
     ...(opts.backups !== undefined ? { backups: opts.backups } : {}),
+    ...(opts.studioUrl !== undefined ? { studioUrl: opts.studioUrl } : {}),
   });
   t.backend._test.service.createProject(projectId, 'Demo');
   const tb: TestBackend = {

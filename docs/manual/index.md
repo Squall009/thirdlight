@@ -57,6 +57,7 @@ use and why.
   - [Sky, fog and environment presets](guides/environment.md)
 - Objects and look
   - [Plan and make a game's assets](guides/game-assets.md)
+  - [Thirdlight Studio in the editor: assets that are out of date, updated with one click](features/studio.md)
   - [Make and spawn a prefab](guides/prefabs.md)
   - [Material graphs](guides/material-graphs.md)
   - [Trim sheet spec: authoring a sheet for models](guides/trim-sheet-spec.md)
@@ -101,7 +102,7 @@ use and why.
 
 [Features](features/index.md) holds the full description of each feature
 area, one page per area: everything a feature does, its settings and its
-edge cases. New: [Several players](features/players.md), [Characters that walk by themselves](features/walkers.md), [Ways through a level](features/navigation.md), [Climbing and parkour](features/climbing.md), [Online games](features/online.md), [Voxel worlds](features/voxel/index.md), [Occlusion culling](features/occlusion.md). Growing now: [Sprites](features/sprites.md), [Decals](features/decals.md) and
+edge cases. New: [Thirdlight Studio in the editor](features/studio.md), [Several players](features/players.md), [Characters that walk by themselves](features/walkers.md), [Ways through a level](features/navigation.md), [Climbing and parkour](features/climbing.md), [Online games](features/online.md), [Voxel worlds](features/voxel/index.md), [Occlusion culling](features/occlusion.md). Growing now: [Sprites](features/sprites.md), [Decals](features/decals.md) and
 [Vertex paint](features/vertex-paint.md) (painted in the Scene view or over
 MCP and drawn; the phase's acceptance follows).
 

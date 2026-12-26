@@ -52,6 +52,10 @@ export interface ApiRoutes {
     readonly missingFiles: Route<[projectId: string, query: Query]>;
     readonly externalResolve: Route<[projectId: string, action: string]>;
   };
+  readonly studio: {
+    readonly setting: Route<[]>;
+    readonly project: Route<[projectId: string, rest: readonly string[]]>;
+  };
   readonly voxels: {
     readonly info: Route<[projectId: string, world: string]>;
     readonly region: Route<[projectId: string, world: string, file: string, grid?: number, props?: boolean]>;
@@ -182,6 +186,16 @@ export function makeApiRouter(r: ApiRoutes) {
     // POST /api/v1/admin/projects/register { folder }
     if (parts.length === 5 && parts[2] === 'admin' && parts[3] === 'projects' && parts[4] === 'register') {
       return only('POST', () => admin.registerProject(req, res));
+    }
+    // GET, PUT /api/v1/studio — where Thirdlight Studio is
+    if (parts.length === 3 && parts[2] === 'studio') {
+      await r.studio.setting(req, res);
+      return true;
+    }
+    // /api/v1/projects/:projectId/studio[/look | /leave | /update | /files/:digest] — what of a project's assets came from there
+    if (parts[2] === 'projects' && parts[4] === 'studio' && (parts.length === 5 || (parts.length === 6 && ['look', 'leave', 'update'].includes(parts[5]!)) || (parts.length === 7 && parts[5] === 'files'))) {
+      await r.studio.project(req, res, parts[3]!, parts.slice(5));
+      return true;
     }
     // GET /api/v1/templates — the project templates on this engine
     if (parts.length === 3 && parts[2] === 'templates') {

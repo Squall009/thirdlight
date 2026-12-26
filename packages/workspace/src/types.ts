@@ -506,6 +506,12 @@ export interface WorkspaceService {
   rememberHashedFiles(projectId: string, files: readonly HashedFile[]): void;
   /** What a game-folder file holds now (null: no file there, or one that cannot be read). */
   gameFileDigest(projectId: string, path: string): string | null;
+  /** The real paths of these game-folder files whose bytes are not known from an earlier read (a thread reads them first). */
+  unreadGameFiles(projectId: string, paths: readonly string[]): string[];
+  /** What each of these game-folder files holds now, and its size (null: no file there). */
+  gameFileFacts(projectId: string, paths: readonly string[]): ({ digest: string; byteLength: number } | null)[];
+  /** Put held bytes in the places of game-folder files, all of them or none (`placed-files.ts`). */
+  placeGameFiles(projectId: string, files: readonly import('./placed-files').PlacedFile[]): { ok: true } | { ok: false; error: CommandError };
   /** The project's import cache folder (null when the project cannot be opened). */
   importCacheDir(projectId: string): string | null;
   /** The project's folder (its voxel worlds' region files live there; null when the project cannot be opened). */

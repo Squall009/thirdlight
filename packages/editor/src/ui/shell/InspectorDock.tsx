@@ -291,6 +291,7 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
         asset={{
           assetOptions: props.assets.assetOptions,
           preview: props.assets.assetPreview,
+          thumbnails: props.tileThumbnails,
           place: { available: props.assetActions.placement !== null && props.assets.selectedAssetId === item.id && assetPlacementAvailable(), message: props.assetActions.placementError?.message ?? null, onPlace: () => void props.assetActions.placeAsset() },
           modelExtra:
             props.assets.selectedAssetId === item.id && props.assets.selectedAsset.summary?.kind === 'model' ? (
