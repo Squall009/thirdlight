@@ -70,6 +70,7 @@ import { CollisionPasses } from './collision-pass';
 import { copyCoverage, countGround, emptyCoverage, type GroundCoverage, type GroundQuery } from './stream-coverage';
 import { checkRadius } from './apron';
 import type { JoinedChunk, JoinedDraw, JoinTimes } from './chunk-join';
+import type { SectionCollision } from './derived-collision';
 import { jobRadius, type AssemblyRuleSet } from './assembly';
 import { ALL_DERIVED_PARTS, DEFAULT_SAVED_FIELDS, DERIVED_PART, MATERIAL_AIR, type VoxelRecord } from './record';
 import { payloadTransfer } from './chunk-wire';
@@ -938,6 +939,11 @@ export class VoxelStreamer {
   joinedChunk(cx: number, cy: number, cz: number, times?: JoinTimes, cells?: Uint16Array): JoinedChunk | JoinedDraw | null {
     if (this.derives === null) return null;
     return cells === undefined ? this.derives.joinedChunk(cx, cy, cz, times) : this.derives.joinedDraw(cx, cy, cz, cells, times);
+  }
+
+  /** What a chunk's bodies are made of, by derive section, as its last `chunk` event left it (null: nothing derived). */
+  collisionSections(cx: number, cy: number, cz: number): SectionCollision | null {
+    return this.derives?.collisionSections(cx, cy, cz) ?? null;
   }
 
   /** Every derive section with a current result. */

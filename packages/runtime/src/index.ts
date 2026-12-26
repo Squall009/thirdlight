@@ -321,7 +321,8 @@ export { FluidEffects, MIST_HEIGHT_M, MIST_MAX_PLAYS, MIST_MIN_DROP_M, MIST_RADI
 export { AMBIENT_FADE_S, AMBIENT_HEIGHT_M, AMBIENT_MAX_EMITTERS, AMBIENT_MIN_DROP_M, AMBIENT_POOL_M, AMBIENT_RADIUS_M, AMBIENT_SPATIAL, AMBIENT_STRIDE_CELLS, FluidAmbience, poolAmbient, type AmbientEmitter, type AmbientKind, type AmbientSounds, type FluidAmbienceSink, type FluidAmbienceSource } from './fluid-ambience';
 export { VoxelWorldHost, type VoxelFoci, type VoxelHostEvents, type VoxelWorldConnection, type VoxelMaterialSources, type VoxelWorldOpenOptions, type VoxelWorldPorts } from './voxel-world-host';
 export { nearDrawnAround, SCENE_READY_NEAR_M, worldReadyAround } from './voxel-ready';
-export { gridStats, streamerCollisionFeed, VoxelGridHost, type VoxelGridBodyStats, type VoxelGridConnection } from './voxel-grid-host';
+export { gridStats, streamerCollisionFeed, VoxelGridHost, type VoxelGridConnection } from './voxel-grid-host';
+export type { VoxelBodyStats } from './voxel-bodies';
 export { coverKeepsClearOf, RuntimeVoxels, type VoxelWorldsView } from './voxel-worlds';
 // What grows on a build's voxel ground, as the hosts hand it to the worlds' ports (they link the runtime, not the model).
 export { voxelCoverTable, type VoxelCoverTable } from '@thirdlight/project-model';

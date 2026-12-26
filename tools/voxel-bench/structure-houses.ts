@@ -21,7 +21,7 @@ import {
   type StructureDefinition,
   type StructureOpening,
   type VoxelRecord,
-  type VoxelStoreCandidate,
+  type PaletteStore,
 } from '@thirdlight/voxel';
 import { fullTestKit } from './test-kits';
 import { houseVoxel, STOREY, type House } from './town';
@@ -84,7 +84,7 @@ export function benchHouseDefinition(h: House): StructureDefinition {
 }
 
 /** A structure's grid as a store: its definition generated a chunk at a time. */
-export function generateStructure(d: StructureDefinition, grid: ChunkGrid = chunkGrid(32)): VoxelStoreCandidate {
+export function generateStructure(d: StructureDefinition, grid: ChunkGrid = chunkGrid(32)): PaletteStore {
   const s = createWorldStore(grid);
   const out = createDenseChunk(grid);
   for (const c of boxChunks(grid, BUILDING_GENERATOR.box(d))) if (BUILDING_GENERATOR.chunk(d, grid, c.cx, c.cy, c.cz, out)) s.importChunk(c.cx, c.cy, c.cz, out);

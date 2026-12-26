@@ -35,7 +35,7 @@ page in the same commit.
   the 16 values of the role bits; the three unassigned read as plain open space; the `barrier` row is a cover cell
   drawn nowhere that blocks walkers and collides at any shape and stops no light, kept in no coarser level: player
   bounds, written by a masked fill, shown by the editor's Barriers view; its collision boxes are their own run and
-  their own chunk body, which a camera's queries look through (`isUndrawnRole`, `isUndrawnBody`); `role-traits.ts` makes the predicates
+  a body of their own, which a camera's queries look through (`isUndrawnRole`, `isUndrawnBody`); `role-traits.ts` makes the predicates
   and lookups from the rows): drawn as a body **near** (`nearBody`: the near mesher, the rule sets, the kit cases, the
   surface fields) and **far** (`farBody`: the mips, the mesh rings, the far faces and bricks), stops light, blocks
   walkers and collides (each yes, no, or `whole`: only where the cell's shape is whole), closes the **regions** (open
@@ -348,7 +348,7 @@ page in the same commit.
   its own copy of the 1/8 share, without the clamps, D796). The world grid and its grids share the world's one
   memory budget (grids first). Drawn under its place with its world's surface, its kit pieces in its world's piece
   batches turned and placed copy by copy (`voxel-world-draws.ts`, `VoxelPieceBatches`), so grids add chunk surfaces to
-  a frame, not draws a kind; collided as one compound static body a grid. **Light, sun heights and rooms see a grid
+  a frame, not draws a kind; collided as one thing, whose bodies are a derive section's each (*Collision*, below). **Light, sun heights and rooms see a grid
   through its stamp** (`structure-stamp.ts`): its resident cells (a class a cell from its record: stopping, opening,
   open; a cover cell, a table stamped in its overlay, keeps its coverage and adds that share of light to the world
   cell under every rule, never a class) sampled into the world cells where it stands at 4³ points a cell by the share rule (as props: it stops at
@@ -1204,8 +1204,15 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   (`FLOOR_LIFT_M`) where it stood on the floor over the fine ground, so it never falls the difference (runtime
   `voxel-floor.ts`). A body in a structure grid's chunk
   columns waits for that grid's collision there as well as the world's (`collisionReadyAt`, runtime
-  `voxel-grid-host.ts`): a chunk counts once its ground has been whole since it loaded and is built into the grid's
-  body.
+  `voxel-grid-host.ts`): a chunk counts once it is in the ring and its ground has been whole since it loaded.
+- **What collides is a static body a derive section** (16³ cells), the world grid's and each structure grid's alike
+  (runtime `voxel-bodies.ts` `SectionBodies`; the editor's own page keeps a body a chunk). An edit derives every
+  section in the rules' reach again, and most of them collide as they did: a body is made again only where its section's
+  collision differs (`collisionStamp`: boxes, triangles, positions; never a normal or a colour), so a dig costs the
+  sections it cuts and a hole in a wall costs that piece of the house. What a swap changes goes into the physics world as
+  one change (`PhysicsPort3D.replaceStaticColliders`, on the last of the `chunk` events told together), so its queries
+  are brought up to date once and nothing is seen without its ground. Each body is a piece of a whole
+  (`StaticColliderSpec3D.partOf`: a chunk's ground, a house): what a ray, a contact or a character's ground names.
 - **Under a map eye** (`VoxelStreamer.setMap`, the editor's world map): no chunk is read, every chunk and every
   level over level 0 is let go, and the far field is selected from the eye (the camera kilometres up) with no near
   ring; cleared, the focus is planned again from nothing. The world map is a mode of the Scene view's camera

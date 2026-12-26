@@ -75,6 +75,9 @@ function upArea(ax: number, az: number, bx: number, bz: number, cx: number, cz: 
 /** Cells a heightfield patch covers at least: a smaller patch costs a physics engine more than its triangles as a mesh. */
 export const MIN_HEIGHTFIELD_PATCH_CELLS = 16;
 
+/** How far below 0 a point's weight in a triangle may come out while the point is still counted in it (rounding). */
+const INSIDE_EPS = 1e-9;
+
 /**
  * A ground surface read against the lattice of its chunk: each node's
  * height, and which cells a heightfield stands for within the tolerance.
@@ -99,41 +102,52 @@ interface GroundLattice {
   readonly tris: number;
 }
 
+/**
+ * Reads a surface against its lattice. An edit's bodies are made again between two frames, so this works over flat
+ * arrays: no list a node, nothing allocated a triangle.
+ */
 function readLattice(buf: SurfaceBuffer, edge: number, tol: number): GroundLattice {
-  const tris = buf.indices.length / 3;
+  const idx = buf.indices;
+  const tris = idx.length / 3;
   const S = POSITION_STEPS_PER_CELL;
-  const view = new DataView(buf.vertices.buffer, buf.vertices.byteOffset, buf.vertices.byteLength);
   // Positions in cells from the chunk's corner (the buffer counts from one cell below it).
+  const bytes = buf.vertices;
   const px = new Float64Array(buf.vertexCount);
   const py = new Float64Array(buf.vertexCount);
   const pz = new Float64Array(buf.vertexCount);
-  for (let v = 0; v < buf.vertexCount; v++) {
-    const at = v * SURFACE_VERTEX_BYTES;
-    px[v] = view.getUint16(at, true) / S - 1;
-    py[v] = view.getUint16(at + 2, true) / S - 1;
-    pz[v] = view.getUint16(at + 4, true) / S - 1;
+  for (let v = 0, at = 0; v < buf.vertexCount; v++, at += SURFACE_VERTEX_BYTES) {
+    px[v] = (bytes[at]! | (bytes[at + 1]! << 8)) / S - 1;
+    py[v] = (bytes[at + 2]! | (bytes[at + 3]! << 8)) / S - 1;
+    pz[v] = (bytes[at + 4]! | (bytes[at + 5]! << 8)) / S - 1;
   }
-  const idx = buf.indices;
   const n = edge + 1;
   // Twice the footprint of a riser triangle leaning by a few steps over two cells: no area of its own.
   const riser = 4 / S;
   const under = new Uint8Array(edge * edge);
+  // The surface's height at each node, the first triangle's over it; one that gives another height is a second layer.
+  const heights = new Float64Array(n * n).fill(NaN);
+  const layered = new Uint8Array(n * n);
   let facing = false;
-  // Triangles by the lattice nodes their footprint may hold, so a node finds the triangles over it.
-  const buckets: number[][] = Array.from({ length: n * n }, () => []);
+  let layers = false;
   for (let t = 0; t < tris; t++) {
     const a = idx[t * 3]!;
     const b = idx[t * 3 + 1]!;
     const c = idx[t * 3 + 2]!;
-    const area = upArea(px[a]!, pz[a]!, px[b]!, pz[b]!, px[c]!, pz[c]!);
+    const ax = px[a]!;
+    const az = pz[a]!;
+    const bx = px[b]!;
+    const bz = pz[b]!;
+    const cx = px[c]!;
+    const cz = pz[c]!;
+    const area = upArea(ax, az, bx, bz, cx, cz);
     // On edge seen from above (a step's riser): no height of its own; its corners and edges are checked below. A riser
     // may lean a few position steps either way (vertices off the lattice are kept a step off its lines), which is
     // not an underside.
     if (Math.abs(area) <= riser) continue;
-    const lx = Math.min(px[a]!, px[b]!, px[c]!);
-    const hx = Math.max(px[a]!, px[b]!, px[c]!);
-    const lz = Math.min(pz[a]!, pz[b]!, pz[c]!);
-    const hz = Math.max(pz[a]!, pz[b]!, pz[c]!);
+    const lx = Math.min(ax, bx, cx);
+    const hx = Math.max(ax, bx, cx);
+    const lz = Math.min(az, bz, cz);
+    const hz = Math.max(az, bz, cz);
     if (area < 0) {
       // Facing down: the underside of ground (an overhang, a ledge, the bottom of the world's ground), never a
       // heightfield's top; no cell it lies over is one.
@@ -141,31 +155,34 @@ function readLattice(buf: SurfaceBuffer, edge: number, tol: number): GroundLatti
       for (let i = Math.max(0, Math.floor(lx)); i < Math.min(edge, Math.ceil(hx)); i++) for (let k = Math.max(0, Math.floor(lz)); k < Math.min(edge, Math.ceil(hz)); k++) under[i * edge + k] = 1;
       continue;
     }
-    for (let i = Math.max(0, Math.ceil(lx)); i <= Math.min(edge, Math.floor(hx)); i++) for (let k = Math.max(0, Math.ceil(lz)); k <= Math.min(edge, Math.floor(hz)); k++) buckets[i * n + k]!.push(t);
-  }
-  // The surface's height at each node; heights that differ are two layers.
-  const heights = new Float64Array(n * n).fill(NaN);
-  const layered = new Uint8Array(n * n);
-  let layers = false;
-  for (let i = 0; i < n; i++) for (let k = 0; k < n; k++) {
-    let h = NaN;
-    for (const t of buckets[i * n + k]!) {
-      const y = heightIn(idx, px, py, pz, t, i, k);
-      if (y === null) continue;
-      if (Number.isNaN(h)) h = y;
+    const ay = py[a]!;
+    const by = py[b]!;
+    const cy = py[c]!;
+    const i1 = Math.min(edge, Math.floor(hx));
+    const k1 = Math.min(edge, Math.floor(hz));
+    for (let i = Math.max(0, Math.ceil(lx)); i <= i1; i++) for (let k = Math.max(0, Math.ceil(lz)); k <= k1; k++) {
+      // The node's weights in the triangle (one below 0: it lies outside the footprint).
+      const wa = upArea(i, k, bx, bz, cx, cz) / area;
+      const wb = upArea(ax, az, i, k, cx, cz) / area;
+      const wc = 1 - wa - wb;
+      if (wa < -INSIDE_EPS || wb < -INSIDE_EPS || wc < -INSIDE_EPS) continue;
+      const y = wa * ay + wb * by + wc * cy;
+      const node = i * n + k;
+      const h = heights[node]!;
+      if (Number.isNaN(h)) heights[node] = y;
       else if (Math.abs(y - h) > tol) {
-        layered[i * n + k] = 1;
+        layered[node] = 1;
         layers = true;
       }
     }
-    heights[i * n + k] = h;
   }
   const ok = new Uint8Array(edge * edge);
   const dev = new Float64Array(edge * edge);
   for (let i = 0; i < edge; i++) for (let k = 0; k < edge; k++) {
     const a = i * n + k;
-    const nodes = [a, a + 1, a + n, a + n + 1];
-    ok[i * edge + k] = under[i * edge + k] === 0 && nodes.every((m) => !Number.isNaN(heights[m]!) && layered[m] === 0) ? 1 : 0;
+    if (under[i * edge + k] !== 0 || layered[a]! + layered[a + 1]! + layered[a + n]! + layered[a + n + 1]! > 0) continue;
+    // A node without a height makes the sum NaN.
+    if (!Number.isNaN(heights[a]! + heights[a + 1]! + heights[a + n]! + heights[a + n + 1]!)) ok[i * edge + k] = 1;
   }
   // The largest vertical distance between the surface and the field is at a vertex of their overlay: a triangle's
   // corners, the lattice nodes under it (exact by construction) and where its edges cross the lattice lines and the
@@ -173,7 +190,7 @@ function readLattice(buf: SurfaceBuffer, edge: number, tol: number): GroundLatti
   const check = (x: number, y: number, z: number): void => {
     const i0 = Math.floor(x);
     const k0 = Math.floor(z);
-    for (let i = Number.isInteger(x) ? i0 - 1 : i0; i <= i0; i++) for (let k = Number.isInteger(z) ? k0 - 1 : k0; k <= k0; k++) {
+    for (let i = x === i0 ? i0 - 1 : i0; i <= i0; i++) for (let k = z === k0 ? k0 - 1 : k0; k <= k0; k++) {
       if (i < 0 || k < 0 || i >= edge || k >= edge || ok[i * edge + k] === 0) continue;
       const fx = x - i;
       const fz = z - k;
@@ -187,27 +204,30 @@ function readLattice(buf: SurfaceBuffer, edge: number, tol: number): GroundLatti
       else if (d > dev[i * edge + k]!) dev[i * edge + k] = d;
     }
   };
-  for (let t = 0; t < tris; t++) {
-    for (let e = 0; e < 3; e++) {
-      const a = idx[t * 3 + e]!;
-      const b = idx[t * 3 + ((e + 1) % 3)]!;
-      const ax = px[a]!;
-      const az = pz[a]!;
-      check(ax, py[a]!, az);
-      // Where the edge crosses a lattice line (x or z whole) or a cell diagonal (x − z whole).
-      const dx = px[b]! - ax;
-      const dz = pz[b]! - az;
-      const dy = py[b]! - py[a]!;
-      for (const [p, d] of [[ax, dx], [az, dz], [ax - az, dx - dz]] as const) {
-        if (d === 0) continue;
-        const lo = Math.ceil(Math.min(p, p + d));
-        const hi = Math.floor(Math.max(p, p + d));
-        for (let w = lo; w <= hi; w++) {
-          const s = (w - p) / d;
-          if (s > 0 && s < 1) check(ax + dx * s, py[a]! + dy * s, az + dz * s);
-        }
-      }
+  /** Checks an edge from vertex a, by (dx, dy, dz), where a coordinate that starts at `p` and grows by `d` along it is whole. */
+  const checkCrossings = (p: number, d: number, a: number, dx: number, dy: number, dz: number): void => {
+    if (d === 0) return;
+    const hi = Math.floor(Math.max(p, p + d));
+    for (let w = Math.ceil(Math.min(p, p + d)); w <= hi; w++) {
+      const s = (w - p) / d;
+      if (s > 0 && s < 1) check(px[a]! + dx * s, py[a]! + dy * s, pz[a]! + dz * s);
     }
+  };
+  const checked = new Uint8Array(buf.vertexCount);
+  for (let t = 0; t < tris; t++) for (let e = 0; e < 3; e++) {
+    const a = idx[t * 3 + e]!;
+    const b = idx[t * 3 + ((e + 1) % 3)]!;
+    if (checked[a] === 0) {
+      checked[a] = 1;
+      check(px[a]!, py[a]!, pz[a]!);
+    }
+    // Where the edge crosses a lattice line (x or z whole) or a cell diagonal (x − z whole).
+    const dx = px[b]! - px[a]!;
+    const dy = py[b]! - py[a]!;
+    const dz = pz[b]! - pz[a]!;
+    checkCrossings(px[a]!, dx, a, dx, dy, dz);
+    checkCrossings(pz[a]!, dz, a, dx, dy, dz);
+    checkCrossings(px[a]! - pz[a]!, dx - dz, a, dx, dy, dz);
   }
   return { n, px, py, pz, heights, layered, under, ok, dev, facing, layers, tris };
 }
@@ -327,19 +347,4 @@ export function groundHeightfieldPatches(buf: SurfaceBuffer, edge: number, optio
   const rest: number[] = [];
   for (let t = 0; t < tris; t++) if (!rects.some(([x0, z0, x1, z1]) => within(g, buf.indices, t, x0, z0, x1, z1))) rest.push(t);
   return { patches, rest: Uint32Array.from(rest) };
-}
-
-/** Triangle t's height (cells) over the point (x, z), or null when the point is outside its footprint. */
-function heightIn(idx: ArrayLike<number>, px: Float64Array, py: Float64Array, pz: Float64Array, t: number, x: number, z: number): number | null {
-  const a = idx[t * 3]!;
-  const b = idx[t * 3 + 1]!;
-  const c = idx[t * 3 + 2]!;
-  const area = upArea(px[a]!, pz[a]!, px[b]!, pz[b]!, px[c]!, pz[c]!);
-  if (area === 0) return null;
-  const wa = upArea(x, z, px[b]!, pz[b]!, px[c]!, pz[c]!) / area;
-  const wb = upArea(px[a]!, pz[a]!, x, z, px[c]!, pz[c]!) / area;
-  const wc = 1 - wa - wb;
-  const eps = 1e-9;
-  if (wa < -eps || wb < -eps || wc < -eps) return null;
-  return wa * py[a]! + wb * py[b]! + wc * py[c]!;
 }

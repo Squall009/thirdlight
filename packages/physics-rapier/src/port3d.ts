@@ -101,6 +101,7 @@ export interface RapierPhysicsPort3D extends PhysicsPort3D {
   readonly implementation: string;
   addStaticColliders(specs: readonly StaticColliderSpec3D[]): void;
   removeStaticColliders(entityIds: readonly string[]): void;
+  replaceStaticColliders(entityIds: readonly string[], specs: readonly StaticColliderSpec3D[]): void;
   raycast: Queries3D['raycast'];
   castSphere: Queries3D['castSphere'];
   overlap: Queries3D['overlap'];
@@ -299,9 +300,13 @@ function partsOf(shape: ColliderShape3D): readonly ColliderPart3D[] {
   return shape.type === 'compound' ? shape.parts : [{ shape, position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } }];
 }
 
-function validateSpec(spec: StaticColliderSpec3D, label: string): { reason: 'invalid_config' | 'invalid_shape' | 'invalid_transform'; message: string } | null {
+type ConfigProblem3D = { reason: 'invalid_config' | 'invalid_shape' | 'invalid_transform'; message: string };
+
+/** A static collider spec's shape once all of the spec is checked, or its problem; `label` names it in the message. */
+function checkedSpec(spec: StaticColliderSpec3D, label: string): { readonly shape: ColliderShape3D } | ConfigProblem3D {
   if (typeof spec !== 'object' || spec === null) return { reason: 'invalid_config', message: `${label} must be an object` };
   if (typeof spec.entityId !== 'string' || spec.entityId.length === 0) return { reason: 'invalid_config', message: `${label}: entityId must be a non-empty string` };
+  if (spec.partOf !== undefined && (typeof spec.partOf !== 'string' || spec.partOf.length === 0)) return { reason: 'invalid_config', message: `${label}: partOf must be a non-empty string or absent` };
   if (!isVec3(spec.position)) return { reason: 'invalid_transform', message: `${label}: position must be a finite { x, y, z }` };
   if (!isQuat(spec.rotation)) return { reason: 'invalid_transform', message: `${label}: rotation must be a finite unit quaternion { x, y, z, w }` };
   const shape = validateColliderShape3D(spec.shape);
@@ -320,10 +325,8 @@ function validateSpec(spec: StaticColliderSpec3D, label: string): { reason: 'inv
   if (spec.oneWay !== undefined && typeof spec.oneWay !== 'boolean') return { reason: 'invalid_config', message: `${label}: oneWay must be a boolean or absent` };
   if (spec.yields !== undefined && typeof spec.yields !== 'boolean') return { reason: 'invalid_config', message: `${label}: yields must be a boolean or absent` };
   if (spec.among !== undefined && typeof spec.among !== 'boolean') return { reason: 'invalid_config', message: `${label}: among must be a boolean or absent` };
-  return null;
+  return { shape: shape.shape };
 }
-
-type ConfigProblem3D = { reason: 'invalid_config' | 'invalid_shape' | 'invalid_transform'; message: string };
 
 /** A character's problem (its origin and capsule), or null; `label` names it in the message. */
 function characterProblem3D(ch: PhysicsInitConfig3D['character'], label: string): ConfigProblem3D | null {
@@ -384,8 +387,8 @@ function validateConfig(config: PhysicsInitConfig3D): ConfigProblem3D | null {
   const seen = new Set<string>();
   for (let i = 0; i < config.statics.length; i += 1) {
     const spec = config.statics[i]!;
-    const problem = validateSpec(spec, `statics[${i}](${String(spec?.entityId)})`);
-    if (problem !== null) return problem;
+    const checked = checkedSpec(spec, `statics[${i}](${String(spec?.entityId)})`);
+    if ('reason' in checked) return checked;
     if (seen.has(spec.entityId)) return { reason: 'invalid_config', message: `statics[${i}]: entity "${spec.entityId}" has two colliders` };
     seen.add(spec.entityId);
   }
@@ -473,6 +476,7 @@ function awaitInit(signal?: AbortSignal): Promise<void> {
 // ---- the world ------------------------------------------------------------
 
 interface Collider3DInfo {
+  /** What whoever meets it is told it is: its spec's `partOf`, else the body's own id. */
   entityId: string;
   body: RAPIER.RigidBody;
   /** A mover's (or a script-driven collider's) kinematic body. */
@@ -629,14 +633,21 @@ function oneWayShapeOf(parts: readonly ColliderPart3D[]): OneWayShape {
   return { localTop, reach };
 }
 
+/** A static body in the world with its colliders. */
+interface StaticBody3D {
+  readonly body: RAPIER.RigidBody;
+  readonly colliders: readonly { readonly collider: RAPIER.Collider; readonly info: Collider3DInfo }[];
+}
+
 /**
  * One fixed (or kinematic) body for a collider spec with a collider per
  * placed shape (a compound's parts, each at its position and rotation in the
- * body's frame); every collider answers for the spec's entity.
+ * body's frame); every collider answers for the spec's entity, or for what
+ * it is a piece of. `checked`: the spec's shape where it was checked before
+ * (`checkedSpec`, or read back from a world that holds it).
  */
-function addStaticBody(world: RAPIER.World, spec: StaticColliderSpec3D, groups: CollisionGroups, checked = false): { body: RAPIER.RigidBody; colliders: { collider: RAPIER.Collider; info: Collider3DInfo }[] } {
-  // A spec read back from a world's colliders was checked when first added (a rebuild skips the per-triangle check).
-  const shape = checked ? ({ ok: true, shape: spec.shape as ColliderShape3D } as const) : validateColliderShape3D(spec.shape);
+function addStaticBody(world: RAPIER.World, spec: StaticColliderSpec3D, groups: CollisionGroups, checked?: ColliderShape3D): StaticBody3D {
+  const shape = checked !== undefined ? ({ ok: true, shape: checked } as const) : validateColliderShape3D(spec.shape);
   if (!shape.ok) throw new Error(`statics(${spec.entityId}): ${shape.detail}`);
   const parts = partsOf(shape.shape);
   const descs = parts.map((p) => colliderDescOf(p.shape));
@@ -660,7 +671,7 @@ function addStaticBody(world: RAPIER.World, spec: StaticColliderSpec3D, groups: 
     if (spec.among === true) desc.setSolverGroups(0);
     const collider = world.createCollider((oneWay !== undefined ? markOneWay(desc) : desc).setCollisionGroups(groups.of(spec.layers, loose !== undefined)).setFriction(LEVEL_FRICTION), body);
     const unoriented = p.shape.type === 'mesh' && p.shape.oriented !== true;
-    return { collider, info: { entityId: spec.entityId, body, kinematic, top, ...(loose !== undefined ? { loose: true as const } : {}), ...(spec.maxSlope !== undefined ? { climbCos: Math.cos(spec.maxSlope) } : {}), ...(oneWay !== undefined ? { oneWay } : {}), ...(spec.yields === true ? { yields: true as const } : {}), ...(unoriented ? { unoriented: true as const } : {}), ...(p.shape.type === 'heightfield' ? { field: true as const } : {}) } };
+    return { collider, info: { entityId: spec.partOf ?? spec.entityId, body, kinematic, top, ...(loose !== undefined ? { loose: true as const } : {}), ...(spec.maxSlope !== undefined ? { climbCos: Math.cos(spec.maxSlope) } : {}), ...(oneWay !== undefined ? { oneWay } : {}), ...(spec.yields === true ? { yields: true as const } : {}), ...(unoriented ? { unoriented: true as const } : {}), ...(p.shape.type === 'heightfield' ? { field: true as const } : {}) } };
   });
   if (loose !== undefined) finishLoose(body, colliders.map((c) => c.collider), loose, spec.plane ?? null);
   return { body, colliders };
@@ -1014,17 +1025,73 @@ interface BodyRecords {
   readonly kinematicAt: Map<string, PhysicsVec3>;
 }
 
-/** Takes bodies out of the world and out of what is kept of them (one pass over the collider records for all of them). */
+/** Keeps a body that is in the world now, under its spec's id. */
+function putIn(spec: StaticColliderSpec3D, made: StaticBody3D, records: Omit<BodyRecords, 'kinematicAt'>): void {
+  records.bodies.set(spec.entityId, made.body);
+  records.staticSpecs.set(spec.entityId, keptSpec(spec));
+  records.collidersOf.set(spec.entityId, made.colliders.map((c) => c.collider));
+  for (const c of made.colliders) records.infoByHandle.set(c.collider.handle, c.info);
+}
+
+/** Takes bodies out of the world and out of what is kept of them. */
 function takeOut(world: RAPIER.World, entityIds: readonly string[], records: BodyRecords): void {
-  const gone = new Set<unknown>();
   for (const id of entityIds) {
     const body = records.bodies.get(id);
     if (body === undefined) continue;
-    gone.add(body);
+    for (const c of records.collidersOf.get(id)!) records.infoByHandle.delete(c.handle);
     world.removeRigidBody(body);
     for (const byId of [records.bodies, records.staticSpecs, records.collidersOf, records.kinematicAt]) byId.delete(id);
   }
-  if (gone.size > 0) for (const [handle, info] of [...records.infoByHandle]) if (gone.has(info.body)) records.infoByHandle.delete(handle);
+}
+
+/**
+ * The static bodies that come and go while the world runs. A change is one
+ * change of the world, however many it takes out and puts in: the new ones
+ * are built beside the old (one that cannot be built leaves the world as it
+ * was), the old ones go, and one pipeline update shows the queries all of
+ * it. `deferred`: the world holds its statics as specs only as yet; `listed`
+ * lists the colliders of those bodies again; `refresh` is the update.
+ */
+function staticBodies3D(d: { world: () => RAPIER.World; records: BodyRecords; groups: CollisionGroups; solids: Solids3D; deferred: () => boolean; assertLive: (op: string) => void; listed: (entityIds: readonly string[]) => void; refresh: () => void }): Pick<RapierPhysicsPort3D, 'addStaticColliders' | 'removeStaticColliders' | 'replaceStaticColliders'> {
+  const { records } = d;
+  const change = (op: string, gone: readonly string[], specs: readonly StaticColliderSpec3D[]): void => {
+    d.assertLive(op);
+    const taken = new Set<string>();
+    const leaving = new Set(gone);
+    // Refused, it does nothing: every spec is checked first (a hull that spans no volume too).
+    const shapes = specs.map((spec, i) => {
+      const checked = checkedSpec(spec, `statics(${String(spec?.entityId ?? i)})`);
+      if ('reason' in checked) throw new Error(checked.message);
+      if (taken.has(spec.entityId) || (records.staticSpecs.has(spec.entityId) && !leaving.has(spec.entityId))) throw new Error(`static collider "${spec.entityId}" already exists`);
+      taken.add(spec.entityId);
+      return checked.shape;
+    });
+    const changed = [...new Set([...gone, ...taken])];
+    if (d.deferred()) {
+      // Not built yet: kept as they are, for the first build.
+      for (const id of gone) records.staticSpecs.delete(id);
+      for (const spec of specs) records.staticSpecs.set(spec.entityId, spec);
+    } else {
+      const world = d.world();
+      const made: StaticBody3D[] = [];
+      try {
+        specs.forEach((spec, i) => made.push(addStaticBody(world, spec, d.groups, shapes[i])));
+      } catch (e) {
+        for (const m of made) world.removeRigidBody(m.body);
+        throw e;
+      }
+      takeOut(world, gone, records);
+      specs.forEach((spec, i) => putIn(spec, made[i]!, records));
+      d.listed(changed);
+      d.refresh();
+    }
+    for (const id of changed) d.solids.changed(id);
+  };
+  return {
+    addStaticColliders: (specs) => change('addStaticColliders', [], specs),
+    removeStaticColliders: (entityIds) => change('removeStaticColliders', entityIds, []),
+    replaceStaticColliders: (entityIds, specs) => change('replaceStaticColliders', entityIds, specs),
+  };
 }
 
 function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, further: Map<string, CharacterBody3D>, config: PhysicsInitConfig3D, staticSpecs: Map<string, StaticColliderSpec3D>, bodies: Map<string, RAPIER.RigidBody>, infoByHandle: Map<number, Collider3DInfo>, groups: CollisionGroups, collidersOf: Map<string, RAPIER.Collider[]>): Omit<RapierPhysicsPort3D, 'staticBodyBytes'> {
@@ -1382,7 +1449,8 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       for (const id of [...staticSpecs.keys()].sort()) {
         const kept = staticSpecs.get(id)!;
         const built = collidersOf.get(id);
-        const a = built === undefined ? addStaticBody(next, kept, groups) : addStaticBody(next, wholeSpec(kept, built), groups, true);
+        // What the world's colliders hold was checked when it was first added.
+        const a = built === undefined ? addStaticBody(next, kept, groups) : addStaticBody(next, kept, groups, wholeSpec(kept, built).shape as ColliderShape3D);
         nextBodies.set(id, a.body);
         nextColliders.set(id, a.colliders.map((c) => c.collider));
         if (built === undefined) nextKept.push([id, keptSpec(kept)]);
@@ -1517,50 +1585,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       return clearanceAt(room, b.shape, at(b, b.position));
     },
 
-    addStaticColliders(specs: readonly StaticColliderSpec3D[]): void {
-      assertLive('addStaticColliders');
-      // A refused batch adds nothing: every spec is checked first (a hull that spans no volume too).
-      specs.forEach((spec, i) => {
-        const problem = validateSpec(spec, `statics(${String(spec?.entityId ?? i)})`);
-        if (problem !== null) throw new Error(problem.message);
-        if (staticSpecs.has(spec.entityId)) throw new Error(`static collider "${spec.entityId}" already exists`);
-      });
-      // Not built yet: kept as they are, for the first build.
-      if (deferred) {
-        for (const spec of specs) staticSpecs.set(spec.entityId, spec);
-        for (const spec of specs) solids.changed(spec.entityId);
-        return;
-      }
-      try {
-        for (const spec of specs) {
-          const a = addStaticBody(world, spec, groups);
-          bodies.set(spec.entityId, a.body);
-          staticSpecs.set(spec.entityId, keptSpec(spec));
-          collidersOf.set(spec.entityId, a.colliders.map((c) => c.collider));
-          for (const c of a.colliders) infoByHandle.set(c.collider.handle, c.info);
-        }
-      } catch (e) {
-        takeOut(world, specs.map((spec) => spec.entityId), records);
-        relistOneWay();
-        throw e;
-      }
-      relistOneWay(specs.map((spec) => spec.entityId));
-      refresh();
-      for (const spec of specs) solids.changed(spec.entityId);
-    },
-
-    removeStaticColliders(entityIds: readonly string[]): void {
-      assertLive('removeStaticColliders');
-      if (deferred) {
-        for (const id of entityIds) staticSpecs.delete(id);
-        for (const id of entityIds) solids.changed(id);
-        return;
-      }
-      takeOut(world, entityIds, records);
-      relistOneWay(entityIds);
-      refresh();
-      for (const id of entityIds) solids.changed(id);
-    },
+    ...staticBodies3D({ world: () => world, records, groups, solids, deferred: () => deferred, assertLive, listed: relistOneWay, refresh }),
 
     restartWorld(origins?: readonly { characterId?: string; position: PhysicsVec3 }[]): void {
       assertLive('restartWorld');
@@ -1647,11 +1672,7 @@ export async function createPhysicsPort3D(config: PhysicsInitConfig3D, signal?: 
         staticSpecs.set(spec.entityId, spec);
         continue;
       }
-      const added = addStaticBody(world, spec, groups);
-      bodies.set(spec.entityId, added.body);
-      staticSpecs.set(spec.entityId, keptSpec(spec));
-      collidersOf.set(spec.entityId, added.colliders.map((c) => c.collider));
-      for (const c of added.colliders) infoByHandle.set(c.collider.handle, c.info);
+      putIn(spec, addStaticBody(world, spec, groups), { bodies, staticSpecs, collidersOf, infoByHandle });
     }
     // The first character, then each further one (several player controllers), each with its own tuning.
     const primary = makeCharacterBody3D(world, config.character, config.controller);

@@ -8,7 +8,7 @@ import type { EntityV3, VoxelMaterialInfo } from '@thirdlight/project-model';
 import { describe, expect, it } from 'vitest';
 
 import { ClimbMarks, voxelClimbOf } from './climb-marks';
-import { gridBodyId } from './voxel-grid-host';
+import { gridBodyId } from './voxel-bodies';
 
 import type { TransformState } from './types';
 

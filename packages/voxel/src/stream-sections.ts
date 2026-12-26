@@ -37,6 +37,7 @@ import { payloadTransfer, type ChunkPayload } from './chunk-wire';
 import { chunkInWorld, chunkKey, chunkKeyOrNone, sectionGrid, type CellGrid, type ChunkGrid, type SectionEdge } from './coords';
 import { partsApronRadius, SURFACE_KEEPING_PARTS, type SectionResult } from './derive-assembly';
 import { cutByCost, sectionCostUnits } from './derive-cost';
+import type { SectionCollision } from './derived-collision';
 import { derivedBytes, hashDerived, type DerivedData } from './derived-data';
 import { reliefBytes, type ReliefOptions } from './relief-mesh';
 import { RELIEF_PART } from './relief-ring';
@@ -93,9 +94,10 @@ export type SectionEvent =
    * `parts` says. `reliefOnly`: only the
    * relief meshes changed (the relief ring moved): the surfaces drawn are
    * new, but collision, navigation, light and occupancy are byte for byte
-   * what they were, so bodies stand.
+   * what they were, so bodies stand. `last`: the last of those told of
+   * together (a swap's, a job's: what goes with all of them can go now).
    */
-  | { readonly type: 'chunk'; readonly cx: number; readonly cy: number; readonly cz: number; readonly shaderOnly: boolean; readonly reliefOnly: boolean; readonly parts: number }
+  | { readonly type: 'chunk'; readonly cx: number; readonly cy: number; readonly cz: number; readonly shaderOnly: boolean; readonly reliefOnly: boolean; readonly parts: number; readonly last?: true }
   | { readonly type: 'swap'; readonly report: SwapReport };
 
 /**
@@ -446,6 +448,11 @@ export class SectionDerives {
     const out = joinSectionsForDraw(this.host.grid.edge, this.sections.edge, results, cells, times);
     this.host.rings.joinUs.add((performance.now() - t0) * 1000);
     return out;
+  }
+
+  /** What a chunk's bodies are made of: its sections' newest collision ({@link joinedChunk}'s, apart; null: none has a result). */
+  collisionSections(cx: number, cy: number, cz: number): SectionCollision | null {
+    return this.sectionResults(cx, cy, cz);
   }
 
   /** A chunk's sections' newest committed assembly results by section id (null: none of them has one). */
@@ -1025,7 +1032,7 @@ export class SectionDerives {
     if (this.touched.size === 0) return;
     const list = [...this.touched.entries()].sort((a, b) => a[0] - b[0]);
     this.touched.clear();
-    for (const [, t] of list) this.host.emit({ type: 'chunk', cx: t.cx, cy: t.cy, cz: t.cz, shaderOnly: t.shaderOnly, reliefOnly: t.reliefOnly, parts: t.parts });
+    list.forEach(([, t], i) => this.host.emit({ type: 'chunk', cx: t.cx, cy: t.cy, cz: t.cz, shaderOnly: t.shaderOnly, reliefOnly: t.reliefOnly, parts: t.parts, ...(i === list.length - 1 ? { last: true as const } : {}) }));
   }
 
   /**

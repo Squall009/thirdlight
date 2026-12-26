@@ -29,7 +29,7 @@ import { bufferResolver as bufferResolverOf, memoryReport, presentVoxelWorlds, s
 import { bytesToHex, crc32, residentBytes, sha256Hex, threadProfiler } from '@thirdlight/shared';
 import { chunkDrawBatchTransfer, chunkGrid, nearFieldDraws, DEFAULT_SECTION_EDGE, RELIEF_RING_SCALES, VOXEL_RING_SCALES, VOXEL_STREAM_BUDGET_BYTES, type StreamEvent, parseRegionFileName, shippedChunkSource, shippedVoxelWorldsProblem, type ShippedVoxelWorld, createWorldStore, dependentChunks, jobRadius, lightCoverageAt, WORLD_RULES, PROP_COVERAGE_PART, propBounds, propCoverageChunk, readSave, shaderGridSide, VOXEL_SIZE_M, VoxelStreamer, WorkerPool, livePoolQueues, writeSave, type ChunkDrawBatch, type ChunkDrawWire, type PaletteStore, type PropShape, type VoxelRecord } from '@thirdlight/voxel';
 import { resolveMaterialInstances, withResolvedPhysics, type MaterialDef, type QualityLevelConfig } from '@thirdlight/project-model';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bundleWorker, DiskRegions, nodePoolWorker, REPO, TEST_WORLD_ID, writeWorldRegions } from './stream-node';
 import { hillyWorld } from './worlds';
 
@@ -419,8 +419,9 @@ describe('voxel worlds in the runtime (ctx.voxels)', () => {
     expect(h.poolsClosed).toEqual(['b', 'a']);
   }, 120_000);
 
-  it('a runtime set and dig across a chunk face: a run of cells grown a row taller and taken away again, read at once, and the colliders on both sides of the face follow each swap', async () => {
-    const h = await harness();
+  it('a runtime set and dig across a chunk face: a run of cells grown a row taller and taken away again, read at once, and the colliders on both sides of the face follow each swap, in one change of the physics world', async () => {
+    let streamer: VoxelStreamer | undefined;
+    const h = await harness(undefined, (_world, s) => void (streamer = s));
     // A floating run of construction cells (a rail with nothing under it) along x across the chunk face at x = 0,
     // four cells over the ground so the ground's own relief is never what a ray meets.
     const z = 4;
@@ -463,10 +464,25 @@ describe('voxel worlds in the runtime (ctx.voxels)', () => {
     await h.until(() => topIn(y0 + 1), 'the taller run collides');
 
     // Taken away again: read as air at once; once swapped a ray meets the ground under it, on both sides.
+    let settled = 0;
+    let bodies = -1;
+    await h.until(() => {
+      const now = h.port.diagnostics().worldBodyCount;
+      settled = streamer!.idle() && now === bodies ? settled + 1 : 0;
+      bodies = now;
+      return settled >= 10;
+    }, 'every body of the ring to stand');
+    const replaced = vi.spyOn(h.port, 'replaceStaticColliders');
     const dug = await edit('the dig', (v) => xs.flatMap((x) => [v.dig({ at: [m(x), m(y0 + 1), m(z)] }), v.dig({ at: [m(x), m(y0), m(z)] })]));
     expect(chunkXs(dug).has(-1) && chunkXs(dug).has(0)).toBe(true);
     expect((await h.inStep((v) => v.get(m(0), m(y0), m(z))))?.material).toBe(0);
     await h.until(() => topsNow().every((y, i) => Math.abs(y - ground[i]!) < 1e-3), 'the ground under the run again');
+    // Sixteen digs, one swap: the bodies of both sides go in one change, and only the sections the run ran through.
+    expect(replaced).toHaveBeenCalledTimes(1);
+    const gone = replaced.mock.calls[0]![0].map((id) => id.split('/')[0]);
+    expect(new Set(gone.map((id) => id!.split(':')[2]!.split(',')[0]))).toEqual(new Set(['-1', '0']));
+    expect(gone.length).toBeLessThanOrEqual(4);
+    replaced.mockRestore();
     expect(h.rt.dispose().ok).toBe(true);
   }, 120_000);
 

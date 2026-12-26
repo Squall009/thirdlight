@@ -53,6 +53,7 @@ import {
   payloadHolds,
   type PieceTable,
   type ChunkCoord,
+  type CollisionSource,
   type JobOutcome,
   type LoadOutput,
   type PaletteStore,
@@ -1073,16 +1074,24 @@ describe('streamer (workers, region files on disk)', () => {
     const s = new VoxelStreamer({ store: createWorldStore(grid), source: disk.source(grid, 'stacked', 512), pool: pool(4), ring: RING, budgetBytes: 256 * 1024 * 1024, dependencyRadius: jobRadius(WORLD_RULES), derive: true, rules: WORLD_RULES });
     const physics = await VoxelCollision.create(grid, new FloatingOrigin({ grid, origin: { x: 0, y: 0, z: 0 } }));
     // 24 m around, 16 m up and down, 8 m kept: half the stream ring's radius.
-    const ring = new CollisionRing({ grid, bodies: physics, feed: s, bounds: collisionRingBounds({ radius: 48, height: 32 }, 16) });
+    const feed = { isResident: s.isResident.bind(s), setPart: s.setPart.bind(s), collisionOf: (cx: number, cy: number, cz: number) => s.joinedChunk(cx, cy, cz) };
+    const ring = new CollisionRing<CollisionSource>({ grid, bodies: physics, feed, bounds: collisionRingBounds({ radius: 48, height: 32 }, 16) });
     /** Chunks whose body was replaced in the task of their `chunk` event, since the last swap. */
     let replaced: string[] = [];
-    const swaps: Array<{ chunks: string[]; replaced: string[] }> = [];
+    const swaps: Array<{ chunks: string[]; replaced: string[]; together: string[] }> = [];
+    /** The chunks told of together, up to the one marked the last of them. */
+    let together: string[] = [];
+    let ended = true;
     s.on((e) => {
+      if (e.type === 'chunk') {
+        together = [...(ended ? [] : together), `${e.cx},${e.cy},${e.cz}`];
+        ended = e.last === true;
+      }
       if (e.type === 'chunk' && !e.shaderOnly) {
         if (ring.changed(e.cx, e.cy, e.cz)) replaced.push(`${e.cx},${e.cy},${e.cz}`);
       } else if (e.type === 'unloaded') ring.unloaded(e.cx, e.cy, e.cz);
       else if (e.type === 'swap') {
-        swaps.push({ chunks: e.report.chunks.map((c) => c.join(',')), replaced });
+        swaps.push({ chunks: e.report.chunks.map((c) => c.join(',')), replaced, together: ended ? together : [] });
         replaced = [];
       }
     });
@@ -1171,6 +1180,9 @@ describe('streamer (workers, region files on disk)', () => {
     });
     expect(inRing.length).toBeGreaterThan(0);
     expect(swaps[0]!.replaced.filter((k) => inRing.includes(k)).sort()).toEqual(inRing.sort());
+    // The swap's chunks are told of together, only the last marked so: what goes with all of them knows when they are in.
+    expect(swaps[0]!.chunks.length).toBeGreaterThan(1);
+    expect(swaps[0]!.together.sort()).toEqual(swaps[0]!.chunks.sort());
     check();
 
     // Over budget: the farthest chunks go first, far beyond the ring; the bodies' chunks near the focus stay, and a
