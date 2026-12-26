@@ -20,7 +20,8 @@ npm start                   # builds dist/ if needed, starts the backend, prints
 ```
 
 Full deployment notes (LAN access, the owner token, MCP, backup/restore,
-independent games, upgrades): [docs/deployment.md](docs/deployment.md).
+independent games, upgrades, going back to a release):
+[docs/deployment.md](docs/deployment.md).
 
 ## Open the editor
 

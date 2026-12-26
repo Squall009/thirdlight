@@ -1073,6 +1073,7 @@ export class VoxelStreamer {
     if (told !== null) this.emit(told);
     // Loads leave room for bodies' ground while it waits (looked at once an update: the collision foci's chunks).
     this.collision?.look();
+    this.source.decodeRefreshes();
     // Held stored chunks go to the pool as it has room (a dropped chunk's bytes are let go).
     const held = this.plan.held;
     let n = 0;

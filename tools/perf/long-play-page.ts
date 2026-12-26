@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { Page } from '@playwright/test';
+import type { ProfileReport } from '@thirdlight/game-host';
 
 import { startPerfBackend } from './backend';
 import { buildLongPlayGame, LAP_KEY, LAPS_COUNTER } from './long-play-game';
@@ -13,9 +14,12 @@ import { buildLongPlayGame, LAP_KEY, LAPS_COUNTER } from './long-play-game';
 const PROJECT = 'long-play';
 /** A lap (or the game's start) that takes longer than this has stopped; one drawn in software at High takes many minutes. */
 const LAP_TIMEOUT_MS = 1_800_000;
-/** The streaming is at rest once what it drew has not changed for this long; a game that never rests is let go after `REST_AT_MOST_MS`. */
-const REST_MS = 3000;
-const REST_AT_MOST_MS = 30_000;
+/**
+ * The ground is in once what is drawn of it has not changed for this long (drawn in software the last few chunks after
+ * a lap came six seconds behind the others); a game that never rests is let go after `REST_AT_MOST_MS`.
+ */
+const REST_MS = 10_000;
+const REST_AT_MOST_MS = 120_000;
 
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -80,20 +84,25 @@ export async function playLap(page: Page, what: string, meanwhile?: () => Promis
   await until(page, `the end of ${what}`, async () => ((await lapsDone(page)) ?? 0) > done);
 }
 
-/** Until the ground's streaming has left what is drawn alone for a while. */
+/** What the page draws of the ground now, as text to compare (null: its workers still make some, or some of what they made waits to be drawn). */
+export function groundIn(page: Page): Promise<string | null> {
+  return page.evaluate(() => {
+    const profiler = (window as unknown as { __tlProfiler?: { read(): { counters: Pick<ProfileReport['counters'], 'queues' | 'voxels'> } } }).__tlProfiler;
+    const { queues, voxels } = profiler?.read().counters ?? {};
+    const busy = queues != null && queues.queued + queues.backgroundQueued + queues.inFlight > 0;
+    return busy || (voxels?.batchesWaiting ?? 0) > 0 ? null : JSON.stringify(voxels ?? {});
+  });
+}
+
+/** Until the ground is in and stays as it is for a while. */
 export async function atRest(page: Page): Promise<void> {
   const t0 = Date.now();
-  let last = '';
+  let last: string | null = null;
   let since = t0;
   while (Date.now() - since < REST_MS && Date.now() - t0 < REST_AT_MOST_MS) {
-    const now = await page.evaluate(() => {
-      const s = (window as unknown as { __tlProfiler?: { read(): { counters: { voxels?: unknown } } } }).__tlProfiler?.read();
-      return JSON.stringify(s?.counters.voxels ?? null);
-    });
-    if (now !== last) {
-      last = now;
-      since = Date.now();
-    }
+    const now = await groundIn(page);
+    if (now === null || now !== last) since = Date.now();
+    last = now;
     await sleep(500);
   }
 }
