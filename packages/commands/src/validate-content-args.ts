@@ -619,8 +619,8 @@ const REMOVABLE: readonly OwnedComponent[] = [
   'sprite',
 ];
 /** The components whose ADD value may be `{}` (playerSpawn has no fields; the controller's capsule is optional). */
-// A gravity body's fields are all optional too (the project's gravity on a 1 m body).
-const MARKER_COMPONENTS: readonly string[] = ['controller', 'playerSpawn', 'gravity'];
+// A gravity body's fields are all optional too (the project's gravity on a 1 m body), and a climb mark's (its ledges can be held, and it can be vaulted).
+const MARKER_COMPONENTS: readonly string[] = ['controller', 'playerSpawn', 'gravity', 'climbable'];
 const UNOWNED = ['transform', 'behavior', 'prefab'];
 
 /** Whether `setComponent` takes this component (createEntity's refusal names it). */
