@@ -1546,6 +1546,7 @@
       "minDistance": 1.5,
       "maxDistance": 12,
       "pitch": 14,
+      "occlusion": "seeThrough",
       "yawAction": "look",
       "damping": 0.12,
       "fovY": 45,
