@@ -51,6 +51,7 @@ import { WaveWind } from './wave-wind';
 import { FluidMovers } from './fluid-movers';
 import { FluidEffects } from './fluid-effects';
 import { FluidAmbience, type FluidAmbienceSink } from './fluid-ambience';
+import { Floating } from './floating';
 import { RuntimeWater } from './runtime-water';
 import type { WindBlendView } from './wind-blend';
 import { observeWorlds, RecentPaths, type VoxelWorldObservation } from './voxel-observe';
@@ -65,6 +66,8 @@ export interface VoxelWorldsView {
   characters(): readonly string[];
   /** An object's velocity over the last step (m/s; undefined: not known): bodies get their collision ahead of them. */
   velocityOf?(entityId: string): readonly number[] | undefined;
+  /** Whether physics alone moves an object now, a loose body (absent: none is). */
+  loose?(entityId: string): boolean;
   /** An object's world transform this step (undefined: not loaded). */
   worldTransform(entityId: string): WorldTransform | undefined;
   /** The active scene (its look's wind is what the waves read; absent or null: none known). */
@@ -213,6 +216,8 @@ export class RuntimeVoxels {
   /** The build's voxel materials by id (frozen: scripts read them, never change them). */
   readonly materials: ReadonlyMap<number, VoxelMaterialInfo>;
   readonly api: BehaviorVoxels;
+  /** The loose bodies in the fluids (what the physics port asks about them). */
+  readonly floating: Floating;
   /** The wind the fluids' waves see (the loaded zones, the scene's and scripts' wind) and the simulation's clock. */
   readonly waves: WaveWind;
   /** The simulation's clock at the step begun (seconds). */
@@ -248,8 +253,9 @@ export class RuntimeVoxels {
     this.settleRates = fluidSettleRates((ports?.materials ?? []) as Parameters<typeof fluidSettleRates>[0]);
     this.waves = new WaveWind({ windBlend: () => view.windBlend?.() ?? null, worldTransform: (id) => view.worldTransform(id) });
     this.fluidWaves = fluidWavesById((ports?.materials ?? []) as Parameters<typeof fluidWavesById>[0]);
+    const loose = (id: string): boolean => view.loose?.(id) === true;
     // A followed object's velocity: a body's over the step just run, a scripted one's since the last check.
-    const fluidVelocity = (id: string): readonly number[] | undefined => (this.scripted.has(id) ? this.scripted.velocity(id, view.positionOf(id), this.stepHz) : this.stepVelocity(id));
+    const fluidVelocity = (id: string): readonly number[] | undefined => (this.scripted.has(id) && !loose(id) ? this.scripted.velocity(id, view.positionOf(id), this.stepHz) : this.stepVelocity(id));
     this.water = new RuntimeWater({
       liquidAt: (x, y, z) => {
         for (const held of this.worlds.values()) {
@@ -263,10 +269,21 @@ export class RuntimeVoxels {
       wavesAt: (w, x, z, out) => this.wavesAt(w, x, z, out),
       positionOf: (id) => view.positionOf(id),
       velocityOf: fluidVelocity,
+      loose,
+    });
+    this.floating = new Floating({
+      any: () => this.worlds.size > 0 && this.settleRates.size > 0,
+      at: (x, y, z) => this.water.at(x, y, z),
+      flowRateOf: (id) => this.settleRates.get(id) ?? 1,
+      // In deep water a wave's stir fades by the factor e over its length by 2π.
+      stirsOf: (id) => (this.fluidWaves.get(id)?.wavelength ?? 0) / (2 * Math.PI),
+      seen: (...body) => this.water.seen(...body),
+      ashore: (id) => this.water.ashore(id),
     });
     this.fluidEffects = new FluidEffects({
       events: () => this.water.events(),
       inside: () => this.water.insideNow(),
+      adrift: () => this.floating.adrift,
       positionOf: (id) => view.positionOf(id),
       velocityOf: fluidVelocity,
       at: (x, y, z) => this.water.at(x, y, z),
@@ -832,6 +849,7 @@ export class RuntimeVoxels {
     for (const held of this.worlds.values()) held.host.reset();
     this.waves.reset();
     this.water.reset();
+    this.floating.reset();
     this.fluidEffects.reset();
     this.ambience.reset();
     this.scripted.reset();

@@ -157,6 +157,10 @@ export const STAND_LOAD_SHARE = 8 as const;
 /** How far the foot on a loose body moves before its load counts as a new one (m), which wakes a body at rest. */
 export const STAND_LOAD_STEP = 0.01 as const;
 
+/** A character whose foot is closer to the loose body it stands on than its skin by more than this (m) is lifted off it, no faster than this (m/s). */
+export const STAND_SLACK = 0.001 as const;
+export const STAND_LIFT = 2 as const;
+
 /** Slower than this (m/s, rad/s) a loose body lies still under who stands on it. */
 export const STILL_SPEED = 0.01 as const;
 
@@ -181,6 +185,24 @@ export const BYSTANDER_STILL = 0.02 as const;
 export const BYSTANDER_SHOVE_MIN = 1e-3 as const;
 export const BYSTANDER_MOVE_MIN = 1e-4 as const;
 export const BYSTANDER_GRIP = 0.3 as const;
+
+/**
+ * Loose bodies in a fluid (fluids3d.ts). As much of what a body pushes aside
+ * moves with it as this share (half, as for a ball), told to the solver when
+ * its weight changed by this share; a slow body in still water loses this much
+ * of its speed (1/s), and one spinning about its own round axis this share of
+ * that; and how strongly bobbing makes waves (of the speed at which a wave as
+ * long as the body runs). Where the fluid or the body moves faster than this
+ * (m/s, rad/s) the body does not come to rest; one at rest moves on when the
+ * surface is not where it was by more than this (m).
+ */
+export const FLUID_ADDED_SHARE = 0.5 as const;
+export const FLUID_ADDED_STEP = 0.02 as const;
+export const FLUID_STILL_DRAG = 1 as const;
+export const FLUID_ROUND_DRAG = 0.05 as const;
+export const FLUID_SWELL = 0.4 as const;
+export const FLUID_STREAM = 0.01 as const;
+export const FLUID_LEVEL_CHANGED = 0.005 as const;
 
 /**
  * What a character ran into is looked at from two points at least this far
