@@ -18,7 +18,7 @@ import * as THREE from 'three';
 import { DECAL_LAYERS_ALL } from '@thirdlight/project-model';
 import type { IndirectStorageBufferAttribute } from 'three/webgpu';
 
-import { STATIC_ARGS_STRIDE } from './copy-draw-table';
+import { STATIC_ARGS_POOLED, STATIC_ARGS_STRIDE } from './copy-draw-table';
 import { COPY_POOL_CHUNK_KEY, type CopyGeometryChunk } from './copy-geometry-pool';
 import type { CopyRow } from './copy-rows';
 import { COPY_MERGED_GROUP_KEY, COPY_ROW_KEY, COPY_ROW_TINT_KEY, COPY_ROWS_ATTRIBUTE, rowsPlacement, type CopyRowDraw, type CopyRowPools } from './copy-rows-draw';
@@ -67,13 +67,17 @@ export interface CopyMergedGroupKey {
 }
 
 const STATIC_ARGS_STRIDE_BYTES = STATIC_ARGS_STRIDE * 4;
+const STATIC_ARGS_POOLED_BYTES = STATIC_ARGS_POOLED * 4;
 
-/** Indirect argument layout constants supplied by the culled-instance table. */
+/**
+ * Indirect argument layout constants supplied by the culled-instance table. A group draws from its pool chunk's
+ * buffers, so it takes each row's arguments from `argsPooled` on: those before it are the row's own mesh's.
+ */
 export interface CopyMergedArgsLayout {
   readonly argsStride: number;
   readonly argsPass: number;
   readonly argsOther: number;
-  readonly staticArgsOffset?: (tableIndex: number) => number;
+  readonly argsPooled: number;
 }
 
 /** Pass-level state used when collecting offsets for all active groups. */
@@ -979,6 +983,7 @@ export class CopyMergedDraws {
     const inlineFirst = filter === undefined && opts.isRowListed === undefined;
     const ran = opts.ran;
     const argsStrideBytes = opts.argsStride * 4;
+    const pooledBytes = opts.argsPooled * 4;
     const active = this.firstActiveGroups;
     for (let g = 0; g < active.length; g += 1) {
       const group = active[g]!;
@@ -999,7 +1004,7 @@ export class CopyMergedDraws {
             }
           } else {
             list.length = 1;
-            list[0] = row.row * argsStrideBytes;
+            list[0] = row.row * argsStrideBytes + pooledBytes;
           }
           continue;
         }
@@ -1025,7 +1030,7 @@ export class CopyMergedDraws {
           for (let m = 0; m < members.length; m += 1) {
             const row = members[m]!;
             if (row.cap > 0 && row.copies >= 0 && row.row >= 0 && !row.otherOnly && row.firstPass) {
-              list.push(row.row * argsStrideBytes);
+              list.push(row.row * argsStrideBytes + pooledBytes);
             }
           }
         }
@@ -1310,21 +1315,21 @@ export class CopyMergedDraws {
     const members = group.memberList;
 
     if (pass === 'static') {
-      const staticOffsetFn = opts.staticArgsOffset;
       for (let m = 0; m < members.length; m += 1) {
         const row = members[m]!;
         if (row.cap <= 0 || row.copies < 0 || !row.staticAll) continue;
         if (isRowListed !== undefined && !isRowListed(row, 'static')) continue;
-        list.push(staticOffsetFn !== undefined ? staticOffsetFn(row.tableIndex) : row.tableIndex * STATIC_ARGS_STRIDE_BYTES);
+        list.push(row.tableIndex * STATIC_ARGS_STRIDE_BYTES + STATIC_ARGS_POOLED_BYTES);
       }
       return;
     }
 
     if (!opts.ran) return;
     const argsStrideBytes = opts.argsStride * 4;
+    const pooledBytes = opts.argsPooled * 4;
 
     if (pass === 'other') {
-      const argsOtherBytes = opts.argsOther * 4;
+      const argsOtherBytes = opts.argsOther * 4 + pooledBytes;
       for (let m = 0; m < members.length; m += 1) {
         const row = members[m]!;
         if (row.cap <= 0 || row.copies < 0 || row.row < 0) continue;
@@ -1339,20 +1344,20 @@ export class CopyMergedDraws {
         const row = members[m]!;
         if (row.cap <= 0 || row.copies < 0 || row.row < 0 || row.otherOnly || !row.firstPass) continue;
         if (isRowListed !== undefined && !isRowListed(row, 'first')) continue;
-        list.push(row.row * argsStrideBytes);
+        list.push(row.row * argsStrideBytes + pooledBytes);
       }
       return;
     }
 
-    const argsPassBytes = opts.argsPass * 4;
-    const ranLate = opts.ranLate;
+    // Until the pyramid's dispatch ran, the second pass draws what the first does.
+    const passBytes = (opts.ranLate ? opts.argsPass * 4 : 0) + pooledBytes;
     const bothPasses = opts.bothPasses;
     for (let m = 0; m < members.length; m += 1) {
       const row = members[m]!;
       if (row.cap <= 0 || row.copies < 0 || row.row < 0 || row.otherOnly) continue;
       if (row.firstPass && !bothPasses(row)) continue;
       if (isRowListed !== undefined && !isRowListed(row, 'second')) continue;
-      list.push(ranLate ? row.row * argsStrideBytes + argsPassBytes : row.row * argsStrideBytes);
+      list.push(row.row * argsStrideBytes + passBytes);
     }
   }
 
