@@ -28,7 +28,7 @@
  * loaded save ends every walk, placement and turn (`saveLoaded`), since it
  * puts the characters where it says.
  */
-import { character3DSettingsOf, quantizeMove, type EntityV3 } from '@thirdlight/project-model';
+import { character3DSettingsOf, quantizeMove, type ControllerStance, type EntityV3 } from '@thirdlight/project-model';
 
 import { actionAxis, type ActionFrame } from './actions';
 import { CHARACTER_IMPULSE_MAX } from './character-placement';
@@ -71,6 +71,8 @@ export interface CharacterDirectorHost {
   transform(id: string): TransformState | undefined;
   /** A controller's document (its tuning). */
   entityDocument(id: string): EntityV3 | undefined;
+  /** Whether a controller has a stance (standing: every one). */
+  hasStance(id: string, stance: ControllerStance): boolean;
   /** A controller's intent channels of this step. */
   channels(id: string): MutableControllerChannels;
   /** The facing (degrees; undefined: it keeps its way) the controller's placement of this step turns it to. */
@@ -120,6 +122,8 @@ interface Directed {
   /** A turn under way (radians) and whether it turns at once. */
   facing: { yaw: number; instant: boolean } | null;
   enabled: boolean | null;
+  /** A stance it is put in at its next controller phase. */
+  stance: ControllerStance | null;
   readonly holds: Set<string>;
 }
 
@@ -144,7 +148,7 @@ export class CharacterDirector {
   private of(id: string): Directed {
     let d = this.directed.get(id);
     if (d === undefined) {
-      d = { walk: null, place: null, placeFacing: null, facing: null, enabled: null, holds: new Set() };
+      d = { walk: null, place: null, placeFacing: null, facing: null, enabled: null, stance: null, holds: new Set() };
       this.directed.set(id, d);
     }
     return d;
@@ -286,7 +290,7 @@ export class CharacterDirector {
       d.place = null;
       d.placeFacing = null;
       d.facing = null;
-      if (d.holds.size === 0 && d.enabled === null) this.directed.delete(id);
+      if (d.holds.size === 0 && d.enabled === null && d.stance === null) this.directed.delete(id);
     }
   }
 
@@ -311,6 +315,11 @@ export class CharacterDirector {
         d.enabled = null;
         changed = true;
       }
+      if (d.stance !== null && !held) {
+        c.characterStance = d.stance;
+        d.stance = null;
+        changed = true;
+      }
       if (d.place !== null) {
         c.characterPlace = { x: d.place[0], y: d.place[1], z: d.place[2] };
         c.characterWriters.set('character_place', CHARACTER_DIRECTOR_ID);
@@ -323,7 +332,7 @@ export class CharacterDirector {
       else if (d.holds.size > 0) this.input(c, 0, 0, false);
       if (d.walk !== null || d.holds.size > 0) changed = true;
       if (d.facing !== null) this.turnStep(id, d, t, c, action);
-      if (d.walk === null && d.holds.size === 0 && d.facing === null && d.enabled === null) this.directed.delete(id);
+      if (d.walk === null && d.holds.size === 0 && d.facing === null && d.enabled === null && d.stance === null) this.directed.delete(id);
     }
     if (changed) this.host.intentsChanged();
   }
@@ -345,7 +354,7 @@ export class CharacterDirector {
     if (!controller) {
       this.directed.delete(id);
       this.host.warn(`"${id}" is not a player character (an object with a Character controller); what a cutscene asked of it is dropped`);
-    } else if (d.enabled === null && d.place === null) this.directed.delete(id);
+    } else if (d.enabled === null && d.place === null && d.stance === null) this.directed.delete(id);
   }
 
   /** One step of a walk: arrived, blocked, or the controller's input toward the mark. */
@@ -467,6 +476,12 @@ export class CharacterDirector {
       const id = this.resolve(entityId);
       if (id === undefined || typeof enabled !== 'boolean') return false;
       this.setEnabled(id, enabled);
+      return true;
+    },
+    setStance: (stance: unknown, entityId?: unknown): boolean => {
+      const id = this.resolve(entityId);
+      if (id === undefined || !this.host.hasStance(id, stance as ControllerStance)) return false;
+      this.of(id).stance = stance as ControllerStance;
       return true;
     },
     setPlane: (entityId: unknown, plane: unknown): boolean => {

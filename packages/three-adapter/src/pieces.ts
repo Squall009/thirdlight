@@ -362,6 +362,11 @@ export function underHelperNode(o: THREE.Object3D, root: THREE.Object3D): boolea
   return false;
 }
 
+/** Whether `o` is drawn where a model is drawn at one level: of its nearest, and no collision mesh or occluder. */
+export function isDrawnPart(o: THREE.Object3D, root: THREE.Object3D): boolean {
+  return !underHigherLod(o, root) && !underHelperNode(o, root);
+}
+
 /** One mesh's positions in the file's root space. */
 function meshPoints(mesh: THREE.Mesh, inverseRoot: THREE.Matrix4): [number, number, number][] {
   const pos = mesh.geometry.getAttribute('position');

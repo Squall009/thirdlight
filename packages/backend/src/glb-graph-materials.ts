@@ -8,11 +8,9 @@
  *
  * A re-import leaves the record as it is, but an instance that still shows the old file's images takes the new file's.
  */
-import { createHash } from 'node:crypto';
-
 import { readGlb } from '@thirdlight/shared';
 import type { GlbImportSettings, GraphMaterialAsk, WorkspaceService } from '@thirdlight/workspace';
-import { readGlbImportSettings } from '@thirdlight/workspace/import-files';
+import { graphInstanceId, graphMaterialOf, readGlbImportSettings } from '@thirdlight/workspace/import-files';
 
 import { materialImages } from './glb-images';
 import type { RecordWithFile } from './asset-update';
@@ -43,14 +41,6 @@ interface MaterialRecord {
   shader: string;
   instanceOf?: string;
   values?: Record<string, unknown>;
-}
-
-const ID_MAX = 64;
-const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+/, '');
-
-/** The project material of a graph: one id for every file that brings the same one. */
-export function graphMaterialId(ask: GraphMaterialAsk): string {
-  return `graph-${createHash('sha256').update(JSON.stringify([ask.graph, ask.parameters])).digest('hex').slice(0, 16)}`;
 }
 
 /** The graph materials of a model file, with the images they draw (a slot the file's material does not have is reported in `ignored`). */
@@ -103,15 +93,16 @@ export function bindGraphMaterials(service: WorkspaceService, projectId: string,
       continue;
     }
     const { materials } = content(service, projectId);
-    const parent = graphMaterialId(b.ask);
+    const shared = graphMaterialOf(b.ask);
+    const parent = shared.materialId;
     if (!materials.some((m) => m.materialId === parent)) {
-      const made = run('setMaterial', { material: { materialId: parent, name: b.ask.name, shader: 'standard', params: {}, textures: {}, graph: b.ask.graph, parameters: b.ask.parameters } });
+      const made = run('setMaterial', { material: shared });
       if (!made.ok) {
         refuse(made.message);
         continue;
       }
     }
-    const base = slug(`${model.assetId}-${b.slot}`).slice(0, ID_MAX - 4);
+    const base = graphInstanceId(model.assetId, b.slot);
     let id = base;
     let there = materials.find((m) => m.materialId === id);
     for (let n = 2; there !== undefined && !(there.instanceOf === parent && same(there.values, values)); n += 1) {

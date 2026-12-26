@@ -451,6 +451,8 @@ export interface IntentSet {
   readonly characterPlace?: { readonly x: number; readonly y: number; readonly z: number } | null;
   /** The committed `character_enable` value, or null. */
   readonly characterEnabled?: boolean | null;
+  /** The stance a script's `ctx.character.setStance` puts the character in (absent: none asked for). */
+  readonly characterStance?: ControllerStance | null;
   /** The velocity (m/s) scripts' `ctx.character.impulse` calls add at this controller phase (summed; absent: none). */
   readonly impulse?: { readonly x: number; readonly y: number; readonly z: number };
   /** The yaw (radians about +Y, 0 facing +Z) a placement this step faces (a spawn's yaw; absent: as it was). */

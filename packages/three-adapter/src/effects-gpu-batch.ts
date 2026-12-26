@@ -16,7 +16,7 @@
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
-import { compileEffect, EffectInstance, Rng, type EffectOrigin, type EffectProgram, type SystemProgram } from '@thirdlight/effects';
+import { compileEffect, EFFECT_MOVERS, EffectInstance, Rng, type EffectMover, type EffectOrigin, type EffectProgram, type StepInput, type SystemProgram } from '@thirdlight/effects';
 
 import { releaseStorage } from './dispose';
 import { cpuSystemsOf, GpuSystem, MAX_RUNS, SLOT_FLAG_RESET, SLOT_FLAG_STEP, type GpuDepthUniforms, type GpuParticleBuffers, type GpuSlotReader, type SharedUniforms } from './effects-gpu';
@@ -35,7 +35,11 @@ export function batchSlots(particlesPerPlay: number): number {
   return Math.max(1, Math.min(GPU_BATCH_SLOTS, Math.floor(GPU_BATCH_PARTICLES / Math.max(1, particlesPerPlay))));
 }
 
-/** A slot's rows (vec4) in the slot table: time, origin, the previous position, wind; then parameters; then births per GPU system. */
+/**
+ * A slot's rows (vec4) in the slot table: time, origin (with whether the play spawns in the position's w), the previous
+ * position (with how many movers in its w), wind; then parameters; then births per GPU system; then the movers, when a
+ * system flees them.
+ */
 export const SLOT_ROW = { time: 0, position: 1, rotation: 2, scale: 3, previous: 4, wind: 5, gust: 6, params: 7 } as const;
 
 export interface SlotLayout {
@@ -45,9 +49,11 @@ export interface SlotLayout {
   readonly params: ReadonlyMap<string, { row: number; type: string }>;
   /** Each GPU system's births row (count, first serial's bits), followed by `MAX_RUNS` run rows (start, count, distance). */
   readonly spawn: readonly number[];
+  /** The first of the `EFFECT_MOVERS` movers' rows (world position, reach); null: no system asks for them. */
+  readonly movers: number | null;
 }
 
-export function slotLayout(params: readonly { key: string; type: string }[], gpuSystems: number): SlotLayout {
+export function slotLayout(params: readonly { key: string; type: string }[], gpuSystems: number, movers = false): SlotLayout {
   let row: number = SLOT_ROW.params;
   const map = new Map<string, { row: number; type: string }>();
   for (const p of params) map.set(p.key, { row: row++, type: p.type });
@@ -56,7 +62,7 @@ export function slotLayout(params: readonly { key: string; type: string }[], gpu
     spawn.push(row);
     row += 1 + MAX_RUNS;
   }
-  return { rows: row, params: map, spawn };
+  return { rows: movers ? row + EFFECT_MOVERS : row, params: map, spawn, movers: movers ? row : null };
 }
 
 /** The slot table on the CPU: floats, and the same memory as unsigned integers (serial numbers keep all 32 bits). */
@@ -82,6 +88,10 @@ export interface SlotStep {
   flags: number;
   current: EffectOrigin;
   previousPosition: readonly number[];
+  /** Whether the play spawns as the step begins (its held particles then do not age). */
+  playing: boolean;
+  /** What moves about the scene near the play (absent: nothing). */
+  movers?: readonly EffectMover[];
 }
 
 export function writeSlotStep(t: SlotTable, slot: number, s: SlotStep): void {
@@ -93,12 +103,17 @@ export function writeSlotStep(t: SlotTable, slot: number, s: SlotStep): void {
   f[o + 3] = s.flags;
   o = at(t, slot, SLOT_ROW.position);
   f.set(s.current.position.slice(0, 3), o);
+  f[o + 3] = s.playing ? 1 : 0;
   o = at(t, slot, SLOT_ROW.rotation);
   f.set(s.current.rotation.slice(0, 4), o);
   o = at(t, slot, SLOT_ROW.scale);
   f.set(s.current.scale.slice(0, 3), o);
   o = at(t, slot, SLOT_ROW.previous);
   f.set(s.previousPosition.slice(0, 3), o);
+  if (t.layout.movers === null) return;
+  const movers = (s.movers ?? []).slice(0, EFFECT_MOVERS);
+  f[o + 3] = movers.length;
+  movers.forEach((m, i) => f.set([m.position[0], m.position[1], m.position[2], m.radius], at(t, slot, t.layout.movers! + i)));
 }
 
 /** A system's planned births of one step (`EffectInstance.plans()`). */
@@ -232,7 +247,7 @@ export class GpuEffectBatch {
   ) {
     this.optionsKey = batchOptionsKey(options);
     const gpuPrograms = program.systems.filter((s) => !cpuSystems.has(s.index));
-    this.table = slotTable(slotLayout(effect.parameters ?? [], gpuPrograms.length), slots);
+    this.table = slotTable(slotLayout(effect.parameters ?? [], gpuPrograms.length, gpuPrograms.some((s) => s.flees)), slots);
     this.pool = new SlotPool(slots);
     this.tableNode = instancedArray(this.table.floats, 'vec4');
     this.perm = instancedArray(permutationTable(effect.seed, (s) => {
@@ -255,6 +270,8 @@ export class GpuEffectBatch {
         const time = row(slot, SLOT_ROW.time).toVar();
         const wind = row(slot, SLOT_ROW.wind).toVar();
         const gust = row(slot, SLOT_ROW.gust).toVar();
+        const position = row(slot, SLOT_ROW.position).toVar();
+        const previous = row(slot, SLOT_ROW.previous).toVar();
         const params = new Map<string, { node: N; type: string }>();
         for (const [key, p] of layout.params) {
           const v = row(slot, p.row);
@@ -265,8 +282,10 @@ export class GpuEffectBatch {
           time: time.y,
           worldTime: time.z,
           duration: TSL.float(duration),
-          origin: { position: row(slot, SLOT_ROW.position).xyz.toVar(), rotation: row(slot, SLOT_ROW.rotation).toVar(), scale: row(slot, SLOT_ROW.scale).xyz.toVar() },
-          prevPosition: row(slot, SLOT_ROW.previous).xyz.toVar(),
+          origin: { position: position.xyz, rotation: row(slot, SLOT_ROW.rotation).toVar(), scale: row(slot, SLOT_ROW.scale).xyz.toVar() },
+          prevPosition: previous.xyz,
+          playing: position.w,
+          movers: { count: TSL.int(layout.movers === null ? 0 : previous.w), at: (i: N): N => row(slot, TSL.uint(i).add(TSL.uint(layout.movers ?? 0))) },
           wind: { dir: wind.xyz, strength: wind.w, gust: gust.x, freq: gust.y, turb: gust.z },
           params,
           depth: this.depth,
@@ -517,7 +536,7 @@ export class GpuEffectExecutor {
   resetNow(renderer: THREE.WebGPURenderer): void {
     if (!this.needsReset) return;
     const o = this.planner.origins().current;
-    writeSlotStep(this.batch.table, this.slot, { dt: 0, time: 0, worldTime: 0, flags: SLOT_FLAG_RESET, current: o, previousPosition: o.position });
+    writeSlotStep(this.batch.table, this.slot, { dt: 0, time: 0, worldTime: 0, flags: SLOT_FLAG_RESET, current: o, previousPosition: o.position, playing: this.planner.spawning() });
     this.batch.systems.forEach((s, j) => writeSlotSpawn(this.batch.table, this.slot, j, s.capacity, undefined));
     this.batch.markStepped(this.slot);
     this.needsReset = false;
@@ -525,16 +544,17 @@ export class GpuEffectExecutor {
   }
 
   /** Plan one step and write it into the slot; the batches dispatch it (at once for a batch of its own). */
-  step(renderer: THREE.WebGPURenderer, dt: number, input: { origin?: EffectOrigin; worldTime?: number }): void {
+  step(renderer: THREE.WebGPURenderer, dt: number, input: StepInput): void {
     if (!(dt > 0)) return;
     const before = this.planner.origins().current;
+    const playing = this.planner.spawning();
     this.planner.step(dt, input);
     const { current } = this.planner.origins();
     // The reference evaluates the step with the time at its start (cycle time of t0).
     const t0 = this.planner.time - dt;
     const D = this.effect.duration;
     const t = this.batch.table;
-    writeSlotStep(t, this.slot, { dt, time: this.effect.loop ? t0 % D : Math.min(t0, D), worldTime: input.worldTime ?? t0, flags: this.needsReset ? SLOT_FLAG_RESET : SLOT_FLAG_STEP, current, previousPosition: before.position });
+    writeSlotStep(t, this.slot, { dt, time: this.effect.loop ? t0 % D : Math.min(t0, D), worldTime: input.worldTime ?? t0, flags: this.needsReset ? SLOT_FLAG_RESET : SLOT_FLAG_STEP, current, previousPosition: before.position, playing, ...(input.movers !== undefined ? { movers: input.movers } : {}) });
     this.needsReset = false;
     const plans = this.planner.plans();
     this.batch.systems.forEach((s, j) => writeSlotSpawn(t, this.slot, j, s.capacity, plans[s.program.index]));

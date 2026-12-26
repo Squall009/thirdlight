@@ -1348,10 +1348,12 @@ export class GpuCopySet {
 
   /**
    * What it must have in common with another set to draw through the same shared draws (null: it has something of
-   * its own and keeps its own rows). Asked once its entity's flags are on its meshes.
+   * its own and keeps its own rows). A set that moves by itself is one: a shared draw stands at the origin and holds
+   * its sets' copies where they are, so theirs would be written again every frame and their motion never reported.
+   * Asked once its entity's flags are on its meshes.
    */
   shareKey(): string | null {
-    return this.options.paint !== undefined ? null : shareKeyOf(this.draws, [JSON.stringify(this.plan.groups.map((g) => [g.distances, g.culls])), String(this.options.bendAway ?? INTERACTOR_DEFAULTS.ruleBend), String(this.options.shadowDistance ?? ''), JSON.stringify(this.drawEnd.band), String(idOf(this.tuning))]);
+    return this.options.paint !== undefined || this.options.movesByItself === true ? null : shareKeyOf(this.draws, [JSON.stringify(this.plan.groups.map((g) => [g.distances, g.culls])), String(this.options.bendAway ?? INTERACTOR_DEFAULTS.ruleBend), String(this.options.shadowDistance ?? ''), JSON.stringify(this.drawEnd.band), String(idOf(this.tuning))]);
   }
 
   /** Draw through `share` from now on (its own meshes stay hidden in its entity). */

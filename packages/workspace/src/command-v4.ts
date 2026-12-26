@@ -16,7 +16,7 @@ import { readBlob, readSourceBlob, verifyConvertedOriginal, verifyImported, veri
 import { checkAssetFolder, planPlacement, syncAssetFiles, type ConvertedLike } from './asset-files';
 import { mintImportItems, mintUpdateItems } from './folder-import';
 import { applyFileMoves, checkReplayedMoves, movedFileKeys, prepareFileMoves } from './file-moves';
-import { applyFolderDeletes, prepareFileDeletes, usesUnchecked } from './file-deletes';
+import { applyFolderDeletes, prepareFileDeletes, prepareModelDelete, usesUnchecked } from './file-deletes';
 import { contentCtx } from './service-content';
 import { libraryStageFacts, preparedFactsOf } from './behavior';
 import { externalChangeUnreadable, externalChangeUnresolved, pathRejected, writeFailed } from './errors';
@@ -255,6 +255,14 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
     const prepared = prepareFileDeletes(contentCtx(s), state, s.index, args, readSource);
     if (prepared !== null && !prepared.ok) return failRequest(request, prepared.error);
     if (prepared !== null) commandState.preparedDelete = prepared.prepared;
+  }
+  // A model whose import made materials and pictures for it goes with them: the batch delete that is, in its answer, its record and its undo.
+  if (op === 'deleteAsset') {
+    const along = prepareModelDelete(contentCtx(s), state, s.index, args, readSource);
+    if (along !== null) {
+      commandState.preparedDelete = along.prepared;
+      pureRequest = { ...(pureRequest as object), op: 'deleteResources', args: along.args };
+    }
   }
   // Instance sets' bounds are the backend's: a client's own never count (instance-bounds-follows.ts).
   {

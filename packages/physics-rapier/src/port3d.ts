@@ -28,13 +28,14 @@ import type { AddedCharacter3D, BodyPlaneChange, CharacterClearanceResult3D, Cha
 import { inPlane, isPlane, lockBody, onPlane, planePose } from './plane3d';
 import { capsuleLowAlong, holds, markOneWay, OneWaySweeps, upOf, type OneWayShape } from './oneway3d';
 import { createStepUp } from './step-up3d';
+import { resizeCharacter3D, restoreHeights3D, type CapsuleShape3D } from './resize3d';
 import { estimateStaticBodyBytes3D } from './memory3d';
 import { groundContacts3D, type InternalEdgeWorld } from './internal-edges3d';
-import { offWallSweep, settleDrop, skinLift, sweepFrom, type SettleWorld } from './settle3d';
+import { offFloorSweep, offWallSweep, settleDrop, sweepFrom, type SettleWorld } from './settle3d';
 import { castBall } from './sweep3d';
 import { SweepStats } from './move-bound3d';
 import { moversNear, restoreMovers, stillMovers, type StilledBody } from './kinematic-still3d';
-import { CLEARANCE_PENETRATION_EPS, CLEARANCE_RAY_EPS, CLEARANCE_SUPPORT_PROBE, FIXED_HZ_CHOICES, FOOTPRINT_BALL, GROUND_NORMAL_TOLERANCE, MAX_DROP_THROUGH_STEPS, MAX_SHAPE_VALUE } from './constants';
+import { CLEARANCE_PENETRATION_EPS, CLEARANCE_RAY_EPS, CLEARANCE_SUPPORT_PROBE, FIXED_HZ_CHOICES, FOOTPRINT_BALL, GROUND_NORMAL_TOLERANCE, LEVEL_GROUND, LEVEL_WAY_SHARE, MAX_DROP_THROUGH_STEPS, MAX_SHAPE_VALUE } from './constants';
 
 /** The value of `PhysicsPort3D.implementation` for this adapter. */
 export const PHYSICS_3D_IMPLEMENTATION = 'rapier3d-compat@0.20.0' as const;
@@ -98,6 +99,7 @@ export interface RapierPhysicsPort3D extends PhysicsPort3D {
   characterClearance(origin: PhysicsVec3, characterId?: string): CharacterClearanceResult3D;
   placeCharacter(origin: PhysicsVec3, characterId?: string): CharacterClearanceResult3D;
   suspendCharacter(suspended: boolean, characterId?: string): void;
+  resizeCharacter(halfHeight: number, characterId?: string, probe?: boolean): boolean;
   lastResultOf(characterId: string): CharacterMoveResult3D | undefined;
   restartWorld(origins?: readonly { characterId?: string; position: PhysicsVec3 }[]): void;
   addCharacter(spec: AddedCharacter3D): void;
@@ -667,9 +669,11 @@ interface CharacterBody3D {
   /** The capsule and its controller (a rebuilt world makes both anew). */
   collider: RAPIER.Collider;
   controller: RAPIER.KinematicCharacterController;
-  readonly shape: { readonly radius: number; readonly halfHeight: number; readonly offset: PhysicsVec3 };
+  /** Its capsule now, and as its controller describes it (a crouched character's is lower: resize3d.ts). */
+  shape: CapsuleShape3D;
+  readonly authored: CapsuleShape3D;
   readonly tuning: PhysicsInitConfig3D['controller'];
-  readonly overlapCapsule: RAPIER.Capsule;
+  overlapCapsule: RAPIER.Capsule;
   /** The authoritative position (a double; the collider holds its f32 rounding). */
   position: PhysicsVec3;
   staged: PhysicsVec3 | null;
@@ -698,10 +702,12 @@ function makeCharacterBody3D(world: RAPIER.World, given: PhysicsInitConfig3D['ch
   const plane = given.plane ?? null;
   const ch = plane !== null ? { ...given, position: onPlane(given.position, plane) } : given;
   const { collider, controller } = makeCapsule3D(world, ch, tuning);
+  const authored: CapsuleShape3D = { radius: ch.radius, halfHeight: ch.halfHeight, offset: { x: ch.offset.x, y: ch.offset.y, z: ch.offset.z } };
   return {
     collider,
     controller,
-    shape: { radius: ch.radius, halfHeight: ch.halfHeight, offset: { x: ch.offset.x, y: ch.offset.y, z: ch.offset.z } },
+    shape: authored,
+    authored,
     tuning,
     overlapCapsule: new RAPIER.Capsule(ch.halfHeight, ch.radius),
     position: { x: ch.position.x, y: ch.position.y, z: ch.position.z },
@@ -1001,12 +1007,25 @@ function heldStill(b: CharacterBody3D): null {
   return null;
 }
 
-/** Holding characters still while the runtime has them outside the loaded collision. */
-function suspension3D(bodyOf: (characterId: string | undefined, op: string) => CharacterBody3D, assertLive: (op: string) => void): Pick<RapierPhysicsPort3D, 'suspendCharacter'> {
+/** What a character is told between its moves: held still while the runtime has it outside the loaded collision, let down through a one-way floor, made lower or as tall again. */
+function characterOrders3D(d: { world: () => RAPIER.World; bodyOf: (characterId: string | undefined, op: string) => CharacterBody3D; characterHandles: ReadonlySet<number>; infoByHandle: ReadonlyMap<number, Collider3DInfo>; assertLive: (op: string) => void; ensureBuilt: () => void }): Pick<RapierPhysicsPort3D, 'suspendCharacter' | 'dropThrough' | 'resizeCharacter'> {
+  // Neither another character nor a one-way collider keeps one down: both let its head through.
+  const overHead = (c: RAPIER.Collider): boolean => !d.characterHandles.has(c.handle) && d.infoByHandle.get(c.handle)?.oneWay === undefined;
   return {
     suspendCharacter(suspended: boolean, characterId?: string): void {
-      assertLive('suspendCharacter');
-      bodyOf(characterId, 'suspendCharacter').suspended = suspended === true;
+      d.assertLive('suspendCharacter');
+      d.bodyOf(characterId, 'suspendCharacter').suspended = suspended === true;
+    },
+
+    dropThrough(steps: number, characterId?: string): void {
+      d.assertLive('dropThrough');
+      d.bodyOf(characterId, 'dropThrough').dropSteps = Math.max(0, Math.min(MAX_DROP_THROUGH_STEPS, Math.floor(steps)));
+    },
+
+    resizeCharacter(halfHeight: number, characterId?: string, probe?: boolean): boolean {
+      d.assertLive('resizeCharacter');
+      d.ensureBuilt();
+      return resizeCharacter3D(d.world(), d.bodyOf(characterId, 'resizeCharacter'), halfHeight, overHead, probe === true);
     },
   };
 }
@@ -1297,23 +1316,11 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       // On top: the ground under its centre is walkable (the step's top) — the step-up ends.
       if (walkableFloorUnder(b, { x: before.x + swept.x, y: before.y + swept.y, z: before.z + swept.z })) b.stepping = null;
     }
-    // Riding a kinematic body (a mover, a collider a script drives) Rapier's sweep sometimes reads the
-    // support's normal numerically tilted within its skin and takes it for a block — measured on a
-    // sliding lift: no motion at all, 20 iterations, about one step in three; stepped off a mover onto
-    // fixed ground it can stand inside its skin (0.28 mm), where every cast stops at once. When a grounded
-    // character's horizontal move is stopped by nothing but ground-like contacts, the horizontal part is
-    // swept again without the kinematic body it stands on, or lifted to its skin (walls and everything
-    // else still block it); the vertical result and the grounding stay the first sweep's.
-    if (!midStep && b.grounded && rawGrounded && groundOnly && Math.hypot(commanded.x, commanded.z) > 1e-9 && Math.hypot(swept.x, swept.z) < 1e-9) {
+    // Stopped by nothing but the ground it stands on (settle3d.ts says how): the rest of its way is swept from there.
+    if (!midStep && b.grounded && rawGrounded && groundOnly && across > 1e-9 && Math.hypot(swept.x, swept.z) < (best !== null && (best as PhysicsVec3).y > LEVEL_GROUND ? across * LEVEL_WAY_SHARE : 1e-9)) {
       const support = supportUnder(b, before);
-      const supportHandle = support !== null && infoByHandle.get(support.handle)?.kinematic === true ? support.handle : null;
-      const lift = supportHandle !== null ? 0 : skinLift(edges, b.overlapCapsule, at(b, { x: before.x, y: before.y + swept.y, z: before.z }), skin);
-      if (supportHandle !== null || lift > 0) {
-        characterCollider.setTranslation(at(b, { x: before.x, y: before.y + swept.y + lift, z: before.z }));
-        controller.computeColliderMovement(characterCollider, { x: commanded.x, y: 0, z: commanded.z }, undefined, undefined, bothPredicates(othersOut, (c) => c.handle !== supportHandle));
-        swept = { x: controller.computedMovement().x, y: swept.y + lift, z: controller.computedMovement().z };
-        readCollisions();
-      }
+      swept = offFloorSweep(edges, controller, characterCollider, b.overlapCapsule, before, (p) => at(b, p), commanded, swept, skin, othersOut, support !== null && infoByHandle.get(support.handle)?.kinematic === true ? support : null);
+      readCollisions();
     }
     // Against a wall in the air, pushing into it (Rapier may call it grounded by the wall alone): see `offWallSweep`.
     const off = !midStep && (!rawGrounded || commanded.y > 0 || best === null || (best as PhysicsVec3).y < climbCos) && !head && wallNormal !== null ? offWallSweep(edges, controller, characterCollider, b.overlapCapsule, before, (p) => at(b, p), commanded, swept, wallNormal, skin, othersOut) : null;
@@ -1504,7 +1511,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       return primary.last ?? restingAt(primary.position);
     },
 
-    ...suspension3D(bodyOf, assertLive),
+    ...characterOrders3D({ world: () => world, bodyOf, characterHandles, infoByHandle, assertLive, ensureBuilt }),
 
     lastResultOf(characterId: string): CharacterMoveResult3D | undefined {
       assertLive('lastResultOf');
@@ -1635,11 +1642,6 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       world.step();
     },
 
-    dropThrough(steps: number, characterId?: string): void {
-      assertLive('dropThrough');
-      bodyOf(characterId, 'dropThrough').dropSteps = Math.max(0, Math.min(MAX_DROP_THROUGH_STEPS, Math.floor(steps)));
-    },
-
     restartWorld(origins?: readonly { characterId?: string; position: PhysicsVec3 }[]): void {
       assertLive('restartWorld');
       for (const o of origins ?? []) if (!isVec3(o?.position)) throw new Error('restartWorld origins must be finite { x, y, z } positions');
@@ -1648,6 +1650,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
         const b = bodyOf(o.characterId, 'restartWorld');
         b.position = b.plane !== null ? onPlane(o.position, b.plane) : { x: o.position.x, y: o.position.y, z: o.position.z };
       }
+      restoreHeights3D([primary, ...further.values()]);
       rebuild();
       // The movers as made (no last pose to measure a move from).
       kinematicPoses = [];

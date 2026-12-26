@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import * as TSL from 'three/tsl';
-import { MeshStandardNodeMaterial } from 'three/webgpu';
+import { MeshStandardNodeMaterial, Node } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
 import { REFLECTION_START_SPACING, REFLECTION_TRACE_SPACINGS, ReflectionsLight, registerReflections, traceOffset, traceSpacing, traceTiles } from './post-reflections';
@@ -83,5 +83,19 @@ describe('reflections: the materials', () => {
     scene.remove(light);
     light.dispose();
     expect(wgslOf(r, scene, new THREE.Mesh(new THREE.BoxGeometry(), std))).toBe(plain);
+  });
+
+  it('a material builds the same program whether its scene\'s lights or its own nodes were made first', () => {
+    const { r, scene } = lit();
+    const std = new MeshStandardNodeMaterial({ roughness: 0.2 });
+    std.envNode = TSL.vec3(0.5);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), std);
+    // three numbers nodes and objects in counters of their own, and lists a material's environment among the lights by number.
+    const nextNode = (): number => (new Node() as unknown as { id: number }).id;
+    while (nextNode() < new THREE.Object3D().id);
+    const lightsFirst = wgslOf(r, scene, mesh);
+    const nodes = nextNode();
+    while (new THREE.Object3D().id < nodes + 10_000);
+    expect(wgslOf(r, litScene(), mesh)).toBe(lightsFirst);
   });
 });

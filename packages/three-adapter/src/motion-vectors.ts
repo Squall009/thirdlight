@@ -221,6 +221,9 @@ export function motionVectorOutput(): N {
 
 let installed = false;
 
+/** Whether a picture of this page is, or was, drawn with motion vectors: what keeps the last places of things asks it first. */
+export const motionVectorsInstalled = (): boolean => installed;
+
 /** The draws whose last refresh was full: they get one more (see {@link motionRefresh}). */
 const refreshedFull = new WeakSet<object>();
 

@@ -458,7 +458,11 @@ class ProbeOrderedLightsNode extends (THREE.LightsNode as unknown as new () => {
     for (const l of this.getBuiltinLights()) if (isProbeHeld(l)) key = (Math.imul(key, 31) + l.id) | 0;
     return key;
   }
-  override setupLights(builder: N, all: LightNodeLike[]): void {
+  override setupLights(builder: N, listed: LightNodeLike[]): void {
+    // three lists the material's own light (its environment, its light map) among the scene's lights by number, and numbers
+    // the two in counters of their own: which came first changed as a game made objects, and with it the material's program.
+    const own = ((builder.context as { materialLightings?: LightNodeLike[] }).materialLightings ?? []).filter((n) => listed.includes(n));
+    const all = own.length === 0 ? listed : [...listed.filter((n) => !own.includes(n)), ...own];
     // The reflections replace part of the environment's radiance: built after everything that puts radiance in.
     const reflections = all.find(isReflectionsNode);
     // The light clusters' heat map replaces the whole lit result: built after everything.

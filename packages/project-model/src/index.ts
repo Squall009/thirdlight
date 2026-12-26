@@ -96,6 +96,7 @@ export type {
 // The character capsule (default, limits, resolved form).
 export { canonicalModelCapsule, capsuleOfModels, modelCapsuleProblems, type ModelCapsule } from './model-capsule';
 export { CAPSULE_LIMITS, COLLIDER_3D_LIMITS, COLLIDER_3D_SHAPES, CONTROLLER_FIELDS, CONTROLLER_TUNING_FIELDS, CONTROLLER_TUNING_LIMITS, DEFAULT_CONTROLLER_CAPSULE, DEFAULT_CONTROLLER_TUNING, controllerCapsuleOf, controllerCapsuleOffsetZ, controllerTuningOf, CHARACTER_3D_LIMITS, CONTROLLER_3D_FIELDS, DEFAULT_CHARACTER_3D, character3DSettingsOf, CHARACTER_MOVE_FRAMES, type CharacterMoveFrame, CONTROLLER_PROFILES, type ControllerProfile, CONTROLLER_ACTION_FIELDS, CONTROLLER_ACTION_DEFAULTS, controllerActionsOf, type Character3DSettings, CONTROLLER_MOVEMENT_FIELDS, CONTROLLER_MOVEMENT_LIMITS, DEFAULT_CONTROLLER_MOVEMENT, controllerMovementOf, type ControllerMovementSettings, CONTROLLER_SWIM_FIELDS, CONTROLLER_SWIM_LIMITS, DEFAULT_CONTROLLER_SWIM, controllerSwimOf, type ControllerSwimSettings } from './components';
+export { CONTROLLER_STANCES, CONTROLLER_STANCE_FIELDS, CONTROLLER_STANCE_LIMITS, DEFAULT_CONTROLLER_STANCE, controllerStancesOf, type ControllerStance, type ControllerLowStance, type ControllerStanceSettings } from './components';
 // Collision layers.
 export { DEFAULT_COLLISION_LAYER, GROUND_NORMAL_TOLERANCE, MAX_COLLISION_LAYERS, PLANE_ROTATION_TOLERANCE, validateCollisionLayers } from './components';
 export { parseDocumentBytes, type ByteParse } from './parse-bytes';
@@ -960,6 +961,7 @@ export * from './wind';
 export * from './wind-gust';
 // The fluid's waves: one function for the simulation and the fluid shader.
 export { flatWave, NUMBER_MATH, WAVE_SET, waveAt, waveFraction, waveFractions, waveHeightAt, waveHeightScale, waveSum, type FluidWaves, type WaveAnswer, type WaveInputs, type WaveMath, type WaveRow, type WaveSum, type WaveWind } from './fluid-waves';
+export { effectGraphOfChains, type EffectBlock, type EffectChains } from './effect-chains';
 export { FLUID_EFFECT_IDS, FLUID_EFFECT_SPRITE, FLUID_EFFECTS, type FluidEffectKind } from './fluid-effects';
 export * from './interactor';
 // A scene's voxel world: which world streams and its settings over the voxel format's defaults.

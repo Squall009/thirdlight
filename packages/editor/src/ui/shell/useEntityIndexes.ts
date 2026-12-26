@@ -16,7 +16,7 @@ import { effectiveFlagsOf } from '../../session/hierarchy';
 import { chosenObjects } from '../../session/edit-selection';
 import { collectSignals } from '../../session/descriptor-fields';
 import type { FieldContext } from '../DescriptorFields';
-import type { ClientRef, ViewportRef } from './commands';
+import type { ClientRef, ModelsRef, ViewportRef } from './commands';
 import type { useProjectContent } from './useProjectContent';
 import type { useProjectSettings } from './useProjectSettings';
 import type { useAnimatorTools } from './useAnimatorTools';
@@ -36,6 +36,7 @@ export interface EntityIndexesDeps {
   clientRef: ClientRef;
   viewportRef: ViewportRef;
   loadTextureRef: MutableRefObject<((assetId: string) => Promise<THREE.Texture | null>) | null>;
+  modelFilesRef: ModelsRef;
   entities: ProjectedEntity[];
   selectedId: string | null;
   /** Every chosen object (the selected one among them). */
@@ -49,7 +50,7 @@ export interface EntityIndexesDeps {
 }
 
 export function useEntityIndexes(deps: EntityIndexesDeps) {
-  const { clientRef, viewportRef, loadTextureRef, entities, selectedId, selectedIds, liveTransform, registry, effectPreview } = deps;
+  const { clientRef, viewportRef, loadTextureRef, modelFilesRef, entities, selectedId, selectedIds, liveTransform, registry, effectPreview } = deps;
   const { materials, animators, effects, behaviorViews, prefabSummaries } = deps.content;
   const { behaviorGroups, modes, lightLayers } = deps.settings;
   const { modelNodesOf, modelSkinnedOf } = deps.animator;
@@ -67,7 +68,10 @@ export function useEntityIndexes(deps: EntityIndexesDeps) {
   const selectedEffectKey = selectedEffect !== undefined && selectedEntity !== null ? `${selectedEntity.id}|${JSON.stringify(selectedEffect)}` : '';
   useEffect(() => {
     const target = selectedEffect !== undefined && selectedEntity !== null ? { id: selectedEntity.id, component: selectedEffect } : null;
-    viewportRef.current?.views.setEffect(effectPreview, effects as never, target, loadTextureRef.current);
+    viewportRef.current?.views.setEffect(effectPreview, effects as never, target, {
+      texture: async (assetId) => (await loadTextureRef.current?.(assetId)) ?? null,
+      model: async (assetId) => (await modelFilesRef.current?.effectModel(assetId)) ?? null,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the selected effect is keyed by selectedEffectKey so unrelated entity edits don't rebuild the preview
   }, [effectPreview, effects, selectedEffectKey]);
   const structureKey = `${clientRef.current?.projection.structureVersion ?? 0}|${clientRef.current?.getSceneView().open.join(',') ?? ''}`;

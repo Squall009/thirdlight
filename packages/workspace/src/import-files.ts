@@ -26,7 +26,7 @@ import { defaultOps, type WriteOps } from './write';
 export { importKeyOfConverted, type ImportKey } from './asset-files';
 export { sha256HexNative } from './digest';
 export type { HashedFile } from './file-stamps';
-export { readGlbImportSettings } from './glb-import-settings';
+export { graphInstanceId, graphMaterialOf, readGlbImportSettings } from './glb-import-settings';
 export { propStampBlob, type StampImageDecode } from './prop-stamps';
 export { modelBricksBlob, modelBricksKey, propStampKey } from '@thirdlight/project-model';
 

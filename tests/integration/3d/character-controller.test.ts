@@ -82,7 +82,8 @@ describe('the 3D character controller (Rapier 3D, recorded input)', () => {
     const off = await walk({}, [ledge], 300);
     expect(off.player.position[0]).toBeLessThan(1.72);
     expect(off.player.position[1]).toBeLessThan(STAND_Y + 0.02);
-    const on = await walk({ ledgeClimb: true }, [ledge], 300);
+    // Up the ledge and on, the input let go short of its far end (x = 4).
+    const on = await walk({ ledgeClimb: true }, [ledge], 270);
     expect(on.player.position[0]).toBeGreaterThan(2.3);
     expect(on.player.position[1]).toBeGreaterThan(1 + STAND_Y - 0.02);
     expect(on.player.position[1]).toBeLessThan(1 + STAND_Y + 0.03);
