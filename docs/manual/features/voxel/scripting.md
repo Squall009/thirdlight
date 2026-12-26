@@ -207,6 +207,9 @@ if (r !== null && r.kind === 'room') {
 
 ## Paths: `findPath`, `reach`
 
+(Over the voxels alone. Round props and houses made of models, and for walkers
+of any width: [`ctx.nav`](../navigation.md).)
+
 `findPath(from, to, options?)` asks for a way a walker can go between two
 points; `reach(from, maxDistance, options?)` for every place it can stand
 within a walking distance. Each returns an id at once and is answered at a
@@ -272,7 +275,7 @@ for (const a of ctx.voxels.paths) if (a.path === state.asked) {
 ## Surfaces: `surfaceAt`
 
 `surfaceAt(x, y, z)` answers what the surface under a point is, from the
-voxels alone: a [`VoxelSurface`](../../reference/script-types-voxel-portal-info.md#script-type-voxel-surface),
+voxels alone: a [`VoxelSurface`](../../reference/script-types-voxel-region-info.md#script-type-voxel-surface),
 or `null` where there is no surface there or the world is not loaded there.
 The surface is the one the point is on, in, or up to 2 m over; water and gas
 are passed whatever their depth, so a swimmer's position reads the lake's

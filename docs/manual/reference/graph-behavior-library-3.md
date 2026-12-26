@@ -1,14 +1,21 @@
-# Graph: Shared script function (part 3, from Saves)
+# Graph: Shared script function (part 3, from Parts)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Shared script function node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
 
+<a id="graph-behavior-library--parts"></a>
+## Parts
+
+- [Wear part](graph-behavior-5.md#node-behavior--api-parts-set) (`api.parts.set`, as in `behavior`): Wear a part in a slot of an object (its model is the rig; the part's "Part for" names that model). True when accepted (`get` reads it back at once); false and a warning in the play log when refused: an unknown object, an object without a model, a slot name that is not an identifier (or past the slots an object may have), or an asset that is not a part of this rig. An empty entity means this object.
+- [Take off part](graph-behavior-5.md#node-behavior--api-parts-clear) (`api.parts.clear`, as in `behavior`): Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an object without a model or a bad slot name. An empty entity means this object.
+- [Part worn](graph-behavior-5.md#node-behavior--api-parts-get) (`api.parts.get`, as in `behavior`): The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object unknown. An empty entity means this object.
+
 <a id="graph-behavior-library--saves"></a>
 ## Saves
 
-- [Save version](graph-behavior-5.md#node-behavior--api-saves-version) (`api.saves.version`, as in `behavior`): The save document's schema version (0: the project declares no save schema).
-- [Save slot count](graph-behavior-5.md#node-behavior--api-saves-slot-count) (`api.saves.slotCount`, as in `behavior`): How many slots the game offers.
+- [Save version](graph-behavior-6.md#node-behavior--api-saves-version) (`api.saves.version`, as in `behavior`): The save document's schema version (0: the project declares no save schema).
+- [Save slot count](graph-behavior-6.md#node-behavior--api-saves-slot-count) (`api.saves.slotCount`, as in `behavior`): How many slots the game offers.
 - [Write save document](graph-behavior-6.md#node-behavior--api-saves-write) (`api.saves.write`, as in `behavior`): Replace the project's save document (any JSON value); false when it is not JSON or larger than 1 MiB.
 - [Save document](graph-behavior-6.md#node-behavior--api-saves-read) (`api.saves.read`, as in `behavior`): The project's save document (a copy; null before one is written or loaded).
 - [Save to slot](graph-behavior-6.md#node-behavior--api-saves-save) (`api.saves.save`, as in `behavior`): Save to a slot at the end of this step (the document and the engine sections of the schema); the outcome arrives in `results()`. `meta.meta`: the game's own fields for the slot card (names → texts; the record at most 4 KiB as JSON). False for a slot the game does not have or a meta that does not fit.
@@ -141,12 +148,12 @@ The Shared script function node catalogue: port types, then each category's node
 - [Resume timeline](graph-behavior-6.md#node-behavior--api-timeline-resume) (`api.timeline.resume`, as in `behavior`): Resume a paused timeline.
 - [Stop timeline](graph-behavior-6.md#node-behavior--api-timeline-stop) (`api.timeline.stop`, as in `behavior`): Stop a timeline where it is (no end states: the sounds and effects it started stop, the cameras go back).
 - [Skip timeline](graph-behavior-6.md#node-behavior--api-timeline-skip) (`api.timeline.skip`, as in `behavior`): Skip to the end: every track's end state at once (cameras, transforms, music, activation; remaining signals fire unless a key says drop).
-- [Seek timeline](graph-behavior-6.md#node-behavior--api-timeline-seek) (`api.timeline.seek`, as in `behavior`): Jump to a time (seconds): the moves, fades and cameras there; keys in between do not fire.
-- [Timeline state](graph-behavior-6.md#node-behavior--api-timeline-state) (`api.timeline.state`, as in `behavior`): A play's state: playing, paused, waiting (for input or a dialogue), ended (recently), or null.
-- [Timeline time](graph-behavior-6.md#node-behavior--api-timeline-time) (`api.timeline.time`, as in `behavior`): A play's time in seconds (counted in fixed steps).
-- [Timeline playing](graph-behavior-6.md#node-behavior--api-timeline-is-playing) (`api.timeline.isPlaying`, as in `behavior`): Whether any play of this timeline is running.
-- [Timeline ended](graph-behavior-6.md#node-behavior--api-timeline-ended) (`api.timeline.ended`, as in `behavior`): True in the step after a play ended (finished, skipped or stopped).
-- [Timeline marker](graph-behavior-6.md#node-behavior--api-timeline-marker) (`api.timeline.marker`, as in `behavior`): True in the step after a marker with this name was reached (of the play `handle`, or of any play when 0).
+- [Seek timeline](graph-behavior-7.md#node-behavior--api-timeline-seek) (`api.timeline.seek`, as in `behavior`): Jump to a time (seconds): the moves, fades and cameras there; keys in between do not fire.
+- [Timeline state](graph-behavior-7.md#node-behavior--api-timeline-state) (`api.timeline.state`, as in `behavior`): A play's state: playing, paused, waiting (for input or a dialogue), ended (recently), or null.
+- [Timeline time](graph-behavior-7.md#node-behavior--api-timeline-time) (`api.timeline.time`, as in `behavior`): A play's time in seconds (counted in fixed steps).
+- [Timeline playing](graph-behavior-7.md#node-behavior--api-timeline-is-playing) (`api.timeline.isPlaying`, as in `behavior`): Whether any play of this timeline is running.
+- [Timeline ended](graph-behavior-7.md#node-behavior--api-timeline-ended) (`api.timeline.ended`, as in `behavior`): True in the step after a play ended (finished, skipped or stopped).
+- [Timeline marker](graph-behavior-7.md#node-behavior--api-timeline-marker) (`api.timeline.marker`, as in `behavior`): True in the step after a marker with this name was reached (of the play `handle`, or of any play when 0).
 
 <a id="graph-behavior-library--environment"></a>
 ## Environment

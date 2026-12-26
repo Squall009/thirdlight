@@ -28,6 +28,7 @@ import { phaseScopedState } from './guard';
 import { ImpactSounds } from './impact-sounds';
 import type { KeptObjects } from './kept';
 import { LooseBodySystem } from './loose-bodies';
+import { NavSystem } from './nav-system';
 import { PhysicsQueries } from './physics-queries';
 import { PlaneLocks } from './plane-locks';
 import { PhysicsPortFailure, PlayerControllers } from './player-controllers';
@@ -86,6 +87,8 @@ export class RuntimeCharacters {
   readonly director: CharacterDirector;
   /** `ctx.physics` (and the engine modules' queries) with the step's query budget. */
   readonly queries: PhysicsQueries;
+  /** `ctx.nav`: the floors of what is solid in the physics world, and the ways over them. */
+  readonly nav: NavSystem;
   /** The plane locks scripts set and clear (applied at step boundaries). */
   readonly planes: PlaneLocks;
   /** `ctx.lifecycle`: respawn, the spawn point and the restart. */
@@ -234,6 +237,7 @@ export class RuntimeCharacters {
       stepIndex: () => sim.stepIndex,
       warn: (m) => faults.log('thirdlight.runtime:physics', 'warn', m),
     });
+    this.nav = new NavSystem({ solids: () => sim.physics3d?.solids, hz: sim.hz, slopeDeg: sim.settings.max_slope_climb_deg });
     this.lifecycle = this.buildLifecycle();
   }
 
@@ -370,6 +374,7 @@ export class RuntimeCharacters {
       this.bodies.startRun();
       this.controllers.startRun();
       this.people.startRun();
+      this.nav.startRun();
     } catch (e) {
       this.faults.failStopFromError(e, this.sim.stepIndex);
     }

@@ -75,6 +75,7 @@ use and why.
   - [Game modes](guides/game-modes.md)
   - [Switching to a plane and back (a side-view stretch in a 3D level)](guides/switching-to-a-plane.md)
   - [Saves](guides/saves.md)
+  - [Characters that find their way: `ctx.nav`](features/navigation.md)
   - [Climbing and parkour: ledges, walls, obstacles](features/climbing.md)
   - [A level to climb](guides/climbing.md)
   - [A street full of people: who is bumped into and how they show it](guides/street.md)
@@ -98,7 +99,7 @@ use and why.
 
 [Features](features/index.md) holds the full description of each feature
 area, one page per area: everything a feature does, its settings and its
-edge cases. New: [Climbing and parkour](features/climbing.md), [Online games](features/online.md), [Voxel worlds](features/voxel/index.md), [Occlusion culling](features/occlusion.md). Growing now: [Sprites](features/sprites.md), [Decals](features/decals.md) and
+edge cases. New: [Characters that find their way](features/navigation.md), [Climbing and parkour](features/climbing.md), [Online games](features/online.md), [Voxel worlds](features/voxel/index.md), [Occlusion culling](features/occlusion.md). Growing now: [Sprites](features/sprites.md), [Decals](features/decals.md) and
 [Vertex paint](features/vertex-paint.md) (painted in the Scene view or over
 MCP and drawn; the phase's acceptance follows).
 

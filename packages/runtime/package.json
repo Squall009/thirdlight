@@ -8,6 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@thirdlight/nav": "0.1.0",
     "@thirdlight/project-model": "0.1.0",
     "@thirdlight/shared": "0.1.0",
     "@thirdlight/voxel": "0.1.0"
