@@ -148,7 +148,7 @@ describe('what a view reads of the key light\'s map', () => {
   });
 
   it('is told how far aside of its place anything looks its shadow up', () => {
-    // One list for the process: an earlier test file may have left something on it.
+    // The files run before in this worker may have left sprites that do: these look farther.
     const before = lookupAsideM();
     const [near, far] = [{ shadowLookupM: before + 0.5 }, { shadowLookupM: before + 4 }];
     const ends = [near, far].map(looksUpAside);

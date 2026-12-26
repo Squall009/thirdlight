@@ -562,20 +562,30 @@ With `--check` they are compared with the level stored for each quality
 
 A level holds the counts of several runs side by side, for what a frame gets of
 the ground depends on how fast the machine makes it. A count is dearer when it
-is over the most of them by more than 15 %, or by more than twice what they are
-apart. One as far below is told and fails nothing.
+is over the most of them by more than 15 % or twice what they are apart,
+whichever is more, and a little on top for the counts that are next to nothing:
+64 workgroups, 16 KB, 1,024 pixels, one of anything else. One as far below is
+told and fails nothing. A run with a dearer count is played once more, and only
+what is dearer in both plays is a fault: now and then a machine makes a frame
+dear that the game does not.
 
 Drawn in software a frame takes a third of a second, and a page that late does
 at once what it would have spread over frames. So the page has a clock of its
 own there on which a frame comes every thirtieth of a second and drawing takes
-no time (`tools/perf/steady-clock.ts`).
+no time (`tools/perf/steady-clock.ts`). After a walk ground still comes in for
+about a thousand frames, most of it never seen (rock, air, the heights of
+ground far off), and the sun's shadows are worked out again for it: the frames
+that count as standing begin when nothing comes any more. Both plays draw
+nothing while they wait for that (`tools/perf/undrawn.ts`), which takes a tenth
+of the time.
 
 - GitHub counts every night after a change, beside the long play; a red night
   opens an issue for that quality level.
 - Where a frame is meant to cost more than it did (a new effect that is on by
   default), store the level anew with the change that raises it. Start the
   night's workflow by hand on the branch with *levels*: it counts six times at
-  each quality level. Give the reports it leaves (`frame-work-<time>.json`) to
+  each quality level, or at the one chosen, an hour at the longest. Give the
+  reports it leaves (`frame-work-<time>.json`) to
   `frame-work --store A,B,…`: the level is compared with runs of those
   machines, so it is of them too.
 - A saving's level is stored again the same way, or a later rise hides under it.

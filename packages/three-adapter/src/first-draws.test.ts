@@ -1,82 +1,23 @@
 /**
  * What a live frame draws for the first time waits for its program: left out, what it stands for drawn instead, and
- * no program built in the frame; then for its textures, a few sent a frame. three's own renderer, node builder,
- * textures and `renderObject`, with only the GPU device absent.
+ * no program built in the frame; then for its textures, a few sent a frame.
  */
 import { frameArbiter } from '@thirdlight/shared';
 import * as THREE from 'three';
-import { WebGPURenderer } from 'three/webgpu';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { awaitedWarmDraw } from './decal-programs';
-import { attachFirstDraws, drawnAnew, drawnBefore, FIRST_DRAW_WAIT_MS, FirstDraws, registerFirstDraws, STAND_INS_KEY } from './first-draws';
+import { firstDrawStage } from './first-draw-fixture';
+import { attachFirstDraws, drawnAnew, drawnBefore, FIRST_DRAW_WAIT_MS, FirstDraws, mayBeLeftOut, STAND_INS_KEY } from './first-draws';
 import { localLightVariant } from './local-lights';
-import { texturesOf } from './material-textures';
-import { collectingDraws, drawWithAsyncPipelines } from './node-builds';
 import { textureByteSize } from './resource-bytes';
 
-interface Inner {
-  _objects: { get(...a: unknown[]): object };
-  _nodes: { getForRender(ro: object): object; nodeBuilderCache: Map<unknown, unknown> };
-  _renderContexts: { get(t: null): object };
-  _currentRenderContext: object | null;
-  _handleObjectFunction: (...a: never[]) => void;
-  _textures: { updateTexture(t: THREE.Texture): void };
-  lighting: { getNode(s: THREE.Scene): object };
-  renderObject(...a: unknown[]): void;
-}
-
-async function stage() {
-  (globalThis as { ImageBitmap?: unknown }).ImageBitmap ??= class {};
-  const canvas = { width: 1, height: 1, style: {}, getContext: () => null, addEventListener() {}, removeEventListener() {} };
-  const r = new WebGPURenderer({ canvas: canvas as unknown as HTMLCanvasElement });
-  Object.assign(r.backend, { init: async () => undefined, renderer: r, hasFeature: () => false, hasCompatibility: () => true, device: { limits: { maxUniformBufferBindingSize: 65536 } } });
-  await r.init();
-  registerFirstDraws(r as never);
-  const inner = r as unknown as Inner;
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera();
-  const lights = inner.lighting.getNode(scene);
-  inner._currentRenderContext = Object.assign(inner._renderContexts.get(null), { width: 1, height: 1, camera });
-  let drawn: THREE.Object3D[] = [];
-  let builds = 0;
-  /** The textures sent, each as often as it was. */
-  const sent: THREE.Texture[] = [];
-  Object.assign(r.backend, { createTexture: () => undefined, createDefaultTexture: () => undefined, updateTexture: (t: THREE.Texture) => void sent.push(t) });
-  inner._handleObjectFunction = ((object: THREE.Object3D, material: THREE.Material, s: THREE.Scene, c: THREE.Camera, l: object, _g: unknown, clip: unknown, pass: unknown) => {
-    const before = inner._nodes.nodeBuilderCache.size;
-    inner._nodes.getForRender(inner._objects.get(object, material, s, c, l, inner._currentRenderContext, clip, pass));
-    builds += inner._nodes.nodeBuilderCache.size - before;
-    // The draw's own bindings send what is not there.
-    for (const t of texturesOf(material)) inner._textures.updateTexture(t);
-    drawn.push(object);
-  }) as never;
-  /** What a frame that draws `m` drew, and the programs it built. */
-  const draw = (m: THREE.Mesh, live = true): { drawn: THREE.Object3D[]; builds: number } => drawAs(m, m.material as THREE.Material, live);
-  const drawAs = (m: THREE.Mesh, material: THREE.Material, live: boolean): { drawn: THREE.Object3D[]; builds: number } => {
-    drawn = [];
-    builds = 0;
-    const pass = (): void => inner.renderObject(m, scene, camera, m.geometry, material, null, lights);
-    if (live) drawWithAsyncPipelines(r, scene, camera, [], pass);
-    else pass();
-    return { drawn, builds };
-  };
-  const mesh = (material: THREE.Material = new THREE.MeshBasicMaterial()): THREE.Mesh => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material);
-    scene.add(m);
-    return m;
-  };
-  /** What a precompile that finds `m` wearing `material` takes, and the programs it builds. */
-  const precompile = (m: THREE.Mesh, material = m.material as THREE.Material): { drawn: THREE.Object3D[]; builds: number } => collectingDraws(r, () => drawAs(m, material, false));
-  return { scene, draw, drawAs, precompile, mesh, sent };
-}
-
 describe('what a live frame draws for the first time', () => {
-  let s: Awaited<ReturnType<typeof stage>>;
+  let s: Awaited<ReturnType<typeof firstDrawStage>>;
   let asked: { object: THREE.Object3D; done: (tried: boolean) => void }[];
   let now: number;
   beforeEach(async () => {
-    s = await stage();
+    s = await firstDrawStage();
     asked = [];
     now = 1000;
     attachFirstDraws(s.scene, new FirstDraws((object, done) => void asked.push({ object, done }), () => now));
@@ -230,6 +171,61 @@ describe('what a live frame draws for the first time', () => {
     expect(built.reduce((a, b) => a + b, 0)).toBe(all.length);
   });
 
+  describe('with a program that is there and a pipeline the device still makes', () => {
+    /** A material another draw brought the program of, before the device turned slow. */
+    const known = (material: THREE.Material): THREE.Material => {
+      s.draw(s.mesh(material), false);
+      return material;
+    };
+
+    it('keeps the look it had until the new one can be drawn, however long that takes', () => {
+      const m = s.mesh();
+      const had = m.material as THREE.Material;
+      s.draw(m, false);
+      s.draw(m);
+      const next = known(new THREE.MeshNormalMaterial());
+      const device = s.slowDevice();
+      m.material = next;
+      for (let i = 0; i < 3; i += 1) {
+        expect([s.draw(m), s.worn()]).toEqual([{ drawn: [m], builds: 0 }, [had]]);
+        now += FIRST_DRAW_WAIT_MS;
+      }
+      device.makes();
+      expect([s.draw(m), s.worn()]).toEqual([{ drawn: [m], builds: 0 }, [next]]);
+      expect(asked).toEqual([]);
+    });
+
+    it('was not drawn where it had none: what it stands for is, in its place', () => {
+      const member = s.mesh();
+      s.draw(member, false);
+      s.draw(member);
+      const batch = s.mesh(known(new THREE.MeshLambertMaterial()));
+      batch.userData[STAND_INS_KEY] = () => [member];
+      const device = s.slowDevice();
+      const told = (): boolean[] => [drawnBefore(s.scene, batch), mayBeLeftOut(s.scene, batch)];
+      for (let i = 0; i < 3; i += 1) {
+        expect(s.draw(batch)).toEqual({ drawn: [member], builds: 0 });
+        expect(told()).toEqual([false, true]);
+      }
+      device.makes();
+      expect(s.draw(batch)).toEqual({ drawn: [batch], builds: 0 });
+      expect(told()).toEqual([true, false]);
+    });
+
+    it('is told a group at a time where the object has several materials', () => {
+      const [a, b] = [known(new THREE.MeshLambertMaterial()), known(new THREE.MeshPhongMaterial())];
+      const m = s.mesh();
+      m.material = [a, b];
+      expect(s.drawAs(m, a, true).drawn).toEqual([m]);
+      const device = s.slowDevice();
+      expect(s.drawAs(m, b, true).drawn).toEqual([]);
+      expect(drawnBefore(s.scene, m)).toBe(true);
+      expect(s.drawAs(m, a, true).drawn).toEqual([m]);
+      device.makes();
+      expect(s.drawAs(m, b, true).drawn).toEqual([m]);
+    });
+  });
+
   it('is drawn anyway once the wait is over, and in any picture that is not a live frame', () => {
     const m = s.mesh();
     expect(s.draw(m).drawn).toEqual([]);
@@ -298,19 +294,41 @@ describe('what a live frame draws for the first time', () => {
       expect(s.draw(batch)).toEqual({ drawn: [], builds: 0 });
     });
 
+    it('keeps the one it had while the device still makes the other\'s pipeline, standing in for another draw too', () => {
+      const [m, twin] = [s.mesh(lit()), s.mesh()];
+      const own = m.material as THREE.Material;
+      const other = localLightVariant(own, 'none');
+      twin.material = own;
+      s.drawAs(twin, other, false);
+      shown(m);
+      const batch = s.mesh(new THREE.MeshPhongMaterial());
+      batch.userData[STAND_INS_KEY] = () => [m];
+      const device = s.slowDevice();
+      for (let i = 0; i < 3; i += 1) {
+        expect([s.drawAs(m, other, true), s.worn()]).toEqual([{ drawn: [m], builds: 0 }, [own]]);
+        m.material = other;
+        expect([s.draw(batch).drawn, s.worn()]).toEqual([[m], [own]]);
+        m.material = own;
+      }
+      expect([...new Set(heard)]).toEqual([other]);
+      device.makes();
+      expect([s.drawAs(m, other, true).drawn, s.worn()]).toEqual([[m], [other]]);
+    });
+
     it('is told apart from what no frame drew yet', () => {
       const m = s.mesh(lit());
-      expect(drawnBefore(s.scene, m)).toBe(false);
+      const told = (scene = s.scene): boolean[] => [drawnBefore(scene, m), mayBeLeftOut(scene, m)];
+      expect(told()).toEqual([false, true]);
       s.draw(m);
       s.draw(m, false);
-      expect(drawnBefore(s.scene, m)).toBe(false);
+      expect(told()).toEqual([false, true]);
       asked[0]!.done(true);
       s.draw(m);
-      expect(drawnBefore(s.scene, m)).toBe(true);
+      expect(told()).toEqual([true, false]);
       drawnAnew(m);
-      expect(drawnBefore(s.scene, m)).toBe(false);
+      expect(told()).toEqual([false, true]);
       // Where nothing waits for its program, nothing is left out either.
-      expect(drawnBefore(new THREE.Scene(), m)).toBe(true);
+      expect(told(new THREE.Scene())).toEqual([true, false]);
     });
   });
 });
@@ -318,10 +336,10 @@ describe('what a live frame draws for the first time', () => {
 describe('the textures of what a live frame draws for the first time', () => {
   const FRAME_MS = 1000 / 60;
   const MIB = 1024 * 1024;
-  let s: Awaited<ReturnType<typeof stage>>;
+  let s: Awaited<ReturnType<typeof firstDrawStage>>;
   let at: number;
   beforeEach(async () => {
-    s = await stage();
+    s = await firstDrawStage();
     at = 1000;
     attachFirstDraws(s.scene, new FirstDraws(() => undefined));
     vi.stubGlobal('document', { timeline: { get currentTime() { return at; } } });

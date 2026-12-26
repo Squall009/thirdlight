@@ -71,6 +71,7 @@ import type { MapPlantTile, MapStructure } from './world-map-markers';
 import { WaterLeakMarkers, type WaterLeakMark } from './water-leaks';
 import { ScenePlants, type PickedPlant } from './scene-plants';
 import { SceneVoxelViews } from './scene-voxel-views';
+import { workerStartedAgain, type WorkerStartedAgain } from './worker-started-again';
 
 /** Where the editor reads a project's voxel worlds: the backend's route of a world and the headers it needs. */
 export interface SceneVoxelsSource {
@@ -173,7 +174,7 @@ export function structureOnRay(voxels: Pick<SceneVoxels, 'mapInput' | 'pickHit'>
 }
 
 export class SceneVoxels {
-  private worker: Worker | null = null;
+  private worker: WorkerStartedAgain | null = null;
   private draws: VoxelWorldDraws;
   /** The worlds opened, by name: the settings they were opened with. */
   private readonly open = new Map<string, string>();
@@ -476,11 +477,10 @@ export class SceneVoxels {
     this.worker?.postMessage(m);
   }
 
-  private start(): Worker {
-    if (this.worker !== null) return this.worker;
-    const w = new Worker(new URL(WORKER_SCRIPT, document.baseURI).href, { type: 'module', name: 'thirdlight-voxel-view' });
-    w.onmessage = (e: MessageEvent<SceneVoxelsOut>) => {
-      const m = e.data;
+  private start(): void {
+    if (this.worker !== null) return;
+    const create = (): Worker => new Worker(new URL(WORKER_SCRIPT, document.baseURI).href, { type: 'module', name: 'thirdlight-voxel-view' });
+    const w = workerStartedAgain<SceneVoxelsOut>(create, (m) => {
       if (m.t === 'batch') {
         // The swap of what new kits change: those chunks come derived with the new table, drawn with the new kits.
         const g = this.pending?.groups.get(m.batch.world);
@@ -510,13 +510,12 @@ export class SceneVoxels {
         this.problems.set(m.world, m.message);
         this.host.requestRender();
       }
-    };
+    });
     this.worker = w;
     this.views.started((m) => w.postMessage(m));
     // A worker started later (the first world opened after the kits were read) is told what grows and what to keep clear of.
     if (this.coverKey !== null) w.postMessage({ t: 'cover', table: this.coverTable, clear: this.clearList } satisfies SceneVoxelsIn);
     else if (this.clearList !== null) w.postMessage({ t: 'cover', clear: this.clearList } satisfies SceneVoxelsIn);
-    return w;
   }
 
   /** The open scenes' objects: the worlds they name are opened, those no object names any more closed; their structures' grids drawn where they stand. */

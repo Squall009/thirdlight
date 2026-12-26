@@ -109,7 +109,7 @@ describe('emissive voxel materials: the cells beside them', () => {
     let dark = 0;
     const words = new Uint32Array(64);
     for (let bx = 0; bx < 8; bx++) for (let by = 0; by < 4; by++) for (let bz = 0; bz < 8; bz++) {
-      const any = volumeBrickGlows(bx, by, bz, new Map([['0,0,0', grid]]), colours, words);
+      const any = volumeBrickGlows(bx, by, bz, grid, colours, words);
       let some = false;
       for (let lz = 0; lz < 4; lz++) for (let ly = 0; ly < 4; ly++) for (let lx = 0; lx < 4; lx++) {
         const [x, y, z] = [bx * 4 + lx, by * 4 + ly, bz * 4 + lz];

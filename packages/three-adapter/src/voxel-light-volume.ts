@@ -96,7 +96,7 @@ import { GPU_BUFFER_USAGE, GPU_MAP_READ, grownGpuBuffer, type GpuBuffer, type Gp
 import type { ClusterLights } from './cluster-build';
 import { VOLUME_SUN_RECORD_WORDS, VOLUME_SUN_RECORDS } from './voxel-light-volume-sun';
 import { NO_VOLUME_LAMPS, VolumeLampLists, volumeLampSet, volumeLampSetWithGlow, type VolumeLampListCounts, type VolumeLampListJob, type VolumeLampSet } from './voxel-light-volume-lamps';
-import { VOLUME_ALBEDO_WIDTH, VOLUME_BLOCK_BRICKS, VOLUME_BLOCK_BRICKS_SHIFT, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_GLOW_EMITTER, volumeBlendWeight, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, volumeBlockBricks, volumeBrickKey, volumeBrickLamps, volumeCellM, volumeDecode, volumeLevelBrickKept, volumeLevelCellHolds, volumeLevelIndexTexel, volumePoolTexel, volumeMarkBoxes, type VolumeBlockBricks, type VolumeReadFlag } from './voxel-light-volume-layout';
+import { VOLUME_ALBEDO_WIDTH, VOLUME_BLOCK_BRICKS, VOLUME_BLOCK_BRICKS_SHIFT, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_GLOW_EMITTER, volumeBlendWeight, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, volumeBlockBricks, volumeBrickKey, volumeBrickLamps, volumeCellM, volumeDecode, volumeLevelBrickKept, volumeLevelCellHolds, volumeLevelIndexTexel, volumePoolTexel, volumeMarkBoxes, volumeStripBoxes, type VolumeBlockBricks, type VolumeReadFlag } from './voxel-light-volume-layout';
 import { VolumePacing, VolumeTurns } from './voxel-light-volume-pacing';
 import { VolumeIndexRows, VolumeRefiner } from './voxel-light-volume-refine';
 import { volumeEyeRound, volumeNearSettled } from './voxel-light-volume-eye-round';
@@ -1470,11 +1470,18 @@ class VolumeGpu {
   }
 
   writeAlbedo(slot: number, words: Uint32Array): void {
-    uploadTextureRegion(this.renderer, this.albedo, words, { x: (slot % VOLUME_BRICKS_PER_ROW) * VOLUME_BRICK_VOLUME, y: Math.floor(slot / VOLUME_BRICKS_PER_ROW), z: 0, width: VOLUME_BRICK_VOLUME, height: 1, depth: 1 }, 4);
+    this.writeSlots(this.albedo, slot, words);
   }
 
   writeGlow(slot: number, words: Uint32Array): void {
-    uploadTextureRegion(this.renderer, this.glow, words, { x: (slot % VOLUME_BRICKS_PER_ROW) * VOLUME_BRICK_VOLUME, y: Math.floor(slot / VOLUME_BRICKS_PER_ROW), z: 0, width: VOLUME_BRICK_VOLUME, height: 1, depth: 1 }, 4);
+    this.writeSlots(this.glow, slot, words);
+  }
+
+  /** The words of the slots from `slot` on, as many as `words` holds. */
+  private writeSlots(texture: THREE.Texture, slot: number, words: Uint32Array): void {
+    for (const { from, slots, ...box } of volumeStripBoxes(slot, words.length / VOLUME_BRICK_VOLUME)) {
+      uploadTextureRegion(this.renderer, texture, words.subarray(from * VOLUME_BRICK_VOLUME, (from + slots) * VOLUME_BRICK_VOLUME), { ...box, z: 0, depth: 1 }, 4);
+    }
   }
 
   writeIndex(index: Uint32Array, rows: Iterable<number>): void {

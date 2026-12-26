@@ -1,7 +1,7 @@
 /** The counts of a frame's work at the graphics API, over a stand-in for the browser's WebGPU classes and its frames. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { compareWork, installFrameWork, levelOf, recordWork, takeFrameWork, WORK, type Work, type WorkRow } from './frame-work';
+import { compareWork, installFrameWork, leastWork, levelOf, recordWork, takeFrameWork, WORK, type Work, type WorkRow } from './frame-work';
 
 class GPUTexture {
   constructor(readonly width: number, readonly height: number) {}
@@ -173,18 +173,18 @@ describe("a frame's work", () => {
 describe('the level of a play', () => {
   const row = (n: Partial<Record<Work, number>>): WorkRow => WORK.map((w) => n[w] ?? 0);
   const rows = (n: number, of: (i: number) => Partial<Record<Work, number>>): WorkRow[] => Array.from({ length: n }, (_, i) => row(of(i)));
-  /** A lap whose every frame has two passes, with `dear` frames of 5,000 workgroups among 200 of 100. */
+  /** A lap whose every frame has two passes, with `dear` frames of 2,000 workgroups among 200 of 100. */
   const played = (o: { passes?: number; dear?: number; waited?: number } = {}): ReturnType<typeof levelOf> =>
     levelOf({
       start: rows(10, () => ({ 'programs built': 12, 'programs waited for': 3 })),
       firstLap: rows(200, (i) => ({ 'programs built': i < 5 ? 1 : 0 })),
-      lap: rows(200, (i) => ({ passes: o.passes ?? 2, workgroups: i < (o.dear ?? 0) ? 5000 : 100, 'programs waited for': i < (o.waited ?? 0) ? 1 : 0 })),
+      lap: rows(200, (i) => ({ passes: o.passes ?? 2, workgroups: i < (o.dear ?? 0) ? 2000 : 100, 'programs waited for': i < (o.waited ?? 0) ? 1 : 0 })),
       standing: rows(9, (i) => ({ passes: i === 0 ? 40 : 1 })),
     });
 
   it("is a standing frame's usual work, a lap's mean and its dear frames, the programs built, and those a lap waited for", () => {
     const level = played({ dear: 4, waited: 1 });
-    expect(level).toMatchObject({ 'standing: passes': 1, 'a lap: passes': 2, 'a dear frame: passes': 2, 'a lap: workgroups': 198, 'a dear frame: workgroups': 5000 });
+    expect(level).toMatchObject({ 'standing: passes': 1, 'a lap: passes': 2, 'a dear frame: passes': 2, 'a lap: workgroups': 138, 'a dear frame: workgroups': 2000 });
     expect(level).toMatchObject({ 'the start and a lap: programs built': 125, 'two laps: programs waited for': 1 });
     expect(played({ dear: 1 })['a dear frame: workgroups']).toBe(100);
   });
@@ -195,11 +195,18 @@ describe('the level of a play', () => {
     // A pass more in each frame is within the little that counts for nothing; three more are not.
     expect(compareWork(recorded, played({ passes: 3 })).dearer).toEqual([]);
     expect(compareWork(recorded, played({ passes: 5 })).dearer).toEqual([expect.stringContaining('a lap: passes: 5, recorded at most 2'), expect.stringContaining('a dear frame: passes: 5')]);
-    expect(compareWork(recorded, played({ dear: 4 })).dearer).toEqual([expect.stringContaining('a dear frame: workgroups: 5,000')]);
+    expect(compareWork(recorded, played({ dear: 4 })).dearer).toEqual([expect.stringContaining('a dear frame: workgroups: 2,000')]);
     expect(compareWork(recordWork([played({ passes: 8 })]), played()).cheaper).toHaveLength(2);
     // Runs that were themselves apart let the next one be as far from them.
     expect(compareWork(recordWork([played({ passes: 8 }), played({ passes: 10 })]), played({ passes: 14 })).dearer).toEqual([]);
     expect(compareWork(recordWork([played({ passes: 10 }), played({ passes: 10 })]), played({ passes: 14 })).dearer).toHaveLength(2);
+  });
+
+  it('is dearer only by what both of two plays of one build ask for', () => {
+    const recorded = recordWork([played()]);
+    const dearer = (...plays: ReturnType<typeof played>[]): readonly string[] => compareWork(recorded, leastWork(plays)).dearer;
+    expect(dearer(played({ passes: 5, dear: 4 }), played({ dear: 4 }))).toEqual([expect.stringContaining('a dear frame: workgroups: 2,000')]);
+    expect(dearer(played({ passes: 5 }), played({ dear: 4 }))).toEqual([]);
   });
 
   it('lets no frame wait for a program, and compares with nothing it was not recorded for', () => {

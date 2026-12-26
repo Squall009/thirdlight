@@ -34,7 +34,10 @@ had just joined vanished for a frame (D1926), or for some where two waited for o
 zone's props lost their baked light when another zone came or went (D1933); frames refused where the live light's
 textures are made anew (D1935). One that came with the fix of cause 2 and is gone: a look with other picture effects
 coming in up to half a minute late where the driver needs over three seconds for a program (D1938); one with the fix
-of cause 7: changes of the world piling up on pages far below 12 frames a second, as in software graphics (D1937).
+of cause 6: every lit program built twice as a game started, its first pictures black but for a few draws (D2184); one
+with the fix of cause 7: changes of the world piling up on pages far below 12 frames a second, as in software graphics
+(D1937). And a block world's ground, gone for a second when its pieces were first drawn together (D2185), and whatever got
+another look, gone while the driver still made that (D2186).
 Left open: a sky picture's colours step at both ends of a fade in a look without effects
 (D1917); three smaller single steps (D1930).
 
