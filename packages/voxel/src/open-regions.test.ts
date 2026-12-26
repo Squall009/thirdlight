@@ -414,6 +414,26 @@ describe('open regions stitched across chunks', () => {
     expect(s.regionAt(25, 6, 25)!.cells).toBe(before.cells);
   });
 
+  it('counts the same bytes once chunks that left are back, however often they go', () => {
+    const w = new TestWorld();
+    ground(w);
+    w.room([20, 4, 20, 40, 12, 34]);
+    w.fill([20, 5, 26, 20, 8, 27], OPENING);
+    const s = loadBox(w, [0, 0, 0], [2, 1, 2]);
+    const whole = s.bytes;
+    for (let k = 0; k < 4; k++) {
+      for (const on of [false, true]) {
+        for (const cx of [0, 1]) {
+          if (on) w.loaded.add(`${cx},0,0`);
+          else w.loaded.delete(`${cx},0,0`);
+          s.touch(cx, 0, 0);
+        }
+        s.update();
+      }
+      expect(s.bytes).toBe(whole);
+    }
+  });
+
   it('an edit rebuilds the edited chunk alone: a hole merges the room with the street, filling the door splits them', () => {
     const w = new TestWorld();
     ground(w);

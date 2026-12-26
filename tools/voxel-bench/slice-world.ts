@@ -33,7 +33,8 @@ export interface SliceWorld {
 
 const grid = chunkGrid(32);
 
-function surfaceAt(store: PaletteStore, x: number, z: number): number {
+/** The first free cell over the ground's top at a column (cells). */
+export function surfaceAt(store: PaletteStore, x: number, z: number): number {
   const v = voxel();
   for (let y = 300; y > -128; y--) {
     store.voxelAt(x, y, z, v);

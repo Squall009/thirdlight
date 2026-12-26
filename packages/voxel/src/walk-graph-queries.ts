@@ -363,7 +363,7 @@ export class WalkQueries {
 
   /** A path from one world cell to another, answered by `done` once served. */
   path(from: readonly [number, number, number], to: readonly [number, number, number], options: WalkQueryOptions, done: (a: WalkPathAnswer) => void): void {
-    this.queue.push(new PathJob(this, from, to, options, done));
+    this.enqueue(new PathJob(this, from, to, options, done));
   }
 
   /**
@@ -371,7 +371,19 @@ export class WalkQueries {
    * (`WalkReachSeed`s), answered by `done` once served (`cells`: list them with their costs).
    */
   reach(from: readonly [number, number, number] | readonly WalkReachSeed[], maxCost: number, options: WalkQueryOptions & { readonly cells?: boolean }, done: (a: WalkReachAnswer) => void): void {
-    this.queue.push(new ReachJob(this, from, maxCost, options, done));
+    this.enqueue(new ReachJob(this, from, maxCost, options, done));
+  }
+
+  /** A query joins the queue: while any is there, the graph gives a gone exit's id to no other exit (a search may hold it). */
+  private enqueue(job: Job): void {
+    if (this.queue.length === 0) this.graph.holdIds();
+    this.queue.push(job);
+  }
+
+  /** A query leaves the queue, answered or given up. */
+  private leave(at: number): void {
+    this.queue.splice(at, 1);
+    if (this.queue.length === 0) this.graph.releaseIds();
   }
 
   /** Queries waiting (the one being served included). */
@@ -445,7 +457,7 @@ export class WalkQueries {
       try {
         done = head.step(SERVE_NODES);
       } catch (e) {
-        this.queue.splice(at, 1);
+        this.leave(at);
         head.abandon();
         throw e;
       }
@@ -453,19 +465,20 @@ export class WalkQueries {
       if (u > this.longestUnit) this.longestUnit = u;
       if (done) {
         job = null;
-        this.queue.splice(at, 1);
+        this.leave(at);
         answered++;
         this.servedJobs++;
       }
     }
     if (job !== null) job.ms += performance.now() - job.sliceStart;
-    if (this.queue.length === 0) this.graph.releaseIds();
     return answered;
   }
 
   /** The world went: every query answered with what it has (unknown). */
   clear(): void {
-    for (const j of this.queue.splice(0)) j.abandon();
+    const left = this.queue.splice(0);
+    if (left.length > 0) this.graph.releaseIds();
+    for (const j of left) j.abandon();
   }
 
   /**

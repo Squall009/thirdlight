@@ -17,6 +17,9 @@ jobs:
     name: Known security problems
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,4 +27,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.24.0
-      - run: npm audit --package-lock-only --audit-level=moderate
+      - run: |
+          set -o pipefail
+          npm audit --package-lock-only --audit-level=moderate 2>&1 | tee audit.log
+      - uses: ./.github/actions/tell-owner
+        if: failure() && github.event_name == 'schedule'
+        with:
+          title: A package the project uses has a known security problem
+          log: audit.log
