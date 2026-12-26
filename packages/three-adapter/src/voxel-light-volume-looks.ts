@@ -7,7 +7,7 @@
  */
 import { MATERIAL_BITS } from '@thirdlight/voxel';
 
-import { VolumeColourCache, volumeBrickColours, volumeBrickGlows, volumeLookKey, volumeMaterialBricks, type VolumeBounceMeans, type VolumeChunkGrid, type VolumeGridSource } from './voxel-light-volume-colours';
+import { VolumeColourCache, volumeBrickChunk, volumeBrickColours, volumeBrickGlows, volumeLookKey, volumeMaterialBricks, type VolumeBounceMeans, type VolumeChunkGrid, type VolumeGridSource } from './voxel-light-volume-colours';
 import { volumeBrickEmitters } from './voxel-light-volume-emitters';
 import { VolumeLiquidGlow } from './voxel-light-volume-liquid';
 import { VOLUME_BRICK_VOLUME, volumeBrickKey } from './voxel-light-volume-layout';
@@ -21,7 +21,7 @@ export interface VolumeLookBrick {
   readonly slot: number;
 }
 
-/** Where the words go: a slot's 64 colour words and its 64 glow words. */
+/** Where the words go, 64 a slot: the colours of as many slots as `words` holds, from `slot` on; one slot's glow. */
 export interface VolumeLookWriter {
   writeAlbedo(slot: number, words: Uint32Array): void;
   writeGlow(slot: number, words: Uint32Array): void;
@@ -145,25 +145,34 @@ export class VolumeLookWatch {
    */
   write(bricks: Iterable<VolumeLookBrick>, grids: VolumeGridSource, look: (material: number) => VoxelMaterialLook, means: VolumeBounceMeans | null, gpu: VolumeLookWriter, reach: number): void {
     const colours = new VolumeColourCache(look, means);
-    const words = new Uint32Array(VOLUME_BRICK_VOLUME);
-    for (const b of bricks) {
-      if (b.slot < 0) continue;
-      volumeBrickColours(b.bx, b.by, b.bz, grids, colours, words);
-      gpu.writeAlbedo(b.slot, words);
+    const glow = new Uint32Array(VOLUME_BRICK_VOLUME);
+    // In the order of their slots: what lies side by side is written as one.
+    const list = [...bricks].filter((b) => b.slot >= 0).sort((a, b) => a.slot - b.slot);
+    const words = new Uint32Array(list.length * VOLUME_BRICK_VOLUME);
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i]!;
+      const chunk = volumeBrickChunk(b.bx, b.by, b.bz);
+      const grid = grids.get(chunk);
+      const lit = this.liquid.get(chunk);
+      const beside = volumeBrickColours(b.bx, b.by, b.bz, grid, colours, words, i * VOLUME_BRICK_VOLUME);
       const key = volumeBrickKey(b.bx, b.by, b.bz, 0);
-      if (volumeBrickGlows(b.bx, b.by, b.bz, this.liquid, colours, words)) {
-        gpu.writeGlow(b.slot, words);
+      if ((beside || lit !== grid) && volumeBrickGlows(b.bx, b.by, b.bz, lit, colours, glow)) {
+        gpu.writeGlow(b.slot, glow);
         this.glowSlots.add(b.slot);
         const e = volumeBrickEmitters(b.bx, b.by, b.bz, this.liquid, colours, reach);
         const had = this.emitters.get(key);
-        if (had === undefined || had.length !== e.length || had.some((v, i) => v !== e[i])) {
+        if (had === undefined || had.length !== e.length || had.some((v, k) => v !== e[k])) {
           this.emitters.set(key, e);
           this.emittersChanged = true;
         }
       } else {
-        if (this.glowSlots.delete(b.slot)) gpu.writeGlow(b.slot, words);
+        if (this.glowSlots.delete(b.slot)) gpu.writeGlow(b.slot, glow.fill(0));
         if (this.emitters.delete(key)) this.emittersChanged = true;
       }
+    }
+    for (let from = 0, to = 1; from < list.length; from = to++) {
+      while (to < list.length && list[to]!.slot === list[to - 1]!.slot + 1) to++;
+      gpu.writeAlbedo(list[from]!.slot, words.subarray(from * VOLUME_BRICK_VOLUME, to * VOLUME_BRICK_VOLUME));
     }
   }
 }

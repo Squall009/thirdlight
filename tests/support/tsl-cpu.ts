@@ -4,7 +4,7 @@
  * The fluid shader's waves and the ripple field's step are checked with it
  * against their CPU answers, and how a sprite stands to a light.
  */
-import { LinearFilter, RepeatWrapping } from 'three';
+import { LinearFilter, RedFormat, RepeatWrapping, RGBAFormat, RGFormat } from 'three';
 
 import type { N } from '../../packages/three-adapter/src/effects-tsl';
 
@@ -36,6 +36,16 @@ function volumeAt(t: { image: { data: ArrayLike<number>; width: number; height: 
     for (let v = 0; v < 4; v++) out[v]! += (share * data[((k * height + j) * width + i) * 4 + v]!) / 255;
   }
   return out;
+}
+
+/** A texel of a volume of bytes as the GPU's load answers it, by its whole coordinates (one past the volume is refused: devices answer it each their own way). */
+function texelAt(t: { image: { data: ArrayLike<number>; width: number; height: number; depth: number }; format: number }, at: number[]): number[] {
+  const { data, width, height, depth } = t.image;
+  const [x, y, z] = at as [number, number, number];
+  const channels = t.format === RedFormat ? 1 : t.format === RGFormat ? 2 : t.format === RGBAFormat ? 4 : 0;
+  if (channels === 0) throw new Error(`a volume of format ${t.format}`);
+  if (at.some((v, i) => !Number.isInteger(v) || v < 0 || v >= [width, height, depth][i]!)) throw new Error(`a texel at ${at.join(', ')}`);
+  return Array.from({ length: channels }, (_, c) => data[((z * height + y) * width + x) * channels + c]! / 255);
 }
 
 /** The numbers a constant or a uniform holds. */
@@ -79,7 +89,7 @@ function run(node: N, round: (v: number) => number, memo: Map<unknown, Value>): 
       break;
     }
     case 'TexelTexture3DNode':
-      out = r(volumeAt(node.value, e('uvNode') as number[]));
+      out = r((node.sampler === false ? texelAt : volumeAt)(node.value, e('uvNode') as number[]));
       break;
     case 'ConditionalNode':
       out = run(node.condNode, round, memo) ? e('ifNode') : e('elseNode');
@@ -133,6 +143,7 @@ function run(node: N, round: (v: number) => number, memo: Map<unknown, Value>): 
           const t = each(each(e('cNode'), a, (x, y) => x - y), each(b, a, (x, y) => x - y), (x, y) => Math.min(Math.max(x / y, 0), 1));
           return each(t, 0, (x) => x * x * (3 - 2 * x));
         },
+        step: () => each(a, b, (edge, x) => (x < edge ? 0 : 1)),
         dot: () => dot(...vectors()),
         length: () => Math.hypot(...(a as number[])),
         normalize: () => {

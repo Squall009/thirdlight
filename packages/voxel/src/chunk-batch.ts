@@ -154,9 +154,10 @@ export const NEAR_LEVEL_NONE = 255;
  * not drawn there), {@link NEAR_COVER_EDGE} in the ring of drawn chunks
  * just inside its edge, 0 elsewhere. In the edge ring the far field
  * overlaps the near field by one chunk and closes any gap between the two
- * levels' surfaces, but its depth goes behind all of the near field, so the
- * near field wins wherever it has geometry, even where the coarser far
- * surface lies above it.
+ * levels' surfaces, but its depth goes back to where the pixel's ray leaves
+ * the chunks drawn near, so the near field wins wherever it has geometry,
+ * even where the coarser far surface lies above it, and what stands past the
+ * near field stays behind both.
  */
 export interface NearCoverWire {
   readonly min: readonly [number, number, number];

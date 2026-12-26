@@ -136,6 +136,23 @@ export function volumePoolTexel(slot: number, cell: number, face: number): [numb
   return [i % VOLUME_POOL_WIDTH, Math.floor(i / VOLUME_POOL_WIDTH)];
 }
 
+/**
+ * The boxes of a texture of a strip a slot ({@link VOLUME_BRICK_VOLUME} texels of a row, {@link VOLUME_BRICKS_PER_ROW} a
+ * row) that hold the `count` slots from `slot` on: what is left of a first row, the whole rows as one, what a last row
+ * has. `from`: the box's first slot, counted from `slot`; `slots`: how many it holds, in the order of its rows.
+ */
+export function volumeStripBoxes(slot: number, count: number): { readonly from: number; readonly slots: number; readonly x: number; readonly y: number; readonly width: number; readonly height: number }[] {
+  const boxes = [];
+  for (let from = 0; from < count; ) {
+    const column = (slot + from) % VOLUME_BRICKS_PER_ROW;
+    const height = column === 0 ? Math.max(1, Math.floor((count - from) / VOLUME_BRICKS_PER_ROW)) : 1;
+    const across = Math.min(VOLUME_BRICKS_PER_ROW - column, count - from);
+    boxes.push({ from, slots: across * height, x: column * VOLUME_BRICK_VOLUME, y: Math.floor((slot + from) / VOLUME_BRICKS_PER_ROW), width: across * VOLUME_BRICK_VOLUME, height });
+    from += across * height;
+  }
+  return boxes;
+}
+
 /** A world brick's place in the window's index (each axis modulo the window), as the index texture's texel. */
 export function volumeIndexTexel(bx: number, by: number, bz: number, dims: readonly number[] = VOLUME_WINDOW_BRICKS): [number, number] {
   const m = (v: number, n: number): number => ((v % n) + n) % n;

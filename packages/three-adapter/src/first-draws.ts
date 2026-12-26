@@ -8,6 +8,8 @@
  * there: a few frames late, never at the cost of one.
  *
  * One whose program is there waits for its textures the same way: they are sent a few a frame (`first-textures.ts`).
+ * The device may still be making the pipeline of that program (another object's build asked for it, say), and three
+ * leaves such a draw out of the pass: nothing counts as drawn before it was, and what was there is drawn in its place.
  *
  * What stands in for others (a batch, a merged cell) names them ({@link STAND_INS_KEY}), and they are drawn in its
  * place meanwhile, those that have programs: they were on the screen a frame ago and must not blink.
@@ -22,6 +24,7 @@ import type * as THREE from 'three';
 
 import { buildPacerOf } from './build-pacer';
 import { texturesThere } from './first-textures';
+import { LeftOutDraws, notingLeftOut } from './left-out-draws';
 import type { LightingTurns } from './lighting-turns';
 import { variantSource } from './material-variant';
 import { perfMark } from './perf-marks';
@@ -86,6 +89,14 @@ interface Drawn {
   version: number;
 }
 
+/** A look a draw was given just now, another than the frame before drew it with. */
+interface NewLook {
+  /** What it had (null: no live frame drew it yet). */
+  readonly had: Readonly<Drawn> | null;
+  /** It is the look it had, under the lights as they are now: made anew, on the turn's time. */
+  readonly turned: boolean;
+}
+
 /** One scene's draws still to be drawn for the first time, or under the lights as they are now. */
 export class FirstDraws {
   /** What a live frame last drew each with: asked every draw, so nothing else is looked up for them. */
@@ -100,8 +111,10 @@ export class FirstDraws {
   private lateAt = Number.NEGATIVE_INFINITY;
   /** Drawing what a draw left out stands for. */
   private standing = false;
-  /** The draw answered last turned to the lights as they are now ({@link make}). */
-  private turning = false;
+  /** The look the draw answered last was given (null: none, it is drawn as it was). */
+  private look: NewLook | null = null;
+  /** What three leaves out of the draw being tried ({@link comes}). */
+  private readonly left = new LeftOutDraws();
   /** Draws left out so far, and programs asked for (diagnostics). */
   readonly counts = { leftOut: 0, asked: 0, late: 0, asBefore: 0 };
 
@@ -151,16 +164,29 @@ export class FirstDraws {
     }
     const at = lightsNode === draw.lightsNode ? draw : { ...draw, lightsNode };
     if (kept) return this.turned(renderer, at, material, before);
-    if (changed || !this.waitsFor(renderer, at, material)) return this.standing ? { material, lightsNode } : this.noteDrawn(object, material, lightsNode);
+    if (changed || !this.waitsFor(renderer, at, material)) return this.given(object, material, lightsNode, false);
+    return before === undefined ? null : this.asItWas(renderer, at, material, before);
+  }
+
+  /** What `draw` is drawn with while it can't be with `material` under its lights: what it had `before` (null: nothing, it is left out). */
+  private asItWas(renderer: object, draw: DrawArgs, material: THREE.Material, before: Worn): Worn | null {
     // A stand-in's own last look may be long out of date: only another variant of the material it has now will do.
-    if (before === undefined || (this.standing && ownOf(before.material) !== ownOf(material))) return null;
-    // What it had, where that still has a program: under the lights it was drawn under, else the ones there are now.
+    if (this.standing && ownOf(before.material) !== ownOf(material)) return null;
+    // Where that still has a program: under the lights it was drawn under, else the ones there are now.
+    const { lightsNode } = draw;
     const under = this.turns?.usable(before.lightsNode) === true ? before.lightsNode : lightsNode;
-    if (this.missing(renderer, under === lightsNode ? at : { ...draw, lightsNode: under }, before.material) !== undefined) return null;
+    if (this.missing(renderer, under === lightsNode ? draw : { ...draw, lightsNode: under }, before.material) !== undefined) return null;
     if (under !== lightsNode) this.turns!.stays();
     this.counts.asBefore += 1;
-    this.instead(material);
+    if (before.material !== material) this.instead(material);
     return before.lightsNode === under ? before : { material: before.material, lightsNode: under };
+  }
+
+  /** `object` is given another look: what it is drawn with from now on, if that comes ({@link comes}). */
+  private given(object: THREE.Object3D, material: THREE.Material, lightsNode: unknown, turned: boolean): Worn {
+    const had = this.recordOf(object, material);
+    this.look = { had: had === undefined ? null : { ...had }, turned };
+    return this.standing ? { material, lightsNode } : this.noteDrawn(object, material, lightsNode);
   }
 
   /** What is drawn under lights gone turns to the ones there are now, once its program is there and the frame has the time; `before` until then. */
@@ -170,27 +196,40 @@ export class FirstDraws {
       const t0 = this.now();
       const waits = this.waitsFor(renderer, draw, material);
       turns.spent(this.now() - t0);
-      if (!waits) {
-        this.turning = true;
-        return this.noteDrawn(draw.object, material, draw.lightsNode);
-      }
+      if (!waits) return this.given(draw.object, material, draw.lightsNode, true);
     }
     turns.stays();
     return before;
   }
 
-  /** Whether the draw just answered turned to the lights as they are now (once: it is made anew, on the turn's time). */
-  takeTurn(): boolean {
-    const t = this.turning;
-    this.turning = false;
-    return t;
+  /** The look the draw just answered was given (once; null: none, it is drawn as it was). */
+  takeLook(): NewLook | null {
+    const l = this.look;
+    this.look = null;
+    return l;
   }
 
-  /** `draw`, a draw that turned: its time is the turn's. */
-  makeAnew(draw: () => void): void {
+  /** Whether `look` came: `put` draws it, and three leaves it out while the device still makes its pipeline. */
+  comes(renderer: object, look: NewLook, put: () => void): boolean {
     const t0 = this.now();
-    draw();
-    this.turns!.spent(this.now() - t0, true);
+    this.left.clear();
+    notingLeftOut(renderer, this.left, put);
+    const came = !this.left.any();
+    if (look.turned) this.turns!.spent(this.now() - t0, came);
+    return came;
+  }
+
+  /** What `draw` is drawn with now that `look`, `material` under its lights, did not come (null: nothing, it is left out). The next frame tries it anew. */
+  without(renderer: object, draw: DrawArgs, material: THREE.Material, look: NewLook): Worn | null {
+    const { had } = look;
+    if (had !== null) {
+      Object.assign(this.recordOf(draw.object, material)!, had);
+      return this.asItWas(renderer, draw, material, had);
+    }
+    this.counts.leftOut += 1;
+    if (Array.isArray((draw.object as THREE.Mesh).material)) this.drawnGroups.get(draw.object)?.delete(ownOf(material));
+    else this.drawn.delete(draw.object);
+    return null;
   }
 
   private waitsFor(renderer: object, draw: DrawArgs, material: THREE.Material): boolean {
@@ -256,6 +295,12 @@ export class FirstDraws {
   /** Whether a live frame drew `object` already. */
   drewBefore(object: THREE.Object3D): boolean {
     return this.drawn.has(object) || this.drawnGroups.has(object);
+  }
+
+  /** Whether the frames draw `object` by now: a live one did, under lights something may still be drawn under. */
+  draws(object: THREE.Object3D): boolean {
+    const last = this.drawn.get(object);
+    return last === undefined ? this.drawnGroups.has(object) : this.turns === null || this.turns.usable(last.lightsNode);
   }
 
   /** What a live frame last drew `object` with (of an object with several materials: its group of `material`). */
@@ -330,6 +375,14 @@ export function drawnBefore(scene: THREE.Object3D, object: THREE.Object3D): bool
 }
 
 /**
+ * Whether a live frame of `scene` may leave `object` out: none drew it yet, or only under lights gone since. Asked in a
+ * frame after its draw, whether it was left out of that one.
+ */
+export function mayBeLeftOut(scene: THREE.Object3D, object: THREE.Object3D): boolean {
+  return byScene.get(scene)?.draws(object) === false;
+}
+
+/**
  * `object`'s own material has other nodes now and what it showed so far is not worth keeping on the screen (an effect
  * whose texture came): it waits for its program as if it were new, where a draw with a changed material builds it.
  */
@@ -355,14 +408,16 @@ export function registerFirstDraws(renderer: { renderObject: RenderObjectFn }): 
     }
     let worn: Worn | null | undefined = first.asBefore(this as object, lightsNode, object, material);
     if (worn === undefined) {
-      worn = first.drawnWith(this as object, { object, scene, camera, lightsNode, clippingContext, passId }, material);
+      const draw: DrawArgs = { object, scene, camera, lightsNode, clippingContext, passId };
+      worn = first.drawnWith(this as object, draw, material);
+      const look = first.takeLook();
+      if (worn !== null && look !== null) {
+        const { material: own, lightsNode: under } = worn;
+        if (first.comes(this as object, look, () => base.call(this, object, scene, camera, geometry, own, group, under, clippingContext, passId))) return;
+        worn = first.without(this as object, { ...draw, lightsNode: under }, own, look);
+      }
       if (worn === null) {
         first.drawStandIns(object, scene, (m, own) => (this as { renderObject: RenderObjectFn }).renderObject(m, scene, camera, m.geometry, own, null, lightsNode, clippingContext, passId));
-        return;
-      }
-      if (first.takeTurn()) {
-        const { material: own, lightsNode: under } = worn;
-        first.makeAnew(() => base.call(this, object, scene, camera, geometry, own, group, under, clippingContext, passId));
         return;
       }
     }

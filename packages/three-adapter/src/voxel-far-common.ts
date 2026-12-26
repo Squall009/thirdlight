@@ -16,7 +16,7 @@ import { freshTexture, uploadTextureRegion, type RegionUploadRenderer } from './
 import { texelTexture3D } from './texel-texture-node';
 
 const TSL: N = TSLTyped;
-const { Fn, abs, cameraFar, cameraNear, cameraPosition, cameraProjectionMatrix, clamp, float, floor, int, ivec3, length, max, min, positionView, positionWorld, select, uniform, vec2, vec3, vec4 } = TSL;
+const { Fn, abs, cameraFar, cameraNear, cameraPosition, cameraProjectionMatrix, clamp, float, floor, int, ivec3, min, positionView, positionWorld, select, step, uniform, vec2, vec3, vec4 } = TSL;
 
 /** The camera's own normalized depth (NDC z) of a distance `x` along the view axis (standard, reversed and either range alike). */
 function cameraNdc(x: N): N {
@@ -76,6 +76,44 @@ export function farFragmentDepth(viewZ: N): N {
 
 /** The name a program gives the view z {@link FarCover.behindNear} answers: a program that holds it writes a depth pushed behind the near field. */
 export const BEHIND_NEAR_NAME = 'farBehindNear';
+
+/**
+ * Chunks a view ray is followed through past a far hit in the near field's edge ring before the near cover's box ends
+ * it instead. The ring is one chunk thick, so a ray from among the drawn chunks is out of it in one or two.
+ */
+const NEAR_RUN_CHUNKS = 5;
+
+/**
+ * Where a view ray leaves the near field: the ray from `eye` through `hit`, both in chunks from the near cover's corner,
+ * followed from the chunk the hit lies in to the first one the near field does not draw or to the end of the cover's
+ * `size` chunks. `drawn`: whether the near field draws a chunk (whole numbers from the corner; it may be asked for one
+ * just past the cover, and answer either way). Answered as a multiple of the hit's distance, 1 or more: what the near
+ * field draws on this ray from the hit's chunk on is nearer than that.
+ *
+ * One expression without a loop: the tests work out these nodes as the GPU does, and each step is made only where the
+ * one before it stayed among the drawn chunks.
+ */
+export function nearRunEnd(eye: N, hit: N, size: N, drawn: (chunk: N) => N): N {
+  const along = hit.sub(eye);
+  // By axis: 1 where the ray goes up it, 0 where it goes down it.
+  const up = step(vec3(0), along);
+  const by = up.mul(2).sub(1);
+  // An axis the ray keeps still on is given a hair of its own, so its borders lie past every other's.
+  const perHit = float(1).div(along.add(by.mul(1e-6)));
+  const least = (v: N): N => min(min(v.x, v.y), v.z);
+  const boxEnd = least(up.mul(size).sub(eye).mul(perHit));
+  let chunk = floor(hit);
+  let border = chunk.add(up).sub(eye).mul(perHit);
+  const left: { readonly at: N; readonly out: N }[] = [];
+  for (let i = 0; i < NEAR_RUN_CHUNKS; i++) {
+    const at = least(border);
+    const crossed = step(border, vec3(at));
+    chunk = chunk.add(by.mul(crossed));
+    border = border.add(abs(perHit).mul(crossed));
+    left.push({ at, out: drawn(chunk).not() });
+  }
+  return min(boxEnd, left.reduceRight((end, l) => select(l.out, l.at, end), boxEnd));
+}
 
 /** Bytes of a chunk in the cover's texture: what the near field hides there, then whether it draws it at level 0. */
 const COVER_TEXEL_BYTES = 2;
@@ -195,8 +233,8 @@ export class FarCover {
 
   /**
    * The farthest the near field draws from a position in the cover's own frame (metres; its view's, which for a
-   * structure grid is the grid's, not the page's): the cover's farthest corner from it, the CPU twin of
-   * {@link behindNear}'s reach; null before a cover with chunks in it is sent.
+   * structure grid is the grid's, not the page's): the cover's farthest corner from it; null before a cover with
+   * chunks in it is sent.
    */
   reachFrom(x: number, y: number, z: number): number | null {
     if (this.state.covered === 0 && this.state.edge === 0) return null;
@@ -224,13 +262,22 @@ export class FarCover {
     return v === NEAR_LEVEL_NONE ? null : v;
   }
 
-  /** The cover's texel at a world position (metres), 0 outside it: red ½ in the edge ring and 1 where the far field is hidden, green 1 where level 0 draws. */
-  private texel(world: N): N {
-    const chunkM = float(this.grid.edge * VOXEL_SIZE_M);
-    const c = floor(world.sub(this.at).div(chunkM)).toVar();
+  /** A world position (metres) in chunks from the cover's corner. */
+  private chunks(world: N): N {
+    return world.sub(this.at).div(float(this.grid.edge * VOXEL_SIZE_M));
+  }
+
+  /** The cover's texel of a chunk (whole numbers from its corner), the nearest one's outside it: red ½ in the edge ring and 1 where the far field is hidden, green 1 where level 0 draws. */
+  private nearest(chunk: N): N {
+    const at = clamp(chunk, vec3(0), this.size.sub(1));
+    return this.node.load(ivec3(int(at.x), int(at.y), int(at.z))).rg;
+  }
+
+  /** The cover's texel at a place in chunks from its corner ({@link nearest}), 0 outside it. */
+  private texel(place: N): N {
+    const c = floor(place).toVar();
     const inside = c.x.greaterThanEqual(0).and(c.y.greaterThanEqual(0)).and(c.z.greaterThanEqual(0)).and(c.x.lessThan(this.size.x)).and(c.y.lessThan(this.size.y)).and(c.z.lessThan(this.size.z));
-    const at = clamp(c, vec3(0), this.size.sub(1));
-    return select(inside, this.node.load(ivec3(int(at.x), int(at.y), int(at.z))).rg, vec2(0));
+    return select(inside, this.nearest(c), vec2(0));
   }
 
   /**
@@ -239,7 +286,7 @@ export class FarCover {
    * which it draws at level 0 alone.
    */
   drawn(world: N): { readonly ground: N; readonly liquid: N } {
-    const texel = this.texel(world).toVar();
+    const texel = this.texel(this.chunks(world)).toVar();
     return { ground: texel.r.greaterThan(0.25), liquid: texel.g.greaterThan(0.75) };
   }
 
@@ -252,23 +299,22 @@ export class FarCover {
 
   /** Whether a world position (metres) lies where the near field hides the far field (a bool node). */
   covered(world: N): N {
-    return this.texel(world).r.greaterThan(0.75);
+    return this.texel(this.chunks(world)).r.greaterThan(0.75);
   }
 
   /**
-   * A far point's view z (negative in front) for its depth: in the near field's edge ring, at least as far as the
-   * near field's farthest corner from the camera, so every near fragment (no farther than that) is in front of
-   * it and the far field shows there only through a gap, though its coarser surface may lie above the near one.
-   * Only for a depth the near field is tested against (the frame's): it puts an edge-ring hit behind every other
-   * far hit within that reach too, so a depth that sorts far hits among themselves must not take it.
+   * A far point's view z (negative in front) for its depth: in the near field's edge ring, as far as the pixel's ray
+   * runs on among the chunks the near field draws ({@link nearRunEnd}), so every near fragment there is in front of it
+   * and the far field shows only through a gap, though its coarser surface may lie above the near one. No farther than
+   * that: what stands behind the near field (the open sea, water, a model) stays behind the far ground in the gap. Only
+   * for a depth the near field is tested against (the frame's): a depth that sorts far hits among themselves takes a
+   * hit's own, as the far ground behind the edge ring does.
    */
   behindNear(world: N, viewZ: N): N {
-    const chunkM = float(this.grid.edge * VOXEL_SIZE_M);
-    const lo = this.at;
-    const hi = this.at.add(this.size.mul(chunkM));
-    const reach = length(max(abs(cameraPosition.sub(lo)), abs(cameraPosition.sub(hi))));
-    const v = this.texel(world).r;
-    return select(v.greaterThan(0.25).and(v.lessThan(0.75)), min(viewZ, reach.negate()), viewZ).toVar(BEHIND_NEAR_NAME);
+    const hit = this.chunks(world).toVar();
+    const v = this.texel(hit).r;
+    const end = nearRunEnd(this.chunks(cameraPosition), hit, this.size, (chunk) => this.nearest(chunk).r.greaterThan(0.25));
+    return select(v.greaterThan(0.25).and(v.lessThan(0.75)), viewZ.mul(end), viewZ).toVar(BEHIND_NEAR_NAME);
   }
 
   dispose(): void {

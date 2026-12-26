@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, VOXEL_SIZE_M, WETNESS_MAX } from '@thirdlight/voxel';
 
+import { firstDrawStage } from './first-draw-fixture';
+import { attachFirstDraws, FirstDraws } from './first-draws';
 import { markOccludee, markOccludeeGroup, occludeeCandidates } from './occludees';
 import { markRefused } from './node-builds';
 import { attachProjectedDecals, decalBoxesSince, decalReaches, decalReachStamp, drawsDecals, ProjectedDecals, type DecalHitBox } from './projected-decals';
@@ -192,6 +194,76 @@ describe('the voxel ground pool', () => {
     const b = s.add(0, -20, 2);
     s.frame();
     expect([s.draws().length, b.layers.isEnabled(0)]).toEqual([0, true]);
+  });
+});
+
+describe('ground whose programs are still to be built', () => {
+  /** Its frames drawn by three's own renderer, without the GPU: a program is there once the test builds it. */
+  async function drawn() {
+    const s = setup();
+    const stage = await firstDrawStage(s.scene, s.camera);
+    const asked: { readonly object: THREE.Object3D; done(tried: boolean): void }[] = [];
+    attachFirstDraws(s.scene, new FirstDraws((object, done) => void asked.push({ object, done }), () => 1000));
+    const slotOf = (m: THREE.Object3D): number => (m.userData[VOXEL_SURFACE_KEY] as { slot: THREE.Vector4 }).slot.x;
+    const inOrder = (): THREE.Mesh[] => {
+      const out: THREE.Mesh[] = [];
+      s.scene.traverseVisible((o) => void ((o as THREE.Mesh).isMesh === true && o.layers.test(s.camera.layers) && out.push(o as THREE.Mesh)));
+      return out.sort((a, b) => a.renderOrder - b.renderOrder);
+    };
+    return {
+      ...s,
+      /** The slots of the ground in a picture: of the surfaces drawn by themselves, and of those the shared draw holds. */
+      picture(live = true): { alone: number[]; shared: number[] } {
+        s.frame();
+        const out = { alone: [] as number[], shared: [] as number[] };
+        for (const m of inOrder())
+          for (const d of stage.draw(m, live).drawn as Drawn[]) {
+            if (d.name !== 'voxel ground') out.alone.push(slotOf(d));
+            else for (const bytes of d.geometry.indirectOffset) out.shared.push(s.surface.groundRows.table.array[d.geometry.indirect.array[bytes / 4 + 4]! * ROW_WORDS + 8]!);
+          }
+        return out;
+      },
+      /** The programs asked for so far are built. */
+      build(): void {
+        for (const { object, done } of asked.splice(0)) {
+          stage.draw(object as THREE.Mesh, false);
+          done(true);
+        }
+      },
+    };
+  }
+
+  it('is drawn surface by surface, nearest first, until the shared program is there', async () => {
+    const s = await drawn();
+    s.pool.ready = false;
+    s.add(0, -40, 1);
+    s.add(0, -10, 2);
+    s.add(0, 60, 3);
+    expect(s.picture()).toEqual({ alone: [], shared: [] });
+    s.build();
+    expect(s.picture()).toEqual({ alone: [1, 2, 3], shared: [] });
+    s.pool.ready = true;
+    for (let i = 0; i < 3; i += 1) expect(s.picture()).toEqual({ alone: [2, 1], shared: [] });
+    s.build();
+    expect(s.picture()).toEqual({ alone: [], shared: [2, 1] });
+  });
+
+  it('keeps a surface that is to draw alone in the shared draw until its own program is there', async () => {
+    const s = await drawn();
+    const near = s.add(0, -10, 1);
+    s.add(0, -20, 2);
+    const behind = s.add(0, 60, 3);
+    s.picture();
+    s.build();
+    expect(s.picture()).toEqual({ alone: [], shared: [1, 2] });
+    s.own.add(near).add(behind);
+    for (let i = 0; i < 3; i += 1) expect(s.picture()).toEqual({ alone: [], shared: [2, 1] });
+    // A picture that waits for no program has each once.
+    expect(s.picture(false)).toEqual({ alone: [1, 3], shared: [2] });
+    s.build();
+    expect(s.picture()).toEqual({ alone: [1, 3], shared: [2] });
+    s.own.clear();
+    expect(s.picture()).toEqual({ alone: [], shared: [1, 2] });
   });
 });
 

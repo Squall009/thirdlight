@@ -19,7 +19,7 @@ import * as THREE from 'three/webgpu';
 import { MATERIAL_BITS } from '@thirdlight/voxel';
 
 import { BOUNCE_ALBEDO } from './surface-probes';
-import { volumeEncode, VOLUME_CHUNK_EDGE as EDGE, VOLUME_GRID_SIDE as SIDE } from './voxel-light-volume-layout';
+import { VOLUME_BRICK_CELLS, VOLUME_BRICK_VOLUME, VOLUME_CHUNK_EDGE as EDGE, VOLUME_GRID_SIDE as SIDE, volumeEncode } from './voxel-light-volume-layout';
 import type { VoxelMaterialLook } from './voxel-surface';
 
 /**
@@ -58,6 +58,15 @@ function packRgba(r: number, g: number, b: number): number {
 }
 
 const NEIGHBOURS: readonly (readonly [number, number, number])[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+
+/** How far apart two cells lie in a chunk's shader grid. */
+const gridStep = (dx: number, dy: number, dz: number): number => (dx * SIDE + dz) * SIDE + dy;
+/** The steps to the cells across a cell's faces, and the side of each that it sees. */
+const FACE_STEPS = NEIGHBOURS.map(([dx, dy, dz]) => gridStep(dx, dy, dz));
+const FACE_SIDES = NEIGHBOURS.map(([, dy]) => side(dy));
+/** Cells a brick spans along each axis, and bricks a chunk. */
+const CELLS = VOLUME_BRICK_CELLS;
+const CHUNK_BRICKS = EDGE / CELLS;
 
 /** A grid of the volume's: a chunk's shader grid (34³ with its border) or its one entry. */
 export type VolumeChunkGrid = Uint16Array | number;
@@ -175,25 +184,54 @@ export function volumeCellGlow(grid: Uint16Array, c: readonly number[], x: numbe
   return lit ? volumeEncode(r / n, g / n, b / n) : 0;
 }
 
-/** A brick's 64 colours (cell x, then y, then z) from the grid of the chunk holding it; 0 where none. */
-export function volumeBrickColours(bx: number, by: number, bz: number, grids: VolumeGridSource, colours: VolumeColourCache, out: Uint32Array): void {
-  out.fill(0);
-  const c = [Math.floor((bx * 4) / EDGE), Math.floor((by * 4) / EDGE), Math.floor((bz * 4) / EDGE)];
-  const g = grids.get(`${c[0]},${c[1]},${c[2]}`);
-  if (g === undefined || typeof g === 'number') return;
-  for (let lz = 0; lz < 4; lz++) for (let ly = 0; ly < 4; ly++) for (let lx = 0; lx < 4; lx++) out[lx + 4 * (ly + 4 * lz)] = volumeCellColour(g, c, bx * 4 + lx, by * 4 + ly, bz * 4 + lz, colours);
+/** The key of the chunk holding level-0 brick (bx, by, bz): whose grid its colours and glows are read from. */
+export function volumeBrickChunk(bx: number, by: number, bz: number): string {
+  return `${Math.floor(bx / CHUNK_BRICKS)},${Math.floor(by / CHUNK_BRICKS)},${Math.floor(bz / CHUNK_BRICKS)}`;
 }
 
-/** A brick's 64 glow words (as {@link volumeBrickColours}); whether any is not 0. */
-export function volumeBrickGlows(bx: number, by: number, bz: number, grids: VolumeGridSource, colours: VolumeColourCache, out: Uint32Array): boolean {
+/**
+ * A brick's 64 colours (cell x, then y, then z) written to `out` from `o` on, each as {@link volumeCellColour} has it
+ * (0 where none), in one pass over its chunk's `grid`: ground that comes in brings a thousand bricks in a frame. Whether
+ * one of its open cells lies beside a material that glows.
+ */
+export function volumeBrickColours(bx: number, by: number, bz: number, grid: VolumeChunkGrid | undefined, colours: VolumeColourCache, out: Uint32Array, o = 0): boolean {
+  out.fill(0, o, o + VOLUME_BRICK_VOLUME);
+  if (grid === undefined || typeof grid === 'number') return false;
+  let glows = false;
+  // The brick's first cell in the grid, past its one-cell border.
+  const within = (b: number): number => (b - Math.floor(b / CHUNK_BRICKS) * CHUNK_BRICKS) * CELLS + 1;
+  const first = gridStep(within(bx), within(by), within(bz));
+  for (let lz = 0; lz < CELLS; lz++) for (let ly = 0; ly < CELLS; ly++) for (let lx = 0; lx < CELLS; lx++) {
+    const i = first + gridStep(lx, ly, lz);
+    if (grid[i] !== 0) continue;
+    let red = 0;
+    let green = 0;
+    let blue = 0;
+    let n = 0;
+    for (let f = 0; f < FACE_STEPS.length; f++) {
+      const e = grid[i + FACE_STEPS[f]!]!;
+      if (e === 0) continue;
+      const w = colours.word(e, FACE_SIDES[f]!);
+      if (colours.glow(e) !== null) glows = true;
+      red += w & 255;
+      green += (w >>> 8) & 255;
+      blue += (w >>> 16) & 255;
+      n++;
+    }
+    if (n > 0) out[o + lx + CELLS * (ly + CELLS * lz)] = Math.round(red / n) | (Math.round(green / n) << 8) | (Math.round(blue / n) << 16) | (255 << 24);
+  }
+  return glows;
+}
+
+/** A brick's 64 glow words (as {@link volumeBrickColours} its colours, from its chunk's `grid`); whether any is not 0. */
+export function volumeBrickGlows(bx: number, by: number, bz: number, grid: VolumeChunkGrid | undefined, colours: VolumeColourCache, out: Uint32Array): boolean {
   out.fill(0);
-  const c = [Math.floor((bx * 4) / EDGE), Math.floor((by * 4) / EDGE), Math.floor((bz * 4) / EDGE)];
-  const g = grids.get(`${c[0]},${c[1]},${c[2]}`);
-  if (g === undefined || typeof g === 'number') return false;
+  if (grid === undefined || typeof grid === 'number') return false;
+  const c = [Math.floor(bx / CHUNK_BRICKS), Math.floor(by / CHUNK_BRICKS), Math.floor(bz / CHUNK_BRICKS)];
   let any = false;
-  for (let lz = 0; lz < 4; lz++) for (let ly = 0; ly < 4; ly++) for (let lx = 0; lx < 4; lx++) {
-    const w = volumeCellGlow(g, c, bx * 4 + lx, by * 4 + ly, bz * 4 + lz, colours);
-    out[lx + 4 * (ly + 4 * lz)] = w;
+  for (let lz = 0; lz < CELLS; lz++) for (let ly = 0; ly < CELLS; ly++) for (let lx = 0; lx < CELLS; lx++) {
+    const w = volumeCellGlow(grid, c, bx * CELLS + lx, by * CELLS + ly, bz * CELLS + lz, colours);
+    out[lx + CELLS * (ly + CELLS * lz)] = w;
     if (w !== 0) any = true;
   }
   return any;
