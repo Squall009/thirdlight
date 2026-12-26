@@ -1051,6 +1051,7 @@ Fields:
 - Settings max slope climb deg (`api.settings.max_slope_climb_deg`): 
 - Settings min slope slide deg (`api.settings.min_slope_slide_deg`): 
 - Settings fixed step hz (`api.settings.fixed_step_hz`): Engine settings, present only when the project sets them (absent: the engine default).
+- Settings bump range m (`api.settings.bump_range_m`): m along the ground: how far from a player or a camera people, animals and loose objects still bump into each other (absent: `BUMP_RANGE_DEFAULT`).
 - Settings audio voices (`api.settings.audio_voices`): 
 - Settings music fade s (`api.settings.music_fade_s`): 
 - Settings animation crossfade s (`api.settings.animation_crossfade_s`): 
@@ -1134,6 +1135,16 @@ Outputs:
 ### Settings fixed step hz (`api.settings.fixed_step_hz`)
 
 Engine settings, present only when the project sets them (absent: the engine default).
+
+Outputs:
+
+- `value` (number)
+- `found` (boolean)
+
+<a id="node-behavior--api-settings-bump-range-m"></a>
+### Settings bump range m (`api.settings.bump_range_m`)
+
+m along the ground: how far from a player or a camera people, animals and loose objects still bump into each other (absent: `BUMP_RANGE_DEFAULT`).
 
 Outputs:
 
@@ -1436,27 +1447,3 @@ Fields:
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
 | `entityId` | player | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-physics-set-plane"></a>
-### Set plane (`api.physics.setPlane`)
-
-Lock an object's body (its collider, or its player controller's character) to an axis-aligned plane — `{ axis: 'x' | 'z', origin }`, the plane's normal and where it lies along it (m) — or free it again (null), at the next step boundary. A locked body does not move along the normal and only turns about it: locking snaps it onto the plane and drops its speed along the normal; freeing leaves it where An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `origin` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `axis` | axis | enum | `"z"` | `x`, `z`, `none` |
-| `origin` | origin | number | `0` | -1000000000 – 1000000000 |

@@ -301,6 +301,60 @@ describe('somebody who falls by themselves (gravity)', () => {
   });
 });
 
+describe('people far from the player', () => {
+  const ground = block('ground', [110, -0.5, 0], [20, 0.5, 20]);
+  /** Two who walk to and fro on one line, 110 m from the player, and meet every 4 s; one with a model that turns to where it goes. */
+  const pair = [person('east', [107.6, STAND_Y, 0.05], {}, patrol([[4.8, 0, 0]])), person('west', [112.4, STAND_Y, -0.05], {}, patrol([[-4.8, 0, 0]]))];
+  const model: Any = { id: 'model', parentId: 'east', components: { transform: T([0, 0, 0]), faceMovement: { mode: 'velocity', yawOffset: 0, turnSeconds: 0.2 } } };
+  const apart = (r: Run, from: number, to: number): number => Math.min(...r.watched('east').slice(from, to).map((s, i) => flat(s.position, r.watched('west')[from + i]!.position)));
+
+  it('walk on as if nobody could be bumped into, seen by scripts and models as they are, until a player or a camera is there', async () => {
+    const view: Any = { id: 'there', components: { transform: T([110, 6, 20]), virtualCamera: { rig: 'fixed', priority: 20, blend: 'cut', enabled: false } } };
+    const script = onStep(`
+      if (s === 100) note('goes', { east: ctx.body.get('east'), west: ctx.body.get('west') });
+      if (s === 120) note('faces', at('model').rotation);
+      if (s === 600) ctx.camera.activate('there');
+      if (s === 1080) ctx.camera.deactivate('there');
+    `);
+    const r = await play('single', [ground, ...pair, model, view], 1740, { script, watch: ['east', 'west'] });
+    expect(r.errors).toEqual([]);
+    // The first time they pass through each other, each on their line.
+    expect(apart(r, 0, 480)).toBeLessThan(0.15);
+    for (const s of r.watched('east').slice(0, 480)) expect(s.position[2]).toBe(0.05);
+    expect(r.notes.goes.east).toMatchObject({ weight: 75, asleep: false });
+    expect(r.notes.goes.east.velocity[0]).toBeCloseTo(1.2, 4);
+    expect(r.notes.goes.west.velocity[0]).toBeCloseTo(-1.2, 4);
+    // Along +x: a quarter turn.
+    expect(Math.abs(r.notes.faces[1])).toBeCloseTo(Math.SQRT1_2, 3);
+    // The second time a camera looks on, and they go round each other; the third time nobody does, and they are where they would have been.
+    expect(apart(r, 620, 1060)).toBeGreaterThan(0.6 - 0.01);
+    expect(apart(r, 1200, 1740)).toBeLessThan(0.15);
+    for (const s of r.watched('east').slice(1240)) expect(s.position[2]).toBe(0.05);
+    await r.h.dispose();
+  });
+
+  it('are thrown by a blast or a push there, and go back to their places all the same', async () => {
+    const people = [person('near', [110, STAND_Y, 1]), person('pushed', [104, STAND_Y, 0])];
+    const r = await play('single', [ground, ...people], 900, {
+      watch: ['near', 'pushed'],
+      script: onStep(`
+        if (s === 60) note('blown', ctx.body.blast([110, 0.5, 0], 4, 6));
+        if (s === 60) ctx.body.push('pushed', [0, 0, 225]);
+        if (s === 70) note('goes', ctx.body.get('pushed').velocity);
+      `),
+    });
+    expect(r.errors).toEqual([]);
+    expect(r.notes.blown).toEqual(['near']);
+    expect(r.notes.goes[2]).toBeGreaterThan(1.5);
+    for (const p of people) {
+      const way = r.watched(p.id).map((s) => flat(s.position, p.components.transform.position));
+      expect(Math.max(...way)).toBeGreaterThan(0.5);
+      expect(way.at(-1)).toBe(0);
+    }
+    await r.h.dispose();
+  });
+});
+
 describe('scripts and the people of a game', () => {
   it('push one, blow a crowd away, read how they move, and take one who lies there out of it', async () => {
     const people = [person('near', [1, STAND_Y, 5]), person('heavy', [-1, STAND_Y, 5], COW), person('far', [9, STAND_Y, 5]), person('pushed', [-5, STAND_Y, 5]), person('down', [2, STAND_Y, 0]), person('guard', [0, STAND_Y, 6.5], { givesWay: false })];

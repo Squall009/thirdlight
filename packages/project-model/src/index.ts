@@ -1000,6 +1000,7 @@ export * from './interactor';
 // Physics bodies, the bodies of people and animals, what a knock on either is, and the weight and strength a player pushes them with.
 export * from './physics-body';
 export * from './character-body';
+export * from './bump-range';
 export * from './impact-fields';
 export * from './controller-push';
 // A scene's voxel world: which world streams and its settings over the voxel format's defaults.

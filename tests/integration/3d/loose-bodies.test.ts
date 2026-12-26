@@ -254,6 +254,69 @@ describe('scripts and loose objects', () => {
   });
 });
 
+describe('loose objects far from the player', () => {
+  /** Ice from x = 100 m to 300 m, and what slides on it for ever. */
+  const ice = block('ice', [200, -0.5, 0], [100, 0.5, 20]);
+  const sled = (id: string, z: number): Any => crate(id, [150, 0.25, z], 0.25, { mass: 10, friction: 0, drag: 0, turn: 'fixed' });
+
+  it('go on for 20 seconds, then lie where they are until the player comes, a script moves them or something hits them', async () => {
+    const [LIES, COMES] = [2600, 2900];
+    const r = await play('single', [ice, ...['alone', 'driven', 'pushed', 'hit', 'blown'].map((id, i) => sled(id, i * 3 - 6)), crate('stone', [174, 0.25, 3], 0.25, { mass: 1000, friction: 0 })], 3060, {
+      saves: true,
+      script: onStep(`
+        const { body } = ctx;
+        const ids = ['alone', 'driven', 'pushed', 'hit', 'blown'];
+        if (s === 60) for (const id of ids) body.setVelocity(id, [1, 0, 0]);
+        if (s > 60 && s % 60 === 0) body.setVelocity('driven', [1, 0, 0]);
+        if (s === ${LIES} || s === ${LIES + 50}) note('at' + s, ids.map((id) => at(id).position));
+        if (s === ${LIES}) {
+          note('motion', body.get('alone'));
+          note('ray', ctx.physics.raycast(at('alone').position.map((x, k) => (k === 1 ? 5 : x)), [0, -1, 0], 10)?.entityId ?? null);
+          ctx.saves.save(1);
+        }
+        if (s === ${LIES + 60}) {
+          body.push('pushed', [0, 0, 5]);
+          note('blown', body.blast([at('blown').position[0], 0, at('blown').position[2] + 1], 3, 3));
+          body.setVelocity('stone', [-6, 0, 0]);
+        }
+        if (s === ${LIES + 70}) note('moved', { pushed: body.get('pushed').velocity, blown: body.get('blown').velocity });
+        if (s === ${COMES - 1}) note('later', ids.map((id) => at(id).position));
+        if (s === ${COMES}) ctx.character.place([at('alone').position[0] - 40, 1, 0]);
+        if (s === ${COMES + 90}) note('near', at('alone').position);
+        // The save has the notes as they were then.
+        if (s === ${COMES + 100}) { state.notes = ['at${LIES + 50}', 'blown', 'moved', 'later', 'near'].map((k) => [k, ctx.save.get(k)]); ctx.saves.load(1); }
+        for (const r of ctx.saves.results()) if (r.op === 'load') note('loaded', { step: s, position: at('alone').position });
+        if (s === ${COMES + 150}) for (const [k, v] of [...state.notes, ['on', { step: s, position: at('alone').position }]]) note(k, v);
+      `),
+    });
+    expect(r.errors).toEqual([]);
+    const { notes } = r;
+    const [then, after] = [notes[`at${LIES}`], notes[`at${LIES + 50}`]];
+    // 20 s at 1 m/s, and all but the driven one lie.
+    for (const i of [0, 2, 3, 4]) {
+      expect(then[i][0]).toBeCloseTo(170, 0);
+      expect(after[i]).toEqual(then[i]);
+    }
+    expect(then[1][0]).toBeGreaterThan(170.8);
+    expect(after[1][0] - then[1][0]).toBeCloseTo(50 / HZ, 2);
+    // They are there all the same, with the motion they go on with.
+    expect(notes.ray).toBe('alone');
+    expect(notes.motion.velocity[0]).toBeCloseTo(1, 3);
+    expect(notes.motion.asleep).toBe(false);
+    expect(notes.moved.pushed[0]).toBeCloseTo(1, 1);
+    expect(notes.moved.pushed[2]).toBeGreaterThan(0.4);
+    expect(notes.blown).toEqual(['blown']);
+    expect(notes.moved.blown[2]).toBeLessThan(-0.3);
+    expect(notes.later[0]).toEqual(then[0]);
+    expect(notes.later[3][0]).toBeLessThan(then[3][0] - 1);
+    expect(notes.near[0] - then[0][0]).toBeCloseTo(90 / HZ, 1);
+    // A save has it lie there, with its motion.
+    expect(notes.loaded.position[0]).toBeCloseTo(then[0][0], 1);
+    expect(notes.on.position[0] - notes.loaded.position[0]).toBeCloseTo((notes.on.step - notes.loaded.step) / HZ, 1);
+    await r.h.dispose();
+  });
+});
+
 describe('loose objects and the run', () => {
   /** A runner through a wall, a tower blown up, a crate on a seesaw. */
   const LEVEL = (): Any[] => [

@@ -12,7 +12,9 @@
  * looked up in the streaming's loaded cells (`SimWorldStream.loadedAt`).
  * The answer holds for the whole step. It is read from the committed state
  * and the rings, both of which page and worker share, so they suspend and
- * resume the same bodies at the same steps.
+ * resume the same bodies at the same steps. The loose objects of a level can
+ * be thousands: they are looked up by `loose-bodies.ts`, which knows which of
+ * them can have changed, and are told of here (`waits`).
  *
  * Path movers are not suspended: their motion needs no ground, and a mover
  * that stopped while far away would come back out of step with the others.
@@ -37,6 +39,8 @@ const NONE: ReadonlySet<string> = new Set();
 
 export class BodySuspension {
   private now: ReadonlySet<string> = NONE;
+  /** Those whose owner finds out by itself that they wait. */
+  private readonly told = new Set<string>();
   private suspensions = 0;
   private resumes = 0;
 
@@ -60,18 +64,30 @@ export class BodySuspension {
     this.settle(next ?? NONE);
   }
 
+  /** A body whose owner looks its points up by itself is suspended from now on, or no longer is. */
+  waits(id: string, suspended: boolean): void {
+    if (suspended === this.told.has(id)) return;
+    if (suspended) {
+      this.told.add(id);
+      this.suspensions += 1;
+    } else {
+      this.told.delete(id);
+      this.resumes += 1;
+    }
+  }
+
   /** Whether a body is suspended this step. */
   has(id: string): boolean {
-    return this.now.size > 0 && this.now.has(id);
+    return (this.now.size > 0 && this.now.has(id)) || (this.told.size > 0 && this.told.has(id));
   }
 
   /** How many bodies are suspended this step. */
   get count(): number {
-    return this.now.size;
+    return this.now.size + this.told.size;
   }
 
   diagnostics(): SuspensionDiagnostics {
-    return { bodies: this.now.size, suspensions: this.suspensions, resumes: this.resumes };
+    return { bodies: this.count, suspensions: this.suspensions, resumes: this.resumes };
   }
 
   private settle(next: ReadonlySet<string>): void {

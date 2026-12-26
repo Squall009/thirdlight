@@ -55,6 +55,8 @@ export interface BystandersParts {
 /** A loose body along x: where it is, how far it reaches, and how high it is (NaN: to be looked at again). */
 interface Row {
   readonly loose: NearLoose;
+  /** It is among those that lie still. */
+  rests: boolean;
   x: number;
   y: number;
   z: number;
@@ -62,7 +64,7 @@ interface Row {
   top: number;
   /** m/s. */
   speed: number;
-  /** Who is near it walks over it; none of those looked at so far meets it. */
+  /** Somebody is near it in this step, and somebody who does not walk over it. */
   seen: boolean;
   met: boolean;
   /** Its colliders let the stand-ins through. */
@@ -97,7 +99,12 @@ const LEVEL = 0.1;
 export class Bystanders3D {
   private readonly there = new Map<string, StandIn>();
   private readonly idOf = new Map<number, string>();
-  private rows: Row[] = [];
+  private readonly rowOf = new Map<NearLoose, Row>();
+  /** Those that lie still, and those that may move, each in order along x. */
+  private still: Row[] = [];
+  private readonly moving: Row[] = [];
+  /** Those somebody is near in this step. */
+  private readonly seen: Row[] = [];
   /** The loose bodies the rows are of, how far the farthest reaching one reaches (m), and how fast the fastest is (m/s). */
   private listed: readonly NearLoose[] = [];
   private widest = 0;
@@ -135,13 +142,13 @@ export class Bystanders3D {
 
   // ---- before the step -------------------------------------------------------------------
 
-  /** Who is among these loose bodies in the coming step. `loose` is another list when bodies came or went. */
-  among(people: readonly Bystander3D[], loose: readonly NearLoose[]): void {
+  /** Who is among these loose bodies in the coming step. `loose` is another list when bodies came or went; `awake`: those of them that may move. */
+  among(people: readonly Bystander3D[], loose: readonly NearLoose[], awake: Iterable<NearLoose>): void {
     this.steps += 1;
     if (loose !== this.listed) this.list(loose);
-    this.look();
+    this.look(awake);
     const come: Bystander3D[] = [];
-    if (this.rows.length > 0) {
+    if (loose.length > 0) {
       for (const p of people) {
         const s = this.there.get(p.id);
         const near = this.near(p, s !== undefined);
@@ -164,10 +171,20 @@ export class Bystanders3D {
   /** Loose bodies came or went. */
   private list(loose: readonly NearLoose[]): void {
     this.listed = loose;
-    const known = new Map(this.rows.map((r) => [r.loose, r]));
-    this.rows = loose.map((l) => known.get(l) ?? { loose: l, x: 0, y: 0, z: 0, reach: reachOf(l), top: NaN, speed: Infinity, seen: false, met: false, under: false });
-    this.widest = this.rows.reduce((most, r) => Math.max(most, r.reach), 0);
-    for (const r of this.rows) this.pose(r);
+    const here = new Set(loose);
+    for (const l of this.rowOf.keys()) if (!here.has(l)) this.rowOf.delete(l);
+    this.still = this.still.filter((r) => here.has(r.loose));
+    this.moving.splice(0, Infinity, ...this.moving.filter((r) => here.has(r.loose)));
+    this.widest = 0;
+    for (const l of loose) {
+      let r = this.rowOf.get(l);
+      if (r === undefined) {
+        r = { loose: l, rests: false, x: 0, y: 0, z: 0, reach: reachOf(l), top: NaN, speed: 0, seen: false, met: false, under: false };
+        this.rowOf.set(l, r);
+        this.moving.push(r);
+      }
+      this.widest = Math.max(this.widest, r.reach);
+    }
   }
 
   private pose(r: Row): void {
@@ -181,42 +198,65 @@ export class Bystanders3D {
     r.speed = Math.hypot(v.x, v.y, v.z);
   }
 
-  /** Where the loose bodies are now, in order along x (hardly any passes another in a step). */
-  private look(): void {
-    const { rows } = this;
-    this.fastest = 0;
-    for (const r of rows) {
-      r.seen = r.met = false;
-      // One that was put to sleep somewhere else is looked at once more.
-      if (r.loose.awake || r.speed > 0) this.pose(r);
-      if (!r.loose.awake) r.speed = 0;
-      this.fastest = Math.max(this.fastest, r.speed);
+  /** Where the loose bodies are now. */
+  private look(awake: Iterable<NearLoose>): void {
+    const { moving } = this;
+    const before = moving.length;
+    for (const l of awake) {
+      const r = this.rowOf.get(l);
+      if (r === undefined || !r.rests) continue;
+      r.rests = false;
+      moving.push(r);
     }
-    for (let i = 1; i < rows.length; i += 1) {
-      const r = rows[i]!;
+    if (moving.length > before) this.still = this.still.filter((r) => r.rests);
+    this.fastest = 0;
+    let n = 0;
+    for (const r of moving) {
+      this.pose(r);
+      if (r.loose.awake) {
+        this.fastest = Math.max(this.fastest, r.speed);
+        moving[n] = r;
+        n += 1;
+      } else {
+        r.rests = true;
+        r.speed = 0;
+        this.still.push(r);
+      }
+    }
+    if (n < moving.length) this.still.sort((a, b) => a.x - b.x);
+    moving.length = n;
+    // Hardly any passes another in a step.
+    for (let i = 1; i < n; i += 1) {
+      const r = moving[i]!;
       let j = i - 1;
-      for (; j >= 0 && rows[j]!.x > r.x; j -= 1) rows[j + 1] = rows[j]!;
-      rows[j + 1] = r;
+      for (; j >= 0 && moving[j]!.x > r.x; j -= 1) moving[j + 1] = moving[j]!;
+      moving[j + 1] = r;
     }
   }
 
   /** Whether somebody is near a loose body they do not walk over: `moves`, when it or they do; `rests`, when neither. */
   private near(p: Bystander3D, known: boolean): 'none' | 'rests' | 'moves' {
-    const { rows, d } = this;
-    const { shape: s, speed: v } = p;
+    const pace = Math.hypot(p.speed.x, p.speed.z);
+    const moves = this.nearSome(this.moving, this.fastest, p, pace);
+    const rests = this.nearSome(this.still, 0, p, pace);
+    return moves || (rests && pace > BYSTANDER_STILL) ? 'moves' : rests && known ? 'rests' : 'none';
+  }
+
+  /** Whether somebody who goes at `pace` (m/s) is near one of these, none of which is faster than `fastest`, that they do not walk over. */
+  private nearSome(rows: readonly Row[], fastest: number, p: Bystander3D, pace: number): boolean {
+    const { shape: s } = p;
     const across = s.half + s.radius;
-    const pace = Math.hypot(v.x, v.z);
     const step = s.low + Math.min(BYSTANDER_STEP, BYSTANDER_STEP_SHARE * (s.high - s.low));
     // Two steps ahead: a stand-in is there before anything reaches it.
-    const ahead = 2 / d.hz;
-    const most = across + this.widest + BYSTANDER_MARGIN + (pace + this.fastest) * ahead;
-    let found: 'none' | 'rests' | 'moves' = 'none';
+    const ahead = 2 / this.d.hz;
+    const most = across + this.widest + BYSTANDER_MARGIN + (pace + fastest) * ahead;
     let first = 0;
     for (let end = rows.length; first < end; ) {
       const mid = (first + end) >> 1;
       if (rows[mid]!.x < s.x - most) first = mid + 1;
       else end = mid;
     }
+    let met = false;
     for (let i = first; i < rows.length && rows[i]!.x <= s.x + most; i += 1) {
       const r = rows[i]!;
       if (r.loose.off) continue;
@@ -224,22 +264,24 @@ export class Bystanders3D {
       const [dx, dz] = [r.x - s.x, r.z - s.z];
       if (dx * dx + dz * dz > far * far || r.y - r.reach > s.high + r.speed * ahead + BYSTANDER_MARGIN || r.y + r.reach < s.low - r.speed * ahead) continue;
       if (Number.isNaN(r.top)) r.top = topOf(r.loose);
+      if (!r.seen) this.seen.push(r);
       r.seen = true;
-      if (r.top < step && !d.kicks(r.loose.id, p.weight, s.radius)) continue;
-      r.met = true;
-      if (r.loose.awake || pace > BYSTANDER_STILL) return 'moves';
-      if (known) found = 'rests';
+      if (r.top < step && !this.d.kicks(r.loose.id, p.weight, s.radius)) continue;
+      r.met = met = true;
     }
-    return found;
+    return met;
   }
 
   /** What everybody near walks over lets their stand-ins through. */
   private letThrough(): void {
-    for (const r of this.rows) {
-      if (!r.seen || r.under === !r.met) continue;
-      r.under = !r.met;
-      for (const c of r.loose.colliders) this.d.groups.meets(c, r.met);
+    for (const r of this.seen) {
+      if (r.under === r.met) {
+        r.under = !r.met;
+        for (const c of r.loose.colliders) this.d.groups.meets(c, r.met);
+      }
+      r.seen = r.met = false;
     }
+    this.seen.length = 0;
   }
 
   /** Stand-ins go of those who are not here any more, and of those nothing was near for a while. */

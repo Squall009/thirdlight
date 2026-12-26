@@ -1052,12 +1052,12 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
   let climbLimits = false;
   /** Whether any is a heightfield. */
   let fields = false;
-  const relistOneWay = (): void => {
+  /** Colliders came or went: those of `ids` (absent: any). */
+  const relistOneWay = (ids?: readonly string[]): void => {
     oneWays.relist(infoByHandle);
     const infos = [...infoByHandle.values()];
-    climbLimits = infos.some((i) => i.climbCos !== undefined);
-    fields = infos.some((i) => i.field === true);
-    loose.relist();
+    [climbLimits, fields] = [infos.some((i) => i.climbCos !== undefined), infos.some((i) => i.field === true)];
+    loose.relist(ids);
   };
   relistOneWay();
   /** `run` with what does not hold the character now (one-way colliders it passes, what yields) out of every sweep and probe it makes (`moving`: its move this step; null: where it is only). */
@@ -1536,7 +1536,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
         relistOneWay();
         throw e;
       }
-      relistOneWay();
+      relistOneWay(specs.map((spec) => spec.entityId));
       refresh();
       for (const spec of specs) solids.changed(spec.entityId);
     },
@@ -1549,7 +1549,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
         return;
       }
       takeOut(world, entityIds, records);
-      relistOneWay();
+      relistOneWay(entityIds);
       refresh();
       for (const id of entityIds) solids.changed(id);
     },

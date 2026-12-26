@@ -85,7 +85,7 @@ export interface AnimatorSystemHost {
   /** The networked objects moved this step, with the parameters they feed (none: no networked transform). */
   netFeeds?(): ReadonlyMap<string, NetAnimatorFeed>;
   /** Those who can be bumped into and drive their animators, as they moved in this step (absent: nobody). */
-  bodyFeeds?(): ReadonlyMap<string, BodyAnimatorFeed>;
+  bodyFeeds?(): BodyFeeds;
   stepIndex(): number;
   /** The rig of an entity's model (null: no model, or its rig was not read). */
   rigOf(entityId: string): RigPoser | null;
@@ -119,6 +119,9 @@ export interface BodyAnimatorFeed {
   readonly bumpX: number;
   readonly bumpZ: number;
 }
+
+/** What each of those is told (asked for once in a step by each animator that steps). */
+export type BodyFeeds = Pick<ReadonlyMap<string, BodyAnimatorFeed>, 'size' | 'has' | 'get'>;
 
 interface AnimatorComponentLike {
   controller: string;
@@ -426,7 +429,7 @@ export class AnimatorSystem {
     const motions = new Map(ids.map((id) => [id, this.characterMotion(id)]));
     const characters = new Set(ids);
     const feeds: ReadonlyMap<string, NetAnimatorFeed> = this.host.netFeeds?.() ?? NO_FEEDS;
-    const bodies: ReadonlyMap<string, BodyAnimatorFeed> = this.host.bodyFeeds?.() ?? NO_FEEDS;
+    const bodies: BodyFeeds = this.host.bodyFeeds?.() ?? NO_FEEDS;
     const dt = 1 / this.host.hz;
     const off = this.host.inactive();
     const stepIndex = this.host.stepIndex();

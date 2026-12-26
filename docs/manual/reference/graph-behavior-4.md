@@ -1,8 +1,31 @@
-# Graph: Visual script (part 4, from Hold sprite picture (`api.sprite.stop`))
+# Graph: Visual script (part 4, from Queue sprite animation (`api.sprite.queue`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-sprite-queue"></a>
+### Queue sprite animation (`api.sprite.queue`)
+
+Play an animation when the one that plays now reaches its end (a looping one: the end of this round), after those that wait already; at once while nothing plays. False when the sheet has no such animation. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `name` "animation" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `name` | animation | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-sprite-stop"></a>
 ### Hold sprite picture (`api.sprite.stop`)
@@ -1283,41 +1306,3 @@ Fields:
 - Set bus volume (`api.audio.setBusVolume`): Mix a bus (sfx, music, voice, ui) or the master over them all to `volume` (0–1) over `seconds` (0), on top of the player's volume setting.
 - Bus volume (`api.audio.busVolume`): The scripts' mix of a bus now (1 unless set).
 - Stop all sounds (`api.audio.stopAll`): Stop every sound on `bus` (sfx, music, voice, ui; every bus when absent) over `fadeSeconds` (0), whoever started it; on the music bus (or every bus) the scripts' music track is released too. Returns how many sounds it stopped.
-
-<a id="node-behavior--api-audio-play"></a>
-### Play sound (`api.audio.play`)
-
-Play an audio asset of any length (volume 0–1). Returns its handle (0 when refused: a bad id, more than 32 plays in one step or 64 sounds alive). The sound belongs to the script's object: it stops (fading out over `fadeOut` seconds, 0) when the object leaves the game — its scene unloads or reloads; `owner: 'scene'` ties it to the object's scene instead, `owner: 'none'` to nothing. Options: `loop`, An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `assetId` "sound" (string)
-- `volume` (number)
-- `loop` (boolean)
-- `pitch` (number)
-- `fadeIn` "fade in" (number)
-- `entityId` "entity" (string)
-- `position` (vector)
-- `refDistance` "ref distance" (number)
-- `maxDistance` "max distance" (number)
-- `rolloff` (number)
-- `maxLateMs` "max late ms" (number)
-- `fadeOut` "fade out" (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (number)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `assetId` | sound | string | `""` | ≤ 256 chars; a audio asset |
-| `volume` | volume | number | `1` | -1000000000 – 1000000000 |
-| `loop` | loop | boolean | `false` |  |
-| `bus` | bus | enum | `"sfx"` | `sfx`, `music`, `voice`, `ui`, `none` |
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `distanceModel` | distance model | enum | `"linear"` | `linear`, `inverse`, `exponential` |
-| `owner` | owner | enum | `"object"` | `object`, `scene`, `none` |

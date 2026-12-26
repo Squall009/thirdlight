@@ -160,6 +160,41 @@ describe('scripts and players', () => {
     ]);
   }, 60_000);
 
+  it('people bump into each other where any of the players is and beside what one drives, and nowhere else', async () => {
+    // One stands on the line another walks to and fro.
+    const pair = (name: string, x: number): Any[] => [
+      box(`ground-${name}`, [x, -0.5, 0], [8, 0.5, 8]),
+      { id: `${name}-stands`, components: { transform: T([x, STAND_Y, 0]), characterBody: {} } },
+      { id: `${name}-walks`, components: { transform: T([x - 1.2, STAND_Y, 0.05]), characterBody: {}, patrol: { mode: 'waypoints', waypoints: [[2.4, 0, 0]], speed: 3 } } },
+    ];
+    const entities = [
+      { id: 'hero-1', components: { transform: T([0, STAND_Y, 0]), controller: {} } },
+      { id: 'hero-2', components: { transform: T([2, STAND_Y, 0]), controller: { player: 2 } } },
+      { id: 'cart', components: { transform: T([600, 1, 5]), behavior: { behaviorId: 'boss', values: {} } } },
+      box('floor-1', [0, -0.5, 0], [8, 0.5, 8]),
+      ...pair('second', 300),
+      ...pair('cart', 600),
+      ...pair('nobody', 900),
+    ];
+    // Where the walker went through the other: while there is one player, once a second has come and is put far away, and while the first drives the cart.
+    const boss = `
+      const apart = (ctx, name) => { const [a, b] = ['-stands', '-walks'].map((who) => spot(ctx, name + who)); return Math.hypot(a[0] - b[0], a[2] - b[2]); };
+      export default {
+        instantiate() { return { through: new Set() }; },
+        step(state, ctx) {
+          if (ctx.phase !== 'intent') return;
+          const n = ctx.stepIndex % 200;
+          if (ctx.stepIndex === 210) ctx.character.place([300, 1, 5], undefined, 'hero-2');
+          if (ctx.stepIndex === 400) ctx.players.drive(1, 'cart');
+          if (n >= 60) for (const name of ['second', 'cart', 'nobody']) if (apart(ctx, name) < 0.3) state.through.add(name);
+          if (n === 199) { note(ctx, 'through', [...state.through].sort()); state.through.clear(); }
+        },
+      };`;
+    const run = await play('single', { entities, players: { max: 2 }, scripts: { boss } }, 620, (s) => (s === 200 ? { roster: [join(2)] } : {}));
+    expect(run.errors).toEqual([]);
+    expect(run.notes['through']).toEqual([['cart', 'nobody', 'second'], ['cart', 'nobody'], ['nobody']]);
+  }, 60_000);
+
   it('a game without player settings has one player, who drives every controller', async () => {
     const say = `
       export default {

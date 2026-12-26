@@ -193,6 +193,17 @@ describe('people among loose bodies', () => {
     expect(s.at('slab').x).toBeCloseTo(6, 1);
   });
 
+  it('walk over what lies flat beside something they do not walk over', async () => {
+    // They brush along a crate at their left while a plank lies across their way.
+    const p = new Person('p', -2, 0, 75, 1.5);
+    const s = await street([crate('crate', 0, 0.62, 400), box('plank', [0.5, 0.03, 0], [0.1, 0.03, 0.3], { mass: 10 })], [p]);
+    s.run(3);
+    expect(p.shape.x).toBeCloseTo(2.5, 5);
+    expect([...p.by]).toEqual([]);
+    expect(s.at('plank').x).toBeCloseTo(0.5, 3);
+    s.port.dispose();
+  });
+
   it('are hit on the head: it slides off them, and they stay on their feet where they are', async () => {
     const p = new Person('p', 0, 0);
     const s = await street([box('crate', [0.08, 4, 0], [0.2, 0.2, 0.2], { mass: 10 })], [p]);
