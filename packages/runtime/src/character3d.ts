@@ -491,7 +491,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     controllerStep,
     transformStep,
     restart,
-    status: (): Character3DStatus => ({ enabled, climbing: ledge.climbing || parkour.active, climbVolume: climbing, swimming: swim.swimming, yaw, stance: stance.current, height: stance.height, parkour: parkour.state(), steering: steering() }),
+    status: (): Character3DStatus => ({ enabled, climbing: ledge.climbing || parkour.active, climbVolume: climbing, swimming: swim.swimming, yaw, stance: stance.current, height: stance.height, parkour: parkour.state(), parkourWay: parkour.way(), steering: steering() }),
   };
 }
 

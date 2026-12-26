@@ -2,15 +2,18 @@
  * An animator on its own, as the editor previews one: no object moves it, so
  * its matching states are told of one that goes straight ahead, as fast as
  * the `speed` parameter says (the one a player's controller feeds with its
- * speed over the ground), or at a walk in a controller without it. The pose
- * is about that object: the figure starts, walks, runs and stops on the spot.
+ * speed over the ground), or at a walk in a controller without it. The other
+ * parameters a character feeds say what else it does: whether it stands on
+ * something, how low it is, what its hands do. The pose is about that object:
+ * the figure starts, walks, runs and stops on the spot.
  */
-import { animatorMatches } from '@thirdlight/project-model';
+import { animatorMatches, CONTROLLER_STANCES, PARKOUR_MOVES } from '@thirdlight/project-model';
 import { mat4 } from '@thirdlight/shared';
 
 import { AnimatorMachine, type AnimatorControllerLike, type AnimatorMatchLike, type AnimatorPose } from './animator';
 import { MatchedBody } from './matched-body';
 import { MotionFrames } from './motion-frames';
+import type { Doing } from './motion-path';
 import type { RigPoser } from './rig-pose';
 
 /** The pace without a `speed` parameter (m/s), and how fast the object changes it (m/s²): a person's. */
@@ -52,6 +55,21 @@ export class AnimatorOnTheSpot {
     return null;
   }
 
+  /** What the parameters say the character does. */
+  private does(): Doing {
+    const read = (name: string, none: number): number => {
+      const v = this.machine.get(name);
+      return typeof v === 'number' ? v : none;
+    };
+    const move = PARKOUR_MOVES[read('parkour', 0) - 1];
+    return {
+      grounded: this.machine.get('grounded') !== false,
+      vy: read('velocityY', 0),
+      stance: CONTROLLER_STANCES[read('stance', 0)] ?? 'stand',
+      hands: move === undefined ? null : { move, progress: read('parkourProgress', 1), along: read('parkourAlong', 0), up: read('parkourUp', 0), way: null },
+    };
+  }
+
   /** `dt` seconds on. */
   step(dt: number): void {
     const { machine, body } = this;
@@ -61,7 +79,7 @@ export class AnimatorOnTheSpot {
       const change = ACCELERATION * dt;
       this.speed += Math.min(change, Math.max(-change, to - this.speed));
       this.z += this.speed * dt;
-      body.move(machine.matches(), { vx: 0, vz: this.speed, toX: 0, toZ: to, acceleration: ACCELERATION, deceleration: ACCELERATION, turn: 0, turnSpeed: 0 }, STILL, dt);
+      body.move(machine.matches(), { vx: 0, vz: this.speed, toX: 0, toZ: to, acceleration: ACCELERATION, deceleration: ACCELERATION, turn: 0, turnSpeed: 0 }, this.does(), STILL, dt);
     }
     machine.step(dt);
     if (dt > 0) body?.place(machine.pose(), machine.matches(), dt);

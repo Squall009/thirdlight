@@ -19,6 +19,17 @@ import { isPlainObject } from '@thirdlight/shared';
 import type { ModelErrorV2 } from './errors';
 import { fieldValue } from './validate';
 
+/**
+ * What a character does with its hands: `grab` (it catches an edge or a
+ * wall), `hang` (it holds an edge, still or moving along it), `corner` (it
+ * goes round a corner of what it holds), `climbUp` (onto a top), `jumpUp` (up
+ * a wall to an edge), `leap` (from one hold to the next), `wall` (it climbs a
+ * wall) or `vault` (over an obstacle or onto it). An animator is told which
+ * by its place in this list, counted from 1.
+ */
+export const PARKOUR_MOVES = ['grab', 'hang', 'corner', 'climbUp', 'jumpUp', 'leap', 'wall', 'vault'] as const;
+export type ParkourMove = (typeof PARKOUR_MOVES)[number];
+
 /** What a character takes hold of: nothing, what is marked, or anything that fits. */
 export const PARKOUR_TAKES = ['off', 'marked', 'any'] as const;
 export type ParkourTake = (typeof PARKOUR_TAKES)[number];

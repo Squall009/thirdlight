@@ -1,7 +1,9 @@
 /** The frames a matching motion chooses from: what is read of the clips, and the search among them. */
 import { describe, expect, it } from 'vitest';
 
-import { goOn, MATCH_AHEAD, MotionFrames, stepTo, wantedFrame, type PathPoint } from './motion-frames';
+import { AHEAD_SIZE, BODY_SIZE, describeAhead, MATCH_AHEAD, wantedFrame, type WantedFrame } from './frame-search';
+import { MotionFrames } from './motion-frames';
+import { goOn, stepTo, type PathPoint } from './path-point';
 import { RigPoser } from './rig-pose';
 import { clipRef, WALKER_CLIPS, walkerRig, type WalkerClip } from './test-walker';
 
@@ -17,16 +19,26 @@ const clipAt = (f: MotionFrames, frame: number): string => {
 };
 const named = (...names: string[]): WalkerClip[] => names.map((n) => WALKER_CLIPS.find((c) => c.name === n)!);
 /** The path ahead of something that goes on at (x, z) metres a second, turning to `yaw`. */
-const going = (x: number, z: number, yaw = 0): PathPoint[] => MATCH_AHEAD.map((t) => ({ x: x * t, z: z * t, yaw }));
+const going = (x: number, z: number, yaw = 0): PathPoint[] => MATCH_AHEAD.map((t) => ({ x: x * t, y: 0, z: z * t, yaw }));
+/** What is looked for: the body as in a frame (null: any) on this path. */
+function want(f: MotionFrames, wanted: WantedFrame, frame: number | null, points: readonly PathPoint[]): void {
+  const [ahead, body] = [new Float64Array(AHEAD_SIZE), new Float64Array(BODY_SIZE)];
+  describeAhead(ahead, 0, points, false);
+  if (frame !== null) {
+    const { clip, time } = f.whereIs(frame);
+    f.bodyAt(clip, time, null, body);
+  }
+  f.search('stand')!.want(wanted, frame === null ? null : body, ahead);
+}
 
-describe('steps on the ground', () => {
+describe('steps from place to place', () => {
   it('a step taken from a place and measured from it are the same', () => {
-    const from = { x: 3, z: -2, yaw: 2 };
-    const by = { x: 0.5, z: 1.5, yaw: 0.7 };
+    const from = { x: 3, y: 1, z: -2, yaw: 2 };
+    const by = { x: 0.5, y: 0.25, z: 1.5, yaw: 0.7 };
     const back = stepTo(from, goOn(from, by));
-    for (const k of ['x', 'z', 'yaw'] as const) expect(back[k]).toBeCloseTo(by[k], 12);
+    for (const k of ['x', 'y', 'z', 'yaw'] as const) expect(back[k]).toBeCloseTo(by[k], 12);
     // One metre to the front of something facing +X.
-    expect(goOn({ x: 0, z: 0, yaw: Math.PI / 2 }, { x: 0, z: 1, yaw: 0 }).x).toBeCloseTo(1, 12);
+    expect(goOn({ x: 0, y: 0, z: 0, yaw: Math.PI / 2 }, { x: 0, y: 0, z: 1, yaw: 0 }).x).toBeCloseTo(1, 12);
   });
 });
 
@@ -93,15 +105,16 @@ describe('the search', () => {
   it('finds the clip that goes the way that is wanted', () => {
     const f = known(framesOf());
     const wanted = wantedFrame();
+    const onPath = (clip: number, t: number): PathPoint => ({ ...WALKER_CLIPS[clip]!.path(t), y: 0 });
     const best = (ahead: PathPoint[]): string => {
-      f.want(wanted, null, ahead);
-      return clipAt(f, f.nearest(wanted)!.frame).split(' ')[0]!;
+      want(f, wanted, null, ahead);
+      return clipAt(f, f.search('stand')!.nearest(wanted)!.frame).split(' ')[0]!;
     };
     expect(best(going(0, 0))).toBe('Stand');
     expect(best(going(0, 3))).toBe('Run');
     // Round to the left: as the walk that turns there does from its first second on.
-    expect(best(MATCH_AHEAD.map((t) => WALKER_CLIPS[5]!.path(1 + t)).map((p) => stepTo(WALKER_CLIPS[5]!.path(1), p)))).toBe('Left');
-    expect(best(MATCH_AHEAD.map((t) => WALKER_CLIPS[6]!.path(1 + t)).map((p) => stepTo(WALKER_CLIPS[6]!.path(1), p)))).toBe('Right');
+    expect(best(MATCH_AHEAD.map((t) => stepTo(onPath(5, 1), onPath(5, 1 + t))))).toBe('Left');
+    expect(best(MATCH_AHEAD.map((t) => stepTo(onPath(6, 1), onPath(6, 1 + t))))).toBe('Right');
   });
 
   it('goes on in the body it is in: walking on fits a frame of the walk best at that very frame', () => {
@@ -109,14 +122,16 @@ describe('the search', () => {
     const wanted = wantedFrame();
     const walk = f.clips.findIndex((c) => c.clip === 'Walk');
     const at = f.frameAt(walk, 0.4);
-    f.want(wanted, at, going(0, 1));
-    expect(f.distance(at, wanted)).toBeLessThan(1e-3);
-    expect(f.nearest(wanted)!.distance).toBeLessThan(1e-3);
+    const search = f.search('stand')!;
+    want(f, wanted, at, going(0, 1));
+    expect(search.distance(at, wanted)).toBeLessThan(1e-3);
+    expect(search.nearest(wanted)!.distance).toBeLessThan(1e-3);
   });
 
   it('passes over nothing nearer: every answer is the nearest of all frames, and none is given beyond a bound', () => {
     const f = known(framesOf());
     const wanted = wantedFrame();
+    const search = f.search('stand')!;
     const open = new Set<number>();
     // Frames at the end of a clip that does not loop are never taken: a search asked for them exactly finds another.
     for (let i = 0; i < f.count; i += 1) {
@@ -125,13 +140,13 @@ describe('the search', () => {
       if (c.loops ? i - c.first < c.count - 1 : time < c.duration - 0.3 + 1e-9) open.add(i);
     }
     for (let i = 0; i < f.count; i += 7) {
-      f.want(wanted, i, going(Math.sin(i), Math.cos(i * 3) * 2, Math.sin(i * 5)));
+      want(f, wanted, i, going(Math.sin(i), Math.cos(i * 3) * 2, Math.sin(i * 5)));
       let least = Infinity;
-      for (const k of open) least = Math.min(least, f.distance(k, wanted));
-      const found = f.nearest(wanted)!;
+      for (const k of open) least = Math.min(least, search.distance(k, wanted));
+      const found = search.nearest(wanted)!;
       expect(found.distance).toBeCloseTo(least, 9);
       expect(open.has(found.frame)).toBe(true);
-      expect(f.nearest(wanted, least * 0.999)).toBeNull();
+      expect(search.nearest(wanted, least * 0.999)).toBeNull();
     }
   });
 });

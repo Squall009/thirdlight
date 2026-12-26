@@ -51,6 +51,8 @@
  * counts seconds. It fades to and from other states like any state.
  */
 
+import type { MatchUse } from '@thirdlight/project-model';
+
 import type { LookPose } from './look-at';
 
 export type AnimatorValue = number | boolean;
@@ -61,10 +63,15 @@ export interface AnimatorClipLike {
   readonly duration: number;
 }
 
+/** A clip of a matching state, and what it is for (absent: going about on foot). */
+export interface AnimatorMatchClipLike extends AnimatorClipLike {
+  readonly use?: MatchUse;
+}
+
 /** A matching state's clips, and the bones they are read at (absent: found in the model). */
 export interface AnimatorMatchLike {
   readonly kind: 'match';
-  readonly clips: readonly AnimatorClipLike[];
+  readonly clips: readonly AnimatorMatchClipLike[];
   readonly root?: string;
   readonly feet?: readonly [left: string, right: string];
   readonly blend?: number;

@@ -36,6 +36,7 @@ import type { BodyMeeting3D, CharacterPush3D } from './ports-bodies';
 import type { EntityV3 } from '@thirdlight/project-model';
 import { capsuleAtHeight, character3DOf, character3DPhysicsOf, playerCapsuleOf } from './scene-set';
 import type { Character3DStatus, Steering } from './character-moves';
+import type { Doing } from './motion-path';
 import type { CapsuleControl, GameplaySettings, PlayerCapsule, SimulationPhase, TransformState } from './types';
 
 /** A physics port throw/validation failure (fail-stop `physics_port_error`). */
@@ -330,6 +331,21 @@ export class PlayerControllers {
   /** Where a controller is taking its character and how fast it gets there (null: its input does not move it on its feet). */
   steering(id: string): Steering | null {
     return this.host.status3D(id)?.steering ?? null;
+  }
+
+  /** What a controller did in the last step besides going its way: whether something carried it, how fast it rose, how low it is and what its hands did (on a ladder what they do on a wall). */
+  doing(id: string): Doing {
+    const status = this.host.status3D(id);
+    const { hz } = this.host;
+    const { x, y, z } = this.result(id)?.applied ?? { x: 0, y: 0, z: 0 };
+    const yaw = status?.yaw ?? 0;
+    const ladder = status?.climbVolume != null ? { move: 'wall' as const, progress: 1, along: (z * Math.sin(yaw) - x * Math.cos(yaw)) * hz, up: y * hz, way: null } : null;
+    return {
+      grounded: this.grounded(id) || status?.swimming === true,
+      vy: y * hz,
+      stance: status?.stance ?? 'stand',
+      hands: status?.parkour != null ? { ...status.parkour, way: status.parkourWay ?? null } : ladder,
+    };
   }
 
   /** Whether a controller has a stance (standing: every one). */

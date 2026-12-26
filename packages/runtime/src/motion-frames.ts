@@ -1,57 +1,34 @@
 /**
- * The frames a matching motion chooses from: every frame of a set of clips,
- * each with a description of how it moves and where it goes next, and the
- * search for the frame that fits a wanted description best.
+ * Every frame of a matching motion's clips, and what can be asked of them.
  *
- * - **The path.** One bone carries a clip over the ground: a root bone made
- *   for it, or the hips. Its place on the ground and its facing are the
- *   clip's path; hips sway with each step, so their path is smoothed. What
- *   the bone does besides (its height, its lean, the sway) stays in the pose,
- *   relative to the path.
- * - **A description** (27 numbers, in the path's own frame): where both feet
- *   are and how they move, how the hips move, and where the path will be and
- *   face a third, two thirds and a whole second later. Every group of numbers
- *   is scaled by how much it varies over the clips, so centimetres and
- *   metres a second weigh alike.
+ * By time: where a clip's path goes, where the bone that carries it is about
+ * that path, which feet stand, how the body is. By use: the search among the
+ * moments a character goes about or holds on with (`frame-search.ts`), and the
+ * pieces a move made once is played from.
+ *
  * - **Past a clip's end** its path goes straight on at the last speed. A clip
- *   that ends in the pose and the motion it starts with loops: its path
- *   goes on from its start.
- * - **The search** is over every frame; frames lie in groups with the least
- *   and the most each number reaches in them, and a group that cannot hold a
- *   better frame is passed over.
+ *   that ends in the pose and the motion it starts with loops: its path goes
+ *   on from its start.
+ * - **A jump** in a clip that goes about is a piece for the air. Nobody on
+ *   their feet plays into it: the clip ends for them before it gathers itself
+ *   for the jump, and begins again where it lands.
  *
- * Read from the model's rig at 30 frames a second. Pure and deterministic,
- * like the poser it reads with.
+ * Pure and deterministic, like the poser it reads with.
  */
-import { composeMat4, decomposeMat4, invertMat4, mat4, mulMat4, quatMultiply, smoothSamples, type Mat4, type Quat } from '@thirdlight/shared';
-import { findFeet, type ModelRigChannel } from '@thirdlight/project-model';
+import { decomposeMat4, invertMat4, mat4, quatMultiply, type Mat4, type Quat } from '@thirdlight/shared';
 
-import type { AnimatorClipLike, AnimatorMatchLike } from './animator';
-import { sampleChannel, type RigPoser } from './rig-pose';
-
-/** What a matching motion plays from. */
-export type MatchMotionLike = Pick<AnimatorMatchLike, 'clips' | 'root' | 'feet'>;
-
-/** A place on the ground and a facing (radians about +Y, 0 along +Z). */
-export interface PathPoint {
-  x: number;
-  z: number;
-  yaw: number;
-}
-
-/** A description to look for: its numbers (scaled) and how many of them count (a body that is in none of the frames is matched by its path alone). */
-export interface WantedFrame {
-  readonly numbers: Float64Array;
-  size: number;
-}
-
-export const wantedFrame = (): WantedFrame => ({ numbers: new Float64Array(DESCRIPTION_SIZE), size: DESCRIPTION_SIZE });
+import { AHEAD_SIZE, BODY_SIZE, describeAhead, FEET_AT, FEET_SPEED, FrameSearch, HANDS_AT, HIPS_AT, HIPS_SPEED, MATCH_AHEAD } from './frame-search';
+import { ClipPath, GATHERS, goesOf, legsOf, nodesOf, readClip, type Goes, type MatchMotionLike, type ReadClip, type ReadModel, type Use } from './motion-clips';
+import { goOn, seen, stepTo, type PathPoint } from './path-point';
+import type { RigPoser } from './rig-pose';
 
 /** One clip of the set. */
 export interface MatchClip {
   readonly assetId: string;
   readonly clip: string;
   readonly duration: number;
+  readonly use: Use;
+  readonly goes: Goes;
   /** Its first frame in the set, how many it has and the seconds from one to the next. */
   readonly first: number;
   readonly count: number;
@@ -59,196 +36,34 @@ export interface MatchClip {
   readonly loops: boolean;
 }
 
-/** Frames a second the clips are read at. */
-const RATE = 30;
-/** How far ahead the path is compared (seconds). */
-export const MATCH_AHEAD: readonly number[] = Object.freeze([1 / 3, 2 / 3, 1]);
+/** A piece of a clip that a move made once is played from. */
+export interface MatchPiece {
+  readonly clip: number;
+  /** Seconds in the clip. */
+  readonly from: number;
+  readonly to: number;
+  /** Where the clip takes its object from the one to the other, as seen by one that faces the way it does at the end; and the highest that gets over its start. */
+  readonly way: PathPoint;
+  readonly top: number;
+}
+
 /** Seconds at the end of a clip that no search picks: a clip chosen there would be over before it has faded in. */
 const TAIL = 0.3;
-/** Half the width of the smoothing of a path the hips carry (seconds). */
-const HIPS_SMOOTHING = 0.4;
-
-/** The description: the path ahead first (the search gives up on a frame soonest by it), then the hips and the feet. */
-const PATH_AT = 0;
-const PATH_FACING = 6;
-const HIPS_SPEED = 12;
-const FEET_SPEED = 15;
-const FEET_AT = 21;
-export const DESCRIPTION_SIZE = 27;
-/** The groups of numbers scaled together: where they start, how many, how much they count. */
-const GROUPS: readonly (readonly [at: number, size: number, weight: number])[] = [
-  [PATH_AT, 6, 1], [PATH_FACING, 6, 1.5], [HIPS_SPEED, 3, 1], [FEET_SPEED, 3, 1], [FEET_SPEED + 3, 3, 1], [FEET_AT, 3, 0.75], [FEET_AT + 3, 3, 0.75],
-];
-
-/**
- * A fade hides a small jump of the body well and any large one about as badly: a body this far from a frame's counts
- * half of it, one further away ever less. So a set of few clips, with nothing between a walk and a run, still gets from
- * the one to the other once the path asks for it.
- */
-const FAR = 20;
-const counted = (d: number): number => (d * FAR) / (d + FAR);
-/** The distance that counts `c`. */
-const uncounted = (c: number): number => (c < FAR ? (c * FAR) / (FAR - c) : Infinity);
-
-/** Frames in a group the search can pass over, and groups in a larger one. */
-const SMALL = 16;
-const LARGE = 4;
 
 /** A foot stands while its ball is this near to its height at rest and this slow (of the legs' length, and a second). */
 const STANDS_LOW = 0.06;
 const STANDS_STILL = 0.8;
 
-/** A looping clip's first and last frame differ by less than this much of the legs' length (the feet's and the hips' places), and this much of it a second (the hips' speed). */
-const LOOP_PLACE = 0.02;
-const LOOP_SPEED = 0.35;
 /** A set none of whose clips goes this much of the legs' length a second has no path to match. */
 const TRAVELS = 0.3;
-/** A bone that gets this much of the legs' length away from where a clip has it at the start carries the clip. */
-const CARRIES = 0.5;
-/** Places of a clip looked at to find that bone. */
-const LOOKS = 9;
 
-/** Numbers of a frame's {@link MotionFrames.place}: the root bone's translation and rotation relative to the path. */
+/** Numbers of a frame's path and of its place: the root bone's translation and rotation relative to the path. */
+const PATH = 4;
 const PLACE = 7;
 
-/** `p` as seen from `from`: the vector turned into its frame. */
-const seen = (from: PathPoint, x: number, z: number): [number, number] => {
-  const c = Math.cos(from.yaw);
-  const s = Math.sin(from.yaw);
-  return [x * c - z * s, x * s + z * c];
-};
+/** The uses in the order their clips are laid out in. */
+const order = (use: Use): number => ['stand', 'crouch', 'prone', 'air', 'hang', 'wall'].indexOf(use);
 
-/** `by` (a step in `at`'s own frame) taken from `at`. */
-export function goOn(at: PathPoint, by: PathPoint): PathPoint {
-  const c = Math.cos(at.yaw);
-  const s = Math.sin(at.yaw);
-  return { x: at.x + by.x * c + by.z * s, z: at.z - by.x * s + by.z * c, yaw: at.yaw + by.yaw };
-}
-
-/** The step that takes `from` to `to`, in `from`'s own frame. */
-export function stepTo(from: PathPoint, to: PathPoint): PathPoint {
-  const [x, z] = seen(from, to.x - from.x, to.z - from.z);
-  return { x, z, yaw: to.yaw - from.yaw };
-}
-
-/** Write point `k` of the path ahead (a step in the path's own frame) into a description that starts at `at`. */
-function describePath(out: Float64Array, at: number, k: number, to: PathPoint): void {
-  out[at + PATH_AT + k * 2] = to.x;
-  out[at + PATH_AT + k * 2 + 1] = to.z;
-  out[at + PATH_FACING + k * 2] = Math.sin(to.yaw);
-  out[at + PATH_FACING + k * 2 + 1] = Math.cos(to.yaw);
-}
-
-/** What is read of one clip before it is described: in every frame the root bone's matrix, the feet and the hips, in the model's space. */
-interface RawClip {
-  readonly count: number;
-  readonly step: number;
-  readonly root: readonly Mat4[];
-  readonly feet: readonly [readonly number[][], readonly number[][]];
-  /** The joints the feet stand on. */
-  readonly balls: readonly [readonly number[][], readonly number[][]];
-  readonly hips: readonly number[][];
-}
-
-/** The nodes a motion is read at. */
-interface MotionNodes {
-  readonly root: number;
-  readonly hips: number;
-  readonly feet: readonly [number, number];
-  /** The toes' joints (the feet themselves in a rig without them). */
-  readonly balls: readonly [number, number];
-}
-
-/** The nodes a clip is read at: the chains down to them, parents first. */
-function chainsTo(poser: RigPoser, nodes: readonly number[]): number[] {
-  const all = new Set<number>();
-  for (const node of nodes) for (let i = node; i >= 0; i = poser.rig.nodes[i]!.parent) all.add(i);
-  return [...all].sort((a, b) => a - b);
-}
-
-/** The topmost of `nodes` (parents first) that goes somewhere in one of the clips, or null. */
-function carrierOf(poser: RigPoser, clips: readonly AnimatorClipLike[], nodes: readonly number[], foot: number): number | null {
-  const placeAt = (node: number, clip: AnimatorClipLike | null, time: number): Mat4 =>
-    poser.nodeMatrix(node, clip === null ? null : { state: '', clips: [{ assetId: clip.assetId, clip: clip.clip, time, weight: 1 }] }, mat4());
-  const [hips, ankle] = [placeAt(nodes[nodes.length - 1]!, null, 0), placeAt(foot, null, 0)];
-  const far = CARRIES * Math.hypot(hips[12]! - ankle[12]!, hips[13]! - ankle[13]!, hips[14]! - ankle[14]!);
-  const goes = (node: number): boolean =>
-    clips.some((clip) => {
-      const from = placeAt(node, clip, 0);
-      return Array.from({ length: LOOKS - 1 }, (_, i) => placeAt(node, clip, (clip.duration * (i + 1)) / (LOOKS - 1))).some((m) => Math.hypot(m[12]! - from[12]!, m[14]! - from[14]!) > far);
-    });
-  return nodes.find(goes) ?? null;
-}
-
-function readClip(poser: RigPoser, clip: AnimatorClipLike, nodes: MotionNodes, chain: readonly number[]): RawClip | null {
-  const channels = poser.channelsOf(clip.assetId, clip.clip);
-  if (channels === null) return null;
-  const count = Math.max(1, Math.round(clip.duration * RATE) + 1);
-  const step = count > 1 ? clip.duration / (count - 1) : 1 / RATE;
-  const driven = chain.map((node) => {
-    return { node, rest: poser.rig.nodes[node]!, t: channels[node * 3], r: channels[node * 3 + 1], s: channels[node * 3 + 2], world: mat4() };
-  });
-  const at = new Map(driven.map((d) => [d.node, d.world]));
-  const local = mat4();
-  const [t, r, s] = [[0, 0, 0], [0, 0, 0, 1], [1, 1, 1]];
-  const place = (node: number): number[] => Array.from(at.get(node)!.subarray(12, 15));
-  const raw = { count, step, root: [] as Mat4[], feet: [[], []] as [number[][], number[][]], balls: [[], []] as [number[][], number[][]], hips: [] as number[][] };
-  for (let f = 0; f < count; f += 1) {
-    const time = f * step;
-    for (const d of driven) {
-      const read = (ch: ModelRigChannel | undefined, rest: readonly number[], out: number[]): number[] => {
-        if (ch !== undefined) sampleChannel(ch, time, out);
-        return ch === undefined ? (rest as number[]) : out;
-      };
-      composeMat4(local, read(d.t, d.rest.t, t), read(d.r, d.rest.r, r), read(d.s, d.rest.s, s));
-      const parent = at.get(d.rest.parent);
-      if (parent === undefined) d.world.set(local);
-      else mulMat4(d.world, parent, local);
-    }
-    raw.root.push(at.get(nodes.root)!.slice());
-    for (const side of [0, 1]) {
-      raw.feet[side]!.push(place(nodes.feet[side]!));
-      raw.balls[side]!.push(place(nodes.balls[side]!));
-    }
-    raw.hips.push(place(nodes.hips));
-  }
-  return raw;
-}
-
-const minus = (a: readonly number[], b: readonly number[]): number[] => [a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!];
-const lengthOf = (v: readonly number[]): number => Math.hypot(v[0]!, v[1]!, v[2]!);
-
-/** A clip's path: places by frame, on past its end. */
-class ClipPath {
-  /** What a looping clip's path goes in one pass, or what another's goes in a frame past its end. */
-  private readonly on: PathPoint;
-
-  constructor(private readonly points: readonly PathPoint[], private readonly loops: boolean) {
-    const last = points.length - 1;
-    // The last speed, over a few frames.
-    const back = Math.min(3, last);
-    const from = points[last - back]!;
-    const to = points[last]!;
-    this.on = loops ? stepTo(points[0]!, to) : { x: back > 0 ? (to.x - from.x) / back : 0, z: back > 0 ? (to.z - from.z) / back : 0, yaw: 0 };
-  }
-
-  /** The path at frame `f` (any number from 0). */
-  at(f: number): PathPoint {
-    const last = this.points.length - 1;
-    if (f <= last || last === 0) {
-      const i = Math.min(last, Math.floor(f));
-      const a = this.points[i]!;
-      const b = this.points[Math.min(last, i + 1)]!;
-      const k = Math.min(1, f - i);
-      return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k, yaw: a.yaw + (b.yaw - a.yaw) * k };
-    }
-    const end = this.points[last]!;
-    if (!this.loops) return { x: end.x + this.on.x * (f - last), z: end.z + this.on.z * (f - last), yaw: end.yaw };
-    return goOn(goOn(this.points[0]!, this.on), stepTo(this.points[0]!, this.at(f - last)));
-  }
-}
-
-/** Every frame of a motion's clips. */
 export class MotionFrames {
   readonly clips: MatchClip[] = [];
   readonly count: number;
@@ -257,236 +72,204 @@ export class MotionFrames {
   /** The root bone's node name, and the feet's. */
   readonly root: string;
   readonly feet: readonly [left: string, right: string];
-  /** Path (x, z, yaw) and root bone (relative to it) by frame. */
+  /** The hips carry the clips: where they go is partly how the body holds itself. */
+  readonly hipsCarry: boolean;
+  /** Its rig's hands are known. */
+  readonly hasHands: boolean;
+  /** By frame: the path, the root bone about it, the path ahead and the body (the model's units). */
   private readonly path: Float64Array;
   private readonly place: Float64Array;
-  /** Descriptions, scaled. */
-  private readonly described: Float32Array;
+  private readonly ahead: Float32Array;
+  private readonly bodies: Float32Array;
   /** 1: a search may pick it. */
   private readonly open: Uint8Array;
+  /** Seconds a character on its feet may play on from it. */
+  private readonly left: Float32Array;
   /** Which feet stand: 1 the first, 2 the second. */
   private readonly down: Uint8Array;
   private readonly clipOf: Uint16Array;
-  private readonly mean = new Float64Array(DESCRIPTION_SIZE);
-  private readonly scale = new Float64Array(DESCRIPTION_SIZE);
-  /** Least and most of each number in groups of frames, and in groups of those. */
-  private readonly small: Float32Array;
-  private readonly large: Float32Array;
+  private readonly searches = new Map<Use, FrameSearch>();
+  private readonly pieces = new Map<Use, MatchPiece[]>();
   /** The root bone's parent at rest, inverted: its rotation and its matrix. */
   private readonly toParent: Mat4;
   private readonly toParentTurn: Quat;
 
   /** The frames of a motion on a rig, or why there are none. */
   static of(poser: RigPoser, motion: MatchMotionLike): MotionFrames | string {
-    const named = motion.feet ?? findFeet(poser.rig.nodes);
-    if (named === null) return 'no feet are found by the names of the model\'s bones (name them: the left foot and the right one)';
-    const missing = [...(motion.root !== undefined ? [motion.root] : []), ...named].find((n) => poser.nodeIndex(n) < 0);
-    if (missing !== undefined) return `the model has no bone "${missing}"`;
-    const feet: [number, number] = [poser.nodeIndex(named[0]), poser.nodeIndex(named[1])];
-    const up = (node: number): number[] => chainsTo(poser, [node]).reverse();
-    const hips = up(feet[0]).find((n) => up(feet[1]).includes(n));
-    if (hips === undefined) return `its feet "${named[0]}" and "${named[1]}" are on no common body`;
-    const ballOf = (foot: number): number => {
-      const toes = poser.rig.nodes.findIndex((n) => n.parent === foot);
-      return toes < 0 ? foot : toes;
-    };
-    const root = motion.root !== undefined ? poser.nodeIndex(motion.root) : (carrierOf(poser, motion.clips, up(hips).reverse(), feet[0]) ?? hips);
-    const nodes: MotionNodes = { root, hips, feet, balls: [ballOf(feet[0]), ballOf(feet[1])] };
-    const chain = chainsTo(poser, [nodes.root, ...nodes.balls]);
-    const raw: { clip: AnimatorClipLike; raw: RawClip }[] = [];
+    const nodes = nodesOf(poser, motion);
+    if (typeof nodes === 'string') return nodes;
+    const rest = (node: number): Mat4 => poser.nodeMatrix(node, null, mat4());
+    const model: ReadModel = { nodes, rest: rest(nodes.root), legs: legsOf(poser, nodes), balls: [rest(nodes.balls[0])[13]!, rest(nodes.balls[1])[13]!] };
+    const read: ReadClip[] = [];
     for (const clip of motion.clips) {
-      const r = readClip(poser, clip, nodes, chain);
+      const r = readClip(poser, clip, model);
       if (r === null) return `the build has no clip "${clip.clip}" for it`;
-      raw.push({ clip, raw: r });
+      read.push(r);
     }
-    const frames = new MotionFrames(poser, nodes, raw);
-    const fastest = Math.max(...frames.clips.map((c) => frames.speedOf(c)));
-    return fastest < TRAVELS * frames.legs ? `none of its clips goes anywhere: the bone "${frames.root}" stays on the spot in all of them (clips made "in place" have no path to match)` : frames;
+    if (!read.some((r) => r.use === 'stand')) return 'none of its clips is for going about on foot';
+    // One use's frames lie together.
+    read.sort((a, b) => order(a.use) - order(b.use) || (a.use < b.use ? -1 : a.use > b.use ? 1 : 0));
+    const frames = new MotionFrames(poser, model, read);
+    return frames.fastest('stand') < TRAVELS * frames.legs ? `none of its clips goes anywhere: the bone "${frames.root}" stays on the spot in all of them (clips made "in place" have no path to match)` : frames;
   }
 
-  private constructor(poser: RigPoser, nodes: MotionNodes, raw: readonly { clip: AnimatorClipLike; raw: RawClip }[]) {
+  private constructor(poser: RigPoser, model: ReadModel, read: readonly ReadClip[]) {
+    const { nodes } = model;
     this.root = poser.rig.nodes[nodes.root]!.name;
     this.feet = [poser.rig.nodes[nodes.feet[0]]!.name, poser.rig.nodes[nodes.feet[1]]!.name];
-    const rest = (node: number): Mat4 => poser.nodeMatrix(node, null, mat4());
-    const at = (node: number): number[] => Array.from(rest(node).subarray(12, 15));
-    this.legs = Math.max(1e-6, lengthOf(minus(at(nodes.hips), at(nodes.feet[0]))));
+    this.legs = model.legs;
+    this.hipsCarry = nodes.root === nodes.hips;
+    this.hasHands = nodes.hands !== null;
     const parent = poser.rig.nodes[nodes.root]!.parent;
-    this.toParent = invertMat4(mat4(), parent < 0 ? mat4() : rest(parent));
+    this.toParent = invertMat4(mat4(), parent < 0 ? mat4() : poser.nodeMatrix(parent, null, mat4()));
     this.toParentTurn = [0, 0, 0, 1];
     decomposeMat4(this.toParent, [0, 0, 0], this.toParentTurn, [1, 1, 1]);
-    const restTurn: Quat = [0, 0, 0, 1];
-    decomposeMat4(rest(nodes.root), [0, 0, 0], restTurn, [1, 1, 1]);
-    const fromRest: Quat = [-restTurn[0], -restTurn[1], -restTurn[2], restTurn[3]];
 
-    this.count = raw.reduce((n, r) => n + r.raw.count, 0);
-    this.path = new Float64Array(this.count * 3);
+    this.count = read.reduce((n, r) => n + r.count, 0);
+    this.path = new Float64Array(this.count * PATH);
     this.place = new Float64Array(this.count * PLACE);
-    this.described = new Float32Array(this.count * DESCRIPTION_SIZE);
+    this.ahead = new Float32Array(this.count * AHEAD_SIZE);
+    this.bodies = new Float32Array(this.count * BODY_SIZE);
     this.open = new Uint8Array(this.count);
+    this.left = new Float32Array(this.count);
     this.down = new Uint8Array(this.count);
-    const low = nodes.balls.map((n) => at(n)[1]! + STANDS_LOW * this.legs);
     this.clipOf = new Uint16Array(this.count);
-    const numbers = new Float64Array(this.count * DESCRIPTION_SIZE);
+    const low = model.balls.map((y) => y + STANDS_LOW * this.legs);
     let first = 0;
-    for (const { clip, raw: r } of raw) {
-      this.addClip(clip, r, first, fromRest, nodes.root === nodes.hips, low, numbers);
+    for (const r of read) {
+      this.addClip(r, first, low);
       first += r.count;
     }
-    this.scaleBy(numbers);
-    this.small = this.bounds(SMALL);
-    this.large = this.bounds(SMALL * LARGE);
+    for (const use of new Set(read.map((r) => r.use))) {
+      if (goesOf(use) === 'once' || use === 'air') continue;
+      const of = this.clips.filter((c) => c.use === use);
+      const from = of[0]!.first;
+      const range = { first: from, count: of.reduce((n, c) => n + c.count, 0), ahead: this.ahead, bodies: this.bodies, open: this.open };
+      this.searches.set(use, goesOf(use) === 'ground' ? new FrameSearch(range, null, false) : new FrameSearch(range, this.legs, this.hasHands));
+    }
   }
 
-  private addClip(clip: AnimatorClipLike, raw: RawClip, first: number, fromRest: Quat, hipsCarry: boolean, low: readonly number[], numbers: Float64Array): void {
-    const { count, step } = raw;
-    const turnsOf: Quat[] = [];
-    const placesOf: number[][] = [];
-    let points: PathPoint[] = [];
-    raw.root.forEach((m) => {
-      const [t, r]: [number[], Quat] = [[0, 0, 0], [0, 0, 0, 1]];
-      decomposeMat4(m, t, r, [1, 1, 1]);
-      turnsOf.push(r);
-      placesOf.push(t);
-      // The facing: where the turn since the rest pose takes the model's front.
-      const [x, y, z, w] = quatMultiply(r, fromRest);
-      const yaw = Math.atan2(2 * (x * z + w * y), 1 - 2 * (x * x + y * y));
-      const last = points[points.length - 1]?.yaw ?? yaw;
-      points.push({ x: t[0]!, z: t[2]!, yaw: last + Math.atan2(Math.sin(yaw - last), Math.cos(yaw - last)) });
-    });
-    const loops = this.loopsAt(raw, points);
-    if (hipsCarry) points = this.withoutSway(points, step, loops);
-    const path = new ClipPath(points, loops);
-    this.clips.push({ assetId: clip.assetId, clip: clip.clip, duration: clip.duration, first, count, step, loops });
-
-    // The last frames of a clip that ends are no place to start.
-    const tail = loops || count === 1 ? 0 : Math.min(count - 1, Math.ceil(TAIL / step));
+  private addClip(r: ReadClip, first: number, low: readonly number[]): void {
+    const { count, step, loops, use, path } = r;
+    const clip = this.clips.length;
+    const goes = goesOf(use);
+    this.clips.push({ assetId: r.ref.assetId, clip: r.ref.clip, duration: r.ref.duration, use, goes, first, count, step, loops });
+    this.addPieces(r, clip, goes);
     const last = count - 1;
+    // How something thrown rises in a jump, which the object does by itself.
+    const lift = new Float64Array(count);
+    for (const { from, to, rise } of r.flights) {
+      for (let f = from; f <= to; f += 1) lift[f] = rise * 4 * ((f - from) / Math.max(1, to - from)) * ((to - f) / Math.max(1, to - from));
+    }
     /** How a point moves at frame `f` (units a second), across a loop's end too. */
     const speedOf = (places: readonly (readonly number[])[], f: number): number[] => {
+      const between = (a: number, b: number): number[] => [places[b]![0]! - places[a]![0]!, places[b]![1]! - places[a]![1]!, places[b]![2]! - places[a]![2]!];
       if (last === 0) return [0, 0, 0];
-      const across = loops && (f === 0 || f === last);
-      if (!across) {
+      if (!loops || (f !== 0 && f !== last)) {
         const [a, b] = [Math.max(0, f - 1), Math.min(last, f + 1)];
-        return minus(places[b]!, places[a]!).map((v) => v / ((b - a) * step));
+        return between(a, b).map((v) => v / ((b - a) * step));
       }
       // The frame before the first is the last but one, as the path stands there.
-      const back = minus(places[last]!, places[last - 1]!);
-      const on = minus(places[1]!, places[0]!);
-      const [bx, bz] = seen(points[last]!, back[0]!, back[2]!);
-      const [ox, oz] = seen(points[0]!, on[0]!, on[2]!);
-      const mid = goOn({ x: 0, z: 0, yaw: points[f]!.yaw }, { x: (bx + ox) / 2, z: (bz + oz) / 2, yaw: 0 });
+      const [back, on] = [between(last - 1, last), between(0, 1)];
+      const [bx, bz] = seen(path[last]!.yaw, back[0]!, back[2]!);
+      const [ox, oz] = seen(path[0]!.yaw, on[0]!, on[2]!);
+      const mid = goOn({ x: 0, y: 0, z: 0, yaw: path[f]!.yaw }, { x: (bx + ox) / 2, y: 0, z: (bz + oz) / 2, yaw: 0 });
       return [mid.x / step, (back[1]! + on[1]!) / 2 / step, mid.z / step];
     };
+    const goesOnTo = new ClipPath(path, loops);
+    const [t, q]: [number[], Quat] = [[0, 0, 0], [0, 0, 0, 1]];
     for (let f = 0; f < count; f += 1) {
-      const p = points[f]!;
+      const p = path[f]!;
       const i = first + f;
-      this.path.set([p.x, p.z, p.yaw], i * 3);
-      this.clipOf[i] = this.clips.length - 1;
-      this.open[i] = f < count - tail && !(loops && f === last && last > 0) ? 1 : 0;
-      const [px, pz] = seen(p, placesOf[f]![0]! - p.x, placesOf[f]![2]! - p.z);
-      this.place.set([px, placesOf[f]![1]!, pz, ...quatMultiply([0, Math.sin(-p.yaw / 2), 0, Math.cos(-p.yaw / 2)], turnsOf[f]!)], i * PLACE);
+      const up = p.y + lift[f]!;
+      this.path.set([p.x, p.y, p.z, p.yaw], i * PATH);
+      this.clipOf[i] = clip;
+      decomposeMat4(r.root[f]!, t, q, [1, 1, 1]);
+      const [px, pz] = seen(p.yaw, t[0]! - p.x, t[2]! - p.z);
+      this.place.set([px, t[1]! - up, pz, ...quatMultiply([0, Math.sin(-p.yaw / 2), 0, Math.cos(-p.yaw / 2)], q)], i * PLACE);
+      const body = i * BODY_SIZE;
       const put = (at: number, x: number, y: number, z: number): void => {
-        const [sx, sz] = seen(p, x, z);
-        numbers.set([sx, y, sz], i * DESCRIPTION_SIZE + at);
+        const [sx, sz] = seen(p.yaw, x, z);
+        this.bodies.set([sx, y, sz], body + at);
       };
-      const hips = speedOf(raw.hips, f);
-      put(HIPS_SPEED, hips[0]!, hips[1]!, hips[2]!);
-      raw.feet.forEach((places, side) => {
-        const v = speedOf(places, f);
-        put(FEET_SPEED + side * 3, v[0]!, v[1]!, v[2]!);
-        put(FEET_AT + side * 3, places[f]![0]! - p.x, places[f]![1]!, places[f]![2]! - p.z);
-        const ball = speedOf(raw.balls[side]!, f);
-        if (raw.balls[side]![f]![1]! < low[side]! && Math.hypot(ball[0]!, ball[2]!) < STANDS_STILL * this.legs) this.down[i]! |= 1 << side;
-      });
-      MATCH_AHEAD.forEach((seconds, k) => {
-        describePath(numbers, i * DESCRIPTION_SIZE, k, stepTo(p, path.at(f + seconds / step)));
-      });
+      const putPlace = (at: number, v: readonly number[]): void => put(at, v[0]! - p.x, v[1]! - up, v[2]! - p.z);
+      const putSpeed = (at: number, v: readonly number[]): void => put(at, v[0]!, v[1]!, v[2]!);
+      this.bodies[body + HIPS_AT] = r.hips[f]![1]! - up;
+      putSpeed(HIPS_SPEED, speedOf(r.hips, f));
+      for (const side of [0, 1] as const) {
+        putSpeed(FEET_SPEED + side * 3, speedOf(r.feet[side], f));
+        putPlace(FEET_AT + side * 3, r.feet[side][f]!);
+        if (r.hands !== null) putPlace(HANDS_AT + side * 3, r.hands[side][f]!);
+        const ball = speedOf(r.balls[side], f);
+        if (goes === 'ground' && r.balls[side][f]![1]! < low[side]! && Math.hypot(ball[0]!, ball[2]!) < STANDS_STILL * this.legs) this.down[i]! |= 1 << side;
+      }
+      if (goes !== 'once') describeAhead(this.ahead, i * AHEAD_SIZE, MATCH_AHEAD.map((seconds) => stepTo(p, goesOnTo.at(f + seconds / step))), goes === 'wall');
     }
+    this.close(r, first);
   }
 
-  /**
-   * Whether a clip ends as it starts: feet and hips in the same place about the root, and the hips moving alike (a
-   * foot's speed says nothing there: it may just come down).
-   */
-  private loopsAt(raw: RawClip, points: readonly PathPoint[]): boolean {
-    const last = raw.count - 1;
-    if (last < 2) return false;
-    const seenAt = (f: number, v: readonly number[]): number[] => {
-      const [x, z] = seen(points[f]!, v[0]!, v[2]!);
-      return [x, v[1]!, z];
+  /** The pieces of a clip for moves made once: its jumps, or all of it. */
+  private addPieces(r: ReadClip, clip: number, goes: Goes): void {
+    const add = (use: Use, piece: MatchPiece): void => {
+      this.pieces.set(use, [...(this.pieces.get(use) ?? []), piece]);
     };
-    const placeAt = (places: readonly (readonly number[])[], f: number): number[] => seenAt(f, minus(places[f]!, [points[f]!.x, 0, points[f]!.z]));
-    const [on, back] = [minus(raw.hips[1]!, raw.hips[0]!), minus(raw.hips[last]!, raw.hips[last - 1]!)];
-    const jolt = lengthOf(minus(seenAt(0, on), seenAt(last, back))) / raw.step;
-    return jolt < LOOP_SPEED * this.legs && [raw.hips, ...raw.feet].every((places) => lengthOf(minus(placeAt(places, 0), placeAt(places, last))) < LOOP_PLACE * this.legs);
+    for (const { from, to, rise } of r.flights) add('air', { clip, from: from * r.step, to: to * r.step, way: this.seenAtEnd(r, from, to), top: rise });
+    if (goes !== 'once') return;
+    const height = (f: number): number => r.root[f]![13]! - r.root[0]![13]!;
+    add(r.use, { clip, from: 0, to: r.ref.duration, way: this.seenAtEnd(r, 0, r.count - 1), top: r.root.reduce((top, _, f) => Math.max(top, height(f)), 0) });
   }
 
-  /** The path under hips that carry it: without the sway of each step. A loop's is smoothed across its end. */
-  private withoutSway(points: readonly PathPoint[], step: number, loops: boolean): PathPoint[] {
-    const half = Math.max(1, Math.round(HIPS_SMOOTHING / step));
-    const last = points.length - 1;
-    const pad = loops ? half : 0;
-    const once = stepTo(points[0]!, points[last]!);
-    const back = stepTo(points[last]!, points[0]!);
-    const at = (f: number): PathPoint => {
-      if (f < 0) return goOn(goOn(points[0]!, back), stepTo(points[0]!, at(f + last)));
-      if (f > last) return goOn(goOn(points[0]!, once), stepTo(points[0]!, at(f - last)));
-      return points[f]!;
-    };
-    const row = Array.from({ length: points.length + 2 * pad }, (_, i) => at(i - pad));
-    const [x, z, yaw] = [row.map((p) => p.x), row.map((p) => p.z), row.map((p) => p.yaw)].map((v) => smoothSamples(v, half));
-    return points.map((_, f) => ({ x: x![f + pad]!, z: z![f + pad]!, yaw: yaw![f + pad]! }));
+  /** The way of the bone that carries a clip between two frames, as seen by an object that faces the way it does at the second. */
+  private seenAtEnd(r: ReadClip, from: number, to: number): PathPoint {
+    const [a, b] = [r.root[from]!, r.root[to]!];
+    const end = r.path[to]!.yaw;
+    const [x, z] = seen(end, b[12]! - a[12]!, b[14]! - a[14]!);
+    return { x, y: b[13]! - a[13]!, z, yaw: r.facing[to]! - r.facing[from]! };
   }
 
-  /** Scale each group of numbers by how much it varies over the frames a search may pick. */
-  private scaleBy(numbers: Float64Array): void {
-    let n = 0;
-    for (let i = 0; i < this.count; i += 1) {
-      if (this.open[i] === 0) continue;
-      n += 1;
-      for (let k = 0; k < DESCRIPTION_SIZE; k += 1) this.mean[k]! += numbers[i * DESCRIPTION_SIZE + k]!;
+  /** How long a character on its feet or holding on may play on from each frame of a clip, and where a search may put it in. */
+  private close(r: ReadClip, first: number): void {
+    const { count, step, loops } = r;
+    if (goesOf(r.use) === 'once' || r.use === 'air') return;
+    if (loops || count === 1) {
+      this.left.fill(Infinity, first, first + count);
+      // A loop's last frame is its first again.
+      this.open.fill(1, first, first + Math.max(1, count - 1));
+      return;
     }
-    for (let k = 0; k < DESCRIPTION_SIZE; k += 1) this.mean[k]! /= Math.max(1, n);
-    const spread = new Float64Array(DESCRIPTION_SIZE);
-    for (let i = 0; i < this.count; i += 1) {
-      if (this.open[i] === 1) for (let k = 0; k < DESCRIPTION_SIZE; k += 1) spread[k]! += (numbers[i * DESCRIPTION_SIZE + k]! - this.mean[k]!) ** 2;
+    let from = 0;
+    for (const { stretchEnds, goesOnAt } of [...r.flights.map((j) => ({ stretchEnds: j.from - Math.ceil(GATHERS / step), goesOnAt: j.to })), { stretchEnds: count - 1, goesOnAt: count }]) {
+      const tail = Math.min(stretchEnds - from, Math.ceil(TAIL / step));
+      for (let f = from; f <= stretchEnds; f += 1) {
+        this.left[first + f] = (stretchEnds - f) * step;
+        this.open[first + f] = f <= stretchEnds - tail ? 1 : 0;
+      }
+      from = goesOnAt;
     }
-    for (const [at, size, weight] of GROUPS) {
-      let sum = 0;
-      for (let k = at; k < at + size; k += 1) sum += Math.sqrt(spread[k]! / Math.max(1, n)) / size;
-      for (let k = at; k < at + size; k += 1) this.scale[k] = sum > 1e-6 ? weight / sum : 0;
-    }
-    for (let i = 0; i < numbers.length; i += 1) this.described[i] = (numbers[i]! - this.mean[i % DESCRIPTION_SIZE]!) * this.scale[i % DESCRIPTION_SIZE]!;
   }
 
-  private bounds(size: number): Float32Array {
-    const groups = Math.ceil(this.count / size);
-    const out = new Float32Array(groups * 2 * DESCRIPTION_SIZE);
-    for (let g = 0; g < groups; g += 1) {
-      const at = g * 2 * DESCRIPTION_SIZE;
-      out.fill(Infinity, at, at + DESCRIPTION_SIZE);
-      out.fill(-Infinity, at + DESCRIPTION_SIZE, at + 2 * DESCRIPTION_SIZE);
-      for (let i = g * size; i < Math.min(this.count, (g + 1) * size); i += 1) {
-        if (this.open[i] === 0) continue;
-        for (let k = 0; k < DESCRIPTION_SIZE; k += 1) {
-          const v = this.described[i * DESCRIPTION_SIZE + k]!;
-          out[at + k] = Math.min(out[at + k]!, v);
-          out[at + DESCRIPTION_SIZE + k] = Math.max(out[at + DESCRIPTION_SIZE + k]!, v);
-        }
+  /** How fast the clips for a use go at their fastest (units a second, over a third of a second). */
+  fastest(use: Use): number {
+    let most = 0;
+    for (const c of this.clips) {
+      if (c.use !== use) continue;
+      const span = Math.min(c.count - 1, Math.round(MATCH_AHEAD[0]! / c.step));
+      for (let f = 0; span > 0 && f + span < c.count; f += 1) {
+        const [a, b] = [(c.first + f) * PATH, (c.first + f + span) * PATH];
+        most = Math.max(most, Math.hypot(this.path[b]! - this.path[a]!, this.path[b + 1]! - this.path[a + 1]!, this.path[b + 2]! - this.path[a + 2]!) / (span * c.step));
       }
     }
-    return out;
+    return most;
   }
 
-  /** How fast a clip goes over the ground at its fastest (units a second, over a third of a second). */
-  private speedOf(c: MatchClip): number {
-    const span = Math.min(c.count - 1, Math.round(MATCH_AHEAD[0]! / c.step));
-    let most = 0;
-    for (let f = 0; span > 0 && f + span < c.count; f += 1) {
-      const [a, b] = [(c.first + f) * 3, (c.first + f + span) * 3];
-      most = Math.max(most, Math.hypot(this.path[b]! - this.path[a]!, this.path[b + 1]! - this.path[a + 1]!) / (span * c.step));
-    }
-    return most;
+  /** The search among the moments for a use (null: no clip is for it, or it is a move made once). */
+  search(use: Use): FrameSearch | null {
+    return this.searches.get(use) ?? null;
+  }
+
+  /** The pieces a move made once is played from (none: no clip is for it). */
+  once(use: Use): readonly MatchPiece[] {
+    return this.pieces.get(use) ?? [];
   }
 
   /** The frame of clip `clip` nearest to `time`. */
@@ -502,25 +285,46 @@ export class MotionFrames {
     return { clip, time: (frame - c.first) * c.step };
   }
 
+  /** Seconds a character may play on from a time of a clip: until it ends, or gathers itself for a jump. */
+  lasts(clip: number, time: number): number {
+    return this.left[this.frameAt(clip, time)]!;
+  }
+
   /** Whether each foot stands at a time of a clip. */
   standing(clip: number, time: number): readonly [boolean, boolean] {
     const down = this.down[this.frameAt(clip, time)]!;
     return [(down & 1) !== 0, (down & 2) !== 0];
   }
 
+  /** The path ahead at a time of a clip, as `describeAhead` writes it. */
+  aheadAt(clip: number, time: number): Float32Array {
+    const at = this.frameAt(clip, time) * AHEAD_SIZE;
+    return this.ahead.subarray(at, at + AHEAD_SIZE);
+  }
+
+  /** The body at a time of a clip, as its object sees it: that is on the clip's path, or where `at` has it from there. */
+  bodyAt(clip: number, time: number, at: PathPoint | null, out: Float64Array): void {
+    const from = this.frameAt(clip, time) * BODY_SIZE;
+    for (let k = 0; k < BODY_SIZE; k += 1) out[k] = this.bodies[from + k]!;
+    if (at === null) return;
+    out[HIPS_AT]! -= at.y;
+    for (let k = HIPS_SPEED; k < BODY_SIZE; k += 3) {
+      const place = k >= FEET_AT;
+      const [x, z] = seen(at.yaw, out[k]! - (place ? at.x : 0), out[k + 2]! - (place ? at.z : 0));
+      out.set([x, out[k + 1]! - (place ? at.y : 0), z], k);
+    }
+  }
+
   /** What the clip's path does from `from` to `to` seconds (a looping clip's `to` may lie past its end), in the path's frame at `from`. */
   travel(clip: number, from: number, to: number): PathPoint {
     const c = this.clips[clip]!;
-    if (c.loops && to > c.duration) {
-      const rest = goOn({ x: 0, z: 0, yaw: 0 }, this.travel(clip, from, c.duration));
-      return goOn(rest, this.travel(clip, 0, Math.min(c.duration, to - c.duration)));
-    }
+    if (c.loops && to > c.duration) return goOn(this.travel(clip, from, c.duration), this.travel(clip, 0, Math.min(c.duration, to - c.duration)));
     const at = (time: number): PathPoint => {
       const f = Math.min(c.count - 1, Math.max(0, time / c.step));
       const i = Math.floor(f);
-      const [a, b, k] = [(c.first + i) * 3, (c.first + Math.min(c.count - 1, i + 1)) * 3, f - i];
-      const p = this.path;
-      return { x: p[a]! + (p[b]! - p[a]!) * k, z: p[a + 1]! + (p[b + 1]! - p[a + 1]!) * k, yaw: p[a + 2]! + (p[b + 2]! - p[a + 2]!) * k };
+      const [a, b, k] = [(c.first + i) * PATH, (c.first + Math.min(c.count - 1, i + 1)) * PATH, f - i];
+      const mix = (n: number): number => this.path[a + n]! + (this.path[b + n]! - this.path[a + n]!) * k;
+      return { x: mix(0), y: mix(1), z: mix(2), yaw: mix(3) };
     };
     return stepTo(at(from), at(to));
   }
@@ -545,66 +349,5 @@ export class MotionFrames {
       translation: [m[0]! * x + m[4]! * y + m[8]! * z + m[12]!, m[1]! * x + m[5]! * y + m[9]! * z + m[13]!, m[2]! * x + m[6]! * y + m[10]! * z + m[14]!],
       rotation: quatMultiply(this.toParentTurn, [place[3]!, place[4]!, place[5]!, place[6]!]),
     };
-  }
-
-  /** Look for the body as it is in `frame` (null: whatever it is) on the path through `ahead` (steps in the path's own frame, one for each of {@link MATCH_AHEAD}). */
-  want(out: WantedFrame, frame: number | null, ahead: readonly PathPoint[]): void {
-    const { numbers } = out;
-    ahead.forEach((p, k) => describePath(numbers, 0, k, p));
-    for (let k = 0; k < HIPS_SPEED; k += 1) numbers[k] = (numbers[k]! - this.mean[k]!) * this.scale[k]!;
-    out.size = frame === null ? HIPS_SPEED : DESCRIPTION_SIZE;
-    if (frame !== null) for (let k = HIPS_SPEED; k < DESCRIPTION_SIZE; k += 1) numbers[k] = this.described[frame * DESCRIPTION_SIZE + k]!;
-  }
-
-  /** How far a frame is from a wanted description: the squared distance of the paths, and what the bodies' counts (once it is past `most`, any number from there on). */
-  distance(frame: number, wanted: WantedFrame, most = Infinity): number {
-    const at = frame * DESCRIPTION_SIZE;
-    const sum = (from: number, to: number, limit: number): number => {
-      let d = 0;
-      for (let k = from; k < to && d < limit; k += 1) d += (this.described[at + k]! - wanted.numbers[k]!) ** 2;
-      return d;
-    };
-    const path = sum(0, HIPS_SPEED, most);
-    return path >= most || wanted.size === HIPS_SPEED ? path : path + counted(sum(HIPS_SPEED, DESCRIPTION_SIZE, uncounted(most - path)));
-  }
-
-  /** The frame nearest to a wanted description, if one is nearer than `within`. */
-  nearest(wanted: WantedFrame, within = Infinity): { frame: number; distance: number } | null {
-    const { numbers, size } = wanted;
-    let best = within;
-    let found = -1;
-    /** Whether a group may hold a nearer frame. */
-    const may = (bounds: Float32Array, group: number): boolean => {
-      const at = group * 2 * DESCRIPTION_SIZE;
-      const under = (from: number, to: number, limit: number): number => {
-        let sum = 0;
-        for (let k = from; k < to && sum < limit; k += 1) {
-          const v = numbers[k]!;
-          const d = v < bounds[at + k]! ? bounds[at + k]! - v : v > bounds[at + DESCRIPTION_SIZE + k]! ? v - bounds[at + DESCRIPTION_SIZE + k]! : 0;
-          sum += d * d;
-        }
-        return sum;
-      };
-      const path = under(0, HIPS_SPEED, best);
-      if (path >= best || size === HIPS_SPEED) return path < best;
-      const limit = uncounted(best - path);
-      return under(HIPS_SPEED, DESCRIPTION_SIZE, limit) < limit;
-    };
-    const span = SMALL * LARGE;
-    for (let g = 0; g * span < this.count; g += 1) {
-      if (!may(this.large, g)) continue;
-      for (let s = g * LARGE; s < (g + 1) * LARGE && s * SMALL < this.count; s += 1) {
-        if (!may(this.small, s)) continue;
-        for (let i = s * SMALL; i < Math.min(this.count, (s + 1) * SMALL); i += 1) {
-          if (this.open[i] === 0) continue;
-          const d = this.distance(i, wanted, best);
-          if (d < best) {
-            best = d;
-            found = i;
-          }
-        }
-      }
-    }
-    return found < 0 ? null : { frame: found, distance: best };
   }
 }

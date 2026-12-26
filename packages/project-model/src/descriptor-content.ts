@@ -9,7 +9,7 @@ import { ASSET_METRIC_CAPS, AUDIO_MAX_LATE_MS_DEFAULT, AUDIO_MAX_LATE_MS_LIMIT, 
 import { SHELL_SCREENS, SHELL_SIMULATE } from './shell';
 import { SAVE_LIMITS, SAVE_SECTIONS } from './save-schema';
 import { MAX_ANIMATOR_MORPHS } from './animator';
-import { ANIMATOR_CONDITION_OPS, ANIMATOR_PARAMETER_TYPES, MATCH_BLEND, MAX_ANIMATOR_CONDITIONS, MAX_ANIMATOR_EVENTS, MAX_ANIMATOR_LAYERS, MAX_ANIMATOR_PARAMETERS, MAX_ANIMATOR_STATES, MAX_ANIMATOR_TRANSITIONS, MAX_BLEND_CHILDREN, MAX_BLEND_GROUND_SPEED, MAX_LAYER_MASK, MAX_MATCH_CLIPS } from './animator';
+import { ANIMATOR_CONDITION_OPS, ANIMATOR_PARAMETER_TYPES, MATCH_BLEND, MATCH_USE_LABELS, MATCH_USES, MAX_ANIMATOR_CONDITIONS, MAX_ANIMATOR_EVENTS, MAX_ANIMATOR_LAYERS, MAX_ANIMATOR_PARAMETERS, MAX_ANIMATOR_STATES, MAX_ANIMATOR_TRANSITIONS, MAX_BLEND_CHILDREN, MAX_BLEND_GROUND_SPEED, MAX_LAYER_MASK, MAX_MATCH_CLIPS } from './animator';
 import { MAX_TRANSITION_FADE } from './blocks';
 import { MAX_COLLISION_LAYERS } from './components';
 import { LIGHT_LAYER_COUNT, MAX_LIGHT_LAYER_NAME } from './light-layers';
@@ -425,7 +425,10 @@ const CLIP = obj('clip', 'Clip', 'A named clip of a model asset.', [
 
 /** What a matching state has (the base layer's only). */
 const MATCHING: readonly FieldDescriptor[] = [
-  list('clips', 'Clips', `1–${MAX_MATCH_CLIPS} clips of recorded movement that goes somewhere: standing, starting, walking, running, turning, stopping. The state finds the moment in them that goes on best along the way the object is going, several times a second.`, obj('*', 'Clip', 'A clip of the set.', CLIP.fields), { required: true, when: when('kind', 'match'), minItems: 1, maxItems: MAX_MATCH_CLIPS }),
+  list('clips', 'Clips', `1–${MAX_MATCH_CLIPS} clips of recorded movement that goes somewhere: standing, starting, walking, running, turning, stopping. The state finds the moment in them that goes on best along the way the object is going, several times a second. Clips of jumps and climbs are for what their use says.`, obj('*', 'Clip', 'A clip of the set.', [
+    ...CLIP.fields,
+    enm('use', 'Used for', 'What the character does while the clip may play: how low it is, that it is in the air, or what its hands do (its controller\'s climbing and vaulting). Of the clips for the same thing the one plays that goes on best from the pose and goes the same way. Absent: it goes about on its feet; a jump in such a clip is found and kept for the air.', MATCH_USES, { labels: MATCH_USE_LABELS }),
+  ]), { required: true, when: when('kind', 'match'), minItems: 1, maxItems: MAX_MATCH_CLIPS }),
   str('root', 'Travel bone', 'The bone that carries the clips over the ground: a root bone made for it, or the hips. Absent: the topmost one that goes anywhere in them.', { ...NAME, format: 'boneName', when: when('kind', 'match') }),
   list('feet', 'Feet', 'The left and the right foot. Absent: found by the bones\' names.', str('*', 'Foot', 'A bone (node) name of the model\'s skeleton.', { ...NAME, format: 'boneName' }), { when: when('kind', 'match'), minItems: 2, maxItems: 2, unique: true }),
   num('blend', 'Fade', 'Seconds a change of clip takes.', { when: when('kind', 'match'), min: MATCH_BLEND.min, max: MATCH_BLEND.max, step: 0.05, unit: 's', default: MATCH_BLEND.default }),

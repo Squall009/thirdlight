@@ -7,6 +7,7 @@ import type { ControllerStance } from '@thirdlight/project-model';
 
 import { actionAxis, actionPhase } from './actions';
 
+import type { ParkourWay } from './character-parkour';
 import type { ControllerIntents } from './intents';
 import type { CharacterMoveResult3D, CharacterParkourState, PhysicsVec3 } from './ports';
 import type { StepContext } from './types';
@@ -48,6 +49,8 @@ export interface Character3DStatus {
   readonly height: number;
   /** The ledge, wall or obstacle it holds or passes (null: none). */
   readonly parkour: CharacterParkourState | null;
+  /** The way of the move it makes there (null: it makes none). */
+  readonly parkourWay: ParkourWay | null;
 }
 
 /** One player controller of the module: its controller and transform phases, a run restart, its status. */

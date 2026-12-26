@@ -7,7 +7,7 @@ import { packRigChannels, type ModelRig, type ModelRigClip } from '@thirdlight/p
 import { quatMultiply, type Quat } from '@thirdlight/shared';
 
 import type { AnimatorClipLike } from './animator';
-import type { PathPoint } from './motion-frames';
+import type { PathPoint } from './path-point';
 
 /** The hips' height as the figure goes (its knees a little bent), half their width, the length of a thigh (and of a shin), and the ankle's height. */
 const HIP = 0.92;
@@ -31,6 +31,9 @@ export const WALKER_NODES: ModelRig['nodes'] = [
   { name: 'toe_R', parent: 8, t: [0, 0, TOE], r: [0, 0, 0, 1], s: [1, 1, 1] },
 ];
 
+/** A place on the ground. */
+type OnGround = Omit<PathPoint, 'y'>;
+
 /** A foot stands from `from` to `to` (seconds) where the path has it at `at`. */
 export interface Stand {
   readonly from: number;
@@ -41,7 +44,7 @@ export interface Stand {
 export interface WalkerClip {
   readonly name: string;
   readonly duration: number;
-  path(t: number): PathPoint;
+  path(t: number): OnGround;
   /** The left foot's stands and the right one's, in order; between two it swings. */
   readonly stands: readonly [readonly Stand[], readonly Stand[]];
 }
@@ -124,7 +127,7 @@ export function strides(duration: number, half: number): WalkerClip['stands'] {
 }
 
 const still = { from: -1, to: 100, at: 0 };
-const straight = (z: (t: number) => number): ((t: number) => PathPoint) => (t) => ({ x: 0, z: z(t), yaw: 0 });
+const straight = (z: (t: number) => number): ((t: number) => OnGround) => (t) => ({ x: 0, z: z(t), yaw: 0 });
 
 /** Standing, walking at 1 m/s, running at 3, starting and stopping, and a walk that turns a quarter to the left and to the right. */
 export const WALKER_CLIPS: readonly WalkerClip[] = [
@@ -138,7 +141,7 @@ export const WALKER_CLIPS: readonly WalkerClip[] = [
 ];
 
 /** A second straight on at 1 m/s, a quarter turn in the next one, and straight on. */
-function bend(t: number, side: number): PathPoint {
+function bend(t: number, side: number): OnGround {
   const w = Math.PI / 2;
   const turned = Math.min(1, Math.max(0, t - 1));
   const [x, z] = [(1 - Math.cos(turned * w)) / w, Math.min(1, t) + Math.sin(turned * w) / w];

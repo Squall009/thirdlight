@@ -22,6 +22,7 @@ import { angleDelta, turnToward } from './character-moves';
 import { ClimbProbe, rightOf, type Allows, type Ledge, type WallHold } from './climb-probe';
 import { ParkourHolds, type Along } from './parkour-holds';
 import { eased, hop, isFree, lengthOf, ontoTop, overObstacle, routeLength, shareDone, timed, type ParkourBody, type Route } from './parkour-routes';
+import { seen, type PathPoint } from './path-point';
 
 import type { JumpPhase } from './actions';
 import type { ClimbPart, GroundDir } from './climb-marks';
@@ -83,11 +84,28 @@ export interface ParkourTuning {
   readonly turnStep: number;
 }
 
+/**
+ * The way of a move under way as it was laid out, for an animation that goes
+ * along it: metres and radians, as seen by somebody at its start who faces
+ * the way it does at its end (x to their left, y up, z ahead).
+ */
+export interface ParkourWay {
+  /** Another number, another move. */
+  readonly nr: number;
+  /** The whole way and how far it turns on it, the highest it gets over its start, and how long it takes (s). */
+  readonly whole: PathPoint;
+  readonly top: number;
+  readonly seconds: number;
+  /** The way so far. */
+  readonly gone: PathPoint;
+}
+
 /** How far off the wall it holds on beyond its skin (m): it hangs free of it, it does not scrape along it. */
 const HOLD_OFF_M = 0.02;
 
 /** A move under way. */
 interface Plan {
+  readonly nr: number;
   readonly move: ParkourMove;
   readonly object: string;
   /** Its places, one a step, as if what it goes by stood still. */
@@ -174,6 +192,8 @@ interface Ask {
 
 export class CharacterParkour {
   private plan: Plan | null = null;
+  /** Moves made so far. */
+  private moves = 0;
   private ledge: Ledge | null = null;
   private wall: WallHold | null = null;
   /** Steps the edge it holds was not found, and how far that moved in the last step (m). */
@@ -237,6 +257,20 @@ export class CharacterParkour {
     // To its right as it faces now.
     const yaw = p.yaw + p.turn * share;
     return { move: p.move, object, progress: p.done?.[p.step] ?? share, along: ((to.z - from.z) * Math.sin(yaw) - (to.x - from.x) * Math.cos(yaw)) * this.t.hz, up: (to.y - from.y) * this.t.hz };
+  }
+
+  /** The way of the move under way (null: none is). */
+  way(): ParkourWay | null {
+    const p = this.plan;
+    if (p === null) return null;
+    const from = p.path[0]!;
+    const steps = p.path.length - 1;
+    const at = (step: number): PathPoint => {
+      const to = p.path[step]!;
+      const [x, z] = seen(p.yaw + p.turn, to.x - from.x, to.z - from.z);
+      return { x, y: to.y - from.y, z, yaw: (p.turn * step) / steps };
+    };
+    return { nr: p.nr, whole: at(steps), top: Math.max(...p.path.map((o) => o.y - from.y)), seconds: steps / this.t.hz, gone: at(p.step) };
   }
 
   /** It holds nothing and remembers nothing (a placement, a restart, switched off). */
@@ -432,7 +466,8 @@ export class CharacterParkour {
     // On a plane it stays on it: what it holds is where the plane crosses it.
     const plane = i.plane;
     const flat = plane === null ? path : path.map((p) => (plane.axis === 'x' ? { x: i.o.x, y: p.y, z: p.z } : { x: p.x, y: p.y, z: i.o.z }));
-    const plan: Plan = { move, object, path: flat, yaw: i.yaw, turn: angleDelta(i.yaw, Math.atan2(face.x, face.z)), ...end, ...(over !== undefined ? { done: shareDone(this.b, flat, over.edge, over.depth) } : {}), step: 0, drift: STILL };
+    this.moves += 1;
+    const plan: Plan = { nr: this.moves, move, object, path: flat, yaw: i.yaw, turn: angleDelta(i.yaw, Math.atan2(face.x, face.z)), ...end, ...(over !== undefined ? { done: shareDone(this.b, flat, over.edge, over.depth) } : {}), step: 0, drift: STILL };
     this.plan = plan;
     return this.follow(h, i, plan);
   }

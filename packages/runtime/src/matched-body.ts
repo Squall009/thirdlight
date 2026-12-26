@@ -19,7 +19,7 @@ import type { AnimatorMatch, AnimatorMatchLike, AnimatorMatchStage, AnimatorPlac
 import type { Steering } from './character-moves';
 import type { MotionFrames } from './motion-frames';
 import { MotionMatch } from './motion-match';
-import { MotionPath } from './motion-path';
+import { MotionPath, type Doing } from './motion-path';
 import { PlantedFeet } from './planted-feet';
 import type { RigPoser } from './rig-pose';
 
@@ -69,8 +69,8 @@ export class MatchedBody implements AnimatorMatchStage {
     if (this.host.worldMatrix(m)) this.path.move(m[12]!, m[14]!, Math.atan2(m[8]!, m[10]!), Math.hypot(m[8]!, m[9]!, m[10]!), steering, dt);
   }
 
-  /** A step begins: the object has moved, `carry` of it with what it stands on, and `steering` is what its controller is after (null: it has none). */
-  move(playing: Matches, steering: Steering | null, carry: readonly [number, number, number], dt: number): void {
+  /** A step begins: the object has moved, `carry` of it with what it stands on; `steering` is what its controller is after (null: it has none), and `does` what the character does. */
+  move(playing: Matches, steering: Steering | null, does: Doing, carry: readonly [number, number, number], dt: number): void {
     const [x, , z] = carry;
     if (x !== 0 || z !== 0) {
       this.path.carry(x, z);
@@ -78,6 +78,7 @@ export class MatchedBody implements AnimatorMatchStage {
       for (const feet of this.feet.values()) feet?.carry(x, z);
     }
     this.see(steering, dt);
+    this.path.does = does;
     if (this.path.placed) for (const feet of this.feet.values()) feet?.reset();
   }
 

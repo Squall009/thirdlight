@@ -1,14 +1,39 @@
 /**
- * Where an object is on the ground, how it moves and where it will be in the
- * next second: what a matching motion looks for in its clips.
+ * What a matching motion looks for in its clips: where an object is on the
+ * ground, how it moves and where it will be in the next second, and what the
+ * character does (it walks, it is in the air, it holds on to something).
  *
  * A player controller tells what it is after (the velocity and the facing it
  * steers to, and how fast it gets there), so its path ahead is the one it will
  * take while the input stays as it is. Any other object is only watched: it
  * goes on as it has moved, and a turn it is in runs out.
  */
+import type { ControllerStance } from '@thirdlight/project-model';
+
 import { angleDelta, approach2, speedsUp, type Steering } from './character-moves';
-import type { PathPoint } from './motion-frames';
+import type { ParkourWay } from './character-parkour';
+import type { PathPoint } from './path-point';
+import type { CharacterParkourState } from './ports';
+
+/** What a character does with its hands. */
+export interface HandsDo extends Omit<CharacterParkourState, 'object'> {
+  /** The way of the move it makes (null: it only holds on). */
+  readonly way: ParkourWay | null;
+}
+
+/** What a character does in a step, besides going its way. */
+export interface Doing {
+  /** Something carries it (an object of which nobody knows better: always). */
+  readonly grounded: boolean;
+  /** How fast it rises (m/s). */
+  readonly vy: number;
+  readonly stance: ControllerStance;
+  /** Null: nothing. */
+  readonly hands: HandsDo | null;
+}
+
+/** It goes about on its feet. */
+export const ON_FOOT: Doing = Object.freeze({ grounded: true, vy: 0, stance: 'stand', hands: null });
 
 /** Steps a second a steered path is worked out in. */
 const RATE = 30;
@@ -20,9 +45,12 @@ const PLACED_AT = 60;
 
 export class MotionPath {
   /** The place on the ground, the facing, and the ground velocity (metres, radians, seconds). */
-  readonly now: PathPoint = { x: 0, z: 0, yaw: 0 };
+  readonly now: PathPoint = { x: 0, y: 0, z: 0, yaw: 0 };
   vx = 0;
   vz = 0;
+  /** How it went in the last step, without what it stands on. */
+  readonly went = { x: 0, z: 0, yaw: 0 };
+  does: Doing = ON_FOOT;
   /** Metres of the world in one of the model's units. */
   scale = 1;
   /** It was put somewhere else since the last step (or this is its first). */
@@ -43,6 +71,9 @@ export class MotionPath {
     const last = this.now;
     const [dx, dz] = [x - last.x, z - last.z];
     this.placed = !this.seen || Math.hypot(dx, dz) > PLACED_AT * dt;
+    this.went.x = this.placed ? 0 : dx;
+    this.went.z = this.placed ? 0 : dz;
+    this.went.yaw = this.placed ? 0 : angleDelta(last.yaw, yaw);
     if (this.placed) {
       this.vx = 0;
       this.vz = 0;
@@ -52,7 +83,7 @@ export class MotionPath {
       const k = Math.min(1, dt / WATCHED);
       this.vx += (dx / dt - this.vx) * k;
       this.vz += (dz / dt - this.vz) * k;
-      this.turning += (angleDelta(last.yaw, yaw) / dt - this.turning) * k;
+      this.turning += (this.went.yaw / dt - this.turning) * k;
     }
     // A steered object's velocity is known.
     if (steering !== null) {
@@ -92,7 +123,7 @@ export class MotionPath {
       if (s === null) {
         // The way goes round with the turn: along the mean of its headings.
         const [c, k] = [Math.cos(turned / 2), Math.sin(turned / 2)];
-        out[i] = { x: x + (vx * c + vz * k) * t, z: z + (vz * c - vx * k) * t, yaw };
+        out[i] = { x: x + (vx * c + vz * k) * t, y: 0, z: z + (vz * c - vx * k) * t, yaw };
         return;
       }
       while (time < t - 1e-9) {
@@ -104,7 +135,7 @@ export class MotionPath {
         [vx, vz] = [ux, uz];
         time += dt;
       }
-      out[i] = { x, z, yaw };
+      out[i] = { x, y: 0, z, yaw };
     });
   }
 }
