@@ -147,7 +147,7 @@ export function createAssetUpdate(deps: AssetUpdateDeps) {
     const src = await imports.run(projectId, 'readSource', { path: file });
     if (!src.ok) return src;
     const textures = e.extract?.textures ?? {};
-    const c = await imports.run(projectId, 'convertModel', { source: { path: file }, digest: src.digest, taken: Object.keys(textures).map(Number), lods: conv.lods ?? null, skinned: e.part === true, exact: true, converter: conv.converter }, { holds: src.byteLength });
+    const c = await imports.run(projectId, 'convertModel', { source: { path: file }, digest: src.digest, taken: Object.keys(textures).map(Number), lods: conv.lods ?? null, exact: true, converter: conv.converter }, { holds: src.byteLength });
     if (!c.ok) return { ok: false, code: c.code, message: `${file}: ${c.message}` };
     if (c.model === null) return { ok: false, code: 'conversion_failed', message: `${file}: its images could not be taken out again` };
     return { ok: true, args: { convertedFrom: c.model.convertedFrom, ...factsArgs(c.model), ...(Object.keys(textures).length > 0 ? { textures } : {}) } };
@@ -303,7 +303,7 @@ export function recordedFile(a: RecordWithFile): string | undefined {
 /** A model's file as its conversion reads it. */
 function modelInput({ entry, file }: UpdateItem, { extract, lods }: ModelConversion): ExtractionInput {
   const slash = file.lastIndexOf('/');
-  return { source: { path: file }, folder: slash <= 0 ? DEFAULT_ASSET_FOLDER : file.slice(0, slash), stem: fileStem(file.slice(slash + 1).replace(/\.[^.]+$/, ''), entry.assetId), extract, lods, skinned: entry.part === true };
+  return { source: { path: file }, folder: slash <= 0 ? DEFAULT_ASSET_FOLDER : file.slice(0, slash), stem: fileStem(file.slice(slash + 1).replace(/\.[^.]+$/, ''), entry.assetId), extract, lods };
 }
 
 export type AssetUpdate = ReturnType<typeof createAssetUpdate>;

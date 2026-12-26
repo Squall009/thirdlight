@@ -334,10 +334,11 @@ export const NODE_SIDE_ALLOWED = {
   // model are types only (the importer parses its own JSON and hashes bytes).
   'asset-pipeline': {
     packages: ['project-model'],
-    // meshoptimizer's simplifier only (the `simplifier` subpath, loaded on
-    // first use): generated levels of detail.
+    // meshoptimizer's simplifier and the triangle order of its encoder (the
+    // `simplifier` and `encoder` subpaths, loaded on first use): generated
+    // levels of detail.
     external: ['meshoptimizer'],
-    externalSubpaths: { meshoptimizer: ['simplifier'] },
+    externalSubpaths: { meshoptimizer: ['simplifier', 'encoder'] },
     node: [],
     typesOnly: { 'project-model': true },
     // Value subpaths (pure code), one reason each:

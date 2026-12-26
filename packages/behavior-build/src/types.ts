@@ -306,6 +306,8 @@ export interface BehaviorCompileOptions {
    * test seam only: content never supplies a plugin/hook.
    */
   build?: (options: unknown) => Promise<{ outputFiles?: { contents: Uint8Array }[] }>;
+  /** Done once the compiler can build: the clock is read from then on (defaults to the pinned esbuild answering). A test seam only. */
+  ready?: () => Promise<unknown>;
   /**
    * A cache of compiled script libraries shared by the compiles
    * of one compiler instance, so a library is parsed, checked and transpiled

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { validateModelComponent } from './components';
 import { canonicalScatterRules, validateScatterRules, type ScatterRule } from './scatter';
-import { canonicalModelLod, INSTANCE_DENSITY_MIN_NEW, instanceDensityOf, LOD_SCREEN_SIZES_DEFAULT, lodCullSizeOf, lodScreenSizesFor, lodTuningOf, modelLodProblems } from './model-lod';
+import { canonicalModelLod, INSTANCE_DENSITY_MIN_NEW, instanceDensityOf, LOD_ERROR_SCREEN, LOD_SCREEN_SIZES_DEFAULT, lodCullSizeOf, lodErrorOf, lodScreenSizesFor, lodTuningOf, modelLodProblems } from './model-lod';
 
 describe('model LOD settings', () => {
   it('the defaults are the engine-wide sizes; levels past the list keep the last', () => {
@@ -21,6 +21,20 @@ describe('model LOD settings', () => {
     expect(lodScreenSizesFor({ screenSizes: [0.02] }, 4)).toEqual([0.02, 0.01, 0.005]);
     expect(lodCullSizeOf({ cullSize: 0.004 })).toBe(0.004);
     expect(lodCullSizeOf(undefined)).toBe(0);
+  });
+
+  it('a level that says how far off it is takes over where that is too small to see, unless the model has its own sizes', () => {
+    const at = (error: number): number => LOD_ERROR_SCREEN / error;
+    expect(lodScreenSizesFor(undefined, 4, [0.002, 0.005, 0.02])).toEqual([at(0.002), at(0.005), at(0.02)]);
+    // One that does not say goes by the default, kept below the one before it.
+    expect(lodScreenSizesFor(undefined, 4, [0.002, null, 0.05])).toEqual([at(0.002), 0.03, at(0.05)]);
+    expect(lodScreenSizesFor(undefined, 3, [0.05, null])).toEqual([at(0.05), at(0.05)]);
+    // One no worse than the level before it is drawn in its place; one good enough with the model filling the screen from there on.
+    expect(lodScreenSizesFor(undefined, 3, [0.01, 0.004])).toEqual([at(0.01), at(0.01)]);
+    expect(lodScreenSizesFor(undefined, 2, [LOD_ERROR_SCREEN / 3])).toEqual([1]);
+    expect(lodScreenSizesFor({ screenSizes: [0.2] }, 3, [0.002, 0.02])).toEqual([0.2, at(0.02)]);
+    expect(lodScreenSizesFor({ screenSizes: [0.02] }, 3, [0.002, 0.01])).toEqual([0.02, 0.01]);
+    for (const [extras, error] of [[{ lodError: 0.01 }, 0.01], [{ lodError: 0 }, null], [{ lodError: -1 }, null], [{ lodError: '0.01' }, null], [{}, null], [undefined, null]] as const) expect(lodErrorOf(extras)).toBe(error);
   });
 
   it('validates sizes, cull and keys; an empty value is not stored', () => {

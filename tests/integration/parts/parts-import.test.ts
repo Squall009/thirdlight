@@ -7,14 +7,14 @@
  *   order, each bound at its rest pose.
  * - The importer accepts skeleton-only files (with a skin and without),
  *   still refuses a file with nothing, and records the joints it read.
- * - Generated levels of a part keep its skin and its joints and weights;
- *   a skinned model that is not a part is left as it is.
+ * - Generated levels of a skinned mesh keep its skin and its joints and
+ *   weights, and spare the rows it bends along.
  * - Over HTTP: a publish records the proposal's joints, so the part check
- *   runs; a part reimported with generated levels gets them, and a skinned
- *   model that is not a part reimports to the same bytes as before.
- * - Over HTTP, a folder of parts in one `importAssets {folder, generateLods,
- *   partFor}`: each new model is a part of the rig with skinned levels in its
- *   first version; a file whose bones the rig lacks is rejected alone and
+ *   runs; a new model with bones gets generated levels unless its import says
+ *   not to, and a reimport leaves both as they are until it asks.
+ * - Over HTTP, a folder of parts in one `importAssets {folder, partFor}`:
+ *   each new model is a part of the rig with skinned levels in its first
+ *   version; a file whose bones the rig lacks is rejected alone and
  *   imported not at all; a known file the command names another rig for is
  *   rejected and keeps its versions; a rig the catalog lacks is refused.
  */
@@ -24,7 +24,9 @@ import { join } from 'node:path';
 
 import { inspectGlb, loadMeshSimplifier } from '@thirdlight/asset-pipeline';
 import { readModelSkins } from '@thirdlight/project-model';
+import { MODEL_LOD_RATIOS } from '@thirdlight/project-model/limits';
 import { composeMat4, invertMat4, mat4, mulMat4, readGlb } from '@thirdlight/shared';
+import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createAssetInspector } from '../../../packages/backend/src/asset-inspector';
@@ -113,15 +115,11 @@ describe('the importer and skeleton-only files', () => {
   });
 });
 
-describe('generated levels of a part', () => {
-  it('keep the skin, the joints and the weights, with triangles falling by the ratios; a skinned model that is not a part is skipped', async () => {
+describe('generated levels of a skinned mesh', () => {
+  it('keep the skin, the joints and the weights, with triangles falling by the ratios', async () => {
     const s = await loadMeshSimplifier();
     const glb = skinnedFigureGlb({ seed: 7, jointCount: JOINTS, sides: 24, ringsPerJoint: 8, clip: false });
-    const asBefore = generateGlbLods(glb, s);
-    expect(asBefore.glb).toBeNull();
-    expect((asBefore.report as GlbLodReport).skipped).toEqual([{ node: 'figure', reason: 'it is skinned' }]);
-
-    const made = generateGlbLods(glb, s, [0.5, 0.25], { skinned: true });
+    const made = generateGlbLods(glb, s, [0.5, 0.25]);
     expect(made.glb).not.toBeNull();
     const report = made.report as GlbLodReport;
     expect(report.nodes).toBe(1);
@@ -145,6 +143,45 @@ describe('generated levels of a part', () => {
     const p = inspect(made.glb!);
     expect(p.status).toBe('ok');
     expect(p.skin).toEqual([{ joints: Array.from({ length: JOINTS }, (_, j) => `joint${j}`) }]);
+  });
+
+  it('are made for the body bent: a straight tail stays closer to itself curled up than one simplified as a rigid tube, and its levels say how far off they are', async () => {
+    const s = await loadMeshSimplifier();
+    const coarsest = (skin: boolean): { indices: number[]; error: number; positions: Float32Array } => {
+      const made = generateGlbLods(skinnedFigureGlb({ seed: 8, jointCount: JOINTS, sides: 24, ringsPerJoint: 8, radius: 0.08, skin, clip: false }), s);
+      const { json, bin } = readGlb(made.glb!) as { json: Json; bin: Uint8Array };
+      const node = (json['nodes'] as Json[]).filter((n) => /^figure_LOD\d$/.test(n['name'])).at(-1)!;
+      const prim = json['meshes'][node['mesh']]['primitives'][0];
+      const bytes = (i: number, size: number): Uint8Array => bin.slice(json['bufferViews'][json['accessors'][i]['bufferView']]['byteOffset']).slice(0, json['accessors'][i]['count'] * size);
+      return { indices: [...new Uint16Array(bytes(prim['indices'], 2).buffer)], error: node['extras']['lodError'], positions: new Float32Array(bytes(prim['attributes']['POSITION'], 12).buffer) };
+    };
+    const [bends, rigid] = [coarsest(true), coarsest(false)];
+    for (const { indices } of [bends, rigid]) expect(indices.length / 3).toBeLessThanOrEqual((JOINTS * 8 * 24 * 2) / 8);
+    // The tail curled up: every joint turned a quarter of a right angle on the one below, a vertex between two of them carried by both.
+    const segment = 1.6 / JOINTS;
+    const turn = (j: number): THREE.Matrix4 => new THREE.Matrix4().makeRotationX(j * (Math.PI / 8));
+    const joints: THREE.Vector3[] = [new THREE.Vector3()];
+    for (let j = 1; j < JOINTS; j += 1) joints.push(new THREE.Vector3(0, segment, 0).applyMatrix4(turn(j - 1)).add(joints[j - 1]!));
+    const curled = Array.from({ length: bends.positions.length / 3 }, (_, v) => {
+      const rest = new THREE.Vector3().fromArray(bends.positions, v * 3);
+      const below = Math.min(JOINTS - 1, Math.floor(rest.y / segment + 1e-6));
+      const above = Math.min(JOINTS - 1, below + 1);
+      const by = (j: number): THREE.Vector3 => rest.clone().setY(rest.y - j * segment).applyMatrix4(turn(j)).add(joints[j]!);
+      return by(below).lerp(by(above), Math.min(1, Math.max(0, rest.y / segment - below)));
+    });
+    /** How far the full tail's vertices lie from a level's surface, curled (m, the mean of the squares' root). */
+    const off = (indices: readonly number[]): number => {
+      const triangles = Array.from({ length: indices.length / 3 }, (_, t) => new THREE.Triangle(curled[indices[t * 3]!], curled[indices[t * 3 + 1]!], curled[indices[t * 3 + 2]!]));
+      const near = new THREE.Vector3();
+      const squares = curled.map((p) => Math.min(...triangles.map((t) => t.closestPointToPoint(p, near).distanceToSquared(p))));
+      return Math.sqrt(squares.reduce((a, b) => a + b, 0) / squares.length);
+    };
+    const [found, asRigid] = [off(bends.indices), off(rigid.indices)];
+    expect(found).toBeLessThan(asRigid / 2);
+    const says = bends.error * Math.hypot(0.16, 1.6, 0.16);
+    expect(says / found).toBeGreaterThan(1);
+    expect(says / found).toBeLessThan(3);
+    expect(rigid.error * 1.6).toBeLessThan(asRigid / 20);
   });
 });
 
@@ -177,7 +214,7 @@ describe('importing parts over HTTP', () => {
     route = { projectId: PID, command: async (b) => (await api(`${tb.authUrl}/api/v1/projects/${PID}/commands`, { body: b, token: tb.adminToken, origin: null })).json as Record<string, unknown> };
     const at = '2026-12-13T00:00:00Z';
     await mustCommand(route, 'publishAsset', { mode: 'create', assetId: 'body', kind: 'model', displayName: 'body', ...(await facts(body)), importedAt: at });
-    await mustCommand(route, 'publishAsset', { mode: 'create', assetId: 'chest', kind: 'model', displayName: 'chest', ...(await facts(chest)), importedAt: at });
+    await mustCommand(route, 'publishAsset', { mode: 'create', assetId: 'chest', kind: 'model', displayName: 'chest', ...(await facts(chest)), generateLods: false, importedAt: at });
     await mustCommand(route, 'publishAsset', { mode: 'create', assetId: 'skeleton', kind: 'model', displayName: 'skeleton', ...(await facts(skeleton)), importedAt: at });
   }, 120_000);
   afterAll(async () => {
@@ -192,20 +229,33 @@ describe('importing parts over HTTP', () => {
     await mustCommand(route, 'setAssetOptions', { assetId: 'chest', partFor: 'skeleton' });
   });
 
-  it('gives a part generated levels on a reimport, and reimports a skinned model that is not a part to the same bytes', async () => {
-    await mustCommand(route, 'setAssetOptions', { assetId: 'body', partFor: null });
-    await mustCommand(route, 'publishAsset', { mode: 'reimport', assetId: 'chest', ...(await facts(chest)), generateLods: true, importedAt: '2026-12-13T00:00:01Z' });
-    const part = versionOf('chest');
-    expect(part['convertedFrom']?.['lods']).toBeDefined();
-    expect(part['sourceDigest']).not.toBe(createHash('sha256').update(chest).digest('hex'));
-    expect(part['skin']).toEqual([{ joints: Array.from({ length: JOINTS }, (_, j) => `joint${j}`) }]);
+  it('gives a new model with bones levels unless its import says not to, and leaves both as they are on a reimport that says nothing', async () => {
+    const joints = Array.from({ length: JOINTS }, (_, j) => `joint${j}`);
+    const own = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+    /** An asset's current version: its levels' shares (null: none), and whether it is stored as its file is. */
+    const now = (assetId: string, bytes: Uint8Array): { lods: number[] | null; asItIs: boolean; skin: unknown } => {
+      const v = versionOf(assetId);
+      return { lods: v['convertedFrom']?.['lods'] ?? null, asItIs: v['sourceDigest'] === own(bytes), skin: v['skin'] };
+    };
+    const [levelled, plain] = [{ lods: [...MODEL_LOD_RATIOS], asItIs: false, skin: [{ joints }] }, { lods: null, asItIs: true, skin: [{ joints }] }];
+    expect(now('body', body)).toEqual(levelled);
+    expect(now('chest', chest)).toEqual(plain);
+    // A skeleton has bones and nothing to draw: it is stored as it is.
+    expect(now('skeleton', skeleton)).toEqual(plain);
 
-    const r = await sendCommand(route, 'publishAsset', { mode: 'reimport', assetId: 'body', ...(await facts(body)), generateLods: true, importedAt: '2026-12-13T00:00:01Z' });
-    const v = versionOf('body');
-    expect(v['sourceDigest']).toBe(createHash('sha256').update(body).digest('hex'));
-    expect(v['convertedFrom']).toBeUndefined();
-    // Nothing changed for the body: the same bytes again are no change, or a new version of the same bytes.
-    expect(r['ok'] === true || (r['error'] as { code?: string }).code === 'no_change').toBe(true);
+    const again = async (assetId: string, bytes: Uint8Array, at: string, asked: Json = {}): Promise<void> => {
+      const r = await sendCommand(route, 'publishAsset', { mode: 'reimport', assetId, ...(await facts(bytes)), ...asked, importedAt: `2026-12-13T00:00:${at}Z` });
+      // The same bytes again are no change, or a new version of the same bytes.
+      expect(r['ok'] === true || (r['error'] as { code?: string }).code === 'no_change', JSON.stringify(r['error'])).toBe(true);
+    };
+    await again('body', body, '01');
+    await again('chest', chest, '01');
+    expect(now('body', body)).toEqual(levelled);
+    expect(now('chest', chest)).toEqual(plain);
+    await again('body', body, '02', { generateLods: false });
+    await again('chest', chest, '02', { generateLods: true });
+    expect(now('body', body)).toEqual(plain);
+    expect(now('chest', chest)).toEqual(levelled);
   });
 });
 
@@ -253,7 +303,7 @@ describe('importing a folder of parts over HTTP', () => {
   it('makes every new model a part with skinned levels in its first version; a file the rig cannot wear is rejected alone', async () => {
     const hero = byFile('assets/rigs/hero.glb')!.assetId;
     const before = assets().length;
-    const r = await importFolder({ folder: 'assets/parts', generateLods: true, partFor: hero });
+    const r = await importFolder({ folder: 'assets/parts', partFor: hero });
     expect(r['ok']).toBe(true);
     const report = r['folderImport'] as Json;
     expect(report['rejected']).toEqual([expect.objectContaining({ path: ALIEN, code: 'part_bones_missing' })]);
@@ -265,7 +315,7 @@ describe('importing a folder of parts over HTTP', () => {
       expect(a.currentVersion).toBe(1);
       const v = a.versions.find((x) => x['version'] === 1)!;
       expect(v['metrics']['triangles']).toBeGreaterThan(300);
-      expect(v['convertedFrom']['lods']).toEqual([0.5, 0.25, 0.125]);
+      expect(v['convertedFrom']['lods']).toEqual([...MODEL_LOD_RATIOS]);
       expect(v['skin']).toEqual([{ joints: Array.from({ length: JOINTS }, (_, j) => `joint${j}`) }]);
     }
   });
@@ -277,7 +327,7 @@ describe('importing a folder of parts over HTTP', () => {
     put(PARTS[0]!, skinnedFigureGlb({ ...figure, seed: 27, from: 0, to: 4 }));
     const versions = PARTS.map((p) => byFile(p)!.versions.length);
     const before = assets().length;
-    const r = await importFolder({ folder: 'assets/parts', generateLods: true, partFor: beast });
+    const r = await importFolder({ folder: 'assets/parts', partFor: beast });
     const report = r['folderImport'] as Json;
     const rejected = report['rejected'] as Json[];
     for (const path of PARTS) expect(rejected).toContainEqual(expect.objectContaining({ path, code: 'part_for_differs' }));
@@ -289,7 +339,7 @@ describe('importing a folder of parts over HTTP', () => {
       expect(byFile(p)!.partFor).toBe(hero);
     });
     // The same rig as the record's: the changed file comes in again, still a part.
-    const again = await importFolder({ folder: 'assets/parts', generateLods: true, partFor: hero });
+    const again = await importFolder({ folder: 'assets/parts', partFor: hero });
     expect(((again['folderImport'] as Json)['reimported'] as Json[]).map((x) => x['path'])).toEqual([PARTS[0]]);
     expect(byFile(PARTS[0]!)!.partFor).toBe(hero);
   });

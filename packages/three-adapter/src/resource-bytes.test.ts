@@ -23,6 +23,20 @@ describe('objectResidentBytes', () => {
     expect(objectResidentBytes(root)).toEqual({ bytes: geometryBytes + textureBytes, textures: { count: 2, bytes: textureBytes } });
   });
 
+  it('counts an array once however many attributes lie in it and however many levels draw from it', () => {
+    const vertices = new THREE.InterleavedBuffer(new Float32Array(6 * 4), 6);
+    const level = (indices: number): THREE.Mesh => {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.InterleavedBufferAttribute(vertices, 3, 0));
+      geometry.setAttribute('normal', new THREE.InterleavedBufferAttribute(vertices, 3, 3));
+      geometry.setIndex(new THREE.BufferAttribute(new Uint16Array(indices), 1));
+      return new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());
+    };
+    const root = new THREE.Group();
+    root.add(level(6), level(3));
+    expect(objectResidentBytes(root).bytes).toBe(6 * 4 * 4 + (6 + 3) * 2);
+  });
+
   it('a model without textures carries none', () => {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));

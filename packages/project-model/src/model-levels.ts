@@ -27,6 +27,8 @@ export interface ModelLevelFacts {
    * renderer's rule); 0 when the model has no level group.
    */
   readonly radius: number;
+  /** What that group's levels after the first say of themselves (`lodError`, level 1 first; null: nothing), when one does. */
+  readonly errors?: readonly (number | null)[];
 }
 
 /** A path segment's node name (a later sibling of the same name carries `~<k>`). */
@@ -42,7 +44,8 @@ export function modelLevelFacts(bytes: Uint8Array, piece: string | null): ModelL
   if (!read.ok) return null;
   const prims = read.geometry.primitives.filter((p) => !p.collision && !p.occluder && (piece === null || p.piece === piece));
   // Each group: its key (the parent's path and the base name), its levels' triangles and level-0 bounds.
-  const groups = new Map<string, Map<number, { tris: number; min: number[]; max: number[] }>>();
+  type Level = { tris: number; min: number[]; max: number[]; error: number | null };
+  const groups = new Map<string, Map<number, Level>>();
   let free = 0;
   for (const p of prims) {
     const segments = p.node.split('/');
@@ -57,9 +60,9 @@ export function modelLevelFacts(bytes: Uint8Array, piece: string | null): ModelL
       continue;
     }
     const key = `${segments.slice(0, at).join('/')}/${match[1]}`;
-    const levels = groups.get(key) ?? new Map<number, { tris: number; min: number[]; max: number[] }>();
+    const levels = groups.get(key) ?? new Map<number, Level>();
     const level = Number(match[2]);
-    const entry = levels.get(level) ?? { tris: 0, min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+    const entry = levels.get(level) ?? { tris: 0, min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity], error: p.lodError ?? null };
     entry.tris += p.triangles.length;
     for (const v of p.positions) for (let k = 0; k < 3; k += 1) {
       entry.min[k] = Math.min(entry.min[k]!, v[k]!);
@@ -69,7 +72,7 @@ export function modelLevelFacts(bytes: Uint8Array, piece: string | null): ModelL
     groups.set(key, levels);
   }
   // A group of one node is no group: it is drawn at every level, as the renderer leaves it.
-  const sets: { tris: number; min: number[]; max: number[] }[][] = [];
+  const sets: Level[][] = [];
   for (const levels of groups.values()) {
     const list = [...levels].sort((a, b) => a[0] - b[0]).map(([, e]) => e);
     if (list.length < 2) free += list[0]!.tris;
@@ -80,15 +83,16 @@ export function modelLevelFacts(bytes: Uint8Array, piece: string | null): ModelL
   if (free === 0 && sets.length === 0) return { triangles: [], radius: 0 };
   const first = sets[0]?.[0];
   const radius = first === undefined || !Number.isFinite(first.min[0]!) ? 0 : Math.hypot(first.max[0]! - first.min[0]!, first.max[1]! - first.min[1]!, first.max[2]! - first.min[2]!) / 2;
-  return { triangles, radius };
+  const errors = sets[0]?.slice(1).map((l) => l.error) ?? [];
+  return { triangles, radius, ...(errors.some((e) => e !== null) ? { errors } : {}) };
 }
 
 /**
- * Where each level after the first takes over (m, a copy at scale 1, the
- * model's own screen sizes or the defaults, before the project's LOD bias):
- * `levels - 1` distances.
+ * Where each level after the first takes over (m, a copy at scale 1, by the
+ * model's own screen sizes, what its levels say of themselves or the
+ * defaults, before the project's LOD bias): `levels - 1` distances.
  */
 export function modelLevelSwitchDistances(facts: ModelLevelFacts, lod: ModelLodSettings | undefined): number[] {
   if (facts.triangles.length < 2) return [];
-  return lodScreenSizesFor(lod, facts.triangles.length).map((size, i) => lodDistanceForSize(facts.radius, size, i + 1));
+  return lodScreenSizesFor(lod, facts.triangles.length, facts.errors).map((size, i) => lodDistanceForSize(facts.radius, size, i + 1));
 }

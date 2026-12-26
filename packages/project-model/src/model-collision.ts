@@ -23,6 +23,7 @@
 import { boxFromBounds, colliderFromTriangles, convexFromPoints, polygonFromPoints, roundMm, type GeometryCollider, type Vec2Tuple, type Vec3Tuple } from './collider-geometry';
 import { COLLIDER_3D_LIMITS, MAX_COLLIDER_EXTENT, colliderShapePoints } from './collider-shapes';
 import { decodeMeshopt, MeshoptError, type MeshoptFilter, type MeshoptMode } from './meshopt';
+import { lodErrorOf } from './model-lod';
 import { COMPONENTS as GLTF_COMPONENTS, COMPONENT_TYPES as GLTF_COMPONENT_TYPES, sanitizeRigNodeName } from './model-rig';
 import { isPlainObject, readGlb } from '@thirdlight/shared';
 
@@ -103,6 +104,8 @@ export interface ModelGeometryPrimitive {
   node: string;
   /** The primitive's index in its node's mesh. */
   primitive: number;
+  /** What the render level it is in says of itself ({@link lodErrorOf}; absent: nothing). */
+  lodError?: number;
   /** POSITION as stored (the node's own space, before its matrix): what vertex paint's position hash reads. */
   local: readonly number[];
   /** With `surface`: the render level of the top-level node it is under (`_LOD<n>`; null: no level suffix). */
@@ -297,7 +300,7 @@ export function readModelGeometry(bytes: Uint8Array, options: { surface?: boolea
   const skipped: string[] = [];
   let positionsRead = 0;
   const materials = Array.isArray(json['materials']) ? (json['materials'] as unknown[]) : [];
-  type Ctx = { piece: string; collision: boolean; higherLod: boolean; pieceCollision: boolean; occluder: string | null; lod: number | null };
+  type Ctx = { piece: string; collision: boolean; higherLod: boolean; pieceCollision: boolean; occluder: string | null; lod: number | null; lodError: number | null };
   const visit = (index: number, parent: readonly number[], depth: number, ctx: Ctx, seen: Set<number>, path: string): void => {
     if (depth > READ_LIMITS.depth || seen.has(index)) return;
     const def = nodes[index];
@@ -312,6 +315,7 @@ export function readModelGeometry(bytes: Uint8Array, options: { surface?: boolea
       pieceCollision: ctx.pieceCollision || (depth === 0 && COL_RE.test(name)),
       occluder: ctx.occluder ?? (OCC_RE.test(name) ? path : null),
       lod: depth === 0 ? (lod !== null ? Number(lod[2]) : null) : ctx.lod,
+      lodError: lod !== null ? lodErrorOf(def['extras']) : ctx.lodError,
     };
     const world = mul(parent, modelNodeMatrix(def));
     const mesh = typeof def['mesh'] === 'number' ? meshes[def['mesh']] : undefined;
@@ -350,7 +354,7 @@ export function readModelGeometry(bytes: Uint8Array, options: { surface?: boolea
           }
           indices = idx.data.filter((i) => Number.isInteger(i) && i >= 0 && i < count);
         } else indices = Array.from({ length: count }, (_, i) => i);
-        const { lod: level, occluder, ...flags } = here;
+        const { lod: level, lodError, occluder, ...flags } = here;
         const surface: Partial<ModelGeometryPrimitive> = {};
         if (options.surface === true) {
           const attrs = prim['attributes'] as Json;
@@ -367,7 +371,7 @@ export function readModelGeometry(bytes: Uint8Array, options: { surface?: boolea
           const uv1 = attrs['TEXCOORD_1'] !== undefined ? readNumbers(json, bin, attrs['TEXCOORD_1'], cache) : null;
           surface.uv1 = uv1 !== null && typeof uv1 !== 'string' && uv1.size === 2 && uv1.data.length === count * 2 ? uv1.data : null;
         }
-        primitives.push({ ...flags, occluder: occluder !== null, ...(occluder !== null ? { occluderNode: occluder } : {}), positions, triangles: trianglesOf(mode, indices), node: path, primitive: pi, local: pos.data, ...surface });
+        primitives.push({ ...flags, occluder: occluder !== null, ...(occluder !== null ? { occluderNode: occluder } : {}), ...(lodError !== null ? { lodError } : {}), positions, triangles: trianglesOf(mode, indices), node: path, primitive: pi, local: pos.data, ...surface });
       });
     }
     visitAll(Array.isArray(def['children']) ? (def['children'] as unknown[]) : [], world, depth + 1, here, seen, `${path}/`);
@@ -381,7 +385,7 @@ export function readModelGeometry(bytes: Uint8Array, options: { surface?: boolea
       if (typeof k === 'number') visit(k, parent, depth, ctx, seen, `${prefix}${segments[i]!}`);
     });
   };
-  if (isPlainObject(scene)) visitAll(Array.isArray(scene['nodes']) ? (scene['nodes'] as unknown[]) : [], IDENTITY, 0, { piece: '', collision: false, higherLod: false, pieceCollision: false, occluder: null, lod: null }, new Set<number>(), '');
+  if (isPlainObject(scene)) visitAll(Array.isArray(scene['nodes']) ? (scene['nodes'] as unknown[]) : [], IDENTITY, 0, { piece: '', collision: false, higherLod: false, pieceCollision: false, occluder: null, lod: null, lodError: null }, new Set<number>(), '');
   if (positionsRead > READ_LIMITS.positions) return { ok: false, message: `the model holds over ${READ_LIMITS.positions} vertices; its collision geometry is not read` };
   return { ok: true, geometry: { primitives, skipped } };
 }
