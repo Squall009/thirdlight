@@ -8,6 +8,7 @@
  */
 import type { Point } from './solids';
 import { CELL } from './columns';
+import { flat } from './plan';
 import { ROOMS, SIDE, SPOTS, STOPS, TILE, type Gait, type Tile } from './tile';
 
 /** No floor there, and no way to know yet. */
@@ -24,6 +25,9 @@ const BY_MIDDLE = 0.27;
 export const NARROWEST = 0.15;
 /** Metres between two places looked at along a straight way. */
 const PACE = CELL / 2;
+/** m: what is on the other side of a place counts when one would pass it nearer than this; and less than the second value is no difference in room. */
+const BESIDE = 0.1;
+const LEVEL = 1e-4;
 /** A place is looked for from this far over a point down to so far under it (m): a floor for somebody in a jump, or whose middle is given for its feet. */
 const OVER = 0.6;
 const UNDER = 2.2;
@@ -43,8 +47,16 @@ export interface Place extends Point {
 export class Floors {
   /** The tile the last floor asked for is on. */
   there: Tile | null = null;
+  /** How many tiles have been read again. */
+  anew = 0;
+  /** The way to what `roomAt` found nearest (m). */
+  nearX = 0;
+  nearZ = 0;
   private readonly tiles = new Map<number, Tile>();
   private readonly step: number;
+  /** Where `pinch` is, and where it was closest (written over and over). */
+  private readonly here = { x: 0, y: 0, z: 0, tile: null as unknown as Tile, floor: NONE };
+  private readonly close = { ...this.here, room: 0, toX: 0, toZ: 0 };
 
   /** `ask` is told of each tile that is wanted and has not been read. */
   constructor(readonly gait: Gait, private readonly ask: (tx: number, tz: number) => Tile | null) {
@@ -52,7 +64,12 @@ export class Floors {
   }
 
   put(tile: Tile): void {
+    if (this.has(tile.tx, tile.tz)) this.anew += 1;
     this.tiles.set(tileKey(tile.tx, tile.tz), tile);
+  }
+  /** Whether a tile is still how it is there: it has not been read anew. */
+  holds(tile: Tile): boolean {
+    return this.tiles.get(tileKey(tile.tx, tile.tz)) === tile;
   }
   drop(tx: number, tz: number): void {
     this.tiles.delete(tileKey(tx, tz));
@@ -128,14 +145,35 @@ export class Floors {
     return second < 0 ? second : this.beside(this.there!, second, a);
   }
 
-  /** How far something that stops a walker is from a place on a floor's square (m), as far as `enough` matters. */
+  /** The floor of the column at (x, z), walked to from a place on that column or on one beside it (NONE; UNKNOWN); its tile is in `there`. */
+  walked(from: Place, x: number, z: number): number {
+    const { tile: t, floor: f } = from;
+    const c = t.column[f]!;
+    const dx = Math.floor(x / CELL) - t.tx * SIDE - (c % SIDE);
+    const dz = Math.floor(z / CELL) - t.tz * SIDE - Math.floor(c / SIDE);
+    this.there = t;
+    if (dx === 0 && dz === 0) return f;
+    if (Math.abs(dx) > 1 || Math.abs(dz) > 1) return NONE;
+    const a = dx > 0 ? 0 : 2;
+    const b = dz > 0 ? 1 : 3;
+    return dx === 0 ? this.beside(t, f, b) : dz === 0 ? this.beside(t, f, a) : this.across(t, f, a, b);
+  }
+
+  /** How far something that stops a walker is from a place on a floor's square (m), as far as `enough` matters. Where it is nearer than that, `nearX` and `nearZ` say which way it is. */
   roomAt(t: Tile, f: number, x: number, z: number, enough: number): number {
     const c = t.column[f]!;
     const dx = x - (t.tx * SIDE + (c % SIDE) + 0.5) * CELL;
     const dz = z - (t.tz * SIDE + Math.floor(c / SIDE) + 0.5) * CELL;
     let room = Infinity;
     const stops = (o: Tile, g: number, cx: number, cz: number): void => {
-      if (o.stopX[g] !== -128) room = Math.min(room, Math.hypot(o.stopX[g]! / STOPS + cx - dx, o.stopZ[g]! / STOPS + cz - dz));
+      if (o.stopX[g] === -128) return;
+      const sx = o.stopX[g]! / STOPS + cx - dx;
+      const sz = o.stopZ[g]! / STOPS + cz - dz;
+      const far = flat(sx, sz);
+      if (far >= room) return;
+      room = far;
+      this.nearX = sx;
+      this.nearZ = sz;
     };
     if (t.stopX[f] !== -128) {
       const sx = t.stopX[f]! / STOPS;
@@ -234,7 +272,8 @@ export class Floors {
         look(cx + r, cz + k);
       }
     }
-    return best ?? (unknown ? UNKNOWN : null);
+    // What has not been read may hold a nearer one.
+    return unknown ? UNKNOWN : best;
   }
 
   /**
@@ -245,7 +284,7 @@ export class Floors {
   straight(from: Place, x: number, z: number, room: number): number {
     const dx = x - from.x;
     const dz = z - from.z;
-    const far = Math.hypot(dx, dz);
+    const far = flat(dx, dz);
     const paces = Math.ceil(far / PACE);
     let t = from.tile;
     let f = from.floor;
@@ -272,6 +311,57 @@ export class Floors {
     }
     return Infinity;
   }
+  /**
+   * The first place on a straight way with less than `wide` metres between what
+   * stops a walker on both sides of it: how far along it is (Infinity: there is
+   * none). Its floor is `floor`, or that of the end of the way (NONE: there is
+   * no such way).
+   */
+  pinch(from: Place, x: number, z: number, wide: number): number {
+    const dx = x - from.x;
+    const dz = z - from.z;
+    const paces = Math.max(1, Math.ceil(flat(dx, dz) / PACE));
+    const { here, close } = this;
+    here.tile = from.tile;
+    here.floor = from.floor;
+    /** It has been getting closer up to `close`, and it is not known yet what is on the other side there. */
+    let closer = false;
+    let before = Infinity;
+    for (let n = 0; n <= paces + 1; n += 1) {
+      let room = Infinity;
+      if (n <= paces) {
+        here.x = from.x + (dx * n) / paces;
+        here.z = from.z + (dz * n) / paces;
+        const f = this.walked(here, here.x, here.z);
+        if (f < 0) {
+          this.floor = NONE;
+          return Infinity;
+        }
+        here.tile = this.there!;
+        here.floor = f;
+        room = this.roomAt(here.tile, f, here.x, here.z, wide / 2);
+      }
+      if (room < wide / 2 && room < before - LEVEL) {
+        closer = true;
+        Object.assign(close, here, { room, toX: this.nearX, toZ: this.nearZ });
+      } else if (closer) {
+        // From here on there is more room again, or as much: along a wall.
+        closer = false;
+        const least = Math.max(close.room, LEVEL);
+        const on = (wide - least) / least;
+        if (this.straight(close, close.x - close.toX * on, close.z - close.toZ * on, Math.min(BESIDE, least)) !== Infinity) {
+          this.there = close.tile;
+          this.floor = close.floor;
+          return flat(close.x - from.x, close.z - from.z);
+        }
+      }
+      before = room;
+    }
+    this.there = here.tile;
+    this.floor = here.floor;
+    return Infinity;
+  }
+
   /** The floor a straight way ended on. */
   floor = NONE;
 }
