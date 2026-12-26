@@ -59,6 +59,8 @@ export class EffectTimeline {
   private readonly meshes = new Map<string, EffectMesh | null>();
   private readonly needs: string[];
   private steps = 0;
+  /** The steps taken when it was last drawn. */
+  private drawnSteps = 0;
   private carry = 0;
   /** A seek asked for while mesh-surface models were loading (applied when they arrive). */
   private waitingSeek: number | null = null;
@@ -192,7 +194,9 @@ export class EffectTimeline {
     camera.updateMatrixWorld();
     this.eye.setFromMatrixPosition(camera.matrixWorld);
     this.lights.begin();
-    drawEffectPlay(this.parts, this.renderer, camera, this.origin, this.eye, true);
+    // Back in time after a seek: what the draw counts by itself (a wing's beat) is again what it was at that time.
+    drawEffectPlay(this.parts, this.renderer, camera, this.origin, this.eye, true, (this.steps - this.drawnSteps) * this.step);
+    this.drawnSteps = this.steps;
     this.lights.end();
   }
 

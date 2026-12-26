@@ -95,6 +95,50 @@ describe('ModelFiles — a preview and another read of the same file', () => {
   });
 });
 
+/** One triangle with a colour a vertex. */
+function colouredGlb(): Uint8Array {
+  const bin = new Uint8Array(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]).buffer);
+  const json = JSON.stringify({
+    asset: { version: '2.0', generator: 'thirdlight-editor-test' },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, COLOR_0: 1 } }] }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] },
+      { bufferView: 1, componentType: 5126, count: 3, type: 'VEC3' },
+    ],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 36 }, { buffer: 0, byteOffset: 36, byteLength: 36 }],
+    buffers: [{ byteLength: 72 }],
+  });
+  return glbBytes(json, bin);
+}
+
+describe('ModelFiles — the model an effect draws', () => {
+  it('has its vertex colours where the asset says they are its colour, not where they are data; none for a file that cannot be read', async () => {
+    const bytes = colouredGlb();
+    const files = new ModelFiles({
+      resolve: async (d) => {
+        if (d.assetId === 'gone') throw new Error('no such file');
+        return bytes;
+      },
+      descriptorFor: (assetId) => descriptor(assetId, 1, bytes.byteLength),
+      vertexColorsFor: (assetId) => (assetId === 'bird' ? 'tint' : 'data'),
+    });
+    const drawn = (root: THREE.Object3D | null): boolean[] => {
+      const out: boolean[] = [];
+      root?.traverse((o) => {
+        if (o instanceof THREE.Mesh) out.push((o.material as THREE.MeshStandardMaterial).vertexColors);
+      });
+      return out;
+    };
+    expect(drawn(await files.effectModel('bird'))).toEqual([true]);
+    expect(drawn(await files.effectModel('leaf'))).toEqual([false]);
+    expect(await files.effectModel('gone')).toBeNull();
+    files.dispose();
+  });
+});
+
 describe('ModelFiles — a query holds a file only while it is handed over', () => {
   it('a piece or thumbnail read leaves nothing resident once the caller has it', async () => {
     const bytes = tinyGlb();

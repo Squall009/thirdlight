@@ -13,6 +13,7 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 import type { N } from './effects-tsl';
 import { KEPT_IRRADIANCE } from './probe-lighting';
+import { ProgramFunctionNode } from './program-function';
 import { texelTexture } from './texel-texture-node';
 import { ambientCubeSteps, VOLUME_BRICK_CELLS, VOLUME_BRICK_TEXELS, VOLUME_FACES, VOLUME_FULL_WEIGHT, VOLUME_INDEX_ROW_BASE, VOLUME_LEFT_MIN, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_PARTICLE_CENTRE_KEY, VOLUME_READ_KEY, VOLUME_READ_KIND_KEY, VOLUME_READ_KINDS, VOLUME_READ_MIN_WEIGHT, VOLUME_READ_OFF_SURFACE, VOLUME_READ_OFFSET_CELLS, VOLUME_STAND_IN_REACH_M, VOLUME_WORD, volumeCellM, volumeCoarseCap, volumeReadFlag, volumeStandInShare, type VolumeReadFlag, type VolumeReadKind } from './voxel-light-volume-layout';
 import { TSL_SCALAR_OPS } from './field-ops';
@@ -185,41 +186,6 @@ interface LevelRead {
 const CELL_KNOWN = 1;
 const CELL_HELD = 2;
 
-/**
- * A call of a function of the program being built, made once for each program and stage: a lit program reads the volume
- * at 32 cells, and written out at each of them the read was most of its text (hundreds of kilobytes for three to write
- * and the browser to parse, for every program). A function's code names the textures as its own program does, so it
- * cannot be kept past one build.
- */
-class ProgramFunctionNode extends (THREE.Node as unknown as new (type: string) => { [k: string]: unknown }) {
-  static get type(): string {
-    return 'ProgramFunctionNode';
-  }
-
-  constructor(
-    private readonly name: string,
-    private readonly inputs: Readonly<Record<string, readonly [type: string, value: N]>>,
-    private readonly body: (args: Record<string, N>) => N,
-  ) {
-    super('vec4');
-  }
-
-  setup(builder: N): N {
-    let made = programFunctions.get(builder);
-    if (made === undefined) programFunctions.set(builder, (made = new Map()));
-    const key = `${builder.shaderStage}|${this.name}`;
-    let fn = made.get(key);
-    const names = Object.keys(this.inputs);
-    if (fn === undefined) {
-      fn = Fn(([...args]: N[]) => this.body(Object.fromEntries(names.map((k, i) => [k, args[i]])))).setLayout({ name: this.name, type: 'vec4', inputs: names.map((k) => ({ name: k, type: this.inputs[k]![0] })) });
-      made.set(key, fn);
-    }
-    return fn(...names.map((k) => this.inputs[k]![1]));
-  }
-}
-
-const programFunctions = new WeakMap<object, Map<string, N>>();
-
 /** The name's part for what a read's function depends on beside its arguments. */
 const probeName = (probe: VolumeReadFlag['probe']): string => (probe === 'index' || probe === 'nodecode' ? `_${probe}` : '');
 
@@ -230,7 +196,7 @@ const probeName = (probe: VolumeReadFlag['probe']): string => (probe === 'index'
  */
 function cellRead(r: LevelRead, c: N): N {
   const { pool, index, probe } = r;
-  const node = new ProgramFunctionNode(`tlVolumeCell${probeName(probe)}`, { c: ['vec3', c], origin: ['vec3', r.origin], dims: ['vec3', r.dims], row: ['int', r.row], n: ['vec3', r.n] }, ({ c, origin, dims, row, n }) => {
+  const node = new ProgramFunctionNode('vec4', `tlVolumeCell${probeName(probe)}`, { c: ['vec3', c], origin: ['vec3', r.origin], dims: ['vec3', r.dims], row: ['int', r.row], n: ['vec3', r.n] }, ({ c, origin, dims, row, n }) => {
     const out = vec4(0).toVar('tlCell');
     const word = (base: N, faceIndex: N): N => {
       const i = base.add(faceIndex);
@@ -277,7 +243,7 @@ function cellRead(r: LevelRead, c: N): N {
  * range and the cells it read held sane light; this form draws none.
  */
 function levelRead(r: LevelRead): N {
-  const node = new ProgramFunctionNode(`tlVolumeLevel${r.surface ? '' : 'Air'}${probeName(r.probe)}`, { p: ['vec3', r.p], ng: ['vec3', r.ng], n: ['vec3', r.n], origin: ['vec3', r.origin], dims: ['vec3', r.dims], row: ['int', r.row], cellM: ['float', r.cellM] }, ({ p, ng, n, origin, dims, row, cellM }) => {
+  const node = new ProgramFunctionNode('vec4', `tlVolumeLevel${r.surface ? '' : 'Air'}${probeName(r.probe)}`, { p: ['vec3', r.p], ng: ['vec3', r.ng], n: ['vec3', r.n], origin: ['vec3', r.origin], dims: ['vec3', r.dims], row: ['int', r.row], cellM: ['float', r.cellM] }, ({ p, ng, n, origin, dims, row, cellM }) => {
     const own = { ...r, p, ng, n, origin, dims, row, cellM };
     const g = p.add(ng.mul(cellM.mul(VOLUME_READ_OFFSET_CELLS))).div(cellM).sub(0.5).toVar('tlVolumeAt');
     const i0 = g.floor().toVar('tlVolumeCell0');

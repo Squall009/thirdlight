@@ -6,7 +6,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
-import { effectsOptionFrom, type EffectAssetRowLike } from './effects-player';
+import { effectMeshOf, effectsOptionFrom, type EffectAssetRowLike } from './effects-player';
+import type { GlbLoaderPort } from './visual';
 
 const row = (assetId: string, kind: string, version: number): EffectAssetRowLike => ({ assetId, kind, version, sourceDigest: 'd'.repeat(64), sourceByteLength: 4 });
 
@@ -56,5 +57,29 @@ describe('effect textures and models are found in the catalog', () => {
     expect(await option.loadTexture('unread')).toBeNull();
     expect(await option.loadTexture('broken')).toBeNull();
     expect(problems.map((p) => p.split(';')[0])).toEqual(['effect_asset_missing: effect texture unread: its bytes could not be read', 'effect_asset_missing: effect texture broken: it could not be decoded']);
+  });
+
+  it("draws a model with its vertex colours when the asset says they tint it, and without them when they are its shaders' data", async () => {
+    const material = new THREE.MeshStandardMaterial();
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(9), 3));
+    const loader = { load: async () => ({ createInstance: () => new THREE.Group().add(new THREE.Mesh(geometry, material)) }) } as unknown as GlbLoaderPort;
+    const option = effectsOptionFrom({ defs: [], wind: null, assets: [{ ...row('bird', 'model', 1), vertexColors: 'tint' }, row('leaf', 'model', 1)], bytes: () => new ArrayBuffer(4), loader });
+    expect(await option.loadModel!('bird')).not.toBeNull();
+    expect(material.vertexColors).toBe(true);
+    expect(await option.loadModel!('leaf')).not.toBeNull();
+    expect(material.vertexColors).toBe(false);
+  });
+});
+
+describe('the surface a mesh shape is born on', () => {
+  it("is the model's as it is drawn up close: not its farther levels, not its collision mesh", () => {
+    const box = (name: string): THREE.Mesh => Object.assign(new THREE.Mesh(new THREE.BoxGeometry()), { name });
+    const near = effectMeshOf(new THREE.Group().add(box('rock_LOD0')))!;
+    const all = effectMeshOf(new THREE.Group().add(box('rock_LOD0'), box('rock_LOD1'), box('rock_COL')))!;
+    expect(all.indices!.length).toBe(near.indices!.length);
+    expect(near.indices!.length).toBe(36);
+    expect(effectMeshOf(new THREE.Group().add(box('rock_COL')))).toBeNull();
   });
 });

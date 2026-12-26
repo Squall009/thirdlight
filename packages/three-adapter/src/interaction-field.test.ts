@@ -221,6 +221,25 @@ describe('the objects that press', () => {
     expect(view.objects().some((o) => o.id === 'walker')).toBe(false);
   });
 
+  it('tells particles that keep away the middle of each body and how far it reaches from there; one that presses nothing is no one', () => {
+    const w = world();
+    w.at.set('ball', new THREE.Vector3(5, 0, -2));
+    w.comps.set('ball', { interactor: { radius: 3, recovery: 0 } });
+    w.at.set('ghost', new THREE.Vector3(9, 0, 0));
+    w.comps.set('ghost', { interactor: { strength: 0 } });
+    w.ids.push('ball', 'ghost');
+    const view = new InteractorView(w.deps, null);
+    expect(view.movers()).toEqual([]);
+    for (let i = 0; i < 90; i++) view.gather(1 / 60);
+    const [walker, ball, ...rest] = view.movers();
+    expect(rest).toEqual([]);
+    // The walker's capsule, 1.8 m tall: its middle, and as far as its feet from there; the ball as wide as it presses.
+    const s = view.stamps().packed;
+    expect(walker!.position[1]).toBeCloseTo((s[4]! + s[5]!) / 2, 5);
+    expect(walker!.radius).toBeCloseTo(0.9, 5);
+    expect([ball!.position[0], ball!.position[2], ball!.radius]).toEqual([5, -2, 3]);
+  });
+
   it("presses with the strength a running game's script wrote over the component's, the rest as authored", () => {
     const w = world();
     w.at.set('presser', new THREE.Vector3(3, 0, 0));

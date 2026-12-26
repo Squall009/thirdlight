@@ -99,7 +99,7 @@ describe('effect draws that share a program', () => {
       const src = new CpuParticleSource(sys);
       src.fill(false, new THREE.Vector3(), null);
       const r = createOutputRenderer(block('output.billboard', {}), src, sys, ctx) as OutputRenderer & { object: THREE.Mesh };
-      r.update({ camera: new THREE.PerspectiveCamera(), originMatrix: new THREE.Matrix4(), visible: true, input: () => [] });
+      r.update({ camera: new THREE.PerspectiveCamera(), originMatrix: new THREE.Matrix4(), visible: true, seconds: 0, input: () => [] });
       expect((r.object.geometry as THREE.InstancedBufferGeometry).instanceCount).toBe(n);
       return programOf(r.object).state;
     });

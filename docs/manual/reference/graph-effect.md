@@ -352,7 +352,7 @@ Fields:
 
 - Velocity (`init.velocity`): Adds a random velocity between min and max (per axis).
 - Velocity from direction (`init.velocity.direction`): Adds a velocity along the direction the position block chose, with a random speed between min and max.
-- Lifetime (`init.lifetime`): How long the particle lasts: random between min and max seconds.
+- Lifetime (`init.lifetime`): How long the particle lasts: random between min and max seconds. Held, it stays for as long as the effect plays, and that time runs from when the effect stops (or its duration ends).
 - Size (`init.size`): The particle size in metres: random between min and max.
 - Colour (`init.color`): The particle colour and opacity.
 - Colour from gradient (`init.color.gradient`): A random colour picked along a gradient.
@@ -406,7 +406,7 @@ Fields:
 <a id="node-effect--init-lifetime"></a>
 ### Lifetime (`init.lifetime`)
 
-How long the particle lasts: random between min and max seconds.
+How long the particle lasts: random between min and max seconds. Held, it stays for as long as the effect plays, and that time runs from when the effect stops (or its duration ends).
 
 Inputs:
 
@@ -424,6 +424,7 @@ Fields:
 |---|---|---|---|---|
 | `min` | Min (s) | number | `1` | 0.001 – 3600 |
 | `max` | Max (s) | number | `1` | 0.001 – 3600 |
+| `hold` | Hold while playing | boolean | `false` |  |
 
 <a id="node-effect--init-size"></a>
 ### Size (`init.size`)
@@ -680,6 +681,118 @@ Fields:
 | `strength` | Strength | number | `5` | -10000 – 10000 |
 | `radius` | Radius | number | `0` | 0 – 10000 |
 
+<a id="graph-effect--steering"></a>
+## Steering
+
+- Flock (`update.flock`): Moves with the particles of its system near it: turns the way they go, closes up to them and keeps its distance from the nearest (birds, fish, bats). Each play is a flock of its own.
+- Stay inside (`update.contain`): Turns the particle back as it nears the sides of a box, more the nearer it is, and brings one outside back in: the area a flock keeps to.
+- Flee characters (`update.flee`): Pushes the particle away from what moves about the scene, harder the closer it is: the object the camera follows and every object with an Interactor component (of more than 16, the 16 nearest the effect).
+- Cruise (`update.cruise`): Keeps the speed between a slowest and a fastest and the path no steeper than an angle, and leans the particle into its turns (its rotation: what a Mesh particle facing its velocity rolls by). It sees what the blocks before it did, so it goes last.
+
+<a id="node-effect--update-flock"></a>
+### Flock (`update.flock`)
+
+Moves with the particles of its system near it: turns the way they go, closes up to them and keeps its distance from the nearest (birds, fish, bats). Each play is a flock of its own.
+
+(at most 1 per graph)
+
+Inputs:
+
+- `in` (update)
+- `align` "turn together (/s)" (float)
+- `cohere` "close up (m/s²)" (float)
+- `separate` "push apart (m/s²)" (float)
+
+Outputs:
+
+- `then` (update): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `radius` | Sees within (m) | number | `10` | 0.01 – 1000 |
+| `separation` | Keeps apart (m) | number | `2` | 0.001 – 1000 |
+| `align` | Turn together (/s) | number | `1.5` | 0 – 1000 |
+| `cohere` | Close up (m/s²) | number | `3` | 0 – 10000 |
+| `separate` | Push apart (m/s²) | number | `15` | 0 – 10000 |
+
+<a id="node-effect--update-contain"></a>
+### Stay inside (`update.contain`)
+
+Turns the particle back as it nears the sides of a box, more the nearer it is, and brings one outside back in: the area a flock keeps to.
+
+Inputs:
+
+- `in` (update)
+- `center` "centre" (vec3)
+- `size` (vec3)
+- `margin` "turns within (m)" (float)
+- `strength` "strength (m/s²)" (float)
+
+Outputs:
+
+- `then` (update): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `center` | Centre | vector | `[0,0,0]` | -10000 – 10000; 3 components |
+| `size` | Size | vector | `[80,25,80]` | -10000 – 10000; 3 components |
+| `margin` | Turns within (m) | number | `20` | 0.001 – 10000 |
+| `strength` | Strength (m/s²) | number | `10` | 0 – 10000 |
+
+<a id="node-effect--update-flee"></a>
+### Flee characters (`update.flee`)
+
+Pushes the particle away from what moves about the scene, harder the closer it is: the object the camera follows and every object with an Interactor component (of more than 16, the 16 nearest the effect).
+
+Inputs:
+
+- `in` (update)
+- `radius` "within (m)" (float)
+- `strength` "strength (m/s²)" (float)
+
+Outputs:
+
+- `then` (update): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `radius` | Within (m) | number | `6` | 0 – 10000 |
+| `strength` | Strength (m/s²) | number | `40` | 0 – 10000 |
+
+<a id="node-effect--update-cruise"></a>
+### Cruise (`update.cruise`)
+
+Keeps the speed between a slowest and a fastest and the path no steeper than an angle, and leans the particle into its turns (its rotation: what a Mesh particle facing its velocity rolls by). It sees what the blocks before it did, so it goes last.
+
+Inputs:
+
+- `in` (update)
+- `speedMin` "slowest (m/s)" (float)
+- `speedMax` "fastest (m/s)" (float)
+- `response` "response (/s)" (float)
+- `climb` "steepest (deg)" (float)
+- `lean` (float)
+
+Outputs:
+
+- `then` (update): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `speedMin` | Slowest (m/s) | number | `8` | 0 – 10000 |
+| `speedMax` | Fastest (m/s) | number | `13` | 0 – 10000 |
+| `response` | Response (/s) | number | `2` | 0 – 1000 |
+| `climb` | Steepest (deg) | number | `30` | 0 – 90 |
+| `lean` | Lean | number | `1` | 0 – 10 |
+
 <a id="graph-effect--collision"></a>
 ## Collision
 
@@ -903,7 +1016,7 @@ Fields:
 ## Output
 
 - Billboard (`output.billboard`): A textured quad per particle: facing the camera, aligned with its velocity, or turning around a fixed axis.
-- Mesh particles (`output.mesh`): A model asset drawn per particle (scaled by its size, turned by its rotation).
+- Mesh particles (`output.mesh`): A model asset drawn per particle, scaled by its size: upright and turned about the up axis by its rotation, or facing the way it goes (the model's +Z) and rolled by it. Its wings may beat (what lies left and right of its middle) or its body wave (from nose to tail), each particle in its own time.
 - Ribbon / trail (`output.ribbon`): Trail: each particle draws a strip through its recent positions. Ribbon: one strip joins the particles in birth order.
 - Lights (`output.light`): A point light at up to `max lights` particles (the oldest living ones), coloured by the particle. It lights the objects in its light layers (bit n: layer n + 1), per pixel like a scene point light.
 
@@ -942,11 +1055,14 @@ Fields:
 <a id="node-effect--output-mesh"></a>
 ### Mesh particles (`output.mesh`)
 
-A model asset drawn per particle (scaled by its size, turned by its rotation).
+A model asset drawn per particle, scaled by its size: upright and turned about the up axis by its rotation, or facing the way it goes (the model's +Z) and rolled by it. Its wings may beat (what lies left and right of its middle) or its body wave (from nose to tail), each particle in its own time.
 
 Inputs:
 
 - `in` (render)
+- `beats` "beats (/s)" (float)
+- `amount` (float)
+- `glide` "glide (share of time)" (float)
 
 Outputs:
 
@@ -957,6 +1073,11 @@ Fields:
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
 | `model` | Model | string | `""` | ≤ 64 chars; matches `[a-z0-9][a-z0-9_-]{0,63}`; a model asset |
+| `orient` | Orientation | enum | `"upright"` | `upright`, `velocity` |
+| `motion` | Motion | enum | `"none"` | `none`, `flap`, `swim` |
+| `beats` | Beats (/s) | number | `4` | 0 – 100 |
+| `amount` | Amount | number | `1` | 0 – 4 |
+| `glide` | Glide (share of time) | number | `0` | 0 – 1 |
 | `blend` | Blending | enum | `"alpha"` | `alpha`, `additive`, `premultiplied`, `multiply`, `opaque` |
 | `shading` | Shading | enum | `"unlit"` | `unlit`, `lit`, `material` |
 | `material` | Material | string | `""` | ≤ 64 chars; matches `[a-z0-9][a-z0-9_-]{0,63}` |
