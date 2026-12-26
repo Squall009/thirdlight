@@ -1811,7 +1811,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "respawn",
       "kind": "method",
       "detail": "(spawnId?: string | undefined, entityId?: string | undefined): boolean",
-      "doc": "Move a player character (a controller's object: `entityId`, absent: this script's own character, else the first player's) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this "
+      "doc": "Move a player character (a controller's object: `entityId`, absent: this script's own character, else the first player's) to a player spawn and stop it, facing the spawn's Yaw when it has one — the active spawn, or the one named (which beco"
     },
     {
       "name": "setSpawn",
