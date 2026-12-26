@@ -11,8 +11,9 @@
  * Renderers: billboards (camera-facing, velocity-aligned or turning around
  * a fixed axis; flipbook frames over the life or at a frame rate; blending
  * modes; soft particles against the scene depth on WebGPU), mesh particles
- * (a model asset per particle, scaled by its size and turned by its
- * rotation about the up axis), ribbons/trails (camera-facing strips built on
+ * (a model asset per particle, scaled by its size, upright or facing the way
+ * it goes, its wings beating or its body waving: `effects-mesh-motion.ts`),
+ * ribbons/trails (camera-facing strips built on
  * the CPU) and lights (a shared pool of point lights on the oldest
  * particles). Shading: built-in unlit or lit particle materials, or a
  * project material (its graph; the particle colour multiplies it).
@@ -32,8 +33,10 @@ import { dressEffect, drawValue, EffectDrawValues, particleNodes, particleGeomet
 import type { N } from './effects-tsl';
 import { drawnAnew } from './first-draws';
 import { frameDepth } from './frame-copy';
+import { countBeats, measureBody, meshAxes, meshMotion, type MeshMotion, type MeshOrient } from './effects-mesh-motion';
 import { GraphBank, textureShape } from './graph-share';
 import { motionFrameSeconds, needsPreviousPlace, OWN_PREVIOUS_POSITION_KEY } from './motion-vectors';
+import { isDrawnPart } from './pieces';
 import { addLight } from './sprite-mark';
 import { VOLUME_PARTICLE_CENTRE_KEY, VOLUME_READ_KIND_KEY } from './voxel-light-volume-layout';
 
@@ -116,7 +119,7 @@ export class CpuParticleSource implements ParticleSource {
       sr[k * 4] = s.size[i]!;
       sr[k * 4 + 1] = s.baseSize[i]!;
       sr[k * 4 + 2] = s.rotation[i]!;
-      sr[k * 4 + 3] = s.spin[i]!;
+      sr[k * 4 + 3] = s.random[i]!;
     }
     this.drawn = n;
     for (const a of Object.values(this.attrs)) {
@@ -179,6 +182,8 @@ export interface FrameInfo {
   /** Local → world of the effect (identity for world-space systems). */
   originMatrix: THREE.Matrix4;
   visible: boolean;
+  /** Seconds the effect was stepped since its last frame (0 while paused). */
+  seconds: number;
   /** An Output input read once per frame (its field or its wire; see `EffectInstance.outputInput`). */
   input(block: CompiledNode, key: string): number[];
 }
@@ -222,13 +227,14 @@ export function applyBlend(m: THREE.Material, blend: string): void {
 /**
  * A particle's vertex, `place`d round its `center` (world space); under
  * motion vectors its last place is round the centre a frame back along its
- * velocity (its turn and size as now). Blended particles write no motion
- * (`motion-vectors.ts`), so this serves opaque ones.
+ * velocity (its turn and size as now; `before` asks for the shape it had).
+ * Blended particles write no motion (`motion-vectors.ts`), so this serves
+ * opaque ones.
  */
-function withParticleMotion(center: N, velocity: N, place: (c: N) => N): N {
+function withParticleMotion(center: N, velocity: N, place: (c: N, before: boolean) => N): N {
   return TSL.Fn((builder: unknown) => {
-    if (needsPreviousPlace(builder)) TSL.positionPrevious.assign(place(center.sub(velocity.mul(motionFrameSeconds))));
-    return place(center);
+    if (needsPreviousPlace(builder)) TSL.positionPrevious.assign(place(center.sub(velocity.mul(motionFrameSeconds)), true));
+    return place(center, false);
   })();
 }
 
@@ -452,21 +458,28 @@ function disposeParticleGeometry(geometry: THREE.BufferGeometry, src: ParticleSo
   takeParticles(geometry);
 }
 
-/** A mesh particle's nodes: the model's own material (or `base`) under the particle's colour, turned about the up axis. */
-function meshParticleNodes(local: boolean, base: N | null, baseOpacity: N | null): EffectDrawNodes {
+/** What a mesh particle's shader is written from. */
+interface MeshShape extends ShadingBase {
+  readonly local: boolean;
+  readonly orient: MeshOrient;
+  readonly motion: MeshMotion;
+}
+
+/** A mesh particle's nodes: the model's own material (or `base`) under the particle's colour, standing and moving as its output says. */
+function meshParticleNodes(o: MeshShape): EffectDrawNodes {
+  const { local, base, baseOpacity } = o;
   const d = particleNodes();
   const M = drawValue(new THREE.Matrix4(), (v) => v.origin);
   const center = local ? M.mul(vec4(d.posAge.xyz, 1)).xyz : d.posAge.xyz;
-  const rot = d.sizeRot.z.mul(Math.PI / 180);
-  const c = TSL.cos(rot);
-  const s = TSL.sin(rot);
-  const turn = (v: N): N => vec3(v.x.mul(c).add(v.z.mul(s)), v.y, v.z.mul(c).sub(v.x.mul(s)));
-  const scale = d.sizeRot.x;
+  const velocity = local ? M.mul(vec4(d.velLife.xyz, 0)).xyz : d.velLife.xyz;
+  const beat = drawValue(new THREE.Vector4(0, 0, 1, 0), (v) => v.beat);
+  const beatBefore = drawValue(new THREE.Vector4(0, 0, 1, 0), (v) => v.beatBefore);
+  const moved = (at: N): { position: N; normal: N } => meshMotion(o.motion, d, velocity, at, TSL.positionGeometry, TSL.normalGeometry);
   const vColor = varying(d.color);
   return {
     // Local → world scale of a local-space system (uniform scale assumed for the model).
-    position: withParticleMotion(center, local ? M.mul(vec4(d.velLife.xyz, 0)).xyz : d.velLife.xyz, (at) => at.add(turn(TSL.positionGeometry).mul(scale))),
-    normal: TSL.normalize(TSL.cameraViewMatrix.mul(vec4(turn(TSL.normalGeometry), 0)).xyz),
+    position: withParticleMotion(center, velocity, (at, before) => at.add(meshAxes(o.orient, d, velocity)(moved(before ? beatBefore : beat).position).mul(d.sizeRot.x))),
+    normal: TSL.Fn(() => TSL.normalize(TSL.cameraViewMatrix.mul(vec4(meshAxes(o.orient, d, velocity)(moved(beat).normal), 0)).xyz))(),
     color: vec4(vec4(base ?? TSL.materialColor).xyz.mul(vColor.xyz), 1),
     opacity: (baseOpacity ?? TSL.materialOpacity).mul(vColor.w),
     centre: center,
@@ -474,12 +487,16 @@ function meshParticleNodes(local: boolean, base: N | null, baseOpacity: N | null
   };
 }
 
-/** Mesh particles: every mesh of a model asset drawn per particle. */
+/** Mesh particles: every mesh of a model asset's nearest level drawn per particle. */
 class MeshParticleRenderer implements OutputRenderer {
   readonly object = new THREE.Group();
   readonly sorted: boolean;
   private readonly values = new EffectDrawValues();
   private readonly shapes: EffectShapes;
+  private readonly orient: MeshOrient;
+  private readonly motion: MeshMotion;
+  /** The beats of its motion so far. */
+  private beats = 0;
   private readonly parts: { mesh: THREE.Mesh; material: THREE.Material; shape: string | null; geometry: THREE.InstancedBufferGeometry }[] = [];
   private drawn = false;
   private disposed = false;
@@ -487,6 +504,9 @@ class MeshParticleRenderer implements OutputRenderer {
   constructor(private readonly src: ParticleSource, private readonly block: CompiledNode, ctx: DrawContext) {
     this.shapes = ctx.shapes;
     this.sorted = outputSorted(block);
+    this.orient = block.fields['orient'] === 'velocity' ? 'velocity' : 'upright';
+    const motion = block.fields['motion'];
+    this.motion = motion === 'flap' || motion === 'swim' ? motion : 'none';
     this.object.name = `effect meshes ${block.id}`;
     this.object.matrixAutoUpdate = false;
     const model = String(block.fields['model'] ?? '');
@@ -496,9 +516,10 @@ class MeshParticleRenderer implements OutputRenderer {
       root.updateMatrixWorld(true);
       root.traverse((o) => {
         const m = o as THREE.Mesh;
-        if (m.isMesh !== true) return;
+        if (m.isMesh !== true || !isDrawnPart(m, root)) return;
         const geometry = particleGeometry(m.geometry, this.src.attributes());
         geometry.applyMatrix4(m.matrixWorld);
+        geometry.computeBoundingBox();
         const own = Array.isArray(m.material) ? m.material[0]! : m.material;
         const { material, shape } = this.material(ctx, own);
         const mesh = new THREE.Mesh(geometry, material);
@@ -508,6 +529,7 @@ class MeshParticleRenderer implements OutputRenderer {
         this.parts.push({ mesh, material, shape, geometry });
         this.object.add(mesh);
       });
+      measureBody(this.parts.map((p) => p.geometry.boundingBox!), this.values.body);
     });
   }
 
@@ -531,11 +553,12 @@ class MeshParticleRenderer implements OutputRenderer {
       const src = own as THREE.MeshStandardMaterial;
       if (src.map) b.map = src.map;
       if (src.color) b.color.copy(src.color);
+      b.vertexColors = src.vertexColors;
       m = b;
     }
-    const local = this.src.space === 'local';
-    const make = (): EffectDrawNodes => meshParticleNodes(local, base, baseOpacity);
-    const shape = base !== null || baseOpacity !== null ? null : `mesh|${local}`;
+    const drawn: MeshShape = { local: this.src.space === 'local', orient: this.orient, motion: this.motion, base, baseOpacity };
+    const make = (): EffectDrawNodes => meshParticleNodes(drawn);
+    const shape = base !== null || baseOpacity !== null ? null : `mesh|${drawn.local}|${drawn.orient}|${drawn.motion}`;
     const nodes = shape === null ? make() : ctx.shapes.get(shape, make);
     m.userData[OWN_PREVIOUS_POSITION_KEY] = true;
     particleRead(m, nodes.centre);
@@ -547,6 +570,10 @@ class MeshParticleRenderer implements OutputRenderer {
 
   update(frame: FrameInfo): void {
     this.values.origin.copy(frame.originMatrix);
+    if (this.motion !== 'none') {
+      const one = (key: string): number => frame.input(this.block, key)[0] ?? 0;
+      this.beats = countBeats(this.values, this.beats, { beats: one('beats'), amount: one('amount'), glide: one('glide'), seconds: frame.seconds });
+    }
     const n = this.src.count();
     for (const p of this.parts) p.geometry.instanceCount = n;
     this.object.visible = frame.visible && n > 0;

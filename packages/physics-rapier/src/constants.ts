@@ -85,3 +85,12 @@ export const REST_SETTLE_TOLERANCE = 1e-3 as const;
  * the lift back in the next step.
  */
 export const SKIN_LIFT_MARGIN = 1e-4 as const;
+
+/**
+ * Level ground: a contact whose normal points up at least this much. A
+ * grounded character that touched it, and nothing steeper than it walks up,
+ * has its way across free: one that got less than this share of it was
+ * stopped by its own floor.
+ */
+export const LEVEL_GROUND = 1 - 1e-6;
+export const LEVEL_WAY_SHARE = 0.999 as const;

@@ -9,18 +9,18 @@
 
 import { mulberry32 } from '@thirdlight/shared';
 
-/** A 32-bit integer hash of several 32-bit values (murmur3-style mixing). */
-export function hash32(...values: number[]): number {
-  let h = 0x9e3779b9;
-  for (const v of values) {
-    let k = v >>> 0;
-    k = Math.imul(k, 0xcc9e2d51);
-    k = (k << 15) | (k >>> 17);
-    k = Math.imul(k, 0x1b873593);
-    h ^= k;
-    h = (h << 13) | (h >>> 19);
-    h = (Math.imul(h, 5) + 0xe6546b64) >>> 0;
-  }
+/** One mixing round of `h` with the 32-bit value `v`. */
+function mix(h: number, v: number): number {
+  let k = v >>> 0;
+  k = Math.imul(k, 0xcc9e2d51);
+  k = (k << 15) | (k >>> 17);
+  k = Math.imul(k, 0x1b873593);
+  h ^= k;
+  h = (h << 13) | (h >>> 19);
+  return (Math.imul(h, 5) + 0xe6546b64) >>> 0;
+}
+
+function finish(h: number): number {
   h ^= h >>> 16;
   h = Math.imul(h, 0x85ebca6b);
   h ^= h >>> 13;
@@ -28,6 +28,18 @@ export function hash32(...values: number[]): number {
   h ^= h >>> 16;
   return h >>> 0;
 }
+
+const START = 0x9e3779b9;
+
+/** A 32-bit integer hash of several 32-bit values (murmur3-style mixing). */
+export function hash32(...values: number[]): number {
+  let h = START;
+  for (const v of values) h = mix(h, v);
+  return finish(h);
+}
+
+/** `hash32(a, b, c)` with no list made for it: a flock asks it dozens of times a particle, every step. */
+export const hash3 = (a: number, b: number, c: number): number => finish(mix(mix(mix(START, a), b), c));
 
 /** A number in [0, 1) from a hash of the values. */
 export function hashFloat(...values: number[]): number {

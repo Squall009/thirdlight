@@ -262,7 +262,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
           required: ['layers', 'encoding'],
           additionalProperties: false,
         },
-        addPack: { type: 'string', description: 'add an engine content pack to the project as its own items (one undo step), e.g. "basic-kit" (the Basic Kit: a placeholder door, starter ground cover and large plants with the dressings that grow them, and the splash, wake and mist effects of fluids); goes alone' },
+        addPack: { type: 'string', description: 'add an engine content pack to the project as its own items (one undo step), e.g. "basic-kit" (the Basic Kit: a placeholder door, starter ground cover and large plants with the dressings that grow them, and the splash, wake and mist effects of fluids) or "flocks" (birds and fish that move together: their models and the effects that fly them); goes alone' },
         jobExport: {
           type: 'object',
           description: 'an asset tool\'s job export: {path} a folder or .zip relative to the game folder, or {} with dataBase64 of a zip',
@@ -1143,7 +1143,7 @@ function decodeBase64(text: string): Uint8Array | null {
 async function contentUpload(ctx: McpContext, a: Record<string, unknown>): Promise<CallToolResult> {
   // An engine content pack added as the project's own items (the same route as the editor's Create menu).
   if (a.addPack !== undefined) {
-    if (typeof a.addPack !== 'string' || a.addPack === '') return toolError('addPack names a pack, e.g. "basic-kit"');
+    if (typeof a.addPack !== 'string' || a.addPack === '') return toolError('addPack names a pack, e.g. "basic-kit" or "flocks"');
     if (Object.keys(a).some((k) => k !== 'addPack')) return toolError('addPack goes alone');
     const res = await ctx.client.addPack(ctx.projectId, a.addPack, { origin: { kind: 'mcp', clientId: ctx.clientId } });
     return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);

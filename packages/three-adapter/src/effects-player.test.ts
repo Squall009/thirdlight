@@ -217,6 +217,35 @@ describe('effect player (CPU executor on WebGL 2)', () => {
     gpu.dispose();
   });
 
+  it('particles that flee keep away from what moves about the scene; it is asked for only when some do', () => {
+    const still = { spawn: [{ type: 'spawn.burst', data: { count: 1 } }], initialize: [{ type: 'init.lifetime', data: { hold: true } }], output: [{ type: 'output.billboard' }] };
+    const SHY = fx('shy', { ...still, update: [{ type: 'update.flee', data: { radius: 5, strength: 30 } }] }, { loop: true, maxParticles: 1 });
+    const CALM = fx('calm', still, { loop: true, maxParticles: 1 });
+    for (const api of ['webgl2', 'webgpu'] as const) {
+      const scene = new THREE.Scene();
+      const p = createEffectsPlayer({ scene, defs: [SHY, CALM], loadTexture: async () => null });
+      p.setRenderer(stubRenderer().r, api);
+      const cam = camera();
+      let asked = 0;
+      const movers = (): { position: [number, number, number]; radius: number }[] => {
+        asked += 1;
+        return [{ position: [2, 0, 0], radius: 1 }];
+      };
+      p.request(play('calm', 1), () => undefined);
+      for (let k = 0; k < 3; k++) p.update(1 / 30, cam, 0, movers);
+      expect(asked).toBe(0);
+      p.request(play('shy', 2), () => undefined);
+      for (let k = 0; k < 15; k++) p.update(1 / 30, cam, 0, movers);
+      expect(asked).toBeGreaterThan(0);
+      if (api === 'webgl2') {
+        // Drawn where it fled to: away from the one on its right.
+        const mesh = scene.getObjectByName('effect shy')!.children[0] as THREE.Mesh;
+        expect(mesh.geometry.getAttribute('fxPosAge').getX(0)).toBeLessThan(-0.5);
+      }
+      p.dispose();
+    }
+  });
+
   it('refuses plays past the total particle cap (capacities are capped per system first)', () => {
     const p = createEffectsPlayer({ scene: new THREE.Scene(), defs: [BIG], loadTexture: async () => null });
     p.setRenderer(stubRenderer().r, 'webgl2');

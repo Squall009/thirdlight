@@ -27,16 +27,18 @@
  */
 import * as THREE from 'three/webgpu';
 
-import { compileEffect, EffectInstance, type CompiledNode, type EffectMesh, type EffectOrigin, type EffectProgram } from '@thirdlight/effects';
+import { compileEffect, EffectInstance, type CompiledNode, type EffectMesh, type EffectMover, type EffectOrigin, type EffectProgram, type StepInput } from '@thirdlight/effects';
 
 import { CpuParticleSource, createOutputRenderer, emitsLight, GpuParticleSource, LightPool, outputSorted, type DrawContext, type FrameInfo, type OutputRenderer } from './effects-draw';
 import { cpuSystemReasons, GPU_SORT_LIMIT, gpuUnsupportedReason } from './effects-gpu';
 import { EffectsAhead } from './effects-ahead';
 import { GpuEffectBatches, GpuEffectExecutor } from './effects-gpu-batch';
+import { moversNear } from './effects-movers';
 import { EffectPassBuilds } from './effects-passes';
 import { EffectShapes } from './effects-share';
 import { EffectStartBudget } from './effects-start-budget';
 import { decodeTexture } from './material-library';
+import { applyVertexColorMode, isDrawnPart, type VertexColorMode } from './pieces';
 import type { GlbLoaderPort } from './visual';
 
 /** An effect definition (the manifest's `content.effects[]` rows; project-model `EffectDef`). */
@@ -171,8 +173,11 @@ export interface EffectsPlayer {
   setAttachedActive(entityId: string, active: boolean): void;
   /** A runtime presentation request (`objectOf`: an entity's object, for plays on an entity). */
   request(req: EffectRequestLike, objectOf: (entityId: string) => THREE.Object3D | undefined): void;
-  /** Step every playing effect by the frame's seconds and prepare its draw (before the scene renders). */
-  update(frameSeconds: number, camera: THREE.Camera, worldTime?: number): void;
+  /**
+   * Step every playing effect by the frame's seconds and prepare its draw (before the scene renders). `movers`: what
+   * moves about the scene, asked for only when a play has particles that keep away from it.
+   */
+  update(frameSeconds: number, camera: THREE.Camera, worldTime?: number, movers?: () => readonly EffectMover[]): void;
   /**
    * Hidden (a GPU measurement): nothing is stepped, dispatched or drawn; shown
    * again, every play goes on from where it stood.
@@ -284,6 +289,12 @@ function originOf(rec: Pick<Playing, 'object' | 'offset' | 'position'>, out: THR
   }
   out.compose(pos, quat, scl);
   return { position: [pos.x, pos.y, pos.z], rotation: [quat.x, quat.y, quat.z, quat.w], scale: [scl.x, scl.y, scl.z] };
+}
+
+/** An effect's bounds (authored in effect space, round its origin) in the world, written into `out`. */
+function boundsAt(def: EffectDefLike, origin: THREE.Matrix4, out: THREE.Box3): THREE.Box3 {
+  const { center: c, size: s } = def.bounds;
+  return out.setFromCenterAndSize(new THREE.Vector3(c[0], c[1], c[2]), new THREE.Vector3(s[0], s[1], s[2])).applyMatrix4(origin);
 }
 
 /** A play as it is made: of no object yet, placed at the origin. */
@@ -476,17 +487,17 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
   const cpuStat = { ms: 0, gpuPlays: 0 };
   scene.userData[EFFECTS_CPU_KEY] = cpuStat;
 
-  function update(frameSeconds: number, camera: THREE.Camera, worldTime?: number): void {
+  function update(frameSeconds: number, camera: THREE.Camera, worldTime?: number, movers?: () => readonly EffectMover[]): void {
     if (renderer === null || !shown) return;
     const started = performance.now();
     try {
-      updatePlays(frameSeconds, camera, worldTime);
+      updatePlays(frameSeconds, camera, worldTime, movers);
     } finally {
       cpuStat.ms += (performance.now() - started - cpuStat.ms) * CPU_MEAN_WEIGHT;
     }
   }
 
-  function updatePlays(frameSeconds: number, camera: THREE.Camera, worldTime?: number): void {
+  function updatePlays(frameSeconds: number, camera: THREE.Camera, worldTime?: number, movers?: () => readonly EffectMover[]): void {
     if (renderer === null) return;
     waiting.startWaiting((w) => pooled(w.effectId, w.params), (w) => start(w.effectId, w.params));
     // The next frame's budget counts from here (its requests arrive before its update).
@@ -499,7 +510,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
     eye.setFromMatrixPosition(camera.matrixWorld);
     lights.begin();
     cpuStat.gpuPlays = playing.reduce((n, r) => n + (r.gpu !== null ? 1 : 0), 0);
-    const ready: { rec: Playing; origin: EffectOrigin; matrix: THREE.Matrix4 }[] = [];
+    const ready: { rec: Playing; input: StepInput; matrix: THREE.Matrix4 }[] = [];
     for (const rec of playing) {
       if (rec.pending) {
         rec.pending = shapeModels(rec.def).some((m) => !meshes.has(m));
@@ -507,26 +518,24 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       }
       if (passBuilds.holds(rec, renderer)) continue;
       const matrix = (originMatrices[ready.length] ??= new THREE.Matrix4());
-      ready.push({ rec, origin: originOf(rec, matrix), matrix });
+      const input: StepInput = { origin: originOf(rec, matrix), ...(rec.flees && movers !== undefined ? { movers: moversNear(movers(), boundsAt(rec.def, matrix, box), eye) } : {}) };
+      ready.push({ rec, input, matrix });
     }
     // Every play takes the same substeps; each substep's GPU work for all plays is one dispatch (the batches).
     const steps = dtAll > 0 ? Math.max(1, Math.ceil(dtAll / MAX_STEP - 1e-9)) : 0;
     const dt = steps > 0 ? dtAll / steps : 0;
     for (let k = 0; k < steps; k++) {
       const wt = worldTime !== undefined ? { worldTime: worldTime - dtAll + dt * (k + 1) } : {};
-      for (const { rec, origin } of ready) {
-        if (rec.cpu !== null) rec.cpu.step(dt, { origin, ...wt });
-        else if (rec.gpu !== null) rec.gpu.step(renderer, dt, { origin, ...wt });
+      for (const { rec, input } of ready) {
+        if (rec.cpu !== null) rec.cpu.step(dt, { ...input, ...wt });
+        else if (rec.gpu !== null) rec.gpu.step(renderer, dt, { ...input, ...wt });
       }
       batches.flushStep(renderer);
     }
     for (const { rec, matrix } of ready) {
       tmpM.copy(matrix);
-      // Culling: the effect's bounds (effect space) around its origin.
-      const b = rec.def.bounds;
-      box.setFromCenterAndSize(new THREE.Vector3(b.center[0], b.center[1], b.center[2]), new THREE.Vector3(b.size[0], b.size[1], b.size[2])).applyMatrix4(tmpM);
-      const visible = frustum.intersectsBox(box) && !rec.hidden;
-      drawEffectPlay(rec, renderer, camera, tmpM, eye, visible);
+      const visible = frustum.intersectsBox(boundsAt(rec.def, tmpM, box)) && !rec.hidden;
+      drawEffectPlay(rec, renderer, camera, tmpM, eye, visible, dtAll);
       // Finished: a one-shot whose spawning ended and whose particles are gone.
       if (rec.cpu !== null && !rec.cpu.alive) rec.finished = true;
       if (rec.gpu !== null && !rec.gpu.spawning) {
@@ -733,6 +742,8 @@ export interface EffectPlayParts {
   renderers: { system: number; renderer: OutputRenderer; source: CpuParticleSource | GpuParticleSource }[];
   group: THREE.Group;
   capacity: number;
+  /** Some of its particles keep away from what moves about the scene. */
+  flees: boolean;
 }
 
 /** What the player reports (its state at the call). */
@@ -773,7 +784,7 @@ export function buildEffectPlay(
   const cap = choice.executor === 'webgpu' ? EFFECT_CAPS.webgpu : EFFECT_CAPS.cpu;
   const group = new THREE.Group();
   group.name = `effect ${def.effectId}`;
-  const parts: EffectPlayParts = { executor: choice.executor, ...(choice.reason !== null ? { reason: choice.reason } : {}), systems: choice.systems, cpu: null, gpu: null, renderers: [], group, capacity: choice.capacity };
+  const parts: EffectPlayParts = { executor: choice.executor, ...(choice.reason !== null ? { reason: choice.reason } : {}), systems: choice.systems, cpu: null, gpu: null, renderers: [], group, capacity: choice.capacity, flees: choice.program.systems.some((s) => s.flees) };
   if (choice.executor === 'webgpu') {
     const sorted = new Set(choice.program.systems.filter((s) => s.chains.output.some((b) => outputSorted(b))).map((s) => s.systemId));
     const gpu = new GpuEffectExecutor(def, {
@@ -816,8 +827,8 @@ export function buildEffectPlay(
   return parts;
 }
 
-/** Prepare a play's draw for this frame, after its steps: GPU sort, CPU fill (back to front where sorted), each renderer's frame. */
-export function drawEffectPlay(parts: EffectPlayParts, renderer: THREE.WebGPURenderer, camera: THREE.Camera, originMatrix: THREE.Matrix4, eye: THREE.Vector3, visible: boolean): void {
+/** Prepare a play's draw for this frame, after its steps (`seconds` in all): GPU sort, CPU fill (back to front where sorted), each renderer's frame. */
+export function drawEffectPlay(parts: EffectPlayParts, renderer: THREE.WebGPURenderer, camera: THREE.Camera, originMatrix: THREE.Matrix4, eye: THREE.Vector3, visible: boolean, seconds: number): void {
   if (parts.gpu !== null && visible) parts.gpu.sort(renderer, eye);
   const inputOf = (system: number) => (block: CompiledNode, key: string): number[] => (parts.cpu ?? parts.gpu!.planner).outputInput(system, block, key);
   for (const r of parts.renderers) {
@@ -825,7 +836,7 @@ export function drawEffectPlay(parts: EffectPlayParts, renderer: THREE.WebGPURen
       const world = r.source.space === 'local';
       r.source.fill(r.renderer.sorted, eye, world ? originMatrix : null);
     }
-    const frame: FrameInfo = { camera, originMatrix: r.source.space === 'local' ? originMatrix : IDENTITY_MATRIX, visible, input: inputOf(r.system) };
+    const frame: FrameInfo = { camera, originMatrix: r.source.space === 'local' ? originMatrix : IDENTITY_MATRIX, visible, seconds, input: inputOf(r.system) };
     r.renderer.update(frame);
   }
 }
@@ -840,7 +851,7 @@ export function disposeEffectPlay(parts: EffectPlayParts, renderer: THREE.WebGPU
 
 const IDENTITY_MATRIX = new THREE.Matrix4();
 
-/** A model's triangles in its own space (every mesh, in the model's frame) for mesh-surface shapes. */
+/** A model's triangles in its own space (every mesh it draws up close, in the model's frame) for mesh-surface shapes. */
 export function effectMeshOf(root: THREE.Object3D): EffectMesh | null {
   const positions: number[] = [];
   const indices: number[] = [];
@@ -849,7 +860,7 @@ export function effectMeshOf(root: THREE.Object3D): EffectMesh | null {
   const v = new THREE.Vector3();
   root.traverse((o) => {
     const m = o as THREE.Mesh;
-    if (m.isMesh !== true) return;
+    if (m.isMesh !== true || !isDrawnPart(m, root)) return;
     const g = m.geometry;
     const pos = g.getAttribute('position');
     if (pos === undefined) return;
@@ -875,6 +886,8 @@ export interface EffectAssetRowLike {
   readonly sourceByteLength: number;
   /** A model's images extracted into texture assets (image index → texture assetId). */
   readonly textures?: Readonly<Record<string, string>>;
+  /** How a model's vertex colours are used (absent: as data its shaders read, not drawn). */
+  readonly vertexColors?: VertexColorMode;
 }
 
 /**
@@ -937,7 +950,9 @@ export function effectsOptionFrom(input: {
             // A mesh whose file had its images extracted draws them from their texture assets.
             const images = r.textures !== undefined ? { images: { map: r.textures, load: loadTexture } } : {};
             const glb = await loader.load(new Uint8Array(buf), { signal: new AbortController().signal, descriptor: { assetId: r.assetId, version: r.version, sourceDigest: r.sourceDigest, sourceByteLength: r.sourceByteLength }, ...images });
-            return glb.createInstance() as unknown as THREE.Object3D;
+            const root = glb.createInstance() as unknown as THREE.Object3D;
+            applyVertexColorMode(root, r.vertexColors ?? 'data');
+            return root;
           },
         }
       : {}),

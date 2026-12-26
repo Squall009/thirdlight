@@ -1,8 +1,9 @@
 # Visual effects
 
 Particle effects authored as node graphs: the effect tab, systems and
-their blocks, the preview, playing effects on objects and from scripts, the
-two executors and their caps, diagnostics. Step by step:
+their blocks, the preview, playing effects on objects and from scripts,
+[flocks of birds and fish](#flocks-birds-and-fish), the two executors and
+their caps, diagnostics. Step by step:
 [the effects guide](../guides/effects.md). Every node:
 [Particle system](../reference/graph-effect.md).
 
@@ -48,15 +49,19 @@ the tab:
     are born or collide; they may inherit its velocity and colour).
   - *Initialize*: positions (Point, Sphere, Box, Circle, Cone, Line, Mesh
     surface of a model asset — a shape also sets the direction that
-    **Velocity from direction** uses), Velocity, Lifetime, Size, Colour,
-    Colour from gradient, Rotation (angle and spin), Mass.
+    **Velocity from direction** uses), Velocity, Lifetime (with **Hold while playing** a
+    particle does not age while the effect plays, so it stays, and lives its
+    lifetime once the effect is stopped), Size, Colour, Colour from
+    gradient, Rotation (angle and spin), Mass.
   - *Update*: Gravity (−9.81 m/s² by default), Drag, Wind (follows
     Environment → Wind and its gusts), Vortex, Turbulence (curl noise),
     Attractor; Collide with plane (bounce, friction, lifetime loss, kill),
     Collide with scene (depth buffer — **honoured only on WebGPU**, the CPU
     fallback ignores it); Size over life (a curve), Colour over life (a
     gradient), Speed limit over life (a curve); kills (behind a plane,
-    inside/outside a sphere or box, when slower than a speed).
+    inside/outside a sphere or box, when slower than a speed). *Steering*:
+    Flock, Stay inside, Flee characters and Cruise
+    ([below](#the-steering-blocks)).
   - *Output*: Billboard (facing the camera, along the velocity or around a
     fixed axis; texture (a texture asset, found in Play and an export as any
     asset is, the build's catalog included; one that cannot be found, read or
@@ -65,7 +70,11 @@ the tab:
     blending alpha/additive/premultiplied/multiply/opaque, soft particles,
     unlit/lit or a project material; in a voxel world a lit particle takes
     the [light volume's](voxel/world.md#light-in-a-voxel-world) light once
-    at its centre), Mesh particles (a model asset),
+    at its centre), Mesh particles (a model asset, drawn at its full detail
+    without its collision parts, in its vertex colours where the asset's
+    **Vertex colours** option says so; its **Orientation** is upright or the
+    way it goes, its **Motion** beats its wings or bends its body as a fish
+    swims),
     Ribbon/trail (a strip through each particle's recent positions, or one
     ribbon joining the particles in birth order), Lights (a point light on
     up to 16 of the oldest particles).
@@ -112,6 +121,82 @@ the tab:
     window disposes the pane's renderer, buffers and materials (one renderer
     for every preview while the window shows); the page's `data-tl-previews`
     attribute counts the pane's renderers opened, closed and released.
+
+## Flocks: birds and fish
+
+A flock is a particle system whose particles steer: they keep together,
+stay in an area and keep away from characters. They are particles like any
+others: visual only, simulated on the GPU on WebGPU, one draw for the whole
+flock.
+
+**The ready-made ones.** Create → **Flocks: birds and fish (ready-made)**
+adds four effects and their three models to the project as its own items
+(the folder `assets/flocks`; one undo step). Put one on an object
+(**+ Add component → Effect**):
+
+| effect | what | keeps to |
+|---|---|---|
+| Flock of birds | 160 birds | 70 × 20 × 70 m, its middle 14 m above the object |
+| Cloud of starlings | 3,000 birds of few triangles, to be seen from afar | 110 × 40 × 110 m, 36 m above |
+| Gulls | 14, gliding more than they flap, each more its own way | 60 × 16 × 60 m, 14 m above |
+| School of fish | 150 fish | 16 × 3 × 16 m round the object: put it 2.5 m under the surface or deeper, or they swim out at the top |
+
+The copies are the project's own: how many (the system's **max particles**
+and the Burst's **count**, both), their colours, size, speed and area are
+fields of the effect.
+
+### The steering blocks
+
+Four blocks of the Update chain, category *Steering*. All of them push the
+velocity, so they add up with the forces (turbulence, wind).
+
+- **Flock**: each particle goes by those of its system it **sees within** a
+  distance: it turns the way they go (**Turn together**), gathers with them
+  (**Close up**) and moves off any nearer than it **keeps apart** (**Push
+  apart**). One a system. Turning together strongly flies as one; closing up
+  strongly makes a ball; both weak and a wide distance apart is gulls. The
+  cost of a particle is the same however dense the flock is: it reads sums
+  of the cells round it, not each neighbour.
+- **Stay inside**: turns particles back as they come within **Turns within**
+  of the sides of a box. It is a push, not a wall: a fast one goes past the
+  side before it has turned (by up to two thirds of that distance in the
+  ready-made flocks), so keep the box clear of the ground by that much, and
+  the effect's culling bounds as much larger than the box.
+- **Flee characters**: pushes them away from what moves about the scene: the
+  object the camera follows and every object with an
+  [Interactor](../reference/components-rendering-1.md#component-interactor)
+  component, the same ones the grass bends round (of more than 16, the 16
+  nearest the effect). **Within** counts from the outside of the character,
+  not from its middle. The Scene view has no camera that follows someone:
+  only objects with an Interactor are kept away from there.
+- **Cruise**: keeps the speed between a **slowest** and a **fastest** and
+  the path no steeper than an angle, and **leans** each into its turns. It
+  sees what the blocks before it did, so it goes last of the four.
+
+*Flee characters* counts in metres of the world whatever the size of the
+object the effect is on; the others count in the system's own space.
+
+### Making one
+
+1. **Spawn**: a **Burst** of as many as the system's **max particles**.
+2. **Initialize**: a shape inside the area, a **Velocity**, and a
+   **Lifetime** with **Hold while playing** on. A flock that stays needs
+   both: without Hold they die, and a Burst smaller than the max particles
+   adds that many more every cycle of a looping effect.
+3. **Update**: a little **Turbulence** (it keeps them from settling into a
+   ring), **Flock**, **Stay inside**, **Flee characters**, **Cruise**; a
+   **Size over life** that ends at 0 has them shrink away when the effect is
+   stopped.
+4. **Output**: **Mesh particles** with a model that faces +Z, *Orientation:
+   velocity* and *Motion: flap* or *swim*. **Beats** are wing (or tail)
+   beats a second, each particle in a time of its own; **Glide** is the
+   share of the time a bird holds its wings out. A vertex moves by how far
+   it is from the middle line (a wing) or how far back it is (a fish), so
+   the model needs vertices along the wing or the body, and no skeleton.
+
+What a flock does not do: it does not see the ground, walls or trees (give
+it an area clear of them); each play is a flock of its own; it casts no
+shadow; the game cannot read where its birds are.
 
 ## Playing effects
 

@@ -27,6 +27,7 @@ import {
   type VisualResourceStore,
   textureHolds,
   type TextureHolds,
+  type VertexColorMode,
 } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { modelLevelFacts, type ModelLevelFacts } from '@thirdlight/project-model/model-levels';
@@ -54,6 +55,8 @@ export interface ModelFilesOptions {
   loadTexture?: (assetId: string) => Promise<THREE.Texture | null>;
   /** An asset's extracted images (image index → texture assetId), or null. */
   assetTexturesFor?: (assetId: string) => Readonly<Record<string, string>> | null;
+  /** How an asset's vertex colours are used (absent: as data, not drawn). */
+  vertexColorsFor?: (assetId: string) => VertexColorMode;
 }
 
 /** Names each instance's holders apart in a shared resource manager. */
@@ -166,6 +169,15 @@ export class ModelFiles {
     } finally {
       this.letGo(ModelFiles.keyOf(descriptor.assetId, descriptor.version), holder);
     }
+  }
+
+  /**
+   * A model asset as an effect draws it (mesh particles, mesh-surface shapes), its vertex colours used as in the game;
+   * null when it cannot be read.
+   */
+  async effectModel(assetId: string): Promise<THREE.Object3D | null> {
+    const made = (await this.prepared(assetId))?.createInstance({ vertexColors: this.options.vertexColorsFor?.(assetId) ?? 'data' });
+    return made !== undefined && made.ok ? made.instance.root : null;
   }
 
   /**

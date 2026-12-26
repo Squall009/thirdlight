@@ -1265,6 +1265,14 @@ what a frame asks holds until something it reads changed:
   pool draws is none (the view makes no draw of it to leave out); the stamped models'
   cut holds 0.2 s or 0.25 m while nothing fades.
 
+**Flocks are particles.** Birds, fish and other small life that keeps together is an effect whose particles steer (the
+effect graph's Flock, Stay inside, Flee characters and Cruise blocks), not objects and not a system of its own: nothing
+of it reaches the simulation, and a flock is one draw and no work a bird on the page's thread. What a particle knows of
+its neighbours is sums over cells of space (`@thirdlight/effects` `flock.ts`: where they are, where they go, how they
+press), in whole numbers, so the GPU adds them in any order and gets what the CPU reference gets; its cost does not grow
+with how close they fly. What they keep away from is what presses the interaction field (row 4): the camera's subjects
+and the objects with an `interactor`. They do not see the ground or walls.
+
 Also shared already and to be reused, not rebuilt: the editor's brush settings, cursor, keys and panel; the
 preview renderer; the node-graph canvas; asset pickers; the edit-mode shell (modes: prefab, structure, world, vertex paint, decal); the voxel brush tool (row 8: every hand edit of voxels in the Scene view); `paint-brush.ts`; the scatter rule
 core (`scatter.ts`; its voxel source: row 6); the spline format and curve maths; the voxel `WorkerPool` (and its job ids: `nextJobId()`, the one id source of every job sent to a pool) and `job-queue`; `view-cull.ts`; the level-of-detail rule by screen size with hysteresis (`@thirdlight/shared` `lodLevelOf` / `lodLevelStep`, for the CPU and shaders; voxel rings keep their own);

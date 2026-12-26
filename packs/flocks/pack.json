@@ -1,0 +1,1729 @@
+{
+  "format": 1,
+  "packId": "flocks",
+  "name": "Flocks",
+  "description": "Birds and fish that move together: a flock of birds, a cloud of three thousand starlings, a few gulls and a school of fish, with their models. Each is an effect: put it on an object and it keeps to the area round it (birds overhead, fish about the object itself) and away from characters. Change the copies freely.",
+  "source": {
+    "note": "Original content: the models and the effects are built by this script."
+  },
+  "folder": "assets/flocks",
+  "assets": [
+    {
+      "assetId": "flocks-bird",
+      "kind": "model",
+      "displayName": "Bird (Flocks)",
+      "file": "models/flocks-bird.glb",
+      "sha256": "4d29adb496848a71f038652f461accbfc3cf28067eb2e36d0f30030b36abb667",
+      "bytes": 6616
+    },
+    {
+      "assetId": "flocks-bird-far",
+      "kind": "model",
+      "displayName": "Bird seen from afar (Flocks)",
+      "file": "models/flocks-bird-far.glb",
+      "sha256": "e54e1783fb31e88ed8dfe0ad74a3004a43e5ce14cd1caadbeb60108379d410e7",
+      "bytes": 2424
+    },
+    {
+      "assetId": "flocks-fish",
+      "kind": "model",
+      "displayName": "Fish (Flocks)",
+      "file": "models/flocks-fish.glb",
+      "sha256": "486066f263d5e69978439b6f3c126db32058744a5bd87a1ed4e3fe0fca308c94",
+      "bytes": 5280
+    }
+  ],
+  "commands": [
+    {
+      "op": "setAssetOptions",
+      "args": {
+        "assetId": "flocks-bird",
+        "vertexColors": "tint"
+      }
+    },
+    {
+      "op": "setAssetOptions",
+      "args": {
+        "assetId": "flocks-bird-far",
+        "vertexColors": "tint"
+      }
+    },
+    {
+      "op": "setAssetOptions",
+      "args": {
+        "assetId": "flocks-fish",
+        "vertexColors": "tint"
+      }
+    },
+    {
+      "op": "setEffect",
+      "args": {
+        "effect": {
+          "effectId": "flocks-birds",
+          "name": "Flock of birds",
+          "duration": 10,
+          "loop": true,
+          "seed": 5101,
+          "bounds": {
+            "center": [
+              0,
+              14,
+              0
+            ],
+            "size": [
+              100,
+              50,
+              100
+            ]
+          },
+          "systems": [
+            {
+              "systemId": "flock",
+              "name": "Flock",
+              "maxParticles": 160,
+              "space": "world",
+              "graph": {
+                "nodes": [
+                  {
+                    "id": "initialize",
+                    "type": "initialize",
+                    "position": [
+                      320,
+                      0
+                    ]
+                  },
+                  {
+                    "id": "initialize-0",
+                    "type": "init.position.box",
+                    "position": [
+                      320,
+                      140
+                    ],
+                    "data": {
+                      "center": [
+                        0,
+                        14,
+                        0
+                      ],
+                      "size": [
+                        30,
+                        8,
+                        30
+                      ]
+                    }
+                  },
+                  {
+                    "id": "initialize-1",
+                    "type": "init.velocity",
+                    "position": [
+                      320,
+                      280
+                    ],
+                    "data": {
+                      "max": [
+                        8.765863337187866,
+                        2.765863337187866,
+                        9.765863337187866
+                      ],
+                      "min": [
+                        3.234136662812134,
+                        -2.765863337187866,
+                        4.2341366628121335
+                      ]
+                    }
+                  },
+                  {
+                    "id": "initialize-2",
+                    "type": "init.lifetime",
+                    "position": [
+                      320,
+                      420
+                    ],
+                    "data": {
+                      "hold": true,
+                      "max": 3,
+                      "min": 1.5
+                    }
+                  },
+                  {
+                    "id": "initialize-3",
+                    "type": "init.size",
+                    "position": [
+                      320,
+                      560
+                    ],
+                    "data": {
+                      "max": 0.9,
+                      "min": 0.7
+                    }
+                  },
+                  {
+                    "id": "initialize-4",
+                    "type": "init.color.gradient",
+                    "position": [
+                      320,
+                      700
+                    ],
+                    "data": {
+                      "gradient": [
+                        0,
+                        0.3,
+                        0.26,
+                        0.24,
+                        1,
+                        1,
+                        0.46,
+                        0.4,
+                        0.36,
+                        1
+                      ]
+                    }
+                  },
+                  {
+                    "id": "output",
+                    "type": "output",
+                    "position": [
+                      960,
+                      0
+                    ]
+                  },
+                  {
+                    "id": "output-0",
+                    "type": "output.mesh",
+                    "position": [
+                      960,
+                      140
+                    ],
+                    "data": {
+                      "beats": 5,
+                      "blend": "opaque",
+                      "glide": 0.35,
+                      "model": "flocks-bird",
+                      "motion": "flap",
+                      "orient": "velocity",
+                      "shading": "lit"
+                    }
+                  },
+                  {
+                    "id": "spawn",
+                    "type": "spawn",
+                    "position": [
+                      0,
+                      0
+                    ]
+                  },
+                  {
+                    "id": "spawn-0",
+                    "type": "spawn.burst",
+                    "position": [
+                      0,
+                      140
+                    ],
+                    "data": {
+                      "count": 160
+                    }
+                  },
+                  {
+                    "id": "update",
+                    "type": "update",
+                    "position": [
+                      640,
+                      0
+                    ]
+                  },
+                  {
+                    "id": "update-0",
+                    "type": "update.turbulence",
+                    "position": [
+                      640,
+                      140
+                    ],
+                    "data": {
+                      "frequency": 0.03,
+                      "speed": 0.05,
+                      "strength": 4
+                    }
+                  },
+                  {
+                    "id": "update-1",
+                    "type": "update.flock",
+                    "position": [
+                      640,
+                      280
+                    ]
+                  },
+                  {
+                    "id": "update-2",
+                    "type": "update.contain",
+                    "position": [
+                      640,
+                      420
+                    ],
+                    "data": {
+                      "center": [
+                        0,
+                        14,
+                        0
+                      ],
+                      "margin": 20,
+                      "size": [
+                        70,
+                        20,
+                        70
+                      ],
+                      "strength": 10
+                    }
+                  },
+                  {
+                    "id": "update-3",
+                    "type": "update.flee",
+                    "position": [
+                      640,
+                      560
+                    ],
+                    "data": {
+                      "radius": 8,
+                      "strength": 60
+                    }
+                  },
+                  {
+                    "id": "update-4",
+                    "type": "update.cruise",
+                    "position": [
+                      640,
+                      700
+                    ]
+                  },
+                  {
+                    "id": "update-5",
+                    "type": "update.size.curve",
+                    "position": [
+                      640,
+                      840
+                    ],
+                    "data": {
+                      "curve": [
+                        0,
+                        1,
+                        0.6,
+                        1,
+                        1,
+                        0
+                      ]
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "e0",
+                    "from": {
+                      "node": "spawn",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "spawn-0",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e1",
+                    "from": {
+                      "node": "initialize",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "initialize-0",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e10",
+                    "from": {
+                      "node": "update-3",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-4",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e11",
+                    "from": {
+                      "node": "update-4",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-5",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e12",
+                    "from": {
+                      "node": "output",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "output-0",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e2",
+                    "from": {
+                      "node": "initialize-0",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "initialize-1",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e3",
+                    "from": {
+                      "node": "initialize-1",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "initialize-2",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e4",
+                    "from": {
+                      "node": "initialize-2",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "initialize-3",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e5",
+                    "from": {
+                      "node": "initialize-3",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "initialize-4",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e6",
+                    "from": {
+                      "node": "update",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-0",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e7",
+                    "from": {
+                      "node": "update-0",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-1",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e8",
+                    "from": {
+                      "node": "update-1",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-2",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e9",
+                    "from": {
+                      "node": "update-2",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-3",
+                      "port": "in"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "op": "setEffect",
+      "args": {
+        "effect": {
+          "effectId": "flocks-starlings",
+          "name": "Cloud of starlings",
+          "duration": 10,
+          "loop": true,
+          "seed": 5102,
+          "bounds": {
+            "center": [
+              0,
+              36,
+              0
+            ],
+            "size": [
+              143,
+              73,
+              143
+            ]
+          },
+          "systems": [
+            {
+              "systemId": "flock",
+              "name": "Flock",
+              "maxParticles": 3000,
+              "space": "world",
+              "graph": {
+                "nodes": [
+                  {
+                    "id": "initialize",
+                    "type": "initialize",
+                    "position": [
+                      320,
+                      0
+                    ]
+                  },
+                  {
+                    "id": "initialize-0",
+                    "type": "init.position.box",
+                    "position": [
+                      320,
+                      140
+                    ],
+                    "data": {
+                      "center": [
+                        0,
+                        36,
+                        0
+                      ],
+                      "size": [
+                        44,
+                        16,
+                        44
+                      ]
+                    }
+                  },
+                  {
+                    "id": "initialize-1",
+                    "type": "init.velocity",
+                    "position": [
+                      320,
+                      280
+                    ],
+                    "data": {
+                      "max": [
+                        9.765863337187866,
+                        2.765863337187866,
+                        8.765863337187866
+                      ],
+                      "min": [
+                        4.2341366628121335,
+                        -2.765863337187866,
+                        3.234136662812134
+                      ]
+                    }
+                  },
+                  {
+                    "id": "initialize-2",
+                    "type": "init.lifetime",
+                    "position": [
+                      320,
+                      420
+                    ],
+                    "data": {
+                      "hold": true,
+                      "max": 3,
+                      "min": 1.5
+                    }
+                  },
+                  {
+                    "id": "initialize-3",
+                    "type": "init.size",
+                    "position": [
+                      320,
+                      560
+                    ],
+                    "data": {
+                      "max": 0.6,
+                      "min": 0.5
+                    }
+                  },
+                  {
+                    "id": "initialize-4",
+                    "type": "init.color.gradient",
+                    "position": [
+                      320,
+                      700
+                    ],
+                    "data": {
+                      "gradient": [
+                        0,
+                        0.12,
+                        0.11,
+                        0.12,
+                        1,
+                        1,
+                        0.24,
+                        0.21,
+                        0.2,
+                        1
+                      ]
+                    }
+                  },
+                  {
+                    "id": "output",
+                    "type": "output",
+                    "position": [
+                      960,
+                      0
+                    ]
+                  },
+                  {
+                    "id": "output-0",
+                    "type": "output.mesh",
+                    "position": [
+                      960,
+                      140
+                    ],
+                    "data": {
+                      "beats": 6,
+                      "blend": "opaque",
+                      "glide": 0.2,
+                      "model": "flocks-bird-far",
+                      "motion": "flap",
+                      "orient": "velocity",
+                      "shading": "lit"
+                    }
+                  },
+                  {
+                    "id": "spawn",
+                    "type": "spawn",
+                    "position": [
+                      0,
+                      0
+                    ]
+                  },
+                  {
+                    "id": "spawn-0",
+                    "type": "spawn.burst",
+                    "position": [
+                      0,
+                      140
+                    ],
+                    "data": {
+                      "count": 3000
+                    }
+                  },
+                  {
+                    "id": "update",
+                    "type": "update",
+                    "position": [
+                      640,
+                      0
+                    ]
+                  },
+                  {
+                    "id": "update-0",
+                    "type": "update.turbulence",
+                    "position": [
+                      640,
+                      140
+                    ],
+                    "data": {
+                      "frequency": 0.03,
+                      "speed": 0.05,
+                      "strength": 5
+                    }
+                  },
+                  {
+                    "id": "update-1",
+                    "type": "update.flock",
+                    "position": [
+                      640,
+                      280
+                    ],
+                    "data": {
+                      "cohere": 4,
+                      "separation": 1.4
+                    }
+                  },
+                  {
+                    "id": "update-2",
+                    "type": "update.contain",
+                    "position": [
+                      640,
+                      420
+                    ],
+                    "data": {
+                      "center": [
+                        0,
+                        36,
+                        0
+                      ],
+                      "margin": 22,
+                      "size": [
+                        110,
+                        40,
+                        110
+                      ],
+                      "strength": 10
+                    }
+                  },
+                  {
+                    "id": "update-3",
+                    "type": "update.flee",
+                    "position": [
+                      640,
+                      560
+                    ],
+                    "data": {
+                      "radius": 10,
+                      "strength": 60
+                    }
+                  },
+                  {
+                    "id": "update-4",
+                    "type": "update.cruise",
+                    "position": [
+                      640,
+                      700
+                    ]
+                  },
+                  {
+                    "id": "update-5",
+                    "type": "update.size.curve",
+                    "position": [
+                      640,
+                      840
+                    ],
+                    "data": {
+                      "curve": [
+                        0,
+                        1,
+                        0.6,
+                        1,
+                        1,
+                        0
+                      ]
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "e0",
+                    "from": {
+                      "node": "spawn",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "spawn-0",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e1",
+                    "from": {
+                      "node": "initialize",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "initialize-0",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e10",
+                    "from": {
+                      "node": "update-3",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-4",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e11",
+                    "from": {
+                      "node": "update-4",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-5",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e12",
+                    "from": {
+                      "node": "output",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "output-0",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e2",
+                    "from": {
+                      "node": "initialize-0",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "initialize-1",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e3",
+                    "from": {
+                      "node": "initialize-1",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "initialize-2",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e4",
+                    "from": {
+                      "node": "initialize-2",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "initialize-3",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e5",
+                    "from": {
+                      "node": "initialize-3",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "initialize-4",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e6",
+                    "from": {
+                      "node": "update",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-0",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e7",
+                    "from": {
+                      "node": "update-0",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-1",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e8",
+                    "from": {
+                      "node": "update-1",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-2",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e9",
+                    "from": {
+                      "node": "update-2",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-3",
+                      "port": "in"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "op": "setEffect",
+      "args": {
+        "effect": {
+          "effectId": "flocks-gulls",
+          "name": "Gulls",
+          "duration": 10,
+          "loop": true,
+          "seed": 5103,
+          "bounds": {
+            "center": [
+              0,
+              14,
+              0
+            ],
+            "size": [
+              90,
+              46,
+              90
+            ]
+          },
+          "systems": [
+            {
+              "systemId": "flock",
+              "name": "Flock",
+              "maxParticles": 14,
+              "space": "world",
+              "graph": {
+                "nodes": [
+                  {
+                    "id": "initialize",
+                    "type": "initialize",
+                    "position": [
+                      320,
+                      0
+                    ]
+                  },
+                  {
+                    "id": "initialize-0",
+                    "type": "init.position.box",
+                    "position": [
+                      320,
+                      140
+                    ],
+                    "data": {
+                      "center": [
+                        0,
+                        14,
+                        0
+                      ],
+                      "size": [
+                        30,
+                        6,
+                        30
+                      ]
+                    }
+                  },
+                  {
+                    "id": "initialize-1",
+                    "type": "init.velocity",
+                    "position": [
+                      320,
+                      280
+                    ],
+                    "data": {
+                      "max": [
+                        5.920937271229855,
+                        1.9209372712298545,
+                        6.920937271229855
+                      ],
+                      "min": [
+                        2.0790627287701455,
+                        -1.9209372712298545,
+                        3.0790627287701455
+                      ]
+                    }
+                  },
+                  {
+                    "id": "initialize-2",
+                    "type": "init.lifetime",
+                    "position": [
+                      320,
+                      420
+                    ],
+                    "data": {
+                      "hold": true,
+                      "max": 3,
+                      "min": 1.5
+                    }
+                  },
+                  {
+                    "id": "initialize-3",
+                    "type": "init.size",
+                    "position": [
+                      320,
+                      560
+                    ],
+                    "data": {
+                      "max": 1.3,
+                      "min": 1.1
+                    }
+                  },
+                  {
+                    "id": "initialize-4",
+                    "type": "init.color.gradient",
+                    "position": [
+                      320,
+                      700
+                    ],
+                    "data": {
+                      "gradient": [
+                        0,
+                        1,
+                        1,
+                        1,
+                        1,
+                        1,
+                        0.92,
+                        0.94,
+                        0.97,
+                        1
+                      ]
+                    }
+                  },
+                  {
+                    "id": "output",
+                    "type": "output",
+                    "position": [
+                      960,
+                      0
+                    ]
+                  },
+                  {
+                    "id": "output-0",
+                    "type": "output.mesh",
+                    "position": [
+                      960,
+                      140
+                    ],
+                    "data": {
+                      "beats": 2.4,
+                      "blend": "opaque",
+                      "glide": 0.65,
+                      "model": "flocks-bird",
+                      "motion": "flap",
+                      "orient": "velocity",
+                      "shading": "lit"
+                    }
+                  },
+                  {
+                    "id": "spawn",
+                    "type": "spawn",
+                    "position": [
+                      0,
+                      0
+                    ]
+                  },
+                  {
+                    "id": "spawn-0",
+                    "type": "spawn.burst",
+                    "position": [
+                      0,
+                      140
+                    ],
+                    "data": {
+                      "count": 14
+                    }
+                  },
+                  {
+                    "id": "update",
+                    "type": "update",
+                    "position": [
+                      640,
+                      0
+                    ]
+                  },
+                  {
+                    "id": "update-0",
+                    "type": "update.turbulence",
+                    "position": [
+                      640,
+                      140
+                    ],
+                    "data": {
+                      "frequency": 0.03,
+                      "speed": 0.05,
+                      "strength": 2.5
+                    }
+                  },
+                  {
+                    "id": "update-1",
+                    "type": "update.flock",
+                    "position": [
+                      640,
+                      280
+                    ],
+                    "data": {
+                      "align": 0.5,
+                      "cohere": 1.2,
+                      "radius": 14,
+                      "separate": 6,
+                      "separation": 4
+                    }
+                  },
+                  {
+                    "id": "update-2",
+                    "type": "update.contain",
+                    "position": [
+                      640,
+                      420
+                    ],
+                    "data": {
+                      "center": [
+                        0,
+                        14,
+                        0
+                      ],
+                      "margin": 20,
+                      "size": [
+                        60,
+                        16,
+                        60
+                      ],
+                      "strength": 5
+                    }
+                  },
+                  {
+                    "id": "update-3",
+                    "type": "update.flee",
+                    "position": [
+                      640,
+                      560
+                    ],
+                    "data": {
+                      "radius": 8,
+                      "strength": 40
+                    }
+                  },
+                  {
+                    "id": "update-4",
+                    "type": "update.cruise",
+                    "position": [
+                      640,
+                      700
+                    ],
+                    "data": {
+                      "climb": 20,
+                      "speedMax": 8,
+                      "speedMin": 5
+                    }
+                  },
+                  {
+                    "id": "update-5",
+                    "type": "update.size.curve",
+                    "position": [
+                      640,
+                      840
+                    ],
+                    "data": {
+                      "curve": [
+                        0,
+                        1,
+                        0.6,
+                        1,
+                        1,
+                        0
+                      ]
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "e0",
+                    "from": {
+                      "node": "spawn",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "spawn-0",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e1",
+                    "from": {
+                      "node": "initialize",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "initialize-0",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e10",
+                    "from": {
+                      "node": "update-3",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-4",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e11",
+                    "from": {
+                      "node": "update-4",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-5",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e12",
+                    "from": {
+                      "node": "output",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "output-0",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e2",
+                    "from": {
+                      "node": "initialize-0",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "initialize-1",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e3",
+                    "from": {
+                      "node": "initialize-1",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "initialize-2",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e4",
+                    "from": {
+                      "node": "initialize-2",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "initialize-3",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e5",
+                    "from": {
+                      "node": "initialize-3",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "initialize-4",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e6",
+                    "from": {
+                      "node": "update",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-0",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e7",
+                    "from": {
+                      "node": "update-0",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-1",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e8",
+                    "from": {
+                      "node": "update-1",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-2",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e9",
+                    "from": {
+                      "node": "update-2",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-3",
+                      "port": "in"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "op": "setEffect",
+      "args": {
+        "effect": {
+          "effectId": "flocks-school",
+          "name": "School of fish",
+          "duration": 10,
+          "loop": true,
+          "seed": 5104,
+          "bounds": {
+            "center": [
+              0,
+              0,
+              0
+            ],
+            "size": [
+              22,
+              9,
+              22
+            ]
+          },
+          "systems": [
+            {
+              "systemId": "flock",
+              "name": "Flock",
+              "maxParticles": 150,
+              "space": "world",
+              "graph": {
+                "nodes": [
+                  {
+                    "id": "initialize",
+                    "type": "initialize",
+                    "position": [
+                      320,
+                      0
+                    ]
+                  },
+                  {
+                    "id": "initialize-0",
+                    "type": "init.position.box",
+                    "position": [
+                      320,
+                      140
+                    ],
+                    "data": {
+                      "center": [
+                        0,
+                        0,
+                        0
+                      ],
+                      "size": [
+                        6,
+                        2,
+                        6
+                      ]
+                    }
+                  },
+                  {
+                    "id": "initialize-1",
+                    "type": "init.velocity",
+                    "position": [
+                      320,
+                      280
+                    ],
+                    "data": {
+                      "max": [
+                        0.9765863337187866,
+                        0.2765863337187866,
+                        0.8765863337187866
+                      ],
+                      "min": [
+                        0.42341366628121335,
+                        -0.2765863337187866,
+                        0.3234136662812134
+                      ]
+                    }
+                  },
+                  {
+                    "id": "initialize-2",
+                    "type": "init.lifetime",
+                    "position": [
+                      320,
+                      420
+                    ],
+                    "data": {
+                      "hold": true,
+                      "max": 3,
+                      "min": 1.5
+                    }
+                  },
+                  {
+                    "id": "initialize-3",
+                    "type": "init.size",
+                    "position": [
+                      320,
+                      560
+                    ],
+                    "data": {
+                      "max": 0.34,
+                      "min": 0.22
+                    }
+                  },
+                  {
+                    "id": "initialize-4",
+                    "type": "init.color.gradient",
+                    "position": [
+                      320,
+                      700
+                    ],
+                    "data": {
+                      "gradient": [
+                        0,
+                        1,
+                        0.62,
+                        0.3,
+                        1,
+                        0.5,
+                        1,
+                        0.85,
+                        0.6,
+                        1,
+                        1,
+                        0.62,
+                        0.8,
+                        1,
+                        1
+                      ]
+                    }
+                  },
+                  {
+                    "id": "output",
+                    "type": "output",
+                    "position": [
+                      960,
+                      0
+                    ]
+                  },
+                  {
+                    "id": "output-0",
+                    "type": "output.mesh",
+                    "position": [
+                      960,
+                      140
+                    ],
+                    "data": {
+                      "beats": 2.2,
+                      "blend": "opaque",
+                      "glide": 0.2,
+                      "model": "flocks-fish",
+                      "motion": "swim",
+                      "orient": "velocity",
+                      "shading": "lit"
+                    }
+                  },
+                  {
+                    "id": "spawn",
+                    "type": "spawn",
+                    "position": [
+                      0,
+                      0
+                    ]
+                  },
+                  {
+                    "id": "spawn-0",
+                    "type": "spawn.burst",
+                    "position": [
+                      0,
+                      140
+                    ],
+                    "data": {
+                      "count": 150
+                    }
+                  },
+                  {
+                    "id": "update",
+                    "type": "update",
+                    "position": [
+                      640,
+                      0
+                    ]
+                  },
+                  {
+                    "id": "update-0",
+                    "type": "update.turbulence",
+                    "position": [
+                      640,
+                      140
+                    ],
+                    "data": {
+                      "frequency": 0.15,
+                      "speed": 0.05,
+                      "strength": 0.8
+                    }
+                  },
+                  {
+                    "id": "update-1",
+                    "type": "update.flock",
+                    "position": [
+                      640,
+                      280
+                    ],
+                    "data": {
+                      "align": 2,
+                      "cohere": 0.8,
+                      "radius": 3,
+                      "separate": 3,
+                      "separation": 0.5
+                    }
+                  },
+                  {
+                    "id": "update-2",
+                    "type": "update.contain",
+                    "position": [
+                      640,
+                      420
+                    ],
+                    "data": {
+                      "center": [
+                        0,
+                        0,
+                        0
+                      ],
+                      "margin": 4,
+                      "size": [
+                        16,
+                        3,
+                        16
+                      ],
+                      "strength": 1.5
+                    }
+                  },
+                  {
+                    "id": "update-3",
+                    "type": "update.flee",
+                    "position": [
+                      640,
+                      560
+                    ],
+                    "data": {
+                      "radius": 2,
+                      "strength": 12
+                    }
+                  },
+                  {
+                    "id": "update-4",
+                    "type": "update.cruise",
+                    "position": [
+                      640,
+                      700
+                    ],
+                    "data": {
+                      "climb": 20,
+                      "lean": 0,
+                      "speedMax": 1.6,
+                      "speedMin": 0.6
+                    }
+                  },
+                  {
+                    "id": "update-5",
+                    "type": "update.size.curve",
+                    "position": [
+                      640,
+                      840
+                    ],
+                    "data": {
+                      "curve": [
+                        0,
+                        1,
+                        0.6,
+                        1,
+                        1,
+                        0
+                      ]
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "e0",
+                    "from": {
+                      "node": "spawn",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "spawn-0",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e1",
+                    "from": {
+                      "node": "initialize",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "initialize-0",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e10",
+                    "from": {
+                      "node": "update-3",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-4",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e11",
+                    "from": {
+                      "node": "update-4",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-5",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e12",
+                    "from": {
+                      "node": "output",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "output-0",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e2",
+                    "from": {
+                      "node": "initialize-0",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "initialize-1",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e3",
+                    "from": {
+                      "node": "initialize-1",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "initialize-2",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e4",
+                    "from": {
+                      "node": "initialize-2",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "initialize-3",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e5",
+                    "from": {
+                      "node": "initialize-3",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "initialize-4",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e6",
+                    "from": {
+                      "node": "update",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-0",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e7",
+                    "from": {
+                      "node": "update-0",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-1",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e8",
+                    "from": {
+                      "node": "update-1",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-2",
+                      "port": "in"
+                    }
+                  },
+                  {
+                    "id": "e9",
+                    "from": {
+                      "node": "update-2",
+                      "port": "then"
+                    },
+                    "to": {
+                      "node": "update-3",
+                      "port": "in"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
