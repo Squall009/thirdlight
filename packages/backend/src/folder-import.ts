@@ -24,8 +24,10 @@ import { assetNameOfFile, partBonesRefusal, recordFieldsOf, type FolderImportFil
 
 import type { AssetFileCheck } from './asset-files';
 import { factsArgs, type AssetImport, type ImportedFile } from './asset-import';
+import { recordedFile } from './asset-update';
 import type { FileProgress } from './file-progress';
-import type { ModelAsks } from './glb-graph-materials';
+import { bindGraphMaterials, type ModelAsks } from './glb-graph-materials';
+import { makeFoliageMaterials, type RunOp } from './glb-import-settings';
 import type { ModelExtraction, TextureExtractionReport } from './model-extraction';
 import { modelConversion, type ModelConversion } from './model-textures';
 import type { Ktx2Mode } from './texture-encode';
@@ -90,8 +92,8 @@ function wearable(f: FolderImportFile, r: ImportedFile, rig: KnownRecord): Impor
 export function createFolderImport(deps: FolderImportDeps) {
   const { service } = deps;
 
-  /** Inspect a folder's new files and hand them to the workspace for the coming `importAssets`; `asks`: what the new models' files ask for besides their record's fields. */
-  async function prepare(projectId: string, args: unknown): Promise<{ ok: true; report: FolderImportReport; asks?: FileAsks[] } | { ok: false; code: string; message: string; path?: string }> {
+  /** Inspect a folder's new files (`only`: just these of them) and hand them to the workspace for the coming `importAssets`; `asks`: what the new models' files ask for besides their record's fields. */
+  async function prepare(projectId: string, args: unknown, only: (path: string) => boolean = () => true): Promise<{ ok: true; report: FolderImportReport; asks?: FileAsks[] } | { ok: false; code: string; message: string; path?: string }> {
     const a = typeof args === 'object' && args !== null && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
     const folder = a['folder'];
     // Malformed args are the command's to refuse (field errors with their paths).
@@ -106,10 +108,11 @@ export function createFolderImport(deps: FolderImportDeps) {
     if (partFor !== undefined && rig === undefined) return { ok: true, report: { folder, prepared: 0, skipped: [], unsupported: [], rejected: [] } };
     const scanned = service.scanAssetFolder(projectId, folder);
     if (!scanned.ok) return { ok: false, code: scanned.error.code, message: scanned.error.message ?? scanned.error.code, path: '/args/folder' };
-    const scan = scanned.scan;
+    const here = <T extends { readonly path: string }>(list: readonly T[]): T[] => list.filter((f) => only(f.path));
+    const scan = { files: here(scanned.scan.files), known: here(scanned.scan.known), unsupported: here(scanned.scan.unsupported) };
     const report: FolderImportReport = { folder, prepared: 0, skipped: scan.known, unsupported: scan.unsupported, rejected: [] };
     const job = deps.progress?.(projectId, scan.files.length);
-    const imported = await importFiles(projectId, scan.files, settings, rig, report, () => job?.done()).finally(() => job?.end());
+    const imported = await importScanned(projectId, scan.files, settings, rig, report, () => job?.done()).finally(() => job?.end());
     // The settings first: every model is read again for them, and a file saved meanwhile is one `unchanged` finds.
     const asks = await takeSettings(projectId, imported, report);
     const files = await unchanged(projectId, imported, report);
@@ -125,7 +128,7 @@ export function createFolderImport(deps: FolderImportDeps) {
    * is in the scan's order, each model's new textures just before it. What an
    * importer refuses goes into the report. `onDone` is called for each file.
    */
-  async function importFiles(projectId: string, scan: readonly FolderImportFile[], settings: ImportSettings, rig: KnownRecord | undefined, report: FolderImportReport, onDone: () => void): Promise<PreparedImportFile[]> {
+  async function importScanned(projectId: string, scan: readonly FolderImportFile[], settings: ImportSettings, rig: KnownRecord | undefined, report: FolderImportReport, onDone: () => void): Promise<PreparedImportFile[]> {
     const { imports } = deps;
     const importedAt = new Date(deps.now()).toISOString().replace(/\.\d{3}Z$/, 'Z');
     const prepared = (f: FolderImportFile, item: Record<string, unknown>, texturePaths?: Record<string, string>): PreparedImportFile => ({
@@ -251,6 +254,35 @@ export function createFolderImport(deps: FolderImportDeps) {
     report.skipped = known.filter((k) => !done.has(k.assetId));
   }
 
+  /**
+   * Import just these files (what came with a delivery), folder by folder, with the materials their models' files ask
+   * for, by commands of the caller's. Answers what could not come in, in words.
+   */
+  async function importFiles(projectId: string, paths: readonly string[], settings: { extractTextures?: boolean }, run: RunOp): Promise<string[]> {
+    const problems: string[] = [];
+    const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+    for (const folder of new Set(paths.map(folderOf))) {
+      const wanted = new Set(paths.filter((p) => folderOf(p) === folder));
+      const args = { folder, ...settings };
+      const prep = await prepare(projectId, args, (path) => wanted.has(path));
+      if (!prep.ok) {
+        problems.push(prep.message);
+        continue;
+      }
+      problems.push(...prep.report.rejected.map((r) => `${r.path}: ${r.message}`));
+      if (prep.report.prepared === 0) continue;
+      const asks = prep.asks ?? [];
+      const refused = makeFoliageMaterials(service, projectId, asks.map((a) => a.settings), run);
+      const done = refused ?? run('importAssets', args);
+      if (!done.ok) {
+        problems.push(`${[...wanted].join(', ')}: ${done.message}`);
+        continue;
+      }
+      for (const { path, graphs } of asks) if (graphs.length > 0) problems.push(...bindGraphMaterials(service, projectId, (r) => recordedFile(r) === path, graphs, run).map((why) => `${path}: ${why}`));
+    }
+    return problems;
+  }
+
   /** The catalog's asset records as the folder import reads them (none when the project cannot be read). */
   function catalogRecords(projectId: string): KnownRecord[] {
     const captured = service.readCapturedV3(projectId);
@@ -258,7 +290,7 @@ export function createFolderImport(deps: FolderImportDeps) {
     return ((captured.read as unknown as { content?: { assets?: KnownRecord[] } }).content?.assets ?? []) as KnownRecord[];
   }
 
-  return { prepare, reimportKnown };
+  return { prepare, reimportKnown, importFiles };
 }
 
 export type FolderImport = ReturnType<typeof createFolderImport>;

@@ -34,6 +34,7 @@ import type { VoxelSeamProblemChecker } from './voxel-seam-problems';
 import { createWsChannel } from './ws-channel';
 import { makeApiRouter } from './api-router';
 import { makeLibraryRoutes } from './library-routes';
+import { makeStudioRoutes } from './studio-routes';
 import { makeSkillRefresh } from './skill-refresh';
 import { makeProjectRoutes } from './project-routes';
 import { createExternalEdits } from './external-edits';
@@ -275,7 +276,7 @@ export function createBackend(
   const { tokenScope, requireAuth, originRejected, trustedRequest } = auth;
 
   // The content side: imports, the game folder's file check, texture slots and decal pages, packs, the content transport.
-  const { textureEncoder, assetWorkers, modelBricks, decalPages, heightChecks, textureSlots, textures, assetFiles, packs, fileCommands, contentRoutes } = createContentServices({
+  const { textureEncoder, assetWorkers, modelBricks, decalPages, heightChecks, textureSlots, textures, assetFiles, packs, fileCommands, studio, contentRoutes } = createContentServices({
     config, service, nowMs, behaviorCompiler, logStartup,
     recordProblem: (projectId, source, code, message) => recordProblem(projectId, source, code, message),
     sendToProject: (projectId, frame) => channel.sendToProject(projectId, frame),
@@ -356,6 +357,7 @@ export function createBackend(
       for (const v of written) voxels.applied(projectId, v, origin);
     }, (e: unknown) => logStartup(`prop overlays after a re-import: ${e instanceof Error ? e.message : String(e)}`));
     followVoxelContent(voxelWorlds, projectId, change, logStartup);
+    studio.applied(projectId);
     channel.sendMutationApplied(projectId, requestId, revision, origin, change, sceneId);
   };
 
@@ -473,6 +475,7 @@ export function createBackend(
       missingFiles: missingFilesRoute,
       externalResolve: external.resolveRoute,
     },
+    studio: makeStudioRoutes({ studio, requireAuth }),
     voxels: { info: voxels.info, region: voxels.region, plants: voxels.plants, heldIds: voxels.heldIds, farInfo: voxels.farInfo, farRegion: voxels.farRegion, farBake: voxels.farBake, layerFocus: voxels.layerFocus, layerStack: voxels.layerStack, layerSelect: voxels.layerSelect, layerBiome: voxels.layerBiome },
     lighting: { bake: lightingBake.start, bakeJob: async (req, res, projectId, jobId) => lightingBake.read(req, res, projectId, jobId) },
     play: { start: playStartRoute, progress: playProgressRoute, stop: playStopRoute, snapshot: playSnapshotRoute, relay: relayRoute, input: inputRelayRoute, control: gameControlRoute, observe: gameObserveRoute, recording: playRecordings.fileRoute, recordingScript: playRecordings.scriptRoute },

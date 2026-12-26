@@ -1,0 +1,117 @@
+/**
+ * `tl_studio` over a real backend and a stand-in for Thirdlight Studio: an
+ * agent sees what is out of date and why, brings it up to date, is asked
+ * before somebody's own change goes, and is told plainly when no Studio is
+ * set up or it does not answer.
+ */
+import type { StudioProject, StudioStandIn } from '@thirdlight/backend/testing';
+import { STUDIO_TEST_PROJECT, createTestBackend, quadGlb, startStudioStandIn, studioProject } from '@thirdlight/backend/testing';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { BackendClient } from './backend-client';
+import { LISTED_MAX } from './short-lists';
+import { handleToolCall } from './tools';
+
+const TOKEN = 'mcp-studio-token';
+
+describe('tl_studio', () => {
+  let studio: StudioStandIn;
+  let teardown: () => Promise<void>;
+  let project: StudioProject;
+  let call: (args?: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  /** One undo, as an agent sends it: with no arguments of its own. */
+  let undo: (expectedRevision: number) => Promise<boolean>;
+
+  const start = async (studioUrl?: string): Promise<void> => {
+    const tb = await createTestBackend({ authoringOrigin: 'http://127.0.0.1:8501', previewOrigin: 'http://127.0.0.1:8502', authoringOrigins: ['http://127.0.0.1:8501'], tokens: [{ token: TOKEN, scope: 'admin' }], ...(studioUrl !== undefined ? { studioUrl } : {}) });
+    ({ teardown } = tb);
+    const authUrl = `http://127.0.0.1:${tb.backend.portAuthoring}`;
+    tb.backend._test.service.createProject(STUDIO_TEST_PROJECT, 'Demo');
+    project = studioProject({ root: tb.root, authUrl, adminToken: TOKEN, backend: tb.backend });
+    const ctx = { client: new BackendClient({ authoringOrigin: authUrl, token: TOKEN }), projectId: STUDIO_TEST_PROJECT, clientId: 'mcp-studio' };
+    call = async (args = {}) => {
+      const r = await handleToolCall(ctx, 'tl_studio', args);
+      return JSON.parse((r.content[0] as { text: string }).text) as Record<string, unknown>;
+    };
+    undo = async (expectedRevision) => (await handleToolCall(ctx, 'tl_command', { op: 'undo', expectedRevision })).isError !== true;
+  };
+  const deliver = async (...names: string[]): Promise<void> => {
+    for (const n of names) project.deliver(n, { [`${n}.glb`]: quadGlb({}, n) });
+    await project.command('importAssets', { folder: 'art' });
+  };
+  const outOfDate = (...names: string[]): void => {
+    for (const n of names) studio.makes.set(`art/${n}.studio.json`, { files: { [`${n}.glb`]: quadGlb({}, `${n}-2`) }, why: ['The recipe was changed: Width 1 m to 2 m'] });
+  };
+
+  beforeEach(async () => {
+    studio = await startStudioStandIn();
+  });
+  afterEach(async () => {
+    await teardown();
+    await studio.stop();
+  });
+
+  it('says what is out of date and why, and brings it up to date', async () => {
+    await start(studio.url);
+    await deliver('crate', 'barrel', 'fir');
+    const before = project.digestAt('art/crate.glb');
+    outOfDate('crate', 'fir');
+    studio.comparing = 1;
+    const seen = await call();
+    expect(seen).toMatchObject({ ok: true, state: 'ready', fromStudio: 3, counts: { out_of_date: 2, up_to_date: 1 } });
+    expect(seen['assets']).toEqual([
+      { name: 'crate', assetIds: ['crate'], receipt: 'art/crate.studio.json', sort: 'asset', standing: 'out_of_date', why: ['The recipe was changed: Width 1 m to 2 m'], files: ['crate.glb'], bytes: { now: quadGlb({}, 'crate').length, then: quadGlb({}, 'crate-2').length } },
+      expect.objectContaining({ name: 'fir', standing: 'out_of_date' }),
+    ]);
+    // One by its asset, whatever it is like.
+    expect((await call({ assets: ['barrel'] }))['assets']).toEqual([expect.objectContaining({ name: 'barrel', standing: 'up_to_date' })]);
+
+    expect(await call({ action: 'keep', assets: ['fir'] })).toMatchObject({ counts: { out_of_date: 1, kept: 1, up_to_date: 1 }, assets: [{ name: 'fir', standing: 'kept' }] });
+    const done = await call({ action: 'update' });
+    expect(done).toMatchObject({ ok: true, updated: [{ name: 'crate', assetIds: ['crate'] }], nextExpectedRevision: project.read().revision, note: 'One undo takes all of it back.' });
+    expect(project.assets()).toMatchObject({ crate: [2, project.digestAt('art/crate.glb')], fir: [1, project.digestAt('art/fir.glb')] });
+    expect(await call({ action: 'update' })).toEqual({ ok: true, updated: [], note: 'Nothing from Studio is out of date.' });
+    expect(await call({ action: 'offer', assets: ['art/fir.studio.json'] })).toMatchObject({ assets: [{ name: 'fir', standing: 'out_of_date' }] });
+    expect(await undo(project.read().revision)).toBe(true);
+    expect(project.digestAt('art/crate.glb')).toBe(before);
+  });
+
+  it("asks before somebody's own change goes, and takes the yes", async () => {
+    await start(studio.url);
+    await deliver('crate');
+    outOfDate('crate');
+    project.put('art/crate.glb', quadGlb({}, 'by-hand'));
+    const asked = await call({ action: 'update', assets: ['crate'] });
+    expect(asked).toMatchObject({ updated: [], confirm: [{ name: 'crate', wouldHappen: [expect.stringContaining('crate.glb')] }], note: expect.stringContaining('Nothing was updated yet') });
+    expect(await call({ action: 'update', assets: ['crate'], anyway: ['crate'] })).toMatchObject({ updated: [{ name: 'crate' }] });
+  });
+
+  it('is plain about a Studio that is not there, and about what is not from it', async () => {
+    await start();
+    await deliver('crate');
+    expect(await call()).toMatchObject({ ok: true, studio: null, note: expect.stringContaining('everything of the engine works without one') });
+    expect(await call({ action: 'update' })).toMatchObject({ ok: false, error: { code: 'studio_unavailable' } });
+    await teardown();
+
+    await start(studio.url);
+    await deliver('crate');
+    outOfDate('crate');
+    await call();
+    expect(await call({ assets: ['tree'] })).toMatchObject({ ok: false, error: { code: 'not_from_studio' } });
+    expect(await call({ action: 'keep' })).toMatchObject({ ok: false, error: { message: 'action "keep" needs assets' } });
+    await studio.stop();
+    expect(await call({ timeoutMs: 0, action: 'update' })).toMatchObject({ ok: false, error: { code: 'studio_unavailable', message: expect.stringContaining('nothing is running there') } });
+    // What was known stays known.
+    expect(await call()).toMatchObject({ ok: true, state: 'unavailable', message: expect.stringContaining('nothing is running there'), counts: { out_of_date: 1 } });
+    await studio.start();
+  });
+
+  it('keeps a long list short', async () => {
+    await start(studio.url);
+    const many = Array.from({ length: LISTED_MAX + 3 }, (_, i) => `rock_${i}`);
+    await deliver(...many);
+    outOfDate(...many);
+    const seen = await call();
+    expect([(seen['assets'] as unknown[]).length, seen['assetsCount'], seen['counts']]).toEqual([LISTED_MAX, many.length, { out_of_date: many.length }]);
+  });
+});

@@ -93,6 +93,11 @@ export const ERROR_CODES = [
   'module_unresolved',
   // A route's body value out of its range (the problems clear's `upToSeq`).
   'validation_failed',
+  // Thirdlight Studio, asked by the backend: not there, not willing, not one this engine can work with, or its file did not arrive whole.
+  'studio_unavailable',
+  'studio_refused',
+  'studio_unsupported',
+  'studio_damaged',
 ] as const;
 export type SessionErrorCode = (typeof ERROR_CODES)[number];
 

@@ -110,6 +110,13 @@ The limits and defaults `@thirdlight/protocol` defines, by source file. Values a
 | <a id="limit-game-observe-ui-key-max-chars"></a>`GAME_OBSERVE_UI_KEY_MAX_CHARS` | `64` | The longest UI view model key an observation may ask for by name (characters). |
 | <a id="limit-game-observe-ui-values-max"></a>`GAME_OBSERVE_UI_VALUES_MAX` | `16` | The most UI view model keys an observation may ask for by name (`uiValues`). |
 
+<a id="limits-protocol--studio"></a>
+## `studio.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-studio-look-wait-max-seconds"></a>`STUDIO_LOOK_WAIT_MAX_SECONDS` | `100` | The longest one request waits for a look to end; one that asks for more is told how far it is. |
+
 <a id="limits-protocol--wire-change"></a>
 ## `wire-change.ts`
 

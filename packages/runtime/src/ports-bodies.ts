@@ -150,6 +150,8 @@ export interface LooseBodies3D {
   restore(entityId: string, state: LooseBodyState3D): boolean;
   /** kg (undefined: not a loose body). */
   mass(entityId: string): number | undefined;
+  /** Let a body lie still where it is until something touches or moves it. */
+  rest(entityId: string): void;
   /** Hold a body still outside the loaded collision (it touches nothing), or let it go on as it was. */
   suspend(entityId: string, suspended: boolean): void;
   /** Where the bodies start: a rebuilt world (`restartWorld`) makes each there, at rest. */

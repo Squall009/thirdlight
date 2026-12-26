@@ -3,6 +3,7 @@
  * the owner's deployment — no issuance/refresh endpoint) + a test-only
  * timeouts seam (the default constants stand in production).
  */
+import { studioAddress } from './studio-client';
 import { parseCidrList } from './trusted';
 import { PLAY_CONTENT_GRACE_SECONDS, PLAY_CONTENT_TTL_SECONDS, sessionError } from '@thirdlight/protocol';
 import type { SessionError } from '@thirdlight/protocol';
@@ -77,6 +78,8 @@ export interface BackendConfig {
   trustedNetworks?: string;
   /** Optional. Reverse proxies whose X-Forwarded-For names the client (THIRDLIGHT_TRUSTED_PROXIES). */
   trustedProxies?: string;
+  /** Optional (THIRDLIGHT_STUDIO_URL). The address of Thirdlight Studio; the editor can then not set another (studio.ts). */
+  studioUrl?: string;
   /**
    * Optional (THIRDLIGHT_CROSS_ORIGIN_ISOLATION=1): serve the
    * editor and the preview origin cross-origin isolated (COOP + COEP), so the
@@ -112,7 +115,7 @@ export function parseBackendConfig(value: unknown):
     'dataRoot', 'backendId', 'processMarker',
     'authoringOrigin', 'previewOrigin', 'authoringBind', 'previewBind',
     'authoringOrigins', 'editorStaticDir', 'previewStaticDir', 'exportRoot', 'backups',
-    'engineRoot', 'desktopCacheRoot', 'desktopElectronPin', 'blenderPath', 'trustedNetworks', 'trustedProxies',
+    'engineRoot', 'desktopCacheRoot', 'desktopElectronPin', 'blenderPath', 'trustedNetworks', 'trustedProxies', 'studioUrl',
     'tokens', 'timeouts', 'headless', 'crossOriginIsolation', 'fileWatch',
   ]);
   for (const k of Object.keys(obj)) {
@@ -275,6 +278,13 @@ export function parseBackendConfig(value: unknown):
       return { ok: false, error: sessionError('field_value', 'validation', `config field "${key}": ${(e as Error).message}`, { path: `/${key}` }) };
     }
     config[key] = v.v;
+  }
+  const studio = str('studioUrl', false);
+  if (studio.e) return { ok: false, error: studio.e };
+  if (studio.v !== undefined) {
+    const url = studioAddress(studio.v);
+    if (url === null) return { ok: false, error: sessionError('field_value', 'validation', 'studioUrl must be the address of Thirdlight Studio, such as http://192.168.1.20:8080', { path: '/studioUrl' }) };
+    config.studioUrl = url;
   }
   if (obj.crossOriginIsolation !== undefined) {
     if (typeof obj.crossOriginIsolation !== 'boolean') return { ok: false, error: sessionError('field_type', 'validation', 'crossOriginIsolation must be a boolean', { path: '/crossOriginIsolation' }) };

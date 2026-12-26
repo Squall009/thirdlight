@@ -32,6 +32,7 @@
     {"path": "tools/voxel-bench/kit-cases.test.ts", "s": 14},
     {"path": "tools/voxel-bench/large-plants-km.test.ts", "s": 14},
     {"path": "tools/voxel-bench/case-forms.test.ts", "s": 13},
+    {"path": "tools/voxel-bench/loose-ground.test.ts", "s": 13},
     {"path": "packages/backend/src/fbx.test.ts", "s": 10}
   ]
 }

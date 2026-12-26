@@ -317,6 +317,38 @@ describe('loose bodies', () => {
     port.dispose();
   });
 
+  it('lie where they are laid down in the middle of what they do, a heap of them too, until something touches one', async () => {
+    // Three that roll over each other, and one in the air.
+    const port = await portOf(config([FLOOR, ...[0, 1, 2].map((i) => ball(`ball-${i}`, [5 + i * 0.35, 0.3 + i * 0.4, 0], 0.3, { spinDrag: 0, drag: 0 })), crate('up', 5, 6, {}, 8)]));
+    const w = new Walker(port);
+    const ids = ['ball-0', 'ball-1', 'ball-2', 'up'];
+    port.bodies!.setVelocity('ball-2', { x: -3, y: 0, z: 1 });
+    w.walk(0, 20);
+    const was = ids.map((id) => port.bodies!.state(id)!);
+    expect(was.every((s) => !s.asleep && size(s.velocity) > 0.1)).toBe(true);
+    for (const id of ids) port.bodies!.rest(id);
+    w.knocks = [];
+    for (let i = 0; i < 60; i += 1) {
+      w.step();
+      expect([...w.moved]).toEqual([]);
+    }
+    ids.forEach((id, i) => expect(port.bodies!.state(id)).toEqual({ ...was[i]!, velocity: v3([0, 0, 0]), spin: v3([0, 0, 0]), asleep: true }));
+    // They are in the world: a ray meets them, and what runs into one brings it, and those on it, to life.
+    expect(port.raycast!(v3([5, 20, 6]), v3([0, -1, 0]), 30)?.entityId).toBe('up');
+    port.bodies!.setVelocity('up', was[3]!.velocity, was[3]!.spin);
+    w.step();
+    expect([...w.moved]).toEqual(['up']);
+    expect(port.bodies!.state('up')!.velocity.y).toBeCloseTo(was[3]!.velocity.y + (G / HZ), 1);
+    expect(w.knocks).toEqual([]);
+    port.addStaticColliders!([box('stone', [2, 0.3, 0], [0.3, 0.3, 0.3], { mass: 500, friction: 0 })]);
+    port.bodies!.setVelocity('stone', v3([6, 0, 0]));
+    w.walk(0, 60);
+    expect(at(port, 'ball-0').x).toBeGreaterThan(was[0]!.position.x + 1);
+    // One that is told to lie still when nobody has it does nothing.
+    port.bodies!.rest('nobody');
+    port.dispose();
+  });
+
   it('fall when the ground under them goes, asleep or not', async () => {
     const port = await portOf(config([FLOOR, box('shelf', [5, 2, 0], [1, 0.1, 1]), crate('c', 5, 0, {}, 2.35)]));
     const w = new Walker(port);

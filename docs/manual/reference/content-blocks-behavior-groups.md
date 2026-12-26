@@ -271,6 +271,7 @@ Gravity, run speed, jump, slopes, and the engine settings (step rate, sound voic
 | `max_slope_climb_deg` | number | `45` | 0 – 89.9, step 0.1, deg | **Max slope climb.** max_slope_climb_deg (degrees). |
 | `min_slope_slide_deg` | number | `30` | 0 – 89.9, step 0.1, deg | **Min slope slide.** min_slope_slide_deg (degrees). |
 | `fixed_step_hz` | int (one of 60, 120, 240) | `120` | step 1, Hz | **Fixed step.** Simulation steps per second (60, 120 or 240). Timings in seconds keep their length; replays are recorded at one rate. |
+| `bump_range_m` | number | `60` | 10 – 10000, step 5, m | **Bumping range.** How far from a player or a camera (metres along the ground) people, animals and loose objects still push each other. Farther away people walk through each other, an object that rolls on and on comes to a stop after a while, and neither costs anything, so a level can hold thousands of them. Raise it for a game that looks closely at what is far away (a telescope, a map from above). |
 | `audio_voices` | int | `8` | 1 – 32, step 1, voices | **Sound voices.** How many sound effects play at once (a new one is dropped while all are busy; at most 32). |
 | `music_fade_s` | number | `1` | 0 – 10, step 0.1, s | **Music fade.** Seconds a music change crossfades (0: cut). |
 | `animation_crossfade_s` | number | `0.2` | 0 – 2, step 0.1, s | **Animation blend.** Seconds a model blends between its idle, run and airborne animations (animator transitions set their own). |

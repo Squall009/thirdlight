@@ -25,12 +25,15 @@ export class BumpTold implements BodyAnimatorFeed {
   /** The way this step's bumps send them (world, any length). */
   private feltX = 0;
   private feltZ = 0;
+  /** The step in which `alone` was told last. */
+  private aloneAt = -1;
 
   /** They stand on the ground, at rest. */
   reset(): void {
     this.pace = this.speed = this.velocityY = this.feltX = this.feltZ = this.room = 0;
     this.landed = this.bumped = false;
     this.grounded = true;
+    this.aloneAt = -1;
   }
 
   /** A new step (of `dt` s): their pace follows how they went in the last one, and as far as is known they stand and nothing happens to them. */
@@ -44,6 +47,15 @@ export class BumpTold implements BodyAnimatorFeed {
   /** They went at `speed` m/s over what they stand on. */
   goes(speed: number): void {
     this.speed = speed;
+  }
+
+  /** Nothing happens to them, and nobody follows how they move: by step `step` (of `dt` s) their object went from `from` to `to`, falling at `falling` m/s. */
+  alone(step: number, dt: number, from: readonly number[], to: readonly number[], falling: number): void {
+    if (this.aloneAt === step) return;
+    this.aloneAt = step;
+    this.next(dt);
+    this.goes(Math.hypot(to[0]! - from[0]!, to[2]! - from[2]!) / dt);
+    this.height(0, 0, falling);
   }
 
   /** They feel a bump that sends them along (x, z). */

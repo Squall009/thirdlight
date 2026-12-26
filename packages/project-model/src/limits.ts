@@ -42,6 +42,7 @@ export { MATCH_BLEND, MAX_ANIMATOR_LAYERS, MAX_MATCH_CLIPS } from './animator';
 export { MATERIAL_DATA_MAX } from './material-graph-kinds';
 export { PROJECT_SAVE_FORMAT, SAVE_LIMITS, SAVE_SECTIONS, SCRIPT_SAVE_LIMITS, SETTINGS_ENGINE_BINDINGS } from './save-schema';
 // Loose objects, people and animals, and what pushes them (the MCP docs name the defaults).
+export { BUMP_RANGE_DEFAULT, BUMP_RANGE_MAX, BUMP_RANGE_MIN } from './bump-range';
 export { CHARACTER_BODY_DEFAULTS, CHARACTER_BODY_LIMITS } from './character-body';
 export { DEFAULT_CONTROLLER_PUSH } from './controller-push';
 export { PHYSICS_BODY_DEFAULTS, PHYSICS_BODY_TURNS } from './physics-body';

@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { CharacterBodySystem, pushedSaveProblem, type PushedSave } from './character-bodies';
 import { MotionPath } from './motion-path';
 import type { PathPoint } from './path-point';
+import { NearPlayers } from './near-players';
 import type { PhysicsPlane } from './ports';
 import type { ImpactEventRecord } from './types-behavior';
 import type { TransformState } from './types-simulation';
@@ -18,8 +19,8 @@ const DT = 1 / HZ;
 
 type Some = { at: readonly [number, number, number]; body?: object; parent?: string };
 
-/** A game with these objects and a player (75 kg, pushes with 100 kg), whose centre and theirs are 0.9 m up. */
-function game(objects: Record<string, Some>, player: readonly [number, number] = [-50, 0]) {
+/** A game with these objects and a player (75 kg, pushes with 100 kg), whose centre and theirs are 0.9 m up. Those within `range` metres of the player take part. */
+function game(objects: Record<string, Some>, player: readonly [number, number] = [-50, 0], range = Infinity) {
   const curr = new Map<string, TransformState>([['player', { position: [player[0], 0.9, player[1]], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }]]);
   const parents = new Map<string, string>();
   const inactive = new Set<string>();
@@ -29,13 +30,17 @@ function game(objects: Record<string, Some>, player: readonly [number, number] =
   const impacts: ImpactEventRecord[] = [];
   const thrown: (readonly number[])[] = [];
   const speed = { x: 0, z: 0 };
+  let prev = new Map<string, TransformState>();
   let step = 0;
+  const nearby = new NearPlayers(range, HZ, (add) => add(curr.get('player')!.position[0], curr.get('player')!.position[2]));
   const people = new CharacterBodySystem({
     hz: HZ,
     gravityY: -19.62,
     physics3d: undefined,
     looseBodies: { state: () => undefined, weightOf: () => undefined, covers: () => false },
+    nearby,
     curr: () => curr,
+    prev: () => prev,
     parentOf: (id) => parents.get(id) ?? (curr.has(id) ? null : undefined),
     inactive: () => inactive,
     suspended: (id) => suspended.has(id),
@@ -61,6 +66,9 @@ function game(objects: Record<string, Some>, player: readonly [number, number] =
   const at = (id: string): readonly number[] => curr.get(id)!.position;
   /** A step in which the player means to go at (vx, vz) m/s; then scripts and servers write (`writes`), then the timelines (`plays`). `held`: the game stands still. */
   const go = (vx = 0, vz = 0, { writes, plays, held = false }: { writes?: () => void; plays?: () => void; held?: boolean } = {}): void => {
+    nearby.step();
+    people.beginStep();
+    prev = structuredClone(curr);
     step += 1;
     if (!held) {
       const move = { x: vx * DT, y: 0, z: vz * DT };
@@ -134,13 +142,13 @@ describe('who takes part', () => {
     g.run(20, 2);
     expect(g.at('npc')[0]).toBeGreaterThan(1);
     g.inactive.add('npc');
-    g.people.activeChanged([]);
+    g.people.activeChanged(['npc'], []);
     const left = [...g.at('npc')];
     g.run(120, 2);
     expect(g.at('npc')).toEqual(left);
     expect(g.at('player')[0]).toBeGreaterThan(4);
     g.inactive.clear();
-    g.people.activeChanged(['npc']);
+    g.people.activeChanged([], ['npc']);
     g.run(240);
     expect(g.at('npc')).toEqual(left);
   });
@@ -184,6 +192,159 @@ describe('who takes part', () => {
     for (const id of [...Object.keys(row), 'player']) expect(b.at(id)).toEqual(a.at(id));
     expect(b.impacts).toEqual(a.impacts);
     expect(a.impacts.length).toBeGreaterThan(4);
+  });
+});
+
+describe('far from every player', () => {
+  const FAR = 60;
+
+  it('nobody is pushed apart, and it begins when a player comes near', () => {
+    const two = { a: { at: [500, 0.9, 0], body: ADULT }, b: { at: [500.3, 0.9, 0], body: ADULT } } as const;
+    const g = game(two, [0, 0], FAR);
+    // They stand in each other where they belong: only one who comes along would push them.
+    let x = 0;
+    const walks = (): void => {
+      x = (x + 0.02) % 3;
+      g.curr.get('a')!.position.splice(0, 3, 499 + x, 0.9, 0);
+    };
+    g.run(300, 0, 0, walks);
+    expect(g.at('b')).toEqual([500.3, 0.9, 0]);
+    expect(g.people.near()).toEqual([]);
+    expect(g.at('a')).toEqual([499 + x, 0.9, 0]);
+    g.curr.get('player')!.position.splice(0, 3, 470, 0.9, 0);
+    g.run(300, 0, 0, walks);
+    expect(g.people.near().map((b) => b.id)).toEqual(['a', 'b']);
+    expect(Math.hypot(g.at('b')[0]! - 500.3, g.at('b')[2]!)).toBeGreaterThan(0.2);
+  });
+
+  it('one who was pushed goes back all the same, and takes no part when they are there', () => {
+    const g = game({ npc: { at: [1, 0.9, 0], body: ADULT } }, [0, 0], FAR);
+    g.run(24, 3);
+    const pushed = g.at('npc')[0]!;
+    expect(pushed).toBeGreaterThan(1.1);
+    // The player is somewhere else at once.
+    g.curr.get('player')!.position.splice(0, 3, 900, 0.9, 0);
+    g.run(20);
+    expect(g.people.near().map((b) => b.id)).toEqual(['npc']);
+    expect(g.at('npc')[0]).not.toBe(1);
+    g.run(400);
+    expect(g.at('npc')).toEqual([1, 0.9, 0]);
+    expect(g.people.near()).toEqual([]);
+  });
+
+  it('one who does not come back stays where they were pushed to, whatever moves them', () => {
+    const g = game({ npc: { at: [1, 0.9, 0], body: { returns: false } } }, [0, 0], FAR);
+    g.servers.add('npc');
+    g.run(30, 3);
+    g.curr.get('player')!.position.splice(0, 3, 900, 0.9, 0);
+    g.run(120, 0, 0, () => void g.curr.get('npc')!.position.splice(0, 3, 1, 0.9, 0));
+    const [x, , z] = g.at('npc');
+    expect(Math.hypot(x! - 1, z!)).toBeGreaterThan(0.1);
+    let went = 0;
+    g.run(120, 0, 0, () => {
+      went += 0.01;
+      g.curr.get('npc')!.position.splice(0, 3, 1, 0.9, went);
+    });
+    expect(g.at('npc')[0]).toBeCloseTo(x!, 9);
+    expect(g.at('npc')[2]).toBeCloseTo(z! + went, 9);
+  });
+
+  it('a throw takes hold of one there, and they are where they belong when it is over', () => {
+    const g = game({ npc: { at: [800, 0.9, 0], body: ADULT }, by: { at: [801.2, 0.9, 0.1], body: ADULT } }, [0, 0], FAR);
+    g.run(10);
+    expect(g.people.within(801, 0, 3).map((b) => b.id)).toEqual(['by', 'npc']);
+    expect(g.people.throw('npc', 5, 3, 0)).toBe(true);
+    let [far, high] = [0, 0];
+    for (let i = 0; i < 40; i += 1) {
+      g.go();
+      far = Math.max(far, g.at('npc')[0]! - 800);
+      high = Math.max(high, g.at('npc')[1]! - 0.9);
+    }
+    expect(far).toBeGreaterThan(1.5);
+    expect(high).toBeGreaterThan(0.2);
+    g.run(600);
+    expect(g.at('npc')).toEqual([800, 0.9, 0]);
+    expect(g.people.near()).toEqual([]);
+  });
+
+  it('those who walk are told how they walk, their scripts and models see it, and it goes on without a jump when a player comes', () => {
+    // One walks by themselves, one walks about on a cart that drives.
+    const g = game({ npc: { at: [500, 0.9, 0], body: ADULT }, cart: { at: [600, 0, 0] }, rider: { at: [2, 0.9, 0], body: ADULT, parent: 'cart' } }, [0, 0], FAR);
+    let z = 0;
+    const walk = (): void => {
+      z += 1.3 * DT;
+      g.curr.get('npc')!.position.splice(0, 3, 500, 0.9, z);
+      const cart = g.curr.get('cart')!;
+      cart.position[2]! += 3 * DT;
+      g.curr.get('rider')!.position[0]! += 0.5 * DT;
+    };
+    const feeds = g.people.feeds();
+    const paces: number[] = [];
+    for (let i = 0; i < 90; i += 1) {
+      g.go(0, 0, { writes: walk });
+      paces.push(feeds.get('npc')!.pace);
+      expect(feeds.get('npc')!).toMatchObject({ grounded: true, landed: false, bumped: false, velocityY: 0 });
+      // Asked again in the same step it is the same.
+      expect(feeds.get('npc')!.pace).toBe(paces[i]);
+      const { pace } = feeds.get('rider')!;
+      if (i > 60) expect(pace).toBeCloseTo(0.5, 6);
+    }
+    expect(g.people.near()).toEqual([]);
+    expect(paces[89]).toBeCloseTo(1.3, 6);
+    for (let i = 1; i < 90; i += 1) expect(Math.abs(paces[i]! - paces[i - 1]!)).toBeLessThan(15 * DT + 1e-9);
+    expect(g.people.motionOf('npc')).toMatchObject({ awake: true });
+    g.people.motionOf('npc')!.velocity.forEach((v, k) => expect(v).toBeCloseTo([0, 0, 1.3][k]!, 6));
+    g.people.motionOf('rider')!.velocity.forEach((v, k) => expect(v).toBeCloseTo([0.5, 0, 3][k]!, 6));
+    // How far it went by itself is counted on, whoever is near.
+    const from = g.people.walked('npc')!.z;
+    g.curr.get('player')!.position.splice(0, 3, 480, 0.9, 0);
+    for (let i = 0; i < 60; i += 1) {
+      const before = g.people.walked('npc')!.z;
+      g.go(0, 0, { writes: walk });
+      expect(g.people.walked('npc')!.z - before).toBeCloseTo(1.3 * DT, 9);
+      expect(feeds.get('npc')!.pace).toBeCloseTo(1.3, 6);
+    }
+    expect(g.people.near().map((b) => b.id)).toEqual(['npc']);
+    expect(g.people.walked('npc')!.z - from).toBeCloseTo(1.3, 6);
+    expect(g.people.of('npc')!.velocity[2]).toBeCloseTo(1.3, 6);
+    expect(g.at('npc')).toEqual([500, 0.9, z]);
+  });
+
+  it('one there is where its object is, for whoever asks', () => {
+    const g = game({ npc: { at: [500, 0.9, 0], body: ADULT }, off: { at: [501, 0.9, 0], body: ADULT } }, [0, 0], FAR);
+    g.run(30, 0, 0, () => void (g.curr.get('npc')!.position[0]! += 0.02));
+    expect(g.people.of('npc')!.shape).toMatchObject({ x: g.at('npc')[0], z: 0, low: 0, high: 1.8 });
+    expect(g.people.of('npc')!.awake).toBe(false);
+    g.inactive.add('off');
+    g.people.activeChanged(['off'], []);
+    expect(g.people.of('off')).toBeUndefined();
+    expect(g.people.within(500, 0, 5).map((b) => b.id)).toEqual(['npc']);
+    expect(g.people.within(400, 0, 5)).toEqual([]);
+    g.inactive.clear();
+    g.people.activeChanged([], ['off']);
+    g.go();
+    expect(g.people.within(500, 0, 5).map((b) => b.id)).toEqual(['npc', 'off']);
+  });
+
+  it('a save has those who were pushed for good stand there, near a player or not', () => {
+    const cast: Record<string, Some> = { npc: { at: [500, 0.9, 0], body: { returns: false } }, home: { at: [502, 0.9, 0], body: ADULT } };
+    const g = game(cast, [0, 0], FAR);
+    g.go();
+    g.people.throw('npc', 3, 0, 0);
+    g.run(200);
+    const saved = JSON.parse(JSON.stringify(g.people.saveState())) as PushedSave;
+    expect(Object.keys(saved)).toEqual(['npc']);
+    const at = [...g.at('npc')];
+    expect(at[0]).toBeGreaterThan(500.5);
+    const h = game(cast, [0, 0], FAR);
+    h.go();
+    h.people.restoreState(saved);
+    h.run(120, 0, 0, () => undefined);
+    h.at('npc').forEach((x, k) => expect(x).toBeCloseTo(at[k]!, 9));
+    expect(h.people.saveState()!['npc']!.at![0]).toBeCloseTo(at[0]! - 500, 9);
+    h.people.restoreState(undefined);
+    h.go();
+    expect(h.at('npc')).toEqual([500, 0.9, 0]);
   });
 });
 
@@ -267,13 +428,14 @@ describe('what is told', () => {
     expect(a!.normal[0]).toBeGreaterThan(0.9);
     expect(b!.normal.map((x) => 0 - x)).toEqual(a!.normal.map((x) => x + 0));
     // It was hard enough to throw both.
-    expect(g.people.motionOf('npc')!.leftX).toBeGreaterThan(1);
+    expect(g.people.of('npc')!.leftX).toBeGreaterThan(1);
   });
 
   it('its animators hear how it moves: the bump as it feels it, the push, the way back, and rest', () => {
     // It looks along +Z, the player comes from its right (+X is its left).
     const g = game({ npc: { at: [0, 0.9, 0], body: ADULT }, quiet: { at: [20, 0.9, 0], body: { animate: false } } }, [-0.9, 0]);
-    expect([...g.people.feeds().keys()]).toEqual(['npc']);
+    expect(g.people.feeds().size).toBe(1);
+    expect(g.people.feeds().has('quiet')).toBe(false);
     const feed = g.people.feeds().get('npc')!;
     while (!feed.bumped) g.go(5, 0);
     expect(feed.bumpX).toBeLessThan(-0.9);
@@ -352,12 +514,12 @@ describe('what a save keeps', () => {
     h.at('stays').forEach((x, k) => expect(x).toBeCloseTo(at[k]!, 9));
     h.run(120);
     h.at('stays').forEach((x, k) => expect(x).toBeCloseTo(at[k]!, 9));
-    expect(h.people.motionOf('lies')!.off).toBe(true);
+    expect(h.people.of('lies')!.off).toBe(true);
     // A new run starts everybody afresh.
     h.curr.get('stays')!.position.splice(0, 3, 1, 0.9, 0);
     h.people.startRun();
     expect(h.people.saveState()).toBeNull();
-    expect(h.people.motionOf('lies')!.off).toBe(false);
+    expect(h.people.of('lies')!.off).toBe(false);
   });
 
   it('a save without any puts everybody back where they belong', () => {

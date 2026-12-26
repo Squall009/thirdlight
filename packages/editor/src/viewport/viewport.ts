@@ -77,8 +77,8 @@ import { ViewIsolationState, type ViewIsolation } from './view-isolation';
 import { SceneSource } from './scene-source';
 import { EntityOverlays } from './entity-overlays';
 import type { SceneViewAssets } from './scene-assets';
+import type { ModelFileBytes } from './stand-ins';
 import { ViewPreviews } from './view-previews';
-import type { FrameInsets } from './frame-view';
 import { FlyCamera } from './fly-camera';
 import { ViewportLook, type SceneViewRenderSettings } from './viewport-look';
 import { CameraOverlay, type TimelinePreview } from './camera-overlay';
@@ -582,6 +582,12 @@ export class Viewport {
     this.requestRender();
   }
 
+  /** Draw a model asset from another file than its own (null: from its own again). Nothing but this view changes. */
+  standIn(assetId: string, file: ModelFileBytes | null): void {
+    this.assets.standIn(assetId, file);
+    this.assetsChanged();
+  }
+
   /** The project's instance-set chunk size changed: the sets that use it are built again. */
   setInstanceChunkSize(meters: number | undefined): void {
     if (meters === this.instanceChunk) return;
@@ -1082,16 +1088,6 @@ export class Viewport {
 
   getSelectedCopy(): { entityId: string; index: number } | null {
     return this.copies.selection;
-  }
-
-  /** What covers the view's sides (an editor's open panels): frames fit and centre in the rest. */
-  setFrameInsets(read: (() => FrameInsets) | null): void {
-    this.framing.setInsets(read);
-  }
-
-  /** Whether the view shows `box` (world metres) sensibly: from outside and above it, looking down at it. */
-  viewShows(box: { min: readonly number[]; max: readonly number[] }): boolean {
-    return this.framing.viewShows(box);
   }
 
   /** Frame a box in world metres. */

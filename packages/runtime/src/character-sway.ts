@@ -59,6 +59,8 @@ export class Sway {
   /** rad for each m/s it is pushed. */
   private readonly gain: number;
   private readonly rate: number;
+  /** What `drawn` answers: now, and a step before. */
+  private readonly shown: [TransformState | null, TransformState | null] = [null, null];
 
   /** `height` (m) of the one who sways, and how much of it shows (1: all; 0: they stay upright). */
   constructor(height: number, private readonly amount: number) {
@@ -124,6 +126,12 @@ export class Sway {
     now.x = this.leanX;
     now.z = this.leanZ;
     now.turn = this.twist + this.face;
+  }
+
+  /** How `t` is drawn (`draw`): `t` itself while they are upright, else a transform that the next answer uses again. */
+  drawn(t: TransformState, before: boolean, feet: readonly number[], up: readonly number[] | null): TransformState {
+    if (this.still) return t;
+    return this.draw(t, before, feet, up, (this.shown[before ? 1 : 0] ??= { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }));
   }
 
   /**

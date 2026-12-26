@@ -26,6 +26,7 @@ import type { SessionClient } from '../session/client';
 import { parseDecalPageTextureKey } from '../session/decal-atlas';
 import { parseSlotTextureKey } from '../session/texture-slots';
 import { ModelFiles } from './model-files';
+import { StandIns, type ModelFileBytes } from './stand-ins';
 import { DIGEST_RE } from '@thirdlight/project-model/content-helpers';
 import { isStampedModelRow } from '@thirdlight/project-model/model-stamp';
 
@@ -50,6 +51,8 @@ export interface SceneViewAssets {
   assetKey(assetId: string): string;
   /** What decides how a sheet's sprites are drawn (its record and its images' versions; '' while they are being read). */
   sheetKey(sheetId: string): string;
+  /** Draw a model asset from another file than its own (null: from its own again); the caller has the view look at its assets again. */
+  standIn(assetId: string, file: ModelFileBytes | null): void;
   /** Report what is resident now (a model or texture arrived). */
   report(): void;
   dispose(): void;
@@ -173,7 +176,12 @@ export function createSceneViewAssets(o: {
   materialLibrary.setWindHeld(true);
   /** A model asset's row as the adapter reads it (one object per version, so it compares equal while nothing changed). */
   const rows = new Map<string, SceneAdapterModelAsset>();
+  const standIns = new StandIns();
   const rowOf = (assetId: string): SceneAdapterModelAsset | undefined => {
+    const own = ownRow(assetId);
+    return own === undefined ? undefined : standIns.rowOf(own);
+  };
+  const ownRow = (assetId: string): SceneAdapterModelAsset | undefined => {
     const v = client.content.resolveVersion(assetId);
     if (v === null || !DIGEST_RE.test(v.sourceDigest)) return undefined;
     const a = client.content.getAsset(assetId);
@@ -211,7 +219,7 @@ export function createSceneViewAssets(o: {
       await client.catalog.ensureAssets([assetId]);
       return rowOf(assetId);
     },
-    resolveBytes: async (assetId, version) => ownBuffer(await client.assetBytes(assetId, version)),
+    resolveBytes: async (assetId, version) => ownBuffer(standIns.bytesOf(assetId, version) ?? (await client.assetBytes(assetId, version))),
     // Raw bytes: instance sets read them as floats, terrain tiles as their blobs.
     resolveBuffer: (digest) => client.bufferBytes(digest),
     resolveBricks: async (assetId, version) => {
@@ -287,6 +295,10 @@ export function createSceneViewAssets(o: {
     assetKey: (assetId) => {
       const row = rowOf(assetId);
       return row === undefined ? '' : JSON.stringify([row.version, row.vertexColors ?? null, row.materials ?? null, row.textures ?? null, row.clipsFor ?? null, row.partFor ?? null, row.lod ?? null, row.occluder ?? null]);
+    },
+    standIn: (assetId, file) => {
+      const own = ownRow(assetId);
+      if (own !== undefined) standIns.set(own, file);
     },
     report,
     dispose() {
