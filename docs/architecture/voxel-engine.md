@@ -627,14 +627,15 @@ page in the same commit.
   runtime's `WaveWind` (the scene's and scripts' wind, the zones, the step clock; `RuntimeVoxels.wavesAt`), the
   scene's own wind reaching it through `VoxelWorldPorts.sceneWind`. The fluid shader sums the same function written
   over its arithmetic (`WaveMath`: numbers and TSL), its TSL evaluated on the CPU against
-  `tests/fixtures/fluid-waves/`; the drawn and simulated clocks differ (D911).
+  `tests/fixtures/fluid-waves/`; the page draws them at the time of the step it draws (`MaterialLibrary.tick`'s `game`).
   **Queries, events and swimming**: `ctx.water` (runtime `runtime-water.ts`, types `water-api.ts`) reads one path: a
   world's liquid column at a point (`@thirdlight/voxel` `liquidColumnAt`: in the liquid, or under the point within
   4 m through open cells; the cells' level, the bed, the flow function's answer; host `liquidAt`, the world grid's
   cells) with the fluid's waves laid on the level. `at` answers in-fluid, material, surface with waves, level,
   depth, bed, flow, normal and the fluid's density; `raycast` marches it by half voxels and halves the crossing;
   `events()` (and the owners' `ctx.events`, the primitives' channel) say when a player character's feet or a gravity
-  body's underside went 0.1 m under the level or came 0.1 m over it (no waves: no chatter), after the step's physics.
+  body's underside went 0.1 m under the level or came 0.1 m over it (no waves: no chatter), after the step's physics;
+  a loose body goes by the surface it rides.
   The 3D controller (both profiles, free or on a plane) swims while the fluid over its feet stands at its
   `swimDepth` share of its height (optional controller fields: `swimDepth`, `swimFloat`, `swimSpeed`,
   `swimClimbOut`; runtime `character-swim.ts`): no gravity, its swim speed where the input points plus the flow,
@@ -648,8 +649,19 @@ page in the same commit.
   the fluid block has no field to turn one off or name another (an owner question). The velocity an event reads is
   the step's own; an object with an `interactor` and no body (what scripts move) is followed by its origin, and its
   velocity is its move between two steps' fluid checks (a script's write lands after the check: `fluid-movers.ts`).
-  **No buoyancy for bodies**: a loose object (`physicsBody`) falls through a fluid to the bed and fires no fluid
-  event; the runtime's gravity bodies sink to the bed too and fire them.
+  **Buoyancy**: a loose body (`physicsBody`) floats, sinks and drifts. Before each physics step the port asks the
+  runtime (`FluidAt3D`, answered by `floating.ts` from the reading `ctx.water` gives) for the fluid round every body
+  in motion, and four times a second round those at rest near a player: the surface over the body's middle and its
+  slope (a body reaching further than 1 m from its middle lies on the plane through four points round it), the flow,
+  how fast the surface rises and how much of that is waves, how deep the waves stir the fluid (wavelength / 2π),
+  density and thickness. The port (`fluids3d.ts`) cuts the skin of the body's colliders with that plane
+  (`wet-shape3d.ts`, exact for boxes and hulls) and puts four things on the body as forces the solver spreads over the
+  step: the lift at the middle of what is under, a hold against the fluid's own motion that never overshoots it, the
+  waves' own acceleration less the deeper the body lies, and the mass of fluid that moves with it (without which a box
+  ten times lighter than water would leap out). A body that carries a character lets its capsule through in the solver
+  (`groups3d.ts`), which would otherwise hold the body down as a wall does; the character rides on what the body did.
+  What a player's animator and matched motion are told is their speed over what carries them (a mover, a loose body:
+  `PlayerControllers.ride`). The runtime's gravity bodies sink to the bed.
 - **Climbing and parkour** (design: `docs/plan-climbing.md`): what a character may hold or jump over is said by marks
   and nothing else (project-model `climb-marks.ts`: `climbable` on an object for its colliders and those under it, a
   structure's whole grid; `ledge`, a line placed by hand; `voxel.climb` on a material). Where the edges and sides are
@@ -1494,7 +1506,7 @@ in background groups a frame while frames present.
 
 ## 7. What is planned on top (see the roadmap)
 
-Water and the other fluids are liquid-role voxels with their material's fluid block, drawn, moved, settled, queried and swum in as §2 and §3 *Fluids* say; buoyancy for loose objects is not built, and fluid mixing, a sea past the far nodes and caustics under shallow water seen from above are noted for after the merge. Fog is the `gas` role with the shape bits as density
+Water and the other fluids are liquid-role voxels with their material's fluid block, drawn, moved, settled, queried and swum in, and carry loose bodies, as §2 and §3 *Fluids* say; fluid mixing, a sea past the far nodes and caustics under shallow water seen from above are noted for after the merge. Fog is the `gas` role with the shape bits as density
 and the material id as fog type: the role, its mip rule, the `gas` material use and the narrowed feed exist (47b.2,
 §2), and it is painted, erased and smoothed with the voxel brush and filled to a level by the fill shared with water
 (47b.6, §6 row 8), held as a box by a fog body that follows ground edits (47b.13, §6 row 5), and drawn near the eye by a march through its density window (51.4, §3 *Gas*; lit since 51.2; the fields a rule reads exist: §6 row 1), an interactive gas parted by movers through a presence field on the interaction field's window (51.5, §3 *Gas*); fog past the detail ring comes later in 51. Vegetation is rules hanging off the

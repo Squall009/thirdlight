@@ -80,7 +80,7 @@ describe('3D script queries on the Rapier port', () => {
   });
 
   it('asked for what stands, they pass over what is loose, whether it moves or sleeps, and find what is behind it', async () => {
-    const loose = (id: string, z: number, asleep: boolean): StaticColliderSpec3D => ({ ...box(id, z, ['units']), dynamic: { mass: 10, density: 100, friction: 0.5, bounce: 0, drag: 0, spinDrag: 0, gravityScale: 0, turn: 'free', asleep, impactSpeed: 1 } });
+    const loose = (id: string, z: number, asleep: boolean): StaticColliderSpec3D => ({ ...box(id, z, ['units']), dynamic: { mass: 10, density: 100, friction: 0.5, bounce: 0, drag: 0, spinDrag: 0, gravityScale: 0, turn: 'free', asleep, impactSpeed: 1, buoyancy: 1, fluidDrag: 1 } });
     // With a heightfield in the world a ball is cast in another way.
     const field: StaticColliderSpec3D = { entityId: 'field', shape: { type: 'heightfield', cellsX: 2, cellsZ: 2, cellX: 2, cellZ: 2, heights: Array.from({ length: 9 }, () => -3) }, position: { x: 0, y: 0, z: 0 }, rotation: IDENTITY };
     for (const more of [[], [field]]) {

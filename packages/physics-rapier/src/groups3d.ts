@@ -13,18 +13,27 @@
  *   project with all fifteen names one does; the solver passes the others over
  *   instead, their contacts worked out for nothing, and a query has to be told
  *   of the stand-ins one by one.
+ * - **The characters' capsules** are a group of the solver's alone, where layers
+ *   have no numbers. It lets them through the loose bodies that carry them.
  */
 import * as RAPIER from '@dimforge/rapier3d-compat';
 
 const GROUPS = 16;
 const ALL = 0xffff;
 const STAND_INS = 0x8000;
+const CAPSULES = 0x4000;
 
 /** Members of `members` that meet everything (`standIns`), or everything but the stand-ins. */
 const groupsOf = (members: number, standIns: boolean): number => (((members & ALL) << GROUPS) | (standIns ? ALL : ALL & ~STAND_INS)) >>> 0;
 
 /** Groups for the solver, and for queries that look at every layer: everything but the stand-ins. */
 export const ALL_BUT_STAND_INS = groupsOf(ALL, false);
+
+/** A capsule's groups for the solver. */
+export const CAPSULE_IN_SOLVER = groupsOf(CAPSULES, false);
+
+/** These groups, meeting the members of `group` or not. */
+const meeting = (groups: number, group: number, on: boolean): number => (on ? groups | group : groups & ~group) >>> 0;
 
 export class CollisionGroups {
   private readonly bits: ReadonlyMap<string, number>;
@@ -60,7 +69,12 @@ export class CollisionGroups {
   /** A loose body's collider meets the stand-ins from now on, or lets them through. */
   meets(c: RAPIER.Collider, on: boolean): void {
     if (this.standInsApart) c.setCollisionGroups(groupsOf(c.collisionGroups() >>> GROUPS, on));
-    else c.setSolverGroups(groupsOf(ALL, on));
+    else c.setSolverGroups(meeting(c.solverGroups(), STAND_INS, on));
+  }
+
+  /** A loose body's collider carries a character from now on, or no longer. */
+  carries(c: RAPIER.Collider, on: boolean): void {
+    c.setSolverGroups(meeting(c.solverGroups(), CAPSULES, !on));
   }
 
   /** `desc`, of a stand-in's collider: it meets loose bodies. */

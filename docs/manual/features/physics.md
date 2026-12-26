@@ -333,6 +333,11 @@ block is a seesaw. A crouched character gets up under a loose object no
 heavier than itself, lifting it. People and animals push crates and are pushed
 by them too ([below](#people-and-animals-you-bump-into)).
 
+**In water**, and in every other fluid of a voxel world, they float or sink
+by their weight for their size, ride the waves and drift where it flows; a
+flat box is a raft that carries a player down a river
+([Buoyancy](voxel/fluids-in-games.md#buoyancy)).
+
 **What hits what.** A knock that changes a body's speed by at least its
 **Impact speed** (1 m/s) is an `impact` event for both sides, in the next
 step: scripts get `onImpact(state, e, ctx)` (visual scripts: **On impact**;
@@ -378,9 +383,8 @@ falling, colliding and being pushed took 0.6 ms a step where this was
 measured, 300 took 1.7 ms. Runs, replays, the page and the worker compute the
 same motion.
 
-**Not built.** They do not float: water does not carry or slow them. Joints
-(a chain, a hinged door), ragdolls, and a crate pushing a trigger or a
-switch down: a script can do these with the events above.
+**Not built.** Joints (a chain, a hinged door), ragdolls, and a crate pushing
+a trigger or a switch down: a script can do these with the events above.
 
 ### People and animals you bump into
 
@@ -531,7 +535,7 @@ is round each of them.
   always, but through each other and through objects. Somebody who was pushed
   goes back to their place first. A script's push or blast throws them
   wherever they are.
-- **Loose objects farther away** fall, roll and land as they do near a player.
+- **Loose objects farther away** fall, roll, land and float as they do near a player.
   One that would roll or slide on for ever lies still after 20 seconds and
   goes on as it was when a player comes near, or when something touches it.
 - **Those who [notice others](senses.md)** look about four times less often.

@@ -15,7 +15,7 @@ const box = (entityId: string, at: [number, number, number], half: [number, numb
   entityId, shape: { type: 'box', hx: half[0], hy: half[1], hz: half[2] }, position: { x: at[0], y: at[1], z: at[2] }, rotation: LEVEL, ...more,
 });
 const FLOOR = box('floor', [0, -0.5, 0], [20, 0.5, 20]);
-const LOOSE: StaticColliderSpec3D['dynamic'] = { mass: 10, density: 100, friction: 0.5, bounce: 0, drag: 0.05, spinDrag: 0.5, gravityScale: 1, turn: 'free', asleep: false, impactSpeed: 1 };
+const LOOSE: StaticColliderSpec3D['dynamic'] = { mass: 10, density: 100, friction: 0.5, bounce: 0, drag: 0.05, spinDrag: 0.5, gravityScale: 1, turn: 'free', asleep: false, impactSpeed: 1, buoyancy: 1, fluidDrag: 1 };
 const lift = (y: number, turn = 0): KinematicPose3D => ({ entityId: 'lift', position: { x: 5, y, z: 0 }, rotation: { x: 0, y: Math.sin(turn / 2), z: 0, w: Math.cos(turn / 2) } });
 
 async function world(statics: StaticColliderSpec3D[]): Promise<{ port: PhysicsPort3D; step(n?: number, poses?: KinematicPose3D[]): string[] }> {

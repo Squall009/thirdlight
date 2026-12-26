@@ -74,7 +74,9 @@ and forward from the way it faces; negative: to its left and backward),
 `grounded`, `velocityY`, `stance` (0 standing, 1 crouched, 2 lying down:
 [Stances](physics.md#the-3d-character)), a `landed` trigger and four
 parameters about [climbing](climbing.md#animating-it) automatically, when its
-controller defines them. A 1D blend tree on `velocityZ` with a clip for steps
+controller defines them. The speeds are those over what the player stands on
+or holds: who stands still on a lift, a ferry or a raft stands still for the
+animator too. A 1D blend tree on `velocityZ` with a clip for steps
 back at a negative value and one on `velocityX` for steps to either side let
 somebody keep their face to one thing while they walk another way. People and
 animals [you bump into](physics.md#people-and-animals-you-bump-into) get the

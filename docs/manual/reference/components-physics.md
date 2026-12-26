@@ -105,7 +105,7 @@ Lets this object fall, roll, stack and be pushed: characters knock it over by th
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
 | `mass` | number |  | 0.001 – 1000000, step 1, kg | **Mass.** What it weighs (absent: its size times the density). (scripts read) |
-| `density` | number | `100` | 1 – 25000, step 10, kg/m³ | **Density.** Its weight for its size, used while no mass is set: 100 a hollow crate, 700 solid wood, 2500 solid stone, 7850 solid metal, 2500 solid glass; water is 1000. (scripts read) |
+| `density` | number | `100` | 1 – 25000, step 10, kg/m³ | **Density.** Its weight for its size, used while no mass is set: 100 a hollow crate, 700 solid wood, 2500 solid stone, 7850 solid metal, 2500 solid glass; water is 1000, and what is lighter floats. (scripts read) |
 | `gravityScale` | number | `1` | -10 – 10, step 0.1, × | **Gravity scale.** Multiplies the project gravity for it (0: it hangs in the air; below 0: it rises like a balloon). (scripts read) |
 | `friction` | number | `0.5` | 0 – 2, step 0.05 | **Friction.** How it grips what it lies on: 0 slides as on ice, 0.5 is wood, 1 rubber. Where two bodies touch, the lower one counts. (scripts read) |
 | `bounce` | number | `0.1` | 0 – 1, step 0.05 | **Bounce.** The share of its speed it keeps when it hits something: 0 stops dead, 0.8 is a rubber ball. Where two bodies touch, the higher one counts. (scripts read) |
@@ -113,6 +113,8 @@ Lets this object fall, roll, stack and be pushed: characters knock it over by th
 | `spinDrag` | number | `0.5` | 0 – 100, step 0.05, /s | **Spin drag.** How quickly its spin fades: what brings a rolling ball to rest. (scripts read) |
 | `turn` | enum: `free`, `upright`, `fixed` | `"free"` |  | **Turns.** Any way; only about its upright axis (it never falls over); or not at all. (scripts read; choices: `free` = Any way, `upright` = Stays upright, `fixed` = Never) |
 | `startAsleep` | bool | `false` |  | **Start asleep.** It stays exactly where it was placed until something touches it (a wall of bricks that waits, a rock on a ledge). (scripts read) |
+| `buoyancy` | number | `1` | 0 – 10, step 0.1, × | **Buoyancy.** How strongly water lifts it: 1 by the weight of what it pushes aside (its density decides whether it floats, and how deep), 0 not at all, more for what holds more air than its collider says. (scripts read) |
+| `fluidDrag` | number | `1` | 0 – 10, step 0.1, × | **Water drag.** How strongly water slows it down, and takes it along where it flows: 1 as a thing of its size and shape, 0 not at all. (scripts read) |
 | `impactSpeed` | number | `1` | 0 – 100, step 0.1, m/s | **Impact speed.** A knock that changes its speed by at least this is heard, and sends the "impact" event (scripts, event sounds). (scripts read) |
 | `impactSound` | asset id (audio) |  |  | **Impact sound.** What a knock sounds like: heard from where it hit, louder the harder it was. (scripts read) |
 | `impactVolume` | number | `1` | 0 – 1, step 0.05 | **Impact volume.** How loud a hard knock is. (scripts read) |

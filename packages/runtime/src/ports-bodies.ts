@@ -39,7 +39,34 @@ export interface LooseBodySpec3D {
   readonly asleep: boolean;
   /** m/s: a knock that changes its speed by less than this is not reported. */
   readonly impactSpeed: number;
+  /** How strongly a fluid lifts it (1: by the weight of what it pushes aside; 0: not at all). */
+  readonly buoyancy: number;
+  /** How strongly a fluid holds it back, and takes it along (1: as a thing of its size). */
+  readonly fluidDrag: number;
 }
+
+/** The fluid round a loose body: a surface as good as flat as far as the body reaches. */
+export interface FluidRound3D {
+  /** The height of the surface over (or under) the body's centre of mass. */
+  readonly surfaceY: number;
+  /** Unit vector up out of the surface. */
+  readonly normal: Readonly<PhysicsVec3>;
+  /** m/s: where the fluid goes. */
+  readonly flow: Readonly<PhysicsVec3>;
+  /** m/s: how fast the surface rises there. */
+  readonly rise: number;
+  /** m/s: the share of that which its waves make. */
+  readonly heave: number;
+  /** m: how far down its waves stir it: so deep under the surface it moves a third as much as at the surface. */
+  readonly stirs: number;
+  /** kg/m³. */
+  readonly density: number;
+  /** How thick it is: 1 as water, 10 holds a slow body back ten times as much. */
+  readonly thickness: number;
+}
+
+/** The fluid at a loose body with its centre of mass at `middle`, its lowest point at the height `low` and all of it within `reach` m of its middle (null: none there). */
+export type FluidAt3D = (entityId: string, middle: Readonly<PhysicsVec3>, low: number, reach: number) => FluidRound3D | null;
 
 /** What a character brings to the loose bodies it meets. */
 export interface CharacterPush3D {
@@ -55,6 +82,8 @@ export interface CharacterPush3D {
 export interface BodyMeeting3D {
   /** m: what its move gains this step (the body under it carries it, one that runs into it moves it on). */
   readonly move: Readonly<PhysicsVec3>;
+  /** m: how far the body under it takes it along in this step (zero: it stands on none). */
+  readonly ride: Readonly<PhysicsVec3>;
   /** m/s: the speed a body that ran into it leaves it with (zero: none did). */
   readonly shove: Readonly<PhysicsVec3>;
 }
@@ -136,6 +165,14 @@ export interface LooseBodies3D {
    * Call it before `step()`, each step; whoever is not named is not there.
    */
   among(people: readonly Bystander3D[]): void;
+  /**
+   * What the fluids do to the bodies in them in the coming step: lift them,
+   * hold them back and take them along. Call it before `step()`, each step
+   * (null: there are no fluids). Every body in motion is asked for, and of
+   * those at rest the ones in `resting`: one of them moves on when the fluid
+   * round it is not where it was when the body came to rest.
+   */
+  afloat(fluid: FluidAt3D | null, resting?: readonly string[]): void;
   /** After `step()`, once: every body that moved goes to `moved` (by id), what the bodies did to those `among` them to `shoved`, and the knocks of the step are returned. */
   afterStep(moved: LooseBodyMoved, shoved?: BystanderShoved3D): readonly BodyKnock3D[];
   /** Change a body's motion by an impulse (kg·m/s) at a world point (absent: its centre of mass). */
