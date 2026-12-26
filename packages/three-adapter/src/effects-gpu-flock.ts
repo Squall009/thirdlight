@@ -18,7 +18,7 @@ import * as TSLTyped from 'three/tsl';
 import { FLOCK_COUNT_BITS, FLOCK_LAYOUT, FLOCK_NEAR_BITS, FLOCK_NEAR_OTHER, FLOCK_PLACE_STEPS, FLOCK_PUSH_MAX, FLOCK_SPEED_MAX, FLOCK_SPEED_STEPS, type FlockSpec } from '@thirdlight/effects';
 
 import { releaseStorage } from './dispose';
-import { hash32, type N } from './effects-tsl';
+import { hash3, hashStart, type N } from './effects-tsl';
 
 /** TSL untyped (see effects-tsl.ts). */
 const TSL: N = TSLTyped;
@@ -36,6 +36,14 @@ export interface FlockParticles {
   alive(i: N): N;
   position(i: N): N;
   velocity(i: N): N;
+}
+
+/** What a slot does in this dispatch. */
+export interface FlockSteps {
+  /** Whether it steps (the others keep what they have: nothing reads it). */
+  stepping(slot: N): N;
+  /** The step's number: each has places of its own in the table. */
+  step(slot: N): N;
 }
 
 /** `FlockView` as shader values. */
@@ -67,26 +75,25 @@ export class GpuFlock {
     private readonly capacity: number,
     slots: number,
     particles: FlockParticles,
-    /** Whether a slot steps this dispatch (the others keep what they have: nothing reads it). */
-    stepping: (slot: N) => N,
+    private readonly steps: FlockSteps,
   ) {
     const ints = slots * spec.cells * L.stride;
     this.sums = instancedArray(ints, 'int').toAtomic();
     this.plain = TSL.storage(this.sums.value, 'int', ints);
-    this.clearPass = this.buildClear(stepping)().compute(slots * spec.cells);
-    this.addPass = this.buildAdd(particles, stepping)().compute(slots * capacity);
+    this.clearPass = this.buildClear()().compute(slots * spec.cells);
+    this.addPass = this.buildAdd(particles)().compute(slots * capacity);
   }
 
-  private buildClear(stepping: (slot: N) => N): N {
+  private buildClear(): N {
     return Fn(() => {
-      If(stepping(instanceIndex.div(uint(this.spec.cells))), () => {
+      If(this.steps.stepping(instanceIndex.div(uint(this.spec.cells))), () => {
         const o = instanceIndex.mul(uint(L.stride)).toVar();
         for (let k = 0; k < L.stride; k++) this.plain.element(o.add(uint(k))).assign(int(0));
       });
     });
   }
 
-  private buildAdd(particles: FlockParticles, stepping: (slot: N) => N): N {
+  private buildAdd(particles: FlockParticles): N {
     const add = (o: N, n: N): void => void TSL.atomicAdd(this.sums.element(o), n);
     const add3 = (o: N, n: N): void => {
       add(o, n.x);
@@ -97,16 +104,17 @@ export class GpuFlock {
     return Fn(() => {
       const i = instanceIndex;
       const slot = i.div(uint(this.capacity)).toVar();
-      If(stepping(slot).and(particles.alive(i)), () => {
+      If(this.steps.stepping(slot).and(particles.alive(i)), () => {
+        const start = hashStart(this.steps.step(slot));
         const p = particles.position(i).toVar();
         const wide = p.mul(1 / this.spec.radius).toVar();
         const wideCell = TSL.floor(wide).toVar();
-        const w = this.wideAt(slot, wideCell);
+        const w = this.wideAt(slot, start, wideCell);
         add(w.at, w.one);
         add3(w.at.add(uint(L.place)), placeSteps(wide.sub(wideCell)).toVar());
         add3(w.at.add(uint(L.velocity)), speedSteps(particles.velocity(i).mul(1 / this.spec.radius)).toVar());
         const near = this.nearSteps(p);
-        const h = hash32(near.cell.x, near.cell.y, near.cell.z);
+        const h = hash3(start, near.cell.x, near.cell.y, near.cell.z);
         const one = oneIn(h);
         const code = nearCode(near.inside).toVar();
         for (const at of [this.nearAt(slot, h), this.nearOther(slot, h)]) {
@@ -120,8 +128,8 @@ export class GpuFlock {
   }
 
   /** A wide cell's place in its slot's table, and what one particle adds to the count there. */
-  private wideAt(slot: N, cell: N): { at: N; one: N } {
-    const h = hash32(int(cell.x), int(cell.y), int(cell.z));
+  private wideAt(slot: N, start: N, cell: N): { at: N; one: N } {
+    const h = hash3(start, int(cell.x), int(cell.y), int(cell.z));
     const at = this.tableOf(slot).add(h.bitAnd(uint(this.spec.cells - 1)).mul(uint(L.wide)));
     return { at: at.toVar(), one: oneIn(h) };
   }
@@ -170,10 +178,11 @@ export class GpuFlock {
 
   /** What the particle at `p` moving at `v` (both as it was added) sees of the others in its slot, in the update pass. */
   read(slot: N, p: N, v: N): GpuFlockView {
-    return { ...this.readWide(slot, p, v), push: this.readNear(slot, p) };
+    const start = hashStart(this.steps.step(slot));
+    return { ...this.readWide(slot, start, p, v), push: this.readNear(slot, start, p) };
   }
 
-  private readWide(slot: N, p: N, v: N): { near: N; middle: N; velocity: N } {
+  private readWide(slot: N, start: N, p: N, v: N): { near: N; middle: N; velocity: N } {
     const R = this.spec.radius;
     const x = p.mul(1 / R).toVar();
     // The eight cells whose middles are round it, and how far it is on its way from the first to the last.
@@ -187,7 +196,7 @@ export class GpuFlock {
     Loop({ start: uint(0), end: uint(8), type: 'uint', condition: '<', name: 'wideCell' }, ({ wideCell: k }: Record<string, N>) => {
       const corner = vec3(float(k.bitAnd(uint(1))), float(k.shiftRight(uint(1)).bitAnd(uint(1))), float(k.shiftRight(uint(2)))).toVar();
       const cell = first.add(corner).toVar();
-      const { at, one } = this.wideAt(slot, cell);
+      const { at, one } = this.wideAt(slot, start, cell);
       const self = select(k.equal(own), int(1), int(0)).toVar();
       const n = this.countOf(this.plain.element(at).toVar(), one).sub(self).toVar();
       If(n.greaterThan(int(0)), () => {
@@ -204,7 +213,7 @@ export class GpuFlock {
     return { near: select(some, near, float(0)), middle: middle.mul(k), velocity: velocity.mul(k) };
   }
 
-  private readNear(slot: N, p: N): N {
+  private readNear(slot: N, start: N, p: N): N {
     const home = this.nearSteps(p);
     const mine = nearCode(home.inside).toVar();
     const push = vec3(0).toVar();
@@ -219,7 +228,7 @@ export class GpuFlock {
       const ninth = k.div(uint(9)).toVar();
       const way = ivec3(int(k.sub(third.mul(uint(3)))), int(third.sub(ninth.mul(uint(3)))), int(ninth)).sub(int(1)).toVar();
       const cell = home.cell.add(way).toVar();
-      const h = hash32(cell.x, cell.y, cell.z);
+      const h = hash3(start, cell.x, cell.y, cell.z);
       const one = oneIn(h);
       const at = this.nearAt(slot, h);
       const word = this.plain.element(at).toVar();

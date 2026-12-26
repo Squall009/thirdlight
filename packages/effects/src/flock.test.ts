@@ -12,9 +12,9 @@ interface Bird {
   v: Vec3;
 }
 const SPEC = { radius: 10, separation: 2, cells: flockCells(64) };
-const cellsOf = (birds: readonly Bird[], spec = SPEC): FlockCells => {
+const cellsOf = (birds: readonly Bird[], spec = SPEC, step = 0): FlockCells => {
   const cells = new FlockCells(spec);
-  cells.fill(Float32Array.from(birds.flatMap((b) => b.p)), Float32Array.from(birds.flatMap((b) => b.v)), birds.length);
+  cells.fill(Float32Array.from(birds.flatMap((b) => b.p)), Float32Array.from(birds.flatMap((b) => b.v)), birds.length, step);
   return cells;
 };
 /** What each bird reads (the view is written over by the next read). */
@@ -68,14 +68,22 @@ describe('a flock\'s cells', () => {
     birds.forEach((_, i) => pushOneByOne(birds, i).forEach((x, k) => expect(views[i]!.push[k], `${i}, axis ${k}`).toBeCloseTo(x, 1.7)));
   });
 
-  it('a pair close together far from the others is hardly ever missed', () => {
+  it('two close together far from the others are hardly ever missed, and not for long', () => {
     const places = scatter(64 * 20, 4000);
-    let missed = 0;
+    const steps = 4;
+    let [missed, missedAlways] = [0, 0];
     for (let flock = 0; flock < 20; flock++) {
       const pairs = places.slice(flock * 64, (flock + 1) * 64).flatMap((b) => [b, { ...b, p: [b.p[0] + 0.5, b.p[1], b.p[2]] as Vec3 }]);
-      missed += readAll(pairs, cellsOf(pairs, { ...SPEC, cells: flockCells(pairs.length) })).filter((v) => Math.hypot(...v.push) === 0).length;
+      const spec = { ...SPEC, cells: flockCells(pairs.length) };
+      const views = Array.from({ length: steps }, (_, step) => readAll(pairs, cellsOf(pairs, spec, step)));
+      pairs.forEach((_, i) => {
+        const times = views.filter((v) => Math.hypot(...v[i]!.push) === 0).length;
+        missed += times;
+        if (times === steps) missedAlways += 1;
+      });
     }
-    expect(missed / (2 * places.length)).toBeLessThan(0.03);
+    expect(missed / (2 * places.length * steps)).toBeLessThan(0.03);
+    expect(missedAlways).toBe(0);
   });
 
   it('reads the same whatever order the particles were added in', () => {

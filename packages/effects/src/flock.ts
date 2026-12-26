@@ -25,9 +25,11 @@
  * Space has no end and a table has, so a cell's place in it is its hash, and
  * every particle adds its cell's tag to the count too: where two cells share
  * a place the count does not fit the tags, and the place reads as empty (a
- * particle misses a few neighbours for a moment; it never sees any that are
- * not there). A near cell missed lets the ones in it run into each other, so
- * a near one has two places, and is read at either where it is alone.
+ * particle misses a few neighbours; it never sees any that are not there).
+ * Each step has places of its own, so none is missed for long: a crowd would
+ * gather in a near cell that stayed missed, where nothing pushes it apart.
+ * And a near cell has two places, and is read at either where it is alone,
+ * which keeps the push steady from step to step.
  *
  * All of it is whole numbers, so it comes out the same in whatever order
  * the particles are added: the WebGPU executor adds them from many threads
@@ -35,7 +37,7 @@
  * reference reads.
  */
 import type { Vec3 } from './math';
-import { hash3 } from './rng';
+import { hash3, hashStart } from './rng';
 
 /** What a system's Flock block asks of its cells (lengths in metres). */
 export interface FlockSpec {
@@ -73,6 +75,8 @@ export const FLOCK_NEAR_OTHER = 0x9e3779b1;
 export const FLOCK_SPEED_MAX = 8191;
 /** The bits of a count that hold it; the ones above hold the tags. */
 export const FLOCK_COUNT_BITS = 18;
+/** A table's places are its step's: they come round again after this many steps (whole numbers a 32-bit float holds). */
+export const FLOCK_STEPS = 2 ** 24;
 /** The push away from the nearest is at most this many times one touching neighbour's. */
 export const FLOCK_PUSH_MAX = 4;
 
@@ -85,7 +89,7 @@ const NEAR_CODES = 2 ** (3 * FLOCK_NEAR_BITS);
 
 /**
  * Places for a system of `capacity` particles: two a particle at least, and eight for near cells. Flying one to a cell,
- * at most one near cell in twenty shares both of its places and is missed for a moment.
+ * at most one near cell in twenty shares both of its places and is missed for the step.
  */
 export const flockCells = (capacity: number): number => 2 ** Math.ceil(Math.log2(Math.max(128, capacity) * 2));
 
@@ -108,6 +112,8 @@ export class FlockCells {
   private readonly nearStart: number;
   private readonly nearMask: number;
   private readonly nearShift: number;
+  /** Every cell's hash starts from this step's number. */
+  private start = 0;
   private readonly view: FlockView = { near: 0, middle: [0, 0, 0], velocity: [0, 0, 0], push: [0, 0, 0] };
 
   constructor(readonly spec: FlockSpec) {
@@ -133,15 +139,16 @@ export class FlockCells {
     return this.nearStart + (other === first ? other ^ 1 : other) * NEAR.size;
   }
 
-  /** Every particle into its two cells (x, y, z triples). */
-  fill(position: Float32Array, velocity: Float32Array, count: number): void {
+  /** Every particle into its two cells (x, y, z triples). `step`: how many the play took before this one. */
+  fill(position: Float32Array, velocity: Float32Array, count: number, step: number): void {
     this.table.fill(0);
+    this.start = hashStart(step % FLOCK_STEPS);
     for (let i = 0; i < count * 3; i += 3) {
       this.addWide(position, velocity, i);
       const x = nearSteps(position[i]! / this.spec.separation);
       const y = nearSteps(position[i + 1]! / this.spec.separation);
       const z = nearSteps(position[i + 2]! / this.spec.separation);
-      const h = hash3(nearCell(x), nearCell(y), nearCell(z));
+      const h = hash3(this.start, nearCell(x), nearCell(y), nearCell(z));
       this.addNear(this.nearAt(h), h, inCell(x), inCell(y), inCell(z));
       this.addNear(this.nearOther(h), h, inCell(x), inCell(y), inCell(z));
     }
@@ -156,7 +163,7 @@ export class FlockCells {
     const cx = Math.floor(x);
     const cy = Math.floor(y);
     const cz = Math.floor(z);
-    const h = hash3(cx, cy, cz);
+    const h = hash3(this.start, cx, cy, cz);
     const o = this.wideAt(h);
     t[o] = t[o]! + 1 + (h & TAG);
     t[o + L.place] = t[o + L.place]! + placeSteps(x - cx);
@@ -216,7 +223,7 @@ export class FlockCells {
       const cx = bx + (k & 1);
       const cy = by + ((k >> 1) & 1);
       const cz = bz + (k >> 2);
-      const h = hash3(cx, cy, cz);
+      const h = hash3(this.start, cx, cy, cz);
       const o = this.wideAt(h);
       const self = k === own ? 1 : 0;
       const n = this.countAt(o, h) - self;
@@ -253,7 +260,7 @@ export class FlockCells {
       const cx = hx - 1 + (k % 3);
       const cy = hy - 1 + (((k / 3) | 0) % 3);
       const cz = hz - 1 + ((k / 9) | 0);
-      const h = hash3(cx, cy, cz);
+      const h = hash3(this.start, cx, cy, cz);
       let o = this.nearAt(h);
       let n = this.countAt(o, h);
       if (n === 0 && t[o] !== 0) {
