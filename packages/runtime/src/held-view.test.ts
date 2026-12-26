@@ -1,9 +1,10 @@
 /**
  * Objects held in the view: placed by the view's pose in every step (so
  * scripts and what hangs on them find them there), in the picture only while
- * the view is at their camera, moved by scripts, and carried with what rides
- * on their sockets.
+ * the view is at their camera, moved by scripts; what rides on their sockets
+ * is held by the same rule.
  */
+import { composeMat4 } from '@thirdlight/shared';
 import { describe, expect, it } from 'vitest';
 
 import { createSimulationRegistry, instantiateRuntime, registerSimulationModule, type CameraViewInfo, type Runtime, type StepContext } from './index';
@@ -23,12 +24,12 @@ const near = (a: ArrayLike<number>, b: ArrayLike<number>): void => {
 
 type Step = (ctx: StepContext & { entity?: unknown }) => void;
 
-function runtimeOf(entities: unknown[], script?: Step): Runtime {
+function runtimeOf(entities: unknown[], script?: Step, rigs?: unknown): Runtime {
   const registry = createSimulationRegistry();
   const probe = script === undefined ? null : probeSpec({ id: 'thirdlight.test:held', phases: ['intent'], step: (_p, ctx) => script(ctx) });
   if (probe !== null) registerSimulationModule(registry, probe.id, probe);
   const res = instantiateRuntime({
-    snapshot: { snapshotId: 'held@r1', projectId: 'held', revision: 1, scene: { schemaVersion: 4, sceneId: 'scene-main', revision: 1, entities } },
+    snapshot: { snapshotId: 'held@r1', projectId: 'held', revision: 1, scene: { schemaVersion: 4, sceneId: 'scene-main', revision: 1, entities }, ...(rigs !== undefined ? { rigs } : {}) },
     registry,
     modules: probe === null ? [] : [probe.id],
     driver: { kind: 'manual' },
@@ -124,6 +125,40 @@ describe('objects held in the view', () => {
     near(worldOf(rt, 'tool-0001').position, [4, 2, 1]);
     rt.dispose();
   });
+
+  it('hold what rides on their sockets by the same rule: a knife in held hands', () => {
+    let live: 'cam-0001' | 'cam-0002' = 'cam-0001';
+    const rt = runtimeOf(
+      [
+        camera,
+        other,
+        { id: 'knife-0001', components: { transform: T([0, 0, 0]), box, socketAttach: { target: 'hands-0001', node: 'grip' } } },
+        { id: 'hands-0001', components: { transform: T([0, 0, 0]), model: { asset: { assetId: 'rig' } }, viewAttach: { camera: 'cam-0001', position: [0.1, -0.2, 0.3], fovY: 50 } } },
+      ],
+      (ctx) => {
+        if (live === 'cam-0002') (ctx as unknown as { camera: { activate(id: string): boolean } }).camera.activate('cam-0002');
+      },
+      { rig: { nodes: [{ name: 'grip', parent: -1, t: [0.05, 0, 0.4], r: [0, 0, 0, 1], s: [1, 1, 1] }], clips: [] } },
+    );
+    steps(rt, 2);
+    // 0.3 + 0.4 m ahead of a camera looking along −X; the model's +X is to its left as it faces ahead.
+    near(worldOf(rt, 'knife-0001').position, [4.3, 1.8, 0.95]);
+    const held = rt.cameraView!()!.held!;
+    expect(held.map((h) => [h.id, h.fovY])).toEqual([
+      ['hands-0001', 50],
+      ['knife-0001', 50],
+    ]);
+    near(held[1]!.now, [0.05, -0.2, -0.7, 0, 1, 0, 0, 1, 1, 1]);
+    // It rests in the hands: the same list, however the sum over the world rounds.
+    steps(rt, 5);
+    expect(rt.cameraView!()!.held).toBe(held);
+    // Out of the picture with the hands.
+    live = 'cam-0002';
+    steps(rt, 2);
+    expect(rt.cameraView!()!.held).toBeUndefined();
+    expect([...rt.hiddenEntities!()].sort()).toEqual(['hands-0001', 'knife-0001']);
+    rt.dispose();
+  });
 });
 
 describe('a held object', () => {
@@ -173,7 +208,7 @@ describe('a held object', () => {
     expect(held.hiddenWith(off)).toBe(off);
   });
 
-  it('takes along what rides on its sockets, on those of what is below it, and on theirs', () => {
+  it('has riders on its sockets, on those of what is below it, and on theirs', () => {
     const parents: Record<string, string | null> = { hands: null, arms: 'hands', knife: null, charm: null, hero: null, hat: null };
     const curr = new Map(Object.keys(parents).map((id) => [id, { position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] }]));
     const rig = { nodes: [{ name: 'grip', parent: -1, t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] }], clips: [] };
@@ -184,15 +219,35 @@ describe('a held object', () => {
     expect(sockets.ridersOf('hero')).toEqual(['hat']);
     // Asked about one after the other, each keeps its own answer.
     expect(sockets.ridersOf('hands')).toBe(sockets.ridersOf('hands'));
+  });
+
+  it('carries a rider that moves on it, and lets go of one that was taken off', () => {
     const held = new HeldInView();
-    held.add([{ id: 'hands', components: { viewAttach: {} } }]);
-    held.step(view, { ridersOf: (id) => sockets.ridersOf(id) });
-    const list = held.list()!;
-    expect([...list[0]!.riders!].sort()).toEqual(['charm', 'knife']);
-    held.step(view, { ridersOf: (id) => sockets.ridersOf(id) });
-    expect(held.list()).toBe(list);
-    sockets.detach('knife');
-    held.step(view, { ridersOf: (id) => sockets.ridersOf(id) });
-    expect(held.list()![0]!).not.toHaveProperty('riders');
+    held.add([tool]);
+    let riding = ['knife'];
+    const at: [number, number, number] = [0, 0, -0.8];
+    const host = { ridersOf: () => riding, worldMatrix: (_id: string, out: Float64Array | number[]) => composeMat4(out as never, at, [0, 0, 0, 1], [1, 1, 1]) !== null };
+    const step = (v = view): void => {
+      held.step(v, host);
+      held.carry(host);
+    };
+    step();
+    const first = held.list()!;
+    expect(first.map((h) => h.id)).toEqual(['tool', 'knife']);
+    at[2] = -0.9;
+    step();
+    // The renderer draws between where it was and where it is, then it rests.
+    expect(held.list()![1]!.was).toBe(first[1]!.now);
+    near(held.list()![1]!.now.slice(0, 3), [0, 0, -0.9]);
+    step();
+    expect(held.list()![1]!.was).toBe(held.list()![1]!.now);
+    // Out of the picture and back: it is where it belongs at once.
+    step({ ...view, at: null });
+    expect([...held.hiddenWith(new Set())].sort()).toEqual(['knife', 'tool']);
+    step();
+    expect(held.list()![1]!.was).toBe(held.list()![1]!.now);
+    riding = [];
+    step();
+    expect(held.list()!.map((h) => h.id)).toEqual(['tool']);
   });
 });

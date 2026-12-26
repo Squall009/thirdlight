@@ -18,7 +18,7 @@
 import { DEFAULT_VIEW_ID, DEFAULT_VIEW_POSE, GROUND_FORWARD_MIN, SEE_THROUGH_DEFAULTS, type SeeThroughSettings } from '@thirdlight/project-model';
 
 import type { ActionFrame } from './actions';
-import { CameraBrain, type BaseLens, type CameraViewInfo, type CameraWorld } from './camera-brain';
+import { CameraBrain, type BaseLens, type CameraViewInfo, type CameraWorld, type DrawnLens } from './camera-brain';
 import { HeldInView, type HeldHost } from './held-view';
 import { SeeThroughScript } from './see-through-control';
 import { screenToRay as poseScreenToRay, worldToScreen as poseWorldToScreen, type CameraPose } from './camera-rig';
@@ -93,8 +93,13 @@ export class RuntimeViews {
     this.held.step({ position: v.position, rotation: v.rotation, at: v.at ?? null }, this.host);
   }
 
+  /** The step's sockets are in their places: so is what rides on what is held in the view. */
+  carry(): void {
+    this.held.carry(this.host);
+  }
+
   /** A view's resolved pose interpolated by `alpha` (its lens returned; the base pose before its first step), or null for an unknown view. */
-  readInterpolated(alpha: number, position: number[], rotation: number[], view: string = DEFAULT_VIEW_ID): { fovY: number; near: number; far: number; letterbox: number } | null {
+  readInterpolated(alpha: number, position: number[], rotation: number[], view: string = DEFAULT_VIEW_ID): DrawnLens | null {
     const b = this.brains.get(view);
     if (b === undefined) return null;
     if (b.hasView()) return b.readInterpolated(alpha, position, rotation);

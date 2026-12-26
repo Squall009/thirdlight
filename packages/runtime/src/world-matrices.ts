@@ -15,7 +15,7 @@
  * composed by the last `update` are listed for the presenter
  * ({@link changedCount}, {@link changedId}), so it places only their drawables.
  */
-import { composeMat4 } from '@thirdlight/shared';
+import { composeMat4, invertMat4, mat4, mulMat4 } from '@thirdlight/shared';
 
 const STRIDE = 16;
 /** Floats of a local transform as it was given (position, rotation, scale). */
@@ -51,6 +51,7 @@ export class WorldMatrices {
   private parentRow = new Int32Array(0);
   private local = new Float64Array(0);
   private worldM = new Float64Array(0);
+  private readonly inverse = mat4();
 
   /** The world matrices, 16 per row (read with {@link indexOf}). */
   get world(): Float64Array {
@@ -154,6 +155,24 @@ export class WorldMatrices {
     t[o + 8] = s[1]!;
     t[o + 9] = s[2]!;
     composeMat4(this.local.subarray(i * STRIDE, i * STRIDE + STRIDE), p, r, s);
+    this.mark(i);
+    return true;
+  }
+
+  /**
+   * Set where an entity stands in the world, under its parent as the last
+   * `update` composed it (false: not in the table), for what a frame places
+   * itself. The next local transform it is given applies, whatever it is.
+   */
+  setWorld(id: string, world: ArrayLike<number>): boolean {
+    const i = this.rows.get(id);
+    if (i === undefined) return false;
+    const local = this.local.subarray(i * STRIDE, i * STRIDE + STRIDE);
+    const p = this.parentRow[i]!;
+    if (p < 0) local.set(world);
+    else mulMat4(local, invertMat4(this.inverse, this.worldM.subarray(p * STRIDE, p * STRIDE + STRIDE)), world);
+    // Equal to nothing it can be given.
+    this.trs[i * TRS] = Number.NaN;
     this.mark(i);
     return true;
   }

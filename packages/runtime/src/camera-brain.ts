@@ -330,12 +330,16 @@ export interface CameraPoseLike {
   readonly letterbox: number;
 }
 
-/**
- * A view between two steps' poses (`alpha` 0–1) into `position`/`rotation`
- * and `lens` (returned). The camera brain and the page's mirror of the
- * simulation worker both draw with it; a drawn frame passes its alpha through
- * `cameraBlendOf` first.
- */
+/** The lens a view is drawn with. */
+export interface DrawnLens {
+  fovY: number;
+  near: number;
+  far: number;
+  letterbox: number;
+  /** How far the drawn view is from the step before (0) to the last one (1; absent: at the last): what is held in it stands between its own two places by the same share. */
+  between?: number;
+}
+
 /**
  * The camera's blend between its two step poses for a frame drawn at
  * `drawnAlpha`. The objects' rule (`interpolateTransformInto`) reads the step
@@ -346,15 +350,21 @@ export function cameraBlendOf(drawnAlpha: number): number {
   return drawnAlpha === 0 ? 1 : drawnAlpha;
 }
 
+/**
+ * A view between two steps' poses (`alpha` 0–1) into `position`/`rotation`
+ * and `lens` (returned). The camera brain and the page's mirror of the
+ * simulation worker both draw with it; a drawn frame passes its alpha through
+ * `cameraBlendOf` first.
+ */
 export function interpolateCameraPose(
   a: CameraPoseLike,
   b: CameraPoseLike,
   alpha: number,
   position: number[],
   rotation: number[],
-  lens: { fovY: number; near: number; far: number; letterbox: number },
+  lens: DrawnLens,
   scratch: Q4 = [0, 0, 0, 1],
-): { fovY: number; near: number; far: number; letterbox: number } {
+): DrawnLens {
   const t = clampNum(alpha, 0, 1);
   for (let k = 0; k < 3; k += 1) position[k] = a.position[k]! + (b.position[k]! - a.position[k]!) * t;
   slerp(a.rotation, b.rotation, t, scratch);
@@ -363,6 +373,7 @@ export function interpolateCameraPose(
   lens.near = a.near + (b.near - a.near) * t;
   lens.far = a.far + (b.far - a.far) * t;
   lens.letterbox = a.letterbox + (b.letterbox - a.letterbox) * t;
+  lens.between = t;
   return lens;
 }
 
@@ -416,7 +427,7 @@ export class CameraBrain {
   private readonly originPos: number[] = [0, 0, 0];
   private readonly originRot: number[] = [0, 0, 0, 1];
   private readonly offAt: V3 = [0, 0, 0];
-  private readonly lensOut = { fovY: 60, near: 0.1, far: 100, letterbox: 0 };
+  private readonly lensOut: DrawnLens = { fovY: 60, near: 0.1, far: 100, letterbox: 0 };
   /** Warnings for missing targets or paths (reported once per camera). */
   private readonly warned = new Set<string>();
   /**
@@ -1282,7 +1293,7 @@ export class CameraBrain {
   }
 
   /** The resolved view between the last two steps (`alpha` 0–1) into `position`/`rotation`; its lens. */
-  readInterpolated(alpha: number, position: number[], rotation: number[]): { fovY: number; near: number; far: number; letterbox: number } {
+  readInterpolated(alpha: number, position: number[], rotation: number[]): DrawnLens {
     return interpolateCameraPose(this.prev, this.curr, alpha, position, rotation, this.lensOut, this.tmpQ);
   }
 

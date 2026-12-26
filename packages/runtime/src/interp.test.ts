@@ -164,7 +164,7 @@ describe('the camera and the objects read the same step at the same alpha', () =
     const p = [0, 0, 0];
     const r = [0, 0, 0, 1];
     const lens = interpolateCameraPose(a, b, cameraBlendOf(alpha), p, r, { fovY: 0, near: 0, far: 0, letterbox: 0 });
-    return { p, r, fovY: lens.fovY };
+    return { p, r, fovY: lens.fovY, between: lens.between };
   };
   const objectAt = (alpha: number) => {
     const p = [0, 0, 0];
@@ -178,12 +178,15 @@ describe('the camera and the objects read the same step at the same alpha', () =
     expect(camAt(0).p).toEqual([1, 2, 3]);
     for (let k = 0; k < 4; k += 1) expect(camAt(0).r[k]).toBeCloseTo(objectAt(0).r[k]!, 12);
     expect(camAt(0).fovY).toBe(60);
+    // What is held in the view is drawn by the same share: at its last place.
+    expect(camAt(0).between).toBe(1);
   });
 
   it('between the steps both blend alike', () => {
     for (const alpha of [0.25, 0.5, 0.75]) {
       const c = camAt(alpha);
       const o = objectAt(alpha);
+      expect(c.between).toBe(alpha);
       for (let k = 0; k < 3; k += 1) expect(c.p[k]).toBeCloseTo(o.p[k]!, 12);
       for (let k = 0; k < 4; k += 1) expect(c.r[k]).toBeCloseTo(o.r[k]!, 9);
     }

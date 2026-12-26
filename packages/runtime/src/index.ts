@@ -186,7 +186,7 @@ export {
   validatePhaseList,
 } from './registry';
 export { interpolateTransformInto } from './interp';
-export { cameraBlendOf, interpolateCameraPose, type CameraPoseLike } from './camera-brain';
+export { cameraBlendOf, interpolateCameraPose, type CameraPoseLike, type DrawnLens } from './camera-brain';
 export { DECAL_SPAWN_LIMITS, EFFECT_LIVE_HANDLES, PRESENTATION_MAX_REQUESTS_PER_STEP, effectParametersOf, effectParametersProblem, prefabDecal, type RuntimeEffectParameter, type RuntimeEffectParameters } from './presentation-requests';
 export { catchUpSteps, DROP_THROUGH_STEPS, EFFECT_MAX_QUEUED_REQUESTS, MAX_CATCHUP_SECONDS, SETTLE_PREROLL_STEPS, engineTimingSteps } from './runtime';
 export { instantiateRuntime } from './runtime-instantiate';
