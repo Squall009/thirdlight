@@ -547,6 +547,9 @@ export class FarField {
       },
     });
     this.seen = new FarSeenLog(opts.seenTurnMs ?? FAR_SEEN_TURN_MS, opts.source.maxLevel);
+    // A closed pool hands every job back unrun, and an unrun job is sent again: a far field left with it would do that
+    // for as long as the page is open, and keep the world it belongs to in memory.
+    host.pool.onClose(() => this.close());
     this.reached(() => opts.source.index()).then(
       (idx) => {
         this.index = idx;
@@ -1456,6 +1459,7 @@ export class FarField {
     return this.read.bytes + this.opts.source.memoryBytes();
   }
 
+  /** Ends it: nothing more is read, made or sent, and what it read is let go. Its pool closing ends it too. */
   close(): void {
     this.closed = true;
     this.fineNodes.close();

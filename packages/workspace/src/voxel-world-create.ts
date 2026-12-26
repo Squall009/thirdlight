@@ -54,8 +54,9 @@ import {
 } from '@thirdlight/voxel';
 import { bytesToHex, hexToBytes } from '@thirdlight/shared';
 import { HeightmapUnreadable, parseHeightmapSpec, type HeightmapOpen, type HeightmapSpec } from './heightmap-source';
-import { terrainMaterialRefusal, writeHeightmapGround } from './heightmap-import';
-import { newWriteCounts, type HeightmapFileWrite, type HeightmapGrid } from './heightmap-write';
+import { terrainMaterialRefusal, writeHeightmapGround, type HeightmapWritten, type LandscapeMeans } from './heightmap-ground';
+import { newWriteCounts, type HeightmapGrid } from './heightmap-write';
+import type { LandscapeJobs } from './landscape-jobs';
 import { parseBiomeMapSpec, writeBiomeMapGrids, type BiomeMapReport, type BiomeMapSpec } from './biome-map';
 import { pickStore, replaceFile, zstdCompress } from './voxel-world-files';
 import { gridFolder, manifestBytes, readVoxelWorldManifest, writeVoxelWorldManifest, VOXEL_WORLD_FORMAT, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER, type VoxelWorldManifest } from './voxel-world-manifest';
@@ -256,64 +257,89 @@ export function writeNewWorld(dir: string, made: CreatedWorld): WorldWrite {
   return { files, bytes, cells, box, ms: performance.now() - t0 };
 }
 
+/** A heightmap or layers start's world to write: what a job on another thread takes (landscape-jobs.ts). */
+export interface HeightmapWorldWrite {
+  readonly dir: string;
+  readonly made: CreatedWorld & { readonly start: { readonly kind: 'heightmap' | 'layers' } };
+  readonly gameDir: string;
+  readonly materials: readonly MaterialDef[];
+}
+
+type WorldWritten = { ok: true; write: WorldWrite } | { ok: false; error: VoxelWorldError };
+
+/** Writes a new world's files into its folders, each hashed for the answer or only counted. */
+class NewFiles {
+  readonly files: Array<{ name: string; etag: string | null }> = [];
+  bytes = 0;
+
+  constructor(private readonly dir: string) {}
+
+  /** A folder of the world, made, and the writer of its files (`listed`: the answer names them). */
+  into(folder: string, listed: boolean): (name: string, bytes: Uint8Array | null) => void {
+    const to = join(this.dir, folder);
+    mkdirSync(to, { recursive: true });
+    return (name, bytes) => {
+      if (bytes === null) return;
+      const r = replaceFile(to, name, bytes, null);
+      if (!r.ok) throw new Error(`${folder}/${name}: ${r.why}`);
+      if (listed) this.files.push({ name, etag: r.hash });
+      this.bytes += bytes.length;
+    };
+  }
+
+  /** The answer once the manifest is written too. */
+  write(out: HeightmapWritten, t0: number): WorldWrite {
+    this.files.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const manifest = readFileSync(join(this.dir, VOXEL_WORLD_MANIFEST)).length;
+    return { files: this.files, bytes: this.bytes + manifest, cells: out.cells, box: out.box, ms: performance.now() - t0, heightmap: out.heightmap, ...(out.materials !== undefined ? { materials: out.materials } : {}) };
+  }
+}
+
 /**
  * Writes a new world's folder from a heightmap start, as a layer stack: the image's heightmap layer over an empty base
- * (heightmap-layer.ts), its compiled region files a tile column at a time (heightmap-write.ts) with their keys, then
- * the manifest at revision 0. A refusal (an image the readers cannot read, heights past the world's cells) leaves
- * the folder for the caller to remove, as a throw does.
+ * (heightmap-layer.ts) with its compiled region files, both from one reading of the image a tile column at a time
+ * (heightmap-write.ts), their keys, then the manifest at revision 0. A refusal (an image the readers cannot read,
+ * heights past the world's cells) leaves the folder for the caller to remove, as a throw does.
  */
-export async function writeHeightmapWorld(dir: string, made: CreatedWorld & { start: { kind: 'heightmap' | 'layers' } }, gameDir: string, open: HeightmapOpen, materials: readonly MaterialDef[]): Promise<{ ok: true; write: WorldWrite } | { ok: false; error: VoxelWorldError }> {
+export async function writeHeightmapWorld(w: HeightmapWorldWrite, means: LandscapeMeans): Promise<WorldWritten> {
   const t0 = performance.now();
+  const { dir, made, gameDir, materials } = w;
   const hm: HeightmapSpec = made.start.kind === 'layers' ? made.start.heightmap : made.start;
-  if (hm.materials !== undefined) return writeMaterialsWorld(dir, made.worldId, hm, gameDir, open, materials, t0);
   const map = made.start.kind === 'layers' ? made.start.biomes : undefined;
   const at = made.start.kind === 'layers' ? '/args/start/heightmap' : '/args/start';
-  const gridDir = join(dir, gridFolder(WORLD_GRID_ID));
-  mkdirSync(gridDir, { recursive: true });
-  const files: Array<{ name: string; etag: string | null }> = [];
-  let bytes = 0;
-  const put: HeightmapFileWrite = (name, _before, after) => {
-    if (after === null) return;
-    const r = replaceFile(gridDir, name, after, null);
-    if (!r.ok) throw new Error(`${gridFolder(WORLD_GRID_ID)}/${name}: ${r.why}`);
-    files.push({ name, etag: r.hash });
-    bytes += after.length;
-  };
-  const g = { grid: chunkGrid(NEW_WORLD_STORAGE.edge), layout: NEW_WORLD_STORAGE.layout, footprint: NEW_WORLD_STORAGE.footprint, worldId: hexToBytes(made.worldId) };
-  // The stack: an empty base, the image's heightmap layer, the Hand edits layers and the props row.
-  const levelsDir = join(dir, layerFolder(HEIGHTMAP_START_LAYER));
-  mkdirSync(levelsDir, { recursive: true });
-  const levels = await writeHeightmapGround(gameDir, levelsDir, g, hm, open, new Set(), put, at, {
-    layerId: HEIGHTMAP_START_LAYER,
-    put: (name, b) => {
-      if (b === null) return;
-      const r = replaceFile(levelsDir, name, b, null);
-      if (!r.ok) throw new Error(`${layerFolder(HEIGHTMAP_START_LAYER)}/${name}: ${r.why}`);
-      bytes += b.length;
-    },
-  });
-  if (!levels.ok) return levels;
+  const grid: HeightmapGrid = { grid: chunkGrid(NEW_WORLD_STORAGE.edge), layout: NEW_WORLD_STORAGE.layout, footprint: NEW_WORLD_STORAGE.footprint, worldId: hexToBytes(made.worldId) };
+  const to = new NewFiles(dir);
+  const region = to.into(gridFolder(WORLD_GRID_ID), true);
+  const ground = { gridDir: join(dir, gridFolder(WORLD_GRID_ID)), existing: new Set<string>(), put: (name: string, _before: Uint8Array | null, after: Uint8Array | null): void => region(name, after) };
+  if (hm.materials !== undefined) {
+    // A materials image: a world that is no stack (a heightmap layer compiles one material), its grid written as an
+    // import into an empty world writes it.
+    const out = await writeHeightmapGround({ gameDir, spec: hm, at, grid, out: { ground }, materials }, means);
+    if (!out.ok) return out;
+    writeVoxelWorldManifest(dir, { worldId: made.worldId, ...NEW_WORLD_STORAGE }, [...out.written.regions]);
+    return { ok: true, write: to.write(out.written, t0) };
+  }
   // The biome map's grids, its layer just above the heightmap's.
   let biomes: { entry: VoxelLayer; report: BiomeMapReport } | null = null;
   if (map !== undefined) {
-    const b = await writeStartBiomes(dir, g, map, gameDir, open);
+    const b = await writeStartBiomes(to.into(layerFolder(BIOME_START_LAYER), false), grid, map, gameDir, means.open);
     if (!b.ok) return b;
     biomes = b;
-    bytes += b.bytes;
   }
-  // Its compile, written by the import's own writer (the fold of a stack of the heightmap alone gives the same cells),
-  // keyed as current; with a biome map the keys are left out, so the world opened compiles its biomes' ground.
-  const out = await writeHeightmapGround(gameDir, gridDir, g, hm, open, new Set(), put, at);
+  // The heightmap layer's grids, and beside them their compile, written by the import's own writer (the fold of a stack
+  // of the heightmap alone gives the same cells), keyed as current; with a biome map the keys are left out, so the world
+  // opened compiles its biomes' ground.
+  const out = await writeHeightmapGround({ gameDir, spec: hm, at, grid, out: { ground, levels: { layerId: HEIGHTMAP_START_LAYER, put: to.into(layerFolder(HEIGHTMAP_START_LAYER), false) } }, materials }, means);
   if (!out.ok) return out;
-  files.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  // The stack: an empty base, the image's heightmap layer, its biomes, the Hand edits layers and the props row.
   const layers: VoxelLayer[] = [
     { id: BASE_LAYER_ID, kind: 'base', name: 'Base', on: true, files: [], settings: {} } as VoxelLayer,
-    heightmapLayerEntry(HEIGHTMAP_START_LAYER, HEIGHTMAP_LAYER_NAME, [...levels.written.regions], heightmapSettings(hm, fileSha256(imagePath(gameDir, hm)), levels.written.box.minY)),
+    heightmapLayerEntry(HEIGHTMAP_START_LAYER, HEIGHTMAP_LAYER_NAME, out.written.levels, heightmapSettings(hm, fileSha256(imagePath(gameDir, hm)), out.written.box.minY)),
     ...(biomes !== null ? [biomes.entry] : []),
   ];
   layers.push(...handEditsLayers(layers.length));
   layers.push(propsRowEntry(layers.length));
-  const m: VoxelWorldManifest = { format: VOXEL_WORLD_FORMAT, worldId: made.worldId, ...NEW_WORLD_STORAGE, regions: files.map((f) => f.name), grids: [], layers, nextLayer: layers.length, revision: 0 };
+  const m: VoxelWorldManifest = { format: VOXEL_WORLD_FORMAT, worldId: made.worldId, ...NEW_WORLD_STORAGE, regions: [...out.written.regions], grids: [], layers, nextLayer: layers.length, revision: 0 };
   if (biomes === null) {
     const keys = new Map<string, string>();
     const digests = new SourceDigests();
@@ -326,41 +352,11 @@ export async function writeHeightmapWorld(dir: string, made: CreatedWorld & { st
   }
   const written = replaceFile(dir, VOXEL_WORLD_MANIFEST, manifestBytes(m), null);
   if (!written.ok) throw new Error(`${VOXEL_WORLD_MANIFEST}: ${written.why}`);
-  bytes += readFileSync(join(dir, VOXEL_WORLD_MANIFEST)).length;
-  const c = out.written.counts;
-  return { ok: true, write: { files, bytes, cells: out.written.cells, box: out.written.box, ms: performance.now() - t0, heightmap: { format: out.written.format, rows: c.rows.most, regions: c.regionsMost, tiles: c.tiles, built: c.built, uniform: c.uniform }, ...(biomes !== null ? { biomeMap: biomes.report } : {}) } };
-}
-
-/**
- * A heightmap start with a materials image: a world that is no stack (a heightmap layer compiles one material), its
- * grid written as an import into an empty world writes it, then its manifest at revision 0.
- */
-async function writeMaterialsWorld(dir: string, worldId: string, hm: HeightmapSpec, gameDir: string, open: HeightmapOpen, materials: readonly MaterialDef[], t0: number): Promise<{ ok: true; write: WorldWrite } | { ok: false; error: VoxelWorldError }> {
-  const gridDir = join(dir, gridFolder(WORLD_GRID_ID));
-  mkdirSync(gridDir, { recursive: true });
-  const files: Array<{ name: string; etag: string | null }> = [];
-  let bytes = 0;
-  const put: HeightmapFileWrite = (name, _before, after) => {
-    if (after === null) return;
-    const r = replaceFile(gridDir, name, after, null);
-    if (!r.ok) throw new Error(`${gridFolder(WORLD_GRID_ID)}/${name}: ${r.why}`);
-    files.push({ name, etag: r.hash });
-    bytes += after.length;
-  };
-  const g: HeightmapGrid = { grid: chunkGrid(NEW_WORLD_STORAGE.edge), layout: NEW_WORLD_STORAGE.layout, footprint: NEW_WORLD_STORAGE.footprint, worldId: hexToBytes(worldId) };
-  const out = await writeHeightmapGround(gameDir, gridDir, g, hm, open, new Set(), put, '/args/start', undefined, (v, path) => terrainMaterialRefusal(materials, v, path));
-  if (!out.ok) return out;
-  files.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  writeVoxelWorldManifest(dir, { worldId, ...NEW_WORLD_STORAGE }, files.map((f) => f.name));
-  bytes += readFileSync(join(dir, VOXEL_WORLD_MANIFEST)).length;
-  const c = out.written.counts;
-  return { ok: true, write: { files, bytes, cells: out.written.cells, box: out.written.box, ms: performance.now() - t0, heightmap: { format: out.written.format, rows: c.rows.most, regions: c.regionsMost, tiles: c.tiles, built: c.built, uniform: c.uniform }, ...(out.written.materials !== undefined ? { materials: out.written.materials } : {}) } };
+  return { ok: true, write: { ...to.write(out.written, t0), ...(biomes !== null ? { biomeMap: biomes.report } : {}) } };
 }
 
 /** A layers start's biome map written into its biome layer's folder: the layer's entry (its table in the colours' order) and the report. */
-async function writeStartBiomes(dir: string, g: HeightmapGrid, map: BiomeMapSpec, gameDir: string, open: HeightmapOpen): Promise<{ ok: true; entry: VoxelLayer; report: BiomeMapReport; bytes: number } | { ok: false; error: VoxelWorldError }> {
-  const folder = join(dir, layerFolder(BIOME_START_LAYER));
-  mkdirSync(folder, { recursive: true });
+async function writeStartBiomes(put: (name: string, bytes: Uint8Array) => void, g: HeightmapGrid, map: BiomeMapSpec, gameDir: string, open: HeightmapOpen): Promise<{ ok: true; entry: VoxelLayer; report: BiomeMapReport } | { ok: false; error: VoxelWorldError }> {
   const settings = withBiomes(emptyBiomeSettings(), map.colours.map((c) => c.biome));
   const ids = new Map(map.colours.map((c) => [c.biome, biomeTableId(settings, c.biome)!] as const));
   let source: Awaited<ReturnType<HeightmapOpen>>;
@@ -370,16 +366,10 @@ async function writeStartBiomes(dir: string, g: HeightmapGrid, map: BiomeMapSpec
     if (e instanceof HeightmapUnreadable) return refuse('heightmap_unreadable', 'validation', e.message, '/args/start/biomes/image');
     throw e;
   }
-  let bytes = 0;
   try {
-    const out = await writeBiomeMapGrids(g, BIOME_START_LAYER, source, map, ids, (name, b) => {
-      if (b === null) return;
-      const r = replaceFile(folder, name, b, null);
-      if (!r.ok) throw new Error(`${layerFolder(BIOME_START_LAYER)}/${name}: ${r.why}`);
-      bytes += b.length;
-    }, newWriteCounts());
+    const out = await writeBiomeMapGrids(g, BIOME_START_LAYER, source, map, ids, put, newWriteCounts());
     const entry = { id: BIOME_START_LAYER, kind: 'biome', name: BIOME_LAYER_NAME, on: true, files: [...out.names].sort(), settings } as VoxelLayer;
-    return { ok: true, entry, report: out.report, bytes };
+    return { ok: true, entry, report: out.report };
   } finally {
     await source.close();
   }
@@ -389,7 +379,7 @@ async function writeStartBiomes(dir: string, g: HeightmapGrid, map: BiomeMapSpec
 const HEIGHTMAP_START_LAYER = BASE_LAYER_ID + 1;
 const BIOME_START_LAYER = HEIGHTMAP_START_LAYER + 1;
 
-/** What the create's answers are made from (the project's folder and its materials; `written`: told after every write, the far cache's build; `open`: the heightmap readers). */
+/** What the create's answers are made from (the project's folder and its materials; `written`: told after every write, the far cache's build; `jobs`: where a world made from images is written). */
 export interface WorldCreationsDeps {
   projectDir(projectId: string): string | null;
   /** The game folder (a heightmap start's image is read from there). */
@@ -398,7 +388,7 @@ export interface WorldCreationsDeps {
   /** The project's biome resource ids (a layers start's biome map names them). */
   biomes?(projectId: string): readonly string[];
   written?(projectId: string, world: string): void;
-  readonly open?: HeightmapOpen;
+  readonly jobs?: LandscapeJobs;
 }
 
 /** The creates of this process: each new world's write, its undo (the folder removed) and its redo (the same bytes). */
@@ -483,8 +473,8 @@ export class WorldCreations {
       let write: WorldWrite;
       if (made.start.kind === 'heightmap' || made.start.kind === 'layers') {
         const gameDir = this.deps.gameDir(projectId);
-        if (this.deps.open === undefined || gameDir === null) return refuse('heightmap_unreadable', 'internal', 'this backend reads no heightmaps');
-        const out = await writeHeightmapWorld(dir, made as CreatedWorld & { start: { kind: 'heightmap' | 'layers' } }, gameDir, this.deps.open, this.deps.materials(projectId));
+        if (this.deps.jobs === undefined || gameDir === null) return refuse('heightmap_unreadable', 'internal', 'this backend reads no heightmaps');
+        const out = await this.deps.jobs.run('create', { dir, made: made as HeightmapWorldWrite['made'], gameDir, materials: this.deps.materials(projectId) });
         if (!out.ok) {
           rmSync(dir, { recursive: true, force: true });
           return out;

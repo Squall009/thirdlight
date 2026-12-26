@@ -44,6 +44,7 @@ import {
   GRID_EXTENT_MARGIN_CHUNKS,
   grownChunkBox,
   worldStreamer,
+  COVER_RETRY_MS,
   type FocusRoomsWire,
   type VoxelStreamer,
   baseChunkHash,
@@ -196,6 +197,12 @@ afterAll(async () => {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Steps on end with nothing sent and nobody at work (`working`) after which nothing more comes: a step sleeps a
+ * millisecond at least, and cover asks again for a column it found the workers busy for after {@link COVER_RETRY_MS}.
+ */
+const SETTLED_STEPS = 2 * COVER_RETRY_MS;
+
 /** A stamped tree (trunk 0.6 m, `_COL`; a dense crown from 4 m to 7 m) and a rock (1.6 × 1.2 × 1.2 m) on the open ground north of the houses. */
 const TREE_AT: [number, number, number] = [-6.2, 0, 11.3];
 const ROCK_AT: [number, number, number] = [4.3, 0, 12.6];
@@ -210,16 +217,20 @@ const TABLE_MATERIAL = 21;
 
 /** What a job reads of the script's context: the voxels and the generic component access. */
 type Ctx = { voxels: BehaviorVoxels; entity(id: string): { set(component: string, patch: Record<string, unknown>): { ok: boolean; message: string } } | null };
+/** What the checks read of a world's diagnostics: its prop channel, and what its stream has in hand. */
+type WorldStats = { propChannelBytes?: number; stream?: { reading: number; decoding: number; deriving: number } };
 
 /** A running game over the test world with the houses `grids` names (each grid's folder, by its id): `inStep` runs a function in the script's next step. */
-async function game(grids: ReadonlyArray<{ readonly id: number; readonly folder: string }>, extra: readonly Record<string, unknown>[] = [], play: { wrap?(ports: VoxelWorldPorts): VoxelWorldPorts; modelBounds?: Record<string, { min: number[]; max: number[] }>; world?: string; ring?: { loadRadius: number; loadHeight: number }; } = {}): Promise<{ inStep<R>(fn: (v: BehaviorVoxels, ctx: Ctx) => R | undefined, what: string): Promise<R>; changes: BehaviorVoxels['changes'][number][]; mismatches: BehaviorVoxels['mismatches'][number][]; walk(): { pending: boolean; grids?: { pending: number; links: number } } | undefined; stats(): { propChannelBytes?: number } | undefined; problems(): { code: string; message: string }[]; observe(): readonly VoxelWorldObservation[] }> {
+async function game(grids: ReadonlyArray<{ readonly id: number; readonly folder: string }>, extra: readonly Record<string, unknown>[] = [], play: { wrap?(ports: VoxelWorldPorts): VoxelWorldPorts; modelBounds?: Record<string, { min: number[]; max: number[] }>; world?: string; ring?: { loadRadius: number; loadHeight: number }; } = {}): Promise<{ inStep<R>(fn: (v: BehaviorVoxels, ctx: Ctx) => R | undefined, what: string): Promise<R>; changes: BehaviorVoxels['changes'][number][]; mismatches: BehaviorVoxels['mismatches'][number][]; walk(): { pending: boolean; grids?: { pending: number; links: number } } | undefined; stats(): WorldStats | undefined; working(): boolean; problems(): { code: string; message: string }[]; observe(): readonly VoxelWorldObservation[] }> {
   const r = await createPhysicsPort3D({ character: { position: { x: 0, y: 0, z: 0 }, radius: 0.3, halfHeight: 0.5, offset: { x: 0, y: 0.8, z: 0 } }, noCharacter: true, statics: [], solver: { hz: 60, gravityY: -9.81 }, controller: { offsetSkin: 0.01, groundSnap: 0.1, maxSlopeClimbRad: 0.8, minSlopeSlideRad: 0.9, autostep: false } });
   if (!r.ok) throw new Error(r.error.message);
+  const pools: WorkerPool[] = [];
   const ports = {
     open: async (): Promise<VoxelWorldConnection> => {
       const disk = new DiskRegions(join(dir, play.world ?? 'world'));
       disks.push(disk);
       const pool = new WorkerPool({ size: 2, create: () => nodePoolWorker(workerFile), timeoutMs: 10_000, maxQueued: 256 });
+      pools.push(pool);
       const opened = await Promise.all(
         grids.map(async (g) => {
           const d = new DiskRegions(join(dir, g.folder));
@@ -309,11 +320,16 @@ async function game(grids: ReadonlyArray<{ readonly id: number; readonly folder:
     return d.ok ? (d.diagnostics as { voxelWorlds?: Array<{ walk?: { pending: boolean; grids?: { pending: number; links: number } } }> }).voxelWorlds?.[0]?.walk : undefined;
   };
   /** The world's stats (the host's: its prop channel among them). */
-  const stats = (): { propChannelBytes?: number } | undefined => {
+  const stats = (): WorldStats | undefined => {
     const d = rt.getDiagnostics();
-    return d.ok ? (d.diagnostics as { voxelWorlds?: Array<{ propChannelBytes?: number }> }).voxelWorlds?.[0] : undefined;
+    return d.ok ? (d.diagnostics as { voxelWorlds?: WorldStats[] }).voxelWorlds?.[0] : undefined;
   };
-  return { inStep, changes, mismatches, walk, stats, problems: () => rt.takeProblems?.() ?? [], observe: () => rt.voxelObservation?.() ?? [] };
+  /** Whether the world still reads, decodes or derives chunks, or a worker holds a job of it or its grids (they share the pool). */
+  const working = (): boolean => {
+    const s = stats()?.stream;
+    return s === undefined || s.reading + s.decoding + s.deriving > 0 || pools.some((p) => p.queued + p.inFlight > 0);
+  };
+  return { inStep, changes, mismatches, walk, stats, working, problems: () => rt.takeProblems?.() ?? [], observe: () => rt.voxelObservation?.() ?? [] };
 }
 
 const ALL = HOUSES.map((h) => ({ id: h.id, folder: `grid-${h.id}` }));
@@ -706,7 +722,7 @@ describe('ground cover in a game with structures and props', () => {
     });
     await g.inStep(ready, 'the houses loaded and derived');
     // What each column of each grid holds as the batches left it (by the batch's world: `a`, or a house's `a#<id>`),
-    // once no batch brought cover for a while.
+    // once nothing more comes.
     const held = new Map<string, readonly VoxelCoverSet[]>();
     let read = 0;
     let quiet = 0;
@@ -721,8 +737,8 @@ describe('ground cover in a game with structures and props', () => {
       }
       const keys = [...held.keys()];
       const all = ['a', ...HOUSES.map((h) => `a#${h.id}`)].every((w) => keys.some((k) => k.startsWith(`${w}|`)));
-      quiet = all && read === before ? quiet + 1 : 0;
-      return quiet >= 120 ? true : undefined;
+      quiet = all && read === before && !g.working() ? quiet + 1 : 0;
+      return quiet >= SETTLED_STEPS ? true : undefined;
     }, 'the ground cover of the drawn columns');
     const pointsOf = (world: string, dressing: string) => [...held].filter(([k]) => k.startsWith(`${world}|`)).flatMap(([, sets]) => sets.filter((s) => s.dressing === dressing).flatMap((s) => Array.from({ length: s.points.count }, (_, i) => coverPointAt(s.points, i))));
     const points = pointsOf('a', 'turf');
@@ -889,7 +905,7 @@ describe('stamped objects in the running world', () => {
     // Its cells cover light where they are; its model's box (bounds 3 m across) is not in the prop channel.
     expect(out.trunk).toBe(1);
     expect(out.beside, 'beside the trunk, inside the model\'s bounds: nothing').toBe(0);
-    // Cover: what each column holds as the batches left it, once no batch brought cover for a while.
+    // Cover: what each column holds as the batches left it, once nothing more comes.
     const held = new Map<string, readonly VoxelCoverSet[]>();
     let readN = 0;
     let quiet = 0;
@@ -899,8 +915,8 @@ describe('stamped objects in the running world', () => {
         if (c.sets === undefined) held.delete(`${c.cx},${c.cz}`);
         else held.set(`${c.cx},${c.cz}`, c.sets as unknown as VoxelCoverSet[]);
       }
-      quiet = held.size > 0 && readN === before ? quiet + 1 : 0;
-      return quiet >= 120 ? true : undefined;
+      quiet = held.size > 0 && readN === before && !g.working() ? quiet + 1 : 0;
+      return quiet >= SETTLED_STEPS ? true : undefined;
     }, 'the ground cover of the drawn columns');
     const points = [...held.values()].flatMap((sets) => sets.flatMap((s) => Array.from({ length: s.points.count }, (_, i) => coverPointAt(s.points, i))));
     expect(points.length).toBeGreaterThan(1000);
@@ -1174,9 +1190,9 @@ describe("a script's paint of a structure's cells", () => {
     let quiet = 0;
     let seen = -1;
     await g.inStep(() => {
-      quiet = batches.length === seen ? quiet + 1 : 0;
+      quiet = batches.length === seen && !g.working() ? quiet + 1 : 0;
       seen = batches.length;
-      return quiet >= 60 ? true : undefined;
+      return quiet >= SETTLED_STEPS ? true : undefined;
     }, 'the grid settled');
     apply(batches.length);
     expect(holding(STONE)).toEqual([]);

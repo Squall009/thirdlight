@@ -179,6 +179,13 @@ levels deep is refused in the same way: no document of a project comes near
 it. A voxel world's files are [damaged on their
 own](voxel/creating.md#a-damaged-world-file): the project opens round them.
 
+**A project a newer version saved** does not open in an older one if it holds
+something the older one does not know. The project list says **needs a newer
+version** and what that is (`"climbable"`, `project format 9`); nothing in the
+project is changed, and nothing in its files is to be repaired. Open it with
+the newer version, or go on with a copy from a backup made before the update:
+[Going back to a release](../../deployment.md#going-back-to-a-release).
+
 **Older projects upgrade automatically** the first time the backend opens
 them. A v3 project (one `scenes/main.json` envelope) becomes one scene,
 "Main" (`scenes/scene-main.json`); the old envelope is kept as
@@ -203,8 +210,8 @@ beside a project opens the list of them:
 - **Make a copy** puts the project as it was at that time beside the project,
   under its own name ("My game (backup of Dec 25, 2026, 2:00 PM)") and id. The
   project itself is not touched. This is also the way on from a project with a
-  damaged file. A copy starts without the server's caches: its first opening
-  takes a little longer.
+  damaged file, or one a newer version saved. A copy starts without the
+  server's caches: its first opening takes a little longer.
 - **Back up now** makes one that stays until you delete it.
 - A project that is not in the data folder any more stands under **Only in
   backups**, and **Bring back** puts it where it was.

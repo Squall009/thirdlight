@@ -170,7 +170,9 @@ describe('streaming at racing speed', () => {
     let peakWaiting = 0;
     const submit = pool.submit.bind(pool);
     pool.submit = ((job: PoolJob) => {
-      if (job.kind !== 'load') return submit(job);
+      // While the loads are held, any other job finds the queue full: where the region files are read slowly, a few got
+      // places in it before the loads did. It is asked for again after.
+      if (job.kind !== 'load') return holdLoads ? Promise.resolve({ status: 'queue_full' }) : submit(job);
       loads++;
       if (s.collision!.pending()) peakWaiting = Math.max(peakWaiting, loads);
       else peakFree = Math.max(peakFree, loads);

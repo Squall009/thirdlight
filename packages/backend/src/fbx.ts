@@ -48,8 +48,8 @@ export type ConvertResult =
   | { ok: false; code: 'converter_unavailable' | 'conversion_failed'; message: string };
 
 export interface FbxConverter {
-  /** Convert the FBX at `input.path` (its folder is searched for textures) or the given bytes. */
-  convert(input: { path: string } | { bytes: Uint8Array }): Promise<ConvertResult>;
+  /** Convert a project's FBX: the one at `input.path` (its folder is searched for textures) or the given bytes. The projects share the Blenders fairly. */
+  convert(projectId: string, input: { path: string } | { bytes: Uint8Array }): Promise<ConvertResult>;
 }
 
 interface RunResult {
@@ -144,6 +144,6 @@ export function createFbxConverter(opts: { blender: string; workRoot: string; ti
   };
 
   return {
-    convert: (input) => slot(() => convertNow(input)),
+    convert: (projectId, input) => slot(() => convertNow(input), projectId),
   };
 }

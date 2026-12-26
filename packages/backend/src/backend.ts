@@ -39,6 +39,7 @@ import { makeProjectRoutes } from './project-routes';
 import { createExternalEdits } from './external-edits';
 import { makeDecalAtlasRoutes } from './decal-atlas';
 import { createFarCacheJobs } from './far-cache-runner';
+import { createLandscapeThreads } from './landscape-runner';
 import { backupThread } from './backup-jobs';
 import { createBackups } from './backups';
 
@@ -50,6 +51,7 @@ const besideBundle = (file: string): URL | null => {
 const TYPE_CHECK_WORKER = besideBundle('./type-check-worker.mjs');
 const FAR_CACHE_WORKER = besideBundle('./far-cache-worker.mjs');
 const BACKUP_WORKER = besideBundle('./backup-worker.mjs');
+const LANDSCAPE_WORKER = besideBundle('./landscape-worker.mjs');
 /**
  * How long the backend keeps an idle keep-alive connection open (ms). At Node's default (5 s), against a fetch client
  * that keeps an idle socket 4 s, a request sent as the backend's event loop came back from a busy stretch (a long
@@ -401,7 +403,7 @@ export function createBackend(
     // A layered world's compile wrote a batch after its command: the feed names its chunks, as a stroke's are; its plant tiles follow by batch.
     onLayersCompiled: (projectId, change) => { voxels.applied(projectId, change, null); structureCommands?.compiled(projectId, change); }, onLayerMisfits: (projectId, world, misfits) => recordProblem(projectId, 'workspace', LAYER_BASE_MISFITS_PROBLEM, layerBaseMisfitsLine(world, misfits)),
   });
-  const { adminCreateProject, adminRegisterProject, adminUnregisterProject, adminProjectOp, adminExportRoute } = makeAdminRoutes({ config, behaviorCompiler, service, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, ensureImported: assetFiles.ensureImported, textureSlots, packs, setupVoxels: { run: (projectId, envelope) => structureCommands!.voxelCommand(projectId, envelope), withProject: (projectId, envelope) => (structureCommands!.touches(projectId, envelope) ? structureCommands!.command(projectId, envelope) : null), forget: async (projectId) => { await structureCommands!.plantsIdle(projectId); undoTimeline.forget(projectId); } }, resolveExternal: external.resolve, onProjectClosed: (projectId) => voxelWorlds.close(projectId), voxelWorlds: { files: (projectId, world) => voxelWorlds.shippedFiles(projectId, world) } });
+  const { adminCreateProject, adminRegisterProject, adminUnregisterProject, adminProjectOp, adminExportRoute } = makeAdminRoutes({ config, behaviorCompiler, service, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, ensureImported: assetFiles.ensureImported, textureSlots, packs, setupVoxels: { run: (projectId, envelope) => structureCommands!.voxelCommand(projectId, envelope), withProject: (projectId, envelope) => (structureCommands!.touches(projectId, envelope) ? structureCommands!.command(projectId, envelope) : null), forget: async (projectId) => { await structureCommands!.plantsIdle(projectId); undoTimeline.forget(projectId); } }, resolveExternal: external.resolve, beforeProjectClosed: (projectId) => undoTimeline.landscapesWritten(projectId), onProjectClosed: (projectId) => voxelWorlds.close(projectId), voxelWorlds: { files: (projectId, world) => voxelWorlds.shippedFiles(projectId, world) } });
 
   const { serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders } = makeStaticRoutes({ config, sendJson });
   const editorFiles = createStaticFolder(config.editorStaticDir);
@@ -413,17 +415,18 @@ export function createBackend(
     recheckQueued.add(projectId);
     void assetFiles.check(projectId).finally(() => recheckQueued.delete(projectId));
   };
+  const landscapes = createLandscapeThreads(LANDSCAPE_WORKER);
   // One undo for the project: every scene command and voxel stroke on one line, stepped by `undo` / `redo`.
   const undoTimeline = new UndoTimeline(service, voxelWorlds, (projectId, world) => {
     const play = plays.activeFor(projectId);
     return play !== undefined && playContent.forPlay(play.playSessionId)?.voxelWorlds.has(world) === true ? play.playSessionId : null;
-  }, openHeightmap);
+  }, openHeightmap, landscapes);
   // The plants' tiles land after the step answered: their overlay writes go on the editors' feed as a step's do.
   structureCommands = new StructureCommands(service, voxelWorlds, undoTimeline, stampImageDecode, farJobs.plants?.bind(farJobs), (projectId, written) => {
     for (const v of written) voxels.applied(projectId, v, null);
   });
   // An agent's reads of the worlds, through the same open worlds the commands edit.
-  const voxelQueries = new VoxelQueries({ worlds: voxelWorlds, projectDir: (projectId) => service.projectDir(projectId), gameDir: (projectId) => service.gameDir(projectId), scenes: storedScenes, open: openHeightmap });
+  const voxelQueries = new VoxelQueries({ worlds: voxelWorlds, projectDir: (projectId) => service.projectDir(projectId), gameDir: (projectId) => service.gameDir(projectId), scenes: storedScenes, jobs: landscapes });
   const voxels = makeVoxelRoutes({ worlds: voxelWorlds, worldDir: (projectId, world) => plantWorldDir(service.projectDir(projectId), world), projectDir: (projectId) => service.projectDir(projectId), requireAuth, sendJson, sendError, recordProblem, onApplied: (projectId, change) => {
     channel.sendVoxelsChanged(projectId, change);
     // A stroke can make (or take away) a seam two kits dress: Problems names it.
@@ -513,36 +516,30 @@ export function createBackend(
     get portPreview(): number {
       return (previewServer.address() as { port: number } | null)?.port ?? 0;
     },
-    close: () =>
-      new Promise<void>((resolveClose) => {
-        if (closed) {
-          resolveClose();
-          return;
-        }
-        closed = true;
-        backups.dispose();
-        checks.dispose();
-        modelBricks.dispose();
-        void headless.dispose();
-        channel.stopSweep();
-        external.dispose();
-        plays.dispose();
-        netSources.dispose();
-        lightingBake.dispose();
-        contentRoutes.dispose();
-        assetWorkers.dispose();
-        playContent.dispose();
-        voxelWorlds.close();
-        farJobs.close();
-        channel.close(() => {
-          authoringServer.close(() => {
-            previewServer.close(() => {
-              service.close();
-              resolveClose();
-            });
-          });
-        });
-      }),
+    close: async () => {
+      if (closed) return;
+      closed = true;
+      backups.dispose();
+      checks.dispose();
+      modelBricks.dispose();
+      void headless.dispose();
+      channel.stopSweep();
+      external.dispose();
+      plays.dispose();
+      netSources.dispose();
+      lightingBake.dispose();
+      contentRoutes.dispose();
+      assetWorkers.dispose();
+      playContent.dispose();
+      // A landscape being made stops with its thread, and its command puts the files back before the projects are let go.
+      landscapes.dispose();
+      const putBack = undoTimeline.landscapesWritten();
+      voxelWorlds.close();
+      farJobs.close();
+      for (const part of [channel, authoringServer, previewServer]) await new Promise<void>((ok) => void part.close(() => ok()));
+      await putBack;
+      service.close();
+    },
     _test: { sessions, plays, startupLog, service, contentRoutes, playContent, textureSlots, decalPages, modelBricks, voxelWorlds, voxelQueries, seams: checks.seams, plantsIdle: (projectId) => structureCommands!.plantsIdle(projectId), plantFollowUps: (projectId) => structureCommands!.plantFollowUps(projectId), holdPlantRun: (projectId) => structureCommands!.holdPlantRun(projectId) },
   };
 

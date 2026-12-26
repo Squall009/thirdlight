@@ -545,6 +545,10 @@ each may draw to, draws, compute dispatches, bind groups, bytes written,
 uploaded and copied, buffers and textures made, and the programs built, with
 those a frame had to wait for. A frame's time says little on a machine without
 a graphics card, or on one that is busy; these counts say the same everywhere.
+They do not see what a draw covers inside its part of the picture, what its
+program costs for a pixel, or the processor's own time: a dearer shader or a
+slower script changes none of them.
+
 With `--check` they are compared with the level stored for each quality
 (`tests/perf/frame-work/`), and a run that is dearer ends with exit code 1:
 
@@ -569,9 +573,10 @@ no time (`tools/perf/steady-clock.ts`).
   opens an issue for that quality level.
 - Where a frame is meant to cost more than it did (a new effect that is on by
   default), store the level anew with the change that raises it. Start the
-  night's workflow by hand on the branch, three times or more, and give the
-  reports it leaves (`frame-work-<time>.json`) to `frame-work --store A,B,C`:
-  the level is compared with runs of those machines, so it is of them too.
+  night's workflow by hand on the branch with *levels*: it counts six times at
+  each quality level. Give the reports it leaves (`frame-work-<time>.json`) to
+  `frame-work --store A,B,…`: the level is compared with runs of those
+  machines, so it is of them too.
 - A saving's level is stored again the same way, or a later rise hides under it.
 
 The editor's own round trips (document tabs, previews, Play started and

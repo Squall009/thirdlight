@@ -13,7 +13,7 @@ import { ktx2Info } from '@thirdlight/asset-pipeline';
 import { decodePngRgba } from '@thirdlight/project-model/png';
 
 import { encodeUastcStriped } from './ktx2-striped';
-import { createWorkerTextureEncoder, encodeKtx2, uastcEncodeOf, KTX2_ENCODER, KTX2_ENCODER_THREADS_MAX, KTX2_SOURCE_PIXELS_MAX, ktx2EncoderBudget, ktx2EncoderThreads, ktx2JobMemory, packKtx2 } from './texture-encode';
+import { createWorkerTextureEncoder, encodeKtx2, uastcEncodeOf, KTX2_ENCODER, KTX2_ENCODER_THREADS_MAX, KTX2_SOURCE_PIXELS_MAX, ktx2EncoderBudget, ktx2EncoderThreads, ktx2JobMemory, packKtx2, projectEncoder } from './texture-encode';
 import { webp } from './test-helpers';
 
 /** A PNG from raw scanlines (each row: filter byte 0 + the packed samples). */
@@ -236,6 +236,21 @@ describe('the encoder worker', () => {
       enc.dispose?.();
     }
     expect(enc.workerRunning).toBe(false);
+  }, 60_000);
+
+  it('shares its threads between the projects asking: one bringing in many never keeps the next waiting for them all', async () => {
+    const enc = createWorkerTextureEncoder(workerUrl, { idleMs: 200, threads: 1 });
+    try {
+      const came: string[] = [];
+      const ask = async (project: string): Promise<void> => {
+        const r = await projectEncoder(enc, project).encode(checker, 'data');
+        came.push(r.ok ? project : r.message);
+      };
+      await Promise.all(['many', 'many', 'many', 'many', 'one'].map(ask));
+      expect(came).toEqual(['many', 'one', 'many', 'many', 'many']);
+    } finally {
+      enc.dispose?.();
+    }
   }, 60_000);
 
   it('shares an image past the encoder\'s limit across its workers: the same KTX2 as one thread\'s stripes', async () => {

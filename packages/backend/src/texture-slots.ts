@@ -42,7 +42,7 @@ import type { DecalPageRequest, DecalPageResult } from './decal-page-assembly';
 import type { HeightAlphaChecks } from './height-alpha';
 import { sourceFormat } from './image-decode';
 import { readKtx2 } from './ktx2-container';
-import { KTX2_ENCODER, KTX2_SOURCE_PIXELS_MAX, wholeKtx2Layers, type Ktx2Mode, type Ktx2PackResult, type PackLayer, type TextureEncoder } from './texture-encode';
+import { KTX2_ENCODER, KTX2_SOURCE_PIXELS_MAX, projectEncoder, wholeKtx2Layers, type Ktx2Mode, type Ktx2PackResult, type PackLayer, type TextureEncoder } from './texture-encode';
 import { MEAN_UNKNOWN } from './texture-mean';
 import { losslessOriginal, textureVersionsOf } from './texture-originals';
 import type { VoxelMapFiles } from './voxel-map-files';
@@ -305,7 +305,7 @@ export function createTextureSlotAssembler(deps: {
   };
 
   const make = async (projectId: string, layers: readonly SlotLayer[], resolved: ResolvedLayers, mode: Ktx2Mode, key: ImportKey, t0: number, derived: readonly boolean[]): Promise<SlotArrayResult> => {
-    const encoder = deps.encoder;
+    const encoder = projectEncoder(deps.encoder, projectId);
     if (encoder === undefined) return { ok: false, code: 'converter_unavailable', message: 'KTX2 encoding is not available on this server' };
     const packLayers = packLayersOf(resolved, derived);
     const packed = (await packLayerByLayer(encoder, resolved, packLayers, mode)) ?? (await encoder.pack(resolved.sources, packLayers, mode, resolved.lossless, 'assembled'));
@@ -389,7 +389,7 @@ export function createTextureSlotAssembler(deps: {
       if ('ok' in p) return p;
       // Made already, or layers joined as stored (no encode to wait for): the array itself, not a preview of it.
       if (p.found !== null || wholeKtx2Layers(p.resolved.sources, packLayersOf(p.resolved, p.derived)) !== null) return { ok: true, final: true };
-      const encoder = deps.encoder;
+      const encoder = projectEncoder(deps.encoder, projectId);
       if (encoder === undefined) return { ok: false, code: 'converter_unavailable', message: 'KTX2 encoding is not available on this server' };
       const id = `${projectId}\u0000${p.key.sourceDigest}`;
       const busy = previews.get(id);
