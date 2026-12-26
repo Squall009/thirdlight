@@ -26,6 +26,7 @@ import {
 import type { ModelErrorV2 } from './errors';
 import { MAX_COLLIDER_EXTENT, colliderShapeParts, limitsError, validateColliderShape } from './collider-shapes';
 import { canonicalPlaneField, planeLockOf, validatePlaneLock } from './plane-lock';
+import { CONTROLLER_PUSH_FIELDS, CONTROLLER_PUSH_LIMITS } from './controller-push';
 
 export { COLLIDER_3D_LIMITS, COLLIDER_3D_SHAPES, CONVEX_TOL, MAX_COLLIDER_EXTENT, MAX_POLYGON_VERTICES, MIN_POLYGON_AREA, canonicalCollider, canonicalShape, colliderShapeParts, colliderShapePoints, COLLIDER_PRIMITIVE_TYPES, COLLIDER_SHAPE_TYPES } from './collider-shapes';
 import type { ColliderShape, ControllerComponent, TransformComponent } from './types-v2';
@@ -699,7 +700,7 @@ export function controllerStancesOf(controller: unknown): ControllerStanceSettin
 }
 
 /** Every v4 controller field, in canonical order. */
-export const CONTROLLER_FIELDS: readonly string[] = ['capsule', ...CONTROLLER_TUNING_FIELDS, ...CONTROLLER_3D_FIELDS, ...CONTROLLER_ACTION_FIELDS, ...CONTROLLER_MOVEMENT_FIELDS, ...CONTROLLER_SWIM_FIELDS, ...CONTROLLER_STANCE_FIELDS, ...CONTROLLER_FACING_FIELDS, 'plane'];
+export const CONTROLLER_FIELDS: readonly string[] = ['capsule', ...CONTROLLER_TUNING_FIELDS, ...CONTROLLER_3D_FIELDS, ...CONTROLLER_ACTION_FIELDS, ...CONTROLLER_MOVEMENT_FIELDS, ...CONTROLLER_SWIM_FIELDS, ...CONTROLLER_STANCE_FIELDS, ...CONTROLLER_PUSH_FIELDS, ...CONTROLLER_FACING_FIELDS, 'plane'];
 
 /** The resolved 3D character settings (the controller's data, else the defaults and the project settings). */
 export interface Character3DSettings {
@@ -833,6 +834,8 @@ export function canonicalController(controller: unknown): ControllerComponent {
   for (const k of CONTROLLER_SWIM_FIELDS) if (src[k] !== undefined) out[k] = src[k];
   // Stances (absent keeps the old canonical bytes).
   for (const k of CONTROLLER_STANCE_FIELDS) if (src[k] !== undefined) out[k] = src[k];
+  // Weight and push strength (absent keeps the old canonical bytes).
+  for (const k of CONTROLLER_PUSH_FIELDS) if (src[k] !== undefined) out[k] = src[k];
   // How it faces (absent keeps the old canonical bytes).
   for (const k of CONTROLLER_FACING_FIELDS) if (src[k] !== undefined) out[k] = src[k];
   // The plane lock (absent: the scene's default, and the old canonical bytes; null: free).
@@ -890,6 +893,14 @@ export function validateControllerComponent(c: unknown, path: string, errors: Mo
   }
   // Stances.
   for (const [key, lim] of Object.entries(CONTROLLER_STANCE_LIMITS)) {
+    const v = c[key];
+    if (v === undefined) continue;
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < lim.min || v > lim.max) {
+      errors.push(fieldValue(`${path}/${key}`, v, `a number ${lim.min}-${lim.max}`, `controller ${key} must be ${lim.min}-${lim.max}`));
+    }
+  }
+  // Weight and push strength.
+  for (const [key, lim] of Object.entries(CONTROLLER_PUSH_LIMITS)) {
     const v = c[key];
     if (v === undefined) continue;
     if (typeof v !== 'number' || !Number.isFinite(v) || v < lim.min || v > lim.max) {

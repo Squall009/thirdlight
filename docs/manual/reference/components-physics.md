@@ -81,6 +81,50 @@ Presets:
 
 GameObject menu: Gameplay → One-way platform
 
+<a id="component-physicsBody"></a>
+## physicsBody — Physics body
+
+Lets this object fall, roll, stack and be pushed: characters knock it over by their weight and shove it by their strength (Player controller, Pushing). Its shape is its collider's, with those of the colliders on its children.
+
+- Category: Physics
+- Added: from "+ Add component", starting as `{}`
+- On prefab objects: yes
+- Needs one of [`collider`](#component-collider) on the same object: it moves the object's collision shape
+- Cannot share an object with [`mover`](components-gameplay.md#component-mover): a mover follows its waypoints, whatever is in its way
+- Cannot share an object with [`netTransform`](components-scripting.md#component-netTransform): its server moves it
+- Cannot share an object with [`faceMovement`](components-animation.md#component-faceMovement): physics turns it
+- Rule: It needs a collider that is not a triangle mesh and not one-way.
+- Rule: Colliders on its children become part of it, until they carry a physics body of their own.
+- Rule: It may sit under a parent object, but only physics moves it: it does not follow its parent. An object a script or a timeline moves pushes what is in its way instead of being pushed.
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `mass` | number |  | 0.001 – 1000000, step 1, kg | **Mass.** What it weighs (absent: its size times the density). (scripts read) |
+| `density` | number | `100` | 1 – 25000, step 10, kg/m³ | **Density.** Its weight for its size, used while no mass is set: 100 a hollow crate, 700 solid wood, 2500 solid stone, 7850 solid metal, 2500 solid glass; water is 1000. (scripts read) |
+| `gravityScale` | number | `1` | -10 – 10, step 0.1, × | **Gravity scale.** Multiplies the project gravity for it (0: it hangs in the air; below 0: it rises like a balloon). (scripts read) |
+| `friction` | number | `0.5` | 0 – 2, step 0.05 | **Friction.** How it grips what it lies on: 0 slides as on ice, 0.5 is wood, 1 rubber. Where two bodies touch, the lower one counts. (scripts read) |
+| `bounce` | number | `0.1` | 0 – 1, step 0.05 | **Bounce.** The share of its speed it keeps when it hits something: 0 stops dead, 0.8 is a rubber ball. Where two bodies touch, the higher one counts. (scripts read) |
+| `drag` | number | `0.05` | 0 – 100, step 0.05, /s | **Drag.** How quickly the air slows it down (10 makes it sink like a leaf). (scripts read) |
+| `spinDrag` | number | `0.5` | 0 – 100, step 0.05, /s | **Spin drag.** How quickly its spin fades: what brings a rolling ball to rest. (scripts read) |
+| `turn` | enum: `free`, `upright`, `fixed` | `"free"` |  | **Turns.** Any way; only about its upright axis (it never falls over); or not at all. (scripts read; choices: `free` = Any way, `upright` = Stays upright, `fixed` = Never) |
+| `startAsleep` | bool | `false` |  | **Start asleep.** It stays exactly where it was placed until something touches it (a wall of bricks that waits, a rock on a ledge). (scripts read) |
+| `impactSpeed` | number | `1` | 0 – 100, step 0.1, m/s | **Impact speed.** A knock that changes its speed by at least this is heard, and sends the "impact" event (scripts, event sounds). (scripts read) |
+| `impactSound` | asset id (audio) |  |  | **Impact sound.** What a knock sounds like: heard from where it hit, louder the harder it was. (scripts read) |
+| `impactVolume` | number | `1` | 0 – 1, step 0.05 | **Impact volume.** How loud a hard knock is. (scripts read) |
+| `impactFullSpeed` | number | `8` | 0.1 – 100, step 0.5, m/s | **Full volume at.** A knock that changes its speed by this much or more is at full volume, a softer one quieter in proportion (a drop of one metre ends at 4.4 m/s in Earth's gravity). (scripts read) |
+| `impactRange` | number | `30` | 0.5 – 500, step 1, m | **Heard within.** How far away its knocks are heard. (scripts read) |
+
+Presets:
+
+- Hollow (a crate, a barrel): `{}`
+- Solid wood: `{"density":700,"friction":0.6,"bounce":0.2}`
+- Solid stone: `{"density":2500,"friction":0.7,"bounce":0.1}`
+- Solid metal: `{"density":7850,"friction":0.4,"bounce":0.15}`
+- Solid glass: `{"density":2500,"friction":0.3,"bounce":0.3}`
+- Ball: `{"density":80,"friction":1,"bounce":0.8}`
+
+GameObject menu: Gameplay → Crate to push
+
 <a id="component-controller"></a>
 ## controller — Player controller
 
@@ -159,6 +203,8 @@ Makes this object the player: it runs, jumps and collides with a capsule.
 | `proneToggle` | bool | `true` |  | **Lying down switches.** A press of the prone input switches lying down on and off (off: it lasts while the input is held). (applies when `prone` is `true`; scripts read) |
 | `proneAction` | string, identifier, 1–32 chars | `"prone"` |  | **Prone action.** The input action (a button) that lays it down. (applies when `prone` is `true`; scripts read; format identifier) |
 | `stanceTime` | number | `0.25` | 0 – 5, step 0.05, s | **Stance time.** How long it takes from one stance to another (0: at once). (scripts read) |
+| `weight` | number | `80` | 0.1 – 100000, step 1, kg | **Weight.** What it hits things with, what a rolling boulder has to move, and what presses on the raft it stands on. (scripts read) |
+| `pushStrength` | number | `100` | 0 – 100000, step 5, kg | **Push strength.** The heaviest physics body it shoves along flat ground (one of half this goes along at speed; 0: it only bumps them). (scripts read) |
 
 Scene-view handles:
 

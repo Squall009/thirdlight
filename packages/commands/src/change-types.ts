@@ -101,7 +101,9 @@ export type V3OwnedComponent =
   /** v4 scenes only: the parts a model wears, by slot. */
   | 'parts'
   /** v4 scenes only: a flat figure from a sprite sheet. */
-  | 'sprite';
+  | 'sprite'
+  /** v4 scenes only: a collider that falls, rolls and is pushed. */
+  | 'physicsBody';
 
 /** Every `setComponent`-owned component (the base five plus the six v3 ones). */
 export type OwnedComponent =

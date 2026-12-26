@@ -88,6 +88,10 @@ export async function runScene(mode: Mode, scene: { snapshot: Any; physics: Any 
     const n = [1, 2, 0, 3, 1][i++ % 5]!;
     now += n * DT + DT * 0.1 * ((i % 3) - 1);
     await h.tick(now);
+    if (scene.snapshot.saveSchema === undefined) continue;
+    // What the game saves and loads is done between the frames.
+    await h.host.projectSaves?.idle();
+    await new Promise((done) => setTimeout(done, 0));
   }
   const t = h.rt.getInterpolatedState().state.transforms.find((x: Any) => x.id === 'player-0001');
   const d = h.rt.getDiagnostics();

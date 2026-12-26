@@ -1,8 +1,259 @@
-# Graph: Visual script (part 6, from UI)
+# Graph: Visual script (part 6, from Load slot (`api.saves.load`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-saves-load"></a>
+### Load slot (`api.saves.load`)
+
+Load a slot: when storage answers, the document is migrated and restored at the end of that step (the outcome in `results()`).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `slot` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `slot` | slot | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-saves-delete"></a>
+### Delete slot (`api.saves.delete`)
+
+Delete a slot (the outcome in `results()`).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `slot` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `slot` | slot | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-saves-slots"></a>
+### Save slots (`api.saves.slots`)
+
+The used slots with what they show (title, chapter, location, play time, when, picture, the game's own `meta` fields).
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-saves-ready"></a>
+### Save slots ready (`api.saves.ready`)
+
+Whether the slot list has arrived from storage (it is empty before).
+
+Outputs:
+
+- `value` (boolean)
+
+<a id="node-behavior--api-saves-results"></a>
+### Save results (`api.saves.results`)
+
+The outcomes that arrived this step (saves, loads and deletes).
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-saves-storage"></a>
+### Save storage (`api.saves.storage`)
+
+The player's storage: whether the browser keeps the game's saves under disk pressure (`persisted`, asked for at the first save) and the site's `usage` and `quota` in bytes; null where the browser does not say.
+
+Outputs:
+
+- `persisted` (boolean)
+- `usage` (number)
+- `quota` (number)
+
+<a id="node-behavior--api-saves-play-seconds"></a>
+### Play time (`api.saves.playSeconds`)
+
+Play time in seconds (restored with a loaded save).
+
+Outputs:
+
+- `value` (number)
+
+<a id="node-behavior--api-saves-setting"></a>
+### Setting (`api.saves.setting`)
+
+A value of the project settings document (its default until the player changes it).
+
+Inputs:
+
+- `key` (string)
+
+Outputs:
+
+- `value` (number): type from field `value_type`
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `key` | key | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
+
+<a id="node-behavior--api-saves-settings"></a>
+### Settings document (`api.saves.settings`)
+
+The whole project settings document (a copy).
+
+Outputs:
+
+- `value` (map)
+
+<a id="node-behavior--api-saves-set-setting"></a>
+### Set setting (`api.saves.setSetting`)
+
+Change a value of the project settings document (kept in the player's browser; an engine setting it drives — volume, quality — applies at once). False when the key is unknown or the value does not fit.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `key` (string)
+- `value` (number): type from field `value_type`
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `key` | key | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
+| `value` | value | string | `""` | ≤ 256 chars |
+
+<a id="graph-behavior--assets"></a>
+## Assets
+
+- Load assets (`api.assets.load`): Start loading the asset or resource with this id or address, or every one with this label. Returns the handle (0 when the key is not an id, an address or a label). The state is 'loading' until the assets are ready, a later step.
+- Release assets (`api.assets.release`): Let go of what a handle loaded (a handle still loading is let go once it arrives). False for an unknown or released handle.
+- Assets state (`api.assets.state`): A handle's state: 'loading', 'ready', 'failed', or null for an unknown or released handle.
+- Assets ready (`api.assets.ready`): True once a handle's assets are loaded.
+- Assets error (`api.assets.error`): Why a failed handle failed ('' otherwise).
+
+<a id="node-behavior--api-assets-load"></a>
+### Load assets (`api.assets.load`)
+
+Start loading the asset or resource with this id or address, or every one with this label. Returns the handle (0 when the key is not an id, an address or a label). The state is 'loading' until the assets are ready, a later step.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `key` "id, address or label" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `key` | id, address or label | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-assets-release"></a>
+### Release assets (`api.assets.release`)
+
+Let go of what a handle loaded (a handle still loading is let go once it arrives). False for an unknown or released handle.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `handle` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-assets-state"></a>
+### Assets state (`api.assets.state`)
+
+A handle's state: 'loading', 'ready', 'failed', or null for an unknown or released handle.
+
+Inputs:
+
+- `handle` (number)
+
+Outputs:
+
+- `value` (string)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-assets-ready"></a>
+### Assets ready (`api.assets.ready`)
+
+True once a handle's assets are loaded.
+
+Inputs:
+
+- `handle` (number)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-assets-error"></a>
+### Assets error (`api.assets.error`)
+
+Why a failed handle failed ('' otherwise).
+
+Inputs:
+
+- `handle` (number)
+
+Outputs:
+
+- `value` (string)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
 
 <a id="graph-behavior--ui"></a>
 ## UI
@@ -1360,173 +1611,3 @@ Fields:
 |---|---|---|---|---|
 | `presetId` | preset | string | `""` | ≤ 256 chars |
 | `easing` | easing | enum | `"linear"` | `linear`, `easeIn`, `easeOut`, `easeInOut`, `none` |
-
-<a id="node-behavior--api-environment-blend"></a>
-### Blend environments (`api.environment.blend`)
-
-Hold a mix of two presets: t = 0 shows a, 1 shows b (a timeline or a script drives t; '' = the base look). Stops a running blend.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `a` (string)
-- `b` (string)
-- `t` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `a` | a | string | `""` | ≤ 256 chars |
-| `b` | b | string | `""` | ≤ 256 chars |
-| `t` | t | number | `0.5` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-environment-state"></a>
-### Environment state (`api.environment.state`)
-
-The preset the last change went to ('' = the base look), how far its blend is (0–1) and whether one is running.
-
-Outputs:
-
-- `target` (string)
-- `progress` (number)
-- `blending` (boolean)
-
-<a id="node-behavior--api-environment-weight"></a>
-### Environment weight (`api.environment.weight`)
-
-How much of a preset is in the look now (0–1; '' = the base look).
-
-Inputs:
-
-- `presetId` "preset" (string)
-
-Outputs:
-
-- `value` (number)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `presetId` | preset | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-environment-presets"></a>
-### Environment presets (`api.environment.presets`)
-
-The project's environment preset ids.
-
-Outputs:
-
-- `value` (list)
-
-<a id="node-behavior--api-environment-set-wind"></a>
-### Set wind (`api.environment.setWind`)
-
-Change the scene's global wind: any of its fields (direction [x, z], strength, gust, gustFrequency, turbulence, speed m/s, scale m, noise texture), added to the last change's, blending over `blend` seconds; null goes back to the scene's own wind. Wind zones keep laying their values over it. False when a value or an option is refused.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `direction` (vector)
-- `strength` (number)
-- `gust` (number)
-- `gustFrequency` "gust frequency" (number)
-- `turbulence` (number)
-- `speed` (number)
-- `scale` (number)
-- `noise` (string)
-- `blend` "blend (seconds)" (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `noise` | noise | string | `""` | ≤ 256 chars |
-| `easing` | easing | enum | `"linear"` | `linear`, `easeIn`, `easeOut`, `easeInOut`, `none` |
-
-<a id="graph-behavior--entity"></a>
-## Entity
-
-- Get component (`api.entity.get`): A read-only snapshot of a component's script-readable fields as they stood at the start of the step (`'object'`: the object's own fields — id, name, parentId, active, visible, static, tags). Null when the object has no such component (`'materialParams'`: when it wears no graph material with public parameters). A component scripts cannot read throws. An empty entity means this object.
-- Set component (`api.entity.set`): Write fields of a component, applied at the end of the step (in script order; a later write of the same field wins and the conflict is reported in diagnostics). Writable now: object `active` and `visible`, transform `position`/`rotation`/`scale` (not a physics body, the camera or a static object), light `color`/`intensity`/`range`, mover `speed`/`active`, `materialParams` ({ material: { parameter: An empty entity means this object.
-
-<a id="node-behavior--api-entity-get"></a>
-### Get component (`api.entity.get`)
-
-A read-only snapshot of a component's script-readable fields as they stood at the start of the step (`'object'`: the object's own fields — id, name, parentId, active, visible, static, tags). Null when the object has no such component (`'materialParams'`: when it wears no graph material with public parameters). A component scripts cannot read throws. An empty entity means this object.
-
-Inputs:
-
-- `entityId` "object" (string)
-- `component` (string)
-
-Outputs:
-
-- `value` (map)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | object | string | `""` | ≤ 256 chars |
-| `component` | component | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-entity-set"></a>
-### Set component (`api.entity.set`)
-
-Write fields of a component, applied at the end of the step (in script order; a later write of the same field wins and the conflict is reported in diagnostics). Writable now: object `active` and `visible`, transform `position`/`rotation`/`scale` (not a physics body, the camera or a static object), light `color`/`intensity`/`range`, mover `speed`/`active`, `materialParams` ({ material: { parameter: An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "object" (string)
-- `component` (string)
-- `patch` (map)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `ok` (boolean)
-- `field` (string)
-- `code` (string)
-- `message` (string)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | object | string | `""` | ≤ 256 chars |
-| `component` | component | string | `""` | ≤ 256 chars |
-
-<a id="graph-behavior--shell"></a>
-## Shell
-
-- Next scene (deprecated) (`api.shell.nextScene`): Deprecated (one Problems line per Play): moves to the next entry of the shell's scene list at the next step boundary, as the shell's `nextScene` UI action (the previous listed scene unloads unless it is a start scene, the entry's scene loads, the character arrives at its spawn). False when the list has no next entry; a second call in the same step asks for the same move.
-- Scene list entry (deprecated) (`api.shell.sceneIndex`): Deprecated (one Problems line per Play): the scene list entry the run is at (-1: none); only the list's own moves change it.
-- Scene list length (deprecated) (`api.shell.sceneCount`): Deprecated (one Problems line per Play): how many entries the shell's scene list has (0: none).
-
-<a id="node-behavior--api-shell-next-scene"></a>
-### Next scene (deprecated) (`api.shell.nextScene`)
-
-Deprecated (one Problems line per Play): moves to the next entry of the shell's scene list at the next step boundary, as the shell's `nextScene` UI action (the previous listed scene unloads unless it is a start scene, the entry's scene loads, the character arrives at its spawn). False when the list has no next entry; a second call in the same step asks for the same move.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)

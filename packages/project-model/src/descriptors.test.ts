@@ -462,6 +462,7 @@ const T = { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
 const SPAWN = { id: 'spawn-0001', components: { transform: T, playerSpawn: {} } };
 const PARTNERS: Record<string, Obj> = {
   netTransform: { netObject: { space: 'game', netId: 1 } },
+  physicsBody: { collider: { shape: { type: 'box', hx: 0.5, hy: 0.5, hz: 0.5 } } },
   surface: { box: { size: [1, 1, 1] } },
   materials: { box: { size: [1, 1, 1] } },
   materialParams: { box: { size: [1, 1, 1] } },
@@ -513,6 +514,7 @@ const COMPONENT_BASES: Record<string, J[]> = {
   probeVolume: [{ size: [16, 6, 16], spacing: 1.5 }],
   windZone: [{ shape: 'box', size: [20, 10, 20], blend: 2, priority: 3, direction: [0, 1], strength: 2, gust: 1, turbulence: 0.5, speed: 8, scale: 30 }, { shape: 'sphere', radius: 10 }],
   interactor: [{ radius: 0.8, strength: 1.5, recovery: 2 }, {}],
+  physicsBody: [{ mass: 20, density: 700, friction: 0.6, bounce: 0.2, drag: 0.1, spinDrag: 1, gravityScale: 0.5, turn: 'upright', startAsleep: true, impactSpeed: 2, impactSound: 'thud', impactVolume: 0.5, impactFullSpeed: 6, impactRange: 40 }, {}],
   voxelWorld: [{ world: 'town_1', ring: { loadRadius: 120, unloadRadius: 150, loadHeight: 60, unloadHeight: 80 }, collision: { radius: 40, height: 20 }, levels: { level0: 50, level1: 100, relief: 12 }, quality: { low: { scale: 0.5, ring: { loadRadius: 60, unloadRadius: 80, loadHeight: 30, unloadHeight: 40 }, collision: { radius: 20, height: 10 }, levels: { level0: 24, level1: 48, relief: 0 } }, high: { scale: 2 } }, sectionEdge: 32, savedFields: ['wetness'], decalLayers: 3, blendMetres: 0.125, bakeLevel: 1, fineBuild: 'compute', sea: { level: 24, material: 40 }, waterTable: { level: -6.5, material: 40 } }, { world: 'w' }],
   voxelStructure: [{ world: 'town_1', grid: 3, footprint: [{ id: 'main', points: [[0, 0], [16, 0], [16, 12], [0, 12]] }], storeys: 2, storeyHeight: 6, foundationDepth: 2, roof: { shape: 'gable', overhang: 1, axis: 'x' }, materials: { wall: 3, floor: 4, roof: 5, foundation: 6, stair: 7 }, openings: [{ id: 'door', polygon: 'main', edge: 0, storey: 0, at: 4, width: 2, height: 4, sill: 0, prop: 'door-oak' }], stairs: [{ id: 's1', polygon: 'main', from: 0, at: [2, 6], facing: '+x' }], generator: 1 }],
   voxelPortal: [{ open: false, stops: { light: true, sight: true, walk: true } }, { open: true, stops: { light: false, sight: false, walk: true } }],
@@ -551,7 +553,7 @@ const COMPONENT_BASES: Record<string, J[]> = {
     ...['polygon', 'sphere', 'capsule', 'cylinder', 'convex', 'mesh'].map((type) => ({ shape: { type: 'compound', shapes: [COMPONENT_BASES_PLACED[type]!] } })),
     { shape: { type: 'model' } },
   ],
-  controller: [{ capsule: { radius: 0.3, height: 1.8, offset: [0, 0.1] }, acceleration: 30, deceleration: 50, coyoteTime: 0.1, jumpBuffer: 0.1, jumpRelease: 0.4, groundSnap: 0.2, skin: 0.02, autostep: true, autostepHeight: 0.3, walkSpeed: 2.5, runSpeed: 6, airControl: 0.3, gravityScale: 1.5, turnSpeed: 360, faceMovement: false, faceView: true, moveFrame: 'world', profile: 'arcade', jump: true, jumpSpeed: 5, slopeLimit: 40, stepHeight: 0.5, ledgeClimb: true, ledgeHeight: 1, ledgeClimbTime: 0.4, moveAction: 'walk', jumpAction: 'hop', runAction: 'dash', climbSpeed: 1.5, climbAction: 'climb', wallSlide: true, wallSlideSpeed: 1, wallJump: true, wallJumpAway: 5, wallJumpUp: 6, wallJumpLock: 0.2, swimDepth: 0.5, swimFloat: 0.8, swimSpeed: 1.5, swimClimbOut: 0.8, crouch: true, crouchHeight: 1.1, crouchSpeed: 1.2, crouchToggle: true, crouchAction: 'duck', prone: true, proneHeight: 0.7, proneSpeed: 0.4, proneToggle: false, proneAction: 'flat', stanceTime: 0.2 }],
+  controller: [{ capsule: { radius: 0.3, height: 1.8, offset: [0, 0.1] }, acceleration: 30, deceleration: 50, coyoteTime: 0.1, jumpBuffer: 0.1, jumpRelease: 0.4, groundSnap: 0.2, skin: 0.02, autostep: true, autostepHeight: 0.3, walkSpeed: 2.5, runSpeed: 6, airControl: 0.3, gravityScale: 1.5, turnSpeed: 360, faceMovement: false, faceView: true, moveFrame: 'world', profile: 'arcade', jump: true, jumpSpeed: 5, slopeLimit: 40, stepHeight: 0.5, ledgeClimb: true, ledgeHeight: 1, ledgeClimbTime: 0.4, moveAction: 'walk', jumpAction: 'hop', runAction: 'dash', climbSpeed: 1.5, climbAction: 'climb', wallSlide: true, wallSlideSpeed: 1, wallJump: true, wallJumpAway: 5, wallJumpUp: 6, wallJumpLock: 0.2, swimDepth: 0.5, swimFloat: 0.8, swimSpeed: 1.5, swimClimbOut: 0.8, crouch: true, crouchHeight: 1.1, crouchSpeed: 1.2, crouchToggle: true, crouchAction: 'duck', prone: true, proneHeight: 0.7, proneSpeed: 0.4, proneToggle: false, proneAction: 'flat', stanceTime: 0.2, weight: 95, pushStrength: 140 }],
   camera: [{ type: 'perspective', fovY: 60, near: 0.1, far: 100 }],
   // The behavior group an object's script belongs to.
   behaviorGroup: [{ group: 'field' }],
@@ -1137,9 +1139,10 @@ describe('descriptor registry', () => {
     // bed, shoulders, clear — about 1.5 KB; a voxel material's gas use and its look — colour, full density — about
     // 0.6 KB; a project's dressings — species, their placement and conditions — and a voxel material's dressing,
     // about 4.1 KB; a fog body — its box, gas, density and fade — about 2 KB; a model's stamp flag, about 0.2 KB; how much a model's
-    // spring joints swing, about 1.1 KB; a first person camera — its eyes, mouse speed, lean and smoothing —, the unit
-    // of a pointer movement and a character facing the view, about 5.2 KB)
-    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(400_600);
+    // spring joints swing, about 1.1 KB; a physics body, and what a player weighs and how hard it pushes, about 5.9 KB;
+    // a first person camera — its eyes, mouse speed, lean and smoothing —, the unit of a pointer movement and a
+    // character facing the view, about 5.2 KB)
+    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(406_700);
     for (const c of DESCRIPTORS.components) expect(c.value.key).toBe(c.name);
   });
 

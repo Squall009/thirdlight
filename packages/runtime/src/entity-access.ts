@@ -481,7 +481,7 @@ export class EntityAccess {
     }
     if (component === 'transform') {
       const field = `transform.${fields[0]![0]}`;
-      if (this.host.isPhysicsBody(id)) return { field, code: 'entity_physics', message: `${field}: a physics body moves through physics (character_place, a mover, or a script that owns it)` };
+      if (this.host.isPhysicsBody(id)) return { field, code: 'entity_physics', message: `${field}: what others bump into moves through physics (ctx.body places a loose object, character_place a player; a mover, or a script that owns it, moves the rest)` };
       if (isStatic) return { field, code: 'entity_static', message: `${field}: a static object never moves` };
       const driver = DRIVEN.find((k) => c[k] !== undefined);
       if (driver !== undefined) return { field, code: 'entity_driven', message: `${field}: its ${driver} poses it every step` };

@@ -268,6 +268,7 @@ export class RuntimeInstance implements Runtime {
     this.loop = new FrameLoop(projectFrameRateCap(args.settings), loopHost, hiddenStepHzOf(args.settings));
     this.chars = new RuntimeCharacters(this.sim, this.faults, {
       get blocks() { return rt.blocks; },
+      get audio() { return rt.audio; },
       get splines() { return rt.splines; },
       get views() { return rt.views; },
       kept: this.kept,
@@ -325,6 +326,7 @@ export class RuntimeInstance implements Runtime {
     this.entities = new RuntimeEntities(this.sim, this.faults, {
       kept: this.kept,
       get colliders() { return rt.chars.colliders; },
+      get bodies() { return rt.chars.bodies; },
       get planes() { return rt.chars.planes; },
       get splines() { return rt.splines; },
       get controllers() { return rt.controllers; },
@@ -529,6 +531,7 @@ export class RuntimeInstance implements Runtime {
       game: createGameControl({ blocks: () => this.blocks, has: (id) => this.sim.curr.has(id), warn: (message) => this.faults.log('thirdlight.runtime:counters', 'warn', message) }),
       director: this.chars.director,
       capsules: this.controllers.capsules,
+      body: this.chars.bodyControl,
       audioControl: createScriptAudio(this.audio, (id) => this.scenes.sceneOf(id)),
       presentation: this.presentation,
       save: this.saveControl,
@@ -699,6 +702,7 @@ export class RuntimeInstance implements Runtime {
       sceneLoaded: (sceneId) => rt.scenes.isLoaded(sceneId),
       get entityAccess() { return rt.entityAccess; },
       get animators() { return rt.animators; },
+      get bodies() { return rt.chars.bodies; },
       blocks: () => rt.blocks,
       spawnedCopies: () => rt.entities.spawnRequests.savedCopies(),
       spawnedCopiesProblem: (value) => rt.entities.spawnRequests.savedCopiesProblem(value),
@@ -1278,6 +1282,8 @@ export class RuntimeInstance implements Runtime {
     }
     // The timelines (no input frame in a plain step: a wait key needs its timeout).
     if (this.timelines.active) this.timelines.step(stepOrdinal, null);
+    // A loose body stays where it is when what it hangs under moved.
+    this.chars.bodies.settle();
     // The camera brains resolve the views on the step's transforms.
     P.begin(S.camera);
     this.views.step(null);
@@ -1434,6 +1440,8 @@ export class RuntimeInstance implements Runtime {
         return false;
       }
     }
+    // A loose body stays where it is when what it hangs under moved.
+    this.chars.bodies.settle();
     // The camera brain, after every phase (the camera phase included):
     // the view is resolved in the step, so replays and the worker resolve it alike.
     P.begin(S.camera);
@@ -1467,7 +1475,10 @@ export class RuntimeInstance implements Runtime {
     P.begin(S.animation);
     this.animators.step();
     // Attached entities follow their nodes (posed by the animators just stepped); the committed copy too.
-    if (this.sockets.active) this.sockets.resolve(this.sim.committed);
+    if (this.sockets.active) {
+      this.sockets.resolve(this.sim.committed);
+      this.chars.bodies.settle(this.sim.committed);
+    }
     P.end(S.animation);
     // The step's scene requests commit with it.
     this.scenes.commitStep();

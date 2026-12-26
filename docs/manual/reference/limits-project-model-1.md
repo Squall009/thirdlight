@@ -168,6 +168,14 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-engine-timing-defaults"></a>`ENGINE_TIMING_DEFAULTS` | `{"dropThroughTime":0.125,"settleTime":0.1}` | Engine timing every project played with before it became data (recorded replays stay valid). Generic reasons: falling through a one-way platform ignores it for 0.125 s (enough to clear a thin platform at any normal fall speed); the world settles for 0.1 s before the first frame so resting bodies start at rest. |
 
+<a id="limits-project-model--controller-push"></a>
+## `controller-push.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-controller-push-limits"></a>`CONTROLLER_PUSH_LIMITS` | `{"weight":{"min":0.1,"max":100000},"pushStrength":{"min":0,"max":100000}}` | The fields' ranges (kg; a strength of 0 only bumps things, it never shoves them). |
+| <a id="limit-default-controller-push"></a>`DEFAULT_CONTROLLER_PUSH` | `{"weight":80,"pushStrength":100}` |  |
+
 <a id="limits-project-model--cover-points"></a>
 ## `cover-points.ts`
 

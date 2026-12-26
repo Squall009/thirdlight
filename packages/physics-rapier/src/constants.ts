@@ -104,3 +104,62 @@ export const GROUND_ROUNDING = 1e-6 as const;
  */
 export const LEVEL_GROUND = 1 - 1e-6;
 export const LEVEL_WAY_SHARE = 0.999 as const;
+
+/**
+ * The friction of everything that is not a loose body: the most a loose
+ * body's own can be. The smaller of the two counts at a contact, so a loose
+ * body grips the level by its own value.
+ */
+export const LEVEL_FRICTION = 2 as const;
+
+/**
+ * The fastest a loose body moves (m/s) and spins (rad/s): faster ones pass
+ * a wall's thickness many times over in a step, and a long thin body spun
+ * faster than this by a bad contact tears itself loose from the floor.
+ */
+export const BODY_SPEED_MAX = 100 as const;
+export const BODY_SPIN_MAX = 50 as const;
+
+/** Below this height (m) a loose body has left the world: it is held there instead of falling for ever. */
+export const BODY_LOST_Y = -10_000 as const;
+
+/** The farthest a character looks for loose bodies round its capsule in one step (m). */
+export const MEET_REACH_MAX = 3 as const;
+
+/** Slower than this (m/s) a loose body leans on a character, or a character on it: neither ran into the other. */
+export const MEET_LEAN_SPEED = 0.3 as const;
+
+/** The most (m/s in a step) a character's push makes up for what the ground's grip takes from a sliding body: more is a wall behind it. */
+export const MEET_GRIP_MAX = 1 as const;
+
+/** The smallest change of speed (m/s) a body running into a character gives it: below it nobody would notice (a ball that rolls against its foot). */
+export const MEET_SHOVE_MIN = 0.02 as const;
+
+/**
+ * A character's shoulders make themselves room: a loose body at its side (at
+ * most this share of its way points at it), nearer than this over the gap
+ * the sweep keeps (m), is nudged off, this fast (m/s). Pushed only as far as
+ * the sweep just clears it, one on each side holds the sweep between them.
+ */
+export const ELBOW_SIDE = 0.5 as const;
+export const ELBOW_ROOM = 0.005 as const;
+export const ELBOW_SPEED = 0.5 as const;
+
+/** A body lighter than this share of a character's weight is kicked on by its feet, where it would step on a heavier one. */
+export const MEET_LIGHT_SHARE = 0.1 as const;
+
+/** A contact this far below level (the down part of its direction) is with something lower than the round end of the capsule: it may be low enough to step onto. */
+export const MEET_LOW = 0.02 as const;
+
+/** The most of its own weight a loose body carries of the character standing on it: heavier loads make a light body shake under it. */
+export const STAND_LOAD_SHARE = 8 as const;
+
+/** How far the foot on a loose body moves before its load counts as a new one (m), which wakes a body at rest. */
+export const STAND_LOAD_STEP = 0.01 as const;
+
+/** Slower than this (m/s, rad/s) a loose body lies still under who stands on it. */
+export const STILL_SPEED = 0.01 as const;
+
+/** For how long (s) a body that reported a knock reports no other one, unless it is half as hard again (a box landing on its edge, then on its side). */
+export const KNOCK_QUIET_SECONDS = 0.15 as const;
+export const KNOCK_LOUDER = 1.5 as const;
