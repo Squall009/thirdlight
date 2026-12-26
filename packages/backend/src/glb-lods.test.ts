@@ -3,8 +3,9 @@
  *
  * - in the file: a mesh node becomes `<name>_LOD0` with coarser siblings that
  *   share its vertex data and say how far they lie from it; a dense mesh gets
- *   more of them, and none that would never be drawn; LOD0's triangles are
- *   put in another order only where nothing else reads them and none is lost;
+ *   more of them, and none that would never be drawn; they are made for the
+ *   mesh its morph targets make of it too; LOD0's triangles are put in
+ *   another order only where nothing else reads them and none is lost;
  *   a node that cannot get simpler and a model with authored levels are left
  *   as they are; the importer accepts the result;
  * - over HTTP: a model published with `generateLods: true` is stored with its
@@ -48,9 +49,17 @@ function sphere(seg: number, rings: number): { positions: number[]; indices: num
   return { positions: p, indices: idx };
 }
 const QUAD = { positions: [-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], indices: [0, 2, 1, 0, 3, 2] };
+/** A flat sheet of `cells` × `cells` squares of side 1. */
+function sheet(cells: number): { positions: number[]; indices: number[] } {
+  const at = (x: number, z: number): number => z * (cells + 1) + x;
+  const out = { positions: [] as number[], indices: [] as number[] };
+  for (let z = 0; z <= cells; z++) for (let x = 0; x <= cells; x++) out.positions.push(x, 0, z);
+  for (let z = 0; z < cells; z++) for (let x = 0; x < cells; x++) out.indices.push(at(x, z), at(x, z + 1), at(x + 1, z), at(x + 1, z), at(x, z + 1), at(x + 1, z + 1));
+  return out;
+}
 
-/** A GLB of mesh nodes (each its own mesh, a root of the scene); `names` of `extraNodes` are plain empties. */
-function meshGlb(nodes: { name: string; mesh: { positions: number[]; indices: number[] } }[], tag: string, extraNodes: string[] = []): Uint8Array {
+/** A GLB of mesh nodes (each its own mesh with its morph targets, a root of the scene); `names` of `extraNodes` are plain empties. */
+function meshGlb(nodes: { name: string; mesh: { positions: number[]; indices: number[]; targets?: number[][] } }[], tag: string, extraNodes: string[] = []): Uint8Array {
   const parts: Uint8Array[] = [];
   const views: Record<string, unknown>[] = [];
   const accessors: Record<string, unknown>[] = [];
@@ -69,7 +78,9 @@ function meshGlb(nodes: { name: string; mesh: { positions: number[]; indices: nu
     accessors.push({ bufferView: view(new Uint8Array(pos.buffer), 34962), componentType: 5126, count: pos.length / 3, type: 'VEC3', min, max });
     const p = accessors.length - 1;
     accessors.push({ bufferView: view(new Uint8Array(new Uint16Array(n.mesh.indices).buffer), 34963), componentType: 5123, count: n.mesh.indices.length, type: 'SCALAR' });
-    return { name: n.name, primitives: [{ attributes: { POSITION: p }, indices: accessors.length - 1 }] };
+    const indices = accessors.length - 1;
+    const targets = (n.mesh.targets ?? []).map((moves) => ({ POSITION: accessors.push({ bufferView: view(new Uint8Array(new Float32Array(moves).buffer), 34962), componentType: 5126, count: pos.length / 3, type: 'VEC3' }) - 1 }));
+    return { name: n.name, primitives: [{ attributes: { POSITION: p }, indices, ...(targets.length > 0 ? { targets } : {}) }] };
   });
   const bin = new Uint8Array(offset);
   let at = 0;
@@ -163,31 +174,75 @@ describe('generated levels in a GLB', () => {
     expect(dense.errors[0]).toBeLessThan(LOD_ERROR_SCREEN);
     expect(dense.triangles[1]).toBeLessThan(dense.triangles[0]! * 0.3);
     // A flat sheet is as good at its coarsest: one level.
-    const cells = 24;
-    const at = (x: number, z: number): number => z * (cells + 1) + x;
-    const sheet = { positions: [] as number[], indices: [] as number[] };
-    for (let z = 0; z <= cells; z++) for (let x = 0; x <= cells; x++) sheet.positions.push(x, 0, z);
-    for (let z = 0; z < cells; z++) for (let x = 0; x < cells; x++) sheet.indices.push(at(x, z), at(x, z + 1), at(x + 1, z), at(x + 1, z), at(x, z + 1), at(x + 1, z + 1));
-    const flat = levelsOf(sheet);
+    const flat = levelsOf(sheet(24));
     expect(flat.triangles).toHaveLength(2);
     expect(flat.errors[0]).toBeLessThan(LOD_ERROR_SCREEN / 10);
+  });
+
+  it('is made for what morph targets do to a mesh, a few of them or many: a sheet that is flat until one puffs it up is as close to itself puffed up as it says', async () => {
+    const s = await loadMeshSimplifier();
+    const flat = sheet(32);
+    /** Every vertex up by what one target puffs the sheet up round a place. */
+    const puff = (px: number, pz: number): number[] => flat.positions.map((_, i) => {
+      if (i % 3 !== 1) return 0;
+      const far = Math.hypot(flat.positions[i - 1]! - px, flat.positions[i + 1]! - pz) / 6;
+      return far >= 1 ? 0 : 3 * Math.cos((far * Math.PI) / 2) ** 2;
+    });
+    /** How far off a level is with a target at work: the most any of the full sheet's vertices lies above or below it. */
+    const off = (indices: readonly number[], moves: readonly number[]): number => {
+      const at = (v: number): [number, number, number] => [flat.positions[v * 3]!, flat.positions[v * 3 + 2]!, moves[v * 3 + 1]!];
+      const above = (v: number): number => {
+        const [x, z, y] = at(v);
+        for (let t = 0; t < indices.length; t += 3) {
+          const [[ax, az, ay], [bx, bz, by], [cx, cz, cy]] = [at(indices[t]!), at(indices[t + 1]!), at(indices[t + 2]!)];
+          const whole = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+          const b = ((x - ax) * (cz - az) - (cx - ax) * (z - az)) / whole;
+          const c = ((bx - ax) * (z - az) - (x - ax) * (bz - az)) / whole;
+          if (b >= -1e-6 && c >= -1e-6 && b + c <= 1 + 1e-6) return Math.abs(ay + b * (by - ay) + c * (cy - ay) - y);
+        }
+        throw new Error('the level has a hole');
+      };
+      return Math.max(...Array.from({ length: flat.positions.length / 3 }, (_, v) => above(v)));
+    };
+    const levelsWith = (targets: number[][]): { indices: number[]; says: number }[] => {
+      const made = generateGlbLods(meshGlb([{ name: 'cheek', mesh: { ...flat, ...(targets.length > 0 ? { targets } : {}) } }], 'puffs'), s).glb!;
+      return jsonOf(made)['nodes'].slice(1).map((n: Json) => ({ indices: trianglesOf(made, n.mesh), says: n.extras.lodError * Math.hypot(32, 32) }));
+    };
+    const puffs = Array.from({ length: 20 }, (_, i) => puff(6 + ((i * 11) % 21), 6 + ((i * 17) % 21)));
+    const [unseen] = levelsWith([]);
+    for (const count of [3, 20]) {
+      const targets = puffs.slice(0, count);
+      const levels = levelsWith(targets);
+      expect(levels.length).toBeGreaterThan(1);
+      for (const { indices, says } of levels) {
+        const farthest = Math.max(...targets.map((t) => off(indices, t)));
+        expect(farthest).toBeLessThan(3 * says);
+        expect(says).toBeLessThan(3 * farthest + 0.001);
+      }
+      // As the flat sheet it is at rest it would be drawn with next to nothing of what they move, and said to be perfect.
+      expect(Math.max(...targets.map((t) => off(unseen!.indices, t)))).toBeGreaterThan(1000 * unseen!.says);
+    }
   });
 
   it('puts triangles in another order only where nothing else draws the same list, and never those of a see-through surface', async () => {
     const s = await loadMeshSimplifier();
     const ball = sphere(48, 24);
-    const parts = readGlb(meshGlb([{ name: 'glass', mesh: ball }, { name: 'rock', mesh: ball }, { name: 'half', mesh: ball }], 'e')) as { json: Json; bin: Uint8Array };
+    const parts = readGlb(meshGlb(['glass', 'rock', 'half', 'patched'].map((name) => ({ name, mesh: ball })), 'e')) as { json: Json; bin: Uint8Array };
     const j = parts.json;
     j['materials'] = [{ alphaMode: 'BLEND' }];
     j['meshes'][0].primitives[0].material = 0;
     // The third draws the second half of the second's list through an accessor of its own.
     const [whole, half] = [1, 2].map((m) => j['accessors'][j['meshes'][m].primitives[0].indices]);
     Object.assign(half, { bufferView: whole.bufferView, byteOffset: (whole.count / 2) * 2, count: whole.count / 2 });
+    // Of the fourth's an element is given apart (the first: vertex 0, as it is).
+    const patched = j['accessors'][j['meshes'][3].primitives[0].indices];
+    patched.sparse = { count: 1, indices: { bufferView: patched.bufferView, componentType: 5123 }, values: { bufferView: patched.bufferView } };
     const made = generateGlbLods(glbBytes(JSON.stringify(j), parts.bin), s);
-    expect((made.report as GlbLodReport).nodes).toBe(3);
+    expect((made.report as GlbLodReport).nodes).toBe(4);
     expect(trianglesOf(made.glb!, 0)).toEqual(ball.indices);
     expect(trianglesOf(made.glb!, 1)).toEqual(ball.indices);
     expect(trianglesOf(made.glb!, 2)).toEqual(ball.indices.slice(ball.indices.length / 2));
+    expect(trianglesOf(made.glb!, 3)).toEqual(ball.indices);
   });
 
   it('leaves a model with authored levels as it is, an animated node as it is, and says why nothing was made', async () => {

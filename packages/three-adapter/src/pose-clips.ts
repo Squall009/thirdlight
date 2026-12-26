@@ -108,7 +108,7 @@ function readerOf(track: THREE.KeyframeTrack): { size: number; read: ReadTrack['
   return { size: interpolant.valueSize, read: (time) => interpolant.evaluate(time) as ArrayLike<number> };
 }
 
-function layOut(clip: THREE.AnimationClip, nodeOf: (name: string) => number): PoseClip {
+function layOut(clip: THREE.AnimationClip, layout: PoseLayout): PoseClip {
   const rows: KeyRow[] = [];
   const lines = new TrackList();
   const turns = new TrackList();
@@ -123,13 +123,18 @@ function layOut(clip: THREE.AnimationClip, nodeOf: (name: string) => number): Po
       // A name three cannot read moves nothing.
       continue;
     }
-    // A bone the model does not have (a clip made for a fuller skeleton): the rest of the clip plays.
-    const node = nodeOf(path.nodeName ?? '');
-    if (node < 0) continue;
     if (path.objectName !== undefined || path.propertyIndex !== undefined) continue;
-    if (path.propertyName === 'morphTargetInfluences') morphs.push({ nodeIndex: node, ...readerOf(track) });
+    const name = path.nodeName ?? '';
+    if (path.propertyName === 'morphTargetInfluences') {
+      // (The surfaces of one mesh have a track each, all of them alike.)
+      const face = layout.faceOf(name);
+      if (face >= 0 && !morphs.some((m) => m.nodeIndex === face)) morphs.push({ nodeIndex: face, ...readerOf(track) });
+      continue;
+    }
+    // A bone the model does not have (a clip made for a fuller skeleton): the rest of the clip plays.
+    const node = layout.nodeOf(name);
     const part = PART_OF[path.propertyName];
-    if (part === undefined) continue;
+    if (node < 0 || part === undefined) continue;
     const slot = node * PARTS + part;
     slots.add(slot);
     // (Undefined for a glTF cubic spline: the loader's own.)
@@ -140,15 +145,42 @@ function layOut(clip: THREE.AnimationClip, nodeOf: (name: string) => number): Po
   return { duration: clip.duration, rows, lines: lines.done(), turns: turns.done(), curves, morphs, slots: [...slots] };
 }
 
+/**
+ * What else a mesh called `name` may be called: `Head` is `Head_LOD0` in a file with levels of detail, and so the other
+ * way round; the loader puts a number behind the name where a bone has it too, and behind those of a mesh's surfaces.
+ */
+function otherNamesOf(name: string): string[] {
+  const [, stem = name, level, number = ''] = /^(.*?)(_LOD0)?(_\d+)?$/i.exec(name) ?? [];
+  return level !== undefined ? [`${stem}${number}`, `${stem}_1`] : [`${name}_LOD0`, `${stem}_LOD0${number}`, `${stem}_LOD0`];
+}
+
+/** For each node with morph weights the first that goes by the same list of them (levels of detail and the surfaces of a mesh share one); -1 for the others. */
+function facesOf(nodes: readonly THREE.Object3D[]): number[] {
+  const first = new Map<readonly number[], number>();
+  return nodes.map((o, i) => {
+    const weights = (o as THREE.Mesh).morphTargetInfluences;
+    if (weights === undefined) return -1;
+    if (!first.has(weights)) first.set(weights, i);
+    return first.get(weights)!;
+  });
+}
+
 /** The names of a model's nodes, each after its parent, and the clips laid out for them. */
 export class PoseLayout {
   private readonly index = new Map<string, number>();
+  private readonly face = new Map<string, number>();
   private readonly clips = new WeakMap<THREE.AnimationClip, PoseClip>();
 
-  constructor(readonly names: readonly string[]) {
+  /** `faces`: the node each goes by for its morph weights ({@link facesOf}). */
+  constructor(
+    readonly names: readonly string[],
+    readonly faces: readonly number[],
+  ) {
     // The first of a name, as three finds a track's node.
     names.forEach((name, i) => {
-      if (name !== '' && !this.index.has(name)) this.index.set(name, i);
+      if (name === '') return;
+      if (!this.index.has(name)) this.index.set(name, i);
+      if (faces[i]! >= 0 && !this.face.has(name)) this.face.set(name, faces[i]!);
     });
   }
 
@@ -157,9 +189,15 @@ export class PoseLayout {
     return name === '' || name === '.' ? 0 : (this.index.get(name) ?? -1);
   }
 
+  /** The node whose morph weights a clip means by `name` (-1: none), also a clip of a file that calls it otherwise. */
+  faceOf(name: string): number {
+    const known = [name, ...otherNamesOf(name)].find((n) => this.face.has(n));
+    return known === undefined ? -1 : this.face.get(known)!;
+  }
+
   clip(clip: THREE.AnimationClip): PoseClip {
     let made = this.clips.get(clip);
-    if (made === undefined) this.clips.set(clip, (made = layOut(clip, (name) => this.nodeOf(name))));
+    if (made === undefined) this.clips.set(clip, (made = layOut(clip, this)));
     return made;
   }
 }
@@ -171,7 +209,8 @@ const layouts = new WeakMap<readonly THREE.AnimationClip[], PoseLayout[]>();
 export function poseLayoutOf(file: readonly THREE.AnimationClip[], nodes: readonly THREE.Object3D[]): PoseLayout {
   let made = layouts.get(file);
   if (made === undefined) layouts.set(file, (made = []));
-  let layout = made.find((l) => l.names.length === nodes.length && nodes.every((o, i) => o.name === l.names[i]));
-  if (layout === undefined) made.push((layout = new PoseLayout(nodes.map((o) => o.name))));
+  const faces = facesOf(nodes);
+  let layout = made.find((l) => l.names.length === nodes.length && nodes.every((o, i) => o.name === l.names[i] && faces[i] === l.faces[i]));
+  if (layout === undefined) made.push((layout = new PoseLayout(nodes.map((o) => o.name), faces)));
   return layout;
 }

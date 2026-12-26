@@ -124,7 +124,10 @@ that [character parts](#character-parts) are worn on. Choose it in the project w
 to the model it animates: its clips then appear in the Animator's clip lists
 for that model (as `clip · file`) and play on it, matched by bone names (the
 field reports animated bones the rig does not have; those stay still). MCP:
-`setAssetOptions {assetId, clipsFor: rigAssetId | null}`.
+`setAssetOptions {assetId, clipsFor: rigAssetId | null}`. Clips that move a face
+(morph targets) come in a file with that head in it, marked the same way, and
+find the model's by the name of its mesh, also where only one of the two files
+has levels of detail (`Head`, `Head_LOD0`).
 
 **A sprite's animations.** An object that shows a [sprite](sprites.md) takes an animator
 too, whose states play animations of its sprite sheet by their names. Make
@@ -292,7 +295,8 @@ What a crowd costs, and what keeps it cheap:
   0 is looked up while a mesh is drawn: a face at rest costs next to nothing,
   however many expressions it has. Where the targets move the vertices is on
   the graphics card once a model: 8 bytes for each vertex and target, as much
-  again where they turn the normals too.
+  again where they turn the normals too. A head's weights are worked out and
+  sent once, however many materials and levels of detail it has.
 - **Shadows**: the sun's shadow and every shadowed lamp draw only the
   characters in their own reach, again one draw for all copies there.
 - **Levels of detail** are chosen for each character by its own size on

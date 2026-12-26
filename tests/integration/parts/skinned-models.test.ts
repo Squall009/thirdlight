@@ -5,6 +5,7 @@
  * - every copy of a model draws in one draw a mesh and level, whatever each one's pose, size and place, and whatever
  *   its face does: each instance is given its own bones and its own morph weights;
  * - a level of detail is a draw of its own, and those past the levels are in none; whichever is drawn has the face;
+ * - a head of several materials has one face, which a clip of another file finds whatever its import made of it;
  * - a part is worn with the face its file has, which the animator then moves, put on early or late;
  * - a character that cannot share a draw (a look of its own, a material that reads object space, …) is
  *   drawn by itself, counted by its reason, and has its programs built ahead as any mesh has;
@@ -12,16 +13,19 @@
  * - one that leaves the scene, or is given parts, takes its place on the pool with it.
  */
 import * as THREE from 'three';
+import { loadMeshSimplifier } from '@thirdlight/asset-pipeline';
 import { createResourceManager } from '@thirdlight/runtime';
 import { residentBytes } from '@thirdlight/shared';
 import { SkinPalettes, type SceneAdapterModelAsset } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { describe, expect, it } from 'vitest';
 
+import { generateGlbLods } from '../../../packages/backend/src/glb-lods';
 import { AdapterModels } from '../../../packages/three-adapter/src/adapter-models';
 import type { SceneAdapterOptions } from '../../../packages/three-adapter/src/adapter-types';
 import type { AnimatorPoseLike } from '../../../packages/three-adapter/src/animator-player';
 import type { AttributeInstancedMesh } from '../../../packages/three-adapter/src/attribute-instancing';
+import { morphMatrices } from '../../../packages/three-adapter/src/batch-morphs';
 import { batchRefusal, createAutoBatcher, markBatchable, type AutoBatcher } from '../../../packages/three-adapter/src/batching';
 import { modelRefsOf } from '../../../packages/three-adapter/src/entity-refs';
 import { OWN_DRAW_KEY } from '../../../packages/three-adapter/src/material-graph';
@@ -43,6 +47,10 @@ const SHIELD = 'asset-shield';
 const TALKER = 'asset-talker';
 const SINGER = 'asset-singer';
 const MASK = 'asset-mask';
+const SPEAKER = 'asset-speaker';
+const SPEECH = 'asset-speech';
+/** A body of two materials, a dozen facial shapes on it, each naming only what it moves (Blender's way). */
+const SPEAKING = { seed: 5, jointCount: JOINTS, sides: 32, ringsPerJoint: 8, meshes: [{ from: 0, to: 12 }, { from: 12, to: 22 }], oneMesh: true, face: { targets: Array.from({ length: 12 }, (_, t) => `shape${t}`), sparse: true } } as const;
 const FILES: Record<string, Uint8Array> = {
   // Body and cloak, on one skin.
   [KNIGHT]: skinnedFigureGlb({ seed: 7, jointCount: JOINTS, meshes: [{ from: 0, to: 12 }, { from: 12, to: 22 }] }),
@@ -54,6 +62,9 @@ const FILES: Record<string, Uint8Array> = {
   [TALKER]: skinnedFigureGlb({ seed: 3, jointCount: JOINTS, meshes: [{ from: 0, to: 12 }, { from: 12, to: 22 }], face: { targets: ['smile', 'blink', 'open'], talk: true } }),
   [SINGER]: skinnedFigureGlb({ seed: 4, jointCount: JOINTS, levels: 3, face: { targets: ['smile', 'open'] } }),
   [MASK]: skinnedFigureGlb({ seed: 2, jointCount: JOINTS, from: 16, to: 22, clip: false, materialName: 'mask', face: { targets: ['frown', 'smile'], rest: [0.3, 0] } }),
+  // As an import makes it, with coarser versions; and the file its clips are from, as it was before.
+  [SPEAKER]: generateGlbLods(skinnedFigureGlb({ ...SPEAKING, clip: false }), await loadMeshSimplifier()).glb!,
+  [SPEECH]: skinnedFigureGlb({ ...SPEAKING, face: { ...SPEAKING.face, talk: true } }),
 };
 const ROWS: SceneAdapterModelAsset[] = [
   { assetId: KNIGHT, version: 1, sourceDigest: 'ab'.repeat(32) },
@@ -63,6 +74,8 @@ const ROWS: SceneAdapterModelAsset[] = [
   { assetId: TALKER, version: 1, sourceDigest: 'ab'.repeat(32) },
   { assetId: SINGER, version: 1, sourceDigest: 'ab'.repeat(32), lod: { screenSizes: [0.3, 0.1], cullSize: 0.02 } },
   { assetId: MASK, version: 1, sourceDigest: 'ab'.repeat(32), partFor: KNIGHT },
+  { assetId: SPEAKER, version: 1, sourceDigest: 'ab'.repeat(32), lod: { screenSizes: [0.3, 0.1], cullSize: 0.02 } },
+  { assetId: SPEECH, version: 1, sourceDigest: 'ab'.repeat(32), clipsFor: SPEAKER },
 ];
 /** A key light straight down that reaches 30 m of moving casters round the eye. */
 const KEY: ShadowCover = { point: [0, 0, 0], direction: [0, -1, 0], across: 90, moving: 30 };
@@ -74,8 +87,9 @@ interface Placed {
   at: [number, number, number];
   scale?: [number, number, number];
   readonly components?: Record<string, unknown>;
-  /** What its animator plays (default its `idle` clip), and the morph weights it sets by name. */
+  /** What its animator plays (default its `idle` clip), of which file (default its own), and the morph weights it sets by name. */
   clip?: string;
+  from?: string;
   morphs?: Record<string, number>;
 }
 
@@ -144,7 +158,7 @@ function frame(p: Page, t: number): PooledCharacterCounts {
   for (const [i, c] of p.placed.entries()) {
     p.graph.world.setLocal(c.id, c.at, [0, 0, 0, 1], c.scale ?? [1, 1, 1]);
     // Each at its own time of its own clip.
-    p.poses.set(c.id, { clips: [{ assetId: c.asset, clip: c.clip ?? 'idle', time: (t + i * 0.137) % 2, weight: 1 }], ...(c.morphs !== undefined ? { morphs: c.morphs } : {}) });
+    p.poses.set(c.id, { clips: [{ assetId: c.from ?? c.asset, clip: c.clip ?? 'idle', time: (t + i * 0.137) % 2, weight: 1 }], ...(c.morphs !== undefined ? { morphs: c.morphs } : {}) });
   }
   p.graph.update();
   p.models.animate(p.graph, viewsOf(p.camera));
@@ -324,6 +338,38 @@ describe('a crowd of ordinary models with bones', () => {
       expect((draw!.userData[VIEW_CULL_KEY] as AttributeInstancedMesh).morphBases![0]).toBe(p.pool.morphBaseOf(levels[0]!.morphTargetInfluences!));
     });
     expect(p.pool.counts().used).toBe(3 * (JOINTS + 1));
+    p.models.dispose();
+    p.batcher.dispose();
+  });
+
+  it('a head of several materials has one face at every level, moved by the clip of a file without levels', async () => {
+    const p = await page([2, 9, 30].map((z, i) => ({ id: `s${i}`, asset: SPEAKER, at: [0, 0, -z] as [number, number, number], from: SPEECH, clip: 'talk' })));
+    const targets = SPEAKING.face.targets.length;
+    frame(p, 0.5);
+    for (let i = 0; i < 100 && skinnedOf(p, 's0')[0]!.morphTargetInfluences!.every((w) => w === 0); i++) {
+      await new Promise((res) => setTimeout(res, 20));
+      frame(p, 0.5);
+    }
+    // Two draws a level: each stands at a level of its own.
+    expect(frame(p, 0.5)).toMatchObject({ characters: 3, drawn: 3, meshes: 6, batches: 6, alone: 0 });
+    // By the clip, shape t is all there is of a face at key t + 1, and gives way to the next until the key after.
+    const saying = (time: number): number[] => {
+      const key = (time * (targets + 1)) / 2;
+      return Array.from({ length: targets }, (_, t) => Math.max(0, 1 - Math.abs(key - (t + 1))));
+    };
+    p.placed.forEach((c, i) => {
+      const meshes = skinnedOf(p, c.id);
+      expect(meshes.length % 2).toBe(0);
+      expect(meshes.length).toBeGreaterThan(4);
+      expect(new Set(meshes.map((m) => m.morphTargetInfluences)).size).toBe(1);
+      const said = saying(0.5 + i * 0.137);
+      meshes[0]!.morphTargetInfluences!.forEach((w, t) => expect(w).toBeCloseTo(said[t]!, 5));
+      const drawn = [...drawsOf(p, [c.id])].filter((d) => d !== null);
+      expect(drawn).toHaveLength(2);
+      for (const d of drawn) expect((d!.userData[VIEW_CULL_KEY] as AttributeInstancedMesh).morphBases![0]).toBe(p.pool.morphBaseOf(meshes[0]!.morphTargetInfluences!));
+    });
+    // Kept once a character, however many meshes morph by it.
+    expect(p.pool.counts().used).toBe(3 * (JOINTS + morphMatrices(targets)));
     p.models.dispose();
     p.batcher.dispose();
   });

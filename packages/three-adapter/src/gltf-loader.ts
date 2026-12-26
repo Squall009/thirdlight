@@ -44,6 +44,7 @@ import {
   Texture,
   type AnimationClip,
   type MagnificationTextureFilter,
+  type Mesh,
   type MinificationTextureFilter,
   type Wrapping,
 } from 'three';
@@ -57,6 +58,7 @@ import type { ModelFile } from '@thirdlight/project-model/model-file';
 import { animatedNodes, animationClipsOf } from './model-clips';
 import { createModelFileReader, type ModelFileReader } from './model-file-worker';
 import { SKIN_INDEX_KEY } from './model-parts';
+import { takeMorphWeights } from './pieces';
 import { decoderFiles } from './decoder-files';
 import { sharedKtx2Loader, transcoderReady } from './ktx2';
 import { setRestBounds } from './skinned-spheres';
@@ -282,6 +284,24 @@ function skinsOf(gltf: GLTF, file: ModelFile): readonly ModelSkinBones[] | undef
   return skinned ? undefined : file.skins;
 }
 
+/**
+ * A file's mesh of several materials has one weight for each of its morph targets; three makes a mesh for every
+ * material, with weights of its own. In a copy they go by one list again: a face is posed once, and is one face
+ * whichever of them a clip names.
+ */
+function shareSurfaceWeights(root: Object3D): void {
+  const first = new Map<string, Mesh>();
+  root.traverse((o) => {
+    const mesh = o as Mesh;
+    const name = mesh.userData[PAINT_MESH_KEY] as string | undefined;
+    if (mesh.morphTargetInfluences === undefined || name === undefined) return;
+    const node = name.slice(0, name.lastIndexOf('#'));
+    const known = first.get(node);
+    if (known === undefined) first.set(node, mesh);
+    else if (known.morphTargetInfluences!.length === mesh.morphTargetInfluences.length) takeMorphWeights(mesh, known);
+  });
+}
+
 /** The nodes the file's clips move, as the loader made them (one outside the scene is made here, as the loader would for its clip). */
 async function nodesOf(gltf: GLTF, file: ModelFile): Promise<Map<number, Object3D>> {
   const out = new Map<number, Object3D>();
@@ -442,7 +462,9 @@ export function createGltfLoaderPort(options: GltfLoaderPortOptions = {}): GlbLo
         createInstance: () => {
           if (!measured) setRestBounds(gltf.scene);
           measured = true;
-          return cloneSkinned(gltf.scene);
+          const copy = cloneSkinned(gltf.scene);
+          shareSurfaceWeights(copy);
+          return copy;
         },
         ...(skins !== undefined ? { skins } : {}),
         dispose: release,
