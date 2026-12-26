@@ -380,8 +380,9 @@ crowd parts for who comes through.
   what is longer than it is wide: a dog, a cow. **Fit to model** takes both
   from the model (somebody upright is taken a quarter as wide as they are tall
   or wider: held out arms say nothing about shoulders); the Scene view draws
-  the outline (Gizmos → collider outlines). The presets are an adult, a child, a passer-by who makes room, a
-  guard who stands firm, a dog, a cow, a horse and a chicken.
+  the outline (Gizmos → collider outlines). The presets are an adult, a child,
+  a passer-by who steps aside, a guard who stands firm, a dog, a cow, a horse
+  and a chicken.
 - **Their weight** (75 kg) decides who moves whom, against the **Weight** and
   the **Push strength** of a player ([above](#loose-objects-crates-barrels-balls))
   and the weight of each other.

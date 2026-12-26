@@ -51,7 +51,7 @@ export const characterBody: ComponentDescriptor = {
   presets: [
     { label: 'Adult', value: {} },
     { label: 'Child', value: { capsule: { radius: 0.2, height: 1.2 }, weight: 30 } },
-    { label: 'Passer-by who makes room', value: { stepAside: 0.5 } },
+    { label: 'Passer-by who steps aside', value: { stepAside: 0.5 } },
     { label: 'Guard who stands firm', value: { givesWay: false } },
     { label: 'Dog', value: { capsule: { radius: 0.17, height: 0.7 }, length: 1, weight: 30 } },
     { label: 'Cow', value: { capsule: { radius: 0.35, height: 1.5 }, length: 2.3, weight: 600 } },

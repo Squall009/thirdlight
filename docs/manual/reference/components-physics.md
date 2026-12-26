@@ -280,7 +280,7 @@ Presets:
 
 - Adult: `{}`
 - Child: `{"capsule":{"radius":0.2,"height":1.2},"weight":30}`
-- Passer-by who makes room: `{"stepAside":0.5}`
+- Passer-by who steps aside: `{"stepAside":0.5}`
 - Guard who stands firm: `{"givesWay":false}`
 - Dog: `{"capsule":{"radius":0.17,"height":0.7},"length":1,"weight":30}`
 - Cow: `{"capsule":{"radius":0.35,"height":1.5},"length":2.3,"weight":600}`
