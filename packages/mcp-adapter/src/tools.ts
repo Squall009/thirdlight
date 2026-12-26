@@ -19,9 +19,10 @@
  * are plain JSON Schema objects advertised via `tools/list`.
  */
 
-import { BackendClient, makeRequestId, type BackendResponse } from './backend-client';
+import { BackendClient, isAborted, makeRequestId, type BackendResponse } from './backend-client';
 import { withShortLists } from './short-lists';
 import { playtestBackend, runPlaytest, type PlaytestSpec } from './playtest';
+import { STUDIO_ACTIONS, STUDIO_LOOK_WAIT_MAX_MS, studioTool } from './studio-tool';
 import {
   CONTENT_ASSETS_LIMIT_MAX,
   CONTENT_STAGE_MAX,
@@ -355,6 +356,21 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     },
   },
   {
+    name: 'tl_studio',
+    description: toolDescription('tl_studio'),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: [...STUDIO_ACTIONS], description: 'look (the default): what is out of date and why; update: bring assets up to date; keep: keep assets as they are; offer: take a keep back' },
+        assets: { type: 'array', items: { type: 'string' }, description: 'asset ids (or names in Studio, or receipts); absent: look tells of those that need something, update takes all that are out of date' },
+        anyway: { type: 'array', items: { type: 'string' }, description: 'update: the assets to update although confirm said what would happen (after the person\'s yes)' },
+        again: { type: 'boolean', description: 'look: have what Studio could not make made once more' },
+        timeoutMs: { type: 'integer', minimum: 0, maximum: STUDIO_LOOK_WAIT_MAX_MS, description: 'how long to wait for a look (default 2 minutes)' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'tl_input_exercise',
     description: toolDescription('tl_input_exercise'),
     inputSchema: {
@@ -646,6 +662,8 @@ export async function handleToolCall(
         return await contentJob(ctx, a);
       case 'tl_bake_lighting':
         return await bakeLighting(ctx, a);
+      case 'tl_studio':
+        return await studio(ctx, a);
       case 'tl_playtest':
         return await playtest(ctx, a);
       case 'tl_docs':
@@ -660,11 +678,6 @@ export async function handleToolCall(
     const msg = err instanceof Error ? err.message : String(err);
     return toolError(isAborted(err) ? 'request to the backend timed out or was aborted' : `internal tool error: ${msg.slice(0, 128)}${causeOf(err)}`);
   }
-}
-
-/** Whether a request was given up on by its own bound. */
-function isAborted(err: unknown): boolean {
-  return (err instanceof Error ? err.message : String(err)).includes('abort');
 }
 
 /**
@@ -758,10 +771,10 @@ async function command(ctx: McpContext, a: Record<string, unknown>): Promise<Cal
   if (a.args !== undefined) {
     if (!isPlainObject(a.args)) return toolError('args must be an object');
     envelope.args = a.args;
-  } else if (op !== 'undo' && op !== 'redo') {
-    // createEntity/setTransform/deleteEntity require args; undo/redo take none.
-    return toolError(`args is required for ${op}`);
-  }
+  } else if (op === 'undo' || op === 'redo') {
+    // They take none, and the command itself always carries its args.
+    envelope.args = {};
+  } else return toolError(`args is required for ${op}`);
   let res: BackendResponse;
   try {
     res = await ctx.client.command(ctx.projectId, envelope);
@@ -1399,6 +1412,11 @@ async function bakeLighting(ctx: McpContext, a: Record<string, unknown>): Promis
     if (Date.now() >= until) return toolOk({ ...res.body, note: 'still baking: call tl_bake_lighting {jobId} to wait on it' });
     await new Promise((r) => setTimeout(r, BAKE_POLL_MS));
   }
+}
+async function studio(ctx: McpContext, a: Record<string, unknown>): Promise<CallToolResult> {
+  const r = await studioTool(ctx.client, ctx.projectId, a);
+  if ('said' in r) return toolOk(r.said);
+  return 'backend' in r ? surfaceBackendError(r.backend) : toolError(r.refused, r.code !== undefined ? { code: r.code } : undefined);
 }
 // ---- the headless play-test runner ------------------------------------------
 

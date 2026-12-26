@@ -1,0 +1,109 @@
+# Thirdlight Studio in the editor
+
+[Thirdlight Studio](../guides/game-assets.md#make-it), the companion program,
+makes assets for your games from recipes. When you change a recipe, or a tool
+of Studio's gets better, the file in your game is out of date. With Studio's
+address set, the editor says so, shows the new version beside the old one, and
+brings it in with one click and one undo.
+
+All of it is optional. A game folder holds finished files: with no Studio set
+up, or while it is switched off, a game opens, plays and exports the same, and
+the editor shows nothing of this.
+
+## Set it up
+
+**File → Thirdlight Studio…** takes Studio's address as it stands in your
+browser's address bar. It counts for every project of this server, and
+**Use no Studio** takes it out again.
+
+- The engine's server asks Studio, never your browser. So Studio must let in
+  the machine the engine runs on: `STUDIO_ALLOWED_CIDRS` in Studio's own
+  settings. If it does not, the editor says "Client address is not allowed".
+- `THIRDLIGHT_STUDIO_URL` in the server's environment sets the address too,
+  and then only that counts
+  ([Deployment](../../deployment.md#thirdlight-studio-optional)).
+- An address where nothing answers just now is kept, as Studio may be switched
+  off. One where something else answers is refused, and so is a Studio too old
+  to know its games' assets.
+
+## What is out of date
+
+Studio's connector leaves a receipt beside each asset it delivers
+(`<name>.studio.json`): what it is, the recipe it was made from and its files.
+That is how the editor knows an asset as Studio's. Commit receipts with the
+game, and do not edit them.
+
+The editor looks when a project opens, when its window comes back to the front
+(every half minute at most), and when you press **Look again**. Studio then
+makes each asset again that it has not compared yet. That takes seconds to
+minutes, there and not here, and you go on working meanwhile.
+
+What is out of date shows in three places:
+
+- a mark (↻) on the asset's tile in the project window;
+- **From Studio** in the asset's Inspector: the old and the new picture, what
+  changed in words ("The recipe was changed: Rocks 6 to 4") and how large the
+  files are then;
+- the **Studio** tab at the bottom, which lists all of Studio's assets in the
+  project, those out of date first. The tab carries their number. It is there
+  only while a Studio is set up.
+
+## Look before you take it
+
+- **Show in the scene** draws the new version in the Scene view, everywhere the
+  asset is used. The project does not change; a line over the view says so and
+  offers **Update it** and **Show the old one**.
+- **Compare in 3D** in the Inspector puts the old and the new model side by
+  side, with their sizes in metres. Drag to turn both.
+- **Open in Studio** opens the asset there, to change its recipe.
+
+## Update
+
+**Update** puts the new files in the place of the old ones; **Update all** in
+the Studio tab does it for everything that is out of date. A right-click on a
+tile has **Update from Studio** as well.
+
+Everything that uses the asset stays where and as it is. Its places, sizes,
+colliders, materials, labels and import settings belong to the project and not
+to the file. [Changed pictures](assets.md#textures-inside-models-extraction-and-sharing)
+take their old ones' places. A file that is new with the asset is imported, and
+one that is no longer part of it stays where it is; the editor names it. The
+slots of a [voxel building kit](voxel/kits.md) follow the new pieces, except
+those you changed yourself. Where the asset's lights or collision are set up
+anew, objects already placed keep theirs, and the editor says so.
+
+The editor **asks first**, and has changed nothing yet, when:
+
+- you changed one of the files after Studio delivered it, so that the update
+  would replace your own work;
+- the new version lacks something an object uses: a piece, a clip, a material
+  or a bone. The question names the objects.
+
+You can then update all of them anyway, or only the others.
+
+**One undo takes all of it back**, however many assets it was, files and
+receipts included; redo brings the new ones again. An asset whose new file
+cannot be imported keeps its old one, and the reason is shown.
+
+**Keep as it is** leaves an asset as it is in this project. It is not offered
+again until Studio makes it differently once more, or you press **Offer
+again**.
+
+## When something is not right
+
+| The editor says | What to do |
+|---|---|
+| Thirdlight Studio at … cannot be asked: nothing is running there | Start Studio. What is listed is from the last look; updating waits until it answers |
+| Thirdlight Studio says: Client address is not allowed | Let the engine's machine in, in Studio's settings |
+| what answers at … is not a Thirdlight Studio this engine can work with | Check the address; if it is right, bring Studio up to date |
+| Could not be made | Studio failed to make it: the reason is beside it. **Try again** once it is put right there |
+| Cannot be made again | Studio no longer has the recipe or the kind. The asset in the game stays as it is |
+
+## With an agent
+
+`tl_studio` does the same over MCP: `{action: "look"}` says what is out of date
+and why, `"update"` brings it up to date, `"keep"` and `"offer"` leave an asset
+as it is or offer it again (`tl_docs {topic: "tool.tl_studio"}`). An update
+that would break something or replace your own change says so first, and an
+agent asks you before it goes on. To change what an asset looks like, an agent
+changes its recipe with Studio's own tools, then updates here.

@@ -622,6 +622,17 @@ export const TOOL_DETAILS = {
     'publishAsset, setLighting). Lights\' modes decide what is saved: baked lights\' direct light and bounce, mixed lights\' bounce (their direct light stays per pixel), realtime lights nothing. ' +
     'sceneId must be the scene the editor has open (scene_not_open otherwise). Waits for the bake (timeoutMs, default 20 minutes) and returns what it saved; a bake still running when it stops ' +
     'waiting is reported with its jobId (call again with jobId to wait on). One bake at a time per project (bake_busy).',
+  tl_studio:
+    'What of the project came from Thirdlight Studio, the owner\'s asset program on a server of its own, when one is set up. A delivery is files in the game folder with a receipt beside them ' +
+    '(<name>.studio.json, never edited by hand); Studio compares them with what it makes now. assets names them by asset id, by their name in Studio or by the receipt. ' +
+    'action "look" (the default) asks what is out of date and waits for the answer (timeoutMs, default 2 minutes; when Studio is still making things again, note says so and calling again goes on waiting). ' +
+    'It returns fromStudio and counts by standing (out_of_date, kept, up_to_date, made_once, being_compared, could_not_be_made, cannot_be_made_again) and in assets the ones that need something, or the ones asked for: ' +
+    `each with why (what changed, in words), changedInThisProject and noLongerInThisProject (files of the delivery), its new files and bytes {now, then}; a list keeps its first ${LISTED_MAX} (assetsCount says how many there are). ` +
+    'again: true has what Studio could not make made once more. action "update" brings the named assets up to date, without assets all that are out of date: the new files take the old ones\' places, ' +
+    'everything that uses an asset stays where and as it is, and one undo takes all of it back. When something would stop working (an object uses a piece or a clip the new file no longer has), or somebody\'s own change of a file would be replaced, ' +
+    'nothing is written and confirm says for each asset what would happen (wouldHappen): tell the person, and with their yes send it again with anyway naming those assets, or without them. updated lists what is up to date now, with notes of what is left to do; ' +
+    'stayed what was left as it was, and why. action "keep" keeps assets as they are, until Studio makes them differently once more; "offer" takes that back. ' +
+    'To change an asset, change its recipe in Studio, then update here. Without a Studio, look answers studio: null and everything else works the same; the owner sets its address in the editor (File → Thirdlight Studio…) or with THIRDLIGHT_STUDIO_URL.',
   tl_content_job:
     'Read one bounded content job by its jobId (a bounded uploaded/inspected job record). Unknown jobs are ' +
     'job_not_found (404); an expired/late job is job_expired (503) and its result is never applied.',
@@ -816,6 +827,9 @@ export const TOOL_SUMMARIES: Readonly<Record<ToolName, string>> = {
     'writeTo writes a file into the game folder (then tl_command importAssets {folder}); addPack "basic-kit" adds the engine\'s Basic Kit as the project\'s own items, "flocks" its flocks of birds and fish.',
   tl_content_job: TOOL_DETAILS.tl_content_job,
   tl_bake_lighting: 'Bake a scene\'s lighting in the editor (WebGPU): the live lighting run until it settles and saved as the scene\'s bake (what WebGL 2, the low tier and exports draw). Waits for it and returns what it saved.',
+  tl_studio:
+    'The project\'s assets that Thirdlight Studio made (the owner\'s asset program, if one is set up): which are out of date and why (action "look"), brought up to date as one undo step ("update"), ' +
+    'kept as they are ("keep") or offered again ("offer"). An update that would break something, or replace somebody\'s own change, says so first (confirm) and waits for anyway.',
   tl_input_exercise:
     'Drive a running play with step-indexed input: frames {stepOffset, steps?, actions?, pointer?, gamepad?, ui?, text?, players?, roster?} in exclusive test-input mode ' +
     '(physical input suppressed). restart begins at a new run\'s first step; hold makes consecutive exercises lockstep. Returns the steps it covered.',

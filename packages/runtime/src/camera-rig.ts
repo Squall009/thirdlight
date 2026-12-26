@@ -145,17 +145,19 @@ export function slerp(a: readonly number[], b: readonly number[], t: number, out
     bz = -bz;
     bw = -bw;
   }
-  let ka: number;
-  let kb: number;
   if (dot > 1 - 1e-9) {
-    ka = 1 - t;
-    kb = t;
-  } else {
-    const th = Math.acos(clampNum(dot, -1, 1));
-    const s = Math.sin(th);
-    ka = Math.sin((1 - t) * th) / s;
-    kb = Math.sin(t * th) / s;
+    // From `a` by a share of the way: two equal rotations give that one at every share. As a sum of two shares their
+    // last digit went with the share, and a camera that stood still was a new one for the GPU in frame after frame.
+    out[0] = a[0]! + (bx - a[0]!) * t;
+    out[1] = a[1]! + (by - a[1]!) * t;
+    out[2] = a[2]! + (bz - a[2]!) * t;
+    out[3] = a[3]! + (bw - a[3]!) * t;
+    return normalizeQuat(out);
   }
+  const th = Math.acos(clampNum(dot, -1, 1));
+  const s = Math.sin(th);
+  const ka = Math.sin((1 - t) * th) / s;
+  const kb = Math.sin(t * th) / s;
   out[0] = a[0]! * ka + bx * kb;
   out[1] = a[1]! * ka + by * kb;
   out[2] = a[2]! * ka + bz * kb;

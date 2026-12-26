@@ -108,6 +108,7 @@ export class ViewFraming {
     camera.updateProjectionMatrix();
   }
 
+  /** What covers the view's sides (an editor's open panels): frames fit and centre in the rest. */
   setInsets(read: (() => FrameInsets) | null): void {
     this.insets = read;
   }

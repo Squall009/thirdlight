@@ -14,13 +14,15 @@ import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 
 import type { CommandError } from '@thirdlight/commands';
 
-import { headerKey, importCacheSegments, importedArtifactFile, locateImportedByKey, readHeader, readHeld, replaceGameFile, writeHeader, writeImported, type ImportHeader, type ImportKey } from './asset-files';
+import { headerKey, holdBytes, importCacheSegments, importedArtifactFile, isHeld, locateImportedByKey, readGameFile, readHeader, readHeld, replaceGameFile, writeHeader, writeImported, type ImportHeader, type ImportKey } from './asset-files';
 import { defaultFreeSpace, resolveProjectFile, type ContentConfig, type ContentContext } from './content-store';
 import { sha256HexNative } from './digest';
 import { stageLimitError } from './content-stage';
 import { pathRejected } from './errors';
 import { FileStamps, sameStamp, stampOf, STAMP_RACY_MS, type HashedFile } from './file-stamps';
 import { writeUploadedFile } from './folder-import';
+import { placeFiles, type PlacedFile } from './placed-files';
+import { findReceipts, type FoundReceipt } from './studio-receipts';
 import { defaultOps, type WriteOps } from './write';
 
 export { importKeyOfConverted, type ImportKey } from './asset-files';
@@ -29,6 +31,9 @@ export type { HashedFile } from './file-stamps';
 export { graphInstanceId, graphMaterialOf, readGlbImportSettings } from './glb-import-settings';
 export { propStampBlob, type StampImageDecode } from './prop-stamps';
 export { modelBricksBlob, modelBricksKey, propStampKey } from '@thirdlight/project-model';
+export { modelNamesOf, type ModelNames } from './model-names';
+export type { PlacedFile } from './placed-files';
+export type { FoundReceipt } from './studio-receipts';
 
 /** Where a project's files are (absolute folders; `gameFolder` null: the project folder is its own). */
 export interface ImportPlace {
@@ -170,4 +175,45 @@ export function replaceGameFolderFile(place: ImportPlace, path: string, bytes: U
 /** Bytes the project holds by their digest: an upload waiting, or what a replace or a delete took out of the game folder (null: not held). */
 export function heldFile(place: ImportPlace, digest: string): Uint8Array | null {
   return readHeld(contextOf(place), digest);
+}
+
+/** The ones of these digests whose bytes are held. */
+export function heldAmong(place: ImportPlace, digests: readonly string[]): string[] {
+  const ctx = contextOf(place);
+  return digests.filter((d) => isHeld(ctx, d));
+}
+
+/** Hold bytes that came from outside until they are placed; refused when they are not `digest`'s (a damaged download). */
+export function holdFile(place: ImportPlace, bytes: Uint8Array, digest: string): { ok: true } | { ok: false; error: CommandError } {
+  if (sha256HexNative(bytes) !== digest) return { ok: false, error: pathRejected('', 'the bytes are not the ones they were said to be') };
+  const held = holdBytes(coreOf(place), contextOf(place), bytes);
+  return held.ok ? { ok: true } : held;
+}
+
+/** Hold what these game-folder files hold now (one that is not there is passed over): somebody else may be about to replace them. */
+export function holdGameFiles(place: ImportPlace, paths: readonly string[]): { ok: true } | { ok: false; error: CommandError } {
+  const ctx = contextOf(place);
+  for (const path of paths) {
+    const bytes = readGameFile(ctx, path);
+    const held = bytes === null ? null : holdBytes(coreOf(place), ctx, bytes);
+    if (held?.ok === false) return held;
+  }
+  return { ok: true };
+}
+
+/** Put held bytes in files' places, all or none (`placeFiles`); `files`: the ones written, as they are now. */
+export function placeGameFiles(place: ImportPlace, files: readonly PlacedFile[]): { ok: true; files: HashedFile[] } | { ok: false; error: CommandError } {
+  const ctx = contextOf(place);
+  const placed = placeFiles(coreOf(place), ctx, files);
+  if (!placed.ok) return placed;
+  const now = files.map(({ path, want }) => {
+    const r = want === null ? null : resolveProjectFile(ctx, path);
+    return r?.ok === true ? writtenFile(r.real, want!) : null;
+  });
+  return { ok: true, files: now.filter((f) => f !== null) };
+}
+
+/** The receipts of the game folder (`studio-receipts.ts`). */
+export function gameReceipts(place: ImportPlace): FoundReceipt[] {
+  return findReceipts(contextOf(place));
 }
