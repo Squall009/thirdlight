@@ -166,9 +166,8 @@ function capsulesOf(chars: readonly CharacterBoxSpec[], curr: ReadonlyMap<string
  * stand switch as a player character arrives on it, an interact switch while
  * one is on it and its action (absent: interact) is pressed; `once` spends it.
  */
-function switchFires(s: Switch, on: readonly string[], actionOf: (characterId: string) => ActionFrame): boolean {
-  const inside = on.length > 0;
-  const fire = s.mode === 'stand' ? inside && !s.inside : on.some((id) => actionOf(id).actions?.[s.action]?.p === 'pressed');
+function switchFires(s: Switch, inside: boolean, pressed: boolean): boolean {
+  const fire = s.mode === 'stand' ? inside && !s.inside : pressed;
   s.inside = inside;
   if (!fire || s.spent) return false;
   if (s.once) s.spent = true;
@@ -929,8 +928,14 @@ export class GameplayBlocks {
       if (this.inactive.has(s.id)) continue;
       const at = this.worldOf(s.id);
       const q = this.host.curr.get(s.id)?.rotation ?? [0, 0, 0, 1];
-      const on = at === null ? [] : caps.filter(({ a, b, r }) => capsuleInBox(a, b, r, at, q, s.half3)).map((c) => c.id);
-      if (switchFires(s, on, actionOf)) this.emit(s.signal);
+      let inside = false;
+      let pressed = false;
+      if (at !== null) for (const { id, a, b, r } of caps) {
+        if (!capsuleInBox(a, b, r, at, q, s.half3)) continue;
+        inside = true;
+        pressed ||= actionOf(id).actions?.[s.action]?.p === 'pressed';
+      }
+      if (switchFires(s, inside, pressed)) this.emit(s.signal);
     }
   }
 

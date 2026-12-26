@@ -413,20 +413,28 @@ export function validateActionFrame(
     if (!r.ok) return r;
     roster = r.entries;
   }
-  const withExtras2 = <F extends ActionFrame>(f: F): F => (press === undefined ? withExtras0(f) : { ...withExtras0(f), press });
-  const withExtras1 = <F extends ActionFrame>(f: F): F => (dialogueInputs === undefined ? withExtras2(f) : { ...withExtras2(f), dialogue: dialogueInputs });
-  const withExtras3 = <F extends ActionFrame>(f: F): F => (assetAnswers === undefined ? withExtras1(f) : { ...withExtras1(f), assets: assetAnswers });
-  const withExtras4 = <F extends ActionFrame>(f: F): F => (netEvents === undefined ? withExtras3(f) : { ...withExtras3(f), net: netEvents });
-  const withExtras5 = <F extends ActionFrame>(f: F): F => (netSent === undefined ? withExtras4(f) : { ...withExtras4(f), netSent });
-  const withExtras6 = <F extends ActionFrame>(f: F): F => (netTime === undefined ? withExtras5(f) : { ...withExtras5(f), netTime: netTime as number });
-  const withExtras = <F extends ActionFrame>(f: F): F => (players === undefined && roster === undefined ? withExtras6(f) : { ...withExtras6(f), ...(players !== undefined ? { players } : {}), ...(roster !== undefined ? { roster } : {}) });
-  const withExtras0 = <F extends ActionFrame>(f: F): F => (pointer === undefined && commands === undefined && uiEvents === undefined && saves === undefined && input === undefined ? f : { ...f, ...(commands !== undefined ? { commands } : {}), ...(saves !== undefined ? { saves } : {}), ...(pointer !== undefined ? { pointer } : {}), ...(uiEvents !== undefined ? { ui: uiEvents } : {}), ...(input !== undefined ? { input } : {}) });
-  const rawActions = value['actions'];
-  // Commands, the pointer and UI events only when present (a frame without them stays as it was).
-  if (rawActions === undefined) return { ok: true, frame: withExtras({ stepIndex }) };
-  const checked = validateActionValues(rawActions, previous?.actions);
-  if (!checked.ok) return checked;
-  return { ok: true, frame: withExtras({ stepIndex, actions: checked.actions }) };
+  let actions: ActionFrame['actions'];
+  if (value['actions'] !== undefined) {
+    const checked = validateActionValues(value['actions'], previous?.actions);
+    if (!checked.ok) return checked;
+    actions = checked.actions;
+  }
+  // Only what the frame carries, in this order (every step makes one: no copies on the way).
+  const frame: { -readonly [K in keyof ActionFrame]: ActionFrame[K] } = actions !== undefined ? { stepIndex, actions } : { stepIndex };
+  if (commands !== undefined) frame.commands = commands;
+  if (saves !== undefined) frame.saves = saves;
+  if (pointer !== undefined) frame.pointer = pointer;
+  if (uiEvents !== undefined) frame.ui = uiEvents;
+  if (input !== undefined) frame.input = input;
+  if (press !== undefined) frame.press = press;
+  if (dialogueInputs !== undefined) frame.dialogue = dialogueInputs;
+  if (assetAnswers !== undefined) frame.assets = assetAnswers;
+  if (netEvents !== undefined) frame.net = netEvents;
+  if (netSent !== undefined) frame.netSent = netSent;
+  if (netTime !== undefined) frame.netTime = netTime;
+  if (players !== undefined) frame.players = players;
+  if (roster !== undefined) frame.roster = roster;
+  return { ok: true, frame };
 }
 
 /**

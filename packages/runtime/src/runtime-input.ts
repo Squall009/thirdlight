@@ -154,6 +154,30 @@ export class RuntimeInput {
     });
   }
 
+  /** Whether anything the host queued waits for a frame. */
+  private get waiting(): boolean {
+    const { players, net } = this.host;
+    return this.saveQueue.length > 0 || this.debugCommands.pending || this.uiQueue.length > 0 || this.dialogueQueue.length > 0 || this.assetAnswerQueue.length > 0 || players.queuedCount > 0 || net.pending > 0;
+  }
+
+  /**
+   * The frame with what the host queued (so a recording keeps it): storage's
+   * answers, debug commands, UI events, dialogue inputs, the answers to asset
+   * loads, players who come and go, and the network's events in arrival
+   * order. (Apart from `sample`: the functions it hands on would be made at
+   * every step, with nothing waiting too.)
+   */
+  private withQueued(raw: unknown): unknown {
+    const { players, net } = this.host;
+    raw = rideOnFrame(raw, 'saves', this.saveQueue.length, (n) => this.saveQueue.splice(0, n), MAX_FRAME_SAVE_EVENTS);
+    raw = rideOnFrame(raw, 'commands', this.debugCommands.pending ? 1 : 0, (n) => this.debugCommands.take(n), MAX_FRAME_COMMANDS);
+    raw = rideOnFrame(raw, 'ui', this.uiQueue.length, (n) => this.uiQueue.splice(0, n), MAX_FRAME_UI_EVENTS);
+    raw = rideOnFrame(raw, 'dialogue', this.dialogueQueue.length, (n) => this.dialogueQueue.splice(0, n), DIALOGUE_FRAME_INPUTS);
+    raw = rideOnFrame(raw, 'assets', this.assetAnswerQueue.length, (n) => this.assetAnswerQueue.splice(0, n), MAX_FRAME_ASSET_ANSWERS);
+    raw = rideOnFrame(raw, 'roster', players.queuedCount, (n) => players.takeQueued(n), MAX_ROSTER_ENTRIES);
+    return rideOnFrame(raw, 'net', net.pending, (n) => net.take(n), MAX_FRAME_NET_EVENTS);
+  }
+
   /** Sample the step's frame; throws `InputSourceError` (the source threw) or `InputFrameError` (the frame is invalid). */
   sample(stepIndex: number): ActionFrame {
     let raw: unknown;
@@ -163,16 +187,7 @@ export class RuntimeInput {
       throw new InputSourceError(messageOf(e));
     }
     const host = this.host;
-    // What the host queued rides on this step's frame (so a recording keeps it): storage's answers,
-    // debug commands, UI events, dialogue inputs and the answers to asset loads.
-    raw = rideOnFrame(raw, 'saves', this.saveQueue.length, (n) => this.saveQueue.splice(0, n), MAX_FRAME_SAVE_EVENTS);
-    raw = rideOnFrame(raw, 'commands', this.debugCommands.pending ? 1 : 0, (n) => this.debugCommands.take(n), MAX_FRAME_COMMANDS);
-    raw = rideOnFrame(raw, 'ui', this.uiQueue.length, (n) => this.uiQueue.splice(0, n), MAX_FRAME_UI_EVENTS);
-    raw = rideOnFrame(raw, 'dialogue', this.dialogueQueue.length, (n) => this.dialogueQueue.splice(0, n), DIALOGUE_FRAME_INPUTS);
-    raw = rideOnFrame(raw, 'assets', this.assetAnswerQueue.length, (n) => this.assetAnswerQueue.splice(0, n), MAX_FRAME_ASSET_ANSWERS);
-    raw = rideOnFrame(raw, 'roster', host.players.queuedCount, (n) => host.players.takeQueued(n), MAX_ROSTER_ENTRIES);
-    // The network events, in arrival order (the rest wait for the next step).
-    raw = rideOnFrame(raw, 'net', host.net.pending, (n) => host.net.take(n), MAX_FRAME_NET_EVENTS);
+    if (this.waiting) raw = this.withQueued(raw);
     // The step's local time on the network clock (a replayed frame carries its own).
     const netTime = host.net.stamp();
     if (netTime !== undefined && typeof raw === 'object' && raw !== null && (raw as ActionFrame).netTime === undefined) raw = { ...(raw as ActionFrame), netTime };
