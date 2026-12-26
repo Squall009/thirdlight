@@ -117,11 +117,10 @@ describe('addresses and labels over HTTP', () => {
     // The labelled one is loadable: only "plain" is named.
     expect(lines.at(-1)!.message).toContain('A script names an asset that isn\'t loadable');
     expect(lines.at(-1)!.message).not.toContain('"labelled"');
-    const count = lines.length;
+    expect(lines).toHaveLength(1);
+    // Once it is loadable the row goes.
     expect((await command('setLabels', { items: [{ kind: 'asset', id: 'plain' }], add: ['sfx'] })).status).toBe(200);
-    // Nothing new is reported once it is loadable.
-    await new Promise((res) => setTimeout(res, 200));
-    expect((await problems()).filter((p) => p.code === 'script_names_unloadable_asset')).toHaveLength(count);
+    await expect.poll(async () => (await problems()).filter((p) => p.code === 'script_names_unloadable_asset'), { timeout: 10_000 }).toEqual([]);
   }, 60_000);
 
   it('a project whose sidecars predate addresses labels the assets its scripts name, once, and reports it', async () => {
@@ -184,4 +183,28 @@ describe('addresses and labels over HTTP', () => {
     expect((await problems('legacy-0002')).filter((p) => p.code === 'project_upgraded')).toEqual([]);
     expect(opened).toBeGreaterThan(0);
   }, 120_000);
+
+  it('a sound a script\'s sound field starts with is no Problem: the build takes it along', async () => {
+    put('assets/fields/in-field.wav', WAV);
+    put('assets/fields/in-code.ogg', OPUS);
+    expect((await command('importAssets', { folder: 'assets/fields' })).status).toBe(200);
+    const publish = async (behaviorId: string, text: string): Promise<void> => {
+      const send = async () => await api(`${tb.authUrl}/api/v1/projects/${PID}/content/behaviors/source`, { body: { behaviorId, displayName: behaviorId, expectedRevision: revision(), requestId: mkRequestId(), container: { files: [{ path: 'src/index.ts', text }] } }, token: tb.adminToken, origin: null });
+      expect((await command('publishBehavior', { behaviorId, displayName: behaviorId, mode: 'declaration-create', declaration: { properties: [] } })).status).toBe(200);
+      const asked = (await send()).json as { error: { code: string; sourceDigest: string } };
+      expect(asked.error.code, JSON.stringify(asked)).toBe('behavior_trust_unacknowledged');
+      expect((await command('acknowledgeBehaviorTrust', { sourceDigest: asked.error.sourceDigest })).status).toBe(200);
+      const published = await send();
+      expect(published.status, JSON.stringify(published.json)).toBe(200);
+    };
+    const named = async (): Promise<string> => (await problems()).filter((p) => p.code === 'script_names_unloadable_asset').map((p) => p.message).join('\n');
+    await publish('bell', "export const properties = { sound: property.assetRef('in-field') };\nexport default { step(_state, ctx) { if (ctx.stepIndex === 1) ctx.audio.play(ctx.properties.sound); } };\n");
+    // Its neighbour names the other sound in its code only, and is told so in the same check.
+    await publish('horn', "export default { step(_state, ctx) { if (ctx.stepIndex === 1) ctx.audio.play('in-code'); } };\n");
+    await expect.poll(named, { timeout: 10_000 }).toContain('"in-code" (script horn)');
+    expect(await named()).not.toContain('in-field');
+    const shipped = exportContentOf(await exportProject()).assets.map((x) => x.assetId);
+    expect(shipped).toContain('in-field');
+    expect(shipped).not.toContain('in-code');
+  }, 60_000);
 });

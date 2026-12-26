@@ -292,7 +292,8 @@ export const NODE_SIDE_ALLOWED = {
     // zlib (the PNG decoder's inflate), os (the encoder pool sized by the
     // host's cores and memory). stream, stream/promises and fs/promises: desktop builds write archives of
     // hundreds of megabytes through zlib streams and async file writes, never holding the event loop.
-    node: ['http', 'fs', 'fs/promises', 'path', 'crypto', 'child_process', 'worker_threads', 'zlib', 'os', 'stream', 'stream/promises'],
+    // perf_hooks: how long the server's thread has waited, the clock a script's build is timed with (content.ts).
+    node: ['http', 'fs', 'fs/promises', 'path', 'crypto', 'child_process', 'worker_threads', 'zlib', 'os', 'perf_hooks', 'stream', 'stream/promises'],
     typesOnly: { 'project-model': true },
     // Value subpaths (pure code that cannot mutate a project): the backend runs
     // the model's own checks rather than a copy. One reason each:

@@ -537,6 +537,8 @@ export function createBehaviorCompiler(
   options: {
     pinnedModules?: readonly PinnedModuleRef[];
     now?: () => number;
+    /** What builds are timed with instead of `now`: the time the host's thread waited, where it does other work while esbuild builds. */
+    buildClock?: () => number;
     build?: BehaviorCompileOptions['build'];
     /** Successful compiles kept (least recently used first out; default 256, 0: none). */
     cacheEntries?: number;
@@ -545,7 +547,8 @@ export function createBehaviorCompiler(
   const pinnedModules = options.pinnedModules ?? M2_PINNED_MODULES;
   // One compiled-library cache per instance (a library compiles once per build).
   const compileOptions: BehaviorCompileOptions = { libraryCache: createLibraryCache() };
-  if (options.now !== undefined) compileOptions.now = options.now;
+  const buildClock = options.buildClock ?? options.now;
+  if (buildClock !== undefined) compileOptions.now = buildClock;
   if (options.build !== undefined) compileOptions.build = options.build;
   // A compile is a pure function of its input and this compiler (a custom `build` is not
   // cached), so a successful one is kept by the digest of what it compiled: the source container, the
