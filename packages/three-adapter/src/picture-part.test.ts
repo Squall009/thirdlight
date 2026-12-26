@@ -238,6 +238,17 @@ describe('a stack under a scale that steps', () => {
     pipeline.dispose();
   });
 
+  it('reads whole textures where it is drawn at the screen\'s size', () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    for (const aa of ['taau', 'fxaa', 'none'] as const) {
+      const { pipeline, frame } = stack({ ...ALL, aa, upscale: null });
+      frame();
+      expect(pipeline.meterSource().part, aa).toBeNull();
+      expect(said.mock.calls, aa).toEqual([]);
+      pipeline.dispose();
+    }
+  });
+
   it('a new largest scale is what its textures are made for next', () => {
     const { pipeline, frame } = stack({ ...ALL, upscale: { filter: 'bilinear', scale: 0.5, most: 0.5 } });
     frame();

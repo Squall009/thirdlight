@@ -13,9 +13,9 @@ import { setHeldSight } from './held-sight';
 import { variantSource } from './material-variant';
 import { heldMotion, motionVectorOutput, objectMotion, setMotionCamera } from './motion-vectors';
 import { PicturePart, partTexture } from './picture-part';
-import { fragmentWgslOf, glslRenderer, litScene, wgslOf, wgslRenderer } from './test-wgsl';
+import { drawnBeforeOf, fragmentWgslOf, glslRenderer, litScene, wgslOf, wgslRenderer } from './test-wgsl';
 
-const { ivec2, mrt, output, uniform, uv, vec4 } = TSLTyped as any;
+const { ivec2, mrt, output, pass, uniform, uv, vec4 } = TSLTyped as any;
 
 type Vec = { x: number; y: number; z: number; w: number };
 
@@ -118,6 +118,20 @@ describe('a picture for the stages that ask what stands around a surface', () =>
         expect(shown(kind, new THREE.MeshStandardMaterial(), [0, 0, 50]).depth, kind).toBeLessThan(deep);
         expect(worldDepth(camera.near * 1.125, kind === 'logarithmic'), kind).toBeGreaterThan(deep);
       }
+    }
+  });
+
+  it('is read whole from a pass of three\'s own, which is drawn before', () => {
+    for (const renderer of [wgslRenderer(), glslRenderer()]) {
+      const scenePass = pass(new THREE.Scene(), camera);
+      const depth = worldPicture(scenePass).getTextureNode('depth');
+      const material = new THREE.NodeMaterial();
+      material.fragmentNode = vec4(depth.sample(uv()).r, depth.size().x, 0, 1);
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(), material);
+      const text = fragmentWgslOf(renderer, new THREE.Scene(), mesh);
+      expect(text).toMatch(/textureDimensions\(|textureSize\(/);
+      expect(text).not.toMatch(/min\(/);
+      expect(drawnBeforeOf(renderer, new THREE.Scene(), mesh)).toEqual([scenePass]);
     }
   });
 });
