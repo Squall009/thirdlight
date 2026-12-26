@@ -50,9 +50,10 @@ export class PooledCharacters {
     private readonly draws: (mesh: THREE.Mesh) => boolean = () => true,
   ) {}
 
-  /** Object `id` draws the skinned meshes under `root`, all on `skeleton`: told again when they are others. */
-  put(id: string, skeleton: THREE.Skeleton, root: THREE.Object3D): void {
+  /** Object `id` draws the skinned meshes under `root`, all on `skeleton` (null: a model without bones): told again when they are others. */
+  put(id: string, skeleton: THREE.Skeleton | null, root: THREE.Object3D): void {
     if (this.characters.get(id)?.skeleton !== skeleton) this.drop(id);
+    if (skeleton === null) return;
     const meshes: THREE.SkinnedMesh[] = [];
     root.traverse((o) => {
       const mesh = o as THREE.SkinnedMesh;

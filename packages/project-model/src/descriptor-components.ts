@@ -96,7 +96,7 @@ export const model: ComponentDescriptor = {
       list('screenSizes', 'Switch sizes', `Below each screen size (the share of the view's height the piece covers) the next level takes over; decreasing, each in (0, 1], 1-${LOD_SCREEN_SIZES_MAX}.`, num('*', 'Size', 'A screen size.', { min: 0, minExclusive: true, max: 1, step: 0.001 }), { minItems: 1, maxItems: LOD_SCREEN_SIZES_MAX }),
       num('cullSize', 'Cull size', 'Below this screen size the object is not drawn (absent: always drawn; less than 1).', { min: 0, minExclusive: true, max: 1, maxExclusive: true, step: 0.001 }),
     ]),
-    enm('skeleton', 'Skeleton', 'Shared: its skinned meshes draw from one bone palette (one skeleton for the whole model) instead of a copy each. A model wearing parts always shares one.', MODEL_SKELETON_MODES, { labels: { shared: 'Shared' } }),
+    enm('skeleton', 'Skeleton', 'Retired: every model draws all its skinned meshes from one skeleton. Kept on an object that has it, read by nothing.', MODEL_SKELETON_MODES, { labels: { shared: 'Shared' }, retired: true }),
     obj('springs', 'Swinging parts', "How much the model's spring joints swing here, when its file has any (a character's hair, cloak, skirt): 0 is off, 1 is as the file says. They need an animator on the object.", [
       num('hair', 'Hair', 'How much hair swings (0: only as the clips move it).', { min: 0, max: 1, step: 0.05, default: 1 }),
       num('cloth', 'Cloth', 'How much cloaks and skirts swing (0: only as the clips move them).', { min: 0, max: 1, step: 0.05, default: 1 }),

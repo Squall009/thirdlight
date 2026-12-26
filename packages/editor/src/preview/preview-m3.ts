@@ -631,8 +631,8 @@ export function bootstrapPreviewM3(): void {
       ...spawnedObservation(h.host.runtime),
       ...rendererObservation(h),
       ...effectsObservation(h),
-      // The parts characters wear (counters) and the parts that could not be worn.
       ...charactersObservation(h),
+      // The parts characters wear (counters) and the parts that could not be worn.
       ...partsObservation(h),
       ...(behaviors !== null ? { behaviors } : {}),
       ...(entityId !== undefined ? animatorPoseOf(h.host.runtime, entityId) : {}),

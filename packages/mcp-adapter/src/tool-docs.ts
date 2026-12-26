@@ -347,7 +347,7 @@ export const TOOL_DETAILS = {
     'controllers may name them. Swappable parts: a skinned GLB made on a rig\'s skeleton is marked setAssetOptions {assetId, partFor: rigModelAssetId | null} ' +
     '(refused part_bones_missing, naming the bones, when the part has a bone the rig lacks; both need the joint lists an inspection proposal carries as skin, which publishAsset takes as is); a GLB with no mesh (a bare skeleton) imports as a rig too; an object with that model wears parts with setComponent "parts" ' +
     '{slots: {<slot name>: {asset: partAssetId | null, castShadow?: false}}} (at most 32 slots; a slot names only parts of the object\'s model). ' +
-    'setComponent "model" {..., skeleton: "shared"} draws its skinned meshes from one bone palette (a model wearing parts always does). The old modelAnimation idle/run/airborne component becomes an animator controller when the project ' +
+    'The old modelAnimation idle/run/airborne component becomes an animator controller when the project ' +
     'is opened. The player\'s animators get speed, grounded, velocityY and a landed trigger ' +
     'automatically; scripts use ctx.animator(entityId)?.set/trigger/state(layer?)/play(state, fade?, layer?, normalizedTime?). Input: setInput {input: {actions: [{name, type: ' +
     'button|axis1d|axis2d, map: gameplay|ui, bindings: [{kind: "key", code: KeyboardEvent.code} | {kind: "gamepadButton", button} | ' +

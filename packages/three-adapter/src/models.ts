@@ -1079,7 +1079,6 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     const assetId = modelEntities.get(id);
     return rec === undefined || rec.disposed || assetId === undefined ? null : { assetId, instance: rec.instance };
   };
-  /** The models with bones, on the palette pool from their arrival to their going. */
   const pooled = ctx.skinPalettes === undefined || ctx.skinPalettes === null ? null : new PooledCharacters(ctx.skinPalettes, ctx.drawOf ?? (() => null), ctx.draws);
   /** The parts objects wear (character-parts.ts). */
   const parts = createCharacterParts({ hold: holdAsset, release: (h) => void (resources.releaseHolder(h), ownHolders.delete(h)), holderOf: entityHolder, readyResource, partForOf: (a) => rowsByAsset.get(a)?.partFor,
@@ -1231,8 +1230,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       };
       attached.set(entityId, rec);
       rec.undoMaterials = applyMaterials(entityId, assetId, instance.root);
-      const rig = rigSkeletonOf(instance.glbRoot);
-      if (rig !== null) pooled?.put(entityId, rig.skeleton, instance.root);
+      pooled?.put(entityId, rigSkeletonOf(instance.glbRoot)?.skeleton ?? null, instance.root);
       ctx.onAttached?.(entityId, instance.root);
       parts.rigAttached(entityId, assetId, instance);
       const anim = modelAnimationEntities.get(entityId);

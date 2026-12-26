@@ -835,19 +835,13 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
       }
       case 'position': {
         const space = str(field(node, 'space'), 'world');
-        if (space === 'object') {
-          objectFrame = ownDraw = true;
-          return one('position', T.positionLocal);
-        }
+        if (space === 'object') return one('position', builtin(scope, node.id, 'positionObject', stage));
         if (space === 'view') return one('position', stage === 'vertex' ? T.modelViewMatrix.mul(T.vec4(T.positionLocal, 1)).xyz : T.positionView);
         return one('position', posWorld(stage));
       }
       case 'normal': {
         const space = str(field(node, 'space'), 'world');
-        if (space === 'object') {
-          objectFrame = ownDraw = true;
-          return one('normal', T.normalLocal);
-        }
+        if (space === 'object') return one('normal', builtin(scope, node.id, 'normalObject', stage));
         if (space === 'view') return one('normal', stage === 'vertex' ? T.transformNormalToView(T.normalLocal) : T.normalViewGeometry);
         return one('normal', builtin(scope, node.id, 'normalWorld', stage));
       }
