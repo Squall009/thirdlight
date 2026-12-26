@@ -53,25 +53,31 @@ export interface EditOptions {
   readonly budgetBytes?: number;
   /** When given, every chunk the edit can touch must be loaded; otherwise the edit is refused before any write. */
   readonly loaded?: (gridId: number, cx: number, cy: number, cz: number) => boolean;
+  /** False: nobody undoes the edit (a running game's), so its changed chunks are listed without their before-images. */
+  readonly undo?: boolean;
 }
 
 /** One chunk as it was before an edit: its changed cells' old voxels, or its whole image (null: it was absent, all air). */
 export type ChunkBefore = { readonly kind: 'delta'; readonly delta: CellDelta } | { readonly kind: 'image'; readonly bytes: Uint8Array | null };
 
-/** A chunk an edit changed, with what undoing it writes back. */
-export interface ChunkUndo {
+/** A chunk an edit changed. */
+export interface EditedChunk {
   readonly grid: number;
   readonly cx: number;
   readonly cy: number;
   readonly cz: number;
+}
+
+/** A chunk an edit changed, with what undoing it writes back. */
+export interface ChunkUndo extends EditedChunk {
   readonly before: ChunkBefore;
 }
 
-export interface EditOutcome {
+export interface EditOutcome<Changed extends EditedChunk = ChunkUndo> {
   /** Cells whose voxel changed (0: the command changed nothing). */
   readonly cells: number;
   /** Changed chunks in key order: the undo record and the chunks to rebuild and save. */
-  readonly chunks: readonly ChunkUndo[];
+  readonly chunks: readonly Changed[];
   /** The fields (a PLANE_BIT mask, record.ts) that changed in any cell. */
   readonly fields: number;
   /**
@@ -639,7 +645,9 @@ function planChunks(grid: ChunkGrid, plan: Plan): ChunkCoord[] {
  * returns the changed cells and the undo record. Refuses with
  * {@link EditRefused} before writing anything.
  */
-export function applyEdit(grids: EditGrids, cmd: VoxelEditCommand, opts: EditOptions = {}): EditOutcome {
+export function applyEdit(grids: EditGrids, cmd: VoxelEditCommand, opts: EditOptions & { readonly undo: false }): EditOutcome<EditedChunk>;
+export function applyEdit(grids: EditGrids, cmd: VoxelEditCommand, opts?: EditOptions): EditOutcome;
+export function applyEdit(grids: EditGrids, cmd: VoxelEditCommand, opts: EditOptions = {}): EditOutcome<EditedChunk> {
   const store = grids.store(cmd.grid);
   if (store === undefined) throw new EditRefused('grid_unknown', `grid ${cmd.grid} is not loaded`);
   const grid = store.grid;
@@ -660,7 +668,7 @@ export function applyEdit(grids: EditGrids, cmd: VoxelEditCommand, opts: EditOpt
   const next: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
   // A copy reads its whole source before the first write: what each written cell takes.
   const copied = plan.copy === undefined ? null : copyValues(plan.copy.cmd, (x, y, z) => valueOf(store.voxelAt(x, y, z, old)));
-  const undo: ChunkUndo[] = [];
+  const edited: (EditedChunk | ChunkUndo)[] = [];
   let changed = 0;
   let fields = 0;
   let parts = 0;
@@ -734,9 +742,10 @@ export function applyEdit(grids: EditGrids, cmd: VoxelEditCommand, opts: EditOpt
     }
     if (delta.count === 0) continue;
     changed += delta.count;
-    undo.push({ grid: cmd.grid, cx: c.cx, cy: c.cy, cz: c.cz, before: beforeOf(store, c, delta, form) });
+    const at: EditedChunk = { grid: cmd.grid, cx: c.cx, cy: c.cy, cz: c.cz };
+    edited.push(opts.undo === false ? at : { ...at, before: beforeOf(store, c, delta, form) });
   }
-  return { cells: changed, chunks: undo, fields, parts, materialSwaps: [...swaps].sort((a, b) => a - b) };
+  return { cells: changed, chunks: edited, fields, parts, materialSwaps: [...swaps].sort((a, b) => a - b) };
 }
 
 /**

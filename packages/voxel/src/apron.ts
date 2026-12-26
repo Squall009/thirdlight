@@ -17,7 +17,7 @@
  */
 import { chunkInWorld, type CellGrid } from './coords';
 import { readValue, valueOf, type VoxelRecord } from './record';
-import type { VoxelStoreCandidate } from './store';
+import { chunkReaderOf, type VoxelStoreCandidate } from './store';
 
 /** Strips around a chunk: one per touching neighbour. */
 export const APRON_STRIPS = 26;
@@ -68,6 +68,9 @@ export function apronCellCount(edge: number, radius: number): number {
   return s * s * s - edge * edge * edge;
 }
 
+/** A cell's value as it is (what an apron asks a chunk's reader). */
+const itself = (value: number): number => value;
+
 /** Throws unless R fits the chunk edge (0 ≤ R ≤ E, an integer). */
 export function checkRadius(edge: number, radius: number): void {
   if (!Number.isInteger(radius) || radius < 0 || radius > edge) throw new RangeError(`dependency radius ${radius} must be an integer in 0 … ${edge}`);
@@ -79,7 +82,7 @@ export function checkRadius(edge: number, radius: number): void {
  * or known to be air); an apron over an unknown neighbour would be wrong,
  * so it throws instead. Neighbours outside the world are air.
  */
-export function buildApron(store: Pick<VoxelStoreCandidate, 'grid' | 'voxelAt' | 'chunkForm'>, cx: number, cy: number, cz: number, radius: number, known?: (cx: number, cy: number, cz: number) => boolean): Apron {
+export function buildApron(store: Pick<VoxelStoreCandidate, 'grid' | 'voxelAt' | 'chunkForm' | 'chunkReader'>, cx: number, cy: number, cz: number, radius: number, known?: (cx: number, cy: number, cz: number) => boolean): Apron {
   const grid = store.grid;
   const edge = grid.edge;
   checkRadius(edge, radius);
@@ -108,9 +111,8 @@ export function buildApron(store: Pick<VoxelStoreCandidate, 'grid' | 'voxelAt' |
   }
   offsets[APRON_STRIPS] = cells;
   const values = new Uint32Array(cells);
-  const ox = cx << grid.shift;
-  const oy = cy << grid.shift;
-  const oz = cz << grid.shift;
+  const s = grid.shift;
+  const m = grid.mask;
   for (let k = 0; k < APRON_STRIPS; k++) {
     if (dense[k] === 0) continue;
     const [bx, bz, by] = BANDS[k]!;
@@ -120,10 +122,12 @@ export function buildApron(store: Pick<VoxelStoreCandidate, 'grid' | 'voxelAt' |
     const sx = bandSize(edge, radius, bx);
     const sz = bandSize(edge, radius, bz);
     const sy = bandSize(edge, radius, by);
+    const read = chunkReaderOf(store, cx + bx - 1, cy + by - 1, cz + bz - 1, itself);
     let i = offsets[k]!;
-    for (let x = 0; x < sx; x++) for (let z = 0; z < sz; z++) for (let y = 0; y < sy; y++, i++) {
-      store.voxelAt(ox + x0 + x, oy + y0 + y, oz + z0 + z, v);
-      values[i] = valueOf(v);
+    // The band's cells by the neighbour's own index: a band lies in one neighbour, so a column runs on in it.
+    for (let x = 0; x < sx; x++) for (let z = 0; z < sz; z++) {
+      const from = (((((x0 + x) & m) << s) | ((z0 + z) & m)) << s) | (y0 & m);
+      for (let y = 0; y < sy; y++, i++) values[i] = read(from + y);
     }
   }
   return { edge, radius, dense, uniform, offsets, values };

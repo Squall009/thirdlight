@@ -176,7 +176,7 @@ export { canonicalFillMask, FillMaskError, maskColumns, maskCount, maskRows, row
 export { copyBoxes, copySourceOffset, type CopyBoxes } from './edit-copy';
 export { CellDelta, chunkScratch, decodeDenseChunk, DELTA_CELL_BYTES, denseValue, diffDense, encodeDenseChunk, exportOrAir, writeDenseValue } from './cell-delta';
 export { checkStampShape, STAMP_SIDE_MAX, stampShapeHash, type StampResolver, type StampShape } from './stamp-shape';
-export { applyEdit, applyUndo, chunkWorstUndoBytes, editBounds, editBoxes, editChunks, EditRefused, UNDO_CHUNK_HEADER_BYTES, UNDO_IMAGE_CHECK_BYTES, UNDO_MEMORY_BUDGET_BYTES, undoRecordBytes, type ChunkBefore, type ChunkUndo, type EditGrids, type EditOptions, type EditOutcome, type EditRefusal } from './edit-apply';
+export { applyEdit, applyUndo, chunkWorstUndoBytes, editBounds, editBoxes, editChunks, EditRefused, UNDO_CHUNK_HEADER_BYTES, UNDO_IMAGE_CHECK_BYTES, UNDO_MEMORY_BUDGET_BYTES, undoRecordBytes, type ChunkBefore, type ChunkUndo, type EditedChunk, type EditGrids, type EditOptions, type EditOutcome, type EditRefusal } from './edit-apply';
 export { chunkUndos, decodeUndoRecord, encodeUndoRecord, isTileUndo, undoEntryBytes, UNDO_RECORD_VERSION, UndoStore, type TileUndo, type UndoEntry, type UndoSpill } from './undo-store';
 export {
   applySave,

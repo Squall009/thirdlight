@@ -90,7 +90,7 @@ import { createDenseChunk } from './dense-chunk';
 import { DirtyTracker } from './dirty-tracker';
 import type { ChunkBox } from './grid-place';
 import type { CollisionRingBounds } from './collision-ring';
-import { applyEdit, editBounds, editChunks, EditRefused, type ChunkUndo, type EditOutcome } from './edit-apply';
+import { applyEdit, editBounds, editChunks, EditRefused, type ChunkUndo, type EditedChunk, type EditOutcome } from './edit-apply';
 import type { VoxelEditCommand } from './edit-command';
 import { createWorldStore, type PaletteStore } from './palette-store';
 import type { ChunkSource } from './region-source';
@@ -551,6 +551,7 @@ export class VoxelStreamer {
       grid: this.grid,
       voxelAt: (x, y, z, out) => this.overlay.voxelAt(x, y, z, out),
       chunkForm: (cx, cy, cz) => this.overlay.chunkForm(cx, cy, cz),
+      chunkReader: (cx, cy, cz, of) => this.overlay.chunkReader(cx, cy, cz, of),
       chunkPayload: (cx, cy, cz) => this.merged.payload(cx, cy, cz),
     };
     const isComing = (cx: number, cy: number, cz: number): boolean => {
@@ -1304,13 +1305,13 @@ export class VoxelStreamer {
    * within the shader border, for a material or wetness change) is rebuilt
    * in the edit lane, with those of the task's other edits (stream-edits.ts).
    * Reads see the edit at once; the rebuilt sections swap in together (the
-   * `swap` event naming `group`).
+   * `swap` event naming `group`). It is a game's edit: no undo record is made.
    */
-  edit(cmd: VoxelEditCommand, stamps?: readonly { readonly id: string; readonly shape: StampShape }[]): EditOutcome & { readonly group: number } {
+  edit(cmd: VoxelEditCommand, stamps?: readonly { readonly id: string; readonly shape: StampShape }[]): EditOutcome<EditedChunk> & { readonly group: number } {
     const resolve = resolver(stamps);
     const box = editBounds(this.grid, cmd, resolve);
     this.edits.before(box);
-    const outcome = applyEdit({ store: (g) => (g === this.gridId ? this.overlay : undefined) }, cmd, { stamps: resolve, loaded: (g, cx, cy, cz) => g === this.gridId && this.isResident(cx, cy, cz) });
+    const outcome = applyEdit({ store: (g) => (g === this.gridId ? this.overlay : undefined) }, cmd, { stamps: resolve, loaded: (g, cx, cy, cz) => g === this.gridId && this.isResident(cx, cy, cz), undo: false });
     const group = this.edits.changed(outcome.chunks, box, this.pieces.feeds(outcome.parts, outcome.materialSwaps));
     return { ...outcome, group };
   }

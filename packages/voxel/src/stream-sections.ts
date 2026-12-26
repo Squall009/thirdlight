@@ -106,7 +106,7 @@ export type SectionEvent =
  * The voxels a derive reads: the resident world as the game sees it (the
  * base chunks with the runtime overlay laid over them).
  */
-export interface DeriveView extends Pick<VoxelStoreCandidate, 'grid' | 'voxelAt'> {
+export interface DeriveView extends Pick<VoxelStoreCandidate, 'grid' | 'voxelAt' | 'chunkReader'> {
   chunkForm(cx: number, cy: number, cz: number): 'absent' | 'uniform' | 'stored';
   /** A chunk's content for a job (its own arrays: they move to the worker). */
   chunkPayload(cx: number, cy: number, cz: number): ChunkPayload;
