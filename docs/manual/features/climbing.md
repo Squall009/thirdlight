@@ -53,7 +53,9 @@ project with no mark plays exactly as before.
   fits where it ends and on the way there. So it does not pull itself up
   under a low ceiling: it stays hanging, or jumps as usual.
 - Things may **move**: on a lift, a train or a swinging platform the
-  character hangs on, and is carried along.
+  character hangs on, and is carried along. So it is on a
+  [loose object](physics.md#loose-objects-crates-barrels-balls) that slides or turns: push a
+  crate to a wall, climb onto it, and reach the ledge above.
 - A player character is never something to hold.
 
 ## The moves

@@ -86,6 +86,7 @@ export function blockControls(blocks: () => GameplayBlocks | null, stepIndex: ()
       return blocks()?.climbMarks;
     },
     motionOf: (entityId: string) => blocks()?.carry.motionOf(entityId) ?? NO_MOTION,
+    holdMotion: (entityId: string, at: readonly [number, number, number]) => blocks()?.carry.holdMotion(entityId, [at[0], at[1], at[2]]) ?? NO_MOTION,
   });
   /** Per-object look overrides (`ctx.look`; the renderer applies them). */
   const look = Object.freeze({

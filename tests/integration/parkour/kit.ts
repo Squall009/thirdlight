@@ -70,8 +70,12 @@ function framesOf(script: (s: number) => Pressed, steps: number): ActionFrame[] 
   return out;
 }
 
-/** Plays `steps` steps of a scene and watches the player `who`; `eye`: the way the camera looks (rad) as the character's step says (page mode only; absent: along −Z). */
-export async function play(mode: Mode, scene: { snapshot: Any; physics: Any }, script: (s: number) => Pressed, steps: number, extra: Any = {}, who = 'player-0001', eye?: (s: Step) => number): Promise<Played> {
+/**
+ * Plays `steps` steps of a scene and watches the player `who`; `eye`: the way
+ * the camera looks (rad) as the character's step says (absent: along −Z);
+ * `also`: what else is read of the game after a step (both page mode only).
+ */
+export async function play(mode: Mode, scene: { snapshot: Any; physics: Any }, script: (s: number) => Pressed, steps: number, extra: Any = {}, who = 'player-0001', eye?: (s: Step) => number, also?: (rt: Any) => void): Promise<Played> {
   const h = await startHarness(mode, { snapshot: scene.snapshot, settings: SETTINGS, physics: scene.physics, digestSteps: true, replay: framesOf(script, steps), modules: MODULES_3D, host: { buildId: 'b' }, ...extra });
   const out: Step[] = [];
   if (mode === 'single') {
@@ -81,7 +85,10 @@ export async function play(mode: Mode, scene: { snapshot: Any; physics: Any }, s
       h.digests.push(stepDigest(rt));
       const c = rt.controllers.characterState(who);
       if (eye !== undefined && out.length > 0) rt.cameraYawSource = () => eye(out[out.length - 1]!);
-      while (c !== undefined && out.length < step) out.push({ x: c.position.x, y: c.position.y, z: c.position.z, grounded: c.grounded, facing: c.facing, move: c.parkour?.move ?? null, object: c.parkour?.object ?? null, progress: c.parkour?.progress ?? 0, along: c.parkour?.along ?? 0, up: c.parkour?.up ?? 0, height: c.height });
+      while (c !== undefined && out.length < step) {
+        also?.(rt);
+        out.push({ x: c.position.x, y: c.position.y, z: c.position.z, grounded: c.grounded, facing: c.facing, move: c.parkour?.move ?? null, object: c.parkour?.object ?? null, progress: c.parkour?.progress ?? 0, along: c.parkour?.along ?? 0, up: c.parkour?.up ?? 0, height: c.height });
+      }
       return false;
     });
   }

@@ -436,7 +436,7 @@ export class CharacterParkour {
     const far = lengthOf(off);
     if (far > LOST_M) return this.release(i, STILL, WAIT_DROP_S);
     const back = far > 1e-9 ? Math.min(1, FOLLOW_SPEED / this.t.hz / far) : 0;
-    const m = h.probe.motionOf(p.object);
+    const m = h.probe.carry(p.object, i.o);
     p.drift = { x: p.drift.x + m[0], y: p.drift.y + m[1], z: p.drift.z + m[2] };
     const steps = p.path.length - 1;
     if (p.step >= steps) {
@@ -475,8 +475,10 @@ export class CharacterParkour {
     if (this.missed > this.steps(HOLD_ON_S) || i.letGo) return this.release(i, STILL, WAIT_DROP_S);
     const [mx, my, mz] = this.moved;
     const e = found ?? { ...held, at: { x: held.at.x + mx, y: held.at.y + my, z: held.at.z + mz } };
-    this.moved = h.probe.motionOf(e.id);
-    this.ledge = e;
+    this.moved = h.probe.carry(e.id, i.o);
+    // What it holds may turn in this step: the next one looks for the edge the way it faces then.
+    const past = h.probe.carry(e.id, { x: i.o.x + e.out.x, y: i.o.y, z: i.o.z + e.out.z });
+    this.ledge = { ...e, out: unit(e.out.x + past[0] - this.moved[0], e.out.z + past[2] - this.moved[2]) };
     const a = this.ask(i, e.out);
     const sideways = Math.abs(a.side) >= PUSH && Math.abs(a.side) > Math.abs(a.rise);
     if (i.jump === 'pressed') {

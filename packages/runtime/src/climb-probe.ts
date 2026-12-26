@@ -109,9 +109,9 @@ export class ClimbProbe {
     return this.queries.raycast(from, dir, reach, this.passes);
   }
 
-  /** How far what carries an object moves this step (m). */
-  motionOf(id: string): readonly [number, number, number] {
-    return this.climb?.motionOf?.(id) ?? STILL;
+  /** How far an object takes along what holds on to it, with its body at `o`, in this step (m). */
+  carry(id: string, o: PhysicsVec3): readonly [number, number, number] {
+    return this.climb?.holdMotion?.(id, [o.x, o.y, o.z]) ?? STILL;
   }
 
   /** The edges a character could hold in a column, highest first. */
@@ -196,7 +196,8 @@ export class ClimbProbe {
     const out: Ledge[] = [];
     for (const l of near) {
       if (-(l.out.x * c.dir.x + l.out.z * c.dir.z) < FACING_MIN) continue;
-      const m = this.motionOf(l.id);
+      // The mark is where the step takes it; its colliders are still where the last one left them.
+      const m = this.climb?.motionOf?.(l.id) ?? STILL;
       const flat = l.along.x * l.along.x + l.along.z * l.along.z;
       const x0 = l.at.x - m[0];
       const z0 = l.at.z - m[2];

@@ -218,6 +218,8 @@ export interface BlocksHost {
   groundEntityId(characterId: string): string | null;
   /** The object a player character holds on to with its hands (absent or null: none): it is carried by it instead of by its ground. */
   heldEntityId?(characterId: string): string | null;
+  /** How far a body physics moves goes in this step at a place of the world (m), or null: the object is none (absent: a game without them). */
+  looseMotion?(entityId: string, at: readonly [number, number, number]): readonly [number, number, number] | null;
   /** The voxel worlds, for what a character may hold of their materials (absent: a game without one). */
   readonly voxels?: VoxelClimb;
   /** The plane a player character is locked to now (absent or null: free); a mover's push keeps to it. */
@@ -329,6 +331,7 @@ export class GameplayBlocks {
       parentOf: (id) => blocks.parents.get(id),
       groundEntityId: (id) => host.groundEntityId(id),
       heldEntityId: (id) => host.heldEntityId?.(id) ?? null,
+      looseMotion: (id, at) => host.looseMotion?.(id, at) ?? null,
       characterPlane: (id) => host.characterPlane?.(id) ?? null,
     });
     this.primitives = new Primitives({

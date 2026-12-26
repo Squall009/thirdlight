@@ -25,7 +25,7 @@
 import { composeMat4, invertMat4, isPlainObject, mat4, mulMat4, quatMultiply, type Mat4 } from '@thirdlight/shared';
 
 import type { SuspensionCandidates } from './body-suspension';
-import { finiteVec, xyz, xyzw } from './geometry3';
+import { finiteVec, xyz, xyzw, type V3 } from './geometry3';
 import type { PhysicsPort3D, PhysicsQuat, PhysicsVec3 } from './ports';
 import type { BodyMeeting3D, CharacterPush3D, LooseBodies3D, LooseBodyState3D } from './ports-bodies';
 import type { ImpactEventRecord } from './types-behavior';
@@ -286,6 +286,15 @@ export class LooseBodySystem {
   /** Where a body is and how it moves (undefined: no loose body). */
   state(id: string): LooseBodyState3D | undefined {
     return this.bodies?.state(id);
+  }
+
+  /** How far a body goes in `seconds` at a place of the world, moving and turning as it does now (null: no loose body). */
+  motionAt(id: string, at: V3, seconds: number): V3 | null {
+    const s = this.state(id);
+    if (s === undefined) return null;
+    const [x, y, z] = [at[0] - s.position.x, at[1] - s.position.y, at[2] - s.position.z];
+    const { velocity: v, spin: w } = s;
+    return [(v.x + w.y * z - w.z * y) * seconds, (v.y + w.z * x - w.x * z) * seconds, (v.z + w.x * y - w.y * x) * seconds];
   }
 
   /** kg (undefined: no loose body). */

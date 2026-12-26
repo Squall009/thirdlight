@@ -407,8 +407,10 @@ export interface ClimbQuery {
   volume(entityId?: string): import('./blocks').ClimbVolumeView | null;
   /** What is marked as climbable in the running game (absent: nothing). */
   readonly marks?: import('./climb-marks').ClimbMarks | undefined;
-  /** How far what carries an object moves in this step (m; its colliders and the characters on it follow at the step's end). */
+  /** How far what carries an object has moved in this step (m; its colliders come after it at the step's end). */
   motionOf?(entityId: string): readonly [number, number, number];
+  /** How far what holds on to an object at a place of the world is taken along in this step (m): by what carries it, or by the body physics moves that it is. */
+  holdMotion?(entityId: string, at: readonly [number, number, number]): readonly [number, number, number];
 }
 
 /**

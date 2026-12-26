@@ -2,7 +2,9 @@
  * How what moves takes the player characters along. In a step movers advance
  * and colliders follow the objects that moved; each character then moves
  * with what it stands on or holds with its hands, and is pushed out of what
- * moves into it.
+ * moves into it. A body that physics moves takes along what holds on to it
+ * (what it does to a character that stands on it, or in its way, is between
+ * the two in the physics port).
  */
 import type { PhysicsPlane } from './ports';
 import type { PlayerCapsule, TransformState } from './types';
@@ -50,6 +52,8 @@ export interface CarryHost {
   heldEntityId(characterId: string): string | null;
   /** The plane a player character is locked to now (null: free). */
   characterPlane(characterId: string): PhysicsPlane | null;
+  /** How far a body physics moves goes in this step at a place of the world, or null: the object is none. */
+  looseMotion(id: string, at: Readonly<Vec3>): Readonly<Vec3> | null;
 }
 
 const NO_CARRY: Readonly<Vec3> = Object.freeze([0, 0, 0]) as unknown as Readonly<Vec3>;
@@ -66,13 +70,23 @@ export class MoverCarry {
 
   /** A player character's carried motion (and a mover's push) this step, added to its move. */
   of(characterId: string): Readonly<Vec3> {
-    return this.carries.get(characterId) ?? NO_CARRY;
+    const c = this.carries.get(characterId) ?? NO_CARRY;
+    const held = this.host.heldEntityId(characterId);
+    const at = held === null ? undefined : this.host.curr.get(characterId)?.position;
+    const loose = at === undefined ? null : this.looseAt(held!, [at[0], at[1], at[2]]);
+    return loose === null ? c : [c[0] + loose[0], c[1] + loose[1], c[2] + loose[2]];
   }
 
-  /** How far what carries an object moved in this step (a mover, a collider that follows one): what holds on to it moves as far. */
+  /** How far what carries an object has moved in this step (a mover, a collider that follows one; its colliders come after it at the step's end). */
   motionOf(id: string): Readonly<Vec3> {
     const by = this.motions.size === 0 ? null : this.moverOf(id);
     return by === null ? NO_CARRY : this.motions.get(by)!;
+  }
+
+  /** How far what holds on to an object at a place of the world is taken along in this step: by what carries that, or by the body it is. */
+  holdMotion(id: string, at: Readonly<Vec3>): Readonly<Vec3> {
+    const by = this.motions.size === 0 ? null : this.moverOf(id);
+    return by === null ? (this.looseAt(id, at) ?? NO_CARRY) : this.motions.get(by)!;
   }
 
   /** A collider that follows an object is posed at `pos`: where it was posed the step before (undefined: it is new). */
@@ -113,6 +127,17 @@ export class MoverCarry {
     for (let depth = 0; at !== undefined && depth < MAX_DEPTH; depth += 1) {
       if (this.motions.has(at)) return at;
       at = this.host.parentOf(at);
+    }
+    return null;
+  }
+
+  /** How far the body physics moves that an object is, or is a part of, goes in this step at a place (null: nothing it is a part of is one). */
+  private looseAt(id: string, at: Readonly<Vec3>): Readonly<Vec3> | null {
+    let of: string | undefined = id;
+    for (let depth = 0; of !== undefined && depth < MAX_DEPTH; depth += 1) {
+      const m = this.host.looseMotion(of, at);
+      if (m !== null) return m;
+      of = this.host.parentOf(of);
     }
     return null;
   }

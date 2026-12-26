@@ -481,6 +481,7 @@ export class RuntimeInstance implements Runtime {
         maxFallSpeed: this.sim.settings.max_fall_speed,
         groundEntityId: (id) => rt.controllers.groundEntityId(id),
         heldEntityId: (id) => rt.controllers.heldEntityId(id),
+        looseMotion: (id, at) => rt.chars.bodies.motionAt(id, at, 1 / rt.sim.hz),
         voxels: voxelClimbOf(this.entities.voxels),
         characterPlane: (id) => rt.controllers.planeOf(id),
         // The physics world (movers posed on it, walkers' probes).
