@@ -45,7 +45,7 @@ const HELD_VIEW = 50;
 
 const WEAPONS: readonly Weapon[] = [
   {
-    id: 'rifle', name: 'Rifle', hip: [0.115, -0.125, 0.33],
+    id: 'rifle', name: 'Rifle', hip: [0.125, -0.138, 0.37],
     moments: [['Reload', 0.42, 'magazineOut'], ['Reload', 1.2, 'magazineIn'], ['ReloadEmpty', 0.42, 'magazineOut'], ['ReloadEmpty', 1.2, 'magazineIn'], ['ReloadEmpty', 1.76, 'bolt'], ['Strike', 0.19, 'lands']],
     values: { title: 'Rifle', slot: 1, works: 'automatic', muzzle: MUZZLES.rifle },
   },

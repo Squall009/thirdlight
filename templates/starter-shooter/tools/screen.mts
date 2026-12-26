@@ -36,8 +36,11 @@ const HUD = {
       },
       { type: 'panel', anchor: [0.5, 0.5], pivot: [0.5, 0.5], size: [6, 6], visible: bind('aim.dot'), css: { background: '#ffffff', radius: 3, borderWidth: 1, borderColor: '#000000b0' } },
       mark('#ffffff', 'aim.mark'), mark('#ff5a36', 'aim.down'),
-      text(bind('cover.hint'), { fontSize: 17, bold: true, align: 'center', color: WARM }, { anchor: [0.5, 0.5], pivot: [0.5, 0], offset: [0, 44] }),
-      text(bind('weapon.hint'), { fontSize: 15, align: 'center' }, { anchor: [0.5, 0.5], pivot: [0.5, 0], offset: [0, 96] }),
+      {
+        type: 'stack', anchor: [0.5, 0.5], pivot: [0.5, 0], offset: [0, 62], visible: bind('cover.hint'), css: { ...CORNER.css, padding: [5, 11, 6, 11] },
+        children: [text(bind('cover.hint'), { fontSize: 16, bold: true, color: WARM }, { wrap: false })],
+      },
+      text(bind('weapon.hint'), { fontSize: 15, align: 'center' }, { anchor: [0.5, 0.5], pivot: [0.5, 0], offset: [0, 104] }),
       text(bind('course.note'), { fontSize: 17, bold: true, align: 'center' }, { anchor: [0.5, 0.18], pivot: [0.5, 0.5] }),
       // What to do here, the time and what is left to put down.
       {

@@ -10,7 +10,7 @@
    "kind": "audio",
    "displayName": "Board breaks",
    "file": "board-breaks.wav",
-   "sha256": "cbe49d4c81aa23374f7d87ddd77d84aea085f01e717bb445007427109d418f7a",
+   "sha256": "d7ecb79d20104c3c845bc4afbd12ebfab9cc65b894b538acdb07c8d597821a13",
    "bytes": 32044
   },
   {
@@ -18,7 +18,7 @@
    "kind": "audio",
    "displayName": "Bolt",
    "file": "bolt.wav",
-   "sha256": "c8aadda58cd8125cbcbcacdc644241df2aa2399755d20966124c79afd8c5a04b",
+   "sha256": "43e243e0d77cb8fc1310d76a1e48ff74605d9dcfa504be7d96c76e07c1212fd8",
    "bytes": 17324
   },
   {
@@ -74,7 +74,7 @@
    "kind": "audio",
    "displayName": "Course done",
    "file": "done.wav",
-   "sha256": "b0027d11a58d02c69805dc0a3f059f657607cf38c0c40117930ec38591222497",
+   "sha256": "86ef2b08d22fd37173d8e28e62a1a5e90cc3cbeb6bbee9758afdd72f1a17a2ae",
    "bytes": 96044
   },
   {
@@ -82,7 +82,7 @@
    "kind": "audio",
    "displayName": "Weapon out",
    "file": "draw.wav",
-   "sha256": "052eae656d7aefe860c4c8e96e64c21473443c8421a6808f2ad4b3fa0e50c1ab",
+   "sha256": "1b5d6cafead90383631cb172d61893b28ac329a14d993e70be0e11a56973d355",
    "bytes": 21804
   },
   {
@@ -90,7 +90,7 @@
    "kind": "audio",
    "displayName": "Empty chamber",
    "file": "dry.wav",
-   "sha256": "e13e2f9346b9b3c67b268f408ef787dbd7758466fab3e6284abf99c78a7e0ffd",
+   "sha256": "76e4b7c0bc8518a388804a5c5ac7897b63414a25c93a82647b5ff76d42e09cee",
    "bytes": 4524
   },
   {
@@ -106,7 +106,7 @@
    "kind": "audio",
    "displayName": "Gate",
    "file": "gate.wav",
-   "sha256": "6be58944b7aa104d36af45ce10511cf8d297dc9533b6e73f3ebe34c676b502ab",
+   "sha256": "71a1bbe22548033ccaab3b00f59d167e7ef6d04c6556acfe9d43eba78d558407",
    "bytes": 134444
   },
   {
@@ -151,7 +151,7 @@
    "kind": "audio",
    "displayName": "Hit: metal 1",
    "file": "hit-metal-1.wav",
-   "sha256": "429f520c043635ea91ae92d83d81bb250a4eac1e9f4ccfb320d7b79862842672",
+   "sha256": "1d0f2f5b0e77453bf561de79ab5807dc8d3418e329ebefd2de5ee9476248d05e",
    "bytes": 28204
   },
   {
@@ -159,7 +159,7 @@
    "kind": "audio",
    "displayName": "Hit: metal 2",
    "file": "hit-metal-2.wav",
-   "sha256": "da76d59ea9fc31186682dffece2958d9b11aa954906ab853061e9bc086291111",
+   "sha256": "9a49e00300af5cac22fdbcfa1db4c28457b5ca7e7d87c71aff880494d380f58c",
    "bytes": 21164
   },
   {
@@ -167,7 +167,7 @@
    "kind": "audio",
    "displayName": "Hit: cloth",
    "file": "hit-soft.wav",
-   "sha256": "23a9f6faa239237df1977d9730c0762173e1eba555fe8abd3c63568eded9a9db",
+   "sha256": "7b1cbacbb327ab1b38f45cbe98e7f507381be040178fa10e2056347e5d3600df",
    "bytes": 11564
   },
   {
@@ -175,7 +175,7 @@
    "kind": "audio",
    "displayName": "Hit: stone 1",
    "file": "hit-stone-1.wav",
-   "sha256": "278882f0ba99b3f1bf5a38028a23b18c0e6e82d74c2ac363ab3c3d5a9db44300",
+   "sha256": "a4d8eb83c03c02fab6a7f016eb286dce421e4627c2740165fa9c917e5f6ccba5",
    "bytes": 16684
   },
   {
@@ -183,7 +183,7 @@
    "kind": "audio",
    "displayName": "Hit: stone 2",
    "file": "hit-stone-2.wav",
-   "sha256": "7e333d03de446a93ea9971ad706de92bc0c37a3227cd06a5eb4a6a14259c314e",
+   "sha256": "947101e0d83f8a34a15d9e9a7f96818692ec37c121223f8c3bc6f53ddb180202",
    "bytes": 16684
   },
   {
@@ -191,7 +191,7 @@
    "kind": "audio",
    "displayName": "Hit: wood 1",
    "file": "hit-wood-1.wav",
-   "sha256": "7c4462a403ae846fb703d97ce9b54a11b0de1ce90ad0f912550770a97f97a191",
+   "sha256": "b069312a54e2c886c4b0742a7bd6bd2258dd11073def288804d8dbda708f6339",
    "bytes": 10924
   },
   {
@@ -199,7 +199,7 @@
    "kind": "audio",
    "displayName": "Hit: wood 2",
    "file": "hit-wood-2.wav",
-   "sha256": "172170cd5afbe5b1e7bd4be012b6bb05538515c19d90b80213bd792bd2f4d662",
+   "sha256": "899cbbe7c9764f9316947e3d58f76022ff8a7a8999bdf6ab49a92f9617778082",
    "bytes": 10924
   },
   {
@@ -215,7 +215,7 @@
    "kind": "audio",
    "displayName": "Hurt",
    "file": "hurt.wav",
-   "sha256": "d443617848b5693354d7860ca051dc23644866838f2ef4866a5b93df03a66563",
+   "sha256": "1e1196ed12db5741f34a2fd5c342836f566f321efc711f3fcd4e194a4d42003f",
    "bytes": 23084
   },
   {
@@ -360,13 +360,13 @@
    "kind": "model",
    "displayName": "Crawl way",
    "file": "kit-crawl.glb",
-   "sha256": "7c27d639feed0fb42df56cf734daaf76d6d9a46d558f59c753707c9504e74bdb",
-   "bytes": 154212,
+   "sha256": "099f1d7a2f3f8c565c4a74c9a5a804a2edbee653b1e7bb1a02b0a397571375eb",
+   "bytes": 156120,
    "materials": {
     "wood": "wood",
     "timber": "timber",
-    "mark": "mark",
-    "dark": "dark"
+    "canvas": "canvas",
+    "mark": "mark"
    }
   },
   {
@@ -438,7 +438,7 @@
    "kind": "model",
    "displayName": "Sentry eye",
    "file": "kit-sentry-eye.glb",
-   "sha256": "c67cf7ddf76ed011e626902c4aefac1495945ab53c45a7b866cd9cf14464e9bf",
+   "sha256": "93c4668afc54c9a379c6c733d47b0c656f9808f80422d25632cb2d872e329a97",
    "bytes": 3632,
    "materials": {
     "lamp": "lamp"
@@ -449,8 +449,8 @@
    "kind": "model",
    "displayName": "Sentry foot",
    "file": "kit-sentry-foot.glb",
-   "sha256": "fb699cb1ca3c57a10a0df146b6e5cd9eadd55fc652e80c105bb9a8eb203000e1",
-   "bytes": 15688,
+   "sha256": "a871c11e9186083aecee54f1ed0dc90411e4fb57378974ad4f0fa0093145352b",
+   "bytes": 15684,
    "materials": {
     "mark": "mark",
     "dark": "dark",
@@ -462,11 +462,10 @@
    "kind": "model",
    "displayName": "Sentry head",
    "file": "kit-sentry-head.glb",
-   "sha256": "b26e99b96d5875e85b6741e1e127a8380787d4baa114b99d10211562ca128463",
-   "bytes": 42040,
+   "sha256": "ecec00634f5d8e8d42e5ec2ef21b8d763f71f615daab3684c532c89258d4104a",
+   "bytes": 41200,
    "materials": {
     "paint": "paint",
-    "mark": "mark",
     "dark": "dark",
     "steel": "steel"
    }
@@ -698,7 +697,7 @@
    "kind": "audio",
    "displayName": "Magazine in",
    "file": "magazine-in.wav",
-   "sha256": "50528c31c34ddc1c39ed569e80a64199512c48c6b340e93b75dcaead8803fb43",
+   "sha256": "6d79a1ec05a5d686a788858aa13601c077c7726adce9889d205abe43a144a8cc",
    "bytes": 14124
   },
   {
@@ -706,7 +705,7 @@
    "kind": "audio",
    "displayName": "Magazine out",
    "file": "magazine-out.wav",
-   "sha256": "02794b361dfcfc24b7e791e094cd871dda9c148f764c1a76f087ad6d2adc23bc",
+   "sha256": "0da14c261cf24f6b788b79a711d3fd33b5cf720eaf7b261477ad0504d5dd62eb",
    "bytes": 12844
   },
   {
@@ -714,7 +713,7 @@
    "kind": "audio",
    "displayName": "A hit counts",
    "file": "mark.wav",
-   "sha256": "4b2c4e2922f5642120aeae873f1871c7145f247555d1c792700657430a10a812",
+   "sha256": "64ba0dd273c490c8359bfdd80f10d98d73b56702fa657c8dd36c2f91d316d30f",
    "bytes": 5804
   },
   {
@@ -738,7 +737,7 @@
    "kind": "audio",
    "displayName": "Pistol shot",
    "file": "pistol-shot.wav",
-   "sha256": "89383aef378ccd2930946e13f779e5f2e2ff97396a5709dbb8390a63bb2772b8",
+   "sha256": "a7ee513fe4570bd785317a94346f70baf113378d9d224cae7c9fda48fea15d4e",
    "bytes": 35244
   },
   {
@@ -760,7 +759,7 @@
    "kind": "audio",
    "displayName": "Ammunition taken",
    "file": "refill.wav",
-   "sha256": "5cb2794ca4f0719c2e5b0f82c5aa216af12acf2ab3b994a5431e40db2b2b0523",
+   "sha256": "6b16bdb6bc3387b8f73e480f7ba7fda817962e6d0332b05fc817c4f4617c9bf1",
    "bytes": 39724
   },
   {
@@ -768,7 +767,7 @@
    "kind": "audio",
    "displayName": "Rifle shot",
    "file": "rifle-shot.wav",
-   "sha256": "5a71579816d7bf5afa344c899e2a4168d7aa25e62ce0fe07406653cc47aebbc2",
+   "sha256": "68e579c896729565f5d1a66477eb11795a783bf2bcef97d5a17ee1edd3f9f026",
    "bytes": 46124
   },
   {
@@ -776,8 +775,8 @@
    "kind": "model",
    "displayName": "Rifle",
    "file": "rifle.glb",
-   "sha256": "fbbde9007884f80af4b43d52a06a61bcd61bec9f879c87d1fe3dcea4cd57fae3",
-   "bytes": 717316,
+   "sha256": "7218bfdd806eef0a83206324e2d62ffcf03c912385c6c6197265c61a76924b9a",
+   "bytes": 717588,
    "materials": {
     "steel": "steel",
     "dark": "dark",
@@ -790,7 +789,7 @@
    "kind": "audio",
    "displayName": "Training gun sees you",
    "file": "sentry-alert.wav",
-   "sha256": "d95f360a7223827086a68f4f5e7bf439405db9f33081a27cb1d6f628a109c76c",
+   "sha256": "a9d654af51a8c1a5a2724783813fed6d389dbc8576c37a90c7f7b349e4552b21",
    "bytes": 19244
   },
   {
@@ -798,7 +797,7 @@
    "kind": "audio",
    "displayName": "Training gun stops",
    "file": "sentry-down.wav",
-   "sha256": "26e556b4e89e9fb923a5c93f04125b2f7b6d3163d4f458757fb960f4c3401454",
+   "sha256": "0a07919d833db0f42464cfa4f5960029a8bb9b35207fa5dbd86a4f7d9d6d3668",
    "bytes": 60844
   },
   {
@@ -806,7 +805,7 @@
    "kind": "audio",
    "displayName": "Training gun shot",
    "file": "sentry-shot.wav",
-   "sha256": "27e874c240f1e6e842f643fa7c65c489dc7125ea3ab5c030de737aefed9debe0",
+   "sha256": "a81f36514261cc4d2225a1c20766bc9d98eedda6d6ff83aae21d505d3307859b",
    "bytes": 20524
   },
   {
@@ -814,7 +813,7 @@
    "kind": "audio",
    "displayName": "Slide",
    "file": "slide.wav",
-   "sha256": "5056fa1fe35709a2ce3fe4da25c5d46a1b617ac2b5cfe66f575b2f64e240076e",
+   "sha256": "1dec582be6b8584248968a2262061d212e9ec07367e62c4a53e988b4ca4bbffe",
    "bytes": 12844
   },
   {
@@ -822,7 +821,7 @@
    "kind": "audio",
    "displayName": "Step 1",
    "file": "step-1.wav",
-   "sha256": "42e618df31b89e6bbd97aec294d4f79d58ad7a0b4f6957c69cd018c3b16d711b",
+   "sha256": "b5539578bdae6650a2777a2027478daaaf744938e25ce6e76e45b89ecd1ddb1a",
    "bytes": 12844
   },
   {
@@ -830,7 +829,7 @@
    "kind": "audio",
    "displayName": "Step 2",
    "file": "step-2.wav",
-   "sha256": "5586b44435c41b68cab83384e19c7d2aa5571242459ca9b9ba64538884313103",
+   "sha256": "bb8dec70d5a755454d3a7be898e507810954424a58ef2fc58606dfcb99457f83",
    "bytes": 12844
   },
   {
@@ -838,7 +837,7 @@
    "kind": "audio",
    "displayName": "Step 3",
    "file": "step-3.wav",
-   "sha256": "95d8c2d5780ef189a9aae8dcbfb12ab270e941b7b864cff01037d306721b4e7b",
+   "sha256": "7854d7354d5b460d7913b1904c953852ce410aa9cc81eae37704a289430dcff2",
    "bytes": 12844
   },
   {
@@ -846,7 +845,7 @@
    "kind": "audio",
    "displayName": "Step 4",
    "file": "step-4.wav",
-   "sha256": "3e6047887b1dfe8d522ff8044925380acbf10adbd4e2a974d7b855817ed02df9",
+   "sha256": "3ca3d99baa7450aa9dd6d6c9d89d20518c20cb0efb6a384feb826c1d9acab3a0",
    "bytes": 12844
   },
   {
@@ -854,7 +853,7 @@
    "kind": "audio",
    "displayName": "Blade strikes",
    "file": "strike-blade.wav",
-   "sha256": "dcad44d68d26b388d65e006b0a81aaa92dfe59a886d4f8f398c915c8e8876fb9",
+   "sha256": "ba10dba978ea87b95787d710054dd00399d1cdfdae61dcf3519812ab80140228",
    "bytes": 15404
   },
   {
@@ -862,7 +861,7 @@
    "kind": "audio",
    "displayName": "Butt strikes",
    "file": "strike-blunt.wav",
-   "sha256": "570c256e57ad06ce236ead64d0e61cbf3aa19bab4223580303d3fa2cecdea350",
+   "sha256": "e3e63559bac3c23c77c004af7324d731dfdf7b3bc59cecd578bdf99138f9c97c",
    "bytes": 16684
   },
   {
@@ -870,7 +869,7 @@
    "kind": "audio",
    "displayName": "Swing",
    "file": "swoosh.wav",
-   "sha256": "66904a26f5de9cf52d6cbc401e245e1ae29b28d47abda909e0a835a0d5eed9de",
+   "sha256": "319785613d62570bc916f0b65466b9c685cf20e9d6261c3d44ac0d4e005b7c21",
    "bytes": 21804
   },
   {
@@ -878,7 +877,7 @@
    "kind": "audio",
    "displayName": "Target falls",
    "file": "target-falls.wav",
-   "sha256": "d6ad4c2f6a49848fcd5be3da3883e92094368f3f5b2a534b71a06b3669149346",
+   "sha256": "9e9e3363e0960edb6bda056587efe7ebde2714f8750375901d2adf956f030281",
    "bytes": 54444
   },
   {
@@ -886,7 +885,7 @@
    "kind": "audio",
    "displayName": "Target rises",
    "file": "target-rises.wav",
-   "sha256": "ea3694e44b40cadf1593408a19a9d6319fb5e99245293922056923865d97d1d0",
+   "sha256": "55b95ef5a1f6bcd1d29433e55b271fad6f5a50992b09beee7c6d0b15f3832d2c",
    "bytes": 29484
   },
   {
@@ -902,8 +901,8 @@
    "kind": "texture",
    "displayName": "Wood",
    "file": "wood.ktx2",
-   "sha256": "39fb4220d3dd77e1014badf5000b80a8253793ac3475aabbd5ad54f526166b77",
-   "bytes": 104003
+   "sha256": "177cb6f387f608bc0fe8eff9004665aaad96b5dcbfb018c166bcb1a757cb9ebf",
+   "bytes": 104485
   }
  ],
  "libraries": [
@@ -1401,7 +1400,7 @@
      "name": "Plywood",
      "shader": "standard",
      "params": {
-      "color": "#f2e6d2",
+      "color": "#ece6dc",
       "roughness": 0.78
      },
      "textures": {
@@ -1419,7 +1418,7 @@
      "name": "Timber",
      "shader": "standard",
      "params": {
-      "color": "#c8a47c",
+      "color": "#c3ab8d",
       "roughness": 0.85
      },
      "textures": {
@@ -1538,6 +1537,23 @@
    "op": "setMaterial",
    "args": {
     "material": {
+     "materialId": "paint-red",
+     "name": "Paint, red",
+     "shader": "standard",
+     "params": {
+      "color": "#b8301f",
+      "roughness": 0.55
+     },
+     "textures": {
+      "map": "paintwork"
+     }
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
      "materialId": "paint-orange",
      "name": "Paint, orange",
      "shader": "standard",
@@ -1592,9 +1608,9 @@
      "name": "Steel",
      "shader": "standard",
      "params": {
-      "color": "#8b9095",
-      "roughness": 0.42,
-      "metalness": 0.75
+      "color": "#96989a",
+      "roughness": 0.45,
+      "metalness": 0.5
      },
      "textures": {}
     }
@@ -7862,19 +7878,7 @@
         ]
        },
        {
-        "type": "text",
-        "text": "",
-        "content": {
-         "bind": "cover.hint"
-        },
-        "css": {
-         "color": "#ffa24d",
-         "font": "sans",
-         "textShadow": "#000000c0",
-         "fontSize": 17,
-         "bold": true,
-         "align": "center"
-        },
+        "type": "stack",
         "anchor": [
          0.5,
          0.5
@@ -7885,7 +7889,37 @@
         ],
         "offset": [
          0,
-         44
+         62
+        ],
+        "visible": {
+         "bind": "cover.hint"
+        },
+        "css": {
+         "background": "#10131694",
+         "radius": 4,
+         "padding": [
+          5,
+          11,
+          6,
+          11
+         ]
+        },
+        "children": [
+         {
+          "type": "text",
+          "text": "",
+          "content": {
+           "bind": "cover.hint"
+          },
+          "css": {
+           "color": "#ffa24d",
+           "font": "sans",
+           "textShadow": "#000000c0",
+           "fontSize": 16,
+           "bold": true
+          },
+          "wrap": false
+         }
         ]
        },
        {
@@ -7911,7 +7945,7 @@
         ],
         "offset": [
          0,
-         96
+         104
         ]
        },
        {
@@ -11106,7 +11140,7 @@
     "static": true,
     "transform": {
      "position": [
-      -14.92,
+      -14.885,
       1.75,
       -5.1
      ],
@@ -14204,9 +14238,9 @@
      "viewAttach": {
       "camera": "$ref:eyes",
       "position": [
-       0.115,
-       -0.125,
-       0.33
+       0.125,
+       -0.138,
+       0.37
       ],
       "fovY": 50
      }
@@ -14648,12 +14682,12 @@
      "collider": {
       "shape": {
        "type": "box",
-       "hx": 0.15,
-       "hy": 0.41,
-       "hz": 0.15,
+       "hx": 0.195,
+       "hy": 0.533,
+       "hz": 0.195,
        "center": [
         0,
-        0.41,
+        0.533,
         0
        ]
       }
@@ -14680,7 +14714,7 @@
     "transform": {
      "position": [
       0,
-      0.98,
+      1.274,
       0
      ]
     },
@@ -14688,15 +14722,18 @@
      "collider": {
       "shape": {
        "type": "box",
-       "hx": 0.17,
-       "hy": 0.1,
-       "hz": 0.23,
+       "hx": 0.22100000000000003,
+       "hy": 0.13,
+       "hz": 0.29900000000000004,
        "center": [
-        -0.03,
-        0.03,
-        0.01
+        -0.039,
+        0.039,
+        0.013000000000000001
        ]
       }
+     },
+     "materials": {
+      "paint": "paint-red"
      }
     }
    },
@@ -14717,8 +14754,8 @@
     "transform": {
      "position": [
       0,
-      0.076,
-      0.222
+      0.0988,
+      0.2886
      ]
     },
     "components": {}

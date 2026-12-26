@@ -6,7 +6,7 @@
  */
 import type { Vec3 } from '../../starter-motion/tools/math.mts';
 import { SCENE, folder, heading, object, placer, script, solid, type Command } from './commands.mts';
-import type { Piece } from './kit.mts';
+import { SENTRY, type Piece } from './kit.mts';
 import { MADE } from './level.mts';
 
 const ASIDE: Vec3 = [0, 0, 0];
@@ -42,8 +42,8 @@ export function things(kit: Readonly<Record<string, Piece>>): Command[] {
     ...prefab('training-gun', 'Training gun', 'gun', [
       object('Training gun', ASIDE, {}, { ref: 'gun' }),
       place('kit-sentry-foot', ASIDE, { moves: true, parent: 'gun', ref: 'gun-foot' }),
-      place('kit-sentry-head', [0, 0.98, 0], { moves: true, parent: 'gun', ref: 'gun-head' }),
-      place('kit-sentry-eye', [0, 0.076, 0.222], { moves: true, parent: 'gun-head', ref: 'gun-eye' }),
+      place('kit-sentry-head', SENTRY.head, { moves: true, parent: 'gun', ref: 'gun-head', wears: { paint: 'paint-red' } }),
+      place('kit-sentry-eye', SENTRY.eye, { moves: true, parent: 'gun-head', ref: 'gun-eye' }),
       script('gun-head', 'sentry', { group: 'sentries', foot: '$ref:gun-foot', eye: '$ref:gun-eye' }),
     ]),
     ...half('board-left'), ...half('board-right'),

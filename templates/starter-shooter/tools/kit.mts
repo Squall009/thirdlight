@@ -6,7 +6,7 @@
  *
  * Orange edges are as high as a crouched player: what is under one hides.
  */
-import type { Vec3 } from '../../starter-motion/tools/math.mts';
+import { scale, type Vec3 } from '../../starter-motion/tools/math.mts';
 import { modelFile, moved, skinned, type Paint, type Sizes, type Skin } from './model.mts';
 import { block, cut, placed, plate, rod, rounded, type Side, type Solid } from './solids.mts';
 import { cushion, egg, lighter, rounded as roundedRod, surface, together, worn, type Net } from './soft.mts';
@@ -144,7 +144,7 @@ function crawl(deep: number): Piece {
   for (const x of [-wide / 2 - 0.02, wide / 2 + 0.02]) for (let i = 0; i < 5; i += 1) solids.push(beam([0.04, FLAT / 5 - 0.006, inner], [x, ((i + 0.5) * FLAT) / 5, 0], 'timber', 0.004));
   const n = Math.round(inner / 0.2);
   for (let i = 0; i < n; i += 1) solids.push(beam([wide + 0.08, 0.035, inner / n - 0.008], [0, FLAT + 0.0175, -inner / 2 + ((i + 0.5) * inner) / n], 'timber', 0.004));
-  solids.push(placed(block([wide - 0.1, 0.012, inner - 0.1], 'dark', 0.004), [0, 0.006, 0]));
+  solids.push(placed(block([wide - 0.1, 0.012, inner - 0.1], 'canvas', 0.004), [0, 0.006, 0]));
   solids.push(beam([width, 0.03, deep], [0, WALL - 0.015, 0], 'wood'));
   for (const x of [-width / 2 + PLY / 2, width / 2 - PLY / 2]) solids.push(beam([PLY, WALL - 0.03, inner], [x, WALL / 2, 0], 'wood'));
   return {
@@ -481,6 +481,11 @@ function board(length: number, broken?: 1 | -1): Piece {
  * apart so that its colour can say what the gun is about to do.
  */
 const SENTRY_PIVOT = 0.98;
+/** It is drawn at the size of a real one and made larger, to be seen and hit across the yard. */
+const SENTRY_SIZE = 1.3;
+/** Where the head goes on the foot, and the eye on the head. */
+export const SENTRY: { readonly head: Vec3; readonly eye: Vec3 } = { head: scale([0, SENTRY_PIVOT, 0], SENTRY_SIZE), eye: scale([0, 0.076, 0.222], SENTRY_SIZE) };
+const larger = (p: Piece, k: number): Piece => ({ ...p, skins: p.skins.map((s) => ({ ...s, position: s.position.map((v) => v * k) })), boxes: p.boxes.map((b) => ({ at: scale(b.at, k), size: scale(b.size, k) })) });
 const sentryFoot = (): Piece => ({
   name: '',
   skins: skinned(flat(
@@ -499,7 +504,7 @@ const sentryHead = (): Piece => ({
     // The yoke it nods in.
     placed(block([0.3, 0.03, 0.1], 'steel', 0.004), [0, -0.075, 0]), ...[-0.142, 0.142].map((x) => placed(block([0.016, 0.17, 0.09], 'steel', 0.005), [x, 0.0, 0])),
     placed(plate(rounded([[-0.21, -0.055], [-0.21, 0.09], [-0.16, 0.125], [0.16, 0.125], [0.235, 0.07], [0.235, -0.055]], 0.014, 2), 0.24, 'paint', { bevel: 0.008 }), [0, 0, 0]),
-    placed(block([0.246, 0.03, 0.3], 'mark', 0.003), [0, 0.0, -0.02]),
+    placed(block([0.246, 0.03, 0.3], 'dark', 0.003), [0, 0.0, -0.02]),
     placed(rod([[0, 0.042], [0.05, 0.042], [0.052, 0.024], [0.33, 0.022], [0.332, 0.032], [0.39, 0.032], [0.392, 0.016], [0.36, 0.014]], 14, 'dark'), [0, -0.012, 0.225]),
     placed(rod([[0, 0.046], [0.016, 0.046], [0.018, 0.036], [0.008, 0.034]], 18, 'dark'), [0, 0.072, 0.212], [-32, 0, 0]),
     // Its ammunition, and a handle.
@@ -549,9 +554,9 @@ export async function kit(): Promise<Record<string, Piece>> {
     'kit-target-foot': { ...targetFoot(), name: 'Target foot' },
     'kit-target-plate': { ...targetPlate(), name: 'Target plate' },
     'kit-track': { ...track(6), name: 'Target track' },
-    'kit-sentry-foot': { ...sentryFoot(), name: 'Sentry foot' },
-    'kit-sentry-head': { ...sentryHead(), name: 'Sentry head' },
-    'kit-sentry-eye': { ...sentryEye(), name: 'Sentry eye' },
+    'kit-sentry-foot': { ...larger(sentryFoot(), SENTRY_SIZE), name: 'Sentry foot' },
+    'kit-sentry-head': { ...larger(sentryHead(), SENTRY_SIZE), name: 'Sentry head' },
+    'kit-sentry-eye': { ...larger(sentryEye(), SENTRY_SIZE), name: 'Sentry eye' },
     'kit-board': { ...board(1.36), name: 'Board' },
     'kit-board-left': { ...board(1.36, -1), name: 'Broken board, left' },
     'kit-board-right': { ...board(1.36, 1), name: 'Broken board, right' },

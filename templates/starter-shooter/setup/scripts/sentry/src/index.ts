@@ -46,8 +46,8 @@ interface State {
   colour: string;
 }
 /** Where its lens and its muzzle are on the head. */
-const LENS: Vec3 = [0, 0.07, 0.26];
-const MUZZLE: Vec3 = [0, -0.012, 0.64];
+const LENS: Vec3 = [0, 0.095, 0.34];
+const MUZZLE: Vec3 = [0, -0.016, 0.83];
 /** It looks around this many steps apart; seeing costs rays. */
 const LOOKS = 6;
 /** Seconds it keeps its aim where it last saw the player. */
@@ -95,7 +95,7 @@ function wounds(s: State, ctx: BehaviorContext, p: Record<string, any>): boolean
   s.sure = Math.max(s.sure, 0.6);
   if (s.health > 0) return false;
   ctx.messages.send(TELL.down, p.group);
-  ctx.effects.play('hit-metal', { entityId: ctx.entityId, position: [0, 0.1, 0], params: { out: [0, 1, 0] } });
+  ctx.effects.play('hit-metal', { entityId: ctx.entityId, position: [0, 0.14, 0], params: { out: [0, 1, 0] } });
   ctx.audio.play(p.down_sound, { entityId: ctx.entityId, volume: 0.8, refDistance: 4, maxDistance: 50 });
   colour(s, ctx, p, DARK);
   return true;

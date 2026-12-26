@@ -98,7 +98,7 @@ export function level(kit: Readonly<Record<string, Piece>>): Command[] {
     range('kit-counter', [-11.4, 0, 1]), range('kit-counter', [-9, 0, 1]), range('kit-counter', [-6.6, 0, 1]),
     range('kit-barrier', [-13.75, 0, 1]), range('kit-barrier', [-4.2, 0, 1]),
     ...row(range, Array.from({ length: 6 }, () => 'kit-sandbags'), [WEST + 0.1, -23.3], 'x', 1, 0),
-    range('kit-sign-1', [WEST + 0.08, 1.75, -5.1], { turn: 90 }),
+    range('kit-sign-1', [WEST + 0.115, 1.75, -5.1], { turn: 90 }),
     range('kit-sign-arrow', [PARTING - 0.075, 1.5, 1.4], { turn: -90 }),
     range('kit-crate', [-13.9, 0, 4.9], { turn: 8 }), range('kit-crate-small', [-13.8, 1.22, 4.8], { turn: 31 }),
 

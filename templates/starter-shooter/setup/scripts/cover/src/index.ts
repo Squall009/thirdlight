@@ -2,7 +2,8 @@
  * Fighting from behind things. Stand or crouch close to a wall, a crate or a
  * barrier: while the player holds the aim, the view goes over it or leans
  * round it, whichever is free, and goes back into cover when the aim is let
- * go. Nothing in the level needs to be marked: it is looked for with rays.
+ * go. Nothing in the level needs to be marked: it is looked for with rays,
+ * and what is no wider than the player hides nobody.
  *
  * Switch this object off and the aim stays where the player is; the lean
  * keys go on working.
@@ -27,6 +28,8 @@ interface State {
 }
 /** What the shot must be clear for, past the cover. */
 const CLEAR = 2.2;
+/** How far the cover must go on to the side that stays behind it. */
+const WIDE = 0.5;
 /** How low the eyes are in each stance. */
 const EYES = { stand: 0, crouch: 1.1, prone: 0.5 } as const;
 /** What the screen says while there is a way out: aim and you are there. */
@@ -79,15 +82,16 @@ function opening(ctx: BehaviorContext, p: Record<string, any>, stance: 'stand' |
   // Cover stands upright: how far the view looks up or down does not matter for how near it is.
   const flat = unit([direction[0], Math.max(-0.35, Math.min(0.35, direction[1])), direction[2]]);
   if (free(origin, flat, p.near)) return null;
+  const { right } = sides(flat);
+  const goesOn = (k: number): boolean => !free(add(origin, right, WIDE * k), flat, p.near + 0.2);
   if (stance !== 'stand') {
     const rise = p.standing - EYES[stance];
     const above = add(origin, [0, 1, 0], rise);
-    if (free(origin, [0, 1, 0], rise + 0.1) && free(above, flat, p.near + CLEAR)) return 'over';
+    if ((goesOn(1) || goesOn(-1)) && free(origin, [0, 1, 0], rise + 0.1) && free(above, flat, p.near + CLEAR)) return 'over';
   }
-  const { right } = sides(flat);
   for (const [way, k] of [['right', 1], ['left', -1]] as const) {
     const to: Vec3 = [right[0] * k, right[1] * k, right[2] * k];
-    if (free(origin, to, p.aside + 0.15) && free(add(origin, to, p.aside), flat, p.near + CLEAR)) return way;
+    if (goesOn(-k) && free(origin, to, p.aside + 0.15) && free(add(origin, to, p.aside), flat, p.near + CLEAR)) return way;
   }
   return null;
 }

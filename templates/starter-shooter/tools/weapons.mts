@@ -15,7 +15,7 @@ export const PAINTS: Readonly<Record<string, Paint>> = {
   mark: { color: '#e8762c', rough: 0.5 },
   blade: { color: '#aeb4b8', metal: 0.95, rough: 0.24 },
   lens: { color: '#0e1a20', metal: 0.2, rough: 0.08 },
-  dot: { color: '#000000', glow: '#ff2a10', strength: 12 },
+  dot: { color: '#000000', glow: '#ff1c08', strength: 3.2 },
   glove: { color: '#2f3438', rough: 0.85 },
   pad: { color: '#5d656c', rough: 0.55 },
   strap: { color: '#1f2326', rough: 0.7 },
@@ -100,7 +100,7 @@ function rifleSight(): Solid {
     placed(block([0.0424, 0.0036, 0.0105], 'frame', 0.0012), [0, y + 0.0172, 0.0635]),
     placed(block([0.0424, 0.0034, 0.0165], 'frame', 0.001), [0, y - 0.0195, 0.064]),
     placed(rod([[-0.003, 0.0052], [0.003, 0.0048]], 12, 'mark'), [0.018, y - 0.0258, 0.028], [0, 90, 0]),
-    placed(rod([[-0.0002, 0.0016], [0.0002, 0.0016]], 12, 'dot'), [0, y, 0.0645]),
+    placed(rod([[-0.0002, 0.0018], [0.0002, 0.0018]], 14, 'dot'), [0, y, 0.0645]),
   );
 }
 

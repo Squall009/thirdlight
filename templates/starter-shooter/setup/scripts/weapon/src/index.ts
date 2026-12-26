@@ -220,7 +220,7 @@ function fire(s: State, ctx: BehaviorContext, p: Record<string, any>, spread: nu
   const { origin, direction } = ctx.camera.screenToRay(0.5, 0.5);
   ctx.effects.play('muzzle-light', { position: out });
   const { right, up } = sides(direction);
-  const throwOut = add(add(add([0, 0, 0], right, ctx.random.range(1.6, 2.4)), up, ctx.random.range(1.2, 1.9)), direction, ctx.random.range(-0.4, 0.2));
+  const throwOut = add(add(add([0, 0, 0], right, ctx.random.range(2.4, 3.2)), up, ctx.random.range(0.8, 1.4)), direction, ctx.random.range(0.5, 1.1));
   const port = seenAt(ctx, add(held, p.port), s.own, view.fovY);
   const feet = ctx.physics.characterState(p.player).position.y - 0.9;
   ctx.effects.play('case', { position: port, params: { velocity: throwOut, floor: [0, feet + 0.006 - port[1], 0] } });

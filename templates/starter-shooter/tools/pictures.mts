@@ -198,7 +198,7 @@ function wood(): { color: Picture; normal: Picture } {
     const x = u + (wave(u, v) - 0.5) * 0.05 + bend;
     return 0.5 + 0.5 * Math.sin((x * 26 + broad(u, v) * 3) * Math.PI * 2);
   };
-  const [light, mid, dark] = [rgb('#dcc094'), rgb('#cda874'), rgb('#6e4a2a')];
+  const [light, mid, dark] = [rgb('#d8c7a9'), rgb('#c6ad88'), rgb('#6a4f38')];
   return {
     color: drawn(1024, 1024, (u, v) => {
       const g = grain(u, v);

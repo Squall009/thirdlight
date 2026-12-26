@@ -75,19 +75,21 @@ function sound(seconds: number, parts: readonly Laid[], more: { readonly peak?: 
       wet[i]! += dull;
     }
   }
-  // Nothing below hearing, a peak as asked, and no step at the end.
+  // Nothing below hearing, a peak as asked, and no step or knock at the end.
   let [slow, most] = [0, 0];
   for (let i = 0; i < n; i += 1) {
     slow += (wet[i]! - slow) * 0.004;
     wet[i]! -= slow;
     most = Math.max(most, Math.abs(wet[i]!));
   }
+  const out = Math.min(0.09, seconds * 0.3) * RATE;
+  const end = (i: number): number => { const k = Math.min(1, (n - 1 - i) / out); return k * k * (3 - 2 * k); };
   const bytes = new Uint8Array(44 + n * 2);
   const view = new DataView(bytes.buffer);
   const word = (o: number, text: string): void => [...text].forEach((c, i) => view.setUint8(o + i, c.charCodeAt(0)));
   word(0, 'RIFF'); view.setUint32(4, 36 + n * 2, true); word(8, 'WAVEfmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
   view.setUint32(24, RATE, true); view.setUint32(28, RATE * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); word(36, 'data'); view.setUint32(40, n * 2, true);
-  for (let i = 0; i < n; i += 1) view.setInt16(44 + i * 2, Math.round((wet[i]! / most) * (more.peak ?? 0.9) * Math.min(1, (n - 1 - i) / (0.012 * RATE)) * 32_767), true);
+  for (let i = 0; i < n; i += 1) view.setInt16(44 + i * 2, Math.round((wet[i]! / most) * (more.peak ?? 0.9) * end(i) * 32_767), true);
   return bytes;
 }
 

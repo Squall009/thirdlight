@@ -11,14 +11,14 @@ const material = (materialId: string, name: string, params: Params, textures: Re
 export const WEARS: Readonly<Record<string, string>> = { wood: 'wood', timber: 'timber', concrete: 'concrete', gravel: 'gravel', canvas: 'canvas', paint: 'paint', mark: 'mark', dark: 'dark', steel: 'steel', lamp: 'lamp', brass: 'brass', streak: 'streak', flash: 'muzzle-flash' };
 
 export const MATERIALS: readonly Command[] = [
-  material('wood', 'Plywood', { color: '#f2e6d2', roughness: 0.78 }, { map: 'wood-picture', normalMap: 'wood-normal' }),
-  material('timber', 'Timber', { color: '#c8a47c', roughness: 0.85 }, { map: 'wood-picture', normalMap: 'wood-normal' }),
+  material('wood', 'Plywood', { color: '#ece6dc', roughness: 0.78 }, { map: 'wood-picture', normalMap: 'wood-normal' }),
+  material('timber', 'Timber', { color: '#c3ab8d', roughness: 0.85 }, { map: 'wood-picture', normalMap: 'wood-normal' }),
   material('concrete', 'Concrete', { color: '#ffffff', roughness: 0.92 }, { map: 'concrete-picture', normalMap: 'concrete-normal' }),
   material('gravel', 'Gravel', { color: '#ffffff', roughness: 0.96 }, { map: 'gravel-picture', normalMap: 'gravel-normal' }),
   material('canvas', 'Canvas', { color: '#ffffff', roughness: 0.95 }, { map: 'canvas-picture', normalMap: 'canvas-normal' }),
-  ...([['paint', 'Paint, white', '#e6e8e4'], ['paint-blue', 'Paint, blue', '#41708f'], ['paint-green', 'Paint, green', '#5f7358'], ['paint-orange', 'Paint, orange', '#dd6f2c'], ['mark', 'Marking orange', '#f07a2a']] as const).map(([id, name, color]) => material(id, name, { color, roughness: 0.55 }, { map: 'paintwork' })),
+  ...([['paint', 'Paint, white', '#e6e8e4'], ['paint-blue', 'Paint, blue', '#41708f'], ['paint-green', 'Paint, green', '#5f7358'], ['paint-red', 'Paint, red', '#b8301f'], ['paint-orange', 'Paint, orange', '#dd6f2c'], ['mark', 'Marking orange', '#f07a2a']] as const).map(([id, name, color]) => material(id, name, { color, roughness: 0.55 }, { map: 'paintwork' })),
   material('dark', 'Dark metal', { color: '#33383d', roughness: 0.5, metalness: 0.4 }),
-  material('steel', 'Steel', { color: '#8b9095', roughness: 0.42, metalness: 0.75 }),
+  material('steel', 'Steel', { color: '#96989a', roughness: 0.45, metalness: 0.5 }),
   material('brass', 'Brass', { color: '#c79a4a', roughness: 0.3, metalness: 0.95 }),
   material('lamp', 'Lamp', { color: '#ffffff', emissive: '#fff2d8', emissiveIntensity: 2 }),
   material('streak', 'Tracer', { color: '#000000', emissive: '#ffc27a', emissiveIntensity: 10 }),
