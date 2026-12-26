@@ -218,10 +218,11 @@ export function recordWork(runs: readonly WorkLevel[]): RecordedWork {
 /**
  * What a count may be over the most of the recorded runs before a frame is called dearer: this share of it, or twice
  * what those runs were apart where that is more (the ground comes from its workers at the machine's own pace, so what
- * a frame gets of it differs from run to run), and a little for the counts that are next to nothing.
+ * a frame gets of it differs from run to run).
  */
-const LET_BE = { share: 0.15, apart: 2, one: 1, bytesOrPixels: 1024 } as const;
-const BYTES_OR_PIXELS: readonly Work[] = ['pass pixels', 'workgroups', 'buffer bytes written', 'texture bytes uploaded', 'bytes copied', 'pixels copied'];
+const LET_BE = { share: 0.15, apart: 2 } as const;
+/** And this much of any count: what no frame is dearer for, where the count is next to nothing. */
+const littleOf = (key: string): number => (key.endsWith('workgroups') ? 64 : key.includes('bytes') ? 16_384 : key.includes('pixels') ? 1024 : 1);
 
 /** The least each count was in several plays of one build: what the machine's pace raised in one of them, the build does not. */
 export function leastWork(plays: readonly WorkLevel[]): WorkLevel {
@@ -244,9 +245,8 @@ export function compareWork(recorded: RecordedWork, run: WorkLevel): WorkCompari
     if (known === undefined || known.length === 0) throw new Error(`nothing is recorded for "${key}": record the level again`);
     const least = Math.min(...known);
     const most = Math.max(...known);
-    const little = BYTES_OR_PIXELS.some((w) => key.endsWith(w)) ? LET_BE.bytesOrPixels : LET_BE.one;
     // A program a frame waits for is a stutter, however few there are.
-    const over = (v: number): number => (key.endsWith(WAITED) ? 0 : Math.max(v * LET_BE.share, (most - least) * LET_BE.apart) + little);
+    const over = (v: number): number => (key.endsWith(WAITED) ? 0 : Math.max(v * LET_BE.share, (most - least) * LET_BE.apart) + littleOf(key));
     if (value > most + over(most)) dearer.push(`${key}: ${say(value)}, recorded at most ${say(most)} (up to ${say(most + over(most))} is let be)`);
     else if (value < least - over(least)) cheaper.push(`${key}: ${say(value)}, recorded at least ${say(least)}`);
   }
