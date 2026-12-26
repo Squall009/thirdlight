@@ -370,6 +370,22 @@ the file check's re-import of a changed file, and a pack's models.
 Deleting the model takes these pictures along
 ([below](#deleting-assets-prefabs-and-scripts)).
 
+When a changed model comes in again, each picture that changed **takes its old
+one's place**: it is the next version of the same texture asset, in the same
+file and encoded as that one is set to be, so nothing that names the texture
+changes and old pictures do not pile up beside the model. A model and its
+pictures come in together or not at all, and one undo brings the old ones
+back. The new picture gets a file and a texture of its own where the old one is
+no longer only this model's: somebody painted over it since, or another model
+that stays as it is draws with it.
+
+**A piece that is gone.** An object can show one named piece of a file. When a
+new version of the file leaves that piece out, or names it anew, nothing is
+drawn at the objects that show it, the rest of the scene is drawn and plays,
+and Problems has a line for the piece with the objects and the pieces the file
+holds (`model_piece_missing`). It goes when they show another piece, or the
+file has it again.
+
 The project setting **Import → Extract model textures**
 (`import_extract_textures`: 0 *New models*, the default; 1 *Every model*)
 extracts older imports too: each GLB model still holding images is

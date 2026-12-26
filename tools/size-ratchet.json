@@ -20,6 +20,6 @@
     {"file":"packages/three-adapter/src/material-graph.ts","kind":"function","unit":"compileMaterialGraph","size":961},
     {"file":"packages/three-adapter/src/material-graph.ts","kind":"function","unit":"compileMaterialGraph > compileNode","size":504},
     {"file":"packages/three-adapter/src/material-library.ts","kind":"function","unit":"createMaterialLibrary","size":975},
-    {"file":"packages/three-adapter/src/models.ts","kind":"function","unit":"createModelsRealization","size":841}
+    {"file":"packages/three-adapter/src/models.ts","kind":"function","unit":"createModelsRealization","size":833}
   ]
 }

@@ -80,6 +80,7 @@ import { INSTANCE_CHUNK_METERS, type BuiltInstanceSet, type InstanceSetPaint, ty
 import { SetBuffers } from './set-buffers';
 import { applyModelPaint, instancePaintDigests, instanceSetPaint, modelPaintDigests } from './vertex-paint-models';
 import { relayout, type MeshPaintPreview } from './vertex-paint-preview';
+import { ModelFailures } from './model-failures';
 import { PaintPreviews, type SetPaint } from './model-paint-previews';
 import { InstanceSetResidency, type InstanceResidencyCounters } from './instance-set-residency';
 import { InstanceSetAttachQueue } from './instance-set-attach-queue';
@@ -1009,7 +1010,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   let pendingCount = 0;
   let initial = true;
   const initialAssets = new Set<string>();
-  const failures = new Map<string, { code: string; message: string }>(); // assetId → its first hard failure, and why (for the editor's Problems)
+  const failures = new ModelFailures();
   let disposed = false;
 
   // --- settle promise -------------------------------------------------------
@@ -1041,8 +1042,8 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   function settleIfComplete(): void {
     if (settled || disposed) return;
     if (pendingCount > 0) return; // a completion has not attached yet
-    if (failures.size > 0) {
-      const first = failures.entries().next().value;
+    if (failures.files.size > 0) {
+      const first = failures.files.entries().next().value;
       if (first === undefined) return;
       const [assetId, { code }] = first;
       settle({
@@ -1162,7 +1163,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     };
     const show = (resource: PreparedVisualResource): void => {
       // Rows that change (an editing host's reimport): a version that loads clears the failure of one before.
-      if (ctx.models.liveRows === true) failures.delete(assetId);
+      if (ctx.models.liveRows === true) failures.files.delete(assetId);
       if (kind !== 'clip') {
         attachForAsset(assetId, resource);
         const waiting = blockWaiters.get(assetId);
@@ -1184,9 +1185,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
         if (disposed) return;
         const code = e instanceof ModelFileError ? e.code : 'asset_corrupt';
         // Cancellation/stale are not errors.
-        if (code !== 'asset_load_cancelled' && code !== 'asset_load_stale' && !failures.has(assetId)) {
-          failures.set(assetId, { code, message: e instanceof Error ? e.message : String(e) });
-        }
+        if (code !== 'asset_load_cancelled' && code !== 'asset_load_stale') failures.fileFailed(assetId, { code, message: e instanceof Error ? e.message : String(e) });
         notifyHolds();
         // The wrapper's resolver rejected for a declared row: a hard assets-phase failure.
         if (code === 'asset_missing') settle({ ok: false, code, message: e instanceof Error ? e.message : String(e) });
@@ -1208,13 +1207,11 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       if (holder === null) continue; // defensive: no holder — skip (bounded)
       const created = resource.createInstance({ ...instanceOptions(assetId, modelPieces.get(entityId), modelLods.get(entityId)), skeleton: 'shared' });
       if (created.ok === false) {
-        // Defensive residual (the loader already validated the hierarchy):
-        // count as a hard failure of this entity's realization, keep going.
-        if (!failures.has(assetId)) {
-          failures.set(assetId, { code: created.error.code, message: created.error.message });
-        }
+        // A piece the file does not hold, or (defensive: the loader validated the hierarchy) a file that gives no instance.
+        failures.notMade(entityId, assetId, created.error);
         continue;
       }
+      failures.forget(entityId);
       const instance = created.instance;
       const cloned = cloneInstanceMaterials(instance, cloneOf);
       const undoPaint = applyModelPaint(instance.root, modelPaint.get(entityId) ?? [], paintBlob);
@@ -1548,12 +1545,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     heldSetIds: () => residency.heldSets(),
     setCounters: () => ({ ...residency.counters(), models: new Set([...residency.heldSets()].map((id) => instanceEntities.get(id)?.assetId)).size, casters: casterCountsOf(attachedSets.values()) }),
     setBytes,
-    failures(): ReadonlyMap<string, { readonly code: string; readonly message: string }> {
-      const out = new Map<string, { code: string; message: string }>();
-      for (const [assetId, failure] of failures) out.set(assetId, { ...failure });
-      for (const [assetId, f] of parts.failures()) if (!out.has(assetId)) out.set(assetId, f);
-      return out;
-    },
+    failures: () => failures.all(parts.failures()),
     update(deltaSeconds: number): boolean {
       if (disposed) return false;
       for (const controller of [...liveControllers]) {
@@ -1579,7 +1571,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
         instances: liveInstanceCount(),
         pending,
         animations: liveControllers.size,
-        failed: failures.size,
+        failed: failures.files.size,
       };
     },
 
@@ -1624,6 +1616,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
         releaseHolder(setHolder(id));
         instanceEntities.delete(id);
         modelPieces.delete(id);
+        failures.forget(id);
         modelLods.delete(id);
         parts.remove(id);
         modelPaint.delete(id);
