@@ -78,12 +78,13 @@ export function validateManifestV2Project(doc: unknown): ModelResultV3<ProjectMa
   if (!isPlainObject(doc)) return fail([fieldType('', doc, 'object')]);
   const errors: ModelErrorV3[] = [];
   if (doc['schemaVersion'] !== PROJECT_SCHEMA_VERSION) {
+    const newer = Number(doc['schemaVersion']) > PROJECT_SCHEMA_VERSION;
     errors.push(
       isUpgradedProjectSchemaVersion(doc['schemaVersion'])
         ? fieldValue('/schemaVersion', doc['schemaVersion'], String(PROJECT_SCHEMA_VERSION), `a schemaVersion ${String(doc['schemaVersion'])} project is upgraded by the loader before it is validated (upgradeSceneModel, upgradeToSchema8)`)
         : isRefusedProjectSchemaVersion(doc['schemaVersion'])
           ? fieldValue('/schemaVersion', doc['schemaVersion'], String(PROJECT_SCHEMA_VERSION), refusedProjectSchemaMessage(doc['schemaVersion']))
-          : fieldValue('/schemaVersion', doc['schemaVersion'], String(PROJECT_SCHEMA_VERSION), `a v4 project manifest has schemaVersion ${PROJECT_SCHEMA_VERSION}`),
+          : fieldValue('/schemaVersion', doc['schemaVersion'], String(PROJECT_SCHEMA_VERSION), newer ? `project format ${String(doc['schemaVersion'])} is newer than this engine reads (${PROJECT_SCHEMA_VERSION})` : `a v4 project manifest has schemaVersion ${PROJECT_SCHEMA_VERSION}`),
     );
   }
   for (const k of MANIFEST_V2_FIELDS) if (doc[k] === undefined) errors.push(fieldMissing(`/${k}`, k));

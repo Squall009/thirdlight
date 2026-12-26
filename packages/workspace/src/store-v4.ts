@@ -420,7 +420,12 @@ function checkFileKeys(doc: Record<string, unknown>, keys: readonly string[], ty
   for (const k of keys) if (!(k in doc)) return { code: 'envelope_invalid', path: `/${pointerSegment(k)}`, message: `${label}: required key '${k}' is missing`, expected: keys.join(', ') };
   for (const k of Object.keys(doc)) if (!keys.includes(k) && !optional.includes(k)) return { code: 'envelope_invalid', path: `/${pointerSegment(k)}`, message: `${label}: unknown key '${k}'`, expected: [...keys, ...optional].join(', ') };
   const versions = type === 'project-content' ? [4, CONTENT_STORAGE_VERSION] : [4];
-  if (!versions.includes(doc['storageVersion'] as number)) return { code: 'storage_version_unsupported', path: '/storageVersion', message: `${label}: storageVersion must be ${versions.join(' or ')}`, expected: versions.join(' or ') };
+  const version = doc['storageVersion'];
+  if (!versions.includes(version as number)) {
+    const newest = Math.max(...versions);
+    const message = typeof version === 'number' && version > newest ? `${label}: storage format ${version} is newer than this engine reads (${newest})` : `${label}: storageVersion must be ${versions.join(' or ')}`;
+    return { code: 'storage_version_unsupported', path: '/storageVersion', message, expected: versions.join(' or ') };
+  }
   if (doc['type'] !== type) return { code: 'envelope_invalid', path: '/type', message: `${label}: type must be "${type}"`, expected: type };
   if (doc['projectId'] !== projectId) return { code: 'envelope_invalid', path: '/projectId', message: `${label}: projectId must equal the project directory name`, expected: projectId };
   return null;
