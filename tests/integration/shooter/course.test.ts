@@ -22,11 +22,13 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => game?.dispose());
 
-/** A game played by `plan` until it is through; `from`: the player starts there. */
-async function played(plan: (p: Player) => Doing, longest = LONGEST, from?: Vec3): Promise<{ player: Player; harness: Harness; errors: Any[] }> {
+/** A game played by `plan` until it is through; `from`: the player starts there, `health`: with so much of it. */
+async function played(plan: (p: Player) => Doing, longest = LONGEST, from?: Vec3, health?: number): Promise<{ player: Player; harness: Harness; errors: Any[] }> {
   const player = new Player(game, plan);
   const snapshot = structuredClone(game.config.snapshot);
-  if (from !== undefined) snapshot.scene.entities.find((e: Any) => e.id === player.id).components.transform.position = from;
+  const its = snapshot.scene.entities.find((e: Any) => e.id === player.id).components;
+  if (from !== undefined) its.transform.position = from;
+  if (health !== undefined) its.health.max = health;
   const harness = await startHarness('single', { ...game.config, snapshot, digestSteps: true, wrapPhysics: (port) => (player.port = port), input: player });
   let now = 10;
   while (!player.done) {
@@ -239,6 +241,25 @@ describe('the shooter starter\'s course', () => {
     expect(d.ok ? d.diagnostics.errors : [d]).toEqual([]);
     expect(same.findIndex((x, i) => x !== digests[i])).toBe(-1);
   }, 400_000);
+
+  it('lets the player through the boards once they are broken: their halves fly through the opening ahead', async () => {
+    // Struck from straight ahead and from both sides; the training guns down the corridor see the player here.
+    for (const x of [0.62, 0.38, 0.86]) {
+      let before: readonly string[] | null = null;
+      const { harness, errors } = await played(function* (p) {
+        yield* p.tap('weapon3');
+        yield* p.wait(1.2);
+        yield* p.look(() => [x, 1.15, -4.71]);
+        yield* p.tap('strike');
+        yield* p.wait(1.2);
+        before = p.port.overlap({ type: 'box', hx: 1, hy: 1, hz: 0.5 }, { x: 0.6, y: 1.05, z: -4.2 }, undefined, { accept: (id: string) => id.startsWith('spawn-') });
+        yield* p.walk(0.62, -5.6, { seconds: 1.5 });
+      }, 10 * RATE, [x, 0.91, -3.5], 1000);
+      await harness.dispose();
+      expect(errors).toEqual([]);
+      expect(before).toEqual([]);
+    }
+  }, 200_000);
 
   it('puts whoever is shot down back on its feet where that part began, unhurt', async () => {
     const told: Record<string, unknown> = {};
