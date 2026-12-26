@@ -1,6 +1,6 @@
 /**
  * What a `collider` says beside its shape: the names of its optional fields,
- * and the one for follow cameras.
+ * and those for follow cameras and for the eyes of others.
  *
  * A follow camera moves in front of what comes between it and its target.
  * That is right for what stands there (a wall, a hill, a lift): the camera
@@ -11,14 +11,18 @@
  * `camera` decides for one collider: a boulder that fills the view stops it,
  * a lamp post, a pane of glass or a curtain does not.
  *
+ * Eyes (`senses`) are another matter: what a camera looks past may hide
+ * somebody all the same (a curtain), and what holds a body may be seen
+ * through (a pane of glass, a fence). Absent, nobody sees through it.
+ *
  * Pure data.
  */
 import type { ModelErrorV2 } from './errors';
-import type { ColliderCameraMode } from './types-v2';
+import type { ColliderCameraMode, ColliderSightMode } from './types-v2';
 import { fieldValue, isPlainObject } from './validate';
 
 /** A collider's fields beside its shape, in canonical order (each can be edited alone, and `null` removes it). */
-export const COLLIDER_OPTIONAL_FIELDS = Object.freeze(['oneWay', 'layers', 'plane', 'depth', 'camera'] as const);
+export const COLLIDER_OPTIONAL_FIELDS = Object.freeze(['oneWay', 'layers', 'plane', 'depth', 'camera', 'sight'] as const);
 const OPTIONAL: readonly string[] = COLLIDER_OPTIONAL_FIELDS;
 
 export const isColliderOptionalField = (name: string): boolean => OPTIONAL.includes(name);
@@ -43,4 +47,25 @@ export function colliderCameraOf(collider: unknown): ColliderCameraMode | null {
 export function colliderCameraField(collider: unknown): { camera?: ColliderCameraMode } {
   const camera = colliderCameraOf(collider);
   return camera === null ? {} : { camera };
+}
+
+/** What eyes do at a collider: they stop at it, or see through it. */
+export const COLLIDER_SIGHT_MODES = Object.freeze(['stop', 'pass'] as const satisfies readonly ColliderSightMode[]);
+
+const isSight = (v: unknown): v is ColliderSightMode => (COLLIDER_SIGHT_MODES as readonly unknown[]).includes(v);
+
+/** The `sight` field's errors. */
+export function validateColliderSight(v: unknown, path: string, errors: ModelErrorV2[]): void {
+  if (!isSight(v)) errors.push(fieldValue(path, v, COLLIDER_SIGHT_MODES.join(' | '), 'sight says whether others see through the collider: they stop at it, or pass (see through it)'));
+}
+
+/** Whether eyes see through a collider. */
+export function colliderSeenThrough(collider: unknown): boolean {
+  return isPlainObject(collider) && collider['sight'] === 'pass';
+}
+
+/** A collider's canonical `sight` (absent when it names none, so it keeps its old canonical bytes). */
+export function colliderSightField(collider: unknown): { sight?: ColliderSightMode } {
+  const v = isPlainObject(collider) ? collider['sight'] : undefined;
+  return isSight(v) ? { sight: v } : {};
 }

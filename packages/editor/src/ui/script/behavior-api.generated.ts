@@ -992,6 +992,14 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Objects that walk to places by themselves (the `walker` component): sending them, and what they do."
     },
     {
+      "name": "senses",
+      "kind": "property",
+      "detail": "BehaviorSenses | undefined",
+      "type": "BehaviorSenses",
+      "optional": true,
+      "doc": "Objects that notice others by themselves (the `senses` component): whom they see, hear and remember."
+    },
+    {
       "name": "water",
       "kind": "property",
       "detail": "BehaviorWater | undefined",
@@ -2029,6 +2037,18 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "The ways (`findPath`) answered at this step's start, in the order asked."
     },
     {
+      "name": "findPlaces",
+      "kind": "method",
+      "detail": "(from: readonly [number, number, number], options?: NavPlacesOptions | undefined): number",
+      "doc": "Asks for places somebody at `from` can go to (world metres): the nearest by the way there, unless the options say otherwise. With them it finds cover: out of sight of those one hides from, and where one sees them after a step aside. Returns"
+    },
+    {
+      "name": "places",
+      "kind": "property",
+      "detail": "readonly NavPlacesAnswer[]",
+      "doc": "The places (`findPlaces`) found by this step's start, in the order asked."
+    },
+    {
       "name": "nearest",
       "kind": "method",
       "detail": "(point: readonly [number, number, number], within?: number | undefined, radius?: number | undefined, height?: number | undefined): readonly [number, number, number] | null",
@@ -2676,6 +2696,64 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Make a loaded scene the active one: its look blends in over `blend` seconds (0: at once). Applies with the step."
     }
   ],
+  "BehaviorSenses": [
+    {
+      "name": "best",
+      "kind": "method",
+      "detail": "(entityId: string): SensedOther | null",
+      "returns": "SensedOther",
+      "doc": "Whom somebody has on their mind most (null: nobody): the nearest of those it sees and has noticed, else whom it noticed and saw or heard last, else whom it is surest of."
+    },
+    {
+      "name": "of",
+      "kind": "method",
+      "detail": "(entityId: string, other: string): SensedOther | null",
+      "returns": "SensedOther",
+      "doc": "What somebody knows of one other (null: nothing)."
+    },
+    {
+      "name": "all",
+      "kind": "method",
+      "detail": "(entityId: string): readonly SensedOther[]",
+      "doc": "All it knows of, in the order `best` goes by."
+    },
+    {
+      "name": "noise",
+      "kind": "method",
+      "detail": "(at: readonly [number, number, number], reach: number, name?: string | undefined, from?: string | undefined): boolean",
+      "doc": "Somebody or something makes a noise at a point (world metres), which carries `reach` metres: who has the component and is nearer hears it, one with sharp ears from further away. Walls take half of that, unless one sees where it comes from. "
+    },
+    {
+      "name": "tell",
+      "kind": "method",
+      "detail": "(entityId: string, other: string, at?: readonly [number, number, number] | null | undefined, sure?: number | undefined): boolean",
+      "doc": "Somebody is told of somebody: where they are (their place now when `at` is absent), and how sure that is (0 to 1, default 1). A guard who has noticed somebody tells the others."
+    },
+    {
+      "name": "forget",
+      "kind": "method",
+      "detail": "(entityId: string, other?: string | undefined): boolean",
+      "doc": "Somebody forgets somebody, or everybody. No event tells of it."
+    },
+    {
+      "name": "look",
+      "kind": "method",
+      "detail": "(entityId: string, at?: readonly [number, number, number] | null | undefined): boolean",
+      "doc": "Somebody looks at a point (world metres), as far as they turn their head (75° to each side), until they are told to look at another one; without a point they look where they face again. Their model does not turn its head by itself: an anima"
+    },
+    {
+      "name": "crouch",
+      "kind": "method",
+      "detail": "(entityId: string, height?: number | null | undefined): boolean",
+      "doc": "Any object, with the component or not, is so tall just now (m; without a height as tall as its body again): who crouches or lies shows less of themselves, and sees from lower down. A player's height is known by itself."
+    },
+    {
+      "name": "visible",
+      "kind": "method",
+      "detail": "(entityId: string, ease: number): boolean",
+      "doc": "How easily any object is noticed (0 to 10, 1 at first): in the dark or in a bush less, in a bright light more. At 0 nobody sees it."
+    }
+  ],
   "BehaviorShell": [
     {
       "name": "nextScene",
@@ -2836,6 +2914,27 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "(state: State, event: ImpactEventRecord, ctx: BehaviorContext): void",
       "optional": true,
       "doc": "An object this script owns (its object, one below it, or one named by its object properties) hit something, or was hit, in the last step: a physics body harder than its `impactSpeed`, or anything such a body ran into."
+    },
+    {
+      "name": "onWalk",
+      "kind": "method",
+      "detail": "(state: State, event: WalkEventRecord, ctx: BehaviorContext): void",
+      "optional": true,
+      "doc": "A walker this script owns got where it was sent (`type: 'arrived'`), or finds no way there (`'blocked'`), in the last step."
+    },
+    {
+      "name": "onNotice",
+      "kind": "method",
+      "detail": "(state: State, event: NoticeEventRecord, ctx: BehaviorContext): void",
+      "optional": true,
+      "doc": "Somebody this script owns, with senses, noticed somebody (`type: 'noticed'`), lost sight of them (`'lost'`) or forgot them (`'forgotten'`) in the last step."
+    },
+    {
+      "name": "onHear",
+      "kind": "method",
+      "detail": "(state: State, event: HeardEventRecord, ctx: BehaviorContext): void",
+      "optional": true,
+      "doc": "Somebody this script owns, with senses, heard a noise in the last step."
     },
     {
       "name": "onMessage",
@@ -4153,6 +4252,42 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "string"
     }
   ],
+  "HeardEventRecord": [
+    {
+      "name": "type",
+      "kind": "property",
+      "detail": "'heard'"
+    },
+    {
+      "name": "entity",
+      "kind": "property",
+      "detail": "string",
+      "doc": "Who heard it."
+    },
+    {
+      "name": "other",
+      "kind": "property",
+      "detail": "string",
+      "doc": "Who made it ('': nobody in particular)."
+    },
+    {
+      "name": "at",
+      "kind": "property",
+      "detail": "readonly [number, number, number]",
+      "doc": "Where it came from (world metres)."
+    },
+    {
+      "name": "name",
+      "kind": "property",
+      "detail": "string",
+      "doc": "What it was, as whoever made it called it."
+    },
+    {
+      "name": "stepIndex",
+      "kind": "property",
+      "detail": "number"
+    }
+  ],
   "ImpactEventRecord": [
     {
       "name": "type",
@@ -4523,6 +4658,36 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "method",
       "detail": "(code?: number | undefined, reason?: string | undefined): void",
       "doc": "Close it (an optional code 1000 or 3000–4999 and a reason of up to 123 characters); its `close` event follows."
+    }
+  ],
+  "NoticeEventRecord": [
+    {
+      "name": "type",
+      "kind": "property",
+      "detail": "'noticed' | 'lost' | 'forgotten'"
+    },
+    {
+      "name": "entity",
+      "kind": "property",
+      "detail": "string",
+      "doc": "Who noticed, lost or forgot."
+    },
+    {
+      "name": "other",
+      "kind": "property",
+      "detail": "string",
+      "doc": "Whom."
+    },
+    {
+      "name": "at",
+      "kind": "property",
+      "detail": "readonly [number, number, number]",
+      "doc": "Where their feet are as far as it knows (world metres)."
+    },
+    {
+      "name": "stepIndex",
+      "kind": "property",
+      "detail": "number"
     }
   ],
   "PhysicsHit": [
@@ -5120,6 +5285,68 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "readonly string[]",
       "doc": "The scenes it unloads once its scene is in."
+    }
+  ],
+  "SensedOther": [
+    {
+      "name": "other",
+      "kind": "property",
+      "detail": "string",
+      "doc": "Who it is."
+    },
+    {
+      "name": "seen",
+      "kind": "property",
+      "detail": "boolean",
+      "doc": "Whether it sees them now."
+    },
+    {
+      "name": "sure",
+      "kind": "property",
+      "detail": "number",
+      "doc": "How sure it is that they are there (0 to 1). At 1 it has noticed them. Less is a glimpse, or something it heard: enough to look that way, or to go and see."
+    },
+    {
+      "name": "at",
+      "kind": "property",
+      "detail": "readonly [number, number, number]",
+      "doc": "Where their feet are (world metres): now, as long as it sees them, else where it saw or heard them last."
+    },
+    {
+      "name": "height",
+      "kind": "property",
+      "detail": "number",
+      "doc": "m: how tall they were when it saw them last (0: it never has)."
+    },
+    {
+      "name": "point",
+      "kind": "property",
+      "detail": "readonly [number, number, number]",
+      "doc": "The point of them that shows best, or was the last that did (world metres): the head of somebody behind a low wall."
+    },
+    {
+      "name": "velocity",
+      "kind": "property",
+      "detail": "readonly [number, number, number]",
+      "doc": "m/s: how fast they went when it saw them last."
+    },
+    {
+      "name": "since",
+      "kind": "property",
+      "detail": "number",
+      "doc": "s: how long ago it saw or heard them last, or was told of them (0: it sees them)."
+    },
+    {
+      "name": "by",
+      "kind": "property",
+      "detail": "'sight' | 'hearing' | 'told'",
+      "doc": "How it came to know where they are."
+    },
+    {
+      "name": "share",
+      "kind": "property",
+      "detail": "number",
+      "doc": "How much of them shows (0 to 1)."
     }
   ],
   "SplineNearestInfo": [
@@ -5733,6 +5960,24 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "number",
       "doc": "Wetness, 0 (dry) to 7."
+    }
+  ],
+  "WalkEventRecord": [
+    {
+      "name": "type",
+      "kind": "property",
+      "detail": "'arrived' | 'blocked'"
+    },
+    {
+      "name": "entity",
+      "kind": "property",
+      "detail": "string",
+      "doc": "The walker."
+    },
+    {
+      "name": "stepIndex",
+      "kind": "property",
+      "detail": "number"
     }
   ],
   "WalkerState": [

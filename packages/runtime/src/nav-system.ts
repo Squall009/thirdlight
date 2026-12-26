@@ -14,10 +14,11 @@
  *   machine, and no step does all of it.
  */
 import { DEFAULT_CHARACTER_3D, DEFAULT_CONTROLLER_CAPSULE } from '@thirdlight/project-model';
-import { NARROWEST, Pace, planBoxOf, REACH, roundOf, WalkMap, type Floors, type Point, type Solid, type SolidShape, type Turn, type Way } from '@thirdlight/nav';
+import { NARROWEST, Pace, planBoxOf, REACH, roundOf, WalkMap, type Floors, type PlacesRequest, type Point, type Solid, type SolidShape, type Turn, type Way } from '@thirdlight/nav';
 
-import type { BehaviorNav, NavPathAnswer, NavPathOptions } from './nav-api';
+import type { BehaviorNav, NavPathAnswer, NavPathOptions, NavPlacesAnswer, NavPlacesOptions } from './nav-api';
 import type { SolidBodies3D, StaticColliderSpec3D } from './ports';
+import type { Sight } from './sight';
 
 /**
  * Work a step (a place a search looks at is 30 of them, a column of a tile about 20): some two tenths of a millisecond;
@@ -47,7 +48,18 @@ const HEIGHT_MAX = 8;
 /** Steeper than this no floor is read (radians). */
 const STEEPEST = (60 * Math.PI) / 180;
 const NEAR_MAX = 5;
+/** Places: how far one goes for one (m), how many are asked for and how far apart they are, unless the question says so; and the most of each. */
+const WITHIN = 15;
+const WITHIN_MOST = 50;
+const PLACES_MOST = 16;
+const GAP = 1.5;
+/** Points to hide from or to see, and rounds to keep out of. */
+const POINTS = 8;
+const APART = 16;
+/** Eyes are so high up a body (share of its height). */
+const EYES = 0.93;
 const NO_ANSWERS: readonly NavPathAnswer[] = Object.freeze([]);
+const NO_PLACES: readonly NavPlacesAnswer[] = Object.freeze([]);
 
 export interface NavHost {
   /** What is solid in the physics world (undefined: none, or a port that does not tell). */
@@ -55,6 +67,8 @@ export interface NavHost {
   readonly hz: number;
   /** The steepest slope the project's characters walk up (degrees). */
   readonly slopeDeg: number;
+  /** What is seen from where. */
+  readonly sight: Pick<Sight, 'clear'>;
 }
 
 /** A walker's size, as the floors are asked for. */
@@ -67,6 +81,7 @@ type P3 = readonly [number, number, number];
 const isPoint = (p: unknown): p is P3 => Array.isArray(p) && p.length === 3 && p.every((n) => typeof n === 'number' && Number.isFinite(n));
 const inRange = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && v >= min && v <= max;
 const point = (p: P3): Point => ({ x: p[0], y: p[1], z: p[2] });
+const frozenPoint = (p: Point): P3 => Object.freeze([p.x, p.y, p.z] as const);
 
 interface Pose {
   readonly position: Point;
@@ -105,27 +120,33 @@ export class NavSystem {
   private readonly stirred = new Map<string, number>();
   private readonly movers = new Map<string, Mover>();
   private answers: readonly NavPathAnswer[] = NO_ANSWERS;
+  private found: readonly NavPlacesAnswer[] = NO_PLACES;
   /** Answers for the scripts of the next step. */
   private ready: NavPathAnswer[] = [];
-  /** What the ways of the map answer, by the map's numbers. */
-  private readonly asked = new Map<number, (way: Way) => void>();
+  private readyPlaces: NavPlacesAnswer[] = [];
   private pace = paces();
   private allIn = false;
   private lastPath = 0;
+  private lastSearch = 0;
   private now = 0;
 
   constructor(private readonly host: NavHost) {
     const answers = (): readonly NavPathAnswer[] => this.answers;
+    const found = (): readonly NavPlacesAnswer[] => this.found;
     this.api = Object.freeze({
       findPath: (from: P3, to: P3, options?: NavPathOptions) => this.findPath(from, to, options),
       get paths() {
         return answers();
       },
+      findPlaces: (from: P3, options?: NavPlacesOptions) => this.findPlaces(from, options),
+      get places() {
+        return found();
+      },
       nearest: (p: P3, within?: number, radius?: number, height?: number) => {
         const w = this.walker(radius, height);
         if (w === null || !isPoint(p) || (within !== undefined && !inRange(within, 0, NEAR_MAX))) return null;
         const at = this.map!.nearest(w.floors, point(p), w.radius, within);
-        return at === null || at === undefined ? null : Object.freeze([at.x, at.y, at.z] as [number, number, number]);
+        return at === null || at === undefined ? null : frozenPoint(at);
       },
       straight: (from: P3, to: P3, radius?: number, height?: number) => {
         const w = this.walker(radius, height);
@@ -143,15 +164,12 @@ export class NavSystem {
 
   /** Asks for a way; `done` is told during a later step's `step`. */
   way(w: NavWalker, from: Point, to: Point, avoid: readonly { x: number; z: number; radius: number; cost: number }[], done: (way: Way) => void): number {
-    const id = this.map!.ask(w.floors, { from, to, radius: w.radius, ...(avoid.length > 0 ? { avoid } : {}) });
-    this.asked.set(id, done);
-    return id;
+    return this.map!.ask(w.floors, { from, to, radius: w.radius, ...(avoid.length > 0 ? { avoid } : {}) }, done);
   }
 
   /** A way asked for is no longer wanted. */
   forget(id: number): void {
     this.map?.forget(id);
-    this.asked.delete(id);
   }
 
   /** The step's work, before the scripts run: what changed in the world is taken in, then floors are read and ways found. */
@@ -174,6 +192,11 @@ export class NavSystem {
       this.answers = Object.freeze(this.ready);
       this.ready = [];
     }
+    if (this.readyPlaces.length === 0) this.found = NO_PLACES;
+    else {
+      this.found = Object.freeze(this.readyPlaces);
+      this.readyPlaces = [];
+    }
   }
 
   /** A run starts: nothing is known and nobody has asked, in every run as in the first. */
@@ -183,8 +206,10 @@ export class NavSystem {
     this.movers.clear();
     this.answers = NO_ANSWERS;
     this.ready = [];
+    this.found = NO_PLACES;
+    this.readyPlaces = [];
     this.pace = paces();
-    this.lastPath = 0;
+    this.lastPath = this.lastSearch = 0;
     this.now = 0;
   }
 
@@ -192,7 +217,6 @@ export class NavSystem {
     this.bodies?.watch(null);
     this.bodies = null;
     this.map = null;
-    this.asked.clear();
   }
 
   // ---- what is solid -----------------------------------------------------------------------
@@ -202,11 +226,7 @@ export class NavSystem {
     if (bodies === undefined) return false;
     if (this.bodies !== null) return true;
     this.bodies = bodies;
-    this.map = new WalkMap((id, way) => {
-      const done = this.asked.get(id);
-      this.asked.delete(id);
-      done?.(way);
-    });
+    this.map = new WalkMap();
     this.map.complete = false;
     // What is there already lies still, as far as anybody knows. In one order, whatever came and went before.
     for (const id of [...bodies.ids()].sort()) this.stirred.set(id, -Infinity);
@@ -321,13 +341,65 @@ export class NavSystem {
     if (this.host.solids() === undefined) return refuse('no_physics');
     const w = this.walker(options?.radius, options?.height);
     if (w === null) return refuse('invalid');
-    if (this.asked.size >= WAITING) return refuse('busy');
+    if (this.map!.waiting >= WAITING) return refuse('busy');
     this.way(w, point(from), point(to), avoid, (way) => {
-      const points = Object.freeze(way.points.map((p) => Object.freeze([p.x, p.y, p.z] as [number, number, number])));
+      const points = Object.freeze(way.points.map(frozenPoint));
       this.ready.push(Object.freeze({ path, status: way.status, ...(way.reason !== undefined ? { reason: way.reason } : {}), points, length: way.length }));
     });
     return path;
   }
+
+  private findPlaces(from: P3, options: NavPlacesOptions = {}): number {
+    const search = ++this.lastSearch;
+    const refuse = (reason: NonNullable<NavPlacesAnswer['reason']>): number => {
+      this.readyPlaces.push(Object.freeze({ search, places: Object.freeze([]), reason }));
+      return search;
+    };
+    if (!isPoint(from) || typeof options !== 'object' || options === null) return refuse('invalid');
+    if (this.host.solids() === undefined) return refuse('no_physics');
+    const w = this.walker(options.radius, options.height);
+    const wanted = w === null ? null : wantedOf(from, w, options, search);
+    if (w === null || wanted === null) return refuse('invalid');
+    if (this.map!.waiting >= WAITING) return refuse('busy');
+    this.map!.askPlaces(w.floors, { ...wanted, clear: (a, b) => this.host.sight.clear(a, b) }, ({ stands, places }) => {
+      const found = Object.freeze(places.map((p) => Object.freeze({ at: frozenPoint(p.at), way: p.way, look: p.look === null ? null : frozenPoint(p.look) })));
+      this.readyPlaces.push(Object.freeze({ search, places: found, ...(stands ? {} : { reason: 'from' as const }) }));
+    });
+    return search;
+  }
+}
+
+/** Points of the world (null: malformed, or too many). */
+function pointsOf(v: readonly P3[] | undefined): readonly Point[] | null {
+  if (v === undefined) return [];
+  return Array.isArray(v) && v.length <= POINTS && v.every(isPoint) ? v.map(point) : null;
+}
+
+/** What a place is to be like, as places are looked for (null: something in it is malformed). `lot` is what those by chance are drawn with. */
+function wantedOf(from: P3, w: NavWalker, o: NavPlacesOptions, lot: number): Omit<PlacesRequest, 'clear'> | null {
+  const height = o.height ?? DEFAULT_CONTROLLER_CAPSULE.height;
+  const { within = WITHIN, count = 1, gap = GAP, low = height, eyes = EYES * height, apart = [], side, order = 'near' } = o;
+  const hiddenFrom = pointsOf(o.hiddenFrom);
+  const sees = pointsOf(o.sees);
+  const avoid = roundsOf(o.avoid);
+  if (!inRange(within, 0, WITHIN_MOST) || !inRange(count, 1, PLACES_MOST) || !inRange(gap, 0, WITHIN_MOST) || !inRange(low, 0, HEIGHT_MAX) || !inRange(eyes, 0, HEIGHT_MAX)) return null;
+  if (hiddenFrom === null || sees === null || avoid === null || (order !== 'near' && order !== 'any')) return null;
+  if (!Array.isArray(apart) || apart.length > APART || !apart.every((a) => typeof a === 'object' && a !== null && isPoint(a.at) && inRange(a.radius, 0, 1e4))) return null;
+  let toward: PlacesRequest['side'];
+  if (side !== undefined) {
+    if (typeof side !== 'object' || side === null || !isPoint(side.of) || !isPoint(side.toward) || !inRange(side.degrees, 1, 360)) return null;
+    const [dx, dz] = [side.toward[0] - side.of[0], side.toward[2] - side.of[2]];
+    const far = Math.hypot(dx, dz);
+    if (far === 0) return null;
+    toward = { x: side.of[0], z: side.of[2], dx: dx / far, dz: dz / far, cos: Math.cos((side.degrees * Math.PI) / 360) };
+  }
+  return {
+    from: point(from), radius: w.radius, within, count: Math.floor(count), gap, low, eyes, hiddenFrom, sees,
+    ...(avoid.length > 0 ? { avoid } : {}),
+    ...(apart.length > 0 ? { apart: apart.map((a) => ({ x: a.at[0], z: a.at[2], radius: a.radius })) } : {}),
+    ...(toward !== undefined ? { side: toward } : {}),
+    ...(order === 'any' ? { lot } : {}),
+  };
 }
 
 /** Ground to rather go round, as the ways are asked for (null: it is malformed). */

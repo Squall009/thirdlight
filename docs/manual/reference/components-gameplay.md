@@ -38,6 +38,46 @@ Presets:
 
 GameObject menu: Gameplay → Person who walks
 
+<a id="component-senses"></a>
+## senses — Senses
+
+Notices others by itself: it sees who comes into its view and is not behind anything, hears the noises scripts make, and remembers for a while where they were. A script reads what it knows (ctx.senses) and decides what it does about it.
+
+- Category: Gameplay
+- Added: from "+ Add component", starting as `{}`
+- On prefab objects: yes
+- Rule: It looks to where the object faces: along its +Z, or the way a model on it faces that turns to where it goes (Face movement).
+- Rule: Whatever holds a character hides one: walls, crates, terrain and voxels. A collider with "Eyes: See through it" and voxels that let light through do not. People and animals hide nobody.
+- Rule: With only a head or an arm to be seen, somebody is noticed later than in full view; somebody crouched is as low as their capsule is then.
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `sight` | number | `25` | 0 – 1000, step 1, m | **Sees as far as.** How far it sees (0: it is blind). (Scene handle: view; scripts read) |
+| `angle` | number | `130` | 1 – 360, step 5, deg | **Sees as wide as.** How wide it sees, from one side to the other. People notice what is within some 130° without turning the head, many animals nearly all round. (Scene handle: view; scripts read) |
+| `notices` | number | `0.6` | 0 – 600, step 0.1, s | **Notices after.** How long somebody halfway to the end of its sight has to be in view until it is sure of them. Nearer is quicker; further off, at the edge of its view, or with only a head to be seen takes longer. (scripts read) |
+| `near` | number | `1.2` | 0 – 100, step 0.1, m | **Feels as near as.** This near it notices anybody at once, whichever way it looks, unless a wall is between them. (scripts read) |
+| `eyes` | vec3 [x, y, z] |  | -100 – 100, step 0.05, m | **Eyes.** Where its eyes are, from the object's origin and as it is turned. Empty: as high as the eyes of its character body, or at its origin when it has none (a camera, a lamp). (scripts read) |
+| `hearing` | number | `1` | 0 – 100, step 0.1, × | **Hears.** How well it hears: a noise reaches it from so many times as far as it carries (0: it is deaf). Behind something solid it is heard half as far. (scripts read) |
+| `remembers` | number | `20` | 0 – 3600, step 1, s | **Remembers for.** How long it knows where somebody was after it saw or heard them last. (scripts read) |
+| `players` | bool | `true` |  | **Looks out for players.** It notices the players. (scripts read) |
+| `tags` | list of string, identifier, 1–32 chars, 1–8 items, distinct |  |  | **And for these tags.** It notices the objects with one of these tags too (people, animals, a ball). (scripts read) |
+
+Scene-view handles:
+
+| Handle | Kind | Edits | Space | Shown when |
+|---|---|---|---|---|
+| What it sees | view | range → `sight`, angle → `angle` | local (follows rotation) |  |
+
+Presets:
+
+- Person: `{}`
+- On the lookout: `{"sight":45,"angle":140,"notices":0.35,"remembers":45}`
+- Lost in thought: `{"sight":8,"angle":90,"notices":2,"near":0.8,"hearing":0.4,"remembers":6}`
+- Wild animal: `{"sight":40,"angle":300,"notices":0.4,"near":3,"hearing":2.5,"remembers":30}`
+- Camera: `{"sight":20,"angle":60,"notices":1,"near":0,"hearing":0,"remembers":0}`
+
+GameObject menu: Gameplay → Person who notices others
+
 <a id="component-playerSpawn"></a>
 ## playerSpawn — Player spawn
 

@@ -28,8 +28,9 @@ The pages, and the Deployment sections each took:
 | [input.md](input.md) | Input actions, Pointer input and 3D queries, Input rebinding and glyphs | done |
 | [players.md](players.md) | — (new: several players in one game: settings, who drives what, devices, joining, scripts, tests) | growing |
 | [physics.md](physics.md) | The player's collision capsule, Simulation thread (worker), 3D physics, The 3D character | done |
-| [navigation.md](navigation.md) | — (new: ways through a level for scripts: who walks, what is in the way, ground to keep away from, costs) | growing |
+| [navigation.md](navigation.md) | — (new: ways through a level for scripts: who walks, what is in the way, ground to keep away from, places to go to (cover, a flank), costs) | growing |
 | [walkers.md](walkers.md) | — (new: characters that walk by themselves: sending them, patrols that find their way, what they do on the way, saves, costs) | growing |
+| [senses.md](senses.md) | — (new: characters that notice others: what they see and how soon, noises, what they remember, telling each other, saves, costs) | growing |
 | [climbing.md](climbing.md) | — (new: climbing and parkour: marks on objects, placed ledges and voxel materials, the moves, scripts, costs) | growing |
 | [audio.md](audio.md) | Music, fonts and audio | done |
 | [saves.md](saves.md) | Saves, Project save documents | done |

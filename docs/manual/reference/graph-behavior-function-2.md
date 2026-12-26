@@ -54,14 +54,14 @@ The Script function node catalogue: port types, then each category's nodes with 
 - [Set look point](graph-behavior-3.md#node-behavior--api-animator-set-look-point) (`api.animator.setLookPoint`, as in `behavior`): A world point [x, y, z] the look-at constraint turns the head toward (in place of a target object). False when the animator has no look-at or the point is not three finite numbers. An empty entity means this object.
 - [Set look weight](graph-behavior-3.md#node-behavior--api-animator-set-look-weight) (`api.animator.setLookWeight`, as in `behavior`): The look-at constraint's weight (0–1; 0: the clip pose alone — the head turns back at its turn speed). False when the animator has no look-at or the weight is outside 0–1. An empty entity means this object.
 - [Set animation speed](graph-behavior-3.md#node-behavior--api-animator-set-speed) (`api.animator.setSpeed`, as in `behavior`): Set this animator's playback speed (× every clip and crossfade; 1 as authored, 0.5 half speed, 0 holds the pose; 0–10). False for a value outside 0–10. An empty entity means this object.
-- [Animation speed](graph-behavior-3.md#node-behavior--api-animator-speed) (`api.animator.speed`, as in `behavior`): This animator's playback speed. An empty entity means this object.
-- [Set morph weight](graph-behavior-3.md#node-behavior--api-animator-set-morph) (`api.animator.setMorph`, as in `behavior`): Set a morph target's weight (0–1) by its name in the model (over the controller's parameter binding of that target, if any). An empty entity means this object.
-- [Morph weight](graph-behavior-3.md#node-behavior--api-animator-morph) (`api.animator.morph`, as in `behavior`): A morph target's weight now (0 when nothing sets it). An empty entity means this object.
+- [Animation speed](graph-behavior-4.md#node-behavior--api-animator-speed) (`api.animator.speed`, as in `behavior`): This animator's playback speed. An empty entity means this object.
+- [Set morph weight](graph-behavior-4.md#node-behavior--api-animator-set-morph) (`api.animator.setMorph`, as in `behavior`): Set a morph target's weight (0–1) by its name in the model (over the controller's parameter binding of that target, if any). An empty entity means this object.
+- [Morph weight](graph-behavior-4.md#node-behavior--api-animator-morph) (`api.animator.morph`, as in `behavior`): A morph target's weight now (0 when nothing sets it). An empty entity means this object.
 
 <a id="graph-behavior-function--sprite"></a>
 ## Sprite
 
-- [Play sprite animation](graph-behavior-3.md#node-behavior--api-sprite-play) (`api.sprite.play`, as in `behavior`): Play an animation of its sheet from the start. The one that plays already goes on, unless `restart` starts it again. Without a name it goes on where it was held, or starts again when it had ended. What waited in the queue goes. False when the sheet has no such animation: the picture stays. An empty entity means this object.
+- [Play sprite animation](graph-behavior-4.md#node-behavior--api-sprite-play) (`api.sprite.play`, as in `behavior`): Play an animation of its sheet from the start. The one that plays already goes on, unless `restart` starts it again. Without a name it goes on where it was held, or starts again when it had ended. What waited in the queue goes. False when the sheet has no such animation: the picture stays. An empty entity means this object.
 - [Queue sprite animation](graph-behavior-4.md#node-behavior--api-sprite-queue) (`api.sprite.queue`, as in `behavior`): Play an animation when the one that plays now reaches its end (a looping one: the end of this round), after those that wait already; at once while nothing plays. False when the sheet has no such animation. An empty entity means this object.
 - [Hold sprite picture](graph-behavior-4.md#node-behavior--api-sprite-stop) (`api.sprite.stop`, as in `behavior`): Hold the picture it shows. `play()` goes on from there. An empty entity means this object.
 - [Show sprite frame](graph-behavior-4.md#node-behavior--api-sprite-show) (`api.sprite.show`, as in `behavior`): Show one frame of its sheet instead of an animation, until one is played (an item's picture, a lever's other side). An empty entity means this object.
@@ -158,9 +158,9 @@ The Script function node catalogue: port types, then each category's nodes with 
 <a id="graph-behavior-function--look"></a>
 ## Look
 
-- [Set look](graph-behavior-4.md#node-behavior--api-look-set) (`api.look.set`, as in `behavior`): Give an object (and every mesh under it) a look override — a glow (emissive colour and intensity) and/or a tint — replacing any it had, until cleared or a new run. False for an object not loaded or a bad value. An empty entity means this object.
-- [Clear look](graph-behavior-4.md#node-behavior--api-look-clear) (`api.look.clear`, as in `behavior`): Give an object its own look back. False when it had no override. An empty entity means this object.
-- [Look of](graph-behavior-4.md#node-behavior--api-look-get) (`api.look.get`, as in `behavior`): The object's look override now, or null when it has none. An empty entity means this object.
+- [Set look](graph-behavior-5.md#node-behavior--api-look-set) (`api.look.set`, as in `behavior`): Give an object (and every mesh under it) a look override — a glow (emissive colour and intensity) and/or a tint — replacing any it had, until cleared or a new run. False for an object not loaded or a bad value. An empty entity means this object.
+- [Clear look](graph-behavior-5.md#node-behavior--api-look-clear) (`api.look.clear`, as in `behavior`): Give an object its own look back. False when it had no override. An empty entity means this object.
+- [Look of](graph-behavior-5.md#node-behavior--api-look-get) (`api.look.get`, as in `behavior`): The object's look override now, or null when it has none. An empty entity means this object.
 
 <a id="graph-behavior-function--audio"></a>
 ## Audio
@@ -238,3 +238,15 @@ The Script function node catalogue: port types, then each category's nodes with 
 - [Stop walking](graph-behavior-5.md#node-behavior--api-walker-stop) (`api.walker.stop`, as in `behavior`): A walker stops where it is, and its patrol too. An empty entity means this object.
 - [Face a point](graph-behavior-5.md#node-behavior--api-walker-face) (`api.walker.face`, as in `behavior`): A walker faces a point (world metres), standing or walking, until it is told to face something else: call it every step for something that moves. Without a point it faces where it goes again, and stays as it is while it stands. An empty entity means this object.
 - [Walker state](graph-behavior-5.md#node-behavior--api-walker-get) (`api.walker.get`, as in `behavior`): What a walker does now (null: the object is none). An empty entity means this object.
+
+<a id="graph-behavior-function--senses"></a>
+## Senses
+
+- [Whom somebody has noticed](graph-behavior-5.md#node-behavior--api-senses-best) (`api.senses.best`, as in `behavior`): Whom somebody has on their mind most (null: nobody): the nearest of those it sees and has noticed, else whom it noticed and saw or heard last, else whom it is surest of. An empty entity means this object.
+- [What somebody knows of another](graph-behavior-5.md#node-behavior--api-senses-of) (`api.senses.of`, as in `behavior`): What somebody knows of one other (null: nothing). An empty entity means this object.
+- [Make a noise](graph-behavior-5.md#node-behavior--api-senses-noise) (`api.senses.noise`, as in `behavior`): Somebody or something makes a noise at a point (world metres), which carries `reach` metres: who has the component and is nearer hears it, one with sharp ears from further away. Walls take half of that, unless one sees where it comes from. `name` says what it was (at most 64 characters), `from` who made it: whoever looks out for them knows then where they are, without being sure.
+- [Tell of somebody](graph-behavior-5.md#node-behavior--api-senses-tell) (`api.senses.tell`, as in `behavior`): Somebody is told of somebody: where they are (their place now when `at` is absent), and how sure that is (0 to 1, default 1). A guard who has noticed somebody tells the others. An empty entity means this object.
+- [Forget somebody](graph-behavior-5.md#node-behavior--api-senses-forget) (`api.senses.forget`, as in `behavior`): Somebody forgets somebody, or everybody. No event tells of it. An empty entity means this object.
+- [Look at a point](graph-behavior-5.md#node-behavior--api-senses-look) (`api.senses.look`, as in `behavior`): Somebody looks at a point (world metres), as far as they turn their head (75° to each side), until they are told to look at another one; without a point they look where they face again. Their model does not turn its head by itself: an animator's look-at does. An empty entity means this object.
+- [Be as tall as](graph-behavior-5.md#node-behavior--api-senses-crouch) (`api.senses.crouch`, as in `behavior`): Any object, with the component or not, is so tall just now (m; without a height as tall as its body again): who crouches or lies shows less of themselves, and sees from lower down. A player's height is known by itself. An empty entity means this object.
+- [Be easy to notice](graph-behavior-5.md#node-behavior--api-senses-visible) (`api.senses.visible`, as in `behavior`): How easily any object is noticed (0 to 10, 1 at first): in the dark or in a bush less, in a bright light more. At 0 nobody sees it. An empty entity means this object.

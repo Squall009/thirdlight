@@ -100,3 +100,31 @@ where two pass and nobody waits, they jam (up to a minute): lanes are not made.
 Tried and let go: going round those who stand as round any other ground to avoid (a gap a little too small counted as
 little as the way round it, and people squeezed through), and the nearest one first at a door (two side by side took the
 turn from each other several times a second). Found on the way: D2541, D2542.
+
+### 3. Eyes, ears and places (2026-12-26)
+
+An object with `senses` notices others by itself, and its script hears of it (`onNotice`, `onHear`, `ctx.senses`; On
+notice, On hear and On walk in visual scripts). In the running game, page and worker alike: a guard sees the player pass
+an opening in a wall, is sure of them after some tenths of a second, tells another one who has not seen them, knows for
+half a second longer where they went, walks there, and sees them again. Not through the wall, but through a pane of
+glass, and past people. A shot behind the wall is heard half as far. A save keeps whom everybody knows of.
+
+`ctx.nav.findPlaces` goes out over the floors from where somebody stands and tries out what is beside something solid,
+the nearest by the way first: out of sight of given eyes for one who crouches there (head, shoulders, knees), and with a
+clear view of a given point after getting up or stepping aside. Behind a wall 1.2 m high it finds the places a person
+would take; for one who stays upright it goes on to the wall that is high enough.
+
+| What | Measured in the simulation here (one CPU core of a build machine) |
+|---|---|
+| 100 guards who look out for one player, among 40 crates on 54 × 54 m | 0.07 ms a step |
+| 300 of them | 0.14 ms a step |
+| 100 people who all look out for each other | 0.27 ms a step (most: 2 ms in one of a hundred steps); each has a turn three to four times a second then, not ten |
+| Cover within 15 m, asked for in a level whose floors are known | found 15 steps later, 0.25 ms a step meanwhile |
+| The first time anybody asks for a place, the code still cold | 1.9 ms in its worst step |
+
+A look is one or two rays. All looks together have 4,000 a second, and the search for a place counts each of its rays,
+so neither a crowd nor a fight makes a step late.
+
+Tried and let go: how much of somebody shows taken from all six points of their body from the first look on, though only
+two had been looked at (it took a third longer to notice anybody), and a pace of its own for the first search for a place
+(0.6 ms less in its worst step, the answer twice as late).

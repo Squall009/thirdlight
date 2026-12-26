@@ -23,6 +23,7 @@ import { bodiesSaveProblem, type BodiesSave, type LooseBodySystem } from './loos
 import type { MaterialSaveEntry, RuntimeMaterials } from './material-params';
 import type { PrimitivesSaveState } from './primitives';
 import type { SaveSectionsPort, WorldSave } from './project-saves';
+import { sensesSaveProblem, type SensesSave, type SensesSystem } from './senses';
 import { walkersSaveProblem, type WalkersSave, type WalkerSystem } from './walkers';
 
 /** One spawned copy as a save document's `spawned` section keeps it. */
@@ -67,6 +68,7 @@ export interface SaveSectionOwners {
   readonly bodies: LooseBodySystem;
   readonly people: CharacterBodySystem;
   readonly walkers: WalkerSystem;
+  readonly senses: SensesSystem;
   /** The gameplay blocks now (null without them). */
   blocks(): GameplayBlocks | null;
   spawnedCopies(): SavedSpawnCopy[];
@@ -106,8 +108,9 @@ export function saveSectionsPort(o: SaveSectionOwners): SaveSectionsPort {
           const bodies = o.bodies.saveState();
           const pushed = o.people.saveState();
           const walkers = o.walkers.saveState();
+          const senses = o.senses.saveState();
           // The animators and sprites come last: where they stand that their components alone would not bring them.
-          return { ...state, ...(Object.keys(counters).length > 0 ? { counters } : {}), ...(Object.keys(fields).length > 0 ? { fields } : {}), ...(bodies !== null ? { bodies } : {}), ...(pushed !== null ? { pushed } : {}), ...(walkers !== null ? { walkers } : {}), ...o.animators.saveState() };
+          return { ...state, ...(Object.keys(counters).length > 0 ? { counters } : {}), ...(Object.keys(fields).length > 0 ? { fields } : {}), ...(bodies !== null ? { bodies } : {}), ...(pushed !== null ? { pushed } : {}), ...(walkers !== null ? { walkers } : {}), ...(senses !== null ? { senses } : {}), ...o.animators.saveState() };
         }
       }
     },
@@ -152,6 +155,12 @@ export function saveSectionsPort(o: SaveSectionOwners): SaveSectionsPort {
           if (typeof value === 'object' && value !== null && !Array.isArray(value) && 'walkers' in value) {
             const { walkers, ...others } = value as Record<string, unknown>;
             const problem = walkersSaveProblem(walkers);
+            if (problem !== null) return problem;
+            value = others;
+          }
+          if (typeof value === 'object' && value !== null && !Array.isArray(value) && 'senses' in value) {
+            const { senses, ...others } = value as Record<string, unknown>;
+            const problem = sensesSaveProblem(senses);
             if (problem !== null) return problem;
             value = others;
           }
@@ -201,7 +210,7 @@ export function saveSectionsPort(o: SaveSectionOwners): SaveSectionsPort {
           o.environment.restoreState(value as EnvironmentSaveState | undefined, (id) => o.sceneLoaded(id));
           return null;
         case 'components': {
-          const { counters, fields, bodies, pushed, walkers, animators, sprites, ...rest } = (value ?? {}) as Record<string, unknown>;
+          const { counters, fields, bodies, pushed, walkers, senses, animators, sprites, ...rest } = (value ?? {}) as Record<string, unknown>;
           const blocks = o.blocks();
           blocks?.primitives.restoreState(rest as PrimitivesSaveState);
           const skipped = blocks?.setCounters((counters ?? {}) as Record<string, unknown>) ?? [];
@@ -209,6 +218,7 @@ export function saveSectionsPort(o: SaveSectionOwners): SaveSectionsPort {
           o.bodies.restoreState(bodies as BodiesSave | undefined);
           o.walkers.restoreState(walkers as WalkersSave | undefined);
           o.people.restoreState(pushed as PushedSave | undefined);
+          o.senses.restoreState(senses as SensesSave | undefined);
           o.animators.restoreState({ animators, sprites } as AnimationSave);
           return skipped.length === 0 ? null : `counters not restored (${COUNTER_NAME_RULE}, with a number): ${skipped.slice(0, 8).map((k) => JSON.stringify(k.slice(0, 40))).join(', ')}${skipped.length > 8 ? ` and ${skipped.length - 8} more` : ''}`;
         }

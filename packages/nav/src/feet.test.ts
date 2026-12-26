@@ -8,7 +8,7 @@ import type { Solid } from './solids';
 function standing(solids: readonly Solid[], x: number, z: number, y = 0): Feet {
   const level = new Level(solids);
   const floors = level.map.floors(level.gait);
-  level.map.ask(floors, { from: at(x, z, y), to: at(x + 0.1, z, y), radius: 0.3 });
+  level.ask({ from: at(x, z, y), to: at(x + 0.1, z, y), radius: 0.3 });
   level.settle();
   const feet = new Feet(floors, 0.3);
   expect(feet.put(x, y, z)).toBe(true);
