@@ -244,9 +244,11 @@ export function nodeTitle(kind: GraphKindDef, node: GraphNode): string {
   return def.label;
 }
 
-/** The fields drawn on the node body (the title field is the title), at most SHOWN_FIELDS. */
-export function shownFields(def: GraphNodeDef): GraphFieldDef[] {
-  return (def.fields ?? []).filter((f) => f.key !== def.titleField).slice(0, SHOWN_FIELDS);
+/** The fields drawn on the node body (the title field is the title), at most SHOWN_FIELDS; one the node sets in place of another is drawn there. */
+export function shownFields(def: GraphNodeDef, node?: GraphNode): GraphFieldDef[] {
+  const fields = def.fields ?? [];
+  const inPlaceOf = (f: GraphFieldDef): GraphFieldDef => fields.find((o) => o.insteadOf === f.key && node !== undefined && fieldValue(node, o) !== o.default) ?? f;
+  return fields.filter((f) => f.key !== def.titleField).slice(0, SHOWN_FIELDS).map(inPlaceOf);
 }
 
 // ---- diagnostics ----------------------------------------------------------------------------

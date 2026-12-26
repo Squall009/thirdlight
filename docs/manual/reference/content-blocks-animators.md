@@ -52,6 +52,7 @@ State machines for model animation.
 | `animators[].states[].motion.plantFeet` | bool | `true` |  | **Plant feet.** Feet that stand are held on their spots, and the legs bend to reach them. (applies when `kind` is `match`) |
 | `animators[].states[].speed` | number | `1` | 0 – 10, step 0.05, × | **Speed.** Playback speed (× the speed parameter when set). (required) |
 | `animators[].states[].speedParameter` | animatorParameter id (float) |  |  | **Speed parameter.** A float parameter the speed is multiplied by. |
+| `animators[].states[].timeParameter` | animatorParameter id (float) |  |  | **Time parameter.** A float parameter that is the time in its clips (0: their start, 1: their end), in place of time passing at the speed. |
 | `animators[].states[].loop` | bool | `true` |  | **Loop.** Loops (else holds the last frame). (required) |
 | `animators[].states[].position` | vec2 [x, y] |  | -1000000 – 1000000, step 1 | **Graph position.** Where the editor draws the state. |
 | `animators[].transitions` | list of objects, ≤ 256 items | `[]` |  | **Transitions.** Up to 256 transitions. (required) |
@@ -99,6 +100,7 @@ State machines for model animation.
 | `animators[].layers[].states[].motion.children[].position` | vec2 [x, y] |  | -1000000 – 1000000, step 1 | **Graph position.** Where the blend tree graph draws the clip (editor only). |
 | `animators[].layers[].states[].speed` | number | `1` | 0 – 10, step 0.05, × | **Speed.** Playback speed (× the speed parameter when set). (required) |
 | `animators[].layers[].states[].speedParameter` | animatorParameter id (float) |  |  | **Speed parameter.** A float parameter the speed is multiplied by. |
+| `animators[].layers[].states[].timeParameter` | animatorParameter id (float) |  |  | **Time parameter.** A float parameter that is the time in its clips (0: their start, 1: their end), in place of time passing at the speed. |
 | `animators[].layers[].states[].loop` | bool | `true` |  | **Loop.** Loops (else holds the last frame). (required) |
 | `animators[].layers[].states[].position` | vec2 [x, y] |  | -1000000 – 1000000, step 1 | **Graph position.** Where the editor draws the state. |
 | `animators[].layers[].transitions` | list of objects, ≤ 256 items | `[]` |  | **Transitions.** Up to 256 transitions. (required) |

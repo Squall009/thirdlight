@@ -151,14 +151,14 @@ const last = (steps: readonly Step[]): Step => steps[steps.length - 1]!;
 describe('voxel rock whose material may be climbed', () => {
   it('is climbed from its rounded foot over its rounded top', async () => {
     const steps = await playGround([0, STAND_Y, -2.5], (s) => ({ y: s < 330 ? 1 : 0 }), 380);
-    expect(movesOf(steps)).toEqual(['grab', 'wall', 'climbUp']);
+    expect(movesOf(steps)).toEqual(['wall', 'climbUp']);
     expect(last(steps)).toMatchObject({ grounded: true });
     expect(last(steps).y).toBeCloseTo(4.5 + STAND_Y, 1);
   });
 
   it('is gone round on its side, over the seams of its chunks', async () => {
     const steps = await playGround([0, STAND_Y, -2.5], (s) => ({ y: s < 150 ? 1 : 0, x: between(s, 180, 1150) ? 1 : 0 }), 1150);
-    expect(movesOf(steps)).toEqual(['grab', 'wall']);
+    expect(movesOf(steps)).toEqual(['wall']);
     expect(new Set(steps.map((s) => s.object).filter((o) => o !== null)).size).toBeGreaterThan(1);
     // Off its faces and rounded corners: never inside, never away from it.
     for (const s of steps.slice(180)) {
@@ -207,7 +207,7 @@ describe('what stands on voxel ground', () => {
     expect(mound[firstOf(mound, 'vault')]!.object).toMatch(/^voxel:ground:/);
     expect(last(mound).z).toBeGreaterThan(5.5);
     const wide = await playGround([-10, STAND_Y, 8], (s) => ({ y: s < 190 ? -1 : 0, jump: between(s, 91, 99) }), 220);
-    expect(movesOf(wide)).toEqual(['vault']);
+    expect(movesOf(wide)).toEqual(['climbUp']);
     expect(last(wide)).toMatchObject({ grounded: true });
     expect(last(wide).y).toBeCloseTo(1 + STAND_Y, 1);
   });

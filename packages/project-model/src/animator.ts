@@ -84,8 +84,8 @@ export type AnimatorMotion =
        * `speed`: the ground speed (m/s) the clip was authored for. When every
        * child has one, the tree reads its parameter as a ground speed and
        * scales time so the blended speed matches it (Unity's homogeneous
-       * speed): feet stay planted across the whole range, not only at the
-       * thresholds. `position`: where the graph editor draws the clip
+       * speed), below 0 as a speed the other way: feet stay planted across
+       * the whole range, not only at the thresholds. `position`: where the graph editor draws the clip
        * (editor-only).
        */
       children: AnimatorBlendChild[];
@@ -139,6 +139,13 @@ export interface AnimatorState {
   /** Playback speed (× the speed parameter when there is one). */
   speed: number;
   speedParameter?: string;
+  /**
+   * A float parameter that says where in its clips the state is (0: their
+   * start, 1: their end), instead of time going on: a move the game times (a
+   * climb up a ledge), a charge, a door's opening. The speed counts for
+   * nothing then. Of a clip or a blend tree.
+   */
+  timeParameter?: string;
   loop: boolean;
   /** Where the editor draws the state. */
   position?: [number, number];
@@ -458,6 +465,13 @@ const LAYER_KINDS = {
   sprite: ['sprite'],
 } as const satisfies Record<string, readonly AnimatorMotion['kind'][]>;
 
+/** The parameter a state's time follows: a float, of a state whose time is its clips'. */
+function checkTimeParameter(v: unknown, motion: unknown, path: string, params: ReadonlyMap<string, AnimatorParameterType>, errors: ModelErrorV2[]): void {
+  if (params.get(v as string) !== 'float') err(errors, 'reference_missing', path, 'timeParameter names a float parameter', v);
+  const kind = isPlainObject(motion) ? motion['kind'] : undefined;
+  if (kind === 'match' || kind === 'sprite' || kind === 'empty') err(errors, 'field_value', path, 'timeParameter is for a state that plays a clip or a blend tree (motion matching and a sprite\'s animation keep their own time)', v);
+}
+
 /** One layer's states, entry and transitions (the base layer or an override layer). */
 function checkGraph(v: Record<string, unknown>, path: string, params: ReadonlyMap<string, AnimatorParameterType>, stateIds: Set<string>, kinds: readonly AnimatorMotion['kind'][], errors: ModelErrorV2[]): void {
   const own = new Set<string>();
@@ -467,7 +481,7 @@ function checkGraph(v: Record<string, unknown>, path: string, params: ReadonlyMa
     slist.forEach((s, i) => {
       const sp = `${path}/states/${i}`;
       if (!isPlainObject(s)) return err(errors, 'field_type', sp, 'a state is an object', s);
-      onlyKeys(s, ['id', 'name', 'motion', 'speed', 'speedParameter', 'loop', 'position'], sp, errors);
+      onlyKeys(s, ['id', 'name', 'motion', 'speed', 'speedParameter', 'timeParameter', 'loop', 'position'], sp, errors);
       const id = s['id'];
       if (typeof id !== 'string' || !ID_RE.test(id)) err(errors, 'field_value', `${sp}/id`, 'a state id is an id', id);
       else if (stateIds.has(id)) err(errors, 'field_value', `${sp}/id`, 'state ids are unique (across all layers)', id);
@@ -479,6 +493,7 @@ function checkGraph(v: Record<string, unknown>, path: string, params: ReadonlyMa
       if (!num(s['speed'], 0, 10)) err(errors, 'field_value', `${sp}/speed`, 'speed is a number in [0, 10]', s['speed']);
       if (typeof s['loop'] !== 'boolean') err(errors, 'field_type', `${sp}/loop`, 'loop is true or false', s['loop']);
       if (s['speedParameter'] !== undefined && params.get(s['speedParameter'] as string) !== 'float') err(errors, 'reference_missing', `${sp}/speedParameter`, 'speedParameter names a float parameter', s['speedParameter']);
+      if (s['timeParameter'] !== undefined) checkTimeParameter(s['timeParameter'], s['motion'], `${sp}/timeParameter`, params, errors);
       const pos = s['position'];
       if (pos !== undefined && !pos2(pos)) err(errors, 'field_value', `${sp}/position`, 'position is [x, y]', pos);
       checkMotion(s['motion'], `${sp}/motion`, params, kinds, errors);
@@ -744,6 +759,7 @@ const canonicalStates = (list: readonly AnimatorState[]): AnimatorState[] =>
     motion: canonicalMotion(s.motion),
     speed: s.speed,
     ...(s.speedParameter !== undefined ? { speedParameter: s.speedParameter } : {}),
+    ...(s.timeParameter !== undefined ? { timeParameter: s.timeParameter } : {}),
     loop: s.loop,
     ...(s.position !== undefined ? { position: [s.position[0], s.position[1]] as [number, number] } : {}),
   }));

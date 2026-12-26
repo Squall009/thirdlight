@@ -57,7 +57,7 @@ describe('its height', () => {
 
   it('settles where it jumps onto a block at a run', async () => {
     const p = await play('single', sceneOf({}, [0, STAND_Y, 1], [marked(deck(0.9))]), (s) => ({ y: s < 110 ? 1 : 0, jump: s >= 66 && s < 74, actions: { run: true } }), 220);
-    expect(movesOf(p.steps)).toEqual(['vault']);
+    expect(movesOf(p.steps)).toEqual(['climbUp']);
     settles(p.steps.slice(66), 0.9);
   });
 

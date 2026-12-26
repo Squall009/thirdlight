@@ -451,6 +451,7 @@ const STATES = (allowEmpty: boolean): ListFieldDescriptor =>
     ], { required: true }),
     num('speed', 'Speed', 'Playback speed (× the speed parameter when set).', { required: true, min: 0, max: 10, step: 0.05, unit: '×', default: 1 }),
     ref('speedParameter', 'Speed parameter', 'A float parameter the speed is multiplied by.', 'animatorParameter', { paramTypes: ['float'] }),
+    ref('timeParameter', 'Time parameter', 'A float parameter that is the time in its clips (0: their start, 1: their end), in place of time passing at the speed.', 'animatorParameter', { paramTypes: ['float'] }),
     bool('loop', 'Loop', 'Loops (else holds the last frame).', { required: true, default: true }),
     // The graph editor's coordinate bound (GRAPH_LIMITS.coordinate).
     vec2('position', 'Graph position', 'Where the editor draws the state.', { min: -1e6, max: 1e6, step: 1 }),

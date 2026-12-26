@@ -35,12 +35,12 @@ describe('a side view', () => {
 
   it('climbs a wall with up and down, or by pushing on into it, and goes over a fence', async () => {
     const p = await play('single', sceneOf(P, [0, STAND_Y, 0], [side({ walls: true }, 3)]), (s) => ({ x: s < 170 ? 1 : 0, y: between(s, 180, 300) ? 1 : between(s, 320, 600) ? -1 : 0 }), 620);
-    expect(movesOf(p.steps)).toEqual(['grab', 'wall']);
+    expect(movesOf(p.steps)).toEqual(['wall']);
     expect(p.steps[290]!.up).toBe(2);
     expect(p.steps[340]!.up).toBe(-2);
     expect(p.steps[619]).toMatchObject({ move: null, grounded: true });
     const on = await play('single', sceneOf(P, [0, STAND_Y, 0], [side({ walls: true }, 3)]), (s) => ({ x: s < 500 ? 1 : 0 }), 500);
-    expect(movesOf(on.steps)).toEqual(['grab', 'wall', 'climbUp']);
+    expect(movesOf(on.steps)).toEqual(['wall', 'climbUp']);
     const fence = await play('single', sceneOf(P, [0, STAND_Y, 0], [marked(block('fence-0001', [3, 0.45, 0], [0.1, 0.45, 2]))]), (s) => ({ x: s < 240 ? 1 : 0, jump: between(s, 130, 138) }), 260);
     expect(movesOf(fence.steps)).toEqual(['vault']);
     expect(fence.steps[259]!.x).toBeGreaterThan(3.4);
@@ -60,7 +60,7 @@ describe('the arcade profile', () => {
     expect(movesOf(over.steps)).toEqual(['vault']);
     expect(over.steps[259]!.z).toBeLessThan(-3.4);
     const wall = await play('single', sceneOf(A, START, [marked(block('wall-0001', [0, 3, -3], [1, 3, 1]), { walls: true })]), (s) => ({ y: s < 420 ? 1 : 0 }), 460);
-    expect(movesOf(wall.steps)).toEqual(['grab', 'wall', 'climbUp']);
+    expect(movesOf(wall.steps)).toEqual(['wall', 'climbUp']);
   });
 });
 

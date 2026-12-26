@@ -5,12 +5,13 @@
  * - a stale copy makes the projection re-read (null);
  * - a connection the editor plans is one the validator accepts;
  * - copy/paste remaps ids so the pasted piece is valid in the backend;
- * - its diagnostics read the registered kind's rules.
+ * - its diagnostics read the registered kind's rules;
+ * - a node's body shows the fields that count.
  */
 import { describe, expect, it } from 'vitest';
 
 import { applyGraphOps, canonicalGraphData, validateGraphData, type GraphData, type GraphOp, type ModelErrorV2 } from '../packages/project-model/src/index';
-import { TEST_GRAPH_KIND as K } from '../packages/project-model/src/graph-kinds';
+import { ANIMATOR_GRAPH_KIND, TEST_GRAPH_KIND as K } from '../packages/project-model/src/graph-kinds';
 import * as editor from '../packages/editor/src/graph/model';
 
 function base(): GraphData {
@@ -139,6 +140,16 @@ describe('graph editor catalogue', () => {
     expect(editor.searchCatalogue(K, 'toggle', only)).toEqual([]);
     // The whole catalogue, in category order; a word must match label, type, category or description.
     expect(editor.searchCatalogue(K, 'math').map((d) => d.type)).toEqual(['add', 'multiply', 'sum', 'scale']);
+  });
+});
+
+describe('graph editor node body', () => {
+  it('shows a field that stands in for another in its place, only while the node sets it', () => {
+    const def = editor.nodeDefOf(ANIMATOR_GRAPH_KIND, 'state')!;
+    const shown = (data: Record<string, string | number>): string[] => editor.shownFields(def, { id: 's1', type: 'state', position: [0, 0], data }).map((f) => f.label);
+    expect(shown({ speed: 2 })).toEqual(['Clip', 'Speed']);
+    expect(shown({ speed: 2, timeParameter: '' })).toEqual(['Clip', 'Speed']);
+    expect(shown({ speed: 2, timeParameter: 'parkourProgress' })).toEqual(['Clip', 'Time from']);
   });
 });
 

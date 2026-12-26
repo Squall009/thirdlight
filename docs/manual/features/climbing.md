@@ -102,9 +102,10 @@ A ladder or a net that is not a wall is a
 `ctx.physics.characterState(id).parkour` is what the character does with its
 hands, or null:
 [`{move, object, progress, along, up}`](../reference/script-types-voxel-change.md#script-type-character-parkour-state).
-`move` is `grab`, `hang`, `corner`, `climbUp`, `jumpUp`, `leap`, `wall` or
-`vault`; `object` what it holds; `progress` how far a move is (0–1). While it
-is not null, `climbing` is true and `grounded` is false.
+`move` is `grab` (to an edge it just caught), `hang`, `corner`, `climbUp`,
+`jumpUp`, `leap`, `wall` or `vault`; `object` what it holds; `progress` how
+far the move is (0–1); `along` and `up` its speed to its right and up. While
+it is not null, `climbing` is true and `grounded` is false.
 
 `ctx.character.letGo(id)` makes it let go (visual scripts: **Let go of
 ledge**). How long hands hold is a game's own rule:
@@ -123,8 +124,34 @@ A mark stays as it is while the game runs. A placed ledge, or a whole
 object, is switched off and on:
 `ctx.entity('sill-1').set('object', { active: false })`.
 
-The player's animators are not told of it by themselves: a script hands
-`parkour.move` on to a parameter.
+## Animating it
+
+The player's animator gets four parameters by itself, when its controller
+defines them:
+
+| Parameter | What it is |
+|---|---|
+| `parkour` (int) | The move: 0 none, 1 grab, 2 hang, 3 corner, 4 climb up, 5 jump up, 6 leap, 7 wall, 8 vault |
+| `parkourProgress` (float) | How far the move is, 0–1; 1 while it only holds on |
+| `parkourAlong` (float) | Speed along the ledge or the wall, in m/s: to its right, negative to its left |
+| `parkourUp` (float) | Speed up, in m/s: negative down |
+
+Transitions with `parkour` equals a number choose the state. A state that
+holds on is a blend tree over `parkourAlong` (along to the left, hanging, along
+to the right) or `parkourUp`. A move with an end takes its
+[time from](animation.md#the-animator-editor) `parkourProgress`, so that the
+clip is always where the body is, however high the ledge and however long
+the move.
+
+A **climb up** and a **vault** go by where the body is, not by the clock.
+Draw their clips to this measure and hands and feet stay on the edge:
+
+- **Climb up:** 0 is hanging from the edge, 0.85 is straight over it, 1 is
+  standing on top. Onto something low the clip starts further on, where the
+  body is as high under the edge as it is now.
+- **Vault:** one third is over the near edge, two thirds over the far one.
+  The clip starts 1.2 m before the edge, as high again when a body is not
+  1.8 m tall.
 
 ## What it costs
 

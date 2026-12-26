@@ -3759,13 +3759,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "progress",
       "kind": "property",
       "detail": "number",
-      "doc": "How much of the move is done (0–1); a hang and a climb last as long as it holds on: 0."
+      "doc": "How much of the move is done (0–1; 1 while it just holds on). A climb up and a vault count where its body is over the edge, not the time: 0.85 of a climb up is straight over the edge, and one onto something low starts part of the way; a vau"
     },
     {
       "name": "along",
       "kind": "property",
       "detail": "number",
-      "doc": "How fast it moves along what it holds, to its right positive, and up it (m/s)."
+      "doc": "How fast it moves to its right (to its left: negative) and up (m/s)."
     },
     {
       "name": "up",

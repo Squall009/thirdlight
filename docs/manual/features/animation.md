@@ -37,9 +37,11 @@ double-click (a new one opens by itself). The Inspector's "+ Add component" →
   the wire. A new wire starts as one transition at exit time 1 with a 0.1 s
   crossfade; deleting the wire removes the pair's transitions.
 - **Inspector** (right dock): a selected state shows its name, clip (or the
-  blend parameter and **Open blend tree**), speed and its × parameter, loop,
-  **Set as entry state**, its clip events and the transitions leaving it
-  (click one to select its wire). A selected wire lists its transitions in
+  blend parameter and **Open blend tree**), its time, speed and its ×
+  parameter, loop, **Set as entry state**, its clip events and the
+  transitions leaving it (click one to select its wire). **Time** is either
+  passing at that speed, or a float parameter: 0 is the start of the clip and
+  1 its end, for a move the game times (a climb, a door, a charged shot). A selected wire lists its transitions in
   the order they are checked (↑ reorders): conditions, crossfade, exit time,
   interruption; **Add transition** adds another between the same states.
   Tab onto a wire's handle (the dot in its middle) to select it with the
@@ -68,8 +70,9 @@ with an automatic layout, columns by distance from the entry state.
 The game steps animators with the simulation (deterministic; a replay looks
 the same). An animator on the player (or on a model under the player) gets
 `speed` (horizontal m/s), `grounded`, `velocityY`, `stance` (0 standing, 1
-crouched, 2 lying down: [Stances](physics.md#the-3d-character)) and a
-`landed` trigger automatically, when its controller defines them. Scripts use
+crouched, 2 lying down: [Stances](physics.md#the-3d-character)), a `landed`
+trigger and four parameters about [climbing](climbing.md#animating-it)
+automatically, when its controller defines them. Scripts use
 `ctx.animator(entityId)?.set(name, value)`, `.trigger(name)`, `.state()`;
 clip events of the previous step are in `ctx.events`. MCP: `setAnimator` /
 `deleteAnimator` through `tl_command`, or the graph ops through `graphEdit
@@ -373,7 +376,8 @@ speed** (m/s) it was authored for (the blend clip Inspector; MCP
 tree, the tree reads its parameter as a ground speed and scales time so the
 blended clips cover exactly that speed — below the first threshold (a slow
 walk plays the walk slower), between thresholds and past the last one
-(Unity's homogeneous speed). Clip i plays at the rate that makes
+(Unity's homogeneous speed). Below 0 it is that speed the other way: a clip
+for the left goes at a threshold below 0, with the speed it covers. Clip i plays at the rate that makes
 Σ wᵢ·sᵢ·(its seconds per second) equal the parameter. A tree with a speed on
 only some clips plays as authored. Where the blended speed is 0 (a standing
 clip alone) the tree plays as authored too.

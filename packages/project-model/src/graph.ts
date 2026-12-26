@@ -225,6 +225,8 @@ export interface GraphFieldDef {
   pattern?: string;
   /** `string`: the value names an asset of this kind (e.g. `texture`); "" = none. Checked against the project's assets. */
   asset?: string;
+  /** While it is set the field of this key does nothing: the node shows this one in its place. */
+  insteadOf?: string;
 }
 
 export interface GraphNodeDef {
