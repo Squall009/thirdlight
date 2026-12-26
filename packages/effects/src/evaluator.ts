@@ -7,7 +7,8 @@
  * one). Each `step(dt)`, system by system in the effect's order:
  *
  * 1. Update the living particles: age += dt (a particle whose age reaches
- *    its lifetime dies); size and colour restart from their initial values;
+ *    its lifetime dies; a held one's stays 0 while the effect plays); size
+ *    and colour restart from their initial values;
  *    the Update chain's force and over-life blocks run in chain order; the
  *    position moves (explicit Euler: p += v·dt) and the rotation spins; then
  *    the collision and kill blocks run in chain order.
@@ -27,6 +28,7 @@
 import { DEFAULT_WIND, type EffectDef, type GraphValue, type WindConfig } from '@thirdlight/project-model';
 
 import { evalCurve, evalGradient, hexToLinear } from './curves';
+import { FlockCells } from './flock';
 import {
   add,
   cross,
@@ -93,7 +95,26 @@ export interface StepInput {
   origin?: EffectOrigin;
   /** Seconds of game time for the wind's gusts (absent: the effect's own time). */
   worldTime?: number;
+  /** What moves about the scene near the effect, for the Flee characters block (absent: nothing; the first `EFFECT_MOVERS` count). */
+  movers?: readonly EffectMover[];
 }
+
+/** Something the particles may keep away from: its middle in world space and how far it reaches round it (metres). */
+export interface EffectMover {
+  readonly position: Vec3;
+  readonly radius: number;
+}
+
+/** The most movers a play reads a step (each particle asks every one). */
+export const EFFECT_MOVERS = 16;
+/** The Cruise block: how fast a particle leans into a turn (per second: over in about a quarter of one). */
+export const CRUISE_LEAN_RATE = 4;
+/** The furthest it leans, degrees: past it a wing would point straight down. */
+export const CRUISE_LEAN_MAX = 75;
+/** Gravity (m/s²) as a turn feels it: what a lean balances. */
+export const CRUISE_GRAVITY = 9.81;
+/** Below this speed (m/s) a particle has no way it goes: Cruise sends it off level, each its own way. */
+export const CRUISE_REST = 1e-4;
 
 /**
  * One step's origin births of a system, in chain order (the
@@ -144,6 +165,8 @@ export class SystemState {
   readonly trailCount: Uint8Array | null;
   readonly trailTimer: Float32Array | null;
   readonly trailSegments: number;
+  /** What its particles read of those near them (made by its first step with a Flock block: a system only planned here has none). */
+  flock: FlockCells | null = null;
   /** Events raised this step. */
   events: Record<EventKind, EffectEvent[]> = { death: [], birth: [], collision: [] };
   /** Events raised in the previous step (read by this system and those before it). */
@@ -251,6 +274,8 @@ interface EvalCtx {
   p: number;
   /** The particle's seed (or the step's seed in Spawn): per-node random values hash from it. */
   seed: number;
+  /** Update: its velocity as the step began (what its flock counted, and what a turn is measured from). */
+  from?: Vec3;
 }
 
 /** A playing effect on the CPU. */
@@ -265,6 +290,7 @@ export class EffectInstance {
   playing = true;
   private origin: EffectOrigin = IDENTITY_ORIGIN;
   private worldTime = 0;
+  private movers: readonly EffectMover[] = [];
   private readonly params = new Map<string, Val>();
   private readonly noise: GradientNoise;
   private readonly wind: WindConfig;
@@ -333,7 +359,8 @@ export class EffectInstance {
     this.playing = true;
   }
 
-  private spawning(): boolean {
+  /** True while it spawns (and its held particles stay): it plays, and a one-shot's duration is not over. */
+  spawning(): boolean {
     return this.playing && (this.effect.loop || this.time < this.effect.duration);
   }
 
@@ -348,6 +375,7 @@ export class EffectInstance {
     const prev = this.origin;
     if (input.origin !== undefined) this.origin = input.origin;
     this.worldTime = input.worldTime ?? this.time;
+    this.movers = (input.movers ?? []).slice(0, EFFECT_MOVERS);
     const t0 = this.time;
     const t1 = t0 + dt;
     for (const s of this.systems) {
@@ -541,15 +569,16 @@ export class EffectInstance {
   private fromWorldVector(sys: SystemState, v: Vec3): Vec3 {
     return sys.program.space === 'world' ? v : toLocalVector(this.origin, v);
   }
-  private toWorldEventPoint(sys: SystemState, p: Vec3): Vec3 {
+  /** A point (and a vector) of the simulation space in the world. */
+  private worldPointOf(sys: SystemState, p: Vec3): Vec3 {
     return sys.program.space === 'world' ? p : toWorldPoint(this.origin, p);
   }
-  private toWorldEventVector(sys: SystemState, v: Vec3): Vec3 {
+  private worldVectorOf(sys: SystemState, v: Vec3): Vec3 {
     return sys.program.space === 'world' ? v : toWorldVector(this.origin, v);
   }
 
   private event(sys: SystemState, kind: EventKind, i: number): void {
-    sys.events[kind].push({ position: this.toWorldEventPoint(sys, sys.get3(sys.position, i)), velocity: this.toWorldEventVector(sys, sys.get3(sys.velocity, i)), color: sys.get4(sys.color, i) });
+    sys.events[kind].push({ position: this.worldPointOf(sys, sys.get3(sys.position, i)), velocity: this.worldVectorOf(sys, sys.get3(sys.velocity, i)), color: sys.get4(sys.color, i) });
   }
 
   /** The global wind velocity (world space) at a world point and time — the foliage shader's gust wave. */
@@ -564,9 +593,12 @@ export class EffectInstance {
 
   private update(sys: SystemState, dt: number): void {
     const chain = sys.program.chains.update;
+    // Every particle reads its neighbours as they were when the step began, whatever order they are stepped in.
+    if (sys.program.flock !== null) (sys.flock ??= new FlockCells(sys.program.flock)).fill(sys.position, sys.velocity, sys.count);
+    const held = sys.program.held && this.spawning();
     let i = 0;
     while (i < sys.count) {
-      sys.age[i] = sys.age[i]! + dt;
+      sys.age[i] = held ? 0 : sys.age[i]! + dt;
       if (sys.age[i]! >= sys.lifetime[i]!) {
         this.event(sys, 'death', i);
         sys.remove(i);
@@ -574,7 +606,7 @@ export class EffectInstance {
       }
       sys.size[i] = sys.baseSize[i]!;
       for (let k = 0; k < 4; k++) sys.color[i * 4 + k] = sys.baseColor[i * 4 + k]!;
-      const ctx: EvalCtx = { sys, p: i, seed: hash32(this.effect.seed, sys.program.index, sys.serial[i]!) };
+      const ctx: EvalCtx = { sys, p: i, seed: hash32(this.effect.seed, sys.program.index, sys.serial[i]!), from: sys.get3(sys.velocity, i) };
       for (const b of chain) if (!POST_INTEGRATION_BLOCKS.has(b.type)) this.applyUpdate(b, ctx, dt);
       sys.set3(sys.position, i, add(sys.get3(sys.position, i), scale(sys.get3(sys.velocity, i), dt)));
       sys.rotation[i] = sys.rotation[i]! + sys.spin[i]! * dt;
@@ -626,7 +658,7 @@ export class EffectInstance {
         setV(scale(v, Math.exp((-this.num(b, 'coefficient', ctx) * dt) / m)));
         return;
       case 'update.wind': {
-        const worldPos = this.toWorldEventPoint(sys, pos);
+        const worldPos = this.worldPointOf(sys, pos);
         const w = this.fromWorldVector(sys, this.windAt(worldPos, this.worldTime));
         // Approach the wind velocity exponentially (never overshoots at large dt).
         const f = 1 - Math.exp((-this.num(b, 'influence', ctx) * dt) / m);
@@ -661,6 +693,49 @@ export class EffectInstance {
         setV(add(v, scale(d, (this.num(b, 'strength', ctx) * dt) / (m * dist))));
         return;
       }
+      case 'update.flock': {
+        const f = sys.flock!.read(pos, ctx.from!);
+        // One neighbour near counts whole, one at the edge of sight less: the steering comes and goes without a jump.
+        const near = Math.min(1, f.near);
+        const turn = scale(sub(f.velocity, v), 1 - Math.exp((-this.num(b, 'align', ctx) * near * dt) / m));
+        const close = scale(f.middle, (this.num(b, 'cohere', ctx) * near * dt) / (m * sys.program.flock!.radius));
+        setV(add(v, add(add(turn, close), scale(f.push, (this.num(b, 'separate', ctx) * dt) / m))));
+        return;
+      }
+      case 'update.contain': {
+        // The box is axis-aligned in effect space: the way back in is found there.
+        const world = sys.program.space === 'world';
+        const local = world ? toLocalPoint(this.origin, pos) : pos;
+        const c = this.vec(b, 'center', ctx);
+        const size = this.vec(b, 'size', ctx);
+        const margin = Math.max(1e-3, this.num(b, 'margin', ctx));
+        const strength = this.num(b, 'strength', ctx);
+        // 0 a margin inside a side, 1 at it, 2 a margin outside and beyond: one far out comes back, it is not shot back.
+        const back = [0, 1, 2].map((k) => {
+          const d = local[k]! - c[k]!;
+          return -Math.sign(d) * Math.max(0, Math.min(2, (Math.abs(d) - size[k]! / 2) / margin + 1)) * strength;
+        }) as Vec3;
+        setV(add(v, scale(world ? toWorldVector(this.origin, back) : back, dt / m)));
+        return;
+      }
+      case 'update.flee': {
+        // In the world, where the characters are: the size of the effect does not change how near one may come.
+        const at = this.worldPointOf(sys, pos);
+        const radius = this.num(b, 'radius', ctx);
+        let away: Vec3 = [0, 0, 0];
+        for (const mover of this.movers) {
+          const d = sub(at, mover.position);
+          const dist = length(d);
+          const reach = radius + mover.radius;
+          if (dist < 1e-6 || dist >= reach) continue;
+          away = add(away, scale(d, (1 - dist / reach) / dist));
+        }
+        setV(add(v, scale(this.fromWorldVector(sys, away), (this.num(b, 'strength', ctx) * dt) / m)));
+        return;
+      }
+      case 'update.cruise':
+        this.cruise(b, ctx, dt);
+        return;
       case 'update.size.curve':
         sys.size[i] = sys.baseSize[i]! * evalCurve(b.fields['curve'] as number[], this.normalizedAge(sys, i));
         return;
@@ -679,6 +754,45 @@ export class EffectInstance {
       default:
         return;
     }
+  }
+
+  /** The Cruise block: the path flattened to its steepest, the speed brought within its range, the lean the turn needs. */
+  private cruise(b: CompiledNode, ctx: EvalCtx, dt: number): void {
+    const { sys, p: i } = ctx;
+    const up = normalize(this.fromWorldVector(sys, [0, 1, 0]));
+    const flat = (a: Vec3): Vec3 => sub(a, scale(up, dot(a, up)));
+    const v = sys.get3(sys.velocity, i);
+    const keep = Math.exp(-this.num(b, 'response', ctx) * dt);
+    const speed = length(v);
+    let way = v;
+    if (speed < CRUISE_REST) {
+      const e1 = normalize(cross(up, Math.abs(up[0]) < 0.9 ? [1, 0, 0] : [0, 0, 1]));
+      const a = sys.random[i]! * Math.PI * 2;
+      way = add(scale(e1, Math.cos(a)), scale(cross(up, e1), Math.sin(a)));
+    } else {
+      const rise = dot(v, up);
+      const most = speed * Math.sin((this.num(b, 'climb', ctx) * Math.PI) / 180);
+      const level = flat(v);
+      if (Math.abs(rise) > most && length(level) > 1e-6) {
+        // As fast as before, along a flatter path.
+        const r = Math.sign(rise) * (most + (Math.abs(rise) - most) * keep);
+        way = add(scale(normalize(level), Math.sqrt(Math.max(0, speed * speed - r * r))), scale(up, r));
+      }
+    }
+    const wanted = Math.max(this.num(b, 'speedMin', ctx), Math.min(this.num(b, 'speedMax', ctx), speed));
+    const now = wanted + (speed - wanted) * keep;
+    const out = scale(normalize(way), now);
+    sys.set3(sys.velocity, i, out);
+    const lean = this.num(b, 'lean', ctx);
+    if (lean <= 0) return;
+    const before = flat(ctx.from!);
+    const after = flat(out);
+    const l = length(before) * length(after);
+    // Radians a second about up: to its left when positive, so it rolls left wing down.
+    const turn = l > 1e-8 ? dot(cross(before, after), up) / (l * dt) : 0;
+    const roll = (Math.atan((now * turn) / CRUISE_GRAVITY) * 180 * lean) / Math.PI;
+    const wantedRoll = -Math.max(-CRUISE_LEAN_MAX, Math.min(CRUISE_LEAN_MAX, roll));
+    sys.rotation[i] = sys.rotation[i]! + (wantedRoll - sys.rotation[i]!) * (1 - Math.exp(-CRUISE_LEAN_RATE * dt));
   }
 
   /** Collisions and kills (after the move); true = the particle dies. */

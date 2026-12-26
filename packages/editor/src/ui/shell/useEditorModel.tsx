@@ -461,7 +461,7 @@ export function useEditorModel() {
     clipsOf: animatorTools.clipsOf,
   });
 
-  const { selectedEntity, chosen, structureKey, hierarchyFlags, tagUsage, layerUsage, groupUsage, fieldContext } = useEntityIndexes({ clientRef, viewportRef, loadTextureRef, entities, selectedId, selectedIds: selection.ids, liveTransform, content, registry, settings: projectSettings, animator: animatorTools, effectPreview });
+  const { selectedEntity, chosen, structureKey, hierarchyFlags, tagUsage, layerUsage, groupUsage, fieldContext } = useEntityIndexes({ clientRef, viewportRef, loadTextureRef, modelFilesRef, entities, selectedId, selectedIds: selection.ids, liveTransform, content, registry, settings: projectSettings, animator: animatorTools, effectPreview });
 
   // A hook, so before the early returns below: the UI preview reads the textures and fonts the UI names through the editor's authenticated asset path.
   const uiPreviewAssets = useUiPreviewAssets(clientRef, uiDocuments, uiThemes, catalogTick);

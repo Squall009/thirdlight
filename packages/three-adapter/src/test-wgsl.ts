@@ -63,11 +63,16 @@ export function wgslOf(renderer: WebGPURenderer, scene: THREE.Scene, mesh: THREE
 
 /** The WGSL three builds for a compute node (no GPU). */
 export function computeWgsl(node: unknown): string {
-  const renderer = wgslRenderer();
-  const b = (renderer as unknown as { backend: { createNodeBuilder(o: unknown, r: unknown): { compute: unknown; build(): void; computeShader: string } } }).backend.createNodeBuilder(null, renderer);
+  return computeProgram(node).wgsl;
+}
+
+/** A compute node's program: its WGSL and what its storage buffers hold, by their names there. One game's programs share a `renderer`. */
+export function computeProgram(node: unknown, renderer: WebGPURenderer = wgslRenderer()): { wgsl: string; buffers: Record<string, ArrayLike<number>> } {
+  type Uniform = { name: string; node: { value: { array?: ArrayLike<number> } } };
+  const b = (renderer as unknown as { backend: { createNodeBuilder(o: unknown, r: unknown): { compute: unknown; build(): void; computeShader: string; uniforms: { compute: Uniform[] } } } }).backend.createNodeBuilder(null, renderer);
   b.compute = node;
   b.build();
-  return b.computeShader;
+  return { wgsl: b.computeShader, buffers: Object.fromEntries(b.uniforms.compute.flatMap((u) => (u.node.value?.array !== undefined ? [[u.name, u.node.value.array]] : []))) };
 }
 
 /** The fragment WGSL three builds for a mesh in a scene. */

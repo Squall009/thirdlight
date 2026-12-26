@@ -11,6 +11,7 @@
  * Each particle draws the kit's soft round sprite ({@link FLUID_EFFECT_SPRITE}, a small KTX2 the Basic Kit ships
  * beside them): a billboard with no texture draws a flat square. Visual only, as every effect.
  */
+import { effectGraphOfChains } from './effect-chains';
 import { canonicalEffect, type EffectDef, type EffectSystem } from './effects';
 import type { GraphData } from './graph';
 
@@ -22,28 +23,6 @@ export const FLUID_EFFECT_SPRITE = 'basic-soft-dot';
 
 /** Which of a fluid's engine effects a request is. */
 export type FluidEffectKind = keyof typeof FLUID_EFFECT_IDS;
-
-interface Block {
-  readonly type: string;
-  readonly data?: Record<string, unknown>;
-}
-
-/** A system's graph from its four chains (each block wired after the one before, from its context). */
-function chains(c: Partial<Record<'spawn' | 'initialize' | 'update' | 'output', readonly Block[]>>): GraphData {
-  const contexts = ['spawn', 'initialize', 'update', 'output'] as const;
-  const g: GraphData = { nodes: [], edges: [] };
-  contexts.forEach((ctx, col) => {
-    g.nodes.push({ id: ctx, type: ctx, position: [col * 320, 0] });
-    let prev: string = ctx;
-    (c[ctx] ?? []).forEach((b, row) => {
-      const id = `${ctx}-${row}`;
-      g.nodes.push({ id, type: b.type, position: [col * 320, (row + 1) * 140], ...(b.data !== undefined ? { data: b.data as never } : {}) });
-      g.edges.push({ id: `e${g.edges.length}`, from: { node: prev, port: 'then' }, to: { node: id, port: 'in' } });
-      prev = id;
-    });
-  });
-  return g;
-}
 
 const system = (systemId: string, name: string, maxParticles: number, graph: GraphData): EffectSystem => ({ systemId, name, maxParticles, space: 'world', graph });
 
@@ -68,7 +47,7 @@ const SPLASH: EffectDef = {
       'spray',
       'Spray',
       64,
-      chains({
+      effectGraphOfChains({
         spawn: [{ type: 'spawn.burst', data: { count: 40 } }],
         initialize: [
           { type: 'init.position.circle', data: { radius: 0.3 } },
@@ -90,7 +69,7 @@ const SPLASH: EffectDef = {
       'ring',
       'Ring',
       32,
-      chains({
+      effectGraphOfChains({
         spawn: [{ type: 'spawn.burst', data: { count: 20 } }],
         initialize: [
           { type: 'init.position.circle', data: { radius: 0.35, edge: true } },
@@ -119,7 +98,7 @@ const WAKE: EffectDef = {
       'foam',
       'Foam',
       16,
-      chains({
+      effectGraphOfChains({
         spawn: [{ type: 'spawn.burst', data: { count: 6 } }],
         initialize: [
           { type: 'init.position.circle', data: { radius: 0.3 } },
@@ -148,7 +127,7 @@ const MIST: EffectDef = {
       'mist',
       'Mist',
       96,
-      chains({
+      effectGraphOfChains({
         spawn: [{ type: 'spawn.rate', data: { rate: 24 } }],
         initialize: [
           { type: 'init.position.box', data: { center: [0, 0.2, 0], size: [1.5, 0.4, 1.5] } },
