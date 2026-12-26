@@ -623,7 +623,7 @@ export class VoxelWorldHost {
     this.regions = regions;
     this.unregister.push(residentBytes.register('regionStitch', () => regions.bytes));
     // The world's walker goes round a structure grid's stamp (it blocks, it carries nothing): the grid is walked in its own graph.
-    const walk = new WalkGraph(streamer, VOXEL_SIZE_M, stampRule !== null ? { stamps: channel } : null);
+    const walk = new WalkGraph(streamer, VOXEL_SIZE_M, stampRule !== null ? channel : null);
     if (stampRule !== null) followStamps(channel, regions, () => walk);
     const paths = new WorldPaths(walk);
     this.walk = walk;

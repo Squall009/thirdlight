@@ -10,6 +10,7 @@
  * the grid (its own cells), a way round the house, links made and dropped
  * with chunks, nothing made with no grid.
  */
+import { mulberry32 } from '@thirdlight/shared';
 import { describe, expect, it } from 'vitest';
 
 import { buildApron } from './apron';
@@ -152,7 +153,7 @@ function linked(yawDeg: number): Linked {
   const channel = new PropLightChannel({ grid, setPart: () => true }, M);
   each(WLO, WHI, (cx, cy, cz) => channel.loaded(cx, cy, cz));
   stamp(channel, house, frame);
-  const worldGraph = new WalkGraph(world.view(), M, { stamps: channel });
+  const worldGraph = new WalkGraph(world.view(), M, channel);
   channel.listen((cx, cy, cz, classes) => classes && worldGraph.touchStamp(cx, cy, cz));
   each(WLO, WHI, (cx, cy, cz) => worldGraph.touch(cx, cy, cz));
   worldGraph.update();
@@ -428,6 +429,80 @@ describe('walk graph with structure grids: the stamp blocks, the grid walks, lin
     expect(serves).toBeGreaterThanOrEqual(WALK_QUERY_WAIT_SERVES);
   });
 
+  it('kept up to date through hits on the house, digs round it, a house moved and chunks gone and back, is the graph made anew', () => {
+    const rnd = mulberry32(3);
+    const pick = (n: number): number => Math.floor(rnd() * n);
+    const world = new World();
+    ground(world);
+    each(WLO, WHI, (cx, cy, cz) => world.derive(cx, cy, cz));
+    const house = new World();
+    for (let x = 0; x < HW; x++) for (let y = 0; y <= 12; y++) for (let z = 0; z < HD; z++) {
+      const v = houseCell(x, y, z);
+      if (v !== null) house.store.setVoxel(x, y, z, v);
+    }
+    const channel = new PropLightChannel({ grid, setPart: () => true }, M);
+    each(WLO, WHI, (cx, cy, cz) => channel.loaded(cx, cy, cz));
+    // Its foundation in the ground's top cells: it stands in the chunks above and under the ground's top.
+    const sunk = (yawDeg: number, x: number): GridFrame => {
+      const f = placeOf(yawDeg);
+      return new GridFrame({ gridId: 1, position: [f.position[0] + x, -M, f.position[2]], yawRad: f.yawRad });
+    };
+    let frame = sunk(30, 0);
+    stamp(channel, house, frame);
+    const g = new WalkGraph(world.view(), M, channel);
+    channel.listen((cx, cy, cz, classes) => classes && g.touchStamp(cx, cy, cz));
+    each(WLO, WHI, (cx, cy, cz) => g.touch(cx, cy, cz));
+    g.update();
+    const did = { hit: 0, dig: 0, move: 0, away: 0 };
+    for (let step = 0; step < 40; step++) {
+      const what = rnd();
+      if (what < 0.4) {
+        did.hit++;
+        const [x, y, z] = [pick(HW), pick(13), pick(2) * (HD - 1)];
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) house.store.setVoxel(Math.max(0, x + dx), Math.max(0, y + dy), z, AIR);
+        stamp(channel, house, frame);
+      } else if (what < 0.75) {
+        did.dig++;
+        const [x, z] = [pick(40) - 8, pick(36) - 8];
+        for (let dx = 0; dx < 3; dx++) for (let dy = 1; dy <= 2; dy++) for (let dz = 0; dz < 3; dz++) world.store.setVoxel(x + dx, -dy, z + dz, AIR);
+        const near = (c: number, at: number): boolean => c * 32 - R <= at + 2 && (c + 1) * 32 + R > at;
+        each(WLO, WHI, (cx, cy, cz) => {
+          if (!near(cx, x) || !near(cz, z)) return;
+          const loaded = world.loaded.has(`${cx},${cy},${cz}`);
+          world.derive(cx, cy, cz);
+          if (loaded) g.touch(cx, cy, cz);
+          else world.loaded.delete(`${cx},${cy},${cz}`);
+        });
+      } else if (what < 0.85) {
+        did.move++;
+        frame = sunk(pick(12) * 30, pick(5) - 2);
+        stamp(channel, house, frame);
+      } else {
+        did.away++;
+        const [cx, cy, cz] = [pick(2) - 1, pick(2) - 1, pick(2) - 1];
+        const key = `${cx},${cy},${cz}`;
+        if (world.loaded.delete(key)) channel.unloaded(cx, cy, cz);
+        else {
+          world.loaded.add(key);
+          channel.loaded(cx, cy, cz);
+        }
+        g.touch(cx, cy, cz);
+      }
+      g.update();
+      const anew = new WalkGraph(world.view(), M, channel);
+      each(WLO, WHI, (cx, cy, cz) => anew.touch(cx, cy, cz));
+      anew.update();
+      each(WLO, WHI, (cx, cy, cz) => {
+        const a = g.chunkAt(cx, cy, cz);
+        const b = anew.chunkAt(cx, cy, cz);
+        expect(a === null, `step ${step}: chunk ${cx},${cy},${cz} known`).toBe(b === null);
+        if (a !== null && b !== null) expect(sameWalkChunk(a, b), `step ${step}: chunk ${cx},${cy},${cz}`).toBe(true);
+      });
+      expect(g.stats().exits, `step ${step}: exits`).toBe(anew.stats().exits);
+    }
+    expect(Math.min(...Object.values(did)), JSON.stringify(did)).toBeGreaterThan(0);
+  });
+
   it('costs nothing with no grid: no stamp reads give the same parts, and a section with no stamped cell is the same object', () => {
     const w = new World();
     ground(w);
@@ -435,7 +510,7 @@ describe('walk graph with structure grids: the stamp blocks, the grid walks, lin
     const plain = new WalkGraph(w.view(), M);
     const channel = new PropLightChannel({ grid, setPart: () => true }, M);
     each(WLO, WHI, (cx, cy, cz) => channel.loaded(cx, cy, cz));
-    const stamped = new WalkGraph(w.view(), M, { stamps: channel });
+    const stamped = new WalkGraph(w.view(), M, channel);
     for (const g of [plain, stamped]) {
       each(WLO, WHI, (cx, cy, cz) => g.touch(cx, cy, cz));
       g.update();
@@ -448,22 +523,20 @@ describe('walk graph with structure grids: the stamp blocks, the grid walks, lin
     }
     expect(parts).toBeGreaterThan(0);
     const nav = w.derived.get('0,-1,0')!.nav;
-    expect(stampedNav(nav, null, null, 0, 16, 0, grid.shift, 16)).toBe(nav);
-    expect(stampedNav(nav, new Uint8Array(grid.cellsPerChunk), null, 0, 16, 0, grid.shift, 16)).toBe(nav);
+    expect(stampedNav(nav, null, 0, 16, 0, grid.shift, 16)).toBe(nav);
+    expect(stampedNav(nav, new Uint8Array(grid.cellsPerChunk), 0, 16, 0, grid.shift, 16)).toBe(nav);
   });
 
-  it('a stamped stop blocks by default, and carries a walker only with supports', () => {
+  it('a stamped stop blocks and carries nobody', () => {
     const w = new World();
     each([0, 0, 0], [0, 0, 0], (cx, cy, cz) => w.derive(cx, cy, cz));
     // A stamped slab at y = 3 over the chunk's x, z 4 … 11: free air otherwise.
     const classes = new Uint8Array(grid.cellsPerChunk);
     for (let x = 4; x < 12; x++) for (let z = 4; z < 12; z++) classes[(((x << grid.shift) | z) << grid.shift) | 3] = STAMP_CLASS.stop;
     const nav = w.derived.get('0,0,0')?.nav ?? null;
-    const blocks = stampedNav(nav, classes, null, 0, 0, 0, grid.shift, 16)!;
-    const carries = stampedNav(nav, classes, null, 0, 0, 0, grid.shift, 16, true)!;
+    const slab = stampedNav(nav, classes, 0, 0, 0, grid.shift, 16)!;
     const at = (x: number, y: number, z: number): number => (x * 16 + z) * 16 + y;
-    expect(blocks.blocks).not.toBeNull();
-    expect([...blocks.standable]).not.toContain(at(6, 4, 6));
-    expect([...carries.standable]).toContain(at(6, 4, 6));
+    expect((slab.blocks![at(6, 3, 6) >>> 5]! >>> (at(6, 3, 6) & 31)) & 1).toBe(1);
+    expect([...slab.standable]).not.toContain(at(6, 4, 6));
   });
 });
