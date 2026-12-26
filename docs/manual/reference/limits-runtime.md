@@ -57,12 +57,13 @@ The limits and defaults `@thirdlight/runtime` defines, by source file. Values ar
 |---|---|---|
 | <a id="limit-max-messages-per-step"></a>`MAX_MESSAGES_PER_STEP` | `256` | Script messages per step (`ctx.messages.send`): far above what game logic sends in one step, small enough to bound the per-step lists. |
 
-<a id="limits-runtime--camera-brain"></a>
-## `camera-brain.ts`
+<a id="limits-runtime--camera-impulses"></a>
+## `camera-impulses.ts`
 
 | Constant | Value | What it is |
 |---|---|---|
-| <a id="limit-max-shake-impulses"></a>`MAX_SHAKE_IMPULSES` | `16` | Engine limit: live shake impulses at once (the oldest is dropped past it). |
+| <a id="limit-max-shake-impulses"></a>`MAX_SHAKE_IMPULSES` | `16` | Engine limit: live shakes at once (the oldest is dropped past it). |
+| <a id="limit-max-view-kicks"></a>`MAX_VIEW_KICKS` | `32` | Engine limit: live kicks at once: a fast automatic weapon keeps five or six in flight. |
 
 <a id="limits-runtime--character-placement"></a>
 ## `character-placement.ts`

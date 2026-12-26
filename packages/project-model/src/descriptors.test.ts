@@ -553,7 +553,7 @@ const COMPONENT_BASES: Record<string, J[]> = {
     ...['polygon', 'sphere', 'capsule', 'cylinder', 'convex', 'mesh'].map((type) => ({ shape: { type: 'compound', shapes: [COMPONENT_BASES_PLACED[type]!] } })),
     { shape: { type: 'model' } },
   ],
-  controller: [{ capsule: { radius: 0.3, height: 1.8, offset: [0, 0.1] }, acceleration: 30, deceleration: 50, coyoteTime: 0.1, jumpBuffer: 0.1, jumpRelease: 0.4, groundSnap: 0.2, skin: 0.02, autostep: true, autostepHeight: 0.3, walkSpeed: 2.5, runSpeed: 6, airControl: 0.3, gravityScale: 1.5, turnSpeed: 360, faceMovement: false, moveFrame: 'world', profile: 'arcade', jump: true, jumpSpeed: 5, slopeLimit: 40, stepHeight: 0.5, ledgeClimb: true, ledgeHeight: 1, ledgeClimbTime: 0.4, moveAction: 'walk', jumpAction: 'hop', runAction: 'dash', climbSpeed: 1.5, climbAction: 'climb', wallSlide: true, wallSlideSpeed: 1, wallJump: true, wallJumpAway: 5, wallJumpUp: 6, wallJumpLock: 0.2, swimDepth: 0.5, swimFloat: 0.8, swimSpeed: 1.5, swimClimbOut: 0.8, crouch: true, crouchHeight: 1.1, crouchSpeed: 1.2, crouchToggle: true, crouchAction: 'duck', prone: true, proneHeight: 0.7, proneSpeed: 0.4, proneToggle: false, proneAction: 'flat', stanceTime: 0.2, weight: 95, pushStrength: 140 }],
+  controller: [{ capsule: { radius: 0.3, height: 1.8, offset: [0, 0.1] }, acceleration: 30, deceleration: 50, coyoteTime: 0.1, jumpBuffer: 0.1, jumpRelease: 0.4, groundSnap: 0.2, skin: 0.02, autostep: true, autostepHeight: 0.3, walkSpeed: 2.5, runSpeed: 6, airControl: 0.3, gravityScale: 1.5, turnSpeed: 360, faceMovement: false, faceView: true, moveFrame: 'world', profile: 'arcade', jump: true, jumpSpeed: 5, slopeLimit: 40, stepHeight: 0.5, ledgeClimb: true, ledgeHeight: 1, ledgeClimbTime: 0.4, moveAction: 'walk', jumpAction: 'hop', runAction: 'dash', climbSpeed: 1.5, climbAction: 'climb', wallSlide: true, wallSlideSpeed: 1, wallJump: true, wallJumpAway: 5, wallJumpUp: 6, wallJumpLock: 0.2, swimDepth: 0.5, swimFloat: 0.8, swimSpeed: 1.5, swimClimbOut: 0.8, crouch: true, crouchHeight: 1.1, crouchSpeed: 1.2, crouchToggle: true, crouchAction: 'duck', prone: true, proneHeight: 0.7, proneSpeed: 0.4, proneToggle: false, proneAction: 'flat', stanceTime: 0.2, weight: 95, pushStrength: 140 }],
   camera: [{ type: 'perspective', fovY: 60, near: 0.1, far: 100 }],
   // The behavior group an object's script belongs to.
   behaviorGroup: [{ group: 'field' }],
@@ -576,6 +576,9 @@ const COMPONENT_BASES: Record<string, J[]> = {
     { rig: 'track', target: 'spawn-0001', trackOffset: [0, 2, 12], deadZone: [2, 1, 2], boundsMin: [-50, -10, -50], boundsMax: [50, 20, 50], damping: 0.2 },
     // Look-ahead.
     { rig: 'track', target: 'spawn-0001', lookAhead: [0, 0.4, 0], lookAheadMax: [2, 3, 2], lookAheadSmoothing: 0.3 },
+    // Through a character's eyes, and a mouse that turns a follow camera by the distance it moved.
+    { rig: 'firstPerson', target: 'spawn-0001', targetOffset: [0, 0, 0.1], yaw: 90, pitch: -5, pitchMin: -80, pitchMax: 70, yawAction: 'look', pitchAction: 'tilt', rotateSpeed: 200, collisionRadius: 0.15, eyeDrop: 0.12, pointerSpeed: 4, leanAction: 'lean', leanDistance: 0.5, leanAngle: 10, leanTime: 0.25, stepSmoothing: 0.1, showTarget: true },
+    { rig: 'follow', yawAction: 'look', pointerSpeed: 8 },
   ],
   // A camera region.
   cameraRegion: [
@@ -716,6 +719,8 @@ const BINDINGS: { type: string; binding: Obj }[] = [
   { type: 'axis1d', binding: { kind: 'pointerAxis', axis: 'wheel' } },
   { type: 'axis2d', binding: { kind: 'pointerPosition' } },
   { type: 'axis2d', binding: { kind: 'pointerDelta' } },
+  { type: 'axis2d', binding: { kind: 'pointerDelta', unit: 'pixels' } },
+  { type: 'axis1d', binding: { kind: 'pointerAxis', axis: 'x', unit: 'pixels' } },
 ];
 const INPUT_BASES: J[] = [
   ...BINDINGS.map((b, i) => ({ actions: [{ name: 'act', type: b.type, map: 'ui', bindings: [b.binding], deadZone: 0.2, invert: true, scale: 2 }], ...(i === 0 ? { cursor: { gameplay: 'locked', ui: 'free' }, glyphs: { 'xbox:pad-south': 'tex-a' } } : {}) })),
@@ -1134,8 +1139,10 @@ describe('descriptor registry', () => {
     // bed, shoulders, clear — about 1.5 KB; a voxel material's gas use and its look — colour, full density — about
     // 0.6 KB; a project's dressings — species, their placement and conditions — and a voxel material's dressing,
     // about 4.1 KB; a fog body — its box, gas, density and fade — about 2 KB; a model's stamp flag, about 0.2 KB; how much a model's
-    // spring joints swing, about 1.1 KB; a physics body, and what a player weighs and how hard it pushes, about 5.9 KB)
-    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(401_500);
+    // spring joints swing, about 1.1 KB; a physics body, and what a player weighs and how hard it pushes, about 5.9 KB;
+    // a first person camera — its eyes, mouse speed, lean and smoothing —, the unit of a pointer movement and a
+    // character facing the view, about 5.2 KB)
+    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(406_700);
     for (const c of DESCRIPTORS.components) expect(c.value.key).toBe(c.name);
   });
 

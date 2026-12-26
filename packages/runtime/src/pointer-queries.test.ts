@@ -74,9 +74,13 @@ describe('pointer samples in the frame', () => {
       expect(r.ok, JSON.stringify(bad)).toBe(false);
       if (!r.ok) expect(r.field).toBe(field);
     }
-    // An action value may mark a per-sample amount (i: 1), nothing else.
-    expect(validateActionFrame({ stepIndex: 1, actions: { look: { v: 1, x: 1, y: 0, p: 'pressed', i: 1 } } }).ok).toBe(true);
-    expect(validateActionFrame({ stepIndex: 1, actions: { look: { v: 1, p: 'pressed', i: 2 } } }).ok).toBe(false);
+    // An action value may mark a per-sample amount: in the action's own measure (i: 1) or in hundreds of pixels (i: 2, a fast mouse moves far in a step).
+    const look = (value: Record<string, unknown>): boolean => validateActionFrame({ stepIndex: 1, actions: { look: { v: 1, p: 'pressed', ...value } } }).ok;
+    expect(look({ x: 1, y: 0, i: 1 })).toBe(true);
+    expect(look({ x: 1, y: 0, i: 3 })).toBe(false);
+    expect(look({ v: 40, x: 40, y: -60, i: 2 })).toBe(true);
+    expect(look({ v: 40, x: 40, y: -60, i: 1 })).toBe(false);
+    expect(look({ v: 1, x: 1, y: 101, i: 2 })).toBe(false);
   });
 
   it('the runtime keeps the pointer between samples and derives the edges; the input view reads them', () => {

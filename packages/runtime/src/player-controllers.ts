@@ -314,6 +314,16 @@ export class PlayerControllers {
     return Math.max(0, (CONTROLLER_STANCES as readonly unknown[]).indexOf(this.host.status3D(id)?.stance));
   }
 
+  /** A controller's capsule as tall as it is now, from its lowest to its highest point over its object's position, and whether it stands on something (null: not a controller). */
+  capsuleNow(id: string): { readonly bottom: number; readonly top: number; readonly grounded: boolean } | null {
+    const c = this.byId.get(id);
+    if (c === undefined) return null;
+    const full = 2 * (c.capsule.halfHeight + c.capsule.radius);
+    const now = this.host.status3D(id)?.height;
+    const bottom = c.capsule.offset.y - full / 2;
+    return { bottom, top: bottom + (typeof now === 'number' ? now : full), grounded: this.grounded(id) };
+  }
+
   /** The collider a controller stands on, or null. */
   groundEntityId(id: string): string | null {
     return this.result(id)?.groundEntityId ?? null;

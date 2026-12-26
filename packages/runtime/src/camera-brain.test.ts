@@ -351,8 +351,8 @@ describe('camera brain', () => {
     const c = make();
     run(a, 1, w);
     run(c, 1, w);
-    a.shake(0.5, 0.25);
-    c.shake(0.5, 0.25);
+    a.impulses.shake(0.5, 0.25);
+    c.impulses.shake(0.5, 0.25);
     const seen: number[] = [];
     for (let i = 0; i < 40; i += 1) {
       a.step(BASE, frame(i), w);

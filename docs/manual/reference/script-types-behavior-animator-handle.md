@@ -1027,7 +1027,7 @@ export interface BehaviorCamera {
    */
   setTarget(cameraId: string, entityId: string): boolean;
   /**
-   * Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset.
+   * Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset, how fast it turns (rotateSpeed: degrees a second at full input; pointerSpeed: degrees for 100 pixels of mouse movement), and a first person camera's lean (−1 left to 1 right; null gives it back to its lean action).
    * @graphNode Set camera rig
    * @graphLabel cameraId camera
    */
@@ -1043,6 +1043,9 @@ export interface BehaviorCamera {
       letterbox?: number;
       point?: readonly number[];
       targetOffset?: readonly number[];
+      rotateSpeed?: number;
+      pointerSpeed?: number;
+      lean?: number | null;
     },
   ): boolean;
   /**
@@ -1062,6 +1065,15 @@ export interface BehaviorCamera {
    * @graphDefault seed 0
    */
   shake(amplitude: number, seconds: number, frequency?: number, rotation?: number, seed?: number): void;
+  /**
+   * Kick the view and let it swing back within `seconds` (default 0.3): a shot's recoil, a blow. `up`, `side` (to the right) and `roll` (tilted to the right) are degrees at its height, an eighth of the way in. Kicks add up. What a script aims through the view (`screenToRay`) goes where the kicked view looks. For a recoil the player has to pull back down, turn the camera itself too (`set` its pitch). `false` for a wrong argument.
+   * @graphNode Kick camera
+   * @graphDefault up 1
+   * @graphDefault side 0
+   * @graphDefault seconds 0.3
+   * @graphDefault roll 0
+   */
+  kick(up: number, side?: number, seconds?: number, roll?: number): boolean;
   /**
    * Change see-through (each field optional; the rest stay as the project or an earlier call set them): what stands between the camera and a subject thins to a dither in a soft circle round it. Whether it is on is the live camera's choice (its occlusion mode) until a call names `enabled`, which then holds over every camera; `enabled: null` gives it back to the cameras. `subjects` are entity ids (as many as you like; the view fades round the nearest few); null or an empty list goes back to the live camera's target. Radius and softness are shares of the view's height and of the radius, maxFade stays below 1, depthMargin is metres nearer the camera than the subject's body along each pixel's own view ray, fadeTime seconds, padding the metres the camera-to-body volume is widened by when the subject's occluders are found (only what stands in that volume fades). Lasts until the next call or a new run. `false` (nothing changed) for a wrong argument.
    * @graphNode Set see-through

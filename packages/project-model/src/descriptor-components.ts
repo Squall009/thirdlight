@@ -35,7 +35,7 @@ import { DEFAULT_COLLIDER_DEPTH, MAX_COLLIDER_DEPTH } from './shape-2d-3d';
 import { SOCKET_ATTACH_CONFLICTS, SOCKET_ATTACH_LIMITS } from './sockets';
 import { MODEL_SKELETON_MODES } from './parts';
 import { MODE_BLENDS, MODE_DEFAULTS, MODE_LIMITS, MODE_PHYSICS, MODE_UNGROUPED } from './modes';
-import { CAMERA_BLENDS, CAMERA_EXPOSURE_METERING, CAMERA_OCCLUSION_MODES, CAMERA_PATH_LIMITS, CAMERA_RAIL_MODES, CAMERA_REGION_DEFAULTS, CAMERA_REGION_LIMITS, VIRTUAL_CAMERA_DEFAULTS as VCD, VIRTUAL_CAMERA_LIMITS as VCL, VIRTUAL_CAMERA_RIGS } from './cameras';
+import { CAMERA_BLENDS, CAMERA_EXPOSURE_METERING, CAMERA_OCCLUSION_MODES, CAMERA_PATH_LIMITS, CAMERA_RAIL_MODES, CAMERA_REGION_DEFAULTS, CAMERA_REGION_LIMITS, FIRST_PERSON_PITCH_DEFAULTS as FPD, VIRTUAL_CAMERA_DEFAULTS as VCD, VIRTUAL_CAMERA_LIMITS as VCL, VIRTUAL_CAMERA_RIGS } from './cameras';
 import { CONTROLLER_PUSH_LIMITS, DEFAULT_CONTROLLER_PUSH } from './controller-push';
 import { MAX_LEN } from './validate';
 import { LOCAL_LIGHT_MODES } from './local-lights';
@@ -328,8 +328,9 @@ export const controller: ComponentDescriptor = {
     num('runSpeed', 'Run speed', 'Speed while the "run" input action is held (absent: the project run speed setting).', { group: 'Movement', ...C3L.runSpeed, step: 0.1, unit: 'm/s' }),
     num('airControl', 'Air control', 'Share of the acceleration it has in the air (0: no steering mid-jump, 1: as on the ground).', { group: 'Movement', ...C3L.airControl, step: 0.05, unit: '×', default: C3.airControl }),
     num('gravityScale', 'Gravity scale', 'Multiplies the project gravity for this character.', { group: 'Movement', ...C3L.gravityScale, step: 0.1, unit: '×', default: C3.gravityScale }),
-    num('turnSpeed', 'Turn speed', 'How fast it turns to face where it moves (0: at once).', { group: 'Movement', ...C3L.turnSpeed, step: 10, unit: 'deg/s', default: C3.turnSpeed }),
+    num('turnSpeed', 'Turn speed', 'How fast it turns to face where it moves, or where the view looks (0: at once).', { group: 'Movement', ...C3L.turnSpeed, step: 10, unit: 'deg/s', default: C3.turnSpeed }),
     bool('faceMovement', 'Face movement', 'Turn the object about its up axis to face the direction it moves (its +Z forward).', { group: 'Movement', default: C3.faceMovement }),
+    bool('faceView', 'Face the view', 'Face where the live camera looks, moving or not, while that camera follows it: it strafes and walks backwards, as in a first person or over-the-shoulder view. While another camera is live it faces its movement as set above.', { group: 'Movement', default: C3.faceView }),
     enm('moveFrame', 'Move relative to', 'What the move input is read against: the live camera\'s heading (up walks away from the camera; world axes while no camera is live) or the world axes (up pushes along −Z, right along +X).', CHARACTER_MOVE_FRAMES, { group: 'Movement', default: C3.moveFrame, labels: { view: 'Camera', world: 'World axes' } }),
     enm('profile', 'Movement profile', 'A walking character (walk and run speeds, air control, step-up) or arcade (one run speed, autostep, a jump cut on release). Either works free or on a plane.', CONTROLLER_PROFILES, { group: 'Movement', default: 'character', labels: { character: 'Character', arcade: 'Arcade' } }),
     bool('jump', 'Can jump', 'The jump input makes it jump (off: a character that only walks).', { group: 'Jump', default: C3.jump }),
@@ -427,18 +428,19 @@ const TRACKING = when('rig', 'follow', 'orbitPoint', 'topDown');
 /** The rigs that lag behind a target by `damping` (the track rig's smoothing). */
 const DAMPED = when('rig', 'follow', 'orbitPoint', 'topDown', 'track');
 const TRACK = when('rig', 'track');
+const FIRST_PERSON = when('rig', 'firstPerson');
 const ACTION_NAME = { format: 'identifier' as const, minLength: 1, maxLength: 32 };
 export const virtualCamera: ComponentDescriptor = {
   name: 'virtualCamera',
   label: 'Virtual camera',
-  tooltip: 'A camera shot the game cuts or blends to: follow/orbit a target, orbit a point in snapped turns, top-down, fixed/look-at, along a rail, or track a target with a dead zone and bounds. The live one is the enabled camera with the highest priority (on a tie the one activated last); it is what the game shows (without one the view holds a default pose and Play warns).',
+  tooltip: 'A camera shot the game cuts or blends to: follow/orbit a target, orbit a point in snapped turns, top-down, fixed/look-at, along a rail, track a target with a dead zone and bounds, or through a character\'s eyes. The live one is the enabled camera with the highest priority (on a tie the one activated last); it is what the game shows (without one the view holds a default pose and Play warns).',
   category: 'Camera',
   value: obj('virtualCamera', 'Virtual camera', 'One camera shot and how the view blends to it.', [
-    enm('rig', 'Rig', 'How the camera moves: follow/orbit a target, orbit a point, straight down onto the target, fixed where it is placed, along a camera path, or track a target without turning (dead zone, bounds).', VIRTUAL_CAMERA_RIGS, { required: true, default: 'follow', labels: { follow: 'Follow / orbit', orbitPoint: 'Orbit a point', topDown: 'Top-down', fixed: 'Fixed / look-at', rail: 'Rail (path)', track: 'Track (dead zone)' } }),
+    enm('rig', 'Rig', 'How the camera moves: follow/orbit a target, orbit a point, straight down onto the target, fixed where it is placed, along a camera path, track a target without turning (dead zone, bounds), or through the target\'s eyes.', VIRTUAL_CAMERA_RIGS, { required: true, default: 'follow', labels: { follow: 'Follow / orbit', orbitPoint: 'Orbit a point', topDown: 'Top-down', fixed: 'Fixed / look-at', rail: 'Rail (path)', track: 'Track (dead zone)', firstPerson: 'First person' } }),
     int('priority', 'Priority', 'The enabled camera with the highest priority is live (on a tie: the one activated last, then the first in the scene).', { min: VCL.priority.min, max: VCL.priority.max, default: VCD.priority }),
     bool('enabled', 'Enabled at start', 'Takes part from the start; scripts activate and deactivate cameras (ctx.camera).', { default: VCD.enabled }),
     entity('target', 'Target', 'The object it follows, circles or looks at (none: the rig centres on where the camera is placed; fixed and rail cameras look ahead).', { anyScene: true }),
-    vec3('targetOffset', 'Target offset', 'Added to the target\'s position (e.g. a character\'s head height).', { min: VCL.offset.min, max: VCL.offset.max, step: 0.1, unit: 'm', default: [...VCD.targetOffset] }),
+    vec3('targetOffset', 'Target offset', 'Added to the target\'s position (e.g. a character\'s head height); first person: added to the eyes, turned with the view (+Z ahead).', { min: VCL.offset.min, max: VCL.offset.max, step: 0.1, unit: 'm', default: [...VCD.targetOffset] }),
     num('distance', 'Distance', 'How far from the target (or point) it sits; top-down: the height above it.', { when: TRACKING, min: VCL.distance.min, max: VCL.distance.max, step: 0.5, unit: 'm', default: VCD.distance }),
     num('minDistance', 'Min distance', 'The closest it zooms (a wall pulls it in closer when it must: it never sits inside one).', { when: ORBITING, min: VCL.minDistance.min, max: VCL.minDistance.max, step: 0.1, unit: 'm', default: VCD.minDistance }),
     num('maxDistance', 'Max distance', 'The farthest it zooms out.', { when: ORBITING, min: VCL.maxDistance.min, max: VCL.maxDistance.max, step: 1, unit: 'm', default: VCD.maxDistance }),
@@ -446,18 +448,34 @@ export const virtualCamera: ComponentDescriptor = {
     num('pitch', 'Pitch', 'How far above the target it looks down (negative: from below).', { when: ORBITING, min: VCL.pitch.min, max: VCL.pitch.max, step: 1, unit: 'deg', default: VCD.pitch }),
     num('pitchMin', 'Pitch min', 'The lowest a player tilts it.', { when: ORBITING, min: VCL.pitch.min, max: VCL.pitch.max, step: 1, unit: 'deg', default: VCD.pitchMin }),
     num('pitchMax', 'Pitch max', 'The highest a player tilts it.', { when: ORBITING, min: VCL.pitch.min, max: VCL.pitch.max, step: 1, unit: 'deg', default: VCD.pitchMax }),
-    str('yawAction', 'Turn action', 'An input action (axis) that turns it around the target (a 2D axis: x turns, y tilts).', { ...ACTION_NAME, when: when('rig', 'follow'), group: 'Input' }),
-    str('pitchAction', 'Tilt action', 'An input action (axis) that tilts it.', { ...ACTION_NAME, when: ORBITING, group: 'Input' }),
-    num('rotateSpeed', 'Turn speed', 'Turning and tilting speed at full input (degrees per second).', { when: ORBITING, min: VCL.rotateSpeed.min, max: VCL.rotateSpeed.max, step: 10, unit: 'deg', default: VCD.rotateSpeed, group: 'Input' }),
+    // First person: the heading it starts with, and how far up and down it looks.
+    num('yaw', 'Yaw', 'The heading it starts with (0: looking toward −Z). Absent: the way its target faces, so a spawn\'s facing decides.', { when: FIRST_PERSON, min: VCL.yaw.min, max: VCL.yaw.max, step: 5, unit: 'deg' }),
+    num('pitch', 'Pitch', 'How far down it looks at the start (negative: up).', { when: FIRST_PERSON, min: VCL.pitch.min, max: VCL.pitch.max, step: 1, unit: 'deg', default: FPD.pitch }),
+    num('pitchMin', 'Pitch min', 'How far up it can look (negative).', { when: FIRST_PERSON, min: VCL.pitch.min, max: VCL.pitch.max, step: 1, unit: 'deg', default: FPD.pitchMin }),
+    num('pitchMax', 'Pitch max', 'How far down it can look.', { when: FIRST_PERSON, min: VCL.pitch.min, max: VCL.pitch.max, step: 1, unit: 'deg', default: FPD.pitchMax }),
+    num('eyeDrop', 'Eyes below the top', 'How far under the top of its target\'s capsule the eyes are (the capsule as tall as it is now: crouching lowers them). A target that is no character: its position and the target offset.', { when: FIRST_PERSON, min: VCL.eyeDrop.min, max: VCL.eyeDrop.max, step: 0.01, unit: 'm', default: VCD.eyeDrop }),
+    num('stepSmoothing', 'Step smoothing', 'How long the view takes to settle when the ground under its target changes height, on stairs and kerbs (0: at once).', { when: FIRST_PERSON, min: VCL.stepSmoothing.min, max: VCL.stepSmoothing.max, step: 0.01, unit: 's', default: VCD.stepSmoothing }),
+    bool('showTarget', 'Show target', 'Draws the target itself in this view. Off: the eyes are inside its head, so its body is left out (its shadow still falls).', { when: FIRST_PERSON, default: VCD.showTarget }),
+    str('yawAction', 'Turn action', 'An input action (axis) that turns it (a 2D axis: x turns, y tilts; first person: up looks up).', { ...ACTION_NAME, when: when('rig', 'follow', 'firstPerson'), group: 'Input' }),
+    str('pitchAction', 'Tilt action', 'An input action (axis) that tilts it.', { ...ACTION_NAME, when: when('rig', 'follow', 'orbitPoint', 'firstPerson'), group: 'Input' }),
+    num('pointerSpeed', 'Mouse speed', 'How far 100 pixels of mouse movement turn it; less while the view is zoomed in, so the picture moves as far.', { when: FIRST_PERSON, min: VCL.pointerSpeed.min, max: VCL.pointerSpeed.max, step: 0.5, unit: 'deg', default: VCD.pointerSpeed, group: 'Input' }),
+    num('pointerSpeed', 'Mouse speed', 'How far 100 pixels of mouse movement turn it. Absent: the turn speed, by the share of the view the pointer crossed.', { when: when('rig', 'follow'), min: VCL.pointerSpeed.min, max: VCL.pointerSpeed.max, step: 0.5, unit: 'deg', group: 'Input' }),
+    num('rotateSpeed', 'Turn speed', 'Turning and tilting speed at full input (degrees per second).', { when: when('rig', 'follow', 'orbitPoint', 'firstPerson'), min: VCL.rotateSpeed.min, max: VCL.rotateSpeed.max, step: 10, unit: 'deg', default: VCD.rotateSpeed, group: 'Input' }),
     str('zoomAction', 'Zoom action', 'An input action (axis) that moves it closer (negative) or farther (positive).', { ...ACTION_NAME, when: ORBITING, group: 'Input' }),
     num('zoomSpeed', 'Zoom speed', 'Zoom speed at full input.', { when: ORBITING, min: VCL.zoomSpeed.min, max: VCL.zoomSpeed.max, step: 1, unit: 'm/s', default: VCD.zoomSpeed, group: 'Input' }),
+    // Leaning round a corner.
+    str('leanAction', 'Lean action', 'An input action (axis; two keys, for example) that leans the view: negative to the left, positive to the right.', { ...ACTION_NAME, when: FIRST_PERSON, group: 'Lean' }),
+    num('leanDistance', 'Lean distance', 'How far to the side a full lean moves the eyes; a wall stops it short.', { when: FIRST_PERSON, min: VCL.leanDistance.min, max: VCL.leanDistance.max, step: 0.05, unit: 'm', default: VCD.leanDistance, group: 'Lean' }),
+    num('leanAngle', 'Lean angle', 'How far a full lean tilts the view.', { when: FIRST_PERSON, min: VCL.leanAngle.min, max: VCL.leanAngle.max, step: 1, unit: 'deg', default: VCD.leanAngle, group: 'Lean' }),
+    num('leanTime', 'Lean time', 'How long a full lean takes.', { when: FIRST_PERSON, min: VCL.leanTime.min, max: VCL.leanTime.max, step: 0.05, unit: 's', default: VCD.leanTime, group: 'Lean' }),
+    num('collisionRadius', 'Lean clearance', 'The radius of the sphere moved to the side when it leans: how far the eyes stay from a wall.', { when: FIRST_PERSON, min: VCL.collisionRadius.min, max: VCL.collisionRadius.max, step: 0.05, unit: 'm', default: VCD.collisionRadius, group: 'Lean' }),
     str('turnLeftAction', 'Turn left action', 'An input action (button): each press turns one step to the left.', { ...ACTION_NAME, when: when('rig', 'orbitPoint'), group: 'Input' }),
     str('turnRightAction', 'Turn right action', 'An input action (button): each press turns one step to the right.', { ...ACTION_NAME, when: when('rig', 'orbitPoint'), group: 'Input' }),
     num('yawStep', 'Turn step', 'How far one press turns (the yaw snaps to whole steps).', { when: when('rig', 'orbitPoint'), min: VCL.yawStep.min, max: VCL.yawStep.max, step: 5, unit: 'deg', default: VCD.yawStep }),
     num('turnTime', 'Turn time', 'How long a snapped turn takes (0: at once).', { when: when('rig', 'orbitPoint'), min: VCL.turnTime.min, max: VCL.turnTime.max, step: 0.05, unit: 's', default: VCD.turnTime }),
     vec3('point', 'Point', 'The world point it circles (absent: the target, else where the camera is placed).', { when: when('rig', 'orbitPoint'), min: VCL.point.min, max: VCL.point.max, step: 0.5, unit: 'm', handle: 'point' }),
     // What stands between the camera and its target.
-    enm('occlusion', 'Occlusion', 'Between it and its target: pull in front of colliders (follow rig), see through it (and cut the room over the target), or none. Absent: see through if Rendering → See-through is on, else pull in.', CAMERA_OCCLUSION_MODES, { default: VCD.occlusion, labels: { pullIn: 'Pull in', seeThrough: 'See through', cutAway: 'Cut away', none: 'None' }, group: 'Occlusion' }),
+    enm('occlusion', 'Occlusion', 'Between it and its target: pull in front of colliders (follow rig), see through it (and cut the room over the target), or none. Absent: see through if Rendering → See-through is on, else pull in.', CAMERA_OCCLUSION_MODES, { when: when('rig', 'follow', 'orbitPoint', 'topDown', 'fixed', 'rail', 'track'), default: VCD.occlusion, labels: { pullIn: 'Pull in', seeThrough: 'See through', cutAway: 'Cut away', none: 'None' }, group: 'Occlusion' }),
     num('collisionRadius', 'Collision radius', 'The radius of the sphere pulled in: its clearance from walls.', { when: [when('rig', 'follow'), when('occlusion', 'pullIn')], min: VCL.collisionRadius.min, max: VCL.collisionRadius.max, step: 0.05, unit: 'm', default: VCD.collisionRadius, group: 'Occlusion' }),
     num('pullInTime', 'Pull-in time', 'The time to move in across its whole distance (0: at once); never behind or inside a collider.', { when: [when('rig', 'follow'), when('occlusion', 'pullIn')], min: VCL.pullTime.min, max: VCL.pullTime.max, step: 0.05, unit: 's', default: VCD.pullInTime, group: 'Occlusion' }),
     num('pullHoldTime', 'Hold time', 'How long it holds once clear, before it eases out.', { when: [when('rig', 'follow'), when('occlusion', 'pullIn')], min: VCL.pullTime.min, max: VCL.pullTime.max, step: 0.05, unit: 's', default: VCD.pullHoldTime, group: 'Occlusion' }),
@@ -505,12 +523,14 @@ export const virtualCamera: ComponentDescriptor = {
     { label: 'Fixed / look-at', value: { rig: 'fixed' } },
     // Frames its target as placed, following once it leaves a 2 × 1 m box (about a body's reach), with a short 0.2 s lag.
     { label: 'Track (dead zone)', value: { rig: 'track', deadZone: [2, 1, 2], damping: 0.2 } },
+    { label: 'First person', value: { rig: 'firstPerson' } },
   ],
   // The track rig's shot as its own object (the target is picked in the Inspector; without one it frames where it is placed).
   // A plain shot: the view from where it is placed (the scene's own camera before the engine owned the view).
   create: [
     { label: 'Camera', menu: 'Cameras', value: { rig: 'fixed' } },
     { label: 'Camera track', menu: 'Cameras', value: { rig: 'track', deadZone: [2, 1, 2], damping: 0.2 } },
+    { label: 'First person camera', menu: 'Cameras', value: { rig: 'firstPerson' } },
   ],
   icon: 'camera',
   handles: [

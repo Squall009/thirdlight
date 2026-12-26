@@ -63,6 +63,18 @@ export function turnToward(yaw: number, ux: number, uz: number, turnStep: number
   return angleDelta(0, Math.abs(d) <= turnStep ? want : yaw + Math.sign(d) * turnStep);
 }
 
+/**
+ * The way a controller faces after this step: where the view looks while the
+ * live camera follows it (`faceView`, moving or not), else the way it is
+ * pushed (`faceMovement`; `ux`, `uz`: that direction, `push`: how hard), else
+ * as it did.
+ */
+export function facedBy(ctx: StepContext, charId: string, s: { readonly faceView: boolean; readonly faceMovement: boolean }, yaw: number, ux: number, uz: number, push: number, turnStep: number): number {
+  const look = s.faceView ? ctx.viewFacing?.(charId) : undefined;
+  if (look !== undefined) return turnToward(yaw, Math.sin(look), Math.cos(look), turnStep);
+  return s.faceMovement && push > 1e-3 ? turnToward(yaw, ux, uz, turnStep) : yaw;
+}
+
 /** Write the facing `yaw` into the character's committed rotation (about +Y only). */
 export function writeFacing(ctx: StepContext, charId: string, yaw: number): void {
   const t = ctx.state.curr.get(charId);

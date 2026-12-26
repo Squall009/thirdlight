@@ -28,7 +28,7 @@
  */
 import type { ActionFrame, ActionSource, InputStatusEntry } from '@thirdlight/runtime';
 import { createMenuController, MENU_CONFIRM_CODES, MENU_GAMEPAD_CONFIRM_BUTTON, type MenuSample } from './menu';
-import { actionKeys, bindsPointerButton, bindsWheel, createActionEvaluator, DEFAULT_INPUT_CONFIG, type InputConfigLike, type RawDeviceState } from './actions';
+import { actionKeys, bindsPixels, bindsPointerButton, bindsWheel, createActionEvaluator, DEFAULT_INPUT_CONFIG, type InputConfigLike, type RawDeviceState } from './actions';
 import { createKeyboard, isEditableTarget, type KeyboardEventLike } from './browser-keys';
 import { clipDeviceId, createPadTracker, padAxes, padButtons } from './browser-pads';
 import { createPointerChannel } from './browser-pointer';
@@ -186,6 +186,7 @@ function bindingConfig(given: InputConfigLike | undefined) {
   return {
     suppressContextMenu: bindsPointerButton(cfg, 'right'),
     suppressWheel: bindsWheel(cfg),
+    rawMovement: bindsPixels(cfg),
     evaluator: createActionEvaluator(cfg),
     /** Every key an action uses (held keys and taps between samples feed the evaluator). */
     actionCodes: new Set<string>(cfg.actions.flatMap(actionKeys)),
@@ -308,6 +309,7 @@ export function attachBrowserInput(
     mouseCapture: () => rebind.mouseCapture(),
     suppressWheel: () => cfg.suppressWheel,
     suppressContextMenu: () => cfg.suppressContextMenu,
+    rawMovement: () => cfg.rawMovement,
   });
 
   const keys = createKeyboard({

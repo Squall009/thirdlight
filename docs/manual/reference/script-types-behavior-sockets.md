@@ -1186,10 +1186,12 @@ export interface ActionValue {
   readonly y?: number;
   readonly p: JumpPhase;
   /**
-   * 1 when the value is an amount per sample (pointer movement,
-   * wheel) rather than a level: a further step of the same sample sees 0,
-   * and two samples merged before a step add up.
+   * Set when the value is an amount per sample (pointer movement, wheel)
+   * rather than a level: a further step of the same sample sees 0, and two
+   * samples merged before a step add up. 1: percent of the view, or the
+   * wheel's notches; 2: hundreds of pixels (a movement bound with the unit
+   * `pixels`), which may reach `MAX_PIXEL_AMOUNT`.
    */
-  readonly i?: 1;
+  readonly i?: 1 | 2;
 }
 ```

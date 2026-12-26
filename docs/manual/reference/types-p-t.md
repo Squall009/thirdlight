@@ -1,8 +1,33 @@
-# Types (PrefabFieldOverride to TimelineSlot)
+# Types (PostConfig to TimelineMarker)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-post-config"></a>
+### PostConfig
+
+Declared in `packages/project-model/src/materials.ts`.
+
+```ts
+interface PostConfig {
+  toneMapping?: 'none' | 'aces' | 'agx' | 'neutral';
+  exposure?: number;
+  bloom?: { enabled: boolean; strength?: number; radius?: number; threshold?: number };
+  /**
+   * Colour grading. Lift (raises the blacks, −0.5–0.5, default 0),
+   * gamma (mid-tones, 0.2–5, default 1: >1 brightens) and gain (scales the
+   * whites, 0–4, default 1) — the defaults leave the image unchanged.
+   */
+  grading?: { contrast?: number; saturation?: number; brightness?: number; tint?: string; lut?: string; lift?: number; gamma?: number; gain?: number };
+  vignette?: { enabled: boolean; darkness?: number; offset?: number };
+  ssao?: { enabled: boolean; radius?: number; intensity?: number };
+  /** Depth of field: `followTarget` focuses on what the live camera follows or looks at, and at `focus` metres where it has no target. */
+  dof?: { enabled: boolean; focus?: number; followTarget?: boolean; aperture?: number; maxBlur?: number };
+  /** `taau`: temporal upscaling (WebGPU in Play and exports; SMAA in its place elsewhere). */
+  antialias?: AntialiasKind;
+}
+```
 
 <a id="type-prefab-field-override"></a>
 ### PrefabFieldOverride
@@ -1518,19 +1543,5 @@ Declared in `packages/project-model/src/timelines.ts`.
 interface TimelineMarker {
   name: string;
   time: number;
-}
-```
-
-<a id="type-timeline-slot"></a>
-### TimelineSlot
-
-Declared in `packages/project-model/src/timelines.ts`.
-
-```ts
-interface TimelineSlot {
-  /** The name tracks use (`[A-Za-z_][A-Za-z0-9_]{0,31}`). */
-  name: string;
-  /** The default binding (an entity id); a play call may bind another. */
-  entity?: string;
 }
 ```

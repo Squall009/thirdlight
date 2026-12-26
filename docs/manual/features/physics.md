@@ -387,6 +387,10 @@ genre:
   of acceleration in the air), Gravity scale (× the project's gravity), Turn
   speed (720°/s; 0 turns at once) and Face movement (on: the object turns
   about its up axis so its +Z faces where it moves — its model turns with it),
+  **Face the view** (off; on: it faces where the live camera looks, moving or
+  not, while that camera follows it, so it strafes and walks backwards — for a
+  [first person](scenes-and-cameras.md#a-first-person-view) or over-the-shoulder
+  view; while another camera is live it faces its movement),
   **Move relative to** (`moveFrame`: **Camera** `view`, the default — pushing
   up walks away from the live camera, world axes while no camera is live; or
   **World axes** `world` — up pushes along −Z and right along +X whatever the

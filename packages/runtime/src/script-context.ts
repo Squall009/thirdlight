@@ -97,6 +97,8 @@ export interface ScriptContextParts {
   stepIndex(): number;
   /** The active camera's yaw for the character's move input (null: a game without physics has none). */
   readonly cameraYaw: (() => number | undefined) | null;
+  /** The way a character faces where the view looks, while the live camera follows it. */
+  viewFacing(id: string): number | undefined;
   readonly voxels: RuntimeVoxels;
   /** The player's browser and system families (`ctx.system`, frozen; a start argument, never simulation state). */
   readonly system: SystemFamilies;
@@ -247,5 +249,6 @@ function contextFields(p: ScriptContextParts, phase: SimulationPhase, modes: Beh
   // 3D: the active camera's yaw for the character's move input (absent: world axes).
   const cameraYaw = p.cameraYaw;
   if (cameraYaw !== null) fields['cameraYaw'] = { get: cameraYaw, enumerable: true };
+  fields['viewFacing'] = { value: (id: string) => p.viewFacing(id), enumerable: true };
   return fields;
 }

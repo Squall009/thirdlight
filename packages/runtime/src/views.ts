@@ -34,6 +34,8 @@ export class RuntimeViews {
   private readonly baseRotation = [...DEFAULT_VIEW_POSE.rotation];
   /** Each view's see-through as scripts set it. */
   private readonly seeThrough = new Map<string, SeeThroughScript>();
+  /** Each view's yaw since it was last resolved: every script that steers by the view asks for it, some many times a step. */
+  private readonly yaws = new Map<string, number | undefined>();
   readonly control: BehaviorCamera;
 
   constructor(
@@ -65,18 +67,21 @@ export class RuntimeViews {
   /** Entities left. */
   remove(ids: ReadonlySet<string>): void {
     for (const b of this.brains.values()) b.remove(ids);
+    this.yaws.clear();
   }
 
   /** A new run: every view back to the start. */
   reset(): void {
     for (const b of this.brains.values()) b.reset();
     for (const s of this.seeThrough.values()) s.reset();
+    this.yaws.clear();
   }
 
   /** One step of every view on the step's committed transforms. */
   step(action: ActionFrame | null): void {
     const base = { position: this.basePosition, rotation: this.baseRotation };
     for (const b of this.brains.values()) b.step(base, action, this.host);
+    this.yaws.clear();
   }
 
   /** A view's resolved pose interpolated by `alpha` (its lens returned; the base pose before its first step), or null for an unknown view. */
@@ -135,9 +140,17 @@ export class RuntimeViews {
    * before its first step or while no camera is live.
    */
   yaw(view: string = DEFAULT_VIEW_ID): number | undefined {
+    if (!this.yaws.has(view)) this.yaws.set(view, this.yawNow(view));
+    return this.yaws.get(view);
+  }
+
+  private yawNow(view: string): number | undefined {
     const b = this.brains.get(view);
     if (b === undefined || !b.hasView() || b.live() === null) return undefined;
-    const q = b.view().rotation;
+    const v = b.view();
+    // A first person view's own heading: a recoil or a tremor on it does not steer the walk.
+    if (v.heading !== undefined) return (v.heading * Math.PI) / 180;
+    const q = v.rotation;
     // The view's forward (−Z turned by the rotation), flattened onto the ground.
     const [x, y, z, w] = [q[0]!, q[1]!, q[2]!, q[3]!];
     let fx = -2 * (x * z + w * y);
@@ -151,6 +164,19 @@ export class RuntimeViews {
     return Math.atan2(-fx, -fz);
   }
 
+  /**
+   * The way an object faces when it looks where the view does — radians about
+   * +Y, 0 facing +Z — while the live camera's target is that object (else
+   * undefined: the view on screen is not about it).
+   */
+  facing(id: string, view: string = DEFAULT_VIEW_ID): number | undefined {
+    const b = this.brains.get(view);
+    if (b === undefined || !b.hasView() || b.view().target !== id) return undefined;
+    const yaw = this.yaw(view);
+    // A camera looks along its −Z, an object faces its +Z.
+    return yaw === undefined ? undefined : yaw + Math.PI;
+  }
+
   /** `ctx.camera` over the main view (arguments checked here; the brain applies them in order). */
   private buildControl(): BehaviorCamera {
     const brain = this.main;
@@ -162,7 +188,8 @@ export class RuntimeViews {
       setTarget: (cameraId: string, entityId: string): boolean => brain.setTarget(String(cameraId), typeof entityId === 'string' ? entityId : null),
       set: (cameraId: string, params: unknown): boolean => brain.set(String(cameraId), params),
       turn: (cameraId: string, steps: number): boolean => brain.turn(String(cameraId), Number(steps)),
-      shake: (amplitude: number, seconds: number, frequency?: number, rotation?: number, seed?: number): void => brain.shake(Number(amplitude), Number(seconds), frequency, rotation, seed),
+      shake: (amplitude: number, seconds: number, frequency?: number, rotation?: number, seed?: number): void => brain.impulses.shake(Number(amplitude), Number(seconds), frequency, rotation, seed),
+      kick: (up: number, side?: number, seconds?: number, roll?: number): boolean => brain.impulses.kick(Number(up), side, seconds, roll),
       setSeeThrough: (patch: unknown): boolean => this.seeThrough.get(DEFAULT_VIEW_ID)!.set(patch),
       live: (): string | null => brain.live(),
       blending: (): boolean => brain.blending(),

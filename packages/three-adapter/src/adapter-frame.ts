@@ -377,7 +377,7 @@ export class AdapterFrame {
       this.syncEntityLooks();
       this.stepPresentation();
       const camera = p.state.camera!;
-      this.prepareView(renderer, camera);
+      this.prepareView(renderer, camera, view?.leftOut);
       // Shadows on before the draw (and before the precompile below, so the programs are built with
       // them); the first frame with the key light's shadow is its probe: if it throws, shadows go off
       // (soft degradation: the `shadows`/`shadowReason` pair is the diagnostic) and it is drawn again without.
@@ -549,7 +549,7 @@ export class AdapterFrame {
   }
 
   /** The canvas size, then everything each view draws for this camera, culled. */
-  private prepareView(renderer: AnyRenderer, camera: THREE.PerspectiveCamera): void {
+  private prepareView(renderer: AnyRenderer, camera: THREE.PerspectiveCamera, leftOut: readonly string[] | undefined): void {
     const p = this.p;
     const { graph, level, viewCull } = p;
     p.lights.followCamera(camera);
@@ -618,7 +618,7 @@ export class AdapterFrame {
     this.materialsBeforeFrame();
     P.end(FS.materials);
     P.begin(FS.cull);
-    this.cullView(renderer, camera);
+    this.cullView(renderer, camera, leftOut);
     P.end(FS.cull);
     // The local lights' lists for this camera (after the rooms' walk: a light in a room no portal shows is left out).
     P.begin(FS.lights);
@@ -680,8 +680,8 @@ export class AdapterFrame {
     });
   }
 
-  /** LODs, batches, the view cull, rooms, isolation, shadow budgets, cover, occlusion, see-through. */
-  private cullView(renderer: AnyRenderer, camera: THREE.PerspectiveCamera): void {
+  /** LODs, batches, the view cull, rooms, isolation, the view's own character (`leftOut`), shadow budgets, cover, occlusion, see-through. */
+  private cullView(renderer: AnyRenderer, camera: THREE.PerspectiveCamera, leftOut: readonly string[] | undefined): void {
     const p = this.p;
     const { graph, level, viewCull, batcher } = p;
     // Stamped objects past their world's detail reach leave the scene (their cells are drawn there), before the batches.
@@ -691,6 +691,7 @@ export class AdapterFrame {
     graph.updateLods(camera);
     // Regroup the repeated objects and copy their matrices (after every transform and look change).
     p.isolation.beforeBatch();
+    p.leftOut.beforeBatch(leftOut);
     level.seeThrough.beforeBatch(camera);
     P.begin(FS.batches);
     if (batcher !== null) {
@@ -710,6 +711,7 @@ export class AdapterFrame {
     viewCull.update(camera);
     level.movers.update();
     p.isolation.sweep();
+    p.leftOut.hide();
     // Ground cover around the view's eye, and the eye every pass reads distance from (foliage's wind distance).
     P.begin(FS.copies);
     level.scatter.cover.update(viewCull.view);

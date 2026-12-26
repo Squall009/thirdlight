@@ -13,7 +13,7 @@ the reticle, enemies, melee, scores) is the sample's own, in scripts a user can 
 |---|---|---|
 | Crouching, lying down | one capsule for a character's whole life | stances on the player controller (part 1) |
 | A camera at the eyes, mouse look, leaning, recoil | rigs that look at a target from outside; mouse input in shares of the window, so its speed changed with the window | a first-person rig (part 2) |
-| Even walking | about one step in forty on flat ground came out short, which a camera at the eyes shows as a stutter | part 2 |
+| Even walking | one to three steps of a hundred on flat ground came out short, the height wavered by millimetres (a ramp by a centimetre), and along a wall it jumped by up to 15 mm: a camera at the eyes shows all of it | a walk over a floor or a ramp keeps its pace and its height, and its distance from a wall (part 2) |
 | The weapon in the hands | an object can hang on another object's bone, never on the view | an object held in the view, with its own field of view, never cutting into a wall (part 3) |
 | A template that is a game | templates bring models, textures and worlds; no scripts, no sounds | templates bring both (part 4) |
 | Shots, ricochet marks, sparks, hit points, sounds, a HUD | all there: rays, `ctx.health`, decals, effects, audio, UI documents | used by the sample (part 5) |
@@ -42,5 +42,10 @@ the reticle, enemies, melee, scores) is the sample's own, in scripts a user can 
 - **Off by default.** A controller without the fields behaves exactly as before, so no game changes.
 - **Leaning is the camera's.** The body stays behind the corner; the eyes and the shot go out. What a lean exposes is
   the game's rule (the sample moves the hit area with it).
+- **The mouse counts in pixels.** A turn is so many degrees for so many pixels, at any frame rate, window or field of
+  view (zoomed in it turns less, by as much as the picture is enlarged). While the cursor is locked the pixels are the
+  mouse's own, without the system's acceleration, where the browser gives them.
+- **The body is there, not drawn.** A view inside its character leaves the character out and keeps its shadow; another
+  camera, a cutscene or another player still sees it.
 - **Hitscan in the sample's scripts.** Bullets as rays need nothing new. Slow projectiles are copies the pool already
   makes.
