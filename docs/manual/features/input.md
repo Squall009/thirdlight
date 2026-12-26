@@ -14,8 +14,9 @@ listens for the next key (an axis asks for two or four keys), "+ pad" for
 the next gamepad button; × removes a binding; new actions can be added. The
 first edit makes the controls the project's own; "Reset to defaults" goes
 back. The character controller moves and jumps with the actions it names
-(`moveAction`, `jumpAction`; defaults `move` and `jump`; each player of a
-co-op game names its own). They are actions like any other: their keys, pad
+(`moveAction`, `jumpAction`; defaults `move` and `jump`). In a game of
+[several players](players.md) everybody reads the same actions, each on their
+own device. They are actions like any other: their keys, pad
 buttons and stick axes, dead zone, `invert`, `scale` and hold bindings all
 count, and only what they bind moves the character (an action with no pad
 binding does not read the pad). Players rebind
@@ -119,8 +120,9 @@ the browser granted it.
   triggers read at rest, its presses are not `anyPressed`; other pads are not held), and when it closes a button
   still down stays released until it is let go. An input exercise's virtual pad is held the same way. The menu edges
   include the pad's X and Y (`west`, `north`) for it.
-- **One pad**: a gamepad binding may name a pad (`pad`, its slot 0–3) — each
-  player of a local co-op game on a pad of their own; absent: the pad used last.
+- **One pad**: a gamepad binding may name a pad (`pad`, its slot 0–3); absent:
+  the pad used last. A game with [player settings](players.md#whose-device-is-whose)
+  names none: each player's bindings read their own gamepad.
 - **Glyphs**: the engine has a neutral SVG icon set (key caps, face buttons by
   position, bumpers/triggers, D-pad, sticks, mouse buttons); pad labels follow
   the pad family (Xbox, PlayStation, Switch, generic) detected from the pad.

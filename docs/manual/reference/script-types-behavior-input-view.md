@@ -526,7 +526,7 @@ export interface BehaviorGameState {
    */
   add(name: string, amount: number): boolean;
   /**
-   * A player character's health (a controller's object: `entityId`, absent: the first player controller), or null when it has none.
+   * A player character's health (a controller's object: `entityId`, absent: this script's own character, else the first player's), or null when it has none.
    * @graphPure
    * @graphNode Player health
    * @graphLabel entityId player
@@ -723,14 +723,14 @@ export interface BehaviorBody {
 /** `ctx.character` — the player characters (the objects with a Character controller; several in local co-op): push, place, walk, turn and switch them off and on. */
 export interface BehaviorCharacter {
   /**
-   * Add `velocity` [x, y, z] (m/s, each at most 100 either way) to a player character's velocity at its next move (`entityId`, absent: the first player controller) — a push, a launch, a knock back or a bounce; its own acceleration then brings it back to what the input asks. A positive y lifts it off the ground. Impulses in one step add up. False without that character or for a bad vector.
+   * Add `velocity` [x, y, z] (m/s, each at most 100 either way) to a player character's velocity at its next move (`entityId`, absent: this script's own character, else the first player's) — a push, a launch, a knock back or a bounce; its own acceleration then brings it back to what the input asks. A positive y lifts it off the ground. Impulses in one step add up. False without that character or for a bad vector.
    * @graphNode Character impulse
    * @graphLabel velocity velocity
    * @graphLabel entityId player
    */
   impulse(velocity: readonly [number, number, number], entityId?: string): boolean;
   /**
-   * Have a player character let go of the ledge or wall it holds, at its next move (`entityId`, absent: the first player controller): it falls from where it is, and holds nothing for a moment. A game's own rule for how long hands hold (stamina, a wet rope) calls it; what it holds is in `ctx.physics.characterState().parkour`. A character that holds nothing is not changed. False without that character.
+   * Have a player character let go of the ledge or wall it holds, at its next move (`entityId`, absent: this script's own character, else the first player's): it falls from where it is, and holds nothing for a moment. A game's own rule for how long hands hold (stamina, a wet rope) calls it; what it holds is in `ctx.physics.characterState().parkour`. A character that holds nothing is not changed. False without that character.
    * @graphNode Let go of ledge
    * @graphLabel entityId player
    */
@@ -778,7 +778,7 @@ export interface BehaviorCharacter {
    */
   setStance(stance: 'stand' | 'crouch' | 'prone', entityId?: string): boolean;
   /**
-   * Lock a player character (`entityId`, absent or null: the first player controller) to an axis-aligned plane — `{ axis: 'x' | 'z', origin }` — or free it (null), at the next step boundary: it snaps onto the plane and from then on walks, jumps and is pushed only along it; freed, it moves in all three axes again from where it is. The same as `ctx.physics.setPlane` on its object. Lasts until changed or the run restarts. False without that character, a 3D world or for a bad plane.
+   * Lock a player character (`entityId`, absent or null: this script's own character, else the first player's) to an axis-aligned plane — `{ axis: 'x' | 'z', origin }` — or free it (null), at the next step boundary: it snaps onto the plane and from then on walks, jumps and is pushed only along it; freed, it moves in all three axes again from where it is. The same as `ctx.physics.setPlane` on its object. Lasts until changed or the run restarts. False without that character, a 3D world or for a bad plane.
    * @graphNode Set character plane
    * @graphLabel entityId player
    * @graphDefault axis z

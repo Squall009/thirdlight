@@ -104,6 +104,13 @@ export interface PlayersHost {
   warn(message: string): void;
 }
 
+/** Whose an object is: the player's (null: a character nobody plays now; undefined: nobody's), and the character it is or hangs under. */
+interface Belongs {
+  readonly player: number | null | undefined;
+  readonly character: string | undefined;
+}
+const NOBODYS: Belongs = Object.freeze({ player: undefined, character: undefined });
+
 const NO_PLAYERS: readonly BehaviorPlayer[] = Object.freeze([]);
 const RELEASED = Object.freeze({ v: 0 as const, p: 'none' as const });
 
@@ -136,8 +143,12 @@ export class RuntimePlayers implements PlayersControl {
   private short = false;
   /** The character copies stand by: whose it is, and its object. */
   private lead: { readonly slot: number; readonly id: string } | null = null;
-  /** The owner of each object asked about, until the objects or the drivers change. */
-  private readonly owners = new Map<string, number | null | undefined>();
+  /** Whose each object asked about is, until the objects or the drivers change. */
+  private readonly owners = new Map<string, Belongs>();
+  /** The object whose script runs now (null: none). */
+  private caller: string | null = null;
+  /** Told which object's script runs, and null after it (null: a project without player settings, where every script's calls mean the first character). */
+  readonly callerIs: ((entityId: string | null) => void) | null;
   private readonly inputs = new Map<number, { frame: ActionFrame; view: BehaviorInputView }>();
   readonly api: BehaviorPlayers;
 
@@ -153,6 +164,8 @@ export class RuntimePlayers implements PlayersControl {
     this.oneForAll = config === null;
     this.frames.begin(neutralFrame(0), this.roster.firstLocal);
     this.api = this.buildApi();
+    this.callerIs = config === null ? null : (entityId) => void (this.caller = entityId);
+    if (config !== null) host.controllers.setOwn(() => (this.caller === null ? undefined : this.belongsTo(this.caller).character));
   }
 
   /** The start set is in: its characters that wait for their player are switched off (who has none gets one at the first step). */
@@ -578,30 +591,30 @@ export class RuntimePlayers implements PlayersControl {
   /** The input a script on an object reads: its player's on a player's character (null: the step's own, the first local player's). */
   inputFor(entityId: string): BehaviorInputView | null {
     if (this.oneForAll) return null;
-    const owner = this.ownerOf(entityId);
-    const slot = owner === undefined ? this.roster.firstLocal : owner;
+    const { player } = this.belongsTo(entityId);
+    const slot = player === undefined ? this.roster.firstLocal : player;
     return this.frames.of(slot) === this.frames.step ? null : this.inputOf(slot);
   }
 
-  /** The player an object belongs to: who drives it, or the character it hangs under (null: a character nobody drives now; undefined: nobody's). */
-  private ownerOf(entityId: string): number | null | undefined {
-    if (this.owners.has(entityId)) return this.owners.get(entityId);
-    let owner: number | null | undefined;
-    for (let id: string | null | undefined = entityId, depth = 0; typeof id === 'string' && depth < 64; id = this.host.parentOf(id), depth += 1) {
+  /** Whose an object is: itself or what it hangs under, the first that somebody drives or that is a character. */
+  private belongsTo(entityId: string): Belongs {
+    const known = this.owners.get(entityId);
+    if (known !== undefined) return known;
+    let found: Belongs = NOBODYS;
+    for (let id: string | null | undefined = entityId, depth = 0; found === NOBODYS && typeof id === 'string' && depth < 64; id = this.host.parentOf(id), depth += 1) {
       const slot = this.drivers.get(id);
-      if (slot !== undefined) owner = slot;
-      else if (this.host.controllers.has(id)) owner = null;
-      if (owner !== undefined) break;
+      const character = this.host.controllers.has(id) ? id : undefined;
+      if (slot !== undefined || character !== undefined) found = { player: slot ?? null, character };
     }
-    this.owners.set(entityId, owner);
-    return owner;
+    this.owners.set(entityId, found);
+    return found;
   }
 
   /** The frame a script on an object reads: its player's on a player's character, else the step's own (the first local player's). */
   frameFor(entityId: string): ActionFrame {
     if (this.oneForAll) return this.frames.of(this.roster.firstLocal);
-    const owner = this.ownerOf(entityId);
-    return this.frames.of(owner === undefined ? this.roster.firstLocal : owner);
+    const { player } = this.belongsTo(entityId);
+    return this.frames.of(player === undefined ? this.roster.firstLocal : player);
   }
 
   /** The player who drives a controller (null: nobody; undefined: it is not stepped here — it waits for its player, or another machine moves it). */
@@ -668,7 +681,7 @@ export class RuntimePlayers implements PlayersControl {
       get joined() { return players.joined; },
       get left() { return players.left; },
       get: bySlot,
-      of: (entityId: string): BehaviorPlayer | null => bySlot(players.ownerOf(String(entityId))),
+      of: (entityId: string): BehaviorPlayer | null => bySlot(players.belongsTo(String(entityId)).player),
       nearest: (position: readonly number[]): BehaviorPlayer | null => players.nearest(position),
       join: (options?: { readonly name?: string }): number => players.scriptJoin(options),
       leave: (slot: number): boolean => {

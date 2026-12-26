@@ -275,7 +275,7 @@ for (const a of ctx.voxels.paths) if (a.path === state.asked) {
 ## Surfaces: `surfaceAt`
 
 `surfaceAt(x, y, z)` answers what the surface under a point is, from the
-voxels alone: a [`VoxelSurface`](../../reference/script-types-ui-drag-source.md#script-type-voxel-surface),
+voxels alone: a [`VoxelSurface`](../../reference/script-types-ui-event-kind.md#script-type-voxel-surface),
 or `null` where there is no surface there or the world is not loaded there.
 The surface is the one the point is on, in, or up to 2 m over; water and gas
 are passed whatever their depth, so a swimmer's position reads the lake's

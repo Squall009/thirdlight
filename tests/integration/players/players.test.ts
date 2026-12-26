@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { join, leave, level, play, pressed, stick, T, type Any, type Happens, type Level } from './kit';
+import { FRIEND, join, leave, level, play, pressed, stick, T, type Any, type Happens, type Level } from './kit';
 
 /** Notes who plays every 10 steps, and everybody who came and went. */
 const WATCH = `
@@ -97,6 +97,29 @@ describe('scripts and players', () => {
     const run = await play('single', { entities, players: { max: 2, start: 2 }, scripts: { reader } }, 80, (s) => (s === 20 ? { own: { jump: pressed } } : s === 40 ? { others: { 2: { jump: pressed } } } : {}));
     expect(run.errors).toEqual([]);
     expect(run.notes['jumps']).toEqual([[20, 'lamp', 0], [40, 'hat-2', 2]]);
+  }, 60_000);
+
+  it("a call that names no player means the character its script is on, placed or a copy; from any other script, the first player's", async () => {
+    const hop = `
+      export default {
+        instantiate() { return {}; },
+        step(_s, ctx) {
+          if (ctx.phase !== 'intent') return;
+          if (ctx.input.pressed('interact')) ctx.character.impulse([0, 6, 0]);
+          if (ctx.stepIndex === 50) note(ctx, 'stands', [ctx.players.of(ctx.entityId)?.slot ?? 0, ctx.physics.characterState().grounded]);
+          if (ctx.stepIndex === 70) ctx.emit({ kind: 'character_place', position: [ctx.players.of(ctx.entityId)?.slot ?? 5, 2, 0] });
+          if (ctx.stepIndex === 73) note(ctx, 'put', [ctx.players.of(ctx.entityId)?.slot ?? 0, Math.round(spot(ctx, ctx.entityId)[0])]);
+        },
+      };`;
+    const hops: Any = { behaviorId: 'hop', values: {} };
+    const entities = level().map((e) => (e.id === 'hero-1' ? { ...e, components: { ...e.components, behavior: hops } } : e));
+    const friend = { ...FRIEND, entities: [{ ...FRIEND.entities[0]!, components: { ...FRIEND.entities[0]!.components, behavior: hops } }] };
+    const at = (s: number): Happens => (s === 20 ? { roster: [join(3)] } : s === 40 ? { others: { 3: { interact: pressed } } } : {});
+    const run = await play('single', { entities, prefabs: [friend], players: { max: 3, character: 'friend' }, scripts: { hop } }, 80, at);
+    expect(run.errors).toEqual([]);
+    // The third player's copy is in the air by their press alone, and each was put where their own script said.
+    expect(run.notes['stands']).toEqual([[1, true], [3, false]]);
+    expect(run.notes['put']).toEqual([[1, 1], [3, 3]]);
   }, 60_000);
 
   it('a script lets somebody join, drive another object and leave', async () => {

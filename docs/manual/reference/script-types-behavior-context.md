@@ -577,7 +577,7 @@ export interface PhysicsStepClient {
    */
   stageCharacterMove(entityId: string, delta: Vec2, held?: boolean): void;
   /**
-   * A player controller's result of the last completed step (`entityId`, absent: the first player controller), or `undefined` before the first step.
+   * A player controller's result of the last completed step (`entityId`, absent: this script's own character, else the first player's), or `undefined` before the first step.
    * @graphPure
    * @graphNode Character result
    * @graphLabel entityId player
@@ -626,7 +626,7 @@ export interface PhysicsStepClient {
   overlapCircle?(center: Vec2, radius: number, filter?: PhysicsQueryFilter): string[];
   /**
    * A player character's state after the last completed step
-   * (`entityId`, absent: the first player controller) — position, velocity,
+   * (`entityId`, absent: this script's own character, else the first player's) — position, velocity,
    * grounding, contacts, whether its controller is on and whether it is
    * climbing a ledge — or undefined (before the first step, or not a player
    * controller).

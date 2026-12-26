@@ -1,65 +1,82 @@
 # Local co-op players
 
-**Goal:** a second player on the same screen, with its own keys and its own
-gamepad. Everything about several players:
-[Several player controllers](../features/scenes-and-cameras.md#several-player-controllers-local-co-op).
+**Goal:** a friend picks up a second gamepad, presses Start and plays along.
+Everything about several players: [Several players](../features/players.md).
 
-Any object with a **Player controller** is a player. Players share the one
-view; each has its own physics body, its own input actions and its own
-state. Calls about "the player" default to the first controller (the first
-in the scene's order), so a one-player game never names it.
+Everybody uses the game's one set of input actions, each on their own
+device, so a game made for one player needs no second set of keys and no
+second script.
 
 ## In the editor
 
-1. **Actions for player 2.** **File → Project Settings… → Input**: add
-   `move_p2` (*Axis (1D)*: **+ key** twice for left and right, for example
-   Numpad 4 and 6, and a pad axis with **pad 2**) and `jump_p2` (*button*:
-   a key and the pad's A button on **pad 2**). With a pad named, each
-   player plays on a pad of their own; without, a binding reads the pad
-   used last.
-2. **The second character.** Select the 2D starter's player, **Edit →
-   Duplicate**, move the copy aside, and in the Inspector set its Player
-   controller's **Move action** to `move_p2` and **Jump action** to
-   `jump_p2`. Keep it in a start scene and keep **Keep loaded** ticked.
-3. **Scripts that name a player** pass its object id, for example
-   `ctx.character.impulse([0, 6, 0], otherPlayerId)`,
-   `ctx.lifecycle.respawn(spawnId, otherPlayerId)` or
-   `ctx.game.health(otherPlayerId)`. Without an id they mean the first
-   player.
-4. **▶ play**: A/D moves the first player, Numpad 4/6 the second.
+1. **File → Project Settings… → Players → Add players.** That is a game of
+   two; raise **Most players** for up to four at one machine.
+2. **A character for the others.** The quickest: select the player's object,
+   **GameObject → Create prefab from selection**, and choose that prefab as
+   the Players page's **Character**. Everybody who joins gets a copy, scripts
+   and all. Or place one yourself: duplicate the player, move the copy aside
+   and set its Player controller's **Player** to `2`; it waits outside the
+   game until the second player joins.
+3. **▶ play.** You are the first player, on the keyboard or a gamepad. Press
+   **Start** on another gamepad: the second player appears beside you.
+4. With no second gamepad at hand, **Play from… → Players at this machine →
+   2 players** starts with both, to see them together.
+
+A character's own script needs no change: on each character `ctx.input` is
+that player's input, and `ctx.character.impulse(…)` or
+`ctx.lifecycle.respawn()` without an id mean that character. Scripts
+elsewhere ask who plays:
+
+```ts
+// Both players stand on the plate: open the door.
+const here = ctx.players.list.filter((p) => p.entityId !== null && onPlate(p.entityId));
+if (here.length === ctx.players.count) ctx.signals.emit('door');
+```
 
 ## Through the API
 
-1. Add the actions with [`setInput`](../reference/ops-detail-r-w.md#op-setInput)
-   (the whole list: the defaults plus yours, see [the input guide](input.md#through-the-api)):
-   `{"name": "move_p2", "type": "axis1d", "map": "gameplay", "bindings": [{"kind": "keys1d", "negative": "Numpad4", "positive": "Numpad6"}, {"kind": "gamepadAxis", "axis": 0, "pad": 1}]}`
-   and `{"name": "jump_p2", "type": "button", "map": "gameplay", "bindings": [{"kind": "key", "code": "Numpad8"}, {"kind": "gamepadButton", "button": 0, "pad": 1}]}`.
-2. The second character ([`createEntity`](../reference/ops-detail-a-r.md#op-createEntity)):
-   `{"sceneId": "scene-main", "kind": "model", "name": "Player 2", "keepLoaded": true, "transform": {"position": [5, 0.91, 0]}, "model": {"asset": {"assetId": "starter-character"}}, "components": {"controller": {"moveAction": "move_p2", "jumpAction": "jump_p2"}, "animator": {"controller": "idle-run-airborne-01"}}}`.
-3. Play and observe: with several players `tl_game_observe` adds
-   `players: [{id, x, y, z}]` (`player` stays the first one's). A frame
-   `{"stepOffset": 0, "steps": 60, "actions": {"move_p2": {"v": 1, "p": "none"}}}`
-   moves only the second.
+1. The settings
+   ([`setPlayers`](../reference/ops-detail-r-w.md#op-setPlayers)):
+   `{"players": {"max": 2, "character": "pre-hero"}}`.
+2. A character placed for the second player instead: `setComponent`
+   `controller` with `{"player": 2, …}` on its object.
+3. Play with both and move the second:
+   `tl_play_start {players: 2}`, then a `tl_input_exercise` frame
+   `{"stepOffset": 0, "steps": 60, "players": {"2": {"actions": {"move": {"v": 1, "p": "held"}}}}}`.
+   `tl_game_observe` lists who plays as `playing` and where each character is
+   as `players`.
 
 ## Which to use
 
-Set up actions and the second character in the editor, where **+ key** and
-**+ pad** listen for the real device and you can test with two pads. Use
-the API to check both players' moves in a play-test.
+Set it up in the editor and try it with two real gamepads: whose gamepad is
+whose, and what the second player sees when they come in, show only there.
+Use the API to check both players' moves in a play-test.
 
 ## Pitfalls
 
-- **A player may join later.** A player in a scene loaded later arrives
-  with it and comes after the start scenes' players; the first player is
-  the first that arrived.
+- **Start pauses my game.** Start on a gamepad that is already somebody's
+  still pauses; only a gamepad nobody plays with joins. Name another **Join
+  action** when the pause menu gets in the way.
+- **One gamepad and a keyboard.** The first player may have tried the gamepad
+  before. Until they have really played on it, its Start still lets the
+  second player in.
 - **Players pass through each other** and are never hit by raycasts or
   overlap queries.
-- **Triggers, switches and collectibles react to any player**; their
-  events' `by` names which one.
-- **A save keeps the first player's place in `world.character`** and the
-  others in `world.characters` (only when the schema keeps *Where the play
-  stands*; see [saves](saves.md)).
-- **Visual-script nodes drive the first controller** unless they have a
-  player input.
+- **Triggers, switches and collectibles react to any player**; their events'
+  `by` names which one, and `ctx.players.of(by)` says who that is.
+- **A rule that asks `ctx.input`** in a script that is not on a character
+  reads the first player only. Ask everybody:
+  `ctx.players.list.some((p) => p.input.pressed('interact'))`.
+- **Nobody leaves by themselves.** Put a "leave" entry in the pause menu that
+  calls `ctx.players.leave(slot)`.
+
+## Two players on one keyboard
+
+A game without player settings can hold two controllers that read different
+actions: add `move_p2` and `jump_p2` with their own keys (**File → Project
+Settings… → Input**), duplicate the player and set the copy's **Move action**
+and **Jump action** to them. Both are there from the start and nobody joins
+or leaves; [Several player controllers](../features/scenes-and-cameras.md#several-player-controllers-local-co-op)
+has the details.
 
 Related: [input and rebinding](input.md), [cameras](cameras.md).

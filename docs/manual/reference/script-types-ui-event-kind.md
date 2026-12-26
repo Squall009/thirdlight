@@ -1,8 +1,16 @@
-# Script API types (from `UiDragSource`)
+# Script API types (from `UiEventKind`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-ui-event-kind"></a>
+## `UiEventKind`
+
+```ts
+/** What a UI event is. */
+export type UiEventKind = 'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold' | 'change' | 'cancel' | 'key' | 'dragstart' | 'drop' | 'dragcancel';
+```
 
 <a id="script-type-ui-drag-source"></a>
 ## `UiDragSource`

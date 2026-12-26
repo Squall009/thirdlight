@@ -506,7 +506,7 @@ export class RuntimeInstance implements Runtime {
         hz: this.sim.hz,
         curr: this.sim.curr,
         characters: args.initialEntities.filter((e) => this.controllers.has(e.id)).map((e) => blocksCharacterOf(e)),
-        firstCharacter: () => rt.controllers.first,
+        meantCharacter: () => rt.controllers.meant,
         // Gravity bodies fall under the project's gravity, capped at its fall speed.
         gravityY: this.sim.settings.gravity_y,
         maxFallSpeed: this.sim.settings.max_fall_speed,

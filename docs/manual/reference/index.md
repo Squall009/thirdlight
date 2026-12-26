@@ -37,8 +37,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Script API types (from `BehaviorInputView`)](script-types-behavior-input-view.md) | 25 sections |
 | [Script API types (from `BehaviorNav`)](script-types-behavior-nav.md) | 21 sections |
 | [Script API types (from `BehaviorTimeline`)](script-types-behavior-timeline.md) | 65 sections |
-| [Script API types (from `BehaviorVoxelWorld`)](script-types-behavior-voxel-world.md) | 55 sections |
-| [Script API types (from `UiDragSource`)](script-types-ui-drag-source.md) | 83 sections |
+| [Script API types (from `BehaviorVoxelWorld`)](script-types-behavior-voxel-world.md) | 54 sections |
+| [Script API types (from `UiEventKind`)](script-types-ui-event-kind.md) | 84 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |

@@ -6,7 +6,7 @@ import { MAX_LOCAL_PLAYERS, MAX_PLAYERS, PLAYER_ARRIVE_PLACES, PLAYER_JOIN_WAYS,
 export const players: ContentBlockDescriptor = {
   key: 'players',
   label: 'Players',
-  tooltip: 'How many people play the game together and how they come in. Every player reads the same input actions on their own devices, drives the character placed for them (its Player number) and has their own view. Absent: a game of one player.',
+  tooltip: 'How many people play the game together and how they come in. Every player reads the same input actions on their own device and drives the character placed for them (its Player number) or a copy of the Character prefab. Absent: a game of one player.',
   required: false,
   value: obj('players', 'Players', 'The players the game is for.', [
     int('max', 'Most players', 'The most players in one game, every machine counted.', { required: true, min: 1, max: MAX_PLAYERS, default: 2 }),

@@ -216,7 +216,7 @@ export interface BlocksHost {
   /** The player characters the blocks test, in controller order (none: a game without a player). */
   readonly characters: readonly BlocksCharacter[];
   /** The player character a call that names none means (absent: the first of them). */
-  firstCharacter?(): string | undefined;
+  meantCharacter?(): string | undefined;
   /** The collider entity a player character stands on, or null. */
   groundEntityId(characterId: string): string | null;
   /** The object a player character holds on to with its hands (absent or null: none): it is carried by it instead of by its ground. */
@@ -387,9 +387,9 @@ export class GameplayBlocks {
     return out;
   }
 
-  /** A player character's box spec (absent id: the first). */
+  /** A player character's box spec (absent id: the one such a call means). */
   private charSpec(id: string | undefined): CharacterBoxSpec | undefined {
-    const named = id === undefined || id === '' ? this.host.firstCharacter?.() : id;
+    const named = id === undefined || id === '' ? this.host.meantCharacter?.() : id;
     return named === undefined ? this.chars[0] : this.chars.find((c) => c.id === named);
   }
 
