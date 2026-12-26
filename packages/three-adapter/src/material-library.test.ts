@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { stampColourPicks, type ModelColourSource } from '@thirdlight/project-model';
 
 import { createMaterialLibrary, type MaterialDefLike } from './material-library';
-import { SAMPLED_TEXTURES_KEY } from './texture-streaming';
+import { SAMPLED_TEXTURES_KEY } from './material-textures';
 
 function model(): THREE.Group {
   const g = new THREE.Group();

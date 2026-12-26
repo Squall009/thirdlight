@@ -12,11 +12,13 @@
  * holding that liquid (every liquid where the default scale changed).
  */
 import { payloadHolds, type ChunkPayload } from './chunk-wire';
-import { VOXEL_SIZE_M, type ChunkCoord, type ChunkGrid } from './coords';
-import { DERIVED_PART, MATERIAL_ID_MAX, ROLE_MASK, ROLE_SHIFT, valueOf, type VoxelRecord } from './record';
+import { localIndex, VOXEL_SIZE_M, type ChunkCoord, type ChunkGrid } from './coords';
+import { LIQUID_OPEN, liquidKindOfValue } from './liquid-kind';
+import { DERIVED_PART, MATERIAL_ID_MAX, ROLE_MASK, ROLE_SHIFT, type VoxelRecord } from './record';
 import { isLiquidRole } from './role-traits';
 import type { SectionDerives } from './stream-sections';
-import { flowCellsOf, flowFieldKey, flowFieldNear, flowGuideBox, type FlowCells, type FlowField } from './water/flow';
+import type { VoxelOverlay } from './voxel-overlay';
+import { flowFieldKey, flowFieldNear, flowGuideBox, type FlowCells, type FlowField } from './water/flow';
 
 /** What the flow needs from the streamer that owns the chunks. */
 export interface FlowHost {
@@ -135,11 +137,35 @@ export interface ResidentCells {
   readonly grid: ChunkGrid;
   isResident(cx: number, cy: number, cz: number): boolean;
   voxelAt(x: number, y: number, z: number, out: VoxelRecord): VoxelRecord;
+  readonly overlay: Pick<VoxelOverlay, 'chunkReader' | 'chunkMayHold'>;
 }
 
-/** A streamer's cells as the flow reads them: a cell of a chunk that is not resident reads as air. */
+const isLiquid = (value: number): boolean => liquidKindOfValue(value) > 0;
+
+/**
+ * A streamer's cells as the flow reads them: a cell of a chunk that is not resident reads as air. For one question,
+ * asked at once: the chunk of the cell read last is kept, so what is written or streamed after that may be missed.
+ */
 export function residentFlowCells(s: ResidentCells): FlowCells {
+  const { shift, mask } = s.grid;
+  // The chunk of the last cell: a question reads many of one chunk in a row.
+  let [ax, ay, az] = [NaN, NaN, NaN];
+  let read: ((i: number) => number) | null = null;
   const v: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
-  const sh = s.grid.shift;
-  return flowCellsOf((x, y, z) => (s.isResident(x >> sh, y >> sh, z >> sh) ? valueOf(s.voxelAt(x, y, z, v)) : 0));
+  return {
+    kind: (x, y, z) => {
+      const cx = x >> shift;
+      const cy = y >> shift;
+      const cz = z >> shift;
+      if (cx !== ax || cy !== ay || cz !== az) {
+        ax = cx;
+        ay = cy;
+        az = cz;
+        read = s.isResident(cx, cy, cz) ? s.overlay.chunkReader(cx, cy, cz, liquidKindOfValue) : null;
+      }
+      return read === null ? LIQUID_OPEN : read(localIndex(s.grid, x & mask, y & mask, z & mask));
+    },
+    material: (x, y, z) => (s.isResident(x >> shift, y >> shift, z >> shift) ? s.voxelAt(x, y, z, v).material : 0),
+    chunks: { shift, mayHold: (cx, cy, cz) => s.isResident(cx, cy, cz) && s.overlay.chunkMayHold(cx, cy, cz, isLiquid) },
+  };
 }

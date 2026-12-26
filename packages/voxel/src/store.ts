@@ -41,6 +41,17 @@ export interface VoxelStoreCandidate {
    * skip work (an undo record's before-image) fall back without it.
    */
   chunkForm?(cx: number, cy: number, cz: number): 'absent' | 'uniform' | 'stored';
+  /**
+   * What `of` (a whole number) says of the value of each of a chunk's cells, by local cell index ({@link localIndex}):
+   * for a reader of many cells, one lookup of the chunk for all of them and one question a kind of voxel. Good until
+   * the next write. Optional, as {@link chunkForm} is.
+   */
+  chunkReader?(cx: number, cy: number, cz: number, of: (value: number) => number): (i: number) => number;
+  /**
+   * Whether a chunk may hold a voxel value `test` accepts, told from its palette (false: no cell of it does). Optional:
+   * a search through many cells passes over the chunks that have nothing it looks for.
+   */
+  chunkMayHold?(cx: number, cy: number, cz: number, test: (value: number) => boolean): boolean;
   /** Forgets a chunk (it reads as air afterwards). */
   dropChunk(cx: number, cy: number, cz: number): void;
   /** Keys ({@link chunkKey}) of the chunks the store holds. */

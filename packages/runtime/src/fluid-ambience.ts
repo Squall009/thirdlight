@@ -7,7 +7,8 @@
  *   at least {@link AMBIENT_MIN_DROP_M} onto ground found under it), the
  *   flowing surfaces and the shores (water/ambient.ts `surfaceSoundsIn`,
  *   a column every {@link AMBIENT_STRIDE_CELLS} cells), in a box round the
- *   listener swept one row of cells a step (so no step reads the whole box).
+ *   listener swept one row of cells a step (so no step reads the whole box,
+ *   and of a row only the chunks that hold liquid).
  * - **Pooled**: one emitter for each kind and liquid in each cell of a
  *   {@link AMBIENT_POOL_M} grid, at the middle of what it pools, louder the
  *   more it pools (falls by their width and height, flowing surfaces by

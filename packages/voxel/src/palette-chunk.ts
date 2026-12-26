@@ -9,16 +9,20 @@ import type { ChunkGrid } from './coords';
 import type { DenseChunk } from './dense-chunk';
 import { createChunkImage, type ChunkImage, type PaletteKind } from './palette-image';
 import { PalettePlane, type PlaneImage, type PlaneWire } from './palette-plane';
-import { readValue, recordValue, valueMaterial, valueRole, valueShape, valueWetness, type VoxelRecord } from './record';
+import { readValue, recordValue, valueMaterial, valueOf, valueRole, valueShape, valueWetness, type VoxelRecord } from './record';
 
 export interface PaletteChunk {
   readonly kind: PaletteKind;
   /** Cell `i`'s voxel, written into `out`. */
   read(i: number, out: VoxelRecord): VoxelRecord;
+  /** What `of` says of each cell's value, by cell (`i`), for a reader of many of them; good until its next write. */
+  reader(of: (value: number) => number): (i: number) => number;
   /** Sets cell `i` to a value (checked; air is 0). */
   write(i: number, value: number): void;
   /** The value of the one voxel the chunk now holds everywhere, or −1. */
   uniformValue(): number;
+  /** Whether a cell may hold a value `test` accepts (false: none does), told without reading a cell. */
+  mayHold(test: (value: number) => boolean): boolean;
   /** Writes every cell into `out`. */
   toCells(out: DenseChunk): void;
   /** Writes the chunk's canonical image (entries in order of first appearance) into `img`. */
@@ -121,6 +125,14 @@ export class RecordChunk implements PaletteChunk {
     return readValue(p.values[p.layout.get(i)]!, out);
   }
 
+  reader(of: (value: number) => number): (i: number) => number {
+    const { values, meta, size, layout } = this.plane;
+    // Asked once an entry, not once a cell.
+    const said = new Int32Array(size);
+    for (let e = 0; e < size; e++) if (meta[e]! > 0) said[e] = of(values[e]!);
+    return (i) => said[layout.get(i)]!;
+  }
+
   write(i: number, value: number): void {
     this.plane.set(i, value);
   }
@@ -128,6 +140,12 @@ export class RecordChunk implements PaletteChunk {
   uniformValue(): number {
     const p = this.plane;
     return p.live === 1 ? p.values[0]! : -1;
+  }
+
+  mayHold(test: (value: number) => boolean): boolean {
+    const { values, meta, size } = this.plane;
+    for (let e = 0; e < size; e++) if (meta[e]! > 0 && test(values[e]!)) return true;
+    return false;
   }
 
   toCells(out: DenseChunk): void {
@@ -224,6 +242,11 @@ export class PlanesChunk implements PaletteChunk {
     return out;
   }
 
+  reader(of: (value: number) => number): (i: number) => number {
+    const v = { material: 0, role: 0, shape: 0, wetness: 0 };
+    return (i) => of(valueOf(this.read(i, v)));
+  }
+
   write(i: number, value: number): void {
     const [m, r, s, w] = this.planes;
     m.set(i, valueMaterial(value));
@@ -236,6 +259,11 @@ export class PlanesChunk implements PaletteChunk {
     const [m, r, s, w] = this.planes;
     if (m.live !== 1 || r.live !== 1 || s.live !== 1 || w.live !== 1) return -1;
     return m.values[0] === 0 ? 0 : recordValue(m.values[0]!, r.values[0]!, s.values[0]!, w.values[0]!);
+  }
+
+  /** A palette a field knows no whole value: any may be there. */
+  mayHold(): boolean {
+    return true;
   }
 
   toCells(out: DenseChunk): void {

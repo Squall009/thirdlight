@@ -193,6 +193,18 @@ export class PaletteStore implements VoxelStoreCandidate {
     return slot === undefined ? 'absent' : typeof slot === 'number' ? 'uniform' : 'stored';
   }
 
+  chunkReader(cx: number, cy: number, cz: number, of: (value: number) => number): (i: number) => number {
+    const slot = this.chunks.get(cx, cy, cz) ?? 0;
+    if (typeof slot !== 'number') return slot.reader(of);
+    const said = of(slot);
+    return () => said;
+  }
+
+  chunkMayHold(cx: number, cy: number, cz: number, test: (value: number) => boolean): boolean {
+    const slot = this.chunks.get(cx, cy, cz);
+    return slot !== undefined && (typeof slot === 'number' ? test(slot) : slot.mayHold(test));
+  }
+
   /**
    * A chunk's record values into `out` (local index order: y fastest, then z, then x), decoded once: what a reader of a
    * whole chunk takes instead of a cell at a time. False (nothing written) when the chunk is absent.

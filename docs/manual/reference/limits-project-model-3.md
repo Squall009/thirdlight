@@ -1,8 +1,15 @@
-# Limits and defaults: project-model (part 3, from `see-through.ts`)
+# Limits and defaults: project-model (part 3, from `script-libraries.ts`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The limits and defaults `@thirdlight/project-model` defines, by source file. Values are the running build's.
+
+<a id="limits-project-model--script-libraries"></a>
+## `script-libraries.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-script-library-limits"></a>`SCRIPT_LIBRARY_LIMITS` | `{"files":16,"fileBytes":65536,"containerBytes":262144,"nameChars":64}` | Bounds. A library has a behavior source's bounds (16 files, 64 KiB per file, 256 KiB per container — the compiler's limits). A project has as many libraries as it needs: each is its own file and its own module. |
 
 <a id="limits-project-model--see-through"></a>
 ## `see-through.ts`

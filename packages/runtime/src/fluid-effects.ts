@@ -15,9 +15,10 @@
  *   {@link WAKE_INTERVAL_S} of moving, counted in steps; none while still.
  * - **Mist** at the fall points near the camera (the voxel worlds'
  *   `fallsIn`, one row of cells a step over a box round it, so no step reads
- *   the whole box), the nearest {@link MIST_MAX_PLAYS} that drop at least
- *   {@link MIST_MIN_DROP_M} onto ground found under them: a looping play at
- *   each fall's foot, stopped when it leaves the chosen set.
+ *   the whole box, and of a row only the chunks that hold liquid), the
+ *   nearest {@link MIST_MAX_PLAYS} that drop at least {@link MIST_MIN_DROP_M}
+ *   onto ground found under them: a looping play at each fall's foot,
+ *   stopped when it leaves the chosen set.
  *
  * The choices are the simulation's (its events, its positions, its cells, in
  * a fixed order), so a replay asks for the same effects. The effects are the

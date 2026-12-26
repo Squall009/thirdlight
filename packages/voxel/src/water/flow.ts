@@ -86,15 +86,56 @@ export function flowGuide(samples: readonly number[], closed: boolean, speed: nu
   return { course: courseSegments(samples, closed), speed, falloff };
 }
 
+/** Which chunks (of 2^`shift` cells a side) may hold liquid: false where none of their cells is. */
+export interface LiquidChunks {
+  readonly shift: number;
+  mayHold(cx: number, cy: number, cz: number): boolean;
+}
+
 /** The cells the flow reads, in world cells: a cell's liquid kind (liquid-kind.ts) and its material id. */
 export interface FlowCells {
   kind(x: number, y: number, z: number): number;
   material(x: number, y: number, z: number): number;
+  /** What a search through many cells passes over the dry ones by (absent: it reads them all). */
+  readonly chunks?: LiquidChunks;
 }
 
 /** The flow's reading of cells from a value reader (world cells to a voxel value). */
 export function flowCellsOf(value: (x: number, y: number, z: number) => number): FlowCells {
   return { kind: (x, y, z) => liquidKindOfValue(value(x, y, z)), material: (x, y, z) => value(x, y, z) & MATERIAL_ID_MAX };
+}
+
+type Run = readonly [from: number, to: number];
+
+/**
+ * The cells of `box` along z at (x, y) that may be liquid, as runs in order: the sweeps for falls and sounding surfaces
+ * read a row of cells round the camera every simulation step, and in most of a world no chunk there holds any liquid.
+ * Each chunk is asked once.
+ */
+export function liquidRuns(c: FlowCells, box: CellBox): (x: number, y: number) => readonly Run[] {
+  const { chunks } = c;
+  if (chunks === undefined) {
+    const whole: readonly Run[] = [[box.minZ, box.maxZ]];
+    return () => whole;
+  }
+  const { shift } = chunks;
+  const x0 = box.minX >> shift;
+  const y0 = box.minY >> shift;
+  const layers = (box.maxY >> shift) - y0 + 1;
+  const known: (readonly Run[] | undefined)[] = [];
+  const runsOf = (cx: number, cy: number): readonly Run[] => {
+    const runs: [number, number][] = [];
+    for (let cz = box.minZ >> shift; cz <= box.maxZ >> shift; cz++) {
+      if (!chunks.mayHold(cx, cy, cz)) continue;
+      const from = Math.max(box.minZ, cz << shift);
+      const to = Math.min(box.maxZ, ((cz + 1) << shift) - 1);
+      const last = runs[runs.length - 1];
+      if (last !== undefined && last[1] === from - 1) last[1] = to;
+      else runs.push([from, to]);
+    }
+    return runs;
+  };
+  return (x, y) => (known[((x >> shift) - x0) * layers + (y >> shift) - y0] ??= runsOf(x >> shift, y >> shift));
 }
 
 interface Prepared {
@@ -309,9 +350,10 @@ export function fallPointsIn(c: FlowCells, f: FlowField | null, box: CellBox): F
   const m = VOXEL_SIZE_M;
   const out: FallPoint[] = [];
   // Lips by side, then by their plane (the side's coordinate and row), with their place along it. Each cell's top is
-  // read once for all four sides: the box is swept a row every simulation step, and most of it holds no liquid.
+  // read once for all four sides.
   const bySide = SIDES.map(() => new Map<string, Array<{ along: number; top: number; foot: number; material: number }>>());
-  for (let x = box.minX; x <= box.maxX; x++) for (let z = box.minZ; z <= box.maxZ; z++) for (let y = box.minY; y <= box.maxY; y++) {
+  const runs = liquidRuns(c, box);
+  for (let x = box.minX; x <= box.maxX; x++) for (let y = box.minY; y <= box.maxY; y++) for (const [from, to] of runs(x, y)) for (let z = from; z <= to; z++) {
     const top = liquidTopOf(c, x, y, z);
     if (top === null) continue;
     let own: number | null = null;

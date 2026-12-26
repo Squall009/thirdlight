@@ -255,7 +255,8 @@ Basis transcoder (its scripts still come from the game's folder only).
 A texture can be a KTX2 (Basis Universal ETC1S or UASTC, with its mip
 levels): it stays compressed on the GPU and is transcoded on the player's
 machine (three's Basis transcoder, shipped in an export only when it is
-needed). Import a `.ktx2` as it is, or let the backend encode a PNG/JPEG on
+needed), to BC7 on every graphics card that has it (PCs and Macs), else to a
+format the card has. Import a `.ktx2` as it is, or let the backend encode a PNG/JPEG on
 import: the project window's **texture import encoding** → *KTX2 colour (ETC1S)* for albedo and
 emissive art, *KTX2 normal map (UASTC)* for normal maps (MCP:
 `tl_content_upload {kind: "texture", ktx2: "color" | "normal"}`, then publish
@@ -326,8 +327,10 @@ more texels than one 1024² texture. Only a KTX2 mip chain streams: a PNG or JPE
 streams once it is imported with a KTX2 encoding (the encode makes the chain).
 A texture array streams as one: a level of every layer at a time, at the size
 the nearest object that samples it needs, so layers used in the same places
-belong in the same array. Its new level is filled in over several frames and
-drawn once whole, and the page keeps no copy of it in memory. The build cuts each streamed KTX2 into parts by
+belong in the same array; the page keeps no copy of it in memory. With WebGPU
+an array's new level, and any that would send more than 4 MiB at once (a
+2048² picture's, compressed), goes to the graphics card over several frames and
+is drawn once it is whole, so no frame is late for it. The build cuts each streamed KTX2 into parts by
 mip level (in the import cache, keyed by the KTX2's digest), and Play and the
 export ship the parts instead of the whole file; each part is its own
 digest-addressed file, verified by the page and cached by the browser like

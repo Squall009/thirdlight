@@ -10,9 +10,9 @@
  * base once (`setKtx2DecoderBase`) before a KTX2 texture is decoded.
  *
  * The GPU format the transcoder writes is picked from a WebGL 2 probe of the
- * same browser (three's `detectSupport` rules, the Linux/Mesa emulation filter
- * included), for both backends: the formats it can pick (BC7/BC1-3 on
- * desktop, ASTC/ETC2 on mobile) are the ones WebGPU exposes on the same GPU,
+ * same browser (three's `detectSupport` rules), for both backends: the formats
+ * it can pick (BC7 on every GPU that has it, else BC1-3, or ASTC and ETC2 on
+ * mobile) are the ones WebGPU exposes on the same GPU,
  * with an uncompressed RGBA fallback when none is there, and for a texture
  * whose sides end inside a block where the GPU refuses it compressed
  * (`takesPartBlocks`): four times the memory, and drawn.
@@ -36,10 +36,18 @@ export interface TexelSize {
 /** The sides of a block, in every compressed format the transcoder writes (texels). */
 const BLOCK_TEXELS = 4;
 
+/** The extensions of the formats phones have. */
+const PHONE_FORMATS = /^WEBGL_compressed_texture_(astc|etc1?)$/;
+
 /**
  * KTX2Loader picks the GPU format to transcode to from the renderer's
  * compressed-texture extensions. The loader does not own the game's renderer,
  * so it asks a small WebGL2 context of its own (same browser and GPU).
+ *
+ * A GPU with BC7 takes every picture as BC7. Some have the phones' formats as
+ * well (Apple's chips in a Mac), and the loader likes those better: a colour
+ * picture would come as one of two, by its alpha, and any other as a third,
+ * where pictures that share an array (a voxel map's slots) must have one.
  */
 export function textureSupport(): { isWebGPURenderer: false; extensions: { has(name: string): boolean; get(name: string): unknown } } {
   const doc = (globalThis as { document?: { createElement(tag: string): { getContext(kind: string): unknown } } }).document;
@@ -48,7 +56,8 @@ export function textureSupport(): { isWebGPURenderer: false; extensions: { has(n
   const canvas = doc !== undefined ? doc.createElement('canvas') : Offscreen !== undefined ? new Offscreen(1, 1) : undefined;
   const gl = canvas?.getContext('webgl2') as { getExtension(name: string): unknown } | null | undefined;
   const get = (name: string): unknown => (gl ? gl.getExtension(name) : null);
-  return { isWebGPURenderer: false, extensions: { has: (name) => get(name) !== null, get } };
+  const bc7 = get('EXT_texture_compression_bptc') !== null;
+  return { isWebGPURenderer: false, extensions: { has: (name) => !(bc7 && PHONE_FORMATS.test(name)) && get(name) !== null, get } };
 }
 
 /** three's loader on workers of ours. */

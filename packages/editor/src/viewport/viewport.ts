@@ -516,8 +516,6 @@ export class Viewport {
       occlusion: occlusionFromUrl(pageSearch()),
       occlusionPyramid: occlusionPyramidFromUrl(pageSearch()),
       onChange: () => this.contentArrived(),
-      // The voxel arrays stream through the voxel worlds' streamer, updated with each frame drawn.
-      textureStreamer: this.voxels.textureStreamer,
       renderer: {
         ...this.rendererChoice,
         onChange: (info) => {

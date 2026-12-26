@@ -1,16 +1,19 @@
 /**
  * What a live frame draws for the first time waits for its program: left out, what it stands for drawn instead, and
- * no program built in the frame. three's own renderer, node builder and `renderObject`, with only the GPU device
- * absent.
+ * no program built in the frame; then for its textures, a few sent a frame. three's own renderer, node builder,
+ * textures and `renderObject`, with only the GPU device absent.
  */
+import { frameArbiter } from '@thirdlight/shared';
 import * as THREE from 'three';
 import { WebGPURenderer } from 'three/webgpu';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { awaitedWarmDraw } from './decal-programs';
 import { attachFirstDraws, drawnAnew, drawnBefore, FIRST_DRAW_WAIT_MS, FirstDraws, registerFirstDraws, STAND_INS_KEY } from './first-draws';
 import { localLightVariant } from './local-lights';
+import { texturesOf } from './material-textures';
 import { collectingDraws, drawWithAsyncPipelines } from './node-builds';
+import { textureByteSize } from './resource-bytes';
 
 interface Inner {
   _objects: { get(...a: unknown[]): object };
@@ -18,6 +21,7 @@ interface Inner {
   _renderContexts: { get(t: null): object };
   _currentRenderContext: object | null;
   _handleObjectFunction: (...a: never[]) => void;
+  _textures: { updateTexture(t: THREE.Texture): void };
   lighting: { getNode(s: THREE.Scene): object };
   renderObject(...a: unknown[]): void;
 }
@@ -36,10 +40,15 @@ async function stage() {
   inner._currentRenderContext = Object.assign(inner._renderContexts.get(null), { width: 1, height: 1, camera });
   let drawn: THREE.Object3D[] = [];
   let builds = 0;
+  /** The textures sent, each as often as it was. */
+  const sent: THREE.Texture[] = [];
+  Object.assign(r.backend, { createTexture: () => undefined, createDefaultTexture: () => undefined, updateTexture: (t: THREE.Texture) => void sent.push(t) });
   inner._handleObjectFunction = ((object: THREE.Object3D, material: THREE.Material, s: THREE.Scene, c: THREE.Camera, l: object, _g: unknown, clip: unknown, pass: unknown) => {
     const before = inner._nodes.nodeBuilderCache.size;
     inner._nodes.getForRender(inner._objects.get(object, material, s, c, l, inner._currentRenderContext, clip, pass));
     builds += inner._nodes.nodeBuilderCache.size - before;
+    // The draw's own bindings send what is not there.
+    for (const t of texturesOf(material)) inner._textures.updateTexture(t);
     drawn.push(object);
   }) as never;
   /** What a frame that draws `m` drew, and the programs it built. */
@@ -59,7 +68,7 @@ async function stage() {
   };
   /** What a precompile that finds `m` wearing `material` takes, and the programs it builds. */
   const precompile = (m: THREE.Mesh, material = m.material as THREE.Material): { drawn: THREE.Object3D[]; builds: number } => collectingDraws(r, () => drawAs(m, material, false));
-  return { scene, draw, drawAs, precompile, mesh };
+  return { scene, draw, drawAs, precompile, mesh, sent };
 }
 
 describe('what a live frame draws for the first time', () => {
@@ -303,5 +312,102 @@ describe('what a live frame draws for the first time', () => {
       // Where nothing waits for its program, nothing is left out either.
       expect(drawnBefore(new THREE.Scene(), m)).toBe(true);
     });
+  });
+});
+
+describe('the textures of what a live frame draws for the first time', () => {
+  const FRAME_MS = 1000 / 60;
+  const MIB = 1024 * 1024;
+  let s: Awaited<ReturnType<typeof stage>>;
+  let at: number;
+  beforeEach(async () => {
+    s = await stage();
+    at = 1000;
+    attachFirstDraws(s.scene, new FirstDraws(() => undefined));
+    vi.stubGlobal('document', { timeline: { get currentTime() { return at; } } });
+    frameArbiter.setInterval(FRAME_MS);
+    // A game whose frames are shown.
+    frame([], new Map());
+  });
+  afterEach(() => {
+    frameArbiter.held();
+    frameArbiter.setInterval(null);
+    vi.unstubAllGlobals();
+  });
+
+  /** A texture `side` texels a side, sent as four bytes a texel. */
+  const picture = (side: number): THREE.Texture => {
+    const t = new THREE.DataTexture(null, side, side);
+    t.needsUpdate = true;
+    return t;
+  };
+  const wearing = (...sides: number[]): THREE.Mesh => {
+    const [map, alphaMap] = sides.map(picture);
+    return s.mesh(new THREE.MeshBasicMaterial({ map: map!, ...(alphaMap !== undefined ? { alphaMap } : {}) }));
+  };
+  /** Have the program of what is drawn as `like` is there already. */
+  const built = (like: THREE.Mesh): void => void s.precompile(like);
+  /** One frame that draws `meshes`: those it drew, and the MiB it sent. */
+  const frame = (meshes: readonly THREE.Mesh[], worn: ReadonlyMap<THREE.Mesh, THREE.Material>, shown = true): { drawn: THREE.Object3D[]; mib: number } => {
+    at += FRAME_MS;
+    const from = s.sent.length;
+    frameArbiter.beginFrame(at);
+    const drawn = meshes.flatMap((m) => s.drawAs(m, worn.get(m) ?? (m.material as THREE.Material), true).drawn);
+    if (shown) frameArbiter.shown(at + 1);
+    else frameArbiter.held();
+    frameArbiter.endFrame();
+    return { drawn, mib: s.sent.slice(from).reduce((n, t) => n + textureByteSize(t), 0) / MIB };
+  };
+  const NONE: ReadonlyMap<THREE.Mesh, THREE.Material> = new Map();
+
+  it('are sent a few a frame, each once, and what waits for them is drawn when it has all of its own', () => {
+    // A MiB each, two to a mesh; one more like them was there before.
+    const street = Array.from({ length: 9 }, () => wearing(512, 512));
+    built(wearing(512, 512));
+    s.sent.length = 0;
+    const seen = new Set<THREE.Object3D>();
+    let frames = 0;
+    for (; seen.size < street.length; frames += 1) {
+      expect(frames).toBeLessThan(20);
+      const { drawn, mib } = frame(street, NONE);
+      expect(mib).toBeLessThanOrEqual(5);
+      // Nothing that was on the screen goes again.
+      for (const m of seen) expect(drawn).toContain(m);
+      for (const m of drawn) seen.add(m);
+    }
+    expect(frames).toBeGreaterThan(3);
+    expect(s.sent).toHaveLength(18);
+    expect(new Set(s.sent).size).toBe(18);
+    expect(frame(street, NONE)).toEqual({ drawn: street, mib: 0 });
+  });
+
+  it('go alone, one a frame, where each is more than a frame has room for', () => {
+    const street = [wearing(512), ...Array.from({ length: 4 }, () => wearing(2048))];
+    built(wearing(2048));
+    expect(frame(street, NONE)).toEqual({ drawn: street.slice(0, 1), mib: 1 });
+    for (let i = 2; i <= street.length; i += 1) expect(frame(street, NONE)).toEqual({ drawn: street.slice(0, i), mib: 16 });
+  });
+
+  it('all go in the frame that first draws them where no game\'s frames are shown', () => {
+    frame([], NONE, false);
+    const boards = Array.from({ length: 4 }, () => wearing(2048));
+    built(wearing(2048));
+    expect(frame(boards, NONE, false)).toEqual({ drawn: boards, mib: 64 });
+  });
+
+  it('of another material: what was on the screen keeps the one it had until they are there', () => {
+    const [m, other] = [wearing(512), wearing(2048, 2048)];
+    built(wearing(512));
+    built(wearing(2048, 2048));
+    expect(frame([m], NONE).drawn).toEqual([m]);
+    const was = m.material as THREE.MeshBasicMaterial;
+    const next = other.material as THREE.MeshBasicMaterial;
+    s.sent.length = 0;
+    const worn = new Map([[m, next]]);
+    expect(frame([m], worn)).toEqual({ drawn: [m], mib: 16 });
+    expect(s.sent).toEqual([next.map]);
+    expect(was.map).not.toBeNull();
+    expect(frame([m], worn)).toEqual({ drawn: [m], mib: 16 });
+    expect(s.sent).toEqual([next.map, next.alphaMap]);
   });
 });

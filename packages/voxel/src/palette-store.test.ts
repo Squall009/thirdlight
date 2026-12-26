@@ -13,7 +13,9 @@ import {
   createDenseChunk,
   recordValue,
   valueOf,
+  valueMaterial,
   valueShape,
+  VoxelOverlay,
   localIndex,
   readPaletteHeader,
   sameDenseChunk,
@@ -170,6 +172,35 @@ describe.each(VARIANTS)('the palette store ($name)', (opts) => {
     for (const cy of [-1]) for (const cx of [-1, 0, 1]) {
       expect(store.encodeChunk(cx, cy, 0)).toHaveLength(13);
     }
+  });
+
+  it('answers a chunk at once as a cell at a time, edits laid over it too, and knows what no cell of it holds', () => {
+    const grid = chunkGrid(16);
+    const store = new PaletteStore(grid, opts);
+    const cells = createDenseChunk(grid);
+    fillMixed(grid, cells, 3);
+    store.importChunk(0, 0, 0, cells);
+    fillWith(cells, rock);
+    store.importChunk(1, 0, 0, cells);
+    const overlay = new VoxelOverlay(store);
+    for (const x of [3, 20, 40]) overlay.setVoxel(x, 4, 5, voxel(5, VOXEL_ROLE.liquid, 7, 0));
+    const v = voxel();
+    const of = (value: number): number => (value === 0 ? -1 : valueShape(value) * 8 + (value & 7));
+    for (const s of [store, overlay]) for (const cx of [0, 1, 2]) {
+      const read = s.chunkReader(cx, 0, 0, of);
+      let bad = 0;
+      for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) for (let y = 0; y < 16; y++) if (read(localIndex(grid, x, y, z)) !== of(valueOf(s.voxelAt((cx << 4) + x, y, z, v)))) bad++;
+      expect(bad).toBe(0);
+    }
+    const wet = (s: PaletteStore | VoxelOverlay): boolean[] => [0, 1, 2].map((cx) => s.chunkMayHold(cx, 0, 0, (value) => valueMaterial(value) === water.material));
+    expect(wet(store)).toEqual([true, false, false]);
+    expect(wet(overlay)).toEqual([true, true, true]);
+    overlay.setVoxel(20, 4, 5, rock);
+    overlay.setVoxel(40, 4, 5, voxel());
+    expect(wet(overlay)).toEqual([true, false, false]);
+    // Drained: a palette of whole voxels knows, one a field cannot tell.
+    for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) for (let y = 0; y < 16; y++) if (store.voxelAt(x, y, z, v).material === water.material) store.setVoxel(x, y, z, voxel());
+    expect(wet(store)).toEqual([opts.palette === 'planes', false, false]);
   });
 });
 

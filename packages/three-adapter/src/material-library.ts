@@ -79,7 +79,7 @@ import { decalDrawOf, decalOrderOffsetOf, decalRenderOrder, decalSortOrder, inst
 import { decodeKtx2 } from './ktx2';
 import { textureHolds, type TextureHolds } from './texture-holds';
 import { absentTexel, samplerCopy } from './sampler-texture';
-import { SAMPLED_TEXTURES_KEY } from './texture-streaming';
+import { SAMPLED_TEXTURES_KEY } from './material-textures';
 import { OBJECT_FRAME_KEY } from './static-merge';
 import { CHANGING_ALPHA_KEY } from './shadow-casters';
 import { LOCAL_LIGHTS_KEY } from './local-lights';

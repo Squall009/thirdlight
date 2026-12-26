@@ -226,7 +226,8 @@ export { partsDiagnostics } from './adapter-diagnostics';
 export { CHARACTER_LOD_NAME } from './character-lod';
 // KTX2 texture assets (the page names where the Basis transcoder is served).
 export { setKtx2DecoderBase } from './ktx2';
-export { createTextureStreamer, isStreamedTexture, SAMPLED_TEXTURES_KEY, StreamedArrayTexture, StreamedDataTexture, StreamedTexture, WORLD_MAPPED_TEXTURES_KEY, wholeKtx2Source, type AnyStreamed, type WorldMappedTextures, type MipPartRef, type StreamSource, type TextureStreamer, type TextureStreamerOptions, type TextureStreamingObservation } from './texture-streaming';
+export { SAMPLED_TEXTURES_KEY } from './material-textures';
+export { createTextureStreamer, isStreamedTexture, StreamedArrayTexture, StreamedDataTexture, StreamedTexture, WORLD_MAPPED_TEXTURES_KEY, wholeKtx2Source, type AnyStreamed, type WorldMappedTextures, type MipPartRef, type StreamSource, type TextureStreamer, type TextureStreamerOptions, type TextureStreamingObservation } from './texture-streaming';
 export { planMipLevels, residentBytes, type MipCandidate, type MipPlan } from './texture-budget';
 // Project materials (shader types, global wind) at runtime.
 export {

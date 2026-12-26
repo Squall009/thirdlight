@@ -14,15 +14,29 @@
  *
  * So a build leaves the task that asked before it begins, begins when no other is begun, and is ended when it fails.
  *
+ * Three gives a draw its textures in the same go, all of them, once its program is there: a scene that is loaded while
+ * the game goes on shares most of its programs, and sent everything it wears in a frame or two. While frames are drawn
+ * a draw's textures go ahead of its turn, a few a frame (`first-textures.ts`).
+ *
  * Private API of the pinned three version, guarded: missing, nothing is installed.
  */
+
+import type * as THREE from 'three';
+
+import { buildPacerOf } from './build-pacer';
+import { texturesThere } from './first-textures';
+
+/** What a draw is built for, as far as this file reads it. */
+interface DrawLike {
+  readonly material: THREE.Material;
+}
 
 interface TurnsLike {
   _precompilationState?: State | null;
   _beginPreCompile?(state: State): void;
   _finishPreCompile?(): void;
   compileAsync?(...args: unknown[]): Promise<unknown>;
-  _nodes?: { getForRenderAsync?(ro: unknown, yields?: unknown): Promise<unknown>; nodeFrame?: { renderId: number } } | null;
+  _nodes?: { getForRenderAsync?(ro: DrawLike, yields?: unknown): Promise<unknown>; nodeFrame?: { renderId: number } } | null;
   _currentRenderContext?: unknown;
   _currentRenderObjectFunction?: unknown;
   _handleObjectFunction?: unknown;
@@ -73,11 +87,13 @@ export function installPrecompileTurns(renderer: unknown): boolean {
   };
 
   const getForRenderAsync = nodes.getForRenderAsync.bind(nodes);
-  nodes.getForRenderAsync = async (ro: unknown, yields?: unknown): Promise<unknown> => {
+  const pacer = buildPacerOf(r);
+  nodes.getForRenderAsync = async (ro: DrawLike, yields?: unknown): Promise<unknown> => {
     const state = r._precompilationState ?? null;
     if (state === null) return getForRenderAsync(ro, yields);
     r._finishPreCompile();
     await undefined;
+    while (pacer.live && !texturesThere(r, ro.material)) await pacer.turn();
     await resumePreCompile(r, state);
     return getForRenderAsync(ro, yields);
   };

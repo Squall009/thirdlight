@@ -52,6 +52,11 @@ class ChunkOverlay {
     return k >= 0 ? this.values[k]! : -1;
   }
 
+  holds(test: (value: number) => boolean): boolean {
+    for (let k = 0; k < this.count; k++) if (test(this.values[k]!)) return true;
+    return false;
+  }
+
   put(cell: number, value: number): void {
     const k = this.find(cell);
     if (k >= 0) {
@@ -85,6 +90,13 @@ class ChunkOverlay {
   bytes(): number {
     return this.cells.byteLength + this.values.byteLength;
   }
+}
+
+/** A chunk read a cell at a time, for a store that hands out no reader of its own. */
+function cellReader(store: VoxelStoreCandidate, cx: number, cy: number, cz: number, of: (value: number) => number): (i: number) => number {
+  const { shift: s, mask: m } = store.grid;
+  const v: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
+  return (i) => of(valueOf(store.voxelAt((cx << s) | (i >>> (s << 1)), (cy << s) | (i & m), (cz << s) | ((i >>> s) & m), v)));
 }
 
 export class VoxelOverlay implements VoxelStoreCandidate {
@@ -186,6 +198,21 @@ export class VoxelOverlay implements VoxelStoreCandidate {
   chunkForm(cx: number, cy: number, cz: number): 'absent' | 'uniform' | 'stored' {
     if (this.chunks.has(chunkKey(this.grid, cx, cy, cz))) return 'stored';
     return this.base.chunkForm?.(cx, cy, cz) ?? 'stored';
+  }
+
+  chunkReader(cx: number, cy: number, cz: number, of: (value: number) => number): (i: number) => number {
+    const { base, grid } = this;
+    const under = base.chunkReader !== undefined ? base.chunkReader(cx, cy, cz, of) : cellReader(base, cx, cy, cz, of);
+    const o = this.chunks.get(chunkKey(grid, cx, cy, cz));
+    if (o === undefined) return under;
+    return (i) => {
+      const v = o.get(i);
+      return v >= 0 ? of(v) : under(i);
+    };
+  }
+
+  chunkMayHold(cx: number, cy: number, cz: number, test: (value: number) => boolean): boolean {
+    return this.chunks.get(chunkKey(this.grid, cx, cy, cz))?.holds(test) === true || (this.base.chunkMayHold?.(cx, cy, cz, test) ?? true);
   }
 
   exportChunk(cx: number, cy: number, cz: number, out: DenseChunk): boolean {

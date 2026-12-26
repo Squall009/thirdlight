@@ -1,11 +1,13 @@
 /**
- * No live frame builds the program of something it draws for the first time.
+ * No live frame builds the program of something it draws for the first time, nor sends all its textures.
  *
  * The page hands what a scene will draw to the warmer as it makes it (`program-warmer.ts`), but a draw can still come
  * to its first frame without a program: props the batcher or the merger just put together, a level of detail a prop
  * alone switches to, water a turn brings in. Building it there is 3-25 ms of main thread in a frame that has a few to
  * spare. Such a draw is left out of the frame instead, its program built in the background, and drawn once it is
  * there: a few frames late, never at the cost of one.
+ *
+ * One whose program is there waits for its textures the same way: they are sent a few a frame (`first-textures.ts`).
  *
  * What stands in for others (a batch, a merged cell) names them ({@link STAND_INS_KEY}), and they are drawn in its
  * place meanwhile, those that have programs: they were on the screen a frame ago and must not blink.
@@ -19,6 +21,7 @@
 import type * as THREE from 'three';
 
 import { buildPacerOf } from './build-pacer';
+import { texturesThere } from './first-textures';
 import type { LightingTurns } from './lighting-turns';
 import { variantSource } from './material-variant';
 import { perfMark } from './perf-marks';
@@ -197,7 +200,11 @@ export class FirstDraws {
     // What has no parent is no draw of the scene's own, unless it is told what it stands for.
     if (object.parent === null && standInsOf(object, draw.scene) === undefined) return false;
     const missing = this.missing(renderer, draw, material);
-    if (missing === undefined) return false;
+    if (missing === undefined) {
+      if (texturesThere(renderer, material)) return false;
+      this.counts.leftOut += 1;
+      return true;
+    }
     const now = this.now();
     let wait = this.waits.get(missing);
     const waited = wait === undefined ? 0 : now - wait.since;
