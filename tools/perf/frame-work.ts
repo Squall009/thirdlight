@@ -223,6 +223,11 @@ export function recordWork(runs: readonly WorkLevel[]): RecordedWork {
 const LET_BE = { share: 0.15, apart: 2, one: 1, bytesOrPixels: 1024 } as const;
 const BYTES_OR_PIXELS: readonly Work[] = ['pass pixels', 'workgroups', 'buffer bytes written', 'texture bytes uploaded', 'bytes copied', 'pixels copied'];
 
+/** The least each count was in several plays of one build: what the machine's pace raised in one of them, the build does not. */
+export function leastWork(plays: readonly WorkLevel[]): WorkLevel {
+  return Object.fromEntries(Object.keys(plays[0] ?? {}).map((key) => [key, Math.min(...plays.map((p) => p[key]!))]));
+}
+
 export interface WorkComparison {
   /** Counts over what they may be: a frame costs more than it did. */
   readonly dearer: readonly string[];

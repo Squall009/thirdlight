@@ -562,7 +562,9 @@ With `--check` they are compared with the level stored for each quality
 A level holds the counts of several runs side by side, for what a frame gets of
 the ground depends on how fast the machine makes it. A count is dearer when it
 is over the most of them by more than 15 %, or by more than twice what they are
-apart. One as far below is told and fails nothing.
+apart. One as far below is told and fails nothing. A run with a dearer count is
+played once more, and only what is dearer in both plays is a fault: now and then
+a machine makes a frame dear that the game does not.
 
 Drawn in software a frame takes a third of a second, and a page that late does
 at once what it would have spread over frames. So the page has a clock of its

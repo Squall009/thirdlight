@@ -9,7 +9,7 @@
  *   --dir EXPORT      play this export of the game instead of building one
  *   --viewport WxH    default 320x180: most counts do not depend on it, the pixels do
  *   --query Q         more page parameters (shadowcache=off: the sun's whole shadow map every frame, which --check must find)
- *   --check           compare with the levels in tests/perf/frame-work: exit 1 where a frame costs more
+ *   --check           compare with the levels in tests/perf/frame-work: exit 1 where a frame costs more in two plays
  *   --store A,B,…     play nothing: these runs' reports become the levels there (six runs or more, of the machines
  *                     that are to be compared with them: the artifacts of the night's workflow on GitHub)
  *   --gpu             draw on the host's GPU instead of SwiftShader
@@ -27,7 +27,7 @@ import type { Page } from '@playwright/test';
 import { PERF_ROOT } from './backend';
 import { launch } from './browser';
 import { parseViewport, serveStatic } from './frame-run';
-import { compareWork, installFrameWork, levelOf, recordWork, RUNS_A_LEVEL, takeFrameWork, tellWork, WORK, type PlayedFrames, type RecordedWork, type Work, type WorkLevel, type WorkRow } from './frame-work';
+import { compareWork, installFrameWork, leastWork, levelOf, recordWork, RUNS_A_LEVEL, takeFrameWork, tellWork, WORK, type PlayedFrames, type RecordedWork, type Work, type WorkLevel, type WorkRow } from './frame-work';
 import { exportLongPlayGame, faultsOf, groundIn, openLongPlay, playLap, sleep } from './long-play-page';
 import { installSteadyClock } from './steady-clock';
 
@@ -160,15 +160,24 @@ export async function runFrameWorkCli(argv: readonly string[]): Promise<void> {
       const said = (s: string): void => log(`${level}: ${s}`);
       const stored = argv.includes('--check') ? (JSON.parse(readFileSync(levelFile(level), 'utf8')) as StoredLevel) : null;
       // At the size it has: a resolution that follows the frames' times would follow the machine's.
-      const { browser, errors, ...parts } = await play(`${site.url}?renderer=webgpu&quality=${level}&dynamicResolution=off${query}`, { viewport, gpu: argv.includes('--gpu') }, said);
+      const once = (): ReturnType<typeof play> => play(`${site.url}?renderer=webgpu&quality=${level}&dynamicResolution=off${query}`, { viewport, gpu: argv.includes('--gpu') }, said);
+      const { browser, errors, ...parts } = await once();
       const work = levelOf(parts);
       for (const line of tellWork(work)) said(line);
       const found = stored === null ? null : compareWork(stored.work, work);
-      for (const line of found?.dearer ?? []) said(`DEARER ${line}`);
       for (const line of found?.cheaper ?? []) said(`cheaper ${line}`);
+      let dearer = found?.dearer ?? [];
+      let again: Awaited<ReturnType<typeof play>> | null = null;
+      if (stored !== null && dearer.length > 0) {
+        for (const line of dearer) said(`dearer in this play ${line}`);
+        said('played once more: only what is dearer then too comes of the build');
+        again = await once();
+        dearer = compareWork(stored.work, leastWork([work, levelOf(again)])).dearer;
+        for (const line of dearer) said(`DEARER ${line}`);
+      }
       if (stored !== null && stored.runs.every((r) => r.browser !== browser)) said(`the level is recorded in Chromium ${stored.runs.at(-1)!.browser}, this is ${browser}`);
-      if (errors.length > 0 || (found !== null && found.dearer.length > 0)) process.exitCode = 1;
-      played[level] = { browser, work, found, errors, frames: parts };
+      if (errors.length > 0 || (again?.errors.length ?? 0) > 0 || dearer.length > 0) process.exitCode = 1;
+      played[level] = { browser, work, found, dearer, errors, frames: parts, again };
     }
   } finally {
     await site.close();

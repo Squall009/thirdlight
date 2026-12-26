@@ -1,7 +1,7 @@
 /** The counts of a frame's work at the graphics API, over a stand-in for the browser's WebGPU classes and its frames. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { compareWork, installFrameWork, levelOf, recordWork, takeFrameWork, WORK, type Work, type WorkRow } from './frame-work';
+import { compareWork, installFrameWork, leastWork, levelOf, recordWork, takeFrameWork, WORK, type Work, type WorkRow } from './frame-work';
 
 class GPUTexture {
   constructor(readonly width: number, readonly height: number) {}
@@ -200,6 +200,13 @@ describe('the level of a play', () => {
     // Runs that were themselves apart let the next one be as far from them.
     expect(compareWork(recordWork([played({ passes: 8 }), played({ passes: 10 })]), played({ passes: 14 })).dearer).toEqual([]);
     expect(compareWork(recordWork([played({ passes: 10 }), played({ passes: 10 })]), played({ passes: 14 })).dearer).toHaveLength(2);
+  });
+
+  it('is dearer only by what both of two plays of one build ask for', () => {
+    const recorded = recordWork([played()]);
+    const dearer = (...plays: ReturnType<typeof played>[]): readonly string[] => compareWork(recorded, leastWork(plays)).dearer;
+    expect(dearer(played({ passes: 5, dear: 4 }), played({ dear: 4 }))).toEqual([expect.stringContaining('a dear frame: workgroups: 5,000')]);
+    expect(dearer(played({ passes: 5 }), played({ dear: 4 }))).toEqual([]);
   });
 
   it('lets no frame wait for a program, and compares with nothing it was not recorded for', () => {
