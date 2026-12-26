@@ -25,6 +25,7 @@ import {
   type GraphValue,
 } from '@thirdlight/project-model';
 
+import { flockCells, type FlockSpec } from './flock';
 import { hashString } from './rng';
 
 export interface EffectDiagnostic {
@@ -74,6 +75,12 @@ export interface SystemProgram {
   nodes: ReadonlyMap<string, CompiledNode>;
   /** The trail kept per particle when an Output ribbon draws trails (the longest asked for). */
   trail: TrailSpec | null;
+  /** The cells its Flock block reads its neighbours from (null: it has none). */
+  flock: FlockSpec | null;
+  /** Its particles stay while the effect plays, and age from when it stops (Lifetime's hold). */
+  held: boolean;
+  /** Its Update chain asks what moves about the scene (Flee characters). */
+  flees: boolean;
 }
 
 export interface EffectProgram {
@@ -162,7 +169,12 @@ function compileSystem(effect: EffectDef, system: EffectSystem, index: number, o
   }
   const capacity = Math.max(1, Math.min(system.maxParticles, options.capacityLimit ?? system.maxParticles));
   if (capacity < system.maxParticles) warn('info', `capacity capped at ${capacity} particles by this executor (maxParticles ${system.maxParticles})`);
-  return { systemId: system.systemId, index, name: system.name, space: system.space, capacity, chains, nodes, trail };
+  const block = chains.update.find((b) => b.type === 'update.flock');
+  const flock = block === undefined ? null : { radius: Number(block.fields['radius']), separation: Number(block.fields['separation']), cells: flockCells(capacity) };
+  // The last Lifetime block decides, as it does the seconds.
+  const held = chains.initialize.filter((b) => b.type === 'init.lifetime').pop()?.fields['hold'] === true;
+  const flees = chains.update.some((b) => b.type === 'update.flee');
+  return { systemId: system.systemId, index, name: system.name, space: system.space, capacity, chains, nodes, trail, flock, held, flees };
 }
 
 function readsAttribute(n: CompiledNode, nodes: ReadonlyMap<string, CompiledNode>, seen: Set<string>): boolean {

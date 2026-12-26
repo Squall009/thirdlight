@@ -18,5 +18,5 @@ Every graph kind the engine registers, with its node catalogue.
 | [Shared script function](graph-behavior-library-1.md) | `behavior-library` | 445 | standalone |
 | [Material graph](graph-material.md) | `material` | 75 | material |
 | [Material function](graph-material-function.md) | `material-function` | 71 | standalone |
-| [Particle system](graph-effect.md) | `effect` | 65 | effect |
+| [Particle system](graph-effect.md) | `effect` | 69 | effect |
 | [Dialogue](graph-dialogue.md) | `dialogue` | 11 | dialogue |

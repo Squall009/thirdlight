@@ -5,6 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { EFFECT_MOVERS } from '@thirdlight/effects';
+
 import { MAX_RUNS } from './effects-gpu';
 import { batchSlots, clearSlotSteps, GPU_BATCH_PARTICLES, GPU_BATCH_SLOTS, SLOT_ROW, SlotPool, slotLayout, slotTable, writeSlotConstants, writeSlotSpawn, writeSlotStep } from './effects-gpu-batch';
 
@@ -30,7 +32,7 @@ describe('GPU effect batches: the slot table', () => {
   it('writes a step into its own slot only, births capped at the capacity, serial numbers with all 32 bits', () => {
     const t = slotTable(slotLayout([], 2), 3);
     const origin = { position: [1, 2, 3] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [2, 2, 2] as [number, number, number] };
-    writeSlotStep(t, 1, { dt: 0.5, time: 0.25, worldTime: 9, flags: 1, current: origin, previousPosition: [0, 1, 2] });
+    writeSlotStep(t, 1, { dt: 0.5, time: 0.25, worldTime: 9, flags: 1, current: origin, previousPosition: [0, 1, 2], playing: true });
     writeSlotSpawn(t, 1, 0, 64, { serialBase: 0xfffffff0, count: 100, runs: [{ count: 30, distance: true }, { count: 70, distance: false }] });
     writeSlotSpawn(t, 1, 1, 48, { serialBase: 7, count: 3, runs: [{ count: 3, distance: false }] });
     expect(row(t, 1, SLOT_ROW.time)).toEqual([0.5, 0.25, 9, 1]);
@@ -56,6 +58,25 @@ describe('GPU effect batches: the slot table', () => {
     // No plan: no births.
     writeSlotSpawn(t, 1, 0, 64, undefined);
     expect(row(t, 1, s0)[0]).toBe(0);
+  });
+
+  it('writes whether a play spawns and, for effects that flee them, up to 16 movers after everything else', () => {
+    const l = slotLayout([{ key: 'heat', type: 'float' }], 1, true);
+    expect(l.movers).toBe(SLOT_ROW.params + 1 + 1 + MAX_RUNS);
+    expect(l.rows).toBe(l.movers! + EFFECT_MOVERS);
+    expect(slotLayout([], 1).movers).toBeNull();
+    const t = slotTable(l, 2);
+    const current = { position: [1, 2, 3] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] };
+    const step = { dt: 0.5, time: 0, worldTime: 0, flags: 1, current, previousPosition: [0, 1, 2] };
+    writeSlotStep(t, 1, { ...step, playing: true, movers: Array.from({ length: 40 }, (_, i) => ({ position: [i, 5, -i] as [number, number, number], radius: 0.5 })) });
+    expect(row(t, 1, SLOT_ROW.position)).toEqual([1, 2, 3, 1]);
+    expect(row(t, 1, SLOT_ROW.previous)).toEqual([0, 1, 2, EFFECT_MOVERS]);
+    expect(row(t, 1, l.movers! + 3)).toEqual([3, 5, -3, 0.5]);
+    expect(row(t, 1, l.movers! + EFFECT_MOVERS - 1)[0]).toBe(EFFECT_MOVERS - 1);
+    // Stopped, and no one about.
+    writeSlotStep(t, 1, { ...step, playing: false });
+    expect(row(t, 1, SLOT_ROW.position)[3]).toBe(0);
+    expect(row(t, 1, SLOT_ROW.previous)[3]).toBe(0);
   });
 
   it('writes a play\'s parameters (colour alpha 1 by default) and its wind (direction on the ground plane, normalised)', () => {

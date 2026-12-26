@@ -59,7 +59,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Shared script function (part 3, from Saves)](graph-behavior-library-3.md) | 15 sections |
 | [Graph: Material graph](graph-material.md) | Material graph, Inputs, Lighting, Maths, Vectors, Textures, Utility, Functions, Output |
 | [Graph: Material function](graph-material-function.md) | Material function, Interface, Inputs, Lighting, Maths, Vectors, Textures, Utility, Functions |
-| [Graph: Particle system](graph-effect.md) | Particle system, Contexts, Spawn, Position, Initialize, Forces, Collision, Over life, Kill, Output, Values, Maths |
+| [Graph: Particle system](graph-effect.md) | 82 sections |
 | [Graph: Dialogue](graph-dialogue.md) | Dialogue, Flow, Lines, Logic, Events |
 | [Limits and defaults](limits.md) | By package |
 | [Limits and defaults: asset-pipeline](limits-asset-pipeline.md) | `inspect-font.ts`, `limits.ts`, `simplify.ts` |
@@ -72,8 +72,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: protocol](limits-protocol.md) | `bridge-voxels.ts`, `bridge.ts`, `content.ts`, `delivery.ts`, `diagnostics-bound.ts`, `http.ts`, `job-export.ts`, `m3.ts`, `play-problems.ts`, `play-sections.ts`, `wire-change.ts`, `ws-events.ts` |
 | [Limits and defaults: runtime](limits-runtime.md) | 32 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |
-| [MCP tools (part 2, from tl_command: Materials, instances, graph materials and material functions)](mcp-tools-2.md) | 18 sections |
-| [MCP tools (part 3, from tl_command: Project UI: documents, widgets, styles, actions)](mcp-tools-3.md) | `tl_content_job`, `tl_content_query`, `tl_content_upload` |
+| [MCP tools (part 2, from tl_command: Materials, instances, graph materials and material functions)](mcp-tools-2.md) | 17 sections |
+| [MCP tools (part 3, from tl_command: Sprites and sprite sheets)](mcp-tools-3.md) | `tl_content_job`, `tl_content_query`, `tl_content_upload` |
 | [MCP tools (part 4, from tl_diagnostics)](mcp-tools-4.md) | 13 sections |
 
 The topic kinds: `component`, `components`, `content`, `ctx`, `entity`, `graph`, `graphs`, `handles`, `limit`, `limits`, `node`, `op`, `ops`, `scene-environment`, `script-type`, `script`, `tool`, `type`, `ui`.
