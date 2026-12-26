@@ -3,10 +3,11 @@
  * first, reads its camera and what is hidden through its own view, and one that joins later begins with what shows.
  */
 import type { Runtime } from '@thirdlight/runtime';
-import type { SceneAdapter } from '@thirdlight/three-adapter';
 import { describe, expect, it } from 'vitest';
 
 import { askedOf, PictureFeeds } from './picture-feeds';
+
+type SceneAdapter = NonNullable<ReturnType<Parameters<typeof askedOf>[0]>>;
 
 type Any = any;
 const play = (handle: number, more: Any = {}): Any => ({ op: 'play', effectId: 'smoke', handle, entityId: null, position: [0, 0, 0], params: null, source: 'script', ...more });

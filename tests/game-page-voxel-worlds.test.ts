@@ -3,14 +3,13 @@
  * (real chunks through the real draws), given to a picture that comes later as they are, and answering the simulation
  * as one page.
  */
-import type { VoxelCoverTable } from '@thirdlight/runtime';
-import type { SceneAdapter, VoxelGridRenderer } from '@thirdlight/three-adapter';
-import { buildApron, chunkGrid, createWorldStore, deriveSectionsWithApron, jobRadius, joinSectionsForDraw, PLACEHOLDER_RULES, shaderGridSide, VOXEL_ROLE, type ChunkDrawBatch, type FarSeenWire, type NearCoverWire } from '@thirdlight/voxel';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-
-import { pageVoxelWorlds } from './page-voxel-worlds';
-import type { SimWorkerHandle } from './sim-protocol';
+import { pageVoxelWorlds } from '../packages/game-host/src/page-voxel-worlds';
+import type { SimWorkerHandle } from '../packages/game-host/src/sim-protocol';
+import type { VoxelCoverTable } from '../packages/runtime/src/index';
+import type { SceneAdapter, VoxelGridRenderer } from '../packages/three-adapter/src/index';
+import { buildApron, chunkGrid, createWorldStore, deriveSectionsWithApron, jobRadius, joinSectionsForDraw, PLACEHOLDER_RULES, shaderGridSide, VOXEL_ROLE, type ChunkDrawBatch, type FarSeenWire, type NearCoverWire } from '../packages/voxel/src/index';
 
 const GRID = chunkGrid(32);
 const SECTION = 16;

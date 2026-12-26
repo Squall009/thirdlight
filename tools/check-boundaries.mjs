@@ -549,6 +549,29 @@ const BUNDLE_ENTRY_EDGES = {
     node: [],
     computedDynamicImport: 'locator',
   },
+  // The parts of the game page that have a file of their own (only game-page.ts links them): the pictures of a split
+  // screen, what each of them reads of the game, and the page's voxel worlds with the rooms of all pictures.
+  'packages/game-host/src/page-pictures.ts': {
+    packages: ['runtime', 'three-adapter', 'project-model'],
+    external: [],
+    node: [],
+  },
+  'packages/game-host/src/picture-feeds.ts': {
+    packages: ['runtime', 'three-adapter'],
+    external: [],
+    node: [],
+    typesOnly: { runtime: true, 'three-adapter': true },
+  },
+  'packages/game-host/src/picture-rooms.ts': {
+    packages: ['three-adapter', 'voxel'],
+    external: [],
+    node: [],
+  },
+  'packages/game-host/src/page-voxel-worlds.ts': {
+    packages: ['runtime', 'three-adapter', 'project-model', 'voxel'],
+    external: [],
+    node: [],
+  },
   // The exported game's simulation worker entry (`js/sim-worker.js`):
   // the game host's worker core; the physics backend loads from its own file
   // (`js/physics-3d.js`). It imports the project's

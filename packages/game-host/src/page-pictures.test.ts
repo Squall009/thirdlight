@@ -6,10 +6,11 @@
 import { DEFAULT_VIEW_ID, PLAYER_SCREEN_DEFAULTS, type PlayerScreen } from '@thirdlight/project-model';
 import type { Runtime } from '@thirdlight/runtime';
 import { frameArbiter } from '@thirdlight/shared';
-import type { SceneAdapter } from '@thirdlight/three-adapter';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { pagePictures, type FurtherPicture } from './page-pictures';
+
+type SceneAdapter = ReturnType<typeof pagePictures>;
 
 type Any = any;
 
