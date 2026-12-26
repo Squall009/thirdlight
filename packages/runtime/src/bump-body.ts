@@ -26,11 +26,11 @@ import type { TransformState } from './types-simulation';
 import { WayBack } from './way-back';
 
 /** m/s²: how quickly somebody on their feet comes to rest after a push. */
-const CATCHES_ITSELF = 4.5;
+export const CATCHES_ITSELF = 4.5;
 /** m/s: the fastest a push or a throw sends somebody along, or up. */
 const FASTEST = 15;
 /** m/s: slower than this, somebody pushed has come to rest; and a crate that changes their speed by less than this only leans on them. */
-const AT_REST = 0.05;
+export const AT_REST = 0.05;
 const SHOVED = 0.1;
 /** m/s: how quickly they take a step up or down. */
 const CLIMB = 3;
@@ -80,8 +80,8 @@ export class BumpBody {
   leftZ = 0;
   backX = 0;
   backZ = 0;
-  private wentX = 0;
-  private wentZ = 0;
+  wentX = 0;
+  wentZ = 0;
   /** m, m/s: how high it was thrown over the ground, and how fast it rises. */
   air = 0;
   rises = 0;
@@ -121,7 +121,8 @@ export class BumpBody {
   pinned = false;
   /** m: how far its own way still goes on without waiting for it. */
   private goesOn = 0;
-  private face = 0;
+  /** rad to the left of the way it stands: where it turns to face its way back. */
+  face = 0;
   private drawnNow: TransformState | null = null;
   private drawnBefore: TransformState | null = null;
 
@@ -258,10 +259,11 @@ export class BumpBody {
     this.wantZ += z;
   }
 
-  /** It goes (x, z) metres out of somebody's way, and stays there for a while. */
-  sidestep(x: number, z: number): void {
+  /** It goes (x, z) metres out of somebody's way, and stays there for a while; `needs`: how far it is to go in all. */
+  sidestep(x: number, z: number, needs = this.shape.radius): void {
     this.step(x, z);
     this.aside = true;
+    this.told.room = needs;
   }
 
   /** Its way led it against somebody or something, and it goes (x, z) metres round them. */
@@ -421,6 +423,7 @@ export class BumpBody {
     if (this.off) this.sway.step(w.dt, 0, 0, 0, 0);
     else this.sway.step(w.dt, this.leftX, this.leftZ, this.past, this.facesBack(w.dt));
     this.told.bumps(this.shape.ax, this.shape.az);
+    if (!this.aside) this.told.room = 0;
     this.pinned = this.jammed;
     this.legs.recover(w.dt, w.gravityY);
     this.clear();

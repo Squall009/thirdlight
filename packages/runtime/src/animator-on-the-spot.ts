@@ -13,13 +13,12 @@ import { mat4 } from '@thirdlight/shared';
 import { AnimatorMachine, type AnimatorControllerLike, type AnimatorMatchLike, type AnimatorPose } from './animator';
 import { MatchedBody } from './matched-body';
 import { MotionFrames } from './motion-frames';
-import type { Doing } from './motion-path';
+import { ONLY_SEEN, type Doing } from './motion-path';
 import type { RigPoser } from './rig-pose';
 
 /** The pace without a `speed` parameter (m/s), and how fast the object changes it (m/s²): a person's. */
 const WALK = 1.5;
 const ACCELERATION = 5;
-const STILL: readonly [number, number, number] = [0, 0, 0];
 
 export class AnimatorOnTheSpot {
   readonly machine: AnimatorMachine;
@@ -79,7 +78,8 @@ export class AnimatorOnTheSpot {
       const change = ACCELERATION * dt;
       this.speed += Math.min(change, Math.max(-change, to - this.speed));
       this.z += this.speed * dt;
-      body.move(machine.matches(), { vx: 0, vz: this.speed, toX: 0, toZ: to, acceleration: ACCELERATION, deceleration: ACCELERATION, turn: 0, turnSpeed: 0 }, this.does(), STILL, dt);
+      const steering = { vx: 0, vz: this.speed, toX: 0, toZ: to, acceleration: ACCELERATION, deceleration: ACCELERATION, turn: 0, turnSpeed: 0 };
+      body.move(machine.matches(), { ...ONLY_SEEN, steering, does: this.does() }, dt);
     }
     machine.step(dt);
     if (dt > 0) body?.place(machine.pose(), machine.matches(), dt);

@@ -16,7 +16,7 @@
 import { Trail } from './trail';
 
 /** m/s²: how gently they start and stop. */
-const EASE = 4;
+export const EASE = 4;
 /** m: this near they are back. */
 const BACK = 1e-3;
 /** s: how often they look whether they can go straight. */

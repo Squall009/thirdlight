@@ -41,6 +41,7 @@ import type { RuntimeScenes } from './runtime-scenes';
 import type { RuntimeSim } from './runtime-sim';
 import { LIFECYCLE_RESTART_DEPRECATED } from './scene-control';
 import type { LiveTagIndex } from './scene-set';
+import type { Going } from './motion-path';
 import type { BehaviorBody, BehaviorLifecycle, ModuleResetContext } from './types';
 import type { ImpactEventRecord } from './types-behavior';
 import type { RuntimeViews } from './views';
@@ -96,6 +97,11 @@ export class RuntimeCharacters {
   activeSpawn: string | null = null;
   /** `port.step()` calls. */
   physicsSteps = 0;
+  /** How those go about whom something moves that knows it: the player characters, and whoever can be bumped into. */
+  readonly going = {
+    has: (id: string): boolean => this.controllers.has(id) || this.people.has(id),
+    of: (id: string): Going => (this.controllers.has(id) ? this.controllers : this.people).going(id),
+  };
 
   constructor(
     private readonly sim: RuntimeSim,

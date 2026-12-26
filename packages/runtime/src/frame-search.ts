@@ -91,6 +91,8 @@ export interface SearchedFrames {
   readonly bodies: Float32Array;
   /** By frame of the motion: 1: the search may pick it. */
   readonly open: Uint8Array;
+  /** How many of these are for every day: the rest is only looked at when it is asked for, and no measure of what is usual. */
+  readonly usual: number;
 }
 
 export class FrameSearch {
@@ -127,7 +129,7 @@ export class FrameSearch {
 
   /** Measure each group of numbers by how much it varies over the frames the search may pick. */
   private byVariance(): void {
-    const { first, count, open } = this.of;
+    const { first, usual: count, open } = this.of;
     let n = 0;
     for (let i = 0; i < count; i += 1) {
       if (open[first + i] === 0) continue;
@@ -192,11 +194,12 @@ export class FrameSearch {
     return path >= most || wanted.size === AHEAD_SIZE ? path : path + counted(sum(AHEAD_SIZE, wanted.size, uncounted(most - path)));
   }
 
-  /** The frame nearest to a wanted description, if one is nearer than `within`. */
-  nearest(wanted: WantedFrame, within = Infinity): { frame: number; distance: number } | null {
+  /** The frame nearest to a wanted description, if one is nearer than `within` (`all`: not only among those for every day). */
+  nearest(wanted: WantedFrame, within = Infinity, all = false): { frame: number; distance: number } | null {
     const { numbers, size: counts } = wanted;
     const { size } = this;
-    const { first, count, open } = this.of;
+    const { first, open } = this.of;
+    const count = all ? this.of.count : this.of.usual;
     let best = within;
     let found = -1;
     /** Whether a group may hold a nearer frame. */

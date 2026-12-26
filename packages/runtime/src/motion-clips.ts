@@ -23,7 +23,7 @@
  * with.
  */
 import { composeMat4, mat4, mulMat4, smoothSamples, type Mat4 } from '@thirdlight/shared';
-import { findFeet, findHands, type MatchUse, type ModelRigChannel } from '@thirdlight/project-model';
+import { findFeet, findHands, PARKOUR_MOVES, type MatchUse, type ModelRigChannel } from '@thirdlight/project-model';
 
 import type { AnimatorMatchClipLike, AnimatorMatchLike } from './animator';
 import { goOn, seen, stepTo, type PathPoint } from './path-point';
@@ -37,7 +37,7 @@ export type Use = MatchUse | 'stand';
 
 /** How a clip takes its object along: over the ground, across a wall, or the way the game lays out for a move made once. */
 export type Goes = 'ground' | 'wall' | 'once';
-export const goesOf = (use: Use): Goes => (use === 'stand' || use === 'crouch' || use === 'prone' || use === 'air' ? 'ground' : use === 'hang' || use === 'wall' ? 'wall' : 'once');
+export const goesOf = (use: Use): Goes => (use === 'hang' || use === 'wall' ? 'wall' : (PARKOUR_MOVES as readonly Use[]).includes(use) ? 'once' : 'ground');
 
 /** Frames a second the clips are read at. */
 const RATE = 30;

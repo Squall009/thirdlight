@@ -107,13 +107,14 @@ export type AnimatorMotion =
  * low the character is, whether it is in the air, and what it does with its
  * hands.
  */
-export const MATCH_USES = ['crouch', 'prone', 'air', ...PARKOUR_MOVES] as const;
+export const MATCH_USES = ['crouch', 'prone', 'pushed', 'air', ...PARKOUR_MOVES] as const;
 export type MatchUse = (typeof MATCH_USES)[number];
 
 /** What a clip of a matching set is for, in the editor's words. */
 export const MATCH_USE_LABELS: Readonly<Record<MatchUse, string>> = Object.freeze({
   crouch: 'Crouched',
   prone: 'Lying down',
+  pushed: 'Pushed off balance',
   air: 'In the air',
   grab: 'Grab an edge',
   hang: 'Hang, move along',

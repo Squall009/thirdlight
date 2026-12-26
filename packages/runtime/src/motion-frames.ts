@@ -61,8 +61,8 @@ const TRAVELS = 0.3;
 const PATH = 4;
 const PLACE = 7;
 
-/** The uses in the order their clips are laid out in. */
-const order = (use: Use): number => ['stand', 'crouch', 'prone', 'air', 'hang', 'wall'].indexOf(use);
+/** The uses in the order their clips are laid out in: somebody who is pushed plays from the clips for that and those they stand with. */
+const order = (use: Use): number => ['stand', 'pushed', 'crouch', 'prone', 'air', 'hang', 'wall'].indexOf(use);
 
 export class MotionFrames {
   readonly clips: MatchClip[] = [];
@@ -140,11 +140,11 @@ export class MotionFrames {
       this.addClip(r, first, low);
       first += r.count;
     }
+    const framesFor = (use: Use): number => this.clips.reduce((n, c) => n + (c.use === use ? c.count : 0), 0);
     for (const use of new Set(read.map((r) => r.use))) {
-      if (goesOf(use) === 'once' || use === 'air') continue;
-      const of = this.clips.filter((c) => c.use === use);
-      const from = of[0]!.first;
-      const range = { first: from, count: of.reduce((n, c) => n + c.count, 0), ahead: this.ahead, bodies: this.bodies, open: this.open };
+      if (goesOf(use) === 'once' || use === 'air' || use === 'pushed') continue;
+      const usual = framesFor(use);
+      const range = { first: this.clips.find((c) => c.use === use)!.first, count: usual + (use === 'stand' ? framesFor('pushed') : 0), usual, ahead: this.ahead, bodies: this.bodies, open: this.open };
       this.searches.set(use, goesOf(use) === 'ground' ? new FrameSearch(range, null, false) : new FrameSearch(range, this.legs, this.hasHands));
     }
   }

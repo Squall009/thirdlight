@@ -30,10 +30,12 @@ import { isPlainObject } from '@thirdlight/shared';
 import type { SuspensionCandidates } from './body-suspension';
 import { BumpBody, type BumpWorld } from './bump-body';
 import { BumpContacts, type Bumper } from './bump-contacts';
+import { goingOf } from './bump-going';
 import type { BumpTold } from './bump-told';
 import { Footing } from './footing';
 import { finiteVec } from './geometry3';
 import { LooseContacts, type LooseBodiesAsked } from './loose-contacts';
+import { ONLY_SEEN, type Going } from './motion-path';
 import { planReach, planShape } from './plan-shapes';
 import type { PhysicsPlane, PhysicsPort3D, PhysicsVec3 } from './ports';
 import type { Bystander3D, BystanderShove3D } from './ports-bodies';
@@ -426,6 +428,17 @@ export class CharacterBodySystem {
   /** How each of those moves whose animators are told. */
   feeds(): ReadonlyMap<string, BumpTold> {
     return this.animated;
+  }
+
+  /** Whether an object is one of these. */
+  has(id: string): boolean {
+    return this.bodies.has(id);
+  }
+
+  /** How one of these goes about, for the clips of its animators. */
+  going(id: string): Going {
+    const b = this.bodies.get(id);
+    return b === undefined ? ONLY_SEEN : goingOf(b, this.world.dt);
   }
 
   /** What one of these sounds like when it is bumped into (null: nothing, or it is none). */

@@ -35,8 +35,8 @@ import {
 import type { BodyMeeting3D, CharacterPush3D } from './ports-bodies';
 import type { EntityV3 } from '@thirdlight/project-model';
 import { capsuleAtHeight, character3DOf, character3DPhysicsOf, playerCapsuleOf } from './scene-set';
-import type { Character3DStatus, Steering } from './character-moves';
-import type { Doing } from './motion-path';
+import { REELS, type Character3DStatus } from './character-moves';
+import type { Doing, Going } from './motion-path';
 import type { CapsuleControl, GameplaySettings, PlayerCapsule, SimulationPhase, TransformState } from './types';
 
 /** A physics port throw/validation failure (fail-stop `physics_port_error`). */
@@ -88,6 +88,8 @@ interface ControllerState {
   readonly strength: number;
   /** The speed (m/s) a body that ran into it leaves it with, on its way to the next controller phase (null: none). */
   shove: Readonly<PhysicsVec3> | null;
+  /** m/s: what is left of what pushes and throws gave it along the ground. */
+  reels: number;
 }
 
 /** A character's legs give out at this many times its running speed: at that speed it pushes on nothing any more. */
@@ -184,6 +186,7 @@ export class PlayerControllers {
       strength: controllerPushOf(controller).pushStrength,
       offsetZ: controllerCapsuleOffsetZ(controller),
       shove: null,
+      reels: 0,
     });
     this.list = Object.freeze([...this.list, id]);
     this.names = Object.freeze([...new Set([...this.names, ...held])]);
@@ -328,13 +331,14 @@ export class PlayerControllers {
     return (this.result(id)?.grounded ?? true) && this.heldEntityId(id) === null;
   }
 
-  /** Where a controller is taking its character and how fast it gets there (null: its input does not move it on its feet). */
-  steering(id: string): Steering | null {
-    return this.host.status3D(id)?.steering ?? null;
+  /** How a controller's character goes about, for the clips of its animators: where its input takes it, and what it does besides. */
+  going(id: string): Going {
+    const steering = this.host.status3D(id)?.steering ?? null;
+    return { steering: steering === null ? null : { ...steering, pushed: (this.byId.get(id)?.reels ?? 0) > REELS }, does: this.doing(id), carry: this.host.carry3D(id), turned: 0 };
   }
 
-  /** What a controller did in the last step besides going its way: whether something carried it, how fast it rose, how low it is and what its hands did (on a ladder what they do on a wall). */
-  doing(id: string): Doing {
+  /** Whether something carried a controller in the last step, how fast it rose, how low it is and what its hands did (on a ladder what they do on a wall). */
+  private doing(id: string): Doing {
     const status = this.host.status3D(id);
     const { hz } = this.host;
     const { x, y, z } = this.result(id)?.applied ?? { x: 0, y: 0, z: 0 };
@@ -428,6 +432,9 @@ export class PlayerControllers {
     let any = false;
     for (const c of this.byId.values()) {
       if (c.impulse !== null || c.letGo) any = true;
+      // It catches itself as it brakes.
+      if (c.reels > 0) c.reels = Math.max(0, c.reels - (this.host.status3D(c.id)?.steering?.deceleration ?? Infinity) / this.host.hz);
+      if (c.impulse !== null) c.reels += Math.hypot(c.impulse[0], c.impulse[2]);
       c.impulse = null;
       c.letGo = false;
     }
@@ -636,6 +643,7 @@ export class PlayerControllers {
   startRun(): void {
     this.clearImpulses();
     this.clearStaged();
+    for (const c of this.byId.values()) c.reels = 0;
     const curr = this.host.curr();
     const port = this.host.physics3d;
     const rebuild = typeof port?.restartWorld === 'function';

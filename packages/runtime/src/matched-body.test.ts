@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { AnimatorControllerLike } from './animator';
 import { AnimatorSystem } from './animator-system';
 import { angleDelta, approach2, turnToward } from './character-moves';
+import { ON_FOOT } from './motion-path';
 import { RigPoser } from './rig-pose';
 import { clipRef, WALKER_CLIPS, walkerClip, walkerRig, type WalkerClip } from './test-walker';
 import type { TransformState } from './types';
@@ -59,8 +60,8 @@ function game({ controller: c = controller(), rig = RIG, turned = 0, steered = t
   };
   const sys = new AnimatorSystem([c], {
     hz: HZ, seed: 7, characterIds: () => (steered ? ['player'] : []), transformOf: (id) => (id === 'player' ? (player as unknown as TransformState) : undefined), grounded: () => at.grounded,
-    steering: () => ({ vx: at.vx, vz: at.vz, toX: at.toX, toZ: at.toZ, acceleration: 4, deceleration: 4, turn: at.turn, turnSpeed: 4 }),
-    carry: () => at.carry, inactive: () => new Set(), stepIndex: () => 0, rigOf: (id) => (id === 'model' ? poser : null), worldMatrix, warn: (m) => warnings.push(m),
+    going: { has: (id) => steered && id === 'player', of: () => ({ steering: { vx: at.vx, vz: at.vz, toX: at.toX, toZ: at.toZ, acceleration: 4, deceleration: 4, turn: at.turn, turnSpeed: 4 }, does: ON_FOOT, carry: at.carry, turned: 0 }) },
+    inactive: () => new Set(), stepIndex: () => 0, rigOf: (id) => (id === 'model' ? poser : null), worldMatrix, warn: (m) => warnings.push(m),
   });
   sys.add([
     { id: 'player', name: 'player', components: { transform: { position: [2, 0, 1] } } },

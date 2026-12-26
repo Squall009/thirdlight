@@ -3,6 +3,7 @@ import { mat4 } from '@thirdlight/shared';
 import { describe, expect, it } from 'vitest';
 
 import type { AnimatorMatchLike } from './animator';
+import type { Steering } from './character-moves';
 import type { ParkourWay } from './character-parkour';
 import { MotionFrames } from './motion-frames';
 import { MotionMatch } from './motion-match';
@@ -109,11 +110,11 @@ function character(clips: readonly AcrobatClip[] = ALL, carrier: 'root' | 'hips'
   path.move(at.x, at.z, at.yaw, 1, null, DT);
   const match = new MotionMatch(motionOf(clips), framesOf(clips, carrier), path);
   const seenClips: string[] = [];
-  /** A step: it is at `to`, and does this. */
-  const step = (to: PathPoint, does: Doing = ON_FOOT, speed = 0): void => {
+  /** A step: it is at `to`, and does this, on its way straight on at `speed` (`by`: what else its steering is). */
+  const step = (to: PathPoint, does: Doing = ON_FOOT, speed = 0, by: Partial<Steering> = {}): void => {
     Object.assign(at, to);
     const [vx, vz] = [Math.sin(at.yaw) * speed, Math.cos(at.yaw) * speed];
-    path.move(at.x, at.z, at.yaw, 1, does.hands === null ? { vx, vz, toX: vx, toZ: vz, acceleration: 8, deceleration: 8, turn: 0, turnSpeed: 6 } : null, DT);
+    path.move(at.x, at.z, at.yaw, 1, does.hands === null ? { vx, vz, toX: vx, toZ: vz, acceleration: 8, deceleration: 8, turn: 0, turnSpeed: 6, ...by } : null, DT);
     path.does = does;
     match.step(DT);
     const { clip } = match.now();
@@ -240,6 +241,50 @@ describe('a jump in a clip', () => {
     falls(60);
     expect(c.match.clips()).toHaveLength(1);
     expect(c.match.clips()[0]!.time).toBeCloseTo(JUMP.to, 1);
+  });
+});
+
+describe('a push', () => {
+  /** Thrown to its left at 3 m/s it catches itself within 1 m, and is upright again after a while. */
+  const caught = (t: number): number => 3 * Math.min(t, 2 / 3) - (4.5 * Math.min(t, 2 / 3) ** 2) / 2;
+  /** Its feet hold their ground and follow one after the other. */
+  const steps = (t: number): Moment['feet'] => {
+    const by = (from: number): number => Math.min(1, Math.max(0, (t - from) / 0.25));
+    const [left, right] = [by(0.1), by(0.35)];
+    return [heldAt([0.1 + left, 0.08 + 0.1 * Math.sin(Math.PI * left), 0], { x: caught(t) }), heldAt([right - 0.1, 0.08 + 0.1 * Math.sin(Math.PI * right), 0], { x: caught(t) })];
+  };
+  const reel: AcrobatClip = { name: 'Reel', duration: 1.6, use: 'pushed', moment: (t) => ({ at: { x: caught(t) }, hips: [0, 0.95 - 0.1 * Math.sin((Math.PI * Math.min(t, 1.4)) / 1.4), 0], feet: steps(t) }) };
+  const aside: AcrobatClip = { name: 'Aside', duration: 1.6, moment: (t) => ({ at: { x: caught(t) }, feet: steps(t) }) };
+  /** It goes a metre to its left like that, and stands. */
+  const goes = (c: ReturnType<typeof character>, pushed: boolean): void => {
+    const from = { ...c.at };
+    for (let i = 1; i <= 120; i += 1) {
+      const [t, x] = [i * DT, 3 - 4.5 * i * DT];
+      const v = goOn({ ...ORIGIN, yaw: from.yaw }, { ...ORIGIN, x: Math.max(0, x) });
+      c.step(goOn(from, { ...ORIGIN, x: caught(t) }), ON_FOOT, 0, { vx: v.x, vz: v.z, deceleration: 4.5, ...(x > 0.4 && pushed ? { pushed } : {}) });
+    }
+  };
+
+  it('is what begins the clips for it: they catch themselves in them, and stand', () => {
+    const c = character([...GOING, reel]);
+    c.go(0.5, 0);
+    goes(c, true);
+    expect(c.seen.slice(0, 2)).toEqual(['Stand', 'Reel']);
+    expect(c.now()).toBe('Stand');
+    expect(c.match.apart().distance).toBeLessThan(0.05);
+  });
+
+  it('is not had by who goes that way by themselves', () => {
+    const c = character([...GOING, reel, aside]);
+    c.go(0.5, 0);
+    goes(c, false);
+    expect(c.seen).toContain('Aside');
+    expect(c.seen).not.toContain('Reel');
+    // Without a clip for it a push is shown by what goes that way.
+    const none = character([...GOING, aside]);
+    none.go(0.5, 0);
+    goes(none, true);
+    expect(none.seen).toContain('Aside');
   });
 });
 

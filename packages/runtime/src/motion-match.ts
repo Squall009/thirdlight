@@ -81,7 +81,7 @@ const FALLS_AFTER = 0.12;
 
 /** What it plays from when no clip is for what it does; whoever has none of these goes on as on their feet. */
 const INSTEAD: Readonly<Record<Use, readonly Use[]>> = Object.freeze({
-  stand: [], crouch: [], prone: ['crouch'], air: [],
+  stand: [], crouch: [], prone: ['crouch'], pushed: [], air: [],
   grab: ['hang', 'air'], hang: ['air'], corner: ['hang', 'wall', 'air'], climbUp: ['air'], jumpUp: ['leap', 'air'], leap: ['jumpUp', 'air'], wall: ['hang', 'air'], vault: ['air'],
 });
 
@@ -252,6 +252,11 @@ export class MotionMatch implements AnimatorMatch {
       const [vx, vz] = seen(path.now.yaw, path.vx / path.scale, path.vz / path.scale);
       const by = [vx - pose[HIPS_SPEED]!, -pose[HIPS_SPEED + 1]!, vz - pose[HIPS_SPEED + 2]!];
       for (const at of [HIPS_SPEED, FEET_SPEED, FEET_SPEED + 3]) by.forEach((v, k) => (pose[at + k]! += v));
+    } else if (path.jolted) {
+      // A push takes the body along at once, but not the feet.
+      const [x, z] = seen(this.body.yaw, path.jolt.x / path.scale, path.jolt.z / path.scale);
+      pose[HIPS_SPEED]! += x;
+      pose[HIPS_SPEED + 2]! += z;
     }
     return pose;
   }
@@ -276,7 +281,7 @@ export class MotionMatch implements AnimatorMatch {
     const search = frames.search(this.use) ?? frames.search('stand')!;
     this.lookAhead(1);
     search.want(this.wanted, null, this.ahead);
-    const at = frames.whereIs(search.nearest(this.wanted)?.frame ?? 0);
+    const at = frames.whereIs(search.nearest(this.wanted, Infinity, path.pushed)?.frame ?? 0);
     this.parts = [{ clip: at.clip, time: at.time, age: Infinity, fade: this.blend, at: null }];
   }
 
@@ -305,7 +310,9 @@ export class MotionMatch implements AnimatorMatch {
     return this.goes === 'wall' && hands !== null ? [hands.along, hands.up, 0] : this.path.wants();
   }
 
+  /** Whether what it is after has changed, or something has thrown it off its way. */
   private askedAnew(): boolean {
+    if (this.path.jolted) return true;
     const now = this.wants();
     if (now === null || this.asked === null) return now !== this.asked;
     const [a, b] = [this.asked, now];
@@ -324,7 +331,8 @@ export class MotionMatch implements AnimatorMatch {
     search.want(this.wanted, body, this.ahead);
     const current = frames.frameAt(newest.clip, newest.time);
     const going = ending ? Infinity : search.distance(current, this.wanted) * (1 - BETTER) - BETTER;
-    const found = search.nearest(this.wanted, going);
+    // What only a push starts goes on after it, until something else fits better.
+    const found = search.nearest(this.wanted, going, this.path.pushed);
     if (found === null) {
       // It lands in the clip it flew in: from here on that goes by itself.
       newest.at = null;

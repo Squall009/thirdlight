@@ -29,7 +29,14 @@ export interface Steering {
   /** How far it still turns (signed), and how fast; null: the controller does not turn it. */
   readonly turn: number | null;
   readonly turnSpeed: number;
+  /** m: how far it still goes before it stops (absent: as long as it is steered like this). */
+  readonly stopsIn?: number;
+  /** A push gave it part of its velocity, and it has not caught itself yet. */
+  readonly pushed?: boolean;
 }
+
+/** m/s: what a push leaves somebody with, when that is enough to throw them off their stride. */
+export const REELS = 0.4;
 
 /** What the controller reports about itself (the runtime's `characterState` reads it). */
 export interface Character3DStatus {

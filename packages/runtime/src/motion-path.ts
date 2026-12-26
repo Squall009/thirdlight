@@ -35,6 +35,20 @@ export interface Doing {
 /** It goes about on its feet. */
 export const ON_FOOT: Doing = Object.freeze({ grounded: true, vy: 0, stance: 'stand', hands: null });
 
+/** How somebody goes about in a step, as what moves them knows it. */
+export interface Going {
+  /** Where they are taken and how fast they get there (null: they are only watched). */
+  readonly steering: Steering | null;
+  readonly does: Doing;
+  /** m: how far what they stand on has moved them. */
+  readonly carry: readonly [number, number, number];
+  /** rad: how far to the left of its own facing their object is drawn. */
+  readonly turned: number;
+}
+
+/** Nobody knows more of an object than where it is. */
+export const ONLY_SEEN: Going = Object.freeze({ steering: null, does: ON_FOOT, carry: Object.freeze([0, 0, 0] as const), turned: 0 });
+
 /** Steps a second a steered path is worked out in. */
 const RATE = 30;
 /** How soon a watched object's speed and turn are believed (seconds), and how long its turn goes on. */
@@ -42,6 +56,8 @@ const WATCHED = 0.1;
 const TURN_LASTS = 0.25;
 /** An object further from its last place than it could have moved was put there (metres a second). */
 const PLACED_AT = 60;
+/** m/s: a steered velocity that changes by more than this in one step was changed from outside: by a push, by a wall. */
+const JOLT = 0.5;
 
 export class MotionPath {
   /** The place on the ground, the facing, and the ground velocity (metres, radians, seconds). */
@@ -50,6 +66,8 @@ export class MotionPath {
   vz = 0;
   /** How it went in the last step, without what it stands on. */
   readonly went = { x: 0, z: 0, yaw: 0 };
+  /** What something outside has changed its velocity by in the last step (0: nothing has). */
+  readonly jolt = { x: 0, z: 0 };
   does: Doing = ON_FOOT;
   /** Metres of the world in one of the model's units. */
   scale = 1;
@@ -86,7 +104,10 @@ export class MotionPath {
       this.turning += (this.went.yaw / dt - this.turning) * k;
     }
     // A steered object's velocity is known.
+    this.jolt.x = this.jolt.z = 0;
     if (steering !== null) {
+      const [x, z] = [steering.vx - this.vx, steering.vz - this.vz];
+      if (!this.placed && Math.hypot(x, z) > JOLT + Math.max(steering.acceleration, steering.deceleration) * dt) Object.assign(this.jolt, { x, z });
       this.vx = steering.vx;
       this.vz = steering.vz;
     }
@@ -96,6 +117,16 @@ export class MotionPath {
     this.scale = scale;
     this.steering = steering;
     this.seen = true;
+  }
+
+  /** Something outside has changed how it goes in the last step. */
+  get jolted(): boolean {
+    return this.jolt.x !== 0 || this.jolt.z !== 0;
+  }
+
+  /** A push has it, and it has not caught itself yet. */
+  get pushed(): boolean {
+    return this.steering?.pushed === true;
   }
 
   /** What it wants to do, as numbers that jump when the steering does (null: watched, it gives no warning). */
@@ -117,6 +148,7 @@ export class MotionPath {
     let { x, z } = this.now;
     let [vx, vz] = [this.vx, this.vz];
     let time = 0;
+    let left = s?.stopsIn ?? Infinity;
     seconds.forEach((t, i) => {
       const turned = this.turned(t);
       const yaw = this.now.yaw + turned;
@@ -128,10 +160,12 @@ export class MotionPath {
       }
       while (time < t - 1e-9) {
         const dt = Math.min(1 / RATE, t - time);
-        const rate = speedsUp(vx, vz, s.toX, s.toZ) ? s.acceleration : s.deceleration;
-        const [ux, uz] = approach2(vx, vz, s.toX, s.toZ, rate * dt);
+        const [toX, toZ] = (vx * vx + vz * vz) / (2 * s.deceleration) < left ? [s.toX, s.toZ] : [0, 0];
+        const rate = speedsUp(vx, vz, toX, toZ) ? s.acceleration : s.deceleration;
+        const [ux, uz] = approach2(vx, vz, toX, toZ, rate * dt);
         x += ((vx + ux) / 2) * dt;
         z += ((vz + uz) / 2) * dt;
+        left -= (Math.hypot(vx + ux, vz + uz) / 2) * dt;
         [vx, vz] = [ux, uz];
         time += dt;
       }
