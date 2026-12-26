@@ -21,7 +21,7 @@
  *   delete took out of the game folder, so undo can put them back.
  */
 import { createHash } from 'node:crypto';
-import { lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, utimesSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 
 import { audioLoadOf, DEFAULT_ASSET_FOLDER, isValidSourcePath, MAX_FOLDER_DEPTH, textureHasStreamableChain, textureStreamingOf, DIGEST_RE, isDigest } from '@thirdlight/project-model';
@@ -559,8 +559,8 @@ export function putBackReplaced(core: Core, ctx: ContentContext, rel: string, wr
   if (digestOfGameFile(ctx, rel) === written) putBack(core, ctx, rel, had, null);
 }
 
-/** Renew held bytes' time: bytes an undo may still need are kept for the whole retention. */
-function touch(path: string): void {
+/** Renew a file's or folder's time: what is asked for again is kept as long as what was just written (held bytes, leftovers.ts). */
+export function touch(path: string): void {
   try {
     const now = new Date();
     utimesSync(path, now, now);
@@ -601,6 +601,13 @@ export interface ImportKey {
   readonly importer: string;
   readonly importerVersion: string;
   readonly settings: Readonly<Record<string, unknown>>;
+  /**
+   * What it is assembled of, when that is several files (a texture array, a
+   * decal page): their digests. `sourceDigest` is then no file's, and the
+   * entry says by this list whether anything still uses it (leftovers.ts).
+   * No part of the key.
+   */
+  readonly madeOf?: readonly string[];
 }
 
 function canonical(v: unknown): string {
@@ -645,6 +652,41 @@ export function importedArtifactFile(dir: string, key: ImportKey, digest: string
   return segs === null || !DIGEST_RE.test(digest) ? null : join(dir, ...segs, artifactName(digest));
 }
 
+/** The list in the entry of something assembled (`ImportKey.madeOf`). */
+const MADE_OF_NAME = 'made-of.json';
+
+/** Say in an entry what it was assembled of (one that could not be written is written when the entry is next found). */
+function noteMadeOf(dir: string, madeOf: readonly string[]): void {
+  const tmp = join(dir, `.${MADE_OF_NAME}.${process.pid}.tmp`);
+  try {
+    writeFileSync(tmp, JSON.stringify([...new Set(madeOf)]));
+    renameSync(tmp, join(dir, MADE_OF_NAME));
+  } catch {
+    // a cache: the entry only stays longer than it is used
+  }
+}
+
+/** What an entry says it was assembled of (null: it does not say). */
+export function readMadeOf(dir: string): string[] | null {
+  try {
+    const list: unknown = JSON.parse(readFileSync(join(dir, MADE_OF_NAME), 'utf8'));
+    return Array.isArray(list) && list.every(isDigest) ? list : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * An entry found or written counts as new, and so does what else is kept of the
+ * same file: the command that names it may be still to come. An assembled one
+ * from before the lists says from now on what it is made of.
+ */
+function renewImported(dir: string, key: ImportKey): void {
+  if (key.madeOf !== undefined && !existsSync(join(dir, MADE_OF_NAME))) noteMadeOf(dir, key.madeOf);
+  touch(dir);
+  touch(dirname(dir));
+}
+
 /** Store what an importer made (write-once by digest; an existing entry is kept). */
 export function writeImported(core: Core, ctx: ContentContext, key: ImportKey, bytes: Uint8Array): { ok: true; digest: string } | { ok: false; error: CommandError } {
   const segs = importCacheSegments(key);
@@ -653,7 +695,10 @@ export function writeImported(core: Core, ctx: ContentContext, key: ImportKey, b
   const dir = join(ctx.dir, ...segs);
   const target = join(dir, artifactName(digest));
   const existing = readBlobBytes(target);
-  if (existing.ok && sha256HexNative(existing.bytes) === digest) return { ok: true, digest };
+  if (existing.ok && sha256HexNative(existing.bytes) === digest) {
+    renewImported(dir, key);
+    return { ok: true, digest };
+  }
   try {
     mkdirSync(dir, { recursive: true, mode: 0o755 });
   } catch {
@@ -661,6 +706,7 @@ export function writeImported(core: Core, ctx: ContentContext, key: ImportKey, b
   }
   const wr = writeAtomic({ dir, target, bytes, allowedPreHashes: [], previousHash: null, ops: core.ops });
   if (!wr.ok) return { ok: false, error: contentPublishFailed('write', wr.failed?.onDiskState, wr.failed?.errno) };
+  renewImported(dir, key);
   return { ok: true, digest };
 }
 
@@ -702,7 +748,9 @@ export function locateImportedByKey(ctx: ContentContext, key: ImportKey): { dige
       if (m === null) continue;
       const path = join(dir, name);
       const st = lstatSync(path);
-      if (st.isFile()) return { digest: m[1]!, byteLength: st.size, real: realpathSync(path) };
+      if (!st.isFile()) continue;
+      renewImported(dir, key);
+      return { digest: m[1]!, byteLength: st.size, real: realpathSync(path) };
     }
   } catch {
     // no folder yet: nothing cached
@@ -757,6 +805,7 @@ export function readHeader(ctx: ContentContext, key: ImportKey): ImportHeader | 
   try {
     const h = JSON.parse(new TextDecoder().decode(r.bytes)) as ImportHeader;
     if (h.sourceDigest !== key.sourceDigest || typeof h.kind !== 'string' || typeof h.sourceByteLength !== 'number') return null;
+    renewImported(join(ctx.dir, ...segs), key);
     return h;
   } catch {
     return null;

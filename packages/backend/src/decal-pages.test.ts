@@ -28,7 +28,7 @@ import { composePageRgba, type ComposeLayer } from './decal-page-compose';
 import { encodeRgbaPng } from './image-thumbnail';
 import { KTX2_TRANSFER_LINEAR, KTX2_TRANSFER_SRGB, ktx2LevelData, readKtx2 } from './ktx2-container';
 import { composeKtx2, encodeKtx2, KTX2_SOURCE_PIXELS_MAX, type Ktx2Mode } from './texture-encode';
-import { api, exportContentOf, mkRequestId, startBackend, type TestBackend } from './test-helpers';
+import { ageFiles, api, exportContentOf, mkRequestId, startBackend, type TestBackend } from './test-helpers';
 
 const REPO = resolve(import.meta.dirname, '..', '..', '..');
 const PID = 'demo-0001';
@@ -189,6 +189,18 @@ describe('decal pages in a real export', () => {
     expect(stats.composed).toBe(composed);
     expect(stats.cached).toBeGreaterThanOrEqual(2);
     console.log(`decal pages export: cold ${coldMs.toFixed(0)} ms, warm ${warmMs.toFixed(0)} ms`);
+  }, 180_000);
+
+  it('pages, and arrays of them, say what they are made of, so removing what nothing uses keeps them', async () => {
+    // Agreed to so long ago that one which does not say goes.
+    writeFileSync(game('.thirdlight', 'leftovers.json'), JSON.stringify({ agreedAt: new Date(Date.now() - 40 * 86_400_000).toISOString() }));
+    ageFiles(game());
+    const removed = await api(`${tb.authUrl}/api/v1/admin/projects/${PID}/leftovers`, { token: tb.adminToken, origin: null });
+    expect(removed.status, JSON.stringify(removed.json)).toBe(200);
+    const { composed, arrays, cached } = tb.backend._test.decalPages.stats;
+    expect((await exportNow()).status).toBe(200);
+    expect(tb.backend._test.decalPages.stats).toMatchObject({ composed, arrays });
+    expect(tb.backend._test.decalPages.stats.cached).toBeGreaterThan(cached);
   }, 180_000);
 
   it("the editor's decal atlas reads the build's pages, and Rebuild pages makes the export's arrays (from the cache)", async () => {

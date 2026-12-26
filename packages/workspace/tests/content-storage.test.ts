@@ -147,7 +147,7 @@ describe('blob reads and integrity (workspace.md §13)', () => {
 
     const integrity = ctx.svc.contentIntegrity(PROJECT_ID);
     if (!integrity.ok) throw new Error('integrity failed');
-    expect(integrity.summary).toMatchObject({ total: 2, ok: 2, missing: 0, corrupt: 0, orphanBlobs: 0 });
+    expect(integrity.summary).toMatchObject({ total: 2, ok: 2, missing: 0, corrupt: 0 });
     expect(integrity.entries.find((e) => e.assetId === MODEL && e.version === 1)!.referenced).toBe(true);
 
     // An unknown asset/version is the accepted not-found error, never a read.
@@ -189,20 +189,6 @@ describe('blob reads and integrity (workspace.md §13)', () => {
     const integrity = ctx.svc.contentIntegrity(PROJECT_ID);
     if (!integrity.ok) throw new Error('integrity failed');
     expect(integrity.summary).toMatchObject({ total: 2, ok: 1, corrupt: 1 });
-    ctx.svc.dispose();
-  });
-
-  it('reports orphan blobs as harmless (no GC; retained + counted only)', () => {
-    ctx = setup();
-    const orphan = new TextEncoder().encode('orphan, unreferenced\n');
-    const orphanDigest = sha256Hex(orphan);
-    writeFileSync(blobPath(ctx, orphanDigest), orphan);
-    const integrity = ctx.svc.contentIntegrity(PROJECT_ID);
-    if (!integrity.ok) throw new Error('integrity failed');
-    expect(integrity.summary.orphanBlobs).toBe(1);
-    // Harmless: a read of a catalog version still succeeds.
-    expect(ctx.svc.readBlob(PROJECT_ID, { assetId: MODEL, version: 1 }).ok).toBe(true);
-    expect(existsSync(blobPath(ctx, orphanDigest))).toBe(true);
     ctx.svc.dispose();
   });
 

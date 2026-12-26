@@ -42,6 +42,7 @@ import { createFarCacheJobs } from './far-cache-runner';
 import { createLandscapeThreads } from './landscape-runner';
 import { backupThread } from './backup-jobs';
 import { createBackups } from './backups';
+import { createLeftovers } from './leftovers';
 
 /** A thread's script beside the bundle (null from source: its work is done in process). */
 const besideBundle = (file: string): URL | null => {
@@ -284,9 +285,11 @@ export function createBackend(
     onChecked: (projectId) => {
       checks.missingFiles.refresh(projectId);
       warmPlay?.(projectId);
+      void leftovers.afterCheck(projectId);
     },
   });
   let warmPlay: ((projectId: string) => void) | undefined;
+  const leftovers = createLeftovers({ service, requireAuth, log: logStartup });
 
   const sessionView = (s: SessionRecord): SessionView => {
     const v: SessionView = {
@@ -473,7 +476,7 @@ export function createBackend(
     voxels: { info: voxels.info, region: voxels.region, plants: voxels.plants, heldIds: voxels.heldIds, farInfo: voxels.farInfo, farRegion: voxels.farRegion, farBake: voxels.farBake, layerFocus: voxels.layerFocus, layerStack: voxels.layerStack, layerSelect: voxels.layerSelect, layerBiome: voxels.layerBiome },
     lighting: { bake: lightingBake.start, bakeJob: async (req, res, projectId, jobId) => lightingBake.read(req, res, projectId, jobId) },
     play: { start: playStartRoute, progress: playProgressRoute, stop: playStopRoute, snapshot: playSnapshotRoute, relay: relayRoute, input: inputRelayRoute, control: gameControlRoute, observe: gameObserveRoute, recording: playRecordings.fileRoute, recordingScript: playRecordings.scriptRoute },
-    admin: { createProject: adminCreateProject, registerProject: adminRegisterProject, unregisterProject: adminUnregisterProject, projectOp: adminProjectOp, exportProject: adminExportRoute, backups: backups.listRoute, makeBackup: backups.makeRoute, restoreBackup: backups.restoreRoute },
+    admin: { createProject: adminCreateProject, registerProject: adminRegisterProject, unregisterProject: adminUnregisterProject, projectOp: adminProjectOp, exportProject: adminExportRoute, backups: backups.listRoute, makeBackup: backups.makeRoute, restoreBackup: backups.restoreRoute, leftovers: leftovers.listRoute, removeLeftovers: leftovers.removeRoute },
     // Everything else is the editor's static bundle. The page gets its (non-secret) config injected here;
     // access tokens are never part of any served page. Cross-origin isolated when configured (Play may then
     // share memory with its worker).

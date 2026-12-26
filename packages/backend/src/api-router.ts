@@ -92,6 +92,8 @@ export interface ApiRoutes {
     readonly backups: Route<[projectId: string]>;
     readonly makeBackup: Route<[projectId: string]>;
     readonly restoreBackup: Route<[projectId: string]>;
+    readonly leftovers: Route<[projectId: string]>;
+    readonly removeLeftovers: Route<[projectId: string]>;
   };
   /** Everything outside the API: the editor's static bundle. */
   readonly staticBundle: (req: IncomingMessage, res: ServerResponse, path: string) => void;
@@ -323,6 +325,12 @@ export function makeApiRouter(r: ApiRoutes) {
       if (parts.length === 7) return only('POST', () => admin.restoreBackup(req, res, parts[4]!));
       if (method === 'GET') await admin.backups(req, res, parts[4]!);
       else await only('POST', () => admin.makeBackup(req, res, parts[4]!));
+      return true;
+    }
+    // GET /api/v1/admin/projects/:projectId/leftovers — what it keeps that nothing uses any more; POST — delete the copies among it, now and from now on at every open
+    if (parts.length === 6 && parts[2] === 'admin' && parts[3] === 'projects' && parts[5] === 'leftovers') {
+      if (method === 'GET') await admin.leftovers(req, res, parts[4]!);
+      else await only('POST', () => admin.removeLeftovers(req, res, parts[4]!));
       return true;
     }
     // POST /api/v1/admin/projects/:projectId/<op>

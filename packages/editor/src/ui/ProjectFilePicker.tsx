@@ -5,6 +5,7 @@
  */
 import { useEffect, useState, type JSX } from 'react';
 import type { ProjectFileListing } from '../session/client';
+import { formatBytes } from '../session/format-bytes';
 import { Dialog } from './Dialog';
 
 type Entry = ProjectFileListing['entries'][number];
@@ -81,10 +82,4 @@ export function ProjectFilePicker(p: Props): JSX.Element {
       </div>
     </Dialog>
   );
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }

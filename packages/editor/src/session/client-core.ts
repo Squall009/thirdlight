@@ -1083,7 +1083,7 @@ export class SessionClientCore extends SessionProjectState {
 }
 
 /** The backend's own headless editor opens the page with `headless=1`. */
-function headlessEditor(): boolean {
+export function headlessEditor(): boolean {
   try {
     return new URLSearchParams(window.location.search).get('headless') === '1';
   } catch {
