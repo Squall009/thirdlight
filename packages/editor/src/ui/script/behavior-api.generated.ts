@@ -962,6 +962,14 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "The voxel worlds of the loaded scenes — read a voxel at a world position (null where the world is not loaded), set, dig and paint regions (read at once; meshes and colliders follow in one swap), wait for a region to load, and the changes sw"
     },
     {
+      "name": "nav",
+      "kind": "property",
+      "detail": "BehaviorNav | undefined",
+      "type": "BehaviorNav",
+      "optional": true,
+      "doc": "Ways over what is solid in the loaded scenes — the way a walker of a size goes from one place to another, the nearest place to stand, whether one can walk straight. Optional like `voxels`."
+    },
+    {
       "name": "water",
       "kind": "property",
       "detail": "BehaviorWater | undefined",
@@ -1975,6 +1983,32 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "method",
       "detail": "(): number",
       "doc": "Seconds since the current mode was entered."
+    }
+  ],
+  "BehaviorNav": [
+    {
+      "name": "findPath",
+      "kind": "method",
+      "detail": "(from: readonly [number, number, number], to: readonly [number, number, number], options?: NavPathOptions | undefined): number",
+      "doc": "Asks for a way a walker goes from `from` to `to` (world metres; the floor under a point, down to 2 m, is meant). Returns the question's id, answered in `ctx.nav.paths` at a later step: most within a few steps, the first ones in a level or a"
+    },
+    {
+      "name": "paths",
+      "kind": "property",
+      "detail": "readonly NavPathAnswer[]",
+      "doc": "The ways (`findPath`) answered at this step's start, in the order asked."
+    },
+    {
+      "name": "nearest",
+      "kind": "method",
+      "detail": "(point: readonly [number, number, number], within?: number | undefined, radius?: number | undefined, height?: number | undefined): readonly [number, number, number] | null",
+      "doc": "The place nearest to a point where a walker can stand, at most `within` metres away (default 2, at most 5), on the floor. Null when there is none, or the floor there has not been read yet: the first time somebody asks about a place that tak"
+    },
+    {
+      "name": "straight",
+      "kind": "method",
+      "detail": "(from: readonly [number, number, number], to: readonly [number, number, number], radius?: number | undefined, height?: number | undefined): boolean",
+      "doc": "Whether a walker gets from one point to another going straight: no wall, no ledge and nothing it does not fit past in between (false also as long as the floor there has not been read). `radius` and `height` are the walker's, as for `findPat"
     }
   ],
   "BehaviorNet": [

@@ -156,7 +156,11 @@ describe('PathSearch', () => {
     const search = new PathSearch(4);
     // A line 0 → 1 → … → n − 1, walked again with ever longer lines.
     for (const n of [3, 50, 7, 3000, 12]) {
-      const g: SearchGraph = { steps: (v, step) => v + 1 < n && step(v + 1, 1) };
+      const g: SearchGraph = {
+        steps: (v, step) => {
+          if (v + 1 < n) step(v + 1, 1);
+        },
+      };
       search.start(g, { from: 0, target: n - 1, estimate: (v) => n - 1 - v });
       expect(search.run()).toBe('found');
       expect(search.cost(n - 1)).toBe(n - 1);
@@ -181,5 +185,62 @@ describe('PathSearch', () => {
     search.forEachSettled(() => listed++);
     expect(listed).toBe(4);
     expect(search.path()).toEqual([0, 1, 2, 3]);
+  });
+
+  it('waits at a node whose steps are not known yet, and gives the same path once they are', () => {
+    for (let k = 0; k < 60; k++) {
+      const n = 30;
+      const s = scrap(400 + k, n, n * 4);
+      const estimate = (v: number): number => dist(s, v, n - 1);
+      const whole = new PathSearch();
+      whole.start(graphOf(s), { from: 0, target: n - 1, estimate });
+      const end = whole.run();
+      // Every node is known only after it was asked for once, half of its steps given by then.
+      const known = new Set<number>();
+      const search = new PathSearch();
+      const steps: SearchGraph['steps'] = (v, step) => {
+        const all = s.adj[v]!;
+        all.slice(0, known.has(v) ? all.length : all.length >> 1).forEach(([to, c]) => step(to, c));
+        if (known.has(v)) return undefined;
+        known.add(v);
+        return 'later';
+      };
+      search.start({ steps }, { from: 0, target: n - 1, estimate });
+      let waited = 0;
+      while (search.run() === 'open') {
+        expect(search.waiting).toBe(true);
+        waited++;
+      }
+      expect(search.waiting).toBe(false);
+      expect(search.status).toBe(end);
+      expect(search.path()).toEqual(whole.path());
+      if (end === 'found') expect(search.cost(n - 1)).toBeCloseTo(whole.cost(n - 1), 9);
+      let listed = 0;
+      search.forEachSettled(() => listed++);
+      expect(listed).toBe(search.settledCount);
+      // Each node but the target was waited for once before it was expanded.
+      expect(waited).toBeGreaterThanOrEqual(search.expanded - 1);
+    }
+  });
+
+  it('with a larger estimate and each node expanded once, looks at fewer nodes for a path hardly dearer', () => {
+    let [exact, quick, nodes, fewer] = [0, 0, 0, 0];
+    for (let k = 0; k < 40; k++) {
+      const n = 400;
+      const s = scrap(7000 + k, n, n * 8);
+      const search = new PathSearch();
+      search.start(graphOf(s), { from: 0, target: n - 1, estimate: (v) => dist(s, v, n - 1) });
+      if (search.run() !== 'found') continue;
+      const cost = search.cost(n - 1);
+      exact += cost;
+      nodes += search.expanded;
+      search.start(graphOf(s), { from: 0, target: n - 1, estimate: (v) => 1.5 * dist(s, v, n - 1), once: true });
+      expect(search.run()).toBe('found');
+      expect(search.cost(n - 1)).toBeLessThanOrEqual(cost * 1.5 + 1e-9);
+      quick += search.cost(n - 1);
+      fewer += search.expanded;
+    }
+    expect(fewer).toBeLessThan(nodes * 0.8);
+    expect(quick).toBeLessThan(exact * 1.15);
   });
 });

@@ -127,8 +127,8 @@ function words(name) {
     .trim();
 }
 const capital = (s) => (s.length === 0 ? s : s[0].toUpperCase() + s.slice(1));
-/** Namespaces whose category is not their capitalized name (an acronym). */
-const CATEGORY_NAMES = { ui: 'UI' };
+/** Namespaces whose category is not their capitalized name (an acronym, a word cut short). */
+const CATEGORY_NAMES = { ui: 'UI', nav: 'Navigation' };
 
 // ---- types -----------------------------------------------------------------------------
 

@@ -109,6 +109,17 @@ describe('internal edges: a seam on a flat face is not a corner', () => {
     });
   }
 
+  it('a run that starts over slides down a cell mesh as the first one did', async () => {
+    const port = await portOf([FLOOR, cellsMesh('cells', [2, 0, -1], [4, 3.5, 1], [1, 0.5, 1])], [1.6, 3, 0]);
+    const ways = [1, 2].map(() => {
+      const way = walk(port, 4, 240).map((r) => [r.position.x, r.position.y, r.position.z, r.grounded]);
+      port.restartWorld!([{ position: { x: 1.6, y: 3, z: 0 } }]);
+      return way;
+    });
+    port.dispose();
+    expect(ways[1]).toEqual(ways[0]);
+  });
+
   const floors: [string, StaticColliderSpec3D[]][] = [
     ['abutting boxes', Array.from({ length: 12 }, (_, i) => box(`tile-${i}`, [i - 2, -1, -2], [i - 1, 0, 2]))],
     ['two cell-mesh pieces meeting at a chunk seam', [cellsMesh('piece-0', [-2, -1, -2], [4, 0, 2], [1, 0.5, 1]), cellsMesh('piece-1', [4, -1, -2], [10, 0, 2], [1, 0.5, 1])]],
