@@ -36,12 +36,14 @@ import { createRebind, type CaptureInputOptions, type CapturedInput } from './br
 import { createInputStatus } from './browser-status';
 import { createPadHold } from './browser-hold';
 import { createUiChannel, uiKeys, type UiKeys, type UiSample } from './browser-ui';
+import { createPlayerDevices, type LocalPlayers } from './player-devices';
 import { VIRTUAL_PAD_ID } from '@thirdlight/project-model/input';
 import { PAD_IN_USE_AXIS } from './virtual-pad';
 import type { InputBindingOptions } from './types';
 
 export type { CaptureInputOptions, CapturedInput } from './browser-rebind';
 export type { UiSample } from './browser-ui';
+export type { LocalPlayers } from './player-devices';
 
 interface VisibilityEventLike {
   target?: unknown;
@@ -56,6 +58,8 @@ function neutral(stepIndex: number): ActionFrame {
   return { stepIndex };
 }
 
+/** The keyboard and the mouse of a player who has neither. */
+const NO_KEYBOARD: Pick<RawDeviceState, 'keys' | 'pressedKeys' | 'pointer'> = { keys: new Set(), pressedKeys: new Set(), pointer: null };
 const CONFIRM_CODES: ReadonlySet<string> = new Set(MENU_CONFIRM_CODES);
 const without = (codes: ReadonlySet<string>): Set<string> => new Set([...codes].filter((c) => !CONFIRM_CODES.has(c)));
 type PadState = NonNullable<RawDeviceState['gamepad']>;
@@ -174,6 +178,23 @@ export interface BrowserInputSource extends ActionSource {
   setUiHitTest(hit: ((x: number, y: number) => boolean) | null): void;
   /** The cursor as it is (the mode asked for, whether the browser holds the lock, whether it is hidden). */
   cursorState(): { mode: 'free' | 'locked'; locked: boolean; hidden: boolean };
+  /**
+   * Who plays at this machine now and how many more a press may let in (null: a game of one player). Every player but
+   * the first has a device of their own and their input under their slot in the frame's `players`; the frame's own
+   * fields stay the first one's. The same object again changes nothing.
+   */
+  setPlayers(players: LocalPlayers | null): void;
+  /** How many presses asked for another player since the last call (the device waits a while for them). */
+  takeJoins(): number;
+  /** What each player at this machine but the first plays with (null: they wait for a free gamepad). */
+  playerDevices(): readonly PlayerDeviceInfo[];
+}
+
+/** A player's own device: its kind and the gamepad's id (clipped). */
+export interface PlayerDeviceInfo {
+  readonly slot: number;
+  readonly device: 'keyboard' | 'gamepad' | null;
+  readonly gamepadId: string | null;
 }
 
 /**
@@ -231,17 +252,22 @@ export function attachBrowserInput(
   let lastPads: (PadState | null)[] = [];
   /** The same pads as polled (a held pad's own state). */
   let polledPads: (PadState | null)[] = [];
+  /** The pads' ids at the last poll, by slot. */
+  let padIds: (string | null)[] = [];
   /** The pad a pad keyboard holds out of the frames. */
   const padHold = createPadHold();
+  /** Whose device is whose in a game with several players at this machine. */
+  const devices = createPlayerDevices(options.inputConfig ?? DEFAULT_INPUT_CONFIG);
   /** The first key or pad button that went down since the last sample (`ActionFrame.press`, for `ctx.input.anyPressed`). */
   let firstPress: { device: 'keyboard' | 'gamepad'; code: string } | null = null;
   /** The device used last (keyboard until a pad button or stick moves). */
   let lastDevice: 'keyboard' | 'gamepad' = 'keyboard';
   /** The id of the pad used last (null: none yet). */
   let lastPadId: string | null = null;
-  const usePad = (id: string): void => {
+  const usePad = (id: string, slot?: number): void => {
     lastDevice = 'gamepad';
     lastPadId = id;
+    if (slot !== undefined) devices.firstPlaysOn(slot, clock());
   };
   /** The host's frame entry source. */
   let frameInput: (() => InputStatusEntry | undefined) | null = null;
@@ -273,13 +299,21 @@ export function attachBrowserInput(
   const freshActivation = (): void => {
     cfg.evaluator.freshActivation();
   };
+  /** The pads of a poll as device state, by slot (null: none there, or not a standard one). */
+  const padStates = (list: ArrayLike<Gamepad | null>): (PadState | null)[] => Array.from(list, (gp) => (gp && gp.connected !== false && gp.mapping === 'standard' ? { buttons: padButtons(gp), axes: padAxes(gp) } : null));
 
   // The parts: rebinding, menu edges, gamepads and the pointer (made before any listener can run).
   const rebind = createRebind({
     padPoll: () => (gamepadEnabled && !detached ? pollGamepads : null),
     usePad,
   });
-  const ui = createUiChannel(rebind, usePad);
+  const ui = createUiChannel(rebind, usePad, {
+    look: (list) => {
+      if (devices.on) devices.look(padStates(list), clock(), rebind.listening());
+    },
+    isTaken: devices.isTaken,
+    isAnothers: devices.isAnothers,
+  });
   const pads = createPadTracker({
     detached: () => detached,
     freshActivation,
@@ -302,9 +336,9 @@ export function attachBrowserInput(
   });
   const pointer = createPointerChannel(target, doc, {
     detached: () => detached,
-    device: () => lastDevice,
+    device: () => (devices.keyboardTaken ? 'keyboard' : lastDevice),
     useMouse: () => {
-      lastDevice = 'keyboard';
+      if (!devices.keyboardTaken) lastDevice = 'keyboard';
     },
     mouseCapture: () => rebind.mouseCapture(),
     suppressWheel: () => cfg.suppressWheel,
@@ -319,10 +353,15 @@ export function attachBrowserInput(
     pushUi: ui.pushUi,
     menu,
     useKeyboard: () => {
-      lastDevice = 'keyboard';
+      if (!devices.keyboardTaken) lastDevice = 'keyboard';
     },
     notePress: (code) => {
-      if (firstPress === null) firstPress = { device: 'keyboard', code };
+      const whose = devices.key(code, clock());
+      if (whose === 'first') {
+        devices.firstPlaysOn('keyboard', clock());
+        if (firstPress === null) firstPress = { device: 'keyboard', code };
+      } else if (whose === 'joins' && devices.first() !== null) lastDevice = 'gamepad'; // (what the first player plays on when a key may join)
+      return whose !== 'joins';
     },
   });
 
@@ -331,6 +370,10 @@ export function attachBrowserInput(
     keys.clear();
     firstPress = null;
     cfg.evaluator.reset();
+    devices.each((e) => {
+      e.reset();
+      e.freshActivation();
+    });
     pointer.suspend();
     menu.clear('all'); // focus/visibility loss: every held key/button and the
     // menu latch clear
@@ -441,16 +484,18 @@ export function attachBrowserInput(
       try {
         const list = pollGamepads();
         rebind.pollCapture(list);
-        active = pads.pickActive(list);
-        const press = pads.notePresses(list, firstPress !== null || rebind.listening(), padHold.heldSlot());
+        polledPads = padStates(list);
+        padIds = Array.from(list, (gp) => (gp ? clipDeviceId(gp.id) : null));
+        devices.look(polledPads, clock(), rebind.listening());
+        active = pads.pickActive(list, devices.isTaken);
+        const press = pads.notePresses(list, firstPress !== null || rebind.listening(), (slot) => slot === padHold.heldSlot() || devices.isTaken(slot));
         if (press !== null) firstPress = press;
-        polledPads = Array.from(list, (gp) => (gp && gp.connected !== false && gp.mapping === 'standard' ? { buttons: padButtons(gp), axes: padAxes(gp) } : null));
         lastPads = padHold.apply(polledPads);
         lastPad = null;
         if (active !== null) {
           activeSlot = Array.prototype.indexOf.call(list, active) as number;
           lastPad = lastPads[activeSlot] ?? null;
-          if (active.buttons.some((b) => b?.pressed === true) || active.axes.some((v) => Math.abs(v ?? 0) > PAD_IN_USE_AXIS)) usePad(clipDeviceId(active.id));
+          if (active.buttons.some((b) => b?.pressed === true) || active.axes.some((v) => Math.abs(v ?? 0) > PAD_IN_USE_AXIS)) usePad(clipDeviceId(active.id), activeSlot);
         }
       } catch (error) {
         markUnavailable('gamepad', `getGamepads failed: ${messageOf(error)}; keyboard-only`);
@@ -468,14 +513,24 @@ export function attachBrowserInput(
     const pointerFrame = pointer.sample();
     const rawPointer = pointer.take();
     pointer.present();
-    const raw: RawDeviceState = { keys: keys.actionHeld, pressedKeys: keys.actionPressed, gamepad: gamepadEnabled ? lastPad : null, pads: gamepadEnabled ? lastPads : [], pointer: rawPointer, now: clock() };
+    const now = clock();
+    const others = devices.sample(gamepadEnabled ? lastPads : [], { keys: keys.actionHeld, pressedKeys: keys.actionPressed, pointer: rawPointer, sample: pointerFrame }, now, activeMaps === null ? undefined : actionActive);
+    // The first player's actions read every device nobody else has.
+    const taken = devices.keyboardTaken;
+    if (!taken && (keys.actionHeld.size > 0 || (rawPointer !== null && rawPointer.pressed !== 0))) devices.firstPlaysOn('keyboard', now);
+    const raw: RawDeviceState = {
+      ...(taken ? NO_KEYBOARD : { keys: keys.actionHeld, pressedKeys: keys.actionPressed, pointer: rawPointer }),
+      gamepad: gamepadEnabled ? lastPad : null,
+      pads: !gamepadEnabled ? [] : devices.on ? lastPads.map((p, i) => (devices.isTaken(i) ? null : p)) : lastPads,
+      now,
+    };
     // A consumed menu confirm still held: the game's actions must not see that press until it
     // is released (the ui map's own actions still do).
     const game = suppressed.keyboard || suppressed.gamepad ? withoutConfirm(raw, suppressed, activeSlot) : undefined;
     const actions = cfg.evaluator.sample(raw, activeMaps === null ? undefined : actionActive, game);
     keys.actionPressed.clear();
     pointer.clearEdges();
-    return { stepIndex, actions, ...(pointerFrame !== null ? { pointer: pointerFrame } : {}) };
+    return { stepIndex, actions, ...(pointerFrame !== null && !taken ? { pointer: pointerFrame } : {}), ...(others !== null ? { players: others } : {}) };
   };
 
   const reset = (reason?: string): void => suspend(reason ?? 'reset');
@@ -540,13 +595,24 @@ export function attachBrowserInput(
       activeMaps = next;
       const isGameplay = next === null || next.has('gameplay');
       // Back to gameplay: a key or button still held from the menu must be released before it moves or jumps.
-      if (!wasGameplay && isGameplay) cfg.evaluator.holdUntilReleased();
+      if (wasGameplay || !isGameplay) return;
+      cfg.evaluator.holdUntilReleased();
+      devices.each((e) => e.holdUntilReleased());
     },
     configure(inputConfig: InputConfigLike): void {
       cfg = bindingConfig(inputConfig);
+      devices.configure(inputConfig);
       keys.clear();
       freshActivation();
     },
+    setPlayers(players: LocalPlayers | null): void {
+      const was = devices.first();
+      devices.set(players);
+      // Whoever is the first now has only just taken these devices: what is held on them is no press of theirs.
+      if (devices.first() !== was) freshActivation();
+    },
+    takeJoins: devices.takeRequests,
+    playerDevices: () => devices.devices().map(({ slot, device }) => ({ slot, device: device === null ? null : device === 'keyboard' ? ('keyboard' as const) : ('gamepad' as const), gamepadId: typeof device === 'number' ? (padIds[device] ?? null) : null })),
     capturePadButton: rebind.capturePadButton,
     captureKey: rebind.captureKey,
     detach,

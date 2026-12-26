@@ -357,8 +357,8 @@ project scripts (in its own repository when it has one).
 - **Input**: named actions only (input frame version 2); the character
   controller reads the actions it names (`moveAction`, `jumpAction`,
   `runAction`; defaults `move`, `jump`, `run`).
-- **Local co-op**: any number of player controllers share the view (see
-  [Several player controllers](scenes-and-cameras.md#several-player-controllers-local-co-op)).
+- **Local co-op**: up to four players at one machine, each on their own device, joining with a press (see
+  [Several players](players.md)); any number of player controllers share the view.
 - **Removed game data**: a game block, a level flow, enemies, game zones,
   the session camera follow and pickups are refused where a document still
   holds them: the project does not open; the open error names each problem

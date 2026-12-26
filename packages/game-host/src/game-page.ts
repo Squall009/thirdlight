@@ -31,7 +31,7 @@
  * Browser-only (DOM, WebGL/WebGPU, Web Audio, Web Crypto).
  */
 import { pageFlagOn, sha256HexAsync, type SystemFamilies } from '@thirdlight/shared';
-import { audioSpatialOf, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, PHYSICS_3D_MODULE_ID, scanDependencies, spriteTimings, textureBudgetBoundOf, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type PadStyle, type ModelColliderTable, type SaveSchema, type SpriteSheet, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
+import { audioSpatialOf, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, PHYSICS_3D_MODULE_ID, scanDependencies, spriteTimings, textureBudgetBoundOf, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type PlayersConfig, type ModelColliderTable, type SaveSchema, type SpriteSheet, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
 import { assetVersionKey, createResourceManager, fixedStepHzOf, voxelCoverTable, type VoxelCoverTable, ownRenderSettingsOf, EMBEDDED_TEXTURES_LISTED, embeddedTextureBytes, qualityLevelOf, qualityLevelsOf, renderSettingsOf, seeThroughSettingsOfProject, type ResourceManager, type ResourceObservation, type NetLinkConditions } from '@thirdlight/runtime';
 import { attachBrowserInput, DEFAULT_INPUT_CONFIG, DEFAULT_INPUT_CONFIG_3D, focusGameSurface, type InputConfigLike } from '@thirdlight/input';
 import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, lateCopiesFromUrl, rowMergeFromUrl, poseSkipFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, createModelFileReader, type ModelFileReader, SCATTER_URL_PARAM, SPLINES_URL_PARAM, SPRINGS_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, staticShiftFromUrl, SKIN_BATCHING_URL_PARAM, SHARE_ROWS_URL_PARAM, SET_SHADOWS_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, type StreamSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
@@ -42,6 +42,7 @@ import { voxelWorkersArriving, type ShippedVoxelWorld } from './voxel-shipped';
 import { pagePlants, type PagePlantsRead, type PlantTilesRead } from './voxel-plants-page';
 import type { FollowedVoxelPorts, PlayVoxelChange, VoxelStreamsReport } from './voxel-play';
 import { voxelMeter } from './voxel-meter';
+import { createRelayPageInput } from './relay-page';
 import { withNearLight } from './frame-stats';
 import { startAudioUnlock, type AudioUnlockTarget, type AutoplayPolicy } from './audio-unlock';
 import type { EffectDefLike, EnvironmentLike, FrameDrawnInfo, RendererInfo, TextureStreamer, LightingBakeLike, MaterialDefLike, MaterialFunctionLike, SceneAdapter, SceneAdapterModels, SceneAdapterOptions, WindLike } from '@thirdlight/three-adapter';
@@ -113,8 +114,6 @@ import {
   type ManifestBufferRow,
   type ManifestContentFileRowLike,
   type ManifestSceneRow,
-  type RelayEffect,
-  RelayUiEdges,
   type RemoteSimulation,
   type SimPipelineStats,
   type RuntimeCatalog,
@@ -169,6 +168,8 @@ export interface GamePageManifest {
   dialogue?: RuntimeDialogueData;
   /** The game modes (the runtime switches them; the first is the start mode). */
   modes?: GameMode[];
+  /** The players the game is for (absent: one, on every device). */
+  players?: PlayersConfig;
   environment?: EnvironmentLike & { wind?: WindLike };
   /** The scenes' bakes. */
   lighting?: Record<string, LightingBakeLike>;
@@ -803,82 +804,12 @@ function runtimeSnapshotOf(authored: RuntimeSnapshot, content: RuntimeContent<Ga
     // Script sounds' finished events are computed from the recorded durations.
     ...(audioDurations !== undefined ? { audioDurations } : {}),
     ...(modeRows !== undefined ? { modes: modeRows } : {}),
+    ...(manifest.players !== undefined ? { players: manifest.players } : {}),
     // The environment preset ids scripts switch and blend to (ctx.environment).
     ...(presetIds.length > 0 ? { environmentPresets: presetIds } : {}),
     ...(sceneRows !== null ? { scenes: sceneRows } : {}),
   } as unknown as RuntimeSnapshot);
   return { snapshot, modeRows, uiDocs };
-}
-
-/**
- * Start a game from opened runtime content. A failed read, verification,
- * mount or (with `waitForModels`) model prepare throws a `GamePageError`
- * (or the underlying error) after releasing everything it attached.
- */
-type BrowserInput = ReturnType<typeof attachBrowserInput>;
-
-/**
- * The input exercise's input: its frames replace the physical input step by
- * step, its UI edges and clicks are applied at the next host frames (the
- * menu channel is read every frame); everything else is the browser's.
- */
-function relayedInput(relay: RelayActionSource, browserInput: BrowserInput, r: { readonly acts: RelayPageAct[]; readonly edges: RelayUiEdges; readonly host: { current: GameHost | null }; readonly access: { current: SimAccess | null }; readonly problem: ((code: string, message: string) => void) | undefined; configured(c: InputConfigLike): void }): GameHostConfig['input'] {
-  return {
-    sample: (stepIndex: number) => relay.sample(stepIndex),
-    record: (frame) => relay.record(frame),
-    sampleMenu: () => {
-      for (const act of r.acts.splice(0)) {
-        if ('click' in act) r.host.current?.clickUi?.(act.click);
-        else if ('pointer' in act) r.host.current?.pointerUi?.(act.pointer, act.x, act.y);
-        // Typing with no text input focused types nothing; the play says so (never the text).
-        else if (r.host.current?.typeUi?.(act.text) !== true) r.problem?.('relay_text_unfocused', `an input exercise typed ${act.text.length} characters with no UI text input focused: nothing was typed`);
-      }
-      // A frame of a paused game takes one step's place in a running exercise (its menu can be driven and resumed).
-      if (r.access.current?.inputTestActive === true && r.host.current?.playState?.() === 'paused') r.access.current.relayIdle();
-      return browserInput.sampleMenu();
-    },
-    markConfirmConsumed: () => browserInput.markConfirmConsumed(),
-    // A pad keyboard holds the pad that types out of the frames: a real pad here, an exercise's virtual pad in its relay.
-    holdPad: (on: boolean) => {
-      browserInput.holdPad(on);
-      r.access.current?.relayHoldPad(on);
-    },
-    // The page's relay keeps the style for a simulation that starts later (the worker's hears it then).
-    setPadStyle: (style: PadStyle) => {
-      relay.setPadStyle(style);
-      r.access.current?.relayPadStyle(style);
-    },
-    dispose: () => browserInput.dispose(),
-    sampleUi: (drop?: boolean) => r.edges.sample(browserInput.sampleUi(drop), drop === true),
-    captureKey: (cb: (code: string | null) => void) => browserInput.captureKey(cb),
-    capturePadButton: (cb: (button: number | null) => void) => browserInput.capturePadButton(cb),
-    configure: (c: InputConfigLike) => {
-      r.configured(c);
-      browserInput.configure(c);
-    },
-    setUiHitTest: (hit: ((x: number, y: number) => boolean) | null) => browserInput.setUiHitTest(hit),
-    setActiveMaps: (maps: readonly string[] | null) => browserInput.setActiveMaps(maps),
-    applyCursor: (mode: 'free' | 'locked') => browserInput.applyCursor(mode),
-    cursorState: () => browserInput.cursorState(),
-    captureInput: (c: Parameters<BrowserInput['captureInput']>[0], cb: Parameters<BrowserInput['captureInput']>[1]) => browserInput.captureInput(c, cb),
-    activeDevice: () => browserInput.activeDevice(),
-    activeDeviceInfo: () => browserInput.activeDeviceInfo(),
-    setFrameInput: (f: Parameters<BrowserInput['setFrameInput']>[0]) => browserInput.setFrameInput(f),
-  };
-}
-
-/** A relayed click, typed text or a pointer's press, move or release for the page's UI, applied in order at the next host frame. */
-type RelayPageAct = { readonly click: string } | { readonly text: string } | { readonly pointer: 'down' | 'move' | 'up'; readonly x: number; readonly y: number };
-
-/** Where the input exercise's effects go on the page: clicks, typed text, drags and UI edges to the next host frames, a virtual pad's use to the input owner. */
-function relayEffectSink(acts: RelayPageAct[], edges: RelayUiEdges, browserInput: BrowserInput): (e: RelayEffect) => void {
-  return (e) => {
-    if (e.kind === 'click') acts.push({ click: e.key });
-    else if (e.kind === 'pointer') acts.push({ pointer: e.phase, x: e.x, y: e.y });
-    else if (e.kind === 'text') acts.push({ text: e.text });
-    else if (e.kind === 'virtualPad') browserInput.useVirtualPad();
-    else edges.push(e.edges);
-  };
 }
 
 /**
@@ -1220,6 +1151,11 @@ function pageNotice(o: GamePageOptions, host: { readonly current: GameHost | nul
   return notice;
 }
 
+/**
+ * Start a game from opened runtime content. A failed read, verification,
+ * mount or (with `waitForModels`) model prepare throws a `GamePageError`
+ * (or the underlying error) after releasing everything it attached.
+ */
 export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle> {
   const { content, timings } = o;
   const manifest = content.manifest;
@@ -1275,7 +1211,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
   const moduleIds = (manifest as unknown as { modules?: Array<{ id: string }> }).modules?.map((m) => m.id) ?? [];
   // A plain scene (no player controller) plays without physics unless another scene, a prefab or a
   // script needs the backend (the world then starts without a player).
-  const physicsConfig: PhysicsInitConfig3D | null = physics3DConfigOf(snapshot.scene.entities as never, settings, { layers: manifest.collisionLayers ?? [], required: moduleIds.includes(PHYSICS_3D_MODULE_ID), ...(snapshot.modelColliders !== undefined ? { modelColliders: snapshot.modelColliders } : {}) });
+  const physicsConfig: PhysicsInitConfig3D | null = physics3DConfigOf(snapshot.scene.entities as never, settings, { layers: manifest.collisionLayers ?? [], required: moduleIds.includes(PHYSICS_3D_MODULE_ID), ...(snapshot.modelColliders !== undefined ? { modelColliders: snapshot.modelColliders } : {}), ...(snapshot.players !== undefined ? { players: snapshot.players } : {}), ...(o.start?.options?.roster !== undefined ? { roster: o.start.options.roster } : {}) });
   // The bindings in effect (a player's rebinding changes them): the project's actions, else the defaults.
   let inputConfigNow: InputConfigLike = manifest.input ?? defaultInputOf(startPlaneOf(manifest.scenes));
   const browserInput = attachBrowserInput(o.canvas, { inputConfig: inputConfigNow });
@@ -1321,7 +1257,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
           shared: resolveTransport(globalThis as never) === 'shared',
           // Injected script variables (ctx.save from step 0), the game mode the run starts in, the player's browser and system families (an export's own; Play passes none: `other`).
           ...(startVariables !== undefined ? { variables: startVariables } : {}), ...(o.system !== undefined ? { system: o.system } : {}), ...(o.canQuit === true ? { canQuit: true } : {}),
-          ...(o.start?.options?.mode !== undefined && modeRows !== undefined ? { startMode: o.start.options.mode } : {}),
+          ...(o.start?.options?.mode !== undefined && modeRows !== undefined ? { startMode: o.start.options.mode } : {}), ...(o.start?.options?.roster !== undefined ? { roster: o.start.options.roster } : {}),
           // The stored project settings document (the runtime starts with it).
           ...(snapshot.saveSchema !== undefined ? { projectSettings: readProjectSettings(snapshot.saveSchema, browserSaveStorage() ?? undefined, o.saveNamespace) } : {}), ...(o.net !== undefined ? { net: o.net } : {}),
           ...(o.voxels !== undefined ? { voxels: { root: o.voxels.root, ...(o.voxels.worlds !== undefined ? { worlds: o.voxels.worlds } : {}), kits: voxelKitsOf(manifest), pieceSeed: voxelPieceSeedOf(manifest.settings), qualityLevels, materials: voxelMaterialsOf(manifest), cover: voxelCoverOf(manifest, content.facts), stampedModels: voxelStampedModelsOf(content.facts), winds: { project: manifest.environment?.wind ?? null, scenes: Object.fromEntries([...sceneLooks.keys()].map((id) => [id, sceneWindOf(sceneLooks, manifest, id)])) }, ...(fineBricksFromUrl(pageSearch()) ? { fineBricks: true } : {}), ...(voxelDetailHeldFromUrl(pageSearch()) ? { detailHeld: true } : {}), ...((c) => (c !== null ? { propCellsLevel: c } : {}))(propCellsFromUrl(pageSearch())), ...(voxels !== null && voxels.draws.walkFeed > 0 ? { walkFeed: voxels.draws.walkFeed } : {}), ...((g) => (g.size > 0 ? { grids: [...g].map(([world, places]) => ({ world, places })) } : {}))(gridPlacementsFromUrl(pageSearch())), ...((r) => (r !== undefined ? { gridStamp: r } : {}))(gridStampFromUrl(pageSearch())) } } : {}),
@@ -1397,12 +1333,11 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
 
     // The input exercise's relay: frames replace the physical input step by step; its UI edges and clicks are applied at the next host frames.
     const relay = o.relay === true ? new RelayActionSource(browserInput) : null;
-    const relayEdges = new RelayUiEdges();
-    const relayActs: RelayPageAct[] = [];
     const hostRef: { current: GameHost | null } = { current: null };
     const notice = pageNotice(o, hostRef, voxels?.draws, releases);
     const accessRef: { current: SimAccess | null } = { current: null };
-    const input: GameHostConfig['input'] = relay === null ? browserInput : relayedInput(relay, browserInput, { acts: relayActs, edges: relayEdges, host: hostRef, access: accessRef, problem: o.onProblem, configured: (c) => (inputConfigNow = c) });
+    const relayPage = relay !== null ? createRelayPageInput(relay, browserInput, { host: hostRef, access: accessRef, problem: o.onProblem, configured: (c) => (inputConfigNow = c) }) : null;
+    const input: GameHostConfig['input'] = relayPage?.input ?? browserInput;
     // The project's sound voice count (absent: 8).
     // Each audio file is read by its load type when something needs it (see audio-loading.ts).
     const audioFiles = pageAudio({ catalog: content.catalog, bytes: (assetId, version) => assetReader.bytes(assetId, version), ...(o.assetUrl !== undefined ? { assetUrl: o.assetUrl } : {}) });
@@ -1598,14 +1533,14 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     };
     const stepHz = fixedStepHzOf(settings);
     let access: SimAccess | null = null;
-    if (relay !== null) {
+    if (relay !== null && relayPage !== null) {
       access = remote !== null ? remote.access : createLocalSimAccess({ runtime: host.runtime, relay, ...(physics !== undefined ? { physics: physics as never } : {}), stepHz });
       accessRef.current = access;
       access.relayPadStyle(relay.padStyle);
       // The input exercise's page side: the UI hit targets and where its UI edges and clicks go.
       access.setRelayPage({
         targets: () => host.uiHitTargets?.() ?? [],
-        effect: relayEffectSink(relayActs, relayEdges, browserInput),
+        effect: relayPage.effect,
       });
     }
     return {

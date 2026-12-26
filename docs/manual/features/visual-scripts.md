@@ -55,7 +55,8 @@ warning"; a click opens the script's Graph tab at the node).
   query around the object every step: an entity starts or stops
   overlapping/being hit, or each step), **On input** (an input action
   pressed, released or held), **On animator event** (a clip event), **On
-  timer** (one of the script's timers fired), **On message** (a message
+  timer** (one of the script's timers fired), **On player** (a
+  player joined or left the game), **On message** (a message
   another script sent). Each step the On start nodes run first, then every
   other event in a fixed order; an event with several occurrences in a step
   runs once per occurrence.

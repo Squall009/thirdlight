@@ -541,6 +541,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
         closedScenes={closedScenes}
         saveSchema={saveSchema}
         modes={modes}
+        players={projectSettings.players}
         playing={playing}
         setSnapSettingsState={setSnapSettingsState}
       />

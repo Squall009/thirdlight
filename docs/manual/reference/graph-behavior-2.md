@@ -1,8 +1,52 @@
-# Graph: Visual script (part 2, from Add item (`list.add`))
+# Graph: Visual script (part 2, from Get item (`list.get`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--list-get"></a>
+### Get item (`list.get`)
+
+The item at an index (0 is the first; found is false outside the list).
+
+Inputs:
+
+- `list` (list)
+- `index` (number)
+
+Outputs:
+
+- `item` (number): type from field `of`
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `index` | index | number | `0` | -1000000000 – 1000000000 |
+| `of` | Items | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
+
+<a id="node-behavior--list-set"></a>
+### Set item (`list.set`)
+
+The list with the item at an index replaced (unchanged outside the list).
+
+Inputs:
+
+- `list` (list)
+- `index` (number)
+- `item` (number): type from field `of`
+
+Outputs:
+
+- `list` (list)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `index` | index | number | `0` | -1000000000 – 1000000000 |
+| `of` | Items | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
 
 <a id="node-behavior--list-add"></a>
 ### Add item (`list.add`)
@@ -1339,14 +1383,14 @@ Outputs:
 <a id="graph-behavior--physics"></a>
 ## Physics
 
-- Character result (`api.physics.characterResult`): A player controller's result of the last completed step (`entityId`, absent: the first player controller), or `undefined` before the first step. An empty entity means this object.
+- Character result (`api.physics.characterResult`): A player controller's result of the last completed step (`entityId`, absent: this script's own character, else the first player's), or `undefined` before the first step. An empty entity means this object.
 - Set plane (`api.physics.setPlane`): Lock an object's body (its collider, or its player controller's character) to an axis-aligned plane — `{ axis: 'x' | 'z', origin }`, the plane's normal and where it lies along it (m) — or free it again (null), at the next step boundary. A locked body does not move along the normal and only turns about it: locking snaps it onto the plane and drops its speed along the normal; freeing leaves it where An empty entity means this object.
 - Plane of (`api.physics.planeOf`): The plane an object's body or player character is locked to now (`{ axis, origin }`), or null when it is free (or has no body). An empty entity means this object.
 - Is suspended (`api.physics.isSuspended`): Whether an object's body is suspended this step. Streaming loads collision only round the camera, its target and the players: a player character, patrol or gravity body over streamed ground whose collision is not loaded stands still (no gravity, no movement, no contacts) with its state kept, and resumes in the step that ground's collision arrives. False for anything else. An empty entity means this object.
 - Raycast (`api.physics.raycast`): A ray on the caller's plane: `origin` and `direction` are 2D ({x, y}: x along the plane's right, y up), the ray runs in the plane the calling object is locked to (else z = 0) and hits the colliders that cross it — the nearest one's object, its distance and the surface normal in the plane, or null. `[x, y, z]` arrays make it a 3D ray (the next form). Counted with the other queries (at most 1,024 a
 - Overlap box (`api.physics.overlapBox`): The objects whose colliders overlap a box on the caller's plane — 2D centre and half extents ({x, y}), the plane the calling object is locked to (else z = 0); sorted ids, at most 64. `[x, y, z]` arrays make it a 3D box (the next form). Counted with the rays.
 - Overlap circle (`api.physics.overlapCircle`): The objects whose colliders overlap a circle on the caller's plane (2D centre {x, y}; the plane the calling object is locked to, else z = 0) — counted with the rays. A sphere is `overlapSphere`.
-- Character state (`api.physics.characterState`): A player character's state after the last completed step (`entityId`, absent: the first player controller) — position, velocity, grounding, contacts, whether its controller is on and whether it is climbing a ledge — or undefined (before the first step, or not a player controller). An empty entity means this object.
+- Character state (`api.physics.characterState`): A player character's state after the last completed step (`entityId`, absent: this script's own character, else the first player's) — position, velocity, grounding, contacts, whether its controller is on and whether it is climbing a ledge — or undefined (before the first step, or not a player controller). An empty entity means this object.
 - Raycast 3D (`api.physics.raycast3d`): The 3D `raycast` under its former name (`raycast` takes [x, y, z] the same way).
 - Overlap sphere (`api.physics.overlapSphere`): The objects whose colliders overlap a sphere (sorted ids, at most 64).
 - Overlap box 3D (`api.physics.overlapBox3d`): The 3D `overlapBox` under its former name (`overlapBox` takes [x, y, z] the same way).
@@ -1357,7 +1401,7 @@ Outputs:
 <a id="node-behavior--api-physics-character-result"></a>
 ### Character result (`api.physics.characterResult`)
 
-A player controller's result of the last completed step (`entityId`, absent: the first player controller), or `undefined` before the first step. An empty entity means this object.
+A player controller's result of the last completed step (`entityId`, absent: this script's own character, else the first player's), or `undefined` before the first step. An empty entity means this object.
 
 Inputs:
 
@@ -1416,43 +1460,3 @@ Fields:
 | `entityId` | entity | string | `""` | ≤ 256 chars |
 | `axis` | axis | enum | `"z"` | `x`, `z`, `none` |
 | `origin` | origin | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-physics-plane-of"></a>
-### Plane of (`api.physics.planeOf`)
-
-The plane an object's body or player character is locked to now (`{ axis, origin }`), or null when it is free (or has no body). An empty entity means this object.
-
-Inputs:
-
-- `entityId` "entity" (string)
-
-Outputs:
-
-- `axis` (string)
-- `origin` (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-physics-is-suspended"></a>
-### Is suspended (`api.physics.isSuspended`)
-
-Whether an object's body is suspended this step. Streaming loads collision only round the camera, its target and the players: a player character, patrol or gravity body over streamed ground whose collision is not loaded stands still (no gravity, no movement, no contacts) with its state kept, and resumes in the step that ground's collision arrives. False for anything else. An empty entity means this object.
-
-Inputs:
-
-- `entityId` "entity" (string)
-
-Outputs:
-
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |

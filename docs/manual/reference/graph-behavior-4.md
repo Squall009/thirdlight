@@ -1,8 +1,74 @@
-# Graph: Visual script (part 4, from Sprite speed (`api.sprite.speed`))
+# Graph: Visual script (part 4, from Hold sprite picture (`api.sprite.stop`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-sprite-stop"></a>
+### Hold sprite picture (`api.sprite.stop`)
+
+Hold the picture it shows. `play()` goes on from there. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-sprite-show"></a>
+### Show sprite frame (`api.sprite.show`)
+
+Show one frame of its sheet instead of an animation, until one is played (an item's picture, a lever's other side). An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `frame` (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `frame` | frame | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-sprite-set-speed"></a>
+### Set sprite speed (`api.sprite.setSpeed`)
+
+Set the playback speed: 1 as the sheet has it, 0 holds the picture. False for a value outside 0–10. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `speed` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `speed` | speed | number | `1` | -1000000000 – 1000000000 |
 
 <a id="node-behavior--api-sprite-speed"></a>
 ### Sprite speed (`api.sprite.speed`)
@@ -384,7 +450,7 @@ Fields:
 
 - Counter value (`api.game.counter`): The current value of one of the run's counters (0 when it was never added to).
 - Add to counter (`api.game.add`): Add to one of the run's named counters; HUD documents read them (`$flow.counters.<name>`). A name is a letter or _, then up to 31 letters, digits or _ (what a save keeps): any other name is refused (false, one Problems line) and no counter changes.
-- Player health (`api.game.health`): A player character's health (a controller's object: `entityId`, absent: the first player controller), or null when it has none. An empty entity means this object.
+- Player health (`api.game.health`): A player character's health (a controller's object: `entityId`, absent: this script's own character, else the first player's), or null when it has none. An empty entity means this object.
 - Set visible (`api.game.setVisible`): Show or hide an entity (and its children) until the next run; it still collides and triggers. An empty entity means this object.
 
 <a id="node-behavior--api-game-counter"></a>
@@ -432,7 +498,7 @@ Fields:
 <a id="node-behavior--api-game-health"></a>
 ### Player health (`api.game.health`)
 
-A player character's health (a controller's object: `entityId`, absent: the first player controller), or null when it has none. An empty entity means this object.
+A player character's health (a controller's object: `entityId`, absent: this script's own character, else the first player's), or null when it has none. An empty entity means this object.
 
 Inputs:
 
@@ -881,8 +947,8 @@ Fields:
 <a id="graph-behavior--character"></a>
 ## Character
 
-- Character impulse (`api.character.impulse`): Add `velocity` [x, y, z] (m/s, each at most 100 either way) to a player character's velocity at its next move (`entityId`, absent: the first player controller) — a push, a launch, a knock back or a bounce; its own acceleration then brings it back to what the input asks. A positive y lifts it off the ground. Impulses in one step add up. False without that character or for a bad vector. An empty entity means this object.
-- Let go of ledge (`api.character.letGo`): Have a player character let go of the ledge or wall it holds, at its next move (`entityId`, absent: the first player controller): it falls from where it is, and holds nothing for a moment. A game's own rule for how long hands hold (stamina, a wet rope) calls it; what it holds is in `ctx.physics.characterState().parkour`. A character that holds nothing is not changed. False without that character. An empty entity means this object.
+- Character impulse (`api.character.impulse`): Add `velocity` [x, y, z] (m/s, each at most 100 either way) to a player character's velocity at its next move (`entityId`, absent: this script's own character, else the first player's) — a push, a launch, a knock back or a bounce; its own acceleration then brings it back to what the input asks. A positive y lifts it off the ground. Impulses in one step add up. False without that character or for a An empty entity means this object.
+- Let go of ledge (`api.character.letGo`): Have a player character let go of the ledge or wall it holds, at its next move (`entityId`, absent: this script's own character, else the first player's): it falls from where it is, and holds nothing for a moment. A game's own rule for how long hands hold (stamina, a wet rope) calls it; what it holds is in `ctx.physics.characterState().parkour`. A character that holds nothing is not changed. False An empty entity means this object.
 - Place character at (`api.character.place`): Put a player character at `position` [x, y, z] (m; on a plane, its coordinate along the plane's normal is the plane's) from rest, facing `facing` degrees about +Y (0 faces +Z, 90 faces +X; absent: it keeps its way) — a `character_place` after this step's intent phase (called in a later phase: the next step's). It ends a walk under way. False without that character or for a bad point. An empty entity means this object.
 - Walk character to (`api.character.walkTo`): Have a player character's own controller walk it to `position` (its acceleration, collisions, slopes and animator speed as with the player's input; the player's input does not move it meanwhile): on the ground plane (the mark's height is where the ground is). It slows down near the mark and arrives within `arrive` m (absent: 0.1), then turns to `facing` degrees if given. A walk that gets no closer An empty entity means this object.
 - Character walk state (`api.character.walkState`): A walk's state: walking, arrived, blocked (it got no closer), stopped (a new walk, a placement, `stop` or the end of its scene), or null for an unknown handle.
@@ -890,12 +956,12 @@ Fields:
 - Turn character (`api.character.turn`): Turn a player character to `facing` degrees about +Y (0 faces +Z, 90 faces +X) at its controller's turn speed. False without that character. An empty entity means this object.
 - Enable character control (`api.character.setEnabled`): Switch a player character's controller off (it stays where it is: no input, no gravity — a cutscene, a dialogue) or back on; a `character_enable`. Lasts until changed or the run restarts. False without that character. An empty entity means this object.
 - Set character stance (`api.character.setStance`): Put a player character in a stance its controller has — standing, crouched or lying down — as if its input had switched it on: it lasts until its stance keys, a jump or another call changes it (a stance key held meanwhile counts again once it was let go). It gets up only where it has room; until then it stays low and keeps trying. `ctx.physics.characterState` reads its stance and height. False wit An empty entity means this object.
-- Set character plane (`api.character.setPlane`): Lock a player character (`entityId`, absent or null: the first player controller) to an axis-aligned plane — `{ axis: 'x' | 'z', origin }` — or free it (null), at the next step boundary: it snaps onto the plane and from then on walks, jumps and is pushed only along it; freed, it moves in all three axes again from where it is. The same as `ctx.physics.setPlane` on its object. Lasts until changed or An empty entity means this object.
+- Set character plane (`api.character.setPlane`): Lock a player character (`entityId`, absent or null: this script's own character, else the first player's) to an axis-aligned plane — `{ axis: 'x' | 'z', origin }` — or free it (null), at the next step boundary: it snaps onto the plane and from then on walks, jumps and is pushed only along it; freed, it moves in all three axes again from where it is. The same as `ctx.physics.setPlane` on its objec An empty entity means this object.
 
 <a id="node-behavior--api-character-impulse"></a>
 ### Character impulse (`api.character.impulse`)
 
-Add `velocity` [x, y, z] (m/s, each at most 100 either way) to a player character's velocity at its next move (`entityId`, absent: the first player controller) — a push, a launch, a knock back or a bounce; its own acceleration then brings it back to what the input asks. A positive y lifts it off the ground. Impulses in one step add up. False without that character or for a bad vector. An empty entity means this object.
+Add `velocity` [x, y, z] (m/s, each at most 100 either way) to a player character's velocity at its next move (`entityId`, absent: this script's own character, else the first player's) — a push, a launch, a knock back or a bounce; its own acceleration then brings it back to what the input asks. A positive y lifts it off the ground. Impulses in one step add up. False without that character or for a An empty entity means this object.
 
 Inputs:
 
@@ -918,7 +984,7 @@ Fields:
 <a id="node-behavior--api-character-let-go"></a>
 ### Let go of ledge (`api.character.letGo`)
 
-Have a player character let go of the ledge or wall it holds, at its next move (`entityId`, absent: the first player controller): it falls from where it is, and holds nothing for a moment. A game's own rule for how long hands hold (stamina, a wet rope) calls it; what it holds is in `ctx.physics.characterState().parkour`. A character that holds nothing is not changed. False without that character. An empty entity means this object.
+Have a player character let go of the ledge or wall it holds, at its next move (`entityId`, absent: this script's own character, else the first player's): it falls from where it is, and holds nothing for a moment. A game's own rule for how long hands hold (stamina, a wet rope) calls it; what it holds is in `ctx.physics.characterState().parkour`. A character that holds nothing is not changed. False An empty entity means this object.
 
 Inputs:
 
@@ -1099,7 +1165,7 @@ Fields:
 <a id="node-behavior--api-character-set-plane"></a>
 ### Set character plane (`api.character.setPlane`)
 
-Lock a player character (`entityId`, absent or null: the first player controller) to an axis-aligned plane — `{ axis: 'x' | 'z', origin }` — or free it (null), at the next step boundary: it snaps onto the plane and from then on walks, jumps and is pushed only along it; freed, it moves in all three axes again from where it is. The same as `ctx.physics.setPlane` on its object. Lasts until changed or An empty entity means this object.
+Lock a player character (`entityId`, absent or null: this script's own character, else the first player's) to an axis-aligned plane — `{ axis: 'x' | 'z', origin }` — or free it (null), at the next step boundary: it snaps onto the plane and from then on walks, jumps and is pushed only along it; freed, it moves in all three axes again from where it is. The same as `ctx.physics.setPlane` on its objec An empty entity means this object.
 
 Inputs:
 
@@ -1255,71 +1321,3 @@ Fields:
 | `entityId` | entity | string | `""` | ≤ 256 chars |
 | `distanceModel` | distance model | enum | `"linear"` | `linear`, `inverse`, `exponential` |
 | `owner` | owner | enum | `"object"` | `object`, `scene`, `none` |
-
-<a id="node-behavior--api-audio-stop"></a>
-### Stop sound (`api.audio.stop`)
-
-Stop a sound, fading out over `fadeSeconds` (0: now). Its finished event (reason "stopped") arrives in the step after the fade ends.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `handle` (number)
-- `fadeSeconds` "fade seconds" (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
-| `fadeSeconds` | fade seconds | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-audio-fade"></a>
-### Fade sound (`api.audio.fade`)
-
-Fade a sound's volume to `to` (0–1) over `seconds` (linear, whole steps).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `handle` (number)
-- `to` (number)
-- `seconds` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
-| `to` | to | number | `0` | -1000000000 – 1000000000 |
-| `seconds` | seconds | number | `1` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-audio-set-volume"></a>
-### Set sound volume (`api.audio.setVolume`)
-
-Set a sound's volume (0–1) now.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `handle` (number)
-- `volume` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
-| `volume` | volume | number | `1` | -1000000000 – 1000000000 |

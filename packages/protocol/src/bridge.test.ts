@@ -208,6 +208,37 @@ describe('editor → preview validators', () => {
     }
   });
 
+  it('what the other players do, and who comes and goes, travels with a frame (the joins complete); a bad one is named', () => {
+    const frames = [
+      { stepOffset: 0, steps: 10, actions: { move: { v: 1, p: 'none' } }, players: { '2': { actions: { move: { v: -1, p: 'none' } } }, '3': { gamepad: { buttons: [1] }, pointer: { x: 0.5, y: 0.5 } } }, roster: [{ op: 'join', slot: 2, name: 'Bo' }, { op: 'join', slot: 3 }] },
+      { stepOffset: 10, roster: [{ op: 'leave', slot: 2 }, { op: 'drive', slot: 3, entityId: 'cart' }] },
+    ];
+    const parsed = parseInputRelayRequest({ mode: 'exclusive-test', frames });
+    if (!parsed.ok) throw new Error(parsed.error.message);
+    const [first, second] = parsed.request.frames;
+    expect(first!.players).toEqual(frames[0]!.players);
+    expect(first!.roster).toEqual([{ op: 'join', slot: 2, id: 'local-2', name: 'Bo', local: true }, { op: 'join', slot: 3, id: 'local-3', name: '', local: true }]);
+    expect(second).toEqual(frames[1]);
+    const ws = JSON.parse(makeInputRelayRequest('req-1', parsed.request.frames)) as { frames: unknown[] };
+    expect(ws.frames).toEqual(parsed.request.frames);
+    expect(validateBridgeEditorToPreview({ v: 2, type: 'tl.input.request', playSessionId: play, requestId: req, frames: ws.frames }).ok).toBe(true);
+    const bad = [
+      [{ players: [] }, '/players'],
+      [{ players: { '0': {} } }, '/players/0'],
+      [{ players: { '02': {} } }, '/players/02'],
+      [{ players: { '2': { ui: ['up'] } } }, '/players/2'],
+      [{ players: { '2': { actions: { move: { v: 11, p: 'none' } } } } }, '/players/2/actions'],
+      [{ players: { '2': { gamepad: { buttons: [2] } } } }, '/players/2/gamepad'],
+      [{ roster: [] }, '/roster'],
+      [{ roster: [{ op: 'leave', slot: 2 }, { op: 'join' }] }, '/roster/1/slot'],
+    ] as const;
+    for (const [frame, path] of bad) {
+      const r = parseInputRelayRequest({ mode: 'exclusive-test', frames: [{ stepOffset: 0, ...frame }] });
+      expect(!r.ok && r.error.path).toBe(`/frames/0${path}`);
+      expect(validateBridgeEditorToPreview({ v: 2, type: 'tl.input.request', playSessionId: play, requestId: req, frames: [{ stepOffset: 0, ...frame }] })).toMatchObject({ ok: false, path: `/frames/0${path}` });
+    }
+  });
+
   it('hold travels with the relay (a boolean)', () => {
     const r = parseInputRelayRequest({ mode: 'exclusive-test', hold: true, restart: true, frames: [{ stepOffset: 0 }] });
     expect(r.ok && r.request).toMatchObject({ hold: true, restart: true });

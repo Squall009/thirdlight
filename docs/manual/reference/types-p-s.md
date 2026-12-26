@@ -1,4 +1,4 @@
-# Types (PathPaintGrid to TIMELINE_EASINGS)
+# Types (PathPaintGrid to StructureStair)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -82,6 +82,82 @@ interface PlaneLock {
   axis: PlaneAxis;
   origin: number;
 }
+```
+
+<a id="type-player-arrive-places"></a>
+### PLAYER_ARRIVE_PLACES
+
+Declared in `packages/project-model/src/players.ts`.
+
+```ts
+/** Where a player who joins appears. */
+const PLAYER_ARRIVE_PLACES: readonly ["beside", "spawn"];
+```
+
+<a id="type-player-join-ways"></a>
+### PLAYER_JOIN_WAYS
+
+Declared in `packages/project-model/src/players.ts`.
+
+```ts
+/** How further players come in on a machine. */
+const PLAYER_JOIN_WAYS: readonly ["press", "script"];
+```
+
+<a id="type-player-unplayed-ways"></a>
+### PLAYER_UNPLAYED_WAYS
+
+Declared in `packages/project-model/src/players.ts`.
+
+```ts
+/** What a placed character does while nobody plays it. */
+const PLAYER_UNPLAYED_WAYS: readonly ["away", "stay"];
+```
+
+<a id="type-player-arrive-place"></a>
+### PlayerArrivePlace
+
+Declared in `packages/project-model/src/players.ts`.
+
+```ts
+type PlayerArrivePlace = (typeof PLAYER_ARRIVE_PLACES)[number];
+```
+
+<a id="type-player-join-way"></a>
+### PlayerJoinWay
+
+Declared in `packages/project-model/src/players.ts`.
+
+```ts
+type PlayerJoinWay = (typeof PLAYER_JOIN_WAYS)[number];
+```
+
+<a id="type-players-config"></a>
+### PlayersConfig
+
+Declared in `packages/project-model/src/players.ts`.
+
+```ts
+/** `content.players` (see the module header). */
+interface PlayersConfig {
+  max: number;
+  local?: number;
+  start?: number;
+  join?: PlayerJoinWay;
+  joinAction?: string;
+  character?: string;
+  arrive?: PlayerArrivePlace;
+  unplayed?: PlayerUnplayed;
+}
+```
+
+<a id="type-player-unplayed"></a>
+### PlayerUnplayed
+
+Declared in `packages/project-model/src/players.ts`.
+
+```ts
+type PlayerUnplayed = (typeof PLAYER_UNPLAYED_WAYS)[number];
 ```
 
 <a id="type-pointer-units"></a>
@@ -972,6 +1048,18 @@ interface SetLabelsArgs {
 }
 ```
 
+<a id="type-set-players-args"></a>
+### SetPlayersArgs
+
+Declared in `packages/commands/src/players-ops.ts`.
+
+```ts
+/** `setPlayers {players}` (the whole block; null: a game of one player). */
+interface SetPlayersArgs {
+  players: PlayersConfig | null;
+}
+```
+
 <a id="type-set-settings-args"></a>
 ### SetSettingsArgs
 
@@ -1468,79 +1556,4 @@ interface StructureStair {
   readonly at: readonly [number, number];
   readonly facing: StairFacing;
 }
-```
-
-<a id="type-surface-bake"></a>
-### SurfaceBake
-
-Declared in `packages/project-model/src/lighting.ts`.
-
-```ts
-/**
- * The saved result of the live lighting: what WebGL 2, the low tier and
- * exports draw, and what live tiers start from.
- *
- * `files` are texture assets, each a 16-bit RGBA PNG used as a byte
- * container (the three-adapter's `surface-bake-file.ts` writes and reads
- * it): concatenated, their bytes are one saved file holding the tiles'
- * places, the cache's pages (RGBA half floats) and the probes' tiles as the
- * probe lighting draws them. The rest is a summary for the editor and the
- * stale check.
- */
-interface SurfaceBake {
-  /** ISO-8601 time of the bake. */
-  createdAt: string;
-  files: string[];
-  /** The cache level its tiles were saved at (0: 10 cm texels, each level doubles). */
-  level: number;
-  /** Cache tiles, pages and texels saved, probes saved, and the files' bytes. */
-  tiles: number;
-  pages: number;
-  probes: number;
-  bytes: number;
-  /** The run's time to settle (ms). */
-  millis: number;
-  /** Hashes of the baked/mixed lights and the static objects at bake time (stale check). */
-  lightsHash: string;
-  staticsHash: string;
-  /** The texture sky's turn the probes saw (degrees; absent: 0). */
-  skyRotation?: number;
-  /** Terrain rings saved (absent: none, or a bake made before terrain was saved). */
-  rings?: number;
-}
-```
-
-<a id="type-surface-mode"></a>
-### SurfaceMode
-
-Declared in `packages/voxel/src/edit-command.ts`.
-
-```ts
-/**
- * What only a brush does: it moves what is there instead of writing a voxel.
- * - `smooth` relaxes the ground's surface under the brush (no voxel), or the
- *   density of the gas its voxel names;
- * - `flatten` moves the ground's surface toward the plane at `height`.
- */
-type SurfaceMode = 'smooth' | 'flatten';
-```
-
-<a id="type-surface-preset-name"></a>
-### SurfacePresetName
-
-Declared in `packages/commands/src/change-types.ts`.
-
-```ts
-/** The three built-in surface-preset names. */
-type SurfacePresetName = 'matte-ground' | 'signal-red' | 'emissive-accent';
-```
-
-<a id="type-timeline-easings"></a>
-### TIMELINE_EASINGS
-
-Declared in `packages/project-model/src/timelines.ts`.
-
-```ts
-/** How a value moves from the previous key to this one (`step`: holds the previous value, then jumps). */
-const TIMELINE_EASINGS: readonly ["linear", "step", "easeIn", "easeOut", "easeInOut"];
 ```

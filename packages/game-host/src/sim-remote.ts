@@ -51,6 +51,7 @@ import type {
   SceneSetView,
 } from '@thirdlight/runtime';
 import type { GameControlError } from './host';
+import { remotePlayers } from './host-players';
 import { FrameMirror } from './sim-state';
 import { CAMERA_POSE_FLOATS, type FrameState, type MainToWorker, type SceneEntities, type SimCommand, type SimInitMessage, type SimQuery, type SimWorkerHandle, type WorkerToMain } from './sim-protocol';
 import type { RelayPage, SimAccess } from './sim-access';
@@ -575,11 +576,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     // Project saves — the worker's requests (the page owns storage), storage's answers queued there.
     takeSaveRequests: () => { const out = mirror.saveReq; mirror.saveReq = []; return out; },
     takeQuitRequest: () => { const out = mirror.quitReq; mirror.quitReq = false; return out; },
-    takeProblems: () => {
-      const out = mirror.problems;
-      mirror.problems = [];
-      return out;
-    },
+    takeProblems: () => { const out = mirror.problems; mirror.problems = []; return out; },
     queueSaveEvent: (event: SaveEvent) => {
       if (gone()) return { ok: false, error: rtError('runtime_disposed', 'runtime is disposed') };
       const checked = validateSaveEvents([event]);
@@ -647,8 +644,9 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
       return out;
     },
     uiView: (): UiStateView => ({ model: mirror.uiModel, shown: mirror.uiShown }),
-    // The game modes as the worker's last frame had them.
+    // The game modes and the players as the worker's last frame had them.
     modeView: () => (gone() ? null : mirror.mode),
+    players: remotePlayers(() => mirror.players, command, gone),
     // The worker's cursor request and pointer (the host applies the cursor; observers read the pointer).
     cursorRequest: () => (gone() ? null : mirror.cursor),
     // The scripts' binding requests the worker sent (taken by the page's host).

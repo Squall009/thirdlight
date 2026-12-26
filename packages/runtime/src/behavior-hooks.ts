@@ -218,6 +218,7 @@ export function createHookRunner(input: HookRunnerInput): HookRunner {
     let threw = false;
     let error: unknown;
     takeEngineFailure();
+    ctx.callerIs?.(instance.entityId);
     hookStarted();
     try {
       result = spec.step!(instance.state, behaviorCtx);
@@ -226,6 +227,7 @@ export function createHookRunner(input: HookRunnerInput): HookRunner {
       error = e;
     } finally {
       hookEnded();
+      ctx.callerIs?.(null);
     }
     afterHook(instance, 'step', phase, ctx.stepIndex, threw, error, result);
   };
@@ -240,6 +242,7 @@ export function createHookRunner(input: HookRunnerInput): HookRunner {
     let threw = false;
     let error: unknown;
     takeEngineFailure();
+    src.callerIs?.(instance.entityId);
     hookStarted();
     try {
       result = event === undefined ? (fn as (s: unknown, c: unknown) => unknown).call(spec, instance.state, behaviorCtx) : (fn as (s: unknown, e: unknown, c: unknown) => unknown).call(spec, instance.state, event, behaviorCtx);
@@ -248,6 +251,7 @@ export function createHookRunner(input: HookRunnerInput): HookRunner {
       error = e;
     } finally {
       hookEnded();
+      src.callerIs?.(null);
     }
     afterHook(instance, name, 'intent', src.stepIndex, threw, error, result);
   };

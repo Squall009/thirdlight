@@ -2,8 +2,8 @@
  * A recording as text: the input frames a run's steps ran on
  * (`ActionSource.record`), written to a file and read back for
  * `createRecordedActionSource`, with the run's start arguments in its header
- * (`recordingFileParts`: the player's browser and system families), so a
- * replay starts from the values the run had. Frames are plain data except for
+ * (`recordingFileParts`: the player's browser and system families, and who
+ * was in the game), so a replay starts from the values the run had. Frames are plain data except for
  * byte arrays (network messages), which are written as hex under one tagged
  * key (`bytesJsonText`), so a recording is ordinary JSON any tool can read.
  *
@@ -18,7 +18,7 @@ import type { ActionFrame } from './actions';
 
 /** The frames as recording text, with the run's start arguments (absent: a bare list, whose replay takes the defaults). */
 export function recordingText(frames: readonly ActionFrame[], start?: RecordingStart): string {
-  return bytesJsonText(start !== undefined ? { start: { system: { browser: start.system.browser, os: start.system.os } }, frames } : frames);
+  return bytesJsonText(start !== undefined ? { start: { system: { browser: start.system.browser, os: start.system.os }, ...(start.players !== undefined ? { players: start.players } : {}) }, frames } : frames);
 }
 
 /** A recording's start arguments (null: none recorded) and its frames, byte arrays restored (validated when the replay source is built). */

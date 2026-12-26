@@ -68,6 +68,7 @@ import type { BehaviorRecord, GameplaySettings, PrefabDefinition, SettingsMap } 
 import { validateCollisionLayers, ID_RE_V2 } from './components';
 import { validateLightLayerNames } from './light-layers';
 import { canonicalNetEndpoints, validateNetEndpoints } from './net-endpoints';
+import { canonicalPlayers, validatePlayers, validatePlayersReferences } from './players';
 import { validateDecalCells } from './decals';
 import type { AssetRecordV3, ContentCatalogV3 } from './types-v3';
 import { MAX_TAGS, type ContentCatalogV4 } from './types-v3';
@@ -135,8 +136,8 @@ function validateContentV3Value(doc: Record<string, unknown>, version: 3 | 4 = 3
     if (doc[key] === undefined) errors.push(fieldMissing(`/${pointerSegment(key)}`, key));
   }
   for (const k of Object.keys(doc)) {
-    if (!required.includes(k) && k !== 'tags' && !(version === 4 && k === 'game') && !(version === 4 && (k === 'materials' || k === 'environment' || k === 'lighting' || k === 'animators' || k === 'input' || k === 'flow' || k === 'graphs' || k === 'effects' || k === 'scriptLibraries' || k === 'blockTypes' || k === 'cellFields' || k === 'blockStamps' || k === 'collisionLayers' || k === 'saveSchema' || k === 'uiDocuments' || k === 'uiThemes' || k === 'timelines' || k === 'modes' || k === 'behaviorGroups' || k === 'dialogues' || k === 'speakers' || k === 'dialogueSettings' || k === 'eventCues' || k === 'shell' || k === 'loadable' || k === 'lightLayers' || k === 'kits' || k === 'voxelKits' || k === 'dressings' || k === 'spriteSheets' || k === 'biomes' || k === 'materialProfiles' || k === 'netEndpoints'))) {
-      errors.push(unexpectedField(`/${pointerSegment(k)}`, k, [...required, 'tags (optional)', ...(version === 4 ? ['materials (optional)', 'environment (optional)', 'lighting (optional)', 'animators (optional)', 'input (optional)', 'graphs (optional)', 'effects (optional)', 'scriptLibraries (optional)', 'blockTypes (optional)', 'cellFields (optional)', 'blockStamps (optional)', 'collisionLayers (optional)', 'saveSchema (optional)', 'uiDocuments (optional)', 'uiThemes (optional)', 'timelines (optional)', 'modes (optional)', 'behaviorGroups (optional)', 'dialogues (optional)', 'speakers (optional)', 'dialogueSettings (optional)', 'eventCues (optional)', 'shell (optional)', 'loadable (optional)', 'lightLayers (optional)', 'kits (optional)', 'voxelKits (optional)', 'dressings (optional)', 'spriteSheets (optional)', 'biomes (optional)', 'materialProfiles (optional)', 'netEndpoints (optional)'] : [])].join(', ')));
+    if (!required.includes(k) && k !== 'tags' && !(version === 4 && k === 'game') && !(version === 4 && (k === 'materials' || k === 'environment' || k === 'lighting' || k === 'animators' || k === 'input' || k === 'flow' || k === 'graphs' || k === 'effects' || k === 'scriptLibraries' || k === 'blockTypes' || k === 'cellFields' || k === 'blockStamps' || k === 'collisionLayers' || k === 'saveSchema' || k === 'uiDocuments' || k === 'uiThemes' || k === 'timelines' || k === 'modes' || k === 'behaviorGroups' || k === 'dialogues' || k === 'speakers' || k === 'dialogueSettings' || k === 'eventCues' || k === 'shell' || k === 'loadable' || k === 'lightLayers' || k === 'kits' || k === 'voxelKits' || k === 'dressings' || k === 'spriteSheets' || k === 'biomes' || k === 'materialProfiles' || k === 'netEndpoints' || k === 'players'))) {
+      errors.push(unexpectedField(`/${pointerSegment(k)}`, k, [...required, 'tags (optional)', ...(version === 4 ? ['materials (optional)', 'environment (optional)', 'lighting (optional)', 'animators (optional)', 'input (optional)', 'graphs (optional)', 'effects (optional)', 'scriptLibraries (optional)', 'blockTypes (optional)', 'cellFields (optional)', 'blockStamps (optional)', 'collisionLayers (optional)', 'saveSchema (optional)', 'uiDocuments (optional)', 'uiThemes (optional)', 'timelines (optional)', 'modes (optional)', 'behaviorGroups (optional)', 'dialogues (optional)', 'speakers (optional)', 'dialogueSettings (optional)', 'eventCues (optional)', 'shell (optional)', 'loadable (optional)', 'lightLayers (optional)', 'kits (optional)', 'voxelKits (optional)', 'dressings (optional)', 'spriteSheets (optional)', 'biomes (optional)', 'materialProfiles (optional)', 'netEndpoints (optional)', 'players (optional)'] : [])].join(', ')));
     }
   }
   if (version === 4 && doc['scenes'] !== undefined) {
@@ -292,6 +293,12 @@ function validateContentV3Value(doc: Record<string, unknown>, version: 3 | 4 = 3
   if (version === 4 && doc['collisionLayers'] !== undefined && !same('collisionLayers')) validateCollisionLayers(doc['collisionLayers'], '/collisionLayers', errors);
   // The network endpoints scripts open by id (v4).
   if (version === 4 && doc['netEndpoints'] !== undefined && !same('netEndpoints')) validateNetEndpoints(doc['netEndpoints'], '/netEndpoints', errors);
+  // The players the game is for (v4), and the prefab a joining player plays as.
+  if (version === 4 && doc['players'] !== undefined && !same('players', 'prefabs')) {
+    const before = errors.length;
+    validatePlayers(doc['players'], '/players', errors);
+    if (errors.length === before) validatePlayersReferences(doc, errors);
+  }
   // The light layers' names (v4).
   if (version === 4 && doc['lightLayers'] !== undefined && !same('lightLayers')) validateLightLayerNames(doc['lightLayers'], '/lightLayers', errors);
   // The project save schema (v4).
@@ -597,6 +604,7 @@ const CANONICAL_KEYS: readonly CanonicalKey[] = [
   { key: 'loadable', canon: canonicalLoadable, present: nonEmpty },
   { key: 'lightLayers', canon: (l: string[]) => [...l], present: nonEmpty },
   { key: 'netEndpoints', canon: canonicalNetEndpoints, present: nonEmpty },
+  { key: 'players', canon: canonicalPlayers },
 ];
 
 /**

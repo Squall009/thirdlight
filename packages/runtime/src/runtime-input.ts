@@ -1,10 +1,10 @@
 /**
  * The input a step samples: the input source's frame, with what the host
  * queued for the next sampled step riding on it (storage's answers, debug
- * commands, UI events, dialogue inputs, the answers to asset loads) — so a
- * recording keeps them and a replay or the worker applies them at the same
- * step — and the pointer state, the cursor a script asked for and the
- * host's binding and device status.
+ * commands, UI events, dialogue inputs, the answers to asset loads, players
+ * who come and go) — so a recording keeps them and a replay or the worker
+ * applies them at the same step — and each player's pointer state, the
+ * cursor a script asked for and the host's binding and device status.
  */
 import {
   InputFrameError,
@@ -24,9 +24,12 @@ import { clipMessage, type RuntimeError } from './errors';
 import { rideOnFrame } from './frame-queues';
 import { mergeInputStatus, RuntimeInputStatus, type InputBindingRequest } from './input-status';
 import type { ModeState } from './modes';
+import type { PlayerInput } from './player-input';
+import { MAX_ROSTER_ENTRIES } from '@thirdlight/project-model';
 import { MAX_FRAME_SAVE_EVENTS, validateSaveEvents, type RuntimeSaves, type SaveEvent } from './project-saves';
 import { fail } from './runtime-config';
 import type { RuntimeFaults } from './runtime-faults';
+import type { RuntimePlayers } from './runtime-players';
 import { messageOf, type RuntimeSim } from './runtime-sim';
 import type { RuntimeScenes } from './runtime-scenes';
 import { deprecatedEngineActionLine } from './scene-list';
@@ -60,17 +63,60 @@ export interface InputHost {
   readonly modes: ModeState;
   readonly scenes: RuntimeScenes;
   readonly blocks: GameplayBlocks | null;
+  /** Who is in the game: roster entries wait there for a frame, and a frame's are delivered to it. */
+  readonly players: Pick<RuntimePlayers, 'queuedCount' | 'takeQueued' | 'deliver'>;
   /** A run restart at the next step boundary (a restart UI event). */
   requestRestart(): void;
 }
 
 type Result = { ok: true } | { ok: false; error: RuntimeError };
 
+/**
+ * A pointer's complete state after a step: the sample's own values, or (a
+ * step without a sample) the last position, buttons and over/locked state
+ * with no movement — and its edges: a button pressed/released when the held
+ * mask changed (or the sample says so: a click between two samples),
+ * `entered`/`left` when `over` changed. (`prev` null: this is its first
+ * sample, which is there then.)
+ */
+function heldPointerAfter(prev: HeldPointer | null, sample: PointerSample | undefined): HeldPointer {
+  const prevButtons = prev?.buttons ?? 0;
+  const prevOver = prev === null ? false : prev.over !== false;
+  if (sample === undefined) {
+    const p = prev!;
+    // No new sample: the same state without this step's movement and edges (reused when it had none).
+    if (p.dx === undefined && p.dy === undefined && p.wheel === undefined && p.pressed === undefined && p.released === undefined && p.entered === undefined && p.left === undefined) return p;
+    return Object.freeze({ x: p.x, y: p.y, buttons: prevButtons, over: prevOver, locked: p.locked === true, ...(p.overUi === true ? { overUi: true as const } : {}) });
+  }
+  const buttons = sample.buttons ?? 0;
+  const over = sample.over !== false;
+  const pressed = (sample.pressed ?? 0) | (buttons & ~prevButtons);
+  const released = (sample.released ?? 0) | (prevButtons & ~buttons);
+  return Object.freeze({
+    x: sample.x,
+    y: sample.y,
+    buttons,
+    over,
+    locked: sample.locked === true,
+    // Over a UI element (absent false, so every recording without it is unchanged).
+    ...(sample.overUi === true ? { overUi: true as const } : {}),
+    ...(sample.dx !== undefined && sample.dx !== 0 ? { dx: sample.dx } : {}),
+    ...(sample.dy !== undefined && sample.dy !== 0 ? { dy: sample.dy } : {}),
+    ...(sample.wheel !== undefined && sample.wheel !== 0 ? { wheel: sample.wheel } : {}),
+    ...(pressed !== 0 ? { pressed } : {}),
+    ...(released !== 0 ? { released } : {}),
+    ...(over && !prevOver ? { entered: true } : {}),
+    ...(!over && prevOver ? { left: true } : {}),
+  });
+}
+
 export class RuntimeInput {
   /** The last validated input frame (its frozen action values are reused when equal). */
   private lastFrame: ActionFrame | null = null;
-  /** The pointer state after the last sampled step (null before the first pointer sample). */
+  /** The first local player's pointer after the last sampled step (null before the first sample). */
   private heldPointer: HeldPointer | null = null;
+  /** The other players' pointers after the last sampled step, by slot (one a server simulates for the clients that sent any). */
+  private readonly heldPointers = new Map<string, HeldPointer>();
   /** The cursor a script asked for (null: the active input map decides). */
   private cursorMode: 'free' | 'locked' | null = null;
   /** What the host last sent about bindings and devices, this step's rebind events, the scripts' requests. */
@@ -109,6 +155,30 @@ export class RuntimeInput {
     });
   }
 
+  /** Whether anything the host queued waits for a frame. */
+  private get waiting(): boolean {
+    const { players, net } = this.host;
+    return this.saveQueue.length > 0 || this.debugCommands.pending || this.uiQueue.length > 0 || this.dialogueQueue.length > 0 || this.assetAnswerQueue.length > 0 || players.queuedCount > 0 || net.pending > 0;
+  }
+
+  /**
+   * The frame with what the host queued (so a recording keeps it): storage's
+   * answers, debug commands, UI events, dialogue inputs, the answers to asset
+   * loads, players who come and go, and the network's events in arrival
+   * order. (Apart from `sample`: the functions it hands on would be made at
+   * every step, with nothing waiting too.)
+   */
+  private withQueued(raw: unknown): unknown {
+    const { players, net } = this.host;
+    raw = rideOnFrame(raw, 'saves', this.saveQueue.length, (n) => this.saveQueue.splice(0, n), MAX_FRAME_SAVE_EVENTS);
+    raw = rideOnFrame(raw, 'commands', this.debugCommands.pending ? 1 : 0, (n) => this.debugCommands.take(n), MAX_FRAME_COMMANDS);
+    raw = rideOnFrame(raw, 'ui', this.uiQueue.length, (n) => this.uiQueue.splice(0, n), MAX_FRAME_UI_EVENTS);
+    raw = rideOnFrame(raw, 'dialogue', this.dialogueQueue.length, (n) => this.dialogueQueue.splice(0, n), DIALOGUE_FRAME_INPUTS);
+    raw = rideOnFrame(raw, 'assets', this.assetAnswerQueue.length, (n) => this.assetAnswerQueue.splice(0, n), MAX_FRAME_ASSET_ANSWERS);
+    raw = rideOnFrame(raw, 'roster', players.queuedCount, (n) => players.takeQueued(n), MAX_ROSTER_ENTRIES);
+    return rideOnFrame(raw, 'net', net.pending, (n) => net.take(n), MAX_FRAME_NET_EVENTS);
+  }
+
   /** Sample the step's frame; throws `InputSourceError` (the source threw) or `InputFrameError` (the frame is invalid). */
   sample(stepIndex: number): ActionFrame {
     let raw: unknown;
@@ -118,15 +188,7 @@ export class RuntimeInput {
       throw new InputSourceError(messageOf(e));
     }
     const host = this.host;
-    // What the host queued rides on this step's frame (so a recording keeps it): storage's answers,
-    // debug commands, UI events, dialogue inputs and the answers to asset loads.
-    raw = rideOnFrame(raw, 'saves', this.saveQueue.length, (n) => this.saveQueue.splice(0, n), MAX_FRAME_SAVE_EVENTS);
-    raw = rideOnFrame(raw, 'commands', this.debugCommands.pending ? 1 : 0, (n) => this.debugCommands.take(n), MAX_FRAME_COMMANDS);
-    raw = rideOnFrame(raw, 'ui', this.uiQueue.length, (n) => this.uiQueue.splice(0, n), MAX_FRAME_UI_EVENTS);
-    raw = rideOnFrame(raw, 'dialogue', this.dialogueQueue.length, (n) => this.dialogueQueue.splice(0, n), DIALOGUE_FRAME_INPUTS);
-    raw = rideOnFrame(raw, 'assets', this.assetAnswerQueue.length, (n) => this.assetAnswerQueue.splice(0, n), MAX_FRAME_ASSET_ANSWERS);
-    // The network events, in arrival order (the rest wait for the next step).
-    raw = rideOnFrame(raw, 'net', host.net.pending, (n) => host.net.take(n), MAX_FRAME_NET_EVENTS);
+    if (this.waiting) raw = this.withQueued(raw);
     // The step's local time on the network clock (a replayed frame carries its own).
     const netTime = host.net.stamp();
     if (netTime !== undefined && typeof raw === 'object' && raw !== null && (raw as ActionFrame).netTime === undefined) raw = { ...(raw as ActionFrame), netTime };
@@ -142,6 +204,8 @@ export class RuntimeInput {
     this.samples += 1;
     if (this.actions.record !== undefined) this.recording = check.frame;
     this.debugCommands.deliver(check.frame);
+    // Who came, who went and who drives something else (from the next step on).
+    host.players.deliver(check.frame.roster);
     // storage's answers (the slot list, outcomes, a loaded document).
     if (check.frame.saves !== undefined) host.saves.deliver(check.frame.saves);
     // The answers to asset loads (a script sees ready in this step).
@@ -215,53 +279,32 @@ export class RuntimeInput {
   }
 
   /**
-   * The frame modules see carries the complete pointer state —
-   * the sample's own values, or (a frame without a sample) the last
-   * position, buttons and over/locked state with no movement — and its edges:
-   * a button pressed/released when the held mask changed (or the sample says
-   * so: a click between two samples), `entered`/`left` when `over` changed.
-   * Before the first sample there is no pointer (the frame is unchanged, so
-   * every recorded replay without pointer samples plays exactly as before).
+   * The frame modules see carries each player's complete pointer state
+   * (`heldPointerAfter`). Before a player's first sample they have no pointer
+   * (the frame is unchanged, so every recorded replay without pointer samples
+   * plays exactly as before).
    */
   private withHeldPointer(frame: ActionFrame): ActionFrame {
-    const sample = frame.pointer;
-    const prev = this.heldPointer;
-    if (sample === undefined && prev === null) return frame;
-    const prevButtons = prev?.buttons ?? 0;
-    const prevOver = prev === null ? false : prev.over !== false;
-    let next: HeldPointer;
-    if (sample === undefined) {
-      const p = prev!;
-      // No new sample: the same state without this step's movement and edges (reused when it had none).
-      if (p.dx === undefined && p.dy === undefined && p.wheel === undefined && p.pressed === undefined && p.released === undefined && p.entered === undefined && p.left === undefined) return { ...frame, pointer: p };
-      next = { x: p.x, y: p.y, buttons: prevButtons, over: prevOver, locked: p.locked === true, ...(p.overUi === true ? { overUi: true } : {}) };
-    } else {
-      const buttons = sample.buttons ?? 0;
-      const over = sample.over !== false;
-      const pressed = (sample.pressed ?? 0) | (buttons & ~prevButtons);
-      const released = (sample.released ?? 0) | (prevButtons & ~buttons);
-      next = {
-        x: sample.x,
-        y: sample.y,
-        buttons,
-        over,
-        locked: sample.locked === true,
-        // Over a UI element (absent false, so every recording without it is unchanged).
-        ...(sample.overUi === true ? { overUi: true } : {}),
-        ...(sample.dx !== undefined && sample.dx !== 0 ? { dx: sample.dx } : {}),
-        ...(sample.dy !== undefined && sample.dy !== 0 ? { dy: sample.dy } : {}),
-        ...(sample.wheel !== undefined && sample.wheel !== 0 ? { wheel: sample.wheel } : {}),
-        ...(pressed !== 0 ? { pressed } : {}),
-        ...(released !== 0 ? { released } : {}),
-        ...(over && !prevOver ? { entered: true } : {}),
-        ...(!over && prevOver ? { left: true } : {}),
-      };
+    let out = frame;
+    if (frame.pointer !== undefined || this.heldPointer !== null) {
+      this.heldPointer = heldPointerAfter(this.heldPointer, frame.pointer);
+      out = { ...frame, pointer: this.heldPointer };
     }
-    this.heldPointer = Object.freeze(next);
-    return { ...frame, pointer: this.heldPointer };
+    if (frame.players === undefined) return out;
+    let players: Record<string, PlayerInput> | null = null;
+    for (const slot in frame.players) {
+      const input = frame.players[slot]!;
+      const held = this.heldPointers.get(slot) ?? null;
+      if (input.pointer === undefined && held === null) continue;
+      const next = heldPointerAfter(held, input.pointer);
+      this.heldPointers.set(slot, next);
+      players ??= { ...frame.players };
+      players[slot] = { ...input, pointer: next };
+    }
+    return players === null ? out : { ...out, players };
   }
 
-  /** The pointer state as of the last step (null before the first sample; observers, the host). */
+  /** The first local player's pointer as of the last step (null before the first sample; observers, the host). */
   pointer(): Readonly<HeldPointer> | null {
     return this.heldPointer;
   }

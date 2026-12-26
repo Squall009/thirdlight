@@ -1199,6 +1199,15 @@ class GraphCode {
         em.line('  }', sid);
         break;
       }
+      case 'event.player':
+        em.line(`  for (const p of (c.players?.${when === 'left' ? 'left' : 'joined'} ?? []) as any[]) {`, sid);
+        fire('    ', [
+          ['slot', 'p.slot'],
+          ['name', 'p.name'],
+          ['entity', 'p.entityId ?? ""'],
+        ]);
+        em.line('  }', sid);
+        break;
       // The callback events (run from the spec's onEnable … onUiEvent).
       case 'event.enable':
       case 'event.disable':

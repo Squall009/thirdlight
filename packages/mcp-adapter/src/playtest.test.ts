@@ -240,6 +240,30 @@ describe('runPlaytest over a backend', () => {
     expect(missing).toMatchObject({ ok: false, error: { code: 'field_value' } });
   });
 
+  it('a play-test of several: each frame carries everybody\'s input and who comes and goes; the play starts with who the test, or its recording, says', async () => {
+    const { backend, calls } = fakeBackend();
+    const frames: PlaytestFrame[] = [{ stepOffset: 0, roster: [{ op: 'join', slot: 2, name: 'Bo' }] }, { stepOffset: 5, steps: 10, actions: { move: { v: 1, p: 'held' } }, players: { '2': { gamepad: { axes: [1, 0] } } } }];
+    const sent: PlaytestFrame[][] = [];
+    const listening: PlaytestBackend = { ...backend, inputRelay: (id, body, wait) => (sent.push(body['frames'] as PlaytestFrame[]), backend.inputRelay(id, body, wait)) };
+    const r = await runPlaytest(listening, 'p', { frames, players: 1, threads: 'worker', runs: 1 });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    expect(calls[0]).toBe('start {"options":{"demo":false,"players":1,"threads":"worker"}}');
+    expect(sent).toEqual([frames]);
+    const began = [{ op: 'join', slot: 1, id: 'local-1', name: '', local: true }, { op: 'join', slot: 3, id: 'local-3', name: 'Cy', local: true }];
+    const recorded: PlaytestBackend = { ...listening, recordingScript: async (file) => ({ status: 200, body: { ok: true, file, frames, steps: 15, notReplayed: {}, players: began } }) };
+    expect((await runPlaytest(recorded, 'p', { recording: 'a.json', threads: 'worker', runs: 1 })).ok).toBe(true);
+    expect((await runPlaytest(recorded, 'p', { recording: 'a.json', players: 2, threads: 'worker', runs: 1 })).ok).toBe(true);
+    expect(calls.filter((c) => c.startsWith('start')).slice(1)).toEqual([`start {"options":{"demo":false,"players":${JSON.stringify(began)},"threads":"worker"}}`, 'start {"options":{"demo":false,"players":2,"threads":"worker"}}']);
+    // What is no player and no input is refused before a play starts, with where it is.
+    const refused = async (spec: Parameters<typeof checkPlaytestSpec>[0]): Promise<string> => {
+      const c = checkPlaytestSpec(spec);
+      return c.ok ? 'accepted' : c.message;
+    };
+    expect(await refused({ frames: [{ stepOffset: 0, players: { '0': {} } }] })).toContain('frames[0].players.0');
+    expect(await refused({ frames: [{ stepOffset: 0, roster: [{ op: 'join' }] }] })).toContain('frames[0].roster');
+    expect(await refused({ frames: [{ stepOffset: 0 }], players: 9 })).toContain('players:');
+  });
+
   it('runs that disagree are reported', async () => {
     const { backend } = fakeBackend((play, run) => (play === 2 && run === 2 ? 1 : 0));
     const r = await runPlaytest(backend, 'p', { frames: [walk(0, 10)], threads: 'both', runs: 2 });

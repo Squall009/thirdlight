@@ -255,7 +255,7 @@ the same animations) change it; `animation`, `step`, `time`, `playing`,
 `speed` and `sheet` tell what it does. `play` with the animation that plays
 already changes nothing, so it may be called every step. An animation or sheet
 the game does not have answers `false` and leaves the picture. The events are
-also in `ctx.events` for every script. [Every call](../reference/script-types-behavior-animator-handle.md#script-type-behavior-sprite-handle);
+also in `ctx.events` for every script. [Every call](../reference/script-types-behavior-input-view.md#script-type-behavior-sprite-handle);
 visual scripts have a node for each.
 
 **The look** can change while the game runs:

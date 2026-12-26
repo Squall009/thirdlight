@@ -3,6 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { localJoin } from '@thirdlight/project-model/limits';
 import { resolvePlayStart } from './play-start';
 
 const scene = (sceneId: string, entities: { id: string; components?: Record<string, unknown> }[] = []) => ({ sceneId, entities });
@@ -37,6 +38,17 @@ describe('resolvePlayStart', () => {
     const withModes = { ...plain, content: { modes: [{ modeId: 'explore' }, { modeId: 'battle' }] } };
     expect(resolvePlayStart({ mode: 'battle' }, withModes)).toEqual({ ok: true, start: { mode: 'battle' }, notes: [] });
     expect(resolvePlayStart({ mode: 'dance' }, withModes)).toMatchObject({ ok: false, error: { path: '/options/mode' } });
+  });
+
+  it('who is there at the start is checked against the player settings', () => {
+    const at = (content: Record<string, unknown>, players: NonNullable<Parameters<typeof resolvePlayStart>[0]['players']>) => resolvePlayStart({ players }, { content, scenes, startScenes: ['scene-hub'], sceneId: 'scene-hub' });
+    const coop = { players: { max: 3, local: 2 } };
+    expect(at(coop, [localJoin(1), localJoin(3)])).toEqual({ ok: true, start: { players: [localJoin(1), localJoin(3)] }, notes: [] });
+    const far = { ...localJoin(3), id: 'net-1', local: false };
+    expect(at(coop, [localJoin(1), localJoin(2), far])).toMatchObject({ ok: true });
+    expect(at(coop, [localJoin(1), localJoin(4)])).toMatchObject({ ok: false, error: { path: '/options/players', message: expect.stringContaining('no player 4') } });
+    expect(at(coop, [localJoin(1), localJoin(2), localJoin(3)])).toMatchObject({ ok: false, error: { message: expect.stringContaining('at most 2 players play on one machine') } });
+    expect(at({}, [localJoin(1), localJoin(2)])).toMatchObject({ ok: false, error: { message: expect.stringContaining('no player settings') } });
   });
 
   it('a project save document or slot needs a save schema; newer documents and missing slots are refused', () => {

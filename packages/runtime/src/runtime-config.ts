@@ -3,7 +3,7 @@
  * field by field before anything is built (an unknown or ill-typed field is
  * a `config_invalid` error naming its path).
  */
-import { DEFAULT_FIXED_STEP_HZ } from '@thirdlight/project-model';
+import { DEFAULT_FIXED_STEP_HZ, validateRoster, type RosterEntry } from '@thirdlight/project-model';
 
 import { NEUTRAL_ACTION_SOURCE, type ActionSource } from './actions';
 import { clipMessage, type ErrorCode, type RuntimeError } from './errors';
@@ -53,6 +53,7 @@ export function parseConfig(config: unknown): { cfg: ParsedConfig } | { error: R
     'projectSettings',
     'system',
     'canQuit',
+    'roster',
   ]);
   for (const key of Object.keys(config)) {
     if (!allowed.has(key)) {
@@ -212,6 +213,13 @@ export function parseConfig(config: unknown): { cfg: ParsedConfig } | { error: R
     return { error: fail('config_invalid', 'config field "canQuit" must be a boolean', { reason: 'shape', path: '/canQuit' }) };
   }
   const canQuit = givenCanQuit === true;
+  // Who is in the game when it starts (checked against the player settings when the roster is made).
+  let roster: readonly RosterEntry[] | undefined;
+  if (config['roster'] !== undefined) {
+    const checked = validateRoster(config['roster']);
+    if (!checked.ok) return { error: fail('config_invalid', `config field "roster": ${checked.message}`, { reason: 'shape', path: `/${checked.field}` }) };
+    roster = checked.entries;
+  }
   return {
     cfg: {
       snapshot: config.snapshot,
@@ -232,6 +240,7 @@ export function parseConfig(config: unknown): { cfg: ParsedConfig } | { error: R
       ...(projectSettings !== undefined ? { projectSettings } : {}),
       system,
       canQuit,
+      ...(roster !== undefined ? { roster } : {}),
     },
   };
 }
@@ -258,4 +267,6 @@ export interface ParsedConfig {
   projectSettings?: Record<string, unknown>;
   system: SystemFamilies;
   canQuit: boolean;
+  /** Who is in the game when it starts (`config.roster`). */
+  roster?: readonly RosterEntry[];
 }

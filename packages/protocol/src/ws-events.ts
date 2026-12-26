@@ -128,6 +128,8 @@ export interface PlayStartResolved {
   projectSaveSlot?: number;
   /** A game mode (validated when the project defines modes). */
   mode?: string;
+  /** Who is in the game when it starts, in place of the project's player settings' own start. */
+  players?: readonly import('@thirdlight/project-model').RosterJoinEntry[];
   /** Where this play's simulation runs, over the project setting `sim_thread`. */
   threads?: 'worker' | 'single';
   /** The network link conditions of this play. */
@@ -272,7 +274,7 @@ export function makeDiagnosticsRequest(relayId: string, sections?: readonly stri
  */
 export function makeInputRelayRequest(
   requestId: string,
-  frames: readonly { readonly stepOffset: number; readonly steps?: number; readonly actions?: Readonly<Record<string, unknown>>; readonly pointer?: unknown; readonly gamepad?: unknown; readonly ui?: readonly string[]; readonly text?: string }[],
+  frames: readonly { readonly stepOffset: number; readonly steps?: number; readonly actions?: Readonly<Record<string, unknown>>; readonly pointer?: unknown; readonly gamepad?: unknown; readonly ui?: readonly string[]; readonly text?: string; readonly players?: unknown; readonly roster?: unknown }[],
   restart = false,
   hold = false,
 ): string {
@@ -283,7 +285,7 @@ export function makeInputRelayRequest(
     ...(restart ? { restart: true } : {}),
     // Hold the game right after the last step (until the next exercise).
     ...(hold ? { hold: true } : {}),
-    // Optional frame fields (run length, actions, pointer, gamepad, UI edges, typed text) travel only when present.
+    // Optional frame fields (run length, actions, pointer, gamepad, UI edges, typed text, the other players) travel only when present.
     frames: frames.map((f) => ({
       stepOffset: f.stepOffset,
       ...(f.steps !== undefined ? { steps: f.steps } : {}),
@@ -292,6 +294,8 @@ export function makeInputRelayRequest(
       ...(f.gamepad !== undefined ? { gamepad: f.gamepad } : {}),
       ...(f.ui !== undefined ? { ui: [...f.ui] } : {}),
       ...(f.text !== undefined ? { text: f.text } : {}),
+      ...(f.players !== undefined ? { players: f.players } : {}),
+      ...(f.roster !== undefined ? { roster: f.roster } : {}),
     })),
   });
 }

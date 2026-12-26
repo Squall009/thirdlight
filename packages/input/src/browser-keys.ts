@@ -38,8 +38,8 @@ export interface KeysHost {
   menu: ReturnType<typeof createMenuController>;
   /** A key was used (the keyboard is the device used last). */
   useKeyboard(): void;
-  /** A fresh key press (for `anyPressed`: the first since the last sample counts). */
-  notePress(code: string): void;
+  /** A fresh key press (for `anyPressed`: the first since the last sample counts); false: it asked for another player to join, nothing else reads it. */
+  notePress(code: string): boolean;
 }
 
 export function createKeyboard(host: KeysHost) {
@@ -54,6 +54,8 @@ export function createKeyboard(host: KeysHost) {
     host.useKeyboard();
     const code = String(e.code ?? '');
     if (host.rebind.takeKey(code, e)) return;
+    // Any fresh key counts for anyPressed, bound to an action or not (a menu key too).
+    if (e.repeat !== true && code !== '' && !host.notePress(code)) return;
     const cfg = host.config();
     // Menu edges (navigation repeats while held).
     if (cfg.uiKeys.up.has(code)) host.pushUi('up');
@@ -61,8 +63,6 @@ export function createKeyboard(host: KeysHost) {
     if (cfg.uiKeys.left.has(code)) host.pushUi('left');
     if (cfg.uiKeys.right.has(code)) host.pushUi('right');
     if (e.repeat === true) return; // auto-repeat never creates a latch (runtime.md)
-    // Any fresh key counts for anyPressed, bound to an action or not (a menu key too).
-    if (code !== '') host.notePress(code);
     if (cfg.uiKeys.submit.has(code)) host.pushUi('submit');
     if (cfg.uiKeys.cancel.has(code)) host.pushUi('cancel');
     if (cfg.uiKeys.pause.has(code)) {

@@ -35,7 +35,7 @@ window), **Console** and **Problems** (Window menu lists just those).
   timeline, conversation or UI document on its scene at the editor's
   resolution.
 - **File → Project Settings…** is one full window with sub-tabs: Gameplay,
-  Input, Tags, Collision layers, Quality (the quality levels, the starting level and the texture
+  Input, Players (how many play together, how they join), Tags, Collision layers, Quality (the quality levels, the starting level and the texture
   budget), Audio (event sounds), Dialogue (speakers, dialogue settings),
   Saves, Game modes, Game shell, Scripts (trust and publication) and Script
   trust (the acknowledged sources, revoke). Its

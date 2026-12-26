@@ -226,6 +226,8 @@ export interface EntityAccessHost {
   materialIds(): ReadonlySet<string> | null;
   /** An object's material swap changed (its slots over its authored mapping; null: none). */
   materialsSwapped(id: string, swap: Readonly<Record<string, string>> | null): void;
+  /** Whether an object is a placed character that waits for its player (absent: none does). */
+  waits?(id: string): boolean;
   /** The effective switched-off set changed: `off` newly off, `on` newly on (the runtime updates physics, blocks, rendering). */
   inactiveChanged(off: readonly string[], on: readonly string[]): void;
   record(entry: DiagnosticErrorEntry): void;
@@ -755,7 +757,9 @@ export class EntityAccess {
 
   /** The written fields for a save document (components section, `fields`), sorted by object. */
   saveState(): EntityFieldsSave {
-    const ids = new Set([...this.selfInactive, ...this.visibleWrites.keys(), ...this.moverWrites.keys(), ...this.swaps.keys(), ...this.portals.keys(), ...PATCHED.flatMap((k) => [...this.patches[k].keys()]), ...this.parts.ids()]);
+    // Who waits for their player is switched off by the engine: whether they are there when the save is loaded is the players' then.
+    const off = [...this.selfInactive].filter((id) => this.host.waits?.(id) !== true);
+    const ids = new Set([...off, ...this.visibleWrites.keys(), ...this.moverWrites.keys(), ...this.swaps.keys(), ...this.portals.keys(), ...PATCHED.flatMap((k) => [...this.patches[k].keys()]), ...this.parts.ids()]);
     const out: Record<string, EntityFieldsSave[string]> = {};
     for (const id of [...ids].sort()) {
       const patch = (k: keyof Patches): Patch => {
@@ -767,7 +771,7 @@ export class EntityAccess {
       const swap = this.swaps.get(id);
       const parts = this.parts.saved(id);
       out[id] = {
-        ...(this.selfInactive.has(id) ? { active: false as const } : {}),
+        ...(off.includes(id) ? { active: false as const } : {}),
         ...(visible !== undefined ? { visible } : {}),
         ...patch('light'),
         ...(mover !== undefined ? { mover: { ...mover } } : {}),
