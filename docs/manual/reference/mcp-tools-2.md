@@ -39,6 +39,11 @@ Input: setInput {input: {actions: [{name, type: button|axis1d|axis2d, map: gamep
 
 Several players: setPlayers {players: {max (1-64: in one game, every machine counted), local? (1-4 on one machine; absent: as many as max allows), start? (at this machine when the game starts: 1; 0: nobody until somebody joins), join?: press|script (press: the join input on a gamepad nobody plays with), joinAction? (the action whose press joins; absent: Start), character? (a prefabId whose root has a controller: a player without a placed character plays as a copy of it), arrive?: beside|spawn (where who joins appears), unplayed?: away|stay (a placed character nobody plays is not in the game, or stands there for scripts to move)} | null} (null: one player). controller {player: n} says who drives a placed character (absent: player 1). Everybody plays with the same input actions on their own device: no second set of actions is needed.
 
+<a id="tool-tl_command-online"></a>
+### `tl_command`: Online play: setOnline and the sharing component
+
+Online play: setOnline {online: {port? (1024-65535: where a server listens when its settings name none; 27750), rate? (5-60 news a second; 30), menu? (true: the engine's screen for hosting and joining), options?: [{id (a lower-case word), type: switch|number|text|choice, default, label?, help?, min?, max?, whole? (number), choices? (choice)}] (what whoever runs a server may choose: a line in its settings file, ctx.online.option(id) in scripts)} | null} (null: played on one machine). It needs players with a max of 2 or more. The server decides what everybody shares: an object that moves by itself, has health, can be collected or is loose is shared with what is below it, and a player's character is decided by its player's machine. sharing {by?: server|player|none} says otherwise (absent: server): share an object only a script moves, let a player's machine decide it, or leave it to every machine by itself (none). A shared object's scripts run only where it is decided; every other script runs on every machine.
+
 <a id="tool-tl_command-physics-queries"></a>
 ### `tl_command`: Physics queries and collision layers
 

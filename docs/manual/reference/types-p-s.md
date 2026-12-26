@@ -1,8 +1,46 @@
-# Types (PathPaintGrid to StructureStair)
+# Types (PasteEntitiesArgs to StrokeSurfaceSample)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-paste-entities-args"></a>
+### PasteEntitiesArgs
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+/**
+ * `pasteEntities`: create copies of objects in one transaction (Duplicate,
+ * Copy/Paste — also across scenes). The objects are named (`entityIds`) or
+ * their values given (`entities`): one of the two. See `paste-ops.ts`.
+ */
+interface PasteEntitiesArgs {
+  /** Copies of these values, each with a new id. A root without a place of its own in the scene stands where its transform says. */
+  entities?: PastedObject[];
+  /**
+   * Copies of these objects and everything under them, in document order,
+   * each under its original's parent, at its original's place, and named a copy
+   * of it ("Crate copy"). In another scene (`sceneId`) they stand at the same
+   * place in the world.
+   */
+  entityIds?: string[];
+  /** The parent of the pasted roots (null = scene root), where they stay where they are in the world; absent = each root's own parentId. */
+  parentId?: string | null;
+  /** Moves the copies by this much in the world. */
+  offset?: [number, number, number];
+}
+```
+
+<a id="type-path-paint-sides"></a>
+### PATH_PAINT_SIDES
+
+Declared in `packages/project-model/src/vertex-paint.ts`.
+
+```ts
+/** The sides of a path its paint is kept for: the faces to the left and right of travel, and the faces looking up or down. */
+const PATH_PAINT_SIDES: readonly ["left", "right", "top"];
+```
 
 <a id="type-path-paint-grid"></a>
 ### PathPaintGrid
@@ -1048,6 +1086,18 @@ interface SetLabelsArgs {
 }
 ```
 
+<a id="type-set-online-args"></a>
+### SetOnlineArgs
+
+Declared in `packages/commands/src/online-ops.ts`.
+
+```ts
+/** `setOnline {online}` (the whole block; null: a game played on one machine). */
+interface SetOnlineArgs {
+  online: OnlineConfig | null;
+}
+```
+
 <a id="type-set-players-args"></a>
 ### SetPlayersArgs
 
@@ -1514,46 +1564,4 @@ Declared in `packages/project-model/src/instance-brush.ts`.
 ```ts
 /** The surface under one candidate: its height and the normal's X and Z (Y follows); null: nothing there. */
 type StrokeSurfaceSample = [number, number, number] | null;
-```
-
-<a id="type-structure-opening"></a>
-### StructureOpening
-
-Declared in `packages/voxel/src/structures/definition.ts`.
-
-```ts
-interface StructureOpening {
-  readonly id: string;
-  /** The polygon whose edge it is on. */
-  readonly polygon: string;
-  /** Edge k of that polygon: point k to point k + 1. */
-  readonly edge: number;
-  readonly storey: number;
-  /** Cells from the edge's start to the opening's first cell. */
-  readonly at: number;
-  readonly width: number;
-  readonly height: number;
-  /** Cells between the storey's floor and the opening's bottom (0: a door). */
-  readonly sill: number;
-  /** The id of the child object of the structure that fills it (a door leaf, a window pane, with a `voxelPortal`), never a model id; one naming no such child is dropped with an `opening_prop_dropped` warning. */
-  readonly prop?: string;
-}
-```
-
-<a id="type-structure-stair"></a>
-### StructureStair
-
-Declared in `packages/voxel/src/structures/definition.ts`.
-
-```ts
-interface StructureStair {
-  readonly id: string;
-  /** The polygon it stands in. */
-  readonly polygon: string;
-  /** The storey it climbs from (to the next). */
-  readonly from: number;
-  /** The first step's cell, [x, z]. */
-  readonly at: readonly [number, number];
-  readonly facing: StairFacing;
-}
 ```

@@ -19,6 +19,7 @@ import { COLLIDER_OPTIONAL_FIELDS, validateRetiredValue } from '@thirdlight/proj
 import { ANIMATION_ROLE_KEYS, validateBehaviorGroupComponent } from '@thirdlight/project-model';
 import { SPLINE_FIELDS, validateSplineComponent } from '@thirdlight/project-model';
 import { SOCKET_ATTACH_FIELDS, validateSocketAttachComponent, validateViewAttachComponent, VIEW_ATTACH_FIELDS } from '@thirdlight/project-model';
+import { SHARING_FIELDS, validateSharingComponent } from '@thirdlight/project-model';
 import { BLOCK_COMPONENTS, CLIMB_MARK_FIELDS, LEDGE_FIELDS, NET_OBJECT_FIELDS, NET_TRANSFORM_FIELDS, validateAnimatorComponent, validateFogVolumeComponent, validateMaterialMapping, validateMaterialParamsComponent, validateEffectComponent } from '@thirdlight/project-model';
 import {
   validateInstancesComponent,
@@ -107,6 +108,7 @@ export const COMPONENT_FIELD_ORDER_V3: Record<V3OwnedComponent, readonly string[
   sprite: SPRITE_FIELDS,
   physicsBody: PHYSICS_BODY_FIELDS,
   characterBody: CHARACTER_BODY_FIELDS,
+  sharing: SHARING_FIELDS,
 };
 
 /**
@@ -203,6 +205,7 @@ export const V3_COMPONENTS: readonly V3OwnedComponent[] = [
   'sprite',
   'physicsBody',
   'characterBody',
+  'sharing',
 ];
 
 /** Every component `setComponent` may address. */
@@ -326,6 +329,9 @@ export function validateV3ComponentValue(
       break;
     case 'characterBody':
       validateCharacterBodyComponent(value, path, errors as unknown as Parameters<typeof validateCharacterBodyComponent>[2]);
+      break;
+    case 'sharing':
+      validateSharingComponent(value, path, errors as unknown as Parameters<typeof validateSharingComponent>[2]);
       break;
     case 'socketAttach':
       validateSocketAttachComponent(value, path, errors as unknown as Parameters<typeof validateSocketAttachComponent>[2]);

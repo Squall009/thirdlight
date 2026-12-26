@@ -53,6 +53,7 @@ import { parts } from './parts-descriptor';
 import { sprite } from './sprite-descriptor';
 import { climbable, ledge } from './descriptor-climb';
 import { viewAttach } from './view-attach-descriptor';
+import { sharing } from './sharing-descriptor';
 import { SPRITE_LOOK_FIELDS } from './sprite';
 import { COMPONENT_ICONS, type ComponentDescriptor, type DescriptorRegistry, type FieldDescriptor, HANDLE_KINDS, HANDLE_ROLES, type ObjectFieldDescriptor } from './descriptor-types';
 import { animator, audioSource, behavior, behaviorGroupC, box, cameraPath, cameraRegion, climbVolume, collectible, collider, controller, effectComponent, ENTITY, faceMovement, fogVolume, folder, gravityC, health, hitbox, instances, light, materialParams, materials, model, modelAnimation, mover, netObject, netTransform, patrol, playerSpawn, prefab, probeVolume, socketAttach, surface, switchC, transform, trigger, virtualCamera } from './descriptor-components';
@@ -110,6 +111,7 @@ const COMPONENTS: readonly ComponentDescriptor[] = [
   prefab,
   folder,
   behaviorGroupC,
+  sharing,
   netObject,
   netTransform,
   spline,

@@ -14,7 +14,7 @@ import { applySpriteSheetPatch, canonicalSpriteSheet } from '@thirdlight/project
 
 import { applyGraphOpsLocal } from '../graph/model';
 import { deepEqual } from './descriptor-fields';
-import type { BiomeDef, DressingDef, NetEndpoint, PlaneLock, PlayersConfig, SaveSchema } from '@thirdlight/project-model';
+import type { BiomeDef, DressingDef, NetEndpoint, OnlineConfig, PlaneLock, PlayersConfig, SaveSchema } from '@thirdlight/project-model';
 import type { DialogueDocument, DialogueSettings, DialogueSpeaker, SpriteSheet } from '@thirdlight/project-model';
 import type { AnimatorController, DescriptorRegistry, GraphDocument, GraphKindDef, EnvironmentConfig, SceneEnvironment, InputConfig, LightingBake, MaterialDef, EffectDef, ScriptLibrary, UiDocument, UiTheme, TimelineAsset, GameMode, EventCue, GameShell, LoadableEntry } from '@thirdlight/project-model';
 import type { ChangeData, KindIds } from '@thirdlight/commands';
@@ -94,6 +94,8 @@ export class SessionProjectState {
   private shell: GameShell | null = null;
   /** The players the game is for (from `queryGameConfig`, then `setPlayers` changes; null: one). */
   private players: PlayersConfig | null = null;
+  /** How the game is played online (from `queryGameConfig`, then `setOnline` changes; null: on one machine). */
+  private online: OnlineConfig | null = null;
   /** The project save schema (from `queryGameConfig`, then `setSaveSchema` changes). */
   private saveSchema: SaveSchema | null = null;
   private inputDefaults: InputConfig = { actions: [] };
@@ -141,6 +143,8 @@ export class SessionProjectState {
     this.loadable = Array.isArray(loadable) ? structuredClone(loadable) : [];
     const players = (g as { players?: PlayersConfig | null }).players;
     this.players = players !== undefined && players !== null ? structuredClone(players) : null;
+    const online = (g as { online?: OnlineConfig | null }).online;
+    this.online = online !== undefined && online !== null ? structuredClone(online) : null;
     const shell = (g as { shell?: GameShell | null }).shell;
     this.shell = shell !== undefined && shell !== null ? structuredClone(shell) : null;
     const saveSchema = (g as { saveSchema?: SaveSchema | null }).saveSchema;
@@ -232,6 +236,8 @@ export class SessionProjectState {
       this.shell = change.next === null ? null : structuredClone(change.next);
     } else if (change.type === 'setPlayers') {
       this.players = change.next === null ? null : structuredClone(change.next);
+    } else if (change.type === 'setOnline') {
+      this.online = change.next === null ? null : structuredClone(change.next);
     } else if (change.type === 'setSaveSchema') {
       this.saveSchema = change.next === null ? null : structuredClone(change.next);
     } else if (change.type === 'setAnimator') {
@@ -412,6 +418,11 @@ export class SessionProjectState {
   /** The players the game is for (null: one). */
   getPlayers(): PlayersConfig | null {
     return structuredClone(this.players);
+  }
+
+  /** How the game is played online (null: on one machine). */
+  getOnline(): OnlineConfig | null {
+    return structuredClone(this.online);
   }
 
   /** The game modes (the first is the start mode). */

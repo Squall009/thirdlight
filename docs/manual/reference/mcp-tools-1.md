@@ -39,6 +39,7 @@ In full, by area:
 - [Animation: animator controllers](mcp-tools-2.md#tool-tl_command-animation) (`tool.tl_command.animation`)
 - [Input actions and the cursor](mcp-tools-2.md#tool-tl_command-input) (`tool.tl_command.input`)
 - [Several players: setPlayers](mcp-tools-2.md#tool-tl_command-players) (`tool.tl_command.players`)
+- [Online play: setOnline and the sharing component](mcp-tools-2.md#tool-tl_command-online) (`tool.tl_command.online`)
 - [Physics queries and collision layers](mcp-tools-2.md#tool-tl_command-physics-queries) (`tool.tl_command.physics-queries`)
 - [Light layers and local lights](mcp-tools-2.md#tool-tl_command-light-layers) (`tool.tl_command.light-layers`)
 - [Collider shapes, loose objects (physicsBody) and colliderFromModel](mcp-tools-2.md#tool-tl_command-colliders) (`tool.tl_command.colliders`)

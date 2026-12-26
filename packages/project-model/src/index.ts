@@ -920,6 +920,9 @@ export type { BehaviorGroupComponent, GameMode, ModeBlend, ModePhysics, ModeTran
 export { ENGINE_EVENT_TYPES, EVENT_CUE_BUSES, EVENT_CUE_FIELDS, EVENT_CUE_LIMITS, EVENT_CUE_SOURCES, canonicalEventCue, canonicalEventCues, validateEventCue, validateEventCueReferences, validateEventCues, type EventCue } from './event-cues';
 // The players of a game.
 export { MAX_LOCAL_PLAYERS, MAX_PLAYERS, PLAYERS_FIELDS, PLAYER_ARRIVE_PLACES, PLAYER_JOIN_WAYS, PLAYER_UNPLAYED_WAYS, canonicalPlayers, controllerPlayerOf, isPlayerSlot, resolvePlayers, validatePlayers, validatePlayersReferences, type PlayerArrivePlace, type PlayerJoinWay, type PlayerUnplayed, type PlayersConfig, type ResolvedPlayers } from './players';
+// Online play: how a game is hosted and what whoever runs a server may choose; what is the same for everybody.
+export { GAME_OPTION_FIELDS, GAME_OPTION_TYPES, ONLINE_DEFAULTS, ONLINE_FIELDS, ONLINE_LIMITS, canonicalOnline, gameOptionProblem, gameOptionValues, resolveOnline, validateOnline, validateOnlineReferences, type GameOption, type GameOptionType, type GameOptionValue, type OnlineConfig, type ResolvedOnline } from './online';
+export { SHARED_KINDS, SHARING_FIELDS, SHARING_WAYS, canonicalSharing, sharedObjects, sharingOf, validateSharingComponent, type SharedObject, type SharingComponent, type SharingObject, type SharingWay } from './sharing';
 export { SHELL_FIELDS, SHELL_SCREENS, SHELL_SIMULATE, canonicalShell, validateShell, validateShellReferences, type GameShell, type ShellScene, type ShellScreen, type ShellSimulate } from './shell';
 export { CHARACTER_FEEDS, type AnimatorFed, type AnimatorFeed } from './animator-feeds';
 // The old modelAnimation profile becomes an animator controller on open.

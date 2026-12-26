@@ -239,6 +239,8 @@ export interface EntityComponentsV3 extends EntityComponentsV2 {
   physicsBody?: import('./physics-body').PhysicsBodyComponent;
   /** v4 only: a person or an animal that players and other characters push aside. */
   characterBody?: import('./character-body').CharacterBodyComponent;
+  /** v4 only: who decides the object in an online game. */
+  sharing?: import('./sharing').SharingComponent;
   /** v4 only: the parts the object's model wears, by slot (`parts.ts`). */
   parts?: import('./parts').PartsComponent;
   /** v4 only: a flat figure from a sprite sheet, standing on the object's place. */
@@ -602,6 +604,8 @@ export interface ContentCatalogV4 extends Omit<ContentCatalogV3, 'game'> {
   netEndpoints?: import('./net-endpoints').NetEndpoint[];
   /** The players the game is for (players.ts; absent = one). */
   players?: import('./players').PlayersConfig;
+  /** How the game is played online (online.ts; absent = on one machine). */
+  online?: import('./online').OnlineConfig;
 }
 
 /** One scene in the project's scene index. */

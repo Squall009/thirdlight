@@ -15,6 +15,7 @@ import { applySetSaveSchema, withSaveSchema } from './save-schema-ops';
 import { applySetNetEndpoints, netEndpointsOf, withNetEndpoints } from './net-endpoint-ops';
 import { applyDeleteMaterialProfile, applySetMaterialProfile, materialProfilesOfContent, withMaterialProfile } from './material-profile-ops';
 import { applySetBehaviorGroups, applySetEventCues, applySetModes, applySetShell, behaviorGroupsOf, eventCuesOf, modesOf, shellOf, withBehaviorGroups, withEventCues, withModes, withShell } from './mode-ops';
+import { applySetOnline, onlineChange, withOnline } from './online-ops';
 import { applySetPlayers, playersChange, withPlayers } from './players-ops';
 import { bumped, finish, sceneLookTo, scenePlaneTo } from './history-steps';
 import { deepClone } from './ops';
@@ -47,6 +48,8 @@ export const projectFamily = {
     setShell: { apply: (input, args) => applySetShell(input, args), records: [['setShell', 'setShell']] },
     // The players the game is for (the whole block; null: one player).
     setPlayers: { apply: (input, args) => applySetPlayers(input, args), records: [['setPlayers', 'setPlayers']] },
+    // How the game is played online (the whole block; null: on one machine).
+    setOnline: { apply: (input, args) => applySetOnline(input, args), records: [['setOnline', 'setOnline']] },
   },
   undo: {
     setMaterialProfile: (state, entry, inv) => {
@@ -100,6 +103,10 @@ export const projectFamily = {
     setPlayers: (state, entry, inv) => {
       const content = contentOf(state.content);
       return finish(state, bumped(state.scene), withPlayers(content, inv.restore), playersChange(content, inv.restore), entry.requestId);
+    },
+    setOnline: (state, entry, inv) => {
+      const content = contentOf(state.content);
+      return finish(state, bumped(state.scene), withOnline(content, inv.restore), onlineChange(content, inv.restore), entry.requestId);
     },
     setEventCues: (state, entry, inv) => {
       const scene = state.scene;
@@ -206,6 +213,10 @@ export const projectFamily = {
     setPlayers: (state, entry, f) => {
       const content = contentOf(state.content);
       return finish(state, bumped(state.scene), withPlayers(content, f.next), playersChange(content, f.next), entry.requestId);
+    },
+    setOnline: (state, entry, f) => {
+      const content = contentOf(state.content);
+      return finish(state, bumped(state.scene), withOnline(content, f.next), onlineChange(content, f.next), entry.requestId);
     },
     setEventCues: (state, entry, f) => {
       const scene = state.scene;

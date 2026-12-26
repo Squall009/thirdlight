@@ -169,6 +169,7 @@ interface MutationFailure {
 | [`setMaterialProfile`](ops-detail-r-w.md#op-setMaterialProfile) | { profile: MaterialProfile } | `materialProfiles` |
 | [`setModes`](ops-detail-r-w.md#op-setModes) | { modes: GameMode[] } | `modes` |
 | [`setNetEndpoints`](ops-detail-r-w.md#op-setNetEndpoints) | { endpoints: NetEndpoint[] } | `netEndpoints` |
+| [`setOnline`](ops-detail-r-w.md#op-setOnline) | SetOnlineArgs | `online` |
 | [`setPlayers`](ops-detail-r-w.md#op-setPlayers) | SetPlayersArgs | `players` |
 | [`setSaveSchema`](ops-detail-r-w.md#op-setSaveSchema) | { schema: SaveSchema \| null } | `saveSchema` |
 | [`setScenePlane`](ops-detail-r-w.md#op-setScenePlane) | { sceneId: string; plane: PlaneLock \| null } |  |

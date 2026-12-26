@@ -7,7 +7,7 @@ Each op's arguments as the validator types them. The full validation rules for a
 <a id="op-acknowledgeBehaviorTrust"></a>
 ## acknowledgeBehaviorTrust
 
-Writes: [`content.behaviorTrust`](content-blocks-shell.md#content-behaviorTrust).
+Writes: [`content.behaviorTrust`](content-blocks-behaviors.md#content-behaviorTrust).
 
 Arguments (`args`):
 
@@ -247,7 +247,7 @@ Arguments (`args`):
 <a id="op-deleteBehavior"></a>
 ## deleteBehavior
 
-Writes: [`content.behaviors`](content-blocks-shell.md#content-behaviors).
+Writes: [`content.behaviors`](content-blocks-behaviors.md#content-behaviors).
 
 Arguments (`args`):
 
@@ -890,7 +890,7 @@ interface PublishAssetArgs {
 <a id="op-publishBehavior"></a>
 ## publishBehavior
 
-Writes: [`content.behaviors`](content-blocks-shell.md#content-behaviors).
+Writes: [`content.behaviors`](content-blocks-behaviors.md#content-behaviors).
 
 Arguments (`args`):
 

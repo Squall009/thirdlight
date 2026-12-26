@@ -70,6 +70,7 @@ export const SELF_MOVING_COMPONENTS: Readonly<Record<string, boolean>> = Object.
   sprite: false,
   physicsBody: true,
   characterBody: true,
+  sharing: false,
 });
 
 /** Whether an entity with these components is moved by one of them. */

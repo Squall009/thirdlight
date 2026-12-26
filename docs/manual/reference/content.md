@@ -37,12 +37,13 @@ The project's content: one block per kind of document. Each block lists the ops 
 | [`lightLayers`](content-blocks-shell.md#content-lightLayers) | Light layers | `setLightLayers` |
 | [`netEndpoints`](content-blocks-shell.md#content-netEndpoints) | Network endpoints | `setNetEndpoints` |
 | [`players`](content-blocks-shell.md#content-players) | Players | `setPlayers` |
+| [`online`](content-blocks-shell.md#content-online) | Online play | `setOnline` |
 | [`saveSchema`](content-blocks-shell.md#content-saveSchema) | Project saves | `setSaveSchema` |
 | [`settings`](content-blocks-shell.md#content-settings) | Gameplay settings | `setSettings` |
 | [`scenes`](content-blocks-shell.md#content-scenes) | Scenes | `createScene`, `renameScene`, `deleteScene` |
 | [`startScenes`](content-blocks-shell.md#content-startScenes) | Start scenes | `setStartScenes` |
 | [`assets`](content-blocks-shell.md#content-assets) | Assets | `publishAsset`, `setAssetOptions`, `deleteAsset`, `deleteResources`, `importAssets`, `updateAssets`, `setLabels`, `setAddress` |
 | [`prefabs`](content-blocks-shell.md#content-prefabs) | Prefabs | `createPrefab`, `updatePrefab`, `instantiatePrefab`, `deletePrefab`, `createPrefabVariant`, `applyPrefabOverrides` |
-| [`behaviors`](content-blocks-shell.md#content-behaviors) | Behaviors | `publishBehavior`, `deleteBehavior` |
-| [`behaviorTrust`](content-blocks-shell.md#content-behaviorTrust) | Script trust | `acknowledgeBehaviorTrust`, `revokeBehaviorTrust` |
-| [`lighting`](content-blocks-shell.md#content-lighting) | Baked lighting | `setLighting` |
+| [`behaviors`](content-blocks-behaviors.md#content-behaviors) | Behaviors | `publishBehavior`, `deleteBehavior` |
+| [`behaviorTrust`](content-blocks-behaviors.md#content-behaviorTrust) | Script trust | `acknowledgeBehaviorTrust`, `revokeBehaviorTrust` |
+| [`lighting`](content-blocks-behaviors.md#content-lighting) | Baked lighting | `setLighting` |

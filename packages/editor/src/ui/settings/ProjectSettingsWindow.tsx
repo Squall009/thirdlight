@@ -33,12 +33,13 @@ import type { ProjectContent } from '../shell/useProjectContent';
 import type { DocumentCommands } from '../workspace/useDocumentCommands';
 import type { Scripting } from '../shell/useScripting';
 import type { PlaySession } from '../shell/usePlaySession';
+import { OnlinePanel } from './OnlinePanel';
 import { QualityPanel } from './QualityPanel';
 import { AudioPanel } from './AudioPanel';
 import { DialogueSettingsPanel } from './DialogueSettingsPanel';
 import { TrustPanel } from './TrustPanel';
 
-export type SettingsSection = 'gameplay' | 'input' | 'players' | 'tags' | 'layers' | 'lightLayers' | 'network' | 'quality' | 'audio' | 'dialogue' | 'saves' | 'modes' | 'shell' | 'scripts' | 'trust';
+export type SettingsSection = 'gameplay' | 'input' | 'players' | 'online' | 'tags' | 'layers' | 'lightLayers' | 'network' | 'quality' | 'audio' | 'dialogue' | 'saves' | 'modes' | 'shell' | 'scripts' | 'trust';
 
 /**
  * The sub-tabs in the order the window lists them, with the words the search
@@ -49,6 +50,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<{ id: SettingsSection; label: stri
   { id: 'gameplay', label: 'Gameplay', keywords: ['settings', 'physics', 'character', 'engine', 'camera'] },
   { id: 'input', label: 'Input', keywords: ['actions', 'bindings', 'keys', 'keyboard', 'gamepad', 'mouse', 'pointer', 'cursor', 'touch'] },
   { id: 'players', label: 'Players', keywords: ['co-op', 'coop', 'multiplayer', 'local', 'join', 'gamepad', 'second player', 'player number'] },
+  { id: 'online', label: 'Online play', keywords: ['multiplayer', 'server', 'dedicated server', 'host', 'LAN', 'co-op', 'internet', 'port', 'game options', 'friendly fire'] },
   { id: 'tags', label: 'Tags', keywords: ['tag', 'labels'] },
   { id: 'layers', label: 'Collision layers', keywords: ['physics', 'collision', 'layers', 'masks'] },
   { id: 'lightLayers', label: 'Light layers', keywords: ['lighting', 'layers', 'light mask', 'shadow caster mask', 'rendering layers', 'lighting channels'] },
@@ -214,6 +216,8 @@ function Section(props: ProjectSettingsWindowProps & { id: SettingsSection }): J
       return <InputPanel input={s.inputConfig} defaults={s.inputDefaults} onSave={(i) => void s.saveInput(i)} error={s.inputError} />;
     case 'players':
       return <PlayersPanel registry={registry} players={s.players} fieldContext={props.fieldContext} error={s.playersError} onSetPlayers={(next, base) => void s.savePlayers(next, base)} />;
+    case 'online':
+      return <OnlinePanel registry={registry} online={s.online} players={s.players} fieldContext={props.fieldContext} error={s.onlineError} onSetOnline={(next, base) => void s.saveOnline(next, base)} />;
     case 'tags':
       return <TagsPanel tags={s.tags} usage={props.tagUsage} error={s.tagsError} onSetTags={(next) => void s.saveTags(next)} />;
     case 'layers':

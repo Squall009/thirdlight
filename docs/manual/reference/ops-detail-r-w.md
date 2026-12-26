@@ -7,7 +7,7 @@ Each op's arguments as the validator types them. The full validation rules for a
 <a id="op-revokeBehaviorTrust"></a>
 ## revokeBehaviorTrust
 
-Writes: [`content.behaviorTrust`](content-blocks-shell.md#content-behaviorTrust).
+Writes: [`content.behaviorTrust`](content-blocks-behaviors.md#content-behaviorTrust).
 
 Arguments (`args`):
 
@@ -353,7 +353,7 @@ interface SetLabelsArgs {
 <a id="op-setLighting"></a>
 ## setLighting
 
-Writes: [`content.lighting`](content-blocks-shell.md#content-lighting).
+Writes: [`content.lighting`](content-blocks-behaviors.md#content-lighting).
 
 Arguments (`args`):
 
@@ -425,6 +425,19 @@ Arguments (`args`):
 ```
 
 Types: [`NetEndpoint`](types-f-p.md#type-net-endpoint).
+
+<a id="op-setOnline"></a>
+## setOnline
+
+Writes: [`content.online`](content-blocks-shell.md#content-online).
+
+Arguments (`args`):
+
+```ts
+SetOnlineArgs
+```
+
+Types: [`SetOnlineArgs`](types-p-s.md#type-set-online-args).
 
 <a id="op-setPlayers"></a>
 ## setPlayers
