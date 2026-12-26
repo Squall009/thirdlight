@@ -21,19 +21,16 @@ import {
   MAX_RENDERER_RECOVERIES,
   NEEDS_WEBGPU,
   WEBGPU_FORCED_PROBE_TIMEOUT_MS,
-  WEBGPU_PROBE_TIMEOUT_MS,
   probeWebGpu,
   rendererPreferenceFromSetting,
   rendererPreferenceFromUrl,
   resolveRendererPreference,
-  type GpuAdapterLike,
-  type GpuDeviceLike,
-  type GpuLike,
   type NodeRendererLike,
   type NodeRendererParams,
   type RendererFactoryDeps,
   type WebGpuProbe,
 } from './renderer-factory';
+import { WEBGPU_PROBE_TIMEOUT_MS, type GpuAdapterLike, type GpuDeviceLike, type GpuLike } from './page-gpu';
 import { createSceneAdapter } from './index';
 import { liveRenderers } from './dispose';
 import { setInputRefresh } from './node-inputs';

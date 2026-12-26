@@ -20,7 +20,7 @@ surface cache, the probes and the lights every scene shares.
 | Light | Where it is computed | Notes |
 |---|---|---|
 | Direct diffuse light of point, spot and area lights and static glowing boxes, with soft traced shadows | Surface cache texels | Every light in the scene counts |
-| The sun's diffuse light on static surfaces | Per pixel, with its shadow map (the cached static map with moving casters on top) | Sharper than a cache texel; the cache keeps how much of the sun reaches a texel, for the probes and reflections |
+| The sun's diffuse light on static surfaces | Per pixel, with its shadow map (the cached static map with moving casters on top, drawn each frame where the view reads it) | Sharper than a cache texel; the cache keeps how much of the sun reaches a texel, for the probes and reflections |
 | Bounced light | Probes, updated by rays that read the cache where they hit | Static surfaces, moving objects, foliage and ground cover all read the probes |
 | Contact shadows | Per pixel, screen space | The sun's fine detail its map misses |
 | Highlights (specular) | Per pixel, through the light clusters | Point and spot lights as three draws them; area lights with three's rectangle-light maths; each scaled by the cache's shadowing |
@@ -520,6 +520,8 @@ sky and bounce do not.
 - **What casts them** — everything in the depth buffer, an object whose own
   **Cast shadows** is off included (the depth holds no caster flags);
   transparent surfaces receive none.
+- **When they cost nothing** — while no sun shines with its shadows on (a
+  night without a moon, a scene of lamps) they are not computed.
 - **Both renderers** — WebGPU and WebGL 2 alike. Add `?contactShadows=0` to
   a game page's address to draw none at any level (to compare).
 
@@ -553,14 +555,21 @@ reflect what is around them, on WebGPU.
   high marches more steps and casts more traced rays). As
   contact shadows, they are drawn with the look's post effects; a look with
   none has none. Perspective cameras only.
+- **When it costs nothing** — once nothing as smooth as roughness 0.5 has
+  been in view for 120 frames (two seconds at 60 a second) none of this
+  runs. A small look at the drawn picture, one pixel of every 16 × 16, goes
+  on asking for a glossy one, and the reflections are back a few frames
+  after the first is met.
 - **What it is not** — WebGL 2 keeps the environment and probes (no
   reflections). The traced rays see only what the surface cache holds:
   static models; glowing boxes,
   moving objects and foliage show only where the screen shows them. Mirror-
   sharp reflections of things off screen are out of scope.
 - **Comparing** — add `?reflections=0` to a game page's address to draw none,
-  `?reflections=screen` for screen-space rays only, `?reflections=view` to
-  draw the reflections alone.
+  `?reflections=screen` for screen-space rays only, `?reflections=always` to
+  run them with nothing glossy in view too, `?reflections=view` to draw the
+  reflections alone (`renderer.environment.reflections.resting` in the
+  diagnostics says whether they run).
 
 ## Local lights per object
 
@@ -640,8 +649,7 @@ The design's limits, and what is not built yet:
   room for lights unshadowed, and a shadow fades in and out over a quarter
   second as lamps gain and lose tiles. The atlas's side is the quality
   level's `shadowAtlas` (texels; absent: the tier's, low 2,048, medium
-  4,096, high 8,192: 16-bit depth plus an unwritten 8-bit colour
-  attachment three's render targets need, 12, 48 and 192 MiB). A lamp's
+  4,096, high 8,192: 16-bit depth and nothing else, 8, 32 and 128 MiB). A lamp's
   tiles are drawn when it gets them or moves, and a view of it when something
   moves in that view or has just left it, 4, 6 or 10 views a frame at most by
   the atlas's side (above 60 Hz as many a second, two a frame at least), a

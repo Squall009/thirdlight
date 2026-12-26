@@ -40,6 +40,7 @@ import type { N } from './effects-tsl';
 import { applyFluidShader, FLUID_RENDER_ORDER, fluidGraphInputs, FluidUniforms, type FluidEnv, type FluidSurface } from './fluid-shader';
 import { recordGlow } from './material-glow';
 import type { FluidLibrary } from './material-library';
+import type { FluidNear } from './material-library-fluid';
 import { VOLUME_READ_KIND_KEY } from './voxel-light-volume-layout';
 import { geometryBytes } from './voxel-medium-geometry';
 import type { VoxelLookRecord } from './voxel-material-looks';
@@ -62,6 +63,7 @@ const STEP_M = VOXEL_SIZE_M / LIQUID_STEPS_PER_CELL;
 const DEPTH_M = STEP_M;
 const SHORE_M = VOXEL_SIZE_M / LIQUID_SHORE_STEPS_PER_CELL;
 const FLOW_MS = 1 / LIQUID_FLOW_STEPS_PER_MS;
+const NEAR_SPHERE = new THREE.Sphere();
 
 /** One vertex's data from the part (`v` of quad `k`): depth (m), shore (m), flow x, y, z (m/s), rise (steps). */
 function vertexOf(l: LiquidPart, k: number, v: number): [number, number, number, number, number, number] {
@@ -232,6 +234,8 @@ export class VoxelFluidLooks {
   private readonly holder = `voxel-fluid:${Math.random().toString(36).slice(2)}`;
   private readonly changed = new Set<() => void>();
   private readonly recordsChanged = new Set<() => void>();
+  /** Where each view draws these liquids. */
+  private readonly views = new Set<FluidNear>();
   private terms: FluidTierSettings;
   /** Programs made (the built-in looks and the graphs drawn in their place). */
   programs = 0;
@@ -265,6 +269,17 @@ export class VoxelFluidLooks {
   onRecords(listener: () => void): () => void {
     this.recordsChanged.add(listener);
     return () => void this.recordsChanged.delete(listener);
+  }
+
+  /** A view drawing these liquids, by where it draws them (the ripples rest while no view draws any in their reach); returns its leave. */
+  drawnBy(near: FluidNear): () => void {
+    this.views.add(near);
+    return () => void this.views.delete(near);
+  }
+
+  private near(x: number, z: number, reach: number): boolean {
+    for (const v of this.views) if (v(x, z, reach)) return true;
+    return false;
   }
 
   /** How liquid `id` looks from far: its deep and shallow colours, its absorption, its roughness and its glow (× the deep colour, as near; black: none). */
@@ -320,7 +335,7 @@ export class VoxelFluidLooks {
   private look(id: number): FluidLook {
     let look = this.looks.get(id);
     if (look !== undefined) return look;
-    if (this.animate) this.releaseClock ??= this.lib.hold();
+    if (this.animate) this.releaseClock ??= this.lib.hold((x, z, reach) => this.near(x, z, reach));
     const r = this.recordOf(id);
     const m = cameraRelative(new MeshStandardNodeMaterial());
     m.name = 'voxel liquid';
@@ -443,6 +458,9 @@ export class VoxelLiquidDraws {
   private readonly live = new Set<THREE.Mesh>();
   private readonly seen = new WeakSet<THREE.Material>();
   private readonly offChanged: () => void;
+  private readonly offNear: () => void;
+  /** The liquid mesh last found near ({@link near} asks it first). */
+  private nearest: THREE.Mesh | null = null;
   /** Hidden for a GPU measurement (the `fluids` category): the meshes kept, none drawn, new ones made hidden. */
   private hidden = false;
 
@@ -459,6 +477,24 @@ export class VoxelLiquidDraws {
     this.offChanged = this.looks.onChanged(() => {
       for (const m of this.live) m.material = this.looks.materials(m.userData[VOXEL_LIQUID_IDS_KEY] as number[]);
     });
+    this.offNear = this.looks.drawnBy((x, z, reach) => this.near(x, z, reach));
+  }
+
+  /** Whether a liquid mesh is drawn within `reach` metres, along x or z, of a ground point (world x, z). */
+  private near(x: number, z: number, reach: number): boolean {
+    const within = (m: THREE.Mesh): boolean => {
+      if (m.geometry.boundingSphere === null) m.geometry.computeBoundingSphere();
+      const s = NEAR_SPHERE.copy(m.geometry.boundingSphere!).applyMatrix4(m.matrixWorld);
+      return Math.max(Math.abs(s.center.x - x), Math.abs(s.center.z - z)) <= reach + s.radius;
+    };
+    if (this.nearest !== null && within(this.nearest)) return true;
+    this.nearest = null;
+    for (const m of this.live) {
+      if (!within(m)) continue;
+      this.nearest = m;
+      return true;
+    }
+    return false;
   }
 
   /** A chunk's liquid mesh (null: no liquid face, or liquid not drawn), culled whole like its surface; counted once {@link shown}. */
@@ -504,6 +540,7 @@ export class VoxelLiquidDraws {
     this.triangles -= (mesh.geometry.index?.count ?? 0) / 3;
     this.quads -= (mesh.userData['quads'] as number | undefined) ?? 0;
     this.live.delete(mesh);
+    if (this.nearest === mesh) this.nearest = null;
     mesh.geometry.dispose();
     if (whole) disposeObjectTree(mesh);
   }
@@ -535,7 +572,9 @@ export class VoxelLiquidDraws {
 
   dispose(): void {
     this.offChanged();
+    this.offNear();
     this.live.clear();
+    this.nearest = null;
     if (this.own) this.looks.dispose();
   }
 }

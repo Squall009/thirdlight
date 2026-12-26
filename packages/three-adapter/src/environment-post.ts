@@ -36,7 +36,7 @@ import { taauFlag, type TaauFlag } from './post-taau';
 import { pageSearch } from './renderer-factory';
 
 let reflectionsUrl: ReturnType<typeof reflectionsFlag> | undefined;
-/** `?reflections=0` (none) or `?reflections=screen` (no traced rays): comparisons of what they cost and change. */
+/** `?reflections=0` (none), `=screen` (no traced rays) or `=always` (never at rest): comparisons of what they cost and change. */
 function reflectionsFromUrl(): ReturnType<typeof reflectionsFlag> {
   if (reflectionsUrl === undefined) reflectionsUrl = reflectionsFlag(pageSearch());
   return reflectionsUrl;
@@ -648,7 +648,7 @@ export class EnvironmentPost {
     return {
       ao: n.ao !== null && perspective && render.ao !== 'off' ? { kind: render.ao, ...n.ao } : null,
       contactShadows: kind.contact,
-      reflections: kind.reflections ? { quality: w.reflections!, traced: w.traced, view: reflectionsFromUrl() === 'view' } : null,
+      reflections: kind.reflections ? { quality: w.reflections!, traced: w.traced, view: reflectionsFromUrl() === 'view', always: reflectionsFromUrl() === 'always' } : null,
       fogVolumes: w.fogVolumes,
       fogVolumeLampPoints: levelLighting(this.d.level()).fog.volumeLampPoints,
       underwater: w.underwater ? (options.underwater?.(true) ?? null) : null,

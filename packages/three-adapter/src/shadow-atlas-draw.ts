@@ -10,9 +10,8 @@
  * - **The texture.** A square `DepthTexture` of the quality level's side,
  *   16-bit (`depth16unorm` / `DEPTH_COMPONENT16`: a spot's depth range is
  *   its reach, so 16 bits hold it), compared in hardware with linear
- *   filtering. three's render targets need a colour attachment: the
- *   smallest there is (R8, half the depth's memory), never written; with
- *   it 12, 48 and 192 MiB at 2,048, 4,096 and 8,192.
+ *   filtering, in a target with no colour attachment (`depth-only-target.ts`):
+ *   8, 32 and 128 MiB at 2,048, 4,096 and 8,192.
  * - **Drawing a tile.** Through three's own shadow pass: the scene drawn with
  *   three's shadow material as the override and three's shadow
  *   render-object function (a stand-in light's `ShadowNode` gives both), so
@@ -66,6 +65,7 @@ import { LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 import { INSTANCE_CULLER_KEY } from './attribute-instancing';
 import type { CopyMergedDraws } from './copy-merged-draws';
 import { shadowSeesCutaways } from './cutaway-layer';
+import { depthOnlyTarget } from './depth-only-target';
 import { objectLightLayers } from './light-layers';
 import { LeftOutDraws, notingLeftOut } from './left-out-draws';
 import { buildingAhead } from './node-builds';
@@ -106,15 +106,13 @@ export interface AtlasRenderer extends OwnTargetRenderer {
 
 type RenderObjectFn = (object: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera, geometry: THREE.BufferGeometry, material: THREE.Material, group: unknown, ...rest: unknown[]) => void;
 
-/** A square target of the atlas's formats (a pipeline is made for those): a 16-bit depth texture and the smallest colour three's target needs. */
+/** A square target of the atlas's formats (a pipeline is made for those): a 16-bit depth texture and nothing else. */
 function atlasTarget(side: number, reversed: boolean): THREE.RenderTarget & { depthTexture: THREE.DepthTexture } {
-  const depth = new THREE.DepthTexture(side, side, THREE.UnsignedShortType);
-  depth.name = 'ShadowAtlasDepth';
+  const target = depthOnlyTarget(side, 'ShadowAtlasDepth');
+  const depth = target.depthTexture!;
   depth.compareFunction = reversed ? THREE.GreaterEqualCompare : THREE.LessEqualCompare;
   depth.minFilter = THREE.LinearFilter;
   depth.magFilter = THREE.LinearFilter;
-  const target = new THREE.RenderTarget(side, side, { format: THREE.RedFormat, type: THREE.UnsignedByteType, depthBuffer: true, depthTexture: depth, generateMipmaps: false });
-  target.texture.name = 'ShadowAtlas';
   return target as THREE.RenderTarget & { depthTexture: THREE.DepthTexture };
 }
 
@@ -595,8 +593,8 @@ export class AdapterShadowAtlas {
   diagnostics(): (ShadowAtlasDiagnostics & { mib: number }) | null {
     if (this.gpu === null) return null;
     const side = this.plan.side;
-    // 16-bit depth and the 8-bit colour three's render target needs.
-    return { ...this.plan.diagnostics(), mib: (side * side * 3) / (1024 * 1024) };
+    // Two bytes a texel: 16-bit depth.
+    return { ...this.plan.diagnostics(), mib: (side * side * 2) / (1024 * 1024) };
   }
 
   dispose(): void {

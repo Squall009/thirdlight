@@ -13,14 +13,28 @@
  * same browser (three's `detectSupport` rules, the Linux/Mesa emulation filter
  * included), for both backends: the formats it can pick (BC7/BC1-3 on
  * desktop, ASTC/ETC2 on mobile) are the ones WebGPU exposes on the same GPU,
- * with an uncompressed RGBA fallback when none is there.
+ * with an uncompressed RGBA fallback when none is there, and for a texture
+ * whose sides end inside a block where the GPU refuses it compressed
+ * (`takesPartBlocks`): four times the memory, and drawn.
  */
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { DataTexture, RGBAFormat, type CompressedTexture, type Texture } from 'three';
 
+import { ktx2LevelSize, readKtx2Layout } from '@thirdlight/project-model';
 import { pageThreads } from '@thirdlight/voxel';
 
 import { decoderFiles } from './decoder-files';
+import { takesPartBlocks } from './page-gpu';
+import { TranscoderWorkers } from './transcoder-workers';
+
+/** A texture's size (texels). */
+export interface TexelSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The sides of a block, in every compressed format the transcoder writes (texels). */
+const BLOCK_TEXELS = 4;
 
 /**
  * KTX2Loader picks the GPU format to transcode to from the renderer's
@@ -37,8 +51,23 @@ export function textureSupport(): { isWebGPURenderer: false; extensions: { has(n
   return { isWebGPURenderer: false, extensions: { has: (name) => get(name) !== null, get } };
 }
 
+/** three's loader on workers of ours. */
+interface Decoder {
+  readonly base: string;
+  readonly loader: KTX2Loader;
+  readonly workers: TranscoderWorkers;
+  /** What the loader makes of a KTX2's bytes, in the formats it was told of (the buffer is given away). */
+  transcode(buffer: ArrayBuffer): Promise<Texture>;
+}
+
 let base: string | null = null;
-let shared: { base: string; loader: KTX2Loader } | null = null;
+/** The page's decoder for its GPU's formats, and the one that writes plain RGBA. */
+let shared: Decoder | null = null;
+let plain: Decoder | null = null;
+/** Textures the page draws come from the plain one too. */
+let plainIsDrawn = false;
+/** The pacer of the renderer that drew last (null: no frame yet). */
+let pacing: { readonly live: boolean } | null = null;
 
 /** Where this page serves three's decoder files (`<base>basis/…`, a URL ending in `/`). */
 export function setKtx2DecoderBase(decoderBase: string): void {
@@ -48,15 +77,56 @@ export function setKtx2DecoderBase(decoderBase: string): void {
 /** Transcoder workers three's loader runs by default, and the most a page asks for. */
 const KTX2_WORKERS_MIN = 4;
 const KTX2_WORKERS_MAX = 8;
+/** The most while frames are drawn, and how many then where the browser does not say how many threads there are. */
+const KTX2_WORKERS_DRAWING_MAX = 4;
+const KTX2_WORKERS_DRAWING_UNKNOWN = 2;
 
 /**
  * The transcoder workers of a machine of `threads` threads (undefined: the browser does not say): all but the page's
  * own, between three's default and {@link KTX2_WORKERS_MAX}. A start waits on them more than on anything else: its
  * models' own textures stand in the same queue as every material's.
+ *
+ * While frames are drawn (`drawing`) a quarter of the threads, at most {@link KTX2_WORKERS_DRAWING_MAX}: the voxel
+ * workers hold all the others but the page's, the simulation's and the browser's own (`voxelWorkerCount`), and a frame
+ * whose thread has to wait for a texture's comes late. A texture that arrives a moment later shows nobody anything.
  */
-export function ktx2WorkerCount(threads: number | undefined): number {
-  if (threads === undefined || !Number.isFinite(threads)) return KTX2_WORKERS_MIN;
-  return Math.max(KTX2_WORKERS_MIN, Math.min(KTX2_WORKERS_MAX, Math.floor(threads) - 1));
+export function ktx2WorkerCount(threads: number | undefined, drawing = false): number {
+  const known = threads !== undefined && Number.isFinite(threads);
+  if (drawing) return known ? Math.max(1, Math.min(KTX2_WORKERS_DRAWING_MAX, Math.round(threads / 4))) : KTX2_WORKERS_DRAWING_UNKNOWN;
+  return known ? Math.max(KTX2_WORKERS_MIN, Math.min(KTX2_WORKERS_MAX, Math.floor(threads) - 1)) : KTX2_WORKERS_MIN;
+}
+
+/** A frame was drawn, paced by `pacer`: while it says that frames come, the transcoder leaves them the threads. */
+export function ktx2FrameDrawn(pacer: { readonly live: boolean }): void {
+  pacing = pacer;
+  shared?.workers.trim();
+  plain?.workers.trim();
+}
+
+const workersNow = (): number => ktx2WorkerCount(pageThreads(), pacing?.live === true);
+
+/** The loader's own steps this module stands in for, or calls. */
+interface LoaderSteps {
+  workerPool: TranscoderWorkers;
+  _createTexture(buffer: ArrayBuffer): Promise<Texture>;
+  _createTextureFrom(result: unknown, container: unknown): Texture | Promise<Texture>;
+}
+
+/** A loader of the transcoder under `decoderBase` that writes the formats of `support`, on as many workers as `limit` says when a texture comes. */
+function openDecoder(decoderBase: string, support: unknown, limit: () => number): Decoder {
+  const loader = new KTX2Loader();
+  loader.setTranscoderPath(`${decoderBase}basis/`);
+  loader.detectSupport(support as Parameters<KTX2Loader['detectSupport']>[0]);
+  const steps = loader as unknown as LoaderSteps;
+  const workers = (steps.workerPool = new TranscoderWorkers(limit));
+  // Every texture made from a transcode is handed over uploadable: see `uploadableKtx2Texture`.
+  const createFrom = steps._createTextureFrom.bind(loader);
+  steps._createTextureFrom = (result, container) => {
+    const made = createFrom(result, container);
+    return made instanceof Promise ? made : uploadableKtx2Texture(made);
+  };
+  const create = steps._createTexture.bind(loader);
+  return { base: decoderBase, loader, workers, transcode: (buffer) => transcoderReady(loader).then(() => create(buffer)) };
 }
 
 /** Settles once `loader` has its transcoder's files. */
@@ -64,32 +134,41 @@ export function transcoderReady(loader: KTX2Loader): Promise<void> {
   return decoderFiles(loader, () => loader.init(), () => (loader.transcoderPending = null));
 }
 
-/** What `loader` makes of a KTX2's bytes (the buffer is given away). */
-async function parsed(loader: KTX2Loader, buffer: ArrayBuffer): Promise<CompressedTexture | DataTexture> {
-  await transcoderReady(loader);
-  return new Promise((resolve, reject) => {
-    void loader.parse(buffer, (t: CompressedTexture | DataTexture) => resolve(t), (e: unknown) => reject(e instanceof Error ? e : new Error(String(e))));
-  });
+function sharedDecoder(decoderBase: string): Decoder {
+  if (shared !== null && shared.base === decoderBase) return shared;
+  shared?.loader.dispose();
+  const made = (shared = openDecoder(decoderBase, textureSupport(), workersNow));
+  // A model's images come to the loader itself: each is a texture of the size its file says.
+  (made.loader as unknown as LoaderSteps)._createTexture = (buffer) => decoded(made, buffer, [ktx2Size(new Uint8Array(buffer))]);
+  return made;
 }
 
 /** The page's KTX2Loader for `decoderBase` (made on first need). */
 export function sharedKtx2Loader(decoderBase: string): KTX2Loader {
-  if (shared !== null && shared.base === decoderBase) return shared.loader;
-  shared?.loader.dispose();
-  const loader = new KTX2Loader();
-  loader.setTranscoderPath(`${decoderBase}basis/`);
-  loader.setWorkerLimit(ktx2WorkerCount(pageThreads()));
-  loader.detectSupport(textureSupport() as unknown as Parameters<KTX2Loader['detectSupport']>[0]);
-  // Every texture the loader makes from a transcode (texture assets and model images alike) is
-  // handed over uploadable: see `uploadableKtx2Texture`.
-  const internal = loader as unknown as { _createTextureFrom: (result: unknown, container: unknown) => Texture | Promise<Texture> };
-  const createFrom = internal._createTextureFrom.bind(loader);
-  internal._createTextureFrom = (result, container) => {
-    const made = createFrom(result, container);
-    return made instanceof Promise ? made : uploadableKtx2Texture(made);
-  };
-  shared = { base: decoderBase, loader };
-  return loader;
+  return sharedDecoder(decoderBase).loader;
+}
+
+/** One told that no compressed format is there: a single worker while it only serves what reads texels on the CPU. */
+function plainDecoder(decoderBase: string): Decoder {
+  if (plain !== null && plain.base === decoderBase) return plain;
+  plain?.loader.dispose();
+  plain = openDecoder(decoderBase, { isWebGPURenderer: false, extensions: { has: () => false, get: () => null } }, () => (plainIsDrawn ? workersNow() : 1));
+  return plain;
+}
+
+/** The size a KTX2 says it has (0 × 0: not one, which the loader says of it then). */
+function ktx2Size(bytes: Uint8Array): TexelSize {
+  const r = readKtx2Layout(bytes);
+  return r.ok ? ktx2LevelSize(r.layout, 0) : { width: 0, height: 0 };
+}
+
+const endsInBlock = (s: TexelSize): boolean => s.width % BLOCK_TEXELS !== 0 || s.height % BLOCK_TEXELS !== 0;
+
+/** A KTX2 as the page's GPU takes it for textures of these `sizes`: of `d`, or plain where one of them is refused compressed. */
+async function decoded(d: Decoder, buffer: ArrayBuffer, sizes: readonly TexelSize[]): Promise<Texture> {
+  if (!sizes.some(endsInBlock) || (await takesPartBlocks())) return d.transcode(buffer);
+  plainIsDrawn = true;
+  return plainDecoder(d.base).transcode(buffer);
 }
 
 /**
@@ -109,9 +188,11 @@ export function uploadableKtx2Texture(texture: Texture): Texture {
   const mips = c.mipmaps as unknown as { data: Uint8Array; width: number; height: number }[];
   const top = mips[0];
   if (top === undefined) return texture;
-  const d = new DataTexture(top.data, top.width, top.height, RGBAFormat, c.type);
+  // The largest level is as large as the file says: the loader rounds a single one up to whole blocks, its pixels are not.
+  const { width, height } = c.image as { width: number; height: number };
+  const d = new DataTexture(top.data, width, height, RGBAFormat, c.type);
   // Every level, the single one too: what reads the texture's levels (mip streaming) finds them where a compressed texture keeps them.
-  d.mipmaps = mips.map((m) => ({ data: m.data, width: m.width, height: m.height }));
+  d.mipmaps = mips.map((m, i) => (i === 0 ? { data: m.data, width, height } : { data: m.data, width: m.width, height: m.height }));
   d.minFilter = c.minFilter;
   d.magFilter = c.magFilter;
   d.generateMipmaps = false;
@@ -128,36 +209,29 @@ export function uploadableKtx2Texture(texture: Texture): Texture {
   return d;
 }
 
+const noBase = (): Error => new Error('a KTX2 texture needs the Basis transcoder, and this page names no decoder path');
+
 /**
  * Decode a KTX2 texture asset's bytes (the base set by `setKtx2DecoderBase`). `give`: the bytes are the caller's to
  * give away (a whole buffer nothing reads again), so they go to the worker without a copy: a level of an array of
- * many layers is tens of megabytes.
+ * many layers is tens of megabytes. `sizes`: those of the GPU textures its levels go to, when these are not the file's
+ * own size: a texture whose levels stream is made at each of them and keeps one format; none where the levels go into
+ * textures of the caller's.
  */
-export function decodeKtx2(bytes: ArrayBuffer | Uint8Array, give = false): Promise<CompressedTexture | DataTexture> {
-  if (base === null) return Promise.reject(new Error('a KTX2 texture needs the Basis transcoder, and this page names no decoder path'));
-  const loader = sharedKtx2Loader(base);
+export async function decodeKtx2(bytes: ArrayBuffer | Uint8Array, o: { readonly give?: boolean; readonly sizes?: readonly TexelSize[] } = {}): Promise<CompressedTexture | DataTexture> {
+  if (base === null) throw noBase();
   const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const sizes = o.sizes ?? [ktx2Size(view)];
   // A fresh buffer: the loader hands it to a worker (transferred) and caches tasks by buffer.
-  const whole = give && view.byteLength === view.buffer.byteLength && view.buffer instanceof ArrayBuffer;
-  return parsed(loader, whole ? (view.buffer as ArrayBuffer) : view.slice().buffer);
+  const whole = o.give === true && view.byteLength === view.buffer.byteLength && view.buffer instanceof ArrayBuffer;
+  return (await decoded(sharedDecoder(base), whole ? (view.buffer as ArrayBuffer) : view.slice().buffer, sizes)) as CompressedTexture | DataTexture;
 }
-
-let rgba: { base: string; loader: KTX2Loader } | null = null;
 
 /**
  * Decode a KTX2's bytes to plain RGBA (8 bits a channel, every level), whatever GPU formats the page has: what reads
- * texels on the CPU (a voxel texture's mean colour from its smallest levels) asks. Its own loader, told no compressed
- * format is there, with one worker: the page's shared loader keeps the GPU format its uploads need.
+ * texels on the CPU (a voxel texture's mean colour from its smallest levels) asks.
  */
-export function decodeKtx2Rgba(bytes: ArrayBuffer | Uint8Array): Promise<CompressedTexture | DataTexture> {
-  if (base === null) return Promise.reject(new Error('a KTX2 texture needs the Basis transcoder, and this page names no decoder path'));
-  if (rgba === null || rgba.base !== base) {
-    rgba?.loader.dispose();
-    const loader = new KTX2Loader();
-    loader.setTranscoderPath(`${base}basis/`);
-    loader.setWorkerLimit(1);
-    loader.detectSupport({ isWebGPURenderer: false, extensions: { has: () => false, get: () => null } } as unknown as Parameters<KTX2Loader['detectSupport']>[0]);
-    rgba = { base, loader };
-  }
-  return parsed(rgba.loader, (bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)).slice().buffer);
+export async function decodeKtx2Rgba(bytes: ArrayBuffer | Uint8Array): Promise<CompressedTexture | DataTexture> {
+  if (base === null) throw noBase();
+  return (await plainDecoder(base).transcode((bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)).slice().buffer)) as CompressedTexture | DataTexture;
 }

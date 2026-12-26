@@ -200,6 +200,9 @@ on an export's URL they apply directly):
   objects in view with `viewDrawn` at 0 draw only their shadows, and this
   switch is the comparison);
 - `?shadowcache=off` — the sun's whole shadow map drawn every frame;
+- `?shadowView=off` — the map with the moving casters drawn whole every frame,
+  instead of only the part of it the view looks up (about a third in a
+  street view; `renderer.shadowMaps.viewShare` in the diagnostics);
 - `?staticReach=sphere|box` — the sun's cached map drawn again for every
   change whose sphere (`sphere`, which also keeps the map's depth place on
   its step grid) or box (`box`) lies within its reach, instead of only once

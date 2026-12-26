@@ -109,10 +109,10 @@ export class PassDrawList {
     this.hand();
   }
 
-  /** The next render of the scene (a shadow map's) looks through the casters, until {@link end}. */
-  beginCasters(): void {
+  /** The next render of the scene (a shadow map's) looks through the casters `drawn` takes (null: all), until {@link end}. */
+  beginCasters(drawn: ((o: THREE.Object3D) => boolean) | null = null): void {
     if (!this.free()) return;
-    this.fill(this.casters, null);
+    this.fill(this.casters, drawn);
     this.hand();
   }
 

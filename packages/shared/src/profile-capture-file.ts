@@ -41,6 +41,7 @@ export const SHELL_PAGE_FLAGS: Readonly<Record<string, readonly string[]>> = Obj
   lateCopies: Object.freeze(['same']),
   rowMerge: Object.freeze(['off']),
   staticShift: Object.freeze(['off']),
+  shadowView: Object.freeze(['off']),
 });
 
 /** One `<name>=<value>` page flag checked against {@link SHELL_PAGE_FLAGS}, or why it is refused. */

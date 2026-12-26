@@ -216,7 +216,7 @@ export interface PostPlan {
   /** Screen-space contact shadows on the key light's light (`post-contact-shadows.ts`; absent: none). */
   contactShadows?: boolean;
   /** Reflections on glossy surfaces at a quality, with traced rays where the screen misses or not (`post-reflections.ts`; absent or null: none). */
-  reflections?: { quality: keyof typeof REFLECTION_LEVELS; traced: boolean; view?: boolean } | null;
+  reflections?: { quality: keyof typeof REFLECTION_LEVELS; traced: boolean; view?: boolean; always?: boolean } | null;
   fogVolumes: boolean;
   /** Points along each fog volume's span its lamps are read at (the tier's `fog.volumeLampPoints`; absent: medium's). */
   fogVolumeLampPoints?: number;
@@ -460,7 +460,7 @@ function screenStages(renderer: WebGPURenderer, scene: THREE.Scene, camera: THRE
   }
   if (reflectionsLight !== null && plan.reflections) {
     const aoDrawsRow = aoLight !== null && plan.ao !== null && aoLight.host === reflectionsLight;
-    stages.push(buildReflections(renderer, scenePass, scene, reflectionsLight, REFLECTION_LEVELS[plan.reflections.quality], plan.reflections.traced, aoLight === null, plan.aa === 'taau' && plan.motionTarget !== false ? scenePass.getTextureNode(MOTION_TARGET) : null, !aoDrawsRow, rooms));
+    stages.push(buildReflections(renderer, scenePass, scene, reflectionsLight, REFLECTION_LEVELS[plan.reflections.quality], plan.reflections.traced, aoLight === null, plan.aa === 'taau' && plan.motionTarget !== false ? scenePass.getTextureNode(MOTION_TARGET) : null, !aoDrawsRow, rooms, plan.reflections.view === true || plan.reflections.always === true));
     passes.push('reflections');
   }
   disposables.push(...stages);

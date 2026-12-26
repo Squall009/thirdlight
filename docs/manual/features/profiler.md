@@ -105,8 +105,8 @@ address takes it, and each file is an ordinary download. A bad value writes noth
 Beside it a desktop build takes `--tl-cpu-profile` (a CPU profile of the page over the first capture's window, or
 every window with `=repeat`, valid with `--tl-capture` only), `--tl-trace=<10–30>` (one browser trace window a run: the compositor, the GPU process and frame
 scheduling) and `--tl-page=<name>=<value>` (a page flag from a fixed list: `occlusion=off`,
-`frameRateCap=30|60|120|none`, `poseSkip=off`, `springs=off`, `lateCopies=same`), for a comparison without a build; the files and
-rules are in the desktop export guide's [Taking a capture](../guides/desktop-export.md#taking-a-capture).
+`frameRateCap=30|60|120|none`, `poseSkip=off`, `springs=off`, `lateCopies=same`, `rowMerge=off`, `staticShift=off`,
+`shadowView=off`), for a comparison without a build; the files and rules are in the desktop export guide's [Taking a capture](../guides/desktop-export.md#taking-a-capture).
 
 Each file is the capture above (the profile as it was at the window's end: the last frames of each thread, the
 spikes, the budget) plus `window`:
@@ -137,7 +137,7 @@ A page that writes captures also measures what "draw submit" is made of (a playe
   (`first`, `second`) the draws three listed for the pass's camera (`listedOpaque`, `listedTransparent`), the draws
   handed on to three (`drawn`), the time of those calls with shadow maps drawn inside them left out (`objectsMs`) and
   `renders`; `submits`; `acquires`; and `readbacks` by owner (`occlusion`, `timestamps`, `exposure`, `headroom`,
-  `farFeedback`, `other`): `started`, `done`, `failed`, `inFlight`, `mostInFlight` and `msSum` (start to answer). A
+  `farFeedback`, `reflections`, `other`): `started`, `done`, `failed`, `inFlight`, `mostInFlight` and `msSum` (start to answer). A
   WebGPU readback never blocks the page's thread.
 
 ## For agents: `tl_diagnostics`

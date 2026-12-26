@@ -1445,7 +1445,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
  */
 export async function decodeTexture(bytes: ArrayBuffer | Uint8Array, give = false): Promise<THREE.Texture> {
   if (isKtx2(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes))) {
-    const t = await decodeKtx2(bytes, give);
+    const t = await decodeKtx2(bytes, { give });
     t.flipY = false;
     t.needsUpdate = true;
     return t;

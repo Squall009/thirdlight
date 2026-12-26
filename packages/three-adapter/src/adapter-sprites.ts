@@ -26,6 +26,7 @@ import type { RegionUploadRenderer } from './region-texture';
 import { FRESH_FRAMES, SpriteMaterials } from './sprite-material';
 import { angleInPicture, firstPicture, groundRight, rayHitsPicture, type PicturePlace, type ShownFrame } from './sprite-pictures';
 import { MOVING_CASTER_KEY, STATIC_CASTER_KEY } from './shadow-casters';
+import { looksUpAside } from './shadow-view-footprint';
 import { FACING, SPRITE_ROW_KEY, SpriteRows, type SpriteLookValues } from './sprite-rows';
 import { SpriteSheets, type SheetDraw, type SpritesOption } from './sprite-sheets';
 import { maxScaleOf } from './view-cull';
@@ -150,10 +151,14 @@ export class AdapterSprites {
   /** A sprite came into the scene in the frame prepared now. */
   private joined = false;
   private rowBytes = 0;
+  /** The most a sprite has reached from where it stands (m). */
+  private reach = 0;
+  private readonly offAside: () => void;
   /** A walk back to a kind of sprite that was away builds no program again. */
   private readonly unpin = pinBuilds((o) => this.materials.made.has((o as THREE.Mesh | null)?.material as THREE.Material));
 
   constructor(private readonly host: AdapterSpritesHost) {
+    this.offAside = looksUpAside(this);
     this.sheets = new SpriteSheets({
       option: host.option,
       resources: host.resources,
@@ -166,6 +171,11 @@ export class AdapterSprites {
       ...(host.whole !== undefined ? { whole: (image: THREE.Texture) => host.whole!(image) } : {}),
       now: () => host.now(),
     });
+  }
+
+  /** A pixel's shadow is looked up where it lies on a card turned to the light (sprite-light.ts): as far off as turning the picture about its foot takes it. */
+  get shadowLookupM(): number {
+    return this.drawnOnes.size === 0 ? 0 : 2 * this.reach;
   }
 
   /** An object's sprite comes into the view (`still`: the object never moves). */
@@ -238,7 +248,10 @@ export class AdapterSprites {
       // One that was not in the last frame is new to this one: nothing on the screen is its own.
       const back = s.last === null;
       const stays = !back && samePlace(s.mesh.matrixWorld.elements, s.last!);
-      if (!stays) this.placed.push(s);
+      if (!stays) {
+        this.placed.push(s);
+        this.reach = Math.max(this.reach, this.around(s).radius);
+      }
       if (!stays && !back) {
         this.rows.moved(s.row, s.last!);
         this.reshaped(s, false);
@@ -265,6 +278,7 @@ export class AdapterSprites {
     s.sheetId = sheetId;
     s.sheet = this.sheets.take(sheetId);
     if (before !== null) this.sheets.give(before);
+    this.reach = Math.max(this.reach, this.around(s).radius);
     if (sheetId === s.component.sheet) s.first = firstPicture(s.component, s.sheet?.pictures.sheet.animations ?? []);
     s.picture = null;
     if (s.sheet === null) this.sheets.tell(`sheet|${sheetId}`, 'sprite_sheet_missing', `A sprite shows the sprite sheet "${sheetId}", which this project does not have.`);
@@ -429,6 +443,7 @@ export class AdapterSprites {
 
   dispose(): void {
     this.unpin();
+    this.offAside();
     this.drawnOnes.clear();
     this.sheets.dispose();
     this.rows.dispose();

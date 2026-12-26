@@ -32,6 +32,8 @@ const BAND: CopyBandEnd = { metresPerSize: 10, min: 15, max: 60, share: 0.2, fad
 /** The walker the follow camera turns round, and the sun. */
 const WALKER = new THREE.Vector3(0, 0, 0);
 const SUN = new THREE.Vector3(-0.4, -0.8, -0.45).normalize();
+/** A low sun behind the follow camera (at angle 0): what stands behind the camera throws its shadow into the view. */
+const LOW_SUN = new THREE.Vector3(-0.1, -0.3, -0.95).normalize();
 const FRAME_MS = 33;
 
 /** A model of two levels (a box, a smaller box from 30 on), two meshes a level. */
@@ -68,7 +70,8 @@ interface PassDraw {
  * frame in the adapter's order: the view culled, the table written, the maps placed and rolled, the shadow drawn
  * (the static map when due, the dynamic one always), then the view's draws.
  */
-function stage(opts: { statics: boolean }) {
+function stage(opts: { statics: boolean; sun?: THREE.Vector3 }) {
+  const sun = opts.sun ?? SUN;
   const scene = new THREE.Scene();
   const renderer = wgslRenderer();
   const r = renderer as unknown as {
@@ -117,6 +120,7 @@ function stage(opts: { statics: boolean }) {
   let frameId = 0;
   const sets: GpuCopySetHandle[] = [];
   return {
+    camera: cam,
     scene,
     revision,
     clock,
@@ -144,20 +148,25 @@ function stage(opts: { statics: boolean }) {
       set.dispose();
     },
     /** One frame with the follow camera `deg` round the walker (4.5 m behind it, 2.2 m up, looking at it). */
-    frame(deg: number, hasLocalShadows = false): { draws: { static: PassDraw[]; dynamic: PassDraw[] }; shadow: CachedShadowCounts } {
+    frame(deg: number, hasLocalShadows = false, others: readonly THREE.Camera[] = []): { draws: { static: PassDraw[]; dynamic: PassDraw[] }; shadow: CachedShadowCounts } {
       const a = THREE.MathUtils.degToRad(deg);
       cam.position.set(WALKER.x + Math.sin(a) * 4.5, 2.2, WALKER.z + Math.cos(a) * 4.5);
       cam.lookAt(WALKER.x - Math.sin(a) * 10, 1, WALKER.z - Math.cos(a) * 10);
       scene.updateMatrixWorld(true);
       cam.updateMatrixWorld(true);
-      culler.view.setShadowCover({ point: [WALKER.x, WALKER.y, WALKER.z], direction: [SUN.x, SUN.y, SUN.z], across: Math.SQRT2 * node.coverHalf() }, hasLocalShadows);
+      culler.view.setShadowCover({ point: [WALKER.x, WALKER.y, WALKER.z], direction: [sun.x, sun.y, sun.z], across: Math.SQRT2 * node.coverHalf() }, hasLocalShadows);
       culler.update(cam);
       occ.update([], cam, undefined, culler.view);
-      node.follow(WALKER, WALKER, SUN);
+      node.follow(WALKER, WALKER, sun);
       node.roll();
       drawn = { static: [], dynamic: [] };
       node.updateBefore({ renderer, scene, camera: cam, frameId: (frameId += 1) });
       const out = drawn;
+      // Other views' renders inside this one's (a mirror, a probe's face), and the view's own render going on after each.
+      for (const camera of others) {
+        node.updateBefore({ renderer, scene, camera, frameId });
+        node.updateBefore({ renderer, scene, camera: cam, frameId });
+      }
       // The view's draws (their own `onBeforeRender`, as the view's passes would call it).
       scene.traverseVisible((o) => {
         const m = o as THREE.Mesh;
@@ -504,7 +513,7 @@ describe('instance sets in the cached static shadow map', () => {
   });
 
   it('keeps wind-swayed draws behind the camera visible to the dynamic shadow pass while hiding their static trunk draws', () => {
-    const s = stage({ statics: true });
+    const s = stage({ statics: true, sun: LOW_SUN });
     const trunkMat = new MeshStandardNodeMaterial();
     const leafMat = new MeshStandardNodeMaterial();
     leafMat.positionNode = positionLocal;
@@ -548,7 +557,7 @@ describe('instance sets in the cached static shadow map', () => {
   });
 
   it('keeps newly arrived static sets behind the camera in the dynamic pass until the static map actually draws them', () => {
-    const s = stage({ statics: true });
+    const s = stage({ statics: true, sun: LOW_SUN });
     // Warm up the static map first with an initial scene frame.
     s.frame(0, false);
 
@@ -578,6 +587,48 @@ describe('instance sets in the cached static shadow map', () => {
     expect(fStatic.draws.static.some((d) => d.mesh.parent === unshared.group && d.instances > 0)).toBe(true);
     expect(fStatic.draws.static.some((d) => d.mesh.parent === shareGroup && d.instances > 0)).toBe(true);
     void shared;
+    s.dispose();
+  });
+
+  it('draws a moving caster only where its shadow may fall in the view, and the static map whole', () => {
+    const s = stage({ statics: true });
+    const leafMat = new MeshStandardNodeMaterial();
+    leafMat.positionNode = positionLocal;
+    // Behind the camera with the sun high (its shadow falls behind the camera too), and ahead of it.
+    const behind = s.add(scattered(-10, 20, 4, 52));
+    const ahead = s.add(scattered(0, -16, 4, 53));
+    for (const set of [behind, ahead]) set.drawMeshes[1]!.material = leafMat;
+    for (let i = 0; i < 40; i += 1) s.frame(0);
+    s.revision.bump();
+    const f = s.frame(0);
+    const drew = (draws: readonly PassDraw[], m: THREE.Object3D): boolean => draws.some((d) => d.mesh === m && d.instances > 0);
+    expect(behind.drawMeshes[1]!.visible).toBe(true);
+    expect([drew(f.draws.dynamic, behind.drawMeshes[1]!), drew(f.draws.dynamic, ahead.drawMeshes[1]!)]).toEqual([false, true]);
+    // What the view reads of the map says nothing about the static one: it stays right for every way the view turns.
+    expect([drew(f.draws.static, behind.drawMeshes[0]!), drew(f.draws.static, ahead.drawMeshes[0]!)]).toEqual([true, true]);
+    expect(f.shadow.viewShare).toBeGreaterThan(0);
+    expect(f.shadow.viewShare).toBeLessThan(0.6);
+    // Turned round, it is the other way about.
+    const back = s.frame(180);
+    expect([drew(back.draws.dynamic, behind.drawMeshes[1]!), drew(back.draws.dynamic, ahead.drawMeshes[1]!)]).toEqual([true, false]);
+    s.dispose();
+  });
+
+  it('draws the moving map for each view of a frame, and again for a view whose render goes on after another', () => {
+    const s = stage({ statics: true });
+    s.add(scattered(0, -12, 4, 53));
+    for (let i = 0; i < 40; i += 1) s.frame(0);
+    const total = (): number => s.frame(0).shadow.dynamicTotal;
+    const one = total();
+    expect(total() - one).toBe(1);
+    const mirror = new THREE.PerspectiveCamera(60, 1, 0.1, 500);
+    mirror.position.set(0, 3, -4);
+    mirror.lookAt(0, 0, 20);
+    mirror.updateMatrixWorld(true);
+    // The view, the mirror, and the view again when its render goes on.
+    expect(s.frame(0, false, [mirror]).shadow.dynamicTotal - (one + 1)).toBe(3);
+    // A view whose render goes on with none in between keeps its part.
+    expect(s.frame(0, false, [s.camera]).shadow.dynamicTotal - (one + 4)).toBe(1);
     s.dispose();
   });
 });

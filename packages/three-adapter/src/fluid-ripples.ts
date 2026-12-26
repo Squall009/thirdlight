@@ -203,6 +203,11 @@ export class RippleField {
     return this.texels;
   }
 
+  /** Metres from the eye to the field's edge, along x or z. */
+  get reach(): number {
+    return (this.texels * RIPPLE_CELL_M) / 2;
+  }
+
   /**
    * The field at `texels` a side from now on (a tier's change): its ripples dropped, its targets and pass made again
    * at the new size. The fluid programs made after it read the new targets (the library makes them again after it).
@@ -272,7 +277,7 @@ export class RippleField {
     return true;
   }
 
-  /** A frame with no fluid drawn: splashes are let go, and the field rests (readers skip it). */
+  /** A frame with no fluid drawn in its reach: splashes are let go, and the field rests (readers skip it). */
   idle(): void {
     this.pending = [];
     this.lastNow = null;

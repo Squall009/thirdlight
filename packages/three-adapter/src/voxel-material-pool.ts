@@ -995,7 +995,8 @@ export class VoxelMaterialPool {
   private async readParts(s: MapState, slot: number, load: Load, f: OpenFile, plan: SlotFilePlan): Promise<void> {
     const key = load.key;
     const live = (): boolean => s.loads.get(slot) === load;
-    const decode = this.source.decode ?? (decodeKtx2 as unknown as (b: Uint8Array) => Promise<DecodedLevels>);
+    // The levels go into this pool's arrays, whose sides are whole blocks at every level written.
+    const decode = this.source.decode ?? ((b: Uint8Array) => decodeKtx2(b, { sizes: [] }) as unknown as Promise<DecodedLevels>);
     for (const g of plan.groups) {
       const t = await subsetOf(f, g[0]!, g[g.length - 1]!)
         .then((b) => decode(b))

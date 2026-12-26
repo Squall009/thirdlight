@@ -23,6 +23,9 @@
  *
  * The march has a fixed step count and no data-dependent loop bounds
  * (Intel GPUs lose most of their speed to divergent loops).
+ *
+ * None of it runs while nothing in view takes a reflection
+ * (`post-reflections-watch.ts`).
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
@@ -53,6 +56,7 @@ import {
   type ReflectionsLight,
   type ReflectionTracer,
 } from './post-reflections';
+import { GlossyWatch } from './post-reflections-watch';
 
 const TSL: N = TSLTyped;
 const { Break, If, Fn, Loop, abs, cos, cross, dot, float, floor, getViewPosition, int, interleavedGradientNoise, luminance, max, min, mix, normalize, perspectiveDepthToViewZ, reflect, select, sin, smoothstep, sqrt, storage, texture, uniform, uv, vec2, vec3, vec4 } = TSL;
@@ -249,9 +253,10 @@ type Renderer = THREE.WebGPURenderer & { backend: { get(o: unknown): { buffer?: 
 /**
  * Light of `traced` over `level`, drawn from `scenePass` (MRT `normal`: view normal and roughness) into `light`;
  * `scene` may hold the tracer. `writesRow`: the history's row is the reflections' own (no occlusion stage draws it).
- * `rooms`: the sizes its textures are made at (null: the trace's own, made again when it changes).
+ * `rooms`: the sizes its textures are made at (null: the trace's own, made again when it changes). `always`: the
+ * passes run with nothing in view that takes a reflection too.
  */
-export function buildReflections(renderer: THREE.WebGPURenderer, scenePass: ScenePicture, scene: THREE.Scene, light: ReflectionsLight, level: ReflectionLevel, traced: boolean, packedNormal: boolean, motion: N | null, writesRow: boolean, rooms: PictureRooms | null = null): ReflectionsStage {
+export function buildReflections(renderer: THREE.WebGPURenderer, scenePass: ScenePicture, scene: THREE.Scene, light: ReflectionsLight, level: ReflectionLevel, traced: boolean, packedNormal: boolean, motion: N | null, writesRow: boolean, rooms: PictureRooms | null = null, always = false): ReflectionsStage {
   const depth: N = scenePass.getTextureNode('depth');
   const normalTex: N = scenePass.getTextureNode('normal');
   // The view normal (and roughness in w) at `at`: as written, or packed into 8 bits a channel (`reflectionNormal`).
@@ -281,6 +286,7 @@ export function buildReflections(renderer: THREE.WebGPURenderer, scenePass: Scen
   /** This frame's trace, and what its textures are made for. */
   const picture: TargetRoom = { width: 1, height: 1 };
   const room = rooms?.at(REFLECTION_RESOLUTION_SCALE) ?? picture;
+  const watch = always ? null : new GlossyWatch(renderer);
   const traceTarget = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
   // The resolve and the view depth beside it (copied into the light's depth: the next frame's reads test it).
   const resolveTarget = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, count: 2 });
@@ -434,10 +440,23 @@ export function buildReflections(renderer: THREE.WebGPURenderer, scenePass: Scen
       return vec4(0);
     }
 
+    /** Whether no pixel of this frame's scene takes a reflection, nor did for a while: then the next that does starts without a history. */
+    private rests(): boolean {
+      if (watch === null) return false;
+      const scale = share / REFLECTION_RESOLUTION_SCALE;
+      watch.frame({ normal: normalTex.value, depth: depth.value, width: Math.floor(buf.x * scale), height: Math.floor(buf.y * scale) });
+      if (!watch.quiet || inRehearsal()) return false;
+      drawn = false;
+      held = false;
+      light.stats = { ...light.stats, spacing: 0, rays: 0, traceMs: null, resting: true };
+      return true;
+    }
+
     updateBefore(frame: { renderer: Renderer; camera?: THREE.Camera }): void {
       const r = frame.renderer;
       const { width: w, height: h } = picture;
       if (w < 2 || h < 2) return;
+      if (this.rests()) return;
       const cam = camera;
       proj.value.copy(cam.projectionMatrix);
       invProj.value.copy(cam.projectionMatrixInverse);
@@ -512,7 +531,7 @@ export function buildReflections(renderer: THREE.WebGPURenderer, scenePass: Scen
         if (inRehearsal()) return;
         drawn = true;
         const last = tracer?.last();
-        light.stats = { width: w, height: h, spacing: held ? heldSpacing.value : 0, rays: held ? heldRays : 0, every: interval, traceMs: held ? (last?.ms ?? null) : null };
+        light.stats = { width: w, height: h, spacing: held ? heldSpacing.value : 0, rays: held ? heldRays : 0, every: interval, traceMs: held ? (last?.ms ?? null) : null, resting: false };
       } finally {
         THREE.RendererUtils.restoreRendererState(r, state as never);
       }
@@ -557,6 +576,7 @@ export function buildReflections(renderer: THREE.WebGPURenderer, scenePass: Scen
       traceMat?.dispose();
       resolveMat?.dispose();
       releaseStorage(renderer, [rays, out]);
+      watch?.dispose();
       node.dispose?.();
     },
   };

@@ -194,6 +194,11 @@ its tier; [Quality levels](../debugging.md#quality-levels)):
 | Light shafts under water | none | yes | yes |
 | Caustics under water | yes | yes | yes |
 
+The ripple field is worked out only while something moved or splashed in it
+in the last seconds and a liquid is drawn inside it (a mesh with a water
+material counts wherever it is): a game played far from any water pays
+nothing for its ripples.
+
 A fluid with more waves than its tier draws shows its first ones; what a
 script reads (`ctx.water`, swimming) always sums all of them, so a game
 never depends on the player's quality level. Medium and high have not been

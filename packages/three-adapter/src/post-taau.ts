@@ -8,10 +8,13 @@
  * It anti-aliases and upscales in one pass, in place of SMAA or FXAA and
  * FSR 1.
  *
- * Three's node keeps the jitter, the history and resolve targets, the seed
- * after a resize and the history copy; the resolve itself is this module's:
- * three's reads the depth at nine taps and the last frame's depth (a copy of
- * the whole depth buffer each frame, three matrix products a pixel) to find
+ * Three's node keeps the jitter; the pictures and the resolve are this
+ * module's. Two pictures of the screen's size change places every frame: one
+ * is drawn while the other, the last frame's, is read. Three's node draws
+ * into one and copies it into the history, 16.6 MB a frame at 1080p, and
+ * keeps a second history of the same size for its own resolve. That resolve
+ * reads the depth at nine taps and the last frame's depth (a copy of the
+ * whole depth buffer each frame, three matrix products a pixel) to find
  * disocclusions, which cost about 2.1 ms a 1080p frame on the Iris Xe. Here
  * the motion is taken at the nearest of five depth taps and disocclusion is
  * left to the neighbourhood clip, as Unreal's TAA does (Karis 2014): a
@@ -119,15 +122,14 @@ const Base = TAAUNode as unknown as new (beauty: N, depth: N, velocity: N, camer
   camera: THREE.Camera;
   beautyNode: N;
   velocityNode: N;
-  _resolveMaterial: THREE.NodeMaterial;
-  _seedMaterial: THREE.NodeMaterial & { outputNode: N };
+  _seedMaterial: THREE.NodeMaterial;
   _historyRenderTarget: THREE.RenderTarget;
+  _resolveRenderTarget: THREE.RenderTarget;
   _jitterOffset: N;
   _jitterIndex: number;
   _textureNode: N;
   setViewOffset(w: number, h: number): void;
   clearViewOffset(): void;
-  updateBefore(frame: Frame): void;
   dispose(): void;
 };
 
@@ -201,7 +203,7 @@ export const shareLeft = (carried: N, picture: N, moves: N): N => select(picture
 /** What the pixel leaves the next frame, whose share by the last one was `left`. */
 export const shareToLeave = (left: N, moves: N): N => select(moves, float(1), select(left.greaterThan(TAAU_CURRENT_WEIGHT), left.div(left.add(1)), float(0)));
 
-/** Three's TAAU node with this module's resolve and the still view's hold. */
+/** Three's TAAU node with this module's pictures and resolve, and the still view's hold. */
 class TemporalUpscaleNode extends Base {
   /** The camera has stood still long enough (the jitter stopped). */
   holding = false;
@@ -222,9 +224,13 @@ class TemporalUpscaleNode extends Base {
   private lastTime = -1;
   private warmed = false;
   private rehearsed = false;
-  private readonly seedQuad = new THREE.QuadMesh(this._seedMaterial);
-  /** The resolve while the camera moves (three's node's own material), and while holding. */
-  private readonly movingMaterial: THREE.NodeMaterial;
+  /** The last frame's picture (`_historyRenderTarget`, which changes places with `_resolveRenderTarget` every frame). */
+  private readonly historyNode: N;
+  private readonly quad = new THREE.QuadMesh(this._seedMaterial);
+  private readonly screen = new THREE.Vector2();
+  private state: unknown;
+  /** The resolve while the camera moves, and while holding. */
+  private readonly movingMaterial = new THREE.NodeMaterial();
   private readonly heldMaterial = new THREE.NodeMaterial();
 
   constructor(private readonly inputs: TaauInputs) {
@@ -233,7 +239,13 @@ class TemporalUpscaleNode extends Base {
     super(inputs.beauty.node, texture(new THREE.Texture()), inputs.motion, inputs.camera);
     this.sceneDepth = inputs.depth;
     if (inputs.room !== null) drawInPart(this.previous, inputs.room);
-    this.movingMaterial = this._resolveMaterial;
+    // Three's history has a second texture, for its own resolve.
+    this._historyRenderTarget.dispose();
+    this._historyRenderTarget = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+    this._historyRenderTarget.texture.name = 'TAAU.a';
+    this._resolveRenderTarget.texture.name = 'TAAU.b';
+    this.historyNode = texture(this._historyRenderTarget.texture);
+    this.movingMaterial.name = 'TAAU.resolve';
     this.heldMaterial.name = 'TAAU.held';
   }
 
@@ -270,36 +282,48 @@ class TemporalUpscaleNode extends Base {
     if (!this.holding) this._jitterIndex = (this._jitterIndex + 1) % JITTER_PHASES;
   }
 
-  override updateBefore(frame: Frame): void {
+  /** This frame's picture (three calls it once a frame, before the first draw that reads the picture). */
+  updateBefore(frame: Frame): void {
     if (inRehearsal()) return this.rehearse(frame);
-    // No frame is in the history yet: three seeds it at a new size.
-    if (this.rehearsed) this._historyRenderTarget.setSize(1, 1);
+    const r = frame.renderer;
+    this.state = THREE.RendererUtils.resetRendererState(r, this.state as never);
+    this.drawFrame(r);
+    THREE.RendererUtils.restoreRendererState(r, this.state as never);
+  }
+
+  private drawFrame(r: THREE.WebGPURenderer): void {
+    r.getDrawingBufferSize(this.screen);
+    const { x: width, y: height } = this.screen;
+    // At a new size (and after a rehearsal, which drew nothing) the history starts as this frame's input stretched to
+    // the screen: without it the first frames would fade in from black.
+    if (this.rehearsed || this._historyRenderTarget.width !== width || this._historyRenderTarget.height !== height) {
+      this._historyRenderTarget.setSize(width, height);
+      this._resolveRenderTarget.setSize(width, height);
+      this.drawInto(r, this._historyRenderTarget, this._seedMaterial, 'TAAU.seed');
+    }
     this.rehearsed = false;
     // Everything the hold draws with is made on the first frame the input has a size, or the frame the camera first
     // stands still long enough would make it (a hitch, and GPU resources that appear while the game runs): the last
-    // frame's input target at the input's size, and the held resolve drawn once through three's own resolve, so its
-    // program and its draw's bindings exist. With no last frame yet (`previousValid` 0) it draws the plain resolve.
+    // frame's input target at the input's size, and the held resolve drawn once, so its program and its draw's
+    // bindings exist. With no last frame yet (`previousValid` 0) it draws the plain resolve.
     const { width: w, height: h } = this.inputs.beauty.target;
     if (!this.warmed && w >= 1 && h >= 1) {
       this.warmed = true;
       this.previous.setSize(w, h);
-      frame.renderer.initRenderTarget(this.previous);
-      this._resolveMaterial = this.heldMaterial;
-      super.updateBefore(frame);
+      r.initRenderTarget(this.previous);
+      this.drawResolve(r, this.heldMaterial);
     }
     const now = performance.now();
     if (this.lastTime >= 0) motionFrameSeconds.value = Math.min(0.25, Math.max(1e-4, (now - this.lastTime) / 1000));
     this.lastTime = now;
     const holding = this.holding;
     // The resolve drawn: the one that first asks whether the pixel's samples changed while holding.
-    this._resolveMaterial = holding ? this.heldMaterial : this.movingMaterial;
-    super.updateBefore(frame);
+    this.drawResolve(r, holding ? this.heldMaterial : this.movingMaterial);
     if (!holding || w < 1 || h < 1) {
       this.previousValid.value = 0;
       return;
     }
     // This frame's input, which the next frame's pixels compare theirs with.
-    const r = frame.renderer;
     const resized = this.previous.width !== w || this.previous.height !== h;
     if (resized) {
       this.previous.setSize(w, h);
@@ -310,21 +334,34 @@ class TemporalUpscaleNode extends Base {
     this.previousValid.value = resized ? 0 : 1;
   }
 
-  /** Every pass it may draw, for its program: both resolves, and the seed three draws after a new size alone. */
-  private rehearse(frame: Frame): void {
-    const { renderer } = frame;
-    for (const m of [this.heldMaterial, this.movingMaterial]) {
-      this._resolveMaterial = m;
-      super.updateBefore(frame);
-    }
-    drawIntoOwnTarget(renderer, this._historyRenderTarget, () => this.seedQuad.render(renderer));
+  /** The picture `material` resolves, drawn over the one before the last frame's: it is shown, and read by the next frame. */
+  private drawResolve(r: THREE.WebGPURenderer, material: THREE.NodeMaterial): void {
+    const drawn = this._resolveRenderTarget;
+    this.historyNode.value = this._historyRenderTarget.texture;
+    this.drawInto(r, drawn, material, 'TAAU');
+    this._textureNode.value = drawn.texture;
+    this._resolveRenderTarget = this._historyRenderTarget;
+    this._historyRenderTarget = drawn;
+  }
+
+  private drawInto(r: THREE.WebGPURenderer, target: THREE.RenderTarget, material: THREE.NodeMaterial, name: string): void {
+    this.quad.material = material;
+    this.quad.name = name;
+    drawIntoOwnTarget(r, target, () => this.quad.render(r));
+  }
+
+  /** Every pass it may draw, for its program: both resolves, and the seed a new size alone draws. */
+  private rehearse({ renderer }: Frame): void {
+    this.drawResolve(renderer, this.heldMaterial);
+    this.drawResolve(renderer, this.movingMaterial);
+    this.drawInto(renderer, this._historyRenderTarget, this._seedMaterial, 'TAAU.seed');
     this.rehearsed = true;
   }
 
   setup(builder: Builder): N {
     // Its inputs built first, as three's own setup does, so their per-frame updates run before the resolve's.
     for (const input of [this.sceneDepth, this.velocityNode, this.beautyNode]) (input as { build(b: Builder): unknown }).build(builder);
-    // Three's own setup but for the resolve: the jitter owned for the pipeline, the seed after a resize.
+    // The jitter owned for the pipeline, as three's own setup has it.
     if (builder.renderPipeline && !builder.context.renderPipelineState.viewOffsetOwner) {
       builder.context.renderPipelineState.viewOffsetOwner = this;
       TSL.OnBeforeRenderPipeline(() => {
@@ -334,15 +371,8 @@ class TemporalUpscaleNode extends Base {
       TSL.OnAfterRenderPipeline(() => this.clearViewOffset());
     }
     const shared = TSL.context(builder.getSharedContext());
-    const colorOutput = TSL.property('vec4');
-    const lockOutput = TSL.property('vec4');
     this._seedMaterial.contextNode = shared;
-    this._seedMaterial.colorNode = Fn(() => {
-      colorOutput.assign(this.beautyNode.sample(uv()));
-      lockOutput.assign(0);
-      return vec4(0);
-    })();
-    this._seedMaterial.outputNode = TSL.outputStruct(colorOutput, lockOutput);
+    this._seedMaterial.fragmentNode = this.beautyNode.sample(uv());
     const reversed = builder.renderer.reversedDepthBuffer === true;
     this.movingMaterial.contextNode = shared;
     this.movingMaterial.fragmentNode = this.resolve(reversed);
@@ -359,7 +389,7 @@ class TemporalUpscaleNode extends Base {
   private heldResolve(reversed: boolean): N {
     const beauty = this.beautyNode;
     const previous = this.previousNode;
-    const history: N = texture(this._historyRenderTarget.textures[0]!);
+    const history = this.historyNode;
     const valid = this.previousValid;
     const jitter = this._jitterOffset;
     const resolve = this.resolve(reversed);
@@ -396,7 +426,7 @@ class TemporalUpscaleNode extends Base {
     const beauty = this.beautyNode;
     const depth = this.sceneDepth;
     const motion = this.velocityNode;
-    const history: N = texture(this._historyRenderTarget.textures[0]!);
+    const history = this.historyNode;
     const jitter = this._jitterOffset;
     const pictures = this.inputs.pictures === true;
     const taps: (readonly [number, number])[] = [];
@@ -455,7 +485,7 @@ class TemporalUpscaleNode extends Base {
   }
 
   override dispose(): void {
-    this._resolveMaterial = this.movingMaterial;
+    this.movingMaterial.dispose();
     this.heldMaterial.dispose();
     this.previous.dispose();
     super.dispose();

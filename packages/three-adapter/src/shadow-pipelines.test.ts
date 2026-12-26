@@ -35,7 +35,7 @@ async function deviceRenderer() {
   /** A pipeline is made for the formats of the target it draws into, and for its material's sides. */
   const formats = (): string => {
     const t = renderer.getRenderTarget();
-    return t === null ? 'canvas' : `${t.texture.format}:${t.texture.type}:${t.depthTexture?.type}`;
+    return t === null ? 'canvas' : [...t.textures.map((c) => `${c.format}:${c.type}`), t.depthTexture?.type].join(':');
   };
   Object.assign(backend, {
     init: async () => undefined,
@@ -128,7 +128,10 @@ async function sunlit() {
   node.setup(builder);
   (node as unknown as { dynamicNode: { ensureTarget(b: unknown): void } }).dynamicNode.ensureTarget(builder);
   const maps = node as unknown as Record<'staticNode' | 'dynamicNode', { shadowMap: THREE.RenderTarget }>;
+  // The casters stand in view: the sun's map of each frame takes only what shades what the view sees.
   const camera = new THREE.PerspectiveCamera();
+  camera.position.z = 20;
+  camera.updateMatrixWorld(true);
   const centre = new THREE.Vector3();
   const along = new THREE.Vector3(-0.4, -0.8, -0.45).normalize();
   let frameId = 0;

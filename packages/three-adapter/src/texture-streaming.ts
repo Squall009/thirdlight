@@ -51,7 +51,7 @@
 import * as THREE from 'three';
 import { buildKtx2Subset, ktx2LevelSize, planKtx2Parts, readKtx2Layout, TEXTURE_STREAM_TAIL_PX, type Ktx2Layout, type Ktx2Range } from '@thirdlight/project-model';
 
-import { decodeKtx2 } from './ktx2';
+import { decodeKtx2, type TexelSize } from './ktx2';
 import { planMipLevels, residentBytes, type MipCandidate } from './texture-budget';
 import { updateSceneMatrices } from './scene-matrices';
 import type { TakeTextureRenderer } from './region-texture';
@@ -103,7 +103,7 @@ interface TextureStream {
   readonly copies: Set<AnyStreamed>;
   readonly layout: Ktx2Layout;
   /** Each level's size in texels (0 = largest). */
-  readonly sizes: readonly { readonly width: number; readonly height: number }[];
+  readonly sizes: readonly TexelSize[];
   readonly source: StreamSource;
   /** The head part's bytes (metadata and tail; a few tens of KiB). */
   readonly head: Uint8Array;
@@ -273,8 +273,11 @@ export interface TextureStreamerOptions {
   /** How often the needs are worked out again (ms). */
   readonly intervalMs?: number;
   readonly now?: () => number;
-  /** Transcode a whole KTX2 (absent: the page's loader, `decodeKtx2`). */
-  readonly decode?: (bytes: Uint8Array) => Promise<THREE.CompressedTexture | THREE.DataTexture>;
+  /**
+   * Transcode a whole KTX2 (absent: the page's loader, `decodeKtx2`), to one format for every file asked for with the
+   * same `sizes`: those the GPU texture its levels go to is made at.
+   */
+  readonly decode?: (bytes: Uint8Array, sizes: readonly TexelSize[]) => Promise<THREE.CompressedTexture | THREE.DataTexture>;
 }
 
 export interface TextureStreamer {
@@ -306,6 +309,9 @@ export interface TextureStreamer {
   pending(): number;
   dispose(): void;
 }
+
+/** The sizes a stream's GPU texture is made at: any of its levels down to the tail may be the largest one it holds. */
+const madeAt = (sizes: readonly TexelSize[], tail: number): readonly TexelSize[] => sizes.slice(0, tail + 1);
 
 /** A stream's largest level worth reading: never below 0. */
 const clampLevel = (l: number, n: number): number => Math.max(0, Math.min(n - 1, l));
@@ -383,7 +389,7 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
   let drops = 0;
   let target = new Map<TextureStream, number>();
   let disposed = false;
-  const decode = options.decode ?? ((bytes: Uint8Array) => decodeKtx2(bytes, true));
+  const decode = options.decode ?? ((bytes: Uint8Array, sizes: readonly TexelSize[]) => decodeKtx2(bytes, { give: true, sizes }));
   const stages = new ArrayStages();
   /** The renderer of the frame, where arrays change over frames (null: every change is a whole upload). */
   let gpu: TakeTextureRenderer | null = null;
@@ -433,8 +439,7 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
       }
       throw new RangeError(`bytes ${range.offset}+${range.length} of ${s.id} are in no part read`);
     };
-    const file = buildKtx2Subset(s.layout, first, last, read);
-    const t = await decode(file);
+    const t = await decode(buildKtx2Subset(s.layout, first, last, read), madeAt(s.sizes, s.tail));
     try {
       if (t.format !== s.format) throw new Error(`${s.id}: level ${first} transcoded to another format`);
       return (t.mipmaps as unknown as Mip[]).slice(0, last - first + 1);
@@ -576,7 +581,8 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
       const n = layout.levels.length;
       const tail = Math.min(...headPart.levels);
       if (!(tail >= 1 && tail < n)) throw new Error(`${id}: its head holds no mip tail`);
-      const decoded = await decode(buildKtx2Subset(layout, tail, n - 1, (range) => head.subarray(range.offset, range.offset + range.length)));
+      const sizes = layout.levels.map((_, l) => ktx2LevelSize(layout, l));
+      const decoded = await decode(buildKtx2Subset(layout, tail, n - 1, (range) => head.subarray(range.offset, range.offset + range.length)), madeAt(sizes, tail));
       const mips = decoded.mipmaps as unknown as Mip[];
       const top = mips[0];
       if (top === undefined) throw new Error(`${id}: its tail decoded to nothing`);
@@ -589,7 +595,7 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
         if (l >= tail) {
           levels[l] = mips[l - tail] ?? null;
           levelBytes.push(mips[l - tail]?.data.byteLength ?? 0);
-        } else levelBytes.push(layers * levelByteSize(decoded.format, blockBytes, Math.max(1, layout.width >>> l), Math.max(1, (layout.height || 1) >>> l)));
+        } else levelBytes.push(layers * levelByteSize(decoded.format, blockBytes, sizes[l]!.width, sizes[l]!.height));
       }
       // An array streams as a compressed array (three uploads its levels, RGBA ones too, every layer at once on both
       // renderers); plain RGBA (no compressed format on this GPU) as data; anything else as compressed levels.
@@ -613,7 +619,7 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
         root,
         copies: new Set(),
         layout,
-        sizes: levelBytes.map((_, l) => ktx2LevelSize(layout, l)),
+        sizes,
         source,
         head,
         tail,

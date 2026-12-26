@@ -3,6 +3,7 @@ import { texture } from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 
 import { buildTaau, samePose, TAAU_HOLD_FRAMES, TAAU_STILL_EPSILON } from './post-taau';
+import { recordingRenderer } from './shadow-renderer-fixture';
 
 describe('the temporal upscale\'s still camera', () => {
   it('stops the jitter after some frames, and waits as long again after it moved, the size changed or the picture was not to be held', () => {
@@ -59,5 +60,54 @@ describe('the temporal upscale\'s still camera', () => {
     const stepped = a.clone().setPosition(2.5, 0, 8.0001);
     expect(samePose(a, stepped)).toBe(false);
     expect(TAAU_STILL_EPSILON).toBeLessThan(1e-5);
+  });
+});
+
+describe('the temporal upscale\'s two pictures', () => {
+  it('change places every frame: one is drawn while the last frame\'s is read, and neither is copied', () => {
+    const { renderer } = recordingRenderer();
+    const screen = new THREE.Vector2(32, 18);
+    const copied: THREE.Texture[] = [];
+    const draws: { name: string; into: THREE.Texture; reads: THREE.Texture }[] = [];
+    const map = (): never => texture(new THREE.Texture()) as never;
+    const target = new THREE.RenderTarget(16, 9);
+    const stage = buildTaau({ beauty: { node: map(), target }, depth: map(), motion: map(), camera: new THREE.PerspectiveCamera(), size: () => target, room: null });
+    const node = stage.output as { historyNode: { value: THREE.Texture }; _textureNode: { value: THREE.Texture }; setViewOffset(w: number, h: number): void; clearViewOffset(): void; updateBefore(frame: object): void };
+    const drawing = Object.assign(renderer, {
+      getDrawingBufferSize: (into: THREE.Vector2) => into.copy(screen),
+      initRenderTarget: () => undefined,
+      copyTextureToTexture: (from: THREE.Texture) => void copied.push(from),
+      render: (quad: THREE.Object3D) => void draws.push({ name: quad.name, into: renderer.getRenderTarget()!.texture, reads: node.historyNode.value }),
+    });
+    const frame = (): typeof draws => {
+      draws.length = 0;
+      node.setViewOffset(16, 9);
+      node.updateBefore({ renderer: drawing });
+      node.clearViewOffset();
+      return [...draws];
+    };
+    // The first frame fills the history from its own input, and draws the still view's resolve once for its program.
+    let was = frame();
+    expect(was.map((d) => d.name)).toEqual(['TAAU.seed', 'TAAU', 'TAAU']);
+    expect(was[1]!.reads).toBe(was[0]!.into);
+    const seen = new Set<THREE.Texture>();
+    for (let i = 0; i < 5; i += 1) {
+      const now = frame();
+      expect(now).toHaveLength(1);
+      expect(now[0]!.reads).toBe(was.at(-1)!.into);
+      expect(now[0]!.into).not.toBe(now[0]!.reads);
+      expect(node._textureNode.value).toBe(now[0]!.into);
+      seen.add(now[0]!.into);
+      was = now;
+    }
+    expect(seen.size).toBe(2);
+    expect(copied).toEqual([]);
+    // Another screen: both are made anew, and the history starts from this frame again.
+    screen.set(40, 20);
+    was = frame();
+    expect(was.map((d) => d.name)).toEqual(['TAAU.seed', 'TAAU']);
+    expect(was[1]!.reads).toBe(was[0]!.into);
+    for (const t of seen as Set<THREE.Texture<{ width: number; height: number }>>) expect([t.image.width, t.image.height]).toEqual([40, 20]);
+    stage.dispose();
   });
 });
