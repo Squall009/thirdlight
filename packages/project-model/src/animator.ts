@@ -21,7 +21,9 @@
  * that carry the body over the ground, and plays from them whatever moment
  * goes on best from the pose the body is in along the way the object is going.
  * Starts, stops and turns are found in the clips; nobody draws transitions
- * between them.
+ * between them. A clip may be for something else a character does (it is in
+ * the air, hangs from an edge, vaults): it plays while its controller does
+ * that.
  *
  * A controller plays either a model's clips or a sprite's animations, never
  * both ({@link animatorFamily}). A sprite's state names an animation of the
@@ -33,6 +35,7 @@
  */
 import { ID_RE } from './validate';
 import type { ModelErrorV2 } from './errors';
+import { PARKOUR_MOVES } from './controller-parkour';
 import type { GraphComment, GraphGroup } from './graph';
 import { MODEL_RIG_LIMITS } from './model-rig';
 import { isPlainObject } from '@thirdlight/shared';
@@ -100,15 +103,45 @@ export type AnimatorMotion =
   | { kind: 'sprite'; animation: string };
 
 /**
+ * What a clip of a matching set may be for besides going about upright: how
+ * low the character is, whether it is in the air, and what it does with its
+ * hands.
+ */
+export const MATCH_USES = ['crouch', 'prone', 'pushed', 'air', ...PARKOUR_MOVES] as const;
+export type MatchUse = (typeof MATCH_USES)[number];
+
+/** What a clip of a matching set is for, in the editor's words. */
+export const MATCH_USE_LABELS: Readonly<Record<MatchUse, string>> = Object.freeze({
+  crouch: 'Crouched',
+  prone: 'Lying down',
+  pushed: 'Pushed off balance',
+  air: 'In the air',
+  grab: 'Grab an edge',
+  hang: 'Hang, move along',
+  corner: 'Round a corner',
+  climbUp: 'Climb up',
+  jumpUp: 'Jump up to a hold',
+  leap: 'Leap to the next hold',
+  wall: 'Climb a wall',
+  vault: 'Vault',
+});
+
+/** A clip of a matching set. */
+export interface AnimatorMatchClip extends AnimatorClipRef {
+  /** What the character does while it may play (absent: it goes about on its feet; a jump in such a clip is found and kept for the air). */
+  use?: MatchUse;
+}
+
+/**
  * A set of clips the body finds its way through by itself. The clips are
- * recorded movement that goes somewhere (a clip made "in place" has no way to
- * match), and one bone carries them over the ground: a root bone made for it,
- * or the hips. The state goes on for as long as it plays; its time (exit
- * times) counts seconds.
+ * recorded movement that goes somewhere (on foot a clip made "in place" has no
+ * way to match), and one bone carries them over the ground: a root bone made
+ * for it, or the hips. The state goes on for as long as it plays; its time
+ * (exit times) counts seconds.
  */
 export interface AnimatorMatchMotion {
   kind: 'match';
-  clips: AnimatorClipRef[];
+  clips: AnimatorMatchClip[];
   /** The bone that carries the clips over the ground (absent: the topmost one that goes anywhere in them). */
   root?: string;
   /** The left and the right foot (absent: found by the bones' names). */
@@ -381,9 +414,10 @@ function checkLayout(v: unknown, path: string, taken: ReadonlySet<string>, error
   }
 }
 
-function checkClip(v: unknown, path: string, errors: ModelErrorV2[]): void {
+/** A clip (`more`: what else this one may have, checked by whoever allows it). */
+function checkClip(v: unknown, path: string, errors: ModelErrorV2[], more: readonly string[] = []): void {
   if (!isPlainObject(v)) return err(errors, 'field_type', path, 'a clip is { assetId, clip, duration }', v);
-  onlyKeys(v, ['assetId', 'clip', 'duration'], path, errors);
+  onlyKeys(v, ['assetId', 'clip', 'duration', ...more], path, errors);
   if (typeof v['assetId'] !== 'string' || !ID_RE.test(v['assetId'])) err(errors, 'field_value', `${path}/assetId`, 'assetId is a model asset id', v['assetId']);
   if (!isName(v['clip'])) err(errors, 'field_value', `${path}/clip`, 'clip is the clip name (1–128 characters)', v['clip']);
   if (!num(v['duration'], 0.001, 600)) err(errors, 'field_value', `${path}/duration`, 'duration is the clip length in seconds (0–600)', v['duration']);
@@ -397,8 +431,9 @@ function checkMatch(m: Record<string, unknown>, path: string, errors: ModelError
   else {
     const seen = new Set<string>();
     clips.forEach((c, i) => {
-      checkClip(c, `${path}/clips/${i}`, errors);
+      checkClip(c, `${path}/clips/${i}`, errors, ['use']);
       if (!isPlainObject(c)) return;
+      if (c['use'] !== undefined && !(MATCH_USES as readonly unknown[]).includes(c['use'])) err(errors, 'field_value', `${path}/clips/${i}/use`, `use is what the clip is for, when that is not going about on foot: ${MATCH_USES.join(', ')}`, c['use']);
       const key = `${String(c['assetId'])}/${String(c['clip'])}`;
       if (seen.has(key)) err(errors, 'field_value', `${path}/clips/${i}`, 'each clip is in the set once', c['clip']);
       seen.add(key);
@@ -740,7 +775,7 @@ function canonicalMotion(m: AnimatorMotion): AnimatorMotion {
     case 'match':
       return {
         kind: 'match',
-        clips: m.clips.map(clipOf),
+        clips: m.clips.map((c) => ({ ...clipOf(c), ...(c.use !== undefined ? { use: c.use } : {}) })),
         ...(m.root !== undefined ? { root: m.root } : {}),
         ...(m.feet !== undefined ? { feet: [m.feet[0], m.feet[1]] as [string, string] } : {}),
         ...(m.blend !== undefined ? { blend: m.blend } : {}),

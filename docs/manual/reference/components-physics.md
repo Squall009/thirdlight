@@ -59,6 +59,7 @@ A solid shape the player stands on and bumps into (a box, a sphere, a capsule, a
 | `depth` | number | `1` | > 0, ≤ 128, step 0.1, m | **Depth.** How deep a box without hz or a polygon is on the 3D backend (absent: 1 m). (stored only when not the default; scripts read) |
 | `layers` | list of string, identifier, 1–32 chars, 1–16 items, distinct |  |  | **Collision layers.** The collision layers it is in (3D; absent: "default"). Script queries filter by layer; name layers in the project's collision layers. (scripts read) |
 | `camera` | enum: `stop`, `pass` |  |  | **Follow camera.** What a follow camera does when this comes between it and its target: stops in front of it, or looks past it and stays where it is. Absent: it looks past people, animals and loose objects (a physics body) and stops at everything else. (scripts read; choices: `stop` = Stops in front, `pass` = Looks past) |
+| `sight` | enum: `stop`, `pass` |  |  | **Eyes.** Whether those who notice others (Senses) see through it: a pane of glass, a fence, a net. Absent: it hides who is behind it. (scripts read; choices: `stop` = Stop at it, `pass` = See through it) |
 
 Scene-view handles:
 
@@ -96,6 +97,7 @@ Lets this object fall, roll, stack and be pushed: characters knock it over by th
 - Cannot share an object with [`netTransform`](components-scripting.md#component-netTransform): its server moves it
 - Cannot share an object with [`faceMovement`](components-animation.md#component-faceMovement): physics turns it
 - Cannot share an object with [`characterBody`](#component-characterBody): physics moves it: a character body is a person or an animal who stands and walks
+- Cannot share an object with [`walker`](components-gameplay.md#component-walker): physics moves it
 - Rule: It needs a collider that is not a triangle mesh and not one-way.
 - Rule: Colliders on its children become part of it, until they carry a physics body of their own.
 - Rule: It may sit under a parent object, but only physics moves it: it does not follow its parent. An object a script or a timeline moves pushes what is in its way instead of being pushed.
@@ -150,6 +152,7 @@ Makes this object the player: it runs, jumps and collides with a capsule.
 - Cannot share an object with [`gravity`](components-gameplay.md#component-gravity): the character falls under its own controller
 - Cannot share an object with [`netTransform`](components-scripting.md#component-netTransform): the character moves by input, not by its server
 - Cannot share an object with [`characterBody`](#component-characterBody): the controller says how big, heavy and strong the character is
+- Cannot share an object with [`walker`](components-gameplay.md#component-walker): a player walks by input, not by itself
 - Rule: A collider takes any rotation and the scale its shape can (a sphere, capsule or cylinder a uniform one); the player controller stays at unit scale and upright; the player controller and a mover are root objects; a collider on a child follows its parent.
 - Rule: The steepest walkable slope is the project setting max_slope_climb_deg; run speed, jump speed and gravity are project settings too (a 3D character may override them).
 

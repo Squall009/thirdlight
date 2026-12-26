@@ -1,8 +1,16 @@
-# Limits and defaults: project-model (part 4, from `voxel-materials.ts`)
+# Limits and defaults: project-model (part 4, from `voxel-kit.ts`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The limits and defaults `@thirdlight/project-model` defines, by source file. Values are the running build's.
+
+<a id="limits-project-model--voxel-kit"></a>
+## `voxel-kit.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-kit-limits"></a>`KIT_LIMITS` | `{"descriptionChars":1024,"piecesPerSlot":8,"weightMax":1000}` | A kit's limits: its description's length, the weighted pieces a slot holds (as many as a block type has looks) and a piece's weight range (a block look's), which a voxel kit's slot meshes share. |
+| <a id="limit-voxel-kit-limits"></a>`VOXEL_KIT_LIMITS` | `{"gameDataDepth":32,"materialIdMax":4095,"weightMax":1000,"jitterMax":4,"sheetSizeMin":16,"sheetSizeMax":16384}` |  |
 
 <a id="limits-project-model--voxel-materials"></a>
 ## `voxel-materials.ts`
@@ -33,6 +41,14 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-voxel-piece-seed-max"></a>`VOXEL_PIECE_SEED_MAX` | `4294967295` | The largest voxel piece seed (a voxel piece table holds a u32). |
 | <a id="limit-voxel-world-defaults"></a>`VOXEL_WORLD_DEFAULTS` | `{"ring":{"loadRadius":192,"unloadRadius":224,"loadHeight":96,"unloadHeight":128},"collision":{"radius":48,"height":24},"levels":{"level0":64,"level1":128,"relief":16},"sectionEdge":16,"savedFields":["material","role","shape"],"blendMetres":0.25,"bakeLevel":2,"fineBuild":"off"}` | The voxel format's defaults in metres, as a world without its own settings streams. |
 | <a id="limit-voxel-world-water-level-max"></a>`VOXEL_WORLD_WATER_LEVEL_MAX` | `16384` | A sea's or water table's level bound (metres either way): the voxel world's own height (cells of the region grid's 16-bit coordinates). |
+
+<a id="limits-project-model--walker"></a>
+## `walker.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-walker-defaults"></a>`WALKER_DEFAULTS` | `{"speed":1.4,"acceleration":5,"turnSpeed":360,"avoids":true}` | The values of absent fields (the header says why). |
+| <a id="limit-walker-limits"></a>`WALKER_LIMITS` | `{"speed":{"min":0.01,"max":50},"acceleration":{"min":0.1,"max":500},"turnSpeed":{"min":5,"max":3600}}` | The number fields' ranges (from a snail to a racing car). |
 
 <a id="limits-project-model--water-body"></a>
 ## `water-body.ts`

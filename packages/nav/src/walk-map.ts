@@ -8,6 +8,8 @@
  * answers on a fast machine and on a slow one.
  */
 import { Floors, NARROWEST, tileKey, tileOf, UNKNOWN, type Place } from './floors';
+import type { KnownPatches } from './patch-graph';
+import { PlaceFinder, type Places, type PlacesRequest } from './places';
 import { piecesOf, planBoxOf, type Piece, type PlanBox, type Point, type Solid, type SolidForm } from './solids';
 import { REACH, SIDE, TILE, TileReader, type Gait, type Standing, type Tile } from './tile';
 import { WayFinder, type Way, type WayRequest } from './ways';
@@ -49,10 +51,10 @@ interface Known {
   readAt: number;
 }
 
+/** Somebody asked for something: `find` looks for it and tells them. */
 interface Request {
   readonly id: number;
-  readonly floors: Floors;
-  readonly request: WayRequest;
+  readonly find: () => Generator<number, void>;
 }
 
 const EMPTY = { used: false, start: new Uint16Array(SIDE * SIDE + 1), column: new Uint16Array(0), y: new Float32Array(0), atX: new Int8Array(0), atZ: new Int8Array(0), room: new Uint8Array(0), stopX: new Int8Array(0), stopZ: new Int8Array(0), steep: new Uint8Array(0) };
@@ -70,14 +72,15 @@ export class WalkMap {
   private readonly changed: Known[] = [];
   private readonly reader = new TileReader();
   private reading: { readonly known: Known; readonly work: Generator<number, Tile> } | null = null;
-  private readonly finder = new WayFinder();
+  private readonly patches: KnownPatches = new WeakMap();
+  private readonly ways = new WayFinder(this.patches);
+  private readonly places = new PlaceFinder(this.patches);
   private readonly requests: Request[] = [];
-  private finding: { readonly request: Request; readonly work: Generator<number, Way> } | null = null;
+  private finding: { readonly id: number; readonly work: Generator<number, void> } | null = null;
   private lastId = 0;
   private step = 0;
-
-  /** `done` is told of each way asked for, during `update`. */
-  constructor(private readonly done: (id: number, way: Way) => void) {}
+  /** Everything that stands in the level has been put. Until then nothing is known of any floor: where nothing stands yet, something may still come. */
+  complete = true;
 
   // ---- what is solid -----------------------------------------------------------------------
 
@@ -182,7 +185,7 @@ export class WalkMap {
       k = { tx, tz, floors, tile: null, asked: true, again: false, readAt: 0 };
       known.set(key, k);
       this.wanted.push(k);
-      if (this.standing(tx, tz, false).length === 0) {
+      if (this.complete && this.standing(tx, tz, false).length === 0) {
         k.tile = { tx, tz, ...EMPTY };
         k.asked = false;
         this.wanted.pop();
@@ -260,25 +263,40 @@ export class WalkMap {
     body.numbers = 0;
   }
 
-  // ---- ways --------------------------------------------------------------------------------
+  // ---- ways and places -----------------------------------------------------------------------
 
-  /** Asks for a way; it is told to `done` under the number given here. */
-  ask(floors: Floors, request: WayRequest): number {
+  /** Asks for a way, which `done` is told during a later `update`. Gives the question's number. */
+  ask(floors: Floors, request: WayRequest, done: (way: Way) => void): number {
+    const { ways } = this;
+    return this.queue(function* () {
+      done(yield* ways.find(floors, request));
+    });
+  }
+
+  /** Asks for places to go to, which `done` is told during a later `update`. Gives the question's number. */
+  askPlaces(floors: Floors, request: PlacesRequest, done: (found: Places) => void): number {
+    const { places } = this;
+    return this.queue(function* () {
+      done(yield* places.find(floors, request));
+    });
+  }
+
+  private queue(find: Request['find']): number {
     const id = ++this.lastId;
-    this.requests.push({ id, floors, request });
+    this.requests.push({ id, find });
     return id;
   }
 
-  /** A way is no longer wanted. */
+  /** An answer is no longer wanted. */
   forget(id: number): void {
-    if (this.finding?.request.id === id) this.finding = null;
+    if (this.finding?.id === id) this.finding = null;
     else {
       const i = this.requests.findIndex((r) => r.id === id);
       if (i !== -1) this.requests.splice(i, 1);
     }
   }
 
-  /** Ways still looked for. */
+  /** Questions not answered yet. */
   get waiting(): number {
     return this.requests.length + (this.finding === null ? 0 : 1);
   }
@@ -302,7 +320,7 @@ export class WalkMap {
 
   /**
    * One step's work: about so much in all, no more than `read` of it on
-   * tiles and than `find` of it on ways. Gives how much of each was done.
+   * tiles and than `find` of it on ways and places. Gives how much of each was done.
    */
   update(work: number, read = work, find = work): { readonly read: number; readonly find: number } {
     this.step += 1;
@@ -316,21 +334,21 @@ export class WalkMap {
     }
   }
 
-  /** Looks for ways, until so much was done or a tile is missing. */
+  /** Looks for what was asked for, until so much was done or a tile is missing. */
   private findOn(work: number): number {
     let done = 0;
     while (done < work) {
       if (this.finding === null) {
         const request = this.requests.shift();
         if (request === undefined) return done;
-        this.finding = { request, work: this.finder.find(request.floors, request.request) };
+        this.finding = { id: request.id, work: request.find() };
       }
-      const { request, work: way } = this.finding;
-      const next = way.next();
+      const { finding } = this;
+      const next = finding.work.next();
       if (next.done === true) {
-        this.finding = null;
         done += 1;
-        this.done(request.id, next.value);
+        // Whoever was told may have asked for something else already.
+        if (this.finding === finding) this.finding = null;
       } else if (next.value === 0) return done;
       else done += next.value;
     }

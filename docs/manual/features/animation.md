@@ -105,7 +105,12 @@ states as `Run | Upper body: Attack`; scripts read a layer's state with
 **Motion matching.** A base layer state can hold a set of recorded clips
 that go somewhere (starts, stops, turns, walks, runs) and pick from them, ten
 times a second, the moment that goes on best from how the body is along the
-way the object is steered; nobody draws transitions between them. The object
+way the object is steered; nobody draws transitions between them. A clip can
+also be for one thing only: being low, being pushed off balance, being in the
+air, and each [move with the hands](climbing.md) (grab, hang and along, a
+corner, climb up, jump up, leap, wall, vault). It then plays while the
+character does that, from the pose the body is in, on the way the move goes,
+with the hands kept on the edge. The object
 goes where its controller takes it. The bone that carries the clips over the
 ground is put where the clips' own steps have brought the body, never further
 from the object than a quarter of its legs' length, and a foot that stands

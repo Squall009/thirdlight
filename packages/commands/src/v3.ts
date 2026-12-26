@@ -13,7 +13,7 @@
  * No I/O, no transport, no renderer: values in, values out.
  */
 
-import { CONTROLLER_FIELDS, SPRITE_FIELDS, validateSpriteComponent, DECAL_FIELDS, VERTEX_PAINT_FIELDS, WIND_ZONE_FIELDS, INTERACTOR_FIELDS, validateInteractorComponent, PHYSICS_BODY_FIELDS, validatePhysicsBodyComponent, CHARACTER_BODY_FIELDS, validateCharacterBodyComponent, VOXEL_WORLD_FIELDS, validateVoxelWorldComponent, VOXEL_STRUCTURE_FIELDS, validateVoxelStructureComponent, VOXEL_PORTAL_FIELDS, validateVoxelPortalComponent, WATER_BODY_FIELDS, validateWaterBodyComponent, FOG_BODY_FIELDS, validateFogBodyComponent, PARTS_FIELDS, validatePartsComponent, validateDecalComponent, validateVertexPaintComponent, validateWindZoneComponent } from '@thirdlight/project-model';
+import { CONTROLLER_FIELDS, SPRITE_FIELDS, validateSpriteComponent, DECAL_FIELDS, VERTEX_PAINT_FIELDS, WIND_ZONE_FIELDS, INTERACTOR_FIELDS, validateInteractorComponent, PHYSICS_BODY_FIELDS, validatePhysicsBodyComponent, CHARACTER_BODY_FIELDS, validateCharacterBodyComponent, WALKER_FIELDS, validateWalkerComponent, SENSES_FIELDS, validateSensesComponent, VOXEL_WORLD_FIELDS, validateVoxelWorldComponent, VOXEL_STRUCTURE_FIELDS, validateVoxelStructureComponent, VOXEL_PORTAL_FIELDS, validateVoxelPortalComponent, WATER_BODY_FIELDS, validateWaterBodyComponent, FOG_BODY_FIELDS, validateFogBodyComponent, PARTS_FIELDS, validatePartsComponent, validateDecalComponent, validateVertexPaintComponent, validateWindZoneComponent } from '@thirdlight/project-model';
 import { CAMERA_PATH_FIELDS, CAMERA_REGION_FIELDS, VIRTUAL_CAMERA_FIELDS, validateCameraPathComponent, validateCameraRegionComponent, validateVirtualCameraComponent, validateProbeVolumeComponent } from '@thirdlight/project-model';
 import { COLLIDER_OPTIONAL_FIELDS, validateRetiredValue } from '@thirdlight/project-model';
 import { ANIMATION_ROLE_KEYS, validateBehaviorGroupComponent } from '@thirdlight/project-model';
@@ -107,6 +107,8 @@ export const COMPONENT_FIELD_ORDER_V3: Record<V3OwnedComponent, readonly string[
   sprite: SPRITE_FIELDS,
   physicsBody: PHYSICS_BODY_FIELDS,
   characterBody: CHARACTER_BODY_FIELDS,
+  walker: WALKER_FIELDS,
+  senses: SENSES_FIELDS,
 };
 
 /**
@@ -203,6 +205,8 @@ export const V3_COMPONENTS: readonly V3OwnedComponent[] = [
   'sprite',
   'physicsBody',
   'characterBody',
+  'walker',
+  'senses',
 ];
 
 /** Every component `setComponent` may address. */
@@ -326,6 +330,12 @@ export function validateV3ComponentValue(
       break;
     case 'characterBody':
       validateCharacterBodyComponent(value, path, errors as unknown as Parameters<typeof validateCharacterBodyComponent>[2]);
+      break;
+    case 'walker':
+      validateWalkerComponent(value, path, errors as unknown as Parameters<typeof validateWalkerComponent>[2]);
+      break;
+    case 'senses':
+      validateSensesComponent(value, path, errors as unknown as Parameters<typeof validateSensesComponent>[2]);
       break;
     case 'socketAttach':
       validateSocketAttachComponent(value, path, errors as unknown as Parameters<typeof validateSocketAttachComponent>[2]);

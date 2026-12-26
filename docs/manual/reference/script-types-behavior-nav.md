@@ -31,6 +31,18 @@ export interface BehaviorNav {
    */
   readonly paths: readonly NavPathAnswer[];
   /**
+   * Asks for places somebody at `from` can go to (world metres): the nearest by the way there, unless the options say
+   * otherwise. With them it finds cover: out of sight of those one hides from, and where one sees them after a step
+   * aside. Returns the question's id, answered in `ctx.nav.places` at a later step, most within a few tenths of a second.
+   * @graphNode skip the options and the places found are objects and lists, which a graph cannot take yet
+   */
+  findPlaces(from: readonly [number, number, number], options?: NavPlacesOptions): number;
+  /**
+   * The places (`findPlaces`) found by this step's start, in the order asked.
+   * @graphNode skip places are objects, which a graph output cannot take yet
+   */
+  readonly places: readonly NavPlacesAnswer[];
+  /**
    * The place nearest to a point where a walker can stand, at most `within` metres away (default 2, at most 5), on
    * the floor. Null when there is none, or the floor there has not been read yet: the first time somebody asks about
    * a place that takes a few steps. `radius` and `height` are the walker's, as for `findPath`.
@@ -46,6 +58,129 @@ export interface BehaviorNav {
    * @graphPure
    */
   straight(from: readonly [number, number, number], to: readonly [number, number, number], radius?: number, height?: number): boolean;
+}
+```
+
+<a id="script-type-behavior-walker"></a>
+## `BehaviorWalker`
+
+```ts
+/**
+ * Walkers: objects that go to places by themselves (the `walker` component).
+ * One is sent somewhere once; it finds the way round walls, through doors and
+ * up stairs, goes round those who stand and walk there, and looks for another
+ * way when a door shuts before it. Every call answers false for an object
+ * that is none.
+ */
+export interface BehaviorWalker {
+  /**
+   * Sends a walker to a point (world metres; the floor under it, down to 2 m, is meant). `speed` (m/s): its own when
+   * absent. `within` (m, default 0.1): this near is near enough. When it is there `ctx.events` has `arrived`, when
+   * there is no way there `blocked`.
+   *
+   * Sent again to a place that moves (who it follows), it changes its way as it goes: a script may do so every step.
+   * A patrol of its own stops; `ctx.patrol.setActive(entityId, true)` takes it up again.
+   * @graphNode Walk to
+   */
+  go(entityId: string, to: readonly [number, number, number], speed?: number, within?: number): boolean;
+  /**
+   * A walker stops where it is, and its patrol too.
+   * @graphNode Stop walking
+   */
+  stop(entityId: string): boolean;
+  /**
+   * A walker faces a point (world metres), standing or walking, until it is told to face something else: call it every
+   * step for something that moves. Without a point it faces where it goes again, and stays as it is while it stands.
+   * @graphNode Face a point
+   */
+  face(entityId: string, at?: readonly [number, number, number] | null): boolean;
+  /**
+   * Ground a walker rather goes round from its next way on (at most 8 rounds, as for `ctx.nav.findPath`; an empty list:
+   * none): where a fight is, or in front of who is on guard.
+   * @graphNode skip a round is an object, which a graph input cannot take yet
+   */
+  avoid(entityId: string, rounds: readonly NavAvoid[]): boolean;
+  /**
+   * What a walker does now (null: the object is none).
+   * @graphNode Walker state
+   * @graphPure
+   */
+  get(entityId: string): WalkerState | null;
+}
+```
+
+<a id="script-type-behavior-senses"></a>
+## `BehaviorSenses`
+
+```ts
+/**
+ * Those who notice others by themselves (the `senses` component): whom they
+ * see and how sure they are, what they hear, and where they saw or heard
+ * somebody last. `ctx.events` has `noticed` when one comes to see somebody
+ * and is sure of it, `lost` when they are out of sight, `forgotten` when one
+ * has not seen or heard them for as long as one remembers, and `heard` for a
+ * noise. What they do then is up to your scripts.
+ *
+ * Whoever looks out does so ten times a second. Every call answers false or
+ * null for an object without the component.
+ */
+export interface BehaviorSenses {
+  /**
+   * Whom somebody has on their mind most (null: nobody): the nearest of those it sees and has noticed, else whom it
+   * noticed and saw or heard last, else whom it is surest of.
+   * @graphNode Whom somebody has noticed
+   * @graphPure
+   */
+  best(entityId: string): SensedOther | null;
+  /**
+   * What somebody knows of one other (null: nothing).
+   * @graphNode What somebody knows of another
+   * @graphPure
+   */
+  of(entityId: string, other: string): SensedOther | null;
+  /**
+   * All it knows of, in the order `best` goes by.
+   * @graphNode skip a list of objects, which a graph output cannot take yet
+   */
+  all(entityId: string): readonly SensedOther[];
+  /**
+   * Somebody or something makes a noise at a point (world metres), which carries `reach` metres: who has the component
+   * and is nearer hears it, one with sharp ears from further away. Walls take half of that, unless one sees where it
+   * comes from. `name` says what it was (at most 64 characters), `from` who made it: whoever looks out for them knows
+   * then where they are, without being sure.
+   * @graphNode Make a noise
+   */
+  noise(at: readonly [number, number, number], reach: number, name?: string, from?: string): boolean;
+  /**
+   * Somebody is told of somebody: where they are (their place now when `at` is absent), and how sure that is (0 to 1,
+   * default 1). A guard who has noticed somebody tells the others.
+   * @graphNode Tell of somebody
+   */
+  tell(entityId: string, other: string, at?: readonly [number, number, number] | null, sure?: number): boolean;
+  /**
+   * Somebody forgets somebody, or everybody. No event tells of it.
+   * @graphNode Forget somebody
+   */
+  forget(entityId: string, other?: string): boolean;
+  /**
+   * Somebody looks at a point (world metres), as far as they turn their head (75° to each side), until they are told to
+   * look at another one; without a point they look where they face again. Their model does not turn its head by itself:
+   * an animator's look-at does.
+   * @graphNode Look at a point
+   */
+  look(entityId: string, at?: readonly [number, number, number] | null): boolean;
+  /**
+   * Any object, with the component or not, is so tall just now (m; without a height as tall as its body again): who
+   * crouches or lies shows less of themselves, and sees from lower down. A player's height is known by itself.
+   * @graphNode Be as tall as
+   */
+  crouch(entityId: string, height?: number | null): boolean;
+  /**
+   * How easily any object is noticed (0 to 10, 1 at first): in the dark or in a bush less, in a bright light more. At 0
+   * nobody sees it.
+   * @graphNode Be easy to notice
+   */
+  visible(entityId: string, ease: number): boolean;
 }
 ```
 
@@ -927,222 +1062,5 @@ export interface BehaviorLighting {
    * @graphNode Lighting just settled
    */
   readonly justSettled: boolean;
-}
-```
-
-<a id="script-type-behavior-dialogue"></a>
-## `BehaviorDialogue`
-
-```ts
-/**
- * `ctx.dialogue` — conversations (dialogue graphs of the
- * project). A script starts one; the engine runs it in the simulation (the
- * typewriter reveal, voice clips on the voice bus with music and effects
- * ducked, auto-advance, skip-if-seen, choices, conditions and effects on the
- * dialogue variables) and shows it in the dialogue UI document. Player input
- * (advance, choose, skip, auto, backlog) arrives as input-frame entries, so
- * replays hold. Calls take effect at the end of the step; events are seen in
- * the next step.
- */
-export interface BehaviorDialogue {
-  /**
-   * Start a conversation (at its Start, a named entry, or any node); bindings are values its lines and conditions read as $name. Returns the conversation number, or 0 (unknown dialogue, entry or node, or one is running).
-   * @graphNode Start dialogue
-   * @graphLabel dialogueId dialogue
-   */
-  start(dialogueId: string, options?: { entry?: string; node?: string; bindings?: Readonly<Record<string, DialogueVariableValue>> }): number;
-  /**
-   * End the running conversation.
-   * @graphNode Stop dialogue
-   */
-  stop(): boolean;
-  /**
-   * A conversation is running (this one, when given).
-   * @graphPure
-   * @graphNode Dialogue running
-   */
-  isRunning(conversation?: number): boolean;
-  /**
-   * The conversation now (null when none).
-   * @graphPure
-   * @graphNode Dialogue state
-   */
-  current(): BehaviorDialogueState | null;
-  /**
-   * Advance: reveal the rest of the line, or go on after it.
-   * @graphNode Advance dialogue
-   */
-  advance(): boolean;
-  /**
-   * Pick an option of the choice shown (0 = the first shown).
-   * @graphNode Choose option
-   */
-  choose(index: number): boolean;
-  /**
-   * Continue after a Signal node that waits.
-   * @graphNode Resume dialogue
-   */
-  resume(): boolean;
-  /**
-   * Skip lines already seen (until an unseen line or a choice).
-   * @graphNode Set dialogue skip
-   */
-  setSkip(on: boolean): void;
-  /**
-   * The player's auto-advance (null: the project's setting).
-   * @graphNode Set dialogue auto
-   */
-  setAuto(on: boolean | null): void;
-  /**
-   * The player's text speed in characters per second (0: whole lines at once; null: the project's setting).
-   * @graphNode Set text speed
-   */
-  setTextSpeed(charsPerSecond: number | null): void;
-  /**
-   * The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
-   * @graphPure
-   * @graphNode Dialogue events
-   */
-  events(): readonly BehaviorDialogueEvent[];
-  /**
-   * The first dialogue event of the previous step of this kind (and signal name), or null.
-   * @graphPure
-   * @graphNode Dialogue event
-   */
-  event(kind: 'start' | 'lineStart' | 'lineEnd' | 'choice' | 'chosen' | 'signal' | 'end', name?: string): BehaviorDialogueEvent | null;
-  /**
-   * A dialogue variable (null when unset).
-   * @graphPure
-   * @graphNode Dialogue variable
-   */
-  get(name: string): DialogueVariableValue;
-  /**
-   * Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
-   * @graphNode Set dialogue variable
-   */
-  set(name: string, value: DialogueVariableValue): boolean;
-  /**
-   * Every dialogue variable.
-   * @graphNode skip a map of values; use Dialogue variable
-   */
-  variables(): Readonly<Record<string, DialogueVariableValue>>;
-  /**
-   * The line (or option) was seen: "dialogueId/nodeId".
-   * @graphPure
-   * @graphNode Line seen
-   */
-  seen(key: string): boolean;
-  /**
-   * The backlog: the lines shown and options picked, oldest first.
-   * @graphNode skip a list of records; UI documents bind dialogue.backlog
-   */
-  history(): readonly BehaviorDialogueHistoryEntry[];
-}
-```
-
-<a id="script-type-behavior-modes"></a>
-## `BehaviorModes`
-
-```ts
-/**
- * `ctx.modes` — the project's game modes. A mode decides the
- * active input maps, the live camera, the UI documents shown and the behavior
- * groups that tick; a switch changes them together in one step, without a
- * scene load. `switch` applies at the next step boundary; the enter/exit
- * events are read in the step the switch applied (intent phase), like UI
- * events. A game without modes answers '' / false.
- */
-export interface BehaviorModes {
-  /**
-   * The current game mode ('' when the project has none).
-   * @graphPure
-   * @graphNode Current mode
-   */
-  current(): string;
-  /**
-   * The mode before the current one ('' at the start of a run).
-   * @graphPure
-   * @graphNode Previous mode
-   */
-  previous(): string;
-  /**
-   * The current mode is this one.
-   * @graphPure
-   * @graphNode Mode is
-   * @graphLabel modeId mode
-   */
-  is(modeId: string): boolean;
-  /**
-   * Switch to a game mode at the next step (its input maps, camera, UI documents and ticking groups together; no scene load). `false` for a mode the project does not have or a bad transition.
-   * @graphNode Switch mode
-   * @graphLabel modeId mode
-   */
-  switch(modeId: string, transition?: BehaviorModeTransition): boolean;
-  /**
-   * This step's enter and exit events (the step a switch applied in), in order.
-   * @graphPure
-   * @graphNode Mode events
-   */
-  events(): readonly BehaviorModeEvent[];
-  /**
-   * A mode was entered this step (this one, or any when empty).
-   * @graphPure
-   * @graphNode Mode entered
-   * @graphLabel modeId mode
-   */
-  entered(modeId?: string): boolean;
-  /**
-   * A mode ended this step (this one, or any when empty).
-   * @graphPure
-   * @graphNode Mode exited
-   * @graphLabel modeId mode
-   */
-  exited(modeId?: string): boolean;
-  /**
-   * Seconds since the current mode was entered.
-   * @graphPure
-   * @graphNode Time in mode
-   */
-  time(): number;
-}
-```
-
-<a id="script-type-behavior-lifecycle"></a>
-## `BehaviorLifecycle`
-
-```ts
-/**
- * `ctx.lifecycle` — the engine's run lifecycle: respawn the
- * character at a player spawn and restart the run. Winning, losing and what a
- * death means are the game's own rules (scripts); this is only the mechanism.
- */
-export interface BehaviorLifecycle {
-  /**
-   * Move a player character (a controller's object: `entityId`, absent: this script's own character, else the first player's) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn.
-   * @graphNode Respawn player
-   * @graphLabel spawnId spawn
-   * @graphLabel entityId player
-   */
-  respawn(spawnId?: string, entityId?: string): boolean;
-  /**
-   * Make a player spawn (an object with the Player spawn component) the one respawn uses.
-   * @graphNode Set spawn point
-   * @graphLabel spawnId spawn
-   */
-  setSpawn(spawnId: string): boolean;
-  /**
-   * The active player spawn ('' when there is none: respawn then uses where the player started).
-   * @graphPure
-   * @graphNode Spawn point
-   */
-  spawnPoint(): string;
-  /**
-   * Deprecated: the engine does not know what a run restart is. Restarts the run at the next step (scenes,
-   * objects, scripts, cameras, UI and the start mode as at the start) and writes one Problems line per Play;
-   * reload scenes with `ctx.scenes.reload` and reset what the game keeps itself.
-   * @deprecated Use `ctx.scenes.reload(sceneId)`.
-   * @graphNode Restart run (deprecated)
-   */
-  restart(): boolean;
 }
 ```

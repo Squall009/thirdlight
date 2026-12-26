@@ -39,7 +39,8 @@ is the first step, before any sculpting.
      and one line on what it holds; *Empty scene* gives you just a camera,
      lights and the physical sky, the *3D starter* a 3D world to walk in, the
      *Sprite starter* one with pixel-art figures, the *Motion starter* a yard
-     to try recorded movement in, the *Climbing starter* one to climb about,
+     to try recorded movement in, from steps to climbing and shoving people,
+     the *Climbing starter* one to climb about,
      the *Street starter* a street full of people to run into, the *Shooter
      starter* a course to play in the first person.
 3. Press **Create and open**. The editor opens on the new project.

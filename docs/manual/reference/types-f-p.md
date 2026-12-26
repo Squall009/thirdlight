@@ -1,4 +1,4 @@
-# Types (FLUID_FIELDS to PATH_PAINT_SIDES)
+# Types (FLUID_FIELDS to PasteEntitiesArgs)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -794,6 +794,29 @@ interface LoadableItemRef {
 }
 ```
 
+<a id="type-match-uses"></a>
+### MATCH_USES
+
+Declared in `packages/project-model/src/animator.ts`.
+
+```ts
+/**
+ * What a clip of a matching set may be for besides going about upright: how
+ * low the character is, whether it is in the air, and what it does with its
+ * hands.
+ */
+const MATCH_USES: readonly ["crouch", "prone", "pushed", "air", "grab", "hang", "corner", "climbUp", "jumpUp", "leap", "wall", "vault"];
+```
+
+<a id="type-match-use"></a>
+### MatchUse
+
+Declared in `packages/project-model/src/animator.ts`.
+
+```ts
+type MatchUse = (typeof MATCH_USES)[number];
+```
+
 <a id="type-material-parameter-types"></a>
 ### MATERIAL_PARAMETER_TYPES
 
@@ -1500,14 +1523,4 @@ interface PasteEntitiesArgs {
   /** Moves the copies by this much in the world. */
   offset?: [number, number, number];
 }
-```
-
-<a id="type-path-paint-sides"></a>
-### PATH_PAINT_SIDES
-
-Declared in `packages/project-model/src/vertex-paint.ts`.
-
-```ts
-/** The sides of a path its paint is kept for: the faces to the left and right of travel, and the faces looking up or down. */
-const PATH_PAINT_SIDES: readonly ["left", "right", "top"];
 ```

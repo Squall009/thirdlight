@@ -210,6 +210,9 @@ Colliders, free or on a plane:
   **Stops in front** (`stop`) for a boulder that would fill the view,
   **Looks past** (`pass`) for a lamp post, a pane of glass or a curtain
   ([Cameras](scenes-and-cameras.md#what-stands-in-a-cameras-way));
+- those who [notice others](senses.md) do not see through a collider, and one
+  hides behind it. Its **Eyes** (`sight`) set to **See through it** (`pass`)
+  say otherwise: a pane of glass, a fence, a net;
 - `colliderFromModel {entityId, kind: box | convex | mesh | polygon |
   compound}` (MCP/HTTP) is what the Inspector's model collider buttons do
   (**Compound of _COL parts** included): one `setComponent`, one undo;
@@ -421,7 +424,8 @@ With a player's default values and somebody straight ahead:
 | Somebody of 120 kg | The same, at 1 m/s. | They stagger back up to 0.9 m; you stumble, to 2 m/s. |
 | A cow from its side, 600 kg | You shove it along at 0.3 m/s: go round it. | It stops you as a wall does; then you shove it along at 0.7 m/s. |
 
-**What moves them goes on.** They may stand, walk a [patrol](gameplay.md), ride
+**What moves them goes on.** They may stand, walk a [patrol](gameplay.md), find
+their own way as [walkers](walkers.md) (who look out for everybody else here), ride
 a mover or a platform, or be moved by a script or [their server](online.md): a
 push is on top of that, and it ends where they would be by then. A patrol
 waits for a walker who was pushed more than 1.5 m off it. A
@@ -468,8 +472,11 @@ rider) stay so until they have come apart.
 ([Animation](animation.md)), and the trigger `bumped` with `bumpX` and `bumpZ`:
 where they were pushed to from their own point of view, 1 being right and
 forward. So one controller plays a walk for a walker, a stagger for a bump
-from the left and another for one from behind. **Drives animators** off leaves
-all of them to scripts.
+from the left and another for one from behind. A
+[motion matching](../guides/motion-matching.md) state needs none of these: it
+knows how fast and which way they are thrown, when they will stand again, when
+they step aside or go back, and picks recorded steps that go there. **Drives
+animators** off leaves all of them to scripts.
 
 **What hits what.** A bump in which the two come together at the **Impact
 speed** (1 m/s) or faster is an `impact` event for both, as for a loose
@@ -526,6 +533,7 @@ is round each of them.
 - **Loose objects farther away** fall, roll and land as they do near a player.
   One that would roll or slide on for ever lies still after 20 seconds and
   goes on as it was when a player comes near, or when something touches it.
+- **Those who [notice others](senses.md)** look about four times less often.
 - **What to set.** At 60 m a person is about 35 pixels tall on a 1080p screen,
   and whether two of them brush past each other or walk through each other
   cannot be made out. A game that looks closer (a telescope, a rifle's scope)

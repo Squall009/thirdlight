@@ -883,12 +883,15 @@ the ray-marched bricks (46d.7c) join as a second mode behind the same switch, an
 owner's pick.
 
 **Served and shipped.** The backend serves a world's far cache beside it: `GET …/voxels/<world>/far` (the
-manifest and its files `L<level>/<name>` with their tags; `far_cache_building` while it is built) and
+manifest and its files `L<level>/<name>` with their tags; 202 `far_cache_building` while it is built) and
 `GET …/voxels/<world>/far/L<level>/<file>` by byte range, the same under a play's locator. A missing or stale cache
-(another revision, world or format) is built in the backend, in the world's command queue, a region column at a
-time with the event loop given back between columns. Every applied voxel command rebuilds the cache's ancestors of
-the chunks it changed (`rebuildFarCache`) before it answers (`far: { nodes, ms }`, or `{ stale }` when the cache was
-not current and is built again whole on its next read). An export ships the cache's files as content files beside
+(another revision, world or format) is built in the backend on threads of its own, a region column at a
+time, beside the world's commands. Every applied voxel command has the cache's ancestors of the chunks it changed
+built again (`rebuildFarCache`) after it answers (`far: { queued }`, the chunks that wait, or `{ stale }` when the
+cache was not current and is built again whole on its next read), and later while the editor has an edit mode open on
+the world. `?settle=` says what the far route does with changes that wait: absent, it builds them all and answers
+then; `unheld` the same, but a world held by an edit mode answers 202 `far_cache_held`; `never` answers the cache as
+it stands (`voxel-engine.md` §2, *A command's far rebuild follows its answer*). An export ships the cache's files as content files beside
 the world's region files; the catalog row's `far` is `{ minLevel, maxLevel, files: [{ name: 'L<level>/<file>',
 digest, byteLength }] }`, files in name order.
 

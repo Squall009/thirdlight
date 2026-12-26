@@ -110,7 +110,11 @@ export type V3OwnedComponent =
   /** v4 scenes only: a collider that falls, rolls and is pushed. */
   | 'physicsBody'
   /** v4 scenes only: a person or an animal that is pushed aside. */
-  | 'characterBody';
+  | 'characterBody'
+  /** v4 scenes only: it walks to places by itself. */
+  | 'walker'
+  /** v4 scenes only: it sees and hears others. */
+  | 'senses';
 
 /** Every `setComponent`-owned component (the base five plus the six v3 ones). */
 export type OwnedComponent =

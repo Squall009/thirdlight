@@ -189,6 +189,8 @@ export type ColliderShape = ColliderPrimitiveShape | ColliderCompoundShape | Col
 
 /** What a follow camera does at a collider between it and its target: it stops in front of it, or looks past it. */
 export type ColliderCameraMode = 'stop' | 'pass';
+/** What eyes do at a collider: they see what is in front of it, or through it. */
+export type ColliderSightMode = 'stop' | 'pass';
 
 export interface ColliderComponent {
   shape: ColliderShape;
@@ -202,6 +204,8 @@ export interface ColliderComponent {
   depth?: number;
   /** What a follow camera does at it (absent: it looks past people, animals and loose objects and stops at everything else). */
   camera?: ColliderCameraMode;
+  /** Whether those who notice others (`senses`) see through it (absent: they do not). */
+  sight?: ColliderSightMode;
 }
 
 /**
@@ -611,6 +615,8 @@ export interface PrefabComponentsV4Extra {
   interactor?: EntityComponentsV3['interactor'];
   physicsBody?: EntityComponentsV3['physicsBody'];
   characterBody?: EntityComponentsV3['characterBody'];
+  walker?: EntityComponentsV3['walker'];
+  senses?: EntityComponentsV3['senses'];
   socketAttach?: EntityComponentsV3['socketAttach'];
   viewAttach?: EntityComponentsV3['viewAttach'];
   parts?: EntityComponentsV3['parts'];

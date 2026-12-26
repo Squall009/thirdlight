@@ -95,10 +95,18 @@ project's scripts' decision.
   probe distances; needs the physics world) or **Waypoints** (offsets from
   its start, back and forth or a **loop**), waiting **wait** seconds at each
   turn. With a [character body](physics.md#people-and-animals-you-bump-into) it is
-  a walker who can be bumped into, and that is its body. Scripts: `ctx.patrol.get(id)` → `{direction, active}`,
+  somebody who can be bumped into, and that is its body. With a
+  [Walker](walkers.md) on the same object the waypoints are where it goes, and
+  it finds the way between them, round walls and people. Scripts: `ctx.patrol.get(id)` → `{direction, active}`,
   `ctx.patrol.setActive(id, on)`, `ctx.patrol.turn(id)`. The start
   direction may point anywhere (a y part walks it up or down, turning at a
   wall that way; only a walk along the ground looks for ledges).
+- **Walker** — the object goes where a script or its patrol sends it, by
+  itself: round walls, through doors, up stairs, out of other people's way:
+  [Characters that walk by themselves](walkers.md).
+- **Senses** — the object notices others: it sees who comes into its view and
+  is not behind anything, hears noises and remembers where somebody was:
+  [Characters that notice others](senses.md).
 - **Gravity** — an object that is not a character (a patroller,
   an item, a prop without a collider) falls under the project's gravity
   (times its **scale**, capped at the project's fall speed) until its
@@ -130,7 +138,9 @@ project's scripts' decision.
   `ctx.hitbox.touching(id)`.
 
 Their events (`damaged`, `healed`, `died`, `collected`, `restored`,
-`turned` with `wall`/`ledge`/`end`/`script`, `contact`, `separate`) arrive in
+`turned` with `wall`/`ledge`/`end`/`script`, `contact`, `separate`, a
+walker's `arrived` and `blocked`, `noticed`, `lost`, `forgotten` and `heard`
+of somebody with senses) arrive in
 `ctx.events` in the step after they happened, for the objects a script owns
 (its own, those below it, and those its object properties name). A save
 schema's **components** section keeps health, collected collectibles,

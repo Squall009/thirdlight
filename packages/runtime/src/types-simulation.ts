@@ -354,6 +354,10 @@ export interface StepContext {
   readonly voxels?: import('./voxel-api').BehaviorVoxels;
   /** The ways over what is solid (`ctx.nav`). */
   readonly nav?: import('./nav-api').BehaviorNav;
+  /** Objects that walk to places by themselves (`ctx.walker`). */
+  readonly walker?: import('./walker-api').BehaviorWalker;
+  /** Objects that notice others by themselves (`ctx.senses`). */
+  readonly senses?: import('./sense-api').BehaviorSenses;
   /** The voxel worlds' fluids (`ctx.water`; the character controllers read it). */
   readonly water?: import('./water-api').BehaviorWater;
   /** The parts characters wear (`ctx.parts`). */

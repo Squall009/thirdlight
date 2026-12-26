@@ -6,7 +6,7 @@
  * These are pure types plus the runtime's strict result validation: no
  * concrete physics library, no Node built-ins, no I/O.
  */
-import type { PlaneLock } from '@thirdlight/project-model';
+import type { ParkourMove, PlaneLock } from '@thirdlight/project-model';
 
 import type { LooseBodies3D, LooseBodySpec3D } from './ports-bodies';
 
@@ -162,14 +162,7 @@ export interface PhysicsStepClient {
   pickAtPointer?(maxDistance?: number, filter?: PhysicsQueryFilter): PhysicsHit | null;
 }
 
-/**
- * What a character does with its hands: `grab` (it catches an edge or a
- * wall), `hang` (it holds an edge, still or moving along it), `corner` (it
- * goes round a corner of what it holds), `climbUp` (onto a top), `jumpUp` (up
- * a wall to an edge), `leap` (from one hold to the next), `wall` (it climbs a
- * wall) or `vault` (over an obstacle or onto it).
- */
-export type ParkourMove = 'grab' | 'hang' | 'corner' | 'climbUp' | 'jumpUp' | 'leap' | 'wall' | 'vault';
+export type { ParkourMove };
 
 /** What a character does with its hands now, as scripts read it. */
 export interface CharacterParkourState {

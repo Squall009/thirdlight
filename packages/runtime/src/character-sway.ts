@@ -73,6 +73,11 @@ export class Sway {
     return isUpright(this.now) && isUpright(this.was);
   }
 
+  /** rad to the left of the way they stand: how far they have turned to face their way. */
+  get faces(): number {
+    return this.face;
+  }
+
   reset(): void {
     this.leanX = this.leanZ = this.twist = this.face = 0;
     this.speedX = this.speedZ = this.speedT = this.speedF = 0;

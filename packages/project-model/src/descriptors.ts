@@ -43,6 +43,8 @@ import { vertexPaint } from './vertex-paint-descriptor';
 import { windZone } from './wind-descriptor';
 import { interactor } from './interactor-descriptor';
 import { characterBody } from './character-body-descriptor';
+import { walker } from './walker-descriptor';
+import { senses } from './senses-descriptor';
 import { physicsBody } from './physics-body-descriptor';
 import { voxelPortal } from './voxel-portal-descriptor';
 import { voxelWorld } from './voxel-world-descriptor';
@@ -83,6 +85,8 @@ const COMPONENTS: readonly ComponentDescriptor[] = [
   physicsBody,
   controller,
   characterBody,
+  walker,
+  senses,
   virtualCamera,
   cameraPath,
   cameraRegion,

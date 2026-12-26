@@ -46,6 +46,7 @@ export function evaluate(outputBytes: Uint8Array): Any {
   return runInContext('globalThis.__artifact', context, { timeout: 1000 });
 }
 
+const SENSED = { other: 'hero', seen: true, sure: 1, at: [1, 0, 2], height: 1.8, point: [1, 1.2, 2], velocity: [0, 0, -2], since: 0, by: 'sight', share: 1 };
 const PLAYER = { slot: 2, id: 'local-2', name: 'Bo', local: true, entityId: 'hero-2', input: {} };
 
 /** A behavior context whose members record their calls (`game.add`, `animator.set`, `emit`…). */
@@ -208,6 +209,22 @@ export function recordingContext(calls: string[], phase: 'intent' | 'transform',
       paths: [],
       nearest: rec('nav.nearest', () => [1, 0, 2]),
       straight: rec('nav.straight', true),
+    },
+    walker: {
+      go: rec('walker.go', true),
+      stop: rec('walker.stop', true),
+      face: rec('walker.face', true),
+      get: rec('walker.get', { status: 'walking', speed: 1.4, left: 3, to: [1, 0, 2] }),
+    },
+    senses: {
+      best: rec('senses.best', SENSED),
+      of: rec('senses.of', SENSED),
+      noise: rec('senses.noise', true),
+      tell: rec('senses.tell', true),
+      forget: rec('senses.forget', true),
+      look: rec('senses.look', true),
+      crouch: rec('senses.crouch', true),
+      visible: rec('senses.visible', true),
     },
     scatter: {
       near: rec('scatter.near', () => [{ address: 'ground#scatter:trees:1,2', source: 'ground', rule: 'trees', cell: [1, 2], position: [1, 0, 2], rotation: [0, 0, 0, 1], scale: 1, hidden: false }]),
@@ -490,6 +507,9 @@ const CALLBACK_SAMPLES: readonly [string, unknown][] = [
   ['onDestroy', undefined],
   ['onContact', { type: 'contact', entity: 'box-1', other: 'crate-1', normal: [1, 0, 0], stepIndex: 1 }],
   ['onImpact', { type: 'impact', entity: 'box-1', other: 'crate-1', speed: 4, point: [0, 1, 0], normal: [0, 1, 0], stepIndex: 1 }],
+  ['onWalk', { type: 'arrived', entity: 'box-1', stepIndex: 1 }],
+  ['onNotice', { type: 'noticed', entity: 'box-1', other: 'hero', at: [1, 0, 2], stepIndex: 1 }],
+  ['onHear', { type: 'heard', entity: 'box-1', other: 'hero', at: [1, 0, 2], name: 'step', stepIndex: 1 }],
   ['onUiEvent', { kind: 'click', doc: 'hud', widget: 'go', name: 'go', value: 3 }],
 ];
 
@@ -579,9 +599,11 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       // Whose fields the step's merged intents are (several controllers) is read in code.
       'intents.controller',
       'log',
-      // A way's answer is an object with a list of points, at a later step: not a graph output yet.
+      // A way's answer is an object with a list of points, at a later step, and places' one with a list of places: not graph outputs yet.
       'nav.findPath',
+      'nav.findPlaces',
       'nav.paths',
+      'nav.places',
       // Connections, their messages (bytes), the server clock and the networked objects are fed from code; a decoder is code.
       'net.connection',
       'net.decoder',
@@ -610,6 +632,8 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'random.pick',
       'random.stream().pick',
       'saves.migration',
+      // Everybody one knows of is a list of objects (Whom somebody has noticed gives the first).
+      'senses.all',
       // The connections' counters are a list of records, read in code.
       'stats.net',
       // The timeline events as a list (Timeline ended / marker check one).
@@ -643,6 +667,8 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'voxels.surfaceAt',
       'voxels.whenResident',
       'voxels.world',
+      // Ground to go round is a list of objects: not a graph input.
+      'walker.avoid',
       // A fluid's answer and a ray's hit are objects, and the events a list: not graph outputs yet.
       'water.at',
       'water.events',

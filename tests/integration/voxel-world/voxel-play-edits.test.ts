@@ -51,7 +51,7 @@ async function dig(world: string, x: number, z: number): Promise<VoxelsChangedPa
   const a = (await r.json()) as Record<string, unknown>;
   expect(r.status, JSON.stringify(a).slice(0, 400)).toBe(200);
   // The fields the backend's channel puts in `voxelsChanged` (ws-events makeVoxelsChanged).
-  return { op: 'editVoxels', world, revision: a['revision'] as number, chunks: a['chunks'] as VoxelsChangedPayload['chunks'], box: a['box'] as VoxelsChangedPayload['box'], parts: a['parts'] as number, materialSwaps: (a['materialSwaps'] ?? []) as number[], files: a['files'] as VoxelsChangedPayload['files'], ...(a['plantTiles'] !== undefined ? { plantTiles: a['plantTiles'] as VoxelsChangedPayload['plantTiles'] } : {}), requestId: null, origin: null };
+  return { op: 'editVoxels', world, before: a['before'] as number, revision: a['revision'] as number, chunks: a['chunks'] as VoxelsChangedPayload['chunks'], box: a['box'] as VoxelsChangedPayload['box'], parts: a['parts'] as number, materialSwaps: (a['materialSwaps'] ?? []) as number[], files: a['files'] as VoxelsChangedPayload['files'], ...(a['plantTiles'] !== undefined ? { plantTiles: a['plantTiles'] as VoxelsChangedPayload['plantTiles'] } : {}), requestId: null, origin: null };
 }
 
 /** The world grid's cells as its files hold them now. */

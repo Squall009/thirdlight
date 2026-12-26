@@ -120,7 +120,7 @@ function moveIfThere(from: string, to: string): boolean {
 
 /** The answer of a delete, a rename or a step of either: nothing of any chunk changed, the world's folder moved. */
 function answer(op: VoxelCommandApplied['op'], requestId: string | null, world: string, moved: NonNullable<VoxelCommandApplied['moved']>, scenes: readonly MutationResult[], ms: number): VoxelCommandApplied {
-  return { ok: true, op, requestId, world, revision: 0, far: null, cells: 0, chunks: [], box: NO_CELLS, parts: 0, materialSwaps: [], files: [], undoable: 0, redoable: 0, stroke: NO_STROKE, duplicated: false, ms: { apply: 0, save: ms }, moved, ...(scenes.length > 0 ? { scenes } : {}) };
+  return { ok: true, op, requestId, world, before: 0, revision: 0, far: null, cells: 0, chunks: [], box: NO_CELLS, parts: 0, materialSwaps: [], files: [], undoable: 0, redoable: 0, stroke: NO_STROKE, duplicated: false, ms: { apply: 0, save: ms }, moved, ...(scenes.length > 0 ? { scenes } : {}) };
 }
 
 export class WorldNames {

@@ -1,11 +1,12 @@
 /** Matching states: what they take and refuse, their stored form, which clips they count, and their graph. */
 import { describe, expect, it } from 'vitest';
 
-import { animatorAssetIds, animatorMatches, animatorsForRuntime, canonicalAnimatorController, MATCH_BLEND, MAX_MATCH_CLIPS, validateAnimatorController, type AnimatorController, type AnimatorMatchMotion } from './animator';
+import { animatorAssetIds, animatorMatches, animatorsForRuntime, canonicalAnimatorController, MATCH_BLEND, MATCH_USE_LABELS, MATCH_USES, MAX_MATCH_CLIPS, validateAnimatorController, type AnimatorController, type AnimatorMatchMotion } from './animator';
 import { animatorGraphOf, applyAnimatorGraph } from './animator-graph';
 import type { ModelErrorV2 } from './errors';
 import { applyGraphOps, validateGraphData, type GraphOp } from './graph';
 import { GRAPH_KINDS } from './graph-kinds';
+import { PARKOUR_MOVES } from './controller-parkour';
 
 const clip = (name: string, assetId = 'moves') => ({ assetId, clip: name, duration: 2 });
 const set = (extra: Record<string, unknown> = {}): AnimatorMatchMotion => ({ kind: 'match', clips: [clip('Stand'), clip('Walk'), clip('Run', 'more-moves')], ...extra }) as AnimatorMatchMotion;
@@ -55,6 +56,19 @@ describe('a matching state', () => {
     expect(wrong({ blend: MATCH_BLEND.max + 0.1 })).toEqual(['field_value /states/0/motion/blend']);
     expect(wrong({ plantFeet: 1 })).toEqual(['field_type /states/0/motion/plantFeet']);
     expect(wrong({ parameter: 'speed' })).toEqual(['field_unexpected /states/0/motion/parameter']);
+  });
+
+  it('says of a clip what it is for, when that is not going about on foot', () => {
+    const used = set({ clips: [clip('Walk'), ...MATCH_USES.map((use) => ({ ...clip(`For ${use}`), use }))] });
+    expect(problems(mover(used))).toEqual([]);
+    expect(canonicalAnimatorController(mover(used)).states[0]!.motion).toEqual(used);
+    expect(animatorsForRuntime([mover(used)])[0]!.states[0]!.motion).toEqual(used);
+    expect(problems(mover(set({ clips: [clip('Walk'), { ...clip('Jump'), use: 'dance' }] })))).toEqual(['field_value /states/0/motion/clips/1/use']);
+    // Whatever a controller does with its hands has clips of its own, and a name in the editor.
+    for (const move of PARKOUR_MOVES) expect(MATCH_USES).toContain(move);
+    expect(Object.keys(MATCH_USE_LABELS)).toEqual([...MATCH_USES]);
+    // Only a matching set asks for it.
+    expect(problems(mover({ kind: 'clip', clip: { ...clip('Walk'), use: 'vault' } }))).toEqual(['field_unexpected /states/0/motion/clip/use']);
   });
 
   it('is for the base layer of a model', () => {

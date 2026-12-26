@@ -382,7 +382,7 @@ export interface TriggerEventRecord {
 ## `PrimitiveEventRecord`
 
 ```ts
-export type PrimitiveEventRecord = HealthEventRecord | ContactEventRecord | PatrolEventRecord | CollectEventRecord | FluidEventRecord | ImpactEventRecord;
+export type PrimitiveEventRecord = HealthEventRecord | ContactEventRecord | PatrolEventRecord | WalkEventRecord | NoticeEventRecord | HeardEventRecord | CollectEventRecord | FluidEventRecord | ImpactEventRecord;
 ```
 
 <a id="script-type-behavior-timers"></a>

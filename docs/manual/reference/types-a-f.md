@@ -222,6 +222,19 @@ interface AnimatorLayout {
 }
 ```
 
+<a id="type-animator-match-clip"></a>
+### AnimatorMatchClip
+
+Declared in `packages/project-model/src/animator.ts`.
+
+```ts
+/** A clip of a matching set. */
+interface AnimatorMatchClip extends AnimatorClipRef {
+  /** What the character does while it may play (absent: it goes about on its feet; a jump in such a clip is found and kept for the air). */
+  use?: MatchUse;
+}
+```
+
 <a id="type-animator-match-motion"></a>
 ### AnimatorMatchMotion
 
@@ -230,14 +243,14 @@ Declared in `packages/project-model/src/animator.ts`.
 ```ts
 /**
  * A set of clips the body finds its way through by itself. The clips are
- * recorded movement that goes somewhere (a clip made "in place" has no way to
- * match), and one bone carries them over the ground: a root bone made for it,
- * or the hips. The state goes on for as long as it plays; its time (exit
- * times) counts seconds.
+ * recorded movement that goes somewhere (on foot a clip made "in place" has no
+ * way to match), and one bone carries them over the ground: a root bone made
+ * for it, or the hips. The state goes on for as long as it plays; its time
+ * (exit times) counts seconds.
  */
 interface AnimatorMatchMotion {
   kind: 'match';
-  clips: AnimatorClipRef[];
+  clips: AnimatorMatchClip[];
   /** The bone that carries the clips over the ground (absent: the topmost one that goes anywhere in them). */
   root?: string;
   /** The left and the right foot (absent: found by the bones' names). */

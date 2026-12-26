@@ -48,6 +48,55 @@ export interface NavPathAnswer {
   readonly length: number;
 }
 
+/** What a place to go to is to be like. */
+export interface NavPlacesOptions {
+  /** Half the width of who goes there, and how tall it is (m), as for `findPath`. */
+  readonly radius?: number;
+  readonly height?: number;
+  /** No way to a place is longer (m; default 15, at most 50). */
+  readonly within?: number;
+  /** So many places at most (default 1, at most 16) ... */
+  readonly count?: number;
+  /** ... and so far from each other at least (m, default 1.5). */
+  readonly gap?: number;
+  /** Nobody who stands there is seen from these points (at most 8; world metres): the eyes of those one hides from. */
+  readonly hiddenFrom?: readonly (readonly [number, number, number])[];
+  /** How tall one is while one hides (m; default `height`): crouched, so that a low wall is enough. */
+  readonly low?: number;
+  /** All of these points (at most 8) are seen by one who stands there upright, or who hides there and takes a step aside. */
+  readonly sees?: readonly (readonly [number, number, number])[];
+  /** How high one's eyes are (m over the floor; default 0.93 of `height`). */
+  readonly eyes?: number;
+  /** No place is in one of these rounds (at most 16): where others stand or are going to, and too near to somebody. */
+  readonly apart?: readonly { readonly at: readonly [number, number, number]; readonly radius: number }[];
+  /** Only places on one side of a point: from `of` toward `toward`, and so many degrees round that way (1 to 360). To come at somebody from the side, or from behind. */
+  readonly side?: { readonly of: readonly [number, number, number]; readonly toward: readonly [number, number, number]; readonly degrees: number };
+  /** Ground the ways there rather go round (at most 8), as for `findPath`. */
+  readonly avoid?: readonly NavAvoid[];
+  /** The nearest first (`near`, the default), or any of them by chance (`any`): where somebody goes who strolls about. */
+  readonly order?: 'near' | 'any';
+}
+
+/** A place `findPlaces` found. */
+export interface NavPlace {
+  /** Where one stands (world metres, on the floor). */
+  readonly at: readonly [number, number, number];
+  /** About how long the way there is (m). */
+  readonly way: number;
+  /** Where one stands to see the points of `sees`: at the place, upright, or a step beside it (null: nothing was to be seen). */
+  readonly look: readonly [number, number, number] | null;
+}
+
+/** A `findPlaces` answered (in `ctx.nav.places` at a later step). */
+export interface NavPlacesAnswer {
+  /** The id `findPlaces` returned. */
+  readonly search: number;
+  /** What was found, the nearest first (empty: there is no such place, or `reason` says why nobody looked). */
+  readonly places: readonly NavPlace[];
+  /** As for a way: there is no floor to stand on where one is (`from`), a malformed point or option, too many questions at once, or no 3D physics world. */
+  readonly reason?: 'from' | 'invalid' | 'busy' | 'no_physics';
+}
+
 /**
  * Finding one's way over what is solid in the level: the colliders of the scenes, voxel worlds, movers at rest and
  * crates that lie still. Doors that shut, crates that are pushed in the way and walls that come down are taken in as
@@ -70,6 +119,18 @@ export interface BehaviorNav {
    * @graphNode skip a way is an object, which a graph output cannot take yet
    */
   readonly paths: readonly NavPathAnswer[];
+  /**
+   * Asks for places somebody at `from` can go to (world metres): the nearest by the way there, unless the options say
+   * otherwise. With them it finds cover: out of sight of those one hides from, and where one sees them after a step
+   * aside. Returns the question's id, answered in `ctx.nav.places` at a later step, most within a few tenths of a second.
+   * @graphNode skip the options and the places found are objects and lists, which a graph cannot take yet
+   */
+  findPlaces(from: readonly [number, number, number], options?: NavPlacesOptions): number;
+  /**
+   * The places (`findPlaces`) found by this step's start, in the order asked.
+   * @graphNode skip places are objects, which a graph output cannot take yet
+   */
+  readonly places: readonly NavPlacesAnswer[];
   /**
    * The place nearest to a point where a walker can stand, at most `within` metres away (default 2, at most 5), on
    * the floor. Null when there is none, or the floor there has not been read yet: the first time somebody asks about

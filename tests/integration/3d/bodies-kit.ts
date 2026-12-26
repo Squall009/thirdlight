@@ -18,6 +18,8 @@ export interface PlayOptions {
   controller?: Any;
   replay?: Any[];
   saves?: boolean;
+  /** The project's tags: an object with the first one has `tags: 1`, with the second one 2, with both 3. */
+  tags?: string[];
   /** The objects whose way the test looks at (`Run.watched`). */
   watch?: string[];
 }
@@ -33,6 +35,7 @@ export async function play(mode: Mode, extra: Any[], steps: number, o: PlayOptio
   Object.assign(scene.snapshot, {
     scenes: [{ sceneId: 'scene-main', start: true, entityIds: scene.entities.map((e) => e.id) }],
     sceneList: [{ scene: 'scene-main' }],
+    ...(o.tags !== undefined ? { tags: o.tags.map((name, bit) => ({ name, bit })) } : {}),
     ...(o.saves === true ? { saveSchema: { version: 1, slots: 1, sections: ['components', 'storage'] } } : {}),
   });
   const mod = o.script === undefined ? null : behaviorModule('script', o.script);

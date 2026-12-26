@@ -152,7 +152,9 @@ export function useEditMode(deps: EditModeDeps) {
   }, [state, entity, kind, scene, leave]);
 
   const shown = state !== null && kind !== undefined && (scene || entity !== undefined) && sceneInFront;
-  return { state, entity, kind, shown, enter, open, leave, setMode, toggleContext, setArmed, frameOwed, frameDone };
+  /** The voxel world the open mode edits, while it is set aside too (null: none). */
+  const voxelWorld = state === null ? null : (kind?.voxelWorld?.({ entity, focus: state.focus, entities }) ?? null);
+  return { state, entity, kind, shown, voxelWorld, enter, open, leave, setMode, toggleContext, setArmed, frameOwed, frameDone };
 }
 
 export type EditMode = ReturnType<typeof useEditMode>;

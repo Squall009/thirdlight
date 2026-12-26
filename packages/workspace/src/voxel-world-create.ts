@@ -493,5 +493,5 @@ export class WorldCreations {
 
 /** A create's (or its step's) answer as a voxel world command's: every part of the world made stale, no chunk to read again (nothing streamed it). */
 function answer(op: VoxelCommandApplied['op'], requestId: string | null, world: string, w: WorldWrite): VoxelCommandApplied {
-  return { ok: true, op, requestId, world, revision: 0, far: null, cells: w.cells, chunks: [], box: w.box, parts: w.cells > 0 ? ALL_DERIVED_PARTS : 0, materialSwaps: [], files: w.files, undoable: 0, redoable: 0, stroke: NO_STROKE, duplicated: false, ms: { apply: 0, save: w.ms }, ...(w.heightmap !== undefined ? { heightmap: w.heightmap } : {}), ...(w.biomeMap !== undefined ? { biomeMap: w.biomeMap } : {}), ...(w.materials !== undefined ? { materials: w.materials } : {}) };
+  return { ok: true, op, requestId, world, before: 0, revision: 0, far: null, cells: w.cells, chunks: [], box: w.box, parts: w.cells > 0 ? ALL_DERIVED_PARTS : 0, materialSwaps: [], files: w.files, undoable: 0, redoable: 0, stroke: NO_STROKE, duplicated: false, ms: { apply: 0, save: w.ms }, ...(w.heightmap !== undefined ? { heightmap: w.heightmap } : {}), ...(w.biomeMap !== undefined ? { biomeMap: w.biomeMap } : {}), ...(w.materials !== undefined ? { materials: w.materials } : {}) };
 }

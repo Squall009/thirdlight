@@ -1,7 +1,12 @@
 export { CELL } from './columns';
+export type { Neighbour } from './doorway';
 export { Floors, NARROWEST, type Place } from './floors';
+export { Passages } from './passages';
 export { planBoxOf, roundOf, type Point, type Solid, type SolidForm, type SolidShape, type Turn } from './solids';
 export { REACH, TILE, type Gait } from './tile';
 export { Pace } from './work';
 export { WalkMap } from './walk-map';
-export type { Avoid, Way, WayRequest, WayStatus } from './ways';
+export { Walker, type Errand, type Manner, type Surroundings, type WalkerStatus } from './walker';
+export type { Avoid } from './patch-graph';
+export type { FoundPlace, Places, PlacesRequest } from './places';
+export type { Way, WayRequest, WayStatus } from './ways';

@@ -22,6 +22,8 @@ import { canonicalProbeVolume, validateProbeVolumeComponent, type ProbeVolumeCom
 import { canonicalDecal, validateDecalComponent, type DecalComponent } from './decals';
 import { canonicalInteractor, validateInteractorComponent, type InteractorComponent } from './interactor';
 import { canonicalCharacterBody, CHARACTER_BODY_CONFLICTS, validateCharacterBodyComponent, type CharacterBodyComponent } from './character-body';
+import { canonicalWalker, validateWalkerComponent, WALKER_CONFLICTS, type WalkerComponent } from './walker';
+import { canonicalSenses, validateSensesComponent, type SensesComponent } from './senses';
 import { canonicalPhysicsBody, PHYSICS_BODY_CONFLICTS, validatePhysicsBodyComponent, type PhysicsBodyComponent } from './physics-body';
 import { canonicalVoxelPortal, validateVoxelPortalComponent, type VoxelPortalComponent } from './voxel-portal';
 import { canonicalWaterBody, validateWaterBodyComponent, type WaterBodyComponent } from './water-body';
@@ -38,7 +40,7 @@ import { canonicalSpline, validateSplineComponent, type SplineComponent } from '
 import { ID_RE } from './validate';
 import { validateLightLayerMask } from './light-layers';
 import { canonicalPlaneField, planeLockOf, validatePlaneLock, type PlaneLock } from './plane-lock';
-import { colliderCameraField, validateColliderCamera } from './collider-fields';
+import { colliderCameraField, colliderSightField, validateColliderCamera, validateColliderSight } from './collider-fields';
 import { colliderDepthField, validateColliderDepth } from './shape-2d-3d';
 import { validateLocalLightMode, type LocalLightMode } from './local-lights';
 
@@ -172,8 +174,10 @@ const KNOWN_ENTITY_FIELDS = new Set(['id', 'name', 'parentId', 'parentPart', ...
 // `materialParams` (per-object overrides of graph-material parameters) is appended last.
 // `effect` (plays a visual effect from the entity) is appended after it.
 // No `camera`: the engine owns the view and scenes hold shots (`virtualCamera`); an older project's scene camera is upgraded on open.
-export const V4_REGISTRY: readonly string[] = [...V3_REGISTRY.filter((c) => c !== 'camera'), 'instances', 'materials', 'fogVolume', 'animator', ...BLOCK_COMPONENT_NAMES, 'materialParams', 'effect', 'virtualCamera', 'cameraPath', 'blockLayer', 'blockFootprint', 'socketAttach', 'behaviorGroup', 'cameraRegion', 'probeVolume', 'terrain', 'spline', 'architecture', 'decal', 'vertexPaint', 'windZone', 'interactor', 'voxelWorld', 'voxelStructure', 'voxelPortal', 'waterBody', 'fogBody', 'parts', 'sprite', 'physicsBody', 'viewAttach', 'characterBody'];
-// `characterBody` (a person or an animal that is pushed aside) last.
+export const V4_REGISTRY: readonly string[] = [...V3_REGISTRY.filter((c) => c !== 'camera'), 'instances', 'materials', 'fogVolume', 'animator', ...BLOCK_COMPONENT_NAMES, 'materialParams', 'effect', 'virtualCamera', 'cameraPath', 'blockLayer', 'blockFootprint', 'socketAttach', 'behaviorGroup', 'cameraRegion', 'probeVolume', 'terrain', 'spline', 'architecture', 'decal', 'vertexPaint', 'windZone', 'interactor', 'voxelWorld', 'voxelStructure', 'voxelPortal', 'waterBody', 'fogBody', 'parts', 'sprite', 'physicsBody', 'viewAttach', 'characterBody', 'walker', 'senses'];
+// `senses` (somebody who sees and hears others) last.
+// `walker` (somebody who walks to places by themselves) before it.
+// `characterBody` (a person or an animal that is pushed aside) before it.
 // `viewAttach` (held in a camera's view) before it.
 // `physicsBody` (its collider falls, rolls and is pushed) before it.
 // `sprite` (a flat figure from a sprite sheet) before it.
@@ -807,6 +811,7 @@ export function validateEntityComponentsV3(
     if (isPlainObject(col)) validatePlaneLock(col['plane'], `${path}/collider/plane`, errors);
     if (isPlainObject(col) && col['depth'] !== undefined) validateColliderDepth(col['depth'], `${path}/collider/depth`, errors);
     if (isPlainObject(col) && col['camera'] !== undefined) validateColliderCamera(col['camera'], `${path}/collider/camera`, errors);
+    if (isPlainObject(col) && col['sight'] !== undefined) validateColliderSight(col['sight'], `${path}/collider/sight`, errors);
     validateColliderComponent(colliderCore(col), `${path}/collider`, errors);
     // The model's `_COL` parts are the object's own model's.
     if (isPlainObject(col) && isPlainObject(col['shape']) && col['shape']['type'] === 'model' && comps['model'] === undefined) {
@@ -934,6 +939,14 @@ export function validateEntityComponentsV3(
     const clash = CHARACTER_BODY_CONFLICTS.filter((c) => comps[c] !== undefined);
     if (clash.length > 0) errors.push(collisionConflict(path, `others push a character body aside: it cannot also carry ${clash.join(', ')}`, ['characterBody', ...clash]));
   }
+  // A walker goes on its own feet: nothing else says where it is, and what others meet of it is its character body.
+  if (comps['walker'] !== undefined) {
+    validateWalkerComponent(comps['walker'], `${path}/walker`, errors);
+    const clash = WALKER_CONFLICTS.filter((c) => comps[c] !== undefined);
+    if (clash.length > 0) errors.push(collisionConflict(path, `a walker goes by itself: it cannot also carry ${clash.join(', ')}`, ['walker', ...clash]));
+    if (comps['collider'] !== undefined && comps['characterBody'] === undefined) errors.push(componentMissing(`${path}/walker`, 'characterBody', 'a walker with a collider needs a characterBody: without one its own collider would stand in its way'));
+  }
+  if (comps['senses'] !== undefined) validateSensesComponent(comps['senses'], `${path}/senses`, errors);
   for (const [name, why] of [['climbVolume', 'the character climbs in a climb volume; it is not one'], ['climbable', 'the character climbs; it is not climbed'], ['ledge', 'the character holds a ledge; it is not one']] as const) {
     if (comps[name] !== undefined && comps['controller'] !== undefined) errors.push(collisionConflict(path, why, [name, 'controller']));
   }
@@ -1535,7 +1548,7 @@ export function canonicalComponentsV3(comps: Record<string, unknown>): EntityCom
     components.behavior = { behaviorId: b.behaviorId, values: b.values };
   }
   if (comps['prefab'] !== undefined) components.prefab = comps['prefab'] as PrefabProvenanceComponent;
-  if (comps['collider'] !== undefined) components.collider = { shape: canonicalCollider(comps['collider']), ...((comps['collider'] as { oneWay?: unknown }).oneWay === true ? { oneWay: true as const } : {}), ...(Array.isArray((comps['collider'] as { layers?: unknown }).layers) ? { layers: [...(comps['collider'] as { layers: string[] }).layers] } : {}), ...planeField(comps['collider']), ...colliderDepthField(comps['collider']), ...colliderCameraField(comps['collider']) };
+  if (comps['collider'] !== undefined) components.collider = { shape: canonicalCollider(comps['collider']), ...((comps['collider'] as { oneWay?: unknown }).oneWay === true ? { oneWay: true as const } : {}), ...(Array.isArray((comps['collider'] as { layers?: unknown }).layers) ? { layers: [...(comps['collider'] as { layers: string[] }).layers] } : {}), ...planeField(comps['collider']), ...colliderDepthField(comps['collider']), ...colliderCameraField(comps['collider']), ...colliderSightField(comps['collider']) };
   if (comps['controller'] !== undefined) components.controller = canonicalController(comps['controller']);
   if (comps['playerSpawn'] !== undefined) {
     const { yaw } = comps['playerSpawn'] as { yaw?: number };
@@ -1582,6 +1595,8 @@ export function canonicalComponentsV3(comps: Record<string, unknown>): EntityCom
   if (comps['physicsBody'] !== undefined) components.physicsBody = canonicalPhysicsBody(comps['physicsBody'] as PhysicsBodyComponent);
   if (comps['viewAttach'] !== undefined) components.viewAttach = canonicalViewAttach(comps['viewAttach'] as ViewAttachComponent);
   if (comps['characterBody'] !== undefined) components.characterBody = canonicalCharacterBody(comps['characterBody'] as CharacterBodyComponent);
+  if (comps['walker'] !== undefined) components.walker = canonicalWalker(comps['walker'] as WalkerComponent);
+  if (comps['senses'] !== undefined) components.senses = canonicalSenses(comps['senses'] as SensesComponent);
   if (comps['instances'] !== undefined) {
     const i = comps['instances'] as { asset: { assetId: string; piece?: string }; buffer: string; count: number; castShadow?: boolean; receiveShadow?: boolean; chunkSize?: number; lightLayers?: number; densityStart?: number; densityEnd?: number; densityMin?: number; lodPerCopy?: boolean; localLights?: LocalLightMode; decalLayers?: number; paint?: InstancePaint; seeThrough?: boolean; bounds?: InstanceBounds; impostorSize?: number };
     components.instances = {

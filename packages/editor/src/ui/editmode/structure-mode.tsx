@@ -373,6 +373,7 @@ export const structureMode: ObjectEditModeKind = {
     { id: 'stairs', label: 'Stairs', glyph: 'ramp', hint: 'Draw flights of stairs between storeys on a storey\'s floor.', keys: [{ keys: ['Del'], label: 'Delete the selected flight' }], navigate: 'A drag orbits; pick Draw (T) to draw stairs on the storey\'s floor.' },
   ],
   tools: ['structure', 'voxel-brush'],
+  voxelWorld: ({ entity }) => (entity === undefined ? undefined : valueOf(entity)?.world) ?? null,
   bounds: (e) => {
     const v = valueOf(e)!;
     try {

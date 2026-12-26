@@ -22,16 +22,16 @@ export const HANG: Vec3 = [0, -1.15, -0.33];
 export const BESIDE: Vec3 = [0, 0, -0.33];
 
 /** Fingers over an edge, the palm on its front. */
-const OVER_EDGE = { fingers: [0, 0.62, 0.78] as Vec3, palm: [0, -0.78, 0.62] as Vec3 };
-const HANG_ELBOW: Vec3 = [0.75, -0.55, -0.35];
+export const OVER_EDGE = { fingers: [0, 0.62, 0.78] as Vec3, palm: [0, -0.78, 0.62] as Vec3 };
+export const HANG_ELBOW: Vec3 = [0.75, -0.55, -0.35];
 const HOLD_X = 0.25;
-const HOLD: Vec3 = [HOLD_X, -0.055, -0.05];
+export const HOLD: Vec3 = [HOLD_X, -0.055, -0.05];
 
 // ---- hanging -----------------------------------------------------------------------------
 
 const onEdge = (s: 0 | 1, x: number, up = 0, off = 0): Hand => ({ at: [x, HOLD[1] + up, HOLD[2] - off], fingers: OVER_EDGE.fingers, palm: OVER_EDGE.palm, elbow: side(s, HANG_ELBOW) });
 
-const hang: ClimbClip = {
+export const hang: ClimbClip = {
   name: 'Hang',
   seconds: 2.6,
   loop: true,
@@ -50,7 +50,7 @@ const hang: ClimbClip = {
 };
 
 /** How far a turn of the hands takes it along an edge (m), and how fast it goes there as the clip is played (m/s). */
-const SHIMMY_M = 0.5;
+export const SHIMMY_M = 0.5;
 export const LEDGE_SPEED = 1;
 
 /**
@@ -93,10 +93,10 @@ const shimmyLeft: ClimbClip = {
 // ---- climbing a wall ---------------------------------------------------------------------
 
 /** A palm on a wall, the fingers up and a little out. */
-const onWall = (s: 0 | 1, x: number, y: number, off = 0, out = 0.2): Hand => ({ at: [x, y, -0.035 - off], fingers: side(s, [out, 1, 0.12 - off]), palm: [0, 0.1 - off, 1], elbow: side(s, [0.8, -0.75, -0.35]) });
+export const onWall = (s: 0 | 1, x: number, y: number, off = 0, out = 0.2): Hand => ({ at: [x, y, -0.035 - off], fingers: side(s, [out, 1, 0.12 - off]), palm: [0, 0.1 - off, 1], elbow: side(s, [0.8, -0.75, -0.35]) });
 /** The ball of a foot on a wall: how far its ankle is behind it (m). */
 const SOLE = 0.17;
-const footOnWall = (s: 0 | 1, x: number, y: number, off = 0): Foot => ({ at: [x, y, -SOLE - off], turn: [14 + 60 * off, s === 0 ? 22 : -22, 0], toes: 12, knee: side(s, [0.75, 0.25, 0.9]) });
+export const footOnWall = (s: 0 | 1, x: number, y: number, off = 0): Foot => ({ at: [x, y, -SOLE - off], turn: [14 + 60 * off, s === 0 ? 22 : -22, 0], toes: 12, knee: side(s, [0.75, 0.25, 0.9]) });
 
 const wall: ClimbClip = {
   name: 'Wall',
@@ -118,7 +118,7 @@ export const WALL_SPEED = 2;
 const HOLDS = 0.6;
 
 /** A round of climbing toward (`dx`, `dy`): opposite hand and foot go together. */
-function wallClimb(name: string, dx: number, dy: number, metres: number): ClimbClip {
+export function wallClimb(name: string, dx: number, dy: number, metres: number): ClimbClip {
   return {
     name,
     seconds: metres / WALL_SPEED,
@@ -533,7 +533,7 @@ const vault: ClimbClip = {
 // ---- through the air to a hold -----------------------------------------------------------
 
 /** The hang's places from the character's own origin. */
-const held = (v: Vec3): Vec3 => [v[0] - HANG[0], v[1] - HANG[1], v[2] - HANG[2]];
+export const held = (v: Vec3): Vec3 => [v[0] - HANG[0], v[1] - HANG[1], v[2] - HANG[2]];
 const HUNG = hang.body(0);
 const HUNG_HAND = held(HOLD);
 const HUNG_HIPS = held(HUNG.hips);

@@ -16,10 +16,17 @@
  * what waits before answering. So a world whose far field was read asks for
  * it that long after its last change and then reads the far nodes over the
  * changed chunks again (and only those: nothing near is derived again).
+ * While the editor has an edit mode open on the world the backend leaves the
+ * far cache alone and says so: the changed chunks wait here, asked about now
+ * and then, until the mode is left (or `farCurrent` asks for the cache as
+ * the world is now).
+ *
+ * The sea round the camera does not wait for that: a change that moved water
+ * has the sea's mask written with it, so the mask is asked for at once.
  */
 import { decompress } from 'fzstd';
 import { hexToBytes, reach, readAgain, utf8Decode } from '@thirdlight/shared';
-import { chunkGrid, farSeaSource, regionFilesColumns, type FarSeaSource, type WorldColumns, ComposedChunkSource, decodeSeaMask, pageVoxelWorkers, SEA_MASK_FILE, SeaChunkSource, type SeaMask, type SeaSpec, FAR_BAKED_LEVELS, FAR_FOLLOW_SETTLE_MS, FAR_MIN_LEVEL, FAR_GAS_LEVELS, FAR_LIQUID_LEVELS, eventTargetWorker, gridChunkExtent, OPEN_REGION_FILES, regionFarSource, RegionChunkSource, STREAM_POOL_SETTINGS, WORLD_GRID_ID, WorkerPool, type CellBox, type ChunkBox, type ChunkCoord, type ChunkEdge, type ChunkGrid, type ChunkSource, type FarNodeSource, type PlacedGrid, placedGridProblem, type VoxelStreamer } from '@thirdlight/voxel';
+import { chunkGrid, farSeaSource, regionFilesColumns, type FarSeaSource, type WorldColumns, ComposedChunkSource, decodeSeaMask, pageVoxelWorkers, SEA_MASK_FILE, SeaChunkSource, seaReaches, type SeaMask, type SeaSpec, FAR_BAKED_LEVELS, FAR_FOLLOW_SETTLE_MS, FAR_LATER_CODES, FAR_MIN_LEVEL, FAR_GAS_LEVELS, FAR_LIQUID_LEVELS, eventTargetWorker, gridBoxInWorld, gridChunkExtent, OPEN_REGION_FILES, regionFarSource, RegionChunkSource, STREAM_POOL_SETTINGS, WORLD_GRID_ID, WorkerPool, type CellBox, type ChunkBox, type ChunkCoord, type ChunkEdge, type ChunkGrid, type ChunkSource, type FarNodeSource, type FarSettle, type PlacedGrid, placedGridProblem, type VoxelStreamer } from '@thirdlight/voxel';
 import { rangeByteSource, type RangeReadStats } from './range-reads';
 
 export interface VoxelWorldManifest {
@@ -62,11 +69,20 @@ export function refreshGridChunks(streamer: VoxelStreamer, chunks: ReadonlyArray
   streamer.refresh(chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })), chunksCellBox(chunks, streamer.grid.edge), parts, materialSwaps);
 }
 
+/**
+ * What the far nodes miss of the changes applied: `current`, nothing that is not on its way (the backend rebuilds the
+ * far cache within seconds of a change); `held`, changes that wait for an edit mode to be left; `updating`, changes
+ * {@link RangeWorld.farCurrent} asked for that are being built.
+ */
+export type FarView = 'current' | 'held' | 'updating';
+
 /** What {@link RangeWorld.follow} did with a change: one already held, applied in place, or the world read again whole. */
 export type FollowResult = { readonly kind: 'old' } | { readonly kind: 'applied' } | { readonly kind: 'again'; readonly problem: string | null };
 
 /** A change the backend applied to a world: a command's answer, or the editor feed's `voxelsChanged`. */
 export interface WorldChange {
+  /** The world's revision before the change, and after it (more than one later where it was written in steps). */
+  readonly before: number;
   readonly revision: number;
   readonly chunks: ReadonlyArray<readonly [number, number, number]>;
   readonly box: CellBox;
@@ -140,7 +156,7 @@ export interface RangeWorldOptions {
   readonly stats?: RangeReadStats;
 }
 
-/** How often a far cache the backend is still building is asked for again (ms). */
+/** How often a far cache is asked for again while the backend is still building it, or an edit mode holds it (ms). */
 export const FAR_CACHE_POLL_MS = 2000;
 
 /** What the far cache's route answers. */
@@ -159,6 +175,11 @@ interface FarInfo {
 export interface RangeSea {
   state: { readonly spec: SeaSpec; readonly mask: SeaMask } | null;
   etag: string | null;
+}
+
+/** The far cache's route asked, with what it builds first of the changes the cache waits for (absent: all of them). */
+function readFarInfo(url: string, headers: Readonly<Record<string, string>>, settle: FarSettle = 'always'): Promise<FarInfo> {
+  return readJson<FarInfo>('the far cache', `${url}/far${settle === 'always' ? '' : `?settle=${settle}`}`, headers);
 }
 
 /**
@@ -188,8 +209,10 @@ async function readSea(url: string, headers: Readonly<Record<string, string>>, i
  * field first reads its index, and again every {@link FAR_CACHE_POLL_MS}
  * while the backend is still building it (answered 202 `far_cache_building`:
  * `building()` then holds until the manifest arrives, with the backend's words).
+ * `readSea` reads the world's sea into `sea` (the world's reader, one read at a time; false: the cache is being built
+ * again meanwhile, so there is no answer yet).
  */
-function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, manifest: Pick<VoxelWorldManifest, 'footprint' | 'layout'>, regionNames: () => Iterable<string>, headers: Readonly<Record<string, string>>, sea: RangeSea, stats?: RangeReadStats): FarNodeSource & { readonly opened: () => boolean } {
+function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, manifest: Pick<VoxelWorldManifest, 'footprint' | 'layout'>, regionNames: () => Iterable<string>, headers: Readonly<Record<string, string>>, sea: RangeSea, readSea: () => Promise<boolean>, stats?: RangeReadStats): FarNodeSource & { readonly opened: () => boolean } {
   const footprint = manifest.footprint;
   let inner: FarNodeSource | null = null;
   // The sea past the far nodes, made again when the sea read changes (the same object while it holds).
@@ -200,10 +223,9 @@ function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, manif
   let building: string | null = null;
   const ready = (async (): Promise<FarNodeSource> => {
     for (;;) {
-      const info = await readJson<FarInfo>('the far cache', `${url}/far`, headers);
-      if (info.ok && info.manifest !== undefined) {
+      const info = await readFarInfo(url, headers);
+      if (info.ok && info.manifest !== undefined && (await readSea())) {
         building = null;
-        await readSea(url, headers, info, sea);
         const m = info.manifest;
         // Baked bricks files open at their level past FAR_BAKED_LEVELS, the liquid channel's past FAR_LIQUID_LEVELS, the gas
         // channel's past FAR_GAS_LEVELS (the far source's reads of them).
@@ -216,11 +238,13 @@ function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, manif
         inner = regionFarSource({ worldId, grid, footprint, minLevel: m.minLevel, maxLevel: m.maxLevel, levels: m.levels, ...(m.bricks !== undefined ? { bricks: m.bricks.levels } : {}), ...(fine.length > 0 ? { fine } : {}), ...(m.liquid !== undefined ? { liquid: m.liquid.levels } : {}), ...(m.gas !== undefined ? { gas: m.gas.levels } : {}), maxOpen: OPEN_REGION_FILES, open: (level, name) => rangeByteSource(`${url}/far/${folder(level)}/${encodeURIComponent(name)}`, headers, stats) });
         return inner;
       }
-      if (info.error?.code !== 'far_cache_building') {
-        building = null;
-        throw new Error(info.error?.message ?? 'the far cache has no manifest');
+      if (!info.ok || info.manifest === undefined) {
+        if (info.error?.code !== 'far_cache_building') {
+          building = null;
+          throw new Error(info.error?.message ?? 'the far cache has no manifest');
+        }
+        building = info.error.message;
       }
-      building = info.error.message;
       await new Promise((ok) => setTimeout(ok, FAR_CACHE_POLL_MS));
     }
   })();
@@ -259,6 +283,16 @@ async function readJson<T>(what: string, url: string, headers: Readonly<Record<s
   return JSON.parse(utf8Decode(new Uint8Array((await readAgain(() => reach(what, () => fetch(url, { headers })))).bytes))) as T;
 }
 
+/** Whether two places put a grid's cells on the same world cells. */
+function samePlace(a: PlacedGrid, b: PlacedGrid): boolean {
+  return JSON.stringify([a.position, a.yawRad, a.box]) === JSON.stringify([b.position, b.yawRad, b.box]);
+}
+
+/** Takes the entries of `asked` out of `from`, but for those set again since. */
+function takeOut<V>(from: Map<string, V>, asked: ReadonlyArray<readonly [string, V]>): void {
+  for (const [k, v] of asked) if (from.get(k) === v) from.delete(k);
+}
+
 async function readInfo(url: string, headers: Readonly<Record<string, string>>): Promise<{ manifest: VoxelWorldManifest; files: NonNullable<WorldInfo['files']>; grids: NonNullable<WorldInfo['grids']>; props: NonNullable<WorldInfo['props']> }> {
   const info = await readJson<WorldInfo>('the voxel world', url, headers);
   if (!info.ok || info.manifest === undefined) throw new Error(info.error?.message ?? 'the voxel world has no manifest');
@@ -286,20 +320,32 @@ export class RangeWorld {
   /** The world's cell columns as its listed region files cover them when it was opened (its edge; null: none listed). */
   readonly columns: WorldColumns | null;
   revision: number;
-  /** The world chunks changed since the far cache was last asked for, read again in the far field once it is current. */
+  /** The world chunks changed that the far cache read last does not hold, read again in the far field once it does. */
   private readonly farChanged = new Map<string, ChunkCoord>();
   private farTimer: ReturnType<typeof setTimeout> | null = null;
   /** The streamer whose far field draws this world (the one changes are applied to). */
   private farStreamer: Pick<VoxelStreamer, 'far'> | null = null;
   /** The far nodes of the changes before it read again ({@link farCurrent}). */
   private farFollow: Promise<void> = Promise.resolve();
+  /** What the far nodes miss now, and who hears of it when that changes. */
+  private farShows: FarView = 'current';
+  onFarView: ((view: FarView) => void) | null = null;
+  /** Where the structure objects place the grids now, by grid id ({@link placeGrids}). */
+  private placed: ReadonlyMap<number, PlacedGrid>;
   /**
    * The chunks of changes with a media side (the sea's among them: a breach, a sea set again), read again once more when
-   * the far route's next answer shows another sea mask or spec than the one they were read with.
+   * the sea read after them has another mask or spec than the one they were read with.
    */
   private readonly seaWaiting = new Map<string, ChunkCoord>();
+  /** The chunks read before the sea was first read (null: it was, or the world has none): those it reaches are read again with it. */
+  private readDry: Map<string, ChunkCoord> | null = new Map();
   private seaTimer: ReturnType<typeof setTimeout> | null = null;
   private seaStreamer: Pick<VoxelStreamer, 'refresh'> | null = null;
+  /** The reads of the sea, one after the other (an older answer never lands on a newer), and the one asked for and not begun yet. */
+  private seaReads: Promise<boolean> = Promise.resolve(true);
+  private seaNext: Promise<boolean> | null = null;
+  /** The world is closed (its pool is): nothing is asked for again. */
+  private closed = false;
 
   private constructor(
     private readonly o: RangeWorldOptions,
@@ -319,22 +365,35 @@ export class RangeWorld {
       if (why !== null) throw new Error(`voxel world ${manifest.worldId}: grid ${g.id}'s place is refused: ${why}`);
       return [g.place];
     });
+    this.placed = new Map(this.placements.map((p) => [p.gridId, p]));
     this.revision = manifest.revision;
     this.grid = chunkGrid(manifest.edge as ChunkEdge);
     this.columns = regionFilesColumns(this.grid, manifest.layout, manifest.footprint, this.files.keys());
     this.worldId = hexToBytes(manifest.worldId);
     const headers = o.headers ?? {};
     const lattice = latticeChunkSource({ base: o.url, worldId: this.worldId, gridId: WORLD_GRID_ID, grid: this.grid, manifest, listed: this.files, props: this.propFiles.get(WORLD_GRID_ID)!, headers, ...(o.stats !== undefined ? { stats: o.stats } : {}) }).source;
-    this.source = new SeaChunkSource({ grid: this.grid, inner: lattice, sea: () => this.sea.state, floor: this.columns?.minY ?? null, decompress });
-    this.far = rangeFarSource(o.url, this.grid, this.worldId, manifest, () => this.files.keys(), headers, this.sea, o.stats);
+    const dry = (chunks: readonly ChunkCoord[]): void => {
+      for (const c of chunks) this.readDry?.set(`${c.cx},${c.cy},${c.cz}`, c);
+    };
+    this.source = new SeaChunkSource({ grid: this.grid, inner: lattice, sea: () => this.sea.state, dry, floor: this.columns?.minY ?? null, decompress });
+    this.far = rangeFarSource(o.url, this.grid, this.worldId, manifest, () => this.files.keys(), headers, this.sea, () => this.readSea(), o.stats);
     const options: WorkerOptions = { type: 'module', ...(o.workerName !== undefined ? { name: o.workerName } : {}) };
     const pool = { create: () => eventTargetWorker(new Worker(o.workerUrl, options)), script: o.workerUrl, ...STREAM_POOL_SETTINGS };
     this.pool = o.workers !== undefined ? new WorkerPool({ ...pool, size: o.workers }) : pageVoxelWorkers.open(pool);
+    this.pool.onClose(() => {
+      this.closed = true;
+      for (const t of [this.farTimer, this.seaTimer]) if (t !== null) clearTimeout(t);
+    });
   }
 
   static async open(o: RangeWorldOptions): Promise<RangeWorld> {
     const { manifest, files, grids, props } = await readInfo(o.url, o.headers ?? {});
     return new RangeWorld(o, manifest, files, grids, props);
+  }
+
+  /** The streamer reading the world's chunks, told once it is made: it reads chunks before the sea is here, and those again with it. */
+  streamedBy(streamer: Pick<VoxelStreamer, 'refresh'>): void {
+    this.seaStreamer = streamer;
   }
 
   /**
@@ -371,6 +430,11 @@ export class RangeWorld {
       if (f.etag === null) list.delete(name);
       else list.set(name, f.etag);
     }
+    // A grid's cells are in the far nodes over the world cells it stands on.
+    for (const g of c.grids ?? []) {
+      const place = this.placed.get(g.grid);
+      if (place !== undefined && g.chunks.length > 0) this.followFar(streamer, farNodeSamples(gridBoxInWorld(chunksCellBox(g.chunks, this.grid.edge), place), this.grid));
+    }
     const inBox = c.reread === 'box';
     const chunks = inBox ? residentInBox(resident, c.box, this.grid) : c.chunks.map(([cx, cy, cz]) => ({ cx, cy, cz }));
     if (inBox) this.followFar(streamer, farNodeSamples(c.box, this.grid));
@@ -383,14 +447,14 @@ export class RangeWorld {
   }
 
   /**
-   * A change from the editor's feed: one this world already holds is left (its revision not newer), the next
-   * revision is applied in place ({@link applyChange}), and after a gap (a change missed: the feed is best effort)
-   * or a change that names no chunks (only its world and revision: read it whole) the world is read again whole
-   * ({@link readAgain}, `resident` the streamer's chunks). The structure grids the change names are the caller's.
+   * A change from the editor's feed: one this world already holds is left (its revision not newer), one made from a
+   * revision this world holds is applied in place ({@link applyChange}), and after a gap (a change missed: the feed is
+   * best effort) or a change that names no chunks (only its world and revision: read it whole) the world is read again
+   * whole ({@link readAgain}, `resident` the streamer's chunks). The structure grids the change names are the caller's.
    */
   async follow(streamer: VoxelStreamer, c: WorldChange | { readonly revision: number; readonly chunks?: undefined }, resident: () => Iterable<ChunkCoord>): Promise<FollowResult> {
     if (c.revision <= this.revision) return { kind: 'old' };
-    if (c.revision === this.revision + 1 && c.chunks !== undefined) {
+    if (c.chunks !== undefined && c.before <= this.revision) {
       this.applyChange(streamer, c, resident());
       return { kind: 'applied' };
     }
@@ -398,19 +462,37 @@ export class RangeWorld {
   }
 
   /**
+   * Where the world's structure objects place its grids from now on (an object moved, made or gone): the far nodes are
+   * read again where a grid stood and where it stands.
+   */
+  placeGrids(streamer: Pick<VoxelStreamer, 'far'>, places: Iterable<PlacedGrid>): void {
+    const was = this.placed;
+    this.placed = new Map([...places].map((p) => [p.gridId, p]));
+    for (const id of new Set([...was.keys(), ...this.placed.keys()])) {
+      const [a, b] = [was.get(id), this.placed.get(id)];
+      if (a !== undefined && b !== undefined && samePlace(a, b)) continue;
+      for (const p of [a, b]) if (p !== undefined) this.followFar(streamer, farNodeSamples(gridBoxInWorld(p.box, p), this.grid));
+    }
+  }
+
+  /**
    * Resolves once the far nodes over every change applied so far were read again from a current far cache (at once
-   * when the far field was never read or nothing waits).
+   * when the far field was never read or nothing waits). The backend builds what the cache waits for first, what an
+   * edit mode holds too.
    */
   async farCurrent(): Promise<void> {
-    while (this.farTimer !== null || this.farChanged.size > 0) {
-      if (this.farTimer !== null) {
-        clearTimeout(this.farTimer);
-        this.farTimer = null;
-      }
-      this.farFollow = this.farFollow.then(() => this.farLanded());
-      await this.farFollow;
-    }
+    if (this.farTimer !== null) clearTimeout(this.farTimer);
+    this.farTimer = null;
+    if (this.farChanged.size > 0) this.farIs('updating');
+    // An answer that holds the changes holds every one that waited when it was asked; those that come meanwhile wait as ever.
+    while (!this.closed && (await this.askFar('always')) !== 'landed') await new Promise<void>((ok) => setTimeout(ok, FAR_CACHE_POLL_MS));
     await this.farFollow;
+  }
+
+  private farIs(view: FarView): void {
+    if (this.farShows === view) return;
+    this.farShows = view;
+    this.onFarView?.(view);
   }
 
   /** A change's chunks wait for the far cache's rebuild under them (only once the far field read the cache). */
@@ -418,56 +500,119 @@ export class RangeWorld {
     if (!this.far.opened() || streamer.far === null) return;
     this.farStreamer = streamer;
     for (const c of chunks) this.farChanged.set(`${c.cx},${c.cy},${c.cz}`, c);
-    if (this.farTimer !== null) clearTimeout(this.farTimer);
-    this.farTimer = setTimeout(() => {
-      this.farTimer = null;
-      this.farFollow = this.farFollow.then(() => this.farLanded());
-    }, FAR_FOLLOW_SETTLE_MS);
+    this.askFarIn(FAR_FOLLOW_SETTLE_MS);
   }
 
-  /** Asks for the far cache (answered once what the changes left is built) and reads the far nodes over them again. */
-  private async farLanded(): Promise<void> {
-    const chunks = [...this.farChanged.values()];
-    this.farChanged.clear();
-    if (chunks.length === 0) return;
-    try {
-      const info = await readJson<FarInfo>('the far cache', `${this.o.url}/far`, this.o.headers ?? {});
-      if (info.ok) this.seaMoved(await readSea(this.o.url, this.o.headers ?? {}, info, this.sea));
-    } catch {
-      // The backend is gone (stopped, restarting): its far cache is read again whole when the world is opened again.
-      return;
-    }
-    this.farStreamer?.far?.refresh(chunks);
+  /** Asks for the far cache in `ms`, and again every {@link FAR_CACHE_POLL_MS} until it holds the waiting changes. */
+  private askFarIn(ms: number): void {
+    if (this.farTimer !== null) clearTimeout(this.farTimer);
+    if (this.closed) return;
+    this.farTimer = setTimeout(() => {
+      this.farTimer = null;
+      void this.askFar('unheld').then((r) => {
+        if (r !== 'landed' && this.farTimer === null) this.askFarIn(FAR_CACHE_POLL_MS);
+      });
+    }, ms);
+  }
+
+  /** {@link farLanded} after the one before it. */
+  private askFar(settle: FarSettle): Promise<'landed' | 'held' | 'building'> {
+    const asked = this.farFollow.then(() => this.farLanded(settle));
+    this.farFollow = asked.then(() => undefined);
+    return asked;
   }
 
   /**
-   * A change's media chunks wait for the sea the far route answers after it: the far field's follow reads it
-   * ({@link farLanded}); a page drawing no far field asks for it here, once the change's rebuild settled.
+   * Asks for the far cache (answered once `settle` of what it waits for is built) and reads the far nodes over the
+   * waiting changes again; or it does not have them yet (an edit mode holds them, the cache is being built): they wait on.
    */
-  private followSea(streamer: Pick<VoxelStreamer, 'refresh' | 'far'>, chunks: readonly ChunkCoord[]): void {
-    this.seaStreamer = streamer;
-    for (const c of chunks) this.seaWaiting.set(`${c.cx},${c.cy},${c.cz}`, c);
-    if (this.far.opened() && streamer.far !== null) return;
-    if (this.seaTimer !== null) clearTimeout(this.seaTimer);
-    this.seaTimer = setTimeout(() => {
-      this.seaTimer = null;
-      void (async () => {
-        try {
-          const info = await readJson<FarInfo>('the far cache', `${this.o.url}/far`, this.o.headers ?? {});
-          // A cache still being built answers later: its sea is read with the far info then.
-          if (info.ok) this.seaMoved(await readSea(this.o.url, this.o.headers ?? {}, info, this.sea));
-        } catch {
-          // The backend is gone: the world is read again whole when it is opened again.
-        }
-      })();
-    }, FAR_FOLLOW_SETTLE_MS);
+  private async farLanded(settle: FarSettle): Promise<'landed' | 'held' | 'building'> {
+    const asked = [...this.farChanged];
+    if (asked.length === 0) {
+      this.farIs('current');
+      return 'landed';
+    }
+    let info: FarInfo;
+    try {
+      info = await readFarInfo(this.o.url, this.o.headers ?? {}, settle);
+    } catch {
+      // The backend is gone (stopped, restarting): its far cache is read again whole when the world is opened again.
+      takeOut(this.farChanged, asked);
+      this.farIs('current');
+      return 'landed';
+    }
+    if (info.error?.code === 'far_cache_held') {
+      this.farIs('held');
+      return 'held';
+    }
+    if (!info.ok && FAR_LATER_CODES.has(info.error?.code ?? '')) return 'building';
+    takeOut(this.farChanged, asked);
+    // The far water past the far nodes reads the sea too.
+    if (info.ok) await this.readSea();
+    this.farStreamer?.far?.refresh(asked.map(([, c]) => c));
+    this.farIs('current');
+    return 'landed';
   }
 
-  /** The sea was read after the waiting changes: their chunks read again with it when it moved. */
-  private seaMoved(moved: boolean): void {
-    const chunks = [...this.seaWaiting.values()];
-    this.seaWaiting.clear();
-    if (moved && chunks.length > 0) this.seaStreamer?.refresh(chunks);
+  /**
+   * A change moved water, the sea's maybe: its chunks were read with the mask known before it, and are read again when
+   * the one the backend wrote with it is another.
+   */
+  private followSea(streamer: Pick<VoxelStreamer, 'refresh'>, chunks: readonly ChunkCoord[]): void {
+    this.seaStreamer = streamer;
+    for (const c of chunks) this.seaWaiting.set(`${c.cx},${c.cy},${c.cz}`, c);
+    void this.readSea();
+  }
+
+  /**
+   * Reads the sea as the far route answers it now (nothing is built for it) and, when it moved, the chunks waiting for
+   * it again; the first time, those read before it. A read asked for and not begun yet answers this ask too. False: the
+   * cache is being built, so there is no answer (the chunks wait on, and it is asked for again).
+   */
+  private readSea(): Promise<boolean> {
+    if (this.seaNext !== null) return this.seaNext;
+    const next = this.seaReads.then(async (): Promise<boolean> => {
+      this.seaNext = null;
+      if (this.closed) return true;
+      const asked = [...this.seaWaiting];
+      let moved = false;
+      let dry: ChunkCoord[] = [];
+      try {
+        const info = await readFarInfo(this.o.url, this.o.headers ?? {}, 'never');
+        if (!info.ok && FAR_LATER_CODES.has(info.error?.code ?? '')) {
+          this.readSeaLater();
+          return false;
+        }
+        moved = info.ok && (await readSea(this.o.url, this.o.headers ?? {}, info, this.sea));
+        if (info.ok) dry = this.dryChunks();
+      } catch {
+        // The backend is gone: the world is read again whole when it is opened again.
+      }
+      const again = new Map([...dry.map((c) => [`${c.cx},${c.cy},${c.cz}`, c] as const), ...(moved ? this.seaWaiting : [])]);
+      if (again.size > 0) this.seaStreamer?.refresh([...again.values()]);
+      takeOut(this.seaWaiting, asked);
+      return true;
+    });
+    this.seaNext = next;
+    this.seaReads = next;
+    return next;
+  }
+
+  /** The chunks read before the sea was here that it reaches, taken once. */
+  private dryChunks(): ChunkCoord[] {
+    const read = this.readDry;
+    const sea = this.sea.state;
+    this.readDry = null;
+    return read === null || sea === null ? [] : [...read.values()].filter((c) => seaReaches(this.grid, c.cx, c.cy, c.cz, sea.spec, sea.mask));
+  }
+
+  /** The chunks waiting for the sea have it asked for again. */
+  private readSeaLater(): void {
+    if (this.closed || this.seaTimer !== null || this.seaWaiting.size === 0) return;
+    this.seaTimer = setTimeout(() => {
+      this.seaTimer = null;
+      void this.readSea();
+    }, FAR_CACHE_POLL_MS);
   }
 
   /**
@@ -496,7 +641,11 @@ export class RangeWorld {
       for (const f of g.files) list.set(f.name, f.etag);
     }
     this.revision = now.manifest.revision;
-    streamer.refresh([...resident]);
+    // The sea may have moved with a change this world never heard of: read before the chunks it is composed into.
+    await this.readSea();
+    const chunks = [...resident];
+    streamer.refresh(chunks);
+    this.followFar(streamer, chunks);
     return null;
   }
 }

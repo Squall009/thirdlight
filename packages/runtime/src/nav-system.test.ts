@@ -4,9 +4,10 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { NavPathAnswer } from './nav-api';
+import type { NavPathAnswer, NavPlacesAnswer, NavPlacesOptions } from './nav-api';
 import { NavSystem } from './nav-system';
 import type { SolidBodies3D, StaticColliderSpec3D } from './ports';
+import type { Sight } from './sight';
 
 const LEVEL = { x: 0, y: 0, z: 0, w: 1 };
 const HZ = 60;
@@ -24,11 +25,12 @@ class World implements SolidBodies3D {
   listener: ((id: string) => void) | null = null;
   readonly nav: NavSystem;
   readonly answers = new Map<number, NavPathAnswer & { readonly step: number }>();
+  readonly found = new Map<number, NavPlacesAnswer>();
   steps = 0;
 
-  constructor(bodies: readonly StaticColliderSpec3D[]) {
+  constructor(bodies: readonly StaticColliderSpec3D[], clear: Sight['clear'] = () => true) {
     for (const b of bodies) this.bodies.set(b.entityId, b);
-    this.nav = new NavSystem({ solids: () => this, hz: HZ, slopeDeg: 45 });
+    this.nav = new NavSystem({ solids: () => this, hz: HZ, slopeDeg: 45, sight: { clear } });
   }
   ids(): Iterable<string> {
     return this.bodies.keys();
@@ -58,7 +60,14 @@ class World implements SolidBodies3D {
       this.nav.step();
       this.steps += 1;
       for (const a of this.nav.api.paths) this.answers.set(a.path, { ...a, step: this.steps });
+      for (const a of this.nav.api.places) this.found.set(a.search, a);
     }
+  }
+  /** The places found from (−5, 0, 0). */
+  places(options?: NavPlacesOptions): NavPlacesAnswer {
+    const id = this.nav.api.findPlaces([-5, 0, 0], options);
+    for (let i = 0; i < 2000 && !this.found.has(id); i += 1) this.step();
+    return this.found.get(id)!;
   }
   /** The way from the west to the east side: how it is there, and after how many steps. */
   way(each?: () => void): string {
@@ -83,8 +92,22 @@ describe('ctx.nav and the physics world', () => {
     expect(w.listener).toBeNull();
   });
 
+  it('says of no place that nothing is there before the world has been taken in', () => {
+    const w = new World([GROUND, ...WALL]);
+    // Somebody asks about the floor there in the very first step, and goes on asking.
+    const floors = w.nav.walker(0.3, 1.8)!.floors;
+    const told: { readonly known: boolean; readonly floor: boolean }[] = [];
+    w.step(200, () => {
+      const floor = floors.floorNear(-5, 0, 1) >= 0;
+      told.push({ known: floors.has(-1, 0), floor });
+    });
+    expect(told[0]).toEqual({ known: false, floor: false });
+    expect(told.at(-1)).toEqual({ known: true, floor: true });
+    expect(told.every((t) => t.known === t.floor)).toBe(true);
+  });
+
   it('answers that there is nothing to walk on where there is no 3D physics', () => {
-    const nav = new NavSystem({ solids: () => undefined, hz: HZ, slopeDeg: 45 });
+    const nav = new NavSystem({ solids: () => undefined, hz: HZ, slopeDeg: 45, sight: { clear: () => true } });
     const id = nav.api.findPath([0, 0, 0], [1, 0, 0]);
     expect(nav.api.paths).toEqual([]);
     nav.step();
@@ -163,5 +186,90 @@ describe('ctx.nav and the physics world', () => {
     w.put(bar(Math.PI / 2));
     w.step(2 * HZ);
     expect(w.way()).toBe('found');
+  });
+});
+
+describe('places to go to', () => {
+  /** A wall one looks over standing up, 4 m along z, and somebody 10 m behind it. */
+  const LOW = box('low', [0, 0.6, 0], [0.15, 0.6, 2]);
+  const EYES = [10, 1.67, 0] as const;
+  const CHEST = [10, 1.26, 0] as const;
+  /** Whether a line passes that wall. */
+  const over: Sight['clear'] = (a, b) => {
+    if (a.x * b.x >= 0) return true;
+    const t = a.x / (a.x - b.x);
+    return a.y + (b.y - a.y) * t > 1.2 || Math.abs(a.z + (b.z - a.z) * t) > 2;
+  };
+  const flat = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0]! - b[0]!, a[2]! - b[2]!);
+
+  it('one behind a low wall for somebody who crouches there, and from where they look over it', () => {
+    const w = new World([GROUND, LOW], over);
+    const { places, reason } = w.places({ hiddenFrom: [EYES], low: 1, sees: [CHEST], within: 10, count: 3 });
+    expect(reason).toBeUndefined();
+    expect(places.length).toBeGreaterThanOrEqual(2);
+    for (const p of places) {
+      expect(p.at[0]).toBeGreaterThan(-1);
+      expect(p.at[0]).toBeLessThan(-0.4);
+      expect(Math.abs(p.at[2])).toBeLessThan(2);
+      expect(p.way).toBeCloseTo(flat(p.at, [-5, 0, 0]), 1);
+      expect(p.look).toEqual(p.at);
+    }
+    expect(places.map((p) => p.way)).toEqual([...places.map((p) => p.way)].sort((a, b) => a - b));
+    expect(flat(places[0]!.at, places[1]!.at)).toBeGreaterThanOrEqual(1.5);
+    expect(Object.isFrozen(places) && Object.isFrozen(places[0]) && Object.isFrozen(places[0]!.at)).toBe(true);
+    // Standing up nobody is hidden there.
+    expect(w.places({ hiddenFrom: [EYES], within: 10 })).toEqual({ search: 2, places: [] });
+    // They are there for one step.
+    w.step();
+    expect(w.nav.api.places).toEqual([]);
+  });
+
+  it('the nearest there is without a wish, on the side one asks for, out of the rounds one keeps clear, and by chance', () => {
+    const w = new World([GROUND]);
+    const [at] = w.places().places;
+    expect(at!.way).toBeLessThan(1.5);
+    expect(at!.look).toBeNull();
+    const side = w.places({ side: { of: [-5, 0, 0], toward: [-5, 0, -9], degrees: 60 }, count: 8, within: 10 }).places;
+    expect(side.length).toBe(8);
+    for (const p of side) expect(Math.abs(Math.atan2(p.at[0] + 5, -p.at[2]))).toBeLessThanOrEqual(Math.PI / 6 + 1e-6);
+    for (const p of w.places({ apart: [{ at: [-5, 0, 0], radius: 3 }], count: 4 }).places) expect(flat(p.at, [-5, 0, 0])).toBeGreaterThanOrEqual(3);
+    // Any of them: each question finds others, far and near.
+    const any = [1, 2, 3, 4, 5, 6].map(() => w.places({ order: 'any', within: 12 }).places[0]!);
+    expect(new Set(any.map((p) => p.at.join())).size).toBeGreaterThan(4);
+    expect(Math.max(...any.map((p) => p.way)) - Math.min(...any.map((p) => p.way))).toBeGreaterThan(4);
+  });
+
+  it('refuses a question that is none, says when one stands nowhere, and that there is no physics', () => {
+    const w = new World([GROUND]);
+    const wrong = [{ within: 51 }, { count: 0 }, { count: 17 }, { gap: -1 }, { low: 9 }, { hiddenFrom: [[0, 0]] }, { sees: Array.from({ length: 9 }, () => [0, 0, 0]) }, { order: 'far' }, { side: { of: [0, 0, 0], toward: [0, 5, 0], degrees: 90 } }, { side: { of: [0, 0, 0], toward: [1, 0, 0] } }, { apart: [{ at: [0, 0, 0] }] }, { avoid: [{ at: [0, 0, 0] }] }, { radius: 9 }] as unknown as NavPlacesOptions[];
+    for (const o of wrong) expect(w.places(o), JSON.stringify(o)).toMatchObject({ places: [], reason: 'invalid' });
+    const id = w.nav.api.findPlaces([500, 0, 0]);
+    for (let i = 0; i < 500 && !w.found.has(id); i += 1) w.step();
+    expect(w.found.get(id)).toEqual({ search: id, places: [], reason: 'from' });
+    const nav = new NavSystem({ solids: () => undefined, hz: HZ, slopeDeg: 45, sight: { clear: () => true } });
+    nav.api.findPlaces([0, 0, 0]);
+    nav.step();
+    expect(nav.api.places).toEqual([{ search: 1, places: [], reason: 'no_physics' }]);
+    // A run that starts over counts its questions anew.
+    nav.startRun();
+    expect(nav.api.findPlaces([0, 0, 0])).toBe(1);
+  });
+
+  it('a search for places does not hold up a step', () => {
+    let looks = 0;
+    const crates = Array.from({ length: 200 }, (_, i) => box(`crate-${i}`, [((i * 7) % 40) - 20, 0.5, ((i * 13) % 40) - 20], [0.5, 0.5, 0.5]));
+    const w = new World([GROUND, ...crates], () => {
+      looks += 1;
+      return true;
+    });
+    const id = w.nav.api.findPlaces([-5, 0, 0.9], { hiddenFrom: [EYES], within: 30, count: 16 });
+    let most = 0;
+    while (!w.found.has(id)) {
+      const before = looks;
+      w.step();
+      most = Math.max(most, looks - before);
+    }
+    expect(looks).toBeGreaterThan(300);
+    expect(most).toBeLessThan(60);
   });
 });

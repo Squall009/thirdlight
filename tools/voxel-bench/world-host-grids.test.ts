@@ -1158,14 +1158,6 @@ describe("a script's paint of a structure's cells", () => {
     const batches: ChunkDrawBatch[] = [];
     const g = await game([{ id: 1, folder: 'grid-1' }], [], { wrap: (ports) => presentVoxelWorlds(ports as never, (b) => batches.push(structuredClone(b, { transfer: chunkDrawBatchTransfer(b) })), [], 0).ports as never });
     const BURNT = 13;
-    // The whole 0° house (and the ground round it), painted as soon as its cells are in, while its derives still run.
-    const ball = { center: [HOUSES[0].centre[0], 2, HOUSES[0].centre[2]] as [number, number, number], radius: 4.5 };
-    await g.inStep((v) => (v.isResident(ball) && v.get(...cellAt(1, 3, 2, 0))?.material === STONE ? true : undefined), 'the house loaded');
-    const painted = await g.inStep((v) => v.paint(ball, { material: BURNT }), 'the paint');
-    expect(painted.ok).toBe(true);
-    const edit = (painted as { edit: number }).edit;
-    const read = await g.inStep((v) => v.get(...cellAt(1, 3, 2, 0)), 'the read');
-    expect(read).toMatchObject({ material: BURNT, role: VOXEL_ROLE.wall });
     // What the page holds of the house's grid, by level and node, applying the batches in order.
     const drawn = new Map<string, readonly number[]>();
     const apply = (upTo: number): void => {
@@ -1179,6 +1171,18 @@ describe("a script's paint of a structure's cells", () => {
       }
     };
     const holding = (m: number, level?: (l: number) => boolean): string[] => [...drawn].filter(([k, ms]) => (level === undefined || level(Number(k.split(':')[0]))) && ms.includes(m)).map(([k]) => k);
+    // The whole 0° house (and the ground round it), painted once its cells are in and the first of it is drawn, while the
+    // rest still derives. Before that the page shows none of it, and a swap has no old material to replace.
+    const ball = { center: [HOUSES[0].centre[0], 2, HOUSES[0].centre[2]] as [number, number, number], radius: 4.5 };
+    await g.inStep((v) => {
+      apply(batches.length);
+      return holding(STONE, (l) => l === 0).length > 0 && v.isResident(ball) && v.get(...cellAt(1, 3, 2, 0))?.material === STONE ? true : undefined;
+    }, 'the first of the house drawn');
+    const painted = await g.inStep((v) => v.paint(ball, { material: BURNT }), 'the paint');
+    expect(painted.ok).toBe(true);
+    const edit = (painted as { edit: number }).edit;
+    const read = await g.inStep((v) => v.get(...cellAt(1, 3, 2, 0)), 'the read');
+    expect(read).toMatchObject({ material: BURNT, role: VOXEL_ROLE.wall });
     await g.inStep(() => g.changes.find((c) => c.edit === edit), 'the paint swapped in');
     // At once: the batch that carries the paint's swap leaves no storage chunk of the house drawn in its old material.
     const swapAt = batches.findIndex((b) => b.place?.grid === 1 && b.swaps.length > 0);
