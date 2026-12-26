@@ -109,11 +109,23 @@ describe('an answer is read back when the project opens again', () => {
     expect(readsBack('moveEntities', { entityIds: [box], parentId: null, sceneId: 'cellar' }).change.type).toBe('moveEntitiesScene');
   });
 
-  it('of an animated model imported again with its clips', () => {
-    const bytes = new TextEncoder().encode('a model');
-    const facts = { kind: 'model', sourceDigest: createHash('sha256').update(bytes).digest('hex'), sourceByteLength: bytes.length, importRecipe: { profile: 'gltf-glb', recipeVersion: 1, toolchain: { three: '0.186.0' }, extensions: [] }, metrics: { nodes: 1, meshes: 1, primitives: 1, materials: 1, images: 0, textures: 0, vertices: 3, triangles: 1, animations: 3, animationChannels: 3, clipDurationMs: 2000, decodedGeometryBytes: 36, decodedImageBytes: 0 }, importedAt: '2026-09-24T10:00:00Z' };
-    const roles = { idle: { clipIndex: 0, clipName: 'Idle' }, run: { clipIndex: 1, clipName: 'Run' }, airborne: { clipIndex: 2, clipName: 'Jump' } };
+  /** A file's publish arguments, its bytes in hand. */
+  function held(kind: string, text: string, facts: Record<string, unknown>): Record<string, unknown> {
+    const bytes = new TextEncoder().encode(text);
     expect(service.holdAssetBytes(PID, bytes).ok).toBe(true);
+    return { kind, sourceDigest: createHash('sha256').update(bytes).digest('hex'), sourceByteLength: bytes.length, ...facts, importedAt: '2026-09-24T10:00:00Z' };
+  }
+  const MODEL = { importRecipe: { profile: 'gltf-glb', recipeVersion: 1, toolchain: { three: '0.186.0' }, extensions: [] }, metrics: { nodes: 1, meshes: 1, primitives: 1, materials: 1, images: 0, textures: 0, vertices: 3, triangles: 1, animations: 3, animationChannels: 3, clipDurationMs: 2000, decodedGeometryBytes: 36, decodedImageBytes: 0 } };
+
+  it('of a model deleted with the picture its import wrote', () => {
+    send('publishAsset', { mode: 'create', assetId: 'skin', displayName: 'skin', folder: 'assets/hero_textures', ...held('texture', 'a picture', { importRecipe: { profile: 'image', recipeVersion: 1, toolchain: { 'asset-pipeline': '0.1.0' } }, metrics: { format: 'png', width: 4, height: 4, decodedBytes: 64 } }) });
+    send('publishAsset', { mode: 'create', assetId: 'hero', displayName: 'hero', folder: 'assets', textures: { 0: 'skin' }, ...held('model', 'a model', MODEL) });
+    expect(readsBack('deleteAsset', { assetId: 'hero' }).change).toMatchObject({ type: 'deleteResources', removed: [{ kind: 'asset', ids: ['hero', 'skin'] }] });
+  });
+
+  it('of an animated model imported again with its clips', () => {
+    const facts = held('model', 'a model', MODEL);
+    const roles = { idle: { clipIndex: 0, clipName: 'Idle' }, run: { clipIndex: 1, clipName: 'Run' }, airborne: { clipIndex: 2, clipName: 'Jump' } };
     send('publishAsset', { mode: 'create', assetId: 'hero', displayName: 'Hero', ...facts });
     const hero = made('createEntity', { sceneId: SCENE, kind: 'model', name: 'Hero', model: { asset: { assetId: 'hero' } }, components: { modelAnimation: { assetId: 'hero', version: 1, roles } } });
     expect(readsBack('publishAsset', { mode: 'reimport', assetId: 'hero', ...facts, animation: { entityId: hero, roles } }).change).toHaveProperty('animation');

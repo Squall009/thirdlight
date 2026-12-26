@@ -68,6 +68,12 @@ export function goneIn(change: DeleteResourcesChange): { item(i: ProjectItem): b
   };
 }
 
+/** What the delete of one item took out: its own change, or the batch delete of a model that took along what its import made for it. */
+export function takenOut(item: ProjectItem, change: { readonly type: string }): DeleteResourcesChange {
+  if (change.type === 'deleteResources') return change as DeleteResourcesChange;
+  return { type: 'deleteResources', removed: [{ kind: isAssetKind(item.kind) ? 'asset' : item.kind, ids: [item.id] }], restored: [], folders: [], kept: [], keptCount: 0 };
+}
+
 /** The selection keys a batch delete left: what was kept. */
 export function keysLeft(keys: Iterable<string>, change: DeleteResourcesChange): string[] {
   const gone = goneIn(change);
@@ -88,6 +94,13 @@ export function deleteQuestion(sel: ProjectSelection, inside: number | null): st
 export function deleteResult(change: DeleteResourcesChange): string {
   const items = change.removed.reduce((n, r) => n + r.ids.length, 0);
   return `Deleted ${countText(items, change.folders.length)}. One undo brings ${items + change.folders.length === 1 ? 'it' : 'them'} back.`;
+}
+
+/** What the delete of one model took along, in a sentence (null: it went alone, which its place in the list says). */
+export function tookAlong(item: ProjectItem, change: DeleteResourcesChange): string | null {
+  const count = (kind: string): number => change.removed.reduce((n, r) => n + (r.kind === kind ? r.ids.length : 0), 0);
+  const parts = ([[count('material'), 'material'], [count('asset') - 1, 'picture']] as const).flatMap(([n, what]) => (n > 0 ? [`${n.toLocaleString('en-US')} ${what}${n === 1 ? '' : 's'}`] : []));
+  return isAssetKind(item.kind) && parts.length > 0 ? `Deleted ${item.id} with the ${parts.join(' and ')} its import made for it. One undo brings them back.` : null;
 }
 
 /** A project drag's payload (null: not one). */

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { DeleteResourcesChange } from '@thirdlight/commands';
 
-import { deleteQuestion, deleteResult, docKeysOfItem, freeItemId, goneIn, idFromName, keysLeft } from './project-items';
+import { deleteQuestion, deleteResult, docKeysOfItem, freeItemId, goneIn, idFromName, keysLeft, takenOut, tookAlong } from './project-items';
 
 describe('a new item\'s id', () => {
   it('comes from its name in the id syntax, or the fallback when the name has none', () => {
@@ -58,5 +58,24 @@ describe('a batch delete', () => {
   it('says how much went', () => {
     expect(deleteResult(change)).toBe('Deleted 3 items and 2 folders. One undo brings them back.');
     expect(deleteResult({ ...change, removed: [{ kind: 'asset', ids: ['rock'] }], folders: [] })).toBe('Deleted 1 item. One undo brings it back.');
+  });
+});
+
+describe('the delete of one item', () => {
+  it('took out that item, or a model with what its import made, and says what went along', () => {
+    const rock = { kind: 'model', id: 'rock' };
+    const alone = takenOut(rock, { type: 'removeAsset' });
+    expect(goneIn(alone).item(rock)).toBe(true);
+    expect(goneIn(alone).item({ kind: 'material', id: 'rock' })).toBe(false);
+    expect(tookAlong(rock, alone)).toBeNull();
+    const door = { kind: 'behavior', id: 'door' };
+    expect(goneIn(takenOut(door, { type: 'publishBehavior' })).item(door)).toBe(true);
+
+    const ada = { kind: 'model', id: 'ada' };
+    const along = (materials: string[], pictures: string[]) => takenOut(ada, { type: 'deleteResources', removed: [{ kind: 'asset', ids: ['ada', ...pictures] }, { kind: 'material', ids: materials }], restored: [], folders: [], kept: [], keptCount: 0 } as DeleteResourcesChange);
+    const both = along(['ada-hair', 'graph-1'], ['strands']);
+    expect(goneIn(both).item({ kind: 'texture', id: 'strands' })).toBe(true);
+    expect(tookAlong(ada, both)).toBe('Deleted ada with the 2 materials and 1 picture its import made for it. One undo brings them back.');
+    expect(tookAlong(ada, along([], ['skin', 'strands']))).toBe('Deleted ada with the 2 pictures its import made for it. One undo brings them back.');
   });
 });

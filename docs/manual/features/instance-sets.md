@@ -111,11 +111,15 @@ detail. Copies have no ids, colliders or scripts.
   when its model's pieces, materials, shadow flags, levels, draw end and
   impostor size are the others' and it carries no vertex paint, under a parent
   that only moves, turns and scales evenly; a painted set, one with its own
-  materials, or one under a stretched parent draws its own rows. Each set keeps
-  its own copies, cull and selection, and a click on a shared draw picks the
-  set and copy it hit. A still view writes nothing for any set; only a set that
-  arrives or moves writes its places again. (`?shareRows=off` on the game
-  page's address keeps every set on its own rows: a comparison for benches.)
+  materials, one that moves by itself (below), or one under a stretched parent
+  draws its own rows. Each set keeps its own copies, cull and selection, and a
+  click on a shared draw picks the set and copy it hit. A still view writes
+  nothing for any set; only a set that arrives or moves writes its places again.
+  Its own rows are also what tells the [temporal
+  upscaling](debugging.md) how a set moves: one that only a script moves draws
+  through the shared rows, and its texture smears while it moves.
+  (`?shareRows=off` on the game page's address keeps every set on its own rows:
+  a comparison for benches.)
 - **Loading by tile**: in a scene with one voxel world, a set whose copies' box
   is known (`bounds`) and that nothing moves by itself is loaded only near the
   camera. The ground is cut into 256 m tiles; the set's tiles are those its
