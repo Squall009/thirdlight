@@ -53,8 +53,8 @@ export function createRelayPageInput(
     },
     markConfirmConsumed: () => browserInput.markConfirmConsumed(),
     // A pad keyboard holds the pad that types out of the frames: a real pad here, an exercise's virtual pad in its relay.
-    holdPad: (on) => {
-      browserInput.holdPad(on);
+    holdPad: (on, player) => {
+      browserInput.holdPad(on, player);
       page.access.current?.relayHoldPad(on);
     },
     // The page's relay keeps the style for a simulation that starts later (the worker's hears it then).
@@ -71,7 +71,7 @@ export function createRelayPageInput(
       browserInput.configure(config as InputConfigLike);
     },
     setUiHitTest: (hit) => browserInput.setUiHitTest(hit),
-    setActiveMaps: (maps) => browserInput.setActiveMaps(maps),
+    setActiveMaps: (maps, player) => browserInput.setActiveMaps(maps, player),
     applyCursor: (mode) => browserInput.applyCursor(mode),
     cursorState: () => browserInput.cursorState(),
     captureInput: (options, cb) => browserInput.captureInput(options as Parameters<PageBrowserInput['captureInput']>[0], cb as Parameters<PageBrowserInput['captureInput']>[1]),

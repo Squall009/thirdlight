@@ -20,7 +20,12 @@ export interface UiSample {
   west?: boolean;
   /** The pad's top face button (Y on an Xbox pad): a third action (the pad keyboard's space). */
   north?: boolean;
+  /** Whose edge it is, where another player than the first plays at this machine (their number). */
+  player?: number;
 }
+
+/** What a menu edge is of. */
+type UiEdgeName = Exclude<keyof UiSample, 'player'>;
 
 /** The UI edges a pad gives, in the order {@link padUiState} lists them. */
 const PAD_UI_EDGES = ['up', 'down', 'left', 'right', 'submit', 'cancel', 'pause', 'west', 'north'] as const;
@@ -63,8 +68,10 @@ export interface UiPads {
   look(list: ArrayLike<Gamepad | null>): void;
   /** A pad that is not the first player's to use. */
   isTaken(slot: number): boolean;
-  /** A further player's own pad: it drives the menus too. */
-  isAnothers(slot: number): boolean;
+  /** The further player whose own pad it is (null: nobody's): it drives the menus too. */
+  playerOf(slot: number): number | null;
+  /** The further player who has the keyboard (null: it is the first one's). */
+  keyboardPlayer(): number | null;
 }
 
 const NO_EDGES = (): UiSample => ({ up: false, down: false, left: false, right: false, submit: false, cancel: false, pause: false });
@@ -73,11 +80,11 @@ const stickOf = (pad: Gamepad | null): number[] => (pad === null ? [0, 0] : [pad
 
 export function createUiChannel(rebind: Rebind, usePad: (id: string, slot: number) => void, pads: UiPads) {
   /** Menu edges in arrival order; `sample` hands out one per call (fast key bursts keep their order). */
-  const uiQueue: { readonly edge: keyof UiSample; readonly by: number | null }[] = [];
-  const push = (edge: keyof UiSample, by: number | null): void => {
-    if (uiQueue.length < 16) uiQueue.push({ edge, by });
+  const uiQueue: { readonly edge: UiEdgeName; readonly by: number | null; readonly player: number | null }[] = [];
+  const push = (edge: UiEdgeName, by: number | null, player: number | null): void => {
+    if (uiQueue.length < 16) uiQueue.push({ edge, by, player });
   };
-  const pushUi = (k: keyof UiSample): void => push(k, null);
+  const pushUi = (k: UiEdgeName): void => push(k, null, pads.keyboardPlayer());
   let prevUiPad: boolean[] = [];
   /** What the pads the menus do not read as the first player's hold, by slot. */
   const prevOthers = new Map<number, boolean[]>();
@@ -95,9 +102,10 @@ export function createUiChannel(rebind: Rebind, usePad: (id: string, slot: numbe
       const cur = padUiState(buttonsOf(pad), stickOf(pad));
       const before = prevOthers.get(slot);
       prevOthers.set(slot, cur);
-      if (before === undefined || !pads.isAnothers(slot)) return;
+      const player = pads.playerOf(slot);
+      if (before === undefined || player === null) return;
       PAD_UI_EDGES.forEach((k, i) => {
-        if (cur[i] === true && before[i] !== true) push(k, slot);
+        if (cur[i] === true && before[i] !== true) push(k, slot, player);
       });
     });
   };
@@ -140,7 +148,7 @@ export function createUiChannel(rebind: Rebind, usePad: (id: string, slot: numbe
         const cur = padUiState(now, stickOf(pad));
         const edge = (i: number): boolean => cur[i] === true && prevUiPad[i] !== true;
         PAD_UI_EDGES.forEach((k, i) => {
-          if (edge(i)) pushUi(k);
+          if (edge(i)) push(k, null, null);
         });
         prevUiPad = cur;
         readOthers(all);
@@ -156,6 +164,7 @@ export function createUiChannel(rebind: Rebind, usePad: (id: string, slot: numbe
     const next = uiQueue.shift();
     if (next !== undefined) {
       out[next.edge] = true;
+      if (next.player !== null) out.player = next.player;
       edgeBy = next.by;
     }
     return out;
@@ -166,5 +175,7 @@ export function createUiChannel(rebind: Rebind, usePad: (id: string, slot: numbe
     sample,
     /** The pad that drives the menus: the one the last edge came from, else the first player's. */
     padSlot: (): number | null => edgeBy ?? padSlot,
+    /** The first player's pad. */
+    firstPad: (): number | null => padSlot,
   };
 }

@@ -36,7 +36,9 @@ import type { DeviceStorage, ProjectSaveBackend, ProjectSaveService } from './pr
 import type { ProjectSavesObservation } from './host-saves';
 import type { DebugConsole } from './debug-console';
 import type { StatsOverlay } from './stats-overlay';
-import type { UiElementObservation, UiLayerObservation, UiProjector } from './ui-layer';
+import type { PagePart } from './picture-stage';
+import type { ViewProjector } from './player-ui-layers';
+import type { UiElementObservation, UiLayerObservation } from './ui-layer';
 import type { UiHitTarget } from './ui-hit';
 import type { ShellConfigLike, ShellObservation } from './shell';
 
@@ -86,13 +88,13 @@ export interface HostInputOwner {
   activeDevice?(): 'keyboard' | 'gamepad';
   /**
    * A pad keyboard opened (true) or closed (false): the pad that types is held out of the input frames while it is
-   * open, and what it still holds stays out until let go after it closes.
+   * open, and what it still holds stays out until let go after it closes. `player`: the keyboard is that player's own.
    */
-  holdPad?(on: boolean): void;
+  holdPad?(on: boolean, player?: number): void;
   /** The player's pad button style (an input exercise's virtual pad shows it as a real pad's labels do). */
   setPadStyle?(style: import('@thirdlight/project-model').PadStyle): void;
-  /** Only these input action maps feed the frame (null: every map) — a focused UI document's map. */
-  setActiveMaps?(maps: readonly string[] | null): void;
+  /** Only these input action maps feed the frame (null: every map) — a focused UI document's map; `player`: that player's input alone (null: what everybody has). */
+  setActiveMaps?(maps: readonly string[] | null, player?: number): void;
   /** The cursor the game wants (free / locked); the owner locks, releases and hides it. */
   applyCursor?(mode: 'free' | 'locked'): void;
   /** The UI hit test (x, y fractions of the view): the owner reports the pointer over the UI (`overUi`) and leaves presses there to the UI. */
@@ -132,6 +134,16 @@ export interface GameHostInputObservation {
   readonly inputBindings?: ReturnType<InputBindingsController['observe']>;
 }
 
+/** A player's picture on the page. */
+export interface PicturePart {
+  /** The view it is drawn from. */
+  readonly view: string;
+  /** The part of the page that is this player's. */
+  readonly part: PagePart;
+  /** Where the picture is now (null: it rests, as everybody looks at the first one's: one shot for all of them). */
+  readonly shown: PagePart | null;
+}
+
 /** The host's structural render-adapter surface (the three-adapter
  * `SceneAdapter` satisfies it; the edge is types-only). */
 export interface HostRenderAdapter {
@@ -143,8 +155,10 @@ export interface HostRenderAdapter {
   rendererStarting?(): boolean;
   /** The eye as the last frame drew it in a fluid or just over one (null: none): the listener's muffle. */
   underwaterEye?(): { readonly inside: boolean; readonly muffle: number } | null;
-  /** Project an entity or world point through the rendered camera (world-anchored UI widgets). */
-  projectToScreen?: UiProjector;
+  /** Project an entity or world point through the rendered camera (world-anchored UI widgets), or that of one view's picture: where it is on the page. */
+  projectToScreen?: ViewProjector;
+  /** The pictures of a split screen, the first player's first (null: one picture is everybody's; the same list until one changes). */
+  pictureParts?(): readonly PicturePart[] | null;
   /** The scene set revision the last presented frame drew (a transition fades in once it is on screen). */
   presentedSceneRevision?(): number;
   /** Whether the scenes are ready now (no transition waiting, none loading): programs frames build from then on are counted. */

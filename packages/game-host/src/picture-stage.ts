@@ -96,6 +96,11 @@ export class PictureStage {
     });
   }
 
+  /** The parts of the page that so many players have, as it was last laid out. */
+  partsFor(count: number): readonly PagePart[] {
+    return screenPartsOf(this.screen, count).map((p) => screenPartPx(p, this.width, this.height, this.screen.line));
+  }
+
   dispose(): void {
     this.first.style.cssText = this.own;
     this.line.remove();

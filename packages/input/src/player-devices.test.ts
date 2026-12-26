@@ -52,7 +52,7 @@ function table(pads: number, players: LocalPlayers | null = only([1])) {
       }
     },
     key: (code: string) => d.key(code, now),
-    sample: () => d.sample(list(), HAND, now, undefined),
+    sample: () => d.sample(list(), HAND, now, () => undefined),
     /** The game lets everybody in who asked. */
     letIn(from: LocalPlayers): LocalPlayers {
       const n = d.takeRequests();
@@ -93,10 +93,10 @@ describe('joining', () => {
     t.down(1, START);
     t.look();
     expect(t.d.isTaken(1)).toBe(true);
-    expect(t.d.isAnothers(1)).toBe(false); // The game has not let them in yet.
+    expect(t.d.playerOf(1)).toBe(null); // The game has not let them in yet.
     t.letIn(only([1]));
     expect(t.d.devices()).toEqual([{ slot: 2, device: 1 }]);
-    expect(t.d.isAnothers(1)).toBe(true);
+    expect(t.d.playerOf(1)).toBe(2);
     t.up(1, START);
     t.push(1, 1);
     t.look();
@@ -222,7 +222,7 @@ describe('joining', () => {
     t.letIn(two);
     expect(t.d.keyboardTaken).toBe(true);
     expect(t.key('Space')).toBe('another');
-    const frame = t.d.sample(t.list(), { ...HAND, keys: new Set(['KeyD']), sample: { x: 0.5, y: 0.5 } }, 10_000, undefined);
+    const frame = t.d.sample(t.list(), { ...HAND, keys: new Set(['KeyD']), sample: { x: 0.5, y: 0.5 } }, 10_000, () => undefined);
     expect(frame).toMatchObject({ 3: { actions: { move: { x: 1 } }, pointer: { x: 0.5, y: 0.5 }, press: { device: 'keyboard', code: 'Space' } } });
     expect(frame![2]!.pointer).toBeUndefined();
   });

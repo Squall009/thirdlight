@@ -257,8 +257,8 @@ export function createPlayerDevices(given: InputConfigLike) {
     },
     /** Whether a gamepad is not the first player's to play with: another has it, asked for a player with it or gave it back, or they have one and others may come in with this. */
     isTaken: (pad: number): boolean => players !== null && (resting.has(pad) || waiting(pad) || ownerOf(pad) !== null || (shared() && firstPad !== null && firstPad !== pad)),
-    /** Whether the menus read a gamepad: the players' own do, one that asked to join or was given back does not. */
-    isAnothers: (pad: number): boolean => ownerOf(pad) !== null,
+    /** The player besides the first who has a device (null: nobody; one that asked to join or was given back is no player's yet). */
+    playerOf: (device: PlayerDevice): number | null => ownerOf(device)?.slot ?? null,
     /** The keyboard and the mouse are another player's. */
     get keyboardTaken(): boolean {
       return players !== null && ownerOf('keyboard') !== null;
@@ -269,19 +269,24 @@ export function createPlayerDevices(given: InputConfigLike) {
       requests = 0;
       return n;
     },
-    /** What everybody but the first does this sample, by slot (null: there is only the first). */
-    sample(pads: Pads, hand: KeyboardAndMouse, now: number, active: ((action: InputActionLike) => boolean) | undefined): Record<string, PlayerInput> | null {
+    /** What everybody but the first does this sample, by slot (null: there is only the first); `active`: which actions a player has now (undefined: all). */
+    sample(pads: Pads, hand: KeyboardAndMouse, now: number, active: (slot: number) => ((action: InputActionLike) => boolean) | undefined): Record<string, PlayerInput> | null {
       if (others.size === 0) return null;
       const out: Record<string, PlayerInput> = {};
       for (const o of others.values()) {
         const pad = typeof o.device === 'number' ? (pads[o.device] ?? null) : null;
         const keyboard = o.device === 'keyboard';
         const raw: RawDeviceState = keyboard ? { ...NO_INPUT, keys: hand.keys, pressedKeys: hand.pressedKeys, pointer: hand.pointer, now } : { ...NO_INPUT, gamepad: pad, pads: pads.map((p, i) => (i === o.device ? p : null)), now };
-        const actions = o.evaluator.sample(raw, active);
+        const actions = o.evaluator.sample(raw, active(o.slot));
         out[o.slot] = { actions, ...(keyboard && hand.sample !== null ? { pointer: hand.sample } : {}), ...(o.press !== null ? { press: o.press } : {}) };
         o.press = null;
       }
       return out;
+    },
+    /** The gamepad of a player besides the first (null: they have none). */
+    padOf(slot: number): number | null {
+      const device = others.get(slot)?.device;
+      return typeof device === 'number' ? device : null;
     },
     /** Each player's device but the first's, by slot (null: they wait for one). */
     devices: (): readonly { readonly slot: number; readonly device: PlayerDevice | null }[] => [...others.values()].map((o) => ({ slot: o.slot, device: o.device })),
@@ -291,8 +296,8 @@ export function createPlayerDevices(given: InputConfigLike) {
       for (const o of others.values()) o.evaluator = newcomer();
     },
     /** Every other player's evaluator (a suspension, a map switched back on). */
-    each(change: (evaluator: Evaluator) => void): void {
-      for (const o of others.values()) change(o.evaluator);
+    each(change: (evaluator: Evaluator, slot: number) => void): void {
+      for (const o of others.values()) change(o.evaluator, o.slot);
     },
   };
 }
