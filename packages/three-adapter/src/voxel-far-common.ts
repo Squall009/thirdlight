@@ -12,10 +12,11 @@ import { NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, NEAR_LEVEL_NONE, VOXEL_SIZE_M, type
 
 import type { N } from './effects-tsl';
 import { farNdcDepthOf } from './far-depth';
+import { freshTexture, uploadTextureRegion, type RegionUploadRenderer } from './region-texture';
 import { texelTexture3D } from './texel-texture-node';
 
 const TSL: N = TSLTyped;
-const { Fn, abs, cameraFar, cameraNear, cameraPosition, cameraProjectionMatrix, clamp, float, floor, int, ivec3, length, max, min, positionView, positionWorld, select, uniform, vec3, vec4 } = TSL;
+const { Fn, abs, cameraFar, cameraNear, cameraPosition, cameraProjectionMatrix, clamp, float, floor, int, ivec3, length, max, min, positionView, positionWorld, select, uniform, vec2, vec3, vec4 } = TSL;
 
 /** The camera's own normalized depth (NDC z) of a distance `x` along the view axis (standard, reversed and either range alike). */
 function cameraNdc(x: N): N {
@@ -54,18 +55,30 @@ export function farFragmentDepth(viewZ: N): N {
 /** The name a program gives the view z {@link FarCover.behindNear} answers: a program that holds it writes a depth pushed behind the near field. */
 export const BEHIND_NEAR_NAME = 'farBehindNear';
 
+/** Bytes of a chunk in the cover's texture: what the near field hides there, then whether it draws it at level 0. */
+const COVER_TEXEL_BYTES = 2;
+
+/** The cover's texture is made in whole steps of this many chunks a side: a cover a chunk longer than the last still fits. */
+const COVER_ROOM_CHUNKS = 8;
+
 /**
  * The near cover (where the near field draws, by storage chunk: hidden
  * inside, its edge ring apart): a small 3D texture and its corner and
  * size, which a far draw's fragments test their world position against.
+ *
+ * While ground streams in the cover changes nearly every frame, so its
+ * texture is kept and written over in one piece: a new texture a cover
+ * would have every program that reads it bound anew each time. It has room
+ * for more chunks than the cover; what lies past the cover's size is an
+ * earlier one's and is never read.
  */
 export class FarCover {
-  private texture: THREE.Data3DTexture;
-  /** One node for every draw that tests the cover (its texture follows the cover). */
-  private readonly node: N;
-  /** Where the near field draws at level 0 (its liquid with it), and its node. */
-  private zeroTexture: THREE.Data3DTexture;
-  private readonly zeroNode: N;
+  /** By chunk from the cover's corner: red what is hidden there (1, the edge ring ½), green 1 where level 0 draws (its liquid with it). */
+  private texture = coverTexture([1, 1, 1]);
+  /** One node for every draw that tests the cover (its texture is the cover's). */
+  private readonly node: N = texelTexture3D(this.texture);
+  /** The cover's texels as last written, packed to its size (kept for the next cover). */
+  private texels = new Uint8Array(COVER_TEXEL_BYTES);
   /** The cover's corner (world chunks). */
   private min: [number, number, number] = [0, 0, 0];
   private readonly at = uniform(new THREE.Vector3(0, 0, 0));
@@ -85,39 +98,47 @@ export class FarCover {
    */
   sent = false;
 
+  /** `renderer`: what the cover's texture is written through (absent: a cover only the CPU asks). */
   constructor(
     private readonly grid: ChunkGrid,
     private readonly origin: FloatingOrigin,
-  ) {
-    this.texture = coverTexture(new Uint8Array(1), [1, 1, 1]);
-    this.node = texelTexture3D(this.texture);
-    this.zeroTexture = coverTexture(new Uint8Array(1), [1, 1, 1]);
-    this.zeroNode = texelTexture3D(this.zeroTexture);
-  }
+    private readonly renderer?: RegionUploadRenderer,
+  ) {}
 
   set(c: NearCoverWire): void {
-    const old = this.texture;
-    this.texture = coverTexture(c.cells, c.size);
-    (this.node as unknown as { value: THREE.Texture }).value = this.texture;
-    old.dispose();
-    const oldZero = this.zeroTexture;
-    // A level-0 chunk of the one level mask reads as hidden (1) in its own texture.
-    this.zeroTexture = coverTexture(c.levels.map((v) => (v === 0 ? NEAR_COVER_HIDDEN : 0)), c.size);
-    (this.zeroNode as unknown as { value: THREE.Texture }).value = this.zeroTexture;
-    oldZero.dispose();
     this.min = [c.min[0], c.min[1], c.min[2]];
     this.sent = true;
     this.cells = c.cells;
     this.levels = c.levels;
+    const n = c.cells.length;
+    if (this.texels.length < n * COVER_TEXEL_BYTES) this.texels = new Uint8Array(n * COVER_TEXEL_BYTES);
     let covered = 0;
     let edge = 0;
-    for (let i = 0; i < c.cells.length; i++) {
-      if (c.cells[i] === NEAR_COVER_HIDDEN) covered++;
-      else if (c.cells[i] === NEAR_COVER_EDGE) edge++;
+    for (let i = 0; i < n; i++) {
+      const cell = c.cells[i];
+      if (cell === NEAR_COVER_HIDDEN) covered++;
+      else if (cell === NEAR_COVER_EDGE) edge++;
+      // Read normalized: 255 is 1 and 128 is ½.
+      this.texels[i * COVER_TEXEL_BYTES] = cell === NEAR_COVER_HIDDEN ? 255 : cell === NEAR_COVER_EDGE ? 128 : 0;
+      this.texels[i * COVER_TEXEL_BYTES + 1] = c.levels[i] === 0 ? 255 : 0;
     }
+    if (this.renderer !== undefined) this.write(this.renderer, c.size);
     this.state = { min: [...c.min], size: [...c.size], covered, edge };
     (this.size.value as THREE.Vector3).set(c.size[0], c.size[1], c.size[2]);
     this.place();
+  }
+
+  /** The texels of a cover of `size` chunks sent, into a larger texture first where they outgrow it. */
+  private write(renderer: RegionUploadRenderer, size: readonly [number, number, number]): void {
+    const room = this.texture.image as { readonly width: number; readonly height: number; readonly depth: number };
+    if (size[0] > room.width || size[1] > room.height || size[2] > room.depth) {
+      const grown = (has: number, needs: number): number => Math.max(has, Math.ceil(needs / COVER_ROOM_CHUNKS) * COVER_ROOM_CHUNKS);
+      const old = this.texture;
+      this.texture = coverTexture([grown(room.width, size[0]), grown(room.height, size[1]), grown(room.depth, size[2])]);
+      (this.node as unknown as { value: THREE.Texture }).value = this.texture;
+      old.dispose();
+    }
+    uploadTextureRegion(renderer, this.texture, this.texels, { x: 0, y: 0, z: 0, width: size[0], height: size[1], depth: size[2] }, COVER_TEXEL_BYTES);
   }
 
   /** After a floating-origin re-base: the cover's corner again. */
@@ -181,23 +202,23 @@ export class FarCover {
     return v === NEAR_LEVEL_NONE ? null : v;
   }
 
-  /** The cover's value at a world position (metres): 0 outside, ½ in the edge ring, 1 where the far field is hidden. */
-  private value(world: N, node: N = this.node): N {
+  /** The cover's texel at a world position (metres), 0 outside it: red ½ in the edge ring and 1 where the far field is hidden, green 1 where level 0 draws. */
+  private texel(world: N): N {
     const chunkM = float(this.grid.edge * VOXEL_SIZE_M);
     const c = floor(world.sub(this.at).div(chunkM)).toVar();
     const inside = c.x.greaterThanEqual(0).and(c.y.greaterThanEqual(0)).and(c.z.greaterThanEqual(0)).and(c.x.lessThan(this.size.x)).and(c.y.lessThan(this.size.y)).and(c.z.lessThan(this.size.z));
     const at = clamp(c, vec3(0), this.size.sub(1));
-    return select(inside, node.load(ivec3(int(at.x), int(at.y), int(at.z))).r, float(0));
+    return select(inside, this.node.load(ivec3(int(at.x), int(at.y), int(at.z))).rg, vec2(0));
   }
 
   /** Whether a world position (metres) lies in a chunk the near field draws at level 0, liquid and all (a bool node). */
   levelZero(world: N): N {
-    return this.value(world, this.zeroNode).greaterThan(0.75);
+    return this.texel(world).g.greaterThan(0.75);
   }
 
   /** Whether a world position (metres) lies where the near field hides the far field (a bool node). */
   covered(world: N): N {
-    return this.value(world).greaterThan(0.75);
+    return this.texel(world).r.greaterThan(0.75);
   }
 
   /**
@@ -212,24 +233,24 @@ export class FarCover {
     const lo = this.at;
     const hi = this.at.add(this.size.mul(chunkM));
     const reach = length(max(abs(cameraPosition.sub(lo)), abs(cameraPosition.sub(hi))));
-    const v = this.value(world);
+    const v = this.texel(world).r;
     return select(v.greaterThan(0.25).and(v.lessThan(0.75)), min(viewZ, reach.negate()), viewZ).toVar(BEHIND_NEAR_NAME);
   }
 
   dispose(): void {
     this.texture.dispose();
-    this.zeroTexture.dispose();
   }
 }
 
-function coverTexture(cells: Uint8Array, size: readonly [number, number, number]): THREE.Data3DTexture {
-  // Read normalized (r8unorm): a hidden chunk is 1 (255), an edge chunk ½ (128).
-  const t = new THREE.Data3DTexture(cells.map((c) => (c === NEAR_COVER_HIDDEN ? 255 : c === NEAR_COVER_EDGE ? 128 : 0)), size[0], size[1], size[2]);
-  t.format = THREE.RedFormat;
+/** A cover's texture with room for `size` chunks, made on the GPU with no data (zeros) and written a cover at a time. */
+function coverTexture(size: readonly [number, number, number]): THREE.Data3DTexture {
+  const t = new THREE.Data3DTexture(null, size[0], size[1], size[2]);
+  t.format = THREE.RGFormat;
   t.type = THREE.UnsignedByteType;
   t.minFilter = t.magFilter = THREE.NearestFilter;
   t.unpackAlignment = 1;
   t.generateMipmaps = false;
-  t.needsUpdate = true;
-  return t;
+  t.name = 'near cover';
+  t.source.dataReady = false;
+  return freshTexture(t);
 }
