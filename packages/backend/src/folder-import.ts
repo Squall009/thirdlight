@@ -15,13 +15,11 @@
  * command's result, never a reason to refuse the rest.
  *
  * With `partFor` (a rig), every new model is a part of that rig from its
- * first version, so its skinned meshes get their generated levels at this
- * import: each model's bones are checked against the rig's first, and a file
- * the rig cannot wear is rejected alone (never imported as a plain model). A
- * file already imported keeps its record's `partFor`; one whose record names
- * another rig is rejected and left as it is.
+ * first version: each model's bones are checked against the rig's first, and a
+ * file the rig cannot wear is rejected alone (never imported as a plain
+ * model). A file already imported keeps its record's `partFor`; one whose
+ * record names another rig is rejected and left as it is.
  */
-import { MESH_LOD_RATIOS_DEFAULT } from '@thirdlight/project-model/limits';
 import { assetNameOfFile, partBonesRefusal, recordFieldsOf, type FolderImportFile, type PreparedImportFile, type WorkspaceService } from '@thirdlight/workspace';
 
 import type { AssetFileCheck } from './asset-files';
@@ -29,7 +27,7 @@ import { factsArgs, type AssetImport } from './asset-import';
 import type { FileProgress } from './file-progress';
 import type { ModelAsks } from './glb-graph-materials';
 import type { ModelExtraction, TextureExtractionReport } from './model-extraction';
-import { EXTRACT_TEXTURES_ON_NEW_IMPORT } from './model-textures';
+import { modelConversion, type ModelConversion } from './model-textures';
 import type { Ktx2Mode } from './texture-encode';
 
 /** What a folder import did besides the assets it added. */
@@ -70,10 +68,8 @@ type KnownRecord = { assetId: string; partFor?: string; currentVersion: number; 
 const PART_FOR_DIFFERS = 'part_for_differs';
 
 /** What every file of a folder import is imported with. */
-interface ImportSettings {
+interface ImportSettings extends ModelConversion {
   readonly ktx2: Ktx2Mode | undefined;
-  readonly extract: boolean;
-  readonly lods: readonly number[] | null;
 }
 
 /** What a new model's file asks for. */
@@ -104,9 +100,7 @@ export function createFolderImport(deps: FolderImportDeps) {
     if (typeof folder !== 'string') return { ok: true, report: { folder: '', prepared: 0, skipped: [], unsupported: [], rejected: [] } };
     const settings: ImportSettings = {
       ktx2: a['ktx2'] === 'color' || a['ktx2'] === 'normal' || a['ktx2'] === 'data' ? a['ktx2'] : undefined,
-      extract: typeof a['extractTextures'] === 'boolean' ? a['extractTextures'] : EXTRACT_TEXTURES_ON_NEW_IMPORT,
-      // Generated levels only when asked: a new model is drawn as authored by default.
-      lods: a['generateLods'] === true ? MESH_LOD_RATIOS_DEFAULT : null,
+      ...modelConversion(a, null, null),
     };
     const partFor = typeof a['partFor'] === 'string' ? a['partFor'] : undefined;
     const rig = partFor !== undefined ? catalogRecords(projectId).find((r) => r.assetId === partFor) : undefined;
@@ -154,7 +148,7 @@ export function createFolderImport(deps: FolderImportDeps) {
     const models = converts ? scan.filter((f) => f.kind === 'model' && /\.glb$/i.test(f.path) && inspected.get(f.path)?.ok !== false) : [];
     const batch = await deps.extraction?.begin(
       projectId,
-      models.map((f) => ({ source: { path: f.path }, byteLength: f.byteLength, folder: f.path.slice(0, Math.max(0, f.path.lastIndexOf('/'))), stem: f.path.slice(f.path.lastIndexOf('/') + 1).replace(/\.[^.]+$/, ''), extract: settings.extract, lods: settings.lods, skinned: rig !== undefined })),
+      models.map((f) => ({ source: { path: f.path }, byteLength: f.byteLength, folder: f.path.slice(0, Math.max(0, f.path.lastIndexOf('/'))), stem: f.path.slice(f.path.lastIndexOf('/') + 1).replace(/\.[^.]+$/, ''), extract: settings.extract, lods: settings.lods })),
     );
     const importOne = (f: FolderImportFile): Promise<Imported> => {
       const had = inspected.get(f.path);

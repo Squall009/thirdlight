@@ -18,6 +18,7 @@
  * Nothing here changes the project: the callers import what is planned
  * (`model-textures.ts`, `folder-import.ts`).
  */
+import { MODEL_LOD_RATIOS } from '@thirdlight/project-model/limits';
 import { assetNameOfFile, pictureFolderOf, type PreparedImportFile, type WorkspaceService } from '@thirdlight/workspace';
 
 import { factsArgs, type AssetImport } from './asset-import';
@@ -53,6 +54,12 @@ export interface TextureExtractionReport {
   settingsIgnored?: string[];
 }
 
+/**
+ * The levels of detail a model's import generates: at these triangle shares, none (null), or at the engine's if bones
+ * move the model (`with-bones`: a new model nobody said anything about; characters stand about by the dozen).
+ */
+export type LodsWanted = readonly number[] | 'with-bones' | null;
+
 /** A model to convert. */
 export interface ExtractionInput {
   readonly source: ModelSource;
@@ -65,10 +72,7 @@ export interface ExtractionInput {
   readonly stem: string;
   /** Take the pictures out. */
   readonly extract: boolean;
-  /** Generate levels of detail at these triangle shares (null: none). */
-  readonly lods: readonly number[] | null;
-  /** A swappable part's file: its skinned meshes get levels too. */
-  readonly skinned: boolean;
+  readonly lods: LodsWanted;
 }
 
 export interface ExtractionPlan {
@@ -155,7 +159,7 @@ export function createModelExtraction(deps: ModelExtractionDeps) {
   async function begin(projectId: string, inputs: readonly ExtractionInput[]): Promise<Extraction> {
     const reads = await Promise.all(
       inputs.map(async (input) => {
-        const r = await imports.run(projectId, 'readModel', { source: input.source, folder: input.folder, pictures: input.extract }, input.byteLength !== undefined ? { holds: input.byteLength } : {});
+        const r = await imports.run(projectId, 'readModel', { source: input.source, folder: input.folder, pictures: input.extract, bones: input.lods === 'with-bones' }, input.byteLength !== undefined ? { holds: input.byteLength } : {});
         return r.ok && input.digest !== undefined && r.digest !== input.digest ? ({ ok: false, code: 'asset_source_changed', message: 'the model file changed since it was looked at' } satisfies Refused) : r;
       }),
     );
@@ -205,7 +209,7 @@ export function createModelExtraction(deps: ModelExtractionDeps) {
   async function finish(
     projectId: string,
     inputs: readonly ExtractionInput[],
-    reads: readonly ({ ok: true; digest: string; byteLength: number } | Refused)[],
+    reads: readonly ({ ok: true; digest: string; byteLength: number; bones: boolean } | Refused)[],
     uses: readonly (readonly PictureUse[])[],
     tasks: readonly PictureTask[],
     onModel: (() => void) | undefined,
@@ -271,8 +275,9 @@ export function createModelExtraction(deps: ModelExtractionDeps) {
       }
       const report: TextureExtractionReport = { images, created: [] };
       const taken = Object.keys(imagePaths).map(Number);
-      if (taken.length === 0 && input.lods === null) return { ok: true as const, model: null, report, imagePaths: {}, from: new Map<PictureTask, MadePicture>() };
-      const c = await imports.run(projectId, 'convertModel', { source: input.source, digest: r.digest, taken, lods: input.lods, skinned: input.skinned }, { holds: r.byteLength });
+      const lods = input.lods === 'with-bones' ? (r.bones ? MODEL_LOD_RATIOS : null) : input.lods;
+      if (taken.length === 0 && lods === null) return { ok: true as const, model: null, report, imagePaths: {}, from: new Map<PictureTask, MadePicture>() };
+      const c = await imports.run(projectId, 'convertModel', { source: input.source, digest: r.digest, taken, lods }, { holds: r.byteLength });
       if (c.ok && c.lods !== undefined) report.lods = c.lods;
       if (c.ok && c.model !== null) return { ok: true as const, model: c.model, report, imagePaths, from };
       // The model comes in as it is, its pictures inside.

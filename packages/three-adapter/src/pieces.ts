@@ -11,7 +11,7 @@
  *
  * Pure three.js (no loader): safe on the adapter's root subpath.
  */
-import { COLLIDER_3D_LIMITS, LOD_SCREEN_SIZES_DEFAULT, MAX_COLLIDER_EXTENT, MODEL_OCC_RE, colliderFromTriangles, convexFromPoints, convexHull2, lodCullSizeOf, lodDistanceForSize, lodScreenSizesFor, roundMm, TRIM_DATA_OCCLUSION, TRIM_DATA_WETNESS, type ModelLodSettings } from '@thirdlight/project-model';
+import { COLLIDER_3D_LIMITS, LOD_SCREEN_SIZES_DEFAULT, MAX_COLLIDER_EXTENT, MODEL_OCC_RE, colliderFromTriangles, convexFromPoints, convexHull2, lodCullSizeOf, lodDistanceForSize, lodErrorOf, lodScreenSizesFor, roundMm, TRIM_DATA_OCCLUSION, TRIM_DATA_WETNESS, type ModelLodSettings } from '@thirdlight/project-model';
 import * as THREE from 'three';
 
 import { LOD_CULL_LEVEL_KEY, LOD_MODEL_SCALE_KEY } from './lod-switch';
@@ -150,7 +150,8 @@ export function stripCollisionNodes(root: THREE.Object3D): void {
  * same place in the hierarchy (identity transform, so each level keeps its
  * own local transform and skinned levels keep their bind). Switch distances
  * come from the LOD0 bounding sphere and the model's screen sizes (`lod`,
- * else {@link LOD_SCREEN_FRACTIONS}). With a cull size, an empty last level
+ * else where a level says it is as good as LOD0, else
+ * {@link LOD_SCREEN_FRACTIONS}). With a cull size, an empty last level
  * takes over below it (levels that would only show past it are left out),
  * and a model without levels gets one LOD around all of it for that.
  */
@@ -181,7 +182,7 @@ export function applyLodGroups(root: THREE.Object3D, lod?: ModelLodSettings): nu
       if (list.length < 2 && cullSize <= 0) continue;
       list.sort((a, b) => a.level - b.level);
       const radius = boundingRadius(list[0]!.object);
-      const sizes = lodScreenSizesFor(lod, list.length);
+      const sizes = lodScreenSizesFor(lod, list.length, list.slice(1).map((l) => lodErrorOf(l.object.userData)));
       const group = new THREE.LOD();
       group.name = `${base}_LOD`;
       for (const l of list) parent.remove(l.object);
@@ -251,6 +252,28 @@ function cullOutsideGroups(root: THREE.Object3D, groups: ReadonlySet<THREE.Objec
     }
   };
   visit(root);
+}
+
+/** Where a skinned mesh stands in its piece's levels. */
+export interface PieceLevel {
+  readonly level: number;
+  readonly levels: number;
+  /** How far its surface lies from the finest level's (m, in the frame it is bound in; 0: it is that level; null: its file does not say). */
+  readonly error: number | null;
+}
+
+/** Grow `box` by a skinned mesh's bounds where it was bound (nothing when its geometry has no positions). */
+export function growByBind(box: THREE.Box3, mesh: { readonly geometry: THREE.BufferGeometry; readonly bindMatrix: THREE.Matrix4 }): THREE.Box3 {
+  if (mesh.geometry.boundingBox === null) mesh.geometry.computeBoundingBox();
+  const b = mesh.geometry.boundingBox;
+  return b === null ? box : box.union(b.clone().applyMatrix4(mesh.bindMatrix));
+}
+
+/** The {@link PieceLevel.error} at `level` of a piece whose finest level fills `finest` (`extras`: the level node's custom properties). */
+export function levelErrorIn(finest: THREE.Box3, level: number, extras: unknown): number | null {
+  if (level === 0) return 0;
+  const share = lodErrorOf(extras);
+  return share === null || finest.isEmpty() ? null : share * finest.min.distanceTo(finest.max);
 }
 
 /** The levels of one LOD group, then its empty cull level (when its cull size leaves room for one). */

@@ -9,10 +9,13 @@
  * - Wearing a part with more levels than the rig adds levels; taking it off
  *   removes them.
  * - Past the rig's cull size the character draws no part (and no body).
+ * - Without the rig's own sizes, a level of the character takes over where its
+ *   worst member's difference is too small to see, when all of them say.
  */
 import * as THREE from 'three';
 import { createResourceManager } from '@thirdlight/runtime';
-import { lodDistanceForSize, type ModelLodSettings } from '@thirdlight/project-model';
+import { LOD_ERROR_SCREEN, LOD_REFERENCE_FOV_DEG, LOD_SCREEN_SIZES_DEFAULT, lodDistanceForSize, type ModelLodSettings } from '@thirdlight/project-model';
+import { glbBytes, readGlb } from '@thirdlight/shared';
 import { CHARACTER_LOD_NAME, CHARACTER_PART_KEY, createModelsRealization, type ModelsRealization, type SceneAdapterModelAsset } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { describe, expect, it } from 'vitest';
@@ -170,5 +173,38 @@ describe('LOD together', () => {
     frame(w, cullAt * 1.2);
     expect(drawn(w).size).toBe(0);
     w.r.dispose();
+  });
+
+  it('a level of the character is as good as its worst member says; one member that does not say leaves it at the default sizes', async () => {
+    /** A part's file whose levels say how far they lie from the first. */
+    const saying = (file: Uint8Array, errors: readonly number[]): Uint8Array => {
+      const { json, bin } = readGlb(file) as { json: { nodes: { name: string; extras?: unknown }[] }; bin: Uint8Array };
+      errors.forEach((lodError, i) => void (json.nodes.find((n) => n.name === `figure_LOD${i + 1}`)!.extras = { lodError }));
+      return glbBytes(JSON.stringify(json), bin);
+    };
+    const [legs, chest] = [PARTS['asset-legs']!.file, PARTS['asset-chest']!.file];
+    PARTS['said-legs'] = { file: saying(legs, [0.001, 0.02]), levels: 3 };
+    PARTS['said-chest'] = { file: saying(chest, [0.004, 0.01]), levels: 3 };
+    const distances = async (slots: Record<string, string>): Promise<number[]> => {
+      const w = world(slots);
+      expect(await w.r.settled()).toMatchObject({ ok: true });
+      const out = characterLod(w).levels.slice(1).map((l) => l.distance);
+      w.r.dispose();
+      return out;
+    };
+    // The metres a level is off: its share of the part's own size, the diagonal of its bounds at rest.
+    const sizeOf = (file: Uint8Array): number => {
+      const a = (readGlb(file) as { json: { accessors: { min: number[]; max: number[] }[] } }).json.accessors[0]!;
+      return Math.hypot(...a.max.map((v, i) => v - a.min[i]!));
+    };
+    const metres = [Math.max(0.001 * sizeOf(legs), 0.004 * sizeOf(chest)), Math.max(0.02 * sizeOf(legs), 0.01 * sizeOf(chest))];
+    expect(metres[0]).toBe(0.004 * sizeOf(chest));
+    expect(metres[1]).toBe(0.02 * sizeOf(legs));
+    const said = await distances({ legs: 'said-legs', chest: 'said-chest', feet: 'asset-boots' });
+    // So many metres off are the share of the view's height that cannot be seen from this far, whatever the character's own size.
+    const from = (m: number): number => m / (2 * Math.tan((LOD_REFERENCE_FOV_DEG * Math.PI) / 360) * LOD_ERROR_SCREEN);
+    expect(said).toEqual(metres.map((m) => expect.closeTo(from(m), 1)));
+    const some = await distances({ legs: 'said-legs', chest: 'asset-chest', feet: 'asset-boots' });
+    expect(some[0]! / some[1]!).toBeCloseTo(LOD_SCREEN_SIZES_DEFAULT[1]! / LOD_SCREEN_SIZES_DEFAULT[0]!, 6);
   });
 });

@@ -73,30 +73,39 @@ export interface MeshSimplifier {
   simplify(input: SimplifyMeshInput, options: SimplifyOptions): SimplifiedMesh;
   /**
    * Levels 1… of a mesh at the given triangle shares of the original
-   * (default {@link MESH_LOD_RATIOS_DEFAULT}), each made from the one before.
-   * The chain stops at the first level that is not below
+   * (default {@link MESH_LOD_RATIOS_DEFAULT}), each made from the one before,
+   * or from the original (`fromFull`): slower, and each level's error is then
+   * its own, where along a chain it is the sum of the steps, about twice what
+   * is found by the third. The levels stop at the first that is not below
    * {@link MESH_LOD_KEEP_SHARE} of the previous one's triangles (its error
    * bound was reached first), so a mesh that cannot get simpler gets fewer
    * levels or none.
    */
-  levels(input: SimplifyMeshInput, ratios?: readonly number[], options?: { lockBorder?: boolean }): SimplifiedMesh[];
+  levels(input: SimplifyMeshInput, ratios?: readonly number[], options?: { lockBorder?: boolean; fromFull?: boolean }): SimplifiedMesh[];
+  /**
+   * The same triangles in an order that comes back to a vertex soon after it
+   * was used: a GPU keeps the last few vertices it has worked out, and works
+   * one out again when a triangle asks for it later.
+   */
+  order(indices: Uint32Array): Uint32Array;
 }
 
 type Meshopt = (typeof import('meshoptimizer/simplifier'))['MeshoptSimplifier'];
+type MeshoptOrder = Pick<(typeof import('meshoptimizer/encoder'))['MeshoptEncoder'], 'reorderMesh'>;
 
 let loading: Promise<MeshSimplifier> | null = null;
 
 /** The simplifier, its WebAssembly module loaded (once per process or page). */
 export function loadMeshSimplifier(): Promise<MeshSimplifier> {
-  loading ??= import('meshoptimizer/simplifier').then(async ({ MeshoptSimplifier }) => {
-    if (!MeshoptSimplifier.supported) throw new Error('mesh simplification needs WebAssembly');
-    await MeshoptSimplifier.ready;
-    return simplifierOver(MeshoptSimplifier);
+  loading ??= Promise.all([import('meshoptimizer/simplifier'), import('meshoptimizer/encoder')]).then(async ([{ MeshoptSimplifier }, { MeshoptEncoder }]) => {
+    if (!MeshoptSimplifier.supported || !MeshoptEncoder.supported) throw new Error('mesh simplification needs WebAssembly');
+    await Promise.all([MeshoptSimplifier.ready, MeshoptEncoder.ready]);
+    return simplifierOver(MeshoptSimplifier, MeshoptEncoder);
   });
   return loading;
 }
 
-function simplifierOver(m: Meshopt): MeshSimplifier {
+function simplifierOver(m: Meshopt, encoder: MeshoptOrder): MeshSimplifier {
   const indicesOf = (input: SimplifyMeshInput): Uint32Array => {
     if (input.indices instanceof Uint32Array) return input.indices;
     if (input.indices !== null) return new Uint32Array(input.indices);
@@ -129,17 +138,27 @@ function simplifierOver(m: Meshopt): MeshSimplifier {
       const original = indicesOf(input);
       const scale = m.getScale(input.positions, 3);
       const out: SimplifiedMesh[] = [];
-      let from = original;
       for (const ratio of ratios) {
         check(input, ratio);
+        const before = out.at(-1);
+        const from = options.fromFull === true ? original : (before?.indices ?? original);
         const [indices, error] = run(input, from, Math.min(from.length, target(original.length, ratio)), errorFor(ratio, undefined), options.lockBorder === true);
-        if (indices.length === 0 || indices.length > from.length * MESH_LOD_KEEP_SHARE) break;
+        if (indices.length === 0 || indices.length > (before?.indices ?? original).length * MESH_LOD_KEEP_SHARE) break;
         // The error of a level made from the one before adds up along the chain: kept as the sum, an upper bound.
-        const total = error + (out.at(-1)?.error ?? 0);
+        const total = from === original ? Math.max(error, before?.error ?? 0) : error + before!.error;
         out.push({ indices, triangles: indices.length / 3, error: total, errorAbsolute: total * scale });
-        from = indices;
       }
       return out;
+    },
+    order(indices) {
+      const out = new Uint32Array(indices);
+      // It numbers the vertices anew as well: the vertex data is shared and stays, so each goes back to its own number.
+      const [renumbered] = encoder.reorderMesh(out, true, false);
+      const own = new Uint32Array(renumbered.length);
+      renumbered.forEach((to, from) => {
+        if (to < own.length) own[to] = from;
+      });
+      return out.map((v) => own[v]!);
     },
   };
 }
