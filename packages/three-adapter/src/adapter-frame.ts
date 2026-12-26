@@ -412,9 +412,11 @@ export class AdapterFrame {
           p.state.camera === null
             ? null
             : (objects, reason) => {
-                // The next picture has all its programs: nothing goes on under lights gone, or with what no lamp needs now.
+                // The next picture has all its programs, built for its lights: none goes on under those gone, or with what no
+                // lamp needs now, and the light of its sky is there.
                 if (reason === 'start' || reason === 'scene' || reason === 'quality') {
                   p.turns.cut();
+                  p.environment.renderer?.settle();
                   p.lights.followCamera(camera);
                   p.clusters.syncLight(true);
                 }

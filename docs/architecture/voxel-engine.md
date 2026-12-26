@@ -929,7 +929,9 @@ page in the same commit.
   draws in place of over a hundred. The shared draw comes after every other opaque draw but the kit pieces: it has no
   place of its own by distance, and drawn first or among the props it shades what they hide (a quarter more GPU time
   in the first pass). A surface draws alone where a decal reaches it, where a see-through subject fades it, with
-  relief (its vertices have more to them), and until the shared programs are built in the background.
+  relief (its vertices have more to them), and until the shared programs are built in the background. A live frame
+  leaves out a draw without its program (`first-draws.ts`), never the ground: the surfaces are drawn in place of their
+  shared draw until it has one, and that goes on drawing a surface that is to draw alone and has none yet.
 - **Relief displacement** is off on every tier and **detail-piece LODs** do not exist: both deferred by the
   owner. The **mesh far field** is a fallback behind a switch.
 - **Lighting of voxels**: in Play and exports the near field's surfaces (level 0 and the level 1–2 mesh rings) and
@@ -1111,7 +1113,10 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   failed compiles and give-ups) and evicted per object when build reuse finally releases a node build or pipeline
   (`listenBuildReleased`). Relief surface and plain shadow caster programs warm lazily if a quality switch turns
   relief on after world open (`VoxelChunkView.warmRelief`). A program a drawn frame still builds after ready is counted by material and pass in the
-  adapter's diagnostics (`programsAfterReady`; the aim is none). A transition with `waitReady` ends on a ready scene; on a scene already loaded (the start scene) it holds the view
+  adapter's diagnostics (`programsAfterReady`; the aim is none). What three keys every lit program by is there before
+  the first is built (`adapter-frame.ts`: the scene's lights, the lamps' one light, its fog and the light of its sky, a
+  black one while the sky's picture is on its way): one that came with the first picture would have all of them built
+  again, and left out of the frames until then. A transition with `waitReady` ends on a ready scene; on a scene already loaded (the start scene) it holds the view
   the same way. All within `SCENE_READY_WAIT_S`. The volume's whole settle is not waited for. The near field, the far
   field and the light are asked only until the scene is first ready after its load; collision every time.
 - **Workers.** A page's voxel workers are one count (`@thirdlight/voxel` `worker-budget.ts`, `voxelWorkerCount`): the
@@ -1328,7 +1333,9 @@ merged cell's members, `STAND_INS_KEY`) drawn in its place, and its program buil
 past `FIRST_DRAW_HURRY_MS`; past `FIRST_DRAW_WAIT_MS` the draw builds it, one at a time). It waits for its textures the
 same way (`first-textures.ts`): three sends all a draw wears in the frame that first draws it, so while a game's frames
 are shown they go ahead of it, as many a frame as the arbiter's `firstTextures` slice holds (one larger than that in a
-frame that sent nothing before it); those of a draw built ahead go before its turn. Three keys every lit program
+frame that sent nothing before it); those of a draw built ahead go before its turn. What is on the screen and is given
+another look keeps the one it had until the new one was drawn: with its program there the device may still be making the
+pipeline, and three leaves such a draw out. Three keys every lit program
 by the scene's lights, fog and sky, so a lamp of a new kind or a light that begins to cast makes all of them others. No
 frame waits for that either (`lighting-turns.ts`): what is on the screen goes on being drawn under the lights node it was
 made with, whose key is kept, while the warmer builds the scene's programs for the lights as they are now in the
