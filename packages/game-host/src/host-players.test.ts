@@ -8,7 +8,7 @@ import { resolvePlayers, type PlayersConfig } from '@thirdlight/project-model';
 import type { LocalPlayers } from '@thirdlight/input';
 import type { PlayersControl, PlayerView, Runtime, RuntimeSnapshot } from '@thirdlight/runtime';
 
-import { createHostPlayers, localPlayersOf, remotePlayers } from './host-players';
+import { createHostPlayers, localPlayersOf, playersObservation, remotePlayers } from './host-players';
 import type { SimCommand } from './sim-protocol';
 
 const player = (slot: number, local = true): PlayerView => ({ slot, id: `p-${slot}`, name: '', local, entityId: null });
@@ -69,6 +69,30 @@ describe('the host', () => {
     state.presses = 1;
     frame();
     expect([state.told, state.joined]).toEqual([[], 0]);
+  });
+});
+
+describe('what an observer sees of the players', () => {
+  const hero = { id: 'hero', components: { controller: {} } };
+  const runtime = (entities: readonly object[], view: readonly PlayerView[]) => ({
+    getInterpolatedState: () => ({ ok: true, state: { transforms: [{ id: 'hero', position: [1, 2, 3] }, { id: 'spawn-1', position: [4, 5, 6] }] } }),
+    sceneSet: () => ({ batches: [{ entities }] }),
+    players: { view: () => view },
+  }) as unknown as Runtime;
+  const snapshot = (players?: PlayersConfig) => ({ scene: { entities: [hero] }, ...(players !== undefined ? { players } : {}) }) as unknown as RuntimeSnapshot;
+
+  it('a game of one player: where their object is, and no list', () => {
+    expect(playersObservation(snapshot(), runtime([hero], []))).toEqual({ player: { x: 1, y: 2, z: 3 } });
+  });
+
+  it('several placed characters are listed in order', () => {
+    expect(playersObservation(snapshot(), runtime([hero, { ...hero, id: 'spawn-1' }], [])).players).toEqual([{ id: 'hero', x: 1, y: 2, z: 3 }, { id: 'spawn-1', x: 4, y: 5, z: 6 }]);
+  });
+
+  it('who plays, with the object they drive and where it is', () => {
+    const seen = playersObservation(snapshot({ max: 4 }), runtime([hero], [{ ...player(1), entityId: 'hero' }, { ...player(2), entityId: 'spawn-1' }, player(3)]));
+    expect(seen.player).toEqual({ x: 1, y: 2, z: 3 });
+    expect(seen.playing!.map(({ slot, x, y, z }) => [slot, x, y, z])).toEqual([[1, 1, 2, 3], [2, 4, 5, 6], [3, undefined, undefined, undefined]]);
   });
 });
 

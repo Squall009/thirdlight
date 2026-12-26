@@ -38,9 +38,25 @@ export function createHostPlayers(snapshot: RuntimeSnapshot, input: Pick<HostInp
   };
 }
 
-/** Who plays (in a project with player settings), and where each player controller's object is (in a game with several). */
-export function playersObservation(snapshot: RuntimeSnapshot, rt: Runtime, placed: NonNullable<GameHostObservation['players']>, several: boolean): Pick<GameHostObservation, 'players' | 'playing'> {
-  return { ...(several ? { players: placed } : {}), ...(snapshot.players !== undefined && rt.players !== undefined ? { playing: rt.players.view() } : {}) };
+/** Where the players are: the first player controller's object, every one's when there are several, and (in a project with player settings) who plays, with the object they drive. */
+export function playersObservation(snapshot: RuntimeSnapshot, rt: Runtime): Pick<GameHostObservation, 'player' | 'players' | 'playing'> {
+  // The start set's controllers, then those that arrived with later scenes, in load order (the runtime's order).
+  const entities = [snapshot.scene.entities, ...(rt.sceneSet?.().batches.map((b) => b.entities) ?? [])].flat();
+  const controllers = [...new Set(entities.filter((e) => ((e.components ?? {}) as unknown as Record<string, unknown>)['controller'] !== undefined).map((e) => e.id))];
+  const view = snapshot.players !== undefined ? rt.players?.view() : undefined;
+  if (controllers.length === 0 && view === undefined) return {};
+  const drawn = rt.getInterpolatedState();
+  const at = new Map((drawn.ok ? drawn.state.transforms : []).map((t) => [t.id, { x: t.position[0], y: t.position[1], z: t.position[2] }]));
+  const placed = controllers.flatMap((id) => {
+    const position = at.get(id);
+    return position !== undefined ? [{ id, ...position }] : [];
+  });
+  const first = at.get(controllers[0] ?? '');
+  return {
+    ...(first !== undefined ? { player: first } : {}),
+    ...(controllers.length > 1 ? { players: placed } : {}),
+    ...(view !== undefined ? { playing: view.map((p) => ({ ...p, ...(p.entityId !== null ? at.get(p.entityId) : undefined) })) } : {}),
+  };
 }
 
 /** The players as the page reaches them while the simulation runs in its worker: everybody as of its last frame, and what joins and leaves goes there. */
