@@ -368,6 +368,20 @@ describe('a move made once', () => {
     }
   });
 
+  it('plays on evenly over something of another shape, where the nearest place on its own way leaps, and ends with the move', () => {
+    for (const [top, near, far] of [[0.5, 0.4, 1.2], [0.9, 0.3, 0.9]] as const) {
+      const c = character();
+      c.go(1, 3);
+      const played: number[] = [];
+      make(c, 'vault', (u) => overIt(top, near, far, u), 30, same, () => played.push(c.match.clips().slice(-1)[0]!.time));
+      const steps = played.slice(1).map((t, i) => t - played[i]!);
+      // 0.8 s of the clip in 30 steps.
+      expect(Math.max(...steps), `${top} m high`).toBeLessThan((3 * 0.8) / 30);
+      expect(Math.min(...steps)).toBeGreaterThanOrEqual(0);
+      expect(played[played.length - 1]).toBeGreaterThan(0.7);
+    }
+  });
+
   it('is picked by the way it goes, and another one of its kind begins anew', () => {
     const c = character();
     for (let i = 0; i < 20; i += 1) c.step(c.at, hands('hang'));

@@ -37,6 +37,8 @@ export function walker(clips: AnimatorClips, bones: readonly string[]): Command 
   const below = (s: Json): Json => ({ ...s, position: [(s['position'] as number[])[0]! + 280, (s['position'] as number[])[1]!] });
   const matched = [
     ...TAKES.map(({ name, use }) => ({ ...recorded.get(name)!, ...(use !== undefined ? { use } : {}) })),
+    // A fall that lasts longer than a jump: it goes round.
+    { ...own.get('Airborne')!, use: 'air' },
     ...MOVES.map(({ clip, use }) => ({ ...climbing.get(clip.name)!, use })),
   ];
   const nothing = (id: string): Json => ({ id, name: 'Nothing', motion: { kind: 'empty' }, speed: 1, loop: true, position: [320, 160] });
@@ -56,7 +58,7 @@ export function walker(clips: AnimatorClips, bones: readonly string[]): Command 
           { name: 'shove', type: 'trigger' },
         ],
         states: [
-          // The hips of recorded people sink and rise with their steps: the feet say where the ground is.
+          // Clips made in place among them (a fall) would leave it open which bone carries the rest.
           { id: 'matched', name: 'Matched', motion: { kind: 'match', clips: matched, root: 'root', feet: ['foot_L', 'foot_R'] }, speed: 1, loop: true, position: [180, 180] },
           ...usual.states.map(below),
         ],

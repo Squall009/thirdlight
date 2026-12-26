@@ -118,6 +118,19 @@ describe('a player with a matching state', () => {
     expect(g.warnings).toEqual([]);
   });
 
+  it('begins where its first step finds its object, whoever drew it before that', () => {
+    const [drawn, unseen] = [game(), game()];
+    // The simulation in its worker is drawn before it steps, the one in the page is not.
+    expect(drawn.off()).toBeLessThan(1e-9);
+    for (const g of [drawn, unseen]) {
+      g.player.position[0] += 0.3;
+      g.go(DT);
+      expect(g.off()).toBeLessThan(1e-9);
+      g.go(0.5, 1, 0.5);
+    }
+    expect(drawn.pose()).toEqual(unseen.pose());
+  });
+
   it('keeps the feet that stand on their spots', () => {
     const g = game();
     g.go(2, 1, 0.5);

@@ -7,6 +7,7 @@
     {"path": "tests/integration/voxel-world/voxel-fluid-formats.test.ts", "s": 178},
     {"path": "tools/voxel-bench/stream-speed.test.ts", "s": 124},
     {"path": "tools/voxel-bench/collision.test.ts", "s": 84},
+    {"path": "tests/integration/motion/yard.test.ts", "s": 70},
     {"path": "tools/voxel-bench/stream.test.ts", "s": 65},
     {"path": "tools/voxel-bench/level-materials.test.ts", "s": 63},
     {"path": "tools/voxel-bench/mesh-cases.test.ts", "s": 63},

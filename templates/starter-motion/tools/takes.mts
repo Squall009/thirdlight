@@ -66,7 +66,7 @@ const RECORDED: readonly Take[] = [
     'Run and jump': 'C19_RunToJumpToWalk',
   }),
   ...jumps('jumps', { 'Jump low': [1.58, 2], 'Jump high': [4.8, 5.35], 'Jump far': [13.57, 14.1], 'Hurdle low': [38.15, 38.57], 'Hurdle long': [52.67, 53.07], 'Hurdle high': [65.95, 66.45] }),
-  ...jumps('jump_extra', { 'Jump up': [1.45, 2], 'Jump ahead': [9.25, 9.75] }),
+  ...jumps('jump_extra', { 'Jump on the spot': [1.45, 2], 'Jump ahead': [9.25, 9.75] }),
   ...PUSHES.map((p): Take => {
     const [, how, side, nr] = /^([HML])(\d+)_(\d)$/.exec(p)!;
     return { name: `Pushed ${HARD[how!]!} ${SIDES[side as keyof typeof SIDES]} ${nr}`, source: 'pushes', file: `${PUSHED}/P${p}/P${p}`, use: 'pushed' };

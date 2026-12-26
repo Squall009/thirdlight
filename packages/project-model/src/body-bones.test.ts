@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { findFeet } from './body-bones';
+import { findFeet, findHands } from './body-bones';
 
 /** A body of nested names: `[name, ...children]`. */
 type Tree = readonly [string, ...Tree[]] | readonly [string];
@@ -31,5 +31,16 @@ describe("a rig's feet by their names", () => {
     expect(findFeet(rig(['rig', ['foot_L'], ['foot_R']]))).toBeNull();
     expect(findFeet(rig(['door', ['hinge', ['handle']]]))).toBeNull();
     expect(findFeet([])).toBeNull();
+  });
+});
+
+describe("a rig's hands by their names", () => {
+  const arms = (chest: string, ...names: [string, string, string, string][]): { name: string; parent: number }[] => rig([chest, ...names.map(([upper, lower, hand, finger]): Tree => [upper, [lower, [hand, [finger]]]])]);
+
+  it('reads the names the common tools give, and no finger, weapon or control', () => {
+    expect(findHands(arms('mixamorigSpine2', ['mixamorigLeftArm', 'mixamorigLeftForeArm', 'mixamorigLeftHand', 'mixamorigLeftHandIndex1'], ['mixamorigRightArm', 'mixamorigRightForeArm', 'mixamorigRightHand', 'mixamorigRightHandIndex1']))).toEqual(['mixamorigLeftHand', 'mixamorigRightHand']);
+    expect(findHands(arms('chest', ['upperarm_R', 'forearm_R', 'hand_R', 'hand_R_grip'], ['upperarm_L', 'forearm_L', 'hand_L', 'hand_L_grip']))).toEqual(['hand_L', 'hand_R']);
+    expect(findHands(arms('Chest', ['LeftShoulder', 'LeftElbow', 'LeftWrist', 'LeftThumb'], ['RightShoulder', 'RightElbow', 'RightWrist', 'RightThumb']))).toEqual(['LeftWrist', 'RightWrist']);
+    expect(findHands(rig(['rig', ['hand_ik_L'], ['hand_ik_R'], ['hips', ['thigh_L', ['shin_L', ['foot_L']]]]]))).toBeNull();
   });
 });

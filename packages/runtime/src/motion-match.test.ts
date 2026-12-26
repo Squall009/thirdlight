@@ -23,16 +23,17 @@ function player(motion = MOTION, scale = 1) {
   const match = new MotionMatch(motion, FRAMES, path);
   const seen: string[] = [];
   let apart = 0;
-  /** Steer to `speed` metres a second toward `heading` (null: stand) for a while. */
-  const go = (seconds: number, speed: number, heading: number | null, rate = 1): void => {
+  /** Steer to `speed` metres a second toward `heading` (null: stand) for a while; a wall may stop it all at once. */
+  const go = (seconds: number, speed: number, heading: number | null, rate = 1, wall = Infinity): void => {
     for (let i = 0; i < Math.round(seconds / DT); i += 1) {
-      const [toX, toZ] = heading === null ? [0, 0] : [Math.sin(heading) * speed, Math.cos(heading) * speed];
+      const against = at.z >= wall ? ([0, 1] as const) : null;
+      const [toX, toZ] = heading === null || against !== null ? [0, 0] : [Math.sin(heading) * speed, Math.cos(heading) * speed];
       const acceleration = ACCELERATION * scale;
-      [at.vx, at.vz] = approach2(at.vx, at.vz, toX, toZ, acceleration * DT);
+      [at.vx, at.vz] = against !== null ? [0, 0] : approach2(at.vx, at.vz, toX, toZ, acceleration * DT);
       if (heading !== null) at.yaw = turnToward(at.yaw, heading, TURN * DT);
       at.x += at.vx * DT;
-      at.z += at.vz * DT;
-      path.move(at.x, at.z, at.yaw, scale, { vx: at.vx, vz: at.vz, toX, toZ, acceleration, deceleration: acceleration, turn: heading === null ? 0 : angleDelta(at.yaw, heading), turnSpeed: TURN }, DT);
+      at.z = Math.min(wall, at.z + at.vz * DT);
+      path.move(at.x, at.z, at.yaw, scale, { vx: at.vx, vz: at.vz, toX, toZ, acceleration, deceleration: acceleration, turn: heading === null ? 0 : angleDelta(at.yaw, heading), turnSpeed: TURN, against }, DT);
       match.step(DT, rate);
       const newest = match.clips()[match.clips().length - 1]!.clip;
       if (seen[seen.length - 1] !== newest) seen.push(newest);
@@ -74,6 +75,40 @@ describe('matching', () => {
     p.go(4, 1, 3);
     expect(p.match.apart().distance).toBeLessThan(0.05);
     expect(Math.abs(p.match.apart().turn)).toBeLessThan(0.05);
+  });
+
+  it('comes to rest where its object is, with small steps, and goes on standing', () => {
+    for (const heading of [0, 2, -1]) {
+      const p = player();
+      p.go(1.3, 3, heading);
+      // Its object stops at once: no clip does that, so it ends up elsewhere.
+      p.at.vx = p.at.vz = 0;
+      p.go(0.2, 0, null);
+      expect(p.match.rests).toBe(false);
+      p.go(3, 0, null);
+      expect(p.apart()).toBeGreaterThan(0.15);
+      expect(p.match.rests).toBe(true);
+      expect(p.match.apart().distance).toBeLessThan(0.01);
+      expect(Math.abs(p.match.apart().turn)).toBeLessThan(0.05);
+      const { taken } = p.match;
+      p.go(6, 0, null);
+      expect(shows(p.match)).toBe('Stand');
+      expect(p.match.taken).toBe(taken);
+      p.go(0.5, 1, heading);
+      expect(p.match.rests).toBe(false);
+    }
+  });
+
+  it('stays out of a wall that stops its object', () => {
+    const p = player();
+    // Three and a half metres to the wall at a run, and on against it: the run carries the body on, but no further than a twentieth of the legs' length.
+    let into = 0;
+    for (let i = 0; i < 150; i += 1) {
+      p.go(DT, 3, 0, 1, 0.5);
+      if (p.at.vz === 0) into = Math.max(into, p.match.apart().distance);
+    }
+    expect(p.at.z).toBe(0.5);
+    expect(into).toBeLessThan(0.05 * FRAMES.legs + 1e-6);
   });
 
   it('fades: the weights sum to one, the newest rises, and few parts play at once', () => {

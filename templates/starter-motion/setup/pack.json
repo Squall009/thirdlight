@@ -10,8 +10,8 @@
    "kind": "model",
    "displayName": "Movement",
    "file": "Movement.glb",
-   "sha256": "b9f6ffe9cffa1720deb92983d323e1b377040a1ab09bc6fcad2ceace2f0449ab",
-   "bytes": 1729708
+   "sha256": "454601157aae23aaf1ee6140714e4993d0e55cb00171d6e6adbc8893d0fb17ad",
+   "bytes": 1729716
   },
   {
    "assetId": "climbing",
@@ -367,7 +367,7 @@
          },
          {
           "assetId": "movement",
-          "clip": "Jump up",
+          "clip": "Jump on the spot",
           "duration": 3.066666603088379
          },
          {
@@ -549,6 +549,12 @@
           "clip": "Pushed back mirrored",
           "duration": 2.066666603088379,
           "use": "pushed"
+         },
+         {
+          "assetId": "starter-character",
+          "clip": "Airborne",
+          "duration": 0.800000011920929,
+          "use": "air"
          },
          {
           "assetId": "climbing",

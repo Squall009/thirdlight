@@ -77,6 +77,8 @@ export class MatchedBody implements AnimatorMatchStage {
       for (const p of playing) p.match.carry(x, z);
       for (const feet of this.feet.values()) feet?.carry(x, z);
     }
+    // It begins where its first step finds it: only who drew it before that knows where it was until then.
+    if (this.bones === null) this.path.seen = false;
     this.see(going, dt);
     this.path.does = going.does;
     if (this.path.placed) for (const feet of this.feet.values()) feet?.reset();

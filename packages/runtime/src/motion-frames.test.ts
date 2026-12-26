@@ -128,6 +128,29 @@ describe('the search', () => {
     expect(search.nearest(wanted)!.distance).toBeLessThan(1e-3);
   });
 
+  it('would rather not begin what has to be left soon, nor stand where that lasts for a moment only', () => {
+    const f = known(framesOf());
+    const wanted = wantedFrame();
+    const search = f.search('stand')!;
+    const frameOf = (name: string, time: number): number => f.frameAt(f.clips.findIndex((c) => c.clip === name), time);
+    const next = (from: number, ahead: readonly PathPoint[]): string => {
+      want(f, wanted, from, ahead);
+      return clipAt(f, search.nearest(wanted)!.frame);
+    };
+    // At the end of a start it walks as in the walk that goes round and round.
+    expect(next(frameOf('Start', 1.5), going(0, 1))).toBe('Walk 0.50');
+    // Once it has stopped it stands as in the clip that goes on standing.
+    expect(next(frameOf('Stop', 1.2), going(0, 0))).toMatch(/^Stand/);
+    // The same frame counts further away the sooner its clip ends.
+    const itself = [1.1, 1.3, 1.5].map((t) => {
+      want(f, wanted, frameOf('Stop', t), going(0, 0));
+      return search.distance(frameOf('Stop', t), wanted);
+    });
+    expect(itself[0]).toBeGreaterThan(0.1);
+    expect(itself[1]).toBeGreaterThan(itself[0]!);
+    expect(itself[2]).toBeGreaterThan(itself[1]!);
+  });
+
   it('passes over nothing nearer: every answer is the nearest of all frames, and none is given beyond a bound', () => {
     const f = known(framesOf());
     const wanted = wantedFrame();
