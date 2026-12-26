@@ -39,26 +39,23 @@
  *
  * Pure and deterministic (no clock, no `Math.random`).
  */
-import { animatorFamily, animatorMatches, type EntityV3, type SpriteTiming } from '@thirdlight/project-model';
+import { animatorFamily, animatorMatches, PARKOUR_MOVES, type EntityV3, type SpriteTiming } from '@thirdlight/project-model';
 
 import { AnimatorMachine, animatorSaveProblem, type AnimatorControllerLike, type AnimatorMachineSave, type AnimatorMatchLike, type AnimatorPose } from './animator';
-import type { Steering } from './character-moves';
 import { MatchedBody } from './matched-body';
 import { MotionFrames } from './motion-frames';
+import { ONLY_SEEN, type Going } from './motion-path';
 import { SpriteSystem, type SpritesSave } from './sprite-system';
 import { LookAtState, anglesToward, lookAtSaveProblem, transformPoint, type LookAtLike, type LookAtSave } from './look-at';
 import { seededUnit } from './random';
 import { invertMat4, mat4, type Mat4 } from '@thirdlight/shared';
-import type { CharacterParkourState, ParkourMove } from './ports';
+import type { CharacterParkourState } from './ports';
 import type { RigPoser } from './rig-pose';
 import type { TransformState } from './types';
 import type { AnimatorEventRecord, BehaviorAnimatorControl, BehaviorAnimatorHandle } from './types-behavior-world';
 
 /** A script's layer argument: none means the base layer (0, as `state()` reads); one that is not a layer index refuses the play. */
 const layerArg = (layer: unknown): number => (layer === undefined ? 0 : typeof layer === 'number' && Number.isInteger(layer) && layer >= 0 ? layer : -1);
-
-/** The number an animator gets for what a player character does with its hands (0: nothing). */
-const PARKOUR_NUMBERS: Readonly<Record<ParkourMove, number>> = Object.freeze({ grab: 1, hang: 2, corner: 3, climbUp: 4, jumpUp: 5, leap: 6, wall: 7, vault: 8 });
 
 /** What the animators read from the runtime. */
 export interface AnimatorSystemHost {
@@ -76,10 +73,8 @@ export interface AnimatorSystemHost {
   transformOf(id: string): TransformState | undefined;
   /** Whether a player character stands on the ground (its controller's last move). */
   grounded(id: string): boolean;
-  /** Where a player character's controller is taking it (null: nowhere by its input; absent: nothing steers any). */
-  steering?(id: string): Steering | null;
-  /** How far what a player character stands on moved it this step (absent: nothing moves). */
-  carry?(id: string): readonly [number, number, number];
+  /** Those whose way is known by what moves them: what their matching states choose their clips by (absent, or an object that is none of them: it is only watched). */
+  readonly going?: { has(id: string): boolean; of(id: string): Going };
   /** Switched-off objects (their animators hold their pose). */
   inactive(): ReadonlySet<string>;
   /** The networked objects moved this step, with the parameters they feed (none: no networked transform). */
@@ -152,7 +147,6 @@ export interface AnimationSave {
 }
 
 const NO_FEEDS: ReadonlyMap<string, never> = new Map<string, never>();
-const NO_CARRY: readonly [number, number, number] = Object.freeze([0, 0, 0] as const);
 
 /** Tell an animator how the body it belongs to moves. */
 function feedBody(machine: AnimatorMachine, f: BodyAnimatorFeed): void {
@@ -382,7 +376,7 @@ export class AnimatorSystem {
   }
 
   /** The object of `owners` (player characters, networked objects) an object is or is under, or null. */
-  private characterOf(id: string, owners: { readonly size: number; has(id: string): boolean }): string | null {
+  private characterOf(id: string, owners: { readonly size?: number; has(id: string): boolean }): string | null {
     if (owners.size === 0) return null;
     let cur: string | undefined = id;
     for (let depth = 0; cur !== undefined && depth < 64; depth++) {
@@ -445,7 +439,7 @@ export class AnimatorSystem {
         machine.set('velocityY', vy);
         machine.set('stance', this.host.stanceOf?.(character) ?? 0);
         const hands = this.host.parkourOf?.(character) ?? null;
-        machine.set('parkour', hands === null ? 0 : PARKOUR_NUMBERS[hands.move]);
+        machine.set('parkour', hands === null ? 0 : PARKOUR_MOVES.indexOf(hands.move) + 1);
         machine.set('parkourProgress', hands?.progress ?? 1);
         machine.set('parkourAlong', hands?.along ?? 0);
         machine.set('parkourUp', hands?.up ?? 0);
@@ -460,8 +454,9 @@ export class AnimatorSystem {
         if (f.movingParam !== '') machine.set(f.movingParam, f.moving);
       }
       if (rec.body !== null) {
-        const steering = character === null ? null : (this.host.steering?.(character) ?? null);
-        rec.body.move(machine.matches(), steering, character === null ? NO_CARRY : (this.host.carry?.(character) ?? NO_CARRY), dt);
+        const { going } = this.host;
+        const of = going === undefined ? null : this.characterOf(id, going);
+        rec.body.move(machine.matches(), of === null ? ONLY_SEEN : going!.of(of), dt);
       }
       for (const e of machine.step(dt)) fired.push(Object.freeze({ entityId: id, name: e.name, clip: e.clip, stepIndex }));
       rec.body?.place(machine.pose(), machine.matches(), dt);

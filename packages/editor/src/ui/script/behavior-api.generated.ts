@@ -3966,7 +3966,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
     {
       "name": "move",
       "kind": "property",
-      "detail": "ParkourMove"
+      "detail": "'grab' | 'hang' | 'corner' | 'climbUp' | 'jumpUp' | 'leap' | 'wall' | 'vault'"
     },
     {
       "name": "object",

@@ -1,6 +1,6 @@
 {
   "name": "Motion starter",
-  "description": "A character moved by motion matching: every step comes from a real person's recorded walks, runs, starts, stops and turns, and the feet stay where they stand. One key switches to a blend tree of the same character's usual clips, to compare. A tiled yard with posts to weave round, steps and crates. No game rules.",
+  "description": "A character moved by motion matching: its steps, jumps and staggers are a real person's, recorded, and it climbs, hangs and leaps by the same means. A tiled yard with a climbing course, ledges to leap between, and people to walk into and shove. One key switches everybody to a state for each move, to compare. No game rules.",
   "picture": "picture.webp",
   "requiredModules": []
 }

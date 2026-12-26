@@ -95,6 +95,12 @@ and use the same states. The starter's are made by a script,
 `templates/starter-climb/tools/build-clips.mts`: hands and feet are put on
 the edge or the wall frame by frame and the limbs bent to reach.
 
+**Without states for the moves:** a
+[motion matching](motion-matching.md#jumps-climbs-and-pushes) state goes from
+one move to the next by itself, from the pose the body is in, and has clips
+for corners and for the catch of an edge too. The **Motion starter** climbs
+that way.
+
 ## Pitfalls
 
 - **It climbs up where it should hang.** An edge less than 1.5 m over the
@@ -114,4 +120,5 @@ the edge or the wall frame by frame and the limbs bent to reach.
   object; one inside a marked group gets a Climbable of its own for it.
 
 Related: [Climbing and parkour](../features/climbing.md),
-[the animator](animator.md), [cameras](cameras.md).
+[the animator](animator.md), [motion matching](motion-matching.md),
+[cameras](cameras.md).

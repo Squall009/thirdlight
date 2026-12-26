@@ -297,6 +297,6 @@ export class WalkingObject {
     const { walker } = this;
     if (walker === null || walker.rests) return null;
     const { gains, turns } = walker.manner;
-    return { vx: walker.vx, vz: walker.vz, toX: walker.toX, toZ: walker.toZ, acceleration: gains, deceleration: gains, turn: walker.turn, turnSpeed: turns };
+    return { vx: walker.vx, vz: walker.vz, toX: walker.toX, toZ: walker.toZ, acceleration: gains, deceleration: gains, turn: walker.turn, turnSpeed: turns, stopsIn: walker.stopsIn };
   }
 }

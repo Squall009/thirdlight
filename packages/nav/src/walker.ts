@@ -188,6 +188,12 @@ export class Walker {
     return (this.errand === null || this.status === 'arrived') && this.facing === null && this.turn === 0 && this.vx === 0 && this.vz === 0;
   }
 
+  /** m: how far they still go before they stand where they were sent (Infinity: they go on from there, or that is not known yet). */
+  get stopsIn(): number {
+    const { errand } = this;
+    return errand === null || errand.on === true || this.way === null ? Infinity : Math.max(0, this.left - this.near(errand) + THERE);
+  }
+
   // ---- what they are told ------------------------------------------------------------------
 
   /** They go there from now on. Told so again and again, of a place that moves, they keep to their way as long as it leads about there. */
@@ -433,7 +439,7 @@ export class Walker {
   private head(errand: Errand, street: Surroundings, look: boolean, steady: number): number {
     const { manner } = this;
     let { fast } = heading;
-    if (errand.on !== true) fast = Math.min(fast, Math.max(this.moves > 0 ? 0 : CREEPS, Math.sqrt(2 * manner.gains * Math.max(0, this.left - this.near(errand) + THERE))));
+    if (errand.on !== true) fast = Math.min(fast, Math.max(this.moves > 0 ? 0 : CREEPS, Math.sqrt(2 * manner.gains * this.stopsIn)));
     const alone = fast;
     if (look) this.mind(errand, street, fast);
     if (this.door.waits) {

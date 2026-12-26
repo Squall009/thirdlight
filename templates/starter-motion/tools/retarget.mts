@@ -62,7 +62,7 @@ const STANDS_SLOWER = 0.45;
 const LET_GO = 4;
 /** A knee or an elbow bent less than this (radians) says nothing about the way it bends. */
 const BENT = 0.35;
-/** Half the width of the path's smoothing (seconds): about one step to each side. */
+/** Half the width of a path's smoothing (seconds), when a take asks for no other: about one step to each side. */
 const PATH_HALF = 0.4;
 
 const UP: Vec3 = [0, 1, 0];
@@ -159,8 +159,8 @@ export class Retarget {
     });
   }
 
-  /** The clip of `motion` from frame `from` to frame `to` (both in it), its path starting at the origin and facing +z. */
-  clip(motion: BvhMotion, from = 0, to = motion.frames - 1): CharacterClip {
+  /** The clip of `motion` from frame `from` to frame `to` (both in it), its path starting at the origin and facing +z, smoothed over `pathHalf` seconds to each side. */
+  clip(motion: BvhMotion, from = 0, to = motion.frames - 1, pathHalf = PATH_HALF): CharacterClip {
     const frames = to - from + 1;
     const joint = (name: string, f: number): Vec3 => motion.position.get(name)![from + f]!;
     const place = (name: string, f: number): Vec3 => scale(joint(name, f), this.size);
@@ -188,7 +188,7 @@ export class Retarget {
     const { slid, short } = this.placeFeet(motion, from, frames, hips, world);
 
     // The path on the ground: under the middle of the body, facing the mean of hips and shoulders (they swing against each other).
-    const half = Math.max(2, Math.round(PATH_HALF / motion.frameTime));
+    const half = Math.max(2, Math.round(pathHalf / motion.frameTime));
     const under = each((f) => mix(hips[f]!, add(place('Neck', f), [0, 0, 0]), 0.35));
     const across = (l: string, r: string, f: number): Vec3 => unit(flat(sub(joint(l, f), joint(r, f))));
     const heading: number[] = [];

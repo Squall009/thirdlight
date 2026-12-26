@@ -36,10 +36,12 @@ import type { BodyFeeds } from './animator-system';
 import type { SuspensionCandidates } from './body-suspension';
 import { BumpBody, type BumpWorld } from './bump-body';
 import { BumpContacts, type Bumper } from './bump-contacts';
+import { goingOf } from './bump-going';
 import type { BumpTold } from './bump-told';
 import { Footing } from './footing';
 import { finiteVec } from './geometry3';
 import { LooseContacts, type LooseBodiesAsked } from './loose-contacts';
+import { ONLY_SEEN, type Going } from './motion-path';
 import { NearList, type NearPlayers } from './near-players';
 import { isUnder } from './parent-frame';
 import { planReach, planShape } from './plan-shapes';
@@ -489,6 +491,17 @@ export class CharacterBodySystem {
   /** How each of those moves whose animators are told. */
   feeds(): BodyFeeds {
     return this.told;
+  }
+
+  /** Whether an object is one of these. */
+  has(id: string): boolean {
+    return this.bodies.has(id);
+  }
+
+  /** How one of these goes about, for the clips of its animators. */
+  going(id: string): Going {
+    const b = this.bodies.get(id);
+    return b === undefined ? ONLY_SEEN : goingOf(b, this.world.dt);
   }
 
   /** What one of these sounds like when it is bumped into (null: nothing, or it is none). */

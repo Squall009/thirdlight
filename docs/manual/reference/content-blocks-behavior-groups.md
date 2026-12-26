@@ -1,8 +1,20 @@
-# Content documents (shell to lighting)
+# Content documents (behaviorGroups to lighting)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The project's content blocks and their fields. Paths with `[]` are list items and `{}` map values.
+
+<a id="content-behaviorGroups"></a>
+## behaviorGroups — Behavior groups
+
+Names an object's behavior can belong to (its Behavior group component); a game mode lists the groups that tick while it is active.
+
+- In every project: no
+- Written by: [`setBehaviorGroups`](ops-detail-r-w.md#op-setBehaviorGroups)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `behaviorGroups` | list of string, identifier, 1–32 chars, distinct | `[]` |  | **Behavior groups.** The group names. |
 
 <a id="content-shell"></a>
 ## shell — Game shell
