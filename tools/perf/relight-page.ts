@@ -394,15 +394,16 @@ async function probesAgainstTwin(device: any, host: SurfaceCacheHost, rt: Surfac
     return [0, 0, 0];
   };
   // Both from one state: the probes as the CPU holds them, and (first) all dark, so only the cache's light and the sky count.
+  const sky = rt.sky ?? new Float32Array(12);
   const twin = async (dark: boolean): Promise<{ gpu: Float32Array; cpu: Float32Array }> => {
     if (dark) probes.state.fill(0);
     else probes.state.set(before);
     while (rt.probePass.busy) await frame();
     rt.probePass.reload();
     const start = probes.state.slice();
-    const gpu = await new Promise<Float32Array>((resolve) => rt.probePass.run({ probes, slots, sky: rt.sky, sun: rt.sun, rooms: null, atlas, rings, albedo: rt.textures.albedo!.buffer, albedoRingsAt: rt.textures.albedo!.ringsAt }, (v) => resolve(v)));
+    const gpu = await new Promise<Float32Array>((resolve) => rt.probePass.run({ probes, slots, sky, sun: rt.sun, rooms: null, atlas, rings, albedo: rt.textures.albedo!.buffer, albedoRingsAt: rt.textures.albedo!.ringsAt }, (v) => resolve(v)));
     probes.state.set(start);
-    const cpu = probeUpdateCpu({ probes, slots, sky: rt.sky, rooms: null, seed: rt.probePass.lastSeed, scene: trace, direct });
+    const cpu = probeUpdateCpu({ probes, slots, sky, rooms: null, seed: rt.probePass.lastSeed, scene: trace, direct });
     return { gpu, cpu };
   };
   const darkRun = await twin(true);
