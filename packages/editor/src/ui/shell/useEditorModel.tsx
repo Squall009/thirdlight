@@ -17,7 +17,7 @@ import { useDockSizes } from '../layout';
 import { SessionClient, type ClientUiState } from '../../session/client';
 import type { ObjectOf } from '../../session/edit-selection';
 import type { ProjectedEntity } from '../../session/projection';
-import { NOTHING_SELECTED, withoutGone, type Selection } from '../../session/scene-pick';
+import { NOTHING_SELECTED, type Selection } from '../../session/scene-pick';
 import { Gesture } from '../../session/gesture';
 import { Viewport, type GizmoMode } from '../../viewport/viewport';
 import { voxelWorkersYielded } from '../../viewport/scene-visibility';
@@ -69,13 +69,13 @@ import type { NoticeTone, ReportFailure, SetNotice } from './commands';
 import { useSceneViewSync } from './useSceneViewSync';
 import { useEditorMount } from './useEditorMount';
 import { useSceneViewFollow } from './useSceneViewFollow';
+import { useSelectLater } from './useSelectLater';
 import { usePlayHere } from './usePlayHere';
 import { useEntityIndexes } from './useEntityIndexes';
 import { useWorldMap } from '../map/useWorldMap';
 import { useVoxelViews } from './useVoxelViews';
 import { useFindBox } from '../find/useFindBox';
 import { useStudio } from '../studio/useStudio';
-import { waitFor } from '../wait-for';
 
 export function useEditorModel() {
   const cfg = useRef(readEditorConfig());
@@ -107,6 +107,8 @@ export function useEditorModel() {
   const objectOf = useCallback<ObjectOf>((id) => clientRef.current?.projection.getEntity(id) ?? openPrefabRef.current?.entities.find((e) => e.id === id), [openPrefabRef]);
   const stageEntities = prefabStage.stage?.entities;
   const entities = useMemo(() => (stageEntities === undefined ? sceneEntities : [...sceneEntities, ...stageEntities]), [sceneEntities, stageEntities]);
+  const entitiesRef = useRef(entities);
+  entitiesRef.current = entities;
   const [gizmoMode, setGizmoMode] = useState<GizmoMode>('translate');
   /** The bottom dock's active panel. */
   const [bottomTab, setBottomTab] = useState<BottomTab>('assets');
@@ -245,21 +247,7 @@ export function useEditorModel() {
 
   const { selectedIdRef, selectionRef, iconTable } = useSceneViewFollow({ clientRef, viewportRef, settings, seeThroughPreview, entities, selection, gizmoMode, instanceBrush, registry, setLightingMode, setSelectedCopy });
   const { sameWindowTurn, forget: forgetSelection } = useSelectionAcrossWindow(windowOpen, selection, setSelection, (id) => clientRef.current?.projection.getEntity(id) !== undefined);
-  const selectLater = useCallback(() => {
-    const pick = sameWindowTurn(setSelection);
-    return async (ids: readonly string[], primary = ids[0]): Promise<void> => {
-      // An object made in an open prefab is drawn (and selectable) once the stage is read again; what an answer is too
-      // long to hold arrives with the change feed.
-      await refreshStage();
-      await waitFor(() => (ids.every((id) => objectOf(id) !== undefined) ? true : null));
-      pick({ ids: [...ids], primary: primary ?? null });
-    };
-  }, [objectOf, refreshStage, sameWindowTurn]);
-  // Drop selected ids whose entity is gone (deleted, undone).
-  useEffect(() => {
-    const present = new Set(entities.map((e) => e.id));
-    setSelection((now) => withoutGone(now, (id) => !present.has(id)));
-  }, [entities, selection]);
+  const { selectLater, isShown } = useSelectLater({ entities, entitiesRef, selection, setSelection, sameWindowTurn, refreshStage });
 
   // The viewport canvas follows the stage element (dock splitters, tabs).
   useEffect(() => {
@@ -299,8 +287,6 @@ export function useEditorModel() {
     },
     [openStage, enterMode],
   );
-  const entitiesRef = useRef(entities);
-  entitiesRef.current = entities;
   /**
    * A double-click (Hierarchy, Scene view) opens the object's editor; a prefab's copy with none opens its prefab
    * (a nested copy's, from inside a prefab).
@@ -364,8 +350,10 @@ export function useEditorModel() {
   const fileCheck = useAssetFileCheck(clientRef, ui.connection);
   /** Models the scene view could not show (never silent). */
 
+  const activeScene = sceneHeaders?.find((h) => h.active) ?? null;
   // What came from Thirdlight Studio (nothing without one).
-  const studio = useStudio({ client: sessionClient, scenes: (sceneHeaders ?? []).map((h) => h.sceneId), viewportRef, modelFilesRef, notice, setNotice });
+  const showStudioTab = useCallback(() => setBottomTab('studio'), []);
+  const studio = useStudio({ client: sessionClient, scenes: (sceneHeaders ?? []).map((h) => h.sceneId), sceneId: activeScene?.sceneId ?? null, plane: activeScene === null ? undefined : content.scenePlanes.get(activeScene.sceneId), viewportRef, modelFilesRef, selection, selectLater, isShown, showTab: showStudioTab, notice, setNotice });
 
   const assets = useAssetsWindow({
     clientRef,
@@ -406,7 +394,6 @@ export function useEditorModel() {
   const { dropAsset } = assetActions;
   const { filePicker, setFilePicker } = assets;
   const docCmds = useDocumentCommands({ clientRef, viewportRef, workspaceDispatch, setGraphFocus: docState.setGraphFocus });
-  const activeScene = sceneHeaders?.find((h) => h.active) ?? null;
   const playControls = usePlayHere({ clientRef, viewportRef, session: playSession, activeSceneId: activeScene?.sceneId, scenePlanes: content.scenePlanes, covered: settingsWindow.open, setNotice });
   const bake = useLightingBake(clientRef, viewportRef, activeScene, sceneRenderer?.api ?? null);
   lightingBakeRef.current = (relayId, sceneId) => {

@@ -13,7 +13,7 @@
 import { basename } from 'node:path';
 
 import { STUDIO_CHANGED_FRAME, type StudioAsset, type StudioFileSide, type StudioView } from '@thirdlight/protocol';
-import { receiptFilePath, type FoundReceipt, type WorkspaceService } from '@thirdlight/workspace';
+import { receiptFilePath, type FoundReceipt, type SetupContext, type WorkspaceService } from '@thirdlight/workspace';
 
 import { hashUnread } from './asset-files';
 import type { AssetImport } from './asset-import';
@@ -86,6 +86,19 @@ export function createStudioLooks(deps: StudioLooksDeps) {
       if (file !== undefined) out.set(file, [...(out.get(file) ?? []), a.assetId]);
     }
     return out;
+  }
+
+  /** What a delivery's set-up file speaks of, as it is in this project: `names` are its files, beside the receipt at `path`. */
+  function namesIn(projectId: string, path: string, names: readonly string[]): Pick<SetupContext, 'content' | 'assetOf' | 'digestOf'> {
+    const byFile = assetsByFile(projectId);
+    const stems = new Map(names.flatMap((name) => (byFile.get(receiptFilePath(path, name)) ?? []).slice(0, 1).map((id) => [name.replace(/\.[^.]+$/, ''), id])));
+    const captured = service.readCapturedV3(projectId);
+    const content = captured.ok ? (captured.read.content as { assets?: readonly RecordWithFile[] } | null) : null;
+    const digestOf = (assetId: string): string | undefined => {
+      const a = content?.assets?.find((x) => x.assetId === assetId);
+      return (a?.versions.find((v) => v.version === a.currentVersion) as { sourceDigest?: string } | undefined)?.sourceDigest;
+    };
+    return { content, assetOf: (stem) => stems.get(stem), digestOf };
   }
 
   function assetOf(row: StudioRow, byFile: ReadonlyMap<string, readonly string[]>): StudioAsset {
@@ -217,8 +230,10 @@ export function createStudioLooks(deps: StudioLooksDeps) {
     tell,
     take,
     of,
+    readReceipts,
     receiptAt,
     assetsByFile,
+    namesIn,
     nameOf,
     /** The folder a project's game is in, as Studio is told. */
     gameDir: (projectId: string): string => service.gameDir(projectId) ?? '',

@@ -80,9 +80,22 @@ Edited in Studio only, with one-click updates here: characters, building kits, t
 
 ## 5. Adding from Studio (step D)
 
-A list of the saved assets with their pictures. One is chosen, made, written into the game folder with its receipt and
-imported; its setup (lights, a prefab, a vehicle's wheels, grass on a ground) runs as the ordinary commands it consists of,
-taken from a fixed list of allowed ones. Then it can be placed like any other asset.
+The Studio tab's second list shows what is saved in Studio with the small pictures Studio keeps. What is picked is made,
+written into a folder of its own with its receipt, imported, set up and, if asked, placed. Only Studio's list, catalogue and
+export are asked for, so a Studio without its Games page will do.
+
+- **Its set-up.** Beside a lamp, a vehicle, a sign, grass, a room or a building kit Studio leaves the commands a person would
+  give, with blanks. They are read, not run as they are: the materials, building kits, scatters, objects, piece sizes and the
+  prefab in them get names that are free in this project and the blanks are filled in; ordinary commands then make them. What
+  else is asked for there is said, not done. A script and the people in a vehicle are left to a person.
+- **Its place** is what the middle of the Scene view looks at, as for *Play from here*. What hangs from its top stands on the
+  ground there, a mark lies flat on it, and a floor that is a mere sheet lies two centimetres over it.
+- **One undo** takes all of it back: the objects and records, the files, the pictures that were inside its model, and the
+  folders that are empty then.
+- An asset that is here already is updated, not added. What one left behind when it was deleted makes room for it; other files
+  at its place do not.
+
+Brought over from Studio itself, not from here: characters, pictures, sounds.
 
 ## 6. Checks
 
@@ -96,6 +109,6 @@ running Studio with a throwaway game, then the same editor without the setting, 
 | A | Clean re-imports (§2) | built |
 | B | Out of date, old beside new, update, undo, MCP (§3) | built |
 | C | Sliders (§4) | built |
-| D | Adding from Studio (§5) | next |
+| D | Adding from Studio (§5) | built |
 
-Not yet tried: a real game, a building kit or a character against a running Studio, a graphics card.
+Not yet tried: a real game, a character against a running Studio, a graphics card.

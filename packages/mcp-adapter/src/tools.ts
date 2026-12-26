@@ -362,8 +362,8 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: [...STUDIO_ACTIONS], description: 'look (the default): what is out of date and why; update: bring assets up to date; keep: keep assets as they are; offer: take a keep back; settings: what one asset is made by; change: make one by other settings' },
-        assets: { type: 'array', items: { type: 'string' }, description: 'asset ids (or names in Studio, or receipts); absent: look tells of those that need something, update takes all that are out of date' },
+        action: { type: 'string', enum: [...STUDIO_ACTIONS], description: 'look (the default): what is out of date and why; update: bring assets up to date; keep: keep assets as they are; offer: take a keep back; settings: what one asset is made by; change: make one by other settings; saved: what is saved in Studio; add: bring one of those in' },
+        assets: { type: 'array', items: { type: 'string' }, description: 'asset ids (or names in Studio, or receipts); add: the one name in Studio; absent: look tells of those that need something, update takes all that are out of date' },
         anyway: { type: 'array', items: { type: 'string' }, description: 'update, change: the assets to go on with although confirm said what would happen (after the person\'s yes)' },
         again: { type: 'boolean', description: 'look: have what Studio could not make made once more' },
         settings: { type: 'object', additionalProperties: { type: ['number', 'string', 'boolean'] }, description: 'change: values by setting id, as action "settings" lists them (a choice by its name)' },
@@ -371,6 +371,16 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         preset: { type: 'string', description: 'change: start from this whole set, before settings and colours' },
         seed: { type: 'integer', minimum: 0, description: 'change: another number gives another one of the same sort' },
         whose: { type: 'string', enum: [...STUDIO_WHOSE], description: 'change: when other games use the asset too, whose the change is (ask the person)' },
+        search: { type: 'string', description: 'saved: words of the name, the sort, the family or the game' },
+        family: { type: 'string', description: 'saved: only this family, as families counts them' },
+        folder: { type: 'string', description: 'add: the folder its own folder goes into (default assets)' },
+        place: {
+          type: 'object',
+          properties: { sceneId: { type: 'string' }, position: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 } },
+          required: ['sceneId', 'position'],
+          description: 'add: put it into this scene at once, on the ground at this point',
+          additionalProperties: false,
+        },
         timeoutMs: { type: 'integer', minimum: 0, maximum: STUDIO_LOOK_WAIT_MAX_MS, description: 'how long to wait for a look (default 2 minutes)' },
       },
       additionalProperties: false,

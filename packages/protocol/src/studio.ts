@@ -166,6 +166,55 @@ export interface StudioUpdateReport {
   readonly revision: number;
 }
 
+/** An asset saved in Studio, as it can be added to the project. */
+export interface StudioSavedAsset {
+  /** What it is saved as, which is what it is asked for by. */
+  readonly name: string;
+  readonly version: number;
+  /** What sort of thing it is, in words, and the family of sorts that belongs to (Lights, Rocks). */
+  readonly label: string;
+  readonly family: string;
+  /** The game it is filed under in Studio (null: none). */
+  readonly game: string | null;
+  /** When it was saved, in milliseconds since 1970. */
+  readonly savedAt: number;
+  /** Studio has a picture of it. */
+  readonly picture: boolean;
+  /** Where its receipt is when it is in the project already (null: it is not). */
+  readonly here: string | null;
+}
+
+/** What is saved in Studio, the newest first. */
+export interface StudioShelf {
+  /** The families something is saved in, in Studio's order. */
+  readonly families: readonly string[];
+  /** What Studio calls the game this project is of. */
+  readonly game: string;
+  readonly assets: readonly StudioSavedAsset[];
+}
+
+/** What became of an asset that was added. */
+export interface StudioAddReport {
+  /** The place of its receipt, which is what it goes by here. */
+  readonly path: string;
+  readonly name: string;
+  /** The project's assets its files are. */
+  readonly assetIds: readonly string[];
+  /** The prefab it is placed as, again and again (null: it is placed as a model, or is nothing to place). */
+  readonly prefabId: string | null;
+  /** The materials that came with it (`use`: a person picks it to build a voxel world with, or as a mark on a surface; null: it is on a model). */
+  readonly materials: readonly { readonly materialId: string; readonly name: string; readonly use: 'build' | 'mark' | null }[];
+  /** What it brought to build and to strew with. */
+  readonly voxelKits: readonly string[];
+  readonly dressings: readonly string[];
+  /** The object that was placed (null: none). */
+  readonly placed: string | null;
+  /** What a person should know: what is left to them, and what did not go in. */
+  readonly notes: readonly string[];
+  /** The project's revision after it. */
+  readonly revision: number;
+}
+
 /** The longest one request waits for a look to end; one that asks for more is told how far it is. */
 export const STUDIO_LOOK_WAIT_MAX_SECONDS = 100;
 
@@ -174,3 +223,13 @@ export const STUDIO_CHANGED_FRAME = 'studio.changed';
 
 /** Whether an asset is one to update: out of date, and not kept as it is by the owner's choice. */
 export const isOutOfDate = (a: Pick<StudioAsset, 'state' | 'left'>): boolean => a.state === 'changed' && !a.left;
+
+/** What is saved that fits what somebody looks for: each of its words in the name, the sort, the family or the game of it. */
+export function savedMatching(assets: readonly StudioSavedAsset[], search: string): readonly StudioSavedAsset[] {
+  const plain = (text: string): string => text.toLowerCase().replace(/[_\s]+/g, ' ');
+  const words = plain(search).split(' ').filter((w) => w !== '');
+  return assets.filter((a) => {
+    const said = plain(`${a.name} ${a.label} ${a.family} ${a.game ?? ''}`);
+    return words.every((w) => said.includes(w));
+  });
+}

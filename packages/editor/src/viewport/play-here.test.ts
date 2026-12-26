@@ -121,3 +121,22 @@ describe('the place Play starts at', () => {
     expect(await view({ elsewhere: () => 'the world map is open' }).here.find(null)).toEqual({ refused: 'the world map is open' });
   });
 });
+
+describe('the place something new is put', () => {
+  it('is what the view looks at, whole millimetres of it', async () => {
+    expect(await view().here.spot()).toEqual([0, 0, 0]);
+    expect(await view({ land: { t: 5.00004, normal: [0, 1, 0] } }).here.spot()).toEqual([0, 6.464, 6.464]);
+    expect(await view().here.spot({ axis: 'z', origin: 5 })).toEqual([0, 5, 5]);
+  });
+
+  it('is on the empty ground there while nothing is built', async () => {
+    const above = { floor: false, focus: () => new THREE.Vector3(0, 0.5, 0.5) };
+    expect(await view(above).here.spot()).toEqual([0, 0, 0]);
+  });
+
+  it('is what the view turns about when even that is far off, and where the view shows no level', async () => {
+    const near = { floor: false, focus: () => new THREE.Vector3(0, 8, 8) };
+    expect(await view(near).here.spot()).toEqual([0, 8, 8]);
+    expect(await view({ floor: false, focus: () => new THREE.Vector3(1, 2, 3) }).here.spot({ axis: 'z', origin: 20 })).toEqual([1, 2, 3]);
+  });
+});

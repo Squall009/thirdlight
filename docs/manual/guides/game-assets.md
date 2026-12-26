@@ -75,7 +75,8 @@ trim sheets, effects, characters, pictures, music and voices. It is a
 program of its own and is not needed to run the engine or a game. Its tools
 reach an agent as an MCP server of their own; its own guide says what it
 can make today, how, and under which licences. That list changes, so read
-it there rather than here. When a recipe changes later, the editor shows
+it there rather than here. What is saved in it is added to a game from the
+editor, set up and placed; when a recipe changes later, the editor shows
 which assets of the game are out of date and brings them up to date with
 one click ([Thirdlight Studio in the editor](../features/studio.md)).
 

@@ -1,16 +1,18 @@
 /**
  * The routes about Thirdlight Studio (`studio.ts`): the server's setting,
  * what of a project's assets came from there, what is out of date and
- * bringing it up to date, and changing one from here. An editor and an agent
- * use the same ones.
+ * bringing it up to date, changing one from here, and adding what is saved
+ * there. An editor and an agent use the same ones.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
+import { isValidSourcePath } from '@thirdlight/project-model/content-helpers';
 import { STUDIO_LOOK_WAIT_MAX_SECONDS, parseStrictJsonBytes, sessionError, type SessionError } from '@thirdlight/protocol';
 import { isPlainObject } from '@thirdlight/shared';
 
 import { methodNotAllowed, readBody, sendError, sendJson } from './http';
 import type { Studio } from './studio';
+import type { StudioAddRequest } from './studio-add';
 import { recipeOf, type StudioAnswer, type StudioRefusal } from './studio-client';
 
 export interface StudioRoutesDeps {
@@ -20,11 +22,24 @@ export interface StudioRoutesDeps {
 
 /** Changing one asset from here, a request each. */
 const CHANGING = ['open', 'shape', 'make', 'change'] as const;
-/** What a project's Studio is asked to do, each a POST below `/api/v1/projects/:projectId/studio`. */
-export const STUDIO_ACTIONS: readonly string[] = ['look', 'leave', 'update', ...CHANGING];
+/** What there is to read below `/api/v1/projects/:projectId/studio`: what is saved there, and files, by digest or by name. */
+const READS: Readonly<Record<string, number>> = { saved: 1, files: 2, pictures: 2 };
+/** What a project's Studio is asked to do, each a POST below the same. */
+const ACTIONS: readonly string[] = ['look', 'leave', 'update', 'add', ...CHANGING];
+/** Whether there is a route of a project's Studio at `rest`, the path's parts below the same. */
+export const isStudioRoute = (rest: readonly string[]): boolean => rest.length === 0 || rest.length === (READS[rest[0]!] ?? (ACTIONS.includes(rest[0]!) ? 1 : 0));
+/** How Studio names what is saved in it. */
+const SAVED_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 /** Studio away, or not to be understood, is no fault of the request; what it refuses is about the state things are in. */
 const CLASS_OF: Readonly<Record<StudioRefusal['code'], SessionError['cls']>> = { studio_unavailable: 'unavailable', studio_unsupported: 'unavailable', studio_damaged: 'unavailable', studio_refused: 'conflict' };
+
+/** Where something is to be put (null: it does not say). */
+function placeIn(v: unknown): StudioAddRequest['place'] | null {
+  if (!isPlainObject(v) || typeof v['sceneId'] !== 'string' || !Array.isArray(v['position'])) return null;
+  const at = v['position'] as unknown[];
+  return at.length === 3 && at.every((x) => typeof x === 'number' && Number.isFinite(x)) ? { sceneId: v['sceneId'], position: at as [number, number, number] } : null;
+}
 
 export function makeStudioRoutes({ studio, requireAuth }: StudioRoutesDeps) {
   const refuse = (res: ServerResponse, r: StudioRefusal): void => sendError(res, sessionError(r.code, CLASS_OF[r.code], r.message));
@@ -63,17 +78,22 @@ export function makeStudioRoutes({ studio, requireAuth }: StudioRoutesDeps) {
   const project = async (req: IncomingMessage, res: ServerResponse, projectId: string, rest: readonly string[]): Promise<void> => {
     const refused = requireAuth(req, projectId, false);
     if (refused !== null) return sendError(res, refused);
-    const [what, digest] = rest;
-    const expected = what === undefined || what === 'files' ? 'GET' : 'POST';
+    const [what, named] = rest;
+    const expected = what === undefined || READS[what] !== undefined ? 'GET' : 'POST';
     if ((req.method ?? 'GET') !== expected) return methodNotAllowed(res, expected);
     // GET …/studio — what there is to say (null: no Studio is set up)
     if (what === undefined) return sendJson(res, 200, { ok: true, studio: studio.view(projectId) });
     // GET …/studio/files/:digest — a new file of an asset that is out of date, to look at before it is taken
-    if (what === 'files') return newFile(res, projectId, digest ?? '');
+    if (what === 'files') return newFile(res, projectId, named ?? '');
+    // GET …/studio/saved — what is saved in Studio, and what of it is here already
+    if (what === 'saved') return answer(res, await studio.shelf(projectId), (shelf) => ({ shelf }));
+    // GET …/studio/pictures/:name — a small picture of one of those
+    if (what === 'pictures') return picture(res, named ?? '');
     const body = await bodyOf(req, res);
     if (body === null) return;
     // POST …/studio/look {wait?, again?} — look for what is out of date now
     if (what === 'look') return look(res, projectId, body);
+    if (what === 'add') return add(res, projectId, body);
     const changing = CHANGING.find((c) => c === what);
     if (changing !== undefined) return recipe(res, projectId, changing, body);
     const paths = pathsIn(res, body, 'paths');
@@ -129,11 +149,30 @@ export function makeStudioRoutes({ studio, requireAuth }: StudioRoutesDeps) {
     answer(res, await studio.change(projectId, { path, recipe: changed, version, ...(keep !== undefined ? { keep } : {}), anyway: anyway === true }), (report) => ({ update: report }));
   };
 
-  const sendModel = (res: ServerResponse, bytes: Uint8Array, cache: string): void => {
+  /** POST …/studio/add {name, folder?, place?: {sceneId, position}} — bring in what is saved in Studio, set up, and put it into a scene at once if asked. */
+  const add = async (res: ServerResponse, projectId: string, body: Record<string, unknown>): Promise<void> => {
+    const { name, folder, place } = body;
+    if (typeof name !== 'string' || !SAVED_NAME.test(name)) return void bad(res, '/name', 'name must be what the asset is saved as in Thirdlight Studio');
+    if (folder !== undefined && !isValidSourcePath(folder)) return void bad(res, '/folder', 'folder must name a folder of the game folder, e.g. assets/props');
+    const where = place === undefined ? undefined : placeIn(place);
+    if (where === null) return void bad(res, '/place', 'place must be {sceneId, position: [x, y, z]}');
+    answer(res, await studio.add(projectId, { name, ...(folder !== undefined ? { folder } : {}), ...(where !== undefined ? { place: where } : {}) }), (added) => ({ added }));
+  };
+
+  const send = (res: ServerResponse, bytes: Uint8Array, cache: string, type: string): void => {
     res.statusCode = 200;
-    res.setHeader('content-type', 'application/octet-stream');
+    res.setHeader('content-type', type);
     res.setHeader('cache-control', cache);
     res.end(bytes);
+  };
+  const sendModel = (res: ServerResponse, bytes: Uint8Array, cache: string): void => send(res, bytes, cache, 'application/octet-stream');
+
+  const picture = async (res: ServerResponse, name: string): Promise<void> => {
+    const r = SAVED_NAME.test(name) ? await studio.picture(name) : null;
+    if (r === null || (!r.ok && r.status === 404)) return sendError(res, sessionError('blob_missing', 'not_found', 'Thirdlight Studio has no picture of that'));
+    if (!r.ok) return refuse(res, r);
+    // Whoever asks says which version it is of, so another picture has another address.
+    send(res, r.value, 'private, max-age=86400', 'image/webp');
   };
 
   const newFile = async (res: ServerResponse, projectId: string, digest: string): Promise<void> => {

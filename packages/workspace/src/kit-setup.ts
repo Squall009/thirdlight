@@ -73,11 +73,10 @@ function askedBy(text: string | null): Map<string, Asked> | null {
   return out;
 }
 
-/** Every string of a document that names a file of the delivery as `where` says, as the asset it is here. */
-function withIds(asked: Asked, assetOf: KitContext['assetOf']): Doc {
+/** A material or kit of a delivery as it is here: what names one of its files names the asset that file is in this project. */
+export function namedHere(op: string, doc: Doc, assetOf: KitContext['assetOf']): Doc {
   const id = (v: unknown): unknown => (typeof v === 'string' ? (assetOf(v) ?? v) : v);
   const each = (v: unknown, f: (x: unknown) => unknown): unknown => (isPlainObject(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, f(x)])) : v);
-  const { op, doc } = asked;
   if (op === 'setVoxelKit') return { ...doc, slots: each(doc['slots'], (s) => onMeshes(s, (m) => ({ ...m, assetId: id(m.assetId) as string }))) };
   const voxel = doc['voxel'];
   return {
@@ -85,6 +84,13 @@ function withIds(asked: Asked, assetOf: KitContext['assetOf']): Doc {
     ...(doc['textures'] !== undefined ? { textures: each(doc['textures'], id) } : {}),
     ...(isPlainObject(voxel) && voxel['surfaces'] !== undefined ? { voxel: { ...voxel, surfaces: each(voxel['surfaces'], (part) => each(part, id)) } } : {}),
   };
+}
+
+/** A kit that names its models as they are now (`digestOf` undefined: that one stays as it is named). */
+export function namingNow(kit: Doc, digestOf: KitContext['digestOf']): Doc {
+  if (!isPlainObject(kit['slots'])) return kit;
+  const mesh = (m: VoxelKitMesh): VoxelKitMesh => ({ ...m, digest: digestOf(m.assetId) ?? m.digest });
+  return { ...kit, slots: Object.fromEntries(Object.entries(kit['slots']).map(([slot, s]) => [slot, onMeshes(s, mesh)])) };
 }
 
 /** A slot with each of its meshes changed by `f`. */
@@ -107,15 +113,13 @@ export function kitSteps(file: string, before: string | null, after: string, ctx
   /** The kit's own models, and the pieces they have now. */
   const pieces = new Map<string, Set<unknown>>();
   for (const k of kits) {
-    const slots = withIds(k, ctx.assetOf)['slots'];
+    const slots = namedHere(k.op, k.doc, ctx.assetOf)['slots'];
     for (const s of Object.values(isPlainObject(slots) ? slots : {})) onMeshes(s, (m) => (pieces.set(m.assetId, (pieces.get(m.assetId) ?? new Set()).add(m.node)), m));
   }
   /** A kit's record naming its models as they are now, in the slots changed by hand too. */
-  const current = (op: string, doc: Doc): Doc => {
-    if (op !== 'setVoxelKit' || !isPlainObject(doc['slots'])) return doc;
-    const mesh = (m: VoxelKitMesh): VoxelKitMesh => (pieces.has(m.assetId) ? { ...m, digest: ctx.digestOf(m.assetId) ?? m.digest } : m);
-    return { ...doc, slots: Object.fromEntries(Object.entries(doc['slots']).map(([slot, s]) => [slot, onMeshes(s, mesh)])) };
-  };
+  const current = (op: string, doc: Doc): Doc => (op === 'setVoxelKit' ? namingNow(doc, (id) => (pieces.has(id) ? ctx.digestOf(id) : undefined)) : doc);
+  /** What a delivery asks for, as it is in this project. */
+  const here = ({ op, doc }: Asked): Doc => KINDS[op]!.canonical(current(op, namedHere(op, doc, ctx.assetOf)));
 
   const commands: { op: string; args: Record<string, unknown> }[] = [];
   const notes = readable === null ? [`The kit's old set-up is not there to compare with, so its record in this project keeps the pieces it names (${file} says what the new one would be).`] : [];
@@ -127,8 +131,8 @@ export function kitSteps(file: string, before: string | null, after: string, ctx
     const old = was.get(key);
     // One that was part of it and is not in the project was taken out by somebody.
     if (mine === undefined && old !== undefined) continue;
-    const next = canonical(current(op, withIds(asked, ctx.assetOf)));
-    const got = mine === undefined ? next : canonical(merged(current(op, mine), old === undefined ? undefined : canonical(current(op, withIds(old, ctx.assetOf))), next) as Doc);
+    const next = here(asked);
+    const got = mine === undefined ? next : canonical(merged(current(op, mine), old === undefined ? undefined : here(old), next) as Doc);
     if (JSON.stringify(got) !== JSON.stringify(mine)) commands.push({ op, args: { [arg]: got } });
     if (op !== 'setVoxelKit') continue;
     const lost = Object.entries(got['slots'] as Record<string, { meshes: readonly { mesh: VoxelKitMesh }[] }>).filter(([, s]) => s.meshes.some(({ mesh }) => pieces.get(mesh.assetId)?.has(mesh.node) === false));
