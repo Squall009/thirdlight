@@ -157,6 +157,8 @@ interface Row {
   readonly bornTick: number;
   /** Its machine said it is gone: it goes when that time is reached. */
   leaving: boolean;
+  /** The size it was told to have before it was in the game here. */
+  heldSize: readonly number[] | null;
   /** Only made and taken away for everybody, not kept the same. */
   readonly bare: boolean;
   /** In the game here (a copy told of comes in when its time is reached). */
@@ -221,6 +223,8 @@ export class Replica {
   private tick = 1;
   /** Steps shown so far. */
   private steps = 0;
+  /** The highest spawn number each machine made a copy with. */
+  private readonly serials = new Map<number, number>();
   /** An object's place while it is worked out. */
   private readonly at = [0, 0, 0];
   private readonly rot = [0, 0, 0, 1];
@@ -251,7 +255,7 @@ export class Replica {
         id: o.id, ref: o.ref, scene: o.scene, root: null as unknown as Row, owner, ownerTick: 0, nextOwner: owner, ownerStamp: -1, under: [],
         on: 0, place: [0, 0, 0], turn: 0, size: [0, 0, 0], placeTick: 0, turnTick: 0, sizeTick: 0,
         parts: this.world.parts.map((p) => (!bare && present && p.has(o.id) ? { mark: p.mark(o.id), bytes: null, tick: 0 } : null)),
-        buffer: null, copy: i === 0 ? copy : null, copyRows: i === 0 && copy !== null ? copyRows : NO_ROWS, bornTick: copy !== null ? this.tick : 0, leaving: false, bare, present, posed: 0,
+        buffer: null, copy: i === 0 ? copy : null, copyRows: i === 0 && copy !== null ? copyRows : NO_ROWS, bornTick: copy === null ? 0 : present ? this.tick : this.heardTick, leaving: false, heldSize: null, bare, present, posed: 0,
       };
       (row as { root: Row }).root = root ?? row;
       row.root.under.push(row);
@@ -288,7 +292,8 @@ export class Replica {
       const row = this.rows.get(o.ref);
       if (row === undefined || row.bare) continue;
       const t = this.world.transform(row.id);
-      if (t !== undefined && row.sizeTick > 0) for (let i = 0; i < 3; i += 1) t.scale[i] = row.size[i]! / WIRE_STEPS_PER_METRE;
+      if (t !== undefined && row.heldSize !== null) for (let i = 0; i < 3; i += 1) t.scale[i] = row.heldSize[i]! / WIRE_STEPS_PER_METRE;
+      row.heldSize = null;
       this.world.parts.forEach((p, i) => {
         const s = row.parts[i];
         if (!p.has(row.id)) {
@@ -318,6 +323,11 @@ export class Replica {
         o.moving.delete(row);
       }
     }
+  }
+
+  /** The first spawn number a machine may use: past every copy one with its number ever made. */
+  serialAfter(machine: number): number {
+    return (this.serials.get(machine) ?? machine) + MACHINES_MAX;
   }
 
   /** A new run of the game: nothing is known of anybody. */
@@ -672,6 +682,11 @@ export class Replica {
 
   // ---- Being told ------------------------------------------------------------
 
+  /** The tick of what is heard: the server passes it on; a player's machine has nobody to tell it again. */
+  private get heardTick(): number {
+    return this.machine === SERVER ? this.tick : 0;
+  }
+
   /**
    * Read the sections of a message `from` a machine, at this machine's time
    * `now`. A player's machine is only heard about what it decides, and about
@@ -752,21 +767,21 @@ export class Replica {
         row.place[0] = x;
         row.place[1] = y;
         row.place[2] = z;
-        row.placeTick = this.tick;
+        row.placeTick = this.heardTick;
       }
     }
     if ((mask & Pose.turn) !== 0) {
       const turn = r.u32();
       if (row !== null) {
         row.turn = turn;
-        row.turnTick = this.tick;
+        row.turnTick = this.heardTick;
       }
     }
     if ((mask & Pose.size) !== 0) {
       const size: [number, number, number] = [r.int(), r.int(), r.int()];
       if (row !== null) {
         for (let i = 0; i < 3; i += 1) row.size[i] = size[i]!;
-        row.sizeTick = this.tick;
+        row.sizeTick = this.heardTick;
         due.push({ k: 'size', ref: row.ref, size });
       }
     }
@@ -799,7 +814,7 @@ export class Replica {
     const value = this.world.parts[part]!.read(new WireReader(bytes));
     const s = (row.parts[part] ??= { mark: undefined, bytes: null, tick: 0 });
     s.bytes = bytes.slice();
-    s.tick = this.tick;
+    s.tick = this.heardTick;
     due.push({ k: 'part', ref: row.ref, part, value });
   }
 
@@ -829,6 +844,8 @@ export class Replica {
     if (this.machine === SERVER && (owner !== o.machine || serial % MACHINES_MAX !== o.machine)) throw new WireError(`machine ${o.machine} made a copy in another's name`);
     if (this.rows.has(ref)) return;
     const objects = this.world.copyObjects(copy);
+    const maker = serial % MACHINES_MAX;
+    this.serials.set(maker, Math.max(this.serials.get(maker) ?? 0, serial + ((objects?.length ?? 1) - 1) * MACHINES_MAX));
     if (objects === null || objects.length === 0) return;
     if (objects[0]!.ref !== ref || objects.some((x) => this.rows.has(x.ref))) throw new WireError(`the copy ${ref} has numbers that are taken`);
     this.enter(objects, owner, copy, bare, false);
@@ -875,6 +892,7 @@ export class Replica {
     if (row.root.owner === this.machine && row.root.ownerStamp !== stamp) return;
     if (!row.present) {
       if (d.k === 'part') row.parts[d.part]!.held = d.value;
+      else row.heldSize = d.size;
       return;
     }
     if (d.k === 'size') {
