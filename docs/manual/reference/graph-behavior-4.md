@@ -1,8 +1,31 @@
-# Graph: Visual script (part 4, from Animation speed (`api.animator.speed`))
+# Graph: Visual script (part 4, from Set animation speed (`api.animator.setSpeed`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-animator-set-speed"></a>
+### Set animation speed (`api.animator.setSpeed`)
+
+Set this animator's playback speed (× every clip and crossfade; 1 as authored, 0.5 half speed, 0 holds the pose; 0–10). False for a value outside 0–10. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `speed` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `speed` | speed | number | `1` | -1000000000 – 1000000000 |
 
 <a id="node-behavior--api-animator-speed"></a>
 ### Animation speed (`api.animator.speed`)

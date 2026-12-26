@@ -674,7 +674,7 @@ export interface PhysicsStepClient {
    */
   overlapCapsule?(center: readonly number[], radius: number, height: number, rotation?: readonly number[], filter?: PhysicsQueryFilter): string[];
   /**
-   * What is under a screen point (x, y 0–1 from the top left): the ray from the active camera (`ctx.camera.screenToRay`) cast into the colliders, within `maxDistance` (default 1000 m).
+   * What is under a screen point (x, y 0–1 from the top left): the ray from the active camera (`ctx.camera.screenToRay`; that player's own view for a script on a player's character) cast into the colliders, within `maxDistance` (default 1000 m).
    * @graphNode Pick at screen point
    * @graphDefault x 0.5
    * @graphDefault y 0.5
@@ -682,7 +682,7 @@ export interface PhysicsStepClient {
    */
   pickAt?(x: number, y: number, maxDistance?: number, filter?: PhysicsQueryFilter): PhysicsHit | null;
   /**
-   * What is under the pointer this step (null while the pointer is outside the view or never moved); with a locked cursor, what is at the view's centre.
+   * What is under the pointer this step (null while the pointer is outside the view or never moved); with a locked cursor, or for a further player at the machine, who has no pointer, what is at the centre of their view.
    * @graphNode Pick at pointer
    * @graphDefault maxDistance 1000
    */

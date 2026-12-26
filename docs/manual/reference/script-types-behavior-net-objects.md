@@ -89,6 +89,17 @@ export interface BehaviorPlayer {
    * @graphNode skip a script on a player's own character reads that player's input as `ctx.input`
    */
   readonly input: BehaviorInputView;
+  /**
+   * The cameras of the view they look through, as `ctx.camera` (at this machine; calls for a player elsewhere change nothing).
+   * @graphNode skip a script on a player's own character moves that player's view as `ctx.camera`
+   */
+  readonly camera: BehaviorCamera;
+  /**
+   * The UI values and documents that are theirs alone, as `ctx.ui`: what a document in their part of the screen reads
+   * before everybody's values.
+   * @graphNode skip a script on a player's own character sets that player's UI as `ctx.ui`
+   */
+  readonly ui: BehaviorPlayerUi;
 }
 ```
 
@@ -1302,54 +1313,10 @@ export interface NetObjectEvent {
 export type NetMessageDirection = 'in' | 'out';
 ```
 
-<a id="script-type-entity-write-code"></a>
-## `EntityWriteCode`
+<a id="script-type-behavior-player-ui"></a>
+## `BehaviorPlayerUi`
 
 ```ts
-/** Why a write was refused: the descriptor check's codes and the runtime's. */
-export type EntityWriteCode =
-  | ScriptWriteCode
-  | 'entity_unknown'
-  | 'component_missing'
-  | 'entity_physics'
-  | 'entity_camera'
-  | 'entity_character'
-  | 'entity_static'
-  | 'entity_driven'
-  | 'material_parameter'
-  | 'material_unknown'
-  | 'write_limit'
-  | PartWriteCode;
-```
-
-<a id="script-type-property-type"></a>
-## `PropertyType`
-
-```ts
-export type PropertyType =
-  | 'number'
-  | 'boolean'
-  | 'string'
-  | 'enum'
-  | 'vec3'
-  | 'entityRef'
-  | 'assetRef';
-```
-
-<a id="script-type-property-bounds"></a>
-## `PropertyBounds`
-
-```ts
-export interface PropertyBounds {
-  min: Vec3;
-  max: Vec3;
-}
-```
-
-<a id="script-type-property-visibility"></a>
-## `PropertyVisibility`
-
-```ts
-/** Declared-property visibility (Unity-like public/private). */
-export type PropertyVisibility = 'public' | 'private';
+/** `player.ui`: `ctx.ui` for what one player alone sees (its events are in `ctx.ui.events()`, with their `player`). */
+export type BehaviorPlayerUi = Omit<BehaviorUi, 'events' | 'event'>;
 ```

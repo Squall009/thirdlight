@@ -22,24 +22,25 @@ What the engine offers, generated from its source: the objects, components and c
 | [Content documents (environment to input)](content-blocks-environment.md) | environment — Environment, input — Input |
 | [Content documents (materials to materials)](content-blocks-materials.md) | materials — Materials |
 | [Content documents (animators to modes)](content-blocks-animators.md) | animators — Animator controllers, effects — Effects, scriptLibraries — Script libraries, voxelKits — Voxel kits, dressings — Scatters, spriteSheets — Sprite sheets, biomes — Biomes, materialProfiles — Physical profiles, uiDocuments — UI documents, modes — Game modes |
-| [Content documents (behaviorGroups to lighting)](content-blocks-behavior-groups.md) | 24 sections |
+| [Content documents (behaviorGroups to behaviors)](content-blocks-behavior-groups.md) | 22 sections |
+| [Content documents (behaviorTrust to lighting)](content-blocks-behavior-trust.md) | behaviorTrust — Script trust, lighting — Baked lighting |
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
 | [Command op arguments (acknowledgeBehaviorTrust to revertPrefabOverrides)](ops-detail-a-r.md) | 69 sections |
 | [Command op arguments (revokeBehaviorTrust to writeKitTestScene)](ops-detail-r-w.md) | 51 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to FloodValue)](types-a-f.md) | 98 sections |
-| [Types (FLUID_FIELDS to PasteEntitiesArgs)](types-f-p.md) | 94 sections |
-| [Types (PATH_PAINT_SIDES to StructureStair)](types-p-s.md) | 97 sections |
-| [Types (SurfaceBake to WindOctave)](types-s-w.md) | 69 sections |
+| [Types (FLUID_FIELDS to PasteEntitiesArgs)](types-f-p.md) | 95 sections |
+| [Types (PATH_PAINT_SIDES to StructureOpening)](types-p-s.md) | 99 sections |
+| [Types (StructureStair to WindOctave)](types-s-w.md) | 72 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 13 sections |
 | [Script API types (from `BehaviorInputView`)](script-types-behavior-input-view.md) | 25 sections |
 | [Script API types (from `BehaviorNav`)](script-types-behavior-nav.md) | 20 sections |
 | [Script API types (from `BehaviorDialogue`)](script-types-behavior-dialogue.md) | 57 sections |
 | [Script API types (from `BehaviorRandomStream`)](script-types-behavior-random-stream.md) | 48 sections |
-| [Script API types (from `BehaviorNetObjects`)](script-types-behavior-net-objects.md) | 85 sections |
-| [Script API types (from `SAVE_STORAGE_CODES`)](script-types-save-storage-codes.md) | 26 sections |
+| [Script API types (from `BehaviorNetObjects`)](script-types-behavior-net-objects.md) | 82 sections |
+| [Script API types (from `EntityWriteCode`)](script-types-entity-write-code.md) | 30 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |
@@ -48,10 +49,10 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Visual script (part 1, from Visual script)](graph-behavior-1.md) | Visual script, Events, Flow, Variables, Functions, Constants, Maths, Logic, Text, Vectors |
 | [Graph: Visual script (part 2, from Cross product (`vec.cross`))](graph-behavior-2.md) | Lists, Maps, Random, Debug, Script, Action, Intents, Settings |
 | [Graph: Visual script (part 3, from Physics)](graph-behavior-3.md) | Physics, Tags, World, Scenes, Input, Animator |
-| [Graph: Visual script (part 4, from Animation speed (`api.animator.speed`))](graph-behavior-4.md) | Sprite, Timers, Signals, Messages, Game, Health, Patrol, Hitbox, Collectible, Body, Character, Look |
+| [Graph: Visual script (part 4, from Set animation speed (`api.animator.setSpeed`))](graph-behavior-4.md) | Sprite, Timers, Signals, Messages, Game, Health, Patrol, Hitbox, Collectible, Body, Character, Look |
 | [Graph: Visual script (part 5, from Set look (`api.look.set`))](graph-behavior-5.md) | Audio, Effects, Decals, Save, Splines, Voxels, Navigation, Walker, Senses, Camera |
 | [Graph: Visual script (part 6, from Turn camera (`api.camera.turn`))](graph-behavior-6.md) | Sockets, Materials, Parts, Saves, Assets, Players, UI, Stats |
-| [Graph: Visual script (part 7, from Stats lighting (`api.stats.lighting`))](graph-behavior-7.md) | Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
+| [Graph: Visual script (part 7, from Stats occlusion (`api.stats.occlusion`))](graph-behavior-7.md) | Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
 | [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 31 sections |
 | [Graph: Script function (part 2, from Scenes)](graph-behavior-function-2.md) | 24 sections |
 | [Graph: Script function (part 3, from Camera)](graph-behavior-function-3.md) | 20 sections |
@@ -67,7 +68,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: behavior-build](limits-behavior-build.md) | `limits.ts` |
 | [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `play-recording.ts`, `rebind.ts`, `storage.ts` |
 | [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 32 sections |
-| [Limits and defaults: project-model (part 2, from `input.ts`)](limits-project-model-2.md) | 25 sections |
+| [Limits and defaults: project-model (part 2, from `input.ts`)](limits-project-model-2.md) | 26 sections |
 | [Limits and defaults: project-model (part 3, from `quality-levels.ts`)](limits-project-model-3.md) | 28 sections |
 | [Limits and defaults: project-model (part 4, from `voxel-kit.ts`)](limits-project-model-4.md) | `voxel-kit.ts`, `voxel-materials.ts`, `voxel-pool-size.ts`, `voxel-portal.ts`, `voxel-world.ts`, `walker.ts`, `water-body.ts`, `wind.ts` |
 | [Limits and defaults: protocol](limits-protocol.md) | 13 sections |

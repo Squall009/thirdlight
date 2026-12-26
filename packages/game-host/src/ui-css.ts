@@ -106,7 +106,7 @@ export function styleRules(cls: string, s: UiStyle, assets: CssAssets): string {
 
 /** The base rules every UI document shares (scoped by `.tl-ui`). */
 export const UI_BASE_CSS = `
-.tl-ui{position:fixed;inset:0;pointer-events:none;overflow:hidden;font-family:${GENERIC_FONTS['sans']};color:#f4f1e8}
+.tl-ui{position:absolute;inset:0;pointer-events:none;overflow:hidden;font-family:${GENERIC_FONTS['sans']};color:#f4f1e8}
 .tl-ui__backdrop{position:absolute;inset:0;pointer-events:auto}
 .tl-ui__root{position:absolute;left:0;top:0;width:100%;height:100%;transform-origin:0 0}
 .tl-ui-w{box-sizing:border-box}

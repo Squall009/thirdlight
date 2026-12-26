@@ -242,6 +242,13 @@ export type BehaviorLogLevel = 'info' | 'warn' | 'error';
  * The projection uses normalized screen coordinates — x 0 (left) to 1
  * (right), y 0 (top) to 1 (bottom) — and the viewport aspect the host
  * reports.
+ *
+ * Where each player at the machine has their own picture
+ * (`content.players.screen`), a script on a player's character (or anything
+ * under it) changes and reads that player's view, and the coordinates are
+ * those of their part of the screen; every other script changes all of them
+ * and reads the first player's. `ctx.players.get(2).camera` is one player's
+ * from anywhere.
  */
 export interface BehaviorCamera {
   /**
@@ -734,9 +741,11 @@ export interface BehaviorNet {
  * A script on a player's character (or on anything under it) reads that
  * player's input as `ctx.input`, and a call of it that names no player
  * (`ctx.character.impulse(v)`, `ctx.lifecycle.respawn()`) means that
- * character: a character's script needs no word about who plays it. Every
- * other script reads the first local player's input and means the first
- * player's character.
+ * character, its `ctx.camera` is the view that player looks through and its
+ * `ctx.ui` what that player sees: a character's script needs no word about
+ * who plays it. Every other script reads the first local player's input,
+ * means the first player's character, moves every player's view and tells
+ * everybody what it publishes.
  */
 export interface BehaviorPlayers {
   /**
@@ -818,6 +827,21 @@ export interface BehaviorPlayers {
 ## `BehaviorUi`
 
 ```ts
+/**
+ * `ctx.ui` — the project UI. Scripts publish view-model values
+ * that UI documents bind to (`{ "bind": "hud.hp" }`, `{hud.hp}` in a text),
+ * show and hide documents, and read the UI events of the step (clicks,
+ * submits, focus changes: part of the input frame, so replays hold). The
+ * game host draws the documents; the view model and the shown documents are
+ * simulation state.
+ *
+ * In a game with several players a script on a player's character (or on
+ * anything under it) publishes for that player alone, and shows and hides
+ * what each player has in their own part of the screen (a document's
+ * `perPlayer`) for them alone. Every other script does it for everybody, in
+ * place of what any of them had there. A player without a value of their own
+ * sees everybody's; `player.ui` is one player's from any script.
+ */
 export interface BehaviorUi {
   /**
    * Publish a value at a view-model path ("hud.hp", "party.0.name"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB.
@@ -888,7 +912,7 @@ export interface BehaviorUi {
    */
   view(): BehaviorUiView;
   /**
-   * The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order.
+   * The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order. One of a player's own document has their number as `player`; the scripts of the other players' characters do not get it.
    * @graphPure
    * @graphNode UI events
    */

@@ -1068,7 +1068,7 @@ Fields:
 - Focus UI widget (`api.ui.focus`): Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index.
 - Set UI input text (`api.ui.setText`): Set a text input's text (cut to its `maxLength`), shown at once, while the field is being typed in too (the caret goes to the end); it raises no change event. `index` names the list item the input is in. A password takes only `''` (clearing it). `false` for an unknown document, a bad widget id or index, or a text longer than 256 characters. Presentation only: not in the digest, and a replay sets i
 - UI view (`api.ui.view`): The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
-- UI events (`api.ui.events`): The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order.
+- UI events (`api.ui.events`): The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order. One of a player's own document has their number as `player`; the scripts of the other players' characters do not get it.
 - UI event (`api.ui.event`): The first UI event of this step with this name (a button's or an input's event), or null.
 
 <a id="node-behavior--api-ui-set"></a>
@@ -1290,7 +1290,7 @@ Outputs:
 <a id="node-behavior--api-ui-events"></a>
 ### UI events (`api.ui.events`)
 
-The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order.
+The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order. One of a player's own document has their number as `player`; the scripts of the other players' characters do not get it.
 
 Outputs:
 
@@ -1317,6 +1317,7 @@ Outputs:
 - `index` (number)
 - `from_widget` "from widget" (string)
 - `from_index` "from index" (number)
+- `player` (number)
 - `found` (boolean)
 
 Fields:
@@ -1459,14 +1460,3 @@ Outputs:
 
 - `value` (number)
 - `found` (boolean)
-
-<a id="node-behavior--api-stats-occlusion"></a>
-### Stats occlusion (`api.stats.occlusion`)
-
-Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's).
-
-Outputs:
-
-- `path` (string)
-- `tested` (number)
-- `culled` (number)

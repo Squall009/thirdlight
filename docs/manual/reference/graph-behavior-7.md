@@ -1,8 +1,19 @@
-# Graph: Visual script (part 7, from Stats lighting (`api.stats.lighting`))
+# Graph: Visual script (part 7, from Stats occlusion (`api.stats.occlusion`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-stats-occlusion"></a>
+### Stats occlusion (`api.stats.occlusion`)
+
+Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's).
+
+Outputs:
+
+- `path` (string)
+- `tested` (number)
+- `culled` (number)
 
 <a id="node-behavior--api-stats-lighting"></a>
 ### Stats lighting (`api.stats.lighting`)

@@ -44,5 +44,5 @@ The project's content: one block per kind of document. Each block lists the ops 
 | [`assets`](content-blocks-behavior-groups.md#content-assets) | Assets | `publishAsset`, `setAssetOptions`, `deleteAsset`, `deleteResources`, `importAssets`, `updateAssets`, `setLabels`, `setAddress` |
 | [`prefabs`](content-blocks-behavior-groups.md#content-prefabs) | Prefabs | `createPrefab`, `updatePrefab`, `instantiatePrefab`, `deletePrefab`, `createPrefabVariant`, `applyPrefabOverrides` |
 | [`behaviors`](content-blocks-behavior-groups.md#content-behaviors) | Behaviors | `publishBehavior`, `deleteBehavior` |
-| [`behaviorTrust`](content-blocks-behavior-groups.md#content-behaviorTrust) | Script trust | `acknowledgeBehaviorTrust`, `revokeBehaviorTrust` |
-| [`lighting`](content-blocks-behavior-groups.md#content-lighting) | Baked lighting | `setLighting` |
+| [`behaviorTrust`](content-blocks-behavior-trust.md#content-behaviorTrust) | Script trust | `acknowledgeBehaviorTrust`, `revokeBehaviorTrust` |
+| [`lighting`](content-blocks-behavior-trust.md#content-lighting) | Baked lighting | `setLighting` |

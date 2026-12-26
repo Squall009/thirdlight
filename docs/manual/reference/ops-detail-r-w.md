@@ -7,7 +7,7 @@ Each op's arguments as the validator types them. The full validation rules for a
 <a id="op-revokeBehaviorTrust"></a>
 ## revokeBehaviorTrust
 
-Writes: [`content.behaviorTrust`](content-blocks-behavior-groups.md#content-behaviorTrust).
+Writes: [`content.behaviorTrust`](content-blocks-behavior-trust.md#content-behaviorTrust).
 
 Arguments (`args`):
 
@@ -353,7 +353,7 @@ interface SetLabelsArgs {
 <a id="op-setLighting"></a>
 ## setLighting
 
-Writes: [`content.lighting`](content-blocks-behavior-groups.md#content-lighting).
+Writes: [`content.lighting`](content-blocks-behavior-trust.md#content-lighting).
 
 Arguments (`args`):
 

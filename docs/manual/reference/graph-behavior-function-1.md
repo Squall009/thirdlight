@@ -420,8 +420,8 @@ Fields:
 - [Overlap sphere](graph-behavior-3.md#node-behavior--api-physics-overlap-sphere) (`api.physics.overlapSphere`, as in `behavior`): The objects whose colliders overlap a sphere (sorted ids, at most 64).
 - [Overlap box 3D](graph-behavior-3.md#node-behavior--api-physics-overlap-box3d) (`api.physics.overlapBox3d`, as in `behavior`): The 3D `overlapBox` under its former name (`overlapBox` takes [x, y, z] the same way).
 - [Overlap capsule](graph-behavior-3.md#node-behavior--api-physics-overlap-capsule) (`api.physics.overlapCapsule`, as in `behavior`): The objects whose colliders overlap an upright capsule (total height, end caps included), optionally turned by a quaternion [x, y, z, w].
-- [Pick at screen point](graph-behavior-3.md#node-behavior--api-physics-pick-at) (`api.physics.pickAt`, as in `behavior`): What is under a screen point (x, y 0–1 from the top left): the ray from the active camera (`ctx.camera.screenToRay`) cast into the colliders, within `maxDistance` (default 1000 m).
-- [Pick at pointer](graph-behavior-3.md#node-behavior--api-physics-pick-at-pointer) (`api.physics.pickAtPointer`, as in `behavior`): What is under the pointer this step (null while the pointer is outside the view or never moved); with a locked cursor, what is at the view's centre.
+- [Pick at screen point](graph-behavior-3.md#node-behavior--api-physics-pick-at) (`api.physics.pickAt`, as in `behavior`): What is under a screen point (x, y 0–1 from the top left): the ray from the active camera (`ctx.camera.screenToRay`; that player's own view for a script on a player's character) cast into the colliders, within `maxDistance` (default 1000 m).
+- [Pick at pointer](graph-behavior-3.md#node-behavior--api-physics-pick-at-pointer) (`api.physics.pickAtPointer`, as in `behavior`): What is under the pointer this step (null while the pointer is outside the view or never moved); with a locked cursor, or for a further player at the machine, who has no pointer, what is at the centre of their view.
 
 <a id="graph-behavior-function--tags"></a>
 ## Tags

@@ -1,4 +1,4 @@
-# Types (PATH_PAINT_SIDES to StructureStair)
+# Types (PATH_PAINT_SIDES to StructureOpening)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -114,6 +114,15 @@ Declared in `packages/project-model/src/players.ts`.
 const PLAYER_JOIN_WAYS: readonly ["press", "script"];
 ```
 
+<a id="type-player-screen-modes"></a>
+### PLAYER_SCREEN_MODES
+
+Declared in `packages/project-model/src/player-screens.ts`.
+
+```ts
+const PLAYER_SCREEN_MODES: readonly ["shared", "split"];
+```
+
 <a id="type-player-unplayed-ways"></a>
 ### PLAYER_UNPLAYED_WAYS
 
@@ -158,7 +167,33 @@ interface PlayersConfig {
   character?: string;
   arrive?: PlayerArrivePlace;
   unplayed?: PlayerUnplayed;
+  screen?: PlayerScreen;
 }
+```
+
+<a id="type-player-screen"></a>
+### PlayerScreen
+
+Declared in `packages/project-model/src/player-screens.ts`.
+
+```ts
+interface PlayerScreen {
+  mode?: PlayerScreenMode;
+  two?: (typeof TWO_PLAYER_LAYOUTS)[number];
+  three?: (typeof THREE_PLAYER_LAYOUTS)[number];
+  four?: (typeof FOUR_PLAYER_LAYOUTS)[number];
+  line?: number;
+  lineColor?: string;
+}
+```
+
+<a id="type-player-screen-mode"></a>
+### PlayerScreenMode
+
+Declared in `packages/project-model/src/player-screens.ts`.
+
+```ts
+type PlayerScreenMode = (typeof PLAYER_SCREEN_MODES)[number];
 ```
 
 <a id="type-player-unplayed"></a>
@@ -1547,23 +1582,5 @@ interface StructureOpening {
   readonly sill: number;
   /** The id of the child object of the structure that fills it (a door leaf, a window pane, with a `voxelPortal`), never a model id; one naming no such child is dropped with an `opening_prop_dropped` warning. */
   readonly prop?: string;
-}
-```
-
-<a id="type-structure-stair"></a>
-### StructureStair
-
-Declared in `packages/voxel/src/structures/definition.ts`.
-
-```ts
-interface StructureStair {
-  readonly id: string;
-  /** The polygon it stands in. */
-  readonly polygon: string;
-  /** The storey it climbs from (to the next). */
-  readonly from: number;
-  /** The first step's cell, [x, z]. */
-  readonly at: readonly [number, number];
-  readonly facing: StairFacing;
 }
 ```

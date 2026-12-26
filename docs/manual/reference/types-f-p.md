@@ -70,6 +70,15 @@ interface FootprintPolygon {
 }
 ```
 
+<a id="type-four-player-layouts"></a>
+### FOUR_PLAYER_LAYOUTS
+
+Declared in `packages/project-model/src/player-screens.ts`.
+
+```ts
+const FOUR_PLAYER_LAYOUTS: readonly ["quarters", "sideBySide", "stacked"];
+```
+
 <a id="type-frame-rate-caps"></a>
 ### FRAME_RATE_CAPS
 

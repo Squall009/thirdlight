@@ -575,6 +575,8 @@ export interface UiEventRecord {
   readonly secret?: true | number;
   /** A drop: the widget dragged onto `widget` (of the same document), and its list item. */
   readonly from?: UiDragSource;
+  /** Whose document it happened in: the player's number, where each player has one of their own (absent: everybody's). */
+  readonly player?: number;
 }
 ```
 

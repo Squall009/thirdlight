@@ -19,8 +19,8 @@ The Visual script node catalogue: port types, then each category's nodes with th
 - Overlap sphere (`api.physics.overlapSphere`): The objects whose colliders overlap a sphere (sorted ids, at most 64).
 - Overlap box 3D (`api.physics.overlapBox3d`): The 3D `overlapBox` under its former name (`overlapBox` takes [x, y, z] the same way).
 - Overlap capsule (`api.physics.overlapCapsule`): The objects whose colliders overlap an upright capsule (total height, end caps included), optionally turned by a quaternion [x, y, z, w].
-- Pick at screen point (`api.physics.pickAt`): What is under a screen point (x, y 0–1 from the top left): the ray from the active camera (`ctx.camera.screenToRay`) cast into the colliders, within `maxDistance` (default 1000 m).
-- Pick at pointer (`api.physics.pickAtPointer`): What is under the pointer this step (null while the pointer is outside the view or never moved); with a locked cursor, what is at the view's centre.
+- Pick at screen point (`api.physics.pickAt`): What is under a screen point (x, y 0–1 from the top left): the ray from the active camera (`ctx.camera.screenToRay`; that player's own view for a script on a player's character) cast into the colliders, within `maxDistance` (default 1000 m).
+- Pick at pointer (`api.physics.pickAtPointer`): What is under the pointer this step (null while the pointer is outside the view or never moved); with a locked cursor, or for a further player at the machine, who has no pointer, what is at the centre of their view.
 
 <a id="node-behavior--api-physics-character-result"></a>
 ### Character result (`api.physics.characterResult`)
@@ -370,7 +370,7 @@ Fields:
 <a id="node-behavior--api-physics-pick-at"></a>
 ### Pick at screen point (`api.physics.pickAt`)
 
-What is under a screen point (x, y 0–1 from the top left): the ray from the active camera (`ctx.camera.screenToRay`) cast into the colliders, within `maxDistance` (default 1000 m).
+What is under a screen point (x, y 0–1 from the top left): the ray from the active camera (`ctx.camera.screenToRay`; that player's own view for a script on a player's character) cast into the colliders, within `maxDistance` (default 1000 m).
 
 Inputs:
 
@@ -402,7 +402,7 @@ Fields:
 <a id="node-behavior--api-physics-pick-at-pointer"></a>
 ### Pick at pointer (`api.physics.pickAtPointer`)
 
-What is under the pointer this step (null while the pointer is outside the view or never moved); with a locked cursor, what is at the view's centre.
+What is under the pointer this step (null while the pointer is outside the view or never moved); with a locked cursor, or for a further player at the machine, who has no pointer, what is at the centre of their view.
 
 Inputs:
 
@@ -1355,26 +1355,3 @@ Fields:
 |---|---|---|---|---|
 | `entityId` | entity | string | `""` | ≤ 256 chars |
 | `weight` | weight | number | `1` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-animator-set-speed"></a>
-### Set animation speed (`api.animator.setSpeed`)
-
-Set this animator's playback speed (× every clip and crossfade; 1 as authored, 0.5 half speed, 0 holds the pose; 0–10). False for a value outside 0–10. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `speed` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `speed` | speed | number | `1` | -1000000000 – 1000000000 |

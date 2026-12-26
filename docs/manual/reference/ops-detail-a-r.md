@@ -7,7 +7,7 @@ Each op's arguments as the validator types them. The full validation rules for a
 <a id="op-acknowledgeBehaviorTrust"></a>
 ## acknowledgeBehaviorTrust
 
-Writes: [`content.behaviorTrust`](content-blocks-behavior-groups.md#content-behaviorTrust).
+Writes: [`content.behaviorTrust`](content-blocks-behavior-trust.md#content-behaviorTrust).
 
 Arguments (`args`):
 

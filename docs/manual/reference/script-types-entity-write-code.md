@@ -1,8 +1,60 @@
-# Script API types (from `SAVE_STORAGE_CODES`)
+# Script API types (from `EntityWriteCode`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-entity-write-code"></a>
+## `EntityWriteCode`
+
+```ts
+/** Why a write was refused: the descriptor check's codes and the runtime's. */
+export type EntityWriteCode =
+  | ScriptWriteCode
+  | 'entity_unknown'
+  | 'component_missing'
+  | 'entity_physics'
+  | 'entity_camera'
+  | 'entity_character'
+  | 'entity_static'
+  | 'entity_driven'
+  | 'material_parameter'
+  | 'material_unknown'
+  | 'write_limit'
+  | PartWriteCode;
+```
+
+<a id="script-type-property-type"></a>
+## `PropertyType`
+
+```ts
+export type PropertyType =
+  | 'number'
+  | 'boolean'
+  | 'string'
+  | 'enum'
+  | 'vec3'
+  | 'entityRef'
+  | 'assetRef';
+```
+
+<a id="script-type-property-bounds"></a>
+## `PropertyBounds`
+
+```ts
+export interface PropertyBounds {
+  min: Vec3;
+  max: Vec3;
+}
+```
+
+<a id="script-type-property-visibility"></a>
+## `PropertyVisibility`
+
+```ts
+/** Declared-property visibility (Unity-like public/private). */
+export type PropertyVisibility = 'public' | 'private';
+```
 
 <a id="script-type-save-storage-codes"></a>
 ## `SAVE_STORAGE_CODES`

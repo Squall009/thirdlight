@@ -1,8 +1,26 @@
-# Types (SurfaceBake to WindOctave)
+# Types (StructureStair to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-structure-stair"></a>
+### StructureStair
+
+Declared in `packages/voxel/src/structures/definition.ts`.
+
+```ts
+interface StructureStair {
+  readonly id: string;
+  /** The polygon it stands in. */
+  readonly polygon: string;
+  /** The storey it climbs from (to the next). */
+  readonly from: number;
+  /** The first step's cell, [x, z]. */
+  readonly at: readonly [number, number];
+  readonly facing: StairFacing;
+}
+```
 
 <a id="type-surface-bake"></a>
 ### SurfaceBake
@@ -67,6 +85,16 @@ Declared in `packages/commands/src/change-types.ts`.
 ```ts
 /** The three built-in surface-preset names. */
 type SurfacePresetName = 'matte-ground' | 'signal-red' | 'emissive-accent';
+```
+
+<a id="type-three-player-layouts"></a>
+### THREE_PLAYER_LAYOUTS
+
+Declared in `packages/project-model/src/player-screens.ts`.
+
+```ts
+/** Three players' parts: the first player's over the whole width with the others' under it, a quarter each (one stays empty), all in a row or in a column. */
+const THREE_PLAYER_LAYOUTS: readonly ["firstWide", "quarters", "sideBySide", "stacked"];
 ```
 
 <a id="type-timeline-easings"></a>
@@ -361,6 +389,16 @@ interface TrimSheet {
 }
 ```
 
+<a id="type-two-player-layouts"></a>
+### TWO_PLAYER_LAYOUTS
+
+Declared in `packages/project-model/src/player-screens.ts`.
+
+```ts
+/** Two players' parts. */
+const TWO_PLAYER_LAYOUTS: readonly ["sideBySide", "stacked"];
+```
+
 <a id="type-ui-action"></a>
 ### UiAction
 
@@ -448,6 +486,12 @@ interface UiDocument {
   modal?: boolean;
   /** Take the keyboard/gamepad focus when shown (absent: `modal`). */
   focus?: boolean;
+  /**
+   * One for each player at the machine, in their part of the screen and with
+   * their own values (false: one, over the whole screen; absent: see
+   * `uiDocumentPerPlayer`). A game for one player shows every document once.
+   */
+  perPlayer?: boolean;
   /** The input action map active while it has the focus (absent: every map stays active). */
   actionMap?: string;
   theme?: string;

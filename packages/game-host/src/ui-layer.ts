@@ -37,12 +37,21 @@ import { classes, setProp, setProps, toggleClass, type UiNode } from './ui-node'
 import { FieldFocus } from './ui-field-focus';
 import { SliceCanvases, SliceDirtyTracker, pageSliceBackend } from './ui-slice-canvas';
 import { UiAssetCache, collectStyleImages, type UiAssetFlush } from './ui-assets';
-import { applyScroll, boxOf, cutBox, isScroller, nudgeIntoView, pointerRecs, viewRect, walkClipped, type ScrollState } from './ui-clip';
+import { applyScroll, boxOf, cutBox, isScroller, nudgeIntoView, pointerRecs, viewRect, walkClipped, type ClipBox, type ScrollState } from './ui-clip';
 
 /** The DOM surface the layer uses (real elements have it; optional members degrade in a headless page). */
 
 /** Project a world target through the rendered camera: out = [x 0–1 from the left, y 0–1 from the top, 1 in front / 0 behind]. */
 export type UiProjector = (target: { readonly entityId?: string; readonly point?: readonly number[]; readonly offset?: readonly number[] }, out: number[]) => boolean;
+
+/** A part of the page (CSS px), and the size of the whole. */
+export interface UiPart {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+  readonly page: { readonly width: number; readonly height: number };
+}
 
 export interface UiLayerDeps {
   readonly dom: HostDom;
@@ -90,6 +99,15 @@ export interface UiLayerDeps {
   /** The view size in CSS px (default: the window's). */
   readonly viewport?: () => { width: number; height: number };
   /**
+   * The part of the page a layer has that is not over all of it (a player's part of a split screen). Its documents are
+   * laid out in the part; its rectangles and its pointer are still told in fractions of the page.
+   */
+  readonly part?: () => UiPart;
+  /** The value at a path of the view model, for a layer that reads one kept elsewhere (`applyOutput` still says what changed). */
+  readonly values?: (path: readonly string[]) => unknown;
+  /** The object that an id written into a world anchor means here (absent: the one with that id). */
+  readonly standsFor?: (entityId: string) => string;
+  /**
    * A save slot's picture for an image widget's `saveSlot`: a stamp that
    * changes when the slot is saved again and the picture (a data URL); null
    * while the slot has none (absent: the game has no saves).
@@ -118,6 +136,8 @@ export interface UiLayerObservation {
   readonly actionMap: string | null;
   /** The pad keyboard is open over this input (never its keys or the field's text). */
   readonly keyboard?: { readonly doc: string; readonly widget: string };
+  /** What each player at this machine has in their own part of the screen (`player` null: the screen while nobody plays). */
+  readonly players?: readonly ({ readonly player: number | null } & Omit<UiLayerObservation, 'screen' | 'players'>)[];
 }
 
 /**
@@ -126,6 +146,8 @@ export interface UiLayerObservation {
  * 0,0 top left) and whether a pointer press there goes to the UI (`hit`).
  */
 export interface UiElementObservation {
+  /** Whose part of the screen it is in, where each player has one of the document (absent: it is over the whole screen). */
+  readonly player?: number;
   readonly doc: string;
   readonly widget: string;
   readonly type: string;
@@ -682,7 +704,8 @@ class DocView {
     if (w.type === 'bar') this.renderBar(rec);
     if (w.type === 'input' && rec.field !== undefined) refillInput(rec.el, w, rec.field, this.layer.editing(rec), (v) => this.resolve(v, s));
     if (w.worldAnchor?.entity !== undefined) {
-      const e = this.resolve(w.worldAnchor.entity, s);
+      const named = w.worldAnchor.entity;
+      const e = typeof named === 'string' ? (this.layer.deps.standsFor?.(named) ?? named) : this.resolve(named, s);
       rec.anchorEntity = typeof e === 'string' && e !== '' ? e : null;
     }
     // The items read their own values off the bound array: a new array is read again by all of them.
@@ -1110,6 +1133,7 @@ class LayerImpl implements UiLayer {
   /** The widget being refreshed (its reads are noted); null: none. */
   reader: UiReader | null = null;
   private flowKey = '';
+  private flowOf: { readonly values: unknown; readonly view: UiView | null } = { values: null, view: null };
   /** The glyph key last seen (a change redraws texts with glyphs). */
   private glyphKeyNow = '';
   private flow: Readonly<Record<string, unknown>> | null = null;
@@ -1131,7 +1155,7 @@ class LayerImpl implements UiLayer {
     this.root = deps.dom.createElement('div') as UiNode;
     classes(this.root, ['tl-ui-layer']);
     this.root.setAttribute?.('data-tl-ui', '');
-    setProps(this.root, [['position', 'fixed'], ['inset', '0px'], ['pointer-events', 'none'], ['z-index', '6']]);
+    setProps(this.root, [['position', deps.part === undefined ? 'fixed' : 'absolute'], ['inset', '0px'], ['pointer-events', 'none'], ['z-index', '6']]);
     // The shared base rules.
     const Sheet = (globalThis as { CSSStyleSheet?: new () => { replaceSync(t: string): void } }).CSSStyleSheet;
     const docLike = deps.dom as unknown as { adoptedStyleSheets?: unknown[] };
@@ -1250,7 +1274,7 @@ class LayerImpl implements UiLayer {
     else {
       if (this.reader !== null) this.reads.note(path, this.reader);
       const segs = uiPathSegments(path);
-      v = segs === null ? undefined : readUiPath(this.model, segs);
+      v = segs === null ? undefined : this.deps.values !== undefined ? this.deps.values(segs) : readUiPath(this.model, segs);
     }
     return negate ? !truthy(v) : v;
   }
@@ -1289,7 +1313,7 @@ class LayerImpl implements UiLayer {
   applyOutput(out: UiOutput): void {
     if (this.disposed) return;
     if (out.set.length > 0 || out.reset === true) {
-      this.model = applyUiOutputToModel(this.model, out);
+      if (this.deps.values === undefined) this.model = applyUiOutputToModel(this.model, out);
       if (out.reset === true) this.dirty = true;
       else for (const e of out.set) this.reads.set(e[0]);
     }
@@ -1361,10 +1385,17 @@ class LayerImpl implements UiLayer {
     this.updateMaps();
   }
 
-  private viewport(): { width: number; height: number } {
+  private viewport(): { readonly width: number; readonly height: number } {
+    if (this.deps.part !== undefined) return this.deps.part();
     if (this.deps.viewport !== undefined) return this.deps.viewport();
     const g = globalThis as { innerWidth?: number; innerHeight?: number };
     return { width: g.innerWidth ?? 1280, height: g.innerHeight ?? 720 };
+  }
+
+  /** Where the layer lies on the page (`box` null: all over it), and the page's size. */
+  place(): { readonly box: ClipBox | null; readonly page: { readonly width: number; readonly height: number } } {
+    const p = this.deps.part?.();
+    return p === undefined ? { box: null, page: this.viewport() } : { box: [p.left, p.top, p.left + p.width, p.top + p.height], page: p.page };
   }
 
   view(): UiView {
@@ -1375,7 +1406,7 @@ class LayerImpl implements UiLayer {
     if (this.disposed) return;
     this.targetsCache = null;
     // `$flow.view`: the view the documents are drawn over, with the host's values.
-    const flow = { ...(this.deps.flowValues?.() ?? {}), view: this.view() };
+    const flow = { values: this.deps.flowValues?.() ?? null, view: this.view() };
     // Glyphs follow the device used last and the bindings.
     const gk = this.deps.glyphKey?.() ?? '';
     if (gk !== this.glyphKeyNow) {
@@ -1385,12 +1416,7 @@ class LayerImpl implements UiLayer {
     // A slot saved or deleted: the image widgets showing slot pictures read theirs again.
     this.assets.checkSlotThumbnails();
     this.assets.flushPending();
-    const key = JSON.stringify(flow);
-    if (key !== this.flowKey) {
-      this.flowKey = key;
-      this.flow = flow;
-      this.dirty = true;
-    }
+    this.readFlow(flow.values, flow.view);
     const vp = this.viewport();
     for (const v of this.views()) v.layout(vp.width, vp.height);
     this.refreshStale();
@@ -1401,6 +1427,19 @@ class LayerImpl implements UiLayer {
     for (const v of this.views()) if (!v.leaving) v.scrollFrame();
     this.drag.frame();
     for (const v of this.views()) v.endFrame();
+  }
+
+  /** The host values of this frame (the same object as at the last one: nothing in them changed). */
+  private readFlow(values: Readonly<Record<string, unknown>> | null, view: UiView): void {
+    const same = values !== null && values === this.flowOf.values && (['width', 'height', 'pixelRatio'] as const).every((k) => view[k] === this.flowOf.view?.[k]);
+    if (same) return;
+    this.flowOf = { values, view };
+    const flow = { ...values, view };
+    const key = JSON.stringify(flow);
+    if (key === this.flowKey) return;
+    this.flowKey = key;
+    this.flow = flow;
+    this.dirty = true;
   }
 
   // --- text inputs ------------------------------------------------------------
@@ -1734,9 +1773,9 @@ class LayerImpl implements UiLayer {
   readonly drag: UiDrag = new UiDrag({
     sourceAt: (x, y) => dragSpot(this.views(), this.hitTargets(), x, y, 'draggable'),
     targetAt: (x, y) => dragSpot(this.views(), this.hitTargets(), x, y, 'dropTarget'),
-    ghost: dragGhost,
+    ghost: (spot, x, y) => dragGhost(spot, x, y, this.place().box ?? [0, 0]),
     queue: (e) => this.deps.queueEvent(e),
-    viewport: () => this.viewport(),
+    viewport: () => this.place().page,
     listenPage: (type, fn) => {
       const page = this.dom as unknown as { addEventListener?(t: string, f: (e: unknown) => void): void; removeEventListener?(t: string, f: (e: unknown) => void): void };
       page.addEventListener?.(type, fn);
@@ -1754,7 +1793,7 @@ class LayerImpl implements UiLayer {
   elements(max = 64): UiElementObservation[] {
     if (this.disposed) return [];
     this.refreshStale();
-    const vp = this.viewport();
+    const { box: part, page } = this.place();
     const out: UiElementObservation[] = [];
     for (const v of this.views()) {
       if (v.leaving) continue;
@@ -1763,9 +1802,9 @@ class LayerImpl implements UiLayer {
         if (out.length >= max || outside) return;
         const hit = r.w.type === 'button' || r.w.type === 'input';
         if (r.w.id !== undefined || hit) {
-          const box = cutBox(boxOf(r.el), clip);
+          const box = cutBox(cutBox(boxOf(r.el), clip), part);
           if (box !== null) {
-            const rect = viewRect(box, vp);
+            const rect = viewRect(box, page);
             out.push({
               doc: v.doc.uiDocumentId,
               widget: r.w.id ?? '',
@@ -1787,7 +1826,7 @@ class LayerImpl implements UiLayer {
     if (this.targetsCache !== null) return this.targetsCache;
     if (this.disposed) return [];
     this.refreshStale();
-    const vp = this.viewport();
+    const { box: part, page } = this.place();
     const out: UiHitTarget[] = [];
     const views = this.views();
     // Topmost first: the screen, then the simulation's documents from the last shown, then the HUD.
@@ -1796,11 +1835,11 @@ class LayerImpl implements UiLayer {
       if (v.leaving) continue;
       const recs = this.pointerRecs(v, true);
       for (let k = recs.length - 1; k >= 0; k -= 1) {
-        const box = recs[k]!.box;
-        if (box !== null) out.push({ key: `${v.source}:${v.doc.uiDocumentId}#${recs[k]!.n}`, rect: viewRect(box, vp) });
+        const box = cutBox(recs[k]!.box, part);
+        if (box !== null) out.push({ key: `${v.source}:${v.doc.uiDocumentId}#${recs[k]!.n}`, rect: viewRect(box, page) });
       }
       // A modal document's backdrop takes every press below it.
-      if (v.modal) out.push({ key: `${v.source}:${v.doc.uiDocumentId}#backdrop`, rect: [0, 0, 1, 1] });
+      if (v.modal) out.push({ key: `${v.source}:${v.doc.uiDocumentId}#backdrop`, rect: part === null ? [0, 0, 1, 1] : viewRect(part, page) });
     }
     this.targetsCache = out;
     return out;
@@ -1889,8 +1928,8 @@ function dragSpot(views: readonly DocView[], targets: readonly UiHitTarget[], x:
   return { view: v, doc: v.doc.uiDocumentId, widget: rec.w.id!, ...(rec.scope.index !== undefined ? { index: rec.scope.index } : {}), rec, usable: () => !v.leaving && rec.visible && rec.enabled && v.alive(rec) };
 }
 
-/** A copy of the dragged widget in its document's box, taking no pointer, held where it was grabbed. */
-function dragGhost(spot: DragSpot, x: number, y: number): DragGhost | null {
+/** A copy of the dragged widget in its document's box, taking no pointer, held where it was grabbed (`[left, top]`: the layer's place on the page). */
+function dragGhost(spot: DragSpot, x: number, y: number, [left, top]: readonly number[]): DragGhost | null {
   const v = spot.view as DocView;
   const el = (spot.rec as Rec).el as UiNode & { cloneNode?(deep: boolean): UiNode };
   const b = el.getBoundingClientRect?.();
@@ -1904,7 +1943,7 @@ function dragGhost(spot: DragSpot, x: number, y: number): DragGhost | null {
   v.content.appendChild(ghost);
   const at = (n: number): string => `${Math.round(n * 10) / 10}px`;
   return {
-    move: (px, py) => setProps(ghost, [['left', at((px - (x - b.left) - sc.ox) / sc.s)], ['top', at((py - (y - b.top) - sc.oy) / sc.s)]]),
+    move: (px, py) => setProps(ghost, [['left', at((px - left! - (x - b.left) - sc.ox) / sc.s)], ['top', at((py - top! - (y - b.top) - sc.oy) / sc.s)]]),
     remove: () => ghost.remove(),
   };
 }

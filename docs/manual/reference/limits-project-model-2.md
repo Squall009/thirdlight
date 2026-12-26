@@ -206,6 +206,13 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-physics-body-defaults"></a>`PHYSICS_BODY_DEFAULTS` | `{"density":100,"friction":0.5,"bounce":0.1,"drag":0.05,"spinDrag":0.5,"gravityScale":1,"turn":"free","startAsleep":false,"impactSpeed":1,"impactVolume":1,"impactFullSpeed":8,"impactRange":30}` | The values of absent fields (the header says why; `mass` has none). |
 | <a id="limit-physics-body-limits"></a>`PHYSICS_BODY_LIMITS` | `{"mass":{"min":0.001,"max":1000000},"density":{"min":1,"max":25000},"friction":{"min":0,"max":2},"bounce":{"min":0,"max":1},"drag":{"min":0,"max":100},"spinDrag":{"min":0,"max":100},"gravityScale":{"min":-10,"max":10},"impactSpeed":{"min":0,"max":100},"impactVolume":{"min":0,"max":1},"impactFullSpeed":{"min":0.1,"max":100},"impactRange":{"min":0.5,"max":500}}` | The number fields' ranges. A gram to a thousand tonnes covers what a game throws about; the densest matter is under 23 000 kg/m³; the level itself grips at 2, so more would change nothing; a drag of 100 stops a body within a few steps. |
 
+<a id="limits-project-model--player-screens"></a>
+## `player-screens.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-player-screen-defaults"></a>`PLAYER_SCREEN_DEFAULTS` | `{"mode":"shared","two":"sideBySide","three":"firstWide","four":"quarters","line":4,"lineColor":"#000000"}` |  |
+
 <a id="limits-project-model--players"></a>
 ## `players.ts`
 
