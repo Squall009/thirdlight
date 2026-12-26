@@ -125,6 +125,25 @@ const step = (high: number, roll: number): Uint8Array =>
     at(roll, 0.5, noise(high * 0.7, 1.2, (t) => swell(t, 0.008, 0.02))), at(roll, 0.55, grit(high * 1.8, 1500, (t) => fall(t, 0.03))),
   ], { hard: 1.3, peak: 0.7 });
 const bell = (f: number, seconds: number): Part => (t) => (Math.sin(f * TURN * t) + 0.35 * Math.sin(f * 2.01 * TURN * t) * fall(t, seconds * 0.4) + 0.12 * Math.sin(f * 3.9 * TURN * t) * fall(t, seconds * 0.12)) * swell(t, 0.004, seconds);
+/**
+ * A machine speaks: a buzz of many overtones, of which a mouth lets two bands through, switched on and off like a radio.
+ * Each syllable: when, for how long, how high it is, and the two bands (hertz).
+ */
+type Syllable = readonly [at: number, seconds: number, pitch: number, low: number, high: number];
+const speaks = (...syllables: readonly Syllable[]): Laid[] => syllables.map(([time, seconds, pitch, low, high]) => {
+  const tones = Array.from({ length: Math.floor(3400 / pitch) }, (_, i) => {
+    const f = pitch * (i + 1);
+    return { f, loud: (Math.exp(-(((f - low) / 210) ** 2)) + 0.6 * Math.exp(-(((f - high) / 330) ** 2)) + 0.02) };
+  });
+  return at(time, 1, (t) => {
+    if (t > seconds + 0.03) return 0;
+    const bent = t * (1 - 0.05 * (t / seconds));
+    return tones.reduce((sum, { f, loud }) => sum + loud * Math.sin(f * TURN * bent), 0) * Math.min(1, t / 0.008) * (t < seconds ? 1 : fall(t - seconds, 0.008));
+  });
+});
+const radio = (seconds: number, ...syllables: readonly Syllable[]): Uint8Array => sound(seconds, [
+  at(0, 0.5, noise(2100, 0.8, (t) => (t < 0.03 ? 1 : 0.1))), ...speaks(...syllables), at(seconds - 0.05, 0.6, noise(2300, 0.8, (t) => fall(t, 0.018))),
+], { hard: 1.6, peak: 0.6 });
 const snap = (pitch: number): Part => {
   const [body, crack] = [ring([pitch, pitch * 2.1, pitch * 3.6], 0.018, 0.9), noise(2600, 0.9, (t) => fall(t, 0.008))];
   return (t) => body(t) + crack(t) * 2;
@@ -167,5 +186,13 @@ export function sounds(): Record<string, { readonly name: string; readonly wav: 
     refill: { name: 'Ammunition taken', wav: sound(0.62, [at(0, 0.6, clack(STEEL.map((f) => f * 0.7), 0.05, 1)), at(0.12, 0.5, noise(1700, 1.2, (t) => hump(t, 0.09, 0.05))), at(0.21, 0.6, clack(POLYMER, 0.02, 0.9)), at(0.33, 0.7, clack(POLYMER.map((f) => f * 1.12), 0.02, 0.9)), at(0.46, 0.7, clack(STEEL, 0.03, 0.8))], { peak: 0.6 }) },
     gate: { name: 'Gate', wav: sound(2.1, [at(0, 0.8, clack(STEEL.map((f) => f * 0.5), 0.06, 1.4)), at(0.08, 1.5, noise(240, 0.9, (t) => (0.7 + 0.3 * Math.sin(17 * TURN * t)) * Math.min(1, t / 0.15) * (t < 1.7 ? 1 : fall(t - 1.7, 0.04)))), at(0.08, 0.16, noise((t) => 1500 + 160 * Math.sin(5 * TURN * t), 0.12, (t) => Math.min(1, t / 0.2) * (t < 1.7 ? 1 : fall(t - 1.7, 0.03)))), at(1.84, 1.5, clack(STEEL.map((f) => f * 0.42), 0.08, 1.8))], { hard: 1.2, peak: 0.75 }) },
     done: { name: 'Course done', wav: sound(1.5, [at(0, 0.8, bell(659.3, 0.3)), at(0.14, 0.8, bell(880, 0.32)), at(0.28, 1, bell(1108.7, 0.42))], { peak: 0.6 }) },
+    // Behind the others: each noise has its own seed, in the order they are made.
+    'guard-up': { name: 'Guard switched on', wav: sound(0.75, [at(0, 0.7, tone(90, 420, 0.25, (t) => swell(t, 0.3, 0.12))), at(0.05, 0.3, noise((t) => 300 + 2600 * t, 0.3, (t) => hump(t, 0.28, 0.14))), at(0.44, 0.8, bell(880, 0.05)), at(0.53, 0.8, bell(1320, 0.07))], { peak: 0.5 }) },
+    'guard-alarm': { name: 'Guard has found you', wav: radio(0.52, [0.04, 0.11, 168, 560, 1750], [0.18, 0.09, 190, 720, 1200], [0.3, 0.15, 214, 480, 2050]) },
+    'guard-word-1': { name: 'Guard says something 1', wav: radio(0.62, [0.04, 0.08, 148, 420, 1350], [0.14, 0.1, 160, 690, 1150], [0.28, 0.07, 150, 380, 1900], [0.38, 0.15, 132, 600, 1050]) },
+    'guard-word-2': { name: 'Guard says something 2', wav: radio(0.55, [0.04, 0.12, 156, 640, 1250], [0.2, 0.06, 170, 350, 2100], [0.29, 0.17, 138, 520, 1600]) },
+    'guard-word-3': { name: 'Guard says something 3', wav: radio(0.7, [0.04, 0.07, 142, 380, 1700], [0.13, 0.07, 152, 560, 1300], [0.22, 0.12, 164, 710, 1150], [0.38, 0.06, 146, 420, 1950], [0.47, 0.14, 128, 540, 980]) },
+    'guard-hit': { name: 'Guard is hit', wav: sound(0.4, [at(0, 1, ring([520, 1130, 1870, 2790], 0.09, 0.9)), at(0, 1.3, noise(2600, 1, (t) => fall(t, 0.008))), ...speaks([0.03, 0.09, 240, 760, 1500], [0.13, 0.1, 176, 520, 1100])], { hard: 1.7, peak: 0.75 }) },
+    'guard-down': { name: 'Guard shuts down', wav: sound(1.5, [at(0, 1, ring([430, 960, 1640, 2480], 0.12, 0.9)), at(0, 1.2, noise(3000, 1, (t) => fall(t, 0.01))), ...speaks([0.05, 0.16, 190, 640, 1300]), at(0.12, 0.7, tone(620, 48, 0.32, (t) => swell(t, 0.02, 0.36))), at(0.12, 0.35, tone(930, 72, 0.3, (t) => swell(t, 0.02, 0.28))), at(0.5, 1.6, clack(STEEL.map((f) => f * 0.42), 0.06, 2.2)), at(0.72, 1.1, clack(STEEL.map((f) => f * 0.55), 0.05, 1.4)), at(0.78, 0.5, grit(1500, 700, (t) => fall(t, 0.09)))], { hard: 1.4, peak: 0.8 }) },
   };
 }

@@ -21,7 +21,9 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { type Command } from './commands.mts';
+import { depot } from './depot.mts';
 import { EFFECTS } from './effects.mts';
+import { guardPieces } from './guard.mts';
 import { kit } from './kit.mts';
 import { level } from './level.mts';
 import { animators, loadout } from './loadout.mts';
@@ -74,24 +76,24 @@ const sources = (kind: 'scripts' | 'libraries'): { id: string; files: string[] }
 };
 /** The scripts that move their own object. */
 const MOVE_THEMSELVES = ['target', 'sentry', 'dummy'];
-/** What objects are told apart by: what they are made of (sparks, dust, sounds), and who the player is. */
-const TAGS = ['player', 'wood', 'metal', 'soft'];
+/** What objects are told apart by: what they are made of (sparks, dust, sounds), and who the player and the guards are. */
+const TAGS = ['player', 'guard', 'wood', 'metal', 'soft'];
 /** The shots, what they hit, steps and the guns' own sounds, all at once. */
 const VOICES = 32;
 const title = (id: string): string => `${id[0]!.toUpperCase()}${id.slice(1).replaceAll('-', ' ')}`;
 
 async function main(): Promise<void> {
-  const pieces = await kit();
+  const pieces = { ...(await kit()), ...(await guardPieces()) };
   const listed = assets({ ...NAMES, ...Object.fromEntries([...Object.entries(pieces), ...Object.entries(sounds())].map(([id, p]) => [id, p.name])) });
   const commands: Command[] = [
     CONTROLS, { op: 'setSettings', args: { settings: { audio_voices: VOICES } } }, { op: 'setTags', args: { tags: TAGS.map((name) => ({ name })) } },
-    ...MATERIALS, HOLE, ...LOOK, ...EFFECTS, ...SCREEN, ...animators(ROOT), ...level(pieces), ...player(), ...loadout(ROOT), ...things(pieces),
+    ...MATERIALS, HOLE, ...LOOK, ...EFFECTS, ...SCREEN, ...animators(ROOT), ...level(pieces), ...player(), ...loadout(ROOT), ...things(pieces), ...depot(ROOT, pieces),
   ];
   const pack = {
     format: 1,
     packId: TEMPLATE,
     name: 'Shooter starter setup',
-    description: 'What the shooter starter makes by commands once a project exists: the surfaces, the course and its targets, the weapons with their movements, the effects and sounds, the controls, the screen and the scripts with the rules.',
+    description: 'What the shooter starter makes by commands once a project exists: the surfaces, the course with its targets and guards, the weapons with their movements, the effects and sounds, the controls, the screen and the scripts with the rules.',
     folder: 'assets/shooter',
     assets: listed,
     libraries: sources('libraries').map(({ id, files }) => ({ libraryId: id, name: title(id), files })),

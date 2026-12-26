@@ -42,10 +42,12 @@ const HUD = {
       },
       text(bind('weapon.hint'), { fontSize: 15, align: 'center' }, { anchor: [0.5, 0.5], pivot: [0.5, 0], offset: [0, 104] }),
       text(bind('course.note'), { fontSize: 17, bold: true, align: 'center' }, { anchor: [0.5, 0.18], pivot: [0.5, 0.5] }),
+      // What the guards call to each other.
+      { type: 'stack', anchor: [0.5, 1], pivot: [0.5, 1], offset: [0, -92], visible: bind('guards.word'), css: { ...CORNER.css, padding: [5, 12, 6, 12] }, children: [text('Guard: {guards.word}', { fontSize: 16 }, { wrap: false })] },
       // What to do here, the time and what is left to put down.
       {
         type: 'stack', anchor: [0, 0], offset: [22, 20], size: [350, null], gap: 5, visible: bind('course.title'), ...CORNER,
-        children: [text('{course.title}', { fontSize: 17, bold: true, color: WARM }), text(bind('course.text'), { fontSize: 14, lineHeight: 1.35 })],
+        children: [text('{course.title}', { fontSize: 17, bold: true, color: WARM }), text(bind('course.text'), { fontSize: 14, lineHeight: 1.35 }), text(bind('course.skip'), { fontSize: 12, color: DIM }, { visible: bind('course.skip') })],
       },
       {
         type: 'stack', anchor: [1, 0], offset: [-22, 20], gap: 2, align: 'end', ...CORNER,
