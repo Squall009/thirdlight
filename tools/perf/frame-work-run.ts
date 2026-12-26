@@ -8,10 +8,10 @@
  *   --levels A,B      the quality levels (default low,medium,high)
  *   --dir EXPORT      play this export of the game instead of building one
  *   --viewport WxH    default 320x180: most counts do not depend on it, the pixels do
- *   --query Q         more page parameters (shadowView=off: the sun's whole shadow map every frame, which --check must find)
+ *   --query Q         more page parameters (shadowcache=off: the sun's whole shadow map every frame, which --check must find)
  *   --check           compare with the levels in tests/perf/frame-work: exit 1 where a frame costs more
- *   --store A,B,…     play nothing: these runs' reports become the levels there (three runs or more, of the machines
- *                     that are to be compared with them: the nights' artifacts on GitHub)
+ *   --store A,B,…     play nothing: these runs' reports become the levels there (six runs or more, of the machines
+ *                     that are to be compared with them: the artifacts of the night's workflow on GitHub)
  *   --gpu             draw on the host's GPU instead of SwiftShader
  *   --keep            keep the project and the export under ~/.cache/thirdlight-perf/runs/
  *
@@ -27,8 +27,8 @@ import type { Page } from '@playwright/test';
 import { PERF_ROOT } from './backend';
 import { launch } from './browser';
 import { parseViewport, serveStatic } from './frame-run';
-import { compareWork, installFrameWork, levelOf, recordWork, takeFrameWork, tellWork, WORK, type PlayedFrames, type RecordedWork, type WorkLevel, type WorkRow } from './frame-work';
-import { exportLongPlayGame, faultsOf, openLongPlay, playLap, sleep } from './long-play-page';
+import { compareWork, installFrameWork, levelOf, recordWork, RUNS_A_LEVEL, takeFrameWork, tellWork, WORK, type PlayedFrames, type RecordedWork, type Work, type WorkLevel, type WorkRow } from './frame-work';
+import { exportLongPlayGame, faultsOf, groundIn, openLongPlay, playLap, sleep } from './long-play-page';
 import { installSteadyClock } from './steady-clock';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -37,8 +37,10 @@ const SPEED = 40;
 /** Frames a second of the page's clock, and the share of its own work's time that counts there. */
 const HZ = 30;
 const WORK_SHARE = 0.25;
-/** Nothing streams in or is built any more once so many frames in a row made no texture and no program; one that never rests is let go. */
-const REST_FRAMES = 30;
+/** What a frame does for ground that comes in, for what is new in view and for what is built beside it: a second of frames without any of it is a rest. */
+const STREAMS: readonly Work[] = ['bind groups made', 'textures made', 'programs built'];
+const REST_FRAMES = HZ;
+/** A game that never rests is let go. */
 const REST_AT_MOST_MS = 600_000;
 /** Frames counted while the camera stands. */
 const STANDING_FRAMES = 40;
@@ -69,16 +71,22 @@ async function frames(page: Page, atLeast: number): Promise<WorkRow[]> {
   }
 }
 
-/** The frames until the streaming rests and every program is built. */
-async function untilRest(page: Page): Promise<WorkRow[]> {
-  const made = [WORK.indexOf('textures made'), WORK.indexOf('programs built')];
+/** The frames until the ground is in, the streaming rests and every program is built: the last `atRest` of them are at rest. */
+async function untilRest(page: Page, log: (s: string) => void, atRest = REST_FRAMES): Promise<WorkRow[]> {
+  const streams = STREAMS.map((w) => WORK.indexOf(w));
   const rows: WorkRow[] = [];
   const t0 = Date.now();
-  for (let quiet = 0; quiet < REST_FRAMES && Date.now() - t0 < REST_AT_MOST_MS; ) {
+  for (let quiet = 0; quiet < atRest; ) {
+    if (Date.now() - t0 > REST_AT_MOST_MS) {
+      log(`still not at rest after ${rows.length} frames`);
+      break;
+    }
     for (const row of await frames(page, 1)) {
       rows.push(row);
-      quiet = made.some((i) => row[i]! > 0) ? 0 : quiet + 1;
+      quiet = streams.some((i) => row[i]! > 0) ? 0 : quiet + 1;
     }
+    // A busy machine can draw many frames over ground that none of them shows yet.
+    if ((await groundIn(page)) === null) quiet = 0;
   }
   return rows;
 }
@@ -97,13 +105,13 @@ async function play(url: string, o: { readonly viewport: { width: number; height
       return rows;
     };
     await openLongPlay(page, url);
-    const start = told('the start', await untilRest(page));
+    const start = told('the start', await untilRest(page, log));
     await playLap(page, 'the first lap');
-    const firstLap = told('the first lap', await untilRest(page));
+    const firstLap = told('the first lap', await untilRest(page, log));
     await playLap(page, 'the second lap');
     const lap = told('the second lap', await frames(page, 0));
-    await untilRest(page);
-    const standing = told('standing', await frames(page, STANDING_FRAMES));
+    // The frames that count are of a rest that lasts.
+    const standing = told('standing', (await untilRest(page, log, REST_FRAMES + STANDING_FRAMES)).slice(-STANDING_FRAMES));
     return { start, firstLap, lap, standing, browser: browser.version(), errors };
   } finally {
     await browser.close();
@@ -116,6 +124,7 @@ function storeLevels(files: readonly string[], log: (s: string) => void): void {
   mkdirSync(LEVELS, { recursive: true });
   for (const level of new Set(reports.flatMap((r) => Object.keys(r.levels)))) {
     const of = reports.filter((r) => r.levels[level] !== undefined);
+    if (of.length < RUNS_A_LEVEL) throw new Error(`${level}: a level is stored from ${RUNS_A_LEVEL} runs or more, these are ${of.length}`);
     const runs = of.map((r) => ({ startedAt: r.startedAt, commit: r.commit, browser: r.levels[level]!.browser }));
     const counts = Object.entries(recordWork(of.map((r) => r.levels[level]!.work)));
     const note = `What a frame of the long play's game asks the graphics API for at ${level}, in each of the runs (tools/perf/frame-work-run.ts; recorded with --store).`;
