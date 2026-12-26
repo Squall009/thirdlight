@@ -39,6 +39,19 @@ describe('somebody sent to a place', () => {
     expect(w.yaw).toBeCloseTo(Math.PI / 2);
   });
 
+  it('knows how far it still goes before it stands, and that it does not stop where it only comes by', () => {
+    const town = new Town([ground()]);
+    const [stays, by] = [town.add(-5, 1), town.add(-5, -3)];
+    stays.send(errand(5, 1), town);
+    by.send(errand(5, -3, { on: true }), town);
+    town.pass(3);
+    expect(by.stopsIn).toBe(Infinity);
+    const [there, told] = [stays.feet.x, stays.stopsIn];
+    town.pass(9);
+    expect(stays.status).toBe('arrived');
+    expect(stays.feet.x - there).toBeCloseTo(told, 1);
+  });
+
   it('is there as soon as they are as near as they were told to come', () => {
     const town = new Town([ground()]);
     const w = town.add(0, 0);

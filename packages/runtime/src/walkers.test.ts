@@ -699,7 +699,7 @@ describe.each([{ where: 'near a player', near: Infinity }, { where: 'far from ev
       expect(g.walkers.steering('p1')).toBeNull();
       g.api.go('p1', [20, 0, 0]);
       g.go(30);
-      expect(g.walkers.steering('p1')).toMatchObject({ vx: expect.any(Number), toX: expect.any(Number), acceleration: 5, turnSpeed: 2 * Math.PI });
+      expect(g.walkers.steering('p1')).toMatchObject({ vx: expect.any(Number), toX: expect.any(Number), acceleration: 5, turnSpeed: 2 * Math.PI, stopsIn: expect.any(Number) });
       expect(g.walkers.steering('p2')).toBeNull();
     });
   });

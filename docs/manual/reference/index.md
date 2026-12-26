@@ -21,16 +21,16 @@ What the engine offers, generated from its source: the objects, components and c
 | [Content documents](content.md) | Content blocks |
 | [Content documents (environment to input)](content-blocks-environment.md) | environment — Environment, input — Input |
 | [Content documents (materials to materials)](content-blocks-materials.md) | materials — Materials |
-| [Content documents (animators to behaviorGroups)](content-blocks-animators.md) | animators — Animator controllers, effects — Effects, scriptLibraries — Script libraries, voxelKits — Voxel kits, dressings — Scatters, spriteSheets — Sprite sheets, biomes — Biomes, materialProfiles — Physical profiles, uiDocuments — UI documents, modes — Game modes, behaviorGroups — Behavior groups |
-| [Content documents (shell to lighting)](content-blocks-shell.md) | 23 sections |
+| [Content documents (animators to modes)](content-blocks-animators.md) | animators — Animator controllers, effects — Effects, scriptLibraries — Script libraries, voxelKits — Voxel kits, dressings — Scatters, spriteSheets — Sprite sheets, biomes — Biomes, materialProfiles — Physical profiles, uiDocuments — UI documents, modes — Game modes |
+| [Content documents (behaviorGroups to lighting)](content-blocks-behavior-groups.md) | 24 sections |
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
 | [Command op arguments (acknowledgeBehaviorTrust to revertPrefabOverrides)](ops-detail-a-r.md) | 69 sections |
 | [Command op arguments (revokeBehaviorTrust to writeKitTestScene)](ops-detail-r-w.md) | 51 sections |
-| [Types (AcknowledgeBehaviorTrustArgs to FloodValue)](types-a-f.md) | 97 sections |
-| [Types (FLUID_FIELDS to PATH_PAINT_SIDES)](types-f-p.md) | 93 sections |
-| [Types (PathPaintGrid to StructureStair)](types-p-s.md) | 96 sections |
+| [Types (AcknowledgeBehaviorTrustArgs to FloodValue)](types-a-f.md) | 98 sections |
+| [Types (FLUID_FIELDS to PasteEntitiesArgs)](types-f-p.md) | 94 sections |
+| [Types (PATH_PAINT_SIDES to StructureStair)](types-p-s.md) | 97 sections |
 | [Types (SurfaceBake to WindOctave)](types-s-w.md) | 69 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 13 sections |
@@ -39,7 +39,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Script API types (from `BehaviorDialogue`)](script-types-behavior-dialogue.md) | 57 sections |
 | [Script API types (from `BehaviorRandomStream`)](script-types-behavior-random-stream.md) | 48 sections |
 | [Script API types (from `BehaviorNetObjects`)](script-types-behavior-net-objects.md) | 85 sections |
-| [Script API types (from `SAVE_STORAGE_CODES`)](script-types-save-storage-codes.md) | 25 sections |
+| [Script API types (from `SAVE_STORAGE_CODES`)](script-types-save-storage-codes.md) | 26 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |

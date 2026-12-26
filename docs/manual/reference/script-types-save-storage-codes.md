@@ -58,14 +58,7 @@ export type PlaneAxis = (typeof PLANE_AXES)[number];
 ## `ParkourMove`
 
 ```ts
-/**
- * What a character does with its hands: `grab` (it catches an edge or a
- * wall), `hang` (it holds an edge, still or moving along it), `corner` (it
- * goes round a corner of what it holds), `climbUp` (onto a top), `jumpUp` (up
- * a wall to an edge), `leap` (from one hold to the next), `wall` (it climbs a
- * wall) or `vault` (over an obstacle or onto it).
- */
-export type ParkourMove = 'grab' | 'hang' | 'corner' | 'climbUp' | 'jumpUp' | 'leap' | 'wall' | 'vault';
+export type ParkourMove = (typeof PARKOUR_MOVES)[number];
 ```
 
 <a id="script-type-gamepad-families"></a>
@@ -241,6 +234,21 @@ export interface SavedCharacter {
 ```ts
 /** The world axes a plane's normal may lie along (Y is "up", so a plane through it would be a floor). */
 export const PLANE_AXES: readonly ["x", "z"];
+```
+
+<a id="script-type-parkour-moves"></a>
+## `PARKOUR_MOVES`
+
+```ts
+/**
+ * What a character does with its hands: `grab` (it catches an edge or a
+ * wall), `hang` (it holds an edge, still or moving along it), `corner` (it
+ * goes round a corner of what it holds), `climbUp` (onto a top), `jumpUp` (up
+ * a wall to an edge), `leap` (from one hold to the next), `wall` (it climbs a
+ * wall) or `vault` (over an obstacle or onto it). An animator is told which
+ * by its place in this list, counted from 1.
+ */
+export const PARKOUR_MOVES: readonly ["grab", "hang", "corner", "climbUp", "jumpUp", "leap", "wall", "vault"];
 ```
 
 <a id="script-type-voxel-material-uses"></a>

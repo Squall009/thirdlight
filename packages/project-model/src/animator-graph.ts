@@ -49,7 +49,8 @@ import {
 import type { ModelErrorV2 } from './errors';
 import { canonicalGraphData, type GraphData, type GraphEdge, type GraphNode, type GraphPoint, type GraphPortRef, type GraphValue } from './graph';
 
-export { animatorFamily, animatorMatches, motionClips } from './animator';
+export { animatorFamily, animatorMatches, MATCH_USE_LABELS, MATCH_USES, motionClips } from './animator';
+export { PARKOUR_MOVES } from './controller-parkour';
 export { findFeet } from './body-bones';
 
 export type AnimatorOwnerTarget = { controllerId: string; layer: number } | { controllerId: string; blendState: string };

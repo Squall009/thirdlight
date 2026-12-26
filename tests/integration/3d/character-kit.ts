@@ -89,7 +89,7 @@ export async function runScene(mode: Mode, scene: { snapshot: Any; physics: Any 
       // The committed result (the runtime's last 3D result of the player controller): x, y, z and grounded (1/0).
       const c = rt.controllers.result('player-0001');
       if (c !== undefined) path.push([c.position.x, c.position.y, c.position.z, c.grounded ? 1 : 0]);
-      steers.push(rt.controllers.steering('player-0001'));
+      steers.push(rt.controllers.going('player-0001').steering);
       const state = rt.controllers.characterState('player-0001');
       if (c !== undefined && state !== undefined) states.set(step - 1, { ...c.position, grounded: c.grounded, stance: state.stance, height: state.height, facing: state.facing, view: rt.cameraView() });
       if (watched.size > 0) watchStep(rt, watched);

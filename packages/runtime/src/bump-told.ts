@@ -18,6 +18,8 @@ export class BumpTold implements BodyAnimatorFeed {
   bumped = false;
   bumpX = 0;
   bumpZ = 0;
+  /** m: how much room they still have to make for somebody. */
+  room = 0;
   /** m/s: how fast they went over the ground in this step. */
   private speed = 0;
   /** The way this step's bumps send them (world, any length). */
@@ -28,7 +30,7 @@ export class BumpTold implements BodyAnimatorFeed {
 
   /** They stand on the ground, at rest. */
   reset(): void {
-    this.pace = this.speed = this.velocityY = this.feltX = this.feltZ = 0;
+    this.pace = this.speed = this.velocityY = this.feltX = this.feltZ = this.room = 0;
     this.landed = this.bumped = false;
     this.grounded = true;
     this.aloneAt = -1;

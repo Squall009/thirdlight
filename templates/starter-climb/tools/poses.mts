@@ -37,9 +37,11 @@ export function flipped(c: BodyClip, name: string): BodyClip {
   const turn = ([nod, yaw, lean]: Vec3): Vec3 => [nod, -yaw, -lean];
   const hand = (h: Hand): Hand => ({ at: mirrored(h.at), fingers: mirrored(h.fingers), palm: mirrored(h.palm), elbow: mirrored(h.elbow) });
   const foot = (f: Foot): Foot => ({ at: mirrored(f.at), turn: turn(f.turn), toes: f.toes, knee: mirrored(f.knee) });
+  const { way } = c;
   return {
     ...c,
     name,
+    ...(way !== undefined ? { way: (t: number) => ({ at: mirrored(way(t).at), yaw: -way(t).yaw }) } : {}),
     origin: (t) => mirrored(c.origin(t)),
     body: (t) => {
       const b = c.body(t);

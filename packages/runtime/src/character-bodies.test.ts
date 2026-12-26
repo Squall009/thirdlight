@@ -7,6 +7,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { CharacterBodySystem, pushedSaveProblem, type PushedSave } from './character-bodies';
+import { MotionPath } from './motion-path';
+import type { PathPoint } from './path-point';
 import { NearPlayers } from './near-players';
 import type { PhysicsPlane } from './ports';
 import type { ImpactEventRecord } from './types-behavior';
@@ -533,5 +535,71 @@ describe('what a save keeps', () => {
     expect(pushedSaveProblem({})).toBeNull();
     expect(pushedSaveProblem({ npc: { at: [1, 0, 2] }, other: { off: true } })).toBeNull();
     for (const wrong of [null, [], 'npc', { npc: 1 }, { npc: { at: [1, 2] } }, { npc: { at: [1, 2, Infinity] } }, { npc: { off: false } }]) expect(pushedSaveProblem(wrong)).toMatch(/pushed/);
+  });
+});
+
+describe('where they are going, as their clips are told', () => {
+  /** Go on for `seconds`: how far from where they were said to be a second before they are at most (while something leads them), and what was said on the way. */
+  const foretold = (g: ReturnType<typeof game>, id: string, seconds: number, each: () => void = () => g.go()): { off: number; pushed: number; turned: number } => {
+    const path = new MotionPath();
+    const said: (PathPoint | null)[] = [];
+    const out = { off: 0, pushed: 0, turned: 0 };
+    for (let i = 0; i < Math.round(seconds * HZ); i += 1) {
+      each();
+      const [x, , z] = g.at(id) as [number, number, number];
+      const { steering, turned } = g.people.going(id);
+      path.move(x, z, turned, 1, steering, DT);
+      const to: PathPoint[] = [];
+      path.ahead([1], to);
+      said.push(steering === null ? null : to[0]!);
+      if (path.pushed) out.pushed += DT;
+      out.turned = Math.max(out.turned, Math.abs(turned));
+      const before = said[i - HZ];
+      if (before != null) out.off = Math.max(out.off, Math.hypot(before.x - x, before.z - z));
+    }
+    return out;
+  };
+
+  it('a push takes them as far as it does, and is one until they have caught themselves', () => {
+    const g = game({ npc: { at: [0, 0.9, 0], body: { returns: false } } });
+    g.people.throw('npc', 3, 0, 1);
+    const { off, pushed } = foretold(g, 'npc', 2);
+    expect(g.at('npc')[0]).toBeGreaterThan(0.9);
+    expect(off).toBeLessThan(0.03);
+    expect(pushed).toBeGreaterThan(0.5);
+    expect(pushed).toBeLessThan(0.7);
+  });
+
+  it('they make room by a step aside, and nobody pushed them', () => {
+    const g = game({ npc: { at: [0, 0.9, 0], body: { stepAside: 0.8 } } }, [-3, 0.1]);
+    const { off, pushed } = foretold(g, 'npc', 2, () => g.go(1.6, 0));
+    expect(Math.abs(g.at('npc')[2]!)).toBeGreaterThan(0.3);
+    expect(off).toBeLessThan(0.1);
+    expect(pushed).toBe(0);
+  });
+
+  it('on their way back they are drawn facing it, and stop where they belong', () => {
+    const g = game({ npc: { at: [0, 0.9, 0], body: { returnDelay: 0.5 } } });
+    // Pushed along the way they face: they turn right round.
+    g.people.throw('npc', 0, 0, 4);
+    foretold(g, 'npc', 1.2);
+    const { off, turned } = foretold(g, 'npc', 4);
+    expect(turned).toBeGreaterThan(3);
+    expect(g.at('npc')[2]).toBeCloseTo(0, 3);
+    expect(g.people.going('npc').turned).toBe(0);
+    expect(off).toBeLessThan(0.1);
+  });
+
+  it('nobody leads them on their own way: they are watched', () => {
+    const g = game({ npc: { at: [0, 0.9, 0], body: {} } });
+    g.run(5, 0, 0, () => g.people.place('npc', [g.stepIndex() * 0.02, 0.9, 0]));
+    expect(g.people.going('npc').steering).toBeNull();
+    // A push on the way leads them back into it.
+    g.people.throw('npc', 0, 0, 2);
+    g.go(0, 0, { writes: () => g.people.place('npc', [g.stepIndex() * 0.02, 0.9, 0]) });
+    const { steering } = g.people.going('npc');
+    expect(steering).toMatchObject({ pushed: true, toZ: 0 });
+    expect(steering!.toX).toBeCloseTo(1.2, 1);
+    expect(steering!.vz).toBeGreaterThan(1.5);
   });
 });

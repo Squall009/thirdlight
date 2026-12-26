@@ -822,7 +822,7 @@ function animatorBase(o: { firstParam: 'float' | 'int' | 'bool' | 'trigger'; fir
   ];
   const first = params.findIndex((p) => p.type === o.firstParam);
   const ordered = [params[first]!, ...params.filter((_, i) => i !== first)];
-  const motion = (kind: string, n: string) => (kind === 'clip' ? { kind: 'clip', clip: CLIP(n) } : kind === 'blend1d' ? { kind: 'blend1d', parameter: 'speed', children: [{ threshold: 0, clip: CLIP(`${n}-a`), speed: 0, position: [0, 0] }, { threshold: 1, clip: CLIP(`${n}-b`), speed: 1.4 }] } : kind === 'match' ? { kind: 'match', clips: [CLIP(`${n}-a`), CLIP(`${n}-b`)], root: 'root', feet: ['foot_L', 'foot_R'], blend: 0.3, plantFeet: false } : { kind: 'empty' });
+  const motion = (kind: string, n: string) => (kind === 'clip' ? { kind: 'clip', clip: CLIP(n) } : kind === 'blend1d' ? { kind: 'blend1d', parameter: 'speed', children: [{ threshold: 0, clip: CLIP(`${n}-a`), speed: 0, position: [0, 0] }, { threshold: 1, clip: CLIP(`${n}-b`), speed: 1.4 }] } : kind === 'match' ? { kind: 'match', clips: [{ ...CLIP(`${n}-a`), use: 'vault' }, CLIP(`${n}-b`)], root: 'root', feet: ['foot_L', 'foot_R'], blend: 0.3, plantFeet: false } : { kind: 'empty' });
   // A matching state and an empty one keep their own time.
   const time = (kind: string) => (kind === 'clip' || kind === 'blend1d' ? { timeParameter: 'speed' } : {});
   const cond = o.cond === 'number' ? { parameter: 'speed', op: 'greater', value: 0.1 } : o.cond === 'bool' ? { parameter: 'grounded', op: 'true' } : { parameter: 'attack', op: 'trigger' };
