@@ -8,7 +8,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { blankPictureReason, BLANK_SAMPLE_SIDE, createFrameCapture } from './capture';
 import { GPU_ERROR_CAPTURE_FRAMES, GpuErrorLog, listenGpuErrors, type GpuErrorSource } from './gpu-errors';
 import { setInputRefresh } from './node-inputs';
-import { createRenderer, type GpuDeviceLike, type NodeRendererLike, type RendererFactoryDeps } from './renderer-factory';
+import type { GpuDeviceLike } from './page-gpu';
+import { createRenderer, type NodeRendererLike, type RendererFactoryDeps } from './renderer-factory';
 
 // A renderer made here installs the page's refresh rules; the files run after this one build with three's own.
 afterAll(() => setInputRefresh(false));

@@ -281,6 +281,14 @@ JPEG or WebP. The encoder is the pinned `ktx2-encoder` package.
 *KTX2 data (UASTC, linear)* is for masks, heights and packed
 occlusion/roughness/metalness (MCP `ktx2: "data"`).
 
+A picture may have any size. Compressed formats are made of blocks of 4 × 4
+texels, and some browsers (WebGPU without the feature
+`texture-compression-unaligned`, and WebGL 2) take a compressed texture only
+where its sides are whole blocks: at its full size and, for one that streams, at
+each level down to 128 px. Another picture is drawn there from plain pixels, at
+four times the graphics memory: a 1920 × 1080 one is among them, as its third level
+is 480 × 270. A square one with power-of-two sides stays compressed everywhere.
+
 **Voxel materials' texture sets take KTX2 only**: one image with its whole
 mip chain (down to 1 × 1), never an array, shipped as stored, of any square
 power-of-two size; a set naming anything else is refused when it is bound,

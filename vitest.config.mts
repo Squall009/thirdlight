@@ -78,6 +78,11 @@ const ISOLATED_KINDS: readonly { readonly why: string; readonly is: (text: strin
     why: 'vi.mock does not take on a module the worker already loaded for an earlier file',
     is: (t) => /\bvi\.(mock|doMock)\(/.test(t),
   },
+  {
+    // A module that changes three once a process does it again when the files run after it load it anew.
+    why: 'vi.resetModules takes the modules an earlier file loaded from every file after it',
+    is: (t) => /\bvi\.resetModules\(/.test(t),
+  },
 ];
 /** Files elsewhere that keep isolation, each with why (their failure in a shared worker had no kind above). */
 const ISOLATED_FILES: string[] = [

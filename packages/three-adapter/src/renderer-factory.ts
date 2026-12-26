@@ -58,6 +58,7 @@ import { installInputRefresh } from './static-draws';
 import { installTexelReads } from './texel-reads';
 import { setPaintStreamDevice } from './vertex-paint-draw';
 import { installFrameParts } from './frame-parts';
+import { drawsWithWebGl2, pageGpu, requestPageAdapter, WEBGPU_PROBE_TIMEOUT_MS, withTimeout, type GpuDeviceLike, type GpuLike } from './page-gpu';
 import { PROFILE_CAPTURE_QUERY } from '@thirdlight/shared';
 
 export type RendererPreference = 'auto' | 'webgpu' | 'webgl2';
@@ -93,8 +94,6 @@ export const DEVICE_RETRY_FOR_MS = 160_000;
 /** The wait before the first of those tries (ms); it doubles up to the longest. */
 export const DEVICE_RETRY_FIRST_MS = 1000;
 export const DEVICE_RETRY_LONGEST_MS = 10_000;
-/** Engine limit: how long the WebGPU probe may take before `auto` takes WebGL 2 (a hung adapter request must not stall the page). */
-export const WEBGPU_PROBE_TIMEOUT_MS = 5000;
 /** Engine limit: the probe's patience when WebGPU was asked for explicitly (`webgpu`): a slow adapter (a busy or software GPU) should not silently turn an explicit choice into WebGL 2. */
 export const WEBGPU_FORCED_PROBE_TIMEOUT_MS = 30000;
 
@@ -136,42 +135,10 @@ export function pageSearch(): string {
 
 // ---- WebGPU probe (structural: no WebGPU typings needed) ------------------------
 
-export interface GpuDeviceLike {
-  readonly lost: Promise<{ reason?: string | null; message?: string }>;
-  destroy?(): void;
-  pushErrorScope?(filter: string): void;
-  popErrorScope?(): Promise<unknown>;
-  createBuffer?(descriptor: { size: number; usage: number }): { destroy?(): void };
-}
-export interface GpuAdapterLike {
-  readonly features?: Iterable<string>;
-  readonly info?: { vendor?: string; architecture?: string; description?: string; isFallbackAdapter?: boolean };
-  requestDevice(descriptor?: { requiredFeatures?: string[] }): Promise<GpuDeviceLike>;
-}
-export interface GpuLike {
-  requestAdapter(options?: Record<string, unknown>): Promise<GpuAdapterLike | null>;
-}
-
 export type WebGpuProbe = { ok: true; device: GpuDeviceLike; adapterName: string } | { ok: false; reason: string };
 
 const clip = (s: string): string => (s.length > REASON_LIMIT ? `${s.slice(0, REASON_LIMIT - 1)}…` : s);
 const messageOf = (e: unknown): string => clip(e instanceof Error ? e.message : String(e));
-
-function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(`${what} timed out after ${ms} ms`)), ms);
-    p.then(
-      (v) => {
-        clearTimeout(t);
-        resolve(v);
-      },
-      (e: unknown) => {
-        clearTimeout(t);
-        reject(e instanceof Error ? e : new Error(String(e)));
-      },
-    );
-  });
-}
 
 /** `navigator.gpu` exists (the page is a secure context in a browser with WebGPU). */
 function hasWebGpuApi(gpu: GpuLike | undefined): gpu is GpuLike {
@@ -190,7 +157,7 @@ function noWebGpuReason(secureContext: boolean): string {
 export async function probeWebGpu(gpu: GpuLike | undefined, secureContext: boolean, timeoutMs: number = WEBGPU_PROBE_TIMEOUT_MS): Promise<WebGpuProbe> {
   if (!hasWebGpuApi(gpu)) return { ok: false, reason: noWebGpuReason(secureContext) };
   try {
-    const adapter = await withTimeout(gpu.requestAdapter({ powerPreference: 'high-performance', featureLevel: 'compatibility' }), timeoutMs, 'requestAdapter');
+    const adapter = await requestPageAdapter(gpu, timeoutMs);
     if (adapter === null) return { ok: false, reason: 'no WebGPU adapter (requestAdapter returned null)' };
     const features = adapter.features !== undefined ? [...adapter.features] : [];
     const device = await withTimeout(adapter.requestDevice({ requiredFeatures: features }), timeoutMs, 'requestDevice');
@@ -370,7 +337,7 @@ export interface CreateRendererOptions {
 }
 
 const BROWSER_DEPS: RendererFactoryDeps = {
-  gpu: () => (globalThis as { navigator?: { gpu?: GpuLike } }).navigator?.gpu,
+  gpu: pageGpu,
   secureContext: () => (globalThis as { isSecureContext?: boolean }).isSecureContext === true,
   createNode: (p) => {
     const r = new WebGPURenderer({
@@ -538,6 +505,7 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
   const build = (device: GpuDeviceLike | null, reason: string): void => {
     if (disposed) return;
     dropRenderer();
+    if (device === null) drawsWithWebGl2();
     // The WebGL 2 backend: the context is asked for here, synchronously, with the
     // attributes three's WebGLBackend uses, so a canvas without WebGL 2 fails at once
     // (the scene adapter's `render_unsupported` contract) instead of in init().
