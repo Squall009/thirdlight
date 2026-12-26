@@ -49,7 +49,8 @@ The server the engine is built, tested and served on (checked 2026-10-30). The 2
   (`tools/voxel-bench/world-cache.ts`; about 44 MB, keyed by the generators' code; safe to delete: the next run refills it).
 - The Electron release zips desktop builds are made from are cached in `~/.cache/thirdlight/electron/<version>/`
   (`THIRDLIGHT_DESKTOP_CACHE`; about 280 MB for Windows and Linux, checked against `electron-pin.json` on each use;
-  safe to delete: the next desktop build downloads them again). Desktop builds go to `<export root>/desktop/`, the
+  safe to delete: the next desktop build downloads them again); the Node releases of dedicated servers in
+  `~/.cache/thirdlight/node/` (30–60 MB a platform, checked against `node-pin.json`). Desktop builds go to `<export root>/desktop/`, the
   newest per game and platform kept (about 160 MB Windows, 125 MB Linux, plus the game).
 
 ## Gate on this host

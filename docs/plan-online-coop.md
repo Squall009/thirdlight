@@ -1,6 +1,6 @@
 # Plan: online co-op, a dedicated server, games hosted on the local network
 
-**Status: IN WORK** (owner 2026-12-26: "full online coop support with both dedicated server support so we can export the
+**Status: BUILT 2026-12-26**, but for what §8 leaves for later (owner 2026-12-26: "full online coop support with both dedicated server support so we can export the
 headless server with a configuration file for game options, and also player hosted lan multiplayer server style."). The
 local half (split screen, joining and merging screens) is its own work; both stand on one idea of a player (§3). It is
 the roadmap of `plan-phase-54.md` §10, M2 to M6.
@@ -22,11 +22,11 @@ scores that outlive a server, friends and chat rules are a game's own.
   to build, test and trust. Rejected: running every machine in lockstep (one slow machine holds up all, a late player
   has to replay the game, physics has to match bit for bit) and a client that only draws (every step waits for the
   network).
-- **Each networked object is decided in one place**, the server or one player's machine. The others show it. An object
-  opts in by its `netObject` component: `authority` `server` or `owner` (absent: a game's own server says, as before).
-  What hangs under it goes with it.
-- **An object without the component runs on every machine by itself** and costs the network nothing: scenery, effects,
-  menus, the HUD.
+- **Each shared object is decided in one place**, the server or one player's machine. The others show it. An object is
+  shared by itself when the game turns on it (`SHARED_KINDS`: a controller, a mover, health, a walker…), so a game made
+  for one machine needs no marks; the `sharing` component says it for the rest, or takes one out. What hangs under it
+  goes with it. (First written as a field on `netObject`; that component stays the one for a game's own server.)
+- **Every other object runs on every machine by itself** and costs the network nothing: scenery, effects, menus, the HUD.
 - **A player's own machine moves their character**, so it answers at once on any connection. This is co-op: a machine is
   trusted with its own player. A mode in which the server decides movement too can come later on the same objects.
 
@@ -34,12 +34,15 @@ What a script does follows from where it runs:
 
 | A script of | runs | and changes |
 |---|---|---|
-| a networked object | on the machine that decides the object | that object at once; another networked object by asking the machine that decides it; scores, scenes, the world's blocks on the server |
-| an object without the component | on every machine | its own machine's things; a networked object only where that object is decided, so the same rule run everywhere counts once |
+| a shared object | on the machine that decides the object | that object at once; another shared object by asking the machine that decides it; scores, scenes, the order of a world's changes on the server |
+| any other object | on every machine | its own machine's things; a shared object only where that object is decided, so the same rule run everywhere counts once |
+
+What each call of the script API is (an object's, a character's, the game's, the world's, the screen's) is one table,
+`RULES` in `runtime/src/online/calls.ts`; the manual's version is `manual/features/playing-online.md`, "Scripts".
 
 ## 3. Players
 
-A player has a slot (0 to 63), a name and a stable id, local to a machine or not; a machine has up to four. Joining and
+A player has a slot (1 to 64), a name and a stable id, local to a machine or not; a machine has up to four. Joining and
 leaving are input entries of a step, so a recording holds them. The character of a player comes from the project's player
 settings; on the server it stands for whoever plays it, and the player's own machine drives it.
 
@@ -83,17 +86,21 @@ can join but not host. The engine brings a plain menu for this; a game can make 
 | Item | What | State |
 |---|---|---|
 | N1 | The simulation runs from an exported folder with no page | done: a game's folder opens, steps, loads scenes and keeps its saves in Node |
-| N2 | A session: join, refuse, leave, clock, players, reconnect | open |
-| N3 | Objects kept the same: movement, state, spawned copies, ownership | open |
-| N4 | The game kept the same: counters, values, scenes, messages, signals, sounds, effects | open |
-| N5 | `ctx.online` for scripts, the game's options as project data | open |
-| N6 | The dedicated server: listener, configuration, console, saves; its export and packages | open |
-| N7 | Hosting from the desktop game, games found on the local network, the join menu | open |
-| N8 | The editor: online settings, the component, Play with several players | open |
-| N9 | Manual, a starter | open |
-| N10 | Block world edits, loose bodies handed over, distance decides how often | open |
+| N2 | A session: join, refuse, leave, clock, players, reconnect | done: a lost line is tried again for a minute, with the same slot and character |
+| N3 | Objects kept the same: movement, state, spawned copies, ownership | done; one that has nobody left goes to the server |
+| N4 | The game kept the same: counters, values, scenes, messages, signals, sounds, effects | done; who joins later misses sounds and effects that began to loop before |
+| N5 | `ctx.online` for scripts, the game's options as project data | done: `content.online`, `ctx.online.option`, `showTo` for one player's screen |
+| N6 | The dedicated server: listener, configuration, console, saves; its export and packages | done: Windows, Linux and Linux on ARM; ARM and Windows never started on such a machine |
+| N7 | Hosting from the desktop game, games found on the local network, the join menu | done; tried with two desktop programs on one network of this container |
+| N8 | The editor: online settings, the component, Play with several players | done but for Play with several players (left for later, to save work: export and two browser windows do) |
+| N9 | Manual, a starter | manual done; no starter of its own: any game with several players takes the settings |
+| N10 | Block world edits, loose bodies handed over, distance decides how often | block world edits done, the ground loaded round every player; a loose body stays the server's; distance does not decide yet |
 
 ## 9. Limits
 
 64 players a game, 4 a machine. One game a server process. The server trusts a player's machine with that player's
 character. A browser joins over `wss://` (a page needs a secure address to draw at all).
+
+Left, none of it needed for co-op among friends: news of what is near more often than of what is far (N10), Play with
+several players from the editor (N8), a server that decides movement too, a server announcing itself with a certificate,
+a shared `ctx.saves` document for guests' scripts.

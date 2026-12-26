@@ -1141,6 +1141,16 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   far field.
 - **At speed:** no level 0 is built, stale queued work is dropped, the far field carries the view; level 0
   returns from the camera outward when the focus stops.
+- **Players apart** (`VoxelStreamer.setFocus`'s `round`, `StreamReadPlan.keep`): what a player's character touches
+  (the collision ring's keep bounds and two chunks) stays loaded wherever the focus is: read by the nearest of the
+  points, unloaded past all of them. The host names the characters somebody plays (`VoxelWorldsView.keepsRound`: on a
+  player's machine in an online game its own, on the server everybody's); one in the inner half of the focus's ring
+  adds nothing, and nobody else's character does. The levels drawn stay round the one focus.
+- **Online** (`runtime` `online/worlds.ts`): a change is made at once where a script asked for it, asked of the
+  server, and told by it to everybody, whoever asked too, so all make the same changes in one order; one whose cells
+  are not loaded waits for them, and later ones on the same cells behind it. A machine whose world comes in asks for
+  the server's changes (its voxel save, in pieces its line has room for); until they are in, nothing stands on the
+  world there (`HeldWorld.awaited`) and the scene is not ready.
 - **Level swaps** (`stream-lod.ts`) draw nothing new until the seams they add are built; those seams go in the
   pool's near lane, ahead of the ring's outer loads and derives and of the mip work, so the first near chunks round
   a start's focus come with its first swap, not after the whole load ring (voxel `stream-seams.ts`).

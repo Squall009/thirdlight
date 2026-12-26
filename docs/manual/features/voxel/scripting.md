@@ -133,6 +133,10 @@ export default {
 Rain is a paint: `voxels.paint({min: [0, 0, 0], max: [64, 20, 64]},
 {wetness: 5})`; it never touches meshes or colliders.
 
+**In an online game** a change is everybody's: it shows at once where it was
+made, and all machines make the same changes in the server's order
+([block worlds online](../playing-online.md#block-worlds)).
+
 ## Light coverage: `coverageAt`
 
 `coverageAt(x, y, z)` gives how much light the cell at a point blocks, 0
@@ -388,6 +392,11 @@ for (const r of ctx.saves?.results() ?? []) {
 ```
 
 A save is not compressed, and `restore` refuses a compressed one.
+
+**In an online game** save and restore on the server: in a script on an object
+whose [Online sharing](../playing-online.md#the-online-sharing-component) is the
+server's. Everybody gets the restored world; on a player's machine `restore`
+answers `invalid`.
 
 ## Visual scripts
 
