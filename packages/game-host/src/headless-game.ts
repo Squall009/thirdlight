@@ -14,9 +14,9 @@
  * Nothing here knows Node or a browser: files, scripts, the physics backend,
  * storage and the network are its owner's.
  */
-import { fixedStepHzOf, hiddenCatchUpSeconds, type ActionSource, type NetPort, type PhysicsPort3D, type Runtime, type RuntimeSnapshot, type SimulationModuleSpec, type VoxelWorldPorts } from '@thirdlight/runtime';
+import { fixedStepHzOf, hiddenCatchUpSeconds, type ActionSource, type NetPort, type OnlineSetup, type PhysicsPort3D, type RosterEntry, type Runtime, type RuntimeSnapshot, type SimulationModuleSpec, type VoxelWorldPorts } from '@thirdlight/runtime';
 
-import { loadableNamesOf, moduleIdsOf, physicsConfigOf, runtimeSnapshotOf, sceneWindOf, voxelCoverOf, voxelMaterialsOf, voxelStampedModelsOf, type GamePageManifest } from './game-content';
+import { loadableNamesOf, moduleIdsOf, onlineBuildOf, physicsConfigOf, runtimeSnapshotOf, sceneWindOf, voxelCoverOf, voxelMaterialsOf, voxelStampedModelsOf, type GamePageManifest } from './game-content';
 import { composeGameRuntime, linkBehaviorModules, type ManifestBehaviorRow } from './host';
 import type { Physics3DModule } from './physics-global';
 import { createProjectSaveService, readProjectSettings, unavailableProjectSaveBackend, type ProjectSaveBackend, type ProjectSaveService } from './project-saves';
@@ -51,6 +51,10 @@ export interface HeadlessGameOptions {
   readonly variables?: Readonly<Record<string, boolean | number | string>>;
   /** The input frames (absent: nobody presses anything). */
   readonly actions?: ActionSource;
+  /** Who is in the game when it starts (absent: the players the project starts with; `[]`: nobody plays at this machine). */
+  readonly roster?: readonly RosterEntry[];
+  /** The sockets of the game's online sessions and, for a server, its rules (absent: it is played on this machine only). */
+  readonly online?: Omit<OnlineSetup, 'build'>;
   /** What the author should know: a script's error, a deprecated call. */
   readonly onProblem?: (code: string, message: string) => void;
 }
@@ -129,6 +133,8 @@ export async function startHeadlessGame(o: HeadlessGameOptions): Promise<Headles
     ...(snapshot.saveSchema !== undefined ? { projectSettings: readProjectSettings(snapshot.saveSchema, o.saves?.settings, o.saves?.namespace ?? '') } : {}),
     ...(o.net !== undefined ? { net: o.net } : {}),
     ...(voxels !== undefined ? { voxels } : {}),
+    ...(o.roster !== undefined ? { roster: o.roster } : {}),
+    ...(o.online !== undefined ? { online: { ...o.online, build: onlineBuildOf(manifest) } } : {}),
   });
   if (!composed.ok) {
     physics?.dispose?.();

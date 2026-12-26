@@ -29,14 +29,13 @@
 import { SnapshotBuffer, type NetMotionTuning } from '../net-motion';
 import type { TransformState } from '../types';
 import { Playback } from './clock';
+import { MACHINES_MAX, makerOf, serialOfRef } from './numbers';
 import { packTurn, toSteps, unpackTurn, WIRE_STEPS_PER_METRE, WireError, WireReader, WireWriter } from './wire';
 
 /** The server's number among the machines of a game. */
 export const SERVER = 0;
 /** Told to everybody (an event's address). */
 export const EVERYBODY = 255;
-/** Machines a game's numbers have room for (the server's own among them). */
-export const MACHINES_MAX = 128;
 /** One piece of news stays under this many bytes where it can: a big state goes out in several. */
 const SECTION_BYTES = 48 * 1024;
 /** Things that happened and wait for a slow machine; past it that machine is too far behind to keep. */
@@ -52,6 +51,8 @@ export interface ObjectPart {
   readonly name: string;
   /** Whether the object has this part (asked when it comes into the game). */
   has(id: string): boolean;
+  /** The part is as its object came into the game: every machine has it so without being told. */
+  plain(id: string): boolean;
   /** Something that is different (`!==`) whenever the part may have changed. */
   mark(id: string): unknown;
   write(id: string, w: WireWriter): void;
@@ -98,6 +99,8 @@ export interface ReplicaWorld {
   readonly shared: readonly SharedPart[];
   /** An object's transform in its parent this step (written in place), or undefined: it is not in the game. */
   transform(id: string): TransformState | undefined;
+  /** The one it came into the game with, the same on every machine. */
+  authored(id: string): TransformState | undefined;
   /** Whether where it is is its own to say (false: something every machine works out by itself carries it). */
   free(id: string): boolean;
   /** The object it stands on, when that one moves (null: none, or it cannot tell). */
@@ -254,7 +257,7 @@ export class Replica {
       const row: Row = {
         id: o.id, ref: o.ref, scene: o.scene, root: null as unknown as Row, owner, ownerTick: 0, nextOwner: owner, ownerStamp: -1, under: [],
         on: 0, place: [0, 0, 0], turn: 0, size: [0, 0, 0], placeTick: 0, turnTick: 0, sizeTick: 0,
-        parts: this.world.parts.map((p) => (!bare && present && p.has(o.id) ? { mark: p.mark(o.id), bytes: null, tick: 0 } : null)),
+        parts: this.world.parts.map((p) => (!bare && present && p.has(o.id) ? { mark: p.plain(o.id) ? p.mark(o.id) : undefined, bytes: null, tick: 0 } : null)),
         buffer: null, copy: i === 0 ? copy : null, copyRows: i === 0 && copy !== null ? copyRows : NO_ROWS, bornTick: copy === null ? 0 : present ? this.tick : this.heardTick, leaving: false, heldSize: null, bare, present, posed: 0,
       };
       (row as { root: Row }).root = root ?? row;
@@ -262,15 +265,22 @@ export class Replica {
       copyRows.push(row);
       this.rows.set(row.ref, row);
       this.byId.set(row.id, row);
+      if (copy !== null) this.numbered(serialOfRef(o.ref));
       if (present) this.settle(row);
       if (!bare) (row.root.owner === this.machine ? mine : theirs).push(row.id);
     }
     if (present) this.tellWorld(mine, theirs);
   }
 
-  /** A row starts from where its object is and what it has: what every machine sees without being told. */
+  /** A spawn number is taken: whoever counts from it goes past it. */
+  private numbered(serial: number): void {
+    const maker = serial % MACHINES_MAX;
+    this.serials.set(maker, Math.max(this.serials.get(maker) ?? 0, serial));
+  }
+
+  /** A row starts from where its object came into the game: what every machine sees without being told. */
   private settle(row: Row): void {
-    const t = this.world.transform(row.id);
+    const t = this.world.authored(row.id);
     if (t === undefined) return;
     for (let i = 0; i < 3; i += 1) row.place[i] = toSteps(t.position[i]!);
     row.turn = packTurn(t.rotation);
@@ -401,7 +411,8 @@ export class Replica {
     row.owner = machine;
     row.nextOwner = machine;
     const here = machine === this.machine;
-    if (before === here || row.bare) return;
+    // From one other machine to the next nothing changes here. (Its own from the start: it was handed it with a place.)
+    if ((!before && !here) || row.bare) return;
     const ids: string[] = [];
     for (const r of row.under) {
       // Decided here it goes on from the last place told of; decided elsewhere it stays until it is told of.
@@ -412,7 +423,7 @@ export class Replica {
       r.buffer = null;
       if (r.present) ids.push(r.id);
     }
-    if (ids.length > 0) this.world.decided(ids, here);
+    if (ids.length > 0 && before !== here) this.world.decided(ids, here);
   }
 
   private tellWorld(mine: readonly string[], theirs: readonly string[]): void {
@@ -844,8 +855,8 @@ export class Replica {
     if (this.machine === SERVER && (owner !== o.machine || serial % MACHINES_MAX !== o.machine)) throw new WireError(`machine ${o.machine} made a copy in another's name`);
     if (this.rows.has(ref)) return;
     const objects = this.world.copyObjects(copy);
-    const maker = serial % MACHINES_MAX;
-    this.serials.set(maker, Math.max(this.serials.get(maker) ?? 0, serial + ((objects?.length ?? 1) - 1) * MACHINES_MAX));
+    if (this.machine === SERVER && objects?.some((x) => makerOf(x.ref) !== o.machine) === true) throw new WireError(`machine ${o.machine} made a copy with another's numbers`);
+    this.numbered(serial + ((objects?.length ?? 1) - 1) * MACHINES_MAX);
     if (objects === null || objects.length === 0) return;
     if (objects[0]!.ref !== ref || objects.some((x) => this.rows.has(x.ref))) throw new WireError(`the copy ${ref} has numbers that are taken`);
     this.enter(objects, owner, copy, bare, false);
@@ -916,12 +927,17 @@ export class Replica {
     for (const row of this.rows.values()) if (row.buffer !== null) this.poseRow(row);
   }
 
+  /** The objects this step posed. */
+  eachPosed(visit: (id: string) => void): void {
+    for (const row of this.rows.values()) if (row.posed === this.steps) visit(row.id);
+  }
+
   private poseRow(row: Row): void {
     if (row.posed === this.steps || row.buffer === null || !row.present || row.root.owner === this.machine) return;
-    row.posed = this.steps;
     const t = this.world.transform(row.id);
     const shown = this.origins.get(row.root.owner)?.playback.now ?? null;
     if (t === undefined || !this.world.free(row.id)) return;
+    row.posed = this.steps;
     row.buffer.pose(shown, MOTION, t, this.carrier);
   }
 

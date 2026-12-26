@@ -138,6 +138,11 @@ export class HeldInView {
     this.refresh();
   }
 
+  /** Whether an object is held in a camera's view, which says where it is. */
+  has(id: string): boolean {
+    return this.objects.has(id);
+  }
+
   /** Anything held in some camera's view is loaded. */
   get active(): boolean {
     return this.objects.size > 0;

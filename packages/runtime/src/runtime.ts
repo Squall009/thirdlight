@@ -29,7 +29,7 @@ import { RuntimeMaterials, type MaterialRenderChange } from './material-params';
 import { RuntimeAssetHandles, type AssetHandleAnswer, type AssetHandleRequest } from './asset-handles';
 import { PresentationRequests } from './presentation-requests';
 import { saveSectionsPort } from './save-sections';
-import { RuntimeSaves, type SaveEvent, type SaveRequest, type SaveSectionsPort, type WorldSave } from './project-saves';
+import { RuntimeSaves, type SaveEvent, type SaveRequest, type SaveSectionsPort } from './project-saves';
 import { AppControl } from './app-control';
 import { HIDDEN_STEP_HZ_MIN, hiddenStepHzOf, projectFrameRateCap, seeThroughSettingsOfProject } from '@thirdlight/project-model';
 
@@ -55,6 +55,7 @@ import { RuntimeCharacters } from './runtime-characters';
 import { FrameDriver } from './runtime-frame';
 import { playEventCues, timelineHostOf } from './runtime-bindings';
 import { RuntimeInput, type HeldPointer } from './runtime-input';
+import { RuntimeOnline } from './runtime-online';
 import { RuntimePhases } from './runtime-phases';
 import { ScriptContext } from './script-context';
 import { blockControls, saveStoreControl, socketControlOf, timelineControlOf } from './script-controls';
@@ -219,6 +220,8 @@ export class RuntimeInstance implements Runtime {
 
   /** Kept objects (`keepLoaded`): they survive their scene's unload, reload and a save's scene changes. */
   private readonly kept = new KeptObjects();
+  /** This machine's part in an online game (null: the host gave it none). */
+  readonly online: RuntimeOnline | null = null;
 
   constructor(args: RuntimeArgs) {
     this.sim = new RuntimeSim({ hz: args.hz, settings: args.settings, physics3d: args.physics3d, entries: args.entries, order: args.order, entities: args.entities, prev: args.prev, curr: args.curr });
@@ -247,7 +250,8 @@ export class RuntimeInstance implements Runtime {
       step: () => guarded(() => (this.isM2 ? this.stepOnceM2() : this.stepOnce())),
       prerollStep: () => guarded(() => this.stepOnceM2(neutralFrame(this.sim.stepIndex))),
       pausedBoundary: () => this.scenes.applyOps(false),
-      timeScale: () => (this.modes.active ? this.modes.timeScale() : null),
+      timeScale: () => (!this.modes.active ? null : this.online?.goesOn === true ? 1 : this.modes.timeScale()),
+      goesOn: () => this.online?.goesOn === true,
       frameDone: () => this.run.onFrame?.(),
       latched: () => this.run.app.quitRequested,
     }, args.isM2, args.timing.settleSteps);
@@ -281,9 +285,10 @@ export class RuntimeInstance implements Runtime {
       get netObjects() { return rt.net.objects; },
       get input() { return rt.input; },
       queryTags: args.queryTags,
-      requestRestart: () => void (rt.run.restartDue = true),
+      requestRestart: () => rt.requestRestart(false),
       yawSource: () => rt.cameraYawSource,
       get players() { return rt.players; },
+      get online() { return rt.online; },
       get voxels() { return rt.entities.voxels; },
     }, { controllerEntityIds: args.controllerEntityIds, allFurther: args.players !== null, initialEntities: args.initialEntities, ...(args.modelColliders !== undefined ? { modelColliders: args.modelColliders } : {}) });
     this.controllers = this.chars.controllers;
@@ -296,6 +301,7 @@ export class RuntimeInstance implements Runtime {
       get entityAccess() { return rt.entityAccess; },
       get blocks() { return rt.blocks; },
       get input() { return rt.input; },
+      get online() { return rt.online; },
     }));
     this.phases = new RuntimePhases(this.sim, {
       controllers: this.controllers,
@@ -327,6 +333,8 @@ export class RuntimeInstance implements Runtime {
       worldsWaiting: (ids, once) => rt.entities.voxels.waitsFor(ids, rt.engineStats.nearLight, once),
       removeSpawned: (ids) => rt.entities.removeSpawnedIds(ids),
       copiesOf: (sceneId) => rt.entities.copiesOf(sceneId),
+      arrived: (sceneId, document) => rt.online?.sceneArrived(sceneId, document),
+      elsewhere: (request) => rt.online?.scenesElsewhere(request) === true,
     }, args.sceneRows, args.startBatches, args.sceneList ?? []);
     this.input = new RuntimeInput(this.sim, this.faults, args.actions, {
       get saves() { return rt.saves; },
@@ -338,7 +346,8 @@ export class RuntimeInstance implements Runtime {
       scenes: this.scenes,
       get blocks() { return rt.blocks; },
       players: this.players,
-      requestRestart: () => void (rt.run.restartDue = true),
+      get online() { return rt.online; },
+      requestRestart: () => rt.requestRestart(true),
     });
     this.entities = new RuntimeEntities(this.sim, this.faults, {
       kept: this.kept,
@@ -359,6 +368,7 @@ export class RuntimeInstance implements Runtime {
       get audio() { return rt.audio; },
       liveTags: args.liveTags,
       players: this.players,
+      get online() { return rt.online; },
       intentAxes: () => rt.phases.intents.axes,
       sceneOf: (id) => rt.scenes.sceneOf(id),
       sceneSetChanged: () => rt.scenes.changed(),
@@ -579,6 +589,7 @@ export class RuntimeInstance implements Runtime {
       splines: this.splines,
       materials: this.materials,
       entityAccess: this.entityAccess,
+      idleWith: (off) => rt.online?.idleWith(off) ?? off,
       shell: createShellControl({ listedIndex: () => rt.scenes.listedIndex(), count: () => rt.scenes.list.length, goTo: (i) => rt.scenes.requestListed(i), problem: (code, message) => rt.faults.problem(code, message) }),
       saves: this.saves,
       assetHandles: this.assetHandles,
@@ -602,6 +613,25 @@ export class RuntimeInstance implements Runtime {
     });
     // Who waits for their player is not there from the first picture on.
     this.players.begin(args.initialEntities);
+    if (args.online !== undefined) {
+      this.online = new RuntimeOnline(args.online, args.actions.recorded === true, {
+        sim: this.sim,
+        faults: this.faults,
+        kept: this.kept,
+        chars: this.chars,
+        scenes: this.scenes,
+        entities: this.entities,
+        players: this.players,
+        environment: this.environment,
+        sockets: this.sockets,
+        views: this.views,
+        startObjects: args.initialEntities,
+        startRoster: args.roster,
+        runNumber: () => rt.run.number,
+        restart: () => void (rt.run.restartDue = true),
+        awayChanged: () => rt.script.ticks.invalidate(),
+      });
+    }
   }
 
   // ---- Sockets ---------------------------------------------------------
@@ -721,10 +751,9 @@ export class RuntimeInstance implements Runtime {
     return this.saves.settingsNow();
   }
 
-  /** Where the play stands in a save: the loaded scenes, the active spawn, the scene list entry and the character with its velocity (m/s). */
-  private captureWorld(): WorldSave {
-    const at = this.scenes.capture();
-    return { scenes: at.scenes, activeSpawn: this.chars.activeSpawn, listedScene: at.listedScene, ...this.chars.placement.capture() };
+  /** The run starts over at the next step's boundary (`asked`: the player asked for it, not a script), unless it is an online game's server that says when. */
+  private requestRestart(asked: boolean): void {
+    if (this.online?.restartElsewhere(asked) !== true) this.run.restartDue = true;
   }
 
   /** The engine state a save document's sections capture and restore (read when a save is made: the parts exist by then). */
@@ -744,7 +773,11 @@ export class RuntimeInstance implements Runtime {
       spawnedCopies: () => rt.entities.spawnRequests.savedCopies(),
       spawnedCopiesProblem: (value) => rt.entities.spawnRequests.savedCopiesProblem(value),
       restoreSpawnedCopies: (copies) => rt.entities.spawnRequests.restore(copies),
-      captureWorld: () => rt.captureWorld(),
+      // Where the play stands: the loaded scenes, the active spawn, the scene list entry and the characters with their velocity (m/s).
+      captureWorld: () => {
+        const at = rt.scenes.capture();
+        return { scenes: at.scenes, activeSpawn: rt.chars.activeSpawn, listedScene: at.listedScene, ...rt.chars.placement.capture() };
+      },
       worldProblem: (world) => rt.scenes.worldProblem(world),
       // The saved scenes and spawn; the character is placed once the scenes are in and gets its saved velocity back.
       applyWorld: (world) => {
@@ -1130,7 +1163,7 @@ export class RuntimeInstance implements Runtime {
     if (this.sim.stateName === 'disposed') return { ok: false, error: fail('runtime_disposed', 'runtime is disposed') };
     const problem = this.scenes.opProblem(op, sceneId, options);
     if (problem !== null) return { ok: false, error: fail('scene_invalid', problem, { reason: op }) };
-    this.scenes.enqueue(op === 'load' ? loadOp(sceneId, options) : { op, sceneId });
+    this.scenes.request(op === 'load' ? loadOp(sceneId, options) : { op, sceneId });
     return { ok: true };
   }
 
@@ -1189,6 +1222,7 @@ export class RuntimeInstance implements Runtime {
     this.sim.entries = [];
     this.entities.voxels.dispose();
     this.net.dispose();
+    this.online?.dispose();
     if (this.sim.physics3d) {
       try {
         this.sim.physics3d.dispose();
@@ -1382,6 +1416,8 @@ export class RuntimeInstance implements Runtime {
     if (this.run.restartDue && !this.restartRun(ordinal)) return false;
     if (this.run.startDue && !this.startRun()) return false;
     this.scenes.goToListed();
+    // Everything of this step is in or gone: an online game's machines agree on it, and on who decides what.
+    this.online?.boundary();
     // The plane locks scripts asked for last step: bodies and characters snap onto their planes or go free.
     if (!this.chars.applyPlanes()) return false;
     this.modes.beginStep(ordinal);
@@ -1408,6 +1444,9 @@ export class RuntimeInstance implements Runtime {
         }
         return false;
       }
+      // What the other machines of an online game told is applied before anything of this step runs.
+      this.online?.receive(action);
+      if (this.sim.stateName === 'failed') return false;
     }
     // The actions of input maps the game mode does not activate read as released
     // (the sampled frame stays the recorded input).
@@ -1431,6 +1470,7 @@ export class RuntimeInstance implements Runtime {
     const backupMirror = this.sim.spareMirror();
     backupMirror.copyFrom(this.sim.curr, this.sim.currShape);
     const backup = backupMirror.map;
+    this.online?.before(backup);
     // `ctx.entity(id).get('transform')` reads the step-start transforms; the hidden set's step-start copy starts over.
     this.sim.stepStart = backup;
     this.blocks?.beginScriptStep();
@@ -1507,6 +1547,8 @@ export class RuntimeInstance implements Runtime {
     P.begin(S.audio);
     this.audio.endStep();
     P.end(S.audio);
+    // What changed is told the other machines of an online game (a settle step belongs to nobody's time).
+    if (actionOverride === undefined) this.online?.send();
     // The step's network requests leave (its sends never wait for a socket); the recording gets the step's frame and sends.
     this.input.endStep(this.net.flush());
     // The step-end promotion (`state.prev` during step n holds the state at

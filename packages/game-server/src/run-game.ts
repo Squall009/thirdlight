@@ -11,7 +11,7 @@ import type { PoolWorker } from '@thirdlight/voxel';
 
 import type { GameFolder } from './game-folder';
 
-export interface RunGameOptions extends Pick<HeadlessGameOptions, 'saves' | 'variables' | 'onProblem' | 'actions'> {
+export interface RunGameOptions extends Pick<HeadlessGameOptions, 'saves' | 'variables' | 'onProblem' | 'actions' | 'roster' | 'online'> {
   /** Starts one voxel worker thread (absent: a game with voxel worlds is refused). */
   readonly voxelWorker?: () => PoolWorker;
   readonly log?: (line: string) => void;
@@ -47,6 +47,8 @@ export async function runGame(folder: GameFolder, o: RunGameOptions = {}): Promi
     ...(o.saves !== undefined ? { saves: o.saves } : {}),
     ...(o.variables !== undefined ? { variables: o.variables } : {}),
     ...(o.actions !== undefined ? { actions: o.actions } : {}),
+    ...(o.roster !== undefined ? { roster: o.roster } : {}),
+    ...(o.online !== undefined ? { online: o.online } : {}),
     ...(o.onProblem !== undefined ? { onProblem: o.onProblem } : {}),
   });
 }

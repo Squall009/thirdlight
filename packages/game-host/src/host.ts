@@ -333,6 +333,10 @@ export interface GameRuntimeArgs {
   readonly system?: import('@thirdlight/shared').SystemFamilies;
   /** Whether this build can quit itself (`ctx.app.canQuit`; absent: false). */
   readonly canQuit?: boolean;
+  /** Who is in the game when it starts (absent: the players at this machine the project starts with). */
+  readonly roster?: readonly import('@thirdlight/runtime').RosterEntry[];
+  /** The sockets of the game's online sessions, and a server's rules (absent: it is played on this machine only). */
+  readonly online?: import('@thirdlight/runtime').OnlineSetup;
 }
 
 /** Compose and start the game's runtime (see `GameRuntimeArgs`). */
@@ -383,6 +387,8 @@ export function composeGameRuntime(args: GameRuntimeArgs): { ok: true; runtime: 
     ...(args.net !== undefined ? { net: args.net } : {}),
     ...(args.system !== undefined ? { system: args.system } : {}),
     ...(args.canQuit === true ? { canQuit: true } : {}),
+    ...(args.roster !== undefined ? { roster: args.roster } : {}),
+    ...(args.online !== undefined ? { online: args.online } : {}),
   });
   if (res.ok === false) {
     return { ok: false, error: toControlError(res.error) };

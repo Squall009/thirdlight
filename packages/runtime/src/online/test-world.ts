@@ -17,6 +17,7 @@ export class TestWorld implements ReplicaWorld {
     return {
       name,
       has: (id) => this.objects.has(id),
+      plain: () => true,
       mark: (id) => this.objects.get(id)![name],
       write: (id, w) => w.json(this.objects.get(id)![name]),
       read: (r) => r.json(),
@@ -27,6 +28,7 @@ export class TestWorld implements ReplicaWorld {
   readonly parts = [this.jsonPart('health'), this.jsonPart('word')];
   readonly shared: SharedPart[] = [{ name: 'total', mark: () => this.total, write: (w) => w.json(this.total), read: (r) => r.json(), apply: (v) => void (this.total = v as number) }];
   transform = (id: string): TransformState | undefined => this.objects.get(id)?.t;
+  authored = this.transform;
   free = (): boolean => true;
   standsOn = (id: string): string | null => this.under.get(id) ?? null;
   worldPose = (id: string, p: number[], q: number[]): boolean => {

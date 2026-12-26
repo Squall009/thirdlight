@@ -176,6 +176,11 @@ export class SocketSystem {
     return ids;
   }
 
+  /** Whether an object rides on a socket now. */
+  rides(entityId: string): boolean {
+    return this.live.has(entityId);
+  }
+
   attachedTo(entityId: string): SocketAttachment | null {
     const a = this.live.get(entityId);
     return a === undefined ? null : { entityId: a.entityId, target: a.target, node: a.node };

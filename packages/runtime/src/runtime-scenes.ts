@@ -46,6 +46,10 @@ interface SceneBatchState {
   start: boolean;
   entities: readonly EntityV3[];
   ids: ReadonlySet<string>;
+  /** Everything its document has, in its order: also the kept objects that were in the game already. */
+  readonly document: readonly EntityV3[];
+  /** Where it was put (absent: where it was authored). */
+  readonly at?: readonly [number, number, number];
   /** Its objects that put a collider in the physics world (the player's excluded). */
   colliderIds: readonly string[];
   /** It was ready since it was loaded (or reloaded): its worlds' near field and light are not waited for again. */
@@ -56,6 +60,18 @@ interface SceneBatchState {
 function colliderIdsOf(entities: readonly EntityV3[]): string[] {
   return entities.filter((e) => (e.components as unknown as Record<string, unknown>)['collider'] !== undefined && (e.components as unknown as Record<string, unknown>)['controller'] === undefined).map((e) => e.id);
 }
+
+/** A scene that is in the game to stay, or on its way in. */
+export interface SceneHeading {
+  readonly sceneId: string;
+  /** It is still to come in (or in again, as authored). */
+  readonly coming: boolean;
+  readonly at?: readonly [number, number, number];
+  readonly transition?: TransitionSpec;
+}
+
+/** A request for the scenes, and where it comes from: a script, the player (a menu), a trigger. */
+export type SceneRequestOf = { readonly from: 'script' | 'player'; readonly op: SceneOp | { readonly op: 'listed'; readonly index: number } } | { readonly from: 'trigger' };
 
 /** What the scene set works with: the runtime's parts a scene's objects reach, and its entity set. */
 export interface SceneHost {
@@ -88,6 +104,10 @@ export interface SceneHost {
   removeSpawned(ids: ReadonlySet<string>): void;
   /** The spawned copies a scene's objects made (a reload removes them). */
   copiesOf(sceneId: string): ReadonlySet<string>;
+  /** A scene came in: everything its document has, in its order. */
+  arrived(sceneId: string, document: readonly EntityV3[]): void;
+  /** The scenes are another machine's to change (an online game's server): it was told, or does it by itself. False: they are this machine's. */
+  elsewhere(request: SceneRequestOf): boolean;
 }
 
 export class RuntimeScenes {
@@ -148,7 +168,7 @@ export class RuntimeScenes {
     if (rows !== null) {
       for (const row of rows) this.status.set(row.sceneId, 'unloaded');
       for (const b of startBatches) {
-        this.batches.set(b.sceneId, { sceneId: b.sceneId, start: true, entities: Object.freeze(b.entities), ids: new Set(b.entities.map((e) => e.id)), colliderIds: colliderIdsOf(b.entities), readyOnce: false });
+        this.batches.set(b.sceneId, { sceneId: b.sceneId, start: true, entities: Object.freeze(b.entities), document: b.entities, ids: new Set(b.entities.map((e) => e.id)), colliderIds: colliderIdsOf(b.entities), readyOnce: false });
         this.status.set(b.sceneId, 'loaded');
       }
       this.holdStartScenes();
@@ -159,7 +179,9 @@ export class RuntimeScenes {
       loaded: () => [...this.batches.keys()],
       loadingView: () => this.loadingView(),
       activeScene: () => this.host.environment.activeScene(),
-      push: (op) => void this.stepOps.push(op),
+      push: (op) => {
+        if (!this.host.elsewhere({ from: 'script', op })) this.stepOps.push(op);
+      },
       ready: (sceneId) => this.ready(sceneId),
     };
     this.control = createSceneControl(this.requestHost);
@@ -236,6 +258,26 @@ export class RuntimeScenes {
     const ready = this.host.worldsReady(b.ids, b.readyOnce);
     if (ready) b.readyOnce = true;
     return ready;
+  }
+
+  /** The loaded scenes, each with everything its document has (in its order). */
+  *documents(): IterableIterator<readonly [string, readonly EntityV3[]]> {
+    for (const b of this.batches.values()) yield [b.sceneId, b.document];
+  }
+
+  /** The scenes that will be in once everything asked for has happened (those a transition takes out as its scene comes in are not). */
+  heading(): SceneHeading[] {
+    const going = new Set(this.pendingUnloads);
+    for (const t of this.transitions.values()) for (const u of t.unload) going.add(u);
+    const out: SceneHeading[] = [];
+    for (const b of this.batches.values()) if (!going.has(b.sceneId)) out.push({ sceneId: b.sceneId, coming: this.pendingReloads.has(b.sceneId), ...(b.at !== undefined ? { at: b.at } : {}) });
+    for (const [sceneId, status] of this.status) {
+      if (status !== 'loading') continue;
+      const at = (this.requestedLoads.get(sceneId) ?? this.fetchingLoads.get(sceneId))?.at;
+      const transition = this.transitions.get(sceneId);
+      out.push({ sceneId, coming: true, ...(at !== undefined ? { at } : {}), ...(transition !== undefined ? { transition } : {}) });
+    }
+    return out;
   }
 
   /** The scenes being loaded, the transition waiting and the last swap (unchanged views are the same object). */
@@ -364,7 +406,12 @@ export class RuntimeScenes {
     const id = op === 'reload' && (value === undefined || value === '') ? this.host.environment.activeScene() : value;
     const problem = id === null ? 'no scene is active' : this.opProblem(op, id);
     if (problem !== null) return void this.faults.record({ code: 'scene_invalid', message: clipMessage(`${op}Scene: ${problem}`), stepIndex: this.sim.stepIndex, reason: op });
-    this.enqueue(op === 'load' ? { op, sceneId: id as string, transition: READY_WAIT } : { op, sceneId: id as string });
+    this.request(op === 'load' ? { op, sceneId: id as string, transition: READY_WAIT } : { op, sceneId: id as string });
+  }
+
+  /** What the player or the host asked for (checked). */
+  request(op: SceneOp): void {
+    if (!this.host.elsewhere({ from: 'player', op })) this.enqueue(op);
   }
 
   // ---- The step ---------------------------------------------------------
@@ -449,7 +496,7 @@ export class RuntimeScenes {
           this.removeBatch(u);
         }
       }
-      if (!this.addBatch(sceneId, offsetEntities(prep.out, at), false, at === undefined)) return false;
+      if (!this.addBatch(sceneId, offsetEntities(prep.out, at), false, { prepared: at === undefined, at })) return false;
       // The scene loaded in place of the active one is active: its look blends in over the transition's fade.
       if (takesActive) {
         if (this.batches.has(sceneId)) this.host.environment.activate(sceneId, t!.fade);
@@ -474,6 +521,7 @@ export class RuntimeScenes {
    * load (the character placement's arrival).
    */
   beginTransition(triggerId: string, t: SceneTransitionRequest): void {
+    if (this.host.elsewhere({ from: 'trigger' })) return;
     // The unloads wait for the scene (they leave in the step it arrives), so the view is never empty.
     const unload: string[] = [];
     for (const sceneId of t.unload) {
@@ -500,7 +548,12 @@ export class RuntimeScenes {
 
   /** A move along the shell's scene list, at the next step boundary. */
   requestListed(index: number): void {
-    this.pendingListed = index;
+    if (!this.host.elsewhere({ from: 'player', op: { op: 'listed', index } })) this.pendingListed = index;
+  }
+
+  /** The run is at an entry of the shell's scene list (-1: none), wherever it got there from. */
+  follow(listed: number): void {
+    this.listed = listed;
   }
 
   /**
@@ -625,9 +678,10 @@ export class RuntimeScenes {
   /**
    * Add one scene. A scene that does not fit (duplicate ids, a start-only
    * entity, colliders without a capable port) is refused: logged, left
-   * unloaded, the run continues. Returns `false` only after a fail-stop.
+   * unloaded, the run continues. `prepared`: its objects are copied and frozen
+   * already; `at`: where it was put. Returns `false` only after a fail-stop.
    */
-  private addBatch(sceneId: string, all: readonly EntityV3[], start: boolean, prepared = false, placeReturning = !start): boolean {
+  private addBatch(sceneId: string, all: readonly EntityV3[], start: boolean, how: { prepared?: boolean; at?: readonly [number, number, number] | undefined; placeReturning?: boolean } = {}): boolean {
     const host = this.host;
     const refuse = (why: string): boolean => {
       this.setStatus(sceneId, 'unloaded');
@@ -642,7 +696,7 @@ export class RuntimeScenes {
     const players = arrivalProblem(entities, host.controllers, this.sim.physics3d);
     if (players !== null) return refuse(players);
     // A loaded scene's entities arrive copied and frozen (prepared over the steps before).
-    const frozen = prepared ? Object.freeze([...entities]) : deepFreeze(entities.map((e) => structuredClone(e)));
+    const frozen = how.prepared === true ? Object.freeze([...entities]) : deepFreeze(entities.map((e) => structuredClone(e)));
     const added = host.colliders.add(frozen, `scene "${sceneId}"`);
     if (!added.ok && 'refused' in added) return refuse(added.refused);
     if (!added.ok && 'failed' in added) {
@@ -657,11 +711,12 @@ export class RuntimeScenes {
     // Its kept objects that waited scene-less belong to it again (a restart keeping the scene keeps them).
     const adopted = skipped.length > 0 ? host.kept.adopt(skipped) : [];
     for (const e of adopted) ids.add(e.id);
-    this.batches.set(sceneId, { sceneId, start, entities: adopted.length > 0 ? Object.freeze([...frozen, ...adopted]) : frozen, ids, colliderIds: colliderIdsOf(frozen), readyOnce: false });
+    this.batches.set(sceneId, { sceneId, start, entities: adopted.length > 0 ? Object.freeze([...frozen, ...adopted]) : frozen, document: all, ...(how.at !== undefined ? { at: how.at } : {}), ids, colliderIds: colliderIdsOf(frozen), readyOnce: false });
     this.setStatus(sceneId, 'loaded');
     this.revision += 1;
+    host.arrived(sceneId, all);
     if (!start) host.placement.arriveAtListedSpawn(sceneId);
-    return host.playersArrive(frozen, placeReturning) && host.notifyLoaded(frozen);
+    return host.playersArrive(frozen, how.placeReturning ?? !start) && host.notifyLoaded(frozen);
   }
 
   /** The active scene is no longer loaded: the first scene still loaded (in load order) becomes active at once; none loaded keeps the look. */
@@ -717,7 +772,7 @@ export class RuntimeScenes {
     this.host.removeSpawned(this.host.copiesOf(sceneId));
     this.removeBatch(sceneId, true);
     // Its players come back where it puts them.
-    if (!this.addBatch(sceneId, batch.entities, batch.start, true, true)) return false;
+    if (!this.addBatch(sceneId, batch.document, batch.start, { prepared: batch.at === undefined, at: batch.at, placeReturning: true })) return false;
     if (batch.start) this.host.placement.arriveAtListedSpawn(sceneId);
     return true;
   }

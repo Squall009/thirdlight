@@ -312,7 +312,8 @@ export class RuntimePlayers implements PlayersControl {
       const controller = (entity.components as { controller?: unknown }).controller;
       if (awaitsPlayer(id, controller, c, roster)) continue;
       this.waiting.delete(id);
-      const beside = joining.includes(controllerPlayerOf(controller)) ? this.arrivalPlace(c, roster.get(controllerPlayerOf(controller))!, joining) : null;
+      const seat = roster.get(controllerPlayerOf(controller));
+      const beside = seat !== undefined && joining.includes(seat.slot) ? this.arrivalPlace(c, seat, joining) : null;
       host.switchNow([id], true);
       if (!host.enter(entity)) return;
       if (beside !== null) host.place(id, beside, this.anchorYaw(controllerPlayerOf(controller)));
@@ -572,8 +573,8 @@ export class RuntimePlayers implements PlayersControl {
     return this.oneForAll ? this.roster.firstLocal : (this.drivers.get(id) ?? null);
   }
 
-  /** The step's frame with the input of the player who drives a controller (nobody's: every action at rest). One function for good, which the step hands on without making any. */
-  readonly controllerFrame = (id: string): ActionFrame => this.frames.of(this.driverOf(id) ?? null);
+  /** The step's frame with the input of the player who drives a controller, wherever it is moved (nobody's: every action at rest). One function for good, which the step hands on without making any. */
+  readonly controllerFrame = (id: string): ActionFrame => this.frames.of(this.driverOf(id) ?? (this.config === null ? null : (this.drivers.get(id) ?? null)));
 
   /** The same of a controller that is moved here (null: it is not). */
   private readonly steppedFrame = (id: string): ActionFrame | null => {

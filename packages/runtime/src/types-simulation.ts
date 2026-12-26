@@ -64,6 +64,13 @@ export interface InstantiateConfig {
    * with (one without settings); `[]` for a machine nobody plays at.
    */
   roster?: readonly import('./player-input').RosterEntry[];
+  /**
+   * What a game that can be played online gets from its host: the sockets of
+   * its sessions and, on a machine that runs the game for others, the
+   * server's rules. The project needs player settings. Absent: it is played
+   * on this machine only.
+   */
+  online?: import('./online/setup').OnlineSetup;
 }
 
 /**

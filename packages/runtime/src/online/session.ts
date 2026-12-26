@@ -16,7 +16,8 @@ import type { NetEventRecord } from '../net';
 import { NetClocks } from '../net-clock';
 import { LedClock } from './clock';
 import { cleanName, encodeMessage, HELLO_MAX_BYTES, MSG, ONLINE_PROTOCOL, readHello, readReady, readRefusal, readTimes, readWelcome, type Hello, type OnlinePlayer, type Ready, type Refusal, type RefusalCode, type Welcome } from './messages';
-import { EVENTS_WAITING_MAX, MACHINES_MAX, SERVER, type Replica, type Told } from './replica';
+import { MACHINES_MAX } from './numbers';
+import { EVENTS_WAITING_MAX, SERVER, type Replica, type Told } from './replica';
 import { WireError, WireReader, WireWriter } from './wire';
 
 /** The sockets of an online game: the host (a page's worker, the server program) carries them. */
@@ -53,7 +54,7 @@ export interface ServerHost {
   readonly hz: number;
   /** The scenes a machine loads before it takes part (plain data). */
   scenes(): unknown;
-  /** These players' machine has the scenes loaded: they come in. */
+  /** These players' machine has the scenes loaded: they come in. (A new run keeps who is in: it is said once.) */
   arrive(players: readonly OnlinePlayer[]): void;
   /** They are gone (`why`: a line for the server's log). */
   depart(players: readonly OnlinePlayer[], why: string): void;
@@ -101,6 +102,8 @@ interface Peer {
   machine: number;
   id: string;
   players: readonly OnlinePlayer[];
+  /** Its players came into the game (they stay in it while their machine loads a new run). */
+  arrived: boolean;
   told: Told;
   /** The scenes it has loaded: which time each was. */
   scenes: Map<number, number>;
@@ -123,7 +126,6 @@ export class ServerSession {
   private lastMachine = 0;
   private local = 0;
   private steps = 0;
-  private rosterVersion = 0;
 
   constructor(private readonly port: SessionPort, private readonly host: ServerHost, private readonly rules: ServerRules, readonly replica: Replica) {
     this.every = stepsBetweenNews(host.hz, rules.sendHz);
@@ -137,11 +139,6 @@ export class ServerSession {
   /** The players in the game, by slot. */
   get players(): readonly OnlinePlayer[] {
     return [...this.roster.values()].sort((a, b) => a.slot - b.slot);
-  }
-
-  /** Something that is different whenever the players are. */
-  get playersMark(): number {
-    return this.rosterVersion;
   }
 
   /** Machines let in (they may still be loading). */
@@ -188,7 +185,7 @@ export class ServerSession {
 
   private heard(e: NetEventRecord, now: number): void {
     if (e.k === 'open') {
-      this.peers.set(e.c, { conn: e.c, state: 'new', machine: -1, id: '', players: [], told: new Map(), scenes: new Map(), openedAt: e.t, heardAt: e.t, stuckAt: null });
+      this.peers.set(e.c, { conn: e.c, state: 'new', machine: -1, id: '', players: [], arrived: false, told: new Map(), scenes: new Map(), openedAt: e.t, heardAt: e.t, stuckAt: null });
       return;
     }
     const p = this.peers.get(e.c);
@@ -298,8 +295,9 @@ export class ServerSession {
     }
     p.state = 'in';
     p.told = new Map();
+    if (p.arrived) return;
+    p.arrived = true;
     for (const x of p.players) this.roster.set(x.slot, x);
-    this.rosterVersion += 1;
     this.host.log(`${namesOf(p)} joined`);
     this.host.arrive(p.players);
   }
@@ -320,13 +318,11 @@ export class ServerSession {
     this.peers.delete(p.conn);
     if (p.state === 'new') return;
     this.hadSlots.set(p.id, p.players.map((x) => x.slot));
-    const wasIn = p.state === 'in';
     p.state = 'new';
     // Its objects first: the game decides what becomes of them once they are its own.
     this.replica.leave(p.machine);
-    if (!wasIn) return;
+    if (!p.arrived) return;
     for (const x of p.players) this.roster.delete(x.slot);
-    this.rosterVersion += 1;
     this.host.log(`${namesOf(p)} left (${why})`);
     this.host.depart(p.players, why);
   }
@@ -345,16 +341,12 @@ export class ServerSession {
   /** The game started over: every machine starts the new run and says when it has it loaded. */
   restarted(): void {
     this.run += 1;
-    const back: OnlinePlayer[] = [];
     for (const p of this.peers.values()) {
       if (p.state === 'new') continue;
-      if (p.state === 'in') back.push(...p.players);
       p.state = 'loading';
       p.scenes = new Map();
       this.port.send(p.conn, encodeMessage(MSG.run, { run: this.run, scenes: this.host.scenes() }));
     }
-    for (const x of back) this.roster.delete(x.slot);
-    if (back.length > 0) this.rosterVersion += 1;
   }
 
   /** The server stops: everybody is told. */
@@ -390,8 +382,6 @@ export interface PlayerHost {
   enter(welcome: Welcome): Replica;
   /** The server started a new run. */
   again(scenes: unknown): void;
-  /** The players in the game changed. */
-  roster(players: readonly OnlinePlayer[]): void;
   /** Out of the game for good. */
   out(why: Refusal): void;
 }
@@ -522,7 +512,6 @@ export class PlayerSession {
       this.pinged = 0;
       this.pingAt = 0;
       this.replica = this.host.enter(w);
-      this.host.roster(w.players);
     } else if (kind === MSG.run) {
       const v = r.json() as { run?: unknown; scenes?: unknown };
       if (!Number.isSafeInteger(v?.run)) throw new WireError('a run has a number');

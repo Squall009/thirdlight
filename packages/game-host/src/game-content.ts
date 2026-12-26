@@ -250,3 +250,9 @@ export function physicsConfigOf(manifest: GamePageManifest, snapshot: RuntimeSna
     ...(snapshot.modelColliders !== undefined ? { modelColliders: snapshot.modelColliders } : {}),
   });
 }
+
+/** What a build is made of, as text: machines play it online together when theirs is the same. When it was exported, and its revision number, are no part of it. */
+export function onlineBuildOf(manifest: GamePageManifest): string {
+  const { catalog } = manifest as { catalog?: { digest?: string } };
+  return [manifest.projectId, catalog?.digest ?? manifest.contentDigest, manifest.sceneDigest, manifest.settingsDigest].map((x) => x.slice(0, 32)).join('.');
+}

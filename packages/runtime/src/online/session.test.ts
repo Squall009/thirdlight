@@ -94,6 +94,8 @@ class Server implements ServerHost {
     this.world.replica.clear();
     this.heroes.clear();
     this.fill();
+    // Who is in the game stays in it, and gets a new hero.
+    this.arrive(this.session.players);
     this.session.restarted();
   }
   scenes = (): unknown => SCENES;
@@ -118,7 +120,6 @@ class Player implements PlayerHost {
   world = new TestWorld();
   readonly port: Port;
   readonly session: PlayerSession;
-  readonly rosters: (readonly OnlinePlayer[])[] = [];
   readonly outs: Refusal[] = [];
   entered = 0;
   private conn = 0;
@@ -148,7 +149,6 @@ class Player implements PlayerHost {
     this.world.replica.add([{ id: 'door', ref: 0, scene: 0, root: 'door' }], SERVER);
     this.loadIn = 5;
   };
-  roster = (p: readonly OnlinePlayer[]): void => void this.rosters.push(p);
   out = (why: Refusal): void => void this.outs.push(why);
   loaded(): void {
     if (this.loadIn >= 0 && this.loadIn-- === 0) this.session.ready(SCENES as [number, number][]);
@@ -298,13 +298,22 @@ describe('joining an online game', () => {
     run(net, s, [a], 20);
     expect(a.world.objects.get('door')!.word).toBe('open');
     s.restart();
-    run(net, s, [a], 1);
-    expect(s.session.players).toEqual([]);
+    run(net, s, [a], 4);
+    expect(a.session.state).toBe('loading');
     run(net, s, [a], 40);
     expect(a.session.state).toBe('in');
     expect(a.world.objects.get('door')!.word).toBe('');
     expect(a.heroes()).toEqual([1]);
     expect(s.session.players.map((p) => p.name)).toEqual(['ann']);
+    expect(s.log_).toEqual(['ann joined']);
+    // Gone while their machine still loads the new run: they are out of the game all the same.
+    s.restart();
+    run(net, s, [a], 1);
+    a.session.leave();
+    run(net, s, [a], 10);
+    expect(s.session.players).toEqual([]);
+    expect([...s.world.objects.keys()]).toEqual(['door']);
+    expect(s.log_).toEqual(['ann joined', 'ann left (left)']);
   });
 
   it('removes a player on request, for good when they are banned', () => {

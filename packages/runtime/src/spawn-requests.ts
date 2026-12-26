@@ -41,8 +41,9 @@ export class SpawnRequests {
   private readonly reserved = new Set<string>();
   /** Destroys queued (so a second destroy of the same id reports false). */
   private readonly pendingDestroys = new Set<string>();
-  /** The last `spawn-<n>` number handed out (never reset while the game runs). */
+  /** The last `spawn-<n>` number handed out (never reset while the game runs), and how far the next one is from it. */
   private spawnSerial = 0;
+  private stride = 1;
   private spawnsThisStep = 0;
   private refusalLogged = false;
   /** The property values each live copy was spawned with (by root id), kept by a save. */
@@ -57,6 +58,12 @@ export class SpawnRequests {
   /** The last `spawn-<n>` number handed out. */
   get serial(): number {
     return this.spawnSerial;
+  }
+
+  /** The next number is `from`, then every `stride`th: the machines of an online game number their copies apart. */
+  numberFrom(from: number, stride: number): void {
+    this.stride = stride;
+    this.spawnSerial = from - stride;
   }
 
   /** An id handed out and not live yet. */
@@ -141,6 +148,11 @@ export class SpawnRequests {
   netCopy(def: PrefabDefinition, placement: SpawnPlacement): EntityV3[] {
     const ids = def.entities.map(() => this.allocate());
     for (const id of ids) this.reserved.delete(id);
+    return this.toldCopy(def, ids, placement);
+  }
+
+  /** A copy with the ids it has on the machine that made it. */
+  toldCopy(def: PrefabDefinition, ids: readonly string[], placement: SpawnPlacement): EntityV3[] {
     this.netCopies.add(ids[0]!);
     return expandPrefab(def, ids, placement, (b) => this.host.entityRefKeysOf(b));
   }
@@ -251,7 +263,7 @@ export class SpawnRequests {
       for (const id of c.ids) {
         this.reserved.add(id);
         const n = Number(id.slice(SPAWN_ID_PREFIX.length));
-        if (n > this.spawnSerial) this.spawnSerial = n;
+        while (n > this.spawnSerial) this.spawnSerial += this.stride * Math.max(1, Math.floor((n - this.spawnSerial) / this.stride));
       }
       const properties = parsed.placement.properties;
       this.ops.push({ op: 'spawn', entities: expandPrefab(def, c.ids, parsed.placement, (b) => this.host.entityRefKeysOf(b)), ...(properties !== undefined ? { properties } : {}) });
@@ -261,7 +273,7 @@ export class SpawnRequests {
   /** The next free `spawn-<n>` id of this game (skipping any id already in it). */
   private allocate(): string {
     for (;;) {
-      this.spawnSerial += 1;
+      this.spawnSerial += this.stride;
       const id = `${SPAWN_ID_PREFIX}${this.spawnSerial}`;
       if (!this.host.inGame(id) && !this.reserved.has(id)) {
         this.reserved.add(id);

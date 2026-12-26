@@ -20,7 +20,7 @@ import { BodySuspension } from './body-suspension';
 import { CharacterDirector } from './character-director';
 import type { Character3DStatus } from './character-moves';
 import { CharacterBodySystem } from './character-bodies';
-import { CHARACTER_IMPULSE_MAX, CharacterPlacement, ControllerPlacements } from './character-placement';
+import { CHARACTER_IMPULSE_MAX, CharacterPlacement, ControllerPlacements, type PlacementElsewhere } from './character-placement';
 import { ColliderSystem } from './collider-system';
 import type { EntityAccess } from './entity-access';
 import { clipMessage } from './errors';
@@ -66,6 +66,8 @@ export interface CharacterHost {
   yawSource(): (() => number | undefined) | null;
   /** Who plays: several players sent to one place stand beside each other, and which characters are copies made for them. */
   readonly players: Pick<RuntimePlayers, 'spread' | 'isCopy'>;
+  /** Who puts the characters that another machine of an online game decides (null: all are this machine's). */
+  readonly online: PlacementElsewhere | null;
   /** The scenes' voxel worlds (their collision streams like the terrains'). */
   readonly voxels: Pick<RuntimeVoxels, 'loadedAt' | 'active' | 'riseAt'>;
 }
@@ -192,7 +194,7 @@ export class RuntimeCharacters {
       steps: () => this.bodies.beforePhysics(),
       stepped: () => this.bodies.afterPhysics(),
     }, a.controllerEntityIds, a.initialEntities, a.allFurther);
-    this.placement = new ControllerPlacements(this.controllers.ids, (id) => this.buildPlacement(id), (sceneId) => host.scenes.isLoading(sceneId), { first: () => this.controllers.first, isCopy: (id) => host.players.isCopy(id) });
+    this.placement = new ControllerPlacements(this.controllers.ids, (id) => this.buildPlacement(id), (sceneId) => host.scenes.isLoading(sceneId), { first: () => this.controllers.first, isCopy: (id) => host.players.isCopy(id), elsewhere: () => host.online });
     const controllers = this.controllers;
     this.director = new CharacterDirector({
       hz: () => sim.hz, settings: () => sim.settings, resolve: (id) => controllers.resolve(id), transform: (id) => sim.curr.get(id), entityDocument: (id) => host.scenes.entityDocument(id),

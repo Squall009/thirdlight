@@ -81,6 +81,8 @@ export interface ScriptContextParts {
   readonly splines: RuntimeSplines;
   readonly materials: RuntimeMaterials;
   readonly entityAccess: EntityAccess;
+  /** The switched-off objects with those whose scripts run on another machine (the same set while neither changes). */
+  idleWith(off: ReadonlySet<string>): ReadonlySet<string>;
   readonly shell: BehaviorShell;
   readonly saves: RuntimeSaves;
   readonly assetHandles: RuntimeAssetHandles;
@@ -151,7 +153,7 @@ export class ScriptContext {
   private readonly modes = new Map<SimulationPhase, BehaviorModes>();
 
   constructor(private readonly p: ScriptContextParts) {
-    this.ticks = new BehaviorTicks(p.modes, () => p.entityAccess.inactive(), p.behaviorGroupOf);
+    this.ticks = new BehaviorTicks(p.modes, () => p.idleWith(p.entityAccess.inactive()), p.behaviorGroupOf);
   }
 
   /** A step context's members past the step's own, for one phase (made once per module and phase). */
@@ -235,9 +237,8 @@ function contextFields(p: ScriptContextParts, phase: SimulationPhase, modes: Beh
   fields['modes'] = { value: modes, enumerable: true };
   fields['lifecycle'] = { value: p.lifecycle, enumerable: true };
   fields['behaviorTicks'] = { get: () => ticks.now(), enumerable: true };
-  // The switched-off objects (the behavior host's onEnable/onDisable).
-  const access = p.entityAccess;
-  fields['inactiveEntities'] = { get: () => access.inactive(), enumerable: true };
+  // The objects whose scripts do not run here: switched off, or another machine's (the behavior host's onEnable/onDisable).
+  fields['inactiveEntities'] = { get: () => p.idleWith(p.entityAccess.inactive()), enumerable: true };
   // Timelines (ctx.timeline).
   fields['timeline'] = { value: p.timeline, enumerable: true };
   // The environment presets (ctx.environment).
