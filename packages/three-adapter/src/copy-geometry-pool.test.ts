@@ -14,6 +14,7 @@ import {
 } from './copy-geometry-pool';
 import { CopyRowsTable, type CopyRowsHost } from './copy-rows';
 import { COPY_ROWS_ATTRIBUTE } from './copy-rows-draw';
+import { trackRenderer } from './dispose';
 import { RangeAllocator } from './range-allocator';
 import { WIND_STILL_ATTRIBUTE } from './wind-reach';
 
@@ -179,6 +180,22 @@ describe('copy geometry pools', () => {
     leaseBig.release();
     leaseC.release();
     expect(pools.stats().poolChunks).toBe(0);
+  });
+
+  it('frees an emptied chunk\'s buffers on every renderer: the draws that shared them never do', () => {
+    const freed: unknown[] = [];
+    const untrack = trackRenderer({ _attributes: { delete: (a: unknown) => void freed.push(a) } });
+    const pools = new CopyGeometryPools({ chunkVertices: 16, chunkIndices: 24 });
+    const one = pools.acquire(makeIndexedGeo(4, 6, { withUv: true, seed: 1 }));
+    const two = pools.acquire(makeIndexedGeo(4, 6, { withUv: true, seed: 2 }));
+    const { geometry } = one.chunk;
+    const buffers = [...Object.values(geometry.attributes), geometry.index];
+    one.release();
+    expect(freed).toEqual([]);
+    two.release();
+    untrack();
+    expect(freed.length).toBe(4);
+    expect(new Set(freed)).toEqual(new Set(buffers));
   });
 
   it('adds a new chunk on growth and uploads only the new mesh range', () => {

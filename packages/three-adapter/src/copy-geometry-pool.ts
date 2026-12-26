@@ -13,11 +13,12 @@
  * chunk without re-uploading earlier chunks. Unique mesh geometries inside a
  * pool are placed once and reference-counted across rows and sets. When the
  * last reference drops, its vertex and index ranges return to the chunk's
- * coalescing free lists. Empty chunks are disposed and removed from their pool
- * (no compaction).
+ * coalescing free lists. Empty chunks are disposed, with their buffers on the
+ * GPU, and removed from their pool (no compaction).
  */
 import * as THREE from 'three';
 
+import { liveRenderers, releaseStorage } from './dispose';
 import { RangeAllocator } from './range-allocator';
 
 /** Default vertex capacity of a standard geometry pool chunk. */
@@ -441,6 +442,9 @@ export class CopyGeometryChunk {
     this.pendingUploads.length = 0;
     delete this.geometry.userData[COPY_POOL_CHUNK_KEY];
     this.geometry.dispose();
+    // Only the draws' own geometries were ever drawn, and they let go of these buffers without freeing them. three
+    // frees the buffers of a geometry it drew, so with this one alone they would stay until the collector finds them.
+    for (const r of liveRenderers()) releaseStorage(r, [...this.ownedAttributes.values(), this.indexAttribute]);
   }
 }
 
