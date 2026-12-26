@@ -29,7 +29,7 @@
 import { PART_BIND_TOLERANCE, bindError, partBindMismatchMessage, partBonesMissingMessage, solvePartBind, type ModelSkinBones } from '@thirdlight/project-model';
 import * as THREE from 'three';
 
-import { lodLevel, pieceBaseName } from './pieces';
+import { growByBind, levelErrorIn, lodLevel, pieceBaseName, type PieceLevel } from './pieces';
 
 /** `mesh.userData[SKIN_INDEX_KEY]`: the file's skin a skinned mesh is bound by (the loader marks it). */
 export const SKIN_INDEX_KEY = '__tlSkin';
@@ -178,8 +178,8 @@ export function shareRigSkeleton(glbRoot: THREE.Object3D, fileSkins?: readonly M
 /** What a rig's palette is checked against: names and inverse binds (an instance's, or the file's own). */
 export type PaletteBinds = Pick<RigPalette, 'inverses' | 'names' | 'byName'>;
 
-/** One primitive of a prepared part. */
-export interface PreparedPartMesh {
+/** One primitive of a prepared part, with its level of detail (`<piece>_LOD<n>`; 0 when it has none). */
+export interface PreparedPartMesh extends PieceLevel {
   readonly name: string;
   /** In palette order (shared by every character wearing it). */
   readonly geometry: THREE.BufferGeometry;
@@ -188,9 +188,6 @@ export interface PreparedPartMesh {
   readonly bindMatrix: THREE.Matrix4;
   readonly castShadow: boolean;
   readonly receiveShadow: boolean;
-  /** Its level of detail (`<piece>_LOD<n>`; 0 when it has none) and its piece's level count. */
-  readonly level: number;
-  readonly levels: number;
 }
 
 /** A part ready to be worn on one rig. */
@@ -216,31 +213,32 @@ export function preparePart(partRoot: THREE.Object3D, palette: PaletteBinds): Pa
   const missing: string[] = [];
   for (const mesh of meshes) for (const b of mesh.skeleton.bones) if (!palette.byName.has(b.name) && !missing.includes(b.name)) missing.push(b.name);
   if (missing.length > 0) return { ok: false, code: 'part_bones_missing', message: partBonesMissingMessage(missing), bone: missing[0]! };
-  const out: PreparedPartMesh[] = [];
-  const bounds = new THREE.Box3();
-  const levelOf = (mesh: THREE.Object3D): { level: number; piece: string } => {
+  const levelOf = (mesh: THREE.Object3D): { level: number; piece: string; extras: unknown } => {
     for (let n: THREE.Object3D | null = mesh; n !== null && n !== partRoot; n = n.parent) {
       const level = lodLevel(n.name);
-      if (level !== null) return { level, piece: pieceBaseName(n.name) };
+      if (level !== null) return { level, piece: pieceBaseName(n.name), extras: n.userData };
     }
-    return { level: 0, piece: `#${mesh.id}` };
+    return { level: 0, piece: `#${mesh.id}`, extras: null };
   };
-  const levelsOf = new Map<string, number>();
-  for (const mesh of meshes) {
-    const { level, piece } = levelOf(mesh);
-    levelsOf.set(piece, Math.max(levelsOf.get(piece) ?? 0, level + 1));
-  }
+  /** Each piece: how many levels it has, and its finest level's bounds (the coarser ones cover the same shape). */
+  const pieces = new Map<string, { levels: number; finest: THREE.Box3 }>();
+  const bound: { mesh: THREE.SkinnedMesh; geometry: THREE.BufferGeometry; bindMatrix: THREE.Matrix4; at: ReturnType<typeof levelOf> }[] = [];
   for (const mesh of meshes) {
     const fit = commonTransform(mesh.skeleton, palette);
     if (!fit.ok) return { ok: false, code: 'part_bind_mismatch', message: partBindMismatchMessage(fit.bone, fit.error), bone: fit.bone };
-    const bindMatrix = new THREE.Matrix4().multiplyMatrices(fit.c, mesh.bindMatrix);
-    const geometry = remapJoints(mesh.geometry, fit.map);
-    if (geometry.boundingBox === null) geometry.computeBoundingBox();
-    const { level, piece } = levelOf(mesh);
-    // Bounds of the finest level only (the coarser ones cover the same shape).
-    if (level === 0 && geometry.boundingBox !== null) bounds.union(geometry.boundingBox.clone().applyMatrix4(bindMatrix));
-    out.push({ name: mesh.name, geometry, material: mesh.material, bindMatrix, castShadow: mesh.castShadow, receiveShadow: mesh.receiveShadow, level, levels: levelsOf.get(piece) ?? 1 });
+    const own = { mesh, geometry: remapJoints(mesh.geometry, fit.map), bindMatrix: new THREE.Matrix4().multiplyMatrices(fit.c, mesh.bindMatrix), at: levelOf(mesh) };
+    const piece = pieces.get(own.at.piece) ?? { levels: 0, finest: new THREE.Box3() };
+    pieces.set(own.at.piece, piece);
+    piece.levels = Math.max(piece.levels, own.at.level + 1);
+    if (own.at.level === 0) growByBind(piece.finest, own);
+    bound.push(own);
   }
+  const bounds = new THREE.Box3();
+  for (const p of pieces.values()) bounds.union(p.finest);
+  const out = bound.map(({ mesh, geometry, bindMatrix, at }): PreparedPartMesh => {
+    const { levels, finest } = pieces.get(at.piece)!;
+    return { name: mesh.name, geometry, material: mesh.material, bindMatrix, castShadow: mesh.castShadow, receiveShadow: mesh.receiveShadow, level: at.level, levels, error: levelErrorIn(finest, at.level, at.extras) };
+  });
   return { ok: true, part: { meshes: out, bounds } };
 }
 

@@ -2,7 +2,8 @@
  * A model asset's LOD group settings in the asset inspector (its import
  * settings): the screen sizes where each coarser `_LOD<n>` level takes over
  * and the size below which the model is not drawn, in percent of the screen
- * height. Empty fields are the engine's defaults; each change is one
+ * height. Empty fields leave it to the engine (a generated level takes over
+ * where it cannot be told from the full mesh); each change is one
  * `setAssetOptions` command.
  */
 import { useEffect, useRef, useState, type FocusEvent, type JSX } from 'react';
@@ -44,12 +45,12 @@ export function ModelLodOptions(p: { assetId: string; lod: ModelLodSummary | und
   };
   return (
     <>
-      <label className="tl-field" title="Where each coarser level (_LOD1, _LOD2, …) takes over: the share of the screen height the model covers, in %, largest first. Empty: the engine's defaults. The project's LOD bias scales them.">
+      <label className="tl-field" title={`Where each coarser level (_LOD1, _LOD2, …) takes over: the share of the screen height the model covers, in %, largest first. Empty: a generated level where it cannot be told from the full mesh, another at ${LOD_SCREEN_SIZES_DEFAULT.map(percent).join(', ')}. The project's LOD bias scales them.`}>
         <span className="tl-field__label">LOD switch %</span>
         <input
           className="tl-input"
           aria-label="lod switch points"
-          placeholder={`${LOD_SCREEN_SIZES_DEFAULT.map(percent).join(', ')} (default)`}
+          placeholder="automatic"
           value={sizes}
           disabled={disabled}
           onChange={(e) => setSizes(e.target.value)}

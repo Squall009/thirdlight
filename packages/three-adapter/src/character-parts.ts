@@ -31,6 +31,7 @@ import * as THREE from 'three';
 import { batchRefusal } from './batching';
 import { buildCharacterLod, characterDrawn, copySkinned, drawsOf, takeRigMeshes, type CharacterLodMember, type RigLodMesh } from './character-lod';
 import { preparePart, rigSkeletonOf, shareRigSkeleton, wearPartMesh, type PartPrepareResult, type PreparedPart, type RigSkeleton } from './model-parts';
+import { growByBind } from './pieces';
 import type { PooledCharacters } from './pooled-characters';
 import { CHARACTER_SPHERE_MARGIN } from './skinned-spheres';
 import type { ModelInstance, PreparedVisualResource } from './visual';
@@ -169,12 +170,8 @@ function skinnedUnder(root: THREE.Object3D): THREE.SkinnedMesh[] {
 /** The bind-pose bounds of a rig instance's skinned meshes in its root's frame. */
 function rigBindBounds(instance: ModelInstance): THREE.Box3 {
   const box = new THREE.Box3();
-  for (const mesh of skinnedUnder(instance.glbRoot)) {
-    if (mesh.geometry.boundingBox === null) mesh.geometry.computeBoundingBox();
-    const b = mesh.geometry.boundingBox;
-    // The bind matrix is the mesh's place in the file's root frame when it was bound.
-    if (b !== null) box.union(b.clone().applyMatrix4(mesh.bindMatrix));
-  }
+  // The bind matrix is the mesh's place in the file's root frame when it was bound.
+  for (const mesh of skinnedUnder(instance.glbRoot)) growByBind(box, mesh);
   return box;
 }
 
@@ -243,11 +240,11 @@ export function createCharacterParts(ctx: CharacterPartsContext): CharacterParts
     c.lod?.removeFromParent();
     const members: CharacterLodMember[] = c.rigMeshes.map((r) => {
       let first = true;
-      return { level: r.level, levels: r.levels, make: () => (first ? ((first = false), r.mesh) : copySkinned(r.mesh)) };
+      return { level: r.level, levels: r.levels, error: r.error, make: () => (first ? ((first = false), r.mesh) : copySkinned(r.mesh)) };
     });
     for (const [slot, w] of c.worn) {
       for (const p of w.part.meshes) {
-        members.push({ level: p.level, levels: p.levels, make: () => {
+        members.push({ level: p.level, levels: p.levels, error: p.error, make: () => {
           const mesh = wearPartMesh(p, c.rig, Array.isArray(p.material) ? p.material.map((m) => materialOf(w, m)) : materialOf(w, p.material));
           mesh.userData[CHARACTER_PART_KEY] = slot;
           w.meshes.push(mesh);

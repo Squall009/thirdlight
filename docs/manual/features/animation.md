@@ -282,9 +282,13 @@ What a crowd costs, and what keeps it cheap:
 - **Shadows**: the sun's shadow and every shadowed lamp draw only the
   characters in their own reach, again one draw for all copies there.
 - **Levels of detail** are chosen for each character by its own size on
-  screen, so a crowd is one draw a mesh for each level in use. Give a character
-  that appears in numbers levels and a cull size
-  ([Generated levels of detail](assets.md#generated-levels-of-detail)).
+  screen, so a crowd is one draw a mesh for each level in use. A character
+  imported from a GLB gets coarser levels by itself, each drawn from where the
+  difference cannot be seen
+  ([Generated levels of detail](assets.md#generated-levels-of-detail)); one
+  that has none (imported without, or converted from FBX) draws all its
+  triangles however far it stands. **Import again…** with levels of detail
+  gives them to a GLB. A cull size stops drawing it at all beyond a distance.
 
 A character's mesh is drawn by itself when it needs something a shared draw
 cannot give it: morph targets, a transparent or a displaced material, a material

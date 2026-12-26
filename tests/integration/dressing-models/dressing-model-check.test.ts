@@ -15,7 +15,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createTestBackend, testTempBase } from '@thirdlight/backend/testing';
 import type { Backend } from '@thirdlight/backend/services';
-import { DRESSING_LAST_LEVEL_TRIANGLES_ADVISED, modelLevelFacts, modelLevelSwitchDistances } from '@thirdlight/project-model';
+import { DRESSING_LAST_LEVEL_TRIANGLES_ADVISED, LOD_ERROR_SCREEN, lodDistanceForSize, modelLevelFacts, modelLevelSwitchDistances } from '@thirdlight/project-model';
+import { glbBytes, readGlb } from '@thirdlight/shared';
 import { DRESSING_MODEL_MISSING, DRESSING_MODEL_ONE_LEVEL, DRESSING_MODEL_TRIANGLES, dressingModelRows } from '@thirdlight/workspace';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sphereMesh, testModelGlb } from '../../../tools/voxel-bench/prop-stamp-models';
@@ -70,6 +71,20 @@ describe('a species\' model checked (the workspace check, real files on disk)', 
     expect(modelLevelFacts(new Uint8Array(readFileSync(files.get('shrub')!)), null)!.triangles).toEqual([760]);
     expect(modelLevelFacts(new Uint8Array(readFileSync(files.get('heavy')!)), null)!.triangles).toEqual([1740, 760]);
     expect(modelLevelFacts(new Uint8Array([1, 2, 3]), null)).toBeNull();
+  });
+
+  it('a level that says how far it lies from the first takes over where that is too small to see, as the renderer has it', () => {
+    const { json, bin } = readGlb(new Uint8Array(readFileSync(files.get('tree')!))) as { json: { nodes: { name: string; extras?: Record<string, unknown> }[] }; bin: Uint8Array };
+    json.nodes.find((n) => n.name === 'basic-tree_LOD1')!.extras = { lodError: 0.004 };
+    writeFileSync(join(dir, 'said.glb'), glbBytes(JSON.stringify(json), bin));
+    const said = modelLevelFacts(new Uint8Array(readFileSync(join(dir, 'said.glb'))), null)!;
+    expect(said).toMatchObject({ triangles: [718, 318, 120], errors: [0.004, null] });
+    const tree = modelLevelFacts(new Uint8Array(readFileSync(files.get('tree')!)), null)!;
+    expect(tree.errors).toBeUndefined();
+    // The next level says nothing and keeps the default size.
+    expect(modelLevelSwitchDistances(said, undefined)).toEqual([lodDistanceForSize(said.radius, LOD_ERROR_SCREEN / 0.004), modelLevelSwitchDistances(tree, undefined)[1]]);
+    // The model's own sizes win.
+    expect(modelLevelSwitchDistances(said, { screenSizes: [0.16, 0.06] })).toEqual(modelLevelSwitchDistances(tree, { screenSizes: [0.16, 0.06] }));
   });
 
   it('lists a row for the missing, the one-level and the heavy model, none for the tree, and none once each is fixed', () => {

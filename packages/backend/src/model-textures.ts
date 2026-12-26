@@ -32,12 +32,12 @@
  * writes project state except through those commands.
  */
 import { DEFAULT_ASSET_FOLDER, fileStem, recordFieldsOf, type WorkspaceService } from '@thirdlight/workspace';
-import { MESH_LOD_RATIOS_DEFAULT, extractTexturesEverywhere } from '@thirdlight/project-model/limits';
+import { MODEL_LOD_RATIOS, extractTexturesEverywhere } from '@thirdlight/project-model/limits';
 
 import { factsArgs, type AssetImport } from './asset-import';
 import { followImages, type GraphBinding, type ModelAsks } from './glb-graph-materials';
 import { besideRequestId, makeFoliageMaterials } from './glb-import-settings';
-import type { ExtractionInput, ExtractionPlan, ModelExtraction, TextureExtractionReport, TextureRecordLike } from './model-extraction';
+import type { ExtractionInput, ExtractionPlan, LodsWanted, ModelExtraction, TextureExtractionReport, TextureRecordLike } from './model-extraction';
 
 export type { ExtractedImage, TextureExtractionReport } from './model-extraction';
 
@@ -45,7 +45,7 @@ export type { ExtractedImage, TextureExtractionReport } from './model-extraction
  * Whether a new model's import extracts its images when the request does not
  * say (an existing model keeps its own setting until a re-import changes it).
  */
-export const EXTRACT_TEXTURES_ON_NEW_IMPORT = true;
+const EXTRACT_TEXTURES_ON_NEW_IMPORT = true;
 
 export interface TextureExtractionDeps {
   service: WorkspaceService;
@@ -58,10 +58,10 @@ export type ExtractionCommandResult = { ok: true; revision: number; change: unkn
 
 type Refusal = { ok: false; code: string; message: string };
 
-/** What a model's import converts: its images taken out, its levels generated at these triangle shares (null: none). */
+/** What a model's import converts: its images taken out, its levels generated. */
 export interface ModelConversion {
   readonly extract: boolean;
-  readonly lods: readonly number[] | null;
+  readonly lods: LodsWanted;
 }
 
 /**
@@ -69,12 +69,12 @@ export interface ModelConversion {
  * (levels at the engine's shares), else as its record has it (`had`; levels
  * again at the shares of its current version). An older model keeps its
  * images on a re-import unless the project extracts every model's; a new one
- * (`had` null) has no levels unless asked.
+ * (`had` null) that nobody says anything about has levels if bones move it.
  */
 export function modelConversion(asked: { extractTextures?: unknown; generateLods?: unknown }, had: ModelConversion | null, projectSettings: unknown): ModelConversion {
   return {
     extract: typeof asked.extractTextures === 'boolean' ? asked.extractTextures : had === null ? EXTRACT_TEXTURES_ON_NEW_IMPORT : had.extract || extractTexturesEverywhere(projectSettings),
-    lods: typeof asked.generateLods === 'boolean' ? (asked.generateLods ? MESH_LOD_RATIOS_DEFAULT : null) : (had?.lods ?? null),
+    lods: typeof asked.generateLods === 'boolean' ? (asked.generateLods ? MODEL_LOD_RATIOS : null) : had === null ? 'with-bones' : had.lods,
   };
 }
 
@@ -125,7 +125,7 @@ function modelPublish(content: PublishContent | null, args: Record<string, unkno
   const folder = sourcePath !== undefined ? folderOf(sourcePath) : typeof args['folder'] === 'string' ? args['folder'] : existingFile !== undefined ? folderOf(existingFile) : DEFAULT_ASSET_FOLDER;
   const name = sourcePath !== undefined ? sourcePath.slice(sourcePath.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '') : typeof args['displayName'] === 'string' ? args['displayName'] : (record?.displayName ?? assetId);
   return {
-    input: { source: sourcePath !== undefined ? { path: sourcePath } : { bytes: bytes! }, digest, folder: folder === '' ? DEFAULT_ASSET_FOLDER : folder, stem: fileStem(name, assetId), extract: on, lods, skinned: record?.partFor !== undefined },
+    input: { source: sourcePath !== undefined ? { path: sourcePath } : { bytes: bytes! }, digest, folder: folder === '' ? DEFAULT_ASSET_FOLDER : folder, stem: fileStem(name, assetId), extract: on, lods },
     args: { ...sent, ...(on ? { extractTextures: true } : {}) },
   };
 }
