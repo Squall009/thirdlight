@@ -157,7 +157,7 @@ const PLAYER: Command[] = [
   },
   { op: 'setBehaviorProperties', args: { entityId: '$ref:player', behaviorId: 'switch-movement', values: {} } },
   object('Spawn', START, { playerSpawn: {} }),
-  object('Follow camera', [0, 3, 5], { virtualCamera: { rig: 'follow', target: '$ref:player', targetOffset: [0, 0.2, 0], distance: 4.5, minDistance: 1.5, maxDistance: 12, pitch: 14, yawAction: 'look', damping: 0.12, fovY: 45, priority: 10 } }, { keepLoaded: true }),
+  object('Follow camera', [0, 3, 5], { virtualCamera: { rig: 'follow', target: '$ref:player', targetOffset: [0, 0.2, 0], distance: 4.5, minDistance: 1.5, maxDistance: 12, pitch: 14, occlusion: 'seeThrough', yawAction: 'look', damping: 0.12, fovY: 45, priority: 10 } }, { keepLoaded: true }),
 ];
 
 /* ------------------------------------------------------------- main --- */

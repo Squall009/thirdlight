@@ -70,11 +70,11 @@ alike (a one-way floor in a 3D level; turned, a one-way wall).
 
 The player controller has two **movement profiles**, and either works on a
 plane or free: **Character** (the default: walk and run speeds, air
-control, instant step-up, ledge climb) and **Arcade** (`profile: 'arcade'`:
-one speed, the same acceleration in the air, a jump release that ends the
-rise, autostep that rides over a step's edge). Coyote time, the jump
-buffer, wall slide and wall jump, climb volumes, one-way platforms and
-riding movers work in both. See
+control, steps and stairs at full pace, ledge climb) and **Arcade**
+(`profile: 'arcade'`: one speed, the same acceleration in the air, a jump
+release that ends the rise, autostep that rides over a step's edge and
+loses speed). Coyote time, the jump buffer, wall slide and wall jump, climb
+volumes, one-way platforms and riding movers work in both. See
 [Physics: the 3D character](../features/physics.md#the-3d-character).
 
 ## Queries

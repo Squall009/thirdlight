@@ -171,3 +171,15 @@ export const KNOCK_LOUDER = 1.5 as const;
  */
 export const CONTACT_POINT_EPS = 1e-4 as const;
 export const FIELD_PROBE = 0.5 as const;
+
+/**
+ * Stepping up (step-up3d.ts): the room a character needs behind the step's
+ * edge, and the body that looks for a tread to stand on, both as a share of
+ * its radius (a tread is at least as deep as that body is wide to one side);
+ * the smallest push into a step (m in a step of the world) that is one; and
+ * the share of its way below which a character was stopped.
+ */
+export const STEP_ROOM = 0.9 as const;
+export const STEP_FOOT = 0.5 as const;
+export const STEP_PUSH_EPS = 1e-6 as const;
+export const STEP_STOPPED = 0.5 as const;

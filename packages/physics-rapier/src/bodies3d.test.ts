@@ -174,6 +174,25 @@ describe('loose bodies', () => {
     }
   });
 
+  it('are stepped onto from any side when low and heavy, and kicked on from any side when small and light', async () => {
+    const turned = (spec: StaticColliderSpec3D): StaticColliderSpec3D => ({ ...spec, rotation: { x: 0, y: Math.sin(Math.PI / 12), z: 0, w: Math.cos(Math.PI / 12) } });
+    for (const [half, mass, over] of [[[0.5, 0.1, 0.5], 200, true], [[0.05, 0.075, 0.05], 0.4, false]] as const) {
+      const port = await portOf(config([FLOOR, turned(box('low', [2, half[1], 0], half, { mass }))]));
+      const w = new Walker(port);
+      let top = 0;
+      for (let i = 0; i < 80; i += 1) {
+        w.step(3);
+        top = Math.max(top, w.position.y - 0.91);
+      }
+      // (Neither takes any of its way: a free one is 4 m on.)
+      expect(w.position.x).toBeGreaterThan(3.9);
+      if (over) expect(size({ x: at(port, 'low').x - 2, y: 0, z: at(port, 'low').z })).toBeLessThan(0.02);
+      expect(top).toBeGreaterThan(over ? 0.19 : -0.01);
+      expect(top).toBeLessThan(over ? 0.23 : 0.02);
+      port.dispose();
+    }
+  });
+
   it('do not knock for ever when a character holds one against a wall, and let it walk away', async () => {
     const port = await portOf(config([FLOOR, box('wall', [3, 1, 0], [0.5, 1, 3]), crate('c', 2.2, 0)]));
     const w = new Walker(port);
