@@ -105,6 +105,31 @@ export function runCommandNow(service: WorkspaceService, projectId: string, op: 
 /** Files read and hashed by one job of a check. */
 const HASHED_PER_JOB = 32;
 
+/** Read files (their real paths) on the import threads: whoever asks for their digests next reads nothing. */
+async function hashFiles(imports: Pick<AssetImport, 'run'>, projectId: string, reals: readonly string[]): Promise<void> {
+  const jobs: Promise<unknown>[] = [];
+  for (let i = 0; i < reals.length; i += HASHED_PER_JOB) jobs.push(imports.run(projectId, 'hashFiles', { reals: reals.slice(i, i + HASHED_PER_JOB) }));
+  await Promise.all(jobs);
+}
+
+/** The same for the files of the game folder among `paths` that nobody has read as they are now. */
+export function hashUnread(service: WorkspaceService, imports: Pick<AssetImport, 'run'>, projectId: string, paths: readonly string[]): Promise<void> {
+  return hashFiles(imports, projectId, service.unreadGameFiles(projectId, paths));
+}
+
+/** What the backend's own commands on files are run as. */
+const FILES_ORIGIN = { kind: 'admin', clientId: 'file-check' } as const;
+
+/** What work that writes files of a project may do while it has them to itself (`withFiles`). */
+export interface FilesAtWork {
+  /** The commands it ran so far, by request id. */
+  readonly ran: readonly string[];
+  /** Run one command, told on the change feed. */
+  readonly run: RunOp;
+  /** Import these assets' changed files, all in one command; the assets of one `together` come in together or not at all. */
+  readonly update: (assetIds: readonly string[], together: readonly (readonly string[])[]) => Promise<UpdateOutcome>;
+}
+
 type Checked = { ok: true; report: AssetFileCheckReport } | { ok: false; code: string; message: string };
 
 export function createAssetFileCheck(deps: AssetFileCheckDeps) {
@@ -114,29 +139,25 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
   /** The checks running or waiting, the last of each project (a Play joins it). */
   const checks = new Map<string, Promise<Checked>>();
 
-  /** Run one command at the current revision; the result goes out on the change feed. */
-  const command = (projectId: string, op: string, args: Record<string, unknown>): CommandRun => {
-    const r = runCommandNow(service, projectId, op, args, { kind: 'admin', clientId: 'file-check' });
-    if (r.ok) deps.onApplied(projectId, r.result);
+  /** Run one command at the current revision; the result goes out on the change feed (`ran`: its request id is noted there). */
+  const command = (projectId: string, op: string, args: Record<string, unknown>, ran?: string[]): CommandRun => {
+    const r = runCommandNow(service, projectId, op, args, FILES_ORIGIN);
+    if (r.ok) {
+      ran?.push(r.result.requestId);
+      deps.onApplied(projectId, r.result);
+    }
     return r;
   };
 
   /** A command an update needs after its own. */
-  const after = (projectId: string): RunOp => (op, args) => {
-    const r = command(projectId, op, args);
+  const after = (projectId: string, ran?: string[]): RunOp => (op, args) => {
+    const r = command(projectId, op, args, ran);
     return r.ok ? { ok: true, revision: r.result.revision } : r;
   };
 
   /** Look at assets' files: the ones the folder watch saw change, or these. What must be read to know is read on the import threads. */
   const look = (projectId: string, options: { changedOnly: true } | { assetIds: readonly string[] }): Promise<AssetFilesResult> =>
-    service.assetFilesYielding(projectId, {
-      ...options,
-      read: async (reals) => {
-        const jobs: Promise<unknown>[] = [];
-        for (let i = 0; i < reals.length; i += HASHED_PER_JOB) jobs.push(imports.run(projectId, 'hashFiles', { reals: reals.slice(i, i + HASHED_PER_JOB) }));
-        await Promise.all(jobs);
-      },
-    });
+    service.assetFilesYielding(projectId, { ...options, read: (reals) => hashFiles(imports, projectId, reals) });
 
   /** The assets whose files are in these folders, at any depth. */
   const assetsIn = (projectId: string, folders: readonly string[]): string[] => {
@@ -170,11 +191,22 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
     return items;
   }
 
-  /** Import what was found and run its one command. */
-  async function updateNow(projectId: string, items: readonly UpdateItem[], settings: UpdateSettings = {}): Promise<UpdateOutcome> {
-    const update = await updates.prepare(projectId, items, settings);
+  /** Import what was found and run its one command (`ran`: the commands run are noted there). */
+  async function updateNow(projectId: string, items: readonly UpdateItem[], settings: UpdateSettings = {}, together: readonly (readonly string[])[] = [], ran?: string[]): Promise<UpdateOutcome> {
+    const prepared = await updates.prepare(projectId, items, settings);
+    const update = { ...prepared, together: [...prepared.together, ...together] };
     const nothing = update.changed.length === 0 && update.moved.length === 0;
-    return updates.apply(projectId, update, () => (nothing ? { ok: false, code: 'no_change', message: 'no asset file changed' } : command(projectId, 'updateAssets', {})), after(projectId)).outcome;
+    return updates.apply(projectId, update, () => (nothing ? { ok: false, code: 'no_change', message: 'no asset file changed' } : command(projectId, 'updateAssets', {}, ran)), after(projectId, ran)).outcome;
+  }
+
+  /** Named assets' files, where they are recorded, imported again where they changed. */
+  async function updateNamed(projectId: string, assetIds: readonly string[], together: readonly (readonly string[])[], ran: string[]): Promise<UpdateOutcome> {
+    const files = await look(projectId, { assetIds });
+    if (!files.ok) return { moved: [], reimported: [], rebuilt: [], failed: assetIds.map((assetId) => ({ assetId, file: null, code: files.error.code, message: files.error.message ?? files.error.code })), extracted: [] };
+    const items = await toUpdate(projectId, files.entries, false);
+    // One that needs nothing holds up nobody it belongs with.
+    const changing = new Set(items.map((i) => i.entry.assetId));
+    return updateNow(projectId, items, {}, together.map((group) => group.filter((id) => changing.has(id))), ran);
   }
 
   /**
@@ -290,6 +322,17 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
         const there = new Set(files.entries.map((e) => e.assetId));
         for (const assetId of assetIds ?? []) if (!there.has(assetId)) outcome.failed.push({ assetId, file: null, code: 'asset_not_found', message: `no asset "${assetId}" in this project` });
         return { result: ran.answer, report: { ...outcome, unchanged: files.entries.length - items.length } };
+      }),
+    /**
+     * Work that puts files in the project's folder and brings its assets in step with them: nothing else of the
+     * project's files runs beside it, and what it ran is one undo step, unless somebody else's command came between.
+     */
+    withFiles: <T>(projectId: string, work: (files: FilesAtWork) => Promise<T>): Promise<T> =>
+      queued(projectId, async () => {
+        const ran: string[] = [];
+        const answer = await work({ ran, run: after(projectId, ran), update: (assetIds, together) => updateNamed(projectId, assetIds, together, ran) });
+        if (ran.length > 1) service.groupRequests(projectId, ran, FILES_ORIGIN);
+        return answer;
       }),
     /**
      * Before Play and export (Unity refreshes its asset database before

@@ -1406,11 +1406,28 @@ export class CameraBrain {
     return this.started;
   }
 
+  /** The committed view's pose: to read at once, the next step writes into it (`view()` is a copy). */
+  get pose(): Readonly<CameraPose> {
+    return this.curr;
+  }
+
+  /** The object the live camera follows (null: none). */
+  get follows(): string | null {
+    return (this.liveId === null ? undefined : this.cams.get(this.liveId))?.follows ?? null;
+  }
+
+  /** Where a first person view looks along the ground, without what shakes it (degrees; null: another view, or one that is still being changed to). */
+  get heading(): number | null {
+    const live = this.liveId === null ? undefined : this.cams.get(this.liveId);
+    return live !== undefined && live.first !== null && this.blend === null ? live.yaw : null;
+  }
+
   /** The committed view (observers, digests). */
   view(): CameraViewInfo {
     const c = this.curr;
     const b = this.blend;
     const live = this.liveId === null ? undefined : this.cams.get(this.liveId);
+    const { follows, heading } = this;
     return {
       live: this.liveId,
       blend: b === null ? null : { from: b.fromLive ? b.fromId : null, progress: clampNum(b.steps / b.total, 0, 1), style: b.style },
@@ -1428,10 +1445,10 @@ export class CameraBrain {
       // The live track camera's region, while regions are loaded.
       ...(this.regions.size > 0 && live?.data.rig === 'track' ? { region: live.region } : {}),
       // The object the live camera follows, when it has one.
-      ...(live !== undefined && live.follows !== null ? { target: live.follows } : {}),
+      ...(follows !== null ? { target: follows } : {}),
       ...(this.occl.focus !== null ? { focus: this.occl.focus } : {}),
       ...(this.occl.leftOut.ids !== null ? { leftOut: this.occl.leftOut.ids } : {}),
-      ...(live !== undefined && live.first !== null && b === null ? { heading: live.yaw } : {}),
+      ...(heading !== null ? { heading } : {}),
       ...(this.occl.at !== null ? { at: this.occl.at } : {}),
     };
   }

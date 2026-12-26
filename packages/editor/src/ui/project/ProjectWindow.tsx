@@ -49,10 +49,11 @@ import { ContextMenu } from '../ContextMenu';
 import type { ItemActions } from './useItemActions';
 import { FolderTree } from './FolderTree';
 import { AssetTile, FolderTile, ItemTile, PieceTile, type ChooseEvent, type ProjectView } from './ProjectTiles';
-import { projectMenus } from './project-menus';
+import { projectMenus, tileAt } from './project-menus';
 import { useBatchPanels } from './useBatchPanels';
 import { useNaming } from './useNaming';
 import { useProjectAsk, type ProjectAsk } from './useProjectAsk';
+import { useStudioModel } from '../studio/studio-context';
 import type { ProjectCommands } from './useProjectCommands';
 
 interface Props {
@@ -302,23 +303,19 @@ export function ProjectWindow(p: Props): JSX.Element {
     }
     naming.create(key, label, defaultName);
   };
-  const menus = projectMenus({ folder, chosen, actions: p.actions, naming, batch, run, startCreate, onOpen: p.onOpen, onFolder: p.onFolder });
+  const studio = useStudioModel();
+  const menus = projectMenus({ studio, folder, chosen, actions: p.actions, naming, batch, run, startCreate, onOpen: p.onOpen, onFolder: p.onFolder });
   /** A right-click on an item or a folder chooses it (when it is not chosen) and offers it; elsewhere in the list, the Create menu. */
   const onContextMenu = (ev: ReactMouseEvent<HTMLDivElement>): void => {
     if (p.actions === undefined) return;
     if ((ev.target as HTMLElement).closest('.tl-project__list') === null) return;
     ev.preventDefault();
-    // An item tile names its kind and id; an asset tile its asset (a piece tile is part of its file: no item menu).
-    const li = (ev.target as HTMLElement).closest('li');
-    const onFolder = li?.getAttribute('data-folder') ?? undefined;
+    const { folder: onFolder, item } = tileAt(ev.target as HTMLElement);
     if (onFolder !== undefined) {
       if (!chosen.has(folderKey(onFolder))) setChosen(new Set([folderKey(onFolder)]));
       setMenuAt({ x: ev.clientX, y: ev.clientY, item: null, folder: onFolder });
       return;
     }
-    const kind = li?.getAttribute('data-item-kind') ?? (li?.hasAttribute('data-piece') === false ? li.getAttribute('data-kind') : null) ?? null;
-    const id = li?.getAttribute('data-item-id') ?? (li?.hasAttribute('data-piece') === false ? li.getAttribute('data-asset-id') : null) ?? null;
-    const item = kind !== null && id !== null ? { kind, id } : null;
     if (item !== null && !chosen.has(itemKey(item))) {
       setChosen(new Set([itemKey(item)]));
       if (isAssetKind(item.kind)) p.onSelectAsset(item.id);

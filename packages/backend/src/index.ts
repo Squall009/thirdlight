@@ -24,6 +24,7 @@
  *   THIRDLIGHT_BLENDER            optional; the Blender executable for FBX imports (default: blender on PATH)
  *   THIRDLIGHT_TRUSTED_NETWORKS   optional; IPv4 ranges (a,b,…) whose requests need no token
  *   THIRDLIGHT_TRUSTED_PROXIES    optional; reverse proxies whose X-Forwarded-For names the client
+ *   THIRDLIGHT_STUDIO_URL         optional; the address of Thirdlight Studio (without it, the editor's own setting)
  *   THIRDLIGHT_CROSS_ORIGIN_ISOLATION optional; `1` = COOP + COEP on the editor and preview origin (Play's simulation worker then shares memory)
  *   THIRDLIGHT_BACKEND_ID         optional; `tb-` + 32 hex
  *   THIRDLIGHT_FILE_WATCH         optional; `off` = do not watch project folders (every file check walks every asset file)
@@ -76,6 +77,7 @@ const config = parseBackendConfig({
   blenderPath: env.THIRDLIGHT_BLENDER,
   trustedNetworks: env.THIRDLIGHT_TRUSTED_NETWORKS,
   trustedProxies: env.THIRDLIGHT_TRUSTED_PROXIES,
+  ...(env.THIRDLIGHT_STUDIO_URL !== undefined && env.THIRDLIGHT_STUDIO_URL !== '' ? { studioUrl: env.THIRDLIGHT_STUDIO_URL } : {}),
   // COOP + COEP on the editor and the preview origin (SharedArrayBuffer for Play's simulation worker).
   ...(env.THIRDLIGHT_CROSS_ORIGIN_ISOLATION === '1' || env.THIRDLIGHT_CROSS_ORIGIN_ISOLATION === 'true' ? { crossOriginIsolation: true } : {}),
   ...(env.THIRDLIGHT_FILE_WATCH === 'off' ? { fileWatch: false } : {}),

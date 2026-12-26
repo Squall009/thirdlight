@@ -20,7 +20,7 @@ export interface ImpactSoundHost {
   readonly hz: number;
   /** The sound of a body's knocks (null: it has none, or is no body). */
   soundOf(entityId: string): { readonly assetId: string; readonly volume: number; readonly fullSpeed: number; readonly range: number } | null;
-  /** Where the cameras are, one for each picture on the screen (none: no view yet, everything is heard). */
+  /** Where the cameras are, one for each picture on the screen (none: everything is heard). */
   listeners(): readonly (readonly number[])[];
   play(assetId: string, options: AudioPlayOptions): void;
 }

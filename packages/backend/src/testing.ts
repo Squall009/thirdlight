@@ -68,3 +68,7 @@ export async function createTestBackend(
 export { bmpOf, exrOf, jpegOf, neutralField, pfmOf, pgmOf, png16Units, pngOf, r16Of, tiffOf, tiffValues, webpOf, type HeightField } from './heightmap-fixtures';
 // The far cache's worker threads, for tests that build a world's far cache as the deployment does.
 export { createFarCacheJobs } from './far-cache-runner';
+// What Thirdlight Studio delivered into a project, and a stand-in for Studio itself, for tests of the backend's clients.
+export { quadGlb } from './glb-fixtures';
+export { startStudioStandIn, type StudioStandIn } from './studio-stand-in';
+export { STUDIO_TEST_PROJECT, studioProject, type StudioProject } from './studio-test-project';

@@ -20,6 +20,7 @@ import * as THREE from 'three';
 import {
   createVisualResourceStore,
   injectedResolver,
+  suppliedBytes,
   type PreparedVisualResource,
   type AssetPreviewController,
   type AssetVersionDescriptor,
@@ -32,6 +33,7 @@ import {
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import type { ModelRig } from '@thirdlight/project-model';
 import { modelLevelFacts, type ModelLevelFacts } from '@thirdlight/project-model/model-levels';
+import type { ModelFileBytes } from './stand-ins';
 import { assetVersionKey, createResourceManager, glbHasSkins, readModelRig, rigNodeNames, type LoadedResource, type ResourceManager } from '@thirdlight/runtime';
 
 export type VisualDescriptor = AssetVersionDescriptor;
@@ -179,6 +181,47 @@ export class ModelFiles {
   async effectModel(assetId: string): Promise<THREE.Object3D | null> {
     const made = (await this.prepared(assetId))?.createInstance({ vertexColors: this.options.vertexColorsFor?.(assetId) ?? 'data' });
     return made !== undefined && made.ok ? made.instance.root : null;
+  }
+
+  /**
+   * An asset's model to look at on its own: its current version's, or `file`'s, which is not in the project. It holds
+   * its file until it is disposed; a text says why there is none.
+   */
+  async shown(assetId: string, file?: ModelFileBytes): Promise<{ readonly root: THREE.Object3D; dispose(): void } | string> {
+    if (this.options.descriptorFor(assetId) === null) await this.options.ensureDescriptor?.(assetId);
+    const own = this.options.descriptorFor(assetId);
+    if (this.disposed || (file === undefined && own === null)) return 'the model could not be read';
+    this.querySerial += 1;
+    const holder = `shown:${this.querySerial}`;
+    let resource: PreparedVisualResource | null;
+    let letGo: () => void;
+    if (file === undefined) {
+      resource = await this.hold(own!, holder);
+      letGo = () => this.letGo(ModelFiles.keyOf(own!.assetId, own!.version), holder);
+      if (resource === null) return this.failures.get(assetId)?.message ?? 'the model could not be read';
+    } else {
+      // Named by its digest: it is no version of the asset.
+      const { digest, bytes } = file;
+      const read = await this.store.load(suppliedBytes({ assetId: digest, version: 1, sourceDigest: digest, sourceByteLength: bytes.byteLength }, bytes), { loader: this.loader }).result;
+      if (!read.ok) return read.error.message;
+      const loaded = read.resource;
+      resource = loaded;
+      letGo = () => this.store.release(loaded);
+    }
+    const made = resource.createInstance({ vertexColors: this.options.vertexColorsFor?.(assetId) ?? 'data' });
+    if (!made.ok) {
+      letGo();
+      return made.error.message;
+    }
+    const { instance } = made;
+    return {
+      root: instance.root,
+      dispose: () => {
+        instance.root.removeFromParent();
+        instance.dispose();
+        letGo();
+      },
+    };
   }
 
   /**

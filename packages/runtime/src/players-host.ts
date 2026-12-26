@@ -72,7 +72,7 @@ export function playersHostOf(rt: PlayersParts): PlayersHost {
     copy: (prefabId, slot, position, yaw) => rt.entities.addPlayerCopy(prefabId, slot, position, yaw),
     remove: (rootId) => rt.entities.removeSpawned(rootId),
     failed: () => sim.stateName === 'failed',
-    grounded: ([x, y, z]) => rt.entities.voxels.loadedAt(x, z, y),
+    grounded: ([x, y, z]) => rt.entities.voxels.ground.loadedAt(x, z, y),
     spawnPlace: () => chars.spawnPlace(),
     loading: () => rt.scenes.anyLoading(),
     viewYaw: (slot) => chars.cameraYaw3D(slot),

@@ -14,7 +14,9 @@ the engine from the engine itself, never from reading Thirdlight's source:
   (materials, effects, characters, pictures, sound). They are an MCP server
   of their own, set up from the Studio; the skill says when to use them, the
   Studio's own guide how
-  ([Plan and make a game's assets](../guides/game-assets.md)).
+  ([Plan and make a game's assets](../guides/game-assets.md)). The engine's
+  own `tl_studio` says which of a game's assets are out of date and brings
+  them up to date ([Thirdlight Studio in the editor](../features/studio.md)).
 
 ## Set up a game folder for an agent
 

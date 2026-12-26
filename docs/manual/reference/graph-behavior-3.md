@@ -1,8 +1,32 @@
-# Graph: Visual script (part 3, from Plane of (`api.physics.planeOf`))
+# Graph: Visual script (part 3, from Set plane (`api.physics.setPlane`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-physics-set-plane"></a>
+### Set plane (`api.physics.setPlane`)
+
+Lock an object's body (its collider, or its player controller's character) to an axis-aligned plane — `{ axis: 'x' | 'z', origin }`, the plane's normal and where it lies along it (m) — or free it again (null), at the next step boundary. A locked body does not move along the normal and only turns about it: locking snaps it onto the plane and drops its speed along the normal; freeing leaves it where An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `origin` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `axis` | axis | enum | `"z"` | `x`, `z`, `none` |
+| `origin` | origin | number | `0` | -1000000000 – 1000000000 |
 
 <a id="node-behavior--api-physics-plane-of"></a>
 ### Plane of (`api.physics.planeOf`)
@@ -1405,26 +1429,3 @@ Fields:
 | `entityId` | entity | string | `""` | ≤ 256 chars |
 | `name` | animation | string | `""` | ≤ 256 chars |
 | `restart` | restart | boolean | `false` |  |
-
-<a id="node-behavior--api-sprite-queue"></a>
-### Queue sprite animation (`api.sprite.queue`)
-
-Play an animation when the one that plays now reaches its end (a looping one: the end of this round), after those that wait already; at once while nothing plays. False when the sheet has no such animation. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `name` "animation" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `name` | animation | string | `""` | ≤ 256 chars |

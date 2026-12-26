@@ -238,11 +238,6 @@ export class RuntimeViews {
     return (this.at(view) ?? this.seated[0]!).held.hiddenWith(off);
   }
 
-  /** Where the pictures are taken from (none before their first step). */
-  eyes(): readonly (readonly number[])[] {
-    return this.seated.flatMap((v) => (v.brain.hasView() ? [v.brain.view().position] : []));
-  }
-
   /** A view's resolved pose interpolated by `alpha` (its lens returned; the base pose before its first step), or null for an unknown view. */
   readInterpolated(alpha: number, position: number[], rotation: number[], view: string = DEFAULT_VIEW_ID): DrawnLens | null {
     const b = this.at(view)?.brain;
@@ -260,6 +255,14 @@ export class RuntimeViews {
     const seeThrough = v.seeThrough.current();
     const held = v.held.list();
     return seeThrough === null && held === null ? v.brain.view() : { ...v.brain.view(), ...(seeThrough !== null ? { seeThrough } : {}), ...(held !== null ? { held } : {}) };
+  }
+
+  /** Where each view looks from, and the object its camera follows (null: none). */
+  eyes(each: (position: readonly number[], target: string | null) => void): void {
+    for (const { brain } of this.seated) {
+      if (brain.hasView()) each(brain.pose.position, brain.follows);
+      else each(this.basePosition, null);
+    }
   }
 
   /** The viewport a view is drawn in (its projection's aspect). */
@@ -315,10 +318,10 @@ export class RuntimeViews {
 
   private yawNow(b: CameraBrain): number | undefined {
     if (!b.hasView() || b.live() === null) return undefined;
-    const v = b.view();
     // A first person view's own heading: a recoil or a tremor on it does not steer the walk.
-    if (v.heading !== undefined) return (v.heading * Math.PI) / 180;
-    const q = v.rotation;
+    const own = b.heading;
+    if (own !== null) return (own * Math.PI) / 180;
+    const q = b.pose.rotation;
     // The view's forward (−Z turned by the rotation), flattened onto the ground.
     const [x, y, z, w] = [q[0]!, q[1]!, q[2]!, q[3]!];
     let fx = -2 * (x * z + w * y);
@@ -339,7 +342,7 @@ export class RuntimeViews {
    */
   facing(id: string): number | undefined {
     for (const v of this.seated) {
-      if (!v.brain.hasView() || v.brain.view().target !== id) continue;
+      if (!v.brain.hasView() || v.brain.follows !== id) continue;
       const yaw = this.yawOf(v);
       // A camera looks along its −Z, an object faces its +Z.
       if (yaw !== undefined) return yaw + Math.PI;

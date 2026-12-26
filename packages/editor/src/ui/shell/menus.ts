@@ -22,7 +22,7 @@ import type { OcclusionViewState } from '../../viewport/occlusion-view';
 import type { SceneLightingState } from '../../viewport/lighting-view';
 import type { WorldMapModel } from '../map/useWorldMap';
 import type { VoxelViewsModel } from './useVoxelViews';
-import { BOTTOM_TABS, type BottomTab } from './dock-tabs';
+import { bottomTabs, type BottomTab } from './dock-tabs';
 import { resetToolWindows, TOOL_WINDOWS, type ToolWindowId } from '../tools/tool-windows';
 
 export interface EditorMenuInput {
@@ -66,6 +66,8 @@ export interface EditorMenuInput {
   openFind: () => void;
   /** Open the Project Settings window (at the sub-tab last shown). */
   openProjectSettings: () => void;
+  /** Whether a Thirdlight Studio is set up, and the dialog that says where it is. */
+  studio: { readonly on: boolean; readonly openSetting: () => void };
   /** Open a floating tool window over the Scene view (or bring it to the front). */
   showToolWindow: (id: ToolWindowId) => void;
   /** Window → Decals: the decal editor (a scene's edit mode). */
@@ -146,6 +148,7 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
         { label: 'Export game…', onSelect: openExport },
         'separator',
         { label: 'Project Settings…', onSelect: () => openProjectSettings() },
+        { label: 'Thirdlight Studio…', onSelect: input.studio.openSetting },
         { label: 'Clean up project…', onSelect: input.openCleanUp },
         { label: 'Reload from disk', onSelect: () => resync() },
       ],
@@ -305,7 +308,7 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
         { label: 'Decals', onSelect: openDecals },
         'separator',
         // A tool window shows in the default view: the editor window steps aside.
-        ...BOTTOM_TABS.map<MenuEntry>((t) => ({ label: t.label, onSelect: () => { workspaceDispatch({ type: 'show', on: false }); setBottomTab(t.id); } })),
+        ...bottomTabs(input.studio.on).map<MenuEntry>((t) => ({ label: t.label, onSelect: () => { workspaceDispatch({ type: 'show', on: false }); setBottomTab(t.id); } })),
         'separator',
         { label: 'Full screen', shortcut: 'Shift+F11', onSelect: () => { if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined); else void document.documentElement.requestFullscreen().catch(() => undefined); } },
         { label: 'Reset layout', onSelect: () => { resetLayout(); resetWorkspaces(); resetToolWindows(); window.location.reload(); } },

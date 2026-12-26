@@ -1,5 +1,5 @@
 /** Model files with pictures inside, made in memory for the import tests. */
-import { glbBytes } from '@thirdlight/shared';
+import { glbBytes, readGlb } from '@thirdlight/shared';
 
 import { encodeRgbaPng } from './image-thumbnail';
 
@@ -90,4 +90,11 @@ export function quadGlb(images: { base?: Uint8Array; normal?: Uint8Array; orm?: 
     buffers: [{ byteLength: bin.length }],
   };
   return glbBytes(JSON.stringify(json), bin);
+}
+
+/** A pack: the same quad once a piece (`images`, `tag`: as `quadGlb`'s). */
+export function packGlb(pieces: readonly string[], images: Parameters<typeof quadGlb>[0] = {}, tag = 'rocks'): Uint8Array {
+  const parts = readGlb(quadGlb(images, tag));
+  if (typeof parts === 'string') throw new Error(parts);
+  return glbBytes(JSON.stringify({ ...parts.json, scenes: [{ nodes: pieces.map((_, i) => i) }], nodes: pieces.map((name) => ({ name, mesh: 0 })) }), parts.bin);
 }
