@@ -19,7 +19,7 @@ import { applyFluidShader, fluidGraphInputs, FluidUniforms } from './fluid-shade
 import { InteractionField, STAMP_FLOATS, type InteractionStamps } from './interaction-field';
 import { createMaterialLibrary } from './material-library';
 import { computeWgsl, litScene, wgslOf, wgslRenderer } from './test-wgsl';
-import { voxelFluidSurface } from './voxel-liquid-draw';
+import { VoxelFluidLooks, voxelFluidSurface, VoxelLiquidDraws } from './voxel-liquid-draw';
 
 const TSL: N = TSLTyped;
 const EYE: [number, number, number] = [0, 1.7, 0];
@@ -93,6 +93,38 @@ describe('the ripple field', () => {
     field.dispose();
     other.dispose();
     press.dispose();
+  });
+
+  it('rests while no liquid is drawn in its reach round the eye', () => {
+    const library = createMaterialLibrary({ loadTexture: async () => null });
+    const looks = new VoxelFluidLooks(library.fluid, () => 0x2a5fc0);
+    const draws = new VoxelLiquidDraws(looks, false, true, () => undefined);
+    const pond = new THREE.Mesh(new THREE.BoxGeometry(8, 1, 8), looks.materials([6]));
+    pond.position.set(100, 0, 0);
+    pond.updateMatrixWorld();
+    draws.shown(pond);
+    const r = fakeRenderer();
+    let now = 0;
+    /** A splash at the eye, `x` metres along: the passes run so far, and whether the field holds ripples. */
+    const splashAt = (x: number): [number, boolean] => {
+      library.ripples.splash(x, 0, 1);
+      library.fluidFrame(r as never, [x, 1.7, 0], (now += 1 / 60));
+      return [library.ripples.passes, library.ripples.isLive()];
+    };
+    expect(splashAt(0)).toEqual([0, false]);
+    // The pond's shore just inside the field, then the eye on dry land again: what the field held is dropped.
+    const shore = 100 - 4 - library.ripples.reach;
+    expect(splashAt(shore + 1)).toEqual([1, true]);
+    expect(splashAt(0)).toEqual([1, false]);
+    expect(splashAt(100)).toEqual([2, true]);
+    draws.gone(pond, true);
+    expect(splashAt(100)).toEqual([2, false]);
+    // Water on a mesh may lie anywhere.
+    library.fluid.meshWater();
+    expect(splashAt(0)).toEqual([3, true]);
+    draws.dispose();
+    looks.dispose();
+    library.dispose();
   });
 
   it('keeps the splashes for its program while that is built between frames', async () => {

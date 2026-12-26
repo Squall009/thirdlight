@@ -27,6 +27,9 @@ import type { InteractionField } from './interaction-field';
 
 const TSL: N = TSLTyped;
 
+/** Whether any of a fluid draw lies within `reach` metres, along x or z, of a ground point (world x, z). */
+export type FluidNear = (x: number, z: number, reach: number) => boolean;
+
 /** The material library's side of the fluid shader, for the voxel liquid draw and mesh water. */
 export interface FluidLibrary {
   readonly env: FluidEnv;
@@ -36,8 +39,11 @@ export interface FluidLibrary {
   setTier(tier: LightingTier): void;
   /** Called after the tier changed (a draw makes its fluid programs again); returns the unsubscribe. */
   onTier(listener: () => void): () => void;
-  /** A fluid draw keeps the clock running while it holds (the voxel worlds' liquid); returns the release. */
-  hold(): () => void;
+  /**
+   * A fluid draw keeps the clock running while it holds (the voxel worlds' liquid); returns the release. `near` says
+   * where it draws: the ripples round the camera rest while none of it lies in their reach (left out: it may be anywhere).
+   */
+  hold(near?: FluidNear): () => void;
   /** A texture asset, held by `holder` until {@link release}. */
   texture(assetId: string, holder: string): Promise<THREE.Texture | null>;
   release(holder: string): void;
@@ -73,7 +79,8 @@ export class LibraryFluids {
   /** The mesh fluids' programs, made again when the tier changes. */
   private readonly refresh = new Map<THREE.Material, () => void>();
   private readonly tierListeners = new Set<() => void>();
-  private holds = 0;
+  /** The fluid draws holding the clock, each with where it draws (null: anywhere). */
+  private readonly holds = new Set<{ readonly near: FluidNear | null }>();
   /** Compiled graphs fluid draws hold (by digest, counted). */
   private readonly digests = new Map<string, number>();
   private water: { readonly material: MeshStandardNodeMaterial; readonly release: () => void } | null = null;
@@ -115,12 +122,14 @@ export class LibraryFluids {
 
   /** Some fluid draw holds the clock running. */
   get holding(): boolean {
-    return this.holds > 0;
+    return this.holds.size > 0;
   }
 
-  /** Some fluid is drawn: a voxel world's liquid or mesh water holds the clock, or a mesh of the `water` kind is made. */
-  get drawing(): boolean {
-    return this.holds > 0 || this.refresh.size > 0;
+  /** Whether a fluid may be drawn where the ripples round the eye reach: any mesh of the `water` kind counts, a draw that says where it draws is asked. */
+  private near(eye: readonly [number, number, number]): boolean {
+    if (this.refresh.size > 0) return true;
+    for (const h of this.holds) if (h.near === null || h.near(eye[0], eye[2], this.env.ripples.reach)) return true;
+    return false;
   }
 
   /** The ripple field the fluids read. */
@@ -129,12 +138,12 @@ export class LibraryFluids {
   }
 
   /**
-   * After the interaction field's pass: the ripple field's step while a fluid is drawn (none drawn: nothing reads it,
-   * splashes on no water are let go), and fog's presence field's, which runs only while a drawn density window holds
-   * interactive gas and something presses (drifting with the global wind).
+   * After the interaction field's pass: the ripple field's step while a fluid is drawn in its reach (none there:
+   * nothing reads it, splashes on no water are let go), and fog's presence field's, which runs only while a drawn
+   * density window holds interactive gas and something presses (drifting with the global wind).
    */
   fluidFrame(renderer: Parameters<RippleField['update']>[0], eye: readonly [number, number, number], now: number): void {
-    if (!this.drawing) this.env.ripples.idle();
+    if (!this.near(eye)) this.env.ripples.idle();
     else if (this.env.ripples.update(renderer, eye, now)) this.changed();
     const w = this.env.windNow?.();
     this.fogMarch.presenceFrame(renderer, eye, now, w === undefined ? [0, 0] : [w.dirX * w.speed, w.dirZ * w.speed]);
@@ -179,7 +188,7 @@ export class LibraryFluids {
         this.tierListeners.add(listener);
         return () => void this.tierListeners.delete(listener);
       },
-      hold: () => this.hold(),
+      hold: (near) => this.hold(near),
       texture: (assetId, holder) => this.loadTexture(assetId, holder),
       release: (holder) => this.releaseTextures(holder),
       graph: (materialId, inputs, vertexOffset) => {
@@ -221,14 +230,10 @@ export class LibraryFluids {
     this.changed();
   }
 
-  private hold(): () => void {
-    this.holds += 1;
-    let held = true;
-    return () => {
-      if (!held) return;
-      held = false;
-      this.holds -= 1;
-    };
+  private hold(near?: FluidNear): () => void {
+    const hold = { near: near ?? null };
+    this.holds.add(hold);
+    return () => void this.holds.delete(hold);
   }
 
   private meshWater(): THREE.Material {
