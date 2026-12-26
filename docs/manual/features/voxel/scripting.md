@@ -258,7 +258,7 @@ seconds at 30 Hz, after which it answers from what is made and says `stale`),
 so a path asked right after a scene loads is not answered `unknown` for a
 house the game already stands in; a chunk cut by the top or bottom of the
 loaded height is walked from the part of it that is loaded. While Play runs,
-[`tl_game_observe`](../../reference/mcp-tools-4.md#tool-tl_game_observe) section
+[`tl_game_observe`](../../reference/mcp-tools-5.md#tool-tl_game_observe) section
 `voxels` lists each world's rooms (as `regionAt` answers them, nearest the
 player first), their doors and windows (as `portalsOf` answers them, with a
 door prop's state) and the newest path answers the scripts were given, so a
