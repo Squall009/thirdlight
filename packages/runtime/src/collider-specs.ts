@@ -12,6 +12,7 @@
 import { isPlainObject, quatMultiply } from '@thirdlight/shared';
 import { colliderDepthOf, planeLockOf, shape2DTo3D, type ModelColliderTable } from '@thirdlight/project-model';
 
+import { carrierKindOf, carrierOf, isSolid, looseSpecOf, partProblem, withParts, type CarrierKind } from './body-shapes';
 import type { ColliderPrimitive3D, ColliderShape3D, PhysicsPlane, PhysicsQuat, PhysicsVec3, StaticColliderSpec3D } from './ports';
 import type { TransformState } from './types-simulation';
 import { rotate3 } from './geometry3';
@@ -25,6 +26,8 @@ export interface ColliderContext {
   readonly outside?: {
     transform(id: string): TransformState | undefined;
     parentOf(id: string): string | null | undefined;
+    /** What it is to the colliders under it (absent: neither a loose body nor moving). */
+    kindOf?(id: string): CarrierKind;
   };
   /** A plane a script set on an object, which replaces its collider's own (null: freed; undefined: the collider's own). */
   readonly planeOf?: (id: string) => PhysicsPlane | null | undefined;
@@ -187,7 +190,8 @@ export function solidShapeOf(collider: unknown): unknown {
  * or when its shape resolves to nothing): at `world` (default: its own
  * transform, a root object) with its full rotation, the shape resolved for
  * the world scale (`colliderShape3DOf`); a mover's collider is kinematic, as
- * is one a script or a timeline drives (`kinematic`).
+ * is one a script or a timeline drives (`kinematic`); any other of an object
+ * with a `physicsBody` is loose.
  */
 export function staticColliderOf3D(entityId: string, components: Readonly<Obj>, kinematic = false, world?: WorldTransform, ctx?: ColliderContext): StaticColliderSpec3D | null {
   const collider = components['collider'] as { shape?: unknown; layers?: unknown; oneWay?: boolean } | undefined;
@@ -199,12 +203,14 @@ export function staticColliderOf3D(entityId: string, components: Readonly<Obj>, 
   const resolved = colliderShape3DOf(solid, w.scale, components, ctx);
   if (resolved === null && isPlainObject(collider.shape) && collider.shape['type'] === 'model') return null;
   const [qx, qy, qz, qw] = w.rotation;
+  const posed = kinematic || components['mover'] !== undefined;
   return {
     entityId,
     shape: resolved ?? solid,
     position: { x: w.position[0], y: w.position[1], z: w.position[2] },
     rotation: { x: qx, y: qy, z: qz, w: qw },
-    ...(kinematic || components['mover'] !== undefined ? { kinematic: true } : {}),
+    ...(posed ? { kinematic: true } : {}),
+    ...(!posed && carrierKindOf(components) === 'body' && isSolid(resolved ?? solid) ? { dynamic: looseSpecOf(components['physicsBody']) } : {}),
     // The collision layers it is in (absent: "default").
     ...(Array.isArray(collider.layers) ? { layers: [...(collider.layers as string[])] } : {}),
     ...(collider.oneWay === true ? { oneWay: true } : {}),
@@ -236,17 +242,49 @@ export function worldTransformsOf(entities: readonly { id: string; parentId?: st
   return (id) => worldTransformOf(id, lookup, parentOf);
 }
 
-/** The 3D static colliders of a list of (resolved) entities, the player's excluded, each where it is in the world (`kinematic`: the ones a script or timeline drives). */
+/**
+ * The 3D colliders of a list of (resolved) entities, the player's excluded, each where it is in the world (`kinematic`:
+ * the ones a script or timeline drives). A collider under a loose body of the list is part of that body's; one under a
+ * body already in the game is left out (the body is made anew with it, `ColliderSystem`).
+ */
 export function colliderSpecs3D(entities: readonly { id: string; parentId?: string | null; components?: unknown }[], ctx?: ColliderContext, kinematic?: (id: string) => boolean): StaticColliderSpec3D[] {
   const worldOf = worldTransformsOf(entities, ctx);
+  const carrier = carriersIn(entities, ctx);
   const out: StaticColliderSpec3D[] = [];
+  const parts = new Map<string, StaticColliderSpec3D[]>();
   for (const e of entities) {
     const c = (e.components ?? {}) as Obj;
     if (c['collider'] === undefined || c['controller'] !== undefined) continue;
     const spec = staticColliderOf3D(e.id, c, kinematic?.(e.id) === true, worldOf(e.id), ctx);
-    if (spec !== null) out.push(spec);
+    if (spec === null) continue;
+    const body = carrier?.(e.id) ?? null;
+    if (body === null) out.push(spec);
+    else if (partProblem(spec) === null) parts.set(body, [...(parts.get(body) ?? []), spec]);
   }
-  return out;
+  if (parts.size === 0) return out;
+  const made = out.map((spec) => {
+    const own = parts.get(spec.entityId);
+    parts.delete(spec.entityId);
+    return own === undefined ? spec : withParts(spec, own.sort((a, b) => (a.entityId < b.entityId ? -1 : 1)));
+  });
+  // A body of the list whose own shape resolves to nothing (a model without collision parts) is none: they stand for themselves.
+  for (const [body, list] of parts) if (entities.some((e) => e.id === body)) made.push(...list);
+  return made;
+}
+
+/** The loose body each listed entity's collider is part of (null: the list and the game hold no body). */
+function carriersIn(entities: readonly { id: string; parentId?: string | null; components?: unknown }[], ctx: ColliderContext | undefined): ((id: string) => string | null) | null {
+  const kinds = new Map<string, CarrierKind>();
+  const parents = new Map<string, string | null>();
+  for (const e of entities) {
+    kinds.set(e.id, carrierKindOf(e.components));
+    parents.set(e.id, e.parentId ?? null);
+  }
+  const outside = ctx?.outside;
+  if (outside?.kindOf === undefined && ![...kinds.values()].includes('body')) return null;
+  const parentOf = (id: string): string | null | undefined => (parents.has(id) ? parents.get(id) : outside?.parentOf(id));
+  const kindOf = (id: string): CarrierKind => (kinds.has(id) ? kinds.get(id)! : (outside?.kindOf?.(id) ?? null));
+  return (id) => carrierOf(id, parentOf, kindOf);
 }
 
 /**

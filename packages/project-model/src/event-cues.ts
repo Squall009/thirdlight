@@ -8,8 +8,10 @@
  *   collectible or script sends);
  * - `on: "event"`: an event scripts see in `ctx.events`, by its type or name
  *   — a trigger's `enter`/`exit`, the primitives' `collected`, `restored`,
- *   `damaged`, `healed`, `died`, `turned`, `contact`, `separate`, or an
- *   animator clip event's name — optionally only an object's (`entity`).
+ *   `damaged`, `healed`, `died`, `turned`, `contact`, `separate`, a physics
+ *   body's `impact` (its own sound, heard from where it hit, is its
+ *   component's: `impactSound`), or an animator clip event's name —
+ *   optionally only an object's (`entity`).
  *
  * and plays `assetId` (an audio asset) at `volume` on a bus (absent: sfx);
  * `maxLateMs` bounds how late it may still start when its file is not ready
@@ -29,7 +31,7 @@ export const EVENT_CUE_BUSES = ['sfx', 'music', 'voice', 'ui'] as const;
 export const EVENT_CUE_LIMITS = Object.freeze({ name: 64 });
 
 /** The engine event types a row may listen to without a clip event name (the documented `ctx.events` types). */
-export const ENGINE_EVENT_TYPES = ['enter', 'exit', 'collected', 'restored', 'damaged', 'healed', 'died', 'turned', 'contact', 'separate'] as const;
+export const ENGINE_EVENT_TYPES = ['enter', 'exit', 'collected', 'restored', 'damaged', 'healed', 'died', 'turned', 'contact', 'separate', 'impact'] as const;
 
 export interface EventCue {
   on: (typeof EVENT_CUE_SOURCES)[number];

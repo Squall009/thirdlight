@@ -58,6 +58,7 @@ The engine moves the object from its server: snapshots drawn a little behind the
 - Cannot share an object with [`mover`](components-gameplay.md#component-mover): a mover and its server would both move it
 - Cannot share an object with [`patrol`](components-gameplay.md#component-patrol): a patrol and its server would both move it
 - Cannot share an object with [`gravity`](components-gameplay.md#component-gravity): its server sets its height
+- Cannot share an object with [`physicsBody`](components-physics.md#component-physicsBody): its server moves it, not physics
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

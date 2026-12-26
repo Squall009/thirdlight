@@ -621,9 +621,8 @@ page in the same commit.
   the fluid block has no field to turn one off or name another (an owner question). The velocity an event reads is
   the step's own; an object with an `interactor` and no body (what scripts move) is followed by its origin, and its
   velocity is its move between two steps' fluid checks (a script's write lands after the check: `fluid-movers.ts`).
-  **No buoyancy for bodies**: the engine has no dynamic bodies (only kinematic characters, movers and the runtime's
-  gravity bodies, which sink to the bed and fire the fluid events); floating bodies wait for a later physics body
-  pass (owner, 2026-12-01).
+  **No buoyancy for bodies**: a loose object (`physicsBody`) falls through a fluid to the bed and fires no fluid
+  event; the runtime's gravity bodies sink to the bed too and fire them.
 - **Under a fluid** (render spec §1 *Under a fluid*): the chunk draws keep their liquid runs, and the views that draw
   liquid answer where the camera stands in it (voxel `liquid-eye.ts`, `liquidEyeIn`: in it, or up to 2 m over a
   surface) to the material library's fluid side (three-adapter `fluid-underwater.ts`, `Underwater`). The post stack
@@ -1412,7 +1411,7 @@ in background groups a frame while frames present.
 
 ## 7. What is planned on top (see the roadmap)
 
-Water and the other fluids are liquid-role voxels with their material's fluid block, drawn, moved, settled, queried and swum in as §2 and §3 *Fluids* say; buoyancy for bodies waits for a physics body pass, and fluid mixing, a sea past the far nodes and caustics under shallow water seen from above are noted for after the merge. Fog is the `gas` role with the shape bits as density
+Water and the other fluids are liquid-role voxels with their material's fluid block, drawn, moved, settled, queried and swum in as §2 and §3 *Fluids* say; buoyancy for loose objects is not built, and fluid mixing, a sea past the far nodes and caustics under shallow water seen from above are noted for after the merge. Fog is the `gas` role with the shape bits as density
 and the material id as fog type: the role, its mip rule, the `gas` material use and the narrowed feed exist (47b.2,
 §2), and it is painted, erased and smoothed with the voxel brush and filled to a level by the fill shared with water
 (47b.6, §6 row 8), held as a box by a fog body that follows ground edits (47b.13, §6 row 5), and drawn near the eye by a march through its density window (51.4, §3 *Gas*; lit since 51.2; the fields a rule reads exist: §6 row 1), an interactive gas parted by movers through a presence field on the interaction field's window (51.5, §3 *Gas*); fog past the detail ring comes later in 51. Vegetation is rules hanging off the

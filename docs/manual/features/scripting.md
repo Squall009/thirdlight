@@ -163,17 +163,19 @@ starts `after("close", 4)`, which shows it again.
   leaving), `onDestroy` (it left the game: destroyed or its scene unloaded;
   the object is already gone; not on a restart), and with the event as the
   second argument `onTriggerEnter`/`onTriggerExit` (triggers the script owns),
-  `onContact` (its hitboxes: `type` contact or separate), `onMessage`
+  `onContact` (its hitboxes: `type` contact or separate), `onImpact` (a
+  [loose object](physics.md#loose-objects-crates-barrels-balls) hit
+  something, or something loose hit this object), `onMessage`
   (messages to every script or to this object), `onUiEvent` (the step's UI
   events) and `onAnimatorEvent` (clip events of animators it owns).
 - They run inside the step's intent phase, before the script's `step`, in a
   fixed order: leaving objects' onDisable/onDestroy first, then per script
-  onEnable/onDisable, triggers, contacts, messages, UI events, animator
+  onEnable/onDisable, triggers, contacts, impacts, messages, UI events, animator
   events. `ctx.events`, `ctx.messages.received` and `ctx.ui.events()` still
   list the same events. Page, worker and replays run them alike.
 - The script editor completes the callbacks inside `export default { … }`
   and the fields of their event parameter. Visual scripts have **On enable**,
-  **On disable**, **On destroy**, **On contact** and **On UI event**
+  **On disable**, **On destroy**, **On contact**, **On impact** and **On UI event**
   (category Events).
 
 ## Reading and writing any component: `ctx.entity`
@@ -197,8 +199,9 @@ starts `after("close", 4)`, which shows it again.
     character or objects above them, nor static objects. An object switched
     off in the editor is still not in the game.
   - `transform`: `position`, `rotation`, `scale` of any object that is not a
-    physics body, the camera, static, or moved every step by its mover,
-    patrol, socket or facing — no `ownedTransforms` needed.
+    collider, the camera, static, or moved every step by its mover,
+    patrol, socket or facing — no `ownedTransforms` needed. A loose object
+    is moved with [`ctx.body`](physics.md#loose-objects-crates-barrels-balls).
   - `light`: `color`, `intensity`, `range` (point and spot); presets blend
     from the written values. `lightMask` and `shadowCasterMask` ([light
     layers](lighting.md#light-layers)).

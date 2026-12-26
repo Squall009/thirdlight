@@ -35,6 +35,7 @@ import { countsOfComponents, EMPTY_COUNTS, sceneCountErrors, validateSceneV4, ty
 import { sceneObjectsAssembled, type AssemblyEntity } from './prefab-assembly';
 import { isPrefabLink } from './prefab-links';
 import { ID_RE_V2, colliderShapeParts, physicsRotationErrors, physicsScaleErrors } from './components';
+import { physicsBodyShapeProblem } from './physics-body';
 import { fail, fieldMissing, fieldType, fieldValue, isPlainObject, isValidName, pointerSegment, unexpectedField, withFound } from './validate';
 import type { ModelErrorV3, ModelResultV3 } from './errors';
 import type { Manifest as M1Manifest } from './types';
@@ -281,12 +282,14 @@ function entityIdErrors(scenes: readonly SceneV4[]): readonly ModelErrorV3[] {
 
 /** How many rules `sceneReferenceRules` checks (its result holds one error list per rule). */
 const SCENE_REFERENCE_RULES = 6;
+const IMPACT_SOUND_RULE = "a physics body's impact sound is an audio asset of this project";
 const referenceRules = new WeakMap<SceneV4, { key: readonly unknown[]; byRule: readonly ModelErrorV3[][] }>();
 
 /**
  * One scene's references to project content, one error list per rule: a
- * light's cookie and an audio source's clip, a pickup's cue, an animator's
- * controller, a material mapping, material parameter overrides, an effect.
+ * light's cookie, an audio source's clip and a physics body's impact sound, a
+ * pickup's cue, an animator's controller, a material mapping, material
+ * parameter overrides, an effect.
  * Kept with the scene and the asset, animator, material and effect lists.
  */
 export function sceneReferenceRules(s: SceneV4, content: ContentCatalogV4): readonly ModelErrorV3[][] {
@@ -313,6 +316,10 @@ export function sceneReferenceRules(s: SceneV4, content: ContentCatalogV4): read
     const src = (e.components as { audioSource?: { assetId: string } }).audioSource;
     if (src !== undefined && soundKinds.get(src.assetId) !== 'audio') {
       sounds.push(sceneError(s.sceneId, withFound({ code: 'asset_reference_missing', path: `/entities/${i}/components/audioSource/assetId`, message: 'an audio source plays an audio asset of this project', expected: 'an audio assetId' }, src.assetId)));
+    }
+    const knock = (e.components as { physicsBody?: { impactSound?: string } }).physicsBody?.impactSound;
+    if (knock !== undefined && soundKinds.get(knock) !== 'audio') {
+      sounds.push(sceneError(s.sceneId, withFound({ code: 'asset_reference_missing', path: `/entities/${i}/components/physicsBody/impactSound`, message: IMPACT_SOUND_RULE, expected: 'an audio assetId' }, knock)));
     }
     // A pickup's collect sound is an audio asset of this project.
     const cue = (e.components as { pickup?: { cue?: string } }).pickup?.cue;
@@ -503,6 +510,7 @@ function prefabReferenceRules(content: ContentCatalogV4): readonly ModelErrorV3[
         else if (root?.shader !== 'decal') bad('decal/material', 'field_value', `a decal draws with a decal material ("${m.name}" is ${root?.shader ?? 'a broken instance'})`, 'a material whose shader is decal', c.decal.material);
       }
       if (c.audioSource !== undefined && soundKinds.get(c.audioSource.assetId) !== 'audio') bad('audioSource/assetId', 'asset_reference_missing', 'an audio source plays an audio asset of this project', 'an audio assetId', c.audioSource.assetId);
+      if (c.physicsBody?.impactSound !== undefined && soundKinds.get(c.physicsBody.impactSound) !== 'audio') bad('physicsBody/impactSound', 'asset_reference_missing', IMPACT_SOUND_RULE, 'an audio assetId', c.physicsBody.impactSound);
       // A prefab's slots are its copies' defaults: parts of its own model.
       if (c.parts !== undefined && c.model !== undefined) for (const x of partSlotErrors(c.parts, c.model.asset.assetId, assetsById(content), p + '/parts')) errors.push({ ...x, document: 'content' });
     });
@@ -558,6 +566,10 @@ export function physicsBodyErrors(comps: Record<string, unknown>, path: string, 
     layers.forEach((name, i) => {
       if (typeof name === 'string' && name !== 'default' && !collisionLayers.includes(name)) errors.push(withFound({ code: 'reference_missing', path: `${path}/components/collider/layers/${i}`, message: `the collision layer "${name}" is not one of the project's layers`, expected: `default or one of: ${collisionLayers.join(', ') || '(none named)'}` } as ModelErrorV3, name));
     });
+  }
+  if (comps['physicsBody'] !== undefined) {
+    const problem = physicsBodyShapeProblem(collider, parts.map((p) => p['type']));
+    if (problem !== null) errors.push({ code: problem.field === 'shape' ? 'collider_shape_invalid' : 'component_conflict', path: `${path}/components/collider/${problem.field}`, message: problem.message, expected: problem.field === 'shape' ? '"box" | "sphere" | "capsule" | "cylinder" | "convex"' : 'oneWay absent' } as ModelErrorV3);
   }
   parts.forEach((p, i) => {
     const type = p['type'];

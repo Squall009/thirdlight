@@ -1,8 +1,210 @@
-# Graph: Visual script (part 6, from UI value (`api.ui.get`))
+# Graph: Visual script (part 6, from Setting (`api.saves.setting`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-saves-setting"></a>
+### Setting (`api.saves.setting`)
+
+A value of the project settings document (its default until the player changes it).
+
+Inputs:
+
+- `key` (string)
+
+Outputs:
+
+- `value` (number): type from field `value_type`
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `key` | key | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
+
+<a id="node-behavior--api-saves-settings"></a>
+### Settings document (`api.saves.settings`)
+
+The whole project settings document (a copy).
+
+Outputs:
+
+- `value` (map)
+
+<a id="node-behavior--api-saves-set-setting"></a>
+### Set setting (`api.saves.setSetting`)
+
+Change a value of the project settings document (kept in the player's browser; an engine setting it drives — volume, quality — applies at once). False when the key is unknown or the value does not fit.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `key` (string)
+- `value` (number): type from field `value_type`
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `key` | key | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
+| `value` | value | string | `""` | ≤ 256 chars |
+
+<a id="graph-behavior--assets"></a>
+## Assets
+
+- Load assets (`api.assets.load`): Start loading the asset or resource with this id or address, or every one with this label. Returns the handle (0 when the key is not an id, an address or a label). The state is 'loading' until the assets are ready, a later step.
+- Release assets (`api.assets.release`): Let go of what a handle loaded (a handle still loading is let go once it arrives). False for an unknown or released handle.
+- Assets state (`api.assets.state`): A handle's state: 'loading', 'ready', 'failed', or null for an unknown or released handle.
+- Assets ready (`api.assets.ready`): True once a handle's assets are loaded.
+- Assets error (`api.assets.error`): Why a failed handle failed ('' otherwise).
+
+<a id="node-behavior--api-assets-load"></a>
+### Load assets (`api.assets.load`)
+
+Start loading the asset or resource with this id or address, or every one with this label. Returns the handle (0 when the key is not an id, an address or a label). The state is 'loading' until the assets are ready, a later step.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `key` "id, address or label" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `key` | id, address or label | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-assets-release"></a>
+### Release assets (`api.assets.release`)
+
+Let go of what a handle loaded (a handle still loading is let go once it arrives). False for an unknown or released handle.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `handle` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-assets-state"></a>
+### Assets state (`api.assets.state`)
+
+A handle's state: 'loading', 'ready', 'failed', or null for an unknown or released handle.
+
+Inputs:
+
+- `handle` (number)
+
+Outputs:
+
+- `value` (string)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-assets-ready"></a>
+### Assets ready (`api.assets.ready`)
+
+True once a handle's assets are loaded.
+
+Inputs:
+
+- `handle` (number)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-assets-error"></a>
+### Assets error (`api.assets.error`)
+
+Why a failed handle failed ('' otherwise).
+
+Inputs:
+
+- `handle` (number)
+
+Outputs:
+
+- `value` (string)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+
+<a id="graph-behavior--ui"></a>
+## UI
+
+- Set UI value (`api.ui.set`): Publish a value at a view-model path ("hud.hp", "party.0.name"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB.
+- UI value (`api.ui.get`): The published value at a path (null when there is none).
+- Clear UI value (`api.ui.clear`): Remove a path from the view model (`false` when it was not there).
+- Show UI (`api.ui.show`): Show a UI document (on top of its layer; `layer` and `modal` override the document's). `false` when there is no such document.
+- Hide UI (`api.ui.hide`): Hide a shown UI document (`false` when it was not shown).
+- UI shown (`api.ui.isShown`): The document is shown.
+- Play UI tween (`api.ui.play`): Play a tween of a document (on a widget, or the whole document). Presentation only.
+- Focus UI widget (`api.ui.focus`): Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index.
+- Set UI input text (`api.ui.setText`): Set a text input's text (cut to its `maxLength`), shown at once, while the field is being typed in too (the caret goes to the end); it raises no change event. `index` names the list item the input is in. A password takes only `''` (clearing it). `false` for an unknown document, a bad widget id or index, or a text longer than 256 characters. Presentation only: not in the digest, and a replay sets i
+- UI view (`api.ui.view`): The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
+- UI events (`api.ui.events`): The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order.
+- UI event (`api.ui.event`): The first UI event of this step with this name (a button's or an input's event), or null.
+
+<a id="node-behavior--api-ui-set"></a>
+### Set UI value (`api.ui.set`)
+
+Publish a value at a view-model path ("hud.hp", "party.0.name"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `path` (string)
+- `value` (number): type from field `value_type`
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `path` | path | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
+| `value` | value | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-ui-get"></a>
 ### UI value (`api.ui.get`)
@@ -1384,127 +1586,3 @@ The project's environment preset ids.
 Outputs:
 
 - `value` (list)
-
-<a id="node-behavior--api-environment-set-wind"></a>
-### Set wind (`api.environment.setWind`)
-
-Change the scene's global wind: any of its fields (direction [x, z], strength, gust, gustFrequency, turbulence, speed m/s, scale m, noise texture), added to the last change's, blending over `blend` seconds; null goes back to the scene's own wind. Wind zones keep laying their values over it. False when a value or an option is refused.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `direction` (vector)
-- `strength` (number)
-- `gust` (number)
-- `gustFrequency` "gust frequency" (number)
-- `turbulence` (number)
-- `speed` (number)
-- `scale` (number)
-- `noise` (string)
-- `blend` "blend (seconds)" (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `noise` | noise | string | `""` | ≤ 256 chars |
-| `easing` | easing | enum | `"linear"` | `linear`, `easeIn`, `easeOut`, `easeInOut`, `none` |
-
-<a id="graph-behavior--entity"></a>
-## Entity
-
-- Get component (`api.entity.get`): A read-only snapshot of a component's script-readable fields as they stood at the start of the step (`'object'`: the object's own fields — id, name, parentId, active, visible, static, tags). Null when the object has no such component (`'materialParams'`: when it wears no graph material with public parameters). A component scripts cannot read throws. An empty entity means this object.
-- Set component (`api.entity.set`): Write fields of a component, applied at the end of the step (in script order; a later write of the same field wins and the conflict is reported in diagnostics). Writable now: object `active` and `visible`, transform `position`/`rotation`/`scale` (not a physics body, the camera or a static object), light `color`/`intensity`/`range`, mover `speed`/`active`, `materialParams` ({ material: { parameter: An empty entity means this object.
-
-<a id="node-behavior--api-entity-get"></a>
-### Get component (`api.entity.get`)
-
-A read-only snapshot of a component's script-readable fields as they stood at the start of the step (`'object'`: the object's own fields — id, name, parentId, active, visible, static, tags). Null when the object has no such component (`'materialParams'`: when it wears no graph material with public parameters). A component scripts cannot read throws. An empty entity means this object.
-
-Inputs:
-
-- `entityId` "object" (string)
-- `component` (string)
-
-Outputs:
-
-- `value` (map)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | object | string | `""` | ≤ 256 chars |
-| `component` | component | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-entity-set"></a>
-### Set component (`api.entity.set`)
-
-Write fields of a component, applied at the end of the step (in script order; a later write of the same field wins and the conflict is reported in diagnostics). Writable now: object `active` and `visible`, transform `position`/`rotation`/`scale` (not a physics body, the camera or a static object), light `color`/`intensity`/`range`, mover `speed`/`active`, `materialParams` ({ material: { parameter: An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "object" (string)
-- `component` (string)
-- `patch` (map)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `ok` (boolean)
-- `field` (string)
-- `code` (string)
-- `message` (string)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | object | string | `""` | ≤ 256 chars |
-| `component` | component | string | `""` | ≤ 256 chars |
-
-<a id="graph-behavior--shell"></a>
-## Shell
-
-- Next scene (deprecated) (`api.shell.nextScene`): Deprecated (one Problems line per Play): moves to the next entry of the shell's scene list at the next step boundary, as the shell's `nextScene` UI action (the previous listed scene unloads unless it is a start scene, the entry's scene loads, the character arrives at its spawn). False when the list has no next entry; a second call in the same step asks for the same move.
-- Scene list entry (deprecated) (`api.shell.sceneIndex`): Deprecated (one Problems line per Play): the scene list entry the run is at (-1: none); only the list's own moves change it.
-- Scene list length (deprecated) (`api.shell.sceneCount`): Deprecated (one Problems line per Play): how many entries the shell's scene list has (0: none).
-
-<a id="node-behavior--api-shell-next-scene"></a>
-### Next scene (deprecated) (`api.shell.nextScene`)
-
-Deprecated (one Problems line per Play): moves to the next entry of the shell's scene list at the next step boundary, as the shell's `nextScene` UI action (the previous listed scene unloads unless it is a start scene, the entry's scene loads, the character arrives at its spawn). False when the list has no next entry; a second call in the same step asks for the same move.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-<a id="node-behavior--api-shell-scene-index"></a>
-### Scene list entry (deprecated) (`api.shell.sceneIndex`)
-
-Deprecated (one Problems line per Play): the scene list entry the run is at (-1: none); only the list's own moves change it.
-
-Outputs:
-
-- `value` (number)
-
-<a id="node-behavior--api-shell-scene-count"></a>
-### Scene list length (deprecated) (`api.shell.sceneCount`)
-
-Deprecated (one Problems line per Play): how many entries the shell's scene list has (0: none).
-
-Outputs:
-
-- `value` (number)

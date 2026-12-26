@@ -223,6 +223,15 @@ const EVENT_NODES: readonly GraphNodeDef[] = [
     fields: [typeField('when', 'When', ['contact', 'separate'], 'contact'), textField('entity', 'Only hitbox (empty: any)')],
   },
   {
+    type: 'event.impact',
+    label: 'On impact',
+    category: 'Events',
+    description: 'Runs once per hit of an object this script owns — its object, one below it, or named by one of its entity variables — in the step after it happened: a physics body that was knocked harder than its impact speed, or anything such a body ran into. Speed is how much the body was slowed or thrown (m/s).',
+    inputs: [],
+    outputs: [THEN, port('entity', 'entity', 'string'), port('other', 'other', 'string'), port('speed', 'speed', 'number'), port('point', 'point', 'vector'), port('normal', 'normal', 'vector')],
+    fields: [textField('entity', 'Only object (empty: any)')],
+  },
+  {
     type: 'event.ui',
     label: 'On UI event',
     category: 'Events',
@@ -234,11 +243,12 @@ const EVENT_NODES: readonly GraphNodeDef[] = [
 ];
 
 /** Event nodes that are behavior callbacks (the compiler emits them as the spec's methods), by callback. */
-export const CALLBACK_EVENT_NODES: Readonly<Record<string, 'onEnable' | 'onDisable' | 'onDestroy' | 'onContact' | 'onUiEvent'>> = {
+export const CALLBACK_EVENT_NODES: Readonly<Record<string, 'onEnable' | 'onDisable' | 'onDestroy' | 'onContact' | 'onImpact' | 'onUiEvent'>> = {
   'event.enable': 'onEnable',
   'event.disable': 'onDisable',
   'event.destroy': 'onDestroy',
   'event.contact': 'onContact',
+  'event.impact': 'onImpact',
   'event.ui': 'onUiEvent',
 };
 

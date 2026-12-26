@@ -18,6 +18,7 @@ import type { NetObjects } from './net-objects';
 import type { ControllerPlacements } from './character-placement';
 import type { PlaneLocks } from './plane-locks';
 import type { ColliderSystem } from './collider-system';
+import type { LooseBodySystem } from './loose-bodies';
 import type { EntityAccess } from './entity-access';
 import { clipMessage } from './errors';
 import type { KeptObjects } from './kept';
@@ -40,6 +41,8 @@ import type { RuntimeSplines } from './splines';
 export interface EntityHost {
   readonly kept: KeptObjects;
   readonly colliders: ColliderSystem;
+  /** The objects physics moves. */
+  readonly bodies: LooseBodySystem;
   /** The plane locks scripts set (an object that leaves the game drops its own). */
   readonly planes: PlaneLocks;
   readonly splines: RuntimeSplines;
@@ -296,6 +299,7 @@ export class RuntimeEntities {
       this.behaviorGroupOf.delete(id);
     }
     host.colliders.forget(ids);
+    host.bodies.forget(ids);
     host.planes.forget(ids);
     for (const entry of sim.entries) {
       const instance = entry.instance as SimulationPhaseModule;
