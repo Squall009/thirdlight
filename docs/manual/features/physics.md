@@ -551,8 +551,9 @@ animators, where this was measured:
 | The same in a voxel world that streams | under 0.1 ms | too little to measure |
 
 The rest is what any object costs that is in the level, and a route that
-somebody walks. An animator costs more than all of that, near or far: 1,000 of
-them 1 to 2 ms a step.
+somebody walks. The animators of 1,000 people far away add 0.2 to 0.3 ms
+([Far from the players](animation.md#far-from-the-players)), near a player
+1 to 2 ms.
 
 ### Bodies outside the loaded world
 

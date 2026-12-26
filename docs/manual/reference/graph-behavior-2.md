@@ -1147,6 +1147,7 @@ Fields:
 - Settings audio voices (`api.settings.audio_voices`): 
 - Settings music fade s (`api.settings.music_fade_s`): 
 - Settings animation crossfade s (`api.settings.animation_crossfade_s`): 
+- Settings animation range m (`api.settings.animation_range_m`): m along the ground: how far from a player or a camera animators run in every step, not a few times a second (absent: `ANIMATION_RANGE_DEFAULT`).
 - Settings render backend (`api.settings.render_backend`): The renderer backend (0 WebGL legacy, 1 auto, 2 WebGPU, 3 WebGL 2; absent: 0).
 - Settings sim thread (`api.settings.sim_thread`): Where the simulation runs in Play and the export (1 a worker, 2 the page's main thread; absent: 1).
 - Settings texture budget mb (`api.settings.texture_budget_mb`): An upper bound on the texture budget of Play and the export in MiB (absent: the machine's budget, at least `TEXTURE_BUDGET_DEFAULT_MB`).
@@ -1267,6 +1268,16 @@ Outputs:
 ### Settings animation crossfade s (`api.settings.animation_crossfade_s`)
 
 
+
+Outputs:
+
+- `value` (number)
+- `found` (boolean)
+
+<a id="node-behavior--api-settings-animation-range-m"></a>
+### Settings animation range m (`api.settings.animation_range_m`)
+
+m along the ground: how far from a player or a camera animators run in every step, not a few times a second (absent: `ANIMATION_RANGE_DEFAULT`).
 
 Outputs:
 

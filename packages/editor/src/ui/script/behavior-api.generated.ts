@@ -5019,6 +5019,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "optional": true
     },
     {
+      "name": "animation_range_m",
+      "kind": "property",
+      "detail": "number | undefined",
+      "optional": true,
+      "doc": "m along the ground: how far from a player or a camera animators run in every step, not a few times a second (absent: `ANIMATION_RANGE_DEFAULT`)."
+    },
+    {
       "name": "render_backend",
       "kind": "property",
       "detail": "number | undefined",

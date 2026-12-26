@@ -1,8 +1,16 @@
-# Limits and defaults: project-model (part 2, from `input.ts`)
+# Limits and defaults: project-model (part 2, from `impact-fields.ts`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The limits and defaults `@thirdlight/project-model` defines, by source file. Values are the running build's.
+
+<a id="limits-project-model--impact-fields"></a>
+## `impact-fields.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-impact-defaults"></a>`IMPACT_DEFAULTS` | `{"impactSpeed":1,"impactVolume":1,"impactFullSpeed":8,"impactRange":30}` | The values of absent fields (`impactSound` has none). |
+| <a id="limit-impact-limits"></a>`IMPACT_LIMITS` | `{"impactSpeed":{"min":0,"max":100},"impactVolume":{"min":0,"max":1},"impactFullSpeed":{"min":0.1,"max":100},"impactRange":{"min":0.5,"max":500}}` |  |
 
 <a id="limits-project-model--input"></a>
 ## `input.ts`
