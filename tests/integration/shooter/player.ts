@@ -41,6 +41,8 @@ export class Player {
   }
   private doing: Doing;
   done = false;
+  /** Why it could not go on (a game that asks for input stops at an error in it without saying which). */
+  failed: unknown = null;
 
   // ---- what it knows
 
@@ -69,11 +71,21 @@ export class Player {
     return { at: v.position, yaw: deg(Math.atan2(-ahead[0], -ahead[2])), pitch: -deg(Math.asin(ahead[1])) };
   }
 
-  /** Where an object is. */
+  /** Where an object is in the world, and how it is turned. */
+  private placeOf(id: string): { readonly at: Vec3; readonly turn: readonly [number, number, number, number] } {
+    const [at, turn] = [[0, 0, 0], [0, 0, 0, 1]];
+    if (this.rt.sim.worldTransformOf(id, at, turn) !== true) throw new Error(`"${id}" is not in the world`);
+    return { at, turn } as never;
+  }
+
   where(id: string): Vec3 {
-    const at = [0, 0, 0];
-    this.rt.readInterpolated(id, at, [0, 0, 0, 0], [0, 0, 0]);
-    return at as unknown as Vec3;
+    return this.placeOf(id).at;
+  }
+
+  /** How far an object is turned from upright (degrees). */
+  tilt(id: string): number {
+    const [x, , z] = this.placeOf(id).turn;
+    return deg(Math.acos(Math.max(-1, Math.min(1, 1 - 2 * (x * x + z * z)))));
   }
 
   /** Whether nothing stands between its eyes and a point (`past`: what belongs to the thing at the point). */
@@ -140,10 +152,22 @@ export class Player {
     }
   }
 
+  private next(): IteratorResult<Press, void> {
+    if (this.done || this.rt === null) return { done: true, value: undefined };
+    try {
+      const next = this.doing.next();
+      this.done = next.done === true;
+      return next;
+    } catch (e) {
+      this.failed = e;
+      this.done = true;
+      return { done: true, value: undefined };
+    }
+  }
+
   /** The next step's input. */
   readonly sample = (stepIndex: number): ActionFrame => {
-    const next = this.done || this.rt === null ? { done: true as const, value: undefined } : this.doing.next();
-    if (this.rt !== null && next.done === true) this.done = true;
+    const next = this.next();
     const press: Press = next.value ?? {};
     const actions: Any = {
       move: { v: press.walk?.[0] ?? 0, x: press.walk?.[0] ?? 0, y: press.walk?.[1] ?? 0, p: 'none' },
@@ -157,4 +181,10 @@ export class Player {
     this.frames.push(frame);
     return frame;
   };
+
+  // ---- the rest of what a game asks of its input
+
+  readonly sampleMenu = (): { confirm: boolean; mute: boolean; confirmNeedsRelease: boolean } => ({ confirm: false, mute: false, confirmNeedsRelease: false });
+  readonly markConfirmConsumed = (): void => undefined;
+  readonly dispose = (): void => undefined;
 }
