@@ -117,7 +117,28 @@ export interface CollectEventRecord {
   readonly stepIndex: number;
 }
 
-export type PrimitiveEventRecord = HealthEventRecord | ContactEventRecord | PatrolEventRecord | CollectEventRecord | FluidEventRecord;
+/**
+ * An object with a physics body hit something, or was hit, harder than its
+ * body's `impactSpeed`. What it met gets an event too: a wall, the floor or a
+ * player character this one the other way round, another physics body its own
+ * (when that one was hit hard enough for it).
+ */
+export interface ImpactEventRecord {
+  readonly type: 'impact';
+  /** The object this event is for: the physics body, or what it met. */
+  readonly entity: string;
+  /** The other side: an object's id, a player character's, a voxel world's ground as ray hits name it ('' when nothing touches it any more). */
+  readonly other: string;
+  /** How hard: how much the speed of the physics body changed (m/s). */
+  readonly speed: number;
+  /** Where they met (world). */
+  readonly point: readonly [number, number, number];
+  /** Unit vector from the other side toward `entity`. */
+  readonly normal: readonly [number, number, number];
+  readonly stepIndex: number;
+}
+
+export type PrimitiveEventRecord = HealthEventRecord | ContactEventRecord | PatrolEventRecord | CollectEventRecord | FluidEventRecord | ImpactEventRecord;
 
 /**
  * `ctx.timers` — named timers of one script instance, counted in

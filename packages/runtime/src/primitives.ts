@@ -398,6 +398,11 @@ export class Primitives {
     if (this.hitboxes.size > 0) this.touch(characters);
   }
 
+  /** An event of another part of the engine that scripts see with these (a loose body's impact). */
+  tell(e: PrimitiveEventRecord): void {
+    this.push(e);
+  }
+
   private push(e: PrimitiveEventRecord): void {
     const f = Object.freeze(e);
     this.eventsNow.push(f);

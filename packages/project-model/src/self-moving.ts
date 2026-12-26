@@ -1,6 +1,6 @@
 /**
  * Which components move their entity by themselves: a system of the engine poses it every step (a mover's path, a
- * patrol, the character controller, a socket it rides, the network, a falling body, a virtual camera's rig). What
+ * patrol, the character controller, a socket it rides, the network, a falling body, physics, a virtual camera's rig). What
  * hangs below such an entity moves with it, so a page cannot place it on the ground ahead of time (an instance set
  * below one loads whole). A script moving an entity is not listed: its moves are seen where they land.
  *
@@ -64,6 +64,7 @@ export const SELF_MOVING_COMPONENTS: Readonly<Record<string, boolean>> = Object.
   fogBody: false,
   parts: false,
   sprite: false,
+  physicsBody: true,
 });
 
 /** Whether an entity with these components is moved by one of them. */

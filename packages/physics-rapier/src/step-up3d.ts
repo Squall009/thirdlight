@@ -9,12 +9,14 @@ import type { PhysicsInitConfig3D, PhysicsVec3 } from '@thirdlight/runtime';
 
 import { GROUND_NORMAL_TOLERANCE } from './constants';
 
-/** What stepping reads of a character: its capsule, its own Rapier controller, its tuning, radius and centre offset. */
+/** What stepping reads of a character: its capsule, its own Rapier controller, its tuning, radius and centre offset, where it is and whether it is just being lifted onto a step. */
 export interface StepBody {
   readonly collider: RAPIER.Collider;
   readonly controller: RAPIER.KinematicCharacterController;
   readonly tuning: PhysicsInitConfig3D['controller'];
   readonly shape: { readonly radius: number; readonly offset: PhysicsVec3 };
+  readonly position: PhysicsVec3;
+  readonly stepping: unknown;
 }
 
 /**
@@ -27,7 +29,7 @@ export function createStepUp<B extends StepBody>(deps: {
   at: (b: B, p: PhysicsVec3) => PhysicsVec3;
   filter: () => ((c: RAPIER.Collider) => boolean) | undefined;
   walkableFloorUnder: (b: B, p: PhysicsVec3) => boolean;
-}): { stepProbe: (b: B, from: PhysicsVec3, dx: number, dz: number) => number | null; rideStep: (b: B, before: PhysicsVec3, commanded: PhysicsVec3, first: PhysicsVec3) => PhysicsVec3 | null } {
+}): { stepProbe: (b: B, from: PhysicsVec3, dx: number, dz: number) => number | null; stepsUp: (b: B, dx: number, dz: number, gap: number) => boolean; rideStep: (b: B, before: PhysicsVec3, commanded: PhysicsVec3, first: PhysicsVec3) => PhysicsVec3 | null } {
   const { at, filter, walkableFloorUnder } = deps;
   /**
    * Whether the character at `from`, pushing along the unit
@@ -69,6 +71,13 @@ export function createStepUp<B extends StepBody>(deps: {
       characterCollider.setTranslation(at(b, from));
       controller.enableSnapToGround(b.tuning.groundSnap);
     }
+  };
+  /** Whether a character going along (dx, dz) steps onto what it meets after `gap` metres (or is just being lifted onto it). */
+  const stepsUp = (b: B, dx: number, dz: number, gap: number): boolean => {
+    if (!b.tuning.autostep || b.stepping !== null) return b.stepping !== null;
+    const rise = stepProbe(b, { x: b.position.x + dx * gap, y: b.position.y, z: b.position.z + dz * gap }, dx, dz);
+    b.collider.setTranslation(at(b, b.position));
+    return rise !== null;
   };
   /**
    * The arcade autostep (`autostepRide`), Rapier's stair rule with
@@ -135,5 +144,5 @@ export function createStepUp<B extends StepBody>(deps: {
       characterCollider.setTranslation(at(b, before));
     }
   };
-  return { stepProbe, rideStep };
+  return { stepProbe, stepsUp, rideStep };
 }

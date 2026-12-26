@@ -42,6 +42,7 @@ import { decal } from './decal-descriptor';
 import { vertexPaint } from './vertex-paint-descriptor';
 import { windZone } from './wind-descriptor';
 import { interactor } from './interactor-descriptor';
+import { physicsBody } from './physics-body-descriptor';
 import { voxelPortal } from './voxel-portal-descriptor';
 import { voxelWorld } from './voxel-world-descriptor';
 import { voxelStructure } from './voxel-structure-descriptor';
@@ -76,6 +77,7 @@ const COMPONENTS: readonly ComponentDescriptor[] = [
   windZone,
   interactor,
   collider,
+  physicsBody,
   controller,
   virtualCamera,
   cameraPath,

@@ -122,6 +122,15 @@ export {
   // A player character added while the world runs.
   type AddedCharacter3D,
   type CharacterControllerTuning,
+  // Loose bodies (they fall, roll and are pushed) and what they do to characters.
+  type BodyKnock3D,
+  type BodyMeeting3D,
+  type CharacterPush3D,
+  type LooseBodies3D,
+  type LooseBodyMoved,
+  type LooseBodySpec3D,
+  type LooseBodyState3D,
+  type LooseBodyTurn,
 } from './ports';
 export { DuplicateMoveError, PhaseViolationError } from './guard';
 export {
@@ -315,7 +324,7 @@ export type { BehaviorCharacter, CharacterWalkOptions, BehaviorLook, BehaviorLoo
 export type { EntityLook } from './primitives';
 export { CHARACTER_IMPULSE_MAX, type ArrivalTarget, type StandingPlace } from './character-placement';
 export { LOOK_MAX_EMISSIVE_INTENSITY, MAX_LOOK_OVERRIDES } from './primitives';
-export type { BehaviorCollectible, BehaviorHealth, BehaviorHitbox, BehaviorPatrol, CollectEventRecord, ContactEventRecord, HealthEventRecord, PatrolEventRecord, PrimitiveEventRecord } from './types';
+export type { BehaviorBody, BehaviorCollectible, BehaviorHealth, BehaviorHitbox, BehaviorPatrol, BodyMotion, CollectEventRecord, ContactEventRecord, HealthEventRecord, ImpactEventRecord, PatrolEventRecord, PrimitiveEventRecord } from './types';
 // ctx.random (seeded, replay-safe) and ctx.world queries.
 export { DEFAULT_RANDOM_SEED, MAX_RANDOM_STREAMS, randomSeedOf } from './random';
 export type { BehaviorRandom, BehaviorRandomStream } from './types';

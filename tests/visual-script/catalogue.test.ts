@@ -120,6 +120,7 @@ export function recordingContext(calls: string[], phase: 'intent' | 'transform',
     patrol: { get: rec('patrol.get', { direction: [1, 0, 0], active: true }), setActive: rec('patrol.setActive', true), turn: rec('patrol.turn', true) },
     hitbox: { setActive: rec('hitbox.setActive', true), touching: rec('hitbox.touching', ['box-2']) },
     collectible: { collected: rec('collectible.collected', false), restore: rec('collectible.restore', true) },
+    body: { get: rec('body.get', { velocity: [1, 0, 0], spin: [0, 0, 0], weight: 20, asleep: false }), push: rec('body.push', true), setVelocity: rec('body.setVelocity', true), place: rec('body.place', true), blast: rec('body.blast', ['crate-1']) },
     // The character's impulse, placement, walks, turns and switch, and the look overrides.
     character: { impulse: rec('character.impulse', true), place: rec('character.place', true), walkTo: rec('character.walkTo', 1), walkState: rec('character.walkState', 'arrived'), stop: rec('character.stop', true), turn: rec('character.turn', true), setStance: rec('character.setStance', true), setEnabled: rec('character.setEnabled', true), setPlane: rec('character.setPlane', true) },
     look: { set: rec('look.set', true), clear: rec('look.clear', true), get: rec('look.get', { emissive: '#ff0000', emissiveIntensity: 1 }) },
@@ -465,6 +466,7 @@ const CALLBACK_SAMPLES: readonly [string, unknown][] = [
   ['onDisable', undefined],
   ['onDestroy', undefined],
   ['onContact', { type: 'contact', entity: 'box-1', other: 'crate-1', normal: [1, 0, 0], stepIndex: 1 }],
+  ['onImpact', { type: 'impact', entity: 'box-1', other: 'crate-1', speed: 4, point: [0, 1, 0], normal: [0, 1, 0], stepIndex: 1 }],
   ['onUiEvent', { kind: 'click', doc: 'hud', widget: 'go', name: 'go', value: 3 }],
 ];
 
