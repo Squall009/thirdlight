@@ -506,10 +506,17 @@ does not move it) and scaled with the object's (or copy's) size.
   `setAssetOptions {assetId, lod: {screenSizes?: [...], cullSize?} | null}`,
   stored in the asset record and shown in its `.tlasset` sidecar's import
   settings): `screenSizes` lists where LOD1, LOD2, … take over, largest
-  first, each in (0, 1] (absent: 0.08, 0.03, 0.012, 0.005); `cullSize` is the size below which the model is not drawn
+  first, each in (0, 1] (absent: where the level's `lodError` says, else 0.08,
+  0.03, 0.012, 0.005); `cullSize` is the size below which the model is not drawn
   (absent: never). A model without levels and a cull size is culled as one;
   a model with levels culls its other parts (meshes outside its `_LOD`
   groups) where its first group is culled, as an instance set's copies are.
+- **Per level, in the file**: a level's node may say how far its surface lies
+  from LOD0's, as a share of the diameter of LOD0's bounding sphere:
+  `lodError` in its glTF `extras` (a custom property of the object in
+  Blender). It then takes over where that is three quarters of a pixel on a
+  screen 1,080 pixels high: 0.005, a centimetre on a model of two metres, at
+  14 % of the screen height. Generated levels all say it.
 - **Per placement**: the same `lod: {screenSizes?, cullSize?}` on a `model`
   component (Inspector → Model → Levels of detail), on a scatter rule and on a
   dressing species replaces the model's for that object, those copies or
@@ -526,24 +533,38 @@ does not move it) and scaled with the object's (or copy's) size.
 
 ## Generated levels of detail
 
-**Generate LODs** (a model import setting, off unless the import asks for
-it: `publishAsset {…, generateLods: true}` or `importAssets {folder,
-generateLods: true}`) gives a GLB model without authored `<piece>_LOD<n>`
-levels three coarser levels at 50 %, 25 % and 12.5 % of its triangles
-(meshoptimizer's simplifier; each level may move the surface by at most 1 %,
-2 % and 4 % of the mesh's size, and stops early where the shape would
-suffer). Each mesh node becomes `<name>_LOD0` with `<name>_LOD1…` beside it,
-sharing its vertex data, so the levels switch at the model's screen sizes
-like authored ones and nothing is simplified at load. The stored model is
-converted (`convertedFrom.lods` lists the shares; the file in the game folder
-is unchanged); a re-import of the file and a rebuilt import cache make the
-levels again. A model with authored levels, and nodes that are skinned or
-animated, have morph targets or children, or hold compressed geometry, keep
-what they have (except the skinned meshes of a [character part](#character-parts-part-for):
-their levels keep the vertices and the skin, only the triangles change); the result's `textureExtraction.lods` says what was made
-(triangles per level, the largest error) and what was skipped. A model
-converted from FBX gets no levels. Without the setting a model is stored as
-imported.
+**Generate LODs** (a model import setting: `publishAsset {…, generateLods}`
+or `importAssets {folder, generateLods}`) gives a GLB model without authored
+`<piece>_LOD<n>` levels coarser ones. A new model that bones move gets them
+unless its import says `generateLods: false`, since characters are what a
+scene holds by the dozen; any other model gets them when the import says
+`true`; an import again keeps what the model has until it says otherwise.
+
+- **How many**: 50 %, 25 % and 12.5 % of the triangles, and for a dense mesh
+  half as many again and again, down to about 500 (meshoptimizer's
+  simplifier; a level of half the triangles may move the surface by at most
+  1 % of the mesh's size, one of a quarter by 2 % and so on, and the levels
+  stop early where the shape would suffer).
+- **When they take over**: as soon as the difference is too small to see. Each
+  says how far it is from the full mesh (`lodError`,
+  [Levels of detail](#levels-of-detail)); the model's own **LOD switch %** goes
+  before that. The starter's character with generated levels would be drawn
+  with 2,398 of its 4,796 triangles from 7.5 m, 1,198 from 20 m and 598 from
+  43 m. A level the next one could always stand in for is not made.
+- **Bodies that bend** are simplified in bent poses, so an arm or a tail keeps
+  the rows of vertices it folds along, and their levels say how far off they
+  are bent. A level keeps the vertices, their weights and the skin; only the
+  triangles change.
+- **In the file**: each mesh node becomes `<name>_LOD0` with `<name>_LOD1…`
+  beside it, sharing its vertex data, so nothing is simplified at load. The
+  triangles, LOD0's too, are put in an order that has the graphics card work
+  out fewer vertices. The stored model is converted (`convertedFrom.lods`
+  lists the shares; the file in the game folder is unchanged); an import again
+  and a rebuilt import cache make the levels again.
+- **What gets none**: a model with authored levels; nodes that are animated
+  themselves, have morph targets or children, or hold compressed geometry; a
+  model converted from FBX. The result's `textureExtraction.lods` says what
+  was made (triangles per level, the largest error) and what was skipped.
 
 ## Character parts (Part for)
 
@@ -566,11 +587,10 @@ the model's version, so the check needs no file read; a file imported before
 that is refused until imported again. A GLB with bones and no mesh (a
 skeleton-only rig several bodies can share) imports as a model: its bones are
 its skin's, or with no skin its nodes in file order, bound at their rest pose.
-**Generate LODs** gives a part's skinned meshes levels too, at its next
-import. A folder of new parts comes in as parts from the start:
-`importAssets {folder, generateLods: true, partFor: rigAssetId}` makes every
-new model of the folder a part of that rig before it is converted, so its
-first version already has its skinned levels. A model whose bones the rig
+A part gets [generated levels](#generated-levels-of-detail) like any model
+with bones. A folder of new parts comes in as parts from the start:
+`importAssets {folder, partFor: rigAssetId}` makes every new model of the
+folder a part of that rig. A model whose bones the rig
 lacks is rejected alone (`part_bones_missing` in the result's
 `folderImport.rejected`) and not imported; a file already imported keeps its
 record's **part for**, and one whose record names another rig is rejected and

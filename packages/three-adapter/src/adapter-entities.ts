@@ -86,6 +86,8 @@ export class AdapterEntities {
   interactorOverrides: ReadonlyMap<string, InteractorOverride> = new Map();
   /** Objects with an `interactor` component (they press into the interaction field). */
   private readonly interactorIds = new Set<string>();
+  /** Objects held in some camera's view (`viewAttach`). */
+  readonly heldIds = new Set<string>();
   private readonly tmpWorld: number[] = [0, 0, 0];
   /** The stamped objects among the realized ones, cut where the mask of the levels drawn draws their cells (each frame). */
   // The page's bench switch keeps the cut as before the levels' mask (`?propCells=level0`).
@@ -177,6 +179,7 @@ export class AdapterEntities {
     if (c.fogVolume !== undefined) this.fogVolumeIds.add(e.id);
     if (c.windZone !== undefined) this.windZoneIds.add(e.id);
     if ((e.components as { interactor?: unknown }).interactor !== undefined) this.interactorIds.add(e.id);
+    if ((e.components as { viewAttach?: unknown }).viewAttach !== undefined) this.heldIds.add(e.id);
     materials.decalPages?.set(e.id, c.decal?.material ?? null);
     materials.projectors?.set(e.id, graph.nodeFor(e.id)!, c.decal ?? null);
     this.deps.clipped?.set(e.id, c.decal ?? null, scope);
@@ -245,6 +248,7 @@ export class AdapterEntities {
     this.fogVolumeIds.delete(id);
     this.windZoneIds.delete(id);
     this.interactorIds.delete(id);
+    this.heldIds.delete(id);
     materials.decalPages?.remove(id);
     materials.projectors?.remove(id);
     this.deps.clipped?.remove(id);

@@ -12,8 +12,9 @@
  * then the models' material mappings (`setAssetOptions`), which name the
  * pack's materials. A pack's scripts (TypeScript as anyone would write it,
  * under `scripts/<id>/`) are published before its commands, so those can put
- * them on objects. The engine ships them, so adding the pack is the trust a
- * user's own source is asked for.
+ * them on objects, and the libraries they share (`libraries/<id>/`) before
+ * them. The engine ships them, so adding the pack is the trust a user's own
+ * source is asked for.
  * Every command is an ordinary one on the change feed; together they are one
  * history step (`groupHistory`), so one undo takes the whole pack out again.
  * The copies are the project's: an exported game carries their bytes like
@@ -52,7 +53,7 @@ import type { TextureExtraction } from './model-textures';
 
 export interface PackAsset {
   assetId: string;
-  kind: 'texture' | 'model';
+  kind: 'texture' | 'model' | 'audio';
   displayName: string;
   /** Relative to the pack's `assets/` folder. */
   file: string;
@@ -72,8 +73,18 @@ export interface PackScript {
   ownedTransforms?: string[];
 }
 
-/** A script file's key among the pack's files. */
+/** Code the pack's scripts share: they import it as `@lib/<libraryId>`. */
+export interface PackLibrary {
+  libraryId: string;
+  /** Shown in the editor. */
+  name: string;
+  /** Its files' paths in the library (`src/index.ts` is what an import gets), kept in the pack's `libraries/<libraryId>/` folder. */
+  files: string[];
+}
+
+/** A source file's key among the pack's files: where it lies in the pack's folder. */
 const scriptFile = (s: PackScript, path: string): string => `scripts/${s.behaviorId}/${path}`;
+const libraryFile = (l: PackLibrary, path: string): string => `libraries/${l.libraryId}/${path}`;
 
 export interface Pack {
   format: 1;
@@ -83,6 +94,7 @@ export interface Pack {
   /** Where its files go in the game folder. */
   folder: string;
   assets: PackAsset[];
+  libraries?: PackLibrary[];
   scripts?: PackScript[];
   /**
    * Run in order. `ref` names the object a `createEntity` makes, and a later
@@ -97,6 +109,12 @@ export interface PackCommand {
   args: Record<string, unknown>;
   ref?: string;
 }
+
+/** Every source file a pack lists, and what it belongs to. */
+const sourceFiles = (pack: Pack): { key: string; path: string; of: string }[] => [
+  ...(pack.libraries ?? []).flatMap((l) => l.files.map((path) => ({ key: libraryFile(l, path), path, of: `the library ${l.libraryId}` }))),
+  ...(pack.scripts ?? []).flatMap((s) => s.files.map((path) => ({ key: scriptFile(s, path), path, of: `the script ${s.behaviorId}` }))),
+];
 
 const REF_PREFIX = '$ref:';
 
@@ -148,7 +166,7 @@ export function listPacks(engineRoot: string): PackInfo[] {
 
 export type LoadedPack = { ok: true; pack: Pack; files: ReadonlyMap<string, Uint8Array> } | { ok: false; message: string };
 
-/** A pack and its files: the assets, each checked against the digest `pack.json` records, and the scripts' sources. */
+/** A pack and its files: the assets, each checked against the digest `pack.json` records, and the sources of its scripts and libraries. */
 export function loadPack(engineRoot: string, id: string): LoadedPack {
   const dir = packDir(engineRoot, id);
   if (dir === null) return { ok: false, message: `no pack "${id}"` };
@@ -175,13 +193,11 @@ export function loadPackDir(dir: string, id: string): LoadedPack {
     if (createHash('sha256').update(bytes).digest('hex') !== a.sha256) return { ok: false, message: `pack "${id}": ${a.file} is not the file pack.json records` };
     files.set(a.file, bytes);
   }
-  for (const s of pack.scripts ?? []) {
-    for (const path of s.files) {
-      try {
-        files.set(scriptFile(s, path), new Uint8Array(readFileSync(join(dir, 'scripts', s.behaviorId, path))));
-      } catch {
-        return { ok: false, message: `pack "${id}": the script ${s.behaviorId}'s ${path} is missing` };
-      }
+  for (const { key, path, of } of sourceFiles(pack)) {
+    try {
+      files.set(key, new Uint8Array(readFileSync(join(dir, key))));
+    } catch {
+      return { ok: false, message: `pack "${id}": ${of}'s ${path} is missing` };
     }
   }
   return { ok: true, pack, files };
@@ -189,7 +205,11 @@ export function loadPackDir(dir: string, id: string): LoadedPack {
 
 /** The ids a pack adds, per content list, for the "already there" check. */
 function packIds(pack: Pack): { list: string; key: string; id: string }[] {
-  const out = [...pack.assets.map((a) => ({ list: 'assets', key: 'assetId', id: a.assetId })), ...(pack.scripts ?? []).map((s) => ({ list: 'behaviors', key: 'behaviorId', id: s.behaviorId }))];
+  const out = [
+    ...pack.assets.map((a) => ({ list: 'assets', key: 'assetId', id: a.assetId })),
+    ...(pack.libraries ?? []).map((l) => ({ list: 'scriptLibraries', key: 'libraryId', id: l.libraryId })),
+    ...(pack.scripts ?? []).map((s) => ({ list: 'behaviors', key: 'behaviorId', id: s.behaviorId })),
+  ];
   const kinds: Record<string, [list: string, field: string, key: string]> = {
     setMaterial: ['materials', 'material', 'materialId'],
     setGraph: ['graphs', 'graph', 'graphId'],
@@ -286,7 +306,7 @@ export function createPackInstaller(deps: PackInstallerDeps) {
           : `${pack.name} uses ids the project's own items already have: ${named}. Rename those items (or delete them) and add ${pack.name} again; a pack is added once and never replaces an item.`;
       return { ok: false, status: 409, code: 'pack_present', message };
     }
-    for (const file of [...pack.assets.map((a) => a.file), ...(pack.scripts ?? []).flatMap((s) => s.files.map((path) => scriptFile(s, path)))]) {
+    for (const file of [...pack.assets.map((a) => a.file), ...sourceFiles(pack).map((f) => f.key)]) {
       if (!files.has(file)) return { ok: false, status: 400, code: 'pack_invalid', message: `pack "${pack.packId}": ${file} is missing` };
     }
     const made = new Set<string>();
@@ -345,17 +365,27 @@ export function createPackInstaller(deps: PackInstallerDeps) {
       for (const r of followed ?? []) if (r.ok) applied(r, id);
       return null;
     };
+    const text = (key: string): string => new TextDecoder().decode(files.get(key));
+    /** The user trusts a source by its digest. */
+    const trust = (bytes: Uint8Array, id: string): PackAddResult | null => run('acknowledgeBehaviorTrust', { sourceDigest: createHash('sha256').update(bytes).digest('hex') }, id);
+    /** A library by the steps a user's own takes: saved, and its source trusted, as every script that imports it needs. */
+    const saveLibrary = (l: PackLibrary): PackAddResult | null => {
+      const libraryFiles = l.files.map((path) => ({ path, text: text(libraryFile(l, path)) }));
+      // A library's container is a script's, with neither modules nor objects of its own.
+      const source = containerBytesOf({ files: libraryFiles }, []);
+      if (!source.ok) return { ok: false, status: 400, code: source.error.code, message: `library ${l.libraryId}: ${source.error.message}`, added };
+      return run('setScriptLibrary', { libraryId: l.libraryId, name: l.name, files: libraryFiles }, l.libraryId) ?? trust(source.bytes, l.libraryId);
+    };
     /** A script by the steps a user's own takes: its record, its source trusted, its source published. */
     const publishScript = async (s: PackScript): Promise<PackAddResult | null> => {
       const failed = (code: string, message: string): PackAddResult => ({ ok: false, status: 400, code, message: `script ${s.behaviorId}: ${message}`, added });
-      const text = (path: string): string => new TextDecoder().decode(files.get(scriptFile(s, path)));
-      const source = containerBytesOf({ files: s.files.map((path) => ({ path, text: text(path) })), ownedTransforms: s.ownedTransforms ?? [] }, deps.scriptModules ?? []);
+      const source = containerBytesOf({ files: s.files.map((path) => ({ path, text: text(scriptFile(s, path)) })), ownedTransforms: s.ownedTransforms ?? [] }, deps.scriptModules ?? []);
       if (!source.ok) return failed(source.error.code, source.error.message);
       const { behaviorId, displayName } = s;
       const declaration = { properties: [] };
       const stopped =
         run('publishBehavior', { behaviorId, displayName, mode: 'declaration-create', declaration }, behaviorId) ??
-        run('acknowledgeBehaviorTrust', { sourceDigest: createHash('sha256').update(source.bytes).digest('hex') }, behaviorId);
+        trust(source.bytes, behaviorId);
       if (stopped !== null) return stopped;
       const r = await publishBehaviorSource(service, { projectId, bytes: source.bytes, behaviorId, displayName, declaration, expectedRevision: revision, requestId: `req-${randomBytes(16).toString('hex')}`, origin });
       if (!r.ok) return r.kind === 'compile' ? failed(r.failure.code, r.failure.diagnostics[0]?.message ?? r.failure.reason) : failed(r.error.code, r.error.message ?? r.error.code);
@@ -376,6 +406,10 @@ export function createPackInstaller(deps: PackInstallerDeps) {
       const stopped = run('publishAsset', prepared?.args ?? args, a.assetId);
       if (stopped !== null) return stopped;
     }
+    for (const l of pack.libraries ?? []) {
+      const stopped = saveLibrary(l);
+      if (stopped !== null) return stopped;
+    }
     for (const s of pack.scripts ?? []) {
       const stopped = await publishScript(s);
       if (stopped !== null) return stopped;
@@ -385,7 +419,7 @@ export function createPackInstaller(deps: PackInstallerDeps) {
     const skipped: { op: string; id: string }[] = [];
     const skippedRefs = new Set<string>();
     for (const c of pack.commands) {
-      const id = packIds({ ...pack, assets: [], commands: [c] })[0]?.id ?? c.ref ?? [c.args['world'], c.args['name']].find((v) => typeof v === 'string') ?? c.op;
+      const id = packIds({ ...pack, assets: [], libraries: [], scripts: [], commands: [c] })[0]?.id ?? c.ref ?? [c.args['world'], c.args['name']].find((v) => typeof v === 'string') ?? c.op;
       if (isVoxelWorldOp(c.op) && voxels !== undefined && !refsIn(c.args).some((name) => skippedRefs.has(name))) {
         const v = await voxels.run(projectId, envelope(c));
         if (!v.ok) return { ok: false, status: 400, code: v.error.code, message: `${c.op} ${id}: ${v.error.message}`, added };

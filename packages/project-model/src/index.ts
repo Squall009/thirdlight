@@ -187,6 +187,8 @@ export {
   LOD_BIAS_MAX,
   LOD_BIAS_MIN,
   LOD_CULL_SIZE_DEFAULT,
+  LOD_ERROR_EXTRA,
+  LOD_ERROR_SCREEN,
   LOD_HYSTERESIS_DEFAULT,
   LOD_HYSTERESIS_MAX,
   LOD_REFERENCE_FOV_DEG,
@@ -194,6 +196,7 @@ export {
   LOD_SCREEN_SIZES_MAX,
   lodCullSizeOf,
   lodDistanceForSize,
+  lodErrorOf,
   lodScreenSizesFor,
   lodTuningOf,
   modelLodProblems,
@@ -793,6 +796,15 @@ export {
   validateSocketAttachComponent,
   type SocketAttachComponent,
 } from './sockets';
+export {
+  VIEW_ATTACH_CONFLICTS,
+  VIEW_ATTACH_FIELDS,
+  VIEW_ATTACH_LIMITS,
+  canonicalViewAttach,
+  validateViewAttachComponent,
+  type ViewAttachComponent,
+  type ViewAttachOverride,
+} from './view-attach';
 export {
   MODEL_SKELETON_MODES,
   PART_BONES_LISTED,

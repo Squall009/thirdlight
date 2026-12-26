@@ -109,7 +109,7 @@ export function useImportAgain(d: ImportAgainDeps): ImportAgain {
           </label>
         )}
         {models && yesNo('textures out of models', 'The images inside the GLB models become texture assets the models share', extract, setExtract)}
-        {models && yesNo('levels of detail', 'Generate _LOD levels for GLB models without their own', levels, setLevels)}
+        {models && yesNo('levels of detail', 'Coarser versions made for the GLB models that have none of their own, each drawn from where it cannot be told from the full model; characters drawn by the dozen need them', levels, setLevels)}
         <button className="tl-btn tl-btn--small" onClick={() => void importNow(sel)}>
           import again
         </button>

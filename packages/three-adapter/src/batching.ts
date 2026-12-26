@@ -84,6 +84,7 @@ import type { RegionUploadRenderer } from './region-texture';
 import { updateSceneMatrices } from './scene-matrices';
 import { CUTAWAY_MESH_KEY } from './cutaway-layer';
 import { STAND_INS_KEY } from './first-draws';
+import { heldSightOf } from './held-sight';
 import { LIGHT_LAYERS_KEY, objectLightLayers, ROOM_KEY, ROOM_VERTEX_KEYS, roomKeyOf } from './light-layers';
 import { objectSeeThrough, SEE_THROUGH_KEY, SUBJECT_DRAW_KEY } from './see-through';
 import { LOCAL_LIGHTS_KEY, objectLocalLights } from './local-lights';
@@ -280,6 +281,8 @@ export function batchRefusal(mesh: THREE.Mesh): string | null {
   // Values a script set on this object (per-object uniforms, its own data texture).
   if (mesh.userData[RUNTIME_VALUES_KEY] !== undefined) return 'run-time material parameters';
   if (mesh.userData[PAINT_PREVIEW_KEY] === true) return 'vertex paint preview';
+  // Held in the view, it is drawn by rules of its own (held-draws.ts).
+  if (heldSightOf(mesh) !== undefined) return 'held in the view';
   // Batches and merged cells draw for several objects: isolation hides them whole.
   if (mesh.userData[ISOLATED_DRAW_KEY] === true) return 'isolated';
   // A see-through subject never fades itself, which only a draw of its own can tell.

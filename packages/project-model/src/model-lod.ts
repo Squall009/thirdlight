@@ -9,8 +9,10 @@
  * these settings existed). A model's levels are its `<piece>_LOD<n>` nodes.
  *
  * - `lod.screenSizes` (on the model asset's record, its import settings):
- *   below `screenSizes[i]` level i+1 takes over. Absent entries use
- *   {@link LOD_SCREEN_SIZES_DEFAULT}, the engine's sizes before.
+ *   below `screenSizes[i]` level i+1 takes over. Absent entries use what the
+ *   level's node says of itself ({@link LOD_ERROR_EXTRA}: a generated level
+ *   takes over once the difference is too small to see), else
+ *   {@link LOD_SCREEN_SIZES_DEFAULT}.
  * - `lod.cullSize`: below it the model is not drawn at all (absent: always
  *   drawn, as before). Block layers never cull a model (a chunk is many).
  * - `lod_bias` (project setting, a quality setting): every switch point and
@@ -41,6 +43,28 @@ export const LOD_SCREEN_SIZES_DEFAULT: readonly number[] = [0.08, 0.03, 0.012, 0
  * before, as the default screen sizes roughly halve from level to level.
  */
 export const MESH_LOD_RATIOS_DEFAULT: readonly number[] = [0.5, 0.25, 0.125];
+/**
+ * The triangle shares a model's import asks for: those, then halves again for
+ * a dense one, whose eighth is still thousands of triangles (the generator
+ * makes none of those below {@link MODEL_LOD_LEAST_TRIANGLES}).
+ */
+export const MODEL_LOD_RATIOS: readonly number[] = [...MESH_LOD_RATIOS_DEFAULT, 1 / 16, 1 / 32, 1 / 64];
+/** The fewest triangles a level past the usual shares is made with: a coarser one would show only where a model is a few pixels. */
+export const MODEL_LOD_LEAST_TRIANGLES = 500;
+/**
+ * A level node's custom property (glTF `extras`, a Blender custom property):
+ * how far the level's surface lies from level 0's, as a share of the diameter
+ * of level 0's bounding sphere. Generated levels carry it.
+ */
+export const LOD_ERROR_EXTRA = 'lodError';
+/**
+ * What a level may differ by where it takes over, as a share of the screen
+ * height: three quarters of a pixel of 1080 lines. Side by side at that size
+ * the two levels of a character differ in single pixels of its outline and
+ * folds. The project's LOD bias moves every switch, for a finer or a cheaper
+ * picture.
+ */
+export const LOD_ERROR_SCREEN = 0.75 / 1080;
 /** The vertical field of view screen sizes are measured in (degrees). */
 export const LOD_REFERENCE_FOV_DEG = 50;
 /** Most switch points a model's settings may list (levels beyond use the last). */
@@ -109,12 +133,20 @@ export interface InstanceDensity {
   readonly min: number;
 }
 
+/** A level node's {@link LOD_ERROR_EXTRA} as it is read from a file (null: none, or no share of a size). */
+export function lodErrorOf(extras: unknown): number | null {
+  const v = isPlainObject(extras) ? extras[LOD_ERROR_EXTRA] : undefined;
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
+}
+
 /**
  * The screen size where each level after the first takes over (`levels - 1`
- * entries): the model's own, else the default for that level, kept below
- * the one before it (a model's own list may end above the defaults).
+ * entries), decreasing: the model's own, else where the level's error
+ * (`errors`, level 1 first; null: none known) is {@link LOD_ERROR_SCREEN} and
+ * no closer than the model filling the screen's height, else the default for
+ * that level.
  */
-export function lodScreenSizesFor(lod: ModelLodSettings | undefined, levels: number): number[] {
+export function lodScreenSizesFor(lod: ModelLodSettings | undefined, levels: number, errors: readonly (number | null)[] = []): number[] {
   const out: number[] = [];
   const own = lod?.screenSizes ?? [];
   const defaults = LOD_SCREEN_SIZES_DEFAULT;
@@ -123,10 +155,11 @@ export function lodScreenSizesFor(lod: ModelLodSettings | undefined, levels: num
       out.push(own[i]!);
       continue;
     }
-    const d = defaults[Math.min(i, defaults.length - 1)]!;
-    const prev = out[i - 1];
-    // Past the model's own list: the default, unless the list already ended below it (then half its last).
-    out.push(own.length > 0 && prev !== undefined && prev <= d ? prev / 2 : d);
+    const error = errors[i] ?? null;
+    const size = error !== null ? Math.min(1, LOD_ERROR_SCREEN / error) : defaults[Math.min(i, defaults.length - 1)]!;
+    const prev = out[i - 1] ?? Number.POSITIVE_INFINITY;
+    // Past the model's own list that ended below it: half its last. A level good enough where the one before it takes over is taken in its place.
+    out.push(prev > size ? size : own.length > 0 ? prev / 2 : Math.min(prev, size));
   }
   return out;
 }

@@ -186,7 +186,7 @@ export {
   validatePhaseList,
 } from './registry';
 export { interpolateTransformInto } from './interp';
-export { cameraBlendOf, interpolateCameraPose, type CameraPoseLike } from './camera-brain';
+export { cameraBlendOf, interpolateCameraPose, type CameraPoseLike, type DrawnLens } from './camera-brain';
 export { DECAL_SPAWN_LIMITS, EFFECT_LIVE_HANDLES, PRESENTATION_MAX_REQUESTS_PER_STEP, effectParametersOf, effectParametersProblem, prefabDecal, type RuntimeEffectParameter, type RuntimeEffectParameters } from './presentation-requests';
 export { catchUpSteps, DROP_THROUGH_STEPS, EFFECT_MAX_QUEUED_REQUESTS, MAX_CATCHUP_SECONDS, SETTLE_PREROLL_STEPS, engineTimingSteps } from './runtime';
 export { instantiateRuntime } from './runtime-instantiate';
@@ -265,6 +265,8 @@ export { SpritePlayer, type SpritePlayState } from './sprite-player';
 export type { SpritePicture, SpriteSave, SpritesSave } from './sprite-system';
 // Sockets and the rig poser (model nodes posed by an animator pose, as three.js poses them).
 export { MAX_SOCKET_ATTACHMENTS, SocketSystem, type SocketAttachment, type SocketHost } from './sockets';
+// What is held in the view, as the renderer places it.
+export { authoredPlaceOf, heldPlaceOf, type HeldObject } from './held-view';
 export { RigPoser, sampleChannel } from './rig-pose';
 // Every realized entity's world matrix in flat arrays (the renderer places its drawables from them).
 export { WorldMatrices } from './world-matrices';

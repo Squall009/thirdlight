@@ -18,7 +18,7 @@ import { CAMERA_PATH_FIELDS, CAMERA_REGION_FIELDS, VIRTUAL_CAMERA_FIELDS, valida
 import { validateRetiredValue } from '@thirdlight/project-model';
 import { ANIMATION_ROLE_KEYS, validateBehaviorGroupComponent } from '@thirdlight/project-model';
 import { SPLINE_FIELDS, validateSplineComponent } from '@thirdlight/project-model';
-import { SOCKET_ATTACH_FIELDS, validateSocketAttachComponent } from '@thirdlight/project-model';
+import { SOCKET_ATTACH_FIELDS, validateSocketAttachComponent, validateViewAttachComponent, VIEW_ATTACH_FIELDS } from '@thirdlight/project-model';
 import { BLOCK_COMPONENTS, CLIMB_MARK_FIELDS, LEDGE_FIELDS, NET_OBJECT_FIELDS, NET_TRANSFORM_FIELDS, validateAnimatorComponent, validateFogVolumeComponent, validateMaterialMapping, validateMaterialParamsComponent, validateEffectComponent } from '@thirdlight/project-model';
 import {
   validateInstancesComponent,
@@ -67,6 +67,8 @@ export const COMPONENT_FIELD_ORDER_V3: Record<V3OwnedComponent, readonly string[
   cameraPath: CAMERA_PATH_FIELDS,
   // Sockets (project-model sockets.ts field order).
   socketAttach: SOCKET_ATTACH_FIELDS,
+  // Held in a camera's view (project-model view-attach.ts field order).
+  viewAttach: VIEW_ATTACH_FIELDS,
   // A retired block layer and a prop's block footprint: kept as stored (replaced whole; only removing passes the retired-format check).
   blockLayer: [],
   blockFootprint: [],
@@ -157,6 +159,7 @@ export const V3_COMPONENTS: readonly V3OwnedComponent[] = [
   'cameraPath',
   // v4 scenes only.
   'socketAttach',
+  'viewAttach',
   // v4 scenes only.
   'blockLayer',
   // v4 scenes only.
@@ -321,6 +324,9 @@ export function validateV3ComponentValue(
       break;
     case 'socketAttach':
       validateSocketAttachComponent(value, path, errors as unknown as Parameters<typeof validateSocketAttachComponent>[2]);
+      break;
+    case 'viewAttach':
+      validateViewAttachComponent(value, path, errors as unknown as Parameters<typeof validateViewAttachComponent>[2]);
       break;
     case 'fogVolume':
       validateFogVolumeComponent(value, path, errors as unknown as Parameters<typeof validateFogVolumeComponent>[2]);

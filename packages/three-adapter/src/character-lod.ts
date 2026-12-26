@@ -11,7 +11,9 @@
  *   at it, drawn by a copy of its mesh at each coarser level).
  * - Switch distances come from the rig's `lod` settings (the object's own over
  *   the asset's) on the character's bind-pose radius, as a model's LOD group
- *   takes them from its LOD0 radius; a cull size adds the empty last level.
+ *   takes them from its LOD0 radius; without settings, a level of the
+ *   character is as good as its worst member's (the levels' own errors). A
+ *   cull size adds the empty last level.
  * - The rig's skinned meshes are taken out of the LOD groups its file made
  *   (a group left drawing nothing goes, its bones back in its place), so the
  *   rig is switched by this one alone; its meshes without bones keep theirs.
@@ -20,24 +22,20 @@ import { lodCullSizeOf, lodScreenSizesFor, type ModelLodSettings } from '@thirdl
 import * as THREE from 'three';
 
 import { LOD_CULL_LEVEL_KEY, LOD_LEVEL_KEY, LOD_MODEL_SCALE_KEY } from './lod-switch';
-import { addLevels } from './pieces';
+import { addLevels, growByBind, levelErrorIn, type PieceLevel } from './pieces';
 import { isDrawable } from './render-graph';
 
 /** The character's one switch's name. */
 export const CHARACTER_LOD_NAME = 'character_LOD';
 
-/** One drawn thing of a character: at its `level` of `levels`; `make` gives its object for one character level. */
-export interface CharacterLodMember {
-  readonly level: number;
-  readonly levels: number;
+/** One drawn thing of a character; `make` gives its object for one character level. */
+export interface CharacterLodMember extends PieceLevel {
   make(): THREE.Object3D;
 }
 
 /** A rig instance's skinned mesh and its level in the file's LOD group (0 of 1 outside one). */
-export interface RigLodMesh {
+export interface RigLodMesh extends PieceLevel {
   readonly mesh: THREE.SkinnedMesh;
-  readonly level: number;
-  readonly levels: number;
 }
 
 /**
@@ -46,11 +44,13 @@ export interface RigLodMesh {
  */
 export function takeRigMeshes(glbRoot: THREE.Object3D): RigLodMesh[] {
   const out: RigLodMesh[] = [];
-  const touched = new Set<THREE.LOD>();
+  /** The LOD groups that held one, and the bind bounds of their finest level. */
+  const touched = new Map<THREE.LOD, THREE.Box3>();
   glbRoot.traverse((o) => {
     if ((o as THREE.SkinnedMesh).isSkinnedMesh !== true) return;
     let level = 0;
     let levels = 1;
+    let error: number | null = 0;
     let child: THREE.Object3D = o;
     for (let n = o.parent; n !== null && child !== glbRoot; child = n, n = n.parent) {
       const lod = n as THREE.LOD;
@@ -58,13 +58,19 @@ export function takeRigMeshes(glbRoot: THREE.Object3D): RigLodMesh[] {
       if (at < 0) continue;
       level = at;
       levels = lod.levels.filter((l) => l.object.userData[LOD_CULL_LEVEL_KEY] !== true).length;
-      touched.add(lod);
+      let finest = touched.get(lod);
+      if (finest === undefined) {
+        const box = new THREE.Box3();
+        lod.levels[0]!.object.traverse((x) => void ((x as THREE.SkinnedMesh).isSkinnedMesh === true && growByBind(box, x as THREE.SkinnedMesh)));
+        touched.set(lod, (finest = box));
+      }
+      error = levelErrorIn(finest, level, child.userData);
       break;
     }
-    out.push({ mesh: o as THREE.SkinnedMesh, level, levels });
+    out.push({ mesh: o as THREE.SkinnedMesh, level, levels, error });
   });
   for (const m of out) m.mesh.removeFromParent();
-  for (const lod of touched) {
+  for (const lod of touched.keys()) {
     let draws = false;
     lod.traverse((x) => void (x !== lod && isDrawable(x) && (draws = true)));
     if (draws) continue;
@@ -100,9 +106,14 @@ export function buildCharacterLod(members: readonly CharacterLodMember[], radius
     for (const m of members) if (Math.min(k, m.levels - 1) === m.level) g.add(m.make());
     groups.push(g);
   }
+  // What each level after the first differs by, as a share of the character's size: its worst member's (null: one does not say).
+  const errors = Array.from({ length: count - 1 }, (_, i): number | null => {
+    const shown = members.filter((m) => Math.min(i + 1, m.levels - 1) === m.level).map((m) => m.error);
+    return radius <= 0 || shown.includes(null) ? null : Math.max(...(shown as number[])) / (2 * radius);
+  });
   const group = new THREE.LOD();
   group.name = CHARACTER_LOD_NAME;
-  addLevels(group, groups, radius, lodScreenSizesFor(lod, count), lodCullSizeOf(lod));
+  addLevels(group, groups, radius, lodScreenSizesFor(lod, count, errors), lodCullSizeOf(lod));
   // Its radius is measured in the rig instance's frame, with the file's node scales in.
   group.userData[LOD_MODEL_SCALE_KEY] = 1;
   return group;

@@ -42,6 +42,8 @@ export interface SelectionGizmoHost {
   readonly queries: SceneQueries;
   readonly copies: CopySelection;
   readonly mode: () => GizmoMode;
+  /** The entity is held in a camera's view: it is moved along its own axes, not the world's. */
+  readonly inView: (entityId: string) => boolean;
   readonly snapping: () => boolean;
   readonly gestureBegin: (entityId: string) => void;
   readonly gestureFrame: (entityId: string, t: GizmoTransform) => void;
@@ -237,6 +239,7 @@ export class SelectionGizmo {
       if (!this.drag) this.placeFrame(id);
       if (this.gizmo.object !== target) this.gizmo.attach(target);
       this.gizmo.setMode(mode);
+      this.gizmo.setSpace(!copy && this.host.inView(id) ? 'local' : 'world');
       this.lockTo(target === this.proxy ? lock : null, mode);
       this.target = id;
     } else {

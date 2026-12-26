@@ -283,6 +283,7 @@ export class Viewport {
       planes: () => this.helpers.planes,
       shownIcons: () => this.entityOverlays.shownIcons(),
       structureBox: (id) => this.voxels.structureBox(id),
+      inView: (id) => this.cameras.held.has(id),
     });
     this.copies = new CopySelection({
       adapter: () => this.adapter,
@@ -356,6 +357,7 @@ export class Viewport {
       projected: () => this.projected,
       selectedId: () => this.selectedId,
       dragged: (id) => this.gizmo.holds(id),
+      settling: (id) => this.gizmo.settling.has(id),
       requestRender: () => this.requestRender(),
     });
     this.tools = this.makeTools(canvas);
@@ -365,6 +367,7 @@ export class Viewport {
       if (!this.views.map.isOpen) this.framing.moved();
     });
 
+    const { held } = this.cameras;
     this.gizmo = new SelectionGizmo(canvas, {
       camera: this.camera,
       orbit: this.orbit,
@@ -374,10 +377,21 @@ export class Viewport {
       queries: this.queries,
       copies: this.copies,
       mode: () => this.gizmoMode,
-      snapping: () => this.snapping(),
-      gestureBegin: (id) => this.cb.onGestureBegin(id),
-      gestureFrame: (id, t) => this.cb.onGestureFrame(id, t),
-      gestureEnd: (id, t, others) => void this.cb.onGestureEnd(id, t, others),
+      inView: (id) => held.has(id),
+      // The grid is the world's: its steps are too wide for what is held at arm's length.
+      snapping: () => this.snapping() && !held.has(this.gizmo.targetId ?? ''),
+      gestureBegin: (id) => {
+        if (!held.has(id)) this.cb.onGestureBegin(id);
+      },
+      gestureFrame: (id, t) => {
+        if (!held.has(id)) this.cb.onGestureFrame(id, t);
+      },
+      gestureEnd: (id, t, others) => {
+        // What is held in a view stores its place there, not a transform.
+        const place = held.edit(id, t);
+        if (place !== null) this.cb.onHandleEdit?.(id, 'viewAttach', { ...place });
+        else void this.cb.onGestureEnd(id, t, others);
+      },
       copyTransform: (id, index, t) => this.cb.onCopyTransform?.(id, index, t),
       requestRender: () => this.requestRender(),
     });

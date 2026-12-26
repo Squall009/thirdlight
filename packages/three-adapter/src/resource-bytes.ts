@@ -56,11 +56,13 @@ export function objectResidentBytes(root: THREE.Object3D): ObjectResidentBytes {
       }
     }
   });
-  let geometry = 0;
+  // Attributes may lie in one array between them (interleaved), and geometries may share theirs (the levels of one mesh).
+  const arrays = new Set<THREE.TypedArray>();
   for (const g of geometries) {
-    for (const a of Object.values(g.attributes)) geometry += (a as THREE.BufferAttribute).array?.byteLength ?? 0;
-    geometry += g.index?.array.byteLength ?? 0;
+    for (const a of [...Object.values(g.attributes), g.index]) if (a?.array !== undefined) arrays.add(a.array);
   }
+  let geometry = 0;
+  for (const array of arrays) geometry += array.byteLength;
   let texture = 0;
   for (const t of textures.values()) texture += textureByteSize(t);
   return { bytes: geometry + texture, textures: { count: textures.size, bytes: texture } };

@@ -72,6 +72,7 @@ import { kindBatchWarm, warmSetShadowsFromUrl, warmShownModels } from './program
 import { colourWriteMissed } from './surface-cache-read';
 import { NextPicture } from './next-picture';
 import { listenBuildReleased, pinBuilds } from './node-builds';
+import { HeldObjects } from './held-objects';
 import { INSTANCE_SET_KEY } from './instancing';
 import { ProgramsAfterReady } from './programs-after-ready';
 import { createProbeLightingHost } from './probe-grids';
@@ -232,6 +233,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   // An editor's edit mode drawing only the objects it edits.
   const isolation = new IsolationView({ scene, entityOf: (o) => surface.entityOf?.(o) ?? null, node: (id) => graph.node(id), regroup: (o) => batcher?.touch(o), shadowsChanged: () => staticShadows?.bump() });
   const leftOut = new LeftOutView({ nodes: (id) => graph.subtreeNodes(id), regroup: (o) => batcher?.touch(o) });
+  const held = new HeldObjects({ ids: () => entities.heldIds, nodes: (id) => graph.subtreeNodes(id), world: graph.world, update: () => graph.update(), regroup: (o) => batcher?.touch(o), shadowsChanged: () => staticShadows?.bump() });
   // Redefined project materials: block chunks' UVs follow, then the meshes wearing them are grouped again.
   materials.listenReassigned(batcher === null ? null : (root) => batcher.touch(root));
   const level = createAdapterLevel({
@@ -479,7 +481,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   clustersNow = clusters;
   clusters.syncLight();
   const parts: AdapterParts = {
-    opts, scene, state, graph, materials, effects, entities, sprites, scenes, models, renderer, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, skinPalettes, viewCull, isolation, leftOut, occlusion, precompile, turns, qualityControl, renderControl, gpuTiming, gpuLoad,
+    opts, scene, state, graph, materials, effects, entities, sprites, scenes, models, renderer, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, skinPalettes, viewCull, isolation, leftOut, held, occlusion, precompile, turns, qualityControl, renderControl, gpuTiming, gpuLoad,
     afterReady: new ProgramsAfterReady(),
     clockStart, selectLights, regroupEntity,
     environmentFrame: {

@@ -670,19 +670,18 @@ export class GameplayBlocks {
     this.primitives.setInactive(ids);
   }
 
-  hiddenEntities(): ReadonlySet<string> {
-    return this.hidden;
-  }
-
-  /** The hidden objects with the switched-off ones (`off`, rebuilt on every change): what the renderer leaves out. */
+  /**
+   * The hidden objects with those in `off`: what the renderer leaves out. A new set after every change and never one
+   * that still changes, because the renderer tells a change by it (one object hidden and another shown in the same
+   * step leave the size as it was).
+   */
   hiddenWith(off: ReadonlySet<string>): ReadonlySet<string> {
-    if (off.size === 0) return this.hidden;
     if (this.hidden.size === 0) return off;
     const u = this.hiddenUnion;
-    if (u === null || u.off !== off || u.version !== this.hiddenVersion) {
-      this.hiddenUnion = { off, version: this.hiddenVersion, set: new Set([...this.hidden, ...off]) };
-    }
-    return this.hiddenUnion!.set;
+    if (u !== null && u.off === off && u.version === this.hiddenVersion) return u.set;
+    const set = new Set([...this.hidden, ...off]);
+    this.hiddenUnion = { off, version: this.hiddenVersion, set };
+    return set;
   }
 
   countersView(): Record<string, number> {

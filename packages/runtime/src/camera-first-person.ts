@@ -71,9 +71,9 @@ export interface FirstPersonCamera {
  */
 const TRAIL_MAX = 0.5;
 /**
- * How near the eyes a view counts as inside the target (m): a head and its
- * shoulders reach about as far, so a blend out of the eyes shows the body
- * once it has left it.
+ * How near a camera a view counts as at it (m): a head and its shoulders reach
+ * about as far, so a blend out of someone's eyes shows the body, and lets go of
+ * what is held in their view, once it has left them.
  */
 const INSIDE_TARGET = 0.5;
 /** The eased lean's fastest, in full leans per lean time: the slope of the ease at its middle. */
@@ -259,9 +259,14 @@ export class LeftOutList {
   }
 }
 
-/** What a view inside a first person camera's target leaves out of the picture: the target (null: nothing; the view is not in it, or the camera shows it). */
-export function targetLeftOut(s: FirstPersonCamera | null, eye: readonly number[]): string | null {
-  if (s === null || s.data.rig !== 'firstPerson' || s.data.showTarget === true || s.target === null) return null;
+/** Whether a view at `eye` is at this camera's place, or near enough to be inside what that camera sits in. */
+export function isAt(s: { readonly pose: CameraPose } | null, eye: readonly number[]): boolean {
+  if (s === null) return false;
   const p = s.pose.position;
-  return Math.hypot(p[0] - eye[0]!, p[1] - eye[1]!, p[2] - eye[2]!) < INSIDE_TARGET ? s.target : null;
+  return Math.hypot(p[0] - eye[0]!, p[1] - eye[1]!, p[2] - eye[2]!) < INSIDE_TARGET;
+}
+
+/** What a view at a camera's place leaves out of the picture: a first person camera's target, which it is inside of (null: nothing; another rig, or the camera shows it). */
+export function targetLeftOut(s: FirstPersonCamera | null): string | null {
+  return s !== null && s.data.rig === 'firstPerson' && s.data.showTarget !== true ? s.target : null;
 }

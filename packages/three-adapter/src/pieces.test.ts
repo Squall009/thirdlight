@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
-import { LOD_REFERENCE_FOV_DEG } from '@thirdlight/project-model';
+import { LOD_ERROR_SCREEN, LOD_REFERENCE_FOV_DEG } from '@thirdlight/project-model';
 
 import { LOD_CULL_LEVEL_KEY } from './lod-switch';
 import { TRIM_DATA_ATTRIBUTE } from './trim-data-attribute';
@@ -121,6 +121,17 @@ describe('applyLodGroups', () => {
     stripCollisionNodes(plain);
     applyLodGroups(plain, { screenSizes: [0.2, 0.1] });
     expect(plain.children.some((c) => c.name === 'flower')).toBe(true);
+  });
+
+  it('a level whose node says how far it lies from the finest takes over where that is too small to see', () => {
+    const root = kit();
+    stripCollisionNodes(root);
+    // As the loader leaves a node's glTF extras.
+    root.children.find((c) => c.name === 'rock_LOD1')!.userData['lodError'] = 0.005;
+    applyLodGroups(root);
+    const lod = root.children.find((c) => c.name === 'rock_LOD') as THREE.LOD;
+    const r = new THREE.Box3().setFromObject(lod.levels[0]!.object).getBoundingSphere(new THREE.Sphere()).radius;
+    expect(lod.levels.map((l) => l.distance)).toEqual([0, expect.closeTo(lodDistanceForSize(r, LOD_ERROR_SCREEN / 0.005), 6), expect.closeTo(lodSwitchDistance(r, 2), 6)]);
   });
 
   it('a model without levels is culled below its cull size through one LOD around all of it', () => {

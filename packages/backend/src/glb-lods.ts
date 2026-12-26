@@ -8,21 +8,30 @@
  * `<name>_LOD1…` beside it (the same transform, the same vertex data, a new
  * index list per primitive), which is the authored-level naming the engine
  * already reads: the levels form one LOD group, a piece keeps its base name,
- * and the collision fallback still takes LOD0. A model that already has
- * authored levels is left as it is. Nodes that are animated, carry morph
- * targets or children, draw anything but triangles, or whose geometry is
- * compressed or not plain float positions are left as they are and named in
- * the report. Skinned nodes too, unless `skinned` is asked (a swappable
- * part's file): then each level keeps the node's skin and the same vertices
- * with their joints and weights, so it bends with the body as LOD0 does.
+ * and the collision fallback still takes LOD0. A skinned node's levels keep
+ * its skin, their vertices their joints and weights, so they bend with the
+ * body as LOD0 does. A model that already has authored levels is left as it
+ * is. Nodes that are animated, carry morph targets or children, draw anything
+ * but triangles, or whose geometry is compressed or not plain float positions
+ * are left as they are and named in the report.
  *
- * Pure byte work: the new index lists are appended to the binary chunk;
- * everything else in the file is kept byte for byte.
+ * The simplifier weighs the normals and texture coordinates with the shape,
+ * and sees a skinned mesh bent (`glb-shapes.ts`). Each level says how far it
+ * is from LOD0 (the node's `lodError`), so it takes over as soon as nobody can
+ * tell; a level the next one would replace even with the model filling the
+ * screen is not made. The levels' triangles, and LOD0's, are put in an order
+ * that has the GPU work out fewer vertices (not a see-through surface's: they
+ * blend in the file's order).
+ *
+ * Pure byte work: the new index lists are appended to the binary chunk; but
+ * for the order of LOD0's triangles, everything else in the file is kept byte
+ * for byte.
  */
 import type { MeshSimplifier, SimplifiedMesh } from '@thirdlight/asset-pipeline';
-import { MESH_LOD_RATIOS_DEFAULT } from '@thirdlight/project-model/limits';
-
+import { LOD_ERROR_EXTRA, LOD_ERROR_SCREEN, MESH_LOD_RATIOS_DEFAULT, MODEL_LOD_LEAST_TRIANGLES, MODEL_LOD_RATIOS } from '@thirdlight/project-model/limits';
 import { glbBytes, isPlainObject, readGlb } from '@thirdlight/shared';
+
+import { bentPoses, byteOffsetOf, COMPONENT, glbFile, list, primitiveShape, sizeOf, type GlbFile, type Json, type PrimitiveShape } from './glb-shapes';
 
 /** What a generation did. */
 export interface GlbLodReport {
@@ -40,109 +49,133 @@ export interface GlbLodReport {
   authored?: true;
 }
 
-type Json = Record<string, unknown>;
-const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+/** Whether a model's file draws a mesh by bones (one that cannot be read has none: its import says what is wrong with it). */
+export function hasBones(glb: Uint8Array): boolean {
+  const parts = readGlb(glb);
+  return typeof parts !== 'string' && list(parts.json['nodes']).some((n) => isPlainObject(n) && typeof n['mesh'] === 'number' && typeof n['skin'] === 'number');
+}
+
 const LOD_RE = /_LOD\d+$/i;
 // Collision and occluder nodes are never drawn as render levels: they keep their one mesh.
 const HELPER_RE = /_(COL|OCC)$/i;
-const FLOAT = 5126;
-const INDEX_TYPES: Readonly<Record<number, number>> = { 5121: 1, 5123: 2, 5125: 4 };
 const ELEMENT_ARRAY_BUFFER = 34963;
 
-/** One primitive's readable geometry, or why it cannot be simplified. */
-function primitiveGeometry(json: Json, bin: Uint8Array, prim: unknown): { positions: Float32Array; indices: Uint32Array | null } | string {
-  if (!isPlainObject(prim)) return 'a primitive is not an object';
-  if (prim['mode'] !== undefined && prim['mode'] !== 4) return 'it draws lines or points';
-  if (prim['targets'] !== undefined) return 'it has morph targets';
-  if (isPlainObject(prim['extensions']) && Object.keys(prim['extensions']).some((k) => /draco|compression/i.test(k))) return 'its geometry is compressed';
-  const attrs = isPlainObject(prim['attributes']) ? prim['attributes'] : {};
-  const accessors = list(json['accessors']);
-  const views = list(json['bufferViews']);
-  const read = (index: unknown, components: number, componentTypes: readonly number[]): { data: number[]; count: number } | string => {
-    const acc = typeof index === 'number' ? accessors[index] : undefined;
-    if (!isPlainObject(acc)) return 'an accessor is missing';
-    if (acc['sparse'] !== undefined) return 'an accessor is sparse';
-    const type = acc['componentType'] as number;
-    if (!componentTypes.includes(type)) return componentTypes.includes(FLOAT) ? 'its positions are not plain floats' : 'its indices are not integers';
-    const bv = views[acc['bufferView'] as number];
-    if (!isPlainObject(bv) || (bv['buffer'] ?? 0) !== 0 || bv['extensions'] !== undefined) return 'its data is not in the file\'s binary chunk';
-    const size = type === FLOAT ? 4 : (INDEX_TYPES[type] ?? 4);
-    const stride = typeof bv['byteStride'] === 'number' ? bv['byteStride'] : size * components;
-    const start = ((bv['byteOffset'] as number | undefined) ?? 0) + ((acc['byteOffset'] as number | undefined) ?? 0);
-    const count = acc['count'] as number;
-    if (!Number.isInteger(count) || count < 0 || start + (count - 1) * stride + size * components > bin.byteLength) return 'an accessor runs past the binary chunk';
-    const view = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
-    const data: number[] = new Array(count * components);
-    for (let i = 0; i < count; i++) {
-      for (let c = 0; c < components; c++) {
-        const at = start + i * stride + c * size;
-        data[i * components + c] = type === FLOAT ? view.getFloat32(at, true) : size === 1 ? view.getUint8(at) : size === 2 ? view.getUint16(at, true) : view.getUint32(at, true);
-      }
-    }
-    return { data, count };
-  };
-  const acc = accessors[attrs['POSITION'] as number];
-  if (!isPlainObject(acc) || acc['type'] !== 'VEC3') return 'it has no xyz positions';
-  const pos = read(attrs['POSITION'], 3, [FLOAT]);
-  if (typeof pos === 'string') return pos;
-  if (prim['indices'] === undefined) return { positions: new Float32Array(pos.data), indices: null };
-  const idx = read(prim['indices'], 1, [5121, 5123, 5125]);
-  if (typeof idx === 'string') return idx;
-  if (idx.data.some((i) => i >= pos.count)) return 'an index points past its vertices';
-  return { positions: new Float32Array(pos.data), indices: new Uint32Array(idx.data) };
+/** An index list in the binary chunk (index data is always packed). */
+interface IndexSpan {
+  readonly from: number;
+  readonly to: number;
+  readonly size: number;
 }
 
-/** A mesh's levels 1…: per level, one index list per primitive (null: the primitive draws its own indices there). */
+/**
+ * The index lists of the file whose triangles may be put in another order where they stand, by accessor: not one a
+ * see-through surface or anything but triangles is drawn by, nor one that shares bytes with another list.
+ */
+function orderable({ json }: GlbFile): Map<number, IndexSpan> {
+  const spans = new Map<number, IndexSpan>();
+  const fixed = new Set<number>();
+  for (const mesh of list(json['meshes'])) for (const p of isPlainObject(mesh) ? list(mesh['primitives']) : []) {
+    const index = isPlainObject(p) ? p['indices'] : undefined;
+    const acc = typeof index === 'number' ? list(json['accessors'])[index] : undefined;
+    const bv = isPlainObject(acc) ? list(json['bufferViews'])[acc['bufferView'] as number] : undefined;
+    if (!isPlainObject(p) || typeof index !== 'number' || !isPlainObject(acc) || !isPlainObject(bv)) continue;
+    const from = byteOffsetOf(bv, acc);
+    const size = COMPONENT[acc['componentType'] as number]?.bytes ?? 0;
+    spans.set(index, { from, to: from + (acc['count'] as number) * size, size });
+    if (blends(json, p) || (p['mode'] ?? 4) !== 4) fixed.add(index);
+  }
+  const inPlace = [...spans].sort(([, a], [, b]) => a.from - b.from);
+  let last: number | null = null;
+  for (const [index, span] of inPlace) {
+    if (last !== null && span.from < spans.get(last)!.to) for (const i of [last, index]) fixed.add(i);
+    if (last === null || span.to > spans.get(last)!.to) last = index;
+  }
+  return new Map(inPlace.filter(([index]) => !fixed.has(index)));
+}
+
+/** Whether a primitive is drawn see-through (its triangles blend in the order they are listed). */
+function blends(json: Json, prim: Json): boolean {
+  const m = list(json['materials'])[prim['material'] as number];
+  return isPlainObject(m) && m['alphaMode'] === 'BLEND';
+}
+
+/** One generated level of a mesh. */
+interface MeshLevel {
+  /** One index list per primitive (null: the primitive draws its own indices there). */
+  readonly indices: readonly (Uint32Array | null)[];
+  /** How far it lies from LOD0 (`lodError`). */
+  readonly error: number;
+}
+
 interface MeshLevels {
-  levels: (Uint32Array | null)[][];
-  /** The mesh's triangles at LOD0. */
-  base: number;
+  readonly levels: MeshLevel[];
+  /** Each primitive's own index list (null: it draws its vertices in order). */
+  readonly own: readonly (Uint32Array | null)[];
   /** Each primitive's triangles at LOD0. */
-  primTris: number[];
+  readonly primTris: number[];
 }
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+/** What a level that lies on LOD0 (a flat one) is given as its error: one to go by, far below any that shows. */
+const LEAST_ERROR = 1e-6;
+/** Three figures are enough of an error, and keep it short in the file. */
+const rounded = (v: number): number => Number(v.toPrecision(3));
 
 /** One mesh's levels, or why it gets none. A primitive the simplifier cannot make simpler keeps its own indices at every level. */
-function meshLevels(json: Json, bin: Uint8Array, mesh: unknown, simplifier: MeshSimplifier, ratios: readonly number[], report: GlbLodReport): MeshLevels | string {
+function meshLevels(file: GlbFile, mesh: unknown, skin: unknown, simplifier: MeshSimplifier, ratios: readonly number[], report: GlbLodReport): MeshLevels | string {
   if (!isPlainObject(mesh)) return 'its mesh is missing';
-  const per: SimplifiedMesh[][] = [];
-  const primTris: number[] = [];
-  for (const p of list(mesh['primitives'])) {
-    const g = primitiveGeometry(json, bin, p);
+  const prims = list(mesh['primitives']);
+  const poses = bentPoses(file, skin);
+  const shapes: PrimitiveShape[] = [];
+  for (const p of prims) {
+    const g = primitiveShape(file, p, poses);
     if (typeof g === 'string') return g;
-    primTris.push((g.indices?.length ?? g.positions.length / 3) / 3);
+    shapes.push(g);
+  }
+  const primTris = shapes.map((g) => (g.mesh.indices?.length ?? g.rest.length / 3) / 3);
+  const triangles = primTris.reduce((a, b) => a + b, 0);
+  const shares = ratios.filter((r, i) => i < MESH_LOD_RATIOS_DEFAULT.length || r * triangles >= MODEL_LOD_LEAST_TRIANGLES);
+  const per: SimplifiedMesh[][] = [];
+  for (const g of shapes) {
     try {
-      per.push(simplifier.levels(g, ratios));
+      per.push(simplifier.levels(g.mesh, shares, { fromFull: true }));
     } catch (e) {
       return `the simplifier failed on a primitive: ${messageOf(e)}`;
     }
   }
   const count = Math.max(0, ...per.map((l) => l.length));
   if (count === 0) return 'it cannot get simpler within the error bound';
+  const across = Math.hypot(...sizeOf(shapes.map((g) => g.rest)));
+  if (!(across > 0)) return 'it has no size';
   // A primitive that stopped earlier draws its last level at the coarser ones; one with no level keeps its own indices.
-  const levels: (Uint32Array | null)[][] = [];
-  for (let l = 0; l < count; l++) levels.push(per.map((p) => (p.length === 0 ? null : p[Math.min(l, p.length - 1)]!.indices)));
+  const at = (p: readonly SimplifiedMesh[], l: number): SimplifiedMesh | null => p[Math.min(l, p.length - 1)] ?? null;
+  const errors = Array.from({ length: count }, (_, l) => Math.max(...per.map((p) => at(p, l)?.errorAbsolute ?? 0)) / across);
+  // A level the next one is as good as, however close the view, would never be drawn.
+  const first = errors.findIndex((_, l) => l === count - 1 || errors[l + 1]! > LOD_ERROR_SCREEN);
+  const levels = errors.slice(first).map((error, l): MeshLevel => ({ error, indices: per.map((p, k) => {
+    const s = at(p, first + l);
+    return s === null || blends(file.json, prims[k] as Json) ? (s?.indices ?? null) : simplifier.order(s.indices);
+  }) }));
   for (const p of per) for (const s of p) report.maxError = Math.max(report.maxError, s.error);
-  return { levels, base: primTris.reduce((a, b) => a + b, 0), primTris };
+  return { levels, own: shapes.map((g) => g.mesh.indices as Uint32Array | null), primTris };
 }
 
 /**
  * The GLB with generated levels (`glb: null`: none could be made, the model
  * has authored ones, or the file cannot be read; the report says which).
  * `ratios` are the triangle shares of levels 1… (default
- * {@link MESH_LOD_RATIOS_DEFAULT}).
+ * {@link MODEL_LOD_RATIOS}; the last ones for a dense mesh only).
  */
-export function generateGlbLods(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly number[] = MESH_LOD_RATIOS_DEFAULT, options: { skinned?: boolean } = {}): { glb: Uint8Array | null; report: GlbLodReport | { error: string } } {
+export function generateGlbLods(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly number[] = MODEL_LOD_RATIOS): { glb: Uint8Array | null; report: GlbLodReport | { error: string } } {
   // A file this cannot handle gets a reason the importer can show, never an internal error.
   try {
-    return generate(glb, simplifier, ratios, options.skinned === true);
+    return generate(glb, simplifier, ratios);
   } catch (e) {
     return { glb: null, report: { error: `levels of detail could not be made: ${messageOf(e)}` } };
   }
 }
 
-function generate(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly number[], skinned: boolean): { glb: Uint8Array | null; report: GlbLodReport | { error: string } } {
+function generate(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly number[]): { glb: Uint8Array | null; report: GlbLodReport | { error: string } } {
   const parts = readGlb(glb);
   if (typeof parts === 'string') return { glb: null, report: { error: parts } };
   const json = structuredClone(parts.json);
@@ -153,19 +186,17 @@ function generate(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly 
   const nodes = list(json['nodes']);
   if (nodes.some((n) => isPlainObject(n) && typeof n['name'] === 'string' && LOD_RE.test(n['name']))) return { glb: null, report: { ...report, authored: true } };
   const meshes = list(json['meshes']);
-  // Nodes an animation moves: a level beside one would stand still.
+  // Nodes an animation moves: a level beside one would stand still (a skinned one stands where its joints put it).
   const animated = new Set<number>();
   for (const a of list(json['animations'])) for (const c of isPlainObject(a) ? list(a['channels']) : []) if (isPlainObject(c) && isPlainObject(c['target']) && typeof c['target']['node'] === 'number') animated.add(c['target']['node']);
-  const parentOf = new Map<number, number>();
-  nodes.forEach((n, i) => {
-    if (isPlainObject(n)) for (const c of list(n['children'])) if (typeof c === 'number') parentOf.set(c, i);
-  });
-  // Per mesh: its levels (each a list of index arrays, one per primitive; null: the primitive keeps its own indices), made once however many nodes draw it.
+  const file = glbFile(json, bin);
+  const ownLists = orderable(file);
+  // Per mesh: its levels, made once however many nodes draw it (by the joints of the first that does).
   const made = new Map<number, MeshLevels | string>();
-  const levelsOf = (meshIndex: number): MeshLevels | string => {
+  const levelsOf = (meshIndex: number, skin: unknown): MeshLevels | string => {
     const cached = made.get(meshIndex);
     if (cached !== undefined) return cached;
-    const out = meshLevels(json, bin, meshes[meshIndex], simplifier, ratios, report);
+    const out = meshLevels(file, meshes[meshIndex], typeof skin === 'number' ? list(json['skins'])[skin] : undefined, simplifier, ratios, report);
     made.set(meshIndex, out);
     return out;
   };
@@ -205,10 +236,6 @@ function generate(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly 
     const name = (named.get(own) ?? 0) > 1 ? `${own}.${i}` : own;
     const skip = (reason: string): void => void report.skipped.push({ node: name, reason });
     if (HELPER_RE.test(name)) continue;
-    if (node['skin'] !== undefined && !skinned) {
-      skip('it is skinned');
-      continue;
-    }
     if (list(node['children']).length > 0) {
       skip('it has children (they would show at its finest level only)');
       continue;
@@ -217,18 +244,18 @@ function generate(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly 
       skip('it has morph weights');
       continue;
     }
-    if (animated.has(i)) {
+    if (animated.has(i) && node['skin'] === undefined) {
       skip('an animation moves it');
       continue;
     }
     const meshIndex = node['mesh'];
-    const lv = levelsOf(meshIndex);
+    const lv = levelsOf(meshIndex, node['skin']);
     if (typeof lv === 'string') {
       skip(lv);
       continue;
     }
     report.nodes += 1;
-    const tris = [lv.base];
+    const tris = [lv.primTris.reduce((a, b) => a + b, 0)];
     perNode.push(tris);
     node['name'] = `${name}_LOD0`;
     const siblings: number[] = [];
@@ -239,15 +266,16 @@ function generate(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly 
         const mesh = meshes[meshIndex] as Json;
         const prims = list(mesh['primitives']) as Json[];
         meshes.push({ ...(typeof mesh['name'] === 'string' ? { name: `${mesh['name']}_LOD${l + 1}` } : {}), primitives: prims.map((p, k) => {
-          const own = level[k];
-          return own === null || own === undefined ? { ...p } : { ...p, indices: indexAccessor(own, vertexCountOf(p)) };
+          const own = level.indices[k] ?? null;
+          return own === null ? { ...p } : { ...p, indices: indexAccessor(own, vertexCountOf(p)) };
         }) });
         m = meshes.length - 1;
         levelMeshes.set(key, m);
       }
-      tris.push(level.reduce<number>((n, x, k) => n + (x === null ? lv.primTris[k]! : x.length / 3), 0));
+      tris.push(level.indices.reduce<number>((n, x, k) => n + (x === null ? lv.primTris[k]! : x.length / 3), 0));
       const copy: Json = { name: `${name}_LOD${l + 1}`, mesh: m };
-      for (const k of ['matrix', 'translation', 'rotation', 'scale', 'skin', 'extras']) if (node[k] !== undefined) copy[k] = structuredClone(node[k]);
+      for (const k of ['matrix', 'translation', 'rotation', 'scale', 'skin']) if (node[k] !== undefined) copy[k] = structuredClone(node[k]);
+      copy['extras'] = { ...(isPlainObject(node['extras']) ? structuredClone(node['extras']) : {}), [LOD_ERROR_EXTRA]: rounded(Math.max(level.error, LEAST_ERROR)) };
       // Instancing goes with every level; a light on the node stays on LOD0 alone (one light, not one per level).
       if (isPlainObject(node['extensions'])) {
         const { KHR_lights_punctual: _light, ...rest } = node['extensions'];
@@ -257,7 +285,7 @@ function generate(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly 
       siblings.push(nodes.length - 1);
     });
     // The levels sit beside the node: in its parent's children, or in each scene that lists it as a root.
-    const parent = parentOf.get(i);
+    const parent = file.parentOf.get(i);
     if (parent !== undefined) {
       const p = nodes[parent] as Json;
       p['children'] = [...list(p['children']), ...siblings];
@@ -276,6 +304,12 @@ function generate(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly 
     out.set(c, at);
     at += c.byteLength;
   }
+  // The levels in the file draw on the same vertices: LOD0's own triangles are put in order where they stand.
+  const view = new DataView(out.buffer);
+  for (const [meshIndex, lv] of made) if (typeof lv !== 'string') lv.own.forEach((indices, k) => {
+    const span = indices === null ? undefined : ownLists.get((list((meshes[meshIndex] as Json)['primitives'])[k] as Json)['indices'] as number);
+    if (span !== undefined) simplifier.order(indices!).forEach((v, i) => (span.size === 1 ? view.setUint8(span.from + i, v) : span.size === 2 ? view.setUint16(span.from + i * 2, v, true) : view.setUint32(span.from + i * 4, v, true)));
+  });
   json['nodes'] = nodes;
   json['meshes'] = meshes;
   json['bufferViews'] = views;

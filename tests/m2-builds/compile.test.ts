@@ -211,6 +211,23 @@ describe('compileBehavior', () => {
     expect(result).toMatchObject({ ok: false, code: 'behavior_compile_timeout' });
   });
 
+  it('counts the time from when the compiler runs, however long its own process takes to start', async () => {
+    let clock = 0;
+    const order: string[] = [];
+    const result = await compileBehavior(
+      { behaviorId: BEHAVIOR_ID, declaration: DECLARATION, containerBytes: containerBytes('valid/sample.json'), pinnedModules: M2_PINNED_MODULES },
+      {
+        now: () => (order.push('clock'), clock),
+        ready: async () => {
+          order.push('ready');
+          clock += 10 * COMPILER_LIMITS.timeoutMs;
+        },
+      },
+    );
+    expect(result).toMatchObject({ ok: true });
+    expect(order.slice(0, 2)).toEqual(['ready', 'clock']);
+  });
+
   it('bounds oversized output bytes (injected build)', async () => {
     const result = await compileBehavior(
       {
