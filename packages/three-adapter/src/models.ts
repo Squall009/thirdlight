@@ -84,6 +84,8 @@ import { InstanceSetResidency, type InstanceResidencyCounters } from './instance
 import { InstanceSetAttachQueue } from './instance-set-attach-queue';
 import type { InstancePaint, PartSlot, VertexPaintMesh } from '@thirdlight/project-model';
 import { createCharacterParts, type CharacterPartsCounters } from './character-parts';
+import { rigSkeletonOf } from './model-parts';
+import { PooledCharacters, type PooledCharacterCounts } from './pooled-characters';
 import type { SkinPalettes } from './skin-palettes';
 import type { LodTuning } from './lod-switch';
 import type { MaterialLibrary, MaterialOverridesLike } from './material-library';
@@ -276,8 +278,6 @@ export interface ModelsRealizationContext {
   readonly modelPieces?: ReadonlyMap<string, string>;
   /** `model` entities with LOD switch points of their own (their component's `lod`, over the model's). */
   readonly modelLods?: ReadonlyMap<string, ModelLodSettings>;
-  /** `model` entities whose skinned meshes draw from one skeleton (absent: a skeleton copy per mesh). */
-  readonly modelShared?: ReadonlySet<string>;
   /** The slots of objects wearing parts (`components.parts.slots`). */
   readonly modelParts?: ReadonlyMap<string, Readonly<Record<string, PartSlot>>>;
   /** Project materials, and an entity's own material mapping. */
@@ -291,10 +291,11 @@ export interface ModelsRealizationContext {
   readonly resources?: ResourceManager;
   /** A model instance (or an instance set) is attached to its entity (lightmaps and shadow flags go on here). */
   readonly onAttached?: (entityId: string, root: THREE.Object3D) => void;
-  /** The palette pool characters wearing parts may be drawn instanced from (absent: their skinned meshes draw alone). */
+  /** The palette pool models with bones are drawn instanced from (absent: their skinned meshes draw alone). */
   readonly skinPalettes?: SkinPalettes | null;
-  /** The batch a mesh is drawn through now (null: alone; absent: no batching). */
+  /** The batch a mesh is drawn through now (null: alone; absent: no batching), and whether one is in the scene now (absent: each is). */
   readonly drawOf?: (mesh: THREE.Mesh) => THREE.Object3D | null;
+  readonly draws?: (mesh: THREE.Mesh) => boolean;
   /** An attached model's meshes now draw other paint (stored or a brush's preview): batches and merged cells group them again. */
   readonly onRepainted?: (entityId: string, root: THREE.Object3D) => void;
   /** The entity holders (the adapter's `objects` map entries); `null` when
@@ -362,7 +363,6 @@ export interface ModelsRealization {
     readonly models: ReadonlyMap<string, string>;
     readonly pieces?: ReadonlyMap<string, string>;
     readonly lods?: ReadonlyMap<string, ModelLodSettings>;
-    readonly shared?: ReadonlySet<string>;
     readonly parts?: ReadonlyMap<string, Readonly<Record<string, PartSlot>>>;
     readonly animations: ReadonlyMap<string, { readonly assetId: string; readonly version: number }>;
     readonly instances: ReadonlyMap<string, InstanceSetRef>;
@@ -389,8 +389,10 @@ export interface ModelsRealization {
   partsCounters(): CharacterPartsCounters;
   /** How many part files failed so far. */
   partFailures(): number;
-  /** The palette pool's frame (after the batches were grouped): the batched characters' palettes written. */
-  paletteFrame(): void;
+  /** The models with bones on the palette pool (null: none are). */
+  characterCounts(): PooledCharacterCounts | null;
+  /** The palette pool's frame (after the batches were grouped): the batched characters' palettes written, but those in `skip` (not posed). */
+  paletteFrame(skip?: ReadonlySet<string>): void;
   /** The entity's attached model instance (its asset id and root), or null. */
   instanceOf(entityId: string): { assetId: string; instance: ModelInstance } | null;
   /**
@@ -519,9 +521,9 @@ function instanceSetBuildOptions(ctx: ModelsRealizationContext, entityId: string
 }
 
 /** The instance options for a model row: its piece, vertex-colour mode, occluder, and LOD switch points (`lod`: a placement's own, over the model's). */
-function instanceOptionsOf(row: SceneAdapterModelAsset | undefined, piece: string | undefined, lod: ModelLodSettings | undefined, shared = false): CreateInstanceOptions {
+function instanceOptionsOf(row: SceneAdapterModelAsset | undefined, piece: string | undefined, lod: ModelLodSettings | undefined): CreateInstanceOptions {
   const levels = lod ?? row?.lod;
-  return { ...(shared ? { skeleton: 'shared' as const } : {}), ...(piece !== undefined ? { piece } : {}), vertexColors: row?.vertexColors ?? 'data', ...(levels !== undefined ? { lod: levels } : {}), ...(row?.occluder !== undefined ? { occluder: row.occluder } : {}) };
+  return { ...(piece !== undefined ? { piece } : {}), vertexColors: row?.vertexColors ?? 'data', ...(levels !== undefined ? { lod: levels } : {}), ...(row?.occluder !== undefined ? { occluder: row.occluder } : {}) };
 }
 
 // ---- block validation (fail-fast) ------------------
@@ -884,7 +886,6 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   const instanceEntities = new Map(ctx.instanceEntities ?? []);
   const modelPieces = new Map(ctx.modelPieces ?? []);
   const modelLods = new Map(ctx.modelLods ?? []);
-  const modelShared = new Set(ctx.modelShared ?? []);
   const paintOn = ctx.vertexPaint !== false;
   const modelPaint = new Map(paintOn ? (ctx.modelPaint ?? []) : []);
   const setPaintOf = (ref: InstanceSetRef | undefined): InstancePaint | undefined => (paintOn ? ref?.paint : undefined);
@@ -899,7 +900,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     const mapping = mappingForRow(rowsByAsset.get(assetId), ctx.entityMaterials?.(entityId) ?? null);
     return ctx.materialLibrary !== undefined && ctx.materialLibrary !== null && mapping !== null ? ctx.materialLibrary.apply(root, mapping, ctx.entityMaterialParams?.(entityId) ?? null) : null;
   };
-  const instanceOptions = (assetId: string, piece: string | undefined, lod?: ModelLodSettings, shared?: boolean): CreateInstanceOptions => instanceOptionsOf(rowsByAsset.get(assetId), piece, lod, shared);
+  const instanceOptions = (assetId: string, piece: string | undefined, lod?: ModelLodSettings): CreateInstanceOptions => instanceOptionsOf(rowsByAsset.get(assetId), piece, lod);
   const attached = new Map<string, AttachedModel>();
   const attachedSets = new Map<string, AttachedInstanceSet>();
   const attachQueue = new InstanceSetAttachQueue();
@@ -1078,10 +1079,11 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     const assetId = modelEntities.get(id);
     return rec === undefined || rec.disposed || assetId === undefined ? null : { assetId, instance: rec.instance };
   };
+  const pooled = ctx.skinPalettes === undefined || ctx.skinPalettes === null ? null : new PooledCharacters(ctx.skinPalettes, ctx.drawOf ?? (() => null), ctx.draws);
   /** The parts objects wear (character-parts.ts). */
   const parts = createCharacterParts({ hold: holdAsset, release: (h) => void (resources.releaseHolder(h), ownHolders.delete(h)), holderOf: entityHolder, readyResource, partForOf: (a) => rowsByAsset.get(a)?.partFor,
     cloneMaterial: cloneOf, releaseMaterial: releaseClone, applyMaterials, attached: (id, root) => ctx.onAttached?.(id, root), instanceOf: instanceOfEntity,
-    lodOf: (id) => modelLods.get(id) ?? rowsByAsset.get(modelEntities.get(id) ?? '')?.lod, ...(ctx.arrivals !== undefined ? { between: (run: () => void) => ctx.arrivals!.between(run) } : {}), ...(ctx.skinPalettes !== undefined ? { palettes: ctx.skinPalettes } : {}), ...(ctx.drawOf !== undefined ? { drawOf: ctx.drawOf } : {}) });
+    lodOf: (id) => modelLods.get(id) ?? rowsByAsset.get(modelEntities.get(id) ?? '')?.lod, ...(ctx.arrivals !== undefined ? { between: (run: () => void) => ctx.arrivals!.between(run) } : {}), pooled, ...(ctx.drawOf !== undefined ? { drawOf: ctx.drawOf } : {}) });
 
   /** The texture assets models' extracted images are drawn from, held per file. */
   const imageHolds = ctx.models.loadTexture !== undefined ? textureHolds(resources, ctx.models.loadTexture) : null;
@@ -1203,7 +1205,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       if (paintPending(entityId)) continue;
       const holder = ctx.holderFor(entityId);
       if (holder === null) continue; // defensive: no holder — skip (bounded)
-      const created = resource.createInstance(instanceOptions(assetId, modelPieces.get(entityId), modelLods.get(entityId), modelShared.has(entityId)));
+      const created = resource.createInstance({ ...instanceOptions(assetId, modelPieces.get(entityId), modelLods.get(entityId)), skeleton: 'shared' });
       if (created.ok === false) {
         // Defensive residual (the loader already validated the hierarchy):
         // count as a hard failure of this entity's realization, keep going.
@@ -1228,6 +1230,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       };
       attached.set(entityId, rec);
       rec.undoMaterials = applyMaterials(entityId, assetId, instance.root);
+      pooled?.put(entityId, rigSkeletonOf(instance.glbRoot)?.skeleton ?? null, instance.root);
       ctx.onAttached?.(entityId, instance.root);
       parts.rigAttached(entityId, assetId, instance);
       const anim = modelAnimationEntities.get(entityId);
@@ -1393,6 +1396,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     rec.undoPaint?.();
     rec.undoPaint = null;
     parts.rigDetached(rec.entityId);
+    pooled?.drop(rec.entityId);
     // A glow's own material copies go first (the material undo below restores the shared ones).
     releaseEmissiveLooks(rec.instance.root);
     rec.undoMaterials?.();
@@ -1504,7 +1508,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       return set.built.group;
     },
     setParts: (entityId, slots) => parts.setSlots(entityId, slots),
-    partsCounters: () => parts.counters(), partFailures: () => parts.failures().size, paletteFrame: () => parts.paletteFrame(),
+    partsCounters: () => parts.counters(), partFailures: () => parts.failures().size, characterCounts: () => pooled?.counts() ?? null, paletteFrame: (skip) => pooled?.frame(skip),
     instanceOf: instanceOfEntity,
     clipsOf(clipAssetId: string, rigAssetId: string, entityId?: string) {
       if (disposed) return null;
@@ -1587,7 +1591,6 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       for (const [id, assetId] of entities.models) modelEntities.set(id, assetId);
       for (const [id, piece] of entities.pieces ?? []) modelPieces.set(id, piece);
       for (const [id, lod] of entities.lods ?? []) modelLods.set(id, lod);
-      for (const id of entities.shared ?? []) modelShared.add(id);
       for (const [id, slots] of entities.parts ?? []) parts.setSlots(id, slots);
       for (const [id, anim] of entities.animations) modelAnimationEntities.set(id, anim);
       for (const [id, ref] of entities.instances) {
@@ -1621,7 +1624,6 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
         instanceEntities.delete(id);
         modelPieces.delete(id);
         modelLods.delete(id);
-        modelShared.delete(id);
         parts.remove(id);
         modelPaint.delete(id);
         // Its file (and an animation-only file its animator played) is let go; freed once no one holds it.

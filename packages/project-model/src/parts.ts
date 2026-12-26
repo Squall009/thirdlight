@@ -1,6 +1,6 @@
 /**
- * Swappable character parts: the `parts` component, the shared-skeleton
- * option of a model, and a skinned model version's joint lists.
+ * Swappable character parts: the `parts` component, and a skinned model
+ * version's joint lists.
  *
  * - `parts` (on an object with `model`, the rig): `slots` maps a slot name
  *   (the game's: `chest`, `boots`) to the part asset worn there (null: none)
@@ -9,10 +9,9 @@
  *   names the object's model asset (checked against the catalog with the
  *   scene). A prefab carries it like any component: its slots are the
  *   defaults of every copy.
- * - `model.skeleton: 'shared'`: the model's skinned meshes draw from one bone
- *   palette (one skeleton) instead of a skeleton copy each. Absent: a copy
- *   each, as models always drew. A model that wears parts draws from one
- *   palette whatever this says (the parts bind to it).
+ * - `model.skeleton: 'shared'` was a choice to draw a model's skinned meshes
+ *   from one skeleton. Every model does now: the field stays valid where a
+ *   project holds it, and nothing reads it.
  * - A model version's `skin` (recorded at import): the joint names of each
  *   skin, in skin order then joint order, as three.js names the nodes
  *   (`model-rig.ts`). The part check compares these names, so a command can
@@ -47,7 +46,7 @@ export const PART_BONES_LISTED = 8;
 
 export const PARTS_FIELDS = ['slots'] as const;
 
-/** The model component's skeleton modes (absent: a skeleton copy per skinned mesh). */
+/** What a model component's retired `skeleton` field may hold. */
 export const MODEL_SKELETON_MODES = ['shared'] as const;
 export type ModelSkeletonMode = (typeof MODEL_SKELETON_MODES)[number];
 
@@ -100,7 +99,7 @@ export function canonicalParts(c: PartsComponent): PartsComponent {
 }
 
 export function validateModelSkeleton(value: unknown, path: string, errors: ModelErrorV2[]): void {
-  if (value !== undefined && !(MODEL_SKELETON_MODES as readonly unknown[]).includes(value)) errors.push(fieldValue(path, value, '"shared" (absent: a skeleton copy per skinned mesh)', 'skeleton is "shared" or absent'));
+  if (value !== undefined && !(MODEL_SKELETON_MODES as readonly unknown[]).includes(value)) errors.push(fieldValue(path, value, '"shared" or absent', 'skeleton is "shared" or absent'));
 }
 
 /** A version's `skin` record: 1–4 skins of 1–128 named joints. */

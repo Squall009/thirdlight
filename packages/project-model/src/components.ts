@@ -106,7 +106,7 @@ export function validateModelComponent(c: unknown, path: string, errors: ModelEr
   if (c['lod'] !== undefined) errors.push(...modelLodProblems(c['lod'], `${path}/lod`));
   // Ground cover on its upward faces (mesh-scatter.ts; absent: none).
   if (c['scatter'] !== undefined) validateMeshCoverRules(c['scatter'], `${path}/scatter`, errors);
-  // One bone palette for its skinned meshes (absent: a skeleton copy each).
+  // Read by nothing; a project that has it keeps it.
   validateModelSkeleton(c['skeleton'], `${path}/skeleton`, errors);
   // How much its hair, cloth and soft tissue swing (absent: as its file says).
   validateModelSprings(c['springs'], `${path}/springs`, errors);

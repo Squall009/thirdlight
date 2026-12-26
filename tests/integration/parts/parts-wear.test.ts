@@ -64,7 +64,6 @@ function realize(entities: readonly string[], slots: (id: string) => Record<stri
     loader: createGltfLoaderPort(),
     modelEntities: new Map(entities.map((id) => [id, RIG])),
     modelAnimationEntities: new Map(),
-    modelShared: new Set(entities),
     modelParts: new Map(entities.map((id) => [id, slots(id)])),
     resources,
     holderFor: (id) => {

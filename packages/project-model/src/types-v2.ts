@@ -69,10 +69,7 @@ export interface ModelComponent {
    * of a file shared with larger pieces switches at its own sizes (absent: the model's).
    */
   lod?: import('./model-lod').ModelLodSettings;
-  /**
-   * `shared`: its skinned meshes draw from one bone palette (one skeleton) instead of a skeleton copy each (absent:
-   * a copy each). A model that wears parts draws from one palette whatever this says (`parts.ts`).
-   */
+  /** Read by nothing: every model draws its skinned meshes from one skeleton. An object that has it keeps it. */
   skeleton?: import('./parts').ModelSkeletonMode;
   /** How much its hair, cloth and soft tissue swing here, where its file has spring joints (absent: as the file says). */
   springs?: import('./springs').ModelSprings;
