@@ -17,9 +17,10 @@ import type { CharacterBodySettings } from '@thirdlight/project-model';
 import { BumpTold } from './bump-told';
 import { Sway } from './character-sway';
 import type { Footing, Holds, Went } from './footing';
+import { Legs } from './legs';
 import { planReach, type PlanShape } from './plan-shapes';
 import { PlanStance, type StanceWorld } from './plan-stance';
-import type { PhysicsPlane } from './ports';
+import type { PhysicsPlane, PhysicsVec3 } from './ports';
 import { Standing } from './standing';
 import type { TransformState } from './types-simulation';
 import { WayBack } from './way-back';
@@ -28,8 +29,9 @@ import { WayBack } from './way-back';
 const CATCHES_ITSELF = 4.5;
 /** m/s: the fastest a push or a throw sends somebody along, or up. */
 const FASTEST = 15;
-/** m/s: slower than this, somebody pushed has come to rest. */
+/** m/s: slower than this, somebody pushed has come to rest; and a crate that changes their speed by less than this only leans on them. */
 const AT_REST = 0.05;
+const SHOVED = 0.1;
 /** m/s: how quickly they take a step up or down. */
 const CLIMB = 3;
 /** m: a way back longer than this they walk facing it, until they are this near. */
@@ -66,6 +68,8 @@ export class BumpBody {
   readonly shape: PlanShape;
   /** m/s, world: how what it rides on (the objects it is a child of) moves it in this step. */
   readonly ride: { readonly x: number; readonly y: number; readonly z: number };
+  /** Its own way and its way back, as its legs carry it. */
+  readonly legs = new Legs();
   readonly sway: Sway;
   readonly told = new BumpTold();
   private readonly back: WayBack;
@@ -110,6 +114,11 @@ export class BumpBody {
   private fallSpeed: number | null = null;
   /** The world let it go less far than it wanted. */
   private held = false;
+  /** The way loose bodies press it in this step (world, any length), and whether it is jammed between them and a wall: now, and after the last step. */
+  private pressX = 0;
+  private pressZ = 0;
+  private jammed = false;
+  pinned = false;
   /** m: how far its own way still goes on without waiting for it. */
   private goesOn = 0;
   private face = 0;
@@ -128,7 +137,7 @@ export class BumpBody {
 
   /** Whether anything about it is going on. */
   get awake(): boolean {
-    return this.pushed || this.told.felt || this.wantX !== 0 || this.wantZ !== 0 || this.leftX !== 0 || this.leftZ !== 0 || this.air > 0 || this.rises > 0 || this.ownX !== 0 || this.ownZ !== 0 || this.wentX !== 0 || this.wentZ !== 0 || !this.at.atHome || !this.sway.still;
+    return this.pushed || this.told.felt || this.wantX !== 0 || this.wantZ !== 0 || this.leftX !== 0 || this.leftZ !== 0 || this.air > 0 || this.rises > 0 || this.ownX !== 0 || this.ownZ !== 0 || this.wentX !== 0 || this.wentZ !== 0 || this.legs.held || !this.at.atHome || !this.sway.still;
   }
 
   /** Whether anything goes on with it in this step (its own way included): else it stands as it stood. */
@@ -151,6 +160,11 @@ export class BumpBody {
     return Math.hypot(this.offX, this.offZ);
   }
 
+  /** Whether it goes round nothing any more on its way back: it is as good as there, or what is before it is right in its place (`taken`). */
+  settles(taken: () => boolean): boolean {
+    return this.returning && (this.away < this.shape.radius || taken());
+  }
+
   /** m: how far it reaches from its middle. */
   get reach(): number {
     return planReach(this.shape);
@@ -164,7 +178,8 @@ export class BumpBody {
     if (t === undefined) return;
     this.at.start(t.position);
     this.leftX = this.leftZ = this.ownX = this.ownZ = this.wentX = this.wentZ = this.air = this.rises = 0;
-    this.thrown = this.waits = false;
+    this.legs.reset();
+    this.thrown = this.waits = this.pinned = false;
     this.face = this.goesOn = 0;
     this.back.reset();
     this.sway.reset();
@@ -249,7 +264,7 @@ export class BumpBody {
     this.aside = true;
   }
 
-  /** Its own way led it against somebody, and it goes (x, z) metres round them: it does not turn back before it is past. */
+  /** Its way led it against somebody or something, and it goes (x, z) metres round them. */
   goRound(x: number, z: number): void {
     this.step(x, z);
     this.round = true;
@@ -260,6 +275,35 @@ export class BumpBody {
     this.leaves(x, z);
     if (up > 0) this.rises = Math.min(FASTEST, Math.max(0, this.rises) + up);
     this.pushed = this.thrown = true;
+  }
+
+  /** Loose bodies change its speed by (x, z) m/s: what its legs do not take of that it has to catch. */
+  slowed(x: number, z: number): void {
+    this.pressX += x;
+    this.pressZ += z;
+    const gained = Math.hypot(x, z);
+    if (gained === 0) return;
+    const [nx, nz] = [x / gained, z / gained];
+    const rest = gained - this.legs.takes(nx, nz, gained);
+    this.leaves(nx * rest, nz * rest);
+    if (rest > SHOVED) this.pushed = true;
+  }
+
+  /** The same, too hard to keep its feet: whatever speed that leaves it with it has to catch, and its legs start again. */
+  tumbles(x: number, z: number): void {
+    this.pressX += x;
+    this.pressZ += z;
+    const { legs } = this;
+    this.throw(x + legs.x - legs.lessX, z + legs.z - legs.lessZ);
+    legs.trip();
+  }
+
+  /** `out` := how fast it goes on from where it is (m/s, world). Against a wall it holds still. */
+  heads(out: PhysicsVec3): void {
+    const { ride, legs } = this;
+    out.x = this.pinned ? ride.x : ride.x + legs.x - legs.lessX + this.leftX;
+    out.y = ride.y;
+    out.z = this.pinned ? ride.z : ride.z + legs.z - legs.lessZ + this.leftZ;
   }
 
   /** (x, z) m/s more are left to it. */
@@ -286,6 +330,8 @@ export class BumpBody {
     const free = this.back.rested(w.dt) && settings.returns && !this.firm && !this.off && this.leftX === 0 && this.leftZ === 0 && this.air === 0;
     if (free && this.away > 0) this.goBack(w);
     else this.back.stands();
+    this.legs.carry(this.ownX + this.backX, this.ownZ + this.backZ);
+    this.step(-this.legs.lessX * w.dt, -this.legs.lessZ * w.dt);
   }
 
   /** On its feet it catches itself; in the air nothing slows it. */
@@ -347,6 +393,7 @@ export class BumpBody {
         this.leftZ *= got;
         this.held = true;
       }
+      this.jammed ||= w.footing.heldAcross(this.pressX, this.pressZ);
     }
     this.move(t, went.x, went.y, went.z);
     return went;
@@ -362,7 +409,11 @@ export class BumpBody {
     this.wentZ = this.movedZ / w.dt;
     this.told.goes(Math.hypot(this.ownX + this.wentX, this.ownZ + this.wentZ));
     if (this.pushed || this.aside) this.back.disturbed();
-    else if (this.round) this.back.stands();
+    else if (this.round) {
+      // Whose own way leads on turns back once they are past; who is on their way back walks on.
+      if (this.ownX !== 0 || this.ownZ !== 0) this.back.stands();
+      else this.back.rounds();
+    }
     if (!at.atHome) this.back.note(at.home[0] + at.off[0], at.home[2] + at.off[2], at.home[0], at.home[2]);
     if (this.returning) this.progress(w, t);
     this.waits = this.settings.returns && this.goesOn === 0 && this.away > (this.waits ? WAITS_UNTIL : WAITS_FROM);
@@ -370,6 +421,8 @@ export class BumpBody {
     if (this.off) this.sway.step(w.dt, 0, 0, 0, 0);
     else this.sway.step(w.dt, this.leftX, this.leftZ, this.past, this.facesBack(w.dt));
     this.told.bumps(this.shape.ax, this.shape.az);
+    this.pinned = this.jammed;
+    this.legs.recover(w.dt, w.gravityY);
     this.clear();
     at.endStep();
   }
@@ -455,6 +508,7 @@ export class BumpBody {
   private clear(): void {
     this.wantX = this.wantZ = this.movedX = this.movedZ = this.past = 0;
     this.backX = this.backZ = 0;
-    this.pushed = this.aside = this.round = this.held = false;
+    this.pressX = this.pressZ = 0;
+    this.pushed = this.aside = this.round = this.held = this.jammed = false;
   }
 }

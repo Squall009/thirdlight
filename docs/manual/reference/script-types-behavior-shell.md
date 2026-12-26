@@ -75,7 +75,7 @@ export interface ImpactEventRecord {
   readonly entity: string;
   /** The other side: an object's id, a player character's, a voxel world's ground as ray hits name it ('' when nothing touches it any more). */
   readonly other: string;
-  /** How hard (m/s): how much the speed of the physics body changed, or how fast the two who bumped came together. */
+  /** How hard (m/s): how much the speed of the physics body changed, or how fast the two who bumped came together. For a person or an animal that a physics body hit, it is how fast one as heavy as they are would hit as hard: a football hurts little, a barrel a lot. */
   readonly speed: number;
   /** Where they met (world). */
   readonly point: readonly [number, number, number];

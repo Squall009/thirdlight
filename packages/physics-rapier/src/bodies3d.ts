@@ -25,10 +25,12 @@
  * speed no gravity explains is a knock (`BodyKnock3D`), with the hardest
  * contact of that body as the other side.
  */
-import type { BodyKnock3D, BodyMeeting3D, CharacterPush3D, LooseBodies3D, LooseBodyMoved, LooseBodySpec3D, LooseBodyState3D, LooseBodyTurn, PhysicsPlane, PhysicsQuat, PhysicsVec3, StaticColliderSpec3D } from '@thirdlight/runtime';
+import type { BodyKnock3D, BodyMeeting3D, Bystander3D, BystanderShoved3D, CharacterPush3D, LooseBodies3D, LooseBodyMoved, LooseBodySpec3D, LooseBodyState3D, LooseBodyTurn, PhysicsPlane, PhysicsQuat, PhysicsVec3, StaticColliderSpec3D } from '@thirdlight/runtime';
 import * as RAPIER from '@dimforge/rapier3d-compat';
 
+import { Bystanders3D } from './bystanders3d';
 import { BODY_LOST_Y, BODY_SPEED_MAX, BODY_SPIN_MAX, ELBOW_ROOM, ELBOW_SIDE, ELBOW_SPEED, KNOCK_LOUDER, KNOCK_QUIET_SECONDS, LEVEL_FRICTION, MEET_GRIP_MAX, MEET_LEAN_SPEED, MEET_LIGHT_SHARE, MEET_LOW, MEET_REACH_MAX, MEET_SHOVE_MIN, STAND_LOAD_SHARE, STAND_LOAD_STEP, STILL_SPEED } from './constants';
+import type { CollisionGroups } from './groups3d';
 import { holdOnPlane, inPlane, lockBody, onPlane, planePose } from './plane3d';
 
 /** A character as the loose bodies see it. */
@@ -53,6 +55,9 @@ export interface LooseBodiesParts {
   character(id: string | undefined): MeetingCharacter;
   /** Whether a character steps onto what it meets after `gap` metres in the direction `toward` (unit) (or is just stepping up). */
   stepsUp(id: string | undefined, toward: PhysicsVec3, gap: number): boolean;
+  readonly groups: CollisionGroups;
+  /** Stand-ins of bystanders came or went (`standIns`). */
+  standInsChanged(): void;
   readonly solver: { readonly hz: number; readonly gravityY: number };
 }
 
@@ -213,9 +218,18 @@ export class LooseBodies implements LooseBodies3D {
   private readonly t: PhysicsVec3 = { x: 0, y: 0, z: 0 };
   private readonly w: PhysicsVec3 = { x: 0, y: 0, z: 0 };
   private readonly q: PhysicsQuat = { x: 0, y: 0, z: 0, w: 1 };
+  private readonly bystanders: Bystanders3D;
 
   constructor(private readonly d: LooseBodiesParts) {
     this.dt = 1 / d.solver.hz;
+    this.bystanders = new Bystanders3D({
+      world: () => d.world(),
+      hz: d.solver.hz,
+      groups: d.groups,
+      entityOf: (handle) => d.entityOf(handle),
+      changed: () => d.standInsChanged(),
+      kicks: (id, weight, radius) => this.light(this.byId.get(id)!, weight, radius),
+    });
   }
 
   get count(): number {
@@ -231,6 +245,7 @@ export class LooseBodies implements LooseBodies3D {
       this.listed = world;
       this.byId.clear();
       this.left.clear();
+      this.bystanders.forget();
       this.knocks = [];
       this.fastest = 0;
       this.steps = 0;
@@ -253,6 +268,7 @@ export class LooseBodies implements LooseBodies3D {
     this.list = [...this.byId.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     this.byBody.clear();
     for (const l of this.list) this.byBody.set(l.body.handle, l);
+    if (this.list.length === 0) this.bystanders.clear();
   }
 
   /** The world's queries brought up to date with no time passing: a body in motion keeps the motion it has (the solver, given no time, would leave it another). */
@@ -263,6 +279,17 @@ export class LooseBodies implements LooseBodies3D {
       k.body.setLinvel(k.v, false);
       k.body.setAngvel(k.w, false);
     }
+  }
+
+  // ---- people and animals among them -----------------------------------------------------
+
+  among(people: readonly Bystander3D[]): void {
+    this.bystanders.among(people, this.list);
+  }
+
+  /** The colliders that stand in the world for bystanders. */
+  standIns(): Iterable<number> {
+    return this.bystanders.handles();
   }
 
   // ---- what a character and the bodies round it do to each other -------------------------
@@ -451,8 +478,9 @@ export class LooseBodies implements LooseBodies3D {
 
   // ---- after the world's step ------------------------------------------------------------
 
-  afterStep(moved: LooseBodyMoved): readonly BodyKnock3D[] {
+  afterStep(moved: LooseBodyMoved, shoved?: BystanderShoved3D): readonly BodyKnock3D[] {
     if (this.list.length === 0) return NO_KNOCKS;
+    if (shoved !== undefined) this.bystanders.read(shoved);
     this.d.world().forEachActiveRigidBody((body) => {
       const l = this.byBody.get(body.handle);
       if (l !== undefined) l.active = true;
@@ -553,7 +581,7 @@ export class LooseBodies implements LooseBodies3D {
     }
     const handle = (other as RAPIER.Collider).handle;
     const who = this.d.characterOf(handle);
-    this.knock(l, speed, who !== null ? (who.id ?? null) : (this.d.entityOf(handle) ?? null), who !== null, point, normal);
+    this.knock(l, speed, who !== null ? (who.id ?? null) : (this.d.entityOf(handle) ?? this.bystanders.entityOf(handle) ?? null), who !== null, point, normal);
   }
 
   // ---- what scripts, saves and the streaming do with a body -------------------------------

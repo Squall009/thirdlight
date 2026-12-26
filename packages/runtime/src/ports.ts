@@ -10,7 +10,7 @@ import type { PlaneLock } from '@thirdlight/project-model';
 
 import type { LooseBodies3D, LooseBodySpec3D } from './ports-bodies';
 
-export type { BodyKnock3D, BodyMeeting3D, CharacterPush3D, LooseBodies3D, LooseBodyMoved, LooseBodySpec3D, LooseBodyState3D, LooseBodyTurn } from './ports-bodies';
+export type { BodyKnock3D, BodyMeeting3D, Bystander3D, BystanderShove3D, BystanderShoved3D, CharacterPush3D, LooseBodies3D, LooseBodyMoved, LooseBodySpec3D, LooseBodyState3D, LooseBodyTurn } from './ports-bodies';
 
 export interface Vec2 {
   x: number;
@@ -312,6 +312,11 @@ export interface StaticColliderSpec3D {
    */
   yields?: boolean;
   /**
+   * The collider of somebody who takes part in what loose bodies do
+   * (`LooseBodies3D.among`): they meet that somebody, and pass through this.
+   */
+  among?: boolean;
+  /**
    * A loose body: it falls, rolls, stacks and is pushed (the port's
    * `bodies`). Never with `kinematic`, and never a mesh or a heightfield
    * (they have no inside).
@@ -325,16 +330,20 @@ export interface StaticColliderSpec3D {
  * the project does not have matches nothing); `accept`: called with each
  * candidate collider's entity, false skips it (tags, exclusions — the
  * runtime's filter); `holds`: only what holds a character, not what yields to
- * it. Absent: every collider (the character excluded).
+ * it; `loose: false`: no loose bodies. Absent: every collider (the character
+ * excluded).
  */
 export interface PhysicsQueryFilter3D {
   layers?: readonly string[];
   accept?: (entityId: string) => boolean;
   holds?: boolean;
+  loose?: false;
 }
 
 /** What holds a character up and back: everything but who is pushed aside. */
 export const WHAT_HOLDS: PhysicsQueryFilter3D = Object.freeze({ holds: true });
+/** Of that, what nobody shoves along: walls, not crates. */
+export const WHAT_STANDS: PhysicsQueryFilter3D = Object.freeze({ holds: true, loose: false });
 
 /**
  * The 3D shapes a port builds (metres, in the collider's own

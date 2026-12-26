@@ -11,6 +11,9 @@
  *   found out from what they wrote (`noteWrites`); the push stays on top
  *   (`standing.ts`). A path waits for one who was pushed off it (`waits`).
  *   While a timeline moves somebody, nothing else does.
+ * - **Loose bodies** (crates, barrels) meet them in the physics world's step,
+ *   which is told who is there (`bystanders`) and says what was done to them
+ *   (`shoved`; `loose-contacts.ts`).
  * - **The step ends** (`settle`): pushes carry on and fade, people make room,
  *   walk back, and are kept apart from the players and from each other. Each
  *   is moved once, as far as the world lets it.
@@ -30,8 +33,10 @@ import { BumpContacts, type Bumper } from './bump-contacts';
 import type { BumpTold } from './bump-told';
 import { Footing } from './footing';
 import { finiteVec } from './geometry3';
+import { LooseContacts, type LooseBodiesAsked } from './loose-contacts';
 import { planReach, planShape } from './plan-shapes';
 import type { PhysicsPlane, PhysicsPort3D, PhysicsVec3 } from './ports';
+import type { Bystander3D, BystanderShove3D } from './ports-bodies';
 import type { ImpactEventRecord } from './types-behavior';
 import type { TransformState } from './types-simulation';
 
@@ -53,6 +58,7 @@ export interface CharacterBodyHost {
   /** m/s², along Y. */
   readonly gravityY: number;
   readonly physics3d: PhysicsPort3D | undefined;
+  readonly looseBodies: LooseBodiesAsked;
   /** The live transforms (the runtime may swap the map). */
   curr(): ReadonlyMap<string, TransformState>;
   parentOf(id: string): string | null | undefined;
@@ -95,6 +101,7 @@ export class CharacterBodySystem {
   private readonly animated = new Map<string, BumpTold>();
   private readonly sounds = new Map<string, ImpactSound>();
   private readonly contacts = new BumpContacts();
+  private readonly loose: LooseContacts;
   private readonly footing: Footing;
   private readonly world: BumpWorld;
   private readonly players = new Map<string, Player>();
@@ -113,6 +120,7 @@ export class CharacterBodySystem {
 
   constructor(private readonly host: CharacterBodyHost) {
     this.footing = new Footing(() => host.physics3d);
+    this.loose = new LooseContacts(host.looseBodies);
     this.world = {
       dt: 1 / host.hz,
       gravityY: host.gravityY,
@@ -160,6 +168,7 @@ export class CharacterBodySystem {
   /** A run starts: each stands where its object is. */
   startRun(): void {
     this.contacts.reset();
+    this.loose.reset();
     this.players.clear();
     this.held.clear();
     this.awaited.clear();
@@ -289,6 +298,25 @@ export class CharacterBodySystem {
     s.low = t.position[1]! + now.bottom;
     s.high = t.position[1]! + now.top;
     return p;
+  }
+
+  // ---- loose bodies ----------------------------------------------------------------------------
+
+  /** Those among the loose bodies in the coming step of the physics world. */
+  bystanders(): readonly Bystander3D[] {
+    return this.loose.among(this.loadedOf(this.present()), this.world.dt);
+  }
+
+  /** The loose bodies did something to one of them in that step: the impact it was (null: none). */
+  shoved(id: string, shove: BystanderShove3D): ImpactEventRecord | null {
+    const b = this.bodies.get(id);
+    return b === undefined ? null : this.loose.shoved(b, shove, this.world.dt, this.host.stepIndex());
+  }
+
+  /** What a loose body of `weight` kg ran into tells of it, as far as it is one of these and feels it (null: it does not). */
+  struck(e: ImpactEventRecord, weight: number): ImpactEventRecord | null {
+    const b = this.bodies.get(e.entity);
+    return b === undefined ? e : this.loose.struck(b, e, weight);
   }
 
   // ---- the step's end ------------------------------------------------------------------------

@@ -32,6 +32,7 @@ function game(objects: Record<string, Some>, player: readonly [number, number] =
     hz: HZ,
     gravityY: -19.62,
     physics3d: undefined,
+    looseBodies: { state: () => undefined, weightOf: () => undefined, covers: () => false },
     curr: () => curr,
     parentOf: (id) => parents.get(id) ?? (curr.has(id) ? null : undefined),
     inactive: () => inactive,

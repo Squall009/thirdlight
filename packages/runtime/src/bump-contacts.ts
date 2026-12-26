@@ -20,7 +20,8 @@
  * them afterwards, is the body's (`bump-body.ts`).
  */
 import type { BumpBody, BumpWorld } from './bump-body';
-import { nearerEnd, planContact, planReach, sameHeight, slipOf, touching, type PlanContact, type PlanShape, type Slip } from './plan-shapes';
+import { Lately } from './lately';
+import { covers, nearerEnd, planContact, planReach, sameHeight, slipOf, touching, type PlanContact, type PlanShape, type Slip } from './plan-shapes';
 
 /** A player character among them. */
 export interface Bumper {
@@ -49,8 +50,6 @@ export interface Bump {
 
 /** m/s: two who stand in each other from the start are moved apart no faster than this. */
 const APART = 3;
-/** s: two who touched this lately are still at it; meeting again is no new bump. */
-const LATELY = 0.25;
 /** A player is moved in pieces of this share of its radius, so that it passes through nobody. */
 const PIECE = 0.5;
 /** One who is pushed may be pushed into the next one: the round is gone through this often. */
@@ -76,22 +75,18 @@ export class BumpContacts {
   private readonly homes = planContact();
   private readonly slip: Slip = { x: 0, z: 0, stretch: 1 };
   private readonly slipToo: Slip = { x: 0, z: 0, stretch: 1 };
-  /** When each two touched last (s of the run). */
-  private readonly touched = new Map<string, number>();
-  private time = 0;
+  private readonly lately = new Lately();
 
   /** A run starts. */
   reset(): void {
-    this.touched.clear();
+    this.lately.reset();
     this.bumps.length = 0;
-    this.time = 0;
   }
 
   /** A step is over. */
   endStep(dt: number): void {
-    this.time += dt;
+    this.lately.pass(dt);
     this.bumps.length = 0;
-    if (this.touched.size > 0) for (const [key, at] of this.touched) if (this.time - at > LATELY) this.touched.delete(key);
   }
 
   // ---- a player ------------------------------------------------------------------------------
@@ -146,7 +141,7 @@ export class BumpContacts {
     // How fast the two come together on their own feet, and how fast the body goes away already.
     const closing = along(c, vx, vz);
     const leaves = along(c, b.leftX, b.leftZ);
-    const hard = this.fresh(p.id, b.id) && this.knock(p, b, closing - leaves);
+    const hard = this.lately.fresh(p.id, b.id) && this.knock(p, b, closing - leaves);
     const depth = resolved(c.depth, closing, w.dt);
     let room = 0;
     if (!b.firm && p.strength > 0) {
@@ -176,9 +171,9 @@ export class BumpContacts {
       const [vx, vz] = [p.speedX - b.ride.x - b.ownX - b.leftX - b.backX, p.speedZ - b.ride.z - b.ownZ - b.leftZ - b.backZ];
       const closing = along(c, vx, vz);
       this.shove.x = this.shove.z = 0;
-      if (this.fresh(p.id, b.id) && this.knock(p, b, closing)) thrown(this.shove.x, this.shove.z);
+      if (this.lately.fresh(p.id, b.id) && this.knock(p, b, closing)) thrown(this.shove.x, this.shove.z);
       if (b.firm) continue;
-      const slip = slipOf(c.nx, c.nz, vx, vz, this.slip);
+      const slip = this.wayRound(b, p.shape, c.nx, c.nz, vx, vz, this.slip);
       moves(b, slip, Math.min(1, p.strength / b.settings.weight) * resolved(c.depth, closing, w.dt), 0, -along(c, b.ownX, b.ownZ));
       b.past = brushing(c, vx, vz);
     }
@@ -220,7 +215,7 @@ export class BumpContacts {
     const [onA, onB] = [along(c, a.ownX, a.ownZ), -along(c, b.ownX, b.ownZ)];
     const [leavesA, leavesB] = [-along(c, a.leftX, a.leftZ), along(c, b.leftX, b.leftZ)];
     const closing = onA + onB + along(c, rideX, rideZ);
-    const hard = this.fresh(a.id, b.id) && this.knockEach(a, b, closing - leavesA - leavesB);
+    const hard = this.lately.fresh(a.id, b.id) && this.knockEach(a, b, closing - leavesA - leavesB);
     const depth = resolved(over, closing - Math.min(0, leavesA) - Math.min(0, leavesB), w.dt);
     const [wa, wb] = [a.settings.weight, b.settings.weight];
     // Who is only on its way back walks round the others.
@@ -230,9 +225,9 @@ export class BumpContacts {
     const past = brushing(c, vx, vz);
     const shoved = !hard && back === null;
     nearerEnd(b.shape, a.shape, END);
-    const slipB = slipOf(c.nx, c.nz, vx, vz, this.slip, END.x, END.z);
+    const slipB = this.wayRound(b, a.shape, c.nx, c.nz, vx, vz, this.slip, END.x, END.z);
     nearerEnd(a.shape, b.shape, END);
-    const slipA = slipOf(-c.nx, -c.nz, -vx, -vz, this.slipToo, END.x, END.z);
+    const slipA = this.wayRound(a, b.shape, -c.nx, -c.nz, -vx, -vz, this.slipToo, END.x, END.z);
     if (toB > 0) {
       moves(b, slipB, farB, shoved ? toB * driven(closing - Math.min(0, leavesA), onB) : 0, onB);
       b.past = past;
@@ -241,6 +236,15 @@ export class BumpContacts {
       moves(a, slipA, depth - farB, shoved ? (1 - toB) * driven(closing - Math.min(0, leavesB), onA) : 0, onA);
       a.past = past;
     }
+  }
+
+  /** The way `b` goes out of the way of `other`, who comes at it at (vx, vz) and pushes it along (nx, nz): round it, or straight back when it wants no further. */
+  private wayRound(b: BumpBody, other: PlanShape, nx: number, nz: number, vx: number, vz: number, out: Slip, endX?: number, endZ?: number): Slip {
+    if (!b.settles(() => covers(other, b.shape.x - b.offX - b.wantX, b.shape.z - b.offZ - b.wantZ))) return slipOf(nx, nz, vx, vz, out, endX, endZ);
+    out.x = nx;
+    out.z = nz;
+    out.stretch = 1;
+    return out;
   }
 
   /** m: how far two stand in each other where they belong, while neither goes away from the other by itself. */
@@ -260,14 +264,6 @@ export class BumpContacts {
   }
 
   // ---- bumps ---------------------------------------------------------------------------------
-
-  /** Whether these two did not touch lately (they do now). */
-  private fresh(a: string, b: string): boolean {
-    const key = a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`;
-    const last = this.touched.get(key);
-    this.touched.set(key, this.time);
-    return last === undefined;
-  }
 
   /** A player and a body come together: told, and when it is too hard to keep their feet, thrown apart. */
   private knock(p: Bumper, b: BumpBody, closing: number): boolean {
@@ -347,8 +343,8 @@ function seconds(depth: number, came: number, share: number, first: number, seco
   return depth <= needs ? (depth * needsSecond) / needs : needsSecond + share * (depth - needs);
 }
 
-/** m/s: what of somebody's own way toward the other is a walk. */
-const walks = (toward: number): number => Math.min(BRISK, Math.max(0, toward));
+/** m/s: what of somebody's own way toward what they meet is a walk, which trips nobody. */
+export const walks = (toward: number): number => Math.min(BRISK, Math.max(0, toward));
 
 /** m/s that two who meet at `closing` m/s along the line between them lose and gain, by their weights (firm: it does not move). */
 function shared(closing: number, wa: number, firmA: boolean, wb: number, firmB: boolean): [number, number] {

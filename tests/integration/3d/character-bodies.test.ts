@@ -179,6 +179,22 @@ describe('what moves somebody by itself', () => {
     await r.h.dispose();
   });
 
+  it('stands still beside a player who took their place, and is back in it once they are gone', async () => {
+    // The player comes to stand over their place, and walks on after a few seconds.
+    const replay = holdMove(880, 1, 0, (i) => (i >= 163 && i < 640 ? { moveX: 0 } : {}));
+    const script = onStep("if (s % 60 === 0) note('fast', [...(ctx.save.get('fast') ?? []), Math.hypot(...ctx.body.get('npc').velocity)]);");
+    const r = await play('single', [person('npc', [0, STAND_Y, 0.05])], 1200, { start: [-2.5, STAND_Y, 0], replay, watch: ['npc'], script });
+    expect(r.errors).toEqual([]);
+    const npc = r.watched('npc');
+    const beside = npc.slice(400, 600);
+    expect(beside.slice(1).reduce((far, s, i) => far + flat(s.position, beside[i]!.position), 0)).toBeLessThan(0.03);
+    expect(flat(beside[0]!.position, r.path[500]!)).toBeCloseTo(0.6, 1);
+    // They do not walk on the spot for their animators either.
+    expect(Math.max(...r.notes.fast.slice(7, 11))).toBeLessThan(0.05);
+    expect(npc.at(-1)!.position).toEqual([0, STAND_Y, 0.05]);
+    await r.h.dispose();
+  });
+
   it('a walker goes round a player who stands in the way', async () => {
     const r = await play('single', [person('npc', [-2, STAND_Y, 0.05], {}, patrol([[4, 0, 0]]))], 700, { start: [0, STAND_Y, 0], watch: ['npc'] });
     expect(r.errors).toEqual([]);

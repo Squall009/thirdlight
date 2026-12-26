@@ -130,6 +130,9 @@ export class RuntimeCharacters {
       suspended: (id) => this.suspension.has(id),
       startsAsleep: (id) => this.colliders.startsAsleep(id),
       firstPlayer: () => this.controllers.first,
+      bystanders: () => this.people.bystanders(),
+      shoved: (id, shove) => this.people.shoved(id, shove),
+      struck: (e, weight) => this.people.struck(e, weight),
       stepIndex: () => sim.stepIndex,
       impacts: (list) => this.impacts(list),
     });
@@ -141,6 +144,7 @@ export class RuntimeCharacters {
       get physics3d() {
         return sim_.physics3d;
       },
+      looseBodies: this.bodies,
       curr: () => sim.curr,
       parentOf: (id) => sim.parentOf(id),
       inactive: () => host.entityAccess.inactive(),
@@ -182,6 +186,7 @@ export class RuntimeCharacters {
       suspended: (id) => this.suspension.has(id),
       meet: (move, push, portId) => this.bodies.meet(move, push, portId),
       bump: (id, move) => this.people.meet(id, move),
+      steps: () => this.bodies.beforePhysics(),
       stepped: () => this.bodies.afterPhysics(),
     }, a.controllerEntityIds, a.initialEntities);
     this.placement = new ControllerPlacements(this.controllers.ids, (id) => this.buildPlacement(id), (sceneId) => host.scenes.isLoading(sceneId));

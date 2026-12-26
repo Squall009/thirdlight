@@ -9,7 +9,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { PhysicsInitConfig3D, PhysicsPort3D, PhysicsVec3, StaticColliderSpec3D } from '@thirdlight/runtime';
 
-import { colliderGroups, createPhysicsPort3D, layerBitsOf, queryGroups } from './port3d';
+import { CollisionGroups } from './groups3d';
+import { createPhysicsPort3D } from './port3d';
 
 const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
 const box = (entityId: string, z: number, layers?: string[]): StaticColliderSpec3D => ({
@@ -41,11 +42,18 @@ const DOWN_Z = { x: 0, y: 0, z: -1 };
 
 describe('3D script queries on the Rapier port', () => {
   it('the groups: members of their layers, filtering nothing; a query filters to the named layers', () => {
-    const bits = layerBitsOf(['units', 'props']);
-    expect(colliderGroups(bits, undefined)).toBe(((1 << 16) | 0xffff) >>> 0);
-    expect(colliderGroups(bits, ['units', 'props'])).toBe(((6 << 16) | 0xffff) >>> 0);
-    expect(queryGroups(bits, ['props', 'unknown'])).toBe(((0xffff << 16) | 4) >>> 0);
-    expect(queryGroups(bits, ['unknown'])).toBe((0xffff << 16) >>> 0);
+    const groups = new CollisionGroups(['units', 'props']);
+    // Every collider lets everything through but the last group, which only loose bodies meet.
+    expect(groups.of(undefined)).toBe(((1 << 16) | 0x7fff) >>> 0);
+    expect(groups.of(['units', 'props'])).toBe(((6 << 16) | 0x7fff) >>> 0);
+    expect(groups.of(['props'], true)).toBe(((4 << 16) | 0xffff) >>> 0);
+    expect(groups.query(['props', 'unknown'])).toBe(((0xffff << 16) | 4) >>> 0);
+    expect(groups.query(['unknown'])).toBe((0xffff << 16) >>> 0);
+    expect(groups.query(undefined)).toBe(((0xffff << 16) | 0x7fff) >>> 0);
+    // With as many layers as Rapier has groups there is none to tell them apart by.
+    const full = new CollisionGroups(Array.from({ length: 15 }, (_, i) => `layer-${i}`));
+    expect(full.of(['layer-14'])).toBe(((0x8000 << 16) | 0xffff) >>> 0);
+    expect(full.query(undefined)).toBeUndefined();
   });
 
   it('a ray hits the nearest collider, with its point; layers and the accept test filter it', async () => {
@@ -69,6 +77,25 @@ describe('3D script queries on the Rapier port', () => {
     expect(port.overlap!(big, { x: 0, y: 0, z: 0 }, undefined, { layers: ['units'] })).toEqual(['far-both', 'mid-units']);
     expect(port.overlap!({ type: 'sphere', radius: 20 }, { x: 0, y: 0, z: 0 }, undefined, { accept: (id) => id.startsWith('near') })).toEqual(['near-default']);
     port.dispose();
+  });
+
+  it('asked for what stands, they pass over what is loose, whether it moves or sleeps, and find what is behind it', async () => {
+    const loose = (id: string, z: number, asleep: boolean): StaticColliderSpec3D => ({ ...box(id, z, ['units']), dynamic: { mass: 10, density: 100, friction: 0.5, bounce: 0, drag: 0, spinDrag: 0, gravityScale: 0, turn: 'free', asleep, impactSpeed: 1 } });
+    // With a heightfield in the world a ball is cast in another way.
+    const field: StaticColliderSpec3D = { entityId: 'field', shape: { type: 'heightfield', cellsX: 2, cellsZ: 2, cellX: 2, cellZ: 2, heights: Array.from({ length: 9 }, () => -3) }, position: { x: 0, y: 0, z: 0 }, rotation: IDENTITY };
+    for (const more of [[], [field]]) {
+      const port = await portOf(config({ statics: [...STATICS, loose('awake', 8, false), loose('asleep', 6.5, true), ...more] }));
+      const stands = { loose: false } as const;
+      expect(port.raycast!(FROM, DOWN_Z, 100)?.entityId).toBe('awake');
+      expect(port.raycast!(FROM, DOWN_Z, 100, stands)).toMatchObject({ entityId: 'near-default', distance: expect.closeTo(5.5, 5) });
+      expect(port.raycast!(FROM, DOWN_Z, 100, { ...stands, layers: ['units'] })?.entityId).toBe('mid-units');
+      expect(port.castSphere!(FROM, DOWN_Z, 0.2, 100)?.entityId).toBe('awake');
+      expect(port.castSphere!(FROM, DOWN_Z, 0.2, 100, stands)).toMatchObject({ entityId: 'near-default', distance: expect.closeTo(5.3, 3) });
+      const around = { type: 'box' as const, hx: 1, hy: 1, hz: 10 };
+      expect(port.overlap!(around, { x: 0, y: 0, z: 0 })).toEqual(['asleep', 'awake', 'far-both', 'mid-units', 'near-default']);
+      expect(port.overlap!(around, { x: 0, y: 0, z: 0 }, undefined, stands)).toEqual(['far-both', 'mid-units', 'near-default']);
+      port.dispose();
+    }
   });
 
   it('layers do not change contacts: the character still lands on a collider in a named layer', async () => {
