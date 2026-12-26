@@ -448,7 +448,7 @@ Arguments (`args`):
 { sceneId: string; plane: PlaneLock | null }
 ```
 
-Types: [`PlaneLock`](types-f-p.md#type-plane-lock).
+Types: [`PlaneLock`](types-p-t.md#type-plane-lock).
 
 <a id="op-setScriptLibrary"></a>
 ## setScriptLibrary

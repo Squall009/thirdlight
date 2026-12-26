@@ -725,11 +725,11 @@ describe('voxel worlds in the runtime (ctx.voxels)', () => {
     const h = await harness((ports) => presentVoxelWorlds(ports, () => {}, [], 0, undefined, shipped).ports);
     const y = (groundY + 0.5) * VOXEL_SIZE_M;
     const at = await h.stepUntil((vx) => vx.materialAt(0.25, y, 0.25) ?? undefined, 'the ground under the focus to load');
-    expect(at).toEqual({ id: ground, materialId: 'ground', name: 'Ground', use: 'terrain', kit: null, physical: { profile: 'earth', density: 1500, friction: 0.9, restitution: 0.05 }, gameData: { footstep: 'dirt' } });
+    expect(at).toEqual({ id: ground, materialId: 'ground', name: 'Ground', use: 'terrain', kit: null, physical: { profile: 'earth', density: 1500, friction: 0.9, restitution: 0.05 }, gameData: { footstep: 'dirt' }, climb: null });
     expect(Object.isFrozen(at) && Object.isFrozen(at.physical)).toBe(true);
     const read = await h.inStep((vx) => ({ moss: vx.materialOf(4000), none: vx.materialOf(4001), air: vx.materialAt(0.25, y + 5, 0.25), world: vx.world('a')?.materialOf(ground)?.name ?? null }));
     // The variant: its own id, its parent's use and physics, the game data merged by key.
-    expect(read.moss).toEqual({ id: 4000, materialId: 'ground-moss', name: 'Mossy ground', use: 'terrain', kit: null, physical: { profile: 'earth', density: 1500, friction: 0.9, restitution: 0.05 }, gameData: { footstep: 'dirt', moss: true } });
+    expect(read.moss).toEqual({ id: 4000, materialId: 'ground-moss', name: 'Mossy ground', use: 'terrain', kit: null, physical: { profile: 'earth', density: 1500, friction: 0.9, restitution: 0.05 }, gameData: { footstep: 'dirt', moss: true }, climb: null });
     expect([read.none, read.air, read.world]).toEqual([null, null, 'Ground']);
     expect(h.rt.dispose().ok).toBe(true);
   }, 60_000);

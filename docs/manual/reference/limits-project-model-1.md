@@ -68,6 +68,16 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-virtual-camera-defaults"></a>`VIRTUAL_CAMERA_DEFAULTS` | `{"priority":0,"enabled":true,"targetOffset":[0,0,0],"distance":5,"minDistance":0.5,"maxDistance":100,"yaw":0,"pitch":20,"pitchMin":-30,"pitchMax":80,"rotateSpeed":120,"zoomSpeed":10,"yawStep":90,"turnTime":0.25,"collision":true,"collisionRadius":0.2,"damping":0,"progress":0,"railSpeed":0,"railMode":"once","blend":"eased","blendTime":0.5,"letterbox":0,"shakeAmplitude":0,"shakeFrequency":8,"shakeRotation":0,"lookAheadMax":[3,3,3],"lookAheadSmoothing":0.2,"occlusion":"pullIn","pullInTime":0.1,"pullHoldTime":0.3,"pullOutTime":0.6,"autoExposure":false,"exposureMin":0.0625,"exposureMax":2,"exposureBrightenSpeed":1,"exposureDarkenSpeed":3,"exposureMetering":"centerWeighted","exposureCompensation":0}` | The engine defaults (every one genre-neutral): - priority 0: every camera equal until a project ranks them (the one activated last wins a tie); - distance 5 m: a few body lengths from a person-size target — the whole figure and some ground around it at a 60° lens; - pitch 20° with limits −30°…80°: slightly above (the ground ahead shows), never flipping over the top or far under the floor; - minDistance 0.5 m / maxDistance 100 m: the closest a pulled-in or zoomed camera comes (just outside a head) and the farthest it zooms (a small field in view); - rotateSpeed 120°/s: a third of a turn per second at full stick; - zoomSpeed 10 m/s: across the default range in a few seconds; - yawStep 90°: a quarter turn — the four sides of anything built on a grid; - turnTime 0.25 s: a snapped turn reads as a move, not a cut, and is done before the next press; - collisionRadius 0.2 m: a head's width of clearance from walls (the sphere pull-in casts, so the near plane stays out of a wall); - occlusion pullIn: a camera that never sits behind a wall and needs no material support (the third-person default of Unity's and Unreal's rigs); - pullInTime 0.1 s: in within a few frames, so a wall swinging in is never seen through (the camera is never left inside a collider whatever the time); - pullHoldTime 0.3 s: a doorway frame or a pillar passing by does not pump the camera in and out; - pullOutTime 0.6 s: back out as a calm move, slower than the way in; - autoExposure off: a camera shows the look's exposure as authored until a project asks for adaptation; - exposureMin 0.0625 / exposureMax 2 (multipliers, as the look's exposure): four stops down for sunlit ground and sky (an evening outdoor look meters about three stops over at exposure 1, noon more), one stop up for a dim room, so a night or a cellar stays dark instead of being lifted to grey; - exposureBrightenSpeed 1 / exposureDarkenSpeed 3 (per second, of the remaining gap in stops): stepping into the light settles in about a second, into the dark in about three, as the eye does (Unity's and Unreal's defaults alike); - exposureMetering centerWeighted: the subject in the middle of the frame counts most, a bright sky at the edge less; - exposureCompensation 0 stops: the frame's average lands on middle grey; - damping 0 s: rigid (the camera sits exactly where its rig says); - blend eased over 0.5 s: reads as a camera move without holding up play; - shakeFrequency 8 Hz: a handheld/impact tremor, not a vibration; - lookAheadMax 3 m per axis: about a storey or a few strides — the ground below a fall or the way ahead shows, the target never leaves the view; - lookAheadSmoothing 0.2 s: a take-off or a landing eases the look-ahead in and out instead of snapping the view. |
 | <a id="limit-virtual-camera-limits"></a>`VIRTUAL_CAMERA_LIMITS` | `{"priority":{"min":-1000,"max":1000},"offset":{"min":-1000,"max":1000},"distance":{"min":0.1,"max":10000},"minDistance":{"min":0,"max":10000},"maxDistance":{"min":0.1,"max":10000},"yaw":{"min":-360,"max":360},"pitch":{"min":-89,"max":90},"rotateSpeed":{"min":0,"max":1440},"zoomSpeed":{"min":0,"max":1000},"yawStep":{"min":1,"max":180},"turnTime":{"min":0,"max":10},"collisionRadius":{"min":0,"max":5},"damping":{"min":0,"max":10},"point":{"min":-1000000,"max":1000000},"progress":{"min":0,"max":1},"railSpeed":{"min":-1000,"max":1000},"fovY":{"min":1,"max":179},"near":{"min":0.001,"max":100000},"far":{"min":0.01,"max":10000000},"blendTime":{"min":0,"max":30},"letterbox":{"min":0,"max":0.5},"shakeAmplitude":{"min":0,"max":10},"shakeFrequency":{"min":0.1,"max":60},"shakeRotation":{"min":0,"max":45},"deadZone":{"min":0,"max":1000},"bounds":{"min":-1000000,"max":1000000},"lookAhead":{"min":0,"max":10},"lookAheadMax":{"min":0,"max":1000},"lookAheadSmoothing":{"min":0,"max":10},"pullTime":{"min":0,"max":10},"exposure":{"min":0.01,"max":64},"exposureSpeed":{"min":0,"max":50},"pixelsPerMetre":{"min":0.01,"max":4096},"exposureCompensation":{"min":-8,"max":8}}` | The ranges of the numeric fields (engine limits that keep the maths sane). |
 
+<a id="limits-project-model--climb-marks"></a>
+## `climb-marks.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-climb-edge-max-y"></a>`CLIMB_EDGE_MAX_Y` | `0.5` |  |
+| <a id="limit-climb-mark-defaults"></a>`CLIMB_MARK_DEFAULTS` | `{"ledges":true,"walls":false,"vault":true}` | What a mark says when it leaves something out. |
+| <a id="limit-climb-side-max-y"></a>`CLIMB_SIDE_MAX_Y` | `0.6` |  |
+| <a id="limit-climb-top-min-y"></a>`CLIMB_TOP_MIN_Y` | `0.7` | What counts as an edge to hang from and as a side to climb, by the height part of a unit vector: a top's normal (no steeper than 45°, a roof: hands lie on it), a side's normal (within 37° of upright: too steep to walk up, as the sides of a smooth voxel mound two cells high are) and the edge's own direction (no steeper than 30°: a body moves along it, not down it). The game's probes and the Scene view's guides both read them. |
+
 <a id="limits-project-model--collider-shapes"></a>
 ## `collider-shapes.ts`
 
@@ -164,6 +174,14 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | Constant | Value | What it is |
 |---|---|---|
 | <a id="limit-engine-timing-defaults"></a>`ENGINE_TIMING_DEFAULTS` | `{"dropThroughTime":0.125,"settleTime":0.1}` | Engine timing every project played with before it became data (recorded replays stay valid). Generic reasons: falling through a one-way platform ignores it for 0.125 s (enough to clear a thin platform at any normal fall speed); the world settles for 0.1 s before the first frame so resting bodies start at rest. |
+
+<a id="limits-project-model--controller-parkour"></a>
+## `controller-parkour.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-controller-parkour-limits"></a>`CONTROLLER_PARKOUR_LIMITS` | `{"ledgeReach":{"min":-1,"max":3},"ledgeSpeed":{"min":0.1,"max":50},"ledgeJump":{"min":0,"max":50},"ledgeLeap":{"min":0,"max":50},"climbUpTime":{"min":0.05,"max":10},"vaultHeight":{"min":0.1,"max":10},"vaultDepth":{"min":0,"max":20}}` | The number fields' ranges (m, m/s, s). |
+| <a id="limit-default-controller-parkour"></a>`DEFAULT_CONTROLLER_PARKOUR` | `{"ledgeGrab":"marked","wallClimb":"marked","vault":"marked","ledgeReach":0.25,"ledgeSpeed":1.2,"ledgeJump":3.5,"ledgeLeap":2,"climbUpTime":0.9,"vaultHeight":1.2,"vaultDepth":1.2}` |  |
 
 <a id="limits-project-model--cover-points"></a>
 ## `cover-points.ts`
@@ -292,36 +310,3 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-input-hold-min"></a>`INPUT_HOLD_MIN` | `0.05` | A binding's hold modifier — the binding counts only after it has been held this long (seconds): a hold instead of a tap. 0.05 s is about three frames at 60 Hz (shorter is indistinguishable from a tap); 10 s bounds a deliberate long hold. |
 | <a id="limit-input-settings-max-bytes"></a>`INPUT_SETTINGS_MAX_BYTES` | `65536` | The input settings' size: no count of actions, maps or glyphs, since a game with many abilities, hotbar slots or modes names as many as it needs. The settings are one value that one `setInput` writes whole, so they are bounded by the request's bytes, and a project file is held to the same bytes so every bound derived from them holds for what is on disk too. |
 | <a id="limit-max-input-bindings"></a>`MAX_INPUT_BINDINGS` | `8` |  |
-
-<a id="limits-project-model--instance-brush"></a>
-## `instance-brush.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-instance-brush-defaults"></a>`INSTANCE_BRUSH_DEFAULTS` | `{"radius":2,"density":1,"spacing":0.5,"scale":[0.8,1.2],"yaw":360,"align":0,"seed":1}` | A new brush's settings (the editor's starting point). |
-| <a id="limit-instance-brush-limits"></a>`INSTANCE_BRUSH_LIMITS` | `{"dabs":256,"samples":1536,"radius":{"min":0.05,"max":50},"density":{"min":0.001,"max":100},"spacing":{"min":0,"max":50},"scale":{"min":0.01,"max":100},"yaw":{"min":0,"max":360},"align":{"min":0,"max":1},"extent":100000}` | What one stroke may carry. `dabs` and `samples` keep a stroke (with its surface, three numbers per candidate) inside one command request; the rest are the fields' sane ranges. |
-
-<a id="limits-project-model--interactor"></a>
-## `interactor.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-interactor-defaults"></a>`INTERACTOR_DEFAULTS` | `{"margin":0.3,"strength":1,"recovery":1,"ruleBend":1}` |  |
-| <a id="limit-interactor-limits"></a>`INTERACTOR_LIMITS` | `{"radius":{"min":0.05,"max":50},"strength":{"min":0,"max":4},"recovery":{"min":0,"max":30},"ruleBend":{"min":0,"max":4}}` |  |
-
-<a id="limits-project-model--light-layers"></a>
-## `light-layers.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-max-light-layer-name"></a>`MAX_LIGHT_LAYER_NAME` | `32` | Longest layer name. |
-
-<a id="limits-project-model--lighting"></a>
-## `lighting.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-max-baked-lights"></a>`MAX_BAKED_LIGHTS` | `64` |  |
-| <a id="limit-max-lightmap-atlases"></a>`MAX_LIGHTMAP_ATLASES` | `16` | One scene bake's atlases, entries and baked lights: the bake format's own bounds (scalable lighting reworks the bake). |
-| <a id="limit-max-lightmap-entries"></a>`MAX_LIGHTMAP_ENTRIES` | `4096` |  |
-| <a id="limit-max-surface-bake-files"></a>`MAX_SURFACE_BAKE_FILES` | `64` | Most files of one saved surface bake (each up to `MAX_TEXTURE_EDGE` rows of the container's width). |

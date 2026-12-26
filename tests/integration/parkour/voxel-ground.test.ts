@@ -5,7 +5,8 @@
  * smooth rock face over its rounded foot and rounded top and all the way
  * round it, jumps up a building's wall to its edge, goes over a low wall, over
  * a smooth mound two cells high and onto a wide one; what no material says
- * stays a wall.
+ * stays a wall. A structure turned 30° on the ground is held where its
+ * object is marked.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,7 +14,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { VoxelWorldConnection, VoxelWorldPorts } from '@thirdlight/runtime';
-import { chunkGrid, createWorldStore, VOXEL_ROLE, WorkerPool } from '@thirdlight/voxel';
+import { boxChunks, BUILDING_GENERATOR, BUILDING_GENERATOR_VERSION, chunkGrid, createDenseChunk, createWorldStore, gridChunkExtent, GridFrame, parseStructureDefinition, VOXEL_ROLE, WorkerPool, type PaletteStore } from '@thirdlight/voxel';
 
 import { RegionSet } from '../../../tools/voxel-bench/regions';
 import { flatGround, putVoxel } from '../../../tools/voxel-bench/scenes';
@@ -26,6 +27,33 @@ import { firstOf, movesOf, sceneOf, STAND_Y, T, type Any, type Pressed, type Ste
 const grid = chunkGrid(32);
 let dir = '';
 let workerFile = '';
+
+/** A shed of 6 × 3 × 4 m, a structure of its own turned 30°: the middle of its front stands at z 14. */
+const SHED = {
+  footprint: [{ id: 'main', points: [[0, 0], [12, 0], [12, 8], [0, 8]] }],
+  storeys: 1,
+  storeyHeight: 5,
+  foundationDepth: 0,
+  roof: { shape: 'flat', overhang: 0, axis: 'x' },
+  materials: { wall: MAT.brick, floor: MAT.brick, roof: MAT.brick, foundation: MAT.brick, stair: MAT.brick },
+  openings: [],
+  stairs: [],
+  generator: BUILDING_GENERATOR_VERSION,
+};
+const SHED_TOP = 3;
+const YAW = Math.PI / 6;
+const FRONT = new GridFrame({ gridId: 1, position: [0, 0, 0], yawRad: YAW }).toWorld(3, 0, 4);
+const SHED_AT = [-FRONT[0], 0, 14 - FRONT[2]] as const;
+let shedFiles: string[] = [];
+
+/** Writes a store's region files into a folder. */
+function writeFiles(store: PaletteStore, folder: string, gridId: number): string[] {
+  mkdirSync(folder, { recursive: true });
+  return [...new RegionSet(store, 'stacked', 512, TEST_WORLD_ID, gridId).allFiles()].map(([file, bytes]) => {
+    writeFileSync(join(folder, file), bytes);
+    return file;
+  });
+}
 
 /** Ground at 0 m and, in cells of 0.5 m: a rock 4.5 m high, a building 2.5 m high, a low wall, a mound and a wide one of 1 m, and a rock no material mark is on. */
 beforeAll(async () => {
@@ -44,7 +72,12 @@ beforeAll(async () => {
   fill([-26, -14], [8, 10], 2, MAT.rock, VOXEL_ROLE.terrain);
   fill([-26, -14], [20, 26], 2, MAT.rock, VOXEL_ROLE.terrain);
   fill([14, 26], [8, 16], 5, MAT.brick, VOXEL_ROLE.wall);
-  for (const [file, bytes] of new RegionSet(s, 'stacked', 512, TEST_WORLD_ID).allFiles()) writeFileSync(join(dir, file), bytes);
+  writeFiles(s, join(dir, 'world'), 0);
+  const shed = createWorldStore(grid);
+  const def = parseStructureDefinition(SHED);
+  const chunk = createDenseChunk(grid);
+  for (const c of boxChunks(grid, BUILDING_GENERATOR.box(def))) if (BUILDING_GENERATOR.chunk(def, grid, c.cx, c.cy, c.cz, chunk)) shed.importChunk(c.cx, c.cy, c.cz, chunk);
+  shedFiles = writeFiles(shed, join(dir, 'shed'), 1);
 }, 120_000);
 
 afterAll(() => {
@@ -55,17 +88,21 @@ afterAll(() => {
 const material = (id: number, use: string, climb?: Any): Any => ({ materialId: `mat-${id}`, name: `mat-${id}`, shader: 'standard', voxel: { id, use, ...(climb !== undefined ? { climb } : {}) } });
 const MATERIALS = [material(MAT.grass, 'terrain'), material(MAT.rock, 'terrain', { walls: true }), material(MAT.stone, 'wall', {}), material(MAT.brick, 'wall')];
 
-/** Plays `steps` steps of the script from when the character stands on the ground that has streamed in. */
-async function playGround(start: number[], script: (s: number) => Pressed, steps: number): Promise<Step[]> {
-  const scene = sceneOf({}, start, []);
+/** Plays `steps` steps of the script from when the character stands on the ground that has streamed in; `shed`: what the shed's object says of it. */
+async function playGround(start: number[], script: (s: number) => Pressed, steps: number, shed: Any = {}): Promise<Step[]> {
+  const scene = sceneOf({}, start, [{ id: 'shed-0001', components: { transform: T([...SHED_AT], [0, Math.sin(YAW / 2), 0, Math.cos(YAW / 2)]), voxelStructure: { world: 'ground', grid: 1, ...SHED }, ...shed } }]);
   const world = { id: 'world-0001', components: { transform: T([0, 0, 0]), voxelWorld: { world: 'ground', ring: { loadRadius: 32, loadHeight: 32 }, collision: { radius: 16, height: 16 } } } };
   const entities = [...scene.entities.filter((e) => e.id !== 'floor-0001'), world];
   let pool: WorkerPool | null = null;
+  const disks = { world: new DiskRegions(join(dir, 'world')), shed: new DiskRegions(join(dir, 'shed')) };
   const voxels: VoxelWorldPorts = {
     materials: MATERIALS,
     open: async (): Promise<VoxelWorldConnection> => {
       pool = new WorkerPool({ size: 1, create: () => nodePoolWorker(workerFile), timeoutMs: 30_000, maxQueued: 256 });
-      return { grid, worldId: TEST_WORLD_ID, source: new DiskRegions(dir).source(grid, 'stacked', 512), pool };
+      const source = disks.shed.source(grid, 'stacked', 512, 64, 1);
+      const place = { gridId: 1, position: SHED_AT, yawRad: YAW, box: BUILDING_GENERATOR.box(parseStructureDefinition(SHED)) };
+      const grids = [{ place, source, extent: await gridChunkExtent(source, 'stacked', shedFiles) }];
+      return { grid, worldId: TEST_WORLD_ID, source: disks.world.source(grid, 'stacked', 512), pool, grids };
     },
   };
   let from = -1;
@@ -104,6 +141,7 @@ async function playGround(start: number[], script: (s: number) => Pressed, steps
   } finally {
     await h.dispose();
     pool?.close();
+    await Promise.all([disks.world.close(), disks.shed.close()]);
   }
 }
 
@@ -143,6 +181,20 @@ describe('what stands on voxel ground', () => {
     const steps = await playGround([10, STAND_Y, 2.8], (s) => ({ y: s < 100 ? -1 : 0, jump: between(s, 40, 48) }), 160);
     expect(movesOf(steps)).toEqual([]);
     expect(last(steps).z).toBeLessThan(4);
+  });
+
+  it('a structure is held where its object is marked, however it is turned', async () => {
+    const out = [Math.sin(YAW), Math.cos(YAW)] as const;
+    const start = [out[0] * 1.2, STAND_Y, 14 + out[1] * 1.2];
+    // Straight at its front, whose material says nothing.
+    const script = (s: number): Pressed => ({ x: s < 100 ? -out[0] : 0, y: s < 100 ? out[1] : 0, jump: between(s, 40, 48) });
+    const steps = await playGround(start, script, 160, { climbable: {} });
+    expect(movesOf(steps)).toEqual(['jumpUp', 'hang']);
+    expect(last(steps).object).toBe('voxel:ground:grid-1');
+    expect(last(steps).y).toBeCloseTo(SHED_TOP - 1.15, 2);
+    expect(Math.hypot(last(steps).x, last(steps).z - 14)).toBeCloseTo(0.33, 2);
+    expect((last(steps).facing + 360) % 360).toBeCloseTo(210, 0);
+    expect(movesOf(await playGround(start, script, 160))).toEqual([]);
   });
 
   it('a low wall and a smooth mound are jumped over, a wide mound is jumped onto', async () => {

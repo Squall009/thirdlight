@@ -1,8 +1,84 @@
-# Script API types (from `ControllerIntents`)
+# Script API types (from `AssetHandleAnswer`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-asset-handle-answer"></a>
+## `AssetHandleAnswer`
+
+```ts
+/** The host's answer to one load: part of the input, so a recording replays it. */
+export interface AssetHandleAnswer {
+  readonly handle: number;
+  readonly ok: boolean;
+  /** The ids of the assets and resources the key named (ok only). */
+  readonly assets?: readonly string[];
+  /** Why the load failed (not ok only). */
+  readonly message?: string;
+}
+```
+
+<a id="script-type-net-event-record"></a>
+## `NetEventRecord`
+
+```ts
+/** One network event as input (`ActionFrame.net`): the connection, the kind, the arrival time (ms, the host's clock). */
+export interface NetEventRecord {
+  /** The connection (`NetConnection.id`). */
+  readonly c: number;
+  readonly k: NetEventKind;
+  /** When it arrived (ms on the host's clock). */
+  readonly t: number;
+  /** A message's bytes (message only). */
+  readonly d?: Uint8Array;
+  /** A close's code (close only). */
+  readonly code?: number;
+  /** A close's reason or an error's message. */
+  readonly reason?: string;
+}
+```
+
+<a id="script-type-net-sent-record"></a>
+## `NetSentRecord`
+
+```ts
+/**
+ * One message a step sent, as a recording keeps it (`ActionFrame.netSent`):
+ * the connection, the length and the bytes, or for a secret send (a
+ * password) the length only — a secret's bytes are never stored.
+ */
+export interface NetSentRecord {
+  /** The connection (`NetConnection.id`). */
+  readonly c: number;
+  /** The message's length (bytes). */
+  readonly n: number;
+  /** The bytes (absent for a secret send). */
+  readonly d?: Uint8Array;
+  /** A secret send: only its length is kept. */
+  readonly s?: true;
+}
+```
+
+<a id="script-type-jump-phase"></a>
+## `JumpPhase`
+
+```ts
+/** The four jump phases. */
+export type JumpPhase = 'none' | 'pressed' | 'held' | 'released';
+```
+
+<a id="script-type-intent-transform-write"></a>
+## `IntentTransformWrite`
+
+```ts
+/** One committed transform write in commit order. */
+export interface IntentTransformWrite {
+  moduleId: string;
+  entityId: string;
+  position: { x?: number; y?: number; z?: number };
+}
+```
 
 <a id="script-type-controller-intents"></a>
 ## `ControllerIntents`
@@ -17,6 +93,7 @@ export interface ControllerIntents {
   readonly characterPlace?: { readonly x: number; readonly y: number; readonly z: number } | null;
   readonly characterEnabled?: boolean | null;
   readonly impulse?: { readonly x: number; readonly y: number; readonly z: number };
+  readonly letGo?: boolean;
   readonly characterYaw?: number;
   readonly inputHeld?: boolean;
 }
@@ -116,7 +193,7 @@ export interface CharacterState3D {
   readonly position: PhysicsVec3;
   /** How fast it moved in the last step (m/s; its actual motion, collisions included). */
   readonly velocity: PhysicsVec3;
-  /** Standing on something. */
+  /** Standing on something (not while it holds on with its hands or passes over something: `parkour`). */
   readonly grounded: boolean;
   /** What it touched: ground, a wall, its head, a slope too steep to walk. */
   readonly contacts: { readonly ground: boolean; readonly wall: boolean; readonly head: boolean; readonly steepSlope: boolean };
@@ -126,12 +203,14 @@ export interface CharacterState3D {
   readonly groundEntityId: string | null;
   /** Its controller is on (a script may switch it off). */
   readonly enabled: boolean;
-  /** Climbing onto a ledge (input is ignored until it is up). */
+  /** Holding a ledge or a wall, or climbing onto or over something (what it does is in `parkour`). */
   readonly climbing: boolean;
   /** It swims (in a fluid deep enough: its controller's swim depth). */
   readonly swimming: boolean;
   /** The way it faces, in degrees about the up axis (0: +Z). */
   readonly facing: number;
+  /** What it does with its hands: the ledge, wall or obstacle it holds or passes (null: nothing). */
+  readonly parkour: CharacterParkourState | null;
 }
 ```
 
@@ -1185,74 +1264,5 @@ export interface CharacterMoveIntent {
   x: number;
   z: number;
   run?: boolean;
-}
-```
-
-<a id="script-type-character-place-intent"></a>
-## `CharacterPlaceIntent`
-
-```ts
-/**
- * Teleport the player character (its origin) to a point,
- * stopping its motion; it falls from there. Intent phase; it takes effect
- * before the controller runs in the same step, with the placement of scene
- * arrivals and respawns (from rest: velocity and jump reset); a character
- * on a plane is placed on it.
- * @graphNode Place character
- * @graphPhase intent
- */
-export interface CharacterPlaceIntent {
-  kind: 'character_place';
-  /**
-   * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: the first, so a one-player game never names it).
-   * @graphNode skip the node drives the first player controller (scripts may name another)
-   */
-  entityId?: string;
-  /** Where its origin goes, [x, y, z] (m; on a plane, its coordinate along the plane's normal is the plane's). */
-  position: readonly [number, number, number];
-  /**
-   * The way it faces once placed, in degrees about +Y (0 faces
-   * +Z) — what `ctx.physics.characterState().facing` reads, so a saved facing
-   * restores. Absent: it keeps facing as it was.
-   */
-  facing?: number;
-}
-```
-
-<a id="script-type-character-enable-intent"></a>
-## `CharacterEnableIntent`
-
-```ts
-/**
- * Switch the character controller off (the
- * character stays where it is: no input, no gravity — a cutscene or a
- * dialogue) or back on. Lasts until changed or
- * the run restarts. Intent phase.
- * @graphNode Enable character
- * @graphPhase intent
- */
-export interface CharacterEnableIntent {
-  kind: 'character_enable';
-  /**
-   * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: the first, so a one-player game never names it).
-   * @graphNode skip the node drives the first player controller (scripts may name another)
-   */
-  entityId?: string;
-  enabled: boolean;
-}
-```
-
-<a id="script-type-camera-blend-options"></a>
-## `CameraBlendOptions`
-
-```ts
-/** A blend a script names for the camera change it makes (absent: the camera's own). */
-export interface CameraBlendOptions {
-  /** `cut`, `linear` or `eased`. */
-  blend?: 'cut' | 'linear' | 'eased';
-  /** Seconds (0–30). */
-  time?: number;
 }
 ```

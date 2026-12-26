@@ -344,7 +344,9 @@ slides down it no faster than **Wall slide speed**, 2 m/s) and **Wall jump**
 the coyote time — pushes it off at **Wall jump away** (absent: the run speed)
 and **Wall jump up** (absent: the jump speed); the input does not steer for
 **Wall jump lock** seconds — absent: until the top of that jump; a landing
-ends it). Both are off unless turned on.
+ends it). Both are off unless turned on. The group's other fields are how it
+grabs ledges, climbs walls and passes over obstacles that are marked for it:
+[Climbing and parkour](climbing.md).
 
 **Input.** The move is a 2D vector: a project without its own input actions
 gets the free 3D defaults (W/A/S/D and the arrow keys or the left stick
@@ -364,8 +366,8 @@ named `actions` (e.g. `run`).
 `{ kind: 'character_enable', enabled }` switches the controller off (it stays
 where it is: no input, no gravity) or on, and `control_move` takes an
 optional `y` (the forward input). `ctx.physics.characterState(id)` reads its
-position, velocity, grounding, contacts, whether it is on and climbing, and
-its facing. On a plane they keep the character on it (the part of a move
+position, velocity, grounding, contacts, whether it is on and climbing, what
+it [does with its hands](climbing.md#in-scripts), and its facing. On a plane they keep the character on it (the part of a move
 or a placement along the normal is dropped). A recorded
 input replays the same positions in the page, the simulation worker and the
 export.

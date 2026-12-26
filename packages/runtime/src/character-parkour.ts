@@ -25,29 +25,8 @@ import { eased, hop, isFree, lengthOf, ontoTop, overObstacle, routeLength, timed
 
 import type { JumpPhase } from './actions';
 import type { ClimbPart, GroundDir } from './climb-marks';
-import type { PhysicsPlane, PhysicsVec3 } from './ports';
+import type { CharacterParkourState, ParkourMove, PhysicsPlane, PhysicsVec3 } from './ports';
 import type { Character3DQueries, ClimbQuery, ModuleConfig } from './types-simulation';
-
-/**
- * What a character does with its hands: `grab` (it catches an edge or a
- * wall), `hang` (it holds an edge, still or moving along it), `corner` (it
- * goes round a corner of what it holds), `climbUp` (onto a top), `jumpUp` (up
- * a wall to an edge), `leap` (from one hold to the next), `wall` (it climbs a
- * wall) or `vault` (over an obstacle or onto it).
- */
-export type ParkourMove = 'grab' | 'hang' | 'corner' | 'climbUp' | 'jumpUp' | 'leap' | 'wall' | 'vault';
-
-/** What a character does with its hands now, as scripts and animators read it. */
-export interface CharacterParkourState {
-  readonly move: ParkourMove;
-  /** The object it holds or passes over (a voxel world's cells: their body's id, as for the ground). */
-  readonly object: string;
-  /** How much of the move is done (0–1); a hang and a climb last as long as it holds on: 0. */
-  readonly progress: number;
-  /** How fast it moves along what it holds, to its right positive, and up it (m/s). */
-  readonly along: number;
-  readonly up: number;
-}
 
 /** What a profile tells it each step. */
 export interface ParkourInput {
@@ -153,8 +132,9 @@ const CATCH_MAX_S = 0.25;
 const FOLLOW_SPEED = 3;
 /** An edge not found again is held on to for this long (s): a ray along a round side misses now and then. */
 const HOLD_ON_S = 0.05;
-/** Farther than this off a move's place (m), something is in its way: the move ends. */
+/** Farther than this off a move's place, or off the height it should hang at (m), something is in its way: it lets go. */
 const LOST_M = 0.35;
+/** It stands again once the ground holds it this much over where it should hang (m). */
 const SET_DOWN_M = 0.02;
 /** The shortest a pull-up may be made for a low edge, as a share of the whole one. */
 const PULL_UP_MIN = 0.4;

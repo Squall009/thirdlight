@@ -1,8 +1,21 @@
-# Types (FluidField to PostConfig)
+# Types (FLUID_FIELDS to PATH_PAINT_SIDES)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-fluid-fields"></a>
+### FLUID_FIELDS
+
+Declared in `packages/project-model/src/voxel-fluid.ts`.
+
+```ts
+/**
+ * The block's groups and fields with their ranges: generous physical bounds, so any real liquid fits (absorption and
+ * scattering past 100 a metre are opaque within a centimetre; waves past 20 m high or 1 km long are not a surface's).
+ */
+const FLUID_FIELDS: Readonly<{ readonly look: { readonly deepColor: { readonly kind: "color"; }; readonly shallowColor: { readonly kind: "color"; }; readonly absorption: { readonly kind: "number"; readonly min: 0; readonly max: 100; }; readonly scattering: { readonly kind: "number"; readonly min: 0; readonly max: 100; }; readonly roughness: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; readonly refraction: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; readonly normalMap: { readonly kind: "texture"; }; readonly normalScale: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; readonly normalTiling: { readonly kind: "number"; readonly min: 0.01; readonly max: 100; }; readonly fresnel: { readonly kind: "number"; readonly min: 0; readonly max: 10; }; readonly glow: { readonly kind: "bool"; }; }; readonly waves: { readonly amplitude: { readonly kind: "number"; readonly min: 0; readonly max: 20; }; readonly wavelength: { readonly kind: "number"; readonly min: 0.1; readonly max: 1000; }; readonly steepness: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; readonly count: { readonly kind: "number"; readonly min: 0; readonly max: 8; readonly int: true; }; readonly windTurn: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; readonly windDrive: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; }; readonly flow: { readonly speedScale: { readonly kind: "number"; readonly min: 0; readonly max: 10; }; readonly stretch: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; readonly drift: { readonly kind: "vec2"; readonly min: -10; readonly max: 10; }; readonly flowRate: { readonly kind: "number"; readonly min: 0; readonly max: 100; }; }; readonly foam: { readonly shoreWidth: { readonly kind: "number"; readonly min: 0; readonly max: 20; }; readonly speedThreshold: { readonly kind: "number"; readonly min: 0; readonly max: 50; }; readonly interaction: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; readonly texture: { readonly kind: "texture"; }; }; readonly caustics: { readonly on: { readonly kind: "bool"; }; readonly strength: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; readonly scale: { readonly kind: "number"; readonly min: 0.1; readonly max: 100; }; }; readonly underwater: { readonly fogColor: { readonly kind: "color"; }; readonly density: { readonly kind: "number"; readonly min: 0; readonly max: 100; }; readonly tint: { readonly kind: "color"; }; readonly muffle: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; }; readonly sound: { readonly still: { readonly kind: "audio"; }; readonly flowing: { readonly kind: "audio"; }; readonly falling: { readonly kind: "audio"; }; }; }>;
+```
 
 <a id="type-fluid-field"></a>
 ### FluidField
@@ -1045,6 +1058,8 @@ interface MaterialVoxel {
   dressing?: string;
   /** A liquid's fluid block (only with the liquid use; absent: the engine's defaults). */
   fluid?: VoxelFluid;
+  /** What a character may hold of its cells (absent: not marked; never with liquid or gas). */
+  climb?: ClimbMark;
 }
 ```
 
@@ -1495,129 +1510,4 @@ Declared in `packages/project-model/src/vertex-paint.ts`.
 ```ts
 /** The sides of a path its paint is kept for: the faces to the left and right of travel, and the faces looking up or down. */
 const PATH_PAINT_SIDES: readonly ["left", "right", "top"];
-```
-
-<a id="type-path-paint-grid"></a>
-### PathPaintGrid
-
-Declared in `packages/project-model/src/vertex-paint.ts`.
-
-```ts
-/** One side of one path's paint: a grid of points {@link PATH_PAINT_CELL} m apart. */
-interface PathPaintGrid {
-  /** The path: `outline:<id>`, `building:<id>`, `element:<id>` (architecture) or `spline`. */
-  path: string;
-  side: PathPaintSide;
-  /** The grid's first point, in cells: along the path, and up (left/right) or across (top). */
-  origin: [number, number];
-  /** Points along and up/across. */
-  size: [number, number];
-  /** SHA-256 of the grid: 4 bytes a point, rows (up/across) of points along. */
-  paint: string;
-}
-```
-
-<a id="type-path-paint-side"></a>
-### PathPaintSide
-
-Declared in `packages/project-model/src/vertex-paint.ts`.
-
-```ts
-type PathPaintSide = (typeof PATH_PAINT_SIDES)[number];
-```
-
-<a id="type-physical-values"></a>
-### PhysicalValues
-
-Declared in `packages/project-model/src/material-profiles.ts`.
-
-```ts
-/** The physical numbers a profile or a material's `physical` block holds (each optional: absent = the next level's). */
-interface PhysicalValues {
-  /** Mass density, kg/m³. */
-  density?: number;
-  /** Coulomb friction coefficient (0 = ice-smooth). */
-  friction?: number;
-  /** Bounciness, 0 (none) – 1 (perfectly elastic). */
-  restitution?: number;
-  /** How fast a liquid spreads, relative to water (1); solids leave it out. */
-  flowRate?: number;
-}
-```
-
-<a id="type-plane-axes"></a>
-### PLANE_AXES
-
-Declared in `packages/project-model/src/plane-lock.ts`.
-
-```ts
-/** The world axes a plane's normal may lie along (Y is "up", so a plane through it would be a floor). */
-const PLANE_AXES: readonly ["x", "z"];
-```
-
-<a id="type-plane-axis"></a>
-### PlaneAxis
-
-Declared in `packages/project-model/src/plane-lock.ts`.
-
-```ts
-type PlaneAxis = (typeof PLANE_AXES)[number];
-```
-
-<a id="type-plane-lock"></a>
-### PlaneLock
-
-Declared in `packages/project-model/src/plane-lock.ts`.
-
-```ts
-/** A plane: its normal's world axis and where it lies along that axis (m). */
-interface PlaneLock {
-  axis: PlaneAxis;
-  origin: number;
-}
-```
-
-<a id="type-pointer-axis-name"></a>
-### PointerAxisName
-
-Declared in `packages/project-model/src/input.ts`.
-
-```ts
-/** One axis of the pointer's movement (x, y) or the wheel. */
-type PointerAxisName = 'x' | 'y' | 'wheel';
-```
-
-<a id="type-pointer-button-name"></a>
-### PointerButtonName
-
-Declared in `packages/project-model/src/input.ts`.
-
-```ts
-/** The pointer buttons an action binds. */
-type PointerButtonName = 'left' | 'right' | 'middle';
-```
-
-<a id="type-post-config"></a>
-### PostConfig
-
-Declared in `packages/project-model/src/materials.ts`.
-
-```ts
-interface PostConfig {
-  toneMapping?: 'none' | 'aces' | 'agx' | 'neutral';
-  exposure?: number;
-  bloom?: { enabled: boolean; strength?: number; radius?: number; threshold?: number };
-  /**
-   * Colour grading. Lift (raises the blacks, −0.5–0.5, default 0),
-   * gamma (mid-tones, 0.2–5, default 1: >1 brightens) and gain (scales the
-   * whites, 0–4, default 1) — the defaults leave the image unchanged.
-   */
-  grading?: { contrast?: number; saturation?: number; brightness?: number; tint?: string; lut?: string; lift?: number; gamma?: number; gain?: number };
-  vignette?: { enabled: boolean; darkness?: number; offset?: number };
-  ssao?: { enabled: boolean; radius?: number; intensity?: number };
-  /** Depth of field: `followTarget` focuses on what the live camera follows or looks at, and at `focus` metres where it has no target. */
-  dof?: { enabled: boolean; focus?: number; followTarget?: boolean; aperture?: number; maxBlur?: number };
-  /** `taau`: temporal upscaling (WebGPU in Play and exports; SMAA in its place elsewhere). */
-  antialias?: AntialiasKind;
-}
 ```

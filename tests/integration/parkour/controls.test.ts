@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { behaviorModule, block, firstOf, marked, movesOf, play, sceneOf, STAND_Y, T, type Any, type Pressed } from './kit';
+import { behaviorModule, block, firstOf, HZ, marked, movesOf, play, sceneOf, STAND_Y, T, type Any, type Pressed } from './kit';
 
 const HANDS = 1.15;
 const OFF = 0.33;
@@ -145,5 +145,24 @@ export default {
     expect(page.steps[122]!.move).toBeNull();
     expect(worker.saved).toEqual(page.saved);
     expect(worker.digests).toEqual(page.digests);
+  });
+
+  it('when a script\'s timer says so: how long hands hold is the game\'s rule', async () => {
+    const script = behaviorModule('grip', `
+export default {
+  instantiate() { return {}; },
+  step(_state, ctx) {
+    if (ctx.phase !== 'intent') return;
+    if (ctx.physics.characterState()?.parkour) ctx.timers.after('tired', 1);
+    else ctx.timers.cancel('tired');
+    if (ctx.timers.fired('tired')) ctx.character.letGo();
+  },
+};`);
+    const holder = { id: 'script-0001', components: { transform: T([0, 0, 0]), behavior: { behaviorId: 'grip', values: {} } } };
+    const p = await play('single', sceneOf({}, START, [box, holder]), upTo(), 300, { behaviors: [script] });
+    expect(p.errors).toEqual([]);
+    const [on, off] = [firstOf(p.steps, 'jumpUp'), p.steps.findLastIndex((s) => s.move === 'hang')];
+    expect((off - on) / HZ).toBeCloseTo(1, 1);
+    expect(p.steps[299]).toMatchObject({ move: null, grounded: true });
   });
 });

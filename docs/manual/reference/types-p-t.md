@@ -1,8 +1,133 @@
-# Types (PrefabFieldOverride to TimelineSlot)
+# Types (PathPaintGrid to TimelineAsset)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-path-paint-grid"></a>
+### PathPaintGrid
+
+Declared in `packages/project-model/src/vertex-paint.ts`.
+
+```ts
+/** One side of one path's paint: a grid of points {@link PATH_PAINT_CELL} m apart. */
+interface PathPaintGrid {
+  /** The path: `outline:<id>`, `building:<id>`, `element:<id>` (architecture) or `spline`. */
+  path: string;
+  side: PathPaintSide;
+  /** The grid's first point, in cells: along the path, and up (left/right) or across (top). */
+  origin: [number, number];
+  /** Points along and up/across. */
+  size: [number, number];
+  /** SHA-256 of the grid: 4 bytes a point, rows (up/across) of points along. */
+  paint: string;
+}
+```
+
+<a id="type-path-paint-side"></a>
+### PathPaintSide
+
+Declared in `packages/project-model/src/vertex-paint.ts`.
+
+```ts
+type PathPaintSide = (typeof PATH_PAINT_SIDES)[number];
+```
+
+<a id="type-physical-values"></a>
+### PhysicalValues
+
+Declared in `packages/project-model/src/material-profiles.ts`.
+
+```ts
+/** The physical numbers a profile or a material's `physical` block holds (each optional: absent = the next level's). */
+interface PhysicalValues {
+  /** Mass density, kg/m³. */
+  density?: number;
+  /** Coulomb friction coefficient (0 = ice-smooth). */
+  friction?: number;
+  /** Bounciness, 0 (none) – 1 (perfectly elastic). */
+  restitution?: number;
+  /** How fast a liquid spreads, relative to water (1); solids leave it out. */
+  flowRate?: number;
+}
+```
+
+<a id="type-plane-axes"></a>
+### PLANE_AXES
+
+Declared in `packages/project-model/src/plane-lock.ts`.
+
+```ts
+/** The world axes a plane's normal may lie along (Y is "up", so a plane through it would be a floor). */
+const PLANE_AXES: readonly ["x", "z"];
+```
+
+<a id="type-plane-axis"></a>
+### PlaneAxis
+
+Declared in `packages/project-model/src/plane-lock.ts`.
+
+```ts
+type PlaneAxis = (typeof PLANE_AXES)[number];
+```
+
+<a id="type-plane-lock"></a>
+### PlaneLock
+
+Declared in `packages/project-model/src/plane-lock.ts`.
+
+```ts
+/** A plane: its normal's world axis and where it lies along that axis (m). */
+interface PlaneLock {
+  axis: PlaneAxis;
+  origin: number;
+}
+```
+
+<a id="type-pointer-axis-name"></a>
+### PointerAxisName
+
+Declared in `packages/project-model/src/input.ts`.
+
+```ts
+/** One axis of the pointer's movement (x, y) or the wheel. */
+type PointerAxisName = 'x' | 'y' | 'wheel';
+```
+
+<a id="type-pointer-button-name"></a>
+### PointerButtonName
+
+Declared in `packages/project-model/src/input.ts`.
+
+```ts
+/** The pointer buttons an action binds. */
+type PointerButtonName = 'left' | 'right' | 'middle';
+```
+
+<a id="type-post-config"></a>
+### PostConfig
+
+Declared in `packages/project-model/src/materials.ts`.
+
+```ts
+interface PostConfig {
+  toneMapping?: 'none' | 'aces' | 'agx' | 'neutral';
+  exposure?: number;
+  bloom?: { enabled: boolean; strength?: number; radius?: number; threshold?: number };
+  /**
+   * Colour grading. Lift (raises the blacks, −0.5–0.5, default 0),
+   * gamma (mid-tones, 0.2–5, default 1: >1 brightens) and gain (scales the
+   * whites, 0–4, default 1) — the defaults leave the image unchanged.
+   */
+  grading?: { contrast?: number; saturation?: number; brightness?: number; tint?: string; lut?: string; lift?: number; gamma?: number; gain?: number };
+  vignette?: { enabled: boolean; darkness?: number; offset?: number };
+  ssao?: { enabled: boolean; radius?: number; intensity?: number };
+  /** Depth of field: `followTarget` focuses on what the live camera follows or looks at, and at `focus` metres where it has no target. */
+  dof?: { enabled: boolean; focus?: number; followTarget?: boolean; aperture?: number; maxBlur?: number };
+  /** `taau`: temporal upscaling (WebGPU in Play and exports; SMAA in its place elsewhere). */
+  antialias?: AntialiasKind;
+}
+```
 
 <a id="type-prefab-field-override"></a>
 ### PrefabFieldOverride
@@ -1422,115 +1547,5 @@ interface TimelineAsset {
   playOnStart?: boolean;
   /** Plays when this signal fires (default bindings). */
   playOnSignal?: string;
-}
-```
-
-<a id="type-timeline-easing"></a>
-### TimelineEasing
-
-Declared in `packages/project-model/src/timelines.ts`.
-
-```ts
-type TimelineEasing = (typeof TIMELINE_EASINGS)[number];
-```
-
-<a id="type-timeline-key"></a>
-### TimelineKey
-
-Declared in `packages/project-model/src/timelines.ts`.
-
-```ts
-interface TimelineKey {
-  /** Seconds from the timeline's start (0 – duration). */
-  time: number;
-  /** A clip's length (seconds): effect, sfx. */
-  duration?: number;
-  easing?: TimelineEasing;
-  // camera
-  camera?: string;
-  release?: boolean;
-  blend?: 'cut' | 'linear' | 'eased';
-  blendTime?: number;
-  progress?: [number, number];
-  // transform
-  position?: [number, number, number];
-  rotation?: [number, number, number, number];
-  scale?: [number, number, number];
-  // animator, audio
-  kind?: 'set' | 'trigger' | 'play' | 'music' | 'release' | 'stinger' | 'sfx';
-  name?: string;
-  value?: TimelineValue | boolean;
-  fade?: number;
-  layer?: number;
-  // sprite
-  /** An animation of the sheet, played from its start. */
-  animation?: string;
-  /** One frame of the sheet, held. */
-  frame?: string;
-  /** How fast its animations play from here on (1: as the sheet has them). */
-  speed?: number;
-  direction?: SpriteTurn | SpriteDirection;
-  // audio
-  asset?: string;
-  volume?: number;
-  loop?: boolean;
-  at?: string;
-  /** Stinger / sfx: how late (ms) it may still start when its file is not ready yet (absent: the engine's default). */
-  maxLateMs?: number;
-  // dialogue
-  dialogue?: string;
-  node?: string;
-  wait?: boolean;
-  // effect
-  effect?: string;
-  params?: Record<string, number | number[] | string>;
-  // activation
-  active?: boolean;
-  // materialSwap: slot (a model's material name, or "*") → materialId; null: the authored material again
-  materials?: Record<string, string | null>;
-  // signal
-  onSkip?: 'fire' | 'drop';
-  // fade
-  color?: string;
-  // wait
-  action?: string;
-  timeout?: number;
-  // environment
-  preset?: string;
-  // mode: the game mode; character: place | walk
-  mode?: string;
-  // character
-  /** Degrees about +Y (0 faces +Z, 90 faces +X): where a character faces once placed or arrived, or now. */
-  facing?: number;
-  /** A walk key: at the run speed. */
-  run?: boolean;
-  /** Switch the character's controller off (it stays where it is: no input, no gravity) or on. */
-  enabled?: boolean;
-}
-```
-
-<a id="type-timeline-marker"></a>
-### TimelineMarker
-
-Declared in `packages/project-model/src/timelines.ts`.
-
-```ts
-interface TimelineMarker {
-  name: string;
-  time: number;
-}
-```
-
-<a id="type-timeline-slot"></a>
-### TimelineSlot
-
-Declared in `packages/project-model/src/timelines.ts`.
-
-```ts
-interface TimelineSlot {
-  /** The name tracks use (`[A-Za-z_][A-Za-z0-9_]{0,31}`). */
-  name: string;
-  /** The default binding (an entity id); a play call may bind another. */
-  entity?: string;
 }
 ```

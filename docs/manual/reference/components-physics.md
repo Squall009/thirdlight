@@ -97,6 +97,8 @@ Makes this object the player: it runs, jumps and collides with a capsule.
 - Cannot share an object with [`collectible`](components-gameplay.md#component-collectible): the character collects; it is not collected
 - Cannot share an object with [`patrol`](components-gameplay.md#component-patrol): the character moves by input, not by itself
 - Cannot share an object with [`climbVolume`](components-gameplay.md#component-climbVolume): the character climbs in a climb volume; it is not one
+- Cannot share an object with [`climbable`](components-gameplay.md#component-climbable): the character climbs; it is not climbed
+- Cannot share an object with [`ledge`](components-gameplay.md#component-ledge): the character holds a ledge; it is not one
 - Cannot share an object with [`gravity`](components-gameplay.md#component-gravity): the character falls under its own controller
 - Cannot share an object with [`netTransform`](components-scripting.md#component-netTransform): the character moves by input, not by its server
 - Rule: A collider takes any rotation and the scale its shape can (a sphere, capsule or cylinder a uniform one); the player controller stays at unit scale and upright; the player controller and a mover are root objects; a collider on a child follows its parent.
@@ -135,7 +137,7 @@ Makes this object the player: it runs, jumps and collides with a capsule.
 | `moveAction` | string, identifier, 1–32 chars | `"move"` |  | **Move action.** The input action (an axis) that moves it. (scripts read; format identifier) |
 | `jumpAction` | string, identifier, 1–32 chars | `"jump"` |  | **Jump action.** The input action (a button) that makes it jump. (scripts read; format identifier) |
 | `runAction` | string, identifier, 1–32 chars | `"run"` |  | **Run action.** The input action (a button) that makes it run while held. (scripts read; format identifier) |
-| `climbSpeed` | number | `2` | 0.1 – 50, step 0.1, m/s | **Climb speed.** How fast it moves inside a climb volume (up/down along it, sideways across it; jump leaves). (scripts read) |
+| `climbSpeed` | number | `2` | 0.1 – 50, step 0.1, m/s | **Climb speed.** How fast it moves inside a climb volume (up/down along it, sideways across it; jump leaves) and over a wall it climbs. (scripts read) |
 | `climbAction` | string, identifier, 1–32 chars |  |  | **Climb action.** The input action (an axis) that climbs: its value, or a 2D axis' up/down (absent: the move action's up/down — a 2D project whose move is left/right only names another action here). (scripts read; format identifier) |
 | `wallSlide` | bool | `false` |  | **Wall slide.** Falling while pushing into a wall, it slides down no faster than the wall slide speed. (scripts read) |
 | `wallSlideSpeed` | number | `2` | 0 – 50, step 0.1, m/s | **Wall slide speed.** The fastest it slides down a wall. (applies when `wallSlide` is `true`; scripts read) |
@@ -147,6 +149,17 @@ Makes this object the player: it runs, jumps and collides with a capsule.
 | `swimFloat` | number | `0.75` | 0.2 – 1, step 0.05, × | **Float depth.** Share of its height under the surface while it floats. (scripts read) |
 | `swimSpeed` | number | `2` | 0.1 – 50, step 0.1, m/s | **Swim speed.** How fast it swims (up with jump held, down with the climb action pushed down when one is named). (scripts read) |
 | `swimClimbOut` | number | `1` | 0 – 5, step 0.05, m | **Climb-out height.** The highest bank over the surface it pulls itself out onto when it swims against it. (scripts read) |
+| `ledgeGrab` | enum: `off`, `marked`, `any` | `"marked"` |  | **Grab ledges.** The edges it grabs in the air and hangs from: those of marked objects and voxel materials (and placed ledges), or any edge with a steep side and a top. (scripts read; choices: `off` = Never, `marked` = What is marked climbable, `any` = Anything that fits) |
+| `wallClimb` | enum: `off`, `marked`, `any` | `"marked"` |  | **Climb walls.** The walls it climbs when it pushes into them: those marked for climbing, or any steep side. (scripts read; choices: `off` = Never, `marked` = What is marked climbable, `any` = Anything that fits) |
+| `vault` | enum: `off`, `marked`, `any` | `"marked"` |  | **Vault.** What a jump in front of a low obstacle carries it over (or onto) with its hands: marked obstacles, or any. (scripts read; choices: `off` = Never, `marked` = What is marked climbable, `any` = Anything that fits) |
+| `ledgeReach` | number | `0.25` | -1 – 3, step 0.05, m | **Reach.** How far over the top of its head its hands hold a ledge (below it: negative). (applies when `ledgeGrab` is `marked` or `any`; scripts read) |
+| `ledgeSpeed` | number | `1.2` | 0.1 – 50, step 0.1, m/s | **Speed along a ledge.** How fast it moves along a ledge it hangs from. (applies when `ledgeGrab` is `marked` or `any`; scripts read) |
+| `climbUpTime` | number | `0.9` | 0.05 – 10, step 0.05, s | **Pull-up time.** How long it takes to climb onto a ledge it hangs from. (applies when `ledgeGrab` is `marked` or `any`; scripts read) |
+| `ledgeJump` | number | `3.5` | 0 – 50, step 0.1, m | **Jump up to a ledge.** The highest ledge over its feet it jumps up a wall to grab (0: none). (applies when `ledgeGrab` is `marked` or `any`; scripts read) |
+| `ledgeLeap` | number | `2` | 0 – 50, step 0.1, m | **Leap.** The farthest it leaps from a ledge it hangs from to another one, to its side or above (0: none). (applies when `ledgeGrab` is `marked` or `any`; scripts read) |
+| `vaultHeight` | number | `1.2` | 0.1 – 10, step 0.05, m | **Vault height.** The highest obstacle over its feet it jumps over or onto with its hands. (applies when `vault` is `marked` or `any`; scripts read) |
+| `vaultDepth` | number | `1.2` | 0 – 20, step 0.05, m | **Vault depth.** The deepest obstacle it passes over; on a deeper one it ends up standing (0: it always ends up on it). (applies when `vault` is `marked` or `any`; scripts read) |
+| `letGoAction` | string, identifier, 1–32 chars |  |  | **Let go action.** The input action (a button) that lets go of the ledge or wall it holds (absent: none; pulling away from a ledge lets go of it too). (scripts read; format identifier) |
 
 Scene-view handles:
 

@@ -1,8 +1,33 @@
-# Graph: Visual script (part 4, from Set sprite sheet (`api.sprite.setSheet`))
+# Graph: Visual script (part 4, from Turn sprite to (`api.sprite.face`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-sprite-face"></a>
+### Turn sprite to (`api.sprite.face`)
+
+Turn the figure to a direction on the ground (world x and z, any length), until `setDirection` says otherwise. Every view shows the side it then sees. False for 0, 0. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `x` (number)
+- `z` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `x` | x | number | `0` | -1000000000 – 1000000000 |
+| `z` | z | number | `0` | -1000000000 – 1000000000 |
 
 <a id="node-behavior--api-sprite-set-sheet"></a>
 ### Set sprite sheet (`api.sprite.setSheet`)
@@ -661,6 +686,7 @@ Fields:
 ## Character
 
 - Character impulse (`api.character.impulse`): Add `velocity` [x, y, z] (m/s, each at most 100 either way) to a player character's velocity at its next move (`entityId`, absent: the first player controller) — a push, a launch, a knock back or a bounce; its own acceleration then brings it back to what the input asks. A positive y lifts it off the ground. Impulses in one step add up. False without that character or for a bad vector. An empty entity means this object.
+- Let go of ledge (`api.character.letGo`): Have a player character let go of the ledge or wall it holds, at its next move (`entityId`, absent: the first player controller): it falls from where it is, and holds nothing for a moment. A game's own rule for how long hands hold (stamina, a wet rope) calls it; what it holds is in `ctx.physics.characterState().parkour`. A character that holds nothing is not changed. False without that character. An empty entity means this object.
 - Place character at (`api.character.place`): Put a player character at `position` [x, y, z] (m; on a plane, its coordinate along the plane's normal is the plane's) from rest, facing `facing` degrees about +Y (0 faces +Z, 90 faces +X; absent: it keeps its way) — a `character_place` after this step's intent phase (called in a later phase: the next step's). It ends a walk under way. False without that character or for a bad point. An empty entity means this object.
 - Walk character to (`api.character.walkTo`): Have a player character's own controller walk it to `position` (its acceleration, collisions, slopes and animator speed as with the player's input; the player's input does not move it meanwhile): on the ground plane (the mark's height is where the ground is). It slows down near the mark and arrives within `arrive` m (absent: 0.1), then turns to `facing` degrees if given. A walk that gets no closer An empty entity means this object.
 - Character walk state (`api.character.walkState`): A walk's state: walking, arrived, blocked (it got no closer), stopped (a new walk, a placement, `stop` or the end of its scene), or null for an unknown handle.
@@ -690,6 +716,27 @@ Fields:
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
 | `velocity` | velocity | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+| `entityId` | player | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-character-let-go"></a>
+### Let go of ledge (`api.character.letGo`)
+
+Have a player character let go of the ledge or wall it holds, at its next move (`entityId`, absent: the first player controller): it falls from where it is, and holds nothing for a moment. A game's own rule for how long hands hold (stamina, a wet rope) calls it; what it holds is in `ctx.physics.characterState().parkour`. A character that holds nothing is not changed. False without that character. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "player" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
 | `entityId` | player | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-character-place"></a>
@@ -1377,61 +1424,6 @@ Fields:
 ### Stop effect (`api.effects.stop`)
 
 Stop spawning: a play's handle, or an object's id (every effect playing on it, its effect component included). Living particles finish their lifetimes.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `target` (number): type from field `target_type`
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `target_type` | target type | enum | `"number"` | `number`, `string` |
-| `target` | target | string | `""` | ≤ 256 chars |
-
-<a id="graph-behavior--decals"></a>
-## Decals
-
-- Spawn decal (`api.decals.spawn`): Leave a projected decal (a bullet hole, a footprint, a scorch mark): the `decal` of prefab `prefabId` (its first object carrying one), centred on `position` (world metres) and facing out of the surface along `normal` (it projects back along it; absent: up), turned `angle` degrees about the normal, its box scaled by `scale`. With `entityId` it sticks to that object (`position` and `normal` in the o An empty entity means this object.
-- Remove decal (`api.decals.remove`): Fade spawned decals out now: a spawn's handle, or an object's id (every decal spawned on it).
-
-<a id="node-behavior--api-decals-spawn"></a>
-### Spawn decal (`api.decals.spawn`)
-
-Leave a projected decal (a bullet hole, a footprint, a scorch mark): the `decal` of prefab `prefabId` (its first object carrying one), centred on `position` (world metres) and facing out of the surface along `normal` (it projects back along it; absent: up), turned `angle` degrees about the normal, its box scaled by `scale`. With `entityId` it sticks to that object (`position` and `normal` in the o An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `prefabId` "prefab" (string)
-- `position` (vector)
-- `normal` (vector)
-- `angle` (number)
-- `scale` (number)
-- `lifetime` (number)
-- `entityId` "entity" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (number)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `prefabId` | prefab | string | `""` | ≤ 256 chars |
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-decals-remove"></a>
-### Remove decal (`api.decals.remove`)
-
-Fade spawned decals out now: a spawn's handle, or an object's id (every decal spawned on it).
 
 Inputs:
 

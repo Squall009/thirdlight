@@ -158,6 +158,27 @@ export interface PhysicsStepClient {
   pickAtPointer?(maxDistance?: number, filter?: PhysicsQueryFilter): PhysicsHit | null;
 }
 
+/**
+ * What a character does with its hands: `grab` (it catches an edge or a
+ * wall), `hang` (it holds an edge, still or moving along it), `corner` (it
+ * goes round a corner of what it holds), `climbUp` (onto a top), `jumpUp` (up
+ * a wall to an edge), `leap` (from one hold to the next), `wall` (it climbs a
+ * wall) or `vault` (over an obstacle or onto it).
+ */
+export type ParkourMove = 'grab' | 'hang' | 'corner' | 'climbUp' | 'jumpUp' | 'leap' | 'wall' | 'vault';
+
+/** What a character does with its hands now, as scripts read it. */
+export interface CharacterParkourState {
+  readonly move: ParkourMove;
+  /** The object it holds or passes over (a voxel world's cells: their body's id, as for the ground). */
+  readonly object: string;
+  /** How much of the move is done (0–1); a hang and a climb last as long as it holds on: 0. */
+  readonly progress: number;
+  /** How fast it moves along what it holds, to its right positive, and up it (m/s). */
+  readonly along: number;
+  readonly up: number;
+}
+
 /** The 3D player character's state (`ctx.physics.characterState`). */
 export interface CharacterState3D {
   /** Its origin (m). */
@@ -181,7 +202,7 @@ export interface CharacterState3D {
   /** The way it faces, in degrees about the up axis (0: +Z). */
   readonly facing: number;
   /** What it does with its hands: the ledge, wall or obstacle it holds or passes (null: nothing). */
-  readonly parkour: import('./character-parkour').CharacterParkourState | null;
+  readonly parkour: CharacterParkourState | null;
 }
 
 /** Which objects a 3D query sees (every part optional; absent: all colliders). */

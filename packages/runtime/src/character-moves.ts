@@ -5,9 +5,8 @@
  */
 import { actionAxis, actionPhase } from './actions';
 
-import type { CharacterParkourState } from './character-parkour';
 import type { ControllerIntents } from './intents';
-import type { PhysicsVec3 } from './ports';
+import type { CharacterParkourState, PhysicsVec3 } from './ports';
 import type { StepContext } from './types';
 
 /** What the controller reports about itself (the runtime's `characterState` reads it). */

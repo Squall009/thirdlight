@@ -595,6 +595,7 @@ Outputs:
 - Intents character place (`api.intents.characterPlace`): The committed `character_place` point, or null.
 - Intents character enabled (`api.intents.characterEnabled`): The committed `character_enable` value, or null.
 - Intents impulse (`api.intents.impulse`): The velocity (m/s) scripts' `ctx.character.impulse` calls add at this controller phase (summed; absent: none).
+- Intents let go (`api.intents.letGo`): A script's `ctx.character.letGo`: it lets go of the ledge or wall it holds at this controller phase (absent: it does not).
 - Intents character yaw (`api.intents.characterYaw`): The yaw (radians about +Y, 0 facing +Z) a placement this step faces (a spawn's yaw; absent: as it was).
 - Intents input held (`api.intents.inputHeld`): True when a cutscene holds the character or a walk drives it this step: the player's input, its climb input included, does not reach it (absent: not held).
 - Intents controllers (`api.intents.controllers`): The further player controllers' channels this step, by their object's id (present only when an intent, an impulse or a placement named one; the fields above are the first controller's). Read them with `controllerIntents`.
@@ -719,6 +720,16 @@ Outputs:
 - `x` (number)
 - `y` (number)
 - `z` (number)
+- `found` (boolean)
+
+<a id="node-behavior--api-intents-let-go"></a>
+### Intents let go (`api.intents.letGo`)
+
+A script's `ctx.character.letGo`: it lets go of the ledge or wall it holds at this controller phase (absent: it does not).
+
+Outputs:
+
+- `value` (boolean)
 - `found` (boolean)
 
 <a id="node-behavior--api-intents-character-yaw"></a>
@@ -1405,29 +1416,3 @@ Fields:
 | `origin` | origin | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
 | `direction` | direction | vector | `[1,0,0]` | -1000000000 – 1000000000; 3 components |
 | `maxDistance` | max distance | number | `10` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-physics-overlap-box"></a>
-### Overlap box (`api.physics.overlapBox`)
-
-The objects whose colliders overlap a box on the caller's plane — 2D centre and half extents ({x, y}), the plane the calling object is locked to (else z = 0); sorted ids, at most 64. `[x, y, z]` arrays make it a 3D box (the next form). Counted with the rays.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `center` (vector)
-- `half` (vector)
-- `tags` (list)
-- `layers` (list)
-- `exclude` (list)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (list)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `center` | center | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-| `half` | half | vector | `[0.5,0.5,0]` | -1000000000 – 1000000000; 3 components |

@@ -512,6 +512,12 @@ export interface BehaviorCharacter {
    */
   impulse(velocity: readonly [number, number, number], entityId?: string): boolean;
   /**
+   * Have a player character let go of the ledge or wall it holds, at its next move (`entityId`, absent: the first player controller): it falls from where it is, and holds nothing for a moment. A game's own rule for how long hands hold (stamina, a wet rope) calls it; what it holds is in `ctx.physics.characterState().parkour`. A character that holds nothing is not changed. False without that character.
+   * @graphNode Let go of ledge
+   * @graphLabel entityId player
+   */
+  letGo(entityId?: string): boolean;
+  /**
    * Put a player character at `position` [x, y, z] (m; on a plane, its coordinate along the plane's normal is the plane's) from rest, facing `facing` degrees about +Y (0 faces +Z, 90 faces +X; absent: it keeps its way) — a `character_place` after this step's intent phase (called in a later phase: the next step's). It ends a walk under way. False without that character or for a bad point.
    * @graphNode Place character at
    * @graphLabel entityId player
@@ -1089,61 +1095,5 @@ export interface BehaviorSockets {
    * @graphLabel node node
    */
   nodePose(targetId: string, node: string): { readonly position: readonly [number, number, number]; readonly rotation: readonly [number, number, number, number] } | null;
-}
-```
-
-<a id="script-type-behavior-materials"></a>
-## `BehaviorMaterials`
-
-```ts
-/**
- * `ctx.materials` — graph-material parameters per object while the game runs.
- * `param` is a parameter key of the object's graph materials (public ones
- * only); `materialId` limits a call to one of its materials. Writes are
- * refused (`false`) for an object that wears no graph material with that
- * parameter, a value that does not fit the parameter (type, range, a texture
- * outside the game), or at the engine limit of 4,096 writes per step.
- */
-export interface BehaviorMaterials {
-  /**
-   * Set a parameter on one object: a number (float), 2–4 numbers (vec2–4), "#rrggbb" (colour) or a texture asset id of the game ("" for none). Other objects wearing the material keep their values. False when refused.
-   * @graphNode Set material parameter
-   * @graphLabel param parameter
-   * @graphLabel materialId material
-   */
-  set(entityId: string, param: string, value: unknown, materialId?: string): boolean;
-  /**
-   * A parameter's value on an object now: what a script set, else the object's authored override, else the material's default (null: no such parameter, or a data parameter).
-   * @graphPure
-   * @graphNode Material parameter
-   * @graphLabel param parameter
-   * @graphLabel materialId material
-   */
-  get(entityId: string, param: string, materialId?: string): unknown;
-  /**
-   * Put a parameter (or, without one, every parameter scripts set) of an object back to its authored value; a data parameter back to its starting cells.
-   * @graphNode Reset material parameter
-   * @graphLabel param parameter
-   * @graphLabel materialId material
-   */
-  reset(entityId: string, param?: string, materialId?: string): boolean;
-  /**
-   * Write a rectangle of cells of a data parameter: x, y, width, height in cells (cell [0, 0] sits at UV (0, 0)); bytes = RGBA 0–255 per cell, row by row from y (width × height × 4 numbers). False when refused (outside the grid, wrong length).
-   * @graphNode Write material data
-   * @graphLabel param parameter
-   * @graphLabel materialId material
-   * @graphDefault w 1
-   * @graphDefault h 1
-   * @graphType bytes list
-   */
-  setData(entityId: string, param: string, x: number, y: number, w: number, h: number, bytes: readonly number[], materialId?: string): boolean;
-  /**
-   * One cell of a data parameter on an object as [r, g, b, a] (0–255), or null (no such parameter or cell).
-   * @graphPure
-   * @graphNode Material data cell
-   * @graphLabel param parameter
-   * @graphLabel materialId material
-   */
-  getData(entityId: string, param: string, x: number, y: number, materialId?: string): number[] | null;
 }
 ```

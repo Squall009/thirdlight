@@ -1,8 +1,77 @@
-# Script API types (from `BehaviorCameraState`)
+# Script API types (from `CharacterPlaceIntent`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-character-place-intent"></a>
+## `CharacterPlaceIntent`
+
+```ts
+/**
+ * Teleport the player character (its origin) to a point,
+ * stopping its motion; it falls from there. Intent phase; it takes effect
+ * before the controller runs in the same step, with the placement of scene
+ * arrivals and respawns (from rest: velocity and jump reset); a character
+ * on a plane is placed on it.
+ * @graphNode Place character
+ * @graphPhase intent
+ */
+export interface CharacterPlaceIntent {
+  kind: 'character_place';
+  /**
+   * The player controller it drives — its object's id (a game with several
+   * player controllers; absent: the first, so a one-player game never names it).
+   * @graphNode skip the node drives the first player controller (scripts may name another)
+   */
+  entityId?: string;
+  /** Where its origin goes, [x, y, z] (m; on a plane, its coordinate along the plane's normal is the plane's). */
+  position: readonly [number, number, number];
+  /**
+   * The way it faces once placed, in degrees about +Y (0 faces
+   * +Z) — what `ctx.physics.characterState().facing` reads, so a saved facing
+   * restores. Absent: it keeps facing as it was.
+   */
+  facing?: number;
+}
+```
+
+<a id="script-type-character-enable-intent"></a>
+## `CharacterEnableIntent`
+
+```ts
+/**
+ * Switch the character controller off (the
+ * character stays where it is: no input, no gravity — a cutscene or a
+ * dialogue) or back on. Lasts until changed or
+ * the run restarts. Intent phase.
+ * @graphNode Enable character
+ * @graphPhase intent
+ */
+export interface CharacterEnableIntent {
+  kind: 'character_enable';
+  /**
+   * The player controller it drives — its object's id (a game with several
+   * player controllers; absent: the first, so a one-player game never names it).
+   * @graphNode skip the node drives the first player controller (scripts may name another)
+   */
+  entityId?: string;
+  enabled: boolean;
+}
+```
+
+<a id="script-type-camera-blend-options"></a>
+## `CameraBlendOptions`
+
+```ts
+/** A blend a script names for the camera change it makes (absent: the camera's own). */
+export interface CameraBlendOptions {
+  /** `cut`, `linear` or `eased`. */
+  blend?: 'cut' | 'linear' | 'eased';
+  /** Seconds (0–30). */
+  time?: number;
+}
+```
 
 <a id="script-type-behavior-camera-state"></a>
 ## `BehaviorCameraState`
@@ -705,6 +774,23 @@ export interface PlaneLock {
 }
 ```
 
+<a id="script-type-character-parkour-state"></a>
+## `CharacterParkourState`
+
+```ts
+/** What a character does with its hands now, as scripts read it. */
+export interface CharacterParkourState {
+  readonly move: ParkourMove;
+  /** The object it holds or passes over (a voxel world's cells: their body's id, as for the ground). */
+  readonly object: string;
+  /** How much of the move is done (0–1); a hang and a climb last as long as it holds on: 0. */
+  readonly progress: number;
+  /** How fast it moves along what it holds, to its right positive, and up it (m/s). */
+  readonly along: number;
+  readonly up: number;
+}
+```
+
 <a id="script-type-gamepad-family"></a>
 ## `GamepadFamily`
 
@@ -1024,6 +1110,8 @@ export interface VoxelMaterialInfo {
   readonly physical: ResolvedPhysical;
   /** The game's own data (null: none), never read by the engine. */
   readonly gameData: MaterialGameData | null;
+  /** What a character may hold of its cells (null: not marked). */
+  readonly climb: Readonly<Required<ClimbMark>> | null;
 }
 ```
 
@@ -1233,124 +1321,5 @@ export interface NetPathBatch {
   readonly counts: ArrayLike<number>;
   readonly points: ArrayLike<number>;
   readonly facings?: ArrayLike<number>;
-}
-```
-
-<a id="script-type-net-predict-move"></a>
-## `NetPredictMove`
-
-```ts
-/** A predicted move: a velocity, or points to walk through at a speed. */
-export interface NetPredictMove {
-  /** Metres a second, x y z (with the transform's `ground`, y is the surface's). `[0, 0, 0]` stops it. */
-  readonly velocity?: ArrayLike<number>;
-  /** Points to walk through from where it stands, x y z in turn (1–64 points). */
-  readonly points?: ArrayLike<number>;
-  /** The walk's speed (m/s), with `points`. */
-  readonly speed?: number;
-  /** A set yaw (radians about +Y, 0 facing +Z); absent: it faces its travel. */
-  readonly facing?: number;
-}
-```
-
-<a id="script-type-net-spawn-batch"></a>
-## `NetSpawnBatch`
-
-```ts
-/**
- * Copies for `ctx.net.objects.spawn`, as arrays (typed or not): `n` copies of one prefab.
- *
- * - `prefab` — the prefab's id (its root has a `netObject`; the copies take its space and these ids);
- * - `ids` — n network ids;
- * - `positions` — 3n numbers, each copy's root position x, y, z (world metres);
- * - `yaws` — optional, n yaws (radians about +Y, 0 facing +Z), or `rotations` — optional, 4n quaternion numbers;
- *   neither: the prefab root's rotation;
- * - `properties` — optional, n objects (or null): each copy's root script's property values over the prefab's.
- */
-export interface NetSpawnBatch {
-  readonly prefab: string;
-  readonly ids: ArrayLike<number>;
-  readonly positions: ArrayLike<number>;
-  readonly yaws?: ArrayLike<number>;
-  readonly rotations?: ArrayLike<number>;
-  readonly properties?: readonly (Readonly<Record<string, unknown>> | null | undefined)[];
-}
-```
-
-<a id="script-type-net-object-event"></a>
-## `NetObjectEvent`
-
-```ts
-/**
- * A waypoint reached or a path's end arrived at, in the step the server's time reached it; or a predicted object
- * corrected by its server.
- */
-export interface NetObjectEvent {
-  readonly space: string;
-  readonly netId: number;
-  /** The object. */
-  readonly entity: string;
-  /**
-   * 'waypoint': it reached the path's point `index`; 'arrived': it reached the path's last point; 'corrected': its
-   * server put a predicted object elsewhere (`error` metres; `snapped`: at once, past its correction distance).
-   */
-  readonly kind: 'waypoint' | 'arrived' | 'corrected';
-  /** The point's index in the path (the last one's for an arrival; -1 for a correction). */
-  readonly index: number;
-  /** A correction's distance (m). */
-  readonly error?: number;
-  /** A correction put it there at once. */
-  readonly snapped?: boolean;
-}
-```
-
-<a id="script-type-net-message-direction"></a>
-## `NetMessageDirection`
-
-```ts
-export type NetMessageDirection = 'in' | 'out';
-```
-
-<a id="script-type-entity-write-code"></a>
-## `EntityWriteCode`
-
-```ts
-/** Why a write was refused: the descriptor check's codes and the runtime's. */
-export type EntityWriteCode =
-  | ScriptWriteCode
-  | 'entity_unknown'
-  | 'component_missing'
-  | 'entity_physics'
-  | 'entity_camera'
-  | 'entity_character'
-  | 'entity_static'
-  | 'entity_driven'
-  | 'material_parameter'
-  | 'material_unknown'
-  | 'write_limit'
-  | PartWriteCode;
-```
-
-<a id="script-type-property-type"></a>
-## `PropertyType`
-
-```ts
-export type PropertyType =
-  | 'number'
-  | 'boolean'
-  | 'string'
-  | 'enum'
-  | 'vec3'
-  | 'entityRef'
-  | 'assetRef';
-```
-
-<a id="script-type-property-bounds"></a>
-## `PropertyBounds`
-
-```ts
-export interface PropertyBounds {
-  min: Vec3;
-  max: Vec3;
 }
 ```

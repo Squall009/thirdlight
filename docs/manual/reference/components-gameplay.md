@@ -273,6 +273,52 @@ Scene-view handles:
 
 GameObject menu: Gameplay → Climb volume
 
+<a id="component-climbable"></a>
+## climbable — Climbable
+
+What a character may do with the colliders of this object and of the objects under it: hang from their edges, climb their sides, jump over them. The player controller says what it takes: marked things (the default), anything that fits, or nothing. With all three off the object is left alone even by a character that takes anything.
+
+- Category: Gameplay
+- Added: from "+ Add component", starting as `{}`
+- On prefab objects: yes
+- Cannot share an object with [`controller`](components-physics.md#component-controller): the character climbs; it is not climbed
+- Rule: It marks the colliders of the object and of its children (a child with a Climbable of its own follows its own). An object without a collider needs a Ledge instead.
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `ledges` | bool | `true` |  | **Ledges.** The edges along the top of the object, where a side meets it, can be grabbed and hung from. (scripts read) |
+| `walls` | bool | `false` |  | **Walls.** The sides of the object can be climbed. (scripts read) |
+| `vault` | bool | `true` |  | **Vault.** A character jumps over the object with its hands on it, where it is low enough, or onto it. (scripts read) |
+
+Presets:
+
+- Ledges and vaulting: `{}`
+- Climbing wall: `{"walls":true,"vault":false}`
+- Never: `{"ledges":false,"walls":false,"vault":false}`
+
+<a id="component-ledge"></a>
+## ledge — Ledge
+
+One edge placed by hand that a character can grab and hang from, for what has no edge of its own to find: a sill carved in a mesh, a pipe, a rope. It lies along the object's X and is held from the object's front (+Z); it moves with the object.
+
+- Category: Gameplay
+- Added: from "+ Add component", starting as `{"length":2}`
+- On prefab objects: yes
+- Cannot share an object with [`controller`](components-physics.md#component-controller): the character holds a ledge; it is not one
+- Icon: sensor
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `length` | number | `2` | 0.2 – 200, step 0.1, m | **Length.** How long it is, along the object's X and centred on it. (required; Scene handle: length; scripts read) |
+
+Scene-view handles:
+
+| Handle | Kind | Edits | Space | Shown when |
+|---|---|---|---|---|
+| Length | length | length → `length` | local (follows rotation) |  |
+
+GameObject menu: Gameplay → Ledge
+
 <a id="component-gravity"></a>
 ## gravity — Gravity
 
