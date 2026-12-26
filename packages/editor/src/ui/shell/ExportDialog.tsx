@@ -1,28 +1,29 @@
 /**
- * File → Export game…'s body: the web export, the desktop platforms to build with it, what one export made (each
- * build with its size and a Download, what was pruned, a packaging failure with its reason) and the desktop builds
- * already on the server.
+ * File → Export game…'s body: the web export, what to pack beside it (programs to play the game with, dedicated servers
+ * for others to join), what one export made (each build with its size and a Download, what was pruned, a packaging
+ * failure with its reason) and the builds kept from earlier exports.
  */
 import type { JSX } from 'react';
-import { DESKTOP_PLATFORMS } from '@thirdlight/protocol';
-import { DESKTOP_PLATFORM_LABELS, type DesktopBuildView, type DesktopPlatform } from '../../session/desktop-export';
+import { askedBuilds, BUILD_PLATFORMS, buildLabel, PLATFORM_LABELS, type BuildChoice, type BuildKind, type BuildView } from '../../session/export-builds';
 import { formatBytes } from '../../session/format-bytes';
 import type { ExportDialogState } from './useEditorDialogs';
 
 export interface ExportDialogBodyProps {
   state: ExportDialogState;
-  exportGame: () => Promise<void>;
-  setDesktopPlatform: (platform: DesktopPlatform, on: boolean) => void;
+  /** The game is played online: it can have a server. */
+  online: boolean;
+  exportGame: (asked: BuildChoice) => Promise<void>;
+  setBuild: (kind: BuildKind, platform: string, on: boolean) => void;
   downloadExport: (dir: string) => Promise<void>;
-  downloadDesktopBuild: (file: string) => Promise<void>;
+  downloadBuild: (file: string) => Promise<void>;
 }
 
-function BuildRows(p: { builds: readonly (DesktopBuildView & { revision?: number })[]; download: (file: string) => Promise<void>; label: string }): JSX.Element {
+function BuildRows(p: { builds: readonly (BuildView & { revision?: number })[]; download: (file: string) => Promise<void>; label: string }): JSX.Element {
   return (
     <ul className="tl-dialog__list" aria-label={p.label}>
       {p.builds.map((b) => (
         <li key={b.file}>
-          {DESKTOP_PLATFORM_LABELS[b.platform]}
+          {buildLabel(b.kind, b.platform)}
           {b.revision !== undefined ? `, revision ${b.revision}` : ''}: <code>{b.file}</code> ({formatBytes(b.bytes)}){' '}
           <button className="tl-btn" onClick={() => void p.download(b.file)}>
             Download
@@ -33,23 +34,41 @@ function BuildRows(p: { builds: readonly (DesktopBuildView & { revision?: number
   );
 }
 
+/** The platforms of one kind to tick. */
+function PlatformChoice(p: { kind: BuildKind; legend: string; hint?: string; disabled: boolean; chosen: BuildChoice; set: ExportDialogBodyProps['setBuild'] }): JSX.Element {
+  const chosen: readonly string[] = p.chosen[p.kind];
+  return (
+    <fieldset className="tl-field" disabled={p.disabled}>
+      <legend className="tl-field__label">{p.legend}</legend>
+      {BUILD_PLATFORMS[p.kind].map((platform) => (
+        <label key={platform} className="tl-field">
+          <input type="checkbox" aria-label={`${p.kind} ${platform}`} checked={chosen.includes(platform)} onChange={(e) => p.set(p.kind, platform, e.target.checked)} />
+          <span className="tl-field__label">{PLATFORM_LABELS[p.kind][platform]}</span>
+        </label>
+      ))}
+      {p.hint !== undefined ? <p className="tl-field__hint">{p.hint}</p> : null}
+    </fieldset>
+  );
+}
+
 export function ExportDialogBody(p: ExportDialogBodyProps): JSX.Element {
   const { state } = p;
   const outcome = state.outcome;
-  const packaging = state.busy && state.choice.length > 0;
+  const asked = askedBuilds(state.choice, p.online);
+  const packaging = state.busy && asked.desktop.length + asked.server.length > 0;
   return (
     <>
       <p>Builds the current revision into a standalone web game: a folder of static files that runs from any web server without Thirdlight.</p>
-      <fieldset className="tl-field" disabled={state.busy}>
-        <legend className="tl-field__label">Desktop (also builds a program to unpack and run)</legend>
-        {DESKTOP_PLATFORMS.map((platform) => (
-          <label key={platform} className="tl-field">
-            <input type="checkbox" aria-label={`desktop ${platform}`} checked={state.choice.includes(platform)} onChange={(e) => p.setDesktopPlatform(platform, e.target.checked)} />
-            <span className="tl-field__label">{DESKTOP_PLATFORM_LABELS[platform]}</span>
-          </label>
-        ))}
-      </fieldset>
-      <button className="tl-btn" disabled={state.busy} onClick={() => void p.exportGame()}>
+      <PlatformChoice kind="desktop" legend="Desktop (also builds a program to unpack and run)" disabled={state.busy} chosen={asked} set={p.setBuild} />
+      <PlatformChoice
+        kind="server"
+        legend="Dedicated server (also builds a folder that runs the game for others to join)"
+        hint={p.online ? 'Players need the game from the same export as the server.' : 'For a game that is played online: turn it on in the project settings, under Online play.'}
+        disabled={state.busy || !p.online}
+        chosen={asked}
+        set={p.setBuild}
+      />
+      <button className="tl-btn" disabled={state.busy} onClick={() => void p.exportGame(asked)}>
         {packaging ? 'Exporting and packaging (about a minute per platform)…' : state.busy ? 'Exporting…' : 'Export now'}
       </button>
       {outcome !== null && outcome.outputDir !== undefined ? (
@@ -61,7 +80,7 @@ export function ExportDialogBody(p: ExportDialogBodyProps): JSX.Element {
           <button className="tl-btn" onClick={() => void p.downloadExport(outcome.outputDir!)}>
             Download zip
           </button>
-          {outcome.desktop.length > 0 ? <BuildRows builds={outcome.desktop} download={p.downloadDesktopBuild} label="desktop builds made" /> : null}
+          {outcome.builds.length > 0 ? <BuildRows builds={outcome.builds} download={p.downloadBuild} label="builds made" /> : null}
           {outcome.pruned.length > 0 ? (
             <p>
               Deleted older builds:{' '}
@@ -72,15 +91,15 @@ export function ExportDialogBody(p: ExportDialogBodyProps): JSX.Element {
       ) : null}
       {outcome?.error !== undefined ? (
         <p className="tl-connect__message" role="alert">
-          {outcome.error.platform !== undefined ? `${DESKTOP_PLATFORM_LABELS[outcome.error.platform]} (${outcome.error.reason ?? outcome.error.code}): ` : ''}
+          {outcome.error.build !== undefined ? `${outcome.error.build} (${outcome.error.reason ?? outcome.error.code}): ` : ''}
           {outcome.error.message}
         </p>
       ) : null}
       {state.error ? <p className="tl-connect__message">{state.error}</p> : null}
       {state.listing !== null && state.listing.length > 0 ? (
         <>
-          <p>Desktop builds on the server (the newest of each platform is kept):</p>
-          <BuildRows builds={state.listing} download={p.downloadDesktopBuild} label="desktop builds on the server" />
+          <p>Builds kept from the exports so far (the newest of each kind and platform):</p>
+          <BuildRows builds={state.listing} download={p.downloadBuild} label="builds kept" />
         </>
       ) : null}
     </>

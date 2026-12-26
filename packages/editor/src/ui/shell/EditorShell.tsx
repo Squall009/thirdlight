@@ -547,6 +547,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
         saveSchema={saveSchema}
         modes={modes}
         players={projectSettings.players}
+        online={projectSettings.online !== null}
         playing={playing}
         setSnapSettingsState={setSnapSettingsState}
       />

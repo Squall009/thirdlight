@@ -32,7 +32,7 @@ export function OnlinePanel(p: Props): JSX.Element {
       hint={
         several || p.online !== null ? (
           <>
-            Players on different machines in one game: on a server of its own (Export → Server), or on a home network with one of them hosting. How many can play is <b>Players → Most players</b>. The server decides what everybody shares; an object says who decides it with the component <b>Online sharing</b>.
+            Players on different machines in one game: on a server of its own (<b>File → Export game…</b> makes one), or on a home network with one of them hosting. How many can play is <b>Players → Most players</b>. The server decides what everybody shares; an object says who decides it with the component <b>Online sharing</b>.
           </>
         ) : (
           <>

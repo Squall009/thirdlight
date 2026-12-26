@@ -27,6 +27,8 @@ export interface EditorDialogsProps {
   modes: GameMode[];
   /** The project's player settings (null: a game of one player). */
   players: PlayersConfig | null;
+  /** The game is played online. */
+  online: boolean;
   playing: boolean;
   setSnapSettingsState: (settings: SnapSettings) => void;
 }
@@ -34,13 +36,13 @@ export interface EditorDialogsProps {
 export function EditorDialogs(props: EditorDialogsProps): JSX.Element {
   const { cfg, sceneHeaders, closedScenes, saveSchema, modes, playing, setSnapSettingsState } = props;
   const players = props.players === null ? null : resolvePlayers(props.players);
-  const { dialog, setDialog, playFromForm, setPlayFromForm, scatter, setScatter, exportState, setDesktopPlatform, snapDraft, setSnapDraft, exportGame, downloadExport, downloadDesktopBuild, createInstanceSet, playFrom } = props.dialogs;
+  const { dialog, setDialog, playFromForm, setPlayFromForm, scatter, setScatter, exportState, setBuild, snapDraft, setSnapDraft, exportGame, downloadExport, downloadBuild, createInstanceSet, playFrom } = props.dialogs;
   const ui = { revision: props.revision };
   return (
     <>
     {dialog === 'export' && (
       <Dialog title="Export game" onClose={() => setDialog(null)}>
-        <ExportDialogBody state={exportState} exportGame={exportGame} setDesktopPlatform={setDesktopPlatform} downloadExport={downloadExport} downloadDesktopBuild={downloadDesktopBuild} />
+        <ExportDialogBody state={exportState} online={props.online} exportGame={exportGame} setBuild={setBuild} downloadExport={downloadExport} downloadBuild={downloadBuild} />
       </Dialog>
     )}
     {dialog === 'cleanUp' && (
