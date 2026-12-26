@@ -443,7 +443,7 @@ export { isPartKey, isPrefabLink, keptPartIds, nestedPrefabIds, partIdStart, par
 export { relinkCopy, type RelinkResult } from './prefab-relink';
 export { applyPartField, assembleSceneEntities, createPrefabAssembler, sceneObjectsAssembled, flatPrefabEntities, isPrivateProperty, type AssemblyEntity, type AssemblyPrefab, type AssemblyPrefabEntity, type PrefabAssembler, type PrefabAssemblerOptions, type PrefabAssemblyProblem, type PrefabAssemblyProblemCode } from './prefab-assembly';
 export { COMPONENT_ENTITY_REFS, componentRefsNaming, mapComponentRefs, mapOverrideRefs, valueAtPath, setValueAtPath } from './prefab-entity-refs';
-export { declarationBytes } from './content-behaviors';
+export { behaviorStartAssets, declarationBytes } from './content-behaviors';
 export {
   INSTANCE_FLOATS,
   MAX_INSTANCES,

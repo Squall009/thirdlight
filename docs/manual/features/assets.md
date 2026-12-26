@@ -97,7 +97,8 @@ no count limit on either.
   resource with an address or a label is **loadable**: Play and the export
   ship it even when no scene uses it, and scripts load it by name (see
   [Loading assets by name](scripting.md#loading-assets-by-name-from-scripts)). A script that names an asset or a
-  sprite sheet by id in a string literal while it is not loadable is a Problems row.
+  sprite sheet by id in a string literal while it is not loadable is a Problems row. An asset field
+  (`property.assetRef("door-open")`) needs neither: a build takes along what it starts with and what objects set it to.
 
 ## The project window
 

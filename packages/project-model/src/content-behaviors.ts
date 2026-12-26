@@ -474,6 +474,15 @@ function canonicalProperty(p: DeclaredProperty): DeclaredProperty {
   return out;
 }
 
+/**
+ * The assets scripts' asset fields start with: what an object that sets no
+ * value (and every object, for a private field) plays or draws, so a build
+ * takes them along though no scene names them.
+ */
+export function behaviorStartAssets(behaviors: readonly Pick<BehaviorRecord, 'declaration'>[]): string[] {
+  return behaviors.flatMap((b) => b.declaration.properties.flatMap((p) => (p.type === 'assetRef' && typeof p.default === 'string' && p.default !== '' ? [p.default] : [])));
+}
+
 export function canonicalBehavior(b: BehaviorRecord): BehaviorRecord {
   return {
     behaviorId: b.behaviorId,
