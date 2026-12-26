@@ -47,11 +47,11 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Blend tree](graph-animator-blend.md) | Blend tree, Blend |
 | [Graph: Visual script (part 1, from Visual script)](graph-behavior-1.md) | Visual script, Events, Flow, Variables, Functions, Constants, Maths, Logic, Text, Vectors, Lists |
 | [Graph: Visual script (part 2, from Get item (`list.get`))](graph-behavior-2.md) | Maps, Random, Debug, Script, Action, Intents, Settings, Physics |
-| [Graph: Visual script (part 3, from Plane of (`api.physics.planeOf`))](graph-behavior-3.md) | Tags, World, Scenes, Input, Animator, Sprite |
-| [Graph: Visual script (part 4, from Hold sprite picture (`api.sprite.stop`))](graph-behavior-4.md) | Timers, Signals, Messages, Game, Health, Patrol, Hitbox, Collectible, Body, Character, Look, Audio |
-| [Graph: Visual script (part 5, from Stop sound (`api.audio.stop`))](graph-behavior-5.md) | Effects, Decals, Save, Splines, Voxels, Navigation, Camera, Sockets, Materials, Parts |
-| [Graph: Visual script (part 6, from Take off part (`api.parts.clear`))](graph-behavior-6.md) | Saves, Assets, Players, Online, UI, Stats, Display, System, App, Lighting, Dialogue |
-| [Graph: Visual script (part 7, from Dialogue events (`api.dialogue.events`))](graph-behavior-7.md) | Modes, Lifecycle, Timeline, Environment, Entity, Shell |
+| [Graph: Visual script (part 3, from Set plane (`api.physics.setPlane`))](graph-behavior-3.md) | Tags, World, Scenes, Input, Animator, Sprite |
+| [Graph: Visual script (part 4, from Queue sprite animation (`api.sprite.queue`))](graph-behavior-4.md) | Timers, Signals, Messages, Game, Health, Patrol, Hitbox, Collectible, Body, Character, Look, Audio |
+| [Graph: Visual script (part 5, from Play sound (`api.audio.play`))](graph-behavior-5.md) | Effects, Decals, Save, Splines, Voxels, Navigation, Camera, Sockets, Materials |
+| [Graph: Visual script (part 6, from Parts)](graph-behavior-6.md) | Parts, Saves, Assets, Players, Online, UI, Stats, Display, System, App, Lighting, Dialogue |
+| [Graph: Visual script (part 7, from Choose option (`api.dialogue.choose`))](graph-behavior-7.md) | Modes, Lifecycle, Timeline, Environment, Entity, Shell |
 | [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 31 sections |
 | [Graph: Script function (part 2, from Scenes)](graph-behavior-function-2.md) | 23 sections |
 | [Graph: Script function (part 3, from Sockets)](graph-behavior-function-3.md) | 20 sections |
@@ -66,7 +66,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: asset-pipeline](limits-asset-pipeline.md) | `inspect-font.ts`, `limits.ts`, `simplify.ts` |
 | [Limits and defaults: behavior-build](limits-behavior-build.md) | `limits.ts` |
 | [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `play-recording.ts`, `rebind.ts`, `storage.ts` |
-| [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 31 sections |
+| [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 32 sections |
 | [Limits and defaults: project-model (part 2, from `input.ts`)](limits-project-model-2.md) | 26 sections |
 | [Limits and defaults: project-model (part 3, from `quality-levels.ts`)](limits-project-model-3.md) | 28 sections |
 | [Limits and defaults: project-model (part 4, from `voxel-materials.ts`)](limits-project-model-4.md) | `voxel-materials.ts`, `voxel-pool-size.ts`, `voxel-portal.ts`, `voxel-world.ts`, `water-body.ts`, `wind.ts` |

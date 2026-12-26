@@ -1,8 +1,40 @@
-# Graph: Visual script (part 6, from Take off part (`api.parts.clear`))
+# Graph: Visual script (part 6, from Parts)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="graph-behavior--parts"></a>
+## Parts
+
+- Wear part (`api.parts.set`): Wear a part in a slot of an object (its model is the rig; the part's "Part for" names that model). True when accepted (`get` reads it back at once); false and a warning in the play log when refused: an unknown object, an object without a model, a slot name that is not an identifier (or past the slots an object may have), or an asset that is not a part of this rig. An empty entity means this object.
+- Take off part (`api.parts.clear`): Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an object without a model or a bad slot name. An empty entity means this object.
+- Part worn (`api.parts.get`): The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object unknown. An empty entity means this object.
+
+<a id="node-behavior--api-parts-set"></a>
+### Wear part (`api.parts.set`)
+
+Wear a part in a slot of an object (its model is the rig; the part's "Part for" names that model). True when accepted (`get` reads it back at once); false and a warning in the play log when refused: an unknown object, an object without a model, a slot name that is not an identifier (or past the slots an object may have), or an asset that is not a part of this rig. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "object" (string)
+- `slot` (string)
+- `assetId` "asset" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
+| `slot` | slot | string | `""` | ≤ 256 chars |
+| `assetId` | asset | string | `""` | ≤ 256 chars; a model asset |
 
 <a id="node-behavior--api-parts-clear"></a>
 ### Take off part (`api.parts.clear`)
@@ -1454,98 +1486,3 @@ Outputs:
 
 - `then` "" (exec): one wire
 - `value` (boolean)
-
-<a id="node-behavior--api-dialogue-choose"></a>
-### Choose option (`api.dialogue.choose`)
-
-Pick an option of the choice shown (0 = the first shown).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `index` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `index` | index | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-dialogue-resume"></a>
-### Resume dialogue (`api.dialogue.resume`)
-
-Continue after a Signal node that waits.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-<a id="node-behavior--api-dialogue-set-skip"></a>
-### Set dialogue skip (`api.dialogue.setSkip`)
-
-Skip lines already seen (until an unseen line or a choice).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `on` (boolean)
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `on` | on | boolean | `false` |  |
-
-<a id="node-behavior--api-dialogue-set-auto"></a>
-### Set dialogue auto (`api.dialogue.setAuto`)
-
-The player's auto-advance (null: the project's setting).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `on` (boolean)
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `on` | on | boolean | `false` |  |
-
-<a id="node-behavior--api-dialogue-set-text-speed"></a>
-### Set text speed (`api.dialogue.setTextSpeed`)
-
-The player's text speed in characters per second (0: whole lines at once; null: the project's setting).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `charsPerSecond` "chars per second" (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `charsPerSecond` | chars per second | number | `0` | -1000000000 – 1000000000 |

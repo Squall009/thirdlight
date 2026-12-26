@@ -7,7 +7,7 @@ The Shared script function node catalogue: port types, then each category's node
 <a id="graph-behavior-library--parts"></a>
 ## Parts
 
-- [Wear part](graph-behavior-5.md#node-behavior--api-parts-set) (`api.parts.set`, as in `behavior`): Wear a part in a slot of an object (its model is the rig; the part's "Part for" names that model). True when accepted (`get` reads it back at once); false and a warning in the play log when refused: an unknown object, an object without a model, a slot name that is not an identifier (or past the slots an object may have), or an asset that is not a part of this rig. An empty entity means this object.
+- [Wear part](graph-behavior-6.md#node-behavior--api-parts-set) (`api.parts.set`, as in `behavior`): Wear a part in a slot of an object (its model is the rig; the part's "Part for" names that model). True when accepted (`get` reads it back at once); false and a warning in the play log when refused: an unknown object, an object without a model, a slot name that is not an identifier (or past the slots an object may have), or an asset that is not a part of this rig. An empty entity means this object.
 - [Take off part](graph-behavior-6.md#node-behavior--api-parts-clear) (`api.parts.clear`, as in `behavior`): Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an object without a model or a bad slot name. An empty entity means this object.
 - [Part worn](graph-behavior-6.md#node-behavior--api-parts-get) (`api.parts.get`, as in `behavior`): The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object unknown. An empty entity means this object.
 
@@ -137,11 +137,11 @@ The Shared script function node catalogue: port types, then each category's node
 - [Dialogue running](graph-behavior-6.md#node-behavior--api-dialogue-is-running) (`api.dialogue.isRunning`, as in `behavior`): A conversation is running (this one, when given).
 - [Dialogue state](graph-behavior-6.md#node-behavior--api-dialogue-current) (`api.dialogue.current`, as in `behavior`): The conversation now (null when none).
 - [Advance dialogue](graph-behavior-6.md#node-behavior--api-dialogue-advance) (`api.dialogue.advance`, as in `behavior`): Advance: reveal the rest of the line, or go on after it.
-- [Choose option](graph-behavior-6.md#node-behavior--api-dialogue-choose) (`api.dialogue.choose`, as in `behavior`): Pick an option of the choice shown (0 = the first shown).
-- [Resume dialogue](graph-behavior-6.md#node-behavior--api-dialogue-resume) (`api.dialogue.resume`, as in `behavior`): Continue after a Signal node that waits.
-- [Set dialogue skip](graph-behavior-6.md#node-behavior--api-dialogue-set-skip) (`api.dialogue.setSkip`, as in `behavior`): Skip lines already seen (until an unseen line or a choice).
-- [Set dialogue auto](graph-behavior-6.md#node-behavior--api-dialogue-set-auto) (`api.dialogue.setAuto`, as in `behavior`): The player's auto-advance (null: the project's setting).
-- [Set text speed](graph-behavior-6.md#node-behavior--api-dialogue-set-text-speed) (`api.dialogue.setTextSpeed`, as in `behavior`): The player's text speed in characters per second (0: whole lines at once; null: the project's setting).
+- [Choose option](graph-behavior-7.md#node-behavior--api-dialogue-choose) (`api.dialogue.choose`, as in `behavior`): Pick an option of the choice shown (0 = the first shown).
+- [Resume dialogue](graph-behavior-7.md#node-behavior--api-dialogue-resume) (`api.dialogue.resume`, as in `behavior`): Continue after a Signal node that waits.
+- [Set dialogue skip](graph-behavior-7.md#node-behavior--api-dialogue-set-skip) (`api.dialogue.setSkip`, as in `behavior`): Skip lines already seen (until an unseen line or a choice).
+- [Set dialogue auto](graph-behavior-7.md#node-behavior--api-dialogue-set-auto) (`api.dialogue.setAuto`, as in `behavior`): The player's auto-advance (null: the project's setting).
+- [Set text speed](graph-behavior-7.md#node-behavior--api-dialogue-set-text-speed) (`api.dialogue.setTextSpeed`, as in `behavior`): The player's text speed in characters per second (0: whole lines at once; null: the project's setting).
 - [Dialogue events](graph-behavior-7.md#node-behavior--api-dialogue-events) (`api.dialogue.events`, as in `behavior`): The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
 - [Dialogue event](graph-behavior-7.md#node-behavior--api-dialogue-event) (`api.dialogue.event`, as in `behavior`): The first dialogue event of the previous step of this kind (and signal name), or null.
 - [Dialogue variable](graph-behavior-7.md#node-behavior--api-dialogue-get) (`api.dialogue.get`, as in `behavior`): A dialogue variable (null when unset).

@@ -32,9 +32,9 @@ export function runtimeVoxels(args: RuntimeArgs, rt: RuntimeVoxelsOwner): Runtim
   return new RuntimeVoxels(args.voxels ?? null, args.physics3d, {
     // Worlds stream around where the camera looks (its target, else itself), else around their objects.
     camera: () => {
-      const v = rt.views.main.hasView() ? rt.views.main.view() : null;
-      if (v === null || v.live === null) return null;
-      return (v.target !== undefined ? rt.sim.curr.get(v.target)?.position : undefined) ?? v.position;
+      const { main } = rt.views;
+      if (!main.hasView() || main.live() === null) return null;
+      return (main.follows !== null ? rt.sim.curr.get(main.follows)?.position : undefined) ?? main.pose.position;
     },
     positionOf: (id) => rt.sim.curr.get(id)?.position,
     characters: () => rt.controllers.ids,

@@ -1407,6 +1407,8 @@ interface OnlineConfig {
   port?: number;
   rate?: number;
   menu?: boolean;
+  scene?: string;
+  mode?: string;
   options?: GameOption[];
 }
 ```

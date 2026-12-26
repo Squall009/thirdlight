@@ -497,6 +497,17 @@ function columnSpans(shift: number, band: readonly [number, number] | null, cx: 
   return out;
 }
 
+/** The collision ring's bounds (cells) a world's settings give: never past the load ring, which holds the chunks the bodies are made of. */
+function collisionBoundsOf(s: ResolvedVoxelWorld): ReturnType<typeof collisionRingBounds> {
+  const cells = (m: number): number => m / VOXEL_SIZE_M;
+  return collisionRingBounds({ radius: Math.min(cells(s.collision.radius), cells(s.ring.loadRadius)), height: Math.min(cells(s.collision.height), cells(s.ring.loadHeight)) });
+}
+
+/** A world's settings as scripts read its rings. */
+function ringsOf(s: ResolvedVoxelWorld): VoxelRings {
+  return Object.freeze({ ring: s.ring, collision: s.collision, levels: s.levels, quality: s.quality, budgetBytes: s.budgetBytes, reliefSteps: s.reliefSteps });
+}
+
 /** The settle's structure lookups (apart from SCRATCH_CELL: a lookup may run while a read holds it). */
 const SETTLE_PROBE: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
 
@@ -602,7 +613,7 @@ export class VoxelWorldHost {
       setSavedFields: (fields: readonly VoxelField[]) => this.setSavedFields(fields),
       save: () => this.save(),
       restore: (save: Uint8Array | string, onMismatch: VoxelMismatchChoice) => this.restore(save, onMismatch),
-      rings: () => this.ringsInUse(),
+      rings: () => ringsOf(this.settings),
       setRings: (change: VoxelRingChange | null) => this.setRings(change),
     });
     if (ports === null) return;
@@ -647,7 +658,7 @@ export class VoxelWorldHost {
     const port = this.physics;
     if (port !== undefined && typeof port.addStaticColliders === 'function' && typeof port.removeStaticColliders === 'function') {
       this.bodies = new PortBodies(port, conn.grid, `voxel:${this.name}:`);
-      this.ring = new CollisionRing({ grid: conn.grid, bodies: this.bodies, feed: streamerCollisionFeed(streamer), bounds: this.collisionBounds() });
+      this.ring = new CollisionRing({ grid: conn.grid, bodies: this.bodies, feed: streamerCollisionFeed(streamer), bounds: collisionBoundsOf(this.settings) });
       const far = streamer.far;
       if (far !== null) {
         const ground = new FarGround({ source: far.cache.source, index: () => far.cache.index(), jobId: () => conn.pool.nextJobId(), pool: conn.pool, grid: conn.grid, poke: () => undefined });
@@ -655,7 +666,7 @@ export class VoxelWorldHost {
       }
     }
     // The collision-only derives ask within the ring's add bounds, with or without a physics port (a test's ring reads them).
-    if (streamer.collision !== null) streamer.collision.bounds = this.collisionBounds();
+    if (streamer.collision !== null) streamer.collision.bounds = collisionBoundsOf(this.settings);
     const channel = this.props.open(streamer);
     // Rays past the rings march the far nodes drawn: their bricks are copied as they go out (the batches hand theirs over).
     const farWalk = streamer.far !== null ? new FarWalkNodes(conn.grid.edge, true) : null;
@@ -729,13 +740,6 @@ export class VoxelWorldHost {
     return (this.derived.has(chunkKey(this.conn!.grid, cx, cy, cz)) && s.chunkReady(cx, cy, cz) && !stranded) || s.collision?.source(cx, cy, cz) != null;
   }
 
-  /** The collision ring's bounds (cells): never past the load ring, which holds the chunks the bodies are made of. */
-  private collisionBounds(): ReturnType<typeof collisionRingBounds> {
-    const s = this.settings;
-    const cells = (m: number): number => m / VOXEL_SIZE_M;
-    return collisionRingBounds({ radius: Math.min(cells(s.collision.radius), cells(s.ring.loadRadius)), height: Math.min(cells(s.collision.height), cells(s.ring.loadHeight)) });
-  }
-
   /**
    * The quality level the page draws at (null: none known) and the far field's GPU bytes the page holds to (null: the
    * tier's floor): the distances and budgets follow them, without a reload.
@@ -752,14 +756,9 @@ export class VoxelWorldHost {
     applyWorldRings(this.streamer, this.settings);
     const fine = this.conn?.fineBricks ?? this.settings.fineBricks;
     if (this.streamer.far !== null && this.streamer.far.fineNodes.wanted !== fine) setFineBricks(this.streamer, fine);
-    this.ring?.setBounds(this.collisionBounds());
-    if (this.streamer.collision !== null) this.streamer.collision.bounds = this.collisionBounds();
+    this.ring?.setBounds(collisionBoundsOf(this.settings));
+    if (this.streamer.collision !== null) this.streamer.collision.bounds = collisionBoundsOf(this.settings);
     for (const g of this.grids) g.setRings(this.settings);
-  }
-
-  private ringsInUse(): VoxelRings {
-    const s = this.settings;
-    return Object.freeze({ ring: s.ring, collision: s.collision, levels: s.levels, quality: s.quality, budgetBytes: s.budgetBytes, reliefSteps: s.reliefSteps });
   }
 
   /**
@@ -771,7 +770,7 @@ export class VoxelWorldHost {
     if (change === null) {
       this.rings0 = this.component;
       this.applyRings();
-      return Object.freeze({ ok: true, rings: this.ringsInUse() });
+      return Object.freeze({ ok: true, rings: ringsOf(this.settings) });
     }
     const errors: ModelErrorV2[] = [];
     if (typeof change !== 'object' || Array.isArray(change)) errors.push({ code: 'field_type', path: '', message: 'a ring change is { ring?, collision?, levels? } in metres' } as ModelErrorV2);
@@ -784,7 +783,7 @@ export class VoxelWorldHost {
     canonicalVoxelWorldRings({ ring: { ...this.rings0.ring, ...change.ring }, collision: { ...this.rings0.collision, ...change.collision }, levels: { ...this.rings0.levels, ...change.levels } }, next);
     this.rings0 = next;
     this.applyRings();
-    return Object.freeze({ ok: true, rings: this.ringsInUse() });
+    return Object.freeze({ ok: true, rings: ringsOf(this.settings) });
   }
 
   private onStream(e: StreamEvent): void {
@@ -841,7 +840,7 @@ export class VoxelWorldHost {
     s.mips?.lod.setFoci(bodies);
     // Collision follows the bodies and the way they are going; the camera's ground only while it is not travelling fast
     // (at rest it is what scripts cast rays at near the view), not at speed, where nothing stands on it.
-    const radius = this.collisionBounds().radius;
+    const radius = collisionBoundsOf(this.settings).radius;
     const ahead = bodies.flatMap((b, i) => {
       const v = foci.collideVelocity?.[i];
       return v === undefined ? [] : collisionLeadPoints(b, toCells(v), radius);
@@ -860,7 +859,7 @@ export class VoxelWorldHost {
       this.ring.setFoci(collide);
       this.ring.update();
       if (this.floors !== null) {
-        const b = this.collisionBounds();
+        const b = collisionBoundsOf(this.settings);
         const ring = this.ring;
         const floors = this.floors;
         // The rows a body can touch: the bodies and the points ahead of them, not the camera.
@@ -937,6 +936,18 @@ export class VoxelWorldHost {
         return v !== null && v.material !== MATERIAL_AIR && isBodyRole(v.role);
       }) ?? null
     );
+  }
+
+  /** Whether the fine ground replaced a coarse floor anywhere in this step ({@link riseAt}). */
+  get handsOver(): boolean {
+    return this.floors?.handsOver === true;
+  }
+
+  /** m: how far along the ground from what it loads round the world's collision can be in place (Infinity: there is no telling yet, or nothing waits for it). */
+  get collisionReach(): number {
+    const { ring } = this;
+    if (this.disposed || this.streamer === null || ring === null) return Infinity;
+    return (ring.bounds.keepRadius + Math.SQRT2 * this.conn!.grid.edge) * VOXEL_SIZE_M;
   }
 
   /** A new run: the game's changes are dropped (the world reads as its files again, rebuilt in one swap). */

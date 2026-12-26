@@ -531,6 +531,8 @@ export interface GameplaySettings {
   min_slope_slide_deg: number;
   /** Engine settings, present only when the project sets them (absent: the engine default). */
   fixed_step_hz?: number;
+  /** m along the ground: how far from a player or a camera people, animals and loose objects still bump into each other (absent: `BUMP_RANGE_DEFAULT`). */
+  bump_range_m?: number;
   audio_voices?: number;
   music_fade_s?: number;
   animation_crossfade_s?: number;

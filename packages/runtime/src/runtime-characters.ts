@@ -11,7 +11,7 @@
  * Placements go through the port here, where a port failure fail-stops the
  * run.
  */
-import type { EntityV3 } from '@thirdlight/project-model';
+import { bumpRangeOf, type EntityV3 } from '@thirdlight/project-model';
 
 import type { AudioMixer } from './audio-mixer';
 import type { GameplayBlocks } from './blocks';
@@ -29,6 +29,7 @@ import { ImpactSounds } from './impact-sounds';
 import type { KeptObjects } from './kept';
 import { LooseBodySystem } from './loose-bodies';
 import { NavSystem } from './nav-system';
+import { NearPlayers } from './near-players';
 import { PhysicsQueries } from './physics-queries';
 import { PlaneLocks } from './plane-locks';
 import { PhysicsPortFailure, PlayerControllers } from './player-controllers';
@@ -67,17 +68,19 @@ export interface CharacterHost {
   requestRestart(): void;
   /** Where the active camera's yaw comes from, if not the camera brain (null: the brain's view). */
   yawSource(): (() => number | undefined) | null;
-  /** Who plays: several players sent to one place stand beside each other, and which characters are copies made for them. */
-  readonly players: Pick<RuntimePlayers, 'spread' | 'isCopy'>;
+  /** Who plays and what each drives: several players sent to one place stand beside each other, and which characters are copies made for them. */
+  readonly players: Pick<RuntimePlayers, 'view' | 'spread' | 'isCopy'>;
   /** Who puts the characters that another machine of an online game decides (null: all are this machine's). */
   readonly online: PlacementElsewhere | null;
   /** The scenes' voxel worlds (their collision streams like the terrains'). */
-  readonly voxels: Pick<RuntimeVoxels, 'loadedAt' | 'active' | 'riseAt'>;
+  readonly voxels: Pick<RuntimeVoxels, 'ground'>;
 }
 
 export class RuntimeCharacters {
   /** The colliders in the physics world: placed where their objects are, and those that follow a moving object. */
   readonly colliders: ColliderSystem;
+  /** Where the players and the views are: round them people and things do something to each other. */
+  readonly nearby: NearPlayers;
   /** The objects physics moves (crates, barrels, balls). */
   readonly bodies: LooseBodySystem;
   /** The people and animals that can be bumped into. */
@@ -115,7 +118,7 @@ export class RuntimeCharacters {
   ) {
     const sim_ = sim;
     // Voxel worlds' collision streams too: a body waits over a column whose chunk bodies are not in yet.
-    this.suspension = new BodySuspension((x, z, y) => host.voxels.loadedAt(x, z, y), () => host.voxels.active);
+    this.suspension = new BodySuspension((x, z, y) => host.voxels.ground.loadedAt(x, z, y), () => host.voxels.ground.active);
     this.colliders = new ColliderSystem({
       get physics3d() {
         return sim_.physics3d;
@@ -129,16 +132,34 @@ export class RuntimeCharacters {
       planeOf: (id) => this.planes.scriptPlane(id),
       away: () => host.online?.away ?? NOBODY,
     }, a.modelColliders);
+    const placeOf = (id: string, add: (x: number, z: number) => void): void => {
+      const p = sim.curr.get(id)?.position;
+      if (p !== undefined) add(p[0], p[2]);
+    };
+    this.nearby = new NearPlayers(bumpRangeOf(sim.settings), sim.hz, (add) => {
+      for (const id of this.controllers.ids) placeOf(id, add);
+      // What else somebody drives: a vehicle.
+      for (const { entityId } of host.players.view()) if (entityId !== null && !this.controllers.has(entityId)) placeOf(entityId, add);
+      host.views.eyes((from, target) => {
+        add(from[0]!, from[2]!);
+        if (target !== null) placeOf(target, add);
+      });
+    });
     this.bodies = new LooseBodySystem({
+      hz: sim.hz,
       get physics3d() {
         return sim_.physics3d;
       },
+      nearby: this.nearby,
+      get ground() {
+        return host.voxels.ground;
+      },
+      waits: (id, waits) => this.suspension.waits(id, waits),
       curr: () => sim.curr,
       parentOf: (id) => sim.parentOf(id),
       loose: () => this.colliders.loose(),
       reachOf: (id) => this.colliders.reachOf(id),
       boxOf: (id, rotation) => this.colliders.boxOf(id, rotation),
-      suspended: (id) => this.suspension.has(id),
       startsAsleep: (id) => this.colliders.startsAsleep(id),
       firstPlayer: () => this.controllers.first,
       bystanders: () => this.people.bystanders(),
@@ -156,7 +177,9 @@ export class RuntimeCharacters {
         return sim_.physics3d;
       },
       looseBodies: this.bodies,
+      nearby: this.nearby,
       curr: () => sim.curr,
+      prev: () => sim.prev,
       parentOf: (id) => sim.parentOf(id),
       inactive: () => host.entityAccess.inactive(),
       suspended: (id) => this.suspension.has(id),
@@ -225,7 +248,6 @@ export class RuntimeCharacters {
     this.bodyControl = bodyControlOf({
       bodies: this.bodies,
       people: this.people,
-      loose: () => colliders.loose(),
       reachOf: (id) => colliders.reachOf(id),
       boxOf: (id, rotation) => colliders.boxOf(id, rotation),
       players: () => players().map((id) => ({ id, weight: controllers.weightOf(id)! })),
@@ -256,8 +278,9 @@ export class RuntimeCharacters {
   }
 
   /**
-   * The step boundary, after the streaming rings moved: the characters (at
-   * their positions) and the gameplay blocks' bodies are tested against the
+   * The step boundary, after the streaming rings moved: who and what is near a
+   * player is found out, and the characters (at their positions), the
+   * gameplay blocks' bodies, people and loose objects are tested against the
    * loaded collision; those outside stand still this step.
    */
   suspendBodies(): void {
@@ -268,19 +291,20 @@ export class RuntimeCharacters {
     for (const id of this.controllers.ids) {
       const t = curr.get(id);
       if (t === undefined) continue;
-      const rise = this.host.voxels.riseAt(t.position[0], t.position[1], t.position[2]);
+      const rise = this.host.voxels.ground.riseAt(t.position[0], t.position[1], t.position[2]);
       if (rise !== null) this.controllers.place3D(id, t.position[0], rise, t.position[2]);
     }
+    this.nearby.step();
+    this.people.beginStep();
     this.suspension.update((test) => {
       for (const id of this.controllers.ids) {
         const t = curr.get(id);
         if (t !== undefined) test(id, t.position[0], t.position[2], t.position[1]);
       }
       blocks?.primitives.suspensionPoints(test);
-      this.bodies.suspensionPoints(test);
       this.people.suspensionPoints(test);
     });
-    this.bodies.beginStep(this.suspension.count > 0, this.host.voxels.active ? (x, y, z) => this.host.voxels.riseAt(x, y, z) : null);
+    this.bodies.beginStep();
   }
 
   /** A player controller's placement view of the runtime (placements go through the ports here, where a failure fail-stops). */
@@ -440,11 +464,12 @@ export class RuntimeCharacters {
    * failure fail-stops.
    */
   activeChanged(off: readonly string[], on: readonly string[]): void {
-    this.people.activeChanged(on);
+    this.people.activeChanged(off, on);
     const colliderOf = (id: string): boolean => !this.controllers.has(id) && this.sim.entities.get(id)?.hasCollider === true;
     const leaving = off.filter(colliderOf);
     const coming = on.filter(colliderOf);
     if (leaving.length === 0 && coming.length === 0) return;
+    this.bodies.gone(leaving);
     const failed = this.colliders.activeChanged(leaving, coming);
     if (failed !== null) this.faults.failStop('physics_port_error', 'entity_active', failed, this.sim.stepIndex);
   }

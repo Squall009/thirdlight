@@ -24,6 +24,8 @@
  * After the world's step, each body that moved is read back, and a change of
  * speed no gravity explains is a knock (`BodyKnock3D`), with the hardest
  * contact of that body as the other side.
+ *
+ * A level may hold thousands that lie still: a step costs what moves in it.
  */
 import type { BodyKnock3D, BodyMeeting3D, Bystander3D, BystanderShoved3D, CharacterPush3D, LooseBodies3D, LooseBodyMoved, LooseBodySpec3D, LooseBodyState3D, LooseBodyTurn, PhysicsPlane, PhysicsQuat, PhysicsVec3, StaticColliderSpec3D } from '@thirdlight/runtime';
 import * as RAPIER from '@dimforge/rapier3d-compat';
@@ -66,6 +68,8 @@ export interface LooseBodiesParts {
 /** One loose body and what is kept of it between steps. */
 interface Loose {
   readonly id: string;
+  /** Its place among all of them, by id. */
+  place: number;
   readonly body: RAPIER.RigidBody;
   readonly spec: LooseBodySpec3D;
   readonly colliders: readonly RAPIER.Collider[];
@@ -199,8 +203,11 @@ export function finishLoose(body: RAPIER.RigidBody, colliders: readonly RAPIER.C
 }
 
 export class LooseBodies implements LooseBodies3D {
-  /** By id: every pass over them, and so every step, goes in one order. */
+  /** By id: every pass over some of them, and so every step, goes in one order. */
   private list: Loose[] = [];
+  /** Those that may move in the step to come (`awake`), and those a character stood on in the last one. */
+  private readonly moving = new Set<Loose>();
+  private readonly stood = new Set<Loose>();
   private readonly byId = new Map<string, Loose>();
   private readonly byBody = new Map<number, Loose>();
   private knocks: BodyKnock3D[] = [];
@@ -238,44 +245,58 @@ export class LooseBodies implements LooseBodies3D {
     return this.list.length;
   }
 
-  /** The colliders of the world changed (some came or went, or it was rebuilt): the loose ones among them are listed again. */
-  relist(): void {
-    let changed = false;
+  /** The colliders of the world changed (those of `ids` came or went; absent: any may have, or it was rebuilt): the loose ones among them are listed again. */
+  relist(ids?: Iterable<string>): void {
     const world = this.d.world();
-    if (world !== this.listed) {
+    let changed = world !== this.listed;
+    if (changed) {
       // The world was made anew (a run starts over): nothing is left of what happened in the one before.
       this.listed = world;
       this.byId.clear();
+      this.moving.clear();
+      this.stood.clear();
       this.left.clear();
       this.bystanders.forget();
       this.knocks = [];
       this.fastest = 0;
       this.steps = 0;
-      changed = true;
     }
-    for (const l of this.byId.values()) {
-      if (this.d.bodies.get(l.id) === l.body && this.d.specs.get(l.id)?.dynamic !== undefined) continue;
-      this.byId.delete(l.id);
-      this.byBody.delete(l.body.handle);
-      changed = true;
-    }
-    for (const [id, spec] of this.d.specs) {
+    for (const id of ids ?? new Set([...this.byId.keys(), ...this.d.specs.keys()])) {
+      const l = this.byId.get(id);
       const body = this.d.bodies.get(id);
-      if (spec.dynamic === undefined || body === undefined || this.byId.has(id)) continue;
-      const l: Loose = { id, body, spec: spec.dynamic, colliders: this.d.collidersOf.get(id) ?? [], mass: body.mass(), free: { x: 0, y: 0, z: 0 }, met: { x: 0, y: 0, z: 0 }, pushed: { x: 0, y: 0, z: 0 }, awake: !body.isSleeping(), active: false, off: false, foot: null, stoodAt: -1, knockedAt: -Infinity, knockSpeed: 0 };
-      this.byId.set(id, l);
+      const spec = this.d.specs.get(id)?.dynamic;
+      if (l !== undefined) {
+        if (l.body === body && spec !== undefined) continue;
+        this.byId.delete(id);
+        this.moving.delete(l);
+        this.stood.delete(l);
+        changed = true;
+      }
+      if (spec === undefined || body === undefined) continue;
+      const made: Loose = { id, place: 0, body, spec, colliders: this.d.collidersOf.get(id) ?? [], mass: body.mass(), free: { x: 0, y: 0, z: 0 }, met: { x: 0, y: 0, z: 0 }, pushed: { x: 0, y: 0, z: 0 }, awake: false, active: false, off: false, foot: null, stoodAt: -1, knockedAt: -Infinity, knockSpeed: 0 };
+      if (!body.isSleeping()) this.wakes(made);
+      this.byId.set(id, made);
       changed = true;
     }
     if (!changed) return;
     this.list = [...this.byId.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     this.byBody.clear();
-    for (const l of this.list) this.byBody.set(l.body.handle, l);
+    this.list.forEach((l, place) => {
+      l.place = place;
+      this.byBody.set(l.body.handle, l);
+    });
     if (this.list.length === 0) this.bystanders.clear();
+  }
+
+  /** One may move in the step to come. */
+  private wakes(l: Loose): void {
+    l.awake = true;
+    this.moving.add(l);
   }
 
   /** The world's queries brought up to date with no time passing: a body in motion keeps the motion it has (the solver, given no time, would leave it another). */
   refresh(): void {
-    const kept = this.list.filter((l) => l.awake && !l.off).map((l) => ({ body: l.body, v: vec(l.body.linvel()), w: vec(l.body.angvel()) }));
+    const kept = [...this.moving].filter((l) => !l.off).map((l) => ({ body: l.body, v: vec(l.body.linvel()), w: vec(l.body.angvel()) }));
     refreshWithoutTime(this.d.world());
     for (const k of kept) {
       k.body.setLinvel(k.v, false);
@@ -286,7 +307,7 @@ export class LooseBodies implements LooseBodies3D {
   // ---- people and animals among them -----------------------------------------------------
 
   among(people: readonly Bystander3D[]): void {
-    this.bystanders.among(people, this.list);
+    this.bystanders.among(people, this.list, this.moving);
   }
 
   /** The colliders that stand in the world for bystanders. */
@@ -369,6 +390,7 @@ export class LooseBodies implements LooseBodies3D {
     const fresh = l.foot === null || l.stoodAt < this.steps - 1 || Math.hypot(foot.x - l.foot.x, foot.y - l.foot.y, foot.z - l.foot.z) > STAND_LOAD_STEP;
     if (fresh) l.foot = foot;
     l.stoodAt = this.steps;
+    this.stood.add(l);
     if (!fresh && l.body.isSleeping()) return;
     // As a force the solver spreads over the step, as it does gravity: the whole of it at once would make a light body shake.
     const load = Math.min(weight, STAND_LOAD_SHARE * l.mass) * this.d.solver.gravityY;
@@ -467,7 +489,7 @@ export class LooseBodies implements LooseBodies3D {
     gave.x += j.x * im.x;
     gave.y += j.y * im.y;
     gave.z += j.z * im.z;
-    l.awake = true;
+    this.wakes(l);
   }
 
   private knock(l: Loose, speed: number, other: string | null, character: boolean, point: PhysicsVec3, normal: PhysicsVec3): void {
@@ -483,25 +505,29 @@ export class LooseBodies implements LooseBodies3D {
   afterStep(moved: LooseBodyMoved, shoved?: BystanderShoved3D): readonly BodyKnock3D[] {
     if (this.list.length === 0) return NO_KNOCKS;
     if (shoved !== undefined) this.bystanders.read(shoved);
+    const moves = [...this.moving];
     this.d.world().forEachActiveRigidBody((body) => {
       const l = this.byBody.get(body.handle);
-      if (l !== undefined) l.active = true;
+      if (l === undefined) return;
+      l.active = true;
+      if (!l.awake) moves.push(l);
     });
+    for (const l of this.stood) {
+      // The load of this step is over.
+      l.body.resetForces(false);
+      l.body.resetTorques(false);
+      if (l.foot !== null && l.stoodAt === this.steps) continue;
+      this.stood.delete(l);
+      // Nobody stands on it any more: a body that came to rest under a load moves on without it.
+      if (l.foot !== null && !l.active && !l.off) l.body.wakeUp();
+      l.foot = null;
+    }
     this.fastest = 0;
-    for (const l of this.list) {
-      if (l.foot !== null) {
-        // The load of this step is over.
-        l.body.resetForces(false);
-        l.body.resetTorques(false);
-        // Nobody stands on it any more: a body that came to rest under a load moves on without it.
-        if (l.stoodAt < this.steps) {
-          l.foot = null;
-          if (!l.active && !l.off) l.body.wakeUp();
-        }
-      }
-      if (!l.active && !l.awake) continue;
+    this.moving.clear();
+    for (const l of moves.sort((a, b) => a.place - b.place)) {
       if (!l.off) this.read(l, moved);
-      l.awake = l.active;
+      l.awake = false;
+      if (l.active) this.wakes(l);
       l.active = false;
     }
     this.steps += 1;
@@ -609,7 +635,7 @@ export class LooseBodies implements LooseBodies3D {
     }
     Object.assign(l.free, v);
     Object.assign(l.pushed, ZERO);
-    l.awake = true;
+    this.wakes(l);
     return true;
   }
 
@@ -647,12 +673,22 @@ export class LooseBodies implements LooseBodies3D {
     return this.byId.get(entityId)?.mass;
   }
 
+  rest(entityId: string): void {
+    const l = this.byId.get(entityId);
+    if (l === undefined || l.off) return;
+    l.body.sleep();
+    l.awake = false;
+    this.moving.delete(l);
+    Object.assign(l.free, ZERO);
+    Object.assign(l.pushed, ZERO);
+  }
+
   suspend(entityId: string, suspended: boolean): void {
     const l = this.byId.get(entityId);
     if (l === undefined || l.off === suspended) return;
     l.off = suspended;
     l.body.setEnabled(!suspended);
-    if (!suspended) l.awake = true;
+    if (!suspended) this.wakes(l);
     this.d.moved(entityId);
   }
 
