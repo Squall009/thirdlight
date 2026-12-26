@@ -4,9 +4,10 @@
  * layer's per-cell wall and floor triangles, two chunk pieces side by side),
  * the edge between them is not a corner of the surface: a character sliding
  * down such a wall is never grounded on it and falls to the floor, and one
- * walking across such a floor keeps its speed and height. A small capsule
- * walks under a ceiling a default one is stopped by. An init aborted while
- * it runs returns cancelled, and a later init works.
+ * walking across such a floor keeps its speed and height, and loses no step
+ * of its way to the floor it stands on. A small capsule walks under a
+ * ceiling a default one is stopped by. An init aborted while it runs returns
+ * cancelled, and a later init works.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -71,13 +72,13 @@ async function portOf(statics: StaticColliderSpec3D[], start: V3, capsule: { rad
   return made.port;
 }
 
-/** Walk at `vx` m/s along x for `steps` steps, the fall staged while not grounded (the runtime's rule); each step's result. */
-function walk(port: PhysicsPort3D, vx: number, steps: number): CharacterMoveResult3D[] {
+/** Walk at `vx` m/s along x for `steps` steps, the fall staged while not grounded (`standing` m/s of it while it is); each step's result. */
+function walk(port: PhysicsPort3D, vx: number, steps: number, standing = 0): CharacterMoveResult3D[] {
   let v = 0;
   let grounded = false;
   const out: CharacterMoveResult3D[] = [];
   for (let i = 0; i < steps; i++) {
-    v = grounded ? 0 : Math.max(-30, v + G / HZ);
+    v = grounded ? standing : Math.max(-30, v + G / HZ);
     port.stageCharacterMove({ x: vx / HZ, y: v / HZ, z: 0 });
     const r = port.step();
     grounded = r.grounded;
@@ -126,6 +127,23 @@ describe('internal edges: a seam on a flat face is not a corner', () => {
         x = r.position.x;
       }
       expect(steps.at(-1)!.position.x).toBeGreaterThan(4.5);
+    });
+  }
+
+  for (const [name, floor] of [['one box', [FLOOR]] as [string, StaticColliderSpec3D[]], ...floors]) {
+    it(`walking on level ground (${name}), pressed on it by a step of gravity as the runtime does, no step of it is cut short by the floor`, async () => {
+      const short: string[] = [];
+      for (const speed of [1.5, 3, 4.5, 6]) {
+        const port = await portOf(floor, [-1.5, REST, 0.2]);
+        const steps = walk(port, speed, Math.round((9 / speed) * HZ), G / HZ);
+        port.dispose();
+        steps.slice(1).forEach((r, i) => {
+          const share = ((r.position.x - steps[i]!.position.x) * HZ) / speed;
+          if (share < 0.75) short.push(`${speed} m/s, step ${i + 1}: ${share.toFixed(3)} of its way`);
+        });
+        expect(Math.abs(steps.at(-1)!.position.y - REST)).toBeLessThan(3e-3);
+      }
+      expect(short).toEqual([]);
     });
   }
 });

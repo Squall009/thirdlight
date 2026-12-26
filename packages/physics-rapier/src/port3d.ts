@@ -32,11 +32,11 @@ import { createStepUp } from './step-up3d';
 import { resizeCharacter3D, restoreHeights3D, type CapsuleShape3D } from './resize3d';
 import { estimateStaticBodyBytes3D } from './memory3d';
 import { groundContacts3D, type InternalEdgeWorld } from './internal-edges3d';
-import { offWallSweep, settleDrop, skinLift, sweepFrom, type SettleWorld } from './settle3d';
+import { offFloorSweep, offWallSweep, settleDrop, sweepFrom, type SettleWorld } from './settle3d';
 import { castBall } from './sweep3d';
 import { SweepStats } from './move-bound3d';
 import { moversNear, restoreMovers, stillMovers, type StilledBody } from './kinematic-still3d';
-import { CLEARANCE_PENETRATION_EPS, FIXED_HZ_CHOICES, FOOTPRINT_BALL, GROUND_NORMAL_TOLERANCE, MAX_DROP_THROUGH_STEPS, MAX_SHAPE_VALUE } from './constants';
+import { CLEARANCE_PENETRATION_EPS, FIXED_HZ_CHOICES, FOOTPRINT_BALL, GROUND_NORMAL_TOLERANCE, LEVEL_GROUND, LEVEL_WAY_SHARE, MAX_DROP_THROUGH_STEPS, MAX_SHAPE_VALUE } from './constants';
 
 /** The value of `PhysicsPort3D.implementation` for this adapter. */
 export const PHYSICS_3D_IMPLEMENTATION = 'rapier3d-compat@0.20.0' as const;
@@ -1182,7 +1182,6 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     return restingAt(primary.position);
   }
 
-
   /**
    * One character's sweep of its staged move, up to the collider written at
    * its new place: the result (without the ground entity, read after the
@@ -1224,7 +1223,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     } else {
       // Rapier also grounds (and snaps down) from where the sweep starts: an airborne character whose
       // only ground-like contacts there are internal edges (sliding down a stacked wall past a seam)
-      // sweeps without the snap, so the seam neither catches nor pulls it. So does one that its hands hold.
+      // sweeps without the snap, so the seam neither catches nor pulls it. One that its hands hold is swept without it throughout.
       if (startGround === -1 || held) controller.disableSnapToGround();
       controller.computeColliderMovement(characterCollider, commanded, undefined, undefined, othersOut);
       // A slope the character could climb but whose collider sets a stricter limit (a block layer's maxSlope):
@@ -1235,7 +1234,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
         controller.computeColliderMovement(characterCollider, commanded, undefined, undefined, othersOut);
         controller.setMaxSlopeClimbAngle(b.tuning.maxSlopeClimbRad);
       }
-      if (startGround === -1 || held) controller.enableSnapToGround(snapDistance);
+      if (startGround === -1 && !held) controller.enableSnapToGround(snapDistance);
     }
     let swept = { x: controller.computedMovement().x, y: controller.computedMovement().y, z: controller.computedMovement().z };
     // The support normal comes from the collision results (the obstacle's outward normal), never from a floor constant.
@@ -1268,7 +1267,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     const groundedAt = (end: PhysicsVec3, there = controller.computedGrounded() ? groundContacts3D(edges, b.overlapCapsule, at(b, { x: before.x + end.x, y: before.y + end.y, z: before.z + end.z }), b.tuning, startGround === -1) : -1): boolean => there === 1 || (there === 0 && startGround !== -1);
     let rawGrounded = midStep ? true : groundedAt(swept);
     if (!midStep && !rawGrounded && startGround !== -1 && controller.computedGrounded() && swept.y < commanded.y - 1e-9) {
-      swept = sweepFrom(controller, characterCollider, at(b, before), at(b, before), commanded, othersOut, snapDistance);
+      swept = sweepFrom(controller, characterCollider, at(b, before), at(b, before), commanded, othersOut, held ? null : snapDistance);
       readCollisions();
       rawGrounded = groundedAt(swept);
     }
@@ -1277,23 +1276,11 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       // On top: the ground under its centre is walkable (the step's top) — the step-up ends.
       if (walkableFloorUnder(b, { x: before.x + swept.x, y: before.y + swept.y, z: before.z + swept.z })) b.stepping = null;
     }
-    // Riding a kinematic body (a mover, a collider a script drives) Rapier's sweep sometimes reads the
-    // support's normal numerically tilted within its skin and takes it for a block — measured on a
-    // sliding lift: no motion at all, 20 iterations, about one step in three; stepped off a mover onto
-    // fixed ground it can stand inside its skin (0.28 mm), where every cast stops at once. When a grounded
-    // character's horizontal move is stopped by nothing but ground-like contacts, the horizontal part is
-    // swept again without the kinematic body it stands on, or lifted to its skin (walls and everything
-    // else still block it); the vertical result and the grounding stay the first sweep's.
-    if (!midStep && b.grounded && rawGrounded && groundOnly && Math.hypot(commanded.x, commanded.z) > 1e-9 && Math.hypot(swept.x, swept.z) < 1e-9) {
+    // Stopped by nothing but the ground it stands on (settle3d.ts says how): the rest of its way is swept from there.
+    if (!midStep && b.grounded && rawGrounded && groundOnly && across > 1e-9 && Math.hypot(swept.x, swept.z) < (best !== null && (best as PhysicsVec3).y > LEVEL_GROUND ? across * LEVEL_WAY_SHARE : 1e-9)) {
       const support = supportUnder(b, before);
-      const supportHandle = support !== null && infoByHandle.get(support.handle)?.kinematic === true ? support.handle : null;
-      const lift = supportHandle !== null ? 0 : skinLift(edges, b.overlapCapsule, at(b, { x: before.x, y: before.y + swept.y, z: before.z }), skin);
-      if (supportHandle !== null || lift > 0) {
-        characterCollider.setTranslation(at(b, { x: before.x, y: before.y + swept.y + lift, z: before.z }));
-        controller.computeColliderMovement(characterCollider, { x: commanded.x, y: 0, z: commanded.z }, undefined, undefined, bothPredicates(othersOut, (c) => c.handle !== supportHandle));
-        swept = { x: controller.computedMovement().x, y: swept.y + lift, z: controller.computedMovement().z };
-        readCollisions();
-      }
+      swept = offFloorSweep(edges, controller, characterCollider, b.overlapCapsule, before, (p) => at(b, p), commanded, swept, skin, othersOut, support !== null && infoByHandle.get(support.handle)?.kinematic === true ? support : null);
+      readCollisions();
     }
     // Against a wall in the air, pushing into it (Rapier may call it grounded by the wall alone): see `offWallSweep`.
     const off = !midStep && (!rawGrounded || commanded.y > 0 || best === null || (best as PhysicsVec3).y < climbCos) && !head && wallNormal !== null ? offWallSweep(edges, controller, characterCollider, b.overlapCapsule, before, (p) => at(b, p), commanded, swept, wallNormal, skin, othersOut) : null;
@@ -1337,6 +1324,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
         b.stepping = walkableFloorUnder(b, { x: before.x + swept.x, y: before.y + swept.y, z: before.z + swept.z }) ? null : { x: dx, z: dz, steps: 0 };
       }
     }
+    if (held) controller.enableSnapToGround(snapDistance);
     restoreMovers(stilled);
     // The plane's depth is held exactly: whatever the sweep slid it along the normal (a tilted
     // contact) is taken back, so a character on a plane ends every step on it.

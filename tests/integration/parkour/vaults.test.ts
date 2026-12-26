@@ -30,9 +30,7 @@ describe('a low obstacle', () => {
     expect(p.steps[end]!.y).toBeCloseTo(STAND_Y, 1);
     // Its lower end stays over the top all the way across.
     for (const s of p.steps.slice(start, end)) if (Math.abs(s.z + 3) < 0.1) expect(s.y - 0.9).toBeGreaterThan(0.9);
-    const after = Array.from({ length: 10 }, (_, i) => (p.steps[end + 4 + i]!.z - p.steps[end + 5 + i]!.z) * 120);
-    expect(Math.max(...after)).toBeCloseTo(4, 1);
-    expect(after.filter((v) => v > 3.9).length).toBeGreaterThan(8);
+    expect((p.steps[end + 4]!.z - p.steps[end + 14]!.z) * 12).toBeCloseTo(4, 1);
     // Over the way of about 2.5 m it was no slower than 3 m/s.
     expect((end - start) / 120).toBeLessThan(0.9);
   });

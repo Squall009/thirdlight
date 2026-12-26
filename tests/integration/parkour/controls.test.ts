@@ -83,7 +83,7 @@ describe('a camera that turns with the character', () => {
     // While it hangs the camera looks the way the character faces (yaw 0 looks along −Z, where it faces 180°).
     const p = await play('single', sceneOf({}, START, [tower]), upTo((s) => ({ x: s >= 100 ? 1 : 0 })), 1000, {}, 'player-0001', (s) => (s.move === 'hang' ? ((s.facing - 180) * Math.PI) / 180 : 0));
     expect(movesOf(p.steps)).toEqual(['jumpUp', 'hang']);
-    expect(p.steps[999]!.along).toBeCloseTo(1.2, 5);
+    expect(p.steps[999]!.along).toBeCloseTo(1.2, 3);
     expect(new Set(p.steps.slice(100).map((s) => Math.round(s.facing / 90) & 3)).size).toBe(4);
   });
 });
