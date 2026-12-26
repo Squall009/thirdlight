@@ -29,7 +29,7 @@ import type { ScriptAudioControl } from './script-audio';
 import { modeControlOf, type blockControls } from './script-controls';
 import type { RuntimePlayers } from './runtime-players';
 import type { RuntimeViews } from './views';
-import type { UiState } from './ui';
+import type { GameUi } from './player-ui';
 import type { RuntimeVoxels } from './voxel-worlds';
 import { uiControlOf } from './ui-control';
 import type { RuntimeSplines } from './splines';
@@ -88,7 +88,7 @@ export interface ScriptContextParts {
   readonly saves: RuntimeSaves;
   readonly assetHandles: RuntimeAssetHandles;
   readonly net: RuntimeNet;
-  readonly ui: UiState;
+  readonly ui: GameUi;
   readonly engineStats: EngineStatsHolder;
   readonly loop: FrameLoop;
   readonly dialogue: DialogueRunner;
@@ -165,7 +165,7 @@ export class ScriptContext {
     const p = this.p;
     let modes = this.modes.get(phase);
     if (modes === undefined) this.modes.set(phase, (modes = modeControlOf(p.modes, phase, () => p.stepIndex())));
-    return contextFields(p, phase, modes, uiControlOf(this.ui, p.ui, phase), this.ticks);
+    return contextFields(p, phase, modes, uiControlOf(this.ui, () => p.ui.mine(), phase), this.ticks);
   }
 }
 

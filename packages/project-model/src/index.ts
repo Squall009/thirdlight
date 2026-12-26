@@ -649,6 +649,7 @@ export {
   canonicalUiThemes,
   uiAssetRefs,
   uiBindPathProblem,
+  uiDocumentPerPlayer,
   uiDocumentsForRuntime,
   uiItemKeyProblem,
   uiTextPlaceholders,

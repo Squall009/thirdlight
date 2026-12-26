@@ -612,7 +612,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
       mirror.ui = null;
       return out;
     },
-    uiView: (): UiStateView => ({ model: mirror.uiModel, shown: mirror.uiShown }),
+    uiView: (): UiStateView => mirror.uiView,
     // The game modes and the players as the worker's last frame had them.
     modeView: () => (gone() ? null : mirror.mode),
     players: remotePlayers(mirror, command, gone),
@@ -633,9 +633,9 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
       command({ op: 'setCameraViewport', width, height, ...(view !== undefined ? { view } : {}) });
       return true;
     },
-    setUiView: (width: number, height: number, pixelRatio: number): boolean => {
+    setUiView: (width: number, height: number, pixelRatio: number, player?: number): boolean => {
       if (gone() || uiViewOf(width, height, pixelRatio) === null) return false;
-      command({ op: 'setUiView', width, height, pixelRatio });
+      command({ op: 'setUiView', width, height, pixelRatio, ...(player !== undefined ? { player } : {}) });
       return true;
     },
     // The frame-rate cap: paced here, held for scripts by the worker's runtime (a change goes there; a level's cap only paces).

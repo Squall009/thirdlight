@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ModelErrorV2 } from './errors';
-import { canonicalUiDocument, uiAssetRefs, uiImageRectProblem, uiDocumentsForRuntime, validateUiDocument, validateUiReferences, validateUiTheme, UI_LIMITS, type UiDocument, type UiTheme } from './ui-documents';
+import { canonicalUiDocument, uiAssetRefs, uiImageRectProblem, uiDocumentPerPlayer, uiDocumentsForRuntime, validateUiDocument, validateUiReferences, validateUiTheme, UI_LIMITS, type UiDocument, type UiTheme } from './ui-documents';
 
 const doc = (over: Partial<UiDocument> = {}): UiDocument => ({
   uiDocumentId: 'hud',
@@ -283,5 +283,38 @@ describe('UI preloadImages', () => {
     expect(errs(doc({ preloadImages: ['Bad Id', 'ok-id', 'ok-id'] })).map((e) => e.code).sort()).toEqual(['id_duplicate', 'id_invalid']);
     const tooMany = Array.from({ length: UI_LIMITS.icons + 1 }, (_, i) => `tex-${i}`);
     expect(errs(doc({ preloadImages: tooMany })).map((e) => e.code)).toEqual(['limits_exceeded']);
+  });
+});
+
+describe('a UI document for each player', () => {
+  const split = { screen: { mode: 'split' as const } };
+  const shows: UiDocument = { uiDocumentId: 'health', name: 'Health', root: { type: 'bar', value: { bind: 'hp' } } };
+
+  it('a game with a picture for each player gives each of them what only shows something, and all of them once what somebody uses', () => {
+    expect(uiDocumentPerPlayer(shows, split)).toBe(true);
+    const used: Partial<UiDocument>[] = [
+      { modal: true },
+      { focus: true },
+      { root: { type: 'panel', children: [{ type: 'button', text: 'OK' }] } },
+      { root: { type: 'list', items: { bind: 'chat' }, template: { type: 'input' } } },
+      { root: { type: 'panel', children: [{ type: 'text', text: 'Map', focusable: true }] } },
+    ];
+    for (const over of used) expect(uiDocumentPerPlayer({ ...shows, ...over }, split)).toBe(false);
+  });
+
+  it('one picture for all of them, or no players at all, has it once', () => {
+    expect(uiDocumentPerPlayer(shows, {})).toBe(false);
+    expect(uiDocumentPerPlayer(shows, undefined)).toBe(false);
+  });
+
+  it('the document may say so itself, where there are players', () => {
+    const own = { ...shows, modal: true, perPlayer: true };
+    expect(errs(own)).toEqual([]);
+    expect(canonicalUiDocument(own).perPlayer).toBe(true);
+    expect([uiDocumentPerPlayer(own, split), uiDocumentPerPlayer(own, {}), uiDocumentPerPlayer(own, undefined)]).toEqual([true, true, false]);
+    expect(uiDocumentPerPlayer({ ...shows, perPlayer: false }, split)).toBe(false);
+    expect(errs({ ...shows, perPlayer: 'yes' }).map((e) => e.path)).toEqual(['/perPlayer']);
+    expect(uiDocumentsForRuntime([own], split)).toEqual([{ uiDocumentId: 'health', layer: 0, modal: true, perPlayer: true }]);
+    expect(uiDocumentsForRuntime([own])).toEqual([{ uiDocumentId: 'health', layer: 0, modal: true }]);
   });
 });

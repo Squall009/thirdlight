@@ -39,6 +39,15 @@ class Fnv {
 /** The views as their cameras stand: the main one, then each further player's. */
 const camerasOf = (rt: Runtime): CameraViewInfo[] => (rt.players?.views() ?? [{ id: undefined }]).map((v) => rt.cameraView?.(v.id) ?? null).filter((v) => v !== null);
 
+/** The project UI's values and shown documents, everybody's and each player's own (only once something used it, so every other digest is unchanged). */
+function uiInto(h: Fnv, rt: Runtime): void {
+  const ui = rt.uiView?.();
+  if (ui === undefined || (Object.keys(ui.model).length === 0 && ui.shown.length === 0 && ui.players === undefined)) return;
+  h.text(JSON.stringify(ui.model));
+  h.text(JSON.stringify(ui.shown));
+  if (ui.players !== undefined) h.text(JSON.stringify(ui.players));
+}
+
 /** The digest of the runtime's committed state now (call it right after a step). */
 export function stepDigest(rt: Runtime): string {
   const h = new Fnv();
@@ -111,12 +120,7 @@ export function stepDigest(rt: Runtime): string {
   // The timelines (only once one played, so every other digest is unchanged).
   const tl = rt.timelineState?.() ?? null;
   if (tl !== null) h.text(tl);
-  // The project UI's view model and shown documents (only once a script or a frame used it).
-  const ui = rt.uiView?.();
-  if (ui !== undefined && (Object.keys(ui.model).length > 0 || ui.shown.length > 0)) {
-    h.text(JSON.stringify(ui.model));
-    h.text(JSON.stringify(ui.shown));
-  }
+  uiInto(h, rt);
   // The game mode (only a project with modes has one, so every other digest is unchanged).
   const mode = rt.modeView?.() ?? null;
   if (mode !== null) h.text(`${mode.current}|${mode.previous}|${mode.since}|${mode.pending}`);
@@ -193,11 +197,7 @@ export function runDigest(rt: Runtime): { readonly stepIndex: number; readonly r
   if (mat !== null) h.text(mat);
   const env = rt.environmentState?.() ?? null;
   if (env !== null) h.text(env);
-  const ui = rt.uiView?.();
-  if (ui !== undefined && (Object.keys(ui.model).length > 0 || ui.shown.length > 0)) {
-    h.text(JSON.stringify(ui.model));
-    h.text(JSON.stringify(ui.shown));
-  }
+  uiInto(h, rt);
   const mode = rt.modeView?.() ?? null;
   if (mode !== null) h.text(mode.current);
   if ((rt.players?.digestText() ?? null) !== null) h.text(rt.players!.view().map((p) => `${p.slot}:${p.id}:${p.entityId !== null ? rel(p.entityId) : ''}`).join('|'));

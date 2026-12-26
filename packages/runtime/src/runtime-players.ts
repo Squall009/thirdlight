@@ -33,7 +33,7 @@ import type { InputStatusView } from './input-status';
 import { PlayerViews } from './player-views';
 import type { GameView } from './views';
 import type { BehaviorCamera } from './types-behavior-world';
-import type { BehaviorPlayer, BehaviorPlayers } from './types-players';
+import type { BehaviorPlayer, BehaviorPlayers, BehaviorPlayerUi } from './types-players';
 import type { TransformState } from './types';
 import { yawOf } from './character-moves';
 
@@ -111,6 +111,8 @@ export interface PlayersHost {
   /** The views the players at this machine look through, and `ctx.camera` for one player's. */
   views(): readonly GameView[];
   camera(slot: number): BehaviorCamera;
+  /** `ctx.ui` for one player's. */
+  ui(slot: number): BehaviorPlayerUi;
   warn(message: string): void;
 }
 
@@ -576,6 +578,7 @@ export class RuntimePlayers implements PlayersControl {
     const { slot, id, name, local } = seat;
     const inputOf = (): BehaviorInputView => this.inputOf(slot);
     const cameraOf = (): BehaviorCamera => this.host.camera(slot);
+    const uiOf = (): BehaviorPlayerUi => this.host.ui(slot);
     return {
       host: Object.freeze({ slot, id, name, local, entityId }),
       script: Object.freeze({
@@ -589,6 +592,9 @@ export class RuntimePlayers implements PlayersControl {
         },
         get camera(): BehaviorCamera {
           return cameraOf();
+        },
+        get ui(): BehaviorPlayerUi {
+          return uiOf();
         },
       }),
     };
@@ -611,6 +617,16 @@ export class RuntimePlayers implements PlayersControl {
     const { player } = this.belongsTo(entityId);
     const slot = player === undefined ? this.roster.firstLocal : player;
     return this.frames.of(slot) === this.frames.step ? null : this.inputOf(slot);
+  }
+
+  /** Everybody in the game, by slot (a new list whenever somebody came or went). */
+  get list(): readonly PlayerSeat[] {
+    return this.roster.list;
+  }
+
+  /** The player whose character's script runs now (null: a character nobody plays; undefined: any other script, or none). */
+  calling(): number | null | undefined {
+    return this.caller === null ? undefined : this.belongsTo(this.caller).player;
   }
 
   /** Whose an object is: itself or what it hangs under, the first that somebody drives or that is a character. */

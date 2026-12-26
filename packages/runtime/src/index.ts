@@ -71,7 +71,7 @@ export { localJoin, localPlayerId, playerNameProblem, validateRoster, validateRo
 export { controllersAtStart, startingPlayers, ONE_PLAYER, PlayerRoster, type PlayerSeat, type RosterLimits } from './player-roster';
 export { frameWithInput, mapActions, PlayerFrames } from './player-frames';
 export type { PlayersControl, PlayerView } from './runtime-players';
-export type { BehaviorPlayer, BehaviorPlayers, PlayerJoinOptions } from './types-players';
+export type { BehaviorPlayer, BehaviorPlayers, BehaviorPlayerUi, PlayerJoinOptions } from './types-players';
 // The player's bindings, the device in use and rebinding (the frame's input entry, scripts' requests).
 export {
   checkRebindOptions,
@@ -483,6 +483,7 @@ export {
   UI_MAX_SHOWN,
   UI_MODEL_MAX_BYTES,
   UiState,
+  applyUiOutput,
   applyUiOutputToModel,
   mergeUiOutput,
   readUiPath,
@@ -496,11 +497,13 @@ export {
   type UiEventRecord,
   type UiOutput,
   type UiShownDocument,
+  type PlayerUiOutput,
   type UiStateView,
   type UiView,
 } from './ui';
+export { readUiOver } from './player-ui';
 // The document types the game host draws (project-model's; the host reads them through the runtime).
-export { UI_LIMITS, uiDocumentsForRuntime, uiImageRectProblem, type UiImageRect } from '@thirdlight/project-model';
+export { UI_LIMITS, uiDocumentPerPlayer, uiDocumentsForRuntime, uiImageRectProblem, type UiImageRect } from '@thirdlight/project-model';
 export type { UiAction, UiDocument, UiScaleMode, UiStyle, UiStyleValues, UiTheme, UiTween, UiWidget } from '@thirdlight/project-model';
 // Dialogue — ctx.dialogue, the runner, the dialogue inputs of an input frame, and the data/UI helpers hosts share.
 export { DIALOGUE_INPUT_KINDS, DialogueRunner, validateDialogueInput, validateDialogueInputs, type DialogueAudioPort, type DialogueInputKind, type DialogueInputRecord, type DialogueSaveState, type DialogueUiPort } from './dialogue';

@@ -1,6 +1,9 @@
 /** The script API types of the players of a game (`ctx.players`). */
 import type { BehaviorInputView } from './behavior';
-import type { BehaviorCamera } from './types-behavior-world';
+import type { BehaviorCamera, BehaviorUi } from './types-behavior-world';
+
+/** `player.ui`: `ctx.ui` for what one player alone sees (its events are in `ctx.ui.events()`, with their `player`). */
+export type BehaviorPlayerUi = Omit<BehaviorUi, 'events' | 'event'>;
 
 /** One player of the game as scripts read them. */
 export interface BehaviorPlayer {
@@ -24,6 +27,12 @@ export interface BehaviorPlayer {
    * @graphNode skip a script on a player's own character moves that player's view as `ctx.camera`
    */
   readonly camera: BehaviorCamera;
+  /**
+   * The UI values and documents that are theirs alone, as `ctx.ui`: what a document in their part of the screen reads
+   * before everybody's values.
+   * @graphNode skip a script on a player's own character sets that player's UI as `ctx.ui`
+   */
+  readonly ui: BehaviorPlayerUi;
 }
 
 /** What `ctx.players.join` takes. */
@@ -40,10 +49,11 @@ export interface PlayerJoinOptions {
  * A script on a player's character (or on anything under it) reads that
  * player's input as `ctx.input`, and a call of it that names no player
  * (`ctx.character.impulse(v)`, `ctx.lifecycle.respawn()`) means that
- * character, and its `ctx.camera` the view that player looks through: a
- * character's script needs no word about who plays it. Every other script
- * reads the first local player's input, means the first player's character
- * and moves every player's view.
+ * character, its `ctx.camera` is the view that player looks through and its
+ * `ctx.ui` what that player sees: a character's script needs no word about
+ * who plays it. Every other script reads the first local player's input,
+ * means the first player's character, moves every player's view and tells
+ * everybody what it publishes.
  */
 export interface BehaviorPlayers {
   /**

@@ -146,8 +146,8 @@ export type SimCommand =
   | { readonly op: 'requestArrival'; readonly sceneId: string; readonly to: ArrivalTarget }
   /** The viewport the view is drawn in (screen↔world projection's aspect). */
   | { readonly op: 'setCameraViewport'; readonly width: number; readonly height: number; readonly view?: string }
-  /** The view the UI is drawn over (`ctx.ui.view()`). */
-  | { readonly op: 'setUiView'; readonly width: number; readonly height: number; readonly pixelRatio: number }
+  /** The view the UI is drawn over (`ctx.ui.view()`), or one player's part of it. */
+  | { readonly op: 'setUiView'; readonly width: number; readonly height: number; readonly pixelRatio: number; readonly player?: number }
   /**
    * The page's frame statistics (`ctx.stats`), once per stats window, with the far field's GPU bytes the page holds to
    * on its machine beside the quality id (absent: the tier's floor; never the machine's figure itself).

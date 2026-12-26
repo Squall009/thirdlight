@@ -4,7 +4,7 @@
  * others play as, run through the production game host with a recorded
  * input that says who joins, leaves and presses what.
  */
-import { physics3DConfigOf, type ActionFrame, type PlayerInput, type RosterEntry } from '@thirdlight/runtime';
+import { physics3DConfigOf, type ActionFrame, type PlayerInput, type RosterEntry, type UiEventRecord } from '@thirdlight/runtime';
 
 import { MODULES_3D } from '../3d/character-kit';
 import { behaviorModule, startHarness, type Harness, type Mode } from '../m22-worker/harness';
@@ -48,6 +48,8 @@ export interface Happens {
   readonly own?: Record<string, Any>;
   /** The other players', by slot. */
   readonly others?: Record<string, Record<string, Any>>;
+  /** What the UI's buttons and the like said. */
+  readonly ui?: readonly UiEventRecord[];
 }
 
 /** `steps` recorded frames, `at(step)` saying what each holds. */
@@ -55,7 +57,7 @@ export function recording(steps: number, at: (step: number) => Happens): ActionF
   return Array.from({ length: steps + 200 }, (_, s) => {
     const h = at(s);
     const players: Record<string, PlayerInput> = Object.fromEntries(Object.entries(h.others ?? {}).map(([slot, actions]) => [slot, { actions }]));
-    return { stepIndex: s, actions: h.own ?? {}, ...(Object.keys(players).length > 0 ? { players } : {}), ...(h.roster !== undefined ? { roster: h.roster } : {}) } as ActionFrame;
+    return { stepIndex: s, actions: h.own ?? {}, ...(Object.keys(players).length > 0 ? { players } : {}), ...(h.roster !== undefined ? { roster: h.roster } : {}), ...(h.ui !== undefined ? { ui: h.ui } : {}) } as ActionFrame;
   });
 }
 

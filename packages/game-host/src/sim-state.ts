@@ -20,7 +20,7 @@
  * (the MCP observation, bots and the determinism tests compare them).
  */
 import { AUDIO_MAX_QUEUED_COMMANDS, clampAlpha, DEFAULT_FIXED_STEP_HZ, EFFECT_MAX_QUEUED_REQUESTS, interpolateTransformInto, materialChangeKey, type TransformState } from '@thirdlight/runtime';
-import { applyUiOutputToModel, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type Runtime, type RuntimeDiagnostics, type RuntimeDiagnosticsHead, type SceneSetView, type PointerSample, type UiOutput, type UiShownDocument, type ModeView, type PlayerView, type SpritePicture, type WrittenVisuals } from '@thirdlight/runtime';
+import { applyUiOutput, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type Runtime, type RuntimeDiagnostics, type RuntimeDiagnosticsHead, type SceneSetView, type PointerSample, type UiOutput, type UiStateView, type ModeView, type PlayerView, type SpritePicture, type WrittenVisuals } from '@thirdlight/runtime';
 import { STEP_PAIR_STRIDE, TRANSFORM_STRIDE, type FrameState, type SceneEntities, type SceneSetWire } from './sim-protocol';
 import { ViewsSent, ViewsShown } from './sim-views';
 import { deepFreeze, threadProfiler } from '@thirdlight/shared';
@@ -625,8 +625,7 @@ export class FrameMirror {
   bindingDropped = 0;
   /** The project UI's changes the page host has not taken yet, and the mirrored view model and shown documents. */
   ui: UiOutput | null = null;
-  uiModel: Record<string, unknown> = {};
-  uiShown: readonly UiShownDocument[] = [];
+  uiView: UiStateView = { model: {}, shown: [] };
   /** The worker's cursor request and pointer. */
   cursor: 'free' | 'locked' | null = null;
   pointer: PointerSample | null = null;
@@ -907,8 +906,7 @@ export class FrameMirror {
     }
     if (s.ui !== undefined) {
       this.ui = mergeUiOutput(this.ui, s.ui);
-      this.uiModel = applyUiOutputToModel(this.uiModel, s.ui);
-      if (s.ui.shown !== undefined) this.uiShown = s.ui.shown;
+      this.uiView = applyUiOutput(this.uiView, s.ui);
     }
     if (s.cursor !== undefined) this.cursor = s.cursor;
     if (s.pointer !== undefined) this.pointer = s.pointer;

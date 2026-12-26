@@ -758,7 +758,7 @@ function runtimeSnapshotOf(authored: RuntimeSnapshot, content: RuntimeContent<Ga
   const materialCatalog = materialCatalogOf(manifest.materials as Parameters<typeof materialCatalogOf>[0], facts as Parameters<typeof materialCatalogOf>[1]);
   // The engine's dialogue document joins the project's when the game has conversations.
   const uiDocs = withDialogueUiDocument(manifest.uiDocuments, manifest.dialogue ?? null);
-  const uiRows = uiDocumentsForRuntime(uiDocs);
+  const uiRows = uiDocumentsForRuntime(uiDocs, manifest.players);
   const modeRows = modesForRuntime(manifest.modes, manifest.input ?? defaultInputOf(startPlaneOf(manifest.scenes)));
   const presetIds = (manifest.environment?.presets ?? []).map((p) => p.presetId);
   const snapshot = resolveSnapshotHierarchy({

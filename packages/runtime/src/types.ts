@@ -154,7 +154,7 @@ export interface Runtime {
   /** The viewport a view is drawn in (screen↔world projection uses its aspect). */
   setCameraViewport?(width: number, height: number, view?: string): boolean;
   /** The view the UI is drawn over (CSS px, device pixels per CSS px) — what `ctx.ui.view()` reads. */
-  setUiView?(width: number, height: number, pixelRatio: number): boolean;
+  setUiView?(width: number, height: number, pixelRatio: number, player?: number): boolean;
   /** The page's frame statistics, once per stats window — what `ctx.stats` reads (false: not stats). */
   setStats?(stats: unknown): boolean;
   /** The game's frame-rate cap (`ctx.display.frameRateCap`): 30, 60 or 120 fps, null for none. */

@@ -64,8 +64,7 @@ export class PlayerViews implements ViewPlayers {
   }
 
   calling(): number | null | undefined {
-    const { caller } = this.players;
-    return caller === null ? undefined : this.players.belongsTo(caller).player;
+    return this.players.calling();
   }
 
   pointer(): PointerSample | null {

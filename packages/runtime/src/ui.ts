@@ -16,8 +16,11 @@
  *
  * Everything here is simulation state: two runs with the same input produce
  * the same view model and stack at every step (the step digest covers them).
+ *
+ * `UiState` is one such state; a game with several players has one for
+ * everybody and one for each of them (player-ui.ts).
  */
-import { ID_RE, UI_INPUT_KEY_CODES, UI_INPUT_MAX_CHARS, UI_LIMITS } from '@thirdlight/project-model';
+import { ID_RE, isPlayerSlot, UI_INPUT_KEY_CODES, UI_INPUT_MAX_CHARS, UI_LIMITS } from '@thirdlight/project-model';
 import type { RuntimeUiDocumentRow } from '@thirdlight/project-model';
 import { isPlainObject } from '@thirdlight/shared';
 
@@ -73,6 +76,8 @@ export interface UiEventRecord {
   readonly secret?: true | number;
   /** A drop: the widget dragged onto `widget` (of the same document), and its list item. */
   readonly from?: UiDragSource;
+  /** Whose document it happened in: the player's number, where each player has one of their own (absent: everybody's). */
+  readonly player?: number;
 }
 
 /** Engine limits of UI events and the view model. */
@@ -167,7 +172,7 @@ export function validateUiEvents(raw: unknown): { ok: true; events: readonly UiE
  */
 export function validateUiEvent(raw: unknown, queued = false): { ok: true; event: UiEventRecord } | { ok: false; field: string; message: string } {
   if (!isPlainObject(raw)) return { ok: false, field: '', message: 'a UI event is { kind, doc, widget, name, value?, index?, length?, secret?, from? }' };
-  for (const k in raw) if (hasOwn.call(raw, k) && !['kind', 'doc', 'widget', 'name', 'value', 'index', 'length', 'secret', 'from'].includes(k)) return { ok: false, field: k, message: `unknown UI event field "${k}"` };
+  for (const k in raw) if (hasOwn.call(raw, k) && !['kind', 'doc', 'widget', 'name', 'value', 'index', 'length', 'secret', 'from', 'player'].includes(k)) return { ok: false, field: k, message: `unknown UI event field "${k}"` };
   const secret = raw['secret'];
   if (secret !== undefined) {
     const ok = queued ? secret === true && raw['kind'] === 'submit' && typeof raw['value'] === 'string' : Number.isInteger(secret) && (secret as number) >= 0 && (secret as number) <= UI_SECRET_MAX_CHARS && raw['kind'] === 'submit' && raw['value'] === undefined;
@@ -197,6 +202,8 @@ export function validateUiEvent(raw: unknown, queued = false): { ok: true; event
   // A drop names where it came from (and only a drop does).
   const from = dragSourceOf(raw['from']);
   if ((kind === 'drop') !== (from !== undefined) || from === null) return { ok: false, field: 'from', message: "from is a drop's dragged widget { widget, index? } (a drop has one, no other event does)" };
+  const player = raw['player'];
+  if (player !== undefined && !isPlayerSlot(player)) return { ok: false, field: 'player', message: 'player is the number of the player whose document it is' };
   const ev: UiEventRecord = Object.freeze({
     kind: kind as UiEventKind,
     doc,
@@ -207,6 +214,7 @@ export function validateUiEvent(raw: unknown, queued = false): { ok: true; event
     ...(length !== undefined ? { length: length as number } : {}),
     ...(secret !== undefined ? { secret: secret as true | number } : {}),
     ...(from !== undefined ? { from } : {}),
+    ...(player !== undefined ? { player } : {}),
   });
   return { ok: true, event: ev };
 }
@@ -273,12 +281,40 @@ export interface UiOutput {
   readonly set: readonly (readonly [string] | readonly [string, unknown])[];
   readonly shown?: readonly UiShownDocument[];
   readonly commands: readonly UiCommand[];
+  /** What changed for one player alone, where each has something of their own (a `reset` of the whole forgets what every player had before). */
+  readonly players?: readonly PlayerUiOutput[];
+}
+
+/** One player's part of the changes: their own values, everything their part of the screen shows, their commands. */
+export interface PlayerUiOutput extends Omit<UiOutput, 'players'> {
+  readonly slot: number;
+  /** They left: nothing of theirs is left. */
+  readonly gone?: true;
 }
 
 /** The committed UI state (the step digest and a late mirror read it). */
 export interface UiStateView {
   readonly model: Readonly<Record<string, unknown>>;
   readonly shown: readonly UiShownDocument[];
+  /** Each player's own values and everything their part of the screen shows (absent: nobody has anything of their own). */
+  readonly players?: readonly { readonly slot: number; readonly model: Readonly<Record<string, unknown>>; readonly shown: readonly UiShownDocument[] }[];
+}
+
+/** The players who have something of their own to read or see (the rest have everybody's alone). */
+export function withOwnUi(players: NonNullable<UiStateView['players']>): Pick<UiStateView, 'players'> {
+  const some = players.filter((p) => p.shown.length > 0 || Object.keys(p.model).length > 0);
+  return some.length > 0 ? { players: some } : {};
+}
+
+/** The UI state after these changes, for whoever keeps a copy of it by what the runtime hands out. */
+export function applyUiOutput(view: UiStateView, out: UiOutput): UiStateView {
+  const players = new Map((out.reset === true ? [] : (view.players ?? [])).map((p) => [p.slot, p] as const));
+  for (const p of out.players ?? []) {
+    const before = p.gone === true || p.reset === true ? undefined : players.get(p.slot);
+    if (p.gone === true) players.delete(p.slot);
+    else players.set(p.slot, { slot: p.slot, model: applyUiOutputToModel(before?.model ?? {}, p), shown: p.shown ?? before?.shown ?? [] });
+  }
+  return { model: applyUiOutputToModel(view.model, out), shown: out.shown ?? view.shown, ...withOwnUi([...players.values()].sort((a, b) => a.slot - b.slot)) };
 }
 
 /** Merge a later output into an earlier one (the host takes several steps' outputs at once). */
@@ -286,6 +322,16 @@ export function mergeUiOutput(a: UiOutput | null, b: UiOutput | null): UiOutput 
   if (a === null) return b;
   if (b === null) return a;
   if (b.reset === true) return b;
+  const players = new Map((a.players ?? []).map((p) => [p.slot, p] as const));
+  for (const p of b.players ?? []) {
+    const before = players.get(p.slot);
+    // Somebody new has the number, or they left: what was told of the one before is void.
+    players.set(p.slot, before === undefined || p.gone === true || p.reset === true ? p : { ...mergeUiChanges(before, p), slot: p.slot });
+  }
+  return { ...mergeUiChanges(a, b), ...(players.size > 0 ? { players: [...players.values()] } : {}) };
+}
+
+function mergeUiChanges(a: UiOutput, b: UiOutput): UiOutput {
   const set = new Map<string, readonly [string] | readonly [string, unknown]>();
   for (const e of a.set) set.set(e[0], e);
   for (const e of b.set) {
@@ -298,15 +344,46 @@ export function mergeUiOutput(a: UiOutput | null, b: UiOutput | null): UiOutput 
   return { ...(a.reset === true ? { reset: true as const } : {}), set: [...set.values()], ...(shown !== undefined ? { shown } : {}), commands };
 }
 
-/** The simulation's UI state (one per runtime). */
-export class UiState {
+/** What a script reaches of the project UI (`ctx.ui`), and what a frame's show/hide entries change. */
+export interface UiSurface {
+  set(path: unknown, value: unknown): boolean;
+  clear(path: unknown): boolean;
+  get(path: unknown): unknown;
+  show(doc: unknown, options?: { layer?: unknown; modal?: unknown }): boolean;
+  hide(doc: unknown): boolean;
+  isShown(doc: unknown): boolean;
+  command(op: 'play' | 'focus', doc: unknown, name: unknown, widget: unknown, index?: unknown): boolean;
+  setText(doc: unknown, widget: unknown, text: unknown, index?: unknown): boolean;
+  preloadImages(assetIds: unknown): boolean;
+  screenView(): UiView;
+  events(): readonly UiEventRecord[];
+}
+
+/** A frame's show, hide or toggle entry applied (any other changes nothing). */
+export function applyShownEvent(at: Pick<UiSurface, 'show' | 'hide' | 'isShown'>, e: UiEventRecord): void {
+  if (e.kind === 'show' || (e.kind === 'toggle' && !at.isShown(e.doc))) at.show(e.doc);
+  else if (e.kind === 'hide' || e.kind === 'toggle') at.hide(e.doc);
+}
+
+/** A shown document with its place in the order documents were shown in. */
+export interface UiShownEntry extends UiShownDocument {
+  readonly serial: number;
+}
+
+/** Shown documents as the host draws them, bottom first (layer, then the order they were shown in). */
+export function stackOf(entries: readonly UiShownEntry[]): readonly UiShownDocument[] {
+  const sorted = [...entries].sort((a, b) => a.layer - b.layer || a.serial - b.serial);
+  return Object.freeze(sorted.map((s) => Object.freeze({ doc: s.doc, layer: s.layer, modal: s.modal })));
+}
+
+/** One UI state: the values published, the documents shown, and what of both the host has not taken yet. */
+export class UiState implements UiSurface {
   private readonly docs: ReadonlyMap<string, RuntimeUiDocumentRow>;
   private model: Record<string, unknown> = {};
   /** JSON text length per top-level key (the model's size without re-serializing it). */
   private readonly sizes = new Map<string, number>();
   private total = 0;
-  private shownList: { doc: string; layer: number; modal: boolean; serial: number }[] = [];
-  private serial = 0;
+  private shownList: readonly UiShownEntry[] = [];
   private pendingSet = new Map<string, readonly [string] | readonly [string, unknown]>();
   private pendingShown = false;
   private pendingReset = false;
@@ -318,7 +395,11 @@ export class UiState {
   /** Bumped on every change (the host and the digest read the view by it). */
   revision = 0;
 
-  constructor(rows: readonly RuntimeUiDocumentRow[] | undefined) {
+  constructor(
+    rows: readonly RuntimeUiDocumentRow[] | undefined,
+    /** Counts what is shown, for the order in a layer (states whose documents are drawn together share one). */
+    private readonly count: { shown: number } = { shown: 0 },
+  ) {
     this.docs = new Map((rows ?? []).map((r) => [r.uiDocumentId, r] as const));
   }
 
@@ -401,9 +482,8 @@ export class UiState {
     const modal = typeof options?.modal === 'boolean' ? options.modal : row.modal;
     const rest = this.shownList.filter((s) => s.doc !== doc);
     if (rest.length >= UI_MAX_SHOWN) return false;
-    this.serial += 1;
-    rest.push({ doc, layer, modal, serial: this.serial });
-    this.shownList = rest;
+    this.count.shown += 1;
+    this.shownList = [...rest, { doc, layer, modal, serial: this.count.shown }];
     this.shownChanged();
     return true;
   }
@@ -426,13 +506,14 @@ export class UiState {
     this.touched();
   }
 
-  /** The shown documents, bottom first (layer, then show order). */
+  /** The shown documents, bottom first (the same list until one is shown or hidden). */
   shown(): readonly UiShownDocument[] {
-    if (this.shownCache === null) {
-      const sorted = [...this.shownList].sort((a, b) => a.layer - b.layer || a.serial - b.serial);
-      this.shownCache = Object.freeze(sorted.map((s) => Object.freeze({ doc: s.doc, layer: s.layer, modal: s.modal })));
-    }
-    return this.shownCache;
+    return (this.shownCache ??= stackOf(this.shownList));
+  }
+
+  /** The shown documents with their order (the same list until one is shown or hidden). */
+  entries(): readonly UiShownEntry[] {
+    return this.shownList;
   }
 
   /** The view the host draws the UI over (`ctx.ui.view()`; false: not a view). */
@@ -507,14 +588,7 @@ export class UiState {
       if (this.stepEvents.length > 0) this.stepEvents = Object.freeze([]);
       return;
     }
-    for (const e of events) {
-      if (e.kind === 'show') this.show(e.doc);
-      else if (e.kind === 'hide') this.hide(e.doc);
-      else if (e.kind === 'toggle') {
-        if (this.isShown(e.doc)) this.hide(e.doc);
-        else this.show(e.doc);
-      }
-    }
+    for (const e of events) applyShownEvent(this, e);
     this.stepEvents = events;
   }
 
@@ -602,8 +676,8 @@ function removeUnder(node: unknown, segs: readonly string[]): unknown {
 }
 
 /** Apply a host-side output to a plain view model copy (the host's mirror of the scripts' values). */
-export function applyUiOutputToModel(model: Record<string, unknown>, out: UiOutput): Record<string, unknown> {
-  let m = out.reset === true ? {} : model;
+export function applyUiOutputToModel(model: Readonly<Record<string, unknown>>, out: Pick<UiOutput, 'reset' | 'set'>): Record<string, unknown> {
+  let m: Record<string, unknown> = out.reset === true ? {} : model;
   for (const e of out.set) {
     const segs = uiPathSegments(e[0]);
     if (segs === null) continue;

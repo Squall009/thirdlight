@@ -15,6 +15,7 @@ import type { RuntimeInput } from './runtime-input';
 import type { PlayersHost } from './runtime-players';
 import type { RuntimeScenes } from './runtime-scenes';
 import type { RuntimeSim } from './runtime-sim';
+import type { GameUi } from './player-ui';
 import type { RuntimeViews } from './views';
 
 /** The parts of the runtime (some are made after the players are: read when they are needed). */
@@ -28,6 +29,7 @@ export interface PlayersParts {
   readonly blocks: GameplayBlocks | null;
   readonly input: RuntimeInput;
   readonly views: RuntimeViews;
+  readonly ui: GameUi;
 }
 
 export function playersHostOf(rt: PlayersParts): PlayersHost {
@@ -78,6 +80,7 @@ export function playersHostOf(rt: PlayersParts): PlayersHost {
     viewYaw: (slot) => chars.cameraYaw3D(slot),
     views: () => rt.views.list,
     camera: (slot) => rt.views.controlOf(slot),
+    ui: (slot) => rt.ui.controlOf(slot),
     warn: (message) => faults.log('thirdlight.runtime:players', 'warn', message),
   };
 }

@@ -24,6 +24,7 @@
 import { canonicalJsonValue, isPlainObject } from '@thirdlight/shared';
 import { ID_RE } from './validate';
 import { SHELL_SCREENS } from './shell';
+import type { PlayersConfig } from './players';
 import type { ModelErrorV2 } from './errors';
 import { DEFAULT_INPUT, DEFAULT_INPUT_3D, PAD_STYLES, padStyleOf, projectInputMaps } from './input';
 import { richTextGlyphAction } from './rich-text';
@@ -316,6 +317,12 @@ export interface UiDocument {
   modal?: boolean;
   /** Take the keyboard/gamepad focus when shown (absent: `modal`). */
   focus?: boolean;
+  /**
+   * One for each player at the machine, in their part of the screen and with
+   * their own values (false: one, over the whole screen; absent: see
+   * `uiDocumentPerPlayer`). A game for one player shows every document once.
+   */
+  perPlayer?: boolean;
   /** The input action map active while it has the focus (absent: every map stays active). */
   actionMap?: string;
   theme?: string;
@@ -356,6 +363,8 @@ export interface RuntimeUiDocumentRow {
   readonly uiDocumentId: string;
   readonly layer: number;
   readonly modal: boolean;
+  /** Each player at the machine has one of their own (absent: it is shown once). */
+  readonly perPlayer?: true;
 }
 
 // ---------------------------------------------------------------------------
@@ -954,7 +963,7 @@ function validateWidget(errors: ModelErrorV2[], v: unknown, path: string, refs: 
 // Documents and themes
 // ---------------------------------------------------------------------------
 
-const DOC_KEYS = ['uiDocumentId', 'name', 'layer', 'modal', 'focus', 'actionMap', 'theme', 'scale', 'styles', 'icons', 'tweens', 'showTween', 'hideTween', 'initialFocus', 'onCancel', 'sounds', 'preloadImages', 'root'];
+const DOC_KEYS = ['uiDocumentId', 'name', 'layer', 'modal', 'focus', 'perPlayer', 'actionMap', 'theme', 'scale', 'styles', 'icons', 'tweens', 'showTween', 'hideTween', 'initialFocus', 'onCancel', 'sounds', 'preloadImages', 'root'];
 
 /** What a document references outside itself (checked against the project by `validateUiReferences`). */
 export interface UiDocumentRefs {
@@ -1002,6 +1011,7 @@ export function validateUiDocument(value: unknown, path: string, errors: ModelEr
   if (value['layer'] !== undefined && !(Number.isInteger(value['layer']) && isNum(value['layer'], -UI_LIMITS.layer, UI_LIMITS.layer))) err(errors, 'field_value', `${path}/layer`, `layer is an integer ${-UI_LIMITS.layer}–${UI_LIMITS.layer}`, value['layer'], `${-UI_LIMITS.layer}..${UI_LIMITS.layer}`);
   bool(errors, value['modal'], `${path}/modal`, 'modal');
   bool(errors, value['focus'], `${path}/focus`, 'focus');
+  bool(errors, value['perPlayer'], `${path}/perPlayer`, 'perPlayer');
   oneOf(errors, value['actionMap'], `${path}/actionMap`, inputMaps, 'actionMap');
   if (value['theme'] !== undefined && (typeof value['theme'] !== 'string' || !ID_RE.test(value['theme']))) err(errors, 'field_value', `${path}/theme`, 'theme names a UI theme', value['theme'], 'a uiThemeId');
   const scale = value['scale'];
@@ -1188,10 +1198,32 @@ export function canonicalUiThemes(list: readonly UiTheme[]): UiTheme[] {
   return [...list].map(canonicalUiTheme).sort((a, b) => (a.uiThemeId < b.uiThemeId ? -1 : a.uiThemeId > b.uiThemeId ? 1 : 0));
 }
 
-/** The runtime's rows (id, layer, modal) of the project's documents, in id order. */
-export function uiDocumentsForRuntime(list: readonly UiDocument[] | undefined): RuntimeUiDocumentRow[] | undefined {
+/** Something in it can be pressed, typed into, dragged or focused. */
+const isUsed = (w: UiWidget): boolean =>
+  w.type === 'button' || w.type === 'input' || w.focusable === true || w.draggable === true || w.dropTarget === true || (w.children ?? []).some(isUsed) || (w.template !== undefined && isUsed(w.template));
+
+/**
+ * Whether each player at the machine has this document in their own part of
+ * the screen. Where nothing says so, it follows the pictures: with one for
+ * each player, what only shows something (health, a map, a crosshair) is
+ * there for each of them, and what somebody uses (a menu, a conversation) is
+ * there once for all, over the whole screen.
+ */
+export function uiDocumentPerPlayer(d: UiDocument, players: PlayersConfig | undefined): boolean {
+  if (players === undefined) return false;
+  if (d.perPlayer !== undefined) return d.perPlayer;
+  return (players.screen?.mode ?? 'shared') !== 'shared' && d.modal !== true && d.focus !== true && !isUsed(d.root);
+}
+
+/** The runtime's rows (id, layer, modal, one for each player) of the project's documents, in id order. */
+export function uiDocumentsForRuntime(list: readonly UiDocument[] | undefined, players?: PlayersConfig): RuntimeUiDocumentRow[] | undefined {
   if (list === undefined || list.length === 0) return undefined;
-  return canonicalUiDocuments(list).map((d) => ({ uiDocumentId: d.uiDocumentId, layer: d.layer ?? 0, modal: d.modal === true }));
+  return canonicalUiDocuments(list).map((d) => ({
+    uiDocumentId: d.uiDocumentId,
+    layer: d.layer ?? 0,
+    modal: d.modal === true,
+    ...(uiDocumentPerPlayer(d, players) ? { perPlayer: true as const } : {}),
+  }));
 }
 
 /** Every texture, font and audio asset the documents and themes use (for the export closure and asset checks). */

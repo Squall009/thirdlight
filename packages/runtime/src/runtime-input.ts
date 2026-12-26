@@ -33,7 +33,8 @@ import type { RuntimePlayers } from './runtime-players';
 import { messageOf, type RuntimeSim } from './runtime-sim';
 import type { RuntimeScenes } from './runtime-scenes';
 import { deprecatedEngineActionLine } from './scene-list';
-import { MAX_FRAME_UI_EVENTS, type UiEventRecord, type UiState } from './ui';
+import type { GameUi } from './player-ui';
+import { MAX_FRAME_UI_EVENTS, type UiEventRecord } from './ui';
 import { queueUiEventChecked } from './ui-control';
 import type { DebugCommandState } from './types';
 
@@ -58,7 +59,7 @@ export interface InputHost {
   readonly saves: RuntimeSaves;
   readonly assetHandles: RuntimeAssetHandles;
   readonly net: RuntimeNet;
-  readonly ui: UiState;
+  readonly ui: GameUi;
   readonly dialogue: DialogueRunner;
   readonly modes: ModeState;
   readonly scenes: RuntimeScenes;

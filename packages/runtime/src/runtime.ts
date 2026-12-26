@@ -58,7 +58,8 @@ import { RuntimeInput, type HeldPointer } from './runtime-input';
 import { RuntimePhases } from './runtime-phases';
 import { ScriptContext } from './script-context';
 import { blockControls, saveStoreControl, socketControlOf, timelineControlOf } from './script-controls';
-import { UiState, type UiEventRecord, type UiOutput, type UiStateView } from './ui';
+import { GameUi } from './player-ui';
+import type { UiEventRecord, UiOutput, UiStateView } from './ui';
 import { EngineStatsHolder } from './engine-stats';
 import type { FramePacingStats } from './frame-pacing';
 import type { GpuNeeds } from './steady-rate';
@@ -182,7 +183,7 @@ export class RuntimeInstance implements Runtime {
   /** Sockets (entities riding on model nodes) and the script API over them. */
   private readonly sockets: SocketSystem;
   // ---- The project UI (view model, shown documents, UI events) ----
-  private readonly ui: UiState;
+  private readonly ui: GameUi;
   /** The dialogue runner (inert without conversations) and dialogue inputs waiting for the next sampled step. */
   private readonly dialogue: DialogueRunner;
   private readonly engineStats = new EngineStatsHolder(() => this.sim.stepIndex);
@@ -297,6 +298,7 @@ export class RuntimeInstance implements Runtime {
       get blocks() { return rt.blocks; },
       get input() { return rt.input; },
       get views() { return rt.views; },
+      get ui() { return rt.ui; },
     }));
     this.phases = new RuntimePhases(this.sim, {
       controllers: this.controllers,
@@ -474,7 +476,7 @@ export class RuntimeInstance implements Runtime {
     }, seeThroughSettingsOfProject(args.settings), this.players.sight);
     this.views.add(args.initialEntities);
     // The project UI (inert until a script or a frame uses it).
-    this.ui = new UiState(args.uiDocuments);
+    this.ui = new GameUi(args.uiDocuments, args.players === null ? null : this.players);
     // Conversations (the view model under `dialogue.`, voice through the audio intent log).
     const ui = this.ui;
     const durations = args.audioDurations;
@@ -1549,9 +1551,9 @@ export class RuntimeInstance implements Runtime {
     return true;
   }
 
-  /** The view the host draws the UI over (`ctx.ui.view()`; false: not a view). */
-  setUiView(width: number, height: number, pixelRatio: number): boolean {
-    return this.sim.stateName !== 'disposed' && this.ui.setScreenView(width, height, pixelRatio);
+  /** The view the host draws the UI over (`ctx.ui.view()`; false: not a view), or one player's part of it. */
+  setUiView(width: number, height: number, pixelRatio: number, player?: number): boolean {
+    return this.sim.stateName !== 'disposed' && this.ui.setScreenView(width, height, pixelRatio, player);
   }
 
   /** The page's frame statistics (`ctx.stats`; false: not stats). */
