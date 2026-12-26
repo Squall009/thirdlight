@@ -6,17 +6,22 @@
 type Vec3 = [number, number, number];
 export type V3 = readonly [number, number, number];
 
-/** Rotate `p` by the unit quaternion `q` ([x, y, z, w]); `inverse` rotates by its conjugate. */
-export function rotate3(q: readonly number[], p: V3, inverse = false): Vec3 {
-  const qx = inverse ? -(q[0] ?? 0) : (q[0] ?? 0);
-  const qy = inverse ? -(q[1] ?? 0) : (q[1] ?? 0);
-  const qz = inverse ? -(q[2] ?? 0) : (q[2] ?? 0);
-  const qw = q[3] ?? 1;
-  const [x, y, z] = p;
+/** `out` := (x, y, z) rotated by the unit quaternion (qx, qy, qz, qw), for a caller that reuses its numbers. */
+export function rotateInto(out: number[], qx: number, qy: number, qz: number, qw: number, x: number, y: number, z: number): void {
   const tx = 2 * (qy * z - qz * y);
   const ty = 2 * (qz * x - qx * z);
   const tz = 2 * (qx * y - qy * x);
-  return [x + qw * tx + (qy * tz - qz * ty), y + qw * ty + (qz * tx - qx * tz), z + qw * tz + (qx * ty - qy * tx)];
+  out[0] = x + qw * tx + (qy * tz - qz * ty);
+  out[1] = y + qw * ty + (qz * tx - qx * tz);
+  out[2] = z + qw * tz + (qx * ty - qy * tx);
+}
+
+/** Rotate `p` by the unit quaternion `q` ([x, y, z, w]); `inverse` rotates by its conjugate. */
+export function rotate3(q: readonly number[], p: V3, inverse = false): Vec3 {
+  const s = inverse ? -1 : 1;
+  const out: Vec3 = [0, 0, 0];
+  rotateInto(out, s * (q[0] ?? 0), s * (q[1] ?? 0), s * (q[2] ?? 0), q[3] ?? 1, p[0], p[1], p[2]);
+  return out;
 }
 
 /** Whether a value is a list of `n` finite numbers (a script's vector, a save's quaternion). */

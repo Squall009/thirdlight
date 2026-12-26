@@ -574,10 +574,10 @@ Also future:
   on `netObject`, the engine syncing state itself), interest, a headless server export (the simulation in Node),
   hosted games that clients list and join, more transports, reconciliation, a server's defences. Phase 54 is shaped
   so these add to it.
-- **Bodies that interact** (owner, 2026-12-01 and 2026-12-26): crates, barrels and balls that fall, stack and are pushed
-  are in the engine (the `physicsBody` component, `manual/features/physics.md`). Next: people and animals that give way
-  and stagger when they are bumped into, then the two together. Left of the physics pass: buoyancy and drag in fluids,
-  joints, ragdolls.
+- **Bodies that interact** (owner, 2026-12-01 and 2026-12-26): crates, barrels and balls that fall, stack and are pushed,
+  and people and animals that give way, stagger and go back when they are bumped into, are in the engine (the
+  `physicsBody` and `characterBody` components, `manual/features/physics.md`). Next: the two together. Left of the
+  physics pass: buoyancy and drag in fluids, joints, ragdolls.
 - **The owner's own dogfood pass**: building a small game from the docs alone (deferred from 31.8).
 - The one walk graph for blocks and terrain (owner, 2026-10-22) is the voxel world's hierarchical walk graph
   (46e); the lighting phase after 41 became phases 42 and 43.

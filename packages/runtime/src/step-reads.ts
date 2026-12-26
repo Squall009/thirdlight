@@ -11,8 +11,8 @@ import type { TransformState } from './types-simulation';
 /** The two steps a draw reads and where it falls between them. */
 export interface DrawnSteps {
   readonly order: readonly string[];
-  readonly prev: ReadonlyMap<string, TransformState>;
-  readonly curr: ReadonlyMap<string, TransformState>;
+  readonly prev: Pick<ReadonlyMap<string, TransformState>, 'get'>;
+  readonly curr: Pick<ReadonlyMap<string, TransformState>, 'get'>;
   readonly alpha: number;
 }
 

@@ -918,7 +918,7 @@ export type { BehaviorGroupComponent, GameMode, ModeBlend, ModePhysics, ModeTran
 // The event → cue table.
 export { ENGINE_EVENT_TYPES, EVENT_CUE_BUSES, EVENT_CUE_FIELDS, EVENT_CUE_LIMITS, EVENT_CUE_SOURCES, canonicalEventCue, canonicalEventCues, validateEventCue, validateEventCueReferences, validateEventCues, type EventCue } from './event-cues';
 export { SHELL_FIELDS, SHELL_SCREENS, SHELL_SIMULATE, canonicalShell, validateShell, validateShellReferences, type GameShell, type ShellScene, type ShellScreen, type ShellSimulate } from './shell';
-export { CHARACTER_FEEDS, type AnimatorFeed } from './animator-feeds';
+export { CHARACTER_FEEDS, type AnimatorFed, type AnimatorFeed } from './animator-feeds';
 // The old modelAnimation profile becomes an animator controller on open.
 export { glbClipDurations, LEGACY_CROSSFADE_SECONDS, LEGACY_RUN_SPEED_EPS, migrateModelAnimations, type ClipDurationOf, type ModelAnimationMigration } from './animator-migrate';
 // Animator controllers.
@@ -992,8 +992,10 @@ export { flatWave, NUMBER_MATH, WAVE_SET, waveAt, waveFraction, waveFractions, w
 export { effectGraphOfChains, type EffectBlock, type EffectChains } from './effect-chains';
 export { FLUID_EFFECT_IDS, FLUID_EFFECT_SPRITE, FLUID_EFFECTS, type FluidEffectKind } from './fluid-effects';
 export * from './interactor';
-// Physics bodies, and the weight and strength a character pushes them with.
+// Physics bodies, the bodies of people and animals, what a knock on either is, and the weight and strength a player pushes them with.
 export * from './physics-body';
+export * from './character-body';
+export * from './impact-fields';
 export * from './controller-push';
 // A scene's voxel world: which world streams and its settings over the voxel format's defaults.
 export * from './voxel-world';

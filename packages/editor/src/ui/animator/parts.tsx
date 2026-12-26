@@ -10,7 +10,7 @@
 import { useEffect, useId, useState, type JSX } from 'react';
 import type * as THREE from 'three';
 import type { AnimatorClipRef, AnimatorController, AnimatorLayer, AnimatorParameter, AnimatorState, AnimatorTransition, SpriteSheet } from '@thirdlight/project-model';
-import { CHARACTER_FEEDS } from '@thirdlight/project-model/animator-feeds';
+import { CHARACTER_FEEDS, type AnimatorFed } from '@thirdlight/project-model/animator-feeds';
 import { motionClips } from '@thirdlight/project-model/animator-graph';
 import { MAX_ANIMATOR_LAYERS } from '@thirdlight/project-model/limits';
 import type { PreviewObject } from '../../viewport/preview-subjects';
@@ -429,11 +429,16 @@ export function LayerSettings({ layer, parameters, bones, onChange, onRemove }: 
   );
 }
 
-/** What the engine sets on a player character's animators, by the parameter's name. */
+/** What the engine sets on the animators of characters, by the parameter's name. */
 const FEEDS = new Map(CHARACTER_FEEDS.map((f) => [f.name, f]));
+const FED: Readonly<Record<AnimatorFed, string>> = {
+  player: 'a player character',
+  body: 'an object with a character body',
+  both: 'a player character and an object with a character body',
+};
 const feedNote = (x: AnimatorParameter): string | undefined => {
   const feed = FEEDS.get(x.name);
-  return feed?.type === x.type ? `Set by the engine on a player character: ${feed.tells}.` : undefined;
+  return feed?.type === x.type ? `Set by the engine on ${FED[feed.fed]}: ${feed.tells}.` : undefined;
 };
 
 export function ParameterList({ controller, onSave }: { controller: AnimatorController; onSave: (c: AnimatorController) => void }): JSX.Element {
@@ -474,7 +479,7 @@ export function ParameterList({ controller, onSave }: { controller: AnimatorCont
           className="tl-input"
           aria-label="new parameter name"
           placeholder="name"
-          title="Any name, or one the engine sets on a player character (in the list)"
+          title="Any name, or one the engine sets on a character (in the list)"
           list={listId}
           value={name}
           onChange={(e) => {
@@ -486,7 +491,7 @@ export function ParameterList({ controller, onSave }: { controller: AnimatorCont
         <datalist id={listId}>
           {CHARACTER_FEEDS.filter((f) => !controller.parameters.some((x) => x.name === f.name)).map((f) => (
             <option key={f.name} value={f.name}>
-              {f.tells}
+              {`${f.tells}${f.fed === 'both' ? '' : ` (${FED[f.fed]})`}`}
             </option>
           ))}
         </datalist>

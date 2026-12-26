@@ -23,7 +23,7 @@
 import { quatMultiply } from '@thirdlight/shared';
 import { COLLIDER_3D_LIMITS } from '@thirdlight/project-model/limits';
 import * as RAPIER from '@dimforge/rapier3d-compat';
-import type { AddedCharacter3D, BodyPlaneChange, CharacterClearanceResult3D, CharacterMoveResult3D, KinematicPose3D, OverlapShape3D, PhysicsDiagnostics, PhysicsInitConfig3D, PhysicsPlane, PhysicsPort3D, PhysicsQuat, PhysicsQueryFilter3D, PhysicsVec3, RaycastHit3D, StaticColliderSpec3D } from '@thirdlight/runtime';
+import type { AddedCharacter3D, BodyPlaneChange, CharacterClearanceResult3D, CharacterMoveResult3D, KinematicPose3D, OverlapShape3D, PhysicsDiagnostics, PhysicsInitConfig3D, PhysicsPlane, PhysicsPort3D, PhysicsQuat, PhysicsQueryFilter3D, PhysicsVec3, RaycastHit3D, SphereHit3D, StaticColliderSpec3D } from '@thirdlight/runtime';
 
 import { finishLoose, liesStill, lockLoose, LooseBodies, looseBodyDesc, looseProblem3D, refreshWithoutTime } from './bodies3d';
 import { inPlane, isPlane, lockBody, onPlane, planePose } from './plane3d';
@@ -319,6 +319,7 @@ function validateSpec(spec: StaticColliderSpec3D, label: string): { reason: 'inv
   if (spec.maxSlope !== undefined && (!finite(spec.maxSlope) || spec.maxSlope <= 0 || spec.maxSlope >= Math.PI / 2)) return { reason: 'invalid_config', message: `${label}: maxSlope must be a finite angle in (0, pi/2) or absent` };
   if (spec.plane !== undefined && !isPlane(spec.plane)) return { reason: 'invalid_config', message: `${label}: plane must be { axis: 'x' | 'z', origin } or absent` };
   if (spec.oneWay !== undefined && typeof spec.oneWay !== 'boolean') return { reason: 'invalid_config', message: `${label}: oneWay must be a boolean or absent` };
+  if (spec.yields !== undefined && typeof spec.yields !== 'boolean') return { reason: 'invalid_config', message: `${label}: yields must be a boolean or absent` };
   return null;
 }
 
@@ -484,6 +485,8 @@ interface Collider3DInfo {
   climbCos?: number;
   /** A one-way collider's top and reach (absent: it holds from every side). */
   oneWay?: OneWayShape;
+  /** Somebody who is pushed aside: it holds no character. */
+  yields?: true;
   /** A triangle mesh of unknown winding: it has no inside, so the between-collider internal-edge rule leaves it out. */
   unoriented?: true;
 }
@@ -673,7 +676,7 @@ function addStaticBody(world: RAPIER.World, spec: StaticColliderSpec3D, bits: La
     const desc = descs[i]!.setTranslation(p.position.x + off[0], p.position.y + off[1], p.position.z + off[2]).setRotation({ x: p.rotation.x, y: p.rotation.y, z: p.rotation.z, w: p.rotation.w });
     const collider = world.createCollider((oneWay !== undefined ? markOneWay(desc) : desc).setCollisionGroups(groups).setFriction(LEVEL_FRICTION), body);
     const unoriented = p.shape.type === 'mesh' && p.shape.oriented !== true;
-    return { collider, info: { entityId: spec.entityId, body, kinematic, top, ...(loose !== undefined ? { loose: true as const } : {}), ...(spec.maxSlope !== undefined ? { climbCos: Math.cos(spec.maxSlope) } : {}), ...(oneWay !== undefined ? { oneWay } : {}), ...(unoriented ? { unoriented: true as const } : {}) } };
+    return { collider, info: { entityId: spec.entityId, body, kinematic, top, ...(loose !== undefined ? { loose: true as const } : {}), ...(spec.maxSlope !== undefined ? { climbCos: Math.cos(spec.maxSlope) } : {}), ...(oneWay !== undefined ? { oneWay } : {}), ...(spec.yields === true ? { yields: true as const } : {}), ...(unoriented ? { unoriented: true as const } : {}) } };
   });
   if (loose !== undefined) finishLoose(body, colliders.map((c) => c.collider), loose, spec.plane ?? null);
   return { body, colliders };
@@ -878,11 +881,23 @@ function makeCapsule3D(world: RAPIER.World, ch: PhysicsInitConfig3D['character']
   return { collider, controller };
 }
 
+/** Which colliders a query or a sweep looks at. */
+type ColliderPredicate = (c: RAPIER.Collider) => boolean;
+
 /** Both predicates (either may be absent). */
-function bothPredicates(a: ((c: RAPIER.Collider) => boolean) | undefined, b: ((c: RAPIER.Collider) => boolean) | undefined): ((c: RAPIER.Collider) => boolean) | undefined {
+function bothPredicates(a: ColliderPredicate | undefined, b: ColliderPredicate | undefined): ColliderPredicate | undefined {
   if (a === undefined) return b;
   if (b === undefined) return a;
   return (c) => a(c) && b(c);
+}
+
+/** The colliders of the objects a query's filter accepts (undefined: all of them). */
+function acceptedBy(infoByHandle: ReadonlyMap<number, Collider3DInfo>, accept: PhysicsQueryFilter3D['accept']): ColliderPredicate | undefined {
+  if (accept === undefined) return undefined;
+  return (c) => {
+    const id = infoByHandle.get(c.handle)?.entityId;
+    return id !== undefined && accept(id) === true;
+  };
 }
 
 const heavyShape = (s: ColliderPrimitive3D): boolean => s.type === 'mesh' || s.type === 'heightfield';
@@ -1004,8 +1019,11 @@ function heldStill(b: CharacterBody3D): null {
 
 /** What a character is told between its moves: held still while the runtime has it outside the loaded collision, let down through a one-way floor, made lower or as tall again. */
 function characterOrders3D(d: { world: () => RAPIER.World; bodyOf: (characterId: string | undefined, op: string) => CharacterBody3D; characterHandles: ReadonlySet<number>; infoByHandle: ReadonlyMap<number, Collider3DInfo>; loose: LooseBodies; assertLive: (op: string) => void; ensureBuilt: () => void }): Pick<RapierPhysicsPort3D, 'suspendCharacter' | 'dropThrough' | 'resizeCharacter'> {
-  // Neither another character nor a one-way collider keeps one down (both let its head through), nor what it lifts with it.
-  const overHead = (c: RAPIER.Collider, id: string | undefined): boolean => !d.characterHandles.has(c.handle) && d.infoByHandle.get(c.handle)?.oneWay === undefined && !d.loose.lifts(c.handle, id);
+  // Neither another character nor a one-way collider keeps one down (both let its head through), nor somebody it pushes aside, nor what it lifts with it.
+  const overHead = (c: RAPIER.Collider, id: string | undefined): boolean => {
+    const info = d.infoByHandle.get(c.handle);
+    return !d.characterHandles.has(c.handle) && info?.oneWay === undefined && info?.yields !== true && !d.loose.lifts(c.handle, id);
+  };
   return {
     suspendCharacter(suspended: boolean, characterId?: string): void {
       d.assertLive('suspendCharacter');
@@ -1038,7 +1056,7 @@ function rayHit(world: RAPIER.World, infoByHandle: Map<number, Collider3DInfo>, 
 }
 
 /** How far a sphere moves along a ray before it meets a collider; what it starts in does not stop it (a target standing against a wall), only what it moves into. */
-function sphereHit(world: RAPIER.World, infoByHandle: Map<number, Collider3DInfo>, origin: PhysicsVec3, direction: PhysicsVec3, radius: number, maxDistance: number, groups: number | undefined, exclude: RAPIER.Collider, predicate: ((c: RAPIER.Collider) => boolean) | undefined): { entityId: string; distance: number } | null {
+function sphereHit(world: RAPIER.World, infoByHandle: Map<number, Collider3DInfo>, origin: PhysicsVec3, direction: PhysicsVec3, radius: number, maxDistance: number, groups: number | undefined, exclude: RAPIER.Collider, predicate: ((c: RAPIER.Collider) => boolean) | undefined): SphereHit3D | null {
   const len = Math.hypot(direction.x, direction.y, direction.z);
   if (!(len > 0) || !finite(maxDistance) || maxDistance <= 0 || !finite(radius) || radius <= 0 || !isVec3(origin)) return null;
   const u = { x: direction.x / len, y: direction.y / len, z: direction.z / len };
@@ -1046,7 +1064,7 @@ function sphereHit(world: RAPIER.World, infoByHandle: Map<number, Collider3DInfo
   const hit = castBall(world, { x: origin.x, y: origin.y, z: origin.z }, u, Math.min(radius, 500), Math.min(maxDistance, 10000), groups, exclude, predicate);
   if (hit === null) return null;
   const entityId = infoByHandle.get(hit.collider.handle)?.entityId;
-  return entityId === undefined ? null : { entityId, distance: hit.distance };
+  return entityId === undefined ? null : { entityId, distance: hit.distance, normal: { x: hit.normal.x, y: hit.normal.y, z: hit.normal.z } };
 }
 
 function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, further: Map<string, CharacterBody3D>, config: PhysicsInitConfig3D, staticSpecs: Map<string, StaticColliderSpec3D>, bodies: Map<string, RAPIER.RigidBody>, infoByHandle: Map<number, Collider3DInfo>, bits: LayerBits, collidersOf: Map<string, RAPIER.Collider[]>): Omit<RapierPhysicsPort3D, 'staticBodyBytes'> {
@@ -1079,14 +1097,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
   listCharacters();
   /** A query filter as Rapier's groups and predicate. */
   const groupsOf = (filter: PhysicsQueryFilter3D | undefined): number | undefined => (filter?.layers !== undefined ? queryGroups(bits, filter.layers) : undefined);
-  const predicateOf = (filter: PhysicsQueryFilter3D | undefined): ((c: RAPIER.Collider) => boolean) | undefined => {
-    const accept = filter?.accept;
-    if (accept === undefined) return othersOut;
-    return bothPredicates(othersOut, (c) => {
-      const id = infoByHandle.get(c.handle)?.entityId;
-      return id !== undefined && accept(id) === true;
-    });
-  };
+  const predicateOf = (filter: PhysicsQueryFilter3D | undefined): ColliderPredicate | undefined => bothPredicates(bothPredicates(othersOut, filter?.holds === true ? oneWays.firm : undefined), acceptedBy(infoByHandle, filter?.accept));
   const loose = new LooseBodies({ world: () => world, specs: staticSpecs, bodies, collidersOf, entityOf: (h) => infoByHandle.get(h)?.entityId, characterOf: (h) => characterOfCapsule(primary, further, h), character: (id) => bodyOf(id, 'meet'), stepsUp: (id, toward, gap): boolean => stepsUp(bodyOf(id, 'meet'), toward, gap), solver: config.solver });
   /** What came, went or was placed is seen by the queries after a pipeline update: with loose bodies one in which no time passes (they would move on). */
   const refresh = (): void => (loose.count === 0 ? void world.step() : loose.refresh());
@@ -1099,7 +1110,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     loose.relist();
   };
   relistOneWay();
-  /** `run` with the one-way colliders that do not hold the character now out of every sweep and probe it makes (`moving`: its move this step; null: where it is only). */
+  /** `run` with what does not hold the character now (one-way colliders it passes, what yields) out of every sweep and probe it makes (`moving`: its move this step; null: where it is only). */
   function withOneWay<T>(b: CharacterBody3D, moving: PhysicsVec3 | null, run: () => T): T {
     const keep = oneWays.filterFor(at(b, b.position), b.shape, b.tuning, moving, b.dropSteps > 0);
     if (keep === null) return run();
@@ -1182,7 +1193,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
   };
   const walkerOf = (b: CharacterBody3D): WallWalker => ({ capsule: b.overlapCapsule, collider: b.collider, others: othersOut, skin: b.tuning.offsetSkin, climbCosOf: (c) => climbCosOf(b, c) });
   const { stepUp, stepsUp, onTop, levelWay, liftedFrom, overEdge } = createStepUp<CharacterBody3D>({ world: () => world, at, filter: () => othersOut, walkableUnder, slide: (b, p, by) => slideAlongWalls(edges, walkerOf(b), at(b, p), by, { x: 0, y: 1, z: 0 }, b.beside ?? []), held: (b, p, swept) => heldBeside(edges, walkerOf(b), at(b, p), swept, b.beside ?? []), kicks: (b, c): boolean => loose.kicks(c.handle, b), maxSteps: maxSteppingSteps });
-  const room: RoomWorld = { world: () => world, characterHandles, oneWayOf: (handle) => infoByHandle.get(handle)?.oneWay, isLoose: (handle) => infoByHandle.get(handle)?.loose === true };
+  const room: RoomWorld = { world: () => world, characterHandles, infoByHandle };
   const counters = (): Rapier3DDiagnostics => ({
     stallSteps,
     ...sweepStats.diagnostics(),
@@ -1514,7 +1525,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       return rayHit(world, infoByHandle, origin, direction, maxDistance, groupsOf(filter), primary.collider, predicateOf(filter));
     },
 
-    castSphere(origin: PhysicsVec3, direction: PhysicsVec3, radius: number, maxDistance: number, filter?: PhysicsQueryFilter3D): { entityId: string; distance: number } | null {
+    castSphere(origin: PhysicsVec3, direction: PhysicsVec3, radius: number, maxDistance: number, filter?: PhysicsQueryFilter3D): SphereHit3D | null {
       assertLive('castSphere');
       ensureBuilt();
       return sphereHit(world, infoByHandle, origin, direction, radius, maxDistance, groupsOf(filter), primary.collider, predicateOf(filter));

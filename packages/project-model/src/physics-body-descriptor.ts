@@ -5,8 +5,9 @@
  *
  * Pure data.
  */
-import { asset, bool, enm, num, obj } from './descriptor-builders';
+import { bool, enm, num, obj } from './descriptor-builders';
 import type { ComponentDescriptor } from './descriptor-types';
+import { impactFieldDescriptors } from './impact-descriptor';
 import { ENGINE_MATERIAL_PROFILES } from './material-profiles';
 import { PHYSICS_BODY_DEFAULTS, PHYSICS_BODY_LIMITS, PHYSICS_BODY_TURNS } from './physics-body';
 
@@ -32,11 +33,10 @@ export const physicsBody: ComponentDescriptor = {
     num('spinDrag', 'Spin drag', 'How quickly its spin fades: what brings a rolling ball to rest.', { group: 'Motion', min: L.spinDrag.min, max: L.spinDrag.max, step: 0.05, unit: '/s', default: D.spinDrag }),
     enm('turn', 'Turns', 'Any way; only about its upright axis (it never falls over); or not at all.', PHYSICS_BODY_TURNS, { group: 'Motion', default: D.turn, labels: { free: 'Any way', upright: 'Stays upright', fixed: 'Never' } }),
     bool('startAsleep', 'Start asleep', 'It stays exactly where it was placed until something touches it (a wall of bricks that waits, a rock on a ledge).', { group: 'Motion', default: D.startAsleep }),
-    num('impactSpeed', 'Impact speed', 'A knock that changes its speed by at least this is heard, and sends the "impact" event (scripts, event sounds).', { group: 'Impact', min: L.impactSpeed.min, max: L.impactSpeed.max, step: 0.1, unit: 'm/s', default: D.impactSpeed }),
-    asset('impactSound', 'Impact sound', 'What a knock sounds like: heard from where it hit, louder the harder it was.', ['audio'], { group: 'Impact' }),
-    num('impactVolume', 'Impact volume', 'How loud a hard knock is.', { group: 'Impact', min: L.impactVolume.min, max: L.impactVolume.max, step: 0.05, default: D.impactVolume }),
-    num('impactFullSpeed', 'Full volume at', 'A knock that changes its speed by this much or more is at full volume, a softer one quieter in proportion (a drop of one metre ends at 4.4 m/s in Earth\'s gravity).', { group: 'Impact', min: L.impactFullSpeed.min, max: L.impactFullSpeed.max, step: 0.5, unit: 'm/s', default: D.impactFullSpeed }),
-    num('impactRange', 'Heard within', 'How far away its knocks are heard.', { group: 'Impact', min: L.impactRange.min, max: L.impactRange.max, step: 1, unit: 'm', default: D.impactRange }),
+    ...impactFieldDescriptors({
+      speed: 'A knock that changes its speed by at least this is heard, and sends the "impact" event (scripts, event sounds).',
+      full: 'A knock that changes its speed by this much or more is at full volume, a softer one quieter in proportion (a drop of one metre ends at 4.4 m/s in Earth\'s gravity).',
+    }),
   ]),
   add: { kind: 'menu', value: {} },
   // 0.8 m of the default density weighs 51 kg: the default character shoves it about and feels it.
@@ -55,6 +55,7 @@ export const physicsBody: ComponentDescriptor = {
     { component: 'mover', reason: 'a mover follows its waypoints, whatever is in its way' },
     { component: 'netTransform', reason: 'its server moves it' },
     { component: 'faceMovement', reason: 'physics turns it' },
+    { component: 'characterBody', reason: 'physics moves it: a character body is a person or an animal who stands and walks' },
   ],
   prefab: true,
   rules: [

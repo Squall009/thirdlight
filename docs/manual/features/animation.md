@@ -72,7 +72,10 @@ the same). An animator on the player (or on a model under the player) gets
 `speed` (horizontal m/s), `grounded`, `velocityY`, `stance` (0 standing, 1
 crouched, 2 lying down: [Stances](physics.md#the-3d-character)), a `landed`
 trigger and four parameters about [climbing](climbing.md#animating-it)
-automatically, when its controller defines them. Scripts use
+automatically, when its controller defines them. People and animals
+[you bump into](physics.md#people-and-animals-you-bump-into) get the first
+three and `landed` as well, with a `bumped` trigger and where the bump sent
+them. Scripts use
 `ctx.animator(entityId)?.set(name, value)`, `.trigger(name)`, `.state()`;
 clip events of the previous step are in `ctx.events`. MCP: `setAnimator` /
 `deleteAnimator` through `tl_command`, or the graph ops through `graphEdit

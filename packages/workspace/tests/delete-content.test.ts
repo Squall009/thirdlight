@@ -82,6 +82,10 @@ describe('deleteAsset / deletePrefab (phase 25.7c)', () => {
     const crate = ok(svc, 'createEntity', { sceneId: 'scene-b', kind: 'group', name: 'crate', components: { collider, physicsBody: { impactSound: AUDIO } } });
     expect(refused(svc, 'deleteAsset', { assetId: AUDIO }).details?.map((d) => d.path)).toEqual([expect.stringMatching(/physicsBody\/impactSound$/)]);
     ok(svc, 'deleteEntity', { entityId: crate.createdId! });
+    // Nor can what somebody says who is bumped into.
+    const guard = ok(svc, 'createEntity', { sceneId: 'scene-b', kind: 'group', name: 'guard', components: { characterBody: { impactSound: AUDIO } } });
+    expect(refused(svc, 'deleteAsset', { assetId: AUDIO }).details?.map((d) => d.path)).toEqual([expect.stringMatching(/characterBody\/impactSound$/)]);
+    ok(svc, 'deleteEntity', { entityId: guard.createdId! });
     const before = revision(svc);
     const del = ok(svc, 'deleteAsset', { assetId: AUDIO });
     expect(del.revision).toBe(before + 1);

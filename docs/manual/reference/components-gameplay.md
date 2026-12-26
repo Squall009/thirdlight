@@ -203,7 +203,7 @@ Walks by itself: along waypoints, or straight ahead turning around at walls and 
 | `speed` | number | `1.5` | 0 – 50, step 0.1, m/s | **Speed.** Walking speed. (required; scripts read) |
 | `wait` | number | `0` | 0 – 60, step 0.1, s | **Wait.** Pause at each waypoint, or after turning around. (scripts read) |
 | `direction` | vec3 [x, y, z] | `[1,0,0]` | -1 – 1, step 0.1, not 0 | **Start direction.** The way it starts walking along the ground (with a y part it moves up or down and does not look for ledges). (applies when `mode` is `edges`; Scene handle: direction; scripts read) |
-| `size` | vec3 [w, h, d] (last may be left out) | `[1,1,1]` | 0.05 – 500, step 0.05, m | **Body.** Its body, centred on its position: width, height (and depth in 3D); the probes look from its front and underside. (applies when `mode` is `edges`; Scene handle: box2; scripts read) |
+| `size` | vec3 [w, h, d] (last may be left out) | `[1,1,1]` | 0.05 – 500, step 0.05, m | **Body.** Its body, centred on its position: width, height (and depth in 3D); the probes look from its front and underside. Absent on a character body: that body. (applies when `mode` is `edges`; Scene handle: box2; scripts read) |
 | `wallProbe` | number | `0.05` | 0 – 5, step 0.01, m | **Wall probe.** How far past its front it looks for a wall to turn at. (applies when `mode` is `edges`; scripts read) |
 | `ledgeProbe` | number | `0.4` | 0.1 – 20, step 0.05, m | **Ledge probe.** How far down, from 0.1 m above its underside, it looks for floor just past its front (0.4: a drop deeper than 0.3 m is a ledge). (applies when `mode` is `edges`; scripts read) |
 
@@ -339,7 +339,7 @@ The object (not a character: a patroller, an item) falls under the project's gra
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
 | `scale` | number | `1` | 0 – 10, step 0.1, × | **Scale.** Multiplies the project gravity (0: it does not fall). (scripts read) |
-| `size` | vec3 [w, h, d] (last may be left out) | `[1,1,1]` | 0.05 – 500, step 0.05, m | **Body.** Its body, centred on its position: width, height (and depth in 3D); its underside rests on the floor. (Scene handle: box2; scripts read) |
+| `size` | vec3 [w, h, d] (last may be left out) | `[1,1,1]` | 0.05 – 500, step 0.05, m | **Body.** Its body, centred on its position: width, height (and depth in 3D); its underside rests on the floor. Absent on a character body: that body. (Scene handle: box2; scripts read) |
 
 Scene-view handles:
 

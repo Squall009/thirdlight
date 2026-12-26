@@ -27,6 +27,7 @@ import { MATERIAL_FUNCTION_GRAPH_KIND } from './material-graph-kinds';
 import { environmentTextureRefs, materialFunctionsForRuntime, materialTextureRefs, resolveMaterialInstances, type MaterialDef, type SceneEnvironment } from './materials';
 import { voxelSoundRefs } from './voxel-materials';
 import { effectAssetRefs, type EffectDef } from './effects';
+import { impactSoundRefs } from './impact-fields';
 import type { ModelErrorV2, ModelResultV2 } from './errors';
 import type { CapturedAsset, CapturedContent, ContentCatalog, ImportRecipe, PropertyValue } from './types-v2';
 import type { ContentCatalogV3, SceneV3 } from './types-v3';
@@ -132,9 +133,8 @@ export function collectAssetRefsV3(
     // An audio source's sound.
     const source = (e.components as { audioSource?: { assetId: string } }).audioSource;
     if (source) setRef(source.assetId);
-    // What a physics body sounds like when it is knocked.
-    const knock = (e.components as { physicsBody?: { impactSound?: string } }).physicsBody?.impactSound;
-    if (knock !== undefined) setRef(knock);
+    // What it sounds like when it is knocked.
+    for (const knock of impactSoundRefs(e.components)) setRef(knock.assetId);
     // A light's cookie texture.
     const cookie = (e.components as { light?: { cookie?: string } }).light?.cookie;
     if (cookie !== undefined) setRef(cookie);

@@ -21,6 +21,7 @@ import { INSTANCE_DENSITY_SIZE_MIN } from './model-lod';
 import { canonicalProbeVolume, validateProbeVolumeComponent, type ProbeVolumeComponent } from './probe-grids';
 import { canonicalDecal, validateDecalComponent, type DecalComponent } from './decals';
 import { canonicalInteractor, validateInteractorComponent, type InteractorComponent } from './interactor';
+import { canonicalCharacterBody, CHARACTER_BODY_CONFLICTS, validateCharacterBodyComponent, type CharacterBodyComponent } from './character-body';
 import { canonicalPhysicsBody, PHYSICS_BODY_CONFLICTS, validatePhysicsBodyComponent, type PhysicsBodyComponent } from './physics-body';
 import { canonicalVoxelPortal, validateVoxelPortalComponent, type VoxelPortalComponent } from './voxel-portal';
 import { canonicalWaterBody, validateWaterBodyComponent, type WaterBodyComponent } from './water-body';
@@ -170,8 +171,9 @@ const KNOWN_ENTITY_FIELDS = new Set(['id', 'name', 'parentId', 'parentPart', ...
 // `materialParams` (per-object overrides of graph-material parameters) is appended last.
 // `effect` (plays a visual effect from the entity) is appended after it.
 // No `camera`: the engine owns the view and scenes hold shots (`virtualCamera`); an older project's scene camera is upgraded on open.
-export const V4_REGISTRY: readonly string[] = [...V3_REGISTRY.filter((c) => c !== 'camera'), 'instances', 'materials', 'fogVolume', 'animator', ...BLOCK_COMPONENT_NAMES, 'materialParams', 'effect', 'virtualCamera', 'cameraPath', 'blockLayer', 'blockFootprint', 'socketAttach', 'behaviorGroup', 'cameraRegion', 'probeVolume', 'terrain', 'spline', 'architecture', 'decal', 'vertexPaint', 'windZone', 'interactor', 'voxelWorld', 'voxelStructure', 'voxelPortal', 'waterBody', 'fogBody', 'parts', 'sprite', 'physicsBody', 'viewAttach'];
-// `viewAttach` (held in a camera's view) last.
+export const V4_REGISTRY: readonly string[] = [...V3_REGISTRY.filter((c) => c !== 'camera'), 'instances', 'materials', 'fogVolume', 'animator', ...BLOCK_COMPONENT_NAMES, 'materialParams', 'effect', 'virtualCamera', 'cameraPath', 'blockLayer', 'blockFootprint', 'socketAttach', 'behaviorGroup', 'cameraRegion', 'probeVolume', 'terrain', 'spline', 'architecture', 'decal', 'vertexPaint', 'windZone', 'interactor', 'voxelWorld', 'voxelStructure', 'voxelPortal', 'waterBody', 'fogBody', 'parts', 'sprite', 'physicsBody', 'viewAttach', 'characterBody'];
+// `characterBody` (a person or an animal that is pushed aside) last.
+// `viewAttach` (held in a camera's view) before it.
 // `physicsBody` (its collider falls, rolls and is pushed) before it.
 // `sprite` (a flat figure from a sprite sheet) before it.
 // `parts` (the parts a model wears, by slot) before it.
@@ -924,6 +926,12 @@ export function validateEntityComponentsV3(
     const clash = PHYSICS_BODY_CONFLICTS.filter((c) => comps[c] !== undefined);
     if (clash.length > 0) errors.push(collisionConflict(path, `physics moves a physics body: it cannot also carry ${clash.join(', ')}`, ['physicsBody', ...clash]));
   }
+  // A character body is pushed aside from wherever its object is: a player, a physics body and what rides a socket are held otherwise.
+  if (comps['characterBody'] !== undefined) {
+    validateCharacterBodyComponent(comps['characterBody'], `${path}/characterBody`, errors);
+    const clash = CHARACTER_BODY_CONFLICTS.filter((c) => comps[c] !== undefined);
+    if (clash.length > 0) errors.push(collisionConflict(path, `others push a character body aside: it cannot also carry ${clash.join(', ')}`, ['characterBody', ...clash]));
+  }
   for (const [name, why] of [['climbVolume', 'the character climbs in a climb volume; it is not one'], ['climbable', 'the character climbs; it is not climbed'], ['ledge', 'the character holds a ledge; it is not one']] as const) {
     if (comps[name] !== undefined && comps['controller'] !== undefined) errors.push(collisionConflict(path, why, [name, 'controller']));
   }
@@ -1571,6 +1579,7 @@ export function canonicalComponentsV3(comps: Record<string, unknown>): EntityCom
   if (comps['sprite'] !== undefined) components.sprite = canonicalSprite(comps['sprite'] as SpriteComponent);
   if (comps['physicsBody'] !== undefined) components.physicsBody = canonicalPhysicsBody(comps['physicsBody'] as PhysicsBodyComponent);
   if (comps['viewAttach'] !== undefined) components.viewAttach = canonicalViewAttach(comps['viewAttach'] as ViewAttachComponent);
+  if (comps['characterBody'] !== undefined) components.characterBody = canonicalCharacterBody(comps['characterBody'] as CharacterBodyComponent);
   if (comps['instances'] !== undefined) {
     const i = comps['instances'] as { asset: { assetId: string; piece?: string }; buffer: string; count: number; castShadow?: boolean; receiveShadow?: boolean; chunkSize?: number; lightLayers?: number; densityStart?: number; densityEnd?: number; densityMin?: number; lodPerCopy?: boolean; localLights?: LocalLightMode; decalLayers?: number; paint?: InstancePaint; seeThrough?: boolean; bounds?: InstanceBounds; impostorSize?: number };
     components.instances = {

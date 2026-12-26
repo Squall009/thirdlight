@@ -10,6 +10,7 @@
  * blocks (the character passes through it from below and the sides) and
  * supports only a capsule whose lowest point along its up is on or above its
  * top. A loose body supports, and never blocks: it is pushed off the place.
+ * What yields (somebody who is pushed aside) does neither.
  */
 import * as RAPIER from '@dimforge/rapier3d-compat';
 import type { CharacterClearanceResult3D, PhysicsPort3D, PhysicsVec3 } from '@thirdlight/runtime';
@@ -41,19 +42,31 @@ export interface RoomCapsule {
   readonly offset: PhysicsVec3;
 }
 
+/** What the queries ask about a collider. */
+export interface RoomCollider {
+  /** Its one-way top and reach (absent: it holds from every side). */
+  readonly oneWay?: OneWayShape;
+  /** It is a loose body's (bodies3d.ts). */
+  readonly loose?: true;
+  /** It gives way to characters (`StaticColliderSpec3D.yields`). */
+  readonly yields?: true;
+}
+
 /** What the queries read of the port (`world` is read each time: a rebuild replaces it). */
 export interface RoomWorld {
   world(): RAPIER.World;
   /** Every character's collider handle. */
   readonly characterHandles: ReadonlySet<number>;
-  /** A collider's one-way top and reach (undefined: it holds from every side). */
-  oneWayOf(handle: number): OneWayShape | undefined;
-  /** Whether a collider is a loose body's (bodies3d.ts). */
-  isLoose(handle: number): boolean;
+  /** The level's colliders, by their handles. */
+  readonly infoByHandle: ReadonlyMap<number, RoomCollider>;
 }
 
-/** What keeps a character out: neither another character, nor a one-way collider, nor a loose body. */
-const blocks = (w: RoomWorld) => (collider: RAPIER.Collider): boolean => !w.characterHandles.has(collider.handle) && w.oneWayOf(collider.handle) === undefined && !w.isLoose(collider.handle);
+/** What keeps a character out: neither another character, nor a one-way collider, nor a loose body, nor what yields. */
+const blocks = (w: RoomWorld) => (collider: RAPIER.Collider): boolean => {
+  if (w.characterHandles.has(collider.handle)) return false;
+  const info = w.infoByHandle.get(collider.handle);
+  return info?.oneWay === undefined && info?.loose !== true && info?.yields !== true;
+};
 
 /**
  * The clearance of a character's capsule if its centre were at `c`: blocked
@@ -72,8 +85,9 @@ export function clearanceAt(w: RoomWorld, shape: RoomCapsule, c: PhysicsVec3): C
   }, undefined, undefined, undefined, undefined, blocks(w));
   if (maxPenetration > 0) return { ok: false, reason: 'blocked', penetration: maxPenetration };
   const supports = (collider: RAPIER.Collider): boolean => {
-    if (w.characterHandles.has(collider.handle)) return false;
-    const oneWay = w.oneWayOf(collider.handle);
+    const info = w.infoByHandle.get(collider.handle);
+    if (w.characterHandles.has(collider.handle) || info?.yields === true) return false;
+    const oneWay = info?.oneWay;
     if (oneWay === undefined) return true;
     const body = collider.parent();
     if (body === null) return false;

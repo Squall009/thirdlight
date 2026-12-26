@@ -107,6 +107,7 @@ export {
   type PhysicsPlane,
   type BodyPlaneChange,
   type RaycastHit3D,
+  type SphereHit3D,
   type CharacterState3D,
   type CharacterParkourState,
   type ParkourMove,
@@ -249,8 +250,8 @@ export { effectiveEntityFlags, type EffectiveEntityFlags } from '@thirdlight/pro
 export { isDigest } from '@thirdlight/project-model';
 // The engine's module ids (the game host selects and checks modules by them).
 export { MODULE_IDS, PORT_MODULE_IDS, type EngineModuleId } from '@thirdlight/project-model';
-// The character capsule's default and ranges (the editor draws and edits it).
-export { CAPSULE_LIMITS, controllerCapsuleOf } from '@thirdlight/project-model';
+// The character capsule's default and ranges, and the body of who can be bumped into (the editor draws and edits them).
+export { CAPSULE_LIMITS, characterBodyOf, controllerCapsuleOf } from '@thirdlight/project-model';
 // The frame budget per tier (the game host's profile compares each category's use with it).
 export { FRAME_BUDGET_BY_TIER, frameBudgetMs, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, type GpuPassCategory, GPU_PASS_RING_CATEGORY, GPU_PASS_RINGS, type GpuPassRing, GPU_PASS_POST_STAGES, type GpuPassPostStage, MEMORY_BUDGET_BY_TIER, PHYSICS_MEMORY_CAP_BYTES, type FrameBudget, type MemoryBudget, type MemoryBudgetEntry } from '@thirdlight/project-model';
 export { createTagQuery } from './behavior';

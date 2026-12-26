@@ -2,11 +2,11 @@
  * The animators of the loaded objects: start times (authored, or random
  * from the game's seed) and the script handle's play().
  */
-import { CHARACTER_FEEDS, type EntityV3 } from '@thirdlight/project-model';
+import { CHARACTER_FEEDS, type AnimatorFed, type EntityV3 } from '@thirdlight/project-model';
 import { describe, expect, it } from 'vitest';
 
 import type { AnimatorControllerLike } from './animator';
-import { AnimatorSystem } from './animator-system';
+import { AnimatorSystem, type BodyAnimatorFeed } from './animator-system';
 import type { CharacterParkourState } from './ports';
 
 const CONTROLLER: AnimatorControllerLike = {
@@ -97,6 +97,46 @@ describe('animator start times', () => {
     expect(h.get('stance')).toBe(2);
   });
 
+  it('the animators of somebody who is bumped into hear of it once, with the way it sends them, and of how they move', () => {
+    const clipState = (id: string, name: string): AnimatorControllerLike['states'][number] => ({ id, name, motion: { kind: 'clip', clip: { assetId: 'asset-0001', clip: id, duration: 0.05 } }, speed: 1, loop: true });
+    const passerBy: AnimatorControllerLike = {
+      controllerId: 'passer-by',
+      parameters: [{ name: 'speed', type: 'float', default: 0 }, { name: 'grounded', type: 'bool', default: true }, { name: 'velocityY', type: 'float', default: 0 }, { name: 'bumpX', type: 'float', default: 0 }, { name: 'bumpZ', type: 'float', default: 0 }, { name: 'bumped', type: 'trigger' }, { name: 'landed', type: 'trigger' }],
+      states: [clipState('idle', 'Idle'), clipState('reel', 'Reel'), clipState('down', 'Down')],
+      transitions: [
+        { from: 'idle', to: 'reel', conditions: [{ parameter: 'bumped', op: 'trigger' }], duration: 0 },
+        { from: 'reel', to: 'idle', conditions: [], exitTime: 1, duration: 0 },
+        { from: 'idle', to: 'down', conditions: [{ parameter: 'landed', op: 'trigger' }], duration: 0 },
+      ],
+      entry: 'idle',
+      events: [],
+    };
+    let feed: BodyAnimatorFeed = { pace: 1.5, grounded: true, velocityY: 0, landed: false, bumped: false, bumpX: 0, bumpZ: 0 };
+    const s = new AnimatorSystem([passerBy], { hz: 60, seed: 0, characterIds: () => [], transformOf: () => undefined, grounded: () => true, bodyFeeds: () => new Map([['npc', feed]]), inactive: () => new Set(), stepIndex: () => 0, rigOf: () => null, worldMatrix: () => false, warn: () => undefined });
+    // Its model is a child of it; another one is nobody's.
+    const animated = (id: string, parentId?: string): EntityV3 => ({ id, name: id, ...(parentId !== undefined ? { parentId } : {}), components: { transform: { position: [0, 0, 0] }, animator: { controller: 'passer-by' } } }) as unknown as EntityV3;
+    s.add([{ id: 'npc', name: 'npc', components: { transform: { position: [0, 0, 0] } } } as unknown as EntityV3, animated('model', 'npc'), animated('other')]);
+    const [h, other] = [s.control.of('model')!, s.control.of('other')!];
+    s.step();
+    expect(h.get('speed')).toBe(1.5);
+    expect(h.state()).toBe('Idle');
+    feed = { ...feed, bumped: true, bumpX: -0.6, bumpZ: 0.8 };
+    s.step();
+    feed = { ...feed, bumped: false, bumpX: 0, bumpZ: 0, grounded: false, velocityY: -3 };
+    s.step();
+    expect(h.state()).toBe('Reel');
+    // The way it was bumped stays for as long as the clips need it.
+    expect([h.get('bumpX'), h.get('bumpZ'), h.get('grounded'), h.get('velocityY')]).toEqual([-0.6, 0.8, false, -3]);
+    for (let i = 0; i < 10; i += 1) s.step();
+    expect(h.state()).toBe('Idle');
+    feed = { ...feed, landed: true, grounded: true };
+    s.step();
+    feed = { ...feed, landed: false };
+    s.step();
+    expect(h.state()).toBe('Down');
+    expect([other.state(), other.get('speed')]).toEqual(['Idle', 0]);
+  });
+
   it("a player character's animator is told what its hands do: the move by its number, how far it is and how fast it goes", () => {
     const hands: AnimatorControllerLike = {
       ...CONTROLLER,
@@ -117,17 +157,21 @@ describe('animator start times', () => {
     expect(told(null)).toEqual([0, 1, 0, 0]);
   });
 
-  it('sets every parameter the editor says it sets', () => {
-    const unset = { float: 99, int: 99, bool: false, trigger: undefined };
+  it('sets every parameter the editor says it sets, on whom it says', () => {
+    const unset = { float: 99, int: 99, bool: false, trigger: false };
     const told: AnimatorControllerLike = { ...CONTROLLER, controllerId: 'told', parameters: CHARACTER_FEEDS.map(({ name, type }) => ({ name, type, ...(type === 'trigger' ? {} : { default: unset[type] }) })) };
     let grounded = false;
-    const s = new AnimatorSystem([told], { hz: 60, seed: 0, characterIds: () => ['player'], transformOf: () => undefined, grounded: () => grounded, inactive: () => new Set(), stepIndex: () => 0, rigOf: () => null, worldMatrix: () => false, warn: () => undefined });
-    s.add([{ id: 'player', name: 'player', components: { animator: { controller: 'told' } } } as unknown as EntityV3]);
+    const feed = (): BodyAnimatorFeed => ({ pace: 1, grounded, velocityY: 0, landed: grounded, bumped: true, bumpX: 1, bumpZ: 0 });
+    const s = new AnimatorSystem([told], { hz: 60, seed: 0, characterIds: () => ['player'], transformOf: () => undefined, grounded: () => grounded, bodyFeeds: () => new Map([['npc', feed()]]), inactive: () => new Set(), stepIndex: () => 0, rigOf: () => null, worldMatrix: () => false, warn: () => undefined });
+    s.add(['player', 'npc', 'nobody'].map((id) => ({ id, name: id, components: { animator: { controller: 'told' } } }) as unknown as EntityV3));
     s.step();
     grounded = true;
     s.step();
-    const h = s.control.of('player')!;
-    for (const { name, type } of CHARACTER_FEEDS) expect(h.get(name), name).toSatisfy((v: unknown) => (type === 'bool' || type === 'trigger' ? v === true : v !== 99));
+    const set = (id: string): string[] => CHARACTER_FEEDS.filter(({ name, type }) => s.control.of(id)!.get(name) !== unset[type]).map((f) => f.name);
+    const fed = (who: AnimatorFed): string[] => CHARACTER_FEEDS.filter((f) => f.fed === who || f.fed === 'both').map((f) => f.name);
+    expect(set('player')).toEqual(fed('player'));
+    expect(set('npc')).toEqual(fed('body'));
+    expect(set('nobody')).toEqual([]);
   });
 
   it('the script handle plays a state from a normalized time', () => {

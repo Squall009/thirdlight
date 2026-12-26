@@ -1,7 +1,7 @@
 /**
  * The player's collision capsule in the Scene view — the pure
  * geometry of its outline (drawn with the collider outlines, clickable) and
- * "Fit to model".
+ * "Fit to model", for it and for those who can be bumped into.
  *
  * Dragging sizes moved to the descriptor-driven handle system
  * (`handles.ts`), which covers the capsule, every area, the colliders and
@@ -9,6 +9,7 @@
  *
  * Pure: no DOM, no three.js.
  */
+import { CHARACTER_BODY_LIMITS } from '@thirdlight/project-model/limits';
 import { CAPSULE_LIMITS, controllerCapsuleOf } from '@thirdlight/runtime';
 
 import type { ProjectedEntity } from './projection';
@@ -70,9 +71,50 @@ export function fitCapsule(bounds: { min: readonly number[]; max: readonly numbe
   if (!size.every((v) => Number.isFinite(v) && v > 0)) return null;
   const L = CAPSULE_LIMITS;
   const height = round3(clamp(size[1]!, L.minHeight, L.maxHeight));
-  const radius = round3(clamp(Math.min(size[0]!, size[2]!) / 2, L.minRadius, Math.min(L.maxRadius, height / 2)));
-  const bottom = N(bounds.min[1]);
-  return { radius, height, offset: [round3((N(bounds.min[0]) + N(bounds.max[0])) / 2), round3(bottom + height / 2)] };
+  // Rounded down where the height limits it: two rounded halves could be more than the whole.
+  const most = Math.min(L.maxRadius, Math.floor(height * 500) / 1000);
+  const radius = Math.min(most, round3(Math.max(Math.min(size[0]!, size[2]!) / 2, L.minRadius)));
+  return { radius, height, offset: feetAt(bounds, height) };
+}
+
+/** The middle of a capsule this high that stands under the model's middle, its feet at the model's lowest point. */
+const feetAt = (bounds: { min: readonly number[]; max: readonly number[] }, height: number): [number, number] => [round3((N(bounds.min[0]) + N(bounds.max[0])) / 2), round3(N(bounds.min[1]) + height / 2)];
+
+/** The components that keep a character's capsule. */
+export type CapsuleHolder = 'controller' | 'characterBody';
+
+/** What "Fit to model" writes to one of them (null: the model has no size). */
+export function fitToModel(component: CapsuleHolder, bounds: { min: readonly number[]; max: readonly number[] }): Record<string, unknown> | null {
+  if (component === 'characterBody') return fitCharacterBody(bounds);
+  const capsule = fitCapsule(bounds);
+  return capsule === null ? null : { capsule };
+}
+
+/** A model this much longer than it is wide stands on four legs. */
+const LONG = 1.5;
+/** Half as wide as this share of their height, shoulder to shoulder, is somebody upright: a model with its arms out does not show it. */
+const SHOULDERS = 1 / 8;
+
+/**
+ * "Fit to model" for somebody who can be bumped into, from the model's box in
+ * the object's own frame: a capsule as a player's, but how wide they are comes
+ * first. Somebody upright is no thinner than their shoulders, and what is
+ * wider than high (a turtle) is taken as high as it is wide. A model clearly
+ * longer than wide (a dog, a cow) gives its length too, and its middle along
+ * Z; null: it is as long as it is wide.
+ */
+export function fitCharacterBody(bounds: { min: readonly number[]; max: readonly number[] }): { capsule: { radius: number; height: number; offset: [number, number] | [number, number, number] }; length: number | null } | null {
+  const [wide, high, long] = [0, 1, 2].map((i) => N(bounds.max[i]) - N(bounds.min[i])) as [number, number, number];
+  if (![wide, high, long].every((v) => Number.isFinite(v) && v > 0)) return null;
+  const L = CAPSULE_LIMITS;
+  const fourLegs = long >= LONG * wide;
+  const half = fourLegs ? wide / 2 : Math.max(Math.min(wide, long) / 2, SHOULDERS * high);
+  const radius = round3(clamp(half, L.minRadius, L.maxRadius));
+  const height = round3(clamp(Math.max(high, 2 * radius), L.minHeight, L.maxHeight));
+  const [x, y] = feetAt(bounds, height);
+  if (!fourLegs) return { capsule: { radius, height, offset: [x, y] }, length: null };
+  const { min, max } = CHARACTER_BODY_LIMITS.length;
+  return { capsule: { radius, height, offset: [x, y, round3((N(bounds.min[2]) + N(bounds.max[2])) / 2)] }, length: round3(clamp(long, min, max)) };
 }
 
 /** The distance from a game-plane point to a capsule's outline (negative inside). */

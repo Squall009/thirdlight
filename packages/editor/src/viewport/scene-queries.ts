@@ -55,6 +55,17 @@ function meshesUnder(o: THREE.Object3D, out: THREE.Mesh[]): THREE.Mesh[] {
   return out;
 }
 
+/** The box round what a mesh draws, in the world or in the frame `into` takes the world to. */
+function boxOf(mesh: THREE.Mesh, into: THREE.Matrix4 | undefined): THREE.Box3 {
+  if (into === undefined) return new THREE.Box3().expandByObject(mesh, false);
+  // A skinned mesh and an instanced one have a box of their own.
+  const posed = mesh as THREE.Mesh & { boundingBox?: THREE.Box3 | null; computeBoundingBox?(): void };
+  if (posed.boundingBox === null) posed.computeBoundingBox?.();
+  if (mesh.geometry.boundingBox === null) mesh.geometry.computeBoundingBox();
+  const box = posed.boundingBox ?? mesh.geometry.boundingBox;
+  return box === null ? new THREE.Box3() : box.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(into, mesh.matrixWorld));
+}
+
 export interface SceneQueriesHost {
   readonly adapter: () => SceneAdapter;
   readonly root: () => HTMLElement;
@@ -142,16 +153,15 @@ export class SceneQueries {
     return by;
   }
 
-  /** The world box round what each of these entities draws itself (the ones that draw something). */
-  boxesOf(ids: Iterable<string>): Map<string, THREE.Box3> {
+  /** The world box round what each of these entities draws itself (the ones that draw something); `into`: the box in the frame that matrix takes the world to. */
+  boxesOf(ids: Iterable<string>, into?: THREE.Matrix4): Map<string, THREE.Box3> {
     const out = new Map<string, THREE.Box3>();
-    const one = new THREE.Box3();
     for (const [id, meshes] of this.drawnBy(ids)) {
       const box = new THREE.Box3();
       for (const mesh of meshes) {
         if (mesh.userData['tlBatch'] === true) continue;
         mesh.updateWorldMatrix(true, false);
-        box.union(one.makeEmpty().expandByObject(mesh, false));
+        box.union(boxOf(mesh, into));
       }
       if (!box.isEmpty()) out.set(id, box);
     }
@@ -194,15 +204,16 @@ export class SceneQueries {
     return { ids, boxes: new Float32Array(out), pending };
   }
 
-  /** The models drawn for an entity (its own and its children's), relative to its world position (null: none loaded). */
-  modelBounds(entityId: string): { min: number[]; max: number[] } | null {
+  /** The models drawn for an entity (its own and its children's), relative to its world position (null: none loaded). `own`: in its own frame, whichever way it is turned and however it is scaled. */
+  modelBounds(entityId: string, own = false): { min: number[]; max: number[] } | null {
     this.host.adapter().sync?.();
     const world = this.worldOf(entityId);
     if (world === null) return null;
-    const box = this.boundsOf(this.subtreeIds(entityId), (e) => e?.kind === 'model');
-    if (box.isEmpty()) return null;
-    const at = new THREE.Vector3().setFromMatrixPosition(world);
-    return { min: [box.min.x - at.x, box.min.y - at.y, box.min.z - at.z], max: [box.max.x - at.x, box.max.y - at.y, box.max.z - at.z] };
+    const into = own ? world.clone().invert() : new THREE.Matrix4().makeTranslation(new THREE.Vector3().setFromMatrixPosition(world).negate());
+    const box = new THREE.Box3();
+    const models = this.subtreeIds(entityId).filter((id) => this.host.synced.get(id)?.kind === 'model');
+    for (const b of this.boxesOf(models, into).values()) box.union(b);
+    return box.isEmpty() ? null : { min: box.min.toArray(), max: box.max.toArray() };
   }
 
   /** The drawn objects that collide (shown and switched on; instance sets and `exceptId` left out): what the brush paints on besides block layers. */

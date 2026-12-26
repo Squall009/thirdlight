@@ -100,7 +100,9 @@ distances. Scripts play a sound with `ctx.audio.play(assetId, { volume })`
 (an audio asset; it is presentation only and never changes the game).
 `tl_game_control` *replay* restarts the run. A crate, barrel or ball has its
 sound on itself: the physics body's **Impact sound** plays where it hits,
-louder the harder ([Loose objects](physics.md#loose-objects-crates-barrels-balls)).
+louder the harder ([Loose objects](physics.md#loose-objects-crates-barrels-balls));
+so does the one of somebody who is
+[bumped into](physics.md#people-and-animals-you-bump-into).
 
 **Script audio and 3D audio.** `ctx.audio.play(assetId,
 {volume, loop, pitch, bus, fadeIn, entityId, position, distanceModel,

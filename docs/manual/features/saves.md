@@ -50,7 +50,8 @@ Project Settings → **Saves** (MCP: `setSaveSchema {schema | null}`):
   *objects' state* (`components`: health, collectibles, patrols and
   hitboxes as the game changed them, where
   [loose objects](physics.md#loose-objects-crates-barrels-balls) lie and how
-  they move, the states and parameters of the
+  they move, where [people and animals](physics.md#people-and-animals-you-bump-into)
+  stand who do not go back after a push, the states and parameters of the
   animators and what the [sprites](sprites.md) show; a save made before animators were kept
   leaves them as they are), *where the play stands* (`world`,
   above).

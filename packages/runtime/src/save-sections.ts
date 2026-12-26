@@ -3,8 +3,8 @@
  * `SaveSectionsPort` the runtime's saves use): material values, `ctx.save`
  * storage, spawned copies, dialogue, the environment
  * blend and the objects' components (with where their animators and sprites
- * stood, and where the physics bodies lie), plus where the play stands
- * (`world`).
+ * stood, where the physics bodies lie, and who was pushed away for good),
+ * plus where the play stands (`world`).
  *
  * The runtime hands over the parts that own each section; this module only
  * routes a section to its owner and checks the shapes the runtime keeps
@@ -14,6 +14,7 @@ import { COUNTER_NAME_RULE, SCRIPT_SAVE_LIMITS } from '@thirdlight/project-model
 
 import type { AnimationSave, AnimatorSystem } from './animator-system';
 import type { GameplayBlocks } from './blocks';
+import { pushedSaveProblem, type CharacterBodySystem, type PushedSave } from './character-bodies';
 import type { DialogueRunner } from './dialogue';
 import type { EntityAccess, EntityFieldsSave } from './entity-access';
 import type { EnvironmentDirector, EnvironmentSaveState } from './environment-director';
@@ -62,6 +63,7 @@ export interface SaveSectionOwners {
   readonly entityAccess: EntityAccess;
   readonly animators: AnimatorSystem;
   readonly bodies: LooseBodySystem;
+  readonly people: CharacterBodySystem;
   /** The gameplay blocks now (null without them). */
   blocks(): GameplayBlocks | null;
   spawnedCopies(): SavedSpawnCopy[];
@@ -99,8 +101,9 @@ export function saveSectionsPort(o: SaveSectionOwners): SaveSectionsPort {
           // The fields scripts wrote (ctx.entity(id).set), only when there are any.
           const fields = o.entityAccess.saveState();
           const bodies = o.bodies.saveState();
+          const pushed = o.people.saveState();
           // The animators and sprites come last: where they stand that their components alone would not bring them.
-          return { ...state, ...(Object.keys(counters).length > 0 ? { counters } : {}), ...(Object.keys(fields).length > 0 ? { fields } : {}), ...(bodies !== null ? { bodies } : {}), ...o.animators.saveState() };
+          return { ...state, ...(Object.keys(counters).length > 0 ? { counters } : {}), ...(Object.keys(fields).length > 0 ? { fields } : {}), ...(bodies !== null ? { bodies } : {}), ...(pushed !== null ? { pushed } : {}), ...o.animators.saveState() };
         }
       }
     },
@@ -133,6 +136,12 @@ export function saveSectionsPort(o: SaveSectionOwners): SaveSectionsPort {
           if (typeof value === 'object' && value !== null && !Array.isArray(value) && 'bodies' in value) {
             const { bodies, ...others } = value as Record<string, unknown>;
             const problem = bodiesSaveProblem(bodies);
+            if (problem !== null) return problem;
+            value = others;
+          }
+          if (typeof value === 'object' && value !== null && !Array.isArray(value) && 'pushed' in value) {
+            const { pushed, ...others } = value as Record<string, unknown>;
+            const problem = pushedSaveProblem(pushed);
             if (problem !== null) return problem;
             value = others;
           }
@@ -182,12 +191,13 @@ export function saveSectionsPort(o: SaveSectionOwners): SaveSectionsPort {
           o.environment.restoreState(value as EnvironmentSaveState | undefined, (id) => o.sceneLoaded(id));
           return null;
         case 'components': {
-          const { counters, fields, bodies, animators, sprites, ...rest } = (value ?? {}) as Record<string, unknown>;
+          const { counters, fields, bodies, pushed, animators, sprites, ...rest } = (value ?? {}) as Record<string, unknown>;
           const blocks = o.blocks();
           blocks?.primitives.restoreState(rest as PrimitivesSaveState);
           const skipped = blocks?.setCounters((counters ?? {}) as Record<string, unknown>) ?? [];
           o.entityAccess.restoreState(fields as EntityFieldsSave | undefined);
           o.bodies.restoreState(bodies as BodiesSave | undefined);
+          o.people.restoreState(pushed as PushedSave | undefined);
           o.animators.restoreState({ animators, sprites } as AnimationSave);
           return skipped.length === 0 ? null : `counters not restored (${COUNTER_NAME_RULE}, with a number): ${skipped.slice(0, 8).map((k) => JSON.stringify(k.slice(0, 40))).join(', ')}${skipped.length > 8 ? ` and ${skipped.length - 8} more` : ''}`;
         }

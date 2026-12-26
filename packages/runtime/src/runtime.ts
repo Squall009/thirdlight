@@ -276,6 +276,7 @@ export class RuntimeInstance implements Runtime {
       get scenes() { return rt.scenes; },
       get phases() { return rt.phases; },
       get entityAccess() { return rt.entityAccess; },
+      get netObjects() { return rt.net.objects; },
       get input() { return rt.input; },
       queryTags: args.queryTags,
       requestRestart: () => void (rt.run.restartDue = true),
@@ -328,6 +329,7 @@ export class RuntimeInstance implements Runtime {
       kept: this.kept,
       get colliders() { return rt.chars.colliders; },
       get bodies() { return rt.chars.bodies; },
+      get people() { return rt.chars.people; },
       get planes() { return rt.chars.planes; },
       get splines() { return rt.splines; },
       get controllers() { return rt.controllers; },
@@ -427,6 +429,7 @@ export class RuntimeInstance implements Runtime {
       carry: (id) => this.blocks?.carry.of(id) ?? [0, 0, 0],
       inactive: () => this.entityAccess.inactive(),
       netFeeds: () => this.net.objects.feeds(),
+      bodyFeeds: () => this.chars.people.feeds(),
       stepIndex: () => this.sim.stepIndex,
       // The look-at reads the models' rigs and world matrices the sockets keep.
       rigOf: (id) => this.sockets.rigOf(id),
@@ -499,6 +502,7 @@ export class RuntimeInstance implements Runtime {
         // A trigger's scene transition.
         sceneTransition: (triggerId, t) => rt.scenes.beginTransition(triggerId, t),
         suspended: (id) => rt.chars.suspension.has(id),
+        pushed: this.chars.people,
         effect: (r) => void rt.presentation.pushEffect({ op: r.op, effectId: r.effectId, entityId: r.entityId, position: r.position, params: null, source: r.source }),
       },
       args.initialEntities,
@@ -508,6 +512,7 @@ export class RuntimeInstance implements Runtime {
       get curr() {
         return rt.sim.curr;
       },
+      drawn: (id: string) => rt.chars.people.leaning(rt.sim.curr, false).get(id),
       parentOf: (id: string) => rt.sim.entities.get(id)?.parentId ?? (rt.sim.entities.has(id) ? null : undefined),
       componentsOf: (id: string) => rt.sim.entities.get(id)?.componentKinds ?? (rt.sim.entities.has(id) ? [] : undefined),
       poseOf: (id: string) => rt.animators.poseOf(id),
@@ -713,6 +718,7 @@ export class RuntimeInstance implements Runtime {
       get entityAccess() { return rt.entityAccess; },
       get animators() { return rt.animators; },
       get bodies() { return rt.chars.bodies; },
+      get people() { return rt.chars.people; },
       blocks: () => rt.blocks,
       spawnedCopies: () => rt.entities.spawnRequests.savedCopies(),
       spawnedCopiesProblem: (value) => rt.entities.spawnRequests.savedCopiesProblem(value),
@@ -971,12 +977,13 @@ export class RuntimeInstance implements Runtime {
 
   /** The two steps a draw reads now (a failed runtime draws its last committed step). */
   private drawnSteps(): DrawnSteps {
-    const failed = this.sim.stateName === 'failed' && this.sim.committed !== null;
+    const { order, prev, curr, last, stateName } = this.sim;
+    const { people } = this.chars;
     return {
-      order: this.sim.order,
-      prev: failed ? this.sim.committed! : this.sim.prev,
-      curr: failed ? this.sim.committed! : this.sim.curr,
-      alpha: this.sim.stateName === 'failed' ? 0 : this.frame.clock.alpha,
+      order,
+      prev: last === curr ? people.leaning(prev, true) : last,
+      curr: last === curr ? people.leaning(curr, false) : last,
+      alpha: stateName === 'failed' ? 0 : this.frame.clock.alpha,
     };
   }
 
@@ -1001,7 +1008,7 @@ export class RuntimeInstance implements Runtime {
   /** Every entity's committed transform (the last step's state; no interpolation). */
   forEachCommitted(visit: InterpolatedVisitor): boolean {
     if (this.sim.stateName === 'disposed') return false;
-    const curr = this.drawnSteps().curr;
+    const curr = this.sim.last;
     // alpha 0 reads the committed transform as it is.
     this.stepReads.forEach({ order: this.sim.order, prev: curr, curr, alpha: 0 }, visit);
     return true;
@@ -1293,8 +1300,9 @@ export class RuntimeInstance implements Runtime {
     }
     // The timelines (no input frame in a plain step: a wait key needs its timeout).
     if (this.timelines.active) this.timelines.step(stepOrdinal, null);
-    // A loose body stays where it is when what it hangs under moved.
+    // A loose body stays where it is when what it hangs under moved; who was bumped into goes on, or back.
     this.chars.bodies.settle();
+    this.chars.people.settle(held);
     // The camera brains resolve the views on the step's transforms.
     P.begin(S.camera);
     this.views.step(null);
@@ -1452,8 +1460,9 @@ export class RuntimeInstance implements Runtime {
         return false;
       }
     }
-    // A loose body stays where it is when what it hangs under moved.
+    // A loose body stays where it is when what it hangs under moved; who was bumped into goes on, or back.
     this.chars.bodies.settle();
+    this.chars.people.settle(held);
     // The camera brain, after every phase (the camera phase included):
     // the view is resolved in the step, so replays and the worker resolve it alike.
     P.begin(S.camera);

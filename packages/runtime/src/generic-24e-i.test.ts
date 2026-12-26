@@ -166,6 +166,26 @@ describe('face velocity and a spawn yaw', () => {
     expect(Math.abs(h.yawOf('look'))).toBeCloseTo(180, 6);
   });
 
+  it('a second run turns the model as the first did, not from where that one left it', () => {
+    const h = harness([ent('actor', { controller: {} }, undefined, T(0, 1)), ent('look', { faceMovement: { mode: 'velocity', turnSeconds: 0.5 } }, 'actor')]);
+    const run = (): number[] => {
+      h.blocks.resetRun();
+      const yaws: number[] = [];
+      for (let k = 0; k < 40; k++) {
+        h.move('actor', 0.05);
+        h.generic();
+        yaws.push(h.yawOf('look'));
+      }
+      return yaws;
+    };
+    const first = run();
+    expect(first[10]).toBeGreaterThan(0);
+    expect(first[10]).toBeLessThan(first[39]!);
+    // (Between two runs the runtime puts the objects back itself; only the model's own facing is asked for here.)
+    h.curr.get('look')!.rotation = [0, 0, 0, 1];
+    expect(run()).toEqual(first);
+  });
+
   it('any direction on the ground, with an offset; a top-level model faces its own motion', () => {
     const h = harness([ent('actor', { controller: {} }, undefined, T(0, 1)), ent('drone', { faceMovement: { mode: 'velocity', turnSeconds: 0, yawOffset: 90 } }, undefined, T(5, 1))]);
     h.generic();

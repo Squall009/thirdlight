@@ -131,10 +131,12 @@ const fail = (msg: string): void => {
  * Cross-field rules the probes must respect (the probe sets one value; these
  * move a sibling so only the probed field's own range is tested).
  */
+const slimCapsule = (o: Obj, v: number): void => {
+  o['radius'] = Math.max(CAPSULE_LIMITS.minRadius, Math.min(o['radius'] as number, v / 2));
+};
 const ADJUST: Record<string, (o: Obj, v: number) => void> = {
-  'controller:capsule.height': (o, v) => {
-    o['radius'] = Math.max(CAPSULE_LIMITS.minRadius, Math.min(o['radius'] as number, v / 2));
-  },
+  'controller:capsule.height': slimCapsule,
+  'characterBody:capsule.height': slimCapsule,
   'health:start': (o, v) => {
     o['max'] = Math.max(o['max'] as number, Math.min(1000, Math.ceil(v)));
   },
@@ -515,6 +517,7 @@ const COMPONENT_BASES: Record<string, J[]> = {
   windZone: [{ shape: 'box', size: [20, 10, 20], blend: 2, priority: 3, direction: [0, 1], strength: 2, gust: 1, turbulence: 0.5, speed: 8, scale: 30 }, { shape: 'sphere', radius: 10 }],
   interactor: [{ radius: 0.8, strength: 1.5, recovery: 2 }, {}],
   physicsBody: [{ mass: 20, density: 700, friction: 0.6, bounce: 0.2, drag: 0.1, spinDrag: 1, gravityScale: 0.5, turn: 'upright', startAsleep: true, impactSpeed: 2, impactSound: 'thud', impactVolume: 0.5, impactFullSpeed: 6, impactRange: 40 }, {}],
+  characterBody: [{ capsule: { radius: 0.35, height: 1.5, offset: [0, 0.75, 0.1] }, length: 2.3, weight: 600, givesWay: false, balance: 5, sway: 0.5, stepAside: 0.3, returns: false, returnDelay: 2, returnSpeed: 0.8, animate: false, impactSpeed: 2, impactSound: 'thud', impactVolume: 0.5, impactFullSpeed: 6, impactRange: 40 }, {}],
   voxelWorld: [{ world: 'town_1', ring: { loadRadius: 120, unloadRadius: 150, loadHeight: 60, unloadHeight: 80 }, collision: { radius: 40, height: 20 }, levels: { level0: 50, level1: 100, relief: 12 }, quality: { low: { scale: 0.5, ring: { loadRadius: 60, unloadRadius: 80, loadHeight: 30, unloadHeight: 40 }, collision: { radius: 20, height: 10 }, levels: { level0: 24, level1: 48, relief: 0 } }, high: { scale: 2 } }, sectionEdge: 32, savedFields: ['wetness'], decalLayers: 3, blendMetres: 0.125, bakeLevel: 1, fineBuild: 'compute', sea: { level: 24, material: 40 }, waterTable: { level: -6.5, material: 40 } }, { world: 'w' }],
   voxelStructure: [{ world: 'town_1', grid: 3, footprint: [{ id: 'main', points: [[0, 0], [16, 0], [16, 12], [0, 12]] }], storeys: 2, storeyHeight: 6, foundationDepth: 2, roof: { shape: 'gable', overhang: 1, axis: 'x' }, materials: { wall: 3, floor: 4, roof: 5, foundation: 6, stair: 7 }, openings: [{ id: 'door', polygon: 'main', edge: 0, storey: 0, at: 4, width: 2, height: 4, sill: 0, prop: 'door-oak' }], stairs: [{ id: 's1', polygon: 'main', from: 0, at: [2, 6], facing: '+x' }], generator: 1 }],
   voxelPortal: [{ open: false, stops: { light: true, sight: true, walk: true } }, { open: true, stops: { light: false, sight: false, walk: true } }],
@@ -1154,8 +1157,9 @@ describe('descriptor registry', () => {
     // weighs and how hard it pushes, about 5.9 KB; a first person camera — its eyes, mouse speed, lean and smoothing —,
     // the unit of a pointer movement and a character facing the view, about 5.2 KB; an animator state's matching
     // motion — its clips, travel bone, feet and fade — about 2 KB; an object held in the view — its camera, place and own
-    // field of view, and what cannot be held —, about 3.4 KB; an animator state's time parameter, about 0.5 KB)
-    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(419_300);
+    // field of view, and what cannot be held —, about 3.4 KB; an animator state's time parameter, about 0.5 KB; a
+    // character body with its ready-made people and animals, about 6.7 KB)
+    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(426_500);
     for (const c of DESCRIPTORS.components) expect(c.value.key).toBe(c.name);
   });
 
