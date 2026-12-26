@@ -492,6 +492,18 @@ interface Collider3DInfo {
   field?: true;
 }
 
+/** What is among a world's colliders: a step does not look for what its world has none of. */
+interface AmongColliders {
+  /** One with a stricter climb limit than a character's own (a block layer's maxSlope). */
+  readonly climbLimits: boolean;
+  readonly fields: boolean;
+  readonly movers: boolean;
+}
+
+const amongColliders = (infos: readonly Collider3DInfo[]): AmongColliders => ({ climbLimits: infos.some((i) => i.climbCos !== undefined), fields: infos.some((i) => i.field === true), movers: infos.some((i) => i.kinematic) });
+
+const NO_MOVERS: readonly Collider3DInfo[] = [];
+
 /** Whether a collider stays where it is: neither a mover's nor a loose body's. */
 const stays = (info: Collider3DInfo | undefined): boolean => info !== undefined && !info.kinematic && info.loose !== true;
 
@@ -1033,15 +1045,10 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
   /** What came, went or was placed is seen by the queries after a pipeline update: with loose bodies one in which no time passes (they would move on). */
   const refresh = (): void => (loose.count === 0 ? void world.step() : loose.refresh());
   const oneWays = new OneWaySweeps(); // listed again whenever colliders come or go
-  /** Whether any collider sets a stricter climb limit than a character's own (a block layer's maxSlope). */
-  let climbLimits = false;
-  /** Whether any is a heightfield. */
-  let fields = false;
+  let among = amongColliders([]); // listed again with them
   const relistOneWay = (): void => {
     oneWays.relist(infoByHandle);
-    const infos = [...infoByHandle.values()];
-    climbLimits = infos.some((i) => i.climbCos !== undefined);
-    fields = infos.some((i) => i.field === true);
+    among = amongColliders([...infoByHandle.values()]);
     loose.relist();
   };
   relistOneWay();
@@ -1197,7 +1204,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     const overlap = overlapOf(world, b, at(b, before), infoByHandle, othersOut);
     if (overlap !== null) sweepStats.overlap(overlap, steps);
     // Movers within its reach that the carry moves the character with, or that rise or sink past it, are at rest for its sweep.
-    stillMovers(moversNear(world, infoByHandle, at(b, before), b.shape.halfHeight + b.shape.radius + Math.hypot(commanded.x, commanded.y, commanded.z) + stepLift + snapDistance + 2 * skin + 0.5), () => {
+    stillMovers(among.movers ? moversNear(world, infoByHandle, at(b, before), b.shape.halfHeight + b.shape.radius + Math.hypot(commanded.x, commanded.y, commanded.z) + stepLift + snapDistance + 2 * skin + 0.5) : NO_MOVERS, () => {
       const under = supportUnder(b, before);
       return under === null ? null : (infoByHandle.get(under.handle)?.body ?? null);
     }, stilled);
@@ -1212,7 +1219,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       controller.computeColliderMovement(characterCollider, commanded, undefined, undefined, othersOut);
       // A slope the character could climb but whose collider sets a stricter limit (a block layer's maxSlope):
       // swept again with that limit, so the slope is a wall to it. Colliders without a limit never get here.
-      const stricter = climbLimits ? stricterClimb(b, infoByHandle) : null;
+      const stricter = among.climbLimits ? stricterClimb(b, infoByHandle) : null;
       if (stricter !== null) {
         controller.setMaxSlopeClimbAngle(Math.acos(stricter));
         controller.computeColliderMovement(characterCollider, commanded, undefined, undefined, othersOut);
@@ -1220,7 +1227,8 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       }
       if (startGround === -1 && !held) controller.enableSnapToGround(snapDistance);
     }
-    let swept = { x: controller.computedMovement().x, y: controller.computedMovement().y, z: controller.computedMovement().z };
+    const way = controller.computedMovement();
+    let swept = { x: way.x, y: way.y, z: way.z };
     // The support normal comes from the collision results (the obstacle's outward normal), never from a floor constant.
     let best: PhysicsVec3 | null = null;
     let wall = false;
@@ -1466,7 +1474,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       own: () => primary.collider,
       others: () => (further.size > 0 || !groups.standInsApart ? othersOut : undefined),
       firm: () => oneWays.firm,
-      fields: () => fields,
+      fields: () => among.fields,
     }),
 
     ...characterRoom3D(room, (op, characterId) => {

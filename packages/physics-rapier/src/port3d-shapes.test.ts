@@ -123,6 +123,32 @@ describe('the Rapier 3D port: shapes and queries', () => {
     port.dispose();
   });
 
+  it('a platform that comes into a world without one (a scene loaded later) carries the character as one there from the start, and lets it fall when it goes', async () => {
+    const lift = spec('lift', { type: 'box', hx: 1, hy: 0.1, hz: 1 }, [0, -0.1, 0], { kinematic: true });
+    const wall = spec('wall', { type: 'box', hx: 0.1, hy: 1, hz: 1 }, [9, 1, 0]);
+    const there = await portOf(config([wall, lift], [0, 1, 0]));
+    const later = await portOf(config([wall], [0, 1, 0]));
+    later.step();
+    there.step();
+    later.addStaticColliders([lift]);
+    for (const port of [there, later]) fall(port, 120);
+    for (let i = 1; i <= 100; i += 1) {
+      const at = [there, later].map((port) => {
+        port.setKinematicPoses([{ entityId: 'lift', position: { x: 0.02 * i, y: -0.1, z: 0 }, rotation: IDENTITY }]);
+        port.stageCharacterMove({ x: 0.02, y: 0, z: 0 });
+        return port.step().position;
+      });
+      expect(at[1]!.x).toBeCloseTo(0.02 * i, 3);
+      expect(at[1]).toEqual(at[0]);
+    }
+    later.removeStaticColliders(['lift']);
+    later.stageCharacterMove({ x: 0, y: -0.05, z: 0 });
+    const r = later.step();
+    expect(r.grounded).toBe(false);
+    expect(r.groundEntityId).toBeNull();
+    for (const port of [there, later]) port.dispose();
+  });
+
   it('overlap queries find colliders in a box, a sphere and a turned capsule (sorted, the character excluded)', async () => {
     const port = await portOf(config([spec('a', { type: 'sphere', radius: 0.5 }, [0, 0, 0]), spec('b', { type: 'box', hx: 0.5, hy: 0.5, hz: 0.5 }, [3, 0, 0]), spec('c', { type: 'capsule', radius: 0.2, halfHeight: 1 }, [0, 0, 3])], [0, 10, 0]));
     expect(port.overlap({ type: 'box', hx: 5, hy: 1, hz: 0.5 }, { x: 1, y: 0, z: 0 })).toEqual(['a', 'b']);
