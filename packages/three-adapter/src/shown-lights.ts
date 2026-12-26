@@ -21,7 +21,8 @@ import * as THREE from 'three';
 import { shadow } from 'three/tsl';
 import { DEFAULT_STATIC_SHADOW_TURN_DEG } from '@thirdlight/project-model';
 
-import { CachedShadowNode, snapToLightGrid, staticReachFromUrl, staticShiftFromUrl, type CachedShadowCounts, type ShadowMaps, type StaticShiftMode } from './cached-shadow';
+import { CachedShadowNode, staticReachFromUrl, staticShiftFromUrl, type CachedShadowCounts, type ShadowMaps, type StaticShiftMode } from './cached-shadow';
+import { snapToLightGrid } from './cached-shadow-schedule';
 import { shadowSeesCutaways } from './cutaway-layer';
 import { heldShadowed, type ShadowMapNode } from './held-shade';
 import { LightAbilities, NO_TURNS, type TurnsLike } from './light-abilities';
