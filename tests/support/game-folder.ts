@@ -18,8 +18,8 @@ export interface GameFolderSource {
   /** The scenes, the first one the start scene (one scene: `entities`). */
   readonly entities?: readonly Any[];
   readonly scenes?: readonly { readonly sceneId: string; readonly start?: boolean; readonly entities: readonly Any[]; readonly [field: string]: unknown }[];
-  /** Scripts by behavior id: the module's text and its declared properties. */
-  readonly scripts?: Readonly<Record<string, { readonly text: string; readonly properties?: readonly Any[] }>>;
+  /** Scripts by behavior id: the module's text, its declared properties and the transforms it moves (its own object's, unless it says so). */
+  readonly scripts?: Readonly<Record<string, { readonly text: string; readonly properties?: readonly Any[]; readonly owns?: readonly string[] }>>;
   /** More of the project's content (prefabs, modes, save schema, …). */
   readonly content?: Readonly<Record<string, unknown>>;
   readonly settings?: Readonly<Record<string, unknown>>;
@@ -27,12 +27,12 @@ export interface GameFolderSource {
 
 /** Write the build of `src` into `dir`; returns its build id. */
 export async function writeGameFolder(dir: string, src: GameFolderSource): Promise<string> {
-  const scripts = Object.entries(src.scripts ?? {}).map(([behaviorId, s]) => ({ behaviorId, bytes: utf8(s.text), declaration: { properties: s.properties ?? [] } }));
+  const scripts = Object.entries(src.scripts ?? {}).map(([behaviorId, s]) => ({ behaviorId, bytes: utf8(s.text), owns: s.owns ?? ['@self'], declaration: { properties: s.properties ?? [] } }));
   const rows = scripts.map((s) => ({
     behaviorId: s.behaviorId,
     displayName: s.behaviorId,
     declaration: s.declaration,
-    source: { sourceDigest: sha256Hex(s.bytes), sourceByteLength: s.bytes.length, entryPath: 'src/index.ts', fileCount: 1, manifestDigest: sha256Hex(utf8(s.behaviorId)), outputDigest: sha256Hex(s.bytes), outputByteLength: s.bytes.length, requiredModules: ['@thirdlight/runtime'], ownedTransforms: ['@self'], publishedRevision: 1 },
+    source: { sourceDigest: sha256Hex(s.bytes), sourceByteLength: s.bytes.length, entryPath: 'src/index.ts', fileCount: 1, manifestDigest: sha256Hex(utf8(s.behaviorId)), outputDigest: sha256Hex(s.bytes), outputByteLength: s.bytes.length, requiredModules: ['@thirdlight/runtime'], ...(s.owns.length > 0 ? { ownedTransforms: s.owns } : {}), publishedRevision: 1 },
     publishedRevision: 1,
   }));
   const byDigest = new Map(scripts.map((s) => [sha256Hex(s.bytes), s.bytes]));

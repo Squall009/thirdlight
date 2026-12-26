@@ -124,10 +124,10 @@ const RULES: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
 const ruleOf = (api: string, method: string): Rule | undefined => (Object.hasOwn(RULES, api) && Object.hasOwn(RULES[api]!, method) ? RULES[api]![method] : undefined);
 
 /** The part of an object a component's fields belong to. */
-const partOf = (component: unknown, patch: unknown): string => {
+const partOf = (component: unknown): string => {
   if (component === 'transform') return 'place';
   if (component === 'materialParams') return 'materials';
-  return component === 'object' && isPlainObject(patch) && 'visible' in patch ? 'shown' : 'fields';
+  return component === 'object' ? 'shown' : 'fields';
 };
 
 /** A call on its way to the others. */
@@ -329,7 +329,7 @@ export class OnlineCalls {
     }
     const made = call.make();
     if (made === false || (isPlainObject(made) && made['ok'] === false)) return made;
-    const part = call.api === 'entity' ? partOf(call.args[1], call.args[2]) : rule.part;
+    const part = call.api === 'entity' ? partOf(call.args[1]) : rule.part;
     if (part === undefined || rule.each === true) {
       if (alone) this.everybody(table, call);
       if (part !== undefined) this.touch(table, id, part, true);
