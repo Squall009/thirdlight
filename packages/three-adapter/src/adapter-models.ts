@@ -190,15 +190,20 @@ export class AdapterModels {
     this.realization?.focusSets?.(eye.x, eye.y, eye.z, typeof performance !== 'undefined' ? performance.now() : 0);
   }
 
-  /** Instance sets whose models arrived are attached: all of them before the first picture (`drawn`: it was), then as frames have time for it. */
-  attachSets(drawn: boolean): void {
+  /** Whether instance sets whose models arrived are still to be attached. */
+  get setsWait(): boolean {
+    return (this.realization?.pendingSetCount?.() ?? 0) > 0;
+  }
+
+  /** Instance sets whose models arrived are attached: all of them before the first picture, or as frames have time for it (`goesOn`: a picture does, which none may hold up). */
+  attachSets(goesOn: boolean): void {
     const r = this.realization;
     if ((r?.pendingSetCount?.() ?? 0) === 0) return;
-    const slice = drawn ? frameArbiter.grant('instanceAttach') : Infinity;
+    const slice = goesOn ? frameArbiter.grant('instanceAttach') : Infinity;
     if (slice <= 0) return;
     const t0 = performance.now();
     r!.drainPendingSets!(slice);
-    if (drawn) frameArbiter.took('instanceAttach', performance.now() - t0);
+    if (goesOn) frameArbiter.took('instanceAttach', performance.now() - t0);
   }
 
   /** The parts the runtime's written slots name, put on (once a frame, before the draw). */

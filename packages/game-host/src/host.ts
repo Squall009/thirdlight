@@ -1124,7 +1124,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         ...(config.setQuality !== undefined ? { setQuality: config.setQuality } : {}),
         ...(config.audio.setVolume !== undefined ? { setVolume: (bus: SettingsVolumeBinding, v: number) => config.audio.setVolume?.(bus, v) } : {}),
         setFrameRateCap: (fps) => void res.runtime.setFrameRateCap?.(fps),
-        setRenderSettings: (s) => adapter?.setRenderSettings?.(s), setTextureMemory: (scale) => adapter?.pageMemory?.()?.setPlayer(scale),
+        setRenderSettings: (s) => adapter?.setRenderSettings?.(s), setTextureMemory: (scale) => adapter?.setTextureMemory?.(scale),
         setPadStyle: padStyle.set,
         disposed: () => disposed,
       });

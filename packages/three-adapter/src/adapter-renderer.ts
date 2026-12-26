@@ -7,6 +7,7 @@
  *
  * Kept apart from the adapter so the renderer's lifetime is owned in one place.
  */
+import { frameArbiter } from '@thirdlight/shared';
 import * as THREE from 'three/webgpu';
 
 import { setDecalDepthMode } from './mesh-decals';
@@ -14,6 +15,7 @@ import { renderPixelRatio, sharpFit } from './environment';
 import { adapterError, type AdapterError } from './errors';
 import { GpuErrorLog } from './gpu-errors';
 import { createRenderer, DEFAULT_RENDERER_PREFERENCE, type AnyRenderer, type RendererHandle, type RendererInfo } from './renderer-factory';
+import { addSeat, inSeat, removeSeat, takesSeats } from './renderer-seats';
 import type { SceneAdapterOptions } from './adapter-types';
 
 /** Structural canvas surface (duck-typed: the adapter never assumes a
@@ -58,6 +60,7 @@ export class AdapterRenderer {
   contextLost = false;
   /** The renderer generation the parts were set up for. */
   private generation = 0;
+  private gone = false;
   /** The GPU's uncaptured errors (counted, the newest kept, each new message a Problem; captures read it). */
   readonly gpuErrors: GpuErrorLog;
   /** Releases of the WebGL context listeners this adapter owns. */
@@ -91,6 +94,32 @@ export class AdapterRenderer {
         () => canvas.removeEventListener?.('webglcontextrestored', onRestored, false),
       );
     }
+  }
+
+  /** This picture is drawn beside another adapter's, with its renderer. */
+  get shares(): boolean {
+    return this.opts.renderer?.shared !== undefined;
+  }
+
+  /** This picture comes beside others that go on (somebody joined the game): what it is made of comes as their frames have time for it. */
+  get joins(): boolean {
+    return this.shares && frameArbiter.shows;
+  }
+
+  /** Do something to the renderer as it is while it draws this adapter's picture: one that draws another's too gives this one its seat. */
+  inPicture<T>(act: () => T): T {
+    const r = this.shares ? this.seated() : null;
+    return r === null ? act() : inSeat(r, this.canvas, act);
+  }
+
+  /** The other adapter's renderer once this picture has its seat there (null: it is not ready, or draws one picture only). */
+  private seated(): AnyRenderer | null {
+    if (this.gone) return null;
+    this.handle ??= this.opts.renderer!.shared!();
+    const r = this.handle?.current() ?? null;
+    if (r === null || !this.handle!.ready() || !takesSeats(r)) return null;
+    addSeat(r, this.canvas);
+    return r;
   }
 
   canvasSize(): [number, number] {
@@ -159,10 +188,11 @@ export class AdapterRenderer {
     if (typeof this.canvas?.setAttribute === 'function') this.canvas.setAttribute(name, value);
   }
 
-  /** The renderer, created on the first call (null: there is one; else why there is none). */
+  /** The renderer, created on the first call (null: there is one, or the one this picture shares is still to come; else why there is none). */
   ensure(disposed: boolean): AdapterError | null {
     if (disposed) return adapterError('adapter_disposed', 'adapter is disposed');
     if (this.handle) return null;
+    if (this.shares) return null;
     if (this.attempted) return adapterError('render_unsupported', 'renderer creation previously failed (no canvas renderer in this environment)');
     const canvas = this.canvas;
     if (typeof canvas?.getContext !== 'function') {
@@ -207,6 +237,7 @@ export class AdapterRenderer {
     if (handle.generation() === this.generation) return;
     this.generation = handle.generation();
     this.host.dropRendererState();
+    if (this.shares) this.pixelRatio = renderPixelRatio(globalThis.window?.devicePixelRatio, this.host.pixelRatioCap());
     r.setPixelRatio(this.pixelRatio);
     const inf = handle.info();
     this.backend = inf.api;
@@ -225,7 +256,8 @@ export class AdapterRenderer {
   setPixelRatioCap(cap: number): void {
     if (this.rendering !== null) return;
     this.pixelRatio = renderPixelRatio(globalThis.window?.devicePixelRatio, cap);
-    this.handle?.current()?.setPixelRatio(this.pixelRatio);
+    const r = this.shares ? this.seated() : (this.handle?.current() ?? null);
+    if (r !== null) this.inPicture(() => r.setPixelRatio(this.pixelRatio));
   }
 
   /** The live renderer (null: none yet, or disposed). */
@@ -257,10 +289,16 @@ export class AdapterRenderer {
     this.letSharpGo();
   }
 
+  /** This picture is drawn no more: its renderer goes, or draws the others'. */
   disposeRenderer(): void {
+    this.gone = true;
     if (this.handle) {
       this.lastInfo = this.handle.info();
-      try { this.handle.dispose(); } catch { /* best effort */ }
+      try {
+        const r = this.shares ? this.handle.current() : null;
+        if (r !== null) removeSeat(r, this.canvas);
+        if (!this.shares) this.handle.dispose();
+      } catch { /* best effort */ }
     }
     this.handle = null;
   }

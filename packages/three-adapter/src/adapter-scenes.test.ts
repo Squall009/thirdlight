@@ -28,7 +28,7 @@ interface Doc {
 /** `n` objects, each tenth a parent of the nine after it. */
 const objects = (scene: string, n: number): Doc[] => Array.from({ length: n }, (_, i) => ({ id: `${scene}${i}`, parentId: i % 10 === 0 ? null : `${scene}${i - (i % 10)}`, components: {} }));
 
-function stage(o: { ms?: number } = {}) {
+function stage(o: { ms?: number; joins?: boolean } = {}) {
   const set = { revision: 0, batches: [] as { sceneId: string; start: boolean; entities: readonly Doc[] }[], spawned: [] as Doc[] };
   const docs = new Map<string, Doc>();
   const said: string[] = [];
@@ -54,7 +54,7 @@ function stage(o: { ms?: number } = {}) {
     runtime: { sceneSet: () => set }, entities, realization: () => null, lightmaps: () => null, forgetLook: () => undefined,
     preparations: { realized: (id: string) => said.push(`${id} is there`) },
     requestPrecompile: () => said.push('hold'), arrived: () => said.push('arrives'),
-    realizeMs: () => time.ms,
+    realizeMs: () => time.ms, joins: () => o.joins === true,
     selectLights: () => said.push('lights picked'),
     releaseLights: (ids: Iterable<string>) => said.push(`${[...ids].length} dark`),
     followProbes: (ids: Iterable<string>) => void (probes = [...ids]),
@@ -80,6 +80,7 @@ function stage(o: { ms?: number } = {}) {
     } while (scenes.underway && had.length < 1000);
     return had;
   };
+  if (o.joins === true) return { set, docs, scenes, change, load, unload, heard, run, orphaned, probes: () => probes, time };
   // A scene is loaded, everything in one call, before the first picture.
   time.ms = Infinity;
   change(() => load('home', objects('home', 30)));
@@ -99,6 +100,15 @@ describe('a scene that joins the loaded ones while frames present', () => {
     expect(had).toEqual([46, 62, 78, 94, 110, 120]);
     expect(s.orphaned).toEqual([]);
     expect(s.heard()).toEqual(['arrives', 'town is there', 'lights picked']);
+  });
+
+  it('so do the first ones of a further picture, beside those that go on (somebody joined the game)', () => {
+    const s = stage({ joins: true });
+    s.change(() => s.load('home', objects('home', 60)));
+    expect(s.run()).toEqual([16, 32, 48, 60]);
+    expect(s.orphaned).toEqual([]);
+    expect(s.heard().filter((h) => h === 'hold')).toEqual([]);
+    expect(s.scenes.presentedRevision).toBe(s.set.revision);
   });
 
   it('counts as drawn, and its probes are followed, once all of it is there', () => {

@@ -334,6 +334,68 @@ describe('a page whose frames come late whatever its systems take', () => {
   });
 });
 
+describe('a frame that draws several pictures', () => {
+  /** A page's arbiter at 60 Hz, in frames of its own. */
+  const page = () => {
+    let at = 0;
+    const a = new FrameArbiter(() => at);
+    a.setInterval(FRAME_MS);
+    return { a, next: () => (at += FRAME_MS) };
+  };
+  /** One picture of it: what its adapter begins, shows and ends, `ms` long. */
+  const picture = (a: FrameArbiter, from: number, ms: number): number => {
+    a.beginFrame(from);
+    a.shown(from + ms);
+    a.endFrame();
+    return from + ms;
+  };
+
+  it('is one frame, as long as all of them, whatever each of them begins and ends', () => {
+    const { a, next } = page();
+    for (let i = 0; i < 30; i += 1) {
+      const start = next();
+      const before = a.frames;
+      a.pictures(start, () => {
+        expect(a.startedAt).toBe(start);
+        const first = picture(a, start, 4);
+        expect(a.inFrame).toBe(true);
+        expect(a.remainingMs(first)).toBeCloseTo(FRAME_MS - 4, 6);
+        picture(a, first, 4);
+        expect(a.startedAt).toBe(start);
+      });
+      expect(a.frames).toBe(before + 1);
+      expect(a.startedAt).toBeNull();
+    }
+    // What the systems share of the next frame leaves room for both.
+    const one = page();
+    for (let i = 0; i < 30; i += 1) picture(one.a, one.next(), 8);
+    for (const p of [{ a, next }, one]) p.a.beginFrame(p.next());
+    expect(a.sharedMs).toBeCloseTo(one.a.sharedMs!, 6);
+  });
+
+  it('is shown when one of them is, and stands still when all are held', () => {
+    const { a, next } = page();
+    a.pictures(next(), () => {
+      a.held();
+      picture(a, 0, 4);
+      a.held();
+    });
+    a.beginFrame(next());
+    expect(a.sharedMs).not.toBeNull();
+    a.endFrame();
+    a.pictures(next(), () => a.held());
+    expect(a.sharedMs).toBeNull();
+  });
+
+  it('ends when one of them fails', () => {
+    const { a, next } = page();
+    expect(() => a.pictures(next(), () => { throw new Error('no picture'); })).toThrow('no picture');
+    expect(a.inFrame).toBe(false);
+    a.beginFrame(next());
+    expect(a.frames).toBe(2);
+  });
+});
+
 describe('a system\'s work of several parts', () => {
   afterEach(() => void vi.restoreAllMocks());
 

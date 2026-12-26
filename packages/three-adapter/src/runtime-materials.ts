@@ -81,6 +81,19 @@ export class RuntimeMaterialView {
     }
   }
 
+  /** Every value scripts have set, as the changes that set them again. */
+  asked(): MaterialRenderChangeLike[] {
+    const out: MaterialRenderChangeLike[] = [];
+    for (const [entityId, o] of this.byEntity) {
+      for (const v of o.values.values()) out.push({ op: 'set', entityId, ...v });
+      for (const { materialId, key, texture } of o.data.values()) {
+        const { data, width, height } = texture.image as { data: Uint8Array; width: number; height: number };
+        out.push({ op: 'data', entityId, materialId, key, size: [width, height], bytes: data });
+      }
+    }
+    return out;
+  }
+
   /** Put an object's values on its meshes again (a model attached after the values arrived). */
   reapply(entityId: string): void {
     const o = this.byEntity.get(entityId);

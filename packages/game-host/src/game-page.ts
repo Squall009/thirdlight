@@ -31,7 +31,7 @@
  * Browser-only (DOM, WebGL/WebGPU, Web Audio, Web Crypto).
  */
 import { pageFlagOn, sha256HexAsync, type SystemFamilies } from '@thirdlight/shared';
-import { audioSpatialOf, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, PHYSICS_3D_MODULE_ID, scanDependencies, spriteTimings, textureBudgetBoundOf, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type PlayersConfig, type ModelColliderTable, type SaveSchema, type SpriteSheet, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
+import { audioSpatialOf, resolvePlayerScreen, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, PHYSICS_3D_MODULE_ID, scanDependencies, spriteTimings, textureBudgetBoundOf, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type PlayersConfig, type ModelColliderTable, type SaveSchema, type SpriteSheet, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
 import { assetVersionKey, createResourceManager, fixedStepHzOf, voxelCoverTable, type VoxelCoverTable, ownRenderSettingsOf, EMBEDDED_TEXTURES_LISTED, embeddedTextureBytes, qualityLevelOf, qualityLevelsOf, renderSettingsOf, seeThroughSettingsOfProject, type ResourceManager, type ResourceObservation, type NetLinkConditions } from '@thirdlight/runtime';
 import { attachBrowserInput, DEFAULT_INPUT_CONFIG, DEFAULT_INPUT_CONFIG_3D, focusGameSurface, type InputConfigLike } from '@thirdlight/input';
 import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, lateCopiesFromUrl, rowMergeFromUrl, poseSkipFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, createModelFileReader, type ModelFileReader, SCATTER_URL_PARAM, SPLINES_URL_PARAM, SPRINGS_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, staticShiftFromUrl, SKIN_BATCHING_URL_PARAM, SHARE_ROWS_URL_PARAM, SET_SHADOWS_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, type StreamSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
@@ -43,6 +43,7 @@ import { pagePlants, type PagePlantsRead, type PlantTilesRead } from './voxel-pl
 import type { FollowedVoxelPorts, PlayVoxelChange, VoxelStreamsReport } from './voxel-play';
 import { voxelMeter } from './voxel-meter';
 import { createRelayPageInput } from './relay-page';
+import { pagePictures, type PagePicturesOptions } from './page-pictures';
 import { withNearLight } from './frame-stats';
 import { startAudioUnlock, type AudioUnlockTarget, type AutoplayPolicy } from './audio-unlock';
 import type { EffectDefLike, EnvironmentLike, FrameDrawnInfo, RendererInfo, TextureStreamer, LightingBakeLike, MaterialDefLike, MaterialFunctionLike, SceneAdapter, SceneAdapterModels, SceneAdapterOptions, WindLike } from '@thirdlight/three-adapter';
@@ -1151,6 +1152,39 @@ function pageNotice(o: GamePageOptions, host: { readonly current: GameHost | nul
   return notice;
 }
 
+/** The start's models: waited for, a hard failure failing the start, or (an export) watched while the game plays. */
+async function settleModels(o: GamePageOptions, adapter: SceneAdapter, progress: () => void): Promise<void> {
+  if (o.waitForModels !== true) {
+    // The prepares run while the game plays and never block it.
+    void adapter
+      .modelsSettled?.()
+      .then((settle) => {
+        if (settle !== undefined && !settle.ok) o.onModelsFailed?.(settle.code ?? 'models_config_invalid');
+      })
+      .catch(() => undefined);
+    return;
+  }
+  o.timings?.begin('models');
+  // Every model prepared is progress (a project with many large models keeps its start alive).
+  let prepared = -1;
+  const watch = setInterval(() => {
+    const m = adapter.diagnostics();
+    const c = m.ok ? m.diagnostics.models : undefined;
+    if (c === undefined) return;
+    const done = c.assets - c.pending;
+    if (done !== prepared) {
+      prepared = done;
+      progress();
+    }
+  }, 250);
+  const settle = await adapter.modelsSettled?.().finally(() => clearInterval(watch));
+  o.timings?.end('models');
+  if (settle === undefined || settle.ok === false) {
+    const code = settle?.code ?? 'models_config_invalid';
+    throw new GamePageError(code, 'assets', `the model prepare hard-failed (${code}): ${settle?.message ?? 'no settle result'}`);
+  }
+}
+
 /**
  * Start a game from opened runtime content. A failed read, verification,
  * mount or (with `waitForModels`) model prepare throws a `GamePageError`
@@ -1367,57 +1401,62 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       ...(physics !== undefined ? { physics } : {}),
       ...(remote !== null ? { runtimeFactory: remote.runtimeFactory } : voxels !== null ? { voxels: voxels.single() } : {}), ...(remote === null && o.net !== undefined ? { net: new NetHost(o.net, linkTransport(socketTransport(), o.net.link)) } : {}), ...(o.system !== undefined ? { system: o.system } : {}), ...(o.canQuit === true ? { canQuit: true } : {}),
       adapter: (runtime) => {
-        const a = createSceneAdapter(o.canvas, {
-          runtime,
-          snapshot,
-          ...(o.meshWorkerUrl !== undefined ? { meshWorkerUrl: o.meshWorkerUrl } : {}),
-          resources,
-          // The page's ?renderer= flag, else the project's render_backend setting.
-          // GPU timestamps for the perf harness, the stats overlay and dynamic resolution (a project's, or a player's field that may turn it on).
-          renderer: { ...resolveRendererPreference({ url: pageSearch(), setting: settings.render_backend }), onChange: (info) => (notice.renderer(info), voxels?.renderer(info.state)), depthBuffer: depthBufferOf(settings), trackTimestamp: o.measureGpu === true || statsOverlayModeOf(settings) !== 'off' || renderSettings.dynamicResolution || pinnedRender.dynamicResolution === true || qualityLevels.some((l) => l.dynamicResolution === true) || manifest.saveSchema?.settings?.some((f) => f.engine === 'dynamicResolution') === true },
-          // The project's AO kind, render scale, dynamic resolution and sharp pixels (the quality level's, then a player's
-          // settings fields apply over them), the page's ?ao=, ?renderScale=, ?dynamicResolution=, ?sharpPixels= (over all of them),
-          // ?upscale=bilinear and ?slowFrames= diagnostics, and the pacing both ways: the frame budget from the cap the
-          // frames are paced by (a page pin included, never under the display's refresh), what the GPU needs back to it.
-          render: { ...ownRenderSettingsOf(settings), pinned: pinnedRender, upscale: upscaleFilterFromUrl(pageSearch()), slowFramesMs: slowFramesFromUrl(pageSearch()), pacing: (gpu) => host.runtime?.framePacing?.(gpu) },
-          // The page's ?quality= pins a level (a diagnostic comparison).
-          qualityPinned: pinnedQuality,
-          // Repeated objects, characters' parts from the palette pool and instance sets of one model drawn shared, sets in the static shadow map, unless the page says ?batching=off, ?skinBatching=off, ?shareRows=off or ?setShadows=dynamic (diagnostic comparisons).
-          batching: pageFlagOn(pageSearch(), BATCHING_URL_PARAM), skinBatching: pageFlagOn(pageSearch(), SKIN_BATCHING_URL_PARAM), shareRows: pageFlagOn(pageSearch(), SHARE_ROWS_URL_PARAM), staticSets: new URLSearchParams(pageSearch()).get(SET_SHADOWS_URL_PARAM) !== 'dynamic',
-          // The scatter rules' copies drawn unless the page says ?scatter=off (a diagnostic comparison).
-          scatter: pageFlagOn(pageSearch(), SCATTER_URL_PARAM),
-          splines: pageFlagOn(pageSearch(), SPLINES_URL_PARAM),
-          // Occlusion culling on the setting's path unless the page pins one (?occlusion=off|hiz|pyramid, a diagnostic comparison).
-          occlusion: occlusionFromUrl(pageSearch()),
-          occlusionPyramid: occlusionPyramidFromUrl(pageSearch()), lateCopies: lateCopiesFromUrl(pageSearch()), rowMerge: rowMergeFromUrl(pageSearch()), poseSkip: poseSkipFromUrl(pageSearch()), springs: pageFlagOn(pageSearch(), SPRINGS_URL_PARAM),
-          ...(o.onProblem !== undefined ? { occlusionProblem: o.onProblem, textureUnitProblem: o.onProblem, gpuErrorProblem: o.onProblem, impostorProblem: o.onProblem, partProblem: o.onProblem } : {}),
-          ...(readBuffer !== undefined ? { resolveBuffer: readBuffer } : {}),
-          // The project's LOD bias and hysteresis.
-          lod: lodTuningOf(settings),
-          // Static objects merged at load unless the page says ?merging=off (a diagnostic comparison); a scene that joins or leaves the loaded ones does so over frames.
-          merging: pageFlagOn(pageSearch(), MERGING_URL_PARAM) ? 'load' : 'off', slicedScenes: true,
-          // The sun's static casters cached in their own shadow map unless the page says ?shadowcache=off (a diagnostic comparison).
-          shadowCache: pageFlagOn(pageSearch(), SHADOW_CACHE_URL_PARAM), staticShift: staticShiftFromUrl(pageSearch()),
-          // Projected decals drawn unless the page says ?decals=off (a diagnostic comparison).
-          projectedDecals: pageFlagOn(pageSearch(), DECALS_URL_PARAM) && (o.onProblem !== undefined ? { onProblem: o.onProblem } : true),
-          // Clipped decals too.
-          clippedDecals: pageFlagOn(pageSearch(), DECALS_URL_PARAM),
-          // Vertex paint drawn unless the page says ?paint=off (a diagnostic comparison).
-          vertexPaint: pageFlagOn(pageSearch(), PAINT_URL_PARAM) && (o.onProblem !== undefined ? { onProblem: o.onProblem } : true),
-          // See-through as the project sets it (scripts change it through the view); ?seethrough=on|off pins it (a look and cost comparison).
-          // With the setting on the mask is built at load (a script turning it off and on rebuilds nothing); off, nothing is built
-          // and a script that turns it on anyway rebuilds every program then (reported).
-          seeThrough: ((on, cut, st) => ({ settings: st, prebuild: st.enabled, ...(on !== null ? { pinned: on } : {}), ...(cut !== null ? { pinnedCut: cut } : {}), ...(voxels !== null ? { rooms: voxels.rooms } : {}), ...(o.onProblem !== undefined ? { onProblem: o.onProblem } : {}) }))(seeThroughFromUrl(pageSearch()), seeThroughCutFromUrl(pageSearch()), seeThroughSettingsOfProject(settings)), ...(voxels !== null ? { voxelLevels: drawnLevelsOf(voxels.draws, pageCoverTints(manifest, assetReader, content.catalog)) } : {}),
-          // The first frame, slow frames and scene attaches for the start timings; the first ends the voxel workers' wait.
-          onFrameDrawn: (f: FrameDrawnInfo) => (notice.drawn(), voxels?.presented(), timings?.frame(f)),
-          // A model's extracted images draw from their texture assets, streamed like a material's.
-          ...(models !== null ? { models: { ...models, loadTexture: pageTextures }, modelsLoader: loader() } : {}),
-          ...materialsOptionOf(manifest, environment, catalog0 !== null ? { start: firstStart ?? null, look: (sceneId) => sceneLooks.get(sceneId) ?? null } : null, pageTextures, textureStreamer, pageAssetBytes(assetReader, content.catalog), o.onProblem),
-          textureStreamer,
-          // The visual effects (textures and models from the verified bytes).
-          ...pageEffectsOption(manifest, environment?.wind ?? null, content.catalog, assetReader, loader, o.onProblem),
-        });
-        adapterRef.current = withNearLight(a, voxels?.draws ?? null);
+        const make: PagePicturesOptions['make'] = (canvas, runtime, further) => {
+          // What there is to say of the content, the first picture says for all.
+          const problem = further === null ? o.onProblem : undefined;
+          return createSceneAdapter(canvas, {
+            runtime,
+            // A further picture of a split screen finds the scenes as the game has them when its player comes.
+            snapshot: further === null ? snapshot : { ...snapshot, scene: { ...snapshot.scene, entities: [] } },
+            ...(o.meshWorkerUrl !== undefined ? { meshWorkerUrl: o.meshWorkerUrl } : {}),
+            resources,
+            // The page's ?renderer= flag, else the project's render_backend setting.
+            // GPU timestamps for the perf harness, the stats overlay and dynamic resolution (a project's, or a player's field that may turn it on).
+            renderer: { ...resolveRendererPreference({ url: pageSearch(), setting: settings.render_backend }), ...(further === null ? { onChange: (info: RendererInfo) => (notice.renderer(info), voxels?.renderer(info.state)) } : { shared: further.shared }), depthBuffer: depthBufferOf(settings), trackTimestamp: o.measureGpu === true || statsOverlayModeOf(settings) !== 'off' || renderSettings.dynamicResolution || pinnedRender.dynamicResolution === true || qualityLevels.some((l) => l.dynamicResolution === true) || manifest.saveSchema?.settings?.some((f) => f.engine === 'dynamicResolution') === true },
+            // The project's AO kind, render scale, dynamic resolution and sharp pixels (the quality level's, then a player's
+            // settings fields apply over them), the page's ?ao=, ?renderScale=, ?dynamicResolution=, ?sharpPixels= (over all of them),
+            // ?upscale=bilinear and ?slowFrames= diagnostics, and the pacing both ways: the frame budget from the cap the
+            // frames are paced by (a page pin included, never under the display's refresh), what the GPU needs back to it.
+            render: { ...ownRenderSettingsOf(settings), pinned: pinnedRender, upscale: upscaleFilterFromUrl(pageSearch()), slowFramesMs: slowFramesFromUrl(pageSearch()), pacing: (gpu) => host.runtime?.framePacing?.(gpu), ...(further !== null ? { follow: further.follow } : {}) },
+            // The page's ?quality= pins a level (a diagnostic comparison).
+            qualityPinned: pinnedQuality,
+            // Repeated objects, characters' parts from the palette pool and instance sets of one model drawn shared, sets in the static shadow map, unless the page says ?batching=off, ?skinBatching=off, ?shareRows=off or ?setShadows=dynamic (diagnostic comparisons).
+            batching: pageFlagOn(pageSearch(), BATCHING_URL_PARAM), skinBatching: pageFlagOn(pageSearch(), SKIN_BATCHING_URL_PARAM), shareRows: pageFlagOn(pageSearch(), SHARE_ROWS_URL_PARAM), staticSets: new URLSearchParams(pageSearch()).get(SET_SHADOWS_URL_PARAM) !== 'dynamic',
+            // The scatter rules' copies drawn unless the page says ?scatter=off (a diagnostic comparison).
+            scatter: pageFlagOn(pageSearch(), SCATTER_URL_PARAM),
+            splines: pageFlagOn(pageSearch(), SPLINES_URL_PARAM),
+            // Occlusion culling on the setting's path unless the page pins one (?occlusion=off|hiz|pyramid, a diagnostic comparison).
+            occlusion: occlusionFromUrl(pageSearch()),
+            occlusionPyramid: occlusionPyramidFromUrl(pageSearch()), lateCopies: lateCopiesFromUrl(pageSearch()), rowMerge: rowMergeFromUrl(pageSearch()), poseSkip: poseSkipFromUrl(pageSearch()), springs: pageFlagOn(pageSearch(), SPRINGS_URL_PARAM),
+            ...(problem !== undefined ? { occlusionProblem: problem, textureUnitProblem: problem, gpuErrorProblem: problem, impostorProblem: problem, partProblem: problem } : {}),
+            ...(readBuffer !== undefined ? { resolveBuffer: readBuffer } : {}),
+            // The project's LOD bias and hysteresis.
+            lod: lodTuningOf(settings),
+            // Static objects merged at load unless the page says ?merging=off (a diagnostic comparison); a scene that joins or leaves the loaded ones does so over frames.
+            merging: pageFlagOn(pageSearch(), MERGING_URL_PARAM) ? 'load' : 'off', slicedScenes: true,
+            // The sun's static casters cached in their own shadow map unless the page says ?shadowcache=off (a diagnostic comparison).
+            shadowCache: pageFlagOn(pageSearch(), SHADOW_CACHE_URL_PARAM), staticShift: staticShiftFromUrl(pageSearch()),
+            // Projected decals drawn unless the page says ?decals=off (a diagnostic comparison).
+            projectedDecals: pageFlagOn(pageSearch(), DECALS_URL_PARAM) && (problem !== undefined ? { onProblem: problem } : true),
+            // Clipped decals too.
+            clippedDecals: pageFlagOn(pageSearch(), DECALS_URL_PARAM),
+            // Vertex paint drawn unless the page says ?paint=off (a diagnostic comparison).
+            vertexPaint: pageFlagOn(pageSearch(), PAINT_URL_PARAM) && (problem !== undefined ? { onProblem: problem } : true),
+            // See-through as the project sets it (scripts change it through the view); ?seethrough=on|off pins it (a look and cost comparison).
+            // With the setting on the mask is built at load (a script turning it off and on rebuilds nothing); off, nothing is built
+            // and a script that turns it on anyway rebuilds every program then (reported).
+            seeThrough: ((on, cut, st) => ({ settings: st, prebuild: st.enabled, ...(on !== null ? { pinned: on } : {}), ...(cut !== null ? { pinnedCut: cut } : {}), ...(voxels !== null ? { rooms: voxels.rooms } : {}), ...(problem !== undefined ? { onProblem: problem } : {}) }))(seeThroughFromUrl(pageSearch()), seeThroughCutFromUrl(pageSearch()), seeThroughSettingsOfProject(settings)), ...(voxels !== null ? { voxelLevels: drawnLevelsOf(voxels.draws, pageCoverTints(manifest, assetReader, content.catalog)) } : {}),
+            // The first frame, slow frames and scene attaches for the start timings; the first ends the voxel workers' wait.
+            onFrameDrawn: further !== null ? further.drawn : (f: FrameDrawnInfo) => (notice.drawn(), voxels?.presented(), timings?.frame(f)),
+            // A model's extracted images draw from their texture assets, streamed like a material's.
+            ...(models !== null ? { models: { ...models, loadTexture: pageTextures }, modelsLoader: loader() } : {}),
+            ...materialsOptionOf(manifest, environment, catalog0 !== null ? { start: firstStart ?? null, look: (sceneId) => sceneLooks.get(sceneId) ?? null } : null, pageTextures, textureStreamer, pageAssetBytes(assetReader, content.catalog), problem),
+            textureStreamer,
+            // The visual effects (textures and models from the verified bytes).
+            ...pageEffectsOption(manifest, environment?.wind ?? null, content.catalog, assetReader, loader, problem),
+          });
+        };
+        adapterRef.current = withNearLight(pagePictures({ runtime, canvas: o.canvas, screen: resolvePlayerScreen(manifest.players?.screen), make, ...(o.onProblem !== undefined ? { onProblem: o.onProblem } : {}) }), voxels?.draws ?? null);
         return (voxels?.adapterReady(), adapterRef.current);
       },
       input,
@@ -1490,35 +1529,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
 
     // The models settle.
     const adapterNow = adapterRef.current as SceneAdapter | null;
-    if (models !== null && adapterNow !== null && o.waitForModels === true) {
-      timings?.begin('models');
-      // Every model prepared is progress (a project with many large models keeps its start alive).
-      let prepared = -1;
-      const watch = setInterval(() => {
-        const m = adapterNow.diagnostics();
-        const c = m.ok ? m.diagnostics.models : undefined;
-        if (c === undefined) return;
-        const done = c.assets - c.pending;
-        if (done !== prepared) {
-          prepared = done;
-          onProgress('runtime', 0, 0);
-        }
-      }, 250);
-      const settle = await adapterNow.modelsSettled?.().finally(() => clearInterval(watch));
-      timings?.end('models');
-      if (settle === undefined || settle.ok === false) {
-        const code = settle?.code ?? 'models_config_invalid';
-        throw new GamePageError(code, 'assets', `the model prepare hard-failed (${code}): ${settle?.message ?? 'no settle result'}`);
-      }
-    } else if (models !== null && adapterNow !== null) {
-      // The prepares run while the game plays and never block it.
-      void adapterNow
-        .modelsSettled?.()
-        .then((settle) => {
-          if (settle !== undefined && !settle.ok) o.onModelsFailed?.(settle.code ?? 'models_config_invalid');
-        })
-        .catch(() => undefined);
-    }
+    if (models !== null && adapterNow !== null) await settleModels(o, adapterNow, () => onProgress('runtime', 0, 0));
 
     // The start's bytes are let go once the renderer draws and the models settled: what the
     // start scenes use has taken its own holds by then (a decoder that did not is read again).

@@ -122,6 +122,25 @@ describe('run-time values through the library and the view', () => {
     return { lib, a, b, view };
   };
 
+  it('tells every value scripts have set, as the changes that set them again', () => {
+    const { a, view } = setup();
+    const bytes = new Uint8Array(64).fill(7);
+    view.apply([
+      { op: 'set', entityId: 'a', materialId: 'overlay', key: 'tint', value: '#ff0000' },
+      { op: 'set', entityId: 'a', materialId: 'overlay', key: 'tint', value: '#00ff00' },
+      { op: 'data', entityId: 'b', materialId: 'overlay', key: 'cells', size: [4, 4], bytes },
+    ]);
+    const asked = view.asked();
+    expect(asked).toHaveLength(2);
+    expect(asked[0]).toMatchObject({ op: 'set', entityId: 'a', materialId: 'overlay', key: 'tint', value: '#00ff00' });
+    expect(asked[1]).toMatchObject({ op: 'data', entityId: 'b', materialId: 'overlay', key: 'cells', size: [4, 4] });
+    // Another picture's view that begins with them has the same.
+    const other = setup();
+    other.view.apply(asked);
+    expect(other.view.asked()).toEqual(asked);
+    expect(other.a.userData[RUNTIME_VALUES_KEY].values).toEqual(a.userData[RUNTIME_VALUES_KEY].values);
+  });
+
   it('a colour on one object stays on that object: the material stays shared, nothing recompiles', () => {
     const { lib, a, b, view } = setup();
     const shared = a.material;

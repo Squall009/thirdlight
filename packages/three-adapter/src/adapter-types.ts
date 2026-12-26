@@ -4,7 +4,7 @@
  */
 import type { SurfaceLightDiagnostics } from './adapter-surface-light';
 import type { DecalPagesObservation } from './decal-pages';
-import type { DecalProjectorsObservation } from './decal-projectors';
+import type { DecalProjectorsObservation, DecalRequestLike } from './decal-projectors';
 import type * as THREE from 'three';
 import type { Runtime, RuntimeSnapshot, EnvironmentBlendView, ResourceManager, ProgramsState } from '@thirdlight/runtime';
 import type { ProgramWarmerStats, WarmDraw } from './program-warmer';
@@ -16,7 +16,7 @@ import type { LightingBakeLike } from './lightmaps';
 import type { EnvironmentLayerLike, EnvironmentLike, QualityLevel } from './environment';
 import type { BuiltInstanceSet, InstanceSetStats } from './instancing';
 import type { ViewCullDiagnostics } from './view-cull';
-import type { RuntimeMaterialsDiagnostics } from './runtime-materials';
+import type { MaterialRenderChangeLike, RuntimeMaterialsDiagnostics } from './runtime-materials';
 import type { RenderControlDiagnostics, RenderControlOptions, RenderSettingsLike } from './render-control';
 import type { QualityDiagnostics } from './quality-control';
 import type { AdapterError } from './errors';
@@ -29,11 +29,11 @@ import type { ProbeGridsObservation } from './probe-grids';
 import type { SurfaceCacheHostDiagnostics } from './surface-cache-host';
 import type { ProbeLighting } from './probe-lighting';
 import type { CachedShadowCounts } from './cached-shadow';
-import type { EffectDefLike, EffectsDiagnostics, EffectsPlayerOptions } from './effects-player';
+import type { EffectDefLike, EffectRequestLike, EffectsDiagnostics, EffectsPlayerOptions } from './effects-player';
 import type { AutoBatcherDiagnostics } from './batching';
 import type { SceneGraphCounts } from './render-graph';
 import type { TextureStreamer, TextureStreamingObservation } from './texture-streaming';
-import type { AnyRenderer, RendererFactoryDeps, RendererInfo, RendererMemoryCounts, RendererPreference, RendererPreferenceSource } from './renderer-factory';
+import type { AnyRenderer, RendererFactoryDeps, RendererHandle, RendererInfo, RendererMemoryCounts, RendererPreference, RendererPreferenceSource } from './renderer-factory';
 
 /**
  * What the adapter reads from whatever drives the world: a running game's
@@ -187,6 +187,12 @@ export interface SceneAdapterOptions {
     readonly deps?: Partial<RendererFactoryDeps>;
     /** Told on every renderer state change (initialising, ready, lost, rebuilt, failed): a host showing it. */
     readonly onChange?: (info: RendererInfo) => void;
+    /**
+     * This adapter draws a further picture beside another adapter's (a split screen's, one a player), on its own canvas
+     * and with that one's renderer: its `rendererHandle` (null: none yet, the frame is skipped). The renderer is not made
+     * or disposed here, and what is measured of it is the other's; that one draws last in a frame.
+     */
+    readonly shared?: () => RendererHandle | null;
   };
   /** The project's sprite sheets and their images (absent: sprites are not drawn). */
   sprites?: import('./sprite-sheets').SpritesOption;
@@ -547,8 +553,9 @@ export interface SceneAdapterDiagnostics {
 
 export interface SceneAdapter {
   /** Sync interpolated transforms into the scene graph and render one
-   *  frame. Runs as the runtime's `onFrame` (step → sync → render). */
-  renderFrame(): { ok: true } | { ok: false; error: AdapterError };
+   *  frame. Runs as the runtime's `onFrame` (step → sync → render).
+   *  `force`: also while its programs are still built (a capture). */
+  renderFrame(force?: boolean): { ok: true } | { ok: false; error: AdapterError };
   /** Capture a bounded PNG (width ≤ `maxWidth`, default 1024). */
   captureScreenshot(maxWidth?: number): { ok: true; result: ScreenshotResult } | { ok: false; error: AdapterError };
   /** A downscaled picture of a freshly drawn frame (a save slot's thumbnail); null when nothing is drawn. */
@@ -587,6 +594,8 @@ export interface SceneAdapter {
   qualityLevelSettled?(): boolean;
   /** The page's machine figure the cache-like GPU budgets scale by, and its stop (page-memory-machine.ts). */
   pageMemory?(): import('./page-memory-machine').PageMemory;
+  /** A player's "texture memory" for that figure (a scale; null: none). */
+  setTextureMemory?(scale: number | null): void;
   /** The far field's GPU bytes at the level drawn on the page's machine (its `farGpu` memory row): what the simulation's far field is told. */
   farGpuBudgetBytes?(): number;
   /** The project materials' library the scene draws with (null: none), and its fluid side (the voxel liquid draws with it). */
@@ -729,6 +738,14 @@ export interface SceneAdapter {
   plants?(): import('./voxel-plants-draw').VoxelPlants;
   /** The renderer drawing now (null before it is ready). */
   currentRenderer?(): AnyRenderer | null;
+  /** The handle of this adapter's renderer, for one that draws a further picture with it (`renderer.shared`; null before the first frame). */
+  rendererHandle?(): RendererHandle | null;
+  /** Whether the canvas may not show the frame just drawn (GPU errors near it): why no picture is taken of it, or what is said with one. */
+  captureCheck?(): { readonly refuse: string } | { readonly stale: string } | null;
+  /** The scale frames are drawn at now, for one that draws a further picture (`render.follow`). */
+  renderScale?(): number;
+  /** What scripts asked of this picture that still shows, as the requests that make it again: a further picture of the game begins with it (null: ask in the next frame). */
+  asked?(): { readonly effects: readonly EffectRequestLike[]; readonly decals: readonly DecalRequestLike[]; readonly materials: readonly MaterialRenderChangeLike[] } | null;
   /** The probe light the materials sample (its packed tiles; the editor's probe debug view draws them), or null without probes. */
   probeLighting?(): ProbeLighting | null;
   /** The last frame was not drawn (the renderer starting, a precompile running): a host drawing on demand asks again. */

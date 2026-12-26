@@ -299,6 +299,8 @@ export class FrameArbiter {
   private readonly page = new PageWork();
   /** A game's frames are shown, one after the other. */
   private showing = false;
+  /** Of a frame that draws several pictures: when the last of them was shown, and whether one was held (null: it draws one). */
+  private several: { shownAt: number | null; held: boolean } | null = null;
 
   /** `frameAt`: when the page's frame began ({@link pageFrameAt}). */
   constructor(private readonly frameAt: () => number | null = pageFrameAt) {}
@@ -319,6 +321,7 @@ export class FrameArbiter {
 
   /** Start tracking remaining time for the current frame. */
   beginFrame(startMs: number, budgetMs?: number | null): void {
+    if (this.several !== null) return;
     this.begun += 1;
     this.frameStart = Number.isFinite(startMs) ? startMs : null;
     const chosen = budgetMs !== undefined && budgetMs !== null && budgetMs > 0 && Number.isFinite(budgetMs) ? budgetMs : this.interval;
@@ -330,8 +333,26 @@ export class FrameArbiter {
 
   /** End tracking remaining time for the current frame. */
   endFrame(): void {
+    if (this.several !== null) return;
     this.frameStart = null;
     this.frameBudget = null;
+  }
+
+  /**
+   * A frame, begun at `startMs`, that draws several pictures (a split screen's, one a player): `draw` draws them all, and
+   * what each of them begins, ends, shows or holds is this one frame's. It is shown when one of them is.
+   */
+  pictures<T>(startMs: number, draw: () => T): T {
+    this.beginFrame(startMs);
+    const of = (this.several = { shownAt: null as number | null, held: false });
+    try {
+      return draw();
+    } finally {
+      this.several = null;
+      if (of.shownAt !== null) this.shown(of.shownAt);
+      else if (of.held) this.held();
+      this.endFrame();
+    }
   }
 
   /** Frames begun so far: work beside the drawing (in an animation-frame loop of its own) tells by it whether one was drawn since it last ran. */
@@ -341,6 +362,11 @@ export class FrameArbiter {
 
   get inFrame(): boolean {
     return this.frameStart !== null;
+  }
+
+  /** When the frame that is drawn now began (null: outside of one). */
+  get startedAt(): number | null {
+    return this.frameStart;
   }
 
   /** Milliseconds left in the active frame after `reserveMs` (null outside a tracked frame or without a budget). */
@@ -367,13 +393,23 @@ export class FrameArbiter {
 
   /** A game's frame was drawn, at `nowMs` (the page's clock): the page's systems share the ones that follow. */
   shown(nowMs: number): void {
+    if (this.several !== null) {
+      this.several.shownAt = nowMs;
+      return;
+    }
     this.showing = true;
     if (this.shares()) this.page.drawn(nowMs);
   }
 
+  /** Whether a game's frames are shown, one after the other: a frame that takes long would be seen. */
+  get shows(): boolean {
+    return this.showing;
+  }
+
   /** The picture stands still for now: no frame waits for the page's systems. */
   held(): void {
-    this.showing = false;
+    if (this.several !== null) this.several.held = true;
+    else this.showing = false;
   }
 
   /** What the page's systems may take of this frame together (ms; null: each has its slice, whatever the others take). */

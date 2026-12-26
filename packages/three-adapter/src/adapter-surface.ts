@@ -119,13 +119,13 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
   }
 
   const api: SceneAdapter = {
-    renderFrame: () => frame.draw(false),
+    renderFrame: (force) => frame.draw(force === true),
     captureScreenshot,
     captureThumbnail,
     rendererStarting: (): boolean => !state.disposed && p.renderer.starting(),
     diagnostics: () => ({ ok: true, diagnostics: adapterDiagnostics(p, frame) }),
     frameStats: () => ({ frame: { drawCalls: frame.counts.drawCalls, triangles: frame.counts.triangles }, occlusion: p.occlusion.summary() }),
-    dispose,
+    dispose: () => p.renderer.inPicture(dispose),
     renderedNodes: (entityId, names) => (state.disposed ? null : models.nodePoses(entityId, names)),
     setLodTuning(tuning: { readonly bias?: number; readonly hysteresis?: number }): void {
       p.qualityControl.setProjectLod(tuning);
@@ -139,6 +139,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     qualityLevelSettings: () => p.qualityControl.level(),
     qualityLevelSettled: () => p.qualityControl.settled() || p.renderer.failed(),
     pageMemory: () => p.qualityControl.memory,
+    setTextureMemory: (scale) => p.qualityControl.memory.setPlayer(scale),
     farGpuBudgetBytes: () => memoryBudgetBytes(p.qualityControl.level(), 'farGpu', p.qualityControl.memory.machine()),
     materialLibrary: () => p.materials.library,
     underwaterEye: () => p.materials.library?.fluid.underwater.eye ?? null,
@@ -269,6 +270,13 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     cover: () => level.scatter.cover,
     plants: () => level.scatter.plants,
     currentRenderer: () => (state.disposed ? null : p.renderer.current()),
+    rendererHandle: () => p.renderer.handle,
+    captureCheck: () => p.renderer.gpuErrors.captureCheck(),
+    renderScale: () => p.renderControl.diagnostics().scale,
+    asked: () => {
+      const effects = p.effects.player === null ? [] : p.effects.player.asked();
+      return effects === null ? null : { effects, decals: p.materials.projectors?.asked() ?? [], materials: p.materials.runtime?.asked() ?? [] };
+    },
     frameSkipped: () => frame.skipped || p.precompile.active(),
     lightSettling: () => p.surfaceLight?.settling === true,
     lastFrame: () => ({ drawCalls: frame.counts.drawCalls, triangles: frame.counts.triangles, samples: frame.msaaMark, batching: p.batcher !== null && frame.drawn ? p.batcher.diagnostics() : null }),

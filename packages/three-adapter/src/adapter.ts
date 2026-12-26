@@ -330,7 +330,8 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   const scenes: AdapterScenes = new AdapterScenes({
     runtime: opts.runtime, entities, realization: () => models.realization, lightmaps: () => state.lightmaps, forgetLook: (id) => frame.forgetLook(id), preparations,
     requestPrecompile: () => precompile.want(), arrived: () => precompile.arrived(),
-    realizeMs: () => (opts.slicedScenes === true && precompile.goesOn() ? frameArbiter.grant('sceneRealize', frameArbiter.intervalMs ?? 1000 / 60) : Infinity),
+    realizeMs: () => (opts.slicedScenes === true && (precompile.goesOn() || renderer.joins) ? frameArbiter.grant('sceneRealize', frameArbiter.intervalMs ?? 1000 / 60) : Infinity),
+    joins: () => renderer.joins,
     releaseLights: (ids) => {
       for (const id of ids) lights.release(id);
     },

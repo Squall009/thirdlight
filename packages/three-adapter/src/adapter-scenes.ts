@@ -11,7 +11,9 @@
  * drawn once its programs are there (first-draws.ts); one that leaves goes the
  * same way, its lights at once. A scene that takes another's place is another
  * picture: all of it is made in one frame, and shown when its programs are
- * built.
+ * built. The first scenes of a further picture (somebody joined a game whose
+ * others go on) hold no frame up either: they come a few objects a frame, and
+ * the picture is shown once all of them are there.
  *
  * Kept apart from the adapter so scene loading is followed in one place.
  */
@@ -89,6 +91,8 @@ export interface AdapterScenesHost {
    * all of it at once, before the first picture and wherever nothing can wait).
    */
   realizeMs(): number;
+  /** This is a further picture of a game whose others go on: even its first scenes come as their frames have time for it. */
+  joins(): boolean;
   /** The loaded scenes' lights are picked again. */
   selectLights(): void;
   /** These entities' lights go out now (the entities may go later). */
@@ -213,7 +217,7 @@ export class AdapterScenes {
     // The lights follow the scene set; a scene on its way is lit by its own once it is there.
     if (this.realizeEdited(edited) || edited.removed || removed) this.lightsStale = true;
     if (this.takeNew(set)) {
-      if (again || removed) {
+      if (removed || (again && !this.host.joins())) {
         this.host.requestPrecompile();
         this.advance(Infinity);
       } else this.host.arrived();

@@ -65,4 +65,40 @@ describe('the levels meshes ask for', () => {
     expect(streamer.observe().textures[0]!.wanted).toBe(0);
     streamer.dispose();
   });
+
+  it('of two pictures of a game (a split screen) the one that needs the most decides, until it is drawn no more', async () => {
+    const enc = await encodeKtx2(png(1024), 'color');
+    if (!enc.ok) throw new Error('the test texture did not encode');
+    let clock = 0;
+    const streamer = createTextureStreamer({ budgetBytes: 1 << 30, now: () => clock, decode, intervalMs: 100 });
+    const map = await streamer.open('t', wholeKtx2Source(new Uint8Array(enc.ktx2))!);
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 2000);
+    /** One picture's own scene, its camera `far` from the same wall. */
+    const picture = (far: number): THREE.Mesh => {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map }));
+      mesh.position.z = -far;
+      new THREE.Scene().add(mesh);
+      return mesh;
+    };
+    const [away, near] = [picture(400), picture(1)];
+    const frame = (...of: THREE.Mesh[]): number => {
+      clock += 16;
+      for (const m of of) streamer.update(m.parent!, camera, 720);
+      return streamer.observe().textures[0]!.wanted;
+    };
+    const tail = streamer.observe().textures[0]!.tail;
+    expect(frame(away)).toBe(tail);
+    // Both are measured, whichever is drawn first in a frame.
+    for (let i = 0; i < 20; i += 1) expect(frame(...(i % 2 === 0 ? [away, near] : [near, away]))).toBe(0);
+    near.position.z = -400;
+    for (let i = 0; i < 10; i += 1) frame(away, near);
+    expect(frame(away, near)).toBe(tail);
+    near.position.z = -1;
+    for (let i = 0; i < 10; i += 1) frame(away, near);
+    // Its player left.
+    expect(frame(away)).toBe(0);
+    for (let i = 0; i < 200; i += 1) frame(away);
+    expect(frame(away)).toBe(tail);
+    streamer.dispose();
+  });
 });

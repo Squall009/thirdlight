@@ -69,6 +69,8 @@ export {
   type SceneAdapterModels,
   type SceneAdapterModelsDiagnostics,
 } from './models';
+// A capture of what a host drew itself (a split screen's pictures, on one sheet).
+export { createFrameCapture } from './capture';
 // The light/shadow/surface realization surface (presentation.md
 // "shadow/light realization options on the accepted
 // `createSceneAdapter` options"; the pure math is exported so the browser
