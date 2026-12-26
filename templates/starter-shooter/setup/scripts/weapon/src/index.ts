@@ -218,7 +218,8 @@ function fire(s: State, ctx: BehaviorContext, p: Record<string, any>, spread: nu
   const view = ctx.camera.get(p.eyes);
   const out = seenAt(ctx, add(held, p.muzzle), s.own, view.fovY);
   const { origin, direction } = ctx.camera.screenToRay(0.5, 0.5);
-  ctx.effects.play('muzzle-light', { position: out });
+  // A hand's breadth behind the muzzle, which may all but touch a wall: that would burn out in its light.
+  ctx.effects.play('muzzle-light', { position: add(out, direction, -0.2) });
   const { right, up } = sides(direction);
   const throwOut = add(add(add([0, 0, 0], right, ctx.random.range(2.4, 3.2)), up, ctx.random.range(0.8, 1.4)), direction, ctx.random.range(0.5, 1.1));
   const port = seenAt(ctx, add(held, p.port), s.own, view.fovY);
