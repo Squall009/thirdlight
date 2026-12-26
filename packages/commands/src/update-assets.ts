@@ -54,6 +54,12 @@ export interface PreparedAssetUpdate {
   items: PreparedAssetUpdateItem[];
   /** Assets whose file is somewhere else now, with the bytes it had. */
   moved: { assetId: string; sourcePath: string }[];
+  /**
+   * Assets whose new files only suit each other (a model, and the texture
+   * its new picture took the place of the old one in): each group comes in
+   * whole, or its assets stay as they were.
+   */
+  together?: readonly (readonly string[])[];
 }
 
 /** An asset that stays as it was, and why. */
@@ -131,11 +137,22 @@ export function movedAssetRecord(record: CommandAssetRecord, sourcePath: string)
   return { ...record, versions: versions as CommandAssetRecord['versions'] };
 }
 
-/** An asset the update changes: its record after it, the new textures the record names, and (its file moved too) the record with only that. */
+/** An asset the update changes: its record after it, the new textures the record names, whether its file is `imported` again, and (its file moved too) the record with only that. */
 interface Updated {
   readonly record: CommandAssetRecord;
   readonly textures: readonly string[];
+  readonly imported: boolean;
   readonly moved?: CommandAssetRecord;
+}
+
+/** Each asset of these groups with every other its groups tie it to, near or far. */
+function partnersOf(groups: readonly (readonly string[])[]): Map<string, readonly string[]> {
+  const of = new Map<string, Set<string>>();
+  for (const group of groups) {
+    const all = new Set(group.flatMap((id) => [id, ...(of.get(id) ?? [])]));
+    for (const id of all) of.set(id, all);
+  }
+  return new Map([...of].map(([id, all]) => [id, [...all].filter((x) => x !== id)]));
 }
 
 /** `projectErrors`: the rules across the project's scenes a content block breaks (the host has the other scenes). */
@@ -157,7 +174,7 @@ export function applyUpdateAssets(input: OpInput, prepared: PreparedAssetUpdate 
   for (const { assetId, sourcePath } of prepared.moved) {
     const record = current.get(assetId);
     if (record === undefined) refuse(assetId, assetNotFound(assetId));
-    else next.set(assetId, { record: movedAssetRecord(record, sourcePath), textures: [] });
+    else next.set(assetId, { record: movedAssetRecord(record, sourcePath), textures: [], imported: false });
   }
   // A binding of a model's clips by version needs its roles chosen again: that model is published alone.
   const bound = new Set(input.scene.entities.map((e) => (e.components as { modelAnimation?: { assetId?: string } }).modelAnimation?.assetId));
@@ -169,10 +186,26 @@ export function applyUpdateAssets(input: OpInput, prepared: PreparedAssetUpdate 
     if (record === undefined) refuse(assetId, assetNotFound(assetId));
     else if (!v.ok) refuse(assetId, atPreparedItem(v.error, i));
     else if (bound.has(assetId)) refuse(assetId, fieldMissing(`/prepared/items/${i}/animation`, 'animation'));
-    else next.set(assetId, { record: reimportedAssetRecord(record, v.args, input.revision, []), textures: Object.values(item.textures ?? {}).filter((id) => newIds.has(id)), ...(moved !== undefined ? { moved } : {}) });
+    else next.set(assetId, { record: reimportedAssetRecord(record, v.args, input.revision, []), textures: Object.values(item.textures ?? {}).filter((id) => newIds.has(id)), imported: true, ...(moved !== undefined ? { moved } : {}) });
   }
 
-  let taken = [...next.values()];
+  /** What is left of an asset that stays as it was: a moved file is still followed. */
+  const asItWas = (u: Updated): Updated[] => (u.moved !== undefined ? [{ record: u.moved, textures: [], imported: false }] : []);
+  const partners = partnersOf(prepared.together ?? []);
+  /** Without the assets that only come in with one that stays as it was. */
+  const whole = (list: readonly Updated[]): Updated[] => {
+    const imported = new Set(list.flatMap((u) => (u.imported ? [u.record.assetId] : [])));
+    return list.flatMap((u) => {
+      const { assetId } = u.record;
+      const left = u.imported ? partners.get(assetId)?.find((id) => !imported.has(id)) : undefined;
+      if (left === undefined) return [u];
+      const why = refused.get(left);
+      refused.set(assetId, { assetId, code: why?.code ?? 'reference_missing', message: `it comes in together with "${left}", which stays as it was${why !== undefined ? `: ${why.message}` : ''}` });
+      return asItWas(u);
+    });
+  };
+
+  let taken = whole([...next.values()]);
   let gate: ReturnType<typeof gateResultState>;
   for (;;) {
     if (taken.length === 0) return { ok: false, error: nothingTaken([...refused.values()]) };
@@ -192,10 +225,10 @@ export function applyUpdateAssets(input: OpInput, prepared: PreparedAssetUpdate 
       const e = [u.record.assetId, ...u.textures].map((id) => named.get(id)).find((x) => x !== undefined);
       if (e === undefined) return [u];
       refuse(u.record.assetId, e);
-      return u.moved !== undefined ? [{ record: u.moved, textures: [] }] : [];
+      return asItWas(u);
     });
     if (left.every((u, i) => u === taken[i]) && left.length === taken.length) return gate;
-    taken = left;
+    taken = whole(left);
   }
   const takenIds = new Set(taken.map((u) => u.record.assetId));
   const after = (gate.content ?? catalog).assets as unknown as CommandAssetRecord[];

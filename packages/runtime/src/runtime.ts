@@ -441,8 +441,8 @@ export class RuntimeInstance implements Runtime {
     // The views and the start set's shots.
     this.views = new RuntimeViews(this.sim.hz, args.viewLens, {
       worldOf: (id, position, rotation) => this.sim.worldTransformOf(id, position, rotation),
-      // The camera looks through what nothing draws (a voxel world's barrier); everything else still meets it.
-      ...cameraPhysics(() => this.sim.physics3d, isUndrawnBody),
+      // The camera looks through what nothing draws (a voxel world's barrier) and, pulling in, past what comes and goes before it; everything else still meets it.
+      ...cameraPhysics(() => this.sim.physics3d, { undrawn: isUndrawnBody, past: (id) => this.chars.colliders.lookedPast(id) }),
       // A first person camera looks through a character's eyes: how tall it is now, and where it was put and turned.
       capsuleOf: (id) => this.controllers.capsuleNow(id),
       moved: (id) => this.chars.placement.of(id)?.moved ?? null,

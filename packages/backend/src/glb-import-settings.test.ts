@@ -87,6 +87,9 @@ function pictured(rgb: [number, number, number], ask: unknown = HAIR): Uint8Arra
   return glbBytes(JSON.stringify(json), bin);
 }
 
+/** A picture somebody made in the place of one an import wrote. */
+const painted = (n: number): Uint8Array => encodeRgbaPng(new Uint8Array(Array.from({ length: 16 }, () => [n, 250, n, 255]).flat()), 4, 4);
+
 type MaterialRow = { materialId: string; name: string; shader: string; params: Record<string, unknown>; graph?: { nodes: Record<string, unknown>[]; edges: unknown[] }; instanceOf?: string; values?: Record<string, unknown> };
 
 /** One project of a backend of its own, on disk and over HTTP. */
@@ -190,11 +193,13 @@ describe('import settings a model file brings', () => {
     put('assets/people/anna.glb', pictured([40, 200, 40]));
     expect(JSON.stringify((await command('importAssets', { folder: 'assets/people' })).json)).toContain('"reimported"');
     const now = row('anna')!;
-    expect(now.materials).toEqual(was.materials);
-    expect(now.textures!['0']).not.toBe(was.textures!['0']);
+    // Its new image is the next version of the texture the instance names.
+    expect([now.materials, now.textures]).toEqual([was.materials, was.textures]);
+    expect(row(now.textures!['0']!)!.currentVersion).toBe(2);
     expect(material(now.materials!['leaves'])?.values).toEqual({ colour: now.textures!['0'] });
 
-    // The same when an editor or an agent asks for the files to be imported again.
+    // An image somebody painted over stays; the file's new one is another texture, and the instance follows it there.
+    put('assets/people/anna_textures/hair-colour.png', painted(1));
     put('assets/people/anna.glb', pictured([40, 200, 200]));
     const asked = await command('updateAssets', { folders: ['assets/people'] });
     expect(asked.status, JSON.stringify(asked.json)).toBe(200);
@@ -248,6 +253,7 @@ describe('import settings a model file brings', () => {
     await oneStep(before);
 
     const was = all();
+    put('assets/twins/gina_textures/hair-colour.png', painted(2));
     put('assets/twins/gina.glb', pictured([13, 90, 90]));
     expect((await command('updateAssets', { folders: ['assets/twins'] })).status).toBe(200);
     expect(all().materials).not.toEqual(was.materials);
@@ -452,7 +458,9 @@ describe('deleting a model whose import made materials and pictures for it', () 
     put('redone/ida.glb', pictured([20, 0, 0], hair(7)));
     const before = held();
     await done('importAssets', { folder: 'redone' });
-    for (const red of [40, 60]) {
+    for (const [red, name] of [[40, 'hair-colour'], [60, 'hair-colour-2']] as const) {
+      // Painted over, so the next version's gets a file of its own.
+      put(`redone/ida_textures/${name}.png`, painted(red));
       put('redone/ida.glb', pictured([red, 0, 0], hair(7)));
       await done('updateAssets', { folders: ['redone'] });
     }

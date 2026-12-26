@@ -14,7 +14,7 @@ import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 
 import type { CommandError } from '@thirdlight/commands';
 
-import { headerKey, importCacheSegments, importedArtifactFile, locateImportedByKey, readHeader, writeHeader, writeImported, type ImportHeader, type ImportKey } from './asset-files';
+import { headerKey, importCacheSegments, importedArtifactFile, locateImportedByKey, readHeader, readHeld, replaceGameFile, writeHeader, writeImported, type ImportHeader, type ImportKey } from './asset-files';
 import { defaultFreeSpace, resolveProjectFile, type ContentConfig, type ContentContext } from './content-store';
 import { sha256HexNative } from './digest';
 import { stageLimitError } from './content-stage';
@@ -156,4 +156,18 @@ export function writeNewGameFile(place: ImportPlace, path: string, bytes: Uint8A
   if (!w.ok) return w;
   const r = resolveProjectFile(ctx, path);
   return { ok: true, written: w.written, file: w.written && r.ok ? writtenFile(r.real, sha256HexNative(bytes)) : null };
+}
+
+/** Put new bytes in a game-folder file's place, while it still holds `over` (held first: `replaceGameFile`). */
+export function replaceGameFolderFile(place: ImportPlace, path: string, bytes: Uint8Array, over: string): { ok: true; written: true; file: HashedFile | null } | { ok: false; error: CommandError } {
+  const ctx = contextOf(place);
+  const w = replaceGameFile(coreOf(place), ctx, path, bytes, over);
+  if (!w.ok) return w;
+  const r = resolveProjectFile(ctx, path);
+  return { ok: true, written: true, file: r.ok ? writtenFile(r.real, sha256HexNative(bytes)) : null };
+}
+
+/** Bytes the project holds by their digest: an upload waiting, or what a replace or a delete took out of the game folder (null: not held). */
+export function heldFile(place: ImportPlace, digest: string): Uint8Array | null {
+  return readHeld(contextOf(place), digest);
 }
