@@ -1,8 +1,18 @@
-# Types (TIMELINE_TRACK_TYPES to WindOctave)
+# Types (TIMELINE_EASINGS to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-timeline-easings"></a>
+### TIMELINE_EASINGS
+
+Declared in `packages/project-model/src/timelines.ts`.
+
+```ts
+/** How a value moves from the previous key to this one (`step`: holds the previous value, then jumps). */
+const TIMELINE_EASINGS: readonly ["linear", "step", "easeIn", "easeOut", "easeInOut"];
+```
 
 <a id="type-timeline-track-types"></a>
 ### TIMELINE_TRACK_TYPES

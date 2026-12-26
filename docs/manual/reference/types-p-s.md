@@ -1,8 +1,18 @@
-# Types (PathPaintGrid to TIMELINE_EASINGS)
+# Types (PATH_PAINT_SIDES to SurfacePresetName)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-path-paint-sides"></a>
+### PATH_PAINT_SIDES
+
+Declared in `packages/project-model/src/vertex-paint.ts`.
+
+```ts
+/** The sides of a path its paint is kept for: the faces to the left and right of travel, and the faces looking up or down. */
+const PATH_PAINT_SIDES: readonly ["left", "right", "top"];
+```
 
 <a id="type-path-paint-grid"></a>
 ### PathPaintGrid
@@ -1533,14 +1543,4 @@ Declared in `packages/commands/src/change-types.ts`.
 ```ts
 /** The three built-in surface-preset names. */
 type SurfacePresetName = 'matte-ground' | 'signal-red' | 'emissive-accent';
-```
-
-<a id="type-timeline-easings"></a>
-### TIMELINE_EASINGS
-
-Declared in `packages/project-model/src/timelines.ts`.
-
-```ts
-/** How a value moves from the previous key to this one (`step`: holds the previous value, then jumps). */
-const TIMELINE_EASINGS: readonly ["linear", "step", "easeIn", "easeOut", "easeInOut"];
 ```

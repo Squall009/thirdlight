@@ -94,6 +94,11 @@ the clip is as long as they need to come to a stop, a second. How long they
 then stand before they go back is **After** in the Character body: longer than
 the stagger and the complaint for those who complain.
 
+**Staggers from recordings:** a
+[motion matching](motion-matching.md#jumps-climbs-and-pushes) state picks a
+stagger that goes as far and as fast as they are thrown, and steps for going
+out of the way and back. The people in the **Motion starter** move that way.
+
 **With your own character** the starter's clips fit when its skeleton has the
 same bone names (`Street.glb`: set **clips for rig of** to your model, see
 [animation-only files](../features/animation.md#animator-controllers)). They

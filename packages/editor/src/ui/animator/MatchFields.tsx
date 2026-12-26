@@ -1,15 +1,15 @@
 /**
  * A matching state's part of the Animator's Inspector: the set of clips it
  * finds its way through (from the model's own file and the animation files
- * for it, one by one or a whole file at once), the bones it goes by (found by
- * themselves unless they are picked), how long a change of clip takes and
- * whether standing feet hold their ground.
+ * for it, one by one or a whole file at once), what each of them is for, the
+ * bones it goes by (found by themselves unless they are picked), how long a
+ * change of clip takes and whether standing feet hold their ground.
  *
  * Browser-only (React).
  */
 import { useState, type JSX } from 'react';
-import type { AnimatorClipRef, AnimatorMatchMotion } from '@thirdlight/project-model';
-import { findFeet } from '@thirdlight/project-model/animator-graph';
+import type { AnimatorClipRef, AnimatorMatchClip, AnimatorMatchMotion, MatchUse } from '@thirdlight/project-model';
+import { findFeet, MATCH_USE_LABELS, MATCH_USES, PARKOUR_MOVES } from '@thirdlight/project-model/animator-graph';
 import { MATCH_BLEND } from '@thirdlight/project-model/limits';
 
 import { NumberField } from '../CommitField';
@@ -29,6 +29,45 @@ export function missingByFile(set: readonly AnimatorClipRef[], clips: readonly C
     files.set(c.assetId, file);
   }
   return [...files.values()];
+}
+
+/** What a clip that is for nothing else is for. */
+export const ON_FOOT = 'On foot';
+/** What names of clips say they are for: the first of these whose words are all in one. Whoever adds a file of thirty clips does not want to say it thirty times. */
+const BY_NAME: readonly (readonly [MatchUse, ...(readonly string[])[]])[] = [
+  ['crouch', ['crouch', 'crouched', 'crouching', 'sneak', 'sneaking']],
+  ['prone', ['prone', 'crawl', 'crawling', 'lying']],
+  ['pushed', ['pushed', 'shoved', 'stagger', 'staggers', 'stumble', 'stumbles', 'knockback']],
+  ['vault', ['vault', 'vaults', 'vaulting']],
+  ['corner', ['corner']],
+  ['grab', ['grab', 'catch']],
+  ['climbUp', ['climb', 'pull', 'mantle'], ['up', 'top', 'over', 'onto']],
+  ['climbUp', ['mantle']],
+  ['hang', ['hang', 'hanging', 'shimmy']],
+  ['jumpUp', ['jump'], ['up', 'wall', 'ledge']],
+  ['leap', ['leap'], ['left', 'right', 'up', 'down', 'ledge']],
+  ['wall', ['wall', 'climb', 'climbing']],
+  ['air', ['fall', 'falling', 'falls', 'airborne']],
+];
+
+/** What a clip is for by its name (undefined: for going about on foot, or its name does not say). */
+export function usedForByName(name: string): MatchUse | undefined {
+  const words = new Set(name.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/));
+  return BY_NAME.find(([, ...each]) => each.every((any) => any.some((w) => words.has(w))))?.[0];
+}
+
+/** The clips of a set by what they are for, on foot first; each with its place in the set. */
+export function clipsByUse(clips: readonly AnimatorMatchClip[]): { use: MatchUse | undefined; title: string; clips: { clip: AnimatorMatchClip; at: number }[] }[] {
+  return [undefined, ...MATCH_USES].flatMap((use) => {
+    const its = clips.flatMap((clip, at) => (clip.use === use ? [{ clip, at }] : []));
+    return its.length === 0 ? [] : [{ use, title: use === undefined ? ON_FOOT : MATCH_USE_LABELS[use], clips: its }];
+  });
+}
+
+/** What a set for somebody who climbs has no clip for (nothing for a set without any such clip). */
+export function movesWithoutClip(clips: readonly AnimatorMatchClip[]): string[] {
+  const has = new Set(clips.map((c) => c.use));
+  return PARKOUR_MOVES.some((move) => has.has(move)) ? PARKOUR_MOVES.filter((move) => !has.has(move)).map((move) => MATCH_USE_LABELS[move]) : [];
 }
 
 /** The feet the bones' names tell of. */
@@ -65,27 +104,53 @@ export function MatchFields({ motion: m, clips, bones, onChange }: MatchFieldsPr
   };
   const sourceOf = (c: AnimatorClipRef): string | null => clips.find((x) => x.assetId === c.assetId)?.source ?? null;
   const files = missingByFile(m.clips, clips);
-  const add = (more: readonly ClipChoice[]): void => onChange({ ...m, clips: [...m.clips, ...more.map(clipRef)] });
+  const used = (c: AnimatorMatchClip, use: MatchUse | undefined): AnimatorMatchClip => ({ assetId: c.assetId, clip: c.clip, duration: c.duration, ...(use !== undefined ? { use } : {}) });
+  const add = (more: readonly ClipChoice[]): void => onChange({ ...m, clips: [...m.clips, ...more.map((c) => used(clipRef(c), usedForByName(c.name)))] });
+  const uncovered = movesWithoutClip(m.clips);
   const seconds = m.clips.reduce((n, c) => n + c.duration, 0);
   return (
     <div aria-label="matching clips">
       <div className="tl-field__label">
         clips ({m.clips.length}, {seconds.toFixed(0)} s)
       </div>
-      <p className="tl-hint">Recorded movement that goes somewhere: standing, starting, walking, running, turning, stopping. What fits the way the object is going best is found in them by itself.</p>
+      <p className="tl-hint">
+        Recorded movement that goes somewhere: standing, starting, walking, running, turning, stopping. What fits the way the object is going best is found in them by itself. A clip of something else plays while the character does that; what it is for is taken from its name when it is added.
+      </p>
       <div className="tl-animator__bones" aria-label="matching clip list">
-        {m.clips.map((c, i) => (
-          <div className="tl-animator__row" key={matchClipKey(c)}>
-            <span className="tl-animator__param">
-              {c.clip}
-              {sourceOf(c) !== null ? ` · ${sourceOf(c)!}` : ''} <small>{c.duration.toFixed(2)} s</small>
-            </span>
-            <button type="button" className="tl-button" aria-label={`remove clip ${c.clip}`} disabled={m.clips.length === 1} title={m.clips.length === 1 ? 'a matching state has a clip at least' : 'Take the clip out of the set'} onClick={() => onChange({ ...m, clips: m.clips.filter((_, q) => q !== i) })}>
-              ×
-            </button>
+        {clipsByUse(m.clips).map(({ use, title, clips: its }) => (
+          <div key={title} role="group" aria-label={title}>
+            <div className="tl-field__label">
+              {title} ({its.length})
+            </div>
+            {its.map(({ clip: c, at }) => (
+              <div className="tl-animator__row" key={matchClipKey(c)}>
+                <span className="tl-animator__param">
+                  {c.clip}
+                  {sourceOf(c) !== null ? ` · ${sourceOf(c)!}` : ''} <small>{c.duration.toFixed(2)} s</small>
+                </span>
+                <select
+                  className="tl-input"
+                  aria-label={`what ${c.clip} is for`}
+                  title="What the character does while this clip may play"
+                  value={use ?? ''}
+                  onChange={(e) => onChange({ ...m, clips: m.clips.map((x, i) => (i === at ? used(x, MATCH_USES.find((u) => u === e.target.value)) : x)) })}
+                >
+                  <option value="">{ON_FOOT}</option>
+                  {MATCH_USES.map((u) => (
+                    <option key={u} value={u}>
+                      {MATCH_USE_LABELS[u]}
+                    </option>
+                  ))}
+                </select>
+                <button type="button" className="tl-button" aria-label={`remove clip ${c.clip}`} disabled={m.clips.length === 1} title={m.clips.length === 1 ? 'a matching state has a clip at least' : 'Take the clip out of the set'} onClick={() => onChange({ ...m, clips: m.clips.filter((_, i) => i !== at) })}>
+                  ×
+                </button>
+              </div>
+            ))}
           </div>
         ))}
       </div>
+      {uncovered.length > 0 && <p className="tl-hint">No clip for: {uncovered.join(', ')}. The clip that comes nearest is shown for these.</p>}
       {files.length > 0 && (
         <select className="tl-input" aria-label="add a clip" value="" onChange={(e) => add(clips.filter((c) => matchClipKey(clipRef(c)) === e.target.value))}>
           <option value="">Add a clip…</option>

@@ -1,8 +1,20 @@
-# Content documents (shell to lighting)
+# Content documents (behaviorGroups to lighting)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The project's content blocks and their fields. Paths with `[]` are list items and `{}` map values.
+
+<a id="content-behaviorGroups"></a>
+## behaviorGroups — Behavior groups
+
+Names an object's behavior can belong to (its Behavior group component); a game mode lists the groups that tick while it is active.
+
+- In every project: no
+- Written by: [`setBehaviorGroups`](ops-detail-r-w.md#op-setBehaviorGroups)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `behaviorGroups` | list of string, identifier, 1–32 chars, distinct | `[]` |  | **Behavior groups.** The group names. |
 
 <a id="content-shell"></a>
 ## shell — Game shell
@@ -221,7 +233,7 @@ The project save document (its version and migrations), the slot count, the engi
 | `thumbnail.height` | int |  | 16 – 512, step 1 | **Height.** Pixels. (required) |
 | `thumbnail.format` | enum: `jpeg`, `webp` |  |  | **Format.** JPEG or WebP. (required) |
 | `thumbnail.quality` | number |  | 0.1 – 1, step 0.05 | **Quality.** Encoder quality. |
-| `settings` | list of JSON: `SettingsField` ([SettingsField](types-p-t.md#type-settings-field)) |  |  | **Settings document.** The fields the game's settings screen writes (ctx.saves.setSetting): { key, type: bool\|number\|string\|enum, default, label?, min?, max?, values?, engine?: music\|sfx\|ui\|quality\|frameRateCap }. |
+| `settings` | list of JSON: `SettingsField` ([SettingsField](types-p-s.md#type-settings-field)) |  |  | **Settings document.** The fields the game's settings screen writes (ctx.saves.setSetting): { key, type: bool\|number\|string\|enum, default, label?, min?, max?, values?, engine?: music\|sfx\|ui\|quality\|frameRateCap }. |
 
 <a id="content-settings"></a>
 ## settings — Gameplay settings

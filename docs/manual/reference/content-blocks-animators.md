@@ -1,4 +1,4 @@
-# Content documents (animators to behaviorGroups)
+# Content documents (animators to modes)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -42,10 +42,11 @@ State machines for model animation.
 | `animators[].states[].motion.children[].clip.duration` | number |  | 0.001 – 600, s | **Length.** The clip length (read from the file). (required; written by a tool) |
 | `animators[].states[].motion.children[].speed` | number |  | 0 – 1000, step 0.1, m/s | **Ground speed.** The ground speed the clip was authored for. Set on every clip, the tree reads its parameter as a ground speed and scales time so the blended speed matches it (feet stay planted between the thresholds). |
 | `animators[].states[].motion.children[].position` | vec2 [x, y] |  | -1000000 – 1000000, step 1 | **Graph position.** Where the blend tree graph draws the clip (editor only). |
-| `animators[].states[].motion.clips` | list of objects, 1–1024 items |  |  | **Clips.** 1–1024 clips of recorded movement that goes somewhere: standing, starting, walking, running, turning, stopping. The state finds the moment in them that goes on best along the way the object is going, several times a second. (required; applies when `kind` is `match`) |
+| `animators[].states[].motion.clips` | list of objects, 1–1024 items |  |  | **Clips.** 1–1024 clips of recorded movement that goes somewhere: standing, starting, walking, running, turning, stopping. The state finds the moment in them that goes on best along the way the object is going, several times a second. Clips of jumps and climbs are for what their use says. (required; applies when `kind` is `match`) |
 | `animators[].states[].motion.clips[].assetId` | asset id (model) |  |  | **Model.** The model the clip is in. (required) |
 | `animators[].states[].motion.clips[].clip` | clip id |  |  | **Clip.** The clip name. (required) |
 | `animators[].states[].motion.clips[].duration` | number |  | 0.001 – 600, s | **Length.** The clip length (read from the file). (required; written by a tool) |
+| `animators[].states[].motion.clips[].use` | enum: `crouch`, `prone`, `pushed`, `air`, `grab`, `hang`, `corner`, `climbUp`, `jumpUp`, `leap`, `wall`, `vault` |  |  | **Used for.** What the character does while the clip may play: how low it is, that somebody pushed it, that it is in the air, or what its hands do (its controller's climbing and vaulting). Of the clips for the same thing the one plays that goes on best from the pose and goes the same way. Absent: it goes about on its feet; a jump in such a clip is found and kept for the air. (choices: `crouch` = Crouched, `prone` = Lying down, `pushed` = Pushed off balance, `air` = In the air, `grab` = Grab an edge, `hang` = Hang, move along, `corner` = Round a corner, `climbUp` = Climb up, `jumpUp` = Jump up to a hold, `leap` = Leap to the next hold, `wall` = Climb a wall, `vault` = Vault) |
 | `animators[].states[].motion.root` | string, boneName, 1–128 chars |  |  | **Travel bone.** The bone that carries the clips over the ground: a root bone made for it, or the hips. Absent: the topmost one that goes anywhere in them. (applies when `kind` is `match`; format boneName) |
 | `animators[].states[].motion.feet` | list of string, boneName, 1–128 chars, 2 items, distinct |  |  | **Feet.** The left and the right foot. Absent: found by the bones' names. (applies when `kind` is `match`) |
 | `animators[].states[].motion.blend` | number | `0.2` | 0 – 2, step 0.05, s | **Fade.** Seconds a change of clip takes. (applies when `kind` is `match`) |
@@ -162,7 +163,7 @@ Shared TypeScript and JSON modules every script can import as @lib/<id>.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `scriptLibraries` | list of JSON: `ScriptLibrary` ([ScriptLibrary](types-p-t.md#type-script-library)) | `[]` |  | **Script libraries.** The project's libraries (each its own file). |
+| `scriptLibraries` | list of JSON: `ScriptLibrary` ([ScriptLibrary](types-p-s.md#type-script-library)) | `[]` |  | **Script libraries.** The project's libraries (each its own file). |
 
 <a id="content-voxelKits"></a>
 ## voxelKits — Voxel kits
@@ -247,13 +248,13 @@ Flat figures' pictures: images cut into frames, and animations made of the frame
 | `spriteSheets[].pages[].normal` | asset id (texture) |  |  | **Normal map.** A normal map of the same size and layout. |
 | `spriteSheets[].pages[].packed` | asset id (texture) |  |  | **Packed map.** Occlusion in red, roughness in green, metalness in blue; the same size and layout. |
 | `spriteSheets[].pages[].emissive` | asset id (texture) |  |  | **Emissive map.** What glows by itself; the same size and layout. |
-| `spriteSheets[].frames` | JSON: `SpriteFrameRow[]` ([SpriteFrameRow](types-p-t.md#type-sprite-frame-row)) |  |  | **Frames.** Rows, whole pixels from the page's top left corner: [id, page, x, y, w, h]; for a trimmed frame then trimX, trimY, fullW, fullH (where the rectangle stands in the frame as drawn, and that frame's size, at most 16384); for a frame with a pivot of its own then pivotX, pivotY. A rectangle outside its page is refused. (required) |
+| `spriteSheets[].frames` | JSON: `SpriteFrameRow[]` ([SpriteFrameRow](types-p-s.md#type-sprite-frame-row)) |  |  | **Frames.** Rows, whole pixels from the page's top left corner: [id, page, x, y, w, h]; for a trimmed frame then trimX, trimY, fullW, fullH (where the rectangle stands in the frame as drawn, and that frame's size, at most 16384); for a frame with a pivot of its own then pivotX, pivotY. A rectangle outside its page is refused. (required) |
 | `spriteSheets[].animations` | list of objects | `[]` |  | **Animations.** What a sprite plays, by name. (required) |
 | `spriteSheets[].animations[].name` | string, name, 1–128 chars |  |  | **Name.** What scripts and animator states call it. (required; format name) |
 | `spriteSheets[].animations[].loop` | bool | `false` |  | **Loop.** Starts again at its end (absent: it stops on its last picture). (stored only when not the default) |
 | `spriteSheets[].animations[].pingPong` | bool | `false` |  | **Ping-pong.** Plays its steps back before it ends or starts again. (stored only when not the default) |
-| `spriteSheets[].animations[].steps` | JSON: `SpriteStepRow[]` ([SpriteStepRow](types-p-t.md#type-sprite-step-row)) |  |  | **Steps.** Rows [milliseconds, ...events] in order: how long each picture stays (whole, 1-600000) and the events it sends as it starts. (required) |
-| `spriteSheets[].animations[].directions` | JSON: `Partial<Record<SpriteDirection, SpriteDirectionFrames>>` ([SpriteDirection](types-p-t.md#type-sprite-direction), [SpriteDirectionFrames](types-p-t.md#type-sprite-direction-frames)) |  |  | **Directions.** The frame of every step for each direction, by the side of the figure the player sees: {front} or {right, left} or {front, right, back, left} or {front, front-right, right, back-right, back, back-left, left, front-left}. A direction is a list of frame ids, one a step, or {mirror: another direction}, that one flipped. All directions share the steps' times and events. (required) |
+| `spriteSheets[].animations[].steps` | JSON: `SpriteStepRow[]` ([SpriteStepRow](types-p-s.md#type-sprite-step-row)) |  |  | **Steps.** Rows [milliseconds, ...events] in order: how long each picture stays (whole, 1-600000) and the events it sends as it starts. (required) |
+| `spriteSheets[].animations[].directions` | JSON: `Partial<Record<SpriteDirection, SpriteDirectionFrames>>` ([SpriteDirection](types-p-s.md#type-sprite-direction), [SpriteDirectionFrames](types-p-s.md#type-sprite-direction-frames)) |  |  | **Directions.** The frame of every step for each direction, by the side of the figure the player sees: {front} or {right, left} or {front, right, back, left} or {front, front-right, right, back-right, back, back-left, left, front-left}. A direction is a list of frame ids, one a step, or {mirror: another direction}, that one flipped. All directions share the steps' times and events. (required) |
 
 <a id="content-biomes"></a>
 ## biomes — Biomes
@@ -334,15 +335,3 @@ Named states of the running game: the input maps, camera, UI documents and ticki
 | `modes[].enter.blendTime` | number |  | 0 – 30, step 0.05, s | **Blend time.** Seconds of the camera blend (absent: the camera's own). |
 | `modes[].enter.fade` | uiDocument id |  |  | **Fade document.** A UI document shown from the switch for the fade time — its show and hide tweens are the fade. |
 | `modes[].enter.fadeTime` | number | `0.5` | 0.05 – 10, step 0.05, s | **Fade time.** Seconds the fade document stays. |
-
-<a id="content-behaviorGroups"></a>
-## behaviorGroups — Behavior groups
-
-Names an object's behavior can belong to (its Behavior group component); a game mode lists the groups that tick while it is active.
-
-- In every project: no
-- Written by: [`setBehaviorGroups`](ops-detail-r-w.md#op-setBehaviorGroups)
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `behaviorGroups` | list of string, identifier, 1–32 chars, distinct | `[]` |  | **Behavior groups.** The group names. |

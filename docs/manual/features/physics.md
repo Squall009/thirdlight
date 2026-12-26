@@ -465,8 +465,11 @@ rider) stay so until they have come apart.
 ([Animation](animation.md)), and the trigger `bumped` with `bumpX` and `bumpZ`:
 where they were pushed to from their own point of view, 1 being right and
 forward. So one controller plays a walk for a walker, a stagger for a bump
-from the left and another for one from behind. **Drives animators** off leaves
-all of them to scripts.
+from the left and another for one from behind. A
+[motion matching](../guides/motion-matching.md) state needs none of these: it
+knows how fast and which way they are thrown, when they will stand again, when
+they step aside or go back, and picks recorded steps that go there. **Drives
+animators** off leaves all of them to scripts.
 
 **What hits what.** A bump in which the two come together at the **Impact
 speed** (1 m/s) or faster is an `impact` event for both, as for a loose

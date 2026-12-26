@@ -64,16 +64,18 @@ small game to take apart, whose rules are scripts of the project made from it:
   pixels are on. How it is put together:
   [A scene in this look](sprites.md#a-scene-in-this-look). Its pictures and
   its setup are written by `templates/starter-sprites/tools/build-template.mts`.
-- `templates/starter-motion` ("Motion starter"): a walled yard to walk about
-  in, with posts to go round, steps up to a deck and two crates to jump on.
-  The starters' character moves by [motion matching](../guides/motion-matching.md)
-  on 25 recorded clips, and **M** goes to a blend tree of its usual clips and
-  back (a script of the template's). The motion is the Open Motion Project's
-  (ACCAD, The Ohio State University, CC BY 3.0): a game that keeps it keeps
-  the credit the HUD shows, or gives it in its own credits. The clips were
+- `templates/starter-motion` ("Motion starter"): a walled, tiled yard with a
+  climbing course, a ladder of ledges, a square with people to walk into and
+  shove, and posts, steps and crates. The starters' character and the people
+  move by [motion matching](../guides/motion-matching.md) on 102 clips:
+  recorded walks, runs, sidesteps, jumps and pushes, and climbing moves made
+  by hand. **M** takes everybody to an ordinary animator with a state for each
+  move, and back (a script of the template's). The recordings are from three
+  sets under CC BY licences (its `provenance.json`): a game that keeps them
+  keeps the credit the HUD shows, or gives it in its own credits. They were
   carried over to the character's skeleton by
-  `templates/starter-motion/tools/build-motion.mts`; its setup is written by
-  `build-template.mts` beside it.
+  `templates/starter-motion/tools/build-motion.mts`; the climbing moves are
+  made by `build-climb.mts` and its setup by `build-template.mts` beside it.
 - `templates/starter-climb` ("Climbing starter"): a yard to
   [climb through](../guides/climbing.md): fences to jump over, a terrace, a
   gap to an edge, a tower with a sill round it, a climbing wall, ledges to

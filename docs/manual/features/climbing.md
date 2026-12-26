@@ -132,8 +132,11 @@ object, is switched off and on:
 
 ## Animating it
 
-The player's animator gets four parameters by itself, when its controller
-defines them:
+There are two ways. In a [motion matching](../guides/motion-matching.md) state
+a clip says which move it is for, and the state picks and times it by itself:
+no parameters, no transitions. Or draw a state for each move. The player's
+animator gets four parameters for that by itself, when its controller defines
+them:
 
 | Parameter | What it is |
 |---|---|
