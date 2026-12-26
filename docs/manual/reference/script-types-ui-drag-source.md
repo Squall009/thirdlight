@@ -1,8 +1,52 @@
-# Script API types (from `RosterJoinEntry`)
+# Script API types (from `UiDragSource`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-ui-drag-source"></a>
+## `UiDragSource`
+
+```ts
+/** Where a dropped widget came from (a `drop` event's source in the same document). */
+export interface UiDragSource {
+  /** The dragged widget's id. */
+  readonly widget: string;
+  /** The list item it was dragged from (its index), when it is in a list template. */
+  readonly index?: number;
+}
+```
+
+<a id="script-type-declared-property"></a>
+## `DeclaredProperty`
+
+```ts
+export interface DeclaredProperty {
+  key: string;
+  label: string;
+  type: PropertyType;
+  default: PropertyValue;
+  min?: number;
+  max?: number;
+  step?: number;
+  maxLength?: number;
+  values?: string[];
+  bounds?: PropertyBounds;
+  /**
+   * Who may see and set the property. `public` (the default; the
+   * canonical form omits it) is shown in the Inspector of every object
+   * carrying the behavior and overridable per object; `private` is neither
+   * shown nor overridable — the script always reads `default`.
+   */
+  visibility?: PropertyVisibility;
+  /** The Inspector section the property is listed in (1–64 characters). */
+  group?: string;
+  /** A heading shown above the property in the Inspector (1–64 characters). */
+  header?: string;
+  /** The hover help of the property's field (1–256 characters). */
+  tooltip?: string;
+}
+```
 
 <a id="script-type-roster-join-entry"></a>
 ## `RosterJoinEntry`
@@ -645,6 +689,33 @@ export interface VoxelBox {
  * end, or no world loaded).
  */
 export type VoxelPathStatus = 'found' | 'partial' | 'unreachable' | 'unknown';
+```
+
+<a id="script-type-nav-avoid"></a>
+## `NavAvoid`
+
+```ts
+/** Ground a way goes round where it can. */
+export interface NavAvoid {
+  /** Its middle. */
+  readonly at: readonly [number, number, number];
+  /** How far from its middle it reaches (m). */
+  readonly radius: number;
+  /** How much longer the way round may be: a metre through its middle counts as so many metres more, less toward its rim. */
+  readonly cost: number;
+}
+```
+
+<a id="script-type-nav-path-status"></a>
+## `NavPathStatus`
+
+```ts
+/**
+ * How a question for a way ended: `found` (it leads to the point, or to the place nearest to it within 2 m where the
+ * walker fits), `partial` (one cannot get there: it leads as near as one gets), `unreachable` (one cannot get any
+ * nearer, or does not stand on a floor).
+ */
+export type NavPathStatus = 'found' | 'partial' | 'unreachable';
 ```
 
 <a id="script-type-net-connection-state"></a>

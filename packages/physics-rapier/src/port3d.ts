@@ -31,6 +31,7 @@ import { ALL_BUT_STAND_INS, CollisionGroups } from './groups3d';
 import { inPlane, isPlane, lockBody, onPlane, planePose } from './plane3d';
 import { markOneWay, OneWaySweeps, type OneWayShape } from './oneway3d';
 import { characterRoom3D, clearanceAt, type RoomWorld } from './room3d';
+import { Solids3D } from './solids3d';
 import { createStepUp, type Stepping, type WallMet } from './step-up3d';
 import { resizeCharacter3D, restoreHeights3D, type CapsuleShape3D } from './resize3d';
 import { estimateStaticBodyBytes3D } from './memory3d';
@@ -757,16 +758,17 @@ function furtherCharacters3D(world: () => RAPIER.World, further: Map<string, Cha
  * kinematic body ignores Rapier's locks), where each was posed kept; the
  * largest move from where it was posed last.
  */
-function poseKinematics(poses: readonly KinematicPose3D[], bodies: ReadonlyMap<string, RAPIER.RigidBody>, staticSpecs: ReadonlyMap<string, StaticColliderSpec3D>, kinematicAt: Map<string, PhysicsVec3>): number {
+function poseKinematics(poses: readonly KinematicPose3D[], bodies: ReadonlyMap<string, RAPIER.RigidBody>, staticSpecs: ReadonlyMap<string, StaticColliderSpec3D>, kinematicAt: Map<string, PhysicsVec3>, solids: Solids3D): number {
   let moved = 0;
   for (const given of poses) {
     const body = bodies.get(given.entityId);
     if (body === undefined || !body.isKinematic()) continue;
-    const plane = staticSpecs.get(given.entityId)?.plane;
-    const pose = plane !== undefined ? planePose(given.position, given.rotation, plane) : given;
+    const spec = staticSpecs.get(given.entityId);
+    const pose = spec?.plane !== undefined ? planePose(given.position, given.rotation, spec.plane) : given;
     const was = kinematicAt.get(given.entityId);
     if (was !== undefined) moved = Math.max(moved, Math.hypot(pose.position.x - was.x, pose.position.y - was.y, pose.position.z - was.z));
     kinematicAt.set(given.entityId, { x: pose.position.x, y: pose.position.y, z: pose.position.z });
+    solids.posed(spec, body, pose.position, pose.rotation);
     body.setNextKinematicTranslation({ x: pose.position.x, y: pose.position.y, z: pose.position.z });
     body.setNextKinematicRotation({ x: pose.rotation.x, y: pose.rotation.y, z: pose.rotation.z, w: pose.rotation.w });
   }
@@ -784,6 +786,8 @@ interface PlaneLockParts {
   bodyOf: (characterId: string | undefined, op: string) => CharacterBody3D;
   at: (b: CharacterBody3D, p: PhysicsVec3) => PhysicsVec3;
   assertLive: (op: string) => void;
+  /** A body was put on its plane. */
+  moved: (entityId: string) => void;
 }
 
 /** Locking colliders' bodies or a character to a plane, and freeing them, at a step boundary. */
@@ -818,6 +822,7 @@ function planeLocks3D(d: PlaneLockParts): Pick<RapierPhysicsPort3D, 'setBodyPlan
       // pipeline update for the whole batch, with no time passing (a step of
       // the run's length would move dynamic bodies on by a step).
       if (moved) d.refresh();
+      for (const { entityId } of changes) d.moved(entityId);
       return done;
     },
 
@@ -862,7 +867,7 @@ const NO_HEIGHTS = new Float32Array(0);
  * A streamed world's chunk meshes and terrain tiles stay in memory once.
  */
 function keptSpec(spec: StaticColliderSpec3D): StaticColliderSpec3D {
-  const empty = (s: ColliderPrimitive3D): ColliderPrimitive3D => (s.type === 'mesh' ? { type: 'mesh', vertices: [], indices: [] } : s.type === 'heightfield' ? { ...s, heights: NO_HEIGHTS } : s);
+  const empty = (s: ColliderPrimitive3D): ColliderPrimitive3D => (s.type === 'mesh' ? { ...s, vertices: [], indices: [] } : s.type === 'heightfield' ? { ...s, heights: NO_HEIGHTS } : s);
   const shape = spec.shape as ColliderShape3D;
   if (shape.type === 'compound') return shape.parts.some((p) => heavyShape(p.shape)) ? { ...spec, shape: { type: 'compound', parts: shape.parts.map((p) => (heavyShape(p.shape) ? { ...p, shape: empty(p.shape) } : p)) } } : spec;
   return heavyShape(shape) ? { ...spec, shape: empty(shape) } : spec;
@@ -988,6 +993,28 @@ function characterOrders3D(d: { world: () => RAPIER.World; bodyOf: (characterId:
   };
 }
 
+/** What the port keeps of the bodies it made. */
+interface BodyRecords {
+  readonly bodies: Map<string, RAPIER.RigidBody>;
+  readonly staticSpecs: Map<string, StaticColliderSpec3D>;
+  readonly collidersOf: Map<string, RAPIER.Collider[]>;
+  readonly infoByHandle: Map<number, Collider3DInfo>;
+  readonly kinematicAt: Map<string, PhysicsVec3>;
+}
+
+/** Takes bodies out of the world and out of what is kept of them (one pass over the collider records for all of them). */
+function takeOut(world: RAPIER.World, entityIds: readonly string[], records: BodyRecords): void {
+  const gone = new Set<unknown>();
+  for (const id of entityIds) {
+    const body = records.bodies.get(id);
+    if (body === undefined) continue;
+    gone.add(body);
+    world.removeRigidBody(body);
+    for (const byId of [records.bodies, records.staticSpecs, records.collidersOf, records.kinematicAt]) byId.delete(id);
+  }
+  if (gone.size > 0) for (const [handle, info] of [...records.infoByHandle]) if (gone.has(info.body)) records.infoByHandle.delete(handle);
+}
+
 function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, further: Map<string, CharacterBody3D>, config: PhysicsInitConfig3D, staticSpecs: Map<string, StaticColliderSpec3D>, bodies: Map<string, RAPIER.RigidBody>, infoByHandle: Map<number, Collider3DInfo>, groups: CollisionGroups, collidersOf: Map<string, RAPIER.Collider[]>): Omit<RapierPhysicsPort3D, 'staticBodyBytes'> {
   /** The world (`restartWorld` replaces it). */
   let world = initialWorld;
@@ -1015,7 +1042,8 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     for (const handle of [...[primary, ...further.values()].map((b) => b.collider.handle), ...loose.standIns()]) characterHandles.add(handle);
     othersOut = characterHandles.size > 1 ? (c) => !characterHandles.has(c.handle) : undefined;
   };
-  const loose = new LooseBodies({ world: () => world, specs: staticSpecs, bodies, collidersOf, entityOf: (h) => infoByHandle.get(h)?.entityId, characterOf: (h) => characterOfCapsule(primary, further, h), character: (id) => bodyOf(id, 'meet'), stepsUp: (id, toward, gap): boolean => stepsUp(bodyOf(id, 'meet'), toward, gap), groups, standInsChanged: () => listCharacters(), solver: config.solver });
+  const solids = new Solids3D({ specs: staticSpecs, bodies, collidersOf, whole: wholeSpec });
+  const loose = new LooseBodies({ world: () => world, specs: staticSpecs, bodies, collidersOf, entityOf: (h) => infoByHandle.get(h)?.entityId, characterOf: (h) => characterOfCapsule(primary, further, h), character: (id) => bodyOf(id, 'meet'), stepsUp: (id, toward, gap): boolean => stepsUp(bodyOf(id, 'meet'), toward, gap), groups, standInsChanged: () => listCharacters(), moved: solids.changed, solver: config.solver });
   listCharacters();
   /** What came, went or was placed is seen by the queries after a pipeline update: with loose bodies one in which no time passes (they would move on). */
   const refresh = (): void => (loose.count === 0 ? void world.step() : loose.refresh());
@@ -1063,6 +1091,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
   let kinematicPoses: readonly KinematicPose3D[] = [];
   const kinematicAt = new Map<string, PhysicsVec3>();
   let kinematicMoved = 0;
+  const records: BodyRecords = { bodies, staticSpecs, collidersOf, infoByHandle, kinematicAt };
   /** The bodies at rest for the current sweep, with the velocities they get back after it. */
   const stilled: StilledBody[] = [];
   const assertLive = (op: string): void => {
@@ -1132,7 +1161,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
    * posed on it: a kinematic body ignores Rapier's locks.
    */
   function poseMovers(measure: boolean): void {
-    const moved = poseKinematics(kinematicPoses, bodies, staticSpecs, kinematicAt);
+    const moved = poseKinematics(kinematicPoses, bodies, staticSpecs, kinematicAt, solids);
     if (measure) kinematicMoved = moved;
     kinematicPoses = [];
   }
@@ -1491,9 +1520,9 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       // Not built yet: kept as they are, for the first build.
       if (deferred) {
         for (const spec of specs) staticSpecs.set(spec.entityId, spec);
+        for (const spec of specs) solids.changed(spec.entityId);
         return;
       }
-      const added: { id: string; body: RAPIER.RigidBody }[] = [];
       try {
         for (const spec of specs) {
           const a = addStaticBody(world, spec, groups);
@@ -1501,44 +1530,28 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
           staticSpecs.set(spec.entityId, keptSpec(spec));
           collidersOf.set(spec.entityId, a.colliders.map((c) => c.collider));
           for (const c of a.colliders) infoByHandle.set(c.collider.handle, c.info);
-          added.push({ id: spec.entityId, body: a.body });
         }
       } catch (e) {
-        for (const a of added) {
-          for (const [handle, info] of [...infoByHandle]) if (info.body === a.body) infoByHandle.delete(handle);
-          world.removeRigidBody(a.body);
-          bodies.delete(a.id);
-          staticSpecs.delete(a.id);
-          collidersOf.delete(a.id);
-        }
+        takeOut(world, specs.map((spec) => spec.entityId), records);
         relistOneWay();
         throw e;
       }
       relistOneWay();
       refresh();
+      for (const spec of specs) solids.changed(spec.entityId);
     },
 
     removeStaticColliders(entityIds: readonly string[]): void {
       assertLive('removeStaticColliders');
       if (deferred) {
         for (const id of entityIds) staticSpecs.delete(id);
+        for (const id of entityIds) solids.changed(id);
         return;
       }
-      // One pass over the collider records for the whole batch.
-      const gone = new Set<unknown>();
-      for (const id of entityIds) {
-        const body = bodies.get(id);
-        if (body === undefined) continue;
-        gone.add(body);
-        world.removeRigidBody(body);
-        bodies.delete(id);
-        staticSpecs.delete(id);
-        collidersOf.delete(id);
-        kinematicAt.delete(id);
-      }
-      if (gone.size > 0) for (const [handle, info] of [...infoByHandle]) if (gone.has(info.body)) infoByHandle.delete(handle);
+      takeOut(world, entityIds, records);
       relistOneWay();
       refresh();
+      for (const id of entityIds) solids.changed(id);
     },
 
     restartWorld(origins?: readonly { characterId?: string; position: PhysicsVec3 }[]): void {
@@ -1556,13 +1569,16 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       kinematicAt.clear();
       kinematicMoved = 0;
       stilled.length = 0;
+      solids.restarted();
     },
 
     ...furtherCharacters3D(() => world, further, config.controller, assertLive, listCharacters),
 
     bodies: loose,
 
-    ...planeLocks3D({ refresh: () => loose.refresh(), staticSpecs, bodies, kinematicAt, deferred: () => deferred, bodyOf, at, assertLive }),
+    solids,
+
+    ...planeLocks3D({ refresh: () => loose.refresh(), staticSpecs, bodies, kinematicAt, deferred: () => deferred, bodyOf, at, assertLive, moved: solids.changed }),
 
     diagnostics(): Rapier3DDiagnostics {
       return released ?? counters();

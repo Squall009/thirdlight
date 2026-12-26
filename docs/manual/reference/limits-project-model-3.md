@@ -64,6 +64,14 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-repeated-row-entity-ids-max"></a>`REPEATED_ROW_ENTITY_IDS_MAX` | `4` | The objects a folded row names (the count says how many copies there were). |
 
+<a id="limits-project-model--roster"></a>
+## `roster.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-max-player-name"></a>`MAX_PLAYER_NAME` | `32` | The longest player name (it is drawn over a head or in a list). |
+| <a id="limit-max-roster-entries"></a>`MAX_ROSTER_ENTRIES` | `128` | Roster entries one frame carries (a whole game coming in at once: everybody joins and is handed a character); more wait for the next. |
+
 <a id="limits-project-model--save-schema"></a>
 ## `save-schema.ts`
 
@@ -270,10 +278,3 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-kit-limits"></a>`KIT_LIMITS` | `{"descriptionChars":1024,"piecesPerSlot":8,"weightMax":1000}` | A kit's limits: its description's length, the weighted pieces a slot holds (as many as a block type has looks) and a piece's weight range (a block look's), which a voxel kit's slot meshes share. |
 | <a id="limit-voxel-kit-limits"></a>`VOXEL_KIT_LIMITS` | `{"gameDataDepth":32,"materialIdMax":4095,"weightMax":1000,"jitterMax":4,"sheetSizeMin":16,"sheetSizeMax":16384}` |  |
-
-<a id="limits-project-model--voxel-materials"></a>
-## `voxel-materials.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-voxel-material-limits"></a>`VOXEL_MATERIAL_LIMITS` | `{"idMin":1,"idMax":4095,"tileMetresMin":0.5,"tileMetresMax":64,"heightDepthMax":0.25,"heightDepthDefault":0.02,"blendMetresMax":0.5,"blendMetresDefault":0.25,"gasColorDefault":"#ffffff","gasDensityDefault":0.5,"gasDensityMax":8,"gasLitDefault":1,"gasGlowMax":4,"gasNoiseMetresMin":0.5,"gasNoiseMetresMax":64,"gasRegrowSecondsMin":0.5,"gasRegrowSecondsMax":600,"gasRegrowSecondsDefault":4}` |  |

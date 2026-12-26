@@ -179,14 +179,6 @@ The limits and defaults `@thirdlight/runtime` defines, by source file. Values ar
 |---|---|---|
 | <a id="limit-physics-query-limit"></a>`PHYSICS_QUERY_LIMIT` | `1024` | At most this many physics queries (rays, overlaps, picks; 2D and 3D) a step, for every script together: a runtime budget. A game's agents each test line of sight and probe around them every step; 1,024 rays cost Rapier about 1.6 ms in a scene of 16,384 colliders (measured). Beyond it a query finds nothing (warned once in 3D). |
 
-<a id="limits-runtime--player-input"></a>
-## `player-input.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-max-player-name"></a>`MAX_PLAYER_NAME` | `32` | The longest player name (it is drawn over a head or in a list). |
-| <a id="limit-max-roster-entries"></a>`MAX_ROSTER_ENTRIES` | `128` | Roster entries one frame carries (a whole game coming in at once: everybody joins and is handed a character); more wait for the next. |
-
 <a id="limits-runtime--presentation-requests"></a>
 ## `presentation-requests.ts`
 

@@ -2,7 +2,7 @@
  * The one hook on three's `NodeMaterial.setupObserver`: the features whose
  * draws read what three's refresh check does not know of (an instance set's
  * GPU copies, copies culled on the GPU, skinned batches' palette pool, the surface cache's lookup buffer
- * made anew when it grows, the see-through mask's subject bits)
+ * made anew when it grows, the projected decals' buffer and pages, the see-through mask's subject bits)
  * each add a rule that answers a full refresh when their own state changed.
  * Innermost, the static draws' rule stands in for three's own compare, which
  * three skips for an object marked `static` (`static-draws.ts`): the feature
@@ -16,7 +16,7 @@
  * which stops at an inner full refresh, asks last.
  */
 import type * as THREE from 'three';
-import { NodeMaterial, NodeMaterialObserver, type NodeBuilder } from 'three/webgpu';
+import { NodeMaterial, NodeMaterialObserver, RenderObjectRefreshType, type NodeBuilder } from 'three/webgpu';
 import { cameraRelativeModelView } from './camera-relative';
 import { readsByInputs } from './node-inputs';
 
@@ -45,7 +45,7 @@ export type NeedsRefresh = (renderObject: RefreshDraw, frame: unknown) => number
 export type RefreshRule = (needs: NeedsRefresh, builder: NodeBuilder, material: THREE.Material) => NeedsRefresh | null;
 
 /** The rules' order, innermost first. */
-const RULE_ORDER = ['static-draws', 'node-inputs', 'culled-copies', 'skin-palettes', 'gpu-copies', 'copy-rows', 'surface-table', 'see-through'] as const;
+const RULE_ORDER = ['static-draws', 'node-inputs', 'culled-copies', 'skin-palettes', 'gpu-copies', 'copy-rows', 'surface-table', 'projected-decals', 'see-through'] as const;
 
 const rules: (RefreshRule | undefined)[] = RULE_ORDER.map(() => undefined);
 /** Whether three's observer step was there to hook (null: not looked yet). */
@@ -59,6 +59,22 @@ let hooked: boolean | null = null;
 export function addRefreshRule(feature: (typeof RULE_ORDER)[number], rule: RefreshRule): boolean {
   rules[RULE_ORDER.indexOf(feature)] = rule;
   return hookObserver();
+}
+
+/**
+ * `needs`, and one full refresh of each draw after what its program binds was replaced (`owner.revision` moved). three
+ * binds the buffer or texture a node's `value` was swapped for only on a full refresh, and an unchanged draw of a
+ * material without nodes of its own gets none: it would go on with the one before, and once that is destroyed WebGPU
+ * refuses every pass the draw is in.
+ */
+export function refreshOnReplaced(needs: NeedsRefresh, owner: { readonly revision: number }): NeedsRefresh {
+  const seen = new WeakMap<object, number>();
+  return (renderObject, frame) => {
+    const refresh = needs(renderObject, frame);
+    if (seen.get(renderObject) === owner.revision) return refresh;
+    seen.set(renderObject, owner.revision);
+    return RenderObjectRefreshType.FULL;
+  };
 }
 
 /** What three's compare reads of a draw's lights: those with a map or a shadow, noted when it first saw the draw, and those now. */

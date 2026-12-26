@@ -1,0 +1,17 @@
+{
+  "name": "@thirdlight/nav",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Thirdlight navigation: the floors of a level read from what characters collide with, the ways over them and the places on them. Pure and counted (no clock), no three.js, no I/O, so a run gives the same ways on the page, in the simulation worker and in an exported game.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@thirdlight/shared": "0.1.0"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "sideEffects": false
+}

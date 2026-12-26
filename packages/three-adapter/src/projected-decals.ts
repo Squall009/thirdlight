@@ -57,7 +57,7 @@ import type { N } from './effects-tsl';
 import { heldSightOf } from './held-sight';
 import { isLit } from './local-lights';
 import { MaterialVariants, renderCallOf } from './material-variant';
-import { NO_FIXED_NODES_KEY } from './observer-refresh';
+import { NO_FIXED_NODES_KEY, addRefreshRule, refreshOnReplaced } from './observer-refresh';
 import { untransformedTexture } from './texel-texture-node';
 import { decalDrawOf } from './mesh-decals';
 import { freshTexture as fresh } from './region-texture';
@@ -179,6 +179,8 @@ export class ProjectedDecals {
   drawnObjects = new Map<THREE.Object3D, number>();
   lastDrawnObjects = new Map<THREE.Object3D, number>();
   private nodes: DecalNodes | null = null;
+  /** What the programs bind; its revision counts the data buffers and page arrays that took another's place. */
+  readonly bound = { revision: 0 };
   /** The decals' world boxes and layers by table row, a coarse grid of them, the layers any decal marks. */
   private boxes: (DecalHitBox | undefined)[] = [];
   private live = 0;
@@ -216,6 +218,7 @@ export class ProjectedDecals {
     if (this.pages === next) return;
     this.pages = next;
     if (this.nodes !== null) this.nodes.pages.value = next;
+    this.bound.revision += 1;
   }
 
   /**
@@ -228,11 +231,12 @@ export class ProjectedDecals {
     this.said = true;
   }
 
-  /** Swap in a new data buffer (grown); the nodes follow. */
+  /** Swap in a new data buffer (grown); the nodes follow, and each draw binds it before it is drawn again. */
   setData(data: THREE.StorageBufferAttribute): void {
     if (data === this.data) return;
     this.data = data;
     if (this.nodes !== null) this.nodes.data.value = data;
+    this.bound.revision += 1;
   }
 
   /** The decals' boxes by table row (undefined: a row not in use), all at once. */
@@ -796,6 +800,10 @@ export function copyTint(builder: THREE.NodeBuilder): N | null {
 export function installProjectedDecalSteps(): void {
   if (installed) return;
   installed = true;
+  addRefreshRule('projected-decals', (needs, builder, material) => {
+    const decals = decalsFor(material as THREE.NodeMaterial, builder);
+    return decals === null ? null : refreshOnReplaced(needs, decals.bound);
+  });
   type Step = (this: THREE.NodeMaterial, builder: N) => N;
   const proto = THREE.NodeMaterial.prototype as unknown as Record<'setupDiffuseColor' | 'setupAmbientOcclusion' | 'setupNormal' | 'setupLighting', Step>;
   const standard = THREE.MeshStandardNodeMaterial.prototype as unknown as { setupVariants: Step; setupSpecular(this: unknown): void };

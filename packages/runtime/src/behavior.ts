@@ -29,6 +29,7 @@
  */
 import { ID_RE } from '@thirdlight/project-model';
 import type { BehaviorSplines } from './splines';
+import type { BehaviorNav } from './nav-api';
 import type { BehaviorVoxels } from './voxel-api';
 import type { BehaviorWater } from './water-api';
 import type { BehaviorEntityHandle } from './entity-access';
@@ -252,6 +253,11 @@ export interface BehaviorContext {
    * refused); optional, like `grid` and `surface`, because contexts made outside the runtime (tools, tests) may leave it out.
    */
   readonly voxels?: BehaviorVoxels;
+  /**
+   * Ways over what is solid in the loaded scenes — the way a walker of a size goes from one place to another, the nearest
+   * place to stand, whether one can walk straight. Optional like `voxels`.
+   */
+  readonly nav?: BehaviorNav;
   /**
    * The fluids of the loaded voxel worlds — the fluid at a point (depth, surface height with its waves, flow), the first
    * surface a ray crosses, and the objects that went in or came out. Optional like `voxels`.
@@ -1065,8 +1071,8 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
         if (src.sockets !== undefined) fields['sockets'] = { value: src.sockets, enumerable: true };
         // Debug commands (the handler, when given, runs once per call of this step).
         if (src.debug !== undefined) fields['debug'] = { value: debugOf(src.debug), enumerable: true };
-        // The splines, the voxel worlds, the network, the parts characters wear and who plays.
-        for (const k of ['splines', 'voxels', 'water', 'net', 'parts', 'players'] as const) if (src[k] !== undefined) fields[k] = { value: src[k], enumerable: true };
+        // The splines, the voxel worlds, the ways, the network, the parts characters wear and who plays.
+        for (const k of ['splines', 'voxels', 'nav', 'water', 'net', 'parts', 'players'] as const) if (src[k] !== undefined) fields[k] = { value: src[k], enumerable: true };
         // Graph-material parameters per object.
         if (src.materials !== undefined) fields['materials'] = { value: src.materials, enumerable: true };
         // Project saves.
