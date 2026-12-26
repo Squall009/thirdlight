@@ -301,7 +301,7 @@ function validateContentV3Value(doc: Record<string, unknown>, version: 3 | 4 = 3
     if (errors.length === before) validatePlayersReferences(doc, errors);
   }
   // How the game is played online (v4): several players' game.
-  if (version === 4 && doc['online'] !== undefined && !same('online', 'players')) {
+  if (version === 4 && doc['online'] !== undefined && !same('online', 'players', 'scenes', 'modes')) {
     validateOnline(doc['online'], '/online', errors);
     validateOnlineReferences(doc, errors);
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { compareNames, hasEveryWord, NAME_RANKS, nameRank, searchText } from './text-match';
+import { closestText, compareNames, hasEveryWord, NAME_RANKS, nameRank, searchText } from './text-match';
 
 const rank = (typed: string, name: string): number => nameRank(searchText(typed)!, name);
 
@@ -36,6 +36,13 @@ describe('finding by typed text', () => {
 
   it('orders names in any case, numbers by their value', () => {
     expect(['wall 10', 'Wall 9', 'arch'].sort(compareNames)).toEqual(['arch', 'Wall 9', 'wall 10']);
+  });
+
+  it('finds the word a misspelt one was meant to be, and none for a word of its own', () => {
+    const words = ['password', 'port', 'max_players', 'name'];
+    expect(['pasword', 'Password', 'max_player', 'maxplayers', 'prot', 'nmae'].map((w) => closestText(w, words))).toEqual(['password', 'password', 'max_players', 'max_players', 'port', 'name']);
+    expect(['colour', 'x', ''].map((w) => closestText(w, words))).toEqual([null, null, null]);
+    expect(closestText('port', [])).toBeNull();
   });
 
   it('ranks a name whose small letters are longer without reading the wrong place', () => {

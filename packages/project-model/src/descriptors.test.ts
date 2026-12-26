@@ -1032,9 +1032,9 @@ function runAllProbes(): void {
   probe('netEndpoints', contentErrors, contentDoc({ netEndpoints: [{ id: 'game', url: 'wss://game.example.com/socket', playUrl: 'ws://localhost:9001/game', address: 'player' }] }), '/netEndpoints', block('netEndpoints'), 'netEndpoints:');
   // The players (the shape validator; the prefab it names is the project's check). A higher count needs the count over it raised first.
   probe('players', (v) => errorsOf((e) => validatePlayers(v, '', e)), { max: 8, local: 4, start: 1, join: 'script', joinAction: 'join', character: 'pre-a', arrive: 'spawn', unplayed: 'stay' }, '', block('players'), 'players:');
-  // Online play (the shape validator; that the game is for several players is the project's check): an option of each kind.
+  // Online play (the shape validator; that the game is for several players, and which scenes and modes it has, is the project's check): an option of each kind.
   for (const o of [{ id: 'friendly_fire', type: 'switch', default: false, label: 'Friendly fire', help: 'Players can hurt each other.' }, { id: 'rounds', type: 'number', default: 3, min: 1, max: 9, whole: true }, { id: 'motd', type: 'text', default: 'hi' }, { id: 'level', type: 'choice', default: 'hard', choices: ['easy', 'hard'] }]) {
-    probe(`online (${o.type})`, (v) => errorsOf((e) => validateOnline(v, '', e)), { port: 27800, rate: 20, menu: false, options: [o] }, '', block('online'), 'online:');
+    probe(`online (${o.type})`, (v) => errorsOf((e) => validateOnline(v, '', e)), { port: 27800, rate: 20, menu: false, scene: 'main', mode: 'play', options: [o] }, '', block('online'), 'online:');
   }
   probe('collisionLayers', contentErrors, contentDoc({ collisionLayers: ['props', 'units'] }), '/collisionLayers', block('collisionLayers'), 'collisionLayers:');
   // The project save schema.

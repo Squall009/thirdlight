@@ -16,7 +16,7 @@ const option = (o: Record<string, unknown>): string[] => problems({ options: [o]
 describe('content.online', () => {
   it('may be empty: everything has a default', () => {
     expect(problems({})).toEqual([]);
-    expect(resolveOnline({})).toEqual({ port: ONLINE_DEFAULTS.port, rate: 30, menu: true, options: [] });
+    expect(resolveOnline({})).toEqual({ port: ONLINE_DEFAULTS.port, rate: 30, menu: true, scene: null, mode: null, options: [] });
     expect(resolveOnline({ port: 4000, menu: false })).toMatchObject({ port: 4000, menu: false, rate: 30 });
   });
 
@@ -54,6 +54,19 @@ describe('content.online', () => {
     expect(of({ online: {} })).toEqual(['reference_missing /online']);
     expect(of({ online: {}, players: { max: 1 } })).toEqual(['reference_missing /online']);
     expect(of({ players: { max: 1 } })).toEqual([]);
+  });
+
+  it('starts on a server with a scene and a mode of the project', () => {
+    const of = (online: OnlineConfig): string[] => {
+      const errors: ModelErrorV2[] = [];
+      validateOnlineReferences({ online, players: { max: 4 }, scenes: [{ sceneId: 'title', name: 'Title' }, { sceneId: 'cave', name: 'Cave' }], modes: [{ modeId: 'menu' }, { modeId: 'play' }] }, errors);
+      return errors.map((e) => `${e.code} ${e.path}`);
+    };
+    expect(of({ scene: 'cave', mode: 'play' })).toEqual([]);
+    expect(of({ scene: 'attic', mode: 'edit' })).toEqual(['reference_missing /online/scene', 'reference_missing /online/mode']);
+    expect(problems({ scene: '', mode: 3 })).toEqual(['field_value /scene', 'field_value /mode']);
+    expect(canonicalOnline({ mode: 'play', scene: 'cave' })).toEqual({ scene: 'cave', mode: 'play' });
+    expect(resolveOnline({ scene: 'cave' })).toMatchObject({ scene: 'cave', mode: null });
   });
 
   it('is rebuilt field by field in one order', () => {

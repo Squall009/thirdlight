@@ -1,5 +1,5 @@
 /** The descriptor of `content.online` (online.ts): the project's Online play settings. */
-import { bool, enm, int, list, num, obj, str, when } from './descriptor-builders';
+import { bool, enm, int, list, num, obj, ref, scene, str, when } from './descriptor-builders';
 import type { ContentBlockDescriptor } from './descriptor-types';
 import { GAME_OPTION_TYPES, ONLINE_DEFAULTS, ONLINE_LIMITS } from './online';
 
@@ -30,6 +30,8 @@ export const online: ContentBlockDescriptor = {
     int('port', 'Port', 'Where a server listens when its settings name no other.', { ...L.port, default: ONLINE_DEFAULTS.port }),
     int('rate', 'News per second', 'How many times a second every machine is told what changed. More is smoother and sends more.', { ...L.rate, default: ONLINE_DEFAULTS.rate }),
     bool('menu', 'Own screen', 'The game shows the engine\'s screen for hosting and joining (from its title menu and its pause menu). Off: the game\'s scripts do it (ctx.online).', { default: ONLINE_DEFAULTS.menu }),
+    scene('scene', 'Server starts in', 'The scene a server starts the game with, where the game itself opens on a title screen (absent: the game\'s start scenes).'),
+    ref('mode', 'Server\'s start mode', 'The game mode a server starts the game with (absent: the first mode).', 'mode'),
     list('options', 'Game options', 'What whoever runs a server may choose: each is a line in the server\'s settings file and a field on the host\'s screen, and scripts read it.', option, { default: [] }),
   ]),
   ops: ['setOnline'],

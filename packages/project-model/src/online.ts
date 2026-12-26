@@ -10,6 +10,9 @@
  * - `rate`: how many times a second news of the game goes out.
  * - `menu`: whether the game shows the engine's own screen for hosting and
  *   joining (absent: yes; false: the game's scripts do it, `ctx.online`).
+ * - `scene`, `mode`: what a server starts the game with, where the game itself
+ *   starts with a title screen nobody on a server would leave (absent: as the
+ *   game starts).
  * - `options`: what whoever runs a server may choose (friendly fire, how many
  *   rounds): each is a line in the server's settings file and a field on the
  *   host's screen, and scripts read it (`ctx.online.option`).
@@ -18,7 +21,7 @@
  */
 import { isPlainObject } from '@thirdlight/shared';
 import type { ModelErrorV2 } from './errors';
-import { fieldMissing, fieldType, fieldValue, pointerSegment, unexpectedField, withFound } from './validate';
+import { fieldMissing, fieldType, fieldValue, ID_RE, pointerSegment, unexpectedField, withFound } from './validate';
 
 export const GAME_OPTION_TYPES = ['switch', 'number', 'text', 'choice'] as const;
 export type GameOptionType = (typeof GAME_OPTION_TYPES)[number];
@@ -46,6 +49,8 @@ export interface OnlineConfig {
   port?: number;
   rate?: number;
   menu?: boolean;
+  scene?: string;
+  mode?: string;
   options?: GameOption[];
 }
 
@@ -54,10 +59,13 @@ export interface ResolvedOnline {
   readonly port: number;
   readonly rate: number;
   readonly menu: boolean;
+  /** The scene and the mode a server starts with (null: as the game starts). */
+  readonly scene: string | null;
+  readonly mode: string | null;
   readonly options: readonly GameOption[];
 }
 
-export const ONLINE_FIELDS = ['port', 'rate', 'menu', 'options'] as const;
+export const ONLINE_FIELDS = ['port', 'rate', 'menu', 'scene', 'mode', 'options'] as const;
 export const GAME_OPTION_FIELDS = ['id', 'type', 'default', 'label', 'help', 'min', 'max', 'whole', 'choices'] as const;
 
 /**
@@ -151,6 +159,7 @@ export function validateOnline(v: unknown, path: string, errors: ModelErrorV2[])
     if (n !== undefined && !(Number.isInteger(n) && (n as number) >= L.min && (n as number) <= L.max)) errors.push(fieldValue(`${path}/${k}`, n, `an integer ${L.min}-${L.max}`, what));
   }
   if (v['menu'] !== undefined && typeof v['menu'] !== 'boolean') errors.push(fieldType(`${path}/menu`, v['menu'], 'true | false'));
+  for (const k of ['scene', 'mode'] as const) if (v[k] !== undefined && (typeof v[k] !== 'string' || !ID_RE.test(v[k]))) errors.push(fieldValue(`${path}/${k}`, v[k], k === 'scene' ? 'a sceneId' : 'a modeId', `the ${k} a server starts the game with`));
   const options = v['options'];
   if (options === undefined) return;
   if (!Array.isArray(options)) {
@@ -166,9 +175,15 @@ export function validateOnline(v: unknown, path: string, errors: ModelErrorV2[])
   });
 }
 
-/** An online game is one of several players (`content.players`). */
+/** An online game is one of several players (`content.players`), and a server starts with a scene and a mode of the project. */
 export function validateOnlineReferences(content: Record<string, unknown>, errors: ModelErrorV2[]): void {
-  if (content['online'] === undefined) return;
+  const online = content['online'];
+  if (online === undefined) return;
+  for (const [k, list, id] of [['scene', 'scenes', 'sceneId'], ['mode', 'modes', 'modeId']] as const) {
+    const named = isPlainObject(online) ? online[k] : undefined;
+    const known = Array.isArray(content[list]) ? (content[list] as unknown[]) : [];
+    if (named !== undefined && !known.some((x) => isPlainObject(x) && x[id] === named)) errors.push(withFound({ code: 'reference_missing', path: `/online/${k}`, message: `a server starts with a ${k} of this project`, expected: `a ${id} of the project` } as ModelErrorV2, named));
+  }
   const players = content['players'];
   const max = isPlainObject(players) ? players['max'] : 1;
   if (typeof max === 'number' && max < 2) errors.push({ code: 'reference_missing', path: '/online', message: 'online play is for a game of several players, and this one is for one', expected: 'the project\'s players with a max of 2 or more' } as ModelErrorV2);
@@ -186,6 +201,8 @@ export function canonicalOnline(o: OnlineConfig): OnlineConfig {
     ...(o.port !== undefined ? { port: o.port } : {}),
     ...(o.rate !== undefined ? { rate: o.rate } : {}),
     ...(o.menu !== undefined ? { menu: o.menu } : {}),
+    ...(o.scene !== undefined ? { scene: o.scene } : {}),
+    ...(o.mode !== undefined ? { mode: o.mode } : {}),
     ...(o.options !== undefined ? { options: o.options.map(canonicalGameOption) } : {}),
   };
 }
@@ -196,6 +213,8 @@ export function resolveOnline(o: OnlineConfig): ResolvedOnline {
     port: o.port ?? ONLINE_DEFAULTS.port,
     rate: o.rate ?? ONLINE_DEFAULTS.rate,
     menu: o.menu ?? ONLINE_DEFAULTS.menu,
+    scene: o.scene ?? null,
+    mode: o.mode ?? null,
     options: Object.freeze([...(o.options ?? [])]),
   });
 }
