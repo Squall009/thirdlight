@@ -22,6 +22,7 @@ import type { FileProgress } from './file-progress';
 import type { ExtractionInput, ExtractionPlan, ModelExtraction } from './model-extraction';
 import { modelConversion, type ModelConversion } from './model-textures';
 import { followImages, type GraphBinding } from './glb-graph-materials';
+import type { GlbLodOutcome } from './glb-lods';
 import { commandsAfter, type RunOp } from './glb-import-settings';
 import type { Ktx2Mode } from './texture-encode';
 
@@ -90,7 +91,7 @@ type DrawnRecord = { assetId: string; materials?: Record<string, string>; textur
 
 export type CommandOutcome = { ok: true; result: MutationSuccess } | { ok: false; code: string; message: string; error?: CommandError };
 
-type Imported = { ok: true; args: Record<string, unknown>; texturePaths?: Record<string, string> } | Refused;
+type Imported = { ok: true; args: Record<string, unknown>; texturePaths?: Record<string, string>; lods?: GlbLodOutcome } | Refused;
 
 export interface AssetUpdateDeps {
   readonly service: WorkspaceService;
@@ -115,35 +116,46 @@ export function convertsGlb(e: AssetFileEntry, file: string): boolean {
   return e.kind === 'model' && (e.converted === undefined ? /\.glb$/i.test(file) : e.converted.format === 'glb');
 }
 
+/** Whether Blender makes a model's GLB of its file: it can have levels generated, and keeps its images. */
+const convertsFbx = (e: AssetFileEntry): boolean => e.converted?.format === 'fbx';
+
+/** Why a model that was to get levels stays as it is: none could be made of it. */
+const noLevels = (file: string, lods: GlbLodOutcome | undefined): Refused => ({ ok: false, code: 'conversion_failed', message: `${file}: ${lods !== undefined && 'error' in lods ? lods.error : 'no level of detail could be made of it'}` });
+
 /** How a model's current version was converted. */
 const conversionOf = (e: AssetFileEntry): ModelConversion => ({ extract: e.extract !== undefined, lods: e.converted?.lods ?? null });
 
 /**
  * Whether these settings change how an asset is imported. One they do not
- * apply to (a KTX2 encoding for a model or a file that is KTX2 already, a
- * model's settings for an FBX) stays as it is.
+ * apply to (a KTX2 encoding for a model or a file that is KTX2 already, the
+ * images of an FBX) stays as it is.
  */
 export function settingsChange(e: AssetFileEntry, file: string, s: UpdateSettings): boolean {
   if (e.kind === 'texture' && s.ktx2 !== undefined && e.packed !== true && /\.(png|jpe?g|webp)$/i.test(file)) return (e.converted?.encoding ?? 'none') !== s.ktx2;
-  if (!convertsGlb(e, file)) return false;
+  const glb = convertsGlb(e, file);
+  if (!glb && !convertsFbx(e)) return false;
   const had = conversionOf(e);
-  return (s.extractTextures ?? had.extract) !== had.extract || (s.generateLods !== undefined && s.generateLods !== (had.lods !== null));
+  return (glb && (s.extractTextures ?? had.extract) !== had.extract) || (s.generateLods !== undefined && s.generateLods !== (had.lods !== null));
 }
 
 export function createAssetUpdate(deps: AssetUpdateDeps) {
   const { service, imports } = deps;
 
-  /** Import one file as its record (or the setting) says: converted or encoded, or as it is. */
-  const importFile = async (projectId: string, { entry: e, file }: UpdateItem, settings: UpdateSettings): Promise<Imported> => {
+  /** Import one file as its record (or the setting) says: converted or encoded, or as it is. `exact`: a conversion made again as it is recorded. */
+  const importFile = async (projectId: string, { entry: e, file, why }: UpdateItem, settings: UpdateSettings, exact = false): Promise<Imported> => {
     const mode = e.kind === 'texture' ? (settings.ktx2 ?? e.converted?.encoding ?? 'none') : 'none';
-    return imports.importFile(projectId, file, e.kind as AssetKind, mode !== 'none' ? { ktx2: mode as Ktx2Mode } : {});
+    const { lods } = modelConversion(settings, conversionOf(e), null);
+    const r = await imports.importFile(projectId, file, e.kind as AssetKind, { ...(mode !== 'none' ? { ktx2: mode as Ktx2Mode } : {}), model: { lods, exact } });
+    // An FBX that was to get levels and got none is as it was: no new version for that.
+    const none = r.ok && why === 'settings_changed' && convertsFbx(e) && lods !== null && (r.args['convertedFrom'] as { lods?: unknown }).lods === undefined;
+    return none ? noLevels(file, r.lods) : r;
   };
 
   /** What the import cache lost, made again exactly as its version records it. */
   const convertAgain = async (projectId: string, item: UpdateItem): Promise<Imported> => {
     const { entry: e, file } = item;
     const conv = e.converted!;
-    if (conv.format !== 'glb') return importFile(projectId, item, {});
+    if (conv.format !== 'glb') return importFile(projectId, item, {}, true);
     const src = await imports.run(projectId, 'readSource', { path: file });
     if (!src.ok) return src;
     const textures = e.extract?.textures ?? {};
@@ -184,7 +196,7 @@ export function createAssetUpdate(deps: AssetUpdateDeps) {
       const extract = c.extract ? { extractTextures: true } : {};
       if (model !== null) return { ok: true, args: { ...factsArgs(model), convertedFrom: model.convertedFrom, ...extract }, texturePaths: imagePaths };
       // Nothing of it was converted, as before: no new version for that.
-      if (i.why === 'settings_changed' && i.entry.converted === undefined && c.extract === conversionOf(i.entry).extract) return { ok: false, code: 'conversion_failed', message: `${i.file}: ${report.lods !== undefined && 'error' in report.lods ? report.lods.error : 'no level of detail could be made of it'}` };
+      if (i.why === 'settings_changed' && i.entry.converted === undefined && c.extract === conversionOf(i.entry).extract) return noLevels(i.file, report.lods);
       const plain = await importFile(projectId, i, settings);
       return plain.ok ? { ok: true, args: { ...plain.args, ...extract } } : plain;
     };
@@ -224,6 +236,8 @@ export function createAssetUpdate(deps: AssetUpdateDeps) {
       }
       if (plan !== undefined && plan.model !== null) {
         outcome.extracted.push({ assetId, file, images: plan.report.images, ...(plan.report.lods !== undefined ? { lods: plan.report.lods } : {}) });
+      } else if (r.lods !== undefined) {
+        outcome.extracted.push({ assetId, file, images: [], lods: r.lods });
       }
       const off = settings.extractTextures === false && convertsGlb(e, file) ? { extractTextures: false } : {};
       changed.push({
