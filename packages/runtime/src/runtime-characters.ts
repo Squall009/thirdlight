@@ -47,6 +47,7 @@ import type { BehaviorBody, BehaviorLifecycle, ModuleResetContext } from './type
 import type { ImpactEventRecord } from './types-behavior';
 import type { RuntimeViews } from './views';
 import type { RuntimeVoxels } from './voxel-worlds';
+import { WalkerSystem } from './walkers';
 
 /** The parts the physics bridge reaches (read when used: some are made after it). */
 export interface CharacterHost {
@@ -92,6 +93,8 @@ export class RuntimeCharacters {
   readonly queries: PhysicsQueries;
   /** `ctx.nav`: the floors of what is solid in the physics world, and the ways over them. */
   readonly nav: NavSystem;
+  /** Those who walk by themselves, and `ctx.walker`. */
+  readonly walkers: WalkerSystem;
   /** The plane locks scripts set and clear (applied at step boundaries). */
   readonly planes: PlaneLocks;
   /** `ctx.lifecycle`: respawn, the spawn point and the restart. */
@@ -241,6 +244,22 @@ export class RuntimeCharacters {
       warn: (m) => faults.log('thirdlight.runtime:physics', 'warn', m),
     });
     this.nav = new NavSystem({ solids: () => sim.physics3d?.solids, hz: sim.hz, slopeDeg: sim.settings.max_slope_climb_deg });
+    this.walkers = new WalkerSystem({
+      hz: sim.hz,
+      nav: this.nav,
+      people: this.people,
+      solid: () => sim.physics3d !== undefined,
+      curr: () => sim.curr,
+      parentOf: (id) => sim.parentOf(id),
+      inactive: () => host.entityAccess.inactive(),
+      suspended: (id) => this.suspension.has(id),
+      stepIndex: () => sim.stepIndex,
+      facers: () => host.blocks?.facers ?? null,
+      fallSpeed: (id) => host.blocks?.primitives.fallSpeed(id) ?? null,
+      endPatrol: (id) => void host.blocks?.primitives.setPatrolActive(id, false),
+      tell: (e) => host.blocks?.primitives.tell(e),
+    });
+    this.walkers.track(a.initialEntities);
     this.lifecycle = this.buildLifecycle();
   }
 
@@ -274,6 +293,7 @@ export class RuntimeCharacters {
       blocks?.primitives.suspensionPoints(test);
       this.bodies.suspensionPoints(test);
       this.people.suspensionPoints(test);
+      this.walkers.suspensionPoints(test);
     });
     this.bodies.beginStep(this.suspension.count > 0, this.host.voxels.active ? (x, y, z) => this.host.voxels.riseAt(x, y, z) : null);
   }
@@ -386,6 +406,7 @@ export class RuntimeCharacters {
       this.controllers.startRun();
       this.people.startRun();
       this.nav.startRun();
+      this.walkers.startRun();
     } catch (e) {
       this.faults.failStopFromError(e, this.sim.stepIndex);
     }
@@ -436,6 +457,7 @@ export class RuntimeCharacters {
    */
   activeChanged(off: readonly string[], on: readonly string[]): void {
     this.people.activeChanged(on);
+    this.walkers.activeChanged();
     const colliderOf = (id: string): boolean => !this.controllers.has(id) && this.sim.entities.get(id)?.hasCollider === true;
     const leaving = off.filter(colliderOf);
     const coming = on.filter(colliderOf);

@@ -9,6 +9,8 @@
  * Path finding over voxels has its span where the voxel worlds' queries are
  * served (voxel-worlds.ts `path finding`, at the step's start inside its
  * voxel streaming); over the floors of what is solid it is `finding ways`.
+ * Those who walk by themselves have theirs, `walking`, inside the gameplay
+ * blocks they step with (walkers.ts).
  */
 import { FRAME_BUDGET_BY_TIER, type LightingTier } from '@thirdlight/project-model';
 import { frameArbiter, threadProfiler } from '@thirdlight/shared';
@@ -23,6 +25,7 @@ export const STEP_SPAN = Object.freeze({
   physics: p.span('physics', 'physics'),
   blocks: p.span('gameplay blocks', 'scripts'),
   nav: p.span('finding ways', 'scripts'),
+  walking: p.span('walking', 'characters'),
   timelines: p.span('timelines', 'scripts'),
   camera: p.span('camera', 'other'),
   audio: p.span('sounds', 'audio'),

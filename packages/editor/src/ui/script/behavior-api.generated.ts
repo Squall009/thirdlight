@@ -984,6 +984,14 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Ways over what is solid in the loaded scenes — the way a walker of a size goes from one place to another, the nearest place to stand, whether one can walk straight. Optional like `voxels`."
     },
     {
+      "name": "walker",
+      "kind": "property",
+      "detail": "BehaviorWalker | undefined",
+      "type": "BehaviorWalker",
+      "optional": true,
+      "doc": "Objects that walk to places by themselves (the `walker` component): sending them, and what they do."
+    },
+    {
       "name": "water",
       "kind": "property",
       "detail": "BehaviorWater | undefined",
@@ -3762,6 +3770,39 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Restore a save (its bytes, or its text) in place of the game's changes: loaded cells read it at once, the rest as they load. `onMismatch`: what wins where the world's files changed since the save (a structure's too; the pieces of a structur"
     }
   ],
+  "BehaviorWalker": [
+    {
+      "name": "go",
+      "kind": "method",
+      "detail": "(entityId: string, to: readonly [number, number, number], speed?: number | undefined, within?: number | undefined): boolean",
+      "doc": "Sends a walker to a point (world metres; the floor under it, down to 2 m, is meant). `speed` (m/s): its own when absent. `within` (m, default 0.1): this near is near enough. When it is there `ctx.events` has `arrived`, when there is no way "
+    },
+    {
+      "name": "stop",
+      "kind": "method",
+      "detail": "(entityId: string): boolean",
+      "doc": "A walker stops where it is, and its patrol too."
+    },
+    {
+      "name": "face",
+      "kind": "method",
+      "detail": "(entityId: string, at?: readonly [number, number, number] | null | undefined): boolean",
+      "doc": "A walker faces a point (world metres), standing or walking, until it is told to face something else: call it every step for something that moves. Without a point it faces where it goes again, and stays as it is while it stands."
+    },
+    {
+      "name": "avoid",
+      "kind": "method",
+      "detail": "(entityId: string, rounds: readonly NavAvoid[]): boolean",
+      "doc": "Ground a walker rather goes round from its next way on (at most 8 rounds, as for `ctx.nav.findPath`; an empty list: none): where a fight is, or in front of who is on guard."
+    },
+    {
+      "name": "get",
+      "kind": "method",
+      "detail": "(entityId: string): WalkerState | null",
+      "returns": "WalkerState",
+      "doc": "What a walker does now (null: the object is none)."
+    }
+  ],
   "BehaviorWater": [
     {
       "name": "at",
@@ -5685,6 +5726,31 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "number",
       "doc": "Wetness, 0 (dry) to 7."
+    }
+  ],
+  "WalkerState": [
+    {
+      "name": "status",
+      "kind": "property",
+      "detail": "WalkStatus"
+    },
+    {
+      "name": "speed",
+      "kind": "property",
+      "detail": "number",
+      "doc": "m/s: how fast it walks now."
+    },
+    {
+      "name": "left",
+      "kind": "property",
+      "detail": "number | null",
+      "doc": "m: how far it still is along its way (null: it is on none, or its way is being looked for)."
+    },
+    {
+      "name": "to",
+      "kind": "property",
+      "detail": "readonly [number, number, number] | null",
+      "doc": "Where it was sent last (null: nowhere)."
     }
   ],
   "WaterAt": [

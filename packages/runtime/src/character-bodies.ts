@@ -34,6 +34,7 @@ import type { BumpTold } from './bump-told';
 import { Footing } from './footing';
 import { finiteVec } from './geometry3';
 import { LooseContacts, type LooseBodiesAsked } from './loose-contacts';
+import { isUnder } from './parent-frame';
 import { planReach, planShape } from './plan-shapes';
 import type { PhysicsPlane, PhysicsPort3D, PhysicsVec3 } from './ports';
 import type { Bystander3D, BystanderShove3D } from './ports-bodies';
@@ -162,7 +163,7 @@ export class CharacterBodySystem {
   /** Objects were switched off or on: who comes back stands where its object is. */
   activeChanged(on: readonly string[]): void {
     this.here = null;
-    for (const id of on) this.bodies.get(id)?.start(this.world);
+    this.put(on);
   }
 
   /** A run starts: each stands where its object is. */
@@ -277,6 +278,11 @@ export class CharacterBodySystem {
     return here.some((b) => this.host.suspended(b.id)) ? here.filter((b) => !this.host.suspended(b.id)) : here;
   }
 
+  /** The player characters in the game, where they are now. */
+  playersNow(): readonly Player[] {
+    return this.host.players().map((id) => this.playerNow(id)).filter((p): p is Player => p !== null);
+  }
+
   /** A player character where it is now (null: it takes no part). */
   private playerNow(id: string): Player | null {
     const now = this.host.player(id);
@@ -335,7 +341,7 @@ export class CharacterBodySystem {
       return;
     }
     const here = this.loadedOf(this.present());
-    const players = this.host.players().map((id) => this.playerNow(id)).filter((p): p is Player => p !== null);
+    const players = this.playersNow();
     let lively = false;
     for (const b of here) {
       this.look(b);
@@ -391,15 +397,8 @@ export class CharacterBodySystem {
 
   /** One is under the other (a rider on a horse). */
   private belongTogether(a: string, b: string): boolean {
-    const under = (id: string, of: string): boolean => {
-      let up = this.host.parentOf(id);
-      for (let depth = 0; up !== null && up !== undefined && depth < 64; depth += 1) {
-        if (up === of) return true;
-        up = this.host.parentOf(up);
-      }
-      return false;
-    };
-    return under(a, b) || under(b, a);
+    const parentOf = (id: string): string | null | undefined => this.host.parentOf(id);
+    return isUnder(a, b, parentOf) || isUnder(b, a, parentOf);
   }
 
   /** The step's bumps as events, one for each side. */
@@ -442,6 +441,16 @@ export class CharacterBodySystem {
   /** Those in the game now, by id. */
   all(): readonly BumpBody[] {
     return this.present();
+  }
+
+  /** One of these, switched off or not (undefined: it is none). */
+  of(id: string): BumpBody | undefined {
+    return this.bodies.get(id);
+  }
+
+  /** Objects were put somewhere: who is one of these stands there now. */
+  put(ids: readonly string[]): void {
+    for (const id of ids) this.bodies.get(id)?.start(this.world);
   }
 
   /** Throw one of these by (x, y, z) m/s (false: it is none, gives way to nobody, or its ground is not loaded). */

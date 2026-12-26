@@ -59,6 +59,16 @@ export class ParentFrame {
   }
 }
 
+/** Whether an object is `of` or something under it, at any depth. */
+export function isUnder(id: string, of: string, parentOf: (id: string) => string | null | undefined): boolean {
+  let up: string | null | undefined = id;
+  for (let depth = 0; up !== null && up !== undefined && depth < 64; depth += 1) {
+    if (up === of) return true;
+    up = parentOf(up);
+  }
+  return false;
+}
+
 /** `out` := a point (`w` 1) or a way (`w` 0) taken through a matrix. */
 export function through(out: number[], m: ArrayLike<number>, x: number, y: number, z: number, w: 0 | 1): void {
   for (let k = 0; k < 3; k += 1) out[k] = m[k]! * x + m[k + 4]! * y + m[k + 8]! * z + m[k + 12]! * w;

@@ -209,6 +209,12 @@ export function recordingContext(calls: string[], phase: 'intent' | 'transform',
       nearest: rec('nav.nearest', () => [1, 0, 2]),
       straight: rec('nav.straight', true),
     },
+    walker: {
+      go: rec('walker.go', true),
+      stop: rec('walker.stop', true),
+      face: rec('walker.face', true),
+      get: rec('walker.get', { status: 'walking', speed: 1.4, left: 3, to: [1, 0, 2] }),
+    },
     scatter: {
       near: rec('scatter.near', () => [{ address: 'ground#scatter:trees:1,2', source: 'ground', rule: 'trees', cell: [1, 2], position: [1, 0, 2], rotation: [0, 0, 0, 1], scale: 1, hidden: false }]),
       get: rec('scatter.get', { address: 'ground#scatter:trees:1,2', source: 'ground', rule: 'trees', cell: [1, 2], position: [1, 0, 2], rotation: [0, 0, 0, 1], scale: 1, hidden: false }),
@@ -643,6 +649,8 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'voxels.surfaceAt',
       'voxels.whenResident',
       'voxels.world',
+      // Ground to go round is a list of objects: not a graph input.
+      'walker.avoid',
       // A fluid's answer and a ray's hit are objects, and the events a list: not graph outputs yet.
       'water.at',
       'water.events',

@@ -122,8 +122,8 @@ export class BumpBody {
   /** m: how far its own way still goes on without waiting for it. */
   private goesOn = 0;
   private face = 0;
-  private drawnNow: TransformState | null = null;
-  private drawnBefore: TransformState | null = null;
+  /** How it is drawn after the last step and before it (written over and over; empty until it leans). */
+  private readonly drawings: TransformState[] = [];
 
   constructor(readonly id: string, readonly settings: CharacterBodySettings) {
     const { height, radius, length, sway } = settings;
@@ -230,6 +230,15 @@ export class BumpBody {
   place(w: BumpWorld, at: readonly number[]): void {
     const t = w.curr().get(this.id);
     if (t !== undefined) this.at.place(t.position as number[], at);
+  }
+
+  /** It walks by itself (`walking-object.ts`) and goes on from where it stands by (x, y, z) in the world: whatever pushed it there, it belongs there now. */
+  stride(t: TransformState, x: number, y: number, z: number): void {
+    this.stance.inward(vec, x, y, z);
+    this.at.stride(t.position as number[], vec[0]!, vec[1]!, vec[2]!);
+    this.stance.move(x, y, z);
+    this.offX = this.offZ = 0;
+    this.back.reset();
   }
 
   /** Where its object is now (`put`: it was put there). */
@@ -435,8 +444,7 @@ export class BumpBody {
   /** How `t`, its object's transform after the last step or `before` it, is drawn. */
   drawn(t: TransformState, before: boolean): TransformState {
     if (this.sway.still) return t;
-    const out = before ? (this.drawnBefore ??= transform()) : (this.drawnNow ??= transform());
-    return this.sway.draw(t, before, this.stance.feet, this.stance.upright, out);
+    return this.sway.draw(t, before, this.stance.feet, this.stance.upright, (this.drawings[before ? 1 : 0] ??= transform()));
   }
 
   /** Thrown up it rises and comes down again; one that falls by itself is only lifted here. */
