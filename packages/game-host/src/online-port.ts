@@ -5,7 +5,7 @@
  * as one fails, or when it takes long: a server that has no certificate may
  * leave a secure connection unanswered for many seconds.
  */
-import { NET_MESSAGE_MAX_BYTES, SESSION_NOT_TRIED, type NetEventRecord, type SessionPort } from '@thirdlight/runtime';
+import { NET_MESSAGE_MAX_BYTES, nobodyAnswers, SESSION_CONNECT_MS, SESSION_NOT_TRIED, type NetEventRecord, type SessionPort } from '@thirdlight/runtime';
 
 import type { NetLink, NetTransport } from './net-host';
 import { threadLinkClock, type LinkClock } from './net-link';
@@ -110,4 +110,31 @@ export class JoinPort implements SessionPort {
   private ended(conn: number, code: number, reason: string): void {
     this.sink({ c: conn, k: 'close', code, reason, t: this.now() });
   }
+}
+
+/** Asking whether a server is at an address. */
+export interface Knock {
+  /** Null: one answers there; else why none does, for the player. */
+  readonly answer: Promise<string | null>;
+  /** Nobody waits for the answer any more. */
+  stop(): void;
+}
+
+/**
+ * Whether a server answers at an address, without joining it: joining takes
+ * steps of the game, and one that is paused should not go on just to find out
+ * that nobody is there.
+ */
+export function knock(transport: NetTransport | null, address: string, at: ServerAddressOptions, clock: LinkClock = threadLinkClock): Knock {
+  const port = new JoinPort(transport, at, clock);
+  const answer = new Promise<string | null>((resolve) => {
+    const is = (why: string | null): void => {
+      port.dispose();
+      resolve(why);
+    };
+    port.bind((e) => is(e.k === 'open' ? null : e.code === SESSION_NOT_TRIED ? (e.reason ?? '') : nobodyAnswers(e.reason)));
+    port.open(1, address);
+    clock.after(SESSION_CONNECT_MS, () => is(nobodyAnswers()));
+  });
+  return { answer, stop: () => port.dispose() };
 }

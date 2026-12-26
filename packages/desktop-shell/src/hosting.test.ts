@@ -36,6 +36,7 @@ function setUp(): { hosting: Hosting; started: Process[]; looks: { changed: (g: 
       looks.push(look);
       return Promise.resolve(() => void (look.stopped = true));
     },
+    addresses: () => ['192.168.1.4', '10.0.0.2'],
     name: 'Meadow',
     saves: '/saves',
     log: (l) => lines.push(l),
@@ -49,7 +50,7 @@ describe('hosting from a desktop build', () => {
   it('starts one server with what the player chose, says how it is, and stops it', async () => {
     const { started, ask, lines } = setUp();
     expect(ask('')).toEqual({ hosted: null, games: [] });
-    expect(ask(host({ password: 'a&b' })).hosted).toEqual({ state: 'starting', port: 0, message: '' });
+    expect(ask(host({ password: 'a&b' })).hosted).toEqual({ state: 'starting', port: 0, message: '', addresses: [] });
     await settle();
     // Asked twice, it is one server.
     ask(host({ password: 'again' }));
@@ -58,7 +59,7 @@ describe('hosting from a desktop build', () => {
     expect(started[0]!.told).toEqual([{ op: 'start', name: 'Meadow', saves: '/saves', settings: { password: 'a&b' } }]);
     started[0]!.says({ op: 'open', port: 27_751 });
     started[0]!.says({ op: 'log', line: 'Ann joined' });
-    expect(ask('').hosted).toEqual({ state: 'open', port: 27_751, message: '' });
+    expect(ask('').hosted).toEqual({ state: 'open', port: 27_751, message: '', addresses: ['192.168.1.4:27751', '10.0.0.2:27751'] });
     expect(lines).toEqual(['server: Ann joined']);
     expect(ask('stop').hosted).toBeNull();
     expect(started[0]!.told.at(-1)).toEqual({ op: 'stop' });
@@ -78,7 +79,7 @@ describe('hosting from a desktop build', () => {
     await settle();
     started[0]!.says({ op: 'failed', message: 'port 27750 is taken' });
     started[0]!.ends(1);
-    expect(ask('').hosted).toEqual({ state: 'failed', port: 0, message: 'port 27750 is taken' });
+    expect(ask('').hosted).toEqual({ state: 'failed', port: 0, message: 'port 27750 is taken', addresses: [] });
     ask(host({}));
     await settle();
     started[1]!.ends(3);

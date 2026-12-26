@@ -48,7 +48,12 @@ export interface OnlineView {
   readonly ended: Refusal | null;
   /** What whoever runs the server said to everybody last, and how many times they said something (null: nothing). */
   readonly said: { readonly text: string; readonly number: number } | null;
+  /** How many times this machine set out to join a server: with the answer to one, `ended` is about that one. */
+  readonly joins: number;
 }
+
+/** The view of a game that never was online. */
+export const ONLINE_ALONE: OnlineView = Object.freeze({ state: 'alone', server: null, ping: null, ended: null, said: null, joins: 0 });
 
 /** Whom to join. */
 export interface JoinOptions {
@@ -76,8 +81,8 @@ export interface OnlineControl {
   seats(): readonly OnlineSeat[];
   /** Nobody is on this server or on their way in, and nothing waits for its next step: it may stand still until something comes. */
   readonly idle: boolean;
-  /** How the server this machine started is (null: it is gone); the game joins it at `address` once it is open. */
-  hosted(how: OnlineHosted | null, address?: string): void;
+  /** How the server this machine started is (null: it is gone); once it is open, how the game joins it (`to`). */
+  hosted(how: OnlineHosted | null, to?: JoinOptions): void;
   /** The games found on the local network now. */
   found(games: readonly OnlineGameFound[]): void;
   /** What scripts have of it. */

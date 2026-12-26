@@ -1,7 +1,7 @@
 import { SESSION_NOT_TRIED, type NetEventRecord } from '@thirdlight/runtime';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { NetLink, NetLinkEvents, NetTransport } from './net-host';
-import { JoinPort } from './online-port';
+import { JoinPort, knock } from './online-port';
 
 /** A link the test answers for. */
 interface Dialed extends NetLinkEvents {
@@ -117,5 +117,39 @@ describe('the sockets of a machine that joins servers', () => {
     p.dispose();
     expect(dialed[2]!.closed).toBe(true);
     expect(said()).toEqual(['1 open', '1 close 1006 ']);
+  });
+});
+
+describe('asking whether a server is at an address', () => {
+  const ask = (address: string): ReturnType<typeof knock> => knock(transport, address, { port: 27_750, secureOnly: false }, clock);
+
+  it('hangs up as soon as one answers', async () => {
+    const { answer } = ask('192.168.1.20');
+    dialed[0]!.open();
+    expect(await answer).toBeNull();
+    expect(dialed[0]!.closed).toBe(true);
+    pass(20_000);
+    expect(dialed).toHaveLength(1);
+  });
+
+  it('says why none does: a wrong address, a refusal, or nobody in ten seconds', async () => {
+    expect(await ask('my server').answer).toBe('"my server" is no address of a server.');
+    const refused = ask('192.168.1.20');
+    dialed[0]!.close(1006, '');
+    dialed[1]!.close(1006, '');
+    expect(await refused.answer).toBe('No server answers there.');
+    const silent = ask('192.168.1.21');
+    pass(9_000);
+    pass(1_000);
+    expect(await silent.answer).toBe('No server answers there.');
+    expect(dialed.map((d) => d.closed)).toEqual([false, false, true, true]);
+  });
+
+  it('is left at once when nobody waits for it', () => {
+    const k = ask('wss://play.example.com');
+    k.stop();
+    expect(dialed[0]!.closed).toBe(true);
+    dialed[0]!.open();
+    expect(dialed).toHaveLength(1);
   });
 });

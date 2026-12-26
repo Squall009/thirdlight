@@ -45,6 +45,8 @@ export interface HostingOptions {
   readonly start: () => HostProcess;
   /** Looks for games on the local network (`lookOnLan`); resolves to what stops it. */
   readonly look: (changed: (games: readonly LanFound[]) => void) => Promise<() => void>;
+  /** This machine's addresses on its networks (`lanAddresses`). */
+  readonly addresses: () => readonly string[];
   readonly name: string;
   readonly saves: string;
   readonly log: (line: string) => void;
@@ -85,7 +87,7 @@ export class Hosting {
 
   private host(settings: Readonly<Record<string, unknown>>): void {
     if (this.process !== null) return;
-    const mine = { state: 'starting', port: 0, message: '' } as const;
+    const mine = { state: 'starting', port: 0, message: '', addresses: [] } as const;
     this.hosted = mine;
     // The one before keeps its game first: the next goes on from there.
     void this.leaving.then(() => {
@@ -106,7 +108,7 @@ export class Hosting {
       (r) => {
         if (r.op === 'log') this.o.log(`server: ${r.line}`);
         else if (!mine()) return;
-        else if (r.op === 'open') this.hosted = { state: 'open', port: r.port, message: '' };
+        else if (r.op === 'open') this.hosted = { state: 'open', port: r.port, message: '', addresses: this.o.addresses().map((a) => `${a}:${r.port}`) };
         else if (r.op === 'failed') this.failed(r.message);
       },
       (code) => {
@@ -121,7 +123,7 @@ export class Hosting {
 
   private failed(message: string): void {
     this.o.log(message);
-    this.hosted = { state: 'failed', port: 0, message };
+    this.hosted = { state: 'failed', port: 0, message, addresses: [] };
   }
 
   private stop(): Promise<void> {

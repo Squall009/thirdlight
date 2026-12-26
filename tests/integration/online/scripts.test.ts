@@ -130,7 +130,7 @@ describe('a game\'s scripts and playing together', () => {
         ann!.rt.online.hosted({ state: 'starting', port: 27750, message: '' });
         void here.serve({ name: o.name, password: o.password, options: o.options }).then((s) => {
           server = s;
-          ann!.rt.online.hosted({ state: 'open', port: 27750, message: '' }, 'here');
+          ann!.rt.online.hosted({ state: 'open', port: 27750, message: '' }, { address: 'here', password: o.password, names: ['Ann'] });
         });
       },
       stop: (): void => {

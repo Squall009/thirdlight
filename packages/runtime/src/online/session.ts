@@ -434,7 +434,9 @@ export interface PlayerHost {
 const REJOIN_MS = 60_000;
 const RETRY_MS: readonly number[] = [250, 1000, 2000, 4000];
 /** No answer from an address in this time: nobody is there (ms). */
-const CONNECT_MS = 10_000;
+export const SESSION_CONNECT_MS = 10_000;
+/** What the player reads then (`reason`: what the connection said, when it said something). */
+export const nobodyAnswers = (reason = ''): string => (reason === '' ? 'No server answers there.' : `No server answers there (${reason}).`);
 /** The first pings come quickly, so the clock is right by the time the game shows. */
 const FIRST_PINGS = 8;
 const FIRST_PING_MS = 100;
@@ -522,7 +524,7 @@ export class PlayerSession {
     }
     if (this.state === 'over') return;
     const opening = this.state === 'connecting' || (this.state === 'lost' && this.tryAt === 0);
-    if (opening ? local - this.openedAt > CONNECT_MS : this.state !== 'lost' && local - this.heardAt > SILENCE_MS) {
+    if (opening ? local - this.openedAt > SESSION_CONNECT_MS : this.state !== 'lost' && local - this.heardAt > SILENCE_MS) {
       this.port.close(this.conn, 1000, 'silent');
       this.lost('');
     }
@@ -596,7 +598,7 @@ export class PlayerSession {
 
   private lost(reason: string, code?: number): void {
     if (code === SESSION_NOT_TRIED) return this.end({ code: 'closed', message: reason });
-    if (this.state === 'connecting') return this.end({ code: 'closed', message: reason === '' ? 'No server answers there.' : `No server answers there (${reason}).` });
+    if (this.state === 'connecting') return this.end({ code: 'closed', message: nobodyAnswers(reason) });
     if (this.state !== 'lost') {
       this.state = 'lost';
       this.lostAt = this.local;

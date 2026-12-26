@@ -6,9 +6,13 @@
 import { takeNetEvents, type NetEventRecord } from '../net';
 import { MAX_FRAME_ONLINE_ENTRIES, validateOnlineEntry, type OnlineEntry } from './entries';
 
+/** Whether this machine goes into another one's game by it. */
+const joins = (e: OnlineEntry): boolean => e.op === 'join' || (e.op === 'hosted' && e.address !== undefined);
+
 export class OnlineInbox {
   private events: NetEventRecord[] = [];
-  private entries: OnlineEntry[] = [];
+  private entries: { readonly entry: OnlineEntry; readonly password: string }[] = [];
+  /** Those of the joins the step's frame has, in order. */
   private readonly passwords: string[] = [];
 
   /** `recorded`: the input is a recording's, which says itself what was asked. */
@@ -27,12 +31,19 @@ export class OnlineInbox {
     return this.entries.length;
   }
 
+  /** A join waits for a frame. */
+  get joins(): boolean {
+    return this.entries.some((w) => joins(w.entry));
+  }
+
   takeEvents(room: number): NetEventRecord[] {
     return takeNetEvents(this.events, room);
   }
 
   takeEntries(room: number): OnlineEntry[] {
-    return this.entries.splice(0, room);
+    const taken = this.entries.splice(0, room);
+    for (const w of taken) if (joins(w.entry)) this.passwords.push(w.password);
+    return taken.map((w) => w.entry);
   }
 
   /** A connection reports something. */
@@ -45,10 +56,11 @@ export class OnlineInbox {
     if (this.recorded) return null;
     const checked = validateOnlineEntry(raw);
     if (!checked.ok) return checked.message;
+    const { op } = checked.entry;
+    // How its server is and which games there are is said whole each time: while the game stands still, only the last of it waits.
+    if (op === 'hosted' || op === 'games') this.entries = this.entries.filter((w) => w.entry.op !== op);
     if (this.entries.length >= MAX_FRAME_ONLINE_ENTRIES) return 'too much was asked for at once';
-    this.entries.push(checked.entry);
-    // Every entry that joins takes one out again.
-    if (checked.entry.op === 'join' || (checked.entry.op === 'hosted' && checked.entry.address !== undefined)) this.passwords.push(password);
+    this.entries.push({ entry: checked.entry, password });
     return null;
   }
 

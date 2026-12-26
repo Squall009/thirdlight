@@ -20,7 +20,7 @@
  * (the MCP observation, bots and the determinism tests compare them).
  */
 import { AUDIO_MAX_QUEUED_COMMANDS, clampAlpha, DEFAULT_FIXED_STEP_HZ, EFFECT_MAX_QUEUED_REQUESTS, interpolateTransformInto, materialChangeKey, type TransformState } from '@thirdlight/runtime';
-import { applyUiOutputToModel, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type CameraViewInfo, type Runtime, type RuntimeDiagnostics, type RuntimeDiagnosticsHead, type SceneSetView, type PointerSample, type UiOutput, type UiShownDocument, type ModeView, type PlayerView, type SpritePicture, type WrittenVisuals } from '@thirdlight/runtime';
+import { applyUiOutputToModel, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type CameraViewInfo, type Runtime, type RuntimeDiagnostics, type RuntimeDiagnosticsHead, type SceneSetView, type PointerSample, type UiOutput, type UiShownDocument, type ModeView, type OnlineView, type PlayerView, type SpritePicture, type WrittenVisuals } from '@thirdlight/runtime';
 import { CAMERA_POSE_FLOATS, STEP_PAIR_STRIDE, TRANSFORM_STRIDE, type FrameState, type SceneEntities, type SceneSetWire } from './sim-protocol';
 import { deepFreeze, threadProfiler } from '@thirdlight/shared';
 
@@ -87,6 +87,8 @@ export class FrameEncoder {
   private modeSent: ModeView | null | undefined = undefined;
   /** The players last sent (the runtime hands out the same list until something about them changed). */
   private playersSent: readonly PlayerView[] | undefined = undefined;
+  /** Where the game stood online when that was last sent (the same object until something changed). */
+  private onlineSent: OnlineView | undefined = undefined;
   private pointerSent: unknown = null;
   private sceneSetRef: SceneSetView | null = null;
   private readonly sentBatches = new Map<string, SceneEntities>();
@@ -433,6 +435,8 @@ export class FrameEncoder {
     }
     const players = rt.players?.view();
     if (players !== undefined && players !== this.playersSent) out.players = this.playersSent = players;
+    const online = rt.online?.view();
+    if (online !== undefined && online !== this.onlineSent) out.online = this.onlineSent = online;
     // The cursor a script asked for, and the pointer state (each when it changed).
     const cursor = rt.cursorRequest?.() ?? null;
     if (cursor !== this.cursorSent) {
@@ -632,9 +636,8 @@ export class FrameMirror {
   assetReq: import('@thirdlight/runtime').AssetHandleRequest[] = [];
   /** Problems the simulation raised, not relayed yet. */
   problems: { code: string; message: string }[] = [];
-  /** Binding requests not taken by the host yet (at most 32 wait). */
-  bindingRequests: import('@thirdlight/runtime').InputBindingRequest[] = [];
-  bindingDropped = 0;
+  /** Binding requests not taken by the host yet (at most 32 wait), and how many were dropped. */
+  bindings: { requests: import('@thirdlight/runtime').InputBindingRequest[]; dropped: number } = { requests: [], dropped: 0 };
   /** The project UI's changes the page host has not taken yet, and the mirrored view model and shown documents. */
   ui: UiOutput | null = null;
   uiModel: Record<string, unknown> = {};
@@ -649,6 +652,8 @@ export class FrameMirror {
   mode: ModeView | null = null;
   /** Who plays and what each drives. */
   players: readonly PlayerView[] = Object.freeze([]);
+  /** Where the game stands online (null: it was not said yet). */
+  online: OnlineView | null = null;
   /** The objects riding on sockets. */
   sockets: readonly { readonly entityId: string; readonly target: string; readonly node: string }[] = Object.freeze([]);
   /** The timelines' view. */
@@ -897,6 +902,7 @@ export class FrameMirror {
     }
     if (s.cam !== undefined) this.cam = s.cam;
     if (s.players !== undefined) this.players = s.players;
+    if (s.online !== undefined) this.online = s.online;
     if (s.env !== undefined) this.env = s.env;
     if (s.saveReq !== undefined) for (const r of s.saveReq) this.saveReq.push(r);
     if (s.quitReq === true) this.quitReq = true;
@@ -912,10 +918,10 @@ export class FrameMirror {
     }
     if (s.rb !== undefined) {
       for (const r of s.rb.requests) {
-        if (this.bindingRequests.length < 32) this.bindingRequests.push(r);
-        else this.bindingDropped += 1;
+        if (this.bindings.requests.length < 32) this.bindings.requests.push(r);
+        else this.bindings.dropped += 1;
       }
-      this.bindingDropped += s.rb.dropped;
+      this.bindings.dropped += s.rb.dropped;
     }
     if (s.ui !== undefined) {
       this.ui = mergeUiOutput(this.ui, s.ui);

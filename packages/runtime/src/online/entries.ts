@@ -22,11 +22,12 @@ export interface OnlineLeaveEntry {
   readonly op: 'leave';
 }
 
-/** How the server this machine started beside its game is (`hosted` null: there is none any more); once it is open the game joins it at `address`. */
+/** How the server this machine started beside its game is (`hosted` null: there is none any more); once it is open the game joins it at `address`, its players called `names`. */
 export interface OnlineHostedEntry {
   readonly op: 'hosted';
   readonly hosted: OnlineHosted | null;
   readonly address?: string;
+  readonly names?: readonly string[];
 }
 
 /** The games found on the local network now. */
@@ -45,7 +46,7 @@ export const ONLINE_ADDRESS_MAX = 512;
 export const ONLINE_GAMES_MAX = 64;
 const TEXT_MAX = 256;
 
-const KEYS: Readonly<Record<OnlineEntry['op'], readonly string[]>> = { join: ['op', 'address', 'names'], leave: ['op'], hosted: ['op', 'hosted', 'address'], games: ['op', 'games'] };
+const KEYS: Readonly<Record<OnlineEntry['op'], readonly string[]>> = { join: ['op', 'address', 'names'], leave: ['op'], hosted: ['op', 'hosted', 'address', 'names'], games: ['op', 'games'] };
 const isText = (v: unknown, most = TEXT_MAX): v is string => typeof v === 'string' && v.length <= most;
 const isCount = (v: unknown, most: number): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= most;
 
@@ -69,6 +70,8 @@ export function validateOnlineEntry(raw: unknown): { readonly ok: true; readonly
   for (const k of Object.keys(raw)) if (!KEYS[op].includes(k)) return { ok: false, field: k, message: `unknown field "${k}" in a ${op} entry` };
   if (op === 'leave') return { ok: true, entry: Object.freeze({ op }) };
   const { address, names } = raw;
+  if (names !== undefined && (!Array.isArray(names) || names.length < 1 || names.length > MAX_LOCAL_PLAYERS || !names.every((n) => typeof n === 'string' && n.length <= PLAYER_NAME_MAX))) return { ok: false, field: 'names', message: `names are 1 to ${MAX_LOCAL_PLAYERS} texts of at most ${PLAYER_NAME_MAX} characters` };
+  const called = names !== undefined ? { names: Object.freeze([...(names as string[])]) } : {};
   if (op === 'games') {
     const games = Array.isArray(raw['games']) && raw['games'].length <= ONLINE_GAMES_MAX ? raw['games'].map(gameOf) : [null];
     if (games.includes(null)) return { ok: false, field: 'games', message: `games is a list of at most ${ONLINE_GAMES_MAX} { name, address, players, maxPlayers, locked, fits }` };
@@ -78,11 +81,10 @@ export function validateOnlineEntry(raw: unknown): { readonly ok: true; readonly
     const hosted = raw['hosted'] === null ? null : hostedOf(raw['hosted']);
     if (hosted === null && raw['hosted'] !== null) return { ok: false, field: 'hosted', message: 'hosted is null or { state: starting | open | failed, port, message }' };
     if (address !== undefined && !isText(address, ONLINE_ADDRESS_MAX)) return { ok: false, field: 'address', message: 'address is where the game joins it' };
-    return { ok: true, entry: Object.freeze({ op, hosted, ...(address !== undefined ? { address } : {}) }) };
+    return { ok: true, entry: Object.freeze({ op, hosted, ...(address !== undefined ? { address } : {}), ...called }) };
   }
   if (typeof address !== 'string' || address.length === 0 || address.length > ONLINE_ADDRESS_MAX) return { ok: false, field: 'address', message: `an address is text of 1 to ${ONLINE_ADDRESS_MAX} characters` };
-  if (names !== undefined && (!Array.isArray(names) || names.length < 1 || names.length > MAX_LOCAL_PLAYERS || !names.every((n) => typeof n === 'string' && n.length <= PLAYER_NAME_MAX))) return { ok: false, field: 'names', message: `names are 1 to ${MAX_LOCAL_PLAYERS} texts of at most ${PLAYER_NAME_MAX} characters` };
-  return { ok: true, entry: Object.freeze({ op, address, ...(names !== undefined ? { names: Object.freeze([...(names as string[])]) } : {}) }) };
+  return { ok: true, entry: Object.freeze({ op, address, ...called }) };
 }
 
 /** Validate a frame's `online` (frozen copies, in order). */

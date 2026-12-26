@@ -72,8 +72,9 @@ export { controllersAtStart, startingPlayers, ONE_PLAYER, PlayerRoster, type Pla
 export { frameWithInput, mapActions, PlayerFrames } from './player-frames';
 export type { PlayersControl, PlayerView } from './runtime-players';
 // Online play: what a host gives the runtime (sockets, a server's rules) and asks of it.
-export type { HostingPort, JoinOptions, OnlineControl, OnlineSetup, OnlineState, OnlineView } from './online/setup';
-export { SESSION_NOT_TRIED, type OnlineSeat, type ServerRules, type SessionPort } from './online/session';
+export { ONLINE_ALONE, type HostingPort, type JoinOptions, type OnlineControl, type OnlineSetup, type OnlineState, type OnlineView } from './online/setup';
+export { onlineApi } from './online/api';
+export { nobodyAnswers, SESSION_CONNECT_MS, SESSION_NOT_TRIED, type OnlineSeat, type ServerRules, type SessionPort } from './online/session';
 export { ONLINE_PATH, type Refusal, type RefusalCode } from './online/messages';
 export { ONLINE_ADDRESS_MAX } from './online/entries';
 export type { BehaviorPlayer, BehaviorPlayers, PlayerJoinOptions } from './types-players';

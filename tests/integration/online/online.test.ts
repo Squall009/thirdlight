@@ -5,7 +5,7 @@
 import { sha256HexOfText } from '@thirdlight/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { box, FRIEND, Party, script, STAND_Y, stick, T, type Any, type Machine } from './kit';
+import { box, DT, FRIEND, Party, script, STAND_Y, stick, T, type Any, type Machine } from './kit';
 
 const FLOOR = box('floor', [0, -0.5, 0], [60, 0.5, 60]);
 const HERO = { id: 'hero-1', components: { transform: T([0, STAND_Y, 0]), controller: {} } };
@@ -96,6 +96,50 @@ describe('players on a server', () => {
     await party.until('the lost one is back', () => bob.state === 'in' && bob.character(2) !== null);
     expect(seats(server)).toEqual([[1, 'ann', false], [2, 'bob', false]]);
     nothingWrong(server, ann, bob);
+  });
+
+  it('come in from a paused game, which goes on while they are in, and stands still again once they are out', async () => {
+    party = await Party.of({ entities: [FLOOR, HERO], settings: SETTINGS, content: PLAYERS });
+    const server = await party.serve({ password: 'open' });
+    const ann = await party.player('ann');
+    await party.run(0.5);
+    const now = (): number[] => [ann.rt.runStart().run, ann.rt.getDiagnostics().diagnostics.stepIndex];
+    const stands = async (): Promise<number[]> => {
+      const at = now();
+      await party!.run(0.2);
+      expect(now()).toEqual(at);
+      return at;
+    };
+    ann.rt.setPaused(true);
+    // What is found on the network meanwhile wakes nothing, and of all of it the last is what counts.
+    for (let i = 0; i < 20; i += 1) ann.rt.online.found([{ name: `Game ${i}`, address: 'here', players: 0, maxPlayers: 4, locked: false, fits: true }]);
+    const before = await stands();
+    // Not let in: the steps of asking, and no more.
+    expect(ann.rt.online.join({ address: 'here', password: 'no' })).toBeNull();
+    await party.run(0.5);
+    expect(ann.rt.online.view()).toMatchObject({ state: 'alone', ended: { code: 'password' } });
+    expect(ann.rt.online.api.games.map((g: Any) => g.name)).toEqual(['Game 19']);
+    const asked = await stands();
+    expect(asked[0]).toBe(before[0]);
+    expect(asked[1]! - before[1]!).toBeLessThan(0.4 / DT);
+    // Let in: the server's game waits for nobody.
+    expect(ann.rt.online.join({ address: 'here', password: 'open' })).toBeNull();
+    await party.until('ann is in', () => ann.state === 'in' && ann.character(1) !== null);
+    ann.hold = { move: stick(1) };
+    await party.run(0.5);
+    ann.hold = {};
+    expect(server.at('hero-1')![0]!).toBeGreaterThan(0.5);
+    // Out again: her own game is back at its start, and paused as before.
+    const run = now()[0]!;
+    ann.rt.online.leave();
+    await party.run(0.1);
+    const out = await stands();
+    expect([out[0], ann.state, ann.rt.isPaused]).toEqual([run + 1, 'alone', true]);
+    expect(far(ann.at('hero-1'), [0, STAND_Y, 0])).toBeLessThan(0.02);
+    ann.rt.setPaused(false);
+    await party.run(0.2);
+    expect(now()[1]).toBeGreaterThan(out[1]!);
+    nothingWrong(server, ann);
   });
 
   it('go to the next level together, and who joins later finds it', async () => {

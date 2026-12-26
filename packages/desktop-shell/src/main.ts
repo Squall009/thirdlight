@@ -11,7 +11,7 @@ import { allowNavigation, allowPermission, deniedUrlPatterns, GAME_HOST, GAME_SC
 import { installCaptureSaves } from './captures';
 import { startCpuProfiles, type CpuProfiles } from './cpu-profile';
 import { Hosting, type HostProcess } from './hosting';
-import { lookOnLan } from './lan';
+import { lanAddresses, lookOnLan } from './lan';
 import { traceOnce } from './trace';
 import { nodeServeFs, serveRequest } from './serve';
 import { parseShellConfig, shellUserDataDir, type ShellConfig } from './shell-config';
@@ -82,7 +82,7 @@ function start(cfg: ShellConfig): void {
   process.on('SIGINT', () => app.quit());
   app.on('before-quit', () => session.defaultSession.flushStorageData());
   const { online } = cfg;
-  const hosting = online === null ? null : new Hosting({ start: serverProcess, look: (changed) => lookOnLan(online.port, cfg.projectId, changed), name: cfg.name, saves: join(app.getPath('userData'), 'server-saves'), log });
+  const hosting = online === null ? null : new Hosting({ start: serverProcess, look: (changed) => lookOnLan(online.port, cfg.projectId, changed), addresses: lanAddresses, name: cfg.name, saves: join(app.getPath('userData'), 'server-saves'), log });
   let left = hosting === null;
   app.on('before-quit', (e) => {
     if (left) return;

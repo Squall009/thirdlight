@@ -23,8 +23,8 @@ export interface DesktopOnlineGame {
 }
 
 export interface DesktopOnlineState {
-  /** The server this game started (null: none). */
-  readonly hosted: { readonly state: 'starting' | 'open' | 'failed'; readonly port: number; readonly message: string } | null;
+  /** The server this game started (null: none); `addresses`: what others on the network type to join it, while it is open. */
+  readonly hosted: { readonly state: 'starting' | 'open' | 'failed'; readonly port: number; readonly message: string; readonly addresses: readonly string[] } | null;
   readonly games: readonly DesktopOnlineGame[];
 }
 
