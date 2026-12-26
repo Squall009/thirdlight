@@ -165,22 +165,22 @@ export function pullInDistance(
   const sphere = world.castSphere !== undefined && radius > 0;
   let clear = Infinity;
   if (sphere) {
-    const hit = world.castSphere!(origin, dir, radius, dist, ignore);
+    const hit = world.castSphere!(origin, dir, radius, dist, ignore, true);
     if (hit !== null && Number.isFinite(hit.distance)) clear = hit.distance;
   } else if (world.raycast !== undefined) {
-    const hit = world.raycast(origin, dir, dist + radius, ignore);
+    const hit = world.raycast(origin, dir, dist + radius, ignore, true);
     if (hit !== null && Number.isFinite(hit.distance)) clear = rayStoppedShort(hit.distance, radius);
   } else return dist;
   const at = (k: number): V3 => [origin[0] + dir[0] * k, origin[1] + dir[1] * k, origin[2] + dir[2] * k];
   // Its target hidden behind a collider, starting in one, or meeting one on the way in (a touch at the very end
   // is where the cast stopped): straight to the clear distance. Only a sphere grazing past an edge eases in.
   const blocked = (from: number, to: number): boolean => {
-    if (world.raycast?.(origin, dir, from, ignore) != null) return true;
-    if (radius > 0 && world.sphereOverlaps?.(at(from), radius, ignore) === true) return true;
+    if (world.raycast?.(origin, dir, from, ignore, true) != null) return true;
+    if (radius > 0 && world.sphereOverlaps?.(at(from), radius, ignore, true) === true) return true;
     const span = from - to - PULL_TOUCH;
     if (!(span > 0)) return false;
-    if (sphere) return world.castSphere!(at(from), back, radius, span, ignore) !== null;
-    return world.raycast?.(at(from), back, span, ignore) != null;
+    if (sphere) return world.castSphere!(at(from), back, radius, span, ignore, true) !== null;
+    return world.raycast?.(at(from), back, span, ignore, true) != null;
   };
   return stepPullIn(st, dist, clear, blocked, { inTime: num(d.pullInTime, VCD.pullInTime), holdTime: num(d.pullHoldTime, VCD.pullHoldTime), outTime: num(d.pullOutTime, VCD.pullOutTime) }, hz);
 }

@@ -204,6 +204,12 @@ Colliders, free or on a plane:
   the player as a mover does (a mesh collider stays static, one log line).
   In 3D with the controller a push can leave the player about 0.1 m inside
   (a known defect);
+- a follow camera moves in front of a collider that comes between it and its
+  target, but looks past people, animals and loose objects: they only pass
+  by. A collider's **Follow camera** (`camera`) says otherwise for one:
+  **Stops in front** (`stop`) for a boulder that would fill the view,
+  **Looks past** (`pass`) for a lamp post, a pane of glass or a curtain
+  ([Cameras](scenes-and-cameras.md#what-stands-in-a-cameras-way));
 - `colliderFromModel {entityId, kind: box | convex | mesh | polygon |
   compound}` (MCP/HTTP) is what the Inspector's model collider buttons do
   (**Compound of _COL parts** included): one `setComponent`, one undo;
@@ -295,6 +301,9 @@ knock it over and shove it along, and it stays where it comes to rest.
   when the ground arrives ([below](#bodies-outside-the-loaded-world)).
 - **A plane** (its collider's, its scene's or a script's) holds it like any
   other body ([Plane locks](#plane-locks)).
+- **A follow camera** looks past it, so a crate that flies between the camera
+  and the player leaves the view where it is. For a big one that would hide
+  the player, set its collider's **Follow camera** to Stops in front.
 
 **What characters do with them.** The Player controller's **Pushing** group
 says what a character weighs (**Weight**, 80 kg) and how heavy a thing it

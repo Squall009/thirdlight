@@ -187,6 +187,9 @@ export interface ColliderModelShape {
 /** The collider shape vocabulary. */
 export type ColliderShape = ColliderPrimitiveShape | ColliderCompoundShape | ColliderModelShape;
 
+/** What a follow camera does at a collider between it and its target: it stops in front of it, or looks past it. */
+export type ColliderCameraMode = 'stop' | 'pass';
+
 export interface ColliderComponent {
   shape: ColliderShape;
   /** v4 only: the character passes from below and the sides, lands from above. */
@@ -197,6 +200,8 @@ export interface ColliderComponent {
   plane?: PlaneLock | null;
   /** The depth (m) a flat shape (a box without hz, a polygon) is given (absent: 1 m). */
   depth?: number;
+  /** What a follow camera does at it (absent: it looks past people, animals and loose objects and stops at everything else). */
+  camera?: ColliderCameraMode;
 }
 
 /**

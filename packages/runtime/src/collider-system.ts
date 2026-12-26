@@ -26,7 +26,7 @@
  * goes with them and holds no player: `character-bodies.ts` works out who
  * gives way.
  */
-import { physicsBodyOf, impactSoundOf, type ModelColliderTable, type ImpactSound } from '@thirdlight/project-model';
+import { colliderCameraOf, physicsBodyOf, impactSoundOf, type ModelColliderTable, type ImpactSound } from '@thirdlight/project-model';
 
 import { carrierKindOf, carrierOf, isSolid, partProblem, withParts, type CarrierKind } from './body-shapes';
 import { colliderSpecs3D, shapeAabb3, staticColliderOf3D, type ColliderContext } from './collider-specs';
@@ -240,6 +240,12 @@ export class ColliderSystem {
   /** What a loose body sounds like when it is knocked (null: nothing, or it is none). */
   soundOf(id: string): ImpactSound | null {
     return this.kinds.get(id) === 'body' ? impactSoundOf(this.components.get(id)?.['physicsBody']) : null;
+  }
+
+  /** Whether a follow camera looks past an object's collider when it comes in between: people, animals and loose objects, unless the collider says how it is with it. */
+  lookedPast(id: string): boolean {
+    const own = colliderCameraOf(this.components.get(id)?.['collider']);
+    return own === null ? this.kinds.get(id) === 'body' || this.theirs.has(id) : own === 'pass';
   }
 
   /** The box round a loose body lying as `rotation` says, relative to its position (null: it has no shape). */

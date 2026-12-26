@@ -58,6 +58,7 @@ A solid shape the player stands on and bumps into (a box, a sphere, a capsule, a
 | `oneWay` | bool | `false` |  | **One-way.** The player can jump up through it and land on top (a platform): it holds only from the side its +Y faces. (stored only when not the default; scripts read) |
 | `depth` | number | `1` | > 0, ≤ 128, step 0.1, m | **Depth.** How deep a box without hz or a polygon is on the 3D backend (absent: 1 m). (stored only when not the default; scripts read) |
 | `layers` | list of string, identifier, 1–32 chars, 1–16 items, distinct |  |  | **Collision layers.** The collision layers it is in (3D; absent: "default"). Script queries filter by layer; name layers in the project's collision layers. (scripts read) |
+| `camera` | enum: `stop`, `pass` |  |  | **Follow camera.** What a follow camera does when this comes between it and its target: stops in front of it, or looks past it and stays where it is. Absent: it looks past people, animals and loose objects (a physics body) and stops at everything else. (scripts read; choices: `stop` = Stops in front, `pass` = Looks past) |
 
 Scene-view handles:
 
@@ -245,7 +246,7 @@ Makes this object a person or an animal that can be bumped into: players and oth
 - Cannot share an object with [`physicsBody`](#component-physicsBody): physics moves it
 - Cannot share an object with [`socketAttach`](components-object.md#component-socketAttach): a socket poses the object every step
 - Cannot share an object with [`viewAttach`](components-object.md#component-viewAttach): what is held in the view is not pushed aside
-- Rule: It has no collider of its own: with a collider on the object, rays hit it and crates bump into it, and players still push it aside.
+- Rule: It needs no collider: players, other characters and loose objects push it aside with or without one. With one, rays hit it too.
 - Rule: Characters that already overlap when the game starts (two people hugging, a rider) are left as they are until they have come apart.
 
 | Field | Type | Default | Range | Description |

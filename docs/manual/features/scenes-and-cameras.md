@@ -358,8 +358,8 @@ of where it stands, plus the offset.
   faces where the view looks, so it strafes and walks backwards.
 - **Leaning.** A **Lean action** (a 1D axis: −1 left, 1 right) moves the eyes
   to the side by **Lean distance** (0.4 m), tilts them by **Lean angle**
-  (12°) and lowers them a little, over **Lean time** (0.2 s). A wall stops
-  the lean where its **Collision radius** (0.2 m) leaves no more room. The
+  (12°) and lowers them a little, over **Lean time** (0.2 s). A wall, or a
+  crate beside the head, stops the lean where its **Collision radius** (0.2 m) leaves no more room. The
   character's body stays where it is: what can be hit of it while it leans is
   the game's to decide (a script reads `ctx.camera.get(id).lean`).
 - **Stairs.** The eyes follow the ground's height over **Step smoothing**
@@ -433,18 +433,24 @@ through a held glass with a field of view of its own is a little off.
 what it does about what stands between it and its target:
 
 - **Pull in** (`pullIn`, the default) — a follow camera casts a sphere of
-  **Collision radius** (0.2 m) from its target out to its distance, against
-  every collider (props with colliders count, characters do not, nor a voxel
-  world's barrier cells, which nothing draws: walkers still stop at them), and sits
-  where the sphere first meets one, so its near plane never cuts into a
-  wall. It moves in fast: **Pull-in time** (0.1 s) is how long it takes to
-  cross its whole distance while only the sphere grazes an edge; a collider
-  that hides the target, or a move that would pass into one, puts it in
-  front at once, as a cut (no drawn frame slides through the wall). Once
-  the way back is clear it holds for **Hold time** (0.3 s), so a doorway or
-  a pillar passing by does not pump it, then eases back out over
-  **Ease-out time** (0.6 s). A zoom while nothing is in the way is followed
-  at once. It may come closer than Min distance (never inside a wall).
+  **Collision radius** (0.2 m) from its target out to its distance, and sits
+  where the sphere first meets a collider, so its near plane never cuts into
+  a wall. What stands there or runs on rails counts: walls, the ground, props
+  with colliders, lifts. It looks past what only passes by (characters,
+  people, animals and [loose objects](physics.md#loose-objects-crates-barrels-balls))
+  and past a voxel world's barrier cells, which nothing draws (walkers still
+  stop at them). A collider's **Follow camera** says otherwise for one
+  object: **Stops in front** for a boulder that would fill the view, **Looks
+  past** for a lamp post or a pane of glass.
+
+  It moves in fast: **Pull-in time** (0.1 s) is how long it takes to cross
+  its whole distance while only the sphere grazes an edge; a collider that
+  hides the target, or a move that would pass into one, puts it in front at
+  once, as a cut (no drawn frame slides through the wall). Once the way back
+  is clear it holds for **Hold time** (0.3 s), so a doorway or a pillar
+  passing by does not pump it, then eases back out over **Ease-out time**
+  (0.6 s). A zoom while nothing is in the way is followed at once. It may
+  come closer than Min distance (never inside a wall).
 - **See through** (`seeThrough`) — the camera stays where its rig puts it
   and what stands in front of its target thins to a dither (below; the
   project's see-through settings). For interiors and fixed or isometric

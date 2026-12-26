@@ -101,6 +101,18 @@ describe('the rules for 3D shapes, scale and blocks', () => {
     expect(validateSceneV4(scene([withDepth('1')])).ok).toBe(false);
   });
 
+  it('what a follow camera does at a collider: stop or pass, kept in the canonical form only when said', () => {
+    const withCamera = (camera: unknown) => validateSceneV4(scene([{ id: 'body-0001', components: { transform: T(), collider: { shape: { type: 'box', hx: 1, hy: 1 }, camera } } }]));
+    for (const said of ['stop', 'pass']) {
+      const v = withCamera(said);
+      expect(v.ok && v.normalized.entities[0]!.components.collider).toEqual({ shape: { type: 'box', hx: 1, hy: 1 }, camera: said });
+    }
+    for (const bad of ['through', true, null]) {
+      const v = withCamera(bad);
+      expect(v.ok ? null : v.errors.map((e) => `${e.code} ${e.path}`), String(bad)).toEqual(['field_value /entities/0/components/collider/camera']);
+    }
+  });
+
   it('triggers: sphere and capsule; a depthless box and a circle are taken', () => {
     const trig = (t: Record<string, unknown>) => ({ id: 'trig-0001', components: { transform: T(), trigger: { signal: 'go', ...t } } });
     expect(problems(THREE, [trig({ shape: 'sphere', radius: 1 })])).toEqual([]);
