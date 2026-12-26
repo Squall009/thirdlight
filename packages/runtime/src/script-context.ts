@@ -193,6 +193,7 @@ function contextFields(p: ScriptContextParts, phase: SimulationPhase, modes: Beh
   const players = p.players;
   fields['players'] = { value: players.api, enumerable: true };
   fields['actionFor'] = { value: (entityId: string) => players.frameFor(entityId), enumerable: true };
+  fields['inputFor'] = { value: (entityId: string) => players.inputFor(entityId), enumerable: true };
   // The virtual cameras (ctx.camera).
   fields['camera'] = { value: p.views.control, enumerable: true };
   // Sockets (ctx.sockets).

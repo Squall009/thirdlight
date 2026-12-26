@@ -107,6 +107,7 @@ export {
   type InputRebindOptions,
   type InputRebindTarget,
   type InputStatusEntry,
+  type PlayerDeviceStatus,
   type RebindConflictPolicy,
 } from './input-status';
 export {

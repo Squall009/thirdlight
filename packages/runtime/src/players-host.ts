@@ -46,9 +46,7 @@ export function playersHostOf(rt: PlayersParts): PlayersHost {
     get physics3d() {
       return sim.physics3d;
     },
-    get inputStatus() {
-      return rt.input.status.view;
-    },
+    inputStatus: (slot) => (slot === null ? rt.input.status.view : rt.input.status.viewOf(slot)),
     setCursor: (mode) => rt.input.cursorControl.request(mode),
     transform: (id) => sim.curr.get(id),
     parentOf: (id) => {

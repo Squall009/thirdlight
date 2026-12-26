@@ -4146,6 +4146,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "'xbox' | 'playstation' | 'switch' | 'generic' | undefined",
       "optional": true,
       "doc": "The family detected from the pad's id, while the player's pad style forces another one's labels (a gamepad only)."
+    },
+    {
+      "name": "missing",
+      "kind": "property",
+      "detail": "true | undefined",
+      "optional": true,
+      "doc": "No gamepad is there for this player now: theirs was unplugged, or they have pressed nothing on one yet (the next free gamepad a button is pressed on is theirs)."
     }
   ],
   "InputGlyph": [
@@ -4235,6 +4242,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "boolean | undefined",
       "optional": true,
       "doc": "The game's page was hidden (true: another tab, minimised) or shown again (false); sent when it changes."
+    },
+    {
+      "name": "players",
+      "kind": "property",
+      "detail": "Readonly<Record<string, PlayerDeviceStatus>> | undefined",
+      "optional": true,
+      "doc": "The devices of the players at this machine but the first (`device` is the first's), by slot: all of them whenever one changed."
     }
   ],
   "IntentSet": [

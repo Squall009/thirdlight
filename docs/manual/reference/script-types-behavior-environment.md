@@ -398,6 +398,8 @@ export interface InputStatusEntry {
   readonly profile?: string;
   /** The game's page was hidden (true: another tab, minimised) or shown again (false); sent when it changes. */
   readonly hidden?: boolean;
+  /** The devices of the players at this machine but the first (`device` is the first's), by slot: all of them whenever one changed. */
+  readonly players?: Readonly<Record<string, PlayerDeviceStatus>>;
 }
 ```
 
@@ -766,6 +768,8 @@ export interface InputDeviceStatus {
   readonly family?: GamepadFamily;
   /** The family detected from the pad's id, while the player's pad style forces another one's labels (a gamepad only). */
   readonly detectedFamily?: GamepadFamily;
+  /** No gamepad is there for this player now: theirs was unplugged, or they have pressed nothing on one yet (the next free gamepad a button is pressed on is theirs). */
+  readonly missing?: true;
 }
 ```
 

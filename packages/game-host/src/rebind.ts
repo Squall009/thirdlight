@@ -24,9 +24,11 @@ import type {
   InputRebindOptions,
   InputRebindTarget,
   InputStatusEntry,
+  PlayerDeviceStatus,
   RebindConflictPolicy,
 } from '@thirdlight/runtime';
 
+import type { PlayerDeviceInfo } from '@thirdlight/input';
 import type { PadStyle } from '@thirdlight/project-model';
 
 import { bindingGlyph, gamepadFamily, glyphDataUrl, padFamily, partGlyph } from './glyphs';
@@ -45,6 +47,8 @@ export interface BindingsInputOwner {
   captureInput?(options: { devices?: readonly ('keyboard' | 'mouse' | 'gamepad')[]; cancelKeys?: readonly string[] }, onInput: (input: Captured | null) => void): () => void;
   activeDevice?(): 'keyboard' | 'gamepad';
   activeDeviceInfo?(): { device: 'keyboard' | 'gamepad'; gamepadId: string | null };
+  /** What each player at this machine but the first plays with. */
+  playerDevices?(): readonly PlayerDeviceInfo[];
   setFrameInput?(source: (() => InputStatusEntry | undefined) | null): void;
 }
 
@@ -123,6 +127,13 @@ export interface InputBindingsController {
 
 const kindOf = (device: 'keyboard' | 'gamepad'): InputDeviceKind => (device === 'gamepad' ? 'gamepad' : 'keyboardMouse');
 
+/** The family a gamepad's labels show (a forced pad style keeps what was detected beside it; auto's is exactly the detected one). */
+const familyOf = (style: PadStyle, padId: string | null): Pick<InputDeviceStatus, 'family' | 'detectedFamily'> => ({ family: padFamily(style, padId), ...(style !== 'auto' ? { detectedFamily: gamepadFamily(padId) } : {}) });
+
+/** What a further player plays with, as scripts read it (a player without a device waits for a gamepad). */
+const playerDevice = (d: PlayerDeviceInfo, style: PadStyle): InputDeviceStatus =>
+  d.device === 'keyboard' ? { kind: 'keyboardMouse' } : { kind: 'gamepad', ...(d.gamepadId !== null ? { id: d.gamepadId.slice(0, 64) } : {}), ...familyOf(style, d.gamepadId), ...(d.device === null ? { missing: true as const } : {}) };
+
 export function createInputBindings(deps: BindingsControllerDeps): InputBindingsController {
   const defaults = deps.defaults;
   const now = deps.now ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
@@ -133,11 +144,14 @@ export function createInputBindings(deps: BindingsControllerDeps): InputBindings
   let padId: string | null = null;
   let family: GamepadFamily = padFamily(style, null);
   let device: InputDeviceStatus = { kind: 'keyboardMouse' };
-  let statusCache: { config: ConfigData; family: GamepadFamily; list: InputActionStatus[] } | null = null;
+  /** The actions as labelled for each gamepad family, for this config. */
+  const labelled: { config: ConfigData | null; readonly lists: Map<GamepadFamily, InputActionStatus[]> } = { config: null, lists: new Map() };
+  /** The further players' devices as last sent. */
+  let playersSent = '';
   let listen: { target: RebindTarget; policy: RebindConflictPolicy; until: number; stop: () => void; onDone?: (e: InputRebindEvent) => void } | null = null;
   const subscribers = new Set<() => void>();
   // The first frame carries everything scripts may read.
-  let pending: { device?: InputDeviceStatus; actions?: boolean; events: InputRebindEvent[]; profile?: string } = { device, actions: true, events: [], profile };
+  let pending: { device?: InputDeviceStatus; actions?: boolean; events: InputRebindEvent[]; profile?: string; players?: Record<string, PlayerDeviceStatus> } = { device, actions: true, events: [], profile };
   let disposed = false;
   let rev = 0;
 
@@ -174,10 +188,9 @@ export function createInputBindings(deps: BindingsControllerDeps): InputBindings
     const info = deps.input.activeDeviceInfo?.() ?? { device: deps.input.activeDevice?.() ?? 'keyboard', gamepadId: null };
     const kind = kindOf(info.device);
     if (info.gamepadId !== null) padId = info.gamepadId;
-    const fam = padFamily(style, padId);
-    // A forced style keeps what was detected beside it; auto's device is exactly the detected one.
-    const detected = style !== 'auto' ? { detectedFamily: gamepadFamily(padId) } : {};
-    const next: InputDeviceStatus = kind === 'gamepad' ? { kind, ...(info.gamepadId !== null ? { id: info.gamepadId.slice(0, 64) } : {}), family: fam, ...detected } : { kind };
+    const labels = familyOf(style, padId);
+    const fam = labels.family!;
+    const next: InputDeviceStatus = kind === 'gamepad' ? { kind, ...(info.gamepadId !== null ? { id: info.gamepadId.slice(0, 64) } : {}), ...labels } : { kind };
     if (fam !== family) {
       family = fam;
       rev += 1;
@@ -189,10 +202,29 @@ export function createInputBindings(deps: BindingsControllerDeps): InputBindings
       pending.device = next;
       notify();
     }
+    readPlayers();
+  };
+  /** The further players' devices, with the actions' labels where their gamepad is of another family. */
+  const readPlayers = (): void => {
+    const list = deps.input.playerDevices?.() ?? [];
+    const key = list.length === 0 ? '' : `${rev}|${list.map((d) => `${d.slot}:${d.device ?? ''}:${d.gamepadId ?? ''}`).join('|')}`;
+    if (key === playersSent) return;
+    playersSent = key;
+    pending.players = Object.fromEntries(
+      list.map((d) => {
+        const own = playerDevice(d, style);
+        return [d.slot, { device: own, ...(own.family !== undefined && own.family !== family ? { actions: status(own.family) } : {}) }];
+      }),
+    );
   };
 
-  const status = (): InputActionStatus[] => {
-    if (statusCache !== null && statusCache.config === config && statusCache.family === family) return statusCache.list;
+  const status = (pads: GamepadFamily = family): InputActionStatus[] => {
+    if (labelled.config !== config) {
+      labelled.config = config;
+      labelled.lists.clear();
+    }
+    const made = labelled.lists.get(pads);
+    if (made !== undefined) return made;
     const list: InputActionStatus[] = config.actions.map((a) => {
       const d = defaults.actions.find((x) => x.name === a.name);
       const changed = d !== undefined && JSON.stringify(d.bindings) !== JSON.stringify(a.bindings);
@@ -200,11 +232,11 @@ export function createInputBindings(deps: BindingsControllerDeps): InputBindings
         name: a.name,
         type: a.type as InputActionStatus['type'],
         map: a.map as InputActionStatus['map'],
-        bindings: a.bindings.map((b) => bindingGlyph(b as never, family, config.glyphs ?? defaults.glyphs)),
+        bindings: a.bindings.map((b) => bindingGlyph(b as never, pads, config.glyphs ?? defaults.glyphs)),
         ...(changed ? { changed: true } : {}),
       };
     });
-    statusCache = { config, family, list };
+    labelled.lists.set(pads, list);
     return list;
   };
 
@@ -358,13 +390,14 @@ export function createInputBindings(deps: BindingsControllerDeps): InputBindings
       if (disposed) return undefined;
       readDevice();
       const p = pending;
-      if (p.device === undefined && p.actions !== true && p.events.length === 0 && p.profile === undefined) return undefined;
+      if (p.device === undefined && p.actions !== true && p.events.length === 0 && p.profile === undefined && p.players === undefined) return undefined;
       pending = { events: [] };
       return {
         ...(p.device !== undefined ? { device: p.device } : {}),
         ...(p.actions === true ? { actions: status() } : {}),
         ...(p.events.length > 0 ? { events: p.events } : {}),
         ...(p.profile !== undefined ? { profile: p.profile } : {}),
+        ...(p.players !== undefined ? { players: p.players } : {}),
       };
     },
     revision: () => rev,

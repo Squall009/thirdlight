@@ -38,7 +38,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Script API types (from `BehaviorWater`)](script-types-behavior-water.md) | 21 sections |
 | [Script API types (from `BehaviorEnvironment`)](script-types-behavior-environment.md) | 64 sections |
 | [Script API types (from `BehaviorVoxelWorld`)](script-types-behavior-voxel-world.md) | 55 sections |
-| [Script API types (from `RosterJoinEntry`)](script-types-roster-join-entry.md) | 78 sections |
+| [Script API types (from `RosterJoinEntry`)](script-types-roster-join-entry.md) | 79 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |
