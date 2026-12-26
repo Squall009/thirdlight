@@ -98,7 +98,9 @@ the object is: full volume within a quarter of its range, fading to silent
 at the range (measured along X from the player); the Scene view draws both
 distances. Scripts play a sound with `ctx.audio.play(assetId, { volume })`
 (an audio asset; it is presentation only and never changes the game).
-`tl_game_control` *replay* restarts the run.
+`tl_game_control` *replay* restarts the run. A crate, barrel or ball has its
+sound on itself: the physics body's **Impact sound** plays where it hits,
+louder the harder ([Loose objects](physics.md#loose-objects-crates-barrels-balls)).
 
 **Script audio and 3D audio.** `ctx.audio.play(assetId,
 {volume, loop, pitch, bus, fadeIn, entityId, position, distanceModel,

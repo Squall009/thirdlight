@@ -1215,6 +1215,18 @@ class GraphCode {
         ]);
         break;
       }
+      case 'event.impact': {
+        const only = this.str(n, 'entity');
+        if (only !== '') em.line(`  if (ev.entity !== ${q(only)}) return;`, sid);
+        fire('  ', [
+          ['entity', 'String(ev.entity)'],
+          ['other', 'String(ev.other)'],
+          ['speed', 'cv(ev.speed, "number")'],
+          ['point', 'cv(ev.point, "vector")'],
+          ['normal', 'cv(ev.normal, "vector")'],
+        ]);
+        break;
+      }
       case 'event.ui': {
         const only = this.str(n, 'name');
         const t = this.portsOf(n).outputs.find((p) => p.id === 'value')?.type ?? 'number';
@@ -1383,10 +1395,10 @@ export function generateGraphSource(graph: GraphData, env: BehaviorScriptEnv = {
     };
     // The callback events, one spec method per callback (its nodes in id order).
     const callbackNodes = main.nodes.filter((n) => CALLBACK_EVENT_NODES[n.type] !== undefined).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    for (const cb of ['onEnable', 'onDisable', 'onDestroy', 'onContact', 'onUiEvent'] as const) {
+    for (const cb of ['onEnable', 'onDisable', 'onDestroy', 'onContact', 'onImpact', 'onUiEvent'] as const) {
       const list = callbackNodes.filter((n) => CALLBACK_EVENT_NODES[n.type] === cb);
       if (list.length === 0) continue;
-      const withEvent = cb === 'onContact' || cb === 'onUiEvent';
+      const withEvent = cb === 'onContact' || cb === 'onImpact' || cb === 'onUiEvent';
       em.line(`  ${cb}(s: S, ${withEvent ? 'ev: any, ' : ''}c: any): void {`);
       beginStep();
       em.line("    const r: R = { n: '' };");

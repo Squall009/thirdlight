@@ -19,6 +19,12 @@ export function rotate3(q: readonly number[], p: V3, inverse = false): Vec3 {
   return [x + qw * tx + (qy * tz - qz * ty), y + qw * ty + (qz * tx - qx * tz), z + qw * tz + (qx * ty - qy * tx)];
 }
 
+/** Whether a value is a list of `n` finite numbers (a script's vector, a save's quaternion). */
+export const finiteVec = (v: unknown, n: number): v is number[] => Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number' && Number.isFinite(x));
+/** Lists as the physics port writes vectors and quaternions. */
+export const xyz = (v: readonly number[]): { x: number; y: number; z: number } => ({ x: v[0]!, y: v[1]!, z: v[2]! });
+export const xyzw = (q: readonly number[]): { x: number; y: number; z: number; w: number } => ({ x: q[0]!, y: q[1]!, z: q[2]!, w: q[3]! });
+
 export const sub3 = (a: V3, b: V3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 export const dot3 = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
