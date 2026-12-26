@@ -63,6 +63,32 @@ export function skinClear(w: SettleWorld, capsule: RAPIER.Capsule, centre: Physi
 }
 
 /**
+ * A grounded character that the sweep (`swept`, from `before`) stopped short
+ * though it touched nothing but ground: the rest of its way across, swept
+ * from where it stopped. The new movement from `before`; walls and everything
+ * else still end it.
+ *
+ * On ground that stays, its floor stopped it: standing within rounding of its
+ * skin, every cast moving along a level floor ends at once (measured on boxes
+ * and meshes: one step in fifty got a fiftieth of its way, and a character
+ * just off a mover, 0.28 mm inside its skin, never got anywhere). It goes on
+ * from past the skin, and its ground snap takes the lift back.
+ *
+ * On a body that moves (`ride`: a mover, a collider a script drives) the
+ * sweep sometimes reads that body's normal numerically tilted within the skin
+ * and takes it for a block (measured on a sliding lift: no motion at all in
+ * one step of three): it goes on without that body, at the height the first
+ * sweep gave.
+ */
+export function offFloorSweep(w: SettleWorld, controller: RAPIER.KinematicCharacterController, collider: RAPIER.Collider, capsule: RAPIER.Capsule, before: PhysicsVec3, place: (centre: PhysicsVec3) => PhysicsVec3, commanded: PhysicsVec3, swept: PhysicsVec3, skin: number, filter: ((c: RAPIER.Collider) => boolean) | undefined, ride: RAPIER.Collider | null): PhysicsVec3 {
+  const end = { x: before.x + swept.x, y: before.y + swept.y, z: before.z + swept.z };
+  const lift = ride !== null ? 0 : Math.max(SKIN_LIFT_MARGIN, skinLift(w, capsule, place(end), skin));
+  const sees = ride === null ? filter : (c: RAPIER.Collider): boolean => c.handle !== ride.handle && (filter === undefined || filter(c));
+  const m = sweepFrom(controller, collider, place({ x: end.x, y: end.y + lift, z: end.z }), place(before), { x: commanded.x - swept.x, y: 0, z: commanded.z - swept.z }, sees, null);
+  return { x: swept.x + m.x, y: swept.y + (ride !== null ? 0 : lift + m.y), z: swept.z + m.z };
+}
+
+/**
  * A character in the air pushing into a wall at or inside its skin can have
  * every cast of Rapier's sweep stop at once, its fall or rise too (measured
  * beside a mover's side: held in the air for good, or a jump cut to a third,
