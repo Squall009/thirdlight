@@ -1,0 +1,37 @@
+# Says in an issue that a check on a schedule failed. GitHub's own mail about such a run goes to whoever wrote the
+# schedule, which here is not the owner; an issue reaches everyone who watches the repository.
+# One issue a check is open at a time: a later failure is added to it, and closing it is up to whoever fixed it.
+name: Tell the owner
+description: Opens an issue, or adds to the open one, that a scheduled check failed and with what
+inputs:
+  title:
+    description: The issue's title, the same for every failure of this check
+    required: true
+  log:
+    description: The file whose last lines say what was found
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TITLE: ${{ inputs.title }}
+        LOG: ${{ inputs.log }}
+        RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        said="$RUNNER_TEMP/said.md"
+        {
+          echo "[The run of $(date -u +%F)]($RUN) at $(git rev-parse --short HEAD) says:"
+          echo
+          # Fenced: a name after an @ in the log is nobody to write to.
+          echo '~~~~text'
+          if [ -f "$LOG" ]; then tail -n 40 "$LOG" | cut -c 1-600; else echo 'It failed before the check itself began.'; fi
+          echo '~~~~'
+        } > "$said"
+        open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+        if [ -n "$open" ]; then
+          gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body-file "$said"
+        else
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$said"
+        fi

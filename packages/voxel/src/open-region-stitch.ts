@@ -405,7 +405,8 @@ export class OpenRegionStitch {
         if (search !== undefined && !o.dead && o.group === g) this.addSeed(g!, search, o);
       }
       for (const o of node.links) o.links.delete(node);
-      this.contacts -= node.adj.size + node.links.size;
+      // A contact is counted once from each of its two sides, and both sides went.
+      this.contacts -= 2 * (node.adj.size + node.links.size);
       this.fresh.delete(node);
     }
     this.nodeCount -= p.nodes.length;

@@ -1,0 +1,67 @@
+# Every night after a change, and by hand: a game played in laps that all do the same, looked at when each one ends, and
+# red when its memory or a count of things it keeps creeps up from lap to lap (`tools/perf/long-play-run.ts`).
+#
+# Too long for the checks of a pull request, and no merge waits for it: what it finds is an issue in the morning.
+name: Long play
+
+on:
+  schedule:
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  changed:
+    name: Changed since the night before
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      play: ${{ steps.look.outputs.play }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Two hours over a day: GitHub starts a schedule late when it is busy.
+      - id: look
+        run: |
+          age=$(($(date +%s) - $(git log -1 --format=%ct)))
+          if [ "$GITHUB_EVENT_NAME" != schedule ] || [ "$age" -lt $((26 * 3600)) ]; then echo "play=yes" >> "$GITHUB_OUTPUT"; fi
+
+  play:
+    name: Memory over a long play
+    needs: changed
+    if: needs.changed.outputs.play == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.24.0
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node tools/build.mjs
+      - run: |
+          set -o pipefail
+          node tools/perf/run.mjs long-play --no-memory-cap 2>&1 | tee long-play.log
+        env:
+          TL_PERF_ROOT: ${{ runner.temp }}/perf
+      # Every lap's numbers, green or red: what a later night is compared with by hand.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: long-play
+          path: ${{ runner.temp }}/perf/reports/
+      - uses: ./.github/actions/tell-owner
+        if: failure() && github.event_name == 'schedule'
+        with:
+          title: 'The long play is red: a game''s memory creeps up, or it stopped'
+          log: long-play.log

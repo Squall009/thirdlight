@@ -498,15 +498,47 @@ time, stay at the memory they started with.
 - *The pools copies are drawn from* grow to twice what is in use when a scene
   comes in, and keep their size: scenes that come and go reuse it.
 
-The archived `archive/tests-e2e/memory.e2e.ts` checked it (no test does now: leaks show in the phase run's memory report and by hand): each document tab kind opened and closed
-50×, the preview panes 50×, an editor scene closed and opened 50×, instancing
-groups formed and dissolved 50×, the backend swapped 10×, Play started and
-stopped 20×, and in one Play session an additive scene loaded and unloaded
-50×, a level restarted 20× and ~100 spawned pairs destroyed — the JS heap
-(after a garbage collection), the WebGL/WebGPU objects per live context and
-the renderer's own counts come back to where they were. The Scene view's
-canvas carries the renderer's counts in `data-memory`; Play's diagnostics
-(`tl_diagnostics` renderer.gpu) carry the same counts, so a leak shows there.
+**The long play** checks it for a game (`node tools/perf/run.mjs long-play`;
+`--help` lists its options). A game built on the 3D starter is played lap after
+lap. A lap carries the character 942 m round a hilly voxel world, so ground,
+grass and far view stream in and out; it loads and unloads a second scene
+(props, lamps, figures, a fire), spawns and destroys 40 copies of a prefab,
+leaves effects, sounds and marks on the ground behind, opens and closes an
+interface document, asks for a path, digs a pit and fills it, and saves a
+value. Every lap does the same and takes back what it made: once the streaming
+rests and the garbage is collected, the game must hold what it held a lap
+before.
+
+Looked at after each lap: the heaps and buffers of the page and of its workers,
+DOM nodes, listeners, audio nodes, graphics buffers and textures, the
+renderer's geometries, textures and programs, and what each system says it
+holds. A heap is counted without its compiled code, which the browser makes
+more of for as long as a game runs. Graphics memory is counted twice, as *held*
+and as *dropped*: what the garbage collector took because nobody freed it,
+which comes back only when the browser's own heap fills. The first two laps are
+left out, and the others are compared as if as many chunks of ground stood at
+the end of each (`tools/perf/long-play.ts`). A counter **creeps up** when
+nearly every later lap stands above nearly every earlier one, it still rises at
+the end, and its line rises over the compared laps by more than it may: 1 MiB
+of a heap, a quarter of that where a system or the graphics memory is counted
+exactly, 2 of a number of things. The run then ends with exit code 1 and says
+by how much a lap and an hour; of a heap also which kinds of objects there are
+more of after every lap, and of the page's and the graphics memory which calls
+made them. Frame times, compiled code and the browser's processes are told with
+their trend and never fail it.
+
+- GitHub plays ten laps every night after a change
+  (`.github/workflows/long-play.yml`); a red night opens an issue.
+- `--dir EXPORT --every 60` watches any other game's export, left to itself,
+  with a look every minute in place of a lap.
+- `--snapshots DIR` writes the page's heap after the warm-up and at the end:
+  the Memory panel of Chrome's DevTools compares the two.
+
+The editor's own round trips (document tabs, previews, Play started and
+stopped) have no test: the archived `archive/tests-e2e/memory.e2e.ts` did each
+20 to 50 times. The Scene view's canvas carries the renderer's counts in
+`data-memory`, and Play's diagnostics (`tl_diagnostics` renderer.gpu) the same,
+so a leak shows there.
 
 **Scale bench.** A project of a full game's size — 10,000 voice lines
 (Ogg Opus, 1–15 s), 1,000 other sounds, 5,000 textures, 2,000 models, 5,000

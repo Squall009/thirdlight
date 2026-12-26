@@ -133,6 +133,8 @@ Thirdlight is a self-hosted browser game editor and engine built on three.js, be
 - **GitHub checks every pull request** (`.github/workflows/checks.yml`): the build, lint, every unit test with the
   slow list, and the boot check, on machines without a graphics card. A red one is fixed before the merge. It
   comes on top of `tools/gate.sh check` here, and a pull request opened from elsewhere has nothing else.
+- **A long play every night after a change** (`.github/workflows/long-play.yml`) looks for memory that creeps up over
+  hours. It gates no merge: a red night opens an issue, and what it names is a defect like any other.
 - **A red is fixed or the test goes** (archived with `git mv`). No rerun to see whether it passes this time, no
   "placing" runs at a base commit, no watch rows for tests.
 - **About one hour of test time per phase**: about eight checks and one phase run. A slow unit file goes on the

@@ -719,9 +719,47 @@ describe('walk graph: stitching', () => {
     expect(path(g, s, t).status).toBe('found');
   });
 
+  it('numbers no more crossings than stand at once as chunks leave and come again, asked for a path or not', () => {
+    const w = scrap(31);
+    const g = loadAll(w, [0, -1, 0], [1, 1, 1]);
+    const put = (on: boolean): void => {
+      for (const c of [[1, 0, 0], [1, 0, 1]] as P3[]) {
+        if (on) w.loaded.add(c.join(','));
+        else w.loaded.delete(c.join(','));
+        g.touch(...c);
+      }
+      g.update();
+    };
+    const [ids, bytes] = [g.exitIds, g.bytes];
+    expect(ids).toBeGreaterThan(10);
+    for (let k = 0; k < 5; k++) {
+      put(false);
+      put(true);
+      expect([g.exitIds, g.bytes]).toEqual([ids, bytes]);
+    }
+    // While a query waits, the ids that go are kept from new crossings (its search may hold them) …
+    const q = new WalkQueries(g);
+    let answered = false;
+    q.path([5, 9, 5], [44, 9, 20], {}, () => (answered = true));
+    put(false);
+    put(true);
+    expect(g.exitIds).toBeGreaterThan(ids);
+    // … and are free again once the last one left, answered or given up.
+    const most = g.exitIds;
+    while (!answered) q.serve(Infinity);
+    put(false);
+    put(true);
+    q.path([5, 9, 5], [44, 9, 20], {}, () => undefined);
+    q.clear();
+    put(false);
+    put(true);
+    expect(g.exitIds).toBe(most);
+  });
+
   it('frees any number of exit ids retired while queries waited (a streaming ring retires tens of thousands)', () => {
     const g = new WalkGraph(new TestWorld().view(), M);
     const held = g as unknown as { retiredIds: number[]; freeIds: number[] };
+    g.holdIds();
     for (let i = 0; i < 300_000; i++) held.retiredIds.push(i);
     expect(() => g.releaseIds()).not.toThrow();
     expect([held.retiredIds.length, held.freeIds.length]).toEqual([0, 300_000]);

@@ -158,6 +158,8 @@ export class WalkGraph {
   private readonly freeIds: number[] = [];
   /** Ids of exits gone while a search may still hold them: free once no search runs ({@link releaseIds}). */
   private readonly retiredIds: number[] = [];
+  /** Query queues with a search that may hold exit ids ({@link holdIds}). */
+  private idHolds = 0;
   private readonly stepper: WalkStepper;
   private exitCount = 0;
   private cellCount = 0;
@@ -514,19 +516,28 @@ export class WalkGraph {
   }
 
   private kill(exits: readonly WalkExit[]): void {
+    // Free at once while nothing searches: in a game that asks no path no search ever ends to free them, and a ring
+    // streaming for hours would number every crossing it ever made.
+    const gone = this.idHolds > 0 ? this.retiredIds : this.freeIds;
     for (const e of exits) {
       if (!e.alive) continue;
       e.alive = false;
       this.exitById[e.id] = null;
-      this.retiredIds.push(e.id);
+      gone.push(e.id);
       this.exitCount--;
     }
     if (exits.length > 0) this.changes++;
   }
 
-  /** Exit ids gone are free again (called when no search holds one). */
+  /** A queue's searches begin: exit ids that go from here on are not given to other exits until {@link releaseIds}. */
+  holdIds(): void {
+    this.idHolds++;
+  }
+
+  /** A queue's last search ended ({@link holdIds}): with no other running, the exit ids gone meanwhile are free again. */
   releaseIds(): void {
-    if (this.retiredIds.length === 0) return;
+    this.idHolds--;
+    if (this.idHolds > 0 || this.retiredIds.length === 0) return;
     // One at a time: a ring streaming while queries wait retires tens of thousands, past what a spread's arguments hold.
     for (const id of this.retiredIds) this.freeIds.push(id);
     this.retiredIds.length = 0;

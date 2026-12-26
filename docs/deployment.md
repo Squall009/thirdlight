@@ -326,7 +326,11 @@ checks, lint, every unit test with the slow list, the boot check). They have
 no graphics card, so pictures and frame rates stay with this host's
 `tools/gate.sh phase`. `.github/workflows/security.yml` asks once a week, and
 on a pull request that changes the lockfile, whether a package has a known
-security problem (`npm audit`). A red run stands on the repository's Actions
-page; GitHub mails it to the person the schedule belongs to where their
-notification settings ask for it. Both files name the Node version they run
-on (`node-version`).
+security problem (`npm audit`). `.github/workflows/long-play.yml` plays a test
+game for ten laps every night after a change and is red when its memory creeps
+up ([Performance](manual/features/performance.md)). A red run stands on the
+repository's Actions page; the two on a schedule also open an issue with what
+they found (one open issue each), which reaches everyone who watches the
+repository. GitHub stops schedules in a public repository after 60 days
+without a commit. The files name the Node version they run on
+(`node-version`).
