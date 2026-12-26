@@ -273,7 +273,7 @@ export function createBackend(
 
   // The content side: imports, the game folder's file check, texture slots and decal pages, packs, the content transport.
   const { textureEncoder, assetWorkers, modelBricks, decalPages, heightChecks, textureSlots, textures, assetFiles, packs, fileCommands, contentRoutes } = createContentServices({
-    config, service, nowMs, logStartup,
+    config, service, nowMs, behaviorCompiler, logStartup,
     recordProblem: (projectId, source, code, message) => recordProblem(projectId, source, code, message),
     sendToProject: (projectId, frame) => channel.sendToProject(projectId, frame),
     requireAuth,

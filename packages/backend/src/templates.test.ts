@@ -9,6 +9,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readModelRig } from '@thirdlight/project-model';
 import { CONTENT_STORAGE_VERSION, UPGRADE_REPORT_FILE, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER } from '@thirdlight/workspace';
 import type { Backend } from './backend';
 import { createTestBackend, testTempBase } from './testing';
@@ -419,6 +420,47 @@ describe('the 3D starters', () => {
     expectCurrent('starter-sprites', join(dataRoot, 'projects', 'sq'));
     const q = await call('queryProject');
     const undo = await call('undo', {}, { expectedRevision: q['revision'], requestId: `req-${'d'.repeat(32)}` });
+    expect(undo['error']?.code ?? undo['code'], JSON.stringify(undo).slice(0, 600)).toBe('history_empty');
+  }, 120000);
+
+  it('the motion starter: its setup brings the recorded motion on the character\'s rig, the animator that matches it and a script already trusted', async () => {
+    const res = await fetch(`${base}/api/v1/templates`, { headers: { authorization: `Bearer ${ADMIN}` } });
+    const listed = ((await res.json()) as { templates: Array<{ id: string; name: string; packs: string[]; picture?: string }> }).templates.find((t) => t.id === 'starter-motion')!;
+    expect(listed).toMatchObject({ name: 'Motion starter', packs: [] });
+    expect(listed.picture).toMatch(/^data:image\/webp;base64,/);
+    const made = await fetch(`${base}/api/v1/admin/projects`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json' }, body: JSON.stringify({ projectId: 'mo', name: 'Motion', template: 'starter-motion' }) });
+    expect(made.status, (await made.clone().text()).slice(0, 600)).toBe(201);
+    const call = (op: string, args?: Record<string, unknown>, extra?: Record<string, unknown>): Promise<Record<string, any>> => callOn('mo', op, args, extra);
+    const read = backend._test.service.readCapturedV3('mo');
+    if (!read.ok) throw new Error('no project');
+    const content = read.read.content as unknown as Record<string, any>;
+    const asset = (id: string): Record<string, any> => content['assets'].find((a: { assetId: string }) => a.assetId === id);
+    expect(asset('movement')).toMatchObject({ clipsFor: 'starter-character' });
+    // Every clip the animator names is in the file it names, as long as it says.
+    const states = content['animators'][0].states as { id: string; motion: Record<string, any> }[];
+    const matched = states.find((s) => s.id === 'matched')!.motion;
+    expect(matched).toMatchObject({ kind: 'match', root: 'root', feet: ['foot_L', 'foot_R'] });
+    const rig = readModelRig(readFileSync(join(REPO_ROOT, 'templates', 'starter-motion', 'setup', 'assets', 'Movement.glb')), 'movement');
+    if (!rig.ok) throw new Error(rig.message);
+    expect(matched['clips']).toEqual(rig.rig.clips.map((c) => ({ assetId: 'movement', clip: c.name, duration: c.duration })));
+    const entities = (read.read.scene as { entities: unknown }).entities as { id: string; name: string; components: Record<string, any> }[];
+    const named = (n: string): { id: string; components: Record<string, any> } => entities.find((e) => e.name === n)!;
+    const player = named('Player');
+    expect(player.components['animator']).toMatchObject({ controller: 'walker' });
+    expect(named('Follow camera').components['virtualCamera']).toMatchObject({ rig: 'follow', target: player.id });
+    // The script is published, its source the readable file beside the setup, and on the player.
+    expect(content['behaviors'].map((b: Record<string, any>) => [b['behaviorId'], b['source'] !== null])).toEqual([['switch-movement', true]]);
+    expect(player.components['behavior']).toMatchObject({ behaviorId: 'switch-movement' });
+    const text = readFileSync(join(REPO_ROOT, 'templates', 'starter-motion', 'setup', 'scripts', 'switch-movement', 'src', 'index.ts'), 'utf8');
+    const check = await fetch(`${base}/api/v1/projects/mo/content/behaviors/source`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json', origin: AUTHORING_ORIGIN }, body: JSON.stringify({ check: true, behaviorId: 'switch-movement', container: { files: [{ path: 'src/index.ts', text }] } }) });
+    const checked = (await check.json()) as Record<string, any>;
+    expect(checked, JSON.stringify(checked).slice(0, 900)).toMatchObject({ compiled: true, typeChecked: true });
+    expect(content['behaviors'][0].source.sourceDigest).toBe(checked['sourceDigest']);
+    const problems = await fetch(`${base}/api/v1/projects/mo/problems`, { headers: { authorization: `Bearer ${ADMIN}`, origin: AUTHORING_ORIGIN } });
+    expect(((await problems.json()) as { problems: unknown[] }).problems).toEqual([]);
+    expectCurrent('starter-motion', join(dataRoot, 'projects', 'mo'));
+    const q = await call('queryProject');
+    const undo = await call('undo', {}, { expectedRevision: q['revision'], requestId: `req-${'e'.repeat(32)}` });
     expect(undo['error']?.code ?? undo['code'], JSON.stringify(undo).slice(0, 600)).toBe('history_empty');
   }, 120000);
 });
