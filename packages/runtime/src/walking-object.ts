@@ -43,6 +43,10 @@ export interface WalkingWorld extends StanceWorld {
   floors(radius: number, height: number): Floors;
   ask: (floors: Floors, ...way: Parameters<Surroundings['ask']>) => number;
   forget(id: number): void;
+  /** The body of somebody who takes no part in what people do to each other (no player is near) stands where its object is. */
+  shows(id: string): void;
+  /** From now on it takes part. */
+  joins(id: string): void;
   /** Those within so many metres of one of them (the answer is reused). */
   others(of: WalkingObject, within: number): readonly Neighbour[];
   /** Who goes first where there is no room for two. */
@@ -97,7 +101,7 @@ export class WalkingObject {
 
   /** The point of the world its feet are at when its object is at `to` (as its transform `t` is given), turned as it is. */
   placeOf(w: WalkingWorld, t: TransformState, to: readonly number[]): Point {
-    if (this.body === null) this.look(w, true);
+    this.seen(w, true);
     const { x, z, low } = this.shape;
     this.stance.outward(vec, to[0]! - t.position[0]!, to[1]! - t.position[1]!, to[2]! - t.position[2]!);
     return { x: x + vec[0]!, y: low + vec[1]!, z: z + vec[2]! };
@@ -105,7 +109,7 @@ export class WalkingObject {
 
   /** The way it faces now (rad about +Y). */
   facing(w: WalkingWorld): number {
-    if (this.body === null) this.look(w, false);
+    this.seen(w, false);
     return w.facing(this.id) ?? Math.atan2(this.shape.ax, this.shape.az);
   }
 
@@ -142,7 +146,7 @@ export class WalkingObject {
   /** Something is asked of it for the first time in this run. */
   private up(w: WalkingWorld): Walker {
     if (this.walker !== null) return this.walker;
-    if (this.body === null) this.look(w, true);
+    this.seen(w, true);
     const { radius, half, low, high } = this.shape;
     const { acceleration, turnSpeed, avoids } = this.settings;
     // Something long turns within a round as wide as half of it is long.
@@ -178,9 +182,8 @@ export class WalkingObject {
       return null;
     }
     this.onFloor = false;
-    if (this.body === null) this.look(w, false);
-    this.stand(w, walker);
     const faced = this.facing(w);
+    this.stand(w, walker);
     walker.yaw = faced;
     const news = walker.step(w.dt, this.street!, this.steady());
     if (this.goes(walker)) this.go(w, t, walker);
@@ -197,6 +200,12 @@ export class WalkingObject {
   private look(w: WalkingWorld, put: boolean): void {
     const t = w.curr().get(this.id);
     if (t !== undefined) this.stance.look(w, t, put);
+  }
+
+  /** Its shape is where its object is. A body that takes part in what people do to each other is looked after there. */
+  private seen(w: WalkingWorld, put: boolean): void {
+    if (this.body === null) this.look(w, put);
+    else if (!this.body.near) w.shows(this.id);
   }
 
   private inAir(w: WalkingWorld): boolean {
@@ -256,6 +265,7 @@ export class WalkingObject {
     } else if (feet.stands || !w.solid) body.stride(t, dx, dy, dz);
     else {
       // On no known floor the world has to hold it, as somebody who is pushed.
+      w.joins(this.id);
       body.stride(t, 0, 0, 0);
       body.step(dx, dz);
     }

@@ -1,8 +1,71 @@
-# Graph: Visual script (part 7, from Modes)
+# Graph: Visual script (part 7, from Dialogue variable (`api.dialogue.get`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-dialogue-get"></a>
+### Dialogue variable (`api.dialogue.get`)
+
+A dialogue variable (null when unset).
+
+Inputs:
+
+- `name` (string)
+
+Outputs:
+
+- `value` (number): type from field `value_type`
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | name | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
+
+<a id="node-behavior--api-dialogue-set"></a>
+### Set dialogue variable (`api.dialogue.set`)
+
+Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `name` (string)
+- `value` (number): type from field `value_type`
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | name | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
+| `value` | value | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-dialogue-seen"></a>
+### Line seen (`api.dialogue.seen`)
+
+The line (or option) was seen: "dialogueId/nodeId".
+
+Inputs:
+
+- `key` (string)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `key` | key | string | `""` | ≤ 256 chars |
 
 <a id="graph-behavior--modes"></a>
 ## Modes

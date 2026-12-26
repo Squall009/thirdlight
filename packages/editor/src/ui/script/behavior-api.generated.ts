@@ -4829,6 +4829,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Engine settings, present only when the project sets them (absent: the engine default)."
     },
     {
+      "name": "bump_range_m",
+      "kind": "property",
+      "detail": "number | undefined",
+      "optional": true,
+      "doc": "m along the ground: how far from a player or a camera people, animals and loose objects still bump into each other (absent: `BUMP_RANGE_DEFAULT`)."
+    },
+    {
       "name": "audio_voices",
       "kind": "property",
       "detail": "number | undefined",

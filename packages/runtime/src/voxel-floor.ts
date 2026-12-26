@@ -214,6 +214,11 @@ export class VoxelFloors {
     return (this.port.raycast?.({ x, y: from, z }, { x: 0, y: -1, z: 0 }, FLOOR_UNDER_M + FLOOR_LIFT_M, { accept: (id) => id.startsWith(this.prefix) && !id.startsWith(floorPrefix) }) ?? null) !== null;
   }
 
+  /** Whether any floor was handed over to the fine ground in this step ({@link riseAt} answers null everywhere else). */
+  get handsOver(): boolean {
+    return this.handed.size > 0;
+  }
+
   /**
    * Where a body at (x, y, z) (metres, its origin at its feet) is to be put where its column's floor was handed over
    * this step: lifted onto the fine ground where that holds the body inside it (`solid`: whether the fine cell holding

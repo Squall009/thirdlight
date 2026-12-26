@@ -21,12 +21,18 @@
  *   upright. Their animators are told how they move (`feeds`).
  * - **A bump** is an `impact` event for both sides.
  *
- * Somebody nothing happens to costs a look at their transform. Everything
- * goes by id or along x, never by chance, so a run repeats itself.
+ * Only who is near a player or a view takes part, or whom a push still has
+ * going (`near-players.ts`): somebody far away goes their own way through
+ * everybody else, and costs a look now and then. What is asked of them (how
+ * they go, where they stand) is worked out for whoever asks. Near a player
+ * somebody nothing happens to costs a look at their transform.
+ *
+ * Everything goes by id or along x, never by chance, so a run repeats itself.
  */
 import { characterBodyOf, impactSoundOf, type ImpactSound } from '@thirdlight/project-model';
 import { isPlainObject } from '@thirdlight/shared';
 
+import type { BodyFeeds } from './animator-system';
 import type { SuspensionCandidates } from './body-suspension';
 import { BumpBody, type BumpWorld } from './bump-body';
 import { BumpContacts, type Bumper } from './bump-contacts';
@@ -34,12 +40,14 @@ import type { BumpTold } from './bump-told';
 import { Footing } from './footing';
 import { finiteVec } from './geometry3';
 import { LooseContacts, type LooseBodiesAsked } from './loose-contacts';
+import { NearList, type NearPlayers } from './near-players';
 import { isUnder } from './parent-frame';
 import { planReach, planShape } from './plan-shapes';
 import type { PhysicsPlane, PhysicsPort3D, PhysicsVec3 } from './ports';
 import type { Bystander3D, BystanderShove3D } from './ports-bodies';
 import type { ImpactEventRecord } from './types-behavior';
 import type { TransformState } from './types-simulation';
+import { worldTransformOf } from './world-transform';
 
 /** A player character as it is now: what it pushes with (kg), its capsule from its object's position (m), and how fast it went in the last step (m/s). */
 export interface PlayerBody {
@@ -60,8 +68,11 @@ export interface CharacterBodyHost {
   readonly gravityY: number;
   readonly physics3d: PhysicsPort3D | undefined;
   readonly looseBodies: LooseBodiesAsked;
-  /** The live transforms (the runtime may swap the map). */
+  /** Where the players are, who takes part round them. */
+  readonly nearby: NearPlayers;
+  /** The live transforms (the runtime may swap the map), and those of a step ago. */
   curr(): ReadonlyMap<string, TransformState>;
+  prev(): ReadonlyMap<string, TransformState>;
   parentOf(id: string): string | null | undefined;
   inactive(): ReadonlySet<string>;
   suspended(id: string): boolean;
@@ -81,6 +92,9 @@ export interface CharacterBodyHost {
   impacts(list: readonly ImpactEventRecord[]): void;
 }
 
+/** How one of these moves (m/s, world), what it is, and whether anything goes on with it. */
+export type BodyGoing = Pick<BumpBody, 'velocity' | 'settings' | 'awake'>;
+
 /** Transforms to draw, by object (an answer may be reused for the next object). */
 export type DrawnTransforms = Pick<ReadonlyMap<string, TransformState>, 'get'>;
 
@@ -99,16 +113,18 @@ interface Player extends Bumper {
 export class CharacterBodySystem {
   private readonly bodies = new Map<string, BumpBody>();
   /** Those whose animators are told how they move, and what they sound like when they are bumped into. */
-  private readonly animated = new Map<string, BumpTold>();
+  private readonly animated = new Map<string, BumpBody>();
   private readonly sounds = new Map<string, ImpactSound>();
   private readonly contacts = new BumpContacts();
   private readonly loose: LooseContacts;
   private readonly footing: Footing;
   private readonly world: BumpWorld;
   private readonly players = new Map<string, Player>();
-  /** Those in the game and switched on, by id (null: to be listed again), and as they stand along x. */
-  private here: BumpBody[] | null = null;
-  private byX: BumpBody[] = [];
+  /** Those in the game and switched on, and who of them takes part; and those who came since the last step. */
+  private readonly list: NearList<BumpBody>;
+  private arrived: BumpBody[] = [];
+  /** Those who take part, as they stand along x. */
+  private readonly byX: BumpBody[] = [];
   /** Those a timeline moved in this step. */
   private readonly held = new Set<string>();
   /** The step everybody was looked at in, before the first player moved. */
@@ -118,6 +134,7 @@ export class CharacterBodySystem {
   private swaying = 0;
   private readonly met = { x: 0, z: 0 };
   private readonly leans: readonly [Leaning, Leaning] = [new Leaning(this.bodies, false), new Leaning(this.bodies, true)];
+  private readonly told: BodyFeeds;
 
   constructor(private readonly host: CharacterBodyHost) {
     this.footing = new Footing(() => host.physics3d);
@@ -133,6 +150,23 @@ export class CharacterBodySystem {
       facing: (id) => host.facing(id),
       planeOf: (id) => host.planeOf(id),
     };
+    this.list = new NearList<BumpBody>(host.nearby, {
+      see: (b, at) => this.seen(b, at),
+      reach: (b) => b.reach,
+      busy: (b) => b.busy,
+      comes: (b) => {
+        this.byX.push(b);
+        if (!b.busy) b.rests(this.world);
+      },
+      goes: (b) => {
+        this.byX.splice(this.byX.indexOf(b), 1);
+        if (!b.busy) b.rests(this.world);
+      },
+    });
+    this.told = new Feeds(this.animated, (b) => {
+      const now = host.curr().get(b.id)?.position;
+      if (now !== undefined) b.told.alone(host.stepIndex(), 1 / host.hz, host.prev().get(b.id)?.position ?? now, now, host.fallSpeed(b.id) ?? 0);
+    });
   }
 
   // ---- who is here -------------------------------------------------------------------------
@@ -144,26 +178,35 @@ export class CharacterBodySystem {
       if (c === undefined) continue;
       const b = new BumpBody(e.id, characterBodyOf(c));
       this.bodies.set(e.id, b);
-      if (b.settings.animate) this.animated.set(e.id, b.told);
+      if (b.settings.animate) this.animated.set(e.id, b);
       const sound = impactSoundOf(c);
       if (sound !== null) this.sounds.set(e.id, sound);
       this.begin(b);
-      this.here = null;
+      this.arrived.push(b);
     }
   }
 
   /** Objects left the game. */
   forget(ids: Iterable<string>): void {
     for (const id of ids) {
-      if (this.bodies.delete(id)) this.here = null;
-      for (const kept of [this.animated, this.sounds, this.players]) kept.delete(id);
+      const b = this.bodies.get(id);
+      if (b !== undefined) this.list.remove(b);
+      for (const kept of [this.bodies, this.animated, this.sounds, this.players]) kept.delete(id);
     }
   }
 
   /** Objects were switched off or on: who comes back stands where its object is. */
-  activeChanged(on: readonly string[]): void {
-    this.here = null;
-    this.put(on);
+  activeChanged(off: readonly string[], on: readonly string[]): void {
+    for (const id of off) {
+      const b = this.bodies.get(id);
+      if (b !== undefined) this.list.remove(b);
+    }
+    for (const id of on) {
+      const b = this.bodies.get(id);
+      if (b === undefined) continue;
+      b.start(this.world);
+      this.list.add(b);
+    }
   }
 
   /** A run starts: each stands where its object is. */
@@ -174,7 +217,7 @@ export class CharacterBodySystem {
     this.held.clear();
     this.awaited.clear();
     this.looked = -1;
-    this.here = null;
+    this.host.nearby.again();
     for (const b of this.bodies.values()) this.begin(b);
   }
 
@@ -194,19 +237,35 @@ export class CharacterBodySystem {
     b.off = saved.off === true;
   }
 
-  /** Those who take part in this step. */
-  private present(): readonly BumpBody[] {
-    if (this.here === null) {
+  /** A step begins, and where the players are is known: who takes part in it is found out. */
+  beginStep(): void {
+    if (this.arrived.length > 0) {
       const off = this.host.inactive();
-      this.here = [...this.bodies.values()].filter((b) => !off.has(b.id)).sort((a, b) => (a.id < b.id ? -1 : 1));
-      this.byX = [...this.here];
+      for (const b of this.arrived) if (this.bodies.get(b.id) === b && !off.has(b.id)) this.list.add(b);
+      this.arrived = [];
     }
-    return this.here;
+    this.list.step();
+  }
+
+  /** Where one is now, into `at` (false: its object is not in the game). */
+  private seen(b: BumpBody, at: { x: number; z: number }): boolean {
+    if (b.near) {
+      at.x = b.shape.x;
+      at.z = b.shape.z;
+      return true;
+    }
+    const curr = this.host.curr();
+    const rooted = (this.host.parentOf(b.id) ?? null) === null;
+    const p = rooted ? curr.get(b.id)?.position : worldTransformOf(b.id, curr, (id) => this.host.parentOf(id))?.position;
+    if (p === undefined) return false;
+    at.x = p[0]!;
+    at.z = p[2]!;
+    return true;
   }
 
   /** The ground each needs who is on the way (one who stands where it belongs needs none). */
   suspensionPoints(test: Parameters<SuspensionCandidates>[0]): void {
-    for (const b of this.present()) if (b.away > 0 || b.leftX !== 0 || b.leftZ !== 0) test(b.id, b.shape.x, b.shape.z, b.shape.low);
+    for (const b of this.near()) if (b.away > 0 || b.leftX !== 0 || b.leftZ !== 0) test(b.id, b.shape.x, b.shape.z, b.shape.low);
   }
 
   // ---- what moves them by itself -------------------------------------------------------------
@@ -230,18 +289,21 @@ export class CharacterBodySystem {
 
   /** How far an object went by itself since it came, pushes left out (null: it is none of these): what a model that turns to where it goes looks at. */
   walked(id: string): { readonly x: number; readonly z: number } | null {
-    const at = this.bodies.get(id)?.at;
-    return at === undefined ? null : { x: at.walkedX, z: at.walkedZ };
+    const b = this.bodies.get(id);
+    const t = this.host.curr().get(id);
+    if (b === undefined || t === undefined) return null;
+    if (!b.near) b.at.strolls(t.position as number[]);
+    return { x: b.at.walkedX, z: b.at.walkedZ };
   }
 
   /** A timeline moved an object: it is there, and nothing else moves it in this step. */
   timelineMove(id: string): void {
-    if (this.bodies.has(id)) this.held.add(id);
+    if (this.bodies.get(id)?.near === true) this.held.add(id);
   }
 
   /** The scripts and the servers have written where their objects are: the pushes go on top. */
   noteWrites(): void {
-    for (const b of this.present()) this.look(b);
+    for (const b of this.near()) this.look(b);
   }
 
   /** Where one is after what was written to its object. */
@@ -258,7 +320,7 @@ export class CharacterBodySystem {
    * bump leaves it with (null: none).
    */
   meet(id: string, move: PhysicsVec3): Readonly<PhysicsVec3> | null {
-    const here = this.present();
+    const here = this.near();
     if (here.length === 0) return null;
     const p = this.playerNow(id);
     if (p === null) return null;
@@ -310,7 +372,7 @@ export class CharacterBodySystem {
 
   /** Those among the loose bodies in the coming step of the physics world. */
   bystanders(): readonly Bystander3D[] {
-    return this.loose.among(this.loadedOf(this.present()), this.world.dt);
+    return this.loose.among(this.loadedOf(this.near()), this.world.dt);
   }
 
   /** The loose bodies did something to one of them in that step: the impact it was (null: none). */
@@ -322,31 +384,33 @@ export class CharacterBodySystem {
   /** What a loose body of `weight` kg ran into tells of it, as far as it is one of these and feels it (null: it does not). */
   struck(e: ImpactEventRecord, weight: number): ImpactEventRecord | null {
     const b = this.bodies.get(e.entity);
-    return b === undefined ? e : this.loose.struck(b, e, weight);
+    if (b === undefined) return e;
+    this.list.joins(b);
+    return this.loose.struck(b, e, weight);
   }
 
   // ---- the step's end ------------------------------------------------------------------------
 
   /** Everything has moved: what the pushes and the people do by themselves, and everybody apart from everybody else (`held`: the game stands still in this step, and so do they). */
   settle(held: boolean): void {
-    if (this.present().length === 0) return;
-    for (const b of this.bodies.values()) b.told.next(this.world.dt);
+    if (this.bodies.size === 0) return;
     const w = this.world;
+    for (const b of this.near()) b.told.next(w.dt);
     if (held) {
-      for (const b of this.present()) {
+      for (const b of this.near()) {
         this.look(b);
         b.hold();
       }
       this.held.clear();
       return;
     }
-    const here = this.loadedOf(this.present());
+    const here = this.loadedOf(this.near());
     const players = this.playersNow();
     let lively = false;
     for (const b of here) {
       this.look(b);
       b.firm = this.held.has(b.id) || !b.settings.givesWay;
-      if (b.stirs) b.plan(w);
+      b.plan(w);
       for (const p of players) this.contacts.makeRoom(p, b, w);
       if (!b.awake) continue;
       lively = true;
@@ -423,8 +487,8 @@ export class CharacterBodySystem {
   }
 
   /** How each of those moves whose animators are told. */
-  feeds(): ReadonlyMap<string, BumpTold> {
-    return this.animated;
+  feeds(): BodyFeeds {
+    return this.told;
   }
 
   /** What one of these sounds like when it is bumped into (null: nothing, or it is none). */
@@ -432,31 +496,67 @@ export class CharacterBodySystem {
     return this.sounds.get(id) ?? null;
   }
 
-  /** How one of these moves (undefined: it is none, or takes no part). */
-  motionOf(id: string): BumpBody | undefined {
-    const b = this.bodies.get(id);
-    return b === undefined || this.host.inactive().has(id) ? undefined : b;
+  /** Those who take part in this step, by id. */
+  near(): readonly BumpBody[] {
+    return this.list.here;
   }
 
-  /** Those in the game now, by id. */
-  all(): readonly BumpBody[] {
-    return this.present();
-  }
-
-  /** One of these, switched off or not (undefined: it is none). */
+  /** One of these as it stands now, wherever it is (undefined: it is none, or switched off). */
   of(id: string): BumpBody | undefined {
+    const b = this.bodies.get(id);
+    if (b === undefined || this.host.inactive().has(id)) return undefined;
+    if (!b.near) b.shows(this.world);
+    return b;
+  }
+
+  /** Those who stand within `radius` metres of a place of the ground, as they stand now, wherever that is. */
+  within(x: number, z: number, radius: number): readonly BumpBody[] {
+    return this.list
+      .about(x, z, radius)
+      .filter((b) => {
+        if (!b.near) b.shows(this.world);
+        return Math.hypot(b.shape.x - x, b.shape.z - z) < radius + b.reach;
+      })
+      .sort((a, b) => (a.id < b.id ? -1 : 1));
+  }
+
+  /** How one of these moves (undefined: it is none, or switched off). */
+  motionOf(id: string): BodyGoing | undefined {
+    const b = this.bodies.get(id);
+    if (b === undefined || this.host.inactive().has(id)) return undefined;
+    return b.near ? b : this.goingAlone(b);
+  }
+
+  /** How somebody moves who takes no part: as their object did in the last step. */
+  private goingAlone(b: BumpBody): BodyGoing {
+    const parentOf = (id: string): string | null | undefined => this.host.parentOf(id);
+    const now = worldTransformOf(b.id, this.host.curr(), parentOf)?.position;
+    const before = worldTransformOf(b.id, this.host.prev(), parentOf)?.position;
+    const velocity = [0, 1, 2].map((k) => (now === undefined || before === undefined ? 0 : (now[k]! - before[k]!) * this.host.hz)) as [number, number, number];
+    return { velocity, settings: b.settings, awake: velocity.some((v) => v !== 0) };
+  }
+
+  /** The body of an object that walks by itself, switched off or not (undefined: it has none). */
+  bodyOf(id: string): BumpBody | undefined {
     return this.bodies.get(id);
   }
 
-  /** Objects were put somewhere: who is one of these stands there now. */
-  put(ids: readonly string[]): void {
-    for (const id of ids) this.bodies.get(id)?.start(this.world);
+  /** An object was put somewhere: if it is one of these it stands there now. */
+  put(id: string): void {
+    this.bodies.get(id)?.start(this.world);
+  }
+
+  /** An object is to be held by the world in this step, wherever it is: it takes part. */
+  joins(id: string): void {
+    const b = this.bodies.get(id);
+    if (b !== undefined) this.list.joins(b);
   }
 
   /** Throw one of these by (x, y, z) m/s (false: it is none, gives way to nobody, or its ground is not loaded). */
   throw(id: string, x: number, y: number, z: number): boolean {
-    const b = this.motionOf(id);
-    if (b === undefined || !b.settings.givesWay || this.host.suspended(id)) return false;
+    const b = this.bodies.get(id);
+    if (b === undefined || this.host.inactive().has(id) || !b.settings.givesWay || this.host.suspended(id)) return false;
+    this.list.joins(b);
     b.throw(x, z, y);
     b.told.feels(x, z);
     return true;
@@ -484,11 +584,32 @@ export class CharacterBodySystem {
 
   /** A save's people stand where they were pushed to (checked with `pushedSaveProblem`), everybody else where they belong. */
   restoreState(saved: PushedSave | undefined): void {
+    this.host.nearby.again();
     this.awaited = new Map(Object.entries(saved ?? {}));
     for (const b of this.bodies.values()) {
       this.wasLeft(b, this.awaited.get(b.id) ?? {});
       this.awaited.delete(b.id);
+      if (b.busy) this.list.joins(b);
     }
+  }
+}
+
+/** What the animators are told: somebody who takes no part is looked at when theirs ask. */
+class Feeds implements BodyFeeds {
+  constructor(private readonly bodies: ReadonlyMap<string, BumpBody>, private readonly look: (b: BumpBody) => void) {}
+
+  get size(): number {
+    return this.bodies.size;
+  }
+
+  has(id: string): boolean {
+    return this.bodies.has(id);
+  }
+
+  get(id: string): BumpTold | undefined {
+    const b = this.bodies.get(id);
+    if (b !== undefined && !b.near) this.look(b);
+    return b?.told;
   }
 }
 
@@ -505,7 +626,8 @@ class Leaning implements DrawnTransforms {
 
   get(id: string): TransformState | undefined {
     const t = this.step.get(id);
-    return t === undefined ? undefined : (this.bodies.get(id)?.drawn(t, this.before) ?? t);
+    const b = t === undefined ? undefined : this.bodies.get(id);
+    return b === undefined ? t : b.sway.drawn(t!, this.before, b.stance.feet, b.stance.upright);
   }
 }
 

@@ -69,7 +69,7 @@ class Stander implements Bystander3D {
   }
   /** Whom a wall holds from behind nothing moves either. */
   get firm(): boolean {
-    return this.body.firm || this.body.pinned;
+    return this.body.firm || this.body.pinned.before;
   }
 
   /** Something holds them up at `now`, its middle `right` metres to the right of their way: the side they go round it on. */

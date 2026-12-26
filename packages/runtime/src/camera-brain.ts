@@ -426,10 +426,8 @@ export class CameraBrain {
   private readonly selfRot: number[] = [0, 0, 0, 1];
   private readonly targetAt: V3 = [0, 0, 0];
   private readonly pivotAt: V3 = [0, 0, 0];
-  private readonly pathAt: V3 = [0, 0, 0];
-  private readonly pathTan: V3 = [0, 0, 0];
-  private readonly originPos: number[] = [0, 0, 0];
-  private readonly originRot: number[] = [0, 0, 0, 1];
+  /** Where a rail camera is on its path and the way the path goes there, and where the path's object is. */
+  private readonly rail: { readonly at: V3; readonly way: V3; readonly origin: number[]; readonly turn: number[] } = { at: [0, 0, 0], way: [0, 0, 0], origin: [0, 0, 0], turn: [0, 0, 0, 1] };
   private readonly offAt: V3 = [0, 0, 0];
   private readonly lensOut: DrawnLens = { fovY: 60, near: 0.1, far: 100, letterbox: 0 };
   /** Warnings for missing targets or paths (reported once per camera). */
@@ -988,9 +986,8 @@ export class CameraBrain {
     }
     if (d.rig === 'rail') {
       const path = d.path !== undefined ? this.paths.get(d.path) : undefined;
-      const origin = this.originPos;
-      const originRot = this.originRot;
-      if (path === undefined || d.path === undefined || !world.worldOf(d.path, origin, originRot)) {
+      const { at: p, way, origin } = this.rail;
+      if (path === undefined || d.path === undefined || !world.worldOf(d.path, origin, this.rail.turn)) {
         this.warnOnce(`path:${s.id}`, `virtual camera "${s.id}": its path "${d.path ?? ''}" is not loaded (or carries no cameraPath); it stays where it is placed`);
         pose.position[0] = selfPos[0]!;
         pose.position[1] = selfPos[1]!;
@@ -999,16 +996,14 @@ export class CameraBrain {
         else for (let k = 0; k < 4; k += 1) pose.rotation[k] = selfRot[k]!;
         return;
       }
-      const p = this.pathAt;
-      const tan = this.pathTan;
-      pointOnPath(path.sampled, s.progress, p, tan);
+      pointOnPath(path.sampled, s.progress, p, way);
       pose.position[0] = origin[0]! + p[0];
       pose.position[1] = origin[1]! + p[1];
       pose.position[2] = origin[2]! + p[2];
       if (haveTarget) lookAtQuat(pose.position, target, selfRot, pose.rotation);
       else {
         const k = s.railDir * (s.railSpeed < 0 ? -1 : 1);
-        const yp = yawPitchOf(tan[0] * k, tan[1] * k, tan[2] * k);
+        const yp = yawPitchOf(way[0] * k, way[1] * k, way[2] * k);
         if (yp !== null) quatFromYawPitch(yp.yaw, yp.pitch, pose.rotation);
         else for (let j = 0; j < 4; j += 1) pose.rotation[j] = selfRot[j]!;
       }
@@ -1306,11 +1301,28 @@ export class CameraBrain {
     return this.started;
   }
 
+  /** The committed view's pose: to read at once, the next step writes into it (`view()` is a copy). */
+  get pose(): Readonly<CameraPose> {
+    return this.curr;
+  }
+
+  /** The object the live camera follows (null: none). */
+  get follows(): string | null {
+    return (this.liveId === null ? undefined : this.cams.get(this.liveId))?.target ?? null;
+  }
+
+  /** Where a first person view looks along the ground, without what shakes it (degrees; null: another view, or one that is still being changed to). */
+  get heading(): number | null {
+    const live = this.liveId === null ? undefined : this.cams.get(this.liveId);
+    return live !== undefined && live.first !== null && this.blend === null ? live.yaw : null;
+  }
+
   /** The committed view (observers, digests). */
   view(): CameraViewInfo {
     const c = this.curr;
     const b = this.blend;
     const live = this.liveId === null ? undefined : this.cams.get(this.liveId);
+    const { follows, heading } = this;
     return {
       live: this.liveId,
       blend: b === null ? null : { from: b.fromLive ? b.fromId : null, progress: clampNum(b.steps / b.total, 0, 1), style: b.style },
@@ -1328,10 +1340,10 @@ export class CameraBrain {
       // The live track camera's region, while regions are loaded.
       ...(this.regions.size > 0 && live?.data.rig === 'track' ? { region: live.region } : {}),
       // The live camera's target object, when it has one.
-      ...(live !== undefined && live.target !== null ? { target: live.target } : {}),
+      ...(follows !== null ? { target: follows } : {}),
       ...(this.occl.focus !== null ? { focus: this.occl.focus } : {}),
       ...(this.occl.leftOut.ids !== null ? { leftOut: this.occl.leftOut.ids } : {}),
-      ...(live !== undefined && live.first !== null && b === null ? { heading: live.yaw } : {}),
+      ...(heading !== null ? { heading } : {}),
       ...(this.occl.at !== null ? { at: this.occl.at } : {}),
     };
   }

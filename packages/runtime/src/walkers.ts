@@ -107,6 +107,8 @@ export class WalkerSystem {
       step: () => host.stepIndex(),
       curr: () => host.curr(),
       parentOf: (id) => host.parentOf(id),
+      shows: (id) => void host.people.of(id),
+      joins: (id) => host.people.joins(id),
       facing: (id) => host.facers()?.facingOf(id) ?? null,
       lead: (id, yaw) => host.facers()?.lead(id, yaw) ?? false,
       floors: (radius, height) => nav.walker(radius, height)?.floors ?? this.open,
@@ -137,7 +139,7 @@ export class WalkerSystem {
       const c = (e.components as { walker?: unknown } | undefined)?.walker;
       const t = this.host.curr().get(e.id);
       if (c === undefined || t === undefined) continue;
-      this.all.set(e.id, new WalkingObject(e.id, walkerOf(c), this.host.people.of(e.id) ?? null));
+      this.all.set(e.id, new WalkingObject(e.id, walkerOf(c), this.host.people.bodyOf(e.id) ?? null));
       this.starts.set(e.id, { position: [...t.position], rotation: [...t.rotation] });
       this.here = null;
       const saved = this.awaited.get(e.id);
@@ -165,7 +167,7 @@ export class WalkerSystem {
     this.straight.clear();
     this.held.clear();
     this.awaited.clear();
-    this.neighbours.reset();
+    this.neighbours.next();
     this.passages.reset();
     this.asked = 0;
     this.here = null;
@@ -345,7 +347,7 @@ export class WalkerSystem {
     const { rotation } = this.starts.get(o.id)!;
     for (let k = 0; k < 3; k += 1) (t.position as number[])[k] = position[k]!;
     for (let k = 0; k < 4; k += 1) (t.rotation as number[])[k] = rotation[k]!;
-    this.host.people.put([o.id]);
+    this.host.people.put(o.id);
     o.reset();
   }
 
@@ -356,7 +358,7 @@ export class WalkerSystem {
     this.put(o, saved.at);
     o.faces(this.world, saved.yaw);
     // It stands there as it is turned now.
-    this.host.people.put([id]);
+    this.host.people.put(id);
     o.moved = true;
     const { to } = saved;
     if (to !== undefined) o.send(this.world, { x: to[0]!, y: to[1]!, z: to[2]! }, saved.speed ?? o.settings.speed, saved.within ?? NEAR);
