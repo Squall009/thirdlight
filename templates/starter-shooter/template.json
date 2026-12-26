@@ -1,6 +1,6 @@
 {
   "name": "Shooter starter",
-  "description": "A first person training course: a rifle, a pistol and a knife in your hands, a reticle that opens as your aim gets worse, leaning, crouching and lying down, and cover you shoot over or round while you hold the aim. A range of falling targets, a low opening and a crawl way, a doorway to lean round, a boarded door to strike through and a yard that shoots back. Its rules are scripts of the project, yours to change.",
+  "description": "A small first person shooter to play and take apart: a rifle, a pistol and a knife, a reticle that opens with your aim, leaning, crouching, lying down, and cover you fire over or round. A range, a doorway to lean round, boards to strike through and a yard that fires back. Its rules are scripts, yours to change.",
   "picture": "picture.webp",
   "requiredModules": []
 }

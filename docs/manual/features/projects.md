@@ -32,7 +32,8 @@ beside them, under `setup/libraries/<library id>/`, listed as
 `libraries: [{libraryId, name, files}]`. Both come with the engine, so nobody
 is asked to trust them. A project made from a template starts with nothing to
 undo.
-Five ship, none with game rules:
+Six ship. Five have no game rules; the sixth, the shooter starter, is a small
+game to take apart, whose rules are scripts of the project made from it:
 
 - `templates/starter` ("2D starter"): a side-on level — a ground, three
   boxes, a character with the controller (the arcade movement profile), a
@@ -83,7 +84,19 @@ Five ship, none with game rules:
   made by `templates/starter-climb/tools/build-clips.mts`, the setup by
   `build-template.mts` beside it.
 
-The engine ships no sample games: games live in their own repositories.
+- `templates/starter-shooter` ("Shooter starter"): a training course played in
+  the first person ([how it is made](../guides/first-person-shooter.md)): a
+  range of steel targets, a low opening and a crawl way, a doorway to lean
+  round, a boarded door to strike through and a yard with cover, guns that
+  fire back, a time and a count of hits at the end. In the player's hands are
+  a rifle, a pistol and a knife, [held in the view](scenes-and-cameras.md#an-object-held-in-the-view).
+  Eleven scripts and the library they share are its rules; targets and guns
+  are prefabs. Its models, pictures and sounds are made by scripts too
+  (`templates/starter-shooter/tools/build-assets.mts`), its setup by
+  `build-template.mts` beside it.
+
+The engine itself knows no rules of any game: a game's rules are its own
+scripts, and games live in their own repositories.
 
 A project directory holds:
 

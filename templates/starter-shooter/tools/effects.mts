@@ -114,9 +114,10 @@ export const EFFECTS: readonly Command[] = [
       output: [block('output.mesh', { model: 'kit-case', orient: 'velocity', blend: 'opaque', shading: 'lit' })],
     },
   }]),
-  effect('muzzle-light', 'Light at the muzzle', 13, 8, [], [light('#ffb55e', 14, 7, 0.05)]),
+  // Ten and more of these a second light the wall before the player: enough to be seen, not enough to flicker the whole view.
+  effect('muzzle-light', 'Light at the muzzle', 13, 8, [], [light('#ffb55e', 6, 7, 0.05)]),
   effect('gun-flash', 'Flash of a training gun', 14, 8, [OUT], [
-    light('#ffb55e', 10, 6, 0.05),
+    light('#ffb55e', 6, 6, 0.05),
     { id: 'flash', name: 'Flash', most: 3, chains: { spawn: [burst(3)], initialize: [...thrown(1, 3, 0.2), life(0.03, 0.05), size(0.16, 0.3), colour('#ffd08a'), block('init.rotation', { angleMin: -180, angleMax: 180 })], update: [fade(0.5)], output: [block('output.billboard', { texture: 'glow', blend: 'additive' })] } },
   ]),
   effect('hit-stone', 'Hit: stone', 21, 3, [OUT], [dust(7, '#b9b2a6', 0.5, 0.42, 2.6), bits(9, '#8d877c', 0.006, 0.018, 4)]),
