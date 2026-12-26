@@ -1,23 +1,23 @@
 /**
- * The moves with the hands of the motion starter's character, as clips a
- * matching state plays from: nobody has recorded them, so they are set by
- * hand. Most are the climbing starter's, told where they go: the way of the
+ * The moves with the hands of the starters' character, as clips a matching
+ * state plays from: nobody has recorded them, so they are set by hand. Most
+ * are those made in place (`clips.mts`), told where they go: the way of the
  * character's object is on the file's `root` bone, which is how the matching
  * knows a leap to the left from one up. Three kinds are only here, because
  * only a matching finds the moment for them: round a corner, the catch of an
  * edge, and how a body swings to rest after that.
  *
  * +Z is the way it faces, into the wall, +X its left; in the hang's space the
- * edge is at height 0 and the wall's face at z = 0 (`starter-climb/tools/clips.mts`).
+ * edge is at height 0 and the wall's face at z = 0.
  */
 import type { MatchUse } from '@thirdlight/project-model';
 
-import { mix, rotate, sub, yawTurn, type Vec3 } from './math.mts';
-import type { Body, Foot, Hand } from '../../starter-climb/tools/body.mts';
-import type { BodyClip, Way } from '../../starter-climb/tools/clip-file.mts';
-import { CLIPS, footOnWall, HANG, hang, HANG_ELBOW, held, HOLD, LEDGE_SPEED, onWall, OVER_EDGE, SHIMMY_M, WALL_SPEED, wallClimb } from '../../starter-climb/tools/clips.mts';
-import { numbers, places, still, type Track } from '../../starter-climb/tools/keys.mts';
-import { eased, flipped, side } from '../../starter-climb/tools/poses.mts';
+import type { Body, Foot, Hand } from './body.mts';
+import type { BodyClip, Way } from './clip-file.mts';
+import { CLIPS, footOnWall, HANG, hang, HANG_ELBOW, held, HOLD, LEDGE_SPEED, onWall, OVER_EDGE, SHIMMY_M, WALL_SPEED, wallClimb } from './clips.mts';
+import { numbers, places, still, type Track } from './keys.mts';
+import { eased, flipped, side } from './poses.mts';
+import { mix, rotate, sub, yawTurn, type Vec3 } from '../../starter-motion/tools/math.mts';
 
 /** A clip and what the matching uses it for. */
 export interface Move {
@@ -28,10 +28,10 @@ export interface Move {
 const RAD = Math.PI / 180;
 const NOWHERE: Track<Vec3> = still([0, 0, 0]);
 
-/** The climbing starter's clip of that name, its object taken along `way`. */
+/** The clip of that name made in place, its object taken along `way`. */
 function goes(name: string, way: Track<Vec3>): BodyClip {
   const clip = CLIPS.find((c) => c.name === name);
-  if (clip === undefined) throw new Error(`the climbing starter has no clip "${name}"`);
+  if (clip === undefined) throw new Error(`no clip "${name}" is made in place`);
   return { ...clip, way: (t) => ({ at: way(t), yaw: 0 }) };
 }
 /** Evenly to `to`; as something thrown that has no way up left at the end; and the way the clip's own space was made for. */
