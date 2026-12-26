@@ -53,12 +53,15 @@ export interface BackendConfig {
    */
   engineRoot?: string;
   /**
-   * Optional (THIRDLIGHT_DESKTOP_CACHE). The folder desktop builds keep the pinned Electron release zips in
-   * (absent: `$XDG_CACHE_HOME/thirdlight/electron`, else `~/.cache/thirdlight/electron`); never the repo or `/tmp`.
+   * Optional (THIRDLIGHT_DESKTOP_CACHE). The folder the releases that builds are made of are kept in: Electron's zips
+   * for desktop builds, and in `node` below it Node's archives for dedicated servers (absent:
+   * `$XDG_CACHE_HOME/thirdlight/electron` and `…/node`, else `~/.cache/thirdlight/…`); never the repo or `/tmp`.
    */
   desktopCacheRoot?: string;
   /** Test-only seam: the Electron pin desktop builds check against (absent: the engine's `electron-pin.json`). */
   desktopElectronPin?: { version: string; files: Record<string, string> };
+  /** Test-only seam: the Node pin dedicated servers check against (absent: the engine's `node-pin.json`). */
+  serverNodePin?: { version: string; files: Record<string, string> };
   /**
    * Optional. The Blender executable FBX imports are converted with
    * (THIRDLIGHT_BLENDER; default `blender` on PATH). Without a working
@@ -115,7 +118,7 @@ export function parseBackendConfig(value: unknown):
     'dataRoot', 'backendId', 'processMarker',
     'authoringOrigin', 'previewOrigin', 'authoringBind', 'previewBind',
     'authoringOrigins', 'editorStaticDir', 'previewStaticDir', 'exportRoot', 'backups',
-    'engineRoot', 'desktopCacheRoot', 'desktopElectronPin', 'blenderPath', 'trustedNetworks', 'trustedProxies', 'studioUrl',
+    'engineRoot', 'desktopCacheRoot', 'desktopElectronPin', 'serverNodePin', 'blenderPath', 'trustedNetworks', 'trustedProxies', 'studioUrl',
     'tokens', 'timeouts', 'headless', 'crossOriginIsolation', 'fileWatch',
   ]);
   for (const k of Object.keys(obj)) {
@@ -172,9 +175,14 @@ export function parseBackendConfig(value: unknown):
   if (blenderPath.e) return { ok: false, error: blenderPath.e };
   const desktopCacheRoot = str('desktopCacheRoot', false);
   if (desktopCacheRoot.e) return { ok: false, error: desktopCacheRoot.e };
-  const pin = obj.desktopElectronPin as { version?: unknown; files?: unknown } | undefined;
-  if (pin !== undefined && (typeof pin !== 'object' || pin === null || typeof pin.version !== 'string' || typeof pin.files !== 'object' || pin.files === null || !Object.values(pin.files).every((h) => typeof h === 'string'))) {
-    return { ok: false, error: sessionError('field_value', 'validation', 'desktopElectronPin must be { version: string, files: { <zip name>: <sha256> } }', { path: '/desktopElectronPin' }) };
+  const pins: Partial<Pick<BackendConfig, 'desktopElectronPin' | 'serverNodePin'>> = {};
+  for (const name of ['desktopElectronPin', 'serverNodePin'] as const) {
+    const pin = obj[name] as { version?: unknown; files?: unknown } | undefined;
+    if (pin === undefined) continue;
+    if (typeof pin !== 'object' || pin === null || typeof pin.version !== 'string' || typeof pin.files !== 'object' || pin.files === null || !Object.values(pin.files).every((h) => typeof h === 'string')) {
+      return { ok: false, error: sessionError('field_value', 'validation', `${name} must be { version: string, files: { <file name>: <sha256> } }`, { path: `/${name}` }) };
+    }
+    pins[name] = { version: pin.version, files: { ...(pin.files as Record<string, string>) } };
   }
   // authoringOrigins: non-empty exact allowlist, no wildcards.
   const ao = obj.authoringOrigins;
@@ -260,7 +268,7 @@ export function parseBackendConfig(value: unknown):
   }
   if (blenderPath.v !== undefined) config.blenderPath = blenderPath.v;
   if (desktopCacheRoot.v !== undefined) config.desktopCacheRoot = desktopCacheRoot.v;
-  if (pin !== undefined) config.desktopElectronPin = { version: pin.version as string, files: { ...(pin.files as Record<string, string>) } };
+  Object.assign(config, pins);
   if (obj.headless !== undefined) {
     const h = obj.headless as { enabled?: unknown; libs?: unknown; idleMs?: unknown } | null;
     if (typeof h !== 'object' || h === null || typeof h.enabled !== 'boolean' || (h.libs !== undefined && typeof h.libs !== 'string') || typeof h.idleMs !== 'number' || !(h.idleMs > 0)) {

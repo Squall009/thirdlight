@@ -386,36 +386,45 @@ export function parseAdminNoArgsBody(value: unknown): FieldErrorResult {
 /** The platforms a desktop build is made for (Linux x64 is also the Steam Deck's). */
 export const DESKTOP_PLATFORMS = ['windows-x64', 'linux-x64'] as const;
 export type DesktopPlatform = (typeof DESKTOP_PLATFORMS)[number];
+/** The platforms a dedicated server is packed for (ARM: small home machines and many rented ones). */
+export const SERVER_PLATFORMS = ['windows-x64', 'linux-x64', 'linux-arm64'] as const;
+export type ServerPlatform = (typeof SERVER_PLATFORMS)[number];
 
-/** The export route's body: `{}` for the web export alone, or desktop builds of it for the named platforms. */
+/** The export route's body: `{}` for the web export alone, or also what is packed from it for the named platforms: programs to play it with, and dedicated servers others join (a game with online play). */
 export interface AdminExportRequest {
   desktop?: { platforms: DesktopPlatform[] };
+  server?: { platforms: ServerPlatform[] };
 }
 
-const ADMIN_EXPORT_FIELDS = new Map([['desktop', '{ platforms: ("windows-x64" | "linux-x64")[] }, optional']]);
-const ADMIN_EXPORT_DESKTOP_FIELDS = new Map([['platforms', '("windows-x64" | "linux-x64")[], 1–2, no repeats']]);
+const PACKED = { desktop: DESKTOP_PLATFORMS, server: SERVER_PLATFORMS } as const;
+const platformsWanted = (known: readonly string[]): string => `(${known.map((p) => `"${p}"`).join(' | ')})[], 1–${known.length}, no repeats`;
+const ADMIN_EXPORT_FIELDS = new Map(Object.entries(PACKED).map(([kind, known]) => [kind, `{ platforms: ${platformsWanted(known)} }, optional`]));
 
 export function parseAdminExportRequest(value: unknown):
   | { ok: true; request: AdminExportRequest }
   | { ok: false; error: import('./errors').SessionError } {
   const shape = checkShape(value ?? {}, '', ADMIN_EXPORT_FIELDS, []);
   if (!shape.ok) return { ok: false, error: shape.error };
-  const desktop = shape.value.desktop;
-  if (desktop === undefined) return { ok: true, request: {} };
-  const inner = checkShape(desktop, '/desktop', ADMIN_EXPORT_DESKTOP_FIELDS, ['platforms']);
-  if (!inner.ok) return { ok: false, error: inner.error };
-  const platforms = inner.value.platforms;
-  const expected = ADMIN_EXPORT_DESKTOP_FIELDS.get('platforms')!;
-  if (!Array.isArray(platforms) || platforms.length === 0 || platforms.length > DESKTOP_PLATFORMS.length) {
-    return { ok: false, error: sessionError('invalid_request', 'validation', `desktop.platforms must be ${expected}`, { path: '/desktop/platforms', expected }) };
-  }
-  for (let i = 0; i < platforms.length; i += 1) {
-    const p: unknown = platforms[i];
-    if (!(DESKTOP_PLATFORMS as readonly unknown[]).includes(p) || platforms.indexOf(p) !== i) {
-      return { ok: false, error: sessionError('invalid_request', 'validation', `desktop.platforms[${i}] must be one of ${DESKTOP_PLATFORMS.join(', ')}, named once`, { path: `/desktop/platforms/${i}`, found: String(p), expected }) };
+  const request: { [kind: string]: { platforms: string[] } } = {};
+  for (const [kind, known] of Object.entries(PACKED) as [keyof typeof PACKED, readonly string[]][]) {
+    const asked = shape.value[kind];
+    if (asked === undefined) continue;
+    const expected = platformsWanted(known);
+    const inner = checkShape(asked, `/${kind}`, new Map([['platforms', expected]]), ['platforms']);
+    if (!inner.ok) return { ok: false, error: inner.error };
+    const { platforms } = inner.value;
+    if (!Array.isArray(platforms) || platforms.length === 0 || platforms.length > known.length) {
+      return { ok: false, error: sessionError('invalid_request', 'validation', `${kind}.platforms must be ${expected}`, { path: `/${kind}/platforms`, expected }) };
     }
+    for (let i = 0; i < platforms.length; i += 1) {
+      const p: unknown = platforms[i];
+      if (!(known as readonly unknown[]).includes(p) || platforms.indexOf(p) !== i) {
+        return { ok: false, error: sessionError('invalid_request', 'validation', `${kind}.platforms[${i}] must be one of ${known.join(', ')}, named once`, { path: `/${kind}/platforms/${i}`, found: String(p), expected }) };
+      }
+    }
+    request[kind] = { platforms: platforms as string[] };
   }
-  return { ok: true, request: { desktop: { platforms: platforms as DesktopPlatform[] } } };
+  return { ok: true, request: request as AdminExportRequest };
 }
 
 // ---- POST /api/v1/projects/:projectId/commands ------------

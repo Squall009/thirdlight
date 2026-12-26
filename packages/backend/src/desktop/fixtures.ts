@@ -4,11 +4,16 @@
  * and a ustar reader to read a Linux build back. The real releases are 120–160 MB and never used in tests.
  */
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { digestEmittedClosure } from '@thirdlight/exporter';
 import { BASIS_TRANSCODER_PATH } from '@thirdlight/shared';
+import type { ServerPlatform } from '@thirdlight/protocol';
+import { GAME_SERVER_DIR } from './assemble';
 import { electronZipName, type DesktopPlatform, type ElectronPin } from './cache';
+import { nodeArchiveName } from './node-release';
+import type { ReleasePin } from './pinned-file';
+import { writeTarGz } from './tar-write';
 import { deflatedPayload, memoryZipSink, storedPayload, ZipWriter } from '../zip-write';
 
 const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
@@ -49,6 +54,38 @@ export async function fakeElectronZip(platform: DesktopPlatform): Promise<Uint8A
 export function fakePin(version: string, zips: Partial<Record<DesktopPlatform, Uint8Array>>): ElectronPin {
   const files: Record<string, string> = {};
   for (const [platform, bytes] of Object.entries(zips) as [DesktopPlatform, Uint8Array][]) files[electronZipName(version, platform)] = sha(bytes);
+  return { version, files };
+}
+
+/** A stand-in engine tree with the game server's program in it (its files say their names). */
+export function fakeEngine(root: string): string {
+  mkdirSync(join(root, GAME_SERVER_DIR), { recursive: true });
+  for (const f of ['server.mjs', 'voxel-worker.mjs']) writeFileSync(join(root, GAME_SERVER_DIR, f), `// ${f}\n`);
+  return root;
+}
+
+/** Stand-in Node release archives in `cacheRoot`, laid out as the real ones are, and the pin for them. `node`: the program's bytes. */
+export async function fakeNodeRelease(cacheRoot: string, version: string, node: Uint8Array, platforms: readonly ServerPlatform[]): Promise<ReleasePin> {
+  const dir = join(cacheRoot, version);
+  mkdirSync(dir, { recursive: true });
+  const enc = new TextEncoder();
+  const files: Record<string, string> = {};
+  for (const platform of platforms) {
+    const name = nodeArchiveName(version, platform);
+    const top = name.replace(/\.(zip|tar\.gz)$/, '');
+    const readme = enc.encode('# Node\n'.repeat(200));
+    if (platform === 'windows-x64') {
+      const sink = memoryZipSink();
+      const zip = new ZipWriter(sink);
+      for (const [f, bytes] of [['README.md', readme], ['node.exe', node], ['LICENSE', enc.encode('MIT\n')]] as const) zip.add(`${top}/${f}`, await deflatedPayload(bytes));
+      zip.finish();
+      writeFileSync(join(dir, name), sink.bytes());
+    } else {
+      const file = (f: string, mode: number, bytes: Uint8Array): { name: string; mode: number; size: number; body: Uint8Array } => ({ name: `${top}/${f}`, mode, size: bytes.length, body: bytes });
+      await writeTarGz(join(dir, name), [{ name: `${top}/bin/`, mode: 0o755, size: 0 }, file('README.md', 0o644, readme), file('bin/node', 0o755, node), file('empty', 0o644, new Uint8Array(0)), file('LICENSE', 0o644, enc.encode('MIT\n')), file('share/doc', 0o644, readme)]);
+    }
+    files[name] = sha(readFileSync(join(dir, name)));
+  }
   return { version, files };
 }
 

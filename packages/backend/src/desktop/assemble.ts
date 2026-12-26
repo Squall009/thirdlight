@@ -1,25 +1,20 @@
 /**
  * A desktop build: a published export, byte for byte, inside the pinned Electron release with the desktop shell.
  * Windows gets a zip (`<Game>/<Game>.exe`), Linux and the Steam Deck a tar.gz that keeps file modes
- * (`<game>/<game>`, `run.sh`). Electron's zip is never unpacked on disk: its entries are copied straight into the
- * output (raw, CRC and all, zip to zip; inflated as a stream, zip to tar.gz). The game's files are checked against
- * the export's recorded `outputDigest` before one is copied, and the shell's own files get a small scan of their
- * own; the game scan is the export's and is not run again. Nothing here holds the event loop for long: hashing and
- * inflating go chunk by chunk, deflating on the thread pool.
+ * (`<game>/<game>`, `run.sh`). The game's files are checked against the export's recorded `outputDigest` before one
+ * is copied, and the shell's own files get a small scan of their own; the game scan is the export's and is not run
+ * again.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
-import { createInflateRaw } from 'node:zlib';
 import { digestEmittedClosure, EXPORT_FILES_OUTSIDE_DIGEST, textPatternCounts } from '@thirdlight/exporter';
 import { BASIS_TRANSCODER_PATH } from '@thirdlight/shared';
-import { zipEntries, zipRaw, type ZipEntry } from '../zip-read';
-import { deflatedPayload, fileZipSink, ZipWriter } from '../zip-write';
-import { writeTarGz, type TarEntry } from './tar-write';
+import { zipEntries, zipRaw } from '../zip-read';
+import { EXECUTABLE, PLAIN, textFile, writeArchive, type BuildFile } from './archive';
 import type { DesktopPlatform } from './cache';
-import { DESKTOP_BUILD_DIR, desktopBuildName } from './prune';
+import { buildFormat, buildName, DESKTOP_BUILD_DIR, type BuildKind } from './prune';
 import { desktopEntryText, flagsText, gameNames, readmeText, runShText, type GameNames } from './texts';
 
 /** What the scan of the shell's files looks for besides web addresses: the backend's own origins and tokens. */
@@ -39,6 +34,9 @@ export interface DesktopBuildInput {
   readonly projectName: string;
   /** The desktop shell's built bundle (`main.cjs`). */
   readonly shellBundle: string;
+  /** The port servers of the game listen at (absent: it is not played online). A game that is brings the server its player hosts with. */
+  readonly onlinePort?: number;
+  readonly engineRoot: string;
   readonly scan: ShellScanPatterns;
 }
 
@@ -56,22 +54,22 @@ const SHELL_VERSION_RE = /\bvar SHELL_VERSION = (\d+);/;
 const DEFAULT_APP = 'resources/default_app.asar';
 /** Chromium's sandbox helper: 0755 (SUID does nothing without root ownership, which an unpacked folder lacks). */
 const CHROME_SANDBOX = 'chrome-sandbox';
-const EXECUTABLE = 0o755;
-const PLAIN = 0o644;
 
-class BuildRefused extends Error {
-  constructor(readonly code: DesktopBuildCode, message: string) {
+/** A build that may not be made, with the code its answer gives. */
+export class BuildRefused<Code extends string = string> extends Error {
+  constructor(readonly code: Code, message: string) {
     super(message);
   }
 }
 
-/** Why the shell's files may not ship (null: they may): an origin, a token or a web address outside the allowlist. */
-export function shellScanProblem(files: readonly { name: string; text: string }[], p: ShellScanPatterns): string | null {
+/** Why files the engine adds to a build may not ship (null: they may): an origin, a token or a web address outside the shell's allowlist (`addresses`: a program that holds some in its comments and messages, and reaches none of them). */
+export function shellScanProblem(files: readonly { name: string; text: string; addresses?: boolean }[], p: ShellScanPatterns): string | null {
   for (const f of files) {
     const c = textPatternCounts(f.text, { authoringOrigin: p.authoringOrigin, previewOrigin: p.previewOrigin, tokenValues: p.tokenValues });
     if (c.a > 0) return `${f.name} holds the authoring origin`;
     if (c.b > 0) return `${f.name} holds the preview origin`;
     if (c.i > 0) return `${f.name} holds a token value`;
+    if (f.addresses === true) continue;
     const urls = f.text.split('http://').length + f.text.split('https://').length - 2 - SHELL_URL_ALLOWLIST.reduce((n, u) => n + f.text.split(u).length - 1, 0);
     if (urls > 0) return `${f.name} holds ${urls} web address(es) outside the shell's allowlist`;
   }
@@ -99,8 +97,8 @@ async function walk(dir: string, rel = ''): Promise<string[]> {
   return out;
 }
 
-/** What the build needs of the export: its record, and its files once they are proven to be the recorded ones. */
-interface CheckedExport {
+/** What a build needs of the export: its record, and its files once they are proven to be the recorded ones. */
+export interface CheckedExport {
   readonly projectId: string;
   readonly revision: number;
   readonly buildId: string;
@@ -112,7 +110,7 @@ interface CheckedExport {
 }
 
 /** Read the export's record and prove its files are the ones it recorded (its `outputDigest`). */
-async function checkExport(dir: string): Promise<CheckedExport> {
+export async function checkExport(dir: string): Promise<CheckedExport> {
   let meta: { projectId?: unknown; revision?: unknown; outputDigest?: unknown; manifest?: { buildId?: unknown } };
   let manifest: { settings?: Record<string, unknown> };
   try {
@@ -142,12 +140,45 @@ async function checkExport(dir: string): Promise<CheckedExport> {
   return { projectId, revision, buildId, debug: manifest.settings?.['debug_console'] === 1, basis: files.some((f) => f.rel === BASIS_TRANSCODER_PATH), files };
 }
 
+/** The game server's program in the engine's tree (`npm run build` writes it; a build copies the files). */
+export const GAME_SERVER_DIR = 'dist/game-server';
+const GAME_SERVER_FILES = ['server.mjs', 'voxel-worker.mjs'];
+
+/** The game server's program as a build has it, in the folder `under`. */
+export async function gameServerFiles(engineRoot: string, under: string): Promise<BuildFile[]> {
+  return Promise.all(GAME_SERVER_FILES.map(async (f) => ({ name: `${under}/${f}`, mode: PLAIN, from: new Uint8Array(await readFile(join(engineRoot, GAME_SERVER_DIR, f))) })));
+}
+
+/** The export's files as a build has them, in the folder `under`. */
+export const gameFiles = (exportDir: string, ex: CheckedExport, under: string): BuildFile[] => ex.files.map((f) => ({ name: `${under}/${f.rel}`, mode: PLAIN, from: { path: join(exportDir, f.rel), bytes: f.bytes } }));
+
+/**
+ * Write one build of a published export into the folder of builds, under a temporary name and renamed into place: one
+ * that fails leaves nothing behind.
+ */
+export async function publishBuild(exportRoot: string, ex: CheckedExport, kind: BuildKind, platform: string, top: string, files: Iterable<BuildFile>): Promise<{ file: string; bytes: number }> {
+  const outDir = join(exportRoot, DESKTOP_BUILD_DIR);
+  const file = buildName(ex.projectId, ex.revision, kind, platform);
+  await mkdir(outDir, { recursive: true });
+  const tmp = join(outDir, `.tmp-${randomBytes(6).toString('hex')}-${file}`);
+  try {
+    await writeArchive(tmp, buildFormat(platform), top, files);
+    const bytes = (await stat(tmp)).size;
+    await rename(tmp, join(outDir, file));
+    return { file, bytes };
+  } catch (e) {
+    await rm(tmp, { force: true });
+    throw e;
+  }
+}
+
 /** The shell's files of a build, beside the program and in `resources/app`, by their path under the top folder. */
-function shellFiles(platform: DesktopPlatform, names: GameNames, ex: CheckedExport, bundle: string): { name: string; text: string; mode: number }[] {
+function shellFiles(platform: DesktopPlatform, names: GameNames, ex: CheckedExport, bundle: string, onlinePort: number | undefined): { name: string; text: string; mode: number }[] {
   const version = SHELL_VERSION_RE.exec(bundle);
   if (version === null) throw new BuildRefused('desktop_build_failed', 'the shell bundle does not name the app.json version it reads');
-  const app = { projectId: ex.projectId, name: names.display, revision: ex.revision, buildId: ex.buildId, debug: ex.debug, allowEval: ex.basis, shellVersion: Number(version[1]) };
-  const pkg = { name: ex.projectId, productName: names.display, version: `1.0.${ex.revision}`, private: true, main: 'main.cjs' };
+  const app = { projectId: ex.projectId, name: names.display, revision: ex.revision, buildId: ex.buildId, debug: ex.debug, allowEval: ex.basis, online: onlinePort === undefined ? null : { port: onlinePort }, shellVersion: Number(version[1]) };
+  // The game's compiled scripts are ES modules: the server beside the window imports them, and Node asks this file.
+  const pkg = { name: ex.projectId, productName: names.display, version: `1.0.${ex.revision}`, private: true, ...(onlinePort === undefined ? {} : { type: 'module' }), main: 'main.cjs' };
   const files = [
     { name: 'resources/app/main.cjs', text: bundle, mode: PLAIN },
     { name: 'resources/app/package.json', text: `${JSON.stringify(pkg, null, 2)}\n`, mode: PLAIN },
@@ -161,105 +192,49 @@ function shellFiles(platform: DesktopPlatform, names: GameNames, ex: CheckedExpo
   return files;
 }
 
-/** The Electron entries a build copies, with their names in the build (the program renamed, the default app left out). */
-function electronEntries(zip: Uint8Array, platform: DesktopPlatform, names: GameNames): { entry: ZipEntry; name: string; mode: number }[] {
+/** The Electron files a build copies, with their names in the build (the program renamed, the default app left out). */
+function electronFiles(zip: Uint8Array, platform: DesktopPlatform, names: GameNames): BuildFile[] {
   const listed = zipEntries(zip);
   if (!listed.ok) throw new BuildRefused('desktop_electron_unreadable', `the Electron zip cannot be read: ${listed.message}`);
   const program = platform === 'windows-x64' ? 'electron.exe' : 'electron';
-  const out: { entry: ZipEntry; name: string; mode: number }[] = [];
+  const out: BuildFile[] = [];
   let sawProgram = false;
   for (const entry of listed.value) {
     if (entry.name.endsWith('/') || entry.name === DEFAULT_APP) continue;
     if (entry.name.startsWith('/') || entry.name.split('/').includes('..')) throw new BuildRefused('desktop_electron_unreadable', `the Electron zip names "${entry.name}" outside its folder`);
     if (entry.method !== 0 && entry.method !== 8) throw new BuildRefused('desktop_electron_unreadable', `the Electron zip's "${entry.name}" uses compression method ${entry.method}`);
+    const raw = zipRaw(zip, entry);
+    if (!raw.ok) throw new BuildRefused('desktop_electron_unreadable', raw.message);
     const unixMode = (entry.externalAttrs >>> 16) & 0o7777;
     let mode = unixMode !== 0 ? unixMode : PLAIN;
-    let name = entry.name;
+    let { name } = entry;
     if (entry.name === program) {
       sawProgram = true;
       name = platform === 'windows-x64' ? `${names.display}.exe` : names.file;
       mode = EXECUTABLE;
     } else if (entry.name === CHROME_SANDBOX) mode = EXECUTABLE;
-    out.push({ entry, name, mode });
+    out.push({ name, mode, from: { raw: raw.value, entry } });
   }
   if (!sawProgram) throw new BuildRefused('desktop_electron_unreadable', `the Electron zip has no ${program}`);
   return out;
 }
 
-function rawOf(zip: Uint8Array, e: ZipEntry): Uint8Array {
-  const raw = zipRaw(zip, e);
-  if (!raw.ok) throw new BuildRefused('desktop_electron_unreadable', raw.message);
-  return raw.value;
-}
-
-async function writeWindowsZip(tmp: string, top: string, zip: Uint8Array, electron: ReturnType<typeof electronEntries>, shell: ReturnType<typeof shellFiles>, exportDir: string, game: CheckedExport['files']): Promise<void> {
-  const sink = fileZipSink(tmp);
-  const out = new ZipWriter(sink);
-  try {
-    for (const { entry, name } of electron) {
-      out.add(`${top}/${name}`, { method: entry.method as 0 | 8, crc: entry.crc, size: entry.size, data: rawOf(zip, entry) });
-      await sink.flush();
-    }
-    for (const f of shell) {
-      out.add(`${top}/${f.name}`, await deflatedPayload(new TextEncoder().encode(f.text)));
-      await sink.flush();
-    }
-    for (const f of game) {
-      out.add(`${top}/resources/app/game/${f.rel}`, await deflatedPayload(await readFile(join(exportDir, f.rel))));
-      await sink.flush();
-    }
-    out.finish();
-  } finally {
-    await sink.close();
-  }
-}
-
-async function* linuxEntries(top: string, zip: Uint8Array, electron: ReturnType<typeof electronEntries>, shell: ReturnType<typeof shellFiles>, exportDir: string, game: CheckedExport['files']): AsyncGenerator<TarEntry> {
-  for (const { entry, name, mode } of electron) {
-    const raw = rawOf(zip, entry);
-    let body: Uint8Array | AsyncIterable<Uint8Array> = raw;
-    if (entry.method === 8) {
-      const inflate = createInflateRaw();
-      Readable.from([Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength)]).pipe(inflate);
-      body = inflate;
-    }
-    yield { name: `${top}/${name}`, mode, size: entry.size, body };
-  }
-  for (const f of shell) {
-    const bytes = new TextEncoder().encode(f.text);
-    yield { name: `${top}/${f.name}`, mode: f.mode, size: bytes.length, body: bytes };
-  }
-  for (const f of game) yield { name: `${top}/resources/app/game/${f.rel}`, mode: PLAIN, size: f.bytes, body: createReadStream(join(exportDir, f.rel)) };
-}
-
 /**
- * Make one platform's build of a published export into `<exportRoot>/desktop/`, written under a temporary name and
- * renamed into place; a build that fails leaves nothing behind.
+ * Make one platform's build of a published export into `<exportRoot>/desktop/`.
  */
 export async function assembleDesktopBuild(input: DesktopBuildInput): Promise<DesktopBuildResult> {
-  const outDir = join(input.exportRoot, DESKTOP_BUILD_DIR);
-  let tmp: string | null = null;
   try {
     const exportDir = join(input.exportRoot, input.exportDir);
     const ex = await checkExport(exportDir);
     const names = gameNames(input.projectName, ex.projectId);
-    const shell = shellFiles(input.platform, names, ex, await readFile(input.shellBundle, 'utf8'));
+    const shell = shellFiles(input.platform, names, ex, await readFile(input.shellBundle, 'utf8'), input.onlinePort);
     const problem = shellScanProblem(shell, input.scan);
     if (problem !== null) throw new BuildRefused('desktop_shell_forbidden_content', `the desktop shell's files may not ship: ${problem}`);
-    const electron = electronEntries(input.electronZip, input.platform, names);
-    const file = desktopBuildName(ex.projectId, ex.revision, input.platform);
-    await mkdir(outDir, { recursive: true });
-    tmp = join(outDir, `.tmp-${randomBytes(6).toString('hex')}-${file}`);
-    if (input.platform === 'windows-x64') await writeWindowsZip(tmp, names.display, input.electronZip, electron, shell, exportDir, ex.files);
-    else await writeTarGz(tmp, linuxEntries(names.file, input.electronZip, electron, shell, exportDir, ex.files));
-    const bytes = (await stat(tmp)).size;
-    await rename(tmp, join(outDir, file));
-    tmp = null;
-    return { ok: true, file, bytes };
+    const server = input.onlinePort === undefined ? [] : await gameServerFiles(input.engineRoot, 'resources/app/server');
+    const files = [...electronFiles(input.electronZip, input.platform, names), ...shell.map((f) => textFile(f.name, f.text, f.mode)), ...server, ...gameFiles(exportDir, ex, 'resources/app/game')];
+    return { ok: true, ...(await publishBuild(input.exportRoot, ex, 'desktop', input.platform, input.platform === 'windows-x64' ? names.display : names.file, files)) };
   } catch (e) {
-    if (e instanceof BuildRefused) return { ok: false, code: e.code, message: e.message };
+    if (e instanceof BuildRefused) return { ok: false, code: e.code as DesktopBuildCode, message: e.message };
     return { ok: false, code: 'desktop_build_failed', message: e instanceof Error ? e.message : String(e) };
-  } finally {
-    if (tmp !== null) await rm(tmp, { force: true });
   }
 }
