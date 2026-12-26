@@ -4,7 +4,7 @@
  *
  * Every component of the selected object whose descriptor lists a handle
  * (`box2`, `box3`, `radius`, `capsule`, `cone`, `direction`,
- * `path`, `polygon`, `point`, `height`, `bounds`, `length`) and whose `when` holds becomes one
+ * `path`, `polygon`, `point`, `height`, `bounds`, `length`, `view`) and whose `when` holds becomes one
  * `HandleShape`: the bound fields read into a small geometric model, in the
  * handle's frame (world, or the object's position / rotation about Z /
  * rotation / whole transform — `follows`). The Scene view draws the model,
@@ -16,7 +16,8 @@
  * Snapping (the snap toggle; Shift turns it off for one drag): sizes, radii,
  * ranges and polygon corners land on 5 cm (`SNAP_SIZE_M`), path points on
  * the translate grid (`SNAP_TRANSLATE_M`), a spot
- * cone's half-angle on 5° steps, a direction's components on 0.05.
+ * cone's half-angle and the width of a view on 5° steps, a direction's
+ * components on 0.05.
  */
 import type { DescriptorJson, DescriptorRegistry, FieldCondition, FieldDescriptor, HandleDescriptor, HandleKind, ObjectFieldDescriptor } from '@thirdlight/project-model';
 
@@ -29,7 +30,7 @@ import { isPlainObject } from '@thirdlight/shared';
 
 /** The size snapping step (m): fine enough for a character's or a trigger's size in any genre, still round numbers. */
 export const SNAP_SIZE_M = 0.05;
-/** A spot cone's half-angle snapping step (degrees). */
+/** The snapping step of a spot cone's half-angle and of the width of a view (degrees). */
 export const SNAP_ANGLE_DEG = 5;
 /** A direction's component snapping step (the field's step). */
 export const SNAP_DIRECTION = 0.05;
@@ -81,6 +82,8 @@ export type HandleModel =
   | { type: 'bounds'; min: P3; max: P3; dims: 2 | 3 }
   /** A length along the frame's X, centred on it. */
   | { type: 'length'; l: number }
+  /** What is seen from the frame's origin: a fan on the ground, `angle` degrees wide in all about the front (+Z). */
+  | { type: 'view'; range: number; angle: number }
   /** A spline's points (`spline-handle.ts`). */
   | SplineHandleModel;
 
@@ -348,6 +351,13 @@ function readShape(entityId: string, component: string, handleIndex: number, h: 
       lim('length', l.f);
       return { ...base, model: { type: 'length', l: N(l.v) } };
     }
+    case 'view': {
+      const r = at('range');
+      const a = at('angle');
+      lim('range', r.f);
+      lim('angle', a.f);
+      return { ...base, model: { type: 'view', range: N(r.v), angle: N(a.v, 90) } };
+    }
   }
 }
 
@@ -421,6 +431,13 @@ export function gripsOf(s: HandleShape): Grip[] {
         { id: 'right', at: p3(m.l / 2, 0), drag: 'axis', axis: p3(1, 0, 0), role: 'size' },
         { id: 'left', at: p3(-m.l / 2, 0), drag: 'axis', axis: p3(1, 0, 0), role: 'size' },
       ];
+    case 'view': {
+      const r = Math.max(m.range, MIN_GRIP_RADIUS_M);
+      return [
+        { id: 'far', at: p3(0, 0, r), drag: 'axis', axis: p3(0, 0, 1), role: 'size' },
+        { id: 'side', at: seenAt(r, m.angle / 2), drag: 'level', role: 'size' },
+      ];
+    }
     case 'spline':
       return splineGrips(m);
     case 'bounds': {
@@ -557,6 +574,11 @@ export function dragGrip(s: HandleShape, id: string, p: P3, snap: boolean): Hand
     case 'length':
       // It stays centred on the object: both ends move.
       return { ...s, model: { ...m, l: round3(clamp(size(2 * Math.abs(p.x)), L['length'])) } };
+    case 'view': {
+      if (id === 'far') return { ...s, model: { ...m, range: round3(clamp(size(Math.max(0, p.z)), L['range'])) } };
+      const wide = (2 * Math.atan2(Math.abs(p.x), p.z) * 180) / Math.PI;
+      return { ...s, model: { ...m, angle: round3(clamp(snap ? Math.round(wide / SNAP_ANGLE_DEG) * SNAP_ANGLE_DEG : Math.round(wide), L['angle'])) } };
+    }
     case 'spline':
       return { ...s, model: dragSplineGrip(m, id, p, snap, getSnapSettings().translateM, L) };
     case 'bounds': {
@@ -639,6 +661,8 @@ function fieldWrites(s: HandleShape): [string, DescriptorJson][] {
       return [[b['min']!, r3(m.min, 3)], [b['max']!, r3(m.max, 3)]];
     case 'length':
       return [[b['length']!, round3(m.l)]];
+    case 'view':
+      return [[b['range']!, round3(m.range)], [b['angle']!, round3(m.angle)]];
     case 'spline':
       return [[b['points']!, splinePointsValue(m) as DescriptorJson]];
   }
@@ -687,6 +711,16 @@ export function heightRingLines(base: P3, h: number, r: number): P3[][] {
   const y = base.y + h;
   const ring = Array.from({ length: 33 }, (_, i) => p3(base.x + r * Math.cos((i / 32) * 2 * Math.PI), y, base.z + r * Math.sin((i / 32) * 2 * Math.PI)));
   return [ring, [p3(base.x + r, base.y, base.z), p3(base.x + r, y, base.z)]];
+}
+
+/** The point `r` metres off, so many degrees from the front (+Z) toward +X. */
+const seenAt = (r: number, degrees: number): P3 => p3(r * Math.sin((degrees * Math.PI) / 180), 0, r * Math.cos((degrees * Math.PI) / 180));
+
+/** A fan on the ground `angle` degrees wide in all: its rim and, unless it goes all the way round, both its sides. */
+export function viewLines(range: number, angle: number): P3[][] {
+  const pieces = Math.max(4, Math.ceil(angle / 6));
+  const rim = Array.from({ length: pieces + 1 }, (_, i) => seenAt(range, (i / pieces - 0.5) * angle));
+  return angle >= 360 ? [rim] : [[p3(0, 0, 0), ...rim, p3(0, 0, 0)]];
 }
 
 /** A length along X centred on the frame, with a tick at its middle toward its front (+Z). */
@@ -754,6 +788,8 @@ export function linesOf(s: HandleShape): P3[][] {
     }
     case 'length':
       return lengthLines(m.l);
+    case 'view':
+      return viewLines(m.range, m.angle);
     case 'spline':
       return splineLines(m);
   }

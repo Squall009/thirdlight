@@ -71,6 +71,7 @@ export const SELF_MOVING_COMPONENTS: Readonly<Record<string, boolean>> = Object.
   physicsBody: true,
   characterBody: true,
   walker: true,
+  senses: false,
 });
 
 /** Whether an entity with these components is moved by one of them. */
