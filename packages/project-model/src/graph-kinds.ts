@@ -57,8 +57,9 @@ export const TEST_GRAPH_KIND: GraphKindDef = {
 // ---- The animator controller's graphs (owner kind `animator`) ----------------
 //
 // A controller layer is a state machine: state nodes (a clip, a blend tree or
-// — override layers only — nothing; in a sprite's controller an animation of
-// its sheet, and nothing else), the fixed Entry (its one wire names
+// — override layers only — nothing, — the base layer only — a matching set of
+// clips; in a sprite's controller an animation of its sheet, and nothing
+// else), the fixed Entry (its one wire names
 // the layer's first state) and Any State, and transition wires (one wire per
 // ordered pair of states; the pair's transitions — conditions, crossfade,
 // exit time — are listed on the wire in the Inspector). A blend tree state
@@ -106,7 +107,18 @@ export const ANIMATOR_GRAPH_KIND: GraphKindDef = {
   portTypes: ANIMATOR_PORT_TYPES,
   conversions: [],
   categories: ['States'],
-  nodes: ANIMATOR_NODES,
+  nodes: [
+    ...ANIMATOR_NODES,
+    {
+      type: 'match',
+      label: 'Motion matching',
+      category: 'States',
+      description: 'Plays, from a set of recorded clips, whatever moment goes on best from the pose the body is in along the way the object is going (its clips are picked in the Inspector).',
+      ...TRANSITION_PORTS,
+      titleField: 'name',
+      fields: [STATE_COMMON_FIELDS[0], STATE_COMMON_FIELDS[1], SPEED_PARAMETER_FIELD],
+    },
+  ],
   // A state machine loops (idle → run → idle); a state may even transition to itself.
   allowCycles: true,
   // MAX_ANIMATOR_STATES (64) + Entry + Any State.

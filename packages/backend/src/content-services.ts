@@ -9,6 +9,7 @@
 import { existsSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import { join } from 'node:path';
+import type { BehaviorCompiler } from '@thirdlight/behavior-build';
 import type { SessionError } from '@thirdlight/protocol';
 import type { WorkspaceService } from '@thirdlight/workspace';
 
@@ -46,6 +47,7 @@ export interface ContentServicesDeps {
   readonly config: BackendConfig;
   readonly service: WorkspaceService;
   readonly nowMs: () => number;
+  readonly behaviorCompiler: Pick<BehaviorCompiler, 'pinnedModules'>;
   readonly logStartup: (message: string) => void;
   readonly recordProblem: RecordProblem;
   /** Send a frame to the project's connected editors. */
@@ -91,7 +93,7 @@ export function createContentServices(deps: ContentServicesDeps) {
     },
   });
   // Engine content packs (the Basic Kit) added to a project as ordinary items, one command at a time.
-  const packs = createPackInstaller({ service, engineRoot: config.engineRoot, now: nowMs, textures, onApplied: (projectId, r, origin) => deps.onApplied(projectId, r.requestId, r.revision, origin, r.change, (r as { sceneId?: string }).sceneId) });
+  const packs = createPackInstaller({ service, engineRoot: config.engineRoot, now: nowMs, textures, scriptModules: deps.behaviorCompiler.pinnedModules.map((m) => m.id), onApplied: (projectId, r, origin) => deps.onApplied(projectId, r.requestId, r.revision, origin, r.change, (r as { sceneId?: string }).sceneId) });
   // The commands that take files in: a folder's, inspected before its importAssets, and assets' files imported again.
   const folderImport = createFolderImport({ service, imports, assetFiles, extraction, progress, now: nowMs });
   const fileCommands = createFileCommands({ service, folderImport, assetFiles });

@@ -4,7 +4,8 @@
  * plays it each frame), with the playback speed and the parameters as
  * sliders, checkboxes and trigger buttons (nothing saved). An edited
  * controller or sheet restarts the preview with the values kept; the
- * editor-only layout does not restart it. The readout element carries the
+ * editor-only layout does not restart it. A matching state walks and runs on
+ * the spot as the `speed` parameter says; why one cannot match is shown. The readout element carries the
  * current states and clip time (tests read them).
  *
  * Browser-only (React).
@@ -118,6 +119,7 @@ function Run(p: PreviewControlsProps<'animator'> & { renderer: PreviewRenderer; 
   const [layerStates, setLayerStates] = useState<string[]>([]);
   const [clipTime, setClipTime] = useState(0);
   const [elapsed, setElapsed] = useState(0);
+  const [problem, setProblem] = useState<string | null>(null);
   const latest = useRef(p);
   latest.current = p;
   useSubject(
@@ -151,6 +153,7 @@ function Run(p: PreviewControlsProps<'animator'> & { renderer: PreviewRenderer; 
       setLayerStates(ls);
       setClipTime(run?.clipTime?.() ?? 0);
       setElapsed(run?.elapsed?.() ?? 0);
+      setProblem(run?.problem?.() ?? null);
       const all = ls.length > 0 ? ls : s !== '' ? [s] : [];
       if (all.join('|') !== last) {
         last = all.join('|');
@@ -169,6 +172,11 @@ function Run(p: PreviewControlsProps<'animator'> & { renderer: PreviewRenderer; 
       {error !== null && (
         <p className="tl-hint" role="alert">
           {error}
+        </p>
+      )}
+      {problem !== null && (
+        <p className="tl-hint" role="alert">
+          Motion matching shows its first clip only: {problem}.
         </p>
       )}
       <div className="tl-hint" aria-label="animator preview" data-state={state} data-layer-states={layerStates.slice(1).join('|')} data-clip-time={clipTime.toFixed(4)} data-elapsed={elapsed.toFixed(4)}>

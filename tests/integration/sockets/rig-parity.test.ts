@@ -125,6 +125,26 @@ describe('the rig poser matches the renderer', () => {
     expect(await compare(socketGlb(), poses)).toBe(poses.length * 3);
   });
 
+  it('one clip at two times at once, and bones put in their place and given back', async () => {
+    const parts = (a: number, b: number): AnimatorPose['clips'] => [{ ...clip('slide', 1, a), part: 1 }, { ...clip('slide', 3.5, b), part: 2 }];
+    const arm = { node: 'arm', translation: [0.25, 1, -0.5] as const, rotation: [0, Math.sin(0.4), 0, Math.cos(0.4)] as const };
+    const placed = [{ node: 'base', rotation: [0, 0, Math.sin(0.2), Math.cos(0.2)] as const }, arm];
+    const look = { yaw: 30, pitch: 0, bones: [{ node: 'arm', rotation: [0, Math.sin(Math.PI / 12), 0, Math.cos(Math.PI / 12)] as const }] };
+    const layers = [{ name: 'L', mask: ['arm'], weight: 0.5, state: 'b', clips: [clip('spin', 1, 1)] }];
+    const poses: AnimatorPose[] = [
+      { state: 'a', clips: parts(0.25, 0.75) },
+      { state: 'a', clips: [...parts(0.2, 0.3), clip('slide', 0, 0.5)] },
+      { state: 'a', clips: parts(0.25, 0.75), placed },
+      { state: 'a', clips: parts(0.25, 0.75), placed, look },
+      // The same clips without them: every bone is where the clips have it again.
+      { state: 'a', clips: parts(0.25, 0.75) },
+      { state: 'a', clips: parts(0.25, 0.75), layers },
+      { state: 'a', clips: parts(0.25, 0.75), layers, placed: [arm] },
+      { state: 'a', clips: parts(0.25, 0.75), layers },
+    ];
+    expect(await compare(socketGlb(), poses)).toBe(poses.length * 3);
+  });
+
   it('three.js naming, matrix nodes, cubic-spline and step channels', async () => {
     const bytes = namingGlb();
     const rig = readModelRig(bytes, 'model-a');

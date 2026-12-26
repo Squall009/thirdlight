@@ -8,9 +8,11 @@
  *   `<controllerId>@<n>` for override layer n): the fixed nodes `ENTRY` (its
  *   one wire goes to the layer's entry state) and `ANY` (Any State), one node
  *   per state (node id = state id; type `state` = a clip, `blend` = a 1D blend
- *   tree, `empty` = nothing, override layers only, `sprite` = a sprite's
- *   animation, the only one in a sprite's controller; the node fields mirror
- *   the state's fields) and one wire per ordered pair of states that has
+ *   tree, `match` = a matching set of clips, the base layer only, `empty` =
+ *   nothing, override layers only, `sprite` = a sprite's animation, the only
+ *   one in a sprite's controller; the node fields mirror the state's fields,
+ *   but for a matching state's clips and bones, edited with `setAnimator`) and
+ *   one wire per ordered pair of states that has
  *   transitions (id `T` + a hash of the pair; the pair's transitions — their
  *   conditions, crossfade, exit time, order — stay in the controller, edited
  *   with `setAnimator`). Connecting a new pair adds one transition (exit time
@@ -32,7 +34,9 @@
 import { ID_RE } from './validate';
 import {
   animatorFamily,
+  animatorStates,
   canonicalAnimatorController,
+  motionClips,
   validateAnimatorController,
   type AnimatorBlendChild,
   type AnimatorClipRef,
@@ -45,7 +49,8 @@ import {
 import type { ModelErrorV2 } from './errors';
 import { canonicalGraphData, type GraphData, type GraphEdge, type GraphNode, type GraphPoint, type GraphPortRef, type GraphValue } from './graph';
 
-export { animatorFamily } from './animator';
+export { animatorFamily, animatorMatches, motionClips } from './animator';
+export { findFeet } from './body-bones';
 
 export type AnimatorOwnerTarget = { controllerId: string; layer: number } | { controllerId: string; blendState: string };
 
@@ -178,13 +183,14 @@ function autoLayout(l: Layer): Map<string, GraphPoint> {
 const clipData = (c: AnimatorClipRef): Record<string, GraphValue> => ({ clip: c.clip, asset: c.assetId, ...(c.duration !== 1 ? { duration: c.duration } : {}) });
 
 /** The node type of a state, by what it plays. */
-const STATE_NODES: Readonly<Record<AnimatorMotion['kind'], string>> = { clip: 'state', blend1d: 'blend', empty: 'empty', sprite: 'sprite' };
+const STATE_NODES: Readonly<Record<AnimatorMotion['kind'], string>> = { clip: 'state', blend1d: 'blend', match: 'match', empty: 'empty', sprite: 'sprite' };
 const STATE_NODE_TYPES: readonly string[] = Object.values(STATE_NODES);
 
 function stateNode(s: AnimatorState, position: GraphPoint, collapsed: boolean): GraphNode {
   const data: Record<string, GraphValue> = { name: s.name };
   if (s.speed !== 1) data['speed'] = s.speed;
-  if (!s.loop) data['loop'] = false;
+  // A matching state goes on until it is left: its node has no such field.
+  if (!s.loop && s.motion.kind !== 'match') data['loop'] = false;
   if (s.speedParameter !== undefined) data['speedParameter'] = s.speedParameter;
   if (s.motion.kind === 'clip') Object.assign(data, clipData(s.motion.clip));
   if (s.motion.kind === 'blend1d') data['parameter'] = s.motion.parameter;
@@ -253,13 +259,27 @@ const numOr = (v: GraphValue | undefined, d: number): number => (typeof v === 'n
 
 /** The first clip the controller plays (a new state or blend clip starts with it until one is picked). */
 function firstClip(c: AnimatorController): AnimatorClipRef | null {
-  for (const l of [c, ...(c.layers ?? [])]) {
-    for (const s of l.states) {
-      if (s.motion.kind === 'clip') return s.motion.clip;
-      if (s.motion.kind === 'blend1d' && s.motion.children[0] !== undefined) return s.motion.children[0].clip;
-    }
+  for (const s of animatorStates(c)) {
+    const [clip] = motionClips(s.motion);
+    if (clip !== undefined) return clip;
   }
   return null;
+}
+
+/** The name of a new state, by what it plays. */
+function stateName(m: AnimatorMotion): string {
+  switch (m.kind) {
+    case 'clip':
+      return m.clip.clip;
+    case 'sprite':
+      return m.animation;
+    case 'blend1d':
+      return 'Blend tree';
+    case 'match':
+      return 'Motion matching';
+    case 'empty':
+      return 'Empty';
+  }
 }
 
 /** The animation a sprite's state plays ('': it plays none); a new state starts with the first one's until another is picked. */
@@ -339,12 +359,16 @@ function writeLayer(c: AnimatorController, layer: number, graph: GraphData): Ani
         if (first === null) return { ok: false, message: 'a blend tree needs a clip; give a state a clip first' };
         motion = { kind: 'blend1d', parameter, children: [{ threshold: 0, clip: first }, { threshold: 1, clip: first }] };
       }
+    } else if (n.type === 'match') {
+      if (prev?.motion.kind === 'match') motion = prev.motion;
+      else if (first === null) return { ok: false, message: 'a matching state needs a clip; give a state a clip first' };
+      else motion = { kind: 'match', clips: [first] };
     } else if (n.type === 'sprite') {
       const animation = str(d['animation']) || animationOf(prev) || animationOf(l.states[0]);
       if (animation === '') return { ok: false, message: `state "${n.id}" needs an animation (set its Animation field)` };
       motion = { kind: 'sprite', animation };
     } else motion = { kind: 'empty' };
-    const name = str(d['name']) || prev?.name || (motion.kind === 'clip' ? motion.clip.clip : motion.kind === 'sprite' ? motion.animation : motion.kind === 'blend1d' ? 'Blend tree' : 'Empty');
+    const name = str(d['name']) || prev?.name || stateName(motion);
     const speedParameter = str(d['speedParameter']);
     states.push({ id: n.id, name, motion, speed: numOr(d['speed'], 1), ...(speedParameter !== '' ? { speedParameter } : {}), loop: d['loop'] !== false, position: [n.position[0], n.position[1]] });
   }

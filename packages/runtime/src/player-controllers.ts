@@ -19,6 +19,7 @@
 import { character3DSettingsOf, controllerActionsOf, controllerMovementOf, controllerParkourOf, controllerPushOf, CONTROLLER_STANCES, controllerStancesOf, planeLockOf, pushForceOf, type ControllerStance } from '@thirdlight/project-model';
 
 import { actionPhase, type ActionFrame } from './actions';
+import type { Steering } from './character-moves';
 import { clipMessage, EngineFailure } from './errors';
 import { DuplicateMoveError, PhaseViolationError } from './guard';
 import {
@@ -109,7 +110,7 @@ export interface PlayerControllersHost {
   flushCollision(): void;
   /** One more physics step ran. */
   countStep(): void;
-  /** A controller's 3D module status (on, climbing, what it holds, its yaw, its stance), or null. */
+  /** A controller's 3D module status (on, climbing, what it holds, its yaw, its stance, what it steers to), or null. */
   status3D(id: string): Partial<Character3DStatus> | null;
   /** A controller's capsule changed (it crouches, lies down, gets up). */
   resized(id: string, capsule: PlayerCapsule): void;
@@ -307,6 +308,11 @@ export class PlayerControllers {
   /** Whether a controller stands on something (true before its first step: it starts at rest; one that holds on with its hands does not). */
   grounded(id: string): boolean {
     return (this.result(id)?.grounded ?? true) && this.heldEntityId(id) === null;
+  }
+
+  /** Where a controller is taking its character and how fast it gets there (null: its input does not move it on its feet). */
+  steering(id: string): Steering | null {
+    return this.host.status3D(id)?.steering ?? null;
   }
 
   /** Whether a controller has a stance (standing: every one). */

@@ -109,6 +109,9 @@ the exact fields and ops are in `tl_docs`.
   object, lift the capsule by half its height (`capsule.offset: [0, 0.9]`),
   or the figure floats that much above the ground (`features/sprites`; the
   `starter-sprites` template is set up so).
+- **Motion matching needs clips that go somewhere**: a clip made to play on
+  the spot cannot be matched, and the state then shows its first clip only
+  (`guides/motion-matching`; the `starter-motion` template has a set).
 - **Walk a character with a Character track** (or `ctx.character` `walkTo`),
   not a Transform track: a transform key teleports the body; a walk uses
   its controller, collisions and animation (`guides/timelines`).

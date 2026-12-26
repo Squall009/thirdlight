@@ -27,7 +27,7 @@ import { dialogueForRuntime, instancePaintBlobs, vertexPaintBlobs, type Dialogue
 import { boundVoxelKits, type DressingDef, type GameMode, type ShippedVoxelWorld, type VoxelKit } from '@thirdlight/project-model';
 import type { EventCue, GameShell, TimelineAsset } from '@thirdlight/project-model';
 import type { AnimatorController, EnvironmentConfig, PrefabDefinition, InputConfig, LightingMap, MaterialDef, UiDocument, UiTheme } from '@thirdlight/project-model';
-import { animatorsForRuntime, effectsForRuntime, type EffectDef, materialFunctionsForRuntime, materialsForRuntime, type GraphDocument, captureContentViewV3, captureManifestV5, restampManifestV5, type CatalogFile, dependencyTables, scanDependencies, M3_ENGINE_PINS, resolveMediaIdentityV3, type GameplaySettings, type ManifestAssetInputV2, type ManifestAssetInputV5, type ManifestBehaviorInput, type MediaBlock, type RuntimeContentManifestV5, type ManifestSceneRow, planeLockOf, type PlaneLock, resolveRequiredModules, materialsInUse, decalSheetsOf, resolveMaterialInstances, hasTextureSlots, hasVoxelSurfaceTextures, withAssembledSlots, withLayerSheetRows, textureSlotSetKey, loadableAssetIds, loadableResourceIds, loadableRows, scriptLibraryContainerText, scriptLibraryDigest, shippedSpriteSheets, type ScriptLibrary } from '@thirdlight/project-model';
+import { animatorMatches, animatorsForRuntime, effectsForRuntime, type EffectDef, materialFunctionsForRuntime, materialsForRuntime, type GraphDocument, captureContentViewV3, captureManifestV5, restampManifestV5, type CatalogFile, dependencyTables, scanDependencies, M3_ENGINE_PINS, resolveMediaIdentityV3, type GameplaySettings, type ManifestAssetInputV2, type ManifestAssetInputV5, type ManifestBehaviorInput, type MediaBlock, type RuntimeContentManifestV5, type ManifestSceneRow, planeLockOf, type PlaneLock, resolveRequiredModules, materialsInUse, decalSheetsOf, resolveMaterialInstances, hasTextureSlots, hasVoxelSurfaceTextures, withAssembledSlots, withLayerSheetRows, textureSlotSetKey, loadableAssetIds, loadableResourceIds, loadableRows, scriptLibraryContainerText, scriptLibraryDigest, shippedSpriteSheets, type ScriptLibrary } from '@thirdlight/project-model';
 import { partBindChecks } from './closure-parts';
 import { collidersOfModel } from './closure-model-colliders';
 import { shipModelBricks, staticModelUses } from './model-bricks';
@@ -969,11 +969,11 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
 
   stage('scenes');
   if (input.background === true) await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  // 5c. The model rigs, only when the project uses sockets or a look-at (a socketAttach component or an animator
-  //     lookAt in a scene or prefab, or a script that names ctx.sockets): every other manifest stays byte-identical.
+  // 5c. The model rigs, only when the simulation poses the models (`usesSockets`): every other manifest stays
+  //     byte-identical.
   let rigs: Record<string, ModelRig> | undefined;
-  if (usesSockets(input.scenes, prefabDefs, [...behaviorArtifacts, ...libraryArtifacts])) {
-    // A located build reads the models now (only a project with sockets needs their rigs).
+  if (usesSockets(input.scenes, prefabDefs, [...behaviorArtifacts, ...libraryArtifacts], (input.content as { animators?: AnimatorController[] } | undefined)?.animators)) {
+    // A located build reads the models now (only such a project needs their rigs).
     if (locate) {
       for (const a of view.assets) {
         if (a.kind !== 'model' || a.partFor !== undefined || placeholders.some((p) => p.assetId === a.assetId)) continue;
@@ -1342,10 +1342,12 @@ export function scriptUsesSockets(source: string): boolean {
 
 /**
  * Whether a game poses its models in the simulation — an entity of a scene
- * or a prefab carries `socketAttach` or an animator with a look-at, or a
- * compiled script uses the `ctx.sockets` API.
+ * or a prefab carries `socketAttach` or an animator with a look-at, an
+ * animator has a state that matches motion, or a compiled script uses the
+ * `ctx.sockets` API.
  */
-export function usesSockets(scenes: readonly unknown[] | undefined, prefabs: readonly PrefabDefinition[], behaviorArtifacts: readonly ClosureArtifact[]): boolean {
+export function usesSockets(scenes: readonly unknown[] | undefined, prefabs: readonly PrefabDefinition[], behaviorArtifacts: readonly ClosureArtifact[], animators: readonly AnimatorController[] = []): boolean {
+  if (animators.some(animatorMatches)) return true;
   // An animator's look-at turns bones the runtime poses on the rig too.
   const has = (entities: unknown): boolean =>
     Array.isArray(entities) &&

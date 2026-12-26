@@ -140,7 +140,7 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
   const { animators, behaviorViews, dialogues, effects, graphKinds, graphs, materials } = props.content;
   const { activeAnimatorId, activeDialogueId, activeEffectId, activeMaterialId, activeVisualId, activeVisualTarget, animatorSelection, animatorTargets, dialogueSelection, effectSelection, effectSystems } = props.docState;
   const { graphSelection, graphsContext, materialSelection, openGraph, setAnimatorFocus, setAnimatorSelection, setAnimatorTargets, visualSelection } = props.docState;
-  const { animatorGraphEdit, animatorSheet, clipsOf, saveAnimator } = props.animator;
+  const { animatorGraphEdit, animatorSheet, clipsOf, saveAnimator, skeletonOf } = props.animator;
   const { sendGraphEdit } = props.docCmds;
   const { observeEntity, playInfo, playing } = props.play;
   const activeVisual = activeVisualId !== null ? (behaviorViews.find((b) => b.behaviorId === activeVisualId) ?? null) : null;
@@ -172,6 +172,7 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
           ids={animatorSelection.ids}
           kinds={graphKinds}
           clipsOf={clipsOf}
+          skeletonOf={skeletonOf}
           onGraphEdit={animatorGraphEdit}
           onSave={(controller) => void saveAnimator(controller)}
           onTarget={(ownerId) => {

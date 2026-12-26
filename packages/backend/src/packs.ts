@@ -10,7 +10,10 @@
  * become texture assets; `publishAsset`, into the pack's folder of the game
  * folder); the pack's own commands follow (`setMaterial`, `setDressing`, …),
  * then the models' material mappings (`setAssetOptions`), which name the
- * pack's materials.
+ * pack's materials. A pack's scripts (TypeScript as anyone would write it,
+ * under `scripts/<id>/`) are published before its commands, so those can put
+ * them on objects. The engine ships them, so adding the pack is the trust a
+ * user's own source is asked for.
  * Every command is an ordinary one on the change feed; together they are one
  * history step (`groupHistory`), so one undo takes the whole pack out again.
  * The copies are the project's: an exported game carries their bytes like
@@ -43,6 +46,8 @@ import { RETIRED_FORMAT_CODE, type MutationSuccess, type StructureCommandOutcome
 
 import { runCommandNow } from './asset-files';
 import { factsOfBytes, type Facts } from './asset-jobs';
+import { publishBehaviorSource } from './behavior';
+import { containerBytesOf } from './behavior-source-routes';
 import type { TextureExtraction } from './model-textures';
 
 export interface PackAsset {
@@ -57,6 +62,19 @@ export interface PackAsset {
   materials?: Record<string, string>;
 }
 
+/** A script the pack brings; what its code declares are its properties. */
+export interface PackScript {
+  behaviorId: string;
+  displayName: string;
+  /** Its files' paths in the script (`src/index.ts` is what runs), kept in the pack's `scripts/<behaviorId>/` folder. */
+  files: string[];
+  /** The objects it moves (`@self`); absent: none. */
+  ownedTransforms?: string[];
+}
+
+/** A script file's key among the pack's files. */
+const scriptFile = (s: PackScript, path: string): string => `scripts/${s.behaviorId}/${path}`;
+
 export interface Pack {
   format: 1;
   packId: string;
@@ -65,6 +83,7 @@ export interface Pack {
   /** Where its files go in the game folder. */
   folder: string;
   assets: PackAsset[];
+  scripts?: PackScript[];
   /**
    * Run in order. `ref` names the object a `createEntity` makes, and a later
    * argument `"$ref:<name>"` stands for its id (a template's setup sculpts
@@ -129,7 +148,7 @@ export function listPacks(engineRoot: string): PackInfo[] {
 
 export type LoadedPack = { ok: true; pack: Pack; files: ReadonlyMap<string, Uint8Array> } | { ok: false; message: string };
 
-/** A pack and its asset files, each checked against the digest `pack.json` records. */
+/** A pack and its files: the assets, each checked against the digest `pack.json` records, and the scripts' sources. */
 export function loadPack(engineRoot: string, id: string): LoadedPack {
   const dir = packDir(engineRoot, id);
   if (dir === null) return { ok: false, message: `no pack "${id}"` };
@@ -156,12 +175,21 @@ export function loadPackDir(dir: string, id: string): LoadedPack {
     if (createHash('sha256').update(bytes).digest('hex') !== a.sha256) return { ok: false, message: `pack "${id}": ${a.file} is not the file pack.json records` };
     files.set(a.file, bytes);
   }
+  for (const s of pack.scripts ?? []) {
+    for (const path of s.files) {
+      try {
+        files.set(scriptFile(s, path), new Uint8Array(readFileSync(join(dir, 'scripts', s.behaviorId, path))));
+      } catch {
+        return { ok: false, message: `pack "${id}": the script ${s.behaviorId}'s ${path} is missing` };
+      }
+    }
+  }
   return { ok: true, pack, files };
 }
 
 /** The ids a pack adds, per content list, for the "already there" check. */
 function packIds(pack: Pack): { list: string; key: string; id: string }[] {
-  const out = pack.assets.map((a) => ({ list: 'assets', key: 'assetId', id: a.assetId }));
+  const out = [...pack.assets.map((a) => ({ list: 'assets', key: 'assetId', id: a.assetId })), ...(pack.scripts ?? []).map((s) => ({ list: 'behaviors', key: 'behaviorId', id: s.behaviorId }))];
   const kinds: Record<string, [list: string, field: string, key: string]> = {
     setMaterial: ['materials', 'material', 'materialId'],
     setGraph: ['graphs', 'graph', 'graphId'],
@@ -201,6 +229,8 @@ export interface PackInstallerDeps {
   onApplied: (projectId: string, result: MutationSuccess, origin: { kind: 'admin' | 'browser' | 'mcp'; clientId: string }) => void;
   /** The publish step every asset goes through (a model's images extracted as texture assets). */
   textures?: TextureExtraction;
+  /** The modules a script may import (the script API's), as its source names them. */
+  scriptModules?: readonly string[];
 }
 
 export function createPackInstaller(deps: PackInstallerDeps) {
@@ -256,7 +286,9 @@ export function createPackInstaller(deps: PackInstallerDeps) {
           : `${pack.name} uses ids the project's own items already have: ${named}. Rename those items (or delete them) and add ${pack.name} again; a pack is added once and never replaces an item.`;
       return { ok: false, status: 409, code: 'pack_present', message };
     }
-    for (const a of pack.assets) if (!files.has(a.file)) return { ok: false, status: 400, code: 'pack_invalid', message: `pack "${pack.packId}": ${a.file} is missing` };
+    for (const file of [...pack.assets.map((a) => a.file), ...(pack.scripts ?? []).flatMap((s) => s.files.map((path) => scriptFile(s, path)))]) {
+      if (!files.has(file)) return { ok: false, status: 400, code: 'pack_invalid', message: `pack "${pack.packId}": ${file} is missing` };
+    }
     const made = new Set<string>();
     for (const c of pack.commands) {
       const unknown = refsIn(c.args).find((name) => !made.has(name));
@@ -313,6 +345,23 @@ export function createPackInstaller(deps: PackInstallerDeps) {
       for (const r of followed ?? []) if (r.ok) applied(r, id);
       return null;
     };
+    /** A script by the steps a user's own takes: its record, its source trusted, its source published. */
+    const publishScript = async (s: PackScript): Promise<PackAddResult | null> => {
+      const failed = (code: string, message: string): PackAddResult => ({ ok: false, status: 400, code, message: `script ${s.behaviorId}: ${message}`, added });
+      const text = (path: string): string => new TextDecoder().decode(files.get(scriptFile(s, path)));
+      const source = containerBytesOf({ files: s.files.map((path) => ({ path, text: text(path) })), ownedTransforms: s.ownedTransforms ?? [] }, deps.scriptModules ?? []);
+      if (!source.ok) return failed(source.error.code, source.error.message);
+      const { behaviorId, displayName } = s;
+      const declaration = { properties: [] };
+      const stopped =
+        run('publishBehavior', { behaviorId, displayName, mode: 'declaration-create', declaration }, behaviorId) ??
+        run('acknowledgeBehaviorTrust', { sourceDigest: createHash('sha256').update(source.bytes).digest('hex') }, behaviorId);
+      if (stopped !== null) return stopped;
+      const r = await publishBehaviorSource(service, { projectId, bytes: source.bytes, behaviorId, displayName, declaration, expectedRevision: revision, requestId: `req-${randomBytes(16).toString('hex')}`, origin });
+      if (!r.ok) return r.kind === 'compile' ? failed(r.failure.code, r.failure.diagnostics[0]?.message ?? r.failure.reason) : failed(r.error.code, r.error.message ?? r.error.code);
+      applied(r.result, behaviorId);
+      return null;
+    };
     for (const { asset: a, ...p } of inspected) {
       const importedAt = new Date(deps.now()).toISOString().replace(/\.\d{3}Z$/, 'Z');
       const args = { mode: 'create', assetId: a.assetId, kind: a.kind, displayName: a.displayName, ...p, importedAt, folder: pack.folder };
@@ -325,6 +374,10 @@ export function createPackInstaller(deps: PackInstallerDeps) {
       if (failed !== null) return failed;
       if (prepared !== null && !prepared.ok) return { ok: false, status: 400, code: prepared.code, message: `${a.file}: ${prepared.message}`, added };
       const stopped = run('publishAsset', prepared?.args ?? args, a.assetId);
+      if (stopped !== null) return stopped;
+    }
+    for (const s of pack.scripts ?? []) {
+      const stopped = await publishScript(s);
       if (stopped !== null) return stopped;
     }
     // A command that makes a format the voxel world retired is refused (retired_format): the pack goes on without

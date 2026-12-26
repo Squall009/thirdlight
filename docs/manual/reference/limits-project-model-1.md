@@ -13,6 +13,7 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-max-animator-layers"></a>`MAX_ANIMATOR_LAYERS` | `3` | Override layers besides the base layer. |
 | <a id="limit-max-blend-ground-speed"></a>`MAX_BLEND_GROUND_SPEED` | `1000` | A blend clip's ground speed bound (m/s): well past any running or driving clip. |
 | <a id="limit-max-layer-mask"></a>`MAX_LAYER_MASK` | `128` | Bone names in one layer mask (the import cap on joints per skin). |
+| <a id="limit-max-match-clips"></a>`MAX_MATCH_CLIPS` | `1024` | Clips a matching state chooses from (as many as a model's file is read with). |
 
 <a id="limits-project-model--area-lights"></a>
 ## `area-lights.ts`

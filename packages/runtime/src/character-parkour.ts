@@ -613,7 +613,7 @@ export class CharacterParkour {
       vx: 0,
       vy: 0,
       vz: 0,
-      yaw: turnToward(i.yaw, -out.x, -out.z, this.t.turnStep),
+      yaw: turnToward(i.yaw, Math.atan2(-out.x, -out.z), this.t.turnStep),
     };
   }
 

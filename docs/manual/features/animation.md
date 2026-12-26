@@ -10,8 +10,8 @@ graphs: [Animator layer](../reference/graph-animator.md).
 
 Models with clips (skinned or not) play them through **animator
 controllers**: parameters (float, int, bool, trigger), states that play a
-clip or a 1D blend tree, transitions with conditions, crossfade and exit
-time, an entry state, and clip events. The project window lists the
+clip or a 1D blend tree or match recorded motion, transitions with
+conditions, crossfade and exit time, an entry state, and clip events. The project window lists the
 controllers (`t:animator`); choose the model whose clips a new controller
 uses, then Create → **Animator controller** or **Animator controller:
 character locomotion** (idle/run/jump/fall/land states from a model's clips,
@@ -23,8 +23,9 @@ double-click (a new one opens by itself). The Inspector's "+ Add component" →
 **The Animator editor** shows a layer's state machine on the node-graph editor
 (all its gestures work, see [Graph editing](editor.md#graph-editing)):
 
-- **Nodes**: one per state — **State** (plays a clip), **Blend tree**, and on
-  override layers **Empty state** — plus the fixed **Entry** (its one wire
+- **Nodes**: one per state — **State** (plays a clip), **Blend tree**, on
+  the base layer **Motion matching**, and on override layers **Empty state** —
+  plus the fixed **Entry** (its one wire
   goes to the state the layer starts in; drag a new wire from Entry to
   change it) and **Any State**. Add states with a right click, Space or
   **+ Node** (a new state plays the model's first clip until you pick one);
@@ -94,6 +95,22 @@ Empty at its exit time. A masked bone that the layer's clip does not animate
 goes to its rest pose while the layer plays. `tl_game_observe` reports the
 states as `Run | Upper body: Attack`; scripts read a layer's state with
 `ctx.animator(id)?.state(1)`.
+
+**Motion matching.** A base layer state can hold a set of recorded clips
+that go somewhere (starts, stops, turns, walks, runs) and pick from them, ten
+times a second, the moment that goes on best from how the body is along the
+way the object is steered; nobody draws transitions between them. The object
+goes where its controller takes it. The bone that carries the clips over the
+ground is put where the clips' own steps have brought the body, never further
+from the object than a quarter of its legs' length, and a foot that stands
+holds its place (switch it off per state). A state whose clips cannot be
+matched (made to play on the spot, or on a model with no feet to be found)
+plays its first clip, and says so in the Animator and once in the game's
+console. It speeds up and slows down with the state's speed, its parameter
+and the animator's speed; layers, look-at, clip events, sockets and
+crossfades to other states work as with any state. A game with such a state
+ships its models' skeletons and clips for the simulation too. Step by step,
+with the clips it needs: [Motion matching](../guides/motion-matching.md).
 
 **Animation-only files.** A GLB with bones (and clips, or nothing else) but
 no mesh imports as a model asset: an animation file, or a skeleton-only rig

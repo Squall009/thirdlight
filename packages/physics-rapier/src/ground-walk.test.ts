@@ -63,8 +63,8 @@ interface Stride {
   wall: boolean;
 }
 
-/** Walk from near the middle at `speed` (m/s) toward `degrees` for `steps` steps, gravity pushing it down as a controller's does. */
-async function walk(statics: StaticColliderSpec3D[], speed: number, degrees: number, steps: number, from = REST): Promise<Stride[]> {
+/** A character near the middle (its middle at `from`) that is moved across a step at a time, gravity pushing it down as a controller's does. */
+async function walker(statics: StaticColliderSpec3D[], from = REST): Promise<{ step(x: number, z: number): Stride; dispose(): void }> {
   const config: PhysicsInitConfig3D = {
     character: { position: { x: 0.37, y: from, z: 0.37 }, radius: RADIUS, halfHeight: 0.6, offset: { x: 0, y: 0, z: 0 } },
     statics,
@@ -74,19 +74,27 @@ async function walk(statics: StaticColliderSpec3D[], speed: number, degrees: num
   const made = await createPhysicsPort3D(config);
   if (!made.ok) throw new Error(JSON.stringify(made.error));
   const { port } = made;
-  const pace = speed / HZ;
-  const move = { x: Math.cos((degrees * Math.PI) / 180) * pace, z: Math.sin((degrees * Math.PI) / 180) * pace };
   let fall = 0;
   let grounded = true;
+  return {
+    step(x, z) {
+      fall = (grounded ? 0 : fall) + G / HZ;
+      port.stageCharacterMove({ x, y: fall / HZ, z });
+      const r = port.step();
+      grounded = r.grounded;
+      return { x: r.position.x, y: r.position.y, z: r.position.z, kept: Math.hypot(r.applied.x, r.applied.z) / Math.hypot(x, z), grounded, wall: r.contacts.wall };
+    },
+    dispose: () => port.dispose(),
+  };
+}
+
+/** Walk from near the middle at `speed` (m/s) toward `degrees` for `steps` steps. */
+async function walk(statics: StaticColliderSpec3D[], speed: number, degrees: number, steps: number, from = REST): Promise<Stride[]> {
+  const w = await walker(statics, from);
+  const move = { x: (Math.cos((degrees * Math.PI) / 180) * speed) / HZ, z: (Math.sin((degrees * Math.PI) / 180) * speed) / HZ };
   const out: Stride[] = [];
-  for (let i = 0; i < steps; i += 1) {
-    fall = (grounded ? 0 : fall) + G / HZ;
-    port.stageCharacterMove({ x: move.x, y: fall / HZ, z: move.z });
-    const r = port.step();
-    grounded = r.grounded;
-    out.push({ x: r.position.x, y: r.position.y, z: r.position.z, kept: Math.hypot(r.applied.x, r.applied.z) / pace, grounded, wall: r.contacts.wall });
-  }
-  port.dispose();
+  for (let i = 0; i < steps; i += 1) out.push(w.step(move.x, move.z));
+  w.dispose();
   return out;
 }
 
@@ -101,7 +109,7 @@ describe('walking over flat ground', () => {
         expect(Math.min(...path.map((s) => s.kept))).toBeGreaterThan(0.99);
         // (It lands in its first step.)
         expect(offTheGround(path)).toBeLessThan(1e-5);
-        expect(path.every((s) => s.grounded)).toBe(true);
+        expect(path.every((s) => s.grounded && !s.wall)).toBe(true);
       }
     }
   });
@@ -124,9 +132,12 @@ describe('walking over flat ground', () => {
     }
   });
 
-  it('stands on a large floor along its exact diagonal, where the sweep sank into it', async () => {
-    const path = await walk([box('ground', [0, -0.5, 0], [60, 0.5, 60])], 2, 45, 900);
-    expect(offTheGround(path)).toBeLessThan(1e-5);
+  it('stands on a large floor along its exact diagonals, where the sweep sank into it and took it for a wall', async () => {
+    for (const [speed, degrees] of [[2, 45], [4, 135], [7, 315]] as const) {
+      const path = await walk([box('ground', [0, -0.5, 0], [60, 0.5, 60])], speed, degrees, 900);
+      expect(offTheGround(path)).toBeLessThan(1e-5);
+      expect(path.filter((s) => s.wall)).toEqual([]);
+    }
   });
 
   it('along a wall it keeps its pace and its distance in every step: a box, a turned one, one of triangles', async () => {
@@ -151,7 +162,36 @@ describe('walking over flat ground', () => {
     }
   });
 
-  it('a wall ahead stops it at its skin, two walls hold it in their corner, and it goes round an upright edge', async () => {
+  it('however lightly it is pushed against its walls: along one, and in the corner of two', async () => {
+    // A controller that loses the speed a wall takes pushes into it only by what one step's acceleration adds: millimetres, or a hundredth of one.
+    const statics = [box('ground', [0, -0.5, 0], [60, 0.5, 60]), box('wall', [3, 1, 0], [0.5, 1, 40]), box('end', [0, 1, 10], [20, 1, 0.5])];
+    for (const push of [3e-3, 7e-4, 1e-5]) {
+      const w = await walker(statics);
+      let z = 0;
+      for (let i = 0; i < 90; i += 1) z = w.step(4 / HZ, 0).z;
+      for (let i = 0; i < 200; i += 1) {
+        const s = w.step(push, 4 / HZ);
+        expect(s.wall).toBe(true);
+        expect(s.x).toBeCloseTo(2.5 - RADIUS - 0.01, 5);
+        expect(s.z - z).toBeCloseTo(4 / HZ, 5);
+        z = s.z;
+      }
+      for (let i = 0; i < 120; i += 1) w.step(push, 4 / HZ);
+      for (let i = 0; i < 60; i += 1) {
+        const s = w.step(push, push);
+        expect(s.wall).toBe(true);
+        expect(s.x).toBeCloseTo(2.5 - RADIUS - 0.01, 5);
+        expect(s.z).toBeCloseTo(9.5 - RADIUS - 0.01, 5);
+      }
+      // Away from it nothing holds it.
+      const [from, away] = [w.step(-4 / HZ, 0), w.step(-4 / HZ, 0)];
+      expect(away.x).toBeCloseTo(from.x - 4 / HZ, 5);
+      expect(away.wall).toBe(false);
+      w.dispose();
+    }
+  });
+
+  it('a wall ahead stops it at its skin, two walls hold it in their corner, sharp or wide, and it goes round an upright edge', async () => {
     const floor = box('ground', [0, -0.5, 0], [60, 0.5, 60]);
     const wall = box('wall', [3, 1, 0], [0.5, 1, 20]);
     const into = await walk([floor, wall], 4, 0, 240);
@@ -161,6 +201,17 @@ describe('walking over flat ground', () => {
     for (const s of corner.slice(300)) {
       expect(s.x).toBeCloseTo(2.5 - RADIUS - 0.01, 5);
       expect(s.z).toBeCloseTo(3.5 - RADIUS - 0.01, 5);
+    }
+    // A corner wider than a right angle holds it too, still: the walls lean away from the push by `lean` each.
+    for (const lean of [30, 10]) {
+      const [c, s] = [Math.cos((lean * Math.PI) / 180), Math.sin((lean * Math.PI) / 180)];
+      const [half, quarter] = [Math.sin((lean * Math.PI) / 360), Math.cos((lean * Math.PI) / 360)];
+      const side = (entityId: string, way: 1 | -1): StaticColliderSpec3D => ({ ...box(entityId, [3 + 0.5 * c, 1, 0.37 + way * 0.5 * s], [0.5, 1, 20]), rotation: { x: 0, y: -way * half, z: 0, w: quarter } });
+      const wide = await walk([floor, side('one', 1), side('two', -1)], 4, 5, 480);
+      const end = wide.at(-1)!;
+      for (const p of wide.slice(300)) expect(Math.hypot(p.x - end.x, p.z - end.z)).toBeLessThan(1e-5);
+      expect(end.x).toBeCloseTo(3 - (RADIUS + 0.01) / c, 4);
+      expect(end.z).toBeCloseTo(0.37, 4);
     }
     // Past the end of a short wall: never nearer to its edge than its skin, and on its way again behind it.
     const round = await walk([floor, box('short', [3, 1, 0], [0.5, 1, 3])], 4, 45, 480);

@@ -422,6 +422,8 @@ export class RuntimeInstance implements Runtime {
       stanceOf: (id) => this.controllers.stance(id),
       transformOf: (id) => this.sim.curr.get(id),
       grounded: (id) => this.controllers.grounded(id),
+      steering: (id) => this.controllers.steering(id),
+      carry: (id) => this.blocks?.carry.of(id) ?? [0, 0, 0],
       inactive: () => this.entityAccess.inactive(),
       netFeeds: () => this.net.objects.feeds(),
       stepIndex: () => this.sim.stepIndex,

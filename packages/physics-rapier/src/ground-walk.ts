@@ -21,7 +21,7 @@ import type { PhysicsVec3 } from '@thirdlight/runtime';
 
 import { GROUND_NORMAL_TOLERANCE, GROUND_ROUNDING, REST_SETTLE_TOLERANCE, SAME_GROUND, SKIN_LIFT_MARGIN, WALK_TOLERANCE } from './constants';
 import type { SettleWorld } from './settle3d';
-import { slideAlongWalls } from './wall-slide';
+import { slideAlongWalls, type WallLine } from './wall-slide';
 
 const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
 const DOWN = { x: 0, y: -1, z: 0 };
@@ -54,8 +54,8 @@ interface Face {
 export interface GroundWalk {
   /** The movement (the sweep's own object where it stands as it is). */
   readonly move: PhysicsVec3;
-  /** A wall may be at its side: the next step has to look for it. */
-  readonly beside: boolean;
+  /** The walls at its side, which the next step looks at again (null: it has to look what is there). */
+  readonly beside: readonly WallLine[] | null;
   /** Walls bounded it. */
   readonly wall: boolean;
   /** It was swept again: the controller's collisions are that sweep's. */
@@ -116,13 +116,12 @@ const same = (a: Face, b: Face | null): b is Face => b !== null && a.normal.x * 
 
 /**
  * A step's walk from `start` (the capsule's centre) that was asked to be
- * `commanded` and that the sweep made `swept` of. `beside`: a wall may be at
- * its side (the sweep met one, the last step went along one, or it is not
- * known); only then, or where the sweep fell short, are walls looked for.
- * Null: the sweep stands, the ground is not flat from where it starts to where
- * it would end.
+ * `commanded` and that the sweep made `swept` of. Walls are looked for only
+ * where the sweep met one (`wall`) or fell short, or where the last step left
+ * some at its side (`beside`; null: it is not known). Null: the sweep stands,
+ * the ground is not flat from where it starts to where it would end.
  */
-export function groundWalk(w: SettleWorld, c: GroundWalker, start: PhysicsVec3, commanded: PhysicsVec3, swept: PhysicsVec3, beside: boolean): GroundWalk | null {
+export function groundWalk(w: SettleWorld, c: GroundWalker, start: PhysicsVec3, commanded: PhysicsVec3, swept: PhysicsVec3, wall: boolean, beside: readonly WallLine[] | null): GroundWalk | null {
   const face = faceUnder(w, c, start);
   if (face === null) return null;
   const walk = alongFace(commanded, face.normal, face.normal.y > c.holdCos);
@@ -132,7 +131,7 @@ export function groundWalk(w: SettleWorld, c: GroundWalker, start: PhysicsVec3, 
   let end = swept;
   let again = false;
   // Also where the sweep got its whole way: at the skin of a wall it misses that wall now and then, and goes into it.
-  const slide = beside || short ? slideAlongWalls(w, c, start, walk) : 'open';
+  const slide = wall || short || beside === null || beside.length > 0 ? slideAlongWalls(w, c, start, walk, face.normal, beside ?? []) : 'open';
   if (typeof slide === 'object') end = { x: slide.x, y: swept.y, z: slide.z };
   else if (short) {
     const lift = Math.max(0, restOn(face, c, start.x, start.z) + SKIN_LIFT_MARGIN / face.normal.y - start.y);
@@ -147,7 +146,7 @@ export function groundWalk(w: SettleWorld, c: GroundWalker, start: PhysicsVec3, 
   // On something beside the face (a curb, a steeper face it leans on): what held it is the sweep's to say.
   if (over > GROUND_ROUNDING && heldUp(w, c, there, over)) return null;
   const stands = end === swept && over >= 0 && over <= GROUND_ROUNDING;
-  return { move: stands ? swept : { x: end.x, y: end.y - over, z: end.z }, beside: slide !== 'open', wall: typeof slide === 'object', again, floor };
+  return { move: stands ? swept : { x: end.x, y: end.y - over, z: end.z }, beside: typeof slide === 'object' ? slide.beside : slide === 'open' ? [] : null, wall: typeof slide === 'object' && slide.wall, again, floor };
 }
 
 /** The way a sweep was pushed out of the ground it began in, which no collision of it reports: the surface's normal (null: it was not pushed). */

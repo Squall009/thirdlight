@@ -3,30 +3,31 @@
  * is in front — the GraphInspector with the animator's extension:
  *
  * - a state: name, clip (or blend parameter + "Open blend tree", or a
- *   sprite's animation), speed and its × parameter, loop, "Set as entry
- *   state", clip events, its outgoing transitions (click one to select its
- *   wire);
+ *   sprite's animation, or the clips and bones of motion matching), speed and
+ *   its × parameter, loop, "Set as entry state", clip events, its outgoing
+ *   transitions (click one to select its wire);
  * - a transition wire (a state pair): its transitions in priority order,
  *   each with conditions, exit time, and between a model's states crossfade
  *   and interruption; add another, reorder, remove; delete the wire;
  * - a blend tree's clip: threshold, clip and ground speed; the Blend node: the parameter.
  *
  * Node fields go through `graphEdit` (setNodeData / connect / remove: the
- * graph's ops, written into the controller by the backend); transitions and
- * clip events are controller data edited with `setAnimator` — both one
- * command and one undo step each. Groups and comments use the generic forms.
+ * graph's ops, written into the controller by the backend); transitions, a
+ * matching state's clips and clip events are controller data edited with
+ * `setAnimator` — one command and one undo step each. Groups and comments use the generic forms.
  *
  * Browser-only (React).
  */
 import { useEffect, useState, type JSX } from 'react';
 import { CommitField, NumberField } from '../CommitField';
-import type { AnimatorCondition, AnimatorController, AnimatorState, AnimatorTransition, GraphNode, GraphValue, SpriteSheet } from '@thirdlight/project-model';
+import type { AnimatorClipRef, AnimatorCondition, AnimatorController, AnimatorMotion, AnimatorTransition, AnimatorState, GraphNode, GraphValue, SpriteSheet } from '@thirdlight/project-model';
 
 import { GraphInspector } from '../../graph/GraphInspector';
-import { ANIMATOR_ANY, ANIMATOR_ENTRY, ANIMATOR_ENTRY_WIRE, animatorBlendStateOf, animatorFamily, animatorGraphOf, animatorLayerOf, animatorOwnerId, animatorTransitionPairs, parseAnimatorOwnerId, type AnimatorOwnerTarget } from '@thirdlight/project-model/animator-graph';
+import { ANIMATOR_ANY, ANIMATOR_ENTRY, ANIMATOR_ENTRY_WIRE, animatorBlendStateOf, animatorFamily, animatorGraphOf, animatorLayerOf, animatorOwnerId, animatorTransitionPairs, motionClips, parseAnimatorOwnerId, type AnimatorOwnerTarget } from '@thirdlight/project-model/animator-graph';
 import { nodeDefOf, type GraphKindDef, type GraphOp } from '../../graph/model';
 import { SpriteAnimationSelect } from '../sprite/SpriteFields';
-import { ClipSelect, paramOptions, useClipChoices, useRigOf, useSheetOf, type ClipInfo } from './parts';
+import { MatchFields } from './MatchFields';
+import { ClipSelect, paramOptions, useBones, useClipChoices, useRigOf, useSheetOf, type BoneInfo, type ClipInfo } from './parts';
 
 export interface AnimatorInspectorProps {
   controller: AnimatorController;
@@ -35,6 +36,8 @@ export interface AnimatorInspectorProps {
   ids: readonly string[];
   kinds: Readonly<Record<string, GraphKindDef>>;
   clipsOf: (assetId: string) => Promise<ClipInfo[]>;
+  /** A model's skeleton (the bones a matching state goes by). */
+  skeletonOf: (assetId: string) => Promise<BoneInfo[]>;
   onGraphEdit: (ownerId: string, ops: GraphOp[]) => Promise<string | null>;
   onSave: (controller: AnimatorController) => void;
   /** Show another graph of the controller (a blend tree). */
@@ -74,6 +77,7 @@ export function AnimatorInspector(p: AnimatorInspectorProps): JSX.Element {
   const kind = view !== null ? p.kinds[view.kindId] : undefined;
   const model = useRigOf(c) ?? '';
   const clips = useClipChoices(model, p.clipsOf);
+  const bones = useBones(model, p.skeletonOf);
   const sprites = animatorFamily(c) === 'sprite';
   const { sheet } = useSheetOf(sprites, p.sheet);
   if (view === null || kind === undefined) return <div className="tl-inspector__empty">Loading…</div>;
@@ -117,9 +121,8 @@ export function AnimatorInspector(p: AnimatorInspectorProps): JSX.Element {
     }
     if (node?.type === 'entry') return <p className="tl-hint">Entry: the layer starts in the state its wire goes to ({stateName(layer?.entry ?? '')}). Drag a new wire from Entry to change it.</p>;
     if (node?.type === 'any') return <p className="tl-hint">Any State: its transitions may fire from every state of the layer (drag a wire from it to a state).</p>;
-    if (node !== undefined && (node.type === 'state' || node.type === 'blend' || node.type === 'empty' || node.type === 'sprite')) {
-      const s = layer?.states.find((x) => x.id === node.id);
-      if (s === undefined) return null;
+    const s = node === undefined ? undefined : layer?.states.find((x) => x.id === node.id);
+    if (node !== undefined && s !== undefined) {
       return (
         <StateFields
           key={s.id}
@@ -128,6 +131,7 @@ export function AnimatorInspector(p: AnimatorInspectorProps): JSX.Element {
           node={node}
           kind={kind}
           clips={clips}
+          bones={bones}
           model={model}
           sheet={sheet}
           entry={layer?.entry === s.id}
@@ -185,6 +189,7 @@ interface StateFieldsProps {
   node: GraphNode;
   kind: GraphKindDef;
   clips: Parameters<typeof ClipSelect>[0]['clips'];
+  bones: readonly BoneInfo[];
   model: string;
   /** The sheet a sprite state's animations are picked from. */
   sheet: SpriteSheet | undefined;
@@ -196,11 +201,13 @@ interface StateFieldsProps {
   onOpenBlend: () => void;
 }
 
-function StateFields({ controller: c, state: s, node, kind, clips, model, sheet, entry, edit, onSave, outgoing, onFocus, onOpenBlend }: StateFieldsProps): JSX.Element {
+const STATE_TITLES: Readonly<Record<AnimatorMotion['kind'], string>> = { clip: 'State', sprite: 'State', blend1d: 'Blend tree', match: 'Motion matching', empty: 'Empty state' };
+
+function StateFields({ controller: c, state: s, node, kind, clips, bones, model, sheet, entry, edit, onSave, outgoing, onFocus, onOpenBlend }: StateFieldsProps): JSX.Element {
   const set = (patch: Record<string, GraphValue>): void => edit([{ op: 'setNodeData', id: node.id, data: dataWith(node, kind, patch) }]);
   return (
     <div aria-label="state inspector">
-      <div className="tl-inspector__title">{s.motion.kind === 'blend1d' ? 'Blend tree' : s.motion.kind === 'empty' ? 'Empty state' : 'State'}{entry ? ' (entry)' : ''}</div>
+      <div className="tl-inspector__title">{STATE_TITLES[s.motion.kind]}{entry ? ' (entry)' : ''}</div>
       <label className="tl-field">
         <span>Name</span>
         <CommitField label="state name" value={s.name} onCommit={(t) => t.trim() !== '' && t.trim() !== s.name && set({ name: t.trim() })} />
@@ -235,6 +242,8 @@ function StateFields({ controller: c, state: s, node, kind, clips, model, sheet,
           </button>
         </>
       )}
+      {/* On the base layer only. */}
+      {s.motion.kind === 'match' && <MatchFields motion={s.motion} clips={clips} bones={bones} onChange={(motion) => onSave({ ...c, states: c.states.map((x) => (x.id === s.id ? { ...x, motion } : x)) })} />}
       <label className="tl-field">
         <span>Speed</span>
         <NumberField label="state speed" value={s.speed} min={0} max={10} outOfRange="clamp" onCommit={(v) => set({ speed: v })} />
@@ -246,10 +255,12 @@ function StateFields({ controller: c, state: s, node, kind, clips, model, sheet,
           {paramOptions(c, ['float'])}
         </select>
       </label>
-      <label className="tl-field tl-field--check">
-        <input type="checkbox" aria-label="state loops" checked={s.loop} onChange={(e) => set({ loop: e.target.checked })} />
-        <span>Loops</span>
-      </label>
+      {s.motion.kind !== 'match' && (
+        <label className="tl-field tl-field--check">
+          <input type="checkbox" aria-label="state loops" checked={s.loop} onChange={(e) => set({ loop: e.target.checked })} />
+          <span>Loops</span>
+        </label>
+      )}
       {!entry && (
         <button
           type="button"
@@ -262,35 +273,7 @@ function StateFields({ controller: c, state: s, node, kind, clips, model, sheet,
       <button type="button" className="tl-button" onClick={() => edit([{ op: 'removeNodes', ids: [s.id] }])}>
         Delete state
       </button>
-      {s.motion.kind === 'clip' && (
-        <div aria-label="clip events">
-          <div className="tl-field__label">events of {s.motion.clip.clip}</div>
-          {c.events.map((ev, j) => {
-            const clip = (s.motion as Extract<AnimatorState['motion'], { kind: 'clip' }>).clip;
-            if (ev.assetId !== clip.assetId || ev.clip !== clip.clip) return null;
-            const put = (ne: typeof ev | null): void => onSave({ ...c, events: ne === null ? c.events.filter((_, q) => q !== j) : c.events.map((x, q) => (q === j ? ne : x)) });
-            return (
-              <div className="tl-animator__row" key={j}>
-                <CommitField label={`event ${j + 1} name`} value={ev.name} onCommit={(t) => /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(t) && put({ ...ev, name: t })} />
-                <input className="tl-input tl-input--num" type="number" step={0.01} min={0} aria-label={`event ${j + 1} time`} value={ev.time} onChange={(e) => Number(e.target.value) >= 0 && put({ ...ev, time: Number(e.target.value) })} />
-                <button type="button" className="tl-button" aria-label={`remove event ${j + 1}`} onClick={() => put(null)}>
-                  ×
-                </button>
-              </div>
-            );
-          })}
-          <button
-            type="button"
-            className="tl-button"
-            onClick={() => {
-              const clip = (s.motion as Extract<AnimatorState['motion'], { kind: 'clip' }>).clip;
-              onSave({ ...c, events: [...c.events, { assetId: clip.assetId, clip: clip.clip, time: 0, name: 'step' }] });
-            }}
-          >
-            Add event
-          </button>
-        </div>
-      )}
+      {(s.motion.kind === 'clip' || s.motion.kind === 'match') && <ClipEvents controller={c} clips={motionClips(s.motion)} onSave={onSave} />}
       <div aria-label="outgoing transitions">
         <div className="tl-field__label">transitions from here</div>
         {outgoing.length === 0 && <p className="tl-hint">None: drag from this state&apos;s output to another state.</p>}
@@ -300,6 +283,47 @@ function StateFields({ controller: c, state: s, node, kind, clips, model, sheet,
           </button>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** The events of a state's clip, or of one of its clips. */
+function ClipEvents({ controller: c, clips, onSave }: { controller: AnimatorController; clips: readonly AnimatorClipRef[]; onSave: (c: AnimatorController) => void }): JSX.Element {
+  const [picked, setPicked] = useState(0);
+  const at = Math.min(picked, clips.length - 1);
+  const clip = clips[at]!;
+  return (
+    <div aria-label="clip events">
+      <div className="tl-field__label">events of {clips.length === 1 ? clip.clip : 'a clip'}</div>
+      {clips.length > 1 && (
+        <select className="tl-input" aria-label="events of clip" value={at} onChange={(e) => setPicked(Number(e.target.value))}>
+          {clips.map((k, i) => {
+            const count = c.events.filter((ev) => ev.assetId === k.assetId && ev.clip === k.clip).length;
+            return (
+              <option key={i} value={i}>
+                {k.clip}
+                {count > 0 ? ` (${count})` : ''}
+              </option>
+            );
+          })}
+        </select>
+      )}
+      {c.events.map((ev, j) => {
+        if (ev.assetId !== clip.assetId || ev.clip !== clip.clip) return null;
+        const put = (ne: typeof ev | null): void => onSave({ ...c, events: ne === null ? c.events.filter((_, q) => q !== j) : c.events.map((x, q) => (q === j ? ne : x)) });
+        return (
+          <div className="tl-animator__row" key={j}>
+            <CommitField label={`event ${j + 1} name`} value={ev.name} onCommit={(t) => /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(t) && put({ ...ev, name: t })} />
+            <input className="tl-input tl-input--num" type="number" step={0.01} min={0} aria-label={`event ${j + 1} time`} value={ev.time} onChange={(e) => Number(e.target.value) >= 0 && put({ ...ev, time: Number(e.target.value) })} />
+            <button type="button" className="tl-button" aria-label={`remove event ${j + 1}`} onClick={() => put(null)}>
+              ×
+            </button>
+          </div>
+        );
+      })}
+      <button type="button" className="tl-button" onClick={() => onSave({ ...c, events: [...c.events, { assetId: clip.assetId, clip: clip.clip, time: 0, name: 'step' }] })}>
+        Add event
+      </button>
     </div>
   );
 }

@@ -86,6 +86,43 @@ describe('the rig poser', () => {
     expect(nodeAt(poser, 'hand', pose([{ clip: 'slide', time: 1, weight: 1 }], layer(['arm']))).t[0]).toBeCloseTo(4, 12);
     expect(nodeAt(poser, 'hand', pose([{ clip: 'slide', time: 1, weight: 1 }], layer(['base']))).t[0]).toBeCloseTo(1, 12);
   });
+
+  it('mixes a clip that plays at two times at once, each part on its own', () => {
+    const poser = new RigPoser(RIG, 'model-a');
+    const parts = (list: { time: number; weight: number; part?: number }[]): AnimatorPose => ({ state: 's', clips: list.map((c) => ({ assetId: 'model-a', clip: 'slide', ...c })) });
+    expect(nodeAt(poser, 'hand', parts([{ time: 1, weight: 0.25, part: 1 }, { time: 3, weight: 0.75, part: 2 }])).t[0]).toBeCloseTo(2.5, 12);
+    // Beside the same clip of a state that plays it as one.
+    expect(nodeAt(poser, 'hand', parts([{ time: 0, weight: 0.5 }, { time: 4, weight: 0.5, part: 1 }])).t[0]).toBeCloseTo(2, 12);
+  });
+
+  it('puts the bones a pose places where it says, after the clips, and turns the look-at on top', () => {
+    const poser = new RigPoser(RIG, 'model-a');
+    const played = pose([{ clip: 'slide', time: 4, weight: 1 }]);
+    const turned = nodeAt(poser, 'hand', { ...played, placed: [{ node: 'arm', rotation: qy(90) }] });
+    // The clip's place, the placed turn: the hand is half a metre along +x from it.
+    expect(turned.t).toEqual([expect.closeTo(4.5, 9), expect.closeTo(0.5, 9), expect.closeTo(0, 9)]);
+    const moved = nodeAt(poser, 'hand', { ...played, placed: [{ node: 'arm', translation: [1, 2, 3], rotation: qy(0) }] });
+    expect(moved.t).toEqual([1, 2, 3.5].map((v) => expect.closeTo(v, 9)));
+    const looking = nodeAt(poser, 'hand', { ...played, placed: [{ node: 'arm', translation: [1, 2, 3], rotation: qy(0) }], look: { yaw: 90, pitch: 0, bones: [{ node: 'arm', rotation: qy(90) }] } });
+    expect(looking.t).toEqual([1.5, 2, 3].map((v) => expect.closeTo(v, 9)));
+  });
+
+  it('says how much of a node the base layer has, and mixes more into it there', () => {
+    const poser = new RigPoser(RIG, 'model-a');
+    const arm = poser.nodeIndex('arm');
+    const over = (weight: number, share = 1): AnimatorPose => pose([{ clip: 'slide', time: 0, weight: 0.5 }], [{ name: 'L', mask: ['arm'], weight, state: 'x', clips: [{ assetId: 'model-a', clip: 'slide', time: 4, weight: share }] }]);
+    expect(poser.baseShare(arm, pose([]))).toBe(1);
+    expect(poser.baseShare(arm, over(0.25))).toBeCloseTo(0.75, 12);
+    expect(poser.baseShare(arm, over(0.5, 0.5))).toBeCloseTo(0.75, 12);
+    expect(poser.baseShare(poser.nodeIndex('base'), over(1))).toBe(1);
+    // Half of the base layer is the clip at 0 m, the other half a place at 2 m; a quarter of the node is the layer's 4 m.
+    const [t, r] = [[0, 0, 0], [0, 0, 0, 1]];
+    poser.localWith(arm, over(0.25), [{ weight: 0.5, translation: [2, 0.5, 0], rotation: qy(0) }], t, r);
+    expect(t[0]).toBeCloseTo(0.75 * (0.5 * 0 + 0.5 * 2) + 0.25 * 4, 9);
+    // A layer that has all of it leaves nothing for the base.
+    poser.localWith(arm, over(1), [{ weight: 0.5, translation: [2, 0.5, 0], rotation: qy(0) }], t, r);
+    expect(t[0]).toBeCloseTo(4, 9);
+  });
 });
 
 /** A small world of transforms for the socket system. */
