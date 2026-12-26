@@ -27,6 +27,12 @@
  * the picture, and one it has left starts over, told by what the history's
  * alpha carries from the last frame.
  *
+ * So does the ground a character has walked away from, in every game: strewn
+ * with small bright and dark things, its neighbourhood has room for the
+ * character's colours, and the clip leaves them there. A character that only
+ * breathes leaves nothing: the jitter alone shows and hides the pixels along
+ * its outline, which would then never settle.
+ *
  * It resolves the display picture (after tone mapping and grading), where
  * the upscale stood before: every pass up to it keeps running at the scale,
  * and the clip works on the colours the player sees, which keeps bright
@@ -40,8 +46,10 @@
  * it shows (the history) instead of resolving again. Anything that changes
  * (a moving object, a light switched, the surface light settling) resolves
  * as before; a moving camera starts the jitter again. A view where
- * something moves by itself (wind, water, an animated material) never holds:
- * its moving pixels would lose the jitter's anti-aliasing. Nor does one whose
+ * something moves by itself (wind, water, an animated material, a character, a
+ * thing that rolls) never holds: its moving pixels would lose the jitter's
+ * anti-aliasing, and what it uncovers would settle on that one frame and keep
+ * it for as long as the camera stands. Nor does one whose
  * sky, sun or look changes, and the wait starts over once that has ended, as
  * it does when the picture's size changes (three then fills the history with
  * one frame): its edges would step, and keep some of the light before for as
@@ -53,7 +61,7 @@ import * as TSLTyped from 'three/tsl';
 import TAAUNode from 'three/examples/jsm/tsl/display/TAAUNode.js';
 
 import type { N } from './effects-tsl';
-import { isPicture, motionFrameSeconds, pictureFreshness, pictureMoves, setMotionCamera, shownPixel } from './motion-vectors';
+import { isCharacter, isPicture, motionFrameSeconds, pictureFreshness, pictureMoves, setMotionCamera, shownPixel } from './motion-vectors';
 import { drawIntoOwnTarget } from './own-target-draw';
 import { drawInPart, type TargetRoom } from './picture-part';
 import type { ScaledTexture } from './post-upscale';
@@ -81,6 +89,9 @@ const HOLD_SLACK = 1 / 255;
 /** Motion (input pixels a frame) from which a pixel takes the new frame whole and the clip is at its tightest (three's default). */
 const MAX_MOTION_PX = 128;
 
+/** Motion (input pixels a frame) from which a character leaves the places it was drawn at: less is its breath, or a camera's sway. */
+const LEAVES_PX = 0.25;
+
 /** The page flag for comparisons: `?taau=0` draws SMAA where the temporal upscale would run, `?taau=motion` shows the motion vectors. */
 export const TAAU_URL_PARAM = 'taau';
 export type TaauFlag = 'off' | 'motion' | null;
@@ -107,7 +118,7 @@ export interface TaauInputs {
 }
 
 export interface TaauStage {
-  /** The picture at the screen's resolution (its alpha is the stage's own with `pictures`). */
+  /** The picture at the screen's resolution (its alpha is the stage's own). */
   readonly output: N;
   /** Whether the last frame held its picture (diagnostics). */
   holding(): boolean;
@@ -200,8 +211,17 @@ export const currentShare = (onScreen: N, moved: N, fresh: N): N => select(onScr
  */
 export const shareLeft = (carried: N, picture: N, moves: N): N => select(picture.or(moves), float(0), carried);
 
+/** What the history's alpha carries where a character is drawn that stands on the screen: it leaves its places once what is behind it moves (a camera that goes round it, or follows it). */
+const STANDS_THERE = -1;
+
+/** What the last frame left a pixel (`alpha`: the history's) that now moves over the screen or not (`stirs`). */
+export const carriedShare = (alpha: N, stirs: N): N => select(alpha.lessThan(0), select(stirs, alpha.div(STANDS_THERE), float(0)), alpha);
+
 /** What the pixel leaves the next frame, whose share by the last one was `left`. */
 export const shareToLeave = (left: N, moves: N): N => select(moves, float(1), select(left.greaterThan(TAAU_CURRENT_WEIGHT), left.div(left.add(1)), float(0)));
+
+/** What the history's alpha carries on: a character's own where one is drawn that stands on the screen, else the share it leaves. */
+export const alphaToLeave = (left: N, moves: N, character: N, stirs: N): N => select(character.and(stirs.not()), float(STANDS_THERE), shareToLeave(left, moves));
 
 /** Three's TAAU node with this module's pictures and resolve, and the still view's hold. */
 class TemporalUpscaleNode extends Base {
@@ -471,16 +491,20 @@ class TemporalUpscaleNode extends Base {
       }
       const current = sum.div(max(weights, 1e-5)).toVar();
       const mean = m1.div(taps.length).toVar();
-      const moved = clamp(at.sub(was).mul(size).length().div(MAX_MOTION_PX), 0, 1).toVar();
+      const across = at.sub(was).mul(size).length().toVar();
+      const moved = clamp(across.div(MAX_MOTION_PX), 0, 1).toVar();
       const gamma = mix(float(0.5), float(1), float(1).sub(moved).pow2());
       const spread = max(m2.div(taps.length).sub(mean.mul(mean)), vec3(0)).sqrt().mul(gamma).toVar();
       const held = history.sample(was).toVar();
       const kept = clipToBox(mean.sub(spread), mean.add(spread), held.rgb);
       const onScreen = was.x.greaterThanEqual(0).and(was.y.greaterThanEqual(0)).and(was.x.lessThanEqual(1)).and(was.y.lessThanEqual(1));
-      if (!pictures) return vec4(blendFrames(current, kept, currentShare(onScreen, moved, float(0))), beauty.load(tapAt(0, 0)).a);
-      const moves = pictureMoves(mark).toVar();
-      const left = shareLeft(held.a, isPicture(moving.z), moves).toVar();
-      return vec4(blendFrames(current, kept, currentShare(onScreen, moved, max(pictureFreshness(mark), left))), shareToLeave(left, moves));
+      const stirs = across.greaterThan(LEAVES_PX).toVar();
+      const character = isCharacter(moving.z).toVar();
+      const leaves = character.and(stirs);
+      const moves = (pictures ? pictureMoves(mark).or(leaves) : leaves).toVar();
+      const left = shareLeft(carriedShare(held.a, stirs), pictures ? isPicture(moving.z).or(character) : character, moves).toVar();
+      const fresh = pictures ? max(pictureFreshness(mark), left) : left;
+      return vec4(blendFrames(current, kept, currentShare(onScreen, moved, fresh)), alphaToLeave(left, moves, character, stirs));
     })();
   }
 
