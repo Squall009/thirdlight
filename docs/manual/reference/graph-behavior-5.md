@@ -1,8 +1,71 @@
-# Graph: Visual script (part 5, from Sound volume (`api.audio.volumeOf`))
+# Graph: Visual script (part 5, from Set sound pitch (`api.audio.setPitch`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-audio-set-pitch"></a>
+### Set sound pitch (`api.audio.setPitch`)
+
+Set a sound's pitch — its playback rate, 0.25–4 (1: as recorded; it plays faster or slower too).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `handle` (number)
+- `pitch` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+| `pitch` | pitch | number | `1` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-audio-set-loop"></a>
+### Set sound loop (`api.audio.setLoop`)
+
+Loop a sound or let it end at the end of its clip.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `handle` (number)
+- `loop` (boolean)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+| `loop` | loop | boolean | `false` |  |
+
+<a id="node-behavior--api-audio-playing"></a>
+### Sound playing (`api.audio.playing`)
+
+Whether a sound is still playing (its finished event has not happened).
+
+Inputs:
+
+- `handle` (number)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
 
 <a id="node-behavior--api-audio-volume-of"></a>
 ### Sound volume (`api.audio.volumeOf`)
@@ -1349,40 +1412,3 @@ How many slots the game offers.
 Outputs:
 
 - `value` (number)
-
-<a id="node-behavior--api-saves-write"></a>
-### Write save document (`api.saves.write`)
-
-Replace the project's save document (any JSON value); false when it is not JSON or larger than 1 MiB.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `doc` (number): type from field `doc_type`
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `doc_type` | doc type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
-| `doc` | doc | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-saves-read"></a>
-### Save document (`api.saves.read`)
-
-The project's save document (a copy; null before one is written or loaded).
-
-Outputs:
-
-- `value` (number): type from field `value_type`
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |

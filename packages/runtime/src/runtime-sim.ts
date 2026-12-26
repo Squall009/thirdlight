@@ -106,6 +106,10 @@ export class RuntimeSim {
   curr: Map<string, TransformState>;
   /** The last fully committed step's transforms (fail-stop rendering). */
   committed: Map<string, TransformState> | null = null;
+  /** The transforms the last step left (a failed runtime's: its last committed step). */
+  get last(): ReadonlyMap<string, TransformState> {
+    return this.stateName === 'failed' && this.committed !== null ? this.committed : this.curr;
+  }
   /**
    * The step's backup (`prev` after the step) alternates between
    * two reused copies, and the committed state is a third, so a steady step

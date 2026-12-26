@@ -403,6 +403,7 @@ export const controller: ComponentDescriptor = {
     { component: 'ledge', reason: 'the character holds a ledge; it is not one' },
     { component: 'gravity', reason: 'the character falls under its own controller' },
     { component: 'netTransform', reason: 'the character moves by input, not by its server' },
+    { component: 'characterBody', reason: 'the controller says how big, heavy and strong the character is' },
   ],
   prefab: true,
   rules: PHYSICS_RULES,
@@ -618,7 +619,7 @@ export const socketAttach: ComponentDescriptor = {
   // A socket needs its target (picked first; the node starts as a placeholder name picked from the target's list next).
   add: { kind: 'pick', value: {}, pick: ['target'] },
   handles: [],
-  excludes: [...SOCKET_ATTACH_CONFLICTS.map((c) => ({ component: c, reason: 'a physics body is posed by physics, not by a socket' })), heldInViewExcludes('socketAttach')],
+  excludes: [...SOCKET_ATTACH_CONFLICTS.map((c) => ({ component: c, reason: 'a physics body is posed by physics, not by a socket' })), heldInViewExcludes('socketAttach'), { component: 'characterBody', reason: 'what rides a socket is held, not pushed aside' }],
   prefab: true,
 };
 
@@ -1142,7 +1143,7 @@ export const patrol: ComponentDescriptor = {
     num('speed', 'Speed', 'Walking speed.', { required: true, ...PL.speed, step: 0.1, unit: 'm/s', default: 1.5 }),
     num('wait', 'Wait', 'Pause at each waypoint, or after turning around.', { ...PL.wait, step: 0.1, unit: 's', default: 0 }),
     vec3('direction', 'Start direction', 'The way it starts walking along the ground (with a y part it moves up or down and does not look for ledges).', { when: when('mode', 'edges'), min: -1, max: 1, step: 0.1, default: [...PD.patrolDirection], nonZero: true, handle: 'direction' }),
-    vec3('size', 'Body', 'Its body, centred on its position: width, height (and depth in 3D); the probes look from its front and underside.', { when: when('mode', 'edges'), min: PL.size.min, max: PL.size.max, step: 0.05, unit: 'm', default: [...PD.patrolSize], labels: ['w', 'h', 'd'], handle: 'box2', optionalLast: true }),
+    vec3('size', 'Body', 'Its body, centred on its position: width, height (and depth in 3D); the probes look from its front and underside. Absent on a character body: that body.', { when: when('mode', 'edges'), min: PL.size.min, max: PL.size.max, step: 0.05, unit: 'm', default: [...PD.patrolSize], labels: ['w', 'h', 'd'], handle: 'box2', optionalLast: true }),
     num('wallProbe', 'Wall probe', 'How far past its front it looks for a wall to turn at.', { group: 'Probes', when: when('mode', 'edges'), ...PL.wallProbe, step: 0.01, unit: 'm', default: PD.wallProbe }),
     num('ledgeProbe', 'Ledge probe', 'How far down, from 0.1 m above its underside, it looks for floor just past its front (0.4: a drop deeper than 0.3 m is a ledge).', { group: 'Probes', when: when('mode', 'edges'), ...PL.ledgeProbe, step: 0.05, unit: 'm', default: PD.ledgeProbe }),
   ]),
@@ -1199,7 +1200,7 @@ export const gravityC: ComponentDescriptor = {
   category: 'Gameplay',
   value: obj('gravity', 'Gravity', 'Falls onto colliders.', [
     num('scale', 'Scale', 'Multiplies the project gravity (0: it does not fall).', { ...GRAVITY_SCALE, step: 0.1, unit: '×', default: 1 }),
-    vec3('size', 'Body', 'Its body, centred on its position: width, height (and depth in 3D); its underside rests on the floor.', { min: PL.size.min, max: PL.size.max, step: 0.05, unit: 'm', default: [...PD.patrolSize], labels: ['w', 'h', 'd'], handle: 'box2', optionalLast: true }),
+    vec3('size', 'Body', 'Its body, centred on its position: width, height (and depth in 3D); its underside rests on the floor. Absent on a character body: that body.', { min: PL.size.min, max: PL.size.max, step: 0.05, unit: 'm', default: [...PD.patrolSize], labels: ['w', 'h', 'd'], handle: 'box2', optionalLast: true }),
   ]),
   // The project's gravity on a 1 m body (a patroller's default body).
   add: { kind: 'menu', value: {} },

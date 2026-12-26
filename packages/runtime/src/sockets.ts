@@ -35,6 +35,8 @@ export const MAX_SOCKET_ATTACHMENTS = 1024;
 
 export interface SocketHost {
   readonly curr: Map<string, TransformState>;
+  /** An object's transform as it is drawn, where that is not the simulation's (somebody leans with a bump): what they hold goes with them. */
+  drawn?(entityId: string): TransformState | undefined;
   /** An entity's parent id (null: a root; undefined: not loaded). */
   parentOf(id: string): string | null | undefined;
   /** The component names an entity carries (undefined: not loaded). */
@@ -346,7 +348,7 @@ export class SocketSystem {
   worldMatrix(id: string, out: Mat4): boolean {
     const chain: TransformState[] = [];
     for (let cur: string | null | undefined = id, guard = 0; cur !== null && cur !== undefined && guard < 64; cur = this.host.parentOf(cur), guard += 1) {
-      const t = this.host.curr.get(cur);
+      const t = this.host.drawn?.(cur) ?? this.host.curr.get(cur);
       if (t === undefined) return chain.length > 0 ? this.compose(chain, out) : false;
       chain.push(t);
     }

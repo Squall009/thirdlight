@@ -39,8 +39,9 @@ import { ClimbMarks, type VoxelClimb } from './climb-marks';
 import { boxSpecOf, capsuleBoxOf, MoverCarry, type CharacterBoxSpec, type PosedBody } from './mover-carry';
 import { controllerCapsuleOffsetZ, controllerTuningOf } from '@thirdlight/project-model';
 import { rotate3, segmentBoxDistance2, segmentPointDistance2, segmentSegmentDistance2, sub3, type V3 } from './geometry3';
+import { ModelFacers } from './model-facers';
 import { advancePath, pathLengths, reversePath, type PathState } from './path-follower';
-import { Primitives } from './primitives';
+import { Primitives, type PushedHook } from './primitives';
 
 /**
  * Script messages per step (`ctx.messages.send`): far above what
@@ -241,6 +242,16 @@ export interface BlocksHost {
   sceneTransition?(triggerId: string, transition: SceneTransitionRequest): void;
   /** Whether a body is outside the loaded collision this step (it stands still; absent: none is). */
   suspended?(id: string): boolean;
+  /** Those who can be bumped into (absent: nobody is). */
+  readonly pushed?: BlocksPushedHook;
+}
+
+/** What the blocks ask about them, besides what a patrol does. */
+export interface BlocksPushedHook extends PushedHook {
+  /** The scripts and the servers have written where their objects are. */
+  noteWrites(): void;
+  /** How far an object went by itself, pushes left out (null: nobody pushes it): somebody pushed does not turn to where they are pushed. */
+  walked(id: string): { readonly x: number; readonly z: number } | null;
 }
 
 // ---- 3D geometry (in geometry3.ts) ---------------------
@@ -253,21 +264,6 @@ const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.
 const NO_TRIGGER_EVENTS: readonly TriggerEventRecord[] = Object.freeze([]);
 const NO_QUEUED_MESSAGES: readonly { message: BehaviorMessage; to: string | null }[] = Object.freeze([]);
 const NO_MESSAGES: readonly BehaviorMessage[] = Object.freeze([]);
-
-/**
- * A model facing where it goes — the yaw of the
- * horizontal motion of what it follows (its parent, else itself) about +Y,
- * plus an offset, turning at `rate` rad/s. Two-sided facing data reads as
- * this with the offset `yawRight − 90°` (the stored data is upgraded).
- */
-interface Facer {
-  yaw: number;
-  /** The offset (rad), the turn rate (rad/s), the last world position (x, z), whose motion it reads. */
-  offset: number;
-  rate: number;
-  last: [number, number] | null;
-  follow: string;
-}
 
 export class GameplayBlocks {
   private readonly movers = new Map<string, Mover>();
@@ -288,8 +284,8 @@ export class GameplayBlocks {
   private hiddenStart: Set<string> | null = null;
   /** Objects a script switched off (with their children): no mover, trigger, switch, primitive or facing steps. */
   private inactive: ReadonlySet<string> = new Set();
-  /** Models that face where they go (yaw about +Y, radians). */
-  private readonly facers = new Map<string, Facer>();
+  /** Models that turn to where they go. */
+  readonly facers: ModelFacers;
   private readonly counters = new Map<string, number>();
   /** Entities whose `effect` component (re)starts or stops on a signal. */
   private readonly effectTriggers = new Map<string, { effectId: string; signal: string | null; stop: string | null }>();
@@ -326,6 +322,12 @@ export class GameplayBlocks {
       inactive: () => blocks.inactive,
       ...(host.voxels !== undefined ? { voxels: host.voxels } : {}),
     });
+    this.facers = new ModelFacers({
+      curr: () => host.curr,
+      parentOf: (id) => blocks.parents.get(id),
+      worldOf: (id) => blocks.worldOf(id),
+      walked: (id) => host.pushed?.walked(id) ?? null,
+    });
     this.carry = new MoverCarry({
       curr: host.curr,
       parentOf: (id) => blocks.parents.get(id),
@@ -348,6 +350,7 @@ export class GameplayBlocks {
       emit: (signal) => blocks.emit(signal),
       note: (e) => blocks.cueLog?.events.push({ name: e.type, entity: e.entity }),
       ...(host.suspended !== undefined ? { suspended: (id: string) => host.suspended!(id) } : {}),
+      ...(host.pushed !== undefined ? { pushed: host.pushed } : {}),
       ...(host.gravityY !== undefined ? { gravityY: host.gravityY } : {}),
       ...(host.maxFallSpeed !== undefined ? { maxFallSpeed: host.maxFallSpeed } : {}),
     });
@@ -401,20 +404,7 @@ export class GameplayBlocks {
       const p = e.components.transform.position;
       const col = c['collider'];
       if (col !== undefined && col['oneWay'] === true) this.oneWay.add(e.id);
-      const face = c['faceMovement'];
-      if (face !== undefined) {
-        // A two-sided model (no mode) reads as a velocity one: moving +X faces yawRight (the stored data is upgraded).
-        const offsetDeg = face['mode'] === 'velocity' ? num(face['yawOffset'], 0) : num(face['yawRight'], 90) - 90;
-        const turn = num(face['turnSeconds'], 0.12);
-        const q = e.components.transform.rotation;
-        this.facers.set(e.id, {
-          yaw: 2 * Math.atan2(q[1] ?? 0, q[3] ?? 1),
-          offset: (offsetDeg * Math.PI) / 180,
-          rate: turn > 0 ? Math.PI / turn : Infinity,
-          last: null,
-          follow: e.parentId ?? e.id,
-        });
-      }
+      this.facers.add(e);
       const m = c['mover'];
       if (m !== undefined) {
         const base: Vec3 = [p[0], p[1], p[2]];
@@ -483,7 +473,7 @@ export class GameplayBlocks {
         this.effectTriggers.set(e.id, { effectId: String(fx['effectId']), signal: typeof fx['signal'] === 'string' ? (fx['signal'] as string) : null, stop: typeof fx['stopSignal'] === 'string' ? (fx['stopSignal'] as string) : null });
       }
       // Health on any object, collectibles, patrols, hitboxes.
-      if (h !== undefined || c['collectible'] !== undefined || c['patrol'] !== undefined || c['hitbox'] !== undefined || c['gravity'] !== undefined) this.primitives.add(e.id, c, p);
+      if (h !== undefined || c['collectible'] !== undefined || c['patrol'] !== undefined || c['hitbox'] !== undefined || c['gravity'] !== undefined) this.primitives.add(e.id, c, p, e.components.transform.scale);
       // A volume the character climbs in.
       const climb = c['climbVolume'];
       if (climb !== undefined) {
@@ -498,7 +488,8 @@ export class GameplayBlocks {
   private mover3(e: EntityV3, col: Record<string, unknown> | undefined): Pick<Mover, 'rotation' | 'aabb'> {
     const q = e.components.transform.rotation;
     const rotation: [number, number, number, number] = [q[0] ?? 0, q[1] ?? 0, q[2] ?? 0, q[3] ?? 1];
-    if (col === undefined) return { rotation, aabb: null };
+    // Somebody who can be bumped into gives way instead of pushing (character-bodies.ts).
+    if (col === undefined || (e.components as { characterBody?: unknown }).characterBody !== undefined) return { rotation, aabb: null };
     const shape = colliderShape3DOf(solidShapeOf(col), e.components.transform.scale);
     return { rotation, aabb: shape === null ? null : shapeAabb3(shape, rotation) };
   }
@@ -518,7 +509,7 @@ export class GameplayBlocks {
       if (this.hidden.delete(id)) this.hiddenVersion += 1;
       this.startHidden.delete(id);
       this.parents.delete(id);
-      this.facers.delete(id);
+      this.facers.remove(id);
       this.effectTriggers.delete(id);
     }
     this.primitives.remove(ids);
@@ -547,6 +538,7 @@ export class GameplayBlocks {
     this.messagesNow = [];
     this.messagesPrev = Object.freeze([]);
     this.carry.reset();
+    this.facers.resetRun();
     // Health back to its start, collectibles back, patrols at their start.
     this.primitives.resetRun();
   }
@@ -557,16 +549,7 @@ export class GameplayBlocks {
    * the placement is not read as motion (they keep their yaw).
    */
   placed(rootId: string): void {
-    for (const [id, f] of this.facers) if (this.isUnder(id, rootId)) f.last = null;
-  }
-
-  private isUnder(id: string, rootId: string): boolean {
-    let p = this.parents.get(id);
-    for (let guard = 0; p !== undefined && guard < 64; guard++) {
-      if (p === rootId) return true;
-      p = this.parents.get(p);
-    }
-    return false;
+    this.facers.placed(rootId);
   }
 
   /**
@@ -575,18 +558,7 @@ export class GameplayBlocks {
    * their offset, as if the character had just moved that way.
    */
   faceSpawn(rootId: string, yaw: number): void {
-    for (const [id, f] of this.facers) {
-      if (!this.isUnder(id, rootId)) continue;
-      f.yaw = yaw + f.offset;
-      f.last = null;
-      const t = this.host.curr.get(id);
-      if (t !== undefined) {
-        t.rotation[0] = 0;
-        t.rotation[1] = Math.sin(f.yaw / 2);
-        t.rotation[2] = 0;
-        t.rotation[3] = Math.cos(f.yaw / 2);
-      }
-    }
+    this.facers.face(rootId, yaw);
   }
 
   // ---- queries ------------------------------------------------------------------
@@ -874,9 +846,12 @@ export class GameplayBlocks {
       if (this.inactive.has(m.id)) continue;
       const before: Vec3 = [...m.pos];
       this.moverSignals(m);
-      if (m.started && m.active && !m.done) this.advance(m, dt);
-      this.writeTransform(m.id, m.pos);
-      poses.push({ entityId: m.id, position: { x: m.pos[0], y: m.pos[1], z: m.pos[2] }, rotation: { x: m.rotation[0], y: m.rotation[1], z: m.rotation[2], w: m.rotation[3] } });
+      const pushed = this.host.pushed;
+      if (m.started && m.active && !m.done && pushed?.waits(m.id) !== true) this.advance(m, dt);
+      let at: readonly number[] = m.pos;
+      if (pushed?.place(m.id, m.pos) === true) at = this.host.curr.get(m.id)?.position ?? m.pos;
+      else this.writeTransform(m.id, m.pos);
+      poses.push({ entityId: m.id, position: { x: at[0]!, y: at[1]!, z: at[2]! }, rotation: { x: m.rotation[0], y: m.rotation[1], z: m.rotation[2], w: m.rotation[3] } });
       posed.push({ pos: m.pos, before, id: m.id, aabb: m.aabb, pushStep: m.pushStep });
     }
     // Read again after the movers moved: a collider on a mover's child is where the mover took it.
@@ -932,8 +907,9 @@ export class GameplayBlocks {
    * game mode; the deleted session's game components and damage are gone.
    */
   afterPhysics(frame: ActionFrame): void {
+    this.host.pushed?.noteWrites();
     this.primitives.afterPhysics(true);
-    if (this.facers.size > 0) this.turnFacers(1 / this.host.hz);
+    if (this.facers.size > 0) this.facers.step(1 / this.host.hz, this.inactive);
     const caps = capsulesOf(this.chars, this.host.curr);
     if (caps.length === 0) return;
     this.testTriggers(caps);
@@ -949,9 +925,10 @@ export class GameplayBlocks {
   /** A plain step without a physics world (no simulation modules), after its turnover: movers move and the primitives step. */
   stepWithoutPhysics(): void {
     this.moversStep(undefined);
+    this.host.pushed?.noteWrites();
     if (!this.primitives.active && this.facers.size === 0) return;
     this.primitives.afterPhysics(true);
-    if (this.facers.size > 0) this.turnFacers(1 / this.host.hz);
+    if (this.facers.size > 0) this.facers.step(1 / this.host.hz, this.inactive);
   }
 
   /** The primitives' events of the previous step (every object's; the behavior host gives each script those it owns). */
@@ -1025,43 +1002,6 @@ export class GameplayBlocks {
     t.position[0] = pos[0]!;
     t.position[1] = pos[1]!;
     t.position[2] = pos[2]!;
-  }
-
-  /** Each facing model turns toward the horizontal motion of what it follows. */
-  private turnFacers(dt: number): void {
-    for (const [id, f] of this.facers) if (!this.inactive.has(id)) this.turnVelocityFacer(id, f, dt);
-  }
-
-  /**
-   * A velocity model turns toward the yaw of the horizontal
-   * motion of what it follows (its parent, else itself) — atan2(dx, dz) about
-   * +Y, 0 facing +Z, plus its offset — by the shorter way at its turn rate;
-   * it keeps its yaw while standing (below 0.1 mm per step).
-   */
-  private turnVelocityFacer(id: string, f: Facer, dt: number): void {
-    const at = this.worldOf(f.follow);
-    if (at === null) return;
-    const last = f.last;
-    f.last = [at[0], at[2]];
-    if (last !== null) {
-      const dx = at[0] - last[0];
-      const dz = at[2] - last[1];
-      if (Math.hypot(dx, dz) > 1e-4) {
-        const target = Math.atan2(dx, dz) + f.offset;
-        let d = target - f.yaw;
-        d = Math.atan2(Math.sin(d), Math.cos(d));
-        const step = f.rate * dt;
-        f.yaw = Math.abs(d) <= step ? f.yaw + d : f.yaw + Math.sign(d) * step;
-        f.yaw = Math.atan2(Math.sin(f.yaw), Math.cos(f.yaw));
-      }
-    }
-    const t = this.host.curr.get(id);
-    if (t !== undefined) {
-      t.rotation[0] = 0;
-      t.rotation[1] = Math.sin(f.yaw / 2);
-      t.rotation[2] = 0;
-      t.rotation[3] = Math.cos(f.yaw / 2);
-    }
   }
 
   /** World position by summing the parent chain (the runtime's hierarchy has no rotation here). */

@@ -1,8 +1,10 @@
 /**
- * `ctx.body` over the running game's loose bodies (`loose-bodies.ts`): the
- * script's arguments checked, and the blast, which throws the bodies and the
- * player characters round a point by one law.
+ * `ctx.body` over the running game's loose bodies (`loose-bodies.ts`) and its
+ * people and animals (`character-bodies.ts`): the script's arguments checked,
+ * and the blast, which throws both and the player characters round a point by
+ * one law.
  */
+import type { CharacterBodySystem } from './character-bodies';
 import { finiteVec, xyz } from './geometry3';
 import type { LooseBodySystem } from './loose-bodies';
 import type { PhysicsVec3 } from './ports';
@@ -18,6 +20,7 @@ const BLAST_GRIP = 0.3;
 
 export interface BodyControlHost {
   readonly bodies: LooseBodySystem;
+  readonly people: CharacterBodySystem;
   loose(): readonly string[];
   reachOf(id: string): number;
   boxOf(id: string, rotation: readonly number[]): { readonly min: readonly number[]; readonly max: readonly number[] } | null;
@@ -30,9 +33,10 @@ export interface BodyControlHost {
 
 const triple = (v: Readonly<PhysicsVec3>): readonly [number, number, number] => Object.freeze([v.x, v.y, v.z] as const);
 const NOTHING: readonly string[] = Object.freeze([]);
+const STILL: readonly [number, number, number] = Object.freeze([0, 0, 0] as const);
 
 export function bodyControlOf(h: BodyControlHost): BehaviorBody {
-  const { bodies } = h;
+  const { bodies, people } = h;
   /** The throw of a thing of `weight` kg at `at` (m/s; null: out of the blast's reach). */
   const thrown = (center: readonly number[], radius: number, speed: number, lift: number, at: readonly number[], weight: number): [number, number, number] | null => {
     const d = [at[0]! - center[0]!, at[1]! - center[1]!, at[2]! - center[2]!];
@@ -60,12 +64,24 @@ export function bodyControlOf(h: BodyControlHost): BehaviorBody {
     const grip = Math.min(1, (BLAST_GRIP * reach) / far);
     return bodies.push(id, xyz(v.map((x) => x * weight)), xyz(middle.map((x, k) => x + d[k]! * grip)));
   };
+  /** How somebody who can be bumped into moves (null: it is none). */
+  const personMotion = (id: string): BodyMotion | null => {
+    const b = people.motionOf(id);
+    return b === undefined ? null : Object.freeze({ velocity: Object.freeze(b.velocity), spin: STILL, weight: b.settings.weight, asleep: !b.awake });
+  };
+  const pushPerson = (id: string, impulse: readonly number[]): boolean => {
+    const weight = people.motionOf(id)?.settings.weight;
+    return weight !== undefined && people.throw(id, impulse[0]! / weight, impulse[1]! / weight, impulse[2]! / weight);
+  };
   return Object.freeze({
     get: (entityId: string): BodyMotion | null => {
       const s = typeof entityId === 'string' ? bodies.state(entityId) : undefined;
-      return s === undefined ? null : Object.freeze({ velocity: triple(s.velocity), spin: triple(s.spin), weight: bodies.weightOf(entityId) ?? 0, asleep: s.asleep });
+      return s === undefined ? personMotion(entityId) : Object.freeze({ velocity: triple(s.velocity), spin: triple(s.spin), weight: bodies.weightOf(entityId) ?? 0, asleep: s.asleep });
     },
-    push: (entityId: string, impulse: readonly number[], at?: readonly number[]): boolean => typeof entityId === 'string' && finiteVec(impulse, 3) && (at === undefined || at === null || finiteVec(at, 3)) && bodies.push(entityId, xyz(impulse), at === undefined || at === null ? undefined : xyz(at)),
+    push: (entityId: string, impulse: readonly number[], at?: readonly number[]): boolean => {
+      if (typeof entityId !== 'string' || !finiteVec(impulse, 3) || (at !== undefined && at !== null && !finiteVec(at, 3))) return false;
+      return bodies.push(entityId, xyz(impulse), at === undefined || at === null ? undefined : xyz(at)) || pushPerson(entityId, impulse);
+    },
     setVelocity: (entityId: string, velocity: readonly number[], spin?: readonly number[]): boolean => typeof entityId === 'string' && finiteVec(velocity, 3) && (spin === undefined || spin === null || finiteVec(spin, 3)) && bodies.setVelocity(entityId, xyz(velocity), spin === undefined || spin === null ? undefined : xyz(spin)),
     place: (entityId: string, position: readonly number[], rotation?: readonly number[]): boolean => {
       if (typeof entityId !== 'string' || !finiteVec(position, 3)) return false;
@@ -79,6 +95,10 @@ export function bodyControlOf(h: BodyControlHost): BehaviorBody {
       if (!finiteVec(center, 3) || !(typeof radius === 'number' && radius > 0 && Number.isFinite(radius)) || !(typeof speed === 'number' && speed > 0 && Number.isFinite(speed))) return NOTHING;
       const up = typeof lift === 'number' && Number.isFinite(lift) ? Math.min(1, Math.max(0, lift)) : BLAST_LIFT;
       const out = h.loose().filter((id) => throwBody(id, center, radius, speed, up));
+      for (const b of people.all()) {
+        const v = thrown(center, radius, speed, up, [b.shape.x, (b.shape.low + b.shape.high) / 2, b.shape.z], b.settings.weight);
+        if (v !== null && people.throw(b.id, v[0], v[1], v[2])) out.push(b.id);
+      }
       for (const p of h.players()) {
         const at = h.transform(p.id)?.position;
         const v = at === undefined ? null : thrown(center, radius, speed, up, at, p.weight);
@@ -88,5 +108,6 @@ export function bodyControlOf(h: BodyControlHost): BehaviorBody {
       }
       return Object.freeze(out.sort());
     },
+    setActive: (entityId: string, active: boolean): boolean => typeof entityId === 'string' && people.setActive(entityId, active === true),
   });
 }

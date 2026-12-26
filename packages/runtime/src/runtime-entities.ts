@@ -17,6 +17,7 @@ import type { GameplayBlocks } from './blocks';
 import type { NetObjects } from './net-objects';
 import type { ControllerPlacements } from './character-placement';
 import type { PlaneLocks } from './plane-locks';
+import type { CharacterBodySystem } from './character-bodies';
 import type { ColliderSystem } from './collider-system';
 import type { LooseBodySystem } from './loose-bodies';
 import type { EntityAccess } from './entity-access';
@@ -43,6 +44,8 @@ export interface EntityHost {
   readonly colliders: ColliderSystem;
   /** The objects physics moves. */
   readonly bodies: LooseBodySystem;
+  /** The people and animals that can be bumped into. */
+  readonly people: CharacterBodySystem;
   /** The plane locks scripts set (an object that leaves the game drops its own). */
   readonly planes: PlaneLocks;
   readonly splines: RuntimeSplines;
@@ -211,6 +214,7 @@ export class RuntimeEntities {
     host.liveTags?.add(frozen as readonly { id: string; tags?: number }[]);
     host.animators.add(frozen);
     host.blocks?.add(frozen);
+    host.people.track(frozen);
     host.netObjects.add(frozen);
     host.views.add(frozen);
     // Their models and authored sockets (resolved at the end of the step).
@@ -300,6 +304,7 @@ export class RuntimeEntities {
     }
     host.colliders.forget(ids);
     host.bodies.forget(ids);
+    host.people.forget(ids);
     host.planes.forget(ids);
     for (const entry of sim.entries) {
       const instance = entry.instance as SimulationPhaseModule;

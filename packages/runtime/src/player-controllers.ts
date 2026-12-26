@@ -16,9 +16,10 @@
  * is staged on the port, the port steps once, and each result is checked and
  * committed to its controller's transform.
  */
-import { character3DSettingsOf, controllerActionsOf, controllerMovementOf, controllerParkourOf, controllerPushOf, CONTROLLER_STANCES, controllerStancesOf, planeLockOf, pushForceOf, type ControllerStance } from '@thirdlight/project-model';
+import { character3DSettingsOf, controllerActionsOf, controllerCapsuleOffsetZ, controllerMovementOf, controllerParkourOf, controllerPushOf, CONTROLLER_STANCES, controllerStancesOf, planeLockOf, pushForceOf, type ControllerStance } from '@thirdlight/project-model';
 
 import { actionPhase, type ActionFrame } from './actions';
+import type { PlayerBody } from './character-bodies';
 import { clipMessage, EngineFailure } from './errors';
 import { DuplicateMoveError, PhaseViolationError } from './guard';
 import {
@@ -65,8 +66,9 @@ interface ControllerState {
   readonly stances: readonly ControllerStance[];
   /** Every input action it reads that a game mode without gameplay holds. */
   readonly held: readonly string[];
-  /** Its capsule as its controller describes it (standing). */
+  /** Its capsule as its controller describes it (standing), and how far its middle is from its object along z. */
   readonly capsule: PlayerCapsule;
+  readonly offsetZ: number;
   /** Its step-up height and ground snap (the result check allows them). */
   readonly climb3D: { stepHeight: number; groundSnap: number };
   last3D: CharacterMoveResult3D | undefined;
@@ -80,8 +82,9 @@ interface ControllerState {
   plane: PhysicsPlane | null;
   /** The port holds its character still (outside the loaded collision). */
   suspended: boolean;
-  /** What it brings to the loose bodies it meets. */
+  /** What it brings to the loose bodies it meets, and the heaviest thing it shoves along (kg). */
   readonly push: CharacterPush3D;
+  readonly strength: number;
   /** The speed (m/s) a body that ran into it leaves it with, on its way to the next controller phase (null: none). */
   shove: Readonly<PhysicsVec3> | null;
 }
@@ -120,6 +123,8 @@ export interface PlayerControllersHost {
   suspended?(id: string): boolean;
   /** A character is about to make a move among the loose bodies: they are pushed, and this is what they do to it (null: the game has none). */
   meet?(move: Readonly<PhysicsVec3>, push: CharacterPush3D, portId: string | undefined): BodyMeeting3D | null;
+  /** It is about to make a move among people and animals: they give way, `move` keeps what they leave it, and this is the speed a hard bump leaves it with (null: none). */
+  bump?(id: string, move: PhysicsVec3): Readonly<PhysicsVec3> | null;
   /** The physics world stepped and the characters are where it left them. */
   stepped?(): void;
 }
@@ -174,6 +179,8 @@ export class PlayerControllers {
       plane: planeLockOf(controller),
       suspended: false,
       push: pushOf(controller, this.host.settings),
+      strength: controllerPushOf(controller).pushStrength,
+      offsetZ: controllerCapsuleOffsetZ(controller),
       shove: null,
     });
     this.list = Object.freeze([...this.list, id]);
@@ -272,6 +279,15 @@ export class PlayerControllers {
   /** What a controller's character weighs (kg; undefined: no such controller). */
   weightOf(id: string): number | undefined {
     return this.byId.get(id)?.push.weight;
+  }
+
+  /** A controller's character as people and animals meet it: what it pushes with, its capsule as it is now and how fast it went in the last step (null: not a controller). */
+  bodyOf(id: string): PlayerBody | null {
+    const c = this.byId.get(id);
+    const now = this.capsuleNow(id);
+    if (c === undefined || now === null) return null;
+    const went = c.last3D?.applied;
+    return { weight: c.push.weight, strength: c.strength, radius: c.capsule.radius, x: c.capsule.offset.x, z: c.offsetZ, bottom: now.bottom, top: now.top, speedX: (went?.x ?? 0) * this.host.hz, speedZ: (went?.z ?? 0) * this.host.hz };
   }
 
   /** The first controller (what a call that names none means), or undefined without one. */
@@ -432,15 +448,18 @@ export class PlayerControllers {
     this.host.physics3d?.stageCharacterMove(moved3, c?.portId, held);
   }
 
-  /** A character among the loose bodies: `move` takes what they do to it in this step; the speed they leave it with is answered (null: none). */
+  /** A character among the loose bodies, then among people and animals: `move` takes what they do to it in this step; the speed they leave it with is answered (null: none). */
   private meet(c: ControllerState, move: PhysicsVec3): Readonly<PhysicsVec3> | null {
     const met = this.host.meet?.(move, c.push, c.portId) ?? null;
-    if (met === null) return null;
-    move.x += met.move.x;
-    // Lifted by the body it stands on, its own fall is cancelled (as on a mover).
-    move.y = (met.move.y > 0 && move.y < 0 ? 0 : move.y) + met.move.y;
-    move.z += met.move.z;
-    return met.shove.x === 0 && met.shove.y === 0 && met.shove.z === 0 ? null : met.shove;
+    if (met !== null) {
+      move.x += met.move.x;
+      // Lifted by the body it stands on, its own fall is cancelled (as on a mover).
+      move.y = (met.move.y > 0 && move.y < 0 ? 0 : move.y) + met.move.y;
+      move.z += met.move.z;
+    }
+    const thrown = this.host.bump?.(c.id, move) ?? null;
+    const shove = { x: (met?.shove.x ?? 0) + (thrown?.x ?? 0), y: (met?.shove.y ?? 0) + (thrown?.y ?? 0), z: (met?.shove.z ?? 0) + (thrown?.z ?? 0) };
+    return shove.x === 0 && shove.y === 0 && shove.z === 0 ? null : shove;
   }
 
   /** A character controller makes its character's capsule lower, or as tall again where it fits (`StepContext.capsule`). */

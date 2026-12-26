@@ -25,24 +25,21 @@
  * - `spinDrag` 0.5 1/s: a ball kicked along a floor slows down and comes to
  *   rest instead of rolling on for ever.
  * - `gravityScale` 1, `turn` free, awake at the start.
- * - `impactSpeed` 1 m/s: a drop of a hand's breadth is a knock to hear, a
- *   crate that scrapes along or settles on another is not.
- * - `impactSound` none. Where one is named it is as loud as
- *   `impactVolume` (1) when the body is knocked by `impactFullSpeed` (8 m/s,
- *   a drop of a little over three metres on Earth) or more, quieter in
- *   proportion below it, and gone `impactRange` (30 m, a script's sound's
- *   own default) away.
+ *
+ * What a knock is and what it sounds like: `impact-fields.ts`; here it is a
+ * change of the body's own speed.
  *
  * Pure data.
  */
 import { isPlainObject } from '@thirdlight/shared';
 import type { ModelErrorV2 } from './errors';
+import { canonicalImpactFields, IMPACT_DEFAULTS, IMPACT_FIELDS, IMPACT_LIMITS, IMPACT_UNITS, validateImpactSound, type ImpactFields } from './impact-fields';
 
 /** How a physics body turns: any way, only about its upright axis (it never falls over), or not at all. */
 export const PHYSICS_BODY_TURNS = ['free', 'upright', 'fixed'] as const;
 export type PhysicsBodyTurn = (typeof PHYSICS_BODY_TURNS)[number];
 
-export interface PhysicsBodyComponent {
+export interface PhysicsBodyComponent extends ImpactFields {
   /** kg (absent: the volume of its shapes times `density`). */
   mass?: number;
   /** kg/m³, read while `mass` is absent (absent: 100). */
@@ -61,16 +58,6 @@ export interface PhysicsBodyComponent {
   turn?: PhysicsBodyTurn;
   /** It stays exactly where it was placed until something touches it (absent: false). */
   startAsleep?: boolean;
-  /** m/s: a knock that changes its speed by at least this is an `impact` event, and is heard (absent: 1). */
-  impactSpeed?: number;
-  /** An audio asset: what a knock sounds like, played where it hit (absent: nothing). */
-  impactSound?: string;
-  /** 0–1: how loud a hard knock is (absent: 1). */
-  impactVolume?: number;
-  /** m/s: a knock that changes its speed by this much or more is at full volume (absent: 8). */
-  impactFullSpeed?: number;
-  /** m: how far away it is heard (absent: 30). */
-  impactRange?: number;
 }
 
 /**
@@ -81,9 +68,9 @@ export interface PhysicsBodyComponent {
 export const PHYSICS_BODY_CONFLICTS = Object.freeze(['mover', 'netTransform', 'faceMovement'] as const);
 
 /** The component's fields in canonical order. */
-export const PHYSICS_BODY_FIELDS: readonly string[] = Object.freeze(['mass', 'density', 'friction', 'bounce', 'drag', 'spinDrag', 'gravityScale', 'turn', 'startAsleep', 'impactSpeed', 'impactSound', 'impactVolume', 'impactFullSpeed', 'impactRange']);
+export const PHYSICS_BODY_FIELDS: readonly string[] = Object.freeze(['mass', 'density', 'friction', 'bounce', 'drag', 'spinDrag', 'gravityScale', 'turn', 'startAsleep', ...IMPACT_FIELDS]);
 
-/** The values of absent fields (the header says why; `mass` and `impactSound` have none). */
+/** The values of absent fields (the header says why; `mass` has none). */
 export const PHYSICS_BODY_DEFAULTS = Object.freeze({
   density: 100,
   friction: 0.5,
@@ -93,10 +80,7 @@ export const PHYSICS_BODY_DEFAULTS = Object.freeze({
   gravityScale: 1,
   turn: 'free' as PhysicsBodyTurn,
   startAsleep: false,
-  impactSpeed: 1,
-  impactVolume: 1,
-  impactFullSpeed: 8,
-  impactRange: 30,
+  ...IMPACT_DEFAULTS,
 });
 
 /**
@@ -113,18 +97,14 @@ export const PHYSICS_BODY_LIMITS = Object.freeze({
   drag: Object.freeze({ min: 0, max: 100 }),
   spinDrag: Object.freeze({ min: 0, max: 100 }),
   gravityScale: Object.freeze({ min: -10, max: 10 }),
-  impactSpeed: Object.freeze({ min: 0, max: 100 }),
-  impactVolume: Object.freeze({ min: 0, max: 1 }),
-  impactFullSpeed: Object.freeze({ min: 0.1, max: 100 }),
-  impactRange: Object.freeze({ min: 0.5, max: 500 }),
+  ...IMPACT_LIMITS,
 });
 
 type NumberField = keyof typeof PHYSICS_BODY_LIMITS;
 const NUMBER_FIELDS = Object.keys(PHYSICS_BODY_LIMITS) as readonly NumberField[];
-const UNITS: Readonly<Record<NumberField, string>> = { mass: 'kg', density: 'kg/m³', friction: 'a factor', bounce: 'a share', drag: '1/s', spinDrag: '1/s', gravityScale: 'a factor', impactSpeed: 'm/s', impactVolume: 'a share', impactFullSpeed: 'm/s', impactRange: 'm' };
+const UNITS: Readonly<Record<NumberField, string>> = { mass: 'kg', density: 'kg/m³', friction: 'a factor', bounce: 'a share', drag: '1/s', spinDrag: '1/s', gravityScale: 'a factor', ...IMPACT_UNITS };
 
 const inRange = (v: unknown, r: { readonly min: number; readonly max: number }): v is number => typeof v === 'number' && Number.isFinite(v) && v >= r.min && v <= r.max;
-const isSound = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 128;
 const isTurn = (v: unknown): v is PhysicsBodyTurn => (PHYSICS_BODY_TURNS as readonly unknown[]).includes(v);
 function err(errors: ModelErrorV2[], code: string, path: string, message: string, found?: unknown): void {
   errors.push({ code, path, message, ...(found !== undefined ? { found } : {}) } as ModelErrorV2);
@@ -139,7 +119,7 @@ export function validatePhysicsBodyComponent(value: unknown, path: string, error
   }
   if (value['turn'] !== undefined && !isTurn(value['turn'])) err(errors, 'field_value', `${path}/turn`, `turn is ${PHYSICS_BODY_TURNS.join(', ')}`, value['turn']);
   if (value['startAsleep'] !== undefined && typeof value['startAsleep'] !== 'boolean') err(errors, 'field_type', `${path}/startAsleep`, 'startAsleep is true or false', value['startAsleep']);
-  if (value['impactSound'] !== undefined && !isSound(value['impactSound'])) err(errors, 'field_value', `${path}/impactSound`, 'impactSound names an audio asset', value['impactSound']);
+  validateImpactSound(value, path, errors);
 }
 
 /** What only a collider that stays can be: a triangle mesh (it has no inside) and a one-way platform. */
@@ -161,11 +141,7 @@ export function canonicalPhysicsBody(c: PhysicsBodyComponent): PhysicsBodyCompon
     ...(c.gravityScale !== undefined ? { gravityScale: c.gravityScale } : {}),
     ...(c.turn !== undefined ? { turn: c.turn } : {}),
     ...(c.startAsleep !== undefined ? { startAsleep: c.startAsleep } : {}),
-    ...(c.impactSpeed !== undefined ? { impactSpeed: c.impactSpeed } : {}),
-    ...(c.impactSound !== undefined ? { impactSound: c.impactSound } : {}),
-    ...(c.impactVolume !== undefined ? { impactVolume: c.impactVolume } : {}),
-    ...(c.impactFullSpeed !== undefined ? { impactFullSpeed: c.impactFullSpeed } : {}),
-    ...(c.impactRange !== undefined ? { impactRange: c.impactRange } : {}),
+    ...canonicalImpactFields(c),
   };
 }
 
@@ -183,32 +159,11 @@ export interface PhysicsBodySettings {
   readonly impactSpeed: number;
 }
 
-/** What a body's knocks sound like. */
-export interface PhysicsBodySound {
-  readonly assetId: string;
-  /** 0–1, at `fullSpeed` (m/s) and more. */
-  readonly volume: number;
-  readonly fullSpeed: number;
-  /** m. */
-  readonly range: number;
-}
-
-/** A number field's value (its default where it is absent or no such number). */
-function pickNumber(c: Readonly<Record<string, unknown>>, k: Exclude<NumberField, 'mass'>): number {
-  return inRange(c[k], PHYSICS_BODY_LIMITS[k]) ? (c[k] as number) : PHYSICS_BODY_DEFAULTS[k];
-}
-
-/** The sound a `physicsBody` names (null: none). */
-export function physicsBodySoundOf(component: unknown): PhysicsBodySound | null {
-  if (!isPlainObject(component) || !isSound(component['impactSound'])) return null;
-  return { assetId: component['impactSound'], volume: pickNumber(component, 'impactVolume'), fullSpeed: pickNumber(component, 'impactFullSpeed'), range: pickNumber(component, 'impactRange') };
-}
-
 /** How a `physicsBody` moves (each absent field at its default). */
 export function physicsBodyOf(component: unknown): PhysicsBodySettings {
   const c = isPlainObject(component) ? component : {};
   const D = PHYSICS_BODY_DEFAULTS;
-  const pick = (k: Exclude<NumberField, 'mass'>): number => pickNumber(c, k);
+  const pick = (k: Exclude<NumberField, 'mass'>): number => (inRange(c[k], PHYSICS_BODY_LIMITS[k]) ? (c[k] as number) : D[k]);
   return {
     mass: inRange(c['mass'], PHYSICS_BODY_LIMITS.mass) ? c['mass'] : null,
     density: pick('density'),

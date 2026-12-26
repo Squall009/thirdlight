@@ -121,15 +121,16 @@ export interface CollectEventRecord {
  * An object with a physics body hit something, or was hit, harder than its
  * body's `impactSpeed`. What it met gets an event too: a wall, the floor or a
  * player character this one the other way round, another physics body its own
- * (when that one was hit hard enough for it).
+ * (when that one was hit hard enough for it). Somebody with a character body
+ * was bumped into, or bumped into somebody: one event for each of the two.
  */
 export interface ImpactEventRecord {
   readonly type: 'impact';
-  /** The object this event is for: the physics body, or what it met. */
+  /** The object this event is for: the physics body, the person or animal, or what it met. */
   readonly entity: string;
   /** The other side: an object's id, a player character's, a voxel world's ground as ray hits name it ('' when nothing touches it any more). */
   readonly other: string;
-  /** How hard: how much the speed of the physics body changed (m/s). */
+  /** How hard (m/s): how much the speed of the physics body changed, or how fast the two who bumped came together. */
   readonly speed: number;
   /** Where they met (world). */
   readonly point: readonly [number, number, number];

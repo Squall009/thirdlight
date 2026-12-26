@@ -57,6 +57,7 @@ export function timelineHostOf(p: TimelineParts): TimelineHost {
       if (placed !== null) pose = { ...pose, position: placed };
       // Its colliders (and its children's) follow it from the next step.
       chars.colliders.timelineMove(id);
+      if (pose.position !== undefined) chars.people.timelineMove(id);
       if (pose.position !== undefined) for (let k = 0; k < 3; k += 1) t.position[k] = pose.position[k]!;
       if (pose.rotation !== undefined) for (let k = 0; k < 4; k += 1) t.rotation[k] = pose.rotation[k]!;
       if (pose.scale !== undefined) for (let k = 0; k < 3; k += 1) t.scale[k] = pose.scale[k]!;

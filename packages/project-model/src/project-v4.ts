@@ -35,6 +35,7 @@ import { countsOfComponents, EMPTY_COUNTS, sceneCountErrors, validateSceneV4, ty
 import { sceneObjectsAssembled, type AssemblyEntity } from './prefab-assembly';
 import { isPrefabLink } from './prefab-links';
 import { ID_RE_V2, colliderShapeParts, physicsRotationErrors, physicsScaleErrors } from './components';
+import { impactSoundRefs } from './impact-fields';
 import { physicsBodyShapeProblem } from './physics-body';
 import { fail, fieldMissing, fieldType, fieldValue, isPlainObject, isValidName, pointerSegment, unexpectedField, withFound } from './validate';
 import type { ModelErrorV3, ModelResultV3 } from './errors';
@@ -282,7 +283,7 @@ function entityIdErrors(scenes: readonly SceneV4[]): readonly ModelErrorV3[] {
 
 /** How many rules `sceneReferenceRules` checks (its result holds one error list per rule). */
 const SCENE_REFERENCE_RULES = 6;
-const IMPACT_SOUND_RULE = "a physics body's impact sound is an audio asset of this project";
+const IMPACT_SOUND_RULE = 'an impact sound is an audio asset of this project';
 const referenceRules = new WeakMap<SceneV4, { key: readonly unknown[]; byRule: readonly ModelErrorV3[][] }>();
 
 /**
@@ -317,9 +318,8 @@ export function sceneReferenceRules(s: SceneV4, content: ContentCatalogV4): read
     if (src !== undefined && soundKinds.get(src.assetId) !== 'audio') {
       sounds.push(sceneError(s.sceneId, withFound({ code: 'asset_reference_missing', path: `/entities/${i}/components/audioSource/assetId`, message: 'an audio source plays an audio asset of this project', expected: 'an audio assetId' }, src.assetId)));
     }
-    const knock = (e.components as { physicsBody?: { impactSound?: string } }).physicsBody?.impactSound;
-    if (knock !== undefined && soundKinds.get(knock) !== 'audio') {
-      sounds.push(sceneError(s.sceneId, withFound({ code: 'asset_reference_missing', path: `/entities/${i}/components/physicsBody/impactSound`, message: IMPACT_SOUND_RULE, expected: 'an audio assetId' }, knock)));
+    for (const knock of impactSoundRefs(e.components)) {
+      if (soundKinds.get(knock.assetId) !== 'audio') sounds.push(sceneError(s.sceneId, withFound({ code: 'asset_reference_missing', path: `/entities/${i}/components/${knock.component}/impactSound`, message: IMPACT_SOUND_RULE, expected: 'an audio assetId' }, knock.assetId)));
     }
     // A pickup's collect sound is an audio asset of this project.
     const cue = (e.components as { pickup?: { cue?: string } }).pickup?.cue;
@@ -510,7 +510,7 @@ function prefabReferenceRules(content: ContentCatalogV4): readonly ModelErrorV3[
         else if (root?.shader !== 'decal') bad('decal/material', 'field_value', `a decal draws with a decal material ("${m.name}" is ${root?.shader ?? 'a broken instance'})`, 'a material whose shader is decal', c.decal.material);
       }
       if (c.audioSource !== undefined && soundKinds.get(c.audioSource.assetId) !== 'audio') bad('audioSource/assetId', 'asset_reference_missing', 'an audio source plays an audio asset of this project', 'an audio assetId', c.audioSource.assetId);
-      if (c.physicsBody?.impactSound !== undefined && soundKinds.get(c.physicsBody.impactSound) !== 'audio') bad('physicsBody/impactSound', 'asset_reference_missing', IMPACT_SOUND_RULE, 'an audio assetId', c.physicsBody.impactSound);
+      for (const knock of impactSoundRefs(c)) if (soundKinds.get(knock.assetId) !== 'audio') bad(`${knock.component}/impactSound`, 'asset_reference_missing', IMPACT_SOUND_RULE, 'an audio assetId', knock.assetId);
       // A prefab's slots are its copies' defaults: parts of its own model.
       if (c.parts !== undefined && c.model !== undefined) for (const x of partSlotErrors(c.parts, c.model.asset.assetId, assetsById(content), p + '/parts')) errors.push({ ...x, document: 'content' });
     });

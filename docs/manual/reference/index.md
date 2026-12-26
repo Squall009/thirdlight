@@ -10,7 +10,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Components: Object](components-object.md) | transform — Transform, socketAttach — Socket, viewAttach — Held in the view |
 | [Components: Rendering (part 1)](components-rendering-1.md) | 15 sections |
 | [Components: Rendering (part 2)](components-rendering-2.md) | voxelWorld — Voxel world, voxelStructure — Voxel structure, waterBody — Water body, fogBody — Fog body, voxelPortal — Portal |
-| [Components: Physics](components-physics.md) | collider — Collider, physicsBody — Physics body, controller — Player controller |
+| [Components: Physics](components-physics.md) | collider — Collider, physicsBody — Physics body, controller — Player controller, characterBody — Character body |
 | [Components: Camera](components-camera.md) | virtualCamera — Virtual camera, cameraPath — Camera path, cameraRegion — Camera region |
 | [Components: Lighting](components-lighting.md) | light — Light |
 | [Components: Gameplay](components-gameplay.md) | playerSpawn — Player spawn, mover — Mover, trigger — Trigger, switch — Switch, health — Health, collectible — Collectible, patrol — Patrol, hitbox — Hitbox, climbVolume — Climb volume, climbable — Climbable, ledge — Ledge, gravity — Gravity |
@@ -48,8 +48,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Visual script (part 2, from Add item (`list.add`))](graph-behavior-2.md) | Maps, Random, Debug, Script, Action, Intents, Settings, Physics |
 | [Graph: Visual script (part 3, from Raycast (`api.physics.raycast`))](graph-behavior-3.md) | Tags, World, Scenes, Input, Animator, Sprite |
 | [Graph: Visual script (part 4, from Sprite speed (`api.sprite.speed`))](graph-behavior-4.md) | Timers, Signals, Messages, Game, Health, Patrol, Hitbox, Collectible, Body, Character, Look, Audio |
-| [Graph: Visual script (part 5, from Sound volume (`api.audio.volumeOf`))](graph-behavior-5.md) | Effects, Decals, Save, Splines, Voxels, Camera, Sockets, Materials, Parts, Saves |
-| [Graph: Visual script (part 6, from Save to slot (`api.saves.save`))](graph-behavior-6.md) | Assets, UI, Stats, Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline |
+| [Graph: Visual script (part 5, from Set sound pitch (`api.audio.setPitch`))](graph-behavior-5.md) | Effects, Decals, Save, Splines, Voxels, Camera, Sockets, Materials, Parts, Saves |
+| [Graph: Visual script (part 6, from Write save document (`api.saves.write`))](graph-behavior-6.md) | Assets, UI, Stats, Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline |
 | [Graph: Visual script (part 7, from Environment)](graph-behavior-7.md) | Environment, Entity, Shell |
 | [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 31 sections |
 | [Graph: Script function (part 2, from Scenes)](graph-behavior-function-2.md) | 23 sections |
@@ -65,7 +65,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: asset-pipeline](limits-asset-pipeline.md) | `inspect-font.ts`, `limits.ts`, `simplify.ts` |
 | [Limits and defaults: behavior-build](limits-behavior-build.md) | `limits.ts` |
 | [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `play-recording.ts`, `rebind.ts`, `storage.ts` |
-| [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 29 sections |
+| [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 31 sections |
 | [Limits and defaults: project-model (part 2, from `input.ts`)](limits-project-model-2.md) | 24 sections |
 | [Limits and defaults: project-model (part 3, from `quality-levels.ts`)](limits-project-model-3.md) | 28 sections |
 | [Limits and defaults: project-model (part 4, from `voxel-pool-size.ts`)](limits-project-model-4.md) | `voxel-pool-size.ts`, `voxel-portal.ts`, `voxel-world.ts`, `water-body.ts`, `wind.ts` |
@@ -73,7 +73,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: runtime](limits-runtime.md) | 32 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |
 | [MCP tools (part 2, from tl_command: Materials, instances, graph materials and material functions)](mcp-tools-2.md) | 17 sections |
-| [MCP tools (part 3, from tl_command: Sprites and sprite sheets)](mcp-tools-3.md) | `tl_content_job`, `tl_content_query`, `tl_content_upload` |
-| [MCP tools (part 4, from tl_diagnostics)](mcp-tools-4.md) | 13 sections |
+| [MCP tools (part 3, from tl_command: Voxel kits and scatters)](mcp-tools-3.md) | `tl_content_job` |
+| [MCP tools (part 4, from tl_content_query)](mcp-tools-4.md) | `tl_content_query`, `tl_content_upload`, `tl_diagnostics`, `tl_docs`, `tl_game_control`, `tl_game_observe`, `tl_input_exercise`, `tl_inspect`, `tl_instance_buffer` |
+| [MCP tools (part 5, from tl_play_start)](mcp-tools-5.md) | `tl_play_start`, `tl_play_stop`, `tl_playtest`, `tl_screenshot`, `tl_script_publish`, `tl_sessions` |
 
 The topic kinds: `component`, `components`, `content`, `ctx`, `entity`, `graph`, `graphs`, `handles`, `limit`, `limits`, `node`, `op`, `ops`, `scene-environment`, `script-type`, `script`, `tool`, `type`, `ui`.

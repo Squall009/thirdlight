@@ -165,7 +165,8 @@ starts `after("close", 4)`, which shows it again.
   second argument `onTriggerEnter`/`onTriggerExit` (triggers the script owns),
   `onContact` (its hitboxes: `type` contact or separate), `onImpact` (a
   [loose object](physics.md#loose-objects-crates-barrels-balls) hit
-  something, or something loose hit this object), `onMessage`
+  something, or something loose hit this object; a
+  [character](physics.md#people-and-animals-you-bump-into) bumped into another), `onMessage`
   (messages to every script or to this object), `onUiEvent` (the step's UI
   events) and `onAnimatorEvent` (clip events of animators it owns).
 - They run inside the step's intent phase, before the script's `step`, in a

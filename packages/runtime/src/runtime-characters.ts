@@ -19,6 +19,7 @@ import { bodyControlOf } from './body-control';
 import { BodySuspension } from './body-suspension';
 import { CharacterDirector } from './character-director';
 import type { Character3DStatus } from './character-moves';
+import { CharacterBodySystem } from './character-bodies';
 import { CHARACTER_IMPULSE_MAX, CharacterPlacement, ControllerPlacements } from './character-placement';
 import { ColliderSystem } from './collider-system';
 import type { EntityAccess } from './entity-access';
@@ -31,6 +32,7 @@ import { PhysicsQueries } from './physics-queries';
 import { PlaneLocks } from './plane-locks';
 import { PhysicsPortFailure, PlayerControllers } from './player-controllers';
 import type { Vec2 } from './ports';
+import type { NetObjects } from './net-objects';
 import type { RuntimeSplines } from './splines';
 import type { RuntimeFaults } from './runtime-faults';
 import type { RuntimeInput } from './runtime-input';
@@ -40,6 +42,7 @@ import type { RuntimeSim } from './runtime-sim';
 import { LIFECYCLE_RESTART_DEPRECATED } from './scene-control';
 import type { LiveTagIndex } from './scene-set';
 import type { BehaviorBody, BehaviorLifecycle, ModuleResetContext } from './types';
+import type { ImpactEventRecord } from './types-behavior';
 import type { RuntimeViews } from './views';
 import type { RuntimeVoxels } from './voxel-worlds';
 
@@ -53,6 +56,7 @@ export interface CharacterHost {
   readonly scenes: RuntimeScenes;
   readonly phases: RuntimePhases;
   readonly entityAccess: EntityAccess;
+  readonly netObjects: Pick<NetObjects, 'follows'>;
   readonly input: RuntimeInput;
   readonly queryTags: LiveTagIndex | null;
   /** A run restart at the next step boundary (`ctx.lifecycle.restart`). */
@@ -68,7 +72,9 @@ export class RuntimeCharacters {
   readonly colliders: ColliderSystem;
   /** The objects physics moves (crates, barrels, balls). */
   readonly bodies: LooseBodySystem;
-  /** What they sound like when they hit something. */
+  /** The people and animals that can be bumped into. */
+  readonly people: CharacterBodySystem;
+  /** What both sound like when they hit something. */
   private readonly impactSounds: ImpactSounds;
   /** `ctx.body`: pushing, throwing and placing them. */
   readonly bodyControl: BehaviorBody;
@@ -125,14 +131,33 @@ export class RuntimeCharacters {
       startsAsleep: (id) => this.colliders.startsAsleep(id),
       firstPlayer: () => this.controllers.first,
       stepIndex: () => sim.stepIndex,
-      impacts: (list) => {
-        for (const e of list) host.blocks?.primitives.tell(e);
-        this.impactSounds.play(sim.stepIndex, list);
+      impacts: (list) => this.impacts(list),
+    });
+    const players = (): readonly string[] => this.controllers.ids.filter((id) => sim.curr.has(id) && !this.suspension.has(id));
+    const throwPlayer = (id: string, v: readonly [number, number, number]): void => void this.director.control.impulse(v.map((x) => Math.max(-CHARACTER_IMPULSE_MAX, Math.min(CHARACTER_IMPULSE_MAX, x))), id);
+    this.people = new CharacterBodySystem({
+      hz: sim.hz,
+      gravityY: sim.settings.gravity_y,
+      get physics3d() {
+        return sim_.physics3d;
       },
+      curr: () => sim.curr,
+      parentOf: (id) => sim.parentOf(id),
+      inactive: () => host.entityAccess.inactive(),
+      suspended: (id) => this.suspension.has(id),
+      fallSpeed: (id) => host.blocks?.primitives.fallSpeed(id) ?? null,
+      facing: (id) => host.blocks?.facers.facingOf(id) ?? null,
+      planeOf: (id) => this.planes.planeOf(id),
+      followsServer: (id) => host.netObjects.follows(id),
+      players,
+      player: (id) => this.controllers.bodyOf(id),
+      throwPlayer,
+      stepIndex: () => sim.stepIndex,
+      impacts: (list) => this.impacts(list),
     });
     this.impactSounds = new ImpactSounds({
       hz: sim.hz,
-      soundOf: (id) => this.colliders.soundOf(id),
+      soundOf: (id) => this.colliders.soundOf(id) ?? this.people.soundOf(id),
       listener: () => host.views.view()?.position ?? null,
       play: (assetId, options) => void host.audio.play(assetId, options),
     });
@@ -156,6 +181,7 @@ export class RuntimeCharacters {
       resized: (id, capsule) => host.blocks?.setCapsule(id, capsule),
       suspended: (id) => this.suspension.has(id),
       meet: (move, push, portId) => this.bodies.meet(move, push, portId),
+      bump: (id, move) => this.people.meet(id, move),
       stepped: () => this.bodies.afterPhysics(),
     }, a.controllerEntityIds, a.initialEntities);
     this.placement = new ControllerPlacements(this.controllers.ids, (id) => this.buildPlacement(id), (sceneId) => host.scenes.isLoading(sceneId));
@@ -179,14 +205,16 @@ export class RuntimeCharacters {
       parentOf: (id) => sim.parentOf(id),
     });
     if (sim.physics3d !== undefined) this.colliders.track(a.initialEntities);
+    this.people.track(a.initialEntities);
     this.bodyControl = bodyControlOf({
       bodies: this.bodies,
+      people: this.people,
       loose: () => colliders.loose(),
       reachOf: (id) => colliders.reachOf(id),
       boxOf: (id, rotation) => colliders.boxOf(id, rotation),
-      players: () => controllers.ids.filter((id) => sim.curr.has(id) && !this.suspension.has(id)).map((id) => ({ id, weight: controllers.weightOf(id)! })),
+      players: () => players().map((id) => ({ id, weight: controllers.weightOf(id)! })),
       transform: (id) => sim.curr.get(id),
-      throwPlayer: (id, v) => void this.director.control.impulse(v.map((x) => Math.max(-CHARACTER_IMPULSE_MAX, Math.min(CHARACTER_IMPULSE_MAX, x))), id),
+      throwPlayer,
     });
     this.queries = new PhysicsQueries({
       get physics3d() { return sim_.physics3d; },
@@ -202,6 +230,12 @@ export class RuntimeCharacters {
       warn: (m) => faults.log('thirdlight.runtime:physics', 'warn', m),
     });
     this.lifecycle = this.buildLifecycle();
+  }
+
+  /** What ran into what in this step: scripts hear of it, and it sounds. */
+  private impacts(list: readonly ImpactEventRecord[]): void {
+    for (const e of list) this.host.blocks?.primitives.tell(e);
+    this.impactSounds.play(this.sim.stepIndex, list);
   }
 
   /**
@@ -227,6 +261,7 @@ export class RuntimeCharacters {
       }
       blocks?.primitives.suspensionPoints(test);
       this.bodies.suspensionPoints(test);
+      this.people.suspensionPoints(test);
     });
     this.bodies.beginStep(this.suspension.count > 0, this.host.voxels.active ? (x, y, z) => this.host.voxels.riseAt(x, y, z) : null);
   }
@@ -329,6 +364,7 @@ export class RuntimeCharacters {
       if (failed !== null) throw new PhysicsPortFailure('threw', failed);
       this.bodies.startRun();
       this.controllers.startRun();
+      this.people.startRun();
     } catch (e) {
       this.faults.failStopFromError(e, this.sim.stepIndex);
     }
@@ -378,6 +414,7 @@ export class RuntimeCharacters {
    * failure fail-stops.
    */
   activeChanged(off: readonly string[], on: readonly string[]): void {
+    this.people.activeChanged(on);
     const colliderOf = (id: string): boolean => !this.controllers.has(id) && this.sim.entities.get(id)?.hasCollider === true;
     const leaving = off.filter(colliderOf);
     const coming = on.filter(colliderOf);

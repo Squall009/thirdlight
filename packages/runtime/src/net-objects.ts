@@ -257,6 +257,11 @@ export class NetObjects {
     return this.feedOf;
   }
 
+  /** Whether an object's server says where it is (it has a networked transform). */
+  follows(id: string): boolean {
+    return this.rows.get(id)?.motion != null;
+  }
+
   /** The queue and pools of spawned copies (the entity set's). */
   bindSpawner(spawner: NetSpawns): void {
     this.spawner = spawner;

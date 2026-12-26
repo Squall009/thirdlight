@@ -14,7 +14,8 @@ descriptors). In a v4 project: **Spawn point**; **Gameplay** → a one-way
 platform, a moving platform, a door (opens on the signal
 `open`), a trigger, a scene transition (a trigger that moves the character
 to another scene; needs a second scene), a switch, an object
-with health, a collectible, a patrolling object and a hitbox; **Cameras**
+with health, a collectible, a patrolling object, a hitbox, a crate to push and
+a bystander ([physics](physics.md#loose-objects-crates-barrels-balls)); **Cameras**
 → a camera track and a camera region; **Light** → a fog volume. Colliders,
 hitboxes and triggers are made with a depth. The hierarchy and Scene
 view icons come from the descriptors too. Any object can get these in the Inspector
@@ -93,14 +94,16 @@ project's scripts' decision.
   ledge past its front, probing from its **body** box with the wall and ledge
   probe distances; needs the physics world) or **Waypoints** (offsets from
   its start, back and forth or a **loop**), waiting **wait** seconds at each
-  turn. Scripts: `ctx.patrol.get(id)` → `{direction, active}`,
+  turn. With a [character body](physics.md#people-and-animals-you-bump-into) it is
+  a walker who can be bumped into, and that is its body. Scripts: `ctx.patrol.get(id)` → `{direction, active}`,
   `ctx.patrol.setActive(id, on)`, `ctx.patrol.turn(id)`. The start
   direction may point anywhere (a y part walks it up or down, turning at a
   wall that way; only a walk along the ground looks for ledges).
 - **Gravity** — an object that is not a character (a patroller,
   an item, a prop without a collider) falls under the project's gravity
   (times its **scale**, capped at the project's fall speed) until its
-  **body** (a box centred on it, 1 m by default) rests on a collider below;
+  **body** (a box centred on it, 1 m by default; its character body, when it has
+  one) rests on a collider below;
   it falls again when the floor goes. An edge patroller with gravity walks
   off nothing it did not before but follows the ground's height. Not with a
   mover, a collider or a waypoint patrol. Saves keep its height and fall.

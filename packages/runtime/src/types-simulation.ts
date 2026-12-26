@@ -149,7 +149,7 @@ export interface ScriptStop {
 
 /** The 3D world queries the character controllers use to find what they can hold and room for their body there. */
 export interface Character3DQueries {
-  /** The nearest surface along a ray; with `passes`, the nearest a hand could lie on: the colliders it names and cells drawn nowhere are passed over. */
+  /** The nearest surface along a ray that holds a character (nobody who is pushed aside does); with `passes`, the nearest a hand could lie on: the colliders it names and cells drawn nowhere are passed over. */
   raycast(origin: PhysicsVec3, direction: PhysicsVec3, maxDistance: number, passes?: (entityId: string) => boolean): RaycastHit3D | null;
   /** The clearance of a character's capsule if its origin were at `origin` (absent id: the first character's; null: the port cannot tell). */
   clearance(origin: PhysicsVec3, characterId?: string): CharacterClearanceResult3D | null;

@@ -21,8 +21,12 @@
  * instead of being pushed. The colliders under it are part of it
  * (`body-shapes.ts`): when one comes, goes or is switched, the body is made
  * anew with the motion it has.
+ *
+ * A collider on or under somebody who can be bumped into (`characterBody`)
+ * goes with them and holds no player: `character-bodies.ts` works out who
+ * gives way.
  */
-import { physicsBodyOf, physicsBodySoundOf, type ModelColliderTable, type PhysicsBodySound } from '@thirdlight/project-model';
+import { physicsBodyOf, impactSoundOf, type ModelColliderTable, type ImpactSound } from '@thirdlight/project-model';
 
 import { carrierKindOf, carrierOf, isSolid, partProblem, withParts, type CarrierKind } from './body-shapes';
 import { colliderSpecs3D, shapeAabb3, staticColliderOf3D, type ColliderContext } from './collider-specs';
@@ -74,6 +78,9 @@ export class ColliderSystem {
   private readonly moving = new Map<string, ColliderShape3D>();
   /** Objects with a networked transform (their server moves them). */
   private readonly netMoved = new Set<string>();
+  /** Objects that can be bumped into, and the colliders on and under them. */
+  private readonly people = new Set<string>();
+  private readonly theirs = new Set<string>();
   /** Objects a timeline moved. */
   private readonly timelineMoved = new Set<string>();
   /** Colliders already reported as unable to follow what moves them. */
@@ -143,13 +150,28 @@ export class ColliderSystem {
       if (c['collider'] !== undefined && c['controller'] === undefined) this.components.set(e.id, c);
       if (c['mover'] !== undefined) this.movers.add(e.id);
       if (c['netTransform'] !== undefined) this.netMoved.add(e.id);
+      if (c['characterBody'] !== undefined) this.people.add(e.id);
       const kind = carrierKindOf(c);
       if (kind !== null) this.kinds.set(e.id, kind);
       if (kind === 'body') this.looseNow = null;
       arrived.add(e.id);
     }
-    for (const e of entities) if (this.components.has(e.id)) this.trackPart(e.id, arrived);
+    for (const e of entities) {
+      if (!this.components.has(e.id)) continue;
+      this.trackPart(e.id, arrived);
+      if (this.people.size > 0 && this.upward(e.id, (x) => this.people.has(x))) this.theirs.add(e.id);
+    }
     this.dirty = true;
+  }
+
+  /** Whether `is` holds for an object or one it is under. */
+  private upward(id: string, is: (id: string) => boolean): boolean {
+    let at: string | null | undefined = id;
+    for (let depth = 0; at !== null && at !== undefined && depth < MAX_CHAIN; depth += 1) {
+      if (is(at)) return true;
+      at = this.host.parentOf(at);
+    }
+    return false;
   }
 
   /** An arrived collider under a loose body is part of it (a body that was here before is made anew with it). */
@@ -177,7 +199,7 @@ export class ColliderSystem {
         if (!ids.has(body)) this.reshaped.add(body);
       }
       if (this.kinds.get(id) === 'body') this.looseNow = null;
-      for (const kept of [this.components, this.movers, this.netMoved, this.moving, this.timelineMoved, this.kinds, this.partsOf, this.reshaped, this.written, this.reaches]) kept.delete(id);
+      for (const kept of [this.components, this.movers, this.netMoved, this.people, this.theirs, this.moving, this.timelineMoved, this.kinds, this.partsOf, this.reshaped, this.written, this.reaches]) kept.delete(id);
     }
   }
 
@@ -216,8 +238,8 @@ export class ColliderSystem {
   }
 
   /** What a loose body sounds like when it is knocked (null: nothing, or it is none). */
-  soundOf(id: string): PhysicsBodySound | null {
-    return this.kinds.get(id) === 'body' ? physicsBodySoundOf(this.components.get(id)?.['physicsBody']) : null;
+  soundOf(id: string): ImpactSound | null {
+    return this.kinds.get(id) === 'body' ? impactSoundOf(this.components.get(id)?.['physicsBody']) : null;
   }
 
   /** The box round a loose body lying as `rotation` says, relative to its position (null: it has no shape). */
@@ -230,6 +252,7 @@ export class ColliderSystem {
   private specOf(id: string, kinematic: boolean): StaticColliderSpec3D | null {
     const at = (x: string): ReturnType<typeof worldTransformOf> => worldTransformOf(x, this.host.curr(), (y) => this.host.parentOf(y));
     const own = staticColliderOf3D(id, this.components.get(id) ?? {}, kinematic, at(id), this.ctx);
+    if (own !== null && this.theirs.has(id)) own.yields = true;
     const parts = this.partsOf.get(id);
     if (own === null || parts === undefined) return own;
     const off = this.host.inactive();
@@ -262,15 +285,10 @@ export class ColliderSystem {
     this.dirty = true;
   }
 
-  /** Whether `id` or a parent of it is moved by a script, a timeline, its server or a mover (its own mover does not count); a loose body: itself, by a script or while a timeline writes it. */
+  /** Whether `id` or a parent of it is moved by a script, a timeline, its server, a push or a mover (its own mover does not count); a loose body: itself, by a script or while a timeline writes it. */
   private followsMovement(id: string, owned: ReadonlySet<string>): boolean {
     if (this.kinds.get(id) === 'body') return owned.has(id) || this.held.has(id);
-    let at: string | null | undefined = id;
-    for (let depth = 0; at !== null && at !== undefined && depth < MAX_CHAIN; depth += 1) {
-      if (owned.has(at) || this.timelineMoved.has(at) || this.netMoved.has(at) || (at !== id && this.movers.has(at))) return true;
-      at = this.host.parentOf(at);
-    }
-    return false;
+    return this.theirs.has(id) || this.upward(id, (at) => owned.has(at) || this.timelineMoved.has(at) || this.netMoved.has(at) || (at !== id && this.movers.has(at)));
   }
 
   /**
@@ -330,7 +348,7 @@ export class ColliderSystem {
     return null;
   }
 
-  /** Where the moving colliders are now (their committed world transforms), in id order, with the box each pushes the player out of. */
+  /** Where the moving colliders are now (their committed world transforms), in id order, with the box each pushes the player out of (null: it pushes nobody). */
   poses(): MovingColliderPose[] {
     if (this.moving.size === 0) return [];
     const curr = this.host.curr();
@@ -338,7 +356,7 @@ export class ColliderSystem {
     for (const id of [...this.moving.keys()].sort()) {
       const w = worldTransformOf(id, curr, (x) => this.host.parentOf(x));
       if (w === undefined) continue;
-      out.push({ entityId: id, position: [w.position[0], w.position[1], w.position[2]], rotation: w.rotation, aabb: shapeAabb3(this.moving.get(id)!, w.rotation) });
+      out.push({ entityId: id, position: [w.position[0], w.position[1], w.position[2]], rotation: w.rotation, aabb: this.theirs.has(id) ? null : shapeAabb3(this.moving.get(id)!, w.rotation) });
     }
     return out;
   }

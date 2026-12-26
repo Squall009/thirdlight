@@ -120,6 +120,28 @@ describe('helper overlay gameplay helpers', () => {
     overlay.dispose();
   });
 
+  it('who can be bumped into is outlined as they stand: turned, sized, as long as they are, and beside a collider of their own', () => {
+    const { scene, overlay } = frontView();
+    const turned: [number, number, number, number] = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
+    const cow = { ...entity('cow', undefined), position: [4, 0, 0], rotation: turned, scale: [2, 2, 2], collider: { shape: { type: 'box', hx: 0.1, hy: 0.1, hz: 0.1 } }, components: { characterBody: { capsule: { radius: 0.35, height: 1.4, offset: [0, 0.7, 0.1] }, length: 2.3 } } } as unknown as ProjectedEntity;
+    const man = { ...entity('man', undefined), position: [0, 0, 0], components: { characterBody: {} } } as unknown as ProjectedEntity;
+    overlay.sync([cow, man]);
+    const box = (id: string): THREE.Box3 => {
+      const lines = scene.getObjectByName('collider-outlines:body') as THREE.LineSegments;
+      const { start, count } = (lines.userData['outlines'] as Record<string, { start: number; count: number }>)[id]!;
+      const at = lines.geometry.getAttribute('position');
+      return new THREE.Box3().setFromPoints(Array.from({ length: count }, (_, i) => new THREE.Vector3().fromBufferAttribute(at, start + i)));
+    };
+    const near = (v: THREE.Vector3, to: number[]): void => v.toArray().forEach((x, k) => expect(x).toBeCloseTo(to[k]!, 5));
+    // Its length lies along the world's X once it is turned a quarter: 4.6 m, round a middle 0.2 m ahead; its feet at its origin.
+    near(box('cow').min, [4 + 0.2 - 2.3, 0, -0.7]);
+    near(box('cow').max, [4 + 0.2 + 2.3, 2.8, 0.7]);
+    near(box('man').min, [-0.3, -0.9, -0.3]);
+    near(box('man').max, [0.3, 0.9, 0.3]);
+    expect(overlay.blockHelpers().colliders).toBe(1);
+    overlay.dispose();
+  });
+
   it("the player capsule outline is drawn and picked; the selected player's capsule grips drag (feet kept, snapped)", () => {
     const { scene, overlay, screen } = frontView();
     const player = { ...entity('player', undefined), position: [0, 0, 0], controller: true, components: { controller: {} } } as ProjectedEntity;

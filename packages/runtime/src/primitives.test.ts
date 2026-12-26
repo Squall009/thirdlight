@@ -339,6 +339,24 @@ describe('gravity bodies and the edge patrol in any direction', () => {
     expect(g.curr.get('leaf')!.position[1]).toBe(3);
   });
 
+  it('one who can be bumped into comes to rest on their own feet, unless the fall has a size', () => {
+    const f = fakeHost({ physics: floor() });
+    const p = new Primitives(f.host);
+    // 1.8 m tall round a point 0.1 m under its object's origin: the feet are 1 m down, 2 m for one twice the size.
+    const characterBody = { capsule: { radius: 0.3, height: 1.8, offset: [0, -0.1] } };
+    const fallers = { man: [{ gravity: {}, characterBody }, 1], giant: [{ gravity: {}, characterBody }, 2], boxed: [{ gravity: { size: [1, 1] }, characterBody }, 1], crate: [{ gravity: {} }, 1] } as const;
+    for (const [id, [c, scale]] of Object.entries(fallers)) {
+      f.place(id, [0, 3, 0]);
+      p.add(id, c, [0, 3, 0], [scale, scale, scale]);
+    }
+    for (let i = 1; i < 240; i += 1) step(p, i);
+    const at = (id: string): number => f.curr.get(id)!.position[1];
+    expect(at('man')).toBeCloseTo(1, 6);
+    expect(at('giant')).toBeCloseTo(2, 6);
+    expect(at('boxed')).toBeCloseTo(0.5, 6);
+    expect(at('crate')).toBeCloseTo(0.5, 6);
+  });
+
   it('an edge patrol walks along its direction (a y part moves it up or down)', () => {
     const f = fakeHost();
     const p = new Primitives(f.host);

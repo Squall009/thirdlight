@@ -698,9 +698,9 @@ export class Viewport {
   }
 
   // ---- Where things are ----------------------------------------------------
-  /** For "Fit to model": the bounding box of the models drawn for an entity, relative to its world position (null: none loaded). */
-  modelBounds(entityId: string): { min: number[]; max: number[] } | null {
-    return this.queries.modelBounds(entityId);
+  /** For "Fit to model": the bounding box of the models drawn for an entity, relative to its world position, or in its `own` frame (null: none loaded). */
+  modelBounds(entityId: string, own = false): { min: number[]; max: number[] } | null {
+    return this.queries.modelBounds(entityId, own);
   }
 
   /** A clipped decal's mesh as the Scene view draws it, in its object's space (null: none yet): what "Bake to model" writes. */

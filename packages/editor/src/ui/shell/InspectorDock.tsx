@@ -420,7 +420,7 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
       fieldContext={fieldContext}
       onComponentEdit={(ids, component, change) => void editComponent(ids, component, change)}
       onAddComponent={(ids, component, value) => void addComponentTo(ids, component, value)}
-      onFitCapsule={(ids) => void fitCapsuleToModel(ids)}
+      onFitCapsule={(ids, component) => void fitCapsuleToModel(ids, component)}
       capsuleOwner={(() => {
         // A child of the player collides with the player's capsule.
         let parent = selected?.parentId ?? null;

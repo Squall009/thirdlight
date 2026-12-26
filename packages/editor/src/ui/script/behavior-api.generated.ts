@@ -395,13 +395,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "method",
       "detail": "(entityId: string): BodyMotion | null",
       "returns": "BodyMotion",
-      "doc": "How an object with a physics body moves now, what it weighs and whether it lies still, or null when it is no loose body."
+      "doc": "How an object with a physics body or a character body moves now, what it weighs and whether it is at rest, or null when it is neither."
     },
     {
       "name": "push",
       "kind": "method",
       "detail": "(entityId: string, impulse: readonly [number, number, number], at?: readonly [number, number, number] | undefined): boolean",
-      "doc": "Push an object with a physics body by `impulse` [x, y, z] in kg·m/s (a 20 kg crate pushed with 100 goes 5 m/s faster), at the world point `at` (what is hit off its middle turns; absent: its middle). An impulse of 0 only wakes it. False when"
+      "doc": "Push an object with a physics body by `impulse` [x, y, z] in kg·m/s (a 20 kg crate pushed with 100 goes 5 m/s faster), at the world point `at` (what is hit off its middle turns; absent: its middle). An impulse of 0 only wakes it. Somebody w"
     },
     {
       "name": "setVelocity",
@@ -419,7 +419,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "blast",
       "kind": "method",
       "detail": "(center: readonly [number, number, number], radius: number, speed: number, lift?: number | undefined): readonly string[]",
-      "doc": "Throw everything loose within `radius` metres away from a point — an explosion, a shock wave: objects with a physics body and player characters. `speed` (m/s) is what a thing of 100 kg right at the centre gets; it fades to nothing at `radiu"
+      "doc": "Throw everything loose within `radius` metres away from a point — an explosion, a shock wave: objects with a physics body, people and animals with a character body, and player characters. `speed` (m/s) is what a thing of 100 kg right at the"
+    },
+    {
+      "name": "setActive",
+      "kind": "method",
+      "detail": "(entityId: string, active: boolean): boolean",
+      "doc": "Switch bumping off for an object with a character body (one who lies on the ground or is carried: everybody walks through it, and it does not walk back to where it belongs) or on again. A saved game keeps it. False for an object without a c"
     }
   ],
   "BehaviorCamera": [
@@ -3663,7 +3669,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "asleep",
       "kind": "property",
       "detail": "boolean",
-      "doc": "It came to rest: nothing moves it until something touches it."
+      "doc": "It came to rest: nothing moves it until something touches it (a person: nobody pushes it, and it stands where it belongs)."
     }
   ],
   "CharacterMoveResult3D": [
@@ -3944,7 +3950,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "entity",
       "kind": "property",
       "detail": "string",
-      "doc": "The object this event is for: the physics body, or what it met."
+      "doc": "The object this event is for: the physics body, the person or animal, or what it met."
     },
     {
       "name": "other",
@@ -3956,7 +3962,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "speed",
       "kind": "property",
       "detail": "number",
-      "doc": "How hard: how much the speed of the physics body changed (m/s)."
+      "doc": "How hard (m/s): how much the speed of the physics body changed, or how fast the two who bumped came together."
     },
     {
       "name": "point",

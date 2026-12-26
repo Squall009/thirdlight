@@ -12,7 +12,7 @@ import { componentEdits, editArgs, editScenes, mapEdits, sameArgs, type Componen
 import type { ProjectedEntity } from '../../session/projection';
 import { recoverPrefabCommandFailure } from '../../session/prefab-authoring';
 import { derivePropertyControls, parseControlInput, planPropertyEdit } from '../../session/property-controls';
-import { fitCapsule } from '../../session/size-handles';
+import { fitToModel, type CapsuleHolder } from '../../session/size-handles';
 import type { ClientRef, ModelsRef, SetNotice, UiError, ViewportRef } from './commands';
 
 export interface EntityEditingDeps {
@@ -182,20 +182,21 @@ export function useEntityEditing(deps: EntityEditingDeps) {
     [editObjects],
   );
 
-  // "Fit to model" sizes each player's capsule to its models (one setComponent).
+  // "Fit to model" sizes each player's capsule, or each body that can be bumped into, to its models (one setComponent).
   const fitCapsuleToModel = useCallback(
-    async (entityIds: readonly string[]) => {
-      const fits = new Map<string, NonNullable<ReturnType<typeof fitCapsule>>>();
+    async (entityIds: readonly string[], component: CapsuleHolder) => {
+      const fits = new Map<string, Record<string, unknown>>();
       for (const id of entityIds) {
-        const bounds = viewportRef.current?.modelBounds(id) ?? null;
-        const fit = bounds === null ? null : fitCapsule(bounds);
+        // A player stands upright, not turned; the others stand as they were put.
+        const bounds = viewportRef.current?.modelBounds(id, component === 'characterBody') ?? null;
+        const fit = bounds === null ? null : fitToModel(component, bounds);
         if (fit !== null) fits.set(id, fit);
       }
       if (fits.size === 0) {
         setComponentError({ code: 'no_model', message: 'Fit to model needs a loaded model on this object or on its children.' });
         return;
       }
-      await editComponent([...fits.keys()], 'controller', (_current, object) => ({ capsule: fits.get(object.id) }));
+      await editComponent([...fits.keys()], component, (_current, object) => fits.get(object.id) ?? null);
     },
     [editComponent, viewportRef],
   );

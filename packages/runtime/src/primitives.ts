@@ -28,7 +28,9 @@
  * step after they happened (like trigger events); the state is saved in a
  * project save's `components` section.
  */
-import type { PhysicsPort3D } from './ports';
+import { characterBodyOf } from '@thirdlight/project-model';
+
+import { WHAT_HOLDS, type PhysicsPort3D } from './ports';
 import type { HealthEventRecord, PrimitiveEventRecord, TransformState } from './types';
 import { isPlainObject } from '@thirdlight/shared';
 import { advancePath, pathLengths, type PathState } from './path-follower';
@@ -60,6 +62,12 @@ interface Collectible {
   timer: number;
 }
 
+/** What an object walks and falls with: half its size, and how far under its position its underside is. */
+interface Frame {
+  half: Vec3;
+  low: number;
+}
+
 interface Patrol {
   id: string;
   /** Local position where it was placed. */
@@ -67,17 +75,16 @@ interface Patrol {
   speed: number;
   waitSteps: number;
   active: boolean;
-  /** edges: the walking direction (unit), body half extents, probes; its local position; steps left of a wait. */
-  edges: { dir: Vec3; startDir: Vec3; half: Vec3; wallProbe: number; ledgeProbe: number; pos: Vec3; waiting: number } | null;
+  /** edges: its body, the walking direction (unit), probes; its local position; steps left of a wait. */
+  edges: Frame & { dir: Vec3; startDir: Vec3; wallProbe: number; ledgeProbe: number; pos: Vec3; waiting: number } | null;
   /** waypoints: the path (its `pos` is the local position). */
   path: PathState | null;
 }
 
 /** A gravity body: where it was placed (local), its body's half extents, its gravity scale and fall speed. */
-interface Fall {
+interface Fall extends Frame {
   id: string;
   start: Vec3;
-  half: Vec3;
   scale: number;
   /** m/s along Y (negative: falling). */
   vy: number;
@@ -110,6 +117,16 @@ interface Body {
   damage: number;
 }
 
+/** What a patrol, a mover and a fall ask about somebody who can be bumped into (`character-bodies.ts`). */
+export interface PushedHook {
+  /** An object belongs at `at` (its own transform): true when it was put there with a push on top. */
+  place(id: string, at: readonly number[]): boolean;
+  /** Pushed off its way it waits until it is back on it. */
+  waits(id: string): boolean;
+  /** It still rises from a throw: it does not fall yet. */
+  rising(id: string): boolean;
+}
+
 /** What the primitives need from the gameplay blocks. */
 export interface PrimitivesHost {
   readonly hz: number;
@@ -127,6 +144,8 @@ export interface PrimitivesHost {
   note?(e: PrimitiveEventRecord): void;
   /** Whether a body is outside the loaded collision this step: it neither walks, falls nor touches (absent: none is). */
   suspended?(id: string): boolean;
+  /** Those who can be bumped into (absent: nobody is). */
+  readonly pushed?: PushedHook;
   /** The project's gravity (m/s² along Y) and fall speed cap (m/s, negative) for gravity bodies (absent: −19.62, −30). */
   readonly gravityY?: number;
   readonly maxFallSpeed?: number;
@@ -200,6 +219,16 @@ const area = (v: unknown, d: readonly number[]): Vec3 => {
   const w = num(a[0], 1);
   return [w / 2, num(a[1], w) / 2, num(a[2], w) / 2];
 };
+/** The body a component gives by its `size`; without one what its character body measures, or a metre each way. */
+const frameOf = (size: unknown, characterBody: unknown, scale: readonly number[]): Frame => {
+  if (size === undefined && characterBody !== undefined) {
+    const { radius, height, offset } = characterBodyOf(characterBody);
+    const [wide, tall] = [radius * Math.max(Math.abs(scale[0]!), Math.abs(scale[2]!)), Math.abs(scale[1]!)];
+    return { half: [wide, (height * tall) / 2, wide], low: (height / 2 - offset[1]) * tall };
+  }
+  const half = area(size, [1, 1, 1]);
+  return { half, low: half[1] };
+};
 const unit = (v: Vec3): Vec3 => {
   const l = Math.hypot(v[0], v[1], v[2]);
   return l > 0 ? [v[0] / l, v[1] / l, v[2] / l] : [1, 0, 0];
@@ -236,8 +265,8 @@ export class Primitives {
 
   // ---- loading -----------------------------------------------------------------
 
-  /** An object's components (a loaded scene, a spawned copy). */
-  add(id: string, c: Readonly<Record<string, Record<string, unknown> | undefined>>, position: readonly number[]): void {
+  /** An object's components (a loaded scene, a spawned copy), where it is and how it is scaled. */
+  add(id: string, c: Readonly<Record<string, Record<string, unknown> | undefined>>, position: readonly number[], scale: readonly number[] = [1, 1, 1]): void {
     const h = c['health'];
     if (h !== undefined) {
       const max = num(h['max'], 3);
@@ -270,13 +299,13 @@ export class Primitives {
         const d = (p['direction'] as number[] | undefined) ?? [1, 0, 0];
         // Any direction: along the ground without a y part, up or down with one.
         const dir: Vec3 = unit([num(d[0], 0), num(d[1], 0), num(d[2], 0)]);
-        edges = { dir: [...dir], startDir: dir, half: area(p['size'], [1, 1, 1]), wallProbe: num(p['wallProbe'], 0.05), ledgeProbe: num(p['ledgeProbe'], 0.4), pos: [...start], waiting: 0 };
+        edges = { dir: [...dir], startDir: dir, ...frameOf(p['size'], c['characterBody'], scale), wallProbe: num(p['wallProbe'], 0.05), ledgeProbe: num(p['ledgeProbe'], 0.4), pos: [...start], waiting: 0 };
       }
       this.patrols.set(id, { id, start, speed: num(p['speed'], 1), waitSteps: Math.max(0, Math.round(num(p['wait'], 0) * this.host.hz)), active: true, edges, path });
     }
     const g = c['gravity'];
     if (g !== undefined) {
-      this.falls.set(id, { id, start: [num(position[0], 0), num(position[1], 0), num(position[2], 0)], half: area(g['size'], [1, 1, 1]), scale: num(g['scale'], 1), vy: 0 });
+      this.falls.set(id, { id, start: [num(position[0], 0), num(position[1], 0), num(position[2], 0)], ...frameOf(g['size'], c['characterBody'], scale), scale: num(g['scale'], 1), vy: 0 });
     }
     const hb = c['hitbox'];
     if (hb !== undefined) {
@@ -389,9 +418,10 @@ export class Primitives {
     const off = this.inactive;
     // A suspended body keeps its place, fall speed, direction and wait for when its ground arrives.
     const held = this.host.suspended;
-    for (const p of this.patrols.values()) if ((off.size === 0 || !off.has(p.id)) && held?.(p.id) !== true) this.walk(p, dt);
+    const pushed = this.host.pushed;
+    for (const p of this.patrols.values()) if ((off.size === 0 || !off.has(p.id)) && held?.(p.id) !== true && pushed?.waits(p.id) !== true) this.walk(p, dt);
     // Gravity bodies fall (after a walker's step: it walks, then falls or lands).
-    for (const f of this.falls.values()) if ((off.size === 0 || !off.has(f.id)) && held?.(f.id) !== true) this.fall(f, dt);
+    for (const f of this.falls.values()) if ((off.size === 0 || !off.has(f.id)) && held?.(f.id) !== true && pushed?.rising(f.id) !== true) this.fall(f, dt);
     let characters = playing ? this.host.characters() : NO_CHARACTERS;
     if (held !== undefined && characters.some((c) => held(c.id))) characters = characters.filter((c) => !held(c.id));
     for (const k of this.collectibles.values()) if (off.size === 0 || !off.has(k.id)) this.collect(k, characters);
@@ -472,7 +502,7 @@ export class Primitives {
       const m = p.path;
       const before = m.dir;
       advancePath(m, dt);
-      this.write(p.id, m.pos);
+      this.belongs(p.id, m.pos);
       if (m.dir !== before) this.push({ type: 'turned', entity: p.id, reason: 'end', direction: frozen3(this.pathDirection(m)), stepIndex: this.step - 1 });
       return;
     }
@@ -493,22 +523,33 @@ export class Primitives {
     }
     // A walker's direction may have a y part (it moves up or down).
     e.pos = [e.pos[0] + e.dir[0] * step, e.pos[1] + e.dir[1] * step, e.pos[2] + e.dir[2] * step];
-    this.write(p.id, e.pos);
+    this.belongs(p.id, e.pos);
+  }
+
+  /** A walker's way has it at `pos`; somebody who was pushed stands beside it. */
+  private belongs(id: string, pos: readonly number[]): void {
+    if (this.host.pushed?.place(id, pos) !== true) this.write(id, pos);
+  }
+
+  /** m/s: how fast an object falls by itself (0: it stands on something; null: it does not fall). */
+  fallSpeed(id: string): number | null {
+    const f = this.falls.get(id);
+    return f === undefined ? null : -f.vy;
   }
 
   /** An edge walker's probes from its world centre `c`: a wall ahead, or no floor just past its front (null: the way is clear; no physics: always clear). */
   private probe(c: Vec3, e: NonNullable<Patrol['edges']>, step: number): 'wall' | 'ledge' | null {
     const d = e.dir;
     const reach = e.half[0] + step + e.wallProbe;
-    const front: Vec3 = [c[0] + d[0] * (e.half[0] + e.wallProbe), c[1] - e.half[1] + 0.1, c[2] + d[2] * (e.half[0] + e.wallProbe)];
+    const front: Vec3 = [c[0] + d[0] * (e.half[0] + e.wallProbe), c[1] - e.low + 0.1, c[2] + d[2] * (e.half[0] + e.wallProbe)];
     const port = this.host.physics3d;
     if (port?.raycast === undefined) return null;
     // From its centre past its body's extent along its direction; only a walk along the ground (no y
     // part) looks for ledges — moving up or down it is not walking on a floor.
     const vertical = d[1] !== 0;
     const ahead = vertical ? Math.abs(d[0]) * e.half[0] + Math.abs(d[1]) * e.half[1] + Math.abs(d[2]) * e.half[2] + step + e.wallProbe : reach;
-    if (port.raycast({ x: c[0], y: c[1], z: c[2] }, { x: d[0], y: d[1], z: d[2] }, ahead) !== null) return 'wall';
-    if (!vertical && port.raycast({ x: front[0], y: front[1], z: front[2] }, { x: 0, y: -1, z: 0 }, e.ledgeProbe) === null) return 'ledge';
+    if (port.raycast({ x: c[0], y: c[1], z: c[2] }, { x: d[0], y: d[1], z: d[2] }, ahead, WHAT_HOLDS) !== null) return 'wall';
+    if (!vertical && port.raycast({ x: front[0], y: front[1], z: front[2] }, { x: 0, y: -1, z: 0 }, e.ledgeProbe, WHAT_HOLDS) === null) return 'ledge';
     return null;
   }
 
@@ -533,13 +574,13 @@ export class Primitives {
     const g = (this.host.gravityY ?? -19.62) * f.scale;
     f.vy = Math.max(this.host.maxFallSpeed ?? -30, f.vy + g * dt);
     const drop = Math.max(0, -f.vy * dt);
-    const fromY = c[1] - f.half[1] + FALL_LIFT;
+    const fromY = c[1] - f.low + FALL_LIFT;
     const reach = FALL_LIFT + drop;
     const hx = f.half[0] * FALL_PROBE_INSET;
     const hz = f.half[2] * FALL_PROBE_INSET;
     let best: number | null = null;
     const ray = (x: number, z: number): void => {
-      const d = this.host.physics3d?.raycast?.({ x, y: fromY, z }, { x: 0, y: -1, z: 0 }, reach)?.distance ?? null;
+      const d = this.host.physics3d?.raycast?.({ x, y: fromY, z }, { x: 0, y: -1, z: 0 }, reach, WHAT_HOLDS)?.distance ?? null;
       if (d !== null && (best === null || d < best)) best = d;
     };
     ray(c[0], c[2]);

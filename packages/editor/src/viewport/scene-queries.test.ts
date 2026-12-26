@@ -55,6 +55,29 @@ describe('aimAtPointer', () => {
   });
 });
 
+describe('a model\'s bounds for "Fit to model"', () => {
+  it('are the world\'s round its place, or its own whichever way it is turned and however large it is', () => {
+    // 0.5 m wide, 1 m tall, 2 m long, standing on its origin; turned a quarter and twice the size.
+    const root = new THREE.Object3D();
+    root.position.set(3, 1, -2);
+    root.rotation.y = Math.PI / 2;
+    root.scale.setScalar(2);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1, 2), new THREE.MeshBasicMaterial());
+    mesh.position.set(0, 0.5, 0.25);
+    root.add(mesh);
+    root.updateMatrixWorld(true);
+    const cow = { id: 'cow', kind: 'model', parentId: null, position: [3, 1, -2], rotation: root.quaternion.toArray(), scale: [2, 2, 2], components: {} };
+    const host = { adapter: () => ({ entityObject: () => root, worldMatrix: (_id: string, out: THREE.Matrix4) => out.copy(root.matrixWorld) === out }), synced: new Map([['cow', cow]]), projected: () => [cow], overlay: new THREE.Group() } as unknown as SceneQueriesHost;
+    const queries = new SceneQueries(host);
+    const near = (b: { min: number[]; max: number[] } | null, min: number[], max: number[]): void => {
+      b!.min.forEach((x, k) => expect(x).toBeCloseTo(min[k]!, 9));
+      b!.max.forEach((x, k) => expect(x).toBeCloseTo(max[k]!, 9));
+    };
+    near(queries.modelBounds('cow'), [0.5 - 2, 0, -0.5], [0.5 + 2, 2, 0.5]);
+    near(queries.modelBounds('cow', true), [-0.25, 0, 0.25 - 1], [0.25, 1, 0.25 + 1]);
+  });
+});
+
 describe('the Scene view\'s click pick', () => {
   type Flags = { active: boolean; locked: boolean };
   /** Boxes on the camera's axis, nearest first (1 m apart from 5 m out), each an entity's drawable. */

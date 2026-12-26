@@ -306,6 +306,12 @@ export interface StaticColliderSpec3D {
    */
   oneWay?: boolean;
   /**
+   * Somebody who is pushed aside (a person, an animal): characters neither
+   * stop at it nor stand on it, nor does it keep one down or off a place.
+   * Rays and queries find it, and loose bodies bump into it.
+   */
+  yields?: boolean;
+  /**
    * A loose body: it falls, rolls, stacks and is pushed (the port's
    * `bodies`). Never with `kinematic`, and never a mesh or a heightfield
    * (they have no inside).
@@ -318,12 +324,17 @@ export interface StaticColliderSpec3D {
  * of these collision layers ("default" — colliders without layers; a name
  * the project does not have matches nothing); `accept`: called with each
  * candidate collider's entity, false skips it (tags, exclusions — the
- * runtime's filter). Absent: every collider (the character excluded).
+ * runtime's filter); `holds`: only what holds a character, not what yields to
+ * it. Absent: every collider (the character excluded).
  */
 export interface PhysicsQueryFilter3D {
   layers?: readonly string[];
   accept?: (entityId: string) => boolean;
+  holds?: boolean;
 }
+
+/** What holds a character up and back: everything but who is pushed aside. */
+export const WHAT_HOLDS: PhysicsQueryFilter3D = Object.freeze({ holds: true });
 
 /**
  * The 3D shapes a port builds (metres, in the collider's own
@@ -411,6 +422,15 @@ export interface RaycastHit3D {
   normal: PhysicsVec3;
   /** Where the ray hit (origin + unit direction × distance). */
   point?: PhysicsVec3;
+}
+
+/** What a sphere moved into. */
+export interface SphereHit3D {
+  entityId: string;
+  /** m: how far its centre moved. */
+  distance: number;
+  /** Unit vector out of the surface, toward the sphere. */
+  normal: PhysicsVec3;
 }
 
 /** The tuning of a player character's controller (skin, ground snap, slope angles, autostep). */
@@ -524,8 +544,8 @@ export interface PhysicsPort3D {
   staticBodyBytes?(shape: ColliderShape3D): number;
   /** The nearest collider hit by a ray (the characters excluded; only those the filter lets through). */
   raycast?(origin: PhysicsVec3, direction: PhysicsVec3, maxDistance: number, filter?: PhysicsQueryFilter3D): RaycastHit3D | null;
-  /** How far a sphere moves from `origin` along `direction` before it meets a collider (the characters excluded; what it starts in does not stop it). */
-  castSphere?(origin: PhysicsVec3, direction: PhysicsVec3, radius: number, maxDistance: number, filter?: PhysicsQueryFilter3D): { entityId: string; distance: number } | null;
+  /** How far a sphere moves from `origin` along `direction` before it meets a collider (the characters excluded; what it starts in does not stop it), and the way the surface it meets there faces. */
+  castSphere?(origin: PhysicsVec3, direction: PhysicsVec3, radius: number, maxDistance: number, filter?: PhysicsQueryFilter3D): SphereHit3D | null;
   /** Where the kinematic (mover) colliders go with this step's world update (after the character's sweep). */
   setKinematicPoses?(poses: readonly KinematicPose3D[]): void;
   /** The entities whose colliders overlap `shape` at `center` turned by `rotation` (the character excluded), sorted, at most 64. */
