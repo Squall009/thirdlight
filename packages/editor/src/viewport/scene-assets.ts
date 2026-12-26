@@ -255,6 +255,7 @@ export function createSceneViewAssets(o: {
     },
     loadTexture,
     assetTexturesFor: (assetId) => client.content.getAsset(assetId)?.textures ?? null,
+    vertexColorsFor: (assetId) => client.content.getAsset(assetId)?.vertexColors ?? 'data',
     ...(o.onFailuresChanged !== undefined ? { onFailuresChanged: o.onFailuresChanged } : {}),
   });
   /** A texture asset's stored bytes (the probe tiles' files are data, never decoded as images); a slot list's assembled array's. */

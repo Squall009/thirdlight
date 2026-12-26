@@ -250,7 +250,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   attachDecalPrograms(scene, new DecalPrograms(buildAwaited('decals')));
   // What is drawn for the first time waits for its program, out of the picture (or its members drawn for it).
   attachFirstDraws(scene, new FirstDraws(buildAwaited('first-draw'), undefined, turns, colourWriteMissed));
-  effects.registerGpuHide(level.interactors);
+  effects.connectInteractors(level.interactors);
   const sprites = opts.sprites === undefined ? null : new AdapterSprites({
     option: opts.sprites, resources, nodeFor: (id) => graph.nodeFor(id), regroup: (o) => batcher?.touch(o), whole: (t) => opts.textureStreamer?.pin(t), changed: () => opts.onChange?.(), now: () => performance.now(),
     // The lamps hear of what never moves with the sun's kept map, and of the rest with what moves.

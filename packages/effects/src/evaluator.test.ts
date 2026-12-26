@@ -284,6 +284,146 @@ describe('forces', () => {
   });
 });
 
+describe('steering', () => {
+  /** `count` particles at once, as many as the system holds (the next cycle's burst finds no room), and what steers them. */
+  const herd = (count: number, init: Block[], update: Block[], extra: Partial<EffectSystem> = {}): EffectInstance =>
+    new EffectInstance(effect([{ graph: graph({ spawn: [{ type: 'spawn.burst', data: { count } }], initialize: [{ type: 'init.lifetime', data: { min: 100, max: 100 } }, ...init], update }), maxParticles: count, ...extra }]));
+  /** How alike each one's way is to those of the ones within 5 m of it: 1 the same, 0 every way. */
+  const together = (s: SystemState): number => {
+    let [sum, n] = [0, 0];
+    for (let i = 0; i < s.count; i++)
+      for (let j = 0; j < s.count; j++) {
+        if (i === j || Math.hypot(...pos(s, i).map((x, k) => x - pos(s, j)[k]!)) > 5) continue;
+        const [a, b] = [vel(s, i), vel(s, j)];
+        sum += (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (Math.hypot(...a) * Math.hypot(...b));
+        n += 1;
+      }
+    return sum / n;
+  };
+  const nearest = (s: SystemState): number[] => Array.from({ length: s.count }, (_, i) => Math.min(...Array.from({ length: s.count }, (_x, j) => (i === j ? Infinity : Math.hypot(...pos(s, i).map((x, k) => x - pos(s, j)[k]!))))));
+
+  it('a flock that starts every way at once goes the way of its neighbours, close to them and never on them', () => {
+    const inst = herd(80, [{ type: 'init.position.box', data: { size: [16, 8, 16] } }, { type: 'init.velocity', data: { min: [-8, -2, -8], max: [8, 2, 8] } }], [{ type: 'update.flock' }, { type: 'update.cruise' }]);
+    run(inst, 0.05);
+    const s = inst.systems[0]!;
+    expect(together(s)).toBeLessThan(0.3);
+    run(inst, 8);
+    expect(together(s)).toBeGreaterThan(0.95);
+    const gaps = nearest(s).sort((a, b) => a - b);
+    // Apart by about the 2 m the block keeps.
+    expect(gaps[Math.floor(gaps.length / 2)]!).toBeGreaterThan(1);
+    expect(gaps[Math.floor(gaps.length / 2)]!).toBeLessThan(3);
+    // The same every time.
+    const again = herd(80, [{ type: 'init.position.box', data: { size: [16, 8, 16] } }, { type: 'init.velocity', data: { min: [-8, -2, -8], max: [8, 2, 8] } }], [{ type: 'update.flock' }, { type: 'update.cruise' }]);
+    run(again, 0.05);
+    run(again, 8);
+    expect(snapshot(again)).toEqual(snapshot(inst));
+  });
+
+  it('an effect that only plans its births (the GPU steps its particles) holds no table for them', () => {
+    const inst = new EffectInstance(herd(80, [], [{ type: 'update.flock' }]).effect, { planOnly: true });
+    run(inst, 0.5);
+    expect(inst.plans()).toHaveLength(1);
+    expect(inst.systems[0]!.flock).toBeNull();
+  });
+
+  it('one flying out of its area turns back; one far outside comes in and is not shot across', () => {
+    const area = { type: 'update.contain', data: { center: [0, 5, 0], size: [40, 10, 40], margin: 10, strength: 10 } };
+    const inst = herd(1, [{ type: 'init.position.point', data: { offset: [0, 5, 0] } }, { type: 'init.velocity', data: { min: [8, 0, 3], max: [8, 0, 3] } }], [area]);
+    let furthest = 0;
+    for (let k = 0; k < 1200; k++) {
+      inst.step(DT);
+      furthest = Math.max(furthest, Math.abs(pos(inst.systems[0]!, 0)[0]), Math.abs(pos(inst.systems[0]!, 0)[2]));
+    }
+    expect(furthest).toBeGreaterThan(10);
+    expect(furthest).toBeLessThan(20);
+    const lost = herd(1, [{ type: 'init.position.point', data: { offset: [500, 5, 0] } }], [area, { type: 'update.cruise', data: { speedMin: 5, speedMax: 12 } }]);
+    run(lost, 60);
+    expect(Math.abs(pos(lost.systems[0]!, 0)[0])).toBeLessThan(30);
+  });
+
+  it('keeps away from a character near it, by metres of the world however large the effect is', () => {
+    const fleeing = (space: 'local' | 'world', scale: number, distance: number): Vec3 => {
+      const inst = herd(1, [], [{ type: 'update.flee', data: { radius: 6, strength: 40 } }], { space });
+      const origin: EffectOrigin = { position: [0, 2, 0], rotation: [0, 0, 0, 1], scale: [scale, scale, scale] };
+      inst.step(DT, { origin });
+      inst.step(DT, { origin, movers: [{ position: [distance, 2, 0], radius: 1 }] });
+      const v = vel(inst.systems[0]!, 0);
+      return space === 'local' ? [v[0] * scale, v[1] * scale, v[2] * scale] : v;
+    };
+    // 3.5 m of the 7 m it reaches: half its strength, straight away from it.
+    const away = fleeing('world', 1, 3.5);
+    expect(away[0]).toBeCloseTo(-20 * DT, 5);
+    expect(away[1]).toBeCloseTo(0, 6);
+    for (const [space, scale] of [['local', 1], ['local', 3], ['world', 3]] as const) expect(fleeing(space, scale, 3.5)[0]).toBeCloseTo(away[0], 5);
+    expect(Math.hypot(...fleeing('local', 3, 7.1))).toBe(0);
+    // Nothing moves about: nothing to flee.
+    const inst = herd(1, [], [{ type: 'update.flee' }]);
+    run(inst, 0.5);
+    expect(Math.hypot(...vel(inst.systems[0]!, 0))).toBe(0);
+  });
+
+  it('cruising keeps the speed in its range and the path no steeper than its climb', () => {
+    const fly = (v: Vec3): Vec3 => {
+      const inst = herd(1, [{ type: 'init.velocity', data: { min: v, max: v } }], [{ type: 'update.cruise', data: { speedMin: 8, speedMax: 13, climb: 30 } }]);
+      run(inst, 6);
+      return vel(inst.systems[0]!, 0);
+    };
+    expect(Math.hypot(...fly([2, 0, 0]))).toBeCloseTo(8, 2);
+    expect(Math.hypot(...fly([0, 0, 40]))).toBeCloseTo(13, 2);
+    const climbing = fly([1, 10, 0]);
+    expect(Math.asin(climbing[1] / Math.hypot(...climbing)) * (180 / Math.PI)).toBeCloseTo(30, 0);
+    expect(climbing[0]).toBeGreaterThan(0);
+    // One at rest sets off, level, on a way of its own.
+    const still = herd(3, [], [{ type: 'update.cruise' }]);
+    run(still, 3);
+    const ways = [0, 1, 2].map((i) => vel(still.systems[0]!, i));
+    for (const v of ways) {
+      expect(Math.hypot(...v)).toBeGreaterThan(7);
+      expect(v[1]).toBeCloseTo(0, 6);
+    }
+    expect(new Set(ways.map((v) => Math.atan2(v[0], v[2]).toFixed(2))).size).toBe(3);
+  });
+
+  it('leans into a turn, left wing down when it turns left, and levels out after', () => {
+    // Along +Z, pulled to +X: the left of one facing +Z.
+    const inst = herd(1, [{ type: 'init.velocity', data: { min: [0, 0, 10], max: [0, 0, 10] } }], [{ type: 'update.attractor', data: { position: [400, 0, 0], strength: 6 } }, { type: 'update.cruise' }]);
+    run(inst, 1);
+    const lean = inst.systems[0]!.rotation[0]!;
+    expect(lean).toBeLessThan(-15);
+    expect(lean).toBeGreaterThan(-75);
+    // It flies straight at the point by now.
+    run(inst, 12);
+    expect(Math.abs(inst.systems[0]!.rotation[0]!)).toBeLessThan(3);
+  });
+
+  it('held particles stay while the effect plays; stopped, they live their seconds out', () => {
+    const g = graph({ spawn: [{ type: 'spawn.burst', data: { count: 20 } }], initialize: [{ type: 'init.lifetime', data: { min: 0.5, max: 1, hold: true } }] });
+    const inst = new EffectInstance(effect([{ graph: g, maxParticles: 20 }], { duration: 1 }));
+    // Three cycles: each one's burst finds the system full.
+    run(inst, 3.5);
+    const s = inst.systems[0]!;
+    expect(s.count).toBe(20);
+    expect(Math.max(...s.serial.slice(0, 20))).toBe(19);
+    expect(Math.max(...s.age.slice(0, 20))).toBe(0);
+    inst.stop();
+    run(inst, 0.45);
+    expect(s.count).toBe(20);
+    run(inst, 0.3);
+    expect(s.count).toBeGreaterThan(0);
+    expect(s.count).toBeLessThan(20);
+    run(inst, 0.3);
+    expect(s.count).toBe(0);
+    expect(inst.alive).toBe(false);
+    // A one-shot's stay for its duration.
+    const once = new EffectInstance(effect([{ graph: g, maxParticles: 20 }], { duration: 2, loop: false }));
+    run(once, 1.9);
+    expect(once.systems[0]!.count).toBe(20);
+    run(once, 1.2);
+    expect(once.systems[0]!.count).toBe(0);
+  });
+});
+
 describe('curves, gradients and over-life blocks', () => {
   it('curves are linear between keys and clamped outside; gradients interpolate in sRGB and convert to linear', () => {
     expect(evalCurve([0, 1, 1, 0], 0.25)).toBeCloseTo(0.75);

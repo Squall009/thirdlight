@@ -225,10 +225,11 @@ const INIT_NODES: readonly GraphNodeDef[] = [
     num('speedMin', 'Speed min', 1, 0, SPEED),
     num('speedMax', 'Speed max', 2, 0, SPEED),
   ]),
-  block('initialize', 'init.lifetime', 'Lifetime', 'Initialize', 'How long the particle lasts: random between min and max seconds.', [
+  block('initialize', 'init.lifetime', 'Lifetime', 'Initialize', 'How long the particle lasts: random between min and max seconds. Held, it stays for as long as the effect plays, and that time runs from when the effect stops (or its duration ends).', [
     /** 1 s: short enough to recycle, long enough to read. */
     num('min', 'Min (s)', 1, 0.001, 3600),
     num('max', 'Max (s)', 1, 0.001, 3600),
+    fixed(bool('hold', 'Hold while playing', false)),
   ]),
   block('initialize', 'init.size', 'Size', 'Initialize', 'The particle size in metres: random between min and max.', [
     /** 0.1 m: a visible mote at a few metres. */
@@ -282,6 +283,45 @@ const UPDATE_NODES: readonly GraphNodeDef[] = [
     num('strength', 'Strength', 5, -SPEED, SPEED),
     num('radius', 'Radius', 0, 0, POS),
   ]),
+  // The defaults of the steering blocks are a small bird's: with a little turbulence they fly like starlings as they
+  // come, and a school of fish, bats or a swarm of midges is the same blocks with other numbers.
+  {
+    ...block('update', 'update.flock', 'Flock', 'Steering', 'Moves with the particles of its system near it: turns the way they go, closes up to them and keeps its distance from the nearest (birds, fish, bats). Each play is a flock of its own.', [
+      /** 10 m and 2 m: a bird goes by the dozens about it and keeps a few wingspans clear. */
+      fixed(num('radius', 'Sees within (m)', 10, 0.01, 1000)),
+      fixed(num('separation', 'Keeps apart (m)', 2, 0.001, 1000)),
+      /** 1.5/s: turned with the others within a second, so a turn runs through the flock as a wave. */
+      num('align', 'Turn together (/s)', 1.5, 0, 1000),
+      /** 3 against 15 m/s²: they gather, and never into a ball. */
+      num('cohere', 'Close up (m/s²)', 3, 0, SPEED),
+      num('separate', 'Push apart (m/s²)', 15, 0, SPEED),
+    ]),
+    // Its neighbours are one table a system: a second block would need another.
+    max: 1,
+  },
+  block('update', 'update.contain', 'Stay inside', 'Steering', 'Turns the particle back as it nears the sides of a box, more the nearer it is, and brings one outside back in: the area a flock keeps to.', [
+    CENTER,
+    /** 80 × 25 × 80 m: room for a flock to wheel in. */
+    vec3('size', 'Size', [80, 25, 80]),
+    /** 20 m and 10 m/s²: a bird at 12 m/s comes round in a wide bend, well before the side. */
+    num('margin', 'Turns within (m)', 20, 0.001, POS),
+    num('strength', 'Strength (m/s²)', 10, 0, SPEED),
+  ]),
+  block('update', 'update.flee', 'Flee characters', 'Steering', 'Pushes the particle away from what moves about the scene, harder the closer it is: the object the camera follows and every object with an Interactor component (of more than 16, the 16 nearest the effect).', [
+    /** 6 m: about how near a small bird lets a person come. */
+    num('radius', 'Within (m)', 6, 0, POS),
+    num('strength', 'Strength (m/s²)', 40, 0, SPEED),
+  ]),
+  block('update', 'update.cruise', 'Cruise', 'Steering', 'Keeps the speed between a slowest and a fastest and the path no steeper than an angle, and leans the particle into its turns (its rotation: what a Mesh particle facing its velocity rolls by). It sees what the blocks before it did, so it goes last.', [
+    /** 8–13 m/s: a small bird's flight. */
+    num('speedMin', 'Slowest (m/s)', 8, 0, SPEED),
+    num('speedMax', 'Fastest (m/s)', 13, 0, SPEED),
+    /** 2/s: one pushed past a limit is back near it within a second. */
+    num('response', 'Response (/s)', 2, 0, 1000),
+    num('climb', 'Steepest (deg)', 30, 0, 90),
+    /** 1: as far as a turn at its speed needs; 0 leaves the rotation alone. */
+    num('lean', 'Lean', 1, 0, 10),
+  ]),
   block('update', 'update.collide.plane', 'Collide with plane', 'Collision', 'Bounces off an infinite plane (after the position moves): bounce keeps that share of the normal speed, friction removes that share of the tangential speed.', [
     vec3('point', 'Point', [0, 0, 0]),
     PLANE_NORMAL,
@@ -321,7 +361,19 @@ const OUTPUT_NODES: readonly GraphNodeDef[] = [
     SHADING,
     MATERIAL,
   ]),
-  block('output', 'output.mesh', 'Mesh particles', 'Output', 'A model asset drawn per particle (scaled by its size, turned by its rotation).', [fixed(asset('model', 'Model', 'model')), BLEND, SHADING, MATERIAL]),
+  block('output', 'output.mesh', 'Mesh particles', 'Output', 'A model asset drawn per particle, scaled by its size: upright and turned about the up axis by its rotation, or facing the way it goes (the model\'s +Z) and rolled by it. Its wings may beat (what lies left and right of its middle) or its body wave (from nose to tail), each particle in its own time.', [
+    fixed(asset('model', 'Model', 'model')),
+    fixed(enm('orient', 'Orientation', ['upright', 'velocity'], 'upright')),
+    fixed(enm('motion', 'Motion', ['none', 'flap', 'swim'], 'none')),
+    /** 4 beats a second: a pigeon-sized bird. */
+    num('beats', 'Beats (/s)', 4, 0, 100),
+    /** 1: wings up and down about 45°, a tail out to about a tenth of the length. */
+    num('amount', 'Amount', 1, 0, 4),
+    num('glide', 'Glide (share of time)', 0, 0, 1),
+    BLEND,
+    SHADING,
+    MATERIAL,
+  ]),
   block('output', 'output.ribbon', 'Ribbon / trail', 'Output', 'Trail: each particle draws a strip through its recent positions. Ribbon: one strip joins the particles in birth order.', [
     fixed(enm('mode', 'Mode', ['trail', 'ribbon'], 'trail')),
     /** 0.5 s of history: a readable streak. */
@@ -436,7 +488,7 @@ export const EFFECT_GRAPH_KIND: GraphKindDef = {
     { from: 'vec3', to: 'color', label: 'vec3 → colour (alpha 1)' },
     { from: 'color', to: 'vec3', label: 'colour → vec3 (RGB)' },
   ],
-  categories: ['Contexts', 'Spawn', 'Position', 'Initialize', 'Forces', 'Collision', 'Over life', 'Kill', 'Output', 'Values', 'Maths'],
+  categories: ['Contexts', 'Spawn', 'Position', 'Initialize', 'Forces', 'Steering', 'Collision', 'Over life', 'Kill', 'Output', 'Values', 'Maths'],
   nodes: [...CONTEXT_NODES, ...SPAWN_NODES, ...INIT_NODES, ...UPDATE_NODES, ...OUTPUT_NODES, ...VALUE_NODES],
   // Chains and value flows never loop.
   allowCycles: false,

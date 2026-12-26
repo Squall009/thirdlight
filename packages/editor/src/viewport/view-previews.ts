@@ -13,7 +13,7 @@ import { occlusionFromUrl, pageSearch, type EffectComponentLike, type EffectDefL
 import type { AnimatorControllerLike, SeeThroughSettings } from '@thirdlight/runtime';
 import type * as THREE from 'three';
 import type { ProjectedEntity } from '../session/projection';
-import { EffectPreview, type EffectPreviewHost } from './effect-preview';
+import { EffectPreview, type EffectPreviewAssets, type EffectPreviewHost } from './effect-preview';
 import { SceneViewOcclusion, type OcclusionViewState } from './occlusion-view';
 import { PreviewPin } from './preview-pin';
 import type { SceneSprites } from './scene-sprites';
@@ -123,8 +123,8 @@ export class ViewPreviews {
    * compute or the CPU executor). A finished one-shot starts again. Off (or
    * no effect on the selection): nothing plays.
    */
-  setEffect(on: boolean, defs: readonly EffectDefLike[], target: { id: string; component: EffectComponentLike } | null, loadTexture: ((assetId: string) => Promise<THREE.Texture | null>) | null): void {
-    this.effects.set(on, defs, target, loadTexture);
+  setEffect(on: boolean, defs: readonly EffectDefLike[], target: { id: string; component: EffectComponentLike } | null, load: EffectPreviewAssets): void {
+    this.effects.set(on, defs, target, load);
   }
 
   /** The Gizmos menu's Play sprites, with the project's animators: what a sprite's own has it play. */

@@ -13,11 +13,15 @@
  * leaves the field to stand up again over its recovery time; one that jumped
  * (a teleport) starts again where it lands, leaving no streak.
  *
+ * Particles that keep away from characters (an effect's Flee characters block)
+ * read the same objects (`movers`), as they stood when the last frame was drawn.
+ *
  * On WebGL 2 (no compute, no field) the view's subjects alone bend the
  * foliage through the analytic push it drew before the field
  * (`subject-bend.ts`); objects that only carry the component do not.
  */
 import * as THREE from 'three';
+import type { EffectMover } from '@thirdlight/effects';
 import { interactorOf, type InteractorOverride } from '@thirdlight/project-model';
 
 import { STAMP_FLOATS, type InteractionField, type InteractionStamps } from './interaction-field';
@@ -64,6 +68,8 @@ export class InteractorView {
   private longest = 0;
   private frame = 0;
   private at: number | null = null;
+  /** What `movers` hands out (written over at each call). */
+  private readonly bodies: { position: [number, number, number]; radius: number }[] = [];
   /** WebGL 2's subjects (updated only there). */
   private readonly subjectBend: SubjectBendView;
   /** A GPU measurement hides the field: its pass is not run (foliage reads the field as it last was). */
@@ -89,6 +95,21 @@ export class InteractorView {
   /** This frame's stamps (after `update`). */
   stamps(): InteractionStamps {
     return { packed: this.packed, count: this.count, longestRecovery: this.longest };
+  }
+
+  /**
+   * What presses now, as particles that keep away from it see it: the middle of each body, and how far it reaches from
+   * there. Valid until the next call.
+   */
+  movers(): readonly EffectMover[] {
+    while (this.bodies.length < this.count) this.bodies.push({ position: [0, 0, 0], radius: 0 });
+    this.bodies.length = this.count;
+    this.bodies.forEach((b, i) => {
+      const [, , x, z, foot, top, radius] = this.packed.subarray(i * STAMP_FLOATS, (i + 1) * STAMP_FLOATS) as unknown as [number, number, number, number, number, number, number];
+      b.position = [x, (foot + top) / 2, z];
+      b.radius = Math.max(radius, (top - foot) / 2);
+    });
+    return this.bodies;
   }
 
   /** Before the frame's draw (world matrices current): gather the stamps and run the field's pass. */
