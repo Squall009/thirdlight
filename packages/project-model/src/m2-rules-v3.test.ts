@@ -270,6 +270,8 @@ describe('gameplay settings resolution', () => {
       'min_slope_slide_deg',
       // Optional engine settings (resolved only when set).
       'fixed_step_hz',
+      // How far from a player people and loose objects still bump into each other (m; absent: 60).
+      'bump_range_m',
       'audio_voices',
       'music_fade_s',
       'animation_crossfade_s',

@@ -1,8 +1,55 @@
-# Graph: Visual script (part 7, from Lifecycle)
+# Graph: Visual script (part 7, from Mode entered (`api.modes.entered`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-modes-entered"></a>
+### Mode entered (`api.modes.entered`)
+
+A mode was entered this step (this one, or any when empty).
+
+Inputs:
+
+- `modeId` "mode" (string)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `modeId` | mode | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-modes-exited"></a>
+### Mode exited (`api.modes.exited`)
+
+A mode ended this step (this one, or any when empty).
+
+Inputs:
+
+- `modeId` "mode" (string)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `modeId` | mode | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-modes-time"></a>
+### Time in mode (`api.modes.time`)
+
+Seconds since the current mode was entered.
+
+Outputs:
+
+- `value` (number)
 
 <a id="graph-behavior--lifecycle"></a>
 ## Lifecycle

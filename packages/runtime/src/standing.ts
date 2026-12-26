@@ -84,6 +84,11 @@ export class Standing {
     this.belongs(p, at);
   }
 
+  /** Pushed by nobody, it went by itself to where its transform `p` is. */
+  strolls(p: number[]): void {
+    this.place(p, p);
+  }
+
   /** A push, or a step of the way back: the body and its transform `p` go on by (dx, dy, dz). */
   shift(p: number[], dx: number, dy: number, dz: number): void {
     this.off[0] += dx;

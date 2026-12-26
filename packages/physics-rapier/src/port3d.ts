@@ -1061,10 +1061,11 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
   const refresh = (): void => (loose.count === 0 ? void world.step() : loose.refresh());
   const oneWays = new OneWaySweeps(); // listed again whenever colliders come or go
   let among = amongColliders([]); // listed again with them
-  const relistOneWay = (): void => {
+  /** Colliders came or went: those of `ids` (absent: any). */
+  const relistOneWay = (ids?: readonly string[]): void => {
     oneWays.relist(infoByHandle);
     among = amongColliders([...infoByHandle.values()]);
-    loose.relist();
+    loose.relist(ids);
   };
   relistOneWay();
   /** `run` with what does not hold the character now (one-way colliders it passes, what yields) out of every sweep and probe it makes (`moving`: its move this step; null: where it is only). */
@@ -1242,8 +1243,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       }
       if (startGround === -1 && !held) controller.enableSnapToGround(snapDistance);
     }
-    const way = controller.computedMovement();
-    let swept = { x: way.x, y: way.y, z: way.z };
+    let swept: PhysicsVec3 = controller.computedMovement(); // a new one at each call
     // The support normal comes from the collision results (the obstacle's outward normal), never from a floor constant.
     let best: PhysicsVec3 | null = null;
     let wall = false;
@@ -1544,7 +1544,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
         relistOneWay();
         throw e;
       }
-      relistOneWay();
+      relistOneWay(specs.map((spec) => spec.entityId));
       refresh();
       for (const spec of specs) solids.changed(spec.entityId);
     },
@@ -1557,7 +1557,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
         return;
       }
       takeOut(world, entityIds, records);
-      relistOneWay();
+      relistOneWay(entityIds);
       refresh();
       for (const id of entityIds) solids.changed(id);
     },

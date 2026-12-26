@@ -46,7 +46,9 @@ tuned. In order of what they usually bring:
    drawn together, and so are the parts they share: a draw for each different
    mesh, not for each character. A crowd needs few models, one material on
    each, few slots, shared parts, no shadow from small ones, and levels of
-   detail ([Crowds](../features/animation.md#crowds)).
+   detail ([Crowds](../features/animation.md#crowds)). People and loose objects
+   bump into each other only near a player, so a level may be full of them
+   ([Far from the players](../features/physics.md#far-from-the-players)).
 6. **Shadows are drawn again for each light.** Few shadowed lamps, a range
    on every light, no shadows from small things. Things that stand still
    are cheap in the sun's shadow; things that move are drawn every frame.

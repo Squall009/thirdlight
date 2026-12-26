@@ -21,7 +21,6 @@ const BLAST_GRIP = 0.3;
 export interface BodyControlHost {
   readonly bodies: LooseBodySystem;
   readonly people: CharacterBodySystem;
-  loose(): readonly string[];
   reachOf(id: string): number;
   boxOf(id: string, rotation: readonly number[]): { readonly min: readonly number[]; readonly max: readonly number[] } | null;
   /** The player characters in the game now, each with its weight (kg). */
@@ -53,15 +52,13 @@ export function bodyControlOf(h: BodyControlHost): BehaviorBody {
     const s = bodies.state(id);
     const weight = bodies.weightOf(id);
     if (s === undefined || weight === undefined) return false;
-    const reach = h.reachOf(id);
-    if (Math.hypot(s.position.x - center[0]!, s.position.y - center[1]!, s.position.z - center[2]!) > radius + reach) return false;
     const box = h.boxOf(id, [s.rotation.x, s.rotation.y, s.rotation.z, s.rotation.w]);
     const middle = [s.position.x, s.position.y, s.position.z].map((x, k) => x + (box === null ? 0 : (box.min[k]! + box.max[k]!) / 2));
     const v = thrown(center, radius, speed, lift, middle, weight);
     if (v === null) return false;
     const d = middle.map((x, k) => center[k]! - x);
     const far = Math.max(Math.hypot(d[0]!, d[1]!, d[2]!), 1e-9);
-    const grip = Math.min(1, (BLAST_GRIP * reach) / far);
+    const grip = Math.min(1, (BLAST_GRIP * h.reachOf(id)) / far);
     return bodies.push(id, xyz(v.map((x) => x * weight)), xyz(middle.map((x, k) => x + d[k]! * grip)));
   };
   /** How somebody who can be bumped into moves (null: it is none). */
@@ -94,8 +91,8 @@ export function bodyControlOf(h: BodyControlHost): BehaviorBody {
     blast: (center: readonly number[], radius: number, speed: number, lift?: number): readonly string[] => {
       if (!finiteVec(center, 3) || !(typeof radius === 'number' && radius > 0 && Number.isFinite(radius)) || !(typeof speed === 'number' && speed > 0 && Number.isFinite(speed))) return NOTHING;
       const up = typeof lift === 'number' && Number.isFinite(lift) ? Math.min(1, Math.max(0, lift)) : BLAST_LIFT;
-      const out = h.loose().filter((id) => throwBody(id, center, radius, speed, up));
-      for (const b of people.all()) {
+      const out = bodies.within(center, radius).filter((id) => throwBody(id, center, radius, speed, up));
+      for (const b of people.within(center[0]!, center[2]!, radius)) {
         const v = thrown(center, radius, speed, up, [b.shape.x, (b.shape.low + b.shape.high) / 2, b.shape.z], b.settings.weight);
         if (v !== null && people.throw(b.id, v[0], v[1], v[2])) out.push(b.id);
       }
