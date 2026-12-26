@@ -18,13 +18,12 @@
  * Nothing here changes the project: the callers import what is planned
  * (`model-textures.ts`, `folder-import.ts`).
  */
-import { MODEL_LOD_RATIOS } from '@thirdlight/project-model/limits';
 import { assetNameOfFile, pictureFolderOf, type PreparedImportFile, type WorkspaceService } from '@thirdlight/workspace';
 
 import { factsArgs, type AssetImport } from './asset-import';
-import { imageStem, type ExtractedModelFacts, type ModelPicture, type ModelSource, type Refused } from './asset-jobs';
+import { imageStem, type ConvertedModelFacts, type ModelPicture, type ModelSource, type Refused } from './asset-jobs';
 import type { GlbImageMime } from './glb-images';
-import type { GlbLodReport } from './glb-lods';
+import { lodShares, type GlbLodOutcome, type LodsWanted } from './glb-lods';
 import type { Ktx2Mode } from './texture-encode';
 
 /** One image of an extraction: the texture it became, or why it stayed inside the file. */
@@ -49,16 +48,10 @@ export interface TextureExtractionReport {
   /** Texture assets this import created. */
   created: string[];
   /** The levels of detail generated (the "generate LODs" setting), or why none were. */
-  lods?: GlbLodReport | { error: string };
+  lods?: GlbLodOutcome;
   /** Settings the new model's own file asks for that were not taken, and why (`GlbImportSettings`). */
   settingsIgnored?: string[];
 }
-
-/**
- * The levels of detail a model's import generates: at these triangle shares, none (null), or at the engine's if bones
- * move the model (`with-bones`: a new model nobody said anything about; characters stand about by the dozen).
- */
-export type LodsWanted = readonly number[] | 'with-bones' | null;
 
 /** A model to convert. */
 export interface ExtractionInput {
@@ -77,7 +70,7 @@ export interface ExtractionInput {
 
 export interface ExtractionPlan {
   /** The model's facts without the extracted images (null: nothing was converted; the file is published as it is). */
-  model: ExtractedModelFacts | null;
+  model: ConvertedModelFacts | null;
   /** The folder the texture files are in (the `importAssets` of the new ones). */
   folder: string;
   /** The new texture files' prepared imports (a file several models of one call use is listed with the first). */
@@ -275,7 +268,7 @@ export function createModelExtraction(deps: ModelExtractionDeps) {
       }
       const report: TextureExtractionReport = { images, created: [] };
       const taken = Object.keys(imagePaths).map(Number);
-      const lods = input.lods === 'with-bones' ? (r.bones ? MODEL_LOD_RATIOS : null) : input.lods;
+      const lods = lodShares(input.lods, () => r.bones);
       if (taken.length === 0 && lods === null) return { ok: true as const, model: null, report, imagePaths: {}, from: new Map<PictureTask, MadePicture>() };
       const c = await imports.run(projectId, 'convertModel', { source: input.source, digest: r.digest, taken, lods }, { holds: r.byteLength });
       if (c.ok && c.lods !== undefined) report.lods = c.lods;

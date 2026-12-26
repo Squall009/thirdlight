@@ -51,6 +51,18 @@ export interface GlbLodReport {
   authored?: true;
 }
 
+/** What came of a generation: what it did, or why there are no levels. */
+export type GlbLodOutcome = GlbLodReport | { error: string };
+
+/**
+ * The levels of detail a model's import generates: at these triangle shares, none (null), or at the engine's if bones
+ * move the model (`with-bones`: a new model nobody said anything about; characters stand about by the dozen).
+ */
+export type LodsWanted = readonly number[] | 'with-bones' | null;
+
+/** The shares a model's levels are generated at (null: it gets none). */
+export const lodShares = (wanted: LodsWanted, bones: () => boolean): readonly number[] | null => (wanted === 'with-bones' ? (bones() ? MODEL_LOD_RATIOS : null) : wanted);
+
 /** Whether a model's file draws a mesh by bones (one that cannot be read has none: its import says what is wrong with it). */
 export function hasBones(glb: Uint8Array): boolean {
   const parts = readGlb(glb);
@@ -168,7 +180,7 @@ function meshLevels(file: GlbFile, mesh: unknown, skin: unknown, simplifier: Mes
  * `ratios` are the triangle shares of levels 1… (default
  * {@link MODEL_LOD_RATIOS}; the last ones for a dense mesh only).
  */
-export function generateGlbLods(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly number[] = MODEL_LOD_RATIOS): { glb: Uint8Array | null; report: GlbLodReport | { error: string } } {
+export function generateGlbLods(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly number[] = MODEL_LOD_RATIOS): { glb: Uint8Array | null; report: GlbLodOutcome } {
   // A file this cannot handle gets a reason the importer can show, never an internal error.
   try {
     return generate(glb, simplifier, ratios);
@@ -177,7 +189,7 @@ export function generateGlbLods(glb: Uint8Array, simplifier: MeshSimplifier, rat
   }
 }
 
-function generate(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly number[]): { glb: Uint8Array | null; report: GlbLodReport | { error: string } } {
+function generate(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly number[]): { glb: Uint8Array | null; report: GlbLodOutcome } {
   const parts = readGlb(glb);
   if (typeof parts === 'string') return { glb: null, report: { error: parts } };
   const json = structuredClone(parts.json);

@@ -16,12 +16,12 @@ import { randomBytes } from 'node:crypto';
 
 import { AUDIO_TOOLCHAIN, FONT_TOOLCHAIN, IMAGE_TOOLCHAIN, M2_GLTF_TOOLCHAIN, imageDimensions, loadMeshSimplifier, type ImportJobPort } from '@thirdlight/asset-pipeline';
 import { MAX_CONVERTED_SOURCE_BYTES, MAX_IMPORT_BYTES } from '@thirdlight/project-model/limits';
-import { holdsImported, importKeyOfConverted, keepHeader, keepImported, keptHeader, keptImported, modelBricksBlob, modelBricksKey, propStampBlob, propStampKey, readGameFolderFile, readWholeFile, sha256HexNative, writeNewGameFile, type HashedFile, type ImportKey, type ImportPlace, type ReadFile, type StampImageDecode } from '@thirdlight/workspace/import-files';
+import { holdsImported, importedFile, importKeyOfConverted, keepHeader, keepImported, keptHeader, keptImported, modelBricksBlob, modelBricksKey, propStampBlob, propStampKey, readGameFolderFile, readWholeFile, sha256HexNative, writeNewGameFile, type HashedFile, type ImportKey, type ImportPlace, type ReadFile, type StampImageDecode } from '@thirdlight/workspace/import-files';
 
 import { createAssetInspector } from './asset-inspector';
 import { modelAsksOf, type ModelAsks } from './glb-graph-materials';
 import { readGlbImages, stripGlbImages, type GlbImage } from './glb-images';
-import { generateGlbLods, hasBones, type GlbLodReport } from './glb-lods';
+import { generateGlbLods, hasBones, lodShares, type GlbLodOutcome, type LodsWanted } from './glb-lods';
 import { decodeTextureRgba, KTX2_IMAGE_PIXELS_MAX, type Ktx2Mode } from './texture-encode';
 
 export type AssetKind = 'model' | 'audio' | 'texture' | 'font';
@@ -236,9 +236,50 @@ export function writePictures(job: { place: ImportPlace; source: ModelSource; di
   return { ok: true, pictures, files: kept(files) };
 }
 
+/** The file a model was converted from, and by what (`lods`: the shares its levels were generated at; absent: it has none of them). */
+export interface ModelConvertedFrom {
+  format: 'glb' | 'fbx';
+  sourceDigest: string;
+  sourceByteLength: number;
+  sourcePath?: string;
+  converter: { name: string; version: string };
+  lods?: number[];
+}
+
 /** The facts a converted model's publish records. */
-export interface ExtractedModelFacts extends Facts {
-  convertedFrom: { format: 'glb'; sourceDigest: string; sourceByteLength: number; sourcePath?: string; converter: { name: string; version: string }; lods?: number[] };
+export interface ConvertedModelFacts extends Facts {
+  convertedFrom: ModelConvertedFrom;
+}
+
+/** A converted model kept (null: it was to be kept with levels alone and got none), and what came of its levels (absent: none were asked for). */
+type KeptModel = { ok: true; model: ConvertedModelFacts | null; lods?: GlbLodOutcome; file: HashedFile | null } | Refused;
+
+/**
+ * Keep a converted model (`glb`, made from the file `from` names) in the import cache, inspected, with its levels
+ * generated at the shares `lods`. One none can be made of, or that the importer refuses with them (over its triangle
+ * limit), is kept `without` them, unless `exact`: it is made again as it was recorded, or not at all.
+ */
+async function keepModel(place: ImportPlace, from: ModelConvertedFrom, glb: Uint8Array, how: { lods: readonly number[] | null; without: boolean; exact?: boolean }): Promise<KeptModel> {
+  let came: { lods?: GlbLodOutcome } = {};
+  const keep = (bytes: Uint8Array, facts: Facts, lods: readonly number[] | null): KeptModel => {
+    const convertedFrom = { ...from, ...(lods !== null ? { lods: [...lods] } : {}) };
+    const w = keepImported(place, importKeyOfConverted(convertedFrom), bytes);
+    return w.ok ? { ok: true, model: { ...facts, convertedFrom }, ...came, file: w.file } : refused(w.error.code, `the converted model could not be stored: ${w.error.message ?? w.error.code}`);
+  };
+  const notAccepted = (r: Refused): Refused => refused(r.code, `the converted model was not accepted: ${r.message}`);
+  if (how.lods !== null) {
+    const { glb: leveled, report } = generateGlbLods(glb, await loadMeshSimplifier(), how.lods);
+    came = { lods: report };
+    if (leveled !== null) {
+      const facts = factsOfBytes(leveled, 'model');
+      if (!('code' in facts)) return keep(leveled, facts, how.lods);
+      if (how.exact === true) return notAccepted(facts);
+      came = { lods: { error: `the model with its generated levels was not accepted: ${facts.message}` } };
+    } else if (how.exact === true) return refused('conversion_failed', `its levels of detail could not be made again${'error' in report ? ` (${report.error})` : ''}`);
+  }
+  if (!how.without) return { ok: true, model: null, ...came, file: null };
+  const facts = factsOfBytes(glb, 'model');
+  return 'code' in facts ? notAccepted(facts) : keep(glb, facts, null);
 }
 
 /**
@@ -257,7 +298,7 @@ export async function convertModel(job: {
   lods: readonly number[] | null;
   exact?: boolean;
   converter?: { name: string; version: string };
-}): Promise<{ ok: true; model: ExtractedModelFacts | null; lods?: GlbLodReport | { error: string }; files: HashedFile[] } | Refused> {
+}): Promise<{ ok: true; model: ConvertedModelFacts | null; lods?: GlbLodOutcome; files: HashedFile[] } | Refused> {
   const r = readModelSource(job.place, job.source);
   if (!r.ok) return r;
   if (r.digest !== job.digest) return changedMeanwhile(job.source);
@@ -266,43 +307,35 @@ export async function convertModel(job: {
   const taken = new Set(job.taken);
   const stripped = taken.size > 0 ? stripGlbImages(r.bytes, read.images, taken) : r.bytes;
   if (stripped === null) return refused('conversion_failed', "the file's binary layout shares an image's bytes with other data: the images stay inside");
-  // With levels first; a model the importer refuses with them (over its triangle limit) comes in without.
-  const tries: { bytes: Uint8Array; lods: readonly number[] | null }[] = [];
-  let lods: GlbLodReport | { error: string } | undefined;
-  if (job.lods !== null) {
-    const generated = generateGlbLods(stripped, await loadMeshSimplifier(), job.lods);
-    lods = generated.report;
-    if (generated.glb !== null) tries.push({ bytes: generated.glb, lods: job.lods });
-    else if (job.exact === true) return refused('conversion_failed', `its levels of detail could not be made again${'error' in generated.report ? ` (${generated.report.error})` : ''}`);
-  }
-  if (taken.size > 0) tries.push({ bytes: stripped, lods: null });
-  for (const t of tries) {
-    const convertedFrom: ExtractedModelFacts['convertedFrom'] = {
-      format: 'glb',
-      sourceDigest: r.digest,
-      sourceByteLength: r.bytes.length,
-      ...('path' in job.source ? { sourcePath: job.source.path } : {}),
-      converter: { ...(job.converter ?? TEXTURE_EXTRACT) },
-      ...(t.lods !== null ? { lods: [...t.lods] } : {}),
-    };
-    const facts = factsOfBytes(t.bytes, 'model');
-    if ('code' in facts) {
-      if (t.lods !== null && job.exact !== true) {
-        lods = { error: `the model with its generated levels was not accepted: ${facts.message}` };
-        continue;
-      }
-      return refused(facts.code, `the converted model was not accepted: ${facts.message}`);
-    }
-    const w = keepImported(job.place, importKeyOfConverted(convertedFrom), t.bytes);
-    if (!w.ok) return refused(w.error.code, `the converted model could not be stored: ${w.error.message ?? w.error.code}`);
-    return { ok: true, model: { ...facts, convertedFrom }, ...(lods !== undefined ? { lods } : {}), files: kept([r.hashed, w.file]) };
-  }
-  return { ok: true, model: null, ...(lods !== undefined ? { lods } : {}), files: kept([r.hashed]) };
+  const from: ModelConvertedFrom = {
+    format: 'glb',
+    sourceDigest: r.digest,
+    sourceByteLength: r.bytes.length,
+    ...('path' in job.source ? { sourcePath: job.source.path } : {}),
+    converter: { ...(job.converter ?? TEXTURE_EXTRACT) },
+  };
+  const made = await keepModel(job.place, from, stripped, { lods: job.lods, without: taken.size > 0, exact: job.exact });
+  if (!made.ok) return made;
+  const { file, ...rest } = made;
+  return { ...rest, files: kept([r.hashed, file]) };
 }
 
-// ---- what a converter made -----------------------------------------------------
+/**
+ * The GLB a converter made of another format's file (Blender's of an FBX) kept in the import cache, inspected, with
+ * the levels its import wants. `glb`: its bytes, or the digest of those the cache holds already, without levels.
+ */
+export async function keepConverted(job: { place: ImportPlace; from: ModelConvertedFrom; glb: { bytes: Uint8Array } | { digest: string }; lods: LodsWanted; exact?: boolean }): Promise<{ ok: true; model: ConvertedModelFacts; lods?: GlbLodOutcome; files: HashedFile[] } | Refused> {
+  const glb = 'bytes' in job.glb ? job.glb.bytes : importedFile(job.place, importKeyOfConverted(job.from), job.glb.digest)?.bytes;
+  if (glb === undefined) return refused('asset_source_missing', 'the import cache does not hold the converted model');
+  const made = await keepModel(job.place, job.from, glb, { lods: lodShares(job.lods, () => hasBones(glb)), without: true, exact: job.exact });
+  if (!made.ok) return made;
+  const { file, model, ...rest } = made;
+  return { ...rest, model: model!, files: kept([file]) };
+}
 
-/** Keep what a converter made (an encoder's KTX2, Blender's GLB) in the import cache, inspected. */
+// ---- what an encoder made ------------------------------------------------------
+
+/** Keep what a converter made (an encoder's KTX2) in the import cache, inspected. */
 export function keepMade(job: { place: ImportPlace; key: ImportKey; bytes: Uint8Array; kind: AssetKind }): { ok: true; facts: Facts; files: HashedFile[] } | Refused {
   const facts = factsOfBytes(job.bytes, job.kind);
   if ('code' in facts) return facts;
@@ -350,7 +383,7 @@ export const modelBricks = (job: LocatedModel) => productOf(job, modelBricksKey(
 export const modelStamp = (job: LocatedModel) => productOf(job, propStampKey(job.digest), (glb) => propStampBlob(glb, stampImageDecode));
 
 /** Every job a thread runs, by name. */
-export const ASSET_JOBS = { inspectFile, readSource, hashFiles, readModel, readAsks, writePictures, convertModel, keepMade, keptMade, modelBricks, modelStamp } as const;
+export const ASSET_JOBS = { inspectFile, readSource, hashFiles, readModel, readAsks, writePictures, convertModel, keepConverted, keepMade, keptMade, modelBricks, modelStamp } as const;
 export type AssetJobs = typeof ASSET_JOBS;
 export type AssetJobName = keyof AssetJobs;
 export type AssetJobInput<K extends AssetJobName> = Parameters<AssetJobs[K]>[0];

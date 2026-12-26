@@ -2,8 +2,8 @@
  * A KTX2 texture version through `publishAsset` — the KTX2
  * metrics (codec, mip levels) and the `convertedFrom` of a PNG encoded at
  * import are kept in canonical form; the model refuses a converted texture
- * that is not a KTX2 and an encoding it does not know, and an image the page
- * draws (a UI image) naming a KTX2.
+ * that is not a KTX2, an encoding it does not know and a model's levels of
+ * detail on it, and an image the page draws (a UI image) naming a KTX2.
  */
 import { describe, expect, it } from 'vitest';
 import type { SceneV4 } from '@thirdlight/project-model';
@@ -61,6 +61,7 @@ describe('KTX2 texture versions', () => {
     expect(run(fresh(), 'publishAsset', publish({ convertedFrom: { ...CONVERTED, encoding: 'data' } })).ok).toBe(true);
     expect(message(run(fresh(), 'publishAsset', publish({ convertedFrom: { ...CONVERTED, converter: { name: 'blender', version: '4.2' } } })))).toMatch(/ktx2-encoder/);
     expect(message(run(fresh(), 'publishAsset', publish({ metrics: { ...METRICS, levels: 0 } })))).toMatch(/mip levels/);
+    expect(message(run(fresh(), 'publishAsset', publish({ convertedFrom: { ...CONVERTED, lods: [0.5] } })))).toMatch(/not permitted/);
   });
 
   it('a UI image cannot name a KTX2 texture (the page draws it)', () => {

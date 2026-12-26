@@ -409,11 +409,11 @@ function validateAssetVersion(v: unknown, path: string, errors: ModelErrorV2[], 
       if (!isPlainObject(c) || c['name'] !== converterName || typeof c['version'] !== 'string' || !/^\d+\.\d+(\.\d+)?$/.test(c['version']) || Object.keys(c).length !== 2) {
         errors.push(fieldValue(`${cpath}/converter`, c, `{ name: "${converterName}", version: "X.Y.Z" }`, `the converter must name ${converterName} and its exact version`));
       }
-      if (converted['lods'] !== undefined) {
+      // (A texture's is refused below, like any field it does not know.)
+      if (!texture && converted['lods'] !== undefined) {
         const lods = converted['lods'];
         const shares = Array.isArray(lods) && lods.length >= 1 && lods.length <= LOD_SCREEN_SIZES_MAX && lods.every((r, i) => typeof r === 'number' && r > 0 && r < 1 && (i === 0 || r < (lods[i - 1] as number)));
-        if (converted['format'] !== 'glb') errors.push(unexpectedField(`${cpath}/lods`, 'lods', 'only a GLB gets generated levels'));
-        else if (!shares) errors.push(fieldValue(`${cpath}/lods`, lods, `1-${LOD_SCREEN_SIZES_MAX} decreasing triangle shares in (0, 1)`, 'lods lists the triangle share of each generated level'));
+        if (!shares) errors.push(fieldValue(`${cpath}/lods`, lods, `1-${LOD_SCREEN_SIZES_MAX} decreasing triangle shares in (0, 1)`, 'lods lists the triangle share of each generated level'));
       }
       const known = texture ? ['format', 'sourceDigest', 'sourceByteLength', 'sourcePath', 'converter', 'encoding'] : ['format', 'sourceDigest', 'sourceByteLength', 'sourcePath', 'converter', 'lods'];
       for (const k of Object.keys(converted)) {
@@ -656,7 +656,7 @@ function canonicalConvertedFrom(c: ConvertedFrom): ConvertedFrom {
     sourceByteLength: c.sourceByteLength,
     ...(c.sourcePath !== undefined ? { sourcePath: c.sourcePath } : {}),
     converter: { name: c.converter.name, version: c.converter.version },
-    // A KTX2 texture's encoding; a GLB's generated levels.
+    // A KTX2 texture's encoding; a model's generated levels.
     ...('encoding' in c ? { encoding: c.encoding } : {}),
     ...('lods' in c && c.lods !== undefined ? { lods: [...c.lods] } : {}),
   } as ConvertedFrom;
