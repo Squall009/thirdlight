@@ -6,7 +6,7 @@
  */
 import type { BehaviorContext } from '@thirdlight/runtime';
 
-import { TELL, add, bodyOf, clamp, from, hits, length, look, meets, playerOf, scattered, score, shoot, stepOf, times, timeOf, toward, turn, turned, turnTo, unit, type Quat, type Vec3 } from '@lib/combat';
+import { TELL, add, bodyOf, clamp, from, hits, length, look, playerOf, scattered, score, shoot, stepOf, times, timeOf, toward, turn, turned, turnTo, unit, type Quat, type Vec3 } from '@lib/combat';
 
 export const properties = {
   group: property.string('sentries', { tooltip: 'When all of a group are down, the course opens the way on.' }),
@@ -69,6 +69,11 @@ export default {
       ctx.messages.send(TELL.there, p.group);
     }
     const [now, dt] = [timeOf(ctx), stepOf(ctx)];
+    // Whoever skips this part of the course leaves it switched off.
+    if (s.health > 0 && ctx.signals.on(`${p.group}-down`)) {
+      s.health = 0;
+      colour(s, ctx, p, DARK);
+    }
     if (s.health <= 0) {
       // Shut down: the barrel sinks.
       s.pitch = toward(s.pitch, 24, 60 * dt);
@@ -109,7 +114,7 @@ function sight(s: State, ctx: BehaviorContext, p: Record<string, any>, now: numb
   if (body === null || (ctx.health.get(player)?.current ?? 1) <= 0) return;
   const pose = ctx.world.worldTransform(ctx.entityId);
   const eye = add(pose.position, turned(pose.rotation, LENS));
-  const line = from(eye, body.eyes);
+  const line = from(eye, body[0].a);
   const ahead = turned(pose.rotation, [0, 0, 1]);
   const away = unit(line);
   if (length(line) > p.range || ahead[0] * away[0] + ahead[1] * away[1] + ahead[2] * away[2] < Math.cos((p.field * Math.PI) / 180)) return;
@@ -142,13 +147,9 @@ function fire(s: State, ctx: BehaviorContext, p: Record<string, any>, now: numbe
   const pose = ctx.world.worldTransform(ctx.entityId);
   const muzzle = add(pose.position, turned(pose.rotation, MUZZLE));
   const way = scattered(turned(pose.rotation, [0, 0, 1]), p.spread, ctx.random);
-  const player = playerOf(ctx);
-  const body = bodyOf(ctx, player);
-  const met = body === null ? null : meets(muzzle, way, body);
   ctx.effects.play('gun-flash', { position: [...muzzle], params: { out: way } });
   ctx.audio.play(p.shot_sound, { entityId: ctx.entityId, volume: 0.8, pitch: ctx.random.range(0.95, 1.05), refDistance: 5, maxDistance: 70 });
-  const came = shoot(ctx, { origin: muzzle, way, damage: p.damage, range: 60, muzzle, past: [ctx.entityId, p.foot, player], ...(met !== null ? { until: met.distance } : {}) });
-  if (met !== null && came >= met.distance - 0.01) ctx.health.damage(player, p.damage * (met.head ? 1.5 : 1), ctx.entityId);
+  shoot(ctx, { origin: muzzle, way, damage: p.damage, range: 60, muzzle, by: ctx.entityId, past: [ctx.entityId, p.foot] });
 }
 
 function colour(s: State, ctx: BehaviorContext, p: Record<string, any>, to: string): void {

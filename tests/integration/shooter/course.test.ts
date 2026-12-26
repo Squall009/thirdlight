@@ -9,12 +9,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { startHarness, type Harness } from '../m22-worker/harness';
+import { GUARDS, fights, isDown } from './depot';
 import { madeGame, type Any, type Game } from './kit';
 import { Player, type Doing, type Press, type Vec3 } from './player';
 
 const RATE = 120;
-/** The most steps the way may take (it takes about 85 s of play). */
-const LONGEST = 130 * RATE;
+/** The most steps the way may take (it takes about 115 s of play). */
+const LONGEST = 170 * RATE;
 
 let game: Game;
 beforeAll(async () => {
@@ -194,7 +195,16 @@ function* course(p: Player, told: Record<string, unknown>): Doing {
   }
   told.yard = [[...left], screen()];
 
-  yield* p.walk(-12.3, -31.4);
+  // The depot, over the first barrier behind its gate. The marked square counts once the guards are down.
+  yield* p.walk(-11.4, -34.6);
+  while (p.screen('player.health') < 1) yield {};
+  yield* reload(30);
+  yield* p.walk(-11.4, -38.6);
+  told.depot = screen();
+  yield* fights(p, () => GUARDS.every((g) => isDown(p, g)));
+  yield* p.wait(0.5);
+  told.guardsDown = screen();
+  for (const [x, z] of [[-9, -37.6], [3.8, -37.4], [3.8, -49.3], [8.9, -49.3], [11.6, -49.6], [11.6, -54.6], [12.3, -57.3]] as const) yield* p.walk(x, z);
   yield* p.wait(1);
   told.result = p.screen('result');
   yield* p.tap('again');
@@ -223,13 +233,13 @@ describe('the shooter starter\'s course', () => {
       boards: true, knife: 'Knife', dummyRocks: true,
       ammunition: [true, '/ 120'],
       barrier: ['5  The yard, 10 left', '▲ over it', 'crouch'], over: 'stand', down: 'crouch',
-      yard: [[], '5  The yard, All down'],
+      yard: [[], '6  The depot, 4 left'], depot: '6  The depot, 4 left', guardsDown: '6  The depot, All down',
       again: ['1  The range, 5 left', [-9, 0.9, 2.6], '30', '/ 120'],
     });
     expect(leans).toBeCloseTo(0.5, 1);
     expect(result.time).toMatch(/^\d:\d\d\.\d$/);
-    // One round at a time, aimed: none is wasted on what cannot be hit.
-    expect(parseInt(result.hits)).toBeGreaterThan(70);
+    // Aimed, one round at a time until the guards: few are wasted on what cannot be hit.
+    expect(parseInt(result.hits)).toBeGreaterThan(60);
 
     // What was pressed, played by the simulation in its worker.
     const worker = await startHarness('worker', { ...game.config, digestSteps: true, replay: player.frames });

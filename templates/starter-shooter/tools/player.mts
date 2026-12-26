@@ -30,6 +30,7 @@ export const CONTROLS: Command = {
         button('crouch', key('KeyC'), pad(1)),
         button('prone', key('KeyZ'), pad(13)),
         button('again', key('Enter'), pad(9)),
+        button('skip', key('KeyN'), pad(8)),
       ],
       cursor: { gameplay: 'locked' },
     },
@@ -39,7 +40,7 @@ export const CONTROLS: Command = {
 /** Where the player starts, and where it is put back on its feet: at the last of these it came by. Its yaw is the way it faces (0: +z). */
 const STARTS: readonly (readonly [name: string, at: Vec3, yaw: number])[] = [
   ['Start', START, 180], ['Start again, lane', [-1.4, START[1], 3.9], 90], ['Start again, doorway', [13.2, START[1], 3.4], 180],
-  ['Start again, boards', [7.4, START[1], -1.2], -90], ['Start again, yard', [3, START[1], -9.4], 180],
+  ['Start again, boards', [7.4, START[1], -1.2], -90], ['Start again, yard', [3, START[1], -9.4], 180], ['Start again, depot', [-7.2, START[1], -32.6], -129],
 ];
 
 export const player = (): Command[] => [
@@ -51,7 +52,7 @@ export const player = (): Command[] => [
     },
     ref: 'player',
   },
-  ...STARTS.map(([name, at, yaw]) => object(name, at, { playerSpawn: { yaw } })),
+  ...STARTS.map(([name, at, yaw]) => object(name, at, { playerSpawn: { yaw } }, { ref: name })),
   object('Eyes', [START[0], 1.7, START[2]], { virtualCamera: { rig: 'firstPerson', target: '$ref:player', yaw: 0, yawAction: 'look', leanAction: 'lean', leanDistance: 0.5, fovY: 60, near: 0.05, priority: 10 } }, { ref: 'eyes' }),
   script('player', 'soldier', { eyes: '$ref:eyes' }),
 ];

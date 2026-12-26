@@ -164,17 +164,35 @@ const crouch = move('Crouch', 2.4, true, (t) => ({ hips: [0, 0.5 + 0.004 * wave(
 /** Metres one round of steps takes it along, and how fast it goes there as the clip is played (m/s). */
 const STRIDE = 1.1;
 export const CROUCHED_SPEED = 1.5;
-/** A foot that stands while the body goes past it and then swings to the next step: how far ahead it is, and how high (0–1). */
-function pace(t: number, stands: number): { readonly along: number; readonly air: number } {
+/** A foot that stands while the body goes past it and then swings to the next step, `stride` metres on: how far ahead it is, and how high (0–1). */
+function pace(t: number, stands: number, stride = STRIDE): { readonly along: number; readonly air: number } {
   const u = t - Math.floor(t);
-  if (u < stands) return { along: STRIDE * (stands / 2 - u), air: 0 };
+  if (u < stands) return { along: stride * (stands / 2 - u), air: 0 };
   const k = (u - stands) / (1 - stands);
-  return { along: STRIDE * stands * (k * k * (3 - 2 * k) - 0.5), air: Math.sin(Math.PI * k) };
+  return { along: stride * stands * (k * k * (3 - 2 * k) - 0.5), air: Math.sin(Math.PI * k) };
 }
 const crouchWalk = move('Crouch walk', STRIDE / CROUCHED_SPEED, true, (t) => {
   const [l, r] = [pace(t, 0.58), pace(t + 0.5, 0.58)];
   const foot = (f: { along: number; air: number }, x: number): Foot => ({ at: [x, ANKLE + 0.11 * f.air + 0.12 * Math.max(0, -f.along - 0.12), f.along + 0.02], turn: [f.along < 0 ? -f.along * 110 : 14 * f.air, x * 40, 0], toes: f.along < 0 ? -f.along * 90 : 0, knee: [x * 1.6, 0.2, 1] });
   return { hips: [0.02 * wave(t, -0.05), 0.66 + 0.014 * wave(2 * t, 0.12), -0.1], pelvis: [14, 6 * wave(t, 0.25), 2 * wave(t)], back: [14, -14 - 9 * wave(t, 0.25), 0], head: [-24, 14 + 3 * wave(t, 0.25), 0], feet: [foot(l, 0.12), foot(r, -0.12)], held: { at: [-0.1, 0.9 + 0.012 * wave(2 * t), 0.36], turn: [30, 42, 0] } };
+});
+
+/** Beside and backward with the eyes on what is ahead: the knees a little bent, the feet low over the ground. */
+export const ASIDE_SPEED = 1.6;
+const ASIDE = 0.78;
+const aside = (name: string, way: 1 | -1): BodyClip => move(name, ASIDE / ASIDE_SPEED, true, (t) => {
+  const [l, r] = [pace(t, 0.56, ASIDE), pace(t + 0.5, 0.56, ASIDE)];
+  // One foot is ahead of the other, so they pass where they would meet.
+  const foot = (f: { along: number; air: number }, x: number, z: number): Foot => ({ at: [x + way * f.along, ANKLE + 0.055 * f.air, z], turn: [6 * f.air, x * 110, 0], toes: 0, knee: [x * 1.4 + way * f.along * 0.5, 0, 1] });
+  return { ...READY, hips: [0.018 * way * wave(2 * t, 0.1), 0.885 + 0.012 * wave(2 * t, 0.12), -0.01], pelvis: [4, 4 * wave(t, 0.25), way * 2], back: [7, -14 - 3 * wave(t, 0.25), -way * 2], held: CARRIED, feet: [foot(l, 0.11, 0.11), foot(r, -0.11, -0.1)] };
+});
+export const BACK_SPEED = 1.4;
+const BACKWARD = 0.92;
+const backward = move('Step back', BACKWARD / BACK_SPEED, true, (t) => {
+  const [l, r] = [pace(t, 0.58, BACKWARD), pace(t + 0.5, 0.58, BACKWARD)];
+  // The toes reach back first and the heel comes down after them.
+  const foot = (f: { along: number; air: number }, x: number): Foot => ({ at: [x, ANKLE + 0.06 * f.air + 0.1 * Math.max(0, f.along - 0.1), -f.along + 0.01], turn: [f.along > 0 ? f.along * 80 : 10 * f.air, x * 70, 0], toes: f.along > 0 ? f.along * 55 : 0, knee: [x * 1.5, 0, 1] });
+  return { ...READY, hips: [0.016 * wave(t, -0.05), 0.89 + 0.014 * wave(2 * t, 0.12), 0.02], pelvis: [5, 4 * wave(t, 0.25), 0], back: [8, -14 - 5 * wave(t, 0.25), 0], held: CARRIED, feet: [foot(l, 0.11), foot(r, -0.11)] };
 });
 
 /** Lying: the head is over the character's object, the legs lie behind. */
@@ -228,7 +246,7 @@ const down = move('Shut down', 1.3, false, (t) => {
   };
 });
 
-export const FIGURE: readonly BodyClip[] = [...carry, ...aim, fire, hit, reload, strike, ...small, ...smallAim, stab, crouch, crouchWalk, prone, crawl, down];
+export const FIGURE: readonly BodyClip[] = [...carry, ...aim, fire, hit, reload, strike, ...small, ...smallAim, stab, crouch, crouchWalk, aside('Step left', 1), aside('Step right', -1), backward, prone, crawl, down];
 
 // ---- what rides on its bones -------------------------------------------------------------------
 

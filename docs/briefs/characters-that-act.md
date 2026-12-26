@@ -35,7 +35,8 @@ and the samples' scripts are written to be read, changed and taken along.
 4. **Guards in the shooter sample.** Posts and rounds, alarm, cover, bursts in turns, flanking, falling back, a flinch
    and a fall when hit. The look and the movements are made (`first-person-shooter.md`, part 6).
 5. **People with a day** in a second sample: places to be and things to do there by the clock, who greets, makes way,
-   runs from danger and comes back. Then the scripts of 4 and 5 as a pack for any project.
+   runs from danger and comes back. Then the scripts of 4 and 5 as a pack for any project. *Not begun: the owner stopped
+   the work after part 4, to save tokens (2026-12-26). What it still needs is at the end of this page.*
 
 ## Rules it is built by
 
@@ -128,3 +129,42 @@ so neither a crowd nor a fight makes a step late.
 Tried and let go: how much of somebody shows taken from all six points of their body from the first look on, though only
 two had been looked at (it took a third longer to notice anybody), and a pace of its own for the first search for a place
 (0.6 ms less in its worst step, the answer twice as late).
+
+### 4. Guards in the shooter sample (2026-12-26)
+
+The course has a sixth part, the depot: containers, a shelter and some twenty things to hide behind, two guards on
+rounds and two at a post, and a key that skips to it. Nothing there is marked for them. They are one script (`guard`:
+what it does and what next, how its body does it) over `senses`, `walker` and `ctx.nav`, and a list in the library of
+whose turn it is, which everyone keeps for himself from the messages all of them hear.
+
+Played by a computer player and looked at in pictures and a clip of the exported game: they notice somebody at the gate
+after some tenths of a second, call out, are behind cover two to four seconds later, come out by turns, kneel where the
+cover is low, reload behind it, come round the side of who stays put, stagger and go down, and come to look where they
+last saw or heard somebody. Somebody who stands still at the gate lasts about six seconds once they have seen them,
+crouched behind the first barrier about seventeen; a player who shoots well puts all four down.
+
+| What | Measured in the simulation here (one CPU core of a build machine) |
+|---|---|
+| A step of the whole course with the four asleep, and in the fight | 2.0 ms; 1.9 to 2.5 ms |
+| The longest step after the first one | 7.4 ms |
+
+What the engine lacked for it, each for anybody's characters: animators are told which way somebody goes from where they
+face (`velocityX`, `velocityZ`), so that who keeps the eyes on something steps aside and back. Found on the way: D2543.
+
+Tried and let go: aiming at where the player must be behind a wall (a row of guards who point their rifles at concrete),
+and the alarm outlasting the player (who starts again was met at the gate).
+
+### 5. What people with a day still need
+
+The engine's part is there: ways, legs, eyes, ears, places out of sight. Missing are, in the street sample:
+
+- a clock of the day that everybody reads, and one script that takes a person through a list of places by it: where, from
+  when, what they do there;
+- the movements for that: sitting, handing something over, working at a stall, greeting, cowering (talking, listening,
+  waiting and complaining are there);
+- what they do when something happens: greet who comes near, look at a noise, run from a shot to a place out of sight
+  (`findPlaces`), tell the others, come back when it is quiet;
+- people far away thinking less often, measured with the street's 68;
+- then the scripts of both samples as a pack for any project.
+
+One pull request for the street, a small one for the pack.

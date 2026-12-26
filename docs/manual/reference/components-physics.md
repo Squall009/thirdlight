@@ -268,7 +268,7 @@ Makes this object a person or an animal that can be bumped into: players and oth
 | `returns` | bool | `true` |  | **Goes back.** It goes back to where it was pushed from, or to its way if it is walking one. Off: it stays where it was pushed to. (scripts read) |
 | `returnDelay` | number | `0.8` | 0 – 600, step 0.1, s | **After.** How long after the last push it starts back (while it goes back at all). (scripts read) |
 | `returnSpeed` | number | `1.2` | 0.05 – 50, step 0.1, m/s | **Speed.** How fast it goes back. (scripts read) |
-| `animate` | bool | `true` |  | **Drives animators.** The animators on it and on what is below it get "speed", "grounded" and "velocityY" as a player's do, and the trigger "bumped" with "bumpX" and "bumpZ" (where it was pushed to, from its own point of view: 1 is right and 1 is forward). Off: scripts set them. (scripts read) |
+| `animate` | bool | `true` |  | **Drives animators.** The animators on it and on what is below it get "speed", "velocityX", "velocityY", "velocityZ" and "grounded" as a player's do, and the trigger "bumped" with "bumpX" and "bumpZ" (where it was pushed to, from its own point of view: 1 is right and 1 is forward). Off: scripts set them. (scripts read) |
 | `impactSpeed` | number | `1` | 0 – 100, step 0.1, m/s | **Impact speed.** A bump in which the two come together at least this fast is heard, and sends the "impact" event to both (scripts, event sounds). (scripts read) |
 | `impactSound` | asset id (audio) |  |  | **Impact sound.** What a knock sounds like: heard from where it hit, louder the harder it was. (scripts read) |
 | `impactVolume` | number | `1` | 0 – 1, step 0.05 | **Impact volume.** How loud a hard knock is. (scripts read) |
