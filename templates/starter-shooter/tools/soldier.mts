@@ -9,8 +9,9 @@ import type { AnimatorClipRef } from '@thirdlight/project-model';
 
 import { BodyRig } from '../../starter-climb/tools/body.mts';
 import { skeletonOf } from '../../starter-climb/tools/clip-file.mts';
+import { about, add, rotate, turns } from '../../starter-motion/tools/math.mts';
 import { SCENE, type Command } from './commands.mts';
-import { CRAWLED_SPEED, CROUCHED_SPEED, WEAPON_HAND, inHand } from './figure.mts';
+import { CRAWLED_SPEED, CROUCHED_SPEED, WEAPON_HAND, bonesOf, inHand, type Hung } from './figure.mts';
 import { START } from './level.mts';
 
 /** The bones over the hips: what the hands do goes on over how the legs go. */
@@ -87,16 +88,27 @@ export function bodyAnimator(clip: Clips): Command {
 /** The back and the head go up and down with the view. */
 export const LOOKS = { chest: { bone: 'chest', yaw: 0, pitch: 35 }, head: { bone: 'head', yaw: 0, pitch: 25 }, turnSpeed: 720 };
 
+const DOWN = about([1, 0, 0], Math.PI / 2);
+/** Short weapons, as the Scene view shows them: at the belt. */
+const AT_THE_BELT: Readonly<Record<string, Hung>> = { pistol: { at: [-0.19, 0.01, 0.02], turn: DOWN }, knife: { at: [0.18, 0.06, 0.03], turn: DOWN } };
+
 /** The weapons in the body's hand, `carried-<weapon>`; each weapon's script shows its own while it is out. */
 export function carried(root: string, weapons: readonly { readonly id: string; readonly name: string }[]): Command[] {
-  const { at, turn } = inHand(new BodyRig(skeletonOf(join(root, 'assets', 'Character.glb'))));
+  const rig = new BodyRig(skeletonOf(join(root, 'assets', 'Character.glb')));
+  const { at, turn } = inHand(rig);
+  const hand = bonesOf(rig).get(WEAPON_HAND)!;
+  // The game hangs them on the hand. The Scene view shows them where they are by themselves: there too, or at the belt.
+  const inTheHand: Hung = { at: add(hand.at, rotate(hand.turn, at)), turn: turns(hand.turn, turn) };
   const short = (values: readonly number[]): number[] => values.map((v) => Math.round(v * 1e5) / 1e5);
-  return weapons.map(({ id, name }) => ({
-    op: 'createEntity',
-    args: {
-      sceneId: SCENE, kind: 'model', name: `${name} on the body`, parentId: '$ref:weapons', model: { asset: { assetId: `${id}-carried` } }, transform: { position: START },
-      components: { socketAttach: { target: '$ref:player', node: WEAPON_HAND, position: short(at), rotation: turn } },
-    },
-    ref: `carried-${id}`,
-  }));
+  return weapons.map(({ id, name }) => {
+    const seen = AT_THE_BELT[id] ?? inTheHand;
+    return {
+      op: 'createEntity',
+      args: {
+        sceneId: SCENE, kind: 'model', name: `${name} on the body`, parentId: '$ref:weapons', model: { asset: { assetId: `${id}-carried` } }, transform: { position: short(add(START, seen.at)), rotation: seen.turn },
+        components: { socketAttach: { target: '$ref:player', node: WEAPON_HAND, position: short(at), rotation: turn } },
+      },
+      ref: `carried-${id}`,
+    };
+  });
 }
