@@ -122,6 +122,15 @@ export {
   // A player character added while the world runs.
   type AddedCharacter3D,
   type CharacterControllerTuning,
+  // Loose bodies (they fall, roll and are pushed) and what they do to characters.
+  type BodyKnock3D,
+  type BodyMeeting3D,
+  type CharacterPush3D,
+  type LooseBodies3D,
+  type LooseBodyMoved,
+  type LooseBodySpec3D,
+  type LooseBodyState3D,
+  type LooseBodyTurn,
 } from './ports';
 export { DuplicateMoveError, PhaseViolationError } from './guard';
 export {
@@ -315,7 +324,7 @@ export type { BehaviorCharacter, CharacterWalkOptions, BehaviorLook, BehaviorLoo
 export type { EntityLook } from './primitives';
 export { CHARACTER_IMPULSE_MAX, type ArrivalTarget, type StandingPlace } from './character-placement';
 export { LOOK_MAX_EMISSIVE_INTENSITY, MAX_LOOK_OVERRIDES } from './primitives';
-export type { BehaviorCollectible, BehaviorHealth, BehaviorHitbox, BehaviorPatrol, CollectEventRecord, ContactEventRecord, HealthEventRecord, PatrolEventRecord, PrimitiveEventRecord } from './types';
+export type { BehaviorBody, BehaviorCollectible, BehaviorHealth, BehaviorHitbox, BehaviorPatrol, BodyMotion, CollectEventRecord, ContactEventRecord, HealthEventRecord, ImpactEventRecord, PatrolEventRecord, PrimitiveEventRecord } from './types';
 // ctx.random (seeded, replay-safe) and ctx.world queries.
 export { DEFAULT_RANDOM_SEED, MAX_RANDOM_STREAMS, randomSeedOf } from './random';
 export type { BehaviorRandom, BehaviorRandomStream } from './types';
@@ -327,7 +336,8 @@ export { character3DPhysicsOf } from './scene-set';
 // The camera framework — the script API, the brain and its pure rig maths (the editor's frustum previews use it).
 export type { BehaviorCamera, BehaviorCameraState, CameraBlendOptions } from './types';
 export type { CameraFocus } from './camera-focus';
-export { CameraBrain, MAX_SHAKE_IMPULSES, type CameraPathData, type CameraViewInfo, type CameraWorld, type VirtualCameraData, type VirtualCameraState } from './camera-brain';
+export { MAX_SHAKE_IMPULSES, MAX_VIEW_KICKS } from './camera-impulses';
+export { CameraBrain, type CameraPathData, type CameraViewInfo, type CameraWorld, type VirtualCameraData, type VirtualCameraState } from './camera-brain';
 // Auto-exposure: the look a view carries (the brain blends it) and the adaptation the renderer runs.
 export { adaptExposure, blendExposureLook, cameraExposureLook, exposureRange, meteredLogLuminance, meterWeight, targetExposure, EXPOSURE_KEY, METER_MIN_LUMINANCE, type ExposureLook } from './auto-exposure';
 // Environment presets — the blend state (simulation) and the blended look (renderer, editor preview).
@@ -394,6 +404,8 @@ export {
   AUDIO_VOICES_DEFAULT,
   MAX_INPUT_BINDINGS,
   PAD_BINDING_KINDS,
+  POINTER_UNITS,
+  UNIT_BINDING_KINDS,
   DECAL_LIMITS,
   decalNormalFade,
   decalEdgeFade,

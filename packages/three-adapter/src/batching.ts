@@ -22,7 +22,8 @@
  * batchable this frame: hidden, transparent (it needs back-to-front sorting;
  * a mesh decal does not: its group draws in its decal order, `mesh-decals.ts`),
  * skinned outside the palette pool (or bound otherwise than its group, or
- * wearing its own material copy), morphed, several materials, a custom `onBeforeRender`, a render
+ * wearing its own material copy or one that reads object space or the instance's
+ * number), morphed, several materials, a custom `onBeforeRender`, a render
  * order, other layers, per-object material parameters (a graph material's
  * `materialParams` are per-object uniforms, as are the values scripts set
  * while the game runs), a see-through subject's (`see-through.ts`; a sprite's
@@ -90,9 +91,10 @@ import { SURFACE_READ } from './surface-cache-lookup';
 import { SURFACE_READ_KEY, surfaceSlotOf } from './surface-cache-read';
 import { meshDecalRenderOrder } from './mesh-decals';
 import { OCCLUDER_EARLY_RENDER_ORDER, occluderMarksOf, setOccluderMarks } from './occluders';
-import { DECAL_LAYERS_KEY } from './projected-decals';
-import { OVERRIDES_KEY, RUNTIME_VALUES_KEY } from './material-graph';
+import { DECAL_LAYERS_KEY, objectDecalLayers } from './projected-decals';
+import { OWN_DRAW_KEY, OVERRIDES_KEY, RUNTIME_VALUES_KEY } from './material-graph';
 import { OWN_MATERIAL_KEY } from './node-materials';
+import { castByPass } from './pass-casters';
 import { SKIN_DRAW_KEY, type SkinDraw } from './skin-draw';
 import { groupBindOf, SKIN_POOL_KEY, type SkinPalettes } from './skin-palettes';
 import { isStaticCaster, STATIC_CASTER_KEY } from './shadow-casters';
@@ -110,7 +112,7 @@ export const BATCH_KEY = '__tlBatch';
 /** What a host puts under {@link BATCH_KEY}. */
 export type BatchHint = true | { readonly geometry: THREE.BufferGeometry; readonly scale: readonly [number, number, number] | readonly number[] };
 
-/** `mesh.userData[ISOLATED_DRAW_KEY]`: the mesh belongs to an object an edit mode isolates (isolation-view.ts): drawn on its own meanwhile. */
+/** `mesh.userData[ISOLATED_DRAW_KEY]`: the mesh belongs to an object an edit mode isolates (isolation-view.ts) or the view is inside of (left-out-view.ts): drawn on its own meanwhile. */
 export const ISOLATED_DRAW_KEY = '__tlIsolatedDraw';
 
 /** Where a member's own layer mask is kept while it is batched. */
@@ -232,7 +234,8 @@ const DEFAULT_ON_BEFORE_RENDER = THREE.Object3D.prototype.onBeforeRender;
 /**
  * Why a skinned mesh is not drawn from the palette pool (null: it may be): its character is not on the pool, or only
  * past the device's limit; its bind is not attached (the pool's world-space palettes stand for an attached bind) or
- * not its group's; it wears its own material copy (a look override: drawn as its character's own).
+ * not its group's; it wears its own material copy (a look override: drawn as its character's own) or one that reads
+ * its vertices in its own space (a batch's come out of the palettes in the world's) or its number in the draw.
  */
 function poolRefusal(mesh: THREE.SkinnedMesh): string | null {
   const pool = mesh.userData[SKIN_POOL_KEY] as SkinPalettes | undefined;
@@ -242,6 +245,7 @@ function poolRefusal(mesh: THREE.SkinnedMesh): string | null {
   const bind = groupBindOf(mesh.geometry);
   if (bind === null || !bind.equals(mesh.bindMatrix)) return 'bind';
   if (mesh.userData[OWN_MATERIAL_KEY] === true) return 'own material';
+  if ((mesh.material as THREE.Material | undefined)?.userData?.[OWN_DRAW_KEY] === true) return 'reads object space or index';
   return null;
 }
 
@@ -298,6 +302,7 @@ function drawGeometryOf(mesh: THREE.Mesh, hint: BatchHint): THREE.BufferGeometry
 export function batchKeyParts(mesh: THREE.Mesh): BatchKeyParts | null {
   if (batchRefusal(mesh) !== null) return null;
   const hint = mesh.userData[BATCH_KEY] as BatchHint;
+  const skinned = (mesh as THREE.SkinnedMesh).isSkinnedMesh === true;
   return {
     geometry: drawGeometryOf(mesh, hint),
     material: mesh.material as THREE.Material,
@@ -307,12 +312,13 @@ export function batchKeyParts(mesh: THREE.Mesh): BatchKeyParts | null {
     lightLayers: objectLightLayers(mesh),
     localLights: objectLocalLights(mesh),
     room: roomKeyOf(mesh),
-    decalLayers: mesh.userData[DECAL_LAYERS_KEY] as number | undefined,
+    // A skinned mesh's default is not its batch's, which is no `SkinnedMesh`: said on the draw.
+    decalLayers: skinned ? objectDecalLayers(mesh) : (mesh.userData[DECAL_LAYERS_KEY] as number | undefined),
     decalOrder: meshDecalRenderOrder(mesh),
     occluder: occluderMarksOf(mesh),
     seeThrough: objectSeeThrough(mesh),
     surfaceRead: mesh.userData[SURFACE_READ_KEY] as number | undefined,
-    skinned: (mesh as THREE.SkinnedMesh).isSkinnedMesh === true,
+    skinned,
     sprite: mesh.userData[SPRITE_ROW_KEY] === undefined ? null : isStaticCaster(mesh) ? 'still' : 'live',
     own: drawnForItself(mesh) ? mesh : null,
   };
@@ -590,13 +596,18 @@ function kindDrawOptions(g: Group): { paletteBases?: true; sphere?: THREE.Sphere
   return { paletteBases: true, sphere: g.sphere };
 }
 
-/** A group's draw that has a program of its own kind is handed to the host. A skinned one reads its members' pool and their bind (they share both: a member bound otherwise is not one). */
-function markKindDraw(g: Group, mesh: THREE.Mesh, made: Pick<AutoBatcherOptions, 'skinnedMade' | 'spritesMade'>): void {
+/**
+ * A group's draw that has a program of its own kind is handed to the host. A skinned one reads its members' pool and
+ * their bind (they share both: a member bound otherwise is not one), and each shadow map draws the members it takes.
+ */
+function markKindDraw(g: Group, inst: AttributeInstancedMesh, made: Pick<AutoBatcherOptions, 'skinnedMade' | 'spritesMade'>): void {
+  const { mesh } = inst;
   if (g.parts.sprite !== null) made.spritesMade?.(mesh);
   if (g.sphere === null) return;
   const first = g.members[0]!.mesh;
   const draw: SkinDraw = { pool: first.userData[SKIN_POOL_KEY] as SkinPalettes, bind: groupBindOf(first.geometry)! };
   mesh.userData[SKIN_DRAW_KEY] = draw;
+  if (mesh.castShadow) castByPass(inst, g.parts.geometry);
   made.skinnedMade?.(mesh);
 }
 
@@ -666,12 +677,13 @@ class MovedMembers {
     this.listed.length = 0;
   }
 
-  /** Copy `m`'s draw matrix into its slot of its batch, and list it when that moves it; true when it did. */
-  move(array: Float32Array, m: Member): boolean {
+  /** Copy `m`'s draw matrix into its slot of its batch, and list it when that moves it (a skinned batch or one of sprites asks for no list); true when it did. */
+  move(inst: AttributeInstancedMesh, m: Member): boolean {
+    const { array } = inst;
     const o = m.slot * 16;
     for (let k = 0; k < 16; k += 1) this.before[k] = array[o + k]!;
     if (!writeDrawMatrix(array, m)) return false;
-    if (m.lastPlace > 0 || !motionVectorsInstalled()) return true;
+    if (m.lastPlace > 0 || inst.lastPlaces === null || !motionVectorsInstalled()) return true;
     m.lastPlace = this.places.add(this.before, 0);
     this.listed.push(m);
     return true;
@@ -971,7 +983,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       mesh.receiveShadow = g.parts.receiveShadow;
       markGroupDraw(mesh, g.parts);
       markBatch(g, mesh);
-      markKindDraw(g, mesh, options);
+      markKindDraw(g, inst, options);
       // A decal group draws in its decal order (its material's and its members' own; mesh-decals.ts).
       mesh.renderOrder = g.parts.decalOrder ?? 0;
       // Picking goes to the members (they keep their entity ids); the batch is drawn only.
@@ -1124,7 +1136,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
         }
         // Its slot is written first: until then it says where the member was drawn last, also of one that leaves for another cell's batch.
         const inst = m.batched ? g.inst : null;
-        const moved = inst !== null && moves.move(inst.array, m);
+        const moved = inst !== null && moves.move(inst, m);
         if (g.detailed) {
           const { cx, cy, cz } = m;
           cellOf(m);

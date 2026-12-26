@@ -42,11 +42,11 @@ tuned. In order of what they usually bring:
    material merge into one draw per area even when their models differ.
    Texture arrays and trim sheets make that possible
    ([Plan and make a game's assets](game-assets.md)).
-5. **Characters: share parts and sheets.** A character's worn parts are a
-   draw each per pass, and are drawn together only where several characters
-   wear the same part. Fewer slots, shared parts and no shadow from small
-   ones are what a crowd needs
-   ([Character parts](../features/animation.md#character-parts)).
+5. **Characters: few models, many copies.** All copies of a character are
+   drawn together, and so are the parts they share: a draw for each different
+   mesh, not for each character. A crowd needs few models, one material on
+   each, few slots, shared parts, no shadow from small ones, and levels of
+   detail ([Crowds](../features/animation.md#crowds)).
 6. **Shadows are drawn again for each light.** Few shadowed lamps, a range
    on every light, no shadows from small things. Things that stand still
    are cheap in the sun's shadow; things that move are drawn every frame.

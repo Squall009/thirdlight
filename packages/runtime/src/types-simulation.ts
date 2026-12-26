@@ -9,7 +9,7 @@ import type { BehaviorIntent, BehaviorLogLevel, IntentSet } from './intents';
 import type { ErrorCode } from './errors';
 import type { CharacterClearanceResult3D, PhysicsPort3D, PhysicsStepClient, PhysicsVec3, RaycastHit3D, Vec2 } from './ports';
 import { type BehaviorSceneControl, type GameplaySettings, type RuntimeSnapshot } from './types-scene';
-import { type AnimatorEventRecord, type BehaviorAnimatorControl, type BehaviorApp, type BehaviorCamera, type BehaviorCharacter, type BehaviorCollectible, type BehaviorDialogue, type BehaviorEnvironment, type BehaviorGameState, type BehaviorHealth, type BehaviorHitbox, type BehaviorLifecycle, type BehaviorLook, type BehaviorModes, type BehaviorPatrol, type BehaviorSignals, type BehaviorSockets, type BehaviorTagQuery, type BehaviorTimeline, type BehaviorUi, type BehaviorStats, type BehaviorDisplay, type BehaviorLighting } from './types-behavior-world';
+import { type AnimatorEventRecord, type BehaviorAnimatorControl, type BehaviorApp, type BehaviorCamera, type BehaviorCharacter, type BehaviorCollectible, type BehaviorBody, type BehaviorDialogue, type BehaviorEnvironment, type BehaviorGameState, type BehaviorHealth, type BehaviorHitbox, type BehaviorLifecycle, type BehaviorLook, type BehaviorModes, type BehaviorPatrol, type BehaviorSignals, type BehaviorSockets, type BehaviorTagQuery, type BehaviorTimeline, type BehaviorUi, type BehaviorStats, type BehaviorDisplay, type BehaviorLighting } from './types-behavior-world';
 import { type BehaviorAudio, type BehaviorDecals, type BehaviorEffects, type BehaviorMessageControl, type BehaviorSave, type BehaviorSpawnControl, type DebugCommandArgs, type DebugCommandOptions, type PrimitiveEventRecord, type TriggerEventRecord } from './types-behavior';
 
 /** Config accepted by `instantiateRuntime` (strict shape). */
@@ -303,6 +303,8 @@ export interface StepContext {
   readonly hitbox?: BehaviorHitbox;
   /** Collectibles (`ctx.collectible`). */
   readonly collectible?: BehaviorCollectible;
+  /** The objects physics moves (`ctx.body`). */
+  readonly body?: BehaviorBody;
   /** The character (`ctx.character`). */
   readonly character?: BehaviorCharacter;
   /** Per-object look overrides (`ctx.look`). */
@@ -321,6 +323,12 @@ export interface StepContext {
    * Absent: world axes (the input's y pushes along −Z, its x along +X).
    */
   readonly cameraYaw?: number;
+  /**
+   * The way an object faces to look where the view does (radians about +Y, 0
+   * facing +Z), while the live camera's target is that object; undefined
+   * otherwise. A controller that faces the view reads it.
+   */
+  readonly viewFacing?: (entityId: string) => number | undefined;
   /** The virtual cameras (`ctx.camera`; a scene without one answers false/null). */
   readonly camera?: BehaviorCamera;
   /** Sockets (`ctx.sockets`). */

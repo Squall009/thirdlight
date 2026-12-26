@@ -51,6 +51,7 @@ Implicit conversions:
 - On disable (`event.disable`): Runs when this object is switched off (itself or an object above it) or leaves the game.
 - On destroy (`event.destroy`): Runs when this object has left the game (destroyed, or its scene unloaded), after On disable. The object is already gone; a restart does not run it.
 - On contact (`event.contact`): Runs once per contact (or separation) of a hitbox this script owns — on its object, below it, or named by one of its entity variables — with another hitbox or the character, in the step after it happened.
+- On impact (`event.impact`): Runs once per hit of an object this script owns — its object, one below it, or named by one of its entity variables — in the step after it happened: a physics body that was knocked harder than its impact speed, or anything such a body ran into. Speed is how much the body was slowed or thrown (m/s).
 - On UI event (`event.ui`): Runs once per UI event of this step (a button's event, a submitted input, a document shown or hidden), filtered by event name when set.
 
 <a id="node-behavior--event-start"></a>
@@ -278,6 +279,26 @@ Fields:
 |---|---|---|---|---|
 | `when` | When | enum | `"contact"` | `contact`, `separate` |
 | `entity` | Only hitbox (empty: any) | string | `""` | ≤ 64 chars |
+
+<a id="node-behavior--event-impact"></a>
+### On impact (`event.impact`)
+
+Runs once per hit of an object this script owns — its object, one below it, or named by one of its entity variables — in the step after it happened: a physics body that was knocked harder than its impact speed, or anything such a body ran into. Speed is how much the body was slowed or thrown (m/s).
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `entity` (string)
+- `other` (string)
+- `speed` (number)
+- `point` (vector)
+- `normal` (vector)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entity` | Only object (empty: any) | string | `""` | ≤ 64 chars |
 
 <a id="node-behavior--event-ui"></a>
 ### On UI event (`event.ui`)
@@ -1798,64 +1819,4 @@ Fields:
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
 | `index` | index | number | `0` | -1000000000 – 1000000000 |
-| `of` | Items | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
-
-<a id="node-behavior--list-add"></a>
-### Add item (`list.add`)
-
-The list with an item added at the end (at most 1024 items: more is a script error).
-
-Inputs:
-
-- `list` (list)
-- `item` (number): type from field `of`
-
-Outputs:
-
-- `list` (list)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `of` | Items | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
-
-<a id="node-behavior--list-remove"></a>
-### Remove item (`list.remove`)
-
-The list without the item at an index.
-
-Inputs:
-
-- `list` (list)
-- `index` (number)
-
-Outputs:
-
-- `list` (list)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `index` | index | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--list-contains"></a>
-### List contains (`list.contains`)
-
-true when an item equals the value.
-
-Inputs:
-
-- `list` (list)
-- `item` (number): type from field `of`
-
-Outputs:
-
-- `result` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
 | `of` | Items | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |

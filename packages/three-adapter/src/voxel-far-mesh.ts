@@ -63,7 +63,7 @@ import { FarStagedChanges, type FarStagedNode } from './voxel-far-staging';
 import { FarCover, farClipPosition } from './voxel-far-common';
 import { FarFeedback, farFeedbackMismatch, FarRegionOwners, type FarFeedbackRenderer, type FarFeedbackResult } from './voxel-far-feedback';
 import { FarFineShade, type FarFineTexture } from './voxel-far-fine-shade';
-import { FarLiquidView, type FarLiquidLook } from './voxel-far-liquid';
+import { FarLiquidView, type FarFluidLooks } from './voxel-far-liquid';
 import { FarSeaView } from './voxel-far-sea';
 import { FarGasView } from './voxel-far-gas';
 import { FarRingHides } from './voxel-far-rings';
@@ -129,8 +129,10 @@ export interface VoxelFarViewOptions {
   readonly onSeen?: (seen: FarSeenWire) => void;
   /** What fine bricks' hits read of the texture sets (default `full`; voxel-far-fine-shade.ts). */
   readonly fineTexture?: FarFineTexture;
-  /** How a liquid looks from far (its fluid block as the near fluid shader draws it; absent: no far water is drawn). */
-  readonly liquidLook?: (material: number) => FarLiquidLook;
+  /** The liquids' far water programs (the page's liquid looks, near and far alike; absent: no far water is drawn). */
+  readonly liquids?: FarFluidLooks;
+  /** Whether the view draws shadows (far water receives them). */
+  readonly shadows?: boolean;
   /** How a gas looks from far (its material table entry, as the march reads it; absent: no far fog is drawn). */
   readonly gasLook?: (material: number) => FogSlotLook;
   /**
@@ -288,8 +290,14 @@ export class VoxelFarView {
     // and its bricks and media stand where the GPU puts them, not where their geometry is.
     this.root.raycast = () => false;
     this.palette = new FarBrickPalette(opts.surface, opts.glows, opts.looks);
-    this.cover = new FarCover(opts.grid, opts.origin, opts.renderer);
-    this.media = new FarMediaViews(opts.grid, opts.liquidLook === undefined ? null : new FarLiquidView(opts.grid, opts.origin, this.cover, opts.liquidLook), opts.gasLook === undefined ? null : new FarGasView(opts.grid, opts.origin, opts.gasLook));
+    const { grid, origin, liquids } = opts;
+    this.cover = new FarCover(grid, origin, opts.renderer);
+    // Handed before its first frame, as the far draws are: its programs are built ahead.
+    const fresh = (mesh: THREE.Mesh, alive: () => boolean): void => {
+      const warm = opts.warm?.() ?? null;
+      if (warm !== null) warm.sink(meshWarmDraw('far', () => [mesh], warm.built, { alive }));
+    };
+    this.media = new FarMediaViews(grid, liquids === undefined ? null : new FarLiquidView({ grid, origin, cover: this.cover, looks: liquids, shadows: opts.shadows === true, fresh }), opts.gasLook === undefined ? null : new FarGasView(grid, origin, opts.gasLook));
     for (const v of [this.media.liquid, this.media.gas]) if (v !== null) this.root.add(v.root);
   }
 

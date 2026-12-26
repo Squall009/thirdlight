@@ -55,7 +55,6 @@ function world(slots: Record<string, string>, lod?: ModelLodSettings): World {
     loader: createGltfLoaderPort(),
     modelEntities: new Map([['c1', RIG]]),
     modelAnimationEntities: new Map(),
-    modelShared: new Set(['c1']),
     modelParts: new Map([['c1', Object.fromEntries(Object.entries(slots).map(([k, a]) => [k, { asset: a }]))]]),
     resources: createResourceManager(),
     holderFor: (id) => graph.nodeFor(id) ?? null,

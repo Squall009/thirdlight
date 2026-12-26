@@ -16,7 +16,7 @@
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
-import { compileEffect, EFFECT_MOVERS, EffectInstance, Rng, type EffectMover, type EffectOrigin, type EffectProgram, type StepInput, type SystemProgram } from '@thirdlight/effects';
+import { compileEffect, EFFECT_MOVERS, EffectInstance, FLOCK_STEPS, Rng, type EffectMover, type EffectOrigin, type EffectProgram, type StepInput, type SystemProgram } from '@thirdlight/effects';
 
 import { releaseStorage } from './dispose';
 import { cpuSystemsOf, GpuSystem, MAX_RUNS, SLOT_FLAG_RESET, SLOT_FLAG_STEP, type GpuDepthUniforms, type GpuParticleBuffers, type GpuSlotReader, type SharedUniforms } from './effects-gpu';
@@ -36,9 +36,9 @@ export function batchSlots(particlesPerPlay: number): number {
 }
 
 /**
- * A slot's rows (vec4) in the slot table: time, origin (with whether the play spawns in the position's w), the previous
- * position (with how many movers in its w), wind; then parameters; then births per GPU system; then the movers, when a
- * system flees them.
+ * A slot's rows (vec4) in the slot table: time, origin (with whether the play spawns in the position's w, and the step's
+ * number in the scale's), the previous position (with how many movers in its w), wind; then parameters; then births per
+ * GPU system; then the movers, when a system flees them.
  */
 export const SLOT_ROW = { time: 0, position: 1, rotation: 2, scale: 3, previous: 4, wind: 5, gust: 6, params: 7 } as const;
 
@@ -85,6 +85,8 @@ export interface SlotStep {
   /** Cycle time at the step's start (the reference evaluates the step there). */
   time: number;
   worldTime: number;
+  /** How many steps the play took before this one (a flock's cells have places of their own each step). */
+  step: number;
   flags: number;
   current: EffectOrigin;
   previousPosition: readonly number[];
@@ -108,6 +110,7 @@ export function writeSlotStep(t: SlotTable, slot: number, s: SlotStep): void {
   f.set(s.current.rotation.slice(0, 4), o);
   o = at(t, slot, SLOT_ROW.scale);
   f.set(s.current.scale.slice(0, 3), o);
+  f[o + 3] = s.step % FLOCK_STEPS;
   o = at(t, slot, SLOT_ROW.previous);
   f.set(s.previousPosition.slice(0, 3), o);
   if (t.layout.movers === null) return;
@@ -293,6 +296,7 @@ export class GpuEffectBatch {
         };
       },
       flags: (slot: N): N => row(slot, SLOT_ROW.time).w,
+      step: (slot: N): N => TSL.uint(row(slot, SLOT_ROW.scale).w),
       spawn: (slot: N, gpuIndex: number) => {
         const r0 = layout.spawn[gpuIndex]!;
         const head = row(slot, r0).toVar();
@@ -536,7 +540,7 @@ export class GpuEffectExecutor {
   resetNow(renderer: THREE.WebGPURenderer): void {
     if (!this.needsReset) return;
     const o = this.planner.origins().current;
-    writeSlotStep(this.batch.table, this.slot, { dt: 0, time: 0, worldTime: 0, flags: SLOT_FLAG_RESET, current: o, previousPosition: o.position, playing: this.planner.spawning() });
+    writeSlotStep(this.batch.table, this.slot, { dt: 0, time: 0, worldTime: 0, step: 0, flags: SLOT_FLAG_RESET, current: o, previousPosition: o.position, playing: this.planner.spawning() });
     this.batch.systems.forEach((s, j) => writeSlotSpawn(this.batch.table, this.slot, j, s.capacity, undefined));
     this.batch.markStepped(this.slot);
     this.needsReset = false;
@@ -550,11 +554,11 @@ export class GpuEffectExecutor {
     const playing = this.planner.spawning();
     this.planner.step(dt, input);
     const { current } = this.planner.origins();
-    // The reference evaluates the step with the time at its start (cycle time of t0).
+    // The reference evaluates the step with the time at its start (cycle time of t0) and its number from there.
     const t0 = this.planner.time - dt;
     const D = this.effect.duration;
     const t = this.batch.table;
-    writeSlotStep(t, this.slot, { dt, time: this.effect.loop ? t0 % D : Math.min(t0, D), worldTime: input.worldTime ?? t0, flags: this.needsReset ? SLOT_FLAG_RESET : SLOT_FLAG_STEP, current, previousPosition: before.position, playing, ...(input.movers !== undefined ? { movers: input.movers } : {}) });
+    writeSlotStep(t, this.slot, { dt, time: this.effect.loop ? t0 % D : Math.min(t0, D), worldTime: input.worldTime ?? t0, step: this.planner.stepIndex - 1, flags: this.needsReset ? SLOT_FLAG_RESET : SLOT_FLAG_STEP, current, previousPosition: before.position, playing, ...(input.movers !== undefined ? { movers: input.movers } : {}) });
     this.needsReset = false;
     const plans = this.planner.plans();
     this.batch.systems.forEach((s, j) => writeSlotSpawn(t, this.slot, j, s.capacity, plans[s.program.index]));

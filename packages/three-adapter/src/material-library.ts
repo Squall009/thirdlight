@@ -61,6 +61,7 @@ import {
   digestOf,
   MATERIAL_IDS_KEY,
   materialGraphCanonical,
+  OWN_DRAW_KEY,
   OVERRIDES_KEY,
   RUNTIME_VALUES_KEY,
   type RuntimeValuesLike,
@@ -91,8 +92,8 @@ import { InteractionField } from './interaction-field';
 import { RippleField } from './fluid-ripples';
 import { SubjectBend } from './subject-bend';
 import { installFoliage } from './foliage-nodes';
-import { fluidOrder } from './fluid-shader';
-import { LibraryFluids, type FluidLibrary } from './material-library-fluid';
+import type { FluidGraphDraw } from './fluid-shader';
+import { drawFluidGraph, LibraryFluids, type FluidLibrary } from './material-library-fluid';
 import type { GraphFluid } from './material-graph-types';
 
 export type { FluidLibrary };
@@ -446,6 +447,7 @@ function markGraphMaterial(m: THREE.Material, c: CompiledMaterialGraph, sampled:
   m.userData[SAMPLED_TEXTURES_KEY] = sampled;
   // A graph that reads the object's own frame draws wrong merged into world space.
   mark(OBJECT_FRAME_KEY, c.objectFrame ? true : undefined);
+  mark(OWN_DRAW_KEY, c.ownDraw ? true : undefined);
   mark(CELL_UV_KEY, c.cellUv ? true : undefined);
   mark(TRIM_STRIPS_KEY, c.trimStrips ?? undefined);
   // A clock-driven graph with an alpha (opacity or clip) cuts its shadow differently every frame: never cached.
@@ -874,8 +876,8 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     readonly digest: string;
     readonly def: MaterialDefLike;
     readonly surface: GraphSurface | undefined;
-    /** A fluid draw's terms (its `fluid` node) and the waves' vertex offset its draw keeps (absent: not a fluid's). */
-    readonly fluid: { readonly inputs: GraphFluid; readonly vertexOffset: TslNode } | undefined;
+    /** A fluid draw's terms (its `fluid` node) and what its draw keeps whatever the graph draws (absent: not a fluid's). */
+    readonly fluid: { readonly inputs: GraphFluid; readonly draw: FluidGraphDraw } | undefined;
     readonly material: THREE.Material;
     compiled: CompiledMaterialGraph;
   }
@@ -1054,7 +1056,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     e.compiled = compileEntry(e.def, e.digest, e.surface, e.fluid?.inputs);
     holdGraphTextures(e);
     applyGraphNodes(e.material as unknown as MeshStandardNodeMaterial, e.compiled);
-    fluidGraphDraw(e);
+    if (e.fluid !== undefined) drawFluidGraph(e.material, e.compiled, e.fluid.draw);
     markSampled(e);
     // The previous compile's data placeholders go with it, and the textures it alone drew (a stand-in replaced).
     for (const t of old.ownedTextures) t.dispose();
@@ -1085,14 +1087,6 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     banks.release(e.compiled);
   };
 
-  /** A fluid's graph draws as the fluid shader orders it, its vertices moved by the waves (whatever its own offset says). */
-  const fluidGraphDraw = (e: GraphEntry): void => {
-    if (e.fluid === undefined) return;
-    const m = e.material as unknown as MeshStandardNodeMaterial;
-    m.positionNode = TSL.positionGeometry.add(e.fluid.vertexOffset);
-    fluidOrder(m);
-  };
-
   /** The shared compiled material of a graph material (a texture override, or a surface, makes a variant). */
   const graphMaterial = (def: MaterialDefLike, surface?: GraphSurface, fluid?: GraphEntry['fluid']): GraphEntry => {
     const trim = rowsOf(def);
@@ -1105,7 +1099,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     const compiled = compileEntry(def, digest, surface, fluid?.inputs);
     const material = buildGraphMaterial(compiled, def.name);
     const e: GraphEntry = { canonical, digest, def, surface, fluid, material, compiled };
-    fluidGraphDraw(e);
+    if (e.fluid !== undefined) drawFluidGraph(e.material, e.compiled, e.fluid.draw);
     graphEntries.set(digest, e);
     graphOfMaterial.set(material, e);
     markSampled(e);
@@ -1334,9 +1328,9 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     interaction,
     ripples: fluids.ripples,
     fluidFrame: (renderer, eye, now) => fluids.fluidFrame(renderer, eye, now),
-    fluid: fluids.library((materialId, inputs, vertexOffset) => {
+    fluid: fluids.library((materialId, inputs, draw) => {
       const def = defs.get(materialId);
-      return disposed || def?.graph === undefined ? null : graphMaterial(def, undefined, { inputs, vertexOffset });
+      return disposed || def?.graph === undefined ? null : graphMaterial(def, undefined, { inputs, draw });
     }, (digest) => void (!usedDigests.has(digest) && (graphRefs.get(digest) ?? 0) <= 0 && dropGraph(digest))),
     ...viewMethods(nodeGlobals, windField),
     ...clock.methods,

@@ -400,6 +400,12 @@ export interface SceneAdapterDiagnostics {
    */
   models?: SceneAdapterModelsDiagnostics;
   /**
+   * The placed models with bones, wearing parts or not, and how they are drawn: the skinned `meshes` drawn now through
+   * `batches` (a draw each a pass) or by themselves (`alone`, by reason in `aloneBy`), and what the last frame's poses
+   * uploaded; ABSENT while there is none.
+   */
+  characters?: import('./pooled-characters').PooledCharacterCounts;
+  /**
    * The parts characters wear (counters: of the skinned `draws`, `instanced` batches drawn from the palette pool and
    * meshes drawn `alone` by reason in `aloneBy`; `palettes` characters on the pool) and the parts that could not be
    * worn (at most 16); ABSENT while no character wears or failed a part.

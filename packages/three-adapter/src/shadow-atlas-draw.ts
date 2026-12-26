@@ -71,6 +71,7 @@ import { LeftOutDraws, notingLeftOut } from './left-out-draws';
 import { buildingAhead } from './node-builds';
 import type { InstanceOcclusion } from './occlusion-instances';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
+import { passCastersOf } from './pass-casters';
 import { PassDrawList } from './pass-draw-list';
 import type { FrameMovers } from './scene-movers';
 import { ShadowAtlasPlan, shadowRank, type AtlasRequest, type AtlasTile, type ShadowAtlasDiagnostics } from './shadow-atlas';
@@ -215,6 +216,8 @@ class AtlasTarget {
         }
         if (object === this.wipe) return;
         if (this.mask !== LIGHT_LAYERS_ALL && (objectLightLayers(object) & this.mask) === 0) return;
+        // A batch cast member by member draws those this face sees.
+        if (passCastersOf(object)?.pick(camera, null) === 0) return;
         const merged = this.mergedDraws;
         if (merged !== null && merged.mergedPath === 'first-instance') {
           const taken = merged.takeForPass(object, 'other');

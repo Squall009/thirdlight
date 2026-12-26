@@ -24,4 +24,16 @@ describe('virtual camera previews', () => {
     expect(frustumOf({ fovY: 70 }, ENGINE_LENS, 4 / 3)).toMatchObject({ fovY: 70, near: 0.1, aspect: 4 / 3 });
     expect(virtualCameraPreviews([{ ...camera({}), components: {} } as ProjectedEntity], 1, ENGINE_LENS)).toEqual([]);
   });
+
+  it('a first person camera is shown at its character\'s eyes, looking the way it faces', () => {
+    const turned = [0, Math.SQRT1_2, 0, Math.SQRT1_2] as const;
+    const player = { ...camera({}), id: 'hero', position: [3, 0, 1], rotation: turned, components: { controller: { capsule: { radius: 0.3, height: 1.8, offset: [0, 0.9] } } } } as unknown as ProjectedEntity;
+    const [p] = virtualCameraPreviews([camera({ rig: 'firstPerson', target: 'hero' }), player], 1, ENGINE_LENS);
+    expect(p!.pose.position[0]).toBeCloseTo(3, 9);
+    // A tenth of a metre under the capsule's top.
+    expect(p!.pose.position[1]).toBeCloseTo(1.7, 9);
+    // It faces +X: so does the frustum's middle line.
+    const middle = p!.lines.geometry.getAttribute('position');
+    expect(middle.getX(middle.count - 1)).toBeGreaterThan(5);
+  });
 });

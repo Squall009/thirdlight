@@ -8,7 +8,7 @@
  * clipped to length 1. `invert` and `scale` apply last. A button — or an axis
  * past 0.5 — is "down"; its phase is pressed / held / released / none.
  */
-import { DEFAULT_INPUT, DEFAULT_INPUT_3D } from '@thirdlight/project-model/input';
+import { clampActionValue, DEFAULT_INPUT, DEFAULT_INPUT_3D } from '@thirdlight/project-model/input';
 import type { ActionValue, JumpPhase } from '@thirdlight/runtime';
 import { GAMEPAD_DEAD_ZONE } from './types';
 
@@ -27,6 +27,8 @@ export interface InputBindingLike {
   readonly y?: number;
   /** Hold instead of tap — seconds a key/button binding must be held before it counts. */
   readonly hold?: number;
+  /** What a pointer movement counts in: percent of the view (absent), or `pixels`: hundreds of them. */
+  readonly unit?: string;
   /**
    * A gamepad binding of one pad — its slot in `navigator.getGamepads()`
    * (each player of a local co-op game on their own pad). Absent: the pad
@@ -63,6 +65,9 @@ export interface RawPointerState {
   readonly y: number;
   readonly dx: number;
   readonly dy: number;
+  /** The same movement in pixels (absent: an owner that does not count them). */
+  readonly px?: number;
+  readonly py?: number;
   readonly wheel: number;
   readonly buttons: number;
   readonly pressed: number;
@@ -96,7 +101,8 @@ const POINTER_BUTTON_BIT: Readonly<Record<string, number>> = Object.freeze({ lef
  * the view per step drives like a full stick; `scale` tunes it.
  */
 const POINTER_AXIS_PERCENT = 100;
-const clamp10 = (v: number): number => (v > 10 ? 10 : v < -10 ? -10 : v);
+/** Pixels of pointer movement that make 1 in an action value of the unit `pixels`: a short move of the hand, about a stick's full push. */
+const POINTER_PIXELS = 100;
 
 function deadZone(v: number, dz: number): number {
   if (!Number.isFinite(v)) return 0;
@@ -181,31 +187,37 @@ export function createActionEvaluator(config: InputConfigLike): {
     const p = raw.pointer;
     return p !== undefined && p !== null && ((p.buttons | p.pressed) & bit) !== 0 ? 1 : 0;
   };
-  const pointerAxis = (raw: RawDeviceState, axis: unknown): number => {
+  /** What a movement along `axis` amounts to since the last sample (up positive, like a stick), before it is kept in range. */
+  const pointerAxis = (raw: RawDeviceState, axis: unknown, amount: 1 | 2): number => {
     const p = raw.pointer;
     if (p === undefined || p === null) return 0;
-    if (axis === 'x') return clamp10(p.dx * POINTER_AXIS_PERCENT);
-    if (axis === 'y') return clamp10(-p.dy * POINTER_AXIS_PERCENT); // up positive, like a stick
-    if (axis === 'wheel') return clamp10(p.wheel);
+    if (axis === 'wheel') return p.wheel;
+    if (axis === 'x') return amount === 2 ? (p.px ?? 0) / POINTER_PIXELS : p.dx * POINTER_AXIS_PERCENT;
+    if (axis === 'y') return -(amount === 2 ? (p.py ?? 0) / POINTER_PIXELS : p.dy * POINTER_AXIS_PERCENT);
     return 0;
   };
+  /** What a pointer movement binding counts in (`ActionValue.i`); the wheel counts its notches. */
+  const amountOf = (b: InputBindingLike): 1 | 2 => (b.unit === 'pixels' && b.axis !== 'wheel' ? 2 : 1);
 
-  const evaluate = (a: InputActionLike, raw: RawDeviceState): { v: number; x?: number; y?: number; i?: 1 } => {
+  const evaluate = (a: InputActionLike, raw: RawDeviceState): { v: number; x?: number; y?: number; i?: 1 | 2 } => {
     if (a.type === 'axis2d') {
       let best: [number, number] = [0, 0];
       // A pointer position / movement is taken as it is (no length clip) and a movement is per sample.
       let bestKind = '';
+      let bestAmount: 1 | 2 | undefined;
       for (const b of a.bindings) {
         let x = 0;
         let y = 0;
+        let amount: 1 | 2 | undefined;
         if (b.kind === 'pointerPosition') {
           const p = raw.pointer;
           if (p === undefined || p === null) continue;
           x = p.x;
           y = p.y;
         } else if (b.kind === 'pointerDelta') {
-          x = pointerAxis(raw, 'x');
-          y = pointerAxis(raw, 'y');
+          amount = amountOf(b);
+          x = clampActionValue(pointerAxis(raw, 'x', amount), amount);
+          y = clampActionValue(pointerAxis(raw, 'y', amount), amount);
         } else if (b.kind === 'keys2d') {
           x = key(raw, b.right) - key(raw, b.left);
           y = key(raw, b.up) - key(raw, b.down);
@@ -221,6 +233,7 @@ export function createActionEvaluator(config: InputConfigLike): {
         if (Math.hypot(x, y) > Math.hypot(best[0], best[1]) || (b.kind === 'pointerPosition' && bestKind === '')) {
           best = [x, y];
           bestKind = b.kind;
+          bestAmount = amount;
         }
       }
       let [x, y] = best;
@@ -230,22 +243,23 @@ export function createActionEvaluator(config: InputConfigLike): {
         y /= len;
       }
       const s = (a.invert === true ? -1 : 1) * (a.scale ?? 1);
-      x = q(clamp10(x * s));
-      y = q(clamp10(y * s));
-      return { v: q(clamp10(Math.hypot(x, y))), x, y, ...(bestKind === 'pointerDelta' ? { i: 1 as const } : {}) };
+      x = q(clampActionValue(x * s, bestAmount));
+      y = q(clampActionValue(y * s, bestAmount));
+      return { v: q(clampActionValue(Math.hypot(x, y), bestAmount)), x, y, ...(bestAmount !== undefined ? { i: bestAmount } : {}) };
     }
     let best = 0;
-    let impulse = false;
+    let impulse: 1 | 2 | undefined;
     for (let bi = 0; bi < a.bindings.length; bi += 1) {
       const b = a.bindings[bi]!;
       let v = 0;
       if (typeof b.hold === 'number' && (b.kind === 'key' || b.kind === 'gamepadButton' || b.kind === 'pointerButton')) v = holdValue(raw, `${a.name}#${bi}`, heldOnly(raw, b), b.hold);
       else if (b.kind === 'pointerButton') v = pointerButton(raw, b.button);
       else if (b.kind === 'pointerAxis') {
-        v = pointerAxis(raw, b.axis);
+        const amount = amountOf(b);
+        v = clampActionValue(pointerAxis(raw, b.axis, amount), amount);
         if (Math.abs(v) > Math.abs(best)) {
           best = v;
-          impulse = true;
+          impulse = amount;
         }
         continue;
       } else if (b.kind === 'key') v = key(raw, b.code);
@@ -255,12 +269,12 @@ export function createActionEvaluator(config: InputConfigLike): {
       else if (b.kind === 'gamepadAxis') v = deadZone(axisOf(padOf(raw, b), typeof b.axis === 'number' ? b.axis : undefined), a.deadZone ?? GAMEPAD_DEAD_ZONE);
       if (Math.abs(v) > Math.abs(best)) {
         best = v;
-        impulse = false;
+        impulse = undefined;
       }
     }
     const s = (a.invert === true ? -1 : 1) * (a.scale ?? 1);
-    // A pointer axis may exceed a stick's range (up to 10); everything else stays within [-1, 1].
-    if (impulse) return { v: q(clamp10(best * s)), i: 1 };
+    // A pointer axis may exceed a stick's range; everything else stays within [-1, 1].
+    if (impulse !== undefined) return { v: q(clampActionValue(best * s, impulse)), i: impulse };
     return { v: q(Math.max(-1, Math.min(1, best)) * s) };
   };
 
@@ -288,7 +302,7 @@ export function createActionEvaluator(config: InputConfigLike): {
           if (!down) fresh.delete(a.name);
         }
         prevDown.set(a.name, down);
-        out[a.name] = Object.freeze({ v: e.v, ...(e.x !== undefined ? { x: e.x, y: e.y! } : {}), p, ...(e.i === 1 ? { i: 1 as const } : {}) });
+        out[a.name] = Object.freeze({ v: e.v, ...(e.x !== undefined ? { x: e.x, y: e.y! } : {}), p, ...(e.i !== undefined ? { i: e.i } : {}) });
       }
       holdNext = false;
       freshNext = false;
@@ -321,6 +335,11 @@ export function cursorPresentation(mode: 'free' | 'locked', device: 'keyboard' |
 /** Whether an action binds a pointer button (right: the view's context menu is suppressed then). */
 export function bindsPointerButton(config: InputConfigLike, button: 'left' | 'right' | 'middle'): boolean {
   return config.actions.some((a) => a.bindings.some((b) => b.kind === 'pointerButton' && (b as { button?: unknown }).button === button));
+}
+
+/** Whether an action counts the pointer's movement in pixels: a locked cursor then reads the mouse's own movement. */
+export function bindsPixels(config: InputConfigLike): boolean {
+  return config.actions.some((a) => a.bindings.some((b) => (b.kind === 'pointerDelta' || b.kind === 'pointerAxis') && b.unit === 'pixels'));
 }
 
 /** Whether an action binds the wheel (the view then keeps the wheel from scrolling the page). */

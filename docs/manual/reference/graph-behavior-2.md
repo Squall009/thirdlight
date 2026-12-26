@@ -1,8 +1,68 @@
-# Graph: Visual script (part 2, from Index of (`list.indexOf`))
+# Graph: Visual script (part 2, from Add item (`list.add`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--list-add"></a>
+### Add item (`list.add`)
+
+The list with an item added at the end (at most 1024 items: more is a script error).
+
+Inputs:
+
+- `list` (list)
+- `item` (number): type from field `of`
+
+Outputs:
+
+- `list` (list)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `of` | Items | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
+
+<a id="node-behavior--list-remove"></a>
+### Remove item (`list.remove`)
+
+The list without the item at an index.
+
+Inputs:
+
+- `list` (list)
+- `index` (number)
+
+Outputs:
+
+- `list` (list)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `index` | index | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--list-contains"></a>
+### List contains (`list.contains`)
+
+true when an item equals the value.
+
+Inputs:
+
+- `list` (list)
+- `item` (number): type from field `of`
+
+Outputs:
+
+- `result` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `of` | Items | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
 
 <a id="node-behavior--list-index-of"></a>
 ### Index of (`list.indexOf`)
@@ -1385,34 +1445,3 @@ Fields:
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
 | `entityId` | entity | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-physics-raycast"></a>
-### Raycast (`api.physics.raycast`)
-
-A ray on the caller's plane: `origin` and `direction` are 2D ({x, y}: x along the plane's right, y up), the ray runs in the plane the calling object is locked to (else z = 0) and hits the colliders that cross it — the nearest one's object, its distance and the surface normal in the plane, or null. `[x, y, z]` arrays make it a 3D ray (the next form). Counted with the other queries (at most 1,024 a
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `origin` (vector)
-- `direction` (vector)
-- `maxDistance` "max distance" (number)
-- `tags` (list)
-- `layers` (list)
-- `exclude` (list)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `entityId` "entity" (string)
-- `distance` (number)
-- `normal` (vector)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `origin` | origin | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-| `direction` | direction | vector | `[1,0,0]` | -1000000000 – 1000000000; 3 components |
-| `maxDistance` | max distance | number | `10` | -1000000000 – 1000000000 |

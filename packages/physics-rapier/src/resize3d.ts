@@ -68,7 +68,7 @@ function fits(world: RAPIER.World, b: ResizedCharacter3D, shape: CapsuleShape3D,
 /**
  * Give a character's capsule another half height (its lowest point stays), taller only where it then fits. False:
  * something is in the way, and nothing changed. `probe`: only say whether it would. `sees`: the colliders that may be
- * in the way (no character, no one-way collider: both let its head through).
+ * in the way (no character, no one-way collider: both let its head through; no loose body it lifts).
  */
 export function resizeCharacter3D(world: RAPIER.World, b: ResizedCharacter3D, halfHeight: number, sees: (c: RAPIER.Collider) => boolean, probe: boolean): boolean {
   if (!(Number.isFinite(halfHeight) && halfHeight >= 0 && halfHeight <= b.authored.halfHeight + 1e-9)) throw new Error(`resizeCharacter: halfHeight must be a finite number in [0, ${b.authored.halfHeight}] (its own capsule's)`);

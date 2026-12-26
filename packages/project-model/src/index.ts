@@ -750,6 +750,7 @@ export {
   CAMERA_PATH_FIELDS,
   CAMERA_PATH_LIMITS,
   CAMERA_RAIL_MODES,
+  FIRST_PERSON_PITCH_DEFAULTS,
   VIRTUAL_CAMERA_DEFAULTS,
   VIEW_LENS_DEFAULTS,
   DEFAULT_VIEW_POSE,
@@ -852,9 +853,11 @@ export {
   // Pointer bindings and the cursor per map.
   CURSOR_MODES,
   POINTER_AXES,
+  POINTER_UNITS,
   POINTER_BUTTONS,
   type CursorMode,
   type PointerAxisName,
+  type PointerUnit,
   type PointerButtonName,
   // The project's own input maps.
   projectInputMaps,
@@ -868,6 +871,9 @@ export {
   GLYPH_KEY_RE,
   HOLD_BINDING_KINDS,
   PAD_BINDING_KINDS,
+  UNIT_BINDING_KINDS,
+  MAX_ACTION_VALUE,
+  MAX_PIXEL_AMOUNT,
   INPUT_PAD_SLOTS,
   INPUT_HOLD_MAX,
   INPUT_HOLD_MIN,
@@ -960,10 +966,13 @@ export * from './wind';
 // The wind's gust pattern: its bytes, its scroll and how they are read (the renderer's and the simulation's one rule).
 export * from './wind-gust';
 // The fluid's waves: one function for the simulation and the fluid shader.
-export { flatWave, NUMBER_MATH, WAVE_SET, waveAt, waveFraction, waveFractions, waveHeightAt, waveHeightScale, waveSum, type FluidWaves, type WaveAnswer, type WaveInputs, type WaveMath, type WaveRow, type WaveSum, type WaveWind } from './fluid-waves';
+export { flatWave, NUMBER_MATH, WAVE_SET, waveAt, waveFraction, waveFractions, waveHeightAt, waveHeightScale, waveSum, type FluidWaves, type WaveAnswer, type WaveInputs, type WaveLine, type WaveMath, type WaveRow, type WaveSum, type WaveWind } from './fluid-waves';
 export { effectGraphOfChains, type EffectBlock, type EffectChains } from './effect-chains';
 export { FLUID_EFFECT_IDS, FLUID_EFFECT_SPRITE, FLUID_EFFECTS, type FluidEffectKind } from './fluid-effects';
 export * from './interactor';
+// Physics bodies, and the weight and strength a character pushes them with.
+export * from './physics-body';
+export * from './controller-push';
 // A scene's voxel world: which world streams and its settings over the voxel format's defaults.
 export * from './voxel-world';
 export * from './voxel-draw';

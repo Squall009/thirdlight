@@ -25,17 +25,19 @@ import { COLLIDER_3D_LIMITS } from '@thirdlight/project-model/limits';
 import * as RAPIER from '@dimforge/rapier3d-compat';
 import type { AddedCharacter3D, BodyPlaneChange, CharacterClearanceResult3D, CharacterMoveResult3D, KinematicPose3D, OverlapShape3D, PhysicsDiagnostics, PhysicsInitConfig3D, PhysicsPlane, PhysicsPort3D, PhysicsQuat, PhysicsQueryFilter3D, PhysicsVec3, RaycastHit3D, StaticColliderSpec3D } from '@thirdlight/runtime';
 
+import { finishLoose, liesStill, lockLoose, LooseBodies, looseBodyDesc, looseProblem3D, refreshWithoutTime } from './bodies3d';
 import { inPlane, isPlane, lockBody, onPlane, planePose } from './plane3d';
 import { capsuleLowAlong, holds, markOneWay, OneWaySweeps, upOf, type OneWayShape } from './oneway3d';
 import { createStepUp } from './step-up3d';
 import { resizeCharacter3D, restoreHeights3D, type CapsuleShape3D } from './resize3d';
 import { estimateStaticBodyBytes3D } from './memory3d';
 import { groundContacts3D, type InternalEdgeWorld } from './internal-edges3d';
+import { groundWalk, pushedOut } from './ground-walk';
 import { offFloorSweep, offWallSweep, settleDrop, sweepFrom, type SettleWorld } from './settle3d';
 import { castBall } from './sweep3d';
 import { SweepStats } from './move-bound3d';
 import { moversNear, restoreMovers, stillMovers, type StilledBody } from './kinematic-still3d';
-import { CLEARANCE_PENETRATION_EPS, CLEARANCE_RAY_EPS, CLEARANCE_SUPPORT_PROBE, FIXED_HZ_CHOICES, FOOTPRINT_BALL, GROUND_NORMAL_TOLERANCE, LEVEL_GROUND, LEVEL_WAY_SHARE, MAX_DROP_THROUGH_STEPS, MAX_SHAPE_VALUE } from './constants';
+import { CLEARANCE_PENETRATION_EPS, CLEARANCE_RAY_EPS, CLEARANCE_SUPPORT_PROBE, FIXED_HZ_CHOICES, FOOTPRINT_BALL, GROUND_NORMAL_TOLERANCE, LEVEL_FRICTION, LEVEL_GROUND, LEVEL_WAY_SHARE, MAX_DROP_THROUGH_STEPS, MAX_SHAPE_VALUE } from './constants';
 
 /** The value of `PhysicsPort3D.implementation` for this adapter. */
 export const PHYSICS_3D_IMPLEMENTATION = 'rapier3d-compat@0.20.0' as const;
@@ -304,6 +306,12 @@ function validateSpec(spec: StaticColliderSpec3D, label: string): { reason: 'inv
   if (spec.kinematic !== undefined && typeof spec.kinematic !== 'boolean') return { reason: 'invalid_config', message: `${label}: kinematic must be true, false or absent` };
   if (spec.layers !== undefined && !(Array.isArray(spec.layers) && spec.layers.length >= 1 && spec.layers.length <= 16 && spec.layers.every((n) => typeof n === 'string'))) return { reason: 'invalid_config', message: `${label}: layers must be 1-16 layer names or absent` };
   if (spec.kinematic === true && partsOf(shape.shape).some((p) => p.shape.type === 'mesh' || p.shape.type === 'heightfield')) return { reason: 'invalid_shape', message: `${label}: a mesh collider is static, a heightfield too (a moving collider uses box, sphere, capsule or convex)` };
+  if (spec.dynamic !== undefined) {
+    const loose = looseProblem3D(spec.dynamic);
+    if (loose !== null) return { reason: 'invalid_config', message: `${label}: ${loose}` };
+    if (spec.kinematic === true) return { reason: 'invalid_config', message: `${label}: a loose body is not posed (kinematic) as well` };
+    if (partsOf(shape.shape).some((p) => p.shape.type === 'mesh' || p.shape.type === 'heightfield')) return { reason: 'invalid_shape', message: `${label}: a mesh collider is static, a heightfield too (a loose body uses box, sphere, capsule, cylinder or convex)` };
+  }
   if (spec.maxSlope !== undefined && (!finite(spec.maxSlope) || spec.maxSlope <= 0 || spec.maxSlope >= Math.PI / 2)) return { reason: 'invalid_config', message: `${label}: maxSlope must be a finite angle in (0, pi/2) or absent` };
   if (spec.plane !== undefined && !isPlane(spec.plane)) return { reason: 'invalid_config', message: `${label}: plane must be { axis: 'x' | 'z', origin } or absent` };
   if (spec.oneWay !== undefined && typeof spec.oneWay !== 'boolean') return { reason: 'invalid_config', message: `${label}: oneWay must be a boolean or absent` };
@@ -464,6 +472,8 @@ interface Collider3DInfo {
   body: RAPIER.RigidBody;
   /** A mover's (or a script-driven collider's) kinematic body. */
   kinematic: boolean;
+  /** A loose body (bodies3d.ts): what stands on it moves with it, and nothing about it stays put. */
+  loose?: true;
   /** The shape's highest point above its body origin (for the kinematic-drag rule). */
   top: number;
   /** The cosine of the steepest slope of this collider a character walks up, when its spec sets one (a block layer's maxSlope). */
@@ -473,6 +483,12 @@ interface Collider3DInfo {
   /** A triangle mesh of unknown winding: it has no inside, so the between-collider internal-edge rule leaves it out. */
   unoriented?: true;
 }
+
+/** Whether a collider stays where it is: neither a mover's nor a loose body's. */
+const stays = (info: Collider3DInfo | undefined): boolean => info !== undefined && !info.kinematic && info.loose !== true;
+
+/** Whether what a character stands on does not move now: a collider that stays, or a loose body that lies still. */
+const atRest = (info: Collider3DInfo | undefined): boolean => stays(info) || (info?.loose === true && liesStill(info.body));
 
 /** Whether a collider counts as a solid static for the internal-edge rule (not one-way, of a known inside). */
 const solidStaticInfo = (info: Collider3DInfo | undefined): boolean => info?.oneWay === undefined && info?.unoriented !== true;
@@ -637,10 +653,11 @@ function addStaticBody(world: RAPIER.World, spec: StaticColliderSpec3D, bits: La
   const descs = parts.map((p) => colliderDescOf(p.shape));
   if (descs.some((d) => d === null)) throw new Error(`statics(${spec.entityId}): the convex points span no hull (they lie on one plane)`);
   const kinematic = spec.kinematic === true;
+  const loose = spec.dynamic;
   // A body locked to a plane is made on it.
   const pose = spec.plane !== undefined ? planePose(spec.position, spec.rotation, spec.plane) : { position: spec.position, rotation: spec.rotation };
   const rotation = { x: pose.rotation.x, y: pose.rotation.y, z: pose.rotation.z, w: pose.rotation.w };
-  const bodyDesc = kinematic ? RAPIER.RigidBodyDesc.kinematicPositionBased() : RAPIER.RigidBodyDesc.fixed();
+  const bodyDesc = loose !== undefined ? looseBodyDesc(loose) : kinematic ? RAPIER.RigidBodyDesc.kinematicPositionBased() : RAPIER.RigidBodyDesc.fixed();
   const body = world.createRigidBody(bodyDesc.setTranslation(pose.position.x, pose.position.y, pose.position.z).setRotation(rotation));
   const groups = colliderGroups(bits, spec.layers);
   // The body's highest point over all its shapes (the kinematic-drag rule reads it).
@@ -650,10 +667,11 @@ function addStaticBody(world: RAPIER.World, spec: StaticColliderSpec3D, bits: La
   const colliders = parts.map((p, i) => {
     const off = rotate(p.rotation, shapeOffset(p.shape));
     const desc = descs[i]!.setTranslation(p.position.x + off[0], p.position.y + off[1], p.position.z + off[2]).setRotation({ x: p.rotation.x, y: p.rotation.y, z: p.rotation.z, w: p.rotation.w });
-    const collider = world.createCollider((oneWay !== undefined ? markOneWay(desc) : desc).setCollisionGroups(groups), body);
+    const collider = world.createCollider((oneWay !== undefined ? markOneWay(desc) : desc).setCollisionGroups(groups).setFriction(LEVEL_FRICTION), body);
     const unoriented = p.shape.type === 'mesh' && p.shape.oriented !== true;
-    return { collider, info: { entityId: spec.entityId, body, kinematic, top, ...(spec.maxSlope !== undefined ? { climbCos: Math.cos(spec.maxSlope) } : {}), ...(oneWay !== undefined ? { oneWay } : {}), ...(unoriented ? { unoriented: true as const } : {}) } };
+    return { collider, info: { entityId: spec.entityId, body, kinematic, top, ...(loose !== undefined ? { loose: true as const } : {}), ...(spec.maxSlope !== undefined ? { climbCos: Math.cos(spec.maxSlope) } : {}), ...(oneWay !== undefined ? { oneWay } : {}), ...(unoriented ? { unoriented: true as const } : {}) } };
   });
+  if (loose !== undefined) finishLoose(body, colliders.map((c) => c.collider), loose, spec.plane ?? null);
   return { body, colliders };
 }
 
@@ -688,6 +706,8 @@ interface CharacterBody3D {
   stepping: { x: number; z: number; steps: number } | null;
   /** The result of the last step (further characters read it with `lastResultOf`). */
   last: CharacterMoveResult3D | undefined;
+  /** A wall may be at its side, so its walk looks for it (ground-walk.ts; after a step that was no walk it is not known: yes). */
+  beside: boolean;
   /** The plane it is locked to (null: free); its moves keep to it. */
   plane: PhysicsPlane | null;
   /** Steps left passing every one-way collider (a drop through). */
@@ -716,6 +736,7 @@ function makeCharacterBody3D(world: RAPIER.World, given: PhysicsInitConfig3D['ch
     retainedSupport: { x: 0, y: 1, z: 0 },
     stepping: null,
     last: undefined,
+    beside: true,
     plane,
     dropSteps: 0,
     suspended: false,
@@ -770,9 +791,10 @@ function poseKinematics(poses: readonly KinematicPose3D[], bodies: ReadonlyMap<s
   return moved;
 }
 
-/** What the plane locks of a port reach in it (`world` and `deferred` read the port's current ones). */
+/** What the plane locks of a port reach in it (`deferred` reads the port's current state). */
 interface PlaneLockParts {
-  world: () => RAPIER.World;
+  /** The world's queries brought up to date with no time passing. */
+  refresh: () => void;
   staticSpecs: Map<string, StaticColliderSpec3D>;
   bodies: ReadonlyMap<string, RAPIER.RigidBody>;
   kinematicAt: Map<string, PhysicsVec3>;
@@ -780,17 +802,6 @@ interface PlaneLockParts {
   bodyOf: (characterId: string | undefined, op: string) => CharacterBody3D;
   at: (b: CharacterBody3D, p: PhysicsVec3) => PhysicsVec3;
   assertLive: (op: string) => void;
-}
-
-/** A pipeline update (broad phase, contacts, scene queries) in which no time passes: nothing integrates. */
-function refreshWithoutTime(world: RAPIER.World): void {
-  const dt = world.timestep;
-  world.timestep = 0;
-  try {
-    world.step();
-  } finally {
-    world.timestep = dt;
-  }
 }
 
 /** Locking colliders' bodies or a character to a plane, and freeing them, at a step boundary. */
@@ -812,7 +823,8 @@ function planeLocks3D(d: PlaneLockParts): Pick<RapierPhysicsPort3D, 'setBodyPlan
         d.staticSpecs.set(entityId, plane !== null ? { ...free, plane: { axis: plane.axis, origin: plane.origin } } : free);
         const body = d.bodies.get(entityId);
         if (d.deferred() || body === undefined) return true;
-        lockBody(body, plane);
+        if (spec.dynamic !== undefined) lockLoose(body, spec.dynamic.turn, plane);
+        else lockBody(body, plane);
         moved = true;
         if (plane !== null && body.isKinematic()) {
           const t = body.translation();
@@ -823,7 +835,7 @@ function planeLocks3D(d: PlaneLockParts): Pick<RapierPhysicsPort3D, 'setBodyPlan
       // The scene queries and the next sweep see them where they are now: one
       // pipeline update for the whole batch, with no time passing (a step of
       // the run's length would move dynamic bodies on by a step).
-      if (moved) refreshWithoutTime(d.world());
+      if (moved) d.refresh();
       return done;
     },
 
@@ -891,7 +903,7 @@ const IDENTITY_Q = { x: 0, y: 0, z: 0, w: 1 };
  * point, else `no_support`. Characters are never in the way. A one-way
  * collider never blocks (the character passes through it from below and the
  * sides) and supports only a capsule whose lowest point along its up is on
- * or above its top.
+ * or above its top. A loose body supports, and never blocks.
  */
 function clearanceAt(world: RAPIER.World, characterHandles: ReadonlySet<number>, infoByHandle: ReadonlyMap<number, Collider3DInfo>, shape: CharacterBody3D['shape'], c: PhysicsVec3): CharacterClearanceResult3D {
   const capsule = new RAPIER.Capsule(shape.halfHeight, shape.radius);
@@ -907,7 +919,8 @@ function clearanceAt(world: RAPIER.World, characterHandles: ReadonlySet<number>,
   };
   let maxPenetration = 0;
   world.colliders.forEach((collider) => {
-    if (characterHandles.has(collider.handle) || ignoredOneWay(collider, false)) return;
+    // A loose body never keeps a character out: it is pushed off the place.
+    if (characterHandles.has(collider.handle) || ignoredOneWay(collider, false) || infoByHandle.get(collider.handle)?.loose === true) return;
     const contact = collider.contactShape(capsule, c, IDENTITY_Q, 0);
     if (contact !== null && contact.distance < -CLEARANCE_PENETRATION_EPS) maxPenetration = Math.max(maxPenetration, -contact.distance);
   });
@@ -995,10 +1008,28 @@ function overlapShapeOf(shape: OverlapShape3D): RAPIER.Shape | null {
   return null;
 }
 
+/** The entities whose colliders a query shape overlaps, sorted, at most 64. */
+function overlapping(world: RAPIER.World, infoByHandle: ReadonlyMap<number, Collider3DInfo>, shape: RAPIER.Shape, center: PhysicsVec3, rotation: PhysicsQuat | undefined, groups: number | undefined, exclude: RAPIER.Collider, predicate: ((c: RAPIER.Collider) => boolean) | undefined): string[] {
+  const ids = new Set<string>();
+  world.intersectionsWithShape({ x: center.x, y: center.y, z: center.z }, rotation ?? IDENTITY_Q, shape, (c) => {
+    const id = infoByHandle.get(c.handle)?.entityId;
+    if (id !== undefined) ids.add(id);
+    return ids.size < 64;
+  }, undefined, groups, exclude, undefined, predicate);
+  return [...ids].sort();
+}
+
 /** A character's result standing still at `p` (the placeholder of a world without one, which never moves). */
 function restingAt(p: PhysicsVec3): CharacterMoveResult3D {
   const zero = { x: 0, y: 0, z: 0 };
   return { requested: zero, applied: { ...zero }, position: { x: p.x, y: p.y, z: p.z }, grounded: false, supportNormal: { x: 0, y: 1, z: 0 }, contacts: { ground: false, wall: false, head: false, steepSlope: false }, snapped: false, groundEntityId: null };
+}
+
+/** The character a capsule collider is (`id` undefined: the first), or null for any other collider. */
+function characterOfCapsule(primary: CharacterBody3D, further: ReadonlyMap<string, CharacterBody3D>, handle: number): { id: string | undefined } | null {
+  if (primary.collider.handle === handle) return { id: undefined };
+  for (const [id, b] of further) if (b.collider.handle === handle) return { id };
+  return null;
 }
 
 /** Held still (`suspendCharacter`): not swept this step; a move staged meanwhile is dropped. */
@@ -1008,9 +1039,9 @@ function heldStill(b: CharacterBody3D): null {
 }
 
 /** What a character is told between its moves: held still while the runtime has it outside the loaded collision, let down through a one-way floor, made lower or as tall again. */
-function characterOrders3D(d: { world: () => RAPIER.World; bodyOf: (characterId: string | undefined, op: string) => CharacterBody3D; characterHandles: ReadonlySet<number>; infoByHandle: ReadonlyMap<number, Collider3DInfo>; assertLive: (op: string) => void; ensureBuilt: () => void }): Pick<RapierPhysicsPort3D, 'suspendCharacter' | 'dropThrough' | 'resizeCharacter'> {
-  // Neither another character nor a one-way collider keeps one down: both let its head through.
-  const overHead = (c: RAPIER.Collider): boolean => !d.characterHandles.has(c.handle) && d.infoByHandle.get(c.handle)?.oneWay === undefined;
+function characterOrders3D(d: { world: () => RAPIER.World; bodyOf: (characterId: string | undefined, op: string) => CharacterBody3D; characterHandles: ReadonlySet<number>; infoByHandle: ReadonlyMap<number, Collider3DInfo>; loose: LooseBodies; assertLive: (op: string) => void; ensureBuilt: () => void }): Pick<RapierPhysicsPort3D, 'suspendCharacter' | 'dropThrough' | 'resizeCharacter'> {
+  // Neither another character nor a one-way collider keeps one down (both let its head through), nor what it lifts with it.
+  const overHead = (c: RAPIER.Collider, id: string | undefined): boolean => !d.characterHandles.has(c.handle) && d.infoByHandle.get(c.handle)?.oneWay === undefined && !d.loose.lifts(c.handle, id);
   return {
     suspendCharacter(suspended: boolean, characterId?: string): void {
       d.assertLive('suspendCharacter');
@@ -1025,7 +1056,7 @@ function characterOrders3D(d: { world: () => RAPIER.World; bodyOf: (characterId:
     resizeCharacter(halfHeight: number, characterId?: string, probe?: boolean): boolean {
       d.assertLive('resizeCharacter');
       d.ensureBuilt();
-      return resizeCharacter3D(d.world(), d.bodyOf(characterId, 'resizeCharacter'), halfHeight, overHead, probe === true);
+      return resizeCharacter3D(d.world(), d.bodyOf(characterId, 'resizeCharacter'), halfHeight, (c) => overHead(c, characterId), probe === true);
     },
   };
 }
@@ -1092,12 +1123,16 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       return id !== undefined && accept(id) === true;
     });
   };
+  const loose = new LooseBodies({ world: () => world, specs: staticSpecs, bodies, collidersOf, entityOf: (h) => infoByHandle.get(h)?.entityId, characterOf: (h) => characterOfCapsule(primary, further, h), character: (id) => bodyOf(id, 'meet'), stepsUp: (id, dx, dz, gap) => stepsUp(bodyOf(id, 'meet'), dx, dz, gap), solver: config.solver });
+  /** What came, went or was placed is seen by the queries after a pipeline update: with loose bodies one in which no time passes (they would move on). */
+  const refresh = (): void => (loose.count === 0 ? void world.step() : loose.refresh());
   const oneWays = new OneWaySweeps(); // listed again whenever colliders come or go
   /** Whether any collider sets a stricter climb limit than a character's own (a block layer's maxSlope). */
   let climbLimits = false;
   const relistOneWay = (): void => {
     oneWays.relist(infoByHandle);
     climbLimits = [...infoByHandle.values()].some((i) => i.climbCos !== undefined);
+    loose.relist();
   };
   relistOneWay();
   /** `run` with the one-way colliders that do not hold the character now out of every sweep and probe it makes (`moving`: its move this step; null: where it is only). */
@@ -1118,7 +1153,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     },
     sees: (c) => !characterHandles.has(c.handle) && (othersOut === undefined || othersOut(c)),
     solidStatic: (c) => solidStaticInfo(infoByHandle.get(c.handle)) && edges.fixed(c),
-    fixed: (c) => infoByHandle.get(c.handle)?.kinematic === false,
+    fixed: (c) => stays(infoByHandle.get(c.handle)),
   };
   /** A step-up that has not reached the top after a second ends (the character falls as usual). */
   const maxSteppingSteps = config.solver.hz;
@@ -1183,7 +1218,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     const f = floorUnder(b, p);
     return f !== null && f.normal.y >= f.climbCos - GROUND_NORMAL_TOLERANCE;
   };
-  const { stepProbe, rideStep } = createStepUp<CharacterBody3D>({ at, filter: () => othersOut, walkableFloorUnder });
+  const { stepProbe, stepsUp, rideStep } = createStepUp<CharacterBody3D>({ at, filter: () => othersOut, walkableFloorUnder });
   const counters = (): Rapier3DDiagnostics => ({
     stallSteps,
     ...sweepStats.diagnostics(),
@@ -1221,7 +1256,6 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     steps += 1;
     return restingAt(primary.position);
   }
-
 
   /**
    * One character's sweep of its staged move, up to the collider written at
@@ -1319,7 +1353,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     // Stopped by nothing but the ground it stands on (settle3d.ts says how): the rest of its way is swept from there.
     if (!midStep && b.grounded && rawGrounded && groundOnly && across > 1e-9 && Math.hypot(swept.x, swept.z) < (best !== null && (best as PhysicsVec3).y > LEVEL_GROUND ? across * LEVEL_WAY_SHARE : 1e-9)) {
       const support = supportUnder(b, before);
-      swept = offFloorSweep(edges, controller, characterCollider, b.overlapCapsule, before, (p) => at(b, p), commanded, swept, skin, othersOut, support !== null && infoByHandle.get(support.handle)?.kinematic === true ? support : null);
+      swept = offFloorSweep(edges, controller, characterCollider, b.overlapCapsule, before, (p) => at(b, p), commanded, swept, skin, othersOut, support !== null && !stays(infoByHandle.get(support.handle)) ? support : null);
       readCollisions();
     }
     // Against a wall in the air, pushing into it (Rapier may call it grounded by the wall alone): see `offWallSweep`.
@@ -1329,10 +1363,15 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       readCollisions();
       rawGrounded = groundedAt(swept);
     }
+    // Walking over a floor or a ramp, and along its walls, it keeps its pace, its height and its distance: see `groundWalk`.
+    const walked = !midStep && b.grounded && rawGrounded && commanded.y <= 0 && across > 1e-9 ? groundWalk(edges, { capsule: b.overlapCapsule, collider: characterCollider, others: othersOut, skin, holdCos: Math.cos(b.tuning.minSlopeSlideRad), climbCosOf: (c) => climbCosOf(b, c), sweep: (from, move) => sweepFrom(controller, characterCollider, from, at(b, before), move, othersOut, snapDistance) }, at(b, before), commanded, swept, b.beside || wall) : null;
+    b.beside = walked === null || walked.beside;
+    if (walked !== null) [swept, wall] = [walked.move, wall || walked.wall];
+    if (walked?.again === true) readCollisions();
     // Standing still on something that does not move: at rest exactly at its skin (settle3d.ts says why).
     if (!midStep && b.grounded && rawGrounded && across < 1e-12 && commanded.y <= 0 && Math.hypot(swept.x, swept.y, swept.z) < skin) {
       const under = supportUnder(b, before);
-      if (under !== null && infoByHandle.get(under.handle)?.kinematic !== true) swept = { x: 0, y: -settleDrop(edges, b.overlapCapsule, at(b, before), skin, snapDistance + skin), z: 0 };
+      if (under !== null && atRest(infoByHandle.get(under.handle))) swept = { x: 0, y: -settleDrop(edges, b.overlapCapsule, at(b, before), skin, snapDistance + skin), z: 0 };
     }
     // Stepping up. Rapier's own autostep missed risers above about 0.15 m with a
     // capsule (measured with rapier3d 0.20.0: a 0.2 m riser blocked a walking capsule of radius
@@ -1370,17 +1409,12 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     let movement = b.plane !== null ? (b.plane.axis === 'x' ? { x: b.plane.origin - before.x, y: swept.y, z: swept.z } : { x: swept.x, y: swept.y, z: b.plane.origin - before.z }) : swept;
     let next = { x: before.x + movement.x, y: before.y + movement.y, z: before.z + movement.z };
     if (!isVec3(next)) throw new Error('the character controller produced a non-finite correction');
-    if (best === null && rawGrounded) {
-      // The ground-offset push-out is not a sweep collision; its direction is the surface normal.
-      const e = { x: movement.x - commanded.x, y: movement.y - commanded.y, z: movement.z - commanded.z };
-      const len = Math.hypot(e.x, e.y, e.z);
-      if (len > 1e-9) best = { x: e.x / len, y: e.y / len, z: e.z / len };
-    }
+    if (best === null && rawGrounded) best = pushedOut(movement, commanded);
     if (best !== null && rawGrounded) b.retainedSupport = best;
     let support: PhysicsVec3 = rawGrounded ? b.retainedSupport : (best ?? { x: 0, y: 1, z: 0 });
     let supportClimbCos = climbCos;
     if (rawGrounded) {
-      const floor = floorUnder(b, next);
+      const floor = walked?.move === swept ? walked.floor : floorUnder(b, next);
       if (floor !== null && floor.normal.y > 0) {
         support = floor.normal;
         b.retainedSupport = floor.normal;
@@ -1395,7 +1429,8 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     // A mover that moved into the character in the last world step may push it by up to that move (the arcade rule).
     const cut = sweepStats.bound(requested, movement, (snapped ? snapDistance + skin : 0.001) + (stepLift > 0 ? stepLift + skin : 0) + Math.min(0.5, kinematicMoved), b.plane, steps, () => ({ characterId: [...further].find(([, c]) => c === b)?.[0], entityId: overlap?.entityId ?? groundUnder(b, before) }));
     if (cut !== null) [movement, next] = [cut, { x: before.x + cut.x, y: before.y + cut.y, z: before.z + cut.z }];
-    characterCollider.setTranslation(at(b, next));
+    // One that stands still is not set again where it is: a collider that was set wakes every loose body round it.
+    if (next.x !== before.x || next.y !== before.y || next.z !== before.z) characterCollider.setTranslation(at(b, next));
     return {
       next,
       grounded: rawGrounded,
@@ -1467,7 +1502,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       throw e;
     }
     deferred = false;
-    world.step();
+    refresh();
   };
   /** The statics in the world before anything reads it (a deferred world's first use). */
   const ensureBuilt = (): void => {
@@ -1511,7 +1546,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       return primary.last ?? restingAt(primary.position);
     },
 
-    ...characterOrders3D({ world: () => world, bodyOf, characterHandles, infoByHandle, assertLive, ensureBuilt }),
+    ...characterOrders3D({ world: () => world, bodyOf, characterHandles, infoByHandle, loose, assertLive, ensureBuilt }),
 
     lastResultOf(characterId: string): CharacterMoveResult3D | undefined {
       assertLive('lastResultOf');
@@ -1543,14 +1578,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       ensureBuilt();
       if (!isVec3(center) || (rotation !== undefined && !isQuat(rotation))) return [];
       const s = overlapShapeOf(shape);
-      if (s === null) return [];
-      const ids = new Set<string>();
-      world.intersectionsWithShape({ x: center.x, y: center.y, z: center.z }, rotation ?? IDENTITY_Q, s, (c) => {
-        const id = infoByHandle.get(c.handle)?.entityId;
-        if (id !== undefined) ids.add(id);
-        return ids.size < 64;
-      }, undefined, groupsOf(filter), primary.collider, undefined, predicateOf(filter));
-      return [...ids].sort();
+      return s === null ? [] : overlapping(world, infoByHandle, s, center, rotation, groupsOf(filter), primary.collider, predicateOf(filter));
     },
 
     characterClearance(origin: PhysicsVec3, characterId?: string): CharacterClearanceResult3D {
@@ -1576,7 +1604,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       // From rest, as the body was made: no drop through left.
       b.dropSteps = 0;
       b.last = undefined;
-      world.step();
+      refresh();
       return clearanceAt(world, characterHandles, infoByHandle, b.shape, at(b, b.position));
     },
 
@@ -1615,8 +1643,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
         throw e;
       }
       relistOneWay();
-      // The scene queries (sweeps, rays) see a collider after a pipeline update (no dynamic bodies: nothing else moves).
-      world.step();
+      refresh();
     },
 
     removeStaticColliders(entityIds: readonly string[]): void {
@@ -1639,7 +1666,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       }
       if (gone.size > 0) for (const [handle, info] of [...infoByHandle]) if (gone.has(info.body)) infoByHandle.delete(handle);
       relistOneWay();
-      world.step();
+      refresh();
     },
 
     restartWorld(origins?: readonly { characterId?: string; position: PhysicsVec3 }[]): void {
@@ -1661,7 +1688,9 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
 
     ...furtherCharacters3D(() => world, further, config.controller, assertLive, listCharacters),
 
-    ...planeLocks3D({ world: () => world, staticSpecs, bodies, kinematicAt, deferred: () => deferred, bodyOf, at, assertLive }),
+    bodies: loose,
+
+    ...planeLocks3D({ refresh: () => loose.refresh(), staticSpecs, bodies, kinematicAt, deferred: () => deferred, bodyOf, at, assertLive }),
 
     diagnostics(): Rapier3DDiagnostics {
       return released ?? counters();
@@ -1676,10 +1705,18 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
   };
 }
 
-/** An empty world with the config's gravity and step. */
+/**
+ * An empty world with the config's gravity and step. A query without a filter
+ * asks for none: Rapier's own wrapper calls back from its WASM for every
+ * collider near one, filter or not, and each call leaves about 200 bytes to
+ * collect (measured; a third of what a walking character's step left).
+ */
 function newWorld(config: PhysicsInitConfig3D): RAPIER.World {
   const world = new RAPIER.World({ x: 0, y: config.solver.gravityY, z: 0 });
   world.timestep = 1 / config.solver.hz;
+  const { colliders } = world;
+  const filtered = colliders.castClosure.bind(colliders);
+  colliders.castClosure = ((f?: (c: RAPIER.Collider) => unknown) => (f === undefined ? undefined : filtered(f))) as typeof colliders.castClosure;
   return world;
 }
 
@@ -1726,8 +1763,9 @@ export async function createPhysicsPort3D(config: PhysicsInitConfig3D, signal?: 
     if (config.noCharacter === true) primary.collider.setEnabled(false);
     const further = new Map<string, CharacterBody3D>();
     for (const c of config.characters ?? []) further.set(c.id, makeCharacterBody3D(world, c, c.controller ?? config.controller));
-    // One pipeline update so the first sweep and any ray see every collider (no dynamic bodies: nothing moves).
-    world.step();
+    // One pipeline update so the first sweep and any ray see every collider (loose bodies stay where they start).
+    if (config.statics.some((s) => s.dynamic !== undefined)) refreshWithoutTime(world);
+    else world.step();
     // The adapter keeps the config without its statics: the specs it keeps are its own (arrays the world holds dropped).
     const adapter = createAdapter(world, primary, further, { ...config, statics: [] }, staticSpecs, bodies, infoByHandle, bits, collidersOf);
     // What a static body costs the heap is a property of the engine, not of this world.

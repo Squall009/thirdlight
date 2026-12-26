@@ -165,20 +165,43 @@ river and the sea refill; a pit dug under the water table seeps full.
 ## Far away
 
 Past the detail ring, lakes, rivers and the sea are drawn from the far
-cache's **liquid channel**: a flat surface, lit, reflecting the sky and
-fogged with the distance, to the world's edge. Its colour follows the
-water's depth as near water does: the fluid's shallow colour over a shelf
-or a beach, its deep colour over a basin, blended by the fluid's
-absorption (the channel keeps each 2 m column's depth to its bed in
-quarter metres). It is built with the far cache and rebuilt alone when only
-liquid changes; a far cache built before far water had depths is built
-again once when the world opens. The sea goes on past the world's region
-files to the horizon: a flat surface at the sea's level in its fluid's deep
-colour, fogged, meeting the far water at the world's edge without a step,
-and filling the region columns inside the world that hold no region file.
-It is drawn only: past the world's region files nothing swims in it and
-`ctx.water` finds no water there, so a game bounds play with a barrier. A
-world with no sea draws none.
+cache's **liquid channel**, to the world's edge, in the look they have up
+close: the same waves, ripples, colours by depth, foam along the shore,
+glow and graph, the bed seen through the shallows and, where the quality
+level has it, refraction. The two are blended where they meet: over the last
+third of the near water its waves sink to the level surface the far water
+is drawn on, each still shown where it was, and then the near water goes
+pixel by pixel as the far water comes, so no edge between them shows. While
+a world loads, far water stands in for the near water still to come.
+
+Farther out a few waves summed would show as rows from a hill or a cliff.
+So the waves bend with the distance, come in groups, and half of their
+height goes over to a finer chop, whose own waves are longer the farther
+off they are. Both follow the fluid's **Waves** fields and the wind: calm
+water stays calm to the horizon.
+
+What far water does not have:
+
+- **Flow.** A river's ripples stand still but for the fluid's `drift`, and
+  fast water does not foam.
+- **Ripples** of what moves through it: those lie round the camera only.
+- **Narrow water.** The channel keeps a surface by columns of 2 m, wider
+  ones farther off. Water it does not hold (a brook, a pool under a bridge)
+  is drawn near to the ring's end and is gone past it. In a world baked
+  finer than 2 m there is no far water where the fine ground is drawn.
+
+The colour follows the water's depth as near water's does: the fluid's
+shallow colour over a shelf or a beach, its deep colour over a basin,
+blended by the fluid's absorption (the channel keeps each 2 m column's depth
+to its bed in quarter metres). The channel is built with the far cache and
+rebuilt alone when only liquid changes; a far cache built before far water
+had depths is built again once when the world opens. The sea goes on past
+the world's region files to the horizon, in the same look, at the sea's
+level in its fluid's deep colour, meeting the far water at the world's edge
+without a step, and filling the region columns inside the world that hold
+no region file. It is drawn only: past the world's region files nothing
+swims in it and `ctx.water` finds no water there, so a game bounds play with
+a barrier. A world with no sea draws none.
 
 ## Quality tiers
 
@@ -188,7 +211,7 @@ its tier; [Quality levels](../debugging.md#quality-levels)):
 | | Low (an integrated GPU) | Medium | High |
 |---|---|---|---|
 | Refraction (a copy of the scene's colour) | none: the surface blends over what lies under it | at the level's render scale | at the level's render scale |
-| Reflections | sky and environment | screen-space where the level has them | screen-space where the level has them |
+| Reflections | sky and environment | sky and environment | sky and environment |
 | Ripple field round the camera | 16 m | 32 m | 64 m |
 | Waves a surface draws | 4 | 8 | 8 |
 | Light shafts under water | none | yes | yes |
@@ -199,9 +222,10 @@ in the last seconds and a liquid is drawn inside it (a mesh with a water
 material counts wherever it is): a game played far from any water pays
 nothing for its ripples.
 
-A fluid with more waves than its tier draws shows its first ones; what a
-script reads (`ctx.water`, swimming) always sums all of them, so a game
-never depends on the player's quality level. Medium and high have not been
-measured on their own hardware.
+Far water draws at the same terms as near water: the waves, the refraction
+and the reflections of its tier. A fluid with more waves than its tier draws
+shows its first ones; what a script reads (`ctx.water`, swimming) always
+sums all of them, so a game never depends on the player's quality level.
+Medium and high have not been measured on their own hardware.
 
 Next: [Fluids in a game](fluids-in-games.md).

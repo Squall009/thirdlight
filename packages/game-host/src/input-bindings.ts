@@ -13,7 +13,7 @@
  *
  * No DOM, no input owner.
  */
-import { MAX_INPUT_BINDINGS, PAD_BINDING_KINDS, type InputBindingConflict, type InputBindingPart, type InputDeviceKind, type RebindConflictPolicy } from '@thirdlight/runtime';
+import { MAX_INPUT_BINDINGS, PAD_BINDING_KINDS, POINTER_UNITS, UNIT_BINDING_KINDS, type InputBindingConflict, type InputBindingPart, type InputDeviceKind, type RebindConflictPolicy } from '@thirdlight/runtime';
 
 import { bindingDevice } from './glyphs';
 
@@ -56,6 +56,7 @@ const COMPOSITE_PARTS: Readonly<Record<string, readonly InputBindingPart[]>> = {
 };
 const HOLDABLE = new Set(['key', 'gamepadButton', 'pointerButton']);
 const PADDED = new Set<string>(PAD_BINDING_KINDS);
+const MEASURED = new Set<string>(UNIT_BINDING_KINDS);
 /** Which bindings fit which action type (project-model's rule). */
 const FITS: Readonly<Record<string, readonly string[]>> = {
   button: ['key', 'gamepadButton', 'pointerButton'],
@@ -308,7 +309,7 @@ export function validBinding(raw: unknown, type: string): boolean {
     pointerPosition: () => true,
     pointerDelta: () => true,
   };
-  const ok = fields[b.kind]?.(b) ?? false;
+  const ok = (fields[b.kind]?.(b) ?? false) && (b['unit'] === undefined || (MEASURED.has(b.kind) && (POINTER_UNITS as readonly unknown[]).includes(b['unit'])));
   const hold = b['hold'];
   return ok && (hold === undefined || (HOLDABLE.has(b.kind) && typeof hold === 'number' && hold >= 0.05 && hold <= 10));
 }

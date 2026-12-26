@@ -59,6 +59,9 @@ export const GAME_OBSERVATION_SECTIONS = [
   'spawned',
   'renderer',
   'effects',
+  // The models with bones and how they are drawn (characters, those drawn, their meshes, batches, meshes drawn alone and
+  // why, poses written and bytes uploaded a frame).
+  'characters',
   // The parts characters wear (characters, parts and meshes worn, loading, failed; parts drawn by level, characters
   // culled, skeleton updates and skinned draws a frame) and the parts that could not be worn.
   'parts',

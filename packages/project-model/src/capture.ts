@@ -132,6 +132,9 @@ export function collectAssetRefsV3(
     // An audio source's sound.
     const source = (e.components as { audioSource?: { assetId: string } }).audioSource;
     if (source) setRef(source.assetId);
+    // What a physics body sounds like when it is knocked.
+    const knock = (e.components as { physicsBody?: { impactSound?: string } }).physicsBody?.impactSound;
+    if (knock !== undefined) setRef(knock);
     // A light's cookie texture.
     const cookie = (e.components as { light?: { cookie?: string } }).light?.cookie;
     if (cookie !== undefined) setRef(cookie);

@@ -18,7 +18,7 @@ export interface CameraBlendOptions {
 
 /** A virtual camera's live rig values (`ctx.camera.get`). */
 export interface BehaviorCameraState {
-  readonly rig: 'follow' | 'orbitPoint' | 'topDown' | 'fixed' | 'rail';
+  readonly rig: 'follow' | 'orbitPoint' | 'topDown' | 'fixed' | 'rail' | 'track' | 'firstPerson';
   readonly enabled: boolean;
   readonly priority: number;
   /** It is the live camera. */
@@ -34,6 +34,8 @@ export interface BehaviorCameraState {
   readonly railSpeed: number;
   readonly fovY: number;
   readonly letterbox: number;
+  /** A first person camera: how far it leans now, −1 (left) to 1 (right), as walls leave room. */
+  readonly lean?: number;
 }
 
 /** One UI event of this step (from the input frame), as a script reads it. */
@@ -810,7 +812,7 @@ export interface BehaviorCamera {
    */
   setTarget(cameraId: string, entityId: string): boolean;
   /**
-   * Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset.
+   * Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset, how fast it turns (rotateSpeed: degrees a second at full input; pointerSpeed: degrees for 100 pixels of mouse movement), and a first person camera's lean (−1 left to 1 right; null gives it back to its lean action).
    * @graphNode Set camera rig
    * @graphLabel cameraId camera
    */
@@ -826,6 +828,9 @@ export interface BehaviorCamera {
       letterbox?: number;
       point?: readonly number[];
       targetOffset?: readonly number[];
+      rotateSpeed?: number;
+      pointerSpeed?: number;
+      lean?: number | null;
     },
   ): boolean;
   /**
@@ -845,6 +850,15 @@ export interface BehaviorCamera {
    * @graphDefault seed 0
    */
   shake(amplitude: number, seconds: number, frequency?: number, rotation?: number, seed?: number): void;
+  /**
+   * Kick the view and let it swing back within `seconds` (default 0.3): a shot's recoil, a blow. `up`, `side` (to the right) and `roll` (tilted to the right) are degrees at its height, an eighth of the way in. Kicks add up. What a script aims through the view (`screenToRay`) goes where the kicked view looks. For a recoil the player has to pull back down, turn the camera itself too (`set` its pitch). `false` for a wrong argument.
+   * @graphNode Kick camera
+   * @graphDefault up 1
+   * @graphDefault side 0
+   * @graphDefault seconds 0.3
+   * @graphDefault roll 0
+   */
+  kick(up: number, side?: number, seconds?: number, roll?: number): boolean;
   /**
    * Change see-through (each field optional; the rest stay as the project or an earlier call set them): what stands between the camera and a subject thins to a dither in a soft circle round it. Whether it is on is the live camera's choice (its occlusion mode) until a call names `enabled`, which then holds over every camera; `enabled: null` gives it back to the cameras. `subjects` are entity ids (as many as you like; the view fades round the nearest few); null or an empty list goes back to the live camera's target. Radius and softness are shares of the view's height and of the radius, maxFade stays below 1, depthMargin is metres nearer the camera than the subject's body along each pixel's own view ray, fadeTime seconds, padding the metres the camera-to-body volume is widened by when the subject's occluders are found (only what stands in that volume fades). Lasts until the next call or a new run. `false` (nothing changed) for a wrong argument.
    * @graphNode Set see-through
@@ -1070,6 +1084,63 @@ export interface BehaviorCollectible {
    * @graphLabel entityId object
    */
   restore(entityId: string): boolean;
+}
+
+/** How an object with a physics body moves (`ctx.body.get`). */
+export interface BodyMotion {
+  /** m/s. */
+  readonly velocity: readonly [number, number, number];
+  /** rad/s about each world axis. */
+  readonly spin: readonly [number, number, number];
+  /** kg (its parts' included). */
+  readonly weight: number;
+  /** It came to rest: nothing moves it until something touches it. */
+  readonly asleep: boolean;
+}
+
+/**
+ * `ctx.body` — the objects with a Physics body component (crates, barrels,
+ * balls: what falls, rolls and is pushed). What a call does is done at once;
+ * the body moves with it in the next physics step. Where a body is, its
+ * object's transform says (`ctx.world`), and what it hits arrives as `impact`
+ * events (`ctx.events`). An object a script owns the transform of, or a
+ * timeline moves at the moment, is no loose body: every call answers false or
+ * null.
+ */
+export interface BehaviorBody {
+  /**
+   * How an object with a physics body moves now, what it weighs and whether it lies still, or null when it is no loose body.
+   * @graphPure
+   * @graphNode Body motion
+   * @graphLabel entityId object
+   */
+  get(entityId: string): BodyMotion | null;
+  /**
+   * Push an object with a physics body by `impulse` [x, y, z] in kg·m/s (a 20 kg crate pushed with 100 goes 5 m/s faster), at the world point `at` (what is hit off its middle turns; absent: its middle). An impulse of 0 only wakes it. False when it is no loose body, stands over ground that is not loaded, or for a bad vector.
+   * @graphNode Push body
+   * @graphLabel entityId object
+   */
+  push(entityId: string, impulse: readonly [number, number, number], at?: readonly [number, number, number]): boolean;
+  /**
+   * Give an object with a physics body a velocity [x, y, z] (m/s), and a spin (rad/s about each world axis; absent: it keeps its own) — a throw. False when it is no loose body, stands over ground that is not loaded, or for a bad vector.
+   * @graphNode Set body velocity
+   * @graphLabel entityId object
+   */
+  setVelocity(entityId: string, velocity: readonly [number, number, number], spin?: readonly [number, number, number]): boolean;
+  /**
+   * Put an object with a physics body at `position` [x, y, z] (m, in the world), at rest, turned as `rotation` (a quaternion [x, y, z, w]; absent: as it is). False when it is no loose body or for a bad point.
+   * @graphNode Place body at
+   * @graphLabel entityId object
+   */
+  place(entityId: string, position: readonly [number, number, number], rotation?: readonly [number, number, number, number]): boolean;
+  /**
+   * Throw everything loose within `radius` metres away from a point — an explosion, a shock wave: objects with a physics body and player characters. `speed` (m/s) is what a thing of 100 kg right at the centre gets; it fades to nothing at `radius`, and lighter things fly faster, heavier ones slower. `lift` (0–1; absent: 0.3) is how much of the throw goes up, so that what stands on the ground flies instead of sliding. Walls do not shield. Answers what was thrown, by id.
+   * @graphNode Blast
+   * @graphLabel center centre
+   * @graphDefault radius 5
+   * @graphDefault speed 10
+   */
+  blast(center: readonly [number, number, number], radius: number, speed: number, lift?: number): readonly string[];
 }
 
 /** `ctx.character` — the player characters (the objects with a Character controller; several in local co-op): push, place, walk, turn and switch them off and on. */

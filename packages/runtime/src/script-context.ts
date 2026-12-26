@@ -32,6 +32,7 @@ import type { RuntimeVoxels } from './voxel-worlds';
 import { uiControlOf } from './ui-control';
 import type { RuntimeSplines } from './splines';
 import type {
+  BehaviorBody,
   BehaviorLifecycle,
   BehaviorModes,
   BehaviorSceneControl,
@@ -61,6 +62,8 @@ export interface ScriptContextParts {
   readonly director: CharacterDirector;
   /** The characters' capsule heights (the character controllers'). */
   readonly capsules: CapsuleControl;
+  /** `ctx.body`. */
+  readonly body: BehaviorBody;
   readonly audioControl: ScriptAudioControl;
   readonly presentation: PresentationRequests;
   readonly save: unknown;
@@ -94,6 +97,8 @@ export interface ScriptContextParts {
   stepIndex(): number;
   /** The active camera's yaw for the character's move input (null: a game without physics has none). */
   readonly cameraYaw: (() => number | undefined) | null;
+  /** The way a character faces where the view looks, while the live camera follows it. */
+  viewFacing(id: string): number | undefined;
   readonly voxels: RuntimeVoxels;
   /** The player's browser and system families (`ctx.system`, frozen; a start argument, never simulation state). */
   readonly system: SystemFamilies;
@@ -172,6 +177,8 @@ function contextFields(p: ScriptContextParts, phase: SimulationPhase, modes: Beh
   // The character's impulse and the per-object look overrides.
   fields['character'] = { value: p.director.control, enumerable: true };
   fields['look'] = { value: b.look, enumerable: true };
+  // The objects physics moves.
+  fields['body'] = { value: p.body, enumerable: true };
   fields['audio'] = { value: p.audioControl.control, enumerable: true };
   fields['audioOwned'] = { value: p.audioControl.owned, enumerable: true };
   fields['effects'] = { value: p.presentation.effects, enumerable: true };
@@ -242,5 +249,6 @@ function contextFields(p: ScriptContextParts, phase: SimulationPhase, modes: Beh
   // 3D: the active camera's yaw for the character's move input (absent: world axes).
   const cameraYaw = p.cameraYaw;
   if (cameraYaw !== null) fields['cameraYaw'] = { get: cameraYaw, enumerable: true };
+  fields['viewFacing'] = { value: (id: string) => p.viewFacing(id), enumerable: true };
   return fields;
 }

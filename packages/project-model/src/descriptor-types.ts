@@ -12,7 +12,7 @@ export type DescriptorJson = null | boolean | number | string | readonly Descrip
 export type DescriptorScalar = string | number | boolean;
 
 /** The units a field may be in (display text; values are stored in these units). */
-export type DescriptorUnit = 'm' | 'm/s' | 'm/s²' | 's' | 'deg' | 'deg/s' | 'cd' | '1/m' | 'points' | 'points/s' | '×' | 'Hz' | 'voices' | 'px' | 'ms' | 'MiB' | '/s' | 'EV' | 'kg/m³';
+export type DescriptorUnit = 'm' | 'm/s' | 'm/s²' | 's' | 'deg' | 'deg/s' | 'cd' | '1/m' | 'points' | 'points/s' | '×' | 'Hz' | 'voices' | 'px' | 'ms' | 'MiB' | '/s' | 'EV' | 'kg' | 'kg/m³';
 
 /** The Scene-view handle kinds (the Scene view draws and drags them). */
 export const HANDLE_KINDS = ['box2', 'box3', 'radius', 'capsule', 'cone', 'direction', 'path', 'polygon', 'point', 'height', 'bounds', 'spline'] as const;
@@ -111,6 +111,11 @@ interface FieldBase {
   readonly nullable?: boolean;
   /** Written by a tool, shown read-only. */
   readonly readOnly?: boolean;
+  /**
+   * Read by nothing any more: an object that has it keeps it and it validates
+   * as before, but neither the Inspector nor the reference offers it.
+   */
+  readonly retired?: true;
   readonly unit?: DescriptorUnit;
   /** The Scene-view handle that edits this field (see the component's `handles`). */
   readonly handle?: HandleKind;

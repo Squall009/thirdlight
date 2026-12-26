@@ -69,10 +69,7 @@ export interface ModelComponent {
    * of a file shared with larger pieces switches at its own sizes (absent: the model's).
    */
   lod?: import('./model-lod').ModelLodSettings;
-  /**
-   * `shared`: its skinned meshes draw from one bone palette (one skeleton) instead of a skeleton copy each (absent:
-   * a copy each). A model that wears parts draws from one palette whatever this says (`parts.ts`).
-   */
+  /** Read by nothing: every model draws its skinned meshes from one skeleton. An object that has it keeps it. */
   skeleton?: import('./parts').ModelSkeletonMode;
   /** How much its hair, cloth and soft tissue swing here, where its file has spring joints (absent: as the file says). */
   springs?: import('./springs').ModelSprings;
@@ -321,6 +318,12 @@ export interface ControllerComponent {
   proneAction?: string;
   /** Seconds from one stance to another (absent: 0.25; 0: at once). */
   stanceTime?: number;
+  /** kg: what it hits things with, and what presses on what it stands on (absent: 80). */
+  weight?: number;
+  /** kg: the heaviest thing it shoves along flat ground (absent: 100; 0: it only bumps things). */
+  pushStrength?: number;
+  /** It faces where the live camera looks while that camera follows it, moving or not (absent: false; over `faceMovement`). */
+  faceView?: boolean;
   /** The plane the character is locked to (absent: its scene's default plane, else free; null: free). */
   plane?: PlaneLock | null;
 }
@@ -572,6 +575,7 @@ export interface PrefabComponentsV4Extra {
   probeVolume?: EntityComponentsV3['probeVolume'];
   windZone?: EntityComponentsV3['windZone'];
   interactor?: EntityComponentsV3['interactor'];
+  physicsBody?: EntityComponentsV3['physicsBody'];
   socketAttach?: EntityComponentsV3['socketAttach'];
   parts?: EntityComponentsV3['parts'];
   sprite?: EntityComponentsV3['sprite'];
