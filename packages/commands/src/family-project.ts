@@ -15,6 +15,7 @@ import { applySetSaveSchema, withSaveSchema } from './save-schema-ops';
 import { applySetNetEndpoints, netEndpointsOf, withNetEndpoints } from './net-endpoint-ops';
 import { applyDeleteMaterialProfile, applySetMaterialProfile, materialProfilesOfContent, withMaterialProfile } from './material-profile-ops';
 import { applySetBehaviorGroups, applySetEventCues, applySetModes, applySetShell, behaviorGroupsOf, eventCuesOf, modesOf, shellOf, withBehaviorGroups, withEventCues, withModes, withShell } from './mode-ops';
+import { applySetPlayers, playersChange, withPlayers } from './players-ops';
 import { bumped, finish, sceneLookTo, scenePlaneTo } from './history-steps';
 import { deepClone } from './ops';
 import type { ChangeData } from './types';
@@ -44,6 +45,8 @@ export const projectFamily = {
     setEventCues: { apply: (input, args) => applySetEventCues(input, args), records: [['setEventCues', 'setEventCues']] },
     // The game shell (the whole block; null removes it).
     setShell: { apply: (input, args) => applySetShell(input, args), records: [['setShell', 'setShell']] },
+    // The players the game is for (the whole block; null: one player).
+    setPlayers: { apply: (input, args) => applySetPlayers(input, args), records: [['setPlayers', 'setPlayers']] },
   },
   undo: {
     setMaterialProfile: (state, entry, inv) => {
@@ -93,6 +96,10 @@ export const projectFamily = {
       const before = shellOf(content);
       const change: ChangeData = { type: 'setShell', previous: before === null ? null : deepClone(before), next: inv.restore === null ? null : deepClone(inv.restore) };
       return finish(state, bumped(scene), withShell(content, inv.restore), change, entry.requestId);
+    },
+    setPlayers: (state, entry, inv) => {
+      const content = contentOf(state.content);
+      return finish(state, bumped(state.scene), withPlayers(content, inv.restore), playersChange(content, inv.restore), entry.requestId);
     },
     setEventCues: (state, entry, inv) => {
       const scene = state.scene;
@@ -195,6 +202,10 @@ export const projectFamily = {
       const before = shellOf(content);
       const change: ChangeData = { type: 'setShell', previous: before === null ? null : deepClone(before), next: f.next === null ? null : deepClone(f.next) };
       return finish(state, bumped(scene), withShell(content, f.next), change, entry.requestId);
+    },
+    setPlayers: (state, entry, f) => {
+      const content = contentOf(state.content);
+      return finish(state, bumped(state.scene), withPlayers(content, f.next), playersChange(content, f.next), entry.requestId);
     },
     setEventCues: (state, entry, f) => {
       const scene = state.scene;

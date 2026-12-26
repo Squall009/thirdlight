@@ -135,6 +135,8 @@ export const CHANGE_TYPES = [
   // The event → cue table.
   'setEventCues',
   'setShell',
+  // The players the game is for.
+  'setPlayers',
   'setTimeline',
   // A deleted asset; a deleted prefab (also the undo of a capture).
   'removeAsset',

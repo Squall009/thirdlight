@@ -1,8 +1,157 @@
-# Script API types (from `VoxelChange`)
+# Script API types (from `BehaviorVoxelWorld`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-voxel-world"></a>
+## `BehaviorVoxelWorld`
+
+```ts
+/** One voxel world of the loaded scenes. */
+export interface BehaviorVoxelWorld {
+  /** The world's name (its `voxelWorld` component's `world`). */
+  readonly name: string;
+  /**
+   * The voxel at a world position, or null where the world is not loaded there (never air for that). Inside a
+   * structure: its voxel where its cell is not air, else the world's own.
+   * @graphPure
+   * @graphNode Voxel at
+   */
+  get(x: number, y: number, z: number): VoxelValue | null;
+  /**
+   * How much of the light a cell at a world position blocks, 0 (open) to 1 (solid): the world's own voxels joined
+   * with the props marked `affectsLighting` standing in it (never part of the voxels, never saved). In a structure's
+   * cell that is not air, the structure's own coverage. Null where the world is not loaded there, or the cell's piece
+   * is not built yet.
+   * @graphPure
+   * @graphNode Light coverage at
+   */
+  coverageAt(x: number, y: number, z: number): number | null;
+  /**
+   * The first voxel a ray meets from `origin` along `direction` (metres; any length) within `maxDistance` metres,
+   * or null. The ray steps from cell face to cell face (never between two cells that touch only by an edge); past
+   * the full-detail ring it continues through the coarser levels and the far field drawn, so a ray toward a
+   * distant mountain still meets it (`far`, cells of 2 m and more there). What stops it is `options.stop`:
+   * `solid` (default: a voxel drawn as a body, what a pick hits) or `light` (one that blocks light: half covered or
+   * more). Liquid, openings and air never stop it; where nothing is loaded it passes as through air. Structures are
+   * met exactly, each in its own turned grid: `grid` names the one met (0: the world's own cells), `cell` its cell in
+   * that grid, `normal` the face in world space.
+   * @graphNode skip a ray's origin and direction are points, which a graph input cannot take yet
+   */
+  raycast(origin: readonly [number, number, number], direction: readonly [number, number, number], maxDistance: number, options?: VoxelRayOptions): VoxelRayHit | null;
+  /**
+   * The open region the cell at a world position is in: its id, whether it is enclosed, its volume (m³), whether the
+   * cell is under open sky, and its portals (door and window openings), and the structure whose box holds the point
+   * (`grid`). Null where the cell is solid, or the world is not loaded there or its regions are not stitched yet (a
+   * moment after a chunk arrives or an edit lands).
+   * @graphNode skip a region is an object, which a graph output cannot take yet
+   */
+  regionAt(x: number, y: number, z: number): VoxelRegionInfo | null;
+  /**
+   * The portals (door and window openings) of a region by its id (`regionAt`'s), each with its box and the regions
+   * it joins; of a portal's id, that portal. Empty when the id is not a region now (an edit split or joined it).
+   * @graphNode skip a portal list is a list of objects, which a graph output cannot take yet
+   */
+  portalsOf(regionId: number): readonly VoxelPortalInfo[];
+  /**
+   * Asks for a way a walker can go from `from` to `to` (world metres: where it stands or its middle; the standing
+   * place under it, to 2 m, or beside it, is taken). Returns the query's id, answered in `ctx.voxels.paths` at a
+   * later step: its waypoints, length and how it ended. Walks over standing places (free cells on what supports, as
+   * tall and as wide as the walker), one cell (0.5 m) up or down a step (stairs), round corners (never across one);
+   * through doorways, not props; into and out of structures by their doors.
+   * @graphNode skip a path's points are a list, which a graph output cannot take yet
+   */
+  findPath(from: readonly [number, number, number], to: readonly [number, number, number], options?: VoxelWalkOptions): number;
+  /**
+   * Asks for every place a walker can stand within `maxDistance` metres walked from `from`, structures' rooms
+   * through their doors included. Returns the query's id,
+   * answered in `ctx.voxels.reaches` at a later step: how many, their box and floor area (with `points: true`, each
+   * place's middle at its floor).
+   * @graphNode skip a reach's answer is an object, which a graph output cannot take yet
+   */
+  reach(from: readonly [number, number, number], maxDistance: number, options?: VoxelWalkOptions & { readonly points?: boolean }): number;
+  /**
+   * The surface at a world position and what the voxels say of it: the surface the point is on, in or up to 2 m over
+   * (open air; any depth of water or gas, so a swimmer reads the bed). A structure's surface under the point answers
+   * before the world's own (`grid`). Null where there is no surface there, or the world is not loaded there (with
+   * `distances`, anywhere within 8 m).
+   * @graphNode skip a surface is an object, which a graph output cannot take yet
+   */
+  surfaceAt(x: number, y: number, z: number, options?: VoxelSurfaceOptions): VoxelSurface | null;
+  /**
+   * The material record of the voxel at a world position (null where the world is not loaded there, the cell is air,
+   * or its id has no material record in the build).
+   * @graphNode skip a material record is an object, which a graph output cannot take yet
+   */
+  materialAt(x: number, y: number, z: number): VoxelMaterialInfo | null;
+  /**
+   * The material record a voxel material id is (null: no material in the build has that id).
+   * @graphNode skip a material record is an object, which a graph output cannot take yet
+   */
+  materialOf(id: number): VoxelMaterialInfo | null;
+  /**
+   * Write a voxel into every cell of a region (readable at once; meshes and colliders follow in one swap): a
+   * structure's cells there that are not air take it in the structure, the world's own cells everywhere else (none
+   * inside a structure's solid cell).
+   * @graphNode skip a region is a point, a box or a ball, which a graph input cannot take yet
+   */
+  set(region: VoxelRegion, voxel: VoxelWrite): VoxelEditResult;
+  /**
+   * Empty every cell of a region to air: the world's own cells and every structure's whose centres lie in it (a dig
+   * through a house's wall into the ground opens both).
+   * @graphNode skip a region is a point, a box or a ball, which a graph input cannot take yet
+   */
+  dig(region: VoxelRegion): VoxelEditResult;
+  /**
+   * Change the material or wetness of the non-air cells of a region (the world's and every structure's), keeping their
+   * shape and role (only shader data changes).
+   * @graphNode skip a region is a point, a box or a ball, which a graph input cannot take yet
+   */
+  paint(region: VoxelRegion, paint: VoxelPaint): VoxelEditResult;
+  /**
+   * Whether every cell of a region is loaded (reads give values, changes are accepted).
+   * @graphNode skip a region is a point, a box or a ball, which a graph input cannot take yet
+   */
+  isResident(region: VoxelRegion): boolean;
+  /**
+   * Waits for every cell of a region to be loaded: returns the wait's id, answered in `ctx.voxels.waits`
+   * at a later step's start (resident, or not when the world unloaded first).
+   * @graphNode skip a region is a point, a box or a ball, which a graph input cannot take yet
+   */
+  whenResident(region: VoxelRegion): number;
+  /**
+   * Which fields of the game's changes a save keeps (the world's `savedFields` until set; each run starts
+   * with them again). False when the list names something else.
+   * @graphNode skip a field list is a list of names, which a graph input cannot take yet
+   */
+  setSavedFields(fields: readonly VoxelField[]): boolean;
+  /**
+   * The distances the world streams with now (metres, the quality level applied).
+   * @graphNode skip the distances are an object, which a graph output cannot take yet
+   */
+  rings(): VoxelRings;
+  /**
+   * Change the world's distances while the game runs (merged into its scene's; null: back to the scene's own).
+   * Applied without a reload: the levels drawn change in one swap, chunks past a smaller load ring go.
+   * @graphNode skip the distances are an object, which a graph input cannot take yet
+   */
+  setRings(change: VoxelRingChange | null): VoxelRingsResult;
+  /**
+   * Make a save of the game's changes to the world (its structures' too): returns the save's id, answered in
+   * `ctx.voxels.saves` at a later step with the save's bytes (and the same as text for a save document).
+   * @graphNode Save voxel changes
+   */
+  save(): number;
+  /**
+   * Restore a save (its bytes, or its text) in place of the game's changes: loaded cells read it at once,
+   * the rest as they load. `onMismatch`: what wins where the world's files changed since the save (a structure's too;
+   * the pieces of a structure the world no longer holds are reported and left out).
+   * @graphNode skip a save is bytes, which a graph input cannot take
+   */
+  restore(save: Uint8Array | string, onMismatch: VoxelMismatchChoice): VoxelRestoreResult;
+}
+```
 
 <a id="script-type-voxel-change"></a>
 ## `VoxelChange`
@@ -1051,299 +1200,55 @@ export interface DeclaredProperty {
 }
 ```
 
+<a id="script-type-roster-join-entry"></a>
+## `RosterJoinEntry`
+
+```ts
+/** A player comes into the game. */
+export interface RosterJoinEntry {
+  readonly op: 'join';
+  readonly slot: number;
+  /** A short text that stays one person's across reconnects (`local-1` for a player at this machine). */
+  readonly id: string;
+  /** The name shown for them ('' for none). */
+  readonly name: string;
+  /** Whether they play on this machine (their view is drawn here and their devices are read here). */
+  readonly local: boolean;
+  /**
+   * `given`: they have no character until a `drive` entry hands them one (a
+   * client whose server sends the copy). Absent: the game gives them theirs,
+   * the one placed for their slot or a copy of the project's character prefab.
+   */
+  readonly character?: 'given';
+}
+```
+
+<a id="script-type-roster-leave-entry"></a>
+## `RosterLeaveEntry`
+
+```ts
+/** A player goes. */
+export interface RosterLeaveEntry {
+  readonly op: 'leave';
+  readonly slot: number;
+}
+```
+
+<a id="script-type-roster-drive-entry"></a>
+## `RosterDriveEntry`
+
+```ts
+/** A player drives another character from now on (null: none). */
+export interface RosterDriveEntry {
+  readonly op: 'drive';
+  readonly slot: number;
+  readonly entityId: string | null;
+}
+```
+
 <a id="script-type-debug-command-arg"></a>
 ## `DebugCommandArg`
 
 ```ts
 export type DebugCommandArg = number | string | boolean;
-```
-
-<a id="script-type-save-storage-code"></a>
-## `SaveStorageCode`
-
-```ts
-export type SaveStorageCode = (typeof SAVE_STORAGE_CODES)[number];
-```
-
-<a id="script-type-project-save-file"></a>
-## `ProjectSaveFile`
-
-```ts
-/** A stored save document (the whole body of a slot; also what `tl_play_start` accepts as `save`). */
-export interface ProjectSaveFile {
-  readonly format: 'thirdlight.save';
-  readonly formatVersion?: number;
-  /** The project document's schema version. */
-  readonly version: number;
-  readonly playSeconds?: number;
-  /** The project's own document. */
-  readonly doc: unknown;
-  /** Engine state the schema opts into. */
-  readonly sections?: Readonly<Partial<Record<SaveSection, unknown>>>;
-  /** Format version 2: where the play stands (absent when the game that saved it does not keep it). */
-  readonly world?: WorldSave;
-}
-```
-
-<a id="script-type-dialogue-input-kind"></a>
-## `DialogueInputKind`
-
-```ts
-export type DialogueInputKind = 'advance' | 'choose' | 'skip' | 'auto' | 'backlog';
-```
-
-<a id="script-type-net-event-kind"></a>
-## `NetEventKind`
-
-```ts
-/** What happened to a connection. */
-export type NetEventKind = 'open' | 'message' | 'close' | 'error';
-```
-
-<a id="script-type-controller-stances"></a>
-## `CONTROLLER_STANCES`
-
-```ts
-/**
- * Stances: a character stands, crouches or lies down (prone). Crouching and lying down are off by default (not every
- * game has them), so a character without them moves as before. In each it is lower (its feet stay where they are, so it
- * passes under what is over its head) and slower, and it gets up only where it has room.
- * Genre-neutral reasons, for the default 1.8 m capsule: a crouching adult is about two thirds as tall (1.2 m) and moves
- * at half the default walk; one lying down takes about 0.6 m (the default capsule's lowest: twice its radius) and
- * crawls at a quarter of it. A crouch is held (it lasts as long as the need for it), lying down is switched (nobody
- * holds a key for minutes). A quarter of a second from one stance to the next is as fast as people duck.
- */
-export const CONTROLLER_STANCES: readonly ["stand", "crouch", "prone"];
-```
-
-<a id="script-type-physics-vec3"></a>
-## `PhysicsVec3`
-
-```ts
-/** A 3D vector (m). */
-export interface PhysicsVec3 {
-  x: number;
-  y: number;
-  z: number;
-}
-```
-
-<a id="script-type-plane-lock"></a>
-## `PlaneLock`
-
-```ts
-/** A plane: its normal's world axis and where it lies along that axis (m). */
-export interface PlaneLock {
-  axis: PlaneAxis;
-  origin: number;
-}
-```
-
-<a id="script-type-character-parkour-state"></a>
-## `CharacterParkourState`
-
-```ts
-/** What a character does with its hands now, as scripts read it. */
-export interface CharacterParkourState {
-  readonly move: ParkourMove;
-  /** The object it holds or passes over (a voxel world's cells: their body's id, as for the ground). */
-  readonly object: string;
-  /**
-   * How much of the move is done (0–1; 1 while it just holds on). A climb up
-   * and a vault count where its body is over the edge, not the time: 0.85 of
-   * a climb up is straight over the edge, and one onto something low starts
-   * part of the way; a vault is over the obstacle from 1/3 to 2/3.
-   */
-  readonly progress: number;
-  /** How fast it moves to its right (to its left: negative) and up (m/s). */
-  readonly along: number;
-  readonly up: number;
-}
-```
-
-<a id="script-type-gamepad-family"></a>
-## `GamepadFamily`
-
-```ts
-/** The gamepad families glyphs distinguish (from the pad's id; `generic` when unknown). */
-export type GamepadFamily = (typeof GAMEPAD_FAMILIES)[number];
-```
-
-<a id="script-type-input-binding-status"></a>
-## `InputBindingStatus`
-
-```ts
-/** One binding of an action as scripts see it (its position in `bindings` is the index rebinding addresses). */
-export interface InputBindingStatus extends InputGlyph {
-  readonly device: InputBindingDevice;
-  /** The binding kind (key, gamepadButton, keys1d, pointerButton, …). */
-  readonly kind: string;
-  /** Hold instead of tap: seconds the binding must be held. */
-  readonly hold?: number;
-}
-```
-
-<a id="script-type-input-glyph-part"></a>
-## `InputGlyphPart`
-
-```ts
-/** One part of a composite binding's glyph. */
-export interface InputGlyphPart {
-  readonly part: InputBindingPart;
-  readonly label: string;
-  readonly icon: string;
-  /** The project's own image (a texture asset id), when it overrides the icon. */
-  readonly image?: string;
-}
-```
-
-<a id="script-type-input-binding-part"></a>
-## `InputBindingPart`
-
-```ts
-/** A composite binding's part (two keys/buttons: negative, positive; four keys: up, down, left, right). */
-export type InputBindingPart = 'negative' | 'positive' | 'up' | 'down' | 'left' | 'right';
-```
-
-<a id="script-type-input-binding-conflict"></a>
-## `InputBindingConflict`
-
-```ts
-/** An action binding that uses the same input as a new binding. */
-export interface InputBindingConflict {
-  readonly action: string;
-  readonly index: number;
-  readonly part?: InputBindingPart;
-}
-```
-
-<a id="script-type-rebind-conflict-policy"></a>
-## `RebindConflictPolicy`
-
-```ts
-/** What happens when a new binding's input is already used by another action of the same map. */
-export type RebindConflictPolicy = 'swap' | 'refuse' | 'allow';
-```
-
-<a id="script-type-effect-params-refusal"></a>
-## `EffectParamsRefusal`
-
-```ts
-/** Why `ctx.effects.setParams` changed nothing. */
-export type EffectParamsRefusal = 'unknown_handle' | 'unknown_param' | 'invalid';
-```
-
-<a id="script-type-debug-command-arg-spec"></a>
-## `DebugCommandArgSpec`
-
-```ts
-/** One declared argument of a debug command. */
-export interface DebugCommandArgSpec {
-  /** The argument's name (a letter or _, then letters, digits, _ . : -). */
-  readonly name: string;
-  readonly type: DebugCommandArgType;
-  /** May be left out of a call (a call without it has no such key). */
-  readonly optional?: boolean;
-}
-```
-
-<a id="script-type-voxel-value"></a>
-## `VoxelValue`
-
-```ts
-/** A voxel as scripts read and write it. */
-export interface VoxelValue {
-  /** Material id (0: air). */
-  readonly material: number;
-  /** Role (0: air): what the voxel is to meshing and collision (ground, wall, beam, …). */
-  readonly role: number;
-  /** Fill level, 0 (empty) to 15 (full). */
-  readonly shape: number;
-  /** Wetness, 0 (dry) to 7. */
-  readonly wetness: number;
-}
-```
-
-<a id="script-type-voxel-ray-options"></a>
-## `VoxelRayOptions`
-
-```ts
-/** What stops a ray (`raycast`): a voxel drawn as a body (`solid`), or one that blocks light (`light`). */
-export interface VoxelRayOptions {
-  readonly stop?: 'solid' | 'light';
-}
-```
-
-<a id="script-type-voxel-ray-hit"></a>
-## `VoxelRayHit`
-
-```ts
-/** Where a ray met the world. */
-export interface VoxelRayHit {
-  /** Metres from the origin to where the ray enters the voxel. */
-  readonly distance: number;
-  /** That point (world metres). */
-  readonly point: readonly [number, number, number];
-  /** The centre of the voxel hit (world metres): `get`, `dig` and `set` at it act on that voxel. */
-  readonly at: readonly [number, number, number];
-  /** The face entered, as its outward normal (0, 0, 0: the ray started inside). */
-  readonly normal: readonly [number, number, number];
-  /** The voxel (null: met in the coarser levels or the far field, which hold no single voxel). */
-  readonly voxel: VoxelValue | null;
-  /** Met in the far field or a coarser level than full detail. */
-  readonly far: boolean;
-  /** Whose cells it met: 0 the world's own, else the structure's grid id (its object's `voxelStructure.grid`). */
-  readonly grid: number;
-  /** The cell met, in that grid's own cells (a structure's are turned with it: `at` is the same cell in world metres). */
-  readonly cell: readonly [number, number, number];
-}
-```
-
-<a id="script-type-voxel-region-info"></a>
-## `VoxelRegionInfo`
-
-```ts
-/**
- * The open region a cell is in (`regionAt`): connected open cells (not drawn as a body: air, liquid, rails and
- * posts; joined across cell faces, never by an edge alone), or a portal (the cells of a door or window opening,
- * which separate the regions either side of it).
- */
-export interface VoxelRegionInfo {
-  /** The region's id: the same while the region does not change (it is joined or split by an edit, or grows as chunks load). */
-  readonly id: number;
-  /** The cell is in an opening (a portal between regions), not in a region. */
-  readonly portal: boolean;
-  /**
-   * Nothing of the region is under open sky, it reaches no space that is not loaded yet, and not the world's
-   * edge: a room whose openings are its only ways out. A region reaching a chunk not loaded is never enclosed.
-   */
-  readonly enclosed: boolean;
-  /** The region reaches no space that is not loaded yet (false: it may continue there). */
-  readonly complete: boolean;
-  /** The region's volume in m³ (the loaded part of it while not complete). */
-  readonly volume: number;
-  /** This cell is under open sky: no solid voxel above it in its column (as far as the world is loaded). */
-  readonly sky: boolean;
-  /** Some cell of the region is under open sky. */
-  readonly seesSky: boolean;
-  /** A region: the portals (openings) on its boundary; a portal: the regions it joins. */
-  readonly portals: number;
-  /** A room, the outdoors, a portal, or not known yet ({@link VoxelRegionKind}). */
-  readonly kind: VoxelRegionKind;
-  /**
-   * The structure whose box (of its cells that are not air, in its own turned grid) holds the point: its grid id (0:
-   * none). A room inside a building names the building's grid; the region itself is the world's (the structure is
-   * stamped into the world's regions).
-   */
-  readonly grid: number;
-  /** The box its cells fill (world metres; the loaded part while not complete). */
-  readonly bounds: VoxelBox;
-  /** Its surface against solid voxels in m² (cell faces of 0.25 m²; door and window openings are not surface). */
-  readonly surface: number;
-  /**
-   * Its mean free path in metres, 4 × volume / surface: the mean distance sound travels between two reflections in
-   * it (Sabine's room estimate; 0 with no surface). A 4 × 3 × 5 m room: 2.55 m.
-   */
-  readonly meanFreePath: number;
-}
 ```

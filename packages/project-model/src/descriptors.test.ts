@@ -48,6 +48,7 @@ import { validateInput } from './input';
 import { validateModes } from './modes';
 import { validateEventCues } from './event-cues';
 import { validateShell } from './shell';
+import { validatePlayers } from './players';
 import { MATERIAL_PARAMS, MATERIAL_SHADERS, MATERIAL_TEXTURE_SLOTS, validateEnvironment, validateMaterials, validateSceneEnvironment } from './materials';
 import { validateEffects } from './effects';
 import { isRetiredComponent } from './retired-formats';
@@ -556,7 +557,7 @@ const COMPONENT_BASES: Record<string, J[]> = {
     ...['polygon', 'sphere', 'capsule', 'cylinder', 'convex', 'mesh'].map((type) => ({ shape: { type: 'compound', shapes: [COMPONENT_BASES_PLACED[type]!] } })),
     { shape: { type: 'model' } },
   ],
-  controller: [{ capsule: { radius: 0.3, height: 1.8, offset: [0, 0.1] }, acceleration: 30, deceleration: 50, coyoteTime: 0.1, jumpBuffer: 0.1, jumpRelease: 0.4, groundSnap: 0.2, skin: 0.02, autostep: true, autostepHeight: 0.3, walkSpeed: 2.5, runSpeed: 6, airControl: 0.3, gravityScale: 1.5, turnSpeed: 360, faceMovement: false, faceView: true, moveFrame: 'world', profile: 'arcade', jump: true, jumpSpeed: 5, slopeLimit: 40, stepHeight: 0.5, ledgeClimb: true, ledgeHeight: 1, ledgeClimbTime: 0.4, moveAction: 'walk', jumpAction: 'hop', runAction: 'dash', climbSpeed: 1.5, climbAction: 'climb', wallSlide: true, wallSlideSpeed: 1, wallJump: true, wallJumpAway: 5, wallJumpUp: 6, wallJumpLock: 0.2, swimDepth: 0.5, swimFloat: 0.8, swimSpeed: 1.5, swimClimbOut: 0.8, crouch: true, crouchHeight: 1.1, crouchSpeed: 1.2, crouchToggle: true, crouchAction: 'duck', prone: true, proneHeight: 0.7, proneSpeed: 0.4, proneToggle: false, proneAction: 'flat', stanceTime: 0.2, weight: 95, pushStrength: 140 , ledgeGrab: 'any', wallClimb: 'any', vault: 'any', ledgeReach: 0.3, ledgeSpeed: 1, ledgeJump: 3, ledgeLeap: 1.5, climbUpTime: 0.8, vaultHeight: 1, vaultDepth: 1, letGoAction: 'crouch' }],
+  controller: [{ capsule: { radius: 0.3, height: 1.8, offset: [0, 0.1] }, acceleration: 30, deceleration: 50, coyoteTime: 0.1, jumpBuffer: 0.1, jumpRelease: 0.4, groundSnap: 0.2, skin: 0.02, autostep: true, autostepHeight: 0.3, walkSpeed: 2.5, runSpeed: 6, airControl: 0.3, gravityScale: 1.5, turnSpeed: 360, faceMovement: false, faceView: true, moveFrame: 'world', profile: 'arcade', jump: true, jumpSpeed: 5, slopeLimit: 40, stepHeight: 0.5, ledgeClimb: true, ledgeHeight: 1, ledgeClimbTime: 0.4, moveAction: 'walk', jumpAction: 'hop', runAction: 'dash', climbSpeed: 1.5, climbAction: 'climb', wallSlide: true, wallSlideSpeed: 1, wallJump: true, wallJumpAway: 5, wallJumpUp: 6, wallJumpLock: 0.2, swimDepth: 0.5, swimFloat: 0.8, swimSpeed: 1.5, swimClimbOut: 0.8, crouch: true, crouchHeight: 1.1, crouchSpeed: 1.2, crouchToggle: true, crouchAction: 'duck', prone: true, proneHeight: 0.7, proneSpeed: 0.4, proneToggle: false, proneAction: 'flat', stanceTime: 0.2, weight: 95, pushStrength: 140, player: 2, ledgeGrab: 'any', wallClimb: 'any', vault: 'any', ledgeReach: 0.3, ledgeSpeed: 1, ledgeJump: 3, ledgeLeap: 1.5, climbUpTime: 0.8, vaultHeight: 1, vaultDepth: 1, letGoAction: 'crouch' }],
   camera: [{ type: 'perspective', fovY: 60, near: 0.1, far: 100 }],
   // The behavior group an object's script belongs to.
   behaviorGroup: [{ group: 'field' }],
@@ -1018,6 +1019,8 @@ function runAllProbes(): void {
   probe('materialProfiles', contentErrors, contentDoc({ materialProfiles: [{ profileId: 'oak', name: 'Oak', density: 700, friction: 0.6, restitution: 0.2, flowRate: 0, gameData: { footstep: 'wood' } }] }), '/materialProfiles', block('materialProfiles'), 'materialProfiles:');
   probe('lightLayers', contentErrors, contentDoc({ lightLayers: ['world', '', 'characters'] }), '/lightLayers', block('lightLayers'), 'lightLayers:');
   probe('netEndpoints', contentErrors, contentDoc({ netEndpoints: [{ id: 'game', url: 'wss://game.example.com/socket', playUrl: 'ws://localhost:9001/game', address: 'player' }] }), '/netEndpoints', block('netEndpoints'), 'netEndpoints:');
+  // The players (the shape validator; the prefab it names is the project's check). A higher count needs the count over it raised first.
+  probe('players', (v) => errorsOf((e) => validatePlayers(v, '', e)), { max: 8, local: 4, start: 1, join: 'script', joinAction: 'join', character: 'pre-a', arrive: 'spawn', unplayed: 'stay' }, '', block('players'), 'players:');
   probe('collisionLayers', contentErrors, contentDoc({ collisionLayers: ['props', 'units'] }), '/collisionLayers', block('collisionLayers'), 'collisionLayers:');
   // The project save schema.
   probe('saveSchema', contentErrors, contentDoc({ saveSchema: { version: 3, slots: 5, migrations: [{ from: 1, name: 'v1to2' }], sections: ['grid', 'storage'], legacyWorld: false, thumbnail: { width: 160, height: 90, format: 'webp', quality: 0.8 }, settings: [{ key: 'hints', type: 'bool', default: true }] } }), '/saveSchema', block('saveSchema'), 'saveSchema:');
@@ -1158,8 +1161,9 @@ describe('descriptor registry', () => {
     // the unit of a pointer movement and a character facing the view, about 5.2 KB; an animator state's matching
     // motion — its clips, travel bone, feet and fade — about 2 KB; an object held in the view — its camera, place and own
     // field of view, and what cannot be held —, about 3.4 KB; an animator state's time parameter, about 0.5 KB; a
-    // character body with its ready-made people and animals, about 6.7 KB)
-    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(426_500);
+    // character body with its ready-made people and animals, about 6.7 KB; the players a game is for and the player who
+    // drives a character, about 2.9 KB)
+    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(429_500);
     for (const c of DESCRIPTORS.components) expect(c.value.key).toBe(c.name);
   });
 

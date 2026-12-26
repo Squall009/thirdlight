@@ -87,6 +87,7 @@ export function everyOptionalKey(): Record<string, unknown> {
     timelines: [{ timelineId: 'tl-a', name: 'Tl', duration: 1, tracks: [] }],
     eventCues: [{ on: 'signal', name: 'tick', assetId: 'asset-1' }],
     shell: { hud: ['hud'] },
+    players: { max: 4, local: 2, character: 'pf-a' },
     scenes: [{ sceneId: 'scene-a', path: 'scenes/scene-a.json', digest: 'e'.repeat(64), byteLength: 10, start: true }],
     buffers: [{ digest: 'f'.repeat(64), byteLength: 48 }],
     // The shared script library modules.

@@ -361,6 +361,20 @@ export interface ActionFrame {
    */
   press?: InputPress;
   /**
+   * Optional: the other players' input this step, by slot (the frame's own
+   * `actions`, `pointer` and `press` are the first local player's). Absent:
+   * nobody else gave any.
+   * @graphNode skip a script reads a player's input with ctx.players
+   */
+  players?: Readonly<Record<string, PlayerInput>>;
+  /**
+   * Optional: who joined, who left and which character a player drives now,
+   * in order. Part of the input so a recording replays them at the step they
+   * happened. Absent: nothing changed.
+   * @graphNode skip a script reads who is in the game with ctx.players
+   */
+  roster?: readonly RosterEntry[];
+  /**
    * Optional: the debug commands run in this step (a tool, the
    * in-game console) — part of the input so a recording replays them exactly.
    * Absent: none.

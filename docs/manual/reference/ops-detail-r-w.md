@@ -148,7 +148,7 @@ Arguments (`args`):
 { stamp: RetiredObject }
 ```
 
-Types: [`RetiredObject`](types-p-t.md#type-retired-object).
+Types: [`RetiredObject`](types-p-s.md#type-retired-object).
 
 <a id="op-setBlockType"></a>
 ## setBlockType
@@ -161,7 +161,7 @@ Arguments (`args`):
 { block: RetiredObject }
 ```
 
-Types: [`RetiredObject`](types-p-t.md#type-retired-object).
+Types: [`RetiredObject`](types-p-s.md#type-retired-object).
 
 <a id="op-setCellFields"></a>
 ## setCellFields
@@ -174,7 +174,7 @@ Arguments (`args`):
 { fields: RetiredObject[] }
 ```
 
-Types: [`RetiredObject`](types-p-t.md#type-retired-object).
+Types: [`RetiredObject`](types-p-s.md#type-retired-object).
 
 <a id="op-setCollisionLayers"></a>
 ## setCollisionLayers
@@ -280,7 +280,7 @@ Arguments (`args`):
 { environment: EnvironmentConfig | SceneEnvironment; sceneId?: string }
 ```
 
-Types: [`EnvironmentConfig`](types-a-f.md#type-environment-config), [`SceneEnvironment`](types-p-t.md#type-scene-environment).
+Types: [`EnvironmentConfig`](types-a-f.md#type-environment-config), [`SceneEnvironment`](types-p-s.md#type-scene-environment).
 
 <a id="op-setEventCues"></a>
 ## setEventCues
@@ -332,7 +332,7 @@ Arguments (`args`):
 { kit: RetiredObject }
 ```
 
-Types: [`RetiredObject`](types-p-t.md#type-retired-object).
+Types: [`RetiredObject`](types-p-s.md#type-retired-object).
 
 <a id="op-setLabels"></a>
 ## setLabels
@@ -426,6 +426,19 @@ Arguments (`args`):
 
 Types: [`NetEndpoint`](types-f-p.md#type-net-endpoint).
 
+<a id="op-setPlayers"></a>
+## setPlayers
+
+Writes: [`content.players`](content-blocks-shell.md#content-players).
+
+Arguments (`args`):
+
+```ts
+SetPlayersArgs
+```
+
+Types: [`SetPlayersArgs`](types-p-s.md#type-set-players-args).
+
 <a id="op-setSaveSchema"></a>
 ## setSaveSchema
 
@@ -437,7 +450,7 @@ Arguments (`args`):
 { schema: SaveSchema | null }
 ```
 
-Types: [`SaveSchema`](types-p-t.md#type-save-schema).
+Types: [`SaveSchema`](types-p-s.md#type-save-schema).
 
 <a id="op-setScenePlane"></a>
 ## setScenePlane
@@ -448,7 +461,7 @@ Arguments (`args`):
 { sceneId: string; plane: PlaneLock | null }
 ```
 
-Types: [`PlaneLock`](types-p-t.md#type-plane-lock).
+Types: [`PlaneLock`](types-p-s.md#type-plane-lock).
 
 <a id="op-setScriptLibrary"></a>
 ## setScriptLibrary
@@ -461,7 +474,7 @@ Arguments (`args`):
 ScriptLibraryPatch
 ```
 
-Types: [`ScriptLibraryPatch`](types-p-t.md#type-script-library-patch).
+Types: [`ScriptLibraryPatch`](types-p-s.md#type-script-library-patch).
 
 <a id="op-setSettings"></a>
 ## setSettings
@@ -515,7 +528,7 @@ Arguments (`args`):
 { sheet: SpriteSheet }
 ```
 
-Types: [`SpriteSheet`](types-p-t.md#type-sprite-sheet).
+Types: [`SpriteSheet`](types-p-s.md#type-sprite-sheet).
 
 <a id="op-setStartScenes"></a>
 ## setStartScenes
@@ -563,7 +576,7 @@ Arguments (`args`):
 { timeline: TimelineAsset }
 ```
 
-Types: [`TimelineAsset`](types-t-w.md#type-timeline-asset).
+Types: [`TimelineAsset`](types-s-w.md#type-timeline-asset).
 
 <a id="op-setTransform"></a>
 ## setTransform
@@ -596,7 +609,7 @@ Arguments (`args`):
 { document: UiDocument }
 ```
 
-Types: [`UiDocument`](types-t-w.md#type-ui-document).
+Types: [`UiDocument`](types-s-w.md#type-ui-document).
 
 <a id="op-setUiTheme"></a>
 ## setUiTheme
@@ -609,7 +622,7 @@ Arguments (`args`):
 { theme: UiTheme }
 ```
 
-Types: [`UiTheme`](types-t-w.md#type-ui-theme).
+Types: [`UiTheme`](types-s-w.md#type-ui-theme).
 
 <a id="op-setVoxelKit"></a>
 ## setVoxelKit
@@ -622,7 +635,7 @@ Arguments (`args`):
 { kit: VoxelKit }
 ```
 
-Types: [`VoxelKit`](types-t-w.md#type-voxel-kit).
+Types: [`VoxelKit`](types-s-w.md#type-voxel-kit).
 
 <a id="op-setVoxelLayer"></a>
 ## setVoxelLayer

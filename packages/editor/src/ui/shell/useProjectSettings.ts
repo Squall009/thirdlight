@@ -6,7 +6,7 @@
  * session client after every applied change.
  */
 import { useCallback, useState, type MutableRefObject } from 'react';
-import type { EventCue, GameMode, GameShell, InputConfig, NetEndpoint, SaveSchema } from '@thirdlight/project-model';
+import type { EventCue, GameMode, GameShell, InputConfig, NetEndpoint, PlayersConfig, SaveSchema } from '@thirdlight/project-model';
 import type { SessionClient } from '../../session/client';
 import { mergeDocumentEdit, mergeListEdit } from '../../session/own-commands';
 import type { GameplayBackendError } from '../GameplayPanel';
@@ -43,6 +43,9 @@ export function useProjectSettings(clientRef: MutableRefObject<SessionClient | n
   /** The game shell and the last setShell error. */
   const [shell, setShell] = useState<GameShell | null>(null);
   const [shellError, setShellError] = useState<string | null>(null);
+  /** The players the game is for and the last setPlayers error. */
+  const [players, setPlayers] = useState<PlayersConfig | null>(null);
+  const [playersError, setPlayersError] = useState<string | null>(null);
   /** The event → cue table and the last setEventCues error. */
   const [eventCues, setEventCues] = useState<EventCue[]>([]);
   const [eventCuesError, setEventCuesError] = useState<string | null>(null);
@@ -110,6 +113,15 @@ export function useProjectSettings(clientRef: MutableRefObject<SessionClient | n
     if (res.ok) setShellError(null);
     else setShellError((res.response as { message?: string }).message ?? 'the game shell could not be saved');
   }, [clientRef]);
+  /** Replace the players (one setPlayers command; null: a game of one player; built at send time, as the shell's). */
+  const savePlayers = useCallback(async (next: PlayersConfig | null, base: PlayersConfig | null) => {
+    const c = clientRef.current;
+    if (!c) return;
+    const build = (): { players: PlayersConfig | null } => ({ players: next === null ? null : (mergeDocumentEdit(base, next, c.getPlayers()) ?? next) });
+    const res = await c.command('setPlayers', build, c.projection.revision);
+    if (res.ok) setPlayersError(null);
+    else setPlayersError((res.response as { message?: string }).message ?? 'the players could not be saved');
+  }, [clientRef]);
   /** Replace the event → cue table (one setEventCues command; built at send time, row by row on the table as it is then). */
   const saveEventCues = useCallback(async (next: EventCue[], base: EventCue[]) => {
     const c = clientRef.current;
@@ -159,6 +171,7 @@ export function useProjectSettings(clientRef: MutableRefObject<SessionClient | n
     setBehaviorGroups(stable('behaviorGroups', c.getBehaviorGroups()));
     setEventCues(stable('eventCues', c.getEventCues()));
     setShell(stable('shell', c.getShell()));
+    setPlayers(stable('players', c.getPlayers()));
     setSaveSchema(stable('saveSchema', c.getSaveSchema()));
     setInputConfig(stable('inputConfig', c.getInput()));
     setInputDefaults(stable('inputDefaults', c.getInputDefaults()));
@@ -168,6 +181,7 @@ export function useProjectSettings(clientRef: MutableRefObject<SessionClient | n
     settings, gameplayError, setGameplayError, saveSettings, tags, tagsError, saveTags, collisionLayers, layersError, saveCollisionLayers,
     lightLayers, lightLayersError, saveLightLayers, netEndpoints, netEndpointsError, saveNetEndpoints,
     saveSchema, saveSchemaError, saveSaveSchema, modes, behaviorGroups, modesError, saveModes, saveBehaviorGroups, shell, shellError, saveShell,
+    players, playersError, savePlayers,
     eventCues, eventCuesError, saveEventCues, inputConfig, inputDefaults, inputError, saveInput, receive,
   };
 }

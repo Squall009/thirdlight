@@ -106,6 +106,11 @@ import {
   LIGHT_LAYERS_ALL,
   LOCAL_LIGHT_MODES,
   MAX_COLLISION_LAYERS,
+  MAX_LOCAL_PLAYERS,
+  MAX_PLAYERS,
+  PLAYER_ARRIVE_PLACES,
+  PLAYER_JOIN_WAYS,
+  PLAYER_UNPLAYED_WAYS,
   MAX_LIGHT_LAYER_NAME,
   AREA_LIGHT_DEFAULTS,
   AREA_LIGHT_SHAPES,
@@ -371,6 +376,8 @@ export const TOOL_DETAILS = {
     'axis: x|y|wheel, unit?} (axis1d)], deadZone?, invert?, scale?}], cursor?: {gameplay?: free|locked, ui?: free|locked}} | null} (null = defaults: ' +
     'move, jump, attack, interact, pause, submit, cancel, navigate); scripts read ctx.input.value/pressed/released/held(name), ' +
     'ctx.input.pointer() / pointerPressed/Released/Held(button) and ctx.input.setCursor(free|locked|auto); the cursor hides while a gamepad drives. ' +
+    `Several players: setPlayers {players: {max (1-${MAX_PLAYERS}: in one game, every machine counted), local? (1-${MAX_LOCAL_PLAYERS} on one machine; absent: as many as max allows), start? (at this machine when the game starts: 1; 0: nobody until somebody joins), join?: ${PLAYER_JOIN_WAYS.join('|')} (press: the join input on a gamepad nobody plays with), joinAction? (the action whose press joins; absent: Start), character? (a prefabId whose root has a controller: a player without a placed character plays as a copy of it), arrive?: ${PLAYER_ARRIVE_PLACES.join('|')} (where who joins appears), unplayed?: ${PLAYER_UNPLAYED_WAYS.join('|')} (a placed character nobody plays is not in the game, or stands there for scripts to move)} | null} (null: one player). ` +
+    'controller {player: n} says who drives a placed character (absent: player 1). Everybody plays with the same input actions on their own device: no second set of actions is needed. ' +
     'Queries: ctx.physics.raycast/overlapBox take [x, y, z] arrays in the world or {x, y} on the calling object\'s plane (setPlane; else z = 0), overlapCircle {x, y}; overlapSphere/overlapCapsule/pickAt/pickAtPointer; every one with a filter ' +
     `{tags?, layers?, exclude?}; setCollisionLayers {layers: [name...]} names up to ${MAX_COLLISION_LAYERS} collision layers ("default" is implicit) that ` +
     'collider {layers: [...]} lists. ' +
@@ -861,6 +868,7 @@ const COMMAND_AREAS: readonly { id: string; title: string; from: string }[] = [
   { id: 'lighting', title: 'Baked lighting and probes', from: 'setLighting {sceneId,' },
   { id: 'animation', title: 'Animation: animator controllers', from: 'Animation: setAnimator' },
   { id: 'input', title: 'Input actions and the cursor', from: 'Input: setInput' },
+  { id: 'players', title: 'Several players: setPlayers', from: 'Several players: setPlayers' },
   { id: 'physics-queries', title: 'Physics queries and collision layers', from: 'Queries: ctx.physics.raycast/overlapBox' },
   { id: 'light-layers', title: 'Light layers and local lights', from: 'Light layers (' },
   { id: 'colliders', title: 'Collider shapes, loose objects (physicsBody) and colliderFromModel', from: 'Collider shapes: every primitive' },

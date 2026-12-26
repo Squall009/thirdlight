@@ -38,6 +38,20 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Optional: the first key or pad button that went down since the last sample, bound to an action or not (a mouse button is the pointer's `pressed`). Absent: none."
     },
     {
+      "name": "players",
+      "kind": "property",
+      "detail": "Readonly<Record<string, PlayerInput>> | undefined",
+      "optional": true,
+      "doc": "Optional: the other players' input this step, by slot (the frame's own `actions`, `pointer` and `press` are the first local player's). Absent: nobody else gave any."
+    },
+    {
+      "name": "roster",
+      "kind": "property",
+      "detail": "readonly RosterEntry[] | undefined",
+      "optional": true,
+      "doc": "Optional: who joined, who left and which character a player drives now, in order. Part of the input so a recording replays them at the step they happened. Absent: nothing changed."
+    },
+    {
       "name": "commands",
       "kind": "property",
       "detail": "readonly DebugCommandCall[] | undefined",

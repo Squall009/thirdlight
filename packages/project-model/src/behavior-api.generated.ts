@@ -379,6 +379,8 @@ export const BEHAVIOR_API_NODES: readonly BehaviorApiNodeSpec[] = [
 /** `ctx` members that are not nodes, and why (their `@graphNode skip` reason). */
 export const BEHAVIOR_API_SKIPPED: readonly { path: string; reason: string }[] = [
   {"path":"action.press","reason":"a script reads it with ctx.input.anyPressed"},
+  {"path":"action.players","reason":"a script reads a player's input with ctx.players"},
+  {"path":"action.roster","reason":"a script reads who is in the game with ctx.players"},
   {"path":"action.commands","reason":"a script receives its debug commands with ctx.debug.command"},
   {"path":"action.saves","reason":"a script reads them through ctx.saves"},
   {"path":"action.input","reason":"scripts read it with ctx.input.device, bindings and glyph"},

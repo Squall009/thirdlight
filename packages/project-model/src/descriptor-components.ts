@@ -39,6 +39,7 @@ import { MODEL_SKELETON_MODES } from './parts';
 import { MODE_BLENDS, MODE_DEFAULTS, MODE_LIMITS, MODE_PHYSICS, MODE_UNGROUPED } from './modes';
 import { CAMERA_BLENDS, CAMERA_EXPOSURE_METERING, CAMERA_OCCLUSION_MODES, CAMERA_PATH_LIMITS, CAMERA_RAIL_MODES, CAMERA_REGION_DEFAULTS, CAMERA_REGION_LIMITS, FIRST_PERSON_PITCH_DEFAULTS as FPD, VIRTUAL_CAMERA_DEFAULTS as VCD, VIRTUAL_CAMERA_LIMITS as VCL, VIRTUAL_CAMERA_RIGS } from './cameras';
 import { CONTROLLER_PUSH_LIMITS, DEFAULT_CONTROLLER_PUSH } from './controller-push';
+import { MAX_PLAYERS } from './players';
 import { MAX_LEN } from './validate';
 import { LOCAL_LIGHT_MODES } from './local-lights';
 import { SCATTER_LIMITS } from './scatter';
@@ -347,6 +348,8 @@ export const controller: ComponentDescriptor = {
     str('moveAction', 'Move action', 'The input action (an axis) that moves it.', { format: 'identifier', minLength: 1, maxLength: 32, group: 'Input', default: CONTROLLER_ACTION_DEFAULTS.moveAction }),
     str('jumpAction', 'Jump action', 'The input action (a button) that makes it jump.', { format: 'identifier', minLength: 1, maxLength: 32, group: 'Input', default: CONTROLLER_ACTION_DEFAULTS.jumpAction }),
     str('runAction', 'Run action', 'The input action (a button) that makes it run while held.', { format: 'identifier', minLength: 1, maxLength: 32, group: 'Input', default: CONTROLLER_ACTION_DEFAULTS.runAction }),
+    // Who drives it, in a game of several players (Project settings → Players).
+    int('player', 'Player', 'The number of the player who drives it (1: the first). In a game of several players it waits outside the game until that player joins, and reads that player\'s devices.', { group: 'Input', min: 1, max: MAX_PLAYERS, default: 1 }),
     // Climbing (inside a climb volume) and walls (both off by default), either profile.
     num('climbSpeed', 'Climb speed', 'How fast it moves inside a climb volume (up/down along it, sideways across it; jump leaves) and over a wall it climbs.', { group: 'Climbing and walls', ...CML.climbSpeed, step: 0.1, unit: 'm/s', default: CMD.climbSpeed }),
     str('climbAction', 'Climb action', 'The input action (an axis) that climbs: its value, or a 2D axis\' up/down (absent: the move action\'s up/down — a 2D project whose move is left/right only names another action here).', { format: 'identifier', minLength: 1, maxLength: 32, group: 'Climbing and walls' }),

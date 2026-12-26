@@ -36,6 +36,7 @@ The project's content: one block per kind of document. Each block lists the ops 
 | [`collisionLayers`](content-blocks-shell.md#content-collisionLayers) | Collision layers | `setCollisionLayers` |
 | [`lightLayers`](content-blocks-shell.md#content-lightLayers) | Light layers | `setLightLayers` |
 | [`netEndpoints`](content-blocks-shell.md#content-netEndpoints) | Network endpoints | `setNetEndpoints` |
+| [`players`](content-blocks-shell.md#content-players) | Players | `setPlayers` |
 | [`saveSchema`](content-blocks-shell.md#content-saveSchema) | Project saves | `setSaveSchema` |
 | [`settings`](content-blocks-shell.md#content-settings) | Gameplay settings | `setSettings` |
 | [`scenes`](content-blocks-shell.md#content-scenes) | Scenes | `createScene`, `renameScene`, `deleteScene` |

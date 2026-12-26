@@ -66,7 +66,7 @@ Named styles and icons UI documents share.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `uiThemes` | list of JSON: `UiTheme` ([UiTheme](types-t-w.md#type-ui-theme)) | `[]` |  | **UI themes.** The project's themes (each its own file). |
+| `uiThemes` | list of JSON: `UiTheme` ([UiTheme](types-s-w.md#type-ui-theme)) | `[]` |  | **UI themes.** The project's themes (each its own file). |
 
 <a id="content-dialogues"></a>
 ## dialogues — Dialogues
@@ -114,7 +114,7 @@ Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals an
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `timelines` | list of JSON: `TimelineAsset` ([TimelineAsset](types-t-w.md#type-timeline-asset)) | `[]` |  | **Timelines.** The project's timelines (each its own file). |
+| `timelines` | list of JSON: `TimelineAsset` ([TimelineAsset](types-s-w.md#type-timeline-asset)) | `[]` |  | **Timelines.** The project's timelines (each its own file). |
 
 <a id="content-graphs"></a>
 ## graphs — Graphs
@@ -198,6 +198,25 @@ The servers the game may connect to. A script opens a connection by the id (ctx.
 | `netEndpoints[].playUrl` | string, ≥ 1 chars |  |  | **Play address.** The address Play connects to instead (wss://, or ws:// for localhost and private addresses; up to 512 characters). |
 | `netEndpoints[].address` | enum: `player` |  |  | **Player chooses.** player: the game passes the address the player typed to ctx.net.open(id, { url }) (wss://; in Play also ws:// to localhost or 127.0.0.1); the addresses above are then only its default. Absent: the declared address is the one. |
 
+<a id="content-players"></a>
+## players — Players
+
+How many people play the game together and how they come in. Every player reads the same input actions on their own devices, drives the character placed for them (its Player number) and has their own view. Absent: a game of one player.
+
+- In every project: no
+- Written by: [`setPlayers`](ops-detail-r-w.md#op-setPlayers)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `max` | int | `2` | 1 – 64, step 1 | **Most players.** The most players in one game, every machine counted. (required) |
+| `local` | int |  | 1 – 4, step 1 | **On one machine.** The most players on one machine, each on their own devices (absent: as many as the game takes, up to 4). |
+| `start` | int | `1` | 0 – 4, step 1 | **At the start.** How many players are there on this machine when the game starts (0: nobody until somebody joins). |
+| `join` | enum: `press`, `script` | `"press"` |  | **Others join.** How further players come in on this machine: with a press on a gamepad nobody plays with, or only when a script or a menu says so (ctx.players.join). (choices: `press` = By pressing a button, `script` = By script or menu) |
+| `joinAction` | string, identifier, 1–32 chars |  |  | **Join action.** The input action whose press joins on a device nobody plays with (absent: a gamepad's Start button). (format identifier) |
+| `character` | prefab id |  |  | **Character.** The prefab a joining player plays as when no character is placed for them (its root has a player controller). |
+| `arrive` | enum: `beside`, `spawn` | `"beside"` |  | **Appears.** Where a player who joins appears: beside a player who is already there, or at the active player spawn. (choices: `beside` = Beside another player, `spawn` = At the player spawn) |
+| `unplayed` | enum: `away`, `stay` | `"away"` |  | **Nobody plays it.** What a placed character does while its player is not in the game: it is not there either, or it stands where it is and scripts can move it (a companion the game plays until a friend joins). (choices: `away` = It is not in the game, `stay` = It stays, scripts can move it) |
+
 <a id="content-saveSchema"></a>
 ## saveSchema — Project saves
 
@@ -221,7 +240,7 @@ The project save document (its version and migrations), the slot count, the engi
 | `thumbnail.height` | int |  | 16 – 512, step 1 | **Height.** Pixels. (required) |
 | `thumbnail.format` | enum: `jpeg`, `webp` |  |  | **Format.** JPEG or WebP. (required) |
 | `thumbnail.quality` | number |  | 0.1 – 1, step 0.05 | **Quality.** Encoder quality. |
-| `settings` | list of JSON: `SettingsField` ([SettingsField](types-p-t.md#type-settings-field)) |  |  | **Settings document.** The fields the game's settings screen writes (ctx.saves.setSetting): { key, type: bool\|number\|string\|enum, default, label?, min?, max?, values?, engine?: music\|sfx\|ui\|quality\|frameRateCap }. |
+| `settings` | list of JSON: `SettingsField` ([SettingsField](types-p-s.md#type-settings-field)) |  |  | **Settings document.** The fields the game's settings screen writes (ctx.saves.setSetting): { key, type: bool\|number\|string\|enum, default, label?, min?, max?, values?, engine?: music\|sfx\|ui\|quality\|frameRateCap }. |
 
 <a id="content-settings"></a>
 ## settings — Gameplay settings

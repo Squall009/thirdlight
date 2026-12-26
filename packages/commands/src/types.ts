@@ -63,6 +63,7 @@ export type { CreateFolderArgs, FileMove, FolderMove, MoveItemRef, MoveResources
 export type { LoadableItemRef, LoadingItemChange, LoadingValue, SetAddressArgs, SetLabelsArgs, SetLoadingChange, SetLoadingInverse } from './loadable-ops';
 export type { SetCollisionLayersChange, SetCollisionLayersInverse, SetLightLayersChange, SetLightLayersInverse } from './layer-types';
 export type { SetNetEndpointsChange, SetNetEndpointsInverse } from './net-endpoint-ops';
+export type { SetPlayersArgs, SetPlayersChange, SetPlayersInverse } from './players-ops';
 export type { AdoptedScene, ImportResourcesArgs, ImportResourcesChange, ImportResourcesInverse, PreparedResourceImport, PreparedResourceRecord } from './import-resources';
 
 // ---- ops and origins --------------------------------------------------------
@@ -860,6 +861,7 @@ export type MutationArgs =
   | SetBehaviorGroupsArgs
   | SetEventCuesArgs
   | SetShellArgs
+  | import('./players-ops').SetPlayersArgs
   | SetScriptLibraryArgs
   | DeleteScriptLibraryArgs
   | CommitScriptLibraryStageArgs

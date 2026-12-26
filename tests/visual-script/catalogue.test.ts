@@ -512,8 +512,12 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'action.net',
       'action.netSent',
       'action.netTime',
+      // The other players' input is read with ctx.input on their characters' scripts.
+      'action.players',
       // The first key or pad button of a step is read with ctx.input.anyPressed.
       'action.press',
+      // Who joined, who left and who drives what arrives with the input.
+      'action.roster',
       // storage's answers arrive with the input; a migration is a function.
       'action.saves',
       // A frame's UI events are read with ctx.ui.events / ctx.ui.event.
