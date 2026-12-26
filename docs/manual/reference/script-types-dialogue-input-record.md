@@ -1,8 +1,20 @@
-# Script API types (from `AssetHandleAnswer`)
+# Script API types (from `DialogueInputRecord`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-dialogue-input-record"></a>
+## `DialogueInputRecord`
+
+```ts
+/** One dialogue input carried by an input frame (from the dialogue UI's buttons, a tool, a test). */
+export interface DialogueInputRecord {
+  readonly kind: DialogueInputKind;
+  /** choose: the option's index among those shown. */
+  readonly index?: number;
+}
+```
 
 <a id="script-type-asset-handle-answer"></a>
 ## `AssetHandleAnswer`
@@ -1247,31 +1259,5 @@ export interface RespawnIntent {
    * @graphNode skip the node drives the first player controller (scripts may name another)
    */
   entityId?: string;
-}
-```
-
-<a id="script-type-character-move-intent"></a>
-## `CharacterMoveIntent`
-
-```ts
-/**
- * Walk the player character this step along a
- * world direction on the ground (x, z; a length above 1 counts as 1 — its
- * length scales the walk speed), replacing the move input; `run` uses the run
- * speed. Intent phase.
- * @graphNode Walk character
- * @graphPhase intent
- */
-export interface CharacterMoveIntent {
-  kind: 'character_move';
-  /**
-   * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: the first, so a one-player game never names it).
-   * @graphNode skip the node drives the first player controller (scripts may name another)
-   */
-  entityId?: string;
-  x: number;
-  z: number;
-  run?: boolean;
 }
 ```

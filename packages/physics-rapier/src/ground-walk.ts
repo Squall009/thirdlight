@@ -117,3 +117,10 @@ export function groundWalk(w: SettleWorld, c: GroundWalker, start: PhysicsVec3, 
   if (over > GROUND_ROUNDING && heldUp(w, c, there, over)) return null;
   return end === swept && over >= 0 && over <= GROUND_ROUNDING ? null : { x: end.x, y: end.y - over, z: end.z };
 }
+
+/** The way a sweep was pushed out of the ground it began in, which no collision of it reports: the surface's normal (null: it was not pushed). */
+export function pushedOut(moved: PhysicsVec3, commanded: PhysicsVec3): PhysicsVec3 | null {
+  const e = { x: moved.x - commanded.x, y: moved.y - commanded.y, z: moved.z - commanded.z };
+  const length = Math.hypot(e.x, e.y, e.z);
+  return length > 1e-9 ? { x: e.x / length, y: e.y / length, z: e.z / length } : null;
+}

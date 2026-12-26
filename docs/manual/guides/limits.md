@@ -24,7 +24,7 @@ holds this build's value.
   ([`MAX_TEXTURE_SOURCE_BYTES`](../reference/limits-project-model-1.md#limit-max-texture-source-bytes)),
   one scene's objects at most 32 MiB of scene document, about four times
   16,384 plain objects
-  ([`SCENE_OBJECT_BUDGET_BYTES`](../reference/limits-project-model-2.md#limit-scene-object-budget-bytes);
+  ([`SCENE_OBJECT_BUDGET_BYTES`](../reference/limits-project-model-3.md#limit-scene-object-budget-bytes);
   a memory budget, not a count: `tl_inspect target="project"` shows each
   scene's `objectBytes`),
   one instance set at most 65,536 copies

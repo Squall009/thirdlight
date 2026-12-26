@@ -8,8 +8,7 @@
  * Browser-only (three.js).
  */
 import * as THREE from 'three';
-import { controllerCapsuleOf } from '@thirdlight/project-model';
-import { CameraBrain, type CameraPose } from '@thirdlight/runtime';
+import { CameraBrain, controllerCapsuleOf, type CameraPose } from '@thirdlight/runtime';
 
 import type { ProjectedEntity } from '../session/projection';
 

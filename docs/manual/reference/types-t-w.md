@@ -1,8 +1,22 @@
-# Types (TimelineTrack to WindOctave)
+# Types (TimelineSlot to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-timeline-slot"></a>
+### TimelineSlot
+
+Declared in `packages/project-model/src/timelines.ts`.
+
+```ts
+interface TimelineSlot {
+  /** The name tracks use (`[A-Za-z_][A-Za-z0-9_]{0,31}`). */
+  name: string;
+  /** The default binding (an entity id); a play call may bind another. */
+  entity?: string;
+}
+```
 
 <a id="type-timeline-track"></a>
 ### TimelineTrack

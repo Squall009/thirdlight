@@ -1,8 +1,34 @@
-# Script API types (from `CharacterPlaceIntent`)
+# Script API types (from `CharacterMoveIntent`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-character-move-intent"></a>
+## `CharacterMoveIntent`
+
+```ts
+/**
+ * Walk the player character this step along a
+ * world direction on the ground (x, z; a length above 1 counts as 1 — its
+ * length scales the walk speed), replacing the move input; `run` uses the run
+ * speed. Intent phase.
+ * @graphNode Walk character
+ * @graphPhase intent
+ */
+export interface CharacterMoveIntent {
+  kind: 'character_move';
+  /**
+   * The player controller it drives — its object's id (a game with several
+   * player controllers; absent: the first, so a one-player game never names it).
+   * @graphNode skip the node drives the first player controller (scripts may name another)
+   */
+  entityId?: string;
+  x: number;
+  z: number;
+  run?: boolean;
+}
+```
 
 <a id="script-type-character-place-intent"></a>
 ## `CharacterPlaceIntent`
@@ -79,7 +105,7 @@ export interface CameraBlendOptions {
 ```ts
 /** A virtual camera's live rig values (`ctx.camera.get`). */
 export interface BehaviorCameraState {
-  readonly rig: 'follow' | 'orbitPoint' | 'topDown' | 'fixed' | 'rail';
+  readonly rig: 'follow' | 'orbitPoint' | 'topDown' | 'fixed' | 'rail' | 'track' | 'firstPerson';
   readonly enabled: boolean;
   readonly priority: number;
   /** It is the live camera. */
@@ -95,6 +121,8 @@ export interface BehaviorCameraState {
   readonly railSpeed: number;
   readonly fovY: number;
   readonly letterbox: number;
+  /** A first person camera: how far it leans now, −1 (left) to 1 (right), as walls leave room. */
+  readonly lean?: number;
 }
 ```
 
@@ -1293,30 +1321,5 @@ export interface NetSnapshotBatch {
   readonly positions: ArrayLike<number>;
   readonly rotations?: ArrayLike<number>;
   readonly yaws?: ArrayLike<number>;
-}
-```
-
-<a id="script-type-net-path-batch"></a>
-## `NetPathBatch`
-
-```ts
-/**
- * Paths for `ctx.net.objects.paths`, as typed arrays (any array of numbers is taken): `n` objects.
- *
- * - `ids` — n network ids;
- * - `starts` — n server times (ms) at which each leaves its first point;
- * - `speeds` — n speeds (m/s);
- * - `counts` — n point counts (1–64 each);
- * - `points` — 3 × (the counts' sum) numbers, x, y, z per point, each path's points in turn (world metres; with the
- *   transform's `ground`, y only seeds where the surface is looked for);
- * - `facings` — optional, n yaws (radians about +Y, 0 facing +Z); NaN (or absent): it faces along its travel.
- */
-export interface NetPathBatch {
-  readonly ids: ArrayLike<number>;
-  readonly starts: ArrayLike<number>;
-  readonly speeds: ArrayLike<number>;
-  readonly counts: ArrayLike<number>;
-  readonly points: ArrayLike<number>;
-  readonly facings?: ArrayLike<number>;
 }
 ```

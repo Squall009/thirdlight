@@ -121,8 +121,9 @@ Makes this object the player: it runs, jumps and collides with a capsule.
 | `runSpeed` | number |  | 0 – 50, step 0.1, m/s | **Run speed.** Speed while the "run" input action is held (absent: the project run speed setting). (scripts read) |
 | `airControl` | number | `0.5` | 0 – 1, step 0.05, × | **Air control.** Share of the acceleration it has in the air (0: no steering mid-jump, 1: as on the ground). (scripts read) |
 | `gravityScale` | number | `1` | 0 – 10, step 0.1, × | **Gravity scale.** Multiplies the project gravity for this character. (scripts read) |
-| `turnSpeed` | number | `720` | 0 – 36000, step 10, deg/s | **Turn speed.** How fast it turns to face where it moves (0: at once). (scripts read) |
+| `turnSpeed` | number | `720` | 0 – 36000, step 10, deg/s | **Turn speed.** How fast it turns to face where it moves, or where the view looks (0: at once). (scripts read) |
 | `faceMovement` | bool | `true` |  | **Face movement.** Turn the object about its up axis to face the direction it moves (its +Z forward). (scripts read) |
+| `faceView` | bool | `false` |  | **Face the view.** Face where the live camera looks, moving or not, while that camera follows it: it strafes and walks backwards, as in a first person or over-the-shoulder view. While another camera is live it faces its movement as set above. (scripts read) |
 | `moveFrame` | enum: `view`, `world` | `"view"` |  | **Move relative to.** What the move input is read against: the live camera's heading (up walks away from the camera; world axes while no camera is live) or the world axes (up pushes along −Z, right along +X). (scripts read; choices: `view` = Camera, `world` = World axes) |
 | `profile` | enum: `character`, `arcade` | `"character"` |  | **Movement profile.** A walking character (walk and run speeds, air control, step-up) or arcade (one run speed, autostep, a jump cut on release). Either works free or on a plane. (scripts read) |
 | `jump` | bool | `true` |  | **Can jump.** The jump input makes it jump (off: a character that only walks). (scripts read) |

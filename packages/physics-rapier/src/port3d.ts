@@ -31,7 +31,7 @@ import { createStepUp } from './step-up3d';
 import { resizeCharacter3D, restoreHeights3D, type CapsuleShape3D } from './resize3d';
 import { estimateStaticBodyBytes3D } from './memory3d';
 import { groundContacts3D, type InternalEdgeWorld } from './internal-edges3d';
-import { groundWalk } from './ground-walk';
+import { groundWalk, pushedOut } from './ground-walk';
 import { offFloorSweep, offWallSweep, settleDrop, sweepFrom, type SettleWorld } from './settle3d';
 import { castBall } from './sweep3d';
 import { SweepStats } from './move-bound3d';
@@ -1223,7 +1223,6 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     return restingAt(primary.position);
   }
 
-
   /**
    * One character's sweep of its staged move, up to the collider written at
    * its new place: the result (without the ground entity, read after the
@@ -1331,12 +1330,10 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       rawGrounded = groundedAt(swept);
     }
     // Walking over a floor or a ramp it keeps its pace and its height: see `groundWalk`.
-    if (!midStep && b.grounded && rawGrounded && commanded.y <= 0 && across > 1e-9) {
-      const walked = groundWalk(edges, { capsule: b.overlapCapsule, skin, holdCos: Math.cos(b.tuning.minSlopeSlideRad), climbCosOf: (c) => climbCosOf(b, c), sweep: (from, move) => sweepFrom(controller, characterCollider, from, at(b, before), move, othersOut, snapDistance) }, at(b, before), commanded, swept);
-      if (walked !== null) {
-        swept = walked;
-        readCollisions();
-      }
+    const walked = !midStep && b.grounded && rawGrounded && commanded.y <= 0 && across > 1e-9 ? groundWalk(edges, { capsule: b.overlapCapsule, skin, holdCos: Math.cos(b.tuning.minSlopeSlideRad), climbCosOf: (c) => climbCosOf(b, c), sweep: (from, move) => sweepFrom(controller, characterCollider, from, at(b, before), move, othersOut, snapDistance) }, at(b, before), commanded, swept) : null;
+    if (walked !== null) {
+      swept = walked;
+      readCollisions();
     }
     // Standing still on something that does not move: at rest exactly at its skin (settle3d.ts says why).
     if (!midStep && b.grounded && rawGrounded && across < 1e-12 && commanded.y <= 0 && Math.hypot(swept.x, swept.y, swept.z) < skin) {
@@ -1379,12 +1376,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     let movement = b.plane !== null ? (b.plane.axis === 'x' ? { x: b.plane.origin - before.x, y: swept.y, z: swept.z } : { x: swept.x, y: swept.y, z: b.plane.origin - before.z }) : swept;
     let next = { x: before.x + movement.x, y: before.y + movement.y, z: before.z + movement.z };
     if (!isVec3(next)) throw new Error('the character controller produced a non-finite correction');
-    if (best === null && rawGrounded) {
-      // The ground-offset push-out is not a sweep collision; its direction is the surface normal.
-      const e = { x: movement.x - commanded.x, y: movement.y - commanded.y, z: movement.z - commanded.z };
-      const len = Math.hypot(e.x, e.y, e.z);
-      if (len > 1e-9) best = { x: e.x / len, y: e.y / len, z: e.z / len };
-    }
+    if (best === null && rawGrounded) best = pushedOut(movement, commanded);
     if (best !== null && rawGrounded) b.retainedSupport = best;
     let support: PhysicsVec3 = rawGrounded ? b.retainedSupport : (best ?? { x: 0, y: 1, z: 0 });
     let supportClimbCos = climbCos;

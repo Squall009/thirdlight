@@ -35,7 +35,7 @@ The Script function node catalogue: port types, then each category's nodes with 
 <a id="graph-behavior-function--ui"></a>
 ## UI
 
-- [Set UI value](graph-behavior-5.md#node-behavior--api-ui-set) (`api.ui.set`, as in `behavior`): Publish a value at a view-model path ("hud.hp", "party.0.name"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB.
+- [Set UI value](graph-behavior-6.md#node-behavior--api-ui-set) (`api.ui.set`, as in `behavior`): Publish a value at a view-model path ("hud.hp", "party.0.name"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB.
 - [UI value](graph-behavior-6.md#node-behavior--api-ui-get) (`api.ui.get`, as in `behavior`): The published value at a path (null when there is none).
 - [Clear UI value](graph-behavior-6.md#node-behavior--api-ui-clear) (`api.ui.clear`, as in `behavior`): Remove a path from the view model (`false` when it was not there).
 - [Show UI](graph-behavior-6.md#node-behavior--api-ui-show) (`api.ui.show`, as in `behavior`): Show a UI document (on top of its layer; `layer` and `modal` override the document's). `false` when there is no such document.
@@ -168,5 +168,5 @@ The Script function node catalogue: port types, then each category's nodes with 
 ## Shell
 
 - [Next scene (deprecated)](graph-behavior-6.md#node-behavior--api-shell-next-scene) (`api.shell.nextScene`, as in `behavior`): Deprecated (one Problems line per Play): moves to the next entry of the shell's scene list at the next step boundary, as the shell's `nextScene` UI action (the previous listed scene unloads unless it is a start scene, the entry's scene loads, the character arrives at its spawn). False when the list has no next entry; a second call in the same step asks for the same move.
-- [Scene list entry (deprecated)](graph-behavior-6.md#node-behavior--api-shell-scene-index) (`api.shell.sceneIndex`, as in `behavior`): Deprecated (one Problems line per Play): the scene list entry the run is at (-1: none); only the list's own moves change it.
-- [Scene list length (deprecated)](graph-behavior-6.md#node-behavior--api-shell-scene-count) (`api.shell.sceneCount`, as in `behavior`): Deprecated (one Problems line per Play): how many entries the shell's scene list has (0: none).
+- [Scene list entry (deprecated)](graph-behavior-7.md#node-behavior--api-shell-scene-index) (`api.shell.sceneIndex`, as in `behavior`): Deprecated (one Problems line per Play): the scene list entry the run is at (-1: none); only the list's own moves change it.
+- [Scene list length (deprecated)](graph-behavior-7.md#node-behavior--api-shell-scene-count) (`api.shell.sceneCount`, as in `behavior`): Deprecated (one Problems line per Play): how many entries the shell's scene list has (0: none).

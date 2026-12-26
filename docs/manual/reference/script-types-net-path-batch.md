@@ -1,8 +1,33 @@
-# Script API types (from `NetPredictMove`)
+# Script API types (from `NetPathBatch`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-net-path-batch"></a>
+## `NetPathBatch`
+
+```ts
+/**
+ * Paths for `ctx.net.objects.paths`, as typed arrays (any array of numbers is taken): `n` objects.
+ *
+ * - `ids` — n network ids;
+ * - `starts` — n server times (ms) at which each leaves its first point;
+ * - `speeds` — n speeds (m/s);
+ * - `counts` — n point counts (1–64 each);
+ * - `points` — 3 × (the counts' sum) numbers, x, y, z per point, each path's points in turn (world metres; with the
+ *   transform's `ground`, y only seeds where the surface is looked for);
+ * - `facings` — optional, n yaws (radians about +Y, 0 facing +Z); NaN (or absent): it faces along its travel.
+ */
+export interface NetPathBatch {
+  readonly ids: ArrayLike<number>;
+  readonly starts: ArrayLike<number>;
+  readonly speeds: ArrayLike<number>;
+  readonly counts: ArrayLike<number>;
+  readonly points: ArrayLike<number>;
+  readonly facings?: ArrayLike<number>;
+}
+```
 
 <a id="script-type-net-predict-move"></a>
 ## `NetPredictMove`

@@ -417,8 +417,8 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
     {
       "name": "set",
       "kind": "method",
-      "detail": "(cameraId: string, params: { distance?: number | undefined; yaw?: number | undefined; pitch?: number | undefined; progress?: number | undefined; railSpeed?: number | undefined; fovY?: number | undefined; letterbox?: number | undefined; point?: readonly number[] | undefined; targetOffset?: readonly number[] | undefined; }): boolean",
-      "doc": "Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset."
+      "detail": "(cameraId: string, params: { distance?: number | undefined; yaw?: number | undefined; pitch?: number | undefined; progress?: number | undefined; railSpeed?: number | undefined; fovY?: number | undefined; letterbox?: number | undefined; point?: readonly number[] | undefined; targetOffset?: readonly number[] | undefined; rotateSpeed?: number | undefined; pointerSpeed?: number | undefined; lean?: number | null | undefined; }): boolean",
+      "doc": "Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset, how fast it turns (rotateSpeed: degrees a"
     },
     {
       "name": "turn",
@@ -431,6 +431,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "method",
       "detail": "(amplitude: number, seconds: number, frequency?: number | undefined, rotation?: number | undefined, seed?: number | undefined): void",
       "doc": "Shake the view: up to `amplitude` metres (and `rotation` degrees), `frequency` times a second (default 8), fading out over `seconds`. Seeded: the same run shakes the same way (`seed` picks another pattern)."
+    },
+    {
+      "name": "kick",
+      "kind": "method",
+      "detail": "(up: number, side?: number | undefined, seconds?: number | undefined, roll?: number | undefined): boolean",
+      "doc": "Kick the view and let it swing back within `seconds` (default 0.3): a shot's recoil, a blow. `up`, `side` (to the right) and `roll` (tilted to the right) are degrees at its height, an eighth of the way in. Kicks add up. What a script aims t"
     },
     {
       "name": "setSeeThrough",
@@ -510,7 +516,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
     {
       "name": "rig",
       "kind": "property",
-      "detail": "'follow' | 'orbitPoint' | 'topDown' | 'fixed' | 'rail'"
+      "detail": "'follow' | 'orbitPoint' | 'topDown' | 'fixed' | 'rail' | 'track' | 'firstPerson'"
     },
     {
       "name": "enabled",
@@ -570,6 +576,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "letterbox",
       "kind": "property",
       "detail": "number"
+    },
+    {
+      "name": "lean",
+      "kind": "property",
+      "detail": "number | undefined",
+      "optional": true,
+      "doc": "A first person camera: how far it leans now, −1 (left) to 1 (right), as walls leave room."
     }
   ],
   "BehaviorCharacter": [

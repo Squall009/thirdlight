@@ -92,7 +92,7 @@ describe('script access marks', () => {
 // re-pinned when a character's part slots became writable (`parts.slots`, as ctx.parts writes them);
 // re-pinned for the sprite component, its look values writable;
 // re-pinned for the model's optional `springs`, a read-only addition).
-const PINNED_V8 = 'dfa383398e16f353';
+const PINNED_V8 = '8fbab9e6ba24781e';
 
 /** 64-bit FNV-1a (two 32-bit lanes) of a text (project-model tests use no Node builtins). */
 function fnv(text: string): string {

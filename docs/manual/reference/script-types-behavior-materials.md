@@ -1116,11 +1116,13 @@ export interface ActionValue {
   readonly y?: number;
   readonly p: JumpPhase;
   /**
-   * 1 when the value is an amount per sample (pointer movement,
-   * wheel) rather than a level: a further step of the same sample sees 0,
-   * and two samples merged before a step add up.
+   * Set when the value is an amount per sample (pointer movement, wheel)
+   * rather than a level: a further step of the same sample sees 0, and two
+   * samples merged before a step add up. 1: percent of the view, or the
+   * wheel's notches; 2: hundreds of pixels (a movement bound with the unit
+   * `pixels`), which may reach `MAX_PIXEL_AMOUNT`.
    */
-  readonly i?: 1;
+  readonly i?: 1 | 2;
 }
 ```
 
@@ -1220,17 +1222,5 @@ export interface InputStatusEntry {
   readonly profile?: string;
   /** The game's page was hidden (true: another tab, minimised) or shown again (false); sent when it changes. */
   readonly hidden?: boolean;
-}
-```
-
-<a id="script-type-dialogue-input-record"></a>
-## `DialogueInputRecord`
-
-```ts
-/** One dialogue input carried by an input frame (from the dialogue UI's buttons, a tool, a test). */
-export interface DialogueInputRecord {
-  readonly kind: DialogueInputKind;
-  /** choose: the option's index among those shown. */
-  readonly index?: number;
 }
 ```
