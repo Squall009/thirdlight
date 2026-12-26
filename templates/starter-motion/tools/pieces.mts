@@ -14,7 +14,7 @@ export type Command = { op: string; args: Record<string, unknown>; ref?: string 
 
 const SCENE = 'scene-main';
 
-export interface PackAsset { assetId: string; kind: 'texture' | 'model'; displayName: string; file: string; sha256: string; bytes: number }
+export interface PackAsset { assetId: string; kind: 'texture' | 'model' | 'audio'; displayName: string; file: string; sha256: string; bytes: number }
 
 export const packAsset = (assetId: string, kind: PackAsset['kind'], displayName: string, file: string, bytes: Uint8Array): PackAsset => ({ assetId, kind, displayName, file, sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.byteLength });
 

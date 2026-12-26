@@ -125,9 +125,9 @@ const at = (hero: readonly number[]) => (id: string, p: number[], r: number[]): 
   return true;
 };
 /** The runtime's camera world: its queries leave out what the host names undrawn. */
-const runtimeWorld = (hero: readonly number[]): CameraWorld => ({ worldOf: at(hero), ...cameraPhysics(() => port as unknown as PhysicsPort3D, isUndrawnBody) });
+const runtimeWorld = (hero: readonly number[]): CameraWorld => ({ worldOf: at(hero), ...cameraPhysics(() => port as unknown as PhysicsPort3D, { undrawn: isUndrawnBody, past: () => false }) });
 /** The same queries with nothing named undrawn (what the camera asked before). */
-const everyCollider = (hero: readonly number[]): CameraWorld => ({ worldOf: at(hero), ...cameraPhysics(() => port as unknown as PhysicsPort3D, () => false) });
+const everyCollider = (hero: readonly number[]): CameraWorld => ({ worldOf: at(hero), ...cameraPhysics(() => port as unknown as PhysicsPort3D, { undrawn: () => false, past: () => false }) });
 
 /** Where a capsule's feet end after walking `steps` steps of 2 m/s along +z from the player's place, gravity on. */
 function walk(x: number, steps: number): number {

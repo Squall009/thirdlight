@@ -551,4 +551,32 @@ describe('the 3D starters', () => {
     await expectScripts('starter-shooter', 'sh', content);
     await expectReady('starter-shooter', 'sh');
   }, 120000);
+
+  it('the street starter: its setup brings people and animals to bump into with every movement they need, and what can be knocked about, all of it tagged for the player\'s shove', async () => {
+    const { listed, content, entities, asset, named } = await madeFrom('starter-street', 'st');
+    expect(listed).toMatchObject({ name: 'Street starter', packs: [] });
+    expect(listed.picture).toMatch(/^data:image\/webp;base64,/);
+    expect(asset('street-people')).toMatchObject({ clipsFor: 'starter-character' });
+    // The animators play every movement of the four files, each as long as its file has it.
+    type Motion = { kind: string; clip?: { assetId: string; clip: string }; children?: { clip: { assetId: string; clip: string } }[] };
+    const states = (content['animators'] as { states: { motion: Motion }[]; layers?: { states: { motion: Motion }[] }[] }[]).flatMap((a) => [...a.states, ...(a.layers ?? []).flatMap((l) => l.states)]);
+    const played = states.flatMap(({ motion }) => (motion.clip !== undefined ? [motion.clip] : (motion.children ?? []).map((c) => c.clip)));
+    for (const [assetId, file] of [['street-people', 'Street.glb'], ['cow', 'Cow.glb'], ['dog', 'Dog.glb'], ['hen', 'Hen.glb']] as const) {
+      const drawn = clipsInGlb(readFileSync(join(REPO_ROOT, 'templates', 'starter-street', 'setup', 'assets', file))).map((c) => ({ assetId, ...c }));
+      const used = new Map(played.filter((c) => c.assetId === assetId).map((c) => [c.clip, c]));
+      expect([...used.values()].sort((a, b) => a.clip.localeCompare(b.clip)), file).toEqual(drawn.sort((a, b) => a.clip.localeCompare(b.clip)));
+    }
+    // Whoever is walked into and whatever is run into can be shoved too.
+    const [bodies, loose] = ['characterBody', 'physicsBody'].map((c) => entities.filter((e) => e.components[c] !== undefined)) as [typeof entities, typeof entities];
+    expect([bodies.length, loose.length].map((n) => n > 25)).toEqual([true, true]);
+    const tagged = (e: object, name: string): boolean => ((((e as { tags?: number }).tags ?? 0) >> (content['tags'] as { bit: number; name: string }[]).find((t) => t.name === name)!.bit) & 1) === 1;
+    expect([...bodies, ...loose].filter((e) => !tagged(e, 'movable')).map((e) => e.name)).toEqual([]);
+    expect(entities.filter((e) => tagged(e, 'ramp')).map((e) => [e.name, e.components['physicsBody']?.startAsleep])).toEqual(Array.from({ length: 5 }, () => ['Barrel', true]));
+    expect(named('Guard').components['characterBody']).toMatchObject({ givesWay: false });
+    const player = named('Player');
+    expect(player.components['behavior']).toMatchObject({ behaviorId: 'street' });
+    expect(named('Follow camera').components['virtualCamera']).toMatchObject({ rig: 'follow', target: player.id });
+    await expectScripts('starter-street', 'st', content);
+    await expectReady('starter-street', 'st');
+  }, 120000);
 });
