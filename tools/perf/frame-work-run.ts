@@ -23,13 +23,12 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { Page } from '@playwright/test';
-import type { ProfileReport } from '@thirdlight/game-host';
 
 import { PERF_ROOT } from './backend';
 import { launch } from './browser';
 import { parseViewport, serveStatic } from './frame-run';
 import { compareWork, installFrameWork, levelOf, recordWork, RUNS_A_LEVEL, takeFrameWork, tellWork, WORK, type PlayedFrames, type RecordedWork, type Work, type WorkLevel, type WorkRow } from './frame-work';
-import { exportLongPlayGame, faultsOf, openLongPlay, playLap, sleep } from './long-play-page';
+import { exportLongPlayGame, faultsOf, groundIn, openLongPlay, playLap, sleep } from './long-play-page';
 import { installSteadyClock } from './steady-clock';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -72,15 +71,6 @@ async function frames(page: Page, atLeast: number): Promise<WorkRow[]> {
   }
 }
 
-/** Whether the game's workers have nothing left to do for the ground, and nothing they made waits to be drawn: a busy machine can take many frames over ground none of them shows yet. */
-async function groundIsIn(page: Page): Promise<boolean> {
-  return page.evaluate(() => {
-    const profiler = (window as unknown as { __tlProfiler?: { read(): { counters: Pick<ProfileReport['counters'], 'queues' | 'voxels'> } } }).__tlProfiler;
-    const { queues, voxels } = profiler?.read().counters ?? {};
-    return queues != null && voxels != null && queues.queued + queues.backgroundQueued + queues.inFlight + voxels.batchesWaiting === 0;
-  });
-}
-
 /** The frames until the ground is in, the streaming rests and every program is built: the last `atRest` of them are at rest. */
 async function untilRest(page: Page, log: (s: string) => void, atRest = REST_FRAMES): Promise<WorkRow[]> {
   const streams = STREAMS.map((w) => WORK.indexOf(w));
@@ -95,7 +85,8 @@ async function untilRest(page: Page, log: (s: string) => void, atRest = REST_FRA
       rows.push(row);
       quiet = streams.some((i) => row[i]! > 0) ? 0 : quiet + 1;
     }
-    if (!(await groundIsIn(page))) quiet = 0;
+    // A busy machine can draw many frames over ground that none of them shows yet.
+    if ((await groundIn(page)) === null) quiet = 0;
   }
   return rows;
 }

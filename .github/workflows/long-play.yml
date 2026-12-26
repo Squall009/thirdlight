@@ -11,10 +11,11 @@ on:
     - cron: '17 9 * * *'
   workflow_dispatch:
     inputs:
-      record:
-        description: 'Only count the work of a frame, six times at each quality level: what new levels are stored from'
-        type: boolean
-        default: false
+      play:
+        description: 'What a night runs, the long play alone, or the work of a frame alone, six times at each quality level: what new levels are stored from'
+        type: choice
+        options: [night, memory, levels]
+        default: night
 
 permissions:
   contents: read
@@ -39,7 +40,7 @@ jobs:
   play:
     name: Memory over a long play
     needs: changed
-    if: needs.changed.outputs.play == 'yes' && !inputs.record
+    if: needs.changed.outputs.play == 'yes' && inputs.play != 'levels'
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     permissions:
@@ -74,16 +75,16 @@ jobs:
           log: long-play.log
 
   work:
-    name: The work of a frame (${{ matrix.level }}${{ inputs.record && format(', run {0}', matrix.run) || '' }})
+    name: The work of a frame (${{ matrix.level }}${{ inputs.play == 'levels' && format(', run {0}', matrix.run) || '' }})
     needs: changed
-    if: needs.changed.outputs.play == 'yes'
+    if: needs.changed.outputs.play == 'yes' && inputs.play != 'memory'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         level: [low, medium, high]
-        run: ${{ fromJSON(inputs.record && '[1, 2, 3, 4, 5, 6]' || '[1]') }}
+        run: ${{ fromJSON(inputs.play == 'levels' && '[1, 2, 3, 4, 5, 6]' || '[1]') }}
     permissions:
       contents: read
       issues: write
