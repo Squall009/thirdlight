@@ -34,6 +34,7 @@ import type { RecordProblem } from './problems';
 import { createInlineTextureEncoder, createWorkerTextureEncoder } from './texture-encode';
 import { createTextureSlotAssembler, type TextureSlotAssembler } from './texture-slots';
 import { createVoxelMapFiles } from './voxel-map-files';
+import { createStudio } from './studio';
 import { createThumbnailCache } from './thumbnails';
 import type { OriginDoc } from './util';
 
@@ -87,7 +88,10 @@ export function createContentServices(deps: ContentServicesDeps) {
     imports,
     updates: createAssetUpdate({ service, imports, extraction, progress, now: nowMs }),
     onApplied: (projectId, r) => deps.onApplied(projectId, r.requestId, r.revision, { kind: 'admin', clientId: 'file-check' }, r.change, (r as { sceneId?: string }).sceneId),
-    onChecked: deps.onChecked,
+    onChecked: (projectId) => {
+      studio.checked(projectId);
+      deps.onChecked(projectId);
+    },
     onReimported: (projectId, reimported) => {
       for (const line of reimportProblemLines(reimported)) recordProblem(projectId, 'import', 'asset_reimported', line);
     },
@@ -97,6 +101,8 @@ export function createContentServices(deps: ContentServicesDeps) {
   // The commands that take files in: a folder's, inspected before its importAssets, and assets' files imported again.
   const folderImport = createFolderImport({ service, imports, assetFiles, extraction, progress, now: nowMs });
   const fileCommands = createFileCommands({ service, folderImport, assetFiles });
+  // What Thirdlight Studio delivered into the projects, and what of it is out of date (nothing, without one).
+  const studio = createStudio({ service, imports, assetFiles, folderImport, dataRoot: config.dataRoot, sendToProject: deps.sendToProject, nowMs, ...(config.studioUrl !== undefined ? { url: config.studioUrl } : {}) });
   const contentRoutes = new ContentRoutes({
     service,
     modelBricks,
@@ -112,5 +118,5 @@ export function createContentServices(deps: ContentServicesDeps) {
     assetFiles,
     thumbnails: createThumbnailCache((projectId) => service.importCacheDir(projectId)),
   });
-  return { textureEncoder, assetWorkers, modelBricks, decalPages, heightChecks, textureSlots, textures, assetFiles, packs, fileCommands, contentRoutes };
+  return { textureEncoder, assetWorkers, modelBricks, decalPages, heightChecks, textureSlots, textures, assetFiles, packs, fileCommands, studio, contentRoutes };
 }

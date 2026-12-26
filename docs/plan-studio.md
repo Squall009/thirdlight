@@ -39,7 +39,7 @@ the reasons in words, and the new files), failed, or no longer known.
   game that has a receipt.
 - An asset somebody changed by hand after its delivery is marked as that, and is not replaced without a clear yes.
 - Marks: on the asset's tile, in its Inspector (the reasons, sizes before and after), and in one list for the project with
-  *Update all*. *Leave it as it is* is remembered until the asset changes again.
+  *Update all*. *Keep as it is* is remembered until Studio makes the asset differently once more.
 
 **Old beside new.** The new file is drawn beside the old one, and can be shown in the Scene view in place of the old one
 before anything is written.
@@ -47,12 +47,14 @@ before anything is written.
 **The update**, in this order, so that a failure at any point leaves the game as it was:
 
 1. the new files are fetched whole and checked against their digests;
-2. what the project uses of the old file and the new one lacks is listed (pieces, clips, materials, bones): then the
-   update asks once more;
+2. what the project uses of the old file and the new one lacks is listed (pieces, clips, materials, bones), and what
+   somebody changed by hand: then the update asks once more;
 3. each file is checked to be still the one that was shown, its old bytes are held, the new ones and the receipt are written;
 4. one `updateAssets` takes them in: places, sizes, colliders, bindings and settings stay, being the project's and not the
    file's. An asset the import refuses gets its old files back and is reported with the reason;
 5. commands that go with it (a building kit's slots) are part of the same undo.
+
+How it is used: `manual/features/studio.md`. The setting: `deployment.md` "Thirdlight Studio (optional)".
 
 **Undo that lasts.** Undoing an update puts the old files *and the old receipt* back, so the next file check has nothing to
 bring in again. Redo does the reverse.
@@ -84,6 +86,6 @@ running Studio with a throwaway game, then the same editor without the setting, 
 | Step | Contents | Status |
 |---|---|---|
 | A | Clean re-imports (§2) | built |
-| B | Out of date, old beside new, update, undo, MCP (§3) | next |
-| C | Sliders (§4) | open |
+| B | Out of date, old beside new, update, undo, MCP (§3) | built; not yet tried: a real game, a building kit against a running Studio, a graphics card |
+| C | Sliders (§4) | next |
 | D | Adding from Studio (§5) | open |

@@ -186,7 +186,7 @@ Optional: `THIRDLIGHT_MCP_CLIENT_ID` (recorded as the command origin),
 `tl_diagnostics`, `tl_sessions`, `tl_play_start`/`tl_play_stop`,
 `tl_input_exercise`, `tl_game_control`, `tl_game_observe`, `tl_screenshot`,
 `tl_content_upload`, `tl_content_job`, `tl_content_query`,
-`tl_instance_buffer`, `tl_playtest`, `tl_bake_lighting`). What the play tools do:
+`tl_instance_buffer`, `tl_playtest`, `tl_bake_lighting`, `tl_studio`). What the play tools do:
 [Play tools](manual/features/play-tools.md).
 
 **The manual over MCP.** The server's instructions send an agent to
@@ -221,6 +221,23 @@ to an extracted library tree (see `deploy/thirdlight.service`); the backend
 compiles two no-op libavahi stubs into `<dataRoot>/.browser-stubs` with gcc.
 WebGL runs on SwiftShader there, so the headless play is slower than a
 desktop GPU.
+
+## Thirdlight Studio (optional)
+
+With the address of a Thirdlight Studio, the editor shows which of a game's
+assets are out of date and brings them up to date
+([manual](manual/features/studio.md)). The server needs nothing else for it,
+and nothing in a game depends on it.
+
+- The address is set in the editor (**File → Thirdlight Studio…**, with the
+  owner token) and kept in the data root (`.thirdlight-studio.json`), or by
+  `THIRDLIGHT_STUDIO_URL=http://<host>:<port>` in the server's environment,
+  which wins.
+- This server asks Studio, not the browser: Studio must be reachable from here
+  and let this machine's address in (`STUDIO_ALLOWED_CIDRS` there). Its files
+  come over the same connection.
+- New files on their way into a project, and the ones they replaced, are kept
+  in the project's `.thirdlight/held/` for a day, for undo.
 
 ## Backup and restore
 

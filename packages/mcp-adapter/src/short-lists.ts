@@ -20,21 +20,21 @@ const FILE_REPORTS = ['folderImport', 'assetUpdate', 'check'] as const;
 export function withShortLists(body: unknown): unknown {
   if (!isPlainObject(body)) return body;
   const out: Record<string, unknown> = { ...body };
-  if (isPlainObject(out['change']) && BATCH_CHANGES.has(out['change']['type'])) out['change'] = cut(out['change']);
-  for (const report of FILE_REPORTS) if (out[report] !== undefined) out[report] = cut(out[report]);
+  if (isPlainObject(out['change']) && BATCH_CHANGES.has(out['change']['type'])) out['change'] = cutLists(out['change']);
+  for (const report of FILE_REPORTS) if (out[report] !== undefined) out[report] = cutLists(out[report]);
   // The refusal of an update names each asset.
-  if (isPlainObject(out['error']) && Array.isArray(out['error']['details'])) out['error'] = cut(out['error']);
+  if (isPlainObject(out['error']) && Array.isArray(out['error']['details'])) out['error'] = cutLists(out['error']);
   return out;
 }
 
 /** The value with every list in it cut (a list of the kinds removed holds a list of ids each). */
-function cut(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(cut);
+export function cutLists(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(cutLists);
   if (!isPlainObject(value)) return value;
   const out: Record<string, unknown> = {};
   for (const [key, v] of Object.entries(value)) {
     const long = Array.isArray(v) && v.length > LISTED_MAX;
-    out[key] = cut(long ? v.slice(0, LISTED_MAX) : v);
+    out[key] = cutLists(long ? v.slice(0, LISTED_MAX) : v);
     // A count the change has already is the one to go by (it may count more than the list holds).
     if (long && value[`${key}Count`] === undefined) out[`${key}Count`] = v.length;
   }

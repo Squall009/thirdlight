@@ -1,0 +1,49 @@
+/* ---- Assets from Thirdlight Studio (ui/studio): the tab at the bottom, the Inspector's part, the mark on a tile, the hint over the Scene view. ---- */
+.tl-studio .tl-btn--primary, .tl-studio-hint .tl-btn--primary { align-self: auto; height: auto; padding: 3px 10px; }
+.tl-studio a.tl-btn { text-decoration: none; display: inline-block; }
+.tl-studio__head { flex: none; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+.tl-studio__summary { flex: 1; min-width: 0; color: var(--text); }
+.tl-studio__list { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 0; overflow-y: auto; }
+.tl-dock--bottom > .tl-studio { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+/* What it is, how it stands and why, what can be done. */
+.tl-studio__row { display: grid; grid-template-columns: minmax(180px, 300px) minmax(160px, 1fr) auto; align-items: center; gap: 12px; padding: 5px 10px; border-bottom: 1px solid var(--line); }
+.tl-studio__row:hover { background: var(--surface-1); }
+.tl-studio__what { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.tl-studio__what:disabled { cursor: default; }
+.tl-studio__what:hover:not(:disabled) .tl-studio__name { text-decoration: underline; }
+.tl-studio__pictures { flex: none; display: inline-flex; align-items: center; gap: 4px; min-width: 116px; }
+.tl-studio__pictures .tl-tile__img { width: 46px; height: 46px; object-fit: contain; border-radius: 6px; background: var(--surface-2); }
+.tl-studio__arrow { color: var(--brand); font-size: var(--text-xs); }
+.tl-studio__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tl-studio__sort { display: block; color: var(--text-faint); font-size: var(--text-xs); }
+.tl-studio__standing { min-width: 0; font-size: var(--text-sm); }
+.tl-studio__state { font-weight: 600; color: var(--text-dim); }
+.tl-studio__state.is-changed { color: var(--brand); }
+.tl-studio__state.is-failed { color: var(--err); }
+.tl-studio__state.is-same { color: var(--ok); }
+.tl-studio__size { color: var(--text-dim); }
+.tl-studio__line { display: block; color: var(--text-dim); overflow-wrap: anywhere; }
+.tl-studio__actions { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.tl-studio__fold { padding: 7px 10px; }
+/* In the Inspector. */
+.tl-studio__card { display: flex; align-items: flex-start; gap: 10px; margin: 6px 0; }
+.tl-inspector__section .tl-studio__pictures { min-width: 0; }
+.tl-inspector__section .tl-studio__pictures .tl-tile__img { width: 64px; height: 64px; }
+.tl-inspector__section .tl-studio__actions { justify-content: flex-start; margin-bottom: 6px; }
+.tl-studio-compare { margin: 6px 0; overflow: hidden; border: 1px solid var(--line); border-radius: 4px; }
+.tl-studio-compare__view { position: relative; overflow: hidden; }
+.tl-studio-compare__view > canvas { display: block; width: 100%; height: 220px; }
+.tl-studio-compare__name { position: absolute; transform: translate(-50%, 6px); padding: 1px 8px; border-radius: 4px; background: rgba(0, 0, 0, .6); color: var(--text); font-size: var(--text-xs); white-space: nowrap; pointer-events: none; }
+.tl-studio-compare__sizes { display: flex; justify-content: space-around; gap: 8px; padding: 4px 6px; border-top: 1px solid var(--line); color: var(--text-dim); font-size: var(--text-xs); }
+.tl-studio-compare__note { position: absolute; left: 8px; top: 8px; color: var(--text-dim); font-size: var(--text-sm); }
+/* The mark on a tile, at the corner of its picture; behind the name in a list. */
+.tl-tile__icon { position: relative; }
+.tl-tile__studio { position: absolute; right: -6px; top: -6px; width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--brand); color: #1a1407; font-size: 13px; font-weight: 700; line-height: 1; }
+/* Over the Scene view while it draws new versions. */
+.tl-studio-hint { position: absolute; left: 12px; right: 12px; top: 12px; width: fit-content; margin: 0 auto; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--brand); border-radius: 8px; background: linear-gradient(var(--brand-dim), var(--brand-dim)), var(--surface-1); box-shadow: 0 6px 20px rgba(0, 0, 0, .45); }
+/* The questions. */
+.tl-studio__concern { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-0); }
+.tl-studio__concern ul { margin: 4px 0 0; padding-left: 18px; color: var(--text-dim); }
+.tl-studio__setting .tl-dialog__actions { margin-top: 10px; }
+.tl-studio__setting .tl-btn--primary, .tl-dialog__actions .tl-btn--primary { align-self: auto; }
+.tl-tab__count.is-news { background: var(--brand); color: #1a1407; }
