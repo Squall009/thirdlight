@@ -46,7 +46,7 @@ In full, by area:
 - [People and animals that can be bumped into (characterBody)](mcp-tools-2.md#tool-tl_command-character-bodies) (`tool.tl_command.character-bodies`)
 - [People and animals that walk to places by themselves (walker)](mcp-tools-2.md#tool-tl_command-walkers) (`tool.tl_command.walkers`)
 - [People, animals and cameras that notice others: sight, hearing, memory (senses)](mcp-tools-2.md#tool-tl_command-senses) (`tool.tl_command.senses`)
-- [Project saves](mcp-tools-2.md#tool-tl_command-saves) (`tool.tl_command.saves`)
+- [Project saves](mcp-tools-3.md#tool-tl_command-saves) (`tool.tl_command.saves`)
 - [Gameplay blocks: mover, trigger, switch, controller, spawn, audio source](mcp-tools-3.md#tool-tl_command-gameplay-blocks) (`tool.tl_command.gameplay-blocks`)
 - [Script calls: signals, physics, audio, save, spawn, timers, events](mcp-tools-3.md#tool-tl_command-script-api) (`tool.tl_command.script-api`)
 - [Node graphs and graphEdit](mcp-tools-3.md#tool-tl_command-graphs) (`tool.tl_command.graphs`)

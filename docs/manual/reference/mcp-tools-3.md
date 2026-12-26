@@ -1,8 +1,13 @@
-# MCP tools (part 3, from tl_command: Gameplay blocks: mover, trigger, switch, controller, spawn, audio source)
+# MCP tools (part 3, from tl_command: Project saves)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 What each tool of the MCP server takes and returns. The descriptions an agent sees in `tools/list` are short summaries pointing here; read a tool with `tl_docs {topic: "tool.<name>"}` and an area of `tl_command` with `tool.tl_command.<area>`. Op argument shapes are on [Command ops](ops.md); component fields on the component pages.
+
+<a id="tool-tl_command-saves"></a>
+### `tl_command`: Project saves
+
+Project saves (v4): setSaveSchema {schema: {version (1+), slots (1-99), migrations?: [{from, name}], sections?: [grid|materials|spawned|storage|environment|dialogue|components|world] (components: health, collectibles, patrols, hitboxes, physics bodies, pushed characters, walkers, whom those with senses know of), thumbnail?: {width, height (16-512 px), format: jpeg|webp, quality?}, settings?: [{key, type: bool|number|string|enum, default, label?, min?, max?, values?, engine?: music|sfx|ui|quality}]} | null}; scripts use ctx.saves.write(doc)/read()/save(slot, {title?, chapter?, location?, thumbnail?})/load(slot)/delete(slot)/slots()/results()/migration(name, fn)/setting(key)/setSetting(key, value) (1 MiB per slot; saves live in the browser).
 
 <a id="tool-tl_command-gameplay-blocks"></a>
 ### `tl_command`: Gameplay blocks: mover, trigger, switch, controller, spawn, audio source

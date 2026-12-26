@@ -74,8 +74,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: protocol](limits-protocol.md) | 13 sections |
 | [Limits and defaults: runtime](limits-runtime.md) | 34 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |
-| [MCP tools (part 2, from tl_command: Models, bulk creation, deleting, asset options, imports, labels, addresses, files)](mcp-tools-2.md) | 16 sections |
-| [MCP tools (part 3, from tl_command: Gameplay blocks: mover, trigger, switch, controller, spawn, audio source)](mcp-tools-3.md) | 13 sections |
+| [MCP tools (part 2, from tl_command: Models, bulk creation, deleting, asset options, imports, labels, addresses, files)](mcp-tools-2.md) | 15 sections |
+| [MCP tools (part 3, from tl_command: Project saves)](mcp-tools-3.md) | 14 sections |
 | [MCP tools (part 4, from tl_command: Voxel worlds: createVoxelWorld, importHeightmap, renameVoxelWorld, deleteVoxelWorld, editVoxels, writeKitTestScene, one undo)](mcp-tools-4.md) | `tl_content_job`, `tl_content_query`, `tl_content_upload`, `tl_diagnostics`, `tl_docs`, `tl_game_control` |
 | [MCP tools (part 5, from tl_game_observe)](mcp-tools-5.md) | `tl_game_observe`, `tl_input_exercise`, `tl_inspect`, `tl_instance_buffer`, `tl_play_start`, `tl_play_stop`, `tl_playtest`, `tl_screenshot`, `tl_script_publish`, `tl_sessions`, `tl_studio` |
 
