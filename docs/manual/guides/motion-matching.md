@@ -158,16 +158,17 @@ next to nothing. Its feet slide in turns, starts and stops, because no clip
 of it shows those. **Motion matching** shows them, at a price: the motion has
 to be recorded or found, the body turns no faster than the person did (it
 catches up with a player who spins round), and it takes more of the
-processor: 0.03 to 0.05 ms a character in each simulation step of 8.3 ms, five
-times what a blend tree takes and more (20 and 100 characters with the Motion
-starter's 102 clips). Use it for the player and the people near; give a crowd
-a blend tree.
+processor: 0.03 to 0.05 ms a character in each simulation step of 8.3 ms, many
+times what a blend tree takes (20 and 100 characters near the player, with the
+Motion starter's 102 clips;
+[far away both take much less](../features/animation.md#far-from-the-players)).
+Use it for the player and the people near; give a crowd a blend tree.
 
 **Both in one animator.** Somebody who only stands about looks no better
 matched. The [Street starter](street.md#the-animator)'s people play an
 ordinary clip while they stand, and go to a matching state when they set off
 or are run into. Of its 70 people about 25 are matched at a time; that takes
-1.5 ms of a simulation step, as long as everything else in the street.
+1.1 ms of a simulation step, as long as everything else in the street.
 
 ## Pitfalls
 

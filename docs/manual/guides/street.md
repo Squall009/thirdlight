@@ -100,9 +100,10 @@ until they are back in their place, which is what the 5 s are for. How long
 they stand before they go back is **After** in the Character body: longer
 than the stagger and the complaint for those who complain.
 
-**Why not match everybody.** A matched person takes about 0.05 ms of each
-simulation step, five times what the others take. Of the street's 70 people
-about 25 are matched at a time.
+**Why not match everybody.** Near the player a matched person takes about
+0.04 ms of each simulation step, many times what one who plays a clip takes
+([both, near and far](../features/animation.md#far-from-the-players)). Of the
+street's 70 people about 25 are matched at a time.
 
 **With your own character** the starter's clips fit when its skeleton has the
 same bone names (`Movement.glb` and `Pushes.glb`, which are recorded, and
