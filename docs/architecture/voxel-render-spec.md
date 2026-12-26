@@ -919,9 +919,10 @@ colour from the material table and the wall set's mean albedo (the array's coars
 lit, no shadows. Depth: the camera's perspective depth of the distance × 1.05 up to half the far plane, past it
 the logarithm of the distance up to 64 km in what remains of the depth range, so far nodes are never clipped at the
 far plane and lose to the near field where both cover a pixel; a far fragment in a covered chunk is discarded, and
-one in the near field's edge ring takes at least the distance of the near cover's farthest corner from the camera
-(meshes a vertex at a time, bricks a fragment at a time), so it shows only through a gap in the near field and
-never in front of near ground, though a coarser far surface may lie above it (D577).
+one in the near field's edge ring takes the distance at which its ray from the camera leaves the chunks drawn near
+(`nearRunEnd`, walked through the near cover; meshes a vertex at a time, bricks a fragment at a time), so it shows only
+through a gap in the near field and never in front of near ground, though a coarser far surface may lie above it (D577),
+and what stands past the near field, the open sea first, stays behind it (D2282).
 
 **Owner note (46d.7c, 2026-11-09):** the far field drawn as ray-marched distance bricks, the second mode behind the
 same switch (`voxelFarField` gains `bricks`, add-only; a level without the field still draws meshes). No stored or
