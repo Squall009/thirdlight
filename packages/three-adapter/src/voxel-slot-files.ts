@@ -67,12 +67,15 @@ export async function subsetOf(f: OpenFile, first: number, last: number): Promis
   return buildKtx2Subset(f.layout, first, last, at);
 }
 
+/** The formats a KTX2 is transcoded to, by the bytes of a block. */
+const BLOCKS_OF_8: readonly number[] = [THREE.RGB_S3TC_DXT1_Format, THREE.RGBA_S3TC_DXT1_Format, THREE.RGB_ETC2_Format];
+const BLOCKS_OF_16: readonly number[] = [THREE.RGBA_BPTC_Format, THREE.RGBA_S3TC_DXT5_Format, THREE.RGBA_ASTC_4x4_Format, THREE.RGBA_ETC2_EAC_Format];
+
 /** A GPU format's unit: a 4×4 block (its bytes), or one texel of an uncompressed RGBA (null: a format not known here). */
 export function formatBlock(format: number): TexelBlock | null {
   if (format === (THREE.RGBAFormat as number)) return { width: 1, height: 1, bytes: 4 };
-  if (format === (THREE.RGB_S3TC_DXT1_Format as number) || format === (THREE.RGBA_S3TC_DXT1_Format as number)) return { width: 4, height: 4, bytes: 8 };
-  if (format === (THREE.RGBA_BPTC_Format as number) || format === (THREE.RGBA_S3TC_DXT5_Format as number) || format === (THREE.RGBA_ASTC_4x4_Format as number)) return { width: 4, height: 4, bytes: 16 };
-  return null;
+  if (BLOCKS_OF_8.includes(format)) return { width: 4, height: 4, bytes: 8 };
+  return BLOCKS_OF_16.includes(format) ? { width: 4, height: 4, bytes: 16 } : null;
 }
 
 /**

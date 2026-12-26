@@ -255,7 +255,8 @@ Basis transcoder (its scripts still come from the game's folder only).
 A texture can be a KTX2 (Basis Universal ETC1S or UASTC, with its mip
 levels): it stays compressed on the GPU and is transcoded on the player's
 machine (three's Basis transcoder, shipped in an export only when it is
-needed). Import a `.ktx2` as it is, or let the backend encode a PNG/JPEG on
+needed), to BC7 on every graphics card that has it (PCs and Macs), else to a
+format the card has. Import a `.ktx2` as it is, or let the backend encode a PNG/JPEG on
 import: the project window's **texture import encoding** → *KTX2 colour (ETC1S)* for albedo and
 emissive art, *KTX2 normal map (UASTC)* for normal maps (MCP:
 `tl_content_upload {kind: "texture", ktx2: "color" | "normal"}`, then publish
