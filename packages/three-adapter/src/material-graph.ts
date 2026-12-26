@@ -290,6 +290,9 @@ function graphWind(g: GraphGlobals, world: N): Record<string, Val> {
   return { direction: { t: 'vec3', n: T.vec3(dir.x, 0, dir.y) }, strength: { t: 'float', n: g.strength.add(g.gust.mul(gust)) }, turbulence: { t: 'float', n: g.turb } };
 }
 
+/** What is the same all over a drawn copy, for its pixels: as it is. Interpolated, a graph that takes the copy's pick by it (a floor, a hash) would take another in single pixels. */
+const ofCopy = (v: N): N => T.varying(v).setInterpolation('flat');
+
 /** A value converted to another width (the catalogue's implicit conversions). */
 function convert(v: { t: ValueType; n: N }, to: ValueType): N {
   if (v.t === to) return v.n;
@@ -853,7 +856,7 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
       case 'objectPosition': {
         objectFrame = true; // the origin is where the drawn copy stands: a GPU cover or copies copy's, an instance's, else the object's
         const origin = T.modelWorldMatrix.mul(T.vec4(copyRoot(), 1)).xyz;
-        return one('position', stage === 'vertex' ? origin : T.varying(origin));
+        return one('position', stage === 'vertex' ? origin : ofCopy(origin));
       }
       case 'cameraDistance':
         return one('distance', T.length(T.cameraPosition.sub(posWorld(stage))));
@@ -862,7 +865,7 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
       case 'instanceIndex': {
         // The copy's place in its draw, also where the GPU culls the draw's copies (it draws them through a list).
         const i = T.float(instanceDrawnIndex());
-        return one('index', stage === 'vertex' ? i : T.varying(i));
+        return one('index', stage === 'vertex' ? i : ofCopy(i));
       }
       case 'wind':
         animated = true;
