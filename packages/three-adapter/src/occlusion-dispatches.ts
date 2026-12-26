@@ -13,6 +13,7 @@ import * as TSLTyped from 'three/tsl';
 import type { IndirectStorageBufferAttribute, StorageBufferAttribute, WebGPURenderer } from 'three/webgpu';
 
 import { dropPass, passReady } from './compute-passes';
+import type { SelectTableLayout } from './copy-rows-select';
 import type { N } from './effects-tsl';
 import { farNdcDepthOf } from './far-depth';
 import { COPY_BOX_FLOAT, COPY_FLOATS, HIDDEN_ANY, HIDDEN_DEPTH_MARGIN, HIDDEN_NEAR_MARGIN_M, HIDDEN_NEAR_MARGIN_SHARE, KEPT_VISIBLE } from './occlusion-instances-rule';
@@ -28,22 +29,27 @@ const WORKGROUP = 64;
 const DISPATCH_ROW = 65535;
 /**
  * u32 a draw's row of the table holds: range start, copies tested, capacity, flags, vertex or index count, first
- * vertex or index, where its copies' floats and spheres are, the list a
- * copy set's selection fills (its counts' index), and the rows after it that share its list.
+ * vertex or index of its own geometry, where its copies' floats and spheres are, the list a
+ * copy set's selection fills (its counts' index), the rows after it that share its list, its geometry's base vertex in
+ * its geometry pool (0: in none), its first instance, and its first vertex or index in that pool.
  */
 export const TABLE_STRIDE = 12;
 export const ROW_COPIES = 6;
 export const ROW_OUTPUT = 7;
 export const ROW_SHARERS = 8;
-export const ROW_BASE_VERTEX = 9;
+export const ROW_POOLED_BASE_VERTEX = 9;
 export const ROW_FIRST_INSTANCE = 10;
+export const ROW_POOLED_FIRST = 11;
 /**
  * u32 a draw's indirect arguments take: two passes of five (indexed: count, instances, first, base vertex, first
- * instance), then the other cameras' five (a copy set's rows: every copy its list holds).
+ * instance), then the other cameras' five (a copy set's rows: every copy its list holds), as the draw's own mesh draws
+ * them from its own buffers; then the same fifteen from its geometry pool's buffers, which only the merged group its
+ * row is in draws (copy-merged-draws.ts).
  */
-export const ARGS_STRIDE = 15;
+export const ARGS_STRIDE = 30;
 export const ARGS_PASS = 5;
 export const ARGS_OTHER = 10;
+export const ARGS_POOLED = 15;
 /**
  * Table flags: the first pass draws the draw; its range is new (no visibility kept); a draw tested whole
  * (occlusion-whole.ts); its copies tested as their boxes (in their pool floats from `COPY_BOX_FLOAT`).
@@ -64,6 +70,20 @@ export const FLAG_SHARER = 64;
 export const FLAG_OTHER_ONLY = 128;
 export const FLAG_NON_INDEXED = 256;
 
+/** The layout above as the stored copies' selection takes it (copy-rows-select.ts), which writes its rows' counts and arguments. */
+export const COPY_ROWS_LAYOUT: SelectTableLayout = {
+  stride: TABLE_STRIDE,
+  argsStride: ARGS_STRIDE,
+  argsOther: ARGS_OTHER,
+  argsPooled: ARGS_POOLED,
+  flagSelected: FLAG_SELECTED,
+  flagNonIndexed: FLAG_NON_INDEXED,
+  outputField: ROW_OUTPUT,
+  pooledBaseVertexField: ROW_POOLED_BASE_VERTEX,
+  firstInstanceField: ROW_FIRST_INSTANCE,
+  pooledFirstField: ROW_POOLED_FIRST,
+};
+
 /** The pools: the copies' own floats (`matrices`, `spheres`) in one space, their lists and state in another. */
 export interface CullPools {
   readonly copies: number;
@@ -73,6 +93,31 @@ export interface CullPools {
   readonly slots: StorageBufferAttribute;
   readonly visible: StorageBufferAttribute;
   readonly lists: StorageBufferAttribute;
+}
+
+/** What a row draws, for {@link writeRowArgs}: the same count, copies and first instance from its own buffers and from its pool's. */
+export interface RowArgs {
+  readonly count: N;
+  readonly instances: N;
+  readonly first: N;
+  readonly pooledFirst: N;
+  readonly pooledBaseVertex: N;
+  readonly firstInstance: N;
+  readonly nonIndexed: N;
+}
+
+/**
+ * A row's five words of indirect arguments from word `at` of `args`, as its own mesh draws it, and `pooled` words on
+ * as its merged group does. Without an index there is no base vertex: the first instance stands in its place.
+ */
+export function writeRowArgs(args: N, at: N, pooled: number, r: RowArgs): void {
+  for (const [set, first, baseVertex] of [[0, r.first, TSL.uint(0)], [pooled, r.pooledFirst, r.pooledBaseVertex]] as const) {
+    args.element(at.add(set)).assign(r.count);
+    args.element(at.add(set + 1)).assign(r.instances);
+    args.element(at.add(set + 2)).assign(first);
+    args.element(at.add(set + 3)).assign(TSL.select(r.nonIndexed, r.firstInstance, baseVertex));
+    args.element(at.add(set + 4)).assign(TSL.select(r.nonIndexed, TSL.uint(0), r.firstInstance));
+  }
 }
 
 /** What the dispatches read and write, as it is now (each made anew as it grows). */
@@ -295,21 +340,20 @@ export class CullDispatches {
           TSL.workgroupBarrier();
         });
         TSL.If(lid.equal(0), () => {
-          // Its own arguments, then those of the rows that share its list (each with its own mesh's count, base vertex and first instance).
+          // Its own arguments, then those of the rows that share its list (each with its own mesh's count, first and first instance).
           TSL.Loop({ start: TSL.uint(0), end: sharers.add(1), type: 'uint', condition: '<', name: 'j' }, ({ j }: { j: N }) => {
             const own = d.add(j).toVar();
             const ownRow = own.mul(TABLE_STRIDE).toVar();
-            const ownCap = table.element(ownRow.add(2)).toVar();
-            const ownFlags = table.element(ownRow.add(3)).toVar();
-            const ownNonIndexed = ownFlags.bitAnd(FLAG_NON_INDEXED).notEqual(0);
-            const ownBaseVertex = table.element(ownRow.add(ROW_BASE_VERTEX)).toVar();
-            const ownFirstInstance = table.element(ownRow.add(ROW_FIRST_INSTANCE)).toVar();
-            const a = own.mul(ARGS_STRIDE).add(phase === 'early' ? 0 : ARGS_PASS).toVar();
-            args.element(a).assign(table.element(ownRow.add(4)));
-            args.element(a.add(1)).assign(TSL.min(running, ownCap));
-            args.element(a.add(2)).assign(table.element(ownRow.add(5)));
-            args.element(a.add(3)).assign(TSL.select(ownNonIndexed, ownFirstInstance, ownBaseVertex));
-            args.element(a.add(4)).assign(TSL.select(ownNonIndexed, TSL.uint(0), ownFirstInstance));
+            const field = (i: number): N => table.element(ownRow.add(i)).toVar();
+            writeRowArgs(args, own.mul(ARGS_STRIDE).add(phase === 'early' ? 0 : ARGS_PASS).toVar(), ARGS_POOLED, {
+              count: field(4),
+              instances: TSL.min(running, field(2)).toVar(),
+              first: field(5),
+              pooledFirst: field(ROW_POOLED_FIRST),
+              pooledBaseVertex: field(ROW_POOLED_BASE_VERTEX),
+              firstInstance: field(ROW_FIRST_INSTANCE),
+              nonIndexed: field(3).bitAnd(FLAG_NON_INDEXED).notEqual(0),
+            });
           });
         });
       });

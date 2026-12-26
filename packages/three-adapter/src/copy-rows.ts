@@ -77,9 +77,6 @@ export interface CopyRowsMesh {
   readonly local?: THREE.Matrix4;
   readonly bend?: number;
   readonly shrinkReach?: number;
-  /** Optional geometry pool placement overriding the mesh's own drawRange. */
-  readonly firstIndex?: number;
-  readonly baseVertex?: number;
 }
 
 /** A set of stored copies the table draws (copies-gpu.ts's, on WebGPU). */
@@ -274,12 +271,14 @@ export interface CopyRow extends CulledCopies {
   colorR: number;
   colorG: number;
   colorB: number;
-  /** Geometry draw parameters (overridden by pool placement when pooled). */
+  /** What a copy draws of its own geometry: its first index (or, without an index, vertex) and how many. */
   firstIndex: number;
-  baseVertex: number;
   indexCount: number;
   indexed: boolean;
-  /** Reference-counted lease into {@link CopyRowsTable.geometryPools} when pooled. */
+  /**
+   * Where its geometry stands in {@link CopyRowsTable.geometryPools} (reference-counted; null: nowhere): what its
+   * merged group draws it from ({@link pooledFirstOf}, {@link pooledBaseVertexOf}), and nothing else.
+   */
   poolLease: CopyGeometryPoolLease | null;
   leaseHasWindStill: boolean;
   /** World matrix the row is drawn under (a share's origin holder or an own set's world). */
@@ -540,25 +539,8 @@ export class CopyRowsTable {
       if (m.near) (sel as { near: Output | null }).near = out;
       else if (group < 0) (sel as { ungrouped: Output | null }).ungrouped = out;
       else sel.levels[m.level] = out;
-      const g = m.mesh.geometry;
-      const index = g.index;
-      const indexed = index !== null;
-      const total = indexed ? index.count : (g.getAttribute('position')?.count ?? 0);
-      const rawStart = Math.max(0, Math.min(total, g.drawRange.start));
-      const rawCount = g.drawRange.count === Infinity ? total - rawStart : Math.max(0, g.drawRange.count);
-      const rawIndexCount = Math.min(total - rawStart, rawCount);
+      const drawn = drawnRangeOf(m.mesh.geometry);
       const poolLease = this.mergedPath === 'first-instance' ? acquireRowPoolLease(this.geometryPools, m.mesh) : null;
-      const useLease = poolLease !== null && m.firstIndex === undefined && m.baseVertex === undefined;
-      const firstIndex = useLease
-        ? (poolLease.indexed ? poolLease.firstIndex : poolLease.vertexOffset)
-        : (m.firstIndex ?? rawStart);
-      const baseVertex = useLease
-        ? (poolLease.indexed ? poolLease.baseVertex : 0)
-        : (m.baseVertex ?? 0);
-      const indexCount = useLease
-        ? (poolLease.indexed ? poolLease.indexCount : poolLease.vertexCount)
-        : rawIndexCount;
-      const tris = total / 3;
       const tableIndex = this.drawTable.allocRow();
       const row: CopyRow = {
         copy: true,
@@ -576,7 +558,7 @@ export class CopyRowsTable {
         fresh: true,
         list: 0,
         depth: null,
-        triangles: Math.floor(tris),
+        triangles: Math.floor(drawn.total / 3),
         tableIndex,
         mergedPath: self.mergedPath,
         rangeStart: 0,
@@ -586,10 +568,9 @@ export class CopyRowsTable {
         colorR: 1,
         colorG: 1,
         colorB: 1,
-        firstIndex,
-        baseVertex,
-        indexCount,
-        indexed: useLease ? poolLease.indexed : indexed,
+        firstIndex: drawn.first,
+        indexCount: drawn.count,
+        indexed: drawn.indexed,
         poolLease,
         leaseHasWindStill: poolLease !== null && poolLease.chunk.layout.attributeNames.has(WIND_STILL_ATTRIBUTE),
         world,
@@ -625,7 +606,6 @@ export class CopyRowsTable {
       readonly bend?: number;
       readonly shrinkReach?: number;
       readonly firstIndex?: number;
-      readonly baseVertex?: number;
       readonly indexCount?: number;
       readonly indexed?: boolean;
     },
@@ -634,7 +614,6 @@ export class CopyRowsTable {
     if (params.bend !== undefined) row.bend = params.bend;
     if (params.shrinkReach !== undefined) row.shrinkReach = params.shrinkReach;
     if (params.firstIndex !== undefined) row.firstIndex = params.firstIndex;
-    if (params.baseVertex !== undefined) row.baseVertex = params.baseVertex;
     if (params.indexCount !== undefined) row.indexCount = params.indexCount;
     if (params.indexed !== undefined) row.indexed = params.indexed;
     row.tableDirty = true;
@@ -1650,9 +1629,10 @@ function syncDrawRow(drawTable: CopyDrawTable, r: CopyRow): void {
     shrinkReach: r.shrinkReach,
     color: scratchRowColor,
     firstIndex: r.firstIndex,
-    baseVertex: r.baseVertex,
     indexCount: r.indexCount,
     indexed: r.indexed,
+    pooledFirst: pooledFirstOf(r),
+    pooledBaseVertex: pooledBaseVertexOf(r),
     placed,
     staticAll: r.staticAll,
   });
@@ -1686,6 +1666,24 @@ function freeOutputDrawRows(drawTable: CopyDrawTable, outputs: readonly Output[]
 const NEVER = (): boolean => false;
 const ZERO_DISTANCES: readonly number[] = [0];
 
+/** What a draw of `g` draws of it (its draw range within its index or, without one, its vertices), and how many it has. */
+function drawnRangeOf(g: THREE.BufferGeometry): { readonly first: number; readonly count: number; readonly total: number; readonly indexed: boolean } {
+  const total = g.index !== null ? g.index.count : (g.getAttribute('position')?.count ?? 0);
+  const first = Math.max(0, Math.min(total, g.drawRange.start));
+  return { first, count: Math.min(total - first, Math.max(0, g.drawRange.count)), total, indexed: g.index !== null };
+}
+
+/** The first index (or, without an index, vertex) a row's merged group draws it from in its pool's buffers (0: in no pool). */
+export function pooledFirstOf(r: CopyRow): number {
+  const l = r.poolLease;
+  return l === null ? 0 : (l.indexed ? l.indexOffset : l.vertexOffset) + r.firstIndex;
+}
+
+/** What its indices count from there (0: in no pool; read only by a draw with an index). */
+export function pooledBaseVertexOf(r: CopyRow): number {
+  return r.poolLease?.baseVertex ?? 0;
+}
+
 function windLayoutChanged(row: CopyRow): boolean {
   if (row.poolLease === null) return false;
   return (row.mesh.geometry.attributes[WIND_STILL_ATTRIBUTE] !== undefined) !== row.leaseHasWindStill;
@@ -1699,22 +1697,10 @@ function relocateCopyRowLease(pools: CopyGeometryPools, drawTable: CopyDrawTable
   prevLease?.release();
   row.poolLease = nextLease;
   row.leaseHasWindStill = nextLease !== null && nextLease.chunk.layout.attributeNames.has(WIND_STILL_ATTRIBUTE);
-  if (nextLease !== null) {
-    row.firstIndex = nextLease.indexed ? nextLease.firstIndex : nextLease.vertexOffset;
-    row.baseVertex = nextLease.indexed ? nextLease.baseVertex : 0;
-    row.indexCount = nextLease.indexed ? nextLease.indexCount : nextLease.vertexCount;
-    row.indexed = nextLease.indexed;
-  } else {
-    const index = g.index;
-    const indexed = index !== null;
-    const total = indexed ? index.count : (g.getAttribute('position')?.count ?? 0);
-    const rawStart = Math.max(0, Math.min(total, g.drawRange.start));
-    const rawCount = g.drawRange.count === Infinity ? total - rawStart : Math.max(0, g.drawRange.count);
-    row.firstIndex = rawStart;
-    row.baseVertex = 0;
-    row.indexCount = Math.min(total - rawStart, rawCount);
-    row.indexed = indexed;
-  }
+  const drawn = drawnRangeOf(g);
+  row.firstIndex = drawn.first;
+  row.indexCount = drawn.count;
+  row.indexed = drawn.indexed;
   row.tableDirty = true;
   syncDrawRow(drawTable, row);
   return true;
