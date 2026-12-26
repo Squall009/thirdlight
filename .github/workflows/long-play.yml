@@ -10,6 +10,11 @@ on:
   schedule:
     - cron: '17 9 * * *'
   workflow_dispatch:
+    inputs:
+      record:
+        description: 'Only count the work of a frame: a run a new level is stored from'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,7 +39,7 @@ jobs:
   play:
     name: Memory over a long play
     needs: changed
-    if: needs.changed.outputs.play == 'yes'
+    if: needs.changed.outputs.play == 'yes' && !inputs.record
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     permissions:
