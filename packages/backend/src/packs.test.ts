@@ -11,6 +11,7 @@
  * added the same way. A pack's scripts are published and trusted before its
  * commands, so those put them on objects and hand them each other.
  */
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
@@ -347,6 +348,11 @@ describe('a pack that brings scripts', () => {
     return { revision: read.read.revision, behaviors: ((read.read.content as unknown as Record<string, any>)['behaviors'] ?? []) as Record<string, any>[], named: (name) => entities.find((e) => e.name === name) };
   };
 
+  const undo = async (): Promise<void> => {
+    const undone = await api(`${tb.authUrl}/api/v1/projects/${P}/commands`, { body: { op: 'undo', projectId: P, expectedRevision: project().revision, requestId: `req-${randomBytes(16).toString('hex')}`, args: {} }, token: tb.authToken, origin: null });
+    expect(undone.status, JSON.stringify(undone.json).slice(0, 300)).toBe(200);
+  };
+
   it('is refused before anything runs when a file of a script is missing, and taken back whole when a script does not compile', async () => {
     const before = project().revision;
     write(PACK_WITH_SCRIPTS, { follow: { 'src/index.ts': FOLLOW['src/index.ts']! }, watch: WATCH });
@@ -373,6 +379,34 @@ describe('a pack that brings scripts', () => {
     expect(project().named('Follower')).toBeUndefined();
   });
 
+  it('compiles a script once more when the machine was too busy to do it in time, and no more than that', async () => {
+    const service = tb.backend._test.service;
+    const real = service.prepareBehaviorSource.bind(service);
+    const late = { ok: false, kind: 'compile', failure: { ok: false, code: 'behavior_compile_timeout', reason: 'timeout', diagnostics: [{ code: 'behavior_compile_timeout', reason: 'timeout', message: 'out of time' }] } } as Awaited<ReturnType<typeof real>>;
+    let asked = 0;
+    const busyFor = (times: number): void => {
+      asked = 0;
+      service.prepareBehaviorSource = async (...args) => (++asked <= times ? late : real(...args));
+    };
+    write(PACK_WITH_SCRIPTS, { follow: FOLLOW, watch: WATCH });
+    try {
+      busyFor(2);
+      const refused = await add('followers');
+      expect(refused.status, JSON.stringify(refused.json)).toBe(400);
+      expect(refused.json['error'].message).toMatch(/^script follow: out of time/);
+      expect(asked).toBe(2);
+      busyFor(1);
+      const added = await add('followers');
+      expect(added.status, JSON.stringify(added.json).slice(0, 600)).toBe(200);
+      expect(asked).toBe(3);
+    } finally {
+      service.prepareBehaviorSource = real;
+    }
+    expect(project().behaviors.map((b) => b['behaviorId'])).toEqual(['follow', 'watch']);
+    await undo();
+    expect(project().behaviors).toEqual([]);
+  });
+
   it('publishes them before its commands, which put them on objects and point them at each other; one undo takes it all out', async () => {
     // Something of the user's own before it: the undo of the pack leaves it.
     const own = runCommandNow(tb.backend._test.service, P, 'createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Mine', transform: { position: [0, 0, 0] } }, { kind: 'admin', clientId: 'packs-test' });
@@ -388,8 +422,7 @@ describe('a pack that brings scripts', () => {
     expect(named('Leader')!.components['behavior']).toMatchObject({ behaviorId: 'watch' });
     // A second add never replaces them.
     expect((await add('followers')).status).toBe(409);
-    const undone = await api(`${tb.authUrl}/api/v1/projects/${P}/commands`, { body: { op: 'undo', projectId: P, expectedRevision: project().revision, requestId: `req-${'a'.repeat(32)}`, args: {} }, token: tb.authToken, origin: null });
-    expect(undone.status, JSON.stringify(undone.json).slice(0, 300)).toBe(200);
+    await undo();
     const after = project();
     expect([after.behaviors, after.named('Leader'), after.named('Follower')]).toEqual([[], undefined, undefined]);
     expect(after.named('Mine')).toBeDefined();
