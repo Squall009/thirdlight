@@ -61,7 +61,7 @@ const WEAPONS: readonly Weapon[] = [
   {
     id: 'knife', name: 'Knife', hip: [0.12, -0.12, 0.3],
     moments: [['Strike', 0.16, 'lands'], ['StrikeBack', 0.16, 'lands']],
-    values: { title: 'Knife', slot: 3, works: 'blade', magazine: 1, spare: 0, strike_damage: 75, strike_reach: 1.9 },
+    values: { title: 'Knife', slot: 3, works: 'blade', magazine: 1, spare: 0, strike_damage: 75, strike_reach: 1.9, strike_sound: 'strike-blade' },
   },
 ];
 
@@ -103,4 +103,6 @@ export const loadout = (): Command[] => [
   script('arms', 'arms', { first: 1, slots: WEAPONS.length }),
   object('Cover', [START[0], 1, START[2]], {}, { ref: 'cover', parent: 'weapons' }),
   script('cover', 'cover', { player: '$ref:player', eyes: '$ref:eyes' }),
+  object('Surfaces', [START[0], 1, START[2]], {}, { ref: 'surfaces', parent: 'weapons' }),
+  script('surfaces', 'surfaces'),
 ];

@@ -1,7 +1,7 @@
 /** A padded figure on a round, heavy foot: whatever hits it sets it rocking, and it comes back upright. */
 import type { BehaviorContext } from '@thirdlight/runtime';
 
-import { TELL, clamp, from, playerOf, stepOf, times, turn, turned, turnTo, unit, type Quat } from '@lib/combat';
+import { clamp, from, hits, playerOf, score, stepOf, times, turn, turned, turnTo, unit, type Quat } from '@lib/combat';
 
 export const properties = {
   give: property.number(1.6, { min: 0, tooltip: 'How far a hit throws it.' }),
@@ -22,15 +22,15 @@ export default {
     }
     s.rest ??= ctx.world.transform(ctx.entityId).rotation;
     const { give, sway, calm } = ctx.properties as Record<string, number>;
-    const hits = [...ctx.messages.received(TELL.shot).map((m) => Number(m.value) * 0.5), ...ctx.messages.received(TELL.blow).map((m) => Number(m.value))];
-    if (hits.length > 0) {
+    const { bullets, shot, blow } = hits(ctx);
+    if (shot + blow > 0) {
       // Away from the player, in its own directions: the way it tips is a turn about the axis across that.
       const [x, y, z, w] = s.rest;
       const line = from(ctx.world.worldTransform(playerOf(ctx)).position, ctx.world.worldTransform(ctx.entityId).position);
       const way = turned([-x, -y, -z, w], unit([line[0], 0, line[2]]));
-      const push = hits.reduce((a, b) => a + b, 0) * give;
+      const push = (shot * 0.5 + blow) * give;
       s.speed = [s.speed[0] + way[2] * push, s.speed[1] - way[0] * push];
-      ctx.messages.send(TELL.scored, false);
+      score(ctx, false, bullets);
     }
     const dt = stepOf(ctx);
     for (const i of [0, 1] as const) {

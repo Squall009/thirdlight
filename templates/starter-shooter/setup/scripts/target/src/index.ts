@@ -4,12 +4,14 @@
  */
 import type { BehaviorContext } from '@thirdlight/runtime';
 
-import { TELL, playerOf, stepOf, times, timeOf, turn, turnTo, type Quat } from '@lib/combat';
+import { TELL, hits, playerOf, score, stepOf, times, timeOf, turn, turnTo, type Quat } from '@lib/combat';
 
 export const properties = {
   group: property.string('range', { tooltip: 'When all of a group are down, the course opens the way on.' }),
   wake: property.number(0, { min: 0, tooltip: 'It lies flat until the player is this near (metres). 0: it stands from the start.' }),
   again: property.number(0, { min: 0, tooltip: 'Seconds until it gets up again. 0: it stays down.' }),
+  fall_sound: property.assetRef('target-falls', { group: 'Sounds' }),
+  rise_sound: property.assetRef('target-rises', { group: 'Sounds' }),
 };
 
 interface State {
@@ -34,7 +36,7 @@ export default {
   },
 
   step(s: State, ctx: BehaviorContext): void {
-    const { group, wake, again } = ctx.properties as { group: string; wake: number; again: number };
+    const { group, wake, again, fall_sound, rise_sound } = ctx.properties as { group: string; wake: number; again: number; fall_sound: string; rise_sound: string };
     if (ctx.phase === 'transform') {
       if (s.rest !== null) turnTo(ctx, times(s.rest, turn(-s.lean, 0, 0)));
       return;
@@ -44,17 +46,17 @@ export default {
       if (again === 0) ctx.messages.send(TELL.there, group);
     }
     const [now, dt] = [timeOf(ctx), stepOf(ctx)];
-    const hit = ctx.messages.received(TELL.shot).length + ctx.messages.received(TELL.blow).length > 0;
-    if (s.up && hit && s.lean < 20) {
+    const { bullets, shot, blow } = hits(ctx);
+    if (s.up && shot + blow > 0 && s.lean < 20) {
       s.up = false;
       s.speed = 170;
       s.downAt = now;
-      ctx.messages.send(TELL.scored, true);
+      score(ctx, true, bullets);
       if (again === 0) ctx.messages.send(TELL.down, group);
     } else if (!s.up && s.lean === FLAT && (s.asleep ? near(ctx, wake) : again > 0 && now - s.downAt > again)) {
       s.up = true;
       s.asleep = false;
-      noise(ctx, 'target-rises', 0.6);
+      noise(ctx, rise_sound, 0.6);
     }
     if (s.up) s.lean = Math.max(0, s.lean - RISE * dt);
     else if (s.lean < FLAT || s.speed !== 0) {
@@ -62,7 +64,7 @@ export default {
       s.lean += s.speed * dt;
       if (s.lean >= FLAT) {
         s.lean = FLAT;
-        if (s.speed > 120) noise(ctx, 'target-falls', Math.min(1, s.speed / 340));
+        if (s.speed > 120) noise(ctx, fall_sound, Math.min(1, s.speed / 340));
         // It bounces a little, once or twice.
         s.speed = s.speed > 90 ? -s.speed * 0.22 : 0;
       }

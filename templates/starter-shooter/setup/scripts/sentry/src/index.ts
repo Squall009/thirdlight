@@ -6,13 +6,13 @@
  */
 import type { BehaviorContext } from '@thirdlight/runtime';
 
-import { TELL, add, bodyOf, clamp, from, length, look, meets, playerOf, scattered, shoot, stepOf, times, timeOf, toward, turn, turned, turnTo, unit, type Quat, type Vec3 } from '@lib/combat';
+import { TELL, add, bodyOf, clamp, from, hits, length, look, meets, playerOf, scattered, score, shoot, stepOf, times, timeOf, toward, turn, turned, turnTo, unit, type Quat, type Vec3 } from '@lib/combat';
 
 export const properties = {
   group: property.string('sentries', { tooltip: 'When all of a group are down, the course opens the way on.' }),
   foot: property.entityRef(null, { tooltip: 'What it stands on: its bullets pass it.' }),
   eye: property.entityRef(null, { tooltip: 'The lamp in its front.' }),
-  health: property.number(70, { min: 1, tooltip: 'How much damage it takes.' }),
+  health: property.number(60, { min: 1, tooltip: 'How much damage it takes.' }),
   range: property.number(24, { min: 1, group: 'Sight', tooltip: 'Metres it sees.' }),
   field: property.number(70, { min: 5, max: 180, group: 'Sight', tooltip: 'Degrees to each side of where it points.' }),
   notice: property.number(0.7, { min: 0, group: 'Sight', tooltip: 'Seconds until it fires at a player it sees whole; the less it sees, the longer.' }),
@@ -22,6 +22,9 @@ export const properties = {
   rate: property.number(420, { min: 1, group: 'Fire', label: 'Rounds a minute' }),
   pause: property.number(1.1, { min: 0, group: 'Fire', tooltip: 'Seconds between bursts.' }),
   spread: property.number(1.5, { min: 0, max: 20, group: 'Fire', tooltip: 'Degrees it may miss by.' }),
+  alert_sound: property.assetRef('sentry-alert', { group: 'Sounds', tooltip: 'It has seen somebody.' }),
+  shot_sound: property.assetRef('sentry-shot', { group: 'Sounds' }),
+  down_sound: property.assetRef('sentry-down', { group: 'Sounds' }),
 };
 
 interface State {
@@ -74,7 +77,7 @@ export default {
     if (wounds(s, ctx, p)) return;
     if (ctx.stepIndex % LOOKS === 0) sight(s, ctx, p, now);
     const sees = s.share > 0 && now - s.seenAt < 0.1;
-    if (sees && s.sure === 0) ctx.audio.play('sentry-alert', { entityId: ctx.entityId, volume: 0.7, refDistance: 4, maxDistance: 50 });
+    if (sees && s.sure === 0) ctx.audio.play(p.alert_sound, { entityId: ctx.entityId, volume: 0.7, refDistance: 4, maxDistance: 50 });
     s.sure = clamp(s.sure + (sees ? (dt / Math.max(0.05, p.notice)) * (0.4 + 0.6 * s.share) : -dt * 0.4), 0, 1);
     aim(s, ctx, p, now, dt);
     if (sees && s.sure >= 1) fire(s, ctx, p, now);
@@ -84,16 +87,16 @@ export default {
 
 /** Takes what hit it; true when that was the end of it. */
 function wounds(s: State, ctx: BehaviorContext, p: Record<string, any>): boolean {
-  const hits = [...ctx.messages.received(TELL.shot), ...ctx.messages.received(TELL.blow)];
-  if (hits.length === 0) return false;
-  s.health -= hits.reduce((sum, m) => sum + Number(m.value), 0);
-  ctx.messages.send(TELL.scored, s.health <= 0);
+  const { bullets, shot, blow } = hits(ctx);
+  if (shot + blow === 0) return false;
+  s.health -= shot + blow;
+  score(ctx, s.health <= 0, bullets);
   // It knows where that came from.
   s.sure = Math.max(s.sure, 0.6);
   if (s.health > 0) return false;
   ctx.messages.send(TELL.down, p.group);
   ctx.effects.play('hit-metal', { entityId: ctx.entityId, position: [0, 0.1, 0], params: { out: [0, 1, 0] } });
-  ctx.audio.play('sentry-down', { entityId: ctx.entityId, volume: 0.8, refDistance: 4, maxDistance: 50 });
+  ctx.audio.play(p.down_sound, { entityId: ctx.entityId, volume: 0.8, refDistance: 4, maxDistance: 50 });
   colour(s, ctx, p, DARK);
   return true;
 }
@@ -143,7 +146,7 @@ function fire(s: State, ctx: BehaviorContext, p: Record<string, any>, now: numbe
   const body = bodyOf(ctx, player);
   const met = body === null ? null : meets(muzzle, way, body);
   ctx.effects.play('gun-flash', { position: [...muzzle], params: { out: way } });
-  ctx.audio.play('sentry-shot', { entityId: ctx.entityId, volume: 0.8, pitch: ctx.random.range(0.95, 1.05), refDistance: 5, maxDistance: 70 });
+  ctx.audio.play(p.shot_sound, { entityId: ctx.entityId, volume: 0.8, pitch: ctx.random.range(0.95, 1.05), refDistance: 5, maxDistance: 70 });
   const came = shoot(ctx, { origin: muzzle, way, damage: p.damage, range: 60, muzzle, past: [ctx.entityId, p.foot, player], ...(met !== null ? { until: met.distance } : {}) });
   if (met !== null && came >= met.distance - 0.01) ctx.health.damage(player, p.damage * (met.head ? 1.5 : 1), ctx.entityId);
 }

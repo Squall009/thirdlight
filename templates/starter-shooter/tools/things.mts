@@ -83,8 +83,8 @@ export function things(kit: Readonly<Record<string, Piece>>): Command[] {
     ...target('Pop-up 3', 'yard', [12.4, 0, -24], -12, { group: 'yard', wake: 10 }), ...target('Pop-up 4', 'yard', [5.4, 0, -28.4], 0, { group: 'yard', wake: 10 }),
     ...target('Pop-up 5', 'yard', [0.2, 0, -30.4], 24, { group: 'yard', wake: 10 }), ...target('Pop-up 6', 'yard', [11.4, 0, -34], -28, { group: 'yard', wake: 11 }),
     ...target('Pop-up 7', 'yard', [-7.4, 0, -30.2], 78, { group: 'yard', wake: 9 }),
-    ...gun('Training gun 3', 'yard', [-1.6, 0, -25.4], 20, { group: 'yard', range: 20 }), ...gun('Training gun 4', 'yard', [6.4, 0, -34.6], 0, { group: 'yard', range: 18 }),
-    ...gun('Training gun 5', 'yard', [-13.6, 0, -35.2], 48, { group: 'yard', range: 16 }),
+    ...gun('Training gun 3', 'yard', [-1.6, 0, -25.4], 20, { group: 'yard', range: 13 }), ...gun('Training gun 4', 'yard', [6.4, 0, -34.6], 0, { group: 'yard', range: 14 }),
+    ...gun('Training gun 5', 'yard', [-13.6, 0, -35.2], 48, { group: 'yard', range: 14 }),
 
     // ---- what the screen says where
     folder('Places', 'places'),

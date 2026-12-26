@@ -1,6 +1,7 @@
 /** The player: the controls, the character that walks and the camera at its eyes. */
 import { DEFAULT_INPUT_3D } from '@thirdlight/project-model';
 
+import type { Vec3 } from '../../starter-motion/tools/math.mts';
 import type { Command } from './commands.mts';
 import { SCENE, object, script } from './commands.mts';
 import { START } from './level.mts';
@@ -34,6 +35,12 @@ export const CONTROLS: Command = {
   },
 };
 
+/** Where the player starts, and where it is put back on its feet: at the last of these it came by. Its yaw is the way it faces (0: +z). */
+const STARTS: readonly (readonly [name: string, at: Vec3, yaw: number])[] = [
+  ['Start', START, 180], ['Start again, lane', [-1.4, START[1], 3.9], 90], ['Start again, doorway', [13.2, START[1], 3.4], 180],
+  ['Start again, boards', [7.4, START[1], -1.2], -90], ['Start again, yard', [3, START[1], -9.4], 180],
+];
+
 export const player = (): Command[] => [
   {
     op: 'createEntity',
@@ -44,6 +51,6 @@ export const player = (): Command[] => [
     ref: 'player',
   },
   script('player', 'soldier'),
-  object('Start', START, { playerSpawn: {} }),
+  ...STARTS.map(([name, at, yaw]) => object(name, at, { playerSpawn: { yaw } })),
   object('Eyes', [START[0], 1.7, START[2]], { virtualCamera: { rig: 'firstPerson', target: '$ref:player', yaw: 0, yawAction: 'look', leanAction: 'lean', leanDistance: 0.5, fovY: 60, near: 0.05, priority: 10 } }, { ref: 'eyes' }),
 ];

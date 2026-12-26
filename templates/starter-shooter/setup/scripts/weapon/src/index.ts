@@ -43,10 +43,14 @@ export const properties = {
   strike_damage: property.number(60, { min: 0, group: 'Strike' }),
   strike_reach: property.number(1.7, { min: 0.2, max: 10, group: 'Strike', tooltip: 'Metres.' }),
 
+  draw_sound: property.assetRef('draw', { group: 'Sounds' }),
   shot_sound: property.assetRef('rifle-shot', { group: 'Sounds' }),
+  dry_sound: property.assetRef('dry', { group: 'Sounds', tooltip: 'The trigger without a round.' }),
   out_sound: property.assetRef('magazine-out', { group: 'Sounds' }),
   in_sound: property.assetRef('magazine-in', { group: 'Sounds' }),
   bolt_sound: property.assetRef('bolt', { group: 'Sounds' }),
+  swing_sound: property.assetRef('swoosh', { group: 'Sounds' }),
+  strike_sound: property.assetRef('strike-blunt', { group: 'Sounds' }),
 };
 
 type Hand = 'away' | 'drawing' | 'ready' | 'reloading' | 'striking' | 'stowing';
@@ -110,14 +114,15 @@ export default {
     const walker = ctx.physics.characterState(p.player);
     if (walker === undefined) return;
     const speed = Math.hypot(walker.velocity.x, walker.velocity.z);
-    const running = ctx.input.held('run') && walker.stance === 'stand' && speed > 3.6;
-    const wantsAim = p.works !== 'blade' && ctx.input.held('aim') && s.hand === 'ready' && !running;
+    // Whoever is down, or runs, has it lowered and cannot use it.
+    const lowered = !walker.enabled || (ctx.input.held('run') && walker.stance === 'stand' && speed > 3.6);
+    const wantsAim = p.works !== 'blade' && ctx.input.held('aim') && s.hand === 'ready' && !lowered;
     s.aim = toward(s.aim, wantsAim ? 1 : 0, stepOf(ctx) / p.aim_time);
     s.open = Math.max(0, s.open - stepOf(ctx) * (3 + s.open * 4));
 
     const spread = Math.min(p.spread_most, (mix(p.spread_hip, p.spread_aimed, smooth(s.aim)) + p.spread_moving * clamp(speed / 3, 0, 2) * mix(1, 0.35, s.aim) + s.open * mix(1, 0.45, s.aim) + (walker.grounded ? 0 : 2)) * (walker.stance === 'stand' ? 1 : walker.stance === 'crouch' ? 0.7 : 0.5));
-    if (s.hand === 'ready') hands(s, ctx, p, now, running, spread);
-    place(s, ctx, p, speed, running, walker.stance);
+    if (s.hand === 'ready' && walker.enabled) hands(s, ctx, p, now, lowered, spread);
+    place(s, ctx, p, speed, lowered, walker.stance);
     show(s, ctx, p, spread);
   },
 
@@ -146,7 +151,7 @@ function takeOut(s: State, ctx: BehaviorContext, mine: boolean, now: number): vo
     s.aim = 0;
     ctx.entity(ctx.entityId).set('object', { visible: true });
     ctx.animator(ctx.entityId).play('Draw', 0);
-    sound(ctx, 'draw', 0.5);
+    sound(ctx, String(ctx.properties.draw_sound), 0.5);
   } else if (!mine && s.hand !== 'away' && s.hand !== 'stowing') {
     s.hand = 'stowing';
     s.until = now + STOW;
@@ -167,7 +172,7 @@ function finish(s: State, ctx: BehaviorContext): void {
 const rest = (s: State, ctx: BehaviorContext): string => (s.rounds === 0 && ctx.properties.works !== 'blade' ? 'Empty' : 'Idle');
 
 /** What the player does with it now. */
-function hands(s: State, ctx: BehaviorContext, p: Record<string, any>, now: number, running: boolean, spread: number): void {
+function hands(s: State, ctx: BehaviorContext, p: Record<string, any>, now: number, lowered: boolean, spread: number): void {
   const blade = p.works === 'blade';
   if (ctx.input.pressed('strike') || (blade && ctx.input.pressed('fire'))) {
     s.hand = 'striking';
@@ -175,17 +180,17 @@ function hands(s: State, ctx: BehaviorContext, p: Record<string, any>, now: numb
     const back = blade && s.shots % 2 === 0;
     s.until = now + (blade ? 0.42 : p.works === 'single' ? 0.5 : 0.6);
     ctx.animator(ctx.entityId).play(back ? 'StrikeBack' : 'Strike', 0.03);
-    sound(ctx, 'swoosh', 0.6, back ? 1.12 : 1);
+    sound(ctx, p.swing_sound, 0.6, back ? 1.12 : 1);
     return;
   }
   if (blade) return;
   if (ctx.input.pressed('reload') && s.rounds < p.magazine && s.spare > 0) return reload(s, ctx, now);
   if (ctx.input.pressed('fire')) s.asked = now;
   const wants = p.works === 'automatic' ? ctx.input.held('fire') : now - s.asked < PATIENCE;
-  if (!wants || running || now < s.next) return;
+  if (!wants || lowered || now < s.next) return;
   s.asked = -1;
   if (s.rounds === 0) {
-    sound(ctx, 'dry', 0.6);
+    sound(ctx, p.dry_sound, 0.6);
     s.next = now + 0.3;
     if (s.spare > 0) reload(s, ctx, now + 0.1);
     return;
@@ -242,20 +247,20 @@ function land(ctx: BehaviorContext, p: Record<string, any>): void {
   }
   if (best === null) return;
   const { hit, way } = best;
-  sound(ctx, p.works === 'blade' ? 'strike-blade' : 'strike-blunt', 0.8);
+  sound(ctx, p.strike_sound, 0.8);
   ctx.camera.kick(-0.6, 0.5, 0.18);
   ctx.body.push(hit.entityId, [way[0] * p.strike_damage * 0.9, way[1] * p.strike_damage * 0.9 + 10, way[2] * p.strike_damage * 0.9], hit.point);
   ctx.messages.send(TELL.blow, p.strike_damage, hit.entityId);
 }
 
 /** Where it is in the view: between the hip and the eye, swinging with the steps, late after the turning view, out of the way of walls. */
-function place(s: State, ctx: BehaviorContext, p: Record<string, any>, speed: number, running: boolean, stance: string): void {
+function place(s: State, ctx: BehaviorContext, p: Record<string, any>, speed: number, lowered: boolean, stance: string): void {
   const dt = stepOf(ctx);
   const eyes = ctx.camera.get(p.eyes);
   const { origin, direction } = ctx.camera.screenToRay(0.5, 0.5);
   const near = ctx.physics.raycast(origin, direction, 0.85, { exclude: [p.player] });
-  s.low = settle(s.low, running && s.hand !== 'reloading' ? 1 : 0, 0.09, dt);
-  s.up = settle(s.up, near !== null && !running ? clamp((0.85 - near.distance) / 0.4, 0, 1) : 0, 0.08, dt);
+  s.low = settle(s.low, lowered && s.hand !== 'reloading' ? 1 : 0, 0.09, dt);
+  s.up = settle(s.up, near !== null && !lowered ? clamp((0.85 - near.distance) / 0.4, 0, 1) : 0, 0.08, dt);
   s.back = settle(s.back, 0, 0.055, dt);
   // The view turned by so much since the last step; the weapon comes after it.
   const [byYaw, byPitch] = [((eyes.yaw - s.yaw + 540) % 360) - 180, eyes.pitch - s.pitch];

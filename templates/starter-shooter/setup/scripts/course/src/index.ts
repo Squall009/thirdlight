@@ -12,6 +12,8 @@ import { TELL, timeOf } from '@lib/combat';
 export const properties = {
   first: property.string('range', { tooltip: 'The group of targets that opens the gate; the signal is its name with “-down”.' }),
   last: property.string('yard', { tooltip: 'The group that must be down before the finish counts.' }),
+  gate_sound: property.assetRef('gate', { group: 'Sounds' }),
+  done_sound: property.assetRef('done', { group: 'Sounds' }),
 };
 
 type Key = (action: string) => string;
@@ -42,7 +44,7 @@ export default {
   instantiate: (): State => ({ groups: new Map(), begun: false, place: 'start', began: -1, ended: -1, fired: 0, hits: 0 }),
 
   step(s: State, ctx: BehaviorContext): void {
-    const { first, last } = ctx.properties as Record<string, string>;
+    const { first, last, gate_sound } = ctx.properties as Record<string, string>;
     const now = timeOf(ctx);
     // A course begun again finds the last result still on the screen.
     if (!s.begun) {
@@ -60,7 +62,7 @@ export default {
       g.down += 1;
       if (g.down !== g.there) continue;
       ctx.signals.emit(`${m.value}-down`);
-      if (m.value === first) ctx.audio.play('gate', { volume: 0.8 });
+      if (m.value === first) ctx.audio.play(gate_sound, { volume: 0.8 });
     }
     if (s.ended >= 0) {
       if (ctx.input.pressed('again')) ctx.scenes.reload('scene-main');
@@ -69,10 +71,11 @@ export default {
     const shots = ctx.messages.received(TELL.fired).length;
     if (shots > 0 && s.began < 0) s.began = now;
     s.fired += shots;
-    s.hits += ctx.messages.received(TELL.scored).length;
+    for (const m of ctx.messages.received(TELL.counted)) s.hits += Number(m.value);
     for (const signal of Object.keys(PLACES)) if (ctx.signals.on(signal)) s.place = signal;
     const yard = group(last);
-    if (ctx.signals.on('at-finish') && yard.down === yard.there) return finish(s, ctx, now);
+    // In the first steps of a course nobody has said yet what there is to put down.
+    if (ctx.signals.on('at-finish') && yard.there > 0 && yard.down === yard.there) return finish(s, ctx, now);
 
     const [title, text] = PLACES[s.place];
     ctx.ui.set('course.title', title);
@@ -85,7 +88,7 @@ export default {
 
 function finish(s: State, ctx: BehaviorContext, now: number): void {
   s.ended = now;
-  ctx.audio.play('done', { volume: 0.7 });
+  ctx.audio.play(String(ctx.properties.done_sound), { volume: 0.7 });
   ctx.ui.set('result', { time: clock(now - Math.max(0, s.began)), fired: String(s.fired), hits: `${Math.round((100 * Math.min(s.hits, s.fired)) / Math.max(1, s.fired))} %`, again: `[b]${ctx.input.glyphLabel('again')}[/b]: once more` });
   ctx.ui.show('result');
 }

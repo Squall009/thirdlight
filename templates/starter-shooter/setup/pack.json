@@ -980,6 +980,13 @@
    ]
   },
   {
+   "behaviorId": "surfaces",
+   "displayName": "Surfaces",
+   "files": [
+    "src/index.ts"
+   ]
+  },
+  {
    "behaviorId": "target",
    "displayName": "Target",
    "files": [
@@ -14047,7 +14054,89 @@
      ]
     },
     "components": {
-     "playerSpawn": {}
+     "playerSpawn": {
+      "yaw": 180
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Start again, lane",
+    "transform": {
+     "position": [
+      -1.4,
+      0.91,
+      3.9
+     ]
+    },
+    "components": {
+     "playerSpawn": {
+      "yaw": 90
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Start again, doorway",
+    "transform": {
+     "position": [
+      13.2,
+      0.91,
+      3.4
+     ]
+    },
+    "components": {
+     "playerSpawn": {
+      "yaw": 180
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Start again, boards",
+    "transform": {
+     "position": [
+      7.4,
+      0.91,
+      -1.2
+     ]
+    },
+    "components": {
+     "playerSpawn": {
+      "yaw": -90
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Start again, yard",
+    "transform": {
+     "position": [
+      3,
+      0.91,
+      -9.4
+     ]
+    },
+    "components": {
+     "playerSpawn": {
+      "yaw": 180
+     }
     }
    }
   },
@@ -14278,7 +14367,8 @@
      "magazine": 1,
      "spare": 0,
      "strike_damage": 75,
-     "strike_reach": 1.9
+     "strike_reach": 1.9,
+     "strike_sound": "strike-blade"
     }
    }
   },
@@ -14338,6 +14428,32 @@
      "player": "$ref:player",
      "eyes": "$ref:eyes"
     }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Surfaces",
+    "parentId": "$ref:weapons",
+    "transform": {
+     "position": [
+      -9,
+      1,
+      2.6
+     ]
+    },
+    "components": {}
+   },
+   "ref": "surfaces"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:surfaces",
+    "behaviorId": "surfaces",
+    "values": {}
    }
   },
   {
@@ -15894,7 +16010,7 @@
      {
       "localId": "$ref:gun-head",
       "key": "range",
-      "value": 20
+      "value": 13
      }
     ]
    },
@@ -15935,7 +16051,7 @@
      {
       "localId": "$ref:gun-head",
       "key": "range",
-      "value": 18
+      "value": 14
      }
     ]
    },
@@ -15976,7 +16092,7 @@
      {
       "localId": "$ref:gun-head",
       "key": "range",
-      "value": 16
+      "value": 14
      }
     ]
    },

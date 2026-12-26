@@ -39,7 +39,11 @@ export default {
     const me = ctx.physics.characterState(p.player);
     if (me === undefined) return;
     const aiming = ctx.input.held('aim') && !(ctx.input.held('run') && me.stance === 'stand');
-    if (s.out !== null) {
+    if (!me.enabled) {
+      // Down: it does not come back into this cover.
+      s.low = null;
+      if (s.out !== null) back(s, ctx, p);
+    } else if (s.out !== null) {
       if (!aiming) back(s, ctx, p);
     } else if (me.grounded) {
       const way = opening(ctx, p, me.stance);

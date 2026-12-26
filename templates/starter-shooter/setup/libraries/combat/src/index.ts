@@ -1,8 +1,6 @@
 /**
  * What the scripts of this game share: the words they send each other, how a
- * bullet flies and what it leaves behind, and how much of the player can be
- * seen from somewhere. Give a surface other sparks or another sound here and
- * every weapon has them.
+ * bullet flies, and how much of the player can be seen from somewhere.
  */
 import type { BehaviorContext } from '@thirdlight/runtime';
 
@@ -14,6 +12,8 @@ export * from './vectors';
 export const TELL = {
   /** To what a bullet struck: its damage. */
   shot: 'shot',
+  /** To the surfaces: the same hit as a line of text, the object's id, the spot and which way the surface faces. */
+  struck: 'struck',
   /** To what a strike met: its damage. */
   blow: 'blow',
   /** To everyone: something to put down is there, and later that it is down (the name of its group). */
@@ -21,6 +21,8 @@ export const TELL = {
   down: 'down',
   /** To everyone: a shot or a strike did something (true: it finished it). */
   scored: 'scored',
+  /** To everyone: so many bullets did something. */
+  counted: 'counted',
   /** To everyone: the player fired a round. */
   fired: 'fired',
   /** To the weapons: the one of this number comes out, the others go away. */
@@ -37,27 +39,22 @@ export const timeOf = (ctx: BehaviorContext): number => ctx.stepIndex * stepOf(c
 /** The player: the object with the tag. */
 export const playerOf = (ctx: BehaviorContext): string | undefined => ctx.tags.query(ctx.tags.mask('player'))[0];
 
-// ---- a bullet ---------------------------------------------------------------------------------
+// ---- being hit --------------------------------------------------------------------------------
 
-interface Surface {
-  /** The effect at the spot, turned out of the surface. */
-  readonly effect: string;
-  readonly sounds: readonly string[];
-  /** How large the hole is that stays (0: none). */
-  readonly hole: number;
+/** What hit this object since the last step: how many bullets, and the damage of them and of strikes. */
+export function hits(ctx: BehaviorContext): { readonly bullets: number; readonly shot: number; readonly blow: number } {
+  const [shots, blows] = [ctx.messages.received(TELL.shot), ctx.messages.received(TELL.blow)];
+  const sum = (list: readonly { value?: unknown }[]): number => list.reduce((n, m) => n + Number(m.value), 0);
+  return { bullets: shots.length, shot: sum(shots), blow: sum(blows) };
 }
-/** What a surface does when it is hit, by the tag of the object; one without a tag is stone. */
-const SURFACES: Readonly<Record<string, Surface>> = {
-  metal: { effect: 'hit-metal', sounds: ['hit-metal-1', 'hit-metal-2'], hole: 0.75 },
-  wood: { effect: 'hit-wood', sounds: ['hit-wood-1', 'hit-wood-2'], hole: 0.9 },
-  soft: { effect: 'hit-soft', sounds: ['hit-soft'], hole: 0.6 },
-};
-const STONE: Surface = { effect: 'hit-stone', sounds: ['hit-stone-1', 'hit-stone-2'], hole: 1.2 };
 
-const surfaceOf = (ctx: BehaviorContext, id: string): Surface => {
-  for (const [tag, surface] of Object.entries(SURFACES)) if (ctx.tags.has(id, ctx.tags.mask(tag))) return surface;
-  return STONE;
-};
+/** Says that a hit did something (`down`: it finished it), for the mark in the view and the count of the course. */
+export function score(ctx: BehaviorContext, down: boolean, bullets: number): void {
+  ctx.messages.send(TELL.scored, down);
+  if (bullets > 0) ctx.messages.send(TELL.counted, bullets);
+}
+
+// ---- a bullet ---------------------------------------------------------------------------------
 
 /** How fast the streak of a bullet is seen to fly; the hit itself is at once. */
 const STREAK_SPEED = 260;
@@ -77,7 +74,7 @@ export interface Shot {
   readonly until?: number;
 }
 
-/** Fires: finds what is hit, marks it, tells it. Answers how far the bullet came. */
+/** Fires: finds what is hit, pushes it and tells it. Answers how far the bullet came. */
 export function shoot(ctx: BehaviorContext, s: Shot): number {
   const far = Math.min(s.range, s.until ?? s.range);
   const hit = ctx.physics.raycast(s.origin, s.way, far, { exclude: s.past });
@@ -89,10 +86,7 @@ export function shoot(ctx: BehaviorContext, s: Shot): number {
     ctx.effects.play('tracer', { position: [...add(s.muzzle, way, 1)], params: { velocity: [way[0] * STREAK_SPEED, way[1] * STREAK_SPEED, way[2] * STREAK_SPEED], life: length(flight) / STREAK_SPEED } });
   }
   if (hit === null) return distance;
-  const surface = surfaceOf(ctx, hit.entityId);
-  ctx.effects.play(surface.effect, { position: hit.point, params: { out: hit.normal } });
-  if (surface.hole > 0) ctx.decals.spawn('bullet-hole', { position: hit.point, normal: hit.normal, angle: ctx.random.range(0, 360), scale: surface.hole * ctx.random.range(0.85, 1.2), lifetime: 90, entityId: hit.entityId });
-  ctx.audio.play(ctx.random.pick(surface.sounds), { position: hit.point, volume: 0.9, pitch: ctx.random.range(0.92, 1.1), refDistance: 3, maxDistance: 60, owner: 'none' });
+  ctx.messages.send(TELL.struck, [hit.entityId, ...[...hit.point, ...hit.normal].map((v) => v.toFixed(3))].join(' '));
   ctx.body.push(hit.entityId, [s.way[0] * s.damage * PUSH, s.way[1] * s.damage * PUSH, s.way[2] * s.damage * PUSH], hit.point);
   ctx.messages.send(TELL.shot, s.damage, hit.entityId);
   return distance;
