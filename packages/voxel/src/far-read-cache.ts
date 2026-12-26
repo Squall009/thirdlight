@@ -60,5 +60,7 @@ export class FarReadCache {
 
   clear(): void {
     this.entries.clear();
+    this.done.clear();
+    this.held = 0;
   }
 }

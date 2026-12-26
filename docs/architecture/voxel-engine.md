@@ -261,7 +261,14 @@ page in the same commit.
   PFM, EXR by three's decoder, raw 16-bit) hand rows to the workspace's writer (`heightmap-write.ts`), which writes a
   region tile column at a time from a window of rows (the region writer, the fill rule `fillShapeAt`, the far cache's
   build after); an import closes the world, keeps the files it replaces aside and swaps them for its undo
-  (`heightmap-import.ts`). Voxels written from a
+  (`heightmap-import.ts`). The image work is a job of plain data (`landscape-jobs.ts`: a new world's folder, a
+  heightmap or a biome map over a world's files, a look at an image) and runs on a thread of its own
+  (`backend/landscape-worker.ts`), which spreads the tiles over more threads of the same script
+  (`landscapeTileThreads`: by the cores and by the memory a tile holds) and writes them in the tiles' order, so the
+  files are the same however many there are. The command holds the world closed meanwhile (`VoxelWorlds.release`,
+  `held`: whoever asks for it waits) and puts the folder back as it was when the job fails or its thread ends. A world
+  is opened on the backend's own thread, its files read and hashed in turns of `READ_TURN_BYTES` (`read-turns.ts`), so
+  hundreds of megabytes hold up nobody. Voxels written from a
   record follow the scene edit or the stroke that changes what they depend on, in the same undo step: a water
   body's liquid (F6) with its wet bank (the solid cells over its shore, 7 at the waterline fading over a metre,
   dried where a moved, lowered or deleted body no longer reaches; render spec §1 *Wet banks*), then a fog body's gas (G8, 47b.13: the open cells in a box at a density thinned toward its
@@ -289,13 +296,18 @@ page in the same commit.
   fold jobs on the far cache's worker threads, nearest the Scene view's camera first on the moving-focus queue, the
   ring round the camera first, then 64 columns or 250 ms a batch, one staged write and the `voxelsChanged` feed a
   batch; the next batch folds while one waits for the queue and is written, and a fold job reads each region file
-  through one descriptor, so a batch renamed over it never moves its offsets). The media tail follows inside each batch's write: bodies' liquid and fog are carried through the fold and
+  through one descriptor, so a batch renamed over it never moves its offsets). A fold answers its chunks as packed
+  region entries, and the write puts them into the region files as they are (`RegionWorld.putPacked`): what the
+  backend's own thread does for a batch is the files' writing, and a file is loaded into the store only where a body's
+  media are followed into it. The media tail follows inside each batch's write: bodies' liquid and fog are carried through the fold and
   followed round the columns that moved in more than material, so no batch lands a lake without its water. The
   followers go by batch in the same order: the plant tiles a batch's columns meet (a run takes at most
   `PLANT_RUN_BATCH_COLUMNS`, 256, of the batches' columns, then the overlay write), the far follow in its own batches
   (`FarFollow.addBatch`: `FAR_FOLLOW_BATCH_COLUMNS` 256 chunk columns or `FAR_FOLLOW_BATCH_MS` 10 s gathered, or the
   compile settled; one rebuild coalesces its coarse levels; it reads the world's files hard-linked in the queue,
-  `voxel-far-snapshot.ts`, and runs outside it, so no batch or command waits behind it), and the page's far re-read (`FAR_REREAD_SLICE` nodes at
+  `voxel-far-snapshot.ts`, and runs outside it, each world's on a thread of its own, so no batch or command waits
+  behind it; an import, its undo, a rename and a delete stop one of a batch's size or more at its next node,
+  `voxel-far-stop.ts`, and wait for a smaller one), and the page's far re-read (`FAR_REREAD_SLICE` nodes at
   a time nearest the eye, on the moving-focus queue). Region
   keys are content (`compiled.json`: the evaluator's version, the stack's entries, the source digests in reach), never
   a revision; a region whose key does not match is compiled at open; a region only the base writes is a hard link to
@@ -357,7 +369,8 @@ page in the same commit.
   is drawn as far bricks a cell off. **A command's far rebuild follows its answer** (workspace `voxel-far-follow.ts`:
   an edit's or a structure step's world chunks gathered per world and built in one rebuild once no change came for
   250 ms, `FAR_FOLLOW_SETTLE_MS` in `@thirdlight/voxel`, on the world's files linked in its queue and built outside
-  it, recording the revision it read; whatever else writes the far cache, a whole build landing, a fine bake's
+  it, naming a revision last, once all of it is written, and never one with a change it was not given, so a cache cut
+  short reads as stale; whatever else writes the far cache, a whole build landing, a fine bake's
   column, a sea change, takes a turn in the queue, `FarFollow.turn`; the far route and an export build what is
   gathered first; a structure move's rebuild lost with the process is not caught, D759). An open page follows it
   the same way (editor `range-world.ts`: once its far field read the cache, it asks the far route that long after its

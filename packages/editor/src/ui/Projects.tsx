@@ -11,6 +11,7 @@ import { forgetToken, rememberToken } from '../config';
 import { Logo } from './Logo';
 import { api } from './picker-api';
 import { when } from './project-backups';
+import { refusal } from './project-refusal';
 import { ProjectBackups } from './ProjectBackups';
 
 export interface ProjectRow {
@@ -26,6 +27,8 @@ export interface ProjectRow {
   note?: string;
   /** Its first problem alone, which names the file. */
   problem?: string;
+  /** What that problem says this version does not know. */
+  unknown?: string;
   /** Set when the project's pinned engine differs from this one. */
   enginePin?: { matches: boolean; differences: string[] };
   /** Its last backup, and why the last try made none (absent: this server makes no backups). */
@@ -37,16 +40,6 @@ interface GoneRow {
   projectId: string;
   name: string;
   last: string;
-}
-
-/** The codes of a project with a file that does not read: its problem names the file. */
-const DAMAGED_CODES: ReadonlySet<string> = new Set(['envelope_invalid', 'manifest_invalid', 'content_invalid', 'scene_invalid']);
-
-/** What keeps a project from opening, in the picker's words (null: it opens, or nothing is known). */
-function whyNot(p: ProjectRow): string | null {
-  if (p.loadable) return null;
-  if (p.problem === undefined || !DAMAGED_CODES.has(p.code ?? '')) return p.note ?? null;
-  return `${p.problem.replace(/\.$/, '')}. Nothing in the project was changed. Put back a good copy of this file, or correct it, then reload this page${p.backups?.last != null ? '; or go on with a copy of the project from its backups' : ''}.`;
 }
 
 interface TemplateRow {
@@ -220,11 +213,7 @@ export function ProjectsScreen(props: { token: string; message?: string }): JSX.
                 </button>
                 <span className="tl-projects__meta" title={p.note ?? p.enginePin?.differences.join('; ') ?? p.folder}>
                   {!p.loadable
-                    ? p.code === 'folder_unavailable'
-                      ? 'folder unavailable'
-                      : p.problem !== undefined && DAMAGED_CODES.has(p.code ?? '')
-                        ? 'damaged file'
-                        : `not loadable (${p.code ?? 'unknown'})`
+                    ? refusal(p).label
                     : p.enginePin !== undefined
                       ? 'pinned to another engine'
                       : p.connected
@@ -241,7 +230,7 @@ export function ProjectsScreen(props: { token: string; message?: string }): JSX.
                     remove
                   </button>
                 ) : null}
-                {whyNot(p) !== null ? <p className="tl-projects__why">{whyNot(p)}</p> : null}
+                {!p.loadable && refusal(p).why !== null ? <p className="tl-projects__why">{refusal(p).why}</p> : null}
                 {backupsPanel(p, false)}
               </li>
             ))}

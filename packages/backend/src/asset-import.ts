@@ -8,6 +8,10 @@
  * converter and its settings, and looked for there first: the same picture in
  * twenty models, an import undone and made again, or a file moved away and
  * back is encoded once.
+ *
+ * One server's projects import side by side: every job says whose it is, and
+ * whatever they share (the threads, the pictures read ahead of them, the
+ * Blenders) goes next to the project with the fewest running.
  */
 import { MAX_CONVERTED_SOURCE_BYTES } from '@thirdlight/project-model/limits';
 import { taskLimiter } from '@thirdlight/shared';
@@ -19,7 +23,7 @@ import type { AssetWorkers } from './asset-workers';
 import type { FbxConverter } from './fbx';
 import type { ModelAsks } from './glb-graph-materials';
 import { sourceFormat } from './image-decode';
-import { KTX2_ENCODER, type Ktx2Mode, type TextureEncoder } from './texture-encode';
+import { KTX2_ENCODER, projectEncoder, type Ktx2Mode, type TextureEncoder } from './texture-encode';
 
 /** A version made from a file by a converter: how, and from which bytes. */
 export interface ConvertedFrom {
@@ -63,7 +67,7 @@ export function createAssetImport(deps: AssetImportDeps) {
   async function run<K extends AssetJobName>(projectId: string, job: K, input: Omit<AssetJobInput<K>, 'place'>, options: { holds?: number; transfer?: ArrayBuffer[] } = {}): Promise<AssetJobResult<K> | Refused> {
     const place = service.importPlace(projectId);
     if (place === null) return refused('project_unavailable', 'the project cannot be opened');
-    const r = await workers.run(job, { place, ...input } as unknown as AssetJobInput<K>, options);
+    const r = await workers.run(projectId, job, { place, ...input } as unknown as AssetJobInput<K>, options);
     const files = (r as { ok: boolean; files?: readonly HashedFile[] }).files;
     if (r.ok && files !== undefined && files.length > 0) service.rememberHashedFiles(projectId, files);
     return r;
@@ -81,7 +85,7 @@ export function createAssetImport(deps: AssetImportDeps) {
       const had = await run(projectId, 'keptMade', { key, kind: 'texture' });
       if (had.ok && had.facts !== null) return { ok: true, format, ...source, facts: had.facts };
     }
-    const encoded = await encoder!.encode(read.bytes, mode);
+    const encoded = await projectEncoder(encoder!, projectId).encode(read.bytes, mode);
     if (!encoded.ok) return refused('conversion_failed', encoded.message);
     const made = await run(projectId, 'keepMade', { key, bytes: encoded.ktx2, kind: 'texture' }, { holds: encoded.ktx2.length, transfer: [encoded.ktx2.buffer as ArrayBuffer] });
     return made.ok ? { ok: true, format: encoded.source.format, ...source, facts: made.facts } : made;
@@ -101,7 +105,7 @@ export function createAssetImport(deps: AssetImportDeps) {
     const id = `${projectId}|${now}|${mode}`;
     let made = encoding.get(id);
     if (made === undefined) {
-      made = encodeSlot(() => encodeNow(projectId, place, path, now, mode));
+      made = encodeSlot(() => encodeNow(projectId, place, path, now, mode), projectId);
       encoding.set(id, made);
       void made.finally(() => encoding.delete(id)).catch(() => undefined);
     }
@@ -116,7 +120,7 @@ export function createAssetImport(deps: AssetImportDeps) {
     const src = await run(projectId, 'readSource', { path });
     if (!src.ok) return src;
     if (src.real === null) return refused('asset_source_changed', `${path} changed while it was read; import it again`);
-    const converted = await fbx.convert({ path: src.real });
+    const converted = await fbx.convert(projectId, { path: src.real });
     if (!converted.ok) return refused(converted.code, converted.message);
     if (service.gameFileDigest(projectId, path) !== src.digest) return refused('asset_source_changed', `${path} changed while it was converted; the next check imports it`);
     const convertedFrom: ConvertedFrom = { format: 'fbx', sourceDigest: src.digest, sourceByteLength: src.byteLength, sourcePath: path, converter: { name: 'blender', version: converted.blenderVersion } };

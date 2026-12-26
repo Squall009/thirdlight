@@ -11,7 +11,7 @@ import { CONTENT_ASSET_BYTES_CACHE, parseAssetByteParams, sessionError, type Ses
 import type { CommandError, WorkspaceService } from '@thirdlight/workspace';
 
 import { sourceFormat } from './image-decode';
-import type { TextureEncoder } from './texture-encode';
+import { projectEncoder, type TextureEncoder } from './texture-encode';
 
 export interface TexturePictureRouteDeps {
   readonly service: WorkspaceService;
@@ -31,7 +31,7 @@ export async function texturePictureRoute(d: TexturePictureRouteDeps, req: Incom
   if (!read.ok) return d.sendError(res, d.toSession(read.error));
   const format = sourceFormat(read.bytes);
   if (format === null) return d.sendError(res, sessionError('field_value', 'validation', `asset "${assetId}" is not an image`));
-  const picture = format === 'ktx2' ? ((await d.textureEncoder?.thumbnail(read.bytes, Infinity).catch(() => null)) ?? null) : read.bytes;
+  const picture = format === 'ktx2' ? ((await projectEncoder(d.textureEncoder, projectId)?.thumbnail(read.bytes, Infinity).catch(() => null)) ?? null) : read.bytes;
   if (picture === null) return d.sendError(res, sessionError('conversion_failed', 'validation', `the image "${assetId}" could not be decoded`));
   res.setHeader('content-type', `image/${format === 'ktx2' ? 'png' : format}`);
   res.setHeader('content-length', String(picture.byteLength));

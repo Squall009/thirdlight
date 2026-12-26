@@ -62,7 +62,7 @@ import {
 } from '@thirdlight/workspace';
 import { isFbx, type FbxConverter } from './fbx';
 import { createTypeCheckRunner } from './type-check-runner';
-import { KTX2_ENCODER, type Ktx2Mode, type PackLayer, type PackSource, type TextureEncoder } from './texture-encode';
+import { KTX2_ENCODER, projectEncoder, type Ktx2Mode, type PackLayer, type PackSource, type TextureEncoder } from './texture-encode';
 import { checkTrimSheetTexture } from './trim-check';
 import { trimSheetErrors, type TrimSheet } from '@thirdlight/project-model/trim-sheet';
 import type { TextureSlotAssembler } from './texture-slots';
@@ -860,7 +860,7 @@ export class ContentRoutes {
       input = { bytes: source.bytes };
       original = { sourceDigest: createHash('sha256').update(source.bytes).digest('hex'), sourceByteLength: source.bytes.length };
     }
-    const converted = await converter.convert(input);
+    const converted = await converter.convert(projectId, input);
     if (!converted.ok) return failed(converted.code, converted.code === 'converter_unavailable' ? 'unavailable' : 'validation', converted.message);
     if (source.kind === 'file') {
       const again = this.deps.service.conversionSource(projectId, source.path);
@@ -930,7 +930,7 @@ export class ContentRoutes {
       this.deps.onJobFailed?.(projectId, 'inspect', code, message);
       this.deps.sendError(res, sessionError(code as SessionError['code'], cls, message, extra));
     };
-    const encoder = this.deps.textureEncoder;
+    const encoder = projectEncoder(this.deps.textureEncoder, projectId);
     if (encoder === undefined) return failed('converter_unavailable', 'unavailable', 'KTX2 encoding is not available on this server');
     let original: { sourceDigest: string; sourceByteLength: number; sourcePath?: string };
     let bytes: Uint8Array;
@@ -1012,7 +1012,7 @@ export class ContentRoutes {
       this.deps.onJobFailed?.(projectId, 'inspect', code, message);
       this.deps.sendError(res, sessionError(code as SessionError['code'], cls, message, extra));
     };
-    const encoder = this.deps.textureEncoder;
+    const encoder = projectEncoder(this.deps.textureEncoder, projectId);
     if (encoder === undefined) return failed('converter_unavailable', 'unavailable', 'KTX2 encoding is not available on this server');
     // Each named asset's current version, read and verified once.
     const sourceIndex = new Map<string, number>();
@@ -1315,7 +1315,7 @@ export class ContentRoutes {
    * asset's current version (`digest`).
    */
   private async makeTextureThumbnail(projectId: string, assetId: string, digest: string): Promise<Uint8Array | null> {
-    const encoder = this.deps.textureEncoder;
+    const encoder = projectEncoder(this.deps.textureEncoder, projectId);
     if (encoder === undefined) return null;
     const q = this.deps.service.query({ op: 'queryAssets', projectId, args: { ids: [assetId], includeVersions: true } });
     type Summary = { kind: string; currentVersion: number; versions?: { version: number; sourceDigest: string }[]; image?: { format: string }; convertedFrom?: { format: string; sourcePath?: string } };

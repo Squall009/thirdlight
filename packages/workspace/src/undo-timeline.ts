@@ -61,6 +61,7 @@ import { CREATE_WORLD_OP, WorldCreations, type CreatedWorld } from './voxel-worl
 import { DELETE_WORLD_OP, RENAME_WORLD_OP, WorldNames, type DeletedWorld, type RenamedWorld } from './voxel-world-names';
 import { HeightmapImports, IMPORT_BIOME_MAP_OP, IMPORT_HEIGHTMAP_OP, type ImportedHeightmap } from './heightmap-import';
 import type { HeightmapOpen } from './heightmap-source';
+import { landscapeJobsHere, type LandscapeJobs } from './landscape-jobs';
 import { withMaskImage } from './voxel-mask-image';
 
 /** A voxel stroke made with a project entry (one step with it). */
@@ -126,6 +127,8 @@ export class UndoTimeline {
   private readonly names: WorldNames;
   /** The heightmaps imported into worlds and their steps. */
   private readonly imports: HeightmapImports;
+  /** The worlds being made from images and the imports under way, each with its project. */
+  private readonly landscapes = new Map<Promise<unknown>, string>();
 
   constructor(
     private readonly service: Pick<WorkspaceService, 'runCommand' | 'undoHistory' | 'dropRedoTail' | 'projectDir' | 'gameDir' | 'readCapturedV3'>,
@@ -134,6 +137,8 @@ export class UndoTimeline {
     playing?: (projectId: string, world: string) => string | null,
     /** The heightmap readers (the backend's decoders; absent: a heightmap start or import is refused). */
     private readonly open?: HeightmapOpen,
+    /** Where the worlds made from images and the imports are written (absent: here, with `open`). */
+    jobs: LandscapeJobs | undefined = open === undefined ? undefined : landscapeJobsHere(open),
   ) {
     this.names = new WorldNames({ service, worlds, ...(playing !== undefined ? { playing } : {}) });
     const materials = (projectId: string): readonly MaterialDef[] => {
@@ -146,8 +151,8 @@ export class UndoTimeline {
     };
     // A world's far cache is built at once after a new world or an import, as after any change (its first read would build it too).
     const written = (projectId: string, world: string): void => void worlds.farInfo(projectId, world).catch(() => undefined);
-    this.created = new WorldCreations({ projectDir: (projectId) => service.projectDir(projectId), gameDir: (projectId) => service.gameDir(projectId), materials, biomes, written, ...(open !== undefined ? { open } : {}) });
-    this.imports = new HeightmapImports({ projectDir: (projectId) => service.projectDir(projectId), gameDir: (projectId) => service.gameDir(projectId), materials, biomes, worlds, written, ...(open !== undefined ? { open } : {}), ...(playing !== undefined ? { playing } : {}) });
+    this.created = new WorldCreations({ projectDir: (projectId) => service.projectDir(projectId), gameDir: (projectId) => service.gameDir(projectId), materials, biomes, written, ...(jobs !== undefined ? { jobs } : {}) });
+    this.imports = new HeightmapImports({ projectDir: (projectId) => service.projectDir(projectId), gameDir: (projectId) => service.gameDir(projectId), materials, biomes, worlds, written, ...(jobs !== undefined ? { jobs } : {}), ...(playing !== undefined ? { playing } : {}) });
   }
 
   private line(projectId: string): Line {
@@ -167,6 +172,23 @@ export class UndoTimeline {
     });
     l.queue = run.catch(() => undefined);
     return run;
+  }
+
+  /** A landscape's write, known while it runs ({@link landscapesWritten}). */
+  private landscape<T>(projectId: string, write: Promise<T>): Promise<T> {
+    this.landscapes.set(write, projectId);
+    const ended = (): void => void this.landscapes.delete(write);
+    write.then(ended, ended);
+    return write;
+  }
+
+  /**
+   * Once no landscape of the project (or of any) is being written: each written or its files put back. A project let go
+   * of before that would be written to afterwards, perhaps while another process has it open.
+   */
+  async landscapesWritten(projectId?: string): Promise<void> {
+    const of = [...this.landscapes].filter(([, id]) => projectId === undefined || id === projectId);
+    await Promise.allSettled(of.map(([write]) => write));
   }
 
   /**
@@ -190,12 +212,12 @@ export class UndoTimeline {
     return this.serial(l, async () => {
       l.skipped.push(...this.reconcile(projectId, l, true));
       if (envelope.op === CREATE_WORLD_OP) {
-        const { result, made } = await this.created.create(projectId, envelope);
+        const { result, made } = await this.landscape(projectId, this.created.create(projectId, envelope));
         if (result.ok && !result.duplicated && made !== undefined) this.recordEntry(projectId, l, { kind: 'world', world: made.world, made });
         return result;
       }
       if (envelope.op === IMPORT_HEIGHTMAP_OP || envelope.op === IMPORT_BIOME_MAP_OP) {
-        const { result, made } = envelope.op === IMPORT_HEIGHTMAP_OP ? await this.imports.import(projectId, envelope) : await this.imports.importBiomes(projectId, envelope);
+        const { result, made } = await this.landscape(projectId, envelope.op === IMPORT_HEIGHTMAP_OP ? this.imports.import(projectId, envelope) : this.imports.importBiomes(projectId, envelope));
         if (result.ok && !result.duplicated && made !== undefined) this.recordEntry(projectId, l, { kind: 'import', world: made.world, made });
         return result;
       }
@@ -328,7 +350,7 @@ export class UndoTimeline {
         return Promise.resolve({ ok: false, error: { code: 'world_in_use', cls: 'conflict', message: `voxel world ${e.world} holds edits made after it was created: undo them first` } });
       }
     }
-    return this.created.step(projectId, op, e.made, requestId);
+    return this.landscape(projectId, this.created.step(projectId, op, e.made, requestId));
   }
 
   /** Which store the next `undo` (or `redo`) goes to (null: nothing to step; a new world's step is the voxel side's). */

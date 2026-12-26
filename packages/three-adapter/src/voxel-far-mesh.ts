@@ -288,7 +288,7 @@ export class VoxelFarView {
     // and its bricks and media stand where the GPU puts them, not where their geometry is.
     this.root.raycast = () => false;
     this.palette = new FarBrickPalette(opts.surface, opts.glows, opts.looks);
-    this.cover = new FarCover(opts.grid, opts.origin);
+    this.cover = new FarCover(opts.grid, opts.origin, opts.renderer);
     this.media = new FarMediaViews(opts.grid, opts.liquidLook === undefined ? null : new FarLiquidView(opts.grid, opts.origin, this.cover, opts.liquidLook), opts.gasLook === undefined ? null : new FarGasView(opts.grid, opts.origin, opts.gasLook));
     for (const v of [this.media.liquid, this.media.gas]) if (v !== null) this.root.add(v.root);
   }

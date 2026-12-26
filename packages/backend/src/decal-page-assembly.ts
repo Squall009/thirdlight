@@ -39,7 +39,7 @@ import type { BlobFile, ImportKey, WorkspaceService } from '@thirdlight/workspac
 
 import type { ComposeChannel, ComposeLayer } from './decal-page-compose';
 import { joinUastcLayers, KTX2_JOIN_LEVEL_BYTES_MAX, KTX2_TRANSFER_LINEAR, KTX2_TRANSFER_SRGB, readKtx2 } from './ktx2-container';
-import { decalPreviewSide, KTX2_ENCODER, type TextureEncoder } from './texture-encode';
+import { decalPreviewSide, KTX2_ENCODER, projectEncoder, type TextureEncoder } from './texture-encode';
 import { losslessOriginal, textureVersionsOf } from './texture-originals';
 
 /** A texture a page reads: its version and file digest (the build's captured content). */
@@ -172,7 +172,7 @@ export function createDecalPageAssembler(deps: { service: WorkspaceService; enco
     async assemble(projectId, request, options) {
       const t0 = deps.now();
       const preview = options?.preview === true;
-      const encoder = deps.encoder;
+      const encoder = projectEncoder(deps.encoder, projectId);
       const size = request.size;
       // Each source read once, with its lossless original (read in its place when it has to be encoded).
       const read = new Map<string, { bytes: Uint8Array; lossless: Uint8Array | null; original: string | null }>();

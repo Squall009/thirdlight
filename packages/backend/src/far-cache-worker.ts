@@ -18,9 +18,9 @@
  */
 import { parentPort } from 'node:worker_threads';
 
-import { bakeFarFineColumn, buildFarCacheInto, farBuildSummary, farColumnNodes, farSeaKey, FarWorldSource, plantTileJob, rebuildFarWorldCache, runFarBakeFromCache, runLayerTask, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarColumnResult, type FarColumnRunner, type FarFineResult, type FarFineTask, type LayerResult, type LayerTask, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
+import { bakeFarFineColumn, buildFarCacheInto, farBuildSummary, farColumnNodes, farGoOn, farSeaKey, FarWorldSource, plantTileJob, rebuildFarWorldCache, runFarBakeFromCache, runLayerTask, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarColumnResult, type FarColumnRunner, type FarFineResult, type FarFineTask, type LayerResult, type LayerTask, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
 
-import type { FarCacheTask } from './far-cache-runner';
+import type { FarBuildTask, FarRebuildAnswer, FarRebuildTask } from './far-cache-runner';
 import { threadPoolRun, type ThreadAnswer, type ThreadJob } from './far-cache-threads';
 
 /** A full build's bake jobs on threads of this file, answers as they land. */
@@ -52,13 +52,13 @@ function answer(id: number, result: FarBakeResult | FarFineResult): void {
   parentPort!.postMessage({ id, ok: true, result } satisfies ThreadAnswer<FarBakeResult | FarFineResult>, transfer);
 }
 
-parentPort?.on('message', (t: FarCacheTask | ThreadJob<FarColumnTask> | ThreadJob<FarBakeTask> | ThreadJob<FarFineTask> | ThreadJob<PlantTileTask> | ThreadJob<LayerTask>) => {
+parentPort?.on('message', (t: FarBuildTask | FarRebuildTask | ThreadJob<FarColumnTask> | ThreadJob<FarBakeTask> | ThreadJob<FarFineTask> | ThreadJob<PlantTileTask> | ThreadJob<LayerTask>) => {
   if (t.kind === 'layers') {
     const { id, task } = t as ThreadJob<LayerTask>;
     try {
       const result = runLayerTask(task);
       // The chunks' bytes are moved, not copied.
-      const transfer = result.kind === 'column' ? result.chunks.flatMap((c) => (c.bytes === null ? [] : [c.bytes.buffer as ArrayBuffer])) : [];
+      const transfer = result.kind === 'column' ? result.chunks.flatMap((c) => (c.entry !== null && 'stored' in c.entry ? [c.entry.stored.buffer as ArrayBuffer] : [])) : [];
       parentPort!.postMessage({ id, ok: true, result } satisfies ThreadAnswer<LayerResult>, transfer);
     } catch (e) {
       parentPort!.postMessage({ id, ok: false, error: e instanceof Error ? e.message : String(e) } satisfies ThreadAnswer<never>);
@@ -102,19 +102,22 @@ parentPort?.on('message', (t: FarCacheTask | ThreadJob<FarColumnTask> | ThreadJo
     }
     return;
   }
-  const job = t as FarCacheTask;
+  if (t.kind === 'rebuild') {
+    const job = t as FarRebuildTask;
+    let result: FarRebuildAnswer;
+    try {
+      result = { ok: true, report: rebuildFarWorldCache(job.worldDir, job.cacheDir, job.chunks, job.grids, job.sea, job.channels, () => farGoOn(job.stop)) };
+    } catch (e) {
+      result = { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+    parentPort!.postMessage({ id: job.id, result });
+    return;
+  }
+  const job = t as FarBuildTask;
   void (async () => {
     try {
-      if (job.kind === 'build') {
-        const r = await buildFarCacheInto(job.worldDir, job.fresh, { run: threadedColumns(job.worldDir, job.grids, job.sea), bake: threadedBake(), grids: job.grids, sea: job.sea, ...(job.from !== undefined ? { from: job.from } : {}), ...(job.stop !== undefined ? { stop: job.stop } : {}) });
-        parentPort!.postMessage({ id: job.id, ok: true, build: farBuildSummary(r) });
-      } else {
-        parentPort!.postMessage({
-          id: job.id,
-          ok: true,
-          report: rebuildFarWorldCache(job.worldDir, job.cacheDir, job.chunks, job.grids, job.sea, job.channels),
-        });
-      }
+      const r = await buildFarCacheInto(job.worldDir, job.fresh, { run: threadedColumns(job.worldDir, job.grids, job.sea), bake: threadedBake(), grids: job.grids, sea: job.sea, ...(job.from !== undefined ? { from: job.from } : {}), ...(job.stop !== undefined ? { stop: job.stop } : {}) });
+      parentPort!.postMessage({ id: job.id, ok: true, build: farBuildSummary(r) });
     } catch (e) {
       parentPort!.postMessage({
         id: job.id,

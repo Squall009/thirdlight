@@ -46,7 +46,7 @@ describe.skipIf(!haveBlender)('FBX → GLB with headless Blender', () => {
   const converter = createFbxConverter({ blender, workRoot: join(work, 'convert') });
 
   it('converts a game-folder FBX with its texture next to it, keeping the animation; the GLB passes the import profile', async () => {
-    const r = await converter.convert({ path: join(FBX, 'crate.fbx') });
+    const r = await converter.convert('game', { path: join(FBX, 'crate.fbx') });
     expect(r.ok, JSON.stringify(r)).toBe(true);
     if (!r.ok) return;
     expect(r.blenderVersion).toMatch(/^\d+\.\d+\.\d+$/);
@@ -59,14 +59,14 @@ describe.skipIf(!haveBlender)('FBX → GLB with headless Blender', () => {
   }, 120_000);
 
   it('converts uploaded bytes (embedded texture) and leaves no scratch files', async () => {
-    const r = await converter.convert({ bytes: new Uint8Array(readFileSync(join(FBX, 'crate-embedded.fbx'))) });
+    const r = await converter.convert('game', { bytes: new Uint8Array(readFileSync(join(FBX, 'crate-embedded.fbx'))) });
     expect(r.ok, JSON.stringify(r)).toBe(true);
     if (r.ok) expect((jsonOf(r.glb)['images'] as unknown[]).length).toBe(1);
     expect(spawnSync('ls', ['-A', join(work, 'convert')], { encoding: 'utf8' }).stdout.trim()).toBe('');
   }, 120_000);
 
   it('a file that is not an FBX fails with conversion_failed and a bounded reason', async () => {
-    const r = await converter.convert({ bytes: new TextEncoder().encode('Kaydara FBX Binary  \0 but truncated') });
+    const r = await converter.convert('game', { bytes: new TextEncoder().encode('Kaydara FBX Binary  \0 but truncated') });
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.code).toBe('conversion_failed');
@@ -78,7 +78,7 @@ describe.skipIf(!haveBlender)('FBX → GLB with headless Blender', () => {
 
 describe('no Blender', () => {
   it('is converter_unavailable, saying how to fix it', async () => {
-    const r = await createFbxConverter({ blender: '/nonexistent/blender', workRoot: join(work, 'none') }).convert({ bytes: new Uint8Array(4) });
+    const r = await createFbxConverter({ blender: '/nonexistent/blender', workRoot: join(work, 'none') }).convert('game', { bytes: new Uint8Array(4) });
     expect(r).toMatchObject({ ok: false, code: 'converter_unavailable' });
     if (!r.ok) expect(r.message).toContain('THIRDLIGHT_BLENDER');
   });
