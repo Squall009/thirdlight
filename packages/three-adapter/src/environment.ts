@@ -340,6 +340,8 @@ export interface EnvironmentRenderer {
    * of it (`renderer.compileAsync`; the renderer must be initialised); `objects`: those alone (compileIntoTarget).
    */
   compileAsync(camera: THREE.Camera, objects?: readonly THREE.Object3D[]): Precompile;
+  /** The next picture waits for its programs, about to be built: the light of its sky is there first, which is part of every lit one. */
+  settle(): void;
   /** Move the physical sky's clouds to the presentation clock `seconds` under the scene's global wind (one uniform write). */
   driftClouds(seconds: number, wind: CloudWind): void;
   /** The next frame shows the look as it is, whatever has to be made for it (a capture). */
@@ -519,14 +521,14 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       if (disposed) return settledPrecompile;
       const ahead = objects === undefined ? null : (options.ahead?.next?.take(objects) ?? null);
       if (ahead !== null) return ahead;
-      const now = performance.now();
-      // Programs of a few objects are built beside the frames; for the whole scene the picture waits.
-      if (objects === undefined) sky.settle(now);
-      sceneFog.frame(now);
+      sceneFog.frame(performance.now());
       post.follow(camera);
       if (post.stack === null) return compileIntoTarget(renderer, scene, camera, renderer.getRenderTarget(), renderer.getMRT(), objects);
       post.update(camera, keyLight);
       return post.stack.compileAsync(camera, objects);
+    },
+    settle() {
+      if (!disposed) sky.settle(performance.now());
     },
     setExposure: (look, loaded) => exposure.set(look, loaded),
     setFocus(focus) {

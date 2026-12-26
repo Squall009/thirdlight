@@ -8,8 +8,9 @@ import { WebGPURenderer } from 'three/webgpu';
 import { frameArbiter } from '@thirdlight/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { attachFirstDraws, FirstDraws, registerFirstDraws } from './first-draws';
+import { attachFirstDraws, FIRST_DRAW_WAIT_MS, FirstDraws, mayBeLeftOut, registerFirstDraws } from './first-draws';
 import { LightingTurns, TURN_FREED_A_FRAME, TURN_LEFT_MS } from './lighting-turns';
+import { noteLeftOut } from './left-out-draws';
 import { createSceneLights } from './lights-shadows';
 import { collectingDraws, drawWithAsyncPipelines, installProgramKeys, type KeptLights } from './node-builds';
 import { markProbeHeld, registerProbeLighting } from './probe-lighting';
@@ -49,8 +50,11 @@ async function stage(withTurns = true) {
   let builds = 0;
   const createNodeBuilder = inner._nodes._createNodeBuilder.bind(inner._nodes);
   inner._nodes._createNodeBuilder = (...a) => ((builds += 1), createNodeBuilder(...a));
+  /** The lights the device still makes the pipelines for: three leaves out what is drawn under them, and says so. */
+  let making: readonly THREE.Light[] | null = null;
   inner._handleObjectFunction = ((object: THREE.Object3D, material: THREE.Material, s: THREE.Scene, c: THREE.Camera, l: { getLights(): THREE.Light[] }, _g: unknown, clip: unknown, pass: unknown) => {
     inner._nodes.getForRender(inner._objects.get(object, material, s, c, l, inner._currentRenderContext, clip, pass));
+    if (making?.every((x) => l.getLights().includes(x)) === true) return noteLeftOut(r, {});
     under.set(object, [...l.getLights()]);
   }) as never;
 
@@ -92,7 +96,8 @@ async function stage(withTurns = true) {
     scene.add(m);
     return m;
   };
-  return { r, inner, scene, turns, first, asked, alone, told, clock, meshes, frame, compile, pass, add };
+  const makes = (lights: readonly THREE.Light[] | null): void => void (making = lights);
+  return { r, inner, scene, turns, first, asked, alone, told, clock, meshes, frame, compile, pass, add, makes };
 }
 
 const sun = (): THREE.DirectionalLight => Object.assign(new THREE.DirectionalLight(), { castShadow: false });
@@ -180,6 +185,24 @@ describe('the scene\'s lights change while frames are drawn', () => {
     expect(made()).toBeLessThanOrEqual(both - 40);
   });
 
+  it('goes on under the lights it has while the device still makes the pipelines for the new ones', () => {
+    const lamp = new THREE.AmbientLight();
+    s.scene.add(lamp);
+    s.frame();
+    s.compile();
+    s.asked[0]!();
+    s.makes([lamp]);
+    for (let i = 0; i < 5; i += 1) {
+      const { under } = s.frame();
+      expect(under.size).toBe(40);
+      for (const lights of under.values()) expect(lights).toEqual([day]);
+    }
+    expect([s.turns.underway, s.turns.counts.turned]).toEqual([true, 0]);
+    s.makes(null);
+    for (let i = 0; i < 100 && s.turns.underway; i += 1) expect(s.frame().under.size).toBe(40);
+    expect([s.turns.underway, s.turns.counts.turned]).toEqual([false, 40]);
+  });
+
   it('is no turn when only values change, or the order the lights are found in', () => {
     const lamp = new THREE.AmbientLight();
     s.scene.add(lamp);
@@ -253,6 +276,24 @@ describe('the scene\'s lights change while frames are drawn', () => {
     const m = s.add(new THREE.MeshNormalMaterial());
     expect(s.frame().under.has(m)).toBe(false);
     expect(s.alone).toEqual([m]);
+  });
+
+  it('may leave out what was not drawn while they changed: the lights it was drawn under are gone', () => {
+    const away = s.meshes[0]!;
+    away.visible = false;
+    s.scene.add(new THREE.AmbientLight());
+    s.frame();
+    expect(mayBeLeftOut(s.scene, away), 'back now, it is drawn as it was').toBe(false);
+    s.compile();
+    s.asked[0]!();
+    for (let i = 0; i < 100 && s.turns.underway; i += 1) s.frame();
+    expect(mayBeLeftOut(s.scene, away)).toBe(true);
+    away.visible = true;
+    expect(s.frame().under.has(away)).toBe(false);
+    s.compile();
+    s.clock.ms += FIRST_DRAW_WAIT_MS;
+    expect(s.frame().under.has(away)).toBe(true);
+    expect(mayBeLeftOut(s.scene, away)).toBe(false);
   });
 
   it('goes back to the lights before without building anything, and turns nothing', () => {
