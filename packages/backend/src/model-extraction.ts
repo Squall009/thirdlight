@@ -166,10 +166,31 @@ interface PictureUse {
   readonly reused: boolean;
 }
 
+/** A picture of a model's last file, as far as it is still known (`mode`: absent where nothing says it). */
+type OldPicture = Omit<KnownPicture, 'mode'> & { readonly mode?: Ktx2Mode | null };
+
 /** The old picture that `now` is the next version of (null: none for certain): of the same name, kind of file and use, and where several are, the one at the same place in the file. */
-function pictureBefore(old: readonly KnownPicture[], now: ModelPicture): KnownPicture | null {
-  const alike = old.filter((o) => imageStem(o) === imageStem(now) && o.mime === now.mime && o.mode === now.mode);
+function pictureBefore(old: readonly OldPicture[], now: ModelPicture): OldPicture | null {
+  const alike = old.filter((o) => imageStem(o) === imageStem(now) && o.mime === now.mime && (o.mode === undefined || o.mode === now.mode));
   return alike.length === 1 ? alike[0]! : (alike.find((o) => o.index === now.index) ?? null);
+}
+
+/**
+ * The pictures of a model whose file nothing is kept of, as its textures tell
+ * them (an import before the lists were kept). Only a texture in its first
+ * version counts: a later one may be somebody's work. Its file is named as the
+ * picture, or with a number after that where the name was taken.
+ */
+function picturesByTextures(textures: Readonly<Record<string, string>>, byId: ReadonlyMap<string, TextureRecordLike>): OldPicture[] {
+  return Object.entries(textures).flatMap(([index, id]) => {
+    const a = byId.get(id);
+    const file = a?.currentVersion === 1 ? currentFile(a) : null;
+    const [, name, ext] = /([^/]+)\.([^./]+)$/.exec(file?.path ?? '') ?? [];
+    const mime = (Object.keys(EXT_OF) as GlbImageMime[]).find((m) => EXT_OF[m] === ext);
+    if (file === null || name === undefined || mime === undefined) return [];
+    const known = { index: Number(index), mime, digest: file.digest, ...(file.encoding !== null ? { mode: file.encoding } : {}) };
+    return [...new Set([name, name.replace(/-\d+$/, '')])].map((n) => ({ ...known, name: n }));
+  });
 }
 
 export interface ModelExtractionDeps {
@@ -194,10 +215,11 @@ export function createModelExtraction(deps: ModelExtractionDeps) {
     const wanted = new Map<string, { model: number; picture: ModelPicture; path: string; had: string; mode: Ktx2Mode | null }[]>();
     inputs.forEach(({ before }, model) => {
       const known = olds[model];
-      if (before === undefined || known?.ok !== true || known.pictures === null) return;
+      if (before === undefined || known?.ok !== true) return;
+      const old = known.pictures ?? picturesByTextures(before.textures, byId);
       const own = new Set(service.picturesMadeFor(projectId, before.assetId));
       for (const picture of pictures[model]!) {
-        const was = picture.lossless === null ? pictureBefore(known.pictures, picture) : null;
+        const was = picture.lossless === null ? pictureBefore(old, picture) : null;
         const id = was === null || was.digest === picture.digest ? undefined : before.textures[String(was.index)];
         const file = id !== undefined && own.has(id) ? currentFile(byId.get(id)) : null;
         if (file === null || file.digest !== was!.digest || service.gameFileDigest(projectId, file.path) !== file.digest) continue;

@@ -122,17 +122,40 @@ describe('the pictures of a model imported again', () => {
     expect(drawn('south', 0).slice(1)).toEqual([1, 'c/south_textures/albedo.png', digestOf(paint(23))]);
   });
 
+  /** The import cache without what it kept of a model file. */
+  const forget = (file: Uint8Array): void => rmSync(join(dir(), 'cache', 'imported', digestOf(file)), { recursive: true });
+
   it('are known by the file they come from when the import cache lost its list, while that file is held', async () => {
     const old = quadGlb({ base: paint(31) }, 'lamp');
     put('d/lamp.glb', old);
     await command('importAssets', { folder: 'd' });
     const first = drawn('lamp', 0);
-    const forget = (): void => rmSync(join(dir(), 'cache', 'imported', digestOf(old)), { recursive: true });
-    forget();
+    forget(old);
     expect(tb.backend._test.service.holdAssetBytes(PID, old).ok).toBe(true);
     put('d/lamp.glb', quadGlb({ base: paint(32) }, 'lamp'));
     await command('updateAssets', {});
     expect(drawn('lamp', 0)).toEqual([first[0], 2, first[2], digestOf(paint(32))]);
+  });
+
+  it('are known by their textures when nothing is kept of that file, as long as those are in their first version', async () => {
+    const old = [1, 2].map((n) => quadGlb({ base: paint(50 + n), normal: NORMAL }, 'vase'));
+    // The name was taken when the picture came in.
+    put('f/vase_textures/albedo.png', paint(50));
+    put('f/vase.glb', old[0]!);
+    await command('importAssets', { folder: 'f' });
+    const first = drawn('vase', 0);
+    expect(first.slice(1)).toEqual([1, 'f/vase_textures/albedo-2.png', digestOf(paint(51))]);
+    forget(old[0]!);
+    put('f/vase.glb', old[1]!);
+    await command('updateAssets', {});
+    expect(drawn('vase', 0)).toEqual([first[0], 2, first[2], digestOf(paint(52))]);
+
+    // A second version may be somebody's own work.
+    forget(old[1]!);
+    put('f/vase.glb', quadGlb({ base: paint(53), normal: NORMAL }, 'vase'));
+    await command('updateAssets', {});
+    expect(drawn('vase', 0).slice(1)).toEqual([1, 'f/vase_textures/albedo-3.png', digestOf(paint(53))]);
+    expect(fileDigest(first[2])).toBe(digestOf(paint(52)));
   });
 
   it('stay as they were with a model that could not be taken in', async () => {
