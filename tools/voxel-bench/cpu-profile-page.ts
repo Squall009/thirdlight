@@ -110,7 +110,8 @@ export const WATCHED: ReadonlyArray<readonly [label: string, key: RegExp]> = [
   ['three Renderer._projectObject (walk)', /^three\/build\/three\.webgpu\.js Renderer\._projectObject$/],
   ['three Renderer._renderObjectDirect', /^three\/build\/three\.webgpu\.js Renderer\._renderObjectDirect$/],
   ['three Skeleton.update', /^three\/build\/three\.core\.js Skeleton\.update$/],
-  ['three AnimationMixer.update', /^three\/build\/three\.core\.js AnimationMixer\.update$/],
+  ['animator poses (mixed)', /^three-adapter\/model-pose\.ts ModelPose\.(play|end|write)$/],
+  ['animator poses (matrices)', /^three-adapter\/model-pose\.ts ModelPose\.place$/],
   ['character parts', /^three-adapter\/character-\w+\.ts /],
 ];
 

@@ -278,7 +278,10 @@ What a crowd costs, and what keeps it cheap:
 - **Bones go by how many characters are seen.** A character's bones are worked
   out once a frame whatever it draws, and only those that moved since the last
   frame are sent to the graphics card: a character standing still sends
-  nothing.
+  nothing. Where it was measured, a character of 60 bones that plays one clip
+  took the page about 0.02 ms a frame, and each further clip mixed in over all
+  its bones (a blend, a crossfade) about 0.006 ms more. The copies share their
+  clips, so those take the memory of one character however many there are.
 - **Shadows**: the sun's shadow and every shadowed lamp draw only the
   characters in their own reach, again one draw for all copies there.
 - **Levels of detail** are chosen for each character by its own size on

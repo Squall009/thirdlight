@@ -223,14 +223,15 @@ export async function dumpScene(): Promise<DumpSummary | string> {
   // poses are sampled after the walk. A root bone's pose is its world matrix (what holds it is not drawn).
   type M4 = { elements: number[]; copy(m: M4): M4; invert(): M4; multiply(m: M4): M4; clone(): M4 };
   type Bone = { uuid: string; name: string; parent: Bone | null; matrixWorld: M4 };
-  type Skinned = { skeleton: { uuid: string; bones: Bone[]; boneInverses: M4[] }; bindMatrix: M4; bindMode: string };
-  const skels = new Map<string, Record<string, unknown> & { id: number; bones: Bone[] }>();
+  // (`settle`: the engine's own skeleton writes its bones' world matrices when they are asked for.)
+  type Skinned = { skeleton: { uuid: string; bones: Bone[]; boneInverses: M4[]; settle?(): void }; bindMatrix: M4; bindMode: string };
+  const skels = new Map<string, Record<string, unknown> & { id: number; bones: Bone[]; settle(): void }>();
   const skinOf = (o: Skinned): Record<string, unknown> => {
     let sk = skels.get(o.skeleton.uuid);
     if (sk === undefined) {
       const bones = o.skeleton.bones;
       const index = new Map(bones.map((b, i) => [b, i]));
-      sk = { id: skels.size, bones, parents: bones.map((b) => (b.parent !== null ? (index.get(b.parent) ?? -1) : -1)), names: bones.map((b) => b.name), inverses: o.skeleton.boneInverses.map((m) => Array.from(m.elements)) };
+      sk = { id: skels.size, bones, settle: () => o.skeleton.settle?.(), parents: bones.map((b) => (b.parent !== null ? (index.get(b.parent) ?? -1) : -1)), names: bones.map((b) => b.name), inverses: o.skeleton.boneInverses.map((m) => Array.from(m.elements)) };
       skels.set(o.skeleton.uuid, sk);
     }
     return { skeleton: sk.id, bindMatrix: Array.from(o.bindMatrix.elements), bindMode: o.bindMode };
@@ -304,6 +305,7 @@ export async function dumpScene(): Promise<DumpSummary | string> {
     times.push((performance.now() - t0) / 1000);
     for (const sk of skels.values()) {
       const frame: number[] = [];
+      sk.settle();
       for (const b of sk.bones) {
         const parent = b.parent !== null && sk.bones.includes(b.parent) ? b.parent : null;
         const local = parent === null ? b.matrixWorld.clone() : parent.matrixWorld.clone().invert().multiply(b.matrixWorld);

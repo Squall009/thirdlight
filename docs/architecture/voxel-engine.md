@@ -1301,11 +1301,14 @@ regions in such a texture (`voxel-grid-store.ts`) and one buffer for passes of o
 their size beside the frames: the larger one is begun before the last is full and filled a few megabytes a frame
 (`STORE_COPY_BYTES`, all of them together), what is written meanwhile goes into both, and it is taken once it is whole; one occupancy walk for rays (`@thirdlight/voxel` `occupancy-walk.ts`, 6-connected, level 0 then the mips and far nodes; on the GPU `voxelWalkWgsl` over the blocks the draw batches carry while something on the page reads that walk (the light volume, a bench's check; none, and nothing is packed), to the mips only: a second copy of the loop sharing three step helpers (`walk-steps.ts`), held equal by a 1,200-ray check, not one definition; `ctx.voxels.raycast` and the editor's picks; light rays stop at half coverage, the voxels', lit props' and structure stamps' joined at level 0, and carry a transmittance through the cells a body covers in part under that (a block's cover, 4 bits a cell in two page slots beside its page, found by the table entry's fourth word; the GPU walk reads the same words); `walkWithGrids` walks a world and its structure grids each in its own frame, CPU only, the grids along a ray from a
 tile index, `GridWalkIndex`: `ctx.voxels.raycast` and the Scene view's pick); one scene realizer for the editor and games; one bone palette a character
-(`three-adapter` `model-parts.ts`: a placed model's skinned meshes and its worn parts on one `THREE.Skeleton` in the
+(`three-adapter` `model-parts.ts`: a placed model's skinned meshes and its worn parts on one skeleton in the
 model's palette order, each part prepared once per part and rig, its joints remapped by name and its bind fitted by the one
 rule of `@thirdlight/project-model` `part-binds.ts`, which the closure build applies too; what is drawn together reads it
 from the pool of row 6, a mesh drawn alone from three's own bone buffer), with one `THREE.LOD` and
-one cull sphere over the rig and its parts (`character-lod.ts`, `character-parts.ts`); one content closure for
+one cull sphere over the rig and its parts (`character-lod.ts`, `character-parts.ts`); one pose an animated character
+(`model-pose.ts`: its clips, laid out once for all copies of the model (`pose-clips.ts`), are mixed over flat lists, and where
+its nodes stand in the world is one more, from which its skeleton (`character-skeleton.ts`) has its bone matrices; a bone's own
+world matrix is written only where something reads it, so a reader of bones calls the skeleton's `settle` first); one content closure for
 Play and export; the voxel materials' texture files (KTX2 only, one a map of each texture a set names, shipped as stored and
 never encoded, `voxel-map-files.ts`, as streamed textures with their mip parts; a set naming another refused at
 binding, an old one flat and named: `voxel-set-files.ts`) and the one material pool every page draws them from

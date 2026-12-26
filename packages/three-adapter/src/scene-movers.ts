@@ -19,6 +19,7 @@
 import * as THREE from 'three';
 
 import type { BatchMembership } from './batching';
+import { CharacterSkeleton } from './character-skeleton';
 import { castsWithin, isStaticCaster, MOVING_CASTER_KEY } from './shadow-casters';
 
 /** How far a part goes before it counts as moved (m): about a texel of a lamp's largest tile, a metre or two from the lamp. */
@@ -176,7 +177,10 @@ export class SceneMovers implements BatchMembership {
     const skeleton = (o as THREE.SkinnedMesh).isSkinnedMesh === true ? (o as THREE.SkinnedMesh).skeleton : undefined;
     if (skeleton === undefined) return this.leftPlace(o, [o], 2 * radius);
     let gone = this.skeletons.get(skeleton);
-    if (gone === undefined) this.skeletons.set(skeleton, (gone = this.leftPlace(skeleton, skeleton.bones, JOINT_REACH * radius)));
+    if (gone === undefined) {
+      if (skeleton instanceof CharacterSkeleton) skeleton.settle();
+      this.skeletons.set(skeleton, (gone = this.leftPlace(skeleton, skeleton.bones, JOINT_REACH * radius)));
+    }
     return gone;
   }
 

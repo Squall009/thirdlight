@@ -3,34 +3,33 @@
  *
  * The runtime's animator (a deterministic state machine stepped with the
  * simulation) decides which clips play, at which time and with which
- * weight; this only poses the model: one `THREE.AnimationMixer` per
- * instance, every action enabled with its time and weight set directly (no
- * time integration here, so Play and a replay look the same).
+ * weight; this only poses the model (model-pose.ts): the clips are mixed at
+ * the times and weights given (no time integration here, so Play and a replay
+ * look the same), in the order they have in the model's file.
  *
- * - Override layers with bone masks. The tracks of every clip are split by
- *   which layers cover their bone (a layer covers the bones of its mask, or
- *   every bone when the mask is empty) and each part gets its own action, so
- *   a bone gets `base × (1 − L)` plus the layer's clips × L, where L is the
- *   layer's weight times how much of its state machine is playing (an
- *   `empty` state plays nothing). Later layers override earlier ones.
+ * - Override layers with bone masks: a layer covers the bones of its mask, or
+ *   every bone when the mask is empty, and a bone gets `base × (1 − L)` plus
+ *   the layer's clips × L, where L is the layer's weight times how much of its
+ *   state machine is playing (an `empty` state plays nothing). Later layers
+ *   override earlier ones.
  * - Clips of another asset (an animation-only file marked "clips for" this
  *   model's asset) come from `clipsOf`; they bind to this model's bones by
  *   name. Until they are loaded the pose skips them.
- * A pose without layers plays exactly as before (the whole clip, one action).
  * - A matching state plays one clip at several times at once: each `part` of a
- *   clip gets an action of its own.
+ *   clip is mixed in by itself.
  * - The bones a pose puts in their place (`placed`: a matching state's root bone
  *   and the legs of standing feet) take their rotation and translation from
- *   there after the mixer, and get the mixer's back before the next pose.
+ *   there after the clips, for that pose alone.
  * - The look-at turn (the runtime's look-at constraint) rotates its bones
- *   after the mixer posed them: bone i's local rotation becomes
+ *   after the clips posed them: bone i's local rotation becomes
  *   P⁻¹·D·P·local, D its model-space turn and P its parent's rotation in the
  *   model's space, so it turns about its own pivot on top of its parents'
- *   turns (the simulation's rig poser does the same for sockets). A bone the
- *   clips do not animate gets its local rotation back before the next pose,
- *   so turns never pile up.
+ *   turns (the simulation's rig poser does the same for sockets).
  */
 import * as THREE from 'three';
+
+import { ModelPose, type ModelPoseOptions } from './model-pose';
+import type { PoseClip } from './pose-clips';
 
 export interface AnimatorPoseClipLike {
   readonly assetId: string;
@@ -61,6 +60,13 @@ export interface RenderedNodePose {
 
 export interface AnimatorPlayer {
   apply(pose: AnimatorPoseLike, compose?: boolean): void;
+  /** A `direct` player: work out where the nodes it {@link places} stand, as posed last, from where the model stands now. */
+  place(): void;
+  /** Whether it places a node itself (three composes the others), and how many it does. */
+  places(o: THREE.Object3D): boolean;
+  readonly placed: number;
+  /** These nodes' own world matrices are read once they are placed (asked again when what hangs on them changed). */
+  read(nodes: Iterable<THREE.Object3D>): void;
   /**
    * Named nodes of the model as drawn now (after the clips and the look-at
    * turn); absent names are left out. Without names: its bones (the first 64).
@@ -69,209 +75,162 @@ export interface AnimatorPlayer {
   dispose(): void;
 }
 
-export interface AnimatorPlayerOptions {
+export interface AnimatorPlayerOptions extends ModelPoseOptions {
   /** The clips of another asset for this model (null = not available, or not yet). */
   readonly clipsOf?: (assetId: string) => readonly THREE.AnimationClip[] | null;
 }
 
-/** The node a track animates (`bone.quaternion` → `bone`). */
-function trackNode(track: THREE.KeyframeTrack): string {
-  try {
-    return THREE.PropertyBinding.parseTrackName(track.name).nodeName;
-  } catch {
-    return '';
-  }
+/** A clip and its place in the order of mixing: the model's own as in their file, then others' as they first came. */
+interface Source {
+  readonly clip: THREE.AnimationClip;
+  readonly order: number;
 }
 
+/** A clip of a pose, all its entries in one layer together. */
+interface Take {
+  source: Source;
+  part: number;
+  /** -1: the base layer. */
+  layer: number;
+  time: number;
+  /** The heaviest entry's weight (it sets the time) and all of them together. */
+  heaviest: number;
+  weight: number;
+}
+
+/** Every node takes the whole of a clip's weight (no layers). */
+const ALL_OF_IT = [1];
+const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
+
 export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE.AnimationClip[], assetId: string, options: AnimatorPlayerOptions = {}): AnimatorPlayer {
-  const mixer = new THREE.AnimationMixer(root);
-  const actions = new Map<string, THREE.AnimationAction>();
-  for (const clip of clips) {
-    const action = mixer.clipAction(clip);
-    action.play();
-    action.setEffectiveWeight(0);
-    action.setEffectiveTimeScale(0);
-    actions.set(clip.name, action);
-  }
+  const model = new ModelPose(root, clips, options);
+  const own = new Map<string, Source>();
+  // (Of two clips of one name the last plays, where the first stood.)
+  clips.forEach((clip, i) => own.set(clip.name, { clip, order: own.get(clip.name)?.order ?? i }));
 
-  // ---- Layered poses ------------------------------------------------
-  /** Whether layered parts are currently active (null: unlayered). */
-  let layeredActive = false;
-  /** Layer masks as last built (compared entry-by-entry before rebuilding). */
-  let lastMaskLists: string[][] = [];
-  /** Layer masks as sets (null = every bone). */
-  let masks: (ReadonlySet<string> | null)[] = [];
-  /** `${layer}|${assetId}|${clip}|${coverage}|${part}` → the action of that part of the clip. */
-  const parts = new Map<string, THREE.AnimationAction>();
-  /** Unlayered actions of foreign clips and of clips that play in parts, by clip instance and part, to avoid string keys per frame. */
-  const unlayeredParts = new Map<THREE.AnimationClip, (THREE.AnimationAction | undefined)[]>();
-  /** Cached name-indexed clip maps per foreign asset (invalidated on array ref change). */
-  const foreignClipCache = new Map<string, { readonly list: readonly THREE.AnimationClip[]; readonly byName: Map<string, THREE.AnimationClip> }>();
-  /** `${assetId}|${clip}` → the clip's tracks grouped by coverage (bit i = layer i covers the bone). */
-  const groups = new Map<string, Map<number, THREE.KeyframeTrack[]>>();
-  // Reusable per-frame scratch maps and arrays (zero steady-state allocations).
-  const baseWeights = new Map<string, number>();
-  const baseTimes = new Map<string, number>();
-  const partWeights = new Map<THREE.AnimationAction, number>();
-  const partTimes = new Map<THREE.AnimationAction, number>();
-  const wantedWeights = new Map<THREE.AnimationAction, number>();
-  const wantedTimes = new Map<THREE.AnimationAction, number>();
-  const wantedBest = new Map<THREE.AnimationAction, number>();
-  const influenceScratch: number[] = [];
-
-  const sourceClip = (clipAssetId: string, name: string): THREE.AnimationClip | null => {
-    if (clipAssetId === assetId) return actions.get(name)?.getClip() ?? null;
+  /** The clips of other assets by asset (made again when the asset gives another list) and by clip. */
+  const foreign = new Map<string, { readonly list: readonly THREE.AnimationClip[]; readonly byName: Map<string, Source> }>();
+  const foreignOrder = new Map<THREE.AnimationClip, number>();
+  const sourceOf = (clipAssetId: string, name: string): Source | null => {
+    if (clipAssetId === assetId) return own.get(name) ?? null;
     const list = options.clipsOf?.(clipAssetId) ?? null;
     if (list === null) {
-      foreignClipCache.delete(clipAssetId);
+      foreign.delete(clipAssetId);
       return null;
     }
-    let cached = foreignClipCache.get(clipAssetId);
-    if (cached === undefined || cached.list !== list) {
-      const byName = new Map<string, THREE.AnimationClip>();
-      for (let i = 0; i < list.length; i += 1) {
-        const c = list[i]!;
-        if (!byName.has(c.name)) byName.set(c.name, c);
-      }
-      cached = { list, byName };
-      foreignClipCache.set(clipAssetId, cached);
+    let of = foreign.get(clipAssetId);
+    if (of === undefined || of.list !== list) foreign.set(clipAssetId, (of = { list, byName: new Map() }));
+    let source = of.byName.get(name);
+    if (source === undefined) {
+      const clip = list.find((c) => c.name === name);
+      if (clip === undefined) return null;
+      const order = foreignOrder.get(clip) ?? clips.length + foreignOrder.size;
+      foreignOrder.set(clip, order);
+      of.byName.set(name, (source = { clip, order }));
     }
-    return cached.byName.get(name) ?? null;
-  };
-  const coverage = (node: string): number => {
-    let k = 0;
-    for (let i = 0; i < masks.length; i += 1) {
-      const m = masks[i];
-      if (m === null || m === undefined || m.has(node)) k |= 1 << i;
-    }
-    return k;
-  };
-  const groupsOf = (clipAssetId: string, clip: THREE.AnimationClip): Map<number, THREE.KeyframeTrack[]> => {
-    const key = `${clipAssetId}|${clip.name}`;
-    let g = groups.get(key);
-    if (g === undefined) {
-      g = new Map();
-      for (const track of clip.tracks) {
-        const k = coverage(trackNode(track));
-        const list = g.get(k) ?? [];
-        list.push(track);
-        g.set(k, list);
-      }
-      groups.set(key, g);
-    }
-    return g;
-  };
-  const partAction = (layer: number, clipAssetId: string, clip: THREE.AnimationClip, k: number, tracks: THREE.KeyframeTrack[], part = 0): THREE.AnimationAction => {
-    const key = `${layer}|${clipAssetId}|${clip.name}|${k}|${part}`;
-    let a = parts.get(key);
-    if (a === undefined) {
-      a = mixer.clipAction(new THREE.AnimationClip(`${clip.name}#${layer}.${k}.${part}`, clip.duration, tracks));
-      a.play();
-      a.setEffectiveTimeScale(0);
-      a.setEffectiveWeight(0);
-      parts.set(key, a);
-    }
-    return a;
-  };
-  const clearParts = (): void => {
-    for (const a of parts.values()) {
-      a.stop();
-      mixer.uncacheAction(a.getClip());
-      mixer.uncacheClip(a.getClip());
-    }
-    parts.clear();
-    unlayeredParts.clear();
-    groups.clear();
+    return source;
   };
 
-  const masksMatch = (layers: NonNullable<AnimatorPoseLike['layers']>): boolean => {
-    if (!layeredActive || layers.length !== lastMaskLists.length) return false;
-    for (let i = 0; i < layers.length; i += 1) {
-      const a = layers[i]!.mask;
-      const b = lastMaskLists[i]!;
-      if (a.length !== b.length) return false;
-      for (let j = 0; j < a.length; j += 1) if (a[j] !== b[j]) return false;
-    }
-    return true;
-  };
-
-  const applyLayered = (pose: AnimatorPoseLike & { layers: NonNullable<AnimatorPoseLike['layers']> }): void => {
-    const layers = pose.layers;
-    if (!masksMatch(layers)) {
-      clearParts();
-      layeredActive = true;
-      lastMaskLists = layers.map((l) => l.mask.slice());
-      masks = layers.map((l) => (l.mask.length === 0 ? null : new Set(l.mask)));
-    }
-    // L_i: how much layer i replaces what is under it.
-    // (Clips not loaded yet do not count: the layers under show through meanwhile.)
-    influenceScratch.length = layers.length;
-    for (let i = 0; i < layers.length; i += 1) {
-      const l = layers[i]!;
-      let sum = 0;
-      for (let j = 0; j < l.clips.length; j += 1) {
-        const c = l.clips[j]!;
-        if (sourceClip(c.assetId, c.clip) !== null && c.weight > 0) sum += c.weight;
-      }
-      influenceScratch[i] = Math.min(1, Math.max(0, l.weight)) * Math.min(1, sum);
-    }
-    /** Π (1 − L_j) over the layers j > from that cover coverage k. */
-    const keep = (k: number, from: number): number => {
-      let f = 1;
-      for (let j = from + 1; j < influenceScratch.length; j++) if ((k & (1 << j)) !== 0) f *= 1 - influenceScratch[j]!;
-      return f;
-    };
-    wantedWeights.clear();
-    wantedTimes.clear();
-    wantedBest.clear();
-    const add = (layer: number, list: readonly AnimatorPoseClipLike[], scale: number): void => {
-      for (let ci = 0; ci < list.length; ci += 1) {
-        const c = list[ci]!;
-        if (c.weight <= 0) continue;
-        const clip = sourceClip(c.assetId, c.clip);
-        if (clip === null) continue;
-        for (const [k, tracks] of groupsOf(c.assetId, clip)) {
-          // A layer's clip only drives the bones the layer covers.
-          if (layer >= 0 && (k & (1 << layer)) === 0) continue;
-          const w = c.weight * scale * keep(k, layer);
-          if (w <= 0) continue;
-          const action = partAction(layer, c.assetId, clip, k, tracks, c.part);
-          const haveW = wantedWeights.get(action);
-          if (haveW === undefined) {
-            wantedWeights.set(action, w);
-            wantedTimes.set(action, c.time);
-            wantedBest.set(action, c.weight);
-          } else {
-            const best = wantedBest.get(action)!;
-            if (c.weight > best) {
-              wantedTimes.set(action, c.time);
-              wantedBest.set(action, c.weight);
-            }
-            wantedWeights.set(action, haveW + w);
-          }
+  // ---- What plays ------------------------------------------------------------
+  /** The pose's clips (the first `taken`; the entries are used again). */
+  const takes: Take[] = [];
+  let taken = 0;
+  /** Take in a layer's clips; how much they weigh together (those not loaded yet do not count: what is under them shows through meanwhile). */
+  const take = (layer: number, list: readonly AnimatorPoseClipLike[]): number => {
+    const from = taken;
+    let sum = 0;
+    for (let i = 0; i < list.length; i += 1) {
+      const { assetId: of, clip, time, weight, part = 0 } = list[i]!;
+      if (!(weight > 0)) continue;
+      const source = sourceOf(of, clip);
+      if (source === null) continue;
+      sum += weight;
+      let at = from;
+      while (at < taken && (takes[at]!.source !== source || takes[at]!.part !== part)) at += 1;
+      if (at < taken) {
+        // The same clip twice (a crossfade into itself): the heavier one sets the time.
+        const t = takes[at]!;
+        if (weight > t.heaviest) {
+          t.time = time;
+          t.heaviest = weight;
         }
+        t.weight += weight;
+        continue;
       }
-    };
-    add(-1, pose.clips, 1);
-    for (let i = 0; i < layers.length; i += 1) {
-      const l = layers[i]!;
-      add(i, l.clips, Math.min(1, Math.max(0, l.weight)));
+      const t = (takes[at] ??= { source, part, layer, time, heaviest: weight, weight });
+      t.source = source;
+      t.part = part;
+      t.layer = layer;
+      t.time = time;
+      t.heaviest = weight;
+      t.weight = weight;
+      taken += 1;
     }
-    for (const a of actions.values()) a.setEffectiveWeight(0);
-    for (const a of parts.values()) {
-      const w = wantedWeights.get(a);
-      if (w === undefined) {
-        a.setEffectiveWeight(0);
-      } else {
-        a.setEffectiveWeight(w);
-        a.time = Math.min(wantedTimes.get(a)!, a.getClip().duration);
+    return sum;
+  };
+  /** The base layer's clips in the order of mixing (few, and mostly in it already). */
+  const sortTakes = (): void => {
+    for (let i = 1; i < taken; i += 1) {
+      const t = takes[i]!;
+      let at = i;
+      for (; at > 0 && takes[at - 1]!.source.order > t.source.order; at -= 1) takes[at] = takes[at - 1]!;
+      takes[at] = t;
+    }
+  };
+
+  // ---- Layers ------------------------------------------------------------------
+  /** The layers' masks as the nodes were last grouped by (none: every node in one group). */
+  let grouped: readonly (readonly string[])[] = [];
+  /** By group: which layers cover its nodes (bit i: layer i). */
+  let covered: number[] = [0];
+  /** By layer (the base first), then by group: how much of a clip's weight a node takes. */
+  let shares: Float64Array[] = [];
+  const influence: number[] = [];
+  const groupBy = (masks: readonly (readonly string[])[]): void => {
+    if (masks.length === grouped.length && masks.every((m, i) => m.length === grouped[i]!.length && m.every((name, k) => name === grouped[i]![k]))) return;
+    grouped = masks.map((m) => [...m]);
+    const sets = grouped.map((m) => (m.length === 0 ? null : new Set(m)));
+    covered = [];
+    model.group((name) => {
+      let k = 0;
+      sets.forEach((m, i) => {
+        if (m === null || m.has(name)) k |= 1 << i;
+      });
+      const at = covered.indexOf(k);
+      return at >= 0 ? at : covered.push(k) - 1;
+    });
+    shares = Array.from({ length: masks.length + 1 }, () => new Float64Array(covered.length));
+  };
+  /** What each group of nodes takes of each layer's clips: what the layers over it leave, times the layer's own weight. */
+  const shareOut = (layers: NonNullable<AnimatorPoseLike['layers']>): void => {
+    for (let g = 0; g < covered.length; g += 1) {
+      let left = 1;
+      for (let layer = layers.length - 1; layer >= -1; layer -= 1) {
+        const covers = layer < 0 || (covered[g]! & (1 << layer)) !== 0;
+        shares[layer + 1]![g] = covers ? left * (layer < 0 ? 1 : clamp01(layers[layer]!.weight)) : 0;
+        if (covers && layer >= 0) left *= 1 - influence[layer]!;
       }
     }
-    mixer.update(0);
+  };
+
+  const applyClips = (pose: AnimatorPoseLike): void => {
+    const layers = pose.layers ?? [];
+    taken = 0;
+    take(-1, pose.clips);
+    if (layers.length === 0) sortTakes();
+    for (let i = 0; i < layers.length; i += 1) influence[i] = clamp01(layers[i]!.weight) * Math.min(1, take(i, layers[i]!.clips));
+    if (layers.length !== grouped.length || layers.length > 0) groupBy(layers.map((l) => l.mask));
+    if (layers.length > 0) shareOut(layers);
+    model.begin();
+    for (let i = 0; i < taken; i += 1) {
+      const t = takes[i]!;
+      const clip: PoseClip = model.clip(t.source.clip);
+      model.play(clip, Math.min(t.time, clip.duration), t.weight, layers.length === 0 ? ALL_OF_IT : shares[t.layer + 1]!);
+    }
+    model.end();
   };
 
   // ---- Morph target weights ----------------------------------------------
-  let applyMorphsAfter: Readonly<Record<string, number>> | undefined;
   /** The meshes with morph targets (found once). */
   let morphMeshes: THREE.Mesh[] | null = null;
   /** The target names the last pose set (a name that goes away returns to 0). */
@@ -295,86 +254,34 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
     morphNames = next;
   };
 
-  // ---- What moves bones after the mixer -------------------------------------
-  /** The bones the last pose moved after the mixer, in order, and how each stood before. */
-  const savedBones: THREE.Object3D[] = [];
-  const savedQuats: THREE.Quaternion[] = [];
-  const savedPlaces: THREE.Vector3[] = [];
-  let savedCount = 0;
-  const save = (bone: THREE.Object3D): void => {
-    (savedQuats[savedCount] ??= new THREE.Quaternion()).copy(bone.quaternion);
-    (savedPlaces[savedCount] ??= new THREE.Vector3()).copy(bone.position);
-    savedBones[savedCount] = bone;
-    savedCount += 1;
-  };
-  /** The mixer writes a bone only when its value changes: it finds every bone as it left it. */
-  const restoreBones = (): void => {
-    for (let i = savedCount - 1; i >= 0; i -= 1) {
-      savedBones[i]!.quaternion.copy(savedQuats[i]!);
-      savedBones[i]!.position.copy(savedPlaces[i]!);
-    }
-    savedBones.length = 0;
-    savedCount = 0;
-  };
-  const boneByName = new Map<string, THREE.Object3D | null>();
-  const boneNamed = (name: string): THREE.Object3D | null => {
-    let bone = boneByName.get(name);
-    if (bone === undefined) boneByName.set(name, (bone = root.getObjectByName(name) ?? null));
-    return bone;
-  };
-  const applyPlaced = (placed: NonNullable<AnimatorPoseLike['placed']>): void => {
-    for (let i = 0; i < placed.length; i += 1) {
-      const p = placed[i]!;
-      const bone = boneNamed(p.node);
-      if (bone === null) continue;
-      save(bone);
-      if (p.translation !== undefined) bone.position.set(p.translation[0]!, p.translation[1]!, p.translation[2]!);
-      bone.quaternion.set(p.rotation[0]!, p.rotation[1]!, p.rotation[2]!, p.rotation[3]!);
-    }
-  };
-
-  // ---- The look-at turn ----------------------------------------------------
-  const qRoot = new THREE.Quaternion();
-  const qRootInv = new THREE.Quaternion();
-  const qParent = new THREE.Quaternion();
-  const qParentInv = new THREE.Quaternion();
-  const qTurn = new THREE.Quaternion();
-  const applyLook = (look: AnimatorPoseLike['look'], compose: boolean): void => {
-    if (look === undefined || look.bones.length === 0) return;
-    root.updateWorldMatrix(true, false);
-    root.getWorldQuaternion(qRoot);
-    qRootInv.copy(qRoot).invert();
-    for (let i = 0; i < look.bones.length; i += 1) {
-      const b = look.bones[i]!;
-      const bone = boneNamed(b.node);
-      if (bone === null) continue;
-      save(bone);
-      // P: the parent's rotation in the model's space (its earlier turns included).
-      if (bone.parent !== null) {
-        bone.parent.updateWorldMatrix(true, false);
-        bone.parent.getWorldQuaternion(qParent);
-        qParent.premultiply(qRootInv);
-      } else qParent.identity();
-      qParentInv.copy(qParent).invert();
-      qTurn.set(b.rotation[0]!, b.rotation[1]!, b.rotation[2]!, b.rotation[3]!);
-      // local' = P⁻¹ · D · P · local
-      bone.quaternion.premultiply(qParent).premultiply(qTurn).premultiply(qParentInv);
-    }
-    if (compose) root.updateMatrixWorld(true);
-  };
-
   return {
     apply(pose, compose = true) {
-      restoreBones();
-      try {
-        applyPose(pose);
-      } finally {
-        if (pose.placed !== undefined) applyPlaced(pose.placed);
-        applyLook(pose.look, compose);
+      applyClips(pose);
+      applyMorphs(pose.morphs);
+      for (const p of pose.placed ?? []) {
+        const node = model.nodeOf(p.node);
+        if (node >= 0) model.put(node, p.rotation, p.translation);
       }
+      const turned = pose.look?.bones ?? [];
+      for (const b of turned) {
+        const node = model.nodeOf(b.node);
+        if (node >= 0) model.turn(node, b.rotation);
+      }
+      model.write();
+      if (!compose) return;
+      model.place();
+      if (turned.length > 0) root.updateMatrixWorld(true);
     },
+    place: () => model.place(),
+    places: (o) => model.has(o),
+    get placed() {
+      return model.count;
+    },
+    read: (nodes) => model.read(nodes),
     nodePoses(names) {
       const out: Record<string, RenderedNodePose> = {};
+      model.place();
+      model.settle();
       root.updateMatrixWorld(true);
       const p = new THREE.Vector3();
       const q = new THREE.Quaternion();
@@ -395,81 +302,6 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
       }
       return out;
     },
-    dispose() {
-      restoreBones();
-      foreignClipCache.clear();
-      unlayeredParts.clear();
-      mixer.stopAllAction();
-      mixer.uncacheRoot(root);
-    },
+    dispose: () => model.dispose(),
   };
-
-  function applyPose(pose: AnimatorPoseLike): void {
-    applyMorphsAfter = pose.morphs;
-    if (pose.layers !== undefined && pose.layers.length > 0) {
-      applyLayered(pose as AnimatorPoseLike & { layers: NonNullable<AnimatorPoseLike['layers']> });
-      applyMorphs(applyMorphsAfter);
-      return;
-    }
-    if (layeredActive) {
-      // Back from a layered pose: its per-layer parts go.
-      clearParts();
-      layeredActive = false;
-      lastMaskLists = [];
-    }
-    baseWeights.clear();
-    baseTimes.clear();
-    partWeights.clear();
-    partTimes.clear();
-    for (let i = 0; i < pose.clips.length; i += 1) {
-      const c = pose.clips[i]!;
-      if (c.assetId !== assetId || c.part !== undefined) {
-        const clip = sourceClip(c.assetId, c.clip);
-        if (clip === null) continue;
-        const part = c.part ?? 0;
-        let ofClip = unlayeredParts.get(clip);
-        if (ofClip === undefined) unlayeredParts.set(clip, (ofClip = []));
-        const action = (ofClip[part] ??= partAction(-1, c.assetId, clip, -1, clip.tracks, part));
-        const haveW = partWeights.get(action);
-        if (haveW === undefined) {
-          partWeights.set(action, c.weight);
-          partTimes.set(action, c.time);
-        } else {
-          if (c.weight > haveW) partTimes.set(action, c.time);
-          partWeights.set(action, haveW + c.weight);
-        }
-        continue;
-      }
-      if (!actions.has(c.clip)) continue;
-      const haveW = baseWeights.get(c.clip);
-      // The same clip twice (a crossfade into itself): the heavier one sets the time.
-      if (haveW === undefined) {
-        baseWeights.set(c.clip, c.weight);
-        baseTimes.set(c.clip, c.time);
-      } else {
-        if (c.weight > haveW) baseTimes.set(c.clip, c.time);
-        baseWeights.set(c.clip, haveW + c.weight);
-      }
-    }
-    for (const [name, action] of actions) {
-      const w = baseWeights.get(name);
-      if (w === undefined) {
-        action.setEffectiveWeight(0);
-      } else {
-        action.setEffectiveWeight(w);
-        action.time = Math.min(baseTimes.get(name)!, action.getClip().duration);
-      }
-    }
-    for (const a of parts.values()) {
-      const w = partWeights.get(a);
-      if (w === undefined) {
-        a.setEffectiveWeight(0);
-      } else {
-        a.setEffectiveWeight(w);
-        a.time = Math.min(partTimes.get(a)!, a.getClip().duration);
-      }
-    }
-    mixer.update(0);
-    applyMorphs(applyMorphsAfter);
-  }
 }

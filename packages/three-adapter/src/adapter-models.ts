@@ -20,6 +20,7 @@ import { modelRefsOf } from './entity-refs';
 import type { AdapterError } from './errors';
 import type { CopyBandEnd } from './copies-gpu';
 import type { MaterialLibrary } from './material-library';
+import { rigSkeletonOf } from './model-parts';
 import { createModelsRealization, type ModelsRealization, type ModelsSettledResult } from './models';
 import { PartWritesSync, type PartWritesLike } from './part-writes';
 import { PoseSeen, type PoseCounts, type PoseViews } from './pose-seen';
@@ -27,6 +28,7 @@ import type { WarmDraw } from './program-warmer';
 import type { RenderGraph } from './render-graph';
 import type { SkinPalettes } from './skin-palettes';
 import { SpringBones, type SpringAmounts, type SpringView } from './spring-bones';
+import type { ModelInstance } from './visual';
 
 /** What the realization reaches in the rest of the adapter. */
 export interface AdapterModelsHost {
@@ -66,10 +68,16 @@ export interface AdapterModelsHost {
   readonly drawOf?: (mesh: THREE.Mesh) => THREE.Object3D | null;
 }
 
-/** A model an animator plays: its instance, the player, and its spring joints (null: its file has none, or they are off). */
+/** A model an animator plays: its instance, and what plays on it (null until a frame first draws it). */
 interface Player {
-  readonly instance: unknown;
+  readonly instance: ModelInstance;
+  readonly assetId: string;
   readonly root: THREE.Object3D;
+  playing: Playing | null;
+}
+
+/** An animator's player on a model, and the model's spring joints (null: its file has none, or they are off). */
+interface Playing {
   readonly player: AnimatorPlayer;
   readonly springs: SpringBones | null;
 }
@@ -249,7 +257,7 @@ export class AdapterModels {
     for (const [id, rec] of this.animatorPlayers) {
       const now = realization.instanceOf(id);
       if (!poses.has(id) || now === null || now.instance !== rec.instance) {
-        rec.player.dispose();
+        this.endPlaying(id, rec, graph);
         this.animatorPlayers.delete(id);
         this.stale.delete(id);
         this.seen?.forget(id);
@@ -260,12 +268,7 @@ export class AdapterModels {
       if (rec === undefined) {
         const found = realization.instanceOf(id);
         if (found === null) continue;
-        const rig = found.assetId;
-        // Clips of an animation-only asset marked "clips for" this model's asset.
-        // The springs first: they read the joints at rest, before any clip.
-        const springs = this.opts.springs === false ? null : SpringBones.of(found.instance.root);
-        rec = { springs, instance: found.instance, root: found.instance.root, player: createAnimatorPlayer(found.instance.root, found.instance.animationClips(), rig, { clipsOf: (clipAssetId) => realization.clipsOf(clipAssetId, rig, id) }) };
-        this.animatorPlayers.set(id, rec);
+        this.animatorPlayers.set(id, (rec = { instance: found.instance, assetId: found.assetId, root: found.instance.root, playing: null }));
       }
       const node = graph.node(id);
       if (seen !== null && node !== undefined && !seen.wanted(id, node, rec.root, graph.isHidden(id))) {
@@ -273,24 +276,52 @@ export class AdapterModels {
         this.stale.add(id);
         continue;
       }
-      // Poses for an object taken in as static (its animator came later): posed from now on, not baked.
-      graph.ensureAnimated(id);
-      this.pose(id, rec, pose, node === undefined);
+      this.pose(id, rec, pose, graph, node === undefined);
       this.stale.delete(id);
       if (node !== undefined) this.seen?.posedNow(id, node, rec.root);
     }
   }
 
+  /** What plays on a character, made when it is first posed: of a crowd, those a frame never draws cost nothing. */
+  private playingOn(id: string, rec: Player): Playing {
+    if (rec.playing !== null) return rec.playing;
+    // The springs first: they read the joints at rest, before any clip.
+    const springs = this.opts.springs === false ? null : SpringBones.of(rec.root);
+    const player = createAnimatorPlayer(rec.root, rec.instance.animationClips(), rec.assetId, {
+      // Clips of an animation-only asset marked "clips for" this model's asset.
+      clipsOf: (clipAssetId) => this.realization?.clipsOf(clipAssetId, rec.assetId, id) ?? null,
+      direct: true,
+      skeleton: rigSkeletonOf(rec.instance.glbRoot)?.skeleton ?? null,
+      ...(springs !== null ? { handed: springs.bones() } : {}),
+    });
+    if (springs !== null) player.read(springs.reads());
+    return (rec.playing = { player, springs });
+  }
+
+  private endPlaying(id: string, rec: Player, graph: RenderGraph | null): void {
+    rec.playing?.player.dispose();
+    rec.playing = null;
+    graph?.setPoser(id, null);
+  }
+
   /** The clips' pose, then what swings on it. */
-  private pose(id: string, rec: Player, pose: AnimatorPoseLike, compose: boolean): void {
-    const { springs } = rec;
+  private pose(id: string, rec: Player, pose: AnimatorPoseLike, graph: RenderGraph, compose: boolean): void {
+    // Poses for an object taken in as static (its animator came later): posed from now on, not baked. Its player binds
+    // to the nodes as they hang then.
+    graph.ensureAnimated(id);
+    const { player, springs } = this.playingOn(id, rec);
+    graph.setPoser(id, player);
     springs?.restore();
-    rec.player.apply(pose, compose);
+    player.apply(pose, compose);
     if (springs === null || this.springView === null) return;
+    // They swing from where the clips put the bones.
+    player.place();
     if (!springs.frame(this.springView, this.amountsOf(id))) return;
     this.swung.characters += 1;
     this.swung.joints += springs.joints;
-    if (compose) rec.root.updateMatrixWorld(true);
+    if (!compose) return;
+    player.place();
+    rec.root.updateMatrixWorld(true);
   }
 
   /** How much an object's springs swing (its `model.springs`). */
@@ -318,8 +349,7 @@ export class AdapterModels {
     const pose = this.posesNow()?.get(entityId);
     const graph = this.graph;
     if (rec === undefined || pose === undefined || graph === null) return;
-    graph.ensureAnimated(entityId);
-    this.pose(entityId, rec, pose, false);
+    this.pose(entityId, rec, pose, graph, false);
     graph.poseEntity(entityId);
     this.stale.delete(entityId);
     this.skipped.delete(entityId);
@@ -330,7 +360,7 @@ export class AdapterModels {
   /** The poses an animator gave a model's named nodes (null: it has no animator player); a skipped pose is set first. */
   nodePoses(entityId: string, names: Parameters<AnimatorPlayer['nodePoses']>[0]): ReturnType<AnimatorPlayer['nodePoses']> | null {
     this.poseNow(entityId);
-    return this.animatorPlayers.get(entityId)?.player.nodePoses(names) ?? null;
+    return this.animatorPlayers.get(entityId)?.playing?.player.nodePoses(names) ?? null;
   }
 
   /**
@@ -345,7 +375,7 @@ export class AdapterModels {
   }
 
   disposePlayers(): void {
-    for (const rec of this.animatorPlayers.values()) rec.player.dispose();
+    for (const [id, rec] of this.animatorPlayers) this.endPlaying(id, rec, this.graph);
     this.animatorPlayers.clear();
   }
 
