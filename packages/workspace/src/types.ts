@@ -530,6 +530,10 @@ export interface WorkspaceService {
   readHeldBytes(projectId: string, digest: string): Uint8Array | null;
   /** Take back a file this backend wrote for an import that did not happen (only while it still has `digest`). */
   removeWrittenFile(projectId: string, path: string, digest: string): void;
+  /** Take back a file's replacement (`replaceGameFolderFile`) for an import that did not happen: what it `had` in its place again, only while it still holds what was `written`. */
+  putBackReplacedFile(projectId: string, path: string, written: string, had: string): void;
+  /** The texture assets a model's import made of its pictures, as a delete of the model takes them along (`import-made.ts`). */
+  picturesMadeFor(projectId: string, assetId: string): string[];
   /** Whether files may be written into this folder of the game folder. */
   checkAssetFolder(projectId: string, folder: string): { ok: true } | { ok: false; error: CommandError };
   /**
