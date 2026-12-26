@@ -6,7 +6,7 @@ ground to load, reacts to changes, and keeps the player's changes in the
 game's save. The calls:
 [`ctx.voxels`](../../reference/script-api.md#ctx-voxels) and its types
 [`BehaviorVoxels`](../../reference/script-types-behavior-input-view.md#script-type-behavior-voxels),
-[`BehaviorVoxelWorld`](../../reference/script-types-behavior-random-stream.md#script-type-behavior-voxel-world).
+[`BehaviorVoxelWorld`](../../reference/script-types-collect-event-record.md#script-type-behavior-voxel-world).
 
 `ctx.voxels` reaches the worlds of the loaded scenes (a scene names a world
 with a `voxelWorld` component). Its own calls act on the **first world
@@ -394,7 +394,7 @@ for (const r of ctx.saves?.results() ?? []) {
 A save is not compressed, and `restore` refuses a compressed one.
 
 **In an online game** save and restore on the server: in a script on an object
-whose [Online sharing](../playing-online.md#the-online-sharing-component) is the
+whose [Online sharing](../playing-online.md#what-is-the-same-for-everybody) is the
 server's. Everybody gets the restored world; on a player's machine `restore`
 answers `invalid`.
 

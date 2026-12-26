@@ -32,7 +32,8 @@ describe('games on the local network', () => {
     stops.push(await lookOnLan(port, 'meadow', (g) => (games = g), { askMs: 50 }));
     let others = 0;
     stops.push(await lookOnLan(port, 'desert', () => (others += 1)));
-    await until(() => games.length > 0);
+    // By this machine's own address, once that answered too.
+    await until(() => games[0]?.address.startsWith('127.') === true);
     expect(games).toEqual([{ ...GAME, address: '127.0.0.1:27750' }]);
     // The next answers say who came since.
     players = 2;
@@ -46,10 +47,31 @@ describe('games on the local network', () => {
     const stop = await answerLan(port, 'meadow', () => GAME);
     const lists: number[] = [];
     stops.push(await lookOnLan(port, 'meadow', (g) => lists.push(g.length), { askMs: 50, forgetMs: 300 }));
-    await until(() => lists.length === 1);
+    await until(() => lists.length > 0);
     stop();
-    await until(() => lists.length === 2);
-    expect(lists).toEqual([1, 0]);
+    await until(() => lists.at(-1) === 0);
+    expect(new Set(lists.slice(0, -1))).toEqual(new Set([1]));
+  });
+
+  it('keep the address they were found at while they answer from another one too', async () => {
+    const port = await freePort();
+    // One server in two networks: asked in one, it answers from both, the other first from the second question on.
+    const [one, other] = [createSocket('udp4'), createSocket('udp4')];
+    stops.push(() => one.close(), () => other.close());
+    let asked = 0;
+    one.on('message', (d, from) => {
+      const { number } = JSON.parse(d.toString().slice('thirdlight-lan-1 '.length)) as { number: number };
+      const answer = `thirdlight-lan-1 ${JSON.stringify({ number, game: 'meadow', server: 'a', build: 'b1', name: 'Meadow', players: 1, max: 4, locked: false, port: 27_750 })}`;
+      asked += 1;
+      const [first, second] = asked === 1 ? [one, other] : [other, one];
+      first.send(answer, from.port, from.address, () => second.send(answer, from.port, from.address));
+    });
+    await new Promise<void>((resolve) => void one.bind(port, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) => void other.bind(0, '127.0.0.2', resolve));
+    const lists: (readonly LanFound[])[] = [];
+    stops.push(await lookOnLan(port, 'meadow', (g) => lists.push(g), { askMs: 20 }));
+    await until(() => asked > 5);
+    expect(lists).toEqual([[{ ...GAME, address: '127.0.0.1:27750' }]]);
   });
 
   it('are told apart from what else is sent at them', async () => {

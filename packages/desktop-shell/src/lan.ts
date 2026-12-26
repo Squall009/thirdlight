@@ -29,7 +29,7 @@ const ANSWERS_PER_SECOND = 50;
 /** How often everybody is asked, and how long a server is listed after its last answer (ms): three questions may get lost. */
 const ASK_MS = 2000;
 const FORGET_MS = 7000;
-/** Games listed at once. */
+/** Games listed at once (one in several networks counts once for each). */
 const GAMES_MAX = 64;
 
 /** What a server tells of itself. */
@@ -131,6 +131,8 @@ export function lanAddresses(): string[] {
   return Object.values(networkInterfaces()).flatMap((addresses) => (addresses ?? []).filter((a) => a.family === 'IPv4' && !a.internal).map((a) => a.address));
 }
 
+const isOwn = (g: LanFound): boolean => g.address.startsWith('127.');
+
 /**
  * Look for `project`'s games whose servers answer at UDP `port`, until
  * stopped. `changed` gets the whole list whenever something in it changes, by
@@ -141,10 +143,14 @@ export async function lookOnLan(port: number, project: string, changed: (games: 
   socket.setBroadcast(true);
   // Answers to somebody else's questions, or to none, are not for this game.
   const number = randomBytes(4).readUInt32LE();
-  const found = new Map<string, { game: LanFound; at: number }>();
+  // By the server and the address it answered from: one in several networks answers from each.
+  const found = new Map<string, { server: string; game: LanFound; at: number }>();
   let told = '[]';
   const tell = (): void => {
-    const games = [...found.values()].map((f) => f.game).sort((a, b) => a.name.localeCompare(b.name) || a.address.localeCompare(b.address));
+    const best = new Map<string, LanFound>();
+    // A server keeps the address it was first found at; at this machine, its own is the sure way to it.
+    for (const { server, game } of found.values()) if (!best.has(server) || (isOwn(game) && !isOwn(best.get(server)!))) best.set(server, game);
+    const games = [...best.values()].sort((a, b) => a.name.localeCompare(b.name) || a.address.localeCompare(b.address));
     const text = JSON.stringify(games);
     if (text === told) return;
     told = text;
@@ -156,17 +162,15 @@ export async function lookOnLan(port: number, project: string, changed: (games: 
     const { server } = answer;
     const game = gameOf(answer);
     if (game === null || typeof server !== 'string' || server.length > 32) return;
-    const before = found.get(server);
-    if (before === undefined && found.size >= GAMES_MAX) return;
-    // A server at this machine answers by its network's address too: this machine's own is the sure way to it.
-    const address = before?.game.address.startsWith('127.') === true && before.game.port === game.port ? before.game.address : `${from.address}:${game.port}`;
-    found.set(server, { game: { ...game, address }, at: performance.now() });
+    const key = `${server} ${from.address}`;
+    if (!found.has(key) && found.size >= GAMES_MAX) return;
+    found.set(key, { server, game: { ...game, address: `${from.address}:${game.port}` }, at: performance.now() });
     tell();
   });
   const ask = packed({ ask: project, number });
   const round = (): void => {
     const now = performance.now();
-    for (const [server, f] of found) if (now - f.at > forgetMs) found.delete(server);
+    for (const [key, f] of found) if (now - f.at > forgetMs) found.delete(key);
     tell();
     for (const address of everybody()) socket.send(ask, port, address, () => undefined);
   };
