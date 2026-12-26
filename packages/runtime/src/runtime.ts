@@ -56,6 +56,7 @@ import { FrameDriver } from './runtime-frame';
 import { playEventCues, timelineHostOf } from './runtime-bindings';
 import { RuntimeInput, type HeldPointer } from './runtime-input';
 import { RuntimeOnline } from './runtime-online';
+import { onlineApi } from './online/api';
 import { RuntimePhases } from './runtime-phases';
 import { ScriptContext } from './script-context';
 import { blockControls, saveStoreControl, socketControlOf, timelineControlOf } from './script-controls';
@@ -540,6 +541,7 @@ export class RuntimeInstance implements Runtime {
     }));
     // The event → cue table listens to the blocks' signals and events.
     if (this.eventCues.length > 0) this.blocks?.enableCueLog();
+    const alone = onlineApi(null);
     this.script = new ScriptContext({
       scenes: this.scenes.rows !== null ? this.scenes.control : null,
       animators: this.animators,
@@ -555,6 +557,7 @@ export class RuntimeInstance implements Runtime {
       spawnerOwned: this.entities.spawnerOwned,
       views: this.views,
       players: this.players,
+      online: () => rt.online?.api ?? alone,
       sockets: socketControlOf(this.sockets),
       cursor: this.input.cursorControl,
       inputStatus: this.input.status,

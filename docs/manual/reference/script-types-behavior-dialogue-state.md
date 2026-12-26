@@ -1,8 +1,181 @@
-# Script API types (from `UiEventKind`)
+# Script API types (from `BehaviorDialogueState`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-dialogue-state"></a>
+## `BehaviorDialogueState`
+
+```ts
+/** The conversation now. */
+export interface BehaviorDialogueState {
+  readonly conversation: number;
+  readonly dialogueId: string;
+  readonly nodeId: string;
+  /** line, choice, signal (waiting for resume), wait. */
+  readonly kind: 'line' | 'choice' | 'signal' | 'wait';
+  readonly speaker: string;
+  /** The line as shown (rich text; '' when not on a line). */
+  readonly text: string;
+  /** Visible characters of the line so far, and in all. */
+  readonly revealed: number;
+  readonly total: number;
+  /** The options shown, in order (a choice), as their texts. */
+  readonly options: readonly string[];
+}
+```
+
+<a id="script-type-behavior-dialogue-event"></a>
+## `BehaviorDialogueEvent`
+
+```ts
+/** One dialogue event (seen by scripts in the step after it happened). */
+export interface BehaviorDialogueEvent {
+  /** start, lineStart, lineEnd, choice (options shown), chosen, signal, end. */
+  readonly kind: 'start' | 'lineStart' | 'lineEnd' | 'choice' | 'chosen' | 'signal' | 'end';
+  /** The conversation (the number `start` returned). */
+  readonly conversation: number;
+  readonly dialogueId: string;
+  /** The node (a line, a choice, a signal; '' for start/end). */
+  readonly nodeId: string;
+  /** lineStart: the speaker id ('' for narration). */
+  readonly speaker: string;
+  /** lineStart: the line as shown (rich text); chosen: the option's text. */
+  readonly text: string;
+  /** signal: its name; end: why (end, stopped, loop). */
+  readonly name: string;
+  /** signal: its value. */
+  readonly value: string;
+  /** chosen: the option's index among those shown; else -1. */
+  readonly index: number;
+  /** The player it was held with, by number: the first one at the machine it was read at (1 in a game of one player; on an online game's server, where everybody's are heard, 0 when nobody is left of it). */
+  readonly player: number;
+}
+```
+
+<a id="script-type-behavior-dialogue-history-entry"></a>
+## `BehaviorDialogueHistoryEntry`
+
+```ts
+/** One line (or a chosen option) in the backlog. */
+export interface BehaviorDialogueHistoryEntry {
+  readonly dialogueId: string;
+  readonly nodeId: string;
+  readonly speaker: string;
+  /** The speaker's display name ('' for narration or a chosen option). */
+  readonly name: string;
+  readonly text: string;
+  /** A line, or the option the player picked. */
+  readonly choice: boolean;
+}
+```
+
+<a id="script-type-behavior-mode-transition"></a>
+## `BehaviorModeTransition`
+
+```ts
+/** How a switch looks (absent fields: the target mode's own transition, then the camera's blend). */
+export interface BehaviorModeTransition {
+  /** The camera blend into the mode's camera: cut, linear or eased. */
+  blend?: 'cut' | 'linear' | 'eased';
+  /** Seconds of the camera blend (0–30). */
+  blendTime?: number;
+  /** A UI document shown from the switch for `fadeTime` seconds (its show/hide tweens make the fade). */
+  fade?: string;
+  /** Seconds the fade document stays (0.05–10; default 0.5). */
+  fadeTime?: number;
+}
+```
+
+<a id="script-type-behavior-mode-event"></a>
+## `BehaviorModeEvent`
+
+```ts
+/** One enter or exit of a game mode switch (`ctx.modes.events()`). */
+export interface BehaviorModeEvent {
+  /** enter (the mode became current) or exit (it ended). */
+  readonly kind: 'enter' | 'exit';
+  /** The mode entered or left. */
+  readonly mode: string;
+  /** The mode on the other side of the switch ('' at a run start). */
+  readonly other: string;
+}
+```
+
+<a id="script-type-behavior-timeline-event"></a>
+## `BehaviorTimelineEvent`
+
+```ts
+/** One timeline event (seen in the step after it happened). */
+export interface BehaviorTimelineEvent {
+  /** started, ended or marker (a marker of the timeline was reached). */
+  readonly kind: 'started' | 'ended' | 'marker';
+  readonly handle: number;
+  /** The timeline's id. */
+  readonly timeline: string;
+  /** marker: its name ('' otherwise). */
+  readonly name: string;
+  /** ended: finished, skipped or stopped ('' otherwise). */
+  readonly reason: '' | 'finished' | 'skipped' | 'stopped';
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-environment-change-options"></a>
+## `EnvironmentChangeOptions`
+
+```ts
+/** How a change to an environment preset happens (`ctx.environment.set`). */
+export interface EnvironmentChangeOptions {
+  /** Seconds the blend takes (0–600; 0 or absent: at once). */
+  blend?: number;
+  /** How the blend progresses. */
+  easing?: 'linear' | 'easeIn' | 'easeOut' | 'easeInOut';
+  /** Per-field changes over the preset: { sky?, fog?, post?, lights?, lightmap? }, each merged over the preset's (a light list adds entries). */
+  override?: { readonly [part: string]: unknown };
+}
+```
+
+<a id="script-type-wind-change"></a>
+## `WindChange`
+
+```ts
+/** A change of the global wind (`ctx.environment.setWind`): any of the wind's fields. */
+export interface WindChange {
+  /** Horizontal direction [x, z], each -1–1, not both 0. */
+  direction?: readonly [number, number];
+  /** Base strength (0–10; 0: still air). */
+  strength?: number;
+  /** Extra strength at the gust pattern's peaks (0–10). */
+  gust?: number;
+  /** Gusts per second (0–10): the pattern's speed when `speed` is not given. */
+  gustFrequency?: number;
+  /** Small-scale variation (0–1). */
+  turbulence?: number;
+  /** Metres per second the gust pattern travels (0–100). */
+  speed?: number;
+  /** Metres the gust pattern spans (0.5–10000). */
+  scale?: number;
+  /** A texture asset id: the gust pattern (its red channel). */
+  noise?: string;
+}
+```
+
+<a id="script-type-entity-write-result"></a>
+## `EntityWriteResult`
+
+```ts
+/** What `set` answers: queued (`ok`), or refused with the field and why. */
+export interface EntityWriteResult {
+  readonly ok: boolean;
+  /** The refused field (`light.type`), or the component ('' when queued). */
+  readonly field: string;
+  /** Why it was refused ('' when queued). */
+  readonly code: EntityWriteCode | '';
+  readonly message: string;
+}
+```
 
 <a id="script-type-ui-event-kind"></a>
 ## `UiEventKind`
@@ -182,6 +355,29 @@ export interface OnlineJoinEntry {
 /** Leave it. */
 export interface OnlineLeaveEntry {
   readonly op: 'leave';
+}
+```
+
+<a id="script-type-online-hosted-entry"></a>
+## `OnlineHostedEntry`
+
+```ts
+/** How the server this machine started beside its game is (`hosted` null: there is none any more); once it is open the game joins it at `address`. */
+export interface OnlineHostedEntry {
+  readonly op: 'hosted';
+  readonly hosted: OnlineHosted | null;
+  readonly address?: string;
+}
+```
+
+<a id="script-type-online-games-entry"></a>
+## `OnlineGamesEntry`
+
+```ts
+/** The games found on the local network now. */
+export interface OnlineGamesEntry {
+  readonly op: 'games';
+  readonly games: readonly OnlineGameFound[];
 }
 ```
 
@@ -879,6 +1075,14 @@ export interface NetObjectEvent {
 
 ```ts
 export type NetMessageDirection = 'in' | 'out';
+```
+
+<a id="script-type-join-state"></a>
+## `JoinState`
+
+```ts
+/** 'connecting': no answer yet; 'loading': let in, the run is being loaded; 'in': playing; 'lost': the connection is gone and tried again; 'over': out. */
+export type JoinState = 'connecting' | 'loading' | 'in' | 'lost' | 'over';
 ```
 
 <a id="script-type-entity-write-code"></a>

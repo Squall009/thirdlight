@@ -47,7 +47,7 @@ describe('sharedObjects', () => {
   });
 
   it('an object goes with the shared one it is below, however deep, in any order', () => {
-    expect(shared(o('hat', {}, 'head'), o('head', { model: {} }, 'hero'), o('hero', { controller: {} }), o('coin', { collectible: {} }, 'hero'))).toEqual({ hat: 'hero:player', head: 'hero:player', hero: 'hero:player', coin: 'hero:player' });
+    expect(shared(o('hat', {}, 'head'), o('head', { model: {} }, 'hero'), o('hero', { controller: {} }), o('shell', { collectible: {} }, 'hero'))).toEqual({ hat: 'hero:player', head: 'hero:player', hero: 'hero:player', shell: 'hero:player' });
   });
 
   it('an object below one that is not shared stands for itself', () => {

@@ -1,8 +1,107 @@
-# Script API types (from `BehaviorVoxelWorld`)
+# Script API types (from `AudioStingerOptions`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-audio-stinger-options"></a>
+## `AudioStingerOptions`
+
+```ts
+/** Options of `ctx.audio.stinger`. */
+export interface AudioStingerOptions {
+  /** 0–1 (1). */
+  volume?: number;
+  /** The music's level under it, 0–1 (0.3). */
+  duck?: number;
+  /** Seconds to duck and to come back (0.25). */
+  fade?: number;
+  /** How late it may still start, in ms (500; see `AudioPlayOptions.maxLateMs`). */
+  maxLateMs?: number;
+  /** What it belongs to (`object`; see `AudioPlayOptions.owner`). */
+  owner?: 'object' | 'scene' | 'none';
+  /** Seconds it fades out over when its owner stops it (0). */
+  fadeOut?: number;
+}
+```
+
+<a id="script-type-audio-music-state"></a>
+## `AudioMusicState`
+
+```ts
+/** A script's view of the music (`ctx.audio.musicState()`). */
+export interface AudioMusicState {
+  /** Who picks the track: the scripts (after `music`), or the host (`flow`: the engine has no level flow, so nothing plays then). */
+  readonly owner: 'script' | 'flow';
+  /** The scripts' track (null: silence, or the host owns it). */
+  readonly track: string | null;
+  /** The music duck now (1 = not ducked). */
+  readonly duck: number;
+}
+```
+
+<a id="script-type-effect-params-result"></a>
+## `EffectParamsResult`
+
+```ts
+/** `ctx.effects.setParams`' answer: the parameters changed, or why none was. */
+export type EffectParamsResult = { readonly ok: true; readonly changed: number } | { readonly ok: false; readonly reason: EffectParamsRefusal; readonly message: string };
+```
+
+<a id="script-type-debug-command-options"></a>
+## `DebugCommandOptions`
+
+```ts
+/** How a script declares a debug command (`ctx.debug.command(name, options)`). */
+export interface DebugCommandOptions {
+  /** One line the console and tools show (at most 120 characters). */
+  readonly description?: string;
+  /** The arguments in order (at most 8; the console also takes them by position). */
+  readonly args?: readonly DebugCommandArgSpec[];
+}
+```
+
+<a id="script-type-debug-command-args"></a>
+## `DebugCommandArgs`
+
+```ts
+/** The arguments of one debug command call. */
+export type DebugCommandArgs = Readonly<Record<string, DebugCommandArg>>;
+```
+
+<a id="script-type-spline-pose"></a>
+## `SplinePose`
+
+```ts
+/** A place on a spline and its cross-section (world metres, unit vectors). */
+export interface SplinePose {
+  /** Metres along the curve from its start (wrapped on a closed curve, clamped on an open one). */
+  readonly distance: number;
+  readonly position: readonly [number, number, number];
+  /** Along the curve. */
+  readonly tangent: readonly [number, number, number];
+  /** Across to the right, turned by the roll. */
+  readonly right: readonly [number, number, number];
+  readonly up: readonly [number, number, number];
+  /** Metres across, and degrees of roll. */
+  readonly width: number;
+  readonly roll: number;
+}
+```
+
+<a id="script-type-spline-nearest-info"></a>
+## `SplineNearestInfo`
+
+```ts
+/** The nearest place on a spline to a point. */
+export interface SplineNearestInfo {
+  /** Metres along the curve. */
+  readonly distance: number;
+  readonly position: readonly [number, number, number];
+  /** Metres from the point to the curve. */
+  readonly offset: number;
+}
+```
 
 <a id="script-type-behavior-voxel-world"></a>
 ## `BehaviorVoxelWorld`
@@ -895,6 +994,82 @@ export interface PlayerJoinOptions {
 }
 ```
 
+<a id="script-type-online-state"></a>
+## `OnlineState`
+
+```ts
+/** Where a game stands: 'alone': played on this machine only; 'server': it runs the game for others; otherwise a player's machine, on its way in or playing. */
+export type OnlineState = 'alone' | 'server' | Exclude<JoinState, 'over'>;
+```
+
+<a id="script-type-online-option-value"></a>
+## `OnlineOptionValue`
+
+```ts
+/** A value of one of the game's options (the project's Online play settings). */
+export type OnlineOptionValue = boolean | number | string;
+```
+
+<a id="script-type-online-join-options"></a>
+## `OnlineJoinOptions`
+
+```ts
+/** What `ctx.online.join` takes. */
+export interface OnlineJoinOptions {
+  readonly password?: string;
+  /** The name of the first player at this machine (up to 32 characters; absent: as they are called now). */
+  readonly name?: string;
+}
+```
+
+<a id="script-type-online-host-options"></a>
+## `OnlineHostOptions`
+
+```ts
+/** What `ctx.online.host` takes; what is absent is as the project has it. */
+export interface OnlineHostOptions {
+  /** The game's name in the lists of others (absent: the project's, with the player's name). */
+  readonly name?: string;
+  /** Who joins has to know it ('' or absent: anybody can). */
+  readonly password?: string;
+  readonly maxPlayers?: number;
+  readonly port?: number;
+  /** Values of the game's options, by name. */
+  readonly options?: Readonly<Record<string, OnlineOptionValue>>;
+}
+```
+
+<a id="script-type-online-hosted"></a>
+## `OnlineHosted`
+
+```ts
+/** The game this machine hosts. */
+export interface OnlineHosted {
+  /** `starting`, `open` (others can join), `failed` (`message` says why). */
+  readonly state: 'starting' | 'open' | 'failed';
+  readonly port: number;
+  readonly message: string;
+}
+```
+
+<a id="script-type-online-game-found"></a>
+## `OnlineGameFound`
+
+```ts
+/** A game somebody hosts on the local network. */
+export interface OnlineGameFound {
+  readonly name: string;
+  /** What `ctx.online.join` takes. */
+  readonly address: string;
+  readonly players: number;
+  readonly maxPlayers: number;
+  /** It asks for a password. */
+  readonly locked: boolean;
+  /** It runs the same build of the game: only then can it be joined. */
+  readonly fits: boolean;
+}
+```
+
 <a id="script-type-behavior-ui-view"></a>
 ## `BehaviorUiView`
 
@@ -922,6 +1097,8 @@ export interface BehaviorUiEvent extends Omit<UiEventRecord, 'secret'> {
    * observations, diagnostics and saves never hold it; keep it out of script state and send it with `{ secret: true }`.
    */
   readonly secret?: true;
+  /** Whose it is, by number: the first player at the machine it happened at (1 in a game of one player). A server of an online game hears everybody's. */
+  readonly player: number;
 }
 ```
 
@@ -1053,175 +1230,4 @@ export type AppQuitResult = { readonly ok: true } | { readonly ok: false; readon
 ```ts
 /** A value of a dialogue variable or binding. */
 export type DialogueVariableValue = number | string | boolean | null;
-```
-
-<a id="script-type-behavior-dialogue-state"></a>
-## `BehaviorDialogueState`
-
-```ts
-/** The conversation now. */
-export interface BehaviorDialogueState {
-  readonly conversation: number;
-  readonly dialogueId: string;
-  readonly nodeId: string;
-  /** line, choice, signal (waiting for resume), wait. */
-  readonly kind: 'line' | 'choice' | 'signal' | 'wait';
-  readonly speaker: string;
-  /** The line as shown (rich text; '' when not on a line). */
-  readonly text: string;
-  /** Visible characters of the line so far, and in all. */
-  readonly revealed: number;
-  readonly total: number;
-  /** The options shown, in order (a choice), as their texts. */
-  readonly options: readonly string[];
-}
-```
-
-<a id="script-type-behavior-dialogue-event"></a>
-## `BehaviorDialogueEvent`
-
-```ts
-/** One dialogue event (seen by scripts in the step after it happened). */
-export interface BehaviorDialogueEvent {
-  /** start, lineStart, lineEnd, choice (options shown), chosen, signal, end. */
-  readonly kind: 'start' | 'lineStart' | 'lineEnd' | 'choice' | 'chosen' | 'signal' | 'end';
-  /** The conversation (the number `start` returned). */
-  readonly conversation: number;
-  readonly dialogueId: string;
-  /** The node (a line, a choice, a signal; '' for start/end). */
-  readonly nodeId: string;
-  /** lineStart: the speaker id ('' for narration). */
-  readonly speaker: string;
-  /** lineStart: the line as shown (rich text); chosen: the option's text. */
-  readonly text: string;
-  /** signal: its name; end: why (end, stopped, loop). */
-  readonly name: string;
-  /** signal: its value. */
-  readonly value: string;
-  /** chosen: the option's index among those shown; else -1. */
-  readonly index: number;
-}
-```
-
-<a id="script-type-behavior-dialogue-history-entry"></a>
-## `BehaviorDialogueHistoryEntry`
-
-```ts
-/** One line (or a chosen option) in the backlog. */
-export interface BehaviorDialogueHistoryEntry {
-  readonly dialogueId: string;
-  readonly nodeId: string;
-  readonly speaker: string;
-  /** The speaker's display name ('' for narration or a chosen option). */
-  readonly name: string;
-  readonly text: string;
-  /** A line, or the option the player picked. */
-  readonly choice: boolean;
-}
-```
-
-<a id="script-type-behavior-mode-transition"></a>
-## `BehaviorModeTransition`
-
-```ts
-/** How a switch looks (absent fields: the target mode's own transition, then the camera's blend). */
-export interface BehaviorModeTransition {
-  /** The camera blend into the mode's camera: cut, linear or eased. */
-  blend?: 'cut' | 'linear' | 'eased';
-  /** Seconds of the camera blend (0–30). */
-  blendTime?: number;
-  /** A UI document shown from the switch for `fadeTime` seconds (its show/hide tweens make the fade). */
-  fade?: string;
-  /** Seconds the fade document stays (0.05–10; default 0.5). */
-  fadeTime?: number;
-}
-```
-
-<a id="script-type-behavior-mode-event"></a>
-## `BehaviorModeEvent`
-
-```ts
-/** One enter or exit of a game mode switch (`ctx.modes.events()`). */
-export interface BehaviorModeEvent {
-  /** enter (the mode became current) or exit (it ended). */
-  readonly kind: 'enter' | 'exit';
-  /** The mode entered or left. */
-  readonly mode: string;
-  /** The mode on the other side of the switch ('' at a run start). */
-  readonly other: string;
-}
-```
-
-<a id="script-type-behavior-timeline-event"></a>
-## `BehaviorTimelineEvent`
-
-```ts
-/** One timeline event (seen in the step after it happened). */
-export interface BehaviorTimelineEvent {
-  /** started, ended or marker (a marker of the timeline was reached). */
-  readonly kind: 'started' | 'ended' | 'marker';
-  readonly handle: number;
-  /** The timeline's id. */
-  readonly timeline: string;
-  /** marker: its name ('' otherwise). */
-  readonly name: string;
-  /** ended: finished, skipped or stopped ('' otherwise). */
-  readonly reason: '' | 'finished' | 'skipped' | 'stopped';
-  readonly stepIndex: number;
-}
-```
-
-<a id="script-type-environment-change-options"></a>
-## `EnvironmentChangeOptions`
-
-```ts
-/** How a change to an environment preset happens (`ctx.environment.set`). */
-export interface EnvironmentChangeOptions {
-  /** Seconds the blend takes (0–600; 0 or absent: at once). */
-  blend?: number;
-  /** How the blend progresses. */
-  easing?: 'linear' | 'easeIn' | 'easeOut' | 'easeInOut';
-  /** Per-field changes over the preset: { sky?, fog?, post?, lights?, lightmap? }, each merged over the preset's (a light list adds entries). */
-  override?: { readonly [part: string]: unknown };
-}
-```
-
-<a id="script-type-wind-change"></a>
-## `WindChange`
-
-```ts
-/** A change of the global wind (`ctx.environment.setWind`): any of the wind's fields. */
-export interface WindChange {
-  /** Horizontal direction [x, z], each -1–1, not both 0. */
-  direction?: readonly [number, number];
-  /** Base strength (0–10; 0: still air). */
-  strength?: number;
-  /** Extra strength at the gust pattern's peaks (0–10). */
-  gust?: number;
-  /** Gusts per second (0–10): the pattern's speed when `speed` is not given. */
-  gustFrequency?: number;
-  /** Small-scale variation (0–1). */
-  turbulence?: number;
-  /** Metres per second the gust pattern travels (0–100). */
-  speed?: number;
-  /** Metres the gust pattern spans (0.5–10000). */
-  scale?: number;
-  /** A texture asset id: the gust pattern (its red channel). */
-  noise?: string;
-}
-```
-
-<a id="script-type-entity-write-result"></a>
-## `EntityWriteResult`
-
-```ts
-/** What `set` answers: queued (`ok`), or refused with the field and why. */
-export interface EntityWriteResult {
-  readonly ok: boolean;
-  /** The refused field (`light.type`), or the component ('' when queued). */
-  readonly field: string;
-  /** Why it was refused ('' when queued). */
-  readonly code: EntityWriteCode | '';
-  readonly message: string;
-}
 ```

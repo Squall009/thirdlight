@@ -3,8 +3,19 @@
  * gives the runtime (`RuntimeConfig.online`), and what it reads and asks of
  * the running game (`Runtime.online`).
  */
+import type { BehaviorOnline, OnlineGameFound, OnlineHosted, OnlineHostOptions } from '../types-online';
 import type { Refusal } from './messages';
 import type { JoinState, ServerRules, SessionPort } from './session';
+
+/** What a machine that can host others does for its game; what comes of it is told with `OnlineControl.hosted` and `found`. */
+export interface HostingPort {
+  /** Start a server beside this game. */
+  host(options: OnlineHostOptions): void;
+  /** Stop it. */
+  stop(): void;
+  /** Listen for the games of the local network, or stop. */
+  find(on: boolean): void;
+}
 
 /** What a host gives a game that can be played online. */
 export interface OnlineSetup {
@@ -14,6 +25,10 @@ export interface OnlineSetup {
   readonly port: SessionPort;
   /** This machine runs the game for everybody by these rules, from the start on. Nobody plays at it. */
   readonly server?: ServerRules;
+  /** The game's options as they are while it is played alone. */
+  readonly options?: Readonly<Record<string, unknown>>;
+  /** This machine can host (absent: it cannot, as a page in a browser). */
+  readonly hosting?: HostingPort;
   /** Stays this player's from one time to the next (a server gives them their place back by it; absent: a new one each time). */
   readonly playerId?: string;
   /** Lines for the server's log: who came, who left and why. */
@@ -53,4 +68,10 @@ export interface OnlineControl {
   kick(slot: number, reason?: string, ban?: boolean): boolean;
   /** A server stops: everybody is told. */
   close(message: string): void;
+  /** How the server this machine started is (null: it is gone); the game joins it at `address` once it is open. */
+  hosted(how: OnlineHosted | null, address?: string): void;
+  /** The games found on the local network now. */
+  found(games: readonly OnlineGameFound[]): void;
+  /** What scripts have of it. */
+  readonly api: BehaviorOnline;
 }

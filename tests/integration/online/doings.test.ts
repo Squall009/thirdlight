@@ -62,7 +62,7 @@ describe('what players do at their machines', () => {
     });
     const server = await party.serve();
     const ann = await party.player('ann');
-    const bob = await party.player('bob', { online: { playerId: 'bob' } });
+    const bob = await party.player('bob');
     await party.gather(ann, bob);
     const name = (m: Machine): string => m.rt.players.view().find((p: Any) => p.local).name;
     await tap(ann, 'fire');

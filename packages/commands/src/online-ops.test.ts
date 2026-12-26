@@ -34,9 +34,9 @@ const several = (): State => ok(createCommandState(structuredClone(BEFORE.scene)
 
 describe('setOnline', () => {
   it('sets the whole block (canonical), undoes and redoes; null removes it', () => {
-    const block = { options: [{ default: 3, type: 'number', id: 'lives' }], port: 4100 };
+    const block = { options: [{ default: 3, type: 'number', id: 'rounds' }], port: 4100 };
     const set = ok(several(), 'setOnline', { online: block });
-    expect(JSON.stringify(onlineOf(set.state))).toBe('{"port":4100,"options":[{"id":"lives","type":"number","default":3}]}');
+    expect(JSON.stringify(onlineOf(set.state))).toBe('{"port":4100,"options":[{"id":"rounds","type":"number","default":3}]}');
     expect(set.result.change).toEqual({ type: 'setOnline', previous: null, next: block });
     const undone = ok(set.state, 'undo', {}).state;
     expect(onlineOf(undone)).toBeUndefined();

@@ -11,7 +11,7 @@
  * - `menu`: whether the game shows the engine's own screen for hosting and
  *   joining (absent: yes; false: the game's scripts do it, `ctx.online`).
  * - `options`: what whoever runs a server may choose (friendly fire, how many
- *   lives): each is a line in the server's settings file and a field on the
+ *   rounds): each is a line in the server's settings file and a field on the
  *   host's screen, and scripts read it (`ctx.online.option`).
  *
  * Pure: no I/O.

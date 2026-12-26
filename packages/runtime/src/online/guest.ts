@@ -104,6 +104,11 @@ export class OnlineGuest {
     for (const { player: _, conversation: _number, ...e } of game.dialogue.api.events()) table.tell(EVENT.talk, [first, e], SERVER);
   }
 
+  /** The machine a player is at (undefined: nobody has that number). */
+  machineOf(slot: number): number | undefined {
+    return this.players?.find((p) => p.slot === slot)?.machine;
+  }
+
   heardScenes(news: ScenesNews): void {
     this.scenes = news;
   }

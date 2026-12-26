@@ -72,11 +72,12 @@ export { controllersAtStart, startingPlayers, ONE_PLAYER, PlayerRoster, type Pla
 export { frameWithInput, mapActions, PlayerFrames } from './player-frames';
 export type { PlayersControl, PlayerView } from './runtime-players';
 // Online play: what a host gives the runtime (sockets, a server's rules) and asks of it.
-export type { JoinOptions, OnlineControl, OnlineSetup, OnlineState, OnlineView } from './online/setup';
+export type { HostingPort, JoinOptions, OnlineControl, OnlineSetup, OnlineState, OnlineView } from './online/setup';
 export type { ServerRules, SessionPort } from './online/session';
 export type { Refusal, RefusalCode } from './online/messages';
 export { ONLINE_ADDRESS_MAX } from './online/entries';
 export type { BehaviorPlayer, BehaviorPlayers, PlayerJoinOptions } from './types-players';
+export type { BehaviorOnline, OnlineGameFound, OnlineHosted, OnlineHostOptions, OnlineJoinOptions, OnlineOptionValue } from './types-online';
 // The player's bindings, the device in use and rebinding (the frame's input entry, scripts' requests).
 export {
   checkRebindOptions,

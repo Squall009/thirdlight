@@ -39,6 +39,7 @@ import type { BehaviorSaves } from './project-saves';
 import type { BehaviorAssets } from './asset-handles';
 import type { BehaviorNet } from './net';
 import type { BehaviorPlayers } from './types-players';
+import type { BehaviorOnline } from './types-online';
 import type {
   DeclaredProperty,
   PropertyDeclaration,
@@ -337,6 +338,8 @@ export interface BehaviorContext {
    * step; let players join, leave and drive something else (Project Settings → Players).
    */
   readonly players?: BehaviorPlayers;
+  /** Playing with others over a network: join, host and leave a game, its options, and whose screen a call is for. */
+  readonly online?: BehaviorOnline;
   /** The project UI — publish view-model values, show and hide UI documents, read the step's UI events. */
   readonly ui?: BehaviorUi;
   /**
@@ -1071,8 +1074,8 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
         if (src.sockets !== undefined) fields['sockets'] = { value: src.sockets, enumerable: true };
         // Debug commands (the handler, when given, runs once per call of this step).
         if (src.debug !== undefined) fields['debug'] = { value: debugOf(src.debug), enumerable: true };
-        // The splines, the voxel worlds, the ways, the network, the parts characters wear and who plays.
-        for (const k of ['splines', 'voxels', 'nav', 'water', 'net', 'parts', 'players'] as const) if (src[k] !== undefined) fields[k] = { value: src[k], enumerable: true };
+        // The splines, the voxel worlds, the ways, the network, the parts characters wear, who plays and with whom.
+        for (const k of ['splines', 'voxels', 'nav', 'water', 'net', 'parts', 'players', 'online'] as const) if (src[k] !== undefined) fields[k] = { value: src[k], enumerable: true };
         // Graph-material parameters per object.
         if (src.materials !== undefined) fields['materials'] = { value: src.materials, enumerable: true };
         // Project saves.

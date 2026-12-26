@@ -571,6 +571,210 @@ Fields:
 | `slot` | player | number | `1` | -1000000000 – 1000000000 |
 | `entityId` | entity | string | `""` | ≤ 256 chars |
 
+<a id="graph-behavior--online"></a>
+## Online
+
+- Online state (`api.online.state`): How this machine plays: `alone` (no server), `server` (it runs the game and nobody plays at it), `connecting`, `loading`, `in` (it plays on a server) or `lost` (the connection is gone and tried again).
+- Server (`api.online.server`): The server's name and its words to whoever joins (null while on none).
+- Ping (`api.online.ping`): The way to the server and back, in milliseconds (null while not on one).
+- Why online ended (`api.online.ended`): Why the last game online ended, or could not be joined (null: it did not, or the player left): a short word and a sentence for the player.
+- Game option (`api.online.option`): The value of one of the game's options, as whoever runs the server set it (alone: its default; null: there is no such option).
+- Join server (`api.online.join`): Join a server by its address (`192.168.1.20`, `play.example.com:27750`): this machine's game starts over as the server's. False: it cannot be tried.
+- Leave server (`api.online.leave`): Leave the server: the game is this machine's own again, from its start. Whoever hosts closes the game for everybody.
+- Can host (`api.online.canHost`): This game can host others (a desktop build; a page in a browser cannot).
+- Host game (`api.online.host`): Host this game on the network and join it. False: this machine cannot.
+- Hosted game (`api.online.hosted`): The game this machine hosts (null: none).
+- Look for games (`api.online.find`): Look for games on the local network, or stop looking; `games` has what was found. False: this machine cannot.
+- Show to player (`api.online.showTo`): What this script puts on the screen or plays from here on, until its next step, is for this player's machine only (0: for whoever it is for anyway): `showTo(event.player)`, then `ctx.ui.show('shop')`. False: nobody has that number, and it is for nobody. In a game on one machine it changes nothing.
+
+<a id="node-behavior--api-online-state"></a>
+### Online state (`api.online.state`)
+
+How this machine plays: `alone` (no server), `server` (it runs the game and nobody plays at it), `connecting`, `loading`, `in` (it plays on a server) or `lost` (the connection is gone and tried again).
+
+Outputs:
+
+- `value` (string)
+
+<a id="node-behavior--api-online-server"></a>
+### Server (`api.online.server`)
+
+The server's name and its words to whoever joins (null while on none).
+
+Outputs:
+
+- `name` (string)
+- `message` (string)
+- `found` (boolean)
+
+<a id="node-behavior--api-online-ping"></a>
+### Ping (`api.online.ping`)
+
+The way to the server and back, in milliseconds (null while not on one).
+
+Outputs:
+
+- `value` (number)
+- `found` (boolean)
+
+<a id="node-behavior--api-online-ended"></a>
+### Why online ended (`api.online.ended`)
+
+Why the last game online ended, or could not be joined (null: it did not, or the player left): a short word and a sentence for the player.
+
+Outputs:
+
+- `code` (string)
+- `message` (string)
+- `found` (boolean)
+
+<a id="node-behavior--api-online-option"></a>
+### Game option (`api.online.option`)
+
+The value of one of the game's options, as whoever runs the server set it (alone: its default; null: there is no such option).
+
+Inputs:
+
+- `id` "option" (string)
+
+Outputs:
+
+- `value` (number): type from field `value_type`
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `id` | option | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
+
+<a id="node-behavior--api-online-join"></a>
+### Join server (`api.online.join`)
+
+Join a server by its address (`192.168.1.20`, `play.example.com:27750`): this machine's game starts over as the server's. False: it cannot be tried.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `address` (string)
+- `password` (string)
+- `name` (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `address` | address | string | `""` | ≤ 256 chars |
+| `password` | password | string | `""` | ≤ 256 chars |
+| `name` | name | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-online-leave"></a>
+### Leave server (`api.online.leave`)
+
+Leave the server: the game is this machine's own again, from its start. Whoever hosts closes the game for everybody.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+<a id="node-behavior--api-online-can-host"></a>
+### Can host (`api.online.canHost`)
+
+This game can host others (a desktop build; a page in a browser cannot).
+
+Outputs:
+
+- `value` (boolean)
+
+<a id="node-behavior--api-online-host"></a>
+### Host game (`api.online.host`)
+
+Host this game on the network and join it. False: this machine cannot.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `name` (string)
+- `password` (string)
+- `maxPlayers` "max players" (number)
+- `port` (number)
+- `options` (map)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | name | string | `""` | ≤ 256 chars |
+| `password` | password | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-online-hosted"></a>
+### Hosted game (`api.online.hosted`)
+
+The game this machine hosts (null: none).
+
+Outputs:
+
+- `state` (string)
+- `port` (number)
+- `message` (string)
+- `found` (boolean)
+
+<a id="node-behavior--api-online-find"></a>
+### Look for games (`api.online.find`)
+
+Look for games on the local network, or stop looking; `games` has what was found. False: this machine cannot.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `on` (boolean)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `on` | on | boolean | `true` |  |
+
+<a id="node-behavior--api-online-show-to"></a>
+### Show to player (`api.online.showTo`)
+
+What this script puts on the screen or plays from here on, until its next step, is for this player's machine only (0: for whoever it is for anyway): `showTo(event.player)`, then `ctx.ui.show('shop')`. False: nobody has that number, and it is for nobody. In a game on one machine it changes nothing.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `slot` "player" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `slot` | player | number | `1` | -1000000000 – 1000000000 |
+
 <a id="graph-behavior--ui"></a>
 ## UI
 
@@ -824,6 +1028,7 @@ Inputs:
 Outputs:
 
 - `secret` (boolean)
+- `player` (number)
 - `name` (string)
 - `length` (number)
 - `kind` (string)
@@ -1344,235 +1549,3 @@ Fields:
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
 | `charsPerSecond` | chars per second | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-dialogue-events"></a>
-### Dialogue events (`api.dialogue.events`)
-
-The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
-
-Outputs:
-
-- `value` (list)
-
-<a id="node-behavior--api-dialogue-event"></a>
-### Dialogue event (`api.dialogue.event`)
-
-The first dialogue event of the previous step of this kind (and signal name), or null.
-
-Inputs:
-
-- `name` (string)
-
-Outputs:
-
-- `kind` (string)
-- `conversation` (number)
-- `dialogueId` "dialogue" (string)
-- `nodeId` "node" (string)
-- `speaker` (string)
-- `text` (string)
-- `name` (string)
-- `value` (string)
-- `index` (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `kind` | kind | enum | `"start"` | `start`, `lineStart`, `lineEnd`, `choice`, `chosen`, `signal`, `end` |
-| `name` | name | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-dialogue-get"></a>
-### Dialogue variable (`api.dialogue.get`)
-
-A dialogue variable (null when unset).
-
-Inputs:
-
-- `name` (string)
-
-Outputs:
-
-- `value` (number): type from field `value_type`
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `name` | name | string | `""` | ≤ 256 chars |
-| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
-
-<a id="node-behavior--api-dialogue-set"></a>
-### Set dialogue variable (`api.dialogue.set`)
-
-Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `name` (string)
-- `value` (number): type from field `value_type`
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `name` | name | string | `""` | ≤ 256 chars |
-| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
-| `value` | value | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-dialogue-seen"></a>
-### Line seen (`api.dialogue.seen`)
-
-The line (or option) was seen: "dialogueId/nodeId".
-
-Inputs:
-
-- `key` (string)
-
-Outputs:
-
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `key` | key | string | `""` | ≤ 256 chars |
-
-<a id="graph-behavior--modes"></a>
-## Modes
-
-- Current mode (`api.modes.current`): The current game mode ('' when the project has none).
-- Previous mode (`api.modes.previous`): The mode before the current one ('' at the start of a run).
-- Mode is (`api.modes.is`): The current mode is this one.
-- Switch mode (`api.modes.switch`): Switch to a game mode at the next step (its input maps, camera, UI documents and ticking groups together; no scene load). `false` for a mode the project does not have or a bad transition.
-- Mode events (`api.modes.events`): This step's enter and exit events (the step a switch applied in), in order.
-- Mode entered (`api.modes.entered`): A mode was entered this step (this one, or any when empty).
-- Mode exited (`api.modes.exited`): A mode ended this step (this one, or any when empty).
-- Time in mode (`api.modes.time`): Seconds since the current mode was entered.
-
-<a id="node-behavior--api-modes-current"></a>
-### Current mode (`api.modes.current`)
-
-The current game mode ('' when the project has none).
-
-Outputs:
-
-- `value` (string)
-
-<a id="node-behavior--api-modes-previous"></a>
-### Previous mode (`api.modes.previous`)
-
-The mode before the current one ('' at the start of a run).
-
-Outputs:
-
-- `value` (string)
-
-<a id="node-behavior--api-modes-is"></a>
-### Mode is (`api.modes.is`)
-
-The current mode is this one.
-
-Inputs:
-
-- `modeId` "mode" (string)
-
-Outputs:
-
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `modeId` | mode | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-modes-switch"></a>
-### Switch mode (`api.modes.switch`)
-
-Switch to a game mode at the next step (its input maps, camera, UI documents and ticking groups together; no scene load). `false` for a mode the project does not have or a bad transition.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `modeId` "mode" (string)
-- `blendTime` "blend time" (number)
-- `fade` (string)
-- `fadeTime` "fade time" (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `modeId` | mode | string | `""` | ≤ 256 chars |
-| `blend` | blend | enum | `"cut"` | `cut`, `linear`, `eased`, `none` |
-| `fade` | fade | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-modes-events"></a>
-### Mode events (`api.modes.events`)
-
-This step's enter and exit events (the step a switch applied in), in order.
-
-Outputs:
-
-- `value` (list)
-
-<a id="node-behavior--api-modes-entered"></a>
-### Mode entered (`api.modes.entered`)
-
-A mode was entered this step (this one, or any when empty).
-
-Inputs:
-
-- `modeId` "mode" (string)
-
-Outputs:
-
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `modeId` | mode | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-modes-exited"></a>
-### Mode exited (`api.modes.exited`)
-
-A mode ended this step (this one, or any when empty).
-
-Inputs:
-
-- `modeId` "mode" (string)
-
-Outputs:
-
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `modeId` | mode | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-modes-time"></a>
-### Time in mode (`api.modes.time`)
-
-Seconds since the current mode was entered.
-
-Outputs:
-
-- `value` (number)

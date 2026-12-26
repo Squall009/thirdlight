@@ -51,6 +51,22 @@ The Shared script function node catalogue: port types, then each category's node
 - [Remove player](graph-behavior-6.md#node-behavior--api-players-leave) (`api.players.leave`, as in `behavior`): A player leaves, at the start of the next step (false: nobody has that number).
 - [Drive object](graph-behavior-6.md#node-behavior--api-players-drive) (`api.players.drive`, as in `behavior`): A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has that number. A script on the object then reads that player's input. An empty entity means this object.
 
+<a id="graph-behavior-library--online"></a>
+## Online
+
+- [Online state](graph-behavior-6.md#node-behavior--api-online-state) (`api.online.state`, as in `behavior`): How this machine plays: `alone` (no server), `server` (it runs the game and nobody plays at it), `connecting`, `loading`, `in` (it plays on a server) or `lost` (the connection is gone and tried again).
+- [Server](graph-behavior-6.md#node-behavior--api-online-server) (`api.online.server`, as in `behavior`): The server's name and its words to whoever joins (null while on none).
+- [Ping](graph-behavior-6.md#node-behavior--api-online-ping) (`api.online.ping`, as in `behavior`): The way to the server and back, in milliseconds (null while not on one).
+- [Why online ended](graph-behavior-6.md#node-behavior--api-online-ended) (`api.online.ended`, as in `behavior`): Why the last game online ended, or could not be joined (null: it did not, or the player left): a short word and a sentence for the player.
+- [Game option](graph-behavior-6.md#node-behavior--api-online-option) (`api.online.option`, as in `behavior`): The value of one of the game's options, as whoever runs the server set it (alone: its default; null: there is no such option).
+- [Join server](graph-behavior-6.md#node-behavior--api-online-join) (`api.online.join`, as in `behavior`): Join a server by its address (`192.168.1.20`, `play.example.com:27750`): this machine's game starts over as the server's. False: it cannot be tried.
+- [Leave server](graph-behavior-6.md#node-behavior--api-online-leave) (`api.online.leave`, as in `behavior`): Leave the server: the game is this machine's own again, from its start. Whoever hosts closes the game for everybody.
+- [Can host](graph-behavior-6.md#node-behavior--api-online-can-host) (`api.online.canHost`, as in `behavior`): This game can host others (a desktop build; a page in a browser cannot).
+- [Host game](graph-behavior-6.md#node-behavior--api-online-host) (`api.online.host`, as in `behavior`): Host this game on the network and join it. False: this machine cannot.
+- [Hosted game](graph-behavior-6.md#node-behavior--api-online-hosted) (`api.online.hosted`, as in `behavior`): The game this machine hosts (null: none).
+- [Look for games](graph-behavior-6.md#node-behavior--api-online-find) (`api.online.find`, as in `behavior`): Look for games on the local network, or stop looking; `games` has what was found. False: this machine cannot.
+- [Show to player](graph-behavior-6.md#node-behavior--api-online-show-to) (`api.online.showTo`, as in `behavior`): What this script puts on the screen or plays from here on, until its next step, is for this player's machine only (0: for whoever it is for anyway): `showTo(event.player)`, then `ctx.ui.show('shop')`. False: nobody has that number, and it is for nobody. In a game on one machine it changes nothing.
+
 <a id="graph-behavior-library--ui"></a>
 ## UI
 
@@ -126,23 +142,23 @@ The Shared script function node catalogue: port types, then each category's node
 - [Set dialogue skip](graph-behavior-6.md#node-behavior--api-dialogue-set-skip) (`api.dialogue.setSkip`, as in `behavior`): Skip lines already seen (until an unseen line or a choice).
 - [Set dialogue auto](graph-behavior-6.md#node-behavior--api-dialogue-set-auto) (`api.dialogue.setAuto`, as in `behavior`): The player's auto-advance (null: the project's setting).
 - [Set text speed](graph-behavior-6.md#node-behavior--api-dialogue-set-text-speed) (`api.dialogue.setTextSpeed`, as in `behavior`): The player's text speed in characters per second (0: whole lines at once; null: the project's setting).
-- [Dialogue events](graph-behavior-6.md#node-behavior--api-dialogue-events) (`api.dialogue.events`, as in `behavior`): The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
-- [Dialogue event](graph-behavior-6.md#node-behavior--api-dialogue-event) (`api.dialogue.event`, as in `behavior`): The first dialogue event of the previous step of this kind (and signal name), or null.
-- [Dialogue variable](graph-behavior-6.md#node-behavior--api-dialogue-get) (`api.dialogue.get`, as in `behavior`): A dialogue variable (null when unset).
-- [Set dialogue variable](graph-behavior-6.md#node-behavior--api-dialogue-set) (`api.dialogue.set`, as in `behavior`): Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
-- [Line seen](graph-behavior-6.md#node-behavior--api-dialogue-seen) (`api.dialogue.seen`, as in `behavior`): The line (or option) was seen: "dialogueId/nodeId".
+- [Dialogue events](graph-behavior-7.md#node-behavior--api-dialogue-events) (`api.dialogue.events`, as in `behavior`): The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
+- [Dialogue event](graph-behavior-7.md#node-behavior--api-dialogue-event) (`api.dialogue.event`, as in `behavior`): The first dialogue event of the previous step of this kind (and signal name), or null.
+- [Dialogue variable](graph-behavior-7.md#node-behavior--api-dialogue-get) (`api.dialogue.get`, as in `behavior`): A dialogue variable (null when unset).
+- [Set dialogue variable](graph-behavior-7.md#node-behavior--api-dialogue-set) (`api.dialogue.set`, as in `behavior`): Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
+- [Line seen](graph-behavior-7.md#node-behavior--api-dialogue-seen) (`api.dialogue.seen`, as in `behavior`): The line (or option) was seen: "dialogueId/nodeId".
 
 <a id="graph-behavior-library--modes"></a>
 ## Modes
 
-- [Current mode](graph-behavior-6.md#node-behavior--api-modes-current) (`api.modes.current`, as in `behavior`): The current game mode ('' when the project has none).
-- [Previous mode](graph-behavior-6.md#node-behavior--api-modes-previous) (`api.modes.previous`, as in `behavior`): The mode before the current one ('' at the start of a run).
-- [Mode is](graph-behavior-6.md#node-behavior--api-modes-is) (`api.modes.is`, as in `behavior`): The current mode is this one.
-- [Switch mode](graph-behavior-6.md#node-behavior--api-modes-switch) (`api.modes.switch`, as in `behavior`): Switch to a game mode at the next step (its input maps, camera, UI documents and ticking groups together; no scene load). `false` for a mode the project does not have or a bad transition.
-- [Mode events](graph-behavior-6.md#node-behavior--api-modes-events) (`api.modes.events`, as in `behavior`): This step's enter and exit events (the step a switch applied in), in order.
-- [Mode entered](graph-behavior-6.md#node-behavior--api-modes-entered) (`api.modes.entered`, as in `behavior`): A mode was entered this step (this one, or any when empty).
-- [Mode exited](graph-behavior-6.md#node-behavior--api-modes-exited) (`api.modes.exited`, as in `behavior`): A mode ended this step (this one, or any when empty).
-- [Time in mode](graph-behavior-6.md#node-behavior--api-modes-time) (`api.modes.time`, as in `behavior`): Seconds since the current mode was entered.
+- [Current mode](graph-behavior-7.md#node-behavior--api-modes-current) (`api.modes.current`, as in `behavior`): The current game mode ('' when the project has none).
+- [Previous mode](graph-behavior-7.md#node-behavior--api-modes-previous) (`api.modes.previous`, as in `behavior`): The mode before the current one ('' at the start of a run).
+- [Mode is](graph-behavior-7.md#node-behavior--api-modes-is) (`api.modes.is`, as in `behavior`): The current mode is this one.
+- [Switch mode](graph-behavior-7.md#node-behavior--api-modes-switch) (`api.modes.switch`, as in `behavior`): Switch to a game mode at the next step (its input maps, camera, UI documents and ticking groups together; no scene load). `false` for a mode the project does not have or a bad transition.
+- [Mode events](graph-behavior-7.md#node-behavior--api-modes-events) (`api.modes.events`, as in `behavior`): This step's enter and exit events (the step a switch applied in), in order.
+- [Mode entered](graph-behavior-7.md#node-behavior--api-modes-entered) (`api.modes.entered`, as in `behavior`): A mode was entered this step (this one, or any when empty).
+- [Mode exited](graph-behavior-7.md#node-behavior--api-modes-exited) (`api.modes.exited`, as in `behavior`): A mode ended this step (this one, or any when empty).
+- [Time in mode](graph-behavior-7.md#node-behavior--api-modes-time) (`api.modes.time`, as in `behavior`): Seconds since the current mode was entered.
 
 <a id="graph-behavior-library--lifecycle"></a>
 ## Lifecycle

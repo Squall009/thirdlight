@@ -36,10 +36,10 @@ What the engine offers, generated from its source: the objects, components and c
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 13 sections |
 | [Script API types (from `BehaviorInputView`)](script-types-behavior-input-view.md) | 25 sections |
-| [Script API types (from `BehaviorNav`)](script-types-behavior-nav.md) | 21 sections |
-| [Script API types (from `BehaviorTimeline`)](script-types-behavior-timeline.md) | 66 sections |
-| [Script API types (from `BehaviorVoxelWorld`)](script-types-behavior-voxel-world.md) | 54 sections |
-| [Script API types (from `UiEventKind`)](script-types-ui-event-kind.md) | 86 sections |
+| [Script API types (from `BehaviorNav`)](script-types-behavior-nav.md) | 20 sections |
+| [Script API types (from `BehaviorModes`)](script-types-behavior-modes.md) | 61 sections |
+| [Script API types (from `AudioStingerOptions`)](script-types-audio-stinger-options.md) | 58 sections |
+| [Script API types (from `BehaviorDialogueState`)](script-types-behavior-dialogue-state.md) | 98 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |
@@ -50,14 +50,14 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Visual script (part 3, from Plane of (`api.physics.planeOf`))](graph-behavior-3.md) | Tags, World, Scenes, Input, Animator, Sprite |
 | [Graph: Visual script (part 4, from Hold sprite picture (`api.sprite.stop`))](graph-behavior-4.md) | Timers, Signals, Messages, Game, Health, Patrol, Hitbox, Collectible, Body, Character, Look, Audio |
 | [Graph: Visual script (part 5, from Stop sound (`api.audio.stop`))](graph-behavior-5.md) | Effects, Decals, Save, Splines, Voxels, Navigation, Camera, Sockets, Materials, Parts |
-| [Graph: Visual script (part 6, from Take off part (`api.parts.clear`))](graph-behavior-6.md) | Saves, Assets, Players, UI, Stats, Display, System, App, Lighting, Dialogue, Modes |
-| [Graph: Visual script (part 7, from Lifecycle)](graph-behavior-7.md) | Lifecycle, Timeline, Environment, Entity, Shell |
+| [Graph: Visual script (part 6, from Take off part (`api.parts.clear`))](graph-behavior-6.md) | Saves, Assets, Players, Online, UI, Stats, Display, System, App, Lighting, Dialogue |
+| [Graph: Visual script (part 7, from Dialogue events (`api.dialogue.events`))](graph-behavior-7.md) | Modes, Lifecycle, Timeline, Environment, Entity, Shell |
 | [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 31 sections |
 | [Graph: Script function (part 2, from Scenes)](graph-behavior-function-2.md) | 23 sections |
-| [Graph: Script function (part 3, from Sockets)](graph-behavior-function-3.md) | 19 sections |
+| [Graph: Script function (part 3, from Sockets)](graph-behavior-function-3.md) | 20 sections |
 | [Graph: Shared script function (part 1, from Shared script function)](graph-behavior-library-1.md) | 21 sections |
 | [Graph: Shared script function (part 2, from Input)](graph-behavior-library-2.md) | 24 sections |
-| [Graph: Shared script function (part 3, from Parts)](graph-behavior-library-3.md) | 17 sections |
+| [Graph: Shared script function (part 3, from Parts)](graph-behavior-library-3.md) | 18 sections |
 | [Graph: Material graph](graph-material.md) | Material graph, Inputs, Lighting, Maths, Vectors, Textures, Utility, Functions, Output |
 | [Graph: Material function](graph-material-function.md) | Material function, Interface, Inputs, Lighting, Maths, Vectors, Textures, Utility, Functions |
 | [Graph: Particle system](graph-effect.md) | 82 sections |

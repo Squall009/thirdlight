@@ -1,8 +1,115 @@
-# Script API types (from `BehaviorTimeline`)
+# Script API types (from `BehaviorModes`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-modes"></a>
+## `BehaviorModes`
+
+```ts
+/**
+ * `ctx.modes` — the project's game modes. A mode decides the
+ * active input maps, the live camera, the UI documents shown and the behavior
+ * groups that tick; a switch changes them together in one step, without a
+ * scene load. `switch` applies at the next step boundary; the enter/exit
+ * events are read in the step the switch applied (intent phase), like UI
+ * events. A game without modes answers '' / false.
+ */
+export interface BehaviorModes {
+  /**
+   * The current game mode ('' when the project has none).
+   * @graphPure
+   * @graphNode Current mode
+   */
+  current(): string;
+  /**
+   * The mode before the current one ('' at the start of a run).
+   * @graphPure
+   * @graphNode Previous mode
+   */
+  previous(): string;
+  /**
+   * The current mode is this one.
+   * @graphPure
+   * @graphNode Mode is
+   * @graphLabel modeId mode
+   */
+  is(modeId: string): boolean;
+  /**
+   * Switch to a game mode at the next step (its input maps, camera, UI documents and ticking groups together; no scene load). `false` for a mode the project does not have or a bad transition.
+   * @graphNode Switch mode
+   * @graphLabel modeId mode
+   */
+  switch(modeId: string, transition?: BehaviorModeTransition): boolean;
+  /**
+   * This step's enter and exit events (the step a switch applied in), in order.
+   * @graphPure
+   * @graphNode Mode events
+   */
+  events(): readonly BehaviorModeEvent[];
+  /**
+   * A mode was entered this step (this one, or any when empty).
+   * @graphPure
+   * @graphNode Mode entered
+   * @graphLabel modeId mode
+   */
+  entered(modeId?: string): boolean;
+  /**
+   * A mode ended this step (this one, or any when empty).
+   * @graphPure
+   * @graphNode Mode exited
+   * @graphLabel modeId mode
+   */
+  exited(modeId?: string): boolean;
+  /**
+   * Seconds since the current mode was entered.
+   * @graphPure
+   * @graphNode Time in mode
+   */
+  time(): number;
+}
+```
+
+<a id="script-type-behavior-lifecycle"></a>
+## `BehaviorLifecycle`
+
+```ts
+/**
+ * `ctx.lifecycle` — the engine's run lifecycle: respawn the
+ * character at a player spawn and restart the run. Winning, losing and what a
+ * death means are the game's own rules (scripts); this is only the mechanism.
+ */
+export interface BehaviorLifecycle {
+  /**
+   * Move a player character (a controller's object: `entityId`, absent: this script's own character, else the first player's) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn.
+   * @graphNode Respawn player
+   * @graphLabel spawnId spawn
+   * @graphLabel entityId player
+   */
+  respawn(spawnId?: string, entityId?: string): boolean;
+  /**
+   * Make a player spawn (an object with the Player spawn component) the one respawn uses.
+   * @graphNode Set spawn point
+   * @graphLabel spawnId spawn
+   */
+  setSpawn(spawnId: string): boolean;
+  /**
+   * The active player spawn ('' when there is none: respawn then uses where the player started).
+   * @graphPure
+   * @graphNode Spawn point
+   */
+  spawnPoint(): string;
+  /**
+   * Deprecated: the engine does not know what a run restart is. Restarts the run at the next step (scenes,
+   * objects, scripts, cameras, UI and the start mode as at the start) and writes one Problems line per Play;
+   * reload scenes with `ctx.scenes.reload` and reset what the game keeps itself.
+   * @deprecated Use `ctx.scenes.reload(sceneId)`.
+   * @graphNode Restart run (deprecated)
+   */
+  restart(): boolean;
+}
+```
 
 <a id="script-type-behavior-timeline"></a>
 ## `BehaviorTimeline`
@@ -559,7 +666,7 @@ export interface NetSentRecord {
 ## `OnlineEntry`
 
 ```ts
-export type OnlineEntry = OnlineJoinEntry | OnlineLeaveEntry;
+export type OnlineEntry = OnlineJoinEntry | OnlineLeaveEntry | OnlineHostedEntry | OnlineGamesEntry;
 ```
 
 <a id="script-type-jump-phase"></a>
@@ -1202,104 +1309,5 @@ export interface AudioFinishedEvent {
 export interface AudioMusicOptions {
   /** What the track belongs to (`object`; see `AudioPlayOptions.owner`): when it goes, the music is released over the track's fade. */
   owner?: 'object' | 'scene' | 'none';
-}
-```
-
-<a id="script-type-audio-stinger-options"></a>
-## `AudioStingerOptions`
-
-```ts
-/** Options of `ctx.audio.stinger`. */
-export interface AudioStingerOptions {
-  /** 0–1 (1). */
-  volume?: number;
-  /** The music's level under it, 0–1 (0.3). */
-  duck?: number;
-  /** Seconds to duck and to come back (0.25). */
-  fade?: number;
-  /** How late it may still start, in ms (500; see `AudioPlayOptions.maxLateMs`). */
-  maxLateMs?: number;
-  /** What it belongs to (`object`; see `AudioPlayOptions.owner`). */
-  owner?: 'object' | 'scene' | 'none';
-  /** Seconds it fades out over when its owner stops it (0). */
-  fadeOut?: number;
-}
-```
-
-<a id="script-type-audio-music-state"></a>
-## `AudioMusicState`
-
-```ts
-/** A script's view of the music (`ctx.audio.musicState()`). */
-export interface AudioMusicState {
-  /** Who picks the track: the scripts (after `music`), or the host (`flow`: the engine has no level flow, so nothing plays then). */
-  readonly owner: 'script' | 'flow';
-  /** The scripts' track (null: silence, or the host owns it). */
-  readonly track: string | null;
-  /** The music duck now (1 = not ducked). */
-  readonly duck: number;
-}
-```
-
-<a id="script-type-effect-params-result"></a>
-## `EffectParamsResult`
-
-```ts
-/** `ctx.effects.setParams`' answer: the parameters changed, or why none was. */
-export type EffectParamsResult = { readonly ok: true; readonly changed: number } | { readonly ok: false; readonly reason: EffectParamsRefusal; readonly message: string };
-```
-
-<a id="script-type-debug-command-options"></a>
-## `DebugCommandOptions`
-
-```ts
-/** How a script declares a debug command (`ctx.debug.command(name, options)`). */
-export interface DebugCommandOptions {
-  /** One line the console and tools show (at most 120 characters). */
-  readonly description?: string;
-  /** The arguments in order (at most 8; the console also takes them by position). */
-  readonly args?: readonly DebugCommandArgSpec[];
-}
-```
-
-<a id="script-type-debug-command-args"></a>
-## `DebugCommandArgs`
-
-```ts
-/** The arguments of one debug command call. */
-export type DebugCommandArgs = Readonly<Record<string, DebugCommandArg>>;
-```
-
-<a id="script-type-spline-pose"></a>
-## `SplinePose`
-
-```ts
-/** A place on a spline and its cross-section (world metres, unit vectors). */
-export interface SplinePose {
-  /** Metres along the curve from its start (wrapped on a closed curve, clamped on an open one). */
-  readonly distance: number;
-  readonly position: readonly [number, number, number];
-  /** Along the curve. */
-  readonly tangent: readonly [number, number, number];
-  /** Across to the right, turned by the roll. */
-  readonly right: readonly [number, number, number];
-  readonly up: readonly [number, number, number];
-  /** Metres across, and degrees of roll. */
-  readonly width: number;
-  readonly roll: number;
-}
-```
-
-<a id="script-type-spline-nearest-info"></a>
-## `SplineNearestInfo`
-
-```ts
-/** The nearest place on a spline to a point. */
-export interface SplineNearestInfo {
-  /** Metres along the curve. */
-  readonly distance: number;
-  readonly position: readonly [number, number, number];
-  /** Metres from the point to the curve. */
-  readonly offset: number;
 }
 ```

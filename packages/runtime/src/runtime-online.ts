@@ -22,6 +22,7 @@ import { isPlainObject } from '@thirdlight/shared';
 import type { ActionFrame } from './actions';
 import { yawOf } from './character-moves';
 import type { OnlineEntry } from './online/entries';
+import { onlineApi } from './online/api';
 import { OnlineCalls } from './online/calls';
 import { EVENT, type CopyOrigin, type OnlineGame } from './online/game';
 import { OnlineGuest } from './online/guest';
@@ -38,6 +39,7 @@ import type { JoinOptions, OnlineControl, OnlineSetup, OnlineView } from './onli
 import type { SceneRequestOf } from './runtime-scenes';
 import type { TransformState } from './types';
 import type { PrimitiveEventRecord } from './types-behavior';
+import type { BehaviorOnline, OnlineGameFound, OnlineHosted, OnlineHostOptions } from './types-online';
 
 const NOBODY: ReadonlySet<string> = new Set();
 const NO_MACHINES: ReadonlySet<number> = new Set();
@@ -50,6 +52,12 @@ const SILENT_PORT: SessionPort = Object.freeze({ bind: () => undefined, open: ()
 export class RuntimeOnline implements OnlineControl {
   /** The objects another machine decides, with what is under them: a new set whenever it changed. */
   away: ReadonlySet<string> = NOBODY;
+  /** `ctx.online`. */
+  readonly api: BehaviorOnline;
+  /** The server this machine started beside its game, and the games it found on the local network. */
+  private host_: OnlineHosted | null = null;
+  private games: readonly OnlineGameFound[] = [];
+  private hostPassword = '';
   /** What waits for a frame. */
   readonly inbox: OnlineInbox;
   /** Where the calls of scripts are made. */
@@ -88,7 +96,7 @@ export class RuntimeOnline implements OnlineControl {
     this.inbox = new OnlineInbox(recorded);
     this.port.bind((e) => this.inbox.heard(e));
     this.objects = new OnlineObjects(rt);
-    this.calls = new OnlineCalls({ game: rt, objects: this.objects, table: () => this.table, fields: () => (this.asked ??= rt.fields()), sendAway: (slot) => this.sendAway(slot), machineOf: (slot) => this.served?.machineOf(slot), machines: () => this.served?.playing ?? NO_MACHINES });
+    this.calls = new OnlineCalls({ game: rt, objects: this.objects, table: () => this.table, fields: () => (this.asked ??= rt.fields()), sendAway: (slot) => this.sendAway(slot), machineOf: (slot) => this.served?.machineOf(slot) ?? this.joined?.machineOf(slot), machines: () => this.served?.playing ?? NO_MACHINES });
     rt.dialogue.tellSets((name, value) => this.calls.variableSet(name, value));
     const state = onlineState(rt);
     // Which scenes are in and who plays come first: everything else is about them.
@@ -98,6 +106,22 @@ export class RuntimeOnline implements OnlineControl {
     this.world = this.buildWorld(whole);
     if (setup.server !== undefined) this.served = new OnlineServed(this.port, this.build, setup.server, rt, this.objects, this.tableFor(SERVER, MACHINES_MAX), (text) => setup.log?.(text));
     if (this.served !== null) rt.dialogue.serve(() => this.calls.audience());
+    const hosting = recorded ? undefined : setup.hosting;
+    this.api = onlineApi({
+      view: () => this.view(),
+      options: () => this.served?.rules.options ?? this.joined?.session.welcome?.options ?? setup.options ?? {},
+      join: (to) => this.join(to),
+      leave: () => this.leave(),
+      canHost: setup.hosting !== undefined,
+      host: (options) => this.host(options),
+      hosted: () => this.host_,
+      find: (on) => {
+        hosting?.find(on);
+        return setup.hosting !== undefined;
+      },
+      games: () => this.games,
+      showTo: (slot) => this.calls.showTo(slot),
+    });
   }
 
   // ---- The host --------------------------------------------------------------
@@ -118,8 +142,26 @@ export class RuntimeOnline implements OnlineControl {
     return this.inbox.ask({ op: 'join', address: to.address, ...(to.names !== undefined ? { names: to.names } : {}) }, to.password);
   }
 
+  /** Leave the server; the one this machine started goes with its player. */
   leave(): void {
     this.inbox.ask({ op: 'leave' });
+    if (!this.recorded && this.host_ !== null) this.setup.hosting?.stop();
+  }
+
+  /** Start a server beside this game: it joins once that is open. */
+  private host(options: OnlineHostOptions): boolean {
+    if (this.setup.hosting === undefined || this.table !== null || this.host_?.state === 'starting' || this.host_?.state === 'open') return false;
+    this.hostPassword = options.password ?? '';
+    if (!this.recorded) this.setup.hosting.host(options);
+    return true;
+  }
+
+  hosted(how: OnlineHosted | null, address?: string): void {
+    this.inbox.ask({ op: 'hosted', hosted: how, ...(address !== undefined ? { address } : {}) }, this.hostPassword);
+  }
+
+  found(games: readonly OnlineGameFound[]): void {
+    this.inbox.ask({ op: 'games', games });
   }
 
   kick(slot: number, reason = '', ban = false): boolean {
@@ -199,12 +241,20 @@ export class RuntimeOnline implements OnlineControl {
     (this.served?.session ?? this.joined?.session)?.send();
   }
 
-  private heed(e: OnlineEntry, local: number): void {
+  private heed(entry: OnlineEntry, local: number): void {
     if (this.served !== null) return;
+    if (entry.op === 'games') {
+      this.games = entry.games;
+      return;
+    }
+    if (entry.op === 'hosted') this.host_ = entry.hosted;
+    // Its own server is joined as soon as it is open.
+    const e = entry.op !== 'hosted' ? entry : entry.address !== undefined ? ({ op: 'join', address: entry.address } as const) : null;
+    if (e === null) return;
     this.joined?.session.leave();
     this.joined = null;
     if (e.op === 'leave') return;
-    const names = e.names ?? this.rt.players.view().filter((p) => p.local).map((p) => p.name);
+    const names = ('names' in e ? e.names : undefined) ?? this.rt.players.view().filter((p) => p.local).map((p) => p.name);
     this.ended = null;
     this.local = local;
     const who = { address: e.address, id: this.setup.playerId ?? 'player', names: names.length > 0 ? names : [''], password: this.inbox.password() };

@@ -411,6 +411,8 @@ export interface StepContext {
   readonly capsule?: CapsuleControl;
   /** Who plays the game (`ctx.players`). */
   readonly players?: import('./types-players').BehaviorPlayers;
+  /** Playing with others over a network (`ctx.online`). */
+  readonly online?: import('./types-online').BehaviorOnline;
   /** This step's frame with the input of the player an object belongs to in place of its own (absent: everybody reads `action`). */
   readonly actionFor?: (entityId: string) => ActionFrame;
   /** That player's input as scripts read it, with their own device (null: the object's is the step's own, `action`). */

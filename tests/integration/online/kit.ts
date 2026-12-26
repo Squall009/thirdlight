@@ -212,7 +212,7 @@ export class Party {
 
   /** A player's machine, on its own until it joins. */
   player(playerId: string, more: Any = {}): Promise<Machine> {
-    return this.machine(1000 * this.machines.length, { ...more, online: { playerId } });
+    return this.machine(1000 * this.machines.length, { ...more, online: { playerId, ...more.online } });
   }
 
   /** What a machine ran on, played again with no connection up to where it is now. */
@@ -232,10 +232,17 @@ export class Party {
       this.seconds += DT;
       this.steps += 1;
       this.wire.pass(1000 * DT);
-      for (const m of this.machines) if (!m.game.frame(this.seconds)) throw new Error(`a machine stopped: ${JSON.stringify(m.errors()).slice(0, 2000)}`);
+      for (const m of [...this.machines]) if (!m.game.frame(this.seconds)) await this.over(m);
       each?.(this.steps);
       if (i % 10 === 0) await new Promise((r) => setImmediate(r));
     }
+  }
+
+  /** A game that was quit is closed, as its host does it; any other end is a mistake. */
+  private async over(m: Machine): Promise<void> {
+    if (m.game.ended !== 'quit') throw new Error(`a machine stopped: ${JSON.stringify(m.errors()).slice(0, 2000)}`);
+    this.machines.splice(this.machines.indexOf(m), 1);
+    await m.game.dispose();
   }
 
   /** Run until something is so (at most `seconds`). */

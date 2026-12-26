@@ -45,11 +45,15 @@ interface Rule {
   /**
    * Whose what it changes is. `character`: a player character's, the one such
    * a call means when it names none; `edit`: the world's, for the server to
-   * put in order; `sound`: the world's at a place, else the screen's.
+   * put in order; `sound`: the world's at a place, else the screen's;
+   * `machine`: the machine's of whoever the script heard, else this one's.
    */
-  readonly of: 'object' | 'character' | 'game' | 'world' | 'screen' | 'edit' | 'sound';
-  /** The argument that names the object. */
+  readonly of: 'object' | 'character' | 'game' | 'world' | 'screen' | 'edit' | 'sound' | 'machine';
+  /** The argument that names the object, or (`within`) the options object whose field of this name does. */
   readonly arg: number;
+  readonly within?: string;
+  /** What comes of it is followed here too, wherever it is done: it answers with a number to ask by. */
+  readonly followed?: true;
   /** What it answers when another machine does it. */
   readonly answer: unknown;
   /** The part of the object it changes. */
@@ -94,7 +98,8 @@ const RULES: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
   animator: { set: animator, trigger: animator, play: animator, setLookTarget: animator, setLookPoint: animator, setLookWeight: animator, setSpeed: animator, setMorph: animator },
   sprite: { play: sprite, queue: sprite, stop: { ...sprite, answer: undefined }, show: sprite, setSpeed: sprite, setDirection: sprite, face: sprite, setSheet: sprite },
   character: {
-    impulse: character(1), letGo: character(0), place: character(2, { served: true }), stop: character(0), turn: character(1),
+    impulse: character(1), letGo: character(0), place: character(2, { served: true }), stop: character(0, { followed: true }), turn: character(1),
+    walkTo: character(1, { within: 'entityId', followed: true }),
     setEnabled: character(1), setStance: character(1), setPlane: character(0),
   },
   lifecycle: { respawn: character(1, { served: true }), setSpawn: game(), restart: game() },
@@ -125,6 +130,7 @@ const RULES: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
   modes: { switch: stays('mode') },
   dialogue: { start: screen(), stop: screen(), advance: screen(), choose: screen(), resume: screen(), set: game() },
   voxel: { set: edit, dig: edit, paint: edit },
+  app: { quit: { of: 'machine', arg: -1, answer: Object.freeze({ ok: true }) } },
 };
 const ruleOf = (api: string, method: string): Rule | undefined => (Object.hasOwn(RULES, api) && Object.hasOwn(RULES[api]!, method) ? RULES[api]![method] : undefined);
 
@@ -164,6 +170,8 @@ interface Call {
  */
 type Alike = readonly number[] | null;
 const NOBODY_ELSE: Alike = Object.freeze([]);
+/** No machine: that of a player who is not there, or not any more. */
+const NOWHERE = -1;
 
 /** Who asked for a change passes it on at most this often: objects change hands while it is on its way. */
 const PASSED_MAX = 3;
@@ -183,7 +191,7 @@ export interface CallsHost {
   fields(): PropertyDescriptorMap;
   /** A player leaves the game played together: whether they were in it. */
   sendAway(slot: number): boolean;
-  /** The machine a player is at (undefined: nobody has that number, or this is no server), and every player's machine. */
+  /** The machine a player is at (undefined: nobody has that number), and on a server every player's machine. */
   machineOf(slot: number): number | undefined;
   machines(): ReadonlySet<number>;
 }
@@ -195,8 +203,10 @@ export class OnlineCalls {
   private acting: string | null = null;
   /** On a server: the machines of the players it read the input of. */
   private readonly reads = new Set<number>();
-  /** What was started here and told (`kind:number` → the machines that have their own), and what others started (`machine:kind:number` → the number here). */
-  private readonly told = new Map<string, readonly number[]>();
+  /** The one machine whose screen it speaks to (null: whoever it is for anyway). */
+  private only: number | null = null;
+  /** What was started here and told (`kind:number` → the one machine told, or those of the others that have their own), and what others started (`machine:kind:number` → the number here). */
+  private readonly told = new Map<string, number | readonly number[]>();
   private readonly theirs = new Map<string, number>();
   /** The step a script of this machine last wrote a part of an object that is not networked (`part:id`). */
   private readonly wrote = new Map<string, number>();
@@ -226,6 +236,7 @@ export class OnlineCalls {
     const callerIs = fields['callerIs']?.value as ((id: string | null) => void) | undefined;
     put('callerIs', (id: string | null): void => {
       this.acting = id;
+      this.only = null;
       if (this.reads.size > 0) this.reads.clear();
       callerIs?.(id);
     });
@@ -302,18 +313,25 @@ export class OnlineCalls {
     return this.reads.size === 0 ? null : [...this.reads];
   }
 
+  /** What the script that runs now puts on the screen from here on is for this player's machine (0: for whoever it is for anyway); false: they are not here, and it is for nobody. */
+  showTo(slot: number): boolean {
+    const machine = slot === 0 || this.host.table() === null ? null : this.host.machineOf(slot);
+    this.only = machine === undefined ? NOWHERE : machine;
+    return machine !== undefined;
+  }
+
   /** The script that runs now, on a server, found these players using an action or saw what they clicked. */
   read(slots: readonly number[]): void {
-    for (const slot of slots) {
-      const machine = this.host.machineOf(slot);
-      if (machine !== undefined) this.reads.add(machine);
-    }
+    if (this.host.table()?.machine !== SERVER) return;
+    // Who left right after it was heard all the same.
+    for (const slot of slots) this.reads.add(this.host.machineOf(slot) ?? NOWHERE);
   }
 
   /** The machines whose screens what the script that runs now starts is on: everybody's; of a script that runs everywhere, those of whoever it heard. */
   audience(): ReadonlySet<number> {
     const table = this.host.table();
-    return table !== null && !this.alone(table) && this.reads.size > 0 ? new Set(this.reads) : this.host.machines();
+    const those = this.only !== null ? [this.only] : table !== null && !this.alone(table) && this.reads.size > 0 ? [...this.reads] : null;
+    return those === null ? this.host.machines() : new Set(those.filter((machine) => machine !== NOWHERE));
   }
 
   /** What a script reads of what players at other machines did. */
@@ -346,6 +364,13 @@ export class OnlineCalls {
       if (of === 'character') return call.make();
       of = 'world';
     }
+    if (this.only !== null && passed === 0 && (of === 'world' || of === 'screen')) return this.forOne(table, rule, call, alike, this.only);
+    if (of === 'machine') {
+      if (!server || this.reads.size === 0) return call.make();
+      // A player's wish at their machine ends the game there, not the server.
+      if (alike?.length === 0) for (const machine of this.reads) if (machine !== NOWHERE) table.tell(EVENT.call, { ...pack(call), w: 1 }, machine);
+      return rule.answer;
+    }
     if (of === 'game') {
       if (server) return call.make();
       if (alike !== null) this.ask(table, SERVER, call, passed);
@@ -356,7 +381,8 @@ export class OnlineCalls {
     if (rule.takes !== undefined && typeof call.args[0] === 'number') {
       // Who was told of its start is told how it goes on, whatever made the script do it.
       const theirs = this.told.get(`${rule.takes}:${call.args[0]}`);
-      if (theirs !== undefined) this.others(table, call, theirs);
+      if (typeof theirs === 'number') table.tell(EVENT.call, { ...pack(call), w: 1 }, theirs);
+      else if (theirs !== undefined) this.others(table, call, theirs);
     } else if (alike === null) return made;
     else if (of === 'edit') {
       if (server) this.others(table, call, alike);
@@ -365,15 +391,27 @@ export class OnlineCalls {
       if (rule.stays !== undefined) this.stand(rule, call);
       else {
         this.others(table, call, alike, typeof made === 'number' ? made : undefined);
-        if (rule.makes !== undefined) keep(this.told, `${rule.makes}:${String(made)}`, alike);
+        if (rule.makes !== undefined) keep<number | readonly number[]>(this.told, `${rule.makes}:${String(made)}`, alike);
       }
     }
     return made;
   }
 
+  /** A call for one machine's screen: made there, and on a server, whose own screen nobody sees, for its number. */
+  private forOne(table: Replica, rule: Rule, call: Call, alike: Alike, machine: number): unknown {
+    if (machine === table.machine) return call.make();
+    const made = machine !== NOWHERE && table.machine === SERVER ? call.make() : rule.makes !== undefined ? 0 : rule.answer;
+    if (machine === NOWHERE || made === false || alike === null || alike.includes(machine)) return made;
+    const number = typeof made === 'number' && made > 0 ? made : undefined;
+    table.tell(EVENT.call, { ...pack(call), w: 1, ...(number !== undefined ? { h: number } : {}) }, machine);
+    if (rule.makes !== undefined && number !== undefined) keep<number | readonly number[]>(this.told, `${rule.makes}:${number}`, machine);
+    return made;
+  }
+
   /** The object a call is about (null: it names none). */
   private subject(rule: Rule, args: Args): string | null {
-    const id = args[rule.arg];
+    const named = args[rule.arg];
+    const id = rule.within === undefined ? named : isPlainObject(named) ? named[rule.within] : undefined;
     if (typeof id === 'string' && id !== '') return id;
     return rule.of === 'character' ? this.host.game.chars.controllers.meant ?? null : null;
   }
@@ -384,10 +422,10 @@ export class OnlineCalls {
     if (owner === table.machine || (owner !== null && server && rule.served === true)) return call.make();
     if (owner !== null) {
       if (alike?.includes(owner) === false) {
-        call.args[rule.arg] = id;
+        call.args[rule.arg] = rule.within === undefined ? id : { ...(call.args[rule.arg] as object | undefined), [rule.within]: id };
         this.ask(table, rule.served === true ? SERVER : owner, call, passed);
       }
-      return rule.answer;
+      return rule.followed === true ? call.make() : rule.answer;
     }
     const made = call.make();
     if (made === false || (isPlainObject(made) && made['ok'] === false)) return made;

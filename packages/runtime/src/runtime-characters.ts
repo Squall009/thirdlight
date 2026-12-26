@@ -207,7 +207,7 @@ export class RuntimeCharacters {
       channels: (id) => host.phases.channelsOf(id), placeFacing: (id, degrees) => this.placement.of(id)?.placeFacing(degrees), turn: (id, yaw) => this.placement.of(id)?.turn(yaw),
       canPlace: () => sim.physics3d !== undefined, addImpulse: (id, v) => controllers.addImpulse(id, v), letGo: (id) => controllers.askLetGo(id),
       intentsChanged: () => host.phases.changed(), warn: (message) => faults.log('thirdlight.runtime:character', 'warn', message), loading: () => host.scenes.anyLoading(), moveAction: (id) => controllers.actionsOf(id)?.move,
-      setPlane: (id, plane) => this.planes.request(id, plane), hasStance: (id, stance) => controllers.hasStance(id, stance),
+      setPlane: (id, plane) => this.planes.request(id, plane), hasStance: (id, stance) => controllers.hasStance(id, stance), elsewhere: (id) => host.online?.away.has(id) === true,
     });
     const colliders = this.colliders;
     this.planes = new PlaneLocks({

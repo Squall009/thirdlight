@@ -49,6 +49,7 @@ import type {
   SimulationPhase,
 } from './types';
 import type { PrimitiveEventRecord } from './types-behavior';
+import type { BehaviorOnline } from './types-online';
 import type { SystemFamilies } from '@thirdlight/shared';
 
 /** No primitives' events (a game without gameplay blocks). */
@@ -74,6 +75,8 @@ export interface ScriptContextParts {
   readonly views: RuntimeViews;
   /** Who plays (`ctx.players`), and whose input an object's scripts read. */
   readonly players: RuntimePlayers;
+  /** `ctx.online`. */
+  online(): BehaviorOnline;
   readonly sockets: BehaviorSockets;
   /** `ctx.input.setCursor` (the cursor channel). */
   readonly cursor: unknown;
@@ -196,6 +199,8 @@ function contextFields(p: ScriptContextParts, phase: SimulationPhase, modes: Beh
   // Who plays the game (ctx.players), and the input of the player an object belongs to (ctx.input, ctx.action).
   const players = p.players;
   fields['players'] = { value: players.api, enumerable: true };
+  // Playing with others (ctx.online).
+  fields['online'] = { get: () => p.online(), enumerable: true };
   fields['actionFor'] = { value: (entityId: string) => players.frameFor(entityId), enumerable: true };
   fields['inputFor'] = { value: (entityId: string) => players.inputFor(entityId), enumerable: true };
   if (players.callerIs !== null) fields['callerIs'] = { value: players.callerIs, enumerable: true };

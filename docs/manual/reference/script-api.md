@@ -83,6 +83,7 @@ What `step(state, ctx)` and the other callbacks receive. A member's own page sec
 | `ctx.assets?` | property | `BehaviorAssets \| undefined` | [`BehaviorAssets`](script-types-behavior-nav.md#script-type-behavior-assets) | Load assets by id, address or label and release them: a handle's state says when they are ready (the game never waits for a load); release every handle you load. |
 | `ctx.net?` | property | `BehaviorNet \| undefined` | [`BehaviorNet`](script-types-behavior-nav.md#script-type-behavior-net) | Connections to the project's network endpoints (Project Settings → Network), opened by id: send binary messages, read this step's events (open, message, close, error) in the order they arrived. |
 | `ctx.players?` | property | `BehaviorPlayers \| undefined` | [`BehaviorPlayers`](script-types-behavior-nav.md#script-type-behavior-players) | Who plays: everybody in the game, the character each drives and their input, who joined and left since the last step; let players join, leave and drive something else (Project Settings → Players). |
+| `ctx.online?` | property | `BehaviorOnline \| undefined` | [`BehaviorOnline`](script-types-behavior-nav.md#script-type-behavior-online) | Playing with others over a network: join, host and leave a game, its options, and whose screen a call is for. |
 | `ctx.ui?` | property | `BehaviorUi \| undefined` | [`BehaviorUi`](script-types-behavior-nav.md#script-type-behavior-ui) | The project UI — publish view-model values, show and hide UI documents, read the step's UI events. |
 | `ctx.stats?` | property | `BehaviorStats \| undefined` | [`BehaviorStats`](script-types-behavior-nav.md#script-type-behavior-stats) | How the game runs on this device (read-only): fps, frame, CPU and GPU times (average and worst over the last window; GPU null where not measured), draw calls, triangles, resident texture bytes against the budget, geometry bytes, objects, the quality level. |
 | `ctx.display?` | property | `BehaviorDisplay \| undefined` | [`BehaviorDisplay`](script-types-behavior-nav.md#script-type-behavior-display) | The frame-rate cap: the most frames per second the page draws (30, 60, 120 or none) — read it and set it. |
@@ -90,12 +91,12 @@ What `step(state, ctx)` and the other callbacks receive. A member's own page sec
 | `ctx.app` | property | `BehaviorApp` | [`BehaviorApp`](script-types-behavior-nav.md#script-type-behavior-app) | Whether this build can quit itself (`canQuit`: true only in a desktop build outside Play) and `quit()` to request closing after this step finishes and pending saves settle. |
 | `ctx.lighting?` | property | `BehaviorLighting \| undefined` | [`BehaviorLighting`](script-types-behavior-nav.md#script-type-behavior-lighting) | The lighting on this device: the quality level's lighting tier, whether it runs live, whether it has settled, and `justSettled` in the step after it settled. |
 | `ctx.dialogue?` | property | `BehaviorDialogue \| undefined` | [`BehaviorDialogue`](script-types-behavior-nav.md#script-type-behavior-dialogue) | Conversations — start a dialogue, advance, choose, skip seen lines, auto-advance, dialogue variables, the backlog and the events of lines, choices and signals. |
-| `ctx.modes?` | property | `BehaviorModes \| undefined` | [`BehaviorModes`](script-types-behavior-nav.md#script-type-behavior-modes) | The game modes — the current mode, switching (input maps, camera, UI, ticking groups together), enter/exit events. |
-| `ctx.lifecycle?` | property | `BehaviorLifecycle \| undefined` | [`BehaviorLifecycle`](script-types-behavior-nav.md#script-type-behavior-lifecycle) | The run lifecycle — respawn the character at a spawn, restart the run. |
-| `ctx.timeline?` | property | `BehaviorTimeline \| undefined` | [`BehaviorTimeline`](script-types-behavior-timeline.md#script-type-behavior-timeline) | Timelines — play, pause, skip, seek and stop project timelines; their events and markers. |
-| `ctx.environment?` | property | `BehaviorEnvironment \| undefined` | [`BehaviorEnvironment`](script-types-behavior-timeline.md#script-type-behavior-environment) | The environment presets — switch or blend sky, fog, lights, exposure and grading at run time. |
-| `ctx.entity?` | method | `(entityId: string \| null): BehaviorEntityHandle \| null` | [`BehaviorEntityHandle`](script-types-behavior-timeline.md#script-type-behavior-entity-handle) | One loaded object by id (an object property's value, a spawned copy's id, `ctx.entityId`) — read any component (`get`: the step-start state of its script-readable fields) and write the fields marked writable (`set`: applied at the end of the step). |
-| `ctx.shell?` | property | `BehaviorShell \| undefined` | [`BehaviorShell`](script-types-behavior-timeline.md#script-type-behavior-shell) | Deprecated: the game shell's scene list — move to the next entry (the shell's nextScene action). |
+| `ctx.modes?` | property | `BehaviorModes \| undefined` | [`BehaviorModes`](script-types-behavior-modes.md#script-type-behavior-modes) | The game modes — the current mode, switching (input maps, camera, UI, ticking groups together), enter/exit events. |
+| `ctx.lifecycle?` | property | `BehaviorLifecycle \| undefined` | [`BehaviorLifecycle`](script-types-behavior-modes.md#script-type-behavior-lifecycle) | The run lifecycle — respawn the character at a spawn, restart the run. |
+| `ctx.timeline?` | property | `BehaviorTimeline \| undefined` | [`BehaviorTimeline`](script-types-behavior-modes.md#script-type-behavior-timeline) | Timelines — play, pause, skip, seek and stop project timelines; their events and markers. |
+| `ctx.environment?` | property | `BehaviorEnvironment \| undefined` | [`BehaviorEnvironment`](script-types-behavior-modes.md#script-type-behavior-environment) | The environment presets — switch or blend sky, fog, lights, exposure and grading at run time. |
+| `ctx.entity?` | method | `(entityId: string \| null): BehaviorEntityHandle \| null` | [`BehaviorEntityHandle`](script-types-behavior-modes.md#script-type-behavior-entity-handle) | One loaded object by id (an object property's value, a spawned copy's id, `ctx.entityId`) — read any component (`get`: the step-start state of its script-readable fields) and write the fields marked writable (`set`: applied at the end of the step). |
+| `ctx.shell?` | property | `BehaviorShell \| undefined` | [`BehaviorShell`](script-types-behavior-modes.md#script-type-behavior-shell) | Deprecated: the game shell's scene list — move to the next entry (the shell's nextScene action). |
 
 <a id="ctx-docs"></a>
 ## Context members in full
@@ -217,6 +218,8 @@ the socket; the events arrive as input, so a recording replays them.
 <a id="ctx-players"></a>**`ctx.players`** — Who plays: everybody in the game, the character each drives and their input, who joined and left since the last
 step; let players join, leave and drive something else (Project Settings → Players).
 
+<a id="ctx-online"></a>**`ctx.online`** — Playing with others over a network: join, host and leave a game, its options, and whose screen a call is for.
+
 <a id="ctx-ui"></a>**`ctx.ui`** — The project UI — publish view-model values, show and hide UI documents, read the step's UI events.
 
 <a id="ctx-stats"></a>**`ctx.stats`** — How the game runs on this device (read-only): fps, frame, CPU and GPU times (average and worst over the
@@ -261,7 +264,7 @@ marked writable (`set`: applied at the end of the step). Null for no id or an ob
 |---|---|---|---|---|
 | `behaviorId` | property | `string` |  |  |
 | `sourceDigest` | property | `string` |  |  |
-| `declaration` | property | `PropertyDeclaration` | [`PropertyDeclaration`](script-types-behavior-timeline.md#script-type-property-declaration) |  |
+| `declaration` | property | `PropertyDeclaration` | [`PropertyDeclaration`](script-types-behavior-modes.md#script-type-property-declaration) |  |
 | `enginePins` | property | `readonly BehaviorEnginePin[]` |  |  |
 
 <a id="script-behavior-instance-info"></a>

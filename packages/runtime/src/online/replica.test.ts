@@ -348,19 +348,19 @@ describe('objects kept the same on every machine', () => {
     const g = new Game([{ id: 'hero' }]);
     const a = g.join(1);
     const { counters } = g.server.world;
-    counters.set('coins', 3);
+    counters.set('shells', 3);
     counters.set('keys', 1);
     g.run(20);
-    expect([...a.world.counters]).toEqual([['coins', 3], ['keys', 1]]);
+    expect([...a.world.counters]).toEqual([['shells', 3], ['keys', 1]]);
     // One of many changes: that one is told.
     for (let i = 0; i < 200; i += 1) counters.set(`door ${i}`, i);
     g.run(20);
-    counters.set('coins', 4);
+    counters.set('shells', 4);
     counters.delete('keys');
     g.run(1);
     const told = g.server.world.replica.news(1, new Map(a.told));
     g.run(20);
-    expect([a.world.counters.get('coins'), a.world.counters.has('keys'), a.world.counters.size]).toEqual([4, false, 201]);
+    expect([a.world.counters.get('shells'), a.world.counters.has('keys'), a.world.counters.size]).toEqual([4, false, 201]);
     expect(told.reduce((n, s) => n + s.byteLength, 0)).toBeLessThan(60);
     const b = g.join(2);
     g.run(20);

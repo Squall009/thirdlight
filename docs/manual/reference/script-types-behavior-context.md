@@ -183,6 +183,8 @@ export interface BehaviorContext {
    * step; let players join, leave and drive something else (Project Settings → Players).
    */
   readonly players?: BehaviorPlayers;
+  /** Playing with others over a network: join, host and leave a game, its options, and whose screen a call is for. */
+  readonly online?: BehaviorOnline;
   /** The project UI — publish view-model values, show and hide UI documents, read the step's UI events. */
   readonly ui?: BehaviorUi;
   /**

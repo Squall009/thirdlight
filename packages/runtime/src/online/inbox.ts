@@ -47,7 +47,8 @@ export class OnlineInbox {
     if (!checked.ok) return checked.message;
     if (this.entries.length >= MAX_FRAME_ONLINE_ENTRIES) return 'too much was asked for at once';
     this.entries.push(checked.entry);
-    if (checked.entry.op === 'join') this.passwords.push(password);
+    // Every entry that joins takes one out again.
+    if (checked.entry.op === 'join' || (checked.entry.op === 'hosted' && checked.entry.address !== undefined)) this.passwords.push(password);
     return null;
   }
 

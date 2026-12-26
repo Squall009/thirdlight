@@ -30,9 +30,8 @@ export interface GameFolder {
   importModule(path: string): Promise<unknown>;
 }
 
-export function sha256Hex(bytes: Uint8Array): Promise<string> {
-  return Promise.resolve(createHash('sha256').update(bytes).digest('hex'));
-}
+/** Node's own SHA-256: a build's files can be large. */
+const hashOf = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
 /** The absolute path of a build file (throws on a path that is not one of a build's). */
 export function buildFilePath(root: string, path: string): string {
@@ -48,7 +47,7 @@ async function read(root: string, path: string): Promise<ArrayBuffer> {
 /** Open an exported game's folder. Throws with a line for the operator when it is not one, or a file of it changed. */
 export async function openGameFolder(folder: string): Promise<GameFolder> {
   const root = resolve(folder);
-  const io: SceneCatalogIo = { read: (path) => read(root, path), sha256Hex };
+  const io: SceneCatalogIo = { read: (path) => read(root, path), sha256Hex: (bytes) => Promise.resolve(hashOf(bytes)) };
   let doc: unknown;
   try {
     doc = JSON.parse(new TextDecoder().decode(await io.read('manifest.json')));
@@ -57,7 +56,7 @@ export async function openGameFolder(folder: string): Promise<GameFolder> {
   }
   const content = await openRuntimeContent<GamePageManifest>(doc, io);
   const sceneBytes = new Uint8Array(await io.read('scene.json'));
-  if ((await sha256Hex(sceneBytes)) !== content.manifest.sceneDigest) throw new Error('scene.json is not the one this build was made with');
+  if (hashOf(sceneBytes) !== content.manifest.sceneDigest) throw new Error('scene.json is not the one this build was made with');
   return {
     root,
     content,

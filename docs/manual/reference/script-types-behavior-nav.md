@@ -679,6 +679,98 @@ export interface BehaviorPlayers {
 }
 ```
 
+<a id="script-type-behavior-online"></a>
+## `BehaviorOnline`
+
+```ts
+/**
+ * `ctx.online` — playing with others over a network. One machine is the
+ * server: a program of its own, or the one a player's game starts beside
+ * itself when they host. Everybody else joins it, the player who hosts too.
+ *
+ * Every machine runs the game. What an object with the Sharing component (or
+ * one that has it by itself: a character, a mover, something with health) is
+ * and does is decided on one machine and shown on all of them; its script
+ * runs there. A script on any other object runs on every machine.
+ */
+export interface BehaviorOnline {
+  /**
+   * How this machine plays: `alone` (no server), `server` (it runs the game and nobody plays at it), `connecting`,
+   * `loading`, `in` (it plays on a server) or `lost` (the connection is gone and tried again).
+   * @graphNode Online state
+   */
+  readonly state: OnlineState;
+  /**
+   * The server's name and its words to whoever joins (null while on none).
+   * @graphNode Server
+   */
+  readonly server: { readonly name: string; readonly message: string } | null;
+  /**
+   * The way to the server and back, in milliseconds (null while not on one).
+   * @graphNode Ping
+   */
+  readonly ping: number | null;
+  /**
+   * Why the last game online ended, or could not be joined (null: it did not, or the player left): a short word and a
+   * sentence for the player.
+   * @graphNode Why online ended
+   */
+  readonly ended: { readonly code: string; readonly message: string } | null;
+  /**
+   * The value of one of the game's options, as whoever runs the server set it (alone: its default; null: there is no such option).
+   * @graphPure
+   * @graphNode Game option
+   * @graphLabel id option
+   */
+  option(id: string): OnlineOptionValue | null;
+  /**
+   * Join a server by its address (`192.168.1.20`, `play.example.com:27750`): this machine's game starts over as the server's. False: it cannot be tried.
+   * @graphNode Join server
+   */
+  join(address: string, options?: OnlineJoinOptions): boolean;
+  /**
+   * Leave the server: the game is this machine's own again, from its start. Whoever hosts closes the game for everybody.
+   * @graphNode Leave server
+   */
+  leave(): void;
+  /**
+   * This game can host others (a desktop build; a page in a browser cannot).
+   * @graphNode Can host
+   */
+  readonly canHost: boolean;
+  /**
+   * Host this game on the network and join it. False: this machine cannot.
+   * @graphNode Host game
+   */
+  host(options?: OnlineHostOptions): boolean;
+  /**
+   * The game this machine hosts (null: none).
+   * @graphNode Hosted game
+   */
+  readonly hosted: OnlineHosted | null;
+  /**
+   * Look for games on the local network, or stop looking; `games` has what was found. False: this machine cannot.
+   * @graphNode Look for games
+   * @graphDefault on true
+   */
+  find(on: boolean): boolean;
+  /**
+   * The games found on the local network, by name.
+   * @graphNode skip a list; a script lists them
+   */
+  readonly games: readonly OnlineGameFound[];
+  /**
+   * What this script puts on the screen or plays from here on, until its next step, is for this player's machine only
+   * (0: for whoever it is for anyway): `showTo(event.player)`, then `ctx.ui.show('shop')`. False: nobody has that number,
+   * and it is for nobody. In a game on one machine it changes nothing.
+   * @graphNode Show to player
+   * @graphLabel slot player
+   * @graphDefault slot 1
+   */
+  showTo(slot: number): boolean;
+}
+```
+
 <a id="script-type-behavior-ui"></a>
 ## `BehaviorUi`
 
@@ -1037,112 +1129,5 @@ export interface BehaviorDialogue {
    * @graphNode skip a list of records; UI documents bind dialogue.backlog
    */
   history(): readonly BehaviorDialogueHistoryEntry[];
-}
-```
-
-<a id="script-type-behavior-modes"></a>
-## `BehaviorModes`
-
-```ts
-/**
- * `ctx.modes` — the project's game modes. A mode decides the
- * active input maps, the live camera, the UI documents shown and the behavior
- * groups that tick; a switch changes them together in one step, without a
- * scene load. `switch` applies at the next step boundary; the enter/exit
- * events are read in the step the switch applied (intent phase), like UI
- * events. A game without modes answers '' / false.
- */
-export interface BehaviorModes {
-  /**
-   * The current game mode ('' when the project has none).
-   * @graphPure
-   * @graphNode Current mode
-   */
-  current(): string;
-  /**
-   * The mode before the current one ('' at the start of a run).
-   * @graphPure
-   * @graphNode Previous mode
-   */
-  previous(): string;
-  /**
-   * The current mode is this one.
-   * @graphPure
-   * @graphNode Mode is
-   * @graphLabel modeId mode
-   */
-  is(modeId: string): boolean;
-  /**
-   * Switch to a game mode at the next step (its input maps, camera, UI documents and ticking groups together; no scene load). `false` for a mode the project does not have or a bad transition.
-   * @graphNode Switch mode
-   * @graphLabel modeId mode
-   */
-  switch(modeId: string, transition?: BehaviorModeTransition): boolean;
-  /**
-   * This step's enter and exit events (the step a switch applied in), in order.
-   * @graphPure
-   * @graphNode Mode events
-   */
-  events(): readonly BehaviorModeEvent[];
-  /**
-   * A mode was entered this step (this one, or any when empty).
-   * @graphPure
-   * @graphNode Mode entered
-   * @graphLabel modeId mode
-   */
-  entered(modeId?: string): boolean;
-  /**
-   * A mode ended this step (this one, or any when empty).
-   * @graphPure
-   * @graphNode Mode exited
-   * @graphLabel modeId mode
-   */
-  exited(modeId?: string): boolean;
-  /**
-   * Seconds since the current mode was entered.
-   * @graphPure
-   * @graphNode Time in mode
-   */
-  time(): number;
-}
-```
-
-<a id="script-type-behavior-lifecycle"></a>
-## `BehaviorLifecycle`
-
-```ts
-/**
- * `ctx.lifecycle` — the engine's run lifecycle: respawn the
- * character at a player spawn and restart the run. Winning, losing and what a
- * death means are the game's own rules (scripts); this is only the mechanism.
- */
-export interface BehaviorLifecycle {
-  /**
-   * Move a player character (a controller's object: `entityId`, absent: this script's own character, else the first player's) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn.
-   * @graphNode Respawn player
-   * @graphLabel spawnId spawn
-   * @graphLabel entityId player
-   */
-  respawn(spawnId?: string, entityId?: string): boolean;
-  /**
-   * Make a player spawn (an object with the Player spawn component) the one respawn uses.
-   * @graphNode Set spawn point
-   * @graphLabel spawnId spawn
-   */
-  setSpawn(spawnId: string): boolean;
-  /**
-   * The active player spawn ('' when there is none: respawn then uses where the player started).
-   * @graphPure
-   * @graphNode Spawn point
-   */
-  spawnPoint(): string;
-  /**
-   * Deprecated: the engine does not know what a run restart is. Restarts the run at the next step (scenes,
-   * objects, scripts, cameras, UI and the start mode as at the start) and writes one Problems line per Play;
-   * reload scenes with `ctx.scenes.reload` and reset what the game keeps itself.
-   * @deprecated Use `ctx.scenes.reload(sceneId)`.
-   * @graphNode Restart run (deprecated)
-   */
-  restart(): boolean;
 }
 ```

@@ -1,8 +1,241 @@
-# Graph: Visual script (part 7, from Lifecycle)
+# Graph: Visual script (part 7, from Dialogue events (`api.dialogue.events`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-dialogue-events"></a>
+### Dialogue events (`api.dialogue.events`)
+
+The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-dialogue-event"></a>
+### Dialogue event (`api.dialogue.event`)
+
+The first dialogue event of the previous step of this kind (and signal name), or null.
+
+Inputs:
+
+- `name` (string)
+
+Outputs:
+
+- `kind` (string)
+- `conversation` (number)
+- `dialogueId` "dialogue" (string)
+- `nodeId` "node" (string)
+- `speaker` (string)
+- `text` (string)
+- `name` (string)
+- `value` (string)
+- `index` (number)
+- `player` (number)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `kind` | kind | enum | `"start"` | `start`, `lineStart`, `lineEnd`, `choice`, `chosen`, `signal`, `end` |
+| `name` | name | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-dialogue-get"></a>
+### Dialogue variable (`api.dialogue.get`)
+
+A dialogue variable (null when unset).
+
+Inputs:
+
+- `name` (string)
+
+Outputs:
+
+- `value` (number): type from field `value_type`
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | name | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
+
+<a id="node-behavior--api-dialogue-set"></a>
+### Set dialogue variable (`api.dialogue.set`)
+
+Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `name` (string)
+- `value` (number): type from field `value_type`
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | name | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
+| `value` | value | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-dialogue-seen"></a>
+### Line seen (`api.dialogue.seen`)
+
+The line (or option) was seen: "dialogueId/nodeId".
+
+Inputs:
+
+- `key` (string)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `key` | key | string | `""` | ≤ 256 chars |
+
+<a id="graph-behavior--modes"></a>
+## Modes
+
+- Current mode (`api.modes.current`): The current game mode ('' when the project has none).
+- Previous mode (`api.modes.previous`): The mode before the current one ('' at the start of a run).
+- Mode is (`api.modes.is`): The current mode is this one.
+- Switch mode (`api.modes.switch`): Switch to a game mode at the next step (its input maps, camera, UI documents and ticking groups together; no scene load). `false` for a mode the project does not have or a bad transition.
+- Mode events (`api.modes.events`): This step's enter and exit events (the step a switch applied in), in order.
+- Mode entered (`api.modes.entered`): A mode was entered this step (this one, or any when empty).
+- Mode exited (`api.modes.exited`): A mode ended this step (this one, or any when empty).
+- Time in mode (`api.modes.time`): Seconds since the current mode was entered.
+
+<a id="node-behavior--api-modes-current"></a>
+### Current mode (`api.modes.current`)
+
+The current game mode ('' when the project has none).
+
+Outputs:
+
+- `value` (string)
+
+<a id="node-behavior--api-modes-previous"></a>
+### Previous mode (`api.modes.previous`)
+
+The mode before the current one ('' at the start of a run).
+
+Outputs:
+
+- `value` (string)
+
+<a id="node-behavior--api-modes-is"></a>
+### Mode is (`api.modes.is`)
+
+The current mode is this one.
+
+Inputs:
+
+- `modeId` "mode" (string)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `modeId` | mode | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-modes-switch"></a>
+### Switch mode (`api.modes.switch`)
+
+Switch to a game mode at the next step (its input maps, camera, UI documents and ticking groups together; no scene load). `false` for a mode the project does not have or a bad transition.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `modeId` "mode" (string)
+- `blendTime` "blend time" (number)
+- `fade` (string)
+- `fadeTime` "fade time" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `modeId` | mode | string | `""` | ≤ 256 chars |
+| `blend` | blend | enum | `"cut"` | `cut`, `linear`, `eased`, `none` |
+| `fade` | fade | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-modes-events"></a>
+### Mode events (`api.modes.events`)
+
+This step's enter and exit events (the step a switch applied in), in order.
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-modes-entered"></a>
+### Mode entered (`api.modes.entered`)
+
+A mode was entered this step (this one, or any when empty).
+
+Inputs:
+
+- `modeId` "mode" (string)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `modeId` | mode | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-modes-exited"></a>
+### Mode exited (`api.modes.exited`)
+
+A mode ended this step (this one, or any when empty).
+
+Inputs:
+
+- `modeId` "mode" (string)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `modeId` | mode | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-modes-time"></a>
+### Time in mode (`api.modes.time`)
+
+Seconds since the current mode was entered.
+
+Outputs:
+
+- `value` (number)
 
 <a id="graph-behavior--lifecycle"></a>
 ## Lifecycle
