@@ -622,9 +622,12 @@ describe('copy merged draws integration', () => {
     expect(groupAfter).not.toBe(groupBefore);
     expect(groupAfter.geometry.hasAttribute(WIND_STILL_ATTRIBUTE)).toBe(true);
 
-    const entry = (occ as unknown as { copyRows: { drawTable: CopyDrawTable } }).copyRows.drawTable.readRow(row.tableIndex);
-    expect(entry.firstIndex).toBe(leaseAfter.firstIndex);
-    expect(entry.baseVertex).toBe(leaseAfter.baseVertex);
+    // Its group draws it from its new place in the pool, its own mesh still from its own geometry.
+    const { drawTable } = (occ as unknown as { copyRows: { drawTable: CopyDrawTable } }).copyRows;
+    const pooled = drawTable.readStaticArgs(row.tableIndex, true);
+    expect([pooled.first, pooled.baseVertex]).toEqual([leaseAfter.firstIndex, leaseAfter.baseVertex]);
+    const own = drawTable.readStaticArgs(row.tableIndex);
+    expect([own.first, own.baseVertex, own.count]).toEqual([0, 0, mesh.geometry.index!.count]);
 
     // Removing the wind mark relocates it back cleanly.
     expect(syncWindStill(mesh, 5)).toBe(true);

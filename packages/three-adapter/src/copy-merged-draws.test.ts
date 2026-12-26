@@ -18,12 +18,13 @@ import {
   copyRowWorldKey,
   type CopyMergedGroup,
 } from './copy-merged-draws';
-import { CopyRowsTable, type CopyRow, type CopyRowsHost, type CopyRowsShare, type CopyRowsSource } from './copy-rows';
+import { CopyRowsTable, pooledBaseVertexOf, pooledFirstOf, type CopyRow, type CopyRowsHost, type CopyRowsShare, type CopyRowsSource } from './copy-rows';
 import { COPY_ROW_KEY, type CopyRowDraw } from './copy-rows-draw';
 import { LodTuning } from './lod-switch';
 import { ROOT_COLOUR_KEY } from './node-materials';
 import { OccludeeRegistry } from './occludees';
 import { NOT_OCCLUDER_KEY } from './occluders';
+import { ARGS_OTHER, ARGS_PASS, ARGS_POOLED, ARGS_STRIDE, COPY_ROWS_LAYOUT as LAYOUT } from './occlusion-dispatches';
 import { InstanceOcclusion } from './occlusion-instances';
 import { type LateCopies } from './occlusion-instances-rule';
 import { RangeAllocator } from './range-allocator';
@@ -32,17 +33,6 @@ import { wgslRenderer } from './test-wgsl';
 import { PAINT_STREAM_KEY } from './vertex-paint-draw';
 import { CullView } from './view-cull';
 import { WIND_REACH_KEY } from './wind-reach';
-
-const LAYOUT = {
-  stride: 12,
-  argsStride: 15,
-  argsOther: 10,
-  flagSelected: 32,
-  flagNonIndexed: 256,
-  outputField: 7,
-  baseVertexField: 9,
-  firstInstanceField: 10,
-};
 
 function rendererWithFeature(hasFirstInstance: boolean) {
   const r = wgslRenderer();
@@ -443,10 +433,10 @@ describe('merged render objects', () => {
     const g2 = [...mergedOnly.groups()][0]!;
     const ref2 = g2.offsets.first;
     mergedOnly.collectOffsets({
-      argsStride: 15,
-      argsPass: 5,
-      argsOther: 10,
-      staticArgsOffset: (i) => i * 20,
+      argsStride: ARGS_STRIDE,
+      argsPass: ARGS_PASS,
+      argsOther: ARGS_OTHER,
+      argsPooled: ARGS_POOLED,
       ran: true,
       ranEarly: false,
       ranLate: false,
@@ -521,7 +511,7 @@ describe('merged render objects', () => {
     occ.dispose();
   });
 
-  it('acquires pool leases on adopt (populating firstIndex/baseVertex/indexCount) and releases them on forget', () => {
+  it('acquires pool leases on adopt (its rows\' place in the pool beside their own geometry\'s) and releases them on forget', () => {
     const table = new CopyRowsTable({ compute: () => undefined } as never, makeHost(), LAYOUT, undefined, 'first-instance');
     const mat = new THREE.MeshStandardMaterial();
     const m1 = new THREE.Mesh(makeBoxGeo(1), mat);
@@ -540,15 +530,17 @@ describe('merged render objects', () => {
     expect(r1.poolLease).not.toBeNull();
     expect(r2.poolLease).not.toBeNull();
     expect(r1.poolLease!.chunk).toBe(r2.poolLease!.chunk);
-    expect(r2.baseVertex).toBe(r1.baseVertex + r1.poolLease!.vertexCount);
-    expect(r2.firstIndex).toBe(r1.firstIndex + r1.poolLease!.indexCount);
-
-    const e1 = table.drawTable.readRow(r1.tableIndex);
-    const e2 = table.drawTable.readRow(r2.tableIndex);
-    expect(e1.firstIndex).toBe(r1.firstIndex);
-    expect(e1.baseVertex).toBe(r1.baseVertex);
-    expect(e2.firstIndex).toBe(r2.firstIndex);
-    expect(e2.baseVertex).toBe(r2.baseVertex);
+    // One after the other in the pool's buffers; each from the start of its own.
+    expect([pooledFirstOf(r1), pooledBaseVertexOf(r1)]).toEqual([r1.poolLease!.firstIndex, r1.poolLease!.baseVertex]);
+    expect(pooledBaseVertexOf(r2)).toBe(pooledBaseVertexOf(r1) + r1.poolLease!.vertexCount);
+    expect(pooledFirstOf(r2)).toBe(pooledFirstOf(r1) + r1.poolLease!.indexCount);
+    for (const r of [r1, r2]) {
+      expect([r.firstIndex, r.indexCount]).toEqual([0, r.poolLease!.indexCount]);
+      const own = table.drawTable.readStaticArgs(r.tableIndex);
+      const pooled = table.drawTable.readStaticArgs(r.tableIndex, true);
+      expect([own.count, own.first, own.baseVertex]).toEqual([r.indexCount, 0, 0]);
+      expect([pooled.count, pooled.first, pooled.baseVertex]).toEqual([r.indexCount, pooledFirstOf(r), pooledBaseVertexOf(r)]);
+    }
 
     expect(table.diagnostics().poolChunks).toBe(1);
     expect(table.diagnostics().poolBytes).toBeGreaterThan(0);
@@ -967,7 +959,7 @@ describe('merged render objects', () => {
           ranLate: false,
         };
       },
-      () => ({ argsStride: 15, argsPass: 5, argsOther: 10, ran: true, ranEarly: true, ranLate: false, bothPasses: () => false }),
+      () => ({ argsStride: ARGS_STRIDE, argsPass: ARGS_PASS, argsOther: ARGS_OTHER, argsPooled: ARGS_POOLED, ran: true, ranEarly: true, ranLate: false, bothPasses: () => false }),
     );
     const foreign = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
     expect(merged.takeForPass(foreign, 'first')).toBe('none');
@@ -1024,8 +1016,10 @@ describe('merged render objects', () => {
     const hiddenVis: THREE.Object3D[] = [];
     merged.hideSuppressedForPass('first', hiddenVis);
     expect(rowSingle.mesh.visible).toBe(true);
-    expect(sg.offsets.first).toEqual([0]);
-    expect(mg.offsets.first).toEqual([60, 120]);
+    // Each row's arguments from its pool's buffers, which a group draws from.
+    const pooledAt = (row: number): number => (row * ARGS_STRIDE + ARGS_POOLED) * 4;
+    expect(sg.offsets.first).toEqual([pooledAt(0)]);
+    expect(mg.offsets.first).toEqual([pooledAt(1), pooledAt(2)]);
     expect(rowMultiA.mesh.visible).toBe(true);
     expect(rowMultiB.mesh.visible).toBe(false);
 
