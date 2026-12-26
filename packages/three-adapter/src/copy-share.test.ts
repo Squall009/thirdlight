@@ -352,6 +352,29 @@ describe('instance sets of one model drawn through its shared rows', () => {
     s.occ.dispose();
   });
 
+  it('a set that moves by itself draws its own meshes, which carry its motion: its copies are not written again as it goes', () => {
+    const s = stage(true);
+    const cam = benchCamera();
+    const mover = new THREE.Group();
+    s.scene.add(mover);
+    const riding = s.add(0, scattered(-6, -20, 10, 7), { movesByItself: true }, mover);
+    const standing = [0, 1].map((i) => s.add(0, scattered(-30 + i * 40, -20, 10, i)));
+    expect(riding.shareKey()).toBeNull();
+    for (let k = 0; k < 3; k += 1) s.frame(cam);
+    expect(s.occ.diagnostics().copies.shared).toBe(2);
+    expect(standing.every((p) => p.meshes.every((m) => !m.visible))).toBe(true);
+    const copies = (s.occ as unknown as { pools: { matrices: { array: Float32Array } } }).pools.matrices.array;
+    const before = copies.slice();
+    for (let k = 1; k <= 3; k += 1) {
+      mover.position.x = k * 0.5;
+      const drawn = s.frame(cam).filter((m) => riding.meshes.includes(m));
+      expect(drawn.length).toBeGreaterThan(0);
+      for (const m of drawn) expect(new THREE.Vector3().setFromMatrixPosition(m.matrixWorld).x).toBeCloseTo(k * 0.5, 6);
+    }
+    expect(copies).toEqual(before);
+    s.occ.dispose();
+  });
+
   it('a set let go takes only its places; a holder moved has its copies written again where it stands; a holder scaled unevenly leaves', () => {
     const s = stage(true);
     const cam = benchCamera();

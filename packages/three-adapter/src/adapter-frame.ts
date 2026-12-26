@@ -16,6 +16,7 @@ import { frameArbiter, threadProfiler as P } from '@thirdlight/shared';
 import { applyStampedCut, coverReach } from './stamped-draw-cut';
 
 import { putBackOnThrow, type OwnTargetRenderer } from './own-target-draw';
+import type { AutoBatcher } from './batching';
 import { buildPacerOf } from './build-pacer';
 import { CameraSteps } from './camera-steps';
 import { drawWithAsyncPipelines, setPrecompileSyncBuild } from './node-builds';
@@ -692,7 +693,10 @@ export class AdapterFrame {
     p.isolation.beforeBatch();
     level.seeThrough.beforeBatch(camera);
     P.begin(FS.batches);
-    if (batcher !== null) batcher.update(camera);
+    if (batcher !== null) {
+      batcher.update(camera);
+      batcher.upload(renderer as unknown as Parameters<AutoBatcher['upload']>[0]);
+    }
     P.end(FS.batches);
     // The palettes of the characters a batch draws, from the bones as posed and moved.
     p.models.realization?.paletteFrame(p.models.skipped);
@@ -789,6 +793,7 @@ export class AdapterFrame {
     this.drawn = true;
     this.frames += 1;
     p.sprites?.drawn();
+    p.batcher?.drawn();
     p.renderer.gpuErrors.frameDrawn(this.frames);
     p.probes.frameDrawn();
     p.gpuTiming.afterFrame(renderer);

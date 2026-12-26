@@ -27,6 +27,7 @@ import { NodeMaterial, StorageBufferAttribute, type NodeBuilder } from 'three/we
 import { disposeSharingGeometry } from './dispose';
 import type { N } from './effects-tsl';
 import { instanceSphereBounds } from './instance-prepare';
+import { lastMatrixOf } from './last-places';
 import { addRefreshRule, type NeedsRefresh } from './observer-refresh';
 import { SEE_THROUGH_MEMBERS_KEY, type SeeThroughMembers } from './see-through-occluders';
 import { paletteMatrix, setActiveSkinFrame, SKIN_DRAW_KEY, SKIN_DRAW_NODES, skinDrawBind, type SkinDraw } from './skin-draw';
@@ -71,6 +72,14 @@ export const PALETTE_BASE_ATTRIBUTE = 'tlPaletteBase';
 const PALETTE_BASE_FLOAT = CULLED_MARKER_FLOAT;
 /** Where the number of an instance's own row of values rides (a sprite's: sprite-material.ts reads it there). No draw has both this and a palette base. */
 const ROW_NUMBER_FLOAT = PALETTE_BASE_FLOAT;
+
+/**
+ * The marker of a batch whose members may move: a view of each matrix's float 7 (it is neither a skinned batch nor one
+ * of sprites, whose own last places come another way), where the number of the member's row among the last places rides
+ * (last-places.ts). Its builds that draw motion vectors read where a member was drawn last there.
+ */
+export const LAST_PLACE_ATTRIBUTE = 'tlLastPlace';
+const LAST_PLACE_FLOAT = PALETTE_BASE_FLOAT;
 
 /** The columns' names. */
 const COLUMNS = [0, 1, 2, 3].map((i) => `${INSTANCE_MATRIX_ATTRIBUTE}${i}`);
@@ -345,8 +354,12 @@ const applyColumns = Fn((builder: NodeBuilder) => {
   const m = instanceMatrixFromColumns() as unknown as { mul(v: unknown): { xyz: unknown } };
   (positionLocal as unknown as { assign(v: unknown): void }).assign(m.mul(positionLocal).xyz);
   const b = builder as unknown as { needsPreviousData?: () => boolean; hasGeometryAttribute?: (name: string) => boolean };
-  // Velocity passes: the columns are the current matrices (no previous copy; batches are redrawn every frame).
-  if (b.needsPreviousData?.() === true) (positionPrevious as unknown as { assign(v: unknown): void }).assign(m.mul(positionPrevious).xyz);
+  // Velocity passes: the columns say where a copy is now, and that is where it was unless its draw lists those that moved.
+  if (b.needsPreviousData?.() === true) {
+    const listed = geometryOfBuild(builder)?.getAttribute(LAST_PLACE_ATTRIBUTE) !== undefined;
+    const last = listed ? (lastMatrixOf(m, (instanceColumn(1) as N).w) as typeof m) : m;
+    (positionPrevious as unknown as { assign(v: unknown): void }).assign(last.mul(positionPrevious).xyz);
+  }
   if (b.hasGeometryAttribute?.('normal') === true) (normalLocal as unknown as { assign(v: unknown): void }).assign(transformNormal(normalLocal, m as never));
   // A normal map's own frame turns with the copy (three's `instance()` leaves it, its `batch()` turns it).
   if (b.hasGeometryAttribute?.('tangent') === true) (tangentLocal as unknown as { assign(v: unknown): void }).assign((mat3(m as never) as unknown as { mul(v: unknown): unknown }).mul(tangentLocal));
@@ -567,6 +580,8 @@ export interface AttributeInstancedMesh extends ViewCullable, CullableCopies {
   readonly paletteBases: Float32Array | null;
   /** The number of each slot's row of values, `capacity` long, on a draw made `rowNumbers` (else null): written beside the matrices as the paint slots are. */
   readonly rowNumbers: Float32Array | null;
+  /** The number of each slot's row among the last places (0: it stands), `capacity` long, on a draw made `lastPlaces` (else null): written beside the matrices as the paint slots are. */
+  readonly lastPlaces: Float32Array | null;
   /** Instance `i`'s matrix (mesh space). */
   getMatrixAt(i: number, out: THREE.Matrix4): THREE.Matrix4;
   /** Each slot's world sphere now (centre xyz, radius; the first `count`): what a pass picks its instances by. */
@@ -678,6 +693,8 @@ export interface AttributeInstancingOptions {
   readonly paletteBases?: boolean;
   /** The instances' material reads a row of values each, by the number they carry (`rowNumbers`). */
   readonly rowNumbers?: boolean;
+  /** The instances may move, and where they were drawn last is told by the rows they carry (`lastPlaces`; a draw of its own program under motion vectors). */
+  readonly lastPlaces?: boolean;
   /**
    * The sphere each instance is culled and bounded by, in the instance's frame (absent: the source geometry's). Read
    * whenever the instances are: its owner may change it before marking them changed.
@@ -685,25 +702,25 @@ export interface AttributeInstancingOptions {
   readonly sphere?: THREE.Sphere;
 }
 
-/** What rides in each copy's spare floats, as the draw's options ask (paint and surface-cache slots, palette bases, row numbers). */
-export type Riders = Pick<AttributeInstancedMesh, 'paintSlots' | 'surfaceSlots' | 'paletteBases' | 'rowNumbers'>;
+/** What rides in each copy's spare floats, as the draw's options ask (paint and surface-cache slots, palette bases, row numbers, last places). */
+export type Riders = Pick<AttributeInstancedMesh, 'paintSlots' | 'surfaceSlots' | 'paletteBases' | 'rowNumbers' | 'lastPlaces'>;
 
 function makeRiders(capacity: number, o: AttributeInstancingOptions): Riders {
   const slots = (on: boolean | undefined): Float32Array | null => (on === true ? new Float32Array(capacity) : null);
-  return { paintSlots: slots(o.painted), surfaceSlots: slots(o.surfaceSlots), paletteBases: slots(o.paletteBases), rowNumbers: slots(o.rowNumbers) };
+  return { paintSlots: slots(o.painted), surfaceSlots: slots(o.surfaceSlots), paletteBases: slots(o.paletteBases), rowNumbers: slots(o.rowNumbers), lastPlaces: slots(o.lastPlaces) };
 }
 
 /** The riders in their copies' spare floats, copied with them (`order`: the slot each place draws). */
 export function writeRiders(target: Float32Array, at: number, n: number, riders: Riders, order?: Uint32Array): void {
-  for (const [slots, float] of [[riders.paintSlots, PAINT_SLOT_FLOAT], [riders.surfaceSlots, SURFACE_SLOT_FLOAT], [riders.paletteBases, PALETTE_BASE_FLOAT], [riders.rowNumbers, ROW_NUMBER_FLOAT]] as const) {
+  for (const [slots, float] of [[riders.paintSlots, PAINT_SLOT_FLOAT], [riders.surfaceSlots, SURFACE_SLOT_FLOAT], [riders.paletteBases, PALETTE_BASE_FLOAT], [riders.rowNumbers, ROW_NUMBER_FLOAT], [riders.lastPlaces, LAST_PLACE_FLOAT]] as const) {
     if (slots === null) continue;
     for (let i = 0; i < n; i += 1) target[(at + i) * INSTANCE_MATRIX_FLOATS + float] = slots[order === undefined ? i : order[i]!]!;
   }
 }
 
-/** The markers of the riders a draw's programs tell apart (paint, palette bases), views of their floats (never read). */
+/** The markers of the riders a draw's programs tell apart (paint, palette bases, last places), views of their floats (never read). */
 function addRiderMarkers(geometry: THREE.BufferGeometry, buffer: THREE.InterleavedBuffer, riders: Riders, columns: THREE.InterleavedBufferAttribute[]): void {
-  for (const [slots, name, float] of [[riders.paintSlots, PAINT_SLOT_ATTRIBUTE, PAINT_SLOT_FLOAT], [riders.paletteBases, PALETTE_BASE_ATTRIBUTE, PALETTE_BASE_FLOAT]] as const) {
+  for (const [slots, name, float] of [[riders.paintSlots, PAINT_SLOT_ATTRIBUTE, PAINT_SLOT_FLOAT], [riders.paletteBases, PALETTE_BASE_ATTRIBUTE, PALETTE_BASE_FLOAT], [riders.lastPlaces, LAST_PLACE_ATTRIBUTE, LAST_PLACE_FLOAT]] as const) {
     if (slots === null) continue;
     const marker = new THREE.InterleavedBufferAttribute(buffer, 1, float);
     geometry.setAttribute(name, marker);

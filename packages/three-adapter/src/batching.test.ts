@@ -5,15 +5,18 @@
  * the layers and the instanced meshes.
  */
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { pageFlagOn } from '@thirdlight/shared';
 
 import { INSTANCE_MATRIX_ATTRIBUTE } from './attribute-instancing';
 import { BATCH_KEY, BATCHED_LAYER, BATCHING_URL_PARAM, batchCapacity, batchKey, batchKeyParts, batchRefusal, BATCH_DETAILED_TRIANGLES, createAutoBatcher, instanceCapacity, markBatchable, splitsByCell, triangleCount, unitBoxGeometry } from './batching';
+import { LAST_PLACES_KEY, type LastPlaces } from './last-places';
 import { addBoxLightmapUv } from './lightmaps';
 import { OVERRIDES_KEY } from './material-graph';
+import { installMotionVectors } from './motion-vectors';
 import { OCCLUDER_EARLY_RENDER_ORDER } from './occluders';
 import { ROOM_VERTEX_KEYS } from './light-layers';
+import { rowsRenderer } from './sprite-rows-fixture';
 import { STATIC_KEY } from './static-merge';
 
 const camera = (): THREE.PerspectiveCamera => {
@@ -439,5 +442,94 @@ describe('auto batcher', () => {
     rc.layers.enable(BATCHED_LAYER);
     const hits = rc.intersectObjects(scene.children, true);
     expect(hits[0]?.object).toBe(meshes[2]);
+  });
+});
+
+describe('where the members that move were drawn last', () => {
+  beforeAll(() => installMotionVectors());
+
+  /** Meshes of one look at the given x, batched and drawn once. */
+  function row(xs: readonly number[], geometry: THREE.BufferGeometry = new THREE.BoxGeometry()) {
+    const scene = new THREE.Scene();
+    const material = new THREE.MeshLambertMaterial();
+    const meshes = xs.map((x) => {
+      const m = new THREE.Mesh(geometry, material);
+      m.position.x = x;
+      m.userData[BATCH_KEY] = true;
+      m.updateMatrixWorld();
+      scene.add(m);
+      return m;
+    });
+    const b = batcherOf(scene);
+    const renderer = rowsRenderer(false);
+    /** A copy as the vertex stage reads it: the x it is drawn at, and the x it says it was drawn at last. */
+    const copiesOf = (batch: BatchView): [number, number][] => {
+      const drawn = ((batch.mesh.geometry.getAttribute(`${INSTANCE_MATRIX_ATTRIBUTE}0`) as THREE.InterleavedBufferAttribute).data.array as Float32Array);
+      const places = batch.mesh.userData[LAST_PLACES_KEY] as LastPlaces | undefined;
+      const sent = places === undefined ? new Float32Array() : new Float32Array(renderer.texels(places.texture).slice().buffer);
+      return Array.from({ length: batch.count }, (_, i) => {
+        const [x, number] = [drawn[i * 16 + 12]!, drawn[i * 16 + 7]!];
+        return [x, number > 0 && number <= (places?.size ?? 0) ? sent[(number - 1) * 16 + 12]! : x];
+      });
+    };
+    const frame = (drawn = true): [number, number][] => {
+      b.update(camera());
+      b.upload(renderer);
+      if (drawn) b.drawn();
+      return batchesOf(scene).flatMap(copiesOf).sort((p, q) => p[0] - q[0]);
+    };
+    frame();
+    return {
+      scene,
+      frame,
+      move(i: number, x: number): void {
+        meshes[i]!.position.x = x;
+        meshes[i]!.updateMatrixWorld();
+        b.moved(meshes[i]!);
+      },
+    };
+  }
+
+  it('is told for each of them while it moves, and nothing once it stands', () => {
+    const s = row([0, 10, 20, 30, 40]);
+    s.move(1, 11);
+    s.move(3, 31);
+    expect(s.frame()).toEqual([[0, 0], [11, 10], [20, 20], [31, 30], [40, 40]]);
+    // One goes on, the other has stopped.
+    s.move(1, 12);
+    expect(s.frame()).toEqual([[0, 0], [12, 11], [20, 20], [31, 31], [40, 40]]);
+    // Both stand: said once more, then the batch is left alone.
+    expect(s.frame()).toEqual([[0, 0], [12, 12], [20, 20], [31, 31], [40, 40]]);
+    const told = batchesOf(s.scene)[0]!.version;
+    s.frame();
+    expect(batchesOf(s.scene)[0]!.version).toBe(told);
+  });
+
+  it('is the last picture, not a frame that was prepared and never drawn', () => {
+    const s = row([0, 10, 20, 30]);
+    s.move(1, 11);
+    s.frame(false);
+    s.move(1, 12);
+    s.move(2, 21);
+    expect(s.frame()).toEqual([[0, 0], [12, 10], [21, 20], [30, 30]]);
+    s.move(1, 13);
+    expect(s.frame()).toEqual([[0, 0], [13, 12], [21, 21], [30, 30]]);
+  });
+
+  it('goes with a member into another batch, and the member that takes its slot keeps its own', () => {
+    // Detailed: a batch a world cell. The first leaves its cell for the far one, and the last of its batch moves too.
+    const s = row([0, 1, 2, 3, 4, 5, 200, 201, 202, 203], new THREE.SphereGeometry(1, 32, 16));
+    s.move(0, 204);
+    s.move(5, 6);
+    expect(batchesOf(s.scene)).toHaveLength(2);
+    expect(s.frame()).toEqual([[1, 1], [2, 2], [3, 3], [4, 4], [6, 5], [200, 200], [201, 201], [202, 202], [203, 203], [204, 0]]);
+    expect(s.frame().every(([now, last]) => now === last)).toBe(true);
+  });
+
+  it('is told for more of them than one line of the table holds', () => {
+    const xs = Array.from({ length: 600 }, (_, i) => i);
+    const s = row(xs);
+    xs.forEach((x, i) => s.move(i, x + 0.25));
+    expect(s.frame()).toEqual(xs.map((x) => [x + 0.25, x]));
   });
 });
