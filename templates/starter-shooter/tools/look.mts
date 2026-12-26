@@ -28,7 +28,7 @@ export const MATERIALS: readonly Command[] = [
 /** What a bullet leaves: laid over the surface it struck. */
 export const HOLE: Command = { op: 'setMaterial', args: { material: { materialId: 'bullet-hole', name: 'Bullet hole', shader: 'decal', params: {}, textures: { map: 'bullet-hole-picture', normalMap: 'bullet-hole-normal' } } } };
 
-/** A late, clear afternoon. */
+/** A late, clear afternoon: the sun lights what it reaches several times as much as the sky does, so that shadows are seen. */
 export const LOOK: readonly Command[] = [
-  { op: 'setEnvironment', args: { sceneId: SCENE, environment: { sky: { mode: 'procedural', turbidity: 4, rayleigh: 1.4, cloudCoverage: 0.35, environmentIntensity: 0.35 }, fog: { mode: 'exp2', color: '#c3cfda', density: 0.003 }, post: { toneMapping: 'neutral', exposure: 0.7, antialias: 'smaa', bloom: { enabled: true, strength: 0.06, radius: 0.35, threshold: 3 }, grading: { contrast: 0.08, saturation: 0.06 } } } } },
+  { op: 'setEnvironment', args: { sceneId: SCENE, environment: { sky: { mode: 'procedural', turbidity: 4, rayleigh: 1.4, cloudCoverage: 0.35, environmentIntensity: 0.12 }, fog: { mode: 'exp2', color: '#c3cfda', density: 0.003 }, post: { toneMapping: 'neutral', exposure: 0.92, antialias: 'smaa', bloom: { enabled: true, strength: 0.06, radius: 0.35, threshold: 6 }, grading: { contrast: 0.08, saturation: 0.06 } } } } },
 ];

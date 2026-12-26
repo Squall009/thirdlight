@@ -10,17 +10,11 @@
  * obstacle's near edge is where the hang's is.
  */
 import type { Body, Foot, Hand } from './body.mts';
+import type { BodyClip } from './clip-file.mts';
 import { numbers, places, still, type Track } from './keys.mts';
 import { mix, type Vec3 } from '../../starter-motion/tools/math.mts';
 
-export interface ClimbClip {
-  readonly name: string;
-  readonly seconds: number;
-  readonly loop: boolean;
-  /** Where the character's object is. */
-  readonly origin: Track<Vec3>;
-  readonly body: Track<Body>;
-}
+export type ClimbClip = BodyClip;
 
 /** What the engine keeps of a body this size: its origin under an edge it hangs from, and before a wall. */
 export const HANG: Vec3 = [0, -1.15, -0.33];

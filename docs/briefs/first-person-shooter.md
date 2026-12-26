@@ -35,8 +35,11 @@ the reticle, enemies, melee, scores) is the sample's own, in scripts a user can 
    their own spread, recoil and magazines, a knife; a reticle that opens with the spread and marks a hit; a HUD, a
    result; sounds, models and effects made by script, nothing downloaded. With its manual page and its test: a player
    that sees and presses goes through it from the start to the end, in the page and in the worker.
-6. **Guards that use cover**: figures that walk from cover to cover, look over it and fire; and the player's own
-   shadow crouched and lying down (it stands upright until then).
+6. **The player's own body**, which the first person sees by its shadow: it crouches, crawls, leans, looks where the
+   player looks, aims, reloads, strikes, and holds the weapon that is out. And a sun strong enough for that shadow to
+   be seen: the sky had lit the course several times as much as the sun did.
+
+Guards that use cover come with the work on characters that decide for themselves (owner, 2026-12-26), not here.
 
 ## Choices
 
@@ -55,8 +58,11 @@ the reticle, enemies, melee, scores) is the sample's own, in scripts a user can 
   makes.
 - **Cover is found, not marked.** Rays from the eyes tell whether something wide enough stands close ahead and whether
   the way over it or round it is free. Whoever builds a level places walls and crates and is done.
-- **Guns, not people, in the first version.** They show sight, bursts, hit zones and being shot at without a character
-  that needs a behaviour of its own; the guards come after them.
+- **Guns, not people, in the sample.** They show sight, bursts, hit zones and being shot at without a character that
+  needs a behaviour of its own.
+- **The body moves by clips, one set for all weapons.** They are computed from where the hands hold the weapon, as the
+  climbing ones are from where they hold the ledge. A lean is a blend between three of them; how far up and down the
+  view looks goes on top of any of them (the animator's look-at).
 - **No light baked into the template.** It would be wrong with the first thing moved; at medium and high the scene
   lights itself.
 

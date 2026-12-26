@@ -57,6 +57,7 @@ import { NET_ADDRESS_PLAYER, NET_URL_MAX_LENGTH } from './net-endpoints';
 import { ASSET_KINDS, type ContentBlockDescriptor, type DescriptorJson, type DescriptorUnit, type FieldDescriptor, type ListFieldDescriptor, type ObjectFieldDescriptor } from './descriptor-types';
 import { MODE_ITEM } from './descriptor-components';
 import { spriteSheets } from './sprite-sheet-descriptor';
+import { players } from './players-descriptor';
 
 // ---- content blocks ----------------------------------------------------------------
 
@@ -738,6 +739,8 @@ export const CONTENT: readonly ContentBlockDescriptor[] = [
     ]), { default: [] }),
     ops: ['setNetEndpoints'],
   },
+  // The players the game is for (players.ts).
+  players,
   // The project save schema (save document version + migrations, slots, sections, picture, settings document).
   {
     key: 'saveSchema',

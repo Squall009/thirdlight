@@ -65,6 +65,23 @@ export {
   type DebugCommandArg,
   type DebugCommandCall,
 } from './actions';
+// Several players: their input in the frame, who is in the game (roster entries, the list they make), one player's own frame.
+export {
+  playerNameProblem,
+  validatePlayerInputs,
+  validateRoster,
+  validateRosterEntry,
+  MAX_PLAYER_NAME,
+  MAX_ROSTER_ENTRIES,
+  PLAYER_ID_RE,
+  type PlayerInput,
+  type RosterDriveEntry,
+  type RosterEntry,
+  type RosterJoinEntry,
+  type RosterLeaveEntry,
+} from './player-input';
+export { localJoin, localPlayerId, startingPlayers, ONE_PLAYER, PlayerRoster, type PlayerSeat, type RosterLimits } from './player-roster';
+export { frameWithInput, mapActions, PlayerFrames } from './player-frames';
 // The player's bindings, the device in use and rebinding (the frame's input entry, scripts' requests).
 export {
   checkRebindOptions,

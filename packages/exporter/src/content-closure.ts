@@ -25,7 +25,7 @@ import { deepFreeze, sha256Hex } from '@thirdlight/shared';
 import type { SaveSchema } from '@thirdlight/project-model';
 import { dialogueForRuntime, instancePaintBlobs, vertexPaintBlobs, type DialogueDocument, type DialogueSettings, type DialogueSpeaker, type InstancePaint, type VertexPaintComponent } from '@thirdlight/project-model';
 import { boundVoxelKits, type DressingDef, type GameMode, type ShippedVoxelWorld, type VoxelKit } from '@thirdlight/project-model';
-import type { EventCue, GameShell, TimelineAsset } from '@thirdlight/project-model';
+import type { EventCue, GameShell, PlayersConfig, TimelineAsset } from '@thirdlight/project-model';
 import type { AnimatorController, EnvironmentConfig, PrefabDefinition, InputConfig, LightingMap, MaterialDef, UiDocument, UiTheme } from '@thirdlight/project-model';
 import { animatorMatches, animatorsForRuntime, effectsForRuntime, type EffectDef, materialFunctionsForRuntime, materialsForRuntime, type GraphDocument, captureContentViewV3, captureManifestV5, restampManifestV5, type CatalogFile, dependencyTables, scanDependencies, M3_ENGINE_PINS, resolveMediaIdentityV3, type GameplaySettings, type ManifestAssetInputV2, type ManifestAssetInputV5, type ManifestBehaviorInput, type MediaBlock, type RuntimeContentManifestV5, type ManifestSceneRow, planeLockOf, type PlaneLock, resolveRequiredModules, materialsInUse, decalSheetsOf, resolveMaterialInstances, hasTextureSlots, hasVoxelSurfaceTextures, withAssembledSlots, withLayerSheetRows, textureSlotSetKey, loadableAssetIds, loadableResourceIds, loadableRows, scriptLibraryContainerText, scriptLibraryDigest, shippedSpriteSheets, type ScriptLibrary } from '@thirdlight/project-model';
 import { partBindChecks } from './closure-parts';
@@ -648,6 +648,30 @@ function hasPropStamp(service: WorkspaceService, projectId: string, a: { readonl
   return stamped;
 }
 
+/** The project blocks a game gets as they are (each absent when the project has none). */
+interface GameBlocks {
+  /** The game modes (the runtime switches them; the host reads their pause screens). */
+  modes?: GameMode[];
+  /** The timelines (the runtime plays them in the simulation step). */
+  timelines?: TimelineAsset[];
+  /** The event → cue table (the runtime plays its sounds through the audio intent log). */
+  eventCues?: EventCue[];
+  /** The game shell (the game host draws its screens and HUD; the runtime walks its scene list). */
+  shell?: GameShell;
+  /** The players the game is for (the host takes them in on their devices; the runtime gives each a character). */
+  players?: PlayersConfig;
+  /** The input actions (the game's input binding reads them). */
+  input?: InputConfig;
+  /** The project save schema (the runtime builds and restores save documents with it; the host keeps the slots). */
+  saveSchema?: SaveSchema;
+}
+
+function gameBlocks(content: Readonly<Record<string, unknown>>): GameBlocks {
+  const out: Record<string, unknown> = {};
+  for (const key of ['modes', 'timelines', 'eventCues', 'shell', 'players', 'input', 'saveSchema'] as const satisfies readonly (keyof GameBlocks)[]) if (content[key] !== undefined) out[key] = content[key];
+  return out as GameBlocks;
+}
+
 /**
  * The closure's stages in the order it runs them (each timed as it ends, `ContentClosureM3Input.timings`): the stage a
  * build is in is the first one not ended yet (a Play start's progress names it).
@@ -1125,20 +1149,9 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
       ...(content['uiDocuments'] !== undefined ? { uiDocuments: content['uiDocuments'] as UiDocument[] } : {}),
       // The compiled conversations, speakers and settings (the runtime's dialogue runner; only with conversations).
       ...(input.content !== null ? { dialogue: dialogueForRuntime(input.content as { dialogues?: DialogueDocument[]; speakers?: DialogueSpeaker[]; dialogueSettings?: DialogueSettings }) } : {}),
-      // The game modes (the runtime switches them; the host reads their pause screens).
-      ...(content['modes'] !== undefined ? { modes: content['modes'] as GameMode[] } : {}),
-      // The timelines (the runtime plays them in the simulation step).
-      ...(content['timelines'] !== undefined ? { timelines: content['timelines'] as TimelineAsset[] } : {}),
-      // The event → cue table (the runtime plays its sounds through the audio intent log).
-      ...(content['eventCues'] !== undefined ? { eventCues: content['eventCues'] as EventCue[] } : {}),
-      // The game shell (the game host draws its screens and HUD; the runtime walks its scene list).
-      ...(content['shell'] !== undefined ? { shell: content['shell'] as GameShell } : {}),
-      // The input actions (the game's input binding reads them).
-      ...(content['input'] !== undefined ? { input: content['input'] as InputConfig } : {}),
+      ...gameBlocks(content),
       // The named collision layers (the 3D physics world resolves colliders' and queries' layers with them).
       ...(((content['collisionLayers'] as string[] | undefined) ?? []).length > 0 ? { collisionLayers: content['collisionLayers'] as string[] } : {}),
-      // The project save schema (the runtime builds and restores save documents with it; the host keeps the slots).
-      ...(content['saveSchema'] !== undefined ? { saveSchema: content['saveSchema'] as SaveSchema } : {}),
       // The animator controllers (the game's runtime steps them), without the editor-only graph layout.
       ...(runtimeAnimators !== undefined ? { animators: runtimeAnimators } : {}),
       // The rigs sockets are resolved on (the runtime never loads a model).

@@ -1,10 +1,11 @@
 /**
- * The shooter starter's files: its pictures, the building kit, the weapons
- * and the sounds, all made by the scripts beside this one (no third-party
- * content). `build-template.mts` puts the course together from them.
+ * The shooter starter's files: its pictures, the building kit, the weapons,
+ * the player's movements and the sounds, all made by the scripts beside this
+ * one (no third-party content). `build-template.mts` puts the course
+ * together from them.
  *
  * Re-running it gives the same bytes. Name what to make (`pictures`, `kit`,
- * `weapons`, `sounds`) or nothing for all of it.
+ * `weapons`, `figure`, `sounds`) or nothing for all of it.
  *
  * Run (from the repository root):
  *   npx esbuild templates/starter-shooter/tools/build-assets.mts --bundle --platform=node --format=esm \
@@ -14,19 +15,30 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
+import { BodyRig } from '../../starter-climb/tools/body.mts';
+import { bake, clipsGlb, skeletonOf } from '../../starter-climb/tools/clip-file.mts';
+import { FIGURE } from './figure.mts';
 import { kit, pieceFile } from './kit.mts';
 import { edges, pictures, textureFile } from './pictures.mts';
 import { course } from './level.mts';
 import { sounds } from './sounds.mts';
-import { knifeFile, pistolFile, rifleFile } from './weapon-files.mts';
+import { carriedFiles, knifeFile, pistolFile, rifleFile } from './weapon-files.mts';
 
 // Bundled elsewhere, so the folder comes from the working directory (the repo root).
-const OUT = resolve('templates', 'starter-shooter', 'setup', 'assets');
+const TEMPLATE = resolve('templates', 'starter-shooter');
+const OUT = join(TEMPLATE, 'setup', 'assets');
+
+/** The clips of the player's body, on the bones of its character. */
+function figure(): Uint8Array {
+  const rig = new BodyRig(skeletonOf(join(TEMPLATE, 'assets', 'Character.glb')));
+  return clipsGlb(rig.bones, FIGURE.map((c) => bake(rig, c)), 'templates/starter-shooter/tools/figure.mts');
+}
 
 const MAKES: Readonly<Record<string, () => Promise<Iterable<readonly [file: string, bytes: Uint8Array]>>>> = {
   pictures: async () => [...(await Promise.all(Object.entries(pictures()).map(async ([file, p]) => [`${file}.ktx2`, await textureFile(p.picture, p.kind)] as const))), ['hurt-edges.png', edges()]],
   kit: async () => [...Object.entries({ ...(await kit()), ground: { ...course(), name: 'Ground' } }).map(([id, p]) => [`${id}.glb`, pieceFile(p)] as const)],
-  weapons: async () => [['rifle.glb', await rifleFile()], ['pistol.glb', await pistolFile()], ['knife.glb', await knifeFile()]],
+  weapons: async () => [['rifle.glb', await rifleFile()], ['pistol.glb', await pistolFile()], ['knife.glb', await knifeFile()], ...carriedFiles()],
+  figure: async () => [['figure.glb', figure()]],
   sounds: async () => Object.entries(sounds()).map(([id, s]) => [`${id}.wav`, s.wav] as const),
 };
 

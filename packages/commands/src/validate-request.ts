@@ -40,6 +40,7 @@ import {
   type ModelErrorV2,
   type PlaneLock,
   validatePlaneLock,
+  PLAYERS_FIELDS,
 } from '@thirdlight/project-model';
 import {
   M2_SETTINGS_KEYS,
@@ -502,6 +503,7 @@ export type ValidatedOpArgs =
   | { op: 'setBehaviorGroups'; args: { groups: string[] } }
   | { op: 'setEventCues'; args: { cues: import('@thirdlight/project-model').EventCue[] } }
   | { op: 'setShell'; args: { shell: import('@thirdlight/project-model').GameShell | null } }
+  | { op: 'setPlayers'; args: import('./players-ops').SetPlayersArgs }
   | { op: 'deleteUiTheme'; args: { uiThemeId: string } }
   | { op: 'setTimeline'; args: { timeline: import('@thirdlight/project-model').TimelineAsset } }
   | { op: 'deleteTimeline'; args: { timelineId: string } }
@@ -817,6 +819,13 @@ export function validateOpArgs(
       if (args['shell'] === undefined) return { ok: false, error: fieldMissing('/args/shell', 'shell') };
       if (args['shell'] !== null && !isPlainObjectStrict(args['shell'])) return { ok: false, error: fieldType('/args/shell', args['shell'], 'object ({ screens?, hud?, scenes?, pause?, status? }) or null (no shell)') };
       return { ok: true, validated: { op, args } as ValidatedOpArgs };
+    }
+    case 'setPlayers': {
+      // setPlayers {players} (the whole block; null = a game of one player).
+      for (const k of Object.keys(args)) if (k !== 'players') return { ok: false, error: fieldUnexpected(`/args/${pointerSegment(k)}`, k, 'players') };
+      if (args['players'] === undefined) return { ok: false, error: fieldMissing('/args/players', 'players') };
+      if (args['players'] !== null && !isPlainObjectStrict(args['players'])) return { ok: false, error: fieldType('/args/players', args['players'], `object ({ ${PLAYERS_FIELDS.join(', ')} }; max required) or null (a game of one player)`) };
+      return { ok: true, validated: { op, args } as unknown as ValidatedOpArgs };
     }
     case 'setAnimator':
     case 'deleteAnimator': {

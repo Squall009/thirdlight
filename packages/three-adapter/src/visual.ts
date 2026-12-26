@@ -419,6 +419,14 @@ function isAbort(e: unknown): boolean {
   return typeof e === 'object' && e !== null && (e as { name?: unknown }).name === 'AbortError';
 }
 
+/**
+ * Whether a value can be an asset's version number. The number counts the changes of the asset (1 is its first
+ * import), so it has no upper bound: `MAX_ASSET_VERSIONS` bounds how many versions one record keeps, not their number.
+ */
+export function isVersionNumber(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= 1;
+}
+
 /** Validate the descriptor + source pair before any work (first failing step only). */
 function validateSource(source: AssetByteSource | null | undefined): AdapterError | null {
   if (typeof source !== 'object' || source === null) {
@@ -431,8 +439,8 @@ function validateSource(source: AssetByteSource | null | undefined): AdapterErro
   if (typeof d.assetId !== 'string' || d.assetId.length === 0 || d.assetId.length > 128) {
     return adapterError('asset_source_invalid', 'descriptor.assetId is missing or out of bounds');
   }
-  if (!Number.isInteger(d.version) || d.version < 1 || d.version > 32) {
-    return adapterError('asset_source_invalid', 'descriptor.version must be an integer in 1..32');
+  if (!isVersionNumber(d.version)) {
+    return adapterError('asset_source_invalid', 'descriptor.version must be an integer of 1 or more');
   }
   if (!isDigest(d.sourceDigest)) {
     return adapterError('asset_source_invalid', 'descriptor.sourceDigest must be 64 lowercase hex characters');

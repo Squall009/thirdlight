@@ -1,8 +1,7 @@
 /**
  * What the player carries: the rifle, the pistol and the knife, each an
  * object held in the view with the clips of its hands and the numbers that
- * make it what it is; and what is seen of the player's own body (its
- * shadow).
+ * make it what it is, and the same again on the player's own body.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,6 +11,7 @@ import type { AnimatorClipRef } from '@thirdlight/project-model';
 import { clipsOf } from '../../starter-motion/tools/pieces.mts';
 import { SCENE, folder, object, script, type Command } from './commands.mts';
 import { START } from './level.mts';
+import { bodyAnimator, carried, clipsBy } from './soldier.mts';
 import { MUZZLES } from './weapons.mts';
 
 /** Moments in the clips the weapon's script waits for: [clip, seconds, what happens]. */
@@ -68,26 +68,17 @@ const WEAPONS: readonly Weapon[] = [
 /** The weapons' and the player's clips, read from the files `build-assets.mts` made. */
 export function animators(root: string): Command[] {
   const read = (id: string, path: string): Map<string, AnimatorClipRef> => clipsOf(id, readFileSync(join(root, path)));
-  const body = read('starter-character', 'assets/Character.glb');
-  const at = (threshold: number, name: string): Record<string, unknown> => ({ threshold, clip: body.get(name), speed: threshold });
   return [
-    {
-      op: 'setAnimator',
-      args: {
-        controller: {
-          controllerId: 'player', name: 'Player', parameters: [{ name: 'speed', type: 'float', default: 0 }], entry: 'ground',
-          states: [{ id: 'ground', name: 'On foot', motion: { kind: 'blend1d', parameter: 'speed', children: [at(0, 'Idle'), at(1.5, 'Walk'), at(4, 'Run')] }, speed: 1, loop: true, position: [0, 0] }],
-          transitions: [], events: [],
-        },
-      },
-    },
+    { op: 'setAssetOptions', args: { assetId: 'figure', clipsFor: 'starter-character' } },
+    bodyAnimator(clipsBy(read('starter-character', 'assets/Character.glb'), read('figure', 'setup/assets/figure.glb'))),
     ...WEAPONS.map((w) => hands(w.id, w.name, read(w.id, `setup/assets/${w.id}.glb`), w.moments)),
   ];
 }
 
 /** The weapons in the player's hands. Its script shows the one that is out. */
-export const loadout = (): Command[] => [
+export const loadout = (root: string): Command[] => [
   folder('Weapons', 'weapons'),
+  ...carried(root, WEAPONS),
   ...WEAPONS.flatMap((w): Command[] => [
     {
       op: 'createEntity',
@@ -97,7 +88,7 @@ export const loadout = (): Command[] => [
       },
       ref: w.id,
     },
-    script(w.id, 'weapon', { player: '$ref:player', eyes: '$ref:eyes', ...w.values }),
+    script(w.id, 'weapon', { player: '$ref:player', eyes: '$ref:eyes', carried: `$ref:carried-${w.id}`, ...w.values }),
   ]),
   object('Arms', [START[0], 1, START[2]], {}, { ref: 'arms', parent: 'weapons' }),
   script('arms', 'arms', { first: 1, slots: WEAPONS.length }),
