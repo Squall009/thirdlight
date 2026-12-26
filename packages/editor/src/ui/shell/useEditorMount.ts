@@ -178,6 +178,8 @@ export function useEditorMount(deps: EditorMountDeps): void {
         const c = clientRef.current;
         if (!c) return;
         void c.setComponent(entityId, component, value, c.projection.revision).then((r) => {
+          // Nothing stored: drawn as it is stored again.
+          if (!r.ok) viewport.syncEntities(sceneViewEntities(c));
           // A drag that ends where it began changes nothing: not an error.
           if (!r.ok && (r.response as { code?: string }).code === 'no_change') return;
           reportFailure(component === 'controller' ? 'Collision capsule' : 'Handle edit', r);

@@ -135,10 +135,10 @@ export function evalCameraRelativeModelView32(camera: THREE.Camera, object: THRE
 }
 
 /** One node for every such material: three keys a program by its nodes' ids, so a context each would build each material a program. */
-const relativePlacement = context({ modelViewMatrix: cameraRelativeModelView });
+export const cameraRelativeContext: N = context({ modelViewMatrix: cameraRelativeModelView });
 
 /** Makes `material` place its vertices with {@link cameraRelativeModelView}; returns it. */
 export function cameraRelative<M extends THREE.NodeMaterial>(material: M): M {
-  material.contextNode = relativePlacement;
+  material.contextNode = cameraRelativeContext;
   return material;
 }

@@ -13,6 +13,7 @@
 import type * as THREE from 'three';
 
 import { ISOLATED_DRAW_KEY } from './batching';
+import { heldSightOf } from './held-sight';
 import { HIDDEN_BY_OWN_VIEW, hideFromView } from './view-hidden';
 
 export interface LeftOutHost {
@@ -23,7 +24,8 @@ export interface LeftOutHost {
 }
 
 const NOTHING: readonly string[] = Object.freeze([]);
-const draws = (o: THREE.Object3D): boolean => {
+/** Whether three draws an object itself (a mesh, sprite, line or points). */
+export const drawsItself = (o: THREE.Object3D): boolean => {
   const d = o as Partial<Record<'isMesh' | 'isSprite' | 'isLine' | 'isPoints', boolean>>;
   return d.isMesh === true || d.isSprite === true || d.isLine === true || d.isPoints === true;
 };
@@ -44,7 +46,8 @@ export class LeftOutView {
     for (const id of list) {
       for (const node of this.host.nodes(id)) {
         node.traverse((o) => {
-          if (!draws(o)) return;
+          // What the character carries in its own view is to be seen there.
+          if (!drawsItself(o) || heldSightOf(o) !== undefined) return;
           this.now.add(o);
           if (o.userData[ISOLATED_DRAW_KEY] === true) return;
           o.userData[ISOLATED_DRAW_KEY] = true;

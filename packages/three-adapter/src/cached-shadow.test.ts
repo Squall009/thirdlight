@@ -2,7 +2,8 @@ import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
 import { BATCH_KEY, createAutoBatcher } from './batching';
-import { snapToLightGrid, staticShadowSize, STATIC_SHADOW_STEP } from './cached-shadow';
+import { staticShadowSize, STATIC_SHADOW_STEP } from './cached-shadow';
+import { snapToLightGrid } from './cached-shadow-schedule';
 import { RenderGraph } from './render-graph';
 import { CHANGING_ALPHA_KEY, DrawnCasters, isStaticCaster, MOVING_CASTER_KEY, STATIC_CASTER_KEY, StaticShadowRevision } from './shadow-casters';
 import { SPRITE_ROW_KEY } from './sprite-rows';

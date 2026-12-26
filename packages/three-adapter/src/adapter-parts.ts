@@ -38,6 +38,7 @@ import type { AnyRenderer } from './renderer-factory';
 import type { ViewCuller } from './view-cull';
 import type { SkinPalettes } from './skin-palettes';
 import type { GpuLoad } from './gpu-headroom';
+import type { HeldObjects } from './held-objects';
 
 /** What the parts share and change. */
 export interface AdapterState {
@@ -84,6 +85,8 @@ export interface AdapterParts {
   readonly isolation: IsolationView;
   /** The character a first person view is inside of, left out of the picture. */
   readonly leftOut: LeftOutView;
+  /** The objects held in the view. */
+  readonly held: HeldObjects;
   readonly occlusion: OcclusionCuller;
   readonly precompile: PrecompileGate;
   /** The scene's lights as they change under the frames: what is on the screen keeps its programs until the others are built. */

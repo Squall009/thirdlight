@@ -37,6 +37,7 @@ import { moversNear } from './effects-movers';
 import { EffectPassBuilds } from './effects-passes';
 import { EffectShapes } from './effects-share';
 import { EffectStartBudget } from './effects-start-budget';
+import { toSeenPlace } from './held-sight';
 import { decodeTexture } from './material-library';
 import { applyVertexColorMode, isDrawnPart, type VertexColorMode } from './pieces';
 import type { GlbLoaderPort } from './visual';
@@ -283,7 +284,7 @@ function originOf(rec: Pick<Playing, 'object' | 'offset' | 'position'>, out: THR
   if (rec.object !== null) {
     rec.object.updateWorldMatrix(true, false);
     rec.object.matrixWorld.decompose(pos, quat, scl);
-    pos.add(rec.offset.clone().multiply(scl).applyQuaternion(quat));
+    toSeenPlace(rec.object, pos.add(rec.offset.clone().multiply(scl).applyQuaternion(quat)));
   } else {
     pos.copy(rec.position);
   }

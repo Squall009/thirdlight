@@ -562,6 +562,11 @@ const COMPONENT_BASES: Record<string, J[]> = {
     { target: 'spawn-0001', node: 'hand_R', position: [0.1, 0, -0.05], rotation: [0, 0.7071067811865476, 0, 0.7071067811865476], scale: [1, 2, 1], attached: false },
     { target: 'spawn-0001', node: 'Armature Bone.001' },
   ],
+  // Held in one camera's view with a field of view of its own, and in whichever is live.
+  viewAttach: [
+    { camera: 'cam-0001', position: [0.2, -0.2, 0.5], rotation: [0, 0.7071067811865476, 0, 0.7071067811865476], scale: [1, 2, 1], fovY: 55 },
+    {},
+  ],
   virtualCamera: [
     { rig: 'follow', occlusion: 'pullIn', pullInTime: 0.2, pullHoldTime: 0.5, pullOutTime: 1 },
     // The bounds apart: a probe of one bound's range would cross the other's.
@@ -1146,8 +1151,9 @@ describe('descriptor registry', () => {
     // placed ledge, the controller's ledge, wall and obstacle fields — about 6.4 KB; a physics body, and what a player
     // weighs and how hard it pushes, about 5.9 KB; a first person camera — its eyes, mouse speed, lean and smoothing —,
     // the unit of a pointer movement and a character facing the view, about 5.2 KB; an animator state's matching
-    // motion — its clips, travel bone, feet and fade — about 2 KB)
-    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(415_300);
+    // motion — its clips, travel bone, feet and fade — about 2 KB; an object held in the view — its camera, place and own
+    // field of view, and what cannot be held —, about 3.4 KB)
+    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(418_800);
     for (const c of DESCRIPTORS.components) expect(c.value.key).toBe(c.name);
   });
 

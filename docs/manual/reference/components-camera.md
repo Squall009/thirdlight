@@ -12,6 +12,7 @@ A camera shot the game cuts or blends to: follow/orbit a target, orbit a point i
 - Category: Camera
 - Added: from "+ Add component", starting as `{"rig":"follow"}`
 - On prefab objects: yes
+- Cannot share an object with [`viewAttach`](components-object.md#component-viewAttach): a camera is not held in a view
 - Icon: camera
 - Rule: pitchMin ≤ pitchMax, minDistance ≤ maxDistance and near < far when both are set
 

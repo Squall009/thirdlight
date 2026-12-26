@@ -14,11 +14,10 @@ import { chunkGrid, FloatingOrigin } from '@thirdlight/voxel';
 import {
   CachedShadowNode,
   SHADOW_SHIFT_TOLERANCE_M,
-  snapToLightGrid,
-  StaticMapSchedule,
   staticShadowSize,
   type StaticShiftMode,
 } from './cached-shadow';
+import { snapToLightGrid, StaticMapSchedule } from './cached-shadow-schedule';
 import {
   captureStaticPlacement,
   createStaticPlacementSnapshot,

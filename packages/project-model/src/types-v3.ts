@@ -251,6 +251,8 @@ export interface EntityComponentsV3 extends EntityComponentsV2 {
   architecture?: import('./retired-formats').RetiredObject;
   /** v4 only: rides on a named node of another entity's model (with an offset). */
   socketAttach?: import('./sockets').SocketAttachComponent;
+  /** v4 only: held in a virtual camera's view at a fixed place in its picture. */
+  viewAttach?: import('./view-attach').ViewAttachComponent;
   /** v4 only: the animator controller that plays the model's clips. */
   animator?: AnimatorComponent;
   /** v4 only: gameplay building blocks. */

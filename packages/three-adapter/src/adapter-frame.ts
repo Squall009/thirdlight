@@ -11,7 +11,7 @@ import { frameTimeMs } from './frame-time';
 import type { SpringView } from './spring-bones';
 import { voxelWorldDecalsOf } from './voxel-world-decals';
 import * as THREE from 'three';
-import type { CameraViewInfo } from '@thirdlight/runtime';
+import type { CameraViewInfo, DrawnLens } from '@thirdlight/runtime';
 import { frameArbiter, threadProfiler as P } from '@thirdlight/shared';
 import { applyStampedCut, coverReach } from './stamped-draw-cut';
 
@@ -93,7 +93,7 @@ type FrameRuntime = {
   entityLooks?: () => ReadonlyMap<string, LookLike>;
   lightOverrides?: () => ReadonlyMap<string, LightValueOverride>;
   writtenVisuals?: () => SpritesWritten & { readonly fogVolumes: ReadonlyMap<string, FogVolumeOverride>; readonly interactors: ReadonlyMap<string, InteractorOverride>; readonly parts?: PartWritesLike };
-  readCameraView?: (p: number[], r: number[]) => { fovY: number; near: number; far: number } | null;
+  readCameraView?: (p: number[], r: number[]) => Pick<DrawnLens, 'fovY' | 'near' | 'far' | 'between'> | null;
   setCameraViewport?: (w: number, h: number) => boolean;
   takeDecalRequests?: () => DecalRequestLike[];
   takeMaterialChanges?: () => MaterialRenderChangeLike[];
@@ -238,6 +238,8 @@ export class AdapterFrame {
     this.farPlane.setLens(camera, lens.far);
     camera.far = lens.far;
     if (view !== null) this.cameraSteps.follow(camera, view, this.p.entities.docs, this.p.graph);
+    // What is held in the view goes with this very camera (before anything asks where things stand).
+    this.p.held.place(camera, view?.held, lens.between ?? 1);
   }
 
   /**
@@ -377,7 +379,7 @@ export class AdapterFrame {
       this.syncEntityLooks();
       this.stepPresentation();
       const camera = p.state.camera!;
-      this.prepareView(renderer, camera, view?.leftOut);
+      this.prepareView(renderer, camera, view);
       // Shadows on before the draw (and before the precompile below, so the programs are built with
       // them); the first frame with the key light's shadow is its probe: if it throws, shadows go off
       // (soft degradation: the `shadows`/`shadowReason` pair is the diagnostic) and it is drawn again without.
@@ -551,7 +553,7 @@ export class AdapterFrame {
   }
 
   /** The canvas size, then everything each view draws for this camera, culled. */
-  private prepareView(renderer: AnyRenderer, camera: THREE.PerspectiveCamera, leftOut: readonly string[] | undefined): void {
+  private prepareView(renderer: AnyRenderer, camera: THREE.PerspectiveCamera, view: CameraView | null): void {
     const p = this.p;
     const { graph, level, viewCull } = p;
     p.lights.followCamera(camera);
@@ -620,7 +622,7 @@ export class AdapterFrame {
     this.materialsBeforeFrame();
     P.end(FS.materials);
     P.begin(FS.cull);
-    this.cullView(renderer, camera, leftOut);
+    this.cullView(renderer, camera, view);
     P.end(FS.cull);
     // The local lights' lists for this camera (after the rooms' walk: a light in a room no portal shows is left out).
     P.begin(FS.lights);
@@ -682,8 +684,8 @@ export class AdapterFrame {
     });
   }
 
-  /** LODs, batches, the view cull, rooms, isolation, the view's own character (`leftOut`), shadow budgets, cover, occlusion, see-through. */
-  private cullView(renderer: AnyRenderer, camera: THREE.PerspectiveCamera, leftOut: readonly string[] | undefined): void {
+  /** LODs, batches, the view cull, rooms, isolation, what the view holds and its own character, shadow budgets, cover, occlusion, see-through. */
+  private cullView(renderer: AnyRenderer, camera: THREE.PerspectiveCamera, view: CameraView | null): void {
     const p = this.p;
     const { graph, level, viewCull, batcher } = p;
     // Stamped objects past their world's detail reach leave the scene (their cells are drawn there), before the batches.
@@ -693,7 +695,8 @@ export class AdapterFrame {
     graph.updateLods(camera);
     // Regroup the repeated objects and copy their matrices (after every transform and look change).
     p.isolation.beforeBatch();
-    p.leftOut.beforeBatch(leftOut);
+    p.held.mark(view === null ? null : camera);
+    p.leftOut.beforeBatch(view?.leftOut);
     level.seeThrough.beforeBatch(camera);
     P.begin(FS.batches);
     if (batcher !== null) {

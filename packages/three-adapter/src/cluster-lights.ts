@@ -67,10 +67,12 @@ import { clusterCellAt, clusterIndexAt, clusterLightTexel, clusterList, clusterN
 import { CLUSTER_DECAY_STEPS, CLUSTER_KIND_STEP, CLUSTER_ROOM_SHIFT } from './cluster-pack';
 import { COOKIE_ATLAS_SIDE, COOKIE_COLUMNS, COOKIE_TILE } from './cookie-atlas';
 import type { N } from './effects-tsl';
+import { clearView } from './held-shade';
+import { isHeldDraw } from './held-sight';
 import { objectLightLayers, ROOM_ATTRIBUTE, ROOM_KEY, SURFACE_ANCHOR } from './light-layers';
 
 const TSL: N = TSLTyped;
-const { If, Loop, NodeUpdateType, abs, attribute, clamp, cross, dot, float, getDistanceAttenuation, int, mix, normalView, positionView, round, select, smoothstep, sqrt, uniform, vec2, vec3, vec4, viewZToLogarithmicDepth } = TSL;
+const { If, Loop, NodeUpdateType, abs, attribute, clamp, cross, dot, float, getDistanceAttenuation, int, max, mix, normalView, positionView, round, select, smoothstep, sqrt, uniform, vec2, vec3, vec4, viewZToLogarithmicDepth } = TSL;
 
 /**
  * `builder.context[UNCACHED_LIGHT_CONTEXT]`: set by a build reading the
@@ -351,6 +353,7 @@ class ClusterLightsNode extends (THREE.Node as unknown as new () => { updateType
     const cookies = this.light.cookies;
     const ltc = this.ltc;
     const ownPlace = builder.material?.userData?.[OWN_SHADOW_PLACE_KEY] as OwnShadowPlace | undefined;
+    const held = isHeldDraw(builder.material);
     // A build reading the surface cache: the lights the cache does not hold go to its own sums (kept whole there).
     const uncachedSums = this.light.uncached ? ((builder.context[UNCACHED_LIGHT_CONTEXT] as LightSums | undefined) ?? null) : null;
     const diffuse = vec3(0).toVar('tlClusterLightsDiffuse');
@@ -370,6 +373,8 @@ class ClusterLightsNode extends (THREE.Node as unknown as new () => { updateType
           const field = int(r1.w).toVar();
           const kind = field.bitAnd(3);
           const read: ShadowRead = ownPlace === undefined ? 'surface' : (texel) => ownPlace(r0.xyz, texel);
+          // What is held in the view: lit where either of its places is (held-shade.ts).
+          const lit = (shade: (read: ShadowRead) => N): N => (held ? max(shade(read), shade(() => clearView)) : shade(read));
           // Each light's terms on their own where the cache's lights and the others are summed apart.
           const one = uncachedSums !== null ? { directDiffuse: vec3(0).toVar(), directSpecular: vec3(0).toVar() } : { directDiffuse: diffuse, directSpecular: specular };
           const sinkBefore = uncachedSums !== null && uncachedSums.modelSink !== null ? vec3(uncachedSums.modelSink).toVar() : null;
@@ -392,7 +397,7 @@ class ClusterLightsNode extends (THREE.Node as unknown as new () => { updateType
                     });
                   if (shadows)
                     If(r3.w.greaterThanEqual(0), () => {
-                      colour.mulAssign(spotShadow(builder, t, int(r3.w), surface, distance, read));
+                      colour.mulAssign(lit((at) => spotShadow(builder, t, int(r3.w), surface, distance, at)));
                     });
                 });
             }).Else(() => {
@@ -404,7 +409,7 @@ class ClusterLightsNode extends (THREE.Node as unknown as new () => { updateType
                   });
                 if (shadows)
                   If(r3.w.greaterThanEqual(0), () => {
-                    colour.mulAssign(cubeShadow(builder, t, int(r3.w), surface, distance, read));
+                    colour.mulAssign(lit((at) => cubeShadow(builder, t, int(r3.w), surface, distance, at)));
                   });
               }
             });
@@ -419,7 +424,7 @@ class ClusterLightsNode extends (THREE.Node as unknown as new () => { updateType
               const r2 = clusterLightTexel(t, index, 2).toVar();
               const r3 = clusterLightTexel(t, index, 3).toVar();
               const layerGate = layered ? this.layerTest(builder, r2.w) : null;
-              const shade = shadows ? this.areaShadow(builder, r3.w, surface, distance, read) : null;
+              const shade = shadows ? lit((at) => this.areaShadow(builder, r3.w, surface, distance, at)) : null;
               const areaGate = shade === null ? layerGate : layerGate === null ? shade : layerGate.mul(shade);
               shadeAreaLight({ builder, ltc, centre: r0.xyz, reach: r0.w, colour: r1.xyz, u: r2.xyz, v: r3.xyz, twoSided: field.bitAnd(CLUSTER_TWO_SIDED).notEqual(0), toLight, distance, gate: areaGate, reflectedLight: one });
             });

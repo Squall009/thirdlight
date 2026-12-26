@@ -15,6 +15,7 @@
  * - A character in view but hidden by occlusion stays posed, and counted.
  * - A reader of a skipped character's bones (`nodePoses`, as `renderedNodes`)
  *   poses it first: the bone and what hangs on it read as the twin's.
+ * - One held in the view (hands, a tool) is posed wherever it stands.
  */
 import * as THREE from 'three';
 import { createResourceManager } from '@thirdlight/runtime';
@@ -26,6 +27,7 @@ import { AdapterModels } from '../../../packages/three-adapter/src/adapter-model
 import type { SceneAdapterOptions } from '../../../packages/three-adapter/src/adapter-types';
 import type { AnimatorPoseLike } from '../../../packages/three-adapter/src/animator-player';
 import { CharacterSkeleton } from '../../../packages/three-adapter/src/character-skeleton';
+import { setHeldSight } from '../../../packages/three-adapter/src/held-sight';
 import type { PoseViews } from '../../../packages/three-adapter/src/pose-seen';
 import { RenderGraph } from '../../../packages/three-adapter/src/render-graph';
 import type { ShadowCover } from '../../../packages/three-adapter/src/view-cull';
@@ -255,6 +257,23 @@ describe('poses of characters nothing draws', () => {
     expect(read).not.toBeNull();
     expect(worst([...read!.joint15!.position, ...read!.joint15!.rotation], [...readTwin!.joint15!.position, ...readTwin!.joint15!.rotation])).toBeLessThan(TOLERANCE);
     expect(worst(worldsOf([hung]), worldsOf([hungTwin]))).toBeLessThan(TOLERANCE);
+  });
+
+  it('one held in the view is posed wherever its bones say it is, for as long as it is shown', async () => {
+    const p = await page(true, 1);
+    const twin = await page(false, 1);
+    const away = viewCamera(1);
+    const views = (): PoseViews => ({ ...viewsOf(away), keyCover: null });
+    setHeldSight(p.graph.node('c0')!, { camera: away, across: 1, acrossWas: 1 });
+    for (const t of [0.1, 0.4]) {
+      frame(p, t, views());
+      frame(twin, t, views());
+      expect(p.models.poseCounts()).toMatchObject({ posed: 1, skipped: 0 });
+    }
+    expect(worst(worldsOf(bonesOf(p, 'c0')), worldsOf(bonesOf(twin, 'c0')))).toBeLessThan(TOLERANCE);
+    setHeldSight(p.graph.node('c0')!, null);
+    frame(p, 0.7, views());
+    expect(p.models.skipped.has('c0')).toBe(true);
   });
 
   it('with skipping off every character is posed every frame', async () => {

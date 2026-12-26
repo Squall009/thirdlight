@@ -144,9 +144,9 @@ export interface Runtime {
    * A view as its camera brain resolved it (the engine owns the view), interpolated like the transforms —
    * `position`/`rotation` written, its lens returned (the default pose before the first step); null for an unknown view. `view`: the view's key (absent: the main view).
    */
-  readCameraView?(position: number[], rotation: number[], view?: string): { fovY: number; near: number; far: number; letterbox: number } | null;
+  readCameraView?(position: number[], rotation: number[], view?: string): import('./camera-brain').DrawnLens | null;
   /** `readCameraView` at a given alpha between the last two steps. */
-  readCameraViewAt?(alpha: number, position: number[], rotation: number[], view?: string): { fovY: number; near: number; far: number; letterbox: number } | null;
+  readCameraViewAt?(alpha: number, position: number[], rotation: number[], view?: string): import('./camera-brain').DrawnLens | null;
   /** A view's committed state (live camera, blend, pose, lens), or null before the first step. */
   cameraView?(view?: string): import('./camera-brain').CameraViewInfo | null;
   /** The viewport a view is drawn in (screen↔world projection uses its aspect). */

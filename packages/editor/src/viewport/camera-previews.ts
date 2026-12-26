@@ -8,7 +8,7 @@
  * Browser-only (three.js).
  */
 import * as THREE from 'three';
-import { CameraBrain, controllerCapsuleOf, type CameraPose } from '@thirdlight/runtime';
+import { CameraBrain, controllerCapsuleOf, VIEW_LENS_DEFAULTS, type CameraPose } from '@thirdlight/runtime';
 
 import type { ProjectedEntity } from '../session/projection';
 
@@ -76,6 +76,14 @@ export function virtualCameraPreviews(
     out.push({ id: e.id, pose, lines: virtualCameraFrustum(e.id, pose, aspect, reach) });
   }
   return out;
+}
+
+/** The virtual camera Play starts with, by the runtime's own rule (null: none is enabled). */
+export function cameraLiveAtStart(entities: readonly ProjectedEntity[]): string | null {
+  const brain = new CameraBrain(120, VIEW_LENS_DEFAULTS);
+  brain.add(entities.filter((e) => e.components['virtualCamera'] !== undefined).map((e) => ({ id: e.id, components: e.components })));
+  brain.step({ position: [0, 0, 0], rotation: [0, 0, 0, 1] }, null, { worldOf: () => false });
+  return brain.live();
 }
 
 /**

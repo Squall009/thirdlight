@@ -4,6 +4,7 @@ import * as TSLTyped from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 
 import { DOF_TILE_MIN } from './dof-gather';
+import { HELD_DEPTH } from './held-draws';
 import { buildDof, type DofStage } from './post-dof';
 import { PictureRooms } from './picture-part';
 import { fragmentWgslOf, glslRenderer, wgslRenderer } from './test-wgsl';
@@ -98,6 +99,17 @@ describe('the depth of field', () => {
     // Its colour, its distance and its mark, of four pixels.
     expect(programOf(wgslRenderer(), source.material).match(/textureLoad\(/g)).toHaveLength(12);
     of.dispose();
+  });
+
+  it('keeps what is held in the view sharp, sprites or not', () => {
+    for (const pictures of [false, true]) {
+      const { of, frame } = stage({ pictures });
+      const passes = new Map(frame().map(({ name, material }) => [name, programOf(wgslRenderer(), material)]));
+      // The four pixels a texel is made of, and the pixel shown: each by whether its depth is in the held objects' slice.
+      const held = (name: string): number => passes.get(name)!.match(new RegExp(`= \\(?\\s*\\( nodeVar\\d+ < ${HELD_DEPTH.share} \\)`, 'g'))?.length ?? 0;
+      expect([held('source'), held('picture')], `sprites ${pictures}`).toEqual([4, 1]);
+      of.dispose();
+    }
   });
 
   it('reads no filtered texture inside a branch, which WebGPU does not take', () => {

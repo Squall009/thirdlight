@@ -189,6 +189,44 @@ describe('identical results in the page and in the simulation worker', () => {
   }, 120_000);
 });
 
+describe('what is held in the view', () => {
+  it('reaches the page from the worker as from its own simulation: where it is at both steps, and how far between them the view is drawn', async () => {
+    const SWAY = `export default { instantiate() { return { n: 0 }; }, step(state, ctx) { state.n += 1; ctx.entity('tool-0001').set('viewAttach', { position: [0.2, state.n / 100, 0.5], fovY: 50 }); } };`;
+    const entities = [
+      { id: 'cam-0001', components: { transform: at(0, 1.6, 5), virtualCamera: { rig: 'fixed' }, behavior: { behaviorId: 'sway', values: {} } } },
+      { id: 'tool-0001', components: { transform: at(9, 9), box: { size: [0.1, 0.1, 0.4], material: { color: '#888888' } }, viewAttach: { camera: 'cam-0001', position: [0.2, 0, 0.5] } } },
+    ];
+    const scene = { schemaVersion: 4, sceneId: 'scene-main', revision: 1, entities };
+    const snapshot = { snapshotId: 'held@r1', projectId: 'held', revision: 1, scene, scenes: [{ sceneId: 'scene-main', start: true, entityIds: entities.map((e) => e.id) }] };
+    const seen: Record<Mode, Any[]> = { single: [], worker: [] };
+    for (const mode of ['single', 'worker'] as const) {
+      const h = await startHarness(mode, { snapshot, settings: SETTINGS, physics: null, behaviors: [behaviorModule('sway', SWAY)] });
+      try {
+        let now = 10;
+        await h.tick(now);
+        for (const steps of [1.25, 1, 2.5, 0.5, 1]) {
+          now += steps * DT;
+          await h.tick(now);
+          const p: number[] = [];
+          const lens = h.rt.readCameraView!(p, []);
+          seen[mode].push({ p, between: lens?.between, held: h.rt.cameraView!()?.held, hidden: [...h.rt.hiddenEntities!()] });
+        }
+      } finally {
+        await h.dispose();
+      }
+    }
+    const last = seen.single.at(-1);
+    expect(last.p).toEqual([0, 1.6, 5]);
+    expect(last.between).toBeGreaterThan(0);
+    expect(last.between).toBeLessThan(1);
+    // A hundredth of a metre a step: that far apart are the two places it is drawn between.
+    expect(last.held).toMatchObject([{ id: 'tool-0001', fovY: 50 }]);
+    expect(last.held[0].now[1] - last.held[0].was[1]).toBeCloseTo(0.01, 9);
+    expect(last.hidden).toEqual([]);
+    expect(seen.worker).toEqual(seen.single);
+  }, 60_000);
+});
+
 describe('physics in the worker', () => {
   it('dispose frees the simulation in the worker (acknowledged before the worker ends)', async () => {
     const { snapshot, physics } = level();

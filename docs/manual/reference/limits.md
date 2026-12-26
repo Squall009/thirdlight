@@ -10,6 +10,6 @@ Every engine limit and default the packages export, each defined once in the pac
 - `@thirdlight/asset-pipeline`: [Limits and defaults: asset-pipeline](limits-asset-pipeline.md)
 - `@thirdlight/behavior-build`: [Limits and defaults: behavior-build](limits-behavior-build.md)
 - `@thirdlight/game-host`: [Limits and defaults: game-host](limits-game-host.md)
-- `@thirdlight/project-model`: [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md), [Limits and defaults: project-model (part 2, from `input.ts`)](limits-project-model-2.md), [Limits and defaults: project-model (part 3, from `quality-levels.ts`)](limits-project-model-3.md), [Limits and defaults: project-model (part 4, from `voxel-portal.ts`)](limits-project-model-4.md)
+- `@thirdlight/project-model`: [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md), [Limits and defaults: project-model (part 2, from `input.ts`)](limits-project-model-2.md), [Limits and defaults: project-model (part 3, from `quality-levels.ts`)](limits-project-model-3.md), [Limits and defaults: project-model (part 4, from `voxel-pool-size.ts`)](limits-project-model-4.md)
 - `@thirdlight/protocol`: [Limits and defaults: protocol](limits-protocol.md)
 - `@thirdlight/runtime`: [Limits and defaults: runtime](limits-runtime.md)
