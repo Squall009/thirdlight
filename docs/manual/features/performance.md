@@ -487,11 +487,16 @@ time, stay at the memory they started with.
   used (also lightmapped material copies) and the edit-mode effect preview's
   material holders.
 - Three.js itself keeps a few GPU objects until something disposes their
-  geometry (buffers the node system made for instanced copies, the render
+  geometry (buffers the node system made for instanced copies, the buffers
+  the near ground and copies' shapes are drawn from together, the render
   contexts of a rebuilt post stack) and would free buffers a disposed
   geometry shares with others; the engine releases these explicitly through
   the renderer's internals of the pinned three version (guarded: another
-  version would only lose the early release).
+  version would only lose the early release). Left to the garbage collector
+  they would come back when the browser's own heap fills, however full the
+  graphics card is.
+- *The pools copies are drawn from* grow to twice what is in use when a scene
+  comes in, and keep their size: scenes that come and go reuse it.
 
 The archived `archive/tests-e2e/memory.e2e.ts` checked it (no test does now: leaks show in the phase run's memory report and by hand): each document tab kind opened and closed
 50×, the preview panes 50×, an editor scene closed and opened 50×, instancing
