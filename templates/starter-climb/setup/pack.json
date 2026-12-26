@@ -1,0 +1,2349 @@
+{
+ "format": 1,
+ "packId": "starter-climb",
+ "name": "Climbing starter setup",
+ "description": "What the climbing starter makes by commands once a project exists: the climbing clips on the character’s rig, the animator that plays them, the controls, the HUD and its script, the yard with its marked objects, the player and the camera that follows it.",
+ "folder": "assets/climbing",
+ "assets": [
+  {
+   "assetId": "climbing",
+   "kind": "model",
+   "displayName": "Climbing",
+   "file": "Climbing.glb",
+   "sha256": "b0f3df4101cf4cb1aa034bcb49569c2cf01a65faa124cf78ebc1e29d70d84c70",
+   "bytes": 149008
+  },
+  {
+   "assetId": "floor-tiles",
+   "kind": "texture",
+   "displayName": "Floor tiles",
+   "file": "floor.ktx2",
+   "sha256": "5bc871ebb42db5b12c8886f701c0c68640b3f4a2dbba178b8919d62c4478c0da",
+   "bytes": 2581
+  },
+  {
+   "assetId": "climbing-wall",
+   "kind": "texture",
+   "displayName": "Climbing wall",
+   "file": "climbing-wall.ktx2",
+   "sha256": "7625f68d7a5f8279d9c30a86abebb46f04e14983b2dd2ce1896a80a1e94291a4",
+   "bytes": 18792
+  }
+ ],
+ "scripts": [
+  {
+   "behaviorId": "show-move",
+   "displayName": "Show move",
+   "files": [
+    "src/index.ts"
+   ]
+  }
+ ],
+ "commands": [
+  {
+   "op": "setAssetOptions",
+   "args": {
+    "assetId": "climbing",
+    "clipsFor": "starter-character"
+   }
+  },
+  {
+   "op": "setAnimator",
+   "args": {
+    "controller": {
+     "controllerId": "climber",
+     "name": "Climber",
+     "parameters": [
+      {
+       "name": "speed",
+       "type": "float",
+       "default": 0
+      },
+      {
+       "name": "grounded",
+       "type": "bool",
+       "default": true
+      },
+      {
+       "name": "parkour",
+       "type": "int",
+       "default": 0
+      },
+      {
+       "name": "parkourProgress",
+       "type": "float",
+       "default": 1
+      },
+      {
+       "name": "parkourAlong",
+       "type": "float",
+       "default": 0
+      },
+      {
+       "name": "parkourUp",
+       "type": "float",
+       "default": 0
+      }
+     ],
+     "states": [
+      {
+       "id": "ground",
+       "name": "On foot",
+       "motion": {
+        "kind": "blend1d",
+        "parameter": "speed",
+        "children": [
+         {
+          "threshold": 0,
+          "clip": {
+           "assetId": "starter-character",
+           "clip": "Idle",
+           "duration": 2
+          },
+          "speed": 0
+         },
+         {
+          "threshold": 1.5,
+          "clip": {
+           "assetId": "starter-character",
+           "clip": "Walk",
+           "duration": 0.7333333492279053
+          },
+          "speed": 1.5
+         },
+         {
+          "threshold": 4,
+          "clip": {
+           "assetId": "starter-character",
+           "clip": "Run",
+           "duration": 0.6000000238418579
+          },
+          "speed": 4
+         }
+        ]
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        320,
+        40
+       ]
+      },
+      {
+       "id": "air",
+       "name": "In the air",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "starter-character",
+         "clip": "Airborne",
+         "duration": 0.800000011920929
+        }
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        560,
+        40
+       ]
+      },
+      {
+       "id": "hang",
+       "name": "Hang",
+       "motion": {
+        "kind": "blend1d",
+        "parameter": "parkourAlong",
+        "children": [
+         {
+          "threshold": -1,
+          "clip": {
+           "assetId": "climbing",
+           "clip": "Shimmy left",
+           "duration": 0.5
+          },
+          "speed": 1
+         },
+         {
+          "threshold": 0,
+          "clip": {
+           "assetId": "climbing",
+           "clip": "Hang",
+           "duration": 2.5999999046325684
+          },
+          "speed": 0
+         },
+         {
+          "threshold": 1,
+          "clip": {
+           "assetId": "climbing",
+           "clip": "Shimmy right",
+           "duration": 0.5
+          },
+          "speed": 1
+         }
+        ]
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        320,
+        180
+       ]
+      },
+      {
+       "id": "wall",
+       "name": "Wall",
+       "motion": {
+        "kind": "blend1d",
+        "parameter": "parkourUp",
+        "children": [
+         {
+          "threshold": -2,
+          "clip": {
+           "assetId": "climbing",
+           "clip": "Wall down",
+           "duration": 0.5
+          },
+          "speed": 2
+         },
+         {
+          "threshold": 0,
+          "clip": {
+           "assetId": "climbing",
+           "clip": "Wall",
+           "duration": 2.799999952316284
+          },
+          "speed": 0
+         },
+         {
+          "threshold": 2,
+          "clip": {
+           "assetId": "climbing",
+           "clip": "Wall up",
+           "duration": 0.5
+          },
+          "speed": 2
+         }
+        ]
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        560,
+        180
+       ]
+      },
+      {
+       "id": "wall-side",
+       "name": "Wall sideways",
+       "motion": {
+        "kind": "blend1d",
+        "parameter": "parkourAlong",
+        "children": [
+         {
+          "threshold": -2,
+          "clip": {
+           "assetId": "climbing",
+           "clip": "Wall left",
+           "duration": 0.30000001192092896
+          },
+          "speed": 2
+         },
+         {
+          "threshold": 0,
+          "clip": {
+           "assetId": "climbing",
+           "clip": "Wall",
+           "duration": 2.799999952316284
+          },
+          "speed": 0
+         },
+         {
+          "threshold": 2,
+          "clip": {
+           "assetId": "climbing",
+           "clip": "Wall right",
+           "duration": 0.30000001192092896
+          },
+          "speed": 2
+         }
+        ]
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        800,
+        180
+       ]
+      },
+      {
+       "id": "jump-up",
+       "name": "Jump up",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "climbing",
+         "clip": "Jump up",
+         "duration": 0.4000000059604645
+        }
+       },
+       "speed": 1,
+       "loop": false,
+       "position": [
+        320,
+        320
+       ],
+       "timeParameter": "parkourProgress"
+      },
+      {
+       "id": "leap",
+       "name": "Leap",
+       "motion": {
+        "kind": "blend1d",
+        "parameter": "parkourAlong",
+        "children": [
+         {
+          "threshold": -1,
+          "clip": {
+           "assetId": "climbing",
+           "clip": "Leap left",
+           "duration": 0.4000000059604645
+          }
+         },
+         {
+          "threshold": 0,
+          "clip": {
+           "assetId": "climbing",
+           "clip": "Leap up",
+           "duration": 0.4000000059604645
+          }
+         },
+         {
+          "threshold": 1,
+          "clip": {
+           "assetId": "climbing",
+           "clip": "Leap right",
+           "duration": 0.4000000059604645
+          }
+         }
+        ]
+       },
+       "speed": 1,
+       "loop": false,
+       "position": [
+        560,
+        320
+       ],
+       "timeParameter": "parkourProgress"
+      },
+      {
+       "id": "pull-up",
+       "name": "Pull up",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "climbing",
+         "clip": "Pull up",
+         "duration": 0.8999999761581421
+        }
+       },
+       "speed": 1,
+       "loop": false,
+       "position": [
+        320,
+        460
+       ],
+       "timeParameter": "parkourProgress"
+      },
+      {
+       "id": "vault",
+       "name": "Vault",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "climbing",
+         "clip": "Vault",
+         "duration": 0.6000000238418579
+        }
+       },
+       "speed": 1,
+       "loop": false,
+       "position": [
+        560,
+        460
+       ],
+       "timeParameter": "parkourProgress"
+      }
+     ],
+     "transitions": [
+      {
+       "from": "*",
+       "to": "ground",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 0
+        },
+        {
+         "parameter": "grounded",
+         "op": "true"
+        }
+       ],
+       "duration": 0.18
+      },
+      {
+       "from": "*",
+       "to": "air",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 0
+        },
+        {
+         "parameter": "grounded",
+         "op": "false"
+        }
+       ],
+       "duration": 0.15
+      },
+      {
+       "from": "*",
+       "to": "hang",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 1
+        }
+       ],
+       "duration": 0.1
+      },
+      {
+       "from": "*",
+       "to": "hang",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 2
+        }
+       ],
+       "duration": 0.15
+      },
+      {
+       "from": "*",
+       "to": "jump-up",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 5
+        }
+       ],
+       "duration": 0.06
+      },
+      {
+       "from": "*",
+       "to": "leap",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 6
+        }
+       ],
+       "duration": 0.08
+      },
+      {
+       "from": "*",
+       "to": "pull-up",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 4
+        }
+       ],
+       "duration": 0.12
+      },
+      {
+       "from": "*",
+       "to": "vault",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 8
+        }
+       ],
+       "duration": 0.12
+      },
+      {
+       "from": "*",
+       "to": "wall-side",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 7
+        },
+        {
+         "parameter": "parkourAlong",
+         "op": "greater",
+         "value": 0.5
+        },
+        {
+         "parameter": "parkourUp",
+         "op": "less",
+         "value": 0.5
+        },
+        {
+         "parameter": "parkourUp",
+         "op": "greater",
+         "value": -0.5
+        }
+       ],
+       "duration": 0.12
+      },
+      {
+       "from": "*",
+       "to": "wall-side",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 7
+        },
+        {
+         "parameter": "parkourAlong",
+         "op": "less",
+         "value": -0.5
+        },
+        {
+         "parameter": "parkourUp",
+         "op": "less",
+         "value": 0.5
+        },
+        {
+         "parameter": "parkourUp",
+         "op": "greater",
+         "value": -0.5
+        }
+       ],
+       "duration": 0.12
+      },
+      {
+       "from": "*",
+       "to": "wall",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 7
+        },
+        {
+         "parameter": "parkourUp",
+         "op": "greater",
+         "value": 0.5
+        }
+       ],
+       "duration": 0.12
+      },
+      {
+       "from": "*",
+       "to": "wall",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 7
+        },
+        {
+         "parameter": "parkourUp",
+         "op": "less",
+         "value": -0.5
+        }
+       ],
+       "duration": 0.12
+      },
+      {
+       "from": "*",
+       "to": "wall",
+       "conditions": [
+        {
+         "parameter": "parkour",
+         "op": "equals",
+         "value": 7
+        },
+        {
+         "parameter": "parkourAlong",
+         "op": "less",
+         "value": 0.5
+        },
+        {
+         "parameter": "parkourAlong",
+         "op": "greater",
+         "value": -0.5
+        }
+       ],
+       "duration": 0.12
+      }
+     ],
+     "entry": "ground",
+     "events": []
+    }
+   }
+  },
+  {
+   "op": "setInput",
+   "args": {
+    "input": {
+     "actions": [
+      {
+       "name": "move",
+       "type": "axis2d",
+       "map": "gameplay",
+       "bindings": [
+        {
+         "kind": "keys2d",
+         "up": "KeyW",
+         "down": "KeyS",
+         "left": "KeyA",
+         "right": "KeyD"
+        },
+        {
+         "kind": "keys2d",
+         "up": "ArrowUp",
+         "down": "ArrowDown",
+         "left": "ArrowLeft",
+         "right": "ArrowRight"
+        },
+        {
+         "kind": "gamepadStick",
+         "x": 0,
+         "y": 1
+        }
+       ]
+      },
+      {
+       "name": "run",
+       "type": "button",
+       "map": "gameplay",
+       "bindings": [
+        {
+         "kind": "key",
+         "code": "ShiftLeft"
+        },
+        {
+         "kind": "key",
+         "code": "ShiftRight"
+        },
+        {
+         "kind": "gamepadButton",
+         "button": 10
+        }
+       ]
+      },
+      {
+       "name": "jump",
+       "type": "button",
+       "map": "gameplay",
+       "bindings": [
+        {
+         "kind": "key",
+         "code": "Space"
+        },
+        {
+         "kind": "gamepadButton",
+         "button": 0
+        }
+       ]
+      },
+      {
+       "name": "attack",
+       "type": "button",
+       "map": "gameplay",
+       "bindings": [
+        {
+         "kind": "key",
+         "code": "KeyJ"
+        },
+        {
+         "kind": "gamepadButton",
+         "button": 2
+        }
+       ]
+      },
+      {
+       "name": "interact",
+       "type": "button",
+       "map": "gameplay",
+       "bindings": [
+        {
+         "kind": "key",
+         "code": "KeyE"
+        },
+        {
+         "kind": "gamepadButton",
+         "button": 3
+        }
+       ]
+      },
+      {
+       "name": "pause",
+       "type": "button",
+       "map": "ui",
+       "bindings": [
+        {
+         "kind": "key",
+         "code": "Escape"
+        },
+        {
+         "kind": "gamepadButton",
+         "button": 9
+        }
+       ]
+      },
+      {
+       "name": "submit",
+       "type": "button",
+       "map": "ui",
+       "bindings": [
+        {
+         "kind": "key",
+         "code": "Enter"
+        },
+        {
+         "kind": "gamepadButton",
+         "button": 0
+        }
+       ]
+      },
+      {
+       "name": "cancel",
+       "type": "button",
+       "map": "ui",
+       "bindings": [
+        {
+         "kind": "key",
+         "code": "Backspace"
+        },
+        {
+         "kind": "gamepadButton",
+         "button": 1
+        }
+       ]
+      },
+      {
+       "name": "navigate",
+       "type": "axis2d",
+       "map": "ui",
+       "bindings": [
+        {
+         "kind": "keys2d",
+         "up": "ArrowUp",
+         "down": "ArrowDown",
+         "left": "ArrowLeft",
+         "right": "ArrowRight"
+        },
+        {
+         "kind": "keys2d",
+         "up": "KeyW",
+         "down": "KeyS",
+         "left": "KeyA",
+         "right": "KeyD"
+        },
+        {
+         "kind": "gamepadStick",
+         "x": 0,
+         "y": 1
+        }
+       ]
+      },
+      {
+       "name": "look",
+       "type": "axis2d",
+       "map": "gameplay",
+       "bindings": [
+        {
+         "kind": "pointerDelta"
+        },
+        {
+         "kind": "gamepadStick",
+         "x": 2,
+         "y": 3
+        }
+       ]
+      },
+      {
+       "name": "letGo",
+       "type": "button",
+       "map": "gameplay",
+       "bindings": [
+        {
+         "kind": "key",
+         "code": "KeyC"
+        },
+        {
+         "kind": "gamepadButton",
+         "button": 1
+        }
+       ]
+      }
+     ],
+     "cursor": {
+      "gameplay": "locked"
+     }
+    }
+   }
+  },
+  {
+   "op": "setUiDocument",
+   "args": {
+    "document": {
+     "uiDocumentId": "hud",
+     "name": "HUD",
+     "root": {
+      "type": "panel",
+      "stretch": "both",
+      "children": [
+       {
+        "type": "stack",
+        "anchor": [
+         0,
+         0
+        ],
+        "offset": [
+         16,
+         16
+        ],
+        "gap": 4,
+        "css": {
+         "background": "#12181fd9",
+         "padding": [
+          10,
+          14,
+          10,
+          14
+         ],
+         "radius": 8,
+         "color": "#ffffff"
+        },
+        "children": [
+         {
+          "type": "text",
+          "text": "{doing}",
+          "css": {
+           "fontSize": 22,
+           "bold": true
+          }
+         },
+         {
+          "type": "text",
+          "text": "{jump}: jump, {run}: run, {letGo}: let go",
+          "css": {
+           "fontSize": 14,
+           "color": "#c9d4e0"
+          }
+         },
+         {
+          "type": "text",
+          "text": "Orange edges hold your hands",
+          "css": {
+           "fontSize": 14,
+           "color": "#ff9a5c"
+          }
+         },
+         {
+          "type": "text",
+          "text": "Climb what is green",
+          "css": {
+           "fontSize": 14,
+           "color": "#6fd0c8"
+          }
+         },
+         {
+          "type": "text",
+          "text": "Jump over what is yellow",
+          "css": {
+           "fontSize": 14,
+           "color": "#f2c652"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "op": "setShell",
+   "args": {
+    "shell": {
+     "hud": [
+      "hud"
+     ]
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "floor",
+     "name": "Floor",
+     "shader": "standard",
+     "params": {
+      "color": "#ffffff",
+      "roughness": 0.85,
+      "tiling": [
+       22,
+       22
+      ]
+     },
+     "textures": {
+      "map": "floor-tiles"
+     }
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "border",
+     "name": "Border",
+     "shader": "standard",
+     "params": {
+      "color": "#e7e3da",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "stone",
+     "name": "Stone",
+     "shader": "standard",
+     "params": {
+      "color": "#7f8b98",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "top",
+     "name": "Stone top",
+     "shader": "standard",
+     "params": {
+      "color": "#aab3bd",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "edge",
+     "name": "Edge to hold",
+     "shader": "standard",
+     "params": {
+      "color": "#e0662f",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "over",
+     "name": "To jump over",
+     "shader": "standard",
+     "params": {
+      "color": "#e8b63a",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "climb",
+     "name": "Wall to climb",
+     "shader": "standard",
+     "params": {
+      "color": "#ffffff",
+      "roughness": 0.85,
+      "tiling": [
+       2,
+       2
+      ]
+     },
+     "textures": {
+      "map": "climbing-wall"
+     }
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "crate",
+     "name": "Crate",
+     "shader": "standard",
+     "params": {
+      "color": "#c9a25a",
+      "roughness": 0.85
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Floor",
+    "static": true,
+    "box": {
+     "size": [
+      44,
+      1,
+      44
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      -0.5,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "floor"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 22,
+       "hy": 0.5,
+       "hz": 22
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Wall north",
+    "static": true,
+    "box": {
+     "size": [
+      44.8,
+      1.1,
+      0.4
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      0.55,
+      -22.2
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "border"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 22.4,
+       "hy": 0.55,
+       "hz": 0.2
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Wall south",
+    "static": true,
+    "box": {
+     "size": [
+      44.8,
+      1.1,
+      0.4
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      0.55,
+      22.2
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "border"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 22.4,
+       "hy": 0.55,
+       "hz": 0.2
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Wall west",
+    "static": true,
+    "box": {
+     "size": [
+      0.4,
+      1.1,
+      44
+     ]
+    },
+    "transform": {
+     "position": [
+      -22.2,
+      0.55,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "border"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 0.2,
+       "hy": 0.55,
+       "hz": 22
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Wall east",
+    "static": true,
+    "box": {
+     "size": [
+      0.4,
+      1.1,
+      44
+     ]
+    },
+    "transform": {
+     "position": [
+      22.2,
+      0.55,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "border"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 0.2,
+       "hy": 0.55,
+       "hz": 22
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Fence",
+    "static": true,
+    "box": {
+     "size": [
+      6,
+      1,
+      0.15
+     ]
+    },
+    "transform": {
+     "position": [
+      -9,
+      0.5,
+      13
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "over"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 3,
+       "hy": 0.5,
+       "hz": 0.075
+      }
+     },
+     "climbable": {
+      "ledges": false
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Low wall",
+    "static": true,
+    "box": {
+     "size": [
+      6,
+      1.1,
+      0.7
+     ]
+    },
+    "transform": {
+     "position": [
+      -9,
+      0.55,
+      9
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "over"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 3,
+       "hy": 0.55,
+       "hz": 0.35
+      }
+     },
+     "climbable": {}
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Terrace",
+    "static": true,
+    "box": {
+     "size": [
+      10,
+      2.48,
+      7
+     ]
+    },
+    "transform": {
+     "position": [
+      -9,
+      1.24,
+      1.5
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "stone"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 5,
+       "hy": 1.3,
+       "hz": 3.5,
+       "center": [
+        0,
+        0.06,
+        0
+       ]
+      }
+     },
+     "climbable": {
+      "vault": false
+     }
+    }
+   },
+   "ref": "terrace"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Terrace edges",
+    "parentId": "$ref:terrace",
+    "box": {
+     "size": [
+      10,
+      0.12,
+      7
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      1.3,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "edge"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Terrace top",
+    "parentId": "$ref:terrace",
+    "box": {
+     "size": [
+      9.76,
+      0.02,
+      6.76
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      1.3599999999999999,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "top"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Landing",
+    "static": true,
+    "box": {
+     "size": [
+      5,
+      3.78,
+      4
+     ]
+    },
+    "transform": {
+     "position": [
+      -9,
+      1.89,
+      -7.2
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "stone"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 2.5,
+       "hy": 1.95,
+       "hz": 2,
+       "center": [
+        0,
+        0.06,
+        0
+       ]
+      }
+     },
+     "climbable": {
+      "vault": false
+     }
+    }
+   },
+   "ref": "landing"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Landing edges",
+    "parentId": "$ref:landing",
+    "box": {
+     "size": [
+      5,
+      0.12,
+      4
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      1.95,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "edge"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Landing top",
+    "parentId": "$ref:landing",
+    "box": {
+     "size": [
+      4.76,
+      0.02,
+      3.76
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      2.01,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "top"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Tower",
+    "static": true,
+    "box": {
+     "size": [
+      4,
+      9.2,
+      5
+     ]
+    },
+    "transform": {
+     "position": [
+      -9,
+      4.6,
+      -11.7
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "stone"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 2,
+       "hy": 4.6,
+       "hz": 2.5
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Tower sill",
+    "static": true,
+    "box": {
+     "size": [
+      4.3,
+      0.2,
+      5.3
+     ]
+    },
+    "transform": {
+     "position": [
+      -9,
+      6.1,
+      -11.7
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "edge"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 2.15,
+       "hy": 0.1,
+       "hz": 2.65
+      }
+     },
+     "climbable": {
+      "vault": false
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Balcony",
+    "static": true,
+    "box": {
+     "size": [
+      11,
+      3.78,
+      5
+     ]
+    },
+    "transform": {
+     "position": [
+      -5.5,
+      1.89,
+      -16.7
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "stone"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 5.5,
+       "hy": 1.95,
+       "hz": 2.5,
+       "center": [
+        0,
+        0.06,
+        0
+       ]
+      }
+     },
+     "climbable": {
+      "vault": false
+     }
+    }
+   },
+   "ref": "balcony"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Balcony edges",
+    "parentId": "$ref:balcony",
+    "box": {
+     "size": [
+      11,
+      0.12,
+      5
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      1.95,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "edge"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Balcony top",
+    "parentId": "$ref:balcony",
+    "box": {
+     "size": [
+      10.76,
+      0.02,
+      4.76
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      2.01,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "top"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Hall",
+    "static": true,
+    "box": {
+     "size": [
+      8,
+      8.88,
+      10
+     ]
+    },
+    "transform": {
+     "position": [
+      4,
+      4.44,
+      -15.2
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "stone"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 4,
+       "hy": 4.5,
+       "hz": 5,
+       "center": [
+        0,
+        0.06,
+        0
+       ]
+      }
+     },
+     "climbable": {
+      "vault": false
+     }
+    }
+   },
+   "ref": "hall"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Hall edges",
+    "parentId": "$ref:hall",
+    "box": {
+     "size": [
+      8,
+      0.12,
+      10
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      4.5,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "edge"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Hall top",
+    "parentId": "$ref:hall",
+    "box": {
+     "size": [
+      7.76,
+      0.02,
+      9.76
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      4.5600000000000005,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "top"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Climbing wall",
+    "static": true,
+    "box": {
+     "size": [
+      0.2,
+      5.1,
+      5
+     ]
+    },
+    "transform": {
+     "position": [
+      -0.1,
+      6.449999999999999,
+      -16.7
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "climb"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 0.1,
+       "hy": 2.55,
+       "hz": 2.5
+      }
+     },
+     "climbable": {
+      "walls": true,
+      "vault": false
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "High wall",
+    "static": true,
+    "box": {
+     "size": [
+      16,
+      12.48,
+      1
+     ]
+    },
+    "transform": {
+     "position": [
+      9,
+      6.24,
+      -6.6
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "stone"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 8,
+       "hy": 6.3,
+       "hz": 0.5,
+       "center": [
+        0,
+        0.06,
+        0
+       ]
+      }
+     },
+     "climbable": {
+      "vault": false
+     }
+    }
+   },
+   "ref": "high-wall"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "High wall edges",
+    "parentId": "$ref:high-wall",
+    "box": {
+     "size": [
+      16,
+      0.12,
+      1
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      6.3,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "edge"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "High wall top",
+    "parentId": "$ref:high-wall",
+    "box": {
+     "size": [
+      15.76,
+      0.02,
+      0.76
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      6.36,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "top"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Ledge 1",
+    "static": true,
+    "box": {
+     "size": [
+      2.4,
+      0.2,
+      0.2
+     ]
+    },
+    "transform": {
+     "position": [
+      3.2,
+      10.799999999999999,
+      -7.2
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "edge"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 1.2,
+       "hy": 0.1,
+       "hz": 0.1
+      }
+     },
+     "climbable": {
+      "vault": false
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Ledge 2",
+    "static": true,
+    "box": {
+     "size": [
+      2.4,
+      0.2,
+      0.2
+     ]
+    },
+    "transform": {
+     "position": [
+      6.9,
+      10.799999999999999,
+      -7.2
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "edge"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 1.2,
+       "hy": 0.1,
+       "hz": 0.1
+      }
+     },
+     "climbable": {
+      "vault": false
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Lift",
+    "box": {
+     "size": [
+      3,
+      0.38,
+      3
+     ]
+    },
+    "transform": {
+     "position": [
+      18.6,
+      1.19,
+      -6.6
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "stone"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 1.5,
+       "hy": 0.25,
+       "hz": 1.5,
+       "center": [
+        0,
+        0.06,
+        0
+       ]
+      }
+     },
+     "climbable": {
+      "vault": false
+     },
+     "mover": {
+      "waypoints": [
+       [
+        0,
+        11.1,
+        0
+       ]
+      ],
+      "speed": 1.6,
+      "mode": "pingpong",
+      "wait": 2,
+      "easing": "smooth"
+     }
+    }
+   },
+   "ref": "lift"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Lift edges",
+    "parentId": "$ref:lift",
+    "box": {
+     "size": [
+      3,
+      0.12,
+      3
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      0.25,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "edge"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Lift top",
+    "parentId": "$ref:lift",
+    "box": {
+     "size": [
+      2.76,
+      0.02,
+      2.76
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      0.31,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "top"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Lookout",
+    "static": true,
+    "box": {
+     "size": [
+      6,
+      4.28,
+      5
+     ]
+    },
+    "transform": {
+     "position": [
+      9,
+      2.14,
+      8
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "stone"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 3,
+       "hy": 2.2,
+       "hz": 2.5,
+       "center": [
+        0,
+        0.06,
+        0
+       ]
+      }
+     },
+     "climbable": {
+      "vault": false
+     }
+    }
+   },
+   "ref": "lookout"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Lookout edges",
+    "parentId": "$ref:lookout",
+    "box": {
+     "size": [
+      6,
+      0.12,
+      5
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      2.2,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "edge"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Lookout top",
+    "parentId": "$ref:lookout",
+    "box": {
+     "size": [
+      5.76,
+      0.02,
+      4.76
+     ]
+    },
+    "transform": {
+     "position": [
+      0,
+      2.2600000000000002,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "top"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Crate",
+    "box": {
+     "size": [
+      1.2,
+      1.1,
+      1.2
+     ]
+    },
+    "transform": {
+     "position": [
+      9,
+      0.55,
+      13.5
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "crate"
+     },
+     "collider": {
+      "shape": {
+       "type": "box",
+       "hx": 0.6,
+       "hy": 0.55,
+       "hz": 0.6
+      }
+     },
+     "physicsBody": {
+      "mass": 40,
+      "turn": "upright"
+     },
+     "climbable": {}
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Player",
+    "keepLoaded": true,
+    "model": {
+     "asset": {
+      "assetId": "starter-character"
+     }
+    },
+    "transform": {
+     "position": [
+      -9,
+      0.91,
+      18
+     ]
+    },
+    "components": {
+     "controller": {
+      "acceleration": 14,
+      "deceleration": 18,
+      "turnSpeed": 540,
+      "letGoAction": "letGo"
+     },
+     "animator": {
+      "controller": "climber"
+     }
+    }
+   },
+   "ref": "player"
+  },
+  {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:player",
+    "behaviorId": "show-move",
+    "values": {}
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Spawn",
+    "transform": {
+     "position": [
+      -9,
+      0.91,
+      18
+     ]
+    },
+    "components": {
+     "playerSpawn": {
+      "yaw": 180
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Follow camera",
+    "transform": {
+     "position": [
+      -9,
+      3,
+      23
+     ]
+    },
+    "components": {
+     "virtualCamera": {
+      "rig": "follow",
+      "target": "$ref:player",
+      "targetOffset": [
+       0,
+       0.3,
+       0
+      ],
+      "distance": 5.5,
+      "minDistance": 1.5,
+      "maxDistance": 12,
+      "pitch": 14,
+      "yawAction": "look",
+      "damping": 0.12,
+      "fovY": 50,
+      "priority": 10
+     }
+    },
+    "keepLoaded": true
+   }
+  },
+  {
+   "op": "setEnvironment",
+   "args": {
+    "sceneId": "scene-main",
+    "environment": {
+     "sky": {
+      "environmentIntensity": 0.1,
+      "mode": "procedural"
+     },
+     "fog": {
+      "mode": "exp2",
+      "color": "#b9cbe0",
+      "density": 0.004
+     },
+     "post": {
+      "antialias": "smaa"
+     }
+    }
+   }
+  }
+ ]
+}

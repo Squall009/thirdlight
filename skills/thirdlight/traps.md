@@ -112,6 +112,10 @@ the exact fields and ops are in `tl_docs`.
 - **Motion matching needs clips that go somewhere**: a clip made to play on
   the spot cannot be matched, and the state then shows its first clip only
   (`guides/motion-matching`; the `starter-motion` template has a set).
+- **A character climbs only what is marked, by its collider**: give the object
+  `climbable` and a collider whose edge is where the hands should be; a move
+  with no room for the body does not start (`guides/climbing` has sizes that
+  work; the `starter-climb` template has them all, with an animator).
 - **Walk a character with a Character track** (or `ctx.character` `walkTo`),
   not a Transform track: a transform key teleports the body; a walk uses
   its controller, collisions and animation (`guides/timelines`).

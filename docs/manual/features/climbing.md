@@ -10,6 +10,11 @@ their colliders. Every field:
 (its Climbing and walls group). The rest of the character:
 [The 3D character](physics.md#the-3d-character).
 
+To try it, make a project from the **Climbing starter** template: a yard
+with all of it, and a character with an animation for each move.
+[A level to climb](../guides/climbing.md) goes through it, with sizes that
+work, and builds one of your own.
+
 ## Marking what can be climbed
 
 A mark says up to three things: **Ledges** (the edges along the top can be

@@ -80,6 +80,10 @@ jump at a ledge ends hanging from it.
 wall. `ctx.character.letGo()` ends a hold. The player's animators are fed the same (`docs/manual/features/animation.md`),
 and a state may take its time from a parameter, so a clip ends exactly when the move does.
 
+How much of a climb up or a vault is done goes by where the body is over the edge, not by the steps: 0.85 of a climb up
+is straight over it, a third and two thirds of a vault are over the near and the far edge. One clip then keeps its hands
+on the edge at every height, depth and speed. The other moves count their steps.
+
 Foundations used (`architecture/voxel-engine.md` §6): the physics port and its broad phase, the fixed step, the animator.
 No new clock, window, budget or worker.
 
@@ -87,6 +91,6 @@ No new clock, window, budget or worker.
 
 | Part | What | State |
 |---|---|---|
-| C1, C2 | Marks (object, ledge, voxel material) through model, commands, tools and editor; grab, hang, along, corners, up, down, leap; jump up a wall, climb walls, vault | in review 2026-12-26: 66 tests of the moves in the page and the worker, on blocks, moving things, voxel ground and a turned building |
-| C3 | Animator feeds, a state timed by a parameter, climbing clips for the starter character | next |
-| C4 | A playable course as a project template, its tests and pictures, the manual | next |
+| C1, C2 | Marks (object, ledge, voxel material) through model, commands, tools and editor; grab, hang, along, corners, up, down, leap; jump up a wall, climb walls, vault | merged 2026-12-26 (pull request 40): 66 tests of the moves in the page and the worker, on blocks, moving things, voxel ground and a turned building |
+| C3 | Animator feeds, a state timed by a parameter, climbing clips for the starter character | in review 2026-12-26: four parameters the engine sets (`parkour…`), an animator state's `timeParameter`, 14 clips made by a script that puts hands and feet on the edge or the wall |
+| C4 | A playable course as a project template, its tests and pictures, the manual | in review 2026-12-26: `templates/starter-climb`, played from its start to its end by a test in the page and the worker; every move looked at in the game from behind and from the side; `manual/guides/climbing.md` |

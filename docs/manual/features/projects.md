@@ -27,7 +27,7 @@ are TypeScript files under `setup/scripts/<script id>/`, listed in the pack as
 published before the commands, so those can put them on objects; they come
 with the engine, so nobody is asked to trust them. A project made from a
 template starts with nothing to undo.
-Four ship, none with game rules:
+Five ship, none with game rules:
 
 - `templates/starter` ("2D starter"): a side-on level — a ground, three
   boxes, a character with the controller (the arcade movement profile), a
@@ -67,6 +67,15 @@ Four ship, none with game rules:
   the credit the HUD shows, or gives it in its own credits. The clips were
   carried over to the character's skeleton by
   `templates/starter-motion/tools/build-motion.mts`; its setup is written by
+  `build-template.mts` beside it.
+- `templates/starter-climb` ("Climbing starter"): a yard to
+  [climb through](../guides/climbing.md): fences to jump over, a terrace, a
+  gap to an edge, a tower with a sill round it, a climbing wall, ledges to
+  leap between, a lift, and a crate to push to a wall. Its blocks are
+  [marked](climbing.md) and their colours say as what. The starters'
+  character has 14 more clips and an animator with a state for each move; a
+  script of the template's writes on the screen what it does. The clips are
+  made by `templates/starter-climb/tools/build-clips.mts`, the setup by
   `build-template.mts` beside it.
 
 The engine ships no sample games: games live in their own repositories.

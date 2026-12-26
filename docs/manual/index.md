@@ -76,6 +76,7 @@ use and why.
   - [Switching to a plane and back (a side-view stretch in a 3D level)](guides/switching-to-a-plane.md)
   - [Saves](guides/saves.md)
   - [Climbing and parkour: ledges, walls, obstacles](features/climbing.md)
+  - [A level to climb](guides/climbing.md)
   - [Input and rebinding](guides/input.md)
   - [Local co-op players](guides/co-op.md)
   - [Online games: a connection, messages in the step, networked objects, testing without a server](features/online.md)

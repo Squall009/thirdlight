@@ -1,0 +1,6 @@
+{
+  "template": "starter-climb",
+  "generatedBy": "templates/starter-climb/tools/build-template.mts",
+  "note": "The two pictures and the setup are made by the script above, the climbing clips by build-clips.mts beside it (hips, hands and feet set by hand, the rest solved); the character is the 2D starter's (templates/starter/provenance.json). Nothing here is third-party content.",
+  "assets": []
+}
