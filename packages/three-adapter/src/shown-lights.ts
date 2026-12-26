@@ -31,6 +31,7 @@ import { pageSearch } from './renderer-factory';
 import type { SceneLightKind } from './scene-lights';
 import { sceneShadowsOf, type StaticShadowRevision } from './shadow-casters';
 import type { ShadowCover } from './view-cull';
+import { shadowViewFromUrl } from './shadow-view-footprint';
 import { sunShadowed, type SunShadowed } from './voxel-sun-field';
 
 /** What the lit programs can do with the sun, the ambient and the sky light. */
@@ -262,7 +263,7 @@ export class ShownLights {
     const { staticShadows, staticShift } = this.d;
     if (staticShadows !== null && this.cached === null) {
       // They outlast each of the sun's light objects: the light they are made for is their own.
-      this.cached = new CachedShadowNode(new THREE.DirectionalLight(), staticShadows, { ...maps, turnDegrees: this.turnDegrees }, { reach: staticReachFromUrl(pageSearch()), shift: staticShift ?? staticShiftFromUrl(pageSearch()) });
+      this.cached = new CachedShadowNode(new THREE.DirectionalLight(), staticShadows, { ...maps, turnDegrees: this.turnDegrees }, { reach: staticReachFromUrl(pageSearch()), shift: staticShift ?? staticShiftFromUrl(pageSearch()), view: shadowViewFromUrl(pageSearch()) });
     }
     // Past the map (and toward the sun past its casters) a voxel world's sun heights shade it, where a build has them.
     const shade = sunShadowed(withContactShadows(this.cached ?? shadow(light, light.shadow)));

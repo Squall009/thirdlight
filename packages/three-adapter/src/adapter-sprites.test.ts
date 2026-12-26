@@ -203,6 +203,21 @@ describe('sprites as they are drawn', () => {
     expect([turn(15), s.heard()]).toEqual([0, ['a']]);
   });
 
+  it('say how far aside of its place a pixel of theirs looks up its shadow: as far as their largest picture turns', () => {
+    const s = stage();
+    expect(s.sprites.shadowLookupM).toBe(0);
+    s.add('a');
+    s.frame();
+    // A metre wide and high on its foot's middle.
+    const one = 2 * Math.hypot(0.5, 1);
+    expect(s.sprites.shadowLookupM).toBeCloseTo(one, 6);
+    s.graph.world.setLocal('a', [0, 0, 0], [0, 0, 0, 1], [1, 3, 1]);
+    s.frame();
+    expect(s.sprites.shadowLookupM).toBeCloseTo(3 * one, 6);
+    s.remove('a');
+    expect(s.sprites.shadowLookupM).toBe(0);
+  });
+
   it('are told of when another picture throws another shadow, and not for another colour', async () => {
     const s = stage();
     s.add('a');

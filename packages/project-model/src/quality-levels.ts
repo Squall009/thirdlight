@@ -268,7 +268,7 @@ export interface LightingTierSettings {
   readonly surfaceRays: number;
   /** How far out each cache level's texels reach, as a multiple of the engine's distances. */
   readonly surfaceReach: number;
-  /** The shadow atlas's side (texels, one of `SHADOW_ATLAS_SIZES`): 16-bit depth and the R8 colour three's render target needs, so 12, 48 and 192 MiB. */
+  /** The shadow atlas's side (texels, one of `SHADOW_ATLAS_SIZES`): 16-bit depth alone, so 8, 32 and 128 MiB. */
   readonly shadowAtlas: number;
   /**
    * Samples each column's march toward the sun takes over a voxel world's sun heights (run in compute a tile row a

@@ -20,7 +20,7 @@ surface cache, the probes and the lights every scene shares.
 | Light | Where it is computed | Notes |
 |---|---|---|
 | Direct diffuse light of point, spot and area lights and static glowing boxes, with soft traced shadows | Surface cache texels | Every light in the scene counts |
-| The sun's diffuse light on static surfaces | Per pixel, with its shadow map (the cached static map with moving casters on top) | Sharper than a cache texel; the cache keeps how much of the sun reaches a texel, for the probes and reflections |
+| The sun's diffuse light on static surfaces | Per pixel, with its shadow map (the cached static map with moving casters on top, drawn each frame where the view reads it) | Sharper than a cache texel; the cache keeps how much of the sun reaches a texel, for the probes and reflections |
 | Bounced light | Probes, updated by rays that read the cache where they hit | Static surfaces, moving objects, foliage and ground cover all read the probes |
 | Contact shadows | Per pixel, screen space | The sun's fine detail its map misses |
 | Highlights (specular) | Per pixel, through the light clusters | Point and spot lights as three draws them; area lights with three's rectangle-light maths; each scaled by the cache's shadowing |
@@ -640,8 +640,7 @@ The design's limits, and what is not built yet:
   room for lights unshadowed, and a shadow fades in and out over a quarter
   second as lamps gain and lose tiles. The atlas's side is the quality
   level's `shadowAtlas` (texels; absent: the tier's, low 2,048, medium
-  4,096, high 8,192: 16-bit depth plus an unwritten 8-bit colour
-  attachment three's render targets need, 12, 48 and 192 MiB). A lamp's
+  4,096, high 8,192: 16-bit depth and nothing else, 8, 32 and 128 MiB). A lamp's
   tiles are drawn when it gets them or moves, and a view of it when something
   moves in that view or has just left it, 4, 6 or 10 views a frame at most by
   the atlas's side (above 60 Hz as many a second, two a frame at least), a
