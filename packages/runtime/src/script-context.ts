@@ -41,6 +41,7 @@ import type {
   BehaviorTimeline,
   BehaviorUi,
   BehaviorApp,
+  CapsuleControl,
   DebugCommandOptions,
   SimulationPhase,
 } from './types';
@@ -58,6 +59,8 @@ export interface ScriptContextParts {
   readonly blockControls: ReturnType<typeof blockControls>;
   readonly game: unknown;
   readonly director: CharacterDirector;
+  /** The characters' capsule heights (the character controllers'). */
+  readonly capsules: CapsuleControl;
   readonly audioControl: ScriptAudioControl;
   readonly presentation: PresentationRequests;
   readonly save: unknown;
@@ -234,6 +237,8 @@ function contextFields(p: ScriptContextParts, phase: SimulationPhase, modes: Beh
   fields['primitiveEvents'] = { get: () => water.withEvents(blocks?.primitiveEvents() ?? NO_PRIMITIVE_EVENTS), enumerable: true };
   // The climb volume the character is in (the character controllers read it).
   if (blocks !== null) fields['climb'] = { value: b.climb, enumerable: true };
+  // How tall the characters' capsules are (the character controllers change it: stances).
+  fields['capsule'] = { value: p.capsules, enumerable: true };
   // 3D: the active camera's yaw for the character's move input (absent: world axes).
   const cameraYaw = p.cameraYaw;
   if (cameraYaw !== null) fields['cameraYaw'] = { get: cameraYaw, enumerable: true };

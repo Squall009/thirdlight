@@ -34,11 +34,11 @@ What the engine offers, generated from its source: the objects, components and c
 | [Types (TimelineTrack to WindOctave)](types-t-w.md) | 59 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 14 sections |
-| [Script API types (from `BehaviorAnimatorHandle`)](script-types-behavior-animator-handle.md) | 29 sections |
-| [Script API types (from `BehaviorParts`)](script-types-behavior-parts.md) | 35 sections |
-| [Script API types (from `ControllerIntents`)](script-types-controller-intents.md) | 56 sections |
-| [Script API types (from `BehaviorCameraState`)](script-types-behavior-camera-state.md) | 82 sections |
-| [Script API types (from `PropertyVisibility`)](script-types-property-visibility.md) | 24 sections |
+| [Script API types (from `BehaviorAnimatorHandle`)](script-types-behavior-animator-handle.md) | 28 sections |
+| [Script API types (from `BehaviorMaterials`)](script-types-behavior-materials.md) | 31 sections |
+| [Script API types (from `AssetHandleAnswer`)](script-types-asset-handle-answer.md) | 59 sections |
+| [Script API types (from `CharacterPlaceIntent`)](script-types-character-place-intent.md) | 79 sections |
+| [Script API types (from `NetPredictMove`)](script-types-net-predict-move.md) | 31 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |
@@ -46,10 +46,10 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Blend tree](graph-animator-blend.md) | Blend tree, Blend |
 | [Graph: Visual script (part 1, from Visual script)](graph-behavior-1.md) | Visual script, Events, Flow, Variables, Functions, Constants, Maths, Logic, Text, Vectors, Lists |
 | [Graph: Visual script (part 2, from Index of (`list.indexOf`))](graph-behavior-2.md) | Maps, Random, Debug, Script, Action, Intents, Settings, Physics |
-| [Graph: Visual script (part 3, from Overlap circle (`api.physics.overlapCircle`))](graph-behavior-3.md) | Tags, World, Scenes, Input, Animator, Sprite |
-| [Graph: Visual script (part 4, from Set sprite sheet (`api.sprite.setSheet`))](graph-behavior-4.md) | 75 sections |
-| [Graph: Visual script (part 5, from Save)](graph-behavior-5.md) | Save, Splines, Voxels, Camera, Sockets, Materials, Parts, Saves, Assets, UI |
-| [Graph: Visual script (part 6, from Play UI tween (`api.ui.play`))](graph-behavior-6.md) | Stats, Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
+| [Graph: Visual script (part 3, from Overlap box (`api.physics.overlapBox`))](graph-behavior-3.md) | Tags, World, Scenes, Input, Animator, Sprite |
+| [Graph: Visual script (part 4, from Turn sprite to (`api.sprite.face`))](graph-behavior-4.md) | Timers, Signals, Messages, Game, Health, Patrol, Hitbox, Collectible, Character, Look, Audio, Effects |
+| [Graph: Visual script (part 5, from Decals)](graph-behavior-5.md) | Decals, Save, Splines, Voxels, Camera, Sockets, Materials, Parts, Saves, Assets, UI |
+| [Graph: Visual script (part 6, from UI value (`api.ui.get`))](graph-behavior-6.md) | Stats, Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
 | [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 31 sections |
 | [Graph: Script function (part 2, from Scenes)](graph-behavior-function-2.md) | 24 sections |
 | [Graph: Script function (part 3, from Saves)](graph-behavior-function-3.md) | 15 sections |
@@ -64,9 +64,9 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: asset-pipeline](limits-asset-pipeline.md) | `inspect-font.ts`, `limits.ts`, `simplify.ts` |
 | [Limits and defaults: behavior-build](limits-behavior-build.md) | `limits.ts` |
 | [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `play-recording.ts`, `rebind.ts`, `storage.ts` |
-| [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 31 sections |
-| [Limits and defaults: project-model (part 2, from `manifest.ts`)](limits-project-model-2.md) | 24 sections |
-| [Limits and defaults: project-model (part 3, from `script-libraries.ts`)](limits-project-model-3.md) | 26 sections |
+| [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 30 sections |
+| [Limits and defaults: project-model (part 2, from `lighting.ts`)](limits-project-model-2.md) | 24 sections |
+| [Limits and defaults: project-model (part 3, from `scene-v3.ts`)](limits-project-model-3.md) | 27 sections |
 | [Limits and defaults: protocol](limits-protocol.md) | `bridge-voxels.ts`, `bridge.ts`, `content.ts`, `delivery.ts`, `diagnostics-bound.ts`, `http.ts`, `job-export.ts`, `m3.ts`, `play-problems.ts`, `play-sections.ts`, `wire-change.ts`, `ws-events.ts` |
 | [Limits and defaults: runtime](limits-runtime.md) | 32 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |
