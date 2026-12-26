@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { ActionFrame } from './actions';
 import { CameraBrain, type CameraWorld, type VirtualCameraData } from './camera-brain';
-import { orbitOffset, quatFromYawPitch, rotateVec, samplePath, pointOnPath, screenToRay, worldToScreen, yawPitchOf, newPose } from './camera-rig';
+import { orbitOffset, quatFromYawPitch, rotateVec, samplePath, pointOnPath, screenToRay, slerp, worldToScreen, yawPitchOf, newPose } from './camera-rig';
 
 const HZ = 120;
 const BASE = { position: [0, 2, 10], rotation: [0, 0, 0, 1] };
@@ -77,6 +77,18 @@ describe('camera rig maths', () => {
     const f = forward(pose.rotation);
     for (let k = 0; k < 3; k += 1) expect(c[k]).toBeCloseTo(f[k]!, 12);
     expect(worldToScreen(pose, 1, 1, 2, 20).onScreen).toBe(false);
+  });
+
+  it('two equal rotations give one rotation at every share of the way (a camera that stands still is drawn from one place)', () => {
+    for (const [yaw, pitch] of [[40, 17], [120, 14], [-75, 20], [172, 11]] as const) {
+      const q = quatFromYawPitch(yaw, pitch);
+      const drawn = new Set<string>();
+      for (let k = 0; k <= 100; k += 1) drawn.add(slerp(q, [...q], k / 100).join());
+      expect([...drawn]).toHaveLength(1);
+      near(slerp(q, [...q], 0.3), q, 15);
+      // The same rotation written with the other sign is no way to go either.
+      near(slerp(q, q.map((v) => -v), 0.3), q, 15);
+    }
   });
 
   it('a path is sampled by arc length (straight and smooth)', () => {
