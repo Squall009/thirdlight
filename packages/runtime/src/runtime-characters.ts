@@ -12,6 +12,7 @@
  * run.
  */
 import { bumpRangeOf, type EntityV3 } from '@thirdlight/project-model';
+import { threadProfiler } from '@thirdlight/shared';
 
 import type { AudioMixer } from './audio-mixer';
 import type { GameplayBlocks } from './blocks';
@@ -48,6 +49,9 @@ import type { BehaviorBody, BehaviorLifecycle, ModuleResetContext } from './type
 import type { ImpactEventRecord } from './types-behavior';
 import type { RuntimeViews } from './views';
 import type { RuntimeVoxels } from './voxel-worlds';
+import { SensesSystem } from './senses';
+import { Sight } from './sight';
+import { STEP_SPAN } from './step-spans';
 import { WalkerSystem } from './walkers';
 
 /** The parts the physics bridge reaches (read when used: some are made after it). */
@@ -70,7 +74,7 @@ export interface CharacterHost {
   /** Who plays and what each drives: several players sent to one place stand beside each other, and which characters are copies made for them. */
   readonly players: Pick<RuntimePlayers, 'view' | 'spread' | 'isCopy'>;
   /** The scenes' voxel worlds (their collision streams like the terrains'). */
-  readonly voxels: Pick<RuntimeVoxels, 'ground'>;
+  readonly voxels: Pick<RuntimeVoxels, 'ground' | 'api'>;
 }
 
 export class RuntimeCharacters {
@@ -98,6 +102,8 @@ export class RuntimeCharacters {
   readonly nav: NavSystem;
   /** Those who walk by themselves, and `ctx.walker`. */
   readonly walkers: WalkerSystem;
+  /** Those who notice others, and `ctx.senses`. */
+  readonly senses: SensesSystem;
   /** The plane locks scripts set and clear (applied at step boundaries). */
   readonly planes: PlaneLocks;
   /** `ctx.lifecycle`: respawn, the spawn point and the restart. */
@@ -265,7 +271,16 @@ export class RuntimeCharacters {
       stepIndex: () => sim.stepIndex,
       warn: (m) => faults.log('thirdlight.runtime:physics', 'warn', m),
     });
-    this.nav = new NavSystem({ solids: () => sim.physics3d?.solids, hz: sim.hz, slopeDeg: sim.settings.max_slope_climb_deg });
+    const sight = new Sight({
+      get physics3d() { return sim_.physics3d; },
+      seenThrough: (id) => colliders.seenThrough(id),
+      parentOf: (id) => sim.parentOf(id),
+      lit: (world, from, along, distance) => {
+        const voxels = host.voxels.api.world(world);
+        return voxels === null ? null : voxels.raycast([from.x, from.y, from.z], [along.x, along.y, along.z], distance, { stop: 'light' }) === null;
+      },
+    });
+    this.nav = new NavSystem({ solids: () => sim.physics3d?.solids, hz: sim.hz, slopeDeg: sim.settings.max_slope_climb_deg, sight });
     this.walkers = new WalkerSystem({
       hz: sim.hz,
       nav: this.nav,
@@ -282,7 +297,32 @@ export class RuntimeCharacters {
       tell: (e) => host.blocks?.primitives.tell(e),
     });
     this.walkers.track(a.initialEntities);
+    this.senses = new SensesSystem({
+      hz: sim.hz,
+      sight,
+      people: this.people,
+      nearby: this.nearby,
+      get tags() { return host.queryTags; },
+      curr: () => sim.curr,
+      parentOf: (id) => sim.parentOf(id),
+      inactive: () => host.entityAccess.inactive(),
+      suspended: (id) => this.suspension.has(id),
+      stepIndex: () => sim.stepIndex,
+      facers: () => host.blocks?.facers ?? null,
+      boxOf: (id, rotation) => colliders.boxOf(id, rotation),
+      tell: (e) => host.blocks?.primitives.tell(e),
+      warn: (m) => faults.log('thirdlight.runtime:senses', 'warn', m),
+    });
+    this.senses.track(a.initialEntities);
     this.lifecycle = this.buildLifecycle();
+  }
+
+  /** The start of a step, before the scripts run: the floors follow what moved, the ways asked for are looked for, and so are those whom somebody looks out for. */
+  lookAbout(): void {
+    threadProfiler.begin(STEP_SPAN.nav);
+    this.nav.step();
+    threadProfiler.end(STEP_SPAN.nav);
+    this.senses.step();
   }
 
   /** What ran into what in this step: scripts hear of it, and it sounds. */
@@ -431,6 +471,7 @@ export class RuntimeCharacters {
       this.people.startRun();
       this.nav.startRun();
       this.walkers.startRun();
+      this.senses.startRun();
     } catch (e) {
       this.faults.failStopFromError(e, this.sim.stepIndex);
     }
@@ -482,6 +523,7 @@ export class RuntimeCharacters {
   activeChanged(off: readonly string[], on: readonly string[]): void {
     this.people.activeChanged(off, on);
     this.walkers.activeChanged();
+    this.senses.activeChanged();
     const colliderOf = (id: string): boolean => !this.controllers.has(id) && this.sim.entities.get(id)?.hasCollider === true;
     const leaving = off.filter(colliderOf);
     const coming = on.filter(colliderOf);

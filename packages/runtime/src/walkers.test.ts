@@ -70,7 +70,7 @@ function game(objects: Record<string, Some>, solids: readonly StaticColliderSpec
     planeOf: () => null, followsServer: () => false, players: () => [], player: () => null, throwPlayer: () => undefined, impacts: () => undefined,
   });
   const world = { ids: () => level.keys(), of: (id: string) => level.get(id) ?? null, at: (id: string) => level.get(id) ?? null, watch: (f: ((id: string) => void) | null) => void (changed = f) };
-  const nav = new NavSystem({ solids: () => (solids === null ? undefined : world), hz: HZ, slopeDeg: 45 });
+  const nav = new NavSystem({ solids: () => (solids === null ? undefined : world), hz: HZ, slopeDeg: 45, sight: { clear: () => true } });
   const walkers = new WalkerSystem({
     ...live, hz: HZ, nav, people, solid: () => solids !== null,
     facers: () => ({ facingOf: (id: string) => models.get(id) ?? null, lead: (id: string, yaw: number) => models.has(id) && models.set(id, yaw) !== undefined }) as never,
