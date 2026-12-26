@@ -551,7 +551,7 @@ const COMPONENT_BASES: Record<string, J[]> = {
     ...['polygon', 'sphere', 'capsule', 'cylinder', 'convex', 'mesh'].map((type) => ({ shape: { type: 'compound', shapes: [COMPONENT_BASES_PLACED[type]!] } })),
     { shape: { type: 'model' } },
   ],
-  controller: [{ capsule: { radius: 0.3, height: 1.8, offset: [0, 0.1] }, acceleration: 30, deceleration: 50, coyoteTime: 0.1, jumpBuffer: 0.1, jumpRelease: 0.4, groundSnap: 0.2, skin: 0.02, autostep: true, autostepHeight: 0.3, walkSpeed: 2.5, runSpeed: 6, airControl: 0.3, gravityScale: 1.5, turnSpeed: 360, faceMovement: false, moveFrame: 'world', profile: 'arcade', jump: true, jumpSpeed: 5, slopeLimit: 40, stepHeight: 0.5, ledgeClimb: true, ledgeHeight: 1, ledgeClimbTime: 0.4, moveAction: 'walk', jumpAction: 'hop', runAction: 'dash', climbSpeed: 1.5, climbAction: 'climb', wallSlide: true, wallSlideSpeed: 1, wallJump: true, wallJumpAway: 5, wallJumpUp: 6, wallJumpLock: 0.2, swimDepth: 0.5, swimFloat: 0.8, swimSpeed: 1.5, swimClimbOut: 0.8 }],
+  controller: [{ capsule: { radius: 0.3, height: 1.8, offset: [0, 0.1] }, acceleration: 30, deceleration: 50, coyoteTime: 0.1, jumpBuffer: 0.1, jumpRelease: 0.4, groundSnap: 0.2, skin: 0.02, autostep: true, autostepHeight: 0.3, walkSpeed: 2.5, runSpeed: 6, airControl: 0.3, gravityScale: 1.5, turnSpeed: 360, faceMovement: false, moveFrame: 'world', profile: 'arcade', jump: true, jumpSpeed: 5, slopeLimit: 40, stepHeight: 0.5, ledgeClimb: true, ledgeHeight: 1, ledgeClimbTime: 0.4, moveAction: 'walk', jumpAction: 'hop', runAction: 'dash', climbSpeed: 1.5, climbAction: 'climb', wallSlide: true, wallSlideSpeed: 1, wallJump: true, wallJumpAway: 5, wallJumpUp: 6, wallJumpLock: 0.2, swimDepth: 0.5, swimFloat: 0.8, swimSpeed: 1.5, swimClimbOut: 0.8, ledgeGrab: 'any', wallClimb: 'any', vault: 'any', ledgeReach: 0.3, ledgeSpeed: 1, ledgeJump: 3, ledgeLeap: 1.5, climbUpTime: 0.8, vaultHeight: 1, vaultDepth: 1, letGoAction: 'crouch' }],
   camera: [{ type: 'perspective', fovY: 60, near: 0.1, far: 100 }],
   // The behavior group an object's script belongs to.
   behaviorGroup: [{ group: 'field' }],
@@ -605,6 +605,9 @@ const COMPONENT_BASES: Record<string, J[]> = {
   // A climb volume and a gravity body.
   climbVolume: [{ size: [1, 4, 1] }, { size: [2, 3, 0.5] }],
   gravity: [{ scale: 0.5, size: [1, 2, 1] }, {}],
+  // What a character may hold, and a ledge placed by hand.
+  climbable: [{ ledges: false, walls: true, vault: false }, {}],
+  ledge: [{ length: 2 }],
   // A network identity and a networked transform.
   netObject: [{ space: 'game', netId: 1 }, { space: 'doors-2', netId: 4294967295 }],
   netTransform: [{ delay: 0.2, extrapolate: 0.5, snap: 3, ground: false, speedParam: 'walkSpeed', movingParam: 'walking', predict: true, correctDistance: 1.5, correctTime: 0.3 }, {}],
@@ -756,7 +759,7 @@ const MATERIAL_BASES: J[] = [
   // A decal material drawing a trim sheet's cell (no texture slots of its own).
   [{ materialId: 'mat-a', name: 'Decal', shader: 'decal', params: {}, textures: {}, decal: { sheet: 'mat-t', cell: 'sign' } }],
   // A material with the material model's parts: physics, game data and a voxel use with its texture sets.
-  [{ materialId: 'mat-v', name: 'Oak', shader: 'standard', params: {}, textures: {}, physical: { profile: 'wood', density: 650, friction: 0.55, restitution: 0.2, flowRate: 0 }, gameData: { footstep: 'wood' }, voxel: { id: 12, use: 'construction', kit: 'log', tileMetres: 4, heightDepth: 0.03, blendMetres: 0.1, surfaces: { wall: { albedo: 'tex-a', normal: 'tex-n', orm: 'tex-o' }, floor: { albedo: 'tex-f' }, ceiling: { orm: 'tex-c' } }, dressing: 'meadow' } }],
+  [{ materialId: 'mat-v', name: 'Oak', shader: 'standard', params: {}, textures: {}, physical: { profile: 'wood', density: 650, friction: 0.55, restitution: 0.2, flowRate: 0 }, gameData: { footstep: 'wood' }, voxel: { id: 12, use: 'construction', kit: 'log', tileMetres: 4, heightDepth: 0.03, blendMetres: 0.1, surfaces: { wall: { albedo: 'tex-a', normal: 'tex-n', orm: 'tex-o' }, floor: { albedo: 'tex-f' }, ceiling: { orm: 'tex-c' } }, dressing: 'meadow', climb: { ledges: false, walls: true, vault: false } } }],
   // A gas material with its plain look.
   [{ materialId: 'mat-g', name: 'Mist', shader: 'standard', params: {}, textures: {}, voxel: { id: 13, use: 'gas', gas: { color: '#c8d2dc', density: 0.25, lit: 0.5, glow: 1, noiseMetres: 4, interactive: true, regrowSeconds: 6 } } }],
   // A layered material naming its layers for the palette.
@@ -1132,8 +1135,9 @@ describe('descriptor registry', () => {
     // bed, shoulders, clear — about 1.5 KB; a voxel material's gas use and its look — colour, full density — about
     // 0.6 KB; a project's dressings — species, their placement and conditions — and a voxel material's dressing,
     // about 4.1 KB; a fog body — its box, gas, density and fade — about 2 KB; a model's stamp flag, about 0.2 KB; how much a model's
-    // spring joints swing, about 1.1 KB)
-    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(396_800);
+    // spring joints swing, about 1.1 KB; what a character may hold — an object's and a voxel material's climb mark, a
+    // placed ledge, the controller's ledge, wall and obstacle fields — about 6.4 KB)
+    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(403_200);
     for (const c of DESCRIPTORS.components) expect(c.value.key).toBe(c.name);
   });
 

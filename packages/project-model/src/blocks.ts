@@ -19,6 +19,7 @@ import { ID_RE } from './validate';
 // A space is named as an endpoint is (one space a connection).
 import { NET_ENDPOINT_ID_RE } from './net-endpoints';
 import { ANIMATOR_PARAM_RE } from './animator';
+import { canonicalClimbMark, canonicalLedge, CLIMB_MARK_FIELDS, LEDGE_FIELDS, validateClimbMark, validateLedgeComponent } from './climb-marks';
 import type { ModelErrorV2 } from './errors';
 
 export const MOVER_MODES = ['loop', 'pingpong', 'once'] as const;
@@ -770,6 +771,9 @@ export const BLOCK_COMPONENTS = {
   // Last, so every existing entity keeps its exact canonical bytes.
   netObject: { validate: validateNetObjectComponent, canonical: canonicalNetObject, fields: NET_OBJECT_FIELDS },
   netTransform: { validate: validateNetTransformComponent, canonical: canonicalNetTransform, fields: NET_TRANSFORM_FIELDS },
+  // Last, so every existing entity keeps its exact canonical bytes.
+  climbable: { validate: validateClimbMark, canonical: canonicalClimbMark, fields: CLIMB_MARK_FIELDS },
+  ledge: { validate: validateLedgeComponent, canonical: canonicalLedge, fields: LEDGE_FIELDS },
 } as const;
 export type BlockComponentName = keyof typeof BLOCK_COMPONENTS;
 export const BLOCK_COMPONENT_NAMES = Object.keys(BLOCK_COMPONENTS) as BlockComponentName[];

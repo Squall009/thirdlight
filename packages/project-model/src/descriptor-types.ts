@@ -15,7 +15,7 @@ export type DescriptorScalar = string | number | boolean;
 export type DescriptorUnit = 'm' | 'm/s' | 'm/s²' | 's' | 'deg' | 'deg/s' | 'cd' | '1/m' | 'points' | 'points/s' | '×' | 'Hz' | 'voices' | 'px' | 'ms' | 'MiB' | '/s' | 'EV' | 'kg/m³';
 
 /** The Scene-view handle kinds (the Scene view draws and drags them). */
-export const HANDLE_KINDS = ['box2', 'box3', 'radius', 'capsule', 'cone', 'direction', 'path', 'polygon', 'point', 'height', 'bounds', 'spline'] as const;
+export const HANDLE_KINDS = ['box2', 'box3', 'radius', 'capsule', 'cone', 'direction', 'path', 'polygon', 'point', 'height', 'bounds', 'spline', 'length'] as const;
 export type HandleKind = (typeof HANDLE_KINDS)[number];
 
 /**
@@ -40,6 +40,8 @@ export const HANDLE_ROLES: Readonly<Record<HandleKind, readonly (readonly string
   bounds: [['min', 'max']],
   // A curve's points ({at, tangent?, width?, roll?}), dragged across the ground, up and down, wider and turned.
   spline: [['points']],
+  // A length along the object's X, centred on it, either end dragged; its front (+Z) is drawn.
+  length: [['length']],
 };
 
 export const ASSET_KINDS = ['model', 'audio', 'texture', 'font'] as const;

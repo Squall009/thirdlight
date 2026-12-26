@@ -12,6 +12,7 @@
 import type { LocalLightMode } from './local-lights';
 import type { ScatterRule } from './scatter';
 import type { PlaneLock } from './plane-lock';
+import type { ParkourTake } from './controller-parkour';
 import type {
   BoxComponent,
   CameraComponent,
@@ -299,6 +300,28 @@ export interface ControllerComponent {
   swimSpeed?: number;
   /** m: the highest bank over the surface it climbs out onto (absent: 1). */
   swimClimbOut?: number;
+  /** The edges it grabs and hangs from (absent: `marked`). */
+  ledgeGrab?: ParkourTake;
+  /** The walls it climbs (absent: `marked`). */
+  wallClimb?: ParkourTake;
+  /** The obstacles it jumps over (absent: `marked`). */
+  vault?: ParkourTake;
+  /** m: how far over the top of its head its hands hold a ledge (absent: 0.25). */
+  ledgeReach?: number;
+  /** m/s it moves along a ledge (absent: 1.2). */
+  ledgeSpeed?: number;
+  /** m: the highest ledge over its feet it jumps up a wall to (absent: 3.5). */
+  ledgeJump?: number;
+  /** m: the farthest it leaps from one ledge to another (absent: 2). */
+  ledgeLeap?: number;
+  /** s: how long it takes to climb onto a ledge it hangs from (absent: 0.9). */
+  climbUpTime?: number;
+  /** m: the highest obstacle over its feet it jumps over (absent: 1.2). */
+  vaultHeight?: number;
+  /** m: the deepest obstacle it passes over; it ends up on a deeper one (absent: 1.2). */
+  vaultDepth?: number;
+  /** The input action that lets go of a ledge or a wall (absent: none). */
+  letGoAction?: string;
   /** The plane the character is locked to (absent: its scene's default plane, else free; null: free). */
   plane?: PlaneLock | null;
 }
@@ -536,6 +559,8 @@ export interface PrefabComponentsV4Extra {
   gravity?: EntityComponentsV3['gravity'];
   netObject?: EntityComponentsV3['netObject'];
   netTransform?: EntityComponentsV3['netTransform'];
+  climbable?: EntityComponentsV3['climbable'];
+  ledge?: EntityComponentsV3['ledge'];
   audioSource?: { assetId: string; volume: number; range: number; distanceModel?: 'linear' | 'inverse' | 'exponential'; refDistance?: number; rolloff?: number };
   faceMovement?: import('./blocks').FaceMovementComponent;
   /** A player character, its spawn, lights and cameras: a prefab holds what a scene object can (`PREFAB_V4_COMPONENTS`). */

@@ -911,7 +911,9 @@ export function validateEntityComponentsV3(
     const patrol = comps['patrol'];
     if (isPlainObject(patrol) && patrol['mode'] === 'waypoints') errors.push(collisionConflict(path, 'a waypoint patrol sets its own height: only an edge-to-edge patrol falls with gravity', ['gravity', 'patrol']));
   }
-  if (comps['climbVolume'] !== undefined && comps['controller'] !== undefined) errors.push(collisionConflict(path, 'the character climbs in a climb volume; it is not one', ['climbVolume', 'controller']));
+  for (const [name, why] of [['climbVolume', 'the character climbs in a climb volume; it is not one'], ['climbable', 'the character climbs; it is not climbed'], ['ledge', 'the character holds a ledge; it is not one']] as const) {
+    if (comps[name] !== undefined && comps['controller'] !== undefined) errors.push(collisionConflict(path, why, [name, 'controller']));
+  }
   // A networked transform moves the object from its network identity's server: nothing else moves it.
   if (comps['netTransform'] !== undefined) {
     if (comps['netObject'] === undefined) errors.push(componentMissing(`${path}/netTransform`, 'netObject', 'a networked transform moves an object with a network identity (netObject)'));
