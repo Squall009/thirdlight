@@ -11,6 +11,7 @@ class GPUTexture {
 }
 class GPURenderPassEncoder {
   setViewport(..._a: number[]): void {}
+  setScissorRect(..._a: number[]): void {}
   setPipeline(_p: object): void {}
   setBindGroup(..._a: unknown[]): void {}
   draw(..._a: number[]): void {}
@@ -122,19 +123,31 @@ describe("a frame's work", () => {
     expect(takeFrameWork(1)).toBeNull();
   });
 
-  it('counts the pixels a pass may draw to: its mip level, its depth where it has no colour, the parts it was told', () => {
+  it('counts the pixels a pass draws to: of its mip level, of its depth where it has no colour, of the parts it was told', () => {
     const encoder = new GPUCommandEncoder();
-    const pixelsOf = (d: object, ...parts: (readonly [number, number, number, number])[]): number => {
+    type Rect = readonly [number, number, number, number];
+    /** Of a pass that draws once in the whole of its target, or twice in each part (what it is told to see, and the piece of it that is drawn). */
+    const pixelsOf = (d: object, ...parts: { view?: Rect; clip?: Rect }[]): number => {
       const pass = encoder.beginRenderPass(d);
-      for (const [x, y, w, h] of parts) pass.setViewport(x, y, w, h, 0, 1);
-      pass.draw(3);
+      if (parts.length === 0) pass.draw(3);
+      for (const { view, clip } of parts) {
+        if (view !== undefined) pass.setViewport(...view, 0, 1);
+        if (clip !== undefined) pass.setScissorRect(...clip);
+        pass.draw(3);
+        pass.draw(3);
+      }
       frame();
       return of(takeFrameWork(1)![0]!, 'pass pixels')[0]!;
     };
     expect(pixelsOf({ colorAttachments: [{ view: new GPUTexture(1024, 512).createView({ baseMipLevel: 2 }) }] })).toBe(256 * 128);
-    const atlas = new GPUTexture(4096, 4096).createView();
-    expect(pixelsOf({ colorAttachments: [null], depthStencilAttachment: { view: atlas } })).toBe(4096 * 4096);
-    expect(pixelsOf({ colorAttachments: [], depthStencilAttachment: { view: atlas } }, [0, 0, 512, 512], [512, 0, 256, 256])).toBe(512 * 512 + 256 * 256);
+    const depthStencilAttachment = { view: new GPUTexture(4096, 4096).createView() };
+    expect(pixelsOf({ colorAttachments: [null], depthStencilAttachment })).toBe(4096 * 4096);
+    expect(pixelsOf({ colorAttachments: [], depthStencilAttachment }, { view: [0, 0, 512, 512] }, { view: [512, 0, 256, 256] })).toBe(512 * 512 + 256 * 256);
+    expect(pixelsOf({ colorAttachments: [], depthStencilAttachment }, { clip: [100, 200, 300, 40] })).toBe(300 * 40);
+    expect(pixelsOf({ colorAttachments: [], depthStencilAttachment }, { view: [0, 0, 512, 512], clip: [500, 0, 100, 100] }, { clip: [600, 0, 100, 100] })).toBe(12 * 100);
+    // One that only clears draws to none.
+    encoder.beginRenderPass({ colorAttachments: [], depthStencilAttachment });
+    expect(pixelsOf({ colorAttachments: [{ view: new GPUTexture(8, 8).createView() }] })).toBe(64);
   });
 
   it('counts the bytes written and copied, by element of a typed array and by byte', () => {
