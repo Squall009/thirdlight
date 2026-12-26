@@ -230,8 +230,11 @@ player may change:
   smears while it moves. Once the camera has stood
   still for two seconds the sub-pixel steps stop and a pixel whose samples
   did not change keeps its picture: a still view settles to one picture
-  (not while wind, water or another animated material moves in view: those
-  keep the steps, so moving blades stay smooth).
+  (not while anything moves by itself, be it a person, a rolling ball, wind,
+  water or another animated material: the steps go on, so moving blades stay
+  smooth). Ground a person or an animal has just walked away from is built up
+  anew from that frame on; what a crate or a car uncovers fades in over a
+  second or two.
   WebGPU in Play and the export only; WebGL 2 and the editor's Scene view
   (drawn only when something changes) draw SMAA in its place.
 - **Dynamic resolution** (`dynamic_resolution`, 0 off — the default — or 1)

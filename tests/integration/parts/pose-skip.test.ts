@@ -40,7 +40,7 @@ import type { AnimatorPoseLike } from '../../../packages/three-adapter/src/anima
 import { CharacterSkeleton } from '../../../packages/three-adapter/src/character-skeleton';
 import { setHeldSight } from '../../../packages/three-adapter/src/held-sight';
 import type { PoseViews } from '../../../packages/three-adapter/src/pose-seen';
-import { RenderGraph } from '../../../packages/three-adapter/src/render-graph';
+import { movedAnything, RenderGraph } from '../../../packages/three-adapter/src/render-graph';
 import type { ShadowCover } from '../../../packages/three-adapter/src/view-cull';
 import { skinnedFigureGlb } from '../../support/skinned-figures';
 
@@ -198,6 +198,7 @@ describe('poses of characters nothing draws', () => {
     const partsOf = (id: string): number => skinnedOf(p, id).length;
     const posedParts = p.ids.filter((id) => !far.includes(id)).reduce((n, id) => n + partsOf(id), 0);
     expect(p.graph.counts().matrixWrites.posed).toBe(posedParts);
+    expect(movedAnything(p.graph.writes)).toBe(true);
     expect(p.graph.counts().matrixWritesTotal - writes0).toBe(posedParts + p.graph.counts().matrixWrites.entities + p.graph.counts().matrixWrites.drawables);
     // Past the moving casters' reach but inside the static map's (c25.. at z 60 is 60 m across; moving reach 30): skipped.
     expect(KEY.across).toBeGreaterThan(60);
