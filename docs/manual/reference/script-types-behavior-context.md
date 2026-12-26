@@ -104,6 +104,8 @@ export interface BehaviorContext {
    * place to stand, whether one can walk straight. Optional like `voxels`.
    */
   readonly nav?: BehaviorNav;
+  /** Objects that walk to places by themselves (the `walker` component): sending them, and what they do. */
+  readonly walker?: BehaviorWalker;
   /**
    * The fluids of the loaded voxel worlds — the fluid at a point (depth, surface height with its waves, flow), the first
    * surface a ray crosses, and the objects that went in or came out. Optional like `voxels`.

@@ -60,6 +60,7 @@ The engine moves the object from its server: snapshots drawn a little behind the
 - Cannot share an object with [`gravity`](components-gameplay.md#component-gravity): its server sets its height
 - Cannot share an object with [`physicsBody`](components-physics.md#component-physicsBody): its server moves it, not physics
 - Cannot share an object with [`viewAttach`](components-object.md#component-viewAttach): its server and the view would both place it
+- Cannot share an object with [`walker`](components-gameplay.md#component-walker): its server says where it is
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

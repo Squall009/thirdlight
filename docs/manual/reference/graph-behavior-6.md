@@ -1,8 +1,102 @@
-# Graph: Visual script (part 6, from Take off part (`api.parts.clear`))
+# Graph: Visual script (part 6, from Write material data (`api.materials.setData`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-materials-set-data"></a>
+### Write material data (`api.materials.setData`)
+
+Write a rectangle of cells of a data parameter: x, y, width, height in cells (cell [0, 0] sits at UV (0, 0)); bytes = RGBA 0–255 per cell, row by row from y (width × height × 4 numbers). False when refused (outside the grid, wrong length). An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `param` "parameter" (string)
+- `x` (number)
+- `y` (number)
+- `w` (number)
+- `h` (number)
+- `bytes` (list)
+- `materialId` "material" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `param` | parameter | string | `""` | ≤ 256 chars |
+| `x` | x | number | `0` | -1000000000 – 1000000000 |
+| `y` | y | number | `0` | -1000000000 – 1000000000 |
+| `w` | w | number | `1` | -1000000000 – 1000000000 |
+| `h` | h | number | `1` | -1000000000 – 1000000000 |
+| `materialId` | material | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-materials-get-data"></a>
+### Material data cell (`api.materials.getData`)
+
+One cell of a data parameter on an object as [r, g, b, a] (0–255), or null (no such parameter or cell). An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+- `param` "parameter" (string)
+- `x` (number)
+- `y` (number)
+- `materialId` "material" (string)
+
+Outputs:
+
+- `value` (vector)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `param` | parameter | string | `""` | ≤ 256 chars |
+| `x` | x | number | `0` | -1000000000 – 1000000000 |
+| `y` | y | number | `0` | -1000000000 – 1000000000 |
+| `materialId` | material | string | `""` | ≤ 256 chars |
+
+<a id="graph-behavior--parts"></a>
+## Parts
+
+- Wear part (`api.parts.set`): Wear a part in a slot of an object (its model is the rig; the part's "Part for" names that model). True when accepted (`get` reads it back at once); false and a warning in the play log when refused: an unknown object, an object without a model, a slot name that is not an identifier (or past the slots an object may have), or an asset that is not a part of this rig. An empty entity means this object.
+- Take off part (`api.parts.clear`): Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an object without a model or a bad slot name. An empty entity means this object.
+- Part worn (`api.parts.get`): The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object unknown. An empty entity means this object.
+
+<a id="node-behavior--api-parts-set"></a>
+### Wear part (`api.parts.set`)
+
+Wear a part in a slot of an object (its model is the rig; the part's "Part for" names that model). True when accepted (`get` reads it back at once); false and a warning in the play log when refused: an unknown object, an object without a model, a slot name that is not an identifier (or past the slots an object may have), or an asset that is not a part of this rig. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "object" (string)
+- `slot` (string)
+- `assetId` "asset" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
+| `slot` | slot | string | `""` | ≤ 256 chars |
+| `assetId` | asset | string | `""` | ≤ 256 chars; a model asset |
 
 <a id="node-behavior--api-parts-clear"></a>
 ### Take off part (`api.parts.clear`)
@@ -1445,134 +1539,3 @@ Fields:
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
 | `key` | key | string | `""` | ≤ 256 chars |
-
-<a id="graph-behavior--modes"></a>
-## Modes
-
-- Current mode (`api.modes.current`): The current game mode ('' when the project has none).
-- Previous mode (`api.modes.previous`): The mode before the current one ('' at the start of a run).
-- Mode is (`api.modes.is`): The current mode is this one.
-- Switch mode (`api.modes.switch`): Switch to a game mode at the next step (its input maps, camera, UI documents and ticking groups together; no scene load). `false` for a mode the project does not have or a bad transition.
-- Mode events (`api.modes.events`): This step's enter and exit events (the step a switch applied in), in order.
-- Mode entered (`api.modes.entered`): A mode was entered this step (this one, or any when empty).
-- Mode exited (`api.modes.exited`): A mode ended this step (this one, or any when empty).
-- Time in mode (`api.modes.time`): Seconds since the current mode was entered.
-
-<a id="node-behavior--api-modes-current"></a>
-### Current mode (`api.modes.current`)
-
-The current game mode ('' when the project has none).
-
-Outputs:
-
-- `value` (string)
-
-<a id="node-behavior--api-modes-previous"></a>
-### Previous mode (`api.modes.previous`)
-
-The mode before the current one ('' at the start of a run).
-
-Outputs:
-
-- `value` (string)
-
-<a id="node-behavior--api-modes-is"></a>
-### Mode is (`api.modes.is`)
-
-The current mode is this one.
-
-Inputs:
-
-- `modeId` "mode" (string)
-
-Outputs:
-
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `modeId` | mode | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-modes-switch"></a>
-### Switch mode (`api.modes.switch`)
-
-Switch to a game mode at the next step (its input maps, camera, UI documents and ticking groups together; no scene load). `false` for a mode the project does not have or a bad transition.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `modeId` "mode" (string)
-- `blendTime` "blend time" (number)
-- `fade` (string)
-- `fadeTime` "fade time" (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `modeId` | mode | string | `""` | ≤ 256 chars |
-| `blend` | blend | enum | `"cut"` | `cut`, `linear`, `eased`, `none` |
-| `fade` | fade | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-modes-events"></a>
-### Mode events (`api.modes.events`)
-
-This step's enter and exit events (the step a switch applied in), in order.
-
-Outputs:
-
-- `value` (list)
-
-<a id="node-behavior--api-modes-entered"></a>
-### Mode entered (`api.modes.entered`)
-
-A mode was entered this step (this one, or any when empty).
-
-Inputs:
-
-- `modeId` "mode" (string)
-
-Outputs:
-
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `modeId` | mode | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-modes-exited"></a>
-### Mode exited (`api.modes.exited`)
-
-A mode ended this step (this one, or any when empty).
-
-Inputs:
-
-- `modeId` "mode" (string)
-
-Outputs:
-
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `modeId` | mode | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-modes-time"></a>
-### Time in mode (`api.modes.time`)
-
-Seconds since the current mode was entered.
-
-Outputs:
-
-- `value` (number)

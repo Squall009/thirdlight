@@ -418,7 +418,8 @@ With a player's default values and somebody straight ahead:
 | Somebody of 120 kg | The same, at 1 m/s. | They stagger back up to 0.9 m; you stumble, to 2 m/s. |
 | A cow from its side, 600 kg | You shove it along at 0.3 m/s: go round it. | It stops you as a wall does; then you shove it along at 0.7 m/s. |
 
-**What moves them goes on.** They may stand, walk a [patrol](gameplay.md), ride
+**What moves them goes on.** They may stand, walk a [patrol](gameplay.md), find
+their own way as [walkers](walkers.md) (who look out for everybody else here), ride
 a mover or a platform, or be moved by a script or [their server](online.md): a
 push is on top of that, and it ends where they would be by then. A patrol
 waits for a walker who was pushed more than 1.5 m off it. A

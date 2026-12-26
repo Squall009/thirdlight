@@ -31,6 +31,7 @@ Rides on a named node (a bone or any node) of another object's model, with an of
 - Cannot share an object with [`controller`](components-physics.md#component-controller): a physics body is posed by physics, not by a socket
 - Cannot share an object with [`mover`](components-gameplay.md#component-mover): a physics body is posed by physics, not by a socket
 - Cannot share an object with [`viewAttach`](#component-viewAttach): a socket and the view would both place it
+- Cannot share an object with [`walker`](components-gameplay.md#component-walker): a socket poses the object every step
 - Cannot share an object with [`characterBody`](components-physics.md#component-characterBody): what rides a socket is held, not pushed aside
 
 | Field | Type | Default | Range | Description |
@@ -59,6 +60,7 @@ Goes wherever a camera looks, at a fixed place in its picture: a tool or a weapo
 - Cannot share an object with [`netTransform`](components-scripting.md#component-netTransform): its server and the view would both place it
 - Cannot share an object with [`socketAttach`](#component-socketAttach): a socket and the view would both place it
 - Cannot share an object with [`characterBody`](components-physics.md#component-characterBody): what is held in the view is not pushed aside
+- Cannot share an object with [`walker`](components-gameplay.md#component-walker): the view places a held object every step; it does not walk
 - Cannot share an object with [`virtualCamera`](components-camera.md#component-virtualCamera): a camera is not held in a view
 
 | Field | Type | Default | Range | Description |

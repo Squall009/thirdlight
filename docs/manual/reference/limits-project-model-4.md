@@ -34,6 +34,14 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-voxel-world-defaults"></a>`VOXEL_WORLD_DEFAULTS` | `{"ring":{"loadRadius":192,"unloadRadius":224,"loadHeight":96,"unloadHeight":128},"collision":{"radius":48,"height":24},"levels":{"level0":64,"level1":128,"relief":16},"sectionEdge":16,"savedFields":["material","role","shape"],"blendMetres":0.25,"bakeLevel":2,"fineBuild":"off"}` | The voxel format's defaults in metres, as a world without its own settings streams. |
 | <a id="limit-voxel-world-water-level-max"></a>`VOXEL_WORLD_WATER_LEVEL_MAX` | `16384` | A sea's or water table's level bound (metres either way): the voxel world's own height (cells of the region grid's 16-bit coordinates). |
 
+<a id="limits-project-model--walker"></a>
+## `walker.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-walker-defaults"></a>`WALKER_DEFAULTS` | `{"speed":1.4,"acceleration":5,"turnSpeed":360,"avoids":true}` | The values of absent fields (the header says why). |
+| <a id="limit-walker-limits"></a>`WALKER_LIMITS` | `{"speed":{"min":0.01,"max":50},"acceleration":{"min":0.1,"max":500},"turnSpeed":{"min":5,"max":3600}}` | The number fields' ranges (from a snail to a racing car). |
+
 <a id="limits-project-model--water-body"></a>
 ## `water-body.ts`
 
