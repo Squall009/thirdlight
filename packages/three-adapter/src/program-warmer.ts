@@ -51,6 +51,7 @@
 import * as THREE from 'three';
 import type { ProgramsState } from '@thirdlight/runtime';
 
+import { batchRefusal } from './batching';
 import { COPY_POOL_CHUNK_KEY } from './copy-geometry-pool';
 import { COPY_ROW_KEY } from './copy-rows-draw';
 import { graphBankOf } from './graph-share';
@@ -395,7 +396,7 @@ export function hiddenWarmDraw(hide: readonly THREE.Object3D[], reps: readonly T
 }
 
 /**
- * Batches with a program of their own kind (characters' parts drawn from the palette pool, sprites drawn by their
+ * Batches with a program of their own kind (characters drawn from the palette pool, sprites drawn by their
  * rows): one whose program is not built yet (`built`: by what three keys it by, so another material of the same shape
  * counts as built) is hidden while it is built in the background, frames presenting: a new kind of character shows a
  * few frames late instead of stopping the page.
@@ -413,13 +414,13 @@ export const DRAWN_ELSEWHERE_KEY = '__tlDrawnElsewhere';
 
 /**
  * The meshes below `sub` drawn with one material (every LOD level's and hidden part's too): what it may draw. A
- * character's on the palette pool is drawn by its batch, never itself.
+ * character's on the palette pool is drawn by its batch, never itself, unless no batch takes it.
  */
 export function meshesBelow(sub: THREE.Object3D): THREE.Mesh[] {
   const out: THREE.Mesh[] = [];
   sub.traverse((o) => {
     const m = o as THREE.Mesh;
-    if (m.isMesh === true && !Array.isArray(m.material) && m.userData[DRAWN_ELSEWHERE_KEY] !== true && m.userData[SKIN_POOL_KEY] === undefined) out.push(m);
+    if (m.isMesh === true && !Array.isArray(m.material) && m.userData[DRAWN_ELSEWHERE_KEY] !== true && (m.userData[SKIN_POOL_KEY] === undefined || batchRefusal(m) !== null)) out.push(m);
   });
   return out;
 }

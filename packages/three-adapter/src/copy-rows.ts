@@ -38,7 +38,7 @@ import { releaseReadback, releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
 import type { LodTuning } from './lod-switch';
 import { ShareSlots, writeComposedCopies } from './copy-rows-share';
-import { CopyDrawTable, WrittenSpans } from './copy-draw-table';
+import { CopyDrawTable } from './copy-draw-table';
 import { CopyGeometryPools, geometryLayoutKey, type CopyGeometryPoolLease } from './copy-geometry-pool';
 import { type CopyMergedPath } from './occlusion-instances-rule';
 import { RangeAllocator } from './range-allocator';
@@ -46,6 +46,7 @@ import { DECAL_LAYERS_KEY } from './projected-decals';
 import { PAINT_COPIES_KEY, PAINT_STREAM_KEY } from './vertex-paint-draw';
 import { maxScaleOf, type CullView } from './view-cull';
 import { WIND_STILL_ATTRIBUTE } from './wind-reach';
+import { WrittenSpans } from './written-spans';
 
 const TSL: N = TSLTyped;
 

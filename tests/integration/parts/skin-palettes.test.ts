@@ -8,8 +8,9 @@
  *   inverse bind, and a vertex skinned from them in world space lands where
  *   three's own skinning puts it.
  * - Bases are kept for life, and a freed one is taken by the next to come.
- * - One update range a frame; a character's first write fills both halves,
- *   and after a second frame the other half holds the first frame's pose.
+ * - Only what changed is uploaded; a character's first write fills both
+ *   halves, and after a second frame the other half holds the first frame's
+ *   pose. Characters that stand still upload nothing.
  * - Past the device's storage binding limit a character is not taken and is
  *   counted alone; the pool's bytes read under `sceneObjects`.
  */
@@ -150,7 +151,7 @@ describe('the palette pool', () => {
     pool.dispose();
   });
 
-  it('one update range a frame; a first write fills both halves, and after a second frame the other half holds the first', async () => {
+  it('uploads what changed; a first write fills both halves, and after a second frame the other half holds the first', async () => {
     const scene = new THREE.Scene();
     const many = await Promise.all(Array.from({ length: 12 }, () => figure(scene)));
     const pool = new SkinPalettes();
@@ -169,16 +170,26 @@ describe('the palette pool', () => {
     for (const f of many) randomPose(f, rand);
     const lateBase = pool.attach(late.skeleton)!;
     randomPose(late, rand);
-    const ranges = (): readonly { start: number; count: number }[] => pool.attribute.updateRanges;
+    /** What three writes to the GPU now: the ranges waiting on the attribute, which it takes when it uploads. */
+    let uploads = pool.attribute.version;
+    const upload = (): { start: number; count: number }[] => {
+      if (pool.attribute.version === uploads) return [];
+      uploads = pool.attribute.version;
+      const out = pool.attribute.updateRanges.map((r) => ({ ...r }));
+      pool.attribute.clearUpdateRanges();
+      return out;
+    };
+    const total = (r: readonly { count: number }[]): number => r.reduce((n, x) => n + x.count, 0);
     const capacity = pool.counts().capacity;
     pool.write();
     expect(pool.counts().capacity).toBe(capacity);
     const h2 = currentHalf(pool);
     expect(h2).toBe(1 - h1);
-    // The others wrote this half only; the one new to the pool wrote both.
+    // The others wrote this half only, in one range; the one new to the pool wrote the other half too.
     expect(pool.counts()).toMatchObject({ written: 13, writtenBoth: 1 });
-    expect(ranges()).toHaveLength(1);
-    expect(pool.counts().uploadedFloats).toBe(ranges()[0]!.count);
+    const second = upload();
+    expect(second.map((r) => r.count).sort((x, y) => y - x)).toEqual([13 * JOINTS * FLOATS, JOINTS * FLOATS]);
+    expect(pool.counts().uploadedFloats).toBe(total(second));
     a.skeleton.bones.forEach((bone, j) => {
       expect(maxDiff(poolMatrix(pool, 1 - h2, baseA, j), first[j]!)).toBe(0);
       const now = new THREE.Matrix4().multiplyMatrices(bone.matrixWorld, a.skeleton.boneInverses[j]!);
@@ -186,18 +197,54 @@ describe('the palette pool', () => {
     });
     late.skeleton.bones.forEach((_, j) => expect(maxDiff(poolMatrix(pool, 0, lateBase, j), poolMatrix(pool, 1, lateBase, j))).toBe(0));
 
-    // A third frame, only some wanted: still one range, over this half alone.
+    // A third frame, only some wanted: over this half alone, the others' last pose carried into it.
     for (const f of many) randomPose(f, rand);
     const wanted = new Set(many.slice(0, 4).map((f) => f.skeleton));
     pool.write((s) => wanted.has(s));
     expect(pool.counts()).toMatchObject({ written: 4, writtenBoth: 0 });
-    expect(ranges()).toHaveLength(1);
-    const half = currentHalf(pool) * capacity * FLOATS;
-    expect(ranges()[0]!.start).toBeGreaterThanOrEqual(half);
-    expect(ranges()[0]!.start + ranges()[0]!.count).toBeLessThanOrEqual(half + capacity * FLOATS);
+    const h3 = currentHalf(pool);
+    expect(upload()).toEqual([{ start: h3 * capacity * FLOATS + baseA * FLOATS, count: 13 * JOINTS * FLOATS }]);
+    const left = pool.baseOf(many[5]!.skeleton)!;
+    for (let j = 0; j < JOINTS; j += 1) expect(maxDiff(poolMatrix(pool, h3, left, j), poolMatrix(pool, 1 - h3, left, j))).toBe(0);
+    // Left out for longer: nothing more of them is written.
+    pool.write((s) => wanted.has(s));
+    expect(upload()).toEqual([{ start: currentHalf(pool) * capacity * FLOATS + baseA * FLOATS, count: 4 * JOINTS * FLOATS }]);
     // A character skipped a frame writes both halves when it comes back.
     pool.write();
     expect(pool.counts()).toMatchObject({ written: 13, writtenBoth: 9 });
+    pool.dispose();
+  });
+
+  it('characters that stand still upload nothing, and one that moves among them its own palette alone', async () => {
+    const scene = new THREE.Scene();
+    const many = await Promise.all(Array.from({ length: 40 }, () => figure(scene)));
+    const pool = new SkinPalettes();
+    for (const f of many) pool.attach(f.skeleton);
+    const rand = mulberry32(9);
+    for (const f of many) randomPose(f, rand);
+    pool.write();
+    pool.attribute.clearUpdateRanges();
+    // The first write filled both halves: nobody moves, nothing goes up, though every palette is looked at.
+    for (let i = 0; i < 3; i += 1) {
+      const version = pool.attribute.version;
+      pool.write();
+      expect(pool.counts()).toMatchObject({ written: 40, writtenBoth: 0, uploadedFloats: 0 });
+      expect(pool.attribute.version).toBe(version);
+      expect(pool.attribute.updateRanges).toEqual([]);
+    }
+    // Two far apart in the buffer move: their palettes alone, this half now and the other one the frame after.
+    const [near, far] = [many[2]!, many[37]!];
+    randomPose(near, rand);
+    randomPose(far, rand);
+    for (let i = 0; i < 2; i += 1) {
+      pool.write();
+      const half = currentHalf(pool) * pool.counts().capacity;
+      expect(pool.attribute.updateRanges).toEqual([near, far].map((f) => ({ start: (half + pool.baseOf(f.skeleton)!) * FLOATS, count: JOINTS * FLOATS })));
+      expect(pool.counts().uploadedFloats).toBe(2 * JOINTS * FLOATS);
+      pool.attribute.clearUpdateRanges();
+    }
+    pool.write();
+    expect(pool.counts().uploadedFloats).toBe(0);
     pool.dispose();
   });
 

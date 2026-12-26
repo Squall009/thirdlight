@@ -17,6 +17,7 @@ import { releaseStorage } from './dispose';
 import { type CopyMergedPath } from './occlusion-instances-rule';
 import { RangeAllocator } from './range-allocator';
 import { sendStorage } from './storage-growth';
+import { WrittenSpans } from './written-spans';
 
 /** Sentinel stored in `rangeToRow` for places owned by no live row. */
 export const NO_COPY_ROW = 0xffffffff;
@@ -54,54 +55,8 @@ const FIRST_DRAW_ROWS = 64;
 const FIRST_RANGE_PLACES = 1024;
 /** Placeholder word count for `rangeToRow` when running the `per-row` path (never read by shaders). */
 const UNUSED_RANGE_PLACES = 4;
-/** Values apart that two writes of a frame may lie and still be uploaded as one range. */
-const SPAN_JOIN = 16;
-/** Ranges a frame uploads one by one at most (more: one range over them all). */
-const SPANS_MAX = 64;
 
 const IDENTITY_ELEMENTS = new THREE.Matrix4().elements;
-
-/**
- * Ranges of a buffer written since the last upload, uploaded as such (writes
- * close together join one range).
- */
-export class WrittenSpans {
-  private readonly spans: number[] = [];
-  /** Values written since counted. */
-  count = 0;
-
-  mark(at: number, n = 1): void {
-    this.count += n;
-    const k = this.spans.length;
-    if (k > 0 && at >= this.spans[k - 2]! && at <= this.spans[k - 1]! + SPAN_JOIN) {
-      this.spans[k - 1] = Math.max(this.spans[k - 1]!, at + n);
-      return;
-    }
-    this.spans.push(at, at + n);
-  }
-
-  /** The ranges handed to `attr` for its next upload; false: nothing was written. */
-  flush(attr: StorageBufferAttribute): boolean {
-    const s = this.spans;
-    if (s.length === 0) return false;
-    if (s.length / 2 > SPANS_MAX) {
-      let lo = Number.POSITIVE_INFINITY;
-      let hi = 0;
-      for (let i = 0; i < s.length; i += 2) {
-        lo = Math.min(lo, s[i]!);
-        hi = Math.max(hi, s[i + 1]!);
-      }
-      attr.addUpdateRange(lo, hi - lo);
-    } else for (let i = 0; i < s.length; i += 2) attr.addUpdateRange(s[i]!, s[i + 1]! - s[i]!);
-    attr.needsUpdate = true;
-    s.length = 0;
-    return true;
-  }
-
-  clear(): void {
-    this.spans.length = 0;
-  }
-}
 
 /** Fail loudly if an indirect argument set tries to draw more instances than its row owns. */
 export function assertArgInstanceCount(instanceCount: number, cap: number, label = 'copy row'): void {

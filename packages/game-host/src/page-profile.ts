@@ -132,6 +132,18 @@ export interface ProfileCopyRows {
   readonly offsetsIssued?: number;
 }
 
+/** The models with bones and how they are drawn, as the profile counts them (the renderer's own counts). */
+export interface ProfileCharacters {
+  readonly characters: number;
+  readonly drawn: number;
+  readonly meshes: number;
+  readonly batches: number;
+  readonly alone: number;
+  readonly aloneBy: Readonly<Record<string, number>>;
+  readonly posesWritten: number;
+  readonly uploadedBytes: number;
+}
+
 /**
  * Characters' skinned draws as the profile counts them: characters wearing parts, skinned draws a pass, of them the
  * batches drawn from the palette pool and the meshes drawn alone (by reason), and the characters on the pool.
@@ -199,6 +211,8 @@ export interface ProfileReport {
     readonly copyRows?: ProfileCopyRows | null;
     /** Ground cover's point sets as rows of the same table (absent in older captures; null: no table). */
     readonly coverRows?: ProfileCoverRows | null;
+    /** The models with bones (absent in older captures; null: none placed). */
+    readonly characters?: ProfileCharacters | null;
     /** Characters' skinned draws (absent in older captures; null: no character wears parts). */
     readonly parts?: ProfileParts | null;
     /** Bytes resident by memory budget against the tier's table (`page-memory.ts`; absent in older captures). */
@@ -552,11 +566,12 @@ export class PageProfile {
     const t = after === undefined ? all : this.threads(after);
     const counterFrames = this.counterFrames();
     const stats = this.sources.stats?.() ?? null;
-    const d = this.sources.diagnostics?.() as { ok?: boolean; diagnostics?: { lod?: { instances?: { copies?: number; inView?: number } }; gpu?: { geometries?: number; textures?: number; programs?: number }; interaction?: { field?: { stamps: number; live: boolean; bytes: number } }; parts?: ProfileParts; frameParts?: ProfileFrameParts; occlusion?: { copies?: (ProfileCopyRows & { cover?: { sets: number; copies: number; rows: number; lists: number; inView: number; drawn: number; triangles: number } }) | null } } } | undefined;
+    const d = this.sources.diagnostics?.() as { ok?: boolean; diagnostics?: { lod?: { instances?: { copies?: number; inView?: number } }; gpu?: { geometries?: number; textures?: number; programs?: number }; interaction?: { field?: { stamps: number; live: boolean; bytes: number } }; characters?: ProfileCharacters; parts?: ProfileParts; frameParts?: ProfileFrameParts; occlusion?: { copies?: (ProfileCopyRows & { cover?: { sets: number; copies: number; rows: number; lists: number; inView: number; drawn: number; triangles: number } }) | null } } } | undefined;
     const inst = d?.ok === true ? d.diagnostics?.lod?.instances : undefined;
     const gpuMem = d?.ok === true ? d.diagnostics?.gpu : undefined;
     const field = d?.ok === true ? d.diagnostics?.interaction?.field : undefined;
     const rows = d?.ok === true ? d.diagnostics?.occlusion?.copies : undefined;
+    const characters = d?.ok === true ? d.diagnostics?.characters : undefined;
     const parts = d?.ok === true ? d.diagnostics?.parts : undefined;
     const frameParts = d?.ok === true ? d.diagnostics?.frameParts : undefined;
     const voxels = this.sources.voxels?.() ?? null;
@@ -582,6 +597,7 @@ export class PageProfile {
         copyRows: rows !== undefined && rows !== null ? { sets: rows.sets, copies: rows.copies, rows: rows.rows, lists: rows.lists, inView: rows.inView, listed: rows.listed, drawn: rows.drawn, triangles: rows.triangles, levels: rows.levels, bytes: rows.bytes, ...(rows.shared !== undefined ? { shared: rows.shared } : {}), ...(rows.models !== undefined ? { models: rows.models } : {}), ...(rows.late !== undefined ? { late: { ...rows.late } } : {}), ...(rows.poolBytes !== undefined ? { poolBytes: rows.poolBytes } : {}), ...(rows.poolFree !== undefined ? { poolFree: rows.poolFree } : {}), ...(rows.poolChunks !== undefined ? { poolChunks: rows.poolChunks } : {}), ...(rows.mergedPath !== undefined ? { mergedPath: rows.mergedPath } : {}), ...(rows.mergedDraws !== undefined ? { mergedDraws: rows.mergedDraws } : {}), ...(rows.offsetsIssued !== undefined ? { offsetsIssued: rows.offsetsIssued } : {}) } : null,
         memory,
         ...(frameParts !== undefined ? { frameParts } : {}),
+        characters: characters !== undefined ? { ...characters, aloneBy: { ...characters.aloneBy } } : null,
         parts: parts !== undefined ? { characters: parts.characters, draws: parts.draws, instanced: parts.instanced, alone: parts.alone, aloneBy: { ...parts.aloneBy }, palettes: parts.palettes, ...(parts.posed !== undefined ? { posed: parts.posed, poseSkipped: parts.poseSkipped ?? 0, poseOccluded: parts.poseOccluded ?? 0 } : {}) } : null,
         coverRows: rows?.cover !== undefined ? { sets: rows.cover.sets, points: rows.cover.copies, rows: rows.cover.rows, lists: rows.cover.lists, inView: rows.cover.inView, drawn: rows.cover.drawn, triangles: rows.cover.triangles } : null,
       },

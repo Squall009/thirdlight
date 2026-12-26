@@ -41,6 +41,7 @@ import * as THREE from 'three/webgpu';
 import { bool, vec4 } from 'three/tsl';
 
 import { casterDrawn, enterCaster, leaveCaster, textureTraits } from './graph-share';
+import { passCastersOf } from './pass-casters';
 
 /** How a caster's material reaches a shadow pass (counted). */
 export type ShadowSourceKind = 'plain' | 'cutout' | 'nodes' | 'own';
@@ -369,19 +370,21 @@ export type ShadowRenderObjectFn = (object: THREE.Object3D, ...rest: unknown[]) 
 
 /**
  * Three's shadow render-object function `base` with the material it hands on swapped for its shadow source
- * ({@link shadowSourceOf}); every shadow pass of the key light's maps and of the lamps' atlas (drawn or warm) goes
- * through it, so the drawn and the warm key a caster alike.
+ * ({@link shadowSourceOf}), and a skinned batch for the draw of the members the pass picked (pass-casters.ts); every
+ * shadow pass of the key light's maps and of the lamps' atlas (drawn or warm) goes through it, so the drawn and the
+ * warm key a caster alike.
  */
 export function withShadowSources(base: ShadowRenderObjectFn, renderer: object): ShadowRenderObjectFn {
   const cache = rendererCacheOf(renderer);
   return (object, scene, camera, geometry, material, ...rest) => {
     const caster = material as THREE.Material;
     const before = enterCaster(caster);
+    const members = passCastersOf(object)?.mesh;
     try {
       const from = shadowSourceWithCache(caster, renderer, cache, geometry as THREE.BufferGeometry | null | undefined);
       // The threshold is a number the pass reads of its source as it draws: this caster's (no program changes with it).
       if (from !== caster && caster.alphaTest > 0) from.alphaTest = caster.alphaTest;
-      base(object, scene, camera, geometry, from, ...rest);
+      base(members ?? object, scene, camera, members?.geometry ?? geometry, from, ...rest);
     } finally {
       leaveCaster(before);
     }
