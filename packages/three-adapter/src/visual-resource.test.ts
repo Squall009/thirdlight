@@ -85,6 +85,21 @@ describe('public surface', () => {
     expect(failed(await noLoader.result)).toBe('asset_source_invalid');
     expect(fake.records.length).toBe(0); // no loader call for any invalid source
   });
+
+  it('takes any version number from 1 up: it counts the changes of an asset, however many there were', async () => {
+    const bytes = buildGlb();
+    const prepared = async (version: number): Promise<string> => {
+      const fake = createFakePort();
+      const handle = prepareVisualResource(suppliedBytes(descriptorFor(bytes, { version }), bytes), { loader: fake.port });
+      if (fake.records.length > 0) fake.last().resolveWith();
+      const result = await handle.result;
+      if (!result.ok) return result.error.code;
+      result.resource.dispose();
+      return 'ready';
+    };
+    for (const version of [1, 32, 33, 1000, Number.MAX_SAFE_INTEGER]) expect(await prepared(version), String(version)).toBe('ready');
+    for (const version of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '33' as unknown as number]) expect(await prepared(version), String(version)).toBe('asset_source_invalid');
+  });
 });
 
 describe('prepare: supplied bytes and an injected resolver', () => {

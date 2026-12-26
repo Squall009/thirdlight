@@ -87,9 +87,12 @@ interface V3SceneOptions {
   decorationMismatch?: boolean;
   /** A `model` entity whose assetId has no `assets` row (the residual case). */
   withUnresolved?: boolean;
+  /** The model's version number (how often it changed; 1: its first import). */
+  version?: number;
 }
 
 function v3Scene(opts: V3SceneOptions = {}): unknown {
+  const version = opts.version ?? 1;
   const roles = opts.decorationMismatch
     ? { idle: { clipIndex: 0, clipName: 'Wrong' }, run: { clipIndex: 1, clipName: 'Run' }, airborne: { clipIndex: 2, clipName: 'Airborne' } }
     : ROLES;
@@ -104,7 +107,7 @@ function v3Scene(opts: V3SceneOptions = {}): unknown {
         transform: { position: [3, 0.91, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
         controller: {},
         model: { asset: { assetId: 'asset-courier' } },
-        modelAnimation: { assetId: 'asset-courier', version: 1, roles: ROLES },
+        modelAnimation: { assetId: 'asset-courier', version, roles: ROLES },
       },
     },
     {
@@ -112,7 +115,7 @@ function v3Scene(opts: V3SceneOptions = {}): unknown {
       components: {
         transform: { position: [10, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
         model: { asset: { assetId: 'asset-courier' } },
-        ...(opts.withRoles === false ? {} : { modelAnimation: { assetId: 'asset-courier', version: 1, roles } }),
+        ...(opts.withRoles === false ? {} : { modelAnimation: { assetId: 'asset-courier', version, roles } }),
       },
     },
   ];
@@ -154,20 +157,20 @@ function snapshotOf(scene: unknown): RuntimeSnapshot {
   } as unknown as RuntimeSnapshot;
 }
 
-function modelsBlock(scene: unknown, bytes: Uint8Array): SceneAdapterModels {
+function modelsBlock(scene: unknown, bytes: Uint8Array, at = 1): SceneAdapterModels {
   const entities = (scene as { entities: Array<{ id: string; components: Record<string, unknown> }> }).entities;
   return {
     assets: [
-      { assetId: 'asset-courier', version: 1, sourceDigest: DIGEST },
+      { assetId: 'asset-courier', version: at, sourceDigest: DIGEST },
     ],
     animation: entities
       .filter((e) => e.components['modelAnimation'] !== undefined)
       .map((e) => {
         const ma = e.components['modelAnimation'] as { roles: ModelAnimationRoles };
-        return { entityId: e.id, roles: ma.roles, version: 1 };
+        return { entityId: e.id, roles: ma.roles, version: at };
       }),
     resolveBytes: (assetId: string, version: number) => {
-      if (assetId !== 'asset-courier' || version !== 1) {
+      if (assetId !== 'asset-courier' || version !== at) {
         return Promise.reject(new Error(`no verified bytes for ${assetId} v${version}`));
       }
       const buffer = new ArrayBuffer(bytes.byteLength);
@@ -242,6 +245,19 @@ describe('models block validation', () => {
     expect(err).toBeNull();
   });
 
+  it('a version number is 1 or more, with no upper bound (it counts the changes of a model)', () => {
+    const at = (version: number) =>
+      validateModelsBlock({
+        schemaVersion: 3,
+        hasLoader: true,
+        models: { ...base.models, assets: [{ assetId: 'asset-courier', version, sourceDigest: DIGEST }], animation: [{ entityId: 'player-01', roles: ROLES, version }] },
+        modelEntities: base.modelEntities,
+        modelAnimationEntities: new Map([['player-01', { assetId: 'asset-courier', version }]]),
+      });
+    for (const version of [1, 32, 33, 1000]) expect(at(version), String(version)).toBeNull();
+    for (const version of [0, -1, 1.5, Number.NaN]) expect(at(version)?.code, String(version)).toBe('models_config_invalid');
+  });
+
   it('both new codes are registered in the closed adapter set', () => {
     expect(ERROR_CODES).toContain('models_config_invalid');
     expect(ERROR_CODES).toContain('models_asset_unresolved');
@@ -251,6 +267,18 @@ describe('models block validation', () => {
 // ---- the adapter surface ----------------------------------------------------
 
 describe('createSceneAdapter with the models block (M4 C64-4)', () => {
+  it('draws a model that was imported again more than 32 times', async () => {
+    const scene = v3Scene({ version: 41 });
+    const adapter = createSceneAdapter(stubCanvas(), {
+      runtime: fakeRuntime(),
+      snapshot: snapshotOf(scene),
+      models: modelsBlock(scene, GLB_BYTES, 41),
+      modelsLoader: createGltfLoaderPort(),
+    });
+    expect(await waitSettled(adapter.modelsSettled!())).toEqual({ ok: true, assets: 1, instances: 2, animations: 2, unresolved: 0 });
+    expect(adapter.dispose().ok).toBe(true);
+  });
+
   it('absent models option: byte-stable behavior, no models diagnostics, no modelsSettled', async () => {
     const adapter = createSceneAdapter(stubCanvas(), { runtime: fakeRuntime(), snapshot: snapshotOf(v3Scene()) });
     expect(adapter.modelsSettled).toBeUndefined();
