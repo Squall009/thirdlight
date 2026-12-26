@@ -32,6 +32,10 @@
  * is the one-pass picture, but for copies a corner or a door uncovers, which
  * show a frame late.
  *
+ * The pyramid's and the tests' programs are built beside the frames: until all
+ * a frame takes are there, it is drawn in the same two passes with nothing
+ * tested and every copy in view drawn.
+ *
  * Which pass draws what is three's render-object function, set for the two
  * renders only (a nested render, a shadow map's, sets its own and puts this
  * one back; another camera's draws pass through). The scene pass's clear,
@@ -47,7 +51,7 @@ import type { N } from './effects-tsl';
 import { frameParts } from './frame-parts';
 import type { Occludee, OccludeeRegistry } from './occludees';
 import { InstanceOcclusion } from './occlusion-instances';
-import { DepthPyramid } from './occlusion-pyramid';
+import { DepthPyramid, type PyramidSource } from './occlusion-pyramid';
 import { WholeOcclusion } from './occlusion-whole';
 
 /**
@@ -278,7 +282,10 @@ export class TwoPassFrame implements ScenePasses {
     try {
       P.begin(FIRST_RENDER_SPAN);
       if (listed) this.list.collect(scene, camera);
-      this.instances.runEarly();
+      const depth: PyramidSource | null = target.depthTexture === null ? null : { depth: target.depthTexture, width: target.width, height: target.height, samples: target.samples };
+      const pyramid = depth !== null && this.pyramid.ready(depth);
+      const tests = depth !== null && this.instances.begin(this.pyramid, camera, pyramid);
+      if (tests) this.instances.runEarly();
       if (this.instances.mergedPath === 'first-instance') {
         this.instances.mergedDraws.beginPass('first');
         this.instances.mergedDraws.hideSuppressedForPass('first', this.lifted);
@@ -293,10 +300,8 @@ export class TwoPassFrame implements ScenePasses {
       this.drawing = 0;
       P.end(FIRST_RENDER_SPAN);
       P.begin(PYRAMID_SPAN);
-      if (target.depthTexture !== null) {
-        this.pyramid.build({ depth: target.depthTexture, width: target.width, height: target.height, samples: target.samples }, () => this.instances.lateNode(this.pyramid, camera));
-        this.instances.runFresh();
-      }
+      if (pyramid) this.pyramid.build(depth, () => (tests ? this.instances.lateNode(this.pyramid, camera) : null));
+      if (tests) this.instances.runFresh();
       this.drawing = 2;
       // No clear: three clears without autoClear only for a colour background, so it is lifted for this render.
       // (The flags `autoClearColor` / `Depth` stay: a shadow map drawn inside this render sets autoClear for its

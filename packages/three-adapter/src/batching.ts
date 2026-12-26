@@ -21,9 +21,9 @@
  * sky never do. A marked mesh is drawn on its own whenever it is not
  * batchable this frame: hidden, transparent (it needs back-to-front sorting;
  * a mesh decal does not: its group draws in its decal order, `mesh-decals.ts`),
- * skinned outside the palette pool (or bound otherwise than its group, or
- * wearing its own material copy or one that reads object space or the instance's
- * number), morphed, several materials, a custom `onBeforeRender`, a render
+ * skinned or morphed outside the palette pool (or bound otherwise than its
+ * group, or wearing its own material copy or one that reads object space or the
+ * instance's number), several materials, a custom `onBeforeRender`, a render
  * order, other layers, per-object material parameters (a graph material's
  * `materialParams` are per-object uniforms, as are the values scripts set
  * while the game runs), a see-through subject's (`see-through.ts`; a sprite's
@@ -34,8 +34,9 @@
  *
  * A skinned member of a character on the palette pool (`skin-palettes.ts`)
  * is drawn instanced too: its batch skins each instance from its character's
- * palette (`attribute-instancing.ts`), and is culled by the largest character
- * sphere of its members, not by the geometry's bind-pose sphere.
+ * palette (`attribute-instancing.ts`), its face moved by its own morph weights
+ * (`batch-morphs.ts`), and is culled by the largest character sphere of its
+ * members, not by the geometry's bind-pose sphere.
  *
  * Sprites are always drawn through a batch, also a single one: each instance
  * carries the number of its sprite's row (`sprite-rows.ts`), so another
@@ -77,7 +78,8 @@ import * as THREE from 'three';
 import { LIGHT_LAYERS_ALL, type LocalLightMode } from '@thirdlight/project-model';
 import { grownCapacity } from '@thirdlight/shared';
 
-import { createAttributeInstancedMesh, type AttributeInstancedMesh } from './attribute-instancing';
+import { createAttributeInstancedMesh, type AttributeInstancedMesh, type AttributeInstancingOptions } from './attribute-instancing';
+import { morphsInBatch, morphTableOf } from './batch-morphs';
 import { LAST_PLACES_KEY, LastPlaces } from './last-places';
 import { motionVectorsInstalled } from './motion-vectors';
 import type { RegionUploadRenderer } from './region-texture';
@@ -179,19 +181,22 @@ const drawnForItself = (mesh: THREE.Mesh): boolean => mesh.userData[SUBJECT_DRAW
 
 /**
  * What a batch's draw takes from its members as they are now: whether it casts into the static shadow map, (a batch
- * made `surfaceSlots`) each static model copy's slot, by which it reads the surface cache, (a skinned batch) each
- * member's palette base, and (sprites) the number of each one's row.
+ * made `surfaceSlots`) each static model copy's slot, by which it reads the surface cache, (a skinned batch) where each
+ * member's bones and morph weights begin in the palette pool, and (sprites) the number of each one's row.
  */
 function markMembersDraw(inst: AttributeInstancedMesh, staticCaster: boolean, members: readonly { readonly mesh: THREE.Mesh; readonly slot: number }[]): void {
   if (staticCaster) inst.mesh.userData[STATIC_CASTER_KEY] = true;
   else delete inst.mesh.userData[STATIC_CASTER_KEY];
   const slots = inst.surfaceSlots;
   if (slots !== null) for (const m of members) if (m.slot < slots.length) slots[m.slot] = surfaceSlotOf(m.mesh);
-  const bases = inst.paletteBases;
+  const { paletteBases: bases, morphBases } = inst;
   if (bases !== null) {
     for (const m of members) {
       const skinned = m.mesh as THREE.SkinnedMesh;
-      if (m.slot < bases.length) bases[m.slot] = (skinned.userData[SKIN_POOL_KEY] as SkinPalettes | undefined)?.baseOf(skinned.skeleton) ?? 0;
+      const pool = skinned.userData[SKIN_POOL_KEY] as SkinPalettes | undefined;
+      if (m.slot >= bases.length) continue;
+      bases[m.slot] = pool?.baseOf(skinned.skeleton) ?? 0;
+      if (morphBases !== null) morphBases[m.slot] = pool?.morphBaseOf(skinned.morphTargetInfluences!) ?? 0;
     }
   }
   const rows = inst.rowNumbers;
@@ -232,11 +237,15 @@ function markGroupDraw(mesh: THREE.Mesh, parts: BatchKeyParts): void {
 
 const DEFAULT_ON_BEFORE_RENDER = THREE.Object3D.prototype.onBeforeRender;
 
+/** Whether a mesh has morph targets. */
+const isMorphed = (mesh: THREE.Mesh): boolean => mesh.morphTargetInfluences !== undefined && mesh.morphTargetInfluences.length > 0;
+
 /**
  * Why a skinned mesh is not drawn from the palette pool (null: it may be): its character is not on the pool, or only
- * past the device's limit; its bind is not attached (the pool's world-space palettes stand for an attached bind) or
- * not its group's; it wears its own material copy (a look override: drawn as its character's own) or one that reads
- * its vertices in its own space (a batch's come out of the palettes in the world's) or its number in the draw.
+ * past the device's limit (or its morph weights are); its bind is not attached (the pool's world-space palettes stand
+ * for an attached bind) or not its group's; it wears its own material copy (a look override: drawn as its character's
+ * own) or one that reads its vertices in its own space (a batch's come out of the palettes in the world's) or its
+ * number in the draw; its morph targets are of a kind no batch reads.
  */
 function poolRefusal(mesh: THREE.SkinnedMesh): string | null {
   const pool = mesh.userData[SKIN_POOL_KEY] as SkinPalettes | undefined;
@@ -247,7 +256,9 @@ function poolRefusal(mesh: THREE.SkinnedMesh): string | null {
   if (bind === null || !bind.equals(mesh.bindMatrix)) return 'bind';
   if (mesh.userData[OWN_MATERIAL_KEY] === true) return 'own material';
   if ((mesh.material as THREE.Material | undefined)?.userData?.[OWN_DRAW_KEY] === true) return 'reads object space or index';
-  return null;
+  if (!isMorphed(mesh)) return null;
+  if (!morphsInBatch(mesh.geometry)) return 'morph targets';
+  return pool.morphBaseOf(mesh.morphTargetInfluences!) === null ? 'palette limit' : null;
 }
 
 /**
@@ -261,8 +272,7 @@ export function batchRefusal(mesh: THREE.Mesh): string | null {
   if ((mesh as THREE.SkinnedMesh).isSkinnedMesh === true) {
     const why = poolRefusal(mesh as THREE.SkinnedMesh);
     if (why !== null) return why;
-  }
-  if (mesh.morphTargetInfluences !== undefined && mesh.morphTargetInfluences.length > 0) return 'morph targets';
+  } else if (isMorphed(mesh)) return 'morph targets';
   const mat = mesh.material;
   if (Array.isArray(mat) || mat === undefined || mat === null) return 'several materials';
   // A mesh decal is transparent but needs no sorting among its own: drawn together, in its decal order.
@@ -591,24 +601,25 @@ function countGroups(groups: Iterable<Group>): { groups: number; batched: number
   return { groups: n, batched, single: 0 };
 }
 
-/** What a group's draw is made with for its kind: a skinned group's character sphere, joined anew from its members; the rows of sprites; any other's last places. */
-function kindDrawOptions(g: Group): { paletteBases?: true; sphere?: THREE.Sphere; rowNumbers?: true; lastPlaces?: true } {
+/** What a group's draw is made with for its kind: a skinned group's character sphere, joined anew from its members, and whether they morph; the rows of sprites; any other's last places. */
+function kindDrawOptions(g: Group): Pick<AttributeInstancingOptions, 'paletteBases' | 'morphBases' | 'sphere' | 'rowNumbers' | 'lastPlaces'> {
   if (g.parts.sprite !== null) return { rowNumbers: true };
   if (g.sphere === null) return { lastPlaces: true };
   characterSphereOf(g.members, g.sphere);
-  return { paletteBases: true, sphere: g.sphere };
+  return { paletteBases: true, morphBases: morphTableOf(g.parts.geometry) !== null, sphere: g.sphere };
 }
 
 /**
- * A group's draw that has a program of its own kind is handed to the host. A skinned one reads its members' pool and
- * their bind (they share both: a member bound otherwise is not one), and each shadow map draws the members it takes.
+ * A group's draw that has a program of its own kind is handed to the host. A skinned one reads its members' pool,
+ * their bind and what their morph targets do (they share all three: a member bound otherwise is not one), and each
+ * shadow map draws the members it takes.
  */
 function markKindDraw(g: Group, inst: AttributeInstancedMesh, made: Pick<AutoBatcherOptions, 'skinnedMade' | 'spritesMade'>): void {
   const { mesh } = inst;
   if (g.parts.sprite !== null) made.spritesMade?.(mesh);
   if (g.sphere === null) return;
   const first = g.members[0]!.mesh;
-  const draw: SkinDraw = { pool: first.userData[SKIN_POOL_KEY] as SkinPalettes, bind: groupBindOf(first.geometry)! };
+  const draw: SkinDraw = { pool: first.userData[SKIN_POOL_KEY] as SkinPalettes, bind: groupBindOf(first.geometry)!, morphs: morphTableOf(g.parts.geometry) };
   mesh.userData[SKIN_DRAW_KEY] = draw;
   if (mesh.castShadow) castByPass(inst, g.parts.geometry);
   made.skinnedMade?.(mesh);

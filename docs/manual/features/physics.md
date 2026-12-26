@@ -16,6 +16,7 @@ the player when the controller is added. Without an own
 capsule it uses the default — radius 0.3 m, height 1.8 m, centred. **Fit to model** sizes it to the player's
 model and its children's models (their height, half the smaller of width and
 depth, the feet at their lowest point); **Default** goes back to the default.
+[People and animals](#people-and-animals-you-bump-into) have such a capsule too.
 Objects under the player show "collides with its parent's capsule".
 
 The Scene view draws the capsule in the collider colour (Gizmos → collider
@@ -365,10 +366,112 @@ Runs, replays, the page and the worker compute the same motion.
 (a chain, a hinged door), ragdolls, and a crate pushing a trigger or a
 switch down: a script can do these with the events above.
 
+### People and animals you bump into
+
+A player walks through a person without a collider, and stops dead at one with
+a collider. Give them a **Character body** (+ Add component → Physics;
+GameObject → Gameplay → **Bystander** makes a ready one) and there is somebody:
+who walks into them pushes them aside, who runs into them throws them back and
+stumbles, and afterwards they go back to where they belong. They bump into
+each other the same way, so two walkers who meet get past each other and a
+crowd parts for who comes through.
+
+- **Their size** is an upright capsule like a player's, with a **Length** for
+  what is longer than it is wide: a dog, a cow. **Fit to model** takes both
+  from the model (somebody upright is taken a quarter as wide as they are tall
+  or wider: held out arms say nothing about shoulders); the Scene view draws
+  the outline (Gizmos → collider outlines). The presets are an adult, a child,
+  a passer-by who steps aside, a guard who stands firm, a dog, a cow, a horse
+  and a chicken.
+- **Their weight** (75 kg) decides who moves whom, against the **Weight** and
+  the **Push strength** of a player ([above](#loose-objects-crates-barrels-balls))
+  and the weight of each other.
+- **Balance** (3 m/s) is the hardest bump they take on their feet. A harder one
+  throws them: they stagger and catch themselves a step or two further on.
+- **Sway** says how far they lean and turn with a bump. Only the picture does:
+  rays, triggers and scripts find them upright.
+- **Steps aside** (0: they do not see you coming) is how long before a player
+  would run into them they start to make room: 0.5 s is somebody who looks
+  where they go.
+- **Gives way** switched off makes a post of them: a guard, a sleeping bear.
+  Who walks into them slides round.
+- **Goes back**: **After** 0.8 s they walk back at 1.2 m/s, round what stands
+  in the way. Switched off, they stay where they were pushed to.
+
+With a player's default values and somebody straight ahead:
+
+| In the way stands | Walking into them (2 m/s) | Running into them (5 m/s) |
+|---|---|---|
+| A child, 30 kg | They go half a metre aside; you walk on at 1.6 m/s. | They fly back up to 2 m; it hardly slows you down. |
+| An adult, 75 kg | They go half a metre aside; for a quarter of a second you walk at 1.2 m/s. | They stagger back about a metre; you stumble, to under 3 m/s for a moment. |
+| Somebody of 120 kg | The same, at 1 m/s. | They stagger back up to 0.9 m; you stumble, to 2 m/s. |
+| A cow from its side, 600 kg | You shove it along at 0.3 m/s: go round it. | It stops you as a wall does; then you shove it along at 0.7 m/s. |
+
+**What moves them goes on.** They may stand, walk a [patrol](gameplay.md), ride
+a mover or a platform, or be moved by a script or [their server](online.md): a
+push is on top of that, and it ends where they would be by then. A patrol
+waits for a walker who was pushed more than 1.5 m off it. A
+[timeline](timelines.md) has them exactly where it puts them, and others go
+out of their way. An edge patrol and the Gravity component take the body's
+measures when they have no size of their own.
+
+**The level holds them.** Pushed, they step onto kerbs and down stairs, but not
+through a wall, onto what is higher than their knees or over an edge, and
+where they cannot go the one who pushes does not get on either. Thrown (run
+into, or by a blast), somebody with a **Gravity** component goes over the edge
+and falls, and is back up there in the end. They need no collider for any of
+this. With one, rays hit them and loose objects bounce off them, and
+characters push them aside all the same: nobody stands on them, climbs them or
+hangs from them. Two who are in each other when the game starts (a hug, a
+rider) stay so until they have come apart.
+
+**Animations.** Animators on them and on what is below them get `speed`,
+`grounded`, `velocityY` and the trigger `landed` as a player's do
+([Animation](animation.md)), and the trigger `bumped` with `bumpX` and `bumpZ`:
+where they were pushed to from their own point of view, 1 being right and
+forward. So one controller plays a walk for a walker, a stagger for a bump
+from the left and another for one from behind. **Drives animators** off leaves
+all of them to scripts.
+
+**What hits what.** A bump in which the two come together at the **Impact
+speed** (1 m/s) or faster is an `impact` event for both, as for a loose
+object, and plays their **Impact sound**: an "oof", a moo.
+
+**Scripts** act on them with the same `ctx.body`: `push`, `blast` and `get`.
+`ctx.body.setActive(id, false)` takes somebody out of everybody's way, for as
+long as they lie on the ground or are carried:
+
+```ts
+export default {
+  onImpact(_state, e, ctx) {
+    // Run into hard enough, they fall and stay down: everybody walks over them.
+    if (e.speed < 4) return;
+    ctx.animator(ctx.entityId)?.trigger('fall');
+    ctx.body.setActive(ctx.entityId, false);
+  },
+};
+```
+
+**Saves.** *Objects' state* ([Saves](saves.md)) keeps where somebody stands who
+does not go back, and who was taken out of the way. Everybody else stands
+where they belong after loading.
+
+**Online**, somebody their server moves is pushed aside in the game of the
+player who walks into them, and goes back to where the server has them; the
+other players do not see it.
+
+**Cost.** 300 whom nobody touches took 0.3 ms a step where this was measured,
+100 who walk through each other in a crowd 0.8 ms, 300 of them 2.3 ms. Runs,
+replays, the page and the worker compute the same motion.
+
+**Not built.** Ragdolls. People who shove crates by their strength: a loose
+object meets somebody only when they have a collider of their own, and then
+that pushes it like a wall.
+
 ### Bodies outside the loaded world
 
 A voxel world's collision is loaded only round the camera, its target and
-the players. A player character, patrol, gravity body or loose object over ground whose
+the players. A player character, a person or an animal, a patrol, gravity body or loose object over ground whose
 collision is not loaded is suspended (no gravity, movement or
 contacts, its state kept) and resumes in the step that ground's collision
 arrives; `ctx.physics.isSuspended(id)` reads it. See
@@ -399,11 +502,13 @@ genre:
   with the controller's coyote time, jump buffer and jump release;
 - **Collision:** Slope limit (absent: the project's max slope setting),
   **Step-up height** (0.3 m, a stair riser — steps up to it are climbed
-  without a jump, taller blocks stop the character; 0 turns it off; the
-  ground snap is at least this height, so it also walks down stairs without
-  falling), **Ledge climb** (off; when on, pushing against a ledge up to
-  **Ledge height** (1.2 m) with a walkable top and room for the capsule pulls
-  the character up onto it over **Climb time** (0.6 s)).
+  without a jump, straight on or at a slant, and stairs at full pace when
+  their treads are a little deeper than half the capsule's radius; taller
+  blocks stop the character; 0 turns it off; the ground snap is at least
+  this height, so it also walks down stairs without falling), **Ledge
+  climb** (off; when on, pushing against a ledge up to **Ledge height**
+  (1.2 m) with a walkable top and room for the capsule pulls the character
+  up onto it over **Climb time** (0.6 s)).
 
 The step-up and ledge heights have Scene-view handles above the capsule's
 feet (drag up or down; 5 cm snapping; one undo).
@@ -421,10 +526,10 @@ free in 3D or locked to a plane:
   - releasing jump while rising keeps **Jump release** of the upward speed
     and ends the jump;
   - **Autostep** (up to its **Step height**): the capsule rides up over a
-    step's edge across a few steps and loses speed doing so, where the
-    character profile is lifted onto it at once; Step-up height and Ledge
-    climb are not used, and the ground snap is as set (not raised to the
-    step height);
+    step's edge and loses speed doing so (stairs steeper than about 40° it
+    slides back down), where the character profile keeps its pace; Step-up
+    height and Ledge climb are not used, and the ground snap is as set (not
+    raised to the step height);
   - a character resting on a slope steeper than the project's slide angle
     slides down it at the run speed;
   - Face movement is off unless set;

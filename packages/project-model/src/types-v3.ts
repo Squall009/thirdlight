@@ -237,6 +237,8 @@ export interface EntityComponentsV3 extends EntityComponentsV2 {
   fogBody?: import('./fog-body').FogBodyComponent;
   /** v4 only: its collider falls, rolls, stacks and is pushed by the characters. */
   physicsBody?: import('./physics-body').PhysicsBodyComponent;
+  /** v4 only: a person or an animal that players and other characters push aside. */
+  characterBody?: import('./character-body').CharacterBodyComponent;
   /** v4 only: the parts the object's model wears, by slot (`parts.ts`). */
   parts?: import('./parts').PartsComponent;
   /** v4 only: a flat figure from a sprite sheet, standing on the object's place. */

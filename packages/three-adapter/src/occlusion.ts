@@ -475,6 +475,11 @@ export class OcclusionCuller implements OcclusionSwitch {
     return this.table;
   }
 
+  /** Stored copies are shown and none can be drawn yet: the programs that pick them are being built. */
+  get copiesComing(): boolean {
+    return this.table?.copySets.coming === true;
+  }
+
   /** Room in the copies' pools for what a walk brings, made where the growth is not seen. */
   spareRoom(): void {
     this.table?.room.spare();

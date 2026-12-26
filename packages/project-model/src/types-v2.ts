@@ -601,6 +601,7 @@ export interface PrefabComponentsV4Extra {
   windZone?: EntityComponentsV3['windZone'];
   interactor?: EntityComponentsV3['interactor'];
   physicsBody?: EntityComponentsV3['physicsBody'];
+  characterBody?: EntityComponentsV3['characterBody'];
   socketAttach?: EntityComponentsV3['socketAttach'];
   viewAttach?: EntityComponentsV3['viewAttach'];
   parts?: EntityComponentsV3['parts'];

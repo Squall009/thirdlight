@@ -94,6 +94,7 @@ Lets this object fall, roll, stack and be pushed: characters knock it over by th
 - Cannot share an object with [`mover`](components-gameplay.md#component-mover): a mover follows its waypoints, whatever is in its way
 - Cannot share an object with [`netTransform`](components-scripting.md#component-netTransform): its server moves it
 - Cannot share an object with [`faceMovement`](components-animation.md#component-faceMovement): physics turns it
+- Cannot share an object with [`characterBody`](#component-characterBody): physics moves it: a character body is a person or an animal who stands and walks
 - Rule: It needs a collider that is not a triangle mesh and not one-way.
 - Rule: Colliders on its children become part of it, until they carry a physics body of their own.
 - Rule: It may sit under a parent object, but only physics moves it: it does not follow its parent. An object a script or a timeline moves pushes what is in its way instead of being pushed.
@@ -147,6 +148,7 @@ Makes this object the player: it runs, jumps and collides with a capsule.
 - Cannot share an object with [`ledge`](components-gameplay.md#component-ledge): the character holds a ledge; it is not one
 - Cannot share an object with [`gravity`](components-gameplay.md#component-gravity): the character falls under its own controller
 - Cannot share an object with [`netTransform`](components-scripting.md#component-netTransform): the character moves by input, not by its server
+- Cannot share an object with [`characterBody`](#component-characterBody): the controller says how big, heavy and strong the character is
 - Rule: A collider takes any rotation and the scale its shape can (a sphere, capsule or cylinder a uniform one); the player controller stays at unit scale and upright; the player controller and a mover are root objects; a collider on a child follows its parent.
 - Rule: The steepest walkable slope is the project setting max_slope_climb_deg; run speed, jump speed and gravity are project settings too (a 3D character may override them).
 
@@ -230,3 +232,59 @@ Scene-view handles:
 | Ledge height | height | height → `ledgeHeight` | local | `ledgeClimb` is `true` |
 | Crouched height | height | height → `crouchHeight` | local | `crouch` is `true` |
 | Lying height | height | height → `proneHeight` | local | `prone` is `true` |
+
+<a id="component-characterBody"></a>
+## characterBody — Character body
+
+Makes this object a person or an animal that can be bumped into: players and other characters push it aside, it staggers when the bump was hard, and it goes back to where it was. It may stand, walk a patrol or be moved by a script all the same.
+
+- Category: Physics
+- Added: from "+ Add component", starting as `{}`
+- On prefab objects: yes
+- Cannot share an object with [`controller`](#component-controller): a player's size, weight and strength are its controller's
+- Cannot share an object with [`physicsBody`](#component-physicsBody): physics moves it
+- Cannot share an object with [`socketAttach`](components-object.md#component-socketAttach): a socket poses the object every step
+- Cannot share an object with [`viewAttach`](components-object.md#component-viewAttach): what is held in the view is not pushed aside
+- Rule: It has no collider of its own: with a collider on the object, rays hit it and crates bump into it, and players still push it aside.
+- Rule: Characters that already overlap when the game starts (two people hugging, a rider) are left as they are until they have come apart.
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `capsule` | object |  |  | **Capsule.** How wide and how tall it is (absent: 0.3 m radius, 1.8 m tall round the object's origin — an adult human). (scripts read; rules: height ≥ 2 × radius) |
+| `capsule.radius` | number | `0.3` | 0.05 – 5, step 0.01, m | **Radius.** Half its width. (required; Scene handle: capsule) |
+| `capsule.height` | number | `1.8` | 0.1 – 20, step 0.01, m | **Height.** How tall it is (at least twice the radius). (required; Scene handle: capsule) |
+| `capsule.offset` | vec3 [x, y, z] (last may be left out) | `[0,0]` | -5 – 5, step 0.01, m | **Offset.** Its middle from the object origin (a model that has its origin between its feet: half its height up; z absent: 0). (Scene handle: capsule) |
+| `length` | number |  | 0.1 – 40, step 0.05, m | **Length.** How long it is along the object's Z axis, for what is longer than it is wide: a dog, a cow (absent: as long as it is wide). (scripts read) |
+| `weight` | number | `75` | 0.1 – 100000, step 1, kg | **Weight.** What has to be moved. A player who can shove 100 kg (Player controller, Pushing) walks on at over half speed pushing an adult, and hardly moves a cow of 600 kg. (scripts read) |
+| `givesWay` | bool | `true` |  | **Gives way.** A push moves it aside. Off: it stands like a post, and others go round it. (scripts read) |
+| `balance` | number | `3` | 0 – 100, step 0.1, m/s | **Balance.** A bump faster than this throws it back and makes it stagger; a slower one only moves it aside (0: every bump throws it). (scripts read) |
+| `sway` | number | `1` | 0 – 3, step 0.1, × | **Sway.** How far it leans and turns with a bump (0: it stays upright, 2: twice as far). Only the picture sways: rays, triggers and scripts find it upright. (scripts read) |
+| `stepAside` | number | `0` | 0 – 3, step 0.05, s | **Steps aside.** How long before a player would run into it it starts to make room (0: it does not see them coming). (scripts read) |
+| `returns` | bool | `true` |  | **Goes back.** It goes back to where it was pushed from, or to its way if it is walking one. Off: it stays where it was pushed to. (scripts read) |
+| `returnDelay` | number | `0.8` | 0 – 600, step 0.1, s | **After.** How long after the last push it starts back (while it goes back at all). (scripts read) |
+| `returnSpeed` | number | `1.2` | 0.05 – 50, step 0.1, m/s | **Speed.** How fast it goes back. (scripts read) |
+| `animate` | bool | `true` |  | **Drives animators.** The animators on it and on what is below it get "speed", "grounded" and "velocityY" as a player's do, and the trigger "bumped" with "bumpX" and "bumpZ" (where it was pushed to, from its own point of view: 1 is right and 1 is forward). Off: scripts set them. (scripts read) |
+| `impactSpeed` | number | `1` | 0 – 100, step 0.1, m/s | **Impact speed.** A bump in which the two come together at least this fast is heard, and sends the "impact" event to both (scripts, event sounds). (scripts read) |
+| `impactSound` | asset id (audio) |  |  | **Impact sound.** What a knock sounds like: heard from where it hit, louder the harder it was. (scripts read) |
+| `impactVolume` | number | `1` | 0 – 1, step 0.05 | **Impact volume.** How loud a hard knock is. (scripts read) |
+| `impactFullSpeed` | number | `8` | 0.1 – 100, step 0.5, m/s | **Full volume at.** A bump this fast or faster is at full volume, a softer one quieter in proportion. (scripts read) |
+| `impactRange` | number | `30` | 0.5 – 500, step 1, m | **Heard within.** How far away its knocks are heard. (scripts read) |
+
+Scene-view handles:
+
+| Handle | Kind | Edits | Space | Shown when |
+|---|---|---|---|---|
+| Capsule | capsule | radius → `capsule/radius`, height → `capsule/height`, offset → `capsule/offset` | local |  |
+
+Presets:
+
+- Adult: `{}`
+- Child: `{"capsule":{"radius":0.2,"height":1.2},"weight":30}`
+- Passer-by who steps aside: `{"stepAside":0.5}`
+- Guard who stands firm: `{"givesWay":false}`
+- Dog: `{"capsule":{"radius":0.17,"height":0.7},"length":1,"weight":30}`
+- Cow: `{"capsule":{"radius":0.35,"height":1.5},"length":2.3,"weight":600}`
+- Horse: `{"capsule":{"radius":0.3,"height":1.7},"length":2.4,"weight":500}`
+- Chicken: `{"capsule":{"radius":0.12,"height":0.4},"weight":2.5,"stepAside":0.6}`
+
+GameObject menu: Gameplay → Bystander

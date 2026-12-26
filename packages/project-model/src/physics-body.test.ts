@@ -9,7 +9,8 @@ import { collectAssetRefsV3 } from './capture';
 import { canonicalController, validateControllerComponent } from './components';
 import { controllerPushOf, DEFAULT_CONTROLLER_PUSH, pushForceOf } from './controller-push';
 import type { ModelErrorV2, ModelErrorV3 } from './errors';
-import { canonicalPhysicsBody, physicsBodyOf, physicsBodySoundOf, PHYSICS_BODY_FIELDS, validatePhysicsBodyComponent } from './physics-body';
+import { impactSoundOf } from './impact-fields';
+import { canonicalPhysicsBody, physicsBodyOf, PHYSICS_BODY_FIELDS, validatePhysicsBodyComponent } from './physics-body';
 import { physicsBodyErrors, validateProjectV4 } from './project-v4';
 import { validateSceneV4 } from './scene-v3';
 
@@ -66,10 +67,10 @@ describe('physicsBody', () => {
   });
 
   it('sounds like the audio asset it names, as loud and as far as its values say', () => {
-    expect(physicsBodySoundOf({})).toBeNull();
-    expect(physicsBodySoundOf({ impactVolume: 0.5 })).toBeNull();
-    expect(physicsBodySoundOf({ impactSound: 'thud' })).toEqual({ assetId: 'thud', volume: 1, fullSpeed: 8, range: 30 });
-    expect(physicsBodySoundOf({ impactSound: 'thud', impactVolume: 0.4, impactFullSpeed: 3, impactRange: 12 })).toEqual({ assetId: 'thud', volume: 0.4, fullSpeed: 3, range: 12 });
+    expect(impactSoundOf({})).toBeNull();
+    expect(impactSoundOf({ impactVolume: 0.5 })).toBeNull();
+    expect(impactSoundOf({ impactSound: 'thud' })).toEqual({ assetId: 'thud', volume: 1, fullSpeed: 8, range: 30 });
+    expect(impactSoundOf({ impactSound: 'thud', impactVolume: 0.4, impactFullSpeed: 3, impactRange: 12 })).toEqual({ assetId: 'thud', volume: 0.4, fullSpeed: 3, range: 12 });
   });
 
   it('names a sound the project has, in a scene and in a prefab, and brings its file along', () => {

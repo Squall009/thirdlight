@@ -9,7 +9,7 @@
  */
 
 import * as THREE from 'three';
-import { convexHull2 } from '@thirdlight/runtime';
+import { characterBodyOf, convexHull2 } from '@thirdlight/runtime';
 import type { ProjectedEntity } from '../session/projection';
 import type { DescriptorRegistry } from '@thirdlight/project-model';
 import { effectivePlaneOf, type PlaneLock } from '@thirdlight/project-model/plane-lock';
@@ -245,7 +245,8 @@ export class HelperOverlay {
       worlds.set(x.id, m);
       return m;
     };
-    const merged = { solid: { points: [] as number[], ranges: {} as Record<string, { start: number; count: number }> }, oneWay: { points: [] as number[], ranges: {} as Record<string, { start: number; count: number }> } };
+    const lines = (): { points: number[]; ranges: Record<string, { start: number; count: number }> } => ({ points: [], ranges: {} });
+    const merged = { solid: lines(), oneWay: lines(), body: lines() };
     for (const e of entities) {
       const shape = (e.collider as { shape?: { type: string; hx?: number; hy?: number; vertices?: number[][] } } | undefined)?.shape;
       if (shape === undefined) continue;
@@ -274,6 +275,16 @@ export class HelperOverlay {
       target.ranges[e.id] = { start, count: target.points.length / 3 - start };
       this.outlineOf.set(e.id, { points: target.points.slice(start * 3), oneWay });
       this.colliderOutlines += 1;
+    }
+    // Those who can be bumped into, turned and sized with their objects (beside a collider of their own).
+    for (const e of entities) {
+      const body = e.components['characterBody'];
+      if (body === undefined) continue;
+      const { points, ranges } = merged.body;
+      const start = points.length / 3;
+      pushMatrix(points, characterBodySegments(body), worldOf(e));
+      ranges[e.id] = { start, count: points.length / 3 - start };
+      this.outlineOf.set(e.id, { points: [...(this.outlineOf.get(e.id)?.points ?? []), ...points.slice(start * 3)], oneWay: false });
     }
     for (const [kind, m] of Object.entries(merged)) {
       if (m.points.length === 0) continue;
@@ -722,6 +733,23 @@ function capsuleSegments(out: number[], r: number, seg: number): void {
     }
     out.push(...P(r, -seg), ...P(r, seg), ...P(-r, -seg), ...P(-r, seg));
   }
+}
+
+/** The body of somebody who can be bumped into (a `characterBody`), in its object's frame: a capsule, or one at each end of its length and the lines between them. */
+export function characterBodySegments(component: unknown): number[] {
+  const { radius, height, length, offset } = characterBodyOf(component);
+  const seg = Math.max(0, height / 2 - radius);
+  const half = Math.max(0, length / 2 - radius);
+  const out: number[] = [];
+  const capsule: number[] = [];
+  capsuleSegments(capsule, radius, seg);
+  for (const end of half > 0 ? [-half, half] : [0]) for (let i = 0; i < capsule.length; i += 3) out.push(capsule[i]! + offset[0], capsule[i + 1]! + offset[1], capsule[i + 2]! + offset[2] + end);
+  if (half > 0) {
+    for (const [x, y] of [[-radius, -seg], [radius, -seg], [-radius, seg], [radius, seg], [0, seg + radius], [0, -seg - radius]] as const) {
+      out.push(x + offset[0], y + offset[1], offset[2] - half, x + offset[0], y + offset[1], offset[2] + half);
+    }
+  }
+  return out;
 }
 
 function boxSegments(out: number[], hx: number, hy: number, hz: number): void {

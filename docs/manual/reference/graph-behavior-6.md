@@ -1,8 +1,45 @@
-# Graph: Visual script (part 6, from Save to slot (`api.saves.save`))
+# Graph: Visual script (part 6, from Write save document (`api.saves.write`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-saves-write"></a>
+### Write save document (`api.saves.write`)
+
+Replace the project's save document (any JSON value); false when it is not JSON or larger than 1 MiB.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `doc` (number): type from field `doc_type`
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `doc_type` | doc type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
+| `doc` | doc | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-saves-read"></a>
+### Save document (`api.saves.read`)
+
+The project's save document (a copy; null before one is written or loaded).
+
+Outputs:
+
+- `value` (number): type from field `value_type`
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
 
 <a id="node-behavior--api-saves-save"></a>
 ### Save to slot (`api.saves.save`)

@@ -25,10 +25,13 @@
  *   give their tops as they are drawn and taken away. The lines are marched
  *   a tile row of each window a frame, while anything changed (tops, the
  *   windows' place, the sun) in the last full pass: a change shows within
- *   that many frames. The frame's work (the march's row with the uploads it
- *   carries, then tiles composed) runs within the lighting preparation
- *   slice; one piece goes whatever the slice says (the row, or a tile in its
- *   place when the last frame composed none), so both move on.
+ *   that many frames. The first lines wait for the march's program (a large
+ *   one, built beside the frames), and no column has its line before every
+ *   row was marched once: until then the map alone shades. The frame's work
+ *   (the march's row with the uploads it carries, then tiles composed) runs
+ *   within the lighting preparation slice; one piece goes whatever the slice
+ *   says (the row, or a tile in its place when the last frame composed none),
+ *   so both move on.
  * - **At speed** (the camera faster than the streamer's level-0 speed,
  *   `STREAM_DETAIL_SPEED`, until it stayed slower for the streamer's stop
  *   time, `STREAM_STOPPED_MS`) the near window stays where it was: no level 0
@@ -53,6 +56,7 @@ import * as TSLTyped from 'three/tsl';
 import { composeSkyTile, FarSunTops, SUN_COVER_OFFSET, STREAM_DETAIL_SPEED, STREAM_STOPPED_MS, SUN_FAR_CELL_M, SUN_HEIGHT_NO_TOP, SUN_HEIGHT_NONE, SUN_HEIGHT_UNKNOWN, SUN_MARCH_FIRST_M, SUN_MARCH_REACH_M, SUN_MIN_RISE, SUN_NORMAL_OFFSET, SUN_WINDOW_TEXELS, SunHeightWindow, sunCoveredStandIn, sunLit, sunMarchT, sunShadeAt, sunShadeOf, type FarBricks, type FarTopsPlace, type SkyColumns, type SunColumn } from '@thirdlight/voxel';
 import { CPU_SCALAR_OPS, threadProfiler } from '@thirdlight/shared';
 
+import { dropPass, passReady } from './compute-passes';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { untransformedTexture } from './texel-texture-node';
@@ -73,6 +77,10 @@ const TILES_SPAN = threadProfiler.span('voxel sun tiles', 'lighting');
 export const SUN_FIELD_NORMAL_KEY = 'tlSunFieldNormal';
 /** The same for one read at its vertices, whose normal says nothing of what it stands on (a picture that turns with the view). */
 export const SUN_FIELD_VERTEX_NORMAL_KEY = 'tlSunFieldVertexNormal';
+
+/** What of a window can be read: its columns' tops, and once every row was marched their lines as well. */
+const TOPS_KNOWN = 1;
+const LINES_KNOWN = 2;
 
 /** Where across the map's half side (its edge at 1) the map hands over to the march: from the first, wholly by the second. */
 export const SUN_MAP_FADE: readonly [number, number] = [0.8, 0.96];
@@ -101,9 +109,11 @@ export class SunField {
   private rowNow = 0;
   /** Rows still to march before the lines hold everything changed (0: nothing to do). */
   private rowsLeft = 0;
+  /** Every row was marched at least once: before that the texture holds lines nobody wrote. */
+  private lined = false;
   private readonly sunWas = new THREE.Vector3();
   private pass: N | null = null;
-  /** Each window: its world corner (x, z), a column's width, and 1 once it holds anything. */
+  /** Each window: its world corner (x, z), a column's width, and what of it can be read (0: nothing, {@link TOPS_KNOWN}, {@link LINES_KNOWN}). */
   readonly nearRect: N = uniform(new THREE.Vector4(0, 0, 1, 0)).setGroup(renderGroup);
   readonly farRect: N = uniform(new THREE.Vector4(0, 0, 1, 0)).setGroup(renderGroup);
   /** The highest top either window holds: a ray over it is out. */
@@ -285,8 +295,8 @@ export class SunField {
     if ((this.steps.value as number) === 0) return;
     // One piece goes whatever the slice says: the row, or a tile in its place when the last frame composed none.
     let did = false;
-    if (renderer !== null && this.rowsLeft > 0 && this.made && !this.starved) {
-      this.march(renderer);
+    if (renderer !== null && this.rowsLeft > 0 && this.made && !this.starved && passReady(renderer, (this.pass ??= this.marchPass()))) {
+      this.march(renderer, this.pass);
       did = true;
     }
     // A tile not composed yet reads as unknown, never as another place's.
@@ -328,11 +338,11 @@ export class SunField {
   }
 
   /** One tile row of each window marched (round and round while anything changed), into the texture lit programs read. */
-  private march(renderer: SunFieldRenderer): void {
+  private march(renderer: SunFieldRenderer, pass: N): void {
     const tile = this.near.tile;
     this.row.value = this.rowNow;
     threadProfiler.begin(MARCH_SPAN);
-    void renderer.compute((this.pass ??= this.marchPass()));
+    void renderer.compute(pass);
     threadProfiler.end(MARCH_SPAN);
     // The row's texels into the texture lit programs read (its slot row in both windows).
     const box = scratchBox.set(scratchFrom.set(0, this.rowNow * tile, 0), scratchTo.set(2 * SUN_WINDOW_TEXELS, (this.rowNow + 1) * tile, 1));
@@ -340,6 +350,7 @@ export class SunField {
     renderer.copyTextureToTexture(this.shadeWrite, this.shadeRead, box, scratchAt.set(0, this.rowNow * tile, 0));
     threadProfiler.end(COPY_SPAN);
     this.rowNow = (this.rowNow + 1) % (SUN_WINDOW_TEXELS / tile);
+    if (this.rowNow === 0) this.lined = true;
     this.rowsLeft--;
     this.stats.rows++;
   }
@@ -347,7 +358,8 @@ export class SunField {
   private rects(): void {
     const set = (u: N, w: SunHeightWindow, shown: boolean): void => {
       const [x, z] = Number.isNaN(w.tileX) ? [0, 0] : w.origin;
-      (u.value as THREE.Vector4).set(x, z, w.cellM, shown && this.made && !Number.isNaN(w.tileX) ? 1 : 0);
+      const known = shown && this.made && !Number.isNaN(w.tileX);
+      (u.value as THREE.Vector4).set(x, z, w.cellM, !known ? 0 : this.lined ? LINES_KNOWN : TOPS_KNOWN);
     };
     set(this.nearRect, this.near, !this.nearHeld);
     set(this.farRect, this.far.window, true);
@@ -379,7 +391,7 @@ export class SunField {
     const T = SUN_WINDOW_TEXELS;
     const i0 = rect.x.div(rect.z).round();
     const j0 = rect.y.div(rect.z).round();
-    const inside = rect.w.greaterThan(0.5).and(i.greaterThanEqual(i0)).and(j.greaterThanEqual(j0)).and(i.lessThan(i0.add(T))).and(j.lessThan(j0.add(T)));
+    const inside = rect.w.greaterThanEqual(TOPS_KNOWN).and(i.greaterThanEqual(i0)).and(j.greaterThanEqual(j0)).and(i.lessThan(i0.add(T))).and(j.lessThan(j0.add(T)));
     const tiles = T / tile;
     const tx = i.div(tile).floor();
     const tz = j.div(tile).floor();
@@ -483,13 +495,13 @@ export class SunField {
     })().compute(2 * rowColumns, [64]);
   }
 
-  /** The two shade lines of world column (i, j) of a window (`far`: the far one); unknown outside it. */
+  /** The two shade lines of world column (i, j) of a window (`far`: the far one); unknown outside it, and before every row was marched once. */
   private line(far: boolean, i: N, j: N): N {
     const T = SUN_WINDOW_TEXELS;
     const rect = far ? this.farRect : this.nearRect;
     const i0 = rect.x.div(rect.z).round();
     const j0 = rect.y.div(rect.z).round();
-    const inside = rect.w.greaterThan(0.5).and(i.greaterThanEqual(i0)).and(j.greaterThanEqual(j0)).and(i.lessThan(i0.add(T))).and(j.lessThan(j0.add(T)));
+    const inside = rect.w.greaterThanEqual(LINES_KNOWN).and(i.greaterThanEqual(i0)).and(j.greaterThanEqual(j0)).and(i.lessThan(i0.add(T))).and(j.lessThan(j0.add(T)));
     const x = i.sub(i.div(T).floor().mul(T)).add(far ? T : 0);
     const y = j.sub(j.div(T).floor().mul(T));
     return select(inside, this.shade.load(ivec2(int(x), int(y))).xy, vec2(SUN_HEIGHT_UNKNOWN, SUN_HEIGHT_UNKNOWN));
@@ -545,6 +557,8 @@ export class SunField {
   }
 
   dispose(): void {
+    dropPass(this.pass);
+    this.pass = null;
     this.shadeWrite.dispose();
     this.shadeRead.dispose();
     // The heights' GPU buffer (8 MB) goes now, not when the page's renderer does.

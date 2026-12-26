@@ -61,16 +61,25 @@ export interface Run {
   steers: Any[];
   /** The player after a step (single mode only; the settle steps a run begins with are not recorded): its origin, whether it stands on something, its stance, height and facing (degrees) as scripts read them, and the view. */
   at(step: number): { x: number; y: number; z: number; grounded: boolean; stance: string; height: number; facing: number; view: CameraViewInfo };
+  /** Where a watched object stood after every step, and how it was drawn there (single mode only; `runScene`'s `watch`). */
+  watched(id: string): readonly WatchedStep[];
 }
 
-/** Run a scene with a recorded input until `steps` steps executed. */
-export async function runScene(mode: Mode, scene: { snapshot: Any; physics: Any }, replay: readonly ActionFrame[], steps: number, extra: Record<string, unknown> = {}, cameraYaw?: number): Promise<Run> {
+export interface WatchedStep {
+  readonly position: readonly number[];
+  readonly rotation: readonly number[];
+  readonly drawn: { readonly position: readonly number[]; readonly rotation: readonly number[] };
+}
+
+/** Run a scene with a recorded input until `steps` steps executed (`extra`: more for the harness, and the objects to `watch`). */
+export async function runScene(mode: Mode, scene: { snapshot: Any; physics: Any }, replay: readonly ActionFrame[], steps: number, { watch = [], ...extra }: Record<string, unknown> & { watch?: readonly string[] } = {}, cameraYaw?: number): Promise<Run> {
   const h = await startHarness(mode, { snapshot: scene.snapshot, settings: SETTINGS, physics: scene.physics, digestSteps: true, replay, modules: MODULES_3D, host: { buildId: 'b' }, ...extra });
   // The camera framework's yaw input (a test sets it on the page runtime).
   if (cameraYaw !== undefined) (h.rt as Any).cameraYawSource = () => cameraYaw;
   const path: number[][] = [];
   const steers: Any[] = [];
   const states = new Map<number, ReturnType<Run['at']>>();
+  const watched = new Map(watch.map((id): [string, WatchedStep[]] => [id, []]));
   if (mode === 'single') {
     const rt = h.rt;
     const digests = h.digests;
@@ -83,6 +92,7 @@ export async function runScene(mode: Mode, scene: { snapshot: Any; physics: Any 
       steers.push(rt.controllers.steering('player-0001'));
       const state = rt.controllers.characterState('player-0001');
       if (c !== undefined && state !== undefined) states.set(step - 1, { ...c.position, grounded: c.grounded, stance: state.stance, height: state.height, facing: state.facing, view: rt.cameraView() });
+      if (watched.size > 0) watchStep(rt, watched);
       return false;
     });
   }
@@ -99,5 +109,17 @@ export async function runScene(mode: Mode, scene: { snapshot: Any; physics: Any 
   }
   const t = h.rt.getInterpolatedState().state.transforms.find((x: Any) => x.id === 'player-0001');
   const d = h.rt.getDiagnostics();
-  return { h, digests: [...h.digests], player: { position: [...t.position], rotation: [...t.rotation] }, errors: d.ok ? d.diagnostics.errors : [d], path, steers, at: (step) => states.get(step) ?? expect.fail(`step ${step} was not recorded`) };
+  return { h, digests: [...h.digests], player: { position: [...t.position], rotation: [...t.rotation] }, errors: d.ok ? d.diagnostics.errors : [d], path, steers, at: (step) => states.get(step) ?? expect.fail(`step ${step} was not recorded`), watched: (id) => watched.get(id) ?? expect.fail(`"${id}" was not watched`) };
+}
+
+/** Where the watched objects are after a step. */
+function watchStep(rt: Any, watched: ReadonlyMap<string, WatchedStep[]>): void {
+  const stands = new Map<string, Pick<WatchedStep, 'position' | 'rotation'>>();
+  rt.forEachCommitted((id: string, position: number[], rotation: number[]) => {
+    if (watched.has(id)) stands.set(id, { position: [...position], rotation: [...rotation] });
+  });
+  rt.forEachStepPair((id: string, _before: unknown, now: { position: number[]; rotation: number[] }) => {
+    const at = stands.get(id);
+    if (at !== undefined) watched.get(id)!.push({ ...at, drawn: { position: [...now.position], rotation: [...now.rotation] } });
+  });
 }

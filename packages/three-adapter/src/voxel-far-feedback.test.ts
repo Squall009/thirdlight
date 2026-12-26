@@ -7,11 +7,14 @@
  * every few passes, never a second while one is out, its nodes handed on.
  */
 import * as THREE from 'three';
+import * as TSLTyped from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 import { chunkGrid, createWorldStore, DISTANCE_BRICK_SIDE, farBricksFromFaces, FAR_SEEN_STRIDE, FloatingOrigin, MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WETNESS_MAX, type FarNodeDraw, type FarSeenWire } from '@thirdlight/voxel';
 
+import { computeTestRenderer, settled } from './compute-device-fixture';
+import type { N } from './effects-tsl';
 import { voxelStandInLook } from './voxel-chunk-view';
-import { FAR_FEEDBACK_EVERY_FRAMES, FAR_FEEDBACK_NO_DEPTH, FAR_FEEDBACK_PIXEL_STEP, farFeedbackFromUrl, farFeedbackIndex, farFeedbackMismatch, FarRegionOwners, reduceFarVisibility } from './voxel-far-feedback';
+import { FAR_FEEDBACK_EVERY_FRAMES, FAR_FEEDBACK_NO_DEPTH, FAR_FEEDBACK_PIXEL_STEP, FarFeedback, farFeedbackFromUrl, farFeedbackIndex, farFeedbackMismatch, FarRegionOwners, reduceFarVisibility } from './voxel-far-feedback';
 import { VoxelFarView } from './voxel-far-mesh';
 import { packFarVisibility } from './voxel-far-visibility';
 import type { VoxelGridRenderer } from './voxel-grid-store';
@@ -107,6 +110,35 @@ describe('the far field\'s visibility feedback', () => {
     expect(after.wire.nodes).toEqual([2, 7, 1, 3, 8, 60 / VOXEL_SIZE_M]);
     expect(farFeedbackFromUrl('?farFeedback=off')).toBe(false);
     expect(farFeedbackFromUrl('?farPass=direct')).toBe(true);
+  });
+
+  it('makes its first round once its programs are built, and needs no others for another target or a larger atlas', async () => {
+    const TSL: N = TSLTyped;
+    const reads: ((b: ArrayBuffer) => void)[] = [];
+    const r = Object.assign(computeTestRenderer(), { getArrayBufferAsync: () => new Promise<ArrayBuffer>((ok) => reads.push(ok)) });
+    const feedback = new FarFeedback(() => undefined, () => ({ region: TSL.uvec3(0, 0, 0), held: TSL.bool(true) }));
+    const rounds = (t: THREE.RenderTarget, dims: readonly [number, number, number]): number => {
+      for (let i = 0; i < FAR_FEEDBACK_EVERY_FRAMES; i++) feedback.frame(r, t, { dims, version: 1, farSeq: 1, regionOf: () => null });
+      return feedback.stats.rounds;
+    };
+    const first = new THREE.RenderTarget(64, 32);
+    expect(rounds(first, [4, 2, 1])).toBe(0);
+    await settled();
+    expect(r.building).toHaveLength(2);
+    const reduce = r.building[1]!.pass as { dispatchSize: number[] };
+    r.building.shift()!.done();
+    await settled();
+    expect(rounds(first, [4, 2, 1])).toBe(0);
+    await r.built();
+    expect(rounds(first, [4, 2, 1])).toBe(1);
+    expect(reduce.dispatchSize).toEqual([4, 2, 1]);
+    reads.shift()!(new ArrayBuffer(64));
+    await settled();
+    expect(rounds(new THREE.RenderTarget(128, 96), [32, 32, 4])).toBe(2);
+    expect(reduce.dispatchSize).toEqual([8, 6, 1]);
+    await settled();
+    expect(r.building).toEqual([]);
+    feedback.dispose(r);
   });
 
   it('makes a round after every few visibility passes, never a second while one is out, and hands its nodes on with the far event its frame drew', async () => {

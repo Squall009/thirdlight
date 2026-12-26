@@ -4,13 +4,16 @@
  * the temporal upscale (`post-taau.ts`).
  *
  * three works out a draw's motion from its model matrix and the camera's
- * last frame, and follows skinned, morphed, instanced and batched meshes'
- * previous vertex places itself (`positionPrevious`, whenever the target
- * holds `velocity`). What it does not know is a material's own vertex stage
- * (`positionNode`): its previous place is the geometry's vertex, so a terrain
- * page, a billboard or a bent plant would report the whole displacement as
- * motion. The vertex stage is given its previous place here:
+ * last frame, and follows skinned, instanced and batched meshes' previous
+ * vertex places itself (`positionPrevious`, whenever the target holds
+ * `velocity`). What it does not know is what morph targets and a material's
+ * own vertex stage (`positionNode`) do: the previous place is the geometry's
+ * vertex, so a smile, a terrain page, a billboard or a bent plant would report
+ * the whole displacement as motion. The vertex stage is given its previous
+ * place here:
  *
+ * - a morphed vertex was where its weights of now put it (one drawn from the
+ *   palette pool where those of the last frame did: `batch-morphs.ts`);
  * - by default the displacement is taken as steady: last frame's vertex is
  *   this frame's moved by the same offset (a terrain page, an impostor, a
  *   mesh decal's push);
@@ -49,7 +52,7 @@ import type { N } from './effects-tsl';
 import { heldAcross, heldAcrossWas, isHeldDraw } from './held-sight';
 
 const TSL: N = TSLTyped;
-const { abs, max, modelWorldMatrix, positionLocal, positionPrevious, positionView, renderGroup, select, subBuild, uniform, varying, vec4 } = TSL;
+const { abs, max, modelWorldMatrix, morphReference, positionLocal, positionPrevious, positionView, renderGroup, select, subBuild, uniform, varying, vec4 } = TSL;
 
 /**
  * `material.userData[OWN_PREVIOUS_POSITION_KEY] = true`: the material's
@@ -312,9 +315,26 @@ function installMotionRefresh(): void {
 }
 
 /**
- * Teach every node material's vertex stage its previous place under its own
- * `positionNode` (idempotent). Only builds whose target holds motion vectors
- * change; every other build is three's own.
+ * three's setup of a vertex's place and its last one (`setup`), the last one morphed as well: morphed here, before
+ * three moves both on, its own step passed over (it asks the build's geometry for targets).
+ */
+function withMorphedPlaces(builder: { geometry: THREE.BufferGeometry; readonly object: THREE.Object3D }, setup: () => void): void {
+  const { geometry } = builder;
+  if (!Object.values(geometry.morphAttributes).some((targets) => targets.length > 0)) return setup();
+  morphReference(builder.object);
+  positionPrevious.assign(positionLocal);
+  builder.geometry = Object.create(geometry, { morphAttributes: { value: {} } }) as THREE.BufferGeometry;
+  try {
+    setup();
+  } finally {
+    builder.geometry = geometry;
+  }
+}
+
+/**
+ * Teach every node material's vertex stage its previous place under morph
+ * targets and its own `positionNode` (idempotent). Only builds whose target
+ * holds motion vectors change; every other build is three's own.
  */
 export function installMotionVectors(): void {
   if (installed) return;
@@ -323,13 +343,18 @@ export function installMotionVectors(): void {
   const proto = THREE.NodeMaterial.prototype as unknown as { setupPosition(builder: unknown): unknown };
   const base = proto.setupPosition;
   proto.setupPosition = function setupPositionWithMotion(this: { positionNode: N; userData: Record<string, unknown> }, builder: unknown): unknown {
+    if (!needsPreviousPlace(builder)) return base.call(this, builder);
     const own = this.positionNode;
-    if (own === null || own === undefined || !needsPreviousPlace(builder)) return base.call(this, builder);
+    const places = (): void => withMorphedPlaces(builder as Parameters<typeof withMorphedPlaces>[0], () => void base.call(this, builder));
+    if (own === null || own === undefined) {
+      places();
+      return positionLocal;
+    }
     // Three's setup (skinning, morphs, instancing and their previous places) without the material's own stage, which
     // follows here with the vertex before it kept.
     this.positionNode = null;
     try {
-      base.call(this, builder);
+      places();
     } finally {
       this.positionNode = own;
     }

@@ -11,7 +11,7 @@ import { BehaviorHostError, createTagQuery } from './behavior';
 import { ColliderSystem } from './collider-system';
 import type { RuntimeError } from './errors';
 import type { BehaviorLogLevel } from './intents';
-import type { PhysicsPort3D } from './ports';
+import { WHAT_HOLDS, type PhysicsPort3D } from './ports';
 import { validatePhaseList } from './registry';
 import { engineTimingSteps, RuntimeInstance, type BehaviorLogSink } from './runtime';
 import { cloneTransform, messageOf, type ModuleEntry } from './runtime-sim';
@@ -24,7 +24,7 @@ import { SIM_REGISTRY_BRAND, type Character3DQueries, type GameplaySettings, typ
 function characterQueries(port: PhysicsPort3D, first: string | undefined): Character3DQueries {
   const of = (id: string | undefined): string | undefined => (id === first ? undefined : id);
   return {
-    raycast: (origin, direction, maxDistance, passes) => port.raycast?.(origin, direction, maxDistance, passes === undefined ? undefined : { accept: (id) => !isUndrawnBody(id) && !passes(id) }) ?? null,
+    raycast: (origin, direction, maxDistance, passes) => port.raycast?.(origin, direction, maxDistance, { ...WHAT_HOLDS, ...(passes !== undefined ? { accept: (id) => !isUndrawnBody(id) && !passes(id) } : {}) }) ?? null,
     clearance: (origin, characterId) => port.characterClearance?.(origin, of(characterId)) ?? null,
     sweep: (origin, delta, characterId) => port.characterSweep?.(origin, delta, of(characterId)) ?? 1,
   };

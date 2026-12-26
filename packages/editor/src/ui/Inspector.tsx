@@ -40,6 +40,7 @@ import type { EffectiveEntityFlags } from '../session/hierarchy';
 import { deriveBehaviorControls, differingProperties } from '../session/property-controls';
 import { componentOp, componentPatch, fieldFits, firstReference, removable, seedsOf, type FieldPath } from '../session/descriptor-fields';
 import type { ComponentChange } from '../session/edit-selection';
+import type { CapsuleHolder } from '../session/size-handles';
 import { carriers, otherValues, selectionAddEntries } from '../session/selection-fields';
 import type { GizmoMode } from '../viewport/viewport';
 import { PropertyControlList, type ControlErrorView } from './PropertyControls';
@@ -49,7 +50,7 @@ import { DIFFERS, OtherValuesContext } from './other-values';
 import { ValueCheckbox } from './ValueCheckbox';
 
 /** Parts of a component shown with their defaults while absent (so a value typed there gives an object the part). */
-const ALWAYS_SHOWN: Readonly<Record<string, readonly string[]>> = { controller: ['capsule'] };
+const ALWAYS_SHOWN: Readonly<Record<string, readonly string[]>> = { controller: ['capsule'], characterBody: ['capsule'] };
 
 /** The ids of some objects (an edit names the objects it goes to). */
 const idsOf = (objects: readonly ProjectedEntity[]): string[] => objects.map((e) => e.id);
@@ -85,7 +86,7 @@ interface Props {
   /** "+ Add component" with the descriptor's value (or the picked one). */
   onAddComponent: (entityIds: readonly string[], component: string, value: Record<string, unknown>) => void;
   /** Size each object's capsule to its models. */
-  onFitCapsule?: (entityIds: readonly string[]) => void;
+  onFitCapsule?: (entityIds: readonly string[], component: CapsuleHolder) => void;
   /** The name of the player this entity hangs under (it collides with that capsule), else null. */
   capsuleOwner?: string | null;
   onRename: (entityId: string, name: string) => void;
@@ -196,8 +197,8 @@ function FlagControls(props: { chosen: readonly ProjectedEntity[]; flags: Effect
 }
 
 /**
- * A descriptor-keyed extension of the controller section: "Fit to model" and
- * "Default" next to the capsule fields (their ranges and rules are the descriptor's).
+ * A descriptor-keyed extension of the sections with a character's capsule: "Fit to model" and
+ * "Default" next to its fields (their ranges and rules are the descriptor's).
  */
 function CapsuleExtras(props: { stored: boolean; onFit: () => void; onDefault: () => void }): JSX.Element {
   return (
@@ -350,16 +351,17 @@ export function Inspector(props: Props): JSX.Element {
                 />
               );
             }
-            if (c.name === 'controller') {
-              const own = carriers(chosen, c.name).some((e) => (e.components['controller'] as { capsule?: unknown }).capsule !== undefined);
+            if (c.name === 'controller' || c.name === 'characterBody') {
+              const { name } = c;
+              const own = carriers(chosen, name).some((e) => (e.components[name] as { capsule?: unknown }).capsule !== undefined);
               return (
                 <ComponentSection
                   key={c.name}
                   {...common}
                   className="tl-inspector__collision"
                   data={{ capsule: own ? 'own' : 'default' }}
-                  expandAbsent={ALWAYS_SHOWN['controller']!}
-                  extension={<CapsuleExtras stored={own} onFit={() => onFitCapsule?.(holders('controller'))} onDefault={() => onComponentEdit(holders('controller'), 'controller', (current) => (current['capsule'] !== undefined ? { capsule: null } : null))} />}
+                  expandAbsent={ALWAYS_SHOWN[name]!}
+                  extension={<CapsuleExtras stored={own} onFit={() => onFitCapsule?.(holders(name), name)} onDefault={() => onComponentEdit(holders(name), name, (current) => (current['capsule'] !== undefined ? { capsule: null } : null))} />}
                 />
               );
             }

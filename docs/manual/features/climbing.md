@@ -61,7 +61,8 @@ project with no mark plays exactly as before.
   character hangs on, and is carried along. So it is on a
   [loose object](physics.md#loose-objects-crates-barrels-balls) that slides or turns: push a
   crate to a wall, climb onto it, and reach the ledge above.
-- A player character is never something to hold.
+- A player character is never something to hold, and neither is anybody who
+  can be [pushed aside](physics.md#people-and-animals-you-bump-into).
 
 ## The moves
 

@@ -91,8 +91,10 @@ describe('a player seen through its own eyes', () => {
       view = Math.max(view, run.at(i).view.position[1] - run.at(i - 1).view.position[1]);
     }
     expect(run.at(440).y).toBeGreaterThan(2.8);
-    expect(body).toBeGreaterThan(0.08);
-    expect(view).toBeLessThan(body / 3);
+    // What a slope from edge to edge would lift it by in a step, walking at 2 m/s.
+    const slope = ((0.2 / 0.5) * 2) / HZ;
+    expect(body).toBeGreaterThan(4 * slope);
+    expect(view).toBeLessThan(2 * slope);
     // At the top they stand where they do on any floor.
     expect(eyeHeight(run, 470)).toBeCloseTo(0.8, 2);
   });

@@ -727,16 +727,17 @@ Fields:
 <a id="graph-behavior--body"></a>
 ## Body
 
-- Body motion (`api.body.get`): How an object with a physics body moves now, what it weighs and whether it lies still, or null when it is no loose body. An empty entity means this object.
-- Push body (`api.body.push`): Push an object with a physics body by `impulse` [x, y, z] in kg·m/s (a 20 kg crate pushed with 100 goes 5 m/s faster), at the world point `at` (what is hit off its middle turns; absent: its middle). An impulse of 0 only wakes it. False when it is no loose body, stands over ground that is not loaded, or for a bad vector. An empty entity means this object.
+- Body motion (`api.body.get`): How an object with a physics body or a character body moves now, what it weighs and whether it is at rest, or null when it is neither. An empty entity means this object.
+- Push body (`api.body.push`): Push an object with a physics body by `impulse` [x, y, z] in kg·m/s (a 20 kg crate pushed with 100 goes 5 m/s faster), at the world point `at` (what is hit off its middle turns; absent: its middle). An impulse of 0 only wakes it. Somebody with a character body staggers with it and catches themselves (an adult pushed with 300 goes 4 m/s and stops after 1.8 m). False when it is neither, does not giv An empty entity means this object.
 - Set body velocity (`api.body.setVelocity`): Give an object with a physics body a velocity [x, y, z] (m/s), and a spin (rad/s about each world axis; absent: it keeps its own) — a throw. False when it is no loose body, stands over ground that is not loaded, or for a bad vector. An empty entity means this object.
 - Place body at (`api.body.place`): Put an object with a physics body at `position` [x, y, z] (m, in the world), at rest, turned as `rotation` (a quaternion [x, y, z, w]; absent: as it is). False when it is no loose body or for a bad point. An empty entity means this object.
-- Blast (`api.body.blast`): Throw everything loose within `radius` metres away from a point — an explosion, a shock wave: objects with a physics body and player characters. `speed` (m/s) is what a thing of 100 kg right at the centre gets; it fades to nothing at `radius`, and lighter things fly faster, heavier ones slower. `lift` (0–1; absent: 0.3) is how much of the throw goes up, so that what stands on the ground flies inst
+- Blast (`api.body.blast`): Throw everything loose within `radius` metres away from a point — an explosion, a shock wave: objects with a physics body, people and animals with a character body, and player characters. `speed` (m/s) is what a thing of 100 kg right at the centre gets; it fades to nothing at `radius`, and lighter things fly faster, heavier ones slower. `lift` (0–1; absent: 0.3) is how much of the throw goes up, s
+- Set body active (`api.body.setActive`): Switch bumping off for an object with a character body (one who lies on the ground or is carried: everybody walks through it, and it does not walk back to where it belongs) or on again. A saved game keeps it. False for an object without a character body. An empty entity means this object.
 
 <a id="node-behavior--api-body-get"></a>
 ### Body motion (`api.body.get`)
 
-How an object with a physics body moves now, what it weighs and whether it lies still, or null when it is no loose body. An empty entity means this object.
+How an object with a physics body or a character body moves now, what it weighs and whether it is at rest, or null when it is neither. An empty entity means this object.
 
 Inputs:
 
@@ -759,7 +760,7 @@ Fields:
 <a id="node-behavior--api-body-push"></a>
 ### Push body (`api.body.push`)
 
-Push an object with a physics body by `impulse` [x, y, z] in kg·m/s (a 20 kg crate pushed with 100 goes 5 m/s faster), at the world point `at` (what is hit off its middle turns; absent: its middle). An impulse of 0 only wakes it. False when it is no loose body, stands over ground that is not loaded, or for a bad vector. An empty entity means this object.
+Push an object with a physics body by `impulse` [x, y, z] in kg·m/s (a 20 kg crate pushed with 100 goes 5 m/s faster), at the world point `at` (what is hit off its middle turns; absent: its middle). An impulse of 0 only wakes it. Somebody with a character body staggers with it and catches themselves (an adult pushed with 300 goes 4 m/s and stops after 1.8 m). False when it is neither, does not giv An empty entity means this object.
 
 Inputs:
 
@@ -831,7 +832,7 @@ Fields:
 <a id="node-behavior--api-body-blast"></a>
 ### Blast (`api.body.blast`)
 
-Throw everything loose within `radius` metres away from a point — an explosion, a shock wave: objects with a physics body and player characters. `speed` (m/s) is what a thing of 100 kg right at the centre gets; it fades to nothing at `radius`, and lighter things fly faster, heavier ones slower. `lift` (0–1; absent: 0.3) is how much of the throw goes up, so that what stands on the ground flies inst
+Throw everything loose within `radius` metres away from a point — an explosion, a shock wave: objects with a physics body, people and animals with a character body, and player characters. `speed` (m/s) is what a thing of 100 kg right at the centre gets; it fades to nothing at `radius`, and lighter things fly faster, heavier ones slower. `lift` (0–1; absent: 0.3) is how much of the throw goes up, s
 
 Inputs:
 
@@ -853,6 +854,29 @@ Fields:
 | `center` | centre | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
 | `radius` | radius | number | `5` | -1000000000 – 1000000000 |
 | `speed` | speed | number | `10` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-body-set-active"></a>
+### Set body active (`api.body.setActive`)
+
+Switch bumping off for an object with a character body (one who lies on the ground or is carried: everybody walks through it, and it does not walk back to where it belongs) or on again. A saved game keeps it. False for an object without a character body. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "object" (string)
+- `active` (boolean)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
+| `active` | active | boolean | `true` |  |
 
 <a id="graph-behavior--character"></a>
 ## Character
@@ -1299,66 +1323,3 @@ Fields:
 |---|---|---|---|---|
 | `handle` | handle | number | `0` | -1000000000 – 1000000000 |
 | `volume` | volume | number | `1` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-audio-set-pitch"></a>
-### Set sound pitch (`api.audio.setPitch`)
-
-Set a sound's pitch — its playback rate, 0.25–4 (1: as recorded; it plays faster or slower too).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `handle` (number)
-- `pitch` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
-| `pitch` | pitch | number | `1` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-audio-set-loop"></a>
-### Set sound loop (`api.audio.setLoop`)
-
-Loop a sound or let it end at the end of its clip.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `handle` (number)
-- `loop` (boolean)
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
-| `loop` | loop | boolean | `false` |  |
-
-<a id="node-behavior--api-audio-playing"></a>
-### Sound playing (`api.audio.playing`)
-
-Whether a sound is still playing (its finished event has not happened).
-
-Inputs:
-
-- `handle` (number)
-
-Outputs:
-
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `handle` | handle | number | `0` | -1000000000 – 1000000000 |

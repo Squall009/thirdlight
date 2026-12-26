@@ -281,8 +281,8 @@ a tool (instance sets, prefab copies, folders). Each section has **remove**;
 box and model are added and removed like any other component
 (`setComponent` with a complete value / `null`).
 
-Some sections have extra tools next to the generic fields: the player
-controller's capsule (**Fit to model**, **Default**), a surface (presets), an object's materials (the mapping
+Some sections have extra tools next to the generic fields: the capsule of a
+player controller and of a character body (**Fit to model**, **Default**), a surface (presets), an object's materials (the mapping
 editor, which knows the model's own material names) and a script (its
 declared properties). Gameplay → Settings is built the same way (every project setting, the engine
 settings included; the step rate is a choice of 60, 120 or 240 Hz; each

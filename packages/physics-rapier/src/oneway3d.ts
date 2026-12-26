@@ -11,6 +11,10 @@
  * positions rather than contact normals keeps a shape that is half way
  * through from being caught by the platform's top face.
  *
+ * What yields (somebody who is pushed aside) holds no character at all, from
+ * any side: it is out of every sweep a character makes, and collides with
+ * loose bodies as any other collider.
+ *
  * Rapier calls a sweep's filter and a contact hook from inside its WASM
  * step, where nothing may call back into the world, so every decision is
  * made before the sweep or the step and only looked up in the callback.
@@ -35,35 +39,45 @@ export interface OneWayCollider extends OneWayShape {
 }
 
 /**
- * The one-way colliders of a world for a character's sweep: listed when
- * colliders come or go, so a step visits only those (not every collider
- * through WASM), and the filter that leaves out the ones that do not hold a
- * capsule now.
+ * The one-way and the yielding colliders of a world for a character's sweep:
+ * listed when colliders come or go, so a step visits only those (not every
+ * collider through WASM), and the filter that leaves out the ones that do not
+ * hold a capsule now.
  */
 export class OneWaySweeps {
   private readonly list: OneWayCollider[] = [];
+  private readonly yielding = new Set<number>();
   private readonly refused = new Set<number>();
-  private readonly keep = (c: RAPIER.Collider): boolean => !this.refused.has(c.handle);
+  private readonly keep = (c: RAPIER.Collider): boolean => !this.refused.has(c.handle) && !this.yielding.has(c.handle);
 
-  /** List the one-way colliders again from the world's collider records (in their order). */
-  relist(infos: Iterable<[number, { body: RAPIER.RigidBody; oneWay?: OneWayShape }]>): void {
+  /** The predicate that leaves out what yields (undefined: nothing in the world does). */
+  get firm(): ((c: RAPIER.Collider) => boolean) | undefined {
+    return this.yielding.size > 0 ? (c) => !this.yielding.has(c.handle) : undefined;
+  }
+
+  /** List them again from the world's collider records (in their order). */
+  relist(infos: Iterable<[number, { body: RAPIER.RigidBody; oneWay?: OneWayShape; yields?: true }]>): void {
     this.list.length = 0;
-    for (const [handle, info] of infos) if (info.oneWay !== undefined) this.list.push({ handle, body: info.body, localTop: info.oneWay.localTop, reach: info.oneWay.reach });
+    this.yielding.clear();
+    for (const [handle, info] of infos) {
+      if (info.yields === true) this.yielding.add(handle);
+      else if (info.oneWay !== undefined) this.list.push({ handle, body: info.body, localTop: info.oneWay.localTop, reach: info.oneWay.reach });
+    }
   }
 
   /**
-   * The predicate that leaves out the one-way colliders not holding a
-   * capsule (standing along Y) centred at `centre`, moving `moving` this
-   * step (null: where it is only), or null when it is near none it passes.
+   * The predicate that leaves out what yields and the one-way colliders not
+   * holding a capsule (standing along Y) centred at `centre`, moving `moving`
+   * this step (null: where it is only), or null when there is none it passes.
    * The reach margin covers its move, skin, snap and step height and a metre.
    */
   filterFor(centre: PhysicsVec3, shape: { halfHeight: number; radius: number }, tuning: { offsetSkin: number; groundSnap: number; autostep: boolean; autostepHeight?: number }, moving: PhysicsVec3 | null, dropping: boolean): ((c: RAPIER.Collider) => boolean) | null {
-    if (this.list.length === 0) return null;
+    if (this.list.length === 0) return this.yielding.size > 0 ? this.keep : null;
     const m = moving ?? { x: 0, y: 0, z: 0 };
     const lift = tuning.autostep ? (tuning.autostepHeight ?? 0.25) : 0;
     const margin = shape.halfHeight + shape.radius + Math.hypot(m.x, m.y, m.z) + tuning.offsetSkin + tuning.groundSnap + lift + 1;
     const lowAlong = (u: PhysicsVec3): number => capsuleLowAlong(centre, shape.halfHeight, shape.radius, u);
-    return refusedFor(this.list, { centre, margin, lowAlong, motion: m, dropping }, this.refused) ? this.keep : null;
+    return refusedFor(this.list, { centre, margin, lowAlong, motion: m, dropping }, this.refused) || this.yielding.size > 0 ? this.keep : null;
   }
 }
 

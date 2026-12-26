@@ -99,28 +99,46 @@ export interface ComputeTestRenderer {
   built(): Promise<void>;
 }
 
-/** A renderer whose frames are being drawn (`live`: programs are built between them) or not. */
-export function computeTestRenderer(live = true): ComputeTestRenderer {
+/** What `r` is asked to build, each done when the test says so, one asked for never waiting for another. */
+function buildsByHand(r: object): Pick<ComputeTestRenderer, 'building' | 'built'> {
   const building: ComputeTestRenderer['building'] = [];
-  const refuse = new Set<object>();
-  const ran: object[] = [];
-  const r = {
-    backend: { get: (p: { readonly pass: object }) => ({ pipeline: refuse.has(p.pass) ? undefined : {} }) },
-    _pipelines: { has: () => true, get: (pass: object) => ({ pipeline: { pass } }) },
-    compileComputeAsync: (pass: object) => new Promise<void>((done, fail) => void building.push({ pass, done, fail: () => fail(new Error('no program')) })),
+  Object.assign(r, { compileComputeAsync: (pass: object) => new Promise<void>((done, fail) => void building.push({ pass, done, fail: () => fail(new Error('no program')) })) });
+  buildPacerOf(r).turn = async () => undefined;
+  return {
     building,
-    refuse,
-    ran,
-    compute: (pass: object) => void ran.push(pass),
-    copyTextureToTexture() {},
     built: async () => {
       await settled();
       for (const b of building.splice(0)) b.done();
       await settled();
     },
   };
-  const pacer = buildPacerOf(r);
-  Object.defineProperty(pacer, 'live', { get: () => live });
-  pacer.turn = async () => undefined;
-  return r as unknown as ComputeTestRenderer;
+}
+
+/** `renderer` (another stand-in, or three's own with no device) with its compute programs built by hand; what it runs is kept, a list a submit. */
+export function buildsBeside(renderer: { compute(passes: never): unknown }): Pick<ComputeTestRenderer, 'building' | 'built'> & { readonly ran: object[][] } {
+  const ran: object[][] = [];
+  const compute = renderer.compute.bind(renderer);
+  Object.assign(renderer, {
+    compute: (passes: object | object[]) => {
+      ran.push([passes].flat());
+      return compute(passes as never);
+    },
+  });
+  return { ...buildsByHand(renderer), ran };
+}
+
+/** A renderer whose frames are being drawn (`live`: programs are built between them) or not. */
+export function computeTestRenderer(live = true): ComputeTestRenderer {
+  const refuse = new Set<object>();
+  const ran: object[] = [];
+  const r = {
+    backend: { get: (p: { readonly pass: object }) => ({ pipeline: refuse.has(p.pass) ? undefined : {} }) },
+    _pipelines: { has: () => true, get: (pass: object) => ({ pipeline: { pass } }) },
+    refuse,
+    ran,
+    compute: (pass: object) => void ran.push(pass),
+    copyTextureToTexture() {},
+  };
+  Object.defineProperty(buildPacerOf(r), 'live', { get: () => live });
+  return Object.assign(r, buildsByHand(r)) as unknown as ComputeTestRenderer;
 }

@@ -21,6 +21,7 @@ const REASONS: Readonly<Record<(typeof VIEW_ATTACH_CONFLICTS)[number], string>> 
   faceMovement: 'the view turns a held object; it does not face its movement',
   netTransform: 'its server and the view would both place it',
   socketAttach: 'a socket and the view would both place it',
+  characterBody: 'what is held in the view is not pushed aside',
   virtualCamera: 'a camera is not held in a view',
 };
 

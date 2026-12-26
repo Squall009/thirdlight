@@ -21,10 +21,11 @@ import type { PhysicsVec3 } from '@thirdlight/runtime';
 
 const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
 
-/** The first collider a ball meets along a ray, and how far its centre moved. */
+/** The first collider a ball meets along a ray, how far its centre moved, and the way out of the surface it met. */
 export interface BallHit {
   readonly collider: RAPIER.Collider;
   readonly distance: number;
+  readonly normal: PhysicsVec3;
 }
 
 function isField(c: RAPIER.Collider): boolean {
@@ -58,7 +59,7 @@ export function castBall(world: RAPIER.World, origin: PhysicsVec3, u: PhysicsVec
   const ball = new RAPIER.Ball(radius);
   const keep = (c: RAPIER.Collider): boolean => predicate === undefined || predicate(c);
   const rest = world.castShape(origin, IDENTITY, u, ball, 0, maxDistance, false, undefined, groups, exclude, undefined, (c) => !isField(c) && keep(c));
-  let best: BallHit | null = rest === null ? null : { collider: rest.collider, distance: rest.time_of_impact };
+  let best: BallHit | null = rest === null ? null : { collider: rest.collider, distance: rest.time_of_impact, normal: rest.normal1 };
   const limit = best?.distance ?? maxDistance;
   const hit = castFields(world, origin, u, ball, radius, 0, limit, groups, exclude, keep);
   return hit !== null && hit.distance < limit ? hit : best;
@@ -94,7 +95,7 @@ function castFields(world: RAPIER.World, origin: PhysicsVec3, u: PhysicsVec3, ba
   for (let t = t0; t < t1; t += stride) {
     const at = { x: origin.x + u.x * t, y: origin.y + u.y * t, z: origin.z + u.z * t };
     const hit = world.castShape(at, IDENTITY, u, ball, 0, Math.min(stride, t1 - t), false, undefined, groups, exclude, undefined, (c) => isField(c) && keep(c));
-    if (hit !== null) return { collider: hit.collider, distance: t + hit.time_of_impact };
+    if (hit !== null) return { collider: hit.collider, distance: t + hit.time_of_impact, normal: hit.normal1 };
   }
   return null;
 }

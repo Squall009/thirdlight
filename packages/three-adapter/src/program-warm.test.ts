@@ -409,8 +409,10 @@ describe('a scene\'s programs warmed at its load', () => {
 
   it('deduplicates background copies sharing a colour program key while in flight so they wait and release together, and never skips rebuild draws', () => {
     const bgGroups: { objs: THREE.Object3D[]; done: () => void }[] = [];
+    let gen = 0;
     const warmer = new ProgramWarmer({
       idle: () => false,
+      generation: () => gen,
       want: () => undefined,
       wantGroups: () => undefined,
       wantBackground: (g, done) => {
@@ -453,6 +455,14 @@ describe('a scene\'s programs warmed at its load', () => {
     warmer.frame();
     expect(bgGroups).toHaveLength(2);
     expect(bgGroups[1]!.objs).toEqual([r1, r2]);
+    // Nor is a copy against a group handed for the lights before.
+    const [c4, c5] = [makeCopy(rebuildMat), makeCopy(rebuildMat)];
+    for (const c of [c4, c5]) {
+      warmer.add(c.draw);
+      warmer.frame();
+      gen += 1;
+    }
+    expect(bgGroups.slice(2).map((g) => g.objs)).toEqual([[c4.mesh], [c5.mesh]]);
   });
 
   it('deduplicates plain model materials by structural shader key, skips later draws after idle, and invalidates on generation bump', () => {
@@ -602,7 +612,7 @@ describe('a scene\'s programs warmed at its load', () => {
     idle = true;
     warmer.frame();
 
-    // A scene-wide light joined: sceneLightingWarmDraw snapshots visible unique draws (m1 + distinct), skipping m2, elsewhere, afterPyramid, and hiddenMesh.
+    // A scene-wide light joined: sceneLightingWarmDraw snapshots visible unique draws (m1, the one drawn after the depth pyramid, distinct), skipping m2, elsewhere and hiddenMesh.
     idle = false;
     const rebuild = sceneLightingWarmDraw(scene, () => true);
     // Added after snapshot time: must not be collected.
@@ -612,8 +622,8 @@ describe('a scene\'s programs warmed at its load', () => {
     scene.remove(removedBeforeWanted);
     warmer.add(rebuild);
     warmer.frame();
-    expect(groups.flat()).toEqual([m1, m1, distinct]);
-    expect(warmer.stats().handed.rebuild).toBe(2);
+    expect(groups.flat()).toEqual([m1, m1, afterPyramid, distinct]);
+    expect(warmer.stats().handed.rebuild).toBe(3);
 
     // Settling promotes m1 and distinct back into fgColourBuilt, so later matching models skip warming.
     idle = true;
@@ -623,7 +633,7 @@ describe('a scene\'s programs warmed at its load', () => {
     warmer.add(meshWarmDraw('model', () => [laterPlain], built));
     warmer.add(meshWarmDraw('model', () => [laterMetal], built));
     warmer.frame();
-    expect(groups.flat()).toHaveLength(3);
+    expect(groups.flat()).toHaveLength(4);
     expect(warmer.stats().waiting).toBe(0);
   });
 
@@ -717,6 +727,116 @@ describe('a scene\'s programs warmed at its load', () => {
     expect([next.visible, shadows.length, shown.length]).toEqual([true, 1, 1]);
   });
 
+  it('has the first picture wait for what a draw keeps from it, its shadow with it; what comes once it is late is built while frames present', () => {
+    let starting = true;
+    const before: THREE.Object3D[][] = [];
+    const meanwhile: THREE.Object3D[][] = [];
+    const shadows: [THREE.Object3D[], boolean][] = [];
+    const warmer = new ProgramWarmer({
+      idle: () => false,
+      starting: () => starting,
+      want: () => undefined,
+      wantGroups: (g) => void before.push(...g.map((objs) => [...objs])),
+      wantBackground: (g) => void meanwhile.push(...g.map((objs) => [...objs])),
+      wantShadows: (g, presents) => void shadows.push(...g.map((objs): [THREE.Object3D[], boolean] => [[...objs], presents])),
+    });
+    const scene = new THREE.Scene();
+    const mesh = (material: THREE.Material): THREE.Mesh => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(), material);
+      scene.add(m);
+      return m;
+    };
+    const character = mesh(new THREE.MeshStandardMaterial());
+    const sprite = mesh(new THREE.MeshStandardMaterial({ alphaTest: 0.5 }));
+    sprite.castShadow = true;
+    const spark = mesh(new THREE.MeshStandardMaterial({ transparent: true }));
+    warmer.add(kindBatchWarm('skinned-batch', new Set())(character));
+    warmer.add(kindBatchWarm('sprites', new Set())(sprite));
+    // An effect that may play later is missing from no picture.
+    warmer.add(hiddenWarmDraw([], [spark], { kind: 'effects' }));
+    warmer.frame();
+    expect(before).toEqual([[character, sprite]]);
+    expect(meanwhile).toEqual([[spark]]);
+    expect(shadows).toEqual([[[sprite], false]]);
+    starting = false;
+    const late = mesh(new THREE.MeshStandardMaterial({ alphaTest: 0.5, flatShading: true }));
+    late.castShadow = true;
+    late.geometry.deleteAttribute('uv');
+    warmer.add(kindBatchWarm('sprites', new Set())(late));
+    warmer.frame();
+    expect(before).toHaveLength(1);
+    expect(meanwhile).toEqual([[spark], [late]]);
+    expect(shadows.slice(1)).toEqual([[[late], true]]);
+  });
+
+  it('shows a held draw once its own group is built, whatever is still being built beside it', () => {
+    const told: ((ok?: boolean) => void)[] = [];
+    const warmer = new ProgramWarmer({ idle: () => false, want: () => undefined, wantGroups: (_g, done) => void told.push(done!) });
+    const shown: string[] = [];
+    const model = (name: string, material: THREE.Material): void => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(), material);
+      warmer.add({ kind: 'model', wanted: () => true, objects: () => [m], hold: () => undefined, release: () => void shown.push(name), alive: () => true });
+      warmer.frame();
+    };
+    model('slow', new THREE.MeshStandardMaterial());
+    model('quick', new THREE.MeshStandardMaterial({ flatShading: true }));
+    // One that shares the first one's program waits for that group, asking for none of its own.
+    model('like the slow one', new THREE.MeshStandardMaterial({ color: 0x112233 }));
+    expect(told).toHaveLength(2);
+    told[1]!(true);
+    warmer.frame();
+    expect(shown).toEqual(['quick']);
+    told[0]!(true);
+    warmer.frame();
+    expect(shown).toEqual(['quick', 'slow', 'like the slow one']);
+    model('later', new THREE.MeshStandardMaterial({ color: 0x445566 }));
+    expect([told.length, shown.at(-1)]).toEqual([2, 'later']);
+  });
+
+  it('counts a program as there once it is built for the lights of now: a build for those before says nothing of it', () => {
+    let gen = 0;
+    const told: ((ok?: boolean) => void)[] = [];
+    const warmer = new ProgramWarmer({ idle: () => false, generation: () => gen, want: () => undefined, wantGroups: (_g, done) => void told.push(done!) });
+    const scene = new THREE.Scene();
+    const shown: string[] = [];
+    const model = (name: string): void => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+      scene.add(m);
+      warmer.add({ kind: 'model', wanted: () => true, objects: () => [m], hold: () => undefined, release: () => void shown.push(name), alive: () => true });
+      warmer.frame();
+    };
+    model('before');
+    // The lights changed: all of it is built again.
+    gen = 1;
+    warmer.add(sceneLightingWarmDraw(scene, () => true));
+    warmer.frame();
+    expect(told).toHaveLength(2);
+    told[0]!(true);
+    warmer.frame();
+    model('after');
+    expect(shown).toEqual(['before']);
+    told[1]!(true);
+    warmer.frame();
+    expect(shown).toEqual(['before', 'after']);
+    // Changed with nothing built again: what comes next has its own build, whichever of those before is still under way.
+    gen = 2;
+    model('second');
+    gen = 3;
+    model('third');
+    expect(told).toHaveLength(4);
+    told[2]!(true);
+    warmer.frame();
+    model('fourth');
+    expect([told.length, shown.at(-1)]).toEqual([4, 'second']);
+    gen = 4;
+    warmer.frame();
+    told[3]!(true);
+    warmer.frame();
+    expect(shown.slice(2)).toEqual(['second', 'third', 'fourth']);
+    model('fifth');
+    expect(told).toHaveLength(5);
+  });
+
   it('re-warms hidden or parent-hidden foreground model and skinned-batch reps on rebuild while skipping detached ones', () => {
     let idle = false;
     let gen = 0;
@@ -782,7 +902,7 @@ describe('a scene\'s programs warmed at its load', () => {
 
     const camera = new THREE.PerspectiveCamera();
     camera.layers.set(0);
-    expect(dedupedSceneDrawables(scene, camera)).toEqual([m1, multi, line, childOnViewLayer]);
+    expect(dedupedSceneDrawables(scene, camera), 'one drawn after the depth pyramid is a draw of the frame like any other').toEqual([m1, multi, line, afterPyramid, childOnViewLayer]);
   });
 
   it('compileIntoTarget increments renderer.info.calls before compileAsync', async () => {

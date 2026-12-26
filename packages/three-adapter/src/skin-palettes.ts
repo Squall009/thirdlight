@@ -20,6 +20,8 @@
  * - A character takes a base (its first matrix in a half) when it joins and
  *   keeps it for its life; a freed base is reused. Only matrices that changed
  *   are uploaded: a crowd that stands still costs no upload.
+ * - The weights of its morph targets are kept as its bones are, each list of
+ *   them (a face's) at a base of its own (batch-morphs.ts).
  * - The buffer grows by doubling up to the device's storage binding limit; a
  *   character that fits only past it is not taken, and is counted alone (it
  *   draws as a skinned mesh of its own).
@@ -29,6 +31,7 @@ import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 import { StorageBufferAttribute } from 'three/webgpu';
 
+import { morphMatrices, writeMorphs, type MorphWeights } from './batch-morphs';
 import { writeBones } from './character-skeleton';
 import type { N } from './effects-tsl';
 import { pinBuilds } from './node-builds';
@@ -72,12 +75,19 @@ export interface SkinPaletteCounts {
   readonly uploadedFloats: number;
 }
 
-interface PoolCharacter {
-  readonly skeleton: THREE.Skeleton;
+/** A stretch of each half that one thing writes: a character's bones, or a list of its morph targets' weights. */
+interface PoolBlock {
   readonly base: number;
   readonly matrices: number;
+  /** Put what it holds now at `at`; true when that changed what was there. */
+  readonly write: (floats: Float32Array, at: number) => boolean;
   /** The frame it was last written in (-1: never). */
   written: number;
+}
+
+interface PoolCharacter {
+  readonly bones: PoolBlock;
+  readonly morphs: Map<MorphWeights, PoolBlock>;
 }
 
 /** `mesh.userData[SKIN_POOL_KEY]`: the pool a character's skinned mesh may be drawn instanced from (its character is on it). */
@@ -114,6 +124,8 @@ function standInBuffer(): StorageBufferAttribute {
 export class SkinPalettes {
   private readonly alloc: RangeAllocator;
   private readonly characters = new Map<THREE.Skeleton, PoolCharacter>();
+  /** Every character's lists of weights. */
+  private readonly morphs = new Map<MorphWeights, PoolBlock>();
   /** Characters refused past the limit (drawn alone). */
   private readonly refused = new Set<THREE.Skeleton>();
   /** Matrices a half holds (0: no buffer yet). */
@@ -153,34 +165,62 @@ export class SkinPalettes {
   }
 
   /**
-   * Take a character on: its base (its first matrix in a half), kept until it is let go; the same base when it is
-   * on already. Null: it fits only past the device's limit, and is counted alone.
+   * Take a character on, with the lists of weights its meshes morph by: its base (its first matrix in a half), kept
+   * until it is let go; the same base when it is on already (its lists are then these). Null: it fits only past the
+   * device's limit, and is counted alone.
    */
-  attach(skeleton: THREE.Skeleton): number | null {
-    const have = this.characters.get(skeleton);
-    if (have !== undefined) return have.base;
-    if (this.limitsOf !== null) {
-      const limits = this.limitsOf();
-      if (limits !== null && limits !== undefined) {
-        this.alloc.limit = paletteMatricesLimit(limits);
-        this.limitsOf = null;
+  attach(skeleton: THREE.Skeleton, weights: Iterable<MorphWeights> = []): number | null {
+    let c = this.characters.get(skeleton);
+    if (c === undefined) {
+      if (this.limitsOf !== null) {
+        const limits = this.limitsOf();
+        if (limits !== null && limits !== undefined) {
+          this.alloc.limit = paletteMatricesLimit(limits);
+          this.limitsOf = null;
+        }
       }
+      const bones = this.block(skeleton.bones.length, (floats, at) => writeBones(skeleton, floats, at));
+      if (bones === null) {
+        this.refused.add(skeleton);
+        return null;
+      }
+      this.refused.delete(skeleton);
+      this.characters.set(skeleton, (c = { bones, morphs: new Map() }));
     }
-    const matrices = skeleton.bones.length;
+    const wanted = new Set(weights);
+    for (const [list, block] of c.morphs) if (!wanted.has(list)) this.dropMorphs(c, list, block);
+    for (const list of wanted) {
+      if (c.morphs.has(list)) continue;
+      const block = this.block(morphMatrices(list.length), (floats, at) => writeMorphs(list, floats, at));
+      if (block === null) continue;
+      c.morphs.set(list, block);
+      this.morphs.set(list, block);
+    }
+    return c.bones.base;
+  }
+
+  /** Room for `matrices` in each half (null: only past the device's limit). */
+  private block(matrices: number, write: PoolBlock['write']): PoolBlock | null {
     const base = this.alloc.alloc(matrices);
-    if (base < 0) {
-      this.refused.add(skeleton);
-      return null;
-    }
-    this.refused.delete(skeleton);
-    this.characters.set(skeleton, { skeleton, base, matrices, written: -1 });
+    if (base < 0) return null;
     if (this.alloc.size > this.perHalf) this.grow(Math.min(this.alloc.limit, grownCapacity(this.perHalf, this.alloc.size, FIRST_MATRICES)));
-    return base;
+    return { base, matrices, write, written: -1 };
+  }
+
+  private dropMorphs(c: PoolCharacter, list: MorphWeights, block: PoolBlock): void {
+    c.morphs.delete(list);
+    this.morphs.delete(list);
+    this.alloc.release(block.base, block.matrices);
   }
 
   /** A character's base (null: not on the pool). */
   baseOf(skeleton: THREE.Skeleton): number | null {
-    return this.characters.get(skeleton)?.base ?? null;
+    return this.characters.get(skeleton)?.bones.base ?? null;
+  }
+
+  /** Where the weights of a mesh's morph targets begin (null: not on the pool). */
+  morphBaseOf(weights: MorphWeights): number | null {
+    return this.morphs.get(weights)?.base ?? null;
   }
 
   /** Whether a character was refused past the device's limit (it draws alone). */
@@ -194,7 +234,8 @@ export class SkinPalettes {
     const c = this.characters.get(skeleton);
     if (c === undefined) return;
     this.characters.delete(skeleton);
-    this.alloc.release(c.base, c.matrices);
+    this.alloc.release(c.bones.base, c.bones.matrices);
+    for (const [list, block] of c.morphs) this.dropMorphs(c, list, block);
     // The last one gone (a scene unloaded): the buffer goes with it (its bytes read 0), made again for the next to come.
     if (this.characters.size === 0 && this.perHalf > 0) this.empty();
   }
@@ -221,42 +262,48 @@ export class SkinPalettes {
     this.half = 1 - this.half;
     this.nodes.frame.value = this.perHalf * 2 + this.half;
     setActiveSkinFrame(this.frameValue);
-    const floats = this.buffer.array as Float32Array;
-    const halfFloats = this.perHalf * MATRIX_FLOATS;
     const { spans } = this;
     spans.count = 0;
     let written = 0;
     let writtenBoth = 0;
-    for (const c of this.characters.values()) {
-      const n = c.matrices * MATRIX_FLOATS;
-      const at = this.half * halfFloats + c.base * MATRIX_FLOATS;
-      const other = (1 - this.half) * halfFloats + c.base * MATRIX_FLOATS;
-      const writtenLast = c.written === this.frameNo - 1;
-      if (wanted !== undefined && !wanted(c.skeleton)) {
-        if (writtenLast) {
-          floats.copyWithin(at, other, other + n);
-          spans.mark(at, n);
-        }
-        continue;
-      }
-      if (writeBones(c.skeleton, floats, at)) spans.mark(at, n);
-      if (!writtenLast) {
-        floats.copyWithin(other, at, at + n);
-        spans.mark(other, n);
-        writtenBoth += 1;
-      }
-      c.written = this.frameNo;
-      written += 1;
+    for (const [skeleton, c] of this.characters) {
+      const posed = wanted === undefined || wanted(skeleton);
+      if (posed) written += 1;
+      if (this.writeBlock(c.bones, posed)) writtenBoth += 1;
+      for (const block of c.morphs.values()) this.writeBlock(block, posed);
     }
     let uploadedFloats = spans.count;
     if (this.grownSinceUpload && uploadedFloats > 0) {
       // A buffer made since the last upload goes up whole (no range).
-      uploadedFloats = floats.length;
+      uploadedFloats = this.buffer.array.length;
       this.grownSinceUpload = false;
       spans.clear();
       this.buffer.needsUpdate = true;
     } else if (spans.flush(this.buffer)) uploadedFloats = this.buffer.updateRanges.reduce((n, r) => n + r.count, 0);
     this.last = { written, writtenBoth, uploadedFloats };
+  }
+
+  /** A block's part of the frame ({@link write}); true when it was written into both halves. */
+  private writeBlock(block: PoolBlock, posed: boolean): boolean {
+    const floats = this.buffer.array as Float32Array;
+    const halfFloats = this.perHalf * MATRIX_FLOATS;
+    const n = block.matrices * MATRIX_FLOATS;
+    const at = this.half * halfFloats + block.base * MATRIX_FLOATS;
+    const other = (1 - this.half) * halfFloats + block.base * MATRIX_FLOATS;
+    const writtenLast = block.written === this.frameNo - 1;
+    if (!posed) {
+      if (writtenLast) {
+        floats.copyWithin(at, other, other + n);
+        this.spans.mark(at, n);
+      }
+      return false;
+    }
+    if (block.write(floats, at)) this.spans.mark(at, n);
+    block.written = this.frameNo;
+    if (writtenLast) return false;
+    floats.copyWithin(other, at, at + n);
+    this.spans.mark(other, n);
+    return true;
   }
 
   /** The buffer for `perHalf` matrices a half, each half's matrices kept at their bases. */
@@ -294,7 +341,8 @@ export class SkinPalettes {
 
   counts(): SkinPaletteCounts {
     let used = 0;
-    for (const c of this.characters.values()) used += c.matrices;
+    for (const c of this.characters.values()) used += c.bones.matrices;
+    for (const block of this.morphs.values()) used += block.matrices;
     return { characters: this.characters.size, alone: this.refused.size, capacity: this.perHalf, used, bytes: this.bytes(), ...this.last };
   }
 
@@ -304,6 +352,7 @@ export class SkinPalettes {
     this.offBytes();
     this.unpin();
     this.characters.clear();
+    this.morphs.clear();
     this.refused.clear();
   }
 }

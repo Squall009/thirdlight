@@ -51,8 +51,8 @@ export interface LooseBodiesParts {
   /** The character a capsule is (`id` undefined: the port's first), or null. */
   characterOf(handle: number): { readonly id: string | undefined } | null;
   character(id: string | undefined): MeetingCharacter;
-  /** Whether a character going along a unit direction steps onto what is in its way after `gap` metres (or is just stepping up). */
-  stepsUp(id: string | undefined, dx: number, dz: number, gap: number): boolean;
+  /** Whether a character steps onto what it meets after `gap` metres in the direction `toward` (unit) (or is just stepping up). */
+  stepsUp(id: string | undefined, toward: PhysicsVec3, gap: number): boolean;
   readonly solver: { readonly hz: number; readonly gravityY: number };
 }
 
@@ -204,7 +204,7 @@ export class LooseBodies implements LooseBodies3D {
   /** The speed a character had left after what it gave to the bodies in its way (its sweep stops at them at once, its weight does not), and the step of it. */
   private readonly left = new Map<string | undefined, { speed: PhysicsVec3; at: number }>();
   /** kg: each character's weight, as it met the bodies last. */
-  private readonly weights = new Map<string | undefined, number>();
+  private readonly weights = new WeakMap<MeetingCharacter, number>();
   /** The world the list is of. */
   private listed: RAPIER.World | null = null;
   private readonly query = new RAPIER.Capsule(1, 1);
@@ -270,13 +270,19 @@ export class LooseBodies implements LooseBodies3D {
   /** Whether a collider is a loose body no heavier than a character: it gets up under one, its head lifting it. */
   lifts(handle: number, characterId: string | undefined): boolean {
     const l = this.byId.get(this.d.entityOf(handle) ?? '');
-    return l !== undefined && l.mass <= (this.weights.get(characterId) ?? 0);
+    return l !== undefined && l.mass <= (this.weights.get(this.d.character(characterId)) ?? 0);
+  }
+
+  /** Whether a collider is a loose body so small and light that a character's feet kick it on. */
+  kicks(handle: number, b: MeetingCharacter): boolean {
+    const l = this.byId.get(this.d.entityOf(handle) ?? '');
+    return l !== undefined && this.light(l, this.weights.get(b) ?? 0, b.shape.radius);
   }
 
   meet(move: Readonly<PhysicsVec3>, push: CharacterPush3D, characterId?: string): BodyMeeting3D {
     if (this.list.length === 0) return NO_MEETING;
-    this.weights.set(characterId, push.weight);
     const b = this.d.character(characterId);
+    this.weights.set(b, push.weight);
     const { radius, halfHeight, offset } = b.shape;
     const hz = this.d.solver.hz;
     const centre = { x: b.position.x + offset.x, y: b.position.y + offset.y, z: b.position.z + offset.z };
@@ -349,8 +355,8 @@ export class LooseBodies implements LooseBodies3D {
     const flat = Math.hypot(n.x, n.z);
     // Small light things at its feet are kicked on; everything else as low is stepped onto.
     const ahead = flat > 0.15 && who.want.x * n.x + who.want.z * n.z > MEET_LEAN_SPEED * flat;
-    const kicked = ahead && n.y > -0.95 && l.mass < MEET_LIGHT_SHARE * weight && this.spread(l) < who.radius;
-    if (ahead && !kicked && n.y < -MEET_LOW && (who.stepsUp ??= this.stepsUp(who, k.distance))) return;
+    const kicked = ahead && n.y > -0.95 && this.light(l, weight, who.radius);
+    if (ahead && !kicked && n.y < -MEET_LOW && (who.stepsUp ??= this.d.stepsUp(who.id, n, Math.max(0, k.distance - who.skin)))) return;
     const below = -n.y >= who.climbCos && !kicked;
     const above = n.y > OVERHEAD;
     if (!below && !above && !(flat > 1e-3)) return;
@@ -401,10 +407,8 @@ export class LooseBodies implements LooseBodies3D {
     out.move.z -= d.z * dv * this.dt;
   }
 
-  /** Whether a character steps onto what is in its way, this far off, where it is going. */
-  private stepsUp(who: Meeting, distance: number): boolean {
-    const across = Math.hypot(who.want.x, who.want.z);
-    return this.d.stepsUp(who.id, who.want.x / across, who.want.z / across, Math.max(0, distance - who.skin));
+  private light(l: Loose, weight: number, radius: number): boolean {
+    return l.mass < MEET_LIGHT_SHARE * weight && this.spread(l) < radius;
   }
 
   /** How far a body's mass lies from the upright line through its middle (m): small for what a foot kicks (a ball, a can), large for what it stands on (a plank). */

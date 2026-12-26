@@ -4,7 +4,7 @@
  * renderer) — executor choice per backend and per effect, caps, pooling,
  * requests (plays, stops, component signals), diagnostics. Neutral fixtures.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three/webgpu';
 
 import { compileEffect, EffectInstance } from '@thirdlight/effects';
@@ -568,6 +568,8 @@ describe('new plays built within a budget a frame', () => {
 
   it('makes every effect of the project ahead, one a call, so a play a script starts builds nothing', async () => {
     const { r, computes } = stubRenderer();
+    const built: unknown[] = [];
+    (r as unknown as { compileComputeAsync(n: unknown): Promise<void> }).compileComputeAsync = async (n) => void built.push(n);
     const warmed: string[][] = [];
     const scene = new THREE.Scene();
     const huge = fx('huge', { spawn: [{ type: 'spawn.rate', data: { rate: 1 } }], output: [{ type: 'output.billboard' }] }, { loop: true, maxParticles: GPU_BATCH_PARTICLES + 1 });
@@ -577,7 +579,8 @@ describe('new plays built within a budget a frame', () => {
     expect(p.prepared()).toEqual({ done: 0, total: 4 });
     expect(p.prepareNext()).toBe(true);
     expect(p.prepared().done).toBe(1);
-    expect(computes.length).toBeGreaterThan(0);
+    await vi.waitFor(() => expect(built.length).toBeGreaterThan(3));
+    expect(computes.length, 'none is made at once by being run').toBe(0);
     // One that would fill a batch by itself is passed over; one simulated on the CPU has its draws built.
     expect(p.prepareNext()).toBe(true);
     expect(p.prepareNext()).toBe(true);

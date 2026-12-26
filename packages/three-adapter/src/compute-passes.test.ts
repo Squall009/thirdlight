@@ -1,12 +1,12 @@
 /**
- * Compute passes written in nodes, built off the frame: a pass waits for its program while frames are drawn and runs
- * at once while none is; one let go meanwhile is disposed once its build is over; a list that outgrows its storage is
- * run by the pass it had until the larger one is built.
+ * Compute passes written in nodes, built off the frame: a pass waits for its program, before the first picture as
+ * between two; one let go meanwhile is disposed once its build is over; a list that outgrows its storage is run by the
+ * pass it had until the larger one is built.
  */
 import { describe, expect, it } from 'vitest';
 
 import { computeTestRenderer, settled } from './compute-device-fixture';
-import { dropPass, GrowingPass, passReady, type ComputePass } from './compute-passes';
+import { dropPass, GrowingPass, passesReady, passReady, type ComputePass } from './compute-passes';
 
 function pass(): ComputePass & { gone: number } {
   const p = { isComputeNode: true, gone: 0, dispose: () => void (p.gone += 1) };
@@ -14,8 +14,11 @@ function pass(): ComputePass & { gone: number } {
 }
 
 describe('a compute pass', () => {
-  it('waits for its program while frames are drawn, asked for once', async () => {
-    const r = computeTestRenderer();
+  it.each([
+    ['while frames are drawn', true],
+    ['while none is: made at once it would hold up all that is made for the first picture', false],
+  ])('waits for its program, asked for once, %s', async (_when, live) => {
+    const r = computeTestRenderer(live);
     const p = pass();
     expect(passReady(r, p)).toBe(false);
     await settled();
@@ -26,11 +29,21 @@ describe('a compute pass', () => {
     expect(p.gone).toBe(0);
   });
 
-  it('runs at once while no frame is drawn: no picture waits for its build', async () => {
-    const r = computeTestRenderer(false);
-    expect(passReady(r, pass())).toBe(true);
+  it('of a set that runs together waits for the last of them, and all are asked for at once', async () => {
+    const r = computeTestRenderer();
+    const set = [pass(), pass(), pass()];
+    expect(passesReady(r, set)).toBe(false);
     await settled();
-    expect(r.building).toEqual([]);
+    expect(r.building.map((b) => b.pass)).toEqual(set);
+    r.building.shift()!.done();
+    await settled();
+    expect(passesReady(r, set)).toBe(false);
+    await r.built();
+    expect(passesReady(r, set)).toBe(true);
+  });
+
+  it('runs at once where programs cannot be made ahead', () => {
+    expect(passReady({ compute: () => undefined }, pass())).toBe(true);
   });
 
   it('that could not be built runs all the same, from nothing: its first run says why', async () => {

@@ -13,8 +13,9 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { behaviorModule, type Mode } from '../m22-worker/harness';
-import { block, holdMove, HZ, runScene, sceneOf, STAND_Y, T, tiltZ, type Any, type Run } from './character-kit';
+import type { Mode } from '../m22-worker/harness';
+import { HEARS, onStep, play, transformOf } from './bodies-kit';
+import { block, holdMove, HZ, STAND_Y, T, tiltZ, type Any, type Run } from './character-kit';
 
 /** A cube with a physics body (its id, its centre, half its width). */
 function crate(id: string, at: number[], half: number, body: Any = {}, extra: Any = {}): Any {
@@ -30,55 +31,8 @@ function wall(x: number, rows: number, columns: number, half = 0.25): Any[] {
   return out;
 }
 
-const transformOf = (r: Run, id: string): { position: number[]; rotation: number[] } => r.h.rt.getInterpolatedState().state.transforms.find((t: Any) => t.id === id);
 /** How far an object's own up leans from the world's (degrees). */
 const lean = (q: number[]): number => (Math.acos(Math.min(1, 1 - 2 * (q[0]! ** 2 + q[2]! ** 2))) * 180) / Math.PI;
-
-interface PlayOptions {
-  script?: string;
-  /** The objects that carry the script (absent: one of its own), which moves them itself when `owns`. */
-  on?: string[];
-  owns?: boolean;
-  /** Where the player starts (absent: out of the way), its controller and what it does. */
-  start?: number[];
-  controller?: Any;
-  replay?: Any[];
-  saves?: boolean;
-}
-
-/** The scene run for some steps; `notes` is what the script put into `ctx.save`. */
-async function play(mode: Mode, extra: Any[], steps: number, o: PlayOptions = {}): Promise<Run & { notes: Any }> {
-  const script = { behavior: { behaviorId: 'script', values: {} } };
-  const carried = extra.map((e) => (o.on?.includes(e.id) === true ? { ...e, components: { ...e.components, ...script } } : e));
-  if (o.script !== undefined && o.on === undefined) carried.push({ id: 'script-obj', components: { transform: T([0, 0, 0]), ...script } });
-  const scene = sceneOf(o.controller ?? {}, o.start ?? [20, STAND_Y, 20], carried);
-  Object.assign(scene.snapshot, {
-    scenes: [{ sceneId: 'scene-main', start: true, entityIds: scene.entities.map((e) => e.id) }],
-    sceneList: [{ scene: 'scene-main' }],
-    ...(o.saves === true ? { saveSchema: { version: 1, slots: 1, sections: ['components', 'storage'] } } : {}),
-  });
-  const mod = o.script === undefined ? null : behaviorModule('script', o.script);
-  const r = await runScene(mode, scene, o.replay ?? holdMove(0, 0, 0), steps, {
-    storage: true,
-    ...(mod !== null ? { behaviors: [{ ...mod, row: { ...mod.row, ownedTransforms: o.owns === true ? ['@self'] : [] } }] } : {}),
-  });
-  return { ...r, notes: mod === null ? {} : await r.h.storage() };
-}
-
-/** A script that runs `body` in the intent phase: `s` is the step, `note` keeps a value for the test. */
-const onStep = (body: string, more = ''): string => `
-export default {
-  instantiate() { return { n: 0 }; },
-  step(state, ctx) {
-    if (ctx.phase !== 'intent') return;
-    const s = ctx.stepIndex;
-    const note = (k, v) => ctx.save.set(k, v);
-    const at = (id) => ctx.world.transform(id, { space: 'world' });
-    ${body}
-  },
-  ${more}
-};
-`;
 
 describe('a character among loose objects', () => {
   it('runs light ones over, shoves heavier ones along slower, and is stopped by what is too heavy', async () => {
@@ -280,13 +234,7 @@ describe('scripts and loose objects', () => {
   it('hear what hit what, on both sides, with the sound the object makes', async () => {
     const r = await play('single', [crate('crate', [0, 3, 0], 0.25, { impactSound: 'thud', impactVolume: 0.8, impactFullSpeed: 14 }), block('shelf', [0, 0.5, 0], [1, 0.1, 1])], 240, {
       on: ['crate', 'shelf'],
-      script: `
-        export default {
-          onImpact(_state, e, ctx) {
-            const heard = ctx.save.get(ctx.entityId) ?? [];
-            ctx.save.set(ctx.entityId, [...heard, e]);
-          },
-        };`,
+      script: HEARS,
     });
     expect(r.errors).toEqual([]);
     // One landing: 2.15 m down is 9.2 m/s.

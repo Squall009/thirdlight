@@ -251,15 +251,16 @@ describe('stepping up a riser', () => {
     return out;
   }
 
-  it('the port\'s lift puts it on the riser in one step; the arcade rule (autostepRide) rides it up over the edge across several, losing speed', async () => {
+  it('the port\'s lift takes it over the edge at its own pace; the arcade rule (autostepRide) loses speed on it', async () => {
     const top = 0.2 + 0.91;
-    const steps = (w: { y: number }[]): number => w.findIndex((p) => p.y > top - 0.002) - w.findIndex((p) => p.y > 0.91 + 0.002);
     const lift = await walkUp(false);
     const ride = await walkUp(true);
-    expect(steps(lift)).toBeLessThanOrEqual(1);
-    expect(steps(ride)).toBeGreaterThan(5);
-    // Both end on the riser, the ride behind the lift (it lost speed on the edge).
-    for (const w of [lift, ride]) expect(w.at(-1)!.y).toBeCloseTo(top, 2);
+    // Both go up over the edge by and by, and end on the riser.
+    for (const w of [lift, ride]) {
+      expect(w.filter((p) => p.y > 0.91 + 0.002 && p.y < top - 0.002).length).toBeGreaterThan(4);
+      expect(w.at(-1)!.y).toBeCloseTo(top, 2);
+    }
+    expect(lift.at(-1)!.x).toBeCloseTo((lift.length * 3) / HZ, 2);
     expect(ride.at(-1)!.x).toBeLessThan(lift.at(-1)!.x - 0.05);
     expect(ride.at(-1)!.x).toBeGreaterThan(2);
   });

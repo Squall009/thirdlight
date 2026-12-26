@@ -16,7 +16,7 @@ describe('components that move their entity by themselves', () => {
   });
 
   it('the engine-posed kinds move an entity; a collider, a script or a model alone do not', () => {
-    for (const k of ['mover', 'patrol', 'controller', 'socketAttach', 'viewAttach', 'netTransform', 'gravity', 'physicsBody']) expect(movesByItself({ transform: {}, [k]: {} })).toBe(true);
+    for (const k of ['mover', 'patrol', 'controller', 'socketAttach', 'viewAttach', 'netTransform', 'gravity', 'physicsBody', 'characterBody']) expect(movesByItself({ transform: {}, [k]: {} })).toBe(true);
     expect(movesByItself({ transform: {}, collider: {}, behavior: {}, model: {}, instances: {} })).toBe(false);
     expect(movesByItself(undefined)).toBe(false);
   });

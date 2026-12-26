@@ -72,7 +72,10 @@ the same). An animator on the player (or on a model under the player) gets
 `speed` (horizontal m/s), `grounded`, `velocityY`, `stance` (0 standing, 1
 crouched, 2 lying down: [Stances](physics.md#the-3d-character)), a `landed`
 trigger and four parameters about [climbing](climbing.md#animating-it)
-automatically, when its controller defines them. Scripts use
+automatically, when its controller defines them. People and animals
+[you bump into](physics.md#people-and-animals-you-bump-into) get the first
+three and `landed` as well, with a `bumped` trigger and where the bump sent
+them. Scripts use
 `ctx.animator(entityId)?.set(name, value)`, `.trigger(name)`, `.state()`;
 clip events of the previous step are in `ctx.events`. MCP: `setAnimator` /
 `deleteAnimator` through `tl_command`, or the graph ops through `graphEdit
@@ -269,8 +272,8 @@ mesh, at the same level of detail, with the same material and shadow flag, is
 one draw, however many copies there are: a hundred copies of a character of
 two meshes are two draws a pass, not two hundred. Nothing has to be set for
 it. The copies share the mesh, not the pose: each has its own animator, its
-own moment of a clip, its own look-at and its own swinging parts, and its
-bones sit with everyone else's in one shared buffer.
+own moment of a clip, its own look-at, its own swinging parts and its own face
+(morph targets), and its bones sit with everyone else's in one shared buffer.
 
 What a crowd costs, and what keeps it cheap:
 
@@ -285,6 +288,11 @@ What a crowd costs, and what keeps it cheap:
   took the page about 0.02 ms a frame, and each further clip mixed in over all
   its bones (a blend, a crossfade) about 0.006 ms more. The copies share their
   clips, so those take the memory of one character however many there are.
+- **Faces go by the morph targets at work.** Only a target whose weight is not
+  0 is looked up while a mesh is drawn: a face at rest costs next to nothing,
+  however many expressions it has. Where the targets move the vertices is on
+  the graphics card once a model: 8 bytes for each vertex and target, as much
+  again where they turn the normals too.
 - **Shadows**: the sun's shadow and every shadowed lamp draw only the
   characters in their own reach, again one draw for all copies there.
 - **Levels of detail** are chosen for each character by its own size on
@@ -297,14 +305,15 @@ What a crowd costs, and what keeps it cheap:
   gives them to a GLB. A cull size stops drawing it at all beyond a distance.
 
 A character's mesh is drawn by itself when it needs something a shared draw
-cannot give it: morph targets, a transparent or a displaced material, a material
-of its own (a look override: `own material`), values a script or the object set
-on its material (`run-time material parameters`, `per-object material
-parameters`), a material graph that reads the object's own space or its instance
-number (`reads object space or index`), being the see-through subject, or no room
-left in the buffer the graphics card allows (`palette limit`). To colour the
-members of a crowd differently, make a few materials and share them out, rather
-than giving every character a look of its own.
+cannot give it: a transparent or a displaced material, a material of its own (a
+look override: `own material`), values a script or the object set on its
+material (`run-time material parameters`, `per-object material parameters`), a
+material graph that reads the object's own space or its instance number (`reads
+object space or index`), being the see-through subject, morph targets that move
+vertex colours (`morph targets`), or no room left in the buffer the graphics
+card allows (`palette limit`). To colour the members of a crowd differently,
+make a few materials and share them out, rather than giving every character a
+look of its own.
 
 **Poses nothing draws are skipped.** A character with an animator is posed
 in a frame only when its sphere (its model's bind bounds with the quarter
@@ -376,7 +385,9 @@ a **speed** slider that plays the controller the same way. A controller's
 morph target (blend shape) by a float parameter (clamped to 0–1);
 `ctx.animator(id)?.setMorph(name, weight)` / `.morph(name)` set and read any
 morph target from scripts. Morph weights are presentation: the renderer
-applies them to every mesh of the model that has that target.
+applies them to every mesh of the model that has that target, at every level of
+detail, and to the parts it wears (a head worn as a part smiles with its body's
+controller). A part's other targets keep the weights its file gives them.
 
 **Ground speed in a blend tree.** A blend clip may carry the **ground
 speed** (m/s) it was authored for (the blend clip Inspector; MCP

@@ -927,7 +927,9 @@ type V3OwnedComponent =
   /** v4 scenes only: a flat figure from a sprite sheet. */
   | 'sprite'
   /** v4 scenes only: a collider that falls, rolls and is pushed. */
-  | 'physicsBody';
+  | 'physicsBody'
+  /** v4 scenes only: a person or an animal that is pushed aside. */
+  | 'characterBody';
 ```
 
 <a id="type-vec3"></a>

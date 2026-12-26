@@ -22,10 +22,11 @@
  * Which bodies are loose at a time is the collider system's to say
  * (`ColliderSystem.loose`): one a script or a timeline moves is not.
  */
-import { composeMat4, invertMat4, isPlainObject, mat4, mulMat4, quatMultiply, type Mat4 } from '@thirdlight/shared';
+import { isPlainObject, quatMultiply } from '@thirdlight/shared';
 
 import type { SuspensionCandidates } from './body-suspension';
 import { finiteVec, xyz, xyzw, type V3 } from './geometry3';
+import { ParentFrame, through } from './parent-frame';
 import type { PhysicsPort3D, PhysicsQuat, PhysicsVec3 } from './ports';
 import type { BodyMeeting3D, CharacterPush3D, LooseBodies3D, LooseBodyState3D } from './ports-bodies';
 import type { ImpactEventRecord } from './types-behavior';
@@ -62,13 +63,6 @@ export interface SavedBody {
 }
 export type BodiesSave = Readonly<Record<string, SavedBody>>;
 
-/** A parent's place in the world, and the way from the world into it. */
-interface ParentFrame {
-  readonly world: Mat4;
-  readonly inverse: Mat4;
-  rotation: readonly number[];
-}
-
 export class LooseBodySystem {
   /** The parents' places the bodies' transforms were last worked out from, by body. */
   private readonly frames = new Map<string, ParentFrame>();
@@ -78,9 +72,7 @@ export class LooseBodySystem {
   private readonly starts = new Map<string, LooseBodyState3D>();
   /** A loaded save's bodies that are not in the game yet. */
   private readonly awaited = new Map<string, SavedBody>();
-  private readonly at = mat4();
-  private readonly up = mat4();
-  private readonly tmp = mat4();
+  private readonly parentOf = (id: string): string | null | undefined => this.host.parentOf(id);
 
   constructor(private readonly host: LooseBodyHost) {}
 
@@ -210,11 +202,9 @@ export class LooseBodySystem {
   settle(mirror?: ReadonlyMap<string, TransformState> | null): void {
     if (this.frames.size === 0) return;
     for (const [id, f] of this.frames) {
-      const parent = this.host.parentOf(id);
-      if (parent === null || parent === undefined || !this.place(parent, this.at) || same(this.at, f.world)) continue;
+      if (!f.follow(this.host.curr(), this.parentOf)) continue;
       const s = this.bodies?.state(id);
       if (s === undefined) continue;
-      this.setFrame(f, this.at, parent);
       this.write(id, s.position, s.rotation);
       const own = this.host.curr().get(id);
       const kept = mirror?.get(id);
@@ -241,44 +231,16 @@ export class LooseBodySystem {
       t.rotation[3] = q.w;
       return;
     }
-    const m = f.inverse;
-    for (let k = 0; k < 3; k += 1) t.position[k] = m[k]! * p.x + m[k + 4]! * p.y + m[k + 8]! * p.z + m[k + 12]!;
+    through(t.position as number[], f.inverse, p.x, p.y, p.z, 1);
     const r = quatMultiply([-f.rotation[0]!, -f.rotation[1]!, -f.rotation[2]!, f.rotation[3]!], [q.x, q.y, q.z, q.w]);
     for (let k = 0; k < 4; k += 1) t.rotation[k] = r[k]!;
   }
 
   /** The place of a body's parent now, kept from here on (null: it has none). */
   private frameOf(id: string): ParentFrame | null {
-    const parent = this.host.parentOf(id);
-    if (parent === null || parent === undefined || !this.place(parent, this.at)) return null;
-    const f: ParentFrame = { world: mat4(), inverse: mat4(), rotation: [0, 0, 0, 1] };
-    this.setFrame(f, this.at, parent);
-    this.frames.set(id, f);
+    const f = ParentFrame.of(id, this.host.curr(), this.parentOf);
+    if (f !== null) this.frames.set(id, f);
     return f;
-  }
-
-  private setFrame(f: ParentFrame, world: Mat4, parent: string): void {
-    f.world.set(world);
-    invertMat4(f.inverse, world);
-    f.rotation = worldTransformOf(parent, this.host.curr(), (x) => this.host.parentOf(x))?.rotation ?? [0, 0, 0, 1];
-  }
-
-  /** An object's world matrix into `out` (false: it is not loaded). */
-  private place(id: string, out: Mat4): boolean {
-    const curr = this.host.curr();
-    const own = curr.get(id);
-    if (own === undefined) return false;
-    composeMat4(out, own.position, own.rotation, own.scale);
-    let up = this.host.parentOf(id);
-    for (let depth = 0; up !== null && up !== undefined && depth < curr.size; depth += 1) {
-      const t = curr.get(up);
-      if (t === undefined) break;
-      composeMat4(this.up, t.position, t.rotation, t.scale);
-      mulMat4(this.tmp, this.up, out);
-      out.set(this.tmp);
-      up = this.host.parentOf(up);
-    }
-    return true;
   }
 
   // ---- what scripts and saves do with a body --------------------------------------------------
@@ -374,8 +336,3 @@ export function bodiesSaveProblem(v: unknown): string | null {
 const CORNERS: readonly (readonly [number, number])[] = [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([x, z]) => [x! * Math.SQRT1_2, z! * Math.SQRT1_2] as const);
 
 const ZERO: readonly number[] = Object.freeze([0, 0, 0]);
-
-function same(a: Mat4, b: Mat4): boolean {
-  for (let i = 0; i < 16; i += 1) if (a[i] !== b[i]) return false;
-  return true;
-}

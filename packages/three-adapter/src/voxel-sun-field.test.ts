@@ -4,6 +4,8 @@
  *
  * - with the slice spent before anything is done, a frame still does one piece of work, the march's row or (when the
  *   last frame composed none) a tile in its place, never two;
+ * - while the march's program is being built no row is marched and tiles are composed all the same, and no column reads
+ *   as shaded before every row was marched once;
  * - past the streamer's level-0 speed the near window stays where it was (a frame repeating the last pose does not let
  *   it go), composes nothing and reads as no window (the march skips it), and a far node drawn over far tiles already
  *   composed leaves them waiting; once the camera has stopped for the
@@ -15,6 +17,7 @@ import * as TSL from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 import { DISTANCE_BRICK_INSIDE, SkyColumns, STREAM_DETAIL_SPEED, STREAM_STOPPED_MS, type FarBricks } from '@thirdlight/voxel';
 
+import { computeTestRenderer } from './compute-device-fixture';
 import type { N } from './effects-tsl';
 import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { registerSunField, SunField, sunFieldCover, SunFieldLight, type SunFieldRenderer } from './voxel-sun-field';
@@ -86,6 +89,28 @@ describe('the sun field a frame', () => {
     expect(f.near.waiting + f.far.window.waiting).toBe(waiting - 11);
   });
 
+  it('composes tiles while the program of the march is built, and has lines to read once every row was marched', async () => {
+    const f = new SunField(EDGE, VOXEL_M, () => [sky]);
+    f.setSteps(12);
+    const r = computeTestRenderer(false);
+    const known = (): number[] => [f.nearRect, f.farRect].map((u) => (u.value as THREE.Vector4).w);
+    f.follow(0, 0, DIR, 100, 0);
+    expect(known()).toEqual([0, 0]);
+    for (let i = 0; i < 10; i++) f.frame(() => false, r as unknown as SunFieldRenderer);
+    // The slice spent, each frame composes its one tile: the pass takes none of them.
+    expect([f.stats.nearTiles + f.stats.farTiles, r.ran.length]).toEqual([10, 0]);
+    settle(f, r as unknown as SunFieldRenderer, 4096);
+    expect([f.stats.rows, f.marching, r.ran.length]).toEqual([0, 32, 0]);
+    // The tops are known, no line is.
+    expect(known()).toEqual([1, 1]);
+    await r.built();
+    for (let i = 0; i < 31; i++) f.frame(() => true, r as unknown as SunFieldRenderer);
+    expect([f.stats.rows, ...known()]).toEqual([31, 1, 1]);
+    f.frame(() => true, r as unknown as SunFieldRenderer);
+    expect([f.stats.rows, f.marching, ...known()]).toEqual([32, 0, 2, 2]);
+    f.dispose();
+  });
+
   it('past the level-0 speed the near window stays; after the stop it comes, composes in slices and holds what a field that never moved holds', () => {
     const f = new SunField(EDGE, VOXEL_M, () => [sky]);
     f.setSteps(12);
@@ -126,7 +151,8 @@ describe('the sun field a frame', () => {
     expect(f.held).toBe(false);
     expect(f.far.held).toBe(0);
     expect(f.near.tileX).toBe(Math.floor(x / 16) - 16);
-    expect((f.nearRect.value as THREE.Vector4).w).toBe(1);
+    // Read again, its lines too: every row was marched before.
+    expect((f.nearRect.value as THREE.Vector4).w).toBe(2);
     expect(f.marching).toBe(32);
     const entered = f.near.waiting;
     expect(entered).toBe(15 * 32);
