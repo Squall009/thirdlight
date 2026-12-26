@@ -16,6 +16,11 @@ on:
         type: choice
         options: [night, memory, levels]
         default: night
+      level:
+        description: 'The quality levels whose frames are counted'
+        type: choice
+        options: [all, low, medium, high]
+        default: all
 
 permissions:
   contents: read
@@ -83,7 +88,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        level: [low, medium, high]
+        level: ${{ fromJSON((inputs.level || 'all') == 'all' && '["low", "medium", "high"]' || format('["{0}"]', inputs.level)) }}
         run: ${{ fromJSON(inputs.play == 'levels' && '[1, 2, 3, 4, 5, 6]' || '[1]') }}
     permissions:
       contents: read
