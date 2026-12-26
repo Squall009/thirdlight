@@ -4186,8 +4186,8 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
     {
       "name": "stageCharacterMove",
       "kind": "method",
-      "detail": "(entityId: string, delta: Vec2): void",
-      "doc": "Controller phase only; a second stage for one entity is `duplicate_move`."
+      "detail": "(entityId: string, delta: Vec2, held?: boolean | undefined): void",
+      "doc": "Controller phase only; a second stage for one entity is `duplicate_move`. `held`: its hands hold it (it hangs, climbs, is pulled up), so it goes where it is moved and no floor close under it draws it down."
     },
     {
       "name": "characterResult",

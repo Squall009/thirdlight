@@ -28,7 +28,10 @@ function game(entities: EntityV3[], parents: Record<string, string> = {}, transf
   const mud = material(2, null);
   const curr = new Map(Object.entries(transforms));
   const off = new Set<string>();
-  const marks = new ClimbMarks({ curr, parentOf: (id) => parents[id], inactive: () => off, voxels: voxelClimbOf(new Map([[1, stone], [2, mud]]), (x, y) => (y > -0.3 ? null : x < 0 ? stone : mud)) });
+  // Two worlds are loaded: the second is of mud all over.
+  const cells = (name: string) => ({ materialAt: (x: number, y: number) => (y > -0.3 ? null : name === 'w1' && x < 0 ? stone : mud) });
+  const voxels = voxelClimbOf({ materials: new Map([[1, stone], [2, mud]]), api: { world: (name) => (name === 'w1' || name === 'w2' ? cells(name) : null) } });
+  const marks = new ClimbMarks({ curr, parentOf: (id) => parents[id], inactive: () => off, voxels });
   for (const e of entities) marks.add(e);
   return { marks, curr, off };
 }
@@ -43,14 +46,17 @@ describe('what is said of a surface', () => {
   });
 
   it('for voxel cells comes from the material behind the surface, a rounded one\'s too; for a structure\'s from its object first', () => {
-    const { marks } = game([entity('tower', { climbable: {}, voxelStructure: { world: 'w', grid: 3 } }), entity('shed', { voxelStructure: { world: 'w', grid: 4 } })]);
-    expect(marks.of('voxel:w:0,0,0', { x: -1, y: 0, z: 0 }, UP)).toEqual(ALL);
-    expect(marks.of('voxel:w:0,0,0', { x: 1, y: 0, z: 0 }, UP)).toBeNull();
-    expect(marks.of(gridBodyId('w', 3), { x: -1, y: 0, z: 0 }, UP)).toEqual(EDGES);
-    expect(marks.of(gridBodyId('w', 4), { x: -1, y: 0, z: 0 }, UP)).toEqual(ALL);
+    const { marks } = game([entity('tower', { climbable: {}, voxelStructure: { world: 'w1', grid: 3 } }), entity('shed', { voxelStructure: { world: 'w1', grid: 4 } })]);
+    expect(marks.of('voxel:w1:0,0,0', { x: -1, y: 0, z: 0 }, UP)).toEqual(ALL);
+    expect(marks.of('voxel:w1:0,0,0', { x: 1, y: 0, z: 0 }, UP)).toBeNull();
+    // Each body's own world is asked, and one that has been unloaded says nothing.
+    expect(marks.of('voxel:w2:0,0,0', { x: -1, y: 0, z: 0 }, UP)).toBeNull();
+    expect(marks.of('voxel:gone:0,0,0', { x: -1, y: 0, z: 0 }, UP)).toBeNull();
+    expect(marks.of(gridBodyId('w1', 3), { x: -1, y: 0, z: 0 }, UP)).toEqual(EDGES);
+    expect(marks.of(gridBodyId('w1', 4), { x: -1, y: 0, z: 0 }, UP)).toEqual(ALL);
     expect(marks.of('crate', { x: -1, y: 0, z: 0 }, UP)).toBeNull();
     marks.remove('tower');
-    expect(marks.of(gridBodyId('w', 3), { x: -1, y: 0, z: 0 }, UP)).toEqual(ALL);
+    expect(marks.of(gridBodyId('w1', 3), { x: -1, y: 0, z: 0 }, UP)).toEqual(ALL);
   });
 
   it('is asked for at all only while something in the game says it', () => {

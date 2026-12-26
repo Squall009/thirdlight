@@ -34,8 +34,9 @@ import type { KinematicPose3D, PhysicsPlane, PhysicsPort3D } from './ports';
 import { BLOCK_DEFAULTS, isCounterName, SWITCH_DEFAULT_ACTION, type EntityV3 } from '@thirdlight/project-model';
 import type { BehaviorMessage, PlayerCapsule, PrimitiveEventRecord, TransformState, TriggerEventRecord } from './types';
 import { colliderShape3DOf, shapeAabb3, solidShapeOf } from './collider-specs';
-import { capsuleHalfTotal, playerCapsuleOf } from './scene-set';
+import { playerCapsuleOf } from './scene-set';
 import { ClimbMarks, type VoxelClimb } from './climb-marks';
+import { boxSpecOf, capsuleBoxOf, MoverCarry, type CharacterBoxSpec, type PosedBody } from './mover-carry';
 import { controllerCapsuleOffsetZ, controllerTuningOf } from '@thirdlight/project-model';
 import { rotate3, segmentBoxDistance2, segmentPointDistance2, segmentSegmentDistance2, sub3, type V3 } from './geometry3';
 import { advancePath, pathLengths, reversePath, type PathState } from './path-follower';
@@ -244,34 +245,12 @@ export interface BlocksHost {
 
 export { segmentBoxDistance2, segmentPointDistance2, segmentSegmentDistance2 } from './geometry3';
 
-/** The margin a pushing mover keeps beyond the controller's skin (0.01 + 0.001 = a 0.011 m gap). */
-const PUSH_MARGIN = 0.001;
-
 const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
 /** The shared frozen empties of a quiet step. */
 const NO_TRIGGER_EVENTS: readonly TriggerEventRecord[] = Object.freeze([]);
 const NO_QUEUED_MESSAGES: readonly { message: BehaviorMessage; to: string | null }[] = Object.freeze([]);
 const NO_MESSAGES: readonly BehaviorMessage[] = Object.freeze([]);
-const NO_CARRIES3: ReadonlyMap<string, Readonly<Vec3>> = new Map();
-
-/** A character's capsule box: its centre's offset from the character's position, half width and half height, and a pushing mover's gap. */
-interface CharacterBoxSpec {
-  readonly id: string;
-  readonly ox: number;
-  readonly oy: number;
-  readonly oz: number;
-  readonly hw: number;
-  readonly hh: number;
-  readonly pushSkin: number;
-}
-
-/** What a capsule gives its character's box (a crouched character's capsule is lower). */
-const capsuleBoxOf = (c: PlayerCapsule): Pick<CharacterBoxSpec, 'ox' | 'oy' | 'hw' | 'hh'> => ({ ox: c.offset.x, oy: c.offset.y, hw: c.radius, hh: capsuleHalfTotal(c) });
-
-const boxSpecOf = (c: BlocksCharacter): CharacterBoxSpec => ({ id: c.id, ...capsuleBoxOf(c.capsule), oz: c.offsetZ, pushSkin: c.skin + PUSH_MARGIN });
-
-const NO_CARRY3: Readonly<Vec3> = Object.freeze([0, 0, 0]) as unknown as Readonly<Vec3>;
 
 /**
  * A model facing where it goes — the yaw of the
@@ -323,8 +302,6 @@ export class GameplayBlocks {
   /** Sends refused at the per-step limit over the whole play (a run's restart keeps them: they are diagnostics). */
   private refused: { count: number; firstStep: number; lastStep: number } | null = null;
   /** Each player character's carried platform motion (and pushes) this step, and where each script-driven collider was posed last. */
-  private carry3: ReadonlyMap<string, Readonly<Vec3>> = NO_CARRIES3;
-  private readonly scriptPosed = new Map<string, Vec3>();
   private step = 0;
   /** Each player character's capsule box (its own capsule and skin), in controller order. */
   private readonly chars: CharacterBoxSpec[];
@@ -332,8 +309,8 @@ export class GameplayBlocks {
   readonly primitives: Primitives;
   /** What a character may hold: the objects marked for it, the placed ledges, the voxel materials. */
   readonly climbMarks: ClimbMarks;
-  /** What moved in this step (movers, colliders that follow a moving object) and how far. */
-  private readonly motions = new Map<string, Readonly<Vec3>>();
+  /** What the movers and the colliders that follow a moving object do to the characters in this step. */
+  readonly carry: MoverCarry;
 
   constructor(
     private readonly host: BlocksHost,
@@ -346,6 +323,13 @@ export class GameplayBlocks {
       parentOf: (id) => blocks.parents.get(id),
       inactive: () => blocks.inactive,
       ...(host.voxels !== undefined ? { voxels: host.voxels } : {}),
+    });
+    this.carry = new MoverCarry({
+      curr: host.curr,
+      parentOf: (id) => blocks.parents.get(id),
+      groundEntityId: (id) => host.groundEntityId(id),
+      heldEntityId: (id) => host.heldEntityId?.(id) ?? null,
+      characterPlane: (id) => host.characterPlane?.(id) ?? null,
     });
     this.primitives = new Primitives({
       hz: host.hz,
@@ -521,7 +505,7 @@ export class GameplayBlocks {
     // Objects that never come back (destroyed spawned copies) take their player characters along; an unloaded scene's come back with it.
     if (forGood) for (let i = this.chars.length - 1; i >= 0; i--) if (ids.has(this.chars[i]!.id)) this.chars.splice(i, 1);
     for (const id of ids) {
-      this.scriptPosed.delete(id);
+      this.carry.forget(id);
       this.movers.delete(id);
       this.triggers.delete(id);
       this.switches.delete(id);
@@ -559,8 +543,7 @@ export class GameplayBlocks {
     this.triggerEventsPrev = Object.freeze([]);
     this.messagesNow = [];
     this.messagesPrev = Object.freeze([]);
-    this.carry3 = NO_CARRIES3;
-    this.scriptPosed.clear();
+    this.carry.reset();
     // Health back to its start, collectibles back, patrols at their start.
     this.primitives.resetRun();
   }
@@ -817,11 +800,6 @@ export class GameplayBlocks {
     return out.length === 0 ? NO_MESSAGES : Object.freeze(out);
   }
 
-  /** A player character's carried platform motion (and a mover's push) this step, added to its move. */
-  carryDelta3(characterId: string): Readonly<Vec3> {
-    return this.carry3.get(characterId) ?? NO_CARRY3;
-  }
-
   isOneWay(entityId: string | null): boolean {
     return entityId !== null && this.oneWay.has(entityId);
   }
@@ -882,15 +860,14 @@ export class GameplayBlocks {
    * Without a port the movers still move (nothing is posed).
    */
   private moversStep(port: PhysicsPort3D | undefined): void {
-    if (this.motions.size > 0) this.motions.clear();
     let extras = this.host.scriptColliders3D?.() ?? [];
     if (this.movers.size === 0 && extras.length === 0) {
-      this.carry3 = NO_CARRIES3;
+      this.carry.still();
       return;
     }
     const dt = 1 / this.host.hz;
     const poses: KinematicPose3D[] = [];
-    const moved: { pos: Vec3; before: Vec3; id: string; aabb: { min: Vec3; max: Vec3 } | null; pushStep: number }[] = [];
+    const posed: PosedBody[] = [];
     for (const m of this.movers.values()) {
       if (this.inactive.has(m.id)) continue;
       const before: Vec3 = [...m.pos];
@@ -898,7 +875,7 @@ export class GameplayBlocks {
       if (m.started && m.active && !m.done) this.advance(m, dt);
       this.writeTransform(m.id, m.pos);
       poses.push({ entityId: m.id, position: { x: m.pos[0], y: m.pos[1], z: m.pos[2] }, rotation: { x: m.rotation[0], y: m.rotation[1], z: m.rotation[2], w: m.rotation[3] } });
-      moved.push({ pos: m.pos, before, id: m.id, aabb: m.aabb, pushStep: m.pushStep });
+      posed.push({ pos: m.pos, before, id: m.id, aabb: m.aabb, pushStep: m.pushStep });
     }
     // Read again after the movers moved: a collider on a mover's child is where the mover took it.
     if (this.movers.size > 0) extras = this.host.scriptColliders3D?.() ?? [];
@@ -907,88 +884,12 @@ export class GameplayBlocks {
     for (const x of extras) {
       const q = x.rotation;
       poses.push({ entityId: x.entityId, position: { x: x.position[0], y: x.position[1], z: x.position[2] }, rotation: { x: q[0] ?? 0, y: q[1] ?? 0, z: q[2] ?? 0, w: q[3] ?? 1 } });
-      const was = this.scriptPosed.get(x.entityId);
-      if (was !== undefined) moved.push({ pos: [x.position[0], x.position[1], x.position[2]], before: was, id: x.entityId, aabb: x.aabb ?? null, pushStep: extraPush });
-      this.scriptPosed.set(x.entityId, [x.position[0], x.position[1], x.position[2]]);
+      const pos: Vec3 = [x.position[0], x.position[1], x.position[2]];
+      const before = this.carry.follow(x.entityId, pos);
+      if (before !== undefined) posed.push({ pos, before, id: x.entityId, aabb: x.aabb ?? null, pushStep: extraPush });
     }
-    for (const m of moved) {
-      const d = sub3(m.pos, m.before);
-      if (d[0] !== 0 || d[1] !== 0 || d[2] !== 0) this.motions.set(m.id, d);
-    }
-    const carry3 = new Map<string, Readonly<Vec3>>();
-    for (const c of this.chars) carry3.set(c.id, this.carry3D(c, moved));
-    this.carry3 = carry3;
+    this.carry.step(this.chars, posed);
     if (poses.length > 0) port?.setKinematicPoses?.(poses);
-  }
-
-  /** The nearest of an object and its parents that moved in this step (null: none did). */
-  private moverOf(id: string): string | null {
-    let at: string | undefined = id;
-    for (let depth = 0; at !== undefined && depth < 64; depth += 1) {
-      if (this.motions.has(at)) return at;
-      at = this.parents.get(at);
-    }
-    return null;
-  }
-
-  /** Whether two that moved in this step moved alike. */
-  private movesAs(a: string, b: string): boolean {
-    const p = this.motions.get(a);
-    const q = this.motions.get(b);
-    return p !== undefined && q !== undefined && p.every((v, i) => Math.abs(v - q[i]!) < 1e-9);
-  }
-
-  /** How far what carries an object moved in this step (a mover, a collider that follows one): what holds on to it moves as far. */
-  motionOf(id: string): Readonly<Vec3> {
-    const by = this.motions.size === 0 ? null : this.moverOf(id);
-    return by === null ? NO_CARRY3 : this.motions.get(by)!;
-  }
-
-  /**
-   * One player character's carry: the motion of what it stands on (a
-   * mover, a collider a script drives) or holds with its hands, plus the pushes of those moving into
-   * it — out along the axis of least overlap (a mover moving mostly upward
-   * pushes a player beside or under it sideways, never up). A player locked
-   * to a plane is pushed within it: its lock would drop a push along the
-   * plane's normal, so a flat mover (1 m deep by default) whose shallowest
-   * way out is that normal would not move it at all.
-   */
-  private carry3D(c: CharacterBoxSpec, moved: readonly { pos: Vec3; before: Vec3; id: string; aabb: { min: Vec3; max: Vec3 } | null; pushStep: number }[]): Readonly<Vec3> {
-    const held = this.host.heldEntityId?.(c.id) ?? null;
-    // What it holds by its hands may be a part of what moves (a ledge on a lift).
-    const ground = held !== null ? this.moverOf(held) : this.host.groundEntityId(c.id);
-    const carry: Vec3 = [0, 0, 0];
-    const pushed: Vec3 = [0, 0, 0];
-    const t = this.host.curr.get(c.id);
-    const player: Vec3 | null = t === undefined ? null : [t.position[0], t.position[1], t.position[2]];
-    const capHalf: Vec3 = [c.hw, c.hh, c.hw];
-    const plane = this.host.characterPlane?.(c.id) ?? null;
-    const locked = plane === null ? -1 : plane.axis === 'x' ? 0 : 2;
-    const push = (m: { pos: Vec3; aabb: { min: Vec3; max: Vec3 } | null; pushStep: number }, before: Vec3): void => {
-      if (player === null || m.aabb === null) return;
-      const box = m.aabb;
-      const pc: Vec3 = [player[0] + c.ox + pushed[0], player[1] + c.oy + pushed[1], player[2] + c.oz + pushed[2]];
-      const centre: Vec3 = [0, 1, 2].map((i) => m.pos[i]! + (box.min[i]! + box.max[i]!) / 2) as Vec3;
-      const over: Vec3 = [0, 1, 2].map((i) => (box.max[i]! - box.min[i]!) / 2 + capHalf[i]! + c.pushSkin - Math.abs(pc[i]! - centre[i]!)) as Vec3;
-      if (over[0] <= 0 || over[1] <= 0 || over[2] <= 0) return;
-      const d = sub3(m.pos, before);
-      const sideways = d[1] > 0 && d[1] >= Math.hypot(d[0], d[2]) && pc[1] < m.pos[1] + box.max[1];
-      const across: 0 | 2 = locked === 0 ? 2 : locked === 2 ? 0 : over[0] <= over[2] ? 0 : 2;
-      const axis: 0 | 1 | 2 = over[1] <= over[across] && (locked !== -1 || over[1] <= over[across === 0 ? 2 : 0]) && !sideways ? 1 : across;
-      pushed[axis] = pushed[axis] + Math.min(m.pushStep, over[axis]) * (pc[axis] >= centre[axis] ? 1 : -1);
-    };
-    for (const m of moved) {
-      if (ground === m.id) {
-        carry[0] = m.pos[0] - m.before[0];
-        carry[1] = m.pos[1] - m.before[1];
-        carry[2] = m.pos[2] - m.before[2];
-      } else if (m.pos[0] !== m.before[0] || m.pos[1] !== m.before[1] || m.pos[2] !== m.before[2]) {
-        // What moves as one with what it holds (the rest of a lift, a wagon's other walls) keeps its place beside it.
-        if (held !== null && ground !== null && this.movesAs(m.id, ground)) continue;
-        push(m, m.before);
-      }
-    }
-    return [carry[0] + pushed[0], carry[1] + pushed[1], carry[2] + pushed[2]];
   }
 
   private advance(m: Mover, dt: number): void {

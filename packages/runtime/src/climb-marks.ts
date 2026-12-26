@@ -12,6 +12,7 @@ import { worldTransformOf } from './world-transform';
 
 import type { PhysicsVec3 } from './ports';
 import type { TransformState } from './types';
+import type { BehaviorVoxelWorld } from './voxel-api';
 
 /** One of the three things a mark says. */
 export type ClimbPart = keyof Required<ClimbMark>;
@@ -40,15 +41,15 @@ export interface PlacedLedge {
 export interface VoxelClimb {
   /** Whether a material of the game says a thing may be done. */
   any(part: ClimbPart): boolean;
-  /** The material of the cell a point lies in (null: air, or not loaded). */
-  materialAt(x: number, y: number, z: number): VoxelMaterialInfo | null;
+  /** The material of the cell of a world a point lies in (null: air, or not loaded). */
+  materialAt(world: string, x: number, y: number, z: number): VoxelMaterialInfo | null;
 }
 
 /** The voxel worlds as the marks read them: what the build's materials say, and the material at a point of a loaded world. */
-export function voxelClimbOf(materials: ReadonlyMap<number, VoxelMaterialInfo>, materialAt: VoxelClimb['materialAt']): VoxelClimb {
-  const said = [...materials.values()].flatMap((m) => (m.climb === null ? [] : [m.climb]));
+export function voxelClimbOf(voxels: { readonly materials: ReadonlyMap<number, VoxelMaterialInfo>; readonly api: { world(id: string): Pick<BehaviorVoxelWorld, 'materialAt'> | null } }): VoxelClimb {
+  const said = [...voxels.materials.values()].flatMap((m) => (m.climb === null ? [] : [m.climb]));
   const any = { ledges: said.some((m) => m.ledges), walls: said.some((m) => m.walls), vault: said.some((m) => m.vault) };
-  return { any: (part) => any[part], materialAt };
+  return { any: (part) => any[part], materialAt: (world, x, y, z) => voxels.api.world(world)?.materialAt(x, y, z) ?? null };
 }
 
 export interface ClimbMarksHost {
@@ -75,7 +76,7 @@ const MAX_DEPTH = 64;
  * material, so the nearest solid cell behind it answers.
  */
 const INSIDE_M = [0.05, 0.25, 0.5, 0.75] as const;
-/** The prefix of a voxel world's chunk bodies (voxel-world-host.ts). */
+/** What the ids of a voxel world's bodies start with, before the world's name and a colon (voxel-world-host.ts). */
 const VOXEL_BODY = 'voxel:';
 
 export class ClimbMarks {
@@ -127,8 +128,9 @@ export class ClimbMarks {
     }
     const voxels = this.host.voxels;
     if (voxels === undefined || !id.startsWith(VOXEL_BODY)) return null;
+    const world = id.slice(VOXEL_BODY.length, id.indexOf(':', VOXEL_BODY.length));
     for (const d of INSIDE_M) {
-      const m = voxels.materialAt(p.x - n.x * d, p.y - n.y * d, p.z - n.z * d);
+      const m = voxels.materialAt(world, p.x - n.x * d, p.y - n.y * d, p.z - n.z * d);
       if (m !== null) return m.climb;
     }
     return null;

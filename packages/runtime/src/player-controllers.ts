@@ -357,8 +357,8 @@ export class PlayerControllers {
 
   // ---- the controller and physics phases ---------------------------------------------------------
 
-  /** A module stages a controller's move (controller phase only; once per controller and step). */
-  stage(entityId: string, delta: unknown): void {
+  /** A module stages a controller's move (controller phase only; once per controller and step). `held`: its hands hold it, its feet do not. */
+  stage(entityId: string, delta: unknown, held = false): void {
     if (this.host.currentPhase() !== 'controller') {
       throw new PhaseViolationError('stageCharacterMove is callable only in the controller phase');
     }
@@ -379,10 +379,10 @@ export class PlayerControllers {
     // Lifted by what it stands on, its own fall is cancelled — the port poses the
     // movers after the sweep, so a grounded character's small fall would end inside the risen platform.
     // One that holds on with its hands moves down on purpose.
-    const ownY = c3[1] > 0 && delta.y < 0 && this.heldEntityId(entityId) === null ? 0 : delta.y;
+    const ownY = c3[1] > 0 && delta.y < 0 && !held ? 0 : delta.y;
     const moved3 = { x: delta.x + c3[0], y: ownY + c3[1], z: (typeof z === 'number' && Number.isFinite(z) ? z : 0) + c3[2] };
     this.staged3d.set(entityId, moved3);
-    this.host.physics3d?.stageCharacterMove(moved3, c?.portId);
+    this.host.physics3d?.stageCharacterMove(moved3, c?.portId, held);
   }
 
   /** A character controller makes its character's capsule lower, or as tall again where it fits (`StepContext.capsule`). */

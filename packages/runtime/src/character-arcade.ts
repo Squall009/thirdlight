@@ -230,7 +230,7 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
       wallLockSteps = M.wallJumpLock === null ? 0 : Math.round(M.wallJumpLock / dt);
       if (held.holds) {
         swim.swimming = false;
-        ctx.physics.stageCharacterMove(charId, { x: held.dx, y: held.dy, z: held.dz } as PhysicsVec3);
+        ctx.physics.stageCharacterMove(charId, { x: held.dx, y: held.dy, z: held.dz } as PhysicsVec3, true);
         return;
       }
     }

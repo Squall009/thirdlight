@@ -633,7 +633,9 @@ page in the same commit.
   `CLIMB_EDGE_MAX_Y`), read by the game and by the Scene view's guides. Whether a move has room is the physics port's
   clearance test and capsule sweep through its broad phase (`physics-rapier` `room3d.ts`), whose cost does not grow
   with the level. Both movement profiles ask one `CharacterParkour` once a step, before swimming, climb volumes and
-  their own motion; while it swims or holds a climb volume it takes hold of nothing.
+  their own motion; while it swims or holds a climb volume it takes hold of nothing. A move its hands carry reaches the
+  port as held (`stageCharacterMove`'s third argument, the older ledge climb's too): it is swept against what is in its
+  way, but no floor close under it draws it down, so its height does not tremble and a camera at its eyes holds still.
 - **Under a fluid** (render spec §1 *Under a fluid*): the chunk draws keep their liquid runs, and the views that draw
   liquid answer where the camera stands in it (voxel `liquid-eye.ts`, `liquidEyeIn`: in it, or up to 2 m over a
   surface) to the material library's fluid side (three-adapter `fluid-underwater.ts`, `Underwater`). The post stack

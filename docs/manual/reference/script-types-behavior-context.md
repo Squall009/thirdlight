@@ -539,10 +539,10 @@ export interface GameplaySettings {
 /** The restricted view handed to modules in `StepContext`. */
 export interface PhysicsStepClient {
   /**
-   * Controller phase only; a second stage for one entity is `duplicate_move`.
+   * Controller phase only; a second stage for one entity is `duplicate_move`. `held`: its hands hold it (it hangs, climbs, is pulled up), so it goes where it is moved and no floor close under it draws it down.
    * @graphNode skip scripts never run in the controller phase
    */
-  stageCharacterMove(entityId: string, delta: Vec2): void;
+  stageCharacterMove(entityId: string, delta: Vec2, held?: boolean): void;
   /**
    * A player controller's result of the last completed step (`entityId`, absent: the first player controller), or `undefined` before the first step.
    * @graphPure

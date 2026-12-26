@@ -53,10 +53,10 @@ export interface PhysicsBoundOverrun {
 /** The restricted view handed to modules in `StepContext`. */
 export interface PhysicsStepClient {
   /**
-   * Controller phase only; a second stage for one entity is `duplicate_move`.
+   * Controller phase only; a second stage for one entity is `duplicate_move`. `held`: its hands hold it (it hangs, climbs, is pulled up), so it goes where it is moved and no floor close under it draws it down.
    * @graphNode skip scripts never run in the controller phase
    */
-  stageCharacterMove(entityId: string, delta: Vec2): void;
+  stageCharacterMove(entityId: string, delta: Vec2, held?: boolean): void;
   /**
    * A player controller's result of the last completed step (`entityId`, absent: the first player controller), or `undefined` before the first step.
    * @graphPure
@@ -470,9 +470,12 @@ export interface PhysicsPort3D {
   /**
    * Stage a character's move for the next step. A world with several player
    * controllers names the further characters by their object (the init
-   * config's `characters`); absent: the first character.
+   * config's `characters`); absent: the first character. `held` (absent:
+   * false): its hands hold it, not its feet: it is swept against what is in
+   * its way as ever, but a floor close under it does not draw it down, and it
+   * takes no step up.
    */
-  stageCharacterMove(delta: PhysicsVec3, characterId?: string): void;
+  stageCharacterMove(delta: PhysicsVec3, characterId?: string, held?: boolean): void;
   /** Step the world once: every character sweeps its staged move; returns the first character's result. */
   step(): CharacterMoveResult3D;
   /** A further character's result of the last step (undefined: no such character, or before the first step). */

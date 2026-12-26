@@ -108,7 +108,7 @@ export class RuntimeCharacters {
       physics3d: sim.physics3d,
       curr: () => sim.curr,
       currentPhase: () => sim.currentPhase,
-      carry3D: (id) => host.blocks?.carryDelta3(id) ?? [0, 0, 0],
+      carry3D: (id) => host.blocks?.carry.of(id) ?? [0, 0, 0],
       flushCollision: () => host.splines.flush(sim.physics3d),
       countStep: () => void (this.physicsSteps += 1),
       status3D: (id) => {

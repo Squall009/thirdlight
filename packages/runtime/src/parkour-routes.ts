@@ -195,6 +195,13 @@ function overEdge(b: ParkourBody, o: PhysicsVec3, e: Ledge, to: Over): PhysicsVe
   return [o, ...(end > start ? bend(start, end).map((a) => at(f.r * Math.cos(a), f.r * Math.sin(a))) : []), at(p1, y1)];
 }
 
+/** A route that ends on a floor, its last stretch sinking to the skin's distance over it: it stands there, it does not fall the last bit. */
+function setDown(route: PhysicsVec3[]): PhysicsVec3[] {
+  const last = route[route.length - 1]!;
+  route[route.length - 1] = { x: last.x, y: last.y - CLEAR_M, z: last.z };
+  return route;
+}
+
 /** Onto the top behind an edge, to stand there; null: no floor, no room there, or none on the way. `slant`: metres to the right a metre inward. */
 export function ontoTop(q: Character3DQueries, b: ParkourBody, o: PhysicsVec3, e: Ledge, slant = 0): PhysicsVec3[] | null {
   const right = rightOf(e.out);
@@ -212,10 +219,7 @@ export function ontoTop(q: Character3DQueries, b: ParkourBody, o: PhysicsVec3, e
     if (q.clearance(land, b.id)?.ok !== true) continue;
     for (const out of comesOut(f.p0 - f.r)) {
       const route = overEdge(b, o, e, { depth, feetY, side, rise, out });
-      if (!isFree(q, b.id, route)) continue;
-      // Set down at its skin's distance: it stands there, it does not fall the last bit.
-      route.push({ ...land, y: land.y - CLEAR_M });
-      return route;
+      if (isFree(q, b.id, route)) return setDown(route);
     }
   }
   return null;
@@ -277,7 +281,7 @@ export function overObstacle(q: Character3DQueries, b: ParkourBody, o: PhysicsVe
       return f.at(at, top + f.r * Math.sin(a), sideAt(at));
     };
     const route = [o, ...bend(Math.min(start, over), over).map((a) => round(near, a)), ...bend(over, Math.max(end, over)).map((a) => round(back, a)), f.at(p1, y1, sideAt(p1))];
-    if (isFree(q, b.id, route)) return { route, lands };
+    if (isFree(q, b.id, route)) return { route: lands ? setDown(route) : route, lands };
   }
   return null;
 }

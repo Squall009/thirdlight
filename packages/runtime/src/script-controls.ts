@@ -85,7 +85,7 @@ export function blockControls(blocks: () => GameplayBlocks | null, stepIndex: ()
     get marks() {
       return blocks()?.climbMarks;
     },
-    motionOf: (entityId: string) => blocks()?.motionOf(entityId) ?? NO_MOTION,
+    motionOf: (entityId: string) => blocks()?.carry.motionOf(entityId) ?? NO_MOTION,
   });
   /** Per-object look overrides (`ctx.look`; the renderer applies them). */
   const look = Object.freeze({

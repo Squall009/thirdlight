@@ -1,7 +1,8 @@
 /**
  * Room for a character's capsule on the real Rapier port: how far it moves
- * along a line before something is in the way, and that asking whether it fits
- * costs what is near the place, not what the world holds.
+ * along a line before something is in the way, that asking whether it fits
+ * costs what is near the place, not what the world holds, and that one its
+ * hands hold goes where it is moved over a floor close under it.
  */
 import * as RAPIER from '@dimforge/rapier3d-compat';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -127,5 +128,33 @@ describe('whether a character fits somewhere', () => {
     expect(port.characterClearance({ x: -30, y: STAND, z: 0 })).toMatchObject({ ok: false, reason: 'no_support' });
     expect(contacts.mock.calls.length + rays.mock.calls.length).toBeLessThan(10);
     port.dispose();
+  });
+});
+
+describe('a character that its hands hold', () => {
+  /** Moves of a second along x, 4 cm over the floor, after one that stood there; where they end. */
+  async function along(held: boolean): Promise<{ heights: number[]; x: number }> {
+    const port = await portOf([FLOOR, box('wall', { x: 2.5, y: 2, z: 0 }, { x: 0.5, y: 2, z: 4 })], { controller: { offsetSkin: SKIN, groundSnap: 0.3, maxSlopeClimbRad: Math.PI / 4, minSlopeSlideRad: Math.PI / 6, autostep: true, autostepHeight: 0.25 } });
+    port.stageCharacterMove({ x: 0, y: -0.001, z: 0 });
+    port.step();
+    port.stageCharacterMove({ x: 0, y: 0.04, z: 0 }, undefined, held);
+    let last = port.step();
+    const heights: number[] = [];
+    for (let i = 0; i < 120; i += 1) {
+      port.stageCharacterMove({ x: 2.4 / 120, y: 0, z: 0 }, undefined, held);
+      last = port.step();
+      heights.push(last.position.y);
+    }
+    port.dispose();
+    return { heights, x: last.position.x };
+  }
+
+  it('is not drawn down to a floor close under it, and a wall still stops it', async () => {
+    const held = await along(true);
+    for (const y of held.heights) expect(y).toBeCloseTo(STAND + 0.04, 3);
+    // The wall's face is at x = 2.
+    expect(held.x).toBeCloseTo(2 - RADIUS - SKIN, 2);
+    const walks = await along(false);
+    expect(Math.max(...walks.heights)).toBeLessThan(STAND + 0.002);
   });
 });

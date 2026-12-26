@@ -27,6 +27,7 @@ import { CONTROLLER_ACTION_DEFAULTS, MODULE_IDS, character3DSettingsOf, controll
 import { actionPhase } from './actions';
 import { CLIMB_GRAB_INPUT, climbInputOf, letsGo, moveOf, originOf, turnToward, writeFacing, yawOf, type Character3DStatus, type ControllerOne } from './character-moves';
 import { createArcadeOne } from './character-arcade';
+import { LedgeClimb } from './character-ledge';
 import { parkourOf } from './character-parkour';
 import { CharacterStance } from './character-stance';
 import { CharacterSwim } from './character-swim';
@@ -43,16 +44,6 @@ export const CHARACTER_3D_MODULE_ID = MODULE_IDS.character3d;
 export const RUN_ACTION = CONTROLLER_ACTION_DEFAULTS.runAction;
 
 export type { Character3DStatus } from './character-moves';
-
-interface Climb {
-  /** Planned origins: start, the top of the rise, the end on the ledge. */
-  readonly from: PhysicsVec3;
-  readonly top: PhysicsVec3;
-  readonly to: PhysicsVec3;
-  readonly steps: number;
-  readonly riseSteps: number;
-  step: number;
-}
 
 /** Move the 2D vector `v` toward `t` by at most `maxDelta` (never overshoots). */
 function approach2(vx: number, vz: number, tx: number, tz: number, maxDelta: number): [number, number] {
@@ -177,50 +168,8 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
   /** Rising from a jump (the release cut applies once). */
   let jumping = false;
   let enabled = true;
-  let climb: Climb | null = null;
+  const ledge = new LedgeClimb({ id: charId, radius, offset, feetBelowOrigin, skin: S.skin, stepHeight: S.stepHeight, climbCos, steps: Math.round(S.ledgeClimbTime * hz) }, queries);
   let prev: CharacterMoveResult3D | undefined;
-
-  /** A ledge in `dir` (unit, horizontal) the character can climb from `o` (its top at most `maxHeight` over its feet), or null. */
-  const findLedge = (o: PhysicsVec3, dir: { x: number; z: number }, maxHeight = S.ledgeHeight): Climb | null => {
-    if (queries === undefined) return null;
-    const feetY = o.y - feetBelowOrigin;
-    // Probe where the capsule would stand on the ledge: one capsule width ahead of its centre.
-    const reach = 2 * radius + S.skin;
-    const px = o.x + offset.x + dir.x * reach;
-    const pz = o.z + offset.z + dir.z * reach;
-    const margin = 0.05;
-    const startY = feetY + maxHeight + margin;
-    // The top under the capsule's centre and under its front edge, the higher one standing: a rounded bank
-    // (soft natural ground) still rises past the centre, and a lift measured there alone leaves the capsule in it.
-    let hit = queries.raycast({ x: px, y: startY, z: pz }, { x: 0, y: -1, z: 0 }, maxHeight + margin);
-    if (hit === null) return null;
-    const front = queries.raycast({ x: px + dir.x * radius, y: startY, z: pz + dir.z * radius }, { x: 0, y: -1, z: 0 }, maxHeight + margin);
-    if (front !== null && front.distance < hit.distance) hit = front;
-    const h = startY - hit.distance - feetY;
-    // Above what a plain step (or the snap) handles, at most the ledge height, and a walkable top.
-    if (!(h > Math.max(S.stepHeight, margin)) || h > maxHeight || hit.distance <= 1e-6) return null;
-    if (!(hit.normal.y >= climbCos - 1e-6)) return null;
-    const lift = h + 2 * S.skin + 0.01;
-    const top = { x: o.x, y: o.y + lift, z: o.z };
-    const to = { x: o.x + dir.x * reach, y: o.y + lift, z: o.z + dir.z * reach };
-    // Room to rise alongside the wall, and for the whole capsule on top.
-    const rise = queries.clearance(top, charId);
-    if (rise === null || rise.reason === 'blocked') return null;
-    const land = queries.clearance(to, charId);
-    if (land === null || !land.ok) return null;
-    const steps = Math.max(2, Math.round(S.ledgeClimbTime * hz));
-    return { from: o, top, to, steps, riseSteps: Math.max(1, Math.round(steps * 0.6)), step: 0 };
-  };
-
-  /** The planned origin of a climb after `k` of its steps. */
-  const climbAt = (c: Climb, k: number): PhysicsVec3 => {
-    if (k <= c.riseSteps) {
-      const f = k / c.riseSteps;
-      return { x: c.from.x, y: c.from.y + (c.top.y - c.from.y) * f, z: c.from.z };
-    }
-    const f = (k - c.riseSteps) / (c.steps - c.riseSteps);
-    return { x: c.top.x + (c.to.x - c.top.x) * f, y: c.top.y, z: c.top.z + (c.to.z - c.top.z) * f };
-  };
 
   const controllerStep = (ctx: StepContext, intents: ControllerIntents): void => {
     if (intents.characterEnabled !== undefined && intents.characterEnabled !== null) enabled = intents.characterEnabled;
@@ -230,7 +179,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
       vz = 0;
       vy = 0;
       jumping = false;
-      climb = null;
+      ledge.stop();
       buffer = 0;
       coyote = 0;
       prev = undefined;
@@ -256,18 +205,15 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
       vx = 0;
       vz = 0;
       vy = 0;
-      climb = null;
+      ledge.stop();
       climbing = null;
       parkour.reset();
       ctx.physics.stageCharacterMove(charId, { x: 0, y: 0, z: 0 } as PhysicsVec3);
       return;
     }
-    if (climb !== null) {
-      climb.step += 1;
-      const target = climbAt(climb, climb.step);
-      const done = climb.step >= climb.steps;
-      if (done) climb = null;
-      ctx.physics.stageCharacterMove(charId, { x: target.x - o.x, y: target.y - o.y, z: target.z - o.z } as PhysicsVec3);
+    const onward = ledge.next(o);
+    if (onward !== null) {
+      ctx.physics.stageCharacterMove(charId, onward, true);
       return;
     }
 
@@ -317,7 +263,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
       wallJumped = false;
       if (held.holds) {
         swim.swimming = false;
-        ctx.physics.stageCharacterMove(charId, { x: held.dx, y: held.dy, z: held.dz } as PhysicsVec3);
+        ctx.physics.stageCharacterMove(charId, { x: held.dx, y: held.dy, z: held.dz } as PhysicsVec3, true);
         return;
       }
       // It leapt off what it held, as off a wall (or fell from it).
@@ -339,16 +285,13 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
       const ux = mag > 1e-9 ? (plane?.axis === 'x' ? 0 : dx) / mag : 0;
       const uz = mag > 1e-9 ? (plane?.axis === 'z' ? 0 : dz) / mag : 0;
       if (S.faceMovement && mag > 1e-3) yaw = turnToward(yaw, ux, uz, turnStep);
-      const out = mag > 0.1 && prev?.contacts.wall === true ? findLedge(o, { x: ux, z: uz }, swum.surfaceY + SW.swimClimbOut - (o.y - feetBelowOrigin)) : null;
+      const out = mag > 0.1 && prev?.contacts.wall === true ? ledge.start(o, { x: ux, z: uz }, swum.surfaceY + SW.swimClimbOut - (o.y - feetBelowOrigin)) : null;
       if (out !== null) {
         swim.swimming = false;
-        climb = out;
         vx = 0;
         vz = 0;
         vy = 0;
-        climb.step = 1;
-        const target = climbAt(climb, 1);
-        ctx.physics.stageCharacterMove(charId, { x: target.x - o.x, y: target.y - o.y, z: target.z - o.z } as PhysicsVec3);
+        ctx.physics.stageCharacterMove(charId, out, true);
         return;
       }
       keepToPlane();
@@ -481,16 +424,13 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
       const wanted = Math.hypot(prev.requested.x, prev.requested.z);
       const got = Math.hypot(prev.applied.x, prev.applied.z);
       if (wanted > 1e-6 && got < wanted * 0.5) {
-        const found = findLedge(o, { x: ux, z: uz });
-        if (found !== null) {
-          climb = found;
+        const up = ledge.start(o, { x: ux, z: uz }, S.ledgeHeight);
+        if (up !== null) {
           vx = 0;
           vz = 0;
           vy = 0;
           jumping = false;
-          climb.step = 1;
-          const target = climbAt(climb, 1);
-          ctx.physics.stageCharacterMove(charId, { x: target.x - o.x, y: target.y - o.y, z: target.z - o.z } as PhysicsVec3);
+          ctx.physics.stageCharacterMove(charId, up, true);
           return;
         }
       }
@@ -503,7 +443,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     const result = ctx.physics.characterResult(charId) as unknown as CharacterMoveResult3D | undefined;
     if (result !== undefined) {
       prev = result;
-      if (climb === null && enabled && !parkour.active) {
+      if (!ledge.climbing && enabled && !parkour.active) {
         // A wall took some of the move: keep only the speed it really had (no speed builds up against a wall).
         if (result.contacts.wall) {
           const ax = result.applied.x / dt;
@@ -532,7 +472,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     buffer = 0;
     jumping = false;
     enabled = true;
-    climb = null;
+    ledge.stop();
     prev = undefined;
     climbing = null;
     wallNormal = null;
@@ -549,7 +489,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     controllerStep,
     transformStep,
     restart,
-    status: (): Character3DStatus => ({ enabled, climbing: climb !== null || parkour.active, climbVolume: climbing, swimming: swim.swimming, yaw, stance: stance.current, height: stance.height, parkour: parkour.state() }),
+    status: (): Character3DStatus => ({ enabled, climbing: ledge.climbing || parkour.active, climbVolume: climbing, swimming: swim.swimming, yaw, stance: stance.current, height: stance.height, parkour: parkour.state() }),
   };
 }
 

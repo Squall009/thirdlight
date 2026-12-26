@@ -23,15 +23,15 @@ export function ClimbCard(p: { own: ClimbMark | undefined; inherited: ClimbMark 
   const on = marked && CLIMB_MARK_FIELDS.some((k) => says[k]);
   return (
     <>
-      <label className="tl-field" title="a character can hold its cells, in the ground and in structures (what it takes is its player controller's)">
-        <span className="tl-field__label">climbable</span>
+      <label className="tl-field tl-field--inline" title="a character can hold its cells, in the ground and in structures (what it takes is its player controller's)">
         <input type="checkbox" aria-label="voxel climbable" checked={on} onChange={(e) => p.onSet(e.target.checked ? {} : none)} />
+        <span className="tl-field__label">climbable</span>
       </label>
       {on &&
         CLIMB_MARK_FIELDS.map((k) => (
-          <label key={k} className="tl-field" title={ROWS[k].title}>
-            <span className="tl-field__label">{ROWS[k].label}</span>
+          <label key={k} className="tl-field tl-field--inline" title={ROWS[k].title}>
             <input type="checkbox" aria-label={`voxel climb ${k}`} checked={says[k]} onChange={(e) => p.onSet({ ...p.own, [k]: e.target.checked })} />
+            <span className="tl-field__label">{ROWS[k].label}</span>
           </label>
         ))}
     </>

@@ -80,7 +80,7 @@ export class PhysicsQueries {
   }
 
   readonly client: PhysicsStepClient = {
-    stageCharacterMove: (entityId: string, delta: Vec2): void => this.h.controllers.stage(entityId, delta),
+    stageCharacterMove: (entityId: string, delta: Vec2, held?: boolean): void => this.h.controllers.stage(entityId, delta, held === true),
     // A call naming no controller means the first.
     characterResult: (entityId?: string): CharacterMoveResult3D | undefined => {
       const id = this.h.controllers.resolve(entityId);

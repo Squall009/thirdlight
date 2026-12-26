@@ -85,6 +85,7 @@ import { type EnvironmentBlendView } from './environment-blend';
 import { SocketSystem } from './sockets';
 import { TimelineSystem, type TimelineView } from './timeline';
 import { blocksCharacterOf, GameplayBlocks } from './blocks';
+import { voxelClimbOf } from './climb-marks';
 import { createGameControl } from './game-control';
 import { createShellControl } from './scene-list';
 import { loadOp } from './scene-control';
@@ -478,7 +479,7 @@ export class RuntimeInstance implements Runtime {
         maxFallSpeed: this.sim.settings.max_fall_speed,
         groundEntityId: (id) => rt.controllers.groundEntityId(id),
         heldEntityId: (id) => rt.controllers.heldEntityId(id),
-        voxels: this.entities.voxels.climb,
+        voxels: voxelClimbOf(this.entities.voxels),
         characterPlane: (id) => rt.controllers.planeOf(id),
         // The physics world (movers posed on it, walkers' probes).
         ...(args.physics3d !== undefined ? { physics3d: args.physics3d, scriptColliders3D: () => rt.chars.colliders.poses() } : {}),

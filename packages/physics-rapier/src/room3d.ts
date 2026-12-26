@@ -98,21 +98,20 @@ export function sweepShare(w: RoomWorld, shape: RoomCapsule, c: PhysicsVec3, del
   return 1;
 }
 
-/** The port's two room queries over its world. */
-export function characterRoom3D(d: RoomWorld & { centreOf(origin: PhysicsVec3, characterId: string | undefined, op: string): { centre: PhysicsVec3; shape: RoomCapsule }; ready(op: string): void }): Required<Pick<PhysicsPort3D, 'characterClearance' | 'characterSweep'>> {
+/** The port's two room queries over its world. `capsuleOf`: the capsule of the character a query names (absent: the first), once the world can be asked. */
+export function characterRoom3D(w: RoomWorld, capsuleOf: (op: string, characterId: string | undefined) => RoomCapsule): Required<Pick<PhysicsPort3D, 'characterClearance' | 'characterSweep'>> {
   const finite3 = (v: PhysicsVec3): boolean => typeof v === 'object' && v !== null && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
+  const centre = (shape: RoomCapsule, origin: PhysicsVec3): PhysicsVec3 => ({ x: origin.x + shape.offset.x, y: origin.y + shape.offset.y, z: origin.z + shape.offset.z });
   return {
     characterClearance(origin: PhysicsVec3, characterId?: string): CharacterClearanceResult3D {
-      d.ready('characterClearance');
+      const shape = capsuleOf('characterClearance', characterId);
       if (!finite3(origin)) throw new Error('characterClearance origin must be a finite { x, y, z }');
-      const b = d.centreOf(origin, characterId, 'characterClearance');
-      return clearanceAt(d, b.shape, b.centre);
+      return clearanceAt(w, shape, centre(shape, origin));
     },
     characterSweep(origin: PhysicsVec3, delta: PhysicsVec3, characterId?: string): number {
-      d.ready('characterSweep');
+      const shape = capsuleOf('characterSweep', characterId);
       if (!finite3(origin) || !finite3(delta)) throw new Error('characterSweep needs a finite origin and delta { x, y, z }');
-      const b = d.centreOf(origin, characterId, 'characterSweep');
-      return sweepShare(d, b.shape, b.centre, delta);
+      return sweepShare(w, shape, centre(shape, origin), delta);
     },
   };
 }
