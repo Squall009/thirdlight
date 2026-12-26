@@ -49,6 +49,8 @@
  *   field (foliage bending round it); the renderer reads it the frame after.
  * - `sprite.tint/flash/flashAmount/cutoff/lightWrap/paletteRow/inFocus` — how a
  *   sprite looks; the renderer reads it the frame after (what it plays: `ctx.sprite`).
+ * - `viewAttach.position/rotation/scale/fovY` — where an object held in the view
+ *   is in its picture, and its own field of view (held-view.ts, the same step).
  * - `parts.slots` — which part a slot of a character wears (`{slot: {asset}}`,
  *   `null`: back to the authored slot), as `ctx.parts` writes them (parts.ts);
  *   the renderer wears a part once it has loaded.
@@ -56,7 +58,7 @@
  * A new run puts every written field back as authored. Pure simulation
  * state: no I/O, no three.js.
  */
-import { MAX_MATERIAL_SLOTS, PARTS_MAX_SLOTS, SCRIPT_OBJECT_COMPONENT, checkScriptPatch, scriptComponentAccess, scriptSnapshot, validateMaterialMapping, type EntityV3, type FogVolumeOverride, type InteractorOverride, type ModelErrorV2, type PartSlot, type ScriptWriteCode, type SpriteLookOverride } from '@thirdlight/project-model';
+import { MAX_MATERIAL_SLOTS, PARTS_MAX_SLOTS, SCRIPT_OBJECT_COMPONENT, checkScriptPatch, scriptComponentAccess, scriptSnapshot, validateMaterialMapping, type EntityV3, type FogVolumeOverride, type InteractorOverride, type ModelErrorV2, type PartSlot, type ScriptWriteCode, type SpriteLookOverride, type ViewAttachOverride } from '@thirdlight/project-model';
 import { clipMessage } from './errors';
 import type { MaterialParamValue, RuntimeMaterials } from './material-params';
 import { RuntimeParts, type PartWriteCode, type PartWrites } from './parts';
@@ -116,7 +118,8 @@ export interface BehaviorEntityHandle {
    * `color`/`intensity`/`range`, mover `speed`/`active`, `materialParams` ({ material: { parameter: value } }),
    * `materials` ({ slot: materialId | null } on a model, box or instance set: shown once the material has loaded),
    * interactor `strength` (how hard it bends foliage; drawn the frame after), sprite `tint`, `flash`, `flashAmount`,
-   * `cutoff`, `lightWrap`, `paletteRow` and `inFocus` (what it plays: `ctx.sprite`), parts `slots` ({ slot: { asset } | null }
+   * `cutoff`, `lightWrap`, `paletteRow` and `inFocus` (what it plays: `ctx.sprite`), viewAttach `position` ([right, up,
+   * ahead] metres in the picture), `rotation`, `scale` and `fovY` (an object held in the view), parts `slots` ({ slot: { asset } | null }
    * on a model: the part worn there, shown once loaded; `ctx.parts` writes the same slots at once).
    * Any other field is refused: the result names it (nothing of a refused patch is written).
    * @graphNode Set component
@@ -149,15 +152,17 @@ export interface LightOverride {
 }
 
 /**
- * The components a script writes as plain values the renderer reads: what it
- * wrote is kept as one patch an object, over the authored value.
+ * The components a script writes as plain values the renderer (or the view,
+ * for what is held in it) reads: what it wrote is kept as one patch an object,
+ * over the authored value.
  */
-const PATCHED = ['light', 'fogVolume', 'interactor', 'sprite'] as const;
+const PATCHED = ['light', 'fogVolume', 'interactor', 'sprite', 'viewAttach'] as const;
 interface Patches {
   readonly light: Map<string, LightOverride>;
   readonly fogVolume: Map<string, FogVolumeOverride>;
   readonly interactor: Map<string, InteractorOverride>;
   readonly sprite: Map<string, SpriteLookOverride>;
+  readonly viewAttach: Map<string, ViewAttachOverride>;
 }
 type Patch = Readonly<Record<string, unknown>>;
 const isPatched = (component: string): component is (typeof PATCHED)[number] => (PATCHED as readonly string[]).includes(component);
@@ -184,6 +189,7 @@ export type EntityFieldsSave = Readonly<Record<string, {
   readonly fogVolume?: FogVolumeOverride;
   readonly interactor?: InteractorOverride;
   readonly sprite?: SpriteLookOverride;
+  readonly viewAttach?: ViewAttachOverride;
   readonly parts?: Readonly<Record<string, PartSlot>>;
 }>>;
 /** What a saved record may hold. */
@@ -250,7 +256,7 @@ export class EntityAccess {
   /** Objects a script switched off, and the effective set (with their children). */
   private readonly selfInactive = new Set<string>();
   private inactiveSet: ReadonlySet<string> = NO_SET;
-  private readonly patches: Patches = { light: new Map(), fogVolume: new Map(), interactor: new Map(), sprite: new Map() };
+  private readonly patches: Patches = { light: new Map(), fogVolume: new Map(), interactor: new Map(), sprite: new Map(), viewAttach: new Map() };
   private readonly visibleWrites = new Map<string, boolean>();
   private readonly moverWrites = new Map<string, { speed?: number; active?: boolean }>();
   /** The material swaps scripts and timelines made (slot → material, over the authored mapping). */
@@ -338,6 +344,11 @@ export class EntityAccess {
   /** The light values scripts wrote, by object. */
   lightOverrides(): ReadonlyMap<string, LightOverride> {
     return this.patches.light;
+  }
+
+  /** Where scripts put the objects held in the view, by object (over the authored place). */
+  heldPlaces(): ReadonlyMap<string, ViewAttachOverride> {
+    return this.patches.viewAttach;
   }
 
   /** A component's value with what scripts wrote over it. */
@@ -765,6 +776,7 @@ export class EntityAccess {
         ...patch('fogVolume'),
         ...patch('interactor'),
         ...patch('sprite'),
+        ...patch('viewAttach'),
         ...(parts !== undefined ? { parts } : {}),
       };
     }

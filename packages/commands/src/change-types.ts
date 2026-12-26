@@ -58,6 +58,7 @@ export type V3OwnedComponent =
   | 'cameraPath'
   /** v4 scenes only: rides on a node of another entity's model. */
   | 'socketAttach'
+  | 'viewAttach'
   /** v4 scenes only: the behavior group the entity's behavior belongs to. */
   | 'behaviorGroup'
   /** v4 scenes only: generic primitives. */

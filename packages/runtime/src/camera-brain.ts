@@ -25,7 +25,8 @@ import { virtualCameraOcclusion, VIRTUAL_CAMERA_LIMITS, type CameraOcclusion } f
 import type { ActionFrame } from './actions';
 import { blendExposureLook, cameraExposureLook, type ExposureFields, type ExposureLook } from './auto-exposure';
 import { blendFocus, focusOn, type CameraFocus } from './camera-focus';
-import { firstPersonPitch, headFirstPerson, LeftOutList, lookOf, lookSpeedsOf, newFirstPerson, placeFirstPerson, targetLeftOut, turnFirstPerson, type EyeCapsule, type FirstPersonState, type LookSpeeds } from './camera-first-person';
+import type { HeldObject } from './held-view';
+import { firstPersonPitch, headFirstPerson, isAt, LeftOutList, lookOf, lookSpeedsOf, newFirstPerson, placeFirstPerson, targetLeftOut, turnFirstPerson, type EyeCapsule, type FirstPersonState, type LookSpeeds } from './camera-first-person';
 import { ViewImpulses } from './camera-impulses';
 import { newPullIn, pullInDistance, resetPullIn, type PullInState } from './camera-pull-in';
 import {
@@ -237,6 +238,10 @@ export interface CameraViewInfo {
   readonly leftOut?: readonly string[];
   /** The way a first person view is turned (degrees, as `yaw`), without what shakes and kicks it (absent: another rig, or a blend). */
   readonly heading?: number;
+  /** The virtual camera whose place the view is at: the live one, or in a blend the one it has not left yet or has come to (absent: none of them, or no camera is live). */
+  readonly at?: string;
+  /** What is held in this view now, and where in its picture (absent: nothing). */
+  readonly held?: readonly HeldObject[];
   /** See-through as the game's scripts set it (absent: no call yet; the project's settings stand). */
   readonly seeThrough?: import('./see-through-control').SeeThroughScriptState;
   /**
@@ -325,12 +330,16 @@ export interface CameraPoseLike {
   readonly letterbox: number;
 }
 
-/**
- * A view between two steps' poses (`alpha` 0–1) into `position`/`rotation`
- * and `lens` (returned). The camera brain and the page's mirror of the
- * simulation worker both draw with it; a drawn frame passes its alpha through
- * `cameraBlendOf` first.
- */
+/** The lens a view is drawn with. */
+export interface DrawnLens {
+  fovY: number;
+  near: number;
+  far: number;
+  letterbox: number;
+  /** How far the drawn view is from the step before (0) to the last one (1; absent: at the last): what is held in it stands between its own two places by the same share. */
+  between?: number;
+}
+
 /**
  * The camera's blend between its two step poses for a frame drawn at
  * `drawnAlpha`. The objects' rule (`interpolateTransformInto`) reads the step
@@ -341,15 +350,21 @@ export function cameraBlendOf(drawnAlpha: number): number {
   return drawnAlpha === 0 ? 1 : drawnAlpha;
 }
 
+/**
+ * A view between two steps' poses (`alpha` 0–1) into `position`/`rotation`
+ * and `lens` (returned). The camera brain and the page's mirror of the
+ * simulation worker both draw with it; a drawn frame passes its alpha through
+ * `cameraBlendOf` first.
+ */
 export function interpolateCameraPose(
   a: CameraPoseLike,
   b: CameraPoseLike,
   alpha: number,
   position: number[],
   rotation: number[],
-  lens: { fovY: number; near: number; far: number; letterbox: number },
+  lens: DrawnLens,
   scratch: Q4 = [0, 0, 0, 1],
-): { fovY: number; near: number; far: number; letterbox: number } {
+): DrawnLens {
   const t = clampNum(alpha, 0, 1);
   for (let k = 0; k < 3; k += 1) position[k] = a.position[k]! + (b.position[k]! - a.position[k]!) * t;
   slerp(a.rotation, b.rotation, t, scratch);
@@ -358,6 +373,7 @@ export function interpolateCameraPose(
   lens.near = a.near + (b.near - a.near) * t;
   lens.far = a.far + (b.far - a.far) * t;
   lens.letterbox = a.letterbox + (b.letterbox - a.letterbox) * t;
+  lens.between = t;
   return lens;
 }
 
@@ -381,10 +397,10 @@ export class CameraBrain {
   private blend: { from: CameraPose; fromId: string | null; fromLive: boolean; steps: number; total: number; style: CameraBlendStyle; fromOcclusion: CameraOcclusion | null; fromExposure: ExposureLook | null; fromFocus: CameraFocus | null } | null = null;
   /**
    * The occlusion mode on screen (null: no camera's), whether a camera evaluated this step was pulled in past a
-   * collider or its target was put somewhere else (the step is a cut), the auto-exposure and the focus on screen, and
-   * what the view leaves out (null: none).
+   * collider or its target was put somewhere else (the step is a cut), the auto-exposure and the focus on screen, the
+   * camera whose place the view is at (null: none), and what the view leaves out (null: none).
    */
-  private readonly occl: { view: CameraOcclusion | null; cut: boolean; exposure: ExposureLook | null; focus: CameraFocus | null; readonly leftOut: LeftOutList } = { view: null, cut: false, exposure: null, focus: null, leftOut: new LeftOutList() };
+  private readonly occl: { view: CameraOcclusion | null; cut: boolean; exposure: ExposureLook | null; focus: CameraFocus | null; at: string | null; readonly leftOut: LeftOutList } = { view: null, cut: false, exposure: null, focus: null, at: null, leftOut: new LeftOutList() };
   /** A blend a script asked for with the change it made (used by the next switch). */
   private pendingBlend: { style: CameraBlendStyle; seconds: number } | null = null;
   /** What shakes and kicks the view (`ctx.camera.shake`, `kick`). */
@@ -411,7 +427,7 @@ export class CameraBrain {
   private readonly originPos: number[] = [0, 0, 0];
   private readonly originRot: number[] = [0, 0, 0, 1];
   private readonly offAt: V3 = [0, 0, 0];
-  private readonly lensOut = { fovY: 60, near: 0.1, far: 100, letterbox: 0 };
+  private readonly lensOut: DrawnLens = { fovY: 60, near: 0.1, far: 100, letterbox: 0 };
   /** Warnings for missing targets or paths (reported once per camera). */
   private readonly warned = new Set<string>();
   /**
@@ -475,6 +491,7 @@ export class CameraBrain {
     this.occl.view = null;
     this.occl.exposure = null;
     this.occl.focus = null;
+    this.occl.at = null;
     this.occl.leftOut.set(null, null);
   }
 
@@ -817,14 +834,18 @@ export class CameraBrain {
       // The exposure settings and the focus blend as the pose does.
       this.occl.exposure = blendExposureLook(b.fromExposure, next?.exposure ?? null, w);
       this.occl.focus = blendFocus(b.fromFocus, focus, w);
-      this.occl.leftOut.set(targetLeftOut(next, this.unshaken.position) ?? targetLeftOut(b.fromLive && b.fromId !== null ? (this.cams.get(b.fromId) ?? null) : null, this.unshaken.position), world);
+      const from = b.fromLive && b.fromId !== null ? (this.cams.get(b.fromId) ?? null) : null;
+      const [come, left] = [isAt(next, this.unshaken.position) ? next : null, isAt(from, this.unshaken.position) ? from : null];
+      this.occl.at = (come ?? left)?.id ?? null;
+      this.occl.leftOut.set(targetLeftOut(come) ?? targetLeftOut(left), world);
       if (t >= 1) this.blend = null;
     } else {
       copyPose(target, this.unshaken);
       this.occl.view = next?.occlusion ?? null;
       this.occl.exposure = next?.exposure ?? null;
       this.occl.focus = focus;
-      this.occl.leftOut.set(targetLeftOut(next, this.unshaken.position), world);
+      this.occl.at = nextId;
+      this.occl.leftOut.set(targetLeftOut(next), world);
     }
 
     // Shake: the live camera's constant shake (weighted by the blend), and the shakes and kicks scripts gave the view.
@@ -1272,7 +1293,7 @@ export class CameraBrain {
   }
 
   /** The resolved view between the last two steps (`alpha` 0–1) into `position`/`rotation`; its lens. */
-  readInterpolated(alpha: number, position: number[], rotation: number[]): { fovY: number; near: number; far: number; letterbox: number } {
+  readInterpolated(alpha: number, position: number[], rotation: number[]): DrawnLens {
     return interpolateCameraPose(this.prev, this.curr, alpha, position, rotation, this.lensOut, this.tmpQ);
   }
 
@@ -1307,6 +1328,7 @@ export class CameraBrain {
       ...(this.occl.focus !== null ? { focus: this.occl.focus } : {}),
       ...(this.occl.leftOut.ids !== null ? { leftOut: this.occl.leftOut.ids } : {}),
       ...(live !== undefined && live.first !== null && b === null ? { heading: live.yaw } : {}),
+      ...(this.occl.at !== null ? { at: this.occl.at } : {}),
     };
   }
 

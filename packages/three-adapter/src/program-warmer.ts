@@ -55,6 +55,7 @@ import { batchRefusal } from './batching';
 import { COPY_POOL_CHUNK_KEY } from './copy-geometry-pool';
 import { COPY_ROW_KEY } from './copy-rows-draw';
 import { graphBankOf } from './graph-share';
+import { heldSightOf } from './held-sight';
 import { LOCAL_LIGHTS_KEY } from './local-lights';
 import { OWN_PREVIOUS_POSITION_KEY } from './motion-vectors';
 import { SHARED_MATERIAL_KEY } from './node-materials';
@@ -86,7 +87,7 @@ export function programKeyOf(m: THREE.Mesh): string {
     const mat = Array.isArray(m.material) ? m.material.map(materialKeyOf).join(',') : materialKeyOf(m.material);
     return `merged|${mat}|${merged.layoutKey}|${merged.mergedPath}`;
   }
-  return `${materialKeyOf(m.material as THREE.Material)}|${geometryLayoutKey(m.geometry)}|${m.castShadow}|${m.receiveShadow}`;
+  return `${materialKeyOf(m.material as THREE.Material)}|${geometryLayoutKey(m.geometry)}|${m.castShadow}|${m.receiveShadow}${heldSightOf(m) !== undefined ? '|held' : ''}`;
 }
 
 /** A material as a program is keyed by it: what it has in common with the others drawing through its shared nodes (graph-share.ts), else itself. */

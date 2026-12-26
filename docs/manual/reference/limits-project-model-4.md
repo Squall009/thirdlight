@@ -1,8 +1,15 @@
-# Limits and defaults: project-model (part 4, from `voxel-portal.ts`)
+# Limits and defaults: project-model (part 4, from `voxel-pool-size.ts`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The limits and defaults `@thirdlight/project-model` defines, by source file. Values are the running build's.
+
+<a id="limits-project-model--voxel-pool-size"></a>
+## `voxel-pool-size.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-voxel-pool-max-layers"></a>`VOXEL_POOL_MAX_LAYERS` | `256` | The array layers a voxel material pool asks for at most where the device says nothing (WebGPU's default limit). |
 
 <a id="limits-project-model--voxel-portal"></a>
 ## `voxel-portal.ts`

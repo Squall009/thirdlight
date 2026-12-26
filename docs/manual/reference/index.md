@@ -7,7 +7,7 @@ What the engine offers, generated from its source: the objects, components and c
 | Page | Sections |
 |---|---|
 | [Objects and components](objects.md) | Object fields, Components, Scene-view handle kinds |
-| [Components: Object](components-object.md) | transform — Transform, socketAttach — Socket |
+| [Components: Object](components-object.md) | transform — Transform, socketAttach — Socket, viewAttach — Held in the view |
 | [Components: Rendering (part 1)](components-rendering-1.md) | 15 sections |
 | [Components: Rendering (part 2)](components-rendering-2.md) | voxelWorld — Voxel world, voxelStructure — Voxel structure, waterBody — Water body, fogBody — Fog body, voxelPortal — Portal |
 | [Components: Physics](components-physics.md) | collider — Collider, physicsBody — Physics body, controller — Player controller |
@@ -68,7 +68,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 29 sections |
 | [Limits and defaults: project-model (part 2, from `input.ts`)](limits-project-model-2.md) | 24 sections |
 | [Limits and defaults: project-model (part 3, from `quality-levels.ts`)](limits-project-model-3.md) | 28 sections |
-| [Limits and defaults: project-model (part 4, from `voxel-portal.ts`)](limits-project-model-4.md) | `voxel-portal.ts`, `voxel-world.ts`, `water-body.ts`, `wind.ts` |
+| [Limits and defaults: project-model (part 4, from `voxel-pool-size.ts`)](limits-project-model-4.md) | `voxel-pool-size.ts`, `voxel-portal.ts`, `voxel-world.ts`, `water-body.ts`, `wind.ts` |
 | [Limits and defaults: protocol](limits-protocol.md) | `bridge-voxels.ts`, `bridge.ts`, `content.ts`, `delivery.ts`, `diagnostics-bound.ts`, `http.ts`, `job-export.ts`, `m3.ts`, `play-problems.ts`, `play-sections.ts`, `wire-change.ts`, `ws-events.ts` |
 | [Limits and defaults: runtime](limits-runtime.md) | 32 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |

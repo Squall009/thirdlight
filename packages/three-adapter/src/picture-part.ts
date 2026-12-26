@@ -121,6 +121,9 @@ export class PictureRooms {
 
 const Base = UntransformedTextureNode as unknown as new (value: THREE.Texture) => {
   sampler: boolean;
+  gatherNode: N;
+  sample(at: N): N;
+  load(at: N): N;
   setup(builder: N): N;
   setupUV(builder: N, uvNode: N): N;
   clone(): N;

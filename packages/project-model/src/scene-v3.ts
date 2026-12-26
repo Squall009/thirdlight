@@ -43,6 +43,7 @@ import { validateLocalLightMode, type LocalLightMode } from './local-lights';
 import { BLOCK_COMPONENT_NAMES, BLOCK_COMPONENTS } from './blocks';
 import { canonicalEffectComponent, validateEffectComponent, type EffectComponent } from './effects';
 import { canonicalSocketAttach, SOCKET_ATTACH_CONFLICTS, validateSocketAttachComponent, type SocketAttachComponent } from './sockets';
+import { canonicalViewAttach, validateViewAttachComponent, VIEW_ATTACH_CONFLICTS, type ViewAttachComponent } from './view-attach';
 import { canonicalBehaviorGroup, validateBehaviorGroupComponent, type BehaviorGroupComponent } from './modes';
 import { canonicalCameraPath, canonicalCameraRegion, canonicalVirtualCamera, validateCameraPathComponent, validateCameraRegionComponent, validateVirtualCameraComponent, type CameraPathComponent, type CameraRegionComponent, type VirtualCameraComponent } from './cameras';
 import { canonicalAnimatorComponent, validateAnimatorComponent, type AnimatorComponent } from './animator';
@@ -169,8 +170,9 @@ const KNOWN_ENTITY_FIELDS = new Set(['id', 'name', 'parentId', 'parentPart', ...
 // `materialParams` (per-object overrides of graph-material parameters) is appended last.
 // `effect` (plays a visual effect from the entity) is appended after it.
 // No `camera`: the engine owns the view and scenes hold shots (`virtualCamera`); an older project's scene camera is upgraded on open.
-export const V4_REGISTRY: readonly string[] = [...V3_REGISTRY.filter((c) => c !== 'camera'), 'instances', 'materials', 'fogVolume', 'animator', ...BLOCK_COMPONENT_NAMES, 'materialParams', 'effect', 'virtualCamera', 'cameraPath', 'blockLayer', 'blockFootprint', 'socketAttach', 'behaviorGroup', 'cameraRegion', 'probeVolume', 'terrain', 'spline', 'architecture', 'decal', 'vertexPaint', 'windZone', 'interactor', 'voxelWorld', 'voxelStructure', 'voxelPortal', 'waterBody', 'fogBody', 'parts', 'sprite', 'physicsBody'];
-// `physicsBody` (its collider falls, rolls and is pushed) last.
+export const V4_REGISTRY: readonly string[] = [...V3_REGISTRY.filter((c) => c !== 'camera'), 'instances', 'materials', 'fogVolume', 'animator', ...BLOCK_COMPONENT_NAMES, 'materialParams', 'effect', 'virtualCamera', 'cameraPath', 'blockLayer', 'blockFootprint', 'socketAttach', 'behaviorGroup', 'cameraRegion', 'probeVolume', 'terrain', 'spline', 'architecture', 'decal', 'vertexPaint', 'windZone', 'interactor', 'voxelWorld', 'voxelStructure', 'voxelPortal', 'waterBody', 'fogBody', 'parts', 'sprite', 'physicsBody', 'viewAttach'];
+// `viewAttach` (held in a camera's view) last.
+// `physicsBody` (its collider falls, rolls and is pushed) before it.
 // `sprite` (a flat figure from a sprite sheet) before it.
 // `parts` (the parts a model wears, by slot) before it.
 // `fogBody` (a box of fog whose gas voxels the backend writes) after it.
@@ -884,6 +886,8 @@ export function validateEntityComponentsV3(
   }
   // The entity rides on a node of another entity's model.
   if (comps['socketAttach'] !== undefined) validateSocketAttachComponent(comps['socketAttach'], `${path}/socketAttach`, errors);
+  // The entity is held in a camera's view.
+  if (comps['viewAttach'] !== undefined) validateViewAttachComponent(comps['viewAttach'], `${path}/viewAttach`, errors);
   // The behavior group (whether the group exists is the project composition's check).
   if (comps['behaviorGroup'] !== undefined) validateBehaviorGroupComponent(comps['behaviorGroup'], `${path}/behaviorGroup`, errors);
   if (comps['light'] !== undefined) validateLightComponent(comps['light'], `${path}/light`, errors, version);
@@ -1010,6 +1014,24 @@ export function validateEntityComponentsV3(
             expected: `no ${SOCKET_ATTACH_CONFLICTS.join(', ')} on a socketAttach entity`,
           },
           'socketAttach',
+        ),
+      );
+    }
+  }
+  // The view places what is held in it every step: nothing else that places its object fits on it.
+  if (comps['viewAttach'] !== undefined) {
+    const clash = VIEW_ATTACH_CONFLICTS.filter((c) => comps[c] !== undefined);
+    if (clash.length > 0) {
+      errors.push(
+        withFound(
+          {
+            code: 'component_conflict',
+            path: `${path}/viewAttach`,
+            message: `an object held in the view is placed by the view: it cannot also carry ${clash.join(', ')}`,
+            reason: 'view_attach',
+            expected: `no ${VIEW_ATTACH_CONFLICTS.join(', ')} on a viewAttach entity`,
+          },
+          'viewAttach',
         ),
       );
     }
@@ -1548,6 +1570,7 @@ export function canonicalComponentsV3(comps: Record<string, unknown>): EntityCom
   if (comps['parts'] !== undefined) components.parts = canonicalParts(comps['parts'] as PartsComponent);
   if (comps['sprite'] !== undefined) components.sprite = canonicalSprite(comps['sprite'] as SpriteComponent);
   if (comps['physicsBody'] !== undefined) components.physicsBody = canonicalPhysicsBody(comps['physicsBody'] as PhysicsBodyComponent);
+  if (comps['viewAttach'] !== undefined) components.viewAttach = canonicalViewAttach(comps['viewAttach'] as ViewAttachComponent);
   if (comps['instances'] !== undefined) {
     const i = comps['instances'] as { asset: { assetId: string; piece?: string }; buffer: string; count: number; castShadow?: boolean; receiveShadow?: boolean; chunkSize?: number; lightLayers?: number; densityStart?: number; densityEnd?: number; densityMin?: number; lodPerCopy?: boolean; localLights?: LocalLightMode; decalLayers?: number; paint?: InstancePaint; seeThrough?: boolean; bounds?: InstanceBounds; impostorSize?: number };
     components.instances = {

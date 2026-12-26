@@ -64,6 +64,7 @@ import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { smaa } from 'three/examples/jsm/tsl/display/SMAANode.js';
 import { fxaa } from 'three/examples/jsm/tsl/display/FXAANode.js';
 import type { MeterSource } from './exposure-meter';
+import { worldPicture } from './held-draws';
 import { PhysicalSky } from './physical-sky';
 import { buildAmbientOcclusion, type AmbientOcclusionStage, type AoKind, type OcclusionNumbers, type ScreenSpaceOcclusion } from './post-ao';
 import { buildContactShadows, type ContactShadowsLight, type ContactShadowsStage } from './post-contact-shadows';
@@ -447,9 +448,10 @@ interface ScreenStages {
 function screenStages(renderer: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, scenePass: ScenePicture, lights: ScreenStageLights, plan: PostPlan, passes: string[], disposables: { dispose(): void }[], rooms: PictureRooms | null): ScreenStages {
   const { aoLight, contactLight, reflectionsLight } = lights;
   const stages: (AmbientOcclusionStage | ContactShadowsStage | ReflectionsStage)[] = [];
+  const world = worldPicture(scenePass);
   // The contact shadows first: the occlusion's history draws them when it carries them.
-  const contact = contactLight !== null ? buildContactShadows(renderer, scenePass, scene, contactLight, rooms, plan.pictures === true) : null;
-  const occlusion = aoLight !== null && plan.ao !== null ? buildAmbientOcclusion(renderer, plan.ao.kind, scenePass, camera, aoLight, plan.ao, contact?.carried ?? null, rooms) : null;
+  const contact = contactLight !== null ? buildContactShadows(renderer, world, scene, contactLight, rooms, plan.pictures === true) : null;
+  const occlusion = aoLight !== null && plan.ao !== null ? buildAmbientOcclusion(renderer, plan.ao.kind, world, camera, aoLight, plan.ao, contact?.carried ?? null, rooms) : null;
   if (occlusion !== null) {
     stages.push(occlusion);
     passes.push(plan.ao!.kind);
@@ -460,7 +462,7 @@ function screenStages(renderer: WebGPURenderer, scene: THREE.Scene, camera: THRE
   }
   if (reflectionsLight !== null && plan.reflections) {
     const aoDrawsRow = aoLight !== null && plan.ao !== null && aoLight.host === reflectionsLight;
-    stages.push(buildReflections(renderer, scenePass, scene, reflectionsLight, REFLECTION_LEVELS[plan.reflections.quality], plan.reflections.traced, aoLight === null, plan.aa === 'taau' && plan.motionTarget !== false ? scenePass.getTextureNode(MOTION_TARGET) : null, !aoDrawsRow, rooms, plan.reflections.view === true || plan.reflections.always === true));
+    stages.push(buildReflections(renderer, world, scene, reflectionsLight, REFLECTION_LEVELS[plan.reflections.quality], plan.reflections.traced, aoLight === null, plan.aa === 'taau' && plan.motionTarget !== false ? scenePass.getTextureNode(MOTION_TARGET) : null, !aoDrawsRow, rooms, plan.reflections.view === true || plan.reflections.always === true));
     passes.push('reflections');
   }
   disposables.push(...stages);

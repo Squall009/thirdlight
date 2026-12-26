@@ -117,6 +117,35 @@ describe('WorldMatrices', () => {
     expect(w.cycles).toBe(0);
   });
 
+  it('stands an entity at a place in the world whatever its parents, and at its transform again with the next one it is given', () => {
+    const w = new WorldMatrices();
+    w.add('a', null);
+    w.add('b', 'a');
+    w.add('c', 'b');
+    w.setLocal('a', [5, 0, 0], [0, Math.SQRT1_2, 0, Math.SQRT1_2], [2, 3, 2]);
+    w.setLocal('b', [1, 0, 0], [0, 0, 0, 1], [1, 1, 1]);
+    w.setLocal('c', [0, 0, 1], [0, 0, 0, 1], [1, 1, 1]);
+    w.update();
+    const p: number[] = [];
+    const matrix = (id: string): Float64Array => w.world.slice(w.indexOf(id)! * 16, w.indexOf(id)! * 16 + 16);
+    // Turned a quarter about +Y, twice as large, at (10, 20, 30).
+    const world = [0, 0, -2, 0, 0, 2, 0, 0, 2, 0, 0, 0, 10, 20, 30, 1];
+    expect(w.setWorld('b', world)).toBe(true);
+    w.update();
+    near(matrix('b'), world);
+    w.position('c', p);
+    near(p, [12, 20, 30]);
+    // The very transform it had: it counts as another than where it was put.
+    w.setLocal('b', [1, 0, 0], [0, 0, 0, 1], [1, 1, 1]);
+    w.update();
+    w.position('b', p);
+    near(p, [5, 0, -2]);
+    expect(w.setWorld('a', world)).toBe(true);
+    w.update();
+    near(matrix('a'), world);
+    expect(w.setWorld('nobody', world)).toBe(false);
+  });
+
   it('composes only what moved: an idle table composes nothing, a moved parent its subtree', () => {
     const w = new WorldMatrices();
     w.add('root', null);

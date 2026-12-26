@@ -47,6 +47,7 @@ import { registerClusterHeat } from './cluster-heat';
 import { registerClusteredLights } from './cluster-lights';
 import { registerFirstDraws } from './first-draws';
 import { registerProjectedDecals } from './projected-decals';
+import { installHeldDraws } from './held-draws';
 import { installLocalLightModes } from './local-lights';
 import { installTextureUnitGuard } from './texture-unit-guard';
 import { installAttributeRelease, installBindingRelease, installUnbuiltRelease, trackRenderer } from './dispose';
@@ -381,6 +382,8 @@ const BROWSER_DEPS: RendererFactoryDeps = {
     registerReflections();
     // And objects that take no local light (their material's mode variant per draw).
     installLocalLightModes(r as never);
+    // And objects held in the view (theirs per draw, which the steps above then vary further).
+    installHeldDraws(r as never);
     // Last, so it sees each draw's material as the scene gave it: a program past the GPU's texture units draws a fallback.
     installTextureUnitGuard(r as never);
     return r as unknown as NodeRendererLike;

@@ -30,6 +30,7 @@ Rides on a named node (a bone or any node) of another object's model, with an of
 - Cannot share an object with [`collider`](components-physics.md#component-collider): a physics body is posed by physics, not by a socket
 - Cannot share an object with [`controller`](components-physics.md#component-controller): a physics body is posed by physics, not by a socket
 - Cannot share an object with [`mover`](components-gameplay.md#component-mover): a physics body is posed by physics, not by a socket
+- Cannot share an object with [`viewAttach`](#component-viewAttach): a socket and the view would both place it
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -39,3 +40,31 @@ Rides on a named node (a bone or any node) of another object's model, with an of
 | `rotation` | quat | `[0,0,0,1]` |  | **Rotation offset.** The rotation from the node's (the Inspector shows degrees). (scripts read) |
 | `scale` | vec3 [x, y, z] | `[1,1,1]` | 0.001 – 1000, step 0.05 | **Scale.** Scale relative to the node. (scripts read) |
 | `attached` | bool | `true` |  | **Attached at start.** Rides on the node from the start (off: a script attaches it later with ctx.sockets.attach). (scripts read) |
+
+<a id="component-viewAttach"></a>
+## viewAttach — Held in the view
+
+Goes wherever a camera looks, at a fixed place in its picture: a tool or a weapon in front of a first person camera, a cockpit, a lantern. It never trails behind the view, is drawn in front of everything that is not held (so it never cuts into a wall) and casts no shadow. Its own position in the scene is not used.
+
+- Category: Object
+- Added: from "+ Add component", starting as `{"position":[0.2,-0.2,0.5]}`
+- On prefab objects: yes
+- Cannot share an object with [`collider`](components-physics.md#component-collider): the view places a held object every step; a physics body is posed by physics
+- Cannot share an object with [`controller`](components-physics.md#component-controller): the view places a held object every step; the player is moved by its controller
+- Cannot share an object with [`mover`](components-gameplay.md#component-mover): a mover and the view would both place it
+- Cannot share an object with [`patrol`](components-gameplay.md#component-patrol): a patrol and the view would both place it
+- Cannot share an object with [`gravity`](components-gameplay.md#component-gravity): a held object does not fall
+- Cannot share an object with [`faceMovement`](components-animation.md#component-faceMovement): the view turns a held object; it does not face its movement
+- Cannot share an object with [`netTransform`](components-scripting.md#component-netTransform): its server and the view would both place it
+- Cannot share an object with [`socketAttach`](#component-socketAttach): a socket and the view would both place it
+- Cannot share an object with [`virtualCamera`](components-camera.md#component-virtualCamera): a camera is not held in a view
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `camera` | object id (with `virtualCamera`), any scene |  |  | **Camera.** The virtual camera it is held in: it shows only while the view is there (none: whichever camera is live). (scripts read) |
+| `position` | vec3 [right, up, ahead] | `[0,0,0]` | -100 – 100, step 0.01, m | **Place.** Metres to the right, up and ahead of the camera. (scripts read and write) |
+| `rotation` | quat | `[0,0,0,1]` |  | **Rotation.** How it is turned from facing ahead: an object faces its +Z, as models are made (the Inspector shows degrees). (scripts read and write) |
+| `scale` | vec3 [x, y, z] | `[1,1,1]` | 0.001 – 1000, step 0.05 | **Scale.** Its size in the view (its own scale is not used). (scripts read and write) |
+| `fovY` | number |  | 1 – 179, step 1, deg | **Own field of view.** The vertical field of view it is drawn with, whatever the view's own is: it keeps its size while the view zooms, and its shape in a wide view (absent: the view's). (scripts read and write) |
+
+GameObject menu: Cameras → Object held in the view

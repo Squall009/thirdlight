@@ -534,6 +534,7 @@ const OWNED: readonly OwnedComponent[] = [
   'virtualCamera',
   'cameraPath',
   'socketAttach',
+  'viewAttach',
   'blockLayer',
   'blockFootprint',
   'behaviorGroup',
@@ -590,6 +591,7 @@ const REMOVABLE: readonly OwnedComponent[] = [
   'virtualCamera',
   'cameraPath',
   'socketAttach',
+  'viewAttach',
   'blockLayer',
   'blockFootprint',
   'behaviorGroup',
@@ -826,6 +828,7 @@ function validateSetComponentOne(
     component === 'virtualCamera' ||
     component === 'cameraPath' ||
     component === 'socketAttach' ||
+    component === 'viewAttach' ||
     component === 'blockLayer' ||
     component === 'blockFootprint' ||
     component === 'behaviorGroup' ||

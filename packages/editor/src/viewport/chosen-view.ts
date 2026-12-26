@@ -36,6 +36,8 @@ export interface ChosenViewHost {
   readonly shownIcons: () => Iterable<string>;
   /** The box round a structure object's cells where they stand: it draws nothing itself. */
   readonly structureBox: (id: string) => THREE.Box3 | null;
+  /** The object is held in a camera's view, which places it. */
+  readonly inView: (id: string) => boolean;
 }
 
 export class ChosenView {
@@ -49,9 +51,13 @@ export class ChosenView {
 
   /** The chosen objects a drag of the gizmo moves, first the one it stands on, and the plane it keeps to. */
   moved(mode: GizmoMode): { ids: string[]; lock: PlaneAxis | null } {
-    const { synced, flags, planes } = this.host;
+    const { synced, flags, planes, inView } = this.host;
+    const { primary } = this.selection;
+    const heldLeads = primary !== null && inView(primary);
+    // What is held in a view has its place there: it is moved alone, and stays when others are.
+    const withIt = (id: string): boolean => (heldLeads ? id === primary : !inView(id));
     // No gizmo on a folder (no transform) or a locked entity; one that can turn or scale leads those that cannot.
-    const canMove = (id: string): boolean => synced.has(id) && synced.get(id)!.kind !== 'folder' && flags().get(id)?.locked !== true;
+    const canMove = (id: string): boolean => synced.has(id) && synced.get(id)!.kind !== 'folder' && flags().get(id)?.locked !== true && withIt(id);
     const canLead = (id: string): boolean => {
       const free = transformFreedom(synced.get(id)!.components);
       return mode === 'rotate' ? free.turn !== 'none' : mode === 'scale' ? free.scale !== 'none' : true;
