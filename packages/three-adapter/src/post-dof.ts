@@ -50,7 +50,7 @@ import { staysSharp } from './sprite-mark';
 import { GOLDEN_ANGLE } from './surface-probes';
 
 const TSL: N = TSLTyped;
-const { Fn, If, Loop, abs, clamp, cos, float, floor, int, ivec2, max, min, perspectiveDepthToViewZ, select, sin, sqrt, uniform, uv, vec2, vec3, vec4 } = TSL;
+const { Fn, If, Loop, abs, clamp, cos, float, floor, int, ivec2, max, min, mix, perspectiveDepthToViewZ, select, sin, sqrt, uniform, uv, vec2, vec3, vec4 } = TSL;
 
 /** A disc's radius at full blur, as a share of the look's blur limit (itself a share of the picture's width). */
 const RADIUS_SHARE = 0.4;
@@ -160,7 +160,7 @@ export function buildDof(inputs: DofInputs): DofStage {
       rgb: clamp(c.rgb, 0, DOF_FAR_AWAY),
       alpha: clamp(c.a, 0, 1),
       // What is held in the view stays sharp, as if it stood in the focus: its depth says that it is held, not how far away it is.
-      at: select(isHeldAt(away, picture._cameraNear), lens.focus, away).toVar(),
+      at: mix(away, lens.focus, float(isHeldAt(away, picture._cameraNear))).toVar(),
       keeps: inputs.pictures ? staysSharp(scene.load(ivec2(texel)).a).toVar() : TSL.bool(false),
     };
   };

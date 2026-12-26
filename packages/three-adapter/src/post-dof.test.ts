@@ -4,6 +4,7 @@ import * as TSLTyped from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 
 import { DOF_TILE_MIN } from './dof-gather';
+import { HELD_DEPTH } from './held-draws';
 import { buildDof, type DofStage } from './post-dof';
 import { PictureRooms } from './picture-part';
 import { fragmentWgslOf, glslRenderer, wgslRenderer } from './test-wgsl';
@@ -97,6 +98,20 @@ describe('the depth of field', () => {
     const source = frame()[0]!;
     // Its colour, its distance and its mark, of four pixels.
     expect(programOf(wgslRenderer(), source.material).match(/textureLoad\(/g)).toHaveLength(12);
+    of.dispose();
+  });
+
+  it('takes what is held in the view as standing in the focus, whatever its depth says', () => {
+    const { of, frame } = stage();
+    const program = programOf(wgslRenderer(), frame()[0]!.material);
+    // Each of the four pixels' distances, as the pass goes on with them: the slice behind the near plane is the held one's.
+    const taken = [...program.matchAll(/(nodeVar\d+) = mix\( (nodeVar\d+), (object\.\w+), f32\( \( \2 < \( (object\.\w+) \/ ([\d.]+) \) \) \) \);/g)];
+    expect(taken).toHaveLength(4);
+    for (const [, is, away, focus, near, share] of taken) {
+      expect(Number(share)).toBeCloseTo(1 - HELD_DEPTH.share, 9);
+      expect(program).toContain(`${away} = ( - ( ( ${near} * `);
+      expect(program).toContain(`( ${is} - ${focus} )`);
+    }
     of.dispose();
   });
 
