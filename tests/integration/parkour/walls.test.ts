@@ -20,7 +20,7 @@ describe('a wall that may be climbed', () => {
   it('is taken hold of by pushing into it for a moment, climbed at the climb speed, and climbed over', async () => {
     const p = await play('single', sceneOf({}, START, [wall]), (s) => ({ y: s < 420 ? 1 : 0 }), 460);
     expect(p.errors).toEqual([]);
-    expect(movesOf(p.steps)).toEqual(['grab', 'wall', 'climbUp']);
+    expect(movesOf(p.steps)).toEqual(['wall', 'climbUp']);
     const at = firstOf(p.steps, 'wall');
     const [a, b] = [p.steps[at + 20]!, p.steps[at + 80]!];
     expect(b.y - a.y).toBeCloseTo(1, 2);
@@ -41,7 +41,7 @@ describe('a wall that may be climbed', () => {
   it('holds who stops, takes them slantwise at the same speed, and sets them down on the ground', async () => {
     // Up, a stop, up to the right, a stop, and down.
     const p = await play('single', sceneOf({}, START, [marked(block('wall-0001', [0, 3, -3], [4, 3, 1]), { walls: true })]), (s) => ({ y: s < 150 || between(s, 200, 260) ? 1 : between(s, 300, 500) ? -1 : 0, x: between(s, 200, 260) ? 1 : 0 }), 520);
-    expect(movesOf(p.steps)).toEqual(['grab', 'wall']);
+    expect(movesOf(p.steps)).toEqual(['wall']);
     expect(Math.hypot(p.steps[195]!.x - p.steps[155]!.x, p.steps[195]!.y - p.steps[155]!.y)).toBeLessThan(1e-3);
     const [a, b] = [p.steps[210]!, p.steps[250]!];
     expect(Math.hypot(b.x - a.x, b.y - a.y) * 3).toBeCloseTo(2, 2);
@@ -60,7 +60,7 @@ describe('a wall that may be climbed', () => {
     }
     const tower = { id: 'tower-0001', components: { transform: T([0, 3, -3.2]), collider: { shape: { type: 'cylinder', radius: 1.2, height: 6 } }, climbable: { walls: true } } };
     const t = await play('single', sceneOf({}, START, [tower]), round, 700);
-    expect(movesOf(t.steps)).toEqual(['grab', 'wall']);
+    expect(movesOf(t.steps)).toEqual(['wall']);
     expect(new Set(t.steps.slice(150).map((s) => Math.round(s.facing / 90) & 3)).size).toBe(4);
   });
 
@@ -84,7 +84,7 @@ describe('a wall that may be climbed', () => {
   it('is climbed as far as it goes where its top is closed', async () => {
     const lid = block('lid-0001', [0, 6.5, -2.2], [2, 0.5, 2]);
     const p = await play('single', sceneOf({}, START, [wall, lid]), (s) => ({ y: s < 500 ? 1 : 0 }), 520);
-    expect(movesOf(p.steps)).toEqual(['grab', 'wall']);
+    expect(movesOf(p.steps)).toEqual(['wall']);
     // Its head is under the lid.
     expect(p.steps[519]!.y).toBeGreaterThan(6 - 0.9 - 0.3);
     expect(p.steps[519]!.y).toBeLessThan(6 - 0.9);
@@ -100,7 +100,7 @@ describe('a wall that may not be climbed', () => {
       expect(movesOf(p.steps)).toEqual([]);
     }
     const any = await play('single', sceneOf({ wallClimb: 'any' }, START, [plain]), push, 100);
-    expect(movesOf(any.steps)).toEqual(['grab', 'wall']);
+    expect(movesOf(any.steps)).toEqual(['wall']);
   });
 });
 
@@ -109,7 +109,7 @@ describe('the page and the worker', () => {
     const scene = sceneOf({}, START, [wall]);
     const script = (s: number): Pressed => ({ y: s < 130 || between(s, 500, 900) ? 1 : 0, x: between(s, 150, 330) ? 1 : 0, jump: between(s, 400, 410) });
     const [page, worker] = await Promise.all([play('single', scene, script, 900), play('worker', scene, script, 900)]);
-    expect(movesOf(page.steps).slice(0, 4)).toEqual(['grab', 'wall', 'corner', 'wall']);
+    expect(movesOf(page.steps).slice(0, 3)).toEqual(['wall', 'corner', 'wall']);
     expect(worker.digests).toEqual(page.digests);
     expect(worker.errors).toEqual([]);
   });

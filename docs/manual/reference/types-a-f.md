@@ -279,8 +279,8 @@ type AnimatorMotion =
        * `speed`: the ground speed (m/s) the clip was authored for. When every
        * child has one, the tree reads its parameter as a ground speed and
        * scales time so the blended speed matches it (Unity's homogeneous
-       * speed): feet stay planted across the whole range, not only at the
-       * thresholds. `position`: where the graph editor draws the clip
+       * speed), below 0 as a speed the other way: feet stay planted across
+       * the whole range, not only at the thresholds. `position`: where the graph editor draws the clip
        * (editor-only).
        */
       children: AnimatorBlendChild[];
@@ -331,6 +331,13 @@ interface AnimatorState {
   /** Playback speed (× the speed parameter when there is one). */
   speed: number;
   speedParameter?: string;
+  /**
+   * A float parameter that says where in its clips the state is (0: their
+   * start, 1: their end), instead of time going on: a move the game times (a
+   * climb up a ledge), a charge, a door's opening. The speed counts for
+   * nothing then. Of a clip or a blend tree.
+   */
+  timeParameter?: string;
   loop: boolean;
   /** Where the editor draws the state. */
   position?: [number, number];

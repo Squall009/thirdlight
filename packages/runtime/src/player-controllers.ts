@@ -19,12 +19,12 @@
 import { character3DSettingsOf, controllerActionsOf, controllerMovementOf, controllerParkourOf, controllerPushOf, CONTROLLER_STANCES, controllerStancesOf, planeLockOf, pushForceOf, type ControllerStance } from '@thirdlight/project-model';
 
 import { actionPhase, type ActionFrame } from './actions';
-import type { Steering } from './character-moves';
 import { clipMessage, EngineFailure } from './errors';
 import { DuplicateMoveError, PhaseViolationError } from './guard';
 import {
   validateCharacterMoveResult3D,
   type CharacterMoveResult3D,
+  type CharacterParkourState,
   type CharacterState3D,
   type PhysicsPort3D,
   type PhysicsPlane,
@@ -34,7 +34,7 @@ import {
 import type { BodyMeeting3D, CharacterPush3D } from './ports-bodies';
 import type { EntityV3 } from '@thirdlight/project-model';
 import { capsuleAtHeight, character3DOf, character3DPhysicsOf, playerCapsuleOf } from './scene-set';
-import type { Character3DStatus } from './character-moves';
+import type { Character3DStatus, Steering } from './character-moves';
 import type { CapsuleControl, GameplaySettings, PlayerCapsule, SimulationPhase, TransformState } from './types';
 
 /** A physics port throw/validation failure (fail-stop `physics_port_error`). */
@@ -342,7 +342,12 @@ export class PlayerControllers {
 
   /** The object a controller holds on to with its hands, or passes over with them (null: none): it moves with it as with its ground. */
   heldEntityId(id: string): string | null {
-    return this.host.status3D(id)?.parkour?.object ?? null;
+    return this.parkour(id)?.object ?? null;
+  }
+
+  /** What a controller does with its hands: the ledge, wall or obstacle it holds or passes (null: nothing). */
+  parkour(id: string): CharacterParkourState | null {
+    return this.host.status3D(id)?.parkour ?? null;
   }
 
   /** A controller's last applied move (per step) and the way it faces (degrees). */

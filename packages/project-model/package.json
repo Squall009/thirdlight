@@ -18,6 +18,7 @@
     "./fluid-flow": "./src/fluid-flow.ts",
     "./input": "./src/input.ts",
     "./graph": "./src/graph.ts",
+    "./animator-feeds": "./src/animator-feeds.ts",
     "./animator-graph": "./src/animator-graph.ts",
     "./effects": "./src/effects.ts",
     "./effect-graph-kinds": "./src/effect-graph-kinds.ts",

@@ -287,12 +287,12 @@ button, input, select, textarea { font-family: inherit; }
 .tl-toolbar__brand { font-weight: 700; letter-spacing: .03em; margin-right: 8px; }
 .tl-toolbar__group { display: flex; gap: 6px; }
 .tl-toolbar__spacer { flex: 1; }
-.tl-btn { background: var(--surface-2); color: var(--text); border: 1px solid var(--line);
+.tl-btn, .tl-button { background: var(--surface-2); color: var(--text); border: 1px solid var(--line);
   border-radius: var(--radius); padding: 5px 10px; cursor: pointer; font-size: 12px; transition: background .1s, border-color .1s; }
-.tl-btn:hover:not(:disabled) { background: var(--surface-3); border-color: var(--line-strong); }
-.tl-btn:disabled { opacity: .45; cursor: default; }
+.tl-btn:hover:not(:disabled), .tl-button:hover:not(:disabled) { background: var(--surface-3); border-color: var(--line-strong); }
+.tl-btn:disabled, .tl-button:disabled { opacity: .45; cursor: default; }
 .tl-btn.is-active { background: var(--select); border-color: var(--select); color: #fff; }
-.tl-btn--small { padding: 3px 8px; font-size: 11px; }
+.tl-btn--small, .tl-button { padding: 3px 8px; font-size: 11px; }
 .tl-btn--play { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); font-weight: 600; padding: 5px 14px; }
 .tl-btn--play:hover:not(:disabled) { background: rgba(79, 211, 122, .26); border-color: var(--ok); }
 .tl-btn--stop { background: var(--err-bg); border-color: var(--err); color: var(--err); font-weight: 600; padding: 5px 14px; }
@@ -748,6 +748,8 @@ input.tl-inspector__name:hover, input.tl-inspector__name:focus { border-color: v
 .tl-animator__label { fill: #e3e8f2; font-size: 12px; pointer-events: none; user-select: none; }
 .tl-animator__side { width: 320px; flex: none; display: flex; flex-direction: column; gap: 10px; font-size: 12px; }
 .tl-animator__row { display: flex; gap: 4px; align-items: center; margin: 2px 0; }
+.tl-animator__row > .tl-input { min-width: 0; }
+.tl-animator__row > select.tl-input { flex: none; }
 .tl-animator__layers { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 .tl-animator__layers .is-active { outline: 2px solid #f2b544; }
 .tl-animator__bones { max-height: 220px; overflow-y: auto; border: 1px solid rgba(255, 255, 255, 0.12); padding: 4px; }

@@ -336,6 +336,16 @@ export class SpringBones {
     return this.bound.reduce((n, b) => n + b.bones.length, 0);
   }
 
+  /** The joints themselves: once the clips posed them, their own rotations are written here. */
+  bones(): THREE.Object3D[] {
+    return this.bound.flatMap((b) => b.bones);
+  }
+
+  /** The bones whose world matrices are read here: those the joints hang on and keep off, and those above them. */
+  reads(): readonly THREE.Object3D[] {
+    return this.order;
+  }
+
   /** Links between neighbours at the same depth, their distances from the pose at rest (the constructor's). */
   private bindLinks(index: ReadonlyMap<number, number>): void {
     if (this.set.rings.length === 0) return;
@@ -431,7 +441,7 @@ export class SpringBones {
     return this.shown > 0;
   }
 
-  /** The clips' own rotations back on the joints: before the animator's next pose (it writes only what changed). */
+  /** The clips' own rotations back on the joints: before the animator's next pose (a joint no clip moves keeps what it has). */
   restore(): void {
     if (!this.turned) return;
     for (const b of this.bound) for (let k = 0; k < b.bones.length; k += 1) b.bones[k]!.quaternion.copy(b.clip[k]!);
@@ -481,6 +491,8 @@ export class SpringBones {
     this.root.updateWorldMatrix(true, false);
     _qr.setFromRotationMatrix(_m.extractRotation(this.root.matrixWorld));
     for (const o of this.order) {
+      // Placed already by what poses the model (model-pose.ts), which leaves the bones' own transforms at rest.
+      if (!o.matrixWorldAutoUpdate) continue;
       if (o.matrixAutoUpdate) o.updateMatrix();
       o.matrixWorld.multiplyMatrices(o.parent!.matrixWorld, o.matrix);
     }

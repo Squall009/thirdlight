@@ -7,9 +7,10 @@
  *
  * Browser-only (React).
  */
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useId, useState, type JSX } from 'react';
 import type * as THREE from 'three';
 import type { AnimatorClipRef, AnimatorController, AnimatorLayer, AnimatorParameter, AnimatorState, AnimatorTransition, SpriteSheet } from '@thirdlight/project-model';
+import { CHARACTER_FEEDS } from '@thirdlight/project-model/animator-feeds';
 import { motionClips } from '@thirdlight/project-model/animator-graph';
 import { MAX_ANIMATOR_LAYERS } from '@thirdlight/project-model/limits';
 import type { PreviewObject } from '../../viewport/preview-subjects';
@@ -428,20 +429,28 @@ export function LayerSettings({ layer, parameters, bones, onChange, onRemove }: 
   );
 }
 
+/** What the engine sets on a player character's animators, by the parameter's name. */
+const FEEDS = new Map(CHARACTER_FEEDS.map((f) => [f.name, f]));
+const feedNote = (x: AnimatorParameter): string | undefined => {
+  const feed = FEEDS.get(x.name);
+  return feed?.type === x.type ? `Set by the engine on a player character: ${feed.tells}.` : undefined;
+};
+
 export function ParameterList({ controller, onSave }: { controller: AnimatorController; onSave: (c: AnimatorController) => void }): JSX.Element {
   const [name, setName] = useState('');
   const [type, setType] = useState<AnimatorParameter['type']>('float');
+  const listId = useId();
   const graphs = [controller, ...(controller.layers ?? [])];
   const used = (n: string): boolean =>
     (controller.layers ?? []).some((l) => l.weightParameter === n) ||
     graphs.some((g) => g.transitions.some((t) => t.conditions.some((c) => c.parameter === n))) ||
-    graphs.some((g) => g.states.some((s) => s.speedParameter === n || (s.motion.kind === 'blend1d' && s.motion.parameter === n)));
+    graphs.some((g) => g.states.some((s) => s.speedParameter === n || s.timeParameter === n || (s.motion.kind === 'blend1d' && s.motion.parameter === n)));
   return (
     <div aria-label="animator parameters">
       <div className="tl-panel__title">Parameters</div>
       {controller.parameters.map((x, i) => (
         <div className="tl-animator__row" key={x.name}>
-          <span className="tl-animator__param">
+          <span className="tl-animator__param" title={feedNote(x)}>
             {x.name} <small>{x.type}</small>
           </span>
           {x.type === 'bool' && <input type="checkbox" aria-label={`parameter ${x.name} default`} checked={x.default === true} onChange={(e) => onSave({ ...controller, parameters: controller.parameters.map((q, j) => (j === i ? { ...q, default: e.target.checked } : q)) })} />}
@@ -461,7 +470,26 @@ export function ParameterList({ controller, onSave }: { controller: AnimatorCont
         </div>
       ))}
       <div className="tl-animator__row">
-        <input className="tl-input" aria-label="new parameter name" placeholder="name" value={name} onChange={(e) => setName(e.target.value)} />
+        <input
+          className="tl-input"
+          aria-label="new parameter name"
+          placeholder="name"
+          title="Any name, or one the engine sets on a player character (in the list)"
+          list={listId}
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+            const feed = FEEDS.get(e.target.value);
+            if (feed !== undefined) setType(feed.type);
+          }}
+        />
+        <datalist id={listId}>
+          {CHARACTER_FEEDS.filter((f) => !controller.parameters.some((x) => x.name === f.name)).map((f) => (
+            <option key={f.name} value={f.name}>
+              {f.tells}
+            </option>
+          ))}
+        </datalist>
         <select className="tl-input" aria-label="new parameter type" value={type} onChange={(e) => setType(e.target.value as AnimatorParameter['type'])}>
           <option value="float">float</option>
           <option value="int">int</option>

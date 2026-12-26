@@ -2,11 +2,12 @@
  * The animators of the loaded objects: start times (authored, or random
  * from the game's seed) and the script handle's play().
  */
-import type { EntityV3 } from '@thirdlight/project-model';
+import { CHARACTER_FEEDS, type EntityV3 } from '@thirdlight/project-model';
 import { describe, expect, it } from 'vitest';
 
 import type { AnimatorControllerLike } from './animator';
 import { AnimatorSystem } from './animator-system';
+import type { CharacterParkourState } from './ports';
 
 const CONTROLLER: AnimatorControllerLike = {
   controllerId: 'npc',
@@ -94,6 +95,39 @@ describe('animator start times', () => {
     stance = 2;
     s.step();
     expect(h.get('stance')).toBe(2);
+  });
+
+  it("a player character's animator is told what its hands do: the move by its number, how far it is and how fast it goes", () => {
+    const hands: AnimatorControllerLike = {
+      ...CONTROLLER,
+      controllerId: 'hands',
+      parameters: [{ name: 'parkour', type: 'int', default: 0 }, ...['parkourProgress', 'parkourAlong', 'parkourUp'].map((name) => ({ name, type: 'float' as const, default: 0 }))],
+    };
+    let parkour: CharacterParkourState | null = null;
+    const s = new AnimatorSystem([hands], { hz: 60, parkourOf: (id) => (id === 'player' ? parkour : null), seed: 0, characterIds: () => ['player'], transformOf: () => undefined, grounded: () => true, inactive: () => new Set(), stepIndex: () => 0, rigOf: () => null, worldMatrix: () => false, warn: () => undefined });
+    s.add([{ id: 'player', name: 'player', components: { animator: { controller: 'hands' } } } as unknown as EntityV3]);
+    const told = (now: CharacterParkourState | null): unknown[] => {
+      parkour = now;
+      s.step();
+      return ['parkour', 'parkourProgress', 'parkourAlong', 'parkourUp'].map((name) => s.control.of('player')!.get(name));
+    };
+    const moves = ['grab', 'hang', 'corner', 'climbUp', 'jumpUp', 'leap', 'wall', 'vault'] as const;
+    expect(told(null)).toEqual([0, 1, 0, 0]);
+    expect(moves.map((move) => told({ move, object: 'crate', progress: 0.5, along: -1, up: 2 }))).toEqual(moves.map((_, i) => [i + 1, 0.5, -1, 2]));
+    expect(told(null)).toEqual([0, 1, 0, 0]);
+  });
+
+  it('sets every parameter the editor says it sets', () => {
+    const unset = { float: 99, int: 99, bool: false, trigger: undefined };
+    const told: AnimatorControllerLike = { ...CONTROLLER, controllerId: 'told', parameters: CHARACTER_FEEDS.map(({ name, type }) => ({ name, type, ...(type === 'trigger' ? {} : { default: unset[type] }) })) };
+    let grounded = false;
+    const s = new AnimatorSystem([told], { hz: 60, seed: 0, characterIds: () => ['player'], transformOf: () => undefined, grounded: () => grounded, inactive: () => new Set(), stepIndex: () => 0, rigOf: () => null, worldMatrix: () => false, warn: () => undefined });
+    s.add([{ id: 'player', name: 'player', components: { animator: { controller: 'told' } } } as unknown as EntityV3]);
+    s.step();
+    grounded = true;
+    s.step();
+    const h = s.control.of('player')!;
+    for (const { name, type } of CHARACTER_FEEDS) expect(h.get(name), name).toSatisfy((v: unknown) => (type === 'bool' || type === 'trigger' ? v === true : v !== 99));
   });
 
   it('the script handle plays a state from a normalized time', () => {

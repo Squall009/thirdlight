@@ -192,6 +192,7 @@ function stateNode(s: AnimatorState, position: GraphPoint, collapsed: boolean): 
   // A matching state goes on until it is left: its node has no such field.
   if (!s.loop && s.motion.kind !== 'match') data['loop'] = false;
   if (s.speedParameter !== undefined) data['speedParameter'] = s.speedParameter;
+  if (s.timeParameter !== undefined) data['timeParameter'] = s.timeParameter;
   if (s.motion.kind === 'clip') Object.assign(data, clipData(s.motion.clip));
   if (s.motion.kind === 'blend1d') data['parameter'] = s.motion.parameter;
   if (s.motion.kind === 'sprite') data['animation'] = s.motion.animation;
@@ -370,7 +371,8 @@ function writeLayer(c: AnimatorController, layer: number, graph: GraphData): Ani
     } else motion = { kind: 'empty' };
     const name = str(d['name']) || prev?.name || stateName(motion);
     const speedParameter = str(d['speedParameter']);
-    states.push({ id: n.id, name, motion, speed: numOr(d['speed'], 1), ...(speedParameter !== '' ? { speedParameter } : {}), loop: d['loop'] !== false, position: [n.position[0], n.position[1]] });
+    const timeParameter = str(d['timeParameter']);
+    states.push({ id: n.id, name, motion, speed: numOr(d['speed'], 1), ...(speedParameter !== '' ? { speedParameter } : {}), ...(timeParameter !== '' ? { timeParameter } : {}), loop: d['loop'] !== false, position: [n.position[0], n.position[1]] });
   }
 
   // Transition pairs: kept transitions in their order, then one new transition per new pair.

@@ -78,6 +78,7 @@ const STATE_COMMON_FIELDS = [
   { key: 'loop', label: 'Loop', type: 'boolean', default: true },
 ] as const;
 const SPEED_PARAMETER_FIELD = { key: 'speedParameter', label: '× parameter', type: 'string', default: '', maxLength: 64 } as const;
+const TIME_PARAMETER_FIELD = { key: 'timeParameter', label: 'Time from', type: 'string', default: '', maxLength: 64, insteadOf: 'speed' } as const;
 const CLIP_FIELDS = [
   { key: 'clip', label: 'Clip', type: 'string', default: '', maxLength: 128 },
   { key: 'duration', label: 'Length (s)', type: 'number', default: 1, min: 0.001, max: 600 },
@@ -87,7 +88,7 @@ const CLIP_FIELDS = [
 const ANIMATOR_NODES: GraphKindDef['nodes'] = [
   { type: 'entry', label: 'Entry', category: 'States', description: 'Where the layer starts: its wire names the first state.', inputs: [], outputs: [{ id: 'out', label: 'start', type: 'transition', single: true }], max: 1, required: true, fixed: true },
   { type: 'any', label: 'Any State', category: 'States', description: 'Its transitions may fire from every state of the layer.', inputs: [], outputs: [{ id: 'out', label: 'any', type: 'transition' }], max: 1, required: true, fixed: true },
-  { type: 'state', label: 'State', category: 'States', description: 'Plays one clip.', ...TRANSITION_PORTS, titleField: 'name', fields: [CLIP_FIELDS[0], STATE_COMMON_FIELDS[0], STATE_COMMON_FIELDS[1], STATE_COMMON_FIELDS[2], SPEED_PARAMETER_FIELD, CLIP_FIELDS[1], CLIP_FIELDS[2]] },
+  { type: 'state', label: 'State', category: 'States', description: 'Plays one clip.', ...TRANSITION_PORTS, titleField: 'name', fields: [CLIP_FIELDS[0], STATE_COMMON_FIELDS[0], STATE_COMMON_FIELDS[1], STATE_COMMON_FIELDS[2], SPEED_PARAMETER_FIELD, TIME_PARAMETER_FIELD, CLIP_FIELDS[1], CLIP_FIELDS[2]] },
   {
     type: 'blend',
     label: 'Blend tree',
@@ -95,7 +96,7 @@ const ANIMATOR_NODES: GraphKindDef['nodes'] = [
     description: 'Blends clips by a float or int parameter (double-click to open its clips).',
     ...TRANSITION_PORTS,
     titleField: 'name',
-    fields: [{ key: 'parameter', label: 'Blend by', type: 'string', default: '', maxLength: 64 }, STATE_COMMON_FIELDS[0], STATE_COMMON_FIELDS[1], STATE_COMMON_FIELDS[2], SPEED_PARAMETER_FIELD],
+    fields: [{ key: 'parameter', label: 'Blend by', type: 'string', default: '', maxLength: 64 }, STATE_COMMON_FIELDS[0], STATE_COMMON_FIELDS[1], STATE_COMMON_FIELDS[2], SPEED_PARAMETER_FIELD, TIME_PARAMETER_FIELD],
   },
 ];
 const ANIMATOR_PORT_TYPES: GraphKindDef['portTypes'] = [{ id: 'transition', label: 'transition', color: '#9fb4d6' }];

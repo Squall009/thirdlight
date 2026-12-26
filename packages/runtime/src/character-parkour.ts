@@ -21,7 +21,7 @@ import { controllerCapsuleOf, controllerCapsuleOffsetZ, controllerParkourOf, typ
 import { angleDelta, turnToward } from './character-moves';
 import { ClimbProbe, rightOf, type Allows, type Ledge, type WallHold } from './climb-probe';
 import { ParkourHolds, type Along } from './parkour-holds';
-import { eased, hop, isFree, lengthOf, ontoTop, overObstacle, routeLength, timed, type ParkourBody, type Route } from './parkour-routes';
+import { eased, hop, isFree, lengthOf, ontoTop, overObstacle, routeLength, shareDone, timed, type ParkourBody, type Route } from './parkour-routes';
 
 import type { JumpPhase } from './actions';
 import type { ClimbPart, GroundDir } from './climb-marks';
@@ -92,6 +92,8 @@ interface Plan {
   readonly object: string;
   /** Its places, one a step, as if what it goes by stood still. */
   readonly path: Route;
+  /** How much of it is done at each of them (absent: evenly over its steps). */
+  readonly done?: readonly number[];
   /** The way it faces at the start, and how far it turns. */
   readonly yaw: number;
   readonly turn: number;
@@ -228,8 +230,13 @@ export class CharacterParkour {
     const object = this.object;
     if (object === null) return null;
     const p = this.plan;
-    if (p !== null) return { move: p.move, object, progress: p.step / (p.path.length - 1), along: 0, up: 0 };
-    return { move: this.ledge !== null ? 'hang' : 'wall', object, progress: 0, along: this.along, up: this.up };
+    if (p === null) return { move: this.ledge !== null ? 'hang' : 'wall', object, progress: 1, along: this.along, up: this.up };
+    const share = p.step / (p.path.length - 1);
+    const from = p.path[Math.max(0, p.step - 1)]!;
+    const to = p.path[p.step]!;
+    // To its right as it faces now.
+    const yaw = p.yaw + p.turn * share;
+    return { move: p.move, object, progress: p.done?.[p.step] ?? share, along: ((to.z - from.z) * Math.sin(yaw) - (to.x - from.x) * Math.cos(yaw)) * this.t.hz, up: (to.y - from.y) * this.t.hz };
   }
 
   /** It holds nothing and remembers nothing (a placement, a restart, switched off). */
@@ -255,7 +262,9 @@ export class CharacterParkour {
     if (this.plan !== null) return this.follow(h, i, this.plan);
     if (this.ledge !== null) return this.hang(h, i, this.ledge);
     if (this.wall !== null) return this.climb(h, i, this.wall);
-    if (i.busy || this.wait > 0) return null;
+    // It lets things be for a moment after it let go, but a jump from the ground is a new wish.
+    const jumps = i.grounded && i.wantsJump;
+    if (i.busy || (this.wait > 0 && !jumps)) return null;
     // Where nothing is marked, a character that takes only what is marked casts no ray.
     const may = (take: ParkourTake, part: ClimbPart): boolean => take === 'any' || (take === 'marked' && climb?.marks?.any(part) === true);
     const ledges = may(this.s.ledgeGrab, 'ledges');
@@ -265,7 +274,7 @@ export class CharacterParkour {
       this.leaning = 0;
       return ledges || walls || vault ? this.fromAir(h, i, ledges, walls, vault) : null;
     }
-    if (i.wantsJump) return ledges || walls || vault ? this.fromGround(h, i, ledges, walls, vault) : null;
+    if (jumps) return ledges || walls || vault ? this.fromGround(h, i, ledges, walls, vault) : null;
     return walls ? this.lean(h, i) : null;
   }
 
@@ -297,7 +306,7 @@ export class CharacterParkour {
       }
     }
     if (!walls || i.vy > RISING) return null;
-    return this.takeWall(h, i, dir, reach, [0], 'grab');
+    return this.takeWall(h, i, dir, reach, [0], 'wall');
   }
 
   /** A jump on the ground: over an obstacle, onto a ledge, up to one, or onto a wall to climb; the lowest that can be done. */
@@ -338,7 +347,7 @@ export class CharacterParkour {
     this.leaning += 1;
     if (this.leaning < this.steps(LEAN_S)) return null;
     this.leaning = 0;
-    return this.takeWall(h, i, dir, reach, WALL_STARTS_M, 'grab');
+    return this.takeWall(h, i, dir, reach, WALL_STARTS_M, 'wall');
   }
 
   /** The wall straight before its chest, with its hands on it too. */
@@ -349,13 +358,13 @@ export class CharacterParkour {
   }
 
   /** Onto the wall before it, the least of `starts` (m) over where it is. */
-  private takeWall(h: ParkourHolds, i: ParkourInput, dir: GroundDir, reach: number, starts: readonly number[], move: 'grab' | 'jumpUp'): ParkourStep | null {
+  private takeWall(h: ParkourHolds, i: ParkourInput, dir: GroundDir, reach: number, starts: readonly number[], move: 'wall' | 'jumpUp'): ParkourStep | null {
     const w = this.wallBefore(h, i, dir, reach);
     if (w === null) return null;
     for (const up of starts) {
       const at = h.beside(w, i.o.y + up);
-      const path = move === 'grab' ? this.closeIn(h, i, at, CATCH_MAX_S) : hop(i.o, at, this.t.gravity, this.t.hz);
-      if (path !== null && (move === 'grab' || isFree(h.queries, this.b.id, path))) return this.begin(h, i, move, w.id, path, inward(w.out), { wall: w });
+      const path = move === 'wall' ? this.closeIn(h, i, at, CATCH_MAX_S) : hop(i.o, at, this.t.gravity, this.t.hz);
+      if (path !== null && (move === 'wall' || isFree(h.queries, this.b.id, path))) return this.begin(h, i, move, w.id, path, inward(w.out), { wall: w });
     }
     return null;
   }
@@ -386,7 +395,7 @@ export class CharacterParkour {
     // From a hang it takes the whole time; a lower edge is quicker.
     const whole = this.b.handsAbove + this.b.feetBelowOrigin + this.b.gap + this.b.radius;
     const seconds = this.s.climbUpTime * Math.min(1, Math.max(PULL_UP_MIN, routeLength(route) / whole));
-    return this.begin(h, i, 'climbUp', e.id, timed(route, this.steps(seconds), eased), inward(e.out), {});
+    return this.begin(h, i, 'climbUp', e.id, timed(route, this.steps(seconds), eased), inward(e.out), {}, { edge: e, depth: null });
   }
 
   /** Over an obstacle at most `depth` deep that it moves toward along `dir`, or `onto` it. It goes on as fast as it came. */
@@ -404,7 +413,8 @@ export class CharacterParkour {
     const before = route[route.length - 2]!;
     const flat = Math.max(1e-6, Math.hypot(last.x - before.x, last.z - before.z));
     const down = over !== null && !over.lands ? ((last.y - before.y) / flat) * speed : 0;
-    return this.begin(h, i, 'vault', e.id, timed(route, this.steps(routeLength(route) / fast)), dir, { velocity: { x: dir.x * speed, y: down, z: dir.z * speed } });
+    const path = timed(route, this.steps(routeLength(route) / fast));
+    return this.begin(h, i, over !== null ? 'vault' : 'climbUp', e.id, path, dir, { velocity: { x: dir.x * speed, y: down, z: dir.z * speed } }, { edge: e, depth: over?.depth ?? null });
   }
 
   /** Through the air to hang from an edge. */
@@ -415,14 +425,14 @@ export class CharacterParkour {
     return isFree(h.queries, this.b.id, path) ? this.begin(h, i, move, e.id, path, inward(e.out), { ledge: e }) : null;
   }
 
-  private begin(h: ParkourHolds, i: ParkourInput, move: ParkourMove, object: string, path: Route, face: GroundDir, end: Pick<Plan, 'ledge' | 'wall' | 'velocity'>): ParkourStep {
+  private begin(h: ParkourHolds, i: ParkourInput, move: ParkourMove, object: string, path: Route, face: GroundDir, end: Pick<Plan, 'ledge' | 'wall' | 'velocity'>, over?: { readonly edge: Ledge; readonly depth: number | null }): ParkourStep {
     this.ledge = null;
     this.wall = null;
     this.leaning = 0;
     // On a plane it stays on it: what it holds is where the plane crosses it.
     const plane = i.plane;
     const flat = plane === null ? path : path.map((p) => (plane.axis === 'x' ? { x: i.o.x, y: p.y, z: p.z } : { x: p.x, y: p.y, z: i.o.z }));
-    const plan: Plan = { move, object, path: flat, yaw: i.yaw, turn: angleDelta(i.yaw, Math.atan2(face.x, face.z)), ...end, step: 0, drift: STILL };
+    const plan: Plan = { move, object, path: flat, yaw: i.yaw, turn: angleDelta(i.yaw, Math.atan2(face.x, face.z)), ...end, ...(over !== undefined ? { done: shareDone(this.b, flat, over.edge, over.depth) } : {}), step: 0, drift: STILL };
     this.plan = plan;
     return this.follow(h, i, plan);
   }

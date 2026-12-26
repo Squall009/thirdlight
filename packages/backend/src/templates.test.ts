@@ -428,18 +428,47 @@ describe('the 3D starters', () => {
     expect(undo['error']?.code ?? undo['code'], JSON.stringify(undo).slice(0, 600)).toBe('history_empty');
   }, 120000);
 
-  it('the motion starter: its setup brings the recorded motion on the character\'s rig, the animator that matches it and a script already trusted', async () => {
+  /** A project made from a template: what the picker lists of it, its content, its objects by name and a command on it. */
+  const madeFrom = async (template: string, projectId: string) => {
     const res = await fetch(`${base}/api/v1/templates`, { headers: { authorization: `Bearer ${ADMIN}` } });
-    const listed = ((await res.json()) as { templates: Array<{ id: string; name: string; packs: string[]; picture?: string }> }).templates.find((t) => t.id === 'starter-motion')!;
-    expect(listed).toMatchObject({ name: 'Motion starter', packs: [] });
-    expect(listed.picture).toMatch(/^data:image\/webp;base64,/);
-    const made = await fetch(`${base}/api/v1/admin/projects`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json' }, body: JSON.stringify({ projectId: 'mo', name: 'Motion', template: 'starter-motion' }) });
+    const listed = ((await res.json()) as { templates: Array<{ id: string; name: string; packs: string[]; picture?: string }> }).templates.find((t) => t.id === template)!;
+    const made = await fetch(`${base}/api/v1/admin/projects`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json' }, body: JSON.stringify({ projectId, name: projectId, template }) });
     expect(made.status, (await made.clone().text()).slice(0, 600)).toBe(201);
-    const call = (op: string, args?: Record<string, unknown>, extra?: Record<string, unknown>): Promise<Record<string, any>> => callOn('mo', op, args, extra);
-    const read = backend._test.service.readCapturedV3('mo');
+    const read = backend._test.service.readCapturedV3(projectId);
     if (!read.ok) throw new Error('no project');
     const content = read.read.content as unknown as Record<string, any>;
-    const asset = (id: string): Record<string, any> => content['assets'].find((a: { assetId: string }) => a.assetId === id);
+    const entities = (read.read.scene as { entities: unknown }).entities as { id: string; name: string; components: Record<string, any> }[];
+    return {
+      listed,
+      content,
+      entities,
+      asset: (id: string): Record<string, any> => content['assets'].find((a: { assetId: string }) => a.assetId === id),
+      named: (n: string): { id: string; components: Record<string, any> } => entities.find((e) => e.name === n)!,
+    };
+  };
+  /** The one script a template brings: published, its source the readable file beside the setup, which compiles and type-checks. */
+  const expectScript = async (template: string, projectId: string, behaviorId: string, content: Record<string, any>): Promise<void> => {
+    expect(content['behaviors'].map((b: Record<string, any>) => [b['behaviorId'], b['source'] !== null])).toEqual([[behaviorId, true]]);
+    const text = readFileSync(join(REPO_ROOT, 'templates', template, 'setup', 'scripts', behaviorId, 'src', 'index.ts'), 'utf8');
+    const check = await fetch(`${base}/api/v1/projects/${projectId}/content/behaviors/source`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json', origin: AUTHORING_ORIGIN }, body: JSON.stringify({ check: true, behaviorId, container: { files: [{ path: 'src/index.ts', text }] } }) });
+    const checked = (await check.json()) as Record<string, any>;
+    expect(checked, JSON.stringify(checked).slice(0, 900)).toMatchObject({ compiled: true, typeChecked: true });
+    expect(content['behaviors'][0].source.sourceDigest).toBe(checked['sourceDigest']);
+  };
+  /** How a starter leaves a new project: no problem to show, nothing to upgrade, nothing to undo. */
+  const expectReady = async (template: string, projectId: string): Promise<void> => {
+    const problems = await fetch(`${base}/api/v1/projects/${projectId}/problems`, { headers: { authorization: `Bearer ${ADMIN}`, origin: AUTHORING_ORIGIN } });
+    expect(((await problems.json()) as { problems: unknown[] }).problems).toEqual([]);
+    expectCurrent(template, join(dataRoot, 'projects', projectId));
+    const q = await callOn(projectId, 'queryProject');
+    const undo = await callOn(projectId, 'undo', {}, { expectedRevision: q['revision'], requestId: `req-${'e'.repeat(32)}` });
+    expect(undo['error']?.code ?? undo['code'], JSON.stringify(undo).slice(0, 600)).toBe('history_empty');
+  };
+
+  it('the motion starter: its setup brings the recorded motion on the character\'s rig, the animator that matches it and a script already trusted', async () => {
+    const { listed, content, asset, named } = await madeFrom('starter-motion', 'mo');
+    expect(listed).toMatchObject({ name: 'Motion starter', packs: [] });
+    expect(listed.picture).toMatch(/^data:image\/webp;base64,/);
     expect(asset('movement')).toMatchObject({ clipsFor: 'starter-character' });
     // Every clip the animator names is in the file it names, as long as it says.
     const states = content['animators'][0].states as { id: string; motion: Record<string, any> }[];
@@ -447,24 +476,38 @@ describe('the 3D starters', () => {
     expect(matched).toMatchObject({ kind: 'match', root: 'root', feet: ['foot_L', 'foot_R'] });
     const recorded = clipsInGlb(readFileSync(join(REPO_ROOT, 'templates', 'starter-motion', 'setup', 'assets', 'Movement.glb')));
     expect(matched['clips']).toEqual(recorded.map((c) => ({ assetId: 'movement', ...c })));
-    const entities = (read.read.scene as { entities: unknown }).entities as { id: string; name: string; components: Record<string, any> }[];
-    const named = (n: string): { id: string; components: Record<string, any> } => entities.find((e) => e.name === n)!;
     const player = named('Player');
     expect(player.components['animator']).toMatchObject({ controller: 'walker' });
     expect(named('Follow camera').components['virtualCamera']).toMatchObject({ rig: 'follow', target: player.id });
-    // The script is published, its source the readable file beside the setup, and on the player.
-    expect(content['behaviors'].map((b: Record<string, any>) => [b['behaviorId'], b['source'] !== null])).toEqual([['switch-movement', true]]);
     expect(player.components['behavior']).toMatchObject({ behaviorId: 'switch-movement' });
-    const text = readFileSync(join(REPO_ROOT, 'templates', 'starter-motion', 'setup', 'scripts', 'switch-movement', 'src', 'index.ts'), 'utf8');
-    const check = await fetch(`${base}/api/v1/projects/mo/content/behaviors/source`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json', origin: AUTHORING_ORIGIN }, body: JSON.stringify({ check: true, behaviorId: 'switch-movement', container: { files: [{ path: 'src/index.ts', text }] } }) });
-    const checked = (await check.json()) as Record<string, any>;
-    expect(checked, JSON.stringify(checked).slice(0, 900)).toMatchObject({ compiled: true, typeChecked: true });
-    expect(content['behaviors'][0].source.sourceDigest).toBe(checked['sourceDigest']);
-    const problems = await fetch(`${base}/api/v1/projects/mo/problems`, { headers: { authorization: `Bearer ${ADMIN}`, origin: AUTHORING_ORIGIN } });
-    expect(((await problems.json()) as { problems: unknown[] }).problems).toEqual([]);
-    expectCurrent('starter-motion', join(dataRoot, 'projects', 'mo'));
-    const q = await call('queryProject');
-    const undo = await call('undo', {}, { expectedRevision: q['revision'], requestId: `req-${'e'.repeat(32)}` });
-    expect(undo['error']?.code ?? undo['code'], JSON.stringify(undo).slice(0, 600)).toBe('history_empty');
+    await expectScript('starter-motion', 'mo', 'switch-movement', content);
+    await expectReady('starter-motion', 'mo');
+  }, 120000);
+
+  it('the climbing starter: its setup brings the climbing clips on the character\'s rig, the animator that shows every move with them and a yard whose edges and walls are marked', async () => {
+    const { listed, content, entities, asset, named } = await madeFrom('starter-climb', 'cl');
+    expect(listed).toMatchObject({ name: 'Climbing starter', packs: [] });
+    expect(listed.picture).toMatch(/^data:image\/webp;base64,/);
+    expect(asset('climbing')).toMatchObject({ clipsFor: 'starter-character' });
+    // The animator plays every clip of the file, each as long as the file has it.
+    const climber = content['animators'][0] as { parameters: { name: string }[]; states: { id: string; timeParameter?: string; motion: Record<string, any> }[]; transitions: { conditions: { parameter: string; op: string; value?: number }[] }[] };
+    const played = climber.states.flatMap(({ motion }) => (motion['kind'] === 'clip' ? [motion['clip']] : motion['children'].map((c: { clip: unknown }) => c.clip))) as { assetId: string; clip: string; duration: number }[];
+    const drawn = clipsInGlb(readFileSync(join(REPO_ROOT, 'templates', 'starter-climb', 'setup', 'assets', 'Climbing.glb'))).map((c) => ({ assetId: 'climbing', ...c }));
+    const ofClimbing = new Map(played.filter((c) => c.assetId === 'climbing').map((c) => [c.clip, c]));
+    expect([...ofClimbing.values()].sort((a, b) => a.clip.localeCompare(b.clip))).toEqual(drawn.sort((a, b) => a.clip.localeCompare(b.clip)));
+    // Every move the engine tells of leads to a state, but a corner (3): it keeps the one it comes from. Those with an end follow how far they are.
+    const moves = climber.transitions.flatMap((t) => t.conditions).filter((c) => c.parameter === 'parkour').map((c) => c.value);
+    expect([...new Set(moves)].sort()).toEqual([0, 1, 2, 4, 5, 6, 7, 8]);
+    expect(climber.states.filter((s) => s.timeParameter === 'parkourProgress').map((s) => s.id).sort()).toEqual(['jump-up', 'leap', 'pull-up', 'vault']);
+    const player = named('Player');
+    expect(player.components['animator']).toMatchObject({ controller: 'climber' });
+    expect(player.components['behavior']).toMatchObject({ behaviorId: 'show-move' });
+    expect(named('Follow camera').components['virtualCamera']).toMatchObject({ rig: 'follow', target: player.id });
+    // What is held, climbed and jumped over is marked so; the tower's wall is not, only its sill.
+    const marks = Object.fromEntries(entities.filter((e) => e.components['climbable'] !== undefined).map((e) => [e.name, e.components['climbable']]));
+    expect(marks).toMatchObject({ Fence: { ledges: false }, 'Low wall': {}, Terrace: { vault: false }, 'Tower sill': { vault: false }, 'Climbing wall': { walls: true, vault: false }, Lift: { vault: false }, Crate: {} });
+    expect(marks).not.toHaveProperty('Tower');
+    await expectScript('starter-climb', 'cl', 'show-move', content);
+    await expectReady('starter-climb', 'cl');
   }, 120000);
 });

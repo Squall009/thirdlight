@@ -234,9 +234,10 @@ const LAND_AHEAD_M = 0.4;
 const LAND_LOWER_M = 0.3;
 const DROP_BEHIND_M = 3;
 
-/** A way over an obstacle, and whether it ends on a floor (else in the air). */
+/** A way over an obstacle, how deep that is (m), and whether the way ends on a floor (else in the air). */
 export interface OverWay {
   readonly route: PhysicsVec3[];
+  readonly depth: number;
   readonly lands: boolean;
 }
 
@@ -281,9 +282,55 @@ export function overObstacle(q: Character3DQueries, b: ParkourBody, o: PhysicsVe
       return f.at(at, top + f.r * Math.sin(a), sideAt(at));
     };
     const route = [o, ...bend(Math.min(start, over), over).map((a) => round(near, a)), ...bend(over, Math.max(end, over)).map((a) => round(back, a)), f.at(p1, y1, sideAt(p1))];
-    if (isFree(q, b.id, route)) return { route: lands ? setDown(route) : route, lands };
+    if (isFree(q, b.id, route)) return { route: lands ? setDown(route) : route, depth, lands };
   }
   return null;
+}
+
+/** How much of a climb up is done when its body is straight over the edge; the rest is the way in, to where it stands. */
+const CLIMB_UP_OVER = 0.85;
+/** How much of a vault is done when its body is straight over the near edge; twice as much is over the far one. */
+const VAULT_OVER = 1 / 3;
+/** The way up to an obstacle's edge that a vault counts, in heights of the body: from farther off it has not begun. */
+const VAULT_RISE = 2 / 3;
+
+/**
+ * How much of a move over an edge is done at each place of its path (0–1):
+ * by where the body is over what its hands hold, not by the time. An
+ * animation that goes by it keeps its hands on the edge at any height, depth
+ * and speed. Up to the edge it counts the metres still to go. A climb up is
+ * the whole one from a hang, and starts where that is at the same height: later
+ * for something low. `depth`: of the obstacle it goes over (m); null: it ends on
+ * the top.
+ */
+export function shareDone(b: ParkourBody, path: Route, e: Ledge, depth: number | null): number[] {
+  const metres = [0];
+  for (let i = 1; i < path.length; i += 1) metres.push(metres[i - 1]! + lengthOf(between(path[i - 1]!, path[i]!)));
+  const total = metres[path.length - 1]!;
+  const before = path.map((p) => (p.x + b.offset.x - e.at.x) * e.out.x + (p.z + b.offset.z - e.at.z) * e.out.z);
+  // The metres of the way at which the body is straight over a line so far behind the edge.
+  const over = (behind: number): number => {
+    const k = before.findIndex((d) => d <= -behind);
+    if (k < 1) return k < 0 ? total : 0;
+    const step = before[k - 1]! - before[k]!;
+    return metres[k - 1]! + (metres[k]! - metres[k - 1]!) * (step > 1e-9 ? (before[k - 1]! + behind) / step : 1);
+  };
+  const near = over(0);
+  const far = depth === null ? near : over(depth);
+  const up = depth === null ? CLIMB_UP_OVER : VAULT_OVER;
+  const across = depth === null ? up : 2 * VAULT_OVER;
+  // Straight up from a height (its origin's over the edge) and round the edge.
+  const r = b.radius + b.skin + CLEAR_M;
+  const climbFrom = (y: number): number => {
+    const low = y - b.feetBelowOrigin + b.radius;
+    return low < 0 ? (Math.PI / 2) * r - low : r * Math.acos(Math.min(1, low / r));
+  };
+  const rise = depth === null ? climbFrom(-b.handsAbove) : VAULT_RISE * b.height;
+  return metres.map((m, i) => {
+    if (m < near) return up * Math.max(0, 1 - Math.min(near - m, depth === null ? climbFrom(path[i]!.y - e.at.y) : Infinity) / rise);
+    if (m < far) return up + ((across - up) * (m - near)) / (far - near);
+    return total - far > 1e-9 ? across + ((1 - across) * (m - far)) / (total - far) : 1;
+  });
 }
 
 /**

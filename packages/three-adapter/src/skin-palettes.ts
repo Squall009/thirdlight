@@ -29,6 +29,7 @@ import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 import { StorageBufferAttribute } from 'three/webgpu';
 
+import { writeBones } from './character-skeleton';
 import type { N } from './effects-tsl';
 import { pinBuilds } from './node-builds';
 import { type PoolDeviceLimits } from './occlusion-instances-rule';
@@ -102,40 +103,6 @@ export function noteGroupBind(mesh: THREE.SkinnedMesh): void {
 
 /** The pool buffer's name (a GPU capture's label). */
 const PALETTES_NAME = 'tl-skin-palettes';
-
-const IDENTITY = new THREE.Matrix4().elements;
-
-/**
- * `skeleton`'s bone matrices into `floats` from `at` on, as three's `Skeleton.update` works them out (a bone's world ×
- * its inverse bind); whether any differs from what is there.
- */
-function writePalette(skeleton: THREE.Skeleton, floats: Float32Array, at: number): boolean {
-  const { bones, boneInverses } = skeleton;
-  let changed = false;
-  let to = at;
-  for (let i = 0; i < bones.length; i += 1) {
-    const w = (bones[i] as THREE.Bone | undefined)?.matrixWorld.elements ?? IDENTITY;
-    const b = boneInverses[i]!.elements;
-    // Read once a bone: a crowd is thousands of these products a frame.
-    const w0 = w[0]!, w1 = w[1]!, w2 = w[2]!, w3 = w[3]!, w4 = w[4]!, w5 = w[5]!, w6 = w[6]!, w7 = w[7]!;
-    const w8 = w[8]!, w9 = w[9]!, w10 = w[10]!, w11 = w[11]!, w12 = w[12]!, w13 = w[13]!, w14 = w[14]!, w15 = w[15]!;
-    for (let c = 0; c < MATRIX_FLOATS; c += 4, to += 4) {
-      const x = b[c]!, y = b[c + 1]!, z = b[c + 2]!, k = b[c + 3]!;
-      // Compared as stored (float32).
-      const v0 = Math.fround(w0 * x + w4 * y + w8 * z + w12 * k);
-      const v1 = Math.fround(w1 * x + w5 * y + w9 * z + w13 * k);
-      const v2 = Math.fround(w2 * x + w6 * y + w10 * z + w14 * k);
-      const v3 = Math.fround(w3 * x + w7 * y + w11 * z + w15 * k);
-      if (floats[to] === v0 && floats[to + 1] === v1 && floats[to + 2] === v2 && floats[to + 3] === v3) continue;
-      floats[to] = v0;
-      floats[to + 1] = v1;
-      floats[to + 2] = v2;
-      floats[to + 3] = v3;
-      changed = true;
-    }
-  }
-  return changed;
-}
 
 /** The pool's buffer while no character is on it (a binding is never empty). */
 function standInBuffer(): StorageBufferAttribute {
@@ -272,7 +239,7 @@ export class SkinPalettes {
         }
         continue;
       }
-      if (writePalette(c.skeleton, floats, at)) spans.mark(at, n);
+      if (writeBones(c.skeleton, floats, at)) spans.mark(at, n);
       if (!writtenLast) {
         floats.copyWithin(other, at, at + n);
         spans.mark(other, n);

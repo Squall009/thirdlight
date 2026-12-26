@@ -4,7 +4,8 @@
  *
  * Stepped once per fixed step by the runtime. A player character's
  * animators (a controller's object and its children; each player its own)
- * get `speed` (horizontal, m/s), `grounded`, `velocityY` and the `landed`
+ * get `speed` (horizontal, m/s), `grounded`, `velocityY`, `stance`, what it
+ * does with its hands (`parkour` and its progress and speeds) and the `landed`
  * trigger from that character's committed motion when their controller has
  * those parameters. A networked object's animators (its own and its
  * children's) get the speed and moving parameters its networked transform
@@ -46,12 +47,16 @@ import { SpriteSystem, type SpritesSave } from './sprite-system';
 import { LookAtState, anglesToward, lookAtSaveProblem, transformPoint, type LookAtLike, type LookAtSave } from './look-at';
 import { seededUnit } from './random';
 import { invertMat4, mat4, type Mat4 } from '@thirdlight/shared';
+import type { CharacterParkourState, ParkourMove } from './ports';
 import type { RigPoser } from './rig-pose';
 import type { TransformState } from './types';
 import type { AnimatorEventRecord, BehaviorAnimatorControl, BehaviorAnimatorHandle } from './types-behavior-world';
 
 /** A script's layer argument: none means the base layer (0, as `state()` reads); one that is not a layer index refuses the play. */
 const layerArg = (layer: unknown): number => (layer === undefined ? 0 : typeof layer === 'number' && Number.isInteger(layer) && layer >= 0 ? layer : -1);
+
+/** The number an animator gets for what a player character does with its hands (0: nothing). */
+const PARKOUR_NUMBERS: Readonly<Record<ParkourMove, number>> = Object.freeze({ grab: 1, hang: 2, corner: 3, climbUp: 4, jumpUp: 5, leap: 6, wall: 7, vault: 8 });
 
 /** What the animators read from the runtime. */
 export interface AnimatorSystemHost {
@@ -63,6 +68,8 @@ export interface AnimatorSystemHost {
   characterIds(): readonly string[];
   /** A player character's stance as its place in the list of stances (0 standing, 1 crouched, 2 lying down; absent: they stand). */
   stanceOf?(id: string): number;
+  /** What a player character does with its hands: the ledge, wall or obstacle it holds or passes (null or absent: nothing). */
+  parkourOf?(id: string): CharacterParkourState | null;
   /** An entity's committed transform now. */
   transformOf(id: string): TransformState | undefined;
   /** Whether a player character stands on the ground (its controller's last move). */
@@ -402,6 +409,11 @@ export class AnimatorSystem {
         machine.set('grounded', grounded);
         machine.set('velocityY', vy);
         machine.set('stance', this.host.stanceOf?.(character) ?? 0);
+        const hands = this.host.parkourOf?.(character) ?? null;
+        machine.set('parkour', hands === null ? 0 : PARKOUR_NUMBERS[hands.move]);
+        machine.set('parkourProgress', hands?.progress ?? 1);
+        machine.set('parkourAlong', hands?.along ?? 0);
+        machine.set('parkourUp', hands?.up ?? 0);
         if (landed) machine.trigger('landed');
       }
       const net = this.characterOf(id, feeds);

@@ -71,6 +71,7 @@ Fields:
 | `name` | Name | string | `""` | ≤ 128 chars |
 | `loop` | Loop | boolean | `true` |  |
 | `speedParameter` | × parameter | string | `""` | ≤ 64 chars |
+| `timeParameter` | Time from | string | `""` | ≤ 64 chars |
 | `duration` | Length (s) | number | `1` | 0.001 – 600 |
 | `asset` | Model asset | string | `""` | ≤ 64 chars |
 
@@ -96,6 +97,7 @@ Fields:
 | `name` | Name | string | `""` | ≤ 128 chars |
 | `loop` | Loop | boolean | `true` |  |
 | `speedParameter` | × parameter | string | `""` | ≤ 64 chars |
+| `timeParameter` | Time from | string | `""` | ≤ 64 chars |
 
 <a id="node-animator--match"></a>
 ### Motion matching (`match`)

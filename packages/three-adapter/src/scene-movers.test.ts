@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
+import { CharacterSkeleton } from './character-skeleton';
 import { SceneMovers } from './scene-movers';
 import { MOVING_CASTER_KEY, reportsOwnCasts, STATIC_CASTER_KEY } from './shadow-casters';
 
@@ -26,8 +27,11 @@ function at(o: THREE.Object3D, x: number): void {
   o.matrixWorld.makeTranslation(x, 0, 0);
 }
 
-/** A figure 2 m tall with a spine and an arm, modelled in units of `scale` metres, posed by its joints' world matrices. */
-function figure(x: number, scale = 1) {
+/**
+ * A figure 2 m tall with a spine and an arm, modelled in units of `scale` metres, posed by its joints' world matrices;
+ * `asked`: its skeleton follows a pose, which writes those only when it is asked to.
+ */
+function figure(x: number, scale = 1, asked = false) {
   const skin = new THREE.SkinnedMesh(new THREE.CapsuleGeometry(0.4, 1.2), new THREE.MeshBasicMaterial());
   const bones = [new THREE.Bone(), new THREE.Bone()];
   skin.castShadow = true;
@@ -38,13 +42,18 @@ function figure(x: number, scale = 1) {
   skin.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1 / scale);
   const e = new THREE.Euler();
   const q = new THREE.Quaternion();
+  const places = bones.map(() => new THREE.Matrix4());
+  const settle = (): void => bones.forEach((b, i) => void b.matrixWorld.copy(places[i]!));
   const pose = (px: number, lift = 0, turn = 0): void => {
     skin.matrixWorld.compose(new THREE.Vector3(px, 0, 0), new THREE.Quaternion(), new THREE.Vector3(scale, scale, scale));
-    bones[0]!.matrixWorld.copy(skin.matrixWorld);
-    bones[1]!.matrixWorld.compose(new THREE.Vector3(px + 0.3, lift, 0), q.setFromEuler(e.set(0, 0, turn)), new THREE.Vector3(scale, scale, scale));
+    places[0]!.copy(skin.matrixWorld);
+    places[1]!.compose(new THREE.Vector3(px + 0.3, lift, 0), q.setFromEuler(e.set(0, 0, turn)), new THREE.Vector3(scale, scale, scale));
+    if (!asked) settle();
   };
   pose(x);
-  skin.skeleton = new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4()));
+  const skeleton = new CharacterSkeleton(bones, bones.map(() => new THREE.Matrix4()));
+  if (asked) skeleton.follow({ places: new Float64Array(24), settle }, (bone) => bones.indexOf(bone as THREE.Bone) * 12);
+  skin.skeleton = skeleton;
   return { skin, pose };
 }
 
@@ -65,9 +74,9 @@ function changes(m: SceneMovers): number[] {
 
 describe('what moves near the lamps', () => {
   it('a figure that stands is there and has not moved, though it is posed every frame; one that steps, lifts or turns a joint has', () => {
-    for (const scale of [1, 0.01, 3]) {
+    for (const [scale, asked] of [[1, false], [0.01, false], [3, false], [1, true]] as const) {
       const m = new SceneMovers();
-      const { skin, pose } = figure(2, scale);
+      const { skin, pose } = figure(2, scale, asked);
       m.listed(skin);
       // It comes into the scene.
       expect(frame(m)[0].length, `scale ${scale}`).toBeGreaterThan(0);

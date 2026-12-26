@@ -4,8 +4,8 @@
  * An animator player's pose is set, never integrated (animator-player.ts): a
  * character whose pose is skipped for some frames and set again shows exactly
  * the pose of the frame it is set in. So a character no view and no shadow
- * draws this frame is not posed: its mixer is not set and its hierarchy is not
- * composed (render-graph.ts `poseAnimated`).
+ * draws this frame is not posed: its clips are not mixed and its hierarchy is
+ * not composed (render-graph.ts `poseAnimated`).
  *
  * A character is **seen** when its sphere meets the view's frustum, the key
  * light's dynamic shadow map's reach (the map that draws moving casters) or a
