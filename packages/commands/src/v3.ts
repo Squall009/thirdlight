@@ -15,7 +15,7 @@
 
 import { CONTROLLER_FIELDS, SPRITE_FIELDS, validateSpriteComponent, DECAL_FIELDS, VERTEX_PAINT_FIELDS, WIND_ZONE_FIELDS, INTERACTOR_FIELDS, validateInteractorComponent, PHYSICS_BODY_FIELDS, validatePhysicsBodyComponent, CHARACTER_BODY_FIELDS, validateCharacterBodyComponent, VOXEL_WORLD_FIELDS, validateVoxelWorldComponent, VOXEL_STRUCTURE_FIELDS, validateVoxelStructureComponent, VOXEL_PORTAL_FIELDS, validateVoxelPortalComponent, WATER_BODY_FIELDS, validateWaterBodyComponent, FOG_BODY_FIELDS, validateFogBodyComponent, PARTS_FIELDS, validatePartsComponent, validateDecalComponent, validateVertexPaintComponent, validateWindZoneComponent } from '@thirdlight/project-model';
 import { CAMERA_PATH_FIELDS, CAMERA_REGION_FIELDS, VIRTUAL_CAMERA_FIELDS, validateCameraPathComponent, validateCameraRegionComponent, validateVirtualCameraComponent, validateProbeVolumeComponent } from '@thirdlight/project-model';
-import { validateRetiredValue } from '@thirdlight/project-model';
+import { COLLIDER_OPTIONAL_FIELDS, validateRetiredValue } from '@thirdlight/project-model';
 import { ANIMATION_ROLE_KEYS, validateBehaviorGroupComponent } from '@thirdlight/project-model';
 import { SPLINE_FIELDS, validateSplineComponent } from '@thirdlight/project-model';
 import { SOCKET_ATTACH_FIELDS, validateSocketAttachComponent, validateViewAttachComponent, VIEW_ATTACH_FIELDS } from '@thirdlight/project-model';
@@ -119,8 +119,8 @@ export const COMPONENT_FIELD_ORDER: Record<OwnedComponent, readonly string[]> = 
   camera: ['type', 'fovY', 'near', 'far'],
   // The piece of a multi-piece file is an Inspector field too.
   model: ['asset', 'piece', 'castShadow', 'receiveShadow', 'lightLayers', 'localLights', 'decalLayers', 'occluder', 'seeThrough', 'scatter', 'affectsLighting', 'stamp', 'stampNoCollide', 'lod', 'skeleton', 'springs'],
-  // The shape, the one-way flag, the collision layers, the plane lock and the 2D shapes' depth (all optional).
-  collider: ['shape', 'oneWay', 'layers', 'plane', 'depth'],
+  // The shape, then what it says beside it (all optional).
+  collider: ['shape', ...COLLIDER_OPTIONAL_FIELDS],
   // The capsule, then the movement tuning (all optional; `null` goes back to the default).
   controller: CONTROLLER_FIELDS,
   ...COMPONENT_FIELD_ORDER_V3,

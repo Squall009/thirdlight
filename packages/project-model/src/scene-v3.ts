@@ -38,6 +38,7 @@ import { canonicalSpline, validateSplineComponent, type SplineComponent } from '
 import { ID_RE } from './validate';
 import { validateLightLayerMask } from './light-layers';
 import { canonicalPlaneField, planeLockOf, validatePlaneLock, type PlaneLock } from './plane-lock';
+import { colliderCameraField, validateColliderCamera } from './collider-fields';
 import { colliderDepthField, validateColliderDepth } from './shape-2d-3d';
 import { validateLocalLightMode, type LocalLightMode } from './local-lights';
 
@@ -805,6 +806,7 @@ export function validateEntityComponentsV3(
     // The plane the collider's body is locked to (absent or null: free).
     if (isPlainObject(col)) validatePlaneLock(col['plane'], `${path}/collider/plane`, errors);
     if (isPlainObject(col) && col['depth'] !== undefined) validateColliderDepth(col['depth'], `${path}/collider/depth`, errors);
+    if (isPlainObject(col) && col['camera'] !== undefined) validateColliderCamera(col['camera'], `${path}/collider/camera`, errors);
     validateColliderComponent(colliderCore(col), `${path}/collider`, errors);
     // The model's `_COL` parts are the object's own model's.
     if (isPlainObject(col) && isPlainObject(col['shape']) && col['shape']['type'] === 'model' && comps['model'] === undefined) {
@@ -1533,7 +1535,7 @@ export function canonicalComponentsV3(comps: Record<string, unknown>): EntityCom
     components.behavior = { behaviorId: b.behaviorId, values: b.values };
   }
   if (comps['prefab'] !== undefined) components.prefab = comps['prefab'] as PrefabProvenanceComponent;
-  if (comps['collider'] !== undefined) components.collider = { shape: canonicalCollider(comps['collider']), ...((comps['collider'] as { oneWay?: unknown }).oneWay === true ? { oneWay: true as const } : {}), ...(Array.isArray((comps['collider'] as { layers?: unknown }).layers) ? { layers: [...(comps['collider'] as { layers: string[] }).layers] } : {}), ...planeField(comps['collider']), ...colliderDepthField(comps['collider']) };
+  if (comps['collider'] !== undefined) components.collider = { shape: canonicalCollider(comps['collider']), ...((comps['collider'] as { oneWay?: unknown }).oneWay === true ? { oneWay: true as const } : {}), ...(Array.isArray((comps['collider'] as { layers?: unknown }).layers) ? { layers: [...(comps['collider'] as { layers: string[] }).layers] } : {}), ...planeField(comps['collider']), ...colliderDepthField(comps['collider']), ...colliderCameraField(comps['collider']) };
   if (comps['controller'] !== undefined) components.controller = canonicalController(comps['controller']);
   if (comps['playerSpawn'] !== undefined) {
     const { yaw } = comps['playerSpawn'] as { yaw?: number };
