@@ -677,7 +677,7 @@ interface UpdateAssetsArgs {
   ktx2?: 'none' | 'color' | 'normal' | 'data';
   /** Whether the named models' images are texture assets from now on. */
   extractTextures?: boolean;
-  /** Whether the named GLB models get generated levels of detail from now on. */
+  /** Whether the named models get generated levels of detail from now on. */
   generateLods?: boolean;
 }
 ```

@@ -33,11 +33,14 @@
  */
 import { DEFAULT_ASSET_FOLDER, fileStem, recordFieldsOf, type WorkspaceService } from '@thirdlight/workspace';
 import { MODEL_LOD_RATIOS, extractTexturesEverywhere } from '@thirdlight/project-model/limits';
+import { isPlainObject } from '@thirdlight/shared';
 
 import { factsArgs, type AssetImport } from './asset-import';
+import type { ConvertedModelFacts, ModelConvertedFrom } from './asset-jobs';
 import { followImages, type GraphBinding, type ModelAsks } from './glb-graph-materials';
 import { besideRequestId, makeFoliageMaterials } from './glb-import-settings';
-import type { ExtractionInput, ExtractionPlan, LodsWanted, ModelExtraction, TextureExtractionReport, TextureRecordLike } from './model-extraction';
+import type { LodsWanted } from './glb-lods';
+import type { ExtractionInput, ExtractionPlan, ModelExtraction, TextureExtractionReport, TextureRecordLike } from './model-extraction';
 
 export type { ExtractedImage, TextureExtractionReport } from './model-extraction';
 
@@ -49,7 +52,7 @@ const EXTRACT_TEXTURES_ON_NEW_IMPORT = true;
 
 export interface TextureExtractionDeps {
   service: WorkspaceService;
-  imports: Pick<AssetImport, 'modelAsks'>;
+  imports: Pick<AssetImport, 'modelAsks' | 'run'>;
   extraction: ModelExtraction;
 }
 
@@ -84,10 +87,14 @@ interface PublishContent {
   settings?: unknown;
 }
 
-/** A model's publish: what to convert (null: nothing, it runs with `args`), and its args without what the conversion decides. */
+/**
+ * A model's publish: what to convert (null: nothing, it runs with `args`), and its args without what the conversion
+ * decides. `levels`: those wanted of a model converted from another format already.
+ */
 interface ModelPublish {
   readonly input: ExtractionInput | null;
   readonly args: Record<string, unknown>;
+  readonly levels?: LodsWanted;
 }
 
 const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
@@ -110,10 +117,10 @@ function modelPublish(content: PublishContent | null, args: Record<string, unkno
   // The command layer never sees the levels' setting: what it asks for is in the facts sent on.
   const { generateLods: asked, ...sent } = args;
   if (!on && lods === null) return asked === undefined ? null : { input: null, args: sent };
-  // A model converted from another format (an FBX) keeps its images and gets no levels: its stored GLB is the converter's.
+  // A model converted from another format (an FBX) keeps its images.
   if (args['convertedFrom'] !== undefined) {
     const { extractTextures: _setting, ...rest } = sent;
-    return { input: null, args: rest };
+    return { input: null, args: rest, levels: lods };
   }
   const digest = args['sourceDigest'];
   if (typeof digest !== 'string' || typeof args['sourceByteLength'] !== 'number') return null;
@@ -130,11 +137,10 @@ function modelPublish(content: PublishContent | null, args: Record<string, unkno
   };
 }
 
-/** The publish's args with the converted model's facts in place of its file's (`model` null: as they are). */
-function convertedArgs(args: Record<string, unknown>, plan: ExtractionPlan): Record<string, unknown> {
-  if (plan.model === null) return args;
+/** The publish's args with the converted model's facts in place of its file's. */
+function convertedArgs(args: Record<string, unknown>, model: ConvertedModelFacts): Record<string, unknown> {
   const { sourcePath: _path, skin: _skin, ...rest } = args;
-  return { ...rest, ...factsArgs(plan.model), convertedFrom: plan.model.convertedFrom };
+  return { ...rest, ...factsArgs(model), convertedFrom: model.convertedFrom };
 }
 
 export function createTextureExtraction(deps: TextureExtractionDeps) {
@@ -181,6 +187,16 @@ export function createTextureExtraction(deps: TextureExtractionDeps) {
     return { ok: true, textures };
   }
 
+  /** The publish of a model that Blender made of an FBX, with the levels it wants generated in that GLB (the import cache holds it). */
+  async function withLevels(projectId: string, { args, levels = null }: ModelPublish): Promise<{ ok: true; args: Record<string, unknown>; report: TextureExtractionReport | null }> {
+    const { convertedFrom: from, sourceDigest: digest, sourceByteLength: holds } = args;
+    if (levels === null || typeof digest !== 'string' || typeof holds !== 'number' || !isPlainObject(from) || from['format'] !== 'fbx' || from['lods'] !== undefined) return { ok: true, args, report: null };
+    const made = await imports.run(projectId, 'keepConverted', { from: from as unknown as ModelConvertedFrom, glb: { digest }, lods: levels }, { holds });
+    // A GLB that is not there, or args that make no sense, are the command's to refuse.
+    const lods = made.ok ? made.lods : { error: made.message };
+    return { ok: true, args: made.ok ? convertedArgs(args, made.model) : args, report: lods === undefined ? null : { images: [], created: [], lods } };
+  }
+
   /**
    * The step every publish of an asset goes through, whoever publishes it
    * (the command route, the file check, packs): a model's images extracted
@@ -198,7 +214,7 @@ export function createTextureExtraction(deps: TextureExtractionDeps) {
     if (!now.ok) return null;
     const publish = modelPublish(now.content, args, (digest) => service.readHeldBytes(projectId, digest));
     if (publish === null) return null;
-    if (publish.input === null) return { ok: true, args: publish.args, report: null };
+    if (publish.input === null) return withLevels(projectId, publish);
     const [made] = await (await extraction.begin(projectId, [publish.input])).finish();
     // A file that is not there, or no longer holds what the publish says, is the command's to refuse.
     if (!made!.ok) return made!.code === 'path_rejected' || made!.code === 'asset_source_changed' ? null : made!;
@@ -213,7 +229,7 @@ export function createTextureExtraction(deps: TextureExtractionDeps) {
       const followed = asks === null ? null : followImages(service, projectId, record, asks.graphs, committed.textures, run);
       if (followed?.ok === false) return followed;
     }
-    return { ok: true, args: { ...convertedArgs(publish.args, p), ...(Object.keys(committed.textures).length > 0 ? { textures: committed.textures } : {}) }, report: p.report };
+    return { ok: true, args: { ...convertedArgs(publish.args, p.model), ...(Object.keys(committed.textures).length > 0 ? { textures: committed.textures } : {}) }, report: p.report };
   }
 
   /** What the file of a model published for the first time asks for (null: nothing, or not such a publish). */

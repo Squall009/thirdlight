@@ -234,23 +234,27 @@ converts it with headless Blender (`THIRDLIGHT_BLENDER`, default `blender` on
 embedded — and that GLB goes through the same import profile. The game only
 ever loads GLB:
 
-- the converted GLB is the version's stored bytes (`thirdlight/sources/`), so
-  Play and export never need Blender or the FBX;
+- the converted GLB is kept in the import cache
+  (`thirdlight/cache/imported/`), so Play and export need Blender only where
+  that is missing (a fresh clone) and it is made again;
 - the FBX is recorded as the version's original (`convertedFrom`: checksum,
-  size, the Blender version, and its path when it is in the game folder; an
-  uploaded FBX is stored as a blob next to the GLB). An FBX in the game folder
-  stays where it is; textures next to it are found by Blender;
-- when the FBX changes, Problems says so and offers **Re-import**, which
-  converts it again into a new version. Until then Play and export keep using
-  the previous conversion (unlike a referenced GLB, the stored GLB stays
-  readable). A missing FBX is only noted;
-- one conversion runs at a time and is stopped after 3 minutes; an FBX in the
-  folder may be up to 128 MB, an upload up to the 32 MB stage limit. Without
-  Blender an FBX import fails with `converter_unavailable`; a file Blender
-  cannot convert with `conversion_failed` (with Blender's reason).
+  size, the Blender version, and its path in the game folder). An FBX in the
+  game folder stays where it is, and textures next to it are found by Blender;
+  an uploaded one is filed into the game folder;
+- a character gets [levels of detail](#generated-levels-of-detail) as one from
+  a GLB does; its images stay inside the converted GLB;
+- a changed FBX is converted again with its settings, like any changed file.
+  Where that fails (there is no Blender), Problems says so and offers
+  **Re-import**, and Play and export keep using the previous conversion. A
+  missing FBX is only noted;
+- up to four conversions run at once (half as many as the machine has cores),
+  and each is stopped after 3 minutes; an FBX in the folder may be up to
+  128 MB, an upload up to the 32 MB stage limit. Without Blender an FBX import
+  fails with `converter_unavailable`; a file Blender cannot convert with
+  `conversion_failed` (with Blender's reason).
 
-Animations survive the conversion, but a model's animations only play in the
-game through a role binding, as for any GLB.
+Animations survive the conversion and play as a GLB's do
+([Animation](animation.md)).
 
 The Draco and Basis decoders are three's own (`three@0.187.0`,
 `examples/jsm/libs/{draco,basis}`, Apache-2.0). The editor and the Play
@@ -541,11 +545,12 @@ does not move it) and scaled with the object's (or copy's) size.
 ## Generated levels of detail
 
 **Generate LODs** (a model import setting: `publishAsset {…, generateLods}`
-or `importAssets {folder, generateLods}`) gives a GLB model without authored
-`<piece>_LOD<n>` levels coarser ones. A new model that bones move gets them
-unless its import says `generateLods: false`, since characters are what a
-scene holds by the dozen; any other model gets them when the import says
-`true`; an import again keeps what the model has until it says otherwise.
+or `importAssets {folder, generateLods}`) gives a model without authored
+`<piece>_LOD<n>` levels coarser ones, whether its file is a GLB or an
+[FBX](#fbx). A new model that bones move gets them unless its import says
+`generateLods: false`, since characters are what a scene holds by the dozen;
+any other model gets them when the import says `true`; an import again keeps
+what the model has until it says otherwise.
 
 - **How many**: 50 %, 25 % and 12.5 % of the triangles, and for a dense mesh
   half as many again and again, down to about 500 (meshoptimizer's
@@ -574,9 +579,9 @@ scene holds by the dozen; any other model gets them when the import says
   lists the shares; the file in the game folder is unchanged); an import again
   and a rebuilt import cache make the levels again.
 - **What gets none**: a model with authored levels; nodes that are animated
-  themselves, have children or hold compressed geometry; a model converted from
-  FBX. The result's `textureExtraction.lods` says what was made (triangles per
-  level, the largest error) and what was skipped.
+  themselves, have children or hold compressed geometry. The result's
+  `textureExtraction.lods` says what was made (triangles per level, the largest
+  error) and what was skipped.
 
 ## Character parts (Part for)
 

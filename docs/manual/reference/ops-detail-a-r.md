@@ -617,7 +617,7 @@ interface ImportAssetsArgs {
   ktx2?: 'color' | 'normal' | 'data';
   /** Whether new models' images are extracted into texture assets (absent: yes; read by the host that prepares the files). */
   extractTextures?: boolean;
-  /** Whether new GLB models without authored levels get generated ones (absent: no; read by the host that prepares the files). */
+  /** Whether new models without authored levels get generated ones (absent: those that bones move; read by the host that prepares the files). */
   generateLods?: boolean;
   /**
    * Every new model of the folder a part of this rig (a model asset of the catalog), set before conversion so its

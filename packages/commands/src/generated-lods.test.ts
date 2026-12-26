@@ -1,10 +1,10 @@
 /**
  * Generated levels of detail at the command boundary: a model version
  * converted with levels keeps `convertedFrom.lods` in canonical form; the
- * model refuses shares that are not decreasing and in (0, 1) and levels on a
- * file that is not a GLB; `generateLods: true` reaching the command layer
- * (no host made the levels) is refused, `false` is accepted; `importAssets`
- * takes the setting for the host that prepares its files.
+ * model refuses shares that are not decreasing and in (0, 1); `generateLods:
+ * true` reaching the command layer (no host made the levels) is refused,
+ * `false` is accepted; `importAssets` takes the setting for the host that
+ * prepares its files.
  */
 import { describe, expect, it } from 'vitest';
 import { MESH_LOD_RATIOS_DEFAULT } from '@thirdlight/project-model/limits';
@@ -32,20 +32,19 @@ function run(op: string, args: Record<string, unknown>): { ok: boolean; state: S
 const publish = (extra: Record<string, unknown>): Record<string, unknown> => ({ mode: 'create', assetId: 'rock-0001', kind: 'model', sourceDigest: 'a'.repeat(64), sourceByteLength: 12000, importRecipe: RECIPE, metrics: METRICS, importedAt: '2026-10-07T00:00:00Z', ...extra });
 
 describe('generated levels of detail', () => {
-  it('a version converted with levels keeps its shares', () => {
-    const r = run('publishAsset', publish({ convertedFrom: CONVERTED }));
-    expect(r.ok, r.message).toBe(true);
-    const rec = (r.state.content as unknown as { assets: { assetId: string; versions: { convertedFrom?: unknown }[] }[] }).assets.find((a) => a.assetId === 'rock-0001')!;
-    expect(rec.versions[0]!.convertedFrom).toEqual(CONVERTED);
+  it('a version converted with levels keeps its shares, from a GLB or from an FBX', () => {
+    for (const convertedFrom of [CONVERTED, { ...CONVERTED, format: 'fbx', sourcePath: 'assets/props/rock.fbx', converter: { name: 'blender', version: '4.2' } }]) {
+      const r = run('publishAsset', publish({ convertedFrom }));
+      expect(r.ok, r.message).toBe(true);
+      const rec = (r.state.content as unknown as { assets: { assetId: string; versions: { convertedFrom?: unknown }[] }[] }).assets.find((a) => a.assetId === 'rock-0001')!;
+      expect(rec.versions[0]!.convertedFrom).toEqual(convertedFrom);
+    }
   });
 
-  it('refuses shares out of order or range, and levels on a file that is not a GLB', () => {
+  it('refuses shares out of order or range', () => {
     expect(run('publishAsset', publish({ convertedFrom: { ...CONVERTED, lods: [0.25, 0.5] } })).message).toMatch(/lods lists the triangle share/);
     expect(run('publishAsset', publish({ convertedFrom: { ...CONVERTED, lods: [1] } })).message).toMatch(/lods lists the triangle share/);
     expect(run('publishAsset', publish({ convertedFrom: { ...CONVERTED, lods: [] } })).message).toMatch(/lods lists the triangle share/);
-    expect(run('publishAsset', publish({ convertedFrom: { ...CONVERTED, format: 'fbx', converter: { name: 'blender', version: '4.2' } } })).message).toMatch(/not permitted/);
-    const { lods: _lods, ...fbx } = CONVERTED;
-    expect(run('publishAsset', publish({ convertedFrom: { ...fbx, format: 'fbx', converter: { name: 'blender', version: '4.2' } } })).ok).toBe(true);
   });
 
   it('generateLods: true is the backend\'s step (refused here), false is accepted; only a model takes it', () => {

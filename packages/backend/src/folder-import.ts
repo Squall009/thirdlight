@@ -23,7 +23,7 @@
 import { assetNameOfFile, partBonesRefusal, recordFieldsOf, type FolderImportFile, type PreparedImportFile, type WorkspaceService } from '@thirdlight/workspace';
 
 import type { AssetFileCheck } from './asset-files';
-import { factsArgs, type AssetImport } from './asset-import';
+import { factsArgs, type AssetImport, type ImportedFile } from './asset-import';
 import type { FileProgress } from './file-progress';
 import type { ModelAsks } from './glb-graph-materials';
 import type { ModelExtraction, TextureExtractionReport } from './model-extraction';
@@ -75,13 +75,11 @@ interface ImportSettings extends ModelConversion {
 /** What a new model's file asks for. */
 export type FileAsks = ModelAsks & { path: string };
 
-type Imported = Awaited<ReturnType<AssetImport['importFile']>>;
-
 /** How many files are checked against the disk before the backend answers others. */
 const CHECKED_PER_SLICE = 256;
 
 /** A part file's import, refused when the rig cannot wear it. */
-function wearable(f: FolderImportFile, r: Imported, rig: KnownRecord): Imported {
+function wearable(f: FolderImportFile, r: ImportedFile, rig: KnownRecord): ImportedFile {
   if (!r.ok) return r;
   const skin = r.args['skin'] as unknown[] | undefined;
   type Bones = Parameters<typeof partBonesRefusal>[0];
@@ -137,11 +135,12 @@ export function createFolderImport(deps: FolderImportDeps) {
       item: { kind: f.kind, displayName: assetNameOfFile(f.path), importedAt, ...item } as PreparedImportFile['item'],
       ...(texturePaths !== undefined ? { texturePaths } : {}),
     });
+    const importHere = (f: FolderImportFile): Promise<ImportedFile> => imports.importFile(projectId, f.path, f.kind, { byteLength: f.byteLength, model: { lods: settings.lods }, ...(settings.ktx2 !== undefined ? { ktx2: settings.ktx2 } : {}) });
     // A part's bones are checked before anything is converted for it.
-    const inspected = new Map<string, Imported>();
+    const inspected = new Map<string, ImportedFile>();
     if (rig !== undefined) {
       const parts = scan.filter((f) => f.kind === 'model');
-      const checked = await Promise.all(parts.map(async (f) => wearable(f, await imports.importFile(projectId, f.path, f.kind, { byteLength: f.byteLength }), rig)));
+      const checked = await Promise.all(parts.map(async (f) => wearable(f, await importHere(f), rig)));
       parts.forEach((f, i) => inspected.set(f.path, checked[i]!));
     }
     const converts = deps.extraction !== undefined && (settings.extract || settings.lods !== null);
@@ -150,12 +149,12 @@ export function createFolderImport(deps: FolderImportDeps) {
       projectId,
       models.map((f) => ({ source: { path: f.path }, byteLength: f.byteLength, folder: f.path.slice(0, Math.max(0, f.path.lastIndexOf('/'))), stem: f.path.slice(f.path.lastIndexOf('/') + 1).replace(/\.[^.]+$/, ''), extract: settings.extract, lods: settings.lods })),
     );
-    const importOne = (f: FolderImportFile): Promise<Imported> => {
+    const importOne = (f: FolderImportFile): Promise<ImportedFile> => {
       const had = inspected.get(f.path);
-      return (had !== undefined ? Promise.resolve(had) : imports.importFile(projectId, f.path, f.kind, { byteLength: f.byteLength, ...(settings.ktx2 !== undefined ? { ktx2: settings.ktx2 } : {}) })).finally(onDone);
+      return (had !== undefined ? Promise.resolve(had) : importHere(f)).finally(onDone);
     };
     // A texture file a model's extraction makes a texture of is that one, not the folder's own again.
-    const own = new Map<string, Promise<Imported>>();
+    const own = new Map<string, Promise<ImportedFile>>();
     const asked = new Set(models.map((f) => f.path));
     for (const f of scan) if (!asked.has(f.path) && batch?.claimed.has(f.path.toLowerCase()) !== true) own.set(f.path, importOne(f));
     const plans = new Map((await batch?.finish(onDone) ?? []).map((r, i) => [models[i]!.path, r] as const));
@@ -177,8 +176,13 @@ export function createFolderImport(deps: FolderImportDeps) {
       }
       const r = await own.get(f.path);
       if (r === undefined) continue;
-      if (r.ok) files.push(prepared(f, r.args));
-      else report.rejected.push({ path: f.path, code: r.code, message: r.message });
+      if (!r.ok) {
+        report.rejected.push({ path: f.path, code: r.code, message: r.message });
+        continue;
+      }
+      files.push(prepared(f, r.args));
+      // A model converted from another format keeps its images; its levels are told of as a GLB's are.
+      if (r.lods !== undefined) (report.extracted ??= []).push({ path: f.path, images: [], lods: r.lods });
     }
     return files;
   }

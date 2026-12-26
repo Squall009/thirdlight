@@ -130,6 +130,13 @@ export function holdsImported(place: ImportPlace, key: ImportKey): boolean {
   return locateImportedByKey(contextOf(place), key) !== null;
 }
 
+/** What the import cache holds under a key by its digest (null: nothing, or damaged). */
+export function importedFile(place: ImportPlace, key: ImportKey, digest: string): ReadFile | null {
+  const real = importedArtifactFile(place.dir, key, digest);
+  const read = real === null ? null : readWholeFile(real);
+  return read?.digest === digest ? read : null;
+}
+
 /** What the import cache already holds under a key, its bytes checked against its name (null: nothing, or damaged). */
 export function keptImported(place: ImportPlace, key: ImportKey): ReadFile | null {
   if (importCacheSegments(key) === null) return null;
