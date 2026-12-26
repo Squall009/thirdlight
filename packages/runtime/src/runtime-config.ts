@@ -9,6 +9,7 @@ import { NEUTRAL_ACTION_SOURCE, type ActionSource } from './actions';
 import { clipMessage, type ErrorCode, type RuntimeError } from './errors';
 import { defaultClock, hasRaf } from './frame-loop';
 import type { PhysicsPort3D } from './ports';
+import { validateRoster, type RosterEntry } from './player-input';
 import { isSimulationRegistry } from './registry';
 import { SAVE_KEY_RE, SAVE_MAX_KEYS, SAVE_MAX_VALUE_CHARS, saveValueText } from './save-sections';
 import type { SimulationRegistry } from './types';
@@ -53,6 +54,7 @@ export function parseConfig(config: unknown): { cfg: ParsedConfig } | { error: R
     'projectSettings',
     'system',
     'canQuit',
+    'roster',
   ]);
   for (const key of Object.keys(config)) {
     if (!allowed.has(key)) {
@@ -212,6 +214,13 @@ export function parseConfig(config: unknown): { cfg: ParsedConfig } | { error: R
     return { error: fail('config_invalid', 'config field "canQuit" must be a boolean', { reason: 'shape', path: '/canQuit' }) };
   }
   const canQuit = givenCanQuit === true;
+  // Who is in the game when it starts (checked against the player settings when the roster is made).
+  let roster: readonly RosterEntry[] | undefined;
+  if (config['roster'] !== undefined) {
+    const checked = validateRoster(config['roster']);
+    if (!checked.ok) return { error: fail('config_invalid', `config field "roster": ${checked.message}`, { reason: 'shape', path: `/${checked.field}` }) };
+    roster = checked.entries;
+  }
   return {
     cfg: {
       snapshot: config.snapshot,
@@ -232,6 +241,7 @@ export function parseConfig(config: unknown): { cfg: ParsedConfig } | { error: R
       ...(projectSettings !== undefined ? { projectSettings } : {}),
       system,
       canQuit,
+      ...(roster !== undefined ? { roster } : {}),
     },
   };
 }
@@ -258,4 +268,6 @@ export interface ParsedConfig {
   projectSettings?: Record<string, unknown>;
   system: SystemFamilies;
   canQuit: boolean;
+  /** Who is in the game when it starts (`config.roster`). */
+  roster?: readonly RosterEntry[];
 }

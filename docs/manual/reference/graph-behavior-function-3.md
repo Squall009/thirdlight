@@ -23,8 +23,8 @@ The Script function node catalogue: port types, then each category's nodes with 
 <a id="graph-behavior-function--saves"></a>
 ## Saves
 
-- [Save version](graph-behavior-5.md#node-behavior--api-saves-version) (`api.saves.version`, as in `behavior`): The save document's schema version (0: the project declares no save schema).
-- [Save slot count](graph-behavior-5.md#node-behavior--api-saves-slot-count) (`api.saves.slotCount`, as in `behavior`): How many slots the game offers.
+- [Save version](graph-behavior-6.md#node-behavior--api-saves-version) (`api.saves.version`, as in `behavior`): The save document's schema version (0: the project declares no save schema).
+- [Save slot count](graph-behavior-6.md#node-behavior--api-saves-slot-count) (`api.saves.slotCount`, as in `behavior`): How many slots the game offers.
 - [Write save document](graph-behavior-6.md#node-behavior--api-saves-write) (`api.saves.write`, as in `behavior`): Replace the project's save document (any JSON value); false when it is not JSON or larger than 1 MiB.
 - [Save document](graph-behavior-6.md#node-behavior--api-saves-read) (`api.saves.read`, as in `behavior`): The project's save document (a copy; null before one is written or loaded).
 - [Save to slot](graph-behavior-6.md#node-behavior--api-saves-save) (`api.saves.save`, as in `behavior`): Save to a slot at the end of this step (the document and the engine sections of the schema); the outcome arrives in `results()`. `meta.meta`: the game's own fields for the slot card (names → texts; the record at most 4 KiB as JSON). False for a slot the game does not have or a meta that does not fit.
@@ -47,6 +47,18 @@ The Script function node catalogue: port types, then each category's nodes with 
 - [Assets state](graph-behavior-6.md#node-behavior--api-assets-state) (`api.assets.state`, as in `behavior`): A handle's state: 'loading', 'ready', 'failed', or null for an unknown or released handle.
 - [Assets ready](graph-behavior-6.md#node-behavior--api-assets-ready) (`api.assets.ready`, as in `behavior`): True once a handle's assets are loaded.
 - [Assets error](graph-behavior-6.md#node-behavior--api-assets-error) (`api.assets.error`, as in `behavior`): Why a failed handle failed ('' otherwise).
+
+<a id="graph-behavior-function--players"></a>
+## Players
+
+- [Player count](graph-behavior-6.md#node-behavior--api-players-count) (`api.players.count`, as in `behavior`): How many are in the game now.
+- [Most players](graph-behavior-6.md#node-behavior--api-players-max) (`api.players.max`, as in `behavior`): The most players the game takes (the project's Players settings; 1 without them).
+- [Player](graph-behavior-6.md#node-behavior--api-players-get) (`api.players.get`, as in `behavior`): The player with this number, or null while nobody has it.
+- [Player of object](graph-behavior-6.md#node-behavior--api-players-of) (`api.players.of`, as in `behavior`): The player who drives an object, or whose character it hangs under, or null. An empty entity means this object.
+- [Nearest player](graph-behavior-6.md#node-behavior--api-players-nearest) (`api.players.nearest`, as in `behavior`): The player whose character is nearest to a place (`[x, y, z]`), or null while nobody has one.
+- [Join player](graph-behavior-6.md#node-behavior--api-players-join) (`api.players.join`, as in `behavior`): Another player joins at this machine, at the start of the next step: they get the character placed for their number or a copy of the project's character prefab, and the first gamepad nobody plays with that they press. Their number, or 0 when nobody can join (the machine or the game is full; the play log says so).
+- [Remove player](graph-behavior-6.md#node-behavior--api-players-leave) (`api.players.leave`, as in `behavior`): A player leaves, at the start of the next step (false: nobody has that number).
+- [Drive object](graph-behavior-6.md#node-behavior--api-players-drive) (`api.players.drive`, as in `behavior`): A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has that number. A script on the object then reads that player's input, and their camera follows it. An empty entity means this object.
 
 <a id="graph-behavior-function--ui"></a>
 ## UI
@@ -145,24 +157,24 @@ The Script function node catalogue: port types, then each category's nodes with 
 ## Lifecycle
 
 - [Respawn player](graph-behavior-6.md#node-behavior--api-lifecycle-respawn) (`api.lifecycle.respawn`, as in `behavior`): Move a player character (a controller's object: `entityId`, absent: the first player controller) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn. An empty entity means this object.
-- [Set spawn point](graph-behavior-6.md#node-behavior--api-lifecycle-set-spawn) (`api.lifecycle.setSpawn`, as in `behavior`): Make a player spawn (an object with the Player spawn component) the one respawn uses.
-- [Spawn point](graph-behavior-6.md#node-behavior--api-lifecycle-spawn-point) (`api.lifecycle.spawnPoint`, as in `behavior`): The active player spawn ('' when there is none: respawn then uses where the player started).
-- [Restart run (deprecated)](graph-behavior-6.md#node-behavior--api-lifecycle-restart) (`api.lifecycle.restart`, as in `behavior`): Deprecated: the engine does not know what a run restart is. Restarts the run at the next step (scenes, objects, scripts, cameras, UI and the start mode as at the start) and writes one Problems line per Play; reload scenes with `ctx.scenes.reload` and reset what the game keeps itself.
+- [Set spawn point](graph-behavior-7.md#node-behavior--api-lifecycle-set-spawn) (`api.lifecycle.setSpawn`, as in `behavior`): Make a player spawn (an object with the Player spawn component) the one respawn uses.
+- [Spawn point](graph-behavior-7.md#node-behavior--api-lifecycle-spawn-point) (`api.lifecycle.spawnPoint`, as in `behavior`): The active player spawn ('' when there is none: respawn then uses where the player started).
+- [Restart run (deprecated)](graph-behavior-7.md#node-behavior--api-lifecycle-restart) (`api.lifecycle.restart`, as in `behavior`): Deprecated: the engine does not know what a run restart is. Restarts the run at the next step (scenes, objects, scripts, cameras, UI and the start mode as at the start) and writes one Problems line per Play; reload scenes with `ctx.scenes.reload` and reset what the game keeps itself.
 
 <a id="graph-behavior-function--timeline"></a>
 ## Timeline
 
-- [Play timeline](graph-behavior-6.md#node-behavior--api-timeline-play) (`api.timeline.play`, as in `behavior`): Play a timeline, binding its slots to objects (`{ slot: entityId }`; unbound slots use the timeline's defaults). Returns its handle (0 when refused: no such timeline, or 8 already playing).
-- [Pause timeline](graph-behavior-6.md#node-behavior--api-timeline-pause) (`api.timeline.pause`, as in `behavior`): Pause a playing timeline (it holds its current state).
-- [Resume timeline](graph-behavior-6.md#node-behavior--api-timeline-resume) (`api.timeline.resume`, as in `behavior`): Resume a paused timeline.
-- [Stop timeline](graph-behavior-6.md#node-behavior--api-timeline-stop) (`api.timeline.stop`, as in `behavior`): Stop a timeline where it is (no end states: the sounds and effects it started stop, the cameras go back).
-- [Skip timeline](graph-behavior-6.md#node-behavior--api-timeline-skip) (`api.timeline.skip`, as in `behavior`): Skip to the end: every track's end state at once (cameras, transforms, music, activation; remaining signals fire unless a key says drop).
-- [Seek timeline](graph-behavior-6.md#node-behavior--api-timeline-seek) (`api.timeline.seek`, as in `behavior`): Jump to a time (seconds): the moves, fades and cameras there; keys in between do not fire.
-- [Timeline state](graph-behavior-6.md#node-behavior--api-timeline-state) (`api.timeline.state`, as in `behavior`): A play's state: playing, paused, waiting (for input or a dialogue), ended (recently), or null.
-- [Timeline time](graph-behavior-6.md#node-behavior--api-timeline-time) (`api.timeline.time`, as in `behavior`): A play's time in seconds (counted in fixed steps).
-- [Timeline playing](graph-behavior-6.md#node-behavior--api-timeline-is-playing) (`api.timeline.isPlaying`, as in `behavior`): Whether any play of this timeline is running.
-- [Timeline ended](graph-behavior-6.md#node-behavior--api-timeline-ended) (`api.timeline.ended`, as in `behavior`): True in the step after a play ended (finished, skipped or stopped).
-- [Timeline marker](graph-behavior-6.md#node-behavior--api-timeline-marker) (`api.timeline.marker`, as in `behavior`): True in the step after a marker with this name was reached (of the play `handle`, or of any play when 0).
+- [Play timeline](graph-behavior-7.md#node-behavior--api-timeline-play) (`api.timeline.play`, as in `behavior`): Play a timeline, binding its slots to objects (`{ slot: entityId }`; unbound slots use the timeline's defaults). Returns its handle (0 when refused: no such timeline, or 8 already playing).
+- [Pause timeline](graph-behavior-7.md#node-behavior--api-timeline-pause) (`api.timeline.pause`, as in `behavior`): Pause a playing timeline (it holds its current state).
+- [Resume timeline](graph-behavior-7.md#node-behavior--api-timeline-resume) (`api.timeline.resume`, as in `behavior`): Resume a paused timeline.
+- [Stop timeline](graph-behavior-7.md#node-behavior--api-timeline-stop) (`api.timeline.stop`, as in `behavior`): Stop a timeline where it is (no end states: the sounds and effects it started stop, the cameras go back).
+- [Skip timeline](graph-behavior-7.md#node-behavior--api-timeline-skip) (`api.timeline.skip`, as in `behavior`): Skip to the end: every track's end state at once (cameras, transforms, music, activation; remaining signals fire unless a key says drop).
+- [Seek timeline](graph-behavior-7.md#node-behavior--api-timeline-seek) (`api.timeline.seek`, as in `behavior`): Jump to a time (seconds): the moves, fades and cameras there; keys in between do not fire.
+- [Timeline state](graph-behavior-7.md#node-behavior--api-timeline-state) (`api.timeline.state`, as in `behavior`): A play's state: playing, paused, waiting (for input or a dialogue), ended (recently), or null.
+- [Timeline time](graph-behavior-7.md#node-behavior--api-timeline-time) (`api.timeline.time`, as in `behavior`): A play's time in seconds (counted in fixed steps).
+- [Timeline playing](graph-behavior-7.md#node-behavior--api-timeline-is-playing) (`api.timeline.isPlaying`, as in `behavior`): Whether any play of this timeline is running.
+- [Timeline ended](graph-behavior-7.md#node-behavior--api-timeline-ended) (`api.timeline.ended`, as in `behavior`): True in the step after a play ended (finished, skipped or stopped).
+- [Timeline marker](graph-behavior-7.md#node-behavior--api-timeline-marker) (`api.timeline.marker`, as in `behavior`): True in the step after a marker with this name was reached (of the play `handle`, or of any play when 0).
 
 <a id="graph-behavior-function--environment"></a>
 ## Environment

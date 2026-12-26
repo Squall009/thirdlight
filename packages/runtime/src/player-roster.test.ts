@@ -55,10 +55,10 @@ describe('PlayerRoster', () => {
     const r = new PlayerRoster({ max: 3, local: 1 }, [remote(2, 'ann')]);
     r.apply({ op: 'drive', slot: 2, entityId: 'boat' });
     expect(r.apply({ ...remote(2, 'ann'), name: 'Ann B', character: 'given' })).toBeNull();
-    expect(r.get(2)).toEqual({ slot: 2, id: 'ann', name: 'Ann B', local: false, drives: 'boat' });
-    // One whose character is handed to them has none until then.
-    r.apply({ ...remote(3, 'bo'), character: 'given' });
-    expect(r.get(3)?.drives).toBeNull();
+    expect(r.get(2)).toEqual({ slot: 2, id: 'ann', name: 'Ann B', local: false, given: true, drives: 'boat' });
+    // Told nothing any more, they play their own character again (one who is handed theirs has none until then).
+    r.forgetDrive(2);
+    expect(r.get(2)).toEqual({ slot: 2, id: 'ann', name: 'Ann B', local: false, given: true });
   });
 });
 

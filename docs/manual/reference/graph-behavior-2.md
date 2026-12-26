@@ -1,8 +1,52 @@
-# Graph: Visual script (part 2, from Add item (`list.add`))
+# Graph: Visual script (part 2, from Get item (`list.get`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--list-get"></a>
+### Get item (`list.get`)
+
+The item at an index (0 is the first; found is false outside the list).
+
+Inputs:
+
+- `list` (list)
+- `index` (number)
+
+Outputs:
+
+- `item` (number): type from field `of`
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `index` | index | number | `0` | -1000000000 – 1000000000 |
+| `of` | Items | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
+
+<a id="node-behavior--list-set"></a>
+### Set item (`list.set`)
+
+The list with the item at an index replaced (unchanged outside the list).
+
+Inputs:
+
+- `list` (list)
+- `index` (number)
+- `item` (number): type from field `of`
+
+Outputs:
+
+- `list` (list)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `index` | index | number | `0` | -1000000000 – 1000000000 |
+| `of` | Items | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
 
 <a id="node-behavior--list-add"></a>
 ### Add item (`list.add`)
@@ -1416,43 +1460,3 @@ Fields:
 | `entityId` | entity | string | `""` | ≤ 256 chars |
 | `axis` | axis | enum | `"z"` | `x`, `z`, `none` |
 | `origin` | origin | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-physics-plane-of"></a>
-### Plane of (`api.physics.planeOf`)
-
-The plane an object's body or player character is locked to now (`{ axis, origin }`), or null when it is free (or has no body). An empty entity means this object.
-
-Inputs:
-
-- `entityId` "entity" (string)
-
-Outputs:
-
-- `axis` (string)
-- `origin` (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-physics-is-suspended"></a>
-### Is suspended (`api.physics.isSuspended`)
-
-Whether an object's body is suspended this step. Streaming loads collision only round the camera, its target and the players: a player character, patrol or gravity body over streamed ground whose collision is not loaded stands still (no gravity, no movement, no contacts) with its state kept, and resumes in the step that ground's collision arrives. False for anything else. An empty entity means this object.
-
-Inputs:
-
-- `entityId` "entity" (string)
-
-Outputs:
-
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |

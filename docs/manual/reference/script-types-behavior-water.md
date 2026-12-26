@@ -1,8 +1,53 @@
-# Script API types (from `BehaviorCamera`)
+# Script API types (from `BehaviorWater`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-water"></a>
+## `BehaviorWater`
+
+```ts
+/**
+ * The fluids of the loaded voxel worlds: depth, surface height (with the waves the fluid draws), flow and the fluid at
+ * a point, the first surface a ray crosses, and the objects that went in or came out. Reads give null where no world
+ * is loaded there or no fluid is near.
+ */
+export interface BehaviorWater {
+  /**
+   * The fluid at a world position: in it, or under it within 4 m through open air (a point over a lake reads the lake
+   * with a negative depth). Null where neither, or where the world is not loaded.
+   * @graphNode skip a fluid's answer is an object, which a graph output cannot take yet
+   */
+  at(x: number, y: number, z: number): WaterAt | null;
+  /**
+   * The first fluid surface (with its waves) a ray from `origin` along `direction` crosses within `maxDistance`
+   * metres (at most 256), from above or below. Null: none.
+   * @graphNode skip a hit is an object, which a graph output cannot take yet
+   */
+  raycast(origin: readonly [number, number, number], direction: readonly [number, number, number], maxDistance: number): WaterHit | null;
+  /**
+   * Every object's fluid enter and leave events of the previous step, in order (characters, gravity bodies and other objects with an interactor).
+   * @graphNode skip events are a list, which a graph output cannot take yet
+   */
+  events(): readonly FluidEventRecord[];
+}
+```
+
+<a id="script-type-behavior-intent"></a>
+## `BehaviorIntent`
+
+```ts
+export type BehaviorIntent = ControlMoveIntent | ControlJumpIntent | TransformIntent | PoseIntent | RespawnIntent | CharacterMoveIntent | CharacterPlaceIntent | CharacterEnableIntent;
+```
+
+<a id="script-type-behavior-log-level"></a>
+## `BehaviorLogLevel`
+
+```ts
+/** The `ctx.log` levels. */
+export type BehaviorLogLevel = 'info' | 'warn' | 'error';
+```
 
 <a id="script-type-behavior-camera"></a>
 ## `BehaviorCamera`
@@ -494,6 +539,95 @@ export interface BehaviorNet {
    * @graphNode skip a decoder is code
    */
   decoder(endpoint: string, decode: NetMessageDecoder | null): boolean;
+}
+```
+
+<a id="script-type-behavior-players"></a>
+## `BehaviorPlayers`
+
+```ts
+/**
+ * `ctx.players` — who plays the game: the players at this machine and, in an
+ * online game, everybody else's. A game without player settings has one
+ * player, who drives its player controllers.
+ *
+ * A script on a player's character (or on anything under it) reads that
+ * player's input as `ctx.input`; every other script reads the first local
+ * player's there.
+ */
+export interface BehaviorPlayers {
+  /**
+   * Everybody in the game, by number.
+   * @graphNode skip a list of players; a graph reads Player count and Player
+   */
+  readonly list: readonly BehaviorPlayer[];
+  /**
+   * The players at this machine, by number (none on a dedicated server).
+   * @graphNode skip a list of players; a graph reads Player count and Player
+   */
+  readonly local: readonly BehaviorPlayer[];
+  /**
+   * How many are in the game now.
+   * @graphNode Player count
+   */
+  readonly count: number;
+  /**
+   * The most players the game takes (the project's Players settings; 1 without them).
+   * @graphNode Most players
+   */
+  readonly max: number;
+  /**
+   * Who came into the game since the last step; their character is there already.
+   * @graphNode skip a list of players; a graph uses On player
+   */
+  readonly joined: readonly BehaviorPlayer[];
+  /**
+   * Who left the game since the last step (their `entityId` is the character they had; a copy made for them is gone).
+   * @graphNode skip a list of players; a graph uses On player
+   */
+  readonly left: readonly BehaviorPlayer[];
+  /**
+   * The player with this number, or null while nobody has it.
+   * @graphPure
+   * @graphNode Player
+   * @graphLabel slot player
+   * @graphDefault slot 1
+   */
+  get(slot: number): BehaviorPlayer | null;
+  /**
+   * The player who drives an object, or whose character it hangs under, or null.
+   * @graphPure
+   * @graphNode Player of object
+   */
+  of(entityId: string): BehaviorPlayer | null;
+  /**
+   * The player whose character is nearest to a place (`[x, y, z]`), or null while nobody has one.
+   * @graphPure
+   * @graphNode Nearest player
+   */
+  nearest(position: readonly number[]): BehaviorPlayer | null;
+  /**
+   * Another player joins at this machine, at the start of the next step: they get the character placed for their number
+   * or a copy of the project's character prefab, and the first gamepad nobody plays with that they press. Their number,
+   * or 0 when nobody can join (the machine or the game is full; the play log says so).
+   * @graphNode Join player
+   */
+  join(options?: PlayerJoinOptions): number;
+  /**
+   * A player leaves, at the start of the next step (false: nobody has that number).
+   * @graphNode Remove player
+   * @graphLabel slot player
+   * @graphDefault slot 1
+   */
+  leave(slot: number): boolean;
+  /**
+   * A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has
+   * that number. A script on the object then reads that player's input, and their camera follows it.
+   * @graphNode Drive object
+   * @graphLabel slot player
+   * @graphDefault slot 1
+   */
+  drive(slot: number, entityId: string | null): boolean;
 }
 ```
 
@@ -1046,93 +1180,5 @@ export interface BehaviorTimeline {
    * @graphDefault handle 0
    */
   marker(name: string, handle?: number): boolean;
-}
-```
-
-<a id="script-type-behavior-environment"></a>
-## `BehaviorEnvironment`
-
-```ts
-/**
- * `ctx.environment` — switch or blend the look (sky, fog,
- * light colours and intensities, exposure and grading) between the project's
- * environment presets at run time. `''` names the base look (the project
- * environment with the level's look). The blend is simulation state: it
- * replays, runs alike in the simulation worker and can be saved.
- */
-export interface BehaviorEnvironment {
-  /**
-   * Switch to a preset ('' = the base look), blending over `blend` seconds from the look now (an interrupted blend continues from where it is). False when there is no such preset or an option is refused.
-   * @graphNode Set environment
-   * @graphLabel presetId preset
-   * @graphLabel blend blend (seconds)
-   */
-  set(presetId: string, options?: EnvironmentChangeOptions): boolean;
-  /**
-   * Hold a mix of two presets: t = 0 shows a, 1 shows b (a timeline or a script drives t; '' = the base look). Stops a running blend.
-   * @graphNode Blend environments
-   * @graphDefault t 0.5
-   */
-  blend(a: string, b: string, t: number): boolean;
-  /**
-   * The preset the last change went to ('' = the base look), how far its blend is (0–1) and whether one is running.
-   * @graphPure
-   * @graphNode Environment state
-   */
-  state(): { target: string; progress: number; blending: boolean };
-  /**
-   * How much of a preset is in the look now (0–1; '' = the base look).
-   * @graphPure
-   * @graphNode Environment weight
-   * @graphLabel presetId preset
-   */
-  weight(presetId: string): number;
-  /**
-   * The project's environment preset ids.
-   * @graphPure
-   * @graphNode Environment presets
-   */
-  presets(): readonly string[];
-  /**
-   * Change the scene's global wind: any of its fields (direction [x, z], strength, gust, gustFrequency, turbulence, speed m/s, scale m, noise texture), added to the last change's, blending over `blend` seconds; null goes back to the scene's own wind. Wind zones keep laying their values over it. False when a value or an option is refused.
-   * @graphNode Set wind
-   * @graphLabel blend blend (seconds)
-   */
-  setWind(wind: WindChange | null, options?: { blend?: number; easing?: 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' }): boolean;
-}
-```
-
-<a id="script-type-behavior-entity-handle"></a>
-## `BehaviorEntityHandle`
-
-```ts
-/**
- * `ctx.entity(ref)` — one loaded object, by id (an `entityRef`
- * property's value, a spawned copy's id, `ctx.entityId`…).
- */
-export interface BehaviorEntityHandle {
-  /**
-   * A read-only snapshot of a component's script-readable fields as they stood at the start of the step
-   * (`'object'`: the object's own fields — id, name, parentId, active, visible, static, tags). Null when the
-   * object has no such component (`'materialParams'`: when it wears no graph material with public parameters).
-   * A component scripts cannot read throws.
-   * @graphPure
-   * @graphNode Get component
-   */
-  get(component: string): Readonly<Record<string, unknown>> | null;
-  /**
-   * Write fields of a component, applied at the end of the step (in script order; a later write of the
-   * same field wins and the conflict is reported in diagnostics). Writable now: object `active` and `visible`,
-   * transform `position`/`rotation`/`scale` (not a physics body, the camera or a static object), light
-   * `color`/`intensity`/`range`, mover `speed`/`active`, `materialParams` ({ material: { parameter: value } }),
-   * `materials` ({ slot: materialId | null } on a model, box or instance set: shown once the material has loaded),
-   * interactor `strength` (how hard it bends foliage; drawn the frame after), sprite `tint`, `flash`, `flashAmount`,
-   * `cutoff`, `lightWrap`, `paletteRow` and `inFocus` (what it plays: `ctx.sprite`), viewAttach `position` ([right, up,
-   * ahead] metres in the picture), `rotation`, `scale` and `fovY` (an object held in the view), parts `slots` ({ slot: { asset } | null }
-   * on a model: the part worn there, shown once loaded; `ctx.parts` writes the same slots at once).
-   * Any other field is refused: the result names it (nothing of a refused patch is written).
-   * @graphNode Set component
-   */
-  set(component: string, patch: Readonly<Record<string, unknown>>): EntityWriteResult;
 }
 ```

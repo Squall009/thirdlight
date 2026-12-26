@@ -37,6 +37,7 @@ import type { RuntimeSplines } from './splines';
 import type { RuntimeFaults } from './runtime-faults';
 import type { RuntimeInput } from './runtime-input';
 import type { RuntimePhases } from './runtime-phases';
+import type { RuntimePlayers } from './runtime-players';
 import type { RuntimeScenes } from './runtime-scenes';
 import type { RuntimeSim } from './runtime-sim';
 import { LIFECYCLE_RESTART_DEPRECATED } from './scene-control';
@@ -63,6 +64,8 @@ export interface CharacterHost {
   requestRestart(): void;
   /** Where the active camera's yaw comes from, if not the camera brain (null: the brain's view). */
   yawSource(): (() => number | undefined) | null;
+  /** Who plays: several players sent to one place stand beside each other, and which characters are copies made for them. */
+  readonly players: Pick<RuntimePlayers, 'spread' | 'isCopy'>;
   /** The scenes' voxel worlds (their collision streams like the terrains'). */
   readonly voxels: Pick<RuntimeVoxels, 'loadedAt' | 'active' | 'riseAt'>;
 }
@@ -101,7 +104,7 @@ export class RuntimeCharacters {
     private readonly sim: RuntimeSim,
     private readonly faults: RuntimeFaults,
     private readonly host: CharacterHost,
-    a: { controllerEntityIds: readonly string[]; initialEntities: readonly EntityV3[]; modelColliders?: import('@thirdlight/project-model').ModelColliderTable },
+    a: { controllerEntityIds: readonly string[]; allFurther: boolean; initialEntities: readonly EntityV3[]; modelColliders?: import('@thirdlight/project-model').ModelColliderTable },
   ) {
     const sim_ = sim;
     // Voxel worlds' collision streams too: a body waits over a column whose chunk bodies are not in yet.
@@ -188,8 +191,8 @@ export class RuntimeCharacters {
       bump: (id, move) => this.people.meet(id, move),
       steps: () => this.bodies.beforePhysics(),
       stepped: () => this.bodies.afterPhysics(),
-    }, a.controllerEntityIds, a.initialEntities);
-    this.placement = new ControllerPlacements(this.controllers.ids, (id) => this.buildPlacement(id), (sceneId) => host.scenes.isLoading(sceneId));
+    }, a.controllerEntityIds, a.initialEntities, a.allFurther);
+    this.placement = new ControllerPlacements(this.controllers.ids, (id) => this.buildPlacement(id), (sceneId) => host.scenes.isLoading(sceneId), { first: () => this.controllers.first, isCopy: (id) => host.players.isCopy(id) });
     const controllers = this.controllers;
     this.director = new CharacterDirector({
       hz: () => sim.hz, settings: () => sim.settings, resolve: (id) => controllers.resolve(id), transform: (id) => sim.curr.get(id), entityDocument: (id) => host.scenes.entityDocument(id),
@@ -286,6 +289,7 @@ export class RuntimeCharacters {
       arrivalMissed: (message) => this.faults.record({ code: 'scene_invalid', message: clipMessage(message), stepIndex: sim.stepIndex, reason: 'transfer' }),
       isKept: (id) => host.kept.has(id),
       listedSpawnOf: (sceneId) => host.scenes.listedSpawnOf(sceneId),
+      spread: (place) => host.players.spread(controllerId, place),
       place3D: (x, y, z) => this.controllers.place3D(controllerId, x, y, z),
       intents: () => host.phases.channelsOf(controllerId),
       intentsChanged: () => host.phases.changed(),
@@ -314,6 +318,13 @@ export class RuntimeCharacters {
         writableOwners,
       }),
     });
+  }
+
+  /** Where the active player spawn is (null: none is loaded). */
+  spawnPlace(): readonly [number, number, number] | null {
+    const id = this.activeSpawn ?? this.playerSpawnIds()[0];
+    const t = id !== undefined ? this.sim.curr.get(id) : undefined;
+    return t === undefined ? null : [t.position[0], t.position[1], t.position[2]];
   }
 
   /** The player spawns loaded now, in entity order. */

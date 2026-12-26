@@ -37,6 +37,7 @@ import type { BehaviorParts } from './parts';
 import type { BehaviorSaves } from './project-saves';
 import type { BehaviorAssets } from './asset-handles';
 import type { BehaviorNet } from './net';
+import type { BehaviorPlayers } from './types-players';
 import type {
   DeclaredProperty,
   PropertyDeclaration,
@@ -178,7 +179,7 @@ export interface BehaviorContext {
   readonly phase: SimulationPhase;
   /** The instance's property values (declaration defaults with the object's overrides). */
   readonly properties: BehaviorProperties;
-  /** The step's sampled input frame (the same for every phase of the step). */
+  /** The step's sampled input frame (the same for every phase of the step; the input in it is the player's `input` reads). */
   readonly action: ActionFrame;
   /** The intents committed so far in this step. */
   readonly intents: IntentSet;
@@ -192,7 +193,7 @@ export interface BehaviorContext {
   readonly world: BehaviorWorldView;
   /** Load, unload and reload scenes, the way a game changes levels; `setActive` picks whose look shows (projects with a scene catalog). */
   readonly scenes?: BehaviorSceneControl;
-  /** The step's input actions by name. */
+  /** The step's input actions by name; on a player's character (or anything under it) that player's, else the first player's at this machine. */
   readonly input: BehaviorInputView;
   /** An entity's animator (`ctx.animator(id)?.set('speed', 1)`), or null when it has none. */
   readonly animator?: (entityId: string) => BehaviorAnimatorHandle | null;
@@ -325,6 +326,11 @@ export interface BehaviorContext {
    * the socket; the events arrive as input, so a recording replays them.
    */
   readonly net?: BehaviorNet;
+  /**
+   * Who plays: everybody in the game, the character each drives and their input, who joined and left since the last
+   * step; let players join, leave and drive something else (Project Settings → Players).
+   */
+  readonly players?: BehaviorPlayers;
   /** The project UI — publish view-model values, show and hide UI documents, read the step's UI events. */
   readonly ui?: BehaviorUi;
   /**
@@ -981,20 +987,7 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
         });
       };
 
-      /**
-       * `ctx.input` of the step's frame — one view per frame object,
-       * shared by every instance and phase of the step.
-       */
-      let inputFrame: ActionFrame | null = null;
-      let inputOfFrame: BehaviorInputView | null = null;
-      const inputFor = (frame: ActionFrame, src: StepContext): BehaviorInputView => {
-        if (inputFrame !== frame || inputOfFrame === null) {
-          inputFrame = frame;
-          // `setCursor` goes to the runtime's cursor channel (one per runtime).
-          inputOfFrame = inputView(frame, src.cursor?.request, src.inputStatus);
-        }
-        return inputOfFrame;
-      };
+      const inputFor = createInputViews();
       /** `ctx.debug` per runtime debug control (made once). */
       const debugViews = new WeakMap<NonNullable<StepContext['debug']>, BehaviorDebug>();
       const debugOf = (control: NonNullable<StepContext['debug']>): BehaviorDebug => {
@@ -1032,7 +1025,7 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
           stepIndex: { get: () => src.stepIndex, enumerable: true },
           phase: { value: phase, enumerable: true },
           properties: { value: instance.properties, enumerable: true },
-          action: { get: () => src.action, enumerable: true },
+          action: { get: () => src.actionFor?.(instance.entityId) ?? src.action, enumerable: true },
           intents: { get: () => src.intents, enumerable: true },
           settings: { value: src.settings, enumerable: true },
           physics: { value: physicsOfCaller(src.physics, instance.entityId), enumerable: true },
@@ -1040,8 +1033,8 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
           world: { value: worldFor(src), enumerable: true },
         };
         if (src.scenes !== undefined) fields['scenes'] = { value: src.scenes, enumerable: true };
-        // The step's input actions by name.
-        fields['input'] = { get: () => inputFor(src.action, src), enumerable: true };
+        // The step's input actions by name (its player's, on a player's character).
+        fields['input'] = { get: () => inputFor(src.actionFor?.(instance.entityId) ?? src.action, src), enumerable: true };
         // Animators and sprites (`ctx.animator(id)?.set(...)`); last step's events of both and the owned triggers' enter/exit events.
         if (src.animators !== undefined) Object.assign(fields, { animator: { value: src.animators.of, enumerable: true }, sprite: { value: src.animators.sprite, enumerable: true } });
         if (src.animators !== undefined || src.triggerEvents !== undefined || src.primitiveEvents !== undefined) fields['events'] = { get: () => eventsFor(instance, src), enumerable: true };
@@ -1072,8 +1065,8 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
         if (src.sockets !== undefined) fields['sockets'] = { value: src.sockets, enumerable: true };
         // Debug commands (the handler, when given, runs once per call of this step).
         if (src.debug !== undefined) fields['debug'] = { value: debugOf(src.debug), enumerable: true };
-        // The splines, the voxel worlds, the network and the parts characters wear.
-        for (const k of ['splines', 'voxels', 'water', 'net', 'parts'] as const) if (src[k] !== undefined) fields[k] = { value: src[k], enumerable: true };
+        // The splines, the voxel worlds, the network, the parts characters wear and who plays.
+        for (const k of ['splines', 'voxels', 'water', 'net', 'parts', 'players'] as const) if (src[k] !== undefined) fields[k] = { value: src[k], enumerable: true };
         // Graph-material parameters per object.
         if (src.materials !== undefined) fields['materials'] = { value: src.materials, enumerable: true };
         // Project saves.
@@ -1657,6 +1650,25 @@ const NO_INPUT_STATUS: InputStatusView = Object.freeze({
   hidden: (): boolean => false,
   request: (): void => undefined,
 });
+
+/**
+ * `ctx.input` of the step's frames (each player's own): one view per frame
+ * object, shared by every instance and phase of the step.
+ */
+function createInputViews(): (frame: ActionFrame, src: StepContext) => BehaviorInputView {
+  let step = -1;
+  const views = new Map<ActionFrame, BehaviorInputView>();
+  return (frame, src) => {
+    if (step !== src.stepIndex) {
+      step = src.stepIndex;
+      views.clear();
+    }
+    let view = views.get(frame);
+    // `setCursor` goes to the runtime's cursor channel (one per runtime).
+    if (view === undefined) views.set(frame, (view = inputView(frame, src.cursor?.request, src.inputStatus)));
+    return view;
+  };
+}
 
 export function inputView(frame: ActionFrame, setCursor: (mode: 'free' | 'locked' | 'auto') => void = NO_CURSOR_CONTROL, status: InputStatusView = NO_INPUT_STATUS): BehaviorInputView {
   const deviceKind = (d: unknown): InputDeviceKind => {

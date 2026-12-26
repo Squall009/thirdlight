@@ -108,6 +108,7 @@ export interface RapierPhysicsPort3D extends PhysicsPort3D {
   characterSweep(origin: PhysicsVec3, delta: PhysicsVec3, characterId?: string): number;
   placeCharacter(origin: PhysicsVec3, characterId?: string): CharacterClearanceResult3D;
   suspendCharacter(suspended: boolean, characterId?: string): void;
+  leadCharacter(origin: PhysicsVec3, characterId?: string): void;
   resizeCharacter(halfHeight: number, characterId?: string, probe?: boolean): boolean;
   lastResultOf(characterId: string): CharacterMoveResult3D | undefined;
   restartWorld(origins?: readonly { characterId?: string; position: PhysicsVec3 }[]): void;
@@ -369,7 +370,7 @@ function validateConfig(config: PhysicsInitConfig3D): ConfigProblem3D | null {
   if (config.buildAtRunStart !== undefined && config.buildAtRunStart !== true) return { reason: 'invalid_config', message: 'buildAtRunStart must be true or absent' };
   // Further characters (several player controllers): each its own object, origin, capsule and tuning.
   if (config.characters !== undefined) {
-    if (!Array.isArray(config.characters) || config.noCharacter === true) return { reason: 'invalid_config', message: 'characters must be an array, in a world with a character' };
+    if (!Array.isArray(config.characters)) return { reason: 'invalid_config', message: 'characters must be an array' };
     const ids = new Set<string>();
     for (let i = 0; i < config.characters.length; i += 1) {
       const c = config.characters[i]!;
@@ -947,8 +948,8 @@ function heldStill(b: CharacterBody3D): null {
   return null;
 }
 
-/** What a character is told between its moves: held still while the runtime has it outside the loaded collision, let down through a one-way floor, made lower or as tall again. */
-function characterOrders3D(d: { world: () => RAPIER.World; bodyOf: (characterId: string | undefined, op: string) => CharacterBody3D; characterHandles: ReadonlySet<number>; infoByHandle: ReadonlyMap<number, Collider3DInfo>; loose: LooseBodies; assertLive: (op: string) => void; ensureBuilt: () => void }): Pick<RapierPhysicsPort3D, 'suspendCharacter' | 'dropThrough' | 'resizeCharacter'> {
+/** What a character is told between its moves: held still while the runtime has it outside the loaded collision, taken where another machine moved it, let down through a one-way floor, made lower or as tall again. */
+function characterOrders3D(d: { world: () => RAPIER.World; bodyOf: (characterId: string | undefined, op: string) => CharacterBody3D; characterHandles: ReadonlySet<number>; infoByHandle: ReadonlyMap<number, Collider3DInfo>; loose: LooseBodies; assertLive: (op: string) => void; ensureBuilt: () => void }): Pick<RapierPhysicsPort3D, 'suspendCharacter' | 'leadCharacter' | 'dropThrough' | 'resizeCharacter'> {
   // Neither another character nor a one-way collider keeps one down (both let its head through), nor somebody it pushes aside, nor what it lifts with it.
   const overHead = (c: RAPIER.Collider, id: string | undefined): boolean => {
     const info = d.infoByHandle.get(c.handle);
@@ -958,6 +959,20 @@ function characterOrders3D(d: { world: () => RAPIER.World; bodyOf: (characterId:
     suspendCharacter(suspended: boolean, characterId?: string): void {
       d.assertLive('suspendCharacter');
       d.bodyOf(characterId, 'suspendCharacter').suspended = suspended === true;
+    },
+
+    leadCharacter(origin: PhysicsVec3, characterId?: string): void {
+      d.assertLive('leadCharacter');
+      if (!isVec3(origin)) throw new Error('leadCharacter origin must be a finite { x, y, z }');
+      const b = d.bodyOf(characterId, 'leadCharacter');
+      b.position = b.plane !== null ? onPlane(origin, b.plane) : { x: origin.x, y: origin.y, z: origin.z };
+      b.collider.setTranslation(at(b, b.position));
+      b.staged = null;
+      // Whoever moves it here next starts from rest at this place.
+      b.grounded = false;
+      b.stepping = null;
+      b.beside = null;
+      b.last = undefined;
     },
 
     dropThrough(steps: number, characterId?: string): void {

@@ -750,7 +750,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "ActionFrame",
       "type": "ActionFrame",
-      "doc": "The step's sampled input frame (the same for every phase of the step)."
+      "doc": "The step's sampled input frame (the same for every phase of the step; the input in it is the player's `input` reads)."
     },
     {
       "name": "intents",
@@ -800,7 +800,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "BehaviorInputView",
       "type": "BehaviorInputView",
-      "doc": "The step's input actions by name."
+      "doc": "The step's input actions by name; on a player's character (or anything under it) that player's, else the first player's at this machine."
     },
     {
       "name": "animator",
@@ -1064,6 +1064,14 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "type": "BehaviorNet",
       "optional": true,
       "doc": "Connections to the project's network endpoints (Project Settings → Network), opened by id: send binary messages, read this step's events (open, message, close, error) in the order they arrived. The engine holds the socket; the events arrive"
+    },
+    {
+      "name": "players",
+      "kind": "property",
+      "detail": "BehaviorPlayers | undefined",
+      "type": "BehaviorPlayers",
+      "optional": true,
+      "doc": "Who plays: everybody in the game, the character each drives and their input, who joined and left since the last step; let players join, leave and drive something else (Project Settings → Players)."
     },
     {
       "name": "ui",
@@ -2166,6 +2174,122 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "active",
       "kind": "property",
       "detail": "boolean"
+    }
+  ],
+  "BehaviorPlayer": [
+    {
+      "name": "slot",
+      "kind": "property",
+      "detail": "number",
+      "doc": "Their number, from 1: the same on every machine of the game."
+    },
+    {
+      "name": "id",
+      "kind": "property",
+      "detail": "string",
+      "doc": "A short text that stays one person's when they come back to an online game (`local-1`, … for the players at this machine)."
+    },
+    {
+      "name": "name",
+      "kind": "property",
+      "detail": "string",
+      "doc": "The name shown for them ('' for none)."
+    },
+    {
+      "name": "local",
+      "kind": "property",
+      "detail": "boolean",
+      "doc": "They play on this machine: their view is drawn here."
+    },
+    {
+      "name": "entityId",
+      "kind": "property",
+      "detail": "string | null",
+      "doc": "The character (or other object) they drive now, or null."
+    },
+    {
+      "name": "input",
+      "kind": "property",
+      "detail": "BehaviorInputView",
+      "type": "BehaviorInputView",
+      "doc": "Their input this step, as `ctx.input` reads the first local player's."
+    }
+  ],
+  "BehaviorPlayers": [
+    {
+      "name": "list",
+      "kind": "property",
+      "detail": "readonly BehaviorPlayer[]",
+      "doc": "Everybody in the game, by number."
+    },
+    {
+      "name": "local",
+      "kind": "property",
+      "detail": "readonly BehaviorPlayer[]",
+      "doc": "The players at this machine, by number (none on a dedicated server)."
+    },
+    {
+      "name": "count",
+      "kind": "property",
+      "detail": "number",
+      "doc": "How many are in the game now."
+    },
+    {
+      "name": "max",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The most players the game takes (the project's Players settings; 1 without them)."
+    },
+    {
+      "name": "joined",
+      "kind": "property",
+      "detail": "readonly BehaviorPlayer[]",
+      "doc": "Who came into the game since the last step; their character is there already."
+    },
+    {
+      "name": "left",
+      "kind": "property",
+      "detail": "readonly BehaviorPlayer[]",
+      "doc": "Who left the game since the last step (their `entityId` is the character they had; a copy made for them is gone)."
+    },
+    {
+      "name": "get",
+      "kind": "method",
+      "detail": "(slot: number): BehaviorPlayer | null",
+      "returns": "BehaviorPlayer",
+      "doc": "The player with this number, or null while nobody has it."
+    },
+    {
+      "name": "of",
+      "kind": "method",
+      "detail": "(entityId: string): BehaviorPlayer | null",
+      "returns": "BehaviorPlayer",
+      "doc": "The player who drives an object, or whose character it hangs under, or null."
+    },
+    {
+      "name": "nearest",
+      "kind": "method",
+      "detail": "(position: readonly number[]): BehaviorPlayer | null",
+      "returns": "BehaviorPlayer",
+      "doc": "The player whose character is nearest to a place (`[x, y, z]`), or null while nobody has one."
+    },
+    {
+      "name": "join",
+      "kind": "method",
+      "detail": "(options?: PlayerJoinOptions | undefined): number",
+      "doc": "Another player joins at this machine, at the start of the next step: they get the character placed for their number or a copy of the project's character prefab, and the first gamepad nobody plays with that they press. Their number, or 0 whe"
+    },
+    {
+      "name": "leave",
+      "kind": "method",
+      "detail": "(slot: number): boolean",
+      "doc": "A player leaves, at the start of the next step (false: nobody has that number)."
+    },
+    {
+      "name": "drive",
+      "kind": "method",
+      "detail": "(slot: number, entityId: string | null): boolean",
+      "doc": "A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has that number. A script on the object then reads that player's input, and their camera follows it."
     }
   ],
   "BehaviorPointer": [
@@ -4220,6 +4344,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "Readonly<Record<string, ControllerIntents>> | undefined",
       "optional": true,
       "doc": "The further player controllers' channels this step, by their object's id (present only when an intent, an impulse or a placement named one; the fields above are the first controller's). Read them with `controllerIntents`."
+    },
+    {
+      "name": "controller",
+      "kind": "property",
+      "detail": "string | undefined",
+      "optional": true,
+      "doc": "The controller the fields above are for, where that need not be the first one there is (a game several players drive)."
     }
   ],
   "IntentSet.characterMove": [

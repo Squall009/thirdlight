@@ -1,8 +1,61 @@
-# Script API types (from `SaveStorageCode`)
+# Script API types (from `RosterJoinEntry`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-roster-join-entry"></a>
+## `RosterJoinEntry`
+
+```ts
+/** A player comes into the game. */
+export interface RosterJoinEntry {
+  readonly op: 'join';
+  readonly slot: number;
+  /** A short text that stays one person's across reconnects (`local-1` for a player at this machine). */
+  readonly id: string;
+  /** The name shown for them ('' for none). */
+  readonly name: string;
+  /** Whether they play on this machine (their view is drawn here and their devices are read here). */
+  readonly local: boolean;
+  /**
+   * `given`: they have no character until a `drive` entry hands them one (a
+   * client whose server sends the copy). Absent: the game gives them theirs,
+   * the one placed for their slot or a copy of the project's character prefab.
+   */
+  readonly character?: 'given';
+}
+```
+
+<a id="script-type-roster-leave-entry"></a>
+## `RosterLeaveEntry`
+
+```ts
+/** A player goes. */
+export interface RosterLeaveEntry {
+  readonly op: 'leave';
+  readonly slot: number;
+}
+```
+
+<a id="script-type-roster-drive-entry"></a>
+## `RosterDriveEntry`
+
+```ts
+/** A player drives another character from now on (null: none). */
+export interface RosterDriveEntry {
+  readonly op: 'drive';
+  readonly slot: number;
+  readonly entityId: string | null;
+}
+```
+
+<a id="script-type-debug-command-arg"></a>
+## `DebugCommandArg`
+
+```ts
+export type DebugCommandArg = number | string | boolean;
+```
 
 <a id="script-type-save-storage-code"></a>
 ## `SaveStorageCode`

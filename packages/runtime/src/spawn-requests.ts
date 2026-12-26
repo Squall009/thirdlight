@@ -49,6 +49,8 @@ export class SpawnRequests {
   private readonly copyProperties = new Map<string, Readonly<Record<string, unknown>>>();
   /** Copies a server asked for (`ctx.net.objects.spawn`), by root id: a save does not keep them (their server does). */
   private readonly netCopies = new Set<string>();
+  /** The players' own copies of the character prefab, by root id: no save keeps them, and a loaded one leaves them in the game. */
+  private readonly playerCopies = new Set<string>();
 
   constructor(private readonly host: SpawnRequestHost) {}
 
@@ -143,12 +145,20 @@ export class SpawnRequests {
     return expandPrefab(def, ids, placement, (b) => this.host.entityRefKeysOf(b));
   }
 
+  /** A player's own copy of the character prefab, made as a server's is. */
+  playerCopy(def: PrefabDefinition, placement: SpawnPlacement): EntityV3[] {
+    const entities = this.netCopy(def, placement);
+    this.playerCopies.add(entities[0]!.id);
+    return entities;
+  }
+
   /** Spawned objects left the game. */
   removed(ids: Iterable<string>): void {
     if (this.copyProperties.size === 0 && this.netCopies.size === 0) return;
     for (const id of ids) {
       this.copyProperties.delete(id);
       this.netCopies.delete(id);
+      this.playerCopies.delete(id);
     }
   }
 
@@ -223,14 +233,14 @@ export class SpawnRequests {
     return null;
   }
 
-  /** The spawned copies become the saved ones at the next step boundary (checked with `savedCopiesProblem`). */
+  /** The spawned copies become the saved ones at the next step boundary (checked with `savedCopiesProblem`); the players' own stay. */
   restore(copies: readonly SavedSpawnCopy[]): void {
     this.ops = [];
     this.reserved.clear();
     this.pendingDestroys.clear();
     const spawned = this.host.spawned();
     for (const e of spawned.values()) {
-      if (e.parentId !== undefined && spawned.has(e.parentId)) continue;
+      if (this.playerCopies.has(e.id) || (e.parentId !== undefined && spawned.has(e.parentId))) continue;
       this.pendingDestroys.add(e.id);
       this.ops.push({ op: 'destroy', entityId: e.id });
     }

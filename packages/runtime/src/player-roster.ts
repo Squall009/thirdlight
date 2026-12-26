@@ -8,7 +8,7 @@
  * Nothing counts on slot 1 being there: on a client the player at the
  * machine may be the third, and a dedicated server has nobody at it.
  */
-import type { ResolvedPlayers } from '@thirdlight/project-model';
+import { controllerPlayerOf, type ResolvedPlayers } from '@thirdlight/project-model';
 
 import type { RosterEntry, RosterJoinEntry } from './player-input';
 
@@ -26,6 +26,8 @@ export interface PlayerSeat {
   readonly name: string;
   /** They play on this machine: their view is drawn here and their devices are read here. */
   readonly local: boolean;
+  /** The game gives them no character of their own: they have what they are handed (`drives`), and nothing until then. */
+  readonly given?: true;
   /**
    * The object they were told to drive (null: none). Absent: their own
    * character, the one placed for their slot or a copy of the project's
@@ -115,14 +117,42 @@ export class PlayerRoster {
       if (e.slot > this.limits.max) return `slot ${e.slot} is over the ${this.limits.max} of this game's player settings`;
       if (seat !== undefined && seat.id !== e.id) return `slot ${e.slot} is taken by another player`;
       if (e.local && seat?.local !== true && this.here.length >= this.limits.local) return this.localProblem();
-      this.bySlot.set(e.slot, Object.freeze({ slot: e.slot, id: e.id, name: e.name, local: e.local, ...(seat?.drives !== undefined ? { drives: seat.drives } : e.character === 'given' ? { drives: null } : {}) }));
+      this.bySlot.set(e.slot, Object.freeze({ slot: e.slot, id: e.id, name: e.name, local: e.local, ...(e.character === 'given' ? { given: true as const } : {}), ...(seat?.drives !== undefined ? { drives: seat.drives } : {}) }));
     }
     this.relist();
     return null;
+  }
+
+  /** What a player was told to drive is forgotten: they play their own character again. */
+  forgetDrive(slot: number): void {
+    const seat = this.bySlot.get(slot);
+    if (seat?.drives === undefined) return;
+    const { drives: _drives, ...own } = seat;
+    this.bySlot.set(slot, Object.freeze(own));
+    this.relist();
   }
 
   private relist(): void {
     this.all = Object.freeze([...this.bySlot.values()].sort((a, b) => a.slot - b.slot));
     this.here = Object.freeze(this.all.filter((s) => s.local));
   }
+}
+
+/** The player controllers of a start set: those in the game when it starts, and those waiting for their player. */
+export function controllersAtStart(entities: readonly { readonly id: string; readonly components?: unknown }[], players: ResolvedPlayers | null, first: readonly RosterEntry[]): { readonly inGame: string[]; readonly waiting: string[] } {
+  const roster = new PlayerRoster(players ?? ONE_PLAYER, first);
+  const inGame: string[] = [];
+  const waiting: string[] = [];
+  for (const e of entities) {
+    const controller = (e.components as { controller?: unknown } | undefined)?.controller;
+    if (controller === undefined) continue;
+    (awaitsPlayer(e.id, controller, players, roster) ? waiting : inGame).push(e.id);
+  }
+  return { inGame, waiting };
+}
+
+/** Whether a placed character waits outside the game for its player. */
+export function awaitsPlayer(id: string, controller: unknown, players: ResolvedPlayers | null, roster: PlayerRoster): boolean {
+  if (players === null || players.unplayed === 'stay' || roster.get(controllerPlayerOf(controller)) !== undefined) return false;
+  return !roster.list.some((s) => s.drives === id);
 }
