@@ -119,6 +119,30 @@ describe('updating many assets', () => {
     expect(refusal(broken).details!.map((d) => d.found)).toEqual(['some-door']);
   });
 
+  it('takes assets that only suit each other in together, or leaves all of them as they were', () => {
+    const bark = { assetId: 'bark', ...png(digest('b')), sourcePath: 'pictures/bark.png' };
+    const moss = { assetId: 'moss', ...png(digest('c')), sourcePath: 'pictures/moss.png' };
+    const crate = (id: string) => ({ assetId: id, ...model(digest('d')), sourcePath: `props/${id}.glb` });
+    // `crate-a` with its picture `bark`, which `crate-b` draws too; `moss` stands alone.
+    const update = { added: [], items: [crate('crate-a'), crate('crate-b'), bark, moss], moved: [{ assetId: 'crate-b', sourcePath: 'old/crate-b.glb' }], together: [['crate-a', 'bark'], ['crate-b', 'bark']] } as unknown as PreparedAssetUpdate;
+    const all = ok(project(update), 'updateAssets', {});
+    expect([ids(all.change.updated).sort(), all.change.refused]).toEqual([['bark', 'crate-a', 'crate-b', 'moss'], []]);
+
+    const s = project(update);
+    const versionOf = (content: unknown, id: string): number => (content as { assets: CommandAssetRecord[] }).assets.find((a) => a.assetId === id)!.currentVersion;
+    s.projectErrors = (content) => (versionOf(content, 'crate-a') > 1 ? ([{ code: 'field_value', path: '/entities/0', message: 'a door needs it as it was', found: 'crate-a' }] as ModelErrorV3[]) : []);
+    const r = ok(s, 'updateAssets', {});
+    expect(['crate-a', 'crate-b', 'bark', 'moss'].map((id) => asset(r.state, id).currentVersion)).toEqual([1, 1, 1, 2]);
+    // The moved one is still followed.
+    expect((asset(r.state, 'crate-b').versions[0] as { sourcePath?: string }).sourcePath).toBe('old/crate-b.glb');
+    expect(ids(r.change.refused).sort()).toEqual(['bark', 'crate-a', 'crate-b']);
+    for (const id of ['crate-b', 'bark']) expect(r.change.refused.find((x) => x.assetId === id)!.message).toContain('a door needs it as it was');
+
+    // One whose partner the host could not prepare stays out by itself.
+    const alone = project({ added: [], items: [bark], moved: [], together: [['crate-a', 'bark']] } as unknown as PreparedAssetUpdate);
+    expect(refusal(alone).message).toContain('comes in together with "crate-a"');
+  });
+
   it('reads only what the host prepared, and a setting only for named assets', () => {
     expect(refusal(project()).code).toBe('field_value');
     expect(refusal(project(nothing)).code).toBe('no_change');

@@ -203,17 +203,18 @@ export interface PreparedUpdateFile {
   texturePaths?: Record<string, string>;
 }
 
-/** What the host prepared of assets' changed and moved files; `added`: the new textures of changed models. */
+/** What the host prepared of assets' changed and moved files; `added`: the new textures of changed models; `together`: the command's (`PreparedAssetUpdate`). */
 export interface PreparedUpdateFiles {
   added: readonly PreparedImportFile[];
   changed: readonly PreparedUpdateFile[];
   moved: readonly { assetId: string; sourcePath: string }[];
+  together?: readonly (readonly string[])[];
 }
 
 /** An update's prepared facts with the ids chosen now, as `mintImportItems` chooses a folder's. */
 export function mintUpdateItems(content: ContentCatalogV4 | null, files: PreparedUpdateFiles): PreparedAssetUpdate {
   const { items: added, texturesOf } = mint(content, files.added);
-  return { added, moved: [...files.moved], items: files.changed.map((f) => ({ ...f.item, assetId: f.assetId, ...texturesOf(f.texturePaths) })) };
+  return { added, moved: [...files.moved], items: files.changed.map((f) => ({ ...f.item, assetId: f.assetId, ...texturesOf(f.texturePaths) })), ...(files.together !== undefined ? { together: files.together } : {}) };
 }
 
 function mint(content: ContentCatalogV4 | null, all: readonly PreparedImportFile[]): { items: PreparedAssetImportItem[]; texturesOf: (paths: Record<string, string> | undefined) => { textures?: Record<string, string> } } {
