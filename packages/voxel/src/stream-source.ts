@@ -27,8 +27,8 @@ import type { RegionChunkRead } from './region-file';
 import type { ChunkSource } from './region-source';
 import type { CellBox } from './stroke';
 import type { JobLane, LoadInput, LoadOutput, StoredChunk } from './stream-job';
-import { DEFAULT_STREAM_READS, motionDistance2, type StreamReadPlan, type WantedChunk } from './stream-reads';
-import { chunkDistance2, RESIDENT_CHUNK_OVERHEAD_BYTES, type Focus } from './stream-ring';
+import { DEFAULT_STREAM_READS, type StreamReadPlan, type WantedChunk } from './stream-reads';
+import { RESIDENT_CHUNK_OVERHEAD_BYTES, type Focus } from './stream-ring';
 import type { SectionDerives } from './stream-sections';
 import type { StreamCounters, StreamEvent, StreamHeld } from './voxel-streamer';
 import type { JobOutcome, SampleRing, WorkerPool } from './worker-pool';
@@ -248,7 +248,7 @@ export class StreamSource {
         const focus = h.focus();
         for (const n of h.plan.rowNeighbours(focus, axis, list)) {
           const key = chunkKey(h.grid, n.cx, n.cy, n.cz);
-          const d2 = chunkDistance2(h.grid, focus, n.cx, n.cy, n.cz);
+          const d2 = h.plan.distance2(focus, n.cx, n.cy, n.cz);
           if (h.chunks.has(key) || d2 >= this.horizon || !inBox(h.opts.extent, n.cx, n.cy, n.cz)) continue;
           const c = newChunk(n.cx, n.cy, n.cz, key, d2, h.tick());
           h.chunks.set(key, c);
@@ -323,7 +323,7 @@ export class StreamSource {
     const input: LoadInput = { edge: h.grid.edge, chunk: { grid: h.gridId, cx: c.cx, cy: c.cy, cz: c.cz }, bytes: stored, hash: false };
     const transfer = 'stored' in stored ? [stored.stored.buffer as ArrayBuffer] : [];
     const focus = h.focus();
-    void h.opts.pool.submit<LoadOutput>({ id, kind: 'load', lane: laneOf(h.plan, focus, c.cx, c.cz), distance: motionDistance2(h.grid, focus, h.plan.lead, c.cx, c.cy, c.cz), input, transfer }).then((o) => {
+    void h.opts.pool.submit<LoadOutput>({ id, kind: 'load', lane: laneOf(h.plan, focus, c.cx, c.cz), distance: h.plan.order2(focus, c.cx, c.cy, c.cz), input, transfer }).then((o) => {
       if (o.status === 'done') {
         h.times.decompressUs.add(o.output.decompressUs);
         h.times.decodeUs.add(o.output.decodeUs);

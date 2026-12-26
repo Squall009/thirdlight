@@ -36,6 +36,7 @@ import { EVENT, type OnlineGame } from './game';
 import { MACHINES_MAX, serialOf } from './numbers';
 import type { OnlineObjects } from './objects';
 import { EVERYBODY, SERVER, type Replica, type SharedMap } from './replica';
+import type { OnlineWorlds, WorldEdit } from './worlds';
 
 type Args = unknown[];
 type Fn = (...args: Args) => unknown;
@@ -44,8 +45,8 @@ type Api = Readonly<Record<string, unknown>>;
 interface Rule {
   /**
    * Whose what it changes is. `character`: a player character's, the one such
-   * a call means when it names none; `edit`: the world's, for the server to
-   * put in order; `sound`: the world's at a place, else the screen's;
+   * a call means when it names none; `edit`: a voxel world's, for the server
+   * to put in order (`OnlineWorlds`); `sound`: the world's at a place, else the screen's;
    * `machine`: the machine's of whoever the script heard, else this one's.
    */
   readonly of: 'object' | 'character' | 'game' | 'world' | 'screen' | 'edit' | 'sound' | 'machine';
@@ -133,7 +134,7 @@ const RULES: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
   },
   modes: { switch: stays('mode') },
   dialogue: { start: screen(), stop: screen(), advance: screen(), choose: screen(), resume: screen(), set: game() },
-  voxel: { set: edit, dig: edit, paint: edit },
+  voxel: { set: edit, dig: edit, paint: edit, restore: edit },
   app: { quit: { of: 'machine', arg: -1, answer: Object.freeze({ ok: true }) } },
 };
 const ruleOf = (api: string, method: string): Rule | undefined => (Object.hasOwn(RULES, api) && Object.hasOwn(RULES[api]!, method) ? RULES[api]![method] : undefined);
@@ -177,6 +178,8 @@ const NOBODY_ELSE: Alike = Object.freeze([]);
 /** No machine: that of a player who is not there, or not any more. */
 const NOWHERE = -1;
 
+/** What a player's machine answers a script that puts a save in place of a world's changes. */
+const SERVER_RESTORES = Object.freeze({ ok: false, reason: 'invalid', message: 'in an online game the server restores the world, and everybody gets it from there' });
 /** Who asked for a change passes it on at most this often: objects change hands while it is on its way. */
 const PASSED_MAX = 3;
 /** Numbers of what other machines started, and of what was started here for them, kept at most. */
@@ -195,6 +198,7 @@ export interface CallsHost {
   fields(): PropertyDescriptorMap;
   /** A player leaves the game played together: whether they were in it. */
   sendAway(slot: number): boolean;
+  readonly worlds: OnlineWorlds;
   /** The machine a player is at (undefined: nobody has that number), and on a server every player's machine. */
   machineOf(slot: number): number | undefined;
   machines(): ReadonlySet<number>;
@@ -255,7 +259,7 @@ export class OnlineCalls {
     const entities = fields['entities']?.value as { handle(writer: string, ref: unknown): Api | null } | undefined;
     if (entities !== undefined) put('entities', { handle: (writer: string, ref: unknown) => this.handle('entity', ref, entities.handle(writer, ref)) });
     const voxels = fields['voxels']?.value as Api | undefined;
-    if (voxels !== undefined) put('voxels', withMembers(voxels, { world: (name: unknown) => this.handle('voxel', name, (voxels['world'] as Fn)(name) as Api | null) }));
+    if (voxels !== undefined) put('voxels', withMembers(voxels, this.changing(voxels)));
     const spawner = fields['spawner']?.value as BehaviorSpawnControl | undefined;
     const spawnerOwned = fields['spawnerOwned']?.value as ((id: string) => BehaviorSpawnControl) | undefined;
     if (spawner !== undefined) put('spawner', this.spawner(spawner));
@@ -269,6 +273,13 @@ export class OnlineCalls {
     const players = out['players']?.value as Api | undefined;
     if (players !== undefined) put('players', withMembers(players, { leave: (slot: unknown) => (this.host.table() === null ? (players['leave'] as Fn)(slot) : typeof slot === 'number' && this.host.sendAway(slot)), join: (options: unknown) => (this.host.table() === null ? (players['join'] as Fn)(options) : 0) }));
     return out;
+  }
+
+  /** The voxel worlds by name, and what changes the first one of them. */
+  private changing(voxels: Api): Record<string, Fn> {
+    const world = (name: unknown): Api | null => this.handle('voxel', name, (voxels['world'] as Fn)(name) as Api | null);
+    const first = Object.keys(RULES['voxel']!).map((method): [string, Fn] => [method, (...args) => ((world((voxels['worlds'] as () => readonly string[])()[0]) ?? voxels)[method] as Fn)(...args)]);
+    return { world, ...Object.fromEntries(first) };
   }
 
   private handle(api: string, name: unknown, raw: Api | null): Api | null {
@@ -375,6 +386,7 @@ export class OnlineCalls {
       if (alike?.length === 0) for (const machine of this.reads) if (machine !== NOWHERE) table.tell(EVENT.call, { ...pack(call), w: 1 }, machine);
       return rule.answer;
     }
+    if (of === 'edit') return this.edit(table, call, alike, passed);
     if (of === 'game') {
       if (server) return call.make();
       if (alike !== null) this.ask(table, SERVER, call, passed);
@@ -388,10 +400,7 @@ export class OnlineCalls {
       if (typeof theirs === 'number') table.tell(EVENT.call, { ...pack(call), w: 1 }, theirs);
       else if (theirs !== undefined) this.others(table, call, theirs);
     } else if (alike === null) return made;
-    else if (of === 'edit') {
-      if (server) this.others(table, call, alike);
-      else this.ask(table, SERVER, call, passed);
-    } else if (of === 'world' || (server && alike.length === 0)) {
+    else if (of === 'world' || (server && alike.length === 0)) {
       if (rule.stays !== undefined) this.stand(rule, call);
       else {
         this.others(table, call, alike, typeof made === 'number' ? made : undefined);
@@ -409,6 +418,28 @@ export class OnlineCalls {
     const number = typeof made === 'number' && made > 0 ? made : undefined;
     table.tell(EVENT.call, { ...pack(call), w: 1, ...(number !== undefined ? { h: number } : {}) }, machine);
     if (rule.makes !== undefined && number !== undefined) keep<number | readonly number[]>(this.told, `${rule.makes}:${number}`, machine);
+    return made;
+  }
+
+  /** A voxel world is changed: here at once, and on every machine in the order the server makes the changes. */
+  private edit(table: Replica, call: Call, alike: Alike, passed: number): unknown {
+    const server = table.machine === SERVER;
+    const { worlds } = this.host;
+    const tell = (answer: unknown): unknown => {
+      if (isPlainObject(answer) && answer['ok'] === true && answer['cells'] !== 0) table.tell(EVENT.call, { ...pack(call), w: 1 }, EVERYBODY);
+      return answer;
+    };
+    if (call.method === 'restore') {
+      if (!server || passed > 0) return SERVER_RESTORES;
+      const made = call.make();
+      if (isPlainObject(made) && made['ok'] === true) worlds.anew(call.args[0] as string);
+      return made;
+    }
+    // What a player's machine asks for waits where its cells are not loaded here; a script is told so, and asks again.
+    if (passed > 0) return void worlds.edit(editOf(call), tell);
+    if (server) return tell(call.make());
+    const made = call.make();
+    if (alike !== null && isPlainObject(made) && made['ok'] === true && made['cells'] !== 0) this.ask(table, SERVER, call, passed);
     return made;
   }
 
@@ -503,6 +534,7 @@ export class OnlineCalls {
     const { w, h, n } = value as Told;
     try {
       if (w !== 1) return void this.route(table, rule, call, NOBODY_ELSE, (typeof n === 'number' ? n : 0) + 1);
+      if (rule.of === 'edit') return void this.host.worlds.edit(editOf(call));
       if (rule.takes !== undefined && typeof call.args[0] === 'number') {
         const here = this.theirs.get(`${from}:${rule.takes}:${call.args[0]}`);
         if (here === undefined) return;
@@ -667,6 +699,9 @@ function pack(call: Call): Told {
   const args = call.args.map((x) => (ArrayBuffer.isView(x) ? Array.from(x as unknown as ArrayLike<number>) : x));
   return { c: `${call.api}.${call.method}`, a: args, ...(undefinedAt.length > 0 ? { u: undefinedAt } : {}), ...(call.owner !== undefined ? { o: call.owner } : {}) };
 }
+
+/** The change of a voxel world a call makes. */
+const editOf = ({ args, make }: Call): WorldEdit => ({ world: String(args[0]), region: args[1] as WorldEdit['region'], make });
 
 /** Remember something, and forget what is oldest when there is too much of it. */
 function keep<T>(to: Map<string, T>, key: string, value: T): void {

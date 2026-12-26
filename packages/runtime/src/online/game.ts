@@ -66,6 +66,7 @@ export interface OnlineGame {
  * What is told once: a character goes somewhere; what a player asks the server
  * for (another scene, a new run); a script's call; something that happened to
  * an object; a copy a script of a player's machine wants made; what a player
- * presses, what they click, and what happens in their conversations.
+ * presses, what they click, and what happens in their conversations; the
+ * changes of a voxel world.
  */
-export const EVENT = Object.freeze({ place: 1, ask: 2, call: 3, note: 4, spawn: 5, input: 6, click: 7, talk: 8 });
+export const EVENT = Object.freeze({ place: 1, ask: 2, call: 3, note: 4, spawn: 5, input: 6, click: 7, talk: 8, world: 9 });

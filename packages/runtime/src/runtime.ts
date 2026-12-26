@@ -379,6 +379,8 @@ export class RuntimeInstance implements Runtime {
       get views() { return rt.views; },
       get sim() { return rt.sim; },
       get controllers() { return rt.controllers; },
+      players: this.players,
+      get online() { return rt.online; },
       get chars() { return rt.chars; },
       get entityAccess() { return rt.entityAccess; },
       get faults() { return rt.faults; },

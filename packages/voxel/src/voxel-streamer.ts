@@ -100,8 +100,8 @@ import type { LevelEvent } from './stream-lod';
 import type { SeamEvent } from './stream-seams';
 import type { LevelRings } from './lod-select';
 import { geometryParts, SectionDerives, type DeriveView, type SectionEvent } from './stream-sections';
-import { motionDistance2, readOrder, STREAM_PREFETCH_SECONDS, StreamReadPlan } from './stream-reads';
-import { checkRing, chunkDistance2, DEFAULT_LEVEL_RINGS, DEFAULT_STREAM_RING, mipRingsFor, type Focus, type MipRing, type StreamRing } from './stream-ring';
+import { readOrder, STREAM_PREFETCH_SECONDS, StreamReadPlan, type KeptRound } from './stream-reads';
+import { checkRing, DEFAULT_LEVEL_RINGS, DEFAULT_STREAM_RING, mipRingsFor, type Focus, type MipRing, type StreamRing } from './stream-ring';
 import { chunkUndos, decodeUndoRecord } from './undo-store';
 import { FarField, type FarFieldOptions } from './far-field';
 import type { FarFineHost } from './far-fine';
@@ -561,7 +561,7 @@ export class VoxelStreamer {
       const c = this.chunks.get(k);
       if (c !== undefined) return c.phase === 'reading' || c.phase === 'decoding';
       // Only what the read list holds is read (never a chunk outside the grid's extent): a section waiting on anything else waits for nothing.
-      return this.source.willRead(cx, cy, cz, chunkDistance2(this.grid, this.focus, cx, cy, cz));
+      return this.source.willRead(cx, cy, cz, this.plan.distance2(this.focus, cx, cy, cz));
     };
     const isNearDerive = (cx: number, cy: number, cz: number): boolean =>
       laneOf(this.plan, this.focus, cx, cz) === 'near' || this.mips?.lod.inLevel0Reach(cx, cy, cz) === true;
@@ -602,7 +602,7 @@ export class VoxelStreamer {
                 return isNearDerive(cx, cy, cz) ? 'near' : 'mip';
               },
               distance2: (cx, cy, cz) => {
-                const d2 = motionDistance2(this.grid, this.focus, this.plan.lead, cx, cy, cz);
+                const d2 = this.plan.order2(this.focus, cx, cy, cz);
                 if (this.mips === null || this.mips.isDormant || isNearDerive(cx, cy, cz)) return d2;
                 return FAR_DERIVE_DISTANCE_OFFSET + d2;
               },
@@ -846,10 +846,11 @@ export class VoxelStreamer {
     return out.baseNow;
   }
 
-  /** Moves the focus (cells; fractions allowed). Planning happens in the next {@link update}. */
-  setFocus(x: number, y: number, z: number): void {
+  /** Moves the focus (cells; fractions allowed), and what else stays loaded wherever it is. Planning happens in the next {@link update}. */
+  setFocus(x: number, y: number, z: number, round?: KeptRound): void {
     this.focus = { x, y, z };
     this.plan.moved(this.focus, performance.now());
+    this.plan.keep(this.focus, round);
   }
 
   /**
@@ -1043,16 +1044,16 @@ export class VoxelStreamer {
         this.mips?.lod.changed();
         this.counters.speedRings++;
       }
-      const wanted = readOrder(g, this.ring, this.focus, this.plan.lead, this.plan.leadRadius, this.opts.extent ?? null);
+      const wanted = readOrder(g, this.ring, this.focus, this.plan.lead, this.plan.leadRadius, this.opts.extent ?? null, this.plan.others);
       this.source.setWanted(wanted);
       for (const w of wanted) {
         const c = this.chunks.get(chunkKey(g, w.cx, w.cy, w.cz));
         if (c !== undefined) c.wantedTick = this.tick;
       }
       for (const c of [...this.chunks.values()]) {
-        c.d2 = chunkDistance2(g, this.focus, c.cx, c.cy, c.cz);
+        c.d2 = this.plan.distance2(this.focus, c.cx, c.cy, c.cz);
         if (this.plan.pastUnload(this.focus, c.cx, c.cy, c.cz)) this.drop(c, false);
-        else if (c.phase === 'decoding') this.opts.pool.reprioritize(c.job, laneOf(this.plan, this.focus, c.cx, c.cz), motionDistance2(g, this.focus, this.plan.lead, c.cx, c.cy, c.cz));
+        else if (c.phase === 'decoding') this.opts.pool.reprioritize(c.job, laneOf(this.plan, this.focus, c.cx, c.cz), this.plan.order2(this.focus, c.cx, c.cy, c.cz));
       }
       this.mips?.focusMoved();
       // Held back, the level-0 derives still waiting in the pool are not built for nothing (bodies have their own path);

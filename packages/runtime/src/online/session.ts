@@ -164,6 +164,12 @@ export class ServerSession {
     return false;
   }
 
+  /** Whether a machine's line takes more news now (undefined: it is not in the game). */
+  room(machine: number): boolean | undefined {
+    for (const p of this.peers.values()) if (p.machine === machine && p.state === 'in') return this.port.buffered(p.conn) <= BUFFERED_MAX_BYTES;
+    return undefined;
+  }
+
   /** Nobody is here, and nobody is on their way in. */
   get empty(): boolean {
     return this.peers.size === 0;

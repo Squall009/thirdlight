@@ -11,6 +11,8 @@ import type { RuntimeCharacters } from './runtime-characters';
 import type { RuntimeViews } from './views';
 import type { EntityAccess } from './entity-access';
 import type { PlayerControllers } from './player-controllers';
+import type { RuntimeOnline } from './runtime-online';
+import type { RuntimePlayers } from './runtime-players';
 import type { EnvironmentDirector } from './environment-director';
 
 /** What the voxel worlds read of the runtime they run in. */
@@ -18,6 +20,8 @@ export interface RuntimeVoxelsOwner {
   readonly views: RuntimeViews;
   readonly sim: RuntimeSim;
   readonly controllers: PlayerControllers;
+  readonly players: RuntimePlayers;
+  readonly online: RuntimeOnline | null;
   readonly chars: RuntimeCharacters;
   readonly entityAccess: EntityAccess;
   readonly faults: RuntimeFaults;
@@ -38,6 +42,8 @@ export function runtimeVoxels(args: RuntimeArgs, rt: RuntimeVoxelsOwner): Runtim
     },
     positionOf: (id) => rt.sim.curr.get(id)?.position,
     characters: () => rt.controllers.ids,
+    // Every player goes where they like, whoever the camera follows. What other machines' players stand on is loaded there, and on the server.
+    keepsRound: (id) => rt.players.belongsTo(id).player !== null && (rt.controllers.driven(id) || rt.online?.guest !== true),
     // The last step's displacement over its length (a placement reads as a jump, which the lead points ignore).
     velocityOf: (id) => {
       const a = rt.sim.prev.get(id)?.position;

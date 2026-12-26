@@ -132,7 +132,7 @@ import type { ColliderShape3D, PhysicsPort3D } from './ports';
 import type { PortalProp } from './voxel-portals';
 import { WorldProps } from './voxel-world-props';
 import { WorldSettle } from './voxel-world-settle';
-import { gridStats, streamerCollisionFeed, VoxelGridHost, type VoxelGridConnection } from './voxel-grid-host';
+import { gridStats, keptRound, streamerCollisionFeed, VoxelGridHost, type VoxelGridConnection } from './voxel-grid-host';
 import { floorColumns, VoxelFloors } from './voxel-floor';
 import { noPathAnswer, noReachAnswer, walkCellAt, walkOptionsOf } from './voxel-paths';
 import { stitchRound } from './voxel-stream-rounds';
@@ -327,6 +327,8 @@ export interface VoxelFoci {
   readonly collide: readonly (readonly [number, number, number])[];
   /** Their velocities (m/s, by the same index; absent or short: still): their collision is asked for ahead of them too. */
   readonly collideVelocity?: readonly (readonly [number, number, number])[];
+  /** Which of them the world stays loaded round, wherever it is looked at (the players; by the same index; absent: none). */
+  readonly collideKeep?: readonly boolean[];
 }
 
 const IDENTITY = Object.freeze({ x: 0, y: 0, z: 0, w: 1 });
@@ -829,20 +831,20 @@ export class VoxelWorldHost {
     // The pieces that arrived and left since the last step, in this step's `changes`.
     this.changes.reportResidency();
     const f = toCells(foci.stream);
-    s.setFocus(f.x, f.y, f.z);
+    const bodies = foci.collide.map(toCells);
+    s.setFocus(f.x, f.y, f.z, keptRound(bodies, foci.collideKeep, collisionBoundsOf(this.settings), s.grid.edge));
     if (this.grids.length > 0) {
       // Before the world grid's: a structure grid's few chunks take their room in the shared pool first, so a world
       // grid that keeps the pool's queue full never starves them.
       threadProfiler.begin(GRIDS_SPAN);
       try {
         this.shareBudget(s);
-        for (const g of this.grids) g.step(foci.stream, foci.collide, foci.collideVelocity, this.settings);
+        for (const g of this.grids) g.step(foci, this.settings);
         this.props.portals.step();
       } finally {
         threadProfiler.end(GRIDS_SPAN);
       }
     }
-    const bodies = foci.collide.map(toCells);
     // Level 0 is drawn round every collision focus too: what a character touches is what is drawn.
     s.mips?.lod.setFoci(bodies);
     // Collision follows the bodies and the way they are going; the camera's ground only while it is not travelling fast

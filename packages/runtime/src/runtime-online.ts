@@ -35,6 +35,7 @@ import { onlineState, type OnlineState } from './online/parts';
 import { Replica, SERVER, type ObjectPart, type ReplicaWorld, type SharedPart } from './online/replica';
 import { OnlineServed } from './online/served';
 import type { OnlineSeat, SessionPort } from './online/session';
+import { OnlineWorlds } from './online/worlds';
 import type { JoinOptions, OnlineControl, OnlineSetup, OnlineView } from './online/setup';
 import type { SceneRequestOf } from './runtime-scenes';
 import type { TransformState } from './types';
@@ -61,6 +62,8 @@ export class RuntimeOnline implements OnlineControl {
   readonly inbox: OnlineInbox;
   /** Where the calls of scripts are made. */
   readonly calls: OnlineCalls;
+  /** The changes of the voxel worlds. */
+  private readonly worlds: OnlineWorlds;
   private readonly port: SessionPort;
   private readonly build: string;
   private readonly objects: OnlineObjects;
@@ -98,7 +101,9 @@ export class RuntimeOnline implements OnlineControl {
     this.inbox = new OnlineInbox(recorded);
     this.port.bind((e) => this.inbox.heard(e));
     this.objects = new OnlineObjects(rt);
-    this.calls = new OnlineCalls({ game: rt, objects: this.objects, table: () => this.table, fields: () => (this.asked ??= rt.fields()), sendAway: (slot) => this.sendAway(slot), machineOf: (slot) => this.served?.machineOf(slot) ?? this.joined?.machineOf(slot), machines: () => this.served?.playing ?? NO_MACHINES });
+    const machines = (): ReadonlySet<number> => this.served?.playing ?? NO_MACHINES;
+    this.worlds = new OnlineWorlds({ table: () => this.table, voxels: () => rt.entities.voxels, machines, room: (machine) => this.served?.session.room(machine) }, rt.sim.hz);
+    this.calls = new OnlineCalls({ game: rt, objects: this.objects, worlds: this.worlds, table: () => this.table, fields: () => (this.asked ??= rt.fields()), sendAway: (slot) => this.sendAway(slot), machineOf: (slot) => this.served?.machineOf(slot) ?? this.joined?.machineOf(slot), machines });
     rt.dialogue.tellSets((name, value) => this.calls.variableSet(name, value));
     const state = onlineState(rt);
     // Which scenes are in and who plays come first: everything else is about them.
@@ -252,6 +257,7 @@ export class RuntimeOnline implements OnlineControl {
   send(): void {
     this.objects.stepped();
     this.joined?.stepped();
+    this.worlds.stepped();
     (this.served?.session ?? this.joined?.session)?.send();
   }
 
@@ -298,6 +304,7 @@ export class RuntimeOnline implements OnlineControl {
     this.changed.clear();
     this.waiting.clear();
     this.calls.newRun();
+    this.worlds.newRun();
     this.away = NOBODY;
     this.objects.begin();
     this.joined?.newRun();
@@ -316,6 +323,7 @@ export class RuntimeOnline implements OnlineControl {
     this.ended = why.code === 'closed' && why.message === '' ? null : why;
     if (this.table === null) return;
     this.table = null;
+    this.worlds.newRun();
     this.objects.forget();
     this.changed.clear();
     this.waiting.clear();
@@ -410,6 +418,7 @@ export class RuntimeOnline implements OnlineControl {
     else if (kind === EVENT.place) this.joined?.heardPlace(value);
     else if (kind === EVENT.call) this.calls.heard(value, from);
     else if (kind === EVENT.note) this.note(value);
+    else if (kind === EVENT.world) this.worlds.heard(value, from);
     else if (kind === EVENT.spawn && this.served !== null) this.calls.spawnAsked(value, from);
     else this.served?.heard(kind, value, from);
   }
