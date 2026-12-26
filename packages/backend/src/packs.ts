@@ -97,9 +97,9 @@ export interface Pack {
   libraries?: PackLibrary[];
   scripts?: PackScript[];
   /**
-   * Run in order. `ref` names the object a `createEntity` makes, and a later
-   * argument `"$ref:<name>"` stands for its id (a template's setup sculpts
-   * the terrain it made).
+   * Run in order. `ref` names the object a `createEntity` makes (or the copy
+   * an `instantiatePrefab` places), and a later argument `"$ref:<name>"`
+   * stands for its id (a template's setup sculpts the terrain it made).
    */
   commands: PackCommand[];
 }
@@ -350,8 +350,8 @@ export function createPackInstaller(deps: PackInstallerDeps) {
       revision = r.revision;
       lastChange = r.change;
       added.push({ op: r.op, id });
-      const made = (r as { createdId?: unknown }).createdId;
-      if (ref !== undefined && typeof made === 'string') refs.set(ref, made);
+      const made = r.createdId ?? (r.change.type === 'instantiatePrefab' ? r.change.rootId : undefined);
+      if (ref !== undefined && made !== undefined) refs.set(ref, made);
     };
     const run = (op: string, args: Record<string, unknown>, id: string, ref?: string): PackAddResult | null => {
       const r = runCommandNow(service, projectId, op, withRefs(args, refs) as Record<string, unknown>, origin);
