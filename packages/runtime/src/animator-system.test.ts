@@ -57,7 +57,7 @@ describe('animator start times', () => {
     const clipState = (id: string, name: string): AnimatorControllerLike['states'][number] => ({ id, name, motion: { kind: 'clip', clip: { assetId: 'asset-0001', clip: id, duration: 1 } }, speed: 1, loop: true });
     const locomotion: AnimatorControllerLike = {
       controllerId: 'loco',
-      parameters: [{ name: 'speed', type: 'float', default: 0 }, { name: 'grounded', type: 'bool', default: true }, { name: 'velocityY', type: 'float', default: 0 }],
+      parameters: [{ name: 'speed', type: 'float', default: 0 }, { name: 'grounded', type: 'bool', default: true }, { name: 'velocityY', type: 'float', default: 0 }, { name: 'stance', type: 'int', default: 0 }],
       states: [clipState('idle', 'Idle'), clipState('run', 'Run'), clipState('air', 'Air')],
       transitions: [
         { from: '*', to: 'air', conditions: [{ parameter: 'grounded', op: 'false' }], duration: 0 },
@@ -69,7 +69,8 @@ describe('animator start times', () => {
     };
     const pos: [number, number, number] = [0, 0, 0];
     let grounded = true;
-    const s = new AnimatorSystem([locomotion], { hz: 60, seed: 0, characterIds: () => ['player'], transformOf: (id) => (id === 'player' ? { position: [...pos], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } : undefined), grounded: () => grounded, inactive: () => new Set(), stepIndex: () => 0, rigOf: () => null, worldMatrix: () => false, warn: () => undefined });
+    let stance = 0;
+    const s = new AnimatorSystem([locomotion], { hz: 60, stanceOf: (id) => (id === 'player' ? stance : 0), seed: 0, characterIds: () => ['player'], transformOf: (id) => (id === 'player' ? { position: [...pos], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } : undefined), grounded: () => grounded, inactive: () => new Set(), stepIndex: () => 0, rigOf: () => null, worldMatrix: () => false, warn: () => undefined });
     // The model is a child of the player character, as on the starter player.
     s.add([{ id: 'player', name: 'player', components: { transform: { position: [0, 0, 0] } } } as unknown as EntityV3, { id: 'model', name: 'model', parentId: 'player', components: { transform: { position: [0, 0, 0] }, animator: { controller: 'loco' } } } as unknown as EntityV3]);
     const h = s.control.of('model')!;
@@ -89,6 +90,10 @@ describe('animator start times', () => {
     expect(h.state()).toBe('Air');
     expect(h.get('grounded')).toBe(false);
     expect(h.get('velocityY')).toBeCloseTo(6, 6);
+    expect(h.get('stance')).toBe(0);
+    stance = 2;
+    s.step();
+    expect(h.get('stance')).toBe(2);
   });
 
   it('the script handle plays a state from a normalized time', () => {

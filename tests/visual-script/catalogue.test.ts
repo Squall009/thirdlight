@@ -121,7 +121,7 @@ export function recordingContext(calls: string[], phase: 'intent' | 'transform',
     hitbox: { setActive: rec('hitbox.setActive', true), touching: rec('hitbox.touching', ['box-2']) },
     collectible: { collected: rec('collectible.collected', false), restore: rec('collectible.restore', true) },
     // The character's impulse, placement, walks, turns and switch, and the look overrides.
-    character: { impulse: rec('character.impulse', true), place: rec('character.place', true), walkTo: rec('character.walkTo', 1), walkState: rec('character.walkState', 'arrived'), stop: rec('character.stop', true), turn: rec('character.turn', true), setEnabled: rec('character.setEnabled', true), setPlane: rec('character.setPlane', true) },
+    character: { impulse: rec('character.impulse', true), place: rec('character.place', true), walkTo: rec('character.walkTo', 1), walkState: rec('character.walkState', 'arrived'), stop: rec('character.stop', true), turn: rec('character.turn', true), setStance: rec('character.setStance', true), setEnabled: rec('character.setEnabled', true), setPlane: rec('character.setPlane', true) },
     look: { set: rec('look.set', true), clear: rec('look.clear', true), get: rec('look.get', { emissive: '#ff0000', emissiveIntensity: 1 }) },
     // Playback handles, music, duck, bus mix.
     audio: {

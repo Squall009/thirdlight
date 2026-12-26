@@ -14,7 +14,7 @@
  * editor/backend/workspace edge. The `IntentSet` is the runtime's own
  * step-scoped data; nothing here reads a clock or a global.
  */
-import { MAX_LEN, MAX_OWNED_TRANSFORMS } from '@thirdlight/project-model';
+import { MAX_LEN, MAX_OWNED_TRANSFORMS, type ControllerStance } from '@thirdlight/project-model';
 import { JUMP_PHASES, type JumpPhase } from './actions';
 import { clipMessage } from './errors';
 import type { SimulationPhase } from './types';
@@ -243,6 +243,8 @@ export interface IntentSet {
   readonly characterPlace?: { readonly x: number; readonly y: number; readonly z: number } | null;
   /** The committed `character_enable` value, or null. */
   readonly characterEnabled?: boolean | null;
+  /** The stance a script's `ctx.character.setStance` puts the character in (absent: none asked for). */
+  readonly characterStance?: ControllerStance | null;
   /** The velocity (m/s) scripts' `ctx.character.impulse` calls add at this controller phase (summed; absent: none). */
   readonly impulse?: { readonly x: number; readonly y: number; readonly z: number };
   /** The yaw (radians about +Y, 0 facing +Z) a placement this step faces (a spawn's yaw; absent: as it was). */
@@ -265,6 +267,7 @@ export interface ControllerIntents {
   readonly characterMove?: { readonly x: number; readonly z: number; readonly run: boolean } | null;
   readonly characterPlace?: { readonly x: number; readonly y: number; readonly z: number } | null;
   readonly characterEnabled?: boolean | null;
+  readonly characterStance?: ControllerStance | null;
   readonly impulse?: { readonly x: number; readonly y: number; readonly z: number };
   readonly characterYaw?: number;
   readonly inputHeld?: boolean;

@@ -2,6 +2,8 @@
  * The runtime-owned intent set of one step (what the modules asked to move,
  * jump, write and drive this step, with who wrote each), reused across steps.
  */
+import type { ControllerStance } from '@thirdlight/project-model';
+
 import type { JumpPhase } from './actions';
 import type { IntentTransformWrite } from './intents';
 
@@ -15,6 +17,8 @@ export interface MutableControllerChannels {
   characterMove: { x: number; z: number; run: boolean } | null;
   characterPlace: { x: number; y: number; z: number } | null;
   characterEnabled: boolean | null;
+  /** The stance a script puts it in (null: none asked for this step). */
+  characterStance: ControllerStance | null;
   characterWriters: Map<string, string>;
   /** The character director holds or walks it this step: the player's input (its climb input too) does not reach it. */
   inputHeld: boolean;
@@ -22,7 +26,7 @@ export interface MutableControllerChannels {
 
 /** A further controller's empty channels. */
 export function emptyControllerChannels(): MutableControllerChannels {
-  return { move: null, jump: null, moveWriter: null, jumpWriter: null, moveY: null, characterMove: null, characterPlace: null, characterEnabled: null, characterWriters: new Map(), inputHeld: false };
+  return { move: null, jump: null, moveWriter: null, jumpWriter: null, moveY: null, characterMove: null, characterPlace: null, characterEnabled: null, characterStance: null, characterWriters: new Map(), inputHeld: false };
 }
 
 /**
@@ -70,6 +74,7 @@ export function emptyMutableIntents(stepIndex: number): MutableIntentSet {
     characterMove: null,
     characterPlace: null,
     characterEnabled: null,
+    characterStance: null,
     characterWriters: new Map(),
     inputHeld: false,
     further: new Map(),
@@ -89,6 +94,7 @@ export function resetMutableIntents(s: MutableIntentSet, stepIndex: number): voi
   s.characterMove = null;
   s.characterPlace = null;
   s.characterEnabled = null;
+  s.characterStance = null;
   s.inputHeld = false;
   if (s.characterWriters.size > 0) s.characterWriters.clear();
   if (s.further.size > 0) s.further.clear();
