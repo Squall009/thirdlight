@@ -75,11 +75,13 @@ it can be shot. A strike sends `blow` in the same way.
 
 **Your body** is the model of **Player**. In the first person only its shadow
 is seen: it stands, crouches, crawls and leans with you, and holds the weapon
-that is out. With any other camera it is what is seen. Its animator
-**Player** walks in the base layer; the layer **Hands** over it carries,
-aims, reloads and strikes. The movements are the asset *Movements with a
-weapon*, made for the bones of the starters' character: another character on
-[bones of its own](animator.md) needs clips of its own there.
+that is out. With any other camera it is what is seen. (The Scene view shows
+the pistol and the knife at its belt; in the game each is in the hand while
+it is out.) Its animator **Player** walks in the base layer; the layer
+**Hands** over it carries, aims, reloads and strikes. The movements are the
+asset *Movements with a weapon*, made for the bones of the starters'
+character: another character on [bones of its own](animator.md) needs clips
+of its own there.
 
 ## Make it yours
 
