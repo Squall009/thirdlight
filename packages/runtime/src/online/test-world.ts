@@ -13,6 +13,8 @@ export class TestWorld implements ReplicaWorld {
   /** How long ago each part an object was told came to be so (ms). */
   readonly late: [string, string, number][] = [];
   readonly under = new Map<string, string>();
+  readonly ahead = new Map<string, string>();
+  readonly foots = new Map<string, number>();
   readonly parentOf = new Map<string, string>();
   total = 0;
   room = true;
@@ -53,6 +55,8 @@ export class TestWorld implements ReplicaWorld {
   authored = this.transform;
   free = (): boolean => true;
   standsOn = (id: string): string | null => this.under.get(id) ?? null;
+  leansOn = (id: string): string | null => this.ahead.get(id) ?? null;
+  foot = (id: string): number => this.foots.get(id) ?? 0;
   worldPose = (id: string, p: number[], q: number[]): boolean => {
     const o = this.objects.get(id);
     if (o === undefined) return false;

@@ -94,7 +94,7 @@ can join but not host. The engine brings a plain menu for this; a game can make 
 | N7 | Hosting from the desktop game, games found on the local network, the join menu | done; tried with two desktop programs on one network of this container |
 | N8 | The editor: online settings, the component, Play with several players | done but for Play with several players (left for later, to save work: export and two browser windows do) |
 | N9 | Manual, a starter | manual done; no starter of its own: any game with several players takes the settings |
-| N10 | Block world edits, loose bodies handed over, distance decides how often | block world edits done, the ground loaded round every player; a loose body stays the server's; distance does not decide yet |
+| N10 | Block world edits, loose bodies pushed by several players, distance decides how often | block world edits done, the ground loaded round every player; loose bodies done, moved by the server alone (a player's machine says whom its character leans on); distance does not decide yet |
 
 ## 9. Limits
 

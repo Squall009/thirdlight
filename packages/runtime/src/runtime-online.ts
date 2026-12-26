@@ -44,6 +44,8 @@ import type { BehaviorOnline, OnlineGameFound, OnlineHosted, OnlineHostOptions }
 
 const NOBODY: ReadonlySet<string> = new Set();
 const NO_MACHINES: ReadonlySet<number> = new Set();
+/** s: a server's clock this far from what it told is told anew. */
+const CLOCK_OFF_S = 0.05;
 /** Further than this in one step it was put somewhere else, and is not drawn on the way there (metres). */
 const JUMP_M = 5;
 
@@ -81,6 +83,8 @@ export class RuntimeOnline implements OnlineControl {
   private joins = 0;
   /** This machine's time in the step (ms). */
   private local = 0;
+  /** s: the clock of the server's game less the time at its machine, as it told last. */
+  private clock = 0;
   private ended: Refusal | null = null;
   private seen: { readonly key: string; readonly view: OnlineView } | null = null;
   /** What scripts can ask of this machine's game (made when the first call of another machine's comes). */
@@ -195,6 +199,19 @@ export class RuntimeOnline implements OnlineControl {
     this.close('');
     this.joined?.session.leave();
     this.port.dispose?.();
+  }
+
+  /** s: how far the clock of the server's game, as it is shown here, is ahead of the steps run here: what goes by it alone (the waves) is the same for everybody. */
+  get clockAhead(): number {
+    const shown = this.joined === null ? null : (this.table?.shown(SERVER) ?? null);
+    return shown === null ? 0 : shown / 1000 + this.clock - this.rt.sim.simTime;
+  }
+
+  /** The server's: said anew only when its game fell behind (it had too much to do). */
+  private tellClock(): number {
+    const now = this.rt.sim.simTime - this.local / 1000;
+    if (Math.abs(now - this.clock) > CLOCK_OFF_S) this.clock = now;
+    return this.clock;
   }
 
   /** The steps go on although the game is paused here: others play in it, or it is on its way into a server's game or out of it. */
@@ -371,6 +388,8 @@ export class RuntimeOnline implements OnlineControl {
       authored: (id) => rt.sim.entities.get(id)?.transform,
       free: (id) => !rt.sockets.rides(id) && !rt.views.held.has(id),
       standsOn: (id) => this.standsOn(id),
+      leansOn: (id) => (this.rt.sim.parentOf(id) === null ? this.rt.chars.controllers.leansOn(id) : null),
+      foot: (id) => -(this.rt.chars.controllers.bodyOf(id)?.bottom ?? 0),
       worldPose: (id, position, rotation) => rt.sim.worldTransformOf(id, position, rotation),
       unshared: (ref) => objects.unshared(ref),
       copyObjects: (copy) => objects.copyObjects(copy),
@@ -402,6 +421,7 @@ export class RuntimeOnline implements OnlineControl {
 
   private wholeParts(): SharedPart[] {
     return [
+      { name: 'clock', mark: () => this.tellClock(), write: (w) => w.f64(this.clock), read: (r) => r.f64(), apply: (v) => void (this.clock = v as number) },
       { name: 'scenes', mark: () => JSON.stringify(this.served?.scenesNow()), write: (w) => w.json(this.served?.scenesNow()), read: (r) => readScenesNews(r.json()), apply: (v) => this.joined?.heardScenes(v as ReturnType<typeof readScenesNews>) },
       { name: 'players', mark: () => this.rt.players.view(), write: (w) => w.json(this.served?.playersNow()), read: (r) => readPlayersNews(r.json()), apply: (v) => this.joined?.heardPlayers(v as ReturnType<typeof readPlayersNews>) },
     ];
@@ -505,6 +525,10 @@ export class RuntimeOnline implements OnlineControl {
     if (!this.away.has(id)) return false;
     this.served?.place(id, position, yaw);
     return true;
+  }
+
+  thrownElsewhere(id: string, velocity: readonly [number, number, number]): void {
+    this.calls.thrown(id, velocity);
   }
 
   // ---- What the blocks tell ------------------------------------------------------------------

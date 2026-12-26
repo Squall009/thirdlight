@@ -32,7 +32,10 @@
  * changes. Most such changes the scripts of the other machines make too, so
  * the server tells the first at once and what follows now and then.
  */
-import { SnapshotBuffer, type NetMotionTuning } from '../net-motion';
+import { quatMultiply } from '@thirdlight/shared';
+
+import { rotate3 } from '../geometry3';
+import { SnapshotBuffer, type CarrierFrame, type NetMotionTuning } from '../net-motion';
 import type { TransformState } from '../types';
 import { Playback } from './clock';
 import { MACHINES_MAX, makerOf, serialOfRef } from './numbers';
@@ -125,6 +128,10 @@ export interface ReplicaWorld {
   free(id: string): boolean;
   /** The object it stands on, when that one moves (null: none, or it cannot tell). */
   standsOn(id: string): string | null;
+  /** The one it pushes along (null: none). */
+  leansOn(id: string): string | null;
+  /** How high its position is over its foot (m). */
+  foot(id: string): number;
   /** An object's place in the world (false: it is not in the game). */
   worldPose(id: string, position: number[], rotation: number[]): boolean;
   /** The objects a copy of a prefab is made of, or null: this game has no such prefab. */
@@ -167,7 +174,7 @@ interface Row {
   ownerStamp: number;
   /** A root's: the row and what is under it. */
   readonly under: Row[];
-  /** Where it is, in the wire's steps. */
+  /** Where it is, in the wire's steps, and in whose frame (`frameOf`; 0: the world's). */
   on: number;
   readonly place: [number, number, number];
   turn: number;
@@ -198,6 +205,10 @@ interface Row {
 }
 
 const NO_ROWS: readonly Row[] = Object.freeze([]);
+const UPRIGHT = Object.freeze([0, 0, 0, 1] as const);
+
+/** The number of an object's frame (`placeOnly`: of where it is, however it lies). */
+const frameOf = (ref: number, placeOnly: boolean): number => 2 * (ref + 1) + (placeOnly ? 1 : 0);
 
 interface LoggedEvent {
   readonly tick: number;
@@ -264,8 +275,6 @@ export class Replica {
   /** The highest spawn number each machine made a copy with. */
   private readonly serials = new Map<number, number>();
   /** An object's place while it is worked out. */
-  private readonly at = [0, 0, 0];
-  private readonly rot = [0, 0, 0, 1];
 
   constructor(private readonly world: ReplicaWorld, readonly machine: number) {
     this.shared = world.shared.map(freshPart);
@@ -424,6 +433,11 @@ export class Replica {
     return this.byId.get(id)?.soft === null;
   }
 
+  /** The time of another machine that is shown now (ms, by its clock; null: nothing of it came yet). */
+  shown(machine: number): number | null {
+    return this.origins.get(machine)?.playback.now ?? null;
+  }
+
   /** The machine that decides an object (null: every machine by itself). */
   ownerOf(id: string): number | null {
     const row = this.byId.get(id);
@@ -487,7 +501,7 @@ export class Replica {
       // Decided here it goes on from the last place told of; decided elsewhere it stays until it is told of.
       if (here && r.buffer !== null && r.present && this.world.free(r.id)) {
         const t = this.world.transform(r.id);
-        if (t !== undefined) r.buffer.pose(null, MOTION, t, this.carrier);
+        if (t !== undefined) r.buffer.pose(null, MOTION, t, (on) => this.carrier(on, r));
       }
       r.buffer = null;
       if (r.present) ids.push(r.id);
@@ -592,16 +606,20 @@ export class Replica {
     if (t === undefined || !this.world.free(row.id)) return;
     let position: ArrayLike<number> = t.position;
     let rotation: ArrayLike<number> = t.rotation;
-    // On something that moves, its place is told in that object's frame: both stay together on every machine.
+    // On something that moves, or behind something it pushes, its place is told in that object's frame: both stay
+    // together on every machine.
     let on = 0;
     if (row.root === row) {
-      const under = this.world.standsOn(row.id);
-      const carrier = under === null ? undefined : this.byId.get(under);
-      if (carrier !== undefined && carrier.soft === null && carrier.root !== row && this.world.worldPose(carrier.id, this.at, this.rot)) {
-        on = carrier.ref + 1;
-        intoFrame(this.at, this.rot, t, this.at, this.rot);
-        position = this.at;
-        rotation = this.rot;
+      const ahead = this.world.leansOn(row.id);
+      const by = ahead ?? this.world.standsOn(row.id);
+      const carrier = by === null ? undefined : this.byId.get(by);
+      const frame = carrier === undefined || carrier.soft !== null || carrier.root === row ? null : this.frame(row, carrier, ahead !== null);
+      if (frame !== null) {
+        on = frameOf(carrier!.ref, ahead !== null);
+        const [x, y, z] = frame.position;
+        position = rotate3(frame.rotation, [t.position[0] - x, t.position[1] - y, t.position[2] - z], true);
+        const [tx, ty, tz, tw] = frame.turn;
+        rotation = quatMultiply([-tx, -ty, -tz, tw], t.rotation);
       }
     }
     const x = toSteps(position[0]!);
@@ -1075,18 +1093,34 @@ export class Replica {
     const shown = this.origins.get(row.root.owner)?.playback.now ?? null;
     if (t === undefined || !this.world.free(row.id)) return;
     row.posed = this.steps;
-    row.buffer.pose(shown, MOTION, t, this.carrier);
+    row.buffer.pose(shown, MOTION, t, (on) => this.carrier(on, row));
   }
 
-  /** Where an object others stand on is now (placed first, when it is shown too). */
-  private readonly carrier = (on: number): { position: [number, number, number]; rotation: [number, number, number, number] } | null => {
-    const row = this.rows.get(on - 1);
-    if (row === undefined) return null;
-    this.poseRow(row);
-    const position: [number, number, number] = [0, 0, 0];
-    const rotation: [number, number, number, number] = [0, 0, 0, 1];
-    return this.world.worldPose(row.id, position, rotation) ? { position, rotation } : null;
-  };
+  /** What the place of `row` is told on, as that is now (placed first, when it is shown too). */
+  private carrier(on: number, row: Row): CarrierFrame | null {
+    const by = this.rows.get(Math.floor(on / 2) - 1);
+    if (by === undefined) return null;
+    this.poseRow(by);
+    return this.frame(row, by, on % 2 === 1);
+  }
+
+  /**
+   * The frame the place of `row` is told in on another object. Behind one it
+   * pushes (`placeOnly`): the way from that one's middle, which may roll
+   * meanwhile. On one that carries it: the frame of that one, for the place
+   * its foot is at. It stands upright over it however the other rocks, and
+   * goes along with its turns.
+   */
+  private frame(row: Row, by: Row, placeOnly: boolean): CarrierFrame | null {
+    const at: [number, number, number] = [0, 0, 0];
+    const turn: [number, number, number, number] = [0, 0, 0, 1];
+    if (!this.world.worldPose(by.id, at, turn)) return null;
+    if (placeOnly) return { position: at, rotation: UPRIGHT, turn: UPRIGHT };
+    const foot = this.world.foot(row.id);
+    const over = rotate3(turn, [0, foot, 0]);
+    const l = Math.hypot(turn[1], turn[3]);
+    return { position: [at[0] - over[0]!, at[1] + foot - over[1]!, at[2] - over[2]!], rotation: turn, turn: l > 1e-6 ? [0, turn[1] / l, 0, turn[3] / l] : UPRIGHT };
+  }
 
   /** How far behind this machine's time another is shown (ms; null: nothing of it was heard). */
   delayOf(machine: number): number | null {
@@ -1104,21 +1138,4 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   if (a.byteLength !== b.byteLength) return false;
   for (let i = 0; i < a.byteLength; i += 1) if (a[i] !== b[i]) return false;
   return true;
-}
-
-/** A transform told in the frame of another object (its world place and turn), into `position` and `rotation`. */
-function intoFrame(at: ArrayLike<number>, turn: ArrayLike<number>, t: TransformState, position: number[], rotation: number[]): void {
-  const dx = t.position[0] - at[0]!;
-  const dy = t.position[1] - at[1]!;
-  const dz = t.position[2] - at[2]!;
-  const x = -turn[0]!, y = -turn[1]!, z = -turn[2]!, w = turn[3]!;
-  const tx = 2 * (y * dz - z * dy), ty = 2 * (z * dx - x * dz), tz = 2 * (x * dy - y * dx);
-  const [bx, by, bz, bw] = t.rotation;
-  position[0] = dx + w * tx + (y * tz - z * ty);
-  position[1] = dy + w * ty + (z * tx - x * tz);
-  position[2] = dz + w * tz + (x * ty - y * tx);
-  rotation[0] = x * bw + w * bx + y * bz - z * by;
-  rotation[1] = y * bw + w * by + z * bx - x * bz;
-  rotation[2] = z * bw + w * bz + x * by - y * bx;
-  rotation[3] = w * bw - x * bx - y * by - z * bz;
 }

@@ -30,12 +30,14 @@ import { colliderCameraOf, colliderSeenThrough, physicsBodyOf, impactSoundOf, ty
 
 import { carrierKindOf, carrierOf, isSolid, partProblem, withParts, type CarrierKind } from './body-shapes';
 import { colliderSpecs3D, shapeAabb3, staticColliderOf3D, type ColliderContext } from './collider-specs';
-import type { ColliderShape3D, PhysicsPlane, PhysicsPort3D, StaticColliderSpec3D } from './ports';
+import type { ColliderShape3D, PhysicsPlane, PhysicsPort3D, PhysicsVec3, StaticColliderSpec3D } from './ports';
 import type { TransformState } from './types-simulation';
 import { worldTransformOf } from './world-transform';
 
 /** Parent chains deeper than this are not followed (a cycle cannot hang a step). */
 const MAX_CHAIN = 64;
+/** m: a loose body that reaches no farther from its middle is kicked on by a character's feet (a ball, a can). */
+const KICKED_REACH = 0.4;
 const NONE: ReadonlySet<string> = new Set();
 
 /** What the collider system reads from the runtime. */
@@ -234,6 +236,27 @@ export class ColliderSystem {
     return r;
   }
 
+  /** The loose bodies another machine moves. */
+  led(): string[] {
+    const away = this.host.away?.() ?? NONE;
+    return away.size === 0 ? [] : [...away].filter((id) => this.kinds.get(id) === 'body');
+  }
+
+  /** The loose body another machine moves that a capsule touches, other than `but` (null: none), of several the one with its middle nearest. */
+  ledBodyAt(radius: number, halfHeight: number, at: PhysicsVec3, but: string | null): string | null {
+    const away = this.host.away?.() ?? NONE;
+    if (away.size === 0) return null;
+    const found = this.host.physics3d?.overlap?.({ type: 'capsule', radius, halfHeight }, at, undefined, { holds: true, accept: (id) => id !== but && this.kinds.get(id) === 'body' && away.has(id) }) ?? [];
+    let nearest: string | null = null;
+    let least = Infinity;
+    for (const id of found) {
+      const p = worldTransformOf(id, this.host.curr(), (x) => this.host.parentOf(x))?.position;
+      const d = p === undefined ? Infinity : Math.hypot(p[0] - at.x, p[1] - at.y, p[2] - at.z);
+      if (d < least) [nearest, least] = [id, d];
+    }
+    return nearest;
+  }
+
   /** Whether a loose body lies as it was placed until something touches it. */
   startsAsleep(id: string): boolean {
     return physicsBodyOf(this.components.get(id)?.['physicsBody']).startAsleep;
@@ -261,11 +284,16 @@ export class ColliderSystem {
     return spec === null ? null : shapeAabb3(spec.shape as ColliderShape3D, rotation);
   }
 
+  /** Whether what moves is in no player's way: somebody who goes aside, or a loose body so small that they kick it on (the machine that moves it does; here nobody is stopped by it or climbs on it). */
+  private givesWay(id: string): boolean {
+    return this.theirs.has(id) || (this.kinds.get(id) === 'body' && this.host.away?.().has(id) === true && this.reachOf(id) < KICKED_REACH);
+  }
+
   /** What the port makes of a tracked collider where its object is now (a loose body with its parts). */
   private specOf(id: string, kinematic: boolean): StaticColliderSpec3D | null {
     const at = (x: string): ReturnType<typeof worldTransformOf> => worldTransformOf(x, this.host.curr(), (y) => this.host.parentOf(y));
     const own = staticColliderOf3D(id, this.components.get(id) ?? {}, kinematic, at(id), this.ctx);
-    if (own !== null && this.theirs.has(id)) own.yields = true;
+    if (own !== null && (kinematic ? this.givesWay(id) : this.theirs.has(id))) own.yields = true;
     const parts = this.partsOf.get(id);
     if (own === null || parts === undefined) return own;
     const off = this.host.inactive();
@@ -370,7 +398,7 @@ export class ColliderSystem {
     for (const id of [...this.moving.keys()].sort()) {
       const w = worldTransformOf(id, curr, (x) => this.host.parentOf(x));
       if (w === undefined) continue;
-      out.push({ entityId: id, position: [w.position[0], w.position[1], w.position[2]], rotation: w.rotation, aabb: this.theirs.has(id) ? null : shapeAabb3(this.moving.get(id)!, w.rotation) });
+      out.push({ entityId: id, position: [w.position[0], w.position[1], w.position[2]], rotation: w.rotation, aabb: this.givesWay(id) ? null : shapeAabb3(this.moving.get(id)!, w.rotation) });
     }
     return out;
   }

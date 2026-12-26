@@ -149,6 +149,7 @@ export {
   type FluidAt3D,
   type FluidRound3D,
   type CharacterPush3D,
+  type LedCharacter3D,
   type LooseBodies3D,
   type LooseBodyMoved,
   type LooseBodySpec3D,

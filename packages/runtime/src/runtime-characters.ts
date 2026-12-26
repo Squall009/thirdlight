@@ -176,8 +176,10 @@ export class RuntimeCharacters {
       },
       waits: (id, waits) => this.suspension.waits(id, waits),
       curr: () => sim.curr,
+      prev: () => sim.prev,
       parentOf: (id) => sim.parentOf(id),
       loose: () => this.colliders.loose(),
+      led: () => this.colliders.led(),
       reachOf: (id) => this.colliders.reachOf(id),
       boxOf: (id, rotation) => this.colliders.boxOf(id, rotation),
       startsAsleep: (id) => this.colliders.startsAsleep(id),
@@ -241,7 +243,13 @@ export class RuntimeCharacters {
       placed: (id) => host.blocks?.placed(id),
       resized: (id, capsule) => host.blocks?.setCapsule(id, capsule),
       suspended: (id) => this.suspension.has(id),
-      meet: (move, push, portId) => this.bodies.meet(move, push, portId),
+      meet: (move, push, portId, led) => this.bodies.meet(move, push, portId, led),
+      bodyAhead: (id, x, z, standsOn) => {
+        const p = sim.curr.get(id)?.position;
+        const b = host.online === null || p === undefined ? null : this.controllers.bodyOf(id);
+        return b === null ? null : this.colliders.ledBodyAt(b.radius, Math.max(0, (b.top - b.bottom) / 2 - b.radius), { x: p![0] + b.x + x, y: p![1] + (b.bottom + b.top) / 2, z: p![2] + b.z + z }, standsOn);
+      },
+      thrown: (id, v) => host.online?.thrownElsewhere(id, v),
       bump: (id, move) => this.people.meet(id, move),
       steps: () => this.bodies.beforePhysics(),
       stepped: () => this.bodies.afterPhysics(),

@@ -65,6 +65,33 @@ describe('players on a server', () => {
     nothingWrong(server, ann, bob);
   });
 
+  it('crouch, and are as low on every machine, for who joins meanwhile too', async () => {
+    const low = (e: Any): Any => ({ ...e, components: { ...e.components, controller: { crouch: true } } });
+    party = await Party.of({ entities: [FLOOR, low(HERO)], settings: SETTINGS, content: { ...PLAYERS, prefabs: [{ ...FRIEND, entities: FRIEND.entities.map(low) }] } });
+    const server = await party.serve();
+    const ann = await party.player('ann');
+    const bob = await party.player('bob');
+    const eve = await party.player('eve');
+    await party.gather(ann, bob);
+    const heights = (m: Machine): number[] => [1, 2].map((slot) => {
+      const { bottom, top } = m.rt.controllers.bodyOf(m.character(slot)!);
+      return top - bottom;
+    });
+    const standing = heights(ann);
+    // One plays the character that was placed, the other a copy.
+    for (const m of [ann, bob]) m.hold = { crouch: { v: 1, p: 'held' } };
+    await party.run(1);
+    const crouched = heights(ann);
+    expect(Math.max(...crouched)).toBeLessThan(0.8 * Math.min(...standing));
+    await party.gather(eve);
+    await party.run(0.5);
+    for (const m of [server, bob, eve]) expect(heights(m)).toEqual(crouched);
+    for (const m of [ann, bob]) m.hold = {};
+    await party.run(1);
+    for (const m of [server, ann, bob, eve]) expect(heights(m)).toEqual(standing);
+    nothingWrong(server, ann, bob, eve);
+  });
+
   it('leave with their character, play on alone, and get their place back when they return', async () => {
     party = await Party.of({ entities: [FLOOR, HERO], settings: SETTINGS, content: PLAYERS });
     const server = await party.serve();

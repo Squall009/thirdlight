@@ -628,6 +628,8 @@ page in the same commit.
   scene's own wind reaching it through `VoxelWorldPorts.sceneWind`. The fluid shader sums the same function written
   over its arithmetic (`WaveMath`: numbers and TSL), its TSL evaluated on the CPU against
   `tests/fixtures/fluid-waves/`; the page draws them at the time of the step it draws (`MaterialLibrary.tick`'s `game`).
+  In an online game every machine's waves go by the server's clock (`RuntimeOnline.clockAhead`), as that is shown
+  there: a floating body the server moves lies on the waves it is drawn in.
   **Queries, events and swimming**: `ctx.water` (runtime `runtime-water.ts`, types `water-api.ts`) reads one path: a
   world's liquid column at a point (`@thirdlight/voxel` `liquidColumnAt`: in the liquid, or under the point within
   4 m through open cells; the cells' level, the bed, the flow function's answer; host `liquidAt`, the world grid's
@@ -635,7 +637,8 @@ page in the same commit.
   depth, bed, flow, normal and the fluid's density; `raycast` marches it by half voxels and halves the crossing;
   `events()` (and the owners' `ctx.events`, the primitives' channel) say when a player character's feet or a gravity
   body's underside went 0.1 m under the level or came 0.1 m over it (no waves: no chatter), after the step's physics;
-  a loose body goes by the surface it rides.
+  a loose body goes by the surface it rides, one another machine moves by where its box is (`LooseBodySystem.wades`), so
+  its splashes, wakes and events come on every machine.
   The 3D controller (both profiles, free or on a plane) swims while the fluid over its feet stands at its
   `swimDepth` share of its height (optional controller fields: `swimDepth`, `swimFloat`, `swimSpeed`,
   `swimClimbOut`; runtime `character-swim.ts`): no gravity, its swim speed where the input points plus the flow,

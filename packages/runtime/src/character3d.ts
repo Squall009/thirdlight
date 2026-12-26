@@ -488,7 +488,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     if (steer === null || ledge.climbing) return null;
     const against = wallOf(prev);
     const [toX, toZ] = besideWall(steer.x, steer.z, against);
-    return { vx, vz, toX, toZ, against, acceleration: S.acceleration * steer.share, deceleration: S.deceleration * steer.share, turn: steer.yaw === null ? (S.faceMovement || S.faceView ? 0 : null) : angleDelta(yaw, steer.yaw), turnSpeed: turnStep * hz };
+    return { vx, vz, toX, toZ, wish: [steer.x, steer.z], against, acceleration: S.acceleration * steer.share, deceleration: S.deceleration * steer.share, turn: steer.yaw === null ? (S.faceMovement || S.faceView ? 0 : null) : angleDelta(yaw, steer.yaw), turnSpeed: turnStep * hz };
   };
 
   return {

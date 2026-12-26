@@ -1,4 +1,7 @@
+import { quatMultiply } from '@thirdlight/shared';
 import { describe, expect, it } from 'vitest';
+import { rotate3 } from '../geometry3';
+import { yawRotation } from '../net-motion';
 import { EVERYBODY, Replica, SERVER, type CopyNews, type Told } from './replica';
 import { TestWorld as World } from './test-world';
 import { WireError, WireReader, WireWriter } from './wire';
@@ -205,6 +208,74 @@ describe('objects kept the same on every machine', () => {
     });
     expect(gap).toBeLessThan(0.01);
     expect(b.world.at('floor')[0]).toBeLessThan(g.server.world.at('floor')[0]! - 0.5);
+  });
+
+  it('keeps the foot of somebody upright on a rocking floor in its place on it, and turns them with it', () => {
+    const g = new Game([{ id: 'raft' }, { id: 'hero' }]);
+    const a = g.join(1, 20);
+    const b = g.join(2, 90);
+    for (const m of [g.server, a, b]) m.world.foots.set('hero', 1);
+    g.run(6);
+    g.server.world.replica.give('hero', 1);
+    g.run(20);
+    const foot = [1.5, 0.2, -0.5] as const;
+    let gap = 0;
+    let lean = 0;
+    let turn = 0;
+    let rocked = 0;
+    g.run(160, (m) => {
+      const raft = m.world.objects.get('raft')!.t;
+      const hero = m.world.objects.get('hero')!.t;
+      const [qx, qy, qz, qw] = raft.rotation;
+      const heading = 2 * Math.atan2(qy, qw);
+      const on = rotate3([qx, qy, qz, qw], foot);
+      if (g.steps > 100 && m !== a) {
+        gap = Math.max(gap, ...on.map((v, i) => Math.abs(hero.position[i]! - raft.position[i]! - v - (i === 1 ? 1 : 0))));
+        lean = Math.max(lean, Math.abs(hero.rotation[0]), Math.abs(hero.rotation[2]));
+        turn = Math.max(turn, Math.abs(2 * Math.atan2(hero.rotation[1], hero.rotation[3]) - heading - 0.3));
+        rocked = Math.max(rocked, Math.abs(qz));
+      }
+      if (m.n === SERVER) {
+        // It rocks by 23 degrees to either side, and turns slowly.
+        const rock = Math.sin(g.now / 200) / 5;
+        const heads = [0, 0, 0, 1];
+        yawRotation(g.now / 2000, heads);
+        raft.rotation = quatMultiply(heads, [0, 0, Math.sin(rock), Math.cos(rock)]);
+      }
+      if (m.n !== 1) return;
+      m.world.under.set('hero', 'raft');
+      hero.position = [raft.position[0] + on[0], raft.position[1] + on[1] + 1, raft.position[2] + on[2]];
+      yawRotation(heading + 0.3, hero.rotation);
+    });
+    expect(rocked).toBeGreaterThan(0.15);
+    expect(gap).toBeLessThan(0.02);
+    expect(lean).toBeLessThan(0.001);
+    expect(turn).toBeLessThan(0.01);
+  });
+
+  it('keeps somebody behind what they push, however that rolls', () => {
+    const g = new Game([{ id: 'ball' }, { id: 'hero' }]);
+    const a = g.join(1, 20);
+    g.join(2, 90);
+    g.run(6);
+    g.server.world.replica.give('hero', 1);
+    g.run(20);
+    let gap = 0;
+    g.run(120, (m) => {
+      const ball = m.world.objects.get('ball')!.t;
+      const hero = m.world.objects.get('hero')!.t;
+      if (g.steps > 100 && m !== a) {
+        gap = Math.max(gap, Math.abs(hero.position[0] - ball.position[0] + 0.8), Math.abs(hero.position[1] - 1), Math.abs(hero.rotation[2]));
+      }
+      if (m.n === SERVER) {
+        ball.position[0] = g.now / 500;
+        ball.rotation = [0, 0, Math.sin(-g.now / 500), Math.cos(-g.now / 500)];
+      }
+      if (m.n !== 1) return;
+      m.world.ahead.set('hero', 'ball');
+      hero.position = [ball.position[0] - 0.8, 1, 0];
+    });
+    expect(gap).toBeLessThan(0.01);
   });
 
   it('makes and takes away copies everywhere, whoever made them', () => {

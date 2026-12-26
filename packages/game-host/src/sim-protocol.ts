@@ -249,6 +249,8 @@ export interface FrameState {
   readonly seq: number;
   readonly stepIndex: number;
   readonly simTime: number;
+  /** `RuntimeDiagnosticsHead.clockAhead` (absent: 0). */
+  readonly ahead?: number;
   /** Where the tick's clock fell between the last two steps (the runtime's interpolation alpha). */
   readonly alpha: number;
   /** Sim seconds per wall second from that tick on (0 while paused, held or stopped): a later draw's alpha. */

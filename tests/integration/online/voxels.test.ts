@@ -12,27 +12,31 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import type { VoxelWorldConnection, VoxelWorldPorts } from '@thirdlight/runtime';
-import { chunkGrid, createWorldStore, VOXEL_ROLE, WorkerPool } from '@thirdlight/voxel';
+import { chunkGrid, createWorldStore, SHAPE_FULL, VOXEL_ROLE, WorkerPool } from '@thirdlight/voxel';
 
 import { RegionSet } from '../../../tools/voxel-bench/regions';
-import { flatGround } from '../../../tools/voxel-bench/scenes';
+import { flatGround, putVoxel } from '../../../tools/voxel-bench/scenes';
 import { MAT } from '../../../tools/voxel-bench/world-kit';
 import { bundleWorker, DiskRegions, nodePoolWorker, REPO, TEST_WORLD_ID } from '../../../tools/voxel-bench/stream-node';
-import { FRIEND, Party, STAND_Y, T, type Any, type Machine } from './kit';
+import { box, FRIEND, Party, STAND_Y, T, type Any, type Machine } from './kit';
 
 const grid = chunkGrid(32);
 let dir = '';
 let workerFile = '';
 let files: DiskRegions;
 
-/** Ground at 0 m, 24 m wide and 120 m long: more than twice what a machine loads round its player. */
+/** Ground at 0 m, 24 m wide and 120 m long: more than twice what a machine loads round its player. A pool in it, x −14 – −8 m and z −4 – 4 m, with water from −2.5 m to −0.5 m. */
 beforeAll(async () => {
   const out = join(REPO, 'dist', 'voxel-bench');
   mkdirSync(out, { recursive: true });
   dir = mkdtempSync(join(out, 'online-'));
   workerFile = await bundleWorker('stream-worker-node', join(out, `online-worker-${process.pid}.mjs`));
   const s = createWorldStore(grid);
-  flatGround(s, -32, 208, -24, 24, 6, 0);
+  flatGround(s, -32, -28, -24, 24, 6, 0);
+  flatGround(s, -16, 208, -24, 24, 6, 0);
+  for (const [from, to] of [[-24, -8], [8, 24]] as const) flatGround(s, -28, -16, from, to, 6, 0);
+  flatGround(s, -28, -16, -8, 8, 1, -5);
+  for (let x = -28; x < -16; x += 1) for (let z = -8; z < 8; z += 1) for (let y = -5; y < -1; y += 1) putVoxel(s, x, y, z, MAT.water, VOXEL_ROLE.liquid, SHAPE_FULL);
   for (const [file, bytes] of new RegionSet(s, 'stacked', 512, TEST_WORLD_ID, 0).allFiles()) writeFileSync(join(dir, file), bytes);
   files = new DiskRegions(dir);
 }, 120_000);
@@ -153,5 +157,82 @@ describe('a voxel world everybody changes', () => {
     expect(missing()).toEqual([]);
     expect(Math.min(...heights)).toBeGreaterThan(FLOOR + STAND_Y - 0.1);
     nothingWrong(server, ann, bob, cyd);
+  }, 120_000);
+
+  it('has water that things fall into with a splash and float in for everybody, lower with somebody on them', async () => {
+    const sailor = {
+      owns: [],
+      text: `export default { instantiate() { return {}; }, step(state, ctx) {
+        if (ctx.phase !== 'intent') return;
+        if (ctx.input.pressed('fire')) ctx.body.setVelocity('raft', [0, -1, 0]);
+        if (ctx.input.pressed('interact')) {
+          const [x, y, z] = ctx.world.transform('raft').position;
+          ctx.character.place([x, y + ${0.2 + STAND_Y}, z]);
+        }
+      } };\n`,
+    };
+    // On an object that every machine has for itself.
+    const ears = {
+      owns: [],
+      text: `export default { instantiate() { return { heard: [] }; }, step(state, ctx) {
+        for (const e of ctx.water.events()) if (e.entity === 'raft') { state.heard.push(e.type + (e.speed < -2 ? ' fast' : ' slowly')); ctx.ui.set('heard', state.heard.join()); }
+      } };\n`,
+    };
+    party = await Party.of({
+      entities: [
+        WORLD,
+        START,
+        box('raft', [-11, 1.5, 0], [0.6, 0.2, 0.6], { physicsBody: { density: 300, startAsleep: true } }),
+        { id: 'ears', components: { transform: T([0, -5, 0]), behavior: { behaviorId: 'ears', values: {} } } },
+      ],
+      settings: SETTINGS,
+      content: { players: { max: 4, character: 'friend' }, materials: [{ materialId: 'water', name: 'Water', shader: 'standard', params: {}, textures: {}, voxel: { id: MAT.water, use: 'liquid', fluid: { waves: { amplitude: 0.1 } } }, physical: { density: 1000 } }], prefabs: [{ ...DIGGER, entities: [{ localId: 'root', components: { transform: T([0, 0, 0]), controller: {}, behavior: { behaviorId: 'sailor', values: {} } } }] }] },
+      scripts: { sailor, ears },
+    });
+    const more = { voxelPorts: voxelPorts() };
+    const server = await party.serve({}, more);
+    // The server's game has run for a while when they start theirs.
+    await party.run(1.7);
+    const ann = await party.player('ann', more);
+    const bob = await party.player('bob', more);
+    const all = [server, ann, bob];
+    await party.gather(ann, bob);
+    await until('the pool is there', () => all.every((m) => at(m, [-11, -1, 0]) === MAT.water));
+    await party.run(0.5);
+    expect(all.map((m) => m.at('raft')![1])).toEqual([1.5, 1.5, 1.5]);
+    const drifts = (m: Machine): string[] => m.rt.entities.voxels.floating.adrift.map((a: Any) => a.id);
+    await tap(ann, 'fire');
+    await party.run(1);
+    for (const m of all) expect(drifts(m)).toEqual(['raft']);
+    await party.run(4);
+    for (const m of all) expect(m.rt.uiView().model['heard']).toBe('fluidEnter fast');
+    // Its height over the waves there, which are the same on every machine, whenever its game began.
+    const over = (m: Machine): number => {
+      const [x, y, z] = m.at('raft')! as [number, number, number];
+      return y - m.rt.entities.voxels.water.api.at(x, y - 0.5, z).surfaceY;
+    };
+    const heights: number[] = [];
+    const alone: number[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      await party.run(0.1);
+      heights.push(server.at('raft')![1]!);
+      alone.push(...all.map(over));
+    }
+    expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(0.05);
+    expect(Math.max(...alone) - Math.min(...alone)).toBeLessThan(0.02);
+
+    // Bob steps on it: it carries him along on every screen, lower in the water.
+    await tap(bob, 'interact');
+    await party.run(1.5);
+    const him = server.character(slotOf(bob))!;
+    const deck = (m: Machine): number[] => m.at(him)!.map((v, i) => v - m.at('raft')![i]!);
+    const stood = deck(bob);
+    expect(stood[1]).toBeCloseTo(0.2 + STAND_Y, 1);
+    for (let i = 0; i < 10; i += 1) {
+      await party.run(0.1);
+      for (const m of all) deck(m).forEach((v, k) => expect(Math.abs(v - stood[k]!)).toBeLessThan(0.1));
+      for (const m of all) expect(over(m)).toBeLessThan(Math.min(...alone) - 0.03);
+    }
+    nothingWrong(...all);
   }, 120_000);
 });

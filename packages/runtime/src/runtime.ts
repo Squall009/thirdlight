@@ -1005,7 +1005,7 @@ export class RuntimeInstance implements Runtime {
 
   diagnosticsHead(): RuntimeDiagnosticsHead {
     const sim = this.sim;
-    return { state: sim.stateName, stepIndex: sim.stepIndex, simTime: sim.simTime, frameCount: this.frame.clock.frameCount, errorCount: this.faults.errorCount };
+    return { state: sim.stateName, stepIndex: sim.stepIndex, simTime: sim.simTime, frameCount: this.frame.clock.frameCount, errorCount: this.faults.errorCount, clockAhead: this.online?.clockAhead };
   }
 
   /** The two steps a draw reads now (a failed runtime draws its last committed step). */
@@ -1072,7 +1072,7 @@ export class RuntimeInstance implements Runtime {
 
   /** The simulation's clock at the moment the last frame draws (what the page draws the fluids' waves at, and plays the clips of characters far away by). */
   get drawnSeconds(): number {
-    return drawnSecondsAt(this.sim.stepIndex, this.interpolationAlpha, 1 / this.sim.hz);
+    return drawnSecondsAt(this.sim.stepIndex, this.interpolationAlpha, 1 / this.sim.hz) + (this.online?.clockAhead ?? 0);
   }
 
   /**
@@ -1243,7 +1243,7 @@ export class RuntimeInstance implements Runtime {
     this.scenes.goToListed();
     this.modes.beginStep(this.sim.stepIndex + 1);
     P.begin(S.voxels);
-    this.entities.voxels.beginStep(this.sim.stepIndex + 1, this.sim.hz);
+    this.entities.voxels.beginStep(this.sim.stepIndex + 1, this.sim.hz, this.online?.clockAhead);
     P.end(S.voxels);
     this.chars.suspendBodies();
     this.materials.beginStep(this.sim.stepIndex + 1);
@@ -1410,7 +1410,7 @@ export class RuntimeInstance implements Runtime {
     this.modes.beginStep(ordinal);
     this.scenes.beginStep();
     P.begin(S.voxels);
-    this.entities.voxels.beginStep(ordinal, this.sim.hz);
+    this.entities.voxels.beginStep(ordinal, this.sim.hz, this.online?.clockAhead);
     P.end(S.voxels);
     // Bodies outside the rings' collision stand still this step.
     this.chars.suspendBodies();

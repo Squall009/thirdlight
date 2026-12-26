@@ -19,7 +19,7 @@
  * Float64 throughout: the page reads exactly the values the simulation has
  * (the MCP observation, bots and the determinism tests compare them).
  */
-import { AUDIO_MAX_QUEUED_COMMANDS, clampAlpha, DEFAULT_FIXED_STEP_HZ, EFFECT_MAX_QUEUED_REQUESTS, interpolateTransformInto, materialChangeKey, type TransformState } from '@thirdlight/runtime';
+import { AUDIO_MAX_QUEUED_COMMANDS, clampAlpha, DEFAULT_FIXED_STEP_HZ, drawnSecondsAt, EFFECT_MAX_QUEUED_REQUESTS, interpolateTransformInto, materialChangeKey, type TransformState } from '@thirdlight/runtime';
 import { applyUiOutputToModel, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type CameraViewInfo, type Runtime, type RuntimeDiagnostics, type RuntimeDiagnosticsHead, type SceneSetView, type PointerSample, type UiOutput, type UiShownDocument, type ModeView, type OnlineView, type PlayerView, type SpritePicture, type WrittenVisuals } from '@thirdlight/runtime';
 import { PosesSent } from './poses-sent';
 import { CAMERA_POSE_FLOATS, STEP_PAIR_STRIDE, TRANSFORM_STRIDE, type FrameState, type SceneEntities, type SceneSetWire } from './sim-protocol';
@@ -198,6 +198,7 @@ export class FrameEncoder {
     const n = this.count;
     if (n !== this.ids.length) this.idsDirty = true;
     out.alpha = rt.interpolationAlpha ?? alphaOf(rt);
+    if (head?.clockAhead) out.ahead = head.clockAhead;
     out.rate = rt.forEachStepPair !== undefined ? (rt.interpolationRate ?? 0) : 0;
     if (this.idsDirty) {
       this.ids = this.scratchIds.slice(0, n);
@@ -570,10 +571,8 @@ export class FrameMirror {
   alpha = 0;
   /** The fixed step's length (seconds): how far a wall second moves the alpha. */
   stepSeconds = 1 / DEFAULT_FIXED_STEP_HZ;
-  /** The applied frame's tick alpha and rate, and the page time (seconds) it stands at. */
-  private tickAlpha = 0;
-  private rate = 0;
-  private appliedAt = 0;
+  /** The applied frame's tick alpha and rate, the page time (seconds) it stands at, and how far the clock a draw goes by is ahead of the steps (seconds). */
+  private clock = { alpha: 0, rate: 0, at: 0, ahead: 0 };
   frameCount = 0;
   state: RuntimeDiagnostics['state'] = 'running';
   paused = false;
@@ -682,8 +681,14 @@ export class FrameMirror {
    * frame's own time it is the worker's alpha exactly.
    */
   present(now: number): void {
-    const moved = this.rate > 0 ? ((now - this.appliedAt) * this.rate) / this.stepSeconds : 0;
-    this.alpha = clampAlpha(this.tickAlpha + moved);
+    const { alpha, rate, at } = this.clock;
+    const moved = rate > 0 ? ((now - at) * rate) / this.stepSeconds : 0;
+    this.alpha = clampAlpha(alpha + moved);
+  }
+
+  /** `Runtime.drawnSeconds` of this draw. */
+  get drawnSeconds(): number {
+    return drawnSecondsAt(this.stepIndex, this.alpha, this.stepSeconds) + this.clock.ahead;
   }
 
   /** The page paused or resumed the game; `lastTickSeq` is the newest tick sent before the command. */
@@ -795,9 +800,7 @@ export class FrameMirror {
     this.seq = s.seq;
     this.stepIndex = s.stepIndex;
     this.simTime = s.simTime;
-    this.tickAlpha = s.alpha;
-    this.rate = s.rate;
-    this.appliedAt = now;
+    this.clock = { alpha: s.alpha, rate: s.rate, at: now, ahead: s.ahead ?? 0 };
     this.alpha = s.alpha;
     this.frameCount = s.frameCount;
     this.state = s.state;

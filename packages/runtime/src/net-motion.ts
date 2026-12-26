@@ -92,8 +92,14 @@ export function yawRotation(yaw: number, out: number[]): void {
   out[3] = Math.cos(yaw / 2);
 }
 
-/** Where an object that carries others is now, by its number (null: it is not here). */
-export type CarrierPose = (on: number) => Pick<TransformState, 'position' | 'rotation'> | null;
+/** Where a snapshot told on another object is told from: a place and a turn of that one now, and the turn its own goes along with. */
+export interface CarrierFrame {
+  readonly position: Readonly<Vec3>;
+  readonly rotation: Readonly<Quat>;
+  readonly turn: Readonly<Quat>;
+}
+/** The frame of an object that carries others, by its number (null: it is not here). */
+export type CarrierPose = (on: number) => CarrierFrame | null;
 const NO_CARRIER: CarrierPose = () => null;
 
 /** An object's snapshots, oldest first. */
@@ -214,7 +220,7 @@ export class SnapshotBuffer {
     if (under === null) return false;
     const at = rotate3(under.rotation, p);
     for (let c = 0; c < 3; c++) p[c] = under.position[c]! + at[c]!;
-    quatMultiply(under.rotation, q, q);
+    quatMultiply(under.turn, q, q);
     return true;
   }
 

@@ -214,6 +214,22 @@ ground before its changes are in.
 - How wet the blocks are is not among what a newcomer gets, unless the world's
   **Saved fields** name it.
 
+## Crates, balls and boats
+
+[Loose objects](physics.md#loose-objects-crates-barrels-balls) work for
+everybody together as they do for one player; the server moves them.
+
+- **Pushing.** Whoever walks against a crate pushes it, and stays behind it on
+  every screen. One too heavy for a single player moves when two push.
+- **Riding.** A player stands on what somebody else pushes and goes along, and
+  their weight counts.
+- **Kicking.** Something small (reaching less than 0.4 m from its middle) rolls
+  off when a player runs into it, and stands in no player's way. For a moment it
+  is between their feet on their own screen.
+- **Being hit.** A boulder pushes a player aside, as hard as it comes.
+- **Water.** Waves are the same on every machine, so a raft lies on them for
+  everybody, lower with players on it. Everybody sees the splashes.
+
 ## Good to know
 
 - **The password** keeps strangers out. It crosses the network as it was typed,

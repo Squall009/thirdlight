@@ -504,10 +504,11 @@ export class RuntimeVoxels {
   /**
    * A step's start: every world streams around its focus and answers the
    * waits whose regions are loaded; the changes swapped and the waits
-   * answered since the last step become `changes` and `waits`.
+   * answered since the last step become `changes` and `waits`. `ahead`: s
+   * the clock the waves go by is ahead of the steps.
    */
-  beginStep(step?: number, hz?: number): void {
-    if (step !== undefined && hz !== undefined) this.seconds = step / hz;
+  beginStep(step?: number, hz?: number, ahead = 0): void {
+    if (step !== undefined && hz !== undefined) this.seconds = step / hz + ahead;
     this.followSceneWind();
     this.streamAll();
     // The settle after streaming (the chunks that arrived wake what was parked on them), before the step's scripts.

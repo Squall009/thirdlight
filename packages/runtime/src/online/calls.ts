@@ -654,6 +654,13 @@ export class OnlineCalls {
     if (table !== null && table.ownerOf(from) === table.machine) table.tell(EVENT.call, { c: 'signals.emit', a: [signal], w: 1 }, EVERYBODY);
   }
 
+  /** Something decided here throws a character (m/s): the machine that moves it makes it go. */
+  thrown(id: string, velocity: readonly [number, number, number]): void {
+    const table = this.host.table();
+    const owner = table?.ownerOf(id) ?? null;
+    if (table !== null && owner !== null && owner !== table.machine) table.tell(EVENT.call, { c: 'character.impulse', a: [velocity.map((v) => Math.round(v * 100) / 100), id] }, owner);
+  }
+
   /** Something happened to an object that is decided here. */
   noted(e: PrimitiveEventRecord): void {
     const table = this.host.table();

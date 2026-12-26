@@ -63,9 +63,9 @@ const isRide = (v: unknown): boolean => v === null || (isPlainObject(v) && isTex
 
 function isCharacter(v: unknown): boolean {
   if (!isPlainObject(v)) return false;
-  const { parkour, climbVolume, ground, stance, height } = v;
+  const { parkour, climbVolume, ground, stance, height, leans } = v;
   const hands = parkour === null || (isPlainObject(parkour) && isText(parkour['move']) && isText(parkour['object']) && isNumber(parkour['progress']) && isNumber(parkour['along']) && isNumber(parkour['up']));
-  return hands && isWay(v['parkourWay']) && [v['enabled'], v['climbing'], v['swimming'], v['grounded']].every(isTruth) && [climbVolume, ground].every((x) => x === null || isText(x)) && (CONTROLLER_STANCES as readonly unknown[]).includes(stance) && isNumber(height) && height > 0;
+  return hands && isWay(v['parkourWay']) && [v['enabled'], v['climbing'], v['swimming'], v['grounded']].every(isTruth) && [climbVolume, ground].every((x) => x === null || isText(x)) && (CONTROLLER_STANCES as readonly unknown[]).includes(stance) && isNumber(height) && height > 0 && (leans === null || (isPlainObject(leans) && isText(leans['on']) && isNumber(leans['x']) && isNumber(leans['z'])));
 }
 
 const isMaterialEntry = (v: unknown): boolean => isPlainObject(v) && isText(v['materialId']) && (v['values'] === undefined || isPlainObject(v['values'])) && (v['data'] === undefined || isPlainObject(v['data']));
@@ -207,9 +207,9 @@ export function onlineState(own: StateOwners): OnlineState {
         fits: (v) => spriteRecordProblem(v) === null,
         become: (id, v, late) => sprites.follow(id, v, steps(late)),
       }),
-      // One this machine is about to move does nothing yet.
+      // One that waits for its player, or that this machine is about to move, does nothing yet.
       part<CharacterTold | null>('character', {
-        has: (id) => controllers.has(id),
+        has: (id) => own.sim.entities.get(id)?.componentKinds?.includes('controller') === true,
         plain: () => false,
         mark: (id) => JSON.stringify(controllers.tells(id)),
         now: (id) => controllers.tells(id),

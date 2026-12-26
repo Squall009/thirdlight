@@ -28,7 +28,7 @@
  *
  * A level may hold thousands that lie still: a step costs what moves in it.
  */
-import type { BodyKnock3D, BodyMeeting3D, Bystander3D, BystanderShoved3D, CharacterPush3D, FluidAt3D, LooseBodies3D, LooseBodyMoved, LooseBodySpec3D, LooseBodyState3D, LooseBodyTurn, PhysicsPlane, PhysicsQuat, PhysicsVec3, StaticColliderSpec3D } from '@thirdlight/runtime';
+import type { BodyKnock3D, BodyMeeting3D, Bystander3D, BystanderShoved3D, CharacterPush3D, FluidAt3D, LedCharacter3D, LooseBodies3D, LooseBodyMoved, LooseBodySpec3D, LooseBodyState3D, LooseBodyTurn, PhysicsPlane, PhysicsQuat, PhysicsVec3, StaticColliderSpec3D } from '@thirdlight/runtime';
 import * as RAPIER from '@dimforge/rapier3d-compat';
 
 import { Bystanders3D } from './bystanders3d';
@@ -115,6 +115,8 @@ interface Meeting {
   stepsUp: boolean | null;
   readonly plane: PhysicsPlane | null;
   readonly id: string | undefined;
+  /** m: what is as close ahead of it is pushed as if it touched it (`LedCharacter3D`). */
+  readonly leans: number;
 }
 
 /** The nearest contact of a character's capsule with one loose body. */
@@ -382,24 +384,26 @@ export class LooseBodies implements LooseBodies3D {
     return l !== undefined && this.light(l, this.weights.get(b) ?? 0, b.shape.radius);
   }
 
-  meet(move: Readonly<PhysicsVec3>, push: CharacterPush3D, characterId?: string): BodyMeeting3D {
+  meet(move: Readonly<PhysicsVec3>, push: CharacterPush3D, characterId?: string, led?: LedCharacter3D): BodyMeeting3D {
     if (this.list.length === 0) return NO_MEETING;
     const b = this.d.character(characterId);
+    const last = led ?? b.last;
     this.weights.set(b, push.weight);
     const { radius, halfHeight, offset } = b.shape;
     const hz = this.d.solver.hz;
     const centre = { x: b.position.x + offset.x, y: b.position.y + offset.y, z: b.position.z + offset.z };
     // Its way as asked, and the speed it brings: how it really moved last (a runner a wall stopped brings none), or what
-    // a body in its way had left it of that.
+    // a body in its way had left it of that. Where it leans it is told to go on as before: it brings its speed once.
+    const leans = led?.leans ?? 0;
     const asked = { x: move.x * hz, y: move.y * hz, z: move.z * hz };
     const want = b.plane !== null ? inPlane(asked, b.plane) : asked;
-    const had = b.last === undefined ? vec(ZERO) : { x: b.last.applied.x * hz, y: b.last.applied.y * hz, z: b.last.applied.z * hz };
+    const had = last === undefined ? vec(ZERO) : { x: last.applied.x * hz, y: last.applied.y * hz, z: last.applied.z * hz };
     const left = this.left.get(characterId);
-    const brings = b.last !== undefined && left?.at === this.steps - 1 && dot(left.speed, want) > dot(had, want) ? left.speed : had;
-    const grounded = b.last?.grounded === true;
-    const under = grounded && typeof b.last?.groundEntityId === 'string' ? (this.byId.get(b.last.groundEntityId) ?? null) : null;
+    const brings = last !== undefined && left?.at === this.steps - 1 && (leans > 0 || dot(left.speed, want) > dot(had, want)) ? left.speed : had;
+    const grounded = last?.grounded === true;
+    const under = grounded && typeof last?.groundEntityId === 'string' ? (this.byId.get(last.groundEntityId) ?? null) : null;
     const out = { move: vec(ZERO), ride: vec(ZERO), shove: vec(ZERO) };
-    const reach = Math.min(MEET_REACH_MAX, b.tuning.offsetSkin + 0.05 + (len(want) + this.fastest) * 1.5 * this.dt);
+    const reach = Math.max(leans + b.tuning.offsetSkin, Math.min(MEET_REACH_MAX, b.tuning.offsetSkin + 0.05 + (len(want) + this.fastest) * 1.5 * this.dt));
     const all = this.around(centre, radius, halfHeight, reach);
     if (under !== null && !under.off) {
       const foot = { x: centre.x, y: centre.y - halfHeight - radius, z: centre.z };
@@ -407,11 +411,11 @@ export class LooseBodies implements LooseBodies3D {
       this.stand(under, foot, push.weight, on === undefined ? 0 : b.tuning.offsetSkin - on.distance, out);
     }
     // Its strength is there once a step, however many bodies are in the way, and only from the ground.
-    const who: Meeting = { push, strength: grounded ? 1 : 0, want, brings: vec(brings), gave: false, centre, half: halfHeight + radius, skin: b.tuning.offsetSkin, climbCos: Math.cos(b.tuning.maxSlopeClimbRad), radius, stepsUp: grounded ? null : false, plane: b.plane, id: characterId };
+    const who: Meeting = { push, strength: grounded ? 1 : 0, want, brings: vec(brings), gave: false, centre, half: halfHeight + radius, skin: b.tuning.offsetSkin, climbCos: Math.cos(b.tuning.maxSlopeClimbRad), radius, stepsUp: grounded ? null : false, plane: b.plane, id: characterId, leans };
     // What is in its way first: what is at its sides gets of its strength what is left.
     const near = all.filter((k) => k.loose !== under);
     for (const beside of [false, true]) for (const k of near) if (atSide(k.n, want) === beside) this.touch(k, who, out);
-    if (who.gave) this.left.set(characterId, { speed: who.brings, at: this.steps });
+    if (who.gave || leans > 0) this.left.set(characterId, { speed: who.brings, at: this.steps });
     if (b.plane !== null) return { move: inPlane(out.move, b.plane), ride: inPlane(out.ride, b.plane), shove: inPlane(out.shove, b.plane) };
     return out;
   }
@@ -495,16 +499,18 @@ export class LooseBodies implements LooseBodies3D {
     // What falls on a character's head meets its capsule in the solver; only its own jump pushes up.
     if (above && !(toward > 0)) return;
     const gap = k.distance - who.skin;
+    const leaned = ahead && gap < who.leans;
     // Coming at it, it hits with the speed it brings; going away, it goes as it is about to.
     const closing = Math.max(0, (toward > 0 ? Math.min(toward, dot(who.brings, d)) : toward) - speed);
-    const arrives = gap <= closing * this.dt;
+    const arrives = leaned || gap <= closing * this.dt;
     const bounced = closing > MEET_LEAN_SPEED ? l.spec.bounce : 0;
     const hit = ((weight * m) / (weight + m)) * closing * (1 + bounced);
     let j = arrives ? hit : 0;
     const room = d.y === 0 && atSide(n, who.want) ? Math.min(ELBOW_SPEED, (ELBOW_ROOM - gap) / this.dt) : 0;
     if (toward > 0 || room > 0) {
       // How fast it must go for the next sweep to have its way free, over what the ground takes back from it in the step.
-      const clear = toward > 0 ? Math.min(toward, 2 * toward - gap / this.dt) + Math.min(MEET_GRIP_MAX, Math.max(0, -dot(l.met, d))) : 0;
+      const way = leaned ? toward * (1 - Math.max(0, gap) / (2 * who.leans)) : Math.min(toward, 2 * toward - gap / this.dt);
+      const clear = toward > 0 ? way + Math.min(MEET_GRIP_MAX, Math.max(0, -dot(l.met, d))) : 0;
       const need = Math.max(clear, room) - speed;
       if (!(need > 0)) return;
       // Its strength, on top of its momentum: the faster the thing already goes, the less its legs can add.

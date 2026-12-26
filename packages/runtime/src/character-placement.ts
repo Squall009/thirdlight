@@ -358,6 +358,8 @@ export interface PlacementElsewhere {
   readonly guest: boolean;
   /** A character another machine decides goes somewhere (a yaw in radians; absent: as it is): it is told, or left to it. */
   placedElsewhere(id: string, position: readonly [number, number, number], yaw?: number): boolean;
+  /** Something here throws a character another machine decides (m/s): that machine is told. */
+  thrownElsewhere(id: string, velocity: readonly [number, number, number]): void;
 }
 
 /** Degrees in [-180, 180) (a facing as a save keeps it). */

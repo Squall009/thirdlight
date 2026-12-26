@@ -420,4 +420,7 @@ export interface RuntimeDiagnostics {
 }
 
 /** The diagnostics fields a frame reads every time (`Runtime.diagnosticsHead`). */
-export type RuntimeDiagnosticsHead = Pick<RuntimeDiagnostics, 'state' | 'stepIndex' | 'simTime' | 'frameCount' | 'errorCount'>;
+export type RuntimeDiagnosticsHead = Pick<RuntimeDiagnostics, 'state' | 'stepIndex' | 'simTime' | 'frameCount' | 'errorCount'> & {
+  /** s: how far the clock a draw goes by (`Runtime.drawnSeconds`) is ahead of the steps run: in a server's game it is the server's (absent: not at all). */
+  readonly clockAhead?: number | undefined;
+};
