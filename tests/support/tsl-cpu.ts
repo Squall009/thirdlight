@@ -4,6 +4,8 @@
  * The fluid shader's waves and the ripple field's step are checked with it
  * against their CPU answers, and how a sprite stands to a light.
  */
+import { LinearFilter, RepeatWrapping } from 'three';
+
 import type { N } from '../../packages/three-adapter/src/effects-tsl';
 
 /** What a node answers: a number, a yes or no, or a vector's or a matrix's numbers (by columns). */
@@ -19,6 +21,22 @@ const each = (a: Value, b: Value, f: (x: number, y: number) => number): Value =>
 };
 const dot = (a: number[], b: number[]): number => a.reduce((s, x, i) => s + x * b[i]!, 0);
 const timesColumn = (m: number[], v: number[]): number[] => [0, 1, 2, 3].map((r) => dot([m[r]!, m[4 + r]!, m[8 + r]!, m[12 + r]!], v));
+
+/** A volume of bytes as the GPU's sampler reads it at `at` (0 … 1 across it): between its texels, and round and round. */
+function volumeAt(t: { image: { data: ArrayLike<number>; width: number; height: number; depth: number }; magFilter: number; wrapS: number; wrapT: number; wrapR: number }, at: number[]): number[] {
+  if (t.magFilter !== LinearFilter || [t.wrapS, t.wrapT, t.wrapR].some((w) => w !== RepeatWrapping)) throw new Error('a volume read another way');
+  const { data, width, height, depth } = t.image;
+  const size = [width, height, depth];
+  const p = at.map((v, i) => v * size[i]! - 0.5);
+  const out = [0, 0, 0, 0];
+  for (let c = 0; c < 8; c++) {
+    const up = [c & 1, (c >> 1) & 1, c >> 2];
+    const [i, j, k] = up.map((u, a) => (((Math.floor(p[a]!) + u) % size[a]!) + size[a]!) % size[a]!) as [number, number, number];
+    const share = up.reduce((s, u, a) => s * (u === 1 ? p[a]! - Math.floor(p[a]!) : 1 - p[a]! + Math.floor(p[a]!)), 1);
+    for (let v = 0; v < 4; v++) out[v]! += (share * data[((k * height + j) * width + i) * 4 + v]!) / 255;
+  }
+  return out;
+}
 
 /** The numbers a constant or a uniform holds. */
 function held(value: unknown): Value {
@@ -60,6 +78,9 @@ function run(node: N, round: (v: number) => number, memo: Map<unknown, Value>): 
       out = m.slice(i * 4, i * 4 + 4);
       break;
     }
+    case 'TexelTexture3DNode':
+      out = r(volumeAt(node.value, e('uvNode') as number[]));
+      break;
     case 'ConditionalNode':
       out = run(node.condNode, round, memo) ? e('ifNode') : e('elseNode');
       break;

@@ -303,14 +303,13 @@ export class WindField {
     });
     const len = length(a.xy);
     const dir = select(len.greaterThan(1e-4), a.xy.div(max(len, 1e-4)), this.globalA.xy);
-    const gust = float(this.gustMean).toVar();
-    const swing = (): void => {
+    const pattern = (): N => {
       const gb = this.globalB;
       // The global pattern: its scroll is the page's (exact), so it reads the same everywhere zones leave it.
       const s = this.scroll;
       const first = noise.sample(p.div(gb.y).sub(s.xy)).level(0).r;
       const second = noise.sample(p.div(gb.y.mul(this.octave.x)).sub(s.zw).add(vec2(WIND_SECOND_LAYER_SHIFT[0], WIND_SECOND_LAYER_SHIFT[1]))).level(0).r;
-      gust.assign(first.mul(WIND_LAYER_SHARE[0]).add(second.mul(WIND_LAYER_SHARE[1])));
+      const gust = first.mul(WIND_LAYER_SHARE[0]).add(second.mul(WIND_LAYER_SHARE[1])).toVar();
       // Where a zone moved the pattern: two flowing reads half a period apart, blended in by the zone's weight.
       If(b.w.greaterThan(0), () => {
         const phase = this.time.div(WIND_FLOW_PERIOD_S);
@@ -326,13 +325,12 @@ export class WindField {
         const local = clamp(r0.n.mul(r0.w).add(r1.n.mul(r1.w)).sub(0.5).div(max(norm, 1e-3)).add(0.5), 0, 1);
         gust.assign(mix(gust, local, b.w));
       });
+      return gust;
     };
-    if (!shared) swing();
+    if (!shared) return vec4(dir, a.z.add(a.w.mul(pattern())), b.z);
     // None of the swing drawn: the pattern is not read at all.
-    else If(gusts.greaterThan(0), () => {
-      swing();
-      gust.assign(mix(float(this.gustMean), gust, gusts));
-    });
+    const gust = float(this.gustMean).toVar();
+    If(gusts.greaterThan(0), () => void gust.assign(mix(gust, pattern(), gusts)));
     return vec4(dir, a.z.add(a.w.mul(gust)), b.z);
     });
   }

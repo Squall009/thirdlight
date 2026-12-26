@@ -874,7 +874,8 @@ page in the same commit.
   costs**: one buffer of rectangles a liquid whatever the nodes, written again in place by a far change, and two draws of
   it: its deep part, which no eye sees through, opaque (the depth pyramid culls the sea bed under it), and the rest
   blended; the programs of a liquid are made once and built ahead. The waves are worked out at its pixels alone, and what
-  a pixel is too wide to show is not: the noise is left out where none of it shows. **Where**: over the far field's ground,
+  a pixel is too wide to show is not: the fine pattern is left out where none of it shows. Near and far water read that
+  pattern from one small tile (`fluid-pattern.ts`); worked out at the pixel it was over half of all a water pixel took. **Where**: over the far field's ground,
   in the far draws' depth, and over the near field's (its coarser rings, which draw no liquid, and level-0 chunks past the
   hand-over), in the camera's own, so the waterline is where the drawn ground crosses it; hidden elsewhere in the chunks
   level 0 draws, whose water is the near one. Its open waves go over with the distance into bent ones, groups and a chop

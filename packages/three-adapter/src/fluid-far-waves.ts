@@ -108,17 +108,19 @@ export function farChop(env: FluidEnv, far: FarWaves, p: FluidUniforms, slope: N
   let shown2: N = float(0);
   for (const next of [0, 1]) {
     const k = lower.add(next);
-    const wave = exp2(k).mul(CHOP_LEAST_M);
+    // One over the length of this size's waves (metres).
+    const per = exp2(k.negate()).div(CHOP_LEAST_M);
     // Each size turned a little and set off from the others, so none of them line up.
     const c = TSL.cos(k.mul(1.9).add(0.4)).mul(0.35);
     const s = sqrt(float(1).sub(c.mul(c)));
     const turned = vec2(along.x.mul(s).sub(along.y.mul(c)), along.x.mul(c).add(along.y.mul(s)));
-    const at = turned.div(wave.mul(CHOP_WAVES)).add(vec2(k.mul(0.37).sub(env.time.mul(CHOP_RATE).mul(exp2(k.mul(-0.5)))), k.mul(0.61)));
+    const at = turned.mul(per.div(CHOP_WAVES)).add(vec2(k.mul(0.37).sub(env.time.mul(CHOP_RATE).mul(exp2(k.mul(-0.5)))), k.mul(0.61)));
     // The tile's level whose texels are as wide as the pixel: a wave is as many pixels long at every distance.
     const level = float(Math.log2(CHOP_TILE_TEXELS / CHOP_WAVES / CHOP_PIXELS)).add(size.sub(lower)).sub(next);
     const t = texture(chopTexture(), at).level(max(level, 0)).xy.mul(2 * CHOP_RANGE).sub(CHOP_RANGE);
-    const longest = wave.div(p.waves.wavelength.mul(CHOP_LONGEST));
-    const share = (next === 0 ? float(1).sub(over) : over).div(longest.mul(longest).add(1)).mul(shownShare(foot.along2, wave.mul(wave).mul(CHOP_ALONG * CHOP_ALONG)));
+    const short = per.mul(p.waves.wavelength).mul(CHOP_LONGEST);
+    const short2 = short.mul(short);
+    const share = (next === 0 ? float(1).sub(over) : over).mul(short2.div(short2.add(1))).mul(shownShare(foot.along2.mul(per).mul(per).div(CHOP_ALONG * CHOP_ALONG)));
     shown2 = shown2.add(share.mul(share));
     // Back from the tile's frame: its own turn, then the wind's.
     const q = vec2(t.x.mul(s).add(t.y.mul(c)), t.y.mul(s).sub(t.x.mul(c))).mul(share);

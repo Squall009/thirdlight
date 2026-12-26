@@ -188,7 +188,7 @@ describe('waves too short for a pixel', () => {
     expect(num(footprintAlong(f, alongView2(f, float(0), float(1))))).toBeCloseTo(0.01, 9);
     expect(num(fluidFootprint(vec3(40, 0, 0)).rise, seen(20))).toBeCloseTo(0.5, 9);
     // Whole up to a quarter of its length, gone at half.
-    expect([0.24, 0.51].map((s) => num(shownShare(float(s * s), float(1))))).toEqual([1, 0]);
+    expect([0.24, 0.51].map((s) => num(shownShare(float(s * s))))).toEqual([1, 0]);
   });
 });
 

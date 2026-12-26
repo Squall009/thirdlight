@@ -73,10 +73,8 @@ export function alongView2(f: FluidFootprint, ux: N, uz: N): N {
 /** Metres, squared, the footprint covers along a way over the ground that is `way2` the view's own ({@link alongView2}). */
 export const footprintAlong = (f: FluidFootprint, way2: N): N => f.across2.add(f.along2.sub(f.across2).mul(way2));
 
-/** The share (1 whole … 0 none) of a pattern `length2` metres long, squared, that a pixel covering `foot2` metres, squared, along it shows. */
-export function shownShare(foot2: N, length2: N): N {
-  return float(1).sub(smoothstep(SHOWN_WHOLE, SHOWN_NONE, foot2.div(length2)));
-}
+/** The share (1 whole … 0 none) of a pattern that a pixel covering `lengths2` of its lengths, squared, along it shows. */
+export const shownShare = (lengths2: N): N => float(1).sub(smoothstep(SHOWN_WHOLE, SHOWN_NONE, lengths2));
 
 /** `roughness` widened by the variance of the slopes (both ways over the ground together) a pixel averages instead of drawing. */
 export function rougher(roughness: N, variance: N): N {

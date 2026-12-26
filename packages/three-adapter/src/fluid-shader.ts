@@ -51,7 +51,7 @@
  *   (screen-space reflections are for opaque surfaces); `fresnel` turns what
  *   is seen through toward the surface's own colour at grazing angles.
  * - **Normals moved by the flow**: a detail pattern (the fluid's normal map,
- *   else three's MaterialX noise) read twice, half a period apart, each
+ *   else the engine's own: fluid-pattern.ts) read twice, half a period apart, each
  *   dragged along the flow and restarting while its weight is zero (the
  *   flow-map method), stretched by the flow's `stretch` and the constant
  *   `drift`; on tops only (sides and bottoms keep their face's normal).
@@ -81,13 +81,14 @@ import * as TSLTyped from 'three/tsl';
 import type { N } from './effects-tsl';
 import { bandWaves, nearKeeps, type FluidBand } from './fluid-band';
 import { alongView2, facingEye, fluidFootprint, footprintAlong, footprintOn, raisedView, rougher, shownShare, type FluidFootprint, type RaisedView } from './fluid-filter';
+import { fluidPattern } from './fluid-pattern';
 import { frameColor, frameDepth } from './frame-copy';
 import type { GraphFluid } from './material-graph-types';
 import { pageSearch } from './renderer-factory';
 import type { WaveWindSample } from './wind-field';
 
 const TSL: N = TSLTyped;
-const { Fn, If, abs, attribute, cameraFar, cameraNear, cameraPosition, cameraViewMatrix, clamp, dot, exp, float, fract, length, max, min, mix, modelWorldMatrix, modelWorldMatrixInverse, mx_noise_vec3, normalize, perspectiveDepthToViewZ, positionGeometry, positionView, positionWorld, pow, screenUV, select, sin, smoothstep, sqrt, texture, uniform, varying, vec2, vec3, vec4 } = TSL;
+const { Fn, If, abs, attribute, cameraFar, cameraNear, cameraPosition, cameraViewMatrix, clamp, dot, exp, float, fract, length, max, min, mix, modelWorldMatrix, modelWorldMatrixInverse, normalize, perspectiveDepthToViewZ, positionGeometry, positionView, positionWorld, pow, screenUV, select, sin, smoothstep, sqrt, texture, uniform, varying, vec2, vec3, vec4 } = TSL;
 
 /**
  * Where a voxel liquid sorts among the transparent draws: before them all (three sorts by render order, then
@@ -111,7 +112,7 @@ export const FLUID_DEPTH_CAP_M = 64;
 /** How far (screen share) a refracted read may move at a refraction of 1, over a metre of liquid or more. */
 const FLUID_REFRACTION_UV = 0.04;
 /**
- * The slope the engine's detail pattern (MaterialX noise, about −1 … 1 a component) is read at before `normalScale`:
+ * The slope the engine's detail pattern (about −1 … 1 a component) is read at before `normalScale`:
  * a water normal map's typical slope, so a fluid without a map of its own glints in small sparkles, not in patches.
  */
 const FLUID_NOISE_SLOPE = 0.2;
@@ -123,8 +124,8 @@ const FLUID_DETAIL_VARIANCE = 0.0035;
 const FLUID_GUST_M = 8;
 
 /**
- * The page flag for comparisons: `?fluidLook=flat` draws the built-in look without its detail pattern (no noise or
- * normal-map reads: flat normals and unbroken foam), so a measurement can tell what the pattern costs.
+ * The page flag for comparisons: `?fluidLook=flat` draws the built-in look without its detail pattern (none of its
+ * texture reads: flat normals and unbroken foam), so a measurement can tell what the pattern costs.
  */
 export const FLUID_LOOK_URL_PARAM = 'fluidLook';
 
@@ -332,7 +333,7 @@ export const fluidSceneDepth: N = frameDepth();
 const fluidSceneColour: N = frameColor();
 
 /** The share of the gusts' own swing a pixel (or vertex) of footprint `foot` draws. */
-export const gustShare = (foot: FluidFootprint): N => shownShare(foot.along2, float(FLUID_GUST_M * FLUID_GUST_M));
+export const gustShare = (foot: FluidFootprint): N => shownShare(foot.along2.div(FLUID_GUST_M * FLUID_GUST_M));
 
 /** The share of their height the waves have `shore` metres from it. */
 export const shoreCalm = (shore: N): N => smoothstep(0, FLUID_WAVE_SHORE_FADE_M, shore);
@@ -408,7 +409,7 @@ export function pixelWaves(p: FluidUniforms, env: FluidEnv, rows: number, ground
   const part = (i: number, line: WaveLine<N>): N => {
     if (parts[i] !== undefined) return parts[i]!.drawn;
     const way2 = alongView2(foot, line.ux, line.uz);
-    const shown = shownShare(footprintAlong(foot, way2), float(TWO_PI * TWO_PI).div(line.k.mul(line.k)));
+    const shown = shownShare(footprintAlong(foot, way2).mul(line.k).mul(line.k).div(TWO_PI * TWO_PI));
     const on = swell === undefined ? waveOn(waves, i) : waveOn(waves, i).mul(swell(i));
     const on2 = on.mul(on);
     parts[i] = { on2, way2, hidden: on2.mul(float(1).sub(shown.mul(shown))), drawn: on.mul(shown) };
@@ -431,22 +432,27 @@ export function pixelWaves(p: FluidUniforms, env: FluidEnv, rows: number, ground
   };
 }
 
-/** The engine's pattern read at two places, each by its weight, and not worked out where none of it shows. */
-const noiseLayers: (...args: N[]) => N = Fn(([a, b, across, weights, share]: N[]): N => {
-  const out = vec3(0).toVar();
-  If(share.greaterThan(0), () => {
-    out.assign(mx_noise_vec3(vec3(a, across)).mul(weights.x).add(mx_noise_vec3(vec3(b, across)).mul(weights.y)).mul(share.mul(FLUID_NOISE_SLOPE)));
+/** The engine's pattern as its two layers show it: read at `a` and at `b` (vec2) at `time`, each by its weight (`weights`, vec2); its slopes are those of a `normalScale` of 1. */
+export const patternLayers = (a: N, b: N, time: N, weights: N, smooth: boolean): N => fluidPattern(a, time, 0, smooth).mul(weights.x).add(fluidPattern(b, time, 1, smooth).mul(weights.y)).mul(FLUID_NOISE_SLOPE);
+
+/** {@link patternLayers} by the share of them that shows, not read where none does. */
+const shownLayers = (smooth: boolean): ((...args: N[]) => N) =>
+  Fn(([a, b, time, weights, share]: N[]): N => {
+    const out = vec3(0).toVar();
+    If(share.greaterThan(0), () => void out.assign(patternLayers(a, b, time, weights, smooth).mul(share)));
+    return out;
   });
-  return out;
-});
+const layersUpClose = shownLayers(true);
+const layersFarOff = shownLayers(false);
 
 /**
  * The detail pattern over the waves (its slopes x and y, and a third value the foam is broken up by) read at `at`
  * (vec2), moving with `flow` (vec2 a second, in the same coordinates) and the drift: two reads half a period apart,
  * each restarting while it has no weight. `foot`: the pixel's footprint where `at` is in metres (null: it is not, and
- * the pattern is drawn whole); `flat` as the waves' ({@link pixelWaves}: up close the pattern leans as it will).
+ * the pattern is drawn whole); `flat` as the waves' ({@link pixelWaves}: up close the pattern leans as it will);
+ * `farOff`: never seen from so near that a pixel is much narrower than the engine's pattern's texels.
  */
-export function fluidDetail(p: FluidUniforms, env: FluidEnv, normalMap: THREE.Texture | null, at: N, flow: N | null, foot: FluidFootprint | null, flat: N): PixelSlopes & { pattern: N } {
+export function fluidDetail(p: FluidUniforms, env: FluidEnv, normalMap: THREE.Texture | null, at: N, flow: N | null, foot: FluidFootprint | null, flat: N, farOff = false): PixelSlopes & { pattern: N } {
   if (fluidLookFlatFromUrl(pageSearch())) return { pattern: vec3(0, 0, 0), hidden: float(0), flat2: float(0) };
   const phase = env.time.div(FLUID_FLOW_PERIOD_S);
   const tiling = p.normalTiling;
@@ -458,12 +464,12 @@ export function fluidDetail(p: FluidUniforms, env: FluidEnv, normalMap: THREE.Te
   const a = layer(0);
   const b = layer(0.5);
   const wave = normalMap === null ? FLUID_NOISE_WAVE : FLUID_MAP_WAVE;
-  const share = foot === null ? float(1) : shownShare(foot.along2.mul(tiling.mul(tiling)), float(wave * wave));
+  const share = foot === null ? float(1) : shownShare(foot.along2.mul(tiling).mul(tiling).div(wave * wave));
   const all = p.normalScale.mul(p.normalScale).mul(FLUID_DETAIL_VARIANCE);
   const hidden = float(1).sub(share.mul(share)).mul(all);
   // It runs every way alike: half of its spread lies along the view.
   const slopes = { hidden, flat2: mix(hidden, all, flat).mul(0.5) };
-  if (normalMap === null) return { pattern: noiseLayers(a.at, b.at, phase.mul(0.15), vec2(a.w, b.w), share), ...slopes };
+  if (normalMap === null) return { pattern: (farOff ? layersFarOff : layersUpClose)(a.at, b.at, phase.mul(0.15), vec2(a.w, b.w), share), ...slopes };
   const map = (l: { at: N; w: N }): N => texture(normalMap, l.at).xyz.mul(2).sub(1).mul(l.w);
   return { pattern: map(a).add(map(b)).mul(share), ...slopes };
 }
@@ -627,6 +633,8 @@ export function fluidLook(p: FluidUniforms, f: FluidPixel, seen: FluidSeen): { c
 /** Gives `m` a fluid's look ({@link fluidLook}). */
 export function wearFluidLook(m: THREE.MeshStandardNodeMaterial, look: ReturnType<typeof fluidLook>): void {
   m.metalness = 0;
+  // Said in the program too: what the lighting works out for metals alone is left out of it.
+  m.metalnessNode = float(0);
   m.colorNode = look.colour;
   m.emissiveNode = look.emissive;
   m.roughnessNode = look.roughness;

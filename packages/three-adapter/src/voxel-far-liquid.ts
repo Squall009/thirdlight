@@ -177,7 +177,6 @@ function farWaterDraw(cover: FarCover, band: FluidBand): FarFluidDraw {
   // The pixel's side, and how far off the surface's height may be.
   const own = varying(vec2(corner.y, lie.z));
   const under = positionWorld.sub(vec3(0, COVER_UNDER_M, 0));
-  const onNear = cover.onNear(under);
   // The near water seen through a pixel may lie as much farther off as the two heights' difference moves the ray's foot.
   const slack = own.y.mul(length(positionWorld.xz.sub(cameraPosition.xz))).div(max(abs(cameraPosition.y.sub(positionWorld.y)), 0.05));
   return {
@@ -192,7 +191,10 @@ function farWaterDraw(cover: FarCover, band: FluidBand): FarFluidDraw {
       least: TSL.min(TSL.min(deeps.x, deeps.y), TSL.min(deeps.z, deeps.w)),
       most: max(max(deeps.x, deeps.y), max(deeps.z, deeps.w)),
     },
-    keep: select(own.x.greaterThan(0.5), onNear, onNear.not()).and(cover.levelZero(under).not().or(farKeeps(band, positionWorld, slack))),
+    keep: Fn(() => {
+      const near = cover.drawn(under);
+      return select(own.x.greaterThan(0.5), near.ground, near.ground.not()).and(near.liquid.not().or(farKeeps(band, positionWorld, slack)));
+    })(),
     // A rectangle with nothing to draw (none of the program's part, or none beside the near field) goes past every edge of the view.
     clip: (drawn) => Fn(() => select(drawn.and(beside.not().or(cover.meets(lo.xz, hi.xz))), farClipPositionBeside(beside), vec4(2, 2, 2, 1)))(),
   };

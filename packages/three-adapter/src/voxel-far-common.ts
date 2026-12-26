@@ -209,7 +209,7 @@ export class FarCover {
 
   /**
    * The level the near field draws the chunk at a page position (metres) at, as last sent: 0, 1, 2, …, or null where it
-   * draws none (outside its box, or a chunk the far field draws). The CPU twin of {@link levelZero}, for what is drawn
+   * draws none (outside its box, or a chunk the far field draws). The CPU twin of what {@link drawn} reads, for what is drawn
    * instead of a chunk's cells (a stamped object's model).
    */
   levelAt(x: number, y: number, z: number): number | null {
@@ -233,9 +233,14 @@ export class FarCover {
     return select(inside, this.node.load(ivec3(int(at.x), int(at.y), int(at.z))).rg, vec2(0));
   }
 
-  /** Whether a world position (metres) lies in a chunk the near field draws at level 0, liquid and all (a bool node). */
-  levelZero(world: N): N {
-    return this.texel(world).g.greaterThan(0.75);
+  /**
+   * What the near field draws of the chunk a world position (metres) lies in, told by one read (bool nodes; called
+   * inside an `Fn`, before any branch on them): its ground, at any level and in its edge ring too, and its liquid,
+   * which it draws at level 0 alone.
+   */
+  drawn(world: N): { readonly ground: N; readonly liquid: N } {
+    const texel = this.texel(world).toVar();
+    return { ground: texel.r.greaterThan(0.25), liquid: texel.g.greaterThan(0.75) };
   }
 
   /** Whether a piece of ground (metres, its corners' world x and z) reaches into the cover's box (a bool node). */
@@ -243,11 +248,6 @@ export class FarCover {
     const chunkM = float(this.grid.edge * VOXEL_SIZE_M);
     const end = this.at.add(this.size.mul(chunkM));
     return hi.x.greaterThan(this.at.x).and(hi.y.greaterThan(this.at.z)).and(lo.x.lessThan(end.x)).and(lo.y.lessThan(end.z));
-  }
-
-  /** Whether a world position (metres) lies in a chunk whose ground the near field draws at any level, its edge ring too (a bool node). */
-  onNear(world: N): N {
-    return this.texel(world).r.greaterThan(0.25);
   }
 
   /** Whether a world position (metres) lies where the near field hides the far field (a bool node). */

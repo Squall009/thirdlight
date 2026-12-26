@@ -279,11 +279,17 @@ pattern with the page's scroll), the tier's terms (the lighting tier table's `fl
   foam) over what is drawn behind, untinted.
 - **Reflections**: the material's own (roughness `look.roughness`, metalness 0): the sky and the environment (the
   screen-space reflections are drawn into opaque surfaces only).
-- **Normals**: the waves' normal plus a detail pattern (the fluid's normal map, else MaterialX noise) read at the
+- **Normals**: the waves' normal plus a detail pattern (the fluid's normal map, else the engine's own) read at the
   surface point × `normalTiling` twice, half of `FLUID_FLOW_PERIOD_S` (2 s) apart, each dragged by (flow.xz ·
   stretch + drift) over its period and restarting at weight 0; its xy × `normalScale` bends tops only. A pixel shows
-  it by its footprint on the wave's own slope (shorter where that leans to the eye), the noise as 1.5 repeats long, a
+  it by its footprint on the wave's own slope (shorter where that leans to the eye), the engine's as 1.5 repeats long, a
   map's waves as half of one.
+- **The engine's own pattern** (three-adapter `fluid-pattern.ts`): three values of gradient noise over the water's two
+  ways and time (a cell each 13 s), read from a tile made once a page: 32 cells a side by 2 of time, meeting itself at
+  every end, 192² × 8 texels of RGBA8 (1.1 MB). Worked out at the pixel it was over half of all a water pixel took. The
+  near water reads it as a cubic B-spline over 4² texels in four reads a layer (a plain read's facets would show in what
+  the water mirrors), the far water, whose pixels are as wide as a texel, in one. The two layers read it turned 0.46 and
+  −0.87 rad from the world's axes, so its repeats lie in no rows.
 - **Ripples**: the ripple field round the camera (three-adapter `fluid-ripples.ts`; never stored) read at the
   pixel's ground point: its normal n_r gives the slope s = (n_r.x, n_r.z) / n_r.y × `foam.interaction` on tops, added
   to the normal; its height × `foam.interaction` is the graph's ripple height. Pixels only (the vertices lie 0.5 m
@@ -1256,7 +1262,7 @@ surface at the column's middle (from far it is drawn through it: a pond sunk und
   face writes the camera's own depth, a hair behind its place, and reads what lies under it from the scene's depth, so the
   waterline is the drawn ground's; over the far field's ground it writes the far draws' depth (`farClipPosition`, never
   pushed behind the near field) and takes the stored bed's. A rectangle has a quad for each, a pixel is one's, and one
-  clear of the near cover drops the near side's (`farClipPositionBeside`, `FarCover.onNear`, `FarCover.meets`).
+  clear of the near cover drops the near side's (`farClipPositionBeside`, `FarCover.drawn`, `FarCover.meets`).
 - **Waves of its own** (`fluid-far-waves.ts`), by the distance in ends of the near water (60 m where it has none): from 1
   to 3.5 each wave bends by up to 0.7 of the longest, stands higher and lower in groups (± 85 %) and in patches (− 45 % at
   most); from 0.95 to 2 half of their height goes over to a **chop**, a tile of 60 crossing waves (128² texels, 9 waves a

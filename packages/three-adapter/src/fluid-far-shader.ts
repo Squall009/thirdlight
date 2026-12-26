@@ -146,7 +146,7 @@ function farPixel(p: FluidUniforms, draw: FarFluidDraw, env: FluidEnv, normalMap
   // The chop and the pattern ride on the waves: they are read where the view ray meets those.
   const met = ground.sub(waves.view.shift);
   const chop = farChop(env, far, p, waves.slope, met, wind.xy, foot);
-  const detail = fluidDetail(p, env, normalMap, met, null, footprintOn(foot, waves.normal, waves.flat2, below), float(1));
+  const detail = fluidDetail(p, env, normalMap, met, null, footprintOn(foot, waves.normal, waves.flat2, below), float(1), true);
   const bend = detail.pattern.xy.mul(p.normalScale).sub(chop.slopes);
   const facing = facingEye(waves.normal.add(vec3(bend.x, 0, bend.y)), foot, waves.flat2.add(detail.flat2).add(chop.flat2), below);
   const normalWorld = facing.mul(select(below.greaterThan(0.5), float(-1), float(1)));
