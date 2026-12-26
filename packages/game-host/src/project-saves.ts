@@ -27,6 +27,9 @@ import { SAVE_LIMITS, SAVE_THUMBNAIL_DEFAULT, SETTINGS_VOLUME_BINDINGS, saveSlot
 
 import { saveChecksum, storageErrorCode, StorageUnavailableError, writeStored, type SaveStorage } from './storage';
 
+/** Where a game's save slots are: the browser's storage, files on a server's disk, or nowhere that lasts. */
+export type SaveStorageKind = 'indexeddb' | 'files' | 'memory' | 'unavailable';
+
 /** An asynchronous key/value store (IndexedDB in the browser; a Map in tests). */
 export interface ProjectSaveBackend {
   /** Several keys read together (null: absent). */
@@ -34,7 +37,7 @@ export interface ProjectSaveBackend {
   /** Puts and removes as one transaction: all of them are stored, or none (the promise rejects with the refusal). */
   write(puts: Readonly<Record<string, string>>, removes: readonly string[]): Promise<void>;
   /** Where the slots live (reported by observers); `unavailable`: the page has no storage and every write is refused. */
-  readonly kind: 'indexeddb' | 'memory' | 'unavailable';
+  readonly kind: SaveStorageKind;
 }
 
 /** The browser's storage manager as the save service uses it (`navigator.storage`). */
@@ -124,7 +127,7 @@ export interface ProjectSaveService {
    * before); the simulation gets the empty slot list.
    */
   clear(): Promise<void>;
-  readonly storage: 'indexeddb' | 'memory' | 'unavailable';
+  readonly storage: SaveStorageKind;
   /** Whether the browser keeps the saves under disk pressure, and the site's usage and quota (null: unknown). */
   storageInfo(): SaveStorageInfo;
   /** Whether persistent storage was asked for (at the first save). */
@@ -133,7 +136,16 @@ export interface ProjectSaveService {
    * Hear each save's outcome once its write committed or was refused (the game shell's note says
    * "Saved" only then: a page closed before the commit keeps no save). Returns the unsubscribe.
    */
-  onSaved(listener: (answer: { readonly slot: number; readonly ok: boolean; readonly reason?: string }) => void): () => void;
+  onSaved(listener: (answer: SlotAnswer) => void): () => void;
+  /** Hear what became of each save that was loaded, once the simulation has it or refused it. Returns the unsubscribe. */
+  onLoaded(listener: (answer: SlotAnswer) => void): () => void;
+}
+
+/** What became of a save or a load. */
+export interface SlotAnswer {
+  readonly slot: number;
+  readonly ok: boolean;
+  readonly reason?: string;
 }
 
 const metaKey = (ns: string, slot: number): string => `${ns}:slot:${slot}:meta`;
@@ -222,7 +234,8 @@ export function createProjectSaveService(cfg: ProjectSaveServiceConfig): Project
   };
   const thumb = { ...SAVE_THUMBNAIL_DEFAULT, ...(schema.thumbnail ?? {}) };
 
-  const savedListeners = new Set<(answer: { readonly slot: number; readonly ok: boolean; readonly reason?: string }) => void>();
+  const savedListeners = new Set<(answer: SlotAnswer) => void>();
+  const loadedListeners = new Set<(answer: SlotAnswer) => void>();
   /** A save's outcome: to the simulation, then to the page's listeners. */
   const answerSaved = (answer: Extract<SaveEvent, { kind: 'saved' }>): void => {
     cfg.queue(answer);
@@ -411,6 +424,9 @@ export function createProjectSaveService(cfg: ProjectSaveServiceConfig): Project
           applyEngineSettings(settingsDoc);
           break;
         }
+        case 'loaded':
+          for (const l of [...loadedListeners]) l({ slot: r.slot, ok: r.reason === null, ...(r.reason !== null ? { reason: r.reason } : {}) });
+          break;
       }
     }
   };
@@ -422,6 +438,10 @@ export function createProjectSaveService(cfg: ProjectSaveServiceConfig): Project
     onSaved(listener) {
       savedListeners.add(listener);
       return () => void savedListeners.delete(listener);
+    },
+    onLoaded(listener) {
+      loadedListeners.add(listener);
+      return () => void loadedListeners.delete(listener);
     },
     async start() {
       enqueue(async () => {

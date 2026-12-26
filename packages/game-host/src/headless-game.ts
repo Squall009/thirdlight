@@ -14,14 +14,14 @@
  * Nothing here knows Node or a browser: files, scripts, the physics backend,
  * storage and the network are its owner's.
  */
-import { fixedStepHzOf, hiddenCatchUpSeconds, type ActionSource, type NetPort, type OnlineSetup, type PhysicsPort3D, type RosterEntry, type Runtime, type RuntimeSnapshot, type SimulationModuleSpec, type VoxelWorldPorts } from '@thirdlight/runtime';
+import { fixedStepHzOf, hiddenCatchUpSeconds, type ActionSource, type NetPort, type OnlineSetup, type PhysicsPort3D, type RosterEntry, type Runtime, type RuntimeSnapshot, type SaveMeta, type SimulationModuleSpec, type VoxelWorldPorts } from '@thirdlight/runtime';
 
 import { loadableNamesOf, moduleIdsOf, onlineBuildOf, physicsConfigOf, runtimeSnapshotOf, sceneWindOf, voxelCoverOf, voxelMaterialsOf, voxelStampedModelsOf, type GamePageManifest } from './game-content';
 import { composeGameRuntime, linkBehaviorModules, type ManifestBehaviorRow } from './host';
 import type { Physics3DModule } from './physics-global';
-import { createProjectSaveService, readProjectSettings, unavailableProjectSaveBackend, type ProjectSaveBackend, type ProjectSaveService } from './project-saves';
+import { createProjectSaveService, readProjectSettings, unavailableProjectSaveBackend, type ProjectSaveBackend, type ProjectSaveService, type SlotAnswer } from './project-saves';
 import type { RuntimeContent } from './runtime-content';
-import { bufferResolver, prepareSceneCatalog, type SceneCatalogIo, type SceneLookLike } from './scene-catalog';
+import { bufferResolver, prepareSceneCatalog, startingIn, type SceneCatalogIo, type SceneLookLike } from './scene-catalog';
 import { PageSplineBlobs } from './spline-blobs';
 import type { SaveStorage } from './storage';
 
@@ -33,6 +33,9 @@ export interface HeadlessGameOptions {
   readonly content: RuntimeContent<GamePageManifest>;
   /** The scene the game starts with: a build's `scene.json`, checked against its manifest. */
   readonly scene: unknown;
+  /** Another scene to start in, and the mode to start with (absent: as the project starts). */
+  readonly startScene?: string;
+  readonly startMode?: string;
   /** The build's files by their manifest and catalog paths, and the hash they are checked with. */
   readonly io: SceneCatalogIo;
   /** Import one compiled script of the build by its manifest path. */
@@ -72,8 +75,23 @@ export interface HeadlessGame {
   readonly ended: 'quit' | 'failed' | null;
   /** The saves' service (null: the game declares no saves). */
   readonly saves: ProjectSaveService | null;
+  /** Save the game as it stands into a slot, between two frames. Resolves once it is stored (null), or to why it is not. */
+  save(slot: number, meta?: SaveMeta): Promise<string | null>;
+  /** Go on from a slot's save. Resolves once a frame's step has it in the game (null), or to why it is not. */
+  load(slot: number): Promise<string | null>;
   /** Wait for the saves asked for so far, then end the simulation. */
   dispose(): Promise<void>;
+}
+
+/** The next answer about a slot: null when it went well, else why it did not. */
+function answerFor(slot: number, hear: (heard: (answer: SlotAnswer) => void) => () => void): Promise<string | null> {
+  return new Promise((resolve) => {
+    const stop = hear((a) => {
+      if (a.slot !== slot) return;
+      stop();
+      resolve(a.ok ? null : (a.reason ?? 'the storage refused it'));
+    });
+  });
 }
 
 /** Nobody at the controls. */
@@ -87,8 +105,9 @@ export async function startHeadlessGame(o: HeadlessGameOptions): Promise<Headles
   const { content, io } = o;
   const manifest = content.manifest;
   const looks = new Map<string, SceneLookLike | null>();
-  const catalog = manifest.scenes !== undefined ? await prepareSceneCatalog(manifest.scenes, io, content.catalog, (sceneId, look) => looks.set(sceneId, look)) : null;
-  const authored = { snapshotId: manifest.snapshotId, projectId: manifest.projectId, revision: manifest.revision, scene: o.scene, ...(manifest.tags !== undefined ? { tags: manifest.tags } : {}) } as unknown as RuntimeSnapshot;
+  const start = manifest.scenes === undefined || o.startScene === undefined ? { rows: manifest.scenes, scene: o.scene } : await startingIn(o.startScene, { revision: manifest.revision, rows: manifest.scenes, players: (manifest.players as { readonly character?: unknown } | undefined)?.character !== undefined }, io);
+  const catalog = start.rows !== undefined ? await prepareSceneCatalog(start.rows, io, content.catalog, (sceneId, look) => looks.set(sceneId, look)) : null;
+  const authored = { snapshotId: manifest.snapshotId, projectId: manifest.projectId, revision: manifest.revision, scene: start.scene, ...(manifest.tags !== undefined ? { tags: manifest.tags } : {}) } as unknown as RuntimeSnapshot;
   const { snapshot } = runtimeSnapshotOf(authored, content, catalog?.rows ?? null);
 
   // The splines' made data (their colliders), read before the game starts and with each scene loaded later.
@@ -130,6 +149,7 @@ export async function startHeadlessGame(o: HeadlessGameOptions): Promise<Headles
     driver: { kind: 'manual' },
     canQuit: true,
     ...(o.variables !== undefined ? { variables: o.variables } : {}),
+    ...(o.startMode !== undefined && snapshot.modes !== undefined ? { startMode: o.startMode } : {}),
     ...(snapshot.saveSchema !== undefined ? { projectSettings: readProjectSettings(snapshot.saveSchema, o.saves?.settings, o.saves?.namespace ?? '') } : {}),
     ...(o.net !== undefined ? { net: o.net } : {}),
     ...(voxels !== undefined ? { voxels } : {}),
@@ -186,6 +206,24 @@ class Running implements HeadlessGame {
     if (this.ended !== null) return false;
     this.streaming()?.(STREAM_AFTER_MS);
     return true;
+  }
+
+  async save(slot: number, meta: SaveMeta = {}): Promise<string | null> {
+    const { saves, runtime } = this;
+    if (saves === null) return 'this game keeps no saves';
+    const asked = runtime.requestSave!(slot, { ...meta, thumbnail: false });
+    if (!asked.ok) return asked.error.message;
+    const stored = answerFor(slot, (heard) => saves.onSaved(heard));
+    saves.handle(runtime.takeSaveRequests!());
+    return stored;
+  }
+
+  async load(slot: number): Promise<string | null> {
+    const { saves } = this;
+    if (saves === null) return 'this game keeps no saves';
+    const loaded = answerFor(slot, (heard) => saves.onLoaded(heard));
+    await saves.loadSlot(slot);
+    return loaded;
   }
 
   /** What the steps asked of their host. */

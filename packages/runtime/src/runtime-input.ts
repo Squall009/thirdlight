@@ -197,9 +197,9 @@ export class RuntimeInput {
       throw new InputSourceError(messageOf(e));
     }
     const host = this.host;
-    if (this.waiting) raw = this.withQueued(raw);
-    // The step's local time on the network clock (a replayed frame carries its own).
+    // The step's local time on the network clock (a replayed frame carries its own); while what is asked of the session still waits, which needs it.
     const netTime = host.net.stamp() ?? host.online?.stamp();
+    if (this.waiting) raw = this.withQueued(raw);
     if (netTime !== undefined && typeof raw === 'object' && raw !== null && (raw as ActionFrame).netTime === undefined) raw = { ...(raw as ActionFrame), netTime };
     // The page was hidden or shown (the frame's input status says so at this step).
     if (this.hiddenChange !== null && typeof raw === 'object' && raw !== null) {

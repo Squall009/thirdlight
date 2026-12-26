@@ -54,6 +54,7 @@ function traffic(seed: number, extra: { disconnectAfterS?: number } = {}) {
       serverEvents = events;
       return {
         send: (d) => (arrivals.push(['out', d[0]! | (d[1]! << 8), clock.now()]), 'sent'),
+        buffered: () => 0,
         close: () => void (innerClosed += 1),
       };
     },
@@ -129,7 +130,7 @@ describe('the link conditioner', () => {
   });
 
   it('leaves a transport alone when the conditions change nothing', () => {
-    const inner: NetTransport = { connect: () => ({ send: () => 'sent', close: () => undefined }) };
+    const inner: NetTransport = { connect: () => ({ send: () => 'sent', buffered: () => 0, close: () => undefined }) };
     expect(linkTransport(inner, undefined)).toBe(inner);
     expect(linkTransport(inner, { seed: 4 })).toBe(inner);
     expect(linkTransport(inner, { delayMs: 1 })).not.toBe(inner);

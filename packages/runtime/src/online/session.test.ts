@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { NetEventRecord } from '../net';
-import type { OnlinePlayer, Refusal, Welcome } from './messages';
+import { publicId, type OnlinePlayer, type Refusal, type Welcome } from './messages';
 import { Replica, SERVER, type CopyNews } from './replica';
 import { PlayerSession, ServerSession, type PlayerHost, type ServerHost, type ServerRules, type SessionPort } from './session';
 import { TestWorld } from './test-world';
@@ -186,7 +186,9 @@ describe('joining an online game', () => {
     const b = new Player(net, -9_000, 'bo', ['Bo', ''], { lag: 60 });
     run(net, s, [a, b], 60);
     expect([a.session.state, b.session.state]).toEqual(['in', 'in']);
-    expect(s.session.players.map((p) => [p.slot, p.name, p.id, p.machine])).toEqual([[1, 'ann', 'ann', 1], [2, 'Bo', 'bo', 2], [3, 'Player 3', 'bo.2', 2]]);
+    // What a machine calls itself is told to nobody: whoever knows it could take its place.
+    expect(s.session.players.map((p) => [p.slot, p.name, p.id, p.machine])).toEqual([[1, 'ann', publicId('ann'), 1], [2, 'Bo', publicId('bo'), 2], [3, 'Player 3', `${publicId('bo')}.2`, 2]]);
+    expect(publicId('ann')).not.toContain('ann');
     expect(b.session.welcome).toMatchObject({ name: 'Test', message: 'Hello there', options: { friendlyFire: false }, machine: 2 });
     for (const p of [a, b]) expect(p.heroes()).toEqual([1, 2, 3]);
     // Both know the server's time, whatever their own clocks say.

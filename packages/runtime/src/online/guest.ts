@@ -124,6 +124,12 @@ export class OnlineGuest {
     if (ok(v?.o) && Array.isArray(v.p) && v.p.length === 3 && v.p.every(ok) && ok(v.y)) this.places.push({ ref: v.o, position: v.p as [number, number, number], yaw: v.y });
   }
 
+  /** The scenes the server has (null: this game has one fixed scene). */
+  startScenes(): ReadonlySet<string> | null {
+    const { scenes } = this;
+    return scenes === null || this.game.scenes.rows === null ? null : new Set(scenes.in.map((s) => this.objects.numbers.id(s.s)).filter((id) => id !== undefined));
+  }
+
   /** Which of the server's times a scene is in. */
   timeOf(scene: number): number {
     return this.scenes?.in.find((s) => s.s === scene)?.n ?? 1;

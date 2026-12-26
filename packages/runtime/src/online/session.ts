@@ -15,7 +15,7 @@
 import type { NetEventRecord } from '../net';
 import { NetClocks } from '../net-clock';
 import { LedClock } from './clock';
-import { cleanName, encodeMessage, HELLO_MAX_BYTES, MSG, ONLINE_PROTOCOL, readHello, readReady, readRefusal, readTimes, readWelcome, type Hello, type OnlinePlayer, type Ready, type Refusal, type RefusalCode, type Welcome } from './messages';
+import { cleanName, encodeMessage, HELLO_MAX_BYTES, MSG, ONLINE_PROTOCOL, publicId, readHello, readPing, readReady, readRefusal, readSay, readTimes, readWelcome, SAY_MAX, type Hello, type OnlinePlayer, type Ping, type Ready, type Refusal, type RefusalCode, type Welcome } from './messages';
 import { MACHINES_MAX } from './numbers';
 import { EVENTS_WAITING_MAX, SERVER, type Replica, type Told } from './replica';
 import { WireError, WireReader, WireWriter } from './wire';
@@ -34,6 +34,9 @@ export interface SessionPort {
   now(): number;
   dispose?(): void;
 }
+
+/** The close code of a connection that was not even tried: its reason is a sentence for the player. */
+export const SESSION_NOT_TRIED = 4000;
 
 /** How a server runs its game (its configuration). */
 export interface ServerRules {
@@ -109,8 +112,22 @@ interface Peer {
   scenes: Map<number, number>;
   readonly openedAt: number;
   heardAt: number;
+  /** The way to it and back as it measured it (ms; null: not yet). */
+  ping: number | null;
   /** Since when it takes no news (ms; null: it does). */
   stuckAt: number | null;
+}
+
+/** A player's place on the server, for whoever runs it. */
+export interface OnlineSeat {
+  readonly slot: number;
+  readonly name: string;
+  /** The connection of their machine. */
+  readonly connection: number;
+  /** ms (null: not measured yet). */
+  readonly ping: number | null;
+  /** They are in the game (false: still on their way in). */
+  readonly playing: boolean;
 }
 
 export class ServerSession {
@@ -145,6 +162,16 @@ export class ServerSession {
   plays(machine: number): boolean {
     for (const p of this.peers.values()) if (p.machine === machine) return p.state === 'in';
     return false;
+  }
+
+  /** Nobody is here, and nobody is on their way in. */
+  get empty(): boolean {
+    return this.peers.size === 0;
+  }
+
+  /** The players' places, by their numbers. */
+  get seats(): readonly OnlineSeat[] {
+    return [...this.peers.values()].flatMap((p) => p.players.map((x) => ({ slot: x.slot, name: x.name, connection: p.conn, ping: p.ping, playing: p.state === 'in' }))).sort((a, b) => a.slot - b.slot);
   }
 
   /** Machines let in (they may still be loading). */
@@ -191,7 +218,7 @@ export class ServerSession {
 
   private heard(e: NetEventRecord, now: number): void {
     if (e.k === 'open') {
-      this.peers.set(e.c, { conn: e.c, state: 'new', machine: -1, id: '', players: [], arrived: false, told: new Map(), scenes: new Map(), openedAt: e.t, heardAt: e.t, stuckAt: null });
+      this.peers.set(e.c, { conn: e.c, state: 'new', machine: -1, id: '', players: [], arrived: false, told: new Map(), scenes: new Map(), openedAt: e.t, heardAt: e.t, ping: null, stuckAt: null });
       return;
     }
     const p = this.peers.get(e.c);
@@ -216,7 +243,11 @@ export class ServerSession {
     }
     if (kind === MSG.news) {
       if (r.uint() === this.run && p.state === 'in') this.replica.read(r, p.machine, now);
-    } else if (kind === MSG.ping) this.port.send(p.conn, encodeMessage(MSG.pong, { at: readTimes(r).at, came: at, left: this.local }));
+    } else if (kind === MSG.ping) {
+      const asked = readPing(r);
+      p.ping = asked.rtt;
+      this.port.send(p.conn, encodeMessage(MSG.pong, { at: asked.at, came: at, left: this.local }));
+    }
     else if (kind === MSG.ready) this.ready(p, readReady(r));
     else if (kind === MSG.bye) {
       this.port.close(p.conn, 1000, 'left');
@@ -238,7 +269,8 @@ export class ServerSession {
     p.state = 'loading';
     p.machine = machine;
     p.id = h.id;
-    p.players = h.names.map((name, i) => Object.freeze({ slot: slots[i]!, name: this.freeName(name === '' ? `Player ${slots[i]!}` : name), id: i === 0 ? h.id : `${h.id}.${i + 1}`, machine }));
+    const id = publicId(h.id);
+    p.players = h.names.map((name, i) => Object.freeze({ slot: slots[i]!, name: this.freeName(name === '' ? `Player ${slots[i]!}` : name), id: i === 0 ? id : `${id}.${i + 1}`, machine }));
     const welcome: Welcome = {
       machine,
       players: [...this.players, ...p.players],
@@ -344,6 +376,12 @@ export class ServerSession {
     return false;
   }
 
+  /** Words for everybody, from whoever runs the server. */
+  say(text: string): void {
+    const message = encodeMessage(MSG.say, { text: text.slice(0, SAY_MAX) });
+    for (const p of this.peers.values()) if (p.state !== 'new') this.port.send(p.conn, message);
+  }
+
   /** The game started over: every machine starts the new run and says when it has it loaded. */
   restarted(): void {
     this.run += 1;
@@ -408,6 +446,8 @@ export class PlayerSession {
   /** Why it is out (state 'over'). */
   why: Refusal | null = null;
   welcome: Welcome | null = null;
+  /** What the server said last, and how often it said something (null: nothing yet). */
+  said: { readonly text: string; readonly number: number } | null = null;
   private replica: Replica | null = null;
   private told: Told = new Map();
   private readonly clocks = new NetClocks();
@@ -454,7 +494,7 @@ export class PlayerSession {
     for (const e of events ?? []) {
       if (e.c !== this.conn || this.state === 'over') continue;
       if (e.k === 'open') this.port.send(this.conn, encodeMessage(MSG.hello, { protocol: ONLINE_PROTOCOL, build: this.host.build, id: this.who.id, names: this.who.names, password: this.who.password, at: local } satisfies Hello));
-      else if (e.k === 'close') this.lost(e.reason ?? '');
+      else if (e.k === 'close') this.lost(e.reason ?? '', e.code);
       else if (e.k === 'message' && e.d !== undefined) {
         this.heardAt = local;
         try {
@@ -487,7 +527,7 @@ export class PlayerSession {
       this.lost('');
     }
     if ((this.state === 'loading' || this.state === 'in') && local >= this.pingAt) {
-      this.port.send(this.conn, encodeMessage(MSG.ping, { at: local }));
+      this.port.send(this.conn, encodeMessage(MSG.ping, { at: local, rtt: this.rtt } satisfies Ping));
       this.pinged += 1;
       this.pingAt = local + (this.pinged < FIRST_PINGS ? FIRST_PING_MS : PING_MS);
     }
@@ -525,7 +565,8 @@ export class PlayerSession {
       this.state = 'loading';
       this.isReady = false;
       this.host.again(v.scenes);
-    } else if (kind === MSG.refused || kind === MSG.bye) {
+    } else if (kind === MSG.say) this.said = { text: readSay(r), number: (this.said?.number ?? 0) + 1 };
+    else if (kind === MSG.refused || kind === MSG.bye) {
       const why = readRefusal(r);
       this.port.close(this.conn, 1000, 'bye');
       this.end(why);
@@ -553,7 +594,8 @@ export class PlayerSession {
     this.replica.tidy(new Map([[SERVER, this.told]]));
   }
 
-  private lost(reason: string): void {
+  private lost(reason: string, code?: number): void {
+    if (code === SESSION_NOT_TRIED) return this.end({ code: 'closed', message: reason });
     if (this.state === 'connecting') return this.end({ code: 'closed', message: reason === '' ? 'No server answers there.' : `No server answers there (${reason}).` });
     if (this.state !== 'lost') {
       this.state = 'lost';

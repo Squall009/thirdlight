@@ -5,7 +5,7 @@
  */
 import type { BehaviorOnline, OnlineGameFound, OnlineHosted, OnlineHostOptions } from '../types-online';
 import type { Refusal } from './messages';
-import type { JoinState, ServerRules, SessionPort } from './session';
+import type { JoinState, OnlineSeat, ServerRules, SessionPort } from './session';
 
 /** What a machine that can host others does for its game; what comes of it is told with `OnlineControl.hosted` and `found`. */
 export interface HostingPort {
@@ -46,6 +46,8 @@ export interface OnlineView {
   readonly ping: number | null;
   /** Why the last session ended, or why it was not entered (null: it did not, or the player left). */
   readonly ended: Refusal | null;
+  /** What whoever runs the server said to everybody last, and how many times they said something (null: nothing). */
+  readonly said: { readonly text: string; readonly number: number } | null;
 }
 
 /** Whom to join. */
@@ -68,6 +70,12 @@ export interface OnlineControl {
   kick(slot: number, reason?: string, ban?: boolean): boolean;
   /** A server stops: everybody is told. */
   close(message: string): void;
+  /** A server's words for everybody. */
+  say(text: string): void;
+  /** Who has a place on this server. */
+  seats(): readonly OnlineSeat[];
+  /** Nobody is on this server or on their way in, and nothing waits for its next step: it may stand still until something comes. */
+  readonly idle: boolean;
   /** How the server this machine started is (null: it is gone); the game joins it at `address` once it is open. */
   hosted(how: OnlineHosted | null, address?: string): void;
   /** The games found on the local network now. */

@@ -5,18 +5,22 @@
  * news is not), so a field can come later without breaking the rest.
  */
 import { isPlayerSlot, MAX_LOCAL_PLAYERS } from '@thirdlight/project-model';
-import { isPlainObject } from '@thirdlight/shared';
+import { isPlainObject, sha256HexOfText } from '@thirdlight/shared';
 
 import { WireError, WireReader, WireWriter } from './wire';
 
 /** Both sides have to speak the same one. */
 export const ONLINE_PROTOCOL = 1;
+/** Where a server takes players' connections, beside whatever else its address answers. */
+export const ONLINE_PATH = '/play';
 /** A player's name, at its longest (characters). */
 export const PLAYER_NAME_MAX = 32;
 /** The longest message a player's machine may send that is not yet let in (bytes). */
 export const HELLO_MAX_BYTES = 4096;
 
-export const MSG = Object.freeze({ hello: 1, welcome: 2, refused: 3, ready: 4, news: 5, ping: 6, pong: 7, run: 8, bye: 9 });
+export const MSG = Object.freeze({ hello: 1, welcome: 2, refused: 3, ready: 4, news: 5, ping: 6, pong: 7, run: 8, bye: 9, say: 10 });
+/** The longest words a server says to everybody (characters). */
+export const SAY_MAX = 256;
 
 /** A player's machine introduces itself. */
 export interface Hello {
@@ -43,6 +47,7 @@ export interface Refusal {
 export interface OnlinePlayer {
   readonly slot: number;
   readonly name: string;
+  /** The same for the same player every time (`publicId`: never what their machine says of itself). */
   readonly id: string;
   readonly machine: number;
 }
@@ -73,6 +78,12 @@ export interface Welcome {
 export interface Ready {
   readonly run: number;
   readonly scenes: readonly (readonly [number, number])[];
+}
+
+/** The time a machine asks for, and the way there and back as it measured it last (ms; null: not yet). */
+export interface Ping {
+  readonly at: number;
+  readonly rtt: number | null;
 }
 
 export interface Pong {
@@ -149,9 +160,26 @@ export function readRefusal(r: WireReader): Refusal {
   return isPlainObject(v) ? { code: textOf(v['code']) as RefusalCode, message: textOf(v['message']) } : { code: 'closed', message: '' };
 }
 
+/** What others know a player by: their machine's own id gives their place back to whoever has it, so it is told to nobody. */
+export function publicId(own: string): string {
+  return sha256HexOfText(own).slice(0, 24);
+}
+
+export function readPing(r: WireReader): Ping {
+  const v = r.json();
+  if (!isPlainObject(v) || !finite(v['at'])) return bad('a ping is { at, rtt }');
+  return { at: v['at'], rtt: finite(v['rtt']) ? Math.max(0, v['rtt']) : null };
+}
+
+/** What a server says to everybody. */
+export function readSay(r: WireReader): string {
+  const v = r.json();
+  return isPlainObject(v) ? textOf(v['text']).slice(0, SAY_MAX) : '';
+}
+
 export function readTimes(r: WireReader): Pong {
   const v = r.json();
-  if (!isPlainObject(v) || !finite(v['at'])) return bad('a ping is { at }');
+  if (!isPlainObject(v) || !finite(v['at'])) return bad('a pong is { at, came, left }');
   return { at: v['at'], came: finite(v['came']) ? v['came'] : 0, left: finite(v['left']) ? v['left'] : 0 };
 }
 

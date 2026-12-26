@@ -203,16 +203,16 @@ export class Party {
     return m;
   }
 
-  /** The server: nobody plays at it. */
-  async serve(rules: Partial<ServerRules> = {}): Promise<Machine> {
-    const m = await this.machine(50_000, { roster: [], online: { server: { ...RULES, ...rules } } });
+  /** The server: nobody plays at it (`more`: how its game is started). */
+  async serve(rules: Partial<ServerRules> = {}, more: Any = {}): Promise<Machine> {
+    const m = await this.machine(50_000, { ...more, roster: [], online: { server: { ...RULES, ...rules } } });
     this.wire.server = m.socket;
     return m;
   }
 
-  /** A player's machine, on its own until it joins. */
+  /** A player's machine, on its own until it joins; it was switched on long before. */
   player(playerId: string, more: Any = {}): Promise<Machine> {
-    return this.machine(1000 * this.machines.length, { ...more, online: { playerId, ...more.online } });
+    return this.machine(61_000 * this.machines.length, { ...more, online: { playerId, ...more.online } });
   }
 
   /** What a machine ran on, played again with no connection up to where it is now. */

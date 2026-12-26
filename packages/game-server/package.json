@@ -8,6 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@thirdlight/desktop-shell": "0.1.0",
     "@thirdlight/game-host": "0.1.0",
     "@thirdlight/physics-rapier": "0.1.0",
     "@thirdlight/project-model": "0.1.0",

@@ -623,10 +623,14 @@ export class RuntimeScenes {
     this.listed = null;
   }
 
-  /** A replay starts from the start scenes again: others unloaded, unloaded start scenes restored. Returns false after a fail-stop. */
-  restoreStartSet(): boolean {
+  /**
+   * A replay starts from the start scenes again: others unloaded, unloaded start scenes restored (`wanted`: only
+   * these of them; the rest of the game's scenes are on their way). Returns false after a fail-stop.
+   */
+  restoreStartSet(wanted: ReadonlySet<string> | null): boolean {
     if (this.rows === null) return true;
-    for (const b of [...this.batches.values()]) if (!b.start) this.removeBatch(b.sceneId);
+    const starts = (sceneId: string): boolean => this.startBatchSource.has(sceneId) && wanted?.has(sceneId) !== false;
+    for (const b of [...this.batches.values()]) if (!b.start || !starts(b.sceneId)) this.removeBatch(b.sceneId);
     // The kept objects whose scene went go too: their start scenes bring them back.
     const orphans = this.host.kept.takeOrphans();
     if (orphans.size > 0) {
@@ -635,7 +639,7 @@ export class RuntimeScenes {
       this.changed();
     }
     for (const sceneId of [...this.requestedLoads.keys(), ...this.fetchingLoads.keys(), ...this.readyLoads.keys()]) {
-      if (!this.startBatchSource.has(sceneId)) this.setStatus(sceneId, 'unloaded');
+      if (!starts(sceneId)) this.setStatus(sceneId, 'unloaded');
     }
     this.requestedLoads.clear();
     this.fetchingLoads.clear();
@@ -652,7 +656,7 @@ export class RuntimeScenes {
     this.host.placement.startSetRestored();
     this.host.controllers.clearImpulses();
     for (const [sceneId, entities] of this.startBatchSource) {
-      if (this.batches.has(sceneId)) continue;
+      if (this.batches.has(sceneId) || !starts(sceneId)) continue;
       if (!this.addBatch(sceneId, entities, true)) return false;
     }
     this.holdStartScenes();

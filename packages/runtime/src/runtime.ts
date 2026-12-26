@@ -1641,7 +1641,7 @@ export class RuntimeInstance implements Runtime {
     this.presentation.restartRun();
     // The scripts start over knowing no handle: those still open are released (and reported).
     this.assetHandles.endRun();
-    if (!this.scenes.restoreStartSet()) return false;
+    if (!this.scenes.restoreStartSet(this.online?.startScenes() ?? null)) return false;
     for (const [id, data] of this.sim.entities) {
       const t = this.sim.curr.get(id);
       if (t === undefined) continue;

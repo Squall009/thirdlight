@@ -13,6 +13,7 @@ export { utf8Decode, utf8Encode, utf8Length, utf8LengthPairingAnyHigh, utf8Lengt
 export { deepFreeze, deepFreezeAll, deepFreezeExceptViews, isPlainObject, isPlainObjectStrict } from './objects';
 export { bytesToHex, hexToBytes, sha256Hex, sha256HexAsync, sha256HexOfText } from './sha256';
 export { base64ToBytes, bytesToBase64 } from './base64';
+export { BASIS_TRANSCODER_PATH } from './build-paths';
 export { bytesJsonText, parseBytesJson } from './bytes-json';
 export {
   canonicalJsonKey,
@@ -39,7 +40,8 @@ export { copyNames } from './copy-names';
 export { FairLine, mapLimited, orderedLimited, taskLimiter } from './limited';
 export { parseToml, tomlText, type TomlEntry, type TomlProblem, type TomlValue } from './toml';
 export { escapePointer, hasUtf8Bom, JSON_DEPTH_LIMIT, parseStrictJsonText, type StrictJsonFailure, type StrictJsonOptions, type StrictJsonResult } from './strict-json';
-export { pageFlagOn } from './page-flags';
+export { JOIN_QUERY, pageFlagOn } from './page-flags';
+export { isNearHost, isOwnHost } from './near-host';
 export { wallClock } from './clock';
 export { PROFILE_FRAMES, PROFILE_SPANS_PER_FRAME, PROFILER_THREADS, SPAN_CATEGORIES, SpanRecorder, threadProfiler, type PackedProfile, type ProfileFrame, type ProfileSpan, type ProfilerThread, type SpanCategory, type SpanId } from './profiler';
 export { FRAME_SHADOW_RESERVE_MS, FRAME_SLICE_DEFAULTS, FRAME_SLICE_IDS, FRAME_WORK_RESERVE_MS, FrameArbiter, FrameSpending, frameArbiter, frameSliceMs, type FrameSlice, type FrameSliceId, type FrameSliceReading } from './frame-arbiter';

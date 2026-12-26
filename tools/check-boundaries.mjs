@@ -136,17 +136,21 @@ export const NODE_SIDE_ALLOWED = {
   // The desktop shell runs inside Electron with nothing of the engine: it imports only electron, Node built-ins, its
   // own files and the leaf (side-effect free: the bundle keeps only what it calls; the machine-memory query fields it
   // shares with the page), so the packager can copy one small bundle. fs and path serve the game's folder; stream
-  // turns a file into a response body; os reads the system's memory.
+  // turns a file into a response body; os reads the system's memory. Its file server is Electron-free and exported
+  // (`./serve`): a game's server hands out the web version with the same headers and path rules.
   'desktop-shell': { packages: [], external: ['electron'], node: ['fs', 'fs/promises', 'os', 'path', 'stream'] },
   // The game server: a Node program that runs an exported game's simulation with no page and lets players join it. It
   // composes the game from the packages a page's simulation worker does (the runtime, the host's headless game,
-  // physics, the voxel workers' jobs) and adds Node's side: files, sockets, threads, the local network's beacon. The
-  // backend is not among them: a game server never needs the editor.
+  // physics, the voxel workers' jobs) and adds Node's side: files, sockets, threads. + desktop-shell — the file server
+  // of a desktop build hands out the web version here too, and both find games on the local network with one protocol
+  // (its exported subpaths only, neither of which touches Electron). The backend is not among them: a game server
+  // never needs the editor.
   'game-server': {
-    packages: ['runtime', 'game-host', 'physics-rapier', 'project-model', 'voxel'],
+    packages: ['runtime', 'game-host', 'physics-rapier', 'project-model', 'voxel', 'desktop-shell'],
     // ws: the listener players connect to. fzstd: the voxel workers decode the region files' chunk frames.
     external: ['ws', 'fzstd'],
-    node: ['crypto', 'dgram', 'fs', 'fs/promises', 'http', 'https', 'os', 'path', 'readline', 'url', 'worker_threads'],
+    // stream and stream/promises: a file on its way out is packed and sent as it is read.
+    node: ['crypto', 'fs', 'fs/promises', 'http', 'https', 'os', 'path', 'readline', 'stream', 'stream/promises', 'url', 'worker_threads'],
   },
   // + voxel — a scene's voxel world component and its defaults (ring, section
   // edge, saved-fields mask, world names) are the voxel format's own

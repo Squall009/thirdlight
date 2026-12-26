@@ -47,7 +47,8 @@ export class OnlineObjects {
   private bringing: CopyNews | null = null;
 
   constructor(private readonly game: OnlineGame) {
-    this.numbers = new SceneNumbers(game.scenes.rows?.map((r) => r.sceneId) ?? ['']);
+    // Sorted: every machine counts them alike, whichever of them its own game starts in.
+    this.numbers = new SceneNumbers(game.scenes.rows?.map((r) => r.sceneId).sort() ?? ['']);
   }
 
   /** Nothing is known of what is in the game. */

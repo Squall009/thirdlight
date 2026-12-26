@@ -34,7 +34,7 @@ import { OnlineObjects } from './online/objects';
 import { onlineState, type OnlineState } from './online/parts';
 import { Replica, SERVER, type ObjectPart, type ReplicaWorld, type SharedPart } from './online/replica';
 import { OnlineServed } from './online/served';
-import type { SessionPort } from './online/session';
+import type { OnlineSeat, SessionPort } from './online/session';
 import type { JoinOptions, OnlineControl, OnlineSetup, OnlineView } from './online/setup';
 import type { SceneRequestOf } from './runtime-scenes';
 import type { TransformState } from './types';
@@ -84,7 +84,7 @@ export class RuntimeOnline implements OnlineControl {
   private kept: ReadonlyMap<string, unknown> | null = null;
   /** What the server says of objects that are not networked, while a script of this machine is at them (by part and object). */
   private readonly waiting = new Map<string, () => void>();
-  private idle: { readonly off: ReadonlySet<string>; readonly away: ReadonlySet<string>; readonly set: ReadonlySet<string> } | null = null;
+  private resting: { readonly off: ReadonlySet<string>; readonly away: ReadonlySet<string>; readonly set: ReadonlySet<string> } | null = null;
 
   constructor(
     private readonly setup: OnlineSetup,
@@ -132,8 +132,9 @@ export class RuntimeOnline implements OnlineControl {
     const state: OnlineView['state'] = served !== null ? 'server' : session !== null && session.state !== 'over' ? session.state : 'alone';
     const at = state === 'alone' ? null : served !== null ? served.rules : session!.welcome;
     const ping = session === null || session.rtt === null || state === 'alone' ? null : Math.round(session.rtt);
-    const key = `${state}|${at?.name ?? ''}|${ping}|${this.ended?.code ?? ''}|${this.ended?.message ?? ''}`;
-    if (this.seen?.key !== key) this.seen = { key, view: Object.freeze({ state, server: at === null ? null : Object.freeze({ name: at.name, message: at.message }), ping, ended: this.ended }) };
+    const said = session?.said ?? null;
+    const key = `${state}|${at?.name ?? ''}|${ping}|${this.ended?.code ?? ''}|${this.ended?.message ?? ''}|${said?.number ?? 0}`;
+    if (this.seen?.key !== key) this.seen = { key, view: Object.freeze({ state, server: at === null ? null : Object.freeze({ name: at.name, message: at.message }), ping, ended: this.ended, said }) };
     return this.seen!.view;
   }
 
@@ -170,6 +171,18 @@ export class RuntimeOnline implements OnlineControl {
 
   close(message: string): void {
     this.served?.session.close(message);
+  }
+
+  say(text: string): void {
+    this.served?.session.say(text);
+  }
+
+  seats(): readonly OnlineSeat[] {
+    return this.served?.session.seats ?? [];
+  }
+
+  get idle(): boolean {
+    return this.served?.session.empty === true && !this.inbox.waiting;
   }
 
   dispose(): void {
@@ -447,8 +460,8 @@ export class RuntimeOnline implements OnlineControl {
   idleWith(off: ReadonlySet<string>): ReadonlySet<string> {
     if (this.away.size === 0) return off;
     if (off.size === 0) return this.away;
-    if (this.idle === null || this.idle.off !== off || this.idle.away !== this.away) this.idle = { off, away: this.away, set: new Set([...off, ...this.away]) };
-    return this.idle.set;
+    if (this.resting === null || this.resting.off !== off || this.resting.away !== this.away) this.resting = { off, away: this.away, set: new Set([...off, ...this.away]) };
+    return this.resting.set;
   }
 
   /** Whether this is a player's machine in a server's game. */
@@ -461,6 +474,11 @@ export class RuntimeOnline implements OnlineControl {
     if (!this.guest) return false;
     if (request.from === 'player') this.table!.tell(EVENT.ask, request.op, SERVER);
     return true;
+  }
+
+  /** The scenes a player's machine starts a run with: of its own start scenes, those its server has (null: all of them, this machine's run is its own). */
+  startScenes(): ReadonlySet<string> | null {
+    return this.guest ? this.joined!.startScenes() : null;
   }
 
   /** A new run is the server's to start: it is told a player asked for one (`asked`; a script of the game asks there by itself). False: it is this machine's. */

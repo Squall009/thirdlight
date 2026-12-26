@@ -18,7 +18,7 @@ export interface OnlineApiHost {
   showTo(slot: number): boolean;
 }
 
-const ALONE: OnlineView = Object.freeze({ state: 'alone', server: null, ping: null, ended: null });
+const ALONE: OnlineView = Object.freeze({ state: 'alone', server: null, ping: null, ended: null, said: null });
 const NONE: readonly OnlineGameFound[] = Object.freeze([]);
 
 /** `ctx.online` (`o` null: this game is played on one machine only). */

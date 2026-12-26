@@ -6,7 +6,8 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { BASIS_TRANSCODER_PATH, digestEmittedClosure } from '@thirdlight/exporter';
+import { digestEmittedClosure } from '@thirdlight/exporter';
+import { BASIS_TRANSCODER_PATH } from '@thirdlight/shared';
 import { electronZipName, type DesktopPlatform, type ElectronPin } from './cache';
 import { deflatedPayload, memoryZipSink, storedPayload, ZipWriter } from '../zip-write';
 

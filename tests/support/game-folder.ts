@@ -38,6 +38,8 @@ export async function writeGameFolder(dir: string, src: GameFolderSource): Promi
   const byDigest = new Map(scripts.map((s) => [sha256Hex(s.bytes), s.bytes]));
   const scenes = (src.scenes ?? [{ sceneId: 'scene-main', start: true, entities: src.entities ?? [] }]).map(({ start: _start, ...scene }) => ({ schemaVersion: 4, revision: 1, ...scene }));
   const startScenes = (src.scenes ?? [{ sceneId: 'scene-main', start: true }]).filter((s, i) => s.start === true || i === 0).map((s) => s.sceneId);
+  // The start document is that of every start scene together.
+  const start = { ...scenes[0], entities: scenes.filter((s) => startScenes.includes(s.sceneId as string)).flatMap((s) => (s as Any).entities) };
   const content = { assets: [], prefabs: [], behaviors: rows, settings: { ...(src.settings ?? {}) }, behaviorTrust: { entries: [] }, scenes: scenes.map((s) => ({ sceneId: s.sceneId, name: s.sceneId })), startScenes, ...(src.content ?? {}) };
   const service: Any = {
     query: (q: Any) => (q.op === 'queryBehaviors' ? { ok: true, behaviors: rows, total: rows.length, offset: 0, limit: 128 } : { ok: true, manifest: { revision: 1 }, revision: 1 }),
@@ -47,7 +49,7 @@ export async function writeGameFolder(dir: string, src: GameFolderSource): Promi
   };
   // The scripts are ES modules already: what is compiled is what was written.
   const compiler: Any = { pinnedModules: {}, compile: async (input: { containerBytes: Uint8Array }) => ({ ok: true, outputBytes: input.containerBytes, outputDigest: sha256Hex(input.containerBytes) }) };
-  const built = await buildContentClosureM3({ service, compiler, projectId: src.projectId ?? 'game-0001', revision: 1, capturedAt: '2026-01-01T00:00:00Z', scene: scenes[0], content, scenes, startScenes });
+  const built = await buildContentClosureM3({ service, compiler, projectId: src.projectId ?? 'game-0001', revision: 1, capturedAt: '2026-01-01T00:00:00Z', scene: start, content, scenes, startScenes });
   if (!built.ok) throw new Error(`the game folder did not build: ${JSON.stringify(built.error).slice(0, 2000)}`);
   const c = built.closure;
   const files: [string, Uint8Array][] = [['manifest.json', c.manifestBytes], ['scene.json', c.sceneBytes]];

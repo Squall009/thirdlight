@@ -2,6 +2,7 @@
  * An online game between real games: a server with nobody at it and players
  * who come, move, leave and come back, over a line that takes its time.
  */
+import { sha256HexOfText } from '@thirdlight/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { box, FRIEND, Party, script, STAND_Y, stick, T, type Any, type Machine } from './kit';
@@ -20,7 +21,9 @@ afterEach(async () => {
 });
 
 const far = (a: number[] | null, b: number[] | null): number => (a === null || b === null ? Infinity : Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!));
-const seats = (m: Machine): Any[] => m.rt.players.view().map((p: Any) => [p.slot, p.id, p.local]);
+/** What a player is known by to the others, back to what their machine calls itself. */
+const KNOWN = new Map(['ann', 'bob', 'duo', 'eve'].map((own) => [sha256HexOfText(own).slice(0, 24), own]));
+const seats = (m: Machine): Any[] => m.rt.players.view().map((p: Any) => [p.slot, p.id.replace(/^[0-9a-f]{24}/, (x: string) => KNOWN.get(x)), p.local]);
 const nothingWrong = (...machines: Machine[]): void => {
   for (const m of machines) expect([m.errors(), m.problems]).toEqual([[], []]);
 };
@@ -164,6 +167,45 @@ describe('players on a server', () => {
     expect(seats(server)).toEqual([[1, 'ann', false]]);
     expect(far(ann.at('hero-1'), server.at('hero-1'))).toBeLessThan(0.02);
     expect([server.at('crate'), ann.at('crate')]).toEqual([null, null]);
+    nothingWrong(server, ann);
+  });
+
+  it('begin in the level the server begins in, without the start scene it leaves out', async () => {
+    party = await Party.of({
+      settings: SETTINGS,
+      content: { ...PLAYERS, uiDocuments: [{ uiDocumentId: 'title', name: 'Title', root: { id: 'root', type: 'panel', children: [] } }] },
+      scenes: [
+        { sceneId: 'scene-title', start: true, entities: [{ id: 'title', components: { transform: T([0, 0, 0]), behavior: { behaviorId: 'title', values: {} } } }] },
+        { sceneId: 'scene-level', entities: [box('ground', [50, -0.5, 0], [30, 0.5, 30]), { id: 'hero-level', components: { transform: T([50, STAND_Y, 0]), controller: {} } }] },
+      ],
+      scripts: { title: script("ctx.ui.show('title'); ctx.ui.set('title.open', true);") },
+    });
+    const server = await party.serve({}, { startScene: 'scene-level' });
+    const ann = await party.player('ann');
+    await party.run(0.2);
+    const scenes = (m: Machine): string[] => Object.entries(m.rt.sceneSet().status).filter(([, s]) => s !== 'unloaded').map(([id]) => id);
+    const shown = (m: Machine): string[] => m.rt.uiView().shown.map((d: Any) => d.doc);
+    expect([scenes(server), scenes(ann)]).toEqual([['scene-level'], ['scene-title']]);
+    expect([shown(server), shown(ann)]).toEqual([[], ['title']]);
+    const seen = new Set<string>();
+    ann.rt.online.join({ address: 'here' });
+    await party.until('ann is let in', () => ann.state === 'loading');
+    // From the moment she is in the server's game, its scenes are all she sees on her way into it.
+    for (let i = 0; i < 20 && ann.state !== 'in'; i += 1) {
+      await party.run(0.05);
+      for (const id of [...scenes(ann), ...shown(ann)]) seen.add(id);
+    }
+    await party.run(0.5);
+    expect([...seen]).toEqual(['scene-level']);
+    expect([ann.rt.readEnvironmentBlend()?.scene?.active, ann.character(1)]).toEqual(['scene-level', 'hero-level']);
+    expect(far(ann.at('hero-level'), [50, STAND_Y, 0])).toBeLessThan(0.05);
+    // A new run begins there again, and leaving leads back to one's own start.
+    server.rt.queueUiEvent({ kind: 'restart', doc: '', widget: '', name: '' });
+    await party.until('the run started over', () => server.rt.runStart().run === 1 && ann.state === 'in');
+    expect([scenes(server), scenes(ann)]).toEqual([['scene-level'], ['scene-level']]);
+    ann.rt.online.leave();
+    await party.run(0.2);
+    expect([scenes(ann), shown(ann)]).toEqual([['scene-title'], ['title']]);
     nothingWrong(server, ann);
   });
 
