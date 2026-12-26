@@ -107,6 +107,28 @@ describe('WayBack', () => {
     expect(w.run('back')).toBeLessThan(400);
   });
 
+  it('gives itself longer to go round something, and stands for a while when that led nowhere', () => {
+    let gone = false;
+    const w = walker(2, 0, { level: false, lets: (x) => (x < 1 && !gone ? 0 : 1) });
+    /** Steps until one goes as `until` says, going round what holds it at 1 m. */
+    const run = (until: Got | 'rests'): number => {
+      for (let i = 1; ; i += 1) {
+        if (w.step() === until || i > 6000) return i * DT;
+        if (!gone && w.at.x < 1.05) w.back.rounds();
+      }
+    };
+    expect(run('blocked')).toBeGreaterThan(0.5 + 1 / 1.2 + 6);
+    expect(w.at.x).toBeGreaterThan(0.99);
+    expect(run('on')).toBeGreaterThan(5);
+    // Nothing in the way any more: it is as quick to stop as ever when it does not get on then.
+    gone = true;
+    expect(run('back')).toBeLessThan(2);
+    const again = walker(2, 0, { level: false, lets: (x) => (x < 0.5 ? 0 : 1) });
+    for (let i = 0; i < 60; i += 1) again.step();
+    again.back.rounds();
+    expect(again.run('blocked') * DT).toBeLessThan(3);
+  });
+
   it('one only the level keeps from there goes through it in the end', () => {
     const w = walker(2, 0, { lets: (x) => (x < 1 ? 0 : 1) });
     let tries = 0;

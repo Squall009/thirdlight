@@ -4,9 +4,11 @@
  * shows, hears and pushes them.
  *
  * - **Each step.** Before its sweep a player character meets the bodies round
- *   it (`meet`). After the world's step every body that moved is written to
- *   its object's transform, and what knocked it becomes an `impact` event,
- *   for the body and for what it met (a wall has no body to say so itself).
+ *   it (`meet`), and before the world's step the bodies are told who else is
+ *   among them (`beforePhysics`). After it every body that moved is written to
+ *   its object's transform, what the bodies did to people and animals is
+ *   passed on, and what knocked a body becomes an `impact` event, for the body
+ *   and for what it met (a wall has no body to say so itself).
  * - **Under a parent.** A body moves in the world, never with its parent. Its
  *   object's transform is local, so it is worked out anew from where the body
  *   is whenever the parent moved (`settle`).
@@ -28,7 +30,7 @@ import type { SuspensionCandidates } from './body-suspension';
 import { finiteVec, xyz, xyzw, type V3 } from './geometry3';
 import { ParentFrame, through } from './parent-frame';
 import type { PhysicsPort3D, PhysicsQuat, PhysicsVec3 } from './ports';
-import type { BodyMeeting3D, CharacterPush3D, LooseBodies3D, LooseBodyState3D } from './ports-bodies';
+import type { BodyMeeting3D, Bystander3D, BystanderShove3D, CharacterPush3D, LooseBodies3D, LooseBodyState3D } from './ports-bodies';
 import type { ImpactEventRecord } from './types-behavior';
 import type { TransformState } from './types-simulation';
 import { worldTransformOf } from './world-transform';
@@ -49,6 +51,12 @@ export interface LooseBodyHost {
   startsAsleep(id: string): boolean;
   /** The first player's object: the port's character without a name. */
   firstPlayer(): string | undefined;
+  /** The people and animals among the bodies in the coming step. */
+  bystanders(): readonly Bystander3D[];
+  /** What the bodies did to one of them: the impact it was (null: none). */
+  shoved(id: string, shove: BystanderShove3D): ImpactEventRecord | null;
+  /** An impact with a body of `weight` kg, as what the body met tells it (somebody feels it by their own weight; null: they do not tell it). */
+  struck(e: ImpactEventRecord, weight: number): ImpactEventRecord | null;
   stepIndex(): number;
   /** The impacts of a step, in the order the bodies stand in. */
   impacts(list: readonly ImpactEventRecord[]): void;
@@ -62,6 +70,9 @@ export interface SavedBody {
   readonly spin?: readonly number[];
 }
 export type BodiesSave = Readonly<Record<string, SavedBody>>;
+
+/** m: how thick a line up from the ground is, to a query. */
+const LINE = 0.02;
 
 export class LooseBodySystem {
   /** The parents' places the bodies' transforms were last worked out from, by body. */
@@ -170,13 +181,22 @@ export class LooseBodySystem {
     return bodies === undefined || bodies.count === 0 ? null : bodies.meet(move, push, portId);
   }
 
-  /** The physics world stepped: the bodies that moved are written to their objects, their knocks told. */
+  /** The physics world is about to step: who is among the bodies. */
+  beforePhysics(): void {
+    const bodies = this.bodies;
+    if (bodies !== undefined && bodies.count > 0) bodies.among(this.host.bystanders());
+  }
+
+  /** The physics world stepped: the bodies that moved are written to their objects, what they did to people is passed on, their knocks are told. */
   afterPhysics(): void {
     const bodies = this.bodies;
     if (bodies === undefined || bodies.count === 0) return;
-    const knocks = bodies.afterStep(this.moved);
-    if (knocks.length === 0) return;
     const list: ImpactEventRecord[] = [];
+    const knocks = bodies.afterStep(this.moved, (id, shove) => {
+      const impact = this.host.shoved(id, shove);
+      if (impact !== null) list.push(impact);
+    });
+    if (knocks.length === 0 && list.length === 0) return;
     const stepIndex = this.host.stepIndex();
     for (const k of knocks) {
       const other = k.other ?? (k.character ? (this.host.firstPlayer() ?? '') : '');
@@ -184,7 +204,9 @@ export class LooseBodySystem {
       const e = { type: 'impact' as const, speed: k.speed, point: Object.freeze([k.point.x, k.point.y, k.point.z] as const), stepIndex };
       list.push({ ...e, entity: k.entityId, other, normal: Object.freeze([n.x, n.y, n.z] as const) });
       // Another body tells of its own knock; anything else hears of this one.
-      if (this.host.curr().has(other) && bodies.mass(other) === undefined) list.push({ ...e, entity: other, other: k.entityId, normal: Object.freeze([-n.x, -n.y, -n.z] as const) });
+      if (!this.host.curr().has(other) || bodies.mass(other) !== undefined) continue;
+      const theirs = this.host.struck({ ...e, entity: other, other: k.entityId, normal: Object.freeze([-n.x, -n.y, -n.z] as const) }, bodies.mass(k.entityId)!);
+      if (theirs !== null) list.push(theirs);
     }
     this.host.impacts(list);
   }
@@ -262,6 +284,13 @@ export class LooseBodySystem {
   /** kg (undefined: no loose body). */
   weightOf(id: string): number | undefined {
     return this.bodies?.mass(id);
+  }
+
+  /** Whether a body stands over the point (x, z) of the ground, anywhere from `low` to `high`. */
+  covers(id: string, x: number, z: number, low: number, high: number): boolean {
+    const half = (high - low) / 2;
+    const there = this.host.physics3d?.overlap?.({ type: 'cylinder', radius: LINE, halfHeight: half }, { x, y: low + half, z }, undefined, { accept: (e) => e === id });
+    return there !== undefined && there.length > 0;
   }
 
   push(id: string, impulse: Readonly<PhysicsVec3>, at?: Readonly<PhysicsVec3>): boolean {

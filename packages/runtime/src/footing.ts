@@ -12,7 +12,7 @@
  * It only reads: who is moved, and by how much, is the caller's.
  */
 import type { PlanShape } from './plan-shapes';
-import { WHAT_HOLDS, type PhysicsPort3D, type PhysicsVec3 } from './ports';
+import { WHAT_HOLDS, WHAT_STANDS, type PhysicsPort3D, type PhysicsVec3 } from './ports';
 
 /** m, and the share of its height: what a body steps onto or over (an adult's knee; a hen's is a hand high). */
 const STEP_UP = 0.45;
@@ -34,6 +34,8 @@ const TURNS = 3;
 const GRAZING = 0.2;
 /** m: shorter ways are none. */
 const NOWHERE = 1e-6;
+/** A wall stands across a way that leads this straight at it (the cosine of the angle to its way out). */
+const ACROSS = 0.7;
 
 /** How far a body got (m), and how much higher or lower the ground is there. */
 export interface Went {
@@ -52,6 +54,9 @@ export class Footing {
   /** The way out of the wall found last (level, a unit vector). */
   private wallX = 0;
   private wallZ = 0;
+  /** Those of the walls that held the body `go` moved last, and whether an edge did. */
+  private readonly walls: (readonly [number, number])[] = [];
+  private edge = false;
   private readonly from: PhysicsVec3 = { x: 0, y: 0, z: 0 };
   private readonly along: PhysicsVec3 = { x: 0, y: 0, z: 0 };
 
@@ -71,6 +76,8 @@ export class Footing {
    */
   go(s: PlanShape, gap: number | null, holds: Holds, dx: number, dz: number, out: Went): Went {
     const through = holds === 'nothing';
+    this.walls.length = 0;
+    this.edge = false;
     out.x = through ? dx : 0;
     out.y = 0;
     out.z = through ? dz : 0;
@@ -85,6 +92,7 @@ export class Footing {
       out.x += ux * free;
       out.z += uz * free;
       if (free >= far) break;
+      this.walls.push([this.wallX, this.wallZ]);
       // The rest of the way goes along the wall.
       const into = Math.min(0, ux * this.wallX + uz * this.wallZ);
       restX = (ux - into * this.wallX) * (far - free);
@@ -93,8 +101,17 @@ export class Footing {
     if (gap === null) return out;
     const ground = this.groundAt(s, s.x + out.x, s.z + out.z);
     if (ground !== null) out.y = ground + gap - s.low;
-    else if (holds === 'all') out.x = out.z = 0;
+    else if (holds === 'all') {
+      out.x = out.z = 0;
+      this.edge = true;
+    }
     return out;
+  }
+
+  /** Whether what held the body that `go` moved last stands across the way (x, z) (of any length). */
+  heldAcross(x: number, z: number): boolean {
+    const far = Math.hypot(x, z);
+    return far > 0 && (this.edge || this.walls.some(([wx, wz]) => -(wx * x + wz * z) > ACROSS * far));
   }
 
   /** Whether no wall stands in the way of going straight by (dx, dz). */
@@ -103,7 +120,7 @@ export class Footing {
     return far < NOWHERE || this.free(s, s.x, s.z, dx / far, dz / far, far) >= far;
   }
 
-  /** How far along the unit vector (ux, uz), `far` at most, before a wall holds it (its way out is kept in `wallX`, `wallZ`). */
+  /** How far along the unit vector (ux, uz), `far` at most, before a wall holds it (its way out is kept in `wallX`, `wallZ`). What is loose does not: they shove it, and it them (`loose-contacts.ts`). */
   private free(s: PlanShape, x: number, z: number, ux: number, uz: number, far: number): number {
     const port = this.port();
     if (port?.castSphere === undefined || port.raycast === undefined) return far;
@@ -126,12 +143,12 @@ export class Footing {
       from.x = x + t * s.ax;
       from.z = z + t * s.az;
       // A ball does not see a wall it already leans on; the ray from its middle does.
-      const ray = port.raycast(from, along, far + 2 * r, WHAT_HOLDS);
+      const ray = port.raycast(from, along, far + 2 * r, WHAT_STANDS);
       if (ray !== null) {
         const toward = -(ray.normal.x * ux + ray.normal.z * uz);
         if (toward > GRAZING) met(ray.distance - (r + SKIN) / toward, ray.normal);
       }
-      const hit = port.castSphere(from, along, r, free + SKIN, WHAT_HOLDS);
+      const hit = port.castSphere(from, along, r, free + SKIN, WHAT_STANDS);
       if (hit !== null) met(hit.distance - SKIN, hit.normal);
     }
     return free;

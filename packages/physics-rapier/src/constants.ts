@@ -165,6 +165,24 @@ export const KNOCK_QUIET_SECONDS = 0.15 as const;
 export const KNOCK_LOUDER = 1.5 as const;
 
 /**
+ * People and animals among the loose bodies (bystanders3d.ts): what lies no
+ * higher than this over the ground they stand on (m; for a small animal this
+ * share of its height) they walk over; they are in the solver's world while a
+ * loose body is this near them (m), and for this long after (s); slower than
+ * this (m/s) they stand still; what changes their speed (m/s) and their place
+ * (m) by less than this in a step is the solver's rounding; and how a loose
+ * body grips them.
+ */
+export const BYSTANDER_STEP = 0.15 as const;
+export const BYSTANDER_STEP_SHARE = 0.2 as const;
+export const BYSTANDER_MARGIN = 0.1 as const;
+export const BYSTANDER_GONE_SECONDS = 0.5 as const;
+export const BYSTANDER_STILL = 0.02 as const;
+export const BYSTANDER_SHOVE_MIN = 1e-3 as const;
+export const BYSTANDER_MOVE_MIN = 1e-4 as const;
+export const BYSTANDER_GRIP = 0.3 as const;
+
+/**
  * What a character ran into is looked at from two points at least this far
  * apart (m; a contact ends a skin away from what it meets); on a heightfield
  * it is the face within this height of the character's contact point (m).

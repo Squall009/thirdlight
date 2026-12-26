@@ -125,7 +125,8 @@ export interface PlayerControllersHost {
   meet?(move: Readonly<PhysicsVec3>, push: CharacterPush3D, portId: string | undefined): BodyMeeting3D | null;
   /** It is about to make a move among people and animals: they give way, `move` keeps what they leave it, and this is the speed a hard bump leaves it with (null: none). */
   bump?(id: string, move: PhysicsVec3): Readonly<PhysicsVec3> | null;
-  /** The physics world stepped and the characters are where it left them. */
+  /** The physics world is about to step (every character's move is staged), and it stepped and the characters are where it left them. */
+  steps?(): void;
   stepped?(): void;
 }
 
@@ -532,6 +533,7 @@ export class PlayerControllers {
     // A world without a character (colliders for queries and movers): nothing falls.
     if (this.ids.length === 0) port.stageCharacterMove({ x: 0, y: 0, z: 0 });
     let raw: unknown;
+    this.host.steps?.();
     this.host.countStep();
     try {
       raw = port.step();

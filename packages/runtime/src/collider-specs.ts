@@ -214,8 +214,8 @@ export function staticColliderOf3D(entityId: string, components: Readonly<Obj>, 
     // The collision layers it is in (absent: "default").
     ...(Array.isArray(collider.layers) ? { layers: [...(collider.layers as string[])] } : {}),
     ...(collider.oneWay === true ? { oneWay: true } : {}),
-    // Somebody who can be bumped into goes aside: no player is held by them.
-    ...(components['characterBody'] !== undefined ? { yields: true } : {}),
+    // Somebody who can be bumped into goes aside: no player is held by them, and loose bodies meet them with their weight.
+    ...(components['characterBody'] !== undefined ? { yields: true, among: true } : {}),
     ...plane,
   };
 }

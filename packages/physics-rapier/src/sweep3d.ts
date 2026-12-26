@@ -13,8 +13,7 @@
  * So the ball is cast once against everything but heightfields, and against
  * the heightfields near its path in casts of at most one of their cells
  * across them, up to the first hit; stretches of the path no field's box
- * meets are skipped, so the cost follows the ground passed, not the length. Filters (groups, the excluded collider,
- * the predicate) are Rapier's own on every cast.
+ * meets are skipped, so the cost follows the ground passed, not the length. Filters are Rapier's own on every cast.
  */
 import * as RAPIER from '@dimforge/rapier3d-compat';
 import type { PhysicsVec3 } from '@thirdlight/runtime';
@@ -26,6 +25,14 @@ export interface BallHit {
   readonly collider: RAPIER.Collider;
   readonly distance: number;
   readonly normal: PhysicsVec3;
+}
+
+/** What a cast passes over, as Rapier takes it. */
+export interface BallFilter {
+  readonly flags?: RAPIER.QueryFilterFlags | undefined;
+  readonly groups?: number | undefined;
+  readonly exclude?: RAPIER.Collider | undefined;
+  readonly predicate?: ((c: RAPIER.Collider) => boolean) | undefined;
 }
 
 function isField(c: RAPIER.Collider): boolean {
@@ -53,13 +60,15 @@ function cellStride(c: RAPIER.Collider, u: PhysicsVec3): number {
 /**
  * Sweeps a ball of `radius` from `origin` along `u` (a unit direction) up to
  * `maxDistance`: the first collider it moves into (what it starts in does
- * not stop it), with the same filters as `world.castShape`.
+ * not stop it). `fields`: whether any heightfield is in the world.
  */
-export function castBall(world: RAPIER.World, origin: PhysicsVec3, u: PhysicsVec3, radius: number, maxDistance: number, groups: number | undefined, exclude: RAPIER.Collider | undefined, predicate: ((c: RAPIER.Collider) => boolean) | undefined): BallHit | null {
+export function castBall(world: RAPIER.World, origin: PhysicsVec3, u: PhysicsVec3, radius: number, maxDistance: number, filter: BallFilter, fields: boolean): BallHit | null {
+  const { flags, groups, exclude, predicate } = filter;
   const ball = new RAPIER.Ball(radius);
   const keep = (c: RAPIER.Collider): boolean => predicate === undefined || predicate(c);
-  const rest = world.castShape(origin, IDENTITY, u, ball, 0, maxDistance, false, undefined, groups, exclude, undefined, (c) => !isField(c) && keep(c));
-  let best: BallHit | null = rest === null ? null : { collider: rest.collider, distance: rest.time_of_impact, normal: rest.normal1 };
+  const rest = world.castShape(origin, IDENTITY, u, ball, 0, maxDistance, false, flags, groups, exclude, undefined, fields ? (c) => !isField(c) && keep(c) : predicate);
+  const best: BallHit | null = rest === null ? null : { collider: rest.collider, distance: rest.time_of_impact, normal: rest.normal1 };
+  if (!fields) return best;
   const limit = best?.distance ?? maxDistance;
   const hit = castFields(world, origin, u, ball, radius, 0, limit, groups, exclude, keep);
   return hit !== null && hit.distance < limit ? hit : best;
