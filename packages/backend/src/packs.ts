@@ -363,10 +363,7 @@ export function createPackInstaller(deps: PackInstallerDeps) {
         run('publishBehavior', { behaviorId, displayName, mode: 'declaration-create', declaration }, behaviorId) ??
         run('acknowledgeBehaviorTrust', { sourceDigest: createHash('sha256').update(source.bytes).digest('hex') }, behaviorId);
       if (stopped !== null) return stopped;
-      const publish = (): ReturnType<typeof publishBehaviorSource> => publishBehaviorSource(service, { projectId, bytes: source.bytes, behaviorId, displayName, declaration, expectedRevision: revision, requestId: `req-${randomBytes(16).toString('hex')}`, origin });
-      let r = await publish();
-      // The engine's own scripts compile in milliseconds: out of time means that the machine was busy with something else.
-      if (!r.ok && r.kind === 'compile' && r.failure.code === 'behavior_compile_timeout') r = await publish();
+      const r = await publishBehaviorSource(service, { projectId, bytes: source.bytes, behaviorId, displayName, declaration, expectedRevision: revision, requestId: `req-${randomBytes(16).toString('hex')}`, origin });
       if (!r.ok) return r.kind === 'compile' ? failed(r.failure.code, r.failure.diagnostics[0]?.message ?? r.failure.reason) : failed(r.error.code, r.error.message ?? r.error.code);
       applied(r.result, behaviorId);
       return null;
