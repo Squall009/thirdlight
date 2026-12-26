@@ -476,6 +476,8 @@ export class RuntimeInstance implements Runtime {
         gravityY: this.sim.settings.gravity_y,
         maxFallSpeed: this.sim.settings.max_fall_speed,
         groundEntityId: (id) => rt.controllers.groundEntityId(id),
+        heldEntityId: (id) => rt.controllers.heldEntityId(id),
+        voxels: this.entities.voxels.climb,
         characterPlane: (id) => rt.controllers.planeOf(id),
         // The physics world (movers posed on it, walkers' probes).
         ...(args.physics3d !== undefined ? { physics3d: args.physics3d, scriptColliders3D: () => rt.chars.colliders.poses() } : {}),

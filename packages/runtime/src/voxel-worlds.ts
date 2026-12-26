@@ -43,6 +43,7 @@ import { PROGRAMS_WAIT, programsWait, type NearLightReport } from './engine-stat
 import { worldWaitAround } from './voxel-ready';
 import { StreamRounds } from './voxel-stream-rounds';
 import { VoxelWorldHost, type VoxelWorldPorts } from './voxel-world-host';
+import { voxelClimbOf, type VoxelClimb } from './climb-marks';
 import type { PortalProp } from './voxel-portals';
 import type { WorldTransform } from './world-transform';
 import type { TurnedBox } from './prop-light-shape';
@@ -210,6 +211,8 @@ export class RuntimeVoxels {
   /** The build's voxel materials by id (frozen: scripts read them, never change them). */
   private readonly materials: ReadonlyMap<number, VoxelMaterialInfo>;
   readonly api: BehaviorVoxels;
+  /** What a character may hold of the worlds' materials. */
+  readonly climb: VoxelClimb;
   /** The wind the fluids' waves see (the loaded zones, the scene's and scripts' wind) and the simulation's clock. */
   readonly waves: WaveWind;
   /** The simulation's clock at the step begun (seconds). */
@@ -277,6 +280,13 @@ export class RuntimeVoxels {
       surfacesIn: (box, stride) => this.surfacesIn(box, stride),
       sounds: (id) => sounds.get(id),
       anySound: sounds.size > 0,
+    });
+    this.climb = voxelClimbOf(this.materials, (x, y, z) => {
+      for (const held of this.worlds.values()) {
+        const m = held.host.api.materialAt(x, y, z);
+        if (m !== null) return m;
+      }
+      return null;
     });
     const voxels = this;
     this.api = Object.freeze({

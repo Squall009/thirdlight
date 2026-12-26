@@ -25,8 +25,9 @@
  */
 import { CONTROLLER_ACTION_DEFAULTS, MODULE_IDS, character3DSettingsOf, controllerActionsOf, controllerCapsuleOf, controllerCapsuleOffsetZ, controllerMovementOf, controllerSwimOf } from '@thirdlight/project-model';
 import { actionPhase } from './actions';
-import { CLIMB_GRAB_INPUT, climbInputOf, moveOf, originOf, turnToward, writeFacing, yawOf, type Character3DStatus, type ControllerOne } from './character-moves';
+import { CLIMB_GRAB_INPUT, climbInputOf, letsGo, moveOf, originOf, turnToward, writeFacing, yawOf, type Character3DStatus, type ControllerOne } from './character-moves';
 import { createArcadeOne } from './character-arcade';
+import { parkourOf } from './character-parkour';
 import { CharacterSwim } from './character-swim';
 
 import type { ControllerIntents } from './intents';
@@ -82,7 +83,8 @@ const NO_INTENTS: ControllerIntents = Object.freeze({ move: null, jump: null });
  */
 export function createCharacter3DModule(snapshot: RuntimeSnapshot, cfg: ModuleConfig): SimulationPhaseModule & { character3DStatus(id?: string): Character3DStatus | null } {
   if (!(cfg.fixedStepHz > 0) || !Number.isFinite(cfg.fixedStepHz)) throw new Error(`${CHARACTER_3D_MODULE_ID} requires a positive fixedStepHz`);
-  const all = findControllers(snapshot.scene.entities).map((found) => controllerOf(found, cfg));
+  const isPlayer = (id: string): boolean => all.some((one) => one.id === id);
+  const all: ControllerOne[] = findControllers(snapshot.scene.entities).map((found) => controllerOf(found, cfg, isPlayer));
   // A new list when a player arrives: the runtime checks the new owners.
   let owners: readonly string[] = all.map((one) => one.id);
   return {
@@ -92,7 +94,7 @@ export function createCharacter3DModule(snapshot: RuntimeSnapshot, cfg: ModuleCo
     sceneLoaded(entities): void {
       const arrived = findControllers(entities).filter((found) => !all.some((one) => one.id === found.id));
       if (arrived.length === 0) return;
-      for (const found of arrived) all.push(controllerOf(found, cfg));
+      for (const found of arrived) all.push(controllerOf(found, cfg, isPlayer));
       owners = all.map((one) => one.id);
     },
     step(phase, ctx): void {
@@ -125,12 +127,12 @@ export function createCharacter3DModule(snapshot: RuntimeSnapshot, cfg: ModuleCo
 }
 
 /** One player controller with the movement profile its data names. */
-function controllerOf(found: { id: string; controller: unknown; rotation: readonly number[] }, cfg: ModuleConfig): ControllerOne {
-  return character3DSettingsOf(found.controller, cfg.settings).profile === 'arcade' ? createArcadeOne(found, cfg) : createOne(found, cfg);
+function controllerOf(found: { id: string; controller: unknown; rotation: readonly number[] }, cfg: ModuleConfig, isPlayer: (entityId: string) => boolean): ControllerOne {
+  return character3DSettingsOf(found.controller, cfg.settings).profile === 'arcade' ? createArcadeOne(found, cfg, isPlayer) : createOne(found, cfg, isPlayer);
 }
 
 /** One player controller of the character profile: its state between steps, and its controller and transform phases. */
-function createOne(found: { id: string; controller: unknown; rotation: readonly number[] }, cfg: ModuleConfig): ControllerOne {
+function createOne(found: { id: string; controller: unknown; rotation: readonly number[] }, cfg: ModuleConfig, isPlayer: (entityId: string) => boolean): ControllerOne {
   const { id: charId, controller, rotation } = found;
   const hz = cfg.fixedStepHz;
   const dt = 1 / hz;
@@ -162,6 +164,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
   const wallLockTotal = M.wallJumpLock === null ? null : Math.round(M.wallJumpLock * hz);
   const SW = controllerSwimOf(controller);
   const swim = new CharacterSwim(SW, capsule.height, feetBelowOrigin, dt);
+  const parkour = parkourOf(charId, controller, cfg, { skin: S.skin, slopeLimit: S.slopeLimit, stepHeight: S.stepHeight, gravity: -S.gravityY, climbSpeed: M.climbSpeed, leapAway: wallJumpAway, leapUp: S.jump ? wallJumpUp : 0, turnStep }, isPlayer);
 
   let vx = 0;
   let vz = 0;
@@ -199,9 +202,9 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     const top = { x: o.x, y: o.y + lift, z: o.z };
     const to = { x: o.x + dir.x * reach, y: o.y + lift, z: o.z + dir.z * reach };
     // Room to rise alongside the wall, and for the whole capsule on top.
-    const rise = queries.clearance(top);
+    const rise = queries.clearance(top, charId);
     if (rise === null || rise.reason === 'blocked') return null;
-    const land = queries.clearance(to);
+    const land = queries.clearance(to, charId);
     if (land === null || !land.ok) return null;
     const steps = Math.max(2, Math.round(S.ledgeClimbTime * hz));
     return { from: o, top, to, steps, riseSteps: Math.max(1, Math.round(steps * 0.6)), step: 0 };
@@ -234,6 +237,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
       wallCoyote = 0;
       wallJumped = false;
       wallLockSteps = 0;
+      parkour.reset();
     }
     // A placement that faces a spawn's yaw.
     if (typeof intents.characterYaw === 'number' && Number.isFinite(intents.characterYaw)) yaw = intents.characterYaw;
@@ -251,6 +255,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
       vy = 0;
       climb = null;
       climbing = null;
+      parkour.reset();
       ctx.physics.stageCharacterMove(charId, { x: 0, y: 0, z: 0 } as PhysicsVec3);
       return;
     }
@@ -276,6 +281,45 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     const climbY = climbInputOf(ctx, intents, names.move, M.climbAction);
     const jumpPhase = intents.jump ?? actionPhase(action, names.jump);
     let leapt = false;
+    // What its hands do: ledges, walls, obstacles.
+    const held = parkour.step(ctx.climb, {
+      o,
+      dx: plane?.axis === 'x' ? 0 : dx,
+      dz: plane?.axis === 'z' ? 0 : dz,
+      inputX: move.inputX,
+      inputY: move.inputY,
+      rise: plane !== null || M.climbAction !== null ? climbY : 0,
+      jump: jumpPhase,
+      wantsJump: jumpPhase === 'pressed' || buffer > 0,
+      letGo: letsGo(ctx, intents, parkour.letGoAction),
+      vx,
+      vy,
+      vz,
+      yaw,
+      grounded: prev?.grounded === true && prev.contacts.steepSlope !== true,
+      busy: vol !== null || swim.swimming,
+      plane,
+    });
+    if (held !== null) {
+      ({ vx, vy, vz } = held);
+      if (S.faceMovement) yaw = held.yaw;
+      climbing = null;
+      jumping = false;
+      buffer = 0;
+      coyote = 0;
+      wallCoyote = 0;
+      wallJumped = false;
+      if (held.holds) {
+        swim.swimming = false;
+        ctx.physics.stageCharacterMove(charId, { x: held.dx, y: held.dy, z: held.dz } as PhysicsVec3);
+        return;
+      }
+      // It leapt off what it held, as off a wall (or fell from it).
+      leapt = vy > 0;
+      jumping = leapt;
+      wallJumped = leapt;
+      wallLockSteps = wallLockTotal ?? 0;
+    }
     // In a fluid deep enough it swims (and from there climbs out onto a bank).
     const swum = swim.step(ctx, o, plane?.axis === 'x' ? 0 : dx, plane?.axis === 'z' ? 0 : dz, jumpPhase === 'pressed' || jumpPhase === 'held', M.climbAction === null ? 0 : Math.min(0, climbY), { vx, vy, vz });
     if (swum !== null) {
@@ -453,7 +497,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     const result = ctx.physics.characterResult(charId) as unknown as CharacterMoveResult3D | undefined;
     if (result !== undefined) {
       prev = result;
-      if (climb === null && enabled) {
+      if (climb === null && enabled && !parkour.active) {
         // A wall took some of the move: keep only the speed it really had (no speed builds up against a wall).
         if (result.contacts.wall) {
           const ax = result.applied.x / dt;
@@ -490,6 +534,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     wallJumped = false;
     wallLockSteps = 0;
     swim.swimming = false;
+    parkour.reset();
   };
 
   return {
@@ -497,7 +542,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     controllerStep,
     transformStep,
     restart,
-    status: (): Character3DStatus => ({ enabled, climbing: climb !== null, climbVolume: climbing, swimming: swim.swimming, yaw }),
+    status: (): Character3DStatus => ({ enabled, climbing: climb !== null || parkour.active, climbVolume: climbing, swimming: swim.swimming, yaw, parkour: parkour.state() }),
   };
 }
 

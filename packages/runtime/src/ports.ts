@@ -164,7 +164,7 @@ export interface CharacterState3D {
   readonly position: PhysicsVec3;
   /** How fast it moved in the last step (m/s; its actual motion, collisions included). */
   readonly velocity: PhysicsVec3;
-  /** Standing on something. */
+  /** Standing on something (not while it holds on with its hands or passes over something: `parkour`). */
   readonly grounded: boolean;
   /** What it touched: ground, a wall, its head, a slope too steep to walk. */
   readonly contacts: { readonly ground: boolean; readonly wall: boolean; readonly head: boolean; readonly steepSlope: boolean };
@@ -174,12 +174,14 @@ export interface CharacterState3D {
   readonly groundEntityId: string | null;
   /** Its controller is on (a script may switch it off). */
   readonly enabled: boolean;
-  /** Climbing onto a ledge (input is ignored until it is up). */
+  /** Holding a ledge or a wall, or climbing onto or over something (what it does is in `parkour`). */
   readonly climbing: boolean;
   /** It swims (in a fluid deep enough: its controller's swim depth). */
   readonly swimming: boolean;
   /** The way it faces, in degrees about the up axis (0: +Z). */
   readonly facing: number;
+  /** What it does with its hands: the ledge, wall or obstacle it holds or passes (null: nothing). */
+  readonly parkour: import('./character-parkour').CharacterParkourState | null;
 }
 
 /** Which objects a 3D query sees (every part optional; absent: all colliders). */

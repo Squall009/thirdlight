@@ -27,13 +27,13 @@ import { fieldMissing, fieldType, fieldValue, unexpectedField } from './validate
 /**
  * What counts as an edge to hang from and as a side to climb, by the height
  * part of a unit vector: a top's normal (no steeper than 45°, a roof: hands
- * lie on it), a side's normal (within 30° of upright: a body hangs in front
- * of it) and the edge's own direction (no steeper than 30°: a body moves
- * along it, not down it). The game's probes and the Scene view's guides both
- * read them.
+ * lie on it), a side's normal (within 37° of upright: too steep to walk up,
+ * as the sides of a smooth voxel mound two cells high are) and the edge's
+ * own direction (no steeper than 30°: a body moves along it, not down it).
+ * The game's probes and the Scene view's guides both read them.
  */
 export const CLIMB_TOP_MIN_Y = 0.7;
-export const CLIMB_SIDE_MAX_Y = 0.5;
+export const CLIMB_SIDE_MAX_Y = 0.6;
 export const CLIMB_EDGE_MAX_Y = 0.5;
 
 /** The three things a mark says, in canonical order. */

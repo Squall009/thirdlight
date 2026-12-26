@@ -16,7 +16,7 @@
  * is staged on the port, the port steps once, and each result is checked and
  * committed to its controller's transform.
  */
-import { controllerActionsOf, controllerMovementOf, planeLockOf } from '@thirdlight/project-model';
+import { controllerActionsOf, controllerMovementOf, controllerParkourOf, planeLockOf } from '@thirdlight/project-model';
 
 import { actionPhase, type ActionFrame } from './actions';
 import { clipMessage, EngineFailure } from './errors';
@@ -32,6 +32,7 @@ import {
 } from './ports';
 import type { EntityV3 } from '@thirdlight/project-model';
 import { character3DOf, character3DPhysicsOf } from './scene-set';
+import type { Character3DStatus } from './character-moves';
 import type { GameplaySettings, SimulationPhase, TransformState } from './types';
 
 /** A physics port throw/validation failure (fail-stop `physics_port_error`). */
@@ -65,6 +66,8 @@ interface ControllerState {
   fallSpeed3d: number;
   /** The velocity (m/s) scripts' impulses add at its next controller phase (null: none). */
   impulse: [number, number, number] | null;
+  /** A script asked it to let go of what it holds. */
+  letGo: boolean;
   /** The plane its character is locked to (null: free). */
   plane: PhysicsPlane | null;
   /** The port holds its character still (outside the loaded collision). */
@@ -86,8 +89,8 @@ export interface PlayerControllersHost {
   flushCollision(): void;
   /** One more physics step ran. */
   countStep(): void;
-  /** A controller's 3D module status (on, climbing, its yaw), or null. */
-  status3D(id: string): { enabled?: unknown; climbing?: unknown; swimming?: unknown; yaw?: unknown } | null;
+  /** A controller's 3D module status (on, climbing, what it holds, its yaw), or null. */
+  status3D(id: string): Partial<Character3DStatus> | null;
   /** A controller was placed (its face-movement models forget their last position). */
   placed(id: string): void;
   /** Whether a controller's character is outside the loaded collision this step (it stands still, its state kept). */
@@ -125,6 +128,7 @@ export class PlayerControllers {
   private register(id: string, controller: unknown, portId: string | undefined): void {
     const a = controllerActionsOf(controller);
     const climb = controllerMovementOf(controller).climbAction;
+    const letGo = controllerParkourOf(controller).letGoAction;
     const c3 = character3DPhysicsOf(controller, this.host.settings.max_slope_climb_deg);
     this.byId.set(id, {
       id,
@@ -134,11 +138,12 @@ export class PlayerControllers {
       last3D: undefined,
       fallSpeed3d: 0,
       impulse: null,
+      letGo: false,
       plane: planeLockOf(controller),
       suspended: false,
     });
     this.list = Object.freeze([...this.list, id]);
-    this.names = Object.freeze([...new Set([...this.names, a.move, a.jump, ...(climb !== null ? [climb] : [])])]);
+    this.names = Object.freeze([...new Set([...this.names, a.move, a.jump, ...(climb !== null ? [climb] : []), ...(letGo !== null ? [letGo] : [])])]);
   }
 
   /**
@@ -261,14 +266,19 @@ export class PlayerControllers {
     return this.byId.get(id)?.last3D;
   }
 
-  /** Whether a controller stands on something (true before its first step: it starts at rest). */
+  /** Whether a controller stands on something (true before its first step: it starts at rest; one that holds on with its hands does not). */
   grounded(id: string): boolean {
-    return this.result(id)?.grounded ?? true;
+    return (this.result(id)?.grounded ?? true) && this.heldEntityId(id) === null;
   }
 
   /** The collider a controller stands on, or null. */
   groundEntityId(id: string): string | null {
     return this.result(id)?.groundEntityId ?? null;
+  }
+
+  /** The object a controller holds on to with its hands, or passes over with them (null: none): it moves with it as with its ground. */
+  heldEntityId(id: string): string | null {
+    return this.host.status3D(id)?.parkour?.object ?? null;
   }
 
   /** A controller's last applied move (per step) and the way it faces (degrees). */
@@ -300,12 +310,24 @@ export class PlayerControllers {
     return this.byId.get(id)?.impulse ?? null;
   }
 
-  /** The impulses reached the controllers (or a run starts over): none waits. Returns whether one did. */
+  /** A script has a controller let go of what it holds at its next controller phase. */
+  askLetGo(id: string): void {
+    const c = this.byId.get(id);
+    if (c !== undefined) c.letGo = true;
+  }
+
+  /** Whether a script asked a controller to let go. */
+  letsGo(id: string): boolean {
+    return this.byId.get(id)?.letGo === true;
+  }
+
+  /** What scripts asked (impulses, to let go) reached the controllers (or a run starts over): none waits. Returns whether one did. */
   clearImpulses(): boolean {
     let any = false;
     for (const c of this.byId.values()) {
-      if (c.impulse !== null) any = true;
+      if (c.impulse !== null || c.letGo) any = true;
       c.impulse = null;
+      c.letGo = false;
     }
     return any;
   }
@@ -333,7 +355,8 @@ export class PlayerControllers {
     const c3 = c !== undefined ? this.host.carry3D(entityId) : NO_CARRY3;
     // Lifted by what it stands on, its own fall is cancelled — the port poses the
     // movers after the sweep, so a grounded character's small fall would end inside the risen platform.
-    const ownY = c3[1] > 0 && delta.y < 0 ? 0 : delta.y;
+    // One that holds on with its hands moves down on purpose.
+    const ownY = c3[1] > 0 && delta.y < 0 && this.heldEntityId(entityId) === null ? 0 : delta.y;
     const moved3 = { x: delta.x + c3[0], y: ownY + c3[1], z: (typeof z === 'number' && Number.isFinite(z) ? z : 0) + c3[2] };
     this.staged3d.set(entityId, moved3);
     this.host.physics3d?.stageCharacterMove(moved3, c?.portId);
@@ -530,7 +553,7 @@ export class PlayerControllers {
     return Object.freeze({
       position: Object.freeze({ x: r.position.x, y: r.position.y, z: r.position.z }),
       velocity: Object.freeze({ x: r.applied.x * hz, y: r.applied.y * hz, z: r.applied.z * hz }),
-      grounded: r.grounded,
+      grounded: r.grounded && status?.parkour == null,
       contacts: Object.freeze({ ...r.contacts }),
       supportNormal: Object.freeze({ x: r.supportNormal.x, y: r.supportNormal.y, z: r.supportNormal.z }),
       groundEntityId: r.groundEntityId ?? null,
@@ -538,6 +561,7 @@ export class PlayerControllers {
       climbing: status?.climbing === true,
       swimming: status?.swimming === true,
       facing: (yaw * 180) / Math.PI,
+      parkour: status?.parkour != null ? Object.freeze({ ...status.parkour }) : null,
     });
   }
 }
