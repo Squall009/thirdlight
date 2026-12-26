@@ -26,7 +26,7 @@
  * goes with them and holds no player: `character-bodies.ts` works out who
  * gives way.
  */
-import { colliderCameraOf, physicsBodyOf, impactSoundOf, type ModelColliderTable, type ImpactSound } from '@thirdlight/project-model';
+import { colliderCameraOf, colliderSeenThrough, physicsBodyOf, impactSoundOf, type ModelColliderTable, type ImpactSound } from '@thirdlight/project-model';
 
 import { carrierKindOf, carrierOf, isSolid, partProblem, withParts, type CarrierKind } from './body-shapes';
 import { colliderSpecs3D, shapeAabb3, staticColliderOf3D, type ColliderContext } from './collider-specs';
@@ -250,7 +250,12 @@ export class ColliderSystem {
     return own === null ? this.kinds.get(id) === 'body' || this.theirs.has(id) : own === 'pass';
   }
 
-  /** The box round a loose body lying as `rotation` says, relative to its position (null: it has no shape). */
+  /** Whether one sees through an object's collider: it says so (glass, a fence). */
+  seenThrough(id: string): boolean {
+    return colliderSeenThrough(this.components.get(id)?.['collider']);
+  }
+
+  /** The box round an object's collider when the object is turned as `rotation` says, relative to its position (null: it has no shape). */
   boxOf(id: string, rotation: readonly number[]): { min: [number, number, number]; max: [number, number, number] } | null {
     const spec = this.specOf(id, false);
     return spec === null ? null : shapeAabb3(spec.shape as ColliderShape3D, rotation);

@@ -1,25 +1,28 @@
 /**
  * The assets from Thirdlight Studio in the editor: what the backend knows of
  * them, updating them (with the question before something would stop working,
- * and what there is to say afterwards), and the Scene view drawing an asset
- * as Studio makes it now before it is taken. The panels read it from
- * `StudioContext`.
+ * and what there is to say afterwards), the Scene view drawing an asset as
+ * Studio makes it now before it is taken, and changing what one is made by
+ * (`useStudioSettings`). The panels read it from `StudioContext`.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 
 import type { StudioAsset, StudioConcern, StudioUpdateReport } from '@thirdlight/protocol';
 
 import type { SessionClient } from '../../session/client';
-import { outOfDate, reportLines, studioAssetsById, studioName, updatedLine } from '../../session/studio-assets';
+import { filesOf, modelsOf, outOfDate, reportLines, studioAssetsById, studioName, updatedLine } from '../../session/studio-assets';
 import type { ModelFiles } from '../../viewport/model-files';
 import { editorRendererChoice } from '../../viewport/renderer-choice';
 import { TileThumbnails } from '../../viewport/thumbnails';
 import type { SetNotice, ViewportRef } from '../shell/commands';
 import type { StudioModel } from './studio-context';
+import { useStudioSettings, type ApplySaid } from './useStudioSettings';
 
-/** What an update asks before it goes on, and what an ended one leaves to say. */
+/** What an update asks before it goes on, what changed settings ask before they are applied, and what an ended one leaves to say. */
 export type StudioTalk =
   | { readonly kind: 'ask'; readonly paths: readonly string[]; readonly concerns: readonly StudioConcern[] }
+  | { readonly kind: 'apply'; readonly said: ApplySaid; readonly concerns: readonly StudioConcern[] }
+  | { readonly kind: 'whose'; readonly path: string; readonly games: readonly string[] }
   | { readonly kind: 'report'; readonly done: string | null; readonly lines: readonly string[] };
 
 export interface StudioDialogsModel {
@@ -28,6 +31,8 @@ export interface StudioDialogsModel {
   readonly nameOf: (path: string) => string;
   /** Go on with all of them, or without the ones that raise a concern. */
   readonly goOn: (which: 'all' | 'others') => void;
+  /** Apply the settings that are being changed, with what a person said to a question about them. */
+  readonly apply: (said: ApplySaid) => void;
   readonly close: () => void;
   readonly setting: boolean;
   readonly closeSetting: () => void;
@@ -51,7 +56,8 @@ function picturesOf(client: SessionClient): TileThumbnails {
   });
 }
 
-export function useStudio(d: { client: SessionClient | null; viewportRef: ViewportRef; modelFilesRef: RefObject<ModelFiles | null>; notice: string | null; setNotice: SetNotice }): { model: StudioModel | null; dialogs: StudioDialogsModel; openSetting: () => void } {
+/** `scenes`: the ones the Scene view shows. */
+export function useStudio(d: { client: SessionClient | null; scenes: readonly string[]; viewportRef: ViewportRef; modelFilesRef: RefObject<ModelFiles | null>; notice: string | null; setNotice: SetNotice }): { model: StudioModel | null; dialogs: StudioDialogsModel; openSetting: () => void } {
   const { client, viewportRef, modelFilesRef, notice, setNotice } = d;
   const view = useSyncExternalStore(client?.studio.subscribe ?? NEVER, client?.studio.get ?? NOTHING);
   const [talk, setTalk] = useState<StudioTalk | null>(null);
@@ -66,30 +72,29 @@ export function useStudio(d: { client: SessionClient | null; viewportRef: Viewpo
   const names = useMemo(() => new Map((view?.items ?? []).map((a) => [a.path, studioName(a)])), [view]);
   const namesRef = useRef(names);
   namesRef.current = names;
-  /** What the last update's notice says, of which assets, and whether they were seen up to date since. */
-  const told = useRef<{ readonly text: string; readonly paths: readonly string[]; held: boolean } | null>(null);
+  /** What the last update's notice says, of which assets, and the files they had by it. */
+  const told = useRef<{ readonly text: string; readonly paths: readonly string[]; readonly files: string } | null>(null);
 
   const finished = useCallback(
-    (report: StudioUpdateReport): void => {
-      const [done, lines] = [updatedLine(report, namesRef.current), reportLines(report, namesRef.current)];
-      if (lines.length > 0) setTalk({ kind: 'report', done, lines });
-      else if (done !== null) {
-        told.current = { text: done, paths: report.updated.map((u) => u.path), held: false };
-        setNotice(done, 'info');
-      }
+    async (report: StudioUpdateReport, applied: boolean): Promise<void> => {
+      const [done, lines] = [updatedLine(report, namesRef.current, applied), reportLines(report, namesRef.current)];
+      if (lines.length > 0) return setTalk({ kind: 'report', done, lines });
+      if (done === null || client === null) return;
+      const paths = report.updated.map((u) => u.path);
+      await client.studio.read();
+      told.current = { text: done, paths, files: filesOf(client.studio.get(), paths) };
+      setNotice(done, 'info');
     },
-    [setNotice],
+    [client, setNotice],
   );
   // An update that was taken back, or is out of date again, no longer is what its notice says.
   useEffect(() => {
     const { current } = told;
     if (current === null) return;
     const due = outOfDate(view).some((a) => current.paths.includes(a.path));
-    if (!due) current.held = true;
-    else if (current.held) {
-      told.current = null;
-      if (notice === current.text) setNotice(null);
-    }
+    if (!due && filesOf(view, current.paths) === current.files) return;
+    told.current = null;
+    if (notice === current.text) setNotice(null);
   }, [notice, setNotice, view]);
   const run = useCallback(
     async (paths: readonly string[], anyway: readonly string[]): Promise<void> => {
@@ -97,22 +102,11 @@ export function useStudio(d: { client: SessionClient | null; viewportRef: Viewpo
       const r = await client.studio.update(paths, anyway);
       if (!r.ok) return setNotice(`Nothing was updated: ${r.error.message}`);
       if (r.update.confirm.length > 0) setTalk({ kind: 'ask', paths, concerns: r.update.confirm });
-      else finished(r.update);
+      else await finished(r.update, false);
     },
     [client, finished, setNotice],
   );
 
-  /** The new file of an asset's model, by the asset (null: it has none). */
-  const newModels = useCallback(
-    (a: StudioAsset): { assetId: string; digest: string }[] =>
-      a.assetIds.flatMap((assetId) => {
-        const asset = client?.content.getAsset(assetId);
-        const path = asset?.kind !== 'model' ? undefined : (asset.convertedFrom?.sourcePath ?? asset.sourcePath);
-        const after = a.files.find((f) => f.path === path)?.after;
-        return after === undefined || after === null ? [] : [{ assetId, digest: after.sha256 }];
-      }),
-    [client],
-  );
   const standIn = useCallback(
     async (assetId: string, digest: string | null): Promise<void> => {
       const { current } = wanted;
@@ -136,15 +130,22 @@ export function useStudio(d: { client: SessionClient | null; viewportRef: Viewpo
   useEffect(() => {
     for (const [assetId, digest] of standIns) {
       const a = byId.get(assetId);
-      const now = a?.state === 'changed' ? newModels(a).find((m) => m.assetId === assetId)?.digest : undefined;
-      if (now !== digest) void standIn(assetId, now ?? null);
+      const now = a === undefined ? null : (modelsOf(a).find((m) => m.assetId === assetId)?.newer ?? null);
+      if (now !== digest) void standIn(assetId, now);
     }
-  }, [byId, newModels, standIn, standIns]);
+  }, [byId, standIn, standIns]);
+  const showInScene = useCallback(
+    (a: StudioAsset, on: boolean): void => {
+      for (const m of modelsOf(a)) if (m.newer !== null) void standIn(m.assetId, on ? m.newer : null);
+    },
+    [standIn],
+  );
+  const settings = useStudioSettings({ client, view, scenes: d.scenes, viewportRef, finished, setTalk, setNotice });
 
   const openSetting = useCallback(() => setSetting(true), []);
   const readFile = useCallback((digest: string) => client!.studio.file(digest), [client]);
   const model = useMemo((): StudioModel | null => {
-    if (client === null || view === null || pictures === null) return null;
+    if (client === null || view === null || pictures === null || settings.tweaks === null) return null;
     const inScene = (a: StudioAsset): boolean => a.assetIds.some((id) => standIns.has(id));
     const said = (r: { ok: true } | { ok: false; error: { message: string } }): void => (r.ok ? undefined : setNotice(r.error.message));
     return {
@@ -154,16 +155,21 @@ export function useStudio(d: { client: SessionClient | null; viewportRef: Viewpo
       update: (assets) => void run(assets.map((a) => a.path), []),
       leave: (a, leave) => void client.studio.leave([a.path], leave).then(said),
       inScene,
-      showInScene: (a, on) => {
-        for (const m of newModels(a)) void standIn(m.assetId, on ? m.digest : null);
-      },
+      showInScene,
       shown: view.items.filter(inScene),
+      tweaks: settings.tweaks,
+      settings: (a) => {
+        // The Scene view draws one or the other.
+        showInScene(a, false);
+        settings.open(a);
+      },
+      apply: () => settings.apply({}),
       openSetting,
       pictures,
       readFile,
       files: modelFilesRef,
     };
-  }, [byId, client, modelFilesRef, newModels, openSetting, pictures, readFile, run, setNotice, standIn, standIns, view]);
+  }, [byId, client, modelFilesRef, openSetting, pictures, readFile, run, setNotice, settings, showInScene, standIns, view]);
 
   const close = useCallback(() => setTalk(null), []);
   const dialogs: StudioDialogsModel = {
@@ -174,6 +180,10 @@ export function useStudio(d: { client: SessionClient | null; viewportRef: Viewpo
       const asked = talk.concerns.map((c) => c.path);
       setTalk(null);
       void run(which === 'all' ? talk.paths : talk.paths.filter((p) => !asked.includes(p)), which === 'all' ? asked : []);
+    },
+    apply: (said) => {
+      setTalk(null);
+      settings.apply(said);
     },
     close,
     setting,

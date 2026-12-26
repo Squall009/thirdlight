@@ -13,9 +13,10 @@ import { Feet } from './feet';
 import type { Floors } from './floors';
 import { Follow, type Heading } from './follow';
 import type { Passages } from './passages';
+import type { Avoid } from './patch-graph';
 import { between, flat } from './plan';
 import type { Point } from './solids';
-import type { Avoid, Way, WayRequest } from './ways';
+import type { Way, WayRequest } from './ways';
 
 /** s: they look round this often: at those near them, and at the floor ahead; and every so many looks, whether something stands across their way by now. */
 const LOOKS = 0.1;

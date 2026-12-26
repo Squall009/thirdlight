@@ -356,6 +356,7 @@ export class RuntimeInstance implements Runtime {
       get bodies() { return rt.chars.bodies; },
       get people() { return rt.chars.people; },
       get walkers() { return rt.chars.walkers; },
+      get senses() { return rt.chars.senses; },
       get planes() { return rt.chars.planes; },
       get splines() { return rt.splines; },
       get controllers() { return rt.controllers; },
@@ -587,6 +588,7 @@ export class RuntimeInstance implements Runtime {
       voxels: this.entities.voxels,
       nav: this.chars.nav,
       walkers: this.chars.walkers,
+      senses: this.chars.senses,
       system: args.system,
       app: this.run.app.api,
     });
@@ -738,6 +740,7 @@ export class RuntimeInstance implements Runtime {
       get bodies() { return rt.chars.bodies; },
       get people() { return rt.chars.people; },
       get walkers() { return rt.chars.walkers; },
+      get senses() { return rt.chars.senses; },
       blocks: () => rt.blocks,
       spawnedCopies: () => rt.entities.spawnRequests.savedCopies(),
       spawnedCopiesProblem: (value) => rt.entities.spawnRequests.savedCopiesProblem(value),
@@ -1290,9 +1293,7 @@ export class RuntimeInstance implements Runtime {
     // a plain step without a physics world runs the movers and the generic primitives (patrols walk; no world for their probes).
     const held = this.modes.physicsHeld;
     // Those on patrol who find their own way need the floors in a game without scripts too.
-    P.begin(S.nav);
-    this.chars.nav.step();
-    P.end(S.nav);
+    this.chars.lookAbout();
     if (this.sim.physics3d === undefined || held) this.blocks?.turnover(stepOrdinal);
     if (this.sim.physics3d === undefined && !held) this.blocks?.stepWithoutPhysics();
     // A respawn places the character (a plain step has no intent phase).
@@ -1440,10 +1441,8 @@ export class RuntimeInstance implements Runtime {
     P.end(S.blocks);
     this.chars.placement.beginStep();
     action = this.players.dropThrough(this.timing.dropThroughSteps);
-    // The floors follow what moved, and the ways asked for are looked for: this step's scripts read the answers.
-    P.begin(S.nav);
-    this.chars.nav.step();
-    P.end(S.nav);
+    // This step's scripts read the answers.
+    this.chars.lookAbout();
     // The pre-step copy goes into the reused buffer `prev` does not hold.
     const backupMirror = this.sim.spareMirror();
     backupMirror.copyFrom(this.sim.curr, this.sim.currShape);

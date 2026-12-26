@@ -21,6 +21,7 @@ import {
   createVisualResourceStore,
   injectedResolver,
   suppliedBytes,
+  type ModelInstance,
   type PreparedVisualResource,
   type AssetPreviewController,
   type AssetVersionDescriptor,
@@ -33,6 +34,7 @@ import {
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import type { ModelRig } from '@thirdlight/project-model';
 import { modelLevelFacts, type ModelLevelFacts } from '@thirdlight/project-model/model-levels';
+import { packRows } from './pack-rows';
 import type { ModelFileBytes } from './stand-ins';
 import { assetVersionKey, createResourceManager, glbHasSkins, readModelRig, rigNodeNames, type LoadedResource, type ResourceManager } from '@thirdlight/runtime';
 
@@ -184,8 +186,8 @@ export class ModelFiles {
   }
 
   /**
-   * An asset's model to look at on its own: its current version's, or `file`'s, which is not in the project. It holds
-   * its file until it is disposed; a text says why there is none.
+   * An asset's model to look at on its own, a pack's pieces side by side: its current version's, or `file`'s, which is not
+   * in the project. It holds its file until it is disposed; a text says why there is none.
    */
   async shown(assetId: string, file?: ModelFileBytes): Promise<{ readonly root: THREE.Object3D; dispose(): void } | string> {
     if (this.options.descriptorFor(assetId) === null) await this.options.ensureDescriptor?.(assetId);
@@ -208,20 +210,35 @@ export class ModelFiles {
       resource = loaded;
       letGo = () => this.store.release(loaded);
     }
-    const made = resource.createInstance({ vertexColors: this.options.vertexColorsFor?.(assetId) ?? 'data' });
-    if (!made.ok) {
+    const vertexColors = this.options.vertexColorsFor?.(assetId) ?? 'data';
+    // The pieces of a pack are all at its file's origin: each is drawn by itself, in a place of its own.
+    const pieces = resource.pieces().map((p) => p.name);
+    const parts = pieces.length > 1 ? pieces : [undefined];
+    const instances: ModelInstance[] = [];
+    const dispose = (): void => {
+      for (const i of instances) {
+        i.root.removeFromParent();
+        i.dispose();
+      }
       letGo();
-      return made.error.message;
-    }
-    const { instance } = made;
-    return {
-      root: instance.root,
-      dispose: () => {
-        instance.root.removeFromParent();
-        instance.dispose();
-        letGo();
-      },
     };
+    for (const piece of parts) {
+      const made = resource.createInstance({ vertexColors, ...(piece !== undefined ? { piece } : {}) });
+      if (!made.ok) {
+        dispose();
+        return made.error.message;
+      }
+      instances.push(made.instance);
+    }
+    if (instances.length === 1) return { root: instances[0]!.root, dispose };
+    const root = new THREE.Group();
+    packRows(pieces.map((p) => resource.bounds(p))).forEach(({ x, z }, i) => {
+      const place = new THREE.Group();
+      place.position.set(x, 0, z);
+      place.add(instances[i]!.root);
+      root.add(place);
+    });
+    return { root, dispose };
   }
 
   /**

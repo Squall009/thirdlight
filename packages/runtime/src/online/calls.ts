@@ -81,6 +81,7 @@ const animator = object('animator', { each: true });
 const sprite = object('sprite', { each: true });
 const place = object('place');
 const walker = object('walker', { each: true });
+const senses = object('senses', { each: true });
 
 /** Every call that changes something others see, by the name it has for a script. */
 const RULES: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
@@ -89,6 +90,7 @@ const RULES: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
   health: { damage: object('health'), heal: object('health') },
   patrol: { setActive: object('patrol'), turn: object('patrol') },
   walker: { go: walker, stop: walker, face: walker, avoid: walker },
+  senses: { tell: senses, forget: senses, look: senses, noise: world(), crouch: object('seenAs'), visible: object('seenAs') },
   hitbox: { setActive: object('hitbox') },
   collectible: { restore: object('collected') },
   look: { set: object('look'), clear: object('look') },

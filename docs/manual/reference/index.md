@@ -11,7 +11,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Components: Rendering (part 1)](components-rendering-1.md) | 15 sections |
 | [Components: Rendering (part 2)](components-rendering-2.md) | voxelWorld — Voxel world, voxelStructure — Voxel structure, waterBody — Water body, fogBody — Fog body, voxelPortal — Portal |
 | [Components: Physics](components-physics.md) | collider — Collider, physicsBody — Physics body, controller — Player controller, characterBody — Character body |
-| [Components: Gameplay](components-gameplay.md) | 13 sections |
+| [Components: Gameplay](components-gameplay.md) | 14 sections |
 | [Components: Camera](components-camera.md) | virtualCamera — Virtual camera, cameraPath — Camera path, cameraRegion — Camera region |
 | [Components: Lighting](components-lighting.md) | light — Light |
 | [Components: Audio](components-audio.md) | audioSource — Audio source |
@@ -36,29 +36,29 @@ What the engine offers, generated from its source: the objects, components and c
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 13 sections |
 | [Script API types (from `BehaviorInputView`)](script-types-behavior-input-view.md) | 25 sections |
-| [Script API types (from `BehaviorNav`)](script-types-behavior-nav.md) | 20 sections |
-| [Script API types (from `BehaviorDialogue`)](script-types-behavior-dialogue.md) | 58 sections |
-| [Script API types (from `CharacterWalkOptions`)](script-types-character-walk-options.md) | 55 sections |
-| [Script API types (from `BehaviorStatsTime`)](script-types-behavior-stats-time.md) | 95 sections |
-| [Script API types (from `ResolvedPhysical`)](script-types-resolved-physical.md) | 14 sections |
+| [Script API types (from `BehaviorNav`)](script-types-behavior-nav.md) | 19 sections |
+| [Script API types (from `BehaviorApp`)](script-types-behavior-app.md) | 58 sections |
+| [Script API types (from `CollectEventRecord`)](script-types-collect-event-record.md) | 50 sections |
+| [Script API types (from `BehaviorNetObjects`)](script-types-behavior-net-objects.md) | 86 sections |
+| [Script API types (from `NetPathBatch`)](script-types-net-path-batch.md) | 36 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |
 | [Graph: Animator of a sprite](graph-animator-sprite.md) | Animator of a sprite, States |
 | [Graph: Blend tree](graph-animator-blend.md) | Blend tree, Blend |
-| [Graph: Visual script (part 1, from Visual script)](graph-behavior-1.md) | Visual script, Events, Flow, Variables, Functions, Constants, Maths, Logic, Text, Vectors, Lists |
-| [Graph: Visual script (part 2, from Get item (`list.get`))](graph-behavior-2.md) | Maps, Random, Debug, Script, Action, Intents, Settings, Physics |
-| [Graph: Visual script (part 3, from Set plane (`api.physics.setPlane`))](graph-behavior-3.md) | Tags, World, Scenes, Input, Animator, Sprite |
-| [Graph: Visual script (part 4, from Queue sprite animation (`api.sprite.queue`))](graph-behavior-4.md) | Timers, Signals, Messages, Game, Health, Patrol, Hitbox, Collectible, Body, Character, Look, Audio |
-| [Graph: Visual script (part 5, from Play sound (`api.audio.play`))](graph-behavior-5.md) | Effects, Decals, Save, Splines, Voxels, Navigation, Walker, Camera, Sockets, Materials |
-| [Graph: Visual script (part 6, from Material parameter (`api.materials.get`))](graph-behavior-6.md) | Parts, Saves, Assets, Players, Online, UI, Stats, Display, System, App, Lighting |
-| [Graph: Visual script (part 7, from Dialogue)](graph-behavior-7.md) | Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
+| [Graph: Visual script (part 1, from Visual script)](graph-behavior-1.md) | Visual script, Events, Flow, Variables, Functions, Constants, Maths, Logic, Text, Vectors |
+| [Graph: Visual script (part 2, from Cross product (`vec.cross`))](graph-behavior-2.md) | Lists, Maps, Random, Debug, Script, Action, Intents, Settings |
+| [Graph: Visual script (part 3, from Physics)](graph-behavior-3.md) | Physics, Tags, World, Scenes, Input, Animator |
+| [Graph: Visual script (part 4, from Animation speed (`api.animator.speed`))](graph-behavior-4.md) | Sprite, Timers, Signals, Messages, Game, Health, Patrol, Hitbox, Collectible, Body, Character, Look |
+| [Graph: Visual script (part 5, from Set look (`api.look.set`))](graph-behavior-5.md) | Audio, Effects, Decals, Save, Splines, Voxels, Navigation, Walker, Senses, Camera |
+| [Graph: Visual script (part 6, from Turn camera (`api.camera.turn`))](graph-behavior-6.md) | Sockets, Materials, Parts, Saves, Assets, Players, Online, UI |
+| [Graph: Visual script (part 7, from UI view (`api.ui.view`))](graph-behavior-7.md) | Stats, Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
 | [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 31 sections |
-| [Graph: Script function (part 2, from Scenes)](graph-behavior-function-2.md) | 23 sections |
+| [Graph: Script function (part 2, from Scenes)](graph-behavior-function-2.md) | 24 sections |
 | [Graph: Script function (part 3, from Camera)](graph-behavior-function-3.md) | 21 sections |
 | [Graph: Shared script function (part 1, from Shared script function)](graph-behavior-library-1.md) | 21 sections |
-| [Graph: Shared script function (part 2, from Input)](graph-behavior-library-2.md) | 24 sections |
-| [Graph: Shared script function (part 3, from Materials)](graph-behavior-library-3.md) | 19 sections |
+| [Graph: Shared script function (part 2, from Input)](graph-behavior-library-2.md) | 23 sections |
+| [Graph: Shared script function (part 3, from Camera)](graph-behavior-library-3.md) | 21 sections |
 | [Graph: Material graph](graph-material.md) | Material graph, Inputs, Lighting, Maths, Vectors, Textures, Utility, Functions, Output |
 | [Graph: Material function](graph-material-function.md) | Material function, Interface, Inputs, Lighting, Maths, Vectors, Textures, Utility, Functions |
 | [Graph: Particle system](graph-effect.md) | 82 sections |
@@ -70,11 +70,11 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 32 sections |
 | [Limits and defaults: project-model (part 2, from `input.ts`)](limits-project-model-2.md) | 26 sections |
 | [Limits and defaults: project-model (part 3, from `quality-levels.ts`)](limits-project-model-3.md) | 28 sections |
-| [Limits and defaults: project-model (part 4, from `voxel-materials.ts`)](limits-project-model-4.md) | `voxel-materials.ts`, `voxel-pool-size.ts`, `voxel-portal.ts`, `voxel-world.ts`, `walker.ts`, `water-body.ts`, `wind.ts` |
+| [Limits and defaults: project-model (part 4, from `voxel-kit.ts`)](limits-project-model-4.md) | `voxel-kit.ts`, `voxel-materials.ts`, `voxel-pool-size.ts`, `voxel-portal.ts`, `voxel-world.ts`, `walker.ts`, `water-body.ts`, `wind.ts` |
 | [Limits and defaults: protocol](limits-protocol.md) | 13 sections |
 | [Limits and defaults: runtime](limits-runtime.md) | 34 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |
-| [MCP tools (part 2, from tl_command: Models, bulk creation, deleting, asset options, imports, labels, addresses, files)](mcp-tools-2.md) | 15 sections |
+| [MCP tools (part 2, from tl_command: Models, bulk creation, deleting, asset options, imports, labels, addresses, files)](mcp-tools-2.md) | 16 sections |
 | [MCP tools (part 3, from tl_command: Gameplay blocks: mover, trigger, switch, controller, spawn, audio source)](mcp-tools-3.md) | 13 sections |
 | [MCP tools (part 4, from tl_command: Voxel worlds: createVoxelWorld, importHeightmap, renameVoxelWorld, deleteVoxelWorld, editVoxels, writeKitTestScene, one undo)](mcp-tools-4.md) | `tl_content_job`, `tl_content_query`, `tl_content_upload`, `tl_diagnostics`, `tl_docs`, `tl_game_control` |
 | [MCP tools (part 5, from tl_game_observe)](mcp-tools-5.md) | `tl_game_observe`, `tl_input_exercise`, `tl_inspect`, `tl_instance_buffer`, `tl_play_start`, `tl_play_stop`, `tl_playtest`, `tl_screenshot`, `tl_script_publish`, `tl_sessions`, `tl_studio` |

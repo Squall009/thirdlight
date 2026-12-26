@@ -71,6 +71,7 @@ export const SELF_MOVING_COMPONENTS: Readonly<Record<string, boolean>> = Object.
   physicsBody: true,
   characterBody: true,
   walker: true,
+  senses: false,
   sharing: false,
 });
 

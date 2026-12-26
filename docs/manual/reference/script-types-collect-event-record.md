@@ -1,8 +1,108 @@
-# Script API types (from `CharacterWalkOptions`)
+# Script API types (from `CollectEventRecord`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-collect-event-record"></a>
+## `CollectEventRecord`
+
+```ts
+/** A collectible was collected (by the character) or came back. */
+export interface CollectEventRecord {
+  readonly type: 'collected' | 'restored';
+  readonly entity: string;
+  readonly counter: string;
+  /** collected: what it added (restored: 0). */
+  readonly amount: number;
+  /** collected: the object that collected it ('' on restored). */
+  readonly by: string;
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-fluid-event-record"></a>
+## `FluidEventRecord`
+
+```ts
+/**
+ * A body or character went into a fluid or came out of it (seen in the step after it happened, in `ctx.events` of
+ * the scripts owning the object and in `ctx.water.events()`). Its lowest point is what crosses: a character's feet,
+ * a gravity body's underside, the origin of another object with an `interactor` (what scripts move); it counts as in a tenth of a metre under the cells' level and out a tenth over it, so a
+ * body bobbing at the surface does not go in and out.
+ */
+export interface FluidEventRecord {
+  readonly type: 'fluidEnter' | 'fluidLeave';
+  /** The object. */
+  readonly entity: string;
+  /** The fluid's voxel material id. */
+  readonly material: number;
+  /** Where it crossed: its lowest point's x and z, the surface's height with the waves (world metres). */
+  readonly point: readonly [number, number, number];
+  /** Its speed along Y as it crossed (m/s; negative: falling in). */
+  readonly speed: number;
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-behavior-random-stream"></a>
+## `BehaviorRandomStream`
+
+```ts
+/**
+ * One seeded random number stream (`ctx.random`, `ctx.random.stream(name)`).
+ * Replay-safe: the numbers come from the project's `random_seed` setting mixed with the
+ * script id, the object's id and the stream name, and advance only when drawn — a replay,
+ * the simulation worker and the page all draw the same numbers. Each new run starts over.
+ */
+export interface BehaviorRandomStream {
+  /**
+   * A number in [0, 1) (a multiple of 2^-32).
+   * @graphNode Seeded random
+   */
+  next(): number;
+  /**
+   * A number in [min, max).
+   * @graphNode Seeded random range
+   * @graphDefault max 1
+   */
+  range(min: number, max: number): number;
+  /**
+   * A whole number from `min` to `max`, both included (the bounds are rounded inward).
+   * @graphNode Seeded random integer
+   * @graphDefault max 6
+   */
+  int(min: number, max: number): number;
+  /**
+   * True with probability `p` (0: never, 1: always).
+   * @graphNode Seeded chance
+   * @graphDefault p 0.5
+   */
+  chance(p: number): boolean;
+  /**
+   * One item of `list` chosen evenly, or `undefined` when it is empty.
+   * @graphNode skip a list's random item is Seeded random integer with the list's Get item
+   */
+  pick<T>(list: readonly T[]): T | undefined;
+}
+```
+
+<a id="script-type-body-motion"></a>
+## `BodyMotion`
+
+```ts
+/** How an object with a physics body or a character body moves (`ctx.body.get`). */
+export interface BodyMotion {
+  /** m/s. */
+  readonly velocity: readonly [number, number, number];
+  /** rad/s about each world axis. */
+  readonly spin: readonly [number, number, number];
+  /** kg (its parts' included). */
+  readonly weight: number;
+  /** It came to rest: nothing moves it until something touches it (a person: nobody pushes it, and it stands where it belongs). */
+  readonly asleep: boolean;
+}
+```
 
 <a id="script-type-character-walk-options"></a>
 ## `CharacterWalkOptions`
@@ -523,6 +623,55 @@ export interface NavPathAnswer {
 }
 ```
 
+<a id="script-type-nav-places-options"></a>
+## `NavPlacesOptions`
+
+```ts
+/** What a place to go to is to be like. */
+export interface NavPlacesOptions {
+  /** Half the width of who goes there, and how tall it is (m), as for `findPath`. */
+  readonly radius?: number;
+  readonly height?: number;
+  /** No way to a place is longer (m; default 15, at most 50). */
+  readonly within?: number;
+  /** So many places at most (default 1, at most 16) ... */
+  readonly count?: number;
+  /** ... and so far from each other at least (m, default 1.5). */
+  readonly gap?: number;
+  /** Nobody who stands there is seen from these points (at most 8; world metres): the eyes of those one hides from. */
+  readonly hiddenFrom?: readonly (readonly [number, number, number])[];
+  /** How tall one is while one hides (m; default `height`): crouched, so that a low wall is enough. */
+  readonly low?: number;
+  /** All of these points (at most 8) are seen by one who stands there upright, or who hides there and takes a step aside. */
+  readonly sees?: readonly (readonly [number, number, number])[];
+  /** How high one's eyes are (m over the floor; default 0.93 of `height`). */
+  readonly eyes?: number;
+  /** No place is in one of these rounds (at most 16): where others stand or are going to, and too near to somebody. */
+  readonly apart?: readonly { readonly at: readonly [number, number, number]; readonly radius: number }[];
+  /** Only places on one side of a point: from `of` toward `toward`, and so many degrees round that way (1 to 360). To come at somebody from the side, or from behind. */
+  readonly side?: { readonly of: readonly [number, number, number]; readonly toward: readonly [number, number, number]; readonly degrees: number };
+  /** Ground the ways there rather go round (at most 8), as for `findPath`. */
+  readonly avoid?: readonly NavAvoid[];
+  /** The nearest first (`near`, the default), or any of them by chance (`any`): where somebody goes who strolls about. */
+  readonly order?: 'near' | 'any';
+}
+```
+
+<a id="script-type-nav-places-answer"></a>
+## `NavPlacesAnswer`
+
+```ts
+/** A `findPlaces` answered (in `ctx.nav.places` at a later step). */
+export interface NavPlacesAnswer {
+  /** The id `findPlaces` returned. */
+  readonly search: number;
+  /** What was found, the nearest first (empty: there is no such place, or `reason` says why nobody looked). */
+  readonly places: readonly NavPlace[];
+  /** As for a way: there is no floor to stand on where one is (`from`), a malformed point or option, too many questions at once, or no 3D physics world. */
+  readonly reason?: 'from' | 'invalid' | 'busy' | 'no_physics';
+}
+```
+
 <a id="script-type-nav-avoid"></a>
 ## `NavAvoid`
 
@@ -551,6 +700,38 @@ export interface WalkerState {
   readonly left: number | null;
   /** Where it was sent last (null: nowhere). */
   readonly to: readonly [number, number, number] | null;
+}
+```
+
+<a id="script-type-sensed-other"></a>
+## `SensedOther`
+
+```ts
+/** What somebody knows of somebody else. */
+export interface SensedOther {
+  /** Who it is. */
+  readonly other: string;
+  /** Whether it sees them now. */
+  readonly seen: boolean;
+  /**
+   * How sure it is that they are there (0 to 1). At 1 it has noticed them. Less is a glimpse, or something it heard:
+   * enough to look that way, or to go and see.
+   */
+  readonly sure: number;
+  /** Where their feet are (world metres): now, as long as it sees them, else where it saw or heard them last. */
+  readonly at: readonly [number, number, number];
+  /** m: how tall they were when it saw them last (0: it never has). */
+  readonly height: number;
+  /** The point of them that shows best, or was the last that did (world metres): the head of somebody behind a low wall. */
+  readonly point: readonly [number, number, number];
+  /** m/s: how fast they went when it saw them last. */
+  readonly velocity: readonly [number, number, number];
+  /** s: how long ago it saw or heard them last, or was told of them (0: it sees them). */
+  readonly since: number;
+  /** How it came to know where they are. */
+  readonly by: 'sight' | 'hearing' | 'told';
+  /** How much of them shows (0 to 1). */
+  readonly share: number;
 }
 ```
 
@@ -1030,215 +1211,5 @@ export interface BehaviorNetTime {
    * @graphNode skip the clock is fed from code
    */
   sample(endpoint: string, sent: number, server: number, received?: number): boolean;
-}
-```
-
-<a id="script-type-behavior-net-objects"></a>
-## `BehaviorNetObjects`
-
-```ts
-/** `ctx.net.objects` — the objects with a network identity, and what moves the ones with a networked transform. */
-export interface BehaviorNetObjects {
-  /**
-   * The object with this network id in the space, or null.
-   * @graphNode skip networked objects are fed from code
-   */
-  find(space: string, netId: number): string | null;
-  /**
-   * Feed snapshots (see `NetSnapshotBatch`) to the space's objects with a networked transform; each is drawn its
-   * delay behind the server's clock. Returns how many were taken (an unknown id, an object without a networked
-   * transform or numbers that are not finite are skipped; said in the play log).
-   * @graphNode skip networked objects are fed from code
-   */
-  snapshots(space: string, batch: NetSnapshotBatch): number;
-  /**
-   * Give the space's objects paths (see `NetPathBatch`): each follows its points at its speed from its start time
-   * on the server's clock, standing on the ground with its transform's `ground`. Returns how many were taken.
-   * @graphNode skip networked objects are fed from code
-   */
-  paths(space: string, batch: NetPathBatch): number;
-  /**
-   * Move the object the local player drives (a networked transform with `predict`) at once, before its server
-   * answers (see `NetPredictMove`): a velocity, or points to walk through at a speed. What its server says later
-   * (`snapshots`, `paths`) corrects it. Returns false (said in the play log) for an unknown id, an object that does
-   * not predict, or a bad move.
-   * @graphNode skip networked objects are fed from code
-   */
-  predict(space: string, netId: number, move: NetPredictMove): boolean;
-  /**
-   * Queue copies of a networked prefab (see `NetSpawnBatch`): each comes in with its network id in the space, at its
-   * start position and facing, with its own property values, as the step's spawn budget allows (a crowd takes a few
-   * steps; `find` names each once it is in). Returns how many were queued (a taken id, a bad entry: skipped, said in
-   * the play log).
-   * @graphNode skip networked objects are fed from code
-   */
-  spawn(space: string, batch: NetSpawnBatch): number;
-  /**
-   * The copies with these network ids leave (at the next step boundary; `find` no longer names them now): a copy
-   * without a script waits in its prefab's pool for a later spawn, one with a script is destroyed. No ids: every copy
-   * of the space, its pools and its queue go (a map change). Returns how many copies (queued ones included).
-   * @graphNode skip networked objects are fed from code
-   */
-  despawn(space: string, netIds?: ArrayLike<number>): number;
-  /**
-   * The waypoints reached, arrivals and corrections of the engine's last move (the step before), of one space or of
-   * all.
-   * @graphNode skip networked objects are fed from code
-   */
-  events(space?: string): readonly NetObjectEvent[];
-}
-```
-
-<a id="script-type-net-message-decoder"></a>
-## `NetMessageDecoder`
-
-```ts
-/** A game's namer of its messages: a short name, or null when it does not know the message. */
-export type NetMessageDecoder = (data: Uint8Array, direction: NetMessageDirection) => string | null | undefined;
-```
-
-<a id="script-type-behavior-player"></a>
-## `BehaviorPlayer`
-
-```ts
-/** One player of the game as scripts read them. */
-export interface BehaviorPlayer {
-  /** Their number, from 1: the same on every machine of the game. */
-  readonly slot: number;
-  /** A short text that stays one person's when they come back to an online game (`local-1`, … for the players at this machine). */
-  readonly id: string;
-  /** The name shown for them ('' for none). */
-  readonly name: string;
-  /** They play on this machine. */
-  readonly local: boolean;
-  /** The character (or other object) they drive now, or null. */
-  readonly entityId: string | null;
-  /**
-   * Their input this step, as `ctx.input` reads the first local player's.
-   * @graphNode skip a script on a player's own character reads that player's input as `ctx.input`
-   */
-  readonly input: BehaviorInputView;
-}
-```
-
-<a id="script-type-player-join-options"></a>
-## `PlayerJoinOptions`
-
-```ts
-/** What `ctx.players.join` takes. */
-export interface PlayerJoinOptions {
-  /** The name shown for them (up to 32 characters). */
-  readonly name?: string;
-}
-```
-
-<a id="script-type-online-state"></a>
-## `OnlineState`
-
-```ts
-/** Where a game stands: 'alone': played on this machine only; 'server': it runs the game for others; otherwise a player's machine, on its way in or playing. */
-export type OnlineState = 'alone' | 'server' | Exclude<JoinState, 'over'>;
-```
-
-<a id="script-type-online-option-value"></a>
-## `OnlineOptionValue`
-
-```ts
-/** A value of one of the game's options (the project's Online play settings). */
-export type OnlineOptionValue = boolean | number | string;
-```
-
-<a id="script-type-online-join-options"></a>
-## `OnlineJoinOptions`
-
-```ts
-/** What `ctx.online.join` takes. */
-export interface OnlineJoinOptions {
-  readonly password?: string;
-  /** The name of the first player at this machine (up to 32 characters; absent: as they are called now). */
-  readonly name?: string;
-}
-```
-
-<a id="script-type-online-host-options"></a>
-## `OnlineHostOptions`
-
-```ts
-/** What `ctx.online.host` takes; what is absent is as the project has it. */
-export interface OnlineHostOptions {
-  /** The game's name in the lists of others (absent: the game's own). */
-  readonly name?: string;
-  /** Who joins has to know it ('' or absent: anybody can). */
-  readonly password?: string;
-  readonly maxPlayers?: number;
-  /** Where others connect (absent: the project's port, or any free one when that is taken). */
-  readonly port?: number;
-  /** Go on from the last game hosted here, when the game keeps saves (absent: yes). */
-  readonly continue?: boolean;
-  /** Values of the game's options, by name. */
-  readonly options?: Readonly<Record<string, OnlineOptionValue>>;
-}
-```
-
-<a id="script-type-online-hosted"></a>
-## `OnlineHosted`
-
-```ts
-/** The game this machine hosts. */
-export interface OnlineHosted {
-  /** `starting`, `open` (others can join), `failed` (`message` says why). */
-  readonly state: 'starting' | 'open' | 'failed';
-  readonly port: number;
-  readonly message: string;
-}
-```
-
-<a id="script-type-online-game-found"></a>
-## `OnlineGameFound`
-
-```ts
-/** A game somebody hosts on the local network. */
-export interface OnlineGameFound {
-  readonly name: string;
-  /** What `ctx.online.join` takes. */
-  readonly address: string;
-  readonly players: number;
-  readonly maxPlayers: number;
-  /** It asks for a password. */
-  readonly locked: boolean;
-  /** It runs the same build of the game: only then can it be joined. */
-  readonly fits: boolean;
-}
-```
-
-<a id="script-type-behavior-ui-view"></a>
-## `BehaviorUiView`
-
-```ts
-/** `ctx.ui.view()`: the view the UI is drawn over. */
-export interface BehaviorUiView {
-  /** CSS px. */
-  readonly width: number;
-  readonly height: number;
-  /** width / height. */
-  readonly aspect: number;
-  /** Device pixels per CSS px. */
-  readonly pixelRatio: number;
-}
-```
-
-<a id="script-type-behavior-ui-event"></a>
-## `BehaviorUiEvent`
-
-```ts
-/** One UI event of this step (from the input frame), as a script reads it. */
-export interface BehaviorUiEvent extends Omit<UiEventRecord, 'secret'> {
-  /**
-   * A password input's submit: `value` is its text, in this step only (a replay reads as many `*`). Recordings,
-   * observations, diagnostics and saves never hold it; keep it out of script state and send it with `{ secret: true }`.
-   */
-  readonly secret?: true;
-  /** Whose it is, by number: the first player at the machine it happened at (1 in a game of one player). A server of an online game hears everybody's. */
-  readonly player: number;
 }
 ```

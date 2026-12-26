@@ -62,11 +62,19 @@ bring in again. Redo does the reverse.
 ## 4. Sliders (step C)
 
 The Inspector of an asset Studio made shows its recipe's settings, read from Studio's catalogue, so a new kind of asset
-needs no change here. While a slider moves, Studio sends a quick shape that the Scene view draws in place of every
-placement; at rest it sends the look with its materials. Nothing is written until **Apply**: then the recipe gets a new
-version, Studio makes the finished files, and they come in as an update (§3). Cancel shows the old asset again.
+needs no change here. The recipe is the one Studio has saved by now; one that is saved nowhere is taken from the receipt.
 
-If other games use the same recipe, Apply asks whether to change it for all or to make this game's own copy.
+- **While a slider moves** the backend asks Studio for a rough shape. The panel shows it by itself, the Scene view in place
+  of every object that uses the asset. Studio's rough shapes stand on the ground and have no names, so the backend gives
+  them the names and the height of the project's own file. Of a pack only the pieces the open scenes show are asked for:
+  each is one request that makes the whole pack again.
+- **Once it rests** (0.7 s) Studio makes the finished asset. The backend checks it and keeps the last three for ten minutes,
+  so that Apply takes the one that was seen.
+- Always the newest settings, one request of each sort at a time: what moved on meanwhile is skipped.
+- **Apply** saves the recipe in Studio as its next version, unless somebody saved another one since it was opened, and
+  writes the files and a receipt as an update does (§3). Cancel draws the old asset again.
+- **Other games** with the same saved recipe: Apply asks whose the change is. For this game alone nothing is saved in
+  Studio; the receipt then holds the recipe and names no saved one.
 
 Edited in Studio only, with one-click updates here: characters, building kits, tile sheets. Not yet: height maps.
 
@@ -86,6 +94,8 @@ running Studio with a throwaway game, then the same editor without the setting, 
 | Step | Contents | Status |
 |---|---|---|
 | A | Clean re-imports (§2) | built |
-| B | Out of date, old beside new, update, undo, MCP (§3) | built; not yet tried: a real game, a building kit against a running Studio, a graphics card |
-| C | Sliders (§4) | next |
-| D | Adding from Studio (§5) | open |
+| B | Out of date, old beside new, update, undo, MCP (§3) | built |
+| C | Sliders (§4) | built |
+| D | Adding from Studio (§5) | next |
+
+Not yet tried: a real game, a building kit or a character against a running Studio, a graphics card.

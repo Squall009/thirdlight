@@ -241,6 +241,8 @@ export interface EntityComponentsV3 extends EntityComponentsV2 {
   characterBody?: import('./character-body').CharacterBodyComponent;
   /** v4 only: it walks to places by itself. */
   walker?: import('./walker').WalkerComponent;
+  /** v4 only: it sees and hears others, and remembers where they were. */
+  senses?: import('./senses').SensesComponent;
   /** v4 only: who decides the object in an online game. */
   sharing?: import('./sharing').SharingComponent;
   /** v4 only: the parts the object's model wears, by slot (`parts.ts`). */

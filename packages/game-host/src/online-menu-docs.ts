@@ -114,7 +114,7 @@ const joining = screen('joining', 'back', [title('{$flow.online.doing}'), button
 const host = screen('host', 'start', [
   title('Host a game'),
   NOTE,
-  row(field('hostName', 'Name', { maxLength: 64, placeholder: '{$flow.online.gameName}' })),
+  row(field('hostName', 'Name', { maxLength: 64 })),
   row(field('hostPassword', 'Password', { maxLength: 128, placeholder: 'none: anybody on the network can join' })),
   row([
     { type: 'text', style: 'onlineText', text: 'Players', size: [LABEL, null] },

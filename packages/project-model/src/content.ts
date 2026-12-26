@@ -11,6 +11,7 @@
 
 import { canonicalEventCues, validateEventCueReferences, validateEventCues } from './event-cues';
 import { canonicalShell, validateShell, validateShellReferences, type GameShell } from './shell';
+import { TAG_NAME_RE } from './tag-name';
 import { canonicalLoadable, ENV_PRESETS_LIST, RESOURCE_KIND_TABLE, validateLoadable } from './loadable';
 import { canonicalSaveSchema, validateQualityBindings, validateSaveSchema } from './save-schema';
 import { qualityLevelsOf } from './quality-levels';
@@ -386,9 +387,6 @@ function validateContentV3Value(doc: Record<string, unknown>, version: 3 | 4 = 3
   NORMALIZED.add(canonical);
   return { errors, doc: canonical };
 }
-
-/** A tag name — a letter, then letters, digits, `_` or `-`; 1–32 characters. */
-export const TAG_NAME_RE = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/;
 
 /**
  * The tag registry — at most 32 `{ bit, name }` entries, each

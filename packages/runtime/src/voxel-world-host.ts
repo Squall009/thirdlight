@@ -332,15 +332,22 @@ export interface VoxelFoci {
 const IDENTITY = Object.freeze({ x: 0, y: 0, z: 0, w: 1 });
 const toCells = (p: readonly number[]): Focus => ({ x: p[0]! / VOXEL_SIZE_M, y: p[1]! / VOXEL_SIZE_M, z: p[2]! / VOXEL_SIZE_M });
 
-/** The id of a chunk's body of cells drawn nowhere (`voxel:<world>:undrawn:cx,cy,cz`; a world's name holds no colon). */
+/** What the ids of a voxel world's bodies start with, before the world's name (which holds no colon) and a colon. */
+const VOXEL_BODY = 'voxel:';
+/** The id of a chunk's body of cells drawn nowhere (`voxel:<world>:undrawn:cx,cy,cz`). */
 const UNDRAWN_BODY = ':undrawn:';
+
+/** The voxel world a physics collider belongs to (null: it is none of one). */
+export function voxelWorldOf(id: string): string | null {
+  return id.startsWith(VOXEL_BODY) ? id.slice(VOXEL_BODY.length, id.indexOf(':', VOXEL_BODY.length)) : null;
+}
 
 /**
  * Whether a physics collider id is a voxel world's body of cells drawn nowhere (a barrier): a camera looks through
  * it; characters, bodies and scripts' queries still meet it.
  */
 export function isUndrawnBody(id: string): boolean {
-  return id.startsWith('voxel:') && id.includes(UNDRAWN_BODY);
+  return id.startsWith(VOXEL_BODY) && id.includes(UNDRAWN_BODY);
 }
 
 /**

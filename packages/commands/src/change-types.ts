@@ -114,6 +114,8 @@ export type V3OwnedComponent =
   | 'characterBody'
   /** v4 scenes only: it walks to places by itself. */
   | 'walker'
+  /** v4 scenes only: it sees and hears others. */
+  | 'senses'
   /** v4 scenes only: who decides the object in an online game. */
   | 'sharing';
 

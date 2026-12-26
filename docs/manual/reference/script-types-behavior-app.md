@@ -1,8 +1,68 @@
-# Script API types (from `BehaviorDialogue`)
+# Script API types (from `BehaviorApp`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-app"></a>
+## `BehaviorApp`
+
+```ts
+/**
+ * `ctx.app`: whether this build can close itself, and the request to do so.
+ * `canQuit` is true only on a desktop build outside Play; a browser export and
+ * Play read false.
+ */
+export interface BehaviorApp {
+  /**
+   * True only on a desktop build outside Play.
+   * @graphNode Can quit
+   */
+  readonly canQuit: boolean;
+  /**
+   * Request that the application quit after this step finishes and pending
+   * saves settle. Calling it again in the same run returns `{ ok: true }` and
+   * adds no second request. Outside a desktop build it records nothing and
+   * returns `{ ok: false, code: 'cannot_quit' }`.
+   * @graphNode skip returns an ok/code union that has no graph type yet
+   */
+  quit(): AppQuitResult;
+}
+```
+
+<a id="script-type-behavior-lighting"></a>
+## `BehaviorLighting`
+
+```ts
+/**
+ * `ctx.lighting`: the lighting the page draws on this device — the quality
+ * level's lighting tier and whether the light has settled after a load or a
+ * change (a lamp switched, a block dug, time of day). Presentation, as
+ * `ctx.stats`: measured by the page, not in the digest or a save.
+ */
+export interface BehaviorLighting {
+  /**
+   * The lighting tier: 'low' (saved light only, always on WebGL 2), 'medium' or 'high' (live).
+   * @graphNode Lighting tier
+   */
+  readonly tier: 'low' | 'medium' | 'high';
+  /**
+   * The static surfaces' light is computed live on this device.
+   * @graphNode Lighting live
+   */
+  readonly live: boolean;
+  /**
+   * The lighting has caught up (live: nothing left to light again; saved: the saved light read).
+   * @graphNode Lighting settled
+   */
+  readonly settled: boolean;
+  /**
+   * True in the first step after the lighting settled (the event: a loading screen may lift then); false in every other step.
+   * @graphNode Lighting just settled
+   */
+  readonly justSettled: boolean;
+}
+```
 
 <a id="script-type-behavior-dialogue"></a>
 ## `BehaviorDialogue`
@@ -470,6 +530,55 @@ export interface ImpactEventRecord {
   readonly point: readonly [number, number, number];
   /** Unit vector from the other side toward `entity`. */
   readonly normal: readonly [number, number, number];
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-walk-event-record"></a>
+## `WalkEventRecord`
+
+```ts
+/** A walker got where it was sent, or finds no way there (in `ctx.events`, seen in the step after). */
+export interface WalkEventRecord {
+  readonly type: 'arrived' | 'blocked';
+  /** The walker. */
+  readonly entity: string;
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-notice-event-record"></a>
+## `NoticeEventRecord`
+
+```ts
+/** Somebody noticed somebody, lost sight of them, or forgot them (in `ctx.events`, seen in the step after). */
+export interface NoticeEventRecord {
+  readonly type: 'noticed' | 'lost' | 'forgotten';
+  /** Who noticed, lost or forgot. */
+  readonly entity: string;
+  /** Whom. */
+  readonly other: string;
+  /** Where their feet are as far as it knows (world metres). */
+  readonly at: readonly [number, number, number];
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-heard-event-record"></a>
+## `HeardEventRecord`
+
+```ts
+/** Somebody heard a noise (in `ctx.events`, seen in the step after). */
+export interface HeardEventRecord {
+  readonly type: 'heard';
+  /** Who heard it. */
+  readonly entity: string;
+  /** Who made it ('': nobody in particular). */
+  readonly other: string;
+  /** Where it came from (world metres). */
+  readonly at: readonly [number, number, number];
+  /** What it was, as whoever made it called it. */
+  readonly name: string;
   readonly stepIndex: number;
 }
 ```
@@ -1212,118 +1321,5 @@ export interface PatrolEventRecord {
   /** The direction it walks in now (a unit vector). */
   readonly direction: readonly [number, number, number];
   readonly stepIndex: number;
-}
-```
-
-<a id="script-type-walk-event-record"></a>
-## `WalkEventRecord`
-
-```ts
-/** A walker got where it was sent, or finds no way there (in `ctx.events`, seen in the step after). */
-export interface WalkEventRecord {
-  readonly type: 'arrived' | 'blocked';
-  /** The walker. */
-  readonly entity: string;
-  readonly stepIndex: number;
-}
-```
-
-<a id="script-type-collect-event-record"></a>
-## `CollectEventRecord`
-
-```ts
-/** A collectible was collected (by the character) or came back. */
-export interface CollectEventRecord {
-  readonly type: 'collected' | 'restored';
-  readonly entity: string;
-  readonly counter: string;
-  /** collected: what it added (restored: 0). */
-  readonly amount: number;
-  /** collected: the object that collected it ('' on restored). */
-  readonly by: string;
-  readonly stepIndex: number;
-}
-```
-
-<a id="script-type-fluid-event-record"></a>
-## `FluidEventRecord`
-
-```ts
-/**
- * A body or character went into a fluid or came out of it (seen in the step after it happened, in `ctx.events` of
- * the scripts owning the object and in `ctx.water.events()`). Its lowest point is what crosses: a character's feet,
- * a gravity body's underside, the origin of another object with an `interactor` (what scripts move); it counts as in a tenth of a metre under the cells' level and out a tenth over it, so a
- * body bobbing at the surface does not go in and out.
- */
-export interface FluidEventRecord {
-  readonly type: 'fluidEnter' | 'fluidLeave';
-  /** The object. */
-  readonly entity: string;
-  /** The fluid's voxel material id. */
-  readonly material: number;
-  /** Where it crossed: its lowest point's x and z, the surface's height with the waves (world metres). */
-  readonly point: readonly [number, number, number];
-  /** Its speed along Y as it crossed (m/s; negative: falling in). */
-  readonly speed: number;
-  readonly stepIndex: number;
-}
-```
-
-<a id="script-type-behavior-random-stream"></a>
-## `BehaviorRandomStream`
-
-```ts
-/**
- * One seeded random number stream (`ctx.random`, `ctx.random.stream(name)`).
- * Replay-safe: the numbers come from the project's `random_seed` setting mixed with the
- * script id, the object's id and the stream name, and advance only when drawn — a replay,
- * the simulation worker and the page all draw the same numbers. Each new run starts over.
- */
-export interface BehaviorRandomStream {
-  /**
-   * A number in [0, 1) (a multiple of 2^-32).
-   * @graphNode Seeded random
-   */
-  next(): number;
-  /**
-   * A number in [min, max).
-   * @graphNode Seeded random range
-   * @graphDefault max 1
-   */
-  range(min: number, max: number): number;
-  /**
-   * A whole number from `min` to `max`, both included (the bounds are rounded inward).
-   * @graphNode Seeded random integer
-   * @graphDefault max 6
-   */
-  int(min: number, max: number): number;
-  /**
-   * True with probability `p` (0: never, 1: always).
-   * @graphNode Seeded chance
-   * @graphDefault p 0.5
-   */
-  chance(p: number): boolean;
-  /**
-   * One item of `list` chosen evenly, or `undefined` when it is empty.
-   * @graphNode skip a list's random item is Seeded random integer with the list's Get item
-   */
-  pick<T>(list: readonly T[]): T | undefined;
-}
-```
-
-<a id="script-type-body-motion"></a>
-## `BodyMotion`
-
-```ts
-/** How an object with a physics body or a character body moves (`ctx.body.get`). */
-export interface BodyMotion {
-  /** m/s. */
-  readonly velocity: readonly [number, number, number];
-  /** rad/s about each world axis. */
-  readonly spin: readonly [number, number, number];
-  /** kg (its parts' included). */
-  readonly weight: number;
-  /** It came to rest: nothing moves it until something touches it (a person: nobody pushes it, and it stands where it belongs). */
-  readonly asleep: boolean;
 }
 ```

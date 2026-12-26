@@ -34,7 +34,7 @@ The group this object's behavior belongs to. A game mode lists the groups that t
 <a id="component-sharing"></a>
 ## sharing — Online sharing
 
-Who decides this object, and what is below it, in an online game. Without it an object is shared when the game turns on it (it moves by itself, has health, can be collected, a player drives it) and is each machine's own otherwise. Add it to share an object only a script moves, or to leave one out.
+Who decides this object, and what is below it, in an online game. Without it an object is shared when the game turns on it (it moves by itself, has health, can be collected, notices others, a player drives it) and is each machine's own otherwise. Add it to share an object only a script moves, or to leave one out.
 
 - Category: Scripting
 - Added: from "+ Add component", starting as `{}`

@@ -1,0 +1,435 @@
+# Script API types (from `NetPathBatch`)
+
+_Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
+
+Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-net-path-batch"></a>
+## `NetPathBatch`
+
+```ts
+/**
+ * Paths for `ctx.net.objects.paths`, as typed arrays (any array of numbers is taken): `n` objects.
+ *
+ * - `ids` — n network ids;
+ * - `starts` — n server times (ms) at which each leaves its first point;
+ * - `speeds` — n speeds (m/s);
+ * - `counts` — n point counts (1–64 each);
+ * - `points` — 3 × (the counts' sum) numbers, x, y, z per point, each path's points in turn (world metres; with the
+ *   transform's `ground`, y only seeds where the surface is looked for);
+ * - `facings` — optional, n yaws (radians about +Y, 0 facing +Z); NaN (or absent): it faces along its travel.
+ */
+export interface NetPathBatch {
+  readonly ids: ArrayLike<number>;
+  readonly starts: ArrayLike<number>;
+  readonly speeds: ArrayLike<number>;
+  readonly counts: ArrayLike<number>;
+  readonly points: ArrayLike<number>;
+  readonly facings?: ArrayLike<number>;
+}
+```
+
+<a id="script-type-net-predict-move"></a>
+## `NetPredictMove`
+
+```ts
+/** A predicted move: a velocity, or points to walk through at a speed. */
+export interface NetPredictMove {
+  /** Metres a second, x y z (with the transform's `ground`, y is the surface's). `[0, 0, 0]` stops it. */
+  readonly velocity?: ArrayLike<number>;
+  /** Points to walk through from where it stands, x y z in turn (1–64 points). */
+  readonly points?: ArrayLike<number>;
+  /** The walk's speed (m/s), with `points`. */
+  readonly speed?: number;
+  /** A set yaw (radians about +Y, 0 facing +Z); absent: it faces its travel. */
+  readonly facing?: number;
+}
+```
+
+<a id="script-type-net-spawn-batch"></a>
+## `NetSpawnBatch`
+
+```ts
+/**
+ * Copies for `ctx.net.objects.spawn`, as arrays (typed or not): `n` copies of one prefab.
+ *
+ * - `prefab` — the prefab's id (its root has a `netObject`; the copies take its space and these ids);
+ * - `ids` — n network ids;
+ * - `positions` — 3n numbers, each copy's root position x, y, z (world metres);
+ * - `yaws` — optional, n yaws (radians about +Y, 0 facing +Z), or `rotations` — optional, 4n quaternion numbers;
+ *   neither: the prefab root's rotation;
+ * - `properties` — optional, n objects (or null): each copy's root script's property values over the prefab's.
+ */
+export interface NetSpawnBatch {
+  readonly prefab: string;
+  readonly ids: ArrayLike<number>;
+  readonly positions: ArrayLike<number>;
+  readonly yaws?: ArrayLike<number>;
+  readonly rotations?: ArrayLike<number>;
+  readonly properties?: readonly (Readonly<Record<string, unknown>> | null | undefined)[];
+}
+```
+
+<a id="script-type-net-object-event"></a>
+## `NetObjectEvent`
+
+```ts
+/**
+ * A waypoint reached or a path's end arrived at, in the step the server's time reached it; or a predicted object
+ * corrected by its server.
+ */
+export interface NetObjectEvent {
+  readonly space: string;
+  readonly netId: number;
+  /** The object. */
+  readonly entity: string;
+  /**
+   * 'waypoint': it reached the path's point `index`; 'arrived': it reached the path's last point; 'corrected': its
+   * server put a predicted object elsewhere (`error` metres; `snapped`: at once, past its correction distance).
+   */
+  readonly kind: 'waypoint' | 'arrived' | 'corrected';
+  /** The point's index in the path (the last one's for an arrival; -1 for a correction). */
+  readonly index: number;
+  /** A correction's distance (m). */
+  readonly error?: number;
+  /** A correction put it there at once. */
+  readonly snapped?: boolean;
+}
+```
+
+<a id="script-type-net-message-direction"></a>
+## `NetMessageDirection`
+
+```ts
+export type NetMessageDirection = 'in' | 'out';
+```
+
+<a id="script-type-join-state"></a>
+## `JoinState`
+
+```ts
+/** 'connecting': no answer yet; 'loading': let in, the run is being loaded; 'in': playing; 'lost': the connection is gone and tried again; 'over': out. */
+export type JoinState = 'connecting' | 'loading' | 'in' | 'lost' | 'over';
+```
+
+<a id="script-type-entity-write-code"></a>
+## `EntityWriteCode`
+
+```ts
+/** Why a write was refused: the descriptor check's codes and the runtime's. */
+export type EntityWriteCode =
+  | ScriptWriteCode
+  | 'entity_unknown'
+  | 'component_missing'
+  | 'entity_physics'
+  | 'entity_camera'
+  | 'entity_character'
+  | 'entity_static'
+  | 'entity_driven'
+  | 'material_parameter'
+  | 'material_unknown'
+  | 'write_limit'
+  | PartWriteCode;
+```
+
+<a id="script-type-property-type"></a>
+## `PropertyType`
+
+```ts
+export type PropertyType =
+  | 'number'
+  | 'boolean'
+  | 'string'
+  | 'enum'
+  | 'vec3'
+  | 'entityRef'
+  | 'assetRef';
+```
+
+<a id="script-type-property-bounds"></a>
+## `PropertyBounds`
+
+```ts
+export interface PropertyBounds {
+  min: Vec3;
+  max: Vec3;
+}
+```
+
+<a id="script-type-property-visibility"></a>
+## `PropertyVisibility`
+
+```ts
+/** Declared-property visibility (Unity-like public/private). */
+export type PropertyVisibility = 'public' | 'private';
+```
+
+<a id="script-type-save-storage-codes"></a>
+## `SAVE_STORAGE_CODES`
+
+```ts
+/**
+ * Why the player's storage refused a write, for the game's own message
+ * (the browser's text is the result's `reason`): the disk or the site's
+ * quota is full, the page has no storage (IndexedDB off, a private window
+ * that refuses it), or any other refusal.
+ */
+export const SAVE_STORAGE_CODES: readonly ["storage_full", "storage_unavailable", "storage_failed"];
+```
+
+<a id="script-type-save-section"></a>
+## `SaveSection`
+
+```ts
+export type SaveSection = (typeof SAVE_SECTIONS)[number];
+```
+
+<a id="script-type-world-save"></a>
+## `WorldSave`
+
+```ts
+/**
+ * Where the play stands in a save — the scenes loaded (in load
+ * order), the spawn respawns use, the game shell's scene list entry (-1:
+ * none) and the character (the controller's object) with its velocity (m/s)
+ * and the way it faces (degrees about +Y, as
+ * `characterState().facing` reads it; older saves have none), or null
+ * without a character. With several player controllers `character` is the
+ * first's and `characters` holds the others by their object (absent: a save
+ * of one player, or an older one — the others stay where they are).
+ */
+export interface WorldSave {
+  readonly scenes: readonly string[];
+  readonly activeSpawn: string | null;
+  readonly listedScene: number;
+  readonly character: SavedCharacter | null;
+  readonly characters?: Readonly<Record<string, SavedCharacter>>;
+}
+```
+
+<a id="script-type-plane-axis"></a>
+## `PlaneAxis`
+
+```ts
+export type PlaneAxis = (typeof PLANE_AXES)[number];
+```
+
+<a id="script-type-parkour-move"></a>
+## `ParkourMove`
+
+```ts
+export type ParkourMove = (typeof PARKOUR_MOVES)[number];
+```
+
+<a id="script-type-gamepad-families"></a>
+## `GAMEPAD_FAMILIES`
+
+```ts
+/** The gamepad families glyphs distinguish (detected from the pad's id). */
+export const GAMEPAD_FAMILIES: readonly ["xbox", "playstation", "switch", "generic"];
+```
+
+<a id="script-type-input-binding-device"></a>
+## `InputBindingDevice`
+
+```ts
+/** Where a binding comes from. */
+export type InputBindingDevice = 'keyboard' | 'mouse' | 'gamepad';
+```
+
+<a id="script-type-debug-command-arg-type"></a>
+## `DebugCommandArgType`
+
+```ts
+/** The type of a debug command argument. */
+export type DebugCommandArgType = 'number' | 'string' | 'boolean';
+```
+
+<a id="script-type-voxel-region-kind"></a>
+## `VoxelRegionKind`
+
+```ts
+/**
+ * What a region is to a game: a `room` (enclosed: complete, nothing of it under open sky, not at the world's edge),
+ * the `outdoors` (some cell of it under open sky), a `portal` (a door or window opening between regions), or
+ * `unknown` (it reaches space not loaded yet, or the world's edge: not a room, not known to be outdoors).
+ */
+export type VoxelRegionKind = 'room' | 'outdoors' | 'portal' | 'unknown';
+```
+
+<a id="script-type-voxel-surface-water"></a>
+## `VoxelSurfaceWater`
+
+```ts
+/** The water standing on a surface (`surfaceAt`). */
+export interface VoxelSurfaceWater {
+  /** The water's top (world metres). */
+  readonly top: number;
+  /** The top less the surface's height (metres). */
+  readonly depth: number;
+  /** The liquid's material id. */
+  readonly material: number;
+}
+```
+
+<a id="script-type-voxel-surface-gas"></a>
+## `VoxelSurfaceGas`
+
+```ts
+/** The lowest bank of gas (fog, smoke) in the open space over a surface (`surfaceAt`). */
+export interface VoxelSurfaceGas {
+  /** Its lowest cell's floor and its highest cell's top (world metres). */
+  readonly bottom: number;
+  readonly top: number;
+  /** The mean density of its cells, 0 … 1 of its material's full density. */
+  readonly density: number;
+  /** The gas's material id. */
+  readonly material: number;
+}
+```
+
+<a id="script-type-voxel-material-use"></a>
+## `VoxelMaterialUse`
+
+```ts
+export type VoxelMaterialUse = (typeof VOXEL_MATERIAL_USES)[number];
+```
+
+<a id="script-type-resolved-physical"></a>
+## `ResolvedPhysical`
+
+```ts
+/** A material's physics with every number filled in, as the game and the engine read it. */
+export interface ResolvedPhysical {
+  /** The profile it came from (absent: none named). */
+  readonly profile?: string;
+  readonly density: number;
+  readonly friction: number;
+  readonly restitution: number;
+  /** Absent: not a liquid (no profile or override gives one). */
+  readonly flowRate?: number;
+}
+```
+
+<a id="script-type-material-game-data"></a>
+## `MaterialGameData`
+
+```ts
+/** Opaque game data (any JSON within the kit format's depth bound). */
+export type MaterialGameData = GameDataJson;
+```
+
+<a id="script-type-climb-mark"></a>
+## `ClimbMark`
+
+```ts
+export interface ClimbMark {
+  /** The edges along its top can be grabbed (absent: true). */
+  ledges?: boolean;
+  /** Its sides can be climbed (absent: false). */
+  walls?: boolean;
+  /** A character jumps over it where it is low enough (absent: true). */
+  vault?: boolean;
+}
+```
+
+<a id="script-type-voxel-refused"></a>
+## `VoxelRefused`
+
+```ts
+/** A change or restore not made, and why. */
+export interface VoxelRefused {
+  readonly ok: false;
+  readonly reason: VoxelRefusal;
+  readonly message: string;
+}
+```
+
+<a id="script-type-script-write-code"></a>
+## `ScriptWriteCode`
+
+```ts
+/** Why a write was refused (the runtime adds its own: see runtime `EntityWriteCode`). */
+export type ScriptWriteCode = 'component_unknown' | 'patch_invalid' | 'field_unknown' | 'field_not_writable' | 'field_not_applicable' | 'field_value';
+```
+
+<a id="script-type-part-write-code"></a>
+## `PartWriteCode`
+
+```ts
+/** Why a slot write was refused. */
+export type PartWriteCode = 'entity_unknown' | 'part_no_rig' | 'part_slot' | 'part_unknown' | 'part_not_for_rig';
+```
+
+<a id="script-type-vec3"></a>
+## `Vec3`
+
+```ts
+/** Three finite numbers (meters), in canonical order. */
+export type Vec3 = [number, number, number];
+```
+
+<a id="script-type-save-sections"></a>
+## `SAVE_SECTIONS`
+
+```ts
+export const SAVE_SECTIONS: readonly ["grid", "materials", "spawned", "storage", "environment", "dialogue", "components", "world"];
+```
+
+<a id="script-type-saved-character"></a>
+## `SavedCharacter`
+
+```ts
+/** A player controller's place in a save: position, velocity (m/s) and, in 3D, its facing (degrees). */
+export interface SavedCharacter {
+  readonly position: readonly [number, number, number];
+  readonly velocity: readonly [number, number, number];
+  readonly facing?: number;
+}
+```
+
+<a id="script-type-plane-axes"></a>
+## `PLANE_AXES`
+
+```ts
+/** The world axes a plane's normal may lie along (Y is "up", so a plane through it would be a floor). */
+export const PLANE_AXES: readonly ["x", "z"];
+```
+
+<a id="script-type-parkour-moves"></a>
+## `PARKOUR_MOVES`
+
+```ts
+/**
+ * What a character does with its hands: `grab` (it catches an edge or a
+ * wall), `hang` (it holds an edge, still or moving along it), `corner` (it
+ * goes round a corner of what it holds), `climbUp` (onto a top), `jumpUp` (up
+ * a wall to an edge), `leap` (from one hold to the next), `wall` (it climbs a
+ * wall) or `vault` (over an obstacle or onto it). An animator is told which
+ * by its place in this list, counted from 1.
+ */
+export const PARKOUR_MOVES: readonly ["grab", "hang", "corner", "climbUp", "jumpUp", "leap", "wall", "vault"];
+```
+
+<a id="script-type-voxel-material-uses"></a>
+## `VOXEL_MATERIAL_USES`
+
+```ts
+/** What a voxel material is used for. */
+export const VOXEL_MATERIAL_USES: readonly ["construction", "terrain", "liquid", "gas"];
+```
+
+<a id="script-type-game-data-json"></a>
+## `GameDataJson`
+
+```ts
+export type GameDataJson = null | boolean | number | string | GameDataJson[] | { [key: string]: GameDataJson };
+```
+
+<a id="script-type-voxel-refusal"></a>
+## `VoxelRefusal`
+
+```ts
+/** Why a change was not made (nothing was written). */
+export type VoxelRefusal = 'no_world' | 'not_resident' | 'invalid';
+```

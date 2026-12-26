@@ -17,6 +17,7 @@ import type { EntityFieldsSave } from '../entity-access';
 import type { MaterialSaveEntry } from '../material-params';
 import type { CharacterTold } from '../player-controllers';
 import { entityLookOf, type EntityLook } from '../primitives';
+import { isSensedTold, type SeenAs, type SensedTold } from '../senses';
 import type { SocketRide } from '../sockets';
 import { spriteRecordProblem, type SpriteTold } from '../sprite-system';
 import { WALK_STATUSES } from '../walker-api';
@@ -77,7 +78,7 @@ type StateOwners = Pick<OnlineGame, 'sim' | 'chars' | 'blocks' | 'entityAccess' 
 
 export function onlineState(own: StateOwners): OnlineState {
   const { entityAccess, materials, sockets, animators, saveStore, dialogue } = own;
-  const { controllers, walkers } = own.chars;
+  const { controllers, walkers, senses } = own.chars;
   const { sprites } = animators;
   const prims = (): GameplayBlocks['primitives'] | undefined => own.blocks()?.primitives;
   const steps = (ms: number): number => Math.max(0, Math.round((ms / 1000) * own.sim.hz));
@@ -146,6 +147,22 @@ export function onlineState(own: StateOwners): OnlineState {
         now: (id) => walkers.tells(id),
         fits: (v) => Array.isArray(v) && v.length === 2 && (WALK_STATUSES as readonly unknown[]).includes(v[0]) && (v[1] === null || areNumbers(v[1], 3)),
         become: (id, v) => walkers.follow(id, v),
+      }),
+      part<readonly SensedTold[]>('senses', {
+        has: (id) => senses.has(id),
+        plain: (id) => senses.knows(id).what.length === 0,
+        mark: (id) => senses.knows(id).mark,
+        now: (id) => senses.knows(id).what,
+        fits: isSensedTold,
+        become: (id, v) => senses.follow(id, v),
+      }),
+      part<SeenAs>('seenAs', {
+        has: () => true,
+        plain: (id) => senses.seenAs(id).join() === ',1',
+        mark: (id) => senses.seenAs(id).join(),
+        now: (id) => senses.seenAs(id),
+        fits: (v) => Array.isArray(v) && v.length === 2 && (v[0] === null || isNumber(v[0])) && isNumber(v[1]),
+        become: (id, v) => senses.followSeenAs(id, v),
       }),
       part<EntityLook | null>('look', {
         has: () => true,

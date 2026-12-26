@@ -31,6 +31,18 @@ export interface BehaviorNav {
    */
   readonly paths: readonly NavPathAnswer[];
   /**
+   * Asks for places somebody at `from` can go to (world metres): the nearest by the way there, unless the options say
+   * otherwise. With them it finds cover: out of sight of those one hides from, and where one sees them after a step
+   * aside. Returns the question's id, answered in `ctx.nav.places` at a later step, most within a few tenths of a second.
+   * @graphNode skip the options and the places found are objects and lists, which a graph cannot take yet
+   */
+  findPlaces(from: readonly [number, number, number], options?: NavPlacesOptions): number;
+  /**
+   * The places (`findPlaces`) found by this step's start, in the order asked.
+   * @graphNode skip places are objects, which a graph output cannot take yet
+   */
+  readonly places: readonly NavPlacesAnswer[];
+  /**
    * The place nearest to a point where a walker can stand, at most `within` metres away (default 2, at most 5), on
    * the floor. Null when there is none, or the floor there has not been read yet: the first time somebody asks about
    * a place that takes a few steps. `radius` and `height` are the walker's, as for `findPath`.
@@ -94,6 +106,81 @@ export interface BehaviorWalker {
    * @graphPure
    */
   get(entityId: string): WalkerState | null;
+}
+```
+
+<a id="script-type-behavior-senses"></a>
+## `BehaviorSenses`
+
+```ts
+/**
+ * Those who notice others by themselves (the `senses` component): whom they
+ * see and how sure they are, what they hear, and where they saw or heard
+ * somebody last. `ctx.events` has `noticed` when one comes to see somebody
+ * and is sure of it, `lost` when they are out of sight, `forgotten` when one
+ * has not seen or heard them for as long as one remembers, and `heard` for a
+ * noise. What they do then is up to your scripts.
+ *
+ * Whoever looks out does so ten times a second. Every call answers false or
+ * null for an object without the component.
+ */
+export interface BehaviorSenses {
+  /**
+   * Whom somebody has on their mind most (null: nobody): the nearest of those it sees and has noticed, else whom it
+   * noticed and saw or heard last, else whom it is surest of.
+   * @graphNode Whom somebody has noticed
+   * @graphPure
+   */
+  best(entityId: string): SensedOther | null;
+  /**
+   * What somebody knows of one other (null: nothing).
+   * @graphNode What somebody knows of another
+   * @graphPure
+   */
+  of(entityId: string, other: string): SensedOther | null;
+  /**
+   * All it knows of, in the order `best` goes by.
+   * @graphNode skip a list of objects, which a graph output cannot take yet
+   */
+  all(entityId: string): readonly SensedOther[];
+  /**
+   * Somebody or something makes a noise at a point (world metres), which carries `reach` metres: who has the component
+   * and is nearer hears it, one with sharp ears from further away. Walls take half of that, unless one sees where it
+   * comes from. `name` says what it was (at most 64 characters), `from` who made it: whoever looks out for them knows
+   * then where they are, without being sure.
+   * @graphNode Make a noise
+   */
+  noise(at: readonly [number, number, number], reach: number, name?: string, from?: string): boolean;
+  /**
+   * Somebody is told of somebody: where they are (their place now when `at` is absent), and how sure that is (0 to 1,
+   * default 1). A guard who has noticed somebody tells the others.
+   * @graphNode Tell of somebody
+   */
+  tell(entityId: string, other: string, at?: readonly [number, number, number] | null, sure?: number): boolean;
+  /**
+   * Somebody forgets somebody, or everybody. No event tells of it.
+   * @graphNode Forget somebody
+   */
+  forget(entityId: string, other?: string): boolean;
+  /**
+   * Somebody looks at a point (world metres), as far as they turn their head (75° to each side), until they are told to
+   * look at another one; without a point they look where they face again. Their model does not turn its head by itself:
+   * an animator's look-at does.
+   * @graphNode Look at a point
+   */
+  look(entityId: string, at?: readonly [number, number, number] | null): boolean;
+  /**
+   * Any object, with the component or not, is so tall just now (m; without a height as tall as its body again): who
+   * crouches or lies shows less of themselves, and sees from lower down. A player's height is known by itself.
+   * @graphNode Be as tall as
+   */
+  crouch(entityId: string, height?: number | null): boolean;
+  /**
+   * How easily any object is noticed (0 to 10, 1 at first): in the dark or in a bush less, in a bright light more. At 0
+   * nobody sees it.
+   * @graphNode Be easy to notice
+   */
+  visible(entityId: string, ease: number): boolean;
 }
 ```
 
@@ -1007,65 +1094,5 @@ export interface SystemFamilies {
    * @graphNode Operating system
    */
   readonly os: SystemOs;
-}
-```
-
-<a id="script-type-behavior-app"></a>
-## `BehaviorApp`
-
-```ts
-/**
- * `ctx.app`: whether this build can close itself, and the request to do so.
- * `canQuit` is true only on a desktop build outside Play; a browser export and
- * Play read false.
- */
-export interface BehaviorApp {
-  /**
-   * True only on a desktop build outside Play.
-   * @graphNode Can quit
-   */
-  readonly canQuit: boolean;
-  /**
-   * Request that the application quit after this step finishes and pending
-   * saves settle. Calling it again in the same run returns `{ ok: true }` and
-   * adds no second request. Outside a desktop build it records nothing and
-   * returns `{ ok: false, code: 'cannot_quit' }`.
-   * @graphNode skip returns an ok/code union that has no graph type yet
-   */
-  quit(): AppQuitResult;
-}
-```
-
-<a id="script-type-behavior-lighting"></a>
-## `BehaviorLighting`
-
-```ts
-/**
- * `ctx.lighting`: the lighting the page draws on this device — the quality
- * level's lighting tier and whether the light has settled after a load or a
- * change (a lamp switched, a block dug, time of day). Presentation, as
- * `ctx.stats`: measured by the page, not in the digest or a save.
- */
-export interface BehaviorLighting {
-  /**
-   * The lighting tier: 'low' (saved light only, always on WebGL 2), 'medium' or 'high' (live).
-   * @graphNode Lighting tier
-   */
-  readonly tier: 'low' | 'medium' | 'high';
-  /**
-   * The static surfaces' light is computed live on this device.
-   * @graphNode Lighting live
-   */
-  readonly live: boolean;
-  /**
-   * The lighting has caught up (live: nothing left to light again; saved: the saved light read).
-   * @graphNode Lighting settled
-   */
-  readonly settled: boolean;
-  /**
-   * True in the first step after the lighting settled (the event: a loading screen may lift then); false in every other step.
-   * @graphNode Lighting just settled
-   */
-  readonly justSettled: boolean;
 }
 ```

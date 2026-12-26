@@ -35,7 +35,7 @@ import {
 import { MAX_PREFAB_DEPTH, MAX_PREFAB_ENTITIES } from './content-limits';
 import { limitsError, sortedRecord } from './content-helpers';
 import { canonicalPlaneField, planeLockOf, type PlaneLock } from './plane-lock';
-import { colliderCameraField } from './collider-fields';
+import { colliderCameraField, colliderSightField } from './collider-fields';
 import { colliderDepthField } from './shape-2d-3d';
 import { isPrefabLink, PART_PATH_SEPARATOR, validatePrefabLink, type PrefabLinkComponent } from './prefab-links';
 
@@ -325,7 +325,7 @@ function canonicalPrefabEntity(e: PrefabEntity): PrefabEntity {
   }
   // v4: the gameplay components, canonical as on a scene entity (a free collider writes no plane).
   const x = e.components;
-  if (x.collider !== undefined) components.collider = { shape: canonicalCollider(x.collider), ...(x.collider.oneWay === true ? { oneWay: true as const } : {}), ...(Array.isArray(x.collider.layers) ? { layers: [...x.collider.layers] } : {}), ...prefabPlane(x.collider), ...colliderDepthField(x.collider), ...colliderCameraField(x.collider) };
+  if (x.collider !== undefined) components.collider = { shape: canonicalCollider(x.collider), ...(x.collider.oneWay === true ? { oneWay: true as const } : {}), ...(Array.isArray(x.collider.layers) ? { layers: [...x.collider.layers] } : {}), ...prefabPlane(x.collider), ...colliderDepthField(x.collider), ...colliderCameraField(x.collider), ...colliderSightField(x.collider) };
   if (x.surface !== undefined) components.surface = canonicalSurface(x.surface);
   if (x.materials !== undefined) components.materials = canonicalMaterialMapping(x.materials);
   if (x.animator !== undefined) components.animator = canonicalAnimatorComponent(x.animator);

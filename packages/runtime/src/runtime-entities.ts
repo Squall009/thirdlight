@@ -41,6 +41,7 @@ import type { BehaviorSpawnControl, SimEntityData, SimulationPhaseModule } from 
 import type { RuntimeViews } from './views';
 import type { RuntimeVoxels } from './voxel-worlds';
 import type { RuntimeSplines } from './splines';
+import type { SensesSystem } from './senses';
 import type { WalkerSystem } from './walkers';
 
 /** The parts an object reaches, and the scene set's two answers about spawned copies. */
@@ -53,6 +54,7 @@ export interface EntityHost {
   readonly people: CharacterBodySystem;
   /** Those who walk by themselves. */
   readonly walkers: WalkerSystem;
+  readonly senses: SensesSystem;
   /** The plane locks scripts set (an object that leaves the game drops its own). */
   readonly planes: PlaneLocks;
   readonly splines: RuntimeSplines;
@@ -227,6 +229,7 @@ export class RuntimeEntities {
     host.blocks?.add(frozen);
     host.people.track(frozen);
     host.walkers.track(frozen);
+    host.senses.track(frozen);
     host.netObjects.add(frozen);
     host.views.add(frozen);
     // Their models and authored sockets (resolved at the end of the step).
@@ -317,6 +320,7 @@ export class RuntimeEntities {
     host.colliders.forget(ids);
     host.bodies.forget(ids);
     host.walkers.forget(ids);
+    host.senses.forget(ids);
     host.people.forget(ids);
     host.planes.forget(ids);
     for (const entry of sim.entries) {

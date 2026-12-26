@@ -36,11 +36,45 @@
 .tl-studio-compare__name { position: absolute; transform: translate(-50%, 6px); padding: 1px 8px; border-radius: 4px; background: rgba(0, 0, 0, .6); color: var(--text); font-size: var(--text-xs); white-space: nowrap; pointer-events: none; }
 .tl-studio-compare__sizes { display: flex; justify-content: space-around; gap: 8px; padding: 4px 6px; border-top: 1px solid var(--line); color: var(--text-dim); font-size: var(--text-xs); }
 .tl-studio-compare__note { position: absolute; left: 8px; top: 8px; color: var(--text-dim); font-size: var(--text-sm); }
+/* What one is made by, while it is changed: how it looks stays in sight while the settings scroll under it. */
+.tl-studio-tweak { margin: 6px 0; }
+.tl-studio-tweak__top { position: sticky; top: 0; z-index: 1; padding: 6px 0 8px; border-bottom: 1px solid var(--line); background: var(--surface-1); }
+.tl-studio-tweak__view { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 4px; }
+.tl-studio-tweak__view > canvas { display: block; width: 100%; height: 200px; }
+.tl-studio-tweak__size { position: absolute; right: 5px; bottom: 5px; padding: 1px 7px; border-radius: 4px; background: rgba(0, 0, 0, .6); color: var(--text); font-size: var(--text-xs); pointer-events: none; }
+.tl-studio-tweak__size:empty { display: none; }
+/* Room for two lines, so that nothing below moves while they change. */
+.tl-studio-tweak__line { min-height: 2.8em; margin: 6px 0; color: var(--text-dim); font-size: var(--text-sm); line-height: 1.4; }
+.tl-studio-tweak__line.is-warning { min-height: 0; color: var(--warn); }
+.tl-studio-tweak__line.is-problem { color: var(--err); }
+.tl-studio-tweak__actions { display: flex; align-items: center; gap: 6px; }
+.tl-studio-tweak__top > .tl-inspector__hint { margin: 6px 0 0; }
+.tl-studio-tweak__start { display: grid; grid-template-columns: 1fr 22px; align-items: center; gap: 6px; padding: 8px 0; }
+.tl-studio-tweak__start > .tl-studio-tweak__choice { grid-column: 1 / -1; }
+.tl-studio-tweak__start > .tl-btn { justify-self: start; }
+.tl-studio-tweak__group { border-top: 1px solid var(--line); }
+.tl-studio-tweak__group summary { padding: 7px 0; color: var(--text-dim); font-size: var(--text-sm); cursor: pointer; }
+.tl-studio-tweak__group > summary { color: var(--text); font-weight: 600; }
+.tl-studio-tweak__group[open] { padding-bottom: 6px; }
+.tl-studio-tweak__row { display: grid; grid-template-columns: 1fr 22px; align-items: center; gap: 4px; min-height: 28px; }
+/* Studio's names are whole phrases: they get two lines. */
+.tl-studio-tweak__row .tl-slider { grid-template-columns: 112px 1fr 70px; }
+.tl-studio-tweak__row .tl-slider__label { white-space: normal; line-height: 1.25; }
+.tl-studio-tweak__choice { display: grid; grid-template-columns: 112px 1fr; align-items: center; gap: 10px; color: var(--text-dim); font-size: var(--text-sm); }
+.tl-studio-tweak__choice > .tl-input { min-width: 0; }
+.tl-studio-tweak__switch { display: flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: var(--text-sm); }
+.tl-studio-tweak__row.is-changed .tl-slider__label, .tl-studio-tweak__row.is-changed .tl-studio-tweak__choice > span, .tl-studio-tweak__row.is-changed .tl-studio-tweak__switch > span { color: var(--brand); }
+.tl-studio-tweak__back { width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-dim); font: inherit; cursor: pointer; }
+.tl-studio-tweak__back:hover:not(:disabled) { background: var(--surface-3); color: var(--text); }
+.tl-studio-tweak__back:disabled { visibility: hidden; }
+.tl-studio-tweak__colour { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 8px; min-height: 30px; color: var(--text-dim); font-size: var(--text-sm); }
+.tl-studio-tweak__colour > .tl-btn:last-child { grid-column: 3; }
+.tl-studio-tweak__colour > input[type='color'] { width: 34px; height: 22px; padding: 0; border: 1px solid var(--line); background: none; cursor: pointer; }
 /* The mark on a tile, at the corner of its picture; behind the name in a list. */
 .tl-tile__icon { position: relative; }
 .tl-tile__studio { position: absolute; right: -6px; top: -6px; width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--brand); color: #1a1407; font-size: 13px; font-weight: 700; line-height: 1; }
-/* Over the Scene view while it draws new versions. */
-.tl-studio-hint { position: absolute; left: 12px; right: 12px; top: 12px; width: fit-content; margin: 0 auto; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--brand); border-radius: 8px; background: linear-gradient(var(--brand-dim), var(--brand-dim)), var(--surface-1); box-shadow: 0 6px 20px rgba(0, 0, 0, .45); }
+/* Over the Scene view while it draws new versions: at its foot, clear of the notices at the top and of a hint at the very bottom. */
+.tl-studio-hint { position: absolute; left: 12px; right: 12px; bottom: 44px; width: fit-content; margin: 0 auto; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--brand); border-radius: 8px; background: linear-gradient(var(--brand-dim), var(--brand-dim)), var(--surface-1); box-shadow: 0 6px 20px rgba(0, 0, 0, .45); }
 /* The questions. */
 .tl-studio__concern { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-0); }
 .tl-studio__concern ul { margin: 4px 0 0; padding-left: 18px; color: var(--text-dim); }

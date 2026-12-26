@@ -22,6 +22,7 @@
 import { BackendClient, isAborted, makeRequestId, type BackendResponse } from './backend-client';
 import { withShortLists } from './short-lists';
 import { playtestBackend, runPlaytest, type PlaytestSpec } from './playtest';
+import { STUDIO_WHOSE } from './studio-settings-tool';
 import { STUDIO_ACTIONS, STUDIO_LOOK_WAIT_MAX_MS, studioTool } from './studio-tool';
 import {
   CONTENT_ASSETS_LIMIT_MAX,
@@ -361,10 +362,15 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: [...STUDIO_ACTIONS], description: 'look (the default): what is out of date and why; update: bring assets up to date; keep: keep assets as they are; offer: take a keep back' },
+        action: { type: 'string', enum: [...STUDIO_ACTIONS], description: 'look (the default): what is out of date and why; update: bring assets up to date; keep: keep assets as they are; offer: take a keep back; settings: what one asset is made by; change: make one by other settings' },
         assets: { type: 'array', items: { type: 'string' }, description: 'asset ids (or names in Studio, or receipts); absent: look tells of those that need something, update takes all that are out of date' },
-        anyway: { type: 'array', items: { type: 'string' }, description: 'update: the assets to update although confirm said what would happen (after the person\'s yes)' },
+        anyway: { type: 'array', items: { type: 'string' }, description: 'update, change: the assets to go on with although confirm said what would happen (after the person\'s yes)' },
         again: { type: 'boolean', description: 'look: have what Studio could not make made once more' },
+        settings: { type: 'object', additionalProperties: { type: ['number', 'string', 'boolean'] }, description: 'change: values by setting id, as action "settings" lists them (a choice by its name)' },
+        colours: { type: 'object', additionalProperties: { type: ['string', 'null'] }, description: 'change: "#rrggbb" by material id, or null for its own' },
+        preset: { type: 'string', description: 'change: start from this whole set, before settings and colours' },
+        seed: { type: 'integer', minimum: 0, description: 'change: another number gives another one of the same sort' },
+        whose: { type: 'string', enum: [...STUDIO_WHOSE], description: 'change: when other games use the asset too, whose the change is (ask the person)' },
         timeoutMs: { type: 'integer', minimum: 0, maximum: STUDIO_LOOK_WAIT_MAX_MS, description: 'how long to wait for a look (default 2 minutes)' },
       },
       additionalProperties: false,

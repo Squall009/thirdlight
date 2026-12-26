@@ -36,7 +36,7 @@ export function StudioPanel(p: { studio: StudioModel; thumbnails: TileThumbnails
           </span>
         </button>
         <StudioStanding asset={a} studio={studio} />
-        <StudioActions asset={a} studio={studio} />
+        <StudioActions asset={a} studio={studio} onShow={p.onShow} />
       </li>
     );
   };

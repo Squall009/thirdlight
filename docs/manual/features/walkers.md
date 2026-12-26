@@ -10,7 +10,9 @@ baked for it.
 Every call: [`ctx.walker`](../reference/script-api.md#ctx-walker) and its types
 [`BehaviorWalker`](../reference/script-types-behavior-nav.md#script-type-behavior-walker).
 The ways themselves, for scripts that move their objects on their own, are
-[`ctx.nav`](navigation.md).
+[`ctx.nav`](navigation.md). Whom it should run from or after, and where there is
+cover, [Senses](senses.md) and [places to go to](navigation.md#places-to-go-to)
+tell.
 
 ## Put one into the level
 
@@ -33,18 +35,19 @@ round as wide as half its length, and needs that much room at a corner.
 ## Send it, and hear when it is there
 
 ```ts
-import type { BehaviorContext } from '@thirdlight/runtime';
+import type { BehaviorContext, WalkEventRecord } from '@thirdlight/runtime';
 
 const POINTS = [[6, 0, 2], [6, 0, -8], [-3, 0, 0]] as const;
 
 export default {
-  instantiate: () => ({ next: -1 }),
-  step(s: { next: number }, ctx: BehaviorContext): void {
-    if (ctx.phase !== 'intent' || ctx.walker === undefined) return;
-    const there = ctx.events.some((e) => e.type === 'arrived' && e.entity === ctx.entityId);
-    if (s.next >= 0 && !there) return;
+  instantiate: () => ({ next: 0 }),
+  onEnable(s: { next: number }, ctx: BehaviorContext): void {
+    ctx.walker?.go(ctx.entityId, POINTS[s.next]!);
+  },
+  onWalk(s: { next: number }, e: WalkEventRecord, ctx: BehaviorContext): void {
+    if (e.type !== 'arrived') return;
     s.next = (s.next + 1) % POINTS.length;
-    ctx.walker.go(ctx.entityId, POINTS[s.next]!);
+    ctx.walker?.go(e.entity, POINTS[s.next]!);
   },
 };
 ```
@@ -52,9 +55,10 @@ export default {
 `go(entity, to, speed?, within?)` is said once; the walker does the rest. `to`
 is a point of the world, on the floor or up to two metres over it, so the
 position of another character will do. `within` (0.1 m) is how near is near
-enough. In the step after it got there `ctx.events` has `arrived`, for the
-script on the walker or above it, and for scripts that name it in an object
-property. The
+enough. In the step after it got there `onWalk` runs with `arrived`, in the
+script on the walker or above it, and in scripts that name it in an object
+property ([callbacks](scripting.md#callbacks-on-a-script); `ctx.events` lists it
+too). The
 same events can play a [sound](gameplay.md#scene-transitions-impulses-facing-camera-tracking-looks-and-event-sounds).
 
 - **Follow somebody**: call `go` every step with where they are now, and with
@@ -73,7 +77,8 @@ same events can play a [sound](gameplay.md#scene-transitions-impulses-facing-cam
   its way (null while that is being looked for).
 
 All of them are nodes of [visual scripts](visual-scripts.md) too, under Walker:
-**Walk to**, **Stop walking**, **Face a point**, **Walker state**.
+**Walk to**, **Stop walking**, **Face a point**, **Walker state**, and **On walk**
+under Events.
 
 ## A patrol that finds its way
 
@@ -114,7 +119,7 @@ does his round, goes and looks at a noise, and takes up his round again.
 
 ## When it does not get there
 
-`blocked` in `ctx.events` says so, once; `get` keeps saying it. It stands as near
+`onWalk` with `blocked` says so, once; `get` keeps saying it. It stands as near
 as one gets and tries again by itself, so a script need not do anything. A
 point no floor is under, up to two metres down, is no place to go to.
 

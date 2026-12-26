@@ -10,8 +10,8 @@
  *
  * An object is shared with everything below it. Without the component it is
  * shared when the game turns on it (`SHARED_KINDS`: it moves by itself, has
- * health, can be collected, a player drives it), so a game made for one
- * machine needs no marks. The component is for the rest: an object only a
+ * health, can be collected, notices others, a player drives it), so a game
+ * made for one machine needs no marks. The component is for the rest: an object only a
  * script moves, one that is better left to each machine, one a player's
  * machine decides.
  *
@@ -46,6 +46,7 @@ export const SHARED_KINDS: Readonly<Record<string, Exclude<SharingWay, 'none'>>>
   collectible: 'server',
   patrol: 'server',
   walker: 'server',
+  senses: 'server',
   gravity: 'server',
   physicsBody: 'server',
   characterBody: 'server',
