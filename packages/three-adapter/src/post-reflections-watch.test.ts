@@ -7,6 +7,7 @@ import * as THREE from 'three/webgpu';
 import { texture, uniform } from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 
+import { buildsBeside } from './compute-device-fixture';
 import { GLOSSY_LOOK_EVERY, GLOSSY_LOOK_STEP, REFLECTION_LEVELS, REFLECTION_REST_FRAMES, ReflectionsLight, reflectionsFlag } from './post-reflections';
 import { buildReflections } from './post-reflections-pass';
 import { glossyLookPlace } from './post-reflections-watch';
@@ -112,6 +113,20 @@ describe('the reflections\' passes', () => {
     expect(await s.frame()).toEqual({ passes: 2, read: true });
     expect(s.light.stats.resting).toBe(false);
     for (let i = 0; i < 2 * REFLECTION_REST_FRAMES; i += 1) expect((await s.frame()).passes).toBe(2);
+    s.dispose();
+  });
+
+  it('go on while the program of a look is built, the first look made once it is there', async () => {
+    const s = stage();
+    const programs = buildsBeside(s.r);
+    for (let i = 0; i < 2 * REFLECTION_REST_FRAMES; i += 1) expect((await s.frame()).passes).toBe(2);
+    expect([programs.building.length, s.looks.length]).toEqual([1, 0]);
+    await programs.built();
+    await s.frame();
+    expect(s.looks.length).toBe(1);
+    let ran = 1;
+    while ((await s.frame()).passes > 0 && ran < 1000) ran += 1;
+    expect(s.light.stats.resting).toBe(true);
     s.dispose();
   });
 

@@ -71,8 +71,9 @@ import { buildContactShadows, type ContactShadowsLight, type ContactShadowsStage
 import { buildDof, type DofStage } from './post-dof';
 import { REFLECTION_LAYER, REFLECTION_LEVELS, type ReflectionsLight } from './post-reflections';
 import { buildReflections, type ReflectionsStage } from './post-reflections-pass';
-import { collectingDraws } from './node-builds';
+import { collectingDraws, pipelinesLeft } from './node-builds';
 import type { ScenePasses } from './occlusion-passes';
+import { ownPassOf } from './own-target-draw';
 import { drawInPart, drawsInPart, type PicturePart, pictureOf, PictureRooms, type ScenePicture, type TargetRoom } from './picture-part';
 import { keepSprites } from './sprite-mark';
 import { atScale, buildUpscale, scaledTexture, type ScaledTexture, type UpscaleFilter, type UpscaleStage } from './post-upscale';
@@ -1087,7 +1088,7 @@ export interface Precompile {
   aside<T>(draw: () => T): T;
   /** Give the renderer its own target and outputs back now (the holder stopped waiting; what is left builds at its first draw). */
   release(): void;
-  /** What it left to the device's own threads when `done` settled: what it built is there once this settles too (absent: nothing). */
+  /** What it leaves to the device's own threads when `done` settles: what it built is there once this settles too (absent: nothing). */
   readonly pipelines?: Promise<unknown>;
 }
 
@@ -1114,9 +1115,37 @@ export const SETTLED_PRECOMPILE: Precompile = {
  * scene's), each shown for the compile whatever its own `visible` says (a
  * draw held for its programs may be hidden, or below a hidden parent), from
  * a root that lists them without taking them from their parents and moves
- * none of their matrices.
+ * none of their matrices. One that draws a pass of its own ({@link ownPassOf})
+ * has that pass's draws compiled with it.
  */
 export function compileIntoTarget(renderer: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.RenderTarget | null, mrt: unknown, objects?: readonly THREE.Object3D[]): Precompile {
+  const own: Precompile[] = [];
+  // What an object draws in a pass of its own, for the frame that first draws the object: it reads that pass then.
+  for (const o of objects ?? []) {
+    const pass = ownPassOf(o);
+    const draws = pass?.draws(scene) ?? [];
+    if (draws.length === 0) continue;
+    const job = compilePass(renderer, pass!.scene, camera, pass!.target, null, draws);
+    // Collected: each is built with the state it was collected in, and the renderer's own is the frame's pass's next.
+    job.release();
+    own.push(job);
+  }
+  const frame = compilePass(renderer, scene, camera, target, mrt, objects);
+  if (own.length === 0) return frame;
+  const all = [...own, frame];
+  return {
+    ...frame,
+    // Whatever becomes of one, the others are built with the state the renderer has until then.
+    done: Promise.allSettled(all.map((j) => j.done)).then((ends) => {
+      for (const end of ends) if (end.status === 'rejected') throw end.reason;
+    }),
+    lastProgressAt: () => Math.max(...all.map((j) => j.lastProgressAt())),
+    ...(frame.pipelines === undefined ? {} : { pipelines: Promise.allSettled(all.map((j) => j.pipelines)) }),
+  };
+}
+
+/** {@link compileIntoTarget} of one pass's draws. */
+function compilePass(renderer: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.RenderTarget | null, mrt: unknown, objects?: readonly THREE.Object3D[]): Precompile {
   const r = renderer as unknown as {
     getRenderTarget(): THREE.RenderTarget | null;
     setRenderTarget(t: THREE.RenderTarget | null): void;
@@ -1152,6 +1181,7 @@ export function compileIntoTarget(renderer: WebGPURenderer, scene: THREE.Scene, 
     o.visible = true;
     shown.push(o);
   }
+  const left = pipelinesLeft(renderer);
   let job: Promise<void>;
   try {
     // Three's scene lighting cache key (`callHashCache`) keys by `renderer.info.calls`, which `render()` and
@@ -1160,11 +1190,7 @@ export function compileIntoTarget(renderer: WebGPURenderer, scene: THREE.Scene, 
     const info = (renderer as unknown as { info?: { calls?: number } }).info;
     if (typeof info?.calls === 'number') info.calls += 1;
     // Its draws are collected before it first waits: as the next frames draw them, whatever the screen shows now.
-    job = collectingDraws(renderer, () =>
-      r.compileAsync(root, camera, objects === undefined ? null : scene, () => {
-        last = performance.now();
-      }),
-    );
+    job = collectingDraws(renderer, () => r.compileAsync(root, camera, objects === undefined ? null : scene, () => void (last = performance.now())));
   } catch (e) {
     release();
     throw e;
@@ -1172,9 +1198,11 @@ export function compileIntoTarget(renderer: WebGPURenderer, scene: THREE.Scene, 
     for (const o of framed) o.frustumCulled = true;
     for (const o of shown) o.visible = false;
   }
+  const moved = (): void => void (last = performance.now());
   return {
     done: job.finally(release),
     lastProgressAt: () => last,
+    ...(left === null ? {} : { pipelines: job.then(() => Promise.all(left.map((p) => p.then(moved, moved))), () => undefined) }),
     aside<T>(draw: () => T): T {
       if (!held) return draw();
       r.setRenderTarget(target0);

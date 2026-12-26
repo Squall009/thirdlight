@@ -1,9 +1,10 @@
 /**
  * Compute passes written in nodes, their programs built off the frame.
  *
- * A pass a frame runs first is compiled there and then, in the process that draws the page, and every frame waits for
- * that. While frames are drawn a pass is built in what those leave instead (build-pacer.ts) and runs from the frame that
- * finds it built; whoever runs it keeps its state and what it owes until then.
+ * A pass that runs before it has one is compiled there and then, in the process that draws the page: every frame waits
+ * for that, and so does every other program asked for meanwhile, before the first picture as well (one large pass held
+ * up all of a start's). A pass is built ahead instead, in what the frames leave where some are drawn (build-pacer.ts),
+ * and runs from the frame that finds it built; whoever runs it keeps its state and what it owes until then.
  */
 import type * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
@@ -34,21 +35,17 @@ export function refusedPass(renderer: object, pass: object): boolean {
 /** Passes asked for: ready to run, or being built (`gone`: nobody wants it any more, let go once the build is over). */
 const states = new WeakMap<object, 'ready' | 'building' | 'gone'>();
 
-/**
- * Whether `pass` can run in this frame; if not its build is under way. While no frame is drawn it can: its first run
- * builds it, and no picture waits.
- */
+/** Whether `pass` can run in this frame; if not its build is under way. */
 export function passReady(renderer: object, pass: ComputePass): boolean {
   const state = states.get(pass);
   if (state !== undefined) return state === 'ready';
   const r = renderer as Partial<Pick<THREE.WebGPURenderer, 'compileComputeAsync'>>;
-  const pacer = buildPacerOf(renderer);
-  if (!pacer.live || r.compileComputeAsync === undefined) {
+  if (r.compileComputeAsync === undefined) {
     states.set(pass, 'ready');
     return true;
   }
   states.set(pass, 'building');
-  void pacer
+  void buildPacerOf(renderer)
     .turn()
     .then(() => (states.get(pass) === 'gone' ? undefined : r.compileComputeAsync!(pass)))
     // One that cannot be built says why at its first run, which builds it again.
@@ -59,6 +56,13 @@ export function passReady(renderer: object, pass: ComputePass): boolean {
       if (wanted) states.set(pass, 'ready');
     });
   return false;
+}
+
+/** Whether all of `passes` can run in this frame; if not the builds of those that lack their program are under way, side by side. */
+export function passesReady(renderer: object, passes: readonly ComputePass[]): boolean {
+  let all = true;
+  for (const p of passes) if (!passReady(renderer, p)) all = false;
+  return all;
 }
 
 /** Let `pass` go: now, or once its build is over. */

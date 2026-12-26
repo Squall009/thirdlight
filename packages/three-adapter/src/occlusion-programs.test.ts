@@ -1,0 +1,141 @@
+/**
+ * The depth pyramid's and the tests' programs, built beside the frames: which of them a frame waits for, what it draws
+ * until they are there, and what is read with those there are when the frame, its depth or its rows change.
+ */
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+
+import { buildsBeside, computeTestRenderer, settled } from './compute-device-fixture';
+import type { InstanceOcclusion, WholeRow } from './occlusion-instances';
+import { DepthPyramid, type PyramidSource } from './occlusion-pyramid';
+import { threeStandIn, twoPassScene } from './two-pass-fixture';
+
+const depthOf = (width: number, height: number, samples = 0): PyramidSource => ({ depth: new THREE.DepthTexture(width, height), width, height, samples });
+
+describe('the depth pyramid', () => {
+  it('reduces nothing before both its programs are there, asked for together; a larger frame or another stack\'s depth asks for none', async () => {
+    const r = computeTestRenderer();
+    const p = new DepthPyramid(r as never);
+    const first = depthOf(640, 360);
+    expect(p.ready(first)).toBe(false);
+    await settled();
+    expect(r.building).toHaveLength(2);
+    p.build(first);
+    r.building.shift()!.done();
+    await settled();
+    expect([p.ready(first), r.ran.length, p.layout()]).toEqual([false, 0, null]);
+    await r.built();
+    expect(p.ready(first)).toBe(true);
+    p.build(first);
+    const passes = r.ran[0] as object[];
+    expect(passes).toHaveLength(2);
+    const { generation } = p;
+    const larger = depthOf(1920, 1080);
+    expect(p.ready(larger)).toBe(true);
+    p.build(larger);
+    expect(p.generation, 'read by others: they bind the larger one').toBe(generation + 1);
+    expect(p.ready(depthOf(1280, 720))).toBe(true);
+    p.build(depthOf(1280, 720));
+    expect(r.ran.slice(1)).toEqual([passes, passes]);
+    expect(p.layout()?.sourceWidth).toBe(1280);
+    // Another number of samples is read by another program.
+    expect(p.ready(depthOf(640, 360, 4))).toBe(false);
+    await r.built();
+    expect(p.ready(depthOf(640, 360, 4))).toBe(true);
+    // Back again: its program is kept.
+    expect(p.ready(first)).toBe(true);
+    p.dispose();
+  });
+
+  it('goes on without the first stand-ins until the program that folds them in is there: none draws a record nobody reads', async () => {
+    const r = computeTestRenderer();
+    const p = new DepthPyramid(r as never);
+    const depth = depthOf(640, 360);
+    expect(p.standinMaterial(), 'no size known yet').toBeNull();
+    p.ready(depth);
+    await r.built();
+    expect(p.ready(depth)).toBe(true);
+    p.build(depth);
+    expect(p.standinMaterial()).toBeNull();
+    expect(p.ready(depth)).toBe(true);
+    expect(p.standinMaterial()).toBeNull();
+    p.build(depth);
+    expect((r.ran[1] as object[])[0]).toBe((r.ran[0] as object[])[0]);
+    await r.built();
+    expect(p.ready(depth)).toBe(true);
+    const material = p.standinMaterial();
+    expect(material).not.toBeNull();
+    p.build(depth);
+    expect((r.ran[2] as object[])[0]).not.toBe((r.ran[0] as object[])[0]);
+    // A larger frame: records of its size, folded in by the same program.
+    expect(p.ready(depthOf(1920, 1080))).toBe(true);
+    expect(p.standinMaterial()).not.toBe(material);
+    p.dispose();
+  });
+});
+
+describe('a two-pass frame', () => {
+  function stage() {
+    const t = twoPassScene('same');
+    const programs = buildsBeside(t.renderer);
+    const source = depthOf(640, 360);
+    const target = { depthTexture: source.depth, width: source.width, height: source.height, samples: 0 } as unknown as THREE.RenderTarget;
+    const draw = (wholes?: (host: InstanceOcclusion) => void) => {
+      programs.ran.length = 0;
+      t.occ.update([], t.camera, wholes, null);
+      const three = threeStandIn(t.renderer, t.frame);
+      t.frame.draw(three.render, t.s, t.camera, target);
+      return three;
+    };
+    return { ...t, programs, draw };
+  }
+
+  it('is drawn whole, each draw once, until the programs of its pyramid and of its tests are all there', async () => {
+    const { occ, frame, rows, programs, draw } = stage();
+    let three = draw();
+    await settled();
+    // The pyramid's two, the first lists' and the test's: none waits for another.
+    expect(programs.building).toHaveLength(4);
+    for (const made of [0, 3]) {
+      for (const b of programs.building.splice(0, made)) b.done();
+      await settled();
+      three = draw();
+      expect([three.drawn[1].length, three.drawn[2].length, occ.secondListed]).toEqual([50, 2, false]);
+      for (const m of rows) expect(occ.bothPasses(m)).toBe(false);
+    }
+    // The pyramid alone is reduced once it can be; nothing is tested against it.
+    expect(programs.ran.flat().length).toBeLessThanOrEqual(2);
+    await programs.built();
+    three = draw();
+    expect([three.drawn[1].length, three.drawn[2].length, occ.secondListed]).toEqual([50, 52, true]);
+    // The first lists, the pyramid, and the test on its own at its first run; with the pyramid from then on.
+    expect(programs.ran.map((passes) => passes.length)).toEqual([1, 2, 1]);
+    draw();
+    expect(programs.ran.map((passes) => passes.length)).toEqual([1, 3]);
+    frame.dispose();
+    occ.dispose();
+  });
+
+  it('is tested by a program that tests more while the one for just its rows is built', async () => {
+    const { occ, frame, programs, draw } = stage();
+    const whole: WholeRow = { whole: true, base: 0, firstPass: true, count: 3, first: 0, row: -1, answer: () => undefined };
+    const boxes = (host: InstanceOcclusion): void => host.addWhole(whole);
+    draw(boxes);
+    await programs.built();
+    draw(boxes);
+    expect(occ.secondListed).toBe(true);
+    draw(boxes);
+    const more = programs.ran[1]!.at(-1);
+    // The draw tested as a box is gone: the lighter test is asked for, and the frame is tested meanwhile.
+    draw();
+    expect(occ.secondListed).toBe(true);
+    expect(programs.ran[1]!.at(-1)).toBe(more);
+    await programs.built();
+    draw();
+    draw();
+    expect(occ.secondListed).toBe(true);
+    expect(programs.ran[1]!.at(-1)).not.toBe(more);
+    frame.dispose();
+    occ.dispose();
+  });
+});

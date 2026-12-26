@@ -3,7 +3,7 @@ import { mrt, output } from 'three/tsl';
 import { MeshStandardNodeMaterial, type MRTNode, WebGPURenderer } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
-import { buildKeepFromUrl, installBuildMarks, installBuildReuse, installPrecompileTargets, installProgramKeys, listenBuildReleased, listenFrameBuilds, NODE_BUILD_MARK, RELEASED_BUILD_KEEP_MS, setPrecompileSyncBuild } from './node-builds';
+import { buildKeepFromUrl, installBuildMarks, installBuildReuse, installPrecompileTargets, installProgramKeys, listenBuildReleased, listenFrameBuilds, NODE_BUILD_MARK, pipelinesLeft, RELEASED_BUILD_KEEP_MS, setPrecompileSyncBuild } from './node-builds';
 import { programRenderer } from './test-programs';
 import { buildOnly } from './test-wgsl';
 
@@ -362,5 +362,40 @@ describe('setPrecompileSyncBuild', () => {
       globalThis.performance.mark = origMark;
       stop();
     }
+  });
+
+  it('leaves a precompile\'s pipelines to the driver while active: they are in its list, one another draw had made with them, and not in what three waits for', () => {
+    const making = new Promise<void>(() => undefined);
+    const pipeline = {};
+    const nodes = { nodeBuilderCache: new Map(), getForRender: () => ({}), getForRenderCacheKey: () => '', get: () => ({}), delete: () => undefined };
+    const pipelines = {
+      caches: new Map(),
+      // Three's: asked for once, what a second draw of the text gets is the same object, its promise given to the first alone.
+      getForRender(ro: object, promises: Promise<void>[] | null = null): object {
+        return this._getRenderPipeline(ro, null, null, '', promises);
+      },
+      _getRenderPipeline(_ro: object, _vertex: unknown, _fragment: unknown, _key: unknown, promises: Promise<void>[] | null): object {
+        if (this.caches.size === 0) promises?.push(making);
+        this.caches.set('one', pipeline);
+        return pipeline;
+      },
+      _releasePipeline: () => undefined,
+      _releaseProgram: () => undefined,
+    };
+    const renderer = { _nodes: nodes, _pipelines: pipelines };
+    expect(installBuildMarks(renderer)).toBe(true);
+    expect(pipelinesLeft(renderer)).toBeNull();
+    setPrecompileSyncBuild(renderer, true);
+    const waited: Promise<void>[] = [];
+    pipelines.getForRender({ object: null, material: null }, waited);
+    expect([waited.length, pipelinesLeft(renderer)]).toEqual([0, [making]]);
+    pipelines.getForRender({ object: null, material: null }, waited);
+    expect([waited.length, pipelinesLeft(renderer)!.length]).toEqual([0, 2]);
+    // A draw of a frame is no part of it.
+    pipelines.getForRender({ object: null, material: null });
+    expect(pipelinesLeft(renderer)).toHaveLength(2);
+    setPrecompileSyncBuild(renderer, false);
+    pipelines.getForRender({ object: null, material: null }, waited);
+    expect([waited.length, pipelinesLeft(renderer)]).toEqual([1, null]);
   });
 });

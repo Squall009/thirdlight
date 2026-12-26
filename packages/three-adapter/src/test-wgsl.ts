@@ -48,10 +48,11 @@ export function glslRenderer(): WebGPURenderer {
 
 /**
  * A renderer never initialised builds programs only: it has no bindings component (null), and a build
- * shares its bind groups only through one, so it is marked absent.
+ * shares its bind groups only through one, so it is marked absent. Nor can it compile a compute pass ahead: one counts
+ * as there (compute-passes.ts).
  */
 export function buildOnly<T>(renderer: T): T {
-  (renderer as unknown as { _bindings?: unknown })._bindings = undefined;
+  Object.assign(renderer as object, { _bindings: undefined, compileComputeAsync: undefined });
   return renderer;
 }
 

@@ -51,6 +51,26 @@ export function drawIntoOwnTarget<T>(renderer: OwnTargetRenderer, target: THREE.
   }
 }
 
+/** `object.userData[OWN_PASS_KEY]`: the pass of its own ({@link OwnPass}) `object` draws from its `onBeforeRender`. */
+export const OWN_PASS_KEY = '__tlOwnPass';
+
+/**
+ * A pass an object of the frame draws into a target of its own right before it is drawn itself, and reads. Its draws
+ * are of another scene and another target than the frame's, and their programs with them: whoever builds the object's
+ * program ahead builds theirs too, for that scene and target, so that the object never waits for them in a frame.
+ */
+export interface OwnPass {
+  readonly scene: THREE.Scene;
+  readonly target: THREE.RenderTarget;
+  /** Its draws, one a program, as the next frame of `frame` (the scene the object is in) will draw them. */
+  draws(frame: THREE.Object3D): readonly THREE.Object3D[];
+}
+
+/** The pass of its own `object` draws (null: none). */
+export function ownPassOf(object: THREE.Object3D): OwnPass | null {
+  return (object.userData[OWN_PASS_KEY] as OwnPass | undefined) ?? null;
+}
+
 /** What a frame sets on the renderer beside its target and outputs, and three puts back only when nothing throws. */
 interface FrameRenderer extends OwnTargetRenderer {
   toneMapping?: unknown;

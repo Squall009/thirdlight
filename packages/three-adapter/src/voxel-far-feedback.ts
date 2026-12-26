@@ -17,7 +17,8 @@
  *   for, after the dispatches), and mapped whenever the GPU gets there; a
  *   round is made only while none is out, at most every
  *   {@link FAR_FEEDBACK_EVERY_FRAMES} passes. Nothing in the frame waits
- *   for it.
+ *   for it, nor for the passes' programs: no round is made before they are
+ *   built, once for whatever target and size of the atlas come later.
  * - **Versions.** Regions change hands as nodes come and go. Each region's
  *   owner is stamped with the far view's version when it was given
  *   ({@link FarRegionOwners}); a round carries the version and the atlas's
@@ -27,8 +28,10 @@
  */
 import type * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
+import { StorageBufferAttribute } from 'three/webgpu';
 import { DISTANCE_BRICK_SIDE, FAR_SEEN_STRIDE, mipNodeKey, VOXEL_SIZE_M, type FarSeenWire, type MipNode } from '@thirdlight/voxel';
 
+import { dropPass, passesReady } from './compute-passes';
 import { releaseStorage } from './dispose';
 import { readbackOwner } from './frame-parts';
 import type { N } from './effects-tsl';
@@ -193,8 +196,11 @@ export interface FarFeedbackResult {
 
 /** The reduction and its readback for one far view's visibility target. */
 export class FarFeedback {
-  private buffer: N = null;
+  private buffer: StorageBufferAttribute | null = null;
   private words = 0;
+  /** What the passes write and read, as they bind it. */
+  private counts: N = null;
+  private seen: N = null;
   private clearPass: N = null;
   private reducePass: N = null;
   private readonly size = { width: TSL.uniform(1, 'uint'), height: TSL.uniform(1, 'uint'), dimX: TSL.uniform(1, 'uint'), dimY: TSL.uniform(1, 'uint'), regions: TSL.uniform(0, 'uint') };
@@ -204,9 +210,6 @@ export class FarFeedback {
   /** Ask for the target's own pixels beside the next round (an e2e compares the GPU's reduction with the CPU's). */
   checkNext = false;
   readonly stats = { rounds: 0, readBack: 0, failed: 0, lastFrames: 0, lastMs: 0 };
-
-  /** The target's texture the passes read (they are made again for another). */
-  private texture: THREE.Texture | null = null;
 
   /**
    * `hitRegion` reads a hit's region on the GPU (TSL): its brick (the texel's first float) to its region in bricks
@@ -229,7 +232,11 @@ export class FarFeedback {
     if (this.out || this.passes % FAR_FEEDBACK_EVERY_FRAMES !== 0) return;
     const regions = atlas.dims[0] * atlas.dims[1] * atlas.dims[2];
     if (regions === 0) return;
-    if (regions * 2 > this.words || target.texture !== this.texture) this.allocate(renderer, regions * 2, target.texture);
+    if (regions * 2 > this.words) this.allocate(renderer, regions * 2);
+    if (this.reducePass === null) this.makePasses(target.texture);
+    this.seen.value = target.texture;
+    if (!passesReady(renderer, [this.clearPass, this.reducePass])) return;
+    const buffer = this.buffer!;
     const w = target.width;
     const h = target.height;
     this.size.width.value = w;
@@ -249,7 +256,7 @@ export class FarFeedback {
     const check = this.checkNext && renderer.readRenderTargetPixelsAsync !== undefined;
     this.checkNext = false;
     // Both copies are submitted now, in the queue after the dispatches and before the next frame.
-    const data = readbackOwner('farFeedback', () => renderer.getArrayBufferAsync(this.buffer.value, null, 0, regions * 2 * 4));
+    const data = readbackOwner('farFeedback', () => renderer.getArrayBufferAsync(buffer, null, 0, regions * 2 * 4));
     const pixels = check ? readbackOwner('farFeedback', () => renderer.readRenderTargetPixelsAsync!(target, 0, 0, w, h)) : Promise.resolve(null);
     Promise.all([data, pixels]).then(
       ([bytes, px]) => {
@@ -267,13 +274,17 @@ export class FarFeedback {
     );
   }
 
-  private allocate(renderer: FarFeedbackRenderer, words: number, texture: THREE.Texture): void {
-    this.free(renderer);
-    this.texture = texture;
-    // Room for the atlas to grow a while before the passes are made again.
+  private allocate(renderer: FarFeedbackRenderer, words: number): void {
+    if (this.buffer !== null) releaseStorage(renderer, [this.buffer]);
+    // Room for the atlas to grow a while.
     this.words = Math.max(1024, 2 ** Math.ceil(Math.log2(words)));
-    this.buffer = TSL.instancedArray(this.words, 'uint');
-    const counts: N = TSL.storage(this.buffer.value, 'uint', this.words).toAtomic();
+    this.buffer = new StorageBufferAttribute(new Uint32Array(this.words), 1);
+    if (this.counts === null) this.counts = TSL.storage(this.buffer, 'uint', this.words).toAtomic();
+    else this.counts.value = this.buffer;
+  }
+
+  private makePasses(texture: THREE.Texture): void {
+    const { counts } = this;
     const { width, height, dimX, dimY, regions } = this.size;
     this.clearPass = TSL.Fn(() => {
       const i = TSL.workgroupId.x.mul(CLEAR_GROUP).add(TSL.localId.x);
@@ -281,7 +292,7 @@ export class FarFeedback {
         TSL.atomicStore(counts.element(i), TSL.select(i.bitAnd(1).equal(1), TSL.uint(FAR_FEEDBACK_NO_DEPTH), TSL.uint(0)));
       });
     })().compute([1, 1, 1], [CLEAR_GROUP]);
-    const vis = texelTexture(texture);
+    const vis: N = (this.seen = texelTexture(texture));
     const step = this.step;
     this.reducePass = TSL.Fn(() => {
       const x = TSL.workgroupId.x.mul(GROUP_SIDE).add(TSL.localId.x).mul(step);
@@ -303,17 +314,13 @@ export class FarFeedback {
     })().compute([1, 1, 1], [GROUP_SIDE, GROUP_SIDE]);
   }
 
-  private free(renderer: FarFeedbackRenderer): void {
-    this.clearPass?.dispose?.();
-    this.reducePass?.dispose?.();
-    this.clearPass = this.reducePass = null;
-    if (this.buffer !== null) releaseStorage(renderer, [this.buffer.value]);
+  dispose(renderer: FarFeedbackRenderer): void {
+    dropPass(this.clearPass);
+    dropPass(this.reducePass);
+    this.clearPass = this.reducePass = this.counts = this.seen = null;
+    if (this.buffer !== null) releaseStorage(renderer, [this.buffer]);
     this.buffer = null;
     this.words = 0;
-  }
-
-  dispose(renderer: FarFeedbackRenderer): void {
-    this.free(renderer);
   }
 }
 

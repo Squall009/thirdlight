@@ -19,11 +19,13 @@
  *   frames on end let the passes rest; from then on a look is made as soon
  *   as the last one is answered, and one that meets something ends the rest.
  *   Before the first answer, and after a look that failed, nothing rests.
+ * - **Its program** is built beside the frames: the first look waits for it.
  */
 import { ReadbackBuffer, StorageBufferAttribute } from 'three/webgpu';
 import type * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
+import { dropPass, passReady } from './compute-passes';
 import { releaseReadback, releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
 import { readbackOwner } from './frame-parts';
@@ -83,12 +85,10 @@ export class GlossyWatch {
 
   /** After the scene pass of each frame: a look when one is due and none is out. */
   frame(picture: GlossyWatchPicture): void {
-    if (inRehearsal()) {
-      this.dispatch(picture);
-      return;
-    }
+    const ready = passReady(this.renderer, (this.pass ??= this.build(picture.normal, picture.depth)));
+    if (inRehearsal()) return;
     this.frames += 1;
-    if (this.out || !(this.quiet || this.looks === 0 || this.frames % GLOSSY_LOOK_EVERY === 0)) return;
+    if (!ready || this.out || !(this.quiet || this.looks === 0 || this.frames % GLOSSY_LOOK_EVERY === 0)) return;
     const look = (this.looks += 1);
     const asked = this.frames;
     this.dispatch(picture);
@@ -108,7 +108,6 @@ export class GlossyWatch {
   }
 
   private dispatch({ normal, depth, width, height }: GlossyWatchPicture): void {
-    this.pass ??= this.build(normal, depth);
     this.normal.value = normal;
     this.depth.value = depth;
     this.width.value = width;
@@ -140,7 +139,7 @@ export class GlossyWatch {
 
   dispose(): void {
     this.disposed = true;
-    this.pass?.dispose?.();
+    dropPass(this.pass);
     releaseStorage(this.renderer as never, [this.mark]);
     releaseReadback(this.answer);
   }
