@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { defaultServerSettings, readServerSettings, serverGameOf, serverSettingsText, type ServerGame, type ServerSettings } from './server-settings';
+import { defaultServerSettings, hostedServerSettings, readServerSettings, serverGameOf, serverSettingsText, type ServerGame, type ServerSettings } from './server-settings';
 
 const GAME: ServerGame = serverGameOf(
   {
@@ -157,5 +157,20 @@ motto = "say \\"hi\\""
       'line 11: name: a text is written between quotes: "Ours"',
       'line 13: there is no setting a in [other]',
     ]);
+  });
+
+  it('of a game a player hosts: what they chose where it fits, no web page, the default elsewhere', () => {
+    const defaults = defaultServerSettings(GAME);
+    expect(hostedServerSettings(GAME, {})).toEqual({ ...defaults, network: { ...defaults.network, web: false } });
+    expect(hostedServerSettings(GAME, { name: 'Ann', password: 'sesame', maxPlayers: 3, port: 4000, continue: false, options: { rounds: 5, level: 'easy' } })).toMatchObject({
+      name: 'Ann',
+      password: 'sesame',
+      maxPlayers: 3,
+      network: { port: 4000, web: false },
+      saves: { continue: false },
+      options: { rounds: 5, level: 'easy', motto: 'say "hi"' },
+    });
+    // What a script or another version of the game asks for and this one does not have.
+    expect(hostedServerSettings(GAME, { name: '', maxPlayers: 99, port: 0, options: { rounds: 'many', gone: 1 } })).toEqual(hostedServerSettings(GAME, {}));
   });
 });

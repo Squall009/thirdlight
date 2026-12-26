@@ -136,9 +136,10 @@ export const NODE_SIDE_ALLOWED = {
   // The desktop shell runs inside Electron with nothing of the engine: it imports only electron, Node built-ins, its
   // own files and the leaf (side-effect free: the bundle keeps only what it calls; the machine-memory query fields it
   // shares with the page), so the packager can copy one small bundle. fs and path serve the game's folder; stream
-  // turns a file into a response body; os reads the system's memory. Its file server is Electron-free and exported
-  // (`./serve`): a game's server hands out the web version with the same headers and path rules.
-  'desktop-shell': { packages: [], external: ['electron'], node: ['fs', 'fs/promises', 'os', 'path', 'stream'] },
+  // turns a file into a response body; os reads the system's memory and its networks; dgram and crypto find games on the
+  // local network. Two parts are Electron-free and exported, for a game's server: `./serve` hands out the web version
+  // with the same headers and path rules, `./lan` is the other end of the search.
+  'desktop-shell': { packages: [], external: ['electron'], node: ['crypto', 'dgram', 'fs', 'fs/promises', 'os', 'path', 'stream'] },
   // The game server: a Node program that runs an exported game's simulation with no page and lets players join it. It
   // composes the game from the packages a page's simulation worker does (the runtime, the host's headless game,
   // physics, the voxel workers' jobs) and adds Node's side: files, sockets, threads. + desktop-shell — the file server

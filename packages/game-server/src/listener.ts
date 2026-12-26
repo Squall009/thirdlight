@@ -35,6 +35,8 @@ const STOP_MS = 1000;
 export interface ListenerOptions {
   /** 0: any free one. */
   readonly port: number;
+  /** Any free port will do when that one is taken. */
+  readonly orAnyPort?: boolean;
   /** '' for all of this machine's addresses. */
   readonly address: string;
   /** With a certificate it speaks https and wss only. */
@@ -139,16 +141,23 @@ export class Listener implements SessionPort {
   /** Open the port. Throws a line for whoever runs the server when it cannot be. */
   listen(): Promise<number> {
     const { port, address } = this.o;
+    const at = (p: number): void => void this.server.listen({ port: p, ...(address !== '' ? { host: address } : {}) });
     return new Promise((resolve, reject) => {
-      const failed = (e: Error): void => reject(new Error(listenProblem(e, port, address)));
-      this.server.once('error', failed);
-      this.server.listen({ port, ...(address !== '' ? { host: address } : {}) }, () => {
+      let other = this.o.orAnyPort === true;
+      const failed = (e: Error): void => {
+        if (!other || (e as { code?: unknown }).code !== 'EADDRINUSE') return reject(new Error(listenProblem(e, port, address)));
+        other = false;
+        at(0);
+      };
+      this.server.on('error', failed);
+      this.server.once('listening', () => {
         this.server.off('error', failed);
         this.server.on('error', (e) => this.o.log(`the port: ${e.message}`));
-        const at = this.server.address();
-        this.port = typeof at === 'object' && at !== null ? at.port : port;
+        const got = this.server.address();
+        this.port = typeof got === 'object' && got !== null ? got.port : port;
         resolve(this.port);
       });
+      at(port);
     });
   }
 

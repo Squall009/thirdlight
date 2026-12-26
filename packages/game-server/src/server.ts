@@ -13,7 +13,8 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { headlessCatchUpSeconds, onlineBuildOf, type HeadlessGame } from '@thirdlight/game-host';
-import type { ServerSettings } from '@thirdlight/project-model';
+import { answerLan } from '@thirdlight/desktop-shell/lan';
+import { resolveOnline, type ServerSettings } from '@thirdlight/project-model';
 import { SCRIPT_ERROR_PROBLEM, type OnlineSeat } from '@thirdlight/runtime';
 import type { PoolWorker } from '@thirdlight/voxel';
 
@@ -37,10 +38,8 @@ const SAVES_OF = 'server';
 export interface GameServerOptions {
   readonly game: GameFolder;
   readonly settings: ServerSettings;
-  /** Times a second players are told what changed (the project's online settings). */
-  readonly rate: number;
-  /** The game's mode it starts with (null: as the game starts). */
-  readonly mode: string | null;
+  /** Any free port will do when the settings' one is taken. */
+  readonly orAnyPort?: boolean;
   /** Where the saves are kept (made with the first one). */
   readonly savesFolder: string;
   /** The certificate and its key, read from their files. */
@@ -75,6 +74,8 @@ export class GameServer {
   private keptAt = 0;
   private failedAt = -Infinity;
   private stopping: Promise<void> | null = null;
+  /** Ends the answers to whoever looks for games on the local network (null: it does not answer). */
+  private hide: (() => void) | null = null;
 
   private constructor(private readonly o: GameServerOptions, private readonly game: HeadlessGame, private readonly listener: Listener) {
     this.over = new Promise((resolve) => (this.ended = resolve));
@@ -87,20 +88,23 @@ export class GameServer {
   static async start(o: GameServerOptions): Promise<GameServer> {
     const { settings, game: folder, log } = o;
     const { network, saves } = settings;
+    const { manifest } = folder.content;
+    const online = resolveOnline(manifest.online ?? {});
     const listener = new Listener({
       port: network.port,
       address: network.address,
       maxPlayers: settings.maxPlayers,
       log,
+      ...(o.orAnyPort !== undefined ? { orAnyPort: o.orAnyPort } : {}),
       ...(o.tls !== undefined ? { tls: o.tls } : {}),
-      ...(network.web ? { web: webGame(folder.root, folder.content.manifest.buildId) } : {}),
+      ...(network.web ? { web: webGame(folder.root, manifest.buildId) } : {}),
     });
     const game = await runGame(folder, {
       roster: [],
-      online: { port: listener, log, server: { name: settings.name, message: settings.message, password: settings.password, maxPlayers: settings.maxPlayers, options: settings.options, sendHz: o.rate } },
+      online: { port: listener, log, server: { name: settings.name, message: settings.message, password: settings.password, maxPlayers: settings.maxPlayers, options: settings.options, sendHz: online.rate } },
       saves: { backend: diskSaveBackend(o.savesFolder), namespace: SAVES_OF },
       ...(settings.scene !== null ? { startScene: settings.scene } : {}),
-      ...(o.mode !== null ? { startMode: o.mode } : {}),
+      ...(online.mode !== null ? { startMode: online.mode } : {}),
       ...(o.voxelWorker !== undefined ? { voxelWorker: o.voxelWorker } : {}),
       onProblem: (code, message) => {
         // A script's error is among the game's own lines; what whoever makes the game should do another way by now, Play tells them.
@@ -117,6 +121,8 @@ export class GameServer {
         log('The game goes on from its last save.');
       }
       await listener.listen();
+      // A certificate is for a name, and a game that is found is joined by its address.
+      if (network.announce && o.tls === undefined) await server.show(online.port, manifest.projectId);
     } catch (e) {
       await server.end('stopped', false);
       throw e;
@@ -124,14 +130,20 @@ export class GameServer {
     return server;
   }
 
+  /** Tell whoever looks for games on the local network of this one. */
+  private async show(port: number, project: string): Promise<void> {
+    const { name, password, maxPlayers } = this.o.settings;
+    const build = onlineBuildOf(this.o.game.content.manifest);
+    try {
+      this.hide = await answerLan(port, project, () => ({ build, name, players: this.seats().length, maxPlayers, locked: password !== '', port: this.port }));
+    } catch (e) {
+      this.o.log(`Whoever looks for games on the local network does not find this one: UDP port ${port} could not be opened (${e instanceof Error ? e.message : String(e)}). They can still join it by its address.`);
+    }
+  }
+
   /** The port it listens at. */
   get port(): number {
     return this.listener.port;
-  }
-
-  /** What only the same game shares: whoever looks for games tells theirs by it. */
-  get build(): string {
-    return onlineBuildOf(this.o.game.content.manifest);
   }
 
   get settings(): ServerSettings {
@@ -193,6 +205,7 @@ export class GameServer {
   private end(why: ServerEnd, keep: boolean): Promise<void> {
     this.stopping ??= (async () => {
       this.loop.stop();
+      this.hide?.();
       if (keep && this.played && this.game.saves !== null) await this.save();
       await this.listener.stop();
       await this.game.dispose();

@@ -7,13 +7,13 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { join } from 'node:path';
 
 import { testTempBase } from '@thirdlight/backend/testing';
-import { headlessCatchUpSeconds, JoinPort, socketTransport, type HeadlessGame } from '@thirdlight/game-host';
-import { GameServer, openGameFolder, runGame, serverCommand, StepLoop } from '@thirdlight/game-server';
+import { GameServer, openGameFolder, serverCommand } from '@thirdlight/game-server';
 import { defaultServerSettings, serverGameOf, type ServerSettings } from '@thirdlight/project-model';
 import { afterEach, beforeAll, afterAll, describe, expect, it } from 'vitest';
 
 import { writeGameFolder } from '../../support/game-folder';
 import { box, FRIEND, script, STAND_Y, T, type Any } from '../online/kit';
+import { endAll, ends, Player, until } from './kit';
 
 const SETTINGS = { gravity_y: -20, run_speed: 4, jump_velocity: 8, max_fall_speed: -20, max_slope_climb_deg: 45, min_slope_slide_deg: 30 };
 let dir: string;
@@ -46,62 +46,32 @@ beforeAll(async () => {
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-const running: (() => Promise<void>)[] = [];
-afterEach(async () => {
-  for (const stop of running.splice(0).reverse()) await stop();
-});
+afterEach(endAll);
 
 async function serve(saves: string, change: (s: ServerSettings) => Partial<ServerSettings> = () => ({})): Promise<{ server: GameServer; lines: string[] }> {
   const folder = await openGameFolder(game);
   const defaults = defaultServerSettings(serverGameOf(folder.content.manifest as Any, 'Meadow'));
   const settings = { ...defaults, network: { ...defaults.network, port: 0, address: '127.0.0.1' } };
   const lines: string[] = [];
-  const server = await GameServer.start({ game: folder, settings: { ...settings, ...change(settings) }, rate: 30, mode: null, savesFolder: join(dir, saves), log: (line) => lines.push(line) });
-  running.push(() => server.stop());
+  const server = await GameServer.start({ game: folder, settings: { ...settings, ...change(settings) }, savesFolder: join(dir, saves), log: (line) => lines.push(line) });
+  ends.push(() => server.stop());
   return { server, lines };
 }
 
-interface Player {
-  readonly game: HeadlessGame;
-  readonly rt: Any;
-  readonly view: Any;
-}
-
-/** A player's machine: the same build on its own clock. */
-async function player(id: string): Promise<Player> {
-  const g = await runGame(await openGameFolder(game), { online: { port: new JoinPort(socketTransport(), { port: 27_750, secureOnly: false }), playerId: id } });
-  const loop = new StepLoop(60, (now) => g.frame(now, headlessCatchUpSeconds(60)));
-  loop.start();
-  running.push(async () => {
-    loop.stop();
-    await g.dispose();
-  });
-  return { game: g, rt: g.runtime, get view() { return (g.runtime as Any).online.view(); } };
-}
-
-const until = async (what: string, is: () => boolean, ms = 8000): Promise<void> => {
-  const end = Date.now() + ms;
-  while (!is()) {
-    if (Date.now() > end) throw new Error(`it never happened: ${what}`);
-    await new Promise((r) => setTimeout(r, 5));
-  }
-};
-const join_ = (p: Player, server: GameServer, name: string, password = ''): void => {
-  expect(p.rt.online.join({ address: `127.0.0.1:${server.port}`, names: [name], password })).toBeNull();
-};
-const playing = (p: Player): boolean => p.view.state === 'in' && p.rt.players.view().some((x: Any) => x.local && x.entityId !== null);
+const player = (name: string): Promise<Player> => Player.at(game, name);
+const join_ = (p: Player, server: GameServer, password = ''): void => p.join(`127.0.0.1:${server.port}`, password);
 
 describe('a game server', () => {
   it('lets players in from anywhere, tells its owner who they are and does what they type', async () => {
     const { server, lines } = await serve('saves-1', () => ({ message: 'Be kind.', password: 'open sesame' }));
-    const [ann, bob] = [await player('ann'), await player('bob')];
-    join_(ann, server, 'Ann', 'open sesame');
-    join_(bob, server, 'Bob', 'guess');
-    await until('ann is in and bob is not', () => playing(ann) && bob.view.ended !== null);
+    const [ann, bob] = [await player('Ann'), await player('Bob')];
+    join_(ann, server, 'open sesame');
+    join_(bob, server, 'guess');
+    await until('ann is in and bob is not', () => ann.playing && bob.view.ended !== null);
     expect(bob.view.ended).toEqual({ code: 'password', message: 'That is not the password.' });
     expect(ann.view.server).toEqual({ name: 'Meadow', message: 'Be kind.' });
-    join_(bob, server, 'Bob', 'open sesame');
-    await until('bob is in too', () => playing(bob) && ann.rt.players.view().length === 2);
+    join_(bob, server, 'open sesame');
+    await until('bob is in too', () => bob.playing && ann.rt.players.view().length === 2);
     await until('their pings are known', () => server.seats().every((s) => s.ping !== null));
     expect(ann.rt.uiView().model.came).toBe(2);
     const said = async (line: string): Promise<string> => (await serverCommand(server, line)).join('\n');
@@ -115,7 +85,7 @@ describe('a game server', () => {
     expect(server.seats().map((s) => s.name)).toEqual(['Ann']);
     expect(await said('ban 1')).toBe('');
     await until('ann is out', () => ann.view.state === 'alone');
-    join_(ann, server, 'Ann', 'open sesame');
+    join_(ann, server, 'open sesame');
     await until('ann stays out', () => ann.view.ended?.code === 'banned');
     expect(await said('fly')).toBe('There is no command "fly". Type help for a list.');
     expect(await said('')).toBe('');
@@ -136,11 +106,11 @@ describe('a game server', () => {
   it('keeps the game when the last player leaves, rests, and goes on from there the next time', async () => {
     const file = join(dir, 'saves-2', 'server-slot-1.json');
     const { server, lines } = await serve('saves-2');
-    const ann = await player('ann');
+    const ann = await player('Ann');
     await until('it rests: nobody is there', () => server.resting);
     expect(existsSync(join(dir, 'saves-2'))).toBe(false);
-    join_(ann, server, 'Ann');
-    await until('it wakes for her', () => playing(ann));
+    join_(ann, server);
+    await until('it wakes for her', () => ann.playing);
     expect(server.resting).toBe(false);
     ann.rt.online.leave();
     await until('the game is kept and rests', () => server.resting && existsSync(file));
@@ -148,8 +118,8 @@ describe('a game server', () => {
     expect(await server.over).toBe('stopped');
     // The next start goes on from it: Bob is number two.
     const { server: next, lines: nextLines } = await serve('saves-2');
-    const bob = await player('bob');
-    join_(bob, next, 'Bob');
+    const bob = await player('Bob');
+    join_(bob, next);
     await until('bob is counted', () => nextLines.some((l) => l.startsWith('keeper')));
     expect(nextLines).toEqual(['The game goes on from its last save.', 'Bob joined', 'keeper: Bob is number 2 of 3']);
     // Stopping keeps what was played since.

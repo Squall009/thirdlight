@@ -7,7 +7,7 @@
  * loads the renderer: its types are read, never its code.
  */
 import type { InputConfigLike } from '@thirdlight/input';
-import { defaultInputFor, isStampedModelRow, PHYSICS_3D_MODULE_ID, spriteTimings, type ModelColliderTable, type PlayersConfig, type SaveSchema, type SpriteSheet } from '@thirdlight/project-model';
+import { defaultInputFor, isStampedModelRow, PHYSICS_3D_MODULE_ID, spriteTimings, type ModelColliderTable, type OnlineConfig, type PlayersConfig, type SaveSchema, type SpriteSheet } from '@thirdlight/project-model';
 import {
   audioDurationsFromAssetRows,
   effectParametersOf,
@@ -67,6 +67,8 @@ export interface GamePageManifest {
   modes?: GameMode[];
   /** The players the game is for (absent: one, on every device). */
   players?: PlayersConfig;
+  /** How the game is played online (absent: on one machine only). */
+  online?: OnlineConfig;
   environment?: EnvironmentLike & { wind?: WindLike };
   /** The scenes' bakes. */
   lighting?: Record<string, LightingBakeLike>;

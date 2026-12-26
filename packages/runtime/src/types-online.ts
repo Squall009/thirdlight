@@ -18,7 +18,10 @@ export interface OnlineHostOptions {
   /** Who joins has to know it ('' or absent: anybody can). */
   readonly password?: string;
   readonly maxPlayers?: number;
+  /** Where others connect (absent: the project's port, or any free one when that is taken). */
   readonly port?: number;
+  /** Go on from the last game hosted here, when the game keeps saves (absent: yes). */
+  readonly continue?: boolean;
   /** Values of the game's options, by name. */
   readonly options?: Readonly<Record<string, OnlineOptionValue>>;
 }

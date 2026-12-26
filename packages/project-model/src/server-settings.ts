@@ -188,6 +188,31 @@ export function defaultServerSettings(game: ServerGame): ServerSettings {
   return settled(game, new Map());
 }
 
+/** What the player who hosts a game chose for it (`ctx.online.host`, the join screen). */
+export interface HostedSettings {
+  readonly name?: string;
+  readonly password?: string;
+  readonly maxPlayers?: number;
+  readonly port?: number;
+  readonly continue?: boolean;
+  readonly options?: Readonly<Record<string, unknown>>;
+}
+
+/** The settings of a game a player hosts: what they chose where it fits, else the defaults. Others come in by the game itself, so it is not handed out as a web page. */
+export function hostedServerSettings(game: ServerGame, chosen: HostedSettings): ServerSettings {
+  const known = new Map(settingsOf(game).map((s) => [`${s.section}.${s.id}`, s]));
+  const rows: [string, unknown][] = [
+    ['.name', chosen.name === '' ? undefined : chosen.name],
+    ['.password', chosen.password],
+    ['.max_players', chosen.maxPlayers],
+    ['network.port', chosen.port],
+    ['network.web', false],
+    ['saves.continue', chosen.continue],
+    ...Object.entries(chosen.options ?? {}).map(([id, v]): [string, unknown] => [`game.${id}`, v]),
+  ];
+  return settled(game, new Map(rows.filter(([name, v]) => known.has(name) && gameOptionProblem(known.get(name)!, v) === null) as [string, TomlValue][]));
+}
+
 export type ServerSettingsResult =
   /** `notes`: lines that were passed over. */
   | { readonly ok: true; readonly settings: ServerSettings; readonly notes: readonly string[] }

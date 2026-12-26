@@ -739,6 +739,7 @@ Inputs:
 - `password` (string)
 - `maxPlayers` "max players" (number)
 - `port` (number)
+- `continue` (boolean)
 - `options` (map)
 
 Outputs:
@@ -752,6 +753,7 @@ Fields:
 |---|---|---|---|---|
 | `name` | name | string | `""` | ≤ 256 chars |
 | `password` | password | string | `""` | ≤ 256 chars |
+| `continue` | continue | boolean | `false` |  |
 
 <a id="node-behavior--api-online-hosted"></a>
 ### Hosted game (`api.online.hosted`)
