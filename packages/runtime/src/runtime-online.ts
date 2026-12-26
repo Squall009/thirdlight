@@ -17,10 +17,12 @@
  * A game that is not in a session has nothing of this running.
  */
 import type { EntityV3 } from '@thirdlight/project-model';
+import { isPlainObject } from '@thirdlight/shared';
 
 import type { ActionFrame } from './actions';
 import { yawOf } from './character-moves';
 import type { OnlineEntry } from './online/entries';
+import { OnlineCalls } from './online/calls';
 import { EVENT, type CopyOrigin, type OnlineGame } from './online/game';
 import { OnlineGuest } from './online/guest';
 import { OnlineInbox } from './online/inbox';
@@ -28,7 +30,8 @@ import type { Refusal } from './online/messages';
 import { readPlayersNews, readScenesNews } from './online/news';
 import { MACHINES_MAX } from './online/numbers';
 import { OnlineObjects } from './online/objects';
-import { Replica, SERVER, type ObjectPart, type ReplicaWorld, type SharedMap, type SharedPart } from './online/replica';
+import { onlineState, type OnlineState } from './online/parts';
+import { Replica, SERVER, type ObjectPart, type ReplicaWorld, type SharedPart } from './online/replica';
 import { OnlineServed } from './online/served';
 import type { SessionPort } from './online/session';
 import type { JoinOptions, OnlineControl, OnlineSetup, OnlineView } from './online/setup';
@@ -43,18 +46,13 @@ const JUMP_M = 5;
 /** A port that carries nothing: a recording says itself what the connections brought. */
 const SILENT_PORT: SessionPort = Object.freeze({ bind: () => undefined, open: () => undefined, send: () => undefined, close: () => undefined, buffered: () => 0, now: () => 0 });
 
-/** The state an online game keeps the same, beside where the objects are. */
-export interface OnlineState {
-  readonly objects: readonly ObjectPart[];
-  readonly game: readonly SharedPart[];
-  readonly maps: readonly SharedMap[];
-}
-
 export class RuntimeOnline implements OnlineControl {
   /** The objects another machine decides, with what is under them: a new set whenever it changed. */
   away: ReadonlySet<string> = NOBODY;
   /** What waits for a frame. */
   readonly inbox: OnlineInbox;
+  /** Where the calls of scripts are made. */
+  readonly calls: OnlineCalls;
   private readonly port: SessionPort;
   private readonly build: string;
   private readonly objects: OnlineObjects;
@@ -71,6 +69,12 @@ export class RuntimeOnline implements OnlineControl {
   private local = 0;
   private ended: Refusal | null = null;
   private seen: { readonly key: string; readonly view: OnlineView } | null = null;
+  /** What scripts can ask of this machine's game (made when the first call of another machine's comes). */
+  private asked: PropertyDescriptorMap | null = null;
+  /** What this machine's own game kept under names, while it is in another one's. */
+  private kept: ReadonlyMap<string, unknown> | null = null;
+  /** What the server says of objects that are not networked, while a script of this machine is at them (by part and object). */
+  private readonly waiting = new Map<string, () => void>();
   private idle: { readonly off: ReadonlySet<string>; readonly away: ReadonlySet<string>; readonly set: ReadonlySet<string> } | null = null;
 
   constructor(
@@ -78,14 +82,15 @@ export class RuntimeOnline implements OnlineControl {
     /** The input is a recording's: nothing is really connected. */
     private readonly recorded: boolean,
     private readonly rt: OnlineGame,
-    state: OnlineState = { objects: [], game: [], maps: [] },
   ) {
     this.port = recorded ? SILENT_PORT : setup.port;
     this.inbox = new OnlineInbox(recorded);
     this.port.bind((e) => this.inbox.heard(e));
     this.objects = new OnlineObjects(rt);
+    this.calls = new OnlineCalls({ game: rt, objects: this.objects, table: () => this.table, fields: () => (this.asked ??= rt.fields()), sendAway: (slot) => this.sendAway(slot) });
+    const state = onlineState(rt);
     // Which scenes are in and who plays come first: everything else is about them.
-    const whole = { ...state, game: [...this.wholeParts(), ...state.game] };
+    const whole = { objects: state.objects.map((p) => this.patient(p)), game: [...this.wholeParts(), ...state.game], maps: [...state.maps, this.calls.map] };
     // The parts travel by their places in these lists: only machines with the same ones understand each other.
     this.build = [setup.build, ...[whole.objects, whole.game, whole.maps].map((parts) => parts.map((p) => p.name).join(','))].join('|');
     this.world = this.buildWorld(whole);
@@ -162,6 +167,7 @@ export class RuntimeOnline implements OnlineControl {
     if (session === undefined) return;
     this.local = action.netTime ?? this.local;
     session.receive(action.session, this.local, 1000 / this.rt.sim.hz);
+    for (const heard of this.waiting.values()) heard();
     this.table?.pose();
     this.settle(false);
     if (this.joined?.session.state === 'over') this.joined = null;
@@ -184,6 +190,7 @@ export class RuntimeOnline implements OnlineControl {
 
   /** The step is done: what changed is told. */
   send(): void {
+    this.objects.stepped();
     (this.served?.session ?? this.joined?.session)?.send();
   }
 
@@ -202,6 +209,10 @@ export class RuntimeOnline implements OnlineControl {
   // ---- The table of the objects ----------------------------------------------------
 
   private tableFor(machine: number, serial: number): Replica {
+    if (machine !== SERVER && this.kept === null) {
+      this.kept = new Map(this.rt.saveStore);
+      this.rt.saveStore.clear();
+    }
     this.table = new Replica(this.world, machine);
     this.run = -1;
     this.objects.forget();
@@ -215,6 +226,8 @@ export class RuntimeOnline implements OnlineControl {
     this.run = run;
     table.clear();
     this.changed.clear();
+    this.waiting.clear();
+    this.calls.newRun();
     this.away = NOBODY;
     this.objects.begin();
     this.joined?.newRun();
@@ -235,8 +248,12 @@ export class RuntimeOnline implements OnlineControl {
     this.table = null;
     this.objects.forget();
     this.changed.clear();
+    this.waiting.clear();
     this.away = NOBODY;
-    const { players, entities, chars } = this.rt;
+    const { players, entities, chars, saveStore } = this.rt;
+    saveStore.clear();
+    for (const [k, v] of this.kept ?? []) saveStore.set(k, v);
+    this.kept = null;
     for (const id of chars.controllers.ids) chars.controllers.setDriven(id, true);
     entities.spawnRequests.numberFrom(entities.spawnRequests.serial + MACHINES_MAX, 1);
     players.deliver([...players.view().map((p) => ({ op: 'leave' as const, slot: p.slot })), ...this.rt.startRoster]);
@@ -257,8 +274,8 @@ export class RuntimeOnline implements OnlineControl {
   /** Objects left the game. */
   gone(ids: ReadonlySet<string>): void {
     if (this.table === null) return;
+    this.objects.gone(this.table, ids);
     this.table.remove(ids);
-    this.objects.gone(ids);
     this.joined?.objectsWent();
     if (this.away.size > 0 && [...ids].some((id) => this.away.has(id))) this.away = new Set([...this.away].filter((id) => !ids.has(id)));
   }
@@ -283,7 +300,24 @@ export class RuntimeOnline implements OnlineControl {
       decided: (ids, here) => {
         for (const id of ids) this.changed.set(id, here);
       },
-      happened: (kind, value) => this.happened(kind, value),
+      happened: (kind, value, from) => this.happened(kind, value, from),
+    };
+  }
+
+  /** A part of an object as the server tells it, where this machine's scripts change it too: theirs stands while they are at it. */
+  private patient(part: ObjectPart): ObjectPart {
+    return {
+      ...part,
+      apply: (id, value, late) => {
+        const key = `${part.name}:${id}`;
+        this.waiting.delete(key);
+        if (!this.calls.busy(id, part.name)) return part.apply(id, value, late);
+        this.waiting.set(key, () => {
+          if (this.calls.busy(id, part.name)) return;
+          this.waiting.delete(key);
+          if (part.has(id)) part.apply(id, value, late);
+        });
+      },
     };
   }
 
@@ -300,9 +334,26 @@ export class RuntimeOnline implements OnlineControl {
     return chars.controllers.heldEntityId(id) ?? chars.controllers.groundEntityId(id);
   }
 
-  private happened(kind: number, value: unknown): void {
+  private happened(kind: number, value: unknown, from: number): void {
     if (kind === EVENT.ask) this.served?.asked(value);
     else if (kind === EVENT.place) this.joined?.heardPlace(value);
+    else if (kind === EVENT.call) this.calls.heard(value, from);
+    else if (kind === EVENT.note) this.note(value);
+    else if (kind === EVENT.spawn && this.served !== null) this.calls.spawnAsked(value, from);
+  }
+
+  /** Something happened to an object on the machine that decides it: this one's scripts see it too. */
+  private note(value: unknown): void {
+    if (!isPlainObject(value) || typeof value['type'] !== 'string' || typeof value['entity'] !== 'string') return;
+    this.rt.blocks()?.primitives.tell({ ...value, stepIndex: this.rt.sim.stepIndex } as unknown as PrimitiveEventRecord);
+  }
+
+  /** A script sends a player away: the server any of them, a player's machine its own. */
+  private sendAway(slot: number): boolean {
+    if (this.served !== null) return this.kick(slot);
+    if (!this.rt.players.view().some((p) => p.local && p.slot === slot)) return false;
+    this.leave();
+    return true;
   }
 
   // ---- Who decides ------------------------------------------------------------------------
@@ -372,11 +423,20 @@ export class RuntimeOnline implements OnlineControl {
 
   // ---- What the blocks tell ------------------------------------------------------------------
 
-  signaled(_signal: string, _from: string): void {}
+  signaled(signal: string, from: string): void {
+    this.calls.signaled(signal, from);
+  }
 
-  noted(_e: PrimitiveEventRecord): void {}
+  noted(e: PrimitiveEventRecord): void {
+    this.calls.noted(e);
+  }
 
-  hitElsewhere(_id: string, _amount: number, _source: string): boolean {
-    return false;
+  hitElsewhere(id: string, amount: number, source: string): boolean {
+    return this.calls.hitElsewhere(id, amount, source);
+  }
+
+  /** A timeline keys a part of an object. */
+  keyed(id: string, part: string): void {
+    this.calls.keyed(id, part);
   }
 }

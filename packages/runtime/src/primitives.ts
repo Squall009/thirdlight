@@ -768,6 +768,36 @@ export class Primitives {
     return true;
   }
 
+  /** Whether a hitbox is on (null: the object has none). */
+  hitboxActive(id: string): boolean | null {
+    return this.hitboxes.get(id)?.active ?? null;
+  }
+
+  /** Whether an object's health is what it started with (undefined: it has none). */
+  isHealthy(id: string): boolean | undefined {
+    const h = this.healths.get(id);
+    return h === undefined ? undefined : h.current === h.start;
+  }
+
+  /** An object's health becomes what the machine that decides it says; what happened to it is told apart. */
+  followHealth(id: string, current: number): void {
+    const h = this.healths.get(id);
+    if (h !== undefined) h.current = Math.min(h.max, Math.max(0, current));
+  }
+
+  /** Whether a collectible is there or collected, as the machine that decides it says (null: the object is none). */
+  followCollected(id: string, collected: boolean): void {
+    const k = this.collectibles.get(id);
+    if (k === undefined) return;
+    k.collected = collected;
+    k.timer = -1;
+  }
+
+  /** Whether an object can be collected at all. */
+  isCollectible(id: string): boolean {
+    return this.collectibles.has(id);
+  }
+
   /** The objects a hitbox (or the character) touched in the last contact pass, sorted. */
   touching(id: string): readonly string[] {
     const out: string[] = [];

@@ -41,7 +41,7 @@
  */
 import { animatorFamily, animatorMatches, type EntityV3, type SpriteTiming } from '@thirdlight/project-model';
 
-import { AnimatorMachine, animatorSaveProblem, type AnimatorControllerLike, type AnimatorMachineSave, type AnimatorMatchLike, type AnimatorPose } from './animator';
+import { AnimatorMachine, animatorSaveProblem, type AnimatorControllerLike, type AnimatorMachineSave, type AnimatorMatchLike, type AnimatorPose, type AnimatorTold } from './animator';
 import type { Steering } from './character-moves';
 import { MatchedBody } from './matched-body';
 import { MotionFrames } from './motion-frames';
@@ -82,6 +82,8 @@ export interface AnimatorSystemHost {
   carry?(id: string): readonly [number, number, number];
   /** Switched-off objects (their animators hold their pose). */
   inactive(): ReadonlySet<string>;
+  /** The objects whose animators go where another machine's go (absent, undefined: none). */
+  led?(): ReadonlySet<string> | undefined;
   /** The networked objects moved this step, with the parameters they feed (none: no networked transform). */
   netFeeds?(): ReadonlyMap<string, NetAnimatorFeed>;
   /** Those who can be bumped into and drive their animators, as they moved in this step (absent: nobody). */
@@ -149,17 +151,18 @@ export interface AnimationSave {
 }
 
 const NO_FEEDS: ReadonlyMap<string, never> = new Map<string, never>();
+const NOBODY: ReadonlySet<string> = new Set();
 const NO_CARRY: readonly [number, number, number] = Object.freeze([0, 0, 0] as const);
 
 /** Tell an animator how the body it belongs to moves. */
 function feedBody(machine: AnimatorMachine, f: BodyAnimatorFeed): void {
-  machine.set('speed', f.pace);
-  machine.set('grounded', f.grounded);
-  machine.set('velocityY', f.velocityY);
+  machine.feed('speed', f.pace);
+  machine.feed('grounded', f.grounded);
+  machine.feed('velocityY', f.velocityY);
   if (f.landed) machine.trigger('landed');
   if (!f.bumped) return;
-  machine.set('bumpX', f.bumpX);
-  machine.set('bumpZ', f.bumpZ);
+  machine.feed('bumpX', f.bumpX);
+  machine.feed('bumpZ', f.bumpZ);
   machine.trigger('bumped');
 }
 
@@ -197,16 +200,19 @@ export class AnimatorSystem {
         return Object.freeze({
           setLookTarget: (entityId: string | null) => {
             if (look === null || (entityId !== null && (typeof entityId !== 'string' || entityId.length === 0))) return false;
+            if (look.target !== entityId) m.version += 1;
             look.target = entityId;
             return true;
           },
           setLookPoint: (point: readonly [number, number, number]) => {
             if (look === null || !Array.isArray(point) || point.length !== 3 || !point.every((x) => typeof x === 'number' && Number.isFinite(x))) return false;
             look.target = [point[0], point[1], point[2]] as const;
+            m.version += 1;
             return true;
           },
           setLookWeight: (weight: number) => {
             if (look === null || typeof weight !== 'number' || !Number.isFinite(weight) || weight < 0 || weight > 1) return false;
+            if (look.weight !== weight) m.version += 1;
             look.weight = weight;
             return true;
           },
@@ -329,6 +335,35 @@ export class AnimatorSystem {
     this.addMachines([...this.machines.values()].map((r) => r.entity));
   }
 
+  // ---- another machine's -------------------------------------------------------
+
+  /** Another number whenever `told` may say something else (undefined: the object has no animator). */
+  changesOn(id: string): number | undefined {
+    return this.machines.get(id)?.machine.version;
+  }
+
+  /** Whether one that has just been started comes to where an object's animator is by itself. */
+  asStarted(id: string): boolean {
+    const rec = this.machines.get(id);
+    return rec === undefined || (rec.machine.asStarted() && rec.look?.kept() !== true);
+  }
+
+  /** Where an object's animator stands, for the one of another machine. */
+  told(id: string): AnimatorTold {
+    const { machine, look } = this.machines.get(id)!;
+    return { ...machine.told(), ...(look?.target !== undefined ? { t: look.target } : {}), ...(look?.weight !== undefined ? { w: look.weight } : {}) };
+  }
+
+  /** Go where another machine's animator of an object is; it said so `late` steps ago. */
+  follow(id: string, v: AnimatorTold, late: number): void {
+    const rec = this.machines.get(id);
+    if (rec === undefined) return;
+    rec.machine.follow(v, late, 1 / this.host.hz);
+    if (rec.look === null) return;
+    rec.look.target = v.t;
+    rec.look.weight = v.w;
+  }
+
   // ---- saves -------------------------------------------------------------------
 
   saveState(): AnimationSave {
@@ -429,6 +464,7 @@ export class AnimatorSystem {
     const bodies: ReadonlyMap<string, BodyAnimatorFeed> = this.host.bodyFeeds?.() ?? NO_FEEDS;
     const dt = 1 / this.host.hz;
     const off = this.host.inactive();
+    const led = this.host.led?.() ?? NOBODY;
     const stepIndex = this.host.stepIndex();
     for (const [id, rec] of this.machines) {
       const machine = rec.machine;
@@ -437,15 +473,15 @@ export class AnimatorSystem {
       const character = this.characterOf(id, characters);
       if (character !== null) {
         const { speed, vy, grounded, landed } = motions.get(character)!;
-        machine.set('speed', speed);
-        machine.set('grounded', grounded);
-        machine.set('velocityY', vy);
-        machine.set('stance', this.host.stanceOf?.(character) ?? 0);
+        machine.feed('speed', speed);
+        machine.feed('grounded', grounded);
+        machine.feed('velocityY', vy);
+        machine.feed('stance', this.host.stanceOf?.(character) ?? 0);
         const hands = this.host.parkourOf?.(character) ?? null;
-        machine.set('parkour', hands === null ? 0 : PARKOUR_NUMBERS[hands.move]);
-        machine.set('parkourProgress', hands?.progress ?? 1);
-        machine.set('parkourAlong', hands?.along ?? 0);
-        machine.set('parkourUp', hands?.up ?? 0);
+        machine.feed('parkour', hands === null ? 0 : PARKOUR_NUMBERS[hands.move]);
+        machine.feed('parkourProgress', hands?.progress ?? 1);
+        machine.feed('parkourAlong', hands?.along ?? 0);
+        machine.feed('parkourUp', hands?.up ?? 0);
         if (landed) machine.trigger('landed');
       }
       const body = this.characterOf(id, bodies);
@@ -453,14 +489,14 @@ export class AnimatorSystem {
       const net = this.characterOf(id, feeds);
       if (net !== null) {
         const f = feeds.get(net)!;
-        if (f.speedParam !== '') machine.set(f.speedParam, f.speed);
-        if (f.movingParam !== '') machine.set(f.movingParam, f.moving);
+        if (f.speedParam !== '') machine.feed(f.speedParam, f.speed);
+        if (f.movingParam !== '') machine.feed(f.movingParam, f.moving);
       }
       if (rec.body !== null) {
         const steering = character === null ? null : (this.host.steering?.(character) ?? null);
         rec.body.move(machine.matches(), steering, character === null ? NO_CARRY : (this.host.carry?.(character) ?? NO_CARRY), dt);
       }
-      for (const e of machine.step(dt)) fired.push(Object.freeze({ entityId: id, name: e.name, clip: e.clip, stepIndex }));
+      for (const e of machine.step(dt, led.has(id))) fired.push(Object.freeze({ entityId: id, name: e.name, clip: e.clip, stepIndex }));
       rec.body?.place(machine.pose(), machine.matches(), dt);
       if (rec.look !== null) this.stepLook(id, rec, rec.look, dt);
     }

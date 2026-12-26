@@ -397,7 +397,8 @@ describe('objects kept the same on every machine', () => {
     g.run(20, words);
     expect(a.world.at('sign')[0]).toBe(7);
     replica.touch(sign, 'place');
-    g.run(20, words);
+    // Told at once the first time and once a second after that: the others' own scripts mostly do the same.
+    g.run(60, words);
     expect(a.world.at('sign')[0]).toBe(9);
     const b = g.join(2);
     add(b);
@@ -406,8 +407,36 @@ describe('objects kept the same on every machine', () => {
     // A player's machine has no say in that.
     a.world.objects.get('sign')!.health = 77;
     a.world.replica.touch(sign, 'health');
-    g.run(20, words);
+    g.run(60, words);
     expect(objects.get('sign')!.health).toBe(2);
+  });
+
+  it('tells only who comes later of what every machine did to an object by itself', () => {
+    const g = new Game([{ id: 'hero' }]);
+    const add = (m: Machine): void => {
+      m.world.put('door', [7, 0, 0]);
+      m.world.own.set(100, 'door');
+    };
+    const a = g.join(1);
+    for (const m of [g.server, a]) add(m);
+    g.run(6);
+    const door = { id: 'door', ref: 100, scene: 0, root: 'door' };
+    // Everybody's scripts open it; this machine's have gone on since.
+    for (const m of [g.server, a]) m.world.objects.get('door')!.word = 'open';
+    g.server.world.replica.touch(door, 'word', true);
+    g.run(3);
+    a.world.objects.get('door')!.word = 'open and creaking';
+    g.run(90);
+    expect(a.world.objects.get('door')!.word).toBe('open and creaking');
+    const b = g.join(2);
+    add(b);
+    g.run(20);
+    expect(b.world.objects.get('door')!.word).toBe('open');
+    // What the server alone does to it is told to everybody again.
+    g.server.world.objects.get('door')!.word = 'shut';
+    g.server.world.replica.touch(door, 'word');
+    g.run(60);
+    for (const m of [a, b]) expect(m.world.objects.get('door')!.word).toBe('shut');
   });
 
   it('tells what was done to a copy that is only made for everybody, whoever made it', () => {

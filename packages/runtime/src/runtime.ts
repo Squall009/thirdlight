@@ -309,7 +309,8 @@ export class RuntimeInstance implements Runtime {
       director: this.chars.director,
       lifecycle: this.chars.lifecycle,
       physicsQueries: this.chars.queries.client,
-      contextFields: (phase) => rt.script.fields(phase),
+      contextFields: (phase) => rt.online?.calls.around(rt.script.fields(phase)) ?? rt.script.fields(phase),
+      away: () => rt.online?.away ?? null,
     });
     args.logSink.handler = (moduleId: string, level: BehaviorLogLevel, message: string, at?: { file: string; line: number; column: number }): void =>
       this.faults.log(moduleId, level, message, at);
@@ -423,6 +424,7 @@ export class RuntimeInstance implements Runtime {
       steering: (id) => this.controllers.steering(id),
       carry: (id) => this.blocks?.carry.of(id) ?? [0, 0, 0],
       inactive: () => this.entityAccess.inactive(),
+      led: () => this.online?.away,
       netFeeds: () => this.net.objects.feeds(),
       bodyFeeds: () => this.chars.people.feeds(),
       stepIndex: () => this.sim.stepIndex,
@@ -533,6 +535,7 @@ export class RuntimeInstance implements Runtime {
       modes: this.modes,
       environment: this.environment,
       dialogue: this.dialogue,
+      online: () => rt.online,
     }));
     // The event → cue table listens to the blocks' signals and events.
     if (this.eventCues.length > 0) this.blocks?.enableCueLog();
@@ -584,12 +587,12 @@ export class RuntimeInstance implements Runtime {
     // Who waits for their player is not there from the first picture on.
     this.players.begin(args.initialEntities);
     if (args.online !== undefined) {
-      const { sim, faults, kept, chars, scenes, entities, players, environment, sockets, views, script } = this;
+      const { sim, faults, kept, chars, scenes, entities, players, environment, sockets, views, script, entityAccess, materials, animators, dialogue, saveStore } = this;
       const awayChanged = (): void => {
         script.ticks.invalidate();
         chars.colliders.markDirty();
       };
-      this.online = new RuntimeOnline(args.online, args.actions.recorded === true, { sim, faults, kept, chars, scenes, entities, players, environment, sockets, views, startObjects: args.initialEntities, startRoster: args.roster, runNumber: () => rt.run.number, restart: () => void (rt.run.restartDue = true), awayChanged });
+      this.online = new RuntimeOnline(args.online, args.actions.recorded === true, { sim, faults, kept, chars, scenes, entities, players, environment, sockets, views, entityAccess, materials, animators, dialogue, saveStore, blocks: () => rt.blocks, fields: () => script.fields('intent'), startObjects: args.initialEntities, startRoster: args.roster, runNumber: () => rt.run.number, restart: () => void (rt.run.restartDue = true), awayChanged });
     }
   }
 

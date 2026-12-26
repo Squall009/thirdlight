@@ -337,6 +337,17 @@ export class DialogueRunner {
     return (this.conv !== null && this.conv.serial === conversation) || starting?.serial === conversation;
   }
 
+  /** The variables as they change. */
+  variablesNow(): ReadonlyMap<string, DialogueValue> {
+    return this.variables;
+  }
+
+  /** A variable becomes what an online game's server says (undefined: it has none of the name). */
+  followVariable(name: string, value: unknown): void {
+    if (value === undefined) this.variables.delete(name);
+    else this.setVariable(name, value);
+  }
+
   private setVariable(name: unknown, value: unknown): boolean {
     if (typeof name !== 'string' || !VAR_RE.test(name) || !validValue(value)) return false;
     if (!this.variables.has(name) && this.variables.size >= DIALOGUE_LIMITS.variables) return false;

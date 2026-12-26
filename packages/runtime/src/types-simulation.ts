@@ -417,6 +417,8 @@ export interface StepContext {
   readonly inputFor?: (entityId: string) => import('./behavior').BehaviorInputView | null;
   /** Told which object's script hook runs, and null after it: a call that names no player means the character that script is on or under (absent: the first player's, whatever calls). */
   readonly callerIs?: (entityId: string | null) => void;
+  /** An object that left the game was another machine's in an online game: what its script does on leaving is done there (absent: none was). */
+  readonly leftElsewhere?: (entityId: string) => boolean;
   /**
    * This context as one player controller reads it: its own player's input
    * and view in place of the first local player's; null for a controller

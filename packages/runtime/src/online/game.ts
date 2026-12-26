@@ -1,8 +1,13 @@
 /** What of the running game an online game reaches. */
 import type { EntityV3, RosterEntry } from '@thirdlight/project-model';
 
+import type { AnimatorSystem } from '../animator-system';
+import type { GameplayBlocks } from '../blocks';
+import type { DialogueRunner } from '../dialogue';
+import type { EntityAccess } from '../entity-access';
 import type { EnvironmentDirector } from '../environment-director';
 import type { KeptObjects } from '../kept';
+import type { RuntimeMaterials } from '../material-params';
 import type { RuntimeCharacters } from '../runtime-characters';
 import type { RuntimeEntities } from '../runtime-entities';
 import type { RuntimeFaults } from '../runtime-faults';
@@ -34,6 +39,14 @@ export interface OnlineGame {
   readonly environment: EnvironmentDirector;
   readonly sockets: SocketSystem;
   readonly views: RuntimeViews;
+  readonly entityAccess: EntityAccess;
+  readonly materials: RuntimeMaterials;
+  readonly animators: AnimatorSystem;
+  readonly dialogue: DialogueRunner;
+  /** What the game keeps under names (`ctx.save`). */
+  readonly saveStore: Map<string, unknown>;
+  /** The gameplay blocks (null: not made yet). */
+  blocks(): GameplayBlocks | null;
   /** The objects of a game of one fixed scene, and who is in the game when it starts. */
   readonly startObjects: readonly EntityV3[];
   readonly startRoster: readonly RosterEntry[];
@@ -43,7 +56,13 @@ export interface OnlineGame {
   restart(): void;
   /** Which objects' scripts run here changed. */
   awayChanged(): void;
+  /** What scripts can ask of this machine's game. */
+  fields(): PropertyDescriptorMap;
 }
 
-/** What is told once: a character goes somewhere; what a player asks the server for (another scene, a new run). */
-export const EVENT = Object.freeze({ place: 1, ask: 2 });
+/**
+ * What is told once: a character goes somewhere; what a player asks the server
+ * for (another scene, a new run); a script's call; something that happened to
+ * an object; a copy a script of a player's machine wants made.
+ */
+export const EVENT = Object.freeze({ place: 1, ask: 2, call: 3, note: 4, spawn: 5 });

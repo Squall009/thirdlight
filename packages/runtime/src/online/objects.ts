@@ -13,6 +13,9 @@ import type { CopyOrigin, OnlineGame } from './game';
 import { copyId, copyRef, MACHINES_MAX, prefabSharing, SceneNumbers, serialOf, serialOfRef, type PrefabSharing } from './numbers';
 import { SERVER, type CopyNews, type NewObject, type Replica } from './replica';
 
+/** Steps an object that left the game is remembered with the machine that decided it: its script has a last word, and what that makes comes in after it. */
+const LEFT_STEPS = 4;
+
 type Came = { readonly scene: number; readonly document: readonly EntityV3[] } | { readonly objects: readonly EntityV3[]; readonly from: CopyOrigin };
 
 /** What a copy was spawned with, beside its prefab and its place (short keys: it travels). */
@@ -38,6 +41,8 @@ export class OnlineObjects {
   private readonly refs = new Map<string, number>();
   private readonly prefabs = new Map<string, PrefabSharing | null>();
   private came: Came[] = [];
+  /** The networked objects that left the game just now: who decided each, and the steps since. */
+  private readonly left = new Map<string, { readonly machine: number; steps: number }>();
   /** The copy being brought in from another machine. */
   private bringing: CopyNews | null = null;
 
@@ -53,6 +58,7 @@ export class OnlineObjects {
     this.playable.clear();
     this.places.clear();
     this.refs.clear();
+    this.left.clear();
   }
 
   /** A run begins: the scenes that are in, whenever they came, and the copies made since it began are what is new. */
@@ -78,13 +84,31 @@ export class OnlineObjects {
     else this.came.push({ objects, from });
   }
 
-  /** Objects left the game. */
-  gone(ids: ReadonlySet<string>): void {
+  /** Objects leave the game. */
+  gone(table: Replica, ids: ReadonlySet<string>): void {
     for (const id of ids) {
+      const machine = table.ownerOf(id);
+      if (machine !== null) this.left.set(id, { machine, steps: 0 });
       this.keptRefs.delete(id);
       this.playable.delete(id);
       this.refs.delete(id);
     }
+  }
+
+  /** The machine that decides an object, or did until it left just now (null: every machine by itself). */
+  ownerOf(table: Replica, id: string): number | null {
+    return table.ownerOf(id) ?? this.left.get(id)?.machine ?? null;
+  }
+
+  /** An object left the game that another machine decided: its last word is said there. */
+  leftElsewhere(table: Replica, id: string): boolean {
+    const left = this.left.get(id);
+    return left !== undefined && left.machine !== table.machine;
+  }
+
+  /** A step passed. */
+  stepped(): void {
+    for (const [id, left] of this.left) if ((left.steps += 1) > LEFT_STEPS) this.left.delete(id);
   }
 
   /** What came in goes into the table (`timeOf`: which time a scene is in). */
@@ -128,7 +152,7 @@ export class OnlineObjects {
     const sharing = this.sharingOf(prefabId);
     // One that is every machine's own is made on every machine when a shared object's script made it.
     const bare = sharing === null;
-    if (bare && (from.origin === undefined || table.ownerOf(from.origin) !== table.machine)) return;
+    if (bare && (from.origin === undefined || this.ownerOf(table, from.origin) !== table.machine)) return;
     const serials = objects.map((e) => serialOf(e.id));
     const inOrder = serials.every((n, i) => n === serials[0]! + i * MACHINES_MAX);
     const t = root.components.transform;

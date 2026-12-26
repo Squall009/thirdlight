@@ -27,9 +27,10 @@
  * still loading) is skipped; the scene is told of in full once it is in.
  *
  * **What nobody decides.** An object that is not networked is every machine's
- * own. What a networked object's script does to one still has to happen
- * everywhere: that part of it is told from then on (`touch`), and nothing
- * else about it changes.
+ * own. What a script did to one on the server has to be so everywhere: that
+ * part of it is told from then on (`touch`), and nothing else about it
+ * changes. Most such changes the scripts of the other machines make too, so
+ * the server tells the first at once and what follows now and then.
  */
 import { SnapshotBuffer, type NetMotionTuning } from '../net-motion';
 import type { TransformState } from '../types';
@@ -43,6 +44,8 @@ export const SERVER = 0;
 export const EVERYBODY = 255;
 /** One piece of news stays under this many bytes where it can: a big state goes out in several. */
 const SECTION_BYTES = 48 * 1024;
+/** A part of an object that is not networked that changes all the time is told of this often (ms). */
+const SOFT_EVERY_MS = 1000;
 /** Things that happened and wait for a slow machine; past it that machine is too far behind to keep. */
 export const EVENTS_WAITING_MAX = 8192;
 /** How a networked object moves between what is told of it. */
@@ -144,6 +147,8 @@ interface PartState {
   at: number;
   /** What it became before its object was in the game here (it does once the object is). */
   held?: unknown;
+  /** Only who comes later is told: every machine that was here made the change itself. */
+  quiet?: boolean;
 }
 
 /** What a machine was sent: the newest news of each machine. */
@@ -180,8 +185,10 @@ interface Row {
   leaving: boolean;
   /** The size it was told to have before it was in the game here. */
   heldSize: readonly number[] | null;
-  /** Not networked: only what was touched of it is told (`place`: where it is, too), and by the server alone. */
-  readonly soft: { place: boolean } | null;
+  /** Not networked: only what was touched of it is told (`place`: where it is, too; `quiet`: that only to who comes later), and by the server alone. */
+  readonly soft: { place: boolean; quiet: boolean } | null;
+  /** When it was last looked at and told of (ms). */
+  toldAt: number;
   /** A copy's: the machine that made it. */
   readonly maker: number;
   /** In the game here (a copy told of comes in when its time is reached). */
@@ -288,7 +295,7 @@ export class Replica {
         id: o.id, ref: o.ref, scene: o.scene, root: null as unknown as Row, owner, ownerTick: 0, nextOwner: owner, ownerStamp: -1, under: [],
         on: 0, place: [0, 0, 0], turn: 0, size: [0, 0, 0], placeTick: 0, turnTick: 0, sizeTick: 0,
         parts: this.world.parts.map((p) => (!soft && present && p.has(o.id) ? { ...freshPart(), mark: p.plain(o.id) ? p.mark(o.id) : undefined } : null)),
-        buffer: null, copy: i === 0 ? copy : null, copyRows: i === 0 && copy !== null ? copyRows : NO_ROWS, bornTick: copy === null ? 0 : present ? this.tick : this.heardTick, leaving: false, heldSize: null, soft: soft ? { place: false } : null, maker, present, posed: 0,
+        buffer: null, copy: i === 0 ? copy : null, copyRows: i === 0 && copy !== null ? copyRows : NO_ROWS, bornTick: copy === null ? 0 : present ? this.tick : this.heardTick, leaving: false, heldSize: null, soft: soft ? { place: false, quiet: true } : null, toldAt: -SOFT_EVERY_MS, maker, present, posed: 0,
       };
       (row as { root: Row }).root = root ?? row;
       row.root.under.push(row);
@@ -353,16 +360,22 @@ export class Replica {
   }
 
   /**
-   * What a networked object's script did to an object that is not networked is told from now on: a part of it (by its
-   * name), or where it is (`place`). The server's to do: what a player's machine does to one, it asks the server for.
+   * What a script did to an object that is not networked is told from now on: a part of it (by its name), or where it is
+   * (`place`); `quiet`: only to who comes later, the others did it too. The server's to do: what a player's machine
+   * does to one, it asks the server for.
    */
-  touch(o: NewObject, part: string): void {
+  touch(o: NewObject, part: string, quiet = false): void {
     if (this.machine !== SERVER) return;
     const row = this.rows.get(o.ref) ?? this.soften(o);
     if (row.soft === null) return;
-    if (part === 'place') row.soft.place = true;
+    if (part === 'place') {
+      row.soft.place = true;
+      if (!quiet) row.soft.quiet = false;
+    }
     const i = this.world.parts.findIndex((p) => p.name === part);
-    if (i >= 0 && this.world.parts[i]!.has(o.id)) row.parts[i] ??= freshPart();
+    if (i < 0 || !this.world.parts[i]!.has(o.id)) return;
+    const s = (row.parts[i] ??= { ...freshPart(), quiet });
+    if (!quiet) s.quiet = false;
   }
 
   private soften(o: NewObject): Row {
@@ -522,6 +535,8 @@ export class Replica {
     for (const [key, value] of values) {
       const s = known.get(key) ?? freshPart();
       if (s.mark === value || key.length > KEY_MAX) continue;
+      // Who comes later hears them in the order they changed.
+      known.delete(key);
       known.set(key, s);
       s.mark = value;
       this.scratch.clear();
@@ -536,7 +551,20 @@ export class Replica {
 
   private look(row: Row): void {
     if (!row.present) return;
-    if (row.soft?.place !== false) this.lookAtPose(row);
+    if (row.soft !== null) {
+      if (this.stamp - row.toldAt < SOFT_EVERY_MS) return;
+      const tick = this.tick;
+      const news = (): boolean => row.placeTick === tick || row.turnTick === tick || row.sizeTick === tick || row.parts.some((s) => s?.tick === tick);
+      this.lookAtParts(row);
+      if (row.soft.place) this.lookAtPose(row);
+      if (news()) row.toldAt = this.stamp;
+      return;
+    }
+    this.lookAtPose(row);
+    this.lookAtParts(row);
+  }
+
+  private lookAtParts(row: Row): void {
     const { parts } = this.world;
     for (let i = 0; i < parts.length; i += 1) {
       const s = row.parts[i];
@@ -707,11 +735,11 @@ export class Replica {
         w.uint(row.ref);
         w.u8(row.owner);
       }
-      this.writePose(w, row, isNew);
+      if (row.soft?.quiet !== true || sent === 0) this.writePose(w, row, isNew);
       const now = this.origin(root.owner).stamp;
       for (let i = 0; i < row.parts.length; i += 1) {
         const s = row.parts[i];
-        if (s === null || s === undefined || !isNew(s.tick) || s.bytes === null) continue;
+        if (s === null || s === undefined || !isNew(s.tick) || s.bytes === null || (s.quiet === true && sent > 0)) continue;
         w.u8(Rec.part);
         w.uint(row.ref);
         w.u8(i);

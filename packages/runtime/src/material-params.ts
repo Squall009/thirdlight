@@ -265,6 +265,8 @@ export class RuntimeMaterials {
   private readonly worn = new Map<string, { readonly materials: readonly string[]; readonly authored: Readonly<Record<string, Readonly<Record<string, unknown>>>> }>();
   /** entityId → materialId → state. */
   private readonly state = new Map<string, Map<string, MaterialState>>();
+  /** How often a value of each object changed. */
+  private readonly changes = new Map<string, number>();
   private readonly pending = new Map<string, { op: 'set' | 'clear' | 'data'; entityId: string; materialId: string; key: string }>();
   private writesStep = -1;
   private writes = 0;
@@ -309,6 +311,7 @@ export class RuntimeMaterials {
     for (const id of ids) {
       this.worn.delete(id);
       this.state.delete(id);
+      this.changes.delete(id);
     }
     for (const [k, c] of [...this.pending]) if (ids.has(c.entityId)) this.pending.delete(k);
   }
@@ -436,22 +439,44 @@ export class RuntimeMaterials {
    * (`materials` section): one entry per object and material, sorted.
    */
   saveState(): MaterialSaveEntry[] {
+    return [...this.state.keys()].sort().flatMap((id) => this.valuesOn(id));
+  }
+
+  /** The values set on one object. */
+  valuesOn(entityId: string): MaterialSaveEntry[] {
     const out: MaterialSaveEntry[] = [];
-    for (const entityId of [...this.state.keys()].sort()) {
-      const byMaterial = this.state.get(entityId)!;
-      for (const materialId of [...byMaterial.keys()].sort()) {
-        const s = byMaterial.get(materialId)!;
-        const values: Record<string, MaterialParamValue> = {};
-        for (const k of [...s.values.keys()].sort()) {
-          const v = s.values.get(k)!;
-          values[k] = Array.isArray(v) ? [...v] : v;
-        }
-        const data: Record<string, number[]> = {};
-        for (const k of [...s.data.keys()].sort()) data[k] = [...s.data.get(k)!];
-        out.push({ entityId, materialId, ...(Object.keys(values).length > 0 ? { values } : {}), ...(Object.keys(data).length > 0 ? { data } : {}) });
+    const byMaterial = this.state.get(entityId);
+    for (const materialId of [...(byMaterial?.keys() ?? [])].sort()) {
+      const s = byMaterial!.get(materialId)!;
+      const values: Record<string, MaterialParamValue> = {};
+      for (const k of [...s.values.keys()].sort()) {
+        const v = s.values.get(k)!;
+        values[k] = Array.isArray(v) ? [...v] : v;
       }
+      const data: Record<string, number[]> = {};
+      for (const k of [...s.data.keys()].sort()) data[k] = [...s.data.get(k)!];
+      out.push({ entityId, materialId, ...(Object.keys(values).length > 0 ? { values } : {}), ...(Object.keys(data).length > 0 ? { data } : {}) });
     }
     return out;
+  }
+
+  /** How often a value of an object changed (undefined: it wears nothing that has any). */
+  changesOn(entityId: string): number | undefined {
+    return this.worn.has(entityId) ? (this.changes.get(entityId) ?? 0) : undefined;
+  }
+
+  /** The values set on an object become these (checked with `checkState`), as another machine of an online game has them. */
+  follow(entityId: string, entries: readonly MaterialSaveEntry[]): void {
+    const kept = new Set(entries.flatMap((e) => [...Object.keys(e.values ?? {}), ...Object.keys(e.data ?? {})].map((k) => `${e.materialId}/${k}`)));
+    for (const [materialId, s] of [...(this.state.get(entityId) ?? [])]) {
+      for (const k of [...s.values.keys()]) if (!kept.has(`${materialId}/${k}`)) this.scriptApply(entityId, materialId, k, null);
+      for (const k of [...s.data.keys()]) if (!kept.has(`${materialId}/${k}`)) {
+        s.data.delete(k);
+        this.mark('data', entityId, materialId, k);
+        this.prune(entityId, materialId);
+      }
+    }
+    this.put(entries);
   }
 
   /** Why a saved `materials` section cannot be restored now (null: it can). */
@@ -478,7 +503,11 @@ export class RuntimeMaterials {
   /** Every object back to its authored values, then the saved ones (checked with `checkState`; the renderer is told). */
   restoreState(v: readonly MaterialSaveEntry[] | undefined): void {
     this.reset();
-    for (const r of v ?? []) {
+    this.put(v ?? []);
+  }
+
+  private put(entries: readonly MaterialSaveEntry[]): void {
+    for (const r of entries) {
       const params = this.params.get(r.materialId)!;
       for (const [k, val] of Object.entries(r.values ?? {})) {
         this.stateOf(r.entityId, r.materialId).values.set(k, checkedValue(params.get(k)!, val, this.textures)!);
@@ -497,6 +526,7 @@ export class RuntimeMaterials {
     const k = materialChangeKey({ entityId, materialId, key });
     this.pending.delete(k);
     this.pending.set(k, { op, entityId, materialId, key });
+    this.changes.set(entityId, (this.changes.get(entityId) ?? 0) + 1);
   }
 
   /** Counts one write; false at the per-step limit. */

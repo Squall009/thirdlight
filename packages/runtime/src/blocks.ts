@@ -629,6 +629,15 @@ export class GameplayBlocks {
     this.hiddenVersion += 1;
   }
 
+  /** Whether an object itself is hidden, and whether that is how it came into the game. */
+  isHidden(entityId: string): boolean {
+    return this.hidden.has(entityId);
+  }
+
+  shownAsAuthored(entityId: string): boolean {
+    return this.hidden.has(entityId) === this.startHidden.has(entityId);
+  }
+
   /** Whether an object was hidden at the start of this step (`ctx.entity(id).get('object').visible`). */
   hiddenAtStepStart(entityId: string): boolean {
     return (this.hiddenStart ?? this.hidden).has(entityId);
@@ -698,6 +707,17 @@ export class GameplayBlocks {
 
   counter(name: string): number {
     return this.counters.get(name) ?? 0;
+  }
+
+  /** The counters as they change. */
+  countersNow(): ReadonlyMap<string, number> {
+    return this.counters;
+  }
+
+  /** A counter becomes what an online game's server says (undefined: it has none of the name). */
+  followCounter(name: string, value: number | undefined): void {
+    if (value === undefined) this.counters.delete(name);
+    else if (isCounterName(name)) this.counters.set(name, value);
   }
 
   /** Add to a counter (false: the name breaks the counter rule or the amount is not a number; nothing changes). */

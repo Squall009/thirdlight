@@ -1187,7 +1187,7 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
                 instance.enabled = false;
                 callback(instance, 'onDisable', ctx);
               }
-              callback(instance, 'onDestroy', ctx);
+              if (ctx.leftElsewhere?.(instance.entityId) !== true) callback(instance, 'onDestroy', ctx);
               leaving.shift();
               disposeInstance(instance);
             }

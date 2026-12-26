@@ -52,11 +52,22 @@ export interface SocketAttachment {
   readonly node: string;
 }
 
+/** What an object rides on, with its place there. */
+export interface SocketRide {
+  readonly target: string;
+  readonly node: string;
+  readonly position: readonly number[];
+  readonly rotation: readonly number[];
+  readonly scale: readonly number[];
+}
+
 interface Attachment {
   entityId: string;
   target: string;
   node: string;
   offset: Mat4;
+  /** The same as plain data, once somebody asked for it. */
+  ride?: SocketRide;
   /** The entity's own transform when it was attached (a snap-back detach restores it). */
   restore: TransformState;
 }
@@ -80,6 +91,8 @@ export class SocketSystem {
   /** Entity → its authored socket (loaded entities with `socketAttach`). */
   private readonly authored = new Map<string, Authored>();
   private readonly live = new Map<string, Attachment>();
+  /** What is to ride on something that is not in the game yet (`followRide`). */
+  private readonly awaited = new Map<string, SocketRide>();
   private listCache: readonly SocketAttachment[] | null = Object.freeze([]);
   /** The answers of {@link ridersOf} for the list they were made from. */
   private readonly riders = new Map<string, readonly string[]>();
@@ -123,6 +136,7 @@ export class SocketSystem {
     }
     // After every model of the batch is known (a socket may name a later entity).
     for (const id of attachNow) this.attach(id);
+    for (const [id, ride] of [...this.awaited]) this.followRide(id, ride);
   }
 
   /** Entities left the game: their attachments and every attachment riding on them go (keeping world poses). */
@@ -130,6 +144,7 @@ export class SocketSystem {
     for (const id of ids) {
       this.models.delete(id);
       this.authored.delete(id);
+      this.awaited.delete(id);
       if (this.live.delete(id)) this.listCache = null;
     }
     for (const [id, a] of this.live) {
@@ -143,6 +158,7 @@ export class SocketSystem {
   /** A new run: the authored sockets attach again; the ones scripts made are let go where they are. */
   reset(): void {
     this.live.clear();
+    this.awaited.clear();
     this.listCache = null;
     for (const [id, s] of this.authored) if (s.attached !== false) this.attach(id);
   }
@@ -179,6 +195,35 @@ export class SocketSystem {
   /** Whether an object rides on a socket now. */
   rides(entityId: string): boolean {
     return this.live.has(entityId);
+  }
+
+  /** What an object rides on, with its place there, as plain data: the same record while it rides on it (null: on nothing). */
+  rideOf(entityId: string): SocketRide | null {
+    const a = this.live.get(entityId);
+    if (a === undefined) return null;
+    if (a.ride === undefined) {
+      const position = [0, 0, 0];
+      const rotation = [0, 0, 0, 1];
+      const scale = [1, 1, 1];
+      decomposeMat4(a.offset, position, rotation, scale);
+      a.ride = Object.freeze({ target: a.target, node: a.node, position, rotation, scale });
+    }
+    return a.ride;
+  }
+
+  /** Whether an object rides on what its own socket says from the start, or on nothing without one. */
+  ridesAsAuthored(entityId: string): boolean {
+    const own = this.authored.get(entityId);
+    const a = this.live.get(entityId);
+    return own === undefined || own.attached === false ? a === undefined : a !== undefined && a.target === own.target && a.node === own.node;
+  }
+
+  /** What an object rides on is this now, as the machine that decides it says: from when that one is in the game too. */
+  followRide(entityId: string, ride: SocketRide | null): void {
+    this.awaited.delete(entityId);
+    if (ride === null) this.detach(entityId);
+    else if (this.host.componentsOf(ride.target) === undefined) this.awaited.set(entityId, ride);
+    else this.attach(entityId, ride.target, ride.node, ride.position, ride.rotation, ride.scale);
   }
 
   attachedTo(entityId: string): SocketAttachment | null {

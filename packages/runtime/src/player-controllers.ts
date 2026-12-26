@@ -14,7 +14,8 @@
  * character (`setOwn`), else the one the runtime chose (`setFirst`).
  *
  * A controller another machine moves (`setDriven`) is not stepped here: its
- * character goes where its object is put.
+ * character goes where its object is put, and what it does there is what that
+ * machine says of it (`tell`).
  *
  * This module holds what the runtime keeps per controller between steps (the
  * last physics result, the fall speed, scripts' impulses, the staged
@@ -97,6 +98,19 @@ interface ControllerState {
   driven: boolean;
   /** Where its object was in the last step while another machine moves it (null: not seen yet). */
   led: PhysicsVec3 | null;
+  /** What that machine says it does (null: nothing yet). */
+  told: CharacterTold | null;
+  /** How tall its capsule was made to be as tall as there (m; null: it stands). */
+  ledHeight: number | null;
+  /** How fast it speeds up and slows down on its feet (m/s²). */
+  readonly pace: { readonly acceleration: number; readonly deceleration: number };
+}
+
+/** What a character does on the machine that moves it, for the others: how it stands, and what it stands on or holds on to. */
+export interface CharacterTold extends Pick<Character3DStatus, 'enabled' | 'climbing' | 'climbVolume' | 'swimming' | 'stance' | 'height' | 'parkour'> {
+  readonly grounded: boolean;
+  /** The object it stands on (null: none). */
+  readonly ground: string | null;
 }
 
 /** A character's legs give out at this many times its running speed: at that speed it pushes on nothing any more. */
@@ -179,6 +193,7 @@ export class PlayerControllers {
     const letGo = controllerParkourOf(controller).letGoAction;
     const c3 = character3DPhysicsOf(controller, this.host.settings.max_slope_climb_deg);
     const stances = controllerStancesOf(controller);
+    const moves = character3DSettingsOf(controller, this.host.settings);
     const held = [a.move, a.jump, climb, letGo, stances.crouch?.action, stances.prone?.action].filter((name): name is string => typeof name === 'string');
     this.byId.set(id, {
       id,
@@ -200,6 +215,9 @@ export class PlayerControllers {
       shove: null,
       driven: true,
       led: null,
+      told: null,
+      ledHeight: null,
+      pace: { acceleration: moves.acceleration, deceleration: moves.deceleration },
     });
     this.list = Object.freeze([...this.list, id]);
     this.names = Object.freeze([...new Set([...this.names, ...held])]);
@@ -345,9 +363,58 @@ export class PlayerControllers {
     if (c.driven === driven) return true;
     c.driven = driven;
     c.led = null;
+    c.told = null;
+    // Its own controller starts on its feet.
+    if (driven && c.ledHeight !== null) this.fit(c, null);
     c.last3D = undefined;
     c.fallSpeed3d = 0;
     return true;
+  }
+
+  /** What a character that is moved here does, for the machines that show it (null: not moved here). */
+  tells(id: string): CharacterTold | null {
+    const c = this.byId.get(id);
+    const now = c?.driven === true ? this.host.status3D(id) : null;
+    if (c === undefined || !c.driven) return null;
+    const parkour = now?.parkour ?? null;
+    return {
+      enabled: now?.enabled !== false,
+      climbing: now?.climbing === true,
+      climbVolume: now?.climbVolume ?? null,
+      swimming: now?.swimming === true,
+      stance: now?.stance ?? 'stand',
+      height: now?.height ?? 2 * (c.capsule.halfHeight + c.capsule.radius),
+      parkour: parkour === null ? null : { ...parkour, progress: Math.round(parkour.progress * 100) / 100, along: Math.round(parkour.along * 100) / 100, up: Math.round(parkour.up * 100) / 100 },
+      grounded: c.last3D?.grounded ?? true,
+      ground: c.last3D?.groundEntityId ?? null,
+    };
+  }
+
+  /** What the machine that moves a character says it does. */
+  tell(id: string, told: CharacterTold): void {
+    const c = this.byId.get(id);
+    if (c !== undefined && !c.driven) c.told = told;
+  }
+
+  /** A character as its controller has it, or as the machine that moves it says. */
+  private status(id: string): Partial<Character3DStatus> | null {
+    const c = this.byId.get(id);
+    return c?.driven === false ? c.told : this.host.status3D(id);
+  }
+
+  /** The capsule of a character another machine moves becomes as tall as it is there (null: as tall as it stands). */
+  private fit(c: ControllerState, height: number | null): void {
+    const capsule = height === null ? c.capsule : capsuleAtHeight(c.capsule, height);
+    let done: boolean | undefined;
+    try {
+      done = this.host.physics3d?.resizeCharacter?.(capsule.halfHeight, c.portId);
+    } catch (e) {
+      throw new PhysicsPortFailure('threw', `physics port resizeCharacter() threw: ${messageOf(e)}`);
+    }
+    // Where it does not fit here it is tried again.
+    if (done !== true) return;
+    c.ledHeight = height;
+    this.host.resized(c.id, capsule);
   }
 
   /** Whether an object is a player controller. */
@@ -383,7 +450,15 @@ export class PlayerControllers {
 
   /** Where a controller is taking its character and how fast it gets there (null: its input does not move it on its feet). */
   steering(id: string): Steering | null {
-    return this.host.status3D(id)?.steering ?? null;
+    const c = this.byId.get(id);
+    if (c?.driven !== false) return this.host.status3D(id)?.steering ?? null;
+    // One another machine moves goes on as it goes now.
+    const { last3D, told, pace } = c;
+    if (last3D === undefined || told?.climbing === true || told?.swimming === true || told?.enabled === false || (told?.parkour ?? null) !== null) return null;
+    const carried = this.host.carry3D(id);
+    const vx = (last3D.applied.x - carried[0]) * this.host.hz;
+    const vz = (last3D.applied.z - carried[2]) * this.host.hz;
+    return { vx, vz, toX: vx, toZ: vz, ...pace, turn: null, turnSpeed: 0 };
   }
 
   /** Whether a controller has a stance (standing: every one). */
@@ -393,7 +468,7 @@ export class PlayerControllers {
 
   /** A controller's stance as its place in the list of stances (0 standing, 1 crouched, 2 lying down). */
   stance(id: string): number {
-    return Math.max(0, (CONTROLLER_STANCES as readonly unknown[]).indexOf(this.host.status3D(id)?.stance));
+    return Math.max(0, (CONTROLLER_STANCES as readonly unknown[]).indexOf(this.status(id)?.stance));
   }
 
   /** A controller's capsule as tall as it is now, from its lowest to its highest point over its object's position, and whether it stands on something (null: not a controller). */
@@ -401,7 +476,7 @@ export class PlayerControllers {
     const c = this.byId.get(id);
     if (c === undefined) return null;
     const full = 2 * (c.capsule.halfHeight + c.capsule.radius);
-    const now = this.host.status3D(id)?.height;
+    const now = this.status(id)?.height;
     const bottom = c.capsule.offset.y - full / 2;
     return { bottom, top: bottom + (typeof now === 'number' ? now : full), grounded: this.grounded(id) };
   }
@@ -418,7 +493,7 @@ export class PlayerControllers {
 
   /** What a controller does with its hands: the ledge, wall or obstacle it holds or passes (null: nothing). */
   parkour(id: string): CharacterParkourState | null {
-    return this.host.status3D(id)?.parkour ?? null;
+    return this.status(id)?.parkour ?? null;
   }
 
   /** A controller's last applied move (per step) and the way it faces (degrees). */
@@ -623,7 +698,11 @@ export class PlayerControllers {
     const moved = { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z };
     if (c.led === null || moved.x !== 0 || moved.y !== 0 || moved.z !== 0) port.leadCharacter?.(to, c.portId);
     c.led = to;
-    c.last3D = { requested: moved, applied: moved, position: to, grounded: Math.abs(moved.y) * this.host.hz < LED_STANDS_BELOW, supportNormal: UP, contacts: NO_CONTACTS, snapped: false };
+    const { told } = c;
+    const grounded = told?.grounded ?? Math.abs(moved.y) * this.host.hz < LED_STANDS_BELOW;
+    c.last3D = { requested: moved, applied: moved, position: to, grounded, supportNormal: UP, contacts: grounded ? ON_THE_GROUND : NO_CONTACTS, snapped: false, ...(told?.ground != null ? { groundEntityId: told.ground } : {}) };
+    const stands = 2 * (c.capsule.halfHeight + c.capsule.radius);
+    if (told !== null && Math.abs(told.height - (c.ledHeight ?? stands)) > 1e-3) this.fit(c, Math.abs(told.height - stands) > 1e-3 ? told.height : null);
   }
 
   /**
@@ -695,6 +774,8 @@ export class PlayerControllers {
       c.fallSpeed3d = 0;
       c.shove = null;
       c.led = null;
+      c.told = null;
+      c.ledHeight = null;
       // It starts standing (the rebuilt world makes its capsule so).
       this.host.resized(id, c.capsule);
       const t = curr.get(id);
@@ -742,7 +823,7 @@ export class PlayerControllers {
     const c = this.byId.get(id);
     const r = c?.last3D;
     if (this.host.physics3d === undefined || r === undefined) return undefined;
-    const status = this.host.status3D(id);
+    const status = this.status(id);
     // One another machine moves faces as its object does.
     const turned = c!.driven ? undefined : this.host.curr().get(id)?.rotation;
     const yaw = turned !== undefined ? yawOf(turned) : typeof status?.yaw === 'number' ? status.yaw : 0;
@@ -767,7 +848,8 @@ export class PlayerControllers {
 
 const UP: PhysicsVec3 = Object.freeze({ x: 0, y: 1, z: 0 });
 const NO_CONTACTS = Object.freeze({ ground: false, wall: false, head: false, steepSlope: false });
-/** One another machine moves stands on something while it goes up or down slower than this (m/s). */
+const ON_THE_GROUND = Object.freeze({ ...NO_CONTACTS, ground: true });
+/** One another machine moves stands on something while it goes up or down slower than this (m/s), until that machine says so itself. */
 const LED_STANDS_BELOW = 0.5;
 const NO_CARRY3: readonly [number, number, number] = Object.freeze([0, 0, 0]) as unknown as readonly [number, number, number];
 
