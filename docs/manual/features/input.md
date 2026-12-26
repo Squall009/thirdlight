@@ -34,7 +34,8 @@ frames may carry `actions: {name: {v, p}}`.
 The mouse (or pen/touch) is part of the game's input.
 
 **Pointer bindings.** In the **Input** window, **+ pointer** adds what fits
-the action: a mouse button (left/right/middle) to a button or 1D axis, the
+the action: a mouse button (left/right/middle; each is heard while others are
+held) to a button or 1D axis, the
 pointer's movement along x or y (up positive) or the wheel (notches) to a 1D
 axis, the pointer's **position** (x, y 0–1 from the top left) or **movement**
 to a 2D axis. Movement and wheel are amounts per step (a second step in the
