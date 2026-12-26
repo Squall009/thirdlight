@@ -34,6 +34,8 @@ export class RuntimeViews {
   private readonly baseRotation = [...DEFAULT_VIEW_POSE.rotation];
   /** Each view's see-through as scripts set it. */
   private readonly seeThrough = new Map<string, SeeThroughScript>();
+  /** Each view's yaw since it was last resolved: every script that steers by the view asks for it, some many times a step. */
+  private readonly yaws = new Map<string, number | undefined>();
   readonly control: BehaviorCamera;
 
   constructor(
@@ -65,18 +67,21 @@ export class RuntimeViews {
   /** Entities left. */
   remove(ids: ReadonlySet<string>): void {
     for (const b of this.brains.values()) b.remove(ids);
+    this.yaws.clear();
   }
 
   /** A new run: every view back to the start. */
   reset(): void {
     for (const b of this.brains.values()) b.reset();
     for (const s of this.seeThrough.values()) s.reset();
+    this.yaws.clear();
   }
 
   /** One step of every view on the step's committed transforms. */
   step(action: ActionFrame | null): void {
     const base = { position: this.basePosition, rotation: this.baseRotation };
     for (const b of this.brains.values()) b.step(base, action, this.host);
+    this.yaws.clear();
   }
 
   /** A view's resolved pose interpolated by `alpha` (its lens returned; the base pose before its first step), or null for an unknown view. */
@@ -135,6 +140,11 @@ export class RuntimeViews {
    * before its first step or while no camera is live.
    */
   yaw(view: string = DEFAULT_VIEW_ID): number | undefined {
+    if (!this.yaws.has(view)) this.yaws.set(view, this.yawNow(view));
+    return this.yaws.get(view);
+  }
+
+  private yawNow(view: string): number | undefined {
     const b = this.brains.get(view);
     if (b === undefined || !b.hasView() || b.live() === null) return undefined;
     const v = b.view();

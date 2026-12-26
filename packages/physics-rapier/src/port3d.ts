@@ -689,6 +689,8 @@ interface CharacterBody3D {
   stepping: { x: number; z: number; steps: number } | null;
   /** The result of the last step (further characters read it with `lastResultOf`). */
   last: CharacterMoveResult3D | undefined;
+  /** A wall may be at its side, so its walk looks for it (ground-walk.ts; after a step that was no walk it is not known: yes). */
+  beside: boolean;
   /** The plane it is locked to (null: free); its moves keep to it. */
   plane: PhysicsPlane | null;
   /** Steps left passing every one-way collider (a drop through). */
@@ -717,6 +719,7 @@ function makeCharacterBody3D(world: RAPIER.World, given: PhysicsInitConfig3D['ch
     retainedSupport: { x: 0, y: 1, z: 0 },
     stepping: null,
     last: undefined,
+    beside: true,
     plane,
     dropSteps: 0,
     suspended: false,
@@ -1330,11 +1333,10 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       rawGrounded = groundedAt(swept);
     }
     // Walking over a floor or a ramp, and along its walls, it keeps its pace, its height and its distance: see `groundWalk`.
-    const walked = !midStep && b.grounded && rawGrounded && commanded.y <= 0 && across > 1e-9 ? groundWalk(edges, { capsule: b.overlapCapsule, skin, holdCos: Math.cos(b.tuning.minSlopeSlideRad), climbCosOf: (c) => climbCosOf(b, c), sweep: (from, move) => sweepFrom(controller, characterCollider, from, at(b, before), move, othersOut, snapDistance) }, at(b, before), commanded, swept) : null;
-    if (walked !== null) {
-      [swept, wall] = [walked.move, wall || walked.wall];
-      readCollisions();
-    }
+    const walked = !midStep && b.grounded && rawGrounded && commanded.y <= 0 && across > 1e-9 ? groundWalk(edges, { capsule: b.overlapCapsule, collider: characterCollider, others: othersOut, skin, holdCos: Math.cos(b.tuning.minSlopeSlideRad), climbCosOf: (c) => climbCosOf(b, c), sweep: (from, move) => sweepFrom(controller, characterCollider, from, at(b, before), move, othersOut, snapDistance) }, at(b, before), commanded, swept, b.beside || wall) : null;
+    b.beside = walked === null || walked.beside;
+    if (walked !== null) [swept, wall] = [walked.move, wall || walked.wall];
+    if (walked?.again === true) readCollisions();
     // Standing still on something that does not move: at rest exactly at its skin (settle3d.ts says why).
     if (!midStep && b.grounded && rawGrounded && across < 1e-12 && commanded.y <= 0 && Math.hypot(swept.x, swept.y, swept.z) < skin) {
       const under = supportUnder(b, before);
@@ -1381,7 +1383,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     let support: PhysicsVec3 = rawGrounded ? b.retainedSupport : (best ?? { x: 0, y: 1, z: 0 });
     let supportClimbCos = climbCos;
     if (rawGrounded) {
-      const floor = floorUnder(b, next);
+      const floor = walked?.move === swept ? walked.floor : floorUnder(b, next);
       if (floor !== null && floor.normal.y > 0) {
         support = floor.normal;
         b.retainedSupport = floor.normal;
@@ -1677,10 +1679,18 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
   };
 }
 
-/** An empty world with the config's gravity and step. */
+/**
+ * An empty world with the config's gravity and step. A query without a filter
+ * asks for none: Rapier's own wrapper calls back from its WASM for every
+ * collider near one, filter or not, and each call leaves about 200 bytes to
+ * collect (measured; a third of what a walking character's step left).
+ */
 function newWorld(config: PhysicsInitConfig3D): RAPIER.World {
   const world = new RAPIER.World({ x: 0, y: config.solver.gravityY, z: 0 });
   world.timestep = 1 / config.solver.hz;
+  const { colliders } = world;
+  const filtered = colliders.castClosure.bind(colliders);
+  colliders.castClosure = ((f?: (c: RAPIER.Collider) => unknown) => (f === undefined ? undefined : filtered(f))) as typeof colliders.castClosure;
   return world;
 }
 

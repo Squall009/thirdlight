@@ -31,6 +31,9 @@ type Stop = { readonly x: number; readonly z: number; readonly at: number; reado
 /** What the slide reads of its character. */
 export interface WallWalker {
   readonly capsule: RAPIER.Capsule;
+  /** Its own collider, and what else none of its queries sees (undefined: nothing). */
+  readonly collider: RAPIER.Collider;
+  readonly others: ((c: RAPIER.Collider) => boolean) | undefined;
   readonly skin: number;
   /** The cosine of the steepest slope it walks up on a collider. */
   climbCosOf(c: RAPIER.Collider): number;
@@ -87,12 +90,12 @@ function cornerOf(a: Stop, b: Stop, roomA: number, roomB: number): [number, numb
 
 /**
  * Where a walk from `start` (the capsule's middle) by `walk` over flat ground
- * ends beside the walls it meets: the move across. Null: it meets none,
- * something else is in its way, or the walls leave it no way this rule knows.
- * A character that stands nearer than its skin comes away by a millimetre a
- * step.
+ * ends beside the walls it meets: the move across. `open`: it meets nothing.
+ * `other`: something else is in its way, or the walls leave it no way this
+ * rule knows. A character that stands nearer than its skin comes away by a
+ * millimetre a step.
  */
-export function slideAlongWalls(w: SettleWorld, c: WallWalker, start: PhysicsVec3, walk: PhysicsVec3): { x: number; z: number } | null {
+export function slideAlongWalls(w: SettleWorld, c: WallWalker, start: PhysicsVec3, walk: PhysicsVec3): { x: number; z: number } | 'open' | 'other' {
   // A little narrower, so that what it stands at the skin of (the ground, a wall it goes along) is not met again.
   const slim = new RAPIER.Capsule(c.capsule.halfHeight, Math.max(c.capsule.radius - REST_SETTLE_TOLERANCE, c.capsule.radius / 2));
   const wanted = [start.x + walk.x, start.z + walk.z] as const;
@@ -106,10 +109,10 @@ export function slideAlongWalls(w: SettleWorld, c: WallWalker, start: PhysicsVec
     if (Math.hypot(x, z) < 1e-7) return { x, z };
     // Along the ground: as much of its rise as it goes of its way.
     const way = { x, y: walk.y * (pace > 0 ? Math.max(-1, Math.min(1, (x * walk.x + z * walk.z) / (pace * pace))) : 0), z };
-    const hit = w.world.castShape(start, IDENTITY, way, slim, c.skin, 1, false, undefined, undefined, undefined, undefined, w.sees);
-    if (hit === null) return stops.length > 0 ? { x, z } : null;
+    const hit = w.world.castShape(start, IDENTITY, way, slim, c.skin, 1, false, undefined, undefined, c.collider, undefined, c.others);
+    if (hit === null) return stops.length > 0 ? { x, z } : 'open';
     const stop = stops.length < 2 ? stopAt(w, c, start, way, hit) : null;
-    if (stop === null) return null;
+    if (stop === null) return 'other';
     stops.push(stop);
     rooms.push(Math.min(0, roomAt(stop, start.x, start.z) + REST_SETTLE_TOLERANCE));
     end = heldBy(stop, wanted, rooms.at(-1)!);
@@ -120,11 +123,11 @@ export function slideAlongWalls(w: SettleWorld, c: WallWalker, start: PhysicsVec
         end = heldBy(b, heldBy(a, wanted, rooms[0]!), rooms[1]!);
         if (roomAt(a, end[0], end[1]) < rooms[0]! - 1e-9) {
           const corner = cornerOf(a, b, rooms[0]!, rooms[1]!);
-          if (corner === null) return null;
+          if (corner === null) return 'other';
           end = corner;
         }
       }
     }
   }
-  return null;
+  return 'other';
 }

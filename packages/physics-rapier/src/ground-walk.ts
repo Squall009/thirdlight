@@ -31,6 +31,9 @@ const REACH = 0.15;
 /** What the walk reads of its character. */
 export interface GroundWalker {
   readonly capsule: RAPIER.Capsule;
+  /** Its own collider, and what else none of its queries sees (undefined: nothing; a filter called back for every collider near costs more than the query). */
+  readonly collider: RAPIER.Collider;
+  readonly others: ((c: RAPIER.Collider) => boolean) | undefined;
   readonly skin: number;
   /** The cosine of the steepest slope it stands on without sliding down. */
   readonly holdCos: number;
@@ -40,23 +43,39 @@ export interface GroundWalker {
   sweep(from: PhysicsVec3, move: PhysicsVec3): PhysicsVec3;
 }
 
-/** A flat face: its unit normal, and the normal times any point of it. */
+/** A flat face: its unit normal, the normal times any point of it, and the cosine of the steepest slope its character walks up on it. */
 interface Face {
   readonly normal: PhysicsVec3;
   readonly at: number;
+  readonly climbCos: number;
+}
+
+/** A step's walk over one flat face. */
+export interface GroundWalk {
+  /** The movement (the sweep's own object where it stands as it is). */
+  readonly move: PhysicsVec3;
+  /** A wall may be at its side: the next step has to look for it. */
+  readonly beside: boolean;
+  /** Walls bounded it. */
+  readonly wall: boolean;
+  /** It was swept again: the controller's collisions are that sweep's. */
+  readonly again: boolean;
+  /** The face under where it ends. */
+  readonly floor: Face;
 }
 
 /** The fixed face under a capsule centred at `centre` that its character walks up (null: none within reach, or it is too steep, or it moves). */
 function faceUnder(w: SettleWorld, c: GroundWalker, centre: PhysicsVec3): Face | null {
   // From the middle of the capsule's lower ball: one that sank into the ground still finds it.
   const from = { x: centre.x, y: centre.y - c.capsule.halfHeight, z: centre.z };
-  const hit = w.world.castRayAndGetNormal(new RAPIER.Ray(from, DOWN), (c.capsule.radius + REACH) * 1.5, true, undefined, undefined, undefined, undefined, w.sees);
+  const hit = w.world.castRayAndGetNormal(new RAPIER.Ray(from, DOWN), (c.capsule.radius + REACH) * 1.5, true, undefined, undefined, c.collider, undefined, c.others);
   if (hit === null || !w.fixed(hit.collider)) return null;
   const { x, y, z } = hit.normal;
   const length = Math.hypot(x, y, z);
-  if (!(length > 0) || y / length < c.climbCosOf(hit.collider) - GROUND_NORMAL_TOLERANCE) return null;
+  const climbCos = c.climbCosOf(hit.collider);
+  if (!(length > 0) || y / length < climbCos - GROUND_NORMAL_TOLERANCE) return null;
   const normal = { x: x / length, y: y / length, z: z / length };
-  return { normal, at: normal.x * from.x + normal.y * (from.y - hit.timeOfImpact) + normal.z * from.z };
+  return { normal, at: normal.x * from.x + normal.y * (from.y - hit.timeOfImpact) + normal.z * from.z, climbCos };
 }
 
 /** The height of a capsule's centre resting at its skin over a face, at `x`, `z`. */
@@ -88,7 +107,7 @@ function alongFace(commanded: PhysicsVec3, n: PhysicsVec3, holds: boolean): Phys
  */
 function heldUp(w: SettleWorld, c: GroundWalker, centre: PhysicsVec3, over: number): boolean {
   const slim = new RAPIER.Capsule(c.capsule.halfHeight, Math.max(c.capsule.radius - REST_SETTLE_TOLERANCE, c.capsule.radius / 2));
-  const hit = w.world.castShape(centre, IDENTITY, DOWN, slim, c.skin, over, false, undefined, undefined, undefined, undefined, w.sees);
+  const hit = w.world.castShape(centre, IDENTITY, DOWN, slim, c.skin, over, false, undefined, undefined, c.collider, undefined, c.others);
   return hit !== null && hit.time_of_impact < over - REST_SETTLE_TOLERANCE;
 }
 
@@ -96,31 +115,39 @@ function heldUp(w: SettleWorld, c: GroundWalker, centre: PhysicsVec3, over: numb
 const same = (a: Face, b: Face | null): b is Face => b !== null && a.normal.x * b.normal.x + a.normal.y * b.normal.y + a.normal.z * b.normal.z > 1 - 1e-6 && Math.abs(a.at - b.at) < SAME_GROUND;
 
 /**
- * The movement of a step from `start` (the capsule's centre) that was asked
- * to be `commanded` and that the sweep made `swept` of. Null: the sweep
- * stands (the ground is not flat from where it starts to where it would end).
+ * A step's walk from `start` (the capsule's centre) that was asked to be
+ * `commanded` and that the sweep made `swept` of. `beside`: a wall may be at
+ * its side (the sweep met one, the last step went along one, or it is not
+ * known); only then, or where the sweep fell short, are walls looked for.
+ * Null: the sweep stands, the ground is not flat from where it starts to where
+ * it would end.
  */
-export function groundWalk(w: SettleWorld, c: GroundWalker, start: PhysicsVec3, commanded: PhysicsVec3, swept: PhysicsVec3): { readonly move: PhysicsVec3; readonly wall: boolean } | null {
+export function groundWalk(w: SettleWorld, c: GroundWalker, start: PhysicsVec3, commanded: PhysicsVec3, swept: PhysicsVec3, beside: boolean): GroundWalk | null {
   const face = faceUnder(w, c, start);
   if (face === null) return null;
   const walk = alongFace(commanded, face.normal, face.normal.y > c.holdCos);
   const wanted = Math.hypot(walk.x, walk.z);
   const got = Math.hypot(swept.x, swept.z);
+  const short = Math.abs(got - wanted) > wanted * WALK_TOLERANCE;
   let end = swept;
+  let again = false;
   // Also where the sweep got its whole way: at the skin of a wall it misses that wall now and then, and goes into it.
-  const beside = slideAlongWalls(w, c, start, walk);
-  if (beside !== null) end = { x: beside.x, y: swept.y, z: beside.z };
-  else if (Math.abs(got - wanted) > wanted * WALK_TOLERANCE) {
+  const slide = beside || short ? slideAlongWalls(w, c, start, walk) : 'open';
+  if (typeof slide === 'object') end = { x: slide.x, y: swept.y, z: slide.z };
+  else if (short) {
     const lift = Math.max(0, restOn(face, c, start.x, start.z) + SKIN_LIFT_MARGIN / face.normal.y - start.y);
-    const again = c.sweep({ x: start.x, y: start.y + lift, z: start.z }, walk);
-    if (Math.abs(Math.hypot(again.x, again.z) - wanted) < Math.abs(got - wanted)) end = { x: again.x, y: lift + again.y, z: again.z };
+    const m = c.sweep({ x: start.x, y: start.y + lift, z: start.z }, walk);
+    again = true;
+    if (Math.abs(Math.hypot(m.x, m.z) - wanted) < Math.abs(got - wanted)) end = { x: m.x, y: lift + m.y, z: m.z };
   }
   const there = { x: start.x + end.x, y: start.y + end.y, z: start.z + end.z };
-  if (!same(face, faceUnder(w, c, there))) return null;
+  const floor = faceUnder(w, c, there);
+  if (!same(face, floor)) return null;
   const over = there.y - restOn(face, c, there.x, there.z);
   // On something beside the face (a curb, a steeper face it leans on): what held it is the sweep's to say.
   if (over > GROUND_ROUNDING && heldUp(w, c, there, over)) return null;
-  return end === swept && over >= 0 && over <= GROUND_ROUNDING ? null : { move: { x: end.x, y: end.y - over, z: end.z }, wall: beside !== null };
+  const stands = end === swept && over >= 0 && over <= GROUND_ROUNDING;
+  return { move: stands ? swept : { x: end.x, y: end.y - over, z: end.z }, beside: slide !== 'open', wall: typeof slide === 'object', again, floor };
 }
 
 /** The way a sweep was pushed out of the ground it began in, which no collision of it reports: the surface's normal (null: it was not pushed). */
