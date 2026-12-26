@@ -67,6 +67,9 @@ export type V3OwnedComponent =
   /** v4 scenes only: a climb volume and a gravity body. */
   | 'climbVolume'
   | 'gravity'
+  /** v4 scenes only: what of an object a character may hold and jump over, and a ledge placed by hand. */
+  | 'climbable'
+  | 'ledge'
   /** v4 scenes only: a network identity and a networked transform. */
   | 'netObject'
   | 'netTransform'

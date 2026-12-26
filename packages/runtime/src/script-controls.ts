@@ -21,6 +21,8 @@ const MESSAGE_NAME_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 /** A `ctx.save` key. */
 const SAVE_KEY_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 
+const NO_MOTION: readonly [number, number, number] = Object.freeze([0, 0, 0]) as unknown as readonly [number, number, number];
+
 /** The controls over the gameplay blocks (`blocks()`: null in a game without them). */
 export function blockControls(blocks: () => GameplayBlocks | null, stepIndex: () => number) {
   const signals = Object.freeze({
@@ -77,8 +79,15 @@ export function blockControls(blocks: () => GameplayBlocks | null, stepIndex: ()
     collected: (entityId: string): boolean => (typeof entityId === 'string' ? (blocks()?.primitives.isCollected(entityId) ?? false) : false),
     restore: (entityId: string): boolean => (typeof entityId === 'string' ? (blocks()?.primitives.restore(entityId) ?? false) : false),
   });
-  /** The climb volume a player controller's capsule centre is in (read by the character controllers in the controller phase). */
-  const climb: ClimbQuery = Object.freeze({ volume: (entityId?: string) => blocks()?.climbVolume(entityId) ?? null });
+  /** Where a player character may climb (read by the character controllers in the controller phase): the climb volume it is in, what is marked, and what moves. */
+  const climb: ClimbQuery = Object.freeze({
+    volume: (entityId?: string) => blocks()?.climbVolume(entityId) ?? null,
+    get marks() {
+      return blocks()?.climbMarks;
+    },
+    motionOf: (entityId: string) => blocks()?.carry.motionOf(entityId) ?? NO_MOTION,
+    holdMotion: (entityId: string, at: readonly [number, number, number]) => blocks()?.carry.holdMotion(entityId, [at[0], at[1], at[2]]) ?? NO_MOTION,
+  });
   /** Per-object look overrides (`ctx.look`; the renderer applies them). */
   const look = Object.freeze({
     set: (entityId: string, value: unknown): boolean => (typeof entityId === 'string' ? (blocks()?.primitives.setLook(entityId, value) ?? false) : false),

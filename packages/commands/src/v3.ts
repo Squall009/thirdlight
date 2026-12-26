@@ -19,7 +19,7 @@ import { validateRetiredValue } from '@thirdlight/project-model';
 import { ANIMATION_ROLE_KEYS, validateBehaviorGroupComponent } from '@thirdlight/project-model';
 import { SPLINE_FIELDS, validateSplineComponent } from '@thirdlight/project-model';
 import { SOCKET_ATTACH_FIELDS, validateSocketAttachComponent } from '@thirdlight/project-model';
-import { BLOCK_COMPONENTS, NET_OBJECT_FIELDS, NET_TRANSFORM_FIELDS, validateAnimatorComponent, validateFogVolumeComponent, validateMaterialMapping, validateMaterialParamsComponent, validateEffectComponent } from '@thirdlight/project-model';
+import { BLOCK_COMPONENTS, CLIMB_MARK_FIELDS, LEDGE_FIELDS, NET_OBJECT_FIELDS, NET_TRANSFORM_FIELDS, validateAnimatorComponent, validateFogVolumeComponent, validateMaterialMapping, validateMaterialParamsComponent, validateEffectComponent } from '@thirdlight/project-model';
 import {
   validateInstancesComponent,
   validateLightComponent,
@@ -78,6 +78,9 @@ export const COMPONENT_FIELD_ORDER_V3: Record<V3OwnedComponent, readonly string[
   hitbox: ['shape', 'size', 'radius', 'damage'],
   climbVolume: ['size'],
   gravity: ['scale', 'size'],
+  // What a character may hold (project-model climb-marks.ts field order).
+  climbable: CLIMB_MARK_FIELDS,
+  ledge: LEDGE_FIELDS,
   // A network identity and a networked transform (project-model blocks.ts field order).
   netObject: NET_OBJECT_FIELDS,
   netTransform: NET_TRANSFORM_FIELDS,
@@ -167,6 +170,9 @@ export const V3_COMPONENTS: readonly V3OwnedComponent[] = [
   // v4 scenes only.
   'climbVolume',
   'gravity',
+  // v4 scenes only.
+  'climbable',
+  'ledge',
   // v4 scenes only.
   'netObject',
   'netTransform',
@@ -341,6 +347,8 @@ export function validateV3ComponentValue(
     case 'hitbox':
     case 'climbVolume':
     case 'gravity':
+    case 'climbable':
+    case 'ledge':
     case 'netObject':
     case 'netTransform':
       BLOCK_COMPONENTS[component].validate(value, path, errors as unknown as Parameters<typeof validateAnimatorComponent>[2]);

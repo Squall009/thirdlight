@@ -11,13 +11,24 @@ import { BehaviorHostError, createTagQuery } from './behavior';
 import { ColliderSystem } from './collider-system';
 import type { RuntimeError } from './errors';
 import type { BehaviorLogLevel } from './intents';
-import type { PhysicsVec3 } from './ports';
+import type { PhysicsPort3D } from './ports';
 import { validatePhaseList } from './registry';
 import { engineTimingSteps, RuntimeInstance, type BehaviorLogSink } from './runtime';
 import { cloneTransform, messageOf, type ModuleEntry } from './runtime-sim';
 import { fail, parseConfig, PHYSICS_PORT_REASON } from './runtime-config';
 import { deepFreeze, validateRuntimeSnapshot } from './snapshot';
-import { SIM_REGISTRY_BRAND, type GameplaySettings, type ModuleConfig, type Runtime, type RuntimeSnapshot, type SimEntityData, type SimulationModule, type SimulationModuleSpec, type SimulationPhase, type SimulationPhaseModule, type TransformState } from './types';
+import { isUndrawnBody } from './voxel-world-host';
+import { SIM_REGISTRY_BRAND, type Character3DQueries, type GameplaySettings, type ModuleConfig, type Runtime, type RuntimeSnapshot, type SimEntityData, type SimulationModule, type SimulationModuleSpec, type SimulationPhase, type SimulationPhaseModule, type TransformState } from './types';
+
+/** The character controllers' world queries over a physics port (`first`: the character the port was made with, which it knows without an id). */
+function characterQueries(port: PhysicsPort3D, first: string | undefined): Character3DQueries {
+  const of = (id: string | undefined): string | undefined => (id === first ? undefined : id);
+  return {
+    raycast: (origin, direction, maxDistance, passes) => port.raycast?.(origin, direction, maxDistance, passes === undefined ? undefined : { accept: (id) => !isUndrawnBody(id) && !passes(id) }) ?? null,
+    clearance: (origin, characterId) => port.characterClearance?.(origin, of(characterId)) ?? null,
+    sweep: (origin, delta, characterId) => port.characterSweep?.(origin, delta, of(characterId)) ?? 1,
+  };
+}
 
 /**
  * Create a runtime instance. Validates the snapshot
@@ -184,15 +195,8 @@ export function instantiateRuntime(
     behaviorLog: (level: BehaviorLogLevel, message: string, at?: { file: string; line: number; column: number }) => logSink.handler?.(specId, level, message, at),
     scriptStopped: (stop) => logSink.stopped?.(specId, stop),
     tags: liveTags,
-    // The character controller's read-only world queries.
-    ...(physics3d !== undefined
-      ? {
-          character3D: {
-            raycast: (origin: PhysicsVec3, direction: PhysicsVec3, maxDistance: number) => (typeof physics3d.raycast === 'function' ? physics3d.raycast(origin, direction, maxDistance) : null),
-            clearance: (origin: PhysicsVec3) => (typeof physics3d.characterClearance === 'function' ? physics3d.characterClearance(origin) : null),
-          },
-        }
-      : {}),
+    // The character controllers' read-only world queries.
+    ...(physics3d !== undefined ? { character3D: characterQueries(physics3d, controllerEntityIds[0]) } : {}),
   });
   const entries: ModuleEntry[] = [];
   const disposeCreated = (): void => {

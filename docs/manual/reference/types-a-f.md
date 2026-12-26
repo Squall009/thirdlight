@@ -1,4 +1,4 @@
-# Types (AcknowledgeBehaviorTrustArgs to FLUID_FIELDS)
+# Types (AcknowledgeBehaviorTrustArgs to FloodValue)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -588,6 +588,22 @@ Declared in `packages/project-model/src/block-chunk-binary.ts`.
 ```ts
 /** A metadata value a stored cell holds: bool, number (int/float) or string. */
 type CellMetaValue = boolean | number | string;
+```
+
+<a id="type-climb-mark"></a>
+### ClimbMark
+
+Declared in `packages/project-model/src/climb-marks.ts`.
+
+```ts
+interface ClimbMark {
+  /** The edges along its top can be grabbed (absent: true). */
+  ledges?: boolean;
+  /** Its sides can be climbed (absent: false). */
+  walls?: boolean;
+  /** A character jumps over it where it is low enough (absent: true). */
+  vault?: boolean;
+}
 ```
 
 <a id="type-collider-from-model-args"></a>
@@ -1570,17 +1586,4 @@ interface FloodValue {
   readonly material: number;
   readonly role: number;
 }
-```
-
-<a id="type-fluid-fields"></a>
-### FLUID_FIELDS
-
-Declared in `packages/project-model/src/voxel-fluid.ts`.
-
-```ts
-/**
- * The block's groups and fields with their ranges: generous physical bounds, so any real liquid fits (absorption and
- * scattering past 100 a metre are opaque within a centimetre; waves past 20 m high or 1 km long are not a surface's).
- */
-const FLUID_FIELDS: Readonly<{ readonly look: { readonly deepColor: { readonly kind: "color"; }; readonly shallowColor: { readonly kind: "color"; }; readonly absorption: { readonly kind: "number"; readonly min: 0; readonly max: 100; }; readonly scattering: { readonly kind: "number"; readonly min: 0; readonly max: 100; }; readonly roughness: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; readonly refraction: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; readonly normalMap: { readonly kind: "texture"; }; readonly normalScale: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; readonly normalTiling: { readonly kind: "number"; readonly min: 0.01; readonly max: 100; }; readonly fresnel: { readonly kind: "number"; readonly min: 0; readonly max: 10; }; readonly glow: { readonly kind: "bool"; }; }; readonly waves: { readonly amplitude: { readonly kind: "number"; readonly min: 0; readonly max: 20; }; readonly wavelength: { readonly kind: "number"; readonly min: 0.1; readonly max: 1000; }; readonly steepness: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; readonly count: { readonly kind: "number"; readonly min: 0; readonly max: 8; readonly int: true; }; readonly windTurn: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; readonly windDrive: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; }; readonly flow: { readonly speedScale: { readonly kind: "number"; readonly min: 0; readonly max: 10; }; readonly stretch: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; readonly drift: { readonly kind: "vec2"; readonly min: -10; readonly max: 10; }; readonly flowRate: { readonly kind: "number"; readonly min: 0; readonly max: 100; }; }; readonly foam: { readonly shoreWidth: { readonly kind: "number"; readonly min: 0; readonly max: 20; }; readonly speedThreshold: { readonly kind: "number"; readonly min: 0; readonly max: 50; }; readonly interaction: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; readonly texture: { readonly kind: "texture"; }; }; readonly caustics: { readonly on: { readonly kind: "bool"; }; readonly strength: { readonly kind: "number"; readonly min: 0; readonly max: 4; }; readonly scale: { readonly kind: "number"; readonly min: 0.1; readonly max: 100; }; }; readonly underwater: { readonly fogColor: { readonly kind: "color"; }; readonly density: { readonly kind: "number"; readonly min: 0; readonly max: 100; }; readonly tint: { readonly kind: "color"; }; readonly muffle: { readonly kind: "number"; readonly min: 0; readonly max: 1; }; }; readonly sound: { readonly still: { readonly kind: "audio"; }; readonly flowing: { readonly kind: "audio"; }; readonly falling: { readonly kind: "audio"; }; }; }>;
 ```

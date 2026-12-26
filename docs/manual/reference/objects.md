@@ -21,7 +21,7 @@ An object in a scene.
 | `static` | bool | `false` |  | **Static.** Never moves (baked lighting, cheaper rendering). (stored only when not the default; scripts read) |
 | `keepLoaded` | bool | `false` |  | **Keep loaded.** Survives scene changes (with its children and scripts): loading, unloading or reloading its scene, or loading a save, never destroys it. On a root object (or one in folders). (stored only when not the default; scripts read and write) |
 | `tags` | int | `0` | 0 – 4294967295, step 1 | **Tags.** The tag bits (a 32-bit mask of the project's tags). (stored only when not the default; scripts read) |
-| `components` | components (50 kinds) |  |  | **Components.** What the object is and does. (required; allowed: `transform`, `model`, `box`, `sprite`, `materials`, `materialParams`, `effect`, `surface`, `instances`, `fogVolume`, `probeVolume`, `decal`, `vertexPaint`, `windZone`, `interactor`, `collider`, `physicsBody`, `controller`, `virtualCamera`, `cameraPath`, `cameraRegion`, `socketAttach`, `light`, `playerSpawn`, `mover`, `trigger`, `switch`, `health`, `collectible`, `patrol`, `hitbox`, `climbVolume`, `gravity`, `audioSource`, `animator`, `parts`, `faceMovement`, `modelAnimation`, `behavior`, `prefab`, `folder`, `behaviorGroup`, `netObject`, `netTransform`, `spline`, `voxelWorld`, `voxelStructure`, `waterBody`, `fogBody`, `voxelPortal`) |
+| `components` | components (52 kinds) |  |  | **Components.** What the object is and does. (required; allowed: `transform`, `model`, `box`, `sprite`, `materials`, `materialParams`, `effect`, `surface`, `instances`, `fogVolume`, `probeVolume`, `decal`, `vertexPaint`, `windZone`, `interactor`, `collider`, `physicsBody`, `controller`, `virtualCamera`, `cameraPath`, `cameraRegion`, `socketAttach`, `light`, `playerSpawn`, `mover`, `trigger`, `switch`, `health`, `collectible`, `patrol`, `hitbox`, `climbVolume`, `climbable`, `ledge`, `gravity`, `audioSource`, `animator`, `parts`, `faceMovement`, `modelAnimation`, `behavior`, `prefab`, `folder`, `behaviorGroup`, `netObject`, `netTransform`, `spline`, `voxelWorld`, `voxelStructure`, `waterBody`, `fogBody`, `voxelPortal`) |
 
 <a id="component-index"></a>
 ## Components
@@ -62,6 +62,8 @@ Every component, in "+ Add component" order within its category.
 | [`patrol`](components-gameplay.md#component-patrol) | Patrol | Gameplay | Walks by itself: along waypoints, or straight ahead turning around at walls and ledges. |
 | [`hitbox`](components-gameplay.md#component-hitbox) | Hitbox | Gameplay | An area whose contacts with other hitboxes and the character are events for scripts (the other object and the contact normal); may take health on contact. |
 | [`climbVolume`](components-gameplay.md#component-climbVolume) | Climb volume | Gameplay | A box the character climbs in (a ladder, a vine, a net, a climbing wall): up/down moves it along the box's up axis, sideways across it, at its climb speed and without gravity; jump or moving out leaves. |
+| [`climbable`](components-gameplay.md#component-climbable) | Climbable | Gameplay | What a character may do with the colliders of this object and of the objects under it: hang from their edges, climb their sides, jump over them. The player controller says what it takes: marked things (the default), anything that fits, or nothing. With all three off the object is left alone even by a character that takes anything. |
+| [`ledge`](components-gameplay.md#component-ledge) | Ledge | Gameplay | One edge placed by hand that a character can grab and hang from, for what has no edge of its own to find: a sill carved in a mesh, a pipe, a rope. It lies along the object's X and is held from the object's front (+Z); it moves with the object. |
 | [`gravity`](components-gameplay.md#component-gravity) | Gravity | Gameplay | The object (not a character: a patroller, an item) falls under the project's gravity until its body rests on a collider below it, and falls again when the floor goes. |
 | [`audioSource`](components-audio.md#component-audioSource) | Audio source | Audio | A looping sound here, louder as the player comes near (along X), or panned around the camera (the project's Audio sources setting; 3D projects). |
 | [`animator`](components-animation.md#component-animator) | Animator | Animation | Plays the animations of the object's model or sprite with an animator controller (a state machine). |
@@ -100,3 +102,4 @@ The handles the Scene view draws and drags, and the field roles each binds (alte
 | height | height |
 | bounds | min + max |
 | spline | points |
+| length | length |

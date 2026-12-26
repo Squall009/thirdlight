@@ -142,7 +142,7 @@ export class RuntimeCharacters {
       physics3d: sim.physics3d,
       curr: () => sim.curr,
       currentPhase: () => sim.currentPhase,
-      carry3D: (id) => host.blocks?.carryDelta3(id) ?? [0, 0, 0],
+      carry3D: (id) => host.blocks?.carry.of(id) ?? [0, 0, 0],
       flushCollision: () => host.splines.flush(sim.physics3d),
       countStep: () => void (this.physicsSteps += 1),
       status3D: (id) => {
@@ -163,7 +163,7 @@ export class RuntimeCharacters {
     this.director = new CharacterDirector({
       hz: () => sim.hz, settings: () => sim.settings, resolve: (id) => controllers.resolve(id), transform: (id) => sim.curr.get(id), entityDocument: (id) => host.scenes.entityDocument(id),
       channels: (id) => host.phases.channelsOf(id), placeFacing: (id, degrees) => this.placement.of(id)?.placeFacing(degrees), turn: (id, yaw) => this.placement.of(id)?.turn(yaw),
-      canPlace: () => sim.physics3d !== undefined, addImpulse: (id, v) => controllers.addImpulse(id, v),
+      canPlace: () => sim.physics3d !== undefined, addImpulse: (id, v) => controllers.addImpulse(id, v), letGo: (id) => controllers.askLetGo(id),
       intentsChanged: () => host.phases.changed(), warn: (message) => faults.log('thirdlight.runtime:character', 'warn', message), loading: () => host.scenes.anyLoading(), moveAction: (id) => controllers.actionsOf(id)?.move,
       setPlane: (id, plane) => this.planes.request(id, plane), hasStance: (id, stance) => controllers.hasStance(id, stance),
     });

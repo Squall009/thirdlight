@@ -191,14 +191,14 @@ export class RuntimePhases {
     return view;
   }
 
-  /** A controller's impulse and placement yaw this step, as intent fields (present only when set). */
-  private controllerExtras(id: string | undefined): { impulse?: { x: number; y: number; z: number }; characterYaw?: number; inputHeld?: boolean } {
+  /** What scripts asked of a controller this step (an impulse, to let go) and its placement's yaw, as intent fields (present only when set). */
+  private controllerExtras(id: string | undefined): Pick<ControllerIntents, 'impulse' | 'letGo' | 'characterYaw' | 'inputHeld'> {
     if (id === undefined) return {};
     const controllers = this.host.controllers;
     const i = controllers.impulseOf(id);
     const yaw = this.host.placement.of(id)?.stepFacing ?? null;
     const held = (id === controllers.first ? this.intents : this.intents.further.get(id))?.inputHeld === true;
-    return { ...(i !== null ? { impulse: Object.freeze({ x: i[0], y: i[1], z: i[2] }) } : {}), ...(yaw !== null ? { characterYaw: yaw } : {}), ...(held ? { inputHeld: true } : {}) };
+    return { ...(i !== null ? { impulse: Object.freeze({ x: i[0], y: i[1], z: i[2] }) } : {}), ...(controllers.letsGo(id) ? { letGo: true } : {}), ...(yaw !== null ? { characterYaw: yaw } : {}), ...(held ? { inputHeld: true } : {}) };
   }
 
   /** The further player controllers' channels this step (`IntentSet.controllers`; absent when none was named). */
@@ -209,7 +209,7 @@ export class RuntimePhases {
       const id = ids[i]!;
       const c = this.intents.further.get(id);
       const extras = this.controllerExtras(id);
-      if (c === undefined && extras.impulse === undefined && extras.characterYaw === undefined) continue;
+      if (c === undefined && extras.impulse === undefined && extras.letGo === undefined && extras.characterYaw === undefined) continue;
       out[id] = Object.freeze({
         move: c?.move ?? null,
         jump: c?.jump ?? null,

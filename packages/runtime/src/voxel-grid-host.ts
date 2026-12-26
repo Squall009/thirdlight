@@ -108,6 +108,9 @@ export interface VoxelGridBodyStats {
   readonly buildMs: number;
 }
 
+/** The physics collider id of a structure's cells: its grid's one body in a world. */
+export const gridBodyId = (world: string, gridId: number): string => `voxel:${world}:grid-${gridId}`;
+
 /** One compound body for a whole grid, kept by the grid's collision ring chunk by chunk (see the file's note). */
 export class GridBody implements CollisionBodies {
   private readonly parts = new Map<number, CollisionBodyPart[]>();
@@ -318,7 +321,7 @@ export class VoxelGridHost {
     const streamer = this.streamer;
     this.unresident = residentBytes.register('voxelStream', () => streamer.held.total);
     if (physics !== undefined && typeof physics.addStaticColliders === 'function' && typeof physics.removeStaticColliders === 'function') {
-      this.body = new GridBody(physics, grid, this.frame, `voxel:${world}:grid-${g.place.gridId}`);
+      this.body = new GridBody(physics, grid, this.frame, gridBodyId(world, g.place.gridId));
       this.ring = new CollisionRing({ grid, bodies: this.body, feed: streamerCollisionFeed(streamer), bounds: this.collisionBounds(settings) });
     }
     if (streamer.collision !== null) streamer.collision.bounds = this.collisionBounds(settings);

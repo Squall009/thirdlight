@@ -632,6 +632,18 @@ page in the same commit.
   velocity is its move between two steps' fluid checks (a script's write lands after the check: `fluid-movers.ts`).
   **No buoyancy for bodies**: a loose object (`physicsBody`) falls through a fluid to the bed and fires no fluid
   event; the runtime's gravity bodies sink to the bed too and fire them.
+- **Climbing and parkour** (design: `docs/plan-climbing.md`): what a character may hold or jump over is said by marks
+  and nothing else (project-model `climb-marks.ts`: `climbable` on an object for its colliders and those under it, a
+  structure's whole grid; `ledge`, a line placed by hand; `voxel.climb` on a material). Where the edges and sides are
+  is never derived, baked, stored or streamed: the character casts rays at the colliders it meets anyway when it needs
+  one (runtime `climb-probe.ts`; up to 17 a step while it holds on), so an edge is right in ground that is dug and on
+  what moves or stands turned. The rule of what counts as an edge is one (`CLIMB_TOP_MIN_Y`, `CLIMB_SIDE_MAX_Y`,
+  `CLIMB_EDGE_MAX_Y`), read by the game and by the Scene view's guides. Whether a move has room is the physics port's
+  clearance test and capsule sweep through its broad phase (`physics-rapier` `room3d.ts`), whose cost does not grow
+  with the level. Both movement profiles ask one `CharacterParkour` once a step, before swimming, climb volumes and
+  their own motion; while it swims or holds a climb volume it takes hold of nothing. A move its hands carry reaches the
+  port as held (`stageCharacterMove`'s third argument, the older ledge climb's too): it is swept against what is in its
+  way, but no floor close under it draws it down, so its height does not tremble and a camera at its eyes holds still.
 - **Under a fluid** (render spec §1 *Under a fluid*): the chunk draws keep their liquid runs, and the views that draw
   liquid answer where the camera stands in it (voxel `liquid-eye.ts`, `liquidEyeIn`: in it, or up to 2 m over a
   surface) to the material library's fluid side (three-adapter `fluid-underwater.ts`, `Underwater`). The post stack

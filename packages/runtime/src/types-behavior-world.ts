@@ -1153,6 +1153,12 @@ export interface BehaviorCharacter {
    */
   impulse(velocity: readonly [number, number, number], entityId?: string): boolean;
   /**
+   * Have a player character let go of the ledge or wall it holds, at its next move (`entityId`, absent: the first player controller): it falls from where it is, and holds nothing for a moment. A game's own rule for how long hands hold (stamina, a wet rope) calls it; what it holds is in `ctx.physics.characterState().parkour`. A character that holds nothing is not changed. False without that character.
+   * @graphNode Let go of ledge
+   * @graphLabel entityId player
+   */
+  letGo(entityId?: string): boolean;
+  /**
    * Put a player character at `position` [x, y, z] (m; on a plane, its coordinate along the plane's normal is the plane's) from rest, facing `facing` degrees about +Y (0 faces +Z, 90 faces +X; absent: it keeps its way) — a `character_place` after this step's intent phase (called in a later phase: the next step's). It ends a walk under way. False without that character or for a bad point.
    * @graphNode Place character at
    * @graphLabel entityId player

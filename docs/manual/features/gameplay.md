@@ -113,6 +113,10 @@ project's scripts' decision.
   game whose move action is left/right only (the side-view default) names
   an up/down axis as the controller's climb action. Scene-view size handle; GameObject →
   Gameplay → Climb volume.
+- **Climbable** — marks the object's colliders, and those of the objects
+  under it, as something a character may hang from, climb or jump over;
+  **Ledge** — one edge to hang from, placed by hand:
+  [Climbing and parkour](climbing.md).
 - **Hitbox** — a box or sphere. A hitbox touching
   another hitbox or the character sends both a `contact` event (the other
   object and the contact **normal**, a unit vector toward the other: `[0, 1,

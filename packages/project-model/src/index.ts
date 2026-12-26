@@ -498,6 +498,9 @@ export {
   type SwitchComponent,
   type TriggerComponent,
 } from './blocks';
+// What of a scene a character may hold and jump over, and what its controller does with it.
+export { CLIMB_EDGE_MAX_Y, CLIMB_MARK_DEFAULTS, CLIMB_MARK_FIELDS, CLIMB_SIDE_MAX_Y, CLIMB_TOP_MIN_Y, LEDGE_FIELDS, LEDGE_LENGTH, climbMarkOf, type ClimbMark, type LedgeComponent } from './climb-marks';
+export { CONTROLLER_PARKOUR_FIELDS, CONTROLLER_PARKOUR_LIMITS, DEFAULT_CONTROLLER_PARKOUR, PARKOUR_TAKES, controllerParkourOf, type ControllerParkourSettings, type ParkourTake } from './controller-parkour';
 // The one counter-name rule (scripts, collectibles and the save loader).
 export { COUNTER_NAME_RE, COUNTER_NAME_RULE, isCounterName } from './counter-names';
 // The generic node-graph model and the registered graph kinds.

@@ -459,6 +459,8 @@ export interface IntentSet {
   readonly characterStance?: ControllerStance | null;
   /** The velocity (m/s) scripts' `ctx.character.impulse` calls add at this controller phase (summed; absent: none). */
   readonly impulse?: { readonly x: number; readonly y: number; readonly z: number };
+  /** A script's `ctx.character.letGo`: it lets go of the ledge or wall it holds at this controller phase (absent: it does not). */
+  readonly letGo?: boolean;
   /** The yaw (radians about +Y, 0 facing +Z) a placement this step faces (a spawn's yaw; absent: as it was). */
   readonly characterYaw?: number;
   /** True when a cutscene holds the character or a walk drives it this step: the player's input, its climb input included, does not reach it (absent: not held). */
@@ -541,10 +543,10 @@ export interface GameplaySettings {
 /** The restricted view handed to modules in `StepContext`. */
 export interface PhysicsStepClient {
   /**
-   * Controller phase only; a second stage for one entity is `duplicate_move`.
+   * Controller phase only; a second stage for one entity is `duplicate_move`. `held`: its hands hold it (it hangs, climbs, is pulled up), so it goes where it is moved and no floor close under it draws it down.
    * @graphNode skip scripts never run in the controller phase
    */
-  stageCharacterMove(entityId: string, delta: Vec2): void;
+  stageCharacterMove(entityId: string, delta: Vec2, held?: boolean): void;
   /**
    * A player controller's result of the last completed step (`entityId`, absent: the first player controller), or `undefined` before the first step.
    * @graphPure
