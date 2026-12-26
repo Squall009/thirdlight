@@ -10,10 +10,12 @@
  *   lights and the character (the 2D starter's file, `assets/Character.glb`
  *   links to it);
  * - `setup/pack.json` (a pack of asset files, a script and ordinary commands,
- *   run once the project exists): what people do besides walking
+ *   run once the project exists): recorded people who walk, run and are pushed
+ *   (links to the motion starter's files), what they do when they stand about
  *   (`build-clips.mts` makes that file), the animals, houses and things, their
- *   pictures and sounds, the animators, the controls, the screen's text, the
- *   player's script, and every object of the street (`street.mts`).
+ *   pictures and sounds, the animators (`animators.mts`), the controls, the
+ *   screen's text, the player's script, and every object of the street
+ *   (`street.mts`).
  *
  * This script makes the models, the pictures and the sounds and writes the
  * setup. Re-running it gives the same bytes. The street is played by
@@ -28,7 +30,6 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { DEFAULT_INPUT_3D } from '@thirdlight/project-model';
-import { readGlb } from '@thirdlight/shared';
 
 import { cow, dog, hen } from './animals.mts';
 import { animalAnimator, passerByAnimator, playerAnimator } from './animators.mts';
@@ -37,12 +38,16 @@ import { ball, boards, crate, hides, setts, slabs, things } from './pictures.mts
 import { ballKnock, barrelKnock, crateKnock, thump } from './sounds.mts';
 import { BALL, BARREL, CHARACTER, HOUSE_LIST, street } from './street.mts';
 import { ballModel, barrelModel, stall } from './things.mts';
-import { clipsOf, LOOK, packAsset, plain, type Command, type PackAsset } from '../../starter-motion/tools/pieces.mts';
+import type { MatchedClips } from '../../starter-motion/tools/matched.mts';
+import { clipsOf, credits, LOOK, packAsset, plain, upperBody, type Command, type PackAsset } from '../../starter-motion/tools/pieces.mts';
 
 // Bundled elsewhere, so the folders come from the working directory (the repo root).
 const ROOT = resolve('templates', 'starter-street');
 const TEMPLATE = 'starter-street';
+/** The files of clips, all made for the character's rig. */
 const STREET = 'street-people';
+const MOVEMENT = 'movement';
+const PUSHES = 'pushes';
 
 /** The 3D controls, a look with the mouse or the right stick, and the keys of the street. */
 const INPUT: Command = {
@@ -88,6 +93,7 @@ const HUD: Command = {
               line('Last bump: {bump}'),
             ],
           },
+          credits(['walks'], ['jumps', 'pushes']),
         ],
       },
     },
@@ -109,25 +115,21 @@ const SUITS: readonly (readonly [materialId: string, name: string, color: string
   ['suit-black', 'Suit: guard', '#2c2f36'],
 ];
 
-/** The bones of a model file, by name. */
-function bonesOf(bytes: Uint8Array): string[] {
-  const glb = readGlb(bytes);
-  if (typeof glb === 'string') throw new Error(glb);
-  const nodes = glb.json['nodes'] as { name: string }[];
-  return ((glb.json['skins'] as { joints: number[] }[])[0]!).joints.map((j) => nodes[j]!.name);
-}
-
 async function main(): Promise<void> {
   const file = (name: string): string => join(ROOT, 'setup', 'assets', name);
   const assets: PackAsset[] = [];
-  const add = (assetId: string, kind: PackAsset['kind'], displayName: string, name: string, bytes: Uint8Array): Uint8Array => {
-    writeFileSync(file(name), bytes);
+  const listed = (assetId: string, kind: PackAsset['kind'], displayName: string, name: string, bytes: Uint8Array): Uint8Array => {
     assets.push(packAsset(assetId, kind, displayName, name, bytes));
     return bytes;
   };
+  const add = (assetId: string, kind: PackAsset['kind'], displayName: string, name: string, bytes: Uint8Array): void => {
+    writeFileSync(file(name), bytes);
+    listed(assetId, kind, displayName, name, bytes);
+  };
   const character = readFileSync(join(ROOT, 'assets', 'Character.glb'));
-  const own = clipsOf(CHARACTER, character);
-  const clips = clipsOf(STREET, add(STREET, 'model', 'Street clips', 'Street.glb', readFileSync(file('Street.glb'))));
+  const made = (assetId: string, displayName: string, name: string): ReturnType<typeof clipsOf> => clipsOf(assetId, listed(assetId, 'model', displayName, name, readFileSync(file(name))));
+  const clips = made(STREET, 'Street clips', 'Street.glb');
+  const people: MatchedClips = { movement: made(MOVEMENT, 'Movement', 'Movement.glb'), pushes: made(PUSHES, 'Pushes', 'Pushes.glb'), own: clipsOf(CHARACTER, character) };
   const animals = [
     ['cow', 'Cow', cow(), 'Walk', 1],
     ['dog', 'Dog', dog(), 'Trot', 2],
@@ -151,15 +153,15 @@ async function main(): Promise<void> {
     format: 1,
     packId: TEMPLATE,
     name: 'Street starter setup',
-    description: 'What the street starter makes by commands once a project exists: the animals, houses and things with their pictures and sounds, what people do besides walking, the animators, the controls, the HUD and its script, the street with everybody and everything in it, the player and the camera that follows them.',
+    description: 'What the street starter makes by commands once a project exists: the animals, houses and things with their pictures and sounds, recorded people who walk, run and are pushed, what they do when they stand about, the animators, the controls, the HUD and its script, the street with everybody and everything in it, the player and the camera that follows them.',
     folder: 'assets/street',
     assets,
     scripts: [{ behaviorId: 'street', displayName: 'Street', files: ['src/index.ts'] }],
     commands: [
       { op: 'setTags', args: { tags: [{ name: 'movable' }, { name: 'ramp' }] } },
-      { op: 'setAssetOptions', args: { assetId: STREET, clipsFor: CHARACTER } },
-      playerAnimator(own, clips, bonesOf(character)),
-      passerByAnimator(own, clips),
+      ...[STREET, MOVEMENT, PUSHES].map((assetId) => ({ op: 'setAssetOptions', args: { assetId, clipsFor: CHARACTER } })),
+      playerAnimator(people, clips, upperBody(character)),
+      passerByAnimator(people, clips, upperBody(character)),
       ...animals.map(([id, name, bytes, gait, speed]) => animalAnimator(id, name, clipsOf(id, bytes), gait, speed)),
       INPUT,
       HUD,

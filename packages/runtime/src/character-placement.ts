@@ -103,7 +103,7 @@ export class CharacterPlacement {
   /** A respawn at a target (`ctx.lifecycle.respawn`, the respawn intent), facing a yaw (radians; absent: as it is). */
   requestRespawn(target: Vec3, yaw?: number): void {
     this.respawn = target;
-    if (yaw !== undefined) this.pendingYaw = yaw;
+    this.pendingYaw = yaw ?? null;
   }
 
   /** Where the character is about to be put and the yaw it gets there (radians; null: as it is); null: it stays where it is. */
@@ -298,6 +298,12 @@ export class CharacterPlacement {
     this.respawn = this.host.spread?.(to) ?? to;
     const yaw = place !== undefined ? place.yaw : spawn!.yaw;
     this.pendingYaw = yaw !== undefined ? (yaw * Math.PI) / 180 : null;
+  }
+
+  /** The way a loaded player spawn has a character face (radians about +Y; undefined: as it is). */
+  spawnYaw(id: string): number | undefined {
+    const yaw = this.spawnOf(id)?.yaw;
+    return yaw === undefined ? undefined : (yaw * Math.PI) / 180;
   }
 
   /** A loaded player spawn's position and the way it faces (degrees; undefined: any); null: it is not loaded. */

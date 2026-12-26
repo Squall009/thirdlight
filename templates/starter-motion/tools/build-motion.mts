@@ -1,9 +1,10 @@
 /**
- * The motion starter's movement, `setup/assets/Movement.glb`: recorded people
- * who walk, run, stop, turn, go sideways, jump and are pushed, on the starter
- * character's skeleton, as clips a matching state searches (`takes.mts`). The
- * file holds bones and clips only (an animation file for the character's
- * rig); the path each clip covers is on its `root` bone.
+ * Recorded people on the starter character's skeleton, as clips a matching
+ * state searches (`takes.mts`): `setup/assets/Movement.glb`, who walk, run,
+ * stop, turn, go sideways and jump, and `Pushes.glb`, who are pushed. The files
+ * hold bones and clips only (animation files for the character's rig); the
+ * path each clip covers is on its `root` bone. The climbing and the street
+ * starter link to them.
  *
  * The recordings are not kept here: `captures.mts` says where they are from.
  *
@@ -18,11 +19,11 @@ import process from 'node:process';
 
 import { glbBytes, readGlb, type Quat } from '@thirdlight/shared';
 
-import { aroundPush, Captures, mirrored } from './captures.mts';
+import { aroundPush, Captures, CREDIT, mirrored } from './captures.mts';
 import type { BvhMotion } from './bvh.mts';
 import type { Vec3 } from './math.mts';
 import { Retarget, type Bone, type CharacterClip } from './retarget.mts';
-import { CALM, TAKES, type Take } from './takes.mts';
+import { CALM, MOVEMENT, PUSHES, type Take } from './takes.mts';
 
 const TEMPLATE = resolve('templates', 'starter-motion');
 const CHARACTER = resolve('templates', 'starter', 'assets', 'Character.glb');
@@ -43,7 +44,7 @@ function skeletonOf(path: string): Bone[] {
 }
 
 /** A GLB of the bones and the clips: rotations as normalized 16-bit numbers, places as floats. */
-function movementGlb(bones: readonly Bone[], clips: readonly { name: string; frameTime: number; clip: CharacterClip }[]): Uint8Array {
+function movementGlb(bones: readonly Bone[], clips: readonly { name: string; frameTime: number; clip: CharacterClip }[], copyright: string): Uint8Array {
   const parts: Uint8Array[] = [];
   const views: object[] = [];
   const accessors: object[] = [];
@@ -75,7 +76,7 @@ function movementGlb(bones: readonly Bone[], clips: readonly { name: string; fra
     o += p.length;
   }
   const json = {
-    asset: { version: '2.0', generator: 'templates/starter-motion/tools/build-motion.mts', copyright: 'Motion data: Open Motion Project by ACCAD/The Ohio State University, CC BY 3.0; Environment-aware Motion Matching by J. L. Ponton et al., CC BY 4.0; DeCIMo by T. Chatagnon et al., INRIA, CC BY 4.0' },
+    asset: { version: '2.0', generator: 'templates/starter-motion/tools/build-motion.mts', copyright },
     scene: 0,
     scenes: [{ nodes: [0] }],
     nodes: bones.map((b, i) => {
@@ -110,23 +111,25 @@ function main(): void {
     }
     return actor;
   };
-  let seconds = 0;
-  const clips = TAKES.map((take) => {
-    const { name, source, from, to } = take;
-    const motion = read(take, take.file);
-    const last = motion.frames - 1;
-    const frame = (time: number): number => Math.min(last, Math.max(0, Math.round(time / motion.frameTime)));
-    const [first, end] = source === 'pushes' ? aroundPush(motion) : [frame(from ?? 0), frame(to ?? Infinity)];
-    const clip = actorOf(take).clip(motion, first, end, source === 'pushes' ? PUSH_PATH : undefined);
-    const long = (clip.frames - 1) * motion.frameTime;
-    seconds += long;
-    const way = clip.translations.get('root')![clip.frames - 1]!;
-    console.log(`${name.padEnd(28)} ${long.toFixed(2)} s, ends at ${way[0].toFixed(2)}, ${way[2].toFixed(2)} m; standing feet slid ${(clip.slid * 100).toFixed(1)} cm/s, ${clip.short} frames with a leg too short`);
-    return { name, frameTime: motion.frameTime, clip };
-  });
-  const glb = movementGlb(bones, clips);
-  writeFileSync(join(TEMPLATE, 'setup', 'assets', 'Movement.glb'), glb);
-  console.log(`${clips.length} clips, ${seconds.toFixed(1)} s, ${(glb.length / 1024).toFixed(0)} KB`);
+  for (const [file, takes] of [['Movement.glb', MOVEMENT], ['Pushes.glb', PUSHES]] as const) {
+    let seconds = 0;
+    const clips = takes.map((take) => {
+      const { name, source, from, to } = take;
+      const motion = read(take, take.file);
+      const last = motion.frames - 1;
+      const frame = (time: number): number => Math.min(last, Math.max(0, Math.round(time / motion.frameTime)));
+      const [first, end] = source === 'pushes' ? aroundPush(motion) : [frame(from ?? 0), frame(to ?? Infinity)];
+      const clip = actorOf(take).clip(motion, first, end, source === 'pushes' ? PUSH_PATH : undefined);
+      const long = (clip.frames - 1) * motion.frameTime;
+      seconds += long;
+      const way = clip.translations.get('root')![clip.frames - 1]!;
+      console.log(`${name.padEnd(28)} ${long.toFixed(2)} s, ends at ${way[0].toFixed(2)}, ${way[2].toFixed(2)} m; standing feet slid ${(clip.slid * 100).toFixed(1)} cm/s, ${clip.short} frames with a leg too short`);
+      return { name, frameTime: motion.frameTime, clip };
+    });
+    const glb = movementGlb(bones, clips, [...new Set(takes.map(({ source }) => CREDIT[source]))].join('; '));
+    writeFileSync(join(TEMPLATE, 'setup', 'assets', file), glb);
+    console.log(`${file}: ${clips.length} clips, ${seconds.toFixed(1)} s, ${(glb.length / 1024).toFixed(0)} KB`);
+  }
 }
 
 main();
