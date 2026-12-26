@@ -128,8 +128,9 @@ function notesText(f) {
   return notes.join(' ');
 }
 
-/** Flatten a field (and what it holds) into rows. */
+/** Flatten a field (and what it holds) into rows. A retired field is read by nothing, so it has none. */
 function collect(f, path, rows) {
+  if (f.retired === true) return;
   rows.push([code(path), typeText(f), f.default === undefined ? '' : json(f.default), rangeText(f), notesText(f)]);
   if (f.type === 'object') for (const c of f.fields) collect(c, `${path}.${c.key}`, rows);
   else if (f.type === 'list' && (f.item.type === 'object' || f.item.type === 'list' || f.item.type === 'map')) collectInner(f.item, `${path}[]`, rows);

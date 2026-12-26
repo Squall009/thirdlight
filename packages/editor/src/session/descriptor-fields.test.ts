@@ -164,6 +164,21 @@ describe('conditions', () => {
     expect(visibleFields({ desc: params, value: {}, parent: { desc: mat, value: { shader: 'b' } } }).map((x) => x.key)).toEqual(['x', 'y']);
   });
 
+  it('does not show a field nothing reads any more, and keeps it through an edit beside it', () => {
+    const model = f<ObjectFieldDescriptor>({
+      type: 'object',
+      key: 'model',
+      fields: [
+        f({ type: 'bool', key: 'castShadow', default: true, omitDefault: true }),
+        f({ type: 'enum', key: 'skeleton', options: [{ value: 'shared', label: 'Shared' }], retired: true }),
+      ],
+    });
+    const stored = { skeleton: 'shared' };
+    expect(visibleFields({ desc: model, value: stored }).map((x) => x.key)).toEqual(['castShadow']);
+    expect(componentPatch(model, stored, ['castShadow'], false)).toEqual({ castShadow: false });
+    expect(normalize(model, { ...stored, castShadow: false })).toEqual({ skeleton: 'shared', castShadow: false });
+  });
+
   it('groups fields, ungrouped first', () => {
     const g = groupFields([f({ type: 'number', key: 'a', group: 'Jump' }), f({ type: 'number', key: 'b' }), f({ type: 'number', key: 'c', group: 'Jump' })]);
     expect(g.map((x) => [x.group, x.fields.map((y) => y.key)])).toEqual([[null, ['b']], ['Jump', ['a', 'c']]]);

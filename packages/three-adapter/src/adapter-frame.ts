@@ -698,8 +698,8 @@ export class AdapterFrame {
       batcher.upload(renderer as unknown as Parameters<AutoBatcher['upload']>[0]);
     }
     P.end(FS.batches);
-    // The palettes of the characters a batch draws, from the bones as posed and moved (one skeleton update each).
-    p.models.realization?.paletteFrame();
+    // The palettes of the characters a batch draws, from the bones as posed and moved.
+    p.models.realization?.paletteFrame(p.models.skipped);
     if (batcher === null) {
       updateSceneMatrices(p.scene);
       if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();

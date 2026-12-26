@@ -208,6 +208,11 @@ export interface CompiledMaterialGraph {
   readonly animated: boolean;
   /** Reads the object's own frame (object-space position or normal, its origin, an object-space offset): never merged with others (static batching). */
   readonly objectFrame: boolean;
+  /**
+   * Reads what only a draw of the object's own gives it: vertices or normals in its own space (or moves them there),
+   * its number in the draw. A skinned batch, whose vertices are the world's, does not draw what wears it.
+   */
+  readonly ownDraw: boolean;
   /** Reads mesh UVs in block cells (see {@link readsCellUv}). */
   readonly cellUv: boolean;
   /**

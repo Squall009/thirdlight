@@ -1,8 +1,8 @@
 # Animation
 
 Animator controllers (states, transitions, blend trees, layers and bone
-masks, look-at; the states of a sprite's animations), character parts worn on a rig, and sockets: objects riding
-on a model's nodes. Step by
+masks, look-at; the states of a sprite's animations), character parts worn on a rig, what a crowd costs, and
+sockets: objects riding on a model's nodes. Step by
 step: [the animator guide](../guides/animator.md). Each node of the animator
 graphs: [Animator layer](../reference/graph-animator.md).
 
@@ -182,13 +182,11 @@ pose and animator are kept); a click on a part selects its object. MCP:
 `setComponent {entityId, component: "parts", value: {slots: {chest: {asset:
 "chest-plate"}, boots: {asset: null}}}}`.
 
-**The shared skeleton.** Each skinned mesh of a model draws from its own copy
-of the skeleton, as models always have. The model component's **Skeleton:
-Shared** (`model.skeleton: "shared"`) puts all of the model's skinned meshes
-on one skeleton instead (the poses computed once, not once a mesh); it is off
-by default. A model that wears parts always uses one shared skeleton (the
-parts bind to it), whatever the field says. Models with and without it can
-be placed in the same scene.
+**One skeleton a character.** All the skinned meshes of a placed model draw
+from one skeleton, and the parts it wears bind to it: the bones are worked out
+once a character, however many meshes and parts it has. (Every model works
+this way. A model component's old **Skeleton: Shared** choice is kept where a
+project has it and does nothing.)
 
 **In the game.**
 
@@ -226,40 +224,16 @@ be placed in the same scene.
   ships is shipped too (so the game may dress anyone in anything; the export
   grows by the wardrobe), fetched once from the build on first use however
   many characters wear it.
-- **Cost**: on WebGPU the parts many characters wear are drawn together:
-  every wearer of the same part mesh at the same level, with the same material
-  and shadow flag, is one instanced draw a pass, each instance skinned from its
-  own character's bones (the characters' bone matrices sit in one shared
-  buffer, written once a frame). A batch's group is culled by its members'
-  largest character sphere. A key needs at least two wearers in the scene to
-  batch (`no partner`: a part only one character wears draws alone; still
-  geometry needs four). A part
-  also draws alone, with its reason in `aloneBy`, when its character is past
-  the device's buffer limit (`palette limit`), its bind differs from the
-  part's other wearers (`bind`), it wears its own material copy (a look
-  override: `own material`), a script set values on it (`run-time material
-  parameters`), it is the see-through subject, or it has morph targets. A part
-  drawn alone is a skinned draw per material per pass, its bone buffer
-  uploaded per part per pass. A bench of 150 characters on four rigs wearing
-  six of 40 parts each draws 159 part draws a pass instead of 900 (one a
-  distinct part: 154 batches, 5 alone with `no partner`) and costs about half
-  the page CPU of drawing them alone; at 48 characters (137 distinct parts) it
-  draws 137 instead of 288 and costs about a fifth less. Turn shadows off on small slots and
-  use the rig's levels and cull size to keep a crowd's cost down.
-- **Poses nothing draws are skipped**: a character with an animator is posed
-  in a frame only when its sphere (its model's bind bounds with the quarter
-  margin, placed where its object stands this frame) meets the view, the key
-  light's moving-caster shadow map or a shadowed lamp's reach. Others keep
-  their last pose untouched until one of these reaches them; that frame they
-  are posed from the animator's newest pose, so the animation never freezes or
-  jumps (the animator runs in the simulation either way). A character behind
-  a wall stays posed. Sockets, animation events and transforms come from the
-  simulation and are unchanged; a page read of a model's nodes
-  (`renderedNodes`) poses a skipped character first. `?poseSkip=off` on the
-  page (`--tl-page=poseSkip=off` on a desktop build) poses every character
-  every frame, for comparison. Counted in `parts` as `posed`, `poseSkipped`
-  and `poseOccluded` (posed in view, hidden by occlusion at its last answer;
-  characters drawn alone only).
+- **Cost**: a part is drawn together with the same part on every other
+  character that wears it, at the same level, with the same material and
+  shadow flag ([Crowds](#crowds)). So a slot is a draw a pass for each distinct
+  part in the scene, not for each wearer. A part whose bind differs from its
+  other wearers' (`bind`) draws alone. A bench of 150 characters on four rigs
+  wearing six of 40 parts each draws 159 part draws a pass instead of 900 (one
+  a distinct part) and costs about half the page CPU of drawing them alone; at
+  48 characters (137 distinct parts) it draws 137 instead of 288 and costs
+  about a fifth less. Turn shadows off on small slots and use the rig's levels
+  and cull size to keep a crowd's cost down.
 - **Observing**: `tl_game_observe` reports `parts` (characters, parts worn
   and drawn by level, still loading, culled, skeleton updates and draws a
   frame: of them `instanced` (batches drawn from the palette pool) and `alone`
@@ -267,6 +241,65 @@ be placed in the same scene.
   with their codes); `tl_diagnostics` reports the same block, and the
   Profiler tab's counters a row of it. The pool's bytes read under
   `sceneObjects` in the profiler's memory table.
+
+## Crowds
+
+Characters that show the same model are drawn together. Every copy's same
+mesh, at the same level of detail, with the same material and shadow flag, is
+one draw, however many copies there are: a hundred copies of a character of
+two meshes are two draws a pass, not two hundred. Nothing has to be set for
+it. The copies share the mesh, not the pose: each has its own animator, its
+own moment of a clip, its own look-at and its own swinging parts, and its
+bones sit with everyone else's in one shared buffer.
+
+What a crowd costs, and what keeps it cheap:
+
+- **Draws go by how many different meshes there are**, not by how many
+  characters: ten models placed ten times are ten times the draws of one model
+  placed a hundred times. A model whose body is one mesh with one material is
+  the cheapest; every further mesh or material on it is another draw a pass.
+- **Bones go by how many characters are seen.** A character's bones are worked
+  out once a frame whatever it draws, and only those that moved since the last
+  frame are sent to the graphics card: a character standing still sends
+  nothing.
+- **Shadows**: the sun's shadow and every shadowed lamp draw only the
+  characters in their own reach, again one draw for all copies there.
+- **Levels of detail** are chosen for each character by its own size on
+  screen, so a crowd is one draw a mesh for each level in use. Give a character
+  that appears in numbers levels and a cull size
+  ([Generated levels of detail](assets.md#generated-levels-of-detail)).
+
+A character's mesh is drawn by itself when it needs something a shared draw
+cannot give it: morph targets, a transparent or a displaced material, a material
+of its own (a look override: `own material`), values a script or the object set
+on its material (`run-time material parameters`, `per-object material
+parameters`), a material graph that reads the object's own space or its instance
+number (`reads object space or index`), being the see-through subject, or no room
+left in the buffer the graphics card allows (`palette limit`). To colour the
+members of a crowd differently, make a few materials and share them out, rather
+than giving every character a look of its own.
+
+**Poses nothing draws are skipped.** A character with an animator is posed
+in a frame only when its sphere (its model's bind bounds with the quarter
+margin, placed where its object stands this frame) meets the view, the key
+light's moving-caster shadow map or a shadowed lamp's reach. Others keep
+their last pose untouched until one of these reaches them; that frame they
+are posed from the animator's newest pose, so the animation never freezes or
+jumps (the animator runs in the simulation either way). A character behind
+a wall stays posed. Sockets, animation events and transforms come from the
+simulation and are unchanged; a page read of a model's nodes
+(`renderedNodes`) poses a skipped character first. `?poseSkip=off` on the
+page (`--tl-page=poseSkip=off` on a desktop build) poses every character
+every frame, for comparison. Counted in `parts` as `posed`, `poseSkipped`
+and `poseOccluded` (posed in view, hidden by occlusion at its last answer;
+characters drawn alone only).
+
+**Observing.** `tl_game_observe` reports `characters`: the models with bones
+placed and how many are drawn now, their meshes, the `batches` those are drawn
+in, those drawn `alone` with `aloneBy` naming why, and the poses and bytes sent
+to the graphics card in the last frame. `tl_diagnostics` reports the same block,
+and the Profiler tab has a row for it. `?batching=off` on the page draws every
+mesh by itself, for comparison.
 
 ## Sockets (objects on model nodes)
 
