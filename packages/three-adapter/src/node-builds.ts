@@ -273,16 +273,24 @@ interface SceneDraw extends AsyncPipelineOptions {
 }
 
 const sceneDraws = new WeakMap<object, SceneDraw>();
-const syncPrecompiles = new WeakSet<object>();
+/** Renderers whose precompile nothing is drawn beside, and the pipelines it asked for. */
+const syncPrecompiles = new WeakMap<object, Promise<void>[]>();
 
 /**
  * Toggle synchronous node builds during pre-first-frame precompiles so
  * `compileAsync` submits pipelines together instead of pausing on animation
- * frames mid-shader while nothing has presented yet.
+ * frames mid-shader while nothing has presented yet. It is through once the
+ * last is submitted: the driver makes them on its own threads while the next
+ * precompile is built ({@link pipelinesLeft}).
  */
 export function setPrecompileSyncBuild(renderer: object, on: boolean): void {
-  if (on) syncPrecompiles.add(renderer);
-  else syncPrecompiles.delete(renderer);
+  if (!on) syncPrecompiles.delete(renderer);
+  else if (!syncPrecompiles.has(renderer)) syncPrecompiles.set(renderer, []);
+}
+
+/** The pipelines `renderer`'s precompile leaves to the driver, each in the list once it was asked for (null: it waits for them itself). */
+export function pipelinesLeft(renderer: object): readonly Promise<void>[] | null {
+  return syncPrecompiles.get(renderer) ?? null;
 }
 
 /**
@@ -531,11 +539,12 @@ export function installBuildMarks(renderer: unknown): boolean {
   const pipelineFor = pipelines.getForRender?.bind(pipelines);
   if (pipelineFor !== undefined)
     pipelines.getForRender = (ro, promises = null) => {
-      const waited = promises?.length;
-      const out = pipelineFor(ro, promises);
-      if (promises === null || promises.length !== waited || typeof out !== 'object' || out === null) return out;
+      const list = promises === null ? null : (syncPrecompiles.get(r) ?? promises);
+      const waited = list?.length;
+      const out = pipelineFor(ro, list);
+      if (list === null || list.length !== waited || typeof out !== 'object' || out === null) return out;
       const there = onTheWay.get(out);
-      if (there !== undefined) promises.push(there);
+      if (there !== undefined) list.push(there);
       return out;
     };
   const getRenderPipeline = pipelines._getRenderPipeline.bind(pipelines);

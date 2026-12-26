@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { CPU_SCALAR_OPS } from '@thirdlight/shared';
 
+import { computeTestRenderer, settled } from './compute-device-fixture';
 import { COPY_FADE_FULL, COPY_LEVEL_FADE_S, COPY_STATE_LEVELS, copyFadeStep, copySphereCentre, modelSphereOf, nextCopyState, packCopyState, selectCopy, unpackCopyState, type CopySelection } from './copy-rows-rule';
 import { CopyRowsTable, tallyCopyCounts, type CopyRow, type CopyRowsHost, type CopyRowsShare, type CopyRowsSource } from './copy-rows';
 import { NO_OUTPUT, SELECT_COVER, SELECTION_F32, SELECTION_U32 } from './copy-rows-select';
@@ -16,6 +17,7 @@ import { LodTuning } from './lod-switch';
 import { RangeAllocator } from './range-allocator';
 import { InstanceOcclusion } from './occlusion-instances';
 import { computeWgsl, wgslRenderer } from './test-wgsl';
+import { kernelsOf as cullKernelsOf } from './two-pass-fixture';
 import { CullView } from './view-cull';
 
 const SEL: CopySelection = { switches: [0, 30, 80, 200], culls: true, toDistance: 1, hysteresis: 0.1, worldScale: 1, density: null, nearReach: null, ungrouped: false, levels: [true, true, true, true] };
@@ -166,6 +168,11 @@ const LAYOUT = { stride: 12, argsStride: 15, argsOther: 10, flagSelected: 32, fl
 function dataOf(table: CopyRowsTable): { d: Uint32Array; f: Float32Array; headers: number; outs: number } {
   const t = table as unknown as { data: StorageBufferAttribute; floats: StorageBufferAttribute; layoutAt: { headers: number; outs: number } };
   return { d: t.data.array as Uint32Array, f: t.floats.array as Float32Array, headers: t.layoutAt.headers, outs: t.layoutAt.outs };
+}
+
+/** The passes that pick, as the table runs them now. */
+function kernelsOf(table: CopyRowsTable): { select: unknown; outputs: unknown; rows: unknown } {
+  return (table as unknown as { passes: { kernels: ReturnType<typeof kernelsOf> } }).passes.kernels;
 }
 
 /** Where chunk `i` names its selection's header (absolute in the data). */
@@ -387,6 +394,35 @@ describe('a set of copies as the table rows', () => {
     }
   });
 
+  it('picks from the frame that finds the programs of its passes: asked for with the first set, and said to be coming until then', async () => {
+    const r = Object.assign(computeTestRenderer(), { getArrayBufferAsync: () => new Promise(() => undefined) });
+    const table = new CopyRowsTable(r as never, host(), LAYOUT);
+    const buffers = { table: new StorageBufferAttribute(new Uint32Array(12 * 8), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 8), 1) };
+    const view = new CullView();
+    const cam = new THREE.PerspectiveCamera();
+    cam.updateMatrixWorld(true);
+    view.set(cam);
+    const frame = (): [ran: boolean, coming: boolean, passes: number] => {
+      const rows: CopyRow[] = [];
+      table.list(rows as unknown[], () => true);
+      table.writeCopies();
+      table.run(view, rows.length, buffers, 0);
+      return [table.ran, table.coming, r.ran.length];
+    };
+    expect(frame(), 'nothing to pick').toEqual([false, false, 0]);
+    table.adopt(source(10, 2, false));
+    expect(table.prepare(buffers)).toBe(false);
+    await settled();
+    expect(r.building, 'the pick, its outputs, its rows').toHaveLength(3);
+    expect(frame()).toEqual([false, true, 0]);
+    r.building.shift()!.done();
+    await settled();
+    expect(frame()).toEqual([false, true, 0]);
+    await r.built();
+    expect(frame()).toEqual([true, false, 1]);
+    expect(r.building).toEqual([]);
+  });
+
   it('takes ground cover\'s point sets as sets of their own: flagged for the cover\'s thinning, its numbers in the falloff\'s place, counted apart, written only where they changed', () => {
     const dirty: [number, number][] = [];
     const h = { ...host(), dirtyMatrices: (a: number, b: number) => void dirty.push([a, b]) };
@@ -526,7 +562,7 @@ describe('a set of copies as the table rows', () => {
     // The long set's one chunk names its header.
     expect(dataOf(table).d[headerOfChunk(table, 0) + 3]).toBe(COPY_STATE_LEVELS);
     // The state the pass writes: the level clamped to the selection's and masked to its bits, as `packCopyState`.
-    const k = (table as unknown as { kernels: { select: unknown } }).kernels;
+    const k = kernelsOf(table);
     const wgsl = computeWgsl(k.select);
     expect(wgsl).toMatch(/(\w+) = min\( \1, \( \w+ - 1u \) \);/);
     expect(wgsl).toMatch(/\( \( \w+ \+ 1u \) & 31u \) \| \( \w+ << 5u \)/);
@@ -545,7 +581,7 @@ describe('a set of copies as the table rows', () => {
     cam.updateMatrixWorld(true);
     view.set(cam);
     table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(12 * 8), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 8), 1) }, 0);
-    const k = (table as unknown as { kernels: { select: unknown; outputs: unknown; rows: unknown } }).kernels;
+    const k = kernelsOf(table);
     const select = computeWgsl(k.select);
     expect(select).toMatch(/atomicAdd/);
     expect(select).toMatch(/workgroup_size\( 64/);
@@ -558,7 +594,7 @@ describe('a set of copies as the table rows', () => {
     // The table's own passes too, with every row kind on (boxes, the far field's depth): the copies' counts ride in its rows.
     const occ = new InstanceOcclusion(wgslRenderer(), { drawing: 0, firstPass: () => true });
     const pyramid = { storage: () => new StorageBufferAttribute(new Float32Array(16), 1), generation: 0 };
-    const kernel = (occ as unknown as { kernel(...a: unknown[]): { node: unknown } }).kernel.bind(occ);
+    const kernel = cullKernelsOf(occ);
     expect(storages(computeWgsl(kernel('late', pyramid, false, false, true, true, true).node))).toBeLessThanOrEqual(8);
     expect(storages(computeWgsl(kernel('early', null, false, false, true).node))).toBeLessThanOrEqual(8);
     occ.dispose();
@@ -692,11 +728,10 @@ describe('CopyRowsTable.place steady-state skip and repopulation', () => {
     expect(dataOf(table).d[0]).toBeGreaterThan(0);
 
     // A table made anew (its generation moved) is swapped into the passes as they are: nothing is built again.
-    const passes = (): { select: unknown } => (table as unknown as { kernels: { select: unknown } }).kernels;
-    const { select } = passes();
+    const { select } = kernelsOf(table);
     buffers.table = new StorageBufferAttribute(new Uint32Array(12 * 64), 1);
     tick(1, false);
-    expect(passes().select).toBe(select);
+    expect(kernelsOf(table).select).toBe(select);
     table.dispose();
   });
 });

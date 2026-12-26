@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Precompile } from './environment-nodes';
-import { PRECOMPILE_STALL_MS, PRECOMPILE_WAIT_MS } from './adapter-types';
+import { FIRST_PICTURE_LATE_MS, PRECOMPILE_STALL_MS, PRECOMPILE_WAIT_MS } from './adapter-types';
 import { PrecompileGate } from './precompile-gate';
 
 /** A precompile settled by hand. */
@@ -289,6 +289,156 @@ describe('the precompile gate', () => {
       await g.frame(PRECOMPILE_WAIT_MS);
       expect(g.told).toEqual([]);
     });
+  });
+
+  describe('what a start\'s compiles leave to the device', () => {
+    /** Each compile is through at once but for its pipelines, which the device makes when the test says so. */
+    function starting() {
+      vi.useFakeTimers({ toFake: ['performance'], now: 0 });
+      const gate = new PrecompileGate(() => false);
+      const ran: string[] = [];
+      const made: (() => void)[] = [];
+      let movedAt = 0;
+      const compile = (objects?: { name: string }[]): Precompile => {
+        const names = objects?.map((o) => o.name).join('+') ?? 'start';
+        ran.push(names);
+        if (names === 'broken') throw new Error('no program');
+        movedAt = performance.now();
+        const pipelines = new Promise<void>((r) => void made.push(() => ((movedAt = performance.now()), r())));
+        return { done: Promise.resolve(), lastProgressAt: () => movedAt, aside: (draw) => draw(), release: () => undefined, pipelines };
+      };
+      const told: string[] = [];
+      const says = (name: string) => (ok: boolean) => void told.push(`${name} ${ok ? 'there' : 'not there'}`);
+      const want = (name: string): void => gate.wantGroups([[{ name }]] as never, says(name));
+      const wantShadow = (name: string): void => gate.wantShadows([[{ name }]] as never, false, says(name));
+      const frame = async (ms = 16): Promise<boolean> => {
+        vi.advanceTimersByTime(ms);
+        const held = gate.holds(() => false, compile as never, compile as never);
+        await flush();
+        return held;
+      };
+      return { gate, ran, made, told, want, wantShadow, frame };
+    }
+
+    it('is made while the next one is built, and the first picture waits for the last of it', async () => {
+      const g = starting();
+      g.want('ground');
+      g.want('character');
+      g.gate.wantBackground([[{ name: 'spark' }]] as never);
+      for (const ran of [['start'], ['start', 'ground'], ['start', 'ground', 'character']]) {
+        expect(await g.frame()).toBe(true);
+        expect(g.ran).toEqual(ran);
+      }
+      // Nothing is begun beside it that no picture waits for.
+      expect(await g.frame()).toBe(true);
+      expect(g.ran).toHaveLength(3);
+      expect([g.told, g.gate.idle()]).toEqual([[], false]);
+      g.made[2]!();
+      await flush();
+      expect(g.told).toEqual(['character there']);
+      g.made[0]!();
+      expect(await g.frame()).toBe(true);
+      g.made[1]!();
+      await flush();
+      expect(g.told).toEqual(['character there', 'ground there']);
+      expect(g.gate.takeSettled()?.ms).toBeGreaterThan(0);
+      expect(await g.frame()).toBe(false);
+      expect(g.ran.at(-1)).toBe('spark');
+    });
+
+    it('comes ahead of what no picture waits for, though that was handed first, and is waited for beside one that cannot be built', async () => {
+      const g = starting();
+      g.gate.wantBackground([[{ name: 'spark' }]] as never);
+      g.wantShadow('shadow of the grass');
+      expect(await g.frame()).toBe(true);
+      expect(await g.frame()).toBe(true);
+      expect(g.ran).toEqual(['start', 'shadow of the grass']);
+      g.want('broken');
+      expect(await g.frame()).toBe(true);
+      expect(g.told).toEqual(['broken not there']);
+      for (const there of g.made) there();
+      await flush();
+      expect(g.told).toEqual(['broken not there', 'shadow of the grass there']);
+      // Begun once nothing holds the picture; what comes before that picture is out has it wait after all.
+      expect(await g.frame()).toBe(false);
+      expect(g.ran.at(-1)).toBe('spark');
+      const late = starting();
+      late.gate.wantBackground([[{ name: 'spark' }]] as never);
+      await late.frame();
+      late.made[0]!();
+      await flush();
+      vi.advanceTimersByTime(16);
+      const spark = job();
+      expect(late.gate.holds(() => false, () => spark.job)).toBe(false);
+      late.want('character');
+      expect(await late.frame()).toBe(true);
+      expect(late.ran).toEqual(['start']);
+      spark.settle();
+      await flush();
+      expect(await late.frame()).toBe(true);
+      expect(late.ran).toEqual(['start', 'character']);
+    });
+
+    it('is waited for as long as it moves, no longer', async () => {
+      const g = starting();
+      g.want('ground');
+      expect(await g.frame()).toBe(true);
+      expect(await g.frame()).toBe(true);
+      expect(await g.frame(PRECOMPILE_STALL_MS - 100)).toBe(true);
+      g.made[0]!();
+      await flush();
+      expect(await g.frame(PRECOMPILE_STALL_MS - 100)).toBe(true);
+      expect(await g.frame(PRECOMPILE_STALL_MS)).toBe(false);
+      expect(g.told).toEqual(['ground there']);
+      expect(g.gate.diagnostics()?.gaveUp).toBe(1);
+    });
+  });
+
+  it('waits for what is kept from the first picture where it comes with the start or right after, not for all that streams in', async () => {
+    let now = 100;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const gate = new PrecompileGate(() => false);
+    const start = job();
+    now += 60_000;
+    expect(gate.awaitsHidden(), 'the start is still to come').toBe(true);
+    gate.holds(() => false, () => start.job);
+    now += 60_000;
+    expect(gate.awaitsHidden(), 'it runs').toBe(true);
+    start.settle();
+    await flush();
+    now += 60_000;
+    expect(gate.awaitsHidden(), 'the first frame after it').toBe(true);
+    now += FIRST_PICTURE_LATE_MS - 1;
+    expect(gate.awaitsHidden()).toBe(true);
+    now += 1;
+    expect(gate.awaitsHidden()).toBe(false);
+    // A lost device starts anew.
+    gate.restart();
+    expect(gate.awaitsHidden()).toBe(true);
+    gate.presented();
+    expect(gate.awaitsHidden()).toBe(false);
+    vi.restoreAllMocks();
+  });
+
+  it('says of a group it gives up on before its turn that it is not there', async () => {
+    let now = 100;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const gate = new PrecompileGate(() => false);
+    const start = job();
+    gate.holds(() => false, () => start.job);
+    start.settle();
+    await flush();
+    const told: string[] = [];
+    for (const name of ['one', 'two']) gate.wantGroups([[{ name }]] as never, (ok) => void told.push(`${name} ${ok ? 'there' : 'not there'}`));
+    const one = job();
+    gate.holds(() => false, () => one.job);
+    now += PRECOMPILE_WAIT_MS - 1;
+    one.settle();
+    await flush();
+    now += 1;
+    expect(gate.holds(() => false, () => job().job)).toBe(false);
+    expect(told).toEqual(['one there', 'two not there']);
+    vi.restoreAllMocks();
   });
 
   it('holds the first present for start content that arrives while the start compile runs', async () => {

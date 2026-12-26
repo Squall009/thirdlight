@@ -212,6 +212,19 @@ describe('effect passes built while frames are drawn', () => {
     s.player.dispose();
   });
 
+  it('an effect made ahead has none of its passes built at once, though no frame is drawn', async () => {
+    const s = await stage();
+    s.live = false;
+    expect(s.player.prepareNext()).toBe(true);
+    expect(await s.giveAll(), 'each once').toBe(SHARED + 1);
+    expect(s.d.ran, 'nor run').toEqual([]);
+    s.start(1);
+    s.frame();
+    expect(s.d.ran.length).toBeGreaterThan(0);
+    expect(s.d.atOnce).toEqual([]);
+    s.player.dispose();
+  });
+
   it('a pass the GPU refused in the background is built by the step that runs it: the effect plays', async () => {
     const s = await stage();
     s.start(1);

@@ -9,7 +9,10 @@ import { mrt, output, normalView } from 'three/tsl';
 import { WebGPURenderer } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
+import { settled } from './compute-device-fixture';
 import { compileIntoTarget } from './environment-nodes';
+import { pipelinesLeft, setPrecompileSyncBuild } from './node-builds';
+import { OWN_PASS_KEY, type OwnPass } from './own-target-draw';
 import { buildOnly } from './test-wgsl';
 
 function renderer(): WebGPURenderer {
@@ -47,5 +50,76 @@ describe('a precompile drawn aside', () => {
     job.aside(() => expect(r.getRenderTarget()).toBe(null));
     expect(r.getRenderTarget()).toBe(null);
     pass.dispose();
+  });
+});
+
+describe('a precompile of an object that draws a pass of its own', () => {
+  /** What each compile was asked for, on what the renderer draws into at the time, ended by hand. */
+  function recording() {
+    const r = renderer();
+    const asked: { draws: readonly THREE.Object3D[]; scene: unknown; target: unknown; outputs: unknown; end(): void; fail(): void }[] = [];
+    (r as unknown as { compileAsync(root: THREE.Object3D, camera: THREE.Camera, scene: unknown): Promise<void> }).compileAsync = (root, _camera, scene) =>
+      new Promise((end, fail) => void asked.push({ draws: [...root.children], scene, target: r.getRenderTarget(), outputs: r.getMRT(), end, fail: () => fail(new Error('refused')) }));
+    return { r, asked };
+  }
+
+  it('builds that pass\'s draws with it, for their scene and target, and is through once all are, whatever becomes of one', async () => {
+    const { r, asked } = recording();
+    const [scene, ownScene] = [new THREE.Scene(), new THREE.Scene()];
+    const [shade, march] = [new THREE.Mesh(), new THREE.Mesh()];
+    const ownTarget = new THREE.RenderTarget(4, 4);
+    let draws: THREE.Object3D[] = [march];
+    shade.userData[OWN_PASS_KEY] = { scene: ownScene, target: ownTarget, draws: (frame) => (frame === scene ? draws : []) } satisfies OwnPass;
+    const pass = new THREE.RenderTarget(4, 4, { count: 2 });
+    const outputs = mrt({ output, normal: normalView });
+    const job = compileIntoTarget(r, scene, new THREE.PerspectiveCamera(), pass, outputs, [shade]);
+    expect(asked.map(({ draws: d, scene: s, target: t, outputs: o }) => [d, s, t, o])).toEqual([
+      [[march], ownScene, ownTarget, null],
+      [[shade], scene, pass, outputs],
+    ]);
+    expect(r.getRenderTarget(), 'the frame\'s compile holds its pass').toBe(pass);
+    let end = 'under way';
+    job.done.then(
+      () => void (end = 'built'),
+      () => void (end = 'failed'),
+    );
+    asked[0]!.fail();
+    await settled();
+    expect([end, r.getRenderTarget()]).toEqual(['under way', pass]);
+    asked[1]!.end();
+    await settled();
+    expect([end, r.getRenderTarget(), r.getMRT()]).toEqual(['failed', null, null]);
+    // Nothing of its own to draw now: compiled like any other.
+    draws = [];
+    compileIntoTarget(r, scene, new THREE.PerspectiveCamera(), pass, outputs, [shade]).release();
+    expect(asked).toHaveLength(3);
+    pass.dispose();
+    ownTarget.dispose();
+  });
+
+  it('says when the pipelines it left to the device are there, and that they move; none are left while frames are drawn', async () => {
+    const { r, asked } = recording();
+    const scene = new THREE.Scene();
+    setPrecompileSyncBuild(r, true);
+    const job = compileIntoTarget(r, scene, new THREE.PerspectiveCamera(), null, null);
+    const made: (() => void)[] = [];
+    const left = pipelinesLeft(r) as Promise<void>[];
+    for (let n = 0; n < 2; n += 1) left.push(new Promise((there) => void made.push(there)));
+    setPrecompileSyncBuild(r, false);
+    let there = false;
+    void job.pipelines!.then(() => void (there = true));
+    asked[0]!.end();
+    await job.done;
+    await settled();
+    expect(there).toBe(false);
+    const before = job.lastProgressAt();
+    made[0]!();
+    await settled();
+    expect(job.lastProgressAt()).toBeGreaterThan(before);
+    expect(there).toBe(false);
+    made[1]!();
+    await settled();
+    expect(there).toBe(true);
+    expect(compileIntoTarget(r, scene, new THREE.PerspectiveCamera(), null, null).pipelines).toBeUndefined();
   });
 });

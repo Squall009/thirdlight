@@ -23,8 +23,11 @@
  *   nodes holds the pyramid alone).
  * - The buffer is laid out for the largest depth it has been asked to reduce
  *   (the scene pass at full resolution), so a lower render scale or dynamic
- *   resolution reuses it; a larger size makes the buffer and the passes
- *   again.
+ *   resolution reuses it; a larger size makes the buffer again.
+ * - The programs are built beside the frames ({@link DepthPyramid.ready}: the
+ *   first dispatch's is one of the largest there are), and hold for whatever
+ *   they reduce: the buffers and the depth are bound, so neither a larger
+ *   frame nor another post stack's depth needs one of its own.
  *
  * Depth is reduced as written: standard and logarithmic depth keep the
  * largest value, reversed Z the smallest (`renderer.reversedDepthBuffer`,
@@ -35,6 +38,7 @@ import type * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 import { MeshBasicNodeMaterial, type WebGPURenderer } from 'three/webgpu';
 
+import { dropPass, passesReady } from './compute-passes';
 import { releaseStorage } from './dispose';
 import { readbackOwner } from './frame-parts';
 import type { N } from './effects-tsl';
@@ -80,6 +84,13 @@ interface Standins {
   readonly material: MeshBasicNodeMaterial;
 }
 
+/** The first dispatch as it is built for a depth's samples, with the stand-ins folded in or without; what it reads is bound. */
+interface Tiles {
+  readonly node: N;
+  readonly standins: boolean;
+  bind(depth: THREE.Texture, standins: Standins | null): void;
+}
+
 /**
  * The depth buffer's value at view-space z (TSL): the formula three's own
  * materials and projection use for the camera's kind and the depth buffer
@@ -93,6 +104,9 @@ export function depthOfViewZNode(z: N, near: N, far: N, kind: { readonly perspec
   return kind.reversed ? TSL.viewZToReversedOrthographicDepth(z, near, far) : TSL.viewZToOrthographicDepth(z, near, far);
 }
 
+/** What the first dispatch is built for (the depth's direction is the renderer's). */
+const tilesKey = (samples: number, standins: boolean): string => `${samples}|${standins}`;
+
 /** Farther / nearer of two depths in the shader, for reversed Z or not. */
 function fartherOf(reversed: boolean): (a: N, b: N) => N {
   return reversed ? (a, b) => TSL.min(a, b) : (a, b) => TSL.max(a, b);
@@ -102,16 +116,18 @@ function nearerOf(reversed: boolean): (a: N, b: N) => N {
 }
 
 export class DepthPyramid {
-  /** The layout of the last reduction (null before the first). */
+  /** The layout of the last reduction (null before the first), and the last one asked for. */
   private current: PyramidLayout | null = null;
+  private asked: { readonly width: number; readonly height: number; readonly layout: PyramidLayout } | null = null;
   /** Texels the buffer holds, and the level-0 size it was made for. */
   private capacity = 0;
   private capacityLevel0 = 0;
+  /** Every level (one node for the pyramid's life; a larger pyramid is another buffer in it). */
   private buffer: N = null;
-  /** The two dispatches, made again when the buffer, the stand-ins, the depth or its samples change. */
-  private tiles: N = null;
+  /** The first dispatch by what it is built for, and the one frames reduce with now (null: its program is being built). */
+  private readonly tiles = new Map<string, Tiles>();
+  private now: Tiles | null = null;
   private tail: N = null;
-  private passKey = '';
   /** The depth's size and the levels the tiles write (width, height, offset each; past the last level: 0). */
   private readonly size = { width: TSL.uniform(1, 'uint'), height: TSL.uniform(1, 'uint'), width0: TSL.uniform(1, 'uint'), height0: TSL.uniform(1, 'uint') };
   private readonly tileLevels = Array.from({ length: TILE_LEVELS }, () => ({ width: TSL.uniform(0, 'uint'), height: TSL.uniform(0, 'uint'), offset: TSL.uniform(0, 'uint') }));
@@ -145,18 +161,35 @@ export class DepthPyramid {
   }
 
   /**
-   * Reduce `source` into the pyramid (after the first pass, before the
-   * second). `then` may give a compute node that reads the pyramid: it runs in
-   * the same compute pass, after the reduction (one submit a frame).
+   * Whether this frame can reduce `source` (asked before its first pass, so that a stand-in knows whether it draws). If
+   * not, the programs for it are being built: the frame has no pyramid and nothing is tested in it.
    */
-  build(source: PyramidSource, then?: () => N | null): void {
-    if (this.disposed) return;
-    const layout = pyramidLayout(source.width, source.height);
+  ready(source: PyramidSource): boolean {
+    if (this.disposed) return false;
+    const layout = this.layoutFor(source);
     const l0 = layout.levels[0]!;
     if (layout.texels > this.capacity || l0.width * l0.height > this.capacityLevel0) this.allocate(layout);
     const samples = Math.max(1, source.samples);
-    const key = `${this.generation}|${samples}|${this.standins?.texels ?? 0}|${source.depth.uuid}|${this.reversed}`;
-    if (key !== this.passKey) this.makePasses(source.depth, samples);
+    this.tail ??= this.makeTail();
+    const wanted = this.tilesFor(source.depth, samples, this.standins !== null);
+    if (passesReady(this.renderer, [wanted.node, this.tail])) this.now = wanted;
+    // The first stand-ins: reduced without them, as before they came, until they can be folded in.
+    else if (this.now !== this.tiles.get(tilesKey(samples, false))) this.now = null;
+    return this.now !== null;
+  }
+
+  /**
+   * Reduce `source` into the pyramid (after the first pass, before the
+   * second; a frame that is {@link ready} for it). `then` may give a compute
+   * node that reads the pyramid: it runs in the same compute pass, after the
+   * reduction (one submit a frame).
+   */
+  build(source: PyramidSource, then?: () => N | null): void {
+    const tiles = this.now;
+    if (this.disposed || tiles === null) return;
+    const layout = this.layoutFor(source);
+    const l0 = layout.levels[0]!;
+    tiles.bind(source.depth, this.standins);
     this.size.width.value = layout.sourceWidth;
     this.size.height.value = layout.sourceHeight;
     this.size.width0.value = l0.width;
@@ -168,8 +201,8 @@ export class DepthPyramid {
       u.offset.value = lv?.offset ?? 0;
     });
     this.levelCount.value = layout.levels.length;
-    this.tiles.dispatchSize = [Math.ceil(l0.width / TILE), Math.ceil(l0.height / TILE), 1];
-    const nodes: N[] = layout.levels.length > TILE_LEVELS ? [this.tiles, this.tail] : [this.tiles];
+    tiles.node.dispatchSize = [Math.ceil(l0.width / TILE), Math.ceil(l0.height / TILE), 1];
+    const nodes: N[] = layout.levels.length > TILE_LEVELS ? [tiles.node, this.tail] : [tiles.node];
     this.current = layout;
     const after = then?.() ?? null;
     if (after !== null) nodes.push(after);
@@ -179,14 +212,15 @@ export class DepthPyramid {
   /**
    * The material `_OCC` stand-ins draw with while the pyramid is built: they
    * record into level 0 only (the scene's depth never sees them). Made, with
-   * its buffers, the first time a stand-in asks after the first reduction
-   * (null before it: level 0's size is not known yet). Made again when level
-   * 0 grows: ask each frame.
+   * its buffers, the first time a stand-in asks once level 0's size is known,
+   * and handed out (null before) from the frame that folds the records in: a
+   * record nobody reads would stay for a later frame. Made again when level 0
+   * grows: ask each frame.
    */
   standinMaterial(): MeshBasicNodeMaterial | null {
     if (this.capacityLevel0 === 0 || this.disposed) return null;
     if (this.standins === null) this.standins = this.makeStandins(this.capacityLevel0);
-    return this.standins.material;
+    return this.now?.standins === true ? this.standins.material : null;
   }
 
   /** The pyramid as last reduced, read back from the GPU (null before the first reduction). */
@@ -222,7 +256,11 @@ export class DepthPyramid {
 
   dispose(): void {
     this.disposed = true;
-    this.freePasses();
+    for (const t of this.tiles.values()) dropPass(t.node);
+    dropPass(this.tail);
+    this.tiles.clear();
+    this.now = null;
+    this.tail = null;
     this.freeStandins();
     if (this.buffer !== null) releaseStorage(this.renderer, [this.buffer.value]);
     this.buffer = null;
@@ -230,12 +268,21 @@ export class DepthPyramid {
     this.capacityLevel0 = 0;
   }
 
+  /** The layout of a depth of `source`'s size (the last one while the size holds). */
+  private layoutFor(source: PyramidSource): PyramidLayout {
+    const { asked } = this;
+    if (asked === null || asked.width !== source.width || asked.height !== source.height) this.asked = { width: source.width, height: source.height, layout: pyramidLayout(source.width, source.height) };
+    return this.asked!.layout;
+  }
+
   private allocate(layout: PyramidLayout): void {
     if (this.buffer !== null) releaseStorage(this.renderer, [this.buffer.value]);
     this.capacity = Math.max(this.capacity, layout.texels);
     const l0 = layout.levels[0]!;
     this.capacityLevel0 = Math.max(this.capacityLevel0, l0.width * l0.height);
-    this.buffer = TSL.instancedArray(this.capacity, 'float');
+    const made: N = TSL.instancedArray(this.capacity, 'float');
+    if (this.buffer === null) this.buffer = made;
+    else this.buffer.value = made.value;
     this.generation += 1;
     // The stand-ins' records follow level 0's size (a stand-in's material binds them: it is made again).
     if (this.standins !== null && this.standins.texels < this.capacityLevel0) {
@@ -276,14 +323,20 @@ export class DepthPyramid {
     return { texels, depthBits, mask, material };
   }
 
-  private makePasses(depth: THREE.Texture, samples: number): void {
-    this.freePasses();
+  private tilesFor(depth: THREE.Texture, samples: number, standins: boolean): Tiles {
+    const key = tilesKey(samples, standins);
+    let t = this.tiles.get(key);
+    if (t === undefined) this.tiles.set(key, (t = this.makeTiles(depth, samples, standins ? this.standins : null)));
+    return t;
+  }
+
+  /** Written for `depth`'s kind; another of `samples` samples may be bound later. */
+  private makeTiles(depth: THREE.Texture, samples: number, s: Standins | null): Tiles {
     const reversed = this.reversed;
     const farther = fartherOf(reversed);
     const nearer = nearerOf(reversed);
     const out: N = this.buffer;
     const { width, height, width0, height0 } = this.size;
-    const s = this.standins;
     const empty = reversed ? STANDIN_EMPTY.reversed : STANDIN_EMPTY.standard;
     const depthAtomic: N = s === null ? null : TSL.storage(s.depthBits.value, 'uint', s.texels).toAtomic();
     const maskAtomic: N = s === null ? null : TSL.storage(s.mask.value, 'uint', Math.ceil(s.texels / MASK_TEXELS_PER_WORD)).toAtomic();
@@ -293,7 +346,7 @@ export class DepthPyramid {
     // Level 1 onwards in workgroup memory, ping-pong: level k reads one array and writes the other.
     const shared = [TSL.workgroupArray('float', (TILE * TILE) / 4), TSL.workgroupArray('float', (TILE * TILE) / 16)];
     const half = TILE / 2;
-    this.tiles = TSL.Fn(() => {
+    const node: N = TSL.Fn(() => {
       const lx = TSL.localId.x;
       const ly = TSL.localId.y;
       // Each thread reduces 2 × 2 texels of level 0 (4 × 4 depth pixels) and from them one texel of level 1.
@@ -365,8 +418,25 @@ export class DepthPyramid {
         TSL.workgroupBarrier();
       }
     })().compute([1, 1, 1], [half, half]);
-    const last = levels[TILE_LEVELS - 1]!;
-    this.tail = TSL.Fn(() => {
+    return {
+      node,
+      standins: s !== null,
+      bind: (d, now) => {
+        depthTexture.value = d;
+        if (depthAtomic === null || now === null) return;
+        depthAtomic.value = now.depthBits.value;
+        maskAtomic.value = now.mask.value;
+      },
+    };
+  }
+
+  /** The second dispatch: the same whatever the first reads. */
+  private makeTail(): N {
+    const farther = fartherOf(this.reversed);
+    const out: N = this.buffer;
+    const { levelCount } = this;
+    const last = this.tileLevels[TILE_LEVELS - 1]!;
+    return TSL.Fn(() => {
       const id = TSL.localId.x;
       const srcOffset = TSL.uint(last.offset).toVar();
       const srcWidth = TSL.uint(last.width).toVar();
@@ -388,15 +458,6 @@ export class DepthPyramid {
         srcHeight.assign(dstHeight);
       });
     })().compute([1, 1, 1], [TAIL_THREADS]);
-    this.passKey = `${this.generation}|${samples}|${s?.texels ?? 0}|${depth.uuid}|${reversed}`;
-  }
-
-  private freePasses(): void {
-    this.tiles?.dispose?.();
-    this.tail?.dispose?.();
-    this.tiles = null;
-    this.tail = null;
-    this.passKey = '';
   }
 
   private freeStandins(): void {
@@ -404,7 +465,5 @@ export class DepthPyramid {
     this.standins.material.dispose();
     releaseStorage(this.renderer, [this.standins.depthBits.value, this.standins.mask.value]);
     this.standins = null;
-    // Level 0 bound them.
-    this.passKey = '';
   }
 }

@@ -349,8 +349,12 @@ its own when it loads (see [Scenes: preparing a scene](scenes-and-cameras.md#pre
 diagnostics' `assetReads` counts what has been read so far.
 
 The first picture of a Play or an exported game waits for its start scenes'
-models, so it shows the whole world; textures a material asks
-for later, instance sets, clips and sounds arrive after. A Play that is still
+models and their shaders, the player's character included. It does not wait
+for what is still being read or made: a voxel world's ground near the camera,
+its far landscape and what grows on it, textures a material asks for later,
+instance sets, clips and sounds are in it if they are there by then, and arrive
+after it if not. A game that should show none of that keeps a loading screen up
+until its scene is ready ([Game flow](../concepts/game-flow.md)). A Play that is still
 loading keeps sending progress: the 15 s present timeout counts from the
 last progress (a stage done, a file read, a model prepared), not from the
 start, so a large project is not stopped while it loads and a hung one still
