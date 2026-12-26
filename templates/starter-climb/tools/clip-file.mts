@@ -65,7 +65,10 @@ export function bake(rig: BodyRig, clip: BodyClip): Baked {
     }
   }
   const miss = rig.takeMiss();
-  console.log(`${clip.name.padEnd(14)} ${clip.seconds.toFixed(2)} s, ${frames} frames${miss.by > 0.004 ? `, ${miss.what} is ${(miss.by * 100).toFixed(1)} cm from where it was set` : ''}`);
+  // A pose that is only held needs no frames between its first and its last.
+  const held = [hips, ...turns.values()].every((v) => v.every((x, i) => x === v[i % (v.length / frames)]));
+  console.log(`${clip.name.padEnd(16)} ${clip.seconds.toFixed(2)} s, ${held ? 2 : frames} frames${miss.by > 0.004 ? `, ${miss.what} is ${(miss.by * 100).toFixed(1)} cm from where it was set` : ''}`);
+  if (held) return { name: clip.name, times: new Float32Array([0, clip.seconds]), hips: hips.slice(0, 6), turns: new Map([...turns].map(([bone, v]) => [bone, v.slice(0, 8)])) };
   return { name: clip.name, times, hips, turns };
 }
 

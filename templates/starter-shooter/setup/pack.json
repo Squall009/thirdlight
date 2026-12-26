@@ -102,6 +102,14 @@
    "bytes": 17542
   },
   {
+   "assetId": "figure",
+   "kind": "model",
+   "displayName": "Movements with a weapon",
+   "file": "figure.glb",
+   "sha256": "754ffcdde3a4bf8ba67db63f24a7271334fc51c0c6ce1252a445455607e93153",
+   "bytes": 250360
+  },
+  {
    "assetId": "gate",
    "kind": "audio",
    "displayName": "Gate",
@@ -680,6 +688,19 @@
    }
   },
   {
+   "assetId": "knife-carried",
+   "kind": "model",
+   "displayName": "Knife (carried)",
+   "file": "knife-carried.glb",
+   "sha256": "8b8f318a3895a84058eb5f624145a607830d729c6084c7afffe4d587ae653405",
+   "bytes": 34760,
+   "materials": {
+    "steel": "steel",
+    "dark": "dark",
+    "mark": "mark"
+   }
+  },
+  {
    "assetId": "knife",
    "kind": "model",
    "displayName": "Knife",
@@ -733,6 +754,19 @@
    "bytes": 30262
   },
   {
+   "assetId": "pistol-carried",
+   "kind": "model",
+   "displayName": "Pistol (carried)",
+   "file": "pistol-carried.glb",
+   "sha256": "82647cc4c846aa4e873a5592d0197e58b85261892f623ffb6ca893258d550f52",
+   "bytes": 94444,
+   "materials": {
+    "steel": "steel",
+    "dark": "dark",
+    "mark": "mark"
+   }
+  },
+  {
    "assetId": "pistol-shot",
    "kind": "audio",
    "displayName": "Pistol shot",
@@ -761,6 +795,19 @@
    "file": "refill.wav",
    "sha256": "6b16bdb6bc3387b8f73e480f7ba7fda817962e6d0332b05fc817c4f4617c9bf1",
    "bytes": 39724
+  },
+  {
+   "assetId": "rifle-carried",
+   "kind": "model",
+   "displayName": "Rifle (carried)",
+   "file": "rifle-carried.glb",
+   "sha256": "4cccbd12c79ca52fa3b431aeba13a1f811051427a77d460a50ca81d2c1375488",
+   "bytes": 287920,
+   "materials": {
+    "steel": "steel",
+    "dark": "dark",
+    "mark": "mark"
+   }
   },
   {
    "assetId": "rifle-shot",
@@ -1710,7 +1757,7 @@
       "turbidity": 4,
       "rayleigh": 1.4,
       "cloudCoverage": 0.35,
-      "environmentIntensity": 0.35
+      "environmentIntensity": 0.12
      },
      "fog": {
       "mode": "exp2",
@@ -1719,13 +1766,13 @@
      },
      "post": {
       "toneMapping": "neutral",
-      "exposure": 0.7,
+      "exposure": 0.92,
       "antialias": "smaa",
       "bloom": {
        "enabled": true,
        "strength": 0.06,
        "radius": 0.35,
-       "threshold": 3
+       "threshold": 6
       },
       "grading": {
        "contrast": 0.08,
@@ -2655,7 +2702,7 @@
            140
           ],
           "data": {
-           "intensity": 2,
+           "intensity": 1.5,
            "maxLights": 1,
            "range": 7
           }
@@ -2881,7 +2928,7 @@
            140
           ],
           "data": {
-           "intensity": 6,
+           "intensity": 4.5,
            "maxLights": 1,
            "range": 6
           }
@@ -6423,7 +6470,7 @@
            140
           ],
           "data": {
-           "intensity": 2.5,
+           "intensity": 1.9,
            "maxLights": 1,
            "range": 2.5
           }
@@ -8403,6 +8450,13 @@
    }
   },
   {
+   "op": "setAssetOptions",
+   "args": {
+    "assetId": "figure",
+    "clipsFor": "starter-character"
+   }
+  },
+  {
    "op": "setAnimator",
    "args": {
     "controller": {
@@ -8413,6 +8467,31 @@
        "name": "speed",
        "type": "float",
        "default": 0
+      },
+      {
+       "name": "grounded",
+       "type": "bool",
+       "default": true
+      },
+      {
+       "name": "stance",
+       "type": "int",
+       "default": 0
+      },
+      {
+       "name": "lean",
+       "type": "float",
+       "default": 0
+      },
+      {
+       "name": "aiming",
+       "type": "bool",
+       "default": false
+      },
+      {
+       "name": "short",
+       "type": "bool",
+       "default": false
       }
      ],
      "entry": "ground",
@@ -8456,13 +8535,608 @@
        "speed": 1,
        "loop": true,
        "position": [
-        0,
-        0
+        320,
+        40
+       ]
+      },
+      {
+       "id": "air",
+       "name": "In the air",
+       "motion": {
+        "kind": "clip",
+        "clip": {
+         "assetId": "starter-character",
+         "clip": "Airborne",
+         "duration": 0.800000011920929
+        }
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        560,
+        40
+       ]
+      },
+      {
+       "id": "crouched",
+       "name": "Crouched",
+       "motion": {
+        "kind": "blend1d",
+        "parameter": "speed",
+        "children": [
+         {
+          "threshold": 0,
+          "clip": {
+           "assetId": "figure",
+           "clip": "Crouch",
+           "duration": 2.4000000953674316
+          },
+          "speed": 0
+         },
+         {
+          "threshold": 1.5,
+          "clip": {
+           "assetId": "figure",
+           "clip": "Crouch walk",
+           "duration": 0.7333333492279053
+          },
+          "speed": 1.5
+         }
+        ]
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        320,
+        180
+       ]
+      },
+      {
+       "id": "lying",
+       "name": "Lying down",
+       "motion": {
+        "kind": "blend1d",
+        "parameter": "speed",
+        "children": [
+         {
+          "threshold": 0,
+          "clip": {
+           "assetId": "figure",
+           "clip": "Prone",
+           "duration": 2.5999999046325684
+          },
+          "speed": 0
+         },
+         {
+          "threshold": 0.8,
+          "clip": {
+           "assetId": "figure",
+           "clip": "Crawl",
+           "duration": 0.875
+          },
+          "speed": 0.8
+         }
+        ]
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        560,
+        180
        ]
       }
      ],
-     "transitions": [],
-     "events": []
+     "transitions": [
+      {
+       "from": "*",
+       "to": "ground",
+       "conditions": [
+        {
+         "parameter": "stance",
+         "op": "equals",
+         "value": 0
+        },
+        {
+         "parameter": "grounded",
+         "op": "true"
+        }
+       ],
+       "duration": 0.22
+      },
+      {
+       "from": "*",
+       "to": "air",
+       "conditions": [
+        {
+         "parameter": "stance",
+         "op": "equals",
+         "value": 0
+        },
+        {
+         "parameter": "grounded",
+         "op": "false"
+        }
+       ],
+       "duration": 0.15
+      },
+      {
+       "from": "*",
+       "to": "crouched",
+       "conditions": [
+        {
+         "parameter": "stance",
+         "op": "equals",
+         "value": 1
+        }
+       ],
+       "duration": 0.22
+      },
+      {
+       "from": "*",
+       "to": "lying",
+       "conditions": [
+        {
+         "parameter": "stance",
+         "op": "equals",
+         "value": 2
+        }
+       ],
+       "duration": 0.4
+      }
+     ],
+     "events": [],
+     "layers": [
+      {
+       "name": "Hands",
+       "mask": [
+        "spine",
+        "chest",
+        "neck",
+        "head",
+        "shoulder_L",
+        "upperarm_L",
+        "lowerarm_L",
+        "hand_L",
+        "shoulder_R",
+        "upperarm_R",
+        "lowerarm_R",
+        "hand_R"
+       ],
+       "weight": 1,
+       "entry": "carry",
+       "states": [
+        {
+         "id": "carry",
+         "name": "Carry",
+         "motion": {
+          "kind": "blend1d",
+          "parameter": "lean",
+          "children": [
+           {
+            "threshold": -1,
+            "clip": {
+             "assetId": "figure",
+             "clip": "Carry left",
+             "duration": 2.4000000953674316
+            }
+           },
+           {
+            "threshold": 0,
+            "clip": {
+             "assetId": "figure",
+             "clip": "Carry",
+             "duration": 2.4000000953674316
+            }
+           },
+           {
+            "threshold": 1,
+            "clip": {
+             "assetId": "figure",
+             "clip": "Carry right",
+             "duration": 2.4000000953674316
+            }
+           }
+          ]
+         },
+         "speed": 1,
+         "loop": true,
+         "position": [
+          320,
+          40
+         ]
+        },
+        {
+         "id": "aim",
+         "name": "Aim",
+         "motion": {
+          "kind": "blend1d",
+          "parameter": "lean",
+          "children": [
+           {
+            "threshold": -1,
+            "clip": {
+             "assetId": "figure",
+             "clip": "Aim left",
+             "duration": 2
+            }
+           },
+           {
+            "threshold": 0,
+            "clip": {
+             "assetId": "figure",
+             "clip": "Aim",
+             "duration": 2
+            }
+           },
+           {
+            "threshold": 1,
+            "clip": {
+             "assetId": "figure",
+             "clip": "Aim right",
+             "duration": 2
+            }
+           }
+          ]
+         },
+         "speed": 1,
+         "loop": true,
+         "position": [
+          560,
+          40
+         ]
+        },
+        {
+         "id": "pistol",
+         "name": "Short weapon",
+         "motion": {
+          "kind": "blend1d",
+          "parameter": "lean",
+          "children": [
+           {
+            "threshold": -1,
+            "clip": {
+             "assetId": "figure",
+             "clip": "Pistol left",
+             "duration": 2.4000000953674316
+            }
+           },
+           {
+            "threshold": 0,
+            "clip": {
+             "assetId": "figure",
+             "clip": "Pistol",
+             "duration": 2.4000000953674316
+            }
+           },
+           {
+            "threshold": 1,
+            "clip": {
+             "assetId": "figure",
+             "clip": "Pistol right",
+             "duration": 2.4000000953674316
+            }
+           }
+          ]
+         },
+         "speed": 1,
+         "loop": true,
+         "position": [
+          320,
+          180
+         ]
+        },
+        {
+         "id": "pistol-aim",
+         "name": "Short weapon, aimed",
+         "motion": {
+          "kind": "blend1d",
+          "parameter": "lean",
+          "children": [
+           {
+            "threshold": -1,
+            "clip": {
+             "assetId": "figure",
+             "clip": "Pistol aim left",
+             "duration": 2
+            }
+           },
+           {
+            "threshold": 0,
+            "clip": {
+             "assetId": "figure",
+             "clip": "Pistol aim",
+             "duration": 2
+            }
+           },
+           {
+            "threshold": 1,
+            "clip": {
+             "assetId": "figure",
+             "clip": "Pistol aim right",
+             "duration": 2
+            }
+           }
+          ]
+         },
+         "speed": 1,
+         "loop": true,
+         "position": [
+          560,
+          180
+         ]
+        },
+        {
+         "id": "reload",
+         "name": "Reload",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "figure",
+           "clip": "Reload",
+           "duration": 2.0999999046325684
+          }
+         },
+         "speed": 1,
+         "loop": false,
+         "position": [
+          800,
+          40
+         ]
+        },
+        {
+         "id": "strike",
+         "name": "Strike",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "figure",
+           "clip": "Strike",
+           "duration": 0.6000000238418579
+          }
+         },
+         "speed": 1,
+         "loop": false,
+         "position": [
+          800,
+          110
+         ]
+        },
+        {
+         "id": "stab",
+         "name": "Stab",
+         "motion": {
+          "kind": "clip",
+          "clip": {
+           "assetId": "figure",
+           "clip": "Stab",
+           "duration": 0.41999998688697815
+          }
+         },
+         "speed": 1,
+         "loop": false,
+         "position": [
+          800,
+          180
+         ]
+        },
+        {
+         "id": "lying-hands",
+         "name": "As the body lies",
+         "motion": {
+          "kind": "empty"
+         },
+         "speed": 1,
+         "loop": true,
+         "position": [
+          320,
+          320
+         ]
+        }
+       ],
+       "transitions": [
+        {
+         "from": "*",
+         "to": "lying-hands",
+         "conditions": [
+          {
+           "parameter": "stance",
+           "op": "equals",
+           "value": 2
+          }
+         ],
+         "duration": 0.3
+        },
+        {
+         "from": "lying-hands",
+         "to": "pistol",
+         "conditions": [
+          {
+           "parameter": "stance",
+           "op": "notEquals",
+           "value": 2
+          },
+          {
+           "parameter": "short",
+           "op": "true"
+          }
+         ],
+         "duration": 0.3
+        },
+        {
+         "from": "lying-hands",
+         "to": "carry",
+         "conditions": [
+          {
+           "parameter": "stance",
+           "op": "notEquals",
+           "value": 2
+          }
+         ],
+         "duration": 0.3
+        },
+        {
+         "from": "carry",
+         "to": "pistol",
+         "conditions": [
+          {
+           "parameter": "short",
+           "op": "true"
+          }
+         ],
+         "duration": 0.25
+        },
+        {
+         "from": "carry",
+         "to": "aim",
+         "conditions": [
+          {
+           "parameter": "aiming",
+           "op": "true"
+          }
+         ],
+         "duration": 0.16
+        },
+        {
+         "from": "aim",
+         "to": "pistol",
+         "conditions": [
+          {
+           "parameter": "short",
+           "op": "true"
+          }
+         ],
+         "duration": 0.25
+        },
+        {
+         "from": "aim",
+         "to": "carry",
+         "conditions": [
+          {
+           "parameter": "aiming",
+           "op": "false"
+          }
+         ],
+         "duration": 0.3
+        },
+        {
+         "from": "pistol",
+         "to": "carry",
+         "conditions": [
+          {
+           "parameter": "short",
+           "op": "false"
+          }
+         ],
+         "duration": 0.25
+        },
+        {
+         "from": "pistol",
+         "to": "pistol-aim",
+         "conditions": [
+          {
+           "parameter": "aiming",
+           "op": "true"
+          }
+         ],
+         "duration": 0.14
+        },
+        {
+         "from": "pistol-aim",
+         "to": "carry",
+         "conditions": [
+          {
+           "parameter": "short",
+           "op": "false"
+          }
+         ],
+         "duration": 0.25
+        },
+        {
+         "from": "pistol-aim",
+         "to": "pistol",
+         "conditions": [
+          {
+           "parameter": "aiming",
+           "op": "false"
+          }
+         ],
+         "duration": 0.3
+        },
+        {
+         "from": "reload",
+         "to": "pistol",
+         "conditions": [
+          {
+           "parameter": "short",
+           "op": "true"
+          }
+         ],
+         "duration": 0.12,
+         "exitTime": 0.95
+        },
+        {
+         "from": "reload",
+         "to": "carry",
+         "conditions": [
+          {
+           "parameter": "short",
+           "op": "false"
+          }
+         ],
+         "duration": 0.12,
+         "exitTime": 0.95
+        },
+        {
+         "from": "strike",
+         "to": "pistol",
+         "conditions": [
+          {
+           "parameter": "short",
+           "op": "true"
+          }
+         ],
+         "duration": 0.12,
+         "exitTime": 0.95
+        },
+        {
+         "from": "strike",
+         "to": "carry",
+         "conditions": [
+          {
+           "parameter": "short",
+           "op": "false"
+          }
+         ],
+         "duration": 0.12,
+         "exitTime": 0.95
+        },
+        {
+         "from": "stab",
+         "to": "pistol",
+         "conditions": [
+          {
+           "parameter": "short",
+           "op": "true"
+          }
+         ],
+         "duration": 0.12,
+         "exitTime": 0.95
+        },
+        {
+         "from": "stab",
+         "to": "carry",
+         "conditions": [
+          {
+           "parameter": "short",
+           "op": "false"
+          }
+         ],
+         "duration": 0.12,
+         "exitTime": 0.95
+        }
+       ]
+      }
+     ]
     }
    }
   },
@@ -14063,19 +14737,24 @@
       "max": 100
      },
      "animator": {
-      "controller": "player"
+      "controller": "player",
+      "lookAt": {
+       "chest": {
+        "bone": "chest",
+        "yaw": 0,
+        "pitch": 35
+       },
+       "head": {
+        "bone": "head",
+        "yaw": 0,
+        "pitch": 25
+       },
+       "turnSpeed": 720
+      }
      }
     }
    },
    "ref": "player"
-  },
-  {
-   "op": "setBehaviorProperties",
-   "args": {
-    "entityId": "$ref:player",
-    "behaviorId": "soldier",
-    "values": {}
-   }
   },
   {
    "op": "createEntity",
@@ -14207,6 +14886,16 @@
    "ref": "eyes"
   },
   {
+   "op": "setBehaviorProperties",
+   "args": {
+    "entityId": "$ref:player",
+    "behaviorId": "soldier",
+    "values": {
+     "eyes": "$ref:eyes"
+    }
+   }
+  },
+  {
    "op": "createEntity",
    "args": {
     "sceneId": "scene-main",
@@ -14214,6 +14903,123 @@
     "name": "Weapons"
    },
    "ref": "weapons"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Rifle on the body",
+    "parentId": "$ref:weapons",
+    "model": {
+     "asset": {
+      "assetId": "rifle-carried"
+     }
+    },
+    "transform": {
+     "position": [
+      -9,
+      0.91,
+      2.6
+     ]
+    },
+    "components": {
+     "socketAttach": {
+      "target": "$ref:player",
+      "node": "hand_R",
+      "position": [
+       -0.03175,
+       0.12146,
+       -0.05281
+      ],
+      "rotation": [
+       -0.6725367575473084,
+       0.21702590544870898,
+       0.32687641510152926,
+       0.6274912423681466
+      ]
+     }
+    }
+   },
+   "ref": "carried-rifle"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Pistol on the body",
+    "parentId": "$ref:weapons",
+    "model": {
+     "asset": {
+      "assetId": "pistol-carried"
+     }
+    },
+    "transform": {
+     "position": [
+      -9,
+      0.91,
+      2.6
+     ]
+    },
+    "components": {
+     "socketAttach": {
+      "target": "$ref:player",
+      "node": "hand_R",
+      "position": [
+       -0.03175,
+       0.12146,
+       -0.05281
+      ],
+      "rotation": [
+       -0.6725367575473084,
+       0.21702590544870898,
+       0.32687641510152926,
+       0.6274912423681466
+      ]
+     }
+    }
+   },
+   "ref": "carried-pistol"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "model",
+    "name": "Knife on the body",
+    "parentId": "$ref:weapons",
+    "model": {
+     "asset": {
+      "assetId": "knife-carried"
+     }
+    },
+    "transform": {
+     "position": [
+      -9,
+      0.91,
+      2.6
+     ]
+    },
+    "components": {
+     "socketAttach": {
+      "target": "$ref:player",
+      "node": "hand_R",
+      "position": [
+       -0.03175,
+       0.12146,
+       -0.05281
+      ],
+      "rotation": [
+       -0.6725367575473084,
+       0.21702590544870898,
+       0.32687641510152926,
+       0.6274912423681466
+      ]
+     }
+    }
+   },
+   "ref": "carried-knife"
   },
   {
    "op": "createEntity",
@@ -14259,6 +15065,7 @@
     "values": {
      "player": "$ref:player",
      "eyes": "$ref:eyes",
+     "carried": "$ref:carried-rifle",
      "title": "Rifle",
      "slot": 1,
      "works": "automatic",
@@ -14314,6 +15121,7 @@
     "values": {
      "player": "$ref:player",
      "eyes": "$ref:eyes",
+     "carried": "$ref:carried-pistol",
      "title": "Pistol",
      "slot": 2,
      "works": "single",
@@ -14398,6 +15206,7 @@
     "values": {
      "player": "$ref:player",
      "eyes": "$ref:eyes",
+     "carried": "$ref:carried-knife",
      "title": "Knife",
      "slot": 3,
      "works": "blade",

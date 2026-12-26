@@ -1,13 +1,15 @@
 /**
  * The player: wounds that heal when it keeps out of the way, back on its
  * feet at the last start it came by when they do not, the sound of its
- * steps, and what the screen says of it.
+ * steps, and what the screen says of it. Its body goes with the view: its
+ * shadow leans out of cover with the player and looks where they look.
  */
 import type { BehaviorContext } from '@thirdlight/runtime';
 
-import { clamp, settle, stepOf, timeOf } from '@lib/combat';
+import { add, clamp, settle, stepOf, timeOf } from '@lib/combat';
 
 export const properties = {
+  eyes: property.entityRef(null, { tooltip: 'The camera the player looks through.' }),
   heal_after: property.number(4, { min: 0, group: 'Health', tooltip: 'Seconds without a wound before it heals.' }),
   heal_rate: property.number(28, { min: 0, group: 'Health', tooltip: 'Health a second.' }),
   stride: property.number(1.45, { min: 0.2, group: 'Steps', tooltip: 'Metres from one step to the next while walking.' }),
@@ -45,6 +47,7 @@ export default {
     const me = ctx.physics.characterState(ctx.entityId);
     if (me === undefined) return;
     if (ctx.stepIndex % 30 === 0) s.start = startNear(ctx, me.position) ?? s.start;
+    follow(ctx, p.eyes, me.stance === 'prone');
     const speed = Math.hypot(me.velocity.x, me.velocity.z);
     if (me.grounded) {
       if (s.air > 0.25) step(ctx, Math.min(1, 0.5 + s.air * 0.5), 0.8);
@@ -59,6 +62,16 @@ export default {
     ctx.ui.set('player.stance', STANCES[me.stance]);
   },
 };
+
+/** The body leans and looks as the view does; lying down its head is up already. */
+function follow(ctx: BehaviorContext, eyes: string, lies: boolean): void {
+  const body = ctx.animator(ctx.entityId);
+  if (body === null) return;
+  const { origin, direction } = ctx.camera.screenToRay(0.5, 0.5);
+  body.set('lean', ctx.camera.get(eyes)?.lean ?? 0);
+  body.setLookPoint(add(origin, direction, 20));
+  body.setLookWeight(lies ? 0 : 1);
+}
 
 const startNear = (ctx: BehaviorContext, at: { x: number; z: number }): string | undefined =>
   ctx.world.withComponent('playerSpawn').find((id) => {

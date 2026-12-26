@@ -53,11 +53,11 @@ window, yours to read and change:
 
 | Script | On | Does |
 |---|---|---|
-| Weapon | Rifle, Pistol, Knife | Fires, reloads, aims, strikes, sways; opens the reticle |
+| Weapon | Rifle, Pistol, Knife | Fires, reloads, aims, strikes, sways; opens the reticle; moves your body's hands |
 | Arms | Arms | Which weapon is out; the mark of a hit |
 | Cover | Cover | Finds cover near you and brings you over or round it |
 | Surfaces | Surfaces | Sparks, dust, holes and sounds, by what was hit |
-| Soldier | Player | Wounds and healing, back on your feet, steps |
+| Soldier | Player | Wounds and healing, back on your feet, steps; your body leans and looks where you do |
 | Sentry | the head of a training gun | Sees you, takes a moment, fires bursts |
 | Target | the plate of a target | Falls, gets up, lies in wait |
 | Board, Dummy, Ammunition | those objects | Break; rock; refill |
@@ -73,6 +73,14 @@ hole and the dust where the ray ends, and what was hit gets the message
 `shot` with the damage as its value: a script on any object that listens for
 it can be shot. A strike sends `blow` in the same way.
 
+**Your body** is the model of **Player**. In the first person only its shadow
+is seen: it stands, crouches, crawls and leans with you, and holds the weapon
+that is out. With any other camera it is what is seen. Its animator
+**Player** walks in the base layer; the layer **Hands** over it carries,
+aims, reloads and strikes. The movements are the asset *Movements with a
+weapon*, made for the bones of the starters' character: another character on
+[bones of its own](animator.md) needs clips of its own there.
+
 ## Make it yours
 
 1. **Another target.** Drag the prefab **Target** or **Training gun** from the
@@ -87,7 +95,9 @@ it can be shot. A strike sends `blow` in the same way.
    in the view* (at the hip) and the script's **Place at the eye** (aiming).
 3. **Another weapon.** Duplicate **Pistol**, give it another model and
    **Slot** 4, raise **Slots** on **Arms** to 4, and add an action `weapon4`
-   ([Input](input.md)). Its animator needs the movements by name: `Idle`,
+   ([Input](input.md)). Duplicate **Pistol on the body** too, which your
+   shadow holds, and name the copy in the new weapon's **On the body**. Its
+   animator needs the movements by name: `Idle`,
    `Empty`, `Draw`, `Stow`, `Fire1` to `Fire3`, `FireLast`, `Reload`,
    `ReloadEmpty`, `Strike`; its events `magazineOut`, `magazineIn`, `bolt`
    and `lands` say when a magazine is in and when a strike lands.
@@ -109,6 +119,10 @@ it can be shot. A strike sends `blow` in the same way.
 6. **Another text.** A place in the course is a trigger with a signal
    (`at-yard`); the script **Course** has a line for each signal. Put a
    trigger where you need one and give it a line there.
+7. **Another light.** Shadows are as clear as the sun is stronger than the
+   sky: the **Intensity** of the light **Sun** against *sky lighting* in the
+   Environment window ([sky and fog](environment.md)). *exposure* there makes
+   all of it lighter or darker.
 
 Sounds are fields too, under **Sounds** of each script. All of them, the
 models and the pictures are made by scripts in the template's `tools/`
@@ -139,6 +153,8 @@ an override names the part of it that carries the script.
   number under the clock says how many.
 - **A weapon is seen twice or not at all.** Only the one whose **Slot** is out
   shows; two with the same slot come out together.
+- **The shadow holds no weapon.** Two weapons name the same object in **On the
+  body**: when one is put away it hides what the other holds.
 - **A sound is missing in the export.** Name it in a sound field, not as text
   in the code: the build takes along what fields name.
 
