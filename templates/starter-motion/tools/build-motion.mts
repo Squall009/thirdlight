@@ -1,63 +1,30 @@
 /**
- * The motion starter's movement, `setup/assets/Movement.glb`: an actor's captured
- * walks, runs, starts, stops and turns on the starter character's skeleton,
- * as clips a matching state searches. The file holds bones and clips only
- * (an animation file for the character's rig); the path each clip covers is
- * on its `root` bone.
+ * The motion starter's movement, `setup/assets/Movement.glb`: recorded people
+ * who walk, run, stop, turn, go sideways, jump and are pushed, on the starter
+ * character's skeleton, as clips a matching state searches (`takes.mts`). The
+ * file holds bones and clips only (an animation file for the character's
+ * rig); the path each clip covers is on its `root` bone.
  *
- * The captures are not kept here. They are the "Male 2" set of the Open
- * Motion Project of ACCAD, The Ohio State University (CC BY 3.0), one
- * download: https://accad.osu.edu/research/motion-lab/system-data
+ * The recordings are not kept here: `captures.mts` says where they are from.
  *
- * Run (from the repository root), with the folder its zip was unpacked to:
+ * Run (from the repository root), with the folder they were unpacked to:
  *   npx esbuild templates/starter-motion/tools/build-motion.mts --bundle --platform=node \
  *     --format=esm --outfile=node_modules/.cache/tl-starter-motion.mjs \
  *     && node node_modules/.cache/tl-starter-motion.mjs <folder>
  */
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
 
 import { glbBytes, readGlb, type Quat } from '@thirdlight/shared';
 
-import { readBvh, type BvhMotion } from './bvh.mts';
+import { aroundPush, Captures, type Source } from './captures.mts';
 import type { Vec3 } from './math.mts';
 import { Retarget, type Bone, type CharacterClip } from './retarget.mts';
+import { CALM, TAKES } from './takes.mts';
 
 const TEMPLATE = resolve('templates', 'starter-motion');
 const CHARACTER = resolve('templates', 'starter', 'assets', 'Character.glb');
-
-/** Each clip's name, its capture, and the part of it that is used (seconds; absent: to its end). */
-const CLIPS: readonly { readonly name: string; readonly file: string; readonly from?: number; readonly to?: number }[] = [
-  { name: 'Stand', file: 'A1_Stand' },
-  { name: 'Walk start', file: 'B1_StandToWalk' },
-  { name: 'Walk stop', file: 'B2_WalkToStand' },
-  { name: 'Walk', file: 'B3_Walk' },
-  { name: 'Walk left 90', file: 'B9_WalkTurnLeft90' },
-  { name: 'Walk left 45', file: 'B10_WalkTurnLeft45' },
-  { name: 'Walk left 135', file: 'B11_WalkTurnLeft135' },
-  { name: 'Walk right 90', file: 'B12_WalkTurnRight90' },
-  { name: 'Walk right 135', file: 'B13_WalkTurnRight135' },
-  { name: 'Walk right 45', file: 'B14_WalkTurnRight45' },
-  { name: 'Walk about', file: 'B15_WalkTurnAround' },
-  { name: 'Walk change', file: 'B16_WalkTurnChange' },
-  { name: 'Run start', file: 'C1_StandToRun' },
-  { name: 'Run stop', file: 'C2_RunToStand' },
-  { name: 'Run', file: 'C3_Run' },
-  { name: 'Run to walk', file: 'C4_RunToWalk' },
-  { name: 'Walk to run', file: 'C5_WalkToRun' },
-  { name: 'Run left 90', file: 'C11_RunTurnLeft90' },
-  { name: 'Run left 45', file: 'C12_RunTurnLeft45' },
-  { name: 'Run left 135', file: 'C13_RunTurnLeft135' },
-  { name: 'Run right 90', file: 'C14_RunTurnRight90' },
-  { name: 'Run right 45', file: 'C15_RunTurnRight45' },
-  { name: 'Run right 135', file: 'C16_RunTurnRight135' },
-  { name: 'Run about', file: 'C16_RunTurnAround' },
-  { name: 'Run change', file: 'C17_RunChangeDirection' },
-];
-/** The capture whose first second shows the actor standing still, and those that show how knees and elbows bend. */
-const CALM = { file: 'A1_Stand', at: 1 };
-const BENDS = ['B3_Walk', 'C3_Run', 'C1_StandToRun', 'B1_StandToWalk'];
 
 /** The skeleton's bones from the character's file, from its `root` bone on. */
 function skeletonOf(path: string): Bone[] {
@@ -107,7 +74,7 @@ function movementGlb(bones: readonly Bone[], clips: readonly { name: string; fra
     o += p.length;
   }
   const json = {
-    asset: { version: '2.0', generator: 'templates/starter-motion/tools/build-motion.mts', copyright: 'Motion data: Open Motion Project by ACCAD/The Ohio State University, CC BY 3.0' },
+    asset: { version: '2.0', generator: 'templates/starter-motion/tools/build-motion.mts', copyright: 'Motion data: Open Motion Project by ACCAD/The Ohio State University, CC BY 3.0; Environment-aware Motion Matching by J. L. Ponton et al., CC BY 4.0; DeCIMo by T. Chatagnon et al., INRIA, CC BY 4.0' },
     scene: 0,
     scenes: [{ nodes: [0] }],
     nodes: bones.map((b, i) => {
@@ -122,26 +89,35 @@ function movementGlb(bones: readonly Bone[], clips: readonly { name: string; fra
   return glbBytes(JSON.stringify(json), bin);
 }
 
+/** Half the width of the smoothing of a push's path (seconds): it sets in at once. */
+const PUSH_PATH = 0.12;
+
 function main(): void {
   const folder = process.argv[2];
-  if (folder === undefined) throw new Error('name the folder of the captures (the unpacked Male2_bvh.zip)');
-  const files = readdirSync(folder, { recursive: true }).map(String);
-  const read = (file: string): BvhMotion => {
-    const found = files.find((f) => f.endsWith(`Male2_${file}.bvh`));
-    if (found === undefined) throw new Error(`no capture Male2_${file}.bvh in ${folder}`);
-    return readBvh(readFileSync(join(folder, found), 'utf8'));
-  };
+  if (folder === undefined) throw new Error('name the folder the captures were unpacked to');
+  const captures = new Captures(folder);
   const bones = skeletonOf(CHARACTER);
-  const calm = read(CALM.file);
-  const retarget = new Retarget(bones, calm, Math.round(CALM.at / calm.frameTime), BENDS.map(read));
+  const actors = new Map<Source, Retarget>();
+  const actorOf = (source: Source): Retarget => {
+    let actor = actors.get(source);
+    if (actor === undefined) {
+      const { file, at, bends } = CALM[source];
+      const calm = captures.of(source, file);
+      actors.set(source, (actor = new Retarget(bones, calm, Math.round(at / calm.frameTime), bends.map((b) => captures.of(source, b)))));
+    }
+    return actor;
+  };
   let seconds = 0;
-  const clips = CLIPS.map(({ name, file, from, to }) => {
-    const motion = read(file);
+  const clips = TAKES.map(({ name, source, file, from, to }) => {
+    const motion = captures.of(source, file);
     const last = motion.frames - 1;
-    const clip = retarget.clip(motion, from === undefined ? 0 : Math.round(from / motion.frameTime), to === undefined ? last : Math.min(last, Math.round(to / motion.frameTime)));
-    seconds += (clip.frames - 1) * motion.frameTime;
-    const end = clip.translations.get('root')![clip.frames - 1]!;
-    console.log(`${name.padEnd(16)} ${((clip.frames - 1) * motion.frameTime).toFixed(2)} s, ends at ${end[0].toFixed(2)}, ${end[2].toFixed(2)} m; standing feet slid ${(clip.slid * 100).toFixed(1)} cm/s, ${clip.short} frames with a leg too short`);
+    const frame = (time: number): number => Math.min(last, Math.max(0, Math.round(time / motion.frameTime)));
+    const [first, end] = source === 'pushes' ? aroundPush(motion) : [frame(from ?? 0), frame(to ?? Infinity)];
+    const clip = actorOf(source).clip(motion, first, end, source === 'pushes' ? PUSH_PATH : undefined);
+    const long = (clip.frames - 1) * motion.frameTime;
+    seconds += long;
+    const way = clip.translations.get('root')![clip.frames - 1]!;
+    console.log(`${name.padEnd(28)} ${long.toFixed(2)} s, ends at ${way[0].toFixed(2)}, ${way[2].toFixed(2)} m; standing feet slid ${(clip.slid * 100).toFixed(1)} cm/s, ${clip.short} frames with a leg too short`);
     return { name, frameTime: motion.frameTime, clip };
   });
   const glb = movementGlb(bones, clips);
