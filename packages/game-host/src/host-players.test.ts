@@ -10,6 +10,7 @@ import type { PlayersControl, PlayerView, Runtime, RuntimeSnapshot } from '@thir
 
 import { createHostPlayers, localPlayersOf, playersObservation, remotePlayers } from './host-players';
 import type { SimCommand } from './sim-protocol';
+import { ViewsShown } from './sim-views';
 
 const player = (slot: number, local = true): PlayerView => ({ slot, id: `p-${slot}`, name: '', local, entityId: null });
 
@@ -100,8 +101,9 @@ it('a runtime in a worker is told what its own would be; what is wrong is said h
   const sent: SimCommand[] = [];
   let gone = false;
   const view = [player(1)];
-  const players = remotePlayers(() => view, (c) => void sent.push(c), () => gone);
+  const players = remotePlayers({ players: view, views: new ViewsShown() }, (c) => void sent.push(c), () => gone);
   expect(players.view()).toBe(view);
+  expect(players.views()).toEqual([{ id: 'main', slot: null }]);
   expect(players.queue({ op: 'leave', slot: 2 })).toBeNull();
   expect(players.join('Ana')).toBeNull();
   expect(players.join()).toBeNull();

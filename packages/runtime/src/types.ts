@@ -65,8 +65,8 @@ export interface Runtime {
   behaviorDebug?(filter?: { behaviorId?: string; entityId?: string }): { behaviorId: string; entityId: string; debug: unknown }[];
   /** Who plays: everybody in the game with the object each drives, and the entries that let players join, leave and drive something. */
   readonly players?: import('./runtime-players').PlayersControl;
-  /** Entities hidden (collected collectibles, `ctx.game.setVisible`; the renderer hides them). */
-  hiddenEntities?(): ReadonlySet<string>;
+  /** Entities hidden (collected collectibles, `ctx.game.setVisible`; the renderer hides them), in a view's picture (absent: the main one's). */
+  hiddenEntities?(view?: string): ReadonlySet<string>;
   /** The per-object look overrides scripts set (ctx.look; the renderer applies them). */
   entityLooks?(): ReadonlyMap<string, import('./primitives').EntityLook>;
   /** The objects scripts switched off, with their children (also in `hiddenEntities`; audio sources are silent). */

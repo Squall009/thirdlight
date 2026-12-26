@@ -9,6 +9,7 @@ import { playerNameProblem, validateRosterEntry, type PlayersControl, type Playe
 import type { LocalPlayers } from '@thirdlight/input';
 import type { GameHostObservation, HostInputOwner } from './host-types';
 import type { SimCommand } from './sim-protocol';
+import type { FrameMirror } from './sim-state';
 
 /** Who plays here, and how many more a press may let in. */
 export function localPlayersOf(settings: ResolvedPlayers, view: readonly PlayerView[]): LocalPlayers {
@@ -60,13 +61,14 @@ export function playersObservation(snapshot: RuntimeSnapshot, rt: Runtime): Pick
 }
 
 /** The players as the page reaches them while the simulation runs in its worker: everybody as of its last frame, and what joins and leaves goes there. */
-export function remotePlayers(view: () => readonly PlayerView[], send: (command: SimCommand) => void, gone: () => boolean): PlayersControl {
+export function remotePlayers(mirror: Pick<FrameMirror, 'players' | 'views'>, send: (command: SimCommand) => void, gone: () => boolean): PlayersControl {
   const post = (command: SimCommand, problem: string | null): string | null => {
     if (problem === null && !gone()) send(command);
     return problem ?? (gone() ? 'the game has ended' : null);
   };
   return {
-    view,
+    view: () => mirror.players,
+    views: () => mirror.views.seats,
     queue: (raw) => {
       const checked = validateRosterEntry(raw);
       return checked.ok ? post({ op: 'playerEntry', entry: checked.entry }, null) : `roster entry: ${checked.message}`;

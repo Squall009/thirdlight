@@ -1,7 +1,20 @@
 /** The descriptor of `content.players` (players.ts): the project's Players settings. */
-import { enm, int, obj, ref, str } from './descriptor-builders';
+import { color, enm, int, obj, ref, str } from './descriptor-builders';
 import type { ContentBlockDescriptor } from './descriptor-types';
+import { FOUR_PLAYER_LAYOUTS, PLAYER_SCREEN_DEFAULTS, PLAYER_SCREEN_MODES, SCREEN_LINE_MAX_PX, THREE_PLAYER_LAYOUTS, TWO_PLAYER_LAYOUTS } from './player-screens';
 import { MAX_LOCAL_PLAYERS, MAX_PLAYERS, PLAYER_ARRIVE_PLACES, PLAYER_JOIN_WAYS, PLAYER_UNPLAYED_WAYS } from './players';
+
+const D = PLAYER_SCREEN_DEFAULTS;
+const LAYOUTS = { sideBySide: 'Side by side', stacked: 'One above the other', quarters: 'A quarter each', firstWide: 'The first on top, the others below' };
+
+const screen = obj('screen', 'Screen', 'How the players of one machine share its screen (absent: one picture for all of them).', [
+  enm('mode', 'Pictures', "One picture for everybody at the machine, which follows the first player, or a picture for each player through their own camera: a camera that follows a player's character follows each one's own.", PLAYER_SCREEN_MODES, { default: D.mode, labels: { shared: 'One for everybody', split: 'Split screen, one each' } }),
+  enm('two', 'Two players', 'How the screen is parted for two players. Each one\'s HUD is drawn in their part, whether they share a picture or not.', TWO_PLAYER_LAYOUTS, { default: D.two, labels: { sideBySide: LAYOUTS.sideBySide, stacked: LAYOUTS.stacked } }),
+  enm('three', 'Three players', 'How the screen is parted for three players (with a quarter each, the last quarter stays empty).', THREE_PLAYER_LAYOUTS, { default: D.three, labels: LAYOUTS }),
+  enm('four', 'Four players', 'How the screen is parted for four players.', FOUR_PLAYER_LAYOUTS, { default: D.four, labels: { quarters: LAYOUTS.quarters, sideBySide: LAYOUTS.sideBySide, stacked: LAYOUTS.stacked } }),
+  int('line', 'Line', 'The width of the line between two pictures (0: none).', { min: 0, max: SCREEN_LINE_MAX_PX, default: D.line, unit: 'px' }),
+  color('lineColor', 'Line color', 'The color of the line between the pictures.', { default: D.lineColor }),
+]);
 
 export const players: ContentBlockDescriptor = {
   key: 'players',
@@ -17,6 +30,7 @@ export const players: ContentBlockDescriptor = {
     ref('character', 'Character', 'The prefab a joining player plays as when no character is placed for them (its root has a player controller).', 'prefab'),
     enm('arrive', 'Appears', 'Where a player who joins appears: beside a player who is already there, or at the active player spawn.', PLAYER_ARRIVE_PLACES, { default: 'beside', labels: { beside: 'Beside another player', spawn: 'At the player spawn' } }),
     enm('unplayed', 'Nobody plays it', 'What a placed character does while its player is not in the game: it is not there either, or it stands where it is and scripts can move it (a companion the game plays until a friend joins).', PLAYER_UNPLAYED_WAYS, { default: 'away', labels: { away: 'It is not in the game', stay: 'It stays, scripts can move it' } }),
+    screen,
   ], { rules: ['on one machine ≤ most players', 'at the start ≤ on one machine'] }),
   ops: ['setPlayers'],
 };

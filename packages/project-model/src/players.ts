@@ -26,6 +26,8 @@
  * - `unplayed`: what a placed character does while nobody plays it. `away`
  *   (absent): it is not in the game; `stay`: it stands where it is and
  *   scripts can move it (the companion the game plays until a friend joins).
+ * - `screen`: how the players of one machine share its screen
+ *   (player-screens.ts; absent: one picture for all of them).
  *
  * All players read the same input actions, each on their own devices, so a
  * game made for one player needs no second set of actions.
@@ -33,6 +35,7 @@
  * Pure: no I/O.
  */
 import type { ModelErrorV2 } from './errors';
+import { canonicalPlayerScreen, resolvePlayerScreen, validatePlayerScreen, type PlayerScreen, type ResolvedPlayerScreen } from './player-screens';
 import { fieldMissing, fieldType, fieldValue, ID_RE, isPlainObject, pointerSegment, unexpectedField, withFound } from './validate';
 
 /**
@@ -68,6 +71,7 @@ export interface PlayersConfig {
   character?: string;
   arrive?: PlayerArrivePlace;
   unplayed?: PlayerUnplayed;
+  screen?: PlayerScreen;
 }
 
 /** The players block with every absent field at its default. */
@@ -82,9 +86,10 @@ export interface ResolvedPlayers {
   readonly character: string | null;
   readonly arrive: PlayerArrivePlace;
   readonly unplayed: PlayerUnplayed;
+  readonly screen: ResolvedPlayerScreen;
 }
 
-export const PLAYERS_FIELDS = ['max', 'local', 'start', 'join', 'joinAction', 'character', 'arrive', 'unplayed'] as const;
+export const PLAYERS_FIELDS = ['max', 'local', 'start', 'join', 'joinAction', 'character', 'arrive', 'unplayed', 'screen'] as const;
 
 const ACTION_RE = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
 
@@ -126,6 +131,7 @@ export function validatePlayers(v: unknown, path: string, errors: ModelErrorV2[]
   if (arrive !== undefined && !(PLAYER_ARRIVE_PLACES as readonly unknown[]).includes(arrive)) errors.push(fieldValue(`${path}/arrive`, arrive, PLAYER_ARRIVE_PLACES.join(' | '), 'where a joining player appears'));
   const unplayed = v['unplayed'];
   if (unplayed !== undefined && !(PLAYER_UNPLAYED_WAYS as readonly unknown[]).includes(unplayed)) errors.push(fieldValue(`${path}/unplayed`, unplayed, PLAYER_UNPLAYED_WAYS.join(' | '), 'what a placed character does while nobody plays it'));
+  if (v['screen'] !== undefined) validatePlayerScreen(v['screen'], `${path}/screen`, errors);
 }
 
 /** The prefab `content.players` names exists and is a player (its root has a controller). */
@@ -142,7 +148,7 @@ export function validatePlayersReferences(content: Record<string, unknown>, erro
 /** The canonical block, rebuilt field by field. */
 export function canonicalPlayers(p: PlayersConfig): PlayersConfig {
   const out: Record<string, unknown> = {};
-  for (const k of PLAYERS_FIELDS) if (p[k] !== undefined) out[k] = p[k];
+  for (const k of PLAYERS_FIELDS) if (p[k] !== undefined) out[k] = k === 'screen' ? canonicalPlayerScreen(p.screen!) : p[k];
   return out as unknown as PlayersConfig;
 }
 
@@ -158,6 +164,7 @@ export function resolvePlayers(p: PlayersConfig): ResolvedPlayers {
     character: p.character ?? null,
     arrive: p.arrive ?? 'beside',
     unplayed: p.unplayed ?? 'away',
+    screen: resolvePlayerScreen(p.screen),
   });
 }
 

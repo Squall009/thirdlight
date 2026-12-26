@@ -63,9 +63,9 @@ export function timelineHostOf(p: TimelineParts): TimelineHost {
       if (pose.scale !== undefined) for (let k = 0; k < 3; k += 1) t.scale[k] = pose.scale[k]!;
       return true;
     },
-    cameraOverride: (id, blend) => void views.main.setTimelineOverride(id, blend ?? undefined),
-    cameraProgress: (id, progress) => void views.main.set(id, { progress }),
-    cameraActivate: (id) => void views.main.activate(id),
+    cameraOverride: (id, blend) => views.every((b) => b.setTimelineOverride(id, blend ?? undefined)),
+    cameraProgress: (id, progress) => views.every((b) => b.set(id, { progress })),
+    cameraActivate: (id) => views.every((b) => b.activate(id)),
     animator: (id) => {
       const m = animators.machine(id);
       if (m === undefined) return null;

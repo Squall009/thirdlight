@@ -112,6 +112,13 @@ export class HeldInView {
   private readonly mPlace = mat4();
   private readonly mWorld = mat4();
 
+  /** A further view: it could hold whatever another one could, and none of it is in its picture yet. */
+  startAs(other: HeldInView): void {
+    this.objects.clear();
+    for (const [id, o] of other.objects) this.objects.set(id, { authored: o.authored, written: undefined, now: heldPlaceOf(o.authored), fovY: o.authored.fovY, shown: null });
+    this.refresh();
+  }
+
   /** Loaded objects (the start set, a loaded scene, a spawned copy): out of the picture until the next step. */
   add(entities: readonly { id: string; components: unknown }[]): void {
     let any = false;
@@ -156,8 +163,11 @@ export class HeldInView {
     return this.union.set;
   }
 
-  /** One step: place what is held in `view` (resolved on this step), and leave the rest out of the picture. */
-  step(view: HeldView, host: HeldHost): void {
+  /**
+   * One step: place what is held in `view` (resolved on this step), and leave the rest out of the picture; `whose`:
+   * which objects this view may hold (null: every one).
+   */
+  step(view: HeldView, host: HeldHost, whose: { holds(id: string): boolean } | null = null): void {
     if (this.objects.size === 0) return;
     composeMat4(this.mView, view.position, view.rotation, [1, 1, 1]);
     const writes = host.heldPlaces?.();
@@ -172,7 +182,7 @@ export class HeldInView {
         o.fovY = c.fovY;
       }
       const s = o.shown;
-      if (o.authored.camera !== undefined && o.authored.camera !== view.at) {
+      if ((o.authored.camera !== undefined && o.authored.camera !== view.at) || whose?.holds(id) === false) {
         if (s === null) continue;
         o.shown = null;
         changed = true;

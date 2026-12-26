@@ -1020,7 +1020,7 @@ function runAllProbes(): void {
   probe('lightLayers', contentErrors, contentDoc({ lightLayers: ['world', '', 'characters'] }), '/lightLayers', block('lightLayers'), 'lightLayers:');
   probe('netEndpoints', contentErrors, contentDoc({ netEndpoints: [{ id: 'game', url: 'wss://game.example.com/socket', playUrl: 'ws://localhost:9001/game', address: 'player' }] }), '/netEndpoints', block('netEndpoints'), 'netEndpoints:');
   // The players (the shape validator; the prefab it names is the project's check). A higher count needs the count over it raised first.
-  probe('players', (v) => errorsOf((e) => validatePlayers(v, '', e)), { max: 8, local: 4, start: 1, join: 'script', joinAction: 'join', character: 'pre-a', arrive: 'spawn', unplayed: 'stay' }, '', block('players'), 'players:');
+  probe('players', (v) => errorsOf((e) => validatePlayers(v, '', e)), { max: 8, local: 4, start: 1, join: 'script', joinAction: 'join', character: 'pre-a', arrive: 'spawn', unplayed: 'stay', screen: { mode: 'split', two: 'stacked', three: 'quarters', four: 'sideBySide', line: 2, lineColor: '#101010' } }, '', block('players'), 'players:');
   probe('collisionLayers', contentErrors, contentDoc({ collisionLayers: ['props', 'units'] }), '/collisionLayers', block('collisionLayers'), 'collisionLayers:');
   // The project save schema.
   probe('saveSchema', contentErrors, contentDoc({ saveSchema: { version: 3, slots: 5, migrations: [{ from: 1, name: 'v1to2' }], sections: ['grid', 'storage'], legacyWorld: false, thumbnail: { width: 160, height: 90, format: 'webp', quality: 0.8 }, settings: [{ key: 'hints', type: 'bool', default: true }] } }), '/saveSchema', block('saveSchema'), 'saveSchema:');
@@ -1162,8 +1162,9 @@ describe('descriptor registry', () => {
     // motion — its clips, travel bone, feet and fade — about 2 KB; an object held in the view — its camera, place and own
     // field of view, and what cannot be held —, about 3.4 KB; an animator state's time parameter, about 0.5 KB; a
     // character body with its ready-made people and animals, about 6.7 KB; what a follow camera does at a collider, about
-    // 0.4 KB; the players a game is for and the player who drives a character, about 2.9 KB)
-    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(430_000);
+    // 0.4 KB; the players a game is for and the player who drives a character, about 2.9 KB, and how those at one machine
+    // share its screen, about 2.6 KB)
+    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(433_000);
     for (const c of DESCRIPTORS.components) expect(c.value.key).toBe(c.name);
   });
 

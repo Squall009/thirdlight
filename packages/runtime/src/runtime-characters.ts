@@ -66,7 +66,7 @@ export interface CharacterHost {
   /** Where the active camera's yaw comes from, if not the camera brain (null: the brain's view). */
   yawSource(): (() => number | undefined) | null;
   /** Who plays: several players sent to one place stand beside each other, and which characters are copies made for them. */
-  readonly players: Pick<RuntimePlayers, 'spread' | 'isCopy'>;
+  readonly players: Pick<RuntimePlayers, 'spread' | 'isCopy' | 'sight'>;
   /** The scenes' voxel worlds (their collision streams like the terrains'). */
   readonly voxels: Pick<RuntimeVoxels, 'loadedAt' | 'active' | 'riseAt'>;
 }
@@ -168,7 +168,7 @@ export class RuntimeCharacters {
     this.impactSounds = new ImpactSounds({
       hz: sim.hz,
       soundOf: (id) => this.colliders.soundOf(id) ?? this.people.soundOf(id),
-      listener: () => host.views.view()?.position ?? null,
+      listeners: () => host.views.eyes(),
       play: (assetId, options) => void host.audio.play(assetId, options),
     });
     this.controllers = new PlayerControllers({
@@ -236,7 +236,7 @@ export class RuntimeCharacters {
       planes: this.planes,
       scenePlaneOf: (id) => host.scenes.planeOf(id),
       suspension: this.suspension,
-      pointer: () => host.input.pointer(),
+      pointer: () => (host.players.sight ?? host.input).pointer(),
       stepIndex: () => sim.stepIndex,
       warn: (m) => faults.log('thirdlight.runtime:physics', 'warn', m),
     });
@@ -418,15 +418,16 @@ export class RuntimeCharacters {
    * radians about +Y (0 looking along −Z) — or undefined (world axes). It is
    * the camera brain's committed view (resolved in the simulation at the
    * end of the previous step, so a replay reads the same yaw); without virtual cameras the character moves along world axes. An
-   * injected source (`CharacterHost.yawSource`) takes precedence.
+   * injected source (`CharacterHost.yawSource`) takes precedence. With a
+   * player's number: the yaw of the view that player looks through.
    */
-  cameraYaw3D(): number | undefined {
+  cameraYaw3D(slot?: number): number | undefined {
     const source = this.host.yawSource();
     if (source !== null) {
       const v = source();
       return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
     }
-    return this.host.views.yaw();
+    return this.host.views.yaw(slot);
   }
 
   /**

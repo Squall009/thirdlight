@@ -6,7 +6,7 @@
  * with the same inputs produce the same digest at every step: the check that
  * the simulation worker computes exactly what the page computes.
  */
-import type { Runtime } from '@thirdlight/runtime';
+import type { CameraViewInfo, Runtime } from '@thirdlight/runtime';
 
 const f64 = new Float64Array(1);
 const u32 = new Uint32Array(f64.buffer);
@@ -35,6 +35,9 @@ class Fnv {
     return this.a.toString(16).padStart(8, '0') + this.b.toString(16).padStart(8, '0');
   }
 }
+
+/** The views as their cameras stand: the main one, then each further player's. */
+const camerasOf = (rt: Runtime): CameraViewInfo[] => (rt.players?.views() ?? [{ id: undefined }]).map((v) => rt.cameraView?.(v.id) ?? null).filter((v) => v !== null);
 
 /** The digest of the runtime's committed state now (call it right after a step). */
 export function stepDigest(rt: Runtime): string {
@@ -68,9 +71,8 @@ export function stepDigest(rt: Runtime): string {
     h.num(set.revision);
     h.text(set.spawned.map((e) => e.id).join(','));
   }
-  // The resolved camera (only a game with a virtual camera has one, so every other digest is unchanged).
-  const cam = rt.cameraView?.() ?? null;
-  if (cam !== null) {
+  // The resolved cameras (only a game with a virtual camera has one, so every other digest is unchanged).
+  for (const cam of camerasOf(rt)) {
     h.text(cam.live ?? '');
     h.text(cam.blend === null ? '' : `${cam.blend.from ?? ''}|${cam.blend.style}`);
     if (cam.blend !== null) h.num(cam.blend.progress);
@@ -181,8 +183,7 @@ export function runDigest(rt: Runtime): { readonly stepIndex: number; readonly r
     h.text(Object.keys(status).sort().map((k) => `${k}=${status[k]}`).join(','));
     h.text(set.spawned.map((e) => rel(e.id)).join(','));
   }
-  const cam = rt.cameraView?.() ?? null;
-  if (cam !== null) {
+  for (const cam of camerasOf(rt)) {
     h.text(cam.live ?? '');
     for (let k = 0; k < 3; k += 1) h.num(cam.position[k]!);
     for (let k = 0; k < 4; k += 1) h.num(cam.rotation[k]!);

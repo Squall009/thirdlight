@@ -784,6 +784,13 @@ export interface BehaviorTimeline {
  * The projection uses normalized screen coordinates — x 0 (left) to 1
  * (right), y 0 (top) to 1 (bottom) — and the viewport aspect the host
  * reports.
+ *
+ * Where each player at the machine has their own picture
+ * (`content.players.screen`), a script on a player's character (or anything
+ * under it) changes and reads that player's view, and the coordinates are
+ * those of their part of the screen; every other script changes all of them
+ * and reads the first player's. `ctx.players.get(2).camera` is one player's
+ * from anywhere.
  */
 export interface BehaviorCamera {
   /**

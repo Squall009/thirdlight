@@ -30,6 +30,9 @@ import { awaitsPlayer, ONE_PLAYER, PlayerRoster, type PlayerSeat } from './playe
 import type { PlayerControllers } from './player-controllers';
 import type { PhysicsPort3D } from './ports';
 import type { InputStatusView } from './input-status';
+import { PlayerViews } from './player-views';
+import type { GameView } from './views';
+import type { BehaviorCamera } from './types-behavior-world';
 import type { BehaviorPlayer, BehaviorPlayers } from './types-players';
 import type { TransformState } from './types';
 import { yawOf } from './character-moves';
@@ -48,6 +51,8 @@ export interface PlayerView {
 export interface PlayersControl {
   /** Everybody in the game, by slot (the same list until something about them changed). */
   view(): readonly PlayerView[];
+  /** The pictures the players at this machine look at, the main one first (one, unless the game gives each their own; the same list until somebody comes or goes). */
+  views(): readonly GameView[];
   /** Somebody joins, leaves or drives something from the step after the next sampled one on (why it is refused; null: queued). */
   queue(entry: unknown): string | null;
   /** Somebody sits down at this machine and gets the lowest free number (why they cannot; null: queued). A game whose server names the players asks that server instead. */
@@ -103,6 +108,9 @@ export interface PlayersHost {
   loading(): boolean;
   /** The yaw of the view a player looks through (undefined: none, world axes). */
   viewYaw(slot: number): number | undefined;
+  /** The views the players at this machine look through, and `ctx.camera` for one player's. */
+  views(): readonly GameView[];
+  camera(slot: number): BehaviorCamera;
   warn(message: string): void;
 }
 
@@ -136,7 +144,7 @@ export class RuntimePlayers implements PlayersControl {
   private readonly scripted = new Set<number>();
   /** The players as scripts and the host read them, by slot. */
   private readonly seats = new Map<number, { readonly script: BehaviorPlayer; readonly host: PlayerView }>();
-  private readonly views: { script: readonly BehaviorPlayer[]; local: readonly BehaviorPlayer[]; host: readonly PlayerView[] } = { script: NO_PLAYERS, local: NO_PLAYERS, host: Object.freeze([]) };
+  private readonly lists: { script: readonly BehaviorPlayer[]; local: readonly BehaviorPlayer[]; host: readonly PlayerView[] } = { script: NO_PLAYERS, local: NO_PLAYERS, host: Object.freeze([]) };
   private joined: readonly BehaviorPlayer[] = NO_PLAYERS;
   private left: readonly BehaviorPlayer[] = NO_PLAYERS;
   /** What the characters were worked out from: the roster, the objects and the switched-off set. */
@@ -149,11 +157,13 @@ export class RuntimePlayers implements PlayersControl {
   /** Whose each object asked about is, until the objects or the drivers change. */
   private readonly owners = new Map<string, Belongs>();
   /** The object whose script runs now (null: none). */
-  private caller: string | null = null;
+  caller: string | null = null;
   /** Told which object's script runs, and null after it (null: a project without player settings, where every script's calls mean the first character). */
   readonly callerIs: ((entityId: string | null) => void) | null;
   private readonly inputs = new Map<number, { frame: ActionFrame; view: BehaviorInputView }>();
   readonly api: BehaviorPlayers;
+  /** What the views read of the players (null: a game without player settings, where nobody's view is anybody's own). */
+  readonly sight: PlayerViews | null;
 
   constructor(
     /** The project's player settings (null: a game of one player). */
@@ -168,6 +178,7 @@ export class RuntimePlayers implements PlayersControl {
     this.oneForAll = config === null;
     this.frames.begin(neutralFrame(0), this.roster.firstLocal);
     this.api = this.buildApi();
+    this.sight = config === null ? null : new PlayerViews(config, this, host);
     this.callerIs = config === null ? null : (entityId) => void (this.caller = entityId);
     if (config !== null) host.controllers.setOwn(() => (this.caller === null ? undefined : this.belongsTo(this.caller).character));
   }
@@ -220,7 +231,11 @@ export class RuntimePlayers implements PlayersControl {
 
   /** The players now, by slot (the same list until something about them changed). */
   view(): readonly PlayerView[] {
-    return this.views.host;
+    return this.lists.host;
+  }
+
+  views(): readonly GameView[] {
+    return this.host.views();
   }
 
   asAtStart(): readonly RosterEntry[] {
@@ -235,7 +250,7 @@ export class RuntimePlayers implements PlayersControl {
   }
 
   digestText(): string | null {
-    return this.oneForAll ? null : this.views.host.map((p) => `${p.slot}:${p.id}:${p.name}:${p.local ? 1 : 0}:${p.entityId ?? ''}`).join('|');
+    return this.oneForAll ? null : this.lists.host.map((p) => `${p.slot}:${p.id}:${p.name}:${p.local ? 1 : 0}:${p.entityId ?? ''}`).join('|');
   }
 
   // ---- the step --------------------------------------------------------------------------
@@ -550,16 +565,17 @@ export class RuntimePlayers implements PlayersControl {
     }
     if (!changed) return;
     const seats = roster.list.map((s) => this.seats.get(s.slot)!);
-    this.views.script = Object.freeze(seats.map((s) => s.script));
-    this.views.local = Object.freeze(this.views.script.filter((p) => p.local));
-    this.views.host = Object.freeze(seats.map((s) => s.host));
+    this.lists.script = Object.freeze(seats.map((s) => s.script));
+    this.lists.local = Object.freeze(this.lists.script.filter((p) => p.local));
+    this.lists.host = Object.freeze(seats.map((s) => s.host));
     // A call that names no character means the first local player's, else the first anybody has.
-    if (config !== null) host.controllers.setFirst([...this.views.local, ...this.views.script].find((p) => p.entityId !== null && host.controllers.has(p.entityId))?.entityId ?? undefined);
+    if (config !== null) host.controllers.setFirst([...this.lists.local, ...this.lists.script].find((p) => p.entityId !== null && host.controllers.has(p.entityId))?.entityId ?? undefined);
   }
 
   private seatViews(seat: PlayerSeat, entityId: string | null): { readonly script: BehaviorPlayer; readonly host: PlayerView } {
     const { slot, id, name, local } = seat;
     const inputOf = (): BehaviorInputView => this.inputOf(slot);
+    const cameraOf = (): BehaviorCamera => this.host.camera(slot);
     return {
       host: Object.freeze({ slot, id, name, local, entityId }),
       script: Object.freeze({
@@ -570,6 +586,9 @@ export class RuntimePlayers implements PlayersControl {
         entityId,
         get input(): BehaviorInputView {
           return inputOf();
+        },
+        get camera(): BehaviorCamera {
+          return cameraOf();
         },
       }),
     };
@@ -595,13 +614,13 @@ export class RuntimePlayers implements PlayersControl {
   }
 
   /** Whose an object is: itself or what it hangs under, the first that somebody drives or that is a character. */
-  private belongsTo(entityId: string): Belongs {
+  belongsTo(entityId: string): Belongs {
     const known = this.owners.get(entityId);
     if (known !== undefined) return known;
     let found: Belongs = NOBODYS;
     for (let id: string | null | undefined = entityId, depth = 0; found === NOBODYS && typeof id === 'string' && depth < 64; id = this.host.parentOf(id), depth += 1) {
       const slot = this.drivers.get(id);
-      const character = this.host.controllers.has(id) ? id : undefined;
+      const character = this.host.controllers.has(id) || this.waiting.has(id) ? id : undefined;
       if (slot !== undefined || character !== undefined) found = { player: slot ?? null, character };
     }
     this.owners.set(entityId, found);
@@ -672,9 +691,9 @@ export class RuntimePlayers implements PlayersControl {
     const bySlot = (slot: unknown): BehaviorPlayer | null => (typeof slot === 'number' ? (players.seats.get(slot)?.script ?? null) : null);
     const inGame = (slot: unknown): slot is number => isPlayerSlot(slot) && players.roster.get(slot) !== undefined && !players.pending.some((e) => e.op === 'leave' && e.slot === slot);
     return Object.freeze({
-      get list() { return players.views.script; },
-      get local() { return players.views.local; },
-      get count() { return players.views.script.length; },
+      get list() { return players.lists.script; },
+      get local() { return players.lists.local; },
+      get count() { return players.lists.script.length; },
       max: this.roster.limits.max,
       get joined() { return players.joined; },
       get left() { return players.left; },
@@ -716,7 +735,7 @@ export class RuntimePlayers implements PlayersControl {
     if (!Array.isArray(position) || position.length < 3 || !position.every((v) => typeof v === 'number' && Number.isFinite(v))) throw new Error('ctx.players.nearest takes a position [x, y, z]');
     let best: BehaviorPlayer | null = null;
     let least = Infinity;
-    for (const p of this.views.script) {
+    for (const p of this.lists.script) {
       const t = p.entityId !== null ? this.host.transform(p.entityId) : undefined;
       if (t === undefined) continue;
       const d = (t.position[0] - (position[0] as number)) ** 2 + (t.position[1] - (position[1] as number)) ** 2 + (t.position[2] - (position[2] as number)) ** 2;

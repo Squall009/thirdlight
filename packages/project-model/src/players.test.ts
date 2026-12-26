@@ -9,6 +9,7 @@ import { canonicalController, validateControllerComponent } from './components';
 import { validateContentV4 } from './content';
 import type { ModelErrorV2 } from './errors';
 import { INPUT_PAD_SLOTS } from './input';
+import { PLAYER_SCREEN_DEFAULTS } from './player-screens';
 import { canonicalPlayers, controllerPlayerOf, MAX_LOCAL_PLAYERS, MAX_PLAYERS, resolvePlayers, validatePlayers, type PlayersConfig } from './players';
 
 const problems = (v: unknown): string[] => {
@@ -41,7 +42,7 @@ describe('content.players', () => {
   });
 
   it('fills in the defaults: as many on one machine as the game takes, one at the start, a press joins', () => {
-    expect(resolvePlayers({ max: 2 })).toEqual({ max: 2, local: 2, start: 1, join: 'press', joinAction: null, character: null, arrive: 'beside', unplayed: 'away' });
+    expect(resolvePlayers({ max: 2 })).toEqual({ max: 2, local: 2, start: 1, join: 'press', joinAction: null, character: null, arrive: 'beside', unplayed: 'away', screen: PLAYER_SCREEN_DEFAULTS });
     expect(resolvePlayers({ max: 64 }).local).toBe(MAX_LOCAL_PLAYERS);
     expect(resolvePlayers({ max: 8, local: 2, start: 2, join: 'script' })).toMatchObject({ local: 2, start: 2, join: 'script' });
   });

@@ -1,5 +1,6 @@
 /** The script API types of the players of a game (`ctx.players`). */
 import type { BehaviorInputView } from './behavior';
+import type { BehaviorCamera } from './types-behavior-world';
 
 /** One player of the game as scripts read them. */
 export interface BehaviorPlayer {
@@ -18,6 +19,11 @@ export interface BehaviorPlayer {
    * @graphNode skip a script on a player's own character reads that player's input as `ctx.input`
    */
   readonly input: BehaviorInputView;
+  /**
+   * The cameras of the view they look through, as `ctx.camera` (at this machine; calls for a player elsewhere change nothing).
+   * @graphNode skip a script on a player's own character moves that player's view as `ctx.camera`
+   */
+  readonly camera: BehaviorCamera;
 }
 
 /** What `ctx.players.join` takes. */
@@ -34,9 +40,10 @@ export interface PlayerJoinOptions {
  * A script on a player's character (or on anything under it) reads that
  * player's input as `ctx.input`, and a call of it that names no player
  * (`ctx.character.impulse(v)`, `ctx.lifecycle.respawn()`) means that
- * character: a character's script needs no word about who plays it. Every
- * other script reads the first local player's input and means the first
- * player's character.
+ * character, and its `ctx.camera` the view that player looks through: a
+ * character's script needs no word about who plays it. Every other script
+ * reads the first local player's input, means the first player's character
+ * and moves every player's view.
  */
 export interface BehaviorPlayers {
   /**

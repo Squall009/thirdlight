@@ -296,6 +296,7 @@ export class RuntimeInstance implements Runtime {
       get entityAccess() { return rt.entityAccess; },
       get blocks() { return rt.blocks; },
       get input() { return rt.input; },
+      get views() { return rt.views; },
     }));
     this.phases = new RuntimePhases(this.sim, {
       controllers: this.controllers,
@@ -469,7 +470,7 @@ export class RuntimeInstance implements Runtime {
       worldMatrix: (id, out) => this.sockets.worldMatrix(id, out),
       heldPlaces: () => this.entityAccess.heldPlaces(),
       warn: (message) => this.faults.log('thirdlight.runtime:camera', 'warn', message),
-    }, seeThroughSettingsOfProject(args.settings));
+    }, seeThroughSettingsOfProject(args.settings), this.players.sight);
     this.views.add(args.initialEntities);
     // The project UI (inert until a script or a frame uses it).
     this.ui = new UiState(args.uiDocuments);
@@ -491,7 +492,7 @@ export class RuntimeInstance implements Runtime {
       showUi: (doc) => void this.ui.show(doc),
       hideUi: (doc) => void this.ui.hide(doc),
       isShown: (doc) => this.ui.isShown(doc),
-      setCamera: (id, blend) => this.views.main.setOverride(id, blend),
+      setCamera: (id, blend) => this.views.every((b) => b.setOverride(id, blend)),
       warn: (message) => this.faults.log('thirdlight.runtime:modes', 'warn', message),
     });
     this.modes.setStartMode(args.startMode);
@@ -836,11 +837,11 @@ export class RuntimeInstance implements Runtime {
   /**
    * Entities hidden (collected collectibles, ctx.game.setVisible; the renderer hides them).
    * With the objects scripts switched off (and their children) and those held in a view that is not on screen, which
-   * are not drawn either.
+   * are not drawn either; `view`: in that view's picture, where what is held in another one is not to be seen.
    */
-  hiddenEntities(): ReadonlySet<string> {
-    const off = this.views.held.hiddenWith(this.entityAccess.inactive());
-    return this.blocks?.hiddenWith(off) ?? off;
+  hiddenEntities(view?: string): ReadonlySet<string> {
+    const off = this.entityAccess.inactive();
+    return this.views.hiddenWith(this.blocks?.hiddenWith(off) ?? off, view);
   }
 
   /** The objects scripts switched off, with their children (not drawn, no collision, no triggers, no ticking; audio sources silent). */
@@ -1220,6 +1221,7 @@ export class RuntimeInstance implements Runtime {
     this.chars.placement.atBoundary();
     // Who joined and left, and everybody's character.
     if (!this.players.boundary()) return false;
+    this.views.seat();
     // A restart asked for, then the game mode's step start.
     if (this.run.restartDue && !this.restartRun(this.sim.stepIndex + 1)) return false;
     if (this.run.startDue && !this.startRun()) return false;
@@ -1379,6 +1381,7 @@ export class RuntimeInstance implements Runtime {
     if (!this.entities.netSpawns.boundary()) return false;
     // Who joined and left last step, and everybody's character: the objects it depends on are all in or gone now.
     if (!this.players.boundary()) return false;
+    this.views.seat();
     // A restart asked for last step, then the game mode's step start
     // (last step's events end; a script's switch applies now).
     if (this.run.restartDue && !this.restartRun(ordinal)) return false;
