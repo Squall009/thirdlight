@@ -266,7 +266,7 @@ export type { SpritePicture, SpriteSave, SpritesSave } from './sprite-system';
 // Sockets and the rig poser (model nodes posed by an animator pose, as three.js poses them).
 export { MAX_SOCKET_ATTACHMENTS, SocketSystem, type SocketAttachment, type SocketHost } from './sockets';
 // What is held in the view, as the renderer places it.
-export type { HeldObject } from './held-view';
+export { authoredPlaceOf, heldPlaceOf, type HeldObject } from './held-view';
 export { RigPoser, sampleChannel } from './rig-pose';
 // Every realized entity's world matrix in flat arrays (the renderer places its drawables from them).
 export { WorldMatrices } from './world-matrices';

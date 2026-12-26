@@ -71,13 +71,20 @@ const NO_RIDERS: readonly string[] = Object.freeze([]);
 const SAME_PLACE = 1e-9;
 
 /** An authored or written place as ten numbers in the camera's axes: ahead is −z there, and an object facing ahead (+Z) is turned half round. */
-function placeOf(c: ViewAttachComponent): readonly number[] {
+export function heldPlaceOf(c: ViewAttachComponent): readonly number[] {
   const p = c.position ?? [0, 0, 0];
   const q = c.rotation ?? [0, 0, 0, 1];
   const s = c.scale ?? [1, 1, 1];
   // The half turn about +Y, then the object's own rotation (0 − x: never a negative zero).
   return Object.freeze([p[0], p[1], 0 - p[2], q[2], q[3], 0 - q[0], 0 - q[1], s[0], s[1], s[2]]);
 }
+
+/** {@link heldPlaceOf} the other way round: what a component says of a place in the camera's axes. */
+export const authoredPlaceOf = (p: ArrayLike<number>): Required<Pick<ViewAttachComponent, 'position' | 'rotation' | 'scale'>> => ({
+  position: [p[0]!, p[1]!, 0 - p[2]!],
+  rotation: [0 - p[5]!, 0 - p[6]!, p[3]!, p[4]!],
+  scale: [p[7]!, p[8]!, p[9]!],
+});
 
 const shownAt = (id: string, was: readonly number[], now: readonly number[], fovY: number | undefined): HeldObject => Object.freeze({ id, was, now, ...(fovY !== undefined ? { fovY } : {}) });
 
@@ -111,7 +118,7 @@ export class HeldInView {
     for (const e of entities) {
       const c = (e.components as { viewAttach?: ViewAttachComponent }).viewAttach;
       if (c === undefined) continue;
-      this.objects.set(e.id, { authored: c, written: undefined, now: placeOf(c), fovY: c.fovY, shown: null });
+      this.objects.set(e.id, { authored: c, written: undefined, now: heldPlaceOf(c), fovY: c.fovY, shown: null });
       any = true;
     }
     if (any) this.refresh();
@@ -127,7 +134,7 @@ export class HeldInView {
   reset(): void {
     if (this.objects.size === 0) return;
     this.riders.clear();
-    for (const [id, o] of this.objects) this.objects.set(id, { authored: o.authored, written: undefined, now: placeOf(o.authored), fovY: o.authored.fovY, shown: null });
+    for (const [id, o] of this.objects) this.objects.set(id, { authored: o.authored, written: undefined, now: heldPlaceOf(o.authored), fovY: o.authored.fovY, shown: null });
     this.refresh();
   }
 
@@ -161,7 +168,7 @@ export class HeldInView {
       if (written !== o.written) {
         const c = { ...o.authored, ...written };
         o.written = written;
-        o.now = placeOf(c);
+        o.now = heldPlaceOf(c);
         o.fovY = c.fovY;
       }
       const s = o.shown;
