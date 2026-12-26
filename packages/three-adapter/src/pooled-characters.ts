@@ -3,12 +3,13 @@
  * or not.
  *
  * A model's skinned meshes share one skeleton (model-parts.ts), which is on the pool from the model's arrival to its
- * going, so each of its meshes can be drawn in one draw with the same mesh of every other copy of the model
- * (batching.ts). A mesh the batcher takes into no batch (`batchRefusal`: morph targets, a transparent material, a look
- * of its own) is drawn by itself, its bones brought up to date by three.
+ * going, with the weights of the meshes' morph targets, so each of its meshes can be drawn in one draw with the same
+ * mesh of every other copy of the model (batching.ts). A mesh the batcher takes into no batch (`batchRefusal`: a
+ * transparent material, a look of its own) is drawn by itself, its bones brought up to date by three.
  */
 import type * as THREE from 'three';
 
+import { morphTableOf, type MorphWeights } from './batch-morphs';
 import { batchRefusal } from './batching';
 import { drawsOf } from './character-lod';
 import { noteGroupBind, SKIN_POOL_KEY, type SkinPalettes } from './skin-palettes';
@@ -55,16 +56,21 @@ export class PooledCharacters {
     if (this.characters.get(id)?.skeleton !== skeleton) this.drop(id);
     if (skeleton === null) return;
     const meshes: THREE.SkinnedMesh[] = [];
+    const weights = new Set<MorphWeights>();
     root.traverse((o) => {
       const mesh = o as THREE.SkinnedMesh;
       if (mesh.isSkinnedMesh !== true || mesh.skeleton !== skeleton) return;
       mesh.userData[SKIN_POOL_KEY] = this.pool;
       noteGroupBind(mesh);
       meshes.push(mesh);
+      if (mesh.morphTargetInfluences === undefined || mesh.morphTargetInfluences.length === 0) return;
+      weights.add(mesh.morphTargetInfluences);
+      // Made now, as the model arrives, rather than in the frame that first draws it: a detailed face is a million numbers.
+      morphTableOf(mesh.geometry);
     });
     // A skeleton file nothing is worn on yet draws nothing.
     if (meshes.length === 0) return this.drop(id);
-    this.pool.attach(skeleton);
+    this.pool.attach(skeleton, weights);
     this.characters.set(id, { skeleton, meshes });
   }
 

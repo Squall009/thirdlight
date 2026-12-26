@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 import { StorageBufferAttribute } from 'three/webgpu';
 
+import type { MorphTable } from './batch-morphs';
 import type { N } from './effects-tsl';
 import type { SkinPalettes } from './skin-palettes';
 
@@ -25,15 +26,19 @@ export interface SkinPaletteNodes {
   readonly frame: N;
 }
 
+/** The first matrix of this frame's half (`previous`: of last frame's). */
+export function paletteHalf(nodes: SkinPaletteNodes, previous: boolean): N {
+  const half = nodes.frame.bitAnd(1);
+  const perHalf = nodes.frame.shiftRight(1);
+  return (previous ? TSL.uint(1).sub(half) : half).mul(perHalf);
+}
+
 /**
  * Bone `joint` of the character at `base`, this frame's (`previous` false) or last frame's, as a `mat4` (TSL; the
  * vertex stage of a skinned instanced draw). `base` and `joint` are `uint` nodes.
  */
 export function paletteMatrix(nodes: SkinPaletteNodes, base: N, joint: N, previous: boolean): N {
-  const half = nodes.frame.bitAnd(1);
-  const perHalf = nodes.frame.shiftRight(1);
-  const which = previous ? TSL.uint(1).sub(half) : half;
-  const at = which.mul(perHalf).add(base).add(joint).mul(4).toVar();
+  const at = paletteHalf(nodes, previous).add(base).add(joint).mul(4).toVar();
   const col = (k: number): N => nodes.palettes.element(at.add(k));
   return TSL.mat4(col(0), col(1), col(2), col(3));
 }
@@ -41,10 +46,14 @@ export function paletteMatrix(nodes: SkinPaletteNodes, base: N, joint: N, previo
 /** `mesh.userData[SKIN_DRAW_KEY]`: a skinned batch's {@link SkinDraw}, read before each of its draws. */
 export const SKIN_DRAW_KEY = '__tlSkinDraw';
 
-/** What a skinned batch's draw reads besides its instances: the pool, and the bind matrix its members share. */
+/**
+ * What a skinned batch's draw reads besides its instances: the pool, the bind matrix its members share, and where their
+ * geometry's morph targets move its vertices (null: it has none).
+ */
 export interface SkinDraw {
   readonly pool: SkinPalettes;
   readonly bind: THREE.Matrix4;
+  readonly morphs: MorphTable | null;
 }
 
 /** Bound where a draw has no pool (never read: such a draw is not drawn from one). */
