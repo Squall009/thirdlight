@@ -48,6 +48,8 @@ export class AdapterEffects {
   private lastNow: number | null = null;
   private preparedAt = 0;
   private mark = '';
+  /** What moves about the scene: particles that flee keep away from it. */
+  private interactors: InteractorView | null = null;
   private unregisterGpu: (() => void) | null = null;
 
   constructor(
@@ -163,7 +165,7 @@ export class AdapterEffects {
     const now = frameTimeMs();
     const frameSeconds = this.lastNow === null || paused ? 0 : Math.max(0, (now - this.lastNow) / 1000);
     this.lastNow = now;
-    if (camera !== null) effects.update(frameSeconds, camera, worldTime(now));
+    if (camera !== null) effects.update(frameSeconds, camera, worldTime(now), () => this.interactors?.movers() ?? []);
     const d = effects.diagnostics();
     const mark = `${d.executor ?? 'none'}|${d.playing}|${d.particles}|${d.lights}`;
     if (mark !== this.mark && typeof canvas?.setAttribute === 'function') {
@@ -180,10 +182,11 @@ export class AdapterEffects {
   }
 
   /**
-   * The effects' GPU work in the page's GPU measurement: the particles (their
-   * compute and draws) and the interaction field's pass, hidden together.
+   * The scene's interactors: what particles that flee keep away from. In the page's GPU measurement the particles'
+   * GPU work (their compute and draws) and the interaction field's pass are one entry, hidden together.
    */
-  registerGpuHide(interactors: InteractorView): void {
+  connectInteractors(interactors: InteractorView): void {
+    this.interactors = interactors;
     this.unregisterGpu?.();
     this.unregisterGpu = gpuPassHides.register({
       category: 'effects',

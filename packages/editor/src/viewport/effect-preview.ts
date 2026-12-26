@@ -21,6 +21,12 @@ export interface EffectPreviewHost {
   readonly requestRender: () => void;
 }
 
+/** How the preview reads what an effect draws with (null: the project has none, or it cannot be read). */
+export interface EffectPreviewAssets {
+  texture(assetId: string): Promise<THREE.Texture | null>;
+  model(assetId: string): Promise<THREE.Object3D | null>;
+}
+
 export class EffectPreview {
   private player: EffectsPlayer | null = null;
   private target: { id: string; component: EffectComponentLike } | null = null;
@@ -55,7 +61,7 @@ export class EffectPreview {
    * Play the selected object's effect in the Scene view. Off (or no effect
    * on the selection): nothing plays.
    */
-  set(on: boolean, defs: readonly EffectDefLike[], target: { id: string; component: EffectComponentLike } | null, loadTexture: ((assetId: string) => Promise<THREE.Texture | null>) | null): void {
+  set(on: boolean, defs: readonly EffectDefLike[], target: { id: string; component: EffectComponentLike } | null, load: EffectPreviewAssets): void {
     if (!on) {
       this.release();
       this.host.canvas().setAttribute('data-effects', JSON.stringify({ preview: false }));
@@ -71,7 +77,8 @@ export class EffectPreview {
         // The particles are the view's own overlay (the game's effects play in Play).
         scene: this.host.overlay as never,
         defs,
-        loadTexture: loadTexture ?? (async () => null),
+        loadTexture: (id) => load.texture(id),
+        loadModel: (id) => load.model(id),
         replayFinished: true,
         projectMaterial: (id) => {
           if (id === '') return null;

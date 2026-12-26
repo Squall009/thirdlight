@@ -7,7 +7,8 @@
  * dressings' models are the project's assets wearing the cover's materials,
  * and a second add is refused. An old pack's commands that make a retired
  * format are still left out and listed; a voxel world op is refused outside
- * a template's setup.
+ * a template's setup. The Flocks pack (`packs/flocks`, birds and fish) is
+ * added the same way.
  */
 import { resolve } from 'node:path';
 
@@ -112,6 +113,27 @@ describe('adding the Basic Kit to a project over HTTP', () => {
     expect(again.json['error'].code).toBe('pack_present');
     // No level kit is made, so the kit editor's check has none to read.
     expect((await api(`${tb.authUrl}/api/v1/projects/${P}/kits/basic-kit/check?image=1`, { method: 'GET', token: tb.authToken, origin: null })).status).toBe(404);
+  });
+
+  it('adds Flocks, the birds and fish: models painted by their vertices and the effects as the pack holds them, in one undo step', async () => {
+    const pack = loadPack(REPO, 'flocks');
+    if (!pack.ok) throw new Error(pack.message);
+    const added = (): { assets: { assetId: string; kind: string; vertexColors?: string }[]; effects: EffectDef[] } => {
+      const read = tb.backend._test.service.readCapturedV3(P);
+      if (!read.ok) throw new Error('no project');
+      const c = read.read.content as unknown as { assets?: { assetId: string; kind: string }[]; effects?: EffectDef[] };
+      return { assets: (c.assets ?? []).filter((a) => a.assetId.startsWith('flocks-')), effects: (c.effects ?? []).filter((e) => e.effectId.startsWith('flocks-')) };
+    };
+    const r = await post(`/api/v1/projects/${P}/packs/flocks`, { origin: { kind: 'mcp', clientId: 'packs-test' } });
+    expect(r.status, JSON.stringify(r.json).slice(0, 600)).toBe(200);
+    expect(r.json['skipped']).toBeUndefined();
+    expect(added().assets.map((a) => [a.assetId, a.kind, a.vertexColors])).toEqual([['flocks-bird', 'model', 'tint'], ['flocks-bird-far', 'model', 'tint'], ['flocks-fish', 'model', 'tint']]);
+    const shipped = pack.pack.commands.filter((x) => x.op === 'setEffect').map((x) => x.args['effect'] as EffectDef);
+    expect(shipped.length).toBe(4);
+    for (const e of shipped) expect(added().effects.find((x) => x.effectId === e.effectId), e.effectId).toEqual(e);
+    const u = await post(`/api/v1/projects/${P}/commands`, { op: 'undo', projectId: P, expectedRevision: r.json['revision'], requestId: `req-${'8'.repeat(32)}`, args: {} });
+    expect(u.status, JSON.stringify(u.json).slice(0, 300)).toBe(200);
+    expect(added()).toEqual({ assets: [], effects: [] });
   });
 
   it("makes the commands of one editor action one undo step: only when nothing ran between them, only the caller's own, and an undo that stops part way says so", async () => {

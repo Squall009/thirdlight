@@ -153,11 +153,7 @@ export function workspaceHostOf(input: WorkspaceHostInput): WorkspaceHost {
         if (made === undefined || !made.ok) return null;
         return { root: made.instance.root, dispose: () => void made.instance.dispose() };
       },
-      loadEffectModel: async (assetId) => {
-        const r = await modelFilesRef.current?.prepared(assetId);
-        const made = r?.createInstance();
-        return made !== undefined && made.ok ? made.instance.root : null;
-      },
+      loadEffectModel: async (assetId) => (await modelFilesRef.current?.effectModel(assetId)) ?? null,
       startAnimator: previewAnimator,
       sceneView: input.sceneView,
     },

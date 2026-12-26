@@ -49,6 +49,7 @@ export const FAMILY_OF_CATEGORY: Readonly<Record<string, NodeFamily>> = {
   Initialize: 'input',
   Position: 'input',
   Forces: 'math',
+  Steering: 'math',
   'Over life': 'math',
   Collision: 'logic',
   Interface: 'input',

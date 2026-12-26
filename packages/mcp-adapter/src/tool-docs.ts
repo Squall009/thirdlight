@@ -414,7 +414,9 @@ export const TOOL_DETAILS = {
     'context nodes spawn, initialize, update and output (a new system: those four nodes with ids = their types, no edges); each context runs a chain: connect the context\'s "then" ' +
     'output to a block\'s "in", that block\'s "then" to the next block (spawn.rate|burst|distance|event; init.position.point|sphere|box|circle|cone|line|mesh, init.velocity, ' +
     'init.velocity.direction, init.lifetime, init.size, init.color, init.color.gradient, init.rotation, init.mass; update.gravity|drag|wind|vortex|turbulence|attractor, ' +
-    'update.collide.plane|depth, update.size.curve, update.color.gradient, update.velocity.curve, update.kill.plane|sphere|box|speed; output.billboard|mesh|ribbon|light); ' +
+    'update.collide.plane|depth, update.flock|contain|flee|cruise (steering), update.size.curve, update.color.gradient, update.velocity.curve, update.kill.plane|sphere|box|speed; output.billboard|mesh|ribbon|light); ' +
+    'a flock is a system with spawn.burst count = its maxParticles, init.lifetime hold true (they stay), update.flock (keep together), update.contain (the area), update.flee (from characters), update.cruise (its speeds) and output.mesh orient velocity, motion flap|swim: ' +
+    'tl_content_upload addPack "flocks" brings ready-made ones; ' +
     'number/vector/colour fields of a block are also inputs of the same id fed by value nodes (value.float|vec3|color|parameter {key}|random|randomVec3|curve|gradient|attribute|time, ' +
     'math.*). Curve fields are [t0, v0, t1, v1, …] (t 0-1 ascending), gradient fields [t, r, g, b, a, …] (0-1). Edit a system graph with graphEdit {owner: {kind: "effect", ' +
     'id: "<effectId>/<systemId>"}, ops}. Objects play one with setComponent "effect" {effectId, playOnStart? (default true), params?: {<public key>: value}, signal? (restarts it), ' +
@@ -578,7 +580,9 @@ export const TOOL_DETAILS = {
     'jobExport {} with dataBase64 uploads a zip, whose listed files are written into a new assets/<name>/ folder. The result is the model\'s proposal (plus sourcePath: include it in the publishAsset args) and jobExport {name, files, triangles?, lods?, inspected {triangles}, warnings}; commit with publishAsset kind "model". ' +
     'writeTo "assets/voice/line-001.ogg" with dataBase64 writes the file into the game folder at that path instead of inspecting it (its folders are made; never over another file, ' +
     'never into a hidden folder or the project\'s own files): upload a folder file by file this way, then import it with tl_command importAssets {folder}. ' +
-    'addPack "basic-kit" (alone) adds an engine content pack as the project\'s own items through ordinary commands — the Basic Kit: its door, ground cover plants and large plants published into assets/basic-kit, their materials, the scatters Meadow, Shore, Gravel and Woodland, and the effects the engine plays on fluids (basic-splash, basic-wake, basic-mist) — as one undo step; a project that already has any of its ids is refused (pack_present), so changed copies are never replaced.',
+    'addPack "basic-kit" (alone) adds an engine content pack as the project\'s own items through ordinary commands — the Basic Kit: its door, ground cover plants and large plants published into assets/basic-kit, their materials, the scatters Meadow, Shore, Gravel and Woodland, and the effects the engine plays on fluids (basic-splash, basic-wake, basic-mist) — as one undo step; a project that already has any of its ids is refused (pack_present), so changed copies are never replaced. ' +
+    'addPack "flocks" adds birds and fish that move together the same way: the effects flocks-birds (160), flocks-starlings (3,000 seen from afar), flocks-gulls (14) and flocks-school (150 fish), with their models; put one on an object with setComponent "effect" {effectId} ' +
+    '(birds keep to an area above it, fish to one around it, and all keep away from the player), and change its copy with graphEdit.',
   tl_bake_lighting:
     'Bake a scene\'s lighting: the editor\'s Scene view (the connected browser, else a headless editor; WebGPU) runs the live lighting until it settles and saves it ' +
     'as the scene\'s bake — the surface cache\'s light of its static surfaces (static models) and its probes, in texture assets — ' +
@@ -774,7 +778,7 @@ export const TOOL_SUMMARIES: Readonly<Record<ToolName, string>> = {
   tl_content_upload:
     'Stage a source file (model, audio, texture, font) and return its import proposal — then commit it with tl_command publishAsset. dataBase64 uploads bytes; ' +
     'projectPath inspects a file already in the game folder; pack builds a KTX2 texture (array) from texture assets; jobExport imports an asset tool\'s export; ' +
-    'writeTo writes a file into the game folder (then tl_command importAssets {folder}); addPack "basic-kit" adds the engine\'s Basic Kit as the project\'s own items.',
+    'writeTo writes a file into the game folder (then tl_command importAssets {folder}); addPack "basic-kit" adds the engine\'s Basic Kit as the project\'s own items, "flocks" its flocks of birds and fish.',
   tl_content_job: TOOL_DETAILS.tl_content_job,
   tl_bake_lighting: 'Bake a scene\'s lighting in the editor (WebGPU): the live lighting run until it settles and saved as the scene\'s bake (what WebGL 2, the low tier and exports draw). Waits for it and returns what it saved.',
   tl_input_exercise:
