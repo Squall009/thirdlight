@@ -15,13 +15,16 @@ import { bakeFarBrick, FAR_GLOW_MATERIALS, FAR_PALETTE_WORDS, mipNodeKey, chunkG
 import { CULLED_COPIES_ATTRIBUTE, CULLED_COPIES_KEY, type CulledCopies } from './attribute-instancing';
 import { OccludeeRegistry } from './occludees';
 import { COPY_BOX_FLOAT } from './occlusion-instances-rule';
-import { TwoPassFrame } from './occlusion-passes';
+import { collectingDraws } from './node-builds';
+import { pyramidPathWanted, TwoPassFrame } from './occlusion-passes';
+import { ownPassOf } from './own-target-draw';
 import { drawInPart } from './picture-part';
+import type { WarmDraw } from './program-warmer';
 import { fragmentWgslOf, glslRenderer, litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { FAR_NODE_ATTRIBUTE } from './voxel-far-bricks';
 import { FAR_NODE_FLOATS, FAR_NODE_HI_FLOAT, FAR_NODE_LO_FLOAT, FAR_NODE_PAGE_FLOAT, unpackFarBoxCorner } from './voxel-far-cull';
-import { VoxelFarView } from './voxel-far-mesh';
+import { VoxelFarView, type VoxelFarViewOptions } from './voxel-far-mesh';
 import { FAR_TRIM_REST_FRAMES } from './voxel-far-trim';
 import type { VoxelGridRenderer, VoxelShaderGrids } from './voxel-grid-store';
 import { createVoxelSurface } from './voxel-surface';
@@ -56,9 +59,9 @@ function gpuRecorder(): ReturnType<typeof recorder> {
   return { ...r, backend: { isWebGPUBackend: true, device, get: () => ({ texture: {} }), copyTextureToTexture: () => undefined } as VoxelGridRenderer['backend'] };
 }
 
-function view(renderer: VoxelGridRenderer, looks?: FarLooks): VoxelFarView {
+function view(renderer: VoxelGridRenderer, looks?: FarLooks, warm?: VoxelFarViewOptions['warm']): VoxelFarView {
   const surface = createVoxelSurface({ cellMetres: VOXEL_SIZE_M, side: shaderGridSide(grid.edge), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS }, { look: voxelStandInLook, blendMetres: 0.25 });
-  return new VoxelFarView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }), surface, renderer, ...(looks !== undefined ? { looks } : {}) });
+  return new VoxelFarView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }), surface, renderer, ...(looks !== undefined ? { looks } : {}), ...(warm !== undefined ? { warm } : {}) });
 }
 
 /** Frames of a far field nothing changes in, until its atlas has given back what it does not need. */
@@ -484,6 +487,42 @@ describe('the far view', () => {
     shade.onBeforeRender(fake as never, scene, cam, shade.geometry, shade.material as THREE.Material, null as never);
     expect(new THREE.Vector3(10, 20, 30).applyMatrix4(m).toArray()).toEqual([10, 20, 30]);
     frameTarget.dispose();
+    v.dispose();
+  });
+
+  it('is handed for its programs through the shade, whose own pass names the march\'s: its scene, its target, its bricks as the culler\'s lists will draw them, asked for before the first; a precompile\'s walk draws none of it', () => {
+    const handed: WarmDraw[] = [];
+    const v = view(gpuRecorder(), undefined, () => ({ sink: (d) => handed.push(d), built: new Set() }));
+    const scene = new THREE.Scene();
+    scene.add(v.root);
+    const culler = { adopt: () => undefined };
+    scene.userData[INSTANCE_CULLER_KEY] = culler;
+    v.apply({ added: [brickNode(0)], removed: [] }, undefined);
+    const shade = v.root.children[0] as THREE.Mesh;
+    expect(pyramidPathWanted(scene)).toBe(true);
+    const bricks = handed.filter((d) => d.kind === 'far');
+    expect(bricks.map((d) => [d.wanted(), d.objects!()])).toEqual([[true, [shade]]]);
+    const own = ownPassOf(shade)!;
+    expect(own.scene).toBe(v.visibilityScene);
+    expect(own.draws(scene)).toEqual(v.visibilityScene!.children[0]!.children);
+    expect(own.draws(scene)).toHaveLength(1);
+    expect(own.scene.userData[INSTANCE_CULLER_KEY]).toBe(culler);
+    let target: THREE.RenderTarget | null = null;
+    const into: (THREE.RenderTarget | null)[] = [];
+    const fake = {
+      autoClear: false, autoClearColor: true, autoClearDepth: true, autoClearStencil: true,
+      getRenderTarget: () => target, setRenderTarget: (t: THREE.RenderTarget | null) => void (target = t),
+      getMRT: () => null, setMRT: () => undefined, getDrawingBufferSize: (s: THREE.Vector2) => s.set(1280, 720),
+      getClearColor: (c: THREE.Color) => c, getClearAlpha: () => 1, setClearColor: () => undefined,
+      render: () => void into.push(target),
+    };
+    const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.5, 400);
+    const met = (): void => shade.onBeforeRender(fake as never, scene, cam, shade.geometry, shade.material as THREE.Material, null as never);
+    collectingDraws(fake, met);
+    expect(into).toEqual([]);
+    met();
+    expect(into).toHaveLength(1);
+    expect(into[0]).toBe(own.target);
     v.dispose();
   });
 

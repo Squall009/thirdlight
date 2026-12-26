@@ -105,8 +105,9 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
     idle: () => d.precompile().idle(),
     generation: () => d.precompile().generation(),
     goesOn: () => d.precompile().goesOn(),
+    starting: () => d.precompile().awaitsHidden(),
     want: () => d.precompile().want(),
-    wantGroups: (g) => d.precompile().wantGroups(g),
+    wantGroups: (g, done) => d.precompile().wantGroups(g, done),
     wantBackground: (g, done, first) => d.precompile().wantBackground(g, done, first),
     // The lamps are told in the next frame: a host drawing on demand is asked for it.
     shown: (objects) => (movers.shown(objects), changed()),

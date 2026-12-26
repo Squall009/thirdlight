@@ -815,8 +815,10 @@ export class VoxelFarView {
     g.mesh = mesh;
     this.vis?.update();
     // Handed before its first frame: a program no far draw has built yet is built ahead, not in the frame drawing it.
+    // Bricks of the visibility pass are in the frame through its shade, whose precompile builds theirs too.
     const warm = this.opts.warm?.() ?? null;
-    if (warm !== null) warm.sink(meshWarmDraw('far', () => [mesh], warm.built, { alive: () => g.mesh === mesh }));
+    const drawn = parent === this.root ? mesh : this.vis!.shade;
+    if (warm !== null) warm.sink(meshWarmDraw('far', () => [drawn], warm.built, { alive: () => g.mesh === mesh }));
   }
 
   private place(o3: THREE.Object3D, cell: readonly number[]): void {

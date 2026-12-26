@@ -348,7 +348,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
     return playing.reduce((a, p) => a + p.capacity, 0);
   }
 
-  function create(def: EffectDefLike, params: Readonly<Record<string, number | readonly number[] | string>> | null): Playing | null {
+  function create(def: EffectDefLike, params: Readonly<Record<string, number | readonly number[] | string>> | null, ahead = false): Playing | null {
     if (renderer === null || api === null) return null;
     const choice = chooseEffectExecutor(def, api);
     for (const d of choice.program.diagnostics) if (d.severity !== 'info') problems.add(`${def.effectId}/${d.systemId}: ${d.message}`.slice(0, 200));
@@ -362,7 +362,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
     const pending = needs.some((m) => !meshes.has(m));
     const parts = buildEffectPlay(def, params, choice, drawContext(), { ...(options.wind ? { wind: options.wind } : {}), mesh: (id) => meshes.get(id) ?? null, batches });
     const rec = playOf(def, params, parts, pending);
-    passBuilds.begin(rec, renderer);
+    passBuilds.begin(rec, renderer, ahead);
     return rec;
   }
 
@@ -446,14 +446,14 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
     const key = paramsKey(params);
     const list = pool.get(effectId) ?? [];
     if (list.some((r) => r.params === key) || playing.some((r) => r.effectId === effectId && r.params === key) || list.length >= POOL_PER_EFFECT) return false;
-    const rec = create(def, params);
+    const rec = create(def, params, true);
     if (rec === null) return false;
     if (rec.gpu === null && options.warmDraws === undefined) {
       destroy(rec);
       return false;
     }
     if (rec.gpu !== null && !rec.building) {
-      // Every pass once (the step's, then the sort and gather): three builds a compute pipeline the first time it runs one.
+      // Every pass once (the step's, then the sort and gather), another play's builds being all there.
       rec.gpu.resetNow(renderer);
       rec.gpu.sort(renderer, WARM_EYE);
       batches.flushDraw(renderer, WARM_EYE);

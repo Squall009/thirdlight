@@ -1,10 +1,11 @@
 /**
  * The page's texture transcoder: how many workers it runs (on the threads the machine has, fewer while frames are
- * drawn), and the pool it runs them in, which three's own loader takes in place of its own.
+ * drawn), the pool it runs them in, which three's own loader takes in place of its own, and the context it asks the GPU
+ * for its formats with.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ktx2WorkerCount } from './ktx2';
+import { ktx2WorkerCount, sharedKtx2Loader } from './ktx2';
 import { TRANSCODER_REST_MS, TranscoderWorkers, type TranscoderWorker } from './transcoder-workers';
 
 describe('ktx2WorkerCount', () => {
@@ -18,6 +19,30 @@ describe('ktx2WorkerCount', () => {
 
   it('keeps the loader\'s default where the browser does not say, half of it while frames are drawn', () => {
     expect([undefined, Number.NaN].map((n) => [ktx2WorkerCount(n), ktx2WorkerCount(n, true)])).toEqual([[4, 2], [4, 2]]);
+  });
+});
+
+describe('the formats the page\'s textures are written in', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it('are asked of a context of their own, let go as soon as it said them all', () => {
+    const asked: string[] = [];
+    const gl = {
+      getExtension: (name: string) => {
+        asked.push(name);
+        if (name === 'WEBGL_lose_context') return { loseContext: () => void asked.push('let go') };
+        return name === 'EXT_texture_compression_bptc' ? {} : null;
+      },
+    };
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => gl }) });
+    const loader = sharedKtx2Loader('/formats-test/') as unknown as { workerConfig: Record<string, boolean> };
+    expect(loader.workerConfig).toMatchObject({ bptcSupported: true, astcSupported: false });
+    expect(asked.filter((name) => name === 'let go')).toHaveLength(1);
+    expect(asked.at(-1)).toBe('let go');
+    // The same page's next textures ask nothing.
+    asked.length = 0;
+    expect(sharedKtx2Loader('/formats-test/')).toBe(loader);
+    expect(asked).toEqual([]);
   });
 });
 

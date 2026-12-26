@@ -26,16 +26,15 @@ import * as THREE from 'three';
 import { Asked, HeldListing } from './copy-rows-held';
 import { DECAL_LAYERS_ALL } from '@thirdlight/project-model';
 import { grownCapacity } from '@thirdlight/shared';
-import * as TSLTyped from 'three/tsl';
-import { ReadbackBuffer, StorageBufferAttribute, type WebGPURenderer } from 'three/webgpu';
+import { ReadbackBuffer, type StorageBufferAttribute, type WebGPURenderer } from 'three/webgpu';
 
 import type { CulledCopies, CulledDepth } from './attribute-instancing';
+import { CopySelectPasses, selectBuffer } from './copy-rows-passes';
 import { readbackOwner } from './frame-parts';
 import { COPY_LEVEL_FADE_S, COPY_ROW_FLOATS, COPY_STATE_LEVELS, copyFadeStep, type CopyDrawEnd } from './copy-rows-rule';
-import { copySelectKernels, NO_OUTPUT, SELECT_COVER, SELECT_DISPATCH_ROW, SELECT_THINS, SELECT_CULLS, SELECT_WORKGROUP, SELECTION_F32, SELECTION_U32, type SelectKernels, type SelectTableLayout } from './copy-rows-select';
+import { NO_OUTPUT, SELECT_COVER, SELECT_THINS, SELECT_CULLS, SELECT_WORKGROUP, SELECTION_F32, SELECTION_U32, type SelectTableLayout } from './copy-rows-select';
 import type { CoverThinning } from './cover-placement';
 import { releaseReadback, releaseStorage } from './dispose';
-import type { N } from './effects-tsl';
 import type { LodTuning } from './lod-switch';
 import { ShareSlots, writeComposedCopies } from './copy-rows-share';
 import { CopyDrawTable, WrittenSpans } from './copy-draw-table';
@@ -46,8 +45,6 @@ import { DECAL_LAYERS_KEY } from './projected-decals';
 import { PAINT_COPIES_KEY, PAINT_STREAM_KEY } from './vertex-paint-draw';
 import { maxScaleOf, type CullView } from './view-cull';
 import { WIND_STILL_ATTRIBUTE } from './wind-reach';
-
-const TSL: N = TSLTyped;
 
 /** Frames between read-backs of the lists' counts (diagnostics and the frame probe's count). */
 const READBACK_FRAMES = 30;
@@ -415,21 +412,6 @@ export interface CopyRowsDiagnostics {
 }
 
 
-/** The selection passes' uniform nodes (see `SelectView`). */
-function selectUniforms(): { eye: N; planes: N; fadeStep: N; now: N; rowCount: N; chunkCount: N; headersAt: N; outsAt: N; outputCount: N } {
-  return {
-    eye: TSL.uniform(new THREE.Vector3()),
-    planes: TSL.uniformArray(Array.from({ length: 6 }, () => new THREE.Vector4())),
-    fadeStep: TSL.uniform(0, 'uint'),
-    now: TSL.uniform(0),
-    rowCount: TSL.uniform(0, 'uint'),
-    chunkCount: TSL.uniform(0, 'uint'),
-    headersAt: TSL.uniform(0, 'uint'),
-    outsAt: TSL.uniform(0, 'uint'),
-    outputCount: TSL.uniform(0, 'uint'),
-  };
-}
-
 /** The copy sets of one table. */
 const drawBuffersByTable = new WeakMap<
   CopyRowsTable,
@@ -449,13 +431,10 @@ export class CopyRowsTable {
   readonly held = new HeldListing<CopySet>();
   private data: StorageBufferAttribute;
   private floats: StorageBufferAttribute;
-  private tally: StorageBufferAttribute;
-  private counts: StorageBufferAttribute;
-  /** Their generation: a pick runs again when a buffer is made anew. */
+  /** The dispatches that pick, with the lists' counters. */
+  private readonly passes: CopySelectPasses;
+  /** The buffers' generation: a pick runs again when one is made anew. */
   private generation = 0;
-  private kernels: SelectKernels | null = null;
-  /** The passes' uniforms (set every run). */
-  private readonly uniforms = selectUniforms();
   /**
    * The selection data's places, each set's (and each list's counts slot) kept for its life and used again once let
    * go: chunks (pairs of u32), lists' slots, the sets' headers (from a first, empty one), their parameters.
@@ -482,6 +461,8 @@ export class CopyRowsTable {
   private lastRun = Number.NaN;
   /** This frame's selection ran (the rows' lists and arguments are this frame's). */
   ran = false;
+  /** Copies are listed and none is drawn: the programs that pick them are still being built. */
+  coming = false;
   private runs = 0;
   private frames = 0;
   private reading = false;
@@ -493,18 +474,17 @@ export class CopyRowsTable {
   constructor(
     private readonly renderer: WebGPURenderer,
     private readonly host: CopyRowsHost,
-    private readonly layout: SelectTableLayout,
+    layout: SelectTableLayout,
     /** Asked for another frame (a host drawing on demand): a set taken, or a pick whose fades are still running. */
     private readonly onChange?: () => void,
     mergedPath: CopyMergedPath = 'first-instance',
   ) {
     this.drawTable = new CopyDrawTable(renderer, mergedPath);
-    this.data = makeBuffer('uint', 64, 'data');
-    this.floats = makeBuffer('float', FIRST_FLOATS, 'floats');
+    this.data = selectBuffer('uint', 64, 'data');
+    this.floats = selectBuffer('float', FIRST_FLOATS, 'floats');
     // The empty header (no copies) every chunk of no set names.
     this.headPlaces.alloc(SELECTION_U32);
-    this.tally = makeBuffer('uint', 16, 'tally');
-    this.counts = makeBuffer('uint', 16, 'counts');
+    this.passes = new CopySelectPasses(renderer, layout);
   }
 
   get mergedPath(): CopyMergedPath {
@@ -1083,11 +1063,25 @@ export class CopyRowsTable {
   }
 
   /**
+   * Whether the passes' programs are there; if not they are being built, beside the frames. Asked with the first set
+   * taken, so that they are on their way before it is first drawn.
+   */
+  prepare({ table, args }: { table: StorageBufferAttribute; args: StorageBufferAttribute }): boolean {
+    if (this.passes.reserve(this.outPlaces.size * 2)) {
+      this.dropReadback();
+      this.generation += 1;
+    }
+    const { matrices, spheres, visible, slots } = this.host;
+    return this.passes.ready({ matrices, spheres, visible, slots, data: this.data, floats: this.floats, table, args });
+  }
+
+  /**
    * After the table is written: the selection data for this frame's sets (written when what is listed changed),
    * their parameters, and the three dispatches. `view` is the frame's view (its eye and frustum).
    */
   run(view: CullView, rowCount: number, buffers: { table: StorageBufferAttribute; args: StorageBufferAttribute }, tableGeneration: number, tableUploaded = false): void {
     this.ran = false;
+    this.coming = false;
     this.lastWrites.data = 0;
     this.lastWrites.floats = 0;
     if (this.frameSets.length === 0 || view.camera === null) {
@@ -1127,34 +1121,17 @@ export class CopyRowsTable {
       }
       return;
     }
-    const dt = Number.isFinite(this.lastRun) ? Math.min(MAX_FADE_DT_S, (now - this.lastRun) / 1000) : 0;
-    this.lastRun = now;
     // Until the picks hold still (fades run their course), a host drawing on demand keeps drawing.
     this.onChange?.();
-    this.ensureCounters(this.outPlaces.size * 2);
-    const h = this.host;
-    const bound = { matrices: h.matrices, spheres: h.spheres, visible: h.visible, slots: h.slots, data: this.data, floats: this.floats, tally: this.tally, counts: this.counts, table: buffers.table, args: buffers.args };
-    this.kernels ??= copySelectKernels(bound, this.uniforms, this.layout);
-    this.kernels.bind(bound);
-    const u = this.uniforms;
-    u.eye.value.set(view.eye[0]!, view.eye[1]!, view.eye[2]!);
-    const planes = view.planes;
-    const uPlanes = u.planes.array as THREE.Vector4[];
-    for (let i = 0; i < 6; i += 1) uPlanes[i]!.set(planes[i * 4]!, planes[i * 4 + 1]!, planes[i * 4 + 2]!, planes[i * 4 + 3]!);
-    u.fadeStep.value = copyFadeStep(dt);
-    // The clock the copies' presence words were written by (voxel-plants-draw.ts reads the same one).
-    u.now.value = now / 1000;
-    u.rowCount.value = rowCount;
-    u.chunkCount.value = chunks;
-    u.headersAt.value = this.layoutAt.headers;
-    u.outsAt.value = this.layoutAt.outs;
-    const outputs = this.outPlaces.usedEnd();
-    u.outputCount.value = outputs;
-    const k = this.kernels;
-    k.select.dispatchSize = [Math.min(chunks, SELECT_DISPATCH_ROW), Math.ceil(chunks / SELECT_DISPATCH_ROW), 1];
-    k.outputs.dispatchSize = [Math.max(1, Math.ceil((outputs * 2) / SELECT_WORKGROUP)), 1, 1];
-    k.rows.dispatchSize = [Math.max(1, Math.ceil(rowCount / SELECT_WORKGROUP)), 1, 1];
-    void this.renderer.compute([k.select, k.outputs, k.rows]);
+    if (!this.prepare(buffers)) {
+      this.coming = true;
+      this.changed = true;
+      return;
+    }
+    const dt = Number.isFinite(this.lastRun) ? Math.min(MAX_FADE_DT_S, (now - this.lastRun) / 1000) : 0;
+    this.lastRun = now;
+    // The clock is the one the copies' presence words are written by (voxel-plants-draw.ts).
+    this.passes.run(view, { chunks, outputs: this.outPlaces.usedEnd(), rows: rowCount, headersAt: this.layoutAt.headers, outsAt: this.layoutAt.outs, fadeStep: copyFadeStep(dt), seconds: now / 1000 });
     this.ran = true;
     this.runs += 1;
     this.frames += 1;
@@ -1272,7 +1249,7 @@ export class CopyRowsTable {
     this.layoutAt.outs = chunks * 2;
     this.layoutAt.headers = chunks * 2 + outs * 2;
     releaseStorage(this.renderer, [this.data]);
-    this.data = makeBuffer('uint', this.layoutAt.headers + heads, 'data');
+    this.data = selectBuffer('uint', this.layoutAt.headers + heads, 'data');
     this.generation += 1;
     this.dataSpans.clear();
     for (const set of this.sets.values()) {
@@ -1287,7 +1264,7 @@ export class CopyRowsTable {
     if (this.floatPlaces.size > this.floats.count) {
       const was = this.floats.array as Float32Array;
       releaseStorage(this.renderer, [this.floats]);
-      this.floats = makeBuffer('float', this.floatPlaces.size, 'floats');
+      this.floats = selectBuffer('float', this.floatPlaces.size, 'floats');
       // Kept where they were: only what changes from here on is written again.
       (this.floats.array as Float32Array).set(was);
       this.floatSpans.clear();
@@ -1402,19 +1379,9 @@ export class CopyRowsTable {
     if (spans.flush(this.floats)) this.changed = true;
   }
 
-  private ensureCounters(n: number): void {
-    if (n <= this.tally.count) return;
-    releaseStorage(this.renderer, [this.tally, this.counts]);
-    const size = grownCapacity(this.tally.count, n, 16);
-    this.tally = makeBuffer('uint', size, 'tally');
-    this.counts = makeBuffer('uint', size, 'counts');
-    this.dropReadback();
-    this.generation += 1;
-  }
-
   /** The counts the draws read (the front count of an output, for a shadow camera's place → order). */
   get countsBuffer(): StorageBufferAttribute {
-    return this.counts;
+    return this.passes.counts;
   }
 
   /** Per-draw table, range-to-row lookup and static indirect argument buffers. */
@@ -1446,7 +1413,7 @@ export class CopyRowsTable {
       k.rows += o.rows.length;
       k.lists += 1;
     }
-    const bytes = (this.data.count + this.floats.count + this.tally.count + this.counts.count) * 4 + this.drawTable.bytes() + (this.readback?.maxByteLength ?? 0);
+    const bytes = (this.data.count + this.floats.count) * 4 + this.passes.bytes + this.drawTable.bytes() + (this.readback?.maxByteLength ?? 0);
     const r = this.read;
     const gp = this.geometryPools.stats();
     return { ...n, shared, models: this.shares.size, inView: r.inView, listed: r.listed, triangles: r.triangles, levels: r.levels, cover: { ...c, inView: r.coverInView, triangles: r.coverTriangles }, bytes, runs: this.runs, skipped: this.skipped, selectionWrites: { ...this.lastWrites }, poolBytes: gp.poolBytes, poolFree: gp.poolFree, poolChunks: gp.poolChunks, mergedPath: this.mergedPath };
@@ -1459,10 +1426,10 @@ export class CopyRowsTable {
     let slots = 0;
     for (const [, i] of outputs) slots = Math.max(slots, i + 1);
     const bytes = slots * 2 * 4;
-    this.readback ??= new ReadbackBuffer(this.counts.count * 4);
+    this.readback ??= new ReadbackBuffer(this.countsBuffer.count * 4);
     const target = this.readback;
     this.reading = true;
-    void readbackOwner('occlusion', () => this.renderer.getArrayBufferAsync(this.counts as never, target as never, 0, bytes))
+    void readbackOwner('occlusion', () => this.renderer.getArrayBufferAsync(this.countsBuffer as never, target as never, 0, bytes))
       .then(() => {
         if (target.buffer === null) return;
         const a = new Uint32Array(target.buffer, 0, slots * 2);
@@ -1508,16 +1475,10 @@ export class CopyRowsTable {
     this.clear();
     this.drawTable.dispose();
     this.geometryPools.dispose();
-    disposeCopyKernels(this.kernels);
-    this.kernels = null;
-    releaseStorage(this.renderer, [this.data, this.floats, this.tally, this.counts]);
+    this.passes.dispose();
+    releaseStorage(this.renderer, [this.data, this.floats]);
     this.dropReadback();
   }
-}
-
-function disposeCopyKernels(k: SelectKernels | null): void {
-  if (k === null) return;
-  for (const n of [k.select, k.outputs, k.rows]) (n as { dispose?: () => void }).dispose?.();
 }
 
 /** The copies and the state of a set or a share given back. */
@@ -1640,12 +1601,6 @@ function writeSetCopies(host: CopyRowsHost, set: CopySet, m: Float32Array): bool
   else for (let i = 0; i + 1 < ranges.length; i += 2) host.dirtyMatrices((set.copies + ranges[i]!) * COPY_ROW_FLOATS, (set.copies + ranges[i + 1]!) * COPY_ROW_FLOATS);
   set.copied = set.src.copiesVersion;
   return ranges === null || ranges.length > 0;
-}
-
-function makeBuffer(type: 'uint' | 'float', n: number, name: string): StorageBufferAttribute {
-  const a = new StorageBufferAttribute(type === 'uint' ? new Uint32Array(n) : new Float32Array(n), 1);
-  a.name = `tl-copy-rows-${name}`;
-  return a;
 }
 
 /** Update a row's linear RGB tint in the per-draw table (skipped when freed or unchanged). */

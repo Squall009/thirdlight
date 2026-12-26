@@ -15,6 +15,7 @@ import type { CameraViewInfo } from '@thirdlight/runtime';
 import { frameArbiter, threadProfiler as P } from '@thirdlight/shared';
 import { applyStampedCut, coverReach } from './stamped-draw-cut';
 
+import { PRECOMPILE_STALL_MS } from './adapter-types';
 import { putBackOnThrow, type OwnTargetRenderer } from './own-target-draw';
 import { buildPacerOf } from './build-pacer';
 import { CameraSteps } from './camera-steps';
@@ -159,6 +160,8 @@ export class AdapterFrame {
   };
   private pendingPipelines = 0;
   private syncCompileJob: Precompile | null = null;
+  /** Since when the first picture waits for its stored copies alone. */
+  private copiesSince: number | null = null;
 
   get pipelinesReady(): boolean {
     return this.pendingPipelines === 0;
@@ -327,6 +330,14 @@ export class AdapterFrame {
     return live;
   }
 
+  /**
+   * The first picture has its stored copies in it: it waits for the programs that pick them, built beside those of the
+   * start, as long as for a compile that has stopped moving (these say nothing of how far they are).
+   */
+  private copiesHold(now: number): boolean {
+    return !this.drawn && this.p.occlusion.copiesComing && now - (this.copiesSince ??= now) < PRECOMPILE_STALL_MS;
+  }
+
   /** The start's content is still on its way: the first present waits for it. */
   private readonly startHeld = (): boolean => !this.p.models.startIn || this.p.level.clipped?.holdsStart() === true || this.p.sprites?.holdsStart === true;
 
@@ -407,7 +418,7 @@ export class AdapterFrame {
       voxelWorldDecalsOf(p.scene)?.beforePrograms?.();
       const heldByPrecompile =
         !force &&
-        p.precompile.holds(
+        (p.precompile.holds(
           this.startHeld,
           p.state.camera === null
             ? null
@@ -454,7 +465,7 @@ export class AdapterFrame {
               },
           shadows,
           chainPrecompile,
-        );
+        ) || this.copiesHold(performance.now()));
       if (!force && !heldByPrecompile && this.syncCompileJob !== null) {
         this.syncCompileJob = null;
         setPrecompileSyncBuild(renderer as unknown as object, false);

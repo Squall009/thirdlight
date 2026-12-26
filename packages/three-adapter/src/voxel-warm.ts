@@ -161,7 +161,7 @@ export function voxelGroundWarm(root: THREE.Object3D, materials: readonly THREE.
 }
 
 /** The scene `o` hangs in (null: none). */
-function sceneOf(o: THREE.Object3D): THREE.Object3D | null {
+export function sceneOf(o: THREE.Object3D): THREE.Object3D | null {
   let at: THREE.Object3D | null = o;
   while (at !== null && (at as THREE.Scene).isScene !== true) at = at.parent;
   return at;

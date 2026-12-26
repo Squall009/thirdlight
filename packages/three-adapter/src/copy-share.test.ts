@@ -168,13 +168,13 @@ function selectOnPage(s: Stage): { emitted: Emitted[]; outputs: { level: number;
   const t = (s.occ as unknown as { copyRows: unknown }).copyRows as {
     data: { array: Uint32Array };
     floats: { array: Float32Array };
-    uniforms: Record<string, { value: unknown; array?: THREE.Vector4[] }>;
+    passes: { uniforms: Record<string, { value: unknown; array?: THREE.Vector4[] }> };
     frameOutputs: { index: number; rows: { level: number; copies: number }[] }[];
   };
   const m = ((s.occ as unknown as { pools: { matrices: { array: Float32Array } } }).pools.matrices.array);
   const d = t.data.array;
   const f = t.floats.array;
-  const u = t.uniforms;
+  const u = t.passes.uniforms;
   const chunks = u['chunkCount']!.value as number;
   const headersAt = u['headersAt']!.value as number;
   const eye = u['eye']!.value as THREE.Vector3;

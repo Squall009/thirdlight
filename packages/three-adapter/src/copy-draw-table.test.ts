@@ -30,6 +30,7 @@ import { InstanceOcclusion } from './occlusion-instances';
 import { rowMergeFromUrl, selectCopyMergedPath, type CopyMergedPath } from './occlusion-instances-rule';
 import { RangeAllocator } from './range-allocator';
 import { computeWgsl, litScene, wgslOf, wgslRenderer } from './test-wgsl';
+import { kernelsOf } from './two-pass-fixture';
 
 const LAYOUT = {
   stride: 12,
@@ -591,7 +592,7 @@ describe('per-draw table WGSL', () => {
     camera.updateMatrixWorld(true);
     occ.update([], camera, undefined, null);
 
-    const kernel = (occ as unknown as { kernel(...a: unknown[]): { node: unknown } }).kernel.bind(occ);
+    const kernel = kernelsOf(occ);
     const early = computeWgsl(kernel('early', null, false, false, true).node);
     expect(early).toMatch(/min\( \w+, \w+ \)/);
     const storages = (wgsl: string): number => (wgsl.match(/var<storage/g) ?? []).length;

@@ -13,7 +13,10 @@
  *   so the culled lists and the depth pyramid of the frame's first pass are
  *   ready), they are drawn into the target with the frame's camera: a node
  *   box a node, culled and depth-rejected as before, the nearest hit kept by
- *   the target's depth.
+ *   the target's depth. The shade names the pass as its own
+ *   (own-target-draw.ts), so a precompile of the shade builds the march's
+ *   program too, for this scene and this target; the precompile itself
+ *   draws nothing here.
  * - **The texel** ({@link packFarVisibility}): the hit's brick (its atlas
  *   region, a byte an axis in bricks), the hit in that brick's cells (12 bits
  *   an axis), its view depth, the face the ray entered the brick by (the
@@ -40,10 +43,12 @@ import { DISTANCE_BRICK_CELLS, FAR_BRICK_LIP_CELLS, VOXEL_SIZE_M, type FloatingO
 import { INSTANCE_CULLER_KEY } from './attribute-instancing';
 import { cameraRelative, cameraRelativeModelView } from './camera-relative';
 import type { N } from './effects-tsl';
-import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
+import { collectsDraws } from './node-builds';
+import { drawIntoOwnTarget, OWN_PASS_KEY, type OwnPass, type OwnTargetRenderer } from './own-target-draw';
 import { OWN_MOTION_KEY, worldMotion } from './motion-vectors';
 import { AFTER_PYRAMID_KEY, wantPyramidPath } from './occlusion-passes';
 import { drawInPart, textureSizeOf, type TargetRoom } from './picture-part';
+import { oneByProgramKey, programKeyOf } from './program-warmer';
 import { markOwnMatrices } from './scene-matrices';
 import { texelTexture } from './texel-texture-node';
 import { FAR_PAGE_CELLS, faceOfCode, INSIDE_FACE_CODE, type FarBrickTextures } from './voxel-far-brick-field';
@@ -52,6 +57,7 @@ import type { FarFineShade } from './voxel-far-fine-shade';
 import { VOLUME_READ_KEY } from './voxel-light-volume-layout';
 import { LOCAL_LIGHTS_KEY } from './local-lights';
 import { SUN_FIELD_NORMAL_KEY } from './voxel-sun-field';
+import { sceneOf } from './voxel-warm';
 
 const TSL: N = TSLTyped;
 const { Discard, Fn, If, cameraProjectionMatrixInverse, cameraViewMatrix, cameraWorldMatrix, clamp, context, float, floor, int, ivec2, mod, normalize, positionGeometry, positionView, property, round, screenCoordinate, uniform, vec3, vec4 } = TSL;
@@ -75,6 +81,8 @@ export const FAR_VIS_FACE_SCALE = 4096;
 const FACE_SCALE = FAR_VIS_FACE_SCALE;
 /** What a fine brick's hit adds to its face code (face codes are 1–7). */
 export const FAR_VIS_FINE_CODE = 8;
+
+const NONE_BUILT: ReadonlySet<string> = new Set();
 
 /** A far hit as the visibility texel holds it. */
 export interface FarVisibilityHit {
@@ -293,10 +301,11 @@ export class FarVisibility {
     quad.visible = false;
     // Drawn after the frame's depth pyramid (the march it starts reads it), in the frame's second pass.
     quad.userData[AFTER_PYRAMID_KEY] = true;
+    quad.userData[OWN_PASS_KEY] = { scene: this.scene, target: this.target, draws: (frame) => this.programs(frame) } satisfies OwnPass;
     quad.onBeforeRender = (renderer, scene, camera) => {
       quad.matrixWorld.copy(camera.matrixWorld);
       this.fine.frame(camera, this.source, this.origin);
-      this.draw(renderer as unknown as FarVisibilityRenderer, scene, camera);
+      if (!collectsDraws(renderer)) this.draw(renderer as unknown as FarVisibilityRenderer, scene, camera);
     };
     this.shade = quad;
   }
@@ -316,7 +325,22 @@ export class FarVisibility {
 
   /** Shown while it has brick groups to draw. */
   update(): void {
-    this.shade.visible = this.root.children.length > 0;
+    const shown = this.root.children.length > 0;
+    // Asked for before its first draw: the march's program is built ahead of it, for the lists the culler draws it by.
+    const scene = shown && !this.shade.visible ? sceneOf(this.shade) : null;
+    if (scene !== null) wantPyramidPath(scene);
+    this.shade.visible = shown;
+  }
+
+  /** The culler is the frame's scene's: the brick draws find it through their own scene. */
+  private follow(frame: THREE.Object3D): void {
+    this.scene.userData[INSTANCE_CULLER_KEY] = frame.userData[INSTANCE_CULLER_KEY];
+  }
+
+  /** One brick draw for each program they are drawn with. */
+  private programs(frame: THREE.Object3D): THREE.Object3D[] {
+    this.follow(frame);
+    return oneByProgramKey(this.root.children as THREE.Mesh[], programKeyOf, NONE_BUILT);
   }
 
   /** The march into the target, for `camera` in the frame drawing into the renderer's target now. */
@@ -332,8 +356,7 @@ export class FarVisibility {
     this.target.setSize(w, h);
     this.sync();
     this.motion();
-    // The culler and the pyramid path are the frame's scene's: the brick draws find them through their own scene.
-    this.scene.userData[INSTANCE_CULLER_KEY] = scene.userData[INSTANCE_CULLER_KEY];
+    this.follow(scene);
     if ((scene as THREE.Scene).overrideMaterial == null) wantPyramidPath(scene);
     r.getClearColor(this.clear);
     const alpha = r.getClearAlpha();

@@ -37,12 +37,18 @@ coming in up to half a minute late where the driver needs over three seconds for
 of cause 6: every lit program built twice as a game started, its first pictures black but for a few draws (D2184); one
 with the fix of cause 7: changes of the world piling up on pages far below 12 frames a second, as in software graphics
 (D1937). And a block world's ground, gone for a second when its pieces were first drawn together (D2185), and whatever got
-another look, gone while the driver still made that (D2186).
+another look, gone while the driver still made that (D2186). What cause 1 had left out is done too: a start made nine
+programs at once, one of them for seconds with the page standing still (D2188), and effects prepared ahead made theirs
+that way when pictures were scarce (D2189); the player's character and the far landscape are in the first picture now
+(D2187).
 Left open: a sky picture's colours step at both ends of a fade in a look without effects
 (D1917); three smaller single steps (D1930).
 
 ## To measure on hardware
 
+- **A start** (all tiers; D2187, D2188): a game with a block world, grass and a character, first with the browser's
+  shader cache empty, then with it filled. The time to the first picture and to the second, the longest gap between two
+  in the first ten seconds, and what the first one shows: whether sky and character are seen before the ground near by.
 - **1, programs built beside the frames** (all tiers): the first walk through a town after a cold start, and the first
   lamp, reflection, ripple and step into fog. The longest gap between two frames, `programsAfterReady`, and whether a
   shadow or a light is seen to come late (a few frames is what the change allows).

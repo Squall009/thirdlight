@@ -48,8 +48,13 @@ const PHONE_FORMATS = /^WEBGL_compressed_texture_(astc|etc1?)$/;
  * well (Apple's chips in a Mac), and the loader likes those better: a colour
  * picture would come as one of two, by its alpha, and any other as a third,
  * where pictures that share an array (a voxel map's slots) must have one.
+ *
+ * `letGo` once everything was asked: a context left to the garbage collector
+ * is let go in the middle of a collection, which then waits for all the
+ * graphics process was asked before (at a start its programs: seconds, with
+ * the page standing still).
  */
-export function textureSupport(): { isWebGPURenderer: false; extensions: { has(name: string): boolean; get(name: string): unknown } } {
+export function textureSupport(): { isWebGPURenderer: false; extensions: { has(name: string): boolean; get(name: string): unknown }; letGo(): void } {
   const doc = (globalThis as { document?: { createElement(tag: string): { getContext(kind: string): unknown } } }).document;
   // A worker (the editor's thumbnails) has no document: an OffscreenCanvas asks the same GPU.
   const Offscreen = (globalThis as { OffscreenCanvas?: new (w: number, h: number) => { getContext(kind: string): unknown } }).OffscreenCanvas;
@@ -57,7 +62,11 @@ export function textureSupport(): { isWebGPURenderer: false; extensions: { has(n
   const gl = canvas?.getContext('webgl2') as { getExtension(name: string): unknown } | null | undefined;
   const get = (name: string): unknown => (gl ? gl.getExtension(name) : null);
   const bc7 = get('EXT_texture_compression_bptc') !== null;
-  return { isWebGPURenderer: false, extensions: { has: (name) => !(bc7 && PHONE_FORMATS.test(name)) && get(name) !== null, get } };
+  return {
+    isWebGPURenderer: false,
+    extensions: { has: (name) => !(bc7 && PHONE_FORMATS.test(name)) && get(name) !== null, get },
+    letGo: () => (get('WEBGL_lose_context') as { loseContext(): void } | null)?.loseContext(),
+  };
 }
 
 /** three's loader on workers of ours. */
@@ -146,7 +155,9 @@ export function transcoderReady(loader: KTX2Loader): Promise<void> {
 function sharedDecoder(decoderBase: string): Decoder {
   if (shared !== null && shared.base === decoderBase) return shared;
   shared?.loader.dispose();
-  const made = (shared = openDecoder(decoderBase, textureSupport(), workersNow));
+  const support = textureSupport();
+  const made = (shared = openDecoder(decoderBase, support, workersNow));
+  support.letGo();
   // A model's images come to the loader itself: each is a texture of the size its file says.
   (made.loader as unknown as LoaderSteps)._createTexture = (buffer) => decoded(made, buffer, [ktx2Size(new Uint8Array(buffer))]);
   return made;

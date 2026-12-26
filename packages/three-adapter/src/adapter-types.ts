@@ -331,6 +331,13 @@ export const PRECOMPILE_WAIT_MS = 20_000;
 export const PRECOMPILE_STALL_MS = 3_000;
 
 /**
+ * How long after a start's own programs are there the first picture still waits for what else is handed over kept from
+ * the frames (ms): what came while they were built (the player's character) is in it, and content that goes on
+ * streaming in does not put it off.
+ */
+export const FIRST_PICTURE_LATE_MS = 1_000;
+
+/**
  * The present's hold a quality change aims at (ms): while the voxel worlds' draws (surfaces in every pass, kit pieces,
  * far draws) are built in their first groups the last picture stays; then frames present while the rest is built in
  * the background, hidden until built. A hold longer than this is counted (`qualityHoldsOver`); one past

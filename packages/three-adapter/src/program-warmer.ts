@@ -57,7 +57,6 @@ import { graphBankOf } from './graph-share';
 import { LOCAL_LIGHTS_KEY } from './local-lights';
 import { OWN_PREVIOUS_POSITION_KEY } from './motion-vectors';
 import { SHARED_MATERIAL_KEY } from './node-materials';
-import { AFTER_PYRAMID_KEY } from './occlusion-passes';
 import { SEE_THROUGH_KEY } from './see-through';
 import { shadowSourceKeyOf } from './shadow-source';
 import { SKIN_POOL_KEY } from './skin-palettes';
@@ -445,12 +444,14 @@ export interface ProgramWarmerDeps {
   generation?(): number;
   /** Ask for a precompile of the scene before the next present. */
   want(): void;
-  /** Ask for precompiles of these objects alone, one a group, before the next present (absent: `want`). */
-  wantGroups?(groups: readonly (readonly THREE.Object3D[])[]): void;
+  /** Ask for precompiles of these objects alone, one a group, before the next present, or meanwhile where frames present (absent: `want`). */
+  wantGroups?(groups: readonly (readonly THREE.Object3D[])[], done?: (ok?: boolean) => void): void;
   /** Ask for precompiles of these objects alone, one a group, while frames present, `first` ahead of those that wait (absent: as `wantGroups`). */
   wantBackground?(groups: readonly (readonly THREE.Object3D[])[], done?: (ok?: boolean) => void, first?: boolean): void;
   /** Whether frames present and go on without what is being built (absent: the picture may wait for it). */
   goesOn?(): boolean;
+  /** Whether the first picture is still to come and waits for what held draws keep from it ({@link WarmDraw.keeps}; absent: it does not). */
+  starting?(): boolean;
   /** These are in the frames again, which a held draw kept from them until now ({@link WarmDraw.keeps}). */
   shown?(objects: readonly THREE.Object3D[]): void;
   /**
@@ -507,9 +508,10 @@ export function programsStateOf(gateIdle: boolean, s: Pick<ProgramWarmerStats, '
   return s.waiting === s.waitingFar && s.waiting > 0 && gateIdle ? 'far' : 'waiting';
 }
 
-/** A group handed to the gate: built once the gate reports it (`done`). */
+/** A group handed to the gate: built once the gate reports it (`done`), for the programs of the generation it was handed in. */
 interface Handed {
   built: boolean;
+  readonly gen: number;
 }
 
 /** An object handed in a group, with the held draw it came from (and others that wait for its build). */
@@ -533,10 +535,8 @@ export class ProgramWarmer {
   private readonly fgColourBuilt = new Set<string>();
   /** Precompile generation `fgColourBuilt` applies to. */
   private builtGeneration = -1;
-  /** Foreground colour keys queued or compiling until the gate goes idle (avoids duplicate compiles across frames). */
-  private readonly fgColourPending = new Set<string>();
-  /** Generation active when the current `fgColourPending` batch started. */
-  private fgColourPendingGen = -1;
+  /** Foreground colour keys queued or compiling, each with the group that builds it (avoids duplicate compiles across frames). */
+  private readonly fgColourPending = new Map<string, Handed>();
   /** Representative foreground drawables for plain-keyed kinds so a lighting rebuild re-warms hidden or culled draws too. */
   private readonly fgColourReps = new Map<string, THREE.Object3D>();
   /** Background colour keys currently compiling, mapped to the group mark building each. */
@@ -553,7 +553,7 @@ export class ProgramWarmer {
   /**
    * The groups each held draw waits for (its own, and a group another draw handed that builds a key it skipped):
    * shown once they are built, whatever the draws handed before it still wait for. A draw absent waits for the gate
-   * to be idle (a whole precompile, or held colour groups).
+   * to be idle (a whole precompile).
    */
   private readonly waits = new Map<WarmDraw, Handed[]>();
 
@@ -629,11 +629,8 @@ export class ProgramWarmer {
       this.waits.clear();
       for (const k of this.shadowPending.keys()) this.shadowBuilt.add(k);
       this.shadowPending.clear();
-      if (!genChanged && this.fgColourPendingGen === gen) {
-        for (const k of this.fgColourPending) this.fgColourBuilt.add(k);
-      }
+      for (const [k, h] of this.fgColourPending) if (h.gen === gen) this.fgColourBuilt.add(k);
       this.fgColourPending.clear();
-      this.fgColourPendingGen = -1;
       this.bgColourPending.clear();
     }
     // Draws whose groups are all built: drawn this frame though the gate still builds others.
@@ -655,9 +652,11 @@ export class ProgramWarmer {
   /** The draws handed over since the last frame: held, and their groups handed to the gate. */
   private handOver(): void {
     let whole = false;
-    let fgQueued = false;
-    const objects: THREE.Object3D[] = [];
     // Each group's objects with the draw they came from (a group may hold several draws' objects).
+    const front: Owned[] = [];
+    const frontByKey = new Map<string, Owned>();
+    // Kept from the frames until it is built: in the first picture all the same, which waits for it.
+    const hidden: Owned[] = [];
     const behind: Owned[] = [];
     // What is missing from the picture until it is built: ahead of what is only on its way into it.
     const awaited: Owned[] = [];
@@ -687,16 +686,17 @@ export class ProgramWarmer {
         this.held.push(d);
         drawn.push(d);
         if (!this.waits.has(d)) this.waits.set(d, []);
+        const to = d.kind === 'first-draw' ? awaited : d.keeps !== undefined && d.keeps.length > 0 ? hidden : behind;
         // A program awaited by a draw is keyed by what reaches the object, which its own key does not say.
         if (d.kind === 'rebuild' || d.kind === 'decals' || d.kind === 'first-draw') {
-          for (const o of own) (d.kind === 'first-draw' ? awaited : behind).push({ o, d });
+          for (const o of own) to.push({ o, d });
           handedCount = own.length;
         } else {
           for (const o of own) {
             const key = colourKeyOf(o, d.kind);
             if (key !== null) {
               const inflight = this.bgColourPending.get(key);
-              if (inflight !== undefined) {
+              if (inflight?.gen === gen) {
                 this.waits.get(d)?.push(inflight);
                 continue;
               }
@@ -707,9 +707,9 @@ export class ProgramWarmer {
               }
               const entry: Owned = { o, d, key };
               bgByKey.set(key, entry);
-              behind.push(entry);
+              to.push(entry);
             } else {
-              behind.push({ o, d });
+              to.push({ o, d });
             }
             handedCount += 1;
           }
@@ -718,41 +718,34 @@ export class ProgramWarmer {
       } else {
         if (d.kind === 'rebuild') {
           this.fgColourBuilt.clear();
-          const toCompile: THREE.Object3D[] = [];
           const seenKeys = new Set<string>();
+          const compile = (o: THREE.Object3D, key: string | null): void => {
+            const entry: Owned = key === null ? { o, d } : { o, d, key };
+            if (key !== null) {
+              seenKeys.add(key);
+              frontByKey.set(key, entry);
+            }
+            front.push(entry);
+            handedCount += 1;
+          };
           for (const o of own) {
             const key = colourKeyOf(o, 'model');
-            if (key !== null) {
-              this.rememberObjectKey(o, key);
-              if (seenKeys.has(key)) continue;
-              seenKeys.add(key);
-              if (this.fgColourPending.size === 0) this.fgColourPendingGen = gen;
-              this.fgColourPending.add(key);
-            }
-            toCompile.push(o);
+            if (key !== null) this.rememberObjectKey(o, key);
+            if (key === null || !seenKeys.has(key)) compile(o, key);
           }
           for (const [repKey, repObj] of this.fgColourReps) {
-            if (!isAttachedToScene(repObj)) {
-              this.fgColourReps.delete(repKey);
-              continue;
-            }
-            if (seenKeys.has(repKey)) continue;
-            seenKeys.add(repKey);
-            if (this.fgColourPending.size === 0) this.fgColourPendingGen = gen;
-            this.fgColourPending.add(repKey);
-            toCompile.push(repObj);
+            if (!isAttachedToScene(repObj)) this.fgColourReps.delete(repKey);
+            else if (!seenKeys.has(repKey)) compile(repObj, repKey);
           }
-          if (toCompile.length === 0) {
+          if (handedCount === 0) {
             this.release(d);
             continue;
           }
-          fgQueued = true;
           this.held.push(d);
           drawn.push(d);
           if (!this.waits.has(d)) this.waits.set(d, []);
-          objects.push(...toCompile);
-          handedCount = toCompile.length;
         } else {
+          const waits: Handed[] = [];
           let waitsOnPending = false;
           for (const o of own) {
             const key = colourKeyOf(o, d.kind);
@@ -765,46 +758,52 @@ export class ProgramWarmer {
                 }
               }
               if (this.fgColourBuilt.has(key)) continue;
-              if (this.fgColourPending.has(key)) {
-                waitsOnPending = true;
+              waitsOnPending = true;
+              const inflight = this.fgColourPending.get(key);
+              if (inflight?.gen === gen) {
+                waits.push(inflight);
                 continue;
               }
-              if (this.fgColourPending.size === 0) this.fgColourPendingGen = gen;
-              this.fgColourPending.add(key);
+              const sameFrame = frontByKey.get(key);
+              if (sameFrame !== undefined) {
+                if (sameFrame.d !== d) (sameFrame.also ??= []).push(d);
+                continue;
+              }
             }
             waitsOnPending = true;
-            objects.push(o);
+            const entry: Owned = key === null ? { o, d } : { o, d, key };
+            if (key !== null) frontByKey.set(key, entry);
+            front.push(entry);
             handedCount += 1;
           }
           if (!waitsOnPending && own.length > 0) {
             this.release(d);
             continue;
           }
-          fgQueued = true;
           this.held.push(d);
           drawn.push(d);
-          if (!this.waits.has(d)) this.waits.set(d, []);
+          this.waits.set(d, waits);
         }
       }
       if (d.kind !== undefined && handedCount > 0) this.handed[d.kind] = (this.handed[d.kind] ?? 0) + handedCount;
     }
     this.fresh = [];
-    // A whole precompile or held colour groups: the draws wait for the gate to be idle.
-    const waitIdle = whole || fgQueued;
-    if (waitIdle) for (const d of drawn) this.waits.delete(d);
+    // A whole precompile: the draws wait for the gate to be idle.
+    if (whole) for (const d of drawn) this.waits.delete(d);
     const hand = (
       list: readonly Owned[],
       size: number,
       ask: (groups: THREE.Object3D[][], done: (i: number, ok?: boolean) => void) => void,
-      pending?: { readonly map: Map<string, Handed>; readonly built?: Set<string> },
+      // `lent`: the scene's own draws, which it lets go itself.
+      o: { readonly pending?: Map<string, Handed>; built?(key: string): void; readonly lent?: true } = {},
     ): void => {
       if (list.length === 0) return;
       const groups = groupsOf(list, size);
-      const marks = groups.map((): Handed => ({ built: false }));
+      const marks = groups.map((): Handed => ({ built: false, gen }));
       groups.forEach((g, i) => {
         for (const { d, also, key } of g) {
           for (const w of [d, ...(also ?? [])]) this.waits.get(w)?.push(marks[i]!);
-          if (pending !== undefined && key !== undefined) pending.map.set(key, marks[i]!);
+          if (key !== undefined) o.pending?.set(key, marks[i]!);
         }
       });
       this.groups += groups.length;
@@ -812,32 +811,37 @@ export class ProgramWarmer {
         groups.map((g) => g.map((x) => x.o)),
         (i, ok = true) => {
           marks[i]!.built = true;
-          for (const { o, d, also, key } of groups[i]!) {
+          for (const { o: object, d, also, key } of groups[i]!) {
             // Let go while its program waited or was built: what the build made for the draw itself goes as it did.
-            if (!d.alive() && also?.some((w) => w.alive()) !== true) o.dispose();
-            if (pending === undefined || key === undefined) continue;
-            if (pending.map.get(key) === marks[i]) pending.map.delete(key);
-            if (ok) pending.built?.add(key);
+            if (o.lent !== true && !d.alive() && also?.some((w) => w.alive()) !== true) object.dispose();
+            // Handed again meanwhile, for other lights: that build is the one to wait for.
+            if (key === undefined || o.pending?.get(key) !== marks[i]) continue;
+            o.pending!.delete(key);
+            if (ok) o.built?.(key);
           }
         },
       );
     };
     const live = this.deps.goesOn?.() === true;
+    // The first picture waits for what is kept from the frames, so that it is in it: nothing presents meanwhile.
+    const first = this.deps.starting?.() === true;
     hand(shadows, live ? WARM_SET_SHADOW_GROUP_DRAWS : WARM_SHADOW_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantShadows!([x], live, (ok) => done(i, ok))));
     // A precompile holds the present while it runs: asked for only when something needs it.
     if (whole) this.deps.want();
-    if (objects.length > 0) {
-      const groups = groupsOf(objects);
-      this.groups += groups.length;
-      this.deps.wantGroups!(groups);
-    }
+    hand(front, WARM_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantGroups!([x], (ok) => done(i, ok))), {
+      pending: this.fgColourPending,
+      built: (key) => void (gen === this.builtGeneration && this.fgColourBuilt.add(key)),
+      lent: true,
+    });
     // Colour first, then the sets' shadow groups: the gate builds in this order, so a set whose key comes early shows
     // before the burst's later keys are built.
     hand(awaited, 1, (g, done) => {
       for (let i = g.length - 1; i >= 0; i -= 1) this.deps.wantBackground!([g[i]!], (ok) => done(i, ok), true);
     });
-    hand(behind, WARM_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantBackground!([x], (ok) => done(i, ok))), { map: this.bgColourPending });
-    hand([...setShadows.values()], WARM_SET_SHADOW_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantShadows!([x], true, (ok) => done(i, ok))), { map: this.shadowPending, built: this.shadowBuilt });
+    const colours = { pending: this.bgColourPending };
+    hand(hidden, WARM_GROUP_DRAWS, (g, done) => g.forEach((x, i) => (first ? this.deps.wantGroups!([x], (ok) => done(i, ok)) : this.deps.wantBackground!([x], (ok) => done(i, ok)))), colours);
+    hand(behind, WARM_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantBackground!([x], (ok) => done(i, ok))), colours);
+    hand([...setShadows.values()], first ? WARM_SHADOW_GROUP_DRAWS : WARM_SET_SHADOW_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantShadows!([x], !first, (ok) => done(i, ok))), { pending: this.shadowPending, built: (key) => void this.shadowBuilt.add(key) });
   }
 
   /** A held draw's programs are built: drawn as its view says from this frame (counted; an instance set's wait read). */
@@ -903,9 +907,8 @@ function isAttachedToScene(o: THREE.Object3D): boolean {
 }
 
 /**
- * The visible drawables below `scene` that a frame of `camera` may draw (none rendered elsewhere, nor after the pyramid,
- * whose `onBeforeRender` performs a nested render), in or out of its view. `first`: none before it has its colour
- * program (always so where the program cannot be told by a key).
+ * The visible drawables below `scene` that a frame of `camera` may draw (none rendered elsewhere), in or out of its
+ * view. `first`: none before it has its colour program (always so where the program cannot be told by a key).
  */
 export function eachSceneDrawable(scene: THREE.Object3D, camera: THREE.Camera | undefined, visit: (o: THREE.Object3D, first: boolean) => void): void {
   const seen = new Set<string>();
@@ -913,7 +916,7 @@ export function eachSceneDrawable(scene: THREE.Object3D, camera: THREE.Camera | 
     if (!o.visible) return;
     const d = o as THREE.Object3D & { isMesh?: boolean; isLine?: boolean; isPoints?: boolean; isSprite?: boolean };
     const isDrawable = d.isMesh === true || d.isLine === true || d.isPoints === true || d.isSprite === true;
-    if (isDrawable && o.userData[DRAWN_ELSEWHERE_KEY] !== true && o.userData[AFTER_PYRAMID_KEY] !== true && (camera === undefined || o.layers.test(camera.layers))) {
+    if (isDrawable && o.userData[DRAWN_ELSEWHERE_KEY] !== true && (camera === undefined || o.layers.test(camera.layers))) {
       const key = colourKeyOf(o, 'model');
       visit(o, key === null || !seen.has(key));
       if (key !== null) seen.add(key);
@@ -932,8 +935,7 @@ export function dedupedSceneDrawables(scene: THREE.Object3D, camera?: THREE.Came
 
 /**
  * Collect currently visible drawables below `scene` synchronously at call time
- * (deduplicated by colour program key, excluding post-pyramid draws whose
- * `onBeforeRender` performs a nested render) as a foreground `rebuild` draw so
+ * (deduplicated by colour program key) as a foreground `rebuild` draw so
  * draws compiled before a scene-wide light joined are re-warmed against the
  * new light set.
  */

@@ -901,7 +901,8 @@ page in the same commit.
   a bank's detail noise or wake (the march's only). Looked at: pictures L64–L66 (plan-51 §9 "51.6").
 - **Bricks**: 8³ cells with 9³ distance samples, 4³ bricks a node, a node 32³ cells of its level; two 3D
   atlases; drawn through a **visibility target** (brick id and depth) and **one deferred shade** with fog by
-  the hit's depth; node boxes are rows of the **culled-instance table** (frustum and depth pyramid in compute,
+  the hit's depth (the shade names that pass as its own, `own-target-draw.ts` `OWN_PASS_KEY`: whoever builds its program
+  ahead builds the bricks' too, for their target); node boxes are rows of the **culled-instance table** (frustum and depth pyramid in compute,
   indirect draws); what is seen feeds back to what is built. Occlusion `auto` takes the depth pyramid wherever a
   far field draws: at low on Iris Xe it cut the GPU frame from 15–20 to about 9 ms in the town and at the demo's
   start, for 1–6 ms of page time inside the page's own frame (plan-53 §9 "53.5").
@@ -958,7 +959,8 @@ page in the same commit.
   column round the camera (the sky heights, 0.5 m columns over 512 m; the far field's drawn bricks, 4 m columns over
   4 km), marched toward the sun in compute into two shade lines a column (every caster's; those past the map's reach),
   read by the key light's shadow node (near draws at their vertices, the far field's one shade at its pixels), the map
-  fading into them across its edge (`voxel-sun-field.ts`, `sun-heights.ts`; the tier's `voxelSunSteps`). The far
+  fading into them across its edge (`voxel-sun-field.ts`, `sun-heights.ts`; the tier's `voxelSunSteps`); until the
+  march's program is there and every row was marched once, the map alone shades. The far
   field's one shade lights every light at its hit. It casts nothing into the maps and carries baked occlusion. Sky
   occlusion and bounce from voxels come only from **the lighting store**, which is the **voxel light volume** (owner's choice
   after the 46e-a A/B; the surface cache's voxel port and the hybrid were removed, code at tag `ab-46e-a`), **on at
@@ -1108,7 +1110,12 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   gate; far draws' programs are not waited for while that world's far cache is being built), named `programs` in a
   `scene_ready_timeout`; a game's loading screen held on ready covers those builds. Start compiles deduplicate visible
   scene drawables by structural shader key (`dedupedSceneDrawables`), build node programs synchronously before the
-  first present (`setPrecompileSyncBuild`), and chain queued held groups before releasing the frame. The program
+  first present (`setPrecompileSyncBuild`), leave their pipelines to the driver's threads while the next held group is
+  built (`pipelinesLeft`), and chain queued held groups before releasing the frame, which waits for the last pipeline.
+  The first picture also has in it what is kept from the frames until its programs are there (a character's batch) and
+  came with the start, or within `FIRST_PICTURE_LATE_MS` of its own programs (`PrecompileGate.awaitsHidden`), and the
+  stored copies (`AdapterFrame.copiesHold`, at most `PRECOMPILE_STALL_MS`); it waits for no land that still streams in,
+  nor for what grows on it (a loading screen held on ready does). The program
   warmer keeps a foreground built-key cache (`fgColourBuilt`) cleared on precompile generation changes (including
   failed compiles and give-ups) and evicted per object when build reuse finally releases a node build or pipeline
   (`listenBuildReleased`). Relief surface and plain shadow caster programs warm lazily if a quality switch turns
@@ -1325,8 +1332,11 @@ passes do the same: a map that is kept (the sun's static one, a lamp's tiles) no
 (`left-out-draws.ts`) and is drawn again once they are there. Forced captures and probes make theirs at once. The
 engine's compute passes are compiled beside the frames too, those written in WGSL (`compute-pipelines.ts`: the light
 volume, the surface light, probes and reflections, the traced structure) and those in nodes (`compute-passes.ts`: the
-interaction field, ripples, fog's presence field, the voxel page copies): a pass whose program is not there keeps its
-work for the frames until it is, and where a larger program is on the way the smaller one runs on. Live frames build
+interaction field, ripples, fog's presence field, the voxel page copies, the sun field's march, the depth pyramid with
+the tests before and after it, the picks of stored copies, the far field's feedback, the reflections' watch), before the
+first picture as well: one made where it is first run holds up every other program asked of the device. A pass whose
+program is not there keeps its work for the frames until it is, and where a larger program is on the way the smaller one
+runs on; a frame that lacks one of the pyramid's or the tests' is drawn in the same two passes with nothing tested. Live frames build
 nothing themselves and take no long task
 (`first-draws.ts`): a draw whose program is not there is left out of the frame, what it stands in for (a batch's or a
 merged cell's members, `STAND_INS_KEY`) drawn in its place, and its program built in the background (hurried
@@ -1360,7 +1370,8 @@ the GPU reads for it), into a second map, copied into the first once it is whole
 ahead. The sky itself is a dome, or a colour or a cube three draws behind the scene (`environment-sky.ts`,
 `sky-images.ts`): what was drawn for the sky before stands in until the next can be drawn. The page's share of such a build, a model file's assembly, an arriving model's
 attachment and an effect's compute passes (`effects-passes.ts`: the play starts once it has them) run in steps after a
-drawn frame, as far as the time to the next one lets them (`build-pacer.ts`); while no frame is drawn nothing waits.
+drawn frame, as far as the time to the next one lets them (`build-pacer.ts`); while no frame is drawn nothing waits,
+and only a play somebody asked for then makes its passes' programs at once (one made ahead never does).
 One build is begun at a time (`precompile-turns.ts`: three keeps one build state a renderer), and one whose material
 changed between two steps begins again under the key it has now; a draw that throws lets its program and render object go,
 so the next frame builds them anew. A game's asset files are read and digested, and
@@ -1390,7 +1401,8 @@ pass of the key light's two shadow maps, and of the lamps' atlas where a light h
 one-texel stand-in of each target (`CachedShadowNode.warmCasters`, `AdapterShadowAtlas.warmCasters`; a pipeline is made
 for a target's formats, so a lamp's is not the sun's), their pipelines on the driver's threads once a picture was drawn
 (the gate reports a group when they are there and builds the next one meanwhile), a group of `WARM_SHADOW_GROUP_DRAWS` stand-ins a held frame before the
-first picture, or of `WARM_SET_SHADOW_GROUP_DRAWS` (one) draw a presented frame, a set's or a later stand-in's, shadow and background groups in the order handed; each
+first picture, or of `WARM_SET_SHADOW_GROUP_DRAWS` (one) draw a presented frame, a set's or a later stand-in's, shadow and background groups in the order handed, those
+the first picture waits for ahead of the rest; each
 held draw shows once the groups it waits for are built (its own, and another's building a key it skipped), not when the
 gate is idle, and a set shows once both kinds are built. Both maps' and the atlas's passes, drawn and warm, hand three
 each caster's shadow source (`shadow-source.ts` `shadowSourceOf`, counted in `shadowMaps.shadowSources`), and every

@@ -28,10 +28,13 @@ export class EffectPassBuilds {
   /** Passes being built, each until its program is there or was refused. */
   private readonly underway = new Map<object, Promise<void>>();
 
-  /** Build what `play` lacks; nothing while no frame is drawn (its first step does, and no picture waits). */
-  begin(play: PassesFor, renderer: THREE.WebGPURenderer | null): void {
+  /**
+   * Build what `play` lacks; nothing while no frame is drawn (its first step does, and no picture waits), unless the
+   * play is made `ahead`: nobody waits for that one, and a program made at once stops every other the device makes.
+   */
+  begin(play: PassesFor, renderer: THREE.WebGPURenderer | null, ahead = false): void {
     if (renderer === null || play.gpu === null) return;
-    if (buildPacerOf(renderer).live) this.build(play, play.gpu.passes(), renderer);
+    if (ahead || buildPacerOf(renderer).live) this.build(play, play.gpu.passes(), renderer);
     else this.holds(play, renderer);
   }
 
