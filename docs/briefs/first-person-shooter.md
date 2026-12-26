@@ -1,0 +1,46 @@
+# A first-person shooter sample
+
+Owner, 2026-12-26: "consider a first person shooter sample with weapons, targeting reticle, leaning, cover, crouching,
+prone, melee", split into as many pull requests as it takes.
+
+The engine stays free of a genre. What a first-person game needs from it is general (stances, a camera at a
+character's eyes, an object held in the view, templates that bring scripts); what makes it a shooter (weapons, ammunition, spread,
+the reticle, enemies, melee, scores) is the sample's own, in scripts a user can read and change.
+
+## What was missing
+
+| Need | Before | Now |
+|---|---|---|
+| Crouching, lying down | one capsule for a character's whole life | stances on the player controller (part 1) |
+| A camera at the eyes, mouse look, leaning, recoil | rigs that look at a target from outside; mouse input in shares of the window, so its speed changed with the window | a first-person rig (part 2) |
+| Even walking | about one step in forty on flat ground came out short, which a camera at the eyes shows as a stutter | part 2 |
+| The weapon in the hands | an object can hang on another object's bone, never on the view | an object held in the view, with its own field of view, never cutting into a wall (part 3) |
+| A template that is a game | templates bring models, textures and worlds; no scripts, no sounds | templates bring both (part 4) |
+| Shots, ricochet marks, sparks, hit points, sounds, a HUD | all there: rays, `ctx.health`, decals, effects, audio, UI documents | used by the sample (part 5) |
+
+## Parts, one pull request each
+
+1. **Stances.** Crouch and prone on the player controller: lower with the feet in place, slower, up again only where
+   there is room; held or switched; for scripts and animators too. Both controller profiles.
+2. **The first-person camera.** A virtual-camera rig at the character's eyes: they follow its stance; looks with the
+   mouse or a stick at a speed in degrees that does not depend on the window; leans out sideways and stops at walls;
+   takes a kick from a script (recoil). The controller can face where the view looks (strafing). The short steps go.
+3. **Held in the view.** An object placed by the camera the frame is drawn with, so it never lags behind; drawn with a
+   field of view of its own and close to the eye in depth, so it does not cut into walls.
+4. **Templates with scripts and sounds.** A template's scripts arrive as readable sources, already trusted (the engine
+   ships them), and publish like the user's own.
+5. **The sample.** A small training ground: a yard with cover, a crawl gap, corners to lean round, targets and enemies
+   that use cover; a rifle and a pistol with their own spread, recoil and magazines, a knife; a reticle that opens
+   with the spread and marks a hit; a HUD; sounds and effects made by script, nothing downloaded.
+6. **The manual** page on how it is made, and pictures looked at.
+
+## Choices
+
+- **The capsule changes, not the scale.** A crouched character is a lower capsule at the same origin: nothing under
+  it moves, its object stays where it is, and everything that tests the character (triggers, hitboxes, cover) tests
+  what is there.
+- **Off by default.** A controller without the fields behaves exactly as before, so no game changes.
+- **Leaning is the camera's.** The body stays behind the corner; the eyes and the shot go out. What a lean exposes is
+  the game's rule (the sample moves the hit area with it).
+- **Hitscan in the sample's scripts.** Bullets as rays need nothing new. Slow projectiles are copies the pool already
+  makes.

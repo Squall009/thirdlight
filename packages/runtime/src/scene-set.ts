@@ -46,6 +46,13 @@ export function playerCapsuleOf(controller: unknown): PlayerCapsule {
   });
 }
 
+/** A player capsule made `height` metres tall (never under its two end caps, never over its own height), its lowest point where it was. */
+export function capsuleAtHeight(capsule: PlayerCapsule, height: number): PlayerCapsule {
+  const halfHeight = Math.min(capsule.halfHeight, Math.max(0, nano(height / 2 - capsule.radius)));
+  if (halfHeight === capsule.halfHeight) return capsule;
+  return Object.freeze({ radius: capsule.radius, halfHeight, offset: Object.freeze({ x: capsule.offset.x, y: capsule.offset.y - (capsule.halfHeight - halfHeight) }) });
+}
+
 /**
  * The character-controller tuning the physics port takes from the
  * player's `controller` (its skin, ground snap and autostep; each absent

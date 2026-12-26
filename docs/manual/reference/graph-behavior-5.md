@@ -1,8 +1,63 @@
-# Graph: Visual script (part 5, from Save)
+# Graph: Visual script (part 5, from Decals)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="graph-behavior--decals"></a>
+## Decals
+
+- Spawn decal (`api.decals.spawn`): Leave a projected decal (a bullet hole, a footprint, a scorch mark): the `decal` of prefab `prefabId` (its first object carrying one), centred on `position` (world metres) and facing out of the surface along `normal` (it projects back along it; absent: up), turned `angle` degrees about the normal, its box scaled by `scale`. With `entityId` it sticks to that object (`position` and `normal` in the o An empty entity means this object.
+- Remove decal (`api.decals.remove`): Fade spawned decals out now: a spawn's handle, or an object's id (every decal spawned on it).
+
+<a id="node-behavior--api-decals-spawn"></a>
+### Spawn decal (`api.decals.spawn`)
+
+Leave a projected decal (a bullet hole, a footprint, a scorch mark): the `decal` of prefab `prefabId` (its first object carrying one), centred on `position` (world metres) and facing out of the surface along `normal` (it projects back along it; absent: up), turned `angle` degrees about the normal, its box scaled by `scale`. With `entityId` it sticks to that object (`position` and `normal` in the o An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `prefabId` "prefab" (string)
+- `position` (vector)
+- `normal` (vector)
+- `angle` (number)
+- `scale` (number)
+- `lifetime` (number)
+- `entityId` "entity" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `prefabId` | prefab | string | `""` | ≤ 256 chars |
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-decals-remove"></a>
+### Remove decal (`api.decals.remove`)
+
+Fade spawned decals out now: a spawn's handle, or an object's id (every decal spawned on it).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `target` (number): type from field `target_type`
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `target_type` | target type | enum | `"number"` | `number`, `string` |
+| `target` | target | string | `""` | ≤ 256 chars |
 
 <a id="graph-behavior--save"></a>
 ## Save
@@ -1347,108 +1402,3 @@ Fields:
 | `path` | path | string | `""` | ≤ 256 chars |
 | `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
 | `value` | value | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-ui-get"></a>
-### UI value (`api.ui.get`)
-
-The published value at a path (null when there is none).
-
-Inputs:
-
-- `path` (string)
-
-Outputs:
-
-- `value` (number): type from field `value_type`
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `path` | path | string | `""` | ≤ 256 chars |
-| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
-
-<a id="node-behavior--api-ui-clear"></a>
-### Clear UI value (`api.ui.clear`)
-
-Remove a path from the view model (`false` when it was not there).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `path` (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `path` | path | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-ui-show"></a>
-### Show UI (`api.ui.show`)
-
-Show a UI document (on top of its layer; `layer` and `modal` override the document's). `false` when there is no such document.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `docId` "document" (string)
-- `layer` (number)
-- `modal` (boolean)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `docId` | document | string | `""` | ≤ 256 chars |
-| `modal` | modal | boolean | `false` |  |
-
-<a id="node-behavior--api-ui-hide"></a>
-### Hide UI (`api.ui.hide`)
-
-Hide a shown UI document (`false` when it was not shown).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `docId` "document" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `docId` | document | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-ui-is-shown"></a>
-### UI shown (`api.ui.isShown`)
-
-The document is shown.
-
-Inputs:
-
-- `docId` "document" (string)
-
-Outputs:
-
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `docId` | document | string | `""` | ≤ 256 chars |
