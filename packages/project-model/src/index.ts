@@ -830,6 +830,7 @@ export {
   type RigInterpolation,
   type RigPath,
 } from './model-rig';
+export { findFeet } from './body-bones';
 // The material node catalogue (material graphs and material functions).
 export { FLAT_NORMAL_TEXEL, TEXTURE_ABSENT_VALUES, type TextureAbsent } from './material-graph-kinds';
 export { MATERIAL_BUILTIN_SOURCES, MATERIAL_DATA_MAX, MATERIAL_FUNCTION_GRAPH_KIND, MATERIAL_GRAPH_KIND, MATERIAL_PARAMETER_TYPES, MATERIAL_VALUE_TYPES, type MaterialParameterType } from './material-graph-kinds';
@@ -914,14 +915,18 @@ export {
   ANIMATOR_RESERVED_GRAPH_ID_RE,
   animatorAssetIds,
   animatorFamily,
+  animatorMatches,
   animatorsForRuntime,
   animatorStates,
   canonicalAnimatorController,
   canonicalAnimators,
   MAX_ANIMATOR_LAYERS,
   LOOK_AT_LIMITS,
+  MATCH_BLEND,
   MAX_BLEND_GROUND_SPEED,
   MAX_LAYER_MASK,
+  MAX_MATCH_CLIPS,
+  motionClips,
   validateAnimatorComponent,
   validateAnimatorController,
   validateAnimators,
@@ -937,6 +942,7 @@ export {
   type AnimatorLayout,
   type AnimatorLookAt,
   type AnimatorLookAtBone,
+  type AnimatorMatchMotion,
   type AnimatorMotion,
   type AnimatorParameter,
   type AnimatorParameterType,

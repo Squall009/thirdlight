@@ -163,3 +163,11 @@ export const STILL_SPEED = 0.01 as const;
 /** For how long (s) a body that reported a knock reports no other one, unless it is half as hard again (a box landing on its edge, then on its side). */
 export const KNOCK_QUIET_SECONDS = 0.15 as const;
 export const KNOCK_LOUDER = 1.5 as const;
+
+/**
+ * What a character ran into is looked at from two points at least this far
+ * apart (m; a contact ends a skin away from what it meets); on a heightfield
+ * it is the face within this height of the character's contact point (m).
+ */
+export const CONTACT_POINT_EPS = 1e-4 as const;
+export const FIELD_PROBE = 0.5 as const;

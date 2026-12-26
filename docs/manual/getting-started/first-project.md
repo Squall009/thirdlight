@@ -10,7 +10,9 @@ camera on a 64 m square of flat voxel ground whose grass grows the Basic
 Kit's Meadow, a gravel material to paint paths with, a sun and sky (see
 [Voxel worlds](../features/voxel/index.md)). For pixel-art figures in a lit
 3D world pick the **Sprite starter**: a walker, two people, a house and a
-lamp on a square of blocks (see [Sprites](../features/sprites.md)). The steps
+lamp on a square of blocks (see [Sprites](../features/sprites.md)). For a
+character that moves as a recorded person does pick the **Motion starter**
+(see [Motion matching](../guides/motion-matching.md)). The steps
 below are the same, the objects differ. A large world (a valley, an island, kilometres of land)
 starts from a heightmap: [make a world from a heightmap](../features/voxel/creating.md#make-a-world-from-a-heightmap)
 is the first step, before any sculpting.
@@ -29,7 +31,8 @@ is the first step, before any sculpting.
    - **Start from**: the **2D starter** card. Each template shows a picture
      and one line on what it holds; *Empty scene* gives you just a camera,
      lights and the physical sky, the *3D starter* a 3D world to walk in, the
-     *Sprite starter* one with pixel-art figures.
+     *Sprite starter* one with pixel-art figures, the *Motion starter* a yard
+     to try recorded movement in.
 3. Press **Create and open**. The editor opens on the new project.
 
 ## What you see
@@ -79,7 +82,8 @@ backend on its default port:
 curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8501/api/v1/templates
 
 # Create the project from the 2D starter ("starter-3d" for the 3D starter,
-# "starter-sprites" for the sprite starter).
+# "starter-sprites" for the sprite starter, "starter-motion" for the motion
+# starter).
 curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -d '{"projectId": "my-first-game", "name": "My first game", "template": "starter"}' \
   http://127.0.0.1:8501/api/v1/admin/projects

@@ -222,6 +222,33 @@ interface AnimatorLayout {
 }
 ```
 
+<a id="type-animator-match-motion"></a>
+### AnimatorMatchMotion
+
+Declared in `packages/project-model/src/animator.ts`.
+
+```ts
+/**
+ * A set of clips the body finds its way through by itself. The clips are
+ * recorded movement that goes somewhere (a clip made "in place" has no way to
+ * match), and one bone carries them over the ground: a root bone made for it,
+ * or the hips. The state goes on for as long as it plays; its time (exit
+ * times) counts seconds.
+ */
+interface AnimatorMatchMotion {
+  kind: 'match';
+  clips: AnimatorClipRef[];
+  /** The bone that carries the clips over the ground (absent: the topmost one that goes anywhere in them). */
+  root?: string;
+  /** The left and the right foot (absent: found by the bones' names). */
+  feet?: [left: string, right: string];
+  /** Seconds a change of clip takes (absent: {@link MATCH_BLEND}.default). */
+  blend?: number;
+  /** false: feet that stand are not held on their spots. */
+  plantFeet?: boolean;
+}
+```
+
 <a id="type-animator-morph-binding"></a>
 ### AnimatorMorphBinding
 
@@ -262,6 +289,8 @@ type AnimatorMotion =
     }
   /** Override layers only: nothing plays (the layers under it show through). */
   | { kind: 'empty' }
+  /** The base layer of a model only: motion matching over a set of clips. */
+  | AnimatorMatchMotion
   /** A sprite's controller: an animation of the sheet its object shows, by its name. */
   | { kind: 'sprite'; animation: string };
 ```

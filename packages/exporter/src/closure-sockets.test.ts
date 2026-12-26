@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PrefabDefinition } from '@thirdlight/project-model';
+import type { AnimatorController, PrefabDefinition } from '@thirdlight/project-model';
 
 import { scriptUsesSockets, usesSockets } from './content-closure';
 
@@ -43,11 +43,14 @@ describe('usesSockets', () => {
     expect(scriptUsesSockets('foo({sockets:n,slots:o});')).toBe(false);
   });
 
-  it('checks scene entities, prefabs, and behavior artifacts together', () => {
+  it('checks scene entities, prefabs, behavior artifacts and animators together', () => {
     const emptyPrefab = { entities: [] } as unknown as PrefabDefinition;
     expect(usesSockets([{ entities: [] }], [emptyPrefab], [artifact('return{sockets:n,slots:o}')])).toBe(false);
     expect(usesSockets([{ entities: [{ components: { socketAttach: { target: 'a', node: 'hand' } } }] }], [], [])).toBe(true);
     expect(usesSockets([], [{ entities: [{ components: { animator: { lookAt: { target: 'x' } } } }] } as unknown as PrefabDefinition], [])).toBe(true);
     expect(usesSockets([], [], [artifact('ctx.sockets.detach("x")')])).toBe(true);
+    const moves = (kind: string): AnimatorController => ({ states: [{ motion: { kind } }] }) as unknown as AnimatorController;
+    expect(usesSockets([], [], [], [moves('clip'), moves('blend1d')])).toBe(false);
+    expect(usesSockets([], [], [], [moves('clip'), moves('match')])).toBe(true);
   });
 });

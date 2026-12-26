@@ -8,8 +8,27 @@ import type { ControllerStance } from '@thirdlight/project-model';
 import { actionAxis, actionPhase } from './actions';
 
 import type { ControllerIntents } from './intents';
-import type { CharacterParkourState, PhysicsVec3 } from './ports';
+import type { CharacterMoveResult3D, CharacterParkourState, PhysicsVec3 } from './ports';
 import type { StepContext } from './types';
+
+/**
+ * Where a controller is taking its character and how fast it gets there
+ * (metres, radians, seconds): what follows from the input as it is now. A
+ * matching motion reads the way ahead from it.
+ */
+export interface Steering {
+  /** Its velocity over the ground. */
+  readonly vx: number;
+  readonly vz: number;
+  /** The velocity it is after (none of it into a wall it pushes against). */
+  readonly toX: number;
+  readonly toZ: number;
+  readonly acceleration: number;
+  readonly deceleration: number;
+  /** How far it still turns (signed), and how fast; null: the controller does not turn it. */
+  readonly turn: number | null;
+  readonly turnSpeed: number;
+}
 
 /** What the controller reports about itself (the runtime's `characterState` reads it). */
 export interface Character3DStatus {
@@ -21,6 +40,8 @@ export interface Character3DStatus {
   readonly swimming: boolean;
   /** Radians about +Y, 0 facing +Z. */
   readonly yaw: number;
+  /** Null while its feet do not carry it by the input: it climbs, swims or is switched off. */
+  readonly steering: Steering | null;
   /** Standing, crouched or lying down (or on its way there). */
   readonly stance: ControllerStance;
   /** m: how tall its capsule is now. */
@@ -58,23 +79,49 @@ export function yawOf(q: readonly number[]): number {
   return 2 * Math.atan2(y, w);
 }
 
-/** Turn `yaw` toward the direction (ux, uz) by at most `turnStep` radians. */
-export function turnToward(yaw: number, ux: number, uz: number, turnStep: number): number {
-  const want = Math.atan2(ux, uz);
+/** Turn `yaw` toward `want` by at most `turnStep` radians (null: it stays). */
+export function turnToward(yaw: number, want: number | null, turnStep: number): number {
+  if (want === null) return yaw;
   const d = angleDelta(yaw, want);
   return angleDelta(0, Math.abs(d) <= turnStep ? want : yaw + Math.sign(d) * turnStep);
 }
 
+/** Move the velocity (vx, vz) toward (tx, tz) by at most `most` (never past it). */
+export function approach2(vx: number, vz: number, tx: number, tz: number, most: number): [number, number] {
+  const dx = tx - vx;
+  const dz = tz - vz;
+  const d = Math.hypot(dx, dz);
+  if (d <= most || d === 0) return [tx, tz];
+  return [vx + (dx / d) * most, vz + (dz / d) * most];
+}
+
+/** Whether a velocity on its way to (tx, tz) speeds up along the way it goes (else it brakes or turns, at the deceleration). */
+export function speedsUp(vx: number, vz: number, tx: number, tz: number): boolean {
+  const speed = Math.hypot(tx, tz);
+  return speed > 1e-9 && vx * tx + vz * tz >= 0 && speed >= Math.hypot(vx, vz);
+}
+
+/** What is left of the velocity (tx, tz) along the wall the last move ran into (all of it without one). */
+export function besideWall(tx: number, tz: number, last: CharacterMoveResult3D | undefined): [number, number] {
+  if (last === undefined || !last.contacts.wall) return [tx, tz];
+  const x = last.requested.x - last.applied.x;
+  const z = last.requested.z - last.applied.z;
+  const n = Math.hypot(x, z);
+  if (n < 1e-7) return [tx, tz];
+  const into = Math.max(0, (tx * x + tz * z) / n);
+  return [tx - (x / n) * into, tz - (z / n) * into];
+}
+
 /**
- * The way a controller faces after this step: where the view looks while the
+ * The yaw a controller turns its character to: where the view looks while the
  * live camera follows it (`faceView`, moving or not), else the way it is
- * pushed (`faceMovement`; `ux`, `uz`: that direction, `push`: how hard), else
- * as it did.
+ * pushed (`faceMovement`; `ux`, `uz`: that direction, `push`: how hard). Null:
+ * it keeps its facing.
  */
-export function facedBy(ctx: StepContext, charId: string, s: { readonly faceView: boolean; readonly faceMovement: boolean }, yaw: number, ux: number, uz: number, push: number, turnStep: number): number {
+export function facingWanted(ctx: StepContext, charId: string, s: { readonly faceView: boolean; readonly faceMovement: boolean }, ux: number, uz: number, push: number): number | null {
   const look = s.faceView ? ctx.viewFacing?.(charId) : undefined;
-  if (look !== undefined) return turnToward(yaw, Math.sin(look), Math.cos(look), turnStep);
-  return s.faceMovement && push > 1e-3 ? turnToward(yaw, ux, uz, turnStep) : yaw;
+  if (look !== undefined) return look;
+  return s.faceMovement && push > 1e-3 ? Math.atan2(ux, uz) : null;
 }
 
 /** Write the facing `yaw` into the character's committed rotation (about +Y only). */

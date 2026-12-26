@@ -10,6 +10,7 @@
 import { useEffect, useState, type JSX } from 'react';
 import type * as THREE from 'three';
 import type { AnimatorClipRef, AnimatorController, AnimatorLayer, AnimatorParameter, AnimatorState, AnimatorTransition, SpriteSheet } from '@thirdlight/project-model';
+import { motionClips } from '@thirdlight/project-model/animator-graph';
 import { MAX_ANIMATOR_LAYERS } from '@thirdlight/project-model/limits';
 import type { PreviewObject } from '../../viewport/preview-subjects';
 
@@ -65,6 +66,8 @@ export interface AnimatorPreview extends PreviewObject {
   clipTime?(): number;
   /** Seconds the preview has stepped (before the speed; the clip time runs at speed × this). */
   elapsed?(): number;
+  /** Why a matching state shows its first clip only (null: none does). */
+  problem?(): string | null;
 }
 
 /** Realize `controller`'s model under `parent` with the controller running, or say why not. */
@@ -85,8 +88,8 @@ export const allStateIds = (c: AnimatorController): string[] => [c, ...(c.layers
 function firstClipAsset(c: AnimatorController | null): string | undefined {
   for (const g of c === null ? [] : [c, ...(c.layers ?? [])]) {
     for (const s of g.states) {
-      const id = s.motion.kind === 'clip' ? s.motion.clip.assetId : s.motion.kind === 'blend1d' ? s.motion.children[0]?.clip.assetId : undefined;
-      if (id !== undefined) return id;
+      const [clip] = motionClips(s.motion);
+      if (clip !== undefined) return clip.assetId;
     }
   }
   return undefined;
@@ -153,6 +156,19 @@ export function useClipChoices(model: string, clipsOf: (assetId: string) => Prom
     };
   }, [model, sources]); // eslint-disable-line react-hooks/exhaustive-deps -- clipsOf is a new closure each render; the clips follow the model and its clip files
   return clips;
+}
+
+/** A model's skeleton (none until it is read), read again when the model changes. */
+export function useBones(model: string, skeletonOf: ((assetId: string) => Promise<BoneInfo[]>) | undefined): BoneInfo[] {
+  const [bones, setBones] = useState<BoneInfo[]>([]);
+  useEffect(() => {
+    let live = true;
+    if (model !== '' && skeletonOf !== undefined) void skeletonOf(model).then((b) => live && setBones(b));
+    return () => {
+      live = false;
+    };
+  }, [model]); // eslint-disable-line react-hooks/exhaustive-deps -- bones reload when the model changes; skeletonOf is a new closure each render
+  return bones;
 }
 
 export const clipRef = (c: ClipChoice): AnimatorClipRef => ({ assetId: c.assetId, clip: c.name, duration: Math.max(0.001, c.duration) });

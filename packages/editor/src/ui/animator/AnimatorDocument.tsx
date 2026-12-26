@@ -2,8 +2,8 @@
  * The "Animator: <controller>" tab of the editor window — the controller's
  * state machine on the graph framework.
  *
- * - The graph: the layer's states (clip, blend tree, empty; a sprite's
- *   animation in a sprite's controller, which has one layer), the fixed Entry
+ * - The graph: the layer's states (clip, blend tree, motion matching, empty; a
+ *   sprite's animation in a sprite's controller, which has one layer), the fixed Entry
  *   and Any State nodes and one wire per state pair with transitions (a
  *   count on the wire when a pair has several). Every gesture is one
  *   `graphEdit` on owner kind `animator` (the backend writes it into the
@@ -27,7 +27,7 @@ import type { AnimatorController, AnimatorLayer, GraphValue } from '@thirdlight/
 import { GraphEditor } from '../../graph/GraphEditor';
 import { animatorBlendStateOf, animatorFamily, animatorGraphOf, animatorLayerOf, animatorOwnerId, animatorTransitionPairs, parseAnimatorOwnerId, type AnimatorOwnerTarget } from '@thirdlight/project-model/animator-graph';
 import type { GraphKindDef, GraphOp } from '../../graph/model';
-import { allStateIds, LayerSettings, MAX_LAYERS, newId, ParameterList, useClipChoices, useRigOf, useSheetOf, type BoneInfo, type ClipInfo } from './parts';
+import { allStateIds, LayerSettings, MAX_LAYERS, newId, ParameterList, useBones, useClipChoices, useRigOf, useSheetOf, type BoneInfo, type ClipInfo } from './parts';
 import { usePreview } from '../preview/preview-request';
 import { EditorToolbar, ToolButton, ToolbarSpacer } from '../chrome/EditorChrome';
 import { MODEL_KINDS, RefPicker, SPRITE_SHEET_KINDS, useFirstEntry } from '../catalog/RefPicker';
@@ -83,14 +83,7 @@ export function AnimatorDocument(p: AnimatorDocumentProps): JSX.Element {
   // The controller's rig, else the model picked, else the project's first model.
   const model = sprites ? '' : picked !== '' ? picked : (firstAsset ?? firstModel ?? '');
   const clips = useClipChoices(model, p.clipsOf);
-  const [bones, setBones] = useState<BoneInfo[]>([]);
-  useEffect(() => {
-    let live = true;
-    if (model !== '' && p.skeletonOf !== undefined) void p.skeletonOf(model).then((b) => live && setBones(b));
-    return () => {
-      live = false;
-    };
-  }, [model]); // eslint-disable-line react-hooks/exhaustive-deps -- bones reload when the model changes; skeletonOf is a new closure each render
+  const bones = useBones(model, p.skeletonOf);
   const [previewStates, setPreviewStates] = useState<readonly string[]>([]);
   const figure = sprites ? (sheet ?? null) : undefined;
   usePreview(useMemo(() => (controller !== null ? { kind: 'animator' as const, controller, ...(figure !== undefined ? { sheet: figure } : {}), onStates: setPreviewStates } : null), [controller, figure]));
@@ -126,6 +119,7 @@ export function AnimatorDocument(p: AnimatorDocumentProps): JSX.Element {
       const numeric = controller.parameters.find((x) => x.type === 'float' || x.type === 'int');
       return { name: 'Blend tree', ...(numeric !== undefined ? { parameter: numeric.name } : {}) };
     }
+    if (type === 'match') return { name: 'Motion matching' };
     if (type === 'empty') return { name: 'Empty' };
     if (type === 'sprite') {
       // The sheet's next animation no state plays yet.

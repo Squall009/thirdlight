@@ -28,7 +28,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Command ops](ops.md) | The request, Every op |
 | [Command op arguments (acknowledgeBehaviorTrust to revertPrefabOverrides)](ops-detail-a-r.md) | 69 sections |
 | [Command op arguments (revokeBehaviorTrust to writeKitTestScene)](ops-detail-r-w.md) | 50 sections |
-| [Types (AcknowledgeBehaviorTrustArgs to FloodValue)](types-a-f.md) | 96 sections |
+| [Types (AcknowledgeBehaviorTrustArgs to FloodValue)](types-a-f.md) | 97 sections |
 | [Types (FLUID_FIELDS to PATH_PAINT_SIDES)](types-f-p.md) | 93 sections |
 | [Types (PathPaintGrid to TIMELINE_EASINGS)](types-p-t.md) | 92 sections |
 | [Types (TIMELINE_TRACK_TYPES to WindOctave)](types-t-w.md) | 65 sections |
