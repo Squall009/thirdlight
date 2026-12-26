@@ -126,12 +126,12 @@ export function level(kit: Readonly<Record<string, Piece>>): Command[] {
 
     folder('5 Yard', 'yard'),
     cover('kit-barrier', [3, 0, -13.9]), cover('kit-sandbags', [-1, 0, -15.6]),
-    cover('kit-container', [11, 0, -14.6], { turn: 90, name: 'Container, blue', wears: { paint: 'paint-blue' } }),
+    cover('kit-container', [11, 0, -14.6], { turn: 90, name: 'Container, rust', wears: { paint: 'paint-rust' } }),
     cover('kit-crate', [7.6, 0, -13.2], { turn: 6 }), cover('kit-crate', [7.5, 0, -14.6], { turn: -3 }), cover('kit-crate-small', [7.5, 1.22, -14.5], { turn: 24 }),
     cover('kit-container-open', [5, 0, -22.4], { name: 'Container, green', wears: { paint: 'paint-green' } }),
     cover('kit-barrier', [-1.4, 0, -20.6], { turn: 90 }), cover('kit-barrier', [11.6, 0, -20.9]), cover('kit-sandbags', [12.2, 0, -27.2], { turn: 90 }),
     cover('kit-crate', [1.2, 0, -26.8], { turn: 14 }), cover('kit-crate', [8.6, 0, -30.2], { turn: -10 }), cover('kit-crate-small', [9.7, 0, -30.6], { turn: 33 }),
-    cover('kit-container', [-3.6, 0, -30.8], { turn: 90, name: 'Container, orange', wears: { paint: 'paint-orange' } }),
+    cover('kit-container', [-3.6, 0, -30.8], { turn: 90, name: 'Container, blue', wears: { paint: 'paint-blue' } }),
     cover('kit-barrier', [2.6, 0, -33.2], { turn: 90 }), cover('kit-sandbags', [-8, 0, -27.4], { turn: 90 }), cover('kit-barrier', [-8.4, 0, -33.4], { turn: 90 }),
     cover('kit-crate', [-11, 0, -25.6], { turn: 5 }),
   ];

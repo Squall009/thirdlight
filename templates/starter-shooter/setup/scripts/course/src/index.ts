@@ -88,6 +88,7 @@ export default {
 
 function finish(s: State, ctx: BehaviorContext, now: number): void {
   s.ended = now;
+  ctx.ui.set('course.title', '');
   ctx.audio.play(String(ctx.properties.done_sound), { volume: 0.7 });
   ctx.ui.set('result', { time: clock(now - Math.max(0, s.began)), fired: String(s.fired), hits: `${Math.round((100 * Math.min(s.hits, s.fired)) / Math.max(1, s.fired))} %`, again: `[b]${ctx.input.glyphLabel('again')}[/b]: once more` });
   ctx.ui.show('result');

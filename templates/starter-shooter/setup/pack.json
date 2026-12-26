@@ -1400,7 +1400,7 @@
      "name": "Plywood",
      "shader": "standard",
      "params": {
-      "color": "#ece6dc",
+      "color": "#d8cebf",
       "roughness": 0.78
      },
      "textures": {
@@ -1418,7 +1418,7 @@
      "name": "Timber",
      "shader": "standard",
      "params": {
-      "color": "#c3ab8d",
+      "color": "#b29a7d",
       "roughness": 0.85
      },
      "textures": {
@@ -1554,11 +1554,11 @@
    "op": "setMaterial",
    "args": {
     "material": {
-     "materialId": "paint-orange",
-     "name": "Paint, orange",
+     "materialId": "paint-rust",
+     "name": "Paint, rust",
      "shader": "standard",
      "params": {
-      "color": "#dd6f2c",
+      "color": "#8a4a37",
       "roughness": 0.55
      },
      "textures": {
@@ -1719,7 +1719,7 @@
      },
      "post": {
       "toneMapping": "neutral",
-      "exposure": 0.8,
+      "exposure": 0.7,
       "antialias": "smaa",
       "bloom": {
        "enabled": true,
@@ -7986,6 +7986,9 @@
          null
         ],
         "gap": 5,
+        "visible": {
+         "bind": "course.title"
+        },
         "css": {
          "background": "#10131694",
          "radius": 4,
@@ -8261,7 +8264,7 @@
         ],
         "gap": 9,
         "css": {
-         "background": "#101316d8",
+         "background": "#101316f0",
          "radius": 6,
          "padding": [
           22,
@@ -13180,7 +13183,7 @@
    "args": {
     "sceneId": "scene-main",
     "kind": "model",
-    "name": "Container, blue",
+    "name": "Container, rust",
     "model": {
      "asset": {
       "assetId": "kit-container"
@@ -13219,7 +13222,7 @@
       }
      },
      "materials": {
-      "paint": "paint-blue"
+      "paint": "paint-rust"
      }
     }
    }
@@ -13766,7 +13769,7 @@
    "args": {
     "sceneId": "scene-main",
     "kind": "model",
-    "name": "Container, orange",
+    "name": "Container, blue",
     "model": {
      "asset": {
       "assetId": "kit-container"
@@ -13805,7 +13808,7 @@
       }
      },
      "materials": {
-      "paint": "paint-orange"
+      "paint": "paint-blue"
      }
     }
    }

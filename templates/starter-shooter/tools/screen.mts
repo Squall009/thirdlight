@@ -44,7 +44,7 @@ const HUD = {
       text(bind('course.note'), { fontSize: 17, bold: true, align: 'center' }, { anchor: [0.5, 0.18], pivot: [0.5, 0.5] }),
       // What to do here, the time and what is left to put down.
       {
-        type: 'stack', anchor: [0, 0], offset: [22, 20], size: [350, null], gap: 5, ...CORNER,
+        type: 'stack', anchor: [0, 0], offset: [22, 20], size: [350, null], gap: 5, visible: bind('course.title'), ...CORNER,
         children: [text('{course.title}', { fontSize: 17, bold: true, color: WARM }), text(bind('course.text'), { fontSize: 14, lineHeight: 1.35 })],
       },
       {
@@ -74,7 +74,7 @@ const RESULT = {
   root: {
     type: 'panel', stretch: 'both',
     children: [{
-      type: 'stack', anchor: [0.5, 0.42], pivot: [0.5, 0.5], size: [330, null], gap: 9, css: { background: '#101316d8', radius: 6, padding: [22, 28, 22, 28] },
+      type: 'stack', anchor: [0.5, 0.42], pivot: [0.5, 0.5], size: [330, null], gap: 9, css: { background: '#101316f0', radius: 6, padding: [22, 28, 22, 28] },
       children: [
         text('Course done', { fontSize: 26, bold: true, color: WARM }), row('Time', 'result.time'), row('Rounds fired', 'result.fired'), row('That hit', 'result.hits'),
         text(bind('result.again'), { fontSize: 15 }),
