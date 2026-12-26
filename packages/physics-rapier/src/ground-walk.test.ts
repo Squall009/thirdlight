@@ -3,8 +3,9 @@
  * keeps its pace and the height at the skin, on a large box and on a mesh, on
  * a floor and on a ramp, whichever way it goes (Rapier's own sweep cut one to
  * three steps of a hundred to a tenth on a floor, and wavered by millimetres);
- * a wall still stops it, a curb under its side still holds it up, and at an
- * edge it still falls.
+ * along a wall it keeps its pace and its distance too, two walls hold it in
+ * their corner, a curb under its side still holds it up, and at an edge it
+ * still falls.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -39,6 +40,18 @@ function grid(slope = 0): StaticColliderSpec3D {
   return { entityId: 'ground', shape: { type: 'mesh', vertices, indices }, position: { x: 0, y: 0, z: 0 }, rotation: IDENTITY };
 }
 
+/** An upright wall of triangles a metre wide at x, 80 m long and 3 m high, facing −x. */
+function upright(x: number): StaticColliderSpec3D {
+  const vertices: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i <= 80; i += 1) for (let k = 0; k <= 3; k += 1) vertices.push(x, k, i - 40);
+  for (let i = 0; i < 80; i += 1) for (let k = 0; k < 3; k += 1) {
+    const a = i * 4 + k;
+    indices.push(a, a + 1, a + 4, a + 1, a + 5, a + 4);
+  }
+  return { entityId: 'wall', shape: { type: 'mesh', vertices, indices }, position: { x: 0, y: 0, z: 0 }, rotation: IDENTITY };
+}
+
 interface Stride {
   x: number;
   y: number;
@@ -46,6 +59,8 @@ interface Stride {
   /** How much of the asked move across the step kept. */
   kept: number;
   grounded: boolean;
+  /** A wall was in its way. */
+  wall: boolean;
 }
 
 /** Walk from near the middle at `speed` (m/s) toward `degrees` for `steps` steps, gravity pushing it down as a controller's does. */
@@ -69,7 +84,7 @@ async function walk(statics: StaticColliderSpec3D[], speed: number, degrees: num
     port.stageCharacterMove({ x: move.x, y: fall / HZ, z: move.z });
     const r = port.step();
     grounded = r.grounded;
-    out.push({ x: r.position.x, y: r.position.y, z: r.position.z, kept: Math.hypot(r.applied.x, r.applied.z) / pace, grounded });
+    out.push({ x: r.position.x, y: r.position.y, z: r.position.z, kept: Math.hypot(r.applied.x, r.applied.z) / pace, grounded, wall: r.contacts.wall });
   }
   port.dispose();
   return out;
@@ -114,16 +129,45 @@ describe('walking over flat ground', () => {
     expect(offTheGround(path)).toBeLessThan(1e-5);
   });
 
-  it('a wall still stops it, and it slides along it', async () => {
+  it('along a wall it keeps its pace and its distance in every step: a box, a turned one, one of triangles', async () => {
+    const floor = box('ground', [0, -0.5, 0], [60, 0.5, 60]);
+    const turned: StaticColliderSpec3D = { ...box('wall', [3, 1, 0], [0.5, 1, 40]), rotation: { x: 0, y: Math.sin(Math.PI / 12), z: 0, w: Math.cos(Math.PI / 12) } };
+    // Each wall: its direction (from its face, level), a point of its face, and the way walked into it (degrees).
+    const walls: [StaticColliderSpec3D, [number, number], [number, number], number][] = [
+      [box('wall', [3, 1, 0], [0.5, 1, 40]), [-1, 0], [2.5, 0], 20],
+      [box('wall', [3, 1, 0], [0.5, 1, 40]), [-1, 0], [2.5, 0], 70],
+      [turned, [-Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)], [3 - 0.5 * Math.cos(Math.PI / 6), 0.5 * Math.sin(Math.PI / 6)], 10],
+      [upright(2.5), [-1, 0], [2.5, 0], 50],
+    ];
+    for (const [wall, n, p, degrees] of walls) {
+      const path = await walk([floor, wall], 4, degrees, 600);
+      const beside = path.slice(240);
+      const off = beside.map((s) => (s.x - p[0]) * n[0] + (s.z - p[1]) * n[1] - RADIUS - 0.01);
+      expect(Math.max(...off.map(Math.abs))).toBeLessThan(1e-5);
+      const share = Math.abs(Math.cos((degrees * Math.PI) / 180) * n[1] - Math.sin((degrees * Math.PI) / 180) * n[0]);
+      for (const s of beside) expect(s.kept).toBeCloseTo(share, 4);
+      expect(beside.every((s) => s.wall)).toBe(true);
+      expect(offTheGround(path)).toBeLessThan(1e-5);
+    }
+  });
+
+  it('a wall ahead stops it at its skin, two walls hold it in their corner, and it goes round an upright edge', async () => {
     const floor = box('ground', [0, -0.5, 0], [60, 0.5, 60]);
     const wall = box('wall', [3, 1, 0], [0.5, 1, 20]);
     const into = await walk([floor, wall], 4, 0, 240);
-    expect(into.at(-1)!.x).toBeCloseTo(2.5 - RADIUS - 0.01, 3);
-    expect(into.at(-1)!.kept).toBeLessThan(0.01);
-    const along = await walk([floor, wall], 4, 45, 240);
-    expect(along.at(-1)!.x).toBeCloseTo(2.5 - RADIUS - 0.01, 3);
-    expect(along.at(-1)!.z).toBeGreaterThan(5);
-    expect(offTheGround(along)).toBeLessThan(1e-5);
+    expect(into.at(-1)!.x).toBeCloseTo(2.5 - RADIUS - 0.01, 5);
+    expect(into.at(-1)!.kept).toBeLessThan(1e-5);
+    const corner = await walk([floor, wall, box('end', [0, 1, 4], [20, 1, 0.5])], 4, 60, 480);
+    for (const s of corner.slice(300)) {
+      expect(s.x).toBeCloseTo(2.5 - RADIUS - 0.01, 5);
+      expect(s.z).toBeCloseTo(3.5 - RADIUS - 0.01, 5);
+    }
+    // Past the end of a short wall: never nearer to its edge than its skin, and on its way again behind it.
+    const round = await walk([floor, box('short', [3, 1, 0], [0.5, 1, 3])], 4, 45, 480);
+    const near = Math.min(...round.map((s) => Math.hypot(s.x - Math.min(3.5, Math.max(2.5, s.x)), s.z - Math.min(3, Math.max(-3, s.z)))));
+    expect(near).toBeGreaterThan(RADIUS + 0.01 - 1e-3);
+    expect(round.at(-1)!.kept).toBeCloseTo(1, 4);
+    expect(round.at(-1)!.x).toBeGreaterThan(8);
   });
 
   it('a curb under its side holds it up while the ground under its middle is lower', async () => {

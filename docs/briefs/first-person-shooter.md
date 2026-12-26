@@ -13,7 +13,7 @@ the reticle, enemies, melee, scores) is the sample's own, in scripts a user can 
 |---|---|---|
 | Crouching, lying down | one capsule for a character's whole life | stances on the player controller (part 1) |
 | A camera at the eyes, mouse look, leaning, recoil | rigs that look at a target from outside; mouse input in shares of the window, so its speed changed with the window | a first-person rig (part 2) |
-| Even walking | one to three steps of a hundred on flat ground came out short and the height wavered by millimetres (a ramp by a centimetre), which a camera at the eyes shows as a stutter | a walk over a floor or a ramp keeps its pace and its height (part 2) |
+| Even walking | one to three steps of a hundred on flat ground came out short, the height wavered by millimetres (a ramp by a centimetre), and along a wall it jumped by up to 15 mm: a camera at the eyes shows all of it | a walk over a floor or a ramp keeps its pace and its height, and its distance from a wall (part 2) |
 | The weapon in the hands | an object can hang on another object's bone, never on the view | an object held in the view, with its own field of view, never cutting into a wall (part 3) |
 | A template that is a game | templates bring models, textures and worlds; no scripts, no sounds | templates bring both (part 4) |
 | Shots, ricochet marks, sparks, hit points, sounds, a HUD | all there: rays, `ctx.health`, decals, effects, audio, UI documents | used by the sample (part 5) |

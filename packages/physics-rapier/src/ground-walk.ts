@@ -11,7 +11,8 @@
  * eyes the ground shakes. So the step is held to what the face under the
  * character makes of it: a move across that came out otherwise is swept again
  * from just over the skin, where the ground is out of its way and everything
- * else still stops it, and it ends at its skin over the face, unless something
+ * else still stops it (beside walls its end is worked out from them,
+ * wall-slide.ts), and it ends at its skin over the face, unless something
  * beside it holds it up. Where the ground is not one flat face from the step's
  * start to its end (an edge, a foot of a ramp, a bump) the sweep stands.
  */
@@ -20,6 +21,7 @@ import type { PhysicsVec3 } from '@thirdlight/runtime';
 
 import { GROUND_NORMAL_TOLERANCE, GROUND_ROUNDING, REST_SETTLE_TOLERANCE, SAME_GROUND, SKIN_LIFT_MARGIN, WALK_TOLERANCE } from './constants';
 import type { SettleWorld } from './settle3d';
+import { slideAlongWalls } from './wall-slide';
 
 const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
 const DOWN = { x: 0, y: -1, z: 0 };
@@ -98,24 +100,27 @@ const same = (a: Face, b: Face | null): b is Face => b !== null && a.normal.x * 
  * to be `commanded` and that the sweep made `swept` of. Null: the sweep
  * stands (the ground is not flat from where it starts to where it would end).
  */
-export function groundWalk(w: SettleWorld, c: GroundWalker, start: PhysicsVec3, commanded: PhysicsVec3, swept: PhysicsVec3): PhysicsVec3 | null {
+export function groundWalk(w: SettleWorld, c: GroundWalker, start: PhysicsVec3, commanded: PhysicsVec3, swept: PhysicsVec3): { readonly move: PhysicsVec3; readonly wall: boolean } | null {
   const face = faceUnder(w, c, start);
   if (face === null) return null;
   const walk = alongFace(commanded, face.normal, face.normal.y > c.holdCos);
-  if (!same(face, faceUnder(w, c, { x: start.x + walk.x, y: start.y + walk.y, z: start.z + walk.z }))) return null;
   const wanted = Math.hypot(walk.x, walk.z);
   const got = Math.hypot(swept.x, swept.z);
   let end = swept;
-  if (Math.abs(got - wanted) > wanted * WALK_TOLERANCE) {
+  // Also where the sweep got its whole way: at the skin of a wall it misses that wall now and then, and goes into it.
+  const beside = slideAlongWalls(w, c, start, walk);
+  if (beside !== null) end = { x: beside.x, y: swept.y, z: beside.z };
+  else if (Math.abs(got - wanted) > wanted * WALK_TOLERANCE) {
     const lift = Math.max(0, restOn(face, c, start.x, start.z) + SKIN_LIFT_MARGIN / face.normal.y - start.y);
     const again = c.sweep({ x: start.x, y: start.y + lift, z: start.z }, walk);
     if (Math.abs(Math.hypot(again.x, again.z) - wanted) < Math.abs(got - wanted)) end = { x: again.x, y: lift + again.y, z: again.z };
   }
   const there = { x: start.x + end.x, y: start.y + end.y, z: start.z + end.z };
+  if (!same(face, faceUnder(w, c, there))) return null;
   const over = there.y - restOn(face, c, there.x, there.z);
   // On something beside the face (a curb, a steeper face it leans on): what held it is the sweep's to say.
   if (over > GROUND_ROUNDING && heldUp(w, c, there, over)) return null;
-  return end === swept && over >= 0 && over <= GROUND_ROUNDING ? null : { x: end.x, y: end.y - over, z: end.z };
+  return end === swept && over >= 0 && over <= GROUND_ROUNDING ? null : { move: { x: end.x, y: end.y - over, z: end.z }, wall: beside !== null };
 }
 
 /** The way a sweep was pushed out of the ground it began in, which no collision of it reports: the surface's normal (null: it was not pushed). */

@@ -1329,10 +1329,10 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       readCollisions();
       rawGrounded = groundedAt(swept);
     }
-    // Walking over a floor or a ramp it keeps its pace and its height: see `groundWalk`.
+    // Walking over a floor or a ramp, and along its walls, it keeps its pace, its height and its distance: see `groundWalk`.
     const walked = !midStep && b.grounded && rawGrounded && commanded.y <= 0 && across > 1e-9 ? groundWalk(edges, { capsule: b.overlapCapsule, skin, holdCos: Math.cos(b.tuning.minSlopeSlideRad), climbCosOf: (c) => climbCosOf(b, c), sweep: (from, move) => sweepFrom(controller, characterCollider, from, at(b, before), move, othersOut, snapDistance) }, at(b, before), commanded, swept) : null;
     if (walked !== null) {
-      swept = walked;
+      [swept, wall] = [walked.move, wall || walked.wall];
       readCollisions();
     }
     // Standing still on something that does not move: at rest exactly at its skin (settle3d.ts says why).
