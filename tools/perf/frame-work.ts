@@ -204,6 +204,12 @@ export function tellWork(level: WorkLevel): string[] {
 /** The counts of the runs a level is recorded from, side by side by name. */
 export type RecordedWork = Readonly<Record<string, readonly number[]>>;
 
+/**
+ * The runs a level is recorded from, at least: how far they are apart says how far a later one may be. GitHub's machines
+ * are of two or three speeds, and three runs were often of one: a night on another was then called dearer.
+ */
+export const RUNS_A_LEVEL = 6;
+
 /** Several runs' work as the level later runs are compared with. */
 export function recordWork(runs: readonly WorkLevel[]): RecordedWork {
   return Object.fromEntries(Object.keys(runs[0] ?? {}).map((key) => [key, runs.map((r) => r[key]!)]));

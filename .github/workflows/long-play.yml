@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       record:
-        description: 'Only count the work of a frame: a run a new level is stored from'
+        description: 'Only count the work of a frame, six times at each quality level: what new levels are stored from'
         type: boolean
         default: false
 
@@ -74,7 +74,7 @@ jobs:
           log: long-play.log
 
   work:
-    name: The work of a frame (${{ matrix.level }})
+    name: The work of a frame (${{ matrix.level }}${{ inputs.record && format(', run {0}', matrix.run) || '' }})
     needs: changed
     if: needs.changed.outputs.play == 'yes'
     runs-on: ubuntu-24.04
@@ -83,6 +83,7 @@ jobs:
       fail-fast: false
       matrix:
         level: [low, medium, high]
+        run: ${{ fromJSON(inputs.record && '[1, 2, 3, 4, 5, 6]' || '[1]') }}
     permissions:
       contents: read
       issues: write
@@ -107,7 +108,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: frame-work-${{ matrix.level }}
+          name: frame-work-${{ matrix.level }}-${{ matrix.run }}
           path: ${{ runner.temp }}/perf/reports/
       - uses: ./.github/actions/tell-owner
         if: failure() && github.event_name == 'schedule'
