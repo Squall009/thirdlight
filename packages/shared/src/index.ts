@@ -49,6 +49,7 @@ export { grownArray, grownCapacity, type GrowableArray } from './grow';
 export { MEMORY_BUDGET_IDS, ResidentBytes, residentBytes, type MemoryBudgetId, type ResidentReader, type ResidentReading } from './resident-bytes';
 export { PathSearch, type SearchGraph, type SearchRequest, type SearchStatus } from './path-search';
 export { hashText64, textDigest } from './text-hash';
+export { WordHash } from './word-hash';
 export { compareNames, hasEveryWord, NAME_RANKS, nameRank, searchText, type SearchText } from './text-match';
 export { FocusQueue } from './focus-queue';
 export { againInMs, noAnswer, reach, READ_AGAIN_WAITS_MS, readAgain, UNREACHABLE_WAIT_MS, UnreachableError } from './read-again';

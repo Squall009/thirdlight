@@ -10,7 +10,7 @@
     {"file":"packages/game-host/src/game-page.ts","kind":"function","unit":"startGamePage","size":425},
     {"file":"packages/game-host/src/host.ts","kind":"function","unit":"createGameHost","size":988},
     {"file":"packages/game-host/src/sim-remote.ts","kind":"function","unit":"startRemoteSimulation","size":704},
-    {"file":"packages/physics-rapier/src/port3d.ts","kind":"function","unit":"createAdapter","size":573},
+    {"file":"packages/physics-rapier/src/port3d.ts","kind":"function","unit":"createAdapter","size":531},
     {"file":"packages/runtime/src/behavior.ts","kind":"function","unit":"createBehaviorModuleSpec","size":611},
     {"file":"packages/runtime/src/behavior.ts","kind":"function","unit":"createBehaviorModuleSpec > create","size":577},
     {"file":"packages/runtime/src/camera-brain.ts","kind":"class","unit":"CameraBrain","size":86},

@@ -35,7 +35,7 @@ page in the same commit.
   the 16 values of the role bits; the three unassigned read as plain open space; the `barrier` row is a cover cell
   drawn nowhere that blocks walkers and collides at any shape and stops no light, kept in no coarser level: player
   bounds, written by a masked fill, shown by the editor's Barriers view; its collision boxes are their own run and
-  their own chunk body, which a camera's queries look through (`isUndrawnRole`, `isUndrawnBody`); `role-traits.ts` makes the predicates
+  a body of their own, which a camera's queries look through (`isUndrawnRole`, `isUndrawnBody`); `role-traits.ts` makes the predicates
   and lookups from the rows): drawn as a body **near** (`nearBody`: the near mesher, the rule sets, the kit cases, the
   surface fields) and **far** (`farBody`: the mips, the mesh rings, the far faces and bricks), stops light, blocks
   walkers and collides (each yes, no, or `whole`: only where the cell's shape is whole), closes the **regions** (open
@@ -196,7 +196,8 @@ page in the same commit.
   over), at most `WALK_QUERY_WAIT_SERVES` serves, after which it answers on what is made with `stale: true`; chunks not
   loaded are never waited for (past them the answer is `unknown`, never `unreachable`). With structure grids, each grid
   keeps a walk graph of its own in its own frame (exact floors, stairs and doors), the world's walker is blocked by the
-  grids' stamps and stands nowhere inside a footprint, and **links** join a grid's standable cell to the nearest world
+  grids' stamps and stands nowhere inside a footprint (a section with the stamps over it is kept until its own result
+  or its chunk's structure classes change, `walk-graph-stamp.ts`), and **links** join a grid's standable cell to the nearest world
   one a step away for each footprint span (both ends fit it, the way between read in the grid's own cells and the
   world's; a wider walker's reach a little longer: doorsteps, foundation edges), made again with either side's chunk
   (`walk-graph-links.ts`); a path between graphs takes the cheapest of the best three doors' legs, each graph's own
@@ -348,7 +349,7 @@ page in the same commit.
   its own copy of the 1/8 share, without the clamps, D796). The world grid and its grids share the world's one
   memory budget (grids first). Drawn under its place with its world's surface, its kit pieces in its world's piece
   batches turned and placed copy by copy (`voxel-world-draws.ts`, `VoxelPieceBatches`), so grids add chunk surfaces to
-  a frame, not draws a kind; collided as one compound static body a grid. **Light, sun heights and rooms see a grid
+  a frame, not draws a kind; collided as one thing, whose bodies are a derive section's each (*Collision*, below). **Light, sun heights and rooms see a grid
   through its stamp** (`structure-stamp.ts`): its resident cells (a class a cell from its record: stopping, opening,
   open; a cover cell, a table stamped in its overlay, keeps its coverage and adds that share of light to the world
   cell under every rule, never a class) sampled into the world cells where it stands at 4³ points a cell by the share rule (as props: it stops at
@@ -1191,6 +1192,12 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   are held as one group (`stream-sections.ts`, a load group: no seams held, no `swap` reported) and the chunk is
   announced once all are in, so no draw shows it half built. Edits keep their split over the pool. Mip downsamples,
   level ≥ 1 node derives, seams and cover jobs are not cut (they have no sections; the plan's log names their cut).
+- **Edits of a running game** (`stream-edits.ts`) write their cells at once and are asked for together when the task
+  that made them ends: a step's hits on one place derive it once. An edit that reaches a section, or a drawn coarser
+  node, an earlier edit still waits for waits for that edit's swap, and what was dug meanwhile goes together in the
+  next, so digging without a pause shows each swap and throws no result away. No swap shows part of an edit: edits
+  that share a section go or wait together, what an update had no time left to send goes out before the next edit writes
+  there, and a waiting edit goes along with any other rebuild of a section it reaches. They keep no undo record.
 - **Collision** is on its own path round moving bodies; a **coarse floor** from the 2 m data stops anything
   falling through when fine collision is late. Each floor corner is the mean of the four coarse tops round it where
   they span at most a coarse cell (2 m), else the highest (a cliff's edge). A column hands its floor over when the
@@ -1204,8 +1211,15 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   (`FLOOR_LIFT_M`) where it stood on the floor over the fine ground, so it never falls the difference (runtime
   `voxel-floor.ts`). A body in a structure grid's chunk
   columns waits for that grid's collision there as well as the world's (`collisionReadyAt`, runtime
-  `voxel-grid-host.ts`): a chunk counts once its ground has been whole since it loaded and is built into the grid's
-  body.
+  `voxel-grid-host.ts`): a chunk counts once it is in the ring and its ground has been whole since it loaded.
+- **What collides is a static body a derive section** (16³ cells), the world grid's and each structure grid's alike
+  (runtime `voxel-bodies.ts` `SectionBodies`; the editor's own page keeps a body a chunk). An edit derives every
+  section in the rules' reach again, and most of them collide as they did: a body is made again only where its section's
+  collision differs (`collisionStamp`: boxes, triangles, positions; never a normal or a colour), so a dig costs the
+  sections it cuts and a hole in a wall costs that piece of the house. What a swap changes goes into the physics world as
+  one change (`PhysicsPort3D.replaceStaticColliders`, on the last of the `chunk` events told together), so its queries
+  are brought up to date once and nothing is seen without its ground. Each body is a piece of a whole
+  (`StaticColliderSpec3D.partOf`: a chunk's ground, a house): what a ray, a contact or a character's ground names.
 - **Under a map eye** (`VoxelStreamer.setMap`, the editor's world map): no chunk is read, every chunk and every
   level over level 0 is let go, and the far field is selected from the eye (the camera kilometres up) with no near
   ring; cleared, the focus is planned again from nothing. The world map is a mode of the Scene view's camera

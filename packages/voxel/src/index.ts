@@ -176,7 +176,7 @@ export { canonicalFillMask, FillMaskError, maskColumns, maskCount, maskRows, row
 export { copyBoxes, copySourceOffset, type CopyBoxes } from './edit-copy';
 export { CellDelta, chunkScratch, decodeDenseChunk, DELTA_CELL_BYTES, denseValue, diffDense, encodeDenseChunk, exportOrAir, writeDenseValue } from './cell-delta';
 export { checkStampShape, STAMP_SIDE_MAX, stampShapeHash, type StampResolver, type StampShape } from './stamp-shape';
-export { applyEdit, applyUndo, chunkWorstUndoBytes, editBounds, editBoxes, editChunks, EditRefused, UNDO_CHUNK_HEADER_BYTES, UNDO_IMAGE_CHECK_BYTES, UNDO_MEMORY_BUDGET_BYTES, undoRecordBytes, type ChunkBefore, type ChunkUndo, type EditGrids, type EditOptions, type EditOutcome, type EditRefusal } from './edit-apply';
+export { applyEdit, applyUndo, chunkWorstUndoBytes, editBounds, editBoxes, editChunks, EditRefused, UNDO_CHUNK_HEADER_BYTES, UNDO_IMAGE_CHECK_BYTES, UNDO_MEMORY_BUDGET_BYTES, undoRecordBytes, type ChunkBefore, type ChunkUndo, type EditedChunk, type EditGrids, type EditOptions, type EditOutcome, type EditRefusal } from './edit-apply';
 export { chunkUndos, decodeUndoRecord, encodeUndoRecord, isTileUndo, undoEntryBytes, UNDO_RECORD_VERSION, UndoStore, type TileUndo, type UndoEntry, type UndoSpill } from './undo-store';
 export {
   applySave,
@@ -303,7 +303,7 @@ export { detailReadReachCells, StreamLod, type LevelEvent, type LodHost } from '
 export { faceLevels, StreamSeams, type LevelSelection, type SeamEvent, type SeamHold, type SeamHost, type SeamKey } from './stream-seams';
 export { chunkNearFoci, COLLISION_LEAD_MAX_SPEED, COLLISION_LEAD_MIN_SPEED, COLLISION_LEAD_SECONDS, collisionLeadPoints, COLLISION_PART, COLLISION_RING_HYSTERESIS_CELLS, CollisionRing, collisionRingBounds, COLUMN_BODY_REACH_CELLS, COLUMN_BODY_SIDE_CELLS, COLUMN_GROUND_DEPTH_CELLS, type CollisionBodies, type CollisionRingBounds, type CollisionRingFeed, type CollisionRingOptions, type CollisionRingUpdate } from './collision-ring';
 export { sectionsOfChunk, type SwapReport } from './stream-sections';
-export { joinCollision, joinCollisionParts, joinInstances, joinRelief, joinSections, joinSectionsForDraw, joinShader, joinShaderCells, joinSurfaces, type JoinedChunk, type JoinedDraw, type JoinTimes } from './chunk-join';
+export { joinCollision, joinInstances, joinRelief, joinSections, joinSectionsForDraw, joinShader, joinShaderCells, joinSurfaces, type JoinedChunk, type JoinedDraw, type JoinTimes } from './chunk-join';
 export { binClearBoxes, ChunkCoverStream, clearBoxColumns, clearBoxesInFrame, COVER_FED_BY, COVER_POINT_BYTES, COVER_RETRY_MS, VOXEL_COVER_JOB, type ChunkCoverFeed, type CoverClearBoxes, type ChunkCoverSetWire, type ChunkCoverStats, type ChunkCoverStreamOptions, type ChunkCoverWire } from './cover-stream';
 export { ChunkDrawBatcher, chunkDrawBatchTransfer, MESH_PART, NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, NEAR_LEVEL_NONE, type ChunkDrawBatch, type FocusCellsWire, type ChunkDrawBatcherOptions, type ChunkDrawFeed, type ChunkDrawLevels, type ChunkDrawWire, type ChunkReliefWire, type ChunkSwapWire, type DrawSurface, type FarDrawWire, type FocusRoomsWire, type FocusRoomWire, type NearCoverWire, type SeamDrawWire, type SeamPieceWire, type ShutOpeningWire } from './chunk-batch';
 export { STREAM_DERIVE_RESERVE_SHARE } from './stream-source';
@@ -461,7 +461,7 @@ export { EDGE_RULES, evaluateCases, evaluateEdges, levelHasCases, withCases, wit
 export { KIT_TEST_SAMPLER_PITCH, KIT_TEST_SCENE_PITCH, kitTestExhibits, kitTestScene, voxelRoleName, type KitTestExhibit, type KitTestLabel, type KitTestScene, type KitTestSceneOptions } from './kit-test-scene';
 export { RULE_CONFORMANCE_EXTRA_PAD, ruleRadiusMismatches, type RuleRadiusMismatch } from './rule-conformance';
 export { cellOutputs, resolvedClassAt, type CellOutputs, type CellPieceOutput } from './derived-cell';
-export { collisionBodyParts, collisionGeometry, heightfieldPart, type CollisionBodyPart, type CollisionBodySet, type CollisionGeometry, type CollisionHeightfield, type CollisionMesh, type CollisionMeshLimits, type CollisionSource, type HeightfieldUse } from './derived-collision';
+export { collisionBodyParts, collisionGeometry, collisionStamp, heightfieldPart, type CollisionBodyPart, type CollisionBodySet, type CollisionGeometry, type CollisionHeightfield, type CollisionMesh, type CollisionMeshLimits, type CollisionSource, type HeightfieldUse, type SectionCollision } from './derived-collision';
 export { groundHeightfield, groundHeightfieldPatches, GROUND_HEIGHTFIELD_TOLERANCE_M, MIN_HEIGHTFIELD_PATCH_CELLS, type GroundHeightfield, type GroundHeightfieldPatches, type HeightfieldPatchOptions, type HeightfieldRefusal } from './ground-heightfield';
 export { ChunkTreeFlags, downsampleMip, farDrawnFill, farDrawnValue, isRelaidRole, MIP_FAR_HOLD_SHAPE, MIP_FAR_ROLES, MIP_MEDIUM_ROLES, MIP_OPEN_ROLES, MIP_OPENING_KEEP_CELLS, MIP_ROLE_PRIORITY, MIP_SHEET_CELLS, MIP_SHEET_NEIGHBOURS, mipChildren, mipNodeKey, mipNodeOf, MipStaleSet, type MipNode } from './voxel-mips';
 export {
@@ -537,7 +537,7 @@ export { packSeeThroughFocus, SEE_THROUGH_CELL_READS, SEE_THROUGH_FOCUS_STRIDE, 
 export { SKY_NONE, SkyColumns, type SkyColumnWire } from './sky-columns';
 export { farBrickTops, FarSunTops, SUN_FAR_CELL_M, SUN_HEIGHT_NO_TOP, SUN_HEIGHT_NONE, SUN_HEIGHT_UNKNOWN, SUN_MARCH_FIRST_M, SUN_MARCH_REACH_M, SUN_COVER_OFFSET, SUN_MIN_RISE, SUN_NORMAL_OFFSET, SUN_TILE_TEXELS, SUN_WINDOW_TEXELS, SunHeightWindow, sunTileOffset, composeSkyTile, sunCovered, sunCoveredStandIn, sunLit, sunTopKnown, sunMarchT, sunShadeAt, sunShadeOf, type FarTopsPlace, type SunColumn } from './sun-heights';
 export { buildWalkChunk, clearOf, DEFAULT_WALK_AGENT, DEFAULT_WALK_AGENT_THROUGH_SHUT, emptyWalkChunk, NO_WALK_PIECE, sameWalkChunk, standableIn, stepFits, walkCellOf, walkChunkBytes, walkSpanOf, walkSpanOffset, WALK_CLEARANCE_MAX, WALK_SPAN_MAX, WALK_STEP_CELLS, WalkStepper, type ChunkNavReader, type SectionNav, type WalkAgent, type WalkChunk, type WalkChunkLookup, type WalkPieceBase, type WalkStepSink } from './walk-graph-cells';
-export { stampedNav, type WalkStamps, type WalkStampsUse } from './walk-graph-stamp';
+export { type WalkStamps } from './walk-graph-stamp';
 export { denseRecordAt, GRID_RESAMPLE_SAMPLES, gridWorldCellBox, resampleGridInto, type GridCellBox, type GridRecordAt } from './grid-resample';
 export { WALK_LINK_REACH_CELLS, WalkGraphLinks, type LinkedGrid, type WalkLink, type WalkLinkStats } from './walk-graph-links';
 export { LINKED_DOOR_APART_M, LINKED_PATH_DOORS, LinkedWalkQueries, type LinkedPathAnswer } from './walk-graph-linked';

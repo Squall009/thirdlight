@@ -27,6 +27,7 @@ import {
   collisionRingBounds,
   COLLISION_PART,
   collisionGeometry,
+  collisionStamp,
   createWorldStore,
   deriveFromStore,
   deriveSectionCollisionsWithApron,
@@ -35,7 +36,6 @@ import {
   groundHeightfield,
   groundHeightfieldPatches,
   jobRadius,
-  joinCollisionParts,
   joinSections,
   worldPieceTable,
   WORLD_RULES,
@@ -101,7 +101,7 @@ function collisionBytes(c: { readonly ground: SurfaceBuffer; readonly collision:
 }
 
 describe('collision alone', () => {
-  it('is the full derive\'s collision and ground byte for byte, per section and joined, on the town (houses, roofs, a kit), hills and the hard cases', () => {
+  it('is the full derive\'s collision and ground byte for byte, section by section, on the town (houses, roofs, a kit), hills and the hard cases', () => {
     const KIT = worldPieceTable([fullTestKit('all', Array.from({ length: 255 }, (_, k) => k + 1), 1)], 0);
     const town = createWorldStore(grid);
     loadAreaCached(townWorld({ footprint: 512 }).grids[0]!, town, 32, 32, 128, 128);
@@ -125,13 +125,11 @@ describe('collision alone', () => {
         alone.forEach((r, i) => {
           expect(r.assembly).toBeNull();
           expect(collisionBytes(r.collision!), `${name} ${k} section ${i}`).toEqual(collisionBytes(full[i]!));
+          // The body made of either stands for the other.
+          expect(collisionStamp(r.collision!)).toBe(collisionStamp(full[i]!));
           seen.sections++;
         });
         const joined = joinSections(grid.edge, SECTION, full);
-        const parts = joinCollisionParts(grid.edge, SECTION, alone.map((r) => r.collision!));
-        expect(collisionBytes(parts), `${name} ${k} joined`).toEqual(collisionBytes(joined));
-        // The body a physics port is handed: the same geometry from either.
-        expect(collisionGeometry(parts)).toEqual(collisionGeometry(joined));
         seen.chunks++;
         if (joined.ground.indices.length > 0) seen.ground++;
         if (joined.collision.boxes.length > 0) seen.boxes++;
@@ -578,7 +576,7 @@ describe('the collision ring', () => {
     const inStrip = (cx: number, cz: number): boolean => cx >= -15 && cx < 15 && cz >= -2 && cz < 2;
     const feed = {
       isResident: (cx: number, _cy: number, cz: number): boolean => inStrip(cx, cz),
-      joinedChunk: (cx: number, cy: number, cz: number): CollisionSource => {
+      collisionOf: (cx: number, cy: number, cz: number): CollisionSource => {
         const k = chunkKey(grid, cx, cy, cz);
         let j = joins.get(k);
         if (j === undefined) joins.set(k, (j = joinedChunk(s, cx, cy, cz)));
@@ -604,7 +602,7 @@ describe('the collision ring', () => {
     const gap = (p: number, lo: number): number => (p < lo ? lo - p : p > lo + E ? p - lo - E : 0);
     const within = (f: { x: number; y: number; z: number }, cx: number, cy: number, cz: number, r: number, h: number): boolean => Math.hypot(gap(f.x, cx * E), gap(f.z, cz * E)) < r && gap(f.y, cy * E) < h;
     const hasGeometry = (cx: number, cy: number, cz: number): boolean => {
-      const j = feed.joinedChunk(cx, cy, cz);
+      const j = feed.collisionOf(cx, cy, cz);
       return j.ground.indices.length > 0 || j.collision.boxes.length > 0;
     };
     let focus = { x: 0, y: 0, z: 0 };

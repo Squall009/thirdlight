@@ -7,8 +7,7 @@
  */
 import { CLIMB_EDGE_MAX_Y, climbMarkOf, type ClimbMark, type EntityV3, type VoxelMaterialInfo } from '@thirdlight/project-model';
 import { rotate3 } from './geometry3';
-import { gridBodyId } from './voxel-grid-host';
-import { voxelWorldOf } from './voxel-world-host';
+import { gridBodyId, voxelWorldOf } from './voxel-bodies';
 import { worldTransformOf } from './world-transform';
 
 import type { PhysicsVec3 } from './ports';

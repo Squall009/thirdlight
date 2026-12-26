@@ -79,7 +79,7 @@ import { createScriptAudio } from './script-audio';
 import { DialogueRunner, type DialogueInputRecord } from './dialogue';
 import { cameraBlendOf, type CameraViewInfo, type DrawnLens } from './camera-brain';
 import { cameraPhysics } from './camera-physics';
-import { isUndrawnBody } from './voxel-world-host';
+import { isUndrawnBody } from './voxel-bodies';
 import { RuntimeViews } from './views';
 import { KeptObjects } from './kept';
 import { EnvironmentDirector } from './environment-director';

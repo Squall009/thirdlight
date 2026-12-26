@@ -749,6 +749,21 @@ describe('the gas brush: gas and degas', () => {
   });
 });
 
+describe('an edit nobody undoes', () => {
+  it('writes the same cells and names the same chunks, without what undoing would write back', () => {
+    const box: Box = [-6, -6, -6, 40, 12, 12];
+    const ground = (): PaletteStore => build((_x, y) => (y < 0 ? recordValue(1, VOXEL_ROLE.terrain, SHAPE_FULL, 0) : 0), box);
+    const dig = canonicalEditCommand({ v: 2, grid: 0, kind: 'brush', shape: 'sphere', size: [4, 4, 4], points: [0, 0, 0, 32, 0, 0], mode: 'dig', smooth: true });
+    const kept = ground();
+    const bare = ground();
+    const a = applyEdit({ store: () => kept }, dig);
+    const b = applyEdit({ store: () => bare }, dig, { undo: false });
+    expect(same(dump(bare, box), dump(kept, box))).toBe(true);
+    expect(b).toEqual({ ...a, chunks: a.chunks.map(({ grid: g, cx, cy, cz }) => ({ grid: g, cx, cy, cz })) });
+    expect(b.chunks.length).toBeGreaterThan(4);
+  });
+});
+
 describe('version 2 strokes apply as before', () => {
   it('gives the same voxels sent as version 2 or 3', () => {
     const strokes: Array<Record<string, unknown>> = [

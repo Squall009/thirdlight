@@ -18,36 +18,8 @@
  *
  * Pure: no three.js, no I/O.
  */
-import { hashText64 } from '@thirdlight/shared';
+import { hashText64, WordHash } from '@thirdlight/shared';
 import { DECAL_CLIP_VERSION, decalClipSettings, type DecalClipMesh } from './decal-clip';
-
-/** Two 32-bit lanes over a run of 32-bit words (cyrb53's mixing, as `hashText64` does for text). */
-class WordHash {
-  private h1 = 0xdeadbeef;
-  private h2 = 0x41c6ce57;
-  words(w: Uint32Array | Uint16Array | Uint8Array): void {
-    let h1 = this.h1;
-    let h2 = this.h2;
-    for (let i = 0; i < w.length; i++) {
-      const v = w[i]!;
-      h1 = Math.imul(h1 ^ v, 2654435761);
-      h2 = Math.imul(h2 ^ v, 1597334677);
-    }
-    this.h1 = h1;
-    this.h2 = h2;
-  }
-  word(v: number): void {
-    this.h1 = Math.imul(this.h1 ^ v, 2654435761);
-    this.h2 = Math.imul(this.h2 ^ v, 1597334677);
-  }
-  digest(): string {
-    let h1 = this.h1;
-    let h2 = this.h2;
-    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-    return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
-  }
-}
 
 const bitsOf = (a: Float32Array): Uint32Array => new Uint32Array(a.buffer, a.byteOffset, a.length);
 
