@@ -359,9 +359,9 @@ const DRAWS_NOTHING = Uint8Array.of(0);
 /**
  * Builds again the fine nodes an edit of `chunks` made stale (`farFineDirty`) in the cache's baked columns, each
  * looked up first by its content key in the rebuilt store, and rewrites only the files holding them, then the
- * manifest. Absent: the cache bakes no fine levels.
+ * manifest. Absent: the cache bakes no fine levels. `goOn`: called before each node, throws to stop.
  */
-export function rebakeFarFine(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, only?: { readonly level: number; readonly rx: number; readonly rz: number }, grids: readonly GridPlacement[] = [], sea: FarSea | null = null): FarBricksRebuild | undefined {
+export function rebakeFarFine(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, only?: { readonly level: number; readonly rx: number; readonly rz: number }, grids: readonly GridPlacement[] = [], sea: FarSea | null = null, goOn: () => void = () => undefined): FarBricksRebuild | undefined {
   const t0 = performance.now();
   const m = readFarCacheManifest(cacheDir);
   if (m.fine === undefined) return undefined;
@@ -378,6 +378,7 @@ export function rebakeFarFine(worldDir: string, cacheDir: string, chunks: Readon
   let built = 0;
   let reused = 0;
   for (const n of dirty) {
+    goOn();
     const key = farFineContentKey(world, n);
     let bytes = store.get(key);
     if (bytes === null) {

@@ -23,7 +23,7 @@ import { createTestBackend, testTempBase } from '@thirdlight/backend/testing';
 import type { Backend } from '@thirdlight/backend/services';
 import { anchoredDefinition, boxChunks, openingFrame, yawQuaternion, BUILDING_GENERATOR, chunkGrid, chunkOfKey, createDenseChunk, createWorldStore, decodeOverrides, denseValue, exportOrAir, PLANE_BIT, SHAPE_FULL, VOXEL_ROLE, type StructureDefinition, type StructureGenerator, type VoxelStoreCandidate } from '@thirdlight/voxel';
 import { hexToBytes } from '@thirdlight/shared';
-import { FAR_COLUMNS_FOLDER, FAR_REBUILT_FOLDER, farCacheDir, farColumnFileKey, RegionWorld, readVoxelWorldManifest, writeVoxelWorld, type VoxelWorlds } from '@thirdlight/workspace';
+import { FAR_COLUMNS_FOLDER, FAR_REBUILT_FOLDER, farCacheDir, RegionWorld, readVoxelWorldManifest, writeVoxelWorld, type VoxelWorlds } from '@thirdlight/workspace';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -496,8 +496,7 @@ describe('the far field after structure commands', () => {
   };
   /**
    * Every far cache file a page reads by path, with its hash (the store of rebuilt contents aside: it holds what was
-   * ever built; the region column files aside: a whole build's memory, which a rebuild in place leaves under the key
-   * they were built from, so they are compared by {@link columnKeys}).
+   * ever built; the region column files aside: a whole build's memory, compared by {@link columnFiles}).
    */
   const farState = (): Record<string, string> => {
     const dir = farCacheDir(backend._test.service.projectDir(PROJECT)!, WORLD);
@@ -513,15 +512,10 @@ describe('the far field after structure commands', () => {
     walk(dir);
     return out;
   };
-  /** The far cache's region column files by name: the content key each was built from, and its hash. */
-  const columnFiles = (): Map<string, { key: string | null; hash: string }> => {
+  /** The far cache's region column files by name, with their hashes (their content keys are in their bytes). */
+  const columnFiles = (): Map<string, string> => {
     const dir = join(farCacheDir(backend._test.service.projectDir(PROJECT)!, WORLD), FAR_COLUMNS_FOLDER);
-    const out = new Map<string, { key: string | null; hash: string }>();
-    for (const f of readdirSync(dir)) {
-      const bytes = new Uint8Array(readFileSync(join(dir, f)));
-      out.set(f, { key: farColumnFileKey(bytes), hash: createHash('sha256').update(bytes).digest('hex') });
-    }
-    return out;
+    return new Map(readdirSync(dir).map((f) => [f, createHash('sha256').update(readFileSync(join(dir, f))).digest('hex')]));
   };
 
   it('answers each command before its far rebuild, builds a drag of moves once, and ends equal to a whole build after undo and redo', async () => {
@@ -559,18 +553,12 @@ describe('the far field after structure commands', () => {
     await farInfo();
     const whole = farState();
     expect(whole).toEqual(followed);
-    // A column file the rebuilds left behind keeps the key it was built from, which is not the key of what the column
-    // holds now: a later build never takes it. One whose column did not change is the whole build's, byte for byte.
+    // The rebuilds took away the column files over what they changed, for a later build to make again; one left is of a
+    // column that did not change, and is the whole build's byte for byte.
     const wholeColumns = columnFiles();
-    expect([...followedColumns.keys()].sort()).toEqual([...wholeColumns.keys()].sort());
-    let stale = 0;
-    for (const [name, now] of wholeColumns) {
-      const was = followedColumns.get(name)!;
-      if (was.hash === now.hash) continue;
-      stale++;
-      expect(was.key, name).not.toBe(now.key);
-    }
-    // The house stands over at least one column the rebuilds followed in place.
-    expect(stale).toBeGreaterThan(0);
+    for (const [name, hash] of followedColumns) expect(hash, name).toBe(wholeColumns.get(name));
+    // The house stands over some of the world's columns, not all of them.
+    expect(followedColumns.size).toBeGreaterThan(0);
+    expect(followedColumns.size).toBeLessThan(wholeColumns.size);
   }, 120_000);
 });

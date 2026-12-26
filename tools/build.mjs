@@ -374,6 +374,23 @@ if (existsSync(join(root, BACKEND_ENTRY))) {
     },
   });
   console.log('build: backend (import worker): packages/backend/src/asset-worker.ts -> dist/backend/asset-worker.mjs');
+  // The landscape threads' script (worlds made from images, and their tiles), beside the bundle.
+  await esbuild.build({
+    entryPoints: [join(root, 'packages/backend/src/landscape-worker.ts')],
+    outfile: join(root, 'dist/backend/landscape-worker.mjs'),
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    packages: 'bundle',
+    treeShaking: true,
+    sourcemap: false,
+    minify: false,
+    external: ['ktx2-encoder', 'jpeg-js', '@jsquash/webp'],
+    banner: {
+      js: 'import { createRequire as __tl_createRequire } from "node:module"; const require = __tl_createRequire(import.meta.url);',
+    },
+  });
+  console.log('build: backend (landscape worker): packages/backend/src/landscape-worker.ts -> dist/backend/landscape-worker.mjs');
   // The voxel far cache worker thread, beside the bundle too.
   await esbuild.build({
     entryPoints: [join(root, 'packages/backend/src/far-cache-worker.ts')],
