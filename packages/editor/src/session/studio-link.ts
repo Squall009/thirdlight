@@ -5,13 +5,14 @@
  * its answer changed; the panels read it from here. `get` answers null while
  * no Studio is set up, and then none of it shows.
  */
-import type { StudioSetting, StudioUpdateReport, StudioView } from '@thirdlight/protocol';
+import type { StudioKeep, StudioMade, StudioOpened, StudioRecipe, StudioSetting, StudioUpdateReport, StudioView } from '@thirdlight/protocol';
 
 export interface StudioLinkHost {
   readonly projectId: string;
   /** An authenticated request of the backend (throws what `describe` puts into words). */
   request<T>(path: string, init: { method: string; headers?: Record<string, string>; body?: string }): Promise<T>;
-  bytes(path: string): Promise<Uint8Array>;
+  /** A file of the backend's, or one it makes by what is asked of it. */
+  bytes(path: string, asks?: object): Promise<Uint8Array>;
   describe(error: unknown): { code: string; message: string };
 }
 
@@ -93,7 +94,28 @@ export class StudioLink {
     return this.answer(this.ask<{ update: StudioUpdateReport }>('POST', `${this.project}/update`, { paths, anyway }));
   }
 
-  /** A new file of an asset that is out of date, to look at before it is taken. */
+  /** An asset with what it is made by and what can be set about it. */
+  open(path: string): Promise<StudioResult<{ readonly opened: StudioOpened }>> {
+    return this.answer(this.ask<{ opened: StudioOpened }>('POST', `${this.project}/open`, { path }));
+  }
+
+  /** Its rough shape by a changed recipe, at once: what these scenes show of it (null: nothing), or (null) all of it by itself. */
+  shape(path: string, recipe: StudioRecipe, scenes: readonly string[] | null): Promise<StudioResult<{ readonly shape: Uint8Array | null }>> {
+    const asked = this.host.bytes(`${this.project}/shape`, { path, recipe, ...(scenes !== null ? { scenes } : {}) });
+    return this.answer(asked.then((bytes) => ({ shape: bytes.length === 0 ? null : bytes })));
+  }
+
+  /** The finished asset by a changed recipe, which takes Studio seconds; its files are read with `file`. */
+  make(path: string, recipe: StudioRecipe): Promise<StudioResult<{ readonly made: StudioMade }>> {
+    return this.answer(this.ask<{ made: StudioMade }>('POST', `${this.project}/make`, { path, recipe }));
+  }
+
+  /** Take an asset by a changed recipe into the project (`version`: the saved one that was changed, null: none is saved). */
+  change(path: string, recipe: StudioRecipe, version: number | null, said: { readonly keep?: StudioKeep; readonly anyway?: boolean }): Promise<StudioResult<{ readonly update: StudioUpdateReport }>> {
+    return this.answer(this.ask<{ update: StudioUpdateReport }>('POST', `${this.project}/change`, { path, recipe, version, ...said }));
+  }
+
+  /** A file of Studio's that is not in the project: a new one of an asset that is out of date, or one of a finished asset. */
   file(digest: string): Promise<Uint8Array> {
     return this.host.bytes(`${this.project}/files/${digest}`);
   }

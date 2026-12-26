@@ -12,7 +12,7 @@ The pages, and the Deployment sections each took:
 | [editor.md](editor.md) | Editor window, Script editor, The Inspector, Hierarchy: folders and flags, Tags, Icons and gizmos, Scene handles, Graph editing, What you can do now (editor layout) | done |
 | [projects.md](projects.md) | Projects, Projects in a game's own folder, What you can do now (asset scale and streaming; engine and game kept apart) | done |
 | [assets.md](assets.md) | The asset database, The project window, Supported glTF extensions, KTX2 textures, Texture streaming, Textures inside models, Generated levels of detail, Packed textures and texture arrays, Per-layer texture slots, Job exports from asset tools, FBX, Levels of detail, Deleting assets and prefabs | done |
-| [studio.md](studio.md) | — (new: assets made by Thirdlight Studio: what is out of date, old beside new, updating with one click and one undo) | growing |
+| [studio.md](studio.md) | — (new: assets made by Thirdlight Studio: what is out of date, old beside new, updating with one click and one undo, changing their settings in the scene) | growing |
 | [scenes-and-cameras.md](scenes-and-cameras.md) | The view, cameras and kept objects, Several player controllers (local co-op), Scenes, Cameras (virtual cameras), MCP: scene preparation and transitions | done |
 | [instance-sets.md](instance-sets.md) | Instance sets | done |
 | [lighting.md](lighting.md) | How lighting works (the surface cache), Emissive light, Baked lighting, Probes, Light layers, Area lights, The surface cache's live light, Rooms, portals and leaks, Contact shadows, Reflections, Local lights per object, What the lighting does not cover | done |

@@ -2,6 +2,7 @@
  * The one slider of the edit modes: a label, a track with its fill and
  * thumb, and a number field with the unit. Typing, dragging the track, the
  * mouse wheel over it and the arrow keys all edit it; the tooltip says how.
+ * In a long panel (`scrolls`) the wheel is left to the panel.
  *
  * The value is the setting's own (a strength 0–1); `scale` shows it in the
  * field's unit (100: a percentage). The track spans `min`–`max` (on a log
@@ -41,6 +42,8 @@ export interface SliderFieldProps {
   disabled?: boolean;
   /** The objects edited disagree on it (a selection of many): the field says "mixed" and the thumb stands at `value` (the first one's). */
   mixed?: boolean;
+  /** It stands in a panel that is scrolled past it: the wheel moves the panel, not the value. */
+  scrolls?: boolean;
   /** The tooltip: what the setting does and its keys. */
   hint?: string;
   onChange: (value: number) => void;
@@ -82,7 +85,7 @@ export function SliderField(p: SliderFieldProps): JSX.Element {
     if (el === null) return undefined;
     const onWheel = (e: WheelEvent): void => {
       const q = latest.current;
-      if (q.disabled === true || e.deltaY === 0) return;
+      if (q.disabled === true || q.scrolls === true || e.deltaY === 0) return;
       e.preventDefault();
       const s = q.scale ?? 1;
       const [a, b] = q.limit ?? [q.min, q.max];
@@ -122,7 +125,7 @@ export function SliderField(p: SliderFieldProps): JSX.Element {
   const name = p.aria ?? p.label.toLowerCase();
   const shown = p.mixed === true ? 'mixed' : (p.value * scale).toFixed(decimals);
   const frac = toFrac(p.value);
-  const keysHint = 'Drag, type, scroll or use the arrow keys.';
+  const keysHint = p.scrolls === true ? 'Drag, type or use the arrow keys.' : 'Drag, type, scroll or use the arrow keys.';
   const finish = (): void => {
     if (text === null) return;
     const v = Number(text.replace(',', '.'));

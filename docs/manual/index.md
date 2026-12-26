@@ -57,7 +57,7 @@ use and why.
   - [Sky, fog and environment presets](guides/environment.md)
 - Objects and look
   - [Plan and make a game's assets](guides/game-assets.md)
-  - [Thirdlight Studio in the editor: assets that are out of date, updated with one click](features/studio.md)
+  - [Thirdlight Studio in the editor: assets that are out of date updated with one click, and their settings changed in the scene](features/studio.md)
   - [Make and spawn a prefab](guides/prefabs.md)
   - [Material graphs](guides/material-graphs.md)
   - [Trim sheet spec: authoring a sheet for models](guides/trim-sheet-spec.md)

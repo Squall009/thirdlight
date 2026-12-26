@@ -635,7 +635,11 @@ export const TOOL_DETAILS = {
     'everything that uses an asset stays where and as it is, and one undo takes all of it back. When something would stop working (an object uses a piece or a clip the new file no longer has), or somebody\'s own change of a file would be replaced, ' +
     'nothing is written and confirm says for each asset what would happen (wouldHappen): tell the person, and with their yes send it again with anyway naming those assets, or without them. updated lists what is up to date now, with notes of what is left to do; ' +
     'stayed what was left as it was, and why. action "keep" keeps assets as they are, until Studio makes them differently once more; "offer" takes that back. ' +
-    'To change an asset, change its recipe in Studio, then update here. Without a Studio, look answers studio: null and everything else works the same; the owner sets its address in the editor (File → Thirdlight Studio…) or with THIRDLIGHT_STUDIO_URL.',
+    'action "settings" says what one asset is made by: settings by id (label, group, value, and min, max, step, unit or choices), colours by material (null: its own), presets by id, seed, and savedInStudio, the recipe it is saved as there. ' +
+    'action "change" makes it by other ones and puts it in the place of the one in the project, as one undo step: preset (a whole set, taken first), settings {id: value} (a choice by its name, a switch by true or false), colours {id: "#rrggbb" or null}, seed (another one of the same sort); ' +
+    'what is not named stays. It takes as long as Studio needs for the finished asset, some seconds up to a minute, and Studio keeps the new settings as the next version of its recipe, which an undo here does not take back. When other games use that recipe too, nothing is changed and otherGames names them: ask the person, ' +
+    'then send it again with whose "every_game" or "this_project" (it gets settings of its own here, and Studio keeps its recipe as it is). confirm and anyway work as for an update. Characters, building kits, tile sets, pictures and sounds are changed in Studio itself, then updated here. ' +
+    'Without a Studio, look answers studio: null and everything else works the same; the owner sets its address in the editor (File → Thirdlight Studio…) or with THIRDLIGHT_STUDIO_URL.',
   tl_content_job:
     'Read one bounded content job by its jobId (a bounded uploaded/inspected job record). Unknown jobs are ' +
     'job_not_found (404); an expired/late job is job_expired (503) and its result is never applied.',
@@ -832,7 +836,7 @@ export const TOOL_SUMMARIES: Readonly<Record<ToolName, string>> = {
   tl_bake_lighting: 'Bake a scene\'s lighting in the editor (WebGPU): the live lighting run until it settles and saved as the scene\'s bake (what WebGL 2, the low tier and exports draw). Waits for it and returns what it saved.',
   tl_studio:
     'The project\'s assets that Thirdlight Studio made (the owner\'s asset program, if one is set up): which are out of date and why (action "look"), brought up to date as one undo step ("update"), ' +
-    'kept as they are ("keep") or offered again ("offer"). An update that would break something, or replace somebody\'s own change, says so first (confirm) and waits for anyway.',
+    'kept as they are ("keep") or offered again ("offer"); what one is made by ("settings"), and made by other settings ("change": width, colour, preset). What would break something, or replace somebody\'s own change, says so first (confirm) and waits for anyway.',
   tl_input_exercise:
     'Drive a running play with step-indexed input: frames {stepOffset, steps?, actions?, pointer?, gamepad?, ui?, text?, players?, roster?} in exclusive test-input mode ' +
     '(physical input suppressed). restart begins at a new run\'s first step; hold makes consecutive exercises lockstep. Returns the steps it covered.',

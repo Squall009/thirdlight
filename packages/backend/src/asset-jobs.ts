@@ -21,7 +21,7 @@ import { heldFile, holdsImported, importedFile, importKeyOfConverted, keepHeader
 import { createAssetInspector } from './asset-inspector';
 import { modelAsksOf, type ModelAsks } from './glb-graph-materials';
 import { readGlbImages, stripGlbImages, type GlbImage } from './glb-images';
-import { findReceipts, heldFiles, holdFetched, holdFiles, modelNames, placeFiles } from './studio-jobs';
+import { findReceipts, heldFiles, holdFetched, holdFiles, modelFloors, modelNames, placeFiles, readDelivery } from './studio-jobs';
 import { generateGlbLods, hasBones, lodShares, type GlbLodOutcome, type LodsWanted } from './glb-lods';
 import { decodeTextureRgba, KTX2_IMAGE_PIXELS_MAX, type Ktx2Mode } from './texture-encode';
 
@@ -422,8 +422,11 @@ export const modelBricks = (job: LocatedModel) => productOf(job, modelBricksKey(
 /** A model file's prop stamp, the cells its static objects write into a voxel world. */
 export const modelStamp = (job: LocatedModel) => productOf(job, propStampKey(job.digest), (glb) => propStampBlob(glb, stampImageDecode));
 
+/** What a job answers. `files` are the ones of the project's folders it read or wrote, and the project is told of them: nothing else goes by that name. */
+type JobAnswer = Refused | { readonly ok: true; readonly files?: readonly HashedFile[] };
+
 /** Every job a thread runs, by name. */
-export const ASSET_JOBS = { inspectFile, readSource, hashFiles, readModel, knownPictures, readAsks, writePictures, convertModel, keepConverted, keepMade, keptMade, modelBricks, modelStamp, findReceipts, heldFiles, holdFetched, holdFiles, placeFiles, modelNames } as const;
+export const ASSET_JOBS = { inspectFile, readSource, hashFiles, readModel, knownPictures, readAsks, writePictures, convertModel, keepConverted, keepMade, keptMade, modelBricks, modelStamp, findReceipts, heldFiles, holdFetched, holdFiles, placeFiles, modelNames, modelFloors, readDelivery } as const satisfies Readonly<Record<string, (job: never) => JobAnswer | Promise<JobAnswer>>>;
 export type AssetJobs = typeof ASSET_JOBS;
 export type AssetJobName = keyof AssetJobs;
 export type AssetJobInput<K extends AssetJobName> = Parameters<AssetJobs[K]>[0];
