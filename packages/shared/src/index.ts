@@ -10,7 +10,7 @@
  * elsewhere.
  */
 export { utf8Decode, utf8Encode, utf8Length, utf8LengthPairingAnyHigh, utf8LengthPairingHigh } from './utf8';
-export { deepFreeze, deepFreezeAll, deepFreezeExceptViews, isPlainObject, isPlainObjectStrict } from './objects';
+export { deepFreeze, deepFreezeAll, deepFreezeExceptViews, isPlainObject, isPlainObjectStrict, sameData } from './objects';
 export { bytesToHex, hexToBytes, sha256Hex, sha256HexAsync, sha256HexOfText } from './sha256';
 export { base64ToBytes, bytesToBase64 } from './base64';
 export { BASIS_TRANSCODER_PATH } from './build-paths';

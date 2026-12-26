@@ -432,8 +432,8 @@ export class RuntimeCharacters {
 
   /** Where the active player spawn is (null: none is loaded). */
   spawnPlace(): readonly [number, number, number] | null {
-    const id = this.activeSpawn ?? this.playerSpawnIds()[0];
-    const t = id !== undefined ? this.sim.curr.get(id) : undefined;
+    const id = this.respawnSpawn();
+    const t = id !== null ? this.sim.curr.get(id) : undefined;
     return t === undefined ? null : [t.position[0], t.position[1], t.position[2]];
   }
 
@@ -444,10 +444,14 @@ export class RuntimeCharacters {
     return out;
   }
 
+  /** The spawn a respawn uses: the active one, else the first (null: there is none). */
+  private respawnSpawn(): string | null {
+    return this.activeSpawn ?? this.playerSpawnIds()[0] ?? null;
+  }
+
   /** Where a respawn puts a player controller: the spawn's position, else where it started (null: no such controller). */
   private respawnTarget(spawnId: string | null, player: string): [number, number, number] | null {
-    const id = spawnId ?? this.activeSpawn ?? this.playerSpawnIds()[0] ?? null;
-    const t = id !== null ? this.sim.curr.get(id) : undefined;
+    const t = spawnId !== null ? this.sim.curr.get(spawnId) : undefined;
     if (t !== undefined) return [t.position[0], t.position[1], t.position[2]];
     const data = this.sim.entities.get(player);
     return data === undefined ? null : [data.transform.position[0], data.transform.position[1], data.transform.position[2]];
@@ -461,9 +465,11 @@ export class RuntimeCharacters {
         if (player === undefined) return false;
         if (spawnId !== undefined && spawnId !== '' && !spawnOk(spawnId)) return false;
         if (spawnId !== undefined && spawnId !== '') this.activeSpawn = spawnId;
-        const target = this.respawnTarget(null, player);
+        const spawn = this.respawnSpawn();
+        const target = this.respawnTarget(spawn, player);
         if (target === null) return false;
-        this.placement.of(player)?.requestRespawn(target);
+        const placement = this.placement.of(player);
+        placement?.requestRespawn(target, spawn !== null ? placement.spawnYaw(spawn) : undefined);
         return true;
       },
       setSpawn: (spawnId: string): boolean => {
@@ -471,7 +477,7 @@ export class RuntimeCharacters {
         this.activeSpawn = spawnId;
         return true;
       },
-      spawnPoint: (): string => this.activeSpawn ?? this.playerSpawnIds()[0] ?? '',
+      spawnPoint: (): string => this.respawnSpawn() ?? '',
       restart: (): boolean => {
         this.host.requestRestart();
         this.faults.problem(LIFECYCLE_RESTART_DEPRECATED.code, `ctx.lifecycle.restart() is deprecated and will be removed (it restarts the whole run); use ${LIFECYCLE_RESTART_DEPRECATED.replacement} — see the migration notes`);

@@ -2,16 +2,24 @@
  "format": 1,
  "packId": "starter-climb",
  "name": "Climbing starter setup",
- "description": "What the climbing starter makes by commands once a project exists: the climbing clips on the character’s rig, the animator that plays them, the controls, the HUD and its script, the yard with its marked objects, the player and the camera that follows it.",
+ "description": "What the climbing starter makes by commands once a project exists: the recorded motion and the climbing moves on the character’s rig, the animator that matches them, the controls, the HUD and its script, the yard with its marked objects, the player and the camera that follows it.",
  "folder": "assets/climbing",
  "assets": [
+  {
+   "assetId": "movement",
+   "kind": "model",
+   "displayName": "Movement",
+   "file": "Movement.glb",
+   "sha256": "36c6d83659b4e3a4d1ed0f2c58554b7fc21273d46b612f3adb114502e769af1b",
+   "bytes": 1269008
+  },
   {
    "assetId": "climbing",
    "kind": "model",
    "displayName": "Climbing",
    "file": "Climbing.glb",
-   "sha256": "b0f3df4101cf4cb1aa034bcb49569c2cf01a65faa124cf78ebc1e29d70d84c70",
-   "bytes": 149008
+   "sha256": "409c7d3a9c94a1234a61ec7dca19f9c88b1cce396df6a44eab15b114c2069c3f",
+   "bytes": 316280
   },
   {
    "assetId": "floor-tiles",
@@ -43,6 +51,13 @@
   {
    "op": "setAssetOptions",
    "args": {
+    "assetId": "movement",
+    "clipsFor": "starter-character"
+   }
+  },
+  {
+   "op": "setAssetOptions",
+   "args": {
     "assetId": "climbing",
     "clipsFor": "starter-character"
    }
@@ -53,545 +68,447 @@
     "controller": {
      "controllerId": "climber",
      "name": "Climber",
-     "parameters": [
-      {
-       "name": "speed",
-       "type": "float",
-       "default": 0
-      },
-      {
-       "name": "grounded",
-       "type": "bool",
-       "default": true
-      },
-      {
-       "name": "parkour",
-       "type": "int",
-       "default": 0
-      },
-      {
-       "name": "parkourProgress",
-       "type": "float",
-       "default": 1
-      },
-      {
-       "name": "parkourAlong",
-       "type": "float",
-       "default": 0
-      },
-      {
-       "name": "parkourUp",
-       "type": "float",
-       "default": 0
-      }
-     ],
+     "parameters": [],
      "states": [
       {
-       "id": "ground",
-       "name": "On foot",
+       "id": "matched",
+       "name": "Matched",
        "motion": {
-        "kind": "blend1d",
-        "parameter": "speed",
-        "children": [
+        "kind": "match",
+        "clips": [
          {
-          "threshold": 0,
-          "clip": {
-           "assetId": "starter-character",
-           "clip": "Idle",
-           "duration": 2
-          },
-          "speed": 0
+          "assetId": "movement",
+          "clip": "Stand",
+          "duration": 3.7666666507720947
          },
          {
-          "threshold": 1.5,
-          "clip": {
-           "assetId": "starter-character",
-           "clip": "Walk",
-           "duration": 0.7333333492279053
-          },
-          "speed": 1.5
+          "assetId": "movement",
+          "clip": "Walk start",
+          "duration": 3.5999999046325684
          },
          {
-          "threshold": 4,
-          "clip": {
-           "assetId": "starter-character",
-           "clip": "Run",
-           "duration": 0.6000000238418579
-          },
-          "speed": 4
+          "assetId": "movement",
+          "clip": "Walk stop",
+          "duration": 3.5999999046325684
+         },
+         {
+          "assetId": "movement",
+          "clip": "Walk",
+          "duration": 4.400000095367432
+         },
+         {
+          "assetId": "movement",
+          "clip": "Walk left 90",
+          "duration": 5
+         },
+         {
+          "assetId": "movement",
+          "clip": "Walk left 45",
+          "duration": 4.900000095367432
+         },
+         {
+          "assetId": "movement",
+          "clip": "Walk left 135",
+          "duration": 5.5
+         },
+         {
+          "assetId": "movement",
+          "clip": "Walk right 90",
+          "duration": 5.333333492279053
+         },
+         {
+          "assetId": "movement",
+          "clip": "Walk right 135",
+          "duration": 6.300000190734863
+         },
+         {
+          "assetId": "movement",
+          "clip": "Walk right 45",
+          "duration": 4.900000095367432
+         },
+         {
+          "assetId": "movement",
+          "clip": "Walk about",
+          "duration": 6.833333492279053
+         },
+         {
+          "assetId": "movement",
+          "clip": "Walk change",
+          "duration": 7.133333206176758
+         },
+         {
+          "assetId": "movement",
+          "clip": "Run start",
+          "duration": 3.6666667461395264
+         },
+         {
+          "assetId": "movement",
+          "clip": "Run stop",
+          "duration": 2.1666667461395264
+         },
+         {
+          "assetId": "movement",
+          "clip": "Run",
+          "duration": 1.8666666746139526
+         },
+         {
+          "assetId": "movement",
+          "clip": "Run to walk",
+          "duration": 3.2666666507720947
+         },
+         {
+          "assetId": "movement",
+          "clip": "Walk to run",
+          "duration": 2.866666555404663
+         },
+         {
+          "assetId": "movement",
+          "clip": "Run left 90",
+          "duration": 2.066666603088379
+         },
+         {
+          "assetId": "movement",
+          "clip": "Run left 45",
+          "duration": 1.7000000476837158
+         },
+         {
+          "assetId": "movement",
+          "clip": "Run left 135",
+          "duration": 2.5333333015441895
+         },
+         {
+          "assetId": "movement",
+          "clip": "Run right 90",
+          "duration": 2.433333396911621
+         },
+         {
+          "assetId": "movement",
+          "clip": "Run right 45",
+          "duration": 2.4666666984558105
+         },
+         {
+          "assetId": "movement",
+          "clip": "Run right 135",
+          "duration": 2.566666603088379
+         },
+         {
+          "assetId": "movement",
+          "clip": "Run about",
+          "duration": 3.433333396911621
+         },
+         {
+          "assetId": "movement",
+          "clip": "Run change",
+          "duration": 2.5
+         },
+         {
+          "assetId": "movement",
+          "clip": "Side left",
+          "duration": 2.433333396911621
+         },
+         {
+          "assetId": "movement",
+          "clip": "Side right",
+          "duration": 2.9666666984558105
+         },
+         {
+          "assetId": "movement",
+          "clip": "Quick side left",
+          "duration": 1.9666666984558105
+         },
+         {
+          "assetId": "movement",
+          "clip": "Quick side right",
+          "duration": 1.9666666984558105
+         },
+         {
+          "assetId": "movement",
+          "clip": "Back start",
+          "duration": 4.566666603088379
+         },
+         {
+          "assetId": "movement",
+          "clip": "Back stop",
+          "duration": 6.199999809265137
+         },
+         {
+          "assetId": "movement",
+          "clip": "Leap",
+          "duration": 4.099999904632568
+         },
+         {
+          "assetId": "movement",
+          "clip": "Run and jump",
+          "duration": 2.5
+         },
+         {
+          "assetId": "movement",
+          "clip": "Jump low",
+          "duration": 2.933333396911621
+         },
+         {
+          "assetId": "movement",
+          "clip": "Jump high",
+          "duration": 3.066666603088379
+         },
+         {
+          "assetId": "movement",
+          "clip": "Jump far",
+          "duration": 3.0333333015441895
+         },
+         {
+          "assetId": "movement",
+          "clip": "Hurdle low",
+          "duration": 2.9000000953674316
+         },
+         {
+          "assetId": "movement",
+          "clip": "Hurdle long",
+          "duration": 2.9000000953674316
+         },
+         {
+          "assetId": "movement",
+          "clip": "Hurdle high",
+          "duration": 3
+         },
+         {
+          "assetId": "movement",
+          "clip": "Jump on the spot",
+          "duration": 3.066666603088379
+         },
+         {
+          "assetId": "movement",
+          "clip": "Jump ahead",
+          "duration": 3
+         },
+         {
+          "assetId": "movement",
+          "clip": "Leap mirrored",
+          "duration": 4.099999904632568
+         },
+         {
+          "assetId": "movement",
+          "clip": "Run and jump mirrored",
+          "duration": 2.5
+         },
+         {
+          "assetId": "movement",
+          "clip": "Hurdle low mirrored",
+          "duration": 2.9000000953674316
+         },
+         {
+          "assetId": "movement",
+          "clip": "Hurdle long mirrored",
+          "duration": 2.9000000953674316
+         },
+         {
+          "assetId": "movement",
+          "clip": "Hurdle high mirrored",
+          "duration": 3
+         },
+         {
+          "assetId": "starter-character",
+          "clip": "Airborne",
+          "duration": 0.800000011920929,
+          "use": "air"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Hang",
+          "duration": 2.5999999046325684,
+          "use": "hang"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Settle",
+          "duration": 1.5,
+          "use": "hang"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Settle left",
+          "duration": 1.600000023841858,
+          "use": "hang"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Settle right",
+          "duration": 1.600000023841858,
+          "use": "hang"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Shimmy left",
+          "duration": 0.5,
+          "use": "hang"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Shimmy right",
+          "duration": 0.5,
+          "use": "hang"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Catch",
+          "duration": 0.20000000298023224,
+          "use": "grab"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Corner left",
+          "duration": 1.0483627319335938,
+          "use": "corner"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Corner right",
+          "duration": 1.0483627319335938,
+          "use": "corner"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Inner corner left",
+          "duration": 0.25,
+          "use": "corner"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Inner corner right",
+          "duration": 0.25,
+          "use": "corner"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall corner left",
+          "duration": 0.5241813659667969,
+          "use": "corner"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall corner right",
+          "duration": 0.5241813659667969,
+          "use": "corner"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall inner corner left",
+          "duration": 0.25,
+          "use": "corner"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall inner corner right",
+          "duration": 0.25,
+          "use": "corner"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Pull up",
+          "duration": 0.8999999761581421,
+          "use": "climbUp"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Jump up",
+          "duration": 0.4000000059604645,
+          "use": "jumpUp"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Leap up",
+          "duration": 0.4000000059604645,
+          "use": "leap"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Leap left",
+          "duration": 0.4000000059604645,
+          "use": "leap"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Leap right",
+          "duration": 0.4000000059604645,
+          "use": "leap"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall",
+          "duration": 2.799999952316284,
+          "use": "wall"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall up",
+          "duration": 0.5,
+          "use": "wall"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall down",
+          "duration": 0.5,
+          "use": "wall"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall left",
+          "duration": 0.30000001192092896,
+          "use": "wall"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall right",
+          "duration": 0.30000001192092896,
+          "use": "wall"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall up left",
+          "duration": 0.30000001192092896,
+          "use": "wall"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall up right",
+          "duration": 0.30000001192092896,
+          "use": "wall"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall down left",
+          "duration": 0.30000001192092896,
+          "use": "wall"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Wall down right",
+          "duration": 0.30000001192092896,
+          "use": "wall"
+         },
+         {
+          "assetId": "climbing",
+          "clip": "Vault",
+          "duration": 0.6000000238418579,
+          "use": "vault"
          }
+        ],
+        "root": "root",
+        "feet": [
+         "foot_L",
+         "foot_R"
         ]
        },
        "speed": 1,
        "loop": true,
        "position": [
-        320,
-        40
-       ]
-      },
-      {
-       "id": "air",
-       "name": "In the air",
-       "motion": {
-        "kind": "clip",
-        "clip": {
-         "assetId": "starter-character",
-         "clip": "Airborne",
-         "duration": 0.800000011920929
-        }
-       },
-       "speed": 1,
-       "loop": true,
-       "position": [
-        560,
-        40
-       ]
-      },
-      {
-       "id": "hang",
-       "name": "Hang",
-       "motion": {
-        "kind": "blend1d",
-        "parameter": "parkourAlong",
-        "children": [
-         {
-          "threshold": -1,
-          "clip": {
-           "assetId": "climbing",
-           "clip": "Shimmy left",
-           "duration": 0.5
-          },
-          "speed": 1
-         },
-         {
-          "threshold": 0,
-          "clip": {
-           "assetId": "climbing",
-           "clip": "Hang",
-           "duration": 2.5999999046325684
-          },
-          "speed": 0
-         },
-         {
-          "threshold": 1,
-          "clip": {
-           "assetId": "climbing",
-           "clip": "Shimmy right",
-           "duration": 0.5
-          },
-          "speed": 1
-         }
-        ]
-       },
-       "speed": 1,
-       "loop": true,
-       "position": [
-        320,
+        180,
         180
        ]
-      },
-      {
-       "id": "wall",
-       "name": "Wall",
-       "motion": {
-        "kind": "blend1d",
-        "parameter": "parkourUp",
-        "children": [
-         {
-          "threshold": -2,
-          "clip": {
-           "assetId": "climbing",
-           "clip": "Wall down",
-           "duration": 0.5
-          },
-          "speed": 2
-         },
-         {
-          "threshold": 0,
-          "clip": {
-           "assetId": "climbing",
-           "clip": "Wall",
-           "duration": 2.799999952316284
-          },
-          "speed": 0
-         },
-         {
-          "threshold": 2,
-          "clip": {
-           "assetId": "climbing",
-           "clip": "Wall up",
-           "duration": 0.5
-          },
-          "speed": 2
-         }
-        ]
-       },
-       "speed": 1,
-       "loop": true,
-       "position": [
-        560,
-        180
-       ]
-      },
-      {
-       "id": "wall-side",
-       "name": "Wall sideways",
-       "motion": {
-        "kind": "blend1d",
-        "parameter": "parkourAlong",
-        "children": [
-         {
-          "threshold": -2,
-          "clip": {
-           "assetId": "climbing",
-           "clip": "Wall left",
-           "duration": 0.30000001192092896
-          },
-          "speed": 2
-         },
-         {
-          "threshold": 0,
-          "clip": {
-           "assetId": "climbing",
-           "clip": "Wall",
-           "duration": 2.799999952316284
-          },
-          "speed": 0
-         },
-         {
-          "threshold": 2,
-          "clip": {
-           "assetId": "climbing",
-           "clip": "Wall right",
-           "duration": 0.30000001192092896
-          },
-          "speed": 2
-         }
-        ]
-       },
-       "speed": 1,
-       "loop": true,
-       "position": [
-        800,
-        180
-       ]
-      },
-      {
-       "id": "jump-up",
-       "name": "Jump up",
-       "motion": {
-        "kind": "clip",
-        "clip": {
-         "assetId": "climbing",
-         "clip": "Jump up",
-         "duration": 0.4000000059604645
-        }
-       },
-       "speed": 1,
-       "loop": false,
-       "position": [
-        320,
-        320
-       ],
-       "timeParameter": "parkourProgress"
-      },
-      {
-       "id": "leap",
-       "name": "Leap",
-       "motion": {
-        "kind": "blend1d",
-        "parameter": "parkourAlong",
-        "children": [
-         {
-          "threshold": -1,
-          "clip": {
-           "assetId": "climbing",
-           "clip": "Leap left",
-           "duration": 0.4000000059604645
-          }
-         },
-         {
-          "threshold": 0,
-          "clip": {
-           "assetId": "climbing",
-           "clip": "Leap up",
-           "duration": 0.4000000059604645
-          }
-         },
-         {
-          "threshold": 1,
-          "clip": {
-           "assetId": "climbing",
-           "clip": "Leap right",
-           "duration": 0.4000000059604645
-          }
-         }
-        ]
-       },
-       "speed": 1,
-       "loop": false,
-       "position": [
-        560,
-        320
-       ],
-       "timeParameter": "parkourProgress"
-      },
-      {
-       "id": "pull-up",
-       "name": "Pull up",
-       "motion": {
-        "kind": "clip",
-        "clip": {
-         "assetId": "climbing",
-         "clip": "Pull up",
-         "duration": 0.8999999761581421
-        }
-       },
-       "speed": 1,
-       "loop": false,
-       "position": [
-        320,
-        460
-       ],
-       "timeParameter": "parkourProgress"
-      },
-      {
-       "id": "vault",
-       "name": "Vault",
-       "motion": {
-        "kind": "clip",
-        "clip": {
-         "assetId": "climbing",
-         "clip": "Vault",
-         "duration": 0.6000000238418579
-        }
-       },
-       "speed": 1,
-       "loop": false,
-       "position": [
-        560,
-        460
-       ],
-       "timeParameter": "parkourProgress"
       }
      ],
-     "transitions": [
-      {
-       "from": "*",
-       "to": "ground",
-       "conditions": [
-        {
-         "parameter": "parkour",
-         "op": "equals",
-         "value": 0
-        },
-        {
-         "parameter": "grounded",
-         "op": "true"
-        }
-       ],
-       "duration": 0.18
-      },
-      {
-       "from": "*",
-       "to": "air",
-       "conditions": [
-        {
-         "parameter": "parkour",
-         "op": "equals",
-         "value": 0
-        },
-        {
-         "parameter": "grounded",
-         "op": "false"
-        }
-       ],
-       "duration": 0.15
-      },
-      {
-       "from": "*",
-       "to": "hang",
-       "conditions": [
-        {
-         "parameter": "parkour",
-         "op": "equals",
-         "value": 1
-        }
-       ],
-       "duration": 0.1
-      },
-      {
-       "from": "*",
-       "to": "hang",
-       "conditions": [
-        {
-         "parameter": "parkour",
-         "op": "equals",
-         "value": 2
-        }
-       ],
-       "duration": 0.15
-      },
-      {
-       "from": "*",
-       "to": "jump-up",
-       "conditions": [
-        {
-         "parameter": "parkour",
-         "op": "equals",
-         "value": 5
-        }
-       ],
-       "duration": 0.06
-      },
-      {
-       "from": "*",
-       "to": "leap",
-       "conditions": [
-        {
-         "parameter": "parkour",
-         "op": "equals",
-         "value": 6
-        }
-       ],
-       "duration": 0.08
-      },
-      {
-       "from": "*",
-       "to": "pull-up",
-       "conditions": [
-        {
-         "parameter": "parkour",
-         "op": "equals",
-         "value": 4
-        }
-       ],
-       "duration": 0.12
-      },
-      {
-       "from": "*",
-       "to": "vault",
-       "conditions": [
-        {
-         "parameter": "parkour",
-         "op": "equals",
-         "value": 8
-        }
-       ],
-       "duration": 0.12
-      },
-      {
-       "from": "*",
-       "to": "wall-side",
-       "conditions": [
-        {
-         "parameter": "parkour",
-         "op": "equals",
-         "value": 7
-        },
-        {
-         "parameter": "parkourAlong",
-         "op": "greater",
-         "value": 0.5
-        },
-        {
-         "parameter": "parkourUp",
-         "op": "less",
-         "value": 0.5
-        },
-        {
-         "parameter": "parkourUp",
-         "op": "greater",
-         "value": -0.5
-        }
-       ],
-       "duration": 0.12
-      },
-      {
-       "from": "*",
-       "to": "wall-side",
-       "conditions": [
-        {
-         "parameter": "parkour",
-         "op": "equals",
-         "value": 7
-        },
-        {
-         "parameter": "parkourAlong",
-         "op": "less",
-         "value": -0.5
-        },
-        {
-         "parameter": "parkourUp",
-         "op": "less",
-         "value": 0.5
-        },
-        {
-         "parameter": "parkourUp",
-         "op": "greater",
-         "value": -0.5
-        }
-       ],
-       "duration": 0.12
-      },
-      {
-       "from": "*",
-       "to": "wall",
-       "conditions": [
-        {
-         "parameter": "parkour",
-         "op": "equals",
-         "value": 7
-        },
-        {
-         "parameter": "parkourUp",
-         "op": "greater",
-         "value": 0.5
-        }
-       ],
-       "duration": 0.12
-      },
-      {
-       "from": "*",
-       "to": "wall",
-       "conditions": [
-        {
-         "parameter": "parkour",
-         "op": "equals",
-         "value": 7
-        },
-        {
-         "parameter": "parkourUp",
-         "op": "less",
-         "value": -0.5
-        }
-       ],
-       "duration": 0.12
-      },
-      {
-       "from": "*",
-       "to": "wall",
-       "conditions": [
-        {
-         "parameter": "parkour",
-         "op": "equals",
-         "value": 7
-        },
-        {
-         "parameter": "parkourAlong",
-         "op": "less",
-         "value": 0.5
-        },
-        {
-         "parameter": "parkourAlong",
-         "op": "greater",
-         "value": -0.5
-        }
-       ],
-       "duration": 0.12
-      }
-     ],
-     "entry": "ground",
+     "transitions": [],
+     "entry": "matched",
      "events": []
     }
    }
@@ -870,6 +787,50 @@
           "css": {
            "fontSize": 14,
            "color": "#f2c652"
+          }
+         }
+        ]
+       },
+       {
+        "type": "stack",
+        "anchor": [
+         1,
+         1
+        ],
+        "offset": [
+         -12,
+         -10
+        ],
+        "gap": 2,
+        "css": {
+         "background": "#12181f8c",
+         "padding": [
+          4,
+          8,
+          4,
+          8
+         ],
+         "radius": 4
+        },
+        "children": [
+         {
+          "type": "text",
+          "wrap": false,
+          "text": "Motion data: Open Motion Project by ACCAD/The Ohio State University, CC BY 3.0",
+          "css": {
+           "fontSize": 11,
+           "align": "right",
+           "color": "#ffffffd9"
+          }
+         },
+         {
+          "type": "text",
+          "wrap": false,
+          "text": "Jumps: Environment-aware Motion Matching by J. L. Ponton et al., CC BY 4.0",
+          "css": {
+           "fontSize": 11,
+           "align": "right",
+           "color": "#ffffffd9"
           }
          }
         ]
@@ -1396,7 +1357,7 @@
      "position": [
       -9,
       1.89,
-      -7.2
+      -6.6
      ]
     },
     "components": {
@@ -1497,7 +1458,7 @@
      "position": [
       -9,
       4.6,
-      -11.7
+      -11.1
      ]
     },
     "components": {
@@ -1533,7 +1494,7 @@
      "position": [
       -9,
       6.1,
-      -11.7
+      -11.1
      ]
     },
     "components": {
@@ -1572,7 +1533,7 @@
      "position": [
       -5.5,
       1.89,
-      -16.7
+      -16.1
      ]
     },
     "components": {
@@ -1673,7 +1634,7 @@
      "position": [
       4,
       4.44,
-      -15.2
+      -14.6
      ]
     },
     "components": {
@@ -1774,7 +1735,7 @@
      "position": [
       -0.1,
       6.449999999999999,
-      -16.7
+      -16.1
      ]
     },
     "components": {
@@ -2250,9 +2211,12 @@
     },
     "components": {
      "controller": {
-      "acceleration": 14,
-      "deceleration": 18,
-      "turnSpeed": 540,
+      "walkSpeed": 1.65,
+      "runSpeed": 3.6,
+      "jumpSpeed": 6,
+      "acceleration": 8,
+      "deceleration": 10,
+      "turnSpeed": 360,
       "letGoAction": "letGo"
      },
      "animator": {

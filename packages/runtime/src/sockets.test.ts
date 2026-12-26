@@ -4,12 +4,13 @@
  * offset, written relative to the entity's parent), attach/detach rules, and
  * the animator's per-instance playback speed and morph weights.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { packRigChannels, type ModelRig, type ModelRigChannel } from '@thirdlight/project-model';
 
 import { AnimatorMachine, type AnimatorControllerLike, type AnimatorPose } from './animator';
 import { decomposeMat4, mat4 } from '@thirdlight/shared';
+import { poseAhead } from './pose-ahead';
 import { RigPoser, sampleChannel } from './rig-pose';
 import { SocketSystem, type SocketHost } from './sockets';
 import type { TransformState } from './types';
@@ -229,6 +230,69 @@ describe('the socket system', () => {
     // A removed target lets go of what rides on it.
     sys.remove(new Set(['uu']));
     expect(sys.list()).toEqual([]);
+  });
+});
+
+describe('what somebody holds who is far from everybody who plays', () => {
+  const HZ = 120;
+  /** A person whose arm swings 35° to each side in a second and an eighth, a hand 0.6 m from the shoulder, and who sits down. */
+  const swing = Array.from({ length: 37 }, (_, i) => i / 36);
+  const about = (deg: number): [number, number, number, number] => [Math.sin((deg * Math.PI) / 360), 0, 0, Math.cos((deg * Math.PI) / 360)];
+  const PERSON: ModelRig = {
+    nodes: [
+      { name: 'hips', parent: -1, t: [0, 1, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+      { name: 'arm', parent: 0, t: [0.2, 0.5, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+      { name: 'hand', parent: 1, t: [0, -0.6, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+    ],
+    clips: [
+      { assetId: 'model-a', name: 'walk', duration: 1.125, ...packRigChannels([{ node: 'arm', path: 'rotation', interpolation: 'LINEAR', times: swing.map((k) => k * 1.125), values: swing.flatMap((k) => about(35 * Math.sin(2 * Math.PI * k))) }]) },
+      { assetId: 'model-a', name: 'sit', duration: 0.5, ...packRigChannels([{ node: 'hips', path: 'translation', interpolation: 'LINEAR', times: [0, 0.5], values: [0, 1, 0, 0, 0.45, 0] }]) },
+    ],
+  };
+  const played = (clips: AnimatorPose['clips'], since: number, settles?: number): AnimatorPose => ({ state: 's', since, clips, ...(settles !== undefined ? { settles } : {}) });
+  const walks = (time: number, weight = 1, becomes?: number): AnimatorPose['clips'][number] => ({ assetId: 'model-a', clip: 'walk', time, weight, rate: 1, length: 1.125, loops: true, ...(becomes !== undefined ? { becomes } : {}) });
+
+  it('goes with the hand in every step while they walk on, and pass into something else, and is worked out a few times a second', () => {
+    const poses = new Map<string, AnimatorPose>();
+    const w = world([{ id: 'person', kinds: ['transform', 'model'] }, { id: 'axe' }], poses);
+    let now = 0;
+    const sys = new SocketSystem({ 'model-a': PERSON }, { ...w.host, poseAge: (p) => now - p.since! });
+    sys.add([entity('person', MODEL), entity('axe', { socketAttach: { target: 'person', node: 'hand' } })]);
+    const asked = vi.spyOn(RigPoser.prototype, 'nodeMatrix');
+    const exact = new RigPoser(PERSON, 'model-a');
+    let worst = 0;
+    let steps = 0;
+    const walk = (seconds: number): void => {
+      for (let i = 0; i < seconds * HZ; i += 1) {
+        now += 1 / HZ;
+        steps += 1;
+        // The object itself walks, a step at a time.
+        w.curr.get('person')!.position[2] += 1.4 / HZ;
+        sys.resolve();
+        const at = nodeAt(exact, 'hand', poseAhead(poses.get('person')!, now - poses.get('person')!.since!)).t;
+        const axe = w.curr.get('axe')!.position;
+        worst = Math.max(worst, Math.hypot(axe[0] - at[0]!, axe[1] - at[1]!, axe[2] - w.curr.get('person')!.position[2] - at[2]!));
+      }
+    };
+    poses.set('person', played([walks(0.2)], 0));
+    walk(3);
+    poses.set('person', played([{ assetId: 'model-a', clip: 'sit', time: 0, weight: 0, becomes: 1, rate: 1, length: 0.5 }, { ...walks(0.95, 1, 0), part: 1 }], now, 0.2));
+    walk(1);
+    // (The exact places were asked for in every step, by the test.)
+    expect(asked.mock.calls.length - steps).toBeLessThan(steps / 10);
+    asked.mockRestore();
+    // The hand goes 0.7 m to and fro; what it holds stays within 3 cm of it, half a pixel of a 1080p picture from 60 m away.
+    expect(worst).toBeGreaterThan(0);
+    expect(worst).toBeLessThan(0.03);
+    expect(w.curr.get('axe')!.position[1]).toBeCloseTo(0.45 + 0.5 - 0.6, 6);
+    // A script that asks for the hand is told where it is now, to the last digit.
+    const p = [0, 0, 0];
+    poses.set('person', played([walks(0.2)], now));
+    now += 0.077;
+    expect(sys.nodeWorld('person', 'hand', p, [0, 0, 0, 1])).toBe(true);
+    const at = nodeAt(exact, 'hand', pose([{ clip: 'walk', time: 0.277, weight: 1 }])).t;
+    expect(p[1]).toBeCloseTo(at[1]!, 12);
+    expect(p[2]).toBeCloseTo(at[2]! + w.curr.get('person')!.position[2], 12);
   });
 });
 

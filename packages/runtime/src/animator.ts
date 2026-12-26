@@ -29,6 +29,10 @@
  * - Start time: each layer's entry state starts at the machine's start
  *   (normalized), and `play` may name the time the new state starts at.
  * - Clip events fire when a playing clip (weight > 0) passes their time.
+ * - A long step (an animator that is far from everybody who plays runs only
+ *   now and then, for all the time since) goes in pieces, from one moment
+ *   something can happen at to the next: a state has given way to another, or
+ *   comes to the time it is left at. What follows begins when it would have.
  *
  * Override layers. Each layer is its own state machine over the
  * shared parameters (the base layer is the controller's own states). In a
@@ -109,10 +113,12 @@ export interface AnimatorMatch {
   step(dt: number, rate: number): void;
   /** The clips that show, each with its time and weight (they sum to 1). */
   clips(): readonly AnimatorPoseClip[];
+  /** For whoever plays it on: the clip that comes to show alone, how it goes on, and in how many seconds it does. */
+  comes(): { readonly clip: AnimatorPoseClip; readonly in: number };
   /** What the heaviest clip played in the last step: after `from`, up to `to` (seconds). */
   played(): readonly { readonly assetId: string; readonly clip: string; readonly from: number; readonly to: number }[];
-  /** The bone that carries the body: its own translation and rotation. */
-  root(): { readonly node: string; readonly translation: readonly [number, number, number]; readonly rotation: readonly [number, number, number, number] };
+  /** The bone that carries the body: its own translation and rotation; `ahead`: so many seconds from now, by the clip that comes to show. */
+  root(ahead?: number): { readonly node: string; readonly translation: readonly [number, number, number]; readonly rotation: readonly [number, number, number, number] };
   /** Which feet stand now. */
   standing(): readonly [boolean, boolean];
   /** It has come to rest: a foot that is out of place may step to where it belongs. */
@@ -173,6 +179,20 @@ export interface AnimatorPoseClip {
   readonly weight: number;
   /** Set on the clips of a matching motion: two of them may be the same clip at two times, each with its own number. */
   readonly part?: number;
+  /** In a pose that is played on (`AnimatorPose.since`): how many of its seconds go by in one (absent: it stands). */
+  readonly rate?: number;
+  /** s: its end, where it stops or begins again (`loops`). */
+  readonly length?: number;
+  readonly loops?: boolean;
+  /** The weight it goes to from the one it has (`pose-ahead.ts`; absent: it stays). */
+  readonly becomes?: number;
+}
+
+/** The clips of a layer. */
+interface PoseClips {
+  readonly clips: readonly AnimatorPoseClip[];
+  /** s: how long they take to come to the weights they go to, where that is long (a slow crossfade). */
+  readonly settles?: number;
 }
 
 /** A bone put where the clips do not have it: its own rotation (and translation) under its parent, in place of theirs. */
@@ -180,10 +200,12 @@ export interface AnimatorPlacedBone {
   readonly node: string;
   readonly rotation: readonly [number, number, number, number];
   readonly translation?: readonly [number, number, number];
+  /** In a pose that is played on: where it is in so many seconds, on an even way there (and stays). */
+  readonly then?: { readonly in: number; readonly rotation: readonly [number, number, number, number]; readonly translation: readonly [number, number, number] };
 }
 
 /** One override layer's part of the pose. */
-export interface AnimatorPoseLayer {
+export interface AnimatorPoseLayer extends PoseClips {
   readonly name: string;
   /** The bones it drives (empty = every bone). */
   readonly mask: readonly string[];
@@ -191,15 +213,15 @@ export interface AnimatorPoseLayer {
   readonly weight: number;
   /** Its current state's name. */
   readonly state: string;
-  readonly clips: readonly AnimatorPoseClip[];
 }
 
-export interface AnimatorPose {
+export interface AnimatorPose extends PoseClips {
   /** The current state's name (the target's once a crossfade is over). */
   readonly state: string;
+  /** Set far from everybody who plays, where the next pose is some time away: the second of the simulation this one is of. Whoever reads it plays it on from there (`pose-ahead.ts`). */
+  readonly since?: number;
   /** The look-at constraint's turn of the head chain, applied after the clips (only while it turns it). */
   readonly look?: LookPose;
-  readonly clips: readonly AnimatorPoseClip[];
   /** The bones a matching motion puts in their place after the clips: the one that carries the body, and the legs whose feet stand (only while there are some). */
   readonly placed?: readonly AnimatorPlacedBone[];
   /** The override layers (only when the controller has them). */
@@ -220,10 +242,17 @@ export interface AnimatorPose {
 export const ANIMATOR_SPEED_LIMITS = Object.freeze({ min: 0, max: 10 });
 /** How many morph targets scripts may set on one animator (a face rig's worth). */
 export const MAX_SCRIPT_MORPHS = 64;
+/** s: a step no longer than this goes in one. */
+const ONE_STEP = 1 / 30;
+/** s: the shortest piece of a longer one, and that where a state may be left as soon as it is there. */
+const PIECE = 1 / 1000;
+const AT_ONCE = 1 / 120;
 
 export interface AnimatorEventFired {
   readonly name: string;
   readonly clip: string;
+  /** Seconds before the end of the step it was passed at. */
+  readonly ago: number;
 }
 
 interface Playing {
@@ -279,7 +308,30 @@ interface Params {
   reset(name: string): void;
 }
 
-/** One layer's state machine (the base layer or an override layer). */
+/** The ways out of a graph's states: those from each, and those from any, each in the order of the list. */
+interface Ways {
+  readonly any: readonly TransitionLike[];
+  readonly from: ReadonlyMap<string, readonly TransitionLike[]>;
+}
+
+const NO_WAYS: readonly TransitionLike[] = Object.freeze([]);
+/** A crowd shares its controller. */
+const WAYS = new WeakMap<GraphLike, Ways>();
+
+function waysOf(graph: GraphLike): Ways {
+  let ways = WAYS.get(graph);
+  if (ways === undefined) {
+    const from = new Map<string, TransitionLike[]>();
+    for (const t of graph.transitions) {
+      const those = from.get(t.from);
+      if (those === undefined) from.set(t.from, [t]);
+      else those.push(t);
+    }
+    WAYS.set(graph, (ways = { any: from.get('*') ?? NO_WAYS, from }));
+  }
+  return ways;
+}
+
 /**
  * Where an animator stands, for the one of another machine that goes where it
  * goes (`AnimatorMachine.follow`). What the motion of its object gives it and
@@ -314,17 +366,19 @@ export function animatorToldProblem(v: unknown): string | null {
 /** One that follows is where it should be when it is no further behind than this (s): its own steps have brought it there. */
 const FOLLOWS_WITHIN = 0.5;
 
+/** One layer's state machine (the base layer or an override layer). */
 class LayerGraph {
   private readonly states = new Map<string, StateLike>();
+  private readonly ways: Ways;
   private current: Playing;
   private next: { to: Playing; elapsed: number; duration: number; transition: TransitionLike } | null = null;
   /** A transition has fired, or a script or a timeline has played a state: it is no longer where it started. */
   private moved = false;
-  /** How often a state was entered, how the last one was (`AnimatorTold`), and the steps since. */
+  /** How often a state was entered, how the last one was (`AnimatorTold`), and how long ago (s). */
   private entered = 0;
   private fade = 0;
   private from = 0;
-  private steps = 0;
+  private age = 0;
 
   constructor(
     private readonly graph: GraphLike,
@@ -334,6 +388,7 @@ class LayerGraph {
     private readonly stage: AnimatorSpriteStage | null,
     private readonly body: AnimatorMatchStage | null,
   ) {
+    this.ways = waysOf(graph);
     for (const s of graph.states) this.states.set(s.id, s);
     const entry = this.states.get(graph.entry) ?? graph.states[0]!;
     this.current = { state: entry, nt: start };
@@ -354,9 +409,9 @@ class LayerGraph {
     return p.match;
   }
 
-  /** The matching states at play, each with its weight. */
-  matches(): { readonly match: AnimatorMatch; readonly weight: number }[] {
-    return this.shown().flatMap(([p, weight]) => {
+  /** The matching states at play, each with its weight; with a `speed`: those that come to show. */
+  matches(speed: number | null = null): { readonly match: AnimatorMatch; readonly weight: number }[] {
+    return this.shows(speed).states.flatMap(([p, weight]) => {
       const match = weight > 0 ? this.matchOf(p) : null;
       return match === null ? [] : [{ match, weight }];
     });
@@ -379,7 +434,11 @@ class LayerGraph {
   }
 
   private holds(t: TransitionLike, from: Playing): boolean {
-    if (t.exitTime !== undefined && this.timeOf(from) < t.exitTime) return false;
+    return (t.exitTime === undefined || this.timeOf(from) >= t.exitTime) && this.allowed(t);
+  }
+
+  /** Whether the parameters let a transition through. */
+  private allowed(t: TransitionLike): boolean {
     const p = this.params;
     for (const c of t.conditions) {
       const v = p.value(c.parameter);
@@ -417,7 +476,7 @@ class LayerGraph {
     const target: Playing = { state: to, nt: startAt };
     this.moved = true;
     this.entered += 1;
-    this.steps = 0;
+    this.age = 0;
     this.from = startAt;
     this.fade = t.duration <= 0 || to.motion.kind === 'sprite' ? 0 : t.duration;
     if (this.fade === 0) {
@@ -447,15 +506,32 @@ class LayerGraph {
 
   pickTransition(): TransitionLike | null {
     const from = this.current;
-    const list = this.graph.transitions;
+    const own = this.ways.from.get(from.state.id) ?? NO_WAYS;
     if (this.next !== null) {
       if (this.next.transition.interruption !== 'source') return null;
-      for (const t of list) if (t.from === from.state.id && t !== this.next.transition && this.holds(t, from)) return t;
+      for (const t of own) if (t !== this.next.transition && this.holds(t, from)) return t;
       return null;
     }
-    for (const t of list) if (t.from === '*' && t.to !== from.state.id && this.holds(t, from)) return t;
-    for (const t of list) if (t.from === from.state.id && this.holds(t, from)) return t;
+    for (const t of this.ways.any) if (t.to !== from.state.id && this.holds(t, from)) return t;
+    for (const t of own) if (this.holds(t, from)) return t;
     return null;
+  }
+
+  /** s: how long until something else than time may go by at `speed`: the state on its way in is there, or this one is left (Infinity: never by itself; `led`: another machine's says when). */
+  quiet(speed: number, led: boolean): number {
+    const { current: from, next } = this;
+    if (!(speed > 0)) return Infinity;
+    let soonest = next === null ? Infinity : (next.duration - next.elapsed) / speed;
+    if (led || (next !== null && next.transition.interruption !== 'source')) return Math.max(PIECE, soonest);
+    const rate = speed * this.perSecond(from.state);
+    const look = (t: TransitionLike): void => {
+      if (t === next?.transition || !this.allowed(t)) return;
+      const left = (t.exitTime ?? 0) - this.timeOf(from);
+      soonest = Math.min(soonest, left <= 0 ? AT_ONCE : rate > 0 ? left / rate : Infinity);
+    };
+    if (next === null) for (const t of this.ways.any) if (t.to !== from.state.id) look(t);
+    this.ways.from.get(from.state.id)?.forEach(look);
+    return Math.max(PIECE, soonest);
   }
 
   /** Blend weights of a state's clips (one clip: weight 1; empty: none), with each blend clip's ground speed. */
@@ -498,6 +574,11 @@ class LayerGraph {
     return this.rate(this.current.state);
   }
 
+  /** How often a state's motion goes through in a second, at speed 1 (0: a parameter says where it is). */
+  private perSecond(state: StateLike): number {
+    return state.timeParameter !== undefined ? 0 : this.rate(state) / this.length(state);
+  }
+
   private rate(state: StateLike): number {
     return state.speed * (state.speedParameter !== undefined ? this.params.num(state.speedParameter) : 1) * this.groundScale(state);
   }
@@ -528,6 +609,15 @@ class LayerGraph {
     return state.loop ? at - Math.min(0, Math.floor(at)) : Math.min(1, Math.max(0, at));
   }
 
+  /** How a clip goes on from now at `speed`, for whoever plays it on (nothing: it stands). */
+  private playsOn(p: Playing, clip: AnimatorClipLike, speed: number): Pick<AnimatorPoseClip, 'rate' | 'length' | 'loops'> {
+    const { state } = p;
+    const loops = state.loop || state.motion.kind === 'match';
+    const rate = speed * this.perSecond(state) * (state.motion.kind === 'match' ? 1 : clip.duration);
+    if (rate === 0 || (!loops && p.nt >= 1)) return {};
+    return { rate, length: clip.duration, ...(loops ? { loops } : {}) };
+  }
+
   private clipTime(p: Playing, clip: AnimatorClipLike): number {
     if (p.state.motion.kind === 'match') return p.nt % Math.max(1e-4, clip.duration);
     const nt = p.state.loop ? p.nt - Math.floor(p.nt) : Math.min(1, Math.max(0, p.nt));
@@ -536,7 +626,7 @@ class LayerGraph {
 
   /** Advance by `seconds` at `speed` (after this step's transition fired); collects clip events when `withEvents`. */
   advance(seconds: number, speed: number, events: AnimatorEventFired[], withEvents: boolean): void {
-    this.steps += 1;
+    this.age += seconds;
     // ×1 keeps the step exact.
     const dt = speed === 1 ? seconds : seconds * speed;
     const go = (p: Playing): void => {
@@ -545,7 +635,7 @@ class LayerGraph {
       if (p.state.timeParameter !== undefined) {
         // An animator held still (speed 0) keeps its pose, and a state that is left the one it had.
         if (dt > 0 && (this.next === null || p === this.next.to)) p.nt = this.timeFrom(p.state, p.state.timeParameter);
-        if (withEvents && this.events.length > 0) this.collectEvents(p, before, events);
+        if (withEvents && this.events.length > 0) this.collectEvents(p, before, seconds, events);
         return;
       }
       const rate = this.rate(p.state);
@@ -553,11 +643,11 @@ class LayerGraph {
       const match = this.matchOf(p);
       if (match !== null) {
         match.step(seconds, speed * rate);
-        if (withEvents) this.collectMatched(match, events);
+        if (withEvents) this.collectMatched(match, seconds, events);
         return;
       }
       if (!p.state.loop && p.state.motion.kind !== 'match') p.nt = Math.min(p.nt, Math.max(1, before));
-      if (withEvents && this.events.length > 0) this.collectEvents(p, before, events);
+      if (withEvents && this.events.length > 0) this.collectEvents(p, before, seconds, events);
     };
     go(this.current);
     if (this.next !== null) {
@@ -570,13 +660,13 @@ class LayerGraph {
     }
   }
 
-  private collectMatched(match: AnimatorMatch, out: AnimatorEventFired[]): void {
+  private collectMatched(match: AnimatorMatch, seconds: number, out: AnimatorEventFired[]): void {
     for (const s of this.events.length > 0 ? match.played() : []) {
-      for (const e of this.events) if (e.assetId === s.assetId && e.clip === s.clip && e.time > s.from && e.time <= s.to) out.push({ name: e.name, clip: e.clip });
+      for (const e of this.events) if (e.assetId === s.assetId && e.clip === s.clip && e.time > s.from && e.time <= s.to) out.push({ name: e.name, clip: e.clip, ago: (seconds * (s.to - e.time)) / (s.to - s.from) });
     }
   }
 
-  private collectEvents(p: Playing, before: number, out: AnimatorEventFired[]): void {
+  private collectEvents(p: Playing, before: number, seconds: number, out: AnimatorEventFired[]): void {
     if (p.nt <= before || p.state.motion.kind === 'match') return;
     for (const w of this.weights(p.state)) {
       for (const e of this.events) {
@@ -588,57 +678,69 @@ class LayerGraph {
         for (let k = first; k <= lastPass; k++) {
           if (!p.state.loop && k > 0) break;
           if (k < 0) continue;
-          out.push({ name: e.name, clip: e.clip });
+          out.push({ name: e.name, clip: e.clip, ago: (seconds * (p.nt - at - k)) / (p.nt - before) });
         }
       }
     }
   }
 
-  pose(): { state: string; clips: AnimatorPoseClip[] } {
+  /** The states that show now with their weights; or, for whoever plays them on at `speed`, those that come to show, and in how many seconds. */
+  private shows(speed: number | null): { readonly states: readonly (readonly [Playing, number])[]; readonly settles: number } {
+    const { next } = this;
+    const settles = next === null || !(speed !== null && speed > 0) ? 0 : (next.duration - next.elapsed) / speed;
+    return settles > 0 ? { states: [[next!.to, 1]], settles } : { states: this.shown(), settles: 0 };
+  }
+
+  /** What shows now; or, for whoever plays it on at `speed`, what comes to show, and how each clip goes on. */
+  pose(speed: number | null = null): { state: string } & PoseClips {
     const clips: AnimatorPoseClip[] = [];
-    const shown = this.shown();
-    for (const [p, stateWeight] of shown) {
+    const { next } = this;
+    const { states, settles: fades } = this.shows(speed);
+    let settles = fades;
+    for (const [p, stateWeight] of states) {
       if (stateWeight <= 0) continue;
       const match = this.matchOf(p);
       if (match === null) {
-        for (const w of this.weights(p.state)) clips.push({ assetId: w.clip.assetId, clip: w.clip.clip, time: this.clipTime(p, w.clip), weight: w.weight * stateWeight });
+        for (const w of this.weights(p.state)) clips.push({ assetId: w.clip.assetId, clip: w.clip.clip, time: this.clipTime(p, w.clip), weight: w.weight * stateWeight, ...(speed !== null ? this.playsOn(p, w.clip, speed) : {}) });
         continue;
       }
+      const come = speed === null ? null : match.comes();
+      settles = Math.max(settles, come?.in ?? 0);
       // The same clip at two times is two parts: numbered as they come.
-      for (const c of match.clips()) clips.push({ ...c, weight: c.weight * stateWeight, part: 1 + clips.filter((x) => x.part !== undefined && x.clip === c.clip && x.assetId === c.assetId).length });
+      for (const c of come === null ? match.clips() : [come.clip]) clips.push({ ...c, weight: c.weight * stateWeight, part: 1 + clips.filter((x) => x.part !== undefined && x.clip === c.clip && x.assetId === c.assetId).length });
     }
     // Past the end of a crossfade the target's name.
-    const last = shown[shown.length - 1]!;
-    return { state: (last[1] >= 1 ? last[0] : this.current).state.name, clips };
+    return { state: (next !== null && next.elapsed >= next.duration ? next.to : this.current).state.name, clips, ...(settles > 0 ? { settles } : {}) };
   }
 
   // ---- another machine's -------------------------------------------------------
 
-  told(): AnimatorTold['l'][number] {
-    return [this.graph.states.indexOf((this.next?.to ?? this.current).state), this.entered, this.fade, this.from, this.steps];
+  /** `unseen`: how many steps (of `hz` a second) went by since it ran last. */
+  told(hz: number, unseen: number): AnimatorTold['l'][number] {
+    return [this.graph.states.indexOf((this.next?.to ?? this.current).state), this.entered, this.fade, this.from, Math.round(this.age * hz) + unseen];
   }
 
-  /** Go where another machine's is; it said so `late` steps ago. */
+  /** Go where another machine's is; it said so `late` steps of `dt` seconds ago (below 0: this one has as many to go before it is now). */
   follow([state, entered, fade, start, steps]: AnimatorTold['l'][number], late: number, dt: number, speed: number): void {
     const to = this.graph.states[state];
     if (to === undefined) return;
-    const ago = steps + late;
+    const ago = Math.max(0, steps + late) * dt;
     if (entered === this.entered && to === (this.next?.to ?? this.current).state) {
-      if ((ago - this.steps) * dt > FOLLOWS_WITHIN) this.pass(ago - this.steps, dt, speed);
+      if (ago - this.age > FOLLOWS_WITHIN) this.pass(ago - this.age, dt, speed);
     } else {
       this.fire({ from: this.current.state.id, to: to.id, conditions: [], duration: fade }, start);
       this.pass(ago, dt, speed);
     }
     this.entered = entered;
-    this.steps = ago;
+    this.age = ago;
   }
 
-  /** Steps that went by unseen. What moves a body finds its place by itself: only its fade is over. */
-  private pass(steps: number, dt: number, speed: number): void {
-    if (steps <= 0) return;
-    if (this.stage !== null && this.current.state.motion.kind === 'sprite') this.stage.pass(steps);
-    else if (this.shown().every(([p]) => p.state.motion.kind !== 'match')) this.advance(steps * dt, speed, [], false);
-    else if (this.next !== null && steps * dt * speed >= this.next.duration) {
+  /** Time that went by unseen. What moves a body finds its place by itself: only its fade is over. */
+  private pass(seconds: number, dt: number, speed: number): void {
+    if (seconds <= 0) return;
+    if (this.stage !== null && this.current.state.motion.kind === 'sprite') this.stage.pass(Math.round(seconds / dt));
+    else if (this.shown().every(([p]) => p.state.motion.kind !== 'match')) this.advance(seconds, speed, [], false);
+    else if (this.next !== null && seconds * speed >= this.next.duration) {
       this.current = this.next.to;
       this.next = null;
     }
@@ -842,37 +944,55 @@ export class AnimatorMachine {
 
   /** Advance one step of `dt` seconds; returns the clip events passed in it. `led`: another machine's says which states it goes to (`follow`). */
   step(dt: number, led = false): AnimatorEventFired[] {
-    if (led) for (const name of this.triggers) this.params.set(name, false);
-    else {
-      // Every layer picks first, then they fire (a trigger reaches every layer that tests it).
-      const picks = this.graphs.map((g) => g.pickTransition());
-      picks.forEach((t, i) => {
-        if (t === null) return;
-        this.graphs[i]!.fire(t);
-        this.version += 1;
-      });
-    }
     const events: AnimatorEventFired[] = [];
-    // The playback speed scales the time every layer advances by.
-    this.graphs.forEach((g, i) => g.advance(dt, this.speedMul, events, i === 0 || this.layerWeight(this.layers[i - 1]!) > 0));
+    if (led) for (const name of this.triggers) this.params.set(name, false);
+    let left = dt;
+    do {
+      if (!led) this.leaves();
+      // (A little past the moment: it has come then, whatever the rounding.)
+      const now = dt <= ONE_STEP ? left : Math.min(left, 1e-9 + Math.min(...this.graphs.map((g) => g.quiet(this.speedMul, led))));
+      left -= now;
+      this.advance(now, left, events);
+    } while (left > 0);
     this.stage?.setRate(this.speedMul * this.graphs[0]!.rateNow());
     return events;
   }
 
-  /** The matching states at play (the base layer's), each with its weight there. */
-  matches(): readonly { readonly match: AnimatorMatch; readonly weight: number }[] {
-    return this.graphs[0]!.matches();
+  /** Whatever may be left by now is. */
+  private leaves(): void {
+    // Every layer picks first, then they fire (a trigger reaches every layer that tests it).
+    const picks = this.graphs.map((g) => g.pickTransition());
+    picks.forEach((t, i) => {
+      if (t === null) return;
+      this.graphs[i]!.fire(t);
+      this.version += 1;
+    });
   }
 
-  pose(): AnimatorPose {
-    const base = this.graphs[0]!.pose();
+  /** `dt` seconds go by, with `left` seconds of the step still to go after them. */
+  private advance(dt: number, left: number, events: AnimatorEventFired[]): void {
+    const from = events.length;
+    // The playback speed scales the time every layer advances by.
+    this.graphs.forEach((g, i) => g.advance(dt, this.speedMul, events, i === 0 || this.layerWeight(this.layers[i - 1]!) > 0));
+    if (left > 0) for (let i = from; i < events.length; i += 1) events[i] = { ...events[i]!, ago: events[i]!.ago + left };
+  }
+
+  /** The matching states at play (the base layer's), each with its weight there; `goesOn`: those of the pose for whoever plays it on. */
+  matches(goesOn = false): readonly { readonly match: AnimatorMatch; readonly weight: number }[] {
+    return this.graphs[0]!.matches(goesOn ? this.speedMul : null);
+  }
+
+  /** The pose now; `goesOn`: for whoever plays it on for a while (`pose-ahead.ts`). */
+  pose(goesOn = false): AnimatorPose {
+    const speed = goesOn ? this.speedMul : null;
+    const base = this.graphs[0]!.pose(speed);
     const morphs = this.morphWeights();
     if (this.layers.length === 0) return morphs === null ? base : { ...base, morphs };
     return {
       ...base,
       layers: this.layers.map((l, i) => {
-        const p = this.graphs[i + 1]!.pose();
-        return { name: l.name, mask: l.mask, weight: this.layerWeight(l), state: p.state, clips: p.clips };
+        const p = this.graphs[i + 1]!.pose(speed);
+        return { name: l.name, mask: l.mask, weight: this.layerWeight(l), ...p };
       }),
       ...(morphs !== null ? { morphs } : {}),
     };
@@ -895,17 +1015,18 @@ export class AnimatorMachine {
     return this.speedMul === 1 && this.scriptMorphs.size === 0 && !this.graphs.some((g) => g.kept()) && this.setParameters().length === 0;
   }
 
-  told(): AnimatorTold {
+  /** Where it stands; `unseen`: how many steps (of `hz` a second) went by since it ran last. */
+  told(hz: number, unseen: number): AnimatorTold {
     const p = this.setParameters();
     return {
       ...(p.length > 0 ? { p: Object.fromEntries(p) } : {}),
-      l: this.graphs.map((g) => g.told()),
+      l: this.graphs.map((g) => g.told(hz, unseen)),
       ...(this.speedMul !== 1 ? { s: this.speedMul } : {}),
       ...(this.scriptMorphs.size > 0 ? { m: Object.fromEntries(this.scriptMorphs) } : {}),
     };
   }
 
-  /** Go where another machine's is; it said so `late` steps of `dt` seconds ago. */
+  /** Go where another machine's is; it said so `late` steps of `dt` seconds ago (below 0: this one has as many to go before it is now). */
   follow(v: AnimatorTold, late: number, dt: number): void {
     for (const [k] of this.setParameters()) if (v.p?.[k] === undefined) this.params.set(k, this.authored.get(k)!);
     for (const [k, value] of Object.entries(v.p ?? {})) this.set(k, value);

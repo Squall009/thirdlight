@@ -278,6 +278,7 @@ export { audioDurationsFromAssetRows, capsuleHalfTotal, colliderSpecs3D, modelBo
 export type { ModelBounds } from './types';
 // Animators and ctx.input.
 export { AnimatorMachine, ANIMATOR_SPEED_LIMITS, MAX_SCRIPT_MORPHS, type AnimatorControllerLike, type AnimatorLayerLike, type AnimatorPose, type AnimatorPoseLayer } from './animator';
+export { poseAhead } from './pose-ahead';
 // The animators and sprites of a game's objects, and one sprite's playback: the editor's previews and its Scene view play them as the game does.
 export { AnimatorSystem, type AnimatorSystemHost } from './animator-system';
 export { AnimatorOnTheSpot } from './animator-on-the-spot';
@@ -478,7 +479,7 @@ export { LIGHTING_TIER_SETTINGS, levelLighting } from '@thirdlight/project-model
 export { DEFAULT_QUALITY_LEVELS, qualityLevelOf, qualityLevelsOf, type QualityLevelConfig } from '@thirdlight/project-model';
 // The simulation's step rate when a project sets none (project-model's).
 export { DEFAULT_FIXED_STEP_HZ, fixedStepHzOf, hiddenStepHzOf, NET_LINK_DEFAULT_SEED, netLinkConditionsOf, type NetLinkConditions } from '@thirdlight/project-model';
-export { clampAlpha, previewFrameSeconds } from './frame-clock';
+export { clampAlpha, drawnSecondsAt, previewFrameSeconds } from './frame-clock';
 export { BEHAVIOR_STATS_AUDIO, ENGINE_STATS_NONE, PROGRAMS_STATES, STATS_WINDOW_MS, engineStatsOf, engineStatsReportOf, farGpuBytesOfReport, programsStateOfReport, type EngineStatsReport, type ProgramsState } from './engine-stats';
 export {
   MAX_FRAME_UI_EVENTS,

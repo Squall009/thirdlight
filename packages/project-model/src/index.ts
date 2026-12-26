@@ -1012,6 +1012,7 @@ export * from './character-body';
 export * from './walker';
 export * from './senses';
 export * from './bump-range';
+export * from './animation-range';
 export * from './impact-fields';
 export * from './controller-push';
 // A scene's voxel world: which world streams and its settings over the voxel format's defaults.

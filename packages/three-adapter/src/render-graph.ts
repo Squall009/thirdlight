@@ -138,6 +138,26 @@ interface LodSwitch {
   readonly parts: Part[];
 }
 
+/** From the camera to where a LOD was last placed (m). */
+function metresTo(sw: LodSwitch, cam: THREE.Vector3): number {
+  const e = sw.lod.matrixWorld.elements;
+  // sqrt of the sum, not Math.hypot (several times slower in V8, over every LOD each frame the camera moves).
+  const dx = cam.x - e[12]!;
+  const dy = cam.y - e[13]!;
+  const dz = cam.z - e[14]!;
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+/** What a metre to a LOD counts for in its switch distances: the bias divides them (2: every level kept twice as far), as the camera's zoom does. */
+function perMetre(sw: LodSwitch, zoom: number, bias: number): number {
+  // A scaled object covers more of the screen: its switch points move out with its scale (screen sizes, as
+  // instance-set copies pick them). The model's own node scales are in its switch distances already.
+  return 1 / (zoom * bias) / (maxScaleOf(sw.lod.matrixWorld.elements) / sw.modelScale || 1);
+}
+
+/** Scratch: where the camera is. */
+const _cam = new THREE.Vector3();
+
 /** The camera's travel (m) after which every LOD is looked at again; between, only those it can reach before then. */
 const LOD_SWEEP_M = 2;
 
@@ -339,7 +359,6 @@ export class RenderGraph {
   private writes: MatrixWrites = { entities: 0, drawables: 0, posed: 0 };
   private writesTotal = 0;
   private placedNow = 0;
-  private readonly camPos = new THREE.Vector3();
   /** The camera position, zoom, dirty flag, and tuning revision the LOD levels were last picked at. */
   private readonly lodPick = { cam: new THREE.Vector3(Number.NaN, 0, 0), zoom: Number.NaN, dirty: true, revision: -1, travel: 0, sweepAt: 0, near: new Set<LodSwitch>() };
   /** The project's LOD bias and hysteresis (the adapter's; the instance sets read the same). */
@@ -632,7 +651,7 @@ export class RenderGraph {
   updateLods(camera: THREE.Camera): void {
     if (this.switches.size === 0) return;
     camera.updateMatrixWorld();
-    const cam = this.camPos.setFromMatrixPosition(camera.matrixWorld);
+    const cam = _cam.setFromMatrixPosition(camera.matrixWorld);
     const zoom = (camera as THREE.PerspectiveCamera).zoom ?? 1;
     const pick = this.lodPick;
     const tuning = this.lodTuning;
@@ -655,25 +674,16 @@ export class RenderGraph {
     pick.cam.copy(cam);
     pick.zoom = zoom;
     pick.revision = tuning.revision;
-    // The bias divides the distance (2: every level kept twice as far).
-    const scale = 1 / (zoom * tuning.bias);
     for (const sw of which) {
       if (!all && travel < sw.due && !moved.has(sw)) {
         if (sw.due < pick.sweepAt) near.add(sw);
         continue;
       }
-      const e = sw.lod.matrixWorld.elements;
-      // sqrt of the sum, not Math.hypot (several times slower in V8, over every LOD each frame the camera moves).
-      const dx = cam.x - e[12]!;
-      const dy = cam.y - e[13]!;
-      const dz = cam.z - e[14]!;
-      // A scaled object covers more of the screen: its switch points move out with its scale (screen sizes, as
-      // instance-set copies pick them). The model's own node scales are in its switch distances already.
-      const metres = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      const perMetre = scale / (maxScaleOf(e) / sw.modelScale || 1);
+      const metres = metresTo(sw, cam);
+      const counts = perMetre(sw, zoom, tuning.bias);
       const levels = this.levelsOf(sw);
-      const level = pickLodLevel(levels, metres * perMetre, sw.active, tuning.hysteresis);
-      sw.due = travel + lodSwitchGap(levels, metres * perMetre, tuning.hysteresis) / perMetre;
+      const level = pickLodLevel(levels, metres * counts, sw.active, tuning.hysteresis);
+      sw.due = travel + lodSwitchGap(levels, metres * counts, tuning.hysteresis) / counts;
       if (sw.due < pick.sweepAt) near.add(sw);
       if (level === sw.active) continue;
       if (sw.active >= 0) tuning.switches += 1;
@@ -682,6 +692,24 @@ export class RenderGraph {
       for (const p of sw.parts) this.gate(p);
     }
     this.movedSwitches.clear();
+  }
+
+  /**
+   * Whether nothing of an entity's model will be drawn for `camera`: all of it is in LODs past their model's cull size.
+   * Asked before it is posed for the frame, so they are taken to be up to `nearer` metres nearer than they were last.
+   */
+  endsBefore(id: string, camera: THREE.PerspectiveCamera, nearer: number): boolean {
+    const node = this.nodes.get(id);
+    const h = node === undefined ? undefined : this.held.get(node);
+    if (h === undefined || h.switches.length === 0) return false;
+    const cam = _cam.setFromMatrixPosition(camera.matrixWorld);
+    for (const sw of h.switches) {
+      const levels = this.levelsOf(sw);
+      if (levels[levels.length - 1]!.object.userData[LOD_CULL_LEVEL_KEY] !== true) return false;
+      const level = pickLodLevel(levels, (metresTo(sw, cam) - nearer) * perMetre(sw, camera.zoom, this.lodTuning.bias), sw.active, this.lodTuning.hysteresis);
+      if (level < levels.length - 1) return false;
+    }
+    return h.parts.every((p) => p.gates.length > 0);
   }
 
   /**

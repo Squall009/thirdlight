@@ -291,7 +291,8 @@ export interface FrameState {
   readonly swaps?: { readonly entities: readonly (readonly [string, Readonly<Record<string, string>>])[] };
   /** The look overrides when they changed (the whole list; [] when the last one was cleared). */
   readonly looks?: readonly (readonly [string, { readonly emissive?: string; readonly emissiveIntensity?: number; readonly tint?: string }])[];
-  readonly poses?: readonly (readonly [string, AnimatorPose])[];
+  /** The animators' poses, for those that changed (null: the object has none any more). */
+  readonly poses?: readonly (readonly [string, AnimatorPose | null])[];
   readonly counters?: { counters: Record<string, number>; health: { current: number; max: number } | null };
   /** Every object's health (when it changed; the HUD's `$flow.health`). */
   readonly healths?: Readonly<Record<string, { readonly current: number; readonly max: number }>>;

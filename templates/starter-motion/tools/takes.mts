@@ -1,4 +1,4 @@
-/** The clips of the movement file: which recording each is from, which part of it, and what the matching uses it for. */
+/** The recorded clips: which recording each is from, which part of it, and what the matching uses it for. */
 import type { MatchUse } from '@thirdlight/project-model';
 
 import type { Source } from './captures.mts';
@@ -23,7 +23,7 @@ const jumps = (file: string, of: Readonly<Record<string, readonly [number, numbe
 const PUSHED = 'S14_NI';
 const SIDES = { '0': 'left', '45': 'ahead left', '90': 'ahead', '135': 'ahead right', '180': 'right' } as const;
 /** How hard (H, M, L), which side it sends them to, and which of the two tries: those that left them where they stood are out, but for a few they sway in. */
-const PUSHES = ['H0_1', 'H0_2', 'M0_1', 'M0_2', 'H45_1', 'H45_2', 'M45_1', 'M45_2', 'H90_1', 'H90_2', 'M90_1', 'M90_2', 'L90_1', 'L90_2', 'H135_1', 'H135_2', 'M135_1', 'M135_2', 'L135_1', 'H180_1', 'H180_2', 'M180_1', 'L180_1'];
+const TRIES = ['H0_1', 'H0_2', 'M0_1', 'M0_2', 'H45_1', 'H45_2', 'M45_1', 'M45_2', 'H90_1', 'H90_2', 'M90_1', 'M90_2', 'L90_1', 'L90_2', 'H135_1', 'H135_2', 'M135_1', 'M135_2', 'L135_1', 'H180_1', 'H180_2', 'M180_1', 'L180_1'];
 const HARD: Readonly<Record<string, string>> = { H: 'hard', M: 'firm', L: 'light' };
 
 /** Recorded once, off one foot: with their mirror images the character jumps off either. */
@@ -67,7 +67,7 @@ const RECORDED: readonly Take[] = [
   }),
   ...jumps('jumps', { 'Jump low': [1.58, 2], 'Jump high': [4.8, 5.35], 'Jump far': [13.57, 14.1], 'Hurdle low': [38.15, 38.57], 'Hurdle long': [52.67, 53.07], 'Hurdle high': [65.95, 66.45] }),
   ...jumps('jump_extra', { 'Jump on the spot': [1.45, 2], 'Jump ahead': [9.25, 9.75] }),
-  ...PUSHES.map((p): Take => {
+  ...TRIES.map((p): Take => {
     const [, how, side, nr] = /^([HML])(\d+)_(\d)$/.exec(p)!;
     return { name: `Pushed ${HARD[how!]!} ${SIDES[side as keyof typeof SIDES]} ${nr}`, source: 'pushes', file: `${PUSHED}/P${p}/P${p}`, use: 'pushed' };
   }),
@@ -75,7 +75,10 @@ const RECORDED: readonly Take[] = [
   { name: 'Pushed back', source: 'walks', file: 'C8_RunBackwardsToStand', from: 1.1, use: 'pushed' },
 ];
 
-export const TAKES: readonly Take[] = [...RECORDED, ...RECORDED.filter(({ name }) => BOTH_FEET.includes(name)).map((t): Take => ({ ...t, name: `${t.name} mirrored`, mirror: true }))];
+const ALL: readonly Take[] = [...RECORDED, ...RECORDED.filter(({ name }) => BOTH_FEET.includes(name)).map((t): Take => ({ ...t, name: `${t.name} mirrored`, mirror: true }))];
+/** What somebody does by themselves, and what they do when they are pushed: a file for each, since a game without people to run into needs only the first. */
+export const MOVEMENT: readonly Take[] = ALL.filter(({ use }) => use !== 'pushed');
+export const PUSHES: readonly Take[] = ALL.filter(({ use }) => use === 'pushed');
 
 /** Where each source shows its actor standing still, and how knees and elbows bend. */
 export const CALM: Readonly<Record<Source, { readonly file: string; readonly at: number; readonly bends: readonly string[] }>> = {

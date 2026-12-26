@@ -18,6 +18,8 @@ interface PooledCharacter {
   readonly skeleton: THREE.Skeleton;
   /** Its skinned meshes, every level of detail's. */
   readonly meshes: readonly THREE.SkinnedMesh[];
+  /** Posed since its bones were last written: nothing drew it then. */
+  owed: boolean;
 }
 
 /** How the placed models with bones are drawn (before the view's frustum culling). */
@@ -71,7 +73,7 @@ export class PooledCharacters {
     // A skeleton file nothing is worn on yet draws nothing.
     if (meshes.length === 0) return this.drop(id);
     this.pool.attach(skeleton, weights);
-    this.characters.set(id, { skeleton, meshes });
+    this.characters.set(id, { skeleton, meshes, owed: false });
   }
 
   /** Object `id` left the scene, or draws another model. */
@@ -84,14 +86,16 @@ export class PooledCharacters {
 
   /**
    * The pool's frame, after the animators and the world matrices and after the batches were grouped: the palettes of
-   * the characters a batch draws, but those in `skip` (not posed this frame: nothing draws them).
+   * the characters a batch draws, but those in `skip` (not posed this frame: nothing draws them, or as they were).
    */
   frame(skip?: ReadonlySet<string>): void {
     const { drawn } = this;
     drawn.clear();
     for (const [id, c] of this.characters) {
-      if (skip?.has(id) === true) continue;
-      if (c.meshes.some((m) => this.drawOf(m) !== null)) drawn.add(c.skeleton);
+      if (skip?.has(id) !== true) c.owed = true;
+      if (!c.owed || !c.meshes.some((m) => this.drawOf(m) !== null)) continue;
+      c.owed = false;
+      drawn.add(c.skeleton);
     }
     this.pool.write((s) => drawn.has(s));
   }

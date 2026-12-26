@@ -1839,7 +1839,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "respawn",
       "kind": "method",
       "detail": "(spawnId?: string | undefined, entityId?: string | undefined): boolean",
-      "doc": "Move a player character (a controller's object: `entityId`, absent: this script's own character, else the first player's) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this "
+      "doc": "Move a player character (a controller's object: `entityId`, absent: this script's own character, else the first player's) to a player spawn and stop it, facing the spawn's Yaw when it has one — the active spawn, or the one named (which beco"
     },
     {
       "name": "setSpawn",
@@ -5176,6 +5176,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "number | undefined",
       "optional": true
+    },
+    {
+      "name": "animation_range_m",
+      "kind": "property",
+      "detail": "number | undefined",
+      "optional": true,
+      "doc": "m along the ground: how far from a player or a camera animators run in every step, not a few times a second (absent: `ANIMATION_RANGE_DEFAULT`)."
     },
     {
       "name": "render_backend",

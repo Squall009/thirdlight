@@ -1,13 +1,17 @@
 /**
  * What the character templates' setups are made of: the tiled floor's
- * picture, plain materials, solid boxes and other objects, and the sky, as
- * the commands a pack runs.
+ * picture, plain materials, solid boxes and other objects, how somebody
+ * moves whose clips are recorded, whom those are from, and the sky, as the
+ * commands a pack runs.
  */
 import { createHash } from 'node:crypto';
 
 import * as ktx2 from 'ktx2-encoder';
 
 import { NEW_PROJECT_ENVIRONMENT, readModelRig, type AnimatorClipRef } from '@thirdlight/project-model';
+import { readGlb } from '@thirdlight/shared';
+
+import { CREDIT, type Source } from './captures.mts';
 
 export type Vec3 = readonly [number, number, number];
 export type Command = { op: string; args: Record<string, unknown>; ref?: string };
@@ -45,6 +49,14 @@ export function clipsOf(assetId: string, bytes: Uint8Array): Map<string, Animato
   return new Map(read.rig.clips.map((c) => [c.name, { assetId, clip: c.name, duration: c.duration }]));
 }
 
+/** The bones a layer plays on over legs that go on, of a character's file: the back and what hangs on it. */
+export function upperBody(bytes: Uint8Array): string[] {
+  const glb = readGlb(bytes);
+  if (typeof glb === 'string') throw new Error(glb);
+  const nodes = glb.json['nodes'] as { name: string }[];
+  return ((glb.json['skins'] as { joints: number[] }[])[0]!).joints.map((j) => nodes[j]!.name).filter((name) => /^(spine|chest|neck|head|shoulder|upperarm|lowerarm|hand)/.test(name));
+}
+
 export const plain = (materialId: string, name: string, color: string, more: Record<string, unknown> = {}, textures: Record<string, string> = {}): Command => ({ op: 'setMaterial', args: { material: { materialId, name, shader: 'standard', params: { color, roughness: 0.85, ...more }, textures } } });
 
 /** What a box has besides its size and material. */
@@ -56,6 +68,9 @@ export interface BoxMore {
   /** Only to look at: nothing stands on it or runs into it. */
   readonly look?: true;
 }
+
+/** Turned by `yaw` degrees to the left from facing +Z. */
+export const turned = (yaw: number): readonly [number, number, number, number] => [0, Math.sin((yaw * Math.PI) / 360), 0, Math.cos((yaw * Math.PI) / 360)];
 
 /** A box standing on `at` (the middle of its underside). One that no component moves stands still for good. */
 export const box = (name: string, at: Vec3, size: Vec3, material: string, more: BoxMore = {}): Command => ({
@@ -72,6 +87,15 @@ export const object = (name: string, at: Vec3, components: Record<string, unknow
   const { ref, ...rest } = more as { ref?: string };
   return { op: 'createEntity', args: { sceneId: SCENE, kind: 'group', name, transform: { position: at }, components, ...rest }, ...(ref !== undefined ? { ref } : {}) };
 };
+
+/** A controller that walks and runs as fast as the recorded people, jumps as high, and speeds up, slows down and turns as people do (m/s, m/s², degrees a second). */
+export const AS_RECORDED = { walkSpeed: 1.65, runSpeed: 3.6, jumpSpeed: 6, acceleration: 8, deceleration: 10, turnSpeed: 360 } as const;
+
+/** Who the recorded motion is from, small in a corner of the screen, a line for each group of sources: the licences ask a game to say so. */
+export const credits = (...lines: readonly (readonly Source[])[]): Record<string, unknown> => ({
+  type: 'stack', anchor: [1, 1], offset: [-12, -10], gap: 2, css: { background: '#12181f8c', padding: [4, 8, 4, 8], radius: 4 },
+  children: lines.map((from) => ({ type: 'text', wrap: false, text: from.map((s) => CREDIT[s]).join('. '), css: { fontSize: 11, align: 'right', color: '#ffffffd9' } })),
+});
 
 /** The sky of a new project, a light haze and smooth edges. */
 export const LOOK: Command = {

@@ -2,7 +2,9 @@
  * The climbing clips of the starter character, as an animator would set them:
  * where hips, hands and feet are at a few times, in the space of what it
  * holds. The engine moves the character's object; each clip leaves that way
- * out, so a hand that is still here is still on its edge in the game.
+ * out, so a hand that is still here is still on its edge in the game. An
+ * animator with a state for each move plays them so (the motion starter has
+ * one); told where they go they are what a matching plays from (`moves.mts`).
  *
  * +Z is the way it faces, into the wall, +X its left. In the hang's and the
  * pull-up's space the edge is at height 0 and the wall's face at z = 0; in

@@ -252,7 +252,7 @@ export interface BehaviorModes {
  */
 export interface BehaviorLifecycle {
   /**
-   * Move a player character (a controller's object: `entityId`, absent: this script's own character, else the first player's) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn.
+   * Move a player character (a controller's object: `entityId`, absent: this script's own character, else the first player's) to a player spawn and stop it, facing the spawn's Yaw when it has one — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn.
    * @graphNode Respawn player
    * @graphLabel spawnId spawn
    * @graphLabel entityId player
