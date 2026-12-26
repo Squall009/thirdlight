@@ -828,7 +828,8 @@ whole solid value (not roof, not opening) is that value without a downsample, wh
 **The far cache** (`@thirdlight/workspace` `voxel-far-cache.ts`), per world in the project's
 `cache/voxel-far/<world>/` (`FAR_CACHE_SEGMENTS`; the project's `.gitignore` keeps `cache/` out of git):
 - `far.json`: `format` (1), `worldId`, `edge`, `footprint`, `minLevel`, `maxLevel`, `revision` (the world's when
-  built), and per level its sorted region file names, nodes and bytes.
+  built; -1 after a rebuild that was stopped part way, `FAR_REVISION_NONE`: no world's, so the cache is built again
+  whole at its next read), and per level its sorted region file names, nodes and bytes.
 - `L<level>/`: the level's nodes in region files of the world's format (stacked, the world's footprint and id, zstd
   per node, uniform nodes as 12-byte entries), node (nx, ny, nz) of level L stored as "chunk" (nx, ny, nz). Read,
   checked and decoded by the code that reads the world.
@@ -837,7 +838,8 @@ whole solid value (not roof, not opening) is that value without a downsample, wh
   then the levels above from those nodes, into a fresh folder moved into place last.
 - An edit's changed chunks make exactly their ancestors at the kept levels stale (`farAncestors`); a rebuild
   (`rebuildFarCache`) builds those, reading their untouched children from the cache, rewrites only the level files
-  holding them, then `far.json`; the result equals a full build byte for byte.
+  holding them, then what is made from them (bricks, fine bricks, channels) and, last, `far.json` with the new
+  revision, so one cut short leaves a cache that reads as stale; the result equals a full build byte for byte.
 - An export ships `farCacheFiles` (the manifest and the files it lists) beside the world's region files, from the
   draw modes' item on (46d.7b: nothing in a game reads it before).
 

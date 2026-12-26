@@ -74,14 +74,14 @@ describe('import threads', () => {
     try {
       const real = join(tb.root, 'data', 'projects', PID, 'assets', 'many', 'box.glb');
       const job = { place: service.importPlace(PID)!, real, digest: sha256HexNative(GLB) };
-      const [bricks, stamp] = await Promise.all([workers.run('modelBricks', job), workers.run('modelStamp', job)]);
+      const [bricks, stamp] = await Promise.all([workers.run(PID, 'modelBricks', job), workers.run(PID, 'modelStamp', job)]);
       expect([bricks, stamp]).toMatchObject([{ ok: true, made: true }, { ok: true, made: true }]);
       const kept = (key: Parameters<typeof service.locateImportedArtifact>[1]): Uint8Array => new Uint8Array(readFileSync(service.locateImportedArtifact(PID, key)!.real));
       const here = [modelBricksBlob(GLB), await propStampBlob(GLB, stampImageDecode)].map((r) => (r.ok ? r.bytes : r.message));
       expect([kept(modelBricksKey(job.digest)), kept(propStampKey(job.digest))]).toEqual(here);
       // Asked again, the kept ones are left alone; another file under that name is not taken for it.
-      expect(await workers.run('modelBricks', job)).toMatchObject({ ok: true, made: true, files: [] });
-      expect(await workers.run('modelBricks', { ...job, digest: '0'.repeat(64) })).toMatchObject({ ok: false, code: 'asset_source_changed' });
+      expect(await workers.run(PID, 'modelBricks', job)).toMatchObject({ ok: true, made: true, files: [] });
+      expect(await workers.run(PID, 'modelBricks', { ...job, digest: '0'.repeat(64) })).toMatchObject({ ok: false, code: 'asset_source_changed' });
     } finally {
       workers.dispose();
     }

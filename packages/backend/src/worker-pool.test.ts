@@ -1,4 +1,4 @@
-/** The thread pool with a real worker script: order, side-by-side jobs, the memory budget, a stopped thread. */
+/** The thread pool with a real worker script: order, side-by-side jobs, the groups' shares, the memory budget, a stopped thread. */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,6 +21,7 @@ beforeAll(() => {
     `import { parentPort, threadId } from 'node:worker_threads';
 parentPort.on('message', (m) => {
   if (m.crash) throw new Error('crashed on purpose');
+  if (m.spin) for (const n = new Int32Array(m.spin); ; ) Atomics.add(n, 0, 1);
   if (m.gate) Atomics.wait(new Int32Array(m.gate), 0, 0);
   parentPort.postMessage({ id: m.id, result: { name: m.name, thread: threadId } });
 });
@@ -34,7 +35,7 @@ const lost = (reason?: string): Answer => ({ lost: reason ?? null });
 const nameOf = (a: Answer): string => ('name' in a ? a.name : 'lost');
 
 /** Jobs held at a gate, their answers in the order they came. */
-function held(pool: WorkerPool<Answer>): { add: (name: string, o?: { cost?: number; urgent?: boolean }) => Promise<Answer>; open: () => void; came: string[] } {
+function held(pool: WorkerPool<Answer>): { add: (name: string, o?: { cost?: number; urgent?: boolean; group?: string }) => Promise<Answer>; open: () => void; came: string[] } {
   const gate = new SharedArrayBuffer(4);
   const came: string[] = [];
   return {
@@ -71,6 +72,26 @@ describe('the worker pool', () => {
     }
   }, 20_000);
 
+  it('shares the threads between groups: one asking for many never keeps the next one waiting for them all, urgent or not', async () => {
+    const pool = createWorkerPool<Answer>(url, { threads: 1, idleMs: 10_000, lost });
+    try {
+      const plain = held(pool);
+      const files = [...['a0', 'a1', 'a2', 'a3'].map((n) => plain.add(n, { group: 'a' })), plain.add('b0', { group: 'b' })];
+      // The files' one thread is held, so the views go one after another on the thread beside it.
+      const views = held(pool);
+      const seen = [...['a0', 'a1', 'a2'].map((n) => views.add(n, { group: 'a', urgent: true })), views.add('b0', { group: 'b', urgent: true })];
+      views.open();
+      await Promise.all(seen);
+      expect(views.came).toEqual(['a0', 'b0', 'a1', 'a2']);
+      expect(plain.came).toEqual([]);
+      plain.open();
+      await Promise.all(files);
+      expect(plain.came).toEqual(['a0', 'b0', 'a1', 'a2', 'a3']);
+    } finally {
+      pool.dispose();
+    }
+  }, 20_000);
+
   it('starts only the jobs whose memory fits together; one larger than the budget runs alone', async () => {
     const pool = createWorkerPool<Answer>(url, { threads: 8, idleMs: 10_000, budget: 10, lost });
     try {
@@ -102,5 +123,17 @@ describe('the worker pool', () => {
     pool.dispose();
     expect((await cut).map((a) => 'lost' in a)).toEqual([true, true]);
     expect(pool.running).toBe(0);
+  }, 20_000);
+
+  it('a job cut off is answered once nothing of it runs any more', async () => {
+    const pool = createWorkerPool<Answer>(url, { threads: 1, idleMs: 10_000, lost });
+    const work = new Int32Array(new SharedArrayBuffer(4));
+    const job = pool.run({ spin: work.buffer });
+    await expect.poll(() => Atomics.load(work, 0), { timeout: 5_000 }).toBeGreaterThan(0);
+    pool.dispose();
+    expect(await job).toEqual({ lost: null });
+    const left = Atomics.load(work, 0);
+    for (let i = 0; i < 5; i++) await new Promise((next) => setTimeout(next, 2));
+    expect(Atomics.load(work, 0)).toBe(left);
   }, 20_000);
 });

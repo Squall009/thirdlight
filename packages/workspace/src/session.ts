@@ -435,8 +435,9 @@ export function validateAnyManifest(
   const sv = (value as { schemaVersion?: unknown } | null)?.schemaVersion;
   // The current schemaVersion; a 6 reads the same way (the project load upgrades it), and so does an
   // older one, so that the load refuses it with the engine that upgrades it rather than as a broken manifest.
+  // A newer one is refused here, by its number.
   const older = isUpgradedProjectSchemaVersion(sv) || isRefusedProjectSchemaVersion(sv);
-  if (sv === PROJECT_SCHEMA_VERSION || older) {
+  if (older || Number(sv) >= PROJECT_SCHEMA_VERSION) {
     const v2 = validateManifestV2Project(older ? { ...(value as object), schemaVersion: PROJECT_SCHEMA_VERSION } : value);
     if (!v2.ok) return { ok: false, errors: v2.errors.slice(0, 10) as unknown as readonly LoadDetail[] };
     return { ok: true, manifest: legacyManifestOf(v2.normalized, 'scene-main') };

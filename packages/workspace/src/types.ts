@@ -317,6 +317,8 @@ export interface ScanEntry {
   note?: string;
   /** A project that does not load: the first problem alone, which names the file (`note` says it among what the scan did). */
   problem?: string;
+  /** What that problem says this version does not know (a name in quotes, or a format): most likely a newer version saved the project. */
+  unknown?: string;
   /** Projects with a valid manifest: the display name and creation time. */
   name?: string;
   createdAt?: string;

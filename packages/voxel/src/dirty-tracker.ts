@@ -102,6 +102,16 @@ export class DirtyTracker {
   }
 
   /**
+   * Records that a chunk's edits since it was last saved were taken back without being written: its content is its
+   * file's again, so it is clean (jobs started before are stale, as after an edit).
+   */
+  reverted(c: DirtyChunk): void {
+    const s = this.state(c);
+    s.input = ++this.clock;
+    s.saved = s.version;
+  }
+
+  /**
    * Records that something a chunk's results depend on changed without the
    * chunk itself being edited (a neighbour within the dependency radius was
    * edited or loaded): its running jobs become stale, it does not become dirty.

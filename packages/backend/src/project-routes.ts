@@ -120,6 +120,7 @@ export function makeProjectRoutes(deps: ProjectRoutesDeps) {
           ...(e.folder !== undefined ? { folder: e.folder } : {}),
           ...(e.loadable !== true && e.note !== undefined ? { note: e.note } : {}),
           ...(e.problem !== undefined ? { problem: e.problem } : {}),
+          ...(e.unknown !== undefined ? { unknown: e.unknown } : {}),
           ...(pin !== undefined && !pin.matches ? { enginePin: pin } : {}),
           connected: session !== undefined && session.connected,
           ...(backups !== undefined ? { backups } : {}),

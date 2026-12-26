@@ -1,7 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FarFollow } from './voxel-far-follow';
+import { FarFollow, type FarRun } from './voxel-far-follow';
+import { farBuildStopped } from './voxel-far-stop';
 
 const c = (cx: number) => ({ cx, cy: 0, cz: 0 });
+
+/** A rebuild that runs until the test lands it. */
+interface HeldRun extends FarRun {
+  readonly chunks: number[];
+  readonly before: number;
+  land(): void;
+}
 
 describe('far changes gathered after commands', () => {
   it('builds a burst of changes once, after the last; a read settles at once; nothing gathered is lost', async () => {
@@ -82,5 +90,109 @@ describe('far changes gathered after commands', () => {
       { before: 6, chunks: [2, 3] },
     ]);
     expect(f.pending('w')).toBe(false);
+  });
+
+  /** A follow whose rebuilds each run until the test lands them; a batch is three chunk columns. */
+  function heldRuns(): { f: FarFollow<number>; runs: HeldRun[] } {
+    const runs: HeldRun[] = [];
+    const f = new FarFollow<number>((_key, before, chunks, _channels, { stop, behind }) => new Promise((ok) => runs.push({ chunks: chunks.map((x) => x.cx), before, stop, behind, land: () => ok({ result: chunks.length, revision: before }) })), 600_000, { columns: 3, ms: 600_000 });
+    return { f, runs };
+  }
+  const turns = async (): Promise<void> => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  };
+
+  it('lets go of a world: what is gathered is dropped, a small rebuild finishes, a large one is stopped, another world\'s goes on', async () => {
+    const { f, runs } = heldRuns();
+    // A stroke's rebuild runs, and more is gathered behind it.
+    f.add('w', 1, [c(1), c(2)]);
+    f.flush('w');
+    f.add('w', 1, [c(3)]);
+    await turns();
+    let ended = false;
+    const small = f.end('w').then(() => (ended = true));
+    await turns();
+    expect([farBuildStopped(runs[0]!.stop), ended], 'waited for, not stopped').toEqual([false, false]);
+    runs[0]!.land();
+    await small;
+    expect(f.pending('w')).toBe(false);
+    expect(runs.map((r) => r.chunks), 'what was gathered behind it never ran').toEqual([[1, 2]]);
+    // A change of a batch's columns and more is stopped, and still waited for until it has ended.
+    f.add('v', 1, [c(1), c(2), c(3), c(4)]);
+    f.add('w', 1, [c(1), c(2), c(3), c(4)]);
+    f.flush('v');
+    f.flush('w');
+    await turns();
+    ended = false;
+    const large = f.end('w').then(() => (ended = true));
+    await turns();
+    expect(runs.slice(1).map((r) => farBuildStopped(r.stop)), 'only this world\'s').toEqual([false, true]);
+    expect(ended).toBe(false);
+    runs[2]!.land();
+    await large;
+    expect([f.pending('w'), f.pending('v')]).toEqual([false, true]);
+    await f.end('nothing gathered or running');
+    runs[1]!.land();
+    await f.settle('v');
+  });
+
+  it('tells a rebuild the revision before the first change it does not hold', async () => {
+    const { f, runs } = heldRuns();
+    f.add('w', 4, [c(1)]);
+    f.flush('w');
+    await turns();
+    expect(runs[0]!.behind()).toBeUndefined();
+    // Two strokes behind it (6 → 7, 7 → 8), then a rebuild of them started, then one more stroke (8 → 9).
+    f.add('w', 6, [c(2)]);
+    expect(runs[0]!.behind()).toBe(6);
+    f.add('w', 7, [c(3)]);
+    f.flush('w');
+    f.add('w', 8, [c(4)]);
+    expect(runs[0]!.behind(), 'the rebuild that waits for it holds the first of them').toBe(6);
+    f.add('v', 1, [c(5)]);
+    runs[0]!.land();
+    await turns();
+    expect(runs[1]!.chunks).toEqual([2, 3]);
+    expect(runs[1]!.behind()).toBe(8);
+    runs[1]!.land();
+    await turns();
+    f.flush('w');
+    await turns();
+    expect(runs[2]!.behind()).toBeUndefined();
+    runs[2]!.land();
+    f.drop('v');
+    await f.settle('w');
+  });
+
+  it('stops a large rebuild that another, small one waits for', async () => {
+    const { f, runs } = heldRuns();
+    f.add('w', 1, [c(1), c(2), c(3)]);
+    f.flush('w');
+    f.add('w', 1, [c(9)]);
+    f.flush('w');
+    await turns();
+    expect(runs.length, 'the second waits for the first').toBe(1);
+    const ended = f.end('w');
+    expect(farBuildStopped(runs[0]!.stop)).toBe(true);
+    runs[0]!.land();
+    await turns();
+    runs[1]!.land();
+    await ended;
+    expect(f.pending('w')).toBe(false);
+  });
+
+  it('when the process ends, stops every rebuild and starts none that was gathered', async () => {
+    const { f, runs } = heldRuns();
+    f.add('v', 1, [c(1)]);
+    f.flush('v');
+    f.add('w', 1, [c(1)]);
+    f.flush('w');
+    f.add('w', 1, [c(2)]);
+    await turns();
+    f.close();
+    expect(runs.map((r) => farBuildStopped(r.stop))).toEqual([true, true]);
+    for (const r of runs) r.land();
+    await turns();
+    expect([f.pending('v'), f.pending('w'), runs.length]).toEqual([false, false, 2]);
   });
 });

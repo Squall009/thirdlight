@@ -5,17 +5,21 @@
  * says `far_cache_building`, and an export that stops waiting ships the
  * world without the far cache and says why; once the build lands, the
  * changes made meanwhile are built into it, so the cache equals a full
- * build of the edited world byte for byte, and the export ships it.
+ * build of the edited world byte for byte, and the export ships it. A world
+ * let go of while a rebuild follows a change waits for a small one and stops
+ * a large one, and a cache whose rebuild was stopped is built again whole.
  */
-import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chunkGrid, createWorldStore, VOXEL_ROLE } from '@thirdlight/voxel';
 import { afterAll, describe, expect, it } from 'vitest';
-import { farCacheDir, swapFarCache } from './voxel-far-cache';
+import { FAR_REVISION_NONE, farCacheDir, readFarCacheManifest, swapFarCache } from './voxel-far-cache';
 import { buildFarCache, FAR_COLUMNS_FOLDER } from './voxel-far-build';
-import { inProcessFarJobs, type FarCacheJobs } from './voxel-far-jobs';
+import { inProcessFarJobs, rebuildFarWorldCache, type FarCacheJobs } from './voxel-far-jobs';
 import { FAR_REBUILT_FOLDER } from './voxel-far-bake';
+import { farBuildStopped } from './voxel-far-stop';
+import { VOXEL_WORLD_MANIFEST } from './voxel-world-manifest';
 import { VoxelWorlds, writeVoxelWorld } from './voxel-worlds';
 
 const grid = chunkGrid(32);
@@ -78,6 +82,34 @@ function heldJobs(): {
     close: () => undefined,
   };
   return { jobs, built, release };
+}
+
+const nextTurn = (): Promise<void> => new Promise((ok) => setImmediate(ok));
+
+/** The real far jobs, each rebuild held until its stop flag is set or `let.go`; `lost`: it then answers as a job whose thread has gone. */
+function heldRebuilds(): { jobs: FarCacheJobs; held: { count: number; go: boolean; lost: boolean } } {
+  const real = inProcessFarJobs();
+  const held = { count: 0, go: false, lost: false };
+  const jobs: FarCacheJobs = {
+    ...real,
+    rebuild: async (...a) => {
+      held.count++;
+      while (!held.go && !farBuildStopped(a[6])) await nextTurn();
+      if (held.lost) throw new Error('far cache worker stopped');
+      return real.rebuild(...a);
+    },
+  };
+  return { jobs, held };
+}
+
+/** Reads a world's far cache until it is current. */
+async function farCurrent(worlds: VoxelWorlds): Promise<number> {
+  for (let i = 0; i < 600; i++) {
+    const info = await worlds.farInfo('p', 'w');
+    if (info.ok) return info.manifest.revision;
+    await new Promise((ok) => setTimeout(ok, 20));
+  }
+  throw new Error('the far cache was not built');
 }
 
 const DIG = {
@@ -185,6 +217,97 @@ describe('a far cache built in the background', () => {
     const fresh2 = join(root, 'gap-fresh-2');
     await buildFarCache(worldDir, fresh2);
     expect(filesOf(farCacheDir(projectDir, 'w'))).toEqual(filesOf(fresh2));
+  });
+
+  /** A world with a current far cache and a dig over four chunk columns whose rebuild is held; `batch`: the columns from which a rebuild is a large one. */
+  async function followed(name: string, batch: number) {
+    const { projectDir, worldDir } = project(name);
+    const { jobs, held } = heldRebuilds();
+    const worlds = new VoxelWorlds({ projectDir: (id) => (id === 'p' ? projectDir : null), farJobs: jobs, farFollowSettleMs: 0, farFollowBatch: { columns: batch, ms: 600_000 } });
+    await farCurrent(worlds);
+    const dig = await worlds.command('p', { op: 'editVoxels', projectId: 'p', args: { world: 'w', command: DIG } });
+    if (!dig.ok) throw new Error(dig.error.message);
+    while (held.count === 0) await nextTurn();
+    return { worlds, held, worldDir, far: farCacheDir(projectDir, 'w'), revision: dig.revision };
+  }
+
+  it('lets go of a world without waiting for a large rebuild; its cache is served as it is and built again whole', async () => {
+    const { worlds, held, worldDir, far, revision } = await followed('let-go', 4);
+    const before = filesOf(far);
+    // Nothing lets the rebuild go on: only its stop flag ends it.
+    await worlds.release('p', 'w');
+    expect(held.go).toBe(false);
+    expect(readFarCacheManifest(far).revision).toBe(FAR_REVISION_NONE);
+    const next = await worlds.farInfo('p', 'w');
+    expect(next.ok === false && next.error.message).toMatch(/its last rebuild was stopped/);
+    expect({ ...filesOf(far), 'far.json': before['far.json'] }, 'a page still finds the far field there was').toEqual(before);
+    expect(await farCurrent(worlds)).toBe(revision);
+    const fresh = join(root, 'let-go-fresh');
+    await buildFarCache(worldDir, fresh);
+    expect(filesOf(far)).toEqual(filesOf(fresh));
+    expect(held.count, 'built whole, not followed').toBe(1);
+  });
+
+  it('lets go of a world once a small rebuild has ended, its cache current', async () => {
+    const { worlds, held, far, revision } = await followed('let-go-small', 5);
+    let released = false;
+    const done = worlds.release('p', 'w').then(() => (released = true));
+    for (let i = 0; i < 20; i++) await nextTurn();
+    expect(released).toBe(false);
+    held.go = true;
+    await done;
+    expect(readFarCacheManifest(far).revision).toBe(revision);
+    expect((await worlds.farInfo('p', 'w')).ok, 'nothing to build again').toBe(true);
+  });
+
+  it('keeps the cache of a rebuild lost with its thread when the process ends, and drops that of one that failed', async () => {
+    for (const ends of [true, false]) {
+      const { worlds, held, worldDir, far, revision } = await followed(`lost-${ends}`, 5);
+      held.lost = true;
+      if (ends) worlds.close();
+      else held.go = true;
+      expect(await worlds.farSettled('p', 'w')).toMatchObject({ stale: ends ? 'its rebuild was stopped' : 'far cache worker stopped' });
+      expect(existsSync(far)).toBe(ends);
+      // The next process builds it: the same cache either way.
+      const next = new VoxelWorlds({ projectDir: (id) => (id === 'p' ? join(root, `lost-${ends}`) : null) });
+      expect(await farCurrent(next)).toBe(revision);
+      const fresh = join(root, `lost-${ends}-fresh`);
+      await buildFarCache(worldDir, fresh);
+      expect(filesOf(far)).toEqual(filesOf(fresh));
+    }
+  });
+
+  it('leaves a stale cache when the process ends with a change gathered behind the rebuild that just landed', async () => {
+    const { projectDir, worldDir } = project('behind');
+    const far = farCacheDir(projectDir, 'w');
+    // The settle timer never fires in the test: a settle starts the one rebuild there is.
+    const worlds = new VoxelWorlds({ projectDir: (id) => (id === 'p' ? projectDir : null), farFollowSettleMs: 600_000 });
+    await farCurrent(worlds);
+    const a = await worlds.command('p', { op: 'editVoxels', projectId: 'p', args: { world: 'w', command: DIG } });
+    // The second dig enters the world's queue before the first's rebuild reads the files, so it reads the second's too.
+    const second = worlds.command('p', { op: 'editVoxels', projectId: 'p', args: { world: 'w', command: { ...DIG, min: [40, 3, 40], max: [70, 5, 70] } } });
+    const landed = worlds.farSettled('p', 'w');
+    const b = await second;
+    expect(await landed).toMatchObject({ nodes: expect.any(Number) });
+    expect(readFarCacheManifest(far).revision, 'the second dig is not in it').toBe(a.ok ? a.revision : -1);
+    // The next process reads the cache as it is on disk.
+    const next = new VoxelWorlds({ projectDir: (id) => (id === 'p' ? projectDir : null) });
+    expect(await farCurrent(next)).toBe(b.ok ? b.revision : -1);
+    const fresh = join(root, 'behind-fresh');
+    await buildFarCache(worldDir, fresh);
+    expect(filesOf(far)).toEqual(filesOf(fresh));
+  });
+
+  it('moves on with a world whose revision moved without a cell', async () => {
+    const { worldDir } = project('no-cell');
+    const cache = join(root, 'no-cell-cache');
+    await buildFarCache(worldDir, cache);
+    const had = filesOf(cache);
+    const path = join(worldDir, VOXEL_WORLD_MANIFEST);
+    writeFileSync(path, JSON.stringify({ ...(JSON.parse(readFileSync(path, 'utf8')) as object), revision: 5 }));
+    rebuildFarWorldCache(worldDir, cache, []);
+    expect(readFarCacheManifest(cache).revision).toBe(5);
+    expect({ ...filesOf(cache), 'far.json': had['far.json'] }).toEqual(had);
   });
 
   it('swaps a cache in whole and leaves no old or half-built folder beside it', () => {

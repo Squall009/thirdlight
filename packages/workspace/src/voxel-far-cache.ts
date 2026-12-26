@@ -136,7 +136,7 @@ export interface FarCacheManifest {
   readonly footprint: RegionFootprint;
   readonly minLevel: number;
   readonly maxLevel: number;
-  /** The world revision the cache was built from (a cache of another revision is stale). */
+  /** The world revision the cache was built from (a cache of another revision is stale); {@link FAR_REVISION_NONE}: a rebuild of it was stopped. */
   readonly revision: number;
   readonly levels: readonly FarCacheLevel[];
   /** Format 2: every kept node's bricks baked beside it (`B<level>/`), by this build and encoding; absent in format 1. */
@@ -148,6 +148,9 @@ export interface FarCacheManifest {
   /** Format 5: the kept nodes' gas channel (`G<level>/`, far-gas.ts); absent: not built (format 4, or none built yet). */
   readonly gas?: FarCacheGas;
 }
+
+/** The revision of a cache whose rebuild was stopped part way: no world's, so it is built again whole. */
+export const FAR_REVISION_NONE = -1;
 
 /** A far cache's liquid channel: the blob's version and, per kept level, the region files holding its nodes' channels. */
 export interface FarCacheLiquid {
@@ -241,6 +244,11 @@ export function readFarCacheManifest(cacheDir: string): FarCacheManifest {
 /** Writes a far cache's manifest (whole, through the durable write). */
 export function writeFarCacheManifest(cacheDir: string, m: FarCacheManifest): void {
   writeFarCacheFile(cacheDir, FAR_CACHE_MANIFEST, manifestBytes(m));
+}
+
+/** Gives a cache whose rebuild was stopped part way no revision: its next read has it built whole, and serves what it holds until then. */
+export function farCacheCut(cacheDir: string): void {
+  writeFarCacheManifest(cacheDir, { ...readFarCacheManifest(cacheDir), revision: FAR_REVISION_NONE });
 }
 
 /** A parsed region file and its bytes. */
@@ -885,6 +893,17 @@ export interface FarRebuildReport {
   readonly gas?: FarChannelRebuild;
 }
 
+/** How one part of a rebuild after a change runs (absent: alone, to its end). */
+export interface FarRebuildPart {
+  /**
+   * Called before each node or column it makes, never between the files it then writes (the manifest names what is
+   * there whenever it throws): throws to stop the rebuild (voxel-far-stop.ts).
+   */
+  readonly goOn?: () => void;
+  /** The revision the manifest names once the part is written (absent: the world's): the one before the change while other parts are to come. */
+  readonly revision?: number;
+}
+
 /** The world chunks placed structure grids lie over (what the far build reads of them), from their files in the world folder. */
 export function placedGridChunks(worldDir: string, places: readonly GridPlacement[]): Array<readonly [number, number, number]> {
   return places.length === 0 ? [] : new FarWorldSource(worldDir, places).placedChunks();
@@ -893,12 +912,14 @@ export function placedGridChunks(worldDir: string, places: readonly GridPlacemen
 /**
  * Builds again exactly the kept ancestors of `chunks` (changed in the world
  * folder since the cache was built) and rewrites only the level files
- * holding them, then the manifest (at the world's revision now). Untouched
- * children are read from the cache, so the result equals a full build.
- * `grids`: where the world's structure grids stand, resampled into the
- * chunks they touch (the {@link FarWorldSource} note).
+ * holding them, then the bricks baked from them, then the manifest (at the
+ * world's revision now: named only once all of it is written, so a rebuild
+ * cut short leaves a stale cache). Untouched children are read from the
+ * cache, so the result equals a full build. `grids`: where the world's
+ * structure grids stand, resampled into the chunks they touch (the
+ * {@link FarWorldSource} note).
  */
-export function rebuildFarCache(worldDir: string, cacheDir: string, changed: Iterable<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids: readonly GridPlacement[] = [], sea: FarSea | null = null): FarRebuildReport {
+export function rebuildFarCache(worldDir: string, cacheDir: string, changed: Iterable<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids: readonly GridPlacement[] = [], sea: FarSea | null = null, part: FarRebuildPart = {}): FarRebuildReport {
   const t0 = performance.now();
   const chunks = [...changed];
   const world = new FarWorldSource(worldDir, grids, true, sea);
@@ -917,9 +938,16 @@ export function rebuildFarCache(worldDir: string, cacheDir: string, changed: Ite
       return stale.has(key) ? built.get(key) : cache.node(n);
     },
   };
-  for (const n of ancestors) built.set(mipNodeKey(n), buildFarNode(src, n));
-  // Rewrite the files holding a rebuilt node: their other entries carried over as stored.
   const store = pickStore(world.grid);
+  /** Each rebuilt node as its file stores it (null: it holds nothing). */
+  const made = new Map<string, RegionEntry | null>();
+  for (const n of ancestors) {
+    part.goOn?.();
+    const cells = buildFarNode(src, n);
+    built.set(mipNodeKey(n), cells);
+    made.set(mipNodeKey(n), cellsEntry(world.grid, store, n, cells));
+  }
+  // Rewrite the files holding a rebuilt node: their other entries carried over as stored.
   const side = chunksPerRegionSide(world.grid, m.footprint);
   const id = hexToBytes(m.worldId);
   const touched = new Map<string, { level: number; rx: number; ry: number; rz: number }>();
@@ -945,7 +973,7 @@ export function rebuildFarCache(worldDir: string, cacheDir: string, changed: Ite
     for (const n of ancestors) {
       if (n.level !== t.level || Math.floor(n.nx / side) !== t.rx || Math.floor(n.ny / side) !== t.ry || Math.floor(n.nz / side) !== t.rz) continue;
       const key = mipNodeKey(n);
-      const e = cellsEntry(world.grid, store, n, built.get(key)!);
+      const e = made.get(key)!;
       if (e === null) entries.delete(key);
       else entries.set(key, e);
     }
@@ -957,10 +985,11 @@ export function rebuildFarCache(worldDir: string, cacheDir: string, changed: Ite
     written.push(path);
   }
   const counted: FarCacheLevel[] = [...levels.values()].sort((a, b) => a.level - b.level).map((l) => countFarLevel(join(cacheDir, farLevelFolder(l.level)), world.grid, id, m.footprint, l.level, [...l.regions].sort()));
-  const manifest: FarCacheManifest = { ...m, revision: world.manifest.revision, levels: counted };
-  writeFarCacheFile(cacheDir, FAR_CACHE_MANIFEST, manifestBytes(manifest));
+  const revision = part.revision ?? world.manifest.revision;
+  // The bricks beside the nodes are still the old ones: the revision moves with them.
+  writeFarCacheManifest(cacheDir, { ...m, levels: counted, ...(m.bricks === undefined ? { revision } : {}) });
   if (m.bricks === undefined) return { rebuilt: ancestors, files: written, ms: performance.now() - t0 };
-  const bricks = rebakeBricks(cacheDir, world.grid, id, chunks, written);
+  const bricks = rebakeBricks(cacheDir, world.grid, id, chunks, written, { ...part, revision });
   return { rebuilt: ancestors, files: written.sort(), ms: performance.now() - t0, bricks };
 }
 
@@ -968,9 +997,10 @@ export function rebuildFarCache(worldDir: string, cacheDir: string, changed: Ite
  * The baked bricks an edit of `chunks` made stale (the cache's nodes already
  * rebuilt), built again or taken from the rebuilt store by content, written
  * into the level bricks files holding them (their other entries carried
- * over), then the manifest. `written` gets the files' paths.
+ * over), then the manifest at `part.revision`. `written` gets the files'
+ * paths.
  */
-function rebakeBricks(cacheDir: string, grid: ChunkGrid, worldId: Uint8Array, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, written: string[]): FarBricksRebuild {
+function rebakeBricks(cacheDir: string, grid: ChunkGrid, worldId: Uint8Array, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, written: string[], part: FarRebuildPart & { readonly revision: number }): FarBricksRebuild {
   const t0 = performance.now();
   const reader = new FarCacheReader(cacheDir);
   const m = reader.manifest;
@@ -983,6 +1013,7 @@ function rebakeBricks(cacheDir: string, grid: ChunkGrid, worldId: Uint8Array, ch
   let built = 0;
   let reused = 0;
   for (const n of dirty) {
+    part.goOn?.();
     let e: RegionEntry | null = null;
     if (reader.entry(n) !== null) {
       const key = farBrickContentKey(n, m.minLevel, entryOf);
@@ -1027,7 +1058,7 @@ function rebakeBricks(cacheDir: string, grid: ChunkGrid, worldId: Uint8Array, ch
     written.push(path);
   }
   const counted = [...levels.values()].sort((a, b) => a.level - b.level).map((l) => countFarLevel(join(cacheDir, farBricksFolder(l.level)), grid, worldId, m.footprint, l.level, [...l.regions].sort()));
-  writeFarCacheFile(cacheDir, FAR_CACHE_MANIFEST, manifestBytes({ ...m, bricks: { ...m.bricks!, levels: counted } }));
+  writeFarCacheManifest(cacheDir, { ...m, revision: part.revision, bricks: { ...m.bricks!, levels: counted } });
   return { dirty: dirty.length, built, reused, ms: performance.now() - t0 };
 }
 
@@ -1088,6 +1119,7 @@ export function farCacheStale(cacheDir: string, world: Pick<VoxelWorldManifest, 
   if (m.liquid === undefined) return 'no liquid channel: built again with it';
   if (m.liquid.version !== FAR_LIQUID_CHANNEL_VERSION) return `liquid channel version ${m.liquid.version}, now ${FAR_LIQUID_CHANNEL_VERSION}: built again`;
   if (m.gas === undefined) return 'no gas channel: built again with it';
+  if (m.revision === FAR_REVISION_NONE) return 'its last rebuild was stopped';
   if (m.revision !== world.revision) return `built at revision ${m.revision}, the world is at ${world.revision}`;
   return null;
 }
