@@ -1,6 +1,6 @@
 # Plan: Thirdlight Studio in the editor
 
-**Status: in work since 2026-12-26** (owner 2026-12-26: "Yes we need to fix the model disappearing after 32 updates. Add
+**Status: built and merged 2026-12-26** (owner 2026-12-26: "Yes we need to fix the model disappearing after 32 updates. Add
 the thirdlight studio implementation as described while making sure everything works without it as well."). Described and
 agreed: updates with one click, then sliders in the editor, then adding saved assets from the editor.
 
@@ -111,4 +111,9 @@ running Studio with a throwaway game, then the same editor without the setting, 
 | C | Sliders (§4) | built |
 | D | Adding from Studio (§5) | built |
 
-Not yet tried: a real game, a character against a running Studio, a graphics card.
+All four are merged (pull requests 63 and 67, 77, 81, 86). At the end one game with assets of every family was opened,
+played and exported three ways: with a running Studio, with Studio stopped halfway, and on an engine that never had one. In
+the last nothing of Studio shows; stopped, the Studio tab says so and the rest goes on; the exported game ran with nothing
+behind it and holds neither Studio's address nor its receipts.
+
+Not yet tried: a real game, a character against a running Studio, a graphics card, a Studio that compresses pictures itself.
