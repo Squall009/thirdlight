@@ -969,11 +969,10 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
 
   stage('scenes');
   if (input.background === true) await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  // 5c. The model rigs, only when the project uses sockets, a look-at or motion matching (a socketAttach component or
-  //     an animator lookAt in a scene or prefab, a script that names ctx.sockets, an animator with a matching state):
-  //     every other manifest stays byte-identical.
+  // 5c. The model rigs, only when the simulation poses the models (`usesSockets`): every other manifest stays
+  //     byte-identical.
   let rigs: Record<string, ModelRig> | undefined;
-  if (usesSockets(input.scenes, prefabDefs, [...behaviorArtifacts, ...libraryArtifacts]) || (((input.content as { animators?: AnimatorController[] } | undefined)?.animators ?? []).some(animatorMatches))) {
+  if (usesSockets(input.scenes, prefabDefs, [...behaviorArtifacts, ...libraryArtifacts], (input.content as { animators?: AnimatorController[] } | undefined)?.animators)) {
     // A located build reads the models now (only such a project needs their rigs).
     if (locate) {
       for (const a of view.assets) {
@@ -1343,10 +1342,12 @@ export function scriptUsesSockets(source: string): boolean {
 
 /**
  * Whether a game poses its models in the simulation — an entity of a scene
- * or a prefab carries `socketAttach` or an animator with a look-at, or a
- * compiled script uses the `ctx.sockets` API.
+ * or a prefab carries `socketAttach` or an animator with a look-at, an
+ * animator has a state that matches motion, or a compiled script uses the
+ * `ctx.sockets` API.
  */
-export function usesSockets(scenes: readonly unknown[] | undefined, prefabs: readonly PrefabDefinition[], behaviorArtifacts: readonly ClosureArtifact[]): boolean {
+export function usesSockets(scenes: readonly unknown[] | undefined, prefabs: readonly PrefabDefinition[], behaviorArtifacts: readonly ClosureArtifact[], animators: readonly AnimatorController[] = []): boolean {
+  if (animators.some(animatorMatches)) return true;
   // An animator's look-at turns bones the runtime poses on the rig too.
   const has = (entities: unknown): boolean =>
     Array.isArray(entities) &&

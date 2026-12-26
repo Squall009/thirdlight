@@ -10,7 +10,7 @@
  * a template's setup. A pack's scripts are published and trusted before its
  * commands, so those put them on objects and hand them each other.
  */
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 import type { DressingDef, EffectDef, MaterialDef } from '@thirdlight/project-model';
@@ -308,7 +308,6 @@ describe('a pack that brings scripts', () => {
   };
   beforeAll(async () => {
     root = mkdtempSync(join(testTempBase(), 'tl-pack-scripts-'));
-    cpSync(join(REPO, 'package.json'), join(root, 'package.json'));
     tb = await startBackend({ projectId: P, engineRoot: root });
   });
   afterAll(async () => {

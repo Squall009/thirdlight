@@ -67,8 +67,8 @@ export class MotionPath {
     this.seen = true;
   }
 
-  /** What it is after, as numbers that jump when the steering does (null: watched, it gives no warning). */
-  goal(): readonly [x: number, z: number, yaw: number] | null {
+  /** What it wants to do, as numbers that jump when the steering does (null: watched, it gives no warning). */
+  wants(): readonly [x: number, z: number, yaw: number] | null {
     const s = this.steering;
     return s === null ? null : [s.toX, s.toZ, this.now.yaw + (s.turn ?? 0)];
   }

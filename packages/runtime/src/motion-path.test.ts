@@ -48,7 +48,7 @@ describe('a steered object', () => {
   it('tells what it is after, so a change of the input shows at once', () => {
     const path = new MotionPath();
     path.move(0, 0, 0.25, 1, steer({ toZ: 3, turn: 0.5 }), DT);
-    expect(path.goal()).toEqual([0, 3, 0.75]);
+    expect(path.wants()).toEqual([0, 3, 0.75]);
   });
 });
 
@@ -64,7 +64,7 @@ describe('a watched object', () => {
       path.move(x, z, yaw, 1, null, DT);
     }
     expect(Math.hypot(path.vx, path.vz)).toBeCloseTo(2, 1);
-    expect(path.goal()).toBeNull();
+    expect(path.wants()).toBeNull();
     const points = ahead(path);
     const last = points[2]!;
     expect(Math.hypot(last.x - x, last.z - z)).toBeCloseTo(2, 1);

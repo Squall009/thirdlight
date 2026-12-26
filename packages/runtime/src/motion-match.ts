@@ -107,7 +107,7 @@ export class MotionMatch implements AnimatorMatch {
   /** Begin where the object is, with the frame that fits its path best. */
   private start(): void {
     this.body = { ...this.path.now };
-    this.asked = this.path.goal();
+    this.asked = this.path.wants();
     this.lookIn = EVERY * (1 + this.phase);
     this.keepUp = 1;
     this.want(null, 1);
@@ -128,9 +128,9 @@ export class MotionMatch implements AnimatorMatch {
   }
 
   private askedAnew(): boolean {
-    const goal = this.path.goal();
-    if (goal === null || this.asked === null) return goal !== this.asked;
-    const [a, b] = [this.asked, goal];
+    const now = this.path.wants();
+    if (now === null || this.asked === null) return now !== this.asked;
+    const [a, b] = [this.asked, now];
     return Math.hypot(b[0] - a[0], b[1] - a[1]) > NEW_SPEED * this.frames.legs * this.path.scale || Math.abs(angleDelta(a[2], b[2])) > NEW_FACING;
   }
 
@@ -138,7 +138,7 @@ export class MotionMatch implements AnimatorMatch {
   private look(ending: boolean, rate: number): void {
     const { frames } = this;
     this.lookIn = EVERY;
-    this.asked = this.path.goal();
+    this.asked = this.path.wants();
     const newest = this.parts[this.parts.length - 1]!;
     const current = frames.frameAt(newest.clip, newest.time);
     this.want(current, rate);

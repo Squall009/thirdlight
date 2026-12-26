@@ -9,7 +9,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readModelRig } from '@thirdlight/project-model';
 import { CONTENT_STORAGE_VERSION, UPGRADE_REPORT_FILE, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER } from '@thirdlight/workspace';
 import type { Backend } from './backend';
 import { createTestBackend, testTempBase } from './testing';
@@ -31,6 +30,12 @@ const ADMIN = 'admin-templates-test';
 /** A template's project and game files, copied into a test engine root under another id. */
 function copyTemplate(from: string, to: string): void {
   for (const sub of ['thirdlight', 'assets']) copyTree(join(REPO_ROOT, 'templates', from, sub), join(to, sub));
+}
+
+/** The clips in a GLB file, as its own JSON tells: their names and lengths (the last key's time). */
+function clipsInGlb(glb: Buffer): { clip: string; duration: number }[] {
+  const { animations, accessors } = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString('utf8')) as { animations: { name: string; samplers: { input: number }[] }[]; accessors: { max: number[] }[] };
+  return animations.map((a) => ({ clip: a.name, duration: Math.max(...a.samplers.map((x) => accessors[x.input]!.max[0]!)) }));
 }
 
 const readJson = (path: string): Record<string, any> => JSON.parse(readFileSync(path, 'utf8')) as Record<string, any>;
@@ -440,9 +445,8 @@ describe('the 3D starters', () => {
     const states = content['animators'][0].states as { id: string; motion: Record<string, any> }[];
     const matched = states.find((s) => s.id === 'matched')!.motion;
     expect(matched).toMatchObject({ kind: 'match', root: 'root', feet: ['foot_L', 'foot_R'] });
-    const rig = readModelRig(readFileSync(join(REPO_ROOT, 'templates', 'starter-motion', 'setup', 'assets', 'Movement.glb')), 'movement');
-    if (!rig.ok) throw new Error(rig.message);
-    expect(matched['clips']).toEqual(rig.rig.clips.map((c) => ({ assetId: 'movement', clip: c.name, duration: c.duration })));
+    const recorded = clipsInGlb(readFileSync(join(REPO_ROOT, 'templates', 'starter-motion', 'setup', 'assets', 'Movement.glb')));
+    expect(matched['clips']).toEqual(recorded.map((c) => ({ assetId: 'movement', ...c })));
     const entities = (read.read.scene as { entities: unknown }).entities as { id: string; name: string; components: Record<string, any> }[];
     const named = (n: string): { id: string; components: Record<string, any> } => entities.find((e) => e.name === n)!;
     const player = named('Player');

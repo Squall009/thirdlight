@@ -174,9 +174,9 @@ export class PlantedFeet {
     const [hip, knee, ankle] = [thigh, shin, foot].map((n) => placeOf(this.at.get(n)!)) as [Vec3, Vec3, Vec3];
     const [upper, lower] = [sub(knee, hip), sub(ankle, knee)];
     const [a, b] = [size(upper), size(lower)];
-    const goal = sub(along(by, 1, ankle), hip);
-    const far = Math.min((a + b) * REACH, Math.max(Math.abs(a - b) * 1.001, size(goal)));
-    const line = unit(goal);
+    const to = sub(along(by, 1, ankle), hip);
+    const far = Math.min((a + b) * REACH, Math.max(Math.abs(a - b) * 1.001, size(to)));
+    const line = unit(to);
     // The knee's side of the line from hip to ankle, as it bends now.
     const now = unit(sub(ankle, hip));
     const side = sub(upper, along(now, dot(upper, now)));
