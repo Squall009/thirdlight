@@ -132,14 +132,14 @@ Implicit conversions:
 - [Distance](graph-behavior-1.md#node-behavior--vec-distance) (`vec.distance`, as in `behavior`): The distance between two points.
 - [Normalize](graph-behavior-1.md#node-behavior--vec-normalize) (`vec.normalize`, as in `behavior`): The vector with length 1 (0, 0, 0 stays 0, 0, 0).
 - [Dot product](graph-behavior-1.md#node-behavior--vec-dot) (`vec.dot`, as in `behavior`): a · b
-- [Cross product](graph-behavior-1.md#node-behavior--vec-cross) (`vec.cross`, as in `behavior`): a × b
-- [Lerp vectors](graph-behavior-1.md#node-behavior--vec-lerp) (`vec.lerp`, as in `behavior`): a + (b − a) × t
+- [Cross product](graph-behavior-2.md#node-behavior--vec-cross) (`vec.cross`, as in `behavior`): a × b
+- [Lerp vectors](graph-behavior-2.md#node-behavior--vec-lerp) (`vec.lerp`, as in `behavior`): a + (b − a) × t
 
 <a id="graph-behavior-library--lists"></a>
 ## Lists
 
-- [Make list](graph-behavior-1.md#node-behavior--list-make) (`list.make`, as in `behavior`): A list of the first "count" items (unwired items are their type's zero). Lists keep at most 1024 items. List nodes never change a list: they give a new one (store it with Set variable).
-- [List length](graph-behavior-1.md#node-behavior--list-length) (`list.length`, as in `behavior`): The number of items.
+- [Make list](graph-behavior-2.md#node-behavior--list-make) (`list.make`, as in `behavior`): A list of the first "count" items (unwired items are their type's zero). Lists keep at most 1024 items. List nodes never change a list: they give a new one (store it with Set variable).
+- [List length](graph-behavior-2.md#node-behavior--list-length) (`list.length`, as in `behavior`): The number of items.
 - [Get item](graph-behavior-2.md#node-behavior--list-get) (`list.get`, as in `behavior`): The item at an index (0 is the first; found is false outside the list).
 - [Set item](graph-behavior-2.md#node-behavior--list-set) (`list.set`, as in `behavior`): The list with the item at an index replaced (unchanged outside the list).
 - [Add item](graph-behavior-2.md#node-behavior--list-add) (`list.add`, as in `behavior`): The list with an item added at the end (at most 1024 items: more is a script error).
@@ -238,6 +238,7 @@ Implicit conversions:
 - [Settings audio voices](graph-behavior-2.md#node-behavior--api-settings-audio-voices) (`api.settings.audio_voices`, as in `behavior`): 
 - [Settings music fade s](graph-behavior-2.md#node-behavior--api-settings-music-fade-s) (`api.settings.music_fade_s`, as in `behavior`): 
 - [Settings animation crossfade s](graph-behavior-2.md#node-behavior--api-settings-animation-crossfade-s) (`api.settings.animation_crossfade_s`, as in `behavior`): 
+- [Settings animation range m](graph-behavior-2.md#node-behavior--api-settings-animation-range-m) (`api.settings.animation_range_m`, as in `behavior`): m along the ground: how far from a player or a camera animators run in every step, not a few times a second (absent: `ANIMATION_RANGE_DEFAULT`).
 - [Settings render backend](graph-behavior-2.md#node-behavior--api-settings-render-backend) (`api.settings.render_backend`, as in `behavior`): The renderer backend (0 WebGL legacy, 1 auto, 2 WebGPU, 3 WebGL 2; absent: 0).
 - [Settings sim thread](graph-behavior-2.md#node-behavior--api-settings-sim-thread) (`api.settings.sim_thread`, as in `behavior`): Where the simulation runs in Play and the export (1 a worker, 2 the page's main thread; absent: 1).
 - [Settings texture budget mb](graph-behavior-2.md#node-behavior--api-settings-texture-budget-mb) (`api.settings.texture_budget_mb`, as in `behavior`): An upper bound on the texture budget of Play and the export in MiB (absent: the machine's budget, at least `TEXTURE_BUDGET_DEFAULT_MB`).
@@ -263,7 +264,7 @@ Implicit conversions:
 <a id="graph-behavior-library--physics"></a>
 ## Physics
 
-- [Character result](graph-behavior-2.md#node-behavior--api-physics-character-result) (`api.physics.characterResult`, as in `behavior`): A player controller's result of the last completed step (`entityId`, absent: this script's own character, else the first player's), or `undefined` before the first step. An empty entity means this object.
+- [Character result](graph-behavior-3.md#node-behavior--api-physics-character-result) (`api.physics.characterResult`, as in `behavior`): A player controller's result of the last completed step (`entityId`, absent: this script's own character, else the first player's), or `undefined` before the first step. An empty entity means this object.
 - [Set plane](graph-behavior-3.md#node-behavior--api-physics-set-plane) (`api.physics.setPlane`, as in `behavior`): Lock an object's body (its collider, or its player controller's character) to an axis-aligned plane — `{ axis: 'x' | 'z', origin }`, the plane's normal and where it lies along it (m) — or free it again (null), at the next step boundary. A locked body does not move along the normal and only turns about it: locking snaps it onto the plane and drops its speed along the normal; freeing leaves it where An empty entity means this object.
 - [Plane of](graph-behavior-3.md#node-behavior--api-physics-plane-of) (`api.physics.planeOf`, as in `behavior`): The plane an object's body or player character is locked to now (`{ axis, origin }`), or null when it is free (or has no body). An empty entity means this object.
 - [Is suspended](graph-behavior-3.md#node-behavior--api-physics-is-suspended) (`api.physics.isSuspended`, as in `behavior`): Whether an object's body is suspended this step. Streaming loads collision only round the camera, its target and the players: a player character, patrol or gravity body over streamed ground whose collision is not loaded stands still (no gravity, no movement, no contacts) with its state kept, and resumes in the step that ground's collision arrives. False for anything else. An empty entity means this object.

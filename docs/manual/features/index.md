@@ -12,7 +12,7 @@ The pages, and the Deployment sections each took:
 | [editor.md](editor.md) | Editor window, Script editor, The Inspector, Hierarchy: folders and flags, Tags, Icons and gizmos, Scene handles, Graph editing, What you can do now (editor layout) | done |
 | [projects.md](projects.md) | Projects, Projects in a game's own folder, What you can do now (asset scale and streaming; engine and game kept apart) | done |
 | [assets.md](assets.md) | The asset database, The project window, Supported glTF extensions, KTX2 textures, Texture streaming, Textures inside models, Generated levels of detail, Packed textures and texture arrays, Per-layer texture slots, Job exports from asset tools, FBX, Levels of detail, Deleting assets and prefabs | done |
-| [studio.md](studio.md) | — (new: assets made by Thirdlight Studio: what is out of date, old beside new, updating with one click and one undo) | growing |
+| [studio.md](studio.md) | — (new: assets made by Thirdlight Studio: what is out of date, old beside new, updating with one click and one undo, changing their settings in the scene) | growing |
 | [scenes-and-cameras.md](scenes-and-cameras.md) | The view, cameras and kept objects, Several player controllers (local co-op), Scenes, Cameras (virtual cameras), MCP: scene preparation and transitions | done |
 | [instance-sets.md](instance-sets.md) | Instance sets | done |
 | [lighting.md](lighting.md) | How lighting works (the surface cache), Emissive light, Baked lighting, Probes, Light layers, Area lights, The surface cache's live light, Rooms, portals and leaks, Contact shadows, Reflections, Local lights per object, What the lighting does not cover | done |
@@ -28,8 +28,9 @@ The pages, and the Deployment sections each took:
 | [input.md](input.md) | Input actions, Pointer input and 3D queries, Input rebinding and glyphs | done |
 | [players.md](players.md) | — (new: several players in one game: settings, who drives what, devices, joining, scripts, tests) | growing |
 | [physics.md](physics.md) | The player's collision capsule, Simulation thread (worker), 3D physics, The 3D character | done |
-| [navigation.md](navigation.md) | — (new: ways through a level for scripts: who walks, what is in the way, ground to keep away from, costs) | growing |
+| [navigation.md](navigation.md) | — (new: ways through a level for scripts: who walks, what is in the way, ground to keep away from, places to go to (cover, a flank), costs) | growing |
 | [walkers.md](walkers.md) | — (new: characters that walk by themselves: sending them, patrols that find their way, what they do on the way, saves, costs) | growing |
+| [senses.md](senses.md) | — (new: characters that notice others: what they see and how soon, noises, what they remember, telling each other, saves, costs) | growing |
 | [climbing.md](climbing.md) | — (new: climbing and parkour: marks on objects, placed ledges and voxel materials, the moves, scripts, costs) | growing |
 | [audio.md](audio.md) | Music, fonts and audio | done |
 | [saves.md](saves.md) | Saves, Project save documents | done |

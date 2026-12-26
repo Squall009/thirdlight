@@ -33,11 +33,13 @@ box models or downloaded art in their place.
 - Pass the project's name on every job, and have finished files delivered
   into this game's folder. Then import them with the engine's own upload or
   folder import (`tool.tl_content_upload`), so each has its sidecar.
-- **An asset already in the game that should look different**: change its
-  recipe there, then `tl_studio` here: "look" says what is out of date and
-  why, "update" brings it in as one undo step, everything that uses it as it
-  was. Never write over its file or its receipt (`*.studio.json`). What the
-  answer lists under `confirm` is the owner's to decide.
+- **An asset already in the game that should look different**: `tl_studio`
+  here. "settings" says what it is made by, "change" makes it by other ones as
+  one undo step, everything that uses it as it was. Characters, building kits,
+  tile sets and pictures: change them there, then "look" says what is out of
+  date and why, and "update" brings it in. Never write over its file or its
+  receipt (`*.studio.json`). What the answer lists under `confirm` or
+  `otherGames` is the owner's to decide.
 - Look at the picture it returns before you call something done. Sound you
   cannot hear: give the numbers and let the owner listen.
 - Check the licence its guide names for each kind before a game is sold.

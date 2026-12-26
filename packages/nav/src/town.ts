@@ -17,7 +17,6 @@ export class Town implements Surroundings {
   readonly passages = new Passages();
   readonly others: (self: Walker, within: number) => readonly Neighbour[];
   readonly people: { x: number; z: number; vx: number; vz: number; radius: number }[] = [];
-  private readonly waiting = new Map<number, (way: Way) => void>();
   /** What happened, in order. */
   readonly news: string[] = [];
   steps = 0;
@@ -34,13 +33,10 @@ export class Town implements Surroundings {
 
   ask(request: WayRequest, done: (way: Way) => void): number {
     this.asks += 1;
-    const id = this.level.map.ask(this.floors, request);
-    this.waiting.set(id, done);
-    return id;
+    return this.level.map.ask(this.floors, request, done);
   }
   forget(id: number): void {
     this.level.map.forget(id);
-    this.waiting.delete(id);
   }
 
   add(x: number, z: number, more: Partial<Manner> = {}): Walker {
@@ -54,11 +50,6 @@ export class Town implements Surroundings {
     this.steps += 1;
     this.passages.step(1 / this.hz);
     this.level.map.update(20_000);
-    for (const [id, way] of this.level.ways) {
-      this.waiting.get(id)?.(way);
-      this.waiting.delete(id);
-    }
-    this.level.ways.clear();
     this.walkers.forEach((w, i) => {
       if (!w.feet.stands) w.feet.put(w.feet.x, w.feet.y, w.feet.z);
       const news = w.step(1 / this.hz, this);

@@ -1,8 +1,185 @@
-# Script API types (from `BehaviorLifecycle`)
+# Script API types (from `BehaviorDialogue`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-dialogue"></a>
+## `BehaviorDialogue`
+
+```ts
+/**
+ * `ctx.dialogue` — conversations (dialogue graphs of the
+ * project). A script starts one; the engine runs it in the simulation (the
+ * typewriter reveal, voice clips on the voice bus with music and effects
+ * ducked, auto-advance, skip-if-seen, choices, conditions and effects on the
+ * dialogue variables) and shows it in the dialogue UI document. Player input
+ * (advance, choose, skip, auto, backlog) arrives as input-frame entries, so
+ * replays hold. Calls take effect at the end of the step; events are seen in
+ * the next step.
+ */
+export interface BehaviorDialogue {
+  /**
+   * Start a conversation (at its Start, a named entry, or any node); bindings are values its lines and conditions read as $name. Returns the conversation number, or 0 (unknown dialogue, entry or node, or one is running).
+   * @graphNode Start dialogue
+   * @graphLabel dialogueId dialogue
+   */
+  start(dialogueId: string, options?: { entry?: string; node?: string; bindings?: Readonly<Record<string, DialogueVariableValue>> }): number;
+  /**
+   * End the running conversation.
+   * @graphNode Stop dialogue
+   */
+  stop(): boolean;
+  /**
+   * A conversation is running (this one, when given).
+   * @graphPure
+   * @graphNode Dialogue running
+   */
+  isRunning(conversation?: number): boolean;
+  /**
+   * The conversation now (null when none).
+   * @graphPure
+   * @graphNode Dialogue state
+   */
+  current(): BehaviorDialogueState | null;
+  /**
+   * Advance: reveal the rest of the line, or go on after it.
+   * @graphNode Advance dialogue
+   */
+  advance(): boolean;
+  /**
+   * Pick an option of the choice shown (0 = the first shown).
+   * @graphNode Choose option
+   */
+  choose(index: number): boolean;
+  /**
+   * Continue after a Signal node that waits.
+   * @graphNode Resume dialogue
+   */
+  resume(): boolean;
+  /**
+   * Skip lines already seen (until an unseen line or a choice).
+   * @graphNode Set dialogue skip
+   */
+  setSkip(on: boolean): void;
+  /**
+   * The player's auto-advance (null: the project's setting).
+   * @graphNode Set dialogue auto
+   */
+  setAuto(on: boolean | null): void;
+  /**
+   * The player's text speed in characters per second (0: whole lines at once; null: the project's setting).
+   * @graphNode Set text speed
+   */
+  setTextSpeed(charsPerSecond: number | null): void;
+  /**
+   * The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
+   * @graphPure
+   * @graphNode Dialogue events
+   */
+  events(): readonly BehaviorDialogueEvent[];
+  /**
+   * The first dialogue event of the previous step of this kind (and signal name), or null.
+   * @graphPure
+   * @graphNode Dialogue event
+   */
+  event(kind: 'start' | 'lineStart' | 'lineEnd' | 'choice' | 'chosen' | 'signal' | 'end', name?: string): BehaviorDialogueEvent | null;
+  /**
+   * A dialogue variable (null when unset).
+   * @graphPure
+   * @graphNode Dialogue variable
+   */
+  get(name: string): DialogueVariableValue;
+  /**
+   * Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
+   * @graphNode Set dialogue variable
+   */
+  set(name: string, value: DialogueVariableValue): boolean;
+  /**
+   * Every dialogue variable.
+   * @graphNode skip a map of values; use Dialogue variable
+   */
+  variables(): Readonly<Record<string, DialogueVariableValue>>;
+  /**
+   * The line (or option) was seen: "dialogueId/nodeId".
+   * @graphPure
+   * @graphNode Line seen
+   */
+  seen(key: string): boolean;
+  /**
+   * The backlog: the lines shown and options picked, oldest first.
+   * @graphNode skip a list of records; UI documents bind dialogue.backlog
+   */
+  history(): readonly BehaviorDialogueHistoryEntry[];
+}
+```
+
+<a id="script-type-behavior-modes"></a>
+## `BehaviorModes`
+
+```ts
+/**
+ * `ctx.modes` — the project's game modes. A mode decides the
+ * active input maps, the live camera, the UI documents shown and the behavior
+ * groups that tick; a switch changes them together in one step, without a
+ * scene load. `switch` applies at the next step boundary; the enter/exit
+ * events are read in the step the switch applied (intent phase), like UI
+ * events. A game without modes answers '' / false.
+ */
+export interface BehaviorModes {
+  /**
+   * The current game mode ('' when the project has none).
+   * @graphPure
+   * @graphNode Current mode
+   */
+  current(): string;
+  /**
+   * The mode before the current one ('' at the start of a run).
+   * @graphPure
+   * @graphNode Previous mode
+   */
+  previous(): string;
+  /**
+   * The current mode is this one.
+   * @graphPure
+   * @graphNode Mode is
+   * @graphLabel modeId mode
+   */
+  is(modeId: string): boolean;
+  /**
+   * Switch to a game mode at the next step (its input maps, camera, UI documents and ticking groups together; no scene load). `false` for a mode the project does not have or a bad transition.
+   * @graphNode Switch mode
+   * @graphLabel modeId mode
+   */
+  switch(modeId: string, transition?: BehaviorModeTransition): boolean;
+  /**
+   * This step's enter and exit events (the step a switch applied in), in order.
+   * @graphPure
+   * @graphNode Mode events
+   */
+  events(): readonly BehaviorModeEvent[];
+  /**
+   * A mode was entered this step (this one, or any when empty).
+   * @graphPure
+   * @graphNode Mode entered
+   * @graphLabel modeId mode
+   */
+  entered(modeId?: string): boolean;
+  /**
+   * A mode ended this step (this one, or any when empty).
+   * @graphPure
+   * @graphNode Mode exited
+   * @graphLabel modeId mode
+   */
+  exited(modeId?: string): boolean;
+  /**
+   * Seconds since the current mode was entered.
+   * @graphPure
+   * @graphNode Time in mode
+   */
+  time(): number;
+}
+```
 
 <a id="script-type-behavior-lifecycle"></a>
 ## `BehaviorLifecycle`
@@ -293,6 +470,55 @@ export interface ImpactEventRecord {
   readonly point: readonly [number, number, number];
   /** Unit vector from the other side toward `entity`. */
   readonly normal: readonly [number, number, number];
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-walk-event-record"></a>
+## `WalkEventRecord`
+
+```ts
+/** A walker got where it was sent, or finds no way there (in `ctx.events`, seen in the step after). */
+export interface WalkEventRecord {
+  readonly type: 'arrived' | 'blocked';
+  /** The walker. */
+  readonly entity: string;
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-notice-event-record"></a>
+## `NoticeEventRecord`
+
+```ts
+/** Somebody noticed somebody, lost sight of them, or forgot them (in `ctx.events`, seen in the step after). */
+export interface NoticeEventRecord {
+  readonly type: 'noticed' | 'lost' | 'forgotten';
+  /** Who noticed, lost or forgot. */
+  readonly entity: string;
+  /** Whom. */
+  readonly other: string;
+  /** Where their feet are as far as it knows (world metres). */
+  readonly at: readonly [number, number, number];
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-heard-event-record"></a>
+## `HeardEventRecord`
+
+```ts
+/** Somebody heard a noise (in `ctx.events`, seen in the step after). */
+export interface HeardEventRecord {
+  readonly type: 'heard';
+  /** Who heard it. */
+  readonly entity: string;
+  /** Who made it ('': nobody in particular). */
+  readonly other: string;
+  /** Where it came from (world metres). */
+  readonly at: readonly [number, number, number];
+  /** What it was, as whoever made it called it. */
+  readonly name: string;
   readonly stepIndex: number;
 }
 ```
@@ -1031,19 +1257,6 @@ export interface PatrolEventRecord {
 }
 ```
 
-<a id="script-type-walk-event-record"></a>
-## `WalkEventRecord`
-
-```ts
-/** A walker got where it was sent, or finds no way there (in `ctx.events`, seen in the step after). */
-export interface WalkEventRecord {
-  readonly type: 'arrived' | 'blocked';
-  /** The walker. */
-  readonly entity: string;
-  readonly stepIndex: number;
-}
-```
-
 <a id="script-type-collect-event-record"></a>
 ## `CollectEventRecord`
 
@@ -1083,235 +1296,4 @@ export interface FluidEventRecord {
   readonly speed: number;
   readonly stepIndex: number;
 }
-```
-
-<a id="script-type-behavior-random-stream"></a>
-## `BehaviorRandomStream`
-
-```ts
-/**
- * One seeded random number stream (`ctx.random`, `ctx.random.stream(name)`).
- * Replay-safe: the numbers come from the project's `random_seed` setting mixed with the
- * script id, the object's id and the stream name, and advance only when drawn — a replay,
- * the simulation worker and the page all draw the same numbers. Each new run starts over.
- */
-export interface BehaviorRandomStream {
-  /**
-   * A number in [0, 1) (a multiple of 2^-32).
-   * @graphNode Seeded random
-   */
-  next(): number;
-  /**
-   * A number in [min, max).
-   * @graphNode Seeded random range
-   * @graphDefault max 1
-   */
-  range(min: number, max: number): number;
-  /**
-   * A whole number from `min` to `max`, both included (the bounds are rounded inward).
-   * @graphNode Seeded random integer
-   * @graphDefault max 6
-   */
-  int(min: number, max: number): number;
-  /**
-   * True with probability `p` (0: never, 1: always).
-   * @graphNode Seeded chance
-   * @graphDefault p 0.5
-   */
-  chance(p: number): boolean;
-  /**
-   * One item of `list` chosen evenly, or `undefined` when it is empty.
-   * @graphNode skip a list's random item is Seeded random integer with the list's Get item
-   */
-  pick<T>(list: readonly T[]): T | undefined;
-}
-```
-
-<a id="script-type-body-motion"></a>
-## `BodyMotion`
-
-```ts
-/** How an object with a physics body or a character body moves (`ctx.body.get`). */
-export interface BodyMotion {
-  /** m/s. */
-  readonly velocity: readonly [number, number, number];
-  /** rad/s about each world axis. */
-  readonly spin: readonly [number, number, number];
-  /** kg (its parts' included). */
-  readonly weight: number;
-  /** It came to rest: nothing moves it until something touches it (a person: nobody pushes it, and it stands where it belongs). */
-  readonly asleep: boolean;
-}
-```
-
-<a id="script-type-character-walk-options"></a>
-## `CharacterWalkOptions`
-
-```ts
-/** `ctx.character.walkTo`'s options. */
-export interface CharacterWalkOptions {
-  /** At the run speed. */
-  run?: boolean;
-  /** How near the mark counts as arrived (m, 0.01–100; absent: 0.1). */
-  arrive?: number;
-  /** Degrees about +Y to face once arrived (absent: as it walked in). */
-  facing?: number;
-  /** The player controller's object (absent: this script's own character, else the first player's). */
-  entityId?: string;
-}
-```
-
-<a id="script-type-behavior-look-value"></a>
-## `BehaviorLookValue`
-
-```ts
-/**
- * A look override (`ctx.look.set`): an emissive glow and a tint
- * multiplied into the object's own colour, on every mesh under the object.
- */
-export interface BehaviorLookValue {
-  /** The glow colour ('#rrggbb'). */
-  emissive?: string;
-  /** How strongly it glows (0–4; absent with a glow colour: 1). */
-  emissiveIntensity?: number;
-  /** A colour ('#rrggbb') multiplied into the object's own colour. */
-  tint?: string;
-}
-```
-
-<a id="script-type-audio-play-options"></a>
-## `AudioPlayOptions`
-
-```ts
-/** Options of `ctx.audio.play`. */
-export interface AudioPlayOptions {
-  /** 0–1 (1). */
-  volume?: number;
-  /** Loop until stopped (false). */
-  loop?: boolean;
-  /** Playback rate, 0.25–4 (1: as recorded; 2: an octave up and twice as fast). */
-  pitch?: number;
-  /** The bus (sfx). */
-  bus?: 'sfx' | 'music' | 'voice' | 'ui';
-  /** Seconds to fade in from silence (0). */
-  fadeIn?: number;
-  /** Positional: follow this entity (`position` is then an offset from it). */
-  entityId?: string;
-  /** Positional: world position in metres (or the offset from `entityId`). */
-  position?: readonly number[];
-  /** Positional: linear, inverse or exponential (linear). */
-  distanceModel?: 'linear' | 'inverse' | 'exponential';
-  /** Positional: full volume within this distance, m (2). */
-  refDistance?: number;
-  /** Positional: silent (linear) or no more fading (others) beyond this distance, m (30). */
-  maxDistance?: number;
-  /** Positional: how fast it fades (1). */
-  rolloff?: number;
-  /**
-   * How late it may still start, in ms (500): a sound whose file is not
-   * ready when it is played starts when it is, unless that is later than
-   * this; then it is dropped (the audio observation says which happened).
-   * 0: now or never. The simulation's timing never waits for it.
-   */
-  maxLateMs?: number;
-  /**
-   * What the sound belongs to (`object`): it stops when the script's object
-   * leaves the game (its scene unloads or reloads, a spawned copy is
-   * destroyed); `scene`: when the object's scene unloads or reloads (a
-   * spawned copy's: with the copy); `none`: it plays until stopped.
-   */
-  owner?: 'object' | 'scene' | 'none';
-  /** Seconds it fades out over when its owner stops it (0). */
-  fadeOut?: number;
-}
-```
-
-<a id="script-type-audio-finished-event"></a>
-## `AudioFinishedEvent`
-
-```ts
-/** A script sound's end (`ctx.audio.events()`), seen in the step after it happened. */
-export interface AudioFinishedEvent {
-  readonly kind: 'finished';
-  readonly handle: number;
-  readonly assetId: string;
-  /** `ended`: it played to its end; `stopped`: a script stopped it (after its fade). */
-  readonly reason: 'ended' | 'stopped';
-}
-```
-
-<a id="script-type-audio-music-options"></a>
-## `AudioMusicOptions`
-
-```ts
-/** Options of `ctx.audio.music`. */
-export interface AudioMusicOptions {
-  /** What the track belongs to (`object`; see `AudioPlayOptions.owner`): when it goes, the music is released over the track's fade. */
-  owner?: 'object' | 'scene' | 'none';
-}
-```
-
-<a id="script-type-audio-stinger-options"></a>
-## `AudioStingerOptions`
-
-```ts
-/** Options of `ctx.audio.stinger`. */
-export interface AudioStingerOptions {
-  /** 0–1 (1). */
-  volume?: number;
-  /** The music's level under it, 0–1 (0.3). */
-  duck?: number;
-  /** Seconds to duck and to come back (0.25). */
-  fade?: number;
-  /** How late it may still start, in ms (500; see `AudioPlayOptions.maxLateMs`). */
-  maxLateMs?: number;
-  /** What it belongs to (`object`; see `AudioPlayOptions.owner`). */
-  owner?: 'object' | 'scene' | 'none';
-  /** Seconds it fades out over when its owner stops it (0). */
-  fadeOut?: number;
-}
-```
-
-<a id="script-type-audio-music-state"></a>
-## `AudioMusicState`
-
-```ts
-/** A script's view of the music (`ctx.audio.musicState()`). */
-export interface AudioMusicState {
-  /** Who picks the track: the scripts (after `music`), or the host (`flow`: the engine has no level flow, so nothing plays then). */
-  readonly owner: 'script' | 'flow';
-  /** The scripts' track (null: silence, or the host owns it). */
-  readonly track: string | null;
-  /** The music duck now (1 = not ducked). */
-  readonly duck: number;
-}
-```
-
-<a id="script-type-effect-params-result"></a>
-## `EffectParamsResult`
-
-```ts
-/** `ctx.effects.setParams`' answer: the parameters changed, or why none was. */
-export type EffectParamsResult = { readonly ok: true; readonly changed: number } | { readonly ok: false; readonly reason: EffectParamsRefusal; readonly message: string };
-```
-
-<a id="script-type-debug-command-options"></a>
-## `DebugCommandOptions`
-
-```ts
-/** How a script declares a debug command (`ctx.debug.command(name, options)`). */
-export interface DebugCommandOptions {
-  /** One line the console and tools show (at most 120 characters). */
-  readonly description?: string;
-  /** The arguments in order (at most 8; the console also takes them by position). */
-  readonly args?: readonly DebugCommandArgSpec[];
-}
-```
-
-<a id="script-type-debug-command-args"></a>
-## `DebugCommandArgs`
-
-```ts
-/** The arguments of one debug command call. */
-export type DebugCommandArgs = Readonly<Record<string, DebugCommandArg>>;
 ```

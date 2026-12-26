@@ -1,8 +1,99 @@
-# Graph: Visual script (part 5, from Play sound (`api.audio.play`))
+# Graph: Visual script (part 5, from Set look (`api.look.set`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-look-set"></a>
+### Set look (`api.look.set`)
+
+Give an object (and every mesh under it) a look override — a glow (emissive colour and intensity) and/or a tint — replacing any it had, until cleared or a new run. False for an object not loaded or a bad value. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "object" (string)
+- `emissive` (string)
+- `emissiveIntensity` "emissive intensity" (number)
+- `tint` (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
+| `emissive` | emissive | string | `""` | ≤ 256 chars |
+| `tint` | tint | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-look-clear"></a>
+### Clear look (`api.look.clear`)
+
+Give an object its own look back. False when it had no override. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "object" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-look-get"></a>
+### Look of (`api.look.get`)
+
+The object's look override now, or null when it has none. An empty entity means this object.
+
+Inputs:
+
+- `entityId` "object" (string)
+
+Outputs:
+
+- `emissive` (string)
+- `emissiveIntensity` "emissive intensity" (number)
+- `tint` (string)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
+
+<a id="graph-behavior--audio"></a>
+## Audio
+
+- Play sound (`api.audio.play`): Play an audio asset of any length (volume 0–1). Returns its handle (0 when refused: a bad id, more than 32 plays in one step or 64 sounds alive). The sound belongs to the script's object: it stops (fading out over `fadeOut` seconds, 0) when the object leaves the game — its scene unloads or reloads; `owner: 'scene'` ties it to the object's scene instead, `owner: 'none'` to nothing. Options: `loop`, An empty entity means this object.
+- Stop sound (`api.audio.stop`): Stop a sound, fading out over `fadeSeconds` (0: now). Its finished event (reason "stopped") arrives in the step after the fade ends.
+- Fade sound (`api.audio.fade`): Fade a sound's volume to `to` (0–1) over `seconds` (linear, whole steps).
+- Set sound volume (`api.audio.setVolume`): Set a sound's volume (0–1) now.
+- Set sound pitch (`api.audio.setPitch`): Set a sound's pitch — its playback rate, 0.25–4 (1: as recorded; it plays faster or slower too).
+- Set sound loop (`api.audio.setLoop`): Loop a sound or let it end at the end of its clip.
+- Sound playing (`api.audio.playing`): Whether a sound is still playing (its finished event has not happened).
+- Sound volume (`api.audio.volumeOf`): A sound's volume now (its fade included; 0 when it is not playing).
+- Sound finished (`api.audio.finished`): True in the step after a sound finished (it ended or was stopped).
+- Set music (`api.audio.music`): Play an audio asset as the music track (looped), crossfading over `fadeSeconds` (1); null fades to silence. The scripts then own the music until `releaseMusic`. The track belongs to the script's object (`options.owner`: `scene`, `none`): when that goes, the music is released over the same fade.
+- Release music (`api.audio.releaseMusic`): Give the music back to the host (silence: the engine has no level-flow music), crossfading over `fadeSeconds` (1).
+- Play stinger (`api.audio.stinger`): Play a stinger (a short musical phrase) once over the music: the track ducks to `duck` (0.3) while it plays and comes back after it, both over `fade` seconds (0.25). Returns its handle.
+- Duck music (`api.audio.duck`): Duck the music to `level` (0–1; 0.3) over `seconds` (0.25) until `unduck`. The deepest duck alive wins (a stinger's, dialogue voice's).
+- Unduck music (`api.audio.unduck`): End the script's music duck over `seconds` (0.25).
+- Music state (`api.audio.musicState`): Who picks the music (the scripts or the host), the scripts' track and the duck now.
+- Set bus volume (`api.audio.setBusVolume`): Mix a bus (sfx, music, voice, ui) or the master over them all to `volume` (0–1) over `seconds` (0), on top of the player's volume setting.
+- Bus volume (`api.audio.busVolume`): The scripts' mix of a bus now (1 unless set).
+- Stop all sounds (`api.audio.stopAll`): Stop every sound on `bus` (sfx, music, voice, ui; every bus when absent) over `fadeSeconds` (0), whoever started it; on the music bus (or every bus) the scripts' music track is released too. Returns how many sounds it stopped.
 
 <a id="node-behavior--api-audio-play"></a>
 ### Play sound (`api.audio.play`)
@@ -961,6 +1052,220 @@ Fields:
 |---|---|---|---|---|
 | `entityId` | entity | string | `""` | ≤ 256 chars |
 
+<a id="graph-behavior--senses"></a>
+## Senses
+
+- Whom somebody has noticed (`api.senses.best`): Whom somebody has on their mind most (null: nobody): the nearest of those it sees and has noticed, else whom it noticed and saw or heard last, else whom it is surest of. An empty entity means this object.
+- What somebody knows of another (`api.senses.of`): What somebody knows of one other (null: nothing). An empty entity means this object.
+- Make a noise (`api.senses.noise`): Somebody or something makes a noise at a point (world metres), which carries `reach` metres: who has the component and is nearer hears it, one with sharp ears from further away. Walls take half of that, unless one sees where it comes from. `name` says what it was (at most 64 characters), `from` who made it: whoever looks out for them knows then where they are, without being sure.
+- Tell of somebody (`api.senses.tell`): Somebody is told of somebody: where they are (their place now when `at` is absent), and how sure that is (0 to 1, default 1). A guard who has noticed somebody tells the others. An empty entity means this object.
+- Forget somebody (`api.senses.forget`): Somebody forgets somebody, or everybody. No event tells of it. An empty entity means this object.
+- Look at a point (`api.senses.look`): Somebody looks at a point (world metres), as far as they turn their head (75° to each side), until they are told to look at another one; without a point they look where they face again. Their model does not turn its head by itself: an animator's look-at does. An empty entity means this object.
+- Be as tall as (`api.senses.crouch`): Any object, with the component or not, is so tall just now (m; without a height as tall as its body again): who crouches or lies shows less of themselves, and sees from lower down. A player's height is known by itself. An empty entity means this object.
+- Be easy to notice (`api.senses.visible`): How easily any object is noticed (0 to 10, 1 at first): in the dark or in a bush less, in a bright light more. At 0 nobody sees it. An empty entity means this object.
+
+<a id="node-behavior--api-senses-best"></a>
+### Whom somebody has noticed (`api.senses.best`)
+
+Whom somebody has on their mind most (null: nobody): the nearest of those it sees and has noticed, else whom it noticed and saw or heard last, else whom it is surest of. An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+
+Outputs:
+
+- `other` (string)
+- `seen` (boolean)
+- `sure` (number)
+- `at` (vector)
+- `height` (number)
+- `point` (vector)
+- `velocity` (vector)
+- `since` (number)
+- `by` (string)
+- `share` (number)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-senses-of"></a>
+### What somebody knows of another (`api.senses.of`)
+
+What somebody knows of one other (null: nothing). An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+- `other` (string)
+
+Outputs:
+
+- `other` (string)
+- `seen` (boolean)
+- `sure` (number)
+- `at` (vector)
+- `height` (number)
+- `point` (vector)
+- `velocity` (vector)
+- `since` (number)
+- `by` (string)
+- `share` (number)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `other` | other | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-senses-noise"></a>
+### Make a noise (`api.senses.noise`)
+
+Somebody or something makes a noise at a point (world metres), which carries `reach` metres: who has the component and is nearer hears it, one with sharp ears from further away. Walls take half of that, unless one sees where it comes from. `name` says what it was (at most 64 characters), `from` who made it: whoever looks out for them knows then where they are, without being sure.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `at` (vector)
+- `reach` (number)
+- `name` (string)
+- `from` (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `at` | at | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+| `reach` | reach | number | `0` | -1000000000 – 1000000000 |
+| `name` | name | string | `""` | ≤ 256 chars |
+| `from` | from | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-senses-tell"></a>
+### Tell of somebody (`api.senses.tell`)
+
+Somebody is told of somebody: where they are (their place now when `at` is absent), and how sure that is (0 to 1, default 1). A guard who has noticed somebody tells the others. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `other` (string)
+- `at` (vector)
+- `sure` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `other` | other | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-senses-forget"></a>
+### Forget somebody (`api.senses.forget`)
+
+Somebody forgets somebody, or everybody. No event tells of it. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `other` (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `other` | other | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-senses-look"></a>
+### Look at a point (`api.senses.look`)
+
+Somebody looks at a point (world metres), as far as they turn their head (75° to each side), until they are told to look at another one; without a point they look where they face again. Their model does not turn its head by itself: an animator's look-at does. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `at` (vector)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-senses-crouch"></a>
+### Be as tall as (`api.senses.crouch`)
+
+Any object, with the component or not, is so tall just now (m; without a height as tall as its body again): who crouches or lies shows less of themselves, and sees from lower down. A player's height is known by itself. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `height` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-senses-visible"></a>
+### Be easy to notice (`api.senses.visible`)
+
+How easily any object is noticed (0 to 10, 1 at first): in the dark or in a bush less, in a bright light more. At 0 nobody sees it. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `ease` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `ease` | ease | number | `0` | -1000000000 – 1000000000 |
+
 <a id="graph-behavior--camera"></a>
 ## Camera
 
@@ -1103,344 +1408,3 @@ Fields:
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
 | `cameraId` | camera | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-camera-turn"></a>
-### Turn camera (`api.camera.turn`)
-
-Turn a camera by whole steps (an orbit-a-point camera: its turn step; positive turns left).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `cameraId` "camera" (string)
-- `steps` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `cameraId` | camera | string | `""` | ≤ 256 chars |
-| `steps` | steps | number | `1` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-camera-shake"></a>
-### Shake camera (`api.camera.shake`)
-
-Shake the view: up to `amplitude` metres (and `rotation` degrees), `frequency` times a second (default 8), fading out over `seconds`. Seeded: the same run shakes the same way (`seed` picks another pattern).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `amplitude` (number)
-- `seconds` (number)
-- `frequency` (number)
-- `rotation` (number)
-- `seed` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `amplitude` | amplitude | number | `0.2` | -1000000000 – 1000000000 |
-| `seconds` | seconds | number | `0.5` | -1000000000 – 1000000000 |
-| `frequency` | frequency | number | `8` | -1000000000 – 1000000000 |
-| `rotation` | rotation | number | `0` | -1000000000 – 1000000000 |
-| `seed` | seed | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-camera-kick"></a>
-### Kick camera (`api.camera.kick`)
-
-Kick the view and let it swing back within `seconds` (default 0.3): a shot's recoil, a blow. `up`, `side` (to the right) and `roll` (tilted to the right) are degrees at its height, an eighth of the way in. Kicks add up. What a script aims through the view (`screenToRay`) goes where the kicked view looks. For a recoil the player has to pull back down, turn the camera itself too (`set` its pitch). `
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `up` (number)
-- `side` (number)
-- `seconds` (number)
-- `roll` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `up` | up | number | `1` | -1000000000 – 1000000000 |
-| `side` | side | number | `0` | -1000000000 – 1000000000 |
-| `seconds` | seconds | number | `0.3` | -1000000000 – 1000000000 |
-| `roll` | roll | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-camera-set-see-through"></a>
-### Set see-through (`api.camera.setSeeThrough`)
-
-Change see-through (each field optional; the rest stay as the project or an earlier call set them): what stands between the camera and a subject thins to a dither in a soft circle round it. Whether it is on is the live camera's choice (its occlusion mode) until a call names `enabled`, which then holds over every camera; `enabled: null` gives it back to the cameras. `subjects` are entity ids (as ma
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `enabled` (boolean)
-- `subjects` (list)
-- `radius` (number)
-- `softness` (number)
-- `maxFade` "max fade" (number)
-- `depthMargin` "depth margin" (number)
-- `fadeTime` "fade time" (number)
-- `padding` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `enabled` | enabled | boolean | `true` |  |
-
-<a id="node-behavior--api-camera-live"></a>
-### Live camera (`api.camera.live`)
-
-The live virtual camera, or null while none is (the view holds the default pose).
-
-Outputs:
-
-- `value` (string)
-- `found` (boolean)
-
-<a id="node-behavior--api-camera-blending"></a>
-### Camera blending (`api.camera.blending`)
-
-A blend between two cameras is in progress.
-
-Outputs:
-
-- `value` (boolean)
-
-<a id="node-behavior--api-camera-get"></a>
-### Camera state (`api.camera.get`)
-
-A virtual camera's live rig values, or null when there is no such camera.
-
-Inputs:
-
-- `cameraId` "camera" (string)
-
-Outputs:
-
-- `rig` (string)
-- `enabled` (boolean)
-- `priority` (number)
-- `live` (boolean)
-- `target` (string)
-- `distance` (number)
-- `yaw` (number)
-- `pitch` (number)
-- `progress` (number)
-- `railSpeed` "rail speed" (number)
-- `fovY` "fov y" (number)
-- `letterbox` (number)
-- `lean` (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `cameraId` | camera | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-camera-world-to-screen"></a>
-### World to screen (`api.camera.worldToScreen`)
-
-Where a world point appears on screen (x, y 0–1 from the top left), how far in front of the camera it is, and whether it is in view.
-
-Inputs:
-
-- `position` (vector)
-
-Outputs:
-
-- `x` (number)
-- `y` (number)
-- `depth` (number)
-- `onScreen` "on screen" (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `position` | position | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-
-<a id="node-behavior--api-camera-screen-to-ray"></a>
-### Screen to ray (`api.camera.screenToRay`)
-
-The ray from the camera through a screen point (x, y 0–1 from the top left): its origin and unit direction.
-
-Inputs:
-
-- `x` (number)
-- `y` (number)
-
-Outputs:
-
-- `origin` (vector)
-- `direction` (vector)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `x` | x | number | `0.5` | -1000000000 – 1000000000 |
-| `y` | y | number | `0.5` | -1000000000 – 1000000000 |
-
-<a id="graph-behavior--sockets"></a>
-## Sockets
-
-- Attach to socket (`api.sockets.attach`): Attach an object to a node of the target's model, with an optional offset in the node's space (position [x, y, z], rotation quaternion [x, y, z, w], scale [x, y, z]). Without a target the object's own Socket component is used. False (and a warning in the play log) when refused: an unknown object, target or node, a loop, or a physics body. An empty entity means this object.
-- Detach from socket (`api.sockets.detach`): Detach an object from its socket: it stays where the node left it (keepWorld, the default) or snaps back to its transform from before the attach. False when it was not attached. An empty entity means this object.
-- Socket of (`api.sockets.attachedTo`): The socket an object rides on (the target object and the node's name), or null. An empty entity means this object.
-- Node pose (`api.sockets.nodePose`): A node's world position and rotation now (the target's model posed by its animator), or null when the target, its model or the node is missing — e.g. where a muzzle or a hand is.
-
-<a id="node-behavior--api-sockets-attach"></a>
-### Attach to socket (`api.sockets.attach`)
-
-Attach an object to a node of the target's model, with an optional offset in the node's space (position [x, y, z], rotation quaternion [x, y, z, w], scale [x, y, z]). Without a target the object's own Socket component is used. False (and a warning in the play log) when refused: an unknown object, target or node, a loop, or a physics body. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "object" (string)
-- `targetId` "target" (string)
-- `node` (string)
-- `position` (vector)
-- `rotation` (vector)
-- `scale` (vector)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | object | string | `""` | ≤ 256 chars |
-| `targetId` | target | string | `""` | ≤ 256 chars |
-| `node` | node | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-sockets-detach"></a>
-### Detach from socket (`api.sockets.detach`)
-
-Detach an object from its socket: it stays where the node left it (keepWorld, the default) or snaps back to its transform from before the attach. False when it was not attached. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "object" (string)
-- `keepWorld` "keep world" (boolean)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | object | string | `""` | ≤ 256 chars |
-| `keepWorld` | keep world | boolean | `true` |  |
-
-<a id="node-behavior--api-sockets-attached-to"></a>
-### Socket of (`api.sockets.attachedTo`)
-
-The socket an object rides on (the target object and the node's name), or null. An empty entity means this object.
-
-Inputs:
-
-- `entityId` "object" (string)
-
-Outputs:
-
-- `target` (string)
-- `nodeName` "node name" (string)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | object | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-sockets-node-pose"></a>
-### Node pose (`api.sockets.nodePose`)
-
-A node's world position and rotation now (the target's model posed by its animator), or null when the target, its model or the node is missing — e.g. where a muzzle or a hand is.
-
-Inputs:
-
-- `targetId` "target" (string)
-- `node` (string)
-
-Outputs:
-
-- `position` (vector)
-- `rotation` (list)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `targetId` | target | string | `""` | ≤ 256 chars |
-| `node` | node | string | `""` | ≤ 256 chars |
-
-<a id="graph-behavior--materials"></a>
-## Materials
-
-- Set material parameter (`api.materials.set`): Set a parameter on one object: a number (float), 2–4 numbers (vec2–4), "#rrggbb" (colour) or a texture asset id of the game ("" for none). Other objects wearing the material keep their values. False when refused. An empty entity means this object.
-- Material parameter (`api.materials.get`): A parameter's value on an object now: what a script set, else the object's authored override, else the material's default (null: no such parameter, or a data parameter). An empty entity means this object.
-- Reset material parameter (`api.materials.reset`): Put a parameter (or, without one, every parameter scripts set) of an object back to its authored value; a data parameter back to its starting cells. An empty entity means this object.
-- Write material data (`api.materials.setData`): Write a rectangle of cells of a data parameter: x, y, width, height in cells (cell [0, 0] sits at UV (0, 0)); bytes = RGBA 0–255 per cell, row by row from y (width × height × 4 numbers). False when refused (outside the grid, wrong length). An empty entity means this object.
-- Material data cell (`api.materials.getData`): One cell of a data parameter on an object as [r, g, b, a] (0–255), or null (no such parameter or cell). An empty entity means this object.
-
-<a id="node-behavior--api-materials-set"></a>
-### Set material parameter (`api.materials.set`)
-
-Set a parameter on one object: a number (float), 2–4 numbers (vec2–4), "#rrggbb" (colour) or a texture asset id of the game ("" for none). Other objects wearing the material keep their values. False when refused. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `param` "parameter" (string)
-- `value` (number): type from field `value_type`
-- `materialId` "material" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `param` | parameter | string | `""` | ≤ 256 chars |
-| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
-| `value` | value | string | `""` | ≤ 256 chars |
-| `materialId` | material | string | `""` | ≤ 256 chars |

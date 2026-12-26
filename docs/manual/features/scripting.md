@@ -166,18 +166,20 @@ starts `after("close", 4)`, which shows it again.
   `onContact` (its hitboxes: `type` contact or separate), `onImpact` (a
   [loose object](physics.md#loose-objects-crates-barrels-balls) hit
   something, or something loose hit this object; a
-  [character](physics.md#people-and-animals-you-bump-into) bumped into another), `onMessage`
+  [character](physics.md#people-and-animals-you-bump-into) bumped into another), `onWalk`
+  (a [walker](walkers.md) arrived or is blocked), `onNotice` and `onHear` (what
+  somebody with [senses](senses.md) saw, lost, forgot and heard), `onMessage`
   (messages to every script or to this object), `onUiEvent` (the step's UI
   events) and `onAnimatorEvent` (clip events of animators it owns).
 - They run inside the step's intent phase, before the script's `step`, in a
   fixed order: leaving objects' onDisable/onDestroy first, then per script
-  onEnable/onDisable, triggers, contacts, impacts, messages, UI events, animator
-  events. `ctx.events`, `ctx.messages.received` and `ctx.ui.events()` still
+  onEnable/onDisable, triggers, contacts, impacts, walks, notices, noises, messages,
+  UI events, animator events. `ctx.events`, `ctx.messages.received` and `ctx.ui.events()` still
   list the same events. Page, worker and replays run them alike.
 - The script editor completes the callbacks inside `export default { … }`
   and the fields of their event parameter. Visual scripts have **On enable**,
-  **On disable**, **On destroy**, **On contact**, **On impact** and **On UI event**
-  (category Events).
+  **On disable**, **On destroy**, **On contact**, **On impact**, **On walk**, **On
+  notice**, **On hear** and **On UI event** (category Events).
 
 ## Reading and writing any component: `ctx.entity`
 

@@ -304,7 +304,7 @@ export function ProjectWindow(p: Props): JSX.Element {
     naming.create(key, label, defaultName);
   };
   const studio = useStudioModel();
-  const menus = projectMenus({ studio, folder, chosen, actions: p.actions, naming, batch, run, startCreate, onOpen: p.onOpen, onFolder: p.onFolder });
+  const menus = projectMenus({ studio, folder, chosen, actions: p.actions, naming, batch, run, startCreate, onOpen: p.onOpen, onFolder: p.onFolder, onShow: showItem });
   /** A right-click on an item or a folder chooses it (when it is not chosen) and offers it; elsewhere in the list, the Create menu. */
   const onContextMenu = (ev: ReactMouseEvent<HTMLDivElement>): void => {
     if (p.actions === undefined) return;

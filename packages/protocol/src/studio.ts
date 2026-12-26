@@ -28,6 +28,8 @@ export interface StudioFile {
   readonly path: string;
   readonly before: StudioFileSide | null;
   readonly after: StudioFileSide | null;
+  /** The project's assets that are made from it. */
+  readonly assetIds: readonly string[];
 }
 
 /**
@@ -56,10 +58,12 @@ export interface StudioAsset {
   /** Its files that are no longer in the game. */
   readonly missing: readonly string[];
   readonly files: readonly StudioFile[];
-  /** The project's assets made of its files. */
+  /** The project's assets made from any of its files. */
   readonly assetIds: readonly string[];
   /** The name Studio opens it by. */
   readonly opens: string | null;
+  /** What it is made by can be changed from here (`StudioOpened`); the others are changed in Studio. */
+  readonly hasSettings: boolean;
 }
 
 export interface StudioView {
@@ -76,6 +80,70 @@ export interface StudioView {
   readonly items: readonly StudioAsset[];
 }
 
+/** One thing that can be set about a sort of asset: a number from `min` to `max`, or, with `choices`, one of them by its place in the list. */
+export interface StudioRecipeSetting {
+  readonly id: string;
+  readonly label: string;
+  /** The settings of a group belong together (Shape, Surface). */
+  readonly group: string;
+  readonly min: number;
+  readonly max: number;
+  /** What a new asset of the sort has. */
+  readonly start: number;
+  readonly step: number;
+  readonly unit: string;
+  /** One of the few that matter most. */
+  readonly main: boolean;
+  readonly choices: readonly string[];
+}
+
+/** One material of a recipe, as far as it is changed from here. */
+export interface StudioRecipeMaterial {
+  /** The colour it is given (`#rrggbb`); null: its own. */
+  readonly colour: string | null;
+  readonly [other: string]: unknown;
+}
+
+/** What Studio makes an asset by. The fields named here are the ones that are changed from here; the others are Studio's and go back to it as they came. */
+export interface StudioRecipe {
+  readonly name: string;
+  readonly kind: string;
+  /** Another number gives another one of the same sort. */
+  readonly seed: number;
+  readonly settings: Readonly<Record<string, number>>;
+  readonly materials: Readonly<Record<string, StudioRecipeMaterial>>;
+  readonly [other: string]: unknown;
+}
+
+/** An asset of the project with what it is made by, to be changed: Studio's newest word on it, whatever version lies in the project. */
+export interface StudioOpened {
+  readonly path: string;
+  readonly recipe: StudioRecipe;
+  /** What it is saved as in Studio: a change makes the next version of that. Null: only this project has its recipe. */
+  readonly saved: { readonly name: string; readonly version: number } | null;
+  /** What sort of thing it is, in words. */
+  readonly label: string;
+  /** It is a file of pieces that are placed one by one. */
+  readonly pack: boolean;
+  readonly settings: readonly StudioRecipeSetting[];
+  readonly slots: readonly { readonly id: string; readonly label: string }[];
+  /** Whole sets to start from: every setting and every material of the sort. */
+  readonly presets: readonly { readonly id: string; readonly label: string; readonly settings: Readonly<Record<string, number>>; readonly materials: Readonly<Record<string, StudioRecipeMaterial>> }[];
+}
+
+/** An asset as Studio makes it by a recipe, finished and not in the project yet. */
+export interface StudioMade {
+  /** Its files, which can be read by their digests. */
+  readonly files: readonly (StudioFileSide & { readonly name: string })[];
+  /** The triangles of each of its pieces, seen close up; a single thing is one piece without a name. */
+  readonly triangles: Readonly<Record<string, number>>;
+  /** What Studio's own checks found wrong with it. */
+  readonly warnings: readonly string[];
+}
+
+/** Whose asset a change is, when other games use what it is saved as: theirs too (`studio`), or this project's alone from now on (`game`). */
+export type StudioKeep = 'studio' | 'game';
+
 /** What an update needs a yes for: what would stop working, or somebody's own changes it would replace. */
 export interface StudioConcern {
   readonly path: string;
@@ -90,6 +158,10 @@ export interface StudioUpdateReport {
   readonly refused: readonly { readonly path: string; readonly why: string }[];
   /** Nothing was written yet: these need a yes first (`anyway`). */
   readonly confirm: readonly StudioConcern[];
+  /** Nothing was written yet: these games use what the asset is saved as, so say whose the change is (`keep`). */
+  readonly sharedWith?: readonly string[];
+  /** One undo takes it back. False: nothing of the project itself changed (the new files are the same as the old, or no asset is made from them). */
+  readonly undo: boolean;
   /** The project's revision after it. */
   readonly revision: number;
 }

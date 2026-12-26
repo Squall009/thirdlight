@@ -533,10 +533,11 @@ export class AdapterFrame {
   }
 
   /**
-   * The models' animation step for this frame's view: the role controllers step, the characters some view or shadow
-   * draws are posed (pose-seen.ts) and their hierarchies composed (their bones and drawables follow the clips).
+   * The models' animation step for this frame's view, a picture of so many `lines`: the role controllers step, the
+   * characters some view or shadow draws are posed where it shows (pose-seen.ts) and their hierarchies composed (their
+   * bones and drawables follow the clips).
    */
-  private animate(camera: THREE.PerspectiveCamera): void {
+  private animate(camera: THREE.PerspectiveCamera, lines: number): void {
     const p = this.p;
     P.begin(FS.animation);
     p.models.focusSets(camera.position);
@@ -544,7 +545,7 @@ export class AdapterFrame {
     if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
     this.poseFrustum.setFromProjectionMatrix(this.poseMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, (camera as { reversedDepth?: boolean }).reversedDepth === true);
     const occlusion = p.occlusion;
-    p.models.animate(p.graph, { frustum: this.poseFrustum, keyCover: p.lights.keyShadowCover(), lights: p.clusters.shadowCasterReach(this.poseLights), hiddenWhole: (m) => occlusion.answeredHidden(m) }, this.springView(camera));
+    p.models.animate(p.graph, { frustum: this.poseFrustum, keyCover: p.lights.keyShadowCover(), lights: p.clusters.shadowCasterReach(this.poseLights), hiddenWhole: (m) => occlusion.answeredHidden(m), lens: { camera, lines } }, this.springView(camera));
     p.graph.poseAnimated(p.models.skipped);
     P.end(FS.animation);
   }
@@ -578,7 +579,7 @@ export class AdapterFrame {
     this.farPlane.apply(camera, reach);
     camera.updateProjectionMatrix();
     // Posed once the view and the key light's maps are placed for this frame: what they draw decides who is posed.
-    this.animate(camera);
+    this.animate(camera, h * renderer.getPixelRatio());
     // What the camera sees decides which texture mips stream in or out (presentation only). Not while a GPU
     // measurement runs: a hidden pass's textures would be let go and read again, their uploads landing in the
     // measured frames.

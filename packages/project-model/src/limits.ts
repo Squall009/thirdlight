@@ -42,9 +42,11 @@ export { MATCH_BLEND, MAX_ANIMATOR_LAYERS, MAX_MATCH_CLIPS } from './animator';
 export { MATERIAL_DATA_MAX } from './material-graph-kinds';
 export { PROJECT_SAVE_FORMAT, SAVE_LIMITS, SAVE_SECTIONS, SCRIPT_SAVE_LIMITS, SETTINGS_ENGINE_BINDINGS } from './save-schema';
 // Loose objects, people and animals, and what pushes them (the MCP docs name the defaults).
+export { ANIMATION_RANGE_DEFAULT, ANIMATION_RANGE_MAX, ANIMATION_RANGE_MIN } from './animation-range';
 export { BUMP_RANGE_DEFAULT, BUMP_RANGE_MAX, BUMP_RANGE_MIN } from './bump-range';
 export { CHARACTER_BODY_DEFAULTS, CHARACTER_BODY_LIMITS } from './character-body';
 export { WALKER_DEFAULTS, WALKER_LIMITS } from './walker';
+export { SENSES_DEFAULTS, SENSES_LIMITS } from './senses';
 export { DEFAULT_CONTROLLER_PUSH } from './controller-push';
 export { PHYSICS_BODY_DEFAULTS, PHYSICS_BODY_TURNS } from './physics-body';
 // The frame-rate caps (the Saves panel's settings field and the UI action's choices).

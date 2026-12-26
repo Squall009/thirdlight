@@ -49,11 +49,12 @@ export class BumpTold implements BodyAnimatorFeed {
     this.speed = speed;
   }
 
-  /** Nothing happens to them, and nobody follows how they move: by step `step` (of `dt` s) their object went from `from` to `to`, falling at `falling` m/s. */
+  /** Nothing happens to them, and nobody follows how they move: by step `step` (of `dt` s) their object went from `from` to `to`, falling at `falling` m/s. Who asks now and then hears what came of all the steps since. */
   alone(step: number, dt: number, from: readonly number[], to: readonly number[], falling: number): void {
     if (this.aloneAt === step) return;
+    const since = this.aloneAt < 0 ? 1 : step - this.aloneAt;
     this.aloneAt = step;
-    this.next(dt);
+    this.next(dt * since);
     this.goes(Math.hypot(to[0]! - from[0]!, to[2]! - from[2]!) / dt);
     this.height(0, 0, falling);
   }

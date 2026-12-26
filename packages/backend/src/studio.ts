@@ -8,7 +8,7 @@
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { StudioSetting, StudioUpdateReport, StudioView } from '@thirdlight/protocol';
+import type { StudioMade, StudioOpened, StudioRecipe, StudioSetting, StudioUpdateReport, StudioView } from '@thirdlight/protocol';
 import { isPlainObject } from '@thirdlight/shared';
 import type { WorkspaceService } from '@thirdlight/workspace';
 
@@ -17,8 +17,9 @@ import type { AssetImport } from './asset-import';
 import type { FolderImport } from './folder-import';
 import { createStudioClient, studioAddress, type StudioAnswer, type StudioClient, type StudioRefusal } from './studio-client';
 import { createStudioLooks } from './studio-looks';
+import { createStudioRecipes, NOT_SET_UP } from './studio-recipes';
 import { createUpdateUndos } from './studio-undo';
-import { createStudioUpdate, type StudioUpdateRequest } from './studio-update';
+import { createStudioUpdate, type StudioChangeRequest, type StudioUpdateRequest } from './studio-update';
 
 /** The data root's file with the address set in the editor. */
 const SETTING_FILE = '.thirdlight-studio.json';
@@ -52,15 +53,16 @@ export function createStudio(deps: StudioDeps) {
   const { service, imports, nowMs } = deps;
   const current = (): StudioClient | null => client;
   const looks = createStudioLooks({ service, imports, client: current, sendToProject: deps.sendToProject, nowMs });
+  const recipes = createStudioRecipes({ service, imports, looks, client: current, nowMs });
   const undos = createUpdateUndos(service, (projectId) => void looks.look(projectId));
-  const update = createStudioUpdate({ service, imports, assetFiles: deps.assetFiles, folderImport: deps.folderImport, looks, undos, client: current, nowMs });
+  const { update, change } = createStudioUpdate({ service, imports, assetFiles: deps.assetFiles, folderImport: deps.folderImport, looks, recipes, undos, client: current, nowMs });
 
   const setting = (): StudioSetting => ({ url: client?.url ?? null, fixed: deps.url !== undefined });
   const refusal = (code: StudioRefusal['code'], message: string): StudioRefusal => ({ ok: false, code, message });
 
   /** Ask Studio something about a project's assets, and take its answer as what is known of them. */
   async function asked(projectId: string, ask: (c: StudioClient, game: string) => ReturnType<StudioClient['game']>): Promise<StudioAnswer<StudioView>> {
-    if (client === null) return refusal('studio_unavailable', 'no Thirdlight Studio is set up on this server');
+    if (client === null) return NOT_SET_UP;
     const r = await ask(client, looks.nameOf(projectId));
     if (!r.ok) return r;
     looks.take(projectId, r.value);
@@ -85,6 +87,7 @@ export function createStudio(deps: StudioDeps) {
         renameSync(`${file}.tmp`, file);
       }
       use(url);
+      recipes.forget();
       looks.forget();
       return { ok: true, value: { ...setting(), problem: answers?.ok === false ? answers.message : null } };
     },
@@ -97,8 +100,20 @@ export function createStudio(deps: StudioDeps) {
     /** Keep these as they are although they are out of date (`leave` false: not any more). */
     leave: (projectId: string, paths: readonly string[], leave: boolean): Promise<StudioAnswer<StudioView>> => asked(projectId, (c, game) => c.decide(game, paths, leave ? 'leave' : null)),
     update: (projectId: string, request: StudioUpdateRequest): Promise<StudioAnswer<StudioUpdateReport>> => update(projectId, request),
+    /** An asset with what can be set about it. */
+    open: (projectId: string, path: string): Promise<StudioAnswer<StudioOpened>> => recipes.open(projectId, path),
+    /** Its rough shape by a changed recipe, at once: what these scenes show of it (null: nothing), or (null) all of it to be looked at by itself. */
+    shape: (projectId: string, path: string, recipe: StudioRecipe, scenes: readonly string[] | null): Promise<StudioAnswer<Uint8Array | null>> => recipes.shape(projectId, path, recipe, scenes),
+    /** The finished asset by a changed recipe, to be looked at before it is taken. */
+    make: async (projectId: string, path: string, recipe: StudioRecipe): Promise<StudioAnswer<StudioMade>> => {
+      const r = await recipes.make(projectId, path, recipe);
+      return r.ok ? { ok: true, value: r.value.told } : r;
+    },
+    change: (projectId: string, request: StudioChangeRequest): Promise<StudioAnswer<StudioUpdateReport>> => change(projectId, request),
     /** A new file of one of the project's assets, to be shown before it is taken (null: no asset here has it). */
     newFile: async (projectId: string, digest: string): Promise<StudioAnswer<Uint8Array> | null> => {
+      const made = recipes.file(projectId, digest);
+      if (made !== null) return { ok: true, value: made };
       const f = looks.of(projectId).rows.flatMap((r) => r.files).find((x) => x.after?.sha256 === digest);
       return client === null || f === undefined ? null : client.file(digest, f.name);
     },

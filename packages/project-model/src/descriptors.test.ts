@@ -520,6 +520,7 @@ const COMPONENT_BASES: Record<string, J[]> = {
   physicsBody: [{ mass: 20, density: 700, friction: 0.6, bounce: 0.2, drag: 0.1, spinDrag: 1, gravityScale: 0.5, turn: 'upright', startAsleep: true, impactSpeed: 2, impactSound: 'thud', impactVolume: 0.5, impactFullSpeed: 6, impactRange: 40 }, {}],
   characterBody: [{ capsule: { radius: 0.35, height: 1.5, offset: [0, 0.75, 0.1] }, length: 2.3, weight: 600, givesWay: false, balance: 5, sway: 0.5, stepAside: 0.3, returns: false, returnDelay: 2, returnSpeed: 0.8, animate: false, impactSpeed: 2, impactSound: 'thud', impactVolume: 0.5, impactFullSpeed: 6, impactRange: 40 }, {}],
   walker: [{ speed: 2, acceleration: 8, turnSpeed: 200, avoids: false }, {}],
+  senses: [{ sight: 30, angle: 120, near: 2, hearing: 1.5, notices: 1, remembers: 30, eyes: [0, 1.6, 0.1], players: false, tags: ['Lamps'] }, {}],
   voxelWorld: [{ world: 'town_1', ring: { loadRadius: 120, unloadRadius: 150, loadHeight: 60, unloadHeight: 80 }, collision: { radius: 40, height: 20 }, levels: { level0: 50, level1: 100, relief: 12 }, quality: { low: { scale: 0.5, ring: { loadRadius: 60, unloadRadius: 80, loadHeight: 30, unloadHeight: 40 }, collision: { radius: 20, height: 10 }, levels: { level0: 24, level1: 48, relief: 0 } }, high: { scale: 2 } }, sectionEdge: 32, savedFields: ['wetness'], decalLayers: 3, blendMetres: 0.125, bakeLevel: 1, fineBuild: 'compute', sea: { level: 24, material: 40 }, waterTable: { level: -6.5, material: 40 } }, { world: 'w' }],
   voxelStructure: [{ world: 'town_1', grid: 3, footprint: [{ id: 'main', points: [[0, 0], [16, 0], [16, 12], [0, 12]] }], storeys: 2, storeyHeight: 6, foundationDepth: 2, roof: { shape: 'gable', overhang: 1, axis: 'x' }, materials: { wall: 3, floor: 4, roof: 5, foundation: 6, stair: 7 }, openings: [{ id: 'door', polygon: 'main', edge: 0, storey: 0, at: 4, width: 2, height: 4, sill: 0, prop: 'door-oak' }], stairs: [{ id: 's1', polygon: 'main', from: 0, at: [2, 6], facing: '+x' }], generator: 1 }],
   voxelPortal: [{ open: false, stops: { light: true, sight: true, walk: true } }, { open: true, stops: { light: false, sight: false, walk: true } }],
@@ -531,7 +532,7 @@ const COMPONENT_BASES: Record<string, J[]> = {
   terrain: [{ tileSamples: 129, spacing: 2, heightRange: [-10, 90], tiles: [{ x: 0, z: 0 }, { x: 1, z: -1, data: 'b'.repeat(64) }], lodDistance: 300, collision: false, macroDistance: 400, streaming: { render: 1200, collision: 96, scatter: 800, hysteresis: 32 }, overview: 'c'.repeat(64), uvOrigin: [16, -8] , decalLayers: 1, seeThrough: false }],
   collider: [
     { shape: { type: 'box', hx: 0.5, hy: 0.25 }, oneWay: true, depth: 2 },
-    { shape: { type: 'box', hx: 0.5, hy: 0.25, hz: 1 }, layers: ['default', 'props'], camera: 'pass' },
+    { shape: { type: 'box', hx: 0.5, hy: 0.25, hz: 1 }, layers: ['default', 'props'], camera: 'pass', sight: 'pass' },
     { shape: { type: 'polygon', vertices: [[-1, -1], [1, -1], [1, 1], [-1, 1]] } },
     // The 3D shapes (their dimension rule is the project's, not the scene's).
     { shape: { type: 'sphere', radius: 0.5 } },
@@ -972,7 +973,7 @@ function runAllProbes(): void {
   EFFECT_BASES.forEach((b, i) => probe(`effects[${i}]`, (v) => errorsOf((e) => validateEffects(v, '', e)), b, '', block('effects'), 'effects:'));
   ANIMATOR_BASES.forEach((b, i) => probe(`animators[${i}]`, (v) => errorsOf((e) => validateAnimators(v, '', e)), b, '', block('animators'), 'animators:'));
   probe('tags', (v) => errorsOf((e) => validateTagRegistry(v, '', e)), [{ bit: 3, name: 'walker' }], '', block('tags'), 'tags:');
-  probe('settings', contentErrors, contentDoc({ settings: { gravity_y: -19.62, run_speed: 4, jump_velocity: 7, max_fall_speed: -30, max_slope_climb_deg: 45, min_slope_slide_deg: 30, fixed_step_hz: 240, bump_range_m: 80, audio_voices: 12, music_fade_s: 2, animation_crossfade_s: 0.3, render_backend: 1, sim_thread: 2, debug_console: 1, random_seed: 7, depth_buffer: 2, audio_spatial: 2, instance_chunk_m: 16, texture_budget_mb: 256, camera_fov_deg: 50, camera_near_m: 0.3, camera_far_m: 400, import_extract_textures: 1, stats_overlay: 2, frame_rate_cap: 30, hidden_step_hz: 4, lod_bias: 1.5, lod_hysteresis: 0.2, ambient_occlusion: 2, render_scale: 0.75, dynamic_resolution: 1, sharp_pixels: 1, occlusion_culling: 0, voxel_piece_seed: 1234567, voxel_workers: 6, see_through: 1, see_through_radius: 0.3, see_through_softness: 0.5, see_through_max_fade: 0.6, see_through_depth_margin_m: 0.5, see_through_fade_s: 0.4, see_through_padding_m: 0.6 } }), '/settings', block('settings'), 'settings:');
+  probe('settings', contentErrors, contentDoc({ settings: { gravity_y: -19.62, run_speed: 4, jump_velocity: 7, max_fall_speed: -30, max_slope_climb_deg: 45, min_slope_slide_deg: 30, fixed_step_hz: 240, bump_range_m: 80, audio_voices: 12, music_fade_s: 2, animation_crossfade_s: 0.3, animation_range_m: 90, render_backend: 1, sim_thread: 2, debug_console: 1, random_seed: 7, depth_buffer: 2, audio_spatial: 2, instance_chunk_m: 16, texture_budget_mb: 256, camera_fov_deg: 50, camera_near_m: 0.3, camera_far_m: 400, import_extract_textures: 1, stats_overlay: 2, frame_rate_cap: 30, hidden_step_hz: 4, lod_bias: 1.5, lod_hysteresis: 0.2, ambient_occlusion: 2, render_scale: 0.75, dynamic_resolution: 1, sharp_pixels: 1, occlusion_culling: 0, voxel_piece_seed: 1234567, voxel_workers: 6, see_through: 1, see_through_radius: 0.3, see_through_softness: 0.5, see_through_max_fade: 0.6, see_through_depth_margin_m: 0.5, see_through_fade_s: 0.4, see_through_padding_m: 0.6 } }), '/settings', block('settings'), 'settings:');
   probe('scenes', contentErrors, contentDoc(), '/scenes', block('scenes'), 'scenes:');
   probe('startScenes', contentErrors, contentDoc(), '/startScenes', block('startScenes'), 'startScenes:');
   const anims = { ...MODEL_ASSET, assetId: 'anims-0001', displayName: 'Anims', vertexColors: 'tint', materials: { '*': 'mat-a' }, extractTextures: true, textures: { '0': 'tex-albedo' }, clipsFor: MODEL_ASSET['assetId'], labels: ['level-3', 'voice'], address: 'anims/walk', occluder: 'occ' };
@@ -1164,8 +1165,9 @@ describe('descriptor registry', () => {
     // field of view, and what cannot be held —, about 3.4 KB; an animator state's time parameter, about 0.5 KB; a
     // character body with its ready-made people and animals, about 6.7 KB; what a follow camera does at a collider, about
       // 0.4 KB; how far from a player anybody is bumped into, about 0.6 KB; the players a game is for and the player who
-      // drives a character, about 2.9 KB; a walker with its paces, about 3.8 KB)
-      expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(435_000);
+      // drives a character, about 2.9 KB; a walker with its paces, about 3.8 KB; senses — eyes, ears, memory, whom they look
+      // out for — and a collider one sees through, about 4.8 KB)
+      expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(440_000);
     for (const c of DESCRIPTORS.components) expect(c.value.key).toBe(c.name);
   });
 

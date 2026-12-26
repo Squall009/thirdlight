@@ -1236,6 +1236,27 @@ class GraphCode {
         ]);
         break;
       }
+      case 'event.walk':
+      case 'event.notice': {
+        const only = this.str(n, 'entity');
+        em.line(`  if (ev.type !== ${q(when)}${only !== '' ? ` || ev.entity !== ${q(only)}` : ''}) return;`, sid);
+        fire('  ', [
+          ['entity', 'String(ev.entity)'],
+          ...(n.type === 'event.notice' ? ([['other', 'String(ev.other)'], ['at', 'cv(ev.at, "vector")']] as [string, string][]) : []),
+        ]);
+        break;
+      }
+      case 'event.hear': {
+        const only = this.str(n, 'name');
+        if (only !== '') em.line(`  if (ev.name !== ${q(only)}) return;`, sid);
+        fire('  ', [
+          ['entity', 'String(ev.entity)'],
+          ['name', 'String(ev.name)'],
+          ['other', 'String(ev.other)'],
+          ['at', 'cv(ev.at, "vector")'],
+        ]);
+        break;
+      }
       case 'event.ui': {
         const only = this.str(n, 'name');
         const t = this.portsOf(n).outputs.find((p) => p.id === 'value')?.type ?? 'number';
@@ -1404,10 +1425,10 @@ export function generateGraphSource(graph: GraphData, env: BehaviorScriptEnv = {
     };
     // The callback events, one spec method per callback (its nodes in id order).
     const callbackNodes = main.nodes.filter((n) => CALLBACK_EVENT_NODES[n.type] !== undefined).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    for (const cb of ['onEnable', 'onDisable', 'onDestroy', 'onContact', 'onImpact', 'onUiEvent'] as const) {
+    for (const cb of new Set(Object.values(CALLBACK_EVENT_NODES))) {
       const list = callbackNodes.filter((n) => CALLBACK_EVENT_NODES[n.type] === cb);
       if (list.length === 0) continue;
-      const withEvent = cb === 'onContact' || cb === 'onImpact' || cb === 'onUiEvent';
+      const withEvent = cb !== 'onEnable' && cb !== 'onDisable' && cb !== 'onDestroy';
       em.line(`  ${cb}(s: S, ${withEvent ? 'ev: any, ' : ''}c: any): void {`);
       beginStep();
       em.line("    const r: R = { n: '' };");

@@ -7,13 +7,15 @@
  */
 import { isDigest } from '@thirdlight/project-model/content-helpers';
 import { isPlainObject } from '@thirdlight/shared';
-import type { StudioAssetState, StudioFileSide } from '@thirdlight/protocol';
+import type { StudioAssetState, StudioFileSide, StudioOpened, StudioRecipe, StudioRecipeMaterial, StudioRecipeSetting } from '@thirdlight/protocol';
 
 /** Why Studio could not be asked, or what it said instead: not there, not willing, too old for this, or an answer that arrived damaged. */
 export interface StudioRefusal {
   readonly ok: false;
   readonly code: 'studio_unavailable' | 'studio_refused' | 'studio_unsupported' | 'studio_damaged';
   readonly message: string;
+  /** With `studio_refused`: the status Studio refused it with. */
+  readonly status?: number;
 }
 export type StudioAnswer<T> = { readonly ok: true; readonly value: T } | StudioRefusal;
 
@@ -59,10 +61,24 @@ export interface StudioOrder {
   readonly ready: readonly OrderedAsset[];
 }
 
+/** A recipe as it is saved in Studio now, and the game it is filed under. */
+export interface SavedRecipe {
+  readonly version: number;
+  readonly recipe: StudioRecipe;
+  readonly project: string | null;
+}
+
+/** A sort of asset in Studio's catalogue. */
+export interface StudioSort extends Pick<StudioOpened, 'label' | 'settings' | 'slots' | 'presets'> {
+  readonly id: string;
+}
+
 /** Studio is asked for a page of JSON: its own limit for one. */
 const JSON_BYTES_MAX = 64 * 1024 * 1024;
 /** The largest file Studio keeps. */
 const FILE_BYTES_MAX = 128 * 1024 * 1024;
+/** All the files of one asset together. */
+const EXPORT_BYTES_MAX = 512 * 1024 * 1024;
 const JSON_TIMEOUT_MS = 120_000;
 /** A big file over a slow network. */
 const FILE_TIMEOUT_MS = 600_000;
@@ -102,7 +118,7 @@ function gameOf(v: unknown): StudioGame | null {
 }
 
 /** JSON whose numbers are written again as they stand there: Studio compares them so, and 1.0 read as a number is written 1. */
-function asWritten(json: string): unknown {
+export function asWritten(json: string): unknown {
   const raw = (JSON as unknown as { rawJSON: (source: string) => unknown }).rawJSON;
   type Reviver = (key: string, value: unknown, context: { source: string }) => unknown;
   const keep: Reviver = (_key, value, context) => (typeof value === 'number' ? raw(context.source) : value);
@@ -122,6 +138,58 @@ function orderOf(v: unknown, json: string): StudioOrder | null {
     return files.length < r['files'].length ? null : { path: r['path'], disk: Object.fromEntries(Object.entries(r['disk']).map(([n, d]) => [n, sideOf(d)])), files, about };
   });
   return ready.includes(null) ? null : { preparing: Number(v['preparing']) || 0, ready: ready as OrderedAsset[] };
+}
+
+const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** A recipe with the parts that are changed from here (null: it is none, or not of a sort that has them). */
+export function recipeOf(v: unknown): StudioRecipe | null {
+  if (!isPlainObject(v) || typeof v['name'] !== 'string' || typeof v['kind'] !== 'string' || !isNumber(v['seed'])) return null;
+  const { settings, materials } = v;
+  if (!isPlainObject(settings) || !Object.values(settings).every(isNumber) || !isPlainObject(materials)) return null;
+  const dyed = (m: unknown): boolean => isPlainObject(m) && (m['colour'] === null || typeof m['colour'] === 'string');
+  return Object.values(materials).every(dyed) ? (v as unknown as StudioRecipe) : null;
+}
+
+function savedOf(v: unknown): SavedRecipe | null {
+  const recipe = isPlainObject(v) ? recipeOf(v['recipe']) : null;
+  return recipe !== null && isPlainObject(v) && isNumber(v['version']) ? { version: v['version'], recipe, project: text(v['project']) } : null;
+}
+
+function checkedOf(v: unknown): { recipe: StudioRecipe; pieces: string[] } | null {
+  const recipe = isPlainObject(v) ? recipeOf(v['recipe']) : null;
+  return recipe !== null && isPlainObject(v) ? { recipe, pieces: texts(v['pieces']) } : null;
+}
+
+const listOf = <T>(v: unknown, of: (x: Record<string, unknown>) => T | null): T[] => (Array.isArray(v) ? v.flatMap((x) => (isPlainObject(x) ? (of(x) ?? []) : [])) : []);
+const idOf = (x: Record<string, unknown>): { id: string; label: string } | null => (typeof x['id'] === 'string' ? { id: x['id'], label: text(x['label']) ?? x['id'] } : null);
+
+function settingOf(x: Record<string, unknown>): StudioRecipeSetting | null {
+  const named = idOf(x);
+  const { min, max, start, step } = x;
+  if (named === null || !isNumber(min) || !isNumber(max) || !isNumber(start) || !isNumber(step)) return null;
+  return { ...named, group: text(x['group']) ?? '', min, max, start, step, unit: text(x['unit']) ?? '', main: x['main'] === true, choices: texts(x['choices']) };
+}
+
+/** The materials a recipe of a sort starts with, and over them the ones a preset names. */
+function materialsOf(usual: unknown, named: unknown): Record<string, StudioRecipeMaterial> {
+  const [start, own] = [usual, named].map((m) => (isPlainObject(m) ? m : {}));
+  const of = (m: unknown): Record<string, unknown> => (isPlainObject(m) ? m : {});
+  return Object.fromEntries(Object.keys(start!).map((slot) => [slot, { colour: null, ...of(start![slot]), ...of(own![slot]) }]));
+}
+
+function sortsOf(v: unknown): StudioSort[] | null {
+  if (!isPlainObject(v) || !Array.isArray(v['kinds'])) return null;
+  return listOf(v['kinds'], (k): StudioSort | null => {
+    const named = idOf(k);
+    const usual = isPlainObject(k['default']) ? k['default']['materials'] : null;
+    const presets = listOf(k['presets'], (p) => {
+      const preset = idOf(p);
+      const { settings } = p;
+      return preset !== null && isPlainObject(settings) && Object.values(settings).every(isNumber) ? { ...preset, settings: settings as Record<string, number>, materials: materialsOf(usual, p['materials']) } : null;
+    });
+    return named === null ? null : { ...named, settings: listOf(k['settings'], settingOf), slots: listOf(k['materials'], idOf), presets };
+  });
 }
 
 /** A failed connection in words. */
@@ -184,7 +252,7 @@ export function createStudioClient(url: string) {
       const detail = saidIn(bytes);
       // A server without these routes says so in these words, whatever was asked.
       if (res.status === 405 || (res.status === 404 && (detail === null || detail === 'Not Found'))) return strange;
-      return refusal('studio_refused', `Thirdlight Studio says: ${detail ?? `error ${res.status}`}`);
+      return { ...refusal('studio_refused', `Thirdlight Studio says: ${detail ?? `error ${res.status}`}`), status: res.status };
     } catch (e) {
       return unavailable(e);
     }
@@ -203,6 +271,9 @@ export function createStudioClient(url: string) {
     return value === null ? strange : { ok: true, value };
   }
 
+  const recipeAt = (name: string): string => `/assets/recipes/${encodeURIComponent(name)}`;
+  /** A recipe to be made for a game, whose style in Studio is laid over it (left out: none is). */
+  const recipeFor = (recipe: StudioRecipe, project: string | null, more: object = {}): string => JSON.stringify({ recipe, ...(project !== null ? { project } : {}), ...more });
   const game = (name: string, rest = ''): string => `/games/${encodeURIComponent(name)}${rest}`;
   const post = (name: string, what: string, body: object): Promise<StudioAnswer<StudioGame>> => json('POST', game(name, what), gameOf, JSON.stringify(body));
   return {
@@ -219,6 +290,23 @@ export function createStudioClient(url: string) {
     /** Say why what was approved was not written after all. */
     refused: (name: string, why: Readonly<Record<string, string>>) => post(name, '/refused', { paths: why }),
     order: (name: string): Promise<StudioAnswer<StudioOrder>> => json('GET', game(name, '/order'), orderOf),
+    /** Every game Studio knows of, and the folder each is in. */
+    games: (): Promise<StudioAnswer<{ name: string; folder: string }[]>> => json('GET', '/games', (v) => (isPlainObject(v) && Array.isArray(v['games']) ? listOf(v['games'], (g) => (typeof g['name'] === 'string' ? { name: g['name'], folder: text(g['folder']) ?? '' } : null)) : null)),
+    /** Its catalogue: what can be set about each sort of asset. */
+    sorts: (): Promise<StudioAnswer<StudioSort[]>> => json('GET', '/assets/catalog', sortsOf),
+    /** The recipe saved under a name, as it is now (null: none is). */
+    saved: async (name: string): Promise<StudioAnswer<SavedRecipe | null>> => {
+      const r = await json('GET', recipeAt(name), savedOf);
+      return !r.ok && (r.status === 404 || r.status === 422) ? { ok: true, value: null } : r;
+    },
+    /** Save a recipe over version `expect` of its name (0: a new one); it answers the version it is now. */
+    save: (recipe: StudioRecipe, expect: number): Promise<StudioAnswer<SavedRecipe>> => json('PUT', recipeAt(recipe.name), savedOf, JSON.stringify({ recipe, expect })),
+    /** The recipe with everything filled in that it leaves out, and the names of its pieces (none: a single thing). */
+    check: (recipe: object): Promise<StudioAnswer<{ recipe: StudioRecipe; pieces: string[] }>> => json('POST', '/assets/check', checkedOf, JSON.stringify({ recipe })),
+    /** Its bare shape at once, each material in one colour: all of it, or one piece. */
+    draft: (recipe: StudioRecipe, project: string | null, piece: string | null): Promise<StudioAnswer<Uint8Array>> => ask('POST', '/assets/draft', { body: recipeFor(recipe, project, piece !== null ? { piece } : {}), max: FILE_BYTES_MAX }),
+    /** The finished asset: a zip of its files, its recipe and Studio's report. */
+    export: (recipe: StudioRecipe, project: string | null): Promise<StudioAnswer<Uint8Array>> => ask('POST', '/assets/export', { body: recipeFor(recipe, project), timeoutMs: FILE_TIMEOUT_MS, max: EXPORT_BYTES_MAX }),
     /** One of the files it made (its bytes are checked by whoever keeps them). */
     file: (digest: string, name: string): Promise<StudioAnswer<Uint8Array>> => ask('GET', `/games/files/${digest}/${encodeURIComponent(name)}`, { timeoutMs: FILE_TIMEOUT_MS, max: FILE_BYTES_MAX }),
   };

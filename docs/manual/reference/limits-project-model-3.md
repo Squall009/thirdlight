@@ -119,6 +119,16 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-see-through-defaults"></a>`SEE_THROUGH_DEFAULTS` | `{"enabled":false,"radius":0.2,"softness":0.4,"maxFade":0.75,"depthMargin":0.25,"fadeTime":0.25,"padding":0.3}` | The settings a project starts with: off; a circle of radius a fifth of the view's height, soft over 40 % of it, thinning to a 75 % dither. |
 | <a id="limit-see-through-limits"></a>`SEE_THROUGH_LIMITS` | `{"radius":{"min":0,"max":1},"softness":{"min":0,"max":1},"maxFade":{"min":0,"max":0.95},"depthMargin":{"min":0,"max":100},"fadeTime":{"min":0,"max":10},"padding":{"min":0,"max":10}}` | The range of each number (max fade stays below 1: what is in front never vanishes). |
 
+<a id="limits-project-model--senses"></a>
+## `senses.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-senses-defaults"></a>`SENSES_DEFAULTS` | `{"sight":25,"angle":130,"near":1.2,"hearing":1,"notices":0.6,"remembers":20,"players":true}` | The values of absent fields (the header says why). |
+| <a id="limit-senses-eyes-max"></a>`SENSES_EYES_MAX` | `100` |  |
+| <a id="limit-senses-limits"></a>`SENSES_LIMITS` | `{"sight":{"min":0,"max":1000},"angle":{"min":1,"max":360},"near":{"min":0,"max":100},"hearing":{"min":0,"max":100},"notices":{"min":0,"max":600},"remembers":{"min":0,"max":3600}}` | The number fields' ranges, how far off its eyes may be (m), and how many tags it takes. |
+| <a id="limit-senses-tags-max"></a>`SENSES_TAGS_MAX` | `8` |  |
+
 <a id="limits-project-model--shape-2d-3d"></a>
 ## `shape-2d-3d.ts`
 
@@ -270,11 +280,3 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-fluid-defaults"></a>`FLUID_DEFAULTS` | `{"look":{"deepColor":"#1d5f8a","shallowColor":"#4fb3c9","absorption":0.15,"scattering":0.05,"roughness":0.1,"refraction":0.3,"normalScale":0.6,"normalTiling":2,"fresnel":3,"glow":true},"waves":{"amplitude":0.05,"wavelength":4,"steepness":0.3,"count":4,"windTurn":1,"windDrive":1},"flow":{"speedScale":1,"stretch":1,"drift":[0,0]},"foam":{"shoreWidth":1.5,"speedThreshold":1.5,"interaction":1},"caustics":{"on":true,"strength":0.5,"scale":2},"underwater":{"fogColor":"#0d3b4f","density":0.1,"tint":"#5aa0c0","muffle":0.7}}` | The engine's defaults, one table (a field's reason beside it). Where the `water` shader kind has the same quantity, its default is read from that kind's params, so mesh water and a fluid saying nothing look alike. No default names an asset: absent textures and sounds are the engine's own. |
 | <a id="limit-fluid-preset-max-length"></a>`FLUID_PRESET_MAX_LENGTH` | `64` | What a preset's name may be: a word or a few, as the editor names one. |
-
-<a id="limits-project-model--voxel-kit"></a>
-## `voxel-kit.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-kit-limits"></a>`KIT_LIMITS` | `{"descriptionChars":1024,"piecesPerSlot":8,"weightMax":1000}` | A kit's limits: its description's length, the weighted pieces a slot holds (as many as a block type has looks) and a piece's weight range (a block look's), which a voxel kit's slot meshes share. |
-| <a id="limit-voxel-kit-limits"></a>`VOXEL_KIT_LIMITS` | `{"gameDataDepth":32,"materialIdMax":4095,"weightMax":1000,"jitterMax":4,"sheetSizeMin":16,"sheetSizeMax":16384}` |  |

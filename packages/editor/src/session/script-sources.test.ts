@@ -76,7 +76,7 @@ describe('callback completion', () => {
     expect(spec?.prefix).toBe('onTri');
     expect(spec?.members.map((m) => m.name)).toEqual(['onTriggerEnter', 'onTriggerExit']);
     expect(specMemberCompletion('export default {\n  on', BEHAVIOR_API_TYPES)?.members.map((m) => m.name)).toEqual(
-      expect.arrayContaining(['onEnable', 'onDisable', 'onDestroy', 'onContact', 'onImpact', 'onMessage', 'onUiEvent', 'onAnimatorEvent']),
+      expect.arrayContaining(['onEnable', 'onDisable', 'onDestroy', 'onContact', 'onImpact', 'onWalk', 'onNotice', 'onHear', 'onMessage', 'onUiEvent', 'onAnimatorEvent']),
     );
     // Not inside a method body or a nested object, nor without export default.
     expect(specMemberCompletion('export default {\n  step(s, ctx) {\n    onTri', BEHAVIOR_API_TYPES)).toBeNull();
@@ -89,6 +89,7 @@ describe('callback completion', () => {
     expect(typeOfIdentifier('c', text, BEHAVIOR_API_TYPES)).toBe('BehaviorContext');
     expect(typeOfIdentifier('e', 'export default { onUiEvent(_s, e, _c) {} };', BEHAVIOR_API_TYPES)).toBe('UiEventRecord');
     expect(typeOfIdentifier('e', 'export default { onContact(_s, e, _c) {} };', BEHAVIOR_API_TYPES)).toBe('ContactEventRecord');
+    expect(typeOfIdentifier('e', 'export default { onNotice(_s, e, _c) {} };', BEHAVIOR_API_TYPES)).toBe('NoticeEventRecord');
     expect(typeOfIdentifier('e', 'export default { onAnimatorEvent(_s, e, _c) {} };', BEHAVIOR_API_TYPES)).toBe('AnimatorEventRecord');
   });
 });

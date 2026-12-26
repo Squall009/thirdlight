@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 
 import { DESCRIPTORS, HANDLE_KINDS, validateContentV4, validateSceneV4, type FieldDescriptor } from '@thirdlight/project-model';
 import { applyMutation, createCommandState, type CommandState, type ContentDocument } from '@thirdlight/commands';
-import { commitValue, deletePoint, dragGrip, gripsOf, handleShapesOf, insertPoint, type HandleShape, type P3 } from '@thirdlight/editor/handles';
+import { commitValue, deletePoint, dragGrip, gripsOf, handleShapesOf, insertPoint, linesOf, type HandleShape, type P3 } from '@thirdlight/editor/handles';
 import { copyAt, copyCount, withCopy, withoutCopy } from '@thirdlight/editor/instance-copies';
 
 type Any = any;
@@ -135,6 +135,25 @@ describe('the Scene-view handles over the real registry and commands', () => {
     expect(gripsOf(shape).map((g) => [g.id, g.at, g.drag])).toEqual([['right', p3(1, 0), 'axis'], ['left', p3(-1, 0), 'axis']]);
     s = dragAndStore(s, sill, 'ledge', 'length', 'right', p3(1.52, 0.3), true, (v) => expect(v).toEqual({ length: 3.05 }));
     s = dragAndStore(s, sill, 'ledge', 'length', 'left', p3(-0.01, 0), true, (v) => expect(v).toEqual({ length: 0.2 }));
+  });
+
+  it('view: how far somebody sees is dragged ahead of them, how wide at the end of its rim, on 5° steps', () => {
+    let s = fresh();
+    s = must(s, 'createEntity', { parentId: null, kind: 'group', name: 'Watch', components: { senses: { sight: 10, angle: 90 } } }, 'watch');
+    const watch = s.scene.entities.at(-1).id;
+    const shape = handleShapesOf(projected(s, watch), DESCRIPTORS).find((x) => x.kind === 'view')!;
+    expect(shape.frame).toBe('rotation');
+    const [far, side] = gripsOf(shape);
+    expect([far!.id, far!.at, far!.drag, side!.id, side!.drag]).toEqual(['far', p3(0, 0, 10), 'axis', 'side', 'level']);
+    expect([side!.at.x, side!.at.z].map((v) => Math.round(v * 1000) / 1000)).toEqual([7.071, 7.071]);
+    // The fan on the ground: from the object, along its rim and back.
+    const [fan] = linesOf(shape);
+    expect([fan![0], fan!.at(-1)]).toEqual([p3(0, 0, 0), p3(0, 0, 0)]);
+    expect(fan!.slice(1, -1).every((q) => Math.abs(Math.hypot(q.x, q.z) - 10) < 1e-9 && q.y === 0)).toBe(true);
+    s = dragAndStore(s, watch, 'senses', 'view', 'far', p3(0.4, 0, 12.02), true, (v) => expect(v).toEqual({ sight: 12, angle: 90 }));
+    // Behind it: more than half of what is round it.
+    s = dragAndStore(s, watch, 'senses', 'view', 'side', p3(5, 0, -5.3), true, (v) => expect(v).toEqual({ sight: 12, angle: 275 }));
+    dragAndStore(s, watch, 'senses', 'view', 'far', p3(0, 0, -3), true, (v) => expect(v).toEqual({ sight: 0, angle: 275 }));
   });
 
   it('the step-up and ledge heights above the capsule\'s feet', () => {

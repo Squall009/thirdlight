@@ -102,6 +102,8 @@ interface Page {
   readonly placed: Placed[];
   readonly poses: Map<string, AnimatorPoseLike>;
   readonly camera: THREE.PerspectiveCamera;
+  /** The moment the frame draws (s). */
+  readonly clock: { seconds: number };
 }
 
 const entityOf = (p: Placed): { id: string; components: Record<string, unknown> } => ({ id: p.id, components: { model: { asset: { assetId: p.asset } }, ...p.components } });
@@ -115,11 +117,12 @@ async function page(placed: Placed[]): Promise<Page> {
   const batcher = createAutoBatcher(scene, { merging: 'off', viewCull, park: (o, on) => graph.park(o, on) });
   graph.setMembership(batcher);
   const pool = new SkinPalettes();
+  const clock = { seconds: 0 };
   const opts = {
     snapshot: { scene: { schemaVersion: 4, entities: placed.map(entityOf) } },
     models: { assets: ROWS, animation: [], resolveBytes: (assetId: string) => Promise.resolve(FILES[assetId]!.slice().buffer) },
     modelsLoader: createGltfLoaderPort(),
-    runtime: { animatorPoses: () => poses, getDiagnostics: () => ({ ok: true, diagnostics: { stepIndex: 0 } }) },
+    runtime: { animatorPoses: () => poses, get drawnSeconds() { return clock.seconds; }, getDiagnostics: () => ({ ok: true, diagnostics: { stepIndex: 0 } }) },
   } as unknown as SceneAdapterOptions;
   const models = new AdapterModels(opts, {
     graph,
@@ -145,16 +148,17 @@ async function page(placed: Placed[]): Promise<Page> {
   camera.position.set(0, 1.6, 0);
   camera.lookAt(0, 1.6, -1);
   camera.updateMatrixWorld();
-  return { models, graph, batcher, viewCull, pool, placed, poses, camera };
+  return { models, graph, batcher, viewCull, pool, placed, poses, camera, clock };
 }
 
-function viewsOf(camera: THREE.Camera): PoseViews {
+function viewsOf(camera: THREE.PerspectiveCamera): PoseViews {
   const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-  return { frustum, keyCover: KEY, lights: [] };
+  return { frustum, keyCover: KEY, lights: [], lens: { camera, lines: 1080 } };
 }
 
 /** One frame at `t` as the adapter's: the world placed, the poses, the levels, the batches, the palettes, the view. */
 function frame(p: Page, t: number): PooledCharacterCounts {
+  p.clock.seconds = t;
   for (const [i, c] of p.placed.entries()) {
     p.graph.world.setLocal(c.id, c.at, [0, 0, 0, 1], c.scale ?? [1, 1, 1]);
     // Each at its own time of its own clip.
@@ -223,9 +227,10 @@ describe('a crowd of ordinary models with bones', () => {
     const counts = frame(p, 0.2);
     expect(p.models.skipped.size).toBe(40);
     expect(counts).toMatchObject({ characters: 70, posesWritten: 30, batches: 2, uploadedBytes: 30 * PALETTE_BYTES });
-    // The clock stands (a paused game): the other half catches up once, then nothing moves.
-    expect(frame(p, 0.2).uploadedBytes).toBe(30 * PALETTE_BYTES);
-    expect(frame(p, 0.2)).toMatchObject({ posesWritten: 30, uploadedBytes: 0 });
+    // The clock stands (a paused game): nobody is posed, the other half catches up once, then nothing moves.
+    expect(frame(p, 0.2)).toMatchObject({ posesWritten: 0, uploadedBytes: 30 * PALETTE_BYTES });
+    expect(frame(p, 0.2)).toMatchObject({ posesWritten: 0, uploadedBytes: 0 });
+    expect(p.models.poseCounts()).toEqual({ posed: 0, skipped: 40, kept: 30, occluded: 0 });
     p.models.dispose();
     p.batcher.dispose();
   });
@@ -256,6 +261,13 @@ describe('a crowd of ordinary models with bones', () => {
     for (const c of p.placed) for (const d of drawsOf(p, [c.id])) if (d !== null) byDraw.set(d, [...(byDraw.get(d) ?? []), c.id]);
     expect([...byDraw.values()]).toEqual([['a0', 'a1'], ['b0', 'b1', 'b2'], ['c0']]);
     expect(counts.posesWritten).toBe(6);
+    // The view goes to the one that was too far away, in a game that is paused: posed before, it is written as it is first drawn.
+    p.camera.position.z = -247;
+    p.camera.updateMatrixWorld();
+    expect(frame(p, 0.1)).toMatchObject({ posesWritten: 1 });
+    expect(p.models.skipped.has('gone')).toBe(true);
+    expect(drawsOf(p, ['gone']).has(null)).toBe(true);
+    expect(skinnedOf(p, 'gone').filter((m) => p.batcher.drawOf(m) !== null)).toHaveLength(1);
     p.models.dispose();
     p.batcher.dispose();
   });
@@ -320,7 +332,7 @@ describe('a crowd of ordinary models with bones', () => {
     expect([...drawsOf(p, ['k0'])].map((d) => (d!.userData[VIEW_CULL_KEY] as AttributeInstancedMesh).morphBases)).toEqual([null, null]);
     // A paused game's faces and bones cost no upload once both halves have them.
     frame(p, 0.3);
-    expect(frame(p, 0.3)).toMatchObject({ posesWritten: 60, uploadedBytes: 0 });
+    expect(frame(p, 0.3)).toMatchObject({ posesWritten: 0, uploadedBytes: 0 });
     p.models.dispose();
     expect(p.pool.counts()).toMatchObject({ characters: 0, used: 0, bytes: 0 });
     p.batcher.dispose();

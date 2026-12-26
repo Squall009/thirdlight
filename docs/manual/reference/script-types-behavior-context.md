@@ -106,6 +106,8 @@ export interface BehaviorContext {
   readonly nav?: BehaviorNav;
   /** Objects that walk to places by themselves (the `walker` component): sending them, and what they do. */
   readonly walker?: BehaviorWalker;
+  /** Objects that notice others by themselves (the `senses` component): whom they see, hear and remember. */
+  readonly senses?: BehaviorSenses;
   /**
    * The fluids of the loaded voxel worlds — the fluid at a point (depth, surface height with its waves, flow), the first
    * surface a ray crosses, and the objects that went in or came out. Optional like `voxels`.
@@ -256,7 +258,7 @@ export interface BehaviorContext {
  *
  * Callbacks run inside the step's intent phase, before the instance's `step`,
  * in a fixed order: `onEnable`/`onDisable`, then `onTriggerEnter`/`onTriggerExit`,
- * `onContact`, `onImpact`, `onMessage`, `onUiEvent`, `onAnimatorEvent` (each in
+ * `onContact`, `onImpact`, `onWalk`, `onNotice`, `onHear`, `onMessage`, `onUiEvent`, `onAnimatorEvent` (each in
  * the order the events happened); the scripts of objects that left the game get
  * `onDisable` and `onDestroy` first. They report the same events `ctx.events`,
  * `ctx.messages` and `ctx.ui` list (those lists stay), so a replay runs them alike.
@@ -287,6 +289,12 @@ export interface BehaviorSpec<State = unknown, Prepared = unknown> {
   onContact?(state: State, event: ContactEventRecord, ctx: BehaviorContext): void;
   /** An object this script owns (its object, one below it, or one named by its object properties) hit something, or was hit, in the last step: a physics body harder than its `impactSpeed`, or anything such a body ran into. */
   onImpact?(state: State, event: ImpactEventRecord, ctx: BehaviorContext): void;
+  /** A walker this script owns got where it was sent (`type: 'arrived'`), or finds no way there (`'blocked'`), in the last step. */
+  onWalk?(state: State, event: WalkEventRecord, ctx: BehaviorContext): void;
+  /** Somebody this script owns, with senses, noticed somebody (`type: 'noticed'`), lost sight of them (`'lost'`) or forgot them (`'forgotten'`) in the last step. */
+  onNotice?(state: State, event: NoticeEventRecord, ctx: BehaviorContext): void;
+  /** Somebody this script owns, with senses, heard a noise in the last step. */
+  onHear?(state: State, event: HeardEventRecord, ctx: BehaviorContext): void;
   /** A message sent in the last step to every script or to this object (`ctx.messages.send`). */
   onMessage?(state: State, message: BehaviorMessage, ctx: BehaviorContext): void;
   /** A UI event of this step (a button, a submitted input, a document shown or hidden). */
@@ -524,6 +532,8 @@ export interface GameplaySettings {
   audio_voices?: number;
   music_fade_s?: number;
   animation_crossfade_s?: number;
+  /** m along the ground: how far from a player or a camera animators run in every step, not a few times a second (absent: `ANIMATION_RANGE_DEFAULT`). */
+  animation_range_m?: number;
   /** The renderer backend (0 WebGL legacy, 1 auto, 2 WebGPU, 3 WebGL 2; absent: 0). */
   render_backend?: number;
   /** Where the simulation runs in Play and the export (1 a worker, 2 the page's main thread; absent: 1). */

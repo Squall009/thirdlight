@@ -5,8 +5,8 @@
  * The encoder sends only what changed since the last frame: each entity's
  * last two finished steps as one transferred `Float64Array` (all entities, or
  * only the ones that changed when few did), the committed game view when a step committed a new one, the
- * hidden/fading entities, animator poses, sprites' pictures, counters and the save state when
- * they differ, the scene set when the runtime rebuilt it (entities only for a
+ * animators' poses and the sprites' pictures that are not those the page has, the hidden/fading
+ * entities, counters and the save state when they differ, the scene set when the runtime rebuilt it (entities only for a
  * batch the page does not have yet), and the queued audio and effect requests.
  * With shared memory (a cross-origin-isolated page) the transforms go through
  * a two-slot SharedArrayBuffer instead: the page has at most one frame in
@@ -21,6 +21,7 @@
  */
 import { AUDIO_MAX_QUEUED_COMMANDS, clampAlpha, DEFAULT_FIXED_STEP_HZ, EFFECT_MAX_QUEUED_REQUESTS, interpolateTransformInto, materialChangeKey, type TransformState } from '@thirdlight/runtime';
 import { applyUiOutputToModel, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type CameraViewInfo, type Runtime, type RuntimeDiagnostics, type RuntimeDiagnosticsHead, type SceneSetView, type PointerSample, type UiOutput, type UiShownDocument, type ModeView, type PlayerView, type SpritePicture, type WrittenVisuals } from '@thirdlight/runtime';
+import { PosesSent } from './poses-sent';
 import { CAMERA_POSE_FLOATS, STEP_PAIR_STRIDE, TRANSFORM_STRIDE, type FrameState, type SceneEntities, type SceneSetWire } from './sim-protocol';
 import { deepFreeze, threadProfiler } from '@thirdlight/shared';
 
@@ -67,7 +68,8 @@ export class FrameEncoder {
   /** The cut-away state last sent (the runtime hands out a new object only when it changes). */
   /** The look overrides last sent ('': none). */
   private looksKey = '';
-  private posesKey = '';
+  /** The animators' poses the page has. */
+  private readonly poses = new PosesSent();
   private countersKey = '';
   /** The objects' health and the listed scene last sent. */
   private healthsKey = '';
@@ -311,15 +313,9 @@ export class FrameEncoder {
         out.looks = entries;
       }
     }
-    const posesMap = (rt as { animatorPoses?: () => ReadonlyMap<string, AnimatorPose> }).animatorPoses?.();
-    if (posesMap !== undefined && (posesMap.size > 0 || this.posesKey !== '')) {
-      const poses = [...posesMap].map(([id, p]) => [id, p] as const);
-      const key = poses.length === 0 ? '' : JSON.stringify(poses);
-      if (key !== this.posesKey) {
-        this.posesKey = key;
-        out.poses = poses;
-      }
-    }
+    const posesNow = (rt as { animatorPoses?: () => ReadonlyMap<string, AnimatorPose> }).animatorPoses?.();
+    const poses = posesNow === undefined ? [] : this.poses.changes(posesNow);
+    if (poses.length > 0) out.poses = poses;
     const counters = rt.gameCounters?.();
     if (counters !== undefined) {
       const key = JSON.stringify(counters);
@@ -605,7 +601,7 @@ export class FrameMirror {
   swapEntities: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map();
   /** The look overrides. */
   looks: ReadonlyMap<string, { readonly emissive?: string; readonly emissiveIntensity?: number; readonly tint?: string }> = new Map();
-  poses: ReadonlyMap<string, AnimatorPose> = new Map();
+  readonly poses = new Map<string, AnimatorPose>();
   counters: { counters: Record<string, number>; health: { current: number; max: number } | null } = { counters: {}, health: null };
   /** Every object's health; the listed scene entry. */
   healths: Readonly<Record<string, { readonly current: number; readonly max: number }>> = {};
@@ -856,7 +852,10 @@ export class FrameMirror {
     }
     if (s.swaps !== undefined) this.swapEntities = new Map(s.swaps.entities);
     if (s.looks !== undefined) this.looks = new Map(s.looks);
-    if (s.poses !== undefined) this.poses = new Map(s.poses);
+    for (const [id, p] of s.poses ?? []) {
+      if (p === null) this.poses.delete(id);
+      else this.poses.set(id, p);
+    }
     if (s.counters !== undefined) this.counters = s.counters;
     if (s.healths !== undefined) this.healths = s.healths;
     if (s.listed !== undefined) this.listed = s.listed;
