@@ -44,7 +44,7 @@ export interface AnimatorPoseLike {
   readonly clips: readonly AnimatorPoseClipLike[];
   /** Override layers, in order (absent = the base layer only). */
   readonly layers?: readonly { readonly mask: readonly string[]; readonly weight: number; readonly clips: readonly AnimatorPoseClipLike[] }[];
-  /** Morph target weights by target name (the model's meshes that have that target). */
+  /** Morph target weights by target name (the model's meshes that have that target, and its worn parts'). */
   readonly morphs?: Readonly<Record<string, number>>;
   /** Bones put in their place after the clips: their own rotation, and translation where one is given. */
   readonly placed?: readonly { readonly node: string; readonly translation?: readonly number[]; readonly rotation: readonly number[] }[];
@@ -67,6 +67,8 @@ export interface AnimatorPlayer {
   readonly placed: number;
   /** These nodes' own world matrices are read once they are placed (asked again when what hangs on them changed). */
   read(nodes: Iterable<THREE.Object3D>): void;
+  /** The model draws other meshes now (a part was put on or taken off): those with morph targets are looked for again, and take the last pose's weights. */
+  remeshed(): void;
   /**
    * Named nodes of the model as drawn now (after the clips and the look-at
    * turn); absent names are left out. Without names: its bones (the first 64).
@@ -231,11 +233,13 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
   };
 
   // ---- Morph target weights ----------------------------------------------
-  /** The meshes with morph targets (found once). */
+  /** The meshes with morph targets (null: to be looked for). */
   let morphMeshes: THREE.Mesh[] | null = null;
-  /** The target names the last pose set (a name that goes away returns to 0). */
+  /** What the last pose set, and by which target names (a name that goes away returns to 0). */
+  let morphsNow: AnimatorPoseLike['morphs'];
   let morphNames: string[] = [];
-  const applyMorphs = (morphs: Readonly<Record<string, number>> | undefined): void => {
+  const applyMorphs = (morphs: AnimatorPoseLike['morphs']): void => {
+    morphsNow = morphs;
     if (morphs === undefined && morphNames.length === 0) return;
     if (morphMeshes === null) {
       morphMeshes = [];
@@ -278,6 +282,10 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
       return model.count;
     },
     read: (nodes) => model.read(nodes),
+    remeshed() {
+      morphMeshes = null;
+      applyMorphs(morphsNow);
+    },
     nodePoses(names) {
       const out: Record<string, RenderedNodePose> = {};
       model.place();

@@ -183,6 +183,12 @@ export function shareRigSkeleton(glbRoot: THREE.Object3D, fileSkins?: readonly M
 /** What a rig's palette is checked against: names and inverse binds (an instance's, or the file's own). */
 export type PaletteBinds = Pick<RigPalette, 'inverses' | 'names' | 'byName'>;
 
+/** The morph targets of a part's piece (its primitives' and levels' alike): their places in the list by name, and their weights as its file has them. */
+export interface PartFace {
+  readonly names: Record<string, number>;
+  readonly rest: readonly number[];
+}
+
 /** One primitive of a prepared part, with its level of detail (`<piece>_LOD<n>`; 0 when it has none). */
 export interface PreparedPartMesh extends PieceLevel {
   readonly name: string;
@@ -193,6 +199,8 @@ export interface PreparedPartMesh extends PieceLevel {
   readonly bindMatrix: THREE.Matrix4;
   readonly castShadow: boolean;
   readonly receiveShadow: boolean;
+  /** Its morph targets (null: it has none). */
+  readonly face: PartFace | null;
 }
 
 /** A part ready to be worn on one rig. */
@@ -240,9 +248,18 @@ export function preparePart(partRoot: THREE.Object3D, palette: PaletteBinds): Pa
   }
   const bounds = new THREE.Box3();
   for (const p of pieces.values()) bounds.union(p.finest);
+  const faces = new Map<string, PartFace>();
+  const faceOf = (mesh: THREE.SkinnedMesh, piece: string): PartFace | null => {
+    const { morphTargetDictionary: names = {}, morphTargetInfluences: rest = [] } = mesh;
+    if (rest.length === 0) return null;
+    const key = JSON.stringify([piece, Object.entries(names)]);
+    let face = faces.get(key);
+    if (face === undefined) faces.set(key, (face = { names, rest: [...rest] }));
+    return face;
+  };
   const out = bound.map(({ mesh, geometry, bindMatrix, at }): PreparedPartMesh => {
     const { levels, finest } = pieces.get(at.piece)!;
-    return { name: mesh.name, geometry, material: mesh.material, bindMatrix, castShadow: mesh.castShadow, receiveShadow: mesh.receiveShadow, level: at.level, levels, error: levelErrorIn(finest, at.level, at.extras) };
+    return { name: mesh.name, geometry, material: mesh.material, bindMatrix, castShadow: mesh.castShadow, receiveShadow: mesh.receiveShadow, face: faceOf(mesh, at.piece), level: at.level, levels, error: levelErrorIn(finest, at.level, at.extras) };
   });
   return { ok: true, part: { meshes: out, bounds } };
 }
@@ -253,13 +270,23 @@ function commonTransform(skeleton: THREE.Skeleton, palette: PaletteBinds): { ok:
   return fit.ok ? { ok: true, c: new THREE.Matrix4().fromArray(fit.c), map: fit.map } : fit;
 }
 
-/** One primitive of a prepared part as a character wears it: a skinned mesh on the character's skeleton (sharing the geometry; `material` given). */
-export function wearPartMesh(p: PreparedPartMesh, rig: RigSkeleton, material: THREE.Material | THREE.Material[]): THREE.SkinnedMesh {
+/** The weights of one wearer's morph targets, a list for each face of what it wears. */
+export type WornFaces = Map<PartFace, number[]>;
+
+/** One primitive of a prepared part as a character wears it: a skinned mesh on the character's skeleton (sharing the geometry; `material` given), its face one with the piece's others (`faces`). */
+export function wearPartMesh(p: PreparedPartMesh, rig: RigSkeleton, material: THREE.Material | THREE.Material[], faces: WornFaces): THREE.SkinnedMesh {
   const mesh = new THREE.SkinnedMesh(p.geometry, material);
   mesh.name = p.name;
   mesh.castShadow = p.castShadow;
   mesh.receiveShadow = p.receiveShadow;
   mesh.bind(rig.skeleton, p.bindMatrix);
+  const { face } = p;
+  if (face !== null) {
+    let weights = faces.get(face);
+    if (weights === undefined) faces.set(face, (weights = [...face.rest]));
+    mesh.morphTargetDictionary = face.names;
+    mesh.morphTargetInfluences = weights;
+  }
   return mesh;
 }
 
@@ -267,6 +294,7 @@ export function wearPartMesh(p: PreparedPartMesh, rig: RigSkeleton, material: TH
 export function wearPart(part: PreparedPart, rig: RigSkeleton, name: string): THREE.Group {
   const group = new THREE.Group();
   group.name = name;
-  for (const p of part.meshes) group.add(wearPartMesh(p, rig, p.material));
+  const faces: WornFaces = new Map();
+  for (const p of part.meshes) group.add(wearPartMesh(p, rig, p.material, faces));
   return group;
 }

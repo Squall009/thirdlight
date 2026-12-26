@@ -156,7 +156,10 @@ export class AdapterModels {
       staticShadows: host.staticShadows ?? null,
       ...(host.impostors !== undefined ? { impostors: host.impostors } : {}),
       onRepainted: (entityId: string) => host.repainted(entityId),
-      onAttached: (entityId: string, root: THREE.Object3D) => host.attached(entityId, root),
+      onAttached: (entityId: string, root: THREE.Object3D) => {
+        this.animatorPlayers.get(entityId)?.playing?.player.remeshed();
+        host.attached(entityId, root);
+      },
       // A model's shared draws are a loose object of the scene (no entity of their own).
       ...(opts.shareRows !== false ? { placeShared: (root: THREE.Object3D, shown: boolean) => (shown ? graph.listStatic(root) : graph.unlistStatic(root)) } : {}),
       sharedChanged: (root: THREE.Object3D) => host.sharedChanged?.(root),

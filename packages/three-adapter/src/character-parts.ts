@@ -19,6 +19,8 @@
  * - One bounding sphere per character (the rig's bind bounds joined with its
  *   parts', with {@link CHARACTER_SPHERE_MARGIN}) on every skinned mesh of it,
  *   so the character is culled whole, never a part alone.
+ * - A part's morph targets are the character's, as the rig's own are: the
+ *   animator sets the weights of every mesh it finds under the root, by name.
  * - A part that cannot be worn (bones the rig lacks, binds that do not fit,
  *   made for another rig) draws nothing and is listed in `failures()`.
  * - A character is on the palette pool as every placed model with bones is
@@ -30,7 +32,7 @@ import * as THREE from 'three';
 
 import { batchRefusal } from './batching';
 import { buildCharacterLod, characterDrawn, copySkinned, drawsOf, takeRigMeshes, type CharacterLodMember, type RigLodMesh } from './character-lod';
-import { preparePart, rigSkeletonOf, shareRigSkeleton, wearPartMesh, type PartPrepareResult, type PreparedPart, type RigSkeleton } from './model-parts';
+import { preparePart, rigSkeletonOf, shareRigSkeleton, wearPartMesh, type PartPrepareResult, type PreparedPart, type RigSkeleton, type WornFaces } from './model-parts';
 import { growByBind } from './pieces';
 import type { PooledCharacters } from './pooled-characters';
 import { CHARACTER_SPHERE_MARGIN } from './skinned-spheres';
@@ -129,6 +131,8 @@ interface Worn {
   readonly part: PreparedPart;
   /** The material copies it draws with, by the part file's material. */
   readonly clones: Map<THREE.Material, THREE.Material>;
+  /** What its morph targets weigh, kept as long as it is worn. */
+  readonly faces: WornFaces;
   /** Its meshes in the character's LOD now (every level), and their material applies' undos. */
   meshes: THREE.SkinnedMesh[];
   undos: (() => void)[];
@@ -245,7 +249,7 @@ export function createCharacterParts(ctx: CharacterPartsContext): CharacterParts
     for (const [slot, w] of c.worn) {
       for (const p of w.part.meshes) {
         members.push({ level: p.level, levels: p.levels, error: p.error, make: () => {
-          const mesh = wearPartMesh(p, c.rig, Array.isArray(p.material) ? p.material.map((m) => materialOf(w, m)) : materialOf(w, p.material));
+          const mesh = wearPartMesh(p, c.rig, Array.isArray(p.material) ? p.material.map((m) => materialOf(w, m)) : materialOf(w, p.material), w.faces);
           mesh.userData[CHARACTER_PART_KEY] = slot;
           w.meshes.push(mesh);
           return mesh;
@@ -289,7 +293,7 @@ export function createCharacterParts(ctx: CharacterPartsContext): CharacterParts
         if (resource === undefined) continue;
         const part = wearable(c, s.asset, resource);
         takeOff(c, slot);
-        if (part !== null) c.worn.set(slot, { assetId: s.asset, part, clones: new Map(), meshes: [], undos: [], castShadow });
+        if (part !== null) c.worn.set(slot, { assetId: s.asset, part, clones: new Map(), faces: new Map(), meshes: [], undos: [], castShadow });
         changed = true;
       }
       if (changed) layout(c);

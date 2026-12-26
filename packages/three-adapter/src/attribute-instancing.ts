@@ -24,6 +24,7 @@ import * as THREE from 'three';
 import { RenderObjectRefreshType } from 'three';
 import { add, attribute, Fn, instanceIndex, mat3, mat4, normalLocal, positionLocal, positionPrevious, storage, tangentLocal, transformNormal, uint, uniform, vec3 } from 'three/tsl';
 import { NodeMaterial, StorageBufferAttribute, type NodeBuilder } from 'three/webgpu';
+import { morphed } from './batch-morphs';
 import { disposeSharingGeometry } from './dispose';
 import type { N } from './effects-tsl';
 import { instanceSphereBounds } from './instance-prepare';
@@ -80,6 +81,14 @@ const ROW_NUMBER_FLOAT = PALETTE_BASE_FLOAT;
  */
 export const LAST_PLACE_ATTRIBUTE = 'tlLastPlace';
 const LAST_PLACE_FLOAT = PALETTE_BASE_FLOAT;
+
+/**
+ * The marker of a skinned batch whose geometry has morph targets: a view of each matrix's float 15 (the last column's
+ * `w`), where the base of the member's weights in the palette pool rides (batch-morphs.ts). Its build moves each vertex
+ * by them before it skins it.
+ */
+export const MORPH_BASE_ATTRIBUTE = 'tlMorphBase';
+const MORPH_BASE_FLOAT = 15;
 
 /** The columns' names. */
 const COLUMNS = [0, 1, 2, 3].map((i) => `${INSTANCE_MATRIX_ATTRIBUTE}${i}`);
@@ -287,11 +296,21 @@ const applyPoolSkinning = Fn((builder: NodeBuilder) => {
   const joints = attribute('skinIndex', 'uvec4') as unknown as Nd;
   const weights = attribute('skinWeight', 'vec4') as unknown as Nd;
   const b = builder as unknown as { needsPreviousData?: () => boolean; hasGeometryAttribute?: (name: string) => boolean };
+  const hasNormal = b.hasGeometryAttribute?.('normal') === true;
+  const morphs: N | null = geometryOfBuild(builder)?.getAttribute(MORPH_BASE_ATTRIBUTE) === undefined ? null : uint((instanceColumn(3) as N).w);
   // As three: the previous position first, from the vertex as it came.
-  if (b.needsPreviousData?.() === true) (positionPrevious as unknown as { assign(v: unknown): void }).assign(skinnedPosition(jointMatrices(base, joints, true), positionPrevious, weights));
+  if (b.needsPreviousData?.() === true) {
+    const before = morphs === null ? positionPrevious : morphed(morphs, true, positionPrevious, null).position;
+    (positionPrevious as unknown as { assign(v: unknown): void }).assign(skinnedPosition(jointMatrices(base, joints, true), before, weights));
+  }
+  if (morphs !== null) {
+    const moved = morphed(morphs, false, positionLocal, hasNormal ? normalLocal : null);
+    (positionLocal as unknown as { assign(v: unknown): void }).assign(moved.position);
+    if (hasNormal) (normalLocal as unknown as { assign(v: unknown): void }).assign(moved.normal);
+  }
   const now = jointMatrices(base, joints, false);
   (positionLocal as unknown as { assign(v: unknown): void }).assign(skinnedPosition(now, positionLocal, weights));
-  if (b.hasGeometryAttribute?.('normal') !== true) return;
+  if (!hasNormal) return;
   const w = weights as unknown as { x: { mul(v: unknown): unknown }; y: { mul(v: unknown): unknown }; z: { mul(v: unknown): unknown }; w: { mul(v: unknown): unknown } };
   const skinMatrix = (add(w.x.mul(now[0]) as never, w.y.mul(now[1]) as never, w.z.mul(now[2]) as never, w.w.mul(now[3]) as never) as unknown as { mul(v: unknown): unknown }).mul(skinDrawBind);
   const turn = mat3(skinMatrix as never) as unknown as { mul(v: unknown): unknown };
@@ -404,10 +423,11 @@ export function culledCopiesSupported(): boolean {
  * three's `NodeMaterial.setupPosition` applies morphs, skinning,
  * displacement and an `InstancedMesh`'s matrices, then the material's
  * `positionNode`; the columns are applied first here, which is the same for
- * the geometry that carries them (batches take no morphed or displaced mesh,
- * and a skinned member only from the palette pool — `batchRefusal`). A
- * skinned batch's build skins from the pool instead (three skins only a
- * `SkinnedMesh`, which a batch's draw is not).
+ * the geometry that carries them (batches take no displaced mesh, and a
+ * skinned or morphed member only from the palette pool — `batchRefusal`). A
+ * skinned batch's build morphs and skins from the pool instead (three skins
+ * only a `SkinnedMesh`, which a batch's draw is not, and the draw's geometry
+ * names no morph targets).
  */
 export function installAttributeInstancing(): void {
   if (installed) return;
@@ -578,6 +598,8 @@ export interface AttributeInstancedMesh extends ViewCullable, CullableCopies {
   readonly surfaceSlots: Float32Array | null;
   /** Each slot's palette base (its character's first matrix in the pool), `capacity` long, on a draw made `paletteBases` (else null): written beside the matrices as the paint slots are. */
   readonly paletteBases: Float32Array | null;
+  /** The base of each slot's morph weights in the pool, `capacity` long, on a draw made `morphBases` (else null): written beside the matrices as the paint slots are. */
+  readonly morphBases: Float32Array | null;
   /** The number of each slot's row of values, `capacity` long, on a draw made `rowNumbers` (else null): written beside the matrices as the paint slots are. */
   readonly rowNumbers: Float32Array | null;
   /** The number of each slot's row among the last places (0: it stands), `capacity` long, on a draw made `lastPlaces` (else null): written beside the matrices as the paint slots are. */
@@ -691,6 +713,8 @@ export interface AttributeInstancingOptions {
   readonly surfaceSlots?: boolean;
   /** The instances are skinned from the palette pool at the bases they carry (`paletteBases`; a draw of its own program). */
   readonly paletteBases?: boolean;
+  /** Such instances also have morph targets, their weights at the bases they carry (`morphBases`; a draw of its own program). */
+  readonly morphBases?: boolean;
   /** The instances' material reads a row of values each, by the number they carry (`rowNumbers`). */
   readonly rowNumbers?: boolean;
   /** The instances may move, and where they were drawn last is told by the rows they carry (`lastPlaces`; a draw of its own program under motion vectors). */
@@ -702,25 +726,25 @@ export interface AttributeInstancingOptions {
   readonly sphere?: THREE.Sphere;
 }
 
-/** What rides in each copy's spare floats, as the draw's options ask (paint and surface-cache slots, palette bases, row numbers, last places). */
-export type Riders = Pick<AttributeInstancedMesh, 'paintSlots' | 'surfaceSlots' | 'paletteBases' | 'rowNumbers' | 'lastPlaces'>;
+/** What rides in each copy's spare floats, as the draw's options ask (paint and surface-cache slots, palette and morph bases, row numbers, last places). */
+export type Riders = Pick<AttributeInstancedMesh, 'paintSlots' | 'surfaceSlots' | 'paletteBases' | 'morphBases' | 'rowNumbers' | 'lastPlaces'>;
 
 function makeRiders(capacity: number, o: AttributeInstancingOptions): Riders {
   const slots = (on: boolean | undefined): Float32Array | null => (on === true ? new Float32Array(capacity) : null);
-  return { paintSlots: slots(o.painted), surfaceSlots: slots(o.surfaceSlots), paletteBases: slots(o.paletteBases), rowNumbers: slots(o.rowNumbers), lastPlaces: slots(o.lastPlaces) };
+  return { paintSlots: slots(o.painted), surfaceSlots: slots(o.surfaceSlots), paletteBases: slots(o.paletteBases), morphBases: slots(o.morphBases), rowNumbers: slots(o.rowNumbers), lastPlaces: slots(o.lastPlaces) };
 }
 
 /** The riders in their copies' spare floats, copied with them (`order`: the slot each place draws). */
 export function writeRiders(target: Float32Array, at: number, n: number, riders: Riders, order?: Uint32Array): void {
-  for (const [slots, float] of [[riders.paintSlots, PAINT_SLOT_FLOAT], [riders.surfaceSlots, SURFACE_SLOT_FLOAT], [riders.paletteBases, PALETTE_BASE_FLOAT], [riders.rowNumbers, ROW_NUMBER_FLOAT], [riders.lastPlaces, LAST_PLACE_FLOAT]] as const) {
+  for (const [slots, float] of [[riders.paintSlots, PAINT_SLOT_FLOAT], [riders.surfaceSlots, SURFACE_SLOT_FLOAT], [riders.paletteBases, PALETTE_BASE_FLOAT], [riders.morphBases, MORPH_BASE_FLOAT], [riders.rowNumbers, ROW_NUMBER_FLOAT], [riders.lastPlaces, LAST_PLACE_FLOAT]] as const) {
     if (slots === null) continue;
     for (let i = 0; i < n; i += 1) target[(at + i) * INSTANCE_MATRIX_FLOATS + float] = slots[order === undefined ? i : order[i]!]!;
   }
 }
 
-/** The markers of the riders a draw's programs tell apart (paint, palette bases, last places), views of their floats (never read). */
+/** The markers of the riders a draw's programs tell apart (paint, palette and morph bases, last places), views of their floats (never read). */
 function addRiderMarkers(geometry: THREE.BufferGeometry, buffer: THREE.InterleavedBuffer, riders: Riders, columns: THREE.InterleavedBufferAttribute[]): void {
-  for (const [slots, name, float] of [[riders.paintSlots, PAINT_SLOT_ATTRIBUTE, PAINT_SLOT_FLOAT], [riders.paletteBases, PALETTE_BASE_ATTRIBUTE, PALETTE_BASE_FLOAT], [riders.lastPlaces, LAST_PLACE_ATTRIBUTE, LAST_PLACE_FLOAT]] as const) {
+  for (const [slots, name, float] of [[riders.paintSlots, PAINT_SLOT_ATTRIBUTE, PAINT_SLOT_FLOAT], [riders.paletteBases, PALETTE_BASE_ATTRIBUTE, PALETTE_BASE_FLOAT], [riders.morphBases, MORPH_BASE_ATTRIBUTE, MORPH_BASE_FLOAT], [riders.lastPlaces, LAST_PLACE_ATTRIBUTE, LAST_PLACE_FLOAT]] as const) {
     if (slots === null) continue;
     const marker = new THREE.InterleavedBufferAttribute(buffer, 1, float);
     geometry.setAttribute(name, marker);

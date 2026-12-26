@@ -134,6 +134,32 @@ describe('applyLodGroups', () => {
     expect(lod.levels.map((l) => l.distance)).toEqual([0, expect.closeTo(lodDistanceForSize(r, LOD_ERROR_SCREEN / 0.005), 6), expect.closeTo(lodSwitchDistance(r, 2), 6)]);
   });
 
+  it('the levels of a piece keep one face: weights said of the finest one\'s are those of whichever is drawn', () => {
+    const head = (name: string, targets: Record<string, number>): THREE.Mesh => {
+      const m = boxMesh(name, 1, 1);
+      m.geometry.morphTargetsRelative = true;
+      m.geometry.morphAttributes.position = Object.keys(targets).map(() => m.geometry.getAttribute('position').clone());
+      m.updateMorphTargets();
+      return Object.assign(m, { morphTargetDictionary: targets });
+    };
+    const root = new THREE.Group();
+    // A node of several primitives is a group of them: skin and lashes, each with weights of its own.
+    const level = (n: number, ...meshes: THREE.Mesh[]): THREE.Group => Object.assign(new THREE.Group().add(...meshes), { name: `head_LOD${n}` });
+    const names = { smile: 0, blink: 1 };
+    const [skin, lashes, eyes] = [head('skin', names), head('lashes', names), head('eyes', { blink: 0 })];
+    const near = [skin, lashes, eyes];
+    const far = [head('skin1', names), head('lashes1', names), head('tongue', { smile: 0 }), boxMesh('hair', 1, 1)];
+    const rock = boxMesh('rock_LOD0', 1, 1);
+    root.add(level(0, ...near), level(1, ...far), rock, boxMesh('rock_LOD1', 1, 1));
+    applyLodGroups(root);
+    expect(far.slice(0, 2).map((m) => near.findIndex((n) => n.morphTargetInfluences === m.morphTargetInfluences))).toEqual([0, 1]);
+    skin.morphTargetInfluences![1] = 0.75;
+    expect(far[0]!.morphTargetInfluences).toEqual([0, 0.75]);
+    // One that has no like among the finest keeps its own, and nothing is made up for those without.
+    expect(near.some((n) => n.morphTargetInfluences === far[2]!.morphTargetInfluences)).toBe(false);
+    expect([far[3]!.morphTargetInfluences, rock.morphTargetInfluences]).toEqual([undefined, undefined]);
+  });
+
   it('a model without levels is culled below its cull size through one LOD around all of it', () => {
     const root = new THREE.Group();
     root.add(boxMesh('a', 1, 1), boxMesh('b', 1, 1));
