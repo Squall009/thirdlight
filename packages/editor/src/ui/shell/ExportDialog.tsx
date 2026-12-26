@@ -5,8 +5,8 @@
  */
 import type { JSX } from 'react';
 import { DESKTOP_PLATFORMS } from '@thirdlight/protocol';
-import { formatBytes } from '../../session/decal-atlas';
 import { DESKTOP_PLATFORM_LABELS, type DesktopBuildView, type DesktopPlatform } from '../../session/desktop-export';
+import { formatBytes } from '../../session/format-bytes';
 import type { ExportDialogState } from './useEditorDialogs';
 
 export interface ExportDialogBodyProps {

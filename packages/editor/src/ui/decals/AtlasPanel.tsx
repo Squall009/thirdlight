@@ -16,7 +16,8 @@
 import { useEffect, useMemo, useState, type JSX } from 'react';
 import type { DecalComponent, DecalPageReportPage, DecalPageReportRect } from '@thirdlight/project-model';
 
-import { formatBytes, formatShare, offenderText } from '../../session/decal-atlas';
+import { formatShare, offenderText } from '../../session/decal-atlas';
+import { formatBytes } from '../../session/format-bytes';
 import type { DecalPaletteEntry } from '../../session/decal-editor';
 import type { TileThumbnails } from '../../viewport/thumbnails';
 import { Toggle } from '../editmode/controls';

@@ -185,7 +185,7 @@ export function AssetBrowser(p: Props): JSX.Element {
               className="tl-btn"
               disabled={!selected || BUSY.has(p.importState.phase)}
               onClick={p.onReimportFromFolder}
-              title="Record a file in the game folder as a new version of the selected asset"
+              title="Use another file in the game folder for the selected asset (undoable)"
             >
               reimport from folder…
             </button>

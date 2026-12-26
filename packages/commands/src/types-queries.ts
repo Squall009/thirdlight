@@ -15,6 +15,8 @@ export interface AssetSummary {
   displayName: string;
   currentVersion: number;
   versionCount: number;
+  /** When its file last changed, as the project took it in (UTC). */
+  importedAt?: string;
   /** The current version's file in the game folder, when it is referenced in place. */
   sourcePath?: string;
   /** The current version's original when it was converted at import (FBX; a PNG/JPEG encoded to KTX2). */

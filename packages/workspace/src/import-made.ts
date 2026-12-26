@@ -125,7 +125,7 @@ const stemOf = (file: string): string => file.slice(file.lastIndexOf('/') + 1).r
 const nameInAnyVersion = (p: Picture): string => stemOf(p.file).replace(/-\d+$/, '').toLowerCase();
 
 /** The pictures an import wrote for a model, in any version of its file. */
-function importedPictures(ctx: ContentContext, assets: readonly RecordLike[]): (model: RecordLike) => Picture[] {
+export function importedPictures(ctx: ContentContext, assets: readonly RecordLike[]): (model: RecordLike) => Picture[] {
   const textures = new Map<string, Picture>();
   /** The textures no reference says are used: loaded by name, or packed into another. */
   const wanted = new Set<string>();

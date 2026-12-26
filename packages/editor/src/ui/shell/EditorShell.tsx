@@ -170,6 +170,17 @@ function renderSceneStage(m: EditorModel): JSX.Element {
           </button>
         </div>
       )}
+      {m.cleanUp.offer !== null && centerTab === 'scene' && notice === null && ui.external === null && (
+        <div className="tl-notice tl-notice--info" role="status">
+          <span>{m.cleanUp.offer}</span>
+          <button className="tl-btn tl-btn--small" onClick={m.cleanUp.open}>
+            clean up…
+          </button>
+          <button className="tl-btn tl-btn--small" onClick={m.cleanUp.putOff} title="Asked again the next time the editor is opened">
+            not now
+          </button>
+        </div>
+      )}
       {playing && previewSrc && (
         <div className={`tl-app__preview${centerTab === 'game' ? '' : ' tl-app__preview--hidden'}`}>
           <div className="tl-app__preview-label">
@@ -269,6 +280,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
     createPrefabFromSelection: () => void prefab.createPrefabFromSelection(),
     createStructure: () => m.structureTools.startCreate(),
     resync,
+    openCleanUp: m.cleanUp.open,
     scene: sceneEditing,
     entity: entityEditing,
     dialogs,
@@ -521,6 +533,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
       {find.shown && sessionClient !== null && <FindBox client={sessionClient} find={find.actions} icons={iconTable} itemsFirst={windowOpen} />}
       <EditorDialogs
         dialogs={dialogs}
+        cleanUp={m.cleanUp}
         cfg={cfg}
         revision={ui.revision}
         sceneHeaders={sceneHeaders}

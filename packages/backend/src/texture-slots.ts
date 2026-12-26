@@ -36,7 +36,7 @@ import { join } from 'node:path';
 import { imageDimensions } from '@thirdlight/asset-pipeline';
 import { parseFillLayer } from '@thirdlight/project-model/texture-slots';
 
-import { MIP_PARTS_IMPORTER, type BlobFile, type ImportKey, type WorkspaceService } from '@thirdlight/workspace';
+import { MIP_PARTS_IMPORTER, SLOT_ARRAY_IMPORTER, type BlobFile, type ImportKey, type WorkspaceService } from '@thirdlight/workspace';
 
 import type { DecalPageRequest, DecalPageResult } from './decal-page-assembly';
 import type { HeightAlphaChecks } from './height-alpha';
@@ -112,8 +112,7 @@ export interface TextureSlotAssembler {
   readonly voxelMapStats?: VoxelMapFiles['stats'];
 }
 
-/** The import cache's importer name and version for an assembled array (a change to the assembly changes the version). */
-export const SLOT_ARRAY_IMPORTER = 'texture-slots';
+/** The version of an assembled array in the import cache (a change to the assembly changes it); its importer is `SLOT_ARRAY_IMPORTER`. */
 export const SLOT_ARRAY_VERSION = '2';
 /** The brightness height's version in a key (a change to `brightnessHeight` changes it). */
 const DERIVED_HEIGHT_VERSION = 1;
@@ -129,7 +128,9 @@ export function slotArrayKey(layers: readonly SlotLayer[], mode: Ktx2Mode, origi
   const digests = layers.map((l) => l.sourceDigest);
   const heights = derived.some(Boolean) ? { derivedHeight: layers.map((_, i) => derived[i] === true), derivedHeightVersion: DERIVED_HEIGHT_VERSION } : {};
   const settings = { mode, layers: digests, originals: layers.map((_, i) => originals[i] ?? 'none'), encoder: `${KTX2_ENCODER.name}@${KTX2_ENCODER.version}`, ...heights };
-  return { sourceDigest: createHash('sha256').update(JSON.stringify(settings)).digest('hex'), importer: SLOT_ARRAY_IMPORTER, importerVersion: SLOT_ARRAY_VERSION, settings };
+  // Made of the layers alone: an original may be one only its KTX2 names, so whether it is used is not known.
+  const madeOf = layers.flatMap((l) => (parseFillLayer(l.assetId) === null ? [l.sourceDigest] : []));
+  return { sourceDigest: createHash('sha256').update(JSON.stringify(settings)).digest('hex'), importer: SLOT_ARRAY_IMPORTER, importerVersion: SLOT_ARRAY_VERSION, settings, madeOf };
 }
 
 /** The layers' distinct textures as read for an assembly: bytes, lossless originals, and each layer's index into them. */

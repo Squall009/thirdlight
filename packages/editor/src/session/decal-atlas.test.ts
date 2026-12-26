@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DecalPageReport, MaterialDef } from '@thirdlight/project-model';
 
-import { decalPageTextureKey, formatBytes, materialsAt, offenderText, parseDecalPageTextureKey, withDecalPageRefs } from './decal-atlas';
+import { decalPageTextureKey, materialsAt, offenderText, parseDecalPageTextureKey, withDecalPageRefs } from './decal-atlas';
 
 const mat = (materialId: string, shader: string): MaterialDef => ({ materialId, name: materialId, shader, params: {}, textures: { map: 't' } }) as unknown as MaterialDef;
 
@@ -34,6 +34,5 @@ describe('the decal atlas in the editor', () => {
     expect(offenderText({ ...report, offender: null }, (id) => id)).toBeNull();
     expect(materialsAt(report, 0, 100, 1100)).toEqual(['mat-a', 'mat-b']);
     expect(materialsAt(report, 0, 1000, 1700)).toEqual([]);
-    expect(formatBytes(20_900_000)).toBe('20.9 MB');
   });
 });
