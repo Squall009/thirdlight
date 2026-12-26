@@ -107,7 +107,7 @@ A ladder or a net that is not a wall is a
 
 `ctx.physics.characterState(id).parkour` is what the character does with its
 hands, or null:
-[`{move, object, progress, along, up}`](../reference/script-types-behavior-timeline-event.md#script-type-character-parkour-state).
+[`{move, object, progress, along, up}`](../reference/script-types-behavior-net-objects.md#script-type-character-parkour-state).
 `move` is `grab` (to an edge it just caught), `hang`, `corner`, `climbUp`,
 `jumpUp`, `leap`, `wall` or `vault`; `object` what it holds; `progress` how
 far the move is (0–1); `along` and `up` its speed to its right and up. While

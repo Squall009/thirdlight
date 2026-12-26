@@ -210,6 +210,9 @@ Colliders, free or on a plane:
   **Stops in front** (`stop`) for a boulder that would fill the view,
   **Looks past** (`pass`) for a lamp post, a pane of glass or a curtain
   ([Cameras](scenes-and-cameras.md#what-stands-in-a-cameras-way));
+- those who [notice others](senses.md) do not see through a collider, and one
+  hides behind it. Its **Eyes** (`sight`) set to **See through it** (`pass`)
+  say otherwise: a pane of glass, a fence, a net;
 - `colliderFromModel {entityId, kind: box | convex | mesh | polygon |
   compound}` (MCP/HTTP) is what the Inspector's model collider buttons do
   (**Compound of _COL parts** included): one `setComponent`, one undo;
@@ -527,6 +530,7 @@ is round each of them.
 - **Loose objects farther away** fall, roll and land as they do near a player.
   One that would roll or slide on for ever lies still after 20 seconds and
   goes on as it was when a player comes near, or when something touches it.
+- **Those who [notice others](senses.md)** look about four times less often.
 - **What to set.** At 60 m a person is about 35 pixels tall on a 1080p screen,
   and whether two of them brush past each other or walk through each other
   cannot be made out. A game that looks closer (a telescope, a rifle's scope)

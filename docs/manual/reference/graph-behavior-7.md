@@ -1,8 +1,404 @@
-# Graph: Visual script (part 7, from Dialogue variable (`api.dialogue.get`))
+# Graph: Visual script (part 7, from Stats lighting (`api.stats.lighting`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-stats-lighting"></a>
+### Stats lighting (`api.stats.lighting`)
+
+The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes).
+
+Outputs:
+
+- `tier` (string)
+- `live` (boolean)
+- `settled` (boolean)
+- `nearSettled` "near settled" (boolean)
+
+<a id="node-behavior--api-stats-prepared"></a>
+### Stats prepared (`api.stats.prepared`)
+
+How far the shaders the page builds ahead have come: a loading or title screen can show a bar of `done` over `total` and let the player go on before it is full; the rest are then built while the game runs, one now and then, each perhaps a late frame.
+
+Outputs:
+
+- `done` (number)
+- `total` (number)
+
+<a id="node-behavior--api-stats-window-ms"></a>
+### Stats window ms (`api.stats.windowMs`)
+
+The window the times are measured over (ms).
+
+Outputs:
+
+- `value` (number)
+
+<a id="node-behavior--api-stats-audio"></a>
+### Stats audio (`api.stats.audio`)
+
+Whether the page's sound is on (reported again as soon as it changes): `locked` until the browser lets it start (an editor's Play starts it at once; an exported page opened cold needs the player's first click, tap or key), `unlocked` once it plays, `blocked` when the browser refused it or there is no output device, `unsupported` without Web Audio. A title screen can say "press any key" while it is
+
+Outputs:
+
+- `value` (string)
+
+<a id="graph-behavior--display"></a>
+## Display
+
+- Frame-rate cap (`api.display.frameRateCap`): The cap in frames per second (30, 60 or 120), or null for none (the display's rate).
+- Set frame-rate cap (`api.display.setFrameRateCap`): Cap the frame rate at 30, 60 or 120 fps, or null (or 0) for none (the display's rate); false for any other value (nothing changes).
+
+<a id="node-behavior--api-display-frame-rate-cap"></a>
+### Frame-rate cap (`api.display.frameRateCap`)
+
+The cap in frames per second (30, 60 or 120), or null for none (the display's rate).
+
+Outputs:
+
+- `value` (number)
+- `found` (boolean)
+
+<a id="node-behavior--api-display-set-frame-rate-cap"></a>
+### Set frame-rate cap (`api.display.setFrameRateCap`)
+
+Cap the frame rate at 30, 60 or 120 fps, or null (or 0) for none (the display's rate); false for any other value (nothing changes).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `fps` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `fps` | fps | number | `0` | -1000000000 – 1000000000 |
+
+<a id="graph-behavior--system"></a>
+## System
+
+- Browser (`api.system.browser`): `'Chrome'`, `'Firefox'`, `'Safari'`, `'Edge'`, `'desktop'` (the desktop build) or `'other'`.
+- Operating system (`api.system.os`): `'Windows'`, `'macOS'`, `'Linux'`, `'Android'`, `'iOS'` or `'other'`.
+
+<a id="node-behavior--api-system-browser"></a>
+### Browser (`api.system.browser`)
+
+`'Chrome'`, `'Firefox'`, `'Safari'`, `'Edge'`, `'desktop'` (the desktop build) or `'other'`.
+
+Outputs:
+
+- `value` (string)
+
+<a id="node-behavior--api-system-os"></a>
+### Operating system (`api.system.os`)
+
+`'Windows'`, `'macOS'`, `'Linux'`, `'Android'`, `'iOS'` or `'other'`.
+
+Outputs:
+
+- `value` (string)
+
+<a id="graph-behavior--app"></a>
+## App
+
+- Can quit (`api.app.canQuit`): True only on a desktop build outside Play.
+
+<a id="node-behavior--api-app-can-quit"></a>
+### Can quit (`api.app.canQuit`)
+
+True only on a desktop build outside Play.
+
+Outputs:
+
+- `value` (boolean)
+
+<a id="graph-behavior--lighting"></a>
+## Lighting
+
+- Lighting tier (`api.lighting.tier`): The lighting tier: 'low' (saved light only, always on WebGL 2), 'medium' or 'high' (live).
+- Lighting live (`api.lighting.live`): The static surfaces' light is computed live on this device.
+- Lighting settled (`api.lighting.settled`): The lighting has caught up (live: nothing left to light again; saved: the saved light read).
+- Lighting just settled (`api.lighting.justSettled`): True in the first step after the lighting settled (the event: a loading screen may lift then); false in every other step.
+
+<a id="node-behavior--api-lighting-tier"></a>
+### Lighting tier (`api.lighting.tier`)
+
+The lighting tier: 'low' (saved light only, always on WebGL 2), 'medium' or 'high' (live).
+
+Outputs:
+
+- `value` (string)
+
+<a id="node-behavior--api-lighting-live"></a>
+### Lighting live (`api.lighting.live`)
+
+The static surfaces' light is computed live on this device.
+
+Outputs:
+
+- `value` (boolean)
+
+<a id="node-behavior--api-lighting-settled"></a>
+### Lighting settled (`api.lighting.settled`)
+
+The lighting has caught up (live: nothing left to light again; saved: the saved light read).
+
+Outputs:
+
+- `value` (boolean)
+
+<a id="node-behavior--api-lighting-just-settled"></a>
+### Lighting just settled (`api.lighting.justSettled`)
+
+True in the first step after the lighting settled (the event: a loading screen may lift then); false in every other step.
+
+Outputs:
+
+- `value` (boolean)
+
+<a id="graph-behavior--dialogue"></a>
+## Dialogue
+
+- Start dialogue (`api.dialogue.start`): Start a conversation (at its Start, a named entry, or any node); bindings are values its lines and conditions read as $name. Returns the conversation number, or 0 (unknown dialogue, entry or node, or one is running).
+- Stop dialogue (`api.dialogue.stop`): End the running conversation.
+- Dialogue running (`api.dialogue.isRunning`): A conversation is running (this one, when given).
+- Dialogue state (`api.dialogue.current`): The conversation now (null when none).
+- Advance dialogue (`api.dialogue.advance`): Advance: reveal the rest of the line, or go on after it.
+- Choose option (`api.dialogue.choose`): Pick an option of the choice shown (0 = the first shown).
+- Resume dialogue (`api.dialogue.resume`): Continue after a Signal node that waits.
+- Set dialogue skip (`api.dialogue.setSkip`): Skip lines already seen (until an unseen line or a choice).
+- Set dialogue auto (`api.dialogue.setAuto`): The player's auto-advance (null: the project's setting).
+- Set text speed (`api.dialogue.setTextSpeed`): The player's text speed in characters per second (0: whole lines at once; null: the project's setting).
+- Dialogue events (`api.dialogue.events`): The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
+- Dialogue event (`api.dialogue.event`): The first dialogue event of the previous step of this kind (and signal name), or null.
+- Dialogue variable (`api.dialogue.get`): A dialogue variable (null when unset).
+- Set dialogue variable (`api.dialogue.set`): Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
+- Line seen (`api.dialogue.seen`): The line (or option) was seen: "dialogueId/nodeId".
+
+<a id="node-behavior--api-dialogue-start"></a>
+### Start dialogue (`api.dialogue.start`)
+
+Start a conversation (at its Start, a named entry, or any node); bindings are values its lines and conditions read as $name. Returns the conversation number, or 0 (unknown dialogue, entry or node, or one is running).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `dialogueId` "dialogue" (string)
+- `entry` (string)
+- `node` (string)
+- `bindings` (map)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `dialogueId` | dialogue | string | `""` | ≤ 256 chars |
+| `entry` | entry | string | `""` | ≤ 256 chars |
+| `node` | node | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-dialogue-stop"></a>
+### Stop dialogue (`api.dialogue.stop`)
+
+End the running conversation.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+<a id="node-behavior--api-dialogue-is-running"></a>
+### Dialogue running (`api.dialogue.isRunning`)
+
+A conversation is running (this one, when given).
+
+Inputs:
+
+- `conversation` (number)
+
+Outputs:
+
+- `value` (boolean)
+
+<a id="node-behavior--api-dialogue-current"></a>
+### Dialogue state (`api.dialogue.current`)
+
+The conversation now (null when none).
+
+Outputs:
+
+- `conversation` (number)
+- `dialogueId` "dialogue" (string)
+- `nodeId` "node" (string)
+- `kind` (string)
+- `speaker` (string)
+- `text` (string)
+- `revealed` (number)
+- `total` (number)
+- `options` (list)
+- `found` (boolean)
+
+<a id="node-behavior--api-dialogue-advance"></a>
+### Advance dialogue (`api.dialogue.advance`)
+
+Advance: reveal the rest of the line, or go on after it.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+<a id="node-behavior--api-dialogue-choose"></a>
+### Choose option (`api.dialogue.choose`)
+
+Pick an option of the choice shown (0 = the first shown).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `index` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `index` | index | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-dialogue-resume"></a>
+### Resume dialogue (`api.dialogue.resume`)
+
+Continue after a Signal node that waits.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+<a id="node-behavior--api-dialogue-set-skip"></a>
+### Set dialogue skip (`api.dialogue.setSkip`)
+
+Skip lines already seen (until an unseen line or a choice).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `on` (boolean)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `on` | on | boolean | `false` |  |
+
+<a id="node-behavior--api-dialogue-set-auto"></a>
+### Set dialogue auto (`api.dialogue.setAuto`)
+
+The player's auto-advance (null: the project's setting).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `on` (boolean)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `on` | on | boolean | `false` |  |
+
+<a id="node-behavior--api-dialogue-set-text-speed"></a>
+### Set text speed (`api.dialogue.setTextSpeed`)
+
+The player's text speed in characters per second (0: whole lines at once; null: the project's setting).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `charsPerSecond` "chars per second" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `charsPerSecond` | chars per second | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-dialogue-events"></a>
+### Dialogue events (`api.dialogue.events`)
+
+The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-dialogue-event"></a>
+### Dialogue event (`api.dialogue.event`)
+
+The first dialogue event of the previous step of this kind (and signal name), or null.
+
+Inputs:
+
+- `name` (string)
+
+Outputs:
+
+- `kind` (string)
+- `conversation` (number)
+- `dialogueId` "dialogue" (string)
+- `nodeId` "node" (string)
+- `speaker` (string)
+- `text` (string)
+- `name` (string)
+- `value` (string)
+- `index` (number)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `kind` | kind | enum | `"start"` | `start`, `lineStart`, `lineEnd`, `choice`, `chosen`, `signal`, `end` |
+| `name` | name | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-dialogue-get"></a>
 ### Dialogue variable (`api.dialogue.get`)
