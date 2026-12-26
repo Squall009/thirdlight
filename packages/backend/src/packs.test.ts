@@ -9,8 +9,10 @@
  * format are still left out and listed; a voxel world op is refused outside
  * a template's setup. The Flocks pack (`packs/flocks`, birds and fish) is
  * added the same way. A pack's scripts are published and trusted before its
- * commands, so those put them on objects and hand them each other.
+ * commands, so those put them on objects and hand them each other; the
+ * library they share is there before them, and a pack brings sounds too.
  */
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
@@ -273,12 +275,33 @@ describe('adding the Basic Kit to a project over HTTP', () => {
   });
 });
 
+/** A WAV of `ms` of silence (16-bit mono). */
+function silence(ms: number): Uint8Array {
+  const rate = 8_000;
+  const data = Math.round((rate * ms) / 1000) * 2;
+  const b = Buffer.alloc(44 + data);
+  b.write('RIFF', 0, 'latin1');
+  b.writeUInt32LE(36 + data, 4);
+  b.write('WAVEfmt ', 8, 'latin1');
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20);
+  b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(rate, 24);
+  b.writeUInt32LE(rate * 2, 28);
+  b.writeUInt16LE(2, 32);
+  b.writeUInt16LE(16, 34);
+  b.write('data', 36, 'latin1');
+  b.writeUInt32LE(data, 40);
+  return b;
+}
+
 describe('a pack that brings scripts', () => {
   const P = 'demo-0001';
   const FOLLOW: Record<string, string> = {
     'src/index.ts': [
       "import type { BehaviorContext } from '@thirdlight/runtime';",
-      "import { eased } from './ease';",
+      "import { eased } from '@lib/easing';",
+      "import { NEAR } from './names';",
       '',
       "export const properties = { target: property.entityRef(null), pace: property.number(2, { min: 0 }) };",
       '',
@@ -286,21 +309,24 @@ describe('a pack that brings scripts', () => {
       '  step(_state: unknown, ctx: BehaviorContext): void {',
       "    const to = ctx.entity(ctx.props['target'] as string);",
       '    if (to === null) return;',
-      "    ctx.ui.set('near', eased(ctx.props['pace'] as number));",
+      "    ctx.ui.set(NEAR, eased(ctx.props['pace'] as number));",
       '  },',
       '};',
       '',
     ].join('\n'),
-    'src/ease.ts': 'export const eased = (t: number): number => t * t * (3 - 2 * t);\n',
+    'src/names.ts': "export const NEAR = 'near';\n",
   };
+  const EASING: Record<string, string> = { 'src/index.ts': 'export const eased = (t: number): number => t * t * (3 - 2 * t);\n' };
   const WATCH: Record<string, string> = { 'src/index.ts': 'export default { step(): void {} };\n' };
+  const STEP = silence(120);
   const PACK_WITH_SCRIPTS: Pack = {
     format: 1,
     packId: 'followers',
     name: 'Followers',
-    description: 'Two scripts and the objects that wear them.',
+    description: 'Two scripts, the library one of them imports, a sound and the objects that wear them.',
     folder: 'assets/followers',
-    assets: [],
+    assets: [{ assetId: 'step', kind: 'audio', displayName: 'Step', file: 'step.wav', sha256: createHash('sha256').update(STEP).digest('hex'), bytes: STEP.byteLength }],
+    libraries: [{ libraryId: 'easing', name: 'Easing', files: Object.keys(EASING) }],
     scripts: [
       { behaviorId: 'follow', displayName: 'Follow', files: Object.keys(FOLLOW) },
       { behaviorId: 'watch', displayName: 'Watch', files: Object.keys(WATCH) },
@@ -314,19 +340,18 @@ describe('a pack that brings scripts', () => {
   };
   let root = '';
   let tb: TestBackend;
-  /** Writes `pack` with its scripts' files as an engine's pack folder has them. */
-  const write = (pack: Pack, sources: Record<string, Record<string, string>>): void => {
+  /** Writes `pack` with its sound, its library and its scripts' files as an engine's pack folder has them. */
+  const write = (pack: Pack, sources: Record<string, Record<string, string>>, library = EASING): void => {
     const dir = join(root, 'packs', pack.packId);
     rmSync(dir, { recursive: true, force: true });
-    for (const [behaviorId, files] of Object.entries(sources)) {
-      for (const [path, text] of Object.entries(files)) {
-        const file = join(dir, 'scripts', behaviorId, path);
-        mkdirSync(dirname(file), { recursive: true });
-        writeFileSync(file, text);
-      }
-    }
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'pack.json'), JSON.stringify(pack));
+    const put = (path: string, bytes: string | Uint8Array): void => {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), bytes);
+    };
+    for (const [behaviorId, files] of Object.entries(sources)) for (const [path, text] of Object.entries(files)) put(`scripts/${behaviorId}/${path}`, text);
+    for (const [path, text] of Object.entries(library)) put(`libraries/easing/${path}`, text);
+    put('assets/step.wav', STEP);
+    put('pack.json', JSON.stringify(pack));
   };
   beforeAll(async () => {
     root = mkdtempSync(join(testTempBase(), 'tl-pack-scripts-'));
@@ -340,37 +365,45 @@ describe('a pack that brings scripts', () => {
     const r = await api(`${tb.authUrl}/api/v1/projects/${P}/packs/${packId}`, { body: {}, token: tb.authToken, origin: null });
     return { status: r.status, json: r.json as Record<string, any> };
   };
-  const project = (): { revision: number; behaviors: Record<string, any>[]; named: (name: string) => { id: string; components: Record<string, any> } | undefined } => {
+  const project = (): { revision: number; behaviors: Record<string, any>[]; libraries: Record<string, any>[]; sounds: Record<string, any>[]; named: (name: string) => { id: string; components: Record<string, any> } | undefined } => {
     const read = tb.backend._test.service.readCapturedV3(P);
     if (!read.ok) throw new Error('no project');
     const entities = (read.read.scene as unknown as { entities: { id: string; name?: string; components: Record<string, any> }[] }).entities;
-    return { revision: read.read.revision, behaviors: ((read.read.content as unknown as Record<string, any>)['behaviors'] ?? []) as Record<string, any>[], named: (name) => entities.find((e) => e.name === name) };
+    const content = read.read.content as unknown as Record<string, Record<string, any>[] | undefined>;
+    return { revision: read.read.revision, behaviors: content['behaviors'] ?? [], libraries: content['scriptLibraries'] ?? [], sounds: (content['assets'] ?? []).filter((a) => a['kind'] === 'audio'), named: (name) => entities.find((e) => e.name === name) };
   };
 
-  it('is refused before anything runs when a file of a script is missing, and taken back whole when a script does not compile', async () => {
+  it('is refused before anything runs when a file of a script or a library is missing, and taken back whole when a script does not compile', async () => {
     const before = project().revision;
     write(PACK_WITH_SCRIPTS, { follow: { 'src/index.ts': FOLLOW['src/index.ts']! }, watch: WATCH });
     const missing = await add('followers');
     expect(missing.status, JSON.stringify(missing.json)).toBe(404);
-    expect(missing.json['error'].message).toContain("the script follow's src/ease.ts is missing");
+    expect(missing.json['error'].message).toContain("the script follow's src/names.ts is missing");
+    write(PACK_WITH_SCRIPTS, { follow: FOLLOW, watch: WATCH }, {});
+    const without = await add('followers');
+    expect(without.status, JSON.stringify(without.json)).toBe(404);
+    expect(without.json['error'].message).toContain("the library easing's src/index.ts is missing");
     expect(project().revision).toBe(before);
-    // The first script is published by then: it goes again with the rest.
+    // The sound, the library and the first script are there by then: they go again with the rest.
     write(PACK_WITH_SCRIPTS, { follow: FOLLOW, watch: { 'src/index.ts': "import { nothing } from './nowhere';\nexport default { step(): void { nothing(); } };\n" } });
     const broken = await add('followers');
     expect(broken.status, JSON.stringify(broken.json)).toBe(400);
     expect(broken.json['error'].message).toMatch(/^script watch: .*nothing of Followers was added/s);
-    expect(project().behaviors).toEqual([]);
+    expect([project().behaviors, project().libraries, project().sounds]).toEqual([[], [], []]);
     expect(project().named('Follower')).toBeUndefined();
   });
 
-  it('publishes them before its commands, which put them on objects and point them at each other; one undo takes it all out', async () => {
+  it('publishes them after the library they share and before its commands, which put them on objects and point them at each other; one undo takes it all out', async () => {
     // Something of the user's own before it: the undo of the pack leaves it.
     const own = runCommandNow(tb.backend._test.service, P, 'createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Mine', transform: { position: [0, 0, 0] } }, { kind: 'admin', clientId: 'packs-test' });
     expect(own.ok, own.ok ? '' : own.message).toBe(true);
     write(PACK_WITH_SCRIPTS, { follow: FOLLOW, watch: WATCH });
     const r = await add('followers');
     expect(r.status, JSON.stringify(r.json).slice(0, 600)).toBe(200);
-    const { behaviors, named } = project();
+    const { behaviors, libraries, sounds, named } = project();
+    expect(sounds.map((a) => [a['assetId'], a['displayName'], a['versions'][0].metrics.durationMs])).toEqual([['step', 'Step', 120]]);
+    expect(libraries).toEqual([{ libraryId: 'easing', name: 'Easing', files: [{ path: 'src/index.ts', text: EASING['src/index.ts'] }] }]);
+    expect((behaviors[0]!['source'] as { libraries: { libraryId: string }[] }).libraries.map((l) => l.libraryId)).toEqual(['easing']);
     expect(behaviors.map((b) => [b['behaviorId'], b['displayName'], b['source'] !== null])).toEqual([['follow', 'Follow', true], ['watch', 'Watch', true]]);
     // What the code declares is the script's declaration.
     expect((behaviors[0]!['declaration'] as { properties: { key: string }[] }).properties.map((p) => p.key).sort()).toEqual(['pace', 'target']);
@@ -381,7 +414,7 @@ describe('a pack that brings scripts', () => {
     const undone = await api(`${tb.authUrl}/api/v1/projects/${P}/commands`, { body: { op: 'undo', projectId: P, expectedRevision: project().revision, requestId: `req-${'a'.repeat(32)}`, args: {} }, token: tb.authToken, origin: null });
     expect(undone.status, JSON.stringify(undone.json).slice(0, 300)).toBe(200);
     const after = project();
-    expect([after.behaviors, after.named('Leader'), after.named('Follower')]).toEqual([[], undefined, undefined]);
+    expect([after.behaviors, after.libraries, after.sounds, after.named('Leader'), after.named('Follower')]).toEqual([[], [], [], undefined, undefined]);
     expect(after.named('Mine')).toBeDefined();
   });
 });
