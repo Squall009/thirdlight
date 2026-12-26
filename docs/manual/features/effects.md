@@ -176,13 +176,15 @@ One graph, two executors:
 - **Plays share their passes on WebGPU.** Every play of one effect
   definition takes a slot in a shared batch (up to 64 plays, or fewer when
   a play holds many particles: about 16 384 particles a batch), and one
-  compute dispatch steps every slot; the frame's sorts and the copies into
-  each play's draw buffers go to the GPU in one more call. So a play costs
-  the main thread its spawn planning and a few numbers, not passes of its
-  own, and small systems stay on the GPU (16 fires of three small systems
-  on the Iris Xe: 2 compute passes a frame instead of 101, 0.49 ms of
-  effects work instead of 2.2). A new batch builds its compute passes on
-  its first frame (about 8 ms); later plays of the effect join it.
+  compute dispatch steps the slots its plays are in; the frame's sorts (of
+  those slots too) and the copies into each play's draw buffers go to the GPU
+  in one more call. So the GPU works on the plays that are going, not on the
+  room a batch has for more; a play costs the main thread its spawn planning
+  and a few numbers, not passes of its own; and small systems stay on the
+  GPU (16 fires of three small systems on the Iris Xe: 2 compute passes a
+  frame instead of 101, 0.49 ms of effects work instead of 2.2). A new batch
+  builds its compute passes on its first frame (about 8 ms); later plays of
+  the effect join it.
 
 A system's *max particles* is capped to its executor's cap; a play past the
 total or the instance cap is refused (counted in the diagnostics). Point

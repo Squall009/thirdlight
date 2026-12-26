@@ -308,7 +308,12 @@ export class GpuEffectBatch {
     attr.clearUpdateRanges();
     attr.addUpdateRange(0, this.pool.extent * this.table.layout.rows * 4);
     attr.needsUpdate = true;
-    return this.systems.flatMap((s) => s.stepPasses());
+    return this.systems.flatMap((s) => s.stepPasses(this.pool.extent));
+  }
+
+  /** The passes that sort its sorted systems back to front for this camera. */
+  sortPasses(camera: THREE.Vector3): N[] {
+    return this.systems.flatMap((s) => s.sortPasses(camera, this.pool.extent));
   }
 
   /** After the dispatch: the stepped slots idle until written again. */
@@ -357,7 +362,8 @@ export function batchOptionsKey(options: GpuExecutorOptions): string {
 export class GpuEffectBatches {
   private readonly byEffect = new Map<EffectDef, GpuEffectBatch[]>();
   private readonly gathers = new Set<N>();
-  private readonly sorts = new Set<GpuSystem>();
+  /** The batches with a play to draw this frame. */
+  private readonly drawn = new Set<GpuEffectBatch>();
 
   /** `single`: one slot a batch (a play of its own). */
   constructor(private readonly single = false) {}
@@ -384,7 +390,7 @@ export class GpuEffectBatches {
     const i = list.indexOf(batch);
     if (i >= 0) list.splice(i, 1);
     if (list.length === 0) this.byEffect.delete(batch.effect);
-    for (const s of batch.systems) this.sorts.delete(s);
+    this.drawn.delete(batch);
     batch.dispose(renderer);
   }
 
@@ -398,16 +404,16 @@ export class GpuEffectBatches {
 
   /** A play's gathers (and its systems' sorts) for this frame's `flushDraw`. */
   requestDraw(batch: GpuEffectBatch, systems: readonly GpuPlaySystem[]): void {
-    for (const s of batch.systems) if (s.sorted) this.sorts.add(s);
+    this.drawn.add(batch);
     for (const s of systems) this.gathers.add(s.gather);
   }
 
   /** Sort the systems drawn this frame (back to front for this camera), then every requested gather: one compute call. */
   flushDraw(renderer: THREE.WebGPURenderer, camera: THREE.Vector3): void {
-    const passes = [...this.sorts].flatMap((s) => s.sortPasses(camera));
+    const passes = [...this.drawn].flatMap((b) => b.sortPasses(camera));
     for (const g of this.gathers) passes.push(g);
     if (passes.length > 0) void renderer.compute(passes);
-    this.sorts.clear();
+    this.drawn.clear();
     this.gathers.clear();
   }
 
@@ -426,7 +432,7 @@ export class GpuEffectBatches {
     for (const list of this.byEffect.values()) for (const b of list) b.dispose(renderer);
     this.byEffect.clear();
     this.gathers.clear();
-    this.sorts.clear();
+    this.drawn.clear();
   }
 }
 

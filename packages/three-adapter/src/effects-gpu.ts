@@ -373,10 +373,16 @@ export interface GpuSlotReader {
   spawn(slot: N, gpuIndex: number): { count: N; serialBase: N; runs: N[] };
 }
 
+/** The passes, each run for its first `threads` threads: a batch has room for dozens of plays and mostly holds one or two. */
+function over(passes: N[], threads: number): N[] {
+  for (const pass of passes) pass.count = threads;
+  return passes;
+}
+
 /**
  * One system of an effect for every play of a batch: each play owns a slot
- * of `capacity` particles in the same buffers, and one dispatch steps every
- * slot (a thread per particle of every slot; idle slots return at once).
+ * of `capacity` particles in the same buffers, and one dispatch steps the
+ * slots in use (a thread per particle; idle slots return at once).
  */
 export class GpuSystem {
   readonly capacity: number;
@@ -978,16 +984,16 @@ export class GpuSystem {
     });
   }
 
-  /** The step's passes over every slot: update (and clears), then the planned births. */
-  stepPasses(): N[] {
-    return [this.updatePass, this.spawnPass];
+  /** The step's passes over the first `slots` slots: update (and clears), then the planned births. */
+  stepPasses(slots: number): N[] {
+    return over([this.updatePass, this.spawnPass], slots * this.capacity);
   }
 
-  /** The passes that sort every slot back to front for this camera (alpha-blended outputs; none when unsorted), in order. */
-  sortPasses(camera: THREE.Vector3): N[] {
+  /** The passes that sort the first `slots` slots back to front for this camera (alpha-blended outputs; none when unsorted), in order. */
+  sortPasses(camera: THREE.Vector3, slots: number): N[] {
     if (this.sortFill === null) return [];
     (this.cameraPosition.value as THREE.Vector3).copy(camera);
-    return [this.sortFill, ...this.sortSteps];
+    return over([this.sortFill, ...this.sortSteps], slots * this.sortSize);
   }
 
   /** Every pass the system can run (its draws' gathers aside). */

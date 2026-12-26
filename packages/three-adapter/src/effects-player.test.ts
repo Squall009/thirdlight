@@ -389,6 +389,32 @@ describe('WebGPU executor plumbing', () => {
     keep.dispose(r);
   });
 
+  it('steps and sorts the slots its plays are in, not every slot the batch has room for', () => {
+    const { r, computes } = stubRenderer();
+    const batches = new GpuEffectBatches();
+    const eye = new THREE.Vector3();
+    const options = { capacityLimit: 1000, sortedSystems: new Set([FOUNTAIN.systems[0]!.systemId]), batches };
+    const plays = [1, 2, 3].map(() => new GpuEffectExecutor(FOUNTAIN, options));
+    const C = plays[0]!.systems[0]!.capacity;
+    const sorted = 2 ** Math.ceil(Math.log2(C));
+    /** How many threads each pass of a frame runs: the step's, then the sort's and the gathers. */
+    const frame = (playing: readonly GpuEffectExecutor[]): number[][] => {
+      computes.length = 0;
+      for (const p of playing) p.step(r, 1 / 60, {});
+      batches.flushStep(r);
+      for (const p of playing) p.sort(r, eye);
+      batches.flushDraw(r, eye);
+      return computes.map((c) => [...new Set((c.node as { count: number }[]).map((pass) => pass.count))]);
+    };
+    expect(frame(plays)).toEqual([[3 * C], [3 * sorted, C]]);
+    // The one in the middle left: the last one still stands in the third slot.
+    plays[1]!.dispose(r);
+    expect(frame([plays[0]!, plays[2]!])).toEqual([[3 * C], [3 * sorted, C]]);
+    plays[2]!.dispose(r);
+    expect(frame([plays[0]!])).toEqual([[C], [sorted, C]]);
+    plays[0]!.dispose(r);
+  });
+
   it('plays of one effect share a batch only when its buffers fit them: other capacities, sorting or depth get their own', () => {
     const batches = new GpuEffectBatches();
     const base = { capacityLimit: 1000, sortedSystems: new Set<string>(), batches };
