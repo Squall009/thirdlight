@@ -25,6 +25,11 @@
  * Objects travel as numbers: an authored one by its place in its scene, a
  * copy by its spawn number. News of an object that is not here (its scene is
  * still loading) is skipped; the scene is told of in full once it is in.
+ *
+ * **What nobody decides.** An object that is not networked is every machine's
+ * own. What a networked object's script does to one still has to happen
+ * everywhere: that part of it is told from then on (`touch`), and nothing
+ * else about it changes.
  */
 import { SnapshotBuffer, type NetMotionTuning } from '../net-motion';
 import type { TransformState } from '../types';
@@ -43,7 +48,7 @@ export const EVENTS_WAITING_MAX = 8192;
 /** How a networked object moves between what is told of it. */
 const MOTION: Pick<NetMotionTuning, 'snap' | 'extrapolateMs'> = Object.freeze({ snap: 5, extrapolateMs: 150 });
 
-const enum Rec { end = 0, pose = 1, part = 2, owner = 3, copy = 4, gone = 5, shared = 6, event = 7 }
+const enum Rec { end = 0, pose = 1, part = 2, owner = 3, copy = 4, gone = 5, shared = 6, event = 7, entry = 8 }
 const enum Pose { place = 1, turn = 2, size = 4 }
 
 /** A part of an object's state beside where it is (its health, its animator). */
@@ -58,7 +63,7 @@ export interface ObjectPart {
   write(id: string, w: WireWriter): void;
   /** What `write` wrote on another machine, checked (`WireError`: it is nonsense). */
   read(r: WireReader): unknown;
-  /** The part becomes what it is on the machine that decides it; `late`: how long ago that was (ms). */
+  /** The part becomes what it is on the machine that decides it; `late`: how long ago it came to be so (ms). */
   apply(id: string, value: unknown, late: number): void;
 }
 
@@ -69,6 +74,15 @@ export interface SharedPart {
   write(w: WireWriter): void;
   read(r: WireReader): unknown;
   apply(value: unknown, late: number): void;
+}
+
+/** Named values of the whole game (its counters): each is told by itself. The server decides them all. */
+export interface SharedMap {
+  readonly name: string;
+  /** The values now: one that changed is another one (`!==`). */
+  values(): ReadonlyMap<string, unknown>;
+  /** A value became this (undefined: there is none any more). */
+  apply(key: string, value: unknown, late: number): void;
 }
 
 /** A copy of a prefab another machine made. */
@@ -97,6 +111,9 @@ export interface NewObject {
 export interface ReplicaWorld {
   readonly parts: readonly ObjectPart[];
   readonly shared: readonly SharedPart[];
+  readonly maps: readonly SharedMap[];
+  /** The object that is not networked and has this number (null: it is not in the game here; one of a copy may still come with it). */
+  unshared(ref: number): NewObject | null;
   /** An object's transform in its parent this step (written in place), or undefined: it is not in the game. */
   transform(id: string): TransformState | undefined;
   /** The one it came into the game with, the same on every machine. */
@@ -122,8 +139,9 @@ export interface ReplicaWorld {
 interface PartState {
   mark: unknown;
   bytes: Uint8Array | null;
-  /** The news it last changed in (0: it is as authored). */
+  /** The news it last changed in (0: it is as authored), and when that was (ms, by the clock of the machine that decides it). */
   tick: number;
+  at: number;
   /** What it became before its object was in the game here (it does once the object is). */
   held?: unknown;
 }
@@ -162,8 +180,10 @@ interface Row {
   leaving: boolean;
   /** The size it was told to have before it was in the game here. */
   heldSize: readonly number[] | null;
-  /** Only made and taken away for everybody, not kept the same. */
-  readonly bare: boolean;
+  /** Not networked: only what was touched of it is told (`place`: where it is, too), and by the server alone. */
+  readonly soft: { place: boolean } | null;
+  /** A copy's: the machine that made it. */
+  readonly maker: number;
   /** In the game here (a copy told of comes in when its time is reached). */
   present: boolean;
   /** Posed in this step already. */
@@ -181,12 +201,13 @@ interface LoggedEvent {
 
 /** News to apply at its time, in the order it was told. */
 type Due =
-  | { readonly k: 'part'; readonly ref: number; readonly part: number; readonly value: unknown }
+  | { readonly k: 'part'; readonly ref: number; readonly part: number; readonly value: unknown; readonly age: number }
   | { readonly k: 'size'; readonly ref: number; readonly size: readonly [number, number, number] }
   | { readonly k: 'owner'; readonly ref: number; readonly owner: number }
   | { readonly k: 'copy'; readonly ref: number }
   | { readonly k: 'gone'; readonly ref: number }
   | { readonly k: 'shared'; readonly part: number; readonly value: unknown }
+  | { readonly k: 'entry'; readonly map: number; readonly key: string; readonly value: unknown }
   | { readonly k: 'event'; readonly kind: number; readonly value: unknown };
 
 interface Moment {
@@ -211,19 +232,26 @@ interface Origin {
 }
 
 const gridQ: number[] = [0, 0, 0, 1];
+/** The mark of a value that is gone. */
+const GONE = Symbol('gone');
+/** A name in a map of the whole game's values is at most this long. */
+const KEY_MAX = 512;
+const freshPart = (): PartState => ({ mark: undefined, bytes: null, tick: 0, at: 0 });
 
 export class Replica {
   private readonly rows = new Map<number, Row>();
   private readonly byId = new Map<string, Row>();
   private readonly origins = new Map<number, Origin>();
   private readonly shared: PartState[];
+  private readonly maps: Map<string, PartState>[];
   private readonly out = new WireWriter(4096);
   private readonly scratch = new WireWriter(1024);
   /** Sections already written of the news as it stands (many machines are sent the same). */
   private readonly written = new Map<string, Uint8Array[]>();
   private writtenAt = 0;
-  /** The news that comes next. */
+  /** The news that comes next, and the time it tells of. */
   private tick = 1;
+  private stamp = 0;
   /** Steps shown so far. */
   private steps = 0;
   /** The highest spawn number each machine made a copy with. */
@@ -233,32 +261,34 @@ export class Replica {
   private readonly rot = [0, 0, 0, 1];
 
   constructor(private readonly world: ReplicaWorld, readonly machine: number) {
-    this.shared = world.shared.map(() => ({ mark: undefined, bytes: null, tick: 0 }));
+    this.shared = world.shared.map(freshPart);
+    this.maps = world.maps.map(() => new Map());
   }
 
   // ---- The table ---------------------------------------------------------
 
-  /** Objects came into the game here: a scene's, or a copy's (`copy`, decided by `owner`; `bare`: only made, not kept the same). */
-  add(objects: readonly NewObject[], owner: number, copy: CopyNews | null = null, bare = false): void {
+  /** Objects came into the game here: a scene's, or a copy's (`copy`, made and decided by `owner`; `soft`: every machine's own, only made and taken away for everybody). */
+  add(objects: readonly NewObject[], owner: number, copy: CopyNews | null = null, soft = false): void {
     const known = objects.length > 0 ? this.rows.get(objects[0]!.ref) : undefined;
     // A copy told of by another machine has its rows since it was told of; now it is in the game.
     if (known !== undefined && known.copy !== null) return this.arrived(objects);
-    this.enter(objects, owner, copy, bare, true);
+    this.enter(objects, owner, copy, soft, true);
   }
 
-  private enter(objects: readonly NewObject[], owner: number, copy: CopyNews | null, bare: boolean, present: boolean): void {
+  private enter(objects: readonly NewObject[], maker: number, copy: CopyNews | null, soft: boolean, present: boolean): void {
+    const owner = soft ? SERVER : maker;
     const mine: string[] = [];
     const theirs: string[] = [];
     const copyRows: Row[] = [];
-    for (let i = 0; i < (bare ? 1 : objects.length); i += 1) {
+    for (let i = 0; i < (soft ? 1 : objects.length); i += 1) {
       const o = objects[i]!;
       if (this.rows.has(o.ref)) throw new Error(`networked object ${o.ref} ("${o.id}") is in the table already`);
-      const root = o.root === o.id || bare ? null : this.byId.get(o.root) ?? null;
+      const root = o.root === o.id || soft ? null : this.byId.get(o.root) ?? null;
       const row: Row = {
         id: o.id, ref: o.ref, scene: o.scene, root: null as unknown as Row, owner, ownerTick: 0, nextOwner: owner, ownerStamp: -1, under: [],
         on: 0, place: [0, 0, 0], turn: 0, size: [0, 0, 0], placeTick: 0, turnTick: 0, sizeTick: 0,
-        parts: this.world.parts.map((p) => (!bare && present && p.has(o.id) ? { mark: p.plain(o.id) ? p.mark(o.id) : undefined, bytes: null, tick: 0 } : null)),
-        buffer: null, copy: i === 0 ? copy : null, copyRows: i === 0 && copy !== null ? copyRows : NO_ROWS, bornTick: copy === null ? 0 : present ? this.tick : this.heardTick, leaving: false, heldSize: null, bare, present, posed: 0,
+        parts: this.world.parts.map((p) => (!soft && present && p.has(o.id) ? { ...freshPart(), mark: p.plain(o.id) ? p.mark(o.id) : undefined } : null)),
+        buffer: null, copy: i === 0 ? copy : null, copyRows: i === 0 && copy !== null ? copyRows : NO_ROWS, bornTick: copy === null ? 0 : present ? this.tick : this.heardTick, leaving: false, heldSize: null, soft: soft ? { place: false } : null, maker, present, posed: 0,
       };
       (row as { root: Row }).root = root ?? row;
       row.root.under.push(row);
@@ -267,7 +297,7 @@ export class Replica {
       this.byId.set(row.id, row);
       if (copy !== null) this.numbered(serialOfRef(o.ref));
       if (present) this.settle(row);
-      if (!bare) (row.root.owner === this.machine ? mine : theirs).push(row.id);
+      if (!soft) (row.root.owner === this.machine ? mine : theirs).push(row.id);
     }
     if (present) this.tellWorld(mine, theirs);
   }
@@ -295,12 +325,12 @@ export class Replica {
       const row = this.rows.get(o.ref);
       if (row === undefined) continue;
       row.present = true;
-      if (!row.bare) (row.root.owner === this.machine ? mine : theirs).push(row.id);
+      if (row.soft === null) (row.root.owner === this.machine ? mine : theirs).push(row.id);
     }
     this.tellWorld(mine, theirs);
     for (const o of objects) {
       const row = this.rows.get(o.ref);
-      if (row === undefined || row.bare) continue;
+      if (row === undefined || row.soft !== null) continue;
       const t = this.world.transform(row.id);
       if (t !== undefined && row.heldSize !== null) for (let i = 0; i < 3; i += 1) t.scale[i] = row.heldSize[i]! / WIRE_STEPS_PER_METRE;
       row.heldSize = null;
@@ -311,10 +341,33 @@ export class Replica {
           return;
         }
         // It was told of before the object was here.
-        if (s?.held !== undefined) p.apply(row.id, s.held, 0);
-        row.parts[i] = { mark: p.mark(row.id), bytes: s?.bytes ?? null, tick: s?.tick ?? 0 };
+        if (s?.held !== undefined) p.apply(row.id, s.held, this.origin(row.root.owner).stamp - s.at);
+        row.parts[i] = { ...(s ?? freshPart()), mark: p.mark(row.id), held: undefined };
       });
     }
+  }
+
+  /** Whether an object is in the table, networked or not. */
+  knows(id: string): boolean {
+    return this.byId.has(id);
+  }
+
+  /**
+   * What a networked object's script did to an object that is not networked is told from now on: a part of it (by its
+   * name), or where it is (`place`). The server's to do: what a player's machine does to one, it asks the server for.
+   */
+  touch(o: NewObject, part: string): void {
+    if (this.machine !== SERVER) return;
+    const row = this.rows.get(o.ref) ?? this.soften(o);
+    if (row.soft === null) return;
+    if (part === 'place') row.soft.place = true;
+    const i = this.world.parts.findIndex((p) => p.name === part);
+    if (i >= 0 && this.world.parts[i]!.has(o.id)) row.parts[i] ??= freshPart();
+  }
+
+  private soften(o: NewObject): Row {
+    this.enter([{ ...o, root: o.id }], SERVER, null, true, this.world.transform(o.id) !== undefined);
+    return this.rows.get(o.ref)!;
   }
 
   /** Objects left the game here. */
@@ -348,26 +401,26 @@ export class Replica {
     this.written.clear();
     this.writtenAt = 0;
     for (const s of this.shared) {
-      s.mark = undefined;
-      s.bytes = null;
-      s.tick = 0;
+      Object.assign(s, freshPart());
     }
+    for (const m of this.maps) m.clear();
   }
 
+  /** Whether an object is networked. */
   has(id: string): boolean {
-    return this.byId.has(id);
+    return this.byId.get(id)?.soft === null;
   }
 
   /** The machine that decides an object (null: every machine by itself). */
   ownerOf(id: string): number | null {
     const row = this.byId.get(id);
-    return row === undefined || row.bare ? null : row.root.owner;
+    return row === undefined || row.soft !== null ? null : row.root.owner;
   }
 
   /** The number an object travels as (0: it is not networked). */
   refOf(id: string): number {
     const row = this.byId.get(id);
-    return row === undefined || row.bare ? 0 : row.ref + 1;
+    return row === undefined || row.soft !== null ? 0 : row.ref + 1;
   }
 
   /** The object that travels as a number (null: not here). */
@@ -378,14 +431,14 @@ export class Replica {
   /** The networked objects a machine decides (their roots). */
   ownedBy(machine: number): string[] {
     const out: string[] = [];
-    for (const row of this.rows.values()) if (row.root === row && row.owner === machine) out.push(row.id);
+    for (const row of this.rows.values()) if (row.root === row && row.owner === machine && row.soft === null) out.push(row.id);
     return out;
   }
 
   /** The server gives an object (with what is under it) to a machine, or takes it back (`SERVER`). */
   give(id: string, machine: number): boolean {
     const row = this.byId.get(id)?.root;
-    if (row === undefined || row.bare || this.machine !== SERVER) return false;
+    if (row === undefined || row.soft !== null || this.machine !== SERVER) return false;
     if (row.owner === machine) return true;
     // It goes with everything that is known of it now, also what nobody was told yet.
     if (row.owner === this.machine) for (const r of row.under) this.look(r);
@@ -408,11 +461,14 @@ export class Replica {
 
   private handOver(row: Row, machine: number): void {
     const before = row.owner === this.machine;
+    // How long ago each part came to be as it is stays the same by the other machine's clock.
+    const shift = this.origin(machine).stamp - this.origin(row.owner).stamp;
+    for (const r of row.under) for (const s of r.parts) if (s !== null) s.at += shift;
     row.owner = machine;
     row.nextOwner = machine;
     const here = machine === this.machine;
     // From one other machine to the next nothing changes here. (Its own from the start: it was handed it with a place.)
-    if ((!before && !here) || row.bare) return;
+    if (!before && !here) return;
     const ids: string[] = [];
     for (const r of row.under) {
       // Decided here it goes on from the last place told of; decided elsewhere it stays until it is told of.
@@ -441,6 +497,7 @@ export class Replica {
 
   /** Look at everything decided here, as of the time `stamp`: what changed since the last look is news. */
   capture(stamp: number): void {
+    this.stamp = stamp;
     for (const row of this.rows.values()) if (row.root.owner === this.machine) this.look(row);
     if (this.machine === SERVER) {
       this.world.shared.forEach((p, i) => {
@@ -452,6 +509,7 @@ export class Replica {
         p.write(this.scratch);
         this.changed(s);
       });
+      this.world.maps.forEach((m, i) => this.lookAtMap(m, this.maps[i]!));
     }
     const own = this.origin(this.machine);
     own.tick = this.tick;
@@ -459,9 +517,26 @@ export class Replica {
     this.tick += 1;
   }
 
+  private lookAtMap(map: SharedMap, known: Map<string, PartState>): void {
+    const values = map.values();
+    for (const [key, value] of values) {
+      const s = known.get(key) ?? freshPart();
+      if (s.mark === value || key.length > KEY_MAX) continue;
+      known.set(key, s);
+      s.mark = value;
+      this.scratch.clear();
+      this.scratch.json(value);
+      this.changed(s);
+    }
+    for (const [key, s] of known) {
+      if (s.mark === GONE || values.has(key)) continue;
+      Object.assign(s, { mark: GONE, bytes: null, tick: this.tick, at: this.stamp });
+    }
+  }
+
   private look(row: Row): void {
-    if (!row.present || row.bare) return;
-    this.lookAtPose(row);
+    if (!row.present) return;
+    if (row.soft?.place !== false) this.lookAtPose(row);
     const { parts } = this.world;
     for (let i = 0; i < parts.length; i += 1) {
       const s = row.parts[i];
@@ -481,6 +556,7 @@ export class Replica {
     if (s.bytes !== null && sameBytes(s.bytes, bytes)) return;
     s.bytes = bytes;
     s.tick = this.tick;
+    s.at = this.stamp;
   }
 
   private lookAtPose(row: Row): void {
@@ -493,7 +569,7 @@ export class Replica {
     if (row.root === row) {
       const under = this.world.standsOn(row.id);
       const carrier = under === null ? undefined : this.byId.get(under);
-      if (carrier !== undefined && !carrier.bare && carrier.root !== row && this.world.worldPose(carrier.id, this.at, this.rot)) {
+      if (carrier !== undefined && carrier.soft === null && carrier.root !== row && this.world.worldPose(carrier.id, this.at, this.rot)) {
         on = carrier.ref + 1;
         intoFrame(this.at, this.rot, t, this.at, this.rot);
         position = this.at;
@@ -595,6 +671,18 @@ export class Replica {
         w.blob(s.bytes);
         room();
       });
+      this.maps.forEach((m, i) => {
+        for (const [key, s] of m) {
+          // Whoever was told nothing yet never knew of a value that is gone.
+          if (!isNew(s.tick) || (s.bytes === null && sent === 0)) continue;
+          w.u8(Rec.entry);
+          w.u8(i);
+          w.text(key);
+          w.bool(s.bytes !== null);
+          if (s.bytes !== null) w.blob(s.bytes);
+          room();
+        }
+      });
     }
     if (sent > 0) {
       for (const g of o.gone) {
@@ -608,10 +696,11 @@ export class Replica {
       const { root } = row;
       // An object that changed hands is told of by the server too: its new machine starts from there.
       const handed = o.machine === SERVER && isNew(root.ownerTick);
-      if (root.owner !== o.machine && !handed) continue;
+      // A copy that is every machine's own is the server's to tell of once it knows it.
+      const teller = row.soft !== null && this.machine !== SERVER ? row.maker : root.owner;
+      if (teller !== o.machine && !handed) continue;
       if (row.leaving || (only !== null && !only.has(row.scene))) continue;
       if (row.copy !== null && isNew(row.bornTick)) this.writeCopy(w, row);
-      if (row.bare) continue;
       // Whose it is comes before what it is like: a machine only heeds what is told of objects that are not its own.
       if (handed && root === row) {
         w.u8(Rec.owner);
@@ -619,12 +708,14 @@ export class Replica {
         w.u8(row.owner);
       }
       this.writePose(w, row, isNew);
+      const now = this.origin(root.owner).stamp;
       for (let i = 0; i < row.parts.length; i += 1) {
         const s = row.parts[i];
         if (s === null || s === undefined || !isNew(s.tick) || s.bytes === null) continue;
         w.u8(Rec.part);
         w.uint(row.ref);
         w.u8(i);
+        w.uint(Math.max(0, Math.round(now - s.at)));
         w.blob(s.bytes);
       }
       room();
@@ -649,8 +740,8 @@ export class Replica {
     const c = row.copy!;
     w.u8(Rec.copy);
     w.uint(row.ref);
-    w.u8(row.owner);
-    w.bool(row.bare);
+    w.u8(row.soft !== null ? row.maker : row.owner);
+    w.bool(row.soft !== null);
     w.text(c.prefabId);
     w.uint(c.serial);
     w.place(c.position);
@@ -749,6 +840,10 @@ export class Replica {
       } else if (rec === Rec.shared) {
         const part = r.count(this.world.shared.length - 1);
         due.push({ k: 'shared', part, value: this.world.shared[part]!.read(new WireReader(r.blob())) });
+      } else if (rec === Rec.entry) {
+        const map = r.count(this.world.maps.length - 1);
+        const key = r.text(KEY_MAX);
+        due.push({ k: 'entry', map, key, value: r.bool() ? new WireReader(r.blob()).json() : undefined });
       } else throw new WireError(`unknown news ${rec}`);
     }
     if (due.length > 0) o.moments.push({ stamp, due });
@@ -803,10 +898,16 @@ export class Replica {
 
   /** The row news is about: null when it is not here, or not the teller's to tell of. */
   private told(ref: number, o: Origin, stamp: number): Row | null {
-    const row = this.rows.get(ref);
-    if (row === undefined || row.bare) return null;
+    let row = this.rows.get(ref);
+    if (row === undefined && this.machine !== SERVER && o.machine === SERVER) {
+      // The server only tells of its networked objects, and of what they did to others.
+      const other = this.world.unshared(ref);
+      if (other !== null) row = this.soften(other);
+    }
+    if (row === undefined) return null;
     const { root } = row;
-    if (this.machine === SERVER) return root.owner === o.machine ? row : null;
+    if (this.machine === SERVER) return row.soft === null && root.owner === o.machine ? row : null;
+    if (row.soft !== null) return o.machine === SERVER ? row : null;
     // Its own object, unless this is what it was handed it with.
     return root.nextOwner === this.machine && root.ownerStamp !== stamp ? null : row;
   }
@@ -820,13 +921,17 @@ export class Replica {
   private readPart(r: WireReader, o: Origin, stamp: number, due: Due[]): void {
     const row = this.told(r.uint(), o, stamp);
     const part = r.count(this.world.parts.length - 1);
+    const age = r.uint();
     const bytes = r.blob();
-    if (row === null || (row.present && row.parts[part] === null)) return;
+    if (row === null) return;
+    if (row.soft !== null && row.present && this.world.parts[part]!.has(row.id)) row.parts[part] ??= freshPart();
+    if (row.present && row.parts[part] === null) return;
     const value = this.world.parts[part]!.read(new WireReader(bytes));
-    const s = (row.parts[part] ??= { mark: undefined, bytes: null, tick: 0 });
+    const s = (row.parts[part] ??= freshPart());
     s.bytes = bytes.slice();
     s.tick = this.heardTick;
-    due.push({ k: 'part', ref: row.ref, part, value });
+    s.at = stamp - age;
+    due.push({ k: 'part', ref: row.ref, part, value, age });
   }
 
   private readEvent(r: WireReader, o: Origin, due: Due[]): void {
@@ -842,7 +947,7 @@ export class Replica {
   private readCopy(r: WireReader, o: Origin, due: Due[]): void {
     const ref = r.uint();
     const owner = r.count(MACHINES_MAX - 1);
-    const bare = r.bool();
+    const soft = r.bool();
     const position: number[] = [];
     const rotation: number[] = [];
     const scale: number[] = [];
@@ -859,7 +964,7 @@ export class Replica {
     this.numbered(serial + ((objects?.length ?? 1) - 1) * MACHINES_MAX);
     if (objects === null || objects.length === 0) return;
     if (objects[0]!.ref !== ref || objects.some((x) => this.rows.has(x.ref))) throw new WireError(`the copy ${ref} has numbers that are taken`);
-    this.enter(objects, owner, copy, bare, false);
+    this.enter(objects, owner, copy, soft, false);
     due.push({ k: 'copy', ref });
   }
 
@@ -885,8 +990,11 @@ export class Replica {
   private happen(d: Due, from: number, late: number, stamp: number): void {
     if (d.k === 'event') return this.world.happened(d.kind, d.value, from, late);
     if (d.k === 'shared') return this.world.shared[d.part]!.apply(d.value, late);
+    if (d.k === 'entry') return this.world.maps[d.map]!.apply(d.key, d.value, late);
     const row = this.rows.get(d.ref);
     if (row === undefined) return;
+    // One that is not networked is in the game as soon as the copy it is part of is.
+    if (row.soft !== null && !row.present) (row as { present: boolean }).present = this.world.transform(row.id) !== undefined;
     if (d.k === 'copy') {
       if (!row.present) this.world.bring(row.copy!);
       // Refused (no room for it): it is not here, whatever is told of it.
@@ -900,7 +1008,7 @@ export class Replica {
     }
     if (d.k === 'owner') return this.handOver(row, d.owner);
     // What this machine decides by now is no longer another's to change, but for what it was handed it with.
-    if (row.root.owner === this.machine && row.root.ownerStamp !== stamp) return;
+    if (row.soft === null && row.root.owner === this.machine && row.root.ownerStamp !== stamp) return;
     if (!row.present) {
       if (d.k === 'part') row.parts[d.part]!.held = d.value;
       else row.heldSize = d.size;
@@ -913,7 +1021,7 @@ export class Replica {
     }
     const s = row.parts[d.part];
     if (s === null || s === undefined) return;
-    this.world.parts[d.part]!.apply(row.id, d.value, late);
+    this.world.parts[d.part]!.apply(row.id, d.value, late + d.age);
     // Should this machine come to decide it, that was no change of its own.
     s.mark = this.world.parts[d.part]!.mark(row.id);
   }

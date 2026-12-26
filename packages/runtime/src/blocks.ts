@@ -246,6 +246,22 @@ export interface BlocksHost {
   suspended?(id: string): boolean;
   /** Those who can be bumped into (absent: nobody is). */
   readonly pushed?: BlocksPushedHook;
+  /** The machines of an online game (absent: this one is alone). */
+  readonly online?: BlocksOnlineHook | null;
+}
+
+/** What the blocks ask about the machines of an online game, and tell them. */
+export interface BlocksOnlineHook {
+  /** The objects another machine decides: where they are is told, and nothing here moves them or tests for them. */
+  readonly away: ReadonlySet<string>;
+  /** The switched-off objects (`off`) with those. */
+  idleWith(off: ReadonlySet<string>): ReadonlySet<string>;
+  /** An object sent a signal. */
+  signaled(signal: string, from: string): void;
+  /** Something happened to an object (not a contact: every machine sees those by itself). */
+  noted(e: PrimitiveEventRecord): void;
+  /** A hitbox hit an object with health. False: that is this machine's to count. */
+  hitElsewhere(id: string, amount: number, source: string): boolean;
 }
 
 /** What the blocks ask about them, besides what a patrol does. */
@@ -349,8 +365,13 @@ export class GameplayBlocks {
       parentOf: (id) => blocks.parents.get(id),
       setHidden: (id, hidden) => blocks.setVisible(id, !hidden),
       addCounter: (name, delta) => blocks.addCounter(name, delta),
-      emit: (signal) => blocks.emit(signal),
-      note: (e) => blocks.cueLog?.events.push({ name: e.type, entity: e.entity }),
+      emit: (signal, from) => blocks.emit(signal, from),
+      note: (e) => {
+        blocks.cueLog?.events.push({ name: e.type, entity: e.entity });
+        if (e.type !== 'contact' && e.type !== 'separate') host.online?.noted(e);
+      },
+      hitElsewhere: (id, amount, source) => host.online?.hitElsewhere(id, amount, source) === true,
+      idleWith: (off) => host.online?.idleWith(off) ?? off,
       ...(host.suspended !== undefined ? { suspended: (id: string) => host.suspended!(id) } : {}),
       ...(host.pushed !== undefined ? { pushed: host.pushed } : {}),
       ...(host.gravityY !== undefined ? { gravityY: host.gravityY } : {}),
@@ -652,6 +673,11 @@ export class GameplayBlocks {
     this.primitives.setInactive(ids);
   }
 
+  /** What does nothing by itself here: the switched-off objects, and those another machine decides. */
+  private get idle(): ReadonlySet<string> {
+    return this.host.online?.idleWith(this.inactive) ?? this.inactive;
+  }
+
   /**
    * The hidden objects with those in `off`: what the renderer leaves out. A new set after every change and never one
    * that still changes, because the renderer tells a change by it (one object hidden and another shown in the same
@@ -707,9 +733,11 @@ export class GameplayBlocks {
     return this.signalsPrev.has(name);
   }
 
-  emit(name: string): void {
+  /** Send a signal (`from`: the object that does). */
+  emit(name: string, from?: string): void {
     this.signalsNow.add(name);
     this.cueLog?.signals.push(name);
+    if (from !== undefined) this.host.online?.signaled(name, from);
   }
 
   // ---- What the event → cue table listens to ----------------------------
@@ -852,15 +880,23 @@ export class GameplayBlocks {
     const dt = 1 / this.host.hz;
     const poses: KinematicPose3D[] = [];
     const posed: PosedBody[] = [];
+    const away = this.host.online?.away;
     for (const m of this.movers.values()) {
       if (this.inactive.has(m.id)) continue;
       const before: Vec3 = [...m.pos];
-      this.moverSignals(m);
-      const pushed = this.host.pushed;
-      if (m.started && m.active && !m.done && pushed?.waits(m.id) !== true) this.advance(m, dt);
       let at: readonly number[] = m.pos;
-      if (pushed?.place(m.id, m.pos) === true) at = this.host.curr.get(m.id)?.position ?? m.pos;
-      else this.writeTransform(m.id, m.pos);
+      if (away?.has(m.id) === true) {
+        // It is where its own machine has it, and takes along and pushes who is here as its own movement would.
+        const told = this.host.curr.get(m.id)?.position;
+        if (told !== undefined) for (let i = 0; i < 3; i += 1) m.pos[i] = told[i]!;
+      } else {
+        this.moverSignals(m);
+        const pushed = this.host.pushed;
+        if (m.started && m.active && !m.done && pushed?.waits(m.id) !== true) this.advance(m, dt);
+        at = m.pos;
+        if (pushed?.place(m.id, m.pos) === true) at = this.host.curr.get(m.id)?.position ?? m.pos;
+        else this.writeTransform(m.id, m.pos);
+      }
       poses.push({ entityId: m.id, position: { x: at[0]!, y: at[1]!, z: at[2]! }, rotation: { x: m.rotation[0], y: m.rotation[1], z: m.rotation[2], w: m.rotation[3] } });
       posed.push({ pos: m.pos, before, id: m.id, aabb: m.aabb, pushStep: m.pushStep });
     }
@@ -918,14 +954,15 @@ export class GameplayBlocks {
    */
   afterPhysics(actionOf: (characterId: string) => ActionFrame): void {
     this.host.pushed?.noteWrites();
+    const { idle } = this;
     this.primitives.afterPhysics(true);
-    if (this.facers.size > 0) this.facers.step(1 / this.host.hz, this.inactive);
+    if (this.facers.size > 0) this.facers.step(1 / this.host.hz, idle);
     const caps = capsulesOf(this.chars, this.host.curr);
     if (caps.length === 0) return;
-    this.testTriggers(caps);
+    this.testTriggers(caps, idle);
     // A player character's capsule in a switch's box (turned with its entity; the trigger box's test) is on it.
     for (const s of this.switches.values()) {
-      if (this.inactive.has(s.id)) continue;
+      if (idle.has(s.id)) continue;
       const at = this.worldOf(s.id);
       const q = this.host.curr.get(s.id)?.rotation ?? [0, 0, 0, 1];
       let inside = false;
@@ -935,7 +972,7 @@ export class GameplayBlocks {
         inside = true;
         pressed ||= actionOf(id).actions?.[s.action]?.p === 'pressed';
       }
-      if (switchFires(s, inside, pressed)) this.emit(s.signal);
+      if (switchFires(s, inside, pressed)) this.emit(s.signal, s.id);
     }
   }
 
@@ -945,7 +982,7 @@ export class GameplayBlocks {
     this.host.pushed?.noteWrites();
     if (!this.primitives.active && this.facers.size === 0) return;
     this.primitives.afterPhysics(true);
-    if (this.facers.size > 0) this.facers.step(1 / this.host.hz, this.inactive);
+    if (this.facers.size > 0) this.facers.step(1 / this.host.hz, this.idle);
   }
 
   /** The primitives' events of the previous step (every object's; the behavior host gives each script those it owns). */
@@ -965,10 +1002,10 @@ export class GameplayBlocks {
     // An entry starts the trigger's scene transition (as its signal, only once with `once`).
     if (inside && !t.inside && t.transition !== null && !t.spent) this.host.sceneTransition?.(t.id, t.transition);
     if (inside && (!t.inside || t.stay) && !t.spent) {
-      this.emit(t.signal);
+      this.emit(t.signal, t.id);
       if (t.once) t.spent = true;
     }
-    if (!inside && t.inside && t.exitSignal !== null) this.emit(t.exitSignal);
+    if (!inside && t.inside && t.exitSignal !== null) this.emit(t.exitSignal, t.id);
     // Every real entry and exit (whatever `once` says about the signal), in controller order.
     // `stepIndex` counts as scripts' `ctx.stepIndex` does (this.step is the 1-based ordinal).
     for (const c of this.chars) {
@@ -992,9 +1029,9 @@ export class GameplayBlocks {
    * the segment's distance to it in the box's own frame. Inside is strictly
    * closer than the radii (a touch is outside).
    */
-  private testTriggers(caps: readonly Capsule3[]): void {
+  private testTriggers(caps: readonly Capsule3[], idle: ReadonlySet<string>): void {
     for (const t of this.triggers.values()) {
-      if (this.inactive.has(t.id)) continue;
+      if (idle.has(t.id)) continue;
       const at = this.worldOf(t.id);
       if (at === null) continue;
       const q = this.host.curr.get(t.id)?.rotation ?? [0, 0, 0, 1];

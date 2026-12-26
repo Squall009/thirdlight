@@ -531,6 +531,7 @@ export class RuntimeInstance implements Runtime {
         sceneTransition: (triggerId, t) => rt.scenes.beginTransition(triggerId, t),
         suspended: (id) => rt.chars.suspension.has(id),
         pushed: this.chars.people,
+        get online() { return rt.online; },
         effect: (r) => void rt.presentation.pushEffect({ op: r.op, effectId: r.effectId, entityId: r.entityId, position: r.position, params: null, source: r.source }),
       },
       args.initialEntities,
@@ -629,7 +630,10 @@ export class RuntimeInstance implements Runtime {
         startRoster: args.roster,
         runNumber: () => rt.run.number,
         restart: () => void (rt.run.restartDue = true),
-        awayChanged: () => rt.script.ticks.invalidate(),
+        awayChanged: () => {
+          rt.script.ticks.invalidate();
+          rt.chars.colliders.markDirty();
+        },
       });
     }
   }

@@ -141,6 +141,12 @@ export class ServerSession {
     return [...this.roster.values()].sort((a, b) => a.slot - b.slot);
   }
 
+  /** Whether a machine has the run and plays in it (false: it is still on its way in). */
+  plays(machine: number): boolean {
+    for (const p of this.peers.values()) if (p.machine === machine) return p.state === 'in';
+    return false;
+  }
+
   /** Machines let in (they may still be loading). */
   get machines(): number {
     let n = 0;
@@ -564,10 +570,15 @@ export class PlayerSession {
 
   /** The player leaves. */
   leave(): void {
+    this.giveUp('');
+  }
+
+  /** This machine cannot go on in the game (`message`: why, for the player). */
+  giveUp(message: string): void {
     if (this.state === 'over') return;
     this.port.send(this.conn, Uint8Array.of(MSG.bye));
     this.port.close(this.conn, 1000, 'left');
-    this.end({ code: 'closed', message: '' });
+    this.end({ code: 'closed', message });
   }
 }
 

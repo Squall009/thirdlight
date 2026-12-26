@@ -139,7 +139,8 @@ export class Machine {
   readonly lines: string[] = [];
   game!: HeadlessGame;
 
-  constructor(readonly socket: Socket, readonly build: string) {}
+  /** `since`: the time it was made at, and the frames everybody had run by then; `options`: what it was made with. */
+  constructor(readonly socket: Socket, readonly since: { readonly seconds: number; readonly frames: number }, readonly options: Any) {}
 
   get rt(): Any {
     return this.game.runtime;
@@ -188,7 +189,7 @@ export class Party {
   }
 
   private async machine(ahead: number, o: Any, recorded?: readonly ActionFrame[]): Promise<Machine> {
-    const m = new Machine(this.wire.socket(ahead), this.dir);
+    const m = new Machine(this.wire.socket(ahead), { seconds: this.seconds, frames: this.steps }, o);
     const { createRecordedActionSource } = await import('@thirdlight/runtime');
     const live = {
       sample: (stepIndex: number): ActionFrame => {
@@ -214,9 +215,15 @@ export class Party {
     return this.machine(1000 * this.machines.length, { ...more, online: { playerId } });
   }
 
-  /** What a machine ran on, played again with no connection. */
-  replay(m: Machine, o: Any = {}): Promise<Machine> {
-    return this.machine(0, o, m.frames.map((f) => ({ ...f })));
+  /** What a machine ran on, played again with no connection up to where it is now. */
+  async replay(m: Machine): Promise<Machine> {
+    const again = await this.machine(0, m.options, m.frames.map((f) => ({ ...f })));
+    let { seconds } = m.since;
+    for (let i = 0; i < this.steps - m.since.frames; i += 1) {
+      again.game.frame((seconds += DT));
+      if (i % 10 === 0) await new Promise((r) => setImmediate(r));
+    }
+    return again;
   }
 
   /** Every machine runs for this long (seconds of game time); scenes are read in between. */

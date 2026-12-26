@@ -1,12 +1,17 @@
 /** Test support: a game of plain objects an online session keeps the same. */
 import type { TransformState } from '../types';
-import { SERVER, type CopyNews, type NewObject, type ObjectPart, type Replica, type ReplicaWorld, type SharedPart } from './replica';
+import { SERVER, type CopyNews, type NewObject, type ObjectPart, type Replica, type ReplicaWorld, type SharedMap, type SharedPart } from './replica';
 
-/** A game of plain objects: a transform each, a health number and a word; the whole game has a total. */
+/** A game of plain objects: a transform each, a health number and a word; the whole game has a total and counters. */
 export class TestWorld implements ReplicaWorld {
   readonly objects = new Map<string, { t: TransformState; health: number; word: string }>();
   readonly here = new Map<string, boolean>();
   readonly heard: [number, unknown, number][] = [];
+  /** Objects that are not networked, by their number. */
+  readonly own = new Map<number, string>();
+  readonly counters = new Map<string, unknown>();
+  /** How long ago each part an object was told came to be so (ms). */
+  readonly late: [string, string, number][] = [];
   readonly under = new Map<string, string>();
   readonly parentOf = new Map<string, string>();
   total = 0;
@@ -21,12 +26,29 @@ export class TestWorld implements ReplicaWorld {
       mark: (id) => this.objects.get(id)![name],
       write: (id, w) => w.json(this.objects.get(id)![name]),
       read: (r) => r.json(),
-      apply: (id, v) => void ((this.objects.get(id) as Record<string, unknown>)[name] = v),
+      apply: (id, v, late) => {
+        (this.objects.get(id) as Record<string, unknown>)[name] = v;
+        this.late.push([id, name, late]);
+      },
     };
   }
 
   readonly parts = [this.jsonPart('health'), this.jsonPart('word')];
   readonly shared: SharedPart[] = [{ name: 'total', mark: () => this.total, write: (w) => w.json(this.total), read: (r) => r.json(), apply: (v) => void (this.total = v as number) }];
+  readonly maps: SharedMap[] = [
+    {
+      name: 'counters',
+      values: () => this.counters,
+      apply: (key, value) => {
+        if (value === undefined) this.counters.delete(key);
+        else this.counters.set(key, value);
+      },
+    },
+  ];
+  unshared = (ref: number): NewObject | null => {
+    const id = this.own.get(ref);
+    return id === undefined ? null : { id, ref, scene: 0, root: id };
+  };
   transform = (id: string): TransformState | undefined => this.objects.get(id)?.t;
   authored = this.transform;
   free = (): boolean => true;

@@ -67,7 +67,7 @@ export interface InputHost {
   /** Who is in the game: roster entries wait there for a frame, and a frame's are delivered to it. */
   readonly players: Pick<RuntimePlayers, 'queuedCount' | 'takeQueued' | 'deliver'>;
   /** The online game (null: it cannot be played online): what its connections brought waits there for a frame. */
-  readonly online: Pick<RuntimeOnline, 'waiting' | 'waitingEvents' | 'waitingEntries' | 'takeEvents' | 'takeEntries' | 'stamp'> | null;
+  readonly online: Pick<RuntimeOnline, 'inbox' | 'stamp'> | null;
   /** A run restart at the next step boundary (a restart UI event). */
   requestRestart(): void;
 }
@@ -161,7 +161,7 @@ export class RuntimeInput {
   /** Whether anything the host queued waits for a frame. */
   private get waiting(): boolean {
     const { players, net, online } = this.host;
-    return online?.waiting === true || this.saveQueue.length > 0 || this.debugCommands.pending || this.uiQueue.length > 0 || this.dialogueQueue.length > 0 || this.assetAnswerQueue.length > 0 || players.queuedCount > 0 || net.pending > 0;
+    return online?.inbox.waiting === true || this.saveQueue.length > 0 || this.debugCommands.pending || this.uiQueue.length > 0 || this.dialogueQueue.length > 0 || this.assetAnswerQueue.length > 0 || players.queuedCount > 0 || net.pending > 0;
   }
 
   /**
@@ -179,9 +179,10 @@ export class RuntimeInput {
     raw = rideOnFrame(raw, 'dialogue', this.dialogueQueue.length, (n) => this.dialogueQueue.splice(0, n), DIALOGUE_FRAME_INPUTS);
     raw = rideOnFrame(raw, 'assets', this.assetAnswerQueue.length, (n) => this.assetAnswerQueue.splice(0, n), MAX_FRAME_ASSET_ANSWERS);
     raw = rideOnFrame(raw, 'roster', players.queuedCount, (n) => players.takeQueued(n), MAX_ROSTER_ENTRIES);
-    if (online !== null) {
-      raw = rideOnFrame(raw, 'online', online.waitingEntries, (n) => online.takeEntries(n), MAX_FRAME_ONLINE_ENTRIES);
-      raw = rideOnFrame(raw, 'session', online.waitingEvents, (n) => online.takeEvents(n), MAX_FRAME_NET_EVENTS);
+    const inbox = online?.inbox;
+    if (inbox !== undefined) {
+      raw = rideOnFrame(raw, 'online', inbox.waitingEntries, (n) => inbox.takeEntries(n), MAX_FRAME_ONLINE_ENTRIES);
+      raw = rideOnFrame(raw, 'session', inbox.waitingEvents, (n) => inbox.takeEvents(n), MAX_FRAME_NET_EVENTS);
     }
     return rideOnFrame(raw, 'net', net.pending, (n) => net.take(n), MAX_FRAME_NET_EVENTS);
   }

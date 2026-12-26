@@ -8,7 +8,7 @@
  * of its parents is moved by something other than physics — a script that
  * owns its transform, a timeline's transform track, its server (a networked
  * transform: rays and pointer picks find it where it is drawn, physics never
- * moves it), a mover (a mover's own
+ * moves it), the machine of an online game that decides it, a mover (a mover's own
  * collider is the mover's; a collider on its child follows it here). This is
  * Unity's rule that a collider moves with its transform and a moving one
  * belongs on a kinematic body; Godot's AnimatableBody does the same. A mesh
@@ -16,9 +16,9 @@
  * one log line says so.
  *
  * A loose body (`physicsBody`) is moved by physics (`loose-bodies.ts`), and
- * never follows its parents. A script that owns it and a timeline that writes
- * it still move it: it is a kinematic body for as long, and pushes the others
- * instead of being pushed. The colliders under it are part of it
+ * never follows its parents. A script that owns it, a timeline that writes
+ * it and another machine that decides it still move it: it is a kinematic body
+ * for as long, and pushes the others instead of being pushed. The colliders under it are part of it
  * (`body-shapes.ts`): when one comes, goes or is switched, the body is made
  * anew with the motion it has.
  *
@@ -53,6 +53,8 @@ export interface ColliderSystemHost {
   warn(message: string): void;
   /** A plane a script set on an object (null: freed; undefined: its collider's own). */
   planeOf?(id: string): PhysicsPlane | null | undefined;
+  /** The objects another machine of an online game decides (absent: none). */
+  away?(): ReadonlySet<string>;
 }
 
 /** Where a moving collider is now (world), and the box around it (relative to that point). */
@@ -291,10 +293,10 @@ export class ColliderSystem {
     this.dirty = true;
   }
 
-  /** Whether `id` or a parent of it is moved by a script, a timeline, its server, a push or a mover (its own mover does not count); a loose body: itself, by a script or while a timeline writes it. */
-  private followsMovement(id: string, owned: ReadonlySet<string>): boolean {
-    if (this.kinds.get(id) === 'body') return owned.has(id) || this.held.has(id);
-    return this.theirs.has(id) || this.upward(id, (at) => owned.has(at) || this.timelineMoved.has(at) || this.netMoved.has(at) || (at !== id && this.movers.has(at)));
+  /** Whether `id` or a parent of it is moved by a script, a timeline, its server, another machine, a push or a mover (its own mover does not count); a loose body: itself, by a script, another machine or while a timeline writes it. */
+  private followsMovement(id: string, owned: ReadonlySet<string>, away: ReadonlySet<string>): boolean {
+    if (this.kinds.get(id) === 'body') return owned.has(id) || this.held.has(id) || away.has(id);
+    return this.theirs.has(id) || this.upward(id, (at) => owned.has(at) || this.timelineMoved.has(at) || this.netMoved.has(at) || away.has(at) || (at !== id && this.movers.has(at)));
   }
 
   /**
@@ -312,6 +314,7 @@ export class ColliderSystem {
     this.written = new Set();
     const owned = new Set(this.host.ownedIds());
     const off = this.host.inactive();
+    const away = this.host.away?.() ?? NONE;
     const add: StaticColliderSpec3D[] = [];
     for (const id of [...this.components.keys()].sort()) {
       if (off.has(id) || this.components.get(id)!['mover'] !== undefined) continue;
@@ -322,7 +325,7 @@ export class ColliderSystem {
       }
       const loose = this.kinds.get(id) === 'body';
       if (this.moving.has(id) && !loose) continue;
-      const moves = this.followsMovement(id, owned);
+      const moves = this.followsMovement(id, owned, away);
       if (loose ? moves === this.moving.has(id) && !this.reshaped.has(id) : !moves) continue;
       const spec = this.specOf(id, moves);
       if (spec === null) continue;

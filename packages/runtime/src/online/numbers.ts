@@ -1,7 +1,7 @@
 /**
  * The numbers the objects of an online game travel under. They are the same
  * on every machine without a word said: an object of a scene goes by its
- * place in the scene's document, an object of a spawned copy by its spawn
+ * place among the scene's ids, an object of a spawned copy by its spawn
  * number.
  */
 import { sharedObjects, sharingOf, type PrefabDefinition, type SharedObject } from '@thirdlight/project-model';
@@ -39,7 +39,7 @@ export class SceneNumbers {
     return this.ids[scene];
   }
 
-  /** The number of the object at a place in a scene's document. */
+  /** The number of the object at a place among a scene's objects (in the order of their ids). */
   ref(scene: number, place: number): number {
     return (place * this.ids.length + scene) * 2;
   }
@@ -47,6 +47,11 @@ export class SceneNumbers {
   /** The scene an object was authored in (-1: it is a copy's). */
   sceneOf(ref: number): number {
     return ref % 2 === 1 ? -1 : (ref / 2) % this.ids.length;
+  }
+
+  /** Its place among that scene's objects. */
+  placeOf(ref: number): number {
+    return Math.floor(ref / 2 / this.ids.length);
   }
 }
 

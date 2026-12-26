@@ -47,6 +47,8 @@ import type { ImpactEventRecord } from './types-behavior';
 import type { RuntimeViews } from './views';
 import type { RuntimeVoxels } from './voxel-worlds';
 
+const NOBODY: ReadonlySet<string> = new Set();
+
 /** The parts the physics bridge reaches (read when used: some are made after it). */
 export interface CharacterHost {
   readonly blocks: GameplayBlocks | null;
@@ -122,6 +124,7 @@ export class RuntimeCharacters {
       componentsOf: (id) => host.scenes.entityDocument(id)?.components as unknown as Readonly<Record<string, unknown>> | undefined,
       warn: (message) => faults.log('thirdlight.runtime:colliders', 'warn', message),
       planeOf: (id) => this.planes.scriptPlane(id),
+      away: () => host.online?.away ?? NOBODY,
     }, a.modelColliders);
     this.bodies = new LooseBodySystem({
       get physics3d() {
@@ -157,7 +160,7 @@ export class RuntimeCharacters {
       fallSpeed: (id) => host.blocks?.primitives.fallSpeed(id) ?? null,
       facing: (id) => host.blocks?.facers.facingOf(id) ?? null,
       planeOf: (id) => this.planes.planeOf(id),
-      followsServer: (id) => host.netObjects.follows(id),
+      followsServer: (id) => host.netObjects.follows(id) || host.online?.away.has(id) === true,
       players,
       player: (id) => this.controllers.bodyOf(id),
       throwPlayer,

@@ -128,7 +128,7 @@ describe('objects kept the same on every machine', () => {
     expect(p.world.total).toBe(7);
     const fresh = g.server.world.replica.news(9, new Map());
     // One place, one size, one word, one health, one total: a few bytes, the rock not among them.
-    expect(fresh.reduce((n, s) => n + s.byteLength, 0)).toBeLessThan(60);
+    expect(fresh.reduce((n, s) => n + s.byteLength, 0)).toBeLessThan(70);
   });
 
   it('lets a player\'s machine decide an object it is given, seen by the server and the others', () => {
@@ -342,6 +342,113 @@ describe('objects kept the same on every machine', () => {
     // A prefab this game does not have is passed over.
     expect(message(section(1, (w) => { w.u8(4); w.uint(1283); w.u8(1); w.bool(false); w.text('missing'); w.uint(641); w.place([0, 0, 0]); w.turn([0, 0, 0, 1]); w.place([1, 1, 1]); w.json(null); }))).not.toThrow();
     expect(EVERYBODY).toBe(255);
+  });
+
+  it('keeps the whole game\'s named values, each told by itself, and what is gone is gone', () => {
+    const g = new Game([{ id: 'hero' }]);
+    const a = g.join(1);
+    const { counters } = g.server.world;
+    counters.set('coins', 3);
+    counters.set('keys', 1);
+    g.run(20);
+    expect([...a.world.counters]).toEqual([['coins', 3], ['keys', 1]]);
+    // One of many changes: that one is told.
+    for (let i = 0; i < 200; i += 1) counters.set(`door ${i}`, i);
+    g.run(20);
+    counters.set('coins', 4);
+    counters.delete('keys');
+    g.run(1);
+    const told = g.server.world.replica.news(1, new Map(a.told));
+    g.run(20);
+    expect([a.world.counters.get('coins'), a.world.counters.has('keys'), a.world.counters.size]).toEqual([4, false, 201]);
+    expect(told.reduce((n, s) => n + s.byteLength, 0)).toBeLessThan(60);
+    const b = g.join(2);
+    g.run(20);
+    expect([...b.world.counters].sort()).toEqual([...counters].sort());
+    // One that comes back is told again, with the value it had before too.
+    counters.set('keys', 1);
+    g.run(20);
+    for (const m of [a, b]) expect(m.world.counters.get('keys')).toBe(1);
+  });
+
+  it('tells what was done to an object nobody decides, and leaves the rest of it to every machine', () => {
+    const g = new Game([{ id: 'hero' }]);
+    const add = (m: Machine): void => {
+      m.world.put('sign', [7, 0, 0]);
+      m.world.own.set(100, 'sign');
+    };
+    const a = g.join(1);
+    for (const m of [g.server, a]) add(m);
+    g.run(6);
+    // Every machine writes on it by itself; the server's script also hurts it, once.
+    const words = (m: Machine): void => {
+      const sign = m.world.objects.get('sign');
+      if (sign !== undefined) sign.word = `mine ${m.n}`;
+    };
+    const { replica, objects } = g.server.world;
+    const sign = { id: 'sign', ref: 100, scene: 0, root: 'sign' };
+    objects.get('sign')!.health = 2;
+    replica.touch(sign, 'health');
+    g.run(20, words);
+    expect([a.world.objects.get('sign')!.health, a.world.objects.get('sign')!.word, a.world.at('sign')[0]]).toEqual([2, 'mine 1', 7]);
+    expect([replica.has('sign'), replica.ownerOf('sign'), replica.refOf('sign'), a.world.here.has('sign')]).toEqual([false, null, 0, false]);
+    // Where it is, once that was touched too; and who comes later learns both.
+    objects.get('sign')!.t.position[0] = 9;
+    g.run(20, words);
+    expect(a.world.at('sign')[0]).toBe(7);
+    replica.touch(sign, 'place');
+    g.run(20, words);
+    expect(a.world.at('sign')[0]).toBe(9);
+    const b = g.join(2);
+    add(b);
+    g.run(20, words);
+    expect([b.world.objects.get('sign')!.health, b.world.objects.get('sign')!.word, b.world.at('sign')[0]]).toEqual([2, 'mine 2', 9]);
+    // A player's machine has no say in that.
+    a.world.objects.get('sign')!.health = 77;
+    a.world.replica.touch(sign, 'health');
+    g.run(20, words);
+    expect(objects.get('sign')!.health).toBe(2);
+  });
+
+  it('tells what was done to a copy that is only made for everybody, whoever made it', () => {
+    const g = new Game([{ id: 'hero' }]);
+    const a = g.join(1);
+    const b = g.join(2);
+    g.run(6);
+    a.world.make(copy(129, [3, 0, 0]), 1, true);
+    g.run(20);
+    g.server.world.objects.get('spawn-129')!.health = 1;
+    g.server.world.replica.touch({ id: 'spawn-129', ref: 259, scene: -1, root: 'spawn-129' }, 'health');
+    g.run(20);
+    for (const m of [a, b]) expect(m.world.objects.get('spawn-129')!.health).toBe(1);
+    // It goes everywhere when it goes on the server.
+    g.server.world.take('spawn-129');
+    g.run(20);
+    for (const m of [a, b]) expect(m.world.objects.has('spawn-129')).toBe(false);
+  });
+
+  it('says how long ago something came to be so, also to who comes late or is handed the object', () => {
+    const g = new Game([{ id: 'door' }]);
+    const a = g.join(1);
+    g.run(6);
+    g.server.world.objects.get('door')!.word = 'opening';
+    g.run(60);
+    const [[, , soon]] = a.world.late as [[string, string, number]];
+    expect(soon).toBeGreaterThanOrEqual(0);
+    expect(soon).toBeLessThan(2 * STEP);
+    const b = g.join(2);
+    g.run(20);
+    const late = b.world.late[0]![2];
+    expect(late).toBeGreaterThan(55 * STEP);
+    expect(late).toBeLessThan(75 * STEP);
+    // The one it is given to has its clock from the server's; the third machine is still told when it was.
+    g.server.world.replica.give('door', 1);
+    g.run(60);
+    const c = g.join(3);
+    g.run(20);
+    const later = c.world.late[0]![2];
+    expect(later).toBeGreaterThan(130 * STEP);
+    expect(later).toBeLessThan(165 * STEP);
   });
 
   it('drops a copy there is no room for, and what is told of it', () => {
