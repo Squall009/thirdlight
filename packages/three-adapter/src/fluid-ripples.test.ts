@@ -166,7 +166,7 @@ describe('the ripple field', () => {
     const env = { time: TSL.uniform(0), wind: () => TSL.vec4(1, 0, 0.5, 0) };
     const program = (withRipples: boolean): string => {
       const m = new MeshStandardNodeMaterial();
-      applyFluidShader(m, new FluidUniforms(), voxelFluidSurface(), withRipples ? { ...env, ripples: field } : env, LIGHTING_TIER_SETTINGS.low.fluid);
+      applyFluidShader(m, new FluidUniforms(), voxelFluidSurface(TSL.vec2(0, 0)), withRipples ? { ...env, ripples: field } : env, LIGHTING_TIER_SETTINGS.low.fluid);
       const geometry = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
       for (const [name, size] of [['tlFluid', 4], ['tlFluidFlow', 3]] as const) geometry.setAttribute(name, new THREE.Float32BufferAttribute(new Float32Array(geometry.attributes['position']!.count * size), size));
       const mesh = new THREE.Mesh(geometry, m);
@@ -181,8 +181,8 @@ describe('the ripple field', () => {
     expect((rippled.match(/textureSampleLevel/g) ?? []).length - (plain.match(/textureSampleLevel/g) ?? []).length).toBeGreaterThanOrEqual(4);
     // A graph's fluid node: its ripple outputs read the field's texture (flat constants without a field).
     const texture = (field as unknown as { targets: { read: THREE.Texture[] } }).targets.read[0]!;
-    const withField = fluidGraphInputs(new FluidUniforms(), voxelFluidSurface(), { ...env, ripples: field }, LIGHTING_TIER_SETTINGS.low.fluid).graph;
-    const without = fluidGraphInputs(new FluidUniforms(), voxelFluidSurface(), env, LIGHTING_TIER_SETTINGS.low.fluid).graph;
+    const withField = fluidGraphInputs(new FluidUniforms(), voxelFluidSurface(TSL.vec2(0, 0)), { ...env, ripples: field }, LIGHTING_TIER_SETTINGS.low.fluid).graph;
+    const without = fluidGraphInputs(new FluidUniforms(), voxelFluidSurface(TSL.vec2(0, 0)), env, LIGHTING_TIER_SETTINGS.low.fluid).graph;
     for (const stage of ['vertex', 'fragment'] as const) {
       for (const k of ['rippleHeight', 'rippleNormal'] as const) {
         expect(reaches(withField[stage][k], texture), `${stage} ${k}`).toBe(true);

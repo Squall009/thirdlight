@@ -50,6 +50,22 @@ export function farNdcDepthOf(viewZ: N, a: N, b: N, far: N): N {
 }
 
 /**
+ * The camera's own clip z of a point `w` metres along the view axis (its clip w), as if it were `push` times as far:
+ * one straight line in w, so it holds behind the camera too, where there is no distance to read a depth at.
+ */
+export const pushedClipZ = (w: N, a: N, b: N, push: number): N => a.negate().mul(w).add(b.div(push));
+
+/**
+ * The far draws' clip z of a face's corner `viewZ` metres along the view axis (negative in front) whose clip w is `w`:
+ * {@link farNdcDepthOf} in front of the camera, and behind it the near part of that rule carried straight on. A corner
+ * behind the camera given the depth of a distance would lie past the far plane, and the clipping would take what the
+ * face has in front of the camera with it: every long face beside the view, the sheets of the open sea first.
+ */
+export function farClipZOf(viewZ: N, w: N, a: N, b: N, far: N): N {
+  return select(viewZ.lessThan(0), farNdcDepthOf(viewZ, a, b, far).mul(w), pushedClipZ(w, a, b, FAR_DEPTH_PUSH));
+}
+
+/**
  * The least camera far plane (metres) at which a near surface `reachM` from the camera still writes the camera's own
  * depth below the split: past the split a far draw's depth is logarithmic over kilometres, so a near surface there
  * would sort behind far hits that lie behind it (a lens's far plane of 100 m puts the split at 50 m, inside the near

@@ -6,18 +6,20 @@
  *
  * - **Rectangles only.** It lays the sea out as rectangles in the far
  *   channel's own fields, at its level, as deep as the depth byte reaches
- *   (no bed), and hands them to the far water's view: one geometry, one
- *   program, one look (the fluid's, deep), hidden where level 0 draws and
- *   fogged as every far draw.
+ *   (no bed), and hands them to the far water's view, which draws them with
+ *   the far nodes' water of the same liquid: the fluid's own look, deep,
+ *   hidden where near water is drawn, fogged as every far draw.
  * - **Where.** The gaps' rectangles (2 m columns of region columns no file
- *   covers, where the mask says sea), and four flat quads round the mask's
- *   box out to the far draws' reach ({@link FAR_DEPTH_MAX_M} past it): the
- *   two along z the whole width, the two along x the box's depth between
- *   them, never over the box itself.
+ *   covers, where the mask says sea), and round the mask's box, out to the
+ *   far draws' reach ({@link FAR_DEPTH_MAX_M} past it), rings of rectangles
+ *   that grow with their distance from it, never over the box itself. Not a
+ *   few sheets: a far face's depth is right at its corners and runs straight
+ *   between them, and a pixel's place on a face kilometres long is coarse
+ *   close by.
  * - **The seam.** The far water draws its rectangles of the sea's liquid
  *   within one height step of the level at the level, so the plane and a
  *   coarse node's quantized sea meet flush; a re-base places the quads again
- *   with the far water's groups.
+ *   with the far water's.
  */
 import { FAR_LIQUID_DEPTH_NONE, FAR_LIQUID_HEIGHT_STEPS, SEA_MASK_COLUMN_M, VOXEL_SIZE_M, type ChunkGrid, type FarSeaWire } from '@thirdlight/voxel';
 import { FAR_DEPTH_MAX_M } from './far-depth';
@@ -32,10 +34,31 @@ const FIELD_MAX = 0xffff;
 /** The level whose cell is a sea mask column (2 m). */
 const MASK_LEVEL = Math.round(Math.log2(SEA_MASK_COLUMN_M / VOXEL_SIZE_M));
 
+/** How wide the innermost ring round the mask's box is, and how long its rectangles are (metres). */
+const FIRST_RING_M = 256;
+
+/** The ground round a box out to `reach` as rectangles (x0, z0, x1, z1): rings, the innermost `first` wide, each twice as wide as the one inside it, their sides cut in pieces about as long as they are wide. */
+function ringsRound(box: readonly [number, number, number, number], first: number, reach: number): Array<readonly [number, number, number, number]> {
+  const out: Array<readonly [number, number, number, number]> = [];
+  let [x0, z0, x1, z1] = box;
+  for (let wide = first, left = reach; left > 0; wide *= 2) {
+    const w = Math.min(wide, left);
+    const cut = (a: number, b: number, piece: (from: number, to: number) => void): void => {
+      const n = Math.max(1, Math.round((b - a) / wide));
+      for (let i = 0; i < n; i++) piece(a + Math.round((i * (b - a)) / n), a + Math.round(((i + 1) * (b - a)) / n));
+    };
+    cut(x0 - w, x1 + w, (a, b) => void out.push([a, z0 - w, b, z0], [a, z1, b, z1 + w]));
+    cut(z0, z1, (a, b) => void out.push([x0 - w, a, x0, b], [x1, a, x1 + w, b]));
+    [x0, z0, x1, z1] = [x0 - w, z0 - w, x1 + w, z1 + w];
+    left -= w;
+  }
+  return out;
+}
+
 /**
  * The sea's parts past the far nodes, each a stand-in node at `level` and its rectangles: the gaps at the mask's
- * level, the four quads round the box at the coarsest level whose cell the box's corners still fall on that holds
- * them in a rectangle's fields (`reachM` past the box, cut to fit).
+ * level, the rings round the box at the finest level that holds them in a rectangle's fields and whose cell the
+ * box's corners fall on (`reachM` past the box, cut to fit).
  */
 export function farSeaParts(grid: ChunkGrid, sea: FarSeaWire, reachM = FAR_DEPTH_MAX_M): Array<FarLiquidPart & { readonly level: number }> {
   const parts: Array<FarLiquidPart & { readonly level: number }> = [];
@@ -57,7 +80,7 @@ export function farSeaParts(grid: ChunkGrid, sea: FarSeaWire, reachM = FAR_DEPTH
     for (let i = 0; i < sea.gaps.length; i += 4) rects.push(sea.gaps[i]! + ox, sea.gaps[i + 1]! + oz, sea.gaps[i + 2]! + ox, sea.gaps[i + 3]! + oz, h, sea.material, DEEP, DEEP);
     parts.push({ level: MASK_LEVEL, node: { level: MASK_LEVEL, nx, ny, nz }, rects: Uint16Array.from(rects) });
   }
-  // The box's corners in cells; the outer quads' level: coarser while its cell still divides them and the span fits.
+  // The box's corners in cells; the rings' level: coarser until the span fits, while its cell still divides them.
   const cells = [bx, bz, bx + bw, bz + bd].map((c) => c * (SEA_MASK_COLUMN_M / VOXEL_SIZE_M));
   const reachCells = reachM / VOXEL_SIZE_M;
   let level = MASK_LEVEL;
@@ -69,21 +92,14 @@ export function farSeaParts(grid: ChunkGrid, sea: FarSeaWire, reachM = FAR_DEPTH
   let reach = Math.ceil(reachCells / cell);
   const room = Math.floor((FIELD_MAX - 2 * grid.edge - Math.max(cells[2]! - cells[0]!, cells[3]! - cells[1]!) / cell) / 2);
   reach = Math.max(0, Math.min(reach, room));
-  const [x0, z0, x1, z1] = [cells[0]! / cell - reach, cells[1]! / cell - reach, cells[2]! / cell + reach, cells[3]! / cell + reach];
-  const nx = Math.floor((x0 * cell) / span);
-  const nz = Math.floor((z0 * cell) / span);
+  const [x0, z0, x1, z1] = [cells[0]! / cell, cells[1]! / cell, cells[2]! / cell, cells[3]! / cell];
+  const nx = Math.floor(((x0 - reach) * cell) / span);
+  const nz = Math.floor(((z0 - reach) * cell) / span);
   const ox = nx * grid.edge;
   const oz = nz * grid.edge;
-  const [ix0, iz0, ix1, iz1] = [cells[0]! / cell, cells[1]! / cell, cells[2]! / cell, cells[3]! / cell];
   const { ny, h } = height(level);
-  const quads = [
-    [x0, z0, x1, iz0],
-    [x0, iz1, x1, z1],
-    [x0, iz0, ix0, iz1],
-    [ix1, iz0, x1, iz1],
-  ].filter(([a, b, c, d]) => c! > a! && d! > b!);
   const rects: number[] = [];
-  for (const [a, b, c, d] of quads) rects.push(a! - ox, b! - oz, c! - ox, d! - oz, h, sea.material, DEEP, DEEP);
+  for (const [a, b, c, d] of ringsRound([x0, z0, x1, z1], Math.max(1, FIRST_RING_M / VOXEL_SIZE_M / cell), reach)) rects.push(a - ox, b - oz, c - ox, d - oz, h, sea.material, DEEP, DEEP);
   if (rects.length > 0) parts.push({ level, node: { level, nx, ny, nz }, rects: Uint16Array.from(rects) });
   return parts;
 }

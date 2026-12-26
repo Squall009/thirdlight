@@ -11,7 +11,7 @@ import * as TSLTyped from 'three/tsl';
 import { NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, NEAR_LEVEL_NONE, VOXEL_SIZE_M, type ChunkGrid, type FloatingOrigin, type NearCoverWire } from '@thirdlight/voxel';
 
 import type { N } from './effects-tsl';
-import { farNdcDepthOf } from './far-depth';
+import { farClipZOf, farNdcDepthOf, pushedClipZ } from './far-depth';
 import { freshTexture, uploadTextureRegion, type RegionUploadRenderer } from './region-texture';
 import { texelTexture3D } from './texel-texture-node';
 
@@ -39,7 +39,29 @@ export function farClipPosition(cover?: FarCover): N {
   return Fn(() => {
     const clip = cameraProjectionMatrix.mul(vec4(positionView, 1)).toVar();
     const viewZ = cover === undefined ? positionView.z : cover.behindNear(positionWorld, positionView.z);
-    return vec4(clip.x, clip.y, farNdcDepth(viewZ).mul(clip.w), clip.w);
+    return vec4(clip.x, clip.y, farClipZ(viewZ, clip.w), clip.w);
+  })();
+}
+
+/** {@link farClipZOf} with the camera drawing now. */
+function farClipZ(viewZ: N, w: N): N {
+  return farClipZOf(viewZ, w, cameraProjectionMatrix.element(2).z, cameraProjectionMatrix.element(3).z, cameraFar);
+}
+
+/** How far behind its distance a far draw writes over ground the near field draws: a hair, so the near field's own water is in front where both are drawn. */
+const OWN_DEPTH_PUSH = 1.0005;
+
+/**
+ * A far draw's clip position where some of it lies among what the near field draws: there (`onNear`, a bool node, the
+ * same at a face's every corner) it writes the camera's own depth, a hair behind its place, and is hidden by the near
+ * field's ground exactly where that stands in front of it; elsewhere {@link farClipPosition}'s, behind the near field
+ * and level with the far one's.
+ */
+export function farClipPositionBeside(onNear: N): N {
+  return Fn(() => {
+    const clip = cameraProjectionMatrix.mul(vec4(positionView, 1)).toVar();
+    const own = pushedClipZ(clip.w, cameraProjectionMatrix.element(2).z, cameraProjectionMatrix.element(3).z, OWN_DEPTH_PUSH);
+    return vec4(clip.x, clip.y, select(onNear, own, farClipZ(positionView.z, clip.w)), clip.w);
   })();
 }
 
@@ -214,6 +236,18 @@ export class FarCover {
   /** Whether a world position (metres) lies in a chunk the near field draws at level 0, liquid and all (a bool node). */
   levelZero(world: N): N {
     return this.texel(world).g.greaterThan(0.75);
+  }
+
+  /** Whether a piece of ground (metres, its corners' world x and z) reaches into the cover's box (a bool node). */
+  meets(lo: N, hi: N): N {
+    const chunkM = float(this.grid.edge * VOXEL_SIZE_M);
+    const end = this.at.add(this.size.mul(chunkM));
+    return hi.x.greaterThan(this.at.x).and(hi.y.greaterThan(this.at.z)).and(lo.x.lessThan(end.x)).and(lo.y.lessThan(end.z));
+  }
+
+  /** Whether a world position (metres) lies in a chunk whose ground the near field draws at any level, its edge ring too (a bool node). */
+  onNear(world: N): N {
+    return this.texel(world).r.greaterThan(0.25);
   }
 
   /** Whether a world position (metres) lies where the near field hides the far field (a bool node). */

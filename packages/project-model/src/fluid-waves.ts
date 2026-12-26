@@ -148,6 +148,13 @@ export interface WaveSum<T> {
   readonly nz: T;
 }
 
+/** The way a wave of the sum runs (unit, x and z) and its wave number (2π over its length, a metre). */
+export interface WaveLine<T> {
+  readonly ux: T;
+  readonly uz: T;
+  readonly k: T;
+}
+
 /** The waves' height scale: the amplitude times the wind's strength (gusts included) to the power `windDrive`. */
 export function waveHeightScale<T, C>(o: WaveMath<T, C>, w: WaveInputs<T>, amount: T): T {
   return o.mul(w.amplitude, o.pow(o.max(o.num(0), amount), w.windDrive));
@@ -177,12 +184,13 @@ export function waveFractions(wavelength: number, seconds: number, out: number[]
  * scale `height` ({@link waveHeightScale}) and the wind's direction there:
  * the first `rows` rows of {@link WAVE_SET}, each multiplied by `active(i)`
  * when given (a shader sums every row and switches off those past the
- * fluid's count; the CPU sums `count` rows), each wave's place in its period
+ * fluid's count, and those too short for its pixel to show; the CPU sums
+ * `count` rows), each wave's place in its period
  * `fraction(i)` when given (a shader's, worked out on the page), else
  * {@link waveFraction} of `seconds`. The order of every operation is the
  * CPU's: in numbers it is {@link waveAt} bit for bit.
  */
-export function waveSum<T, C>(o: WaveMath<T, C>, w: WaveInputs<T>, height: T, dirX: T, dirZ: T, x: T, z: T, seconds: T, rows: number, active?: (i: number) => T, fraction?: (i: number) => T): WaveSum<T> {
+export function waveSum<T, C>(o: WaveMath<T, C>, w: WaveInputs<T>, height: T, dirX: T, dirZ: T, x: T, z: T, seconds: T, rows: number, active?: (i: number, wave: WaveLine<T>) => T, fraction?: (i: number) => T): WaveSum<T> {
   const n = o.num;
   // The main direction: +x turned toward the wind's by windTurn (opposite and half turned: the wind's).
   const t = w.windTurn;
@@ -208,7 +216,7 @@ export function waveSum<T, C>(o: WaveMath<T, C>, w: WaveInputs<T>, height: T, di
     const uz = o.add(o.mul(bx, s), o.mul(bz, c));
     const k = o.div(n(TWO_PI), o.mul(w.wavelength, n(row.length)));
     const a0 = o.mul(height, n(row.length));
-    const a = active === undefined ? a0 : o.mul(a0, active(i));
+    const a = active === undefined ? a0 : o.mul(a0, active(i, { ux, uz, k }));
     // The horizontal reach: steepness of a circle's orbit for small waves, bounded so the sum never folds.
     const q = o.mul(w.steepness, o.min(a, o.div(n(1), o.mul(w.count, k))));
     // The time term as a fraction of the period, exact over hours.

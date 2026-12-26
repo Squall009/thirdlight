@@ -95,6 +95,7 @@ import { AXIS_PROJECTION_LEVEL, voxelDrawPath } from './voxel-surface-path';
 import { MOVING_CASTER_KEY, STATIC_CASTER_KEY, type StaticChangeSource, type StaticShadowRevision } from './shadow-casters';
 import { disposeObjectTree } from './dispose';
 import { VoxelGasDraws } from './voxel-gas-draw';
+import { FluidHandover } from './voxel-fluid-handover';
 import { VOXEL_LIQUID_KEY, VoxelLiquidDraws, type VoxelFluidLooks } from './voxel-liquid-draw';
 import { geometryBytes } from './voxel-medium-geometry';
 import { drawsFirstInstance } from './occlusion-instances-rule';
@@ -456,8 +457,8 @@ export class VoxelChunkView {
   readonly far: VoxelFarView;
   /** The near surfaces drawn together (null: a structure grid's view, or a device that cannot: each draws alone). */
   readonly ground: VoxelGroundPool | null;
-  /** Stops the far water following the liquid records (null: no fluid looks). */
-  private readonly offFarLooks: (() => void) | null;
+  /** The near water's hand-over to the far water (null: the view draws no far water). */
+  readonly handover: FluidHandover | null;
   /** Whether the near field (everything under {@link root} but the far field) is drawn; draws added while hidden come hidden. */
   private nearShown = true;
   /** Near draw rings hidden on their own (a GPU measurement read by ring): level 0, the mesh rings, the kit pieces. */
@@ -529,9 +530,11 @@ export class VoxelChunkView {
     followOccludees(this.pieces.root);
     markOwnMatrices(this.root);
     this.ground = opts.sharedPieces === undefined && drawsFirstInstance(opts.renderer) ? new VoxelGroundPool(this.root, opts.surface) : null;
-    this.far = new VoxelFarView({ warm: () => this.warming.far, grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}), ...(opts.farGlows !== undefined ? { glows: opts.farGlows } : {}), ...(opts.farLooks !== undefined ? { looks: opts.farLooks } : {}), ...(opts.fluids != null && opts.liquid !== false ? { liquidLook: (id: number) => opts.fluids!.farLook(id) } : {}), ...(opts.gas !== false ? { gasLook: (id: number) => this.gases.gasLook(id) } : {}) });
+    this.far = new VoxelFarView({ warm: () => this.warming.far, grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}), ...(opts.farGlows !== undefined ? { glows: opts.farGlows } : {}), ...(opts.farLooks !== undefined ? { looks: opts.farLooks } : {}), ...(opts.fluids != null && opts.liquid !== false ? { liquids: opts.fluids, shadows: this.shadows } : {}), ...(opts.gas !== false ? { gasLook: (id: number) => this.gases.gasLook(id) } : {}) });
     this.root.add(this.far.root);
-    this.offFarLooks = opts.fluids?.onRecords(() => this.far.media.liquid?.relook()) ?? null;
+    const { liquids, far } = this;
+    const farLiquid = far.media.liquid;
+    this.handover = farLiquid === null ? null : new FluidHandover({ grid: opts.grid, origin: opts.origin, cover: far.cover, far: farLiquid, near: { drawn: liquids.drawnMeshes, band: liquids.band, rest: (mesh, resting) => liquids.rest(mesh, resting) } });
     const levels = this.levels;
     this.kitPieces = new ChunkKits({
       pieces: this.pieces,
@@ -1180,7 +1183,6 @@ export class VoxelChunkView {
     this.ground?.dispose();
     if (this.pieces.root.parent === this.root) this.pieces.dispose();
     else this.pieces.flush();
-    this.offFarLooks?.();
     this.far.dispose();
     this.caster?.dispose();
     this.caster = null;

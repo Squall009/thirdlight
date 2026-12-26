@@ -960,7 +960,7 @@ export * from './wind';
 // The wind's gust pattern: its bytes, its scroll and how they are read (the renderer's and the simulation's one rule).
 export * from './wind-gust';
 // The fluid's waves: one function for the simulation and the fluid shader.
-export { flatWave, NUMBER_MATH, WAVE_SET, waveAt, waveFraction, waveFractions, waveHeightAt, waveHeightScale, waveSum, type FluidWaves, type WaveAnswer, type WaveInputs, type WaveMath, type WaveRow, type WaveSum, type WaveWind } from './fluid-waves';
+export { flatWave, NUMBER_MATH, WAVE_SET, waveAt, waveFraction, waveFractions, waveHeightAt, waveHeightScale, waveSum, type FluidWaves, type WaveAnswer, type WaveInputs, type WaveLine, type WaveMath, type WaveRow, type WaveSum, type WaveWind } from './fluid-waves';
 export { FLUID_EFFECT_IDS, FLUID_EFFECT_SPRITE, FLUID_EFFECTS, type FluidEffectKind } from './fluid-effects';
 export * from './interactor';
 // A scene's voxel world: which world streams and its settings over the voxel format's defaults.

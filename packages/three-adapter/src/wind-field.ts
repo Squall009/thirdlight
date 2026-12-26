@@ -87,6 +87,9 @@ const sameMatrix = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => {
 /** The wind at a world ground point `p` (vec2 x, z): vec4(direction x, direction z, strength with gusts, turbulence). */
 export type WindSample = (p: N) => N;
 
+/** A {@link WindSample} whose gusts swing by the share `gusts` (absent: whole; 0: their mean, as a place too far off to tell one from the next). */
+export type WaveWindSample = (p: N, gusts?: N) => N;
+
 export class WindField {
   /** The global wind's values: [dirX, dirZ, strength, gust] and [speed, scale, turbulence, 0]. */
   private readonly globalA = uniform(new THREE.Vector4(1, 0, 0.5, 0.4)).setGroup(TSL.renderGroup);
@@ -100,6 +103,8 @@ export class WindField {
   private readonly mapA = halfTexture(WIND_MAP_TEXELS);
   private readonly mapB = halfTexture(WIND_MAP_TEXELS);
   private readonly noiseBytes = makeWindNoise();
+  /** The engine's pattern's mean (0 … 1): the gusts of a place too far off to tell one from the next. */
+  private readonly gustMean = this.noiseBytes.reduce((n, v) => n + v, 0) / (255 * this.noiseBytes.length);
   private readonly ownNoise = noiseTexture(this.noiseBytes);
   // Read at explicit places only: no texture transform per read and draw.
   private readonly noiseNode = untransformedTexture(this.ownNoise);
@@ -271,16 +276,18 @@ export class WindField {
    * The wind at a world ground point `p` (vec2 x, z), in the vertex stage:
    * vec4(direction x, direction z, strength with gusts, turbulence).
    */
-  readonly sample: WindSample = this.sampler(() => this.noiseNode);
+  readonly sample: WindSample = this.sampler(() => this.noiseNode, false);
 
   /**
    * The wind as the fluids' waves read it: as {@link sample}, but the gust pattern always the engine's own (project-model
    * `makeWindNoise`), never a scene's noise texture, since the simulation's waves (`windGust`) can read only that one.
    */
-  readonly waveSample: WindSample = this.sampler(() => this.engineNoiseNode);
+  readonly waveSample: WaveWindSample = (p, gusts = float(1)) => this.waveWind(p, gusts);
+  private readonly waveWind: (p: N, gusts: N) => N = this.sampler(() => this.engineNoiseNode, true);
 
-  private sampler(noiseOf: () => N): WindSample {
-    return Fn(([p]: [N]): N => {
+  /** `shared`: a second value given with the place says how much of the gusts' swing is drawn (their mean the rest). */
+  private sampler(noiseOf: () => N, shared: boolean): (...args: N[]) => N {
+    return Fn(([p, gusts]: N[]): N => {
     const noise = noiseOf();
     const a = vec4(this.globalA).toVar();
     const b = vec4(this.globalB).toVar();
@@ -296,26 +303,35 @@ export class WindField {
     });
     const len = length(a.xy);
     const dir = select(len.greaterThan(1e-4), a.xy.div(max(len, 1e-4)), this.globalA.xy);
-    const gb = this.globalB;
-    // The global pattern: its scroll is the page's (exact), so it reads the same everywhere zones leave it.
-    const s = this.scroll;
-    const first = noise.sample(p.div(gb.y).sub(s.xy)).level(0).r;
-    const second = noise.sample(p.div(gb.y.mul(this.octave.x)).sub(s.zw).add(vec2(WIND_SECOND_LAYER_SHIFT[0], WIND_SECOND_LAYER_SHIFT[1]))).level(0).r;
-    const gust = first.mul(WIND_LAYER_SHARE[0]).add(second.mul(WIND_LAYER_SHARE[1])).toVar();
-    // Where a zone moved the pattern: two flowing reads half a period apart, blended in by the zone's weight.
-    If(b.w.greaterThan(0), () => {
-      const phase = this.time.div(WIND_FLOW_PERIOD_S);
-      const flow = (k: number): { n: N; w: N } => {
-        const f = fract(phase.add(k));
-        const restart = fract(floor(phase.add(k)).mul(vec2(WIND_FLOW_RESTART[0], WIND_FLOW_RESTART[1])));
-        const n = this.pattern(noise, p, dir.mul(b.x).mul(f).mul(WIND_FLOW_PERIOD_S), b.y, restart);
-        return { n, w: float(1).sub(abs(f.mul(2).sub(1))) };
-      };
-      const r0 = flow(0);
-      const r1 = flow(0.5);
-      const norm = sqrt(r0.w.mul(r0.w).add(r1.w.mul(r1.w)));
-      const local = clamp(r0.n.mul(r0.w).add(r1.n.mul(r1.w)).sub(0.5).div(max(norm, 1e-3)).add(0.5), 0, 1);
-      gust.assign(mix(gust, local, b.w));
+    const gust = float(this.gustMean).toVar();
+    const swing = (): void => {
+      const gb = this.globalB;
+      // The global pattern: its scroll is the page's (exact), so it reads the same everywhere zones leave it.
+      const s = this.scroll;
+      const first = noise.sample(p.div(gb.y).sub(s.xy)).level(0).r;
+      const second = noise.sample(p.div(gb.y.mul(this.octave.x)).sub(s.zw).add(vec2(WIND_SECOND_LAYER_SHIFT[0], WIND_SECOND_LAYER_SHIFT[1]))).level(0).r;
+      gust.assign(first.mul(WIND_LAYER_SHARE[0]).add(second.mul(WIND_LAYER_SHARE[1])));
+      // Where a zone moved the pattern: two flowing reads half a period apart, blended in by the zone's weight.
+      If(b.w.greaterThan(0), () => {
+        const phase = this.time.div(WIND_FLOW_PERIOD_S);
+        const flow = (k: number): { n: N; w: N } => {
+          const f = fract(phase.add(k));
+          const restart = fract(floor(phase.add(k)).mul(vec2(WIND_FLOW_RESTART[0], WIND_FLOW_RESTART[1])));
+          const n = this.pattern(noise, p, dir.mul(b.x).mul(f).mul(WIND_FLOW_PERIOD_S), b.y, restart);
+          return { n, w: float(1).sub(abs(f.mul(2).sub(1))) };
+        };
+        const r0 = flow(0);
+        const r1 = flow(0.5);
+        const norm = sqrt(r0.w.mul(r0.w).add(r1.w.mul(r1.w)));
+        const local = clamp(r0.n.mul(r0.w).add(r1.n.mul(r1.w)).sub(0.5).div(max(norm, 1e-3)).add(0.5), 0, 1);
+        gust.assign(mix(gust, local, b.w));
+      });
+    };
+    if (!shared) swing();
+    // None of the swing drawn: the pattern is not read at all.
+    else If(gusts.greaterThan(0), () => {
+      swing();
+      gust.assign(mix(float(this.gustMean), gust, gusts));
     });
     return vec4(dir, a.z.add(a.w.mul(gust)), b.z);
     });
