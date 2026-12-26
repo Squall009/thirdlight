@@ -323,7 +323,7 @@ describe('a pack that brings scripts', () => {
     format: 1,
     packId: 'followers',
     name: 'Followers',
-    description: 'Two scripts, the library one of them imports, a sound and the objects that wear them.',
+    description: 'Two scripts, the library one of them imports, a sound, the objects that wear them and a copy of one.',
     folder: 'assets/followers',
     assets: [{ assetId: 'step', kind: 'audio', displayName: 'Step', file: 'step.wav', sha256: createHash('sha256').update(STEP).digest('hex'), bytes: STEP.byteLength }],
     libraries: [{ libraryId: 'easing', name: 'Easing', files: Object.keys(EASING) }],
@@ -336,6 +336,9 @@ describe('a pack that brings scripts', () => {
       { op: 'createEntity', args: { sceneId: 'scene-main', kind: 'group', name: 'Follower', transform: { position: [2, 0, 0] } }, ref: 'follower' },
       { op: 'setBehaviorProperties', args: { entityId: '$ref:follower', behaviorId: 'follow', values: { target: '$ref:leader', pace: 3 } } },
       { op: 'setBehaviorProperties', args: { entityId: '$ref:leader', behaviorId: 'watch', values: {} } },
+      { op: 'createPrefab', args: { prefabId: 'leader', displayName: 'Leader', sourceEntityId: '$ref:leader' } },
+      { op: 'instantiatePrefab', args: { prefabId: 'leader', sceneId: 'scene-main', transform: { position: [4, 0, 0] } }, ref: 'second' },
+      { op: 'updateEntity', args: { entityId: '$ref:second', name: 'Second' } },
     ],
   };
   let root = '';
@@ -403,7 +406,7 @@ describe('a pack that brings scripts', () => {
     expect(project().named('Follower')).toBeUndefined();
   });
 
-  it('publishes them after the library they share and before its commands, which put them on objects and point them at each other; one undo takes it all out', async () => {
+  it('publishes them after the library they share and before its commands, which put them on objects, point them at each other and name the copy of a prefab they place; one undo takes it all out', async () => {
     // Something of the user's own before it: the undo of the pack leaves it.
     const own = runCommandNow(tb.backend._test.service, P, 'createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Mine', transform: { position: [0, 0, 0] } }, { kind: 'admin', clientId: 'packs-test' });
     expect(own.ok, own.ok ? '' : own.message).toBe(true);
@@ -419,12 +422,13 @@ describe('a pack that brings scripts', () => {
     expect((behaviors[0]!['declaration'] as { properties: { key: string }[] }).properties.map((p) => p.key).sort()).toEqual(['pace', 'target']);
     expect(named('Follower')!.components['behavior']).toMatchObject({ behaviorId: 'follow', values: { target: named('Leader')!.id, pace: 3 } });
     expect(named('Leader')!.components['behavior']).toMatchObject({ behaviorId: 'watch' });
+    expect(named('Second')!.components['transform']).toMatchObject({ position: [4, 0, 0] });
     // A second add never replaces them.
     expect((await add('followers')).status).toBe(409);
     const undone = await api(`${tb.authUrl}/api/v1/projects/${P}/commands`, { body: { op: 'undo', projectId: P, expectedRevision: project().revision, requestId: `req-${'a'.repeat(32)}`, args: {} }, token: tb.authToken, origin: null });
     expect(undone.status, JSON.stringify(undone.json).slice(0, 300)).toBe(200);
     const after = project();
-    expect([after.behaviors, after.libraries, after.sounds, after.named('Leader'), after.named('Follower')]).toEqual([[], [], [], undefined, undefined]);
+    expect([after.behaviors, after.libraries, after.sounds, after.named('Leader'), after.named('Follower'), after.named('Second')]).toEqual([[], [], [], undefined, undefined, undefined]);
     expect(after.named('Mine')).toBeDefined();
   });
 });

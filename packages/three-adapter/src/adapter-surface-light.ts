@@ -218,7 +218,10 @@ export class AdapterSurfaceLight {
       return;
     }
     if (this.runtime !== null) this.runtime.drawnSuns = this.lights.drawnSuns;
-    if (!this.gpuHidden) this.runtime?.frame(lights);
+    if (!this.gpuHidden && this.runtime !== null) {
+      this.liveProbes?.giveSky(renderer, this.runtime);
+      this.runtime.frame(lights);
+    }
     this.syncRead(lights, renderer);
     // Until the light is live (WebGL 2, a level without a live budget, a live light still starting) the saved light is drawn.
     if (this.runtime === null && this.readOn) this.saved.frame(renderer);
@@ -229,7 +232,7 @@ export class AdapterSurfaceLight {
     }
     // All that keeps up with the scene's surfaces has had its time in this frame.
     this.host.time.close();
-    if (!this.gpuHidden) this.liveProbes?.frame(renderer, this.runtime);
+    if (!this.gpuHidden) this.liveProbes?.frame(this.runtime !== null);
     this.drawView();
     this.views.frame();
   }
