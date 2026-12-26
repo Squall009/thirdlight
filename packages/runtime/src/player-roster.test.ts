@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest';
 
 import { validateActionFrame, type ActionFrame } from './actions';
 import { mapActions, PlayerFrames } from './player-frames';
-import { localJoin, ONE_PLAYER, PlayerRoster, startingPlayers } from './player-roster';
+import { localJoin } from '@thirdlight/project-model';
+import { ONE_PLAYER, PlayerRoster, startingPlayers } from './player-roster';
 
 const frame = (raw: Record<string, unknown>): ActionFrame => {
   const r = validateActionFrame({ stepIndex: 1, ...raw });

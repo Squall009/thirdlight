@@ -66,21 +66,9 @@ export {
   type DebugCommandCall,
 } from './actions';
 // Several players: their input in the frame, who is in the game (roster entries, the list they make), one player's own frame.
-export {
-  playerNameProblem,
-  validatePlayerInputs,
-  validateRoster,
-  validateRosterEntry,
-  MAX_PLAYER_NAME,
-  MAX_ROSTER_ENTRIES,
-  PLAYER_ID_RE,
-  type PlayerInput,
-  type RosterDriveEntry,
-  type RosterEntry,
-  type RosterJoinEntry,
-  type RosterLeaveEntry,
-} from './player-input';
-export { controllersAtStart, localJoin, localPlayerId, startingPlayers, ONE_PLAYER, PlayerRoster, type PlayerSeat, type RosterLimits } from './player-roster';
+export { validatePlayerInputs, type PlayerInput } from './player-input';
+export { localJoin, localPlayerId, playerNameProblem, validateRoster, validateRosterEntry, MAX_PLAYER_NAME, MAX_ROSTER_ENTRIES, PLAYER_ID_RE, type RosterDriveEntry, type RosterEntry, type RosterJoinEntry, type RosterLeaveEntry } from '@thirdlight/project-model';
+export { controllersAtStart, startingPlayers, ONE_PLAYER, PlayerRoster, type PlayerSeat, type RosterLimits } from './player-roster';
 export { frameWithInput, mapActions, PlayerFrames } from './player-frames';
 export type { PlayersControl, PlayerView } from './runtime-players';
 // Online play: what a host gives the runtime (sockets, a server's rules) and asks of it.
@@ -162,6 +150,7 @@ export {
   type LooseBodySpec3D,
   type LooseBodyState3D,
   type LooseBodyTurn,
+  type SolidBodies3D,
 } from './ports';
 export { DuplicateMoveError, PhaseViolationError } from './guard';
 export {
@@ -329,6 +318,7 @@ export { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS } from '@thirdlight/project-mode
 export { FOLIAGE_NEAR_METRES, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, SCATTER_COVER_DISTANCE_DEFAULT, SCATTER_LIMITS, storedScatterRules, type ScatterCell, type ScatterRule } from '@thirdlight/project-model';
 export type { BehaviorVoxels, BehaviorVoxelWorld, VoxelBox, VoxelChange, VoxelChangeKind, VoxelEditResult, VoxelField, VoxelMaterialInfo, VoxelMismatch, VoxelMismatchChoice, VoxelPaint, VoxelRayHit, VoxelRayOptions, VoxelRefusal, VoxelRefused, VoxelRegion, VoxelPortalInfo, VoxelRegionInfo, VoxelRegionKind, VoxelRestoreResult, VoxelRingChange, VoxelRings, VoxelRingsResult, VoxelSaveAnswer, VoxelValue, VoxelSurface, VoxelSurfaceGas, VoxelSurfaceOptions, VoxelSurfaceWater, VoxelWaitAnswer, VoxelWrite } from './voxel-api';
 export { OBSERVE_PATH_POINTS_MAX, OBSERVE_PATHS_MAX, OBSERVE_ROOMS_MAX, type ObservedPath, type VoxelWorldObservation } from './voxel-observe';
+export type { BehaviorNav, NavAvoid, NavPathAnswer, NavPathOptions, NavPathStatus } from './nav-api';
 export type { BehaviorWater, FluidEventRecord, WaterAt, WaterHit } from './water-api';
 export { FLUID_EVENT_BAND_M, RuntimeWater, WATER_FOOT_LIFT_M, WATER_RAY_MAX_M } from './runtime-water';
 export { FluidEffects, MIST_HEIGHT_M, MIST_MAX_PLAYS, MIST_MIN_DROP_M, MIST_RADIUS_M, SPLASH_FULL_SPEED_MS, SPLASH_MIN_SPEED_MS, WAKE_INTERVAL_S, WAKE_MIN_SPEED_MS, type FluidEffectRequest, type FluidEffectsSource } from './fluid-effects';

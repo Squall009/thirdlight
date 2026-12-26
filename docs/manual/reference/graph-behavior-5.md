@@ -772,6 +772,58 @@ Outputs:
 - `then` "" (exec): one wire
 - `value` (number)
 
+<a id="graph-behavior--navigation"></a>
+## Navigation
+
+- Nearest place to stand (`api.nav.nearest`): The place nearest to a point where a walker can stand, at most `within` metres away (default 2, at most 5), on the floor. Null when there is none, or the floor there has not been read yet: the first time somebody asks about a place that takes a few steps. `radius` and `height` are the walker's, as for `findPath`.
+- Can walk straight (`api.nav.straight`): Whether a walker gets from one point to another going straight: no wall, no ledge and nothing it does not fit past in between (false also as long as the floor there has not been read). `radius` and `height` are the walker's, as for `findPath`.
+
+<a id="node-behavior--api-nav-nearest"></a>
+### Nearest place to stand (`api.nav.nearest`)
+
+The place nearest to a point where a walker can stand, at most `within` metres away (default 2, at most 5), on the floor. Null when there is none, or the floor there has not been read yet: the first time somebody asks about a place that takes a few steps. `radius` and `height` are the walker's, as for `findPath`.
+
+Inputs:
+
+- `point` (vector)
+- `within` (number)
+- `radius` (number)
+- `height` (number)
+
+Outputs:
+
+- `value` (vector)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `point` | point | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+
+<a id="node-behavior--api-nav-straight"></a>
+### Can walk straight (`api.nav.straight`)
+
+Whether a walker gets from one point to another going straight: no wall, no ledge and nothing it does not fit past in between (false also as long as the floor there has not been read). `radius` and `height` are the walker's, as for `findPath`.
+
+Inputs:
+
+- `from` (vector)
+- `to` (vector)
+- `radius` (number)
+- `height` (number)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `from` | from | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+| `to` | to | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+
 <a id="graph-behavior--camera"></a>
 ## Camera
 
@@ -1398,48 +1450,3 @@ Fields:
 | `entityId` | object | string | `""` | ≤ 256 chars |
 | `slot` | slot | string | `""` | ≤ 256 chars |
 | `assetId` | asset | string | `""` | ≤ 256 chars; a model asset |
-
-<a id="node-behavior--api-parts-clear"></a>
-### Take off part (`api.parts.clear`)
-
-Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an object without a model or a bad slot name. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "object" (string)
-- `slot` (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | object | string | `""` | ≤ 256 chars |
-| `slot` | slot | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-parts-get"></a>
-### Part worn (`api.parts.get`)
-
-The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object unknown. An empty entity means this object.
-
-Inputs:
-
-- `entityId` "object" (string)
-- `slot` (string)
-
-Outputs:
-
-- `value` (string)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | object | string | `""` | ≤ 256 chars |
-| `slot` | slot | string | `""` | ≤ 256 chars |

@@ -280,6 +280,43 @@ export interface VoxelMismatch {
 }
 ```
 
+<a id="script-type-nav-path-options"></a>
+## `NavPathOptions`
+
+```ts
+/** Who walks, and how. */
+export interface NavPathOptions {
+  /** Half the walker's width (m, 0.15 to 1.5; default 0.3): it goes through a gap twice as wide, and no narrower one. */
+  readonly radius?: number;
+  /** How tall it is (m, 0.3 to 8; default 1.8), taken up to the next tenth: what hangs lower than this over a floor is in its way. */
+  readonly height?: number;
+  /** Ground to rather go round (at most 8): in front of who is on guard, where a fight is, round somebody to come at from behind. */
+  readonly avoid?: readonly NavAvoid[];
+}
+```
+
+<a id="script-type-nav-path-answer"></a>
+## `NavPathAnswer`
+
+```ts
+/** A `findPath` answered (in `ctx.nav.paths` at a later step). */
+export interface NavPathAnswer {
+  /** The id `findPath` returned. */
+  readonly path: number;
+  readonly status: NavPathStatus;
+  /**
+   * Why there is no way, or none to the very point: there is no floor to stand on near the start (`from`) or the end
+   * (`to`), a malformed point or option (`invalid`), too many ways asked for at once (`busy`), or no 3D physics world,
+   * whose colliders are what one walks on (`no_physics`).
+   */
+  readonly reason?: 'from' | 'to' | 'invalid' | 'busy' | 'no_physics';
+  /** Where it turns (world metres, on the floor), start to end: between two of them one walks straight. */
+  readonly points: readonly (readonly [number, number, number])[];
+  /** How long it is (m). */
+  readonly length: number;
+}
+```
+
 <a id="script-type-water-at"></a>
 ## `WaterAt`
 
@@ -1189,48 +1226,4 @@ export interface EntityWriteResult {
 ```ts
 /** What a UI event is. */
 export type UiEventKind = 'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold' | 'change' | 'cancel' | 'key' | 'dragstart' | 'drop' | 'dragcancel';
-```
-
-<a id="script-type-ui-drag-source"></a>
-## `UiDragSource`
-
-```ts
-/** Where a dropped widget came from (a `drop` event's source in the same document). */
-export interface UiDragSource {
-  /** The dragged widget's id. */
-  readonly widget: string;
-  /** The list item it was dragged from (its index), when it is in a list template. */
-  readonly index?: number;
-}
-```
-
-<a id="script-type-declared-property"></a>
-## `DeclaredProperty`
-
-```ts
-export interface DeclaredProperty {
-  key: string;
-  label: string;
-  type: PropertyType;
-  default: PropertyValue;
-  min?: number;
-  max?: number;
-  step?: number;
-  maxLength?: number;
-  values?: string[];
-  bounds?: PropertyBounds;
-  /**
-   * Who may see and set the property. `public` (the default; the
-   * canonical form omits it) is shown in the Inspector of every object
-   * carrying the behavior and overridable per object; `private` is neither
-   * shown nor overridable — the script always reads `default`.
-   */
-  visibility?: PropertyVisibility;
-  /** The Inspector section the property is listed in (1–64 characters). */
-  group?: string;
-  /** A heading shown above the property in the Inspector (1–64 characters). */
-  header?: string;
-  /** The hover help of the property's field (1–256 characters). */
-  tooltip?: string;
-}
 ```

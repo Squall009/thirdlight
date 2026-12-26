@@ -919,6 +919,7 @@ export type { BehaviorGroupComponent, GameMode, ModeBlend, ModePhysics, ModeTran
 // The event → cue table.
 export { ENGINE_EVENT_TYPES, EVENT_CUE_BUSES, EVENT_CUE_FIELDS, EVENT_CUE_LIMITS, EVENT_CUE_SOURCES, canonicalEventCue, canonicalEventCues, validateEventCue, validateEventCueReferences, validateEventCues, type EventCue } from './event-cues';
 // The players of a game.
+export { completeRosterEntry, localJoin, localPlayerId, MAX_PLAYER_NAME, MAX_ROSTER_ENTRIES, playerNameProblem, PLAYER_ID_RE, startingRoster, validateRoster, validateRosterEntry, type RosterDriveEntry, type RosterEntry, type RosterJoinEntry, type RosterLeaveEntry } from './roster';
 export { MAX_LOCAL_PLAYERS, MAX_PLAYERS, PLAYERS_FIELDS, PLAYER_ARRIVE_PLACES, PLAYER_JOIN_WAYS, PLAYER_UNPLAYED_WAYS, canonicalPlayers, controllerPlayerOf, isPlayerSlot, resolvePlayers, validatePlayers, validatePlayersReferences, type PlayerArrivePlace, type PlayerJoinWay, type PlayerUnplayed, type PlayersConfig, type ResolvedPlayers } from './players';
 // Online play: how a game is hosted and what whoever runs a server may choose; what is the same for everybody.
 export { GAME_OPTION_FIELDS, GAME_OPTION_TYPES, ONLINE_DEFAULTS, ONLINE_FIELDS, ONLINE_LIMITS, canonicalOnline, gameOptionProblem, gameOptionValues, resolveOnline, validateOnline, validateOnlineReferences, type GameOption, type GameOptionType, type GameOptionValue, type OnlineConfig, type ResolvedOnline } from './online';

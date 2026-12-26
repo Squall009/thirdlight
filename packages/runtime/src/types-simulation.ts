@@ -63,7 +63,7 @@ export interface InstantiateConfig {
    * Absent: the players at this machine the project's player settings start
    * with (one without settings); `[]` for a machine nobody plays at.
    */
-  roster?: readonly import('./player-input').RosterEntry[];
+  roster?: readonly import('@thirdlight/project-model').RosterEntry[];
   /**
    * What a game that can be played online gets from its host: the sockets of
    * its sessions and, on a machine that runs the game for others, the
@@ -359,6 +359,8 @@ export interface StepContext {
   readonly splines?: import('./splines').BehaviorSplines;
   /** The voxel worlds of the loaded scenes (`ctx.voxels`). */
   readonly voxels?: import('./voxel-api').BehaviorVoxels;
+  /** The ways over what is solid (`ctx.nav`). */
+  readonly nav?: import('./nav-api').BehaviorNav;
   /** The voxel worlds' fluids (`ctx.water`; the character controllers read it). */
   readonly water?: import('./water-api').BehaviorWater;
   /** The parts characters wear (`ctx.parts`). */

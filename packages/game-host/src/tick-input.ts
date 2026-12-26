@@ -74,7 +74,7 @@ export function continuePhase(p: JumpPhase): JumpPhase {
 }
 
 /** One player's input on a further step in the same tick (no new device events). */
-function continueInput(input: PlayerInput): PlayerInput {
+export function continueInput(input: PlayerInput): PlayerInput {
   const actions: Record<string, ActionValue> = {};
   for (const name of Object.keys(input.actions ?? {})) {
     const a = input.actions![name]!;

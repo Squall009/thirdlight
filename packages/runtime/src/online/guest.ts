@@ -2,7 +2,8 @@
  * A player's machine in a server's game: its scenes, its players and the run
  * it is in are those the server tells, and it says when it has them.
  */
-import type { RosterEntry } from '../player-input';
+import type { RosterEntry } from '@thirdlight/project-model';
+
 import { READY_WAIT } from '../scene-control';
 import type { OnlineGame } from './game';
 import type { OnlinePlayer, Refusal, Welcome } from './messages';

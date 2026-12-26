@@ -25,7 +25,8 @@ export { controllerActionsOf } from '@thirdlight/project-model';
 import { validateSaveEvents, type SaveEvent } from './project-saves';
 import { validateInputStatus, type InputStatusEntry } from './input-status';
 import { JUMP_PHASES, ownKeyCount, quantizeMove, validateActionValues, validateInputPress, validatePointerSample, type ActionValue, type InputPress, type JumpPhase, type PointerSample } from './input-values';
-import { validatePlayerInputs, validateRoster, type PlayerInput, type RosterEntry } from './player-input';
+import { validatePlayerInputs, type PlayerInput } from './player-input';
+import { validateRoster, type RosterEntry } from '@thirdlight/project-model';
 import { validateUiEvents, type UiEventRecord } from './ui';
 import { validateDialogueInputs, type DialogueInputRecord } from './dialogue';
 import { validateAssetAnswers, type AssetHandleAnswer } from './asset-handles';
@@ -35,7 +36,8 @@ import { isPlainObject } from '@thirdlight/shared';
 
 export { JUMP_PHASES, MAX_FRAME_ACTIONS, MOVE_QUANTUM, POINTER_BUTTON_BITS, quantizeMove, validateInputPress, validatePointerSample } from './input-values';
 export type { ActionValue, InputPress, JumpPhase, PointerSample } from './input-values';
-export type { PlayerInput, RosterDriveEntry, RosterEntry, RosterJoinEntry, RosterLeaveEntry } from './player-input';
+export type { PlayerInput } from './player-input';
+export type { RosterDriveEntry, RosterEntry, RosterJoinEntry, RosterLeaveEntry } from '@thirdlight/project-model';
 
 /** The action frame format version (2: named actions only; 1 had the fixed moveX/moveY/jump channels). */
 export const ACTION_FRAME_VERSION = 2;

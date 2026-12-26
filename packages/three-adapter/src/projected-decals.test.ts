@@ -6,6 +6,7 @@
  * lit material with it, one program however many decals there are.
  */
 import * as THREE from 'three';
+import { MeshStandardNodeMaterial, RenderObjectRefreshType } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
 import { DECAL_CELL_BUDGET } from '@thirdlight/project-model';
@@ -17,6 +18,7 @@ import { digestOf } from './material-graph';
 import { createMaterialLibrary, decalSourceOf } from './material-library';
 import { withoutAmbientLight } from './node-materials';
 import { applyObjectDecalLayers, DECAL_CHANNEL_BITS, DECAL_LAYER_TEST_BIT, decalDataBuffer, DECALS_URL_PARAM, decalVariant, installProjectedDecalSteps, objectDecalLayers, ProjectedDecals, projectedDecalsOf } from './projected-decals';
+import { unchangedDraw } from './reading-draw-fixture';
 import { graphDef, libraryScene, PLAIN_GRAPH_WGSL, PLAIN_GRAPHS, settle, SHADER_TYPE_MATERIALS, SHADER_TYPE_WGSL, testTexture, wgslOf, wgslRenderer } from './test-wgsl';
 
 installProjectedDecalSteps();
@@ -174,6 +176,31 @@ describe('with projected decals', () => {
       }),
     );
     expect(programs[0]).toBe(programs[1]);
+  });
+
+  it('a still draw binds the decals\' buffer and pages again when others take their place, once', () => {
+    const { FULL } = RenderObjectRefreshType;
+    const decals = new ProjectedDecals();
+    const draw = unchangedDraw(decalVariant(new MeshStandardNodeMaterial(), decals));
+    const plain = unchangedDraw(new MeshStandardNodeMaterial());
+    // The first frame refreshes fully (three's own answer), an unchanged draw after it does not.
+    expect([draw(), plain()]).toEqual([FULL, FULL]);
+    expect([draw(), draw()]).not.toContain(FULL);
+    // More decals than the buffer holds: a larger one, and the first one is gone.
+    const first = decals.data;
+    decals.setData(decalDataBuffer(new Float32Array(first.array.length * 2)));
+    first.dispose();
+    expect(draw()).toBe(FULL);
+    expect([draw(), draw()]).not.toContain(FULL);
+    // An image arriving puts the pages in another texture.
+    decals.setPages(testTexture());
+    expect(draw()).toBe(FULL);
+    expect([draw(), draw()]).not.toContain(FULL);
+    // The same ones set again, and a draw no decal reaches, are left as they are.
+    decals.setData(decals.data);
+    decals.setPages(decals.pages);
+    expect([draw(), draw(), plain(), plain()]).not.toContain(FULL);
+    decals.dispose();
   });
 
   it('what the decals blend only grows, so a mark that comes and goes builds no programs again', () => {

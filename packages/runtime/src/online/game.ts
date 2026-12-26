@@ -1,9 +1,8 @@
 /** What of the running game an online game reaches. */
-import type { EntityV3 } from '@thirdlight/project-model';
+import type { EntityV3, RosterEntry } from '@thirdlight/project-model';
 
 import type { EnvironmentDirector } from '../environment-director';
 import type { KeptObjects } from '../kept';
-import type { RosterEntry } from '../player-input';
 import type { RuntimeCharacters } from '../runtime-characters';
 import type { RuntimeEntities } from '../runtime-entities';
 import type { RuntimeFaults } from '../runtime-faults';

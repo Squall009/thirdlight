@@ -93,7 +93,8 @@ export { MAX_LIGHTMAP_ATLASES, MAX_LIGHTMAP_ENTRIES } from './lighting';
 export { DIALOGUE_LIMITS } from './dialogue';
 export { INPUT_PAD_SLOTS, PAD_BINDING_KINDS, UNIT_BINDING_KINDS } from './input';
 // The players of a game (the Players panel and the MCP docs name the bounds).
-export { MAX_LOCAL_PLAYERS, MAX_PLAYERS, PLAYER_ARRIVE_PLACES, PLAYER_JOIN_WAYS, PLAYER_UNPLAYED_WAYS } from './players';
+export { completeRosterEntry, localJoin, MAX_PLAYER_NAME, MAX_ROSTER_ENTRIES, startingRoster, type RosterEntry, type RosterJoinEntry } from './roster';
+export { isPlayerSlot, MAX_LOCAL_PLAYERS, MAX_PLAYERS, PLAYER_ARRIVE_PLACES, PLAYER_JOIN_WAYS, PLAYER_UNPLAYED_WAYS, resolvePlayers } from './players';
 // Online play (the Online play panel and the MCP docs name the bounds).
 export { GAME_OPTION_TYPES, ONLINE_DEFAULTS, ONLINE_LIMITS } from './online';
 export { SHARING_WAYS } from './sharing';

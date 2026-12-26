@@ -100,6 +100,11 @@ export interface BehaviorContext {
    */
   readonly voxels?: BehaviorVoxels;
   /**
+   * Ways over what is solid in the loaded scenes — the way a walker of a size goes from one place to another, the nearest
+   * place to stand, whether one can walk straight. Optional like `voxels`.
+   */
+  readonly nav?: BehaviorNav;
+  /**
    * The fluids of the loaded voxel worlds — the fluid at a point (depth, surface height with its waves, flow), the first
    * surface a ray crosses, and the objects that went in or came out. Optional like `voxels`.
    */
@@ -447,6 +452,18 @@ export interface ActionFrame {
    * @graphNode skip a script reads it with ctx.net.time.now
    */
   netTime?: number;
+  /**
+   * Optional: what an online game's connections brought in this step (the
+   * other machines' news), as `net` carries the scripts' own. Absent: nothing.
+   * @graphNode skip the engine's own: scripts see its effect
+   */
+  session?: readonly NetEventRecord[];
+  /**
+   * Optional: servers joined and left from this step on — part of the input
+   * so a recording enters and leaves at the same steps. Absent: none.
+   * @graphNode skip the engine's own: a script joins with ctx.online
+   */
+  online?: readonly OnlineEntry[];
 }
 ```
 

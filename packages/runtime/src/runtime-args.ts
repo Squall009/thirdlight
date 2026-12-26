@@ -76,7 +76,7 @@ export interface RuntimeArgs {
   controllerEntityIds: readonly string[];
   /** The project's player settings (null: a game of one player), and who is in the game when it starts. */
   players: import('@thirdlight/project-model').ResolvedPlayers | null;
-  roster: readonly import('./player-input').RosterEntry[];
+  roster: readonly import('@thirdlight/project-model').RosterEntry[];
   /** What the host gives a game that can be played online (absent: it cannot). */
   online?: import('./online/setup').OnlineSetup;
   order: string[];

@@ -325,6 +325,21 @@ export interface StaticColliderSpec3D {
 }
 
 /**
+ * What is solid in a 3D world, for those who read the floors of a level from
+ * it. A body somebody walks through (a person pushed aside) is not in it.
+ */
+export interface SolidBodies3D {
+  /** Every body there is. */
+  ids(): Iterable<string>;
+  /** A body with its whole shape, where it is now (null: there is none, or it holds nobody). */
+  of(entityId: string): StaticColliderSpec3D | null;
+  /** Where it is now, without its shape. */
+  at(entityId: string): { readonly position: PhysicsVec3; readonly rotation: PhysicsQuat } | null;
+  /** From now on `changed` is told of every body that comes, goes or moves (a mover each step it moves; null: nobody is told). */
+  watch(changed: ((entityId: string) => void) | null): void;
+}
+
+/**
  * What a 3D query sees. `layers`: only colliders in at least one
  * of these collision layers ("default" — colliders without layers; a name
  * the project does not have matches nothing); `accept`: called with each
@@ -553,6 +568,8 @@ export interface PhysicsPort3D {
   /** A loaded / unloaded scene's static colliders (at a step boundary). */
   addStaticColliders?(specs: readonly StaticColliderSpec3D[]): void;
   removeStaticColliders?(entityIds: readonly string[]): void;
+  /** What is solid in the world now, and word of what changes (absent: the port does not tell). */
+  readonly solids?: SolidBodies3D;
   /**
    * What one static body of this shape costs the physics engine's memory
    * (bytes, estimated): systems that free bodies to stay within a memory

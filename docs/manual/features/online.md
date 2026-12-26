@@ -5,7 +5,7 @@ endpoint's id, messages that arrive as input to the fixed step, objects the
 engine moves from what the server says, and tools to test all of it without
 the server. The server, its protocol, its login and what every message means
 are the game's: the engine carries bytes and keeps time. The script calls:
-[`ctx.net`](../reference/script-types-behavior-water.md#script-type-behavior-net),
+[`ctx.net`](../reference/script-types-behavior-nav.md#script-type-behavior-net),
 [`ctx.net.time`](../reference/script-types-behavior-voxel-world.md#script-type-behavior-net-time) and
 [`ctx.net.objects`](../reference/script-types-behavior-voxel-world.md#script-type-behavior-net-objects)
 (generated from the build).

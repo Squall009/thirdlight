@@ -1,8 +1,16 @@
-# Graph: Script function (part 3, from Materials)
+# Graph: Script function (part 3, from Sockets)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Script function node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="graph-behavior-function--sockets"></a>
+## Sockets
+
+- [Attach to socket](graph-behavior-5.md#node-behavior--api-sockets-attach) (`api.sockets.attach`, as in `behavior`): Attach an object to a node of the target's model, with an optional offset in the node's space (position [x, y, z], rotation quaternion [x, y, z, w], scale [x, y, z]). Without a target the object's own Socket component is used. False (and a warning in the play log) when refused: an unknown object, target or node, a loop, or a physics body. An empty entity means this object.
+- [Detach from socket](graph-behavior-5.md#node-behavior--api-sockets-detach) (`api.sockets.detach`, as in `behavior`): Detach an object from its socket: it stays where the node left it (keepWorld, the default) or snaps back to its transform from before the attach. False when it was not attached. An empty entity means this object.
+- [Socket of](graph-behavior-5.md#node-behavior--api-sockets-attached-to) (`api.sockets.attachedTo`, as in `behavior`): The socket an object rides on (the target object and the node's name), or null. An empty entity means this object.
+- [Node pose](graph-behavior-5.md#node-behavior--api-sockets-node-pose) (`api.sockets.nodePose`, as in `behavior`): A node's world position and rotation now (the target's model posed by its animator), or null when the target, its model or the node is missing — e.g. where a muzzle or a hand is.
 
 <a id="graph-behavior-function--materials"></a>
 ## Materials
@@ -17,8 +25,8 @@ The Script function node catalogue: port types, then each category's nodes with 
 ## Parts
 
 - [Wear part](graph-behavior-5.md#node-behavior--api-parts-set) (`api.parts.set`, as in `behavior`): Wear a part in a slot of an object (its model is the rig; the part's "Part for" names that model). True when accepted (`get` reads it back at once); false and a warning in the play log when refused: an unknown object, an object without a model, a slot name that is not an identifier (or past the slots an object may have), or an asset that is not a part of this rig. An empty entity means this object.
-- [Take off part](graph-behavior-5.md#node-behavior--api-parts-clear) (`api.parts.clear`, as in `behavior`): Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an object without a model or a bad slot name. An empty entity means this object.
-- [Part worn](graph-behavior-5.md#node-behavior--api-parts-get) (`api.parts.get`, as in `behavior`): The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object unknown. An empty entity means this object.
+- [Take off part](graph-behavior-6.md#node-behavior--api-parts-clear) (`api.parts.clear`, as in `behavior`): Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an object without a model or a bad slot name. An empty entity means this object.
+- [Part worn](graph-behavior-6.md#node-behavior--api-parts-get) (`api.parts.get`, as in `behavior`): The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object unknown. An empty entity means this object.
 
 <a id="graph-behavior-function--saves"></a>
 ## Saves
@@ -156,7 +164,7 @@ The Script function node catalogue: port types, then each category's nodes with 
 <a id="graph-behavior-function--lifecycle"></a>
 ## Lifecycle
 
-- [Respawn player](graph-behavior-6.md#node-behavior--api-lifecycle-respawn) (`api.lifecycle.respawn`, as in `behavior`): Move a player character (a controller's object: `entityId`, absent: the first player controller) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn. An empty entity means this object.
+- [Respawn player](graph-behavior-7.md#node-behavior--api-lifecycle-respawn) (`api.lifecycle.respawn`, as in `behavior`): Move a player character (a controller's object: `entityId`, absent: the first player controller) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn. An empty entity means this object.
 - [Set spawn point](graph-behavior-7.md#node-behavior--api-lifecycle-set-spawn) (`api.lifecycle.setSpawn`, as in `behavior`): Make a player spawn (an object with the Player spawn component) the one respawn uses.
 - [Spawn point](graph-behavior-7.md#node-behavior--api-lifecycle-spawn-point) (`api.lifecycle.spawnPoint`, as in `behavior`): The active player spawn ('' when there is none: respawn then uses where the player started).
 - [Restart run (deprecated)](graph-behavior-7.md#node-behavior--api-lifecycle-restart) (`api.lifecycle.restart`, as in `behavior`): Deprecated: the engine does not know what a run restart is. Restarts the run at the next step (scenes, objects, scripts, cameras, UI and the start mode as at the start) and writes one Problems line per Play; reload scenes with `ctx.scenes.reload` and reset what the game keeps itself.

@@ -273,6 +273,7 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         return;
       }
       runtime = composed.runtime;
+      relay.setPlayers(runtime.players);
       // The run digests (its step observer; the digest watcher and the debugger use the step watcher).
       probe = new RunProbe(runtime);
       encoder = new FrameEncoder({ shared: m.shared === true });

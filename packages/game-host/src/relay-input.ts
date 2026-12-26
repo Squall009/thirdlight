@@ -17,13 +17,17 @@
  * steps also carry the button that went down (`anyPressed`) and its use, which
  * makes a pad the last-used device as a real one does: the game's frame says
  * so once per exercise and the page is told (its glyphs follow the device).
+ * A frame may also hold what other players do (`players`, by slot: their
+ * actions, their own virtual pad, their pointer) and say who comes, goes or
+ * drives something on its first step (`roster`). A replay's restart brings
+ * the players back to those the game started with, so every run begins alike.
  * A frame's text is typed into the focused UI text input on the page (never
  * carried in a frame: only the UI events the typing makes are).
  */
 import { VIRTUAL_PAD_ID, type PadStyle } from '@thirdlight/project-model/input';
-import { neutralFrame, type ActionFrame, type ActionSource, type InputDeviceStatus, type InputPress, type PointerSample } from '@thirdlight/runtime';
+import { neutralFrame, type ActionFrame, type ActionSource, type InputDeviceStatus, type InputPress, type PlayerDeviceStatus, type PlayerInput, type PlayersControl, type PointerSample, type RosterEntry } from '@thirdlight/runtime';
 import { gamepadFamily, padFamily } from './glyphs';
-import { continueFrame } from './tick-input';
+import { continueInput } from './tick-input';
 import { PlayRecorder } from './play-recording';
 import type { UiEdges } from './dom';
 
@@ -34,21 +38,29 @@ const virtualPadDevice = (style: PadStyle): InputDeviceStatus =>
 /** The UI edges a relay frame may carry (the keys and pad buttons that drive menus). */
 export type RelayUiEdgeName = 'up' | 'down' | 'left' | 'right' | 'submit' | 'cancel' | 'pause' | 'west' | 'north';
 
-/** One relay test frame (frame version 2 — named actions and the pointer, no fixed move/jump channels). */
-export interface RelayTestFrame {
-  stepOffset: number;
-  /** The frame holds for this many steps (absent: 1). */
-  steps?: number;
+/** What one player does in a relay frame. */
+export interface RelayPlayerFrame {
   actions?: ActionFrame['actions'];
   /** The actions a virtual pad drives (the frame's own `actions` win by name); held out while a pad keyboard is open. */
   padActions?: ActionFrame['actions'];
   pointer?: ActionFrame['pointer'];
-  /** UI edges on the frame's first step. */
-  ui?: readonly RelayUiEdgeName[];
   /** A virtual pad's button that went down on the frame's first step (`ctx.input.anyPressed`). */
   press?: InputPress;
   /** A virtual pad was in use on this frame: a pad becomes the last-used device. */
   pad?: boolean;
+}
+
+/** One relay test frame (frame version 2 — named actions and the pointer, no fixed move/jump channels): the first local player's own input, and everybody else's by slot. */
+export interface RelayTestFrame extends RelayPlayerFrame {
+  stepOffset: number;
+  /** The frame holds for this many steps (absent: 1). */
+  steps?: number;
+  /** UI edges on the frame's first step. */
+  ui?: readonly RelayUiEdgeName[];
+  /** What the other players do, by slot (a player it does not list is at rest). */
+  players?: Readonly<Record<string, RelayPlayerFrame>>;
+  /** Who comes, goes or drives something, from the step after the frame's first on. */
+  roster?: readonly RosterEntry[];
   /**
    * Text typed into the focused UI text input on the frame's first step (after its pointer's click), as typing writes it. It
    * never rides in a frame: a recording holds only the UI events it makes (a password's: its length).
@@ -65,17 +77,37 @@ export type RelayEffect =
   /** The left button's press that went to the UI, its moves while held and its release (fractions of the view): drags. */
   | { readonly kind: 'pointer'; readonly phase: 'down' | 'move' | 'up'; readonly x: number; readonly y: number };
 
-interface Run {
-  readonly start: number;
-  readonly end: number;
-  readonly first: ActionFrame;
-  readonly rest: ActionFrame;
-  readonly ui: readonly RelayUiEdgeName[] | undefined;
-  readonly text: string | undefined;
+/** One player's part of a run: their input on its first step and on the rest, and what a virtual pad adds to either. */
+interface Part {
+  readonly first: PlayerInput;
+  readonly rest: PlayerInput;
   readonly pad: boolean;
   /** The virtual pad's actions on the first step and the rest (absent: none). */
-  readonly padFirst?: ActionFrame['actions'];
-  readonly padRest?: ActionFrame['actions'];
+  readonly padFirst?: PlayerInput['actions'];
+  readonly padRest?: PlayerInput['actions'];
+}
+
+interface Run extends Part {
+  readonly start: number;
+  readonly end: number;
+  readonly ui: readonly RelayUiEdgeName[] | undefined;
+  readonly text: string | undefined;
+  readonly players: readonly (readonly [string, Part])[] | undefined;
+  readonly roster: readonly RosterEntry[] | undefined;
+}
+
+function partOf(f: RelayPlayerFrame): Part {
+  const first: PlayerInput = { ...(f.actions !== undefined ? { actions: f.actions } : {}), ...(f.pointer !== undefined ? { pointer: f.pointer } : {}), ...(f.press !== undefined ? { press: f.press } : {}) };
+  const padFirst = f.padActions !== undefined && Object.keys(f.padActions).length > 0 ? f.padActions : undefined;
+  return { first, rest: continueInput(first), pad: f.pad === true, ...(padFirst !== undefined ? { padFirst, padRest: continueInput({ actions: padFirst }).actions } : {}) };
+}
+
+/** What a player does in one step of their part (`padOut`: a pad keyboard has the pad). */
+function inputOf(part: Part, isFirst: boolean, padOut: boolean): PlayerInput {
+  const { actions: own, pointer, press } = isFirst ? part.first : part.rest;
+  const pad = padOut ? undefined : isFirst ? part.padFirst : part.padRest;
+  const actions = pad !== undefined ? { ...pad, ...own } : own;
+  return { ...(actions !== undefined ? { actions } : {}), ...(press !== undefined && !padOut ? { press } : {}), ...(pointer !== undefined ? { pointer } : {}) };
 }
 
 export class RelayActionSource implements ActionSource {
@@ -95,6 +127,12 @@ export class RelayActionSource implements ActionSource {
   private style: PadStyle = 'auto';
   /** This exercise's frames already said a pad is the device in use. */
   private padSaid = false;
+  /** The other players whose virtual pad they said so of. */
+  private padsSaid: Readonly<Record<string, PlayerDeviceStatus>> = {};
+  /** Who comes and goes with the next step that runs. */
+  private coming: RosterEntry[] = [];
+  /** The players of the running game (null: none here). */
+  private players: Pick<PlayersControl, 'asAtStart' | 'asNow'> | null = null;
   /** A pad keyboard on the page is open: the virtual pad types, its actions and presses stay out of the frames. */
   private padHeld = false;
   /** The keyboard closed: the pad's steps stay out until one finds it at rest (what closed it must not act). */
@@ -105,7 +143,12 @@ export class RelayActionSource implements ActionSource {
   }
 
   /** A tool's recording of the frames the steps ran on (see play-recording.ts). */
-  readonly recorder = new PlayRecorder();
+  readonly recorder = new PlayRecorder(() => this.players?.asNow() ?? null);
+
+  /** The players of the running game: whom a replay's restart begins with, and who is in when a recording begins. */
+  setPlayers(players: Pick<PlayersControl, 'asAtStart' | 'asNow'> | undefined): void {
+    this.players = players ?? null;
+  }
 
   /** A recorded input stays recorded through the relay (its frames carry the host's answers). */
   get recorded(): boolean {
@@ -160,9 +203,15 @@ export class RelayActionSource implements ActionSource {
     let end = 0;
     for (const f of frames) {
       const steps = f.steps ?? 1;
-      const first: ActionFrame = { stepIndex: 0, ...(f.actions !== undefined ? { actions: f.actions } : {}), ...(f.pointer !== undefined ? { pointer: f.pointer } : {}), ...(f.press !== undefined ? { press: f.press } : {}) };
-      const padFirst = f.padActions !== undefined && Object.keys(f.padActions).length > 0 ? f.padActions : undefined;
-      runs.push({ start: f.stepOffset, end: f.stepOffset + steps, first, rest: continueFrame(first), ui: f.ui !== undefined && f.ui.length > 0 ? f.ui : undefined, text: f.text !== undefined && f.text !== '' ? f.text : undefined, pad: f.pad === true, ...(padFirst !== undefined ? { padFirst, padRest: continueFrame({ stepIndex: 0, actions: padFirst }).actions } : {}) });
+      runs.push({
+        ...partOf(f),
+        start: f.stepOffset,
+        end: f.stepOffset + steps,
+        ui: f.ui !== undefined && f.ui.length > 0 ? f.ui : undefined,
+        text: f.text !== undefined && f.text !== '' ? f.text : undefined,
+        players: f.players !== undefined ? Object.entries(f.players).map(([slot, p]) => [slot, partOf(p)] as const) : undefined,
+        roster: f.roster,
+      });
       if (f.stepOffset + steps > end) end = f.stepOffset + steps;
     }
     runs.sort((a, b) => a.start - b.start);
@@ -172,7 +221,9 @@ export class RelayActionSource implements ActionSource {
     this.uiHeld = 0;
     this.pressKey = null;
     this.padSaid = false;
+    this.padsSaid = {};
     this.padAfter = false;
+    this.coming = [];
     this.onComplete = onComplete;
     return true;
   }
@@ -189,7 +240,8 @@ export class RelayActionSource implements ActionSource {
       // This step asks for the restart; it happens at the next step's boundary, where the frames begin.
       test.restart = false;
       test.base = stepIndex + 1;
-      return { stepIndex, ui: [{ kind: 'restart', doc: '', widget: '', name: '' }] };
+      const roster = this.players?.asAtStart() ?? [];
+      return { stepIndex, ui: [{ kind: 'restart', doc: '', widget: '', name: '' }], ...(roster.length > 0 ? { roster } : {}) };
     }
     return this.at(test, stepIndex - test.base, stepIndex);
   }
@@ -220,15 +272,15 @@ export class RelayActionSource implements ActionSource {
         test.last = stepIndex;
       }
       const isFirst = offset === run.start;
-      const frame = isFirst ? run.first : run.rest;
+      if (isFirst && run.roster !== undefined) this.coming.push(...run.roster);
       if (isFirst && run.ui !== undefined) this.effect?.({ kind: 'ui', edges: run.ui });
       // The pad is at rest in a step that does not use it: what it held when a keyboard closed is let go.
       if (this.padAfter && !run.pad) this.padAfter = false;
       const padOut = this.padHeld || this.padAfter;
-      const padActions = padOut ? undefined : isFirst ? run.padFirst : run.padRest;
-      const actions = padActions !== undefined ? { ...padActions, ...(frame.actions ?? {}) } : frame.actions;
-      const out: ActionFrame = { stepIndex: index, ...(actions !== undefined ? { actions } : {}), ...(frame.press !== undefined && !padOut ? { press: frame.press } : {}) };
-      if (frame.pointer !== undefined) out.pointer = this.throughUi(frame.pointer);
+      const out: ActionFrame = { stepIndex: index, ...inputOf(run, isFirst, padOut) };
+      if (out.pointer !== undefined) out.pointer = this.throughUi(out.pointer);
+      if (run.players !== undefined) out.players = Object.fromEntries(run.players.map(([slot, part]) => [slot, inputOf(part, isFirst, padOut)]));
+      if (stepIndex !== null && this.coming.length > 0) out.roster = this.coming.splice(0);
       // Typed after the frame's click (a click on a field then typing in it is one frame).
       if (isFirst && run.text !== undefined) this.effect?.({ kind: 'text', text: run.text });
       if (run.pad && !this.padSaid) {
@@ -238,6 +290,11 @@ export class RelayActionSource implements ActionSource {
           this.padSaid = true;
           out.input = { device: virtualPadDevice(this.style) };
         }
+      }
+      const pads = stepIndex !== null ? (run.players ?? []).filter(([slot, part]) => part.pad && this.padsSaid[slot] === undefined) : [];
+      if (pads.length > 0) {
+        this.padsSaid = { ...this.padsSaid, ...Object.fromEntries(pads.map(([slot]) => [slot, { device: virtualPadDevice(this.style) }])) };
+        out.input = { ...out.input, players: this.padsSaid };
       }
       if (offset >= test.end - 1) this.finish();
       return out;

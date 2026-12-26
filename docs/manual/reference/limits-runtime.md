@@ -172,20 +172,19 @@ The limits and defaults `@thirdlight/runtime` defines, by source file. Values ar
 | <a id="limit-occlusion-max-screen-share"></a>`OCCLUSION_MAX_SCREEN_SHARE` | `0.5` | The largest share of the view's height a draw tested whole may cover (its bounding sphere's projected radius over half the view's height). Something that large is almost never hidden whole, and the eye is often inside its box; per-item draws are tested by their items, so this does not apply to them. |
 | <a id="limit-occlusion-min-triangles"></a>`OCCLUSION_MIN_TRIANGLES` | `2048` | The fewest triangles a draw must draw for a test to pay: all of its items together (an instanced draw's copies in view, or else it is drawn whole that frame), or a draw tested whole (a chunk, a merged cell, a model alone). A draw tested on the GPU is a row of its tests and an indirect draw kept up to date on the main thread. A draw of fewer triangles does not win that back: measured on the village class (Iris Xe), whose automatic batches of a few small props, and models alone, cost more culled than drawn (64 triangles, one box's worth, made the open village 0.1–0.3 ms slower). |
 
+<a id="limits-runtime--entries"></a>
+## `online/entries.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-online-address-max"></a>`ONLINE_ADDRESS_MAX` | `512` | The longest address of a server. |
+
 <a id="limits-runtime--physics-query-args"></a>
 ## `physics-query-args.ts`
 
 | Constant | Value | What it is |
 |---|---|---|
 | <a id="limit-physics-query-limit"></a>`PHYSICS_QUERY_LIMIT` | `1024` | At most this many physics queries (rays, overlaps, picks; 2D and 3D) a step, for every script together: a runtime budget. A game's agents each test line of sight and probe around them every step; 1,024 rays cost Rapier about 1.6 ms in a scene of 16,384 colliders (measured). Beyond it a query finds nothing (warned once in 3D). |
-
-<a id="limits-runtime--player-input"></a>
-## `player-input.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-max-player-name"></a>`MAX_PLAYER_NAME` | `32` | The longest player name (it is drawn over a head or in a list). |
-| <a id="limit-max-roster-entries"></a>`MAX_ROSTER_ENTRIES` | `128` | Roster entries one frame carries (a whole game coming in at once: everybody joins and is handed a character); more wait for the next. |
 
 <a id="limits-runtime--presentation-requests"></a>
 ## `presentation-requests.ts`

@@ -1,8 +1,39 @@
-# Graph: Visual script (part 7, from Set spawn point (`api.lifecycle.setSpawn`))
+# Graph: Visual script (part 7, from Lifecycle)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="graph-behavior--lifecycle"></a>
+## Lifecycle
+
+- Respawn player (`api.lifecycle.respawn`): Move a player character (a controller's object: `entityId`, absent: the first player controller) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn. An empty entity means this object.
+- Set spawn point (`api.lifecycle.setSpawn`): Make a player spawn (an object with the Player spawn component) the one respawn uses.
+- Spawn point (`api.lifecycle.spawnPoint`): The active player spawn ('' when there is none: respawn then uses where the player started).
+- Restart run (deprecated) (`api.lifecycle.restart`): Deprecated: the engine does not know what a run restart is. Restarts the run at the next step (scenes, objects, scripts, cameras, UI and the start mode as at the start) and writes one Problems line per Play; reload scenes with `ctx.scenes.reload` and reset what the game keeps itself.
+
+<a id="node-behavior--api-lifecycle-respawn"></a>
+### Respawn player (`api.lifecycle.respawn`)
+
+Move a player character (a controller's object: `entityId`, absent: the first player controller) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `spawnId` "spawn" (string)
+- `entityId` "player" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `spawnId` | spawn | string | `""` | ≤ 256 chars |
+| `entityId` | player | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-lifecycle-set-spawn"></a>
 ### Set spawn point (`api.lifecycle.setSpawn`)

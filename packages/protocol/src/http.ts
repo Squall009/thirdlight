@@ -9,7 +9,7 @@
  *
  * Pure: no I/O.
  */
-import { ID_RE, MAX_LEN } from '@thirdlight/project-model/limits';
+import { ID_RE, MAX_LEN, MAX_LOCAL_PLAYERS, startingRoster, type RosterJoinEntry } from '@thirdlight/project-model/limits';
 import { netLinkConditionsOf, netSourcesOf, PROJECT_SAVE_FORMAT, SCRIPT_SAVE_LIMITS, type NetEndpointSource } from '@thirdlight/project-model/limits';
 import type { NetLinkConditions } from '@thirdlight/project-model';
 
@@ -126,6 +126,8 @@ export interface PlayStartOptions {
   /** Where the player character starts, in place of a player spawn (in `sceneId`'s world; absent: the start scenes'). */
   place?: PlayStartPlace;
   mode?: string;
+  /** Who is in the game when it starts, in place of the project's player settings' own start. */
+  players?: readonly RosterJoinEntry[];
   variables?: Record<string, unknown>;
   save?: Record<string, unknown>;
   /** '1'–'99': a project save slot. */
@@ -160,7 +162,7 @@ export const PLAY_START_PROJECT_SAVE_MAX_BYTES = 1_048_576;
 const PLAY_SAVE_SLOT_RE = /^[1-9][0-9]?$/;
 
 const PLAY_START_FIELDS = new Map([
-  ['options', '{ demo?: boolean, sceneId?, place?, mode?, variables?, save?, saveSlot?, threads?, link?, net? }'],
+  ['options', '{ demo?: boolean, sceneId?, place?, mode?, players?, variables?, save?, saveSlot?, threads?, link?, net? }'],
   ['sessionId', 'sess- + 32 hex (optional: the browser session to play in)'],
 ]);
 const PLAY_OPTIONS_FIELDS = new Map([
@@ -168,6 +170,7 @@ const PLAY_OPTIONS_FIELDS = new Map([
   ['sceneId', 'a scene id: Play starts there'],
   ['place', '{ position: [x, y, z], yaw? }: the player character starts standing there (world metres; yaw in degrees about +Y)'],
   ['mode', 'a game mode id (checked once the project has game modes)'],
+  ['players', `who is there when the game starts: a number (that many at this machine, at most ${MAX_LOCAL_PLAYERS}) or [{ slot, name? }]`],
   ['variables', `{ key: JSON value } (at most ${PLAY_START_VARIABLES_MAX}; what the scripts' ctx.save holds from step 0)`],
   ['save', 'a project save document { format: "thirdlight.save", version, doc, ... } (at most 1 MiB)'],
   ['saveSlot', '1-99 (a project save slot)'],
@@ -195,6 +198,11 @@ function parsePlayStartOptions(o: Record<string, unknown>): { ok: true; start: P
   if (o.mode !== undefined) {
     if (typeof o.mode !== 'string' || !PLAY_MODE_ID_RE.test(o.mode)) return bad('/options/mode', 'options.mode must be a game mode id (1-64 of A-Z a-z 0-9 _ . : -)');
     start.mode = o.mode;
+  }
+  if (o.players !== undefined) {
+    const p = startingRoster(o.players);
+    if (!p.ok) return bad(`/options/players${p.field === '' ? '' : `/${p.field}`}`, `options.players: ${p.message}`);
+    start.players = p.players;
   }
   if (o.variables !== undefined) {
     const v = o.variables;

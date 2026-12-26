@@ -24,6 +24,7 @@ import type { PresentationRequests } from './presentation-requests';
 import type { RuntimeSaves } from './project-saves';
 import type { RuntimeAssetHandles } from './asset-handles';
 import type { RuntimeNet } from './net';
+import type { NavSystem } from './nav-system';
 import type { ScriptAudioControl } from './script-audio';
 import { modeControlOf, type blockControls } from './script-controls';
 import type { RuntimePlayers } from './runtime-players';
@@ -105,6 +106,7 @@ export interface ScriptContextParts {
   /** The way a character faces where the view looks, while the live camera follows it. */
   viewFacing(id: string): number | undefined;
   readonly voxels: RuntimeVoxels;
+  readonly nav: NavSystem;
   /** The player's browser and system families (`ctx.system`, frozen; a start argument, never simulation state). */
   readonly system: SystemFamilies;
   /** Whether this build can quit itself and the quit request (`ctx.app`, frozen). */
@@ -211,6 +213,8 @@ function contextFields(p: ScriptContextParts, phase: SimulationPhase, modes: Beh
   fields['splines'] = { value: p.splines.api, enumerable: true };
   // The scenes' voxel worlds.
   fields['voxels'] = { value: p.voxels.api, enumerable: true };
+  // The ways over what is solid.
+  fields['nav'] = { value: p.nav.api, enumerable: true };
   // Their fluids (ctx.water; the character controllers read it too).
   fields['water'] = { value: p.voxels.water.api, enumerable: true };
   // Graph-material parameters per object.

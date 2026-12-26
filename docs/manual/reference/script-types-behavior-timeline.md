@@ -1,8 +1,92 @@
-# Script API types (from `BehaviorEnvironment`)
+# Script API types (from `BehaviorTimeline`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-timeline"></a>
+## `BehaviorTimeline`
+
+```ts
+/**
+ * `ctx.timeline` — play project timelines (sequences of camera
+ * cuts, moves, animation, sound, dialogue, effects, signals, fades) as an
+ * engine system in the simulation step. Calls take effect at the end of the
+ * step; events (started, ended, marker) are seen in the next step, so a
+ * script never waits: it reacts to the events or to the timeline's signals.
+ */
+export interface BehaviorTimeline {
+  /**
+   * Play a timeline, binding its slots to objects (`{ slot: entityId }`; unbound slots use the timeline's defaults). Returns its handle (0 when refused: no such timeline, or 8 already playing).
+   * @graphNode Play timeline
+   * @graphLabel timelineId timeline
+   */
+  play(timelineId: string, bindings?: Readonly<Record<string, string>>): number;
+  /**
+   * Pause a playing timeline (it holds its current state).
+   * @graphNode Pause timeline
+   */
+  pause(handle: number): boolean;
+  /**
+   * Resume a paused timeline.
+   * @graphNode Resume timeline
+   */
+  resume(handle: number): boolean;
+  /**
+   * Stop a timeline where it is (no end states: the sounds and effects it started stop, the cameras go back).
+   * @graphNode Stop timeline
+   */
+  stop(handle: number): boolean;
+  /**
+   * Skip to the end: every track's end state at once (cameras, transforms, music, activation; remaining signals fire unless a key says drop).
+   * @graphNode Skip timeline
+   */
+  skip(handle: number): boolean;
+  /**
+   * Jump to a time (seconds): the moves, fades and cameras there; keys in between do not fire.
+   * @graphNode Seek timeline
+   * @graphDefault seconds 0
+   */
+  seek(handle: number, seconds: number): boolean;
+  /**
+   * A play's state: playing, paused, waiting (for input or a dialogue), ended (recently), or null.
+   * @graphPure
+   * @graphNode Timeline state
+   */
+  state(handle: number): 'playing' | 'paused' | 'waiting' | 'ended' | null;
+  /**
+   * A play's time in seconds (counted in fixed steps).
+   * @graphPure
+   * @graphNode Timeline time
+   */
+  time(handle: number): number;
+  /**
+   * Whether any play of this timeline is running.
+   * @graphPure
+   * @graphNode Timeline playing
+   * @graphLabel timelineId timeline
+   */
+  isPlaying(timelineId: string): boolean;
+  /**
+   * The timeline events of the previous step (started, ended, marker), in order.
+   * @graphNode skip a list of records; the Timeline ended and Timeline marker nodes check one
+   */
+  events(): readonly BehaviorTimelineEvent[];
+  /**
+   * True in the step after a play ended (finished, skipped or stopped).
+   * @graphPure
+   * @graphNode Timeline ended
+   */
+  ended(handle: number): boolean;
+  /**
+   * True in the step after a marker with this name was reached (of the play `handle`, or of any play when 0).
+   * @graphPure
+   * @graphNode Timeline marker
+   * @graphDefault handle 0
+   */
+  marker(name: string, handle?: number): boolean;
+}
+```
 
 <a id="script-type-behavior-environment"></a>
 ## `BehaviorEnvironment`
@@ -469,6 +553,13 @@ export interface NetSentRecord {
   /** A secret send: only its length is kept. */
   readonly s?: true;
 }
+```
+
+<a id="script-type-online-entry"></a>
+## `OnlineEntry`
+
+```ts
+export type OnlineEntry = OnlineJoinEntry | OnlineLeaveEntry;
 ```
 
 <a id="script-type-jump-phase"></a>

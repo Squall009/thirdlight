@@ -91,6 +91,7 @@ import { createGameControl } from './game-control';
 import { createShellControl } from './scene-list';
 import { loadOp } from './scene-control';
 import { EntityAccess, type LightOverride, type WrittenVisuals } from './entity-access';
+import { entityAccessHostOf } from './entity-access-host';
 import { StepReads, type DrawnSteps } from './step-reads';
 import { arbiterFollows, STEP_SPAN as S } from './step-spans';
 import type { PlayerControllers } from './player-controllers';
@@ -201,8 +202,6 @@ export class RuntimeInstance implements Runtime {
   private readonly splines: RuntimeSplines;
   /** Graph-material parameters scripts set per object (`ctx.materials`). */
   private readonly materials: RuntimeMaterials;
-  /** Every project material the game ships (null: not given — a material swap is refused). */
-  private readonly materialIds: ReadonlySet<string> | null;
   /** `ctx.entity(ref).get/set` — the written fields, the switched-off objects and the end-of-step writes. */
   private readonly entityAccess: EntityAccess;
   /** Project saves (`ctx.saves`). */
@@ -391,53 +390,22 @@ export class RuntimeInstance implements Runtime {
     this.net.objects.add(args.initialEntities);
     // The start set's graph materials (the values scripts set per object).
     this.materials = new RuntimeMaterials(args.materialCatalog);
-    this.materialIds = args.materialIds !== undefined ? new Set(args.materialIds) : null;
-    const partRigs: ReadonlyMap<string, string> | null = args.partRigs !== undefined ? new Map(Object.entries(args.partRigs)) : null;
     this.presentation.setEffectParameters(args.effectParameters);
     // `ctx.entity`: what the generic component access reads and writes in this runtime.
-    this.entityAccess = new EntityAccess({
-      doc: (id) => rt.scenes.entityDocument(id),
-      stepStartTransform: (id) => rt.sim.stepStart?.get(id) ?? rt.sim.curr.get(id),
-      get curr() {
-        return rt.sim.curr;
-      },
-      order: () => rt.sim.order,
-      parentOf: (id) => rt.sim.entities.get(id)?.parentId ?? undefined,
-      get controllerIds() {
-        return rt.controllers.ids;
-      },
-      isPhysicsBody: (id) => rt.controllers.has(id) || rt.sim.entities.get(id)?.hasCollider === true,
-      isKept: (id) => rt.kept.has(id),
-      waits: (id) => rt.players.waits(id),
-      keepProblem: (id, keep) => rt.entities.keepProblem(id, keep),
-      setKept: (id, keep) => rt.entities.setKept(id, keep),
-      transformIntentWrote: (id) => rt.phases.transformIntentWrote(id),
-      hiddenAtStepStart: (id) => rt.blocks?.hiddenAtStepStart(id) ?? false,
-      setVisible: (id, visible) => rt.blocks?.setVisible(id, visible),
-      moverState: (id) => rt.blocks?.moverState(id) ?? null,
-      setMover: (id, patch) => rt.blocks?.setMover(id, patch),
-      get materials() {
-        return rt.materials;
-      },
-      materialIds: () => rt.materialIds,
-      materialsSwapped: (id, swap) => {
-        const doc = rt.scenes.entityDocument(id);
-        if (doc !== undefined) rt.materials.remap(doc, swap);
-      },
-      // Objects were switched off or on (with their children): the blocks skip them, their colliders leave the physics
-      // world (and come back where they are now), their scripts and animators stop ticking (read per step), the
-      // renderer hides them (`hiddenEntities`).
-      inactiveChanged: (off, on) => {
-        rt.blocks?.setInactive(rt.entityAccess.inactive());
-        // Their scripts stop or start ticking.
-        if (rt.script !== undefined) rt.script.ticks.invalidate();
-        rt.chars.activeChanged(off, on);
-      },
-      record: (entry) => rt.faults.record(entry),
-      stepIndex: () => rt.sim.stepIndex,
-      partRigs: () => partRigs,
-      warnParts: (message) => rt.faults.log('thirdlight.runtime:parts', 'warn', message),
-    });
+    this.entityAccess = new EntityAccess(entityAccessHostOf({
+      sim: this.sim,
+      faults: this.faults,
+      kept: this.kept,
+      chars: this.chars,
+      players: this.players,
+      phases: this.phases,
+      scenes: this.scenes,
+      entities: this.entities,
+      materials: this.materials,
+      get blocks() { return rt.blocks; },
+      get script() { return rt.script; },
+      get entityAccess() { return rt.entityAccess; },
+    }, args));
     this.materials.addEntities(args.initialEntities);
     // The environment preset blend (before the saves, whose sections read it).
     // The first start scene is the active one (its look is the base look).
@@ -609,32 +577,19 @@ export class RuntimeInstance implements Runtime {
       cameraYaw: this.sim.physics3d !== undefined ? () => this.chars.cameraYaw3D() : null,
       viewFacing: (id) => this.views.facing(id),
       voxels: this.entities.voxels,
+      nav: this.chars.nav,
       system: args.system,
       app: this.run.app.api,
     });
     // Who waits for their player is not there from the first picture on.
     this.players.begin(args.initialEntities);
     if (args.online !== undefined) {
-      this.online = new RuntimeOnline(args.online, args.actions.recorded === true, {
-        sim: this.sim,
-        faults: this.faults,
-        kept: this.kept,
-        chars: this.chars,
-        scenes: this.scenes,
-        entities: this.entities,
-        players: this.players,
-        environment: this.environment,
-        sockets: this.sockets,
-        views: this.views,
-        startObjects: args.initialEntities,
-        startRoster: args.roster,
-        runNumber: () => rt.run.number,
-        restart: () => void (rt.run.restartDue = true),
-        awayChanged: () => {
-          rt.script.ticks.invalidate();
-          rt.chars.colliders.markDirty();
-        },
-      });
+      const { sim, faults, kept, chars, scenes, entities, players, environment, sockets, views, script } = this;
+      const awayChanged = (): void => {
+        script.ticks.invalidate();
+        chars.colliders.markDirty();
+      };
+      this.online = new RuntimeOnline(args.online, args.actions.recorded === true, { sim, faults, kept, chars, scenes, entities, players, environment, sockets, views, startObjects: args.initialEntities, startRoster: args.roster, runNumber: () => rt.run.number, restart: () => void (rt.run.restartDue = true), awayChanged });
     }
   }
 
@@ -1226,6 +1181,7 @@ export class RuntimeInstance implements Runtime {
     this.sim.entries = [];
     this.entities.voxels.dispose();
     this.net.dispose();
+    this.chars.nav.dispose();
     this.online?.dispose();
     if (this.sim.physics3d) {
       try {
@@ -1470,6 +1426,10 @@ export class RuntimeInstance implements Runtime {
     P.end(S.blocks);
     this.chars.placement.beginStep();
     action = this.players.dropThrough(this.timing.dropThroughSteps);
+    // The floors follow what moved, and the ways asked for are looked for: this step's scripts read the answers.
+    P.begin(S.nav);
+    this.chars.nav.step();
+    P.end(S.nav);
     // The pre-step copy goes into the reused buffer `prev` does not hold.
     const backupMirror = this.sim.spareMirror();
     backupMirror.copyFrom(this.sim.curr, this.sim.currShape);

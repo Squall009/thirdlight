@@ -3,13 +3,12 @@
  * field by field before anything is built (an unknown or ill-typed field is
  * a `config_invalid` error naming its path).
  */
-import { DEFAULT_FIXED_STEP_HZ } from '@thirdlight/project-model';
+import { DEFAULT_FIXED_STEP_HZ, validateRoster, type RosterEntry } from '@thirdlight/project-model';
 
 import { NEUTRAL_ACTION_SOURCE, type ActionSource } from './actions';
 import { clipMessage, type ErrorCode, type RuntimeError } from './errors';
 import { defaultClock, hasRaf } from './frame-loop';
 import type { PhysicsPort3D } from './ports';
-import { validateRoster, type RosterEntry } from './player-input';
 import { isSimulationRegistry } from './registry';
 import { SAVE_KEY_RE, SAVE_MAX_KEYS, SAVE_MAX_VALUE_CHARS, saveValueText } from './save-sections';
 import type { SimulationRegistry } from './types';

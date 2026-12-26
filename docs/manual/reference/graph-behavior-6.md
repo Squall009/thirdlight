@@ -1,8 +1,53 @@
-# Graph: Visual script (part 6, from Saves)
+# Graph: Visual script (part 6, from Take off part (`api.parts.clear`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-parts-clear"></a>
+### Take off part (`api.parts.clear`)
+
+Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an object without a model or a bad slot name. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "object" (string)
+- `slot` (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
+| `slot` | slot | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-parts-get"></a>
+### Part worn (`api.parts.get`)
+
+The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object unknown. An empty entity means this object.
+
+Inputs:
+
+- `entityId` "object" (string)
+- `slot` (string)
+
+Outputs:
+
+- `value` (string)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
+| `slot` | slot | string | `""` | ≤ 256 chars |
 
 <a id="graph-behavior--saves"></a>
 ## Saves
@@ -1531,34 +1576,3 @@ Seconds since the current mode was entered.
 Outputs:
 
 - `value` (number)
-
-<a id="graph-behavior--lifecycle"></a>
-## Lifecycle
-
-- Respawn player (`api.lifecycle.respawn`): Move a player character (a controller's object: `entityId`, absent: the first player controller) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn. An empty entity means this object.
-- Set spawn point (`api.lifecycle.setSpawn`): Make a player spawn (an object with the Player spawn component) the one respawn uses.
-- Spawn point (`api.lifecycle.spawnPoint`): The active player spawn ('' when there is none: respawn then uses where the player started).
-- Restart run (deprecated) (`api.lifecycle.restart`): Deprecated: the engine does not know what a run restart is. Restarts the run at the next step (scenes, objects, scripts, cameras, UI and the start mode as at the start) and writes one Problems line per Play; reload scenes with `ctx.scenes.reload` and reset what the game keeps itself.
-
-<a id="node-behavior--api-lifecycle-respawn"></a>
-### Respawn player (`api.lifecycle.respawn`)
-
-Move a player character (a controller's object: `entityId`, absent: the first player controller) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `spawnId` "spawn" (string)
-- `entityId` "player" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `spawnId` | spawn | string | `""` | ≤ 256 chars |
-| `entityId` | player | string | `""` | ≤ 256 chars |
