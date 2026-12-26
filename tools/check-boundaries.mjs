@@ -108,6 +108,8 @@ export const UNITS = [
   'shared',
   // The voxel world's storage: coordinates, chunk stores and their codecs.
   'voxel',
+  // The floors of a level and the ways over them.
+  'nav',
   // The desktop build's Electron main-process program (read as a built file by the packager; nothing imports it).
   'desktop-shell',
 ];
@@ -143,6 +145,9 @@ export const NODE_SIDE_ALLOWED = {
   // built-ins. Node-only tooling over it (benchmarks, file writers) lives
   // outside this package and imports it.
   voxel: { packages: [], external: [], node: [] },
+  // Navigation runs inside the step, on the page, in the simulation worker and
+  // in exported games: pure code over plain shapes, only the leaf imported.
+  nav: { packages: [], external: [], node: [] },
   commands: { packages: ['project-model'], external: [], node: [] },
   workspace: {
     // + voxel — a project's voxel worlds are region files in its folder: the
@@ -160,7 +165,9 @@ export const NODE_SIDE_ALLOWED = {
   // hosts the streamer, its overlay and the collision ring and answers
   // `ctx.voxels` from them; voxel is pure (no three.js, no Node built-ins)
   // and imports only the leaf, so no cycle and exports stay backend-free.
-  runtime: { packages: ['project-model', 'voxel'], external: [], node: [] },
+  // + nav — `ctx.nav` and the walkers read the floors it makes of the physics
+  // world's colliders; as pure as voxel.
+  runtime: { packages: ['project-model', 'voxel', 'nav'], external: [], node: [] },
   // The visual-effect evaluator (CPU reference semantics of the
   // `effect` graph kind). Runtime-safe and pure like the runtime: the kind
   // data and graph helpers of project-model only; no three.js, no Node

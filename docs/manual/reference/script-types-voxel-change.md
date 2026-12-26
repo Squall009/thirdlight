@@ -131,6 +131,43 @@ export interface VoxelMismatch {
 }
 ```
 
+<a id="script-type-nav-path-options"></a>
+## `NavPathOptions`
+
+```ts
+/** Who walks, and how. */
+export interface NavPathOptions {
+  /** Half the walker's width (m, 0.15 to 1.5; default 0.3): it goes through a gap twice as wide, and no narrower one. */
+  readonly radius?: number;
+  /** How tall it is (m, 0.3 to 8; default 1.8), taken up to the next tenth: what hangs lower than this over a floor is in its way. */
+  readonly height?: number;
+  /** Ground to rather go round (at most 8): in front of who is on guard, where a fight is, round somebody to come at from behind. */
+  readonly avoid?: readonly NavAvoid[];
+}
+```
+
+<a id="script-type-nav-path-answer"></a>
+## `NavPathAnswer`
+
+```ts
+/** A `findPath` answered (in `ctx.nav.paths` at a later step). */
+export interface NavPathAnswer {
+  /** The id `findPath` returned. */
+  readonly path: number;
+  readonly status: NavPathStatus;
+  /**
+   * Why there is no way, or none to the very point: there is no floor to stand on near the start (`from`) or the end
+   * (`to`), a malformed point or option (`invalid`), too many ways asked for at once (`busy`), or no 3D physics world,
+   * whose colliders are what one walks on (`no_physics`).
+   */
+  readonly reason?: 'from' | 'to' | 'invalid' | 'busy' | 'no_physics';
+  /** Where it turns (world metres, on the floor), start to end: between two of them one walks straight. */
+  readonly points: readonly (readonly [number, number, number])[];
+  /** How long it is (m). */
+  readonly length: number;
+}
+```
+
 <a id="script-type-water-at"></a>
 ## `WaterAt`
 
@@ -1296,54 +1333,5 @@ export interface VoxelRayHit {
   readonly grid: number;
   /** The cell met, in that grid's own cells (a structure's are turned with it: `at` is the same cell in world metres). */
   readonly cell: readonly [number, number, number];
-}
-```
-
-<a id="script-type-voxel-region-info"></a>
-## `VoxelRegionInfo`
-
-```ts
-/**
- * The open region a cell is in (`regionAt`): connected open cells (not drawn as a body: air, liquid, rails and
- * posts; joined across cell faces, never by an edge alone), or a portal (the cells of a door or window opening,
- * which separate the regions either side of it).
- */
-export interface VoxelRegionInfo {
-  /** The region's id: the same while the region does not change (it is joined or split by an edit, or grows as chunks load). */
-  readonly id: number;
-  /** The cell is in an opening (a portal between regions), not in a region. */
-  readonly portal: boolean;
-  /**
-   * Nothing of the region is under open sky, it reaches no space that is not loaded yet, and not the world's
-   * edge: a room whose openings are its only ways out. A region reaching a chunk not loaded is never enclosed.
-   */
-  readonly enclosed: boolean;
-  /** The region reaches no space that is not loaded yet (false: it may continue there). */
-  readonly complete: boolean;
-  /** The region's volume in m³ (the loaded part of it while not complete). */
-  readonly volume: number;
-  /** This cell is under open sky: no solid voxel above it in its column (as far as the world is loaded). */
-  readonly sky: boolean;
-  /** Some cell of the region is under open sky. */
-  readonly seesSky: boolean;
-  /** A region: the portals (openings) on its boundary; a portal: the regions it joins. */
-  readonly portals: number;
-  /** A room, the outdoors, a portal, or not known yet ({@link VoxelRegionKind}). */
-  readonly kind: VoxelRegionKind;
-  /**
-   * The structure whose box (of its cells that are not air, in its own turned grid) holds the point: its grid id (0:
-   * none). A room inside a building names the building's grid; the region itself is the world's (the structure is
-   * stamped into the world's regions).
-   */
-  readonly grid: number;
-  /** The box its cells fill (world metres; the loaded part while not complete). */
-  readonly bounds: VoxelBox;
-  /** Its surface against solid voxels in m² (cell faces of 0.25 m²; door and window openings are not surface). */
-  readonly surface: number;
-  /**
-   * Its mean free path in metres, 4 × volume / surface: the mean distance sound travels between two reflections in
-   * it (Sabine's room estimate; 0 with no surface). A 4 × 3 × 5 m room: 2.55 m.
-   */
-  readonly meanFreePath: number;
 }
 ```

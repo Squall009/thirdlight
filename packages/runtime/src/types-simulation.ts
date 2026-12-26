@@ -346,6 +346,8 @@ export interface StepContext {
   readonly splines?: import('./splines').BehaviorSplines;
   /** The voxel worlds of the loaded scenes (`ctx.voxels`). */
   readonly voxels?: import('./voxel-api').BehaviorVoxels;
+  /** The ways over what is solid (`ctx.nav`). */
+  readonly nav?: import('./nav-api').BehaviorNav;
   /** The voxel worlds' fluids (`ctx.water`; the character controllers read it). */
   readonly water?: import('./water-api').BehaviorWater;
   /** The parts characters wear (`ctx.parts`). */

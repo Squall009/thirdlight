@@ -6,10 +6,9 @@
  * recorded on whatever thread runs the simulation (the worker, or the page
  * in single-thread mode), into that thread's recorder.
  *
- * Path finding has its span where the voxel worlds' queries are served
- * (voxel-worlds.ts `path finding`, at the step's start inside its voxel
- * streaming); `ctx.grid`'s walk over block layers still runs inside the
- * scripts' phases.
+ * Path finding over voxels has its span where the voxel worlds' queries are
+ * served (voxel-worlds.ts `path finding`, at the step's start inside its
+ * voxel streaming); over the floors of what is solid it is `finding ways`.
  */
 import { FRAME_BUDGET_BY_TIER, type LightingTier } from '@thirdlight/project-model';
 import { frameArbiter, threadProfiler } from '@thirdlight/shared';
@@ -23,6 +22,7 @@ export const STEP_SPAN = Object.freeze({
   scripts: p.span('scripts', 'scripts'),
   physics: p.span('physics', 'physics'),
   blocks: p.span('gameplay blocks', 'scripts'),
+  nav: p.span('finding ways', 'scripts'),
   timelines: p.span('timelines', 'scripts'),
   camera: p.span('camera', 'other'),
   audio: p.span('sounds', 'audio'),
