@@ -95,9 +95,10 @@ export class GlossyWatch {
     this.out = true;
     readbackOwner('reflections', () => this.renderer.getArrayBufferAsync(this.mark, this.answer))
       .then(() => {
-        if (this.disposed || this.answer.buffer === null) return;
-        this.clearFrom = new Uint32Array(this.answer.buffer, 0, 1)[0] === look ? null : (this.clearFrom ?? asked);
-        this.answer.release();
+        if (this.disposed) return;
+        const { buffer } = this.answer;
+        this.clearFrom = buffer === null || new Uint32Array(buffer, 0, 1)[0] === look ? null : (this.clearFrom ?? asked);
+        if (buffer !== null) this.answer.release();
         this.out = false;
       })
       .catch(() => {
