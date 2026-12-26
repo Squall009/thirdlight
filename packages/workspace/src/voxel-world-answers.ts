@@ -4,6 +4,7 @@ import type { FarChannelRebuild } from './voxel-far-liquid-build';
 import { statSync } from 'node:fs';
 import {
   UndoStore,
+  FAR_LATER_CODES,
   FAR_MAX_LEVEL,
   VOXEL_SIZE_M,
   type GridPlacement,
@@ -318,9 +319,15 @@ export type RegionFileAnswer = { ok: true; path: string; etag: string } | { ok: 
 /**
  * A world's far cache as served: its manifest and its files (`L<level>/<name>`)
  * with their tags, current with the world's revision. While it is being
- * built (missing, or of an older revision) the answer is `far_cache_building`.
+ * built (missing, or of an older revision) the answer is `far_cache_building`,
+ * and `far_cache_held` to a reader that leaves an edit mode's changes waiting.
  */
 export type VoxelFarInfo = { ok: true; world: string; manifest: FarCacheManifest; files: Array<{ name: string; etag: string }>; fine?: VoxelFineBake; follow?: VoxelFarFollow; /** The world's sea as its scenes set it (absent: none): what a reader composes from the cache's `sea.bin`. */ sea?: { readonly level: number; readonly material: number } } | { ok: false; error: VoxelWorldError };
+
+/** Whether a far read was refused for a while only (the cache is being built, or an edit mode holds it): its reader asks again. */
+export function farLater(e: VoxelWorldError): boolean {
+  return FAR_LATER_CODES.has(e.code);
+}
 
 /** The last far rebuild that followed commands after their answers (voxel-far-follow.ts), as the far info reports it. */
 export interface VoxelFarFollow {
@@ -431,6 +438,11 @@ export interface VoxelCommandApplied {
   readonly op: VoxelWorldOp | VoxelStepDirection | typeof STRUCTURE_WRITE_OP | typeof SPLINE_WRITE_OP | typeof WATER_WRITE_OP | typeof FOG_WRITE_OP | typeof PROPS_WRITE_OP | typeof SEA_CHANGE_OP | typeof LAYER_COMPILE_OP;
   readonly requestId: string | null;
   readonly world: string;
+  /**
+   * The world's revision before the change. A layered stroke writes its layer and then the grid, a revision each: a
+   * reader at `before` that reads what the change names holds `revision`.
+   */
+  readonly before: number;
   /** The world's revision after the change. */
   readonly revision: number;
   /**

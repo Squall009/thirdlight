@@ -44,13 +44,13 @@
 import { randomBytes } from 'node:crypto';
 import type { MutationResult } from '@thirdlight/commands';
 import { sceneStructures, sceneWaterBodies, structureDefinitionOf, structureGridBox, structurePlacementOf, type SceneWaterBody, type VoxelStructureComponent } from '@thirdlight/project-model';
-import { anchoredDefinition, StructureDefinitionError, type CellBox, type GridPlacement, type StructureDefinition } from '@thirdlight/voxel';
+import { anchoredDefinition, gridBoxInWorld, StructureDefinitionError, type CellBox, type GridPlacement, type StructureDefinition } from '@thirdlight/voxel';
 import type { WorkspaceService } from './types';
 import type { AttachedStroke, TimelineStep, UndoTimeline } from './undo-timeline';
 import { dropStructureFollows, queueStructureFollow } from './structure-prop-follows';
 import type { StructureChange } from './voxel-structure-writes';
 import type { VoxelCommandApplied, VoxelStepDirection, VoxelWorldError, VoxelWorlds } from './voxel-worlds';
-import { gridBoxInWorld, type WaterChange } from './voxel-water';
+import { type WaterChange } from './voxel-water';
 import { scenesHoldVoxelSplines, splineWorlds, writeSplineChanges } from './spline-commands';
 import { scenesHoldFogBodies, writeFogChanges } from './fog-commands';
 import { PROPS_WRITE_OP, sceneNamesWorld } from './voxel-world-answers';

@@ -403,14 +403,17 @@ export class SeaChunkSource implements ChunkSource {
   /** Chunks the sea was composed into. */
   composed = 0;
 
-  constructor(private readonly o: { readonly grid: ChunkGrid; readonly inner: ChunkSource; sea(): { readonly spec: SeaSpec; readonly mask: SeaMask } | null; /** The world's floor (its lowest cell row, `WorldColumns.minY`): no sea under it (absent or null: none). */ readonly floor?: number | null } & ({ decompress(bytes: Uint8Array): Uint8Array } | { compose(input: SeaColumnInput): Promise<RegionChunkRead[]> })) {
+  constructor(private readonly o: { readonly grid: ChunkGrid; readonly inner: ChunkSource; sea(): { readonly spec: SeaSpec; readonly mask: SeaMask } | null; /** Told the chunks answered while {@link sea} is null. */ readonly dry?: (chunks: readonly ChunkCoord[]) => void; /** The world's floor (its lowest cell row, `WorldColumns.minY`): no sea under it (absent or null: none). */ readonly floor?: number | null } & ({ decompress(bytes: Uint8Array): Uint8Array } | { compose(input: SeaColumnInput): Promise<RegionChunkRead[]> })) {
     this.rowAxis = o.inner.rowAxis;
   }
 
   async read(chunks: readonly ChunkCoord[]): Promise<RegionChunkRead[]> {
     const reads = await this.o.inner.read(chunks);
     const sea = this.o.sea();
-    if (sea === null) return reads;
+    if (sea === null) {
+      this.o.dry?.(chunks);
+      return reads;
+    }
     const { grid, floor } = this.o;
     const top = seaTopChunk(grid, sea.spec.level);
     const key = (cx: number, cy: number, cz: number): string => `${cx},${cy},${cz}`;

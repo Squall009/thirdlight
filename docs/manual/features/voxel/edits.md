@@ -35,7 +35,8 @@ and MCP (`tl_command`) send alike:
   it landed (`over`). No stroke cap by chunks binds a column stroke (its undo
   is the column tiles it changed).
 
-An answer gives the world's new `revision`, the `cells` changed, the
+An answer gives the world's new `revision` and the one `before` the change
+(a layered world's stroke moves it by more than one), the `cells` changed, the
 changed `chunks`, the `box` of cells it can have touched, the rewritten
 region files, how many of the world's edits can be undone and redone
 (`undoable`, `redoable`) and the `stroke` it made; the

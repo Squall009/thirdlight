@@ -164,6 +164,76 @@ describe('far changes gathered after commands', () => {
     await f.settle('w');
   });
 
+  it('holds a world\'s rebuilds until it is let go of, then builds everything gathered in one; another world\'s go on', async () => {
+    const runs: Array<{ key: string; before: number; chunks: number[] }> = [];
+    let world = 9;
+    const f = new FarFollow<number>(async (key, before, chunks) => {
+      runs.push({ key, before, chunks: chunks.map((x) => x.cx) });
+      return { result: chunks.length, revision: world };
+    }, 40, { columns: 3, ms: 100 });
+    vi.useFakeTimers();
+    try {
+      // Gathered just before the hold: waits with what comes after it.
+      f.add('w', 4, [c(1)]);
+      f.hold('w');
+      expect(f.waits('w')).toBe(true);
+      // Strokes, a layer compile's batches past a batch's columns, and the compile's end.
+      expect(f.add('w', 5, [c(2)])).toBe(2);
+      expect(f.addBatch('w', 6, [c(3), c(4), c(5), c(6)])).toBe(6);
+      f.flush('w');
+      f.add('v', 1, [c(1)]);
+      expect(f.waits('v')).toBe(false);
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(runs).toEqual([{ key: 'v', before: 1, chunks: [1] }]);
+      expect([f.pending('w'), f.building('w')]).toEqual([true, false]);
+      f.release('w');
+      expect(f.waits('w')).toBe(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(runs.slice(1)).toEqual([{ key: 'w', before: 4, chunks: [1, 2, 3, 4, 5, 6] }]);
+      expect(f.pending('w')).toBe(false);
+      // Let go of, it follows each change again; let go of twice, nothing more.
+      f.release('w');
+      f.add('w', 9, [c(7)]);
+      await vi.advanceTimersByTimeAsync(40);
+      expect(runs.slice(2)).toEqual([{ key: 'w', before: 9, chunks: [7] }]);
+      // A reader that must have the cache as the world is now has it built, and the hold goes on.
+      f.hold('w');
+      f.add('w', 9, [c(8)]);
+      world = 10;
+      expect(await f.settle('w')).toBe(1);
+      expect(runs.slice(3)).toEqual([{ key: 'w', before: 9, chunks: [8] }]);
+      expect(f.waits('w')).toBe(false);
+      f.add('w', 10, [c(9)]);
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect([f.waits('w'), runs.length]).toEqual([true, 4]);
+      f.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('builds what a held world gathered once it is more than a session of strokes', async () => {
+    const runs: number[][] = [];
+    const f = new FarFollow<number>(async (_key, before, chunks) => {
+      runs.push(chunks.map((x) => x.cx));
+      return { result: chunks.length, revision: before };
+    }, 600_000, { columns: 2, ms: 600_000 }, 5);
+    f.hold('w');
+    f.add('w', 1, [c(1), c(2)]);
+    f.addBatch('w', 1, [c(3), c(4)]);
+    // A column again is not one more.
+    f.add('w', 1, [c(1), c(4)]);
+    await turns();
+    expect(runs).toEqual([]);
+    f.add('w', 1, [c(5)]);
+    await turns();
+    expect(runs).toEqual([[1, 2, 3, 4, 5]]);
+    f.add('w', 1, [c(6)]);
+    await turns();
+    expect([runs.length, f.waits('w')], 'and it gathers again from there').toEqual([1, true]);
+    f.close();
+  });
+
   it('stops a large rebuild that another, small one waits for', async () => {
     const { f, runs } = heldRuns();
     f.add('w', 1, [c(1), c(2), c(3)]);

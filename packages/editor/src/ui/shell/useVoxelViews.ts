@@ -4,13 +4,15 @@
  * Barriers), told to the view whenever they change or the view is a new one. `?voxelViews=regions,walk,roles,barriers`
  * and `?cutaway=1` on the editor page turn them on from the start (a bench's, a link's). While the world or structure
  * editor is open the Barriers view is on whatever the menu says: a designer marking bounds sees them. Nothing is
- * saved.
+ * saved. With them goes the distant view of the world being edited, which waits (useHeldFarView.ts).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { pageSearch } from '@thirdlight/three-adapter';
 import type { Viewport } from '../../viewport/viewport';
 import { voxelViewsFromUrl } from '../../viewport/scene-voxel-views';
 import type { VoxelViewKind, VoxelViewsOn } from '../../voxel-world/scene-voxels-wire';
+import type { ClientRef, ViewportRef } from './commands';
+import { useHeldFarView, type HeldFarView } from './useHeldFarView';
 
 /** The page query turning the Cut-away preview on from the start (`?cutaway=1`). */
 export const CUT_AWAY_URL_PARAM = 'cutaway';
@@ -25,9 +27,22 @@ export interface VoxelViewsModel {
   /** Where the previews' subject is pinned (world metres; null: it follows the selection). */
   readonly pinned: readonly [number, number, number] | null;
   togglePin(): void;
+  /** The distant view of the world being edited, waiting for Done. */
+  readonly heldFar: HeldFarView;
 }
 
-export function useVoxelViews(viewportRef: { readonly current: Viewport | null }, setNotice: (text: string | null) => void, voxelEditing: boolean): VoxelViewsModel {
+export interface VoxelViewsInput {
+  readonly clientRef: ClientRef;
+  readonly viewportRef: ViewportRef;
+  readonly setNotice: (text: string | null) => void;
+  /** The world or structure editor is open. */
+  readonly voxelEditing: boolean;
+  /** The voxel world whose distant view waits for the end of its editing (null: none waits). */
+  readonly holdFar: string | null;
+}
+
+export function useVoxelViews({ clientRef, viewportRef, setNotice, voxelEditing, holdFar }: VoxelViewsInput): VoxelViewsModel {
+  const heldFar = useHeldFarView({ clientRef, viewportRef, world: holdFar });
   const [chosen, setViews] = useState<VoxelViewsOn>(() => voxelViewsFromUrl(pageSearch()));
   const views = useMemo<VoxelViewsOn>(() => (voxelEditing && !chosen.barriers ? { ...chosen, barriers: true } : chosen), [chosen, voxelEditing]);
   const [cutAway, setCutAway] = useState(() => new URLSearchParams(pageSearch()).get(CUT_AWAY_URL_PARAM) === '1');
@@ -54,6 +69,7 @@ export function useVoxelViews(viewportRef: { readonly current: Viewport | null }
     toggleCutAway: () => setCutAway((c) => !c),
     pinned,
     togglePin: () => void togglePreviewPin(viewportRef.current, setNotice),
+    heldFar,
   };
 }
 

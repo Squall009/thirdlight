@@ -48,6 +48,8 @@ export interface WsChannelDeps {
   readonly recordProblem: RecordProblem;
   /** The project's revision for the attach (not ok: the attach fails). */
   readonly attachRevision: (projectId: string) => { ok: true; revision: number } | { ok: false };
+  /** The voxel world the project's editor has an edit mode open on now (null: none, or no editor is connected). */
+  readonly voxelsEditing: (projectId: string, world: string | null) => void;
   /** An editor's answer to a lighting bake it was asked for (false: none such). */
   readonly lightingBakeAck?: (sessionId: string, ack: { relayId: string; ok: boolean; message?: string; error?: { code: string; message?: string } }) => boolean;
 }
@@ -67,6 +69,8 @@ export function createWsChannel(deps: WsChannelDeps) {
     }
     const plays = deps.plays();
     sessions.bindSocket(session, ws);
+    // The page this connection is of says again what it has open (the one it replaces may have had an edit mode open).
+    deps.voxelsEditing(session.projectId, null);
     ws.send(makeAttached(session.connId, state.revision));
     plays.onOwnerConnected(session.sessionId);
     // One-shot `play.started` delivery.
@@ -99,6 +103,7 @@ export function createWsChannel(deps: WsChannelDeps) {
       // A replaced socket (closed by a re-attach) is not an owner loss —
       // the owner is binding a fresh connection.
       if (replaced) return;
+      deps.voxelsEditing(session.projectId, null);
       // A page that closes or loads anew says so (a close frame). One whose line dropped or whose machine slept still
       // runs its game, and connects again; the backend's own headless editor is started anew instead.
       if (broke && session.clientInfo?.label !== 'headless') plays.onOwnerAway(session.sessionId);
@@ -157,6 +162,9 @@ export function createWsChannel(deps: WsChannelDeps) {
         return;
       case 'selection.changed':
         session.selection = [...inbound.entityIds];
+        return;
+      case 'voxels.editing':
+        deps.voxelsEditing(session.projectId, inbound.world);
         return;
       case 'play.preview.ready':
       case 'play.preview.progress':

@@ -154,6 +154,7 @@ export {
   writeVoxelWorld,
   writeVoxelWorldManifest,
   manifestBytes,
+  farLater,
   type RegionFileAnswer,
   type VoxelCommandApplied,
   type VoxelCommandResult,

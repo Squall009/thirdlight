@@ -19,7 +19,8 @@
  * A world's far cache (the far field's nodes, rebuilt by the workspace on
  * every change and built whole when missing) is served the same way under
  * `…/layers/focus` tells a layered world's compile where the Scene view looks;
- * `…/far`: its manifest and files, each file by range; `…/far/bake` pauses,
+ * `…/far`: its manifest and files, each file by range (`?settle=` says
+ * whether the changes it waits for are built first); `…/far/bake` pauses,
  * resumes or cancels the world's far build and fine bake (the bake level is
  * the scene's).
  *
@@ -30,7 +31,7 @@
 import { closeSync, createReadStream, fstatSync, openSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { parseStrictJsonBytes, sessionError, statusFor, type SessionError, type VoxelsChangedPayload } from '@thirdlight/protocol';
-import { heldMaterialIds, parsePlantTilesQuery, plantTilesAnswer, VOXEL_QUERY_OP, type VoxelCommandApplied, type VoxelCommandResult, type VoxelQueryResult, type VoxelWorlds } from '@thirdlight/workspace';
+import { farLater, heldMaterialIds, parsePlantTilesQuery, plantTilesAnswer, VOXEL_QUERY_OP, type VoxelCommandApplied, type VoxelCommandResult, type VoxelQueryResult, type VoxelWorlds } from '@thirdlight/workspace';
 
 import type { Problem } from './backend';
 import { readBody } from './http';
@@ -84,7 +85,7 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
 
   /** Tells the editor's feed what a voxel change (a stroke, or the project's undo or redo of one) changed. */
   const applied = (projectId: string, r: VoxelCommandApplied, origin: unknown): void => {
-    onApplied?.(projectId, { op: r.op, world: r.world, revision: r.revision, chunks: r.chunks, ...(r.reread !== undefined ? { reread: r.reread } : {}), box: r.box, parts: r.parts, materialSwaps: r.materialSwaps, files: r.files, ...(r.grids !== undefined ? { grids: r.grids } : {}), ...(r.water !== undefined ? { water: { box: r.water.box, parts: r.water.parts, chunks: r.water.chunks } } : {}), ...(r.plantTiles !== undefined && r.plantTiles.length > 0 ? { plantTiles: r.plantTiles } : {}), requestId: r.requestId, origin: originOf(origin) });
+    onApplied?.(projectId, { op: r.op, world: r.world, before: r.before, revision: r.revision, chunks: r.chunks, ...(r.reread !== undefined ? { reread: r.reread } : {}), box: r.box, parts: r.parts, materialSwaps: r.materialSwaps, files: r.files, ...(r.grids !== undefined ? { grids: r.grids } : {}), ...(r.water !== undefined ? { water: { box: r.water.box, parts: r.water.parts, chunks: r.water.chunks } } : {}), ...(r.plantTiles !== undefined && r.plantTiles.length > 0 ? { plantTiles: r.plantTiles } : {}), requestId: r.requestId, origin: originOf(origin) });
   };
 
   /** The manifest and the region files with their tags (the caller checked who may read them). */
@@ -111,11 +112,16 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     sendJson(res, 200, plantTilesAnswer(dir, world, only, names));
   };
 
-  /** The far cache's manifest and files with their tags (the caller checked who may read them). */
-  const sendFarInfo = async (res: ServerResponse, projectId: string, world: string): Promise<void> => {
-    const r = await worlds.farInfo(projectId, world);
-    // A cache being built is not a failure: 202 (the client asks again), so a page's console stays clean meanwhile.
-    sendJson(res, r.ok ? 200 : r.error.code === 'far_cache_building' ? 202 : statusFor(r.error.cls), r);
+  /**
+   * The far cache's manifest and files with their tags (the caller checked who may read them). `settle`: the query's
+   * `settle` field, what is built first of the changes it waits for (absent: all of them).
+   */
+  const sendFarInfo = async (res: ServerResponse, projectId: string, world: string, settle: string | undefined): Promise<void> => {
+    if (settle !== undefined && settle !== 'unheld' && settle !== 'never') return sendError(res, sessionError('invalid_request', 'validation', 'settle is unheld or never (absent: what the far cache waits for is built first)', { path: '/settle' }));
+    const r = await worlds.farInfo(projectId, world, settle ?? 'always');
+    // A cache being built, or waiting for an edit mode to be left, is not a failure: 202 (the client asks again), so a
+    // page's console stays clean meanwhile.
+    sendJson(res, r.ok ? 200 : farLater(r.error) ? 202 : statusFor(r.error.cls), r);
   };
 
   /** A far cache file (`L<level>/<name>`), whole or one byte range (the caller checked who may read it). */
@@ -196,11 +202,11 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     sendJson(res, 200, { ok: true, ids: [...heldMaterialIds(dir)].sort((a, b) => a - b) });
   };
 
-  /** GET …/voxels/:world/far — the far cache's manifest and files with their tags. */
-  const farInfo = async (req: IncomingMessage, res: ServerResponse, projectId: string, world: string): Promise<void> => {
+  /** GET …/voxels/:world/far[?settle=unheld|never] — the far cache's manifest and files with their tags. */
+  const farInfo = async (req: IncomingMessage, res: ServerResponse, projectId: string, world: string, settle: string | undefined): Promise<void> => {
     const auth = requireAuth(req, projectId, false);
     if (auth !== null) sendError(res, auth);
-    else await sendFarInfo(res, projectId, world);
+    else await sendFarInfo(res, projectId, world, settle);
   };
 
   /** GET …/voxels/:world/far/:level/:file — a far cache file, whole or one byte range. */
@@ -226,7 +232,7 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     const action = asked?.cancel === true && asked.run === undefined ? 'cancel' : typeof asked?.run === 'boolean' && asked.cancel === undefined ? (asked.run ? 'resume' : 'pause') : null;
     if (action === null) return sendError(res, sessionError('invalid_request', 'validation', 'the body is {"run": true | false} or {"cancel": true}'));
     const r = await worlds.farBakeControl(projectId, world, action);
-    sendJson(res, r.ok ? 200 : r.error.code === 'far_cache_building' ? 202 : statusFor(r.error.cls), r);
+    sendJson(res, r.ok ? 200 : farLater(r.error) ? 202 : statusFor(r.error.cls), r);
   };
 
   /** `queryVoxels` from the command route: a read, so no revision, history or change feed. */
