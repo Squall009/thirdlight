@@ -817,6 +817,41 @@ export interface BehaviorNetObjects {
 export type NetMessageDecoder = (data: Uint8Array, direction: NetMessageDirection) => string | null | undefined;
 ```
 
+<a id="script-type-behavior-player"></a>
+## `BehaviorPlayer`
+
+```ts
+/** One player of the game as scripts read them. */
+export interface BehaviorPlayer {
+  /** Their number, from 1: the same on every machine of the game. */
+  readonly slot: number;
+  /** A short text that stays one person's when they come back to an online game (`local-1`, … for the players at this machine). */
+  readonly id: string;
+  /** The name shown for them ('' for none). */
+  readonly name: string;
+  /** They play on this machine: their view is drawn here. */
+  readonly local: boolean;
+  /** The character (or other object) they drive now, or null. */
+  readonly entityId: string | null;
+  /**
+   * Their input this step, as `ctx.input` reads the first local player's.
+   * @graphNode skip a script on a player's own character reads that player's input as `ctx.input`
+   */
+  readonly input: BehaviorInputView;
+}
+```
+
+<a id="script-type-player-join-options"></a>
+## `PlayerJoinOptions`
+
+```ts
+/** What `ctx.players.join` takes. */
+export interface PlayerJoinOptions {
+  /** The name shown for them (up to 32 characters). */
+  readonly name?: string;
+}
+```
+
 <a id="script-type-behavior-ui-view"></a>
 ## `BehaviorUiView`
 
@@ -1198,57 +1233,4 @@ export interface DeclaredProperty {
   /** The hover help of the property's field (1–256 characters). */
   tooltip?: string;
 }
-```
-
-<a id="script-type-roster-join-entry"></a>
-## `RosterJoinEntry`
-
-```ts
-/** A player comes into the game. */
-export interface RosterJoinEntry {
-  readonly op: 'join';
-  readonly slot: number;
-  /** A short text that stays one person's across reconnects (`local-1` for a player at this machine). */
-  readonly id: string;
-  /** The name shown for them ('' for none). */
-  readonly name: string;
-  /** Whether they play on this machine (their view is drawn here and their devices are read here). */
-  readonly local: boolean;
-  /**
-   * `given`: they have no character until a `drive` entry hands them one (a
-   * client whose server sends the copy). Absent: the game gives them theirs,
-   * the one placed for their slot or a copy of the project's character prefab.
-   */
-  readonly character?: 'given';
-}
-```
-
-<a id="script-type-roster-leave-entry"></a>
-## `RosterLeaveEntry`
-
-```ts
-/** A player goes. */
-export interface RosterLeaveEntry {
-  readonly op: 'leave';
-  readonly slot: number;
-}
-```
-
-<a id="script-type-roster-drive-entry"></a>
-## `RosterDriveEntry`
-
-```ts
-/** A player drives another character from now on (null: none). */
-export interface RosterDriveEntry {
-  readonly op: 'drive';
-  readonly slot: number;
-  readonly entityId: string | null;
-}
-```
-
-<a id="script-type-debug-command-arg"></a>
-## `DebugCommandArg`
-
-```ts
-export type DebugCommandArg = number | string | boolean;
 ```

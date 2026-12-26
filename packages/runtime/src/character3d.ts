@@ -81,15 +81,19 @@ export function createCharacter3DModule(snapshot: RuntimeSnapshot, cfg: ModuleCo
       owners = all.map((one) => one.id);
     },
     step(phase, ctx): void {
-      all.forEach((one, i) => {
+      const first = ctx.intents.controller ?? all[0]?.id;
+      for (const one of all) {
         // A controller whose object is not in the game (its scene is not loaded) does not move.
-        if (!ctx.state.curr.has(one.id)) return;
+        if (!ctx.state.curr.has(one.id)) continue;
         // Outside the loaded collision it stands still, its velocity and timers kept for when its ground arrives.
-        if (ctx.physics.isSuspended?.(one.id) === true) return;
-        const intents = i === 0 ? ctx.intents : (ctx.intents.controllers?.[one.id] ?? NO_INTENTS);
-        if (phase === 'controller') one.controllerStep(ctx, intents);
-        else if (phase === 'transform') one.transformStep(ctx);
-      });
+        if (ctx.physics.isSuspended?.(one.id) === true) continue;
+        // Each reads its own player's input and view; one that waits for its player, or that another machine moves, is not stepped.
+        const own = ctx.forController !== undefined ? ctx.forController(one.id) : ctx;
+        if (own === null) continue;
+        const intents = one.id === first ? ctx.intents : (ctx.intents.controllers?.[one.id] ?? NO_INTENTS);
+        if (phase === 'controller') one.controllerStep(own, intents);
+        else if (phase === 'transform') one.transformStep(own);
+      }
     },
     /**
      * The reset hook. A run restart starts every controller over as it was

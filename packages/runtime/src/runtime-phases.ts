@@ -24,6 +24,7 @@ import {
 } from './intents';
 import { emptyControllerChannels, emptyMutableIntents, resetMutableIntents, type MutableControllerChannels, type MutableIntentSet } from './mutable-intents';
 import type { PlayerControllers } from './player-controllers';
+import type { RuntimePlayers } from './runtime-players';
 import { ownerSetOf, type ModuleEntry, type PhaseViews, type RuntimeSim } from './runtime-sim';
 import type { BehaviorLifecycle, SimulationModule, SimulationPhase, SimulationPhaseModule, StepContext } from './types';
 
@@ -34,6 +35,8 @@ export interface PhaseHost {
   readonly director: CharacterDirector;
   /** `ctx.lifecycle` (a respawn intent is its respawn). */
   readonly lifecycle: BehaviorLifecycle;
+  /** Who plays: which player drives each controller, and their input and view. */
+  readonly players: RuntimePlayers;
   /** `ctx.physics` (the queries with the step's budget). */
   readonly physicsQueries: StepContext['physics'];
   /** The step context's members past the step's own, for one phase (made once per module and phase). */
@@ -156,9 +159,28 @@ export class RuntimePhases {
         emit: { value: (intent: BehaviorIntent): void => this.commit(entry, phase, intent), enumerable: true },
         ...this.host.contextFields(phase),
       };
-      views.ctx = frozenContext(Object.defineProperties({}, fields) as StepContext);
+      const own = Object.defineProperties({}, fields) as StepContext;
+      Object.defineProperty(own, 'forController', { value: this.controllerContexts(own, () => views.ctx!), enumerable: true });
+      views.ctx = frozenContext(own);
     }
     return views;
+  }
+
+  /** `StepContext.forController` of one context: the context itself while one player drives every controller, else one per player (made once) with their input and view. */
+  private controllerContexts(own: StepContext, whole: () => StepContext): (id: string) => StepContext | null {
+    const players = this.host.players;
+    const made = new Map<number | null, StepContext>();
+    return (id) => {
+      const slot = players.driverOf(id);
+      if (slot === undefined) return null;
+      if (players.oneForAll) return whole();
+      let ctx = made.get(slot);
+      if (ctx === undefined) {
+        ctx = frozenContext(Object.create(own, { action: { get: () => players.frames.of(slot), enumerable: true }, cameraYaw: { get: () => players.viewYaw(slot), enumerable: true } }) as StepContext);
+        made.set(slot, ctx);
+      }
+      return ctx;
+    };
   }
 
   /**
@@ -185,6 +207,8 @@ export class RuntimePhases {
       // scripts' impulses for the controller, and the yaw a placement faces (present only when set).
       ...this.controllerExtras(this.host.controllers.first),
       ...this.furtherControllerIntents(),
+      // Whose channels these are, where that is not the first controller there is.
+      ...(this.host.players.oneForAll ? {} : { controller: this.host.controllers.first ?? '' }),
     });
     this.viewCache = view;
     this.viewVersion = this.version;
@@ -204,9 +228,9 @@ export class RuntimePhases {
   /** The further player controllers' channels this step (`IntentSet.controllers`; absent when none was named). */
   private furtherControllerIntents(): { controllers?: Readonly<Record<string, ControllerIntents>> } {
     const out: Record<string, ControllerIntents> = {};
-    const ids = this.host.controllers.ids;
-    for (let i = 1; i < ids.length; i += 1) {
-      const id = ids[i]!;
+    const { ids, first } = this.host.controllers;
+    for (const id of ids) {
+      if (id === first) continue;
       const c = this.intents.further.get(id);
       const extras = this.controllerExtras(id);
       if (c === undefined && extras.impulse === undefined && extras.letGo === undefined && extras.characterYaw === undefined) continue;

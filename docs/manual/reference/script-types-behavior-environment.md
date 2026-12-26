@@ -1,8 +1,96 @@
-# Script API types (from `BehaviorShell`)
+# Script API types (from `BehaviorEnvironment`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-environment"></a>
+## `BehaviorEnvironment`
+
+```ts
+/**
+ * `ctx.environment` — switch or blend the look (sky, fog,
+ * light colours and intensities, exposure and grading) between the project's
+ * environment presets at run time. `''` names the base look (the project
+ * environment with the level's look). The blend is simulation state: it
+ * replays, runs alike in the simulation worker and can be saved.
+ */
+export interface BehaviorEnvironment {
+  /**
+   * Switch to a preset ('' = the base look), blending over `blend` seconds from the look now (an interrupted blend continues from where it is). False when there is no such preset or an option is refused.
+   * @graphNode Set environment
+   * @graphLabel presetId preset
+   * @graphLabel blend blend (seconds)
+   */
+  set(presetId: string, options?: EnvironmentChangeOptions): boolean;
+  /**
+   * Hold a mix of two presets: t = 0 shows a, 1 shows b (a timeline or a script drives t; '' = the base look). Stops a running blend.
+   * @graphNode Blend environments
+   * @graphDefault t 0.5
+   */
+  blend(a: string, b: string, t: number): boolean;
+  /**
+   * The preset the last change went to ('' = the base look), how far its blend is (0–1) and whether one is running.
+   * @graphPure
+   * @graphNode Environment state
+   */
+  state(): { target: string; progress: number; blending: boolean };
+  /**
+   * How much of a preset is in the look now (0–1; '' = the base look).
+   * @graphPure
+   * @graphNode Environment weight
+   * @graphLabel presetId preset
+   */
+  weight(presetId: string): number;
+  /**
+   * The project's environment preset ids.
+   * @graphPure
+   * @graphNode Environment presets
+   */
+  presets(): readonly string[];
+  /**
+   * Change the scene's global wind: any of its fields (direction [x, z], strength, gust, gustFrequency, turbulence, speed m/s, scale m, noise texture), added to the last change's, blending over `blend` seconds; null goes back to the scene's own wind. Wind zones keep laying their values over it. False when a value or an option is refused.
+   * @graphNode Set wind
+   * @graphLabel blend blend (seconds)
+   */
+  setWind(wind: WindChange | null, options?: { blend?: number; easing?: 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' }): boolean;
+}
+```
+
+<a id="script-type-behavior-entity-handle"></a>
+## `BehaviorEntityHandle`
+
+```ts
+/**
+ * `ctx.entity(ref)` — one loaded object, by id (an `entityRef`
+ * property's value, a spawned copy's id, `ctx.entityId`…).
+ */
+export interface BehaviorEntityHandle {
+  /**
+   * A read-only snapshot of a component's script-readable fields as they stood at the start of the step
+   * (`'object'`: the object's own fields — id, name, parentId, active, visible, static, tags). Null when the
+   * object has no such component (`'materialParams'`: when it wears no graph material with public parameters).
+   * A component scripts cannot read throws.
+   * @graphPure
+   * @graphNode Get component
+   */
+  get(component: string): Readonly<Record<string, unknown>> | null;
+  /**
+   * Write fields of a component, applied at the end of the step (in script order; a later write of the
+   * same field wins and the conflict is reported in diagnostics). Writable now: object `active` and `visible`,
+   * transform `position`/`rotation`/`scale` (not a physics body, the camera or a static object), light
+   * `color`/`intensity`/`range`, mover `speed`/`active`, `materialParams` ({ material: { parameter: value } }),
+   * `materials` ({ slot: materialId | null } on a model, box or instance set: shown once the material has loaded),
+   * interactor `strength` (how hard it bends foliage; drawn the frame after), sprite `tint`, `flash`, `flashAmount`,
+   * `cutoff`, `lightWrap`, `paletteRow` and `inFocus` (what it plays: `ctx.sprite`), viewAttach `position` ([right, up,
+   * ahead] metres in the picture), `rotation`, `scale` and `fovY` (an object held in the view), parts `slots` ({ slot: { asset } | null }
+   * on a model: the part worn there, shown once loaded; `ctx.parts` writes the same slots at once).
+   * Any other field is refused: the result names it (nothing of a refused patch is written).
+   * @graphNode Set component
+   */
+  set(component: string, patch: Readonly<Record<string, unknown>>): EntityWriteResult;
+}
+```
 
 <a id="script-type-behavior-shell"></a>
 ## `BehaviorShell`

@@ -259,6 +259,11 @@ export interface IntentSet {
    * fields above are the first controller's). Read them with `controllerIntents`.
    */
   readonly controllers?: Readonly<Record<string, ControllerIntents>>;
+  /**
+   * The controller the fields above are for, where that need not be the first one there is (a game several players drive).
+   * @graphNode skip the step's fields are the first local player's; a graph reads its own intents by what it emits
+   */
+  readonly controller?: string;
 }
 
 /** One player controller's channels of a step (the `IntentSet` fields a controller reads). */

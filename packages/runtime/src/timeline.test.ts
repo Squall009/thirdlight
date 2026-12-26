@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 
 import { canonicalTimeline, timelineRefs, validateTimeline, type ModelErrorV2, type TimelineAsset } from '@thirdlight/project-model';
 
-import type { ActionFrame } from './actions';
 import { dialogueForRuntime } from '@thirdlight/project-model';
 import { DialogueRunner } from './dialogue';
 import { SpriteSystem } from './sprite-system';
@@ -101,9 +100,8 @@ function sequence(): TimelineAsset {
   });
 }
 
-function frame(stepIndex: number, pressed: string[] = []): ActionFrame {
-  return { stepIndex, moveX: 0, jump: 'none', actions: Object.fromEntries(pressed.map((n) => [n, { v: 1, p: 'pressed' as const }])) } as ActionFrame;
-}
+/** The actions pressed in a step. */
+const pressing = (...names: string[]) => (action: string): boolean => names.includes(action);
 
 describe('timeline data', () => {
   it('validates a neutral sequence and refuses unbound slots, bad keys and out-of-range times', () => {
@@ -192,7 +190,7 @@ describe('the system', () => {
     expect(h).toBe(1);
     const events: string[] = [];
     for (let s = 1; s <= 3 * HZ + 2; s += 1) {
-      sys.step(s, frame(s));
+      sys.step(s, pressing());
       for (const e of sys.events()) events.push(`${e.kind}:${e.name}${e.reason}@${e.stepIndex}`);
     }
     expect(events).toEqual(['started:@1', 'marker:halfway@91', `ended:finished@${3 * HZ + 1}`]);
@@ -213,10 +211,10 @@ describe('the system', () => {
     const f = fakeHost();
     const sys = new TimelineSystem([sequence()], HZ, f.host);
     const h = sys.play('intro');
-    for (let s = 1; s <= 40; s += 1) sys.step(s, frame(s));
+    for (let s = 1; s <= 40; s += 1) sys.step(s, pressing());
     f.log.length = 0;
     sys.skip(h);
-    sys.step(41, frame(41));
+    sys.step(41, pressing());
     expect(f.log.filter((l) => !l.startsWith('warn'))).toEqual(['signal gate_open', 'music tense 1', 'set speed=0', 'play Idle 0']);
     expect(f.poses.get('actor')!.position).toEqual([4, 0, 0]);
     expect(f.visible.get('actor')).toBe(false);
@@ -229,9 +227,9 @@ describe('the system', () => {
     const f = fakeHost();
     const sys = new TimelineSystem([sequence()], HZ, f.host);
     sys.play('intro');
-    for (let s = 1; s <= 150; s += 1) sys.step(s, frame(s));
+    for (let s = 1; s <= 150; s += 1) sys.step(s, pressing());
     expect(f.playingSounds.size).toBe(1); // the door sfx (2.4 s)
-    sys.step(151, frame(151, ['skip']));
+    sys.step(151, pressing('skip'));
     expect(f.log).toContain('stop sound 2 0.1');
     expect(sys.view()!.playing).toEqual([]);
   });
@@ -249,14 +247,14 @@ describe('the system', () => {
     });
     const sys = new TimelineSystem([tl], HZ, f.host);
     const h = sys.play('talk');
-    for (let s = 1; s <= 200; s += 1) sys.step(s, frame(s));
+    for (let s = 1; s <= 200; s += 1) sys.step(s, pressing());
     expect(sys.state(h)).toBe('waiting');
     expect(sys.time(h)).toBeCloseTo(0.5, 9);
     expect(f.log).not.toContain('signal after');
-    sys.step(201, frame(201, ['confirm']));
+    sys.step(201, pressing('confirm'));
     expect(sys.state(h)).toBe('playing');
     let steps = 0;
-    while (sys.state(h) !== 'ended' && steps < 400) sys.step(202 + steps, frame(202 + (steps++)));
+    while (sys.state(h) !== 'ended' && steps < 400) sys.step(202 + steps++, pressing());
     expect(f.log).toContain('signal after');
     // The second wait timed out after 6 steps: 0.25 s + 0.1 s + 0.25 s ≈ 36 steps (plus the end step).
     expect(steps).toBeGreaterThan(30);
@@ -267,16 +265,16 @@ describe('the system', () => {
     const f = fakeHost();
     const sys = new TimelineSystem([sequence()], HZ, f.host);
     const h = sys.play('intro', { actor: 'actor', camA: 'cam-z' });
-    sys.step(1, frame(1));
+    sys.step(1, pressing());
     expect(f.forced.at(-1)!.id).toBe('cam-z');
     sys.pause(h);
-    for (let s = 2; s <= 20; s += 1) sys.step(s, frame(s));
+    for (let s = 2; s <= 20; s += 1) sys.step(s, pressing());
     expect(sys.state(h)).toBe('paused');
     expect(sys.time(h)).toBe(0);
     sys.resume(h);
     sys.seek(h, 2.2);
     f.log.length = 0;
-    sys.step(21, frame(21));
+    sys.step(21, pressing());
     expect(sys.time(h)).toBeCloseTo(2.2, 9);
     expect(f.log.filter((l) => !l.startsWith('warn'))).toEqual([]);
     expect(f.forced.at(-1)).toEqual({ id: 'cam-z', blend: { blend: 'cut', time: 0 } });
@@ -318,10 +316,10 @@ describe('the system', () => {
     const tl = canonicalTimeline({ timelineId: 'm', name: 'M', duration: 2, tracks: [{ trackId: 'modes', type: 'mode', keys: [{ time: 0.5, mode: 'cutscene', blend: 'eased' }, { time: 1, mode: 'explore' }, { time: 1.5, mode: 'battle', blend: 'linear' }] }] });
     const sys = new TimelineSystem([tl], HZ, f.host);
     const h = sys.play('m');
-    for (let s = 1; s <= 32; s += 1) sys.step(s, frame(s));
+    for (let s = 1; s <= 32; s += 1) sys.step(s, pressing());
     expect(f.log).toEqual(['mode cutscene eased']);
     sys.skip(h);
-    sys.step(33, frame(33));
+    sys.step(33, pressing());
     expect(f.log.slice(1)).toEqual(['mode explore cut', 'mode battle cut']);
   });
 
@@ -336,11 +334,11 @@ describe('the system', () => {
     expect(errors).toEqual([]);
     const sys = new TimelineSystem([tl], HZ, f.host);
     const h = sys.play('s');
-    for (let s = 1; s <= 50; s += 1) sys.step(s, frame(s));
+    for (let s = 1; s <= 50; s += 1) sys.step(s, pressing());
     expect(f.log.filter((l) => l.startsWith('swap'))).toEqual(['swap actor {"roof":"mat-burnt"}']);
     expect(f.log.filter((l) => l.startsWith('warn'))).toHaveLength(1);
     sys.skip(h);
-    sys.step(51, frame(51));
+    sys.step(51, pressing());
     expect(f.log.filter((l) => l.startsWith('swap')).slice(1)).toEqual(['swap actor {"*":"mat-ash"}', 'swap actor {"roof":null}']);
     // The data rules: a slot maps to a material id or null; at least one slot.
     const bad: unknown[] = [];
@@ -404,10 +402,10 @@ describe('the system', () => {
     const tl = canonicalTimeline({ timelineId: 'e', name: 'E', duration: 2, tracks: [{ trackId: 'env', type: 'environment', keys: [{ time: 0.5, preset: 'night', blendTime: 2 }, { time: 1.5, preset: 'day', blendTime: 1 }] }] });
     const sys = new TimelineSystem([tl], HZ, host);
     const h = sys.play('e');
-    for (let s = 1; s <= 32; s += 1) sys.step(s, frame(s));
+    for (let s = 1; s <= 32; s += 1) sys.step(s, pressing());
     expect(applied).toEqual(['night 2']);
     sys.skip(h);
-    sys.step(33, frame(33));
+    sys.step(33, pressing());
     expect(applied.slice(1)).toEqual(['day 0']);
   });
 
@@ -426,7 +424,7 @@ describe('the system', () => {
     const sys = new TimelineSystem([tl], HZ, host);
     sys.play('d');
     const stepBoth = (s: number): void => {
-      sys.step(s, frame(s));
+      sys.step(s, pressing());
       runner.endStep();
     };
     for (let s = 1; s <= 40; s += 1) stepBoth(s);
@@ -448,7 +446,7 @@ describe('the system', () => {
       sys.play('intro');
       const out: string[] = [];
       for (let s = 1; s <= 200; s += 1) {
-        sys.step(s, frame(s, s === 120 ? ['skip'] : []));
+        sys.step(s, pressing(...(s === 120 ? ['skip'] : [])));
         out.push(sys.digestState() ?? '');
       }
       return out;

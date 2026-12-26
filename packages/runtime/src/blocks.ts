@@ -166,8 +166,9 @@ function capsulesOf(chars: readonly CharacterBoxSpec[], curr: ReadonlyMap<string
  * stand switch as a player character arrives on it, an interact switch while
  * one is on it and its action (absent: interact) is pressed; `once` spends it.
  */
-function switchFires(s: Switch, inside: boolean, frame: ActionFrame): boolean {
-  const fire = s.mode === 'stand' ? inside && !s.inside : inside && frame.actions?.[s.action]?.p === 'pressed';
+function switchFires(s: Switch, on: readonly string[], actionOf: (characterId: string) => ActionFrame): boolean {
+  const inside = on.length > 0;
+  const fire = s.mode === 'stand' ? inside && !s.inside : on.some((id) => actionOf(id).actions?.[s.action]?.p === 'pressed');
   s.inside = inside;
   if (!fire || s.spent) return false;
   if (s.once) s.spent = true;
@@ -215,6 +216,8 @@ export interface BlocksHost {
   readonly curr: Map<string, TransformState>;
   /** The player characters the blocks test, in controller order (none: a game without a player). */
   readonly characters: readonly BlocksCharacter[];
+  /** The player character a call that names none means (absent: the first of them). */
+  firstCharacter?(): string | undefined;
   /** The collider entity a player character stands on, or null. */
   groundEntityId(characterId: string): string | null;
   /** The object a player character holds on to with its hands (absent or null: none): it is carried by it instead of by its ground. */
@@ -387,7 +390,8 @@ export class GameplayBlocks {
 
   /** A player character's box spec (absent id: the first). */
   private charSpec(id: string | undefined): CharacterBoxSpec | undefined {
-    return id === undefined || id === '' ? this.chars[0] : this.chars.find((c) => c.id === id);
+    const named = id === undefined || id === '' ? this.host.firstCharacter?.() : id;
+    return named === undefined ? this.chars[0] : this.chars.find((c) => c.id === named);
   }
 
   /** Entities of a loaded scene. */
@@ -513,6 +517,13 @@ export class GameplayBlocks {
       this.effectTriggers.delete(id);
     }
     this.primitives.remove(ids);
+  }
+
+  /** A player character leaves the game while its object stays (its player went). */
+  removeCharacter(id: string): void {
+    const i = this.chars.findIndex((c) => c.id === id);
+    if (i >= 0) this.chars.splice(i, 1);
+    this.carry.forget(id);
   }
 
   /** A new run (start/replay): everything back as authored. */
@@ -906,7 +917,7 @@ export class GameplayBlocks {
    * character. One path with or without a
    * game mode; the deleted session's game components and damage are gone.
    */
-  afterPhysics(frame: ActionFrame): void {
+  afterPhysics(actionOf: (characterId: string) => ActionFrame): void {
     this.host.pushed?.noteWrites();
     this.primitives.afterPhysics(true);
     if (this.facers.size > 0) this.facers.step(1 / this.host.hz, this.inactive);
@@ -918,7 +929,8 @@ export class GameplayBlocks {
       if (this.inactive.has(s.id)) continue;
       const at = this.worldOf(s.id);
       const q = this.host.curr.get(s.id)?.rotation ?? [0, 0, 0, 1];
-      if (switchFires(s, at !== null && caps.some(({ a, b, r }) => capsuleInBox(a, b, r, at, q, s.half3)), frame)) this.emit(s.signal);
+      const on = at === null ? [] : caps.filter(({ a, b, r }) => capsuleInBox(a, b, r, at, q, s.half3)).map((c) => c.id);
+      if (switchFires(s, on, actionOf)) this.emit(s.signal);
     }
   }
 

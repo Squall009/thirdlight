@@ -8,7 +8,13 @@
  * means the first (index 0), so a game with one player works as it always did.
  * A game may start without one: a scene that brings a player controller
  * adds it while the game runs (`add`), a further character of the port from
- * then on.
+ * then on. In a project with player settings any of them can come and go
+ * with its player, so each is a further character of the port from the start
+ * (`allFurther`), and the one a call without a name means is the runtime's
+ * choice (`setFirst`).
+ *
+ * A controller another machine moves (`setDriven`) is not stepped here: its
+ * character goes where its object is put.
  *
  * This module holds what the runtime keeps per controller between steps (the
  * last physics result, the fall speed, scripts' impulses, the staged
@@ -35,7 +41,7 @@ import {
 import type { BodyMeeting3D, CharacterPush3D } from './ports-bodies';
 import type { EntityV3 } from '@thirdlight/project-model';
 import { capsuleAtHeight, character3DOf, character3DPhysicsOf, playerCapsuleOf } from './scene-set';
-import type { Character3DStatus, Steering } from './character-moves';
+import { yawOf, type Character3DStatus, type Steering } from './character-moves';
 import type { CapsuleControl, GameplaySettings, PlayerCapsule, SimulationPhase, TransformState } from './types';
 
 /** A physics port throw/validation failure (fail-stop `physics_port_error`). */
@@ -87,6 +93,10 @@ interface ControllerState {
   readonly strength: number;
   /** The speed (m/s) a body that ran into it leaves it with, on its way to the next controller phase (null: none). */
   shove: Readonly<PhysicsVec3> | null;
+  /** It is moved here (false: another machine moves its object). */
+  driven: boolean;
+  /** Where its object was in the last step while another machine moves it (null: not seen yet). */
+  led: PhysicsVec3 | null;
 }
 
 /** A character's legs give out at this many times its running speed: at that speed it pushes on nothing any more. */
@@ -138,14 +148,17 @@ export class PlayerControllers {
   private readonly byId = new Map<string, ControllerState>();
   /** The moves staged in this step's controller phase. */
   private readonly staged3d = new Map<string, PhysicsVec3>();
+  /** The controller a call that names none means, as the runtime chose it (undefined: index 0). */
+  private chosen: string | undefined = undefined;
 
   constructor(
     private readonly host: PlayerControllersHost,
     ids: readonly string[],
     entities: readonly EntityV3[],
+    allFurther = false,
   ) {
-    // The port made the start set's players: the first is its own character, the others further ones.
-    ids.forEach((id, index) => this.register(id, (entities.find((e) => e.id === id)?.components as { controller?: unknown } | undefined)?.controller, index === 0 ? undefined : id));
+    // The port made the start set's players: the first is its own character, the others further ones (all of them with `allFurther`).
+    ids.forEach((id, index) => this.register(id, (entities.find((e) => e.id === id)?.components as { controller?: unknown } | undefined)?.controller, index === 0 && !allFurther ? undefined : id));
   }
 
   /** The controller objects, in snapshot order then as they were added (index 0 is the one a call without an object means). */
@@ -183,6 +196,8 @@ export class PlayerControllers {
       strength: controllerPushOf(controller).pushStrength,
       offsetZ: controllerCapsuleOffsetZ(controller),
       shove: null,
+      driven: true,
+      led: null,
     });
     this.list = Object.freeze([...this.list, id]);
     this.names = Object.freeze([...new Set([...this.names, ...held])]);
@@ -293,7 +308,34 @@ export class PlayerControllers {
 
   /** The first controller (what a call that names none means), or undefined without one. */
   get first(): string | undefined {
-    return this.ids[0];
+    return this.chosen !== undefined && this.byId.has(this.chosen) ? this.chosen : this.ids[0];
+  }
+
+  /** Which controller a call that names none means from now on (undefined: the first there is). */
+  setFirst(id: string | undefined): void {
+    this.chosen = id;
+  }
+
+  /** Whether a controller is moved here (true for every one unless `setDriven` said otherwise). */
+  driven(id: string): boolean {
+    return this.byId.get(id)?.driven !== false;
+  }
+
+  /**
+   * Move a controller here, or let another machine move it: then its object
+   * goes where it is put (a server's snapshots), its character goes along,
+   * nothing steps it, no input reaches it, and it is a player to triggers,
+   * bumps and scripts all the same. False: not a controller.
+   */
+  setDriven(id: string, driven: boolean): boolean {
+    const c = this.byId.get(id);
+    if (c === undefined) return false;
+    if (c.driven === driven) return true;
+    c.driven = driven;
+    c.led = null;
+    c.last3D = undefined;
+    c.fallSpeed3d = 0;
+    return true;
   }
 
   /** Whether an object is a player controller. */
@@ -510,11 +552,13 @@ export class PlayerControllers {
       const t = curr.get(id);
       const previous: PhysicsVec3 = t ? { x: t.position[0], y: t.position[1], z: t.position[2] } : { x: 0, y: 0, z: 0 };
       // Outside the loaded collision: no gravity, no move, no carry; its fall speed and last result wait for the ground.
-      const suspended = this.host.suspended?.(id) === true;
+      // One another machine moves is held as well, where its object is.
+      const suspended = this.host.suspended?.(id) === true || !c.driven;
       if (suspended !== c.suspended) {
         port.suspendCharacter?.(suspended, c.portId);
         c.suspended = suspended;
       }
+      if (!c.driven && t !== undefined) this.follow(c, previous, port);
       if (suspended) return { c, t, previous, requested: null };
       let requested = this.staged3d.get(id);
       // A controller whose object is not in the game (its scene is not loaded) keeps its body where it is.
@@ -561,22 +605,31 @@ export class PlayerControllers {
     this.host.stepped?.();
   }
 
+  /** A character another machine moves goes where its object was put; how far it came reads as its move (people it runs into feel it). */
+  private follow(c: ControllerState, to: PhysicsVec3, port: PhysicsPort3D): void {
+    const from = c.led ?? to;
+    const moved = { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z };
+    if (c.led === null || moved.x !== 0 || moved.y !== 0 || moved.z !== 0) port.leadCharacter?.(to, c.portId);
+    c.led = to;
+    c.last3D = { requested: moved, applied: moved, position: to, grounded: Math.abs(moved.y) * this.host.hz < LED_STANDS_BELOW, supportNormal: UP, contacts: NO_CONTACTS, snapped: false };
+  }
+
   /**
    * A player controller whose jump is pressed with down held while it
    * stands on a one-way platform drops through it (its jump reads as
-   * released this step). Down is its climb
-   * action's (else the `navigate` action's) y below −0.5.
+   * released this step: `release`). Down is its climb
+   * action's (else the `navigate` action's) y below −0.5. `frameOf`: the
+   * frame with its player's input (null: it is not moved here).
    */
-  dropThrough(action: ActionFrame, isOneWay: (entityId: string | null) => boolean, steps: number): ActionFrame {
-    let out = action;
+  dropThrough(frameOf: (id: string) => ActionFrame | null, release: (id: string, action: string) => void, isOneWay: (entityId: string | null) => boolean, steps: number): void {
     for (const id of this.ids) {
       const a = this.byId.get(id)!.actions;
-      if (actionPhase(action, a.jump) !== 'pressed' || (action.actions?.[a.climb ?? 'navigate']?.y ?? 0) >= -0.5) continue;
+      const action = frameOf(id);
+      if (action === null || actionPhase(action, a.jump) !== 'pressed' || (action.actions?.[a.climb ?? 'navigate']?.y ?? 0) >= -0.5) continue;
       if (!isOneWay(this.groundEntityId(id))) continue;
       this.host.physics3d?.dropThrough?.(steps, this.portId(id));
-      out = { ...out, actions: { ...out.actions, [a.jump]: { v: 0, p: 'none' } } };
+      release(id, a.jump);
     }
-    return out;
   }
 
   // ---- placement -------------------------------------------------------------------------
@@ -629,6 +682,7 @@ export class PlayerControllers {
       c.last3D = undefined;
       c.fallSpeed3d = 0;
       c.shove = null;
+      c.led = null;
       // It starts standing (the rebuilt world makes its capsule so).
       this.host.resized(id, c.capsule);
       const t = curr.get(id);
@@ -677,7 +731,9 @@ export class PlayerControllers {
     const r = c?.last3D;
     if (this.host.physics3d === undefined || r === undefined) return undefined;
     const status = this.host.status3D(id);
-    const yaw = typeof status?.yaw === 'number' ? status.yaw : 0;
+    // One another machine moves faces as its object does.
+    const turned = c!.driven ? undefined : this.host.curr().get(id)?.rotation;
+    const yaw = turned !== undefined ? yawOf(turned) : typeof status?.yaw === 'number' ? status.yaw : 0;
     const hz = this.host.hz;
     return Object.freeze({
       position: Object.freeze({ x: r.position.x, y: r.position.y, z: r.position.z }),
@@ -697,6 +753,10 @@ export class PlayerControllers {
   }
 }
 
+const UP: PhysicsVec3 = Object.freeze({ x: 0, y: 1, z: 0 });
+const NO_CONTACTS = Object.freeze({ ground: false, wall: false, head: false, steepSlope: false });
+/** One another machine moves stands on something while it goes up or down slower than this (m/s). */
+const LED_STANDS_BELOW = 0.5;
 const NO_CARRY3: readonly [number, number, number] = Object.freeze([0, 0, 0]) as unknown as readonly [number, number, number];
 
 function isFiniteVec2(v: unknown): v is Vec2 {

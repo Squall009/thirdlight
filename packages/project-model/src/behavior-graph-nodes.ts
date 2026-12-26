@@ -209,6 +209,15 @@ const EVENT_NODES: readonly GraphNodeDef[] = [
     titleField: 'message',
     fields: [textField('message', 'Message'), typeField('type', 'Value type', ['number', 'boolean', 'string'], 'number'), PHASE_FIELD],
   },
+  {
+    type: 'event.player',
+    label: 'On player',
+    category: 'Events',
+    description: "Runs once per player who joined the game (or left it) since the last step, with their number, their name and the character they have (or had). Each joined player's character is there already.",
+    inputs: [],
+    outputs: [THEN, port('slot', 'player', 'number'), port('name', 'name', 'string'), port('entity', 'entity', 'string')],
+    fields: [typeField('when', 'When', ['joined', 'left'], 'joined'), PHASE_FIELD],
+  },
   // The callback events (the script's onEnable … onUiEvent; always in the intent phase, before On step).
   { type: 'event.enable', label: 'On enable', category: 'Events', description: "Runs when this object comes into the game switched on (a run's first step, its scene loading, a spawned copy) and each time it is switched on again — before the step's other events.", inputs: [], outputs: [THEN] },
   { type: 'event.disable', label: 'On disable', category: 'Events', description: 'Runs when this object is switched off (itself or an object above it) or leaves the game.', inputs: [], outputs: [THEN] },

@@ -1,8 +1,76 @@
-# Graph: Visual script (part 5, from Set sound pitch (`api.audio.setPitch`))
+# Graph: Visual script (part 5, from Stop sound (`api.audio.stop`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-audio-stop"></a>
+### Stop sound (`api.audio.stop`)
+
+Stop a sound, fading out over `fadeSeconds` (0: now). Its finished event (reason "stopped") arrives in the step after the fade ends.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `handle` (number)
+- `fadeSeconds` "fade seconds" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+| `fadeSeconds` | fade seconds | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-audio-fade"></a>
+### Fade sound (`api.audio.fade`)
+
+Fade a sound's volume to `to` (0–1) over `seconds` (linear, whole steps).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `handle` (number)
+- `to` (number)
+- `seconds` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+| `to` | to | number | `0` | -1000000000 – 1000000000 |
+| `seconds` | seconds | number | `1` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-audio-set-volume"></a>
+### Set sound volume (`api.audio.setVolume`)
+
+Set a sound's volume (0–1) now.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `handle` (number)
+- `volume` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+| `volume` | volume | number | `1` | -1000000000 – 1000000000 |
 
 <a id="node-behavior--api-audio-set-pitch"></a>
 ### Set sound pitch (`api.audio.setPitch`)
@@ -1375,40 +1443,3 @@ Fields:
 |---|---|---|---|---|
 | `entityId` | object | string | `""` | ≤ 256 chars |
 | `slot` | slot | string | `""` | ≤ 256 chars |
-
-<a id="graph-behavior--saves"></a>
-## Saves
-
-- Save version (`api.saves.version`): The save document's schema version (0: the project declares no save schema).
-- Save slot count (`api.saves.slotCount`): How many slots the game offers.
-- Write save document (`api.saves.write`): Replace the project's save document (any JSON value); false when it is not JSON or larger than 1 MiB.
-- Save document (`api.saves.read`): The project's save document (a copy; null before one is written or loaded).
-- Save to slot (`api.saves.save`): Save to a slot at the end of this step (the document and the engine sections of the schema); the outcome arrives in `results()`. `meta.meta`: the game's own fields for the slot card (names → texts; the record at most 4 KiB as JSON). False for a slot the game does not have or a meta that does not fit.
-- Load slot (`api.saves.load`): Load a slot: when storage answers, the document is migrated and restored at the end of that step (the outcome in `results()`).
-- Delete slot (`api.saves.delete`): Delete a slot (the outcome in `results()`).
-- Save slots (`api.saves.slots`): The used slots with what they show (title, chapter, location, play time, when, picture, the game's own `meta` fields).
-- Save slots ready (`api.saves.ready`): Whether the slot list has arrived from storage (it is empty before).
-- Save results (`api.saves.results`): The outcomes that arrived this step (saves, loads and deletes).
-- Save storage (`api.saves.storage`): The player's storage: whether the browser keeps the game's saves under disk pressure (`persisted`, asked for at the first save) and the site's `usage` and `quota` in bytes; null where the browser does not say.
-- Play time (`api.saves.playSeconds`): Play time in seconds (restored with a loaded save).
-- Setting (`api.saves.setting`): A value of the project settings document (its default until the player changes it).
-- Settings document (`api.saves.settings`): The whole project settings document (a copy).
-- Set setting (`api.saves.setSetting`): Change a value of the project settings document (kept in the player's browser; an engine setting it drives — volume, quality — applies at once). False when the key is unknown or the value does not fit.
-
-<a id="node-behavior--api-saves-version"></a>
-### Save version (`api.saves.version`)
-
-The save document's schema version (0: the project declares no save schema).
-
-Outputs:
-
-- `value` (number)
-
-<a id="node-behavior--api-saves-slot-count"></a>
-### Save slot count (`api.saves.slotCount`)
-
-How many slots the game offers.
-
-Outputs:
-
-- `value` (number)

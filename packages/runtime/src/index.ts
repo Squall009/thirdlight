@@ -80,8 +80,10 @@ export {
   type RosterJoinEntry,
   type RosterLeaveEntry,
 } from './player-input';
-export { localJoin, localPlayerId, startingPlayers, ONE_PLAYER, PlayerRoster, type PlayerSeat, type RosterLimits } from './player-roster';
+export { controllersAtStart, localJoin, localPlayerId, startingPlayers, ONE_PLAYER, PlayerRoster, type PlayerSeat, type RosterLimits } from './player-roster';
 export { frameWithInput, mapActions, PlayerFrames } from './player-frames';
+export type { PlayersControl, PlayerView } from './runtime-players';
+export type { BehaviorPlayer, BehaviorPlayers, PlayerJoinOptions } from './types-players';
 // The player's bindings, the device in use and rebinding (the frame's input entry, scripts' requests).
 export {
   checkRebindOptions,

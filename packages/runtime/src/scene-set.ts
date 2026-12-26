@@ -3,11 +3,13 @@
  * scene's entities, the root offset of a load and the live tag index that
  * follows loads and unloads. No I/O, no three.js.
  */
-import { character3DSettingsOf, planeLockOf, controllerCapsuleOf, fixedStepHzOf, controllerCapsuleOffsetZ, controllerTuningOf, resolveSceneHierarchy, sceneCamerasAsShots, validateSceneV4, withScenePlane, type EntityV3, type TagDefinition } from '@thirdlight/project-model';
+import { character3DSettingsOf, planeLockOf, controllerCapsuleOf, fixedStepHzOf, controllerCapsuleOffsetZ, controllerTuningOf, resolvePlayers, resolveSceneHierarchy, sceneCamerasAsShots, validateSceneV4, withScenePlane, type EntityV3, type PlayersConfig, type TagDefinition } from '@thirdlight/project-model';
 
 import type { ModelColliderTable } from '@thirdlight/project-model';
 
 import { colliderSpecs3D } from './collider-specs';
+import type { RosterEntry } from './player-input';
+import { controllersAtStart, startingPlayers } from './player-roster';
 import type { AddedCharacter3D, CharacterControllerTuning, PhysicsInitConfig3D } from './ports';
 
 export { colliderShape3DOf, colliderSpecs3D, staticColliderOf3D, worldTransformsOf, type ColliderContext } from './collider-specs';
@@ -78,25 +80,31 @@ export function playerPhysicsOf(controller: unknown): { offsetSkin: number; grou
  * controller nor a collider, unless `options.required`: the game needs a
  * physics world later (a scene loaded later, a prefab or a script brings
  * one), so the host must inject a port even for an empty start scene.
+ * `options.players` (the project's player settings) and `options.roster`
+ * (who is there when the game starts; absent: the settings' own start): any
+ * of its players can leave, so every one that is there is a further
+ * character, and those that wait for their player are none.
  * The world is made for a runtime (`buildAtRunStart`).
  */
 export function physics3DConfigOf(
   entities: readonly { id: string; components?: unknown }[],
   settings: CharacterSettings & { gravity_y: number; fixed_step_hz?: number },
-  options: { layers?: readonly string[]; modelColliders?: ModelColliderTable; required?: boolean } = {},
+  options: { layers?: readonly string[]; modelColliders?: ModelColliderTable; required?: boolean; players?: PlayersConfig; roster?: readonly RosterEntry[] } = {},
 ): PhysicsInitConfig3D | null {
   const statics = colliderSpecs3D(entities as readonly { id: string; parentId?: string | null; components?: unknown }[], options.modelColliders !== undefined ? { modelColliders: options.modelColliders } : undefined);
-  // Every player controller: the first is the port's character, the others its further characters.
-  const players = entities.filter((e) => (e.components as Record<string, unknown> | undefined)?.['controller'] !== undefined).map((e) => character3DOf(e, settings));
-  const first = players[0];
+  // Every player controller: the first is the port's character, the others its further characters (all of them with player settings).
+  const settled = options.players !== undefined ? resolvePlayers(options.players) : null;
+  const { inGame, waiting } = controllersAtStart(entities, settled, options.roster ?? startingPlayers(settled));
+  const players = entities.filter((e) => inGame.includes(e.id)).map((e) => character3DOf(e, settings));
+  const first = settled === null ? players[0] : undefined;
   // Nothing to simulate or query: no physics. When the game needs a world later (`required`, from every
   // scene) an empty one is made anyway (a later scene's colliders and players are added to it).
-  if (options.required !== true && first === undefined && statics.length === 0) return null;
+  if (options.required !== true && players.length === 0 && waiting.length === 0 && statics.length === 0) return null;
   // Without a player the character is a placeholder the port ignores (the default capsule at the origin).
   const placeholder = first ?? { ...character3DOf({ id: '', components: { transform: { position: [0, 0, 0] } } }, settings), offset: { x: 0, y: 0, z: 0 } };
   return {
     character: { position: placeholder.position, radius: placeholder.radius, halfHeight: placeholder.halfHeight, offset: placeholder.offset, ...(placeholder.plane !== undefined ? { plane: placeholder.plane } : {}) },
-    ...(players.length > 1 ? { characters: players.slice(1) } : {}),
+    ...(players.length > (first === undefined ? 0 : 1) ? { characters: first === undefined ? players : players.slice(1) } : {}),
     statics,
     ...(options.layers !== undefined && options.layers.length > 0 ? { layers: [...options.layers] } : {}),
     ...(first === undefined ? { noCharacter: true as const } : {}),

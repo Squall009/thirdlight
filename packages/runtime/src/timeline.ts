@@ -36,7 +36,6 @@
  */
 import { TIMELINE_LIMITS, type TimelineAsset, type TimelineEasing, type TimelineKey, type TimelineTrack } from '@thirdlight/project-model';
 
-import type { ActionFrame } from './actions';
 import { slerp } from './camera-rig';
 import type { TimelineCharacterPort } from './character-director';
 import { characterTrackPose, fireCharacterKey, holdCharacters, releaseCharacters, timelineOwner } from './timeline-character';
@@ -517,8 +516,8 @@ export class TimelineSystem {
     this.version += 1;
   }
 
-  /** One fixed step (`stepIndex`: the step just executed; `action`: its input frame, null in a plain step). */
-  step(stepIndex: number, action: ActionFrame | null): void {
+  /** One fixed step (`stepIndex`: the step just executed; `pressed`: whether anybody at this machine pressed an action in it, null in a plain step). */
+  step(stepIndex: number, pressed: ((action: string) => boolean) | null): void {
     this.stepIndex = stepIndex;
     const hadEvents = this.visible.length > 0;
     this.building = [];
@@ -536,7 +535,7 @@ export class TimelineSystem {
     }
     const keep: Instance[] = [];
     for (const inst of [...this.instances]) {
-      if (this.runInstance(inst, action)) keep.push(inst);
+      if (this.runInstance(inst, pressed)) keep.push(inst);
     }
     this.instances = keep;
     this.applyCamera();
@@ -545,14 +544,14 @@ export class TimelineSystem {
   }
 
   /** One instance's step; false when it ended. */
-  private runInstance(inst: Instance, action: ActionFrame | null): boolean {
+  private runInstance(inst: Instance, pressed: ((action: string) => boolean) | null): boolean {
     const req = inst.request;
     inst.request = {};
     if (req.stop === true) {
       this.finishInstance(inst, 'stopped');
       return false;
     }
-    const skipPressed = inst.tl.skipAction !== undefined && action?.actions?.[inst.tl.skipAction]?.p === 'pressed' && inst.status !== 'new';
+    const skipPressed = inst.tl.skipAction !== undefined && pressed?.(inst.tl.skipAction) === true && inst.status !== 'new';
     if (req.skip === true || skipPressed) {
       this.skipInstance(inst);
       return false;
@@ -580,7 +579,7 @@ export class TimelineSystem {
     } else if (inst.status === 'waiting') {
       inst.waited += 1;
       let done = false;
-      if (inst.waitAction !== null && action?.actions?.[inst.waitAction]?.p === 'pressed') done = true;
+      if (inst.waitAction !== null && pressed?.(inst.waitAction) === true) done = true;
       if (inst.waitDialogue > 0 && this.host.dialogue !== undefined && !this.host.dialogue.running(inst.waitDialogue)) done = true;
       if (inst.waitTimeout > 0 && inst.waited >= inst.waitTimeout) done = true;
       if (done) {

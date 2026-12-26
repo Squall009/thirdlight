@@ -47,6 +47,7 @@ Implicit conversions:
 - On animator event (`event.animator`): Runs once per clip event an animator passed in the previous step (filtered by name and entity when set).
 - On timer (`event.timer`): Runs in the step one of this script's named timers fires (start it with Start timer).
 - On message (`event.message`): Runs once per message of this name sent (Send message) in the previous step to every script or to this object, with its value and sender.
+- On player (`event.player`): Runs once per player who joined the game (or left it) since the last step, with their number, their name and the character they have (or had). Each joined player's character is there already.
 - On enable (`event.enable`): Runs when this object comes into the game switched on (a run's first step, its scene loading, a spawned copy) and each time it is switched on again — before the step's other events.
 - On disable (`event.disable`): Runs when this object is switched off (itself or an object above it) or leaves the game.
 - On destroy (`event.destroy`): Runs when this object has left the game (destroyed, or its scene unloaded), after On disable. The object is already gone; a restart does not run it.
@@ -232,6 +233,25 @@ Fields:
 |---|---|---|---|---|
 | `message` | Message | string | `""` | ≤ 64 chars |
 | `type` | Value type | enum | `"number"` | `number`, `boolean`, `string` |
+| `phase` | Phase | enum | `"intent"` | `intent`, `transform` |
+
+<a id="node-behavior--event-player"></a>
+### On player (`event.player`)
+
+Runs once per player who joined the game (or left it) since the last step, with their number, their name and the character they have (or had). Each joined player's character is there already.
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `slot` "player" (number)
+- `name` (string)
+- `entity` (string)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `when` | When | enum | `"joined"` | `joined`, `left` |
 | `phase` | Phase | enum | `"intent"` | `intent`, `transform` |
 
 <a id="node-behavior--event-enable"></a>
@@ -1776,47 +1796,3 @@ Inputs:
 Outputs:
 
 - `result` (number)
-
-<a id="node-behavior--list-get"></a>
-### Get item (`list.get`)
-
-The item at an index (0 is the first; found is false outside the list).
-
-Inputs:
-
-- `list` (list)
-- `index` (number)
-
-Outputs:
-
-- `item` (number): type from field `of`
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `index` | index | number | `0` | -1000000000 – 1000000000 |
-| `of` | Items | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
-
-<a id="node-behavior--list-set"></a>
-### Set item (`list.set`)
-
-The list with the item at an index replaced (unchanged outside the list).
-
-Inputs:
-
-- `list` (list)
-- `index` (number)
-- `item` (number): type from field `of`
-
-Outputs:
-
-- `list` (list)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `index` | index | number | `0` | -1000000000 – 1000000000 |
-| `of` | Items | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |

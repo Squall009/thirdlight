@@ -26,6 +26,7 @@ import type { KeptObjects } from './kept';
 import type { RuntimeMaterials } from './material-params';
 import type { PlayerControllers } from './player-controllers';
 import type { RuntimeFaults } from './runtime-faults';
+import type { RuntimePlayers } from './runtime-players';
 import { cloneTransform, messageOf, type ModuleEntry, type RuntimeSim } from './runtime-sim';
 import type { LiveTagIndex } from './scene-set';
 import type { SocketSystem } from './sockets';
@@ -61,6 +62,8 @@ export interface EntityHost {
   readonly entityAccess: EntityAccess;
   readonly audio: AudioMixer;
   readonly liveTags: LiveTagIndex | null;
+  /** Who plays: which arriving player controllers come into the game (the others wait for their player). */
+  readonly players: Pick<RuntimePlayers, 'arriving' | 'removed'>;
   /** The step's transform-intent bits per entity (an object that leaves takes its entry along). */
   intentAxes(): Map<string, number>;
   /** The loaded scene holding an object (undefined: none). */
@@ -228,7 +231,7 @@ export class RuntimeEntities {
   playersArrive(frozen: readonly EntityV3[], placeReturning: boolean): boolean {
     const host = this.host;
     try {
-      playersArrive(frozen, { controllers: host.controllers, placement: host.placement, blocks: host.blocks, transform: (id) => this.sim.curr.get(id) }, placeReturning);
+      playersArrive(host.players.arriving(frozen), { controllers: host.controllers, placement: host.placement, blocks: host.blocks, transform: (id) => this.sim.curr.get(id) }, placeReturning);
     } catch (e) {
       this.faults.failStopFromError(e, this.sim.stepIndex);
       return false;
@@ -353,6 +356,7 @@ export class RuntimeEntities {
     host.views.remove(ids);
     // Their written fields go with them.
     host.entityAccess.removed(ids);
+    host.players.removed(ids);
     // So do the sounds they own.
     host.audio.entitiesGone(ids);
   }
@@ -403,6 +407,21 @@ export class RuntimeEntities {
     return true;
   }
 
+  /**
+   * A copy of the project's character prefab for a player (`slot`), now: its
+   * root's id, or null when it was refused or the run failed. It stays
+   * across scene changes and is in no save (its player brings it along).
+   */
+  addPlayerCopy(prefabId: string, slot: number, position: readonly [number, number, number], yaw: number): string | null {
+    const def = this.prefabs.get(prefabId);
+    if (def === undefined) return null;
+    const entities = this.spawnRequests.playerCopy(def, { position: [position[0], position[1], position[2]], rotation: [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)], scale: [...def.entities[0]!.components.transform.scale], keepLoaded: true });
+    const root = entities[0]!;
+    const components = root.components as { controller?: Record<string, unknown> };
+    components.controller = { ...components.controller, player: slot };
+    return this.addSpawned(entities, true) && this.spawned.has(root.id) ? root.id : null;
+  }
+
   /** Add one spawned copy (colliders, state, blocks, scripts; `owned`: made for this call, not copied again). Returns false after a fail-stop. */
   private addSpawned(entities: readonly EntityV3[], owned = false): boolean {
     const root = entities[0]!;
@@ -435,7 +454,7 @@ export class RuntimeEntities {
   }
 
   /** Remove a spawned entity and every spawned entity below it. */
-  private removeSpawned(entityId: string): void {
+  removeSpawned(entityId: string): void {
     if (!this.spawned.has(entityId)) return;
     const ids = new Set<string>([entityId]);
     // Spawn order puts parents before children: one pass collects the subtree.
