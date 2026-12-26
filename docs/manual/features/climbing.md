@@ -144,7 +144,7 @@ defines them:
 Transitions with `parkour` equals a number choose the state. A state that
 holds on is a blend tree over `parkourAlong` (along to the left, hanging, along
 to the right) or `parkourUp`. A move with an end takes its
-[time from](animation.md#the-animator-editor) `parkourProgress`, so that the
+[time from](animation.md#animator-controllers) `parkourProgress`, so that the
 clip is always where the body is, however high the ledge and however long
 the move.
 
