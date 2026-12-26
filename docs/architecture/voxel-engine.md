@@ -1251,9 +1251,9 @@ what a frame asks holds until something it reads changed:
 **Flocks are particles.** Birds, fish and other small life that keeps together is an effect whose particles steer (the
 effect graph's Flock, Stay inside, Flee characters and Cruise blocks), not objects and not a system of its own: nothing
 of it reaches the simulation, and a flock is one draw and no work a bird on the page's thread. What a particle knows of
-its neighbours is sums over cells of space (`@thirdlight/effects` `flock.ts`: where they are, where they go, how they
-press), in whole numbers, so the GPU adds them in any order and gets what the CPU reference gets; its cost does not grow
-with how close they fly. What they keep away from is what presses the interaction field (row 4): the camera's subjects
+its neighbours is a few whole numbers for each cell of space (`@thirdlight/effects` `flock.ts`: where they are, where
+they go, which ones press), all of them sums or largest values, so the GPU makes them in any order and gets what the CPU
+reference gets; its cost does not grow with how close they fly. What they keep away from is what presses the interaction field (row 4): the camera's subjects
 and the objects with an `interactor`. They do not see the ground or walls.
 
 Also shared already and to be reused, not rebuilt: the editor's brush settings, cursor, keys and panel; the

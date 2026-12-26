@@ -331,6 +331,16 @@ describe('steering', () => {
     expect(snapshot(again)).toEqual(snapshot(inst));
   });
 
+  it('a flock born in a heap comes apart, and stays apart', () => {
+    const inst = herd(200, [{ type: 'init.position.sphere', data: { radius: 1.5 } }], [{ type: 'update.flock', data: { separation: 2 } }, { type: 'update.cruise', data: { speedMin: 1, speedMax: 3 } }]);
+    for (let k = 0; k < 6; k++) {
+      run(inst, 2);
+      // Nearly all of them by most of the distance kept: no knots of a few within the flock.
+      const gaps = nearest(inst.systems[0]!).sort((a, b) => a - b);
+      expect(gaps[gaps.length / 20]!, `${2 * (k + 1)} s`).toBeGreaterThan(1.4);
+    }
+  });
+
   it('an effect that only plans its births (the GPU steps its particles) holds no table for them', () => {
     const inst = new EffectInstance(herd(80, [], [{ type: 'update.flock' }]).effect, { planOnly: true });
     run(inst, 0.5);

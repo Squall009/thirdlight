@@ -25,7 +25,7 @@ export {
   type SpawnPlan,
   type StepInput,
 } from './evaluator';
-export { FLOCK_COUNT_BITS, FLOCK_LAYOUT, FLOCK_PLACE_STEPS, FLOCK_PUSH_MAX, FLOCK_SPEED_MAX, FLOCK_SPEED_STEPS, FlockCells, flockCells, type FlockSpec, type FlockView } from './flock';
+export { FLOCK_COUNT_BITS, FLOCK_LAYOUT, FLOCK_NEAR_BITS, FLOCK_NEAR_OTHER, FLOCK_PLACE_STEPS, FLOCK_PUSH_MAX, FLOCK_SPEED_MAX, FLOCK_SPEED_STEPS, FlockCells, flockCells, type FlockSpec, type FlockView } from './flock';
 export { billboardAxes, flipbookFrame, flipbookRect, lightParticles, ribbonOrder } from './output';
 export { evalCurve, evalGradient, evalGradientSrgb, hexToLinear, srgbToLinear } from './curves';
 export { CURL_OFFSETS, GradientNoise } from './noise';
