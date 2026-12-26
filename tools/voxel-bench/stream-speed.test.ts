@@ -153,7 +153,8 @@ describe('streaming at racing speed', () => {
         },
         listen: (onMessage, onError) =>
           w.listen((d) => {
-            if (ids.delete((d as { id: number }).id)) heldReplies.push(() => onMessage(d));
+            // One that comes only after the held ones were let go (a slow host) goes straight on: nothing would let it go.
+            if (ids.delete((d as { id: number }).id) && holdLoads) heldReplies.push(() => onMessage(d));
             else onMessage(d);
           }, onError),
         terminate: () => w.terminate(),
