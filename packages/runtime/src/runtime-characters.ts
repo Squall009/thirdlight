@@ -16,6 +16,7 @@ import type { EntityV3 } from '@thirdlight/project-model';
 import type { GameplayBlocks } from './blocks';
 import { BodySuspension } from './body-suspension';
 import { CharacterDirector } from './character-director';
+import type { Character3DStatus } from './character-moves';
 import { CharacterPlacement, ControllerPlacements } from './character-placement';
 import { ColliderSystem } from './collider-system';
 import type { EntityAccess } from './entity-access';
@@ -112,12 +113,13 @@ export class RuntimeCharacters {
       countStep: () => void (this.physicsSteps += 1),
       status3D: (id) => {
         for (const entry of sim.entries) {
-          const probe = entry.instance as { character3DStatus?: (id?: string) => { enabled: boolean; climbing: boolean; swimming: boolean; yaw: number } | null };
+          const probe = entry.instance as { character3DStatus?: (id?: string) => Character3DStatus | null };
           if (typeof probe.character3DStatus === 'function') return probe.character3DStatus(id);
         }
         return null;
       },
       placed: (id) => host.blocks?.placed(id),
+      resized: (id, capsule) => host.blocks?.setCapsule(id, capsule),
       suspended: (id) => this.suspension.has(id),
     }, a.controllerEntityIds, a.initialEntities);
     this.placement = new ControllerPlacements(this.controllers.ids, (id) => this.buildPlacement(id), (sceneId) => host.scenes.isLoading(sceneId));
@@ -127,7 +129,7 @@ export class RuntimeCharacters {
       channels: (id) => host.phases.channelsOf(id), placeFacing: (id, degrees) => this.placement.of(id)?.placeFacing(degrees), turn: (id, yaw) => this.placement.of(id)?.turn(yaw),
       canPlace: () => sim.physics3d !== undefined, addImpulse: (id, v) => controllers.addImpulse(id, v),
       intentsChanged: () => host.phases.changed(), warn: (message) => faults.log('thirdlight.runtime:character', 'warn', message), loading: () => host.scenes.anyLoading(), moveAction: (id) => controllers.actionsOf(id)?.move,
-      setPlane: (id, plane) => this.planes.request(id, plane),
+      setPlane: (id, plane) => this.planes.request(id, plane), hasStance: (id, stance) => controllers.hasStance(id, stance),
     });
     const colliders = this.colliders;
     this.planes = new PlaneLocks({

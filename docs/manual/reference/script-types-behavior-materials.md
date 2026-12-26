@@ -1,8 +1,64 @@
-# Script API types (from `BehaviorParts`)
+# Script API types (from `BehaviorMaterials`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-materials"></a>
+## `BehaviorMaterials`
+
+```ts
+/**
+ * `ctx.materials` — graph-material parameters per object while the game runs.
+ * `param` is a parameter key of the object's graph materials (public ones
+ * only); `materialId` limits a call to one of its materials. Writes are
+ * refused (`false`) for an object that wears no graph material with that
+ * parameter, a value that does not fit the parameter (type, range, a texture
+ * outside the game), or at the engine limit of 4,096 writes per step.
+ */
+export interface BehaviorMaterials {
+  /**
+   * Set a parameter on one object: a number (float), 2–4 numbers (vec2–4), "#rrggbb" (colour) or a texture asset id of the game ("" for none). Other objects wearing the material keep their values. False when refused.
+   * @graphNode Set material parameter
+   * @graphLabel param parameter
+   * @graphLabel materialId material
+   */
+  set(entityId: string, param: string, value: unknown, materialId?: string): boolean;
+  /**
+   * A parameter's value on an object now: what a script set, else the object's authored override, else the material's default (null: no such parameter, or a data parameter).
+   * @graphPure
+   * @graphNode Material parameter
+   * @graphLabel param parameter
+   * @graphLabel materialId material
+   */
+  get(entityId: string, param: string, materialId?: string): unknown;
+  /**
+   * Put a parameter (or, without one, every parameter scripts set) of an object back to its authored value; a data parameter back to its starting cells.
+   * @graphNode Reset material parameter
+   * @graphLabel param parameter
+   * @graphLabel materialId material
+   */
+  reset(entityId: string, param?: string, materialId?: string): boolean;
+  /**
+   * Write a rectangle of cells of a data parameter: x, y, width, height in cells (cell [0, 0] sits at UV (0, 0)); bytes = RGBA 0–255 per cell, row by row from y (width × height × 4 numbers). False when refused (outside the grid, wrong length).
+   * @graphNode Write material data
+   * @graphLabel param parameter
+   * @graphLabel materialId material
+   * @graphDefault w 1
+   * @graphDefault h 1
+   * @graphType bytes list
+   */
+  setData(entityId: string, param: string, x: number, y: number, w: number, h: number, bytes: readonly number[], materialId?: string): boolean;
+  /**
+   * One cell of a data parameter on an object as [r, g, b, a] (0–255), or null (no such parameter or cell).
+   * @graphPure
+   * @graphNode Material data cell
+   * @graphLabel param parameter
+   * @graphLabel materialId material
+   */
+  getData(entityId: string, param: string, x: number, y: number, materialId?: string): number[] | null;
+}
+```
 
 <a id="script-type-behavior-parts"></a>
 ## `BehaviorParts`
@@ -1176,81 +1232,5 @@ export interface DialogueInputRecord {
   readonly kind: DialogueInputKind;
   /** choose: the option's index among those shown. */
   readonly index?: number;
-}
-```
-
-<a id="script-type-asset-handle-answer"></a>
-## `AssetHandleAnswer`
-
-```ts
-/** The host's answer to one load: part of the input, so a recording replays it. */
-export interface AssetHandleAnswer {
-  readonly handle: number;
-  readonly ok: boolean;
-  /** The ids of the assets and resources the key named (ok only). */
-  readonly assets?: readonly string[];
-  /** Why the load failed (not ok only). */
-  readonly message?: string;
-}
-```
-
-<a id="script-type-net-event-record"></a>
-## `NetEventRecord`
-
-```ts
-/** One network event as input (`ActionFrame.net`): the connection, the kind, the arrival time (ms, the host's clock). */
-export interface NetEventRecord {
-  /** The connection (`NetConnection.id`). */
-  readonly c: number;
-  readonly k: NetEventKind;
-  /** When it arrived (ms on the host's clock). */
-  readonly t: number;
-  /** A message's bytes (message only). */
-  readonly d?: Uint8Array;
-  /** A close's code (close only). */
-  readonly code?: number;
-  /** A close's reason or an error's message. */
-  readonly reason?: string;
-}
-```
-
-<a id="script-type-net-sent-record"></a>
-## `NetSentRecord`
-
-```ts
-/**
- * One message a step sent, as a recording keeps it (`ActionFrame.netSent`):
- * the connection, the length and the bytes, or for a secret send (a
- * password) the length only — a secret's bytes are never stored.
- */
-export interface NetSentRecord {
-  /** The connection (`NetConnection.id`). */
-  readonly c: number;
-  /** The message's length (bytes). */
-  readonly n: number;
-  /** The bytes (absent for a secret send). */
-  readonly d?: Uint8Array;
-  /** A secret send: only its length is kept. */
-  readonly s?: true;
-}
-```
-
-<a id="script-type-jump-phase"></a>
-## `JumpPhase`
-
-```ts
-/** The four jump phases. */
-export type JumpPhase = 'none' | 'pressed' | 'held' | 'released';
-```
-
-<a id="script-type-intent-transform-write"></a>
-## `IntentTransformWrite`
-
-```ts
-/** One committed transform write in commit order. */
-export interface IntentTransformWrite {
-  moduleId: string;
-  entityId: string;
-  position: { x?: number; y?: number; z?: number };
 }
 ```
