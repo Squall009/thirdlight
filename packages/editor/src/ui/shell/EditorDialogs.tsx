@@ -5,7 +5,8 @@
 import type { JSX, MutableRefObject } from 'react';
 import { readEditorConfig } from '../../config';
 import { Dialog } from '../Dialog';
-import type { GameMode, SaveSchema } from '@thirdlight/project-model';
+import type { GameMode, PlayersConfig, SaveSchema } from '@thirdlight/project-model';
+import { resolvePlayers } from '@thirdlight/project-model/limits';
 import type { SceneHeaderView } from '../Hierarchy';
 import { MODEL_KINDS, RefPicker } from '../catalog/RefPicker';
 import { DEFAULT_SNAP_SETTINGS, saveSnapSettings, snapSettingError, type SnapSettings } from '../../session/snapping';
@@ -21,12 +22,15 @@ export interface EditorDialogsProps {
   closedScenes: { sceneId: string; name: string }[];
   saveSchema: SaveSchema | null;
   modes: GameMode[];
+  /** The project's player settings (null: a game of one player). */
+  players: PlayersConfig | null;
   playing: boolean;
   setSnapSettingsState: (settings: SnapSettings) => void;
 }
 
 export function EditorDialogs(props: EditorDialogsProps): JSX.Element {
   const { cfg, sceneHeaders, closedScenes, saveSchema, modes, playing, setSnapSettingsState } = props;
+  const players = props.players === null ? null : resolvePlayers(props.players);
   const { dialog, setDialog, playFromForm, setPlayFromForm, scatter, setScatter, exportState, setDesktopPlatform, snapDraft, setSnapDraft, exportGame, downloadExport, downloadDesktopBuild, createInstanceSet, playFrom } = props.dialogs;
   const ui = { revision: props.revision };
   return (
@@ -38,7 +42,7 @@ export function EditorDialogs(props: EditorDialogsProps): JSX.Element {
     )}
     {dialog === 'playFrom' && (
       <Dialog title="Play from…" onClose={() => setDialog(null)}>
-        <p>Start Play somewhere other than the game's start: at a scene (with the start scenes, at its first spawn), with script variables (the values the scripts read with ctx.save from the first step), or from one of Play's project save slots (a project with a save schema). MCP's tl_play_start takes the same options.</p>
+        <p>Start Play somewhere other than the game's start: at a scene (with the start scenes, at its first spawn), with script variables (the values the scripts read with ctx.save from the first step), from one of Play's project save slots (a project with a save schema), or with several players already in the game (a project with player settings). MCP's tl_play_start takes the same options.</p>
         <div className="tl-exit">
           <label className="tl-field">
             <span className="tl-field__label">Scene</span>
@@ -80,6 +84,19 @@ export function EditorDialogs(props: EditorDialogsProps): JSX.Element {
                 {modes.map((m) => (
                   <option key={m.modeId} value={m.modeId}>
                     {m.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {players !== null && (
+            <label className="tl-field">
+              <span className="tl-field__label">Players at this machine</span>
+              <select className="tl-input" aria-label="play from players" value={playFromForm.players} onChange={(e) => setPlayFromForm((f) => ({ ...f, players: e.target.value, error: null }))}>
+                <option value="">— as the project says ({players.start}) —</option>
+                {Array.from({ length: players.local + 1 }, (_, n) => (
+                  <option key={n} value={String(n)}>
+                    {n === 0 ? 'Nobody until somebody joins' : n === 1 ? '1 player' : `${n} players`}
                   </option>
                 ))}
               </select>

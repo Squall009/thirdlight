@@ -63,7 +63,7 @@ export interface InstantiateConfig {
    * Absent: the players at this machine the project's player settings start
    * with (one without settings); `[]` for a machine nobody plays at.
    */
-  roster?: readonly import('./player-input').RosterEntry[];
+  roster?: readonly import('@thirdlight/project-model').RosterEntry[];
 }
 
 /**

@@ -76,7 +76,7 @@ export interface RuntimeArgs {
   controllerEntityIds: readonly string[];
   /** The project's player settings (null: a game of one player), and who is in the game when it starts. */
   players: import('@thirdlight/project-model').ResolvedPlayers | null;
-  roster: readonly import('./player-input').RosterEntry[];
+  roster: readonly import('@thirdlight/project-model').RosterEntry[];
   order: string[];
   entities: Map<string, SimEntityData>;
   /** The project's lens (its camera settings): the view's while no camera sets its own. */

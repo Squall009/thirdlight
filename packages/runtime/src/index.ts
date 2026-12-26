@@ -66,21 +66,9 @@ export {
   type DebugCommandCall,
 } from './actions';
 // Several players: their input in the frame, who is in the game (roster entries, the list they make), one player's own frame.
-export {
-  playerNameProblem,
-  validatePlayerInputs,
-  validateRoster,
-  validateRosterEntry,
-  MAX_PLAYER_NAME,
-  MAX_ROSTER_ENTRIES,
-  PLAYER_ID_RE,
-  type PlayerInput,
-  type RosterDriveEntry,
-  type RosterEntry,
-  type RosterJoinEntry,
-  type RosterLeaveEntry,
-} from './player-input';
-export { controllersAtStart, localJoin, localPlayerId, startingPlayers, ONE_PLAYER, PlayerRoster, type PlayerSeat, type RosterLimits } from './player-roster';
+export { validatePlayerInputs, type PlayerInput } from './player-input';
+export { localJoin, localPlayerId, playerNameProblem, validateRoster, validateRosterEntry, MAX_PLAYER_NAME, MAX_ROSTER_ENTRIES, PLAYER_ID_RE, type RosterDriveEntry, type RosterEntry, type RosterJoinEntry, type RosterLeaveEntry } from '@thirdlight/project-model';
+export { controllersAtStart, startingPlayers, ONE_PLAYER, PlayerRoster, type PlayerSeat, type RosterLimits } from './player-roster';
 export { frameWithInput, mapActions, PlayerFrames } from './player-frames';
 export type { PlayersControl, PlayerView } from './runtime-players';
 export type { BehaviorPlayer, BehaviorPlayers, PlayerJoinOptions } from './types-players';

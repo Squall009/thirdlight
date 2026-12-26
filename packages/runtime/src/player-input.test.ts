@@ -7,7 +7,7 @@ import { MAX_PLAYERS } from '@thirdlight/project-model';
 import { describe, expect, it } from 'vitest';
 
 import { createRecordedActionSource, validateActionFrame, type ActionFrame } from './actions';
-import { MAX_PLAYER_NAME, MAX_ROSTER_ENTRIES, validateRosterEntry, type RosterEntry } from './player-input';
+import { MAX_PLAYER_NAME, MAX_ROSTER_ENTRIES, validateRosterEntry, type RosterEntry } from '@thirdlight/project-model';
 
 const accepted = (raw: unknown, previous?: ActionFrame): ActionFrame => {
   const r = validateActionFrame(raw, undefined, previous);

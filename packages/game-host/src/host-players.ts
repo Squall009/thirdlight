@@ -7,7 +7,7 @@
 import { resolvePlayers, type ResolvedPlayers } from '@thirdlight/project-model';
 import { playerNameProblem, validateRosterEntry, type PlayersControl, type PlayerView, type Runtime, type RuntimeSnapshot } from '@thirdlight/runtime';
 import type { LocalPlayers } from '@thirdlight/input';
-import type { HostInputOwner } from './host-types';
+import type { GameHostObservation, HostInputOwner } from './host-types';
 import type { SimCommand } from './sim-protocol';
 
 /** Who plays here, and how many more a press may let in. */
@@ -38,6 +38,11 @@ export function createHostPlayers(snapshot: RuntimeSnapshot, input: Pick<HostInp
   };
 }
 
+/** Who plays (in a project with player settings), and where each player controller's object is (in a game with several). */
+export function playersObservation(snapshot: RuntimeSnapshot, rt: Runtime, placed: NonNullable<GameHostObservation['players']>, several: boolean): Pick<GameHostObservation, 'players' | 'playing'> {
+  return { ...(several ? { players: placed } : {}), ...(snapshot.players !== undefined && rt.players !== undefined ? { playing: rt.players.view() } : {}) };
+}
+
 /** The players as the page reaches them while the simulation runs in its worker: everybody as of its last frame, and what joins and leaves goes there. */
 export function remotePlayers(view: () => readonly PlayerView[], send: (command: SimCommand) => void, gone: () => boolean): PlayersControl {
   const post = (command: SimCommand, problem: string | null): string | null => {
@@ -51,7 +56,9 @@ export function remotePlayers(view: () => readonly PlayerView[], send: (command:
       return checked.ok ? post({ op: 'playerEntry', entry: checked.entry }, null) : `roster entry: ${checked.message}`;
     },
     join: (name) => post({ op: 'playerJoin', ...(name !== undefined ? { name } : {}) }, name !== undefined ? playerNameProblem(name) : null),
-    // (The worker's digest has them.)
+    // (What the worker asks its own runtime: its digest, its tests' restarts and its recordings.)
     digestText: () => null,
+    asAtStart: () => [],
+    asNow: () => null,
   };
 }

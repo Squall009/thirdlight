@@ -18,6 +18,7 @@
  *                       game.observe({uiValues?}), game.log(text)); its result is the run's result
  *   --scene ID          start at this scene
  *   --mode ID           start in this game mode
+ *   --players N         this many players at the machine when each run begins (absent: the project's player settings)
  *   --variables FILE    script variables (JSON object): ctx.save at the start and at every restart
  *   --observe FILE      the observation spec (JSON {fields?, atSteps?, entityId?, uiValues?})
  *   --fields a,b.c      the observed fields (dot paths into the tl_game_observe document)
@@ -62,6 +63,7 @@ function parse(argv) {
     else if (a === '--project') o.project = next();
     else if (a === '--scene') o.scene = next();
     else if (a === '--mode') o.mode = next();
+    else if (a === '--players') o.players = next();
     else if (a === '--variables') o.variables = next();
     else if (a === '--observe') o.observe = next();
     else if (a === '--fields') o.fields = next();
@@ -155,6 +157,7 @@ async function main() {
   }
   if (o.scene !== undefined) spec.sceneId = o.scene;
   if (o.mode !== undefined) spec.mode = o.mode;
+  if (o.players !== undefined) spec.players = Number(o.players);
   if (o.variables !== undefined) spec.variables = readJson(o.variables, 'the variables');
   const observe = o.observe !== undefined ? readJson(o.observe, 'the observation spec') : {};
   if (o.fields !== undefined) observe.fields = o.fields.split(',').filter((f) => f.length > 0);

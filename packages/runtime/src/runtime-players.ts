@@ -20,14 +20,13 @@
  * every player controller: every frame here is then the step's own and
  * nothing is switched off, placed or copied.
  */
-import { controllerCapsuleOf, controllerPlayerOf, isPlayerSlot, type EntityV3, type ResolvedPlayers } from '@thirdlight/project-model';
+import { controllerCapsuleOf, controllerPlayerOf, isPlayerSlot, localJoin, MAX_ROSTER_ENTRIES, validateRosterEntry, type EntityV3, type ResolvedPlayers, type RosterEntry, type RosterJoinEntry } from '@thirdlight/project-model';
 
 import { neutralFrame, type ActionFrame } from './actions';
 import { inputView, type BehaviorInputView } from './behavior';
 import { placeBeside, type Anchor } from './player-arrival';
 import { mapActions, PlayerFrames } from './player-frames';
-import { MAX_ROSTER_ENTRIES, validateRosterEntry, type RosterEntry } from './player-input';
-import { awaitsPlayer, localJoin, ONE_PLAYER, PlayerRoster, type PlayerSeat } from './player-roster';
+import { awaitsPlayer, ONE_PLAYER, PlayerRoster, type PlayerSeat } from './player-roster';
 import type { PlayerControllers } from './player-controllers';
 import type { PhysicsPort3D } from './ports';
 import type { InputStatusView } from './input-status';
@@ -53,6 +52,10 @@ export interface PlayersControl {
   queue(entry: unknown): string | null;
   /** Somebody sits down at this machine and gets the lowest free number (why they cannot; null: queued). A game whose server names the players asks that server instead. */
   join(name?: string): string | null;
+  /** The entries that bring the players back to those the game started with (a test's restart begins every run alike; none in a project without player settings). */
+  asAtStart(): readonly RosterEntry[];
+  /** Everybody in the game now, as the entries that bring them in (null in a project without player settings). */
+  asNow(): readonly RosterJoinEntry[] | null;
   /** Who plays and drives what, as digest text (null in a project without player settings while nobody was told to drive anything). */
   digestText(): string | null;
 }
@@ -141,7 +144,7 @@ export class RuntimePlayers implements PlayersControl {
   constructor(
     /** The project's player settings (null: a game of one player). */
     private readonly config: ResolvedPlayers | null,
-    first: readonly RosterEntry[],
+    private readonly first: readonly RosterEntry[],
     /** The input is a recording's: it says itself who came when, so the host adds nobody. */
     private readonly recorded: boolean,
     private readonly host: PlayersHost,
@@ -188,8 +191,7 @@ export class RuntimePlayers implements PlayersControl {
 
   /** The number the next player at this machine gets once these entries took effect (null: why there is none). */
   private seatFor(entries: readonly RosterEntry[]): { readonly slot: number | null; readonly problem: string | null } {
-    const now = this.roster.list.map((s) => ({ op: 'join' as const, slot: s.slot, id: s.id, name: s.name, local: s.local }));
-    const ahead = new PlayerRoster(this.roster.limits, [...now, ...entries]);
+    const ahead = new PlayerRoster(this.roster.limits, [...this.roster.joins(), ...entries]);
     const problem = ahead.localProblem();
     return { slot: problem === null ? ahead.freeSlot() : null, problem };
   }
@@ -202,6 +204,17 @@ export class RuntimePlayers implements PlayersControl {
   /** The players now, by slot (the same list until something about them changed). */
   view(): readonly PlayerView[] {
     return this.views.host;
+  }
+
+  asAtStart(): readonly RosterEntry[] {
+    if (this.config === null) return [];
+    const then = new PlayerRoster(this.roster.limits, this.first);
+    const other = (slot: number): boolean => then.get(slot)?.id !== this.roster.get(slot)?.id;
+    return [...this.roster.list.filter((s) => other(s.slot)).map((s) => ({ op: 'leave' as const, slot: s.slot })), ...this.first.filter((e) => other(e.slot))];
+  }
+
+  asNow(): readonly RosterJoinEntry[] | null {
+    return this.config === null ? null : this.roster.joins();
   }
 
   digestText(): string | null {

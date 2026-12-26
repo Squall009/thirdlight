@@ -93,7 +93,8 @@ export { MAX_LIGHTMAP_ATLASES, MAX_LIGHTMAP_ENTRIES } from './lighting';
 export { DIALOGUE_LIMITS } from './dialogue';
 export { INPUT_PAD_SLOTS, PAD_BINDING_KINDS, UNIT_BINDING_KINDS } from './input';
 // The players of a game (the Players panel and the MCP docs name the bounds).
-export { MAX_LOCAL_PLAYERS, MAX_PLAYERS, PLAYER_ARRIVE_PLACES, PLAYER_JOIN_WAYS, PLAYER_UNPLAYED_WAYS } from './players';
+export { completeRosterEntry, localJoin, MAX_PLAYER_NAME, MAX_ROSTER_ENTRIES, startingRoster, type RosterEntry, type RosterJoinEntry } from './roster';
+export { isPlayerSlot, MAX_LOCAL_PLAYERS, MAX_PLAYERS, PLAYER_ARRIVE_PLACES, PLAYER_JOIN_WAYS, PLAYER_UNPLAYED_WAYS, resolvePlayers } from './players';
 export { GRAPH_CURVE_LIMITS } from './graph';
 export { INSTANCE_BRUSH_LIMITS, INSTANCE_BRUSH_REACH } from './instance-brush';
 // The deprecated UI engine actions and what replaces them (the editor marks them).

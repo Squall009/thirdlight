@@ -10,7 +10,8 @@
  * `input.result`. Both `/play-content/<id>/` and `GET /play/:playSessionId`
  * are served as the play shell.
  */
-import { ID_RE, INPUT_ACTIONS_BOUND, UI_INPUT_MAX_CHARS } from '@thirdlight/project-model/limits';
+import { completeRosterEntry, ID_RE, INPUT_ACTIONS_BOUND, isPlayerSlot, MAX_PLAYERS, MAX_ROSTER_ENTRIES, UI_INPUT_MAX_CHARS, type RosterEntry } from '@thirdlight/project-model/limits';
+import { isPlainObject } from '@thirdlight/shared';
 import { MANIFEST_CONTENT_FILE_MAX_BYTES, RUNTIME_CONTENT_MANIFEST_MAX_BYTES } from '@thirdlight/project-model/limits';
 import { checkField, checkShape } from './strict';
 import { isContentId, isPlaySessionId, isRequestId } from './ids';
@@ -148,8 +149,30 @@ export function redactContentId(text: string, contentId: string | undefined): st
 // ---- bounded input-exercise relay -------------------------------------
 
 export type RelayJumpPhase = 'none' | 'pressed' | 'held' | 'released';
-/** Frame version 2 — named actions and the pointer (no fixed moveX/moveY/jump channels). */
-export interface RelayFrame {
+/** What one player does in a relay frame (frame version 2: named actions and the pointer, no fixed moveX/moveY/jump channels). */
+export interface RelayPart {
+  /** Named input actions this step (`{ v, x?, y?, p }` each; the character reads `move` and `jump` by default). */
+  actions?: Record<string, { v: number; x?: number; y?: number; p: RelayJumpPhase }>;
+  /** The pointer this step (a frame without one keeps the last position and buttons). */
+  pointer?: RelayPointer;
+  /** A virtual standard-mapped gamepad (absent: the pad at rest). */
+  gamepad?: RelayGamepad;
+}
+
+/** What a relay frame says of the other players. */
+export interface RelayOthers {
+  /** What each does while the frame holds, by slot (a player it does not list is at rest). */
+  players?: Record<string, RelayPart>;
+  /**
+   * Who comes, goes or drives something, from the step after the frame's
+   * first on (a `join` needs its slot alone and is then a player's at the
+   * play's own machine).
+   */
+  roster?: RosterEntry[];
+}
+
+/** One frame of an input exercise: the first local player's own input, and the other players'. */
+export interface RelayFrame extends RelayPart, RelayOthers {
   stepOffset: number;
   /**
    * Run length — the frame holds for this many steps (absent: 1).
@@ -159,8 +182,6 @@ export interface RelayFrame {
    * edges only on the first step). Steps no frame covers are neutral.
    */
   steps?: number;
-  /** A virtual standard-mapped gamepad (absent: the pad at rest). */
-  gamepad?: RelayGamepad;
   /** UI edges on the frame's first step (drive the focused document, the pause, the shell's screens). */
   ui?: RelayUiEdge[];
   /**
@@ -168,10 +189,6 @@ export interface RelayFrame {
    * it (1–256 characters). No frame carries it: a recording holds only the UI events the typing makes.
    */
   text?: string;
-  /** Named input actions this step (`{ v, x?, y?, p }` each; the character reads `move` and `jump` by default). */
-  actions?: Record<string, { v: number; x?: number; y?: number; p: RelayJumpPhase }>;
-  /** The pointer this step (a frame without one keeps the last position and buttons). */
-  pointer?: RelayPointer;
 }
 
 /**
@@ -281,6 +298,76 @@ export function parseRelayPointer(value: unknown): RelayPointer | null {
   for (const k of ['over', 'locked'] as const) if (v[k] !== undefined) out[k] = v[k] as boolean;
   return out;
 }
+
+type RelayParse<K extends string, T> = ({ ok: true } & Record<K, T>) | { ok: false; reason: string; path: string };
+
+const RELAY_PART_FIELDS = ['actions', 'pointer', 'gamepad'];
+const JUMP_SET: readonly string[] = ['none', 'pressed', 'held', 'released'];
+
+/** Parse one player's input in a relay frame (the fields of `v` that are theirs). */
+export function parseRelayPart(v: Readonly<Record<string, unknown>>): RelayParse<'part', RelayPart> {
+  const part: RelayPart = {};
+  if (v['actions'] !== undefined) {
+    const actions = parseRelayActions(v['actions']);
+    if (actions === null) return { ok: false, reason: `actions maps up to ${INPUT_ACTIONS_BOUND} action names to { v, x?, y? (numbers in [-10, 10]), p: none | pressed | held | released }`, path: '/actions' };
+    part.actions = actions;
+  }
+  if (v['pointer'] !== undefined) {
+    const pointer = parseRelayPointer(v['pointer']);
+    if (pointer === null) return { ok: false, reason: 'pointer is { x, y (numbers in [0, 1]), dx?, dy?, wheel? (in [-10, 10]), buttons?, pressed?, released? (masks 0-7: 1 left, 2 right, 4 middle), over?, locked? (booleans) }', path: '/pointer' };
+    part.pointer = pointer;
+  }
+  if (v['gamepad'] !== undefined) {
+    const gamepad = parseRelayGamepad(v['gamepad']);
+    if (gamepad === null) return { ok: false, reason: `gamepad is { buttons?: up to ${RELAY_GAMEPAD_BUTTONS} numbers 0-1 (standard layout), axes?: up to ${RELAY_GAMEPAD_AXES} numbers -1..1 }`, path: '/gamepad' };
+    part.gamepad = gamepad;
+  }
+  return { ok: true, part };
+}
+
+/** Parse what a relay frame says of the other players (its `players` and `roster`; the joins complete). */
+export function parseRelayOthers(v: Readonly<Record<string, unknown>>): RelayParse<'others', RelayOthers> {
+  const others: RelayOthers = {};
+  const { players, roster } = v;
+  if (players !== undefined) {
+    if (!isPlainObject(players)) return { ok: false, reason: "players maps the other players' numbers to { actions?, gamepad?, pointer? }", path: '/players' };
+    others.players = {};
+    for (const [slot, raw] of Object.entries(players)) {
+      const path = `/players/${slot.slice(0, 8)}`;
+      if (!isPlayerSlot(Number(slot)) || String(Number(slot)) !== slot) return { ok: false, reason: `players is keyed by the players' numbers (1-${MAX_PLAYERS})`, path };
+      if (!isPlainObject(raw) || Object.keys(raw).some((k) => !RELAY_PART_FIELDS.includes(k))) return { ok: false, reason: "a player's input is { actions?, gamepad?, pointer? }", path };
+      const part = parseRelayPart(raw);
+      if (!part.ok) return { ...part, path: `${path}${part.path}` };
+      others.players[slot] = part.part;
+    }
+  }
+  if (roster !== undefined) {
+    if (!Array.isArray(roster) || roster.length < 1 || roster.length > MAX_ROSTER_ENTRIES) return { ok: false, reason: `roster is 1-${MAX_ROSTER_ENTRIES} of { op: "join", slot, name? }, { op: "leave", slot } and { op: "drive", slot, entityId }`, path: '/roster' };
+    others.roster = [];
+    for (let i = 0; i < roster.length; i += 1) {
+      const e = completeRosterEntry(roster[i]);
+      if (!e.ok) return { ok: false, reason: e.message, path: `/roster/${i}${e.field === '' ? '' : `/${e.field}`}` };
+      others.roster.push(e.entry);
+    }
+  }
+  return { ok: true, others };
+}
+
+/** Parse a relay part's named actions (null when malformed). */
+function parseRelayActions(value: unknown): NonNullable<RelayPart['actions']> | null {
+  if (!isPlainObject(value) || Object.keys(value).length > INPUT_ACTIONS_BOUND) return null;
+  const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= -10 && x <= 10;
+  const optional = (x: unknown): x is number | undefined => x === undefined || num(x);
+  const actions: NonNullable<RelayPart['actions']> = {};
+  for (const [name, a] of Object.entries(value)) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,31}$/.test(name) || !isPlainObject(a) || Object.keys(a).some((k) => !['v', 'x', 'y', 'p'].includes(k))) return null;
+    const { v, x, y, p } = a;
+    if (!num(v) || !optional(x) || !optional(y) || typeof p !== 'string' || !JUMP_SET.includes(p)) return null;
+    actions[name] = { v, ...(x !== undefined ? { x } : {}), ...(y !== undefined ? { y } : {}), p: p as RelayJumpPhase };
+  }
+  return actions;
+}
+
 export interface InputRelayRequest {
   mode: 'exclusive-test';
   frames: readonly RelayFrame[];
@@ -298,6 +385,8 @@ const RELAY_FRAME_FIELDS = new Map<string, string>([
   ['gamepad', 'optional: { buttons?: [0-1 ×≤17], axes?: [-1..1 ×≤4] } a virtual standard gamepad'],
   ['ui', 'optional: 1-8 of up | down | left | right | submit | cancel | pause'],
   ['text', `optional: 1-${UI_INPUT_MAX_CHARS} characters typed into the focused UI text input`],
+  ['players', "optional: { <player's number>: { actions?, gamepad?, pointer? } } what the other players do"],
+  ['roster', 'optional: [{ op: "join", slot, name? } | { op: "leave", slot } | { op: "drive", slot, entityId }] who comes, goes or drives something'],
 ]);
 const RELAY_BODY_FIELDS = new Map<string, string>([
   ['mode', '"exclusive-test"'],
@@ -305,7 +394,6 @@ const RELAY_BODY_FIELDS = new Map<string, string>([
   ['restart', 'optional boolean: restart the game first; the frames begin at the new run\'s first step'],
   ['hold', 'optional boolean: hold the game right after the last step until the next exercise, which begins at exactly the next step'],
 ]);
-const JUMP_SET: readonly string[] = ['none', 'pressed', 'held', 'released'];
 const MAX_STEP_OFFSET = 2 ** 53 - 1;
 
 /**
@@ -384,13 +472,6 @@ export function parseInputRelayRequest(
       };
     }
     previousEnd = span.end;
-    const rawGamepad = (frameShape.value as Record<string, unknown>)['gamepad'];
-    let gamepad: RelayGamepad | undefined;
-    if (rawGamepad !== undefined) {
-      const g = parseRelayGamepad(rawGamepad);
-      if (g === null) return { ok: false, error: { code: 'field_value', cls: 'validation', message: `gamepad is { buttons?: up to ${RELAY_GAMEPAD_BUTTONS} numbers 0-1 (standard layout), axes?: up to ${RELAY_GAMEPAD_AXES} numbers -1..1 }`, path: `/frames/${i}/gamepad` } };
-      gamepad = g;
-    }
     const rawUi = (frameShape.value as Record<string, unknown>)['ui'];
     let ui: RelayUiEdge[] | undefined;
     if (rawUi !== undefined) {
@@ -400,43 +481,17 @@ export function parseInputRelayRequest(
     }
     const rawText = (frameShape.value as Record<string, unknown>)['text'];
     if (rawText !== undefined && parseRelayText(rawText) === null) return { ok: false, error: { code: 'field_value', cls: 'validation', message: `text is 1-${UI_INPUT_MAX_CHARS} characters typed into the focused UI text input`, path: `/frames/${i}/text` } };
-    const rawActions = (frameShape.value as Record<string, unknown>)['actions'];
-    let actions: RelayFrame['actions'];
-    if (rawActions !== undefined) {
-      const bad = {
-        ok: false as const,
-        error: { code: 'field_value' as const, cls: 'validation' as const, message: `actions maps up to ${INPUT_ACTIONS_BOUND} action names to { v, x?, y? (numbers in [-10, 10]), p: none | pressed | held | released }`, path: `/frames/${i}/actions` },
-      };
-      if (typeof rawActions !== 'object' || rawActions === null || Array.isArray(rawActions) || Object.keys(rawActions).length > INPUT_ACTIONS_BOUND) return bad;
-      actions = {};
-      for (const [name, a] of Object.entries(rawActions as Record<string, unknown>)) {
-        const v = a as Record<string, unknown> | null;
-        const num = (x: unknown): boolean => typeof x === 'number' && Number.isFinite(x) && x >= -10 && x <= 10;
-        if (!/^[A-Za-z_][A-Za-z0-9_]{0,31}$/.test(name) || typeof v !== 'object' || v === null || !num(v['v']) || typeof v['p'] !== 'string' || !JUMP_SET.includes(v['p'] as string)) return bad;
-        if ((v['x'] !== undefined && !num(v['x'])) || (v['y'] !== undefined && !num(v['y'])) || Object.keys(v).some((k) => !['v', 'x', 'y', 'p'].includes(k))) return bad;
-        actions[name] = { v: v['v'] as number, ...(v['x'] !== undefined ? { x: v['x'] as number } : {}), ...(v['y'] !== undefined ? { y: v['y'] as number } : {}), p: v['p'] as RelayJumpPhase };
-      }
-    }
-    const rawPointer = (frameShape.value as Record<string, unknown>)['pointer'];
-    let pointer: RelayPointer | undefined;
-    if (rawPointer !== undefined) {
-      const parsed = parseRelayPointer(rawPointer);
-      if (parsed === null) {
-        return {
-          ok: false,
-          error: { code: 'field_value', cls: 'validation', message: 'pointer is { x, y (numbers in [0, 1]), dx?, dy?, wheel? (in [-10, 10]), buttons?, pressed?, released? (masks 0-7: 1 left, 2 right, 4 middle), over?, locked? (booleans) }', path: `/frames/${i}/pointer` },
-        };
-      }
-      pointer = parsed;
-    }
+    const own = parseRelayPart(frameShape.value as Record<string, unknown>);
+    if (!own.ok) return { ok: false, error: { code: 'field_value', cls: 'validation', message: own.reason, path: `/frames/${i}${own.path}` } };
+    const others = parseRelayOthers(frameShape.value as Record<string, unknown>);
+    if (!others.ok) return { ok: false, error: { code: 'field_value', cls: 'validation', message: others.reason, path: `/frames/${i}${others.path}` } };
     frames.push({
       stepOffset,
       ...(typeof rawSteps === 'number' && rawSteps !== 1 ? { steps: rawSteps } : {}),
-      ...(actions !== undefined ? { actions } : {}),
-      ...(pointer !== undefined ? { pointer } : {}),
-      ...(gamepad !== undefined ? { gamepad } : {}),
+      ...own.part,
       ...(ui !== undefined ? { ui } : {}),
       ...(rawText !== undefined ? { text: rawText as string } : {}),
+      ...others.others,
     });
   }
   const bodyBytes = new TextEncoder().encode(JSON.stringify({ mode: INPUT_RELAY_MODE, frames })).length;

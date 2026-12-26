@@ -69,7 +69,7 @@ import type { MenuSample } from '@thirdlight/input';
 import type { AudioObservation, GameAudioOwner } from './audio';
 import type { HostDom, HostDomNode } from './dom';
 import { actionPrompts, resolveCursorMode, type InputConfigLike } from './bindings';
-import { createHostPlayers } from './host-players';
+import { createHostPlayers, playersObservation } from './host-players';
 import { createInputBindings, createPadStyleHolder, type InputBindingsController, type PadStyleHolder } from './rebind';
 import { createSettingsStore } from './storage';
 import { startWhere } from './start-where';
@@ -1339,7 +1339,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         sound: mapSoundStatus(config.audio),
         inputMode: 'physical',
         ...(tr !== undefined ? { player: { x: tr.x, y: tr.y, z: tr.z } } : {}),
-        ...(controllers.length > 1 ? { players: placed } : {}),
+        ...playersObservation(snap, runtime, placed, controllers.length > 1),
         ...scenesObservation(runtime, config.scenes),
         ...(hostAudio.hasLoops() && config.audio.loops !== undefined ? { loops: config.audio.loops() } : {}),
         ...cameraObservation(runtime),

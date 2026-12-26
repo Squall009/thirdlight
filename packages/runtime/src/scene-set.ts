@@ -3,12 +3,11 @@
  * scene's entities, the root offset of a load and the live tag index that
  * follows loads and unloads. No I/O, no three.js.
  */
-import { character3DSettingsOf, planeLockOf, controllerCapsuleOf, fixedStepHzOf, controllerCapsuleOffsetZ, controllerTuningOf, resolvePlayers, resolveSceneHierarchy, sceneCamerasAsShots, validateSceneV4, withScenePlane, type EntityV3, type PlayersConfig, type TagDefinition } from '@thirdlight/project-model';
+import { character3DSettingsOf, planeLockOf, controllerCapsuleOf, fixedStepHzOf, controllerCapsuleOffsetZ, controllerTuningOf, resolvePlayers, resolveSceneHierarchy, sceneCamerasAsShots, validateSceneV4, withScenePlane, type EntityV3, type PlayersConfig, type RosterEntry, type TagDefinition } from '@thirdlight/project-model';
 
 import type { ModelColliderTable } from '@thirdlight/project-model';
 
 import { colliderSpecs3D } from './collider-specs';
-import type { RosterEntry } from './player-input';
 import { controllersAtStart, startingPlayers } from './player-roster';
 import type { AddedCharacter3D, CharacterControllerTuning, PhysicsInitConfig3D } from './ports';
 

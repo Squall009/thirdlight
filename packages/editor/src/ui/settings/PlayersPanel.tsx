@@ -31,7 +31,7 @@ export function PlayersPanel(p: Props): JSX.Element {
       noun="players"
       hint={
         <>
-          Several people in one game. All of them use the same input actions, each on their own devices: the first player has the keyboard, the mouse and every gamepad nobody else plays with, and each further player a gamepad. Give each player a character with a player controller and set its <b>Player</b> number (1, 2, …); it waits outside the game until that player joins. Or name a prefab here, and every joining player gets a copy.
+          Several people in one game. All of them use the same input actions, each on their own devices: the first player has the keyboard, the mouse and one gamepad, the first they use, and each further player a gamepad of their own. Give each player a character with a player controller and set its <b>Player</b> number (1, 2, …); it waits outside the game until that player joins. Or name a prefab here, and every joining player gets a copy.
         </>
       }
       removeHint="Make it a game of one player again"

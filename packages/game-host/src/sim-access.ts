@@ -80,6 +80,7 @@ export function createLocalSimAccess(opts: { runtime: Runtime; relay?: RelayActi
   const rt = opts.runtime;
   let debug: PlayDebugger | null = null;
   const probe = new RunProbe(rt);
+  opts.relay?.setPlayers(rt.players);
   const debuggerOf = (): PlayDebugger => (debug ??= new PlayDebugger(rt, Math.max(1, Math.round(opts.stepHz / 2))));
   return {
     mode: 'single',

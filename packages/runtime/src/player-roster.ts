@@ -8,14 +8,7 @@
  * Nothing counts on slot 1 being there: on a client the player at the
  * machine may be the third, and a dedicated server has nobody at it.
  */
-import { controllerPlayerOf, type ResolvedPlayers } from '@thirdlight/project-model';
-
-import type { RosterEntry, RosterJoinEntry } from './player-input';
-
-/** The id of a player who plays on this machine with no server to name them (`local-<slot>`). */
-export function localPlayerId(slot: number): string {
-  return `local-${slot}`;
-}
+import { controllerPlayerOf, localJoin, type ResolvedPlayers, type RosterEntry, type RosterJoinEntry } from '@thirdlight/project-model';
 
 /** A player in the game. */
 export interface PlayerSeat {
@@ -44,11 +37,6 @@ export interface RosterLimits {
 
 /** A project without player settings has one player, on its own machine. */
 export const ONE_PLAYER: RosterLimits = Object.freeze({ max: 1, local: 1 });
-
-/** The join entry of a player at this machine. */
-export function localJoin(slot: number, name = ''): RosterJoinEntry {
-  return Object.freeze({ op: 'join', slot, id: localPlayerId(slot), name, local: true });
-}
 
 /** Who is there when a game starts with no server to say so: the players at this machine (one without player settings). */
 export function startingPlayers(players: ResolvedPlayers | null): readonly RosterEntry[] {
@@ -86,6 +74,11 @@ export class PlayerRoster {
 
   get(slot: number): PlayerSeat | undefined {
     return this.bySlot.get(slot);
+  }
+
+  /** Everybody, as the entries that bring them in. */
+  joins(): readonly RosterJoinEntry[] {
+    return this.all.map((s) => ({ op: 'join' as const, slot: s.slot, id: s.id, name: s.name, local: s.local, ...(s.given === true ? { character: 'given' as const } : {}) }));
   }
 
   /** The lowest slot nobody has (null: the game is full). */
