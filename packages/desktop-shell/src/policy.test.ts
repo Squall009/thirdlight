@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { machineMemoryFromQuery } from '@thirdlight/shared';
-import { allowNavigation, allowPermission, DENIED_URL_PATTERNS, denyRequest, GAME_SCHEME_PRIVILEGES, GAME_URL, gameUrlFor, GRAPHICS_START_MS, GRAPHICS_STARTS_MAX, graphicsGoneAction, PAGE_DIES_AGAIN_MS, pageGoneAction, shellKeyAction, WINDOW_OPEN_ANSWER } from './policy';
+import { allowNavigation, allowPermission, deniedUrlPatterns, GAME_SCHEME_PRIVILEGES, GAME_URL, gameUrlFor, GRAPHICS_START_MS, GRAPHICS_STARTS_MAX, graphicsGoneAction, PAGE_DIES_AGAIN_MS, pageGoneAction, shellKeyAction, WINDOW_OPEN_ANSWER } from './policy';
 
 const key = (k: string, mods: Partial<{ alt: boolean; control: boolean; meta: boolean; shift: boolean }> = {}, type = 'keyDown') => ({ type, key: k, alt: false, control: false, meta: false, shift: false, ...mods });
 
@@ -20,13 +20,9 @@ describe('policy: what the desktop window lets through', () => {
     expect(refused.filter((p) => !allowPermission(p))).toHaveLength(refused.length);
   });
 
-  it('cancels http, https, ws, file and ftp requests and lets wss and the game scheme pass', () => {
-    expect(DENIED_URL_PATTERNS).toEqual(['http://*/*', 'https://*/*', 'ws://*/*', 'file://*/*', 'ftp://*/*']);
-    const denied = ['https://example.com/x.js', 'HTTP://example.com/', 'http://127.0.0.1:9/', 'ws://host/', 'file:///etc/passwd', 'ftp://h/f'];
-    expect(denied.filter(denyRequest)).toHaveLength(denied.length);
-    expect(denyRequest('wss://play.example.com/room')).toBe(false);
-    expect(denyRequest('tlgame://game/index.html')).toBe(false);
-    expect(denyRequest('blob:tlgame://game/123')).toBe(false);
+  it('cancels http, https, ws, file and ftp requests, never wss and the game scheme; a game played online may open ws', () => {
+    expect(deniedUrlPatterns(false)).toEqual(['http://*/*', 'https://*/*', 'ws://*/*', 'file://*/*', 'ftp://*/*']);
+    expect(deniedUrlPatterns(true)).toEqual(['http://*/*', 'https://*/*', 'file://*/*', 'ftp://*/*']);
   });
 
   it('registers a standard secure scheme, never a CSP bypass or service workers', () => {

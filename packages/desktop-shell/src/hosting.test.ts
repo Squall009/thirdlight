@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { Hosting, type HostingState, type HostOrder, type HostProcess, type HostReport } from './hosting';
+import { desktopOnlineQuery, type DesktopOnlineState } from '@thirdlight/shared';
+
+import { Hosting, type HostOrder, type HostProcess, type HostReport } from './hosting';
 import type { LanFound } from './lan';
 
 /** A server's process that does what the test says. */
@@ -19,7 +21,7 @@ class Process implements HostProcess {
   }
 }
 
-function setUp(): { hosting: Hosting; started: Process[]; looks: { changed: (g: readonly LanFound[]) => void; stopped: boolean }[]; lines: string[]; ask: (q: string) => HostingState } {
+function setUp(): { hosting: Hosting; started: Process[]; looks: { changed: (g: readonly LanFound[]) => void; stopped: boolean }[]; lines: string[]; ask: (q: string) => DesktopOnlineState } {
   const started: Process[] = [];
   const looks: { changed: (g: readonly LanFound[]) => void; stopped: boolean }[] = [];
   const lines: string[] = [];
@@ -41,7 +43,7 @@ function setUp(): { hosting: Hosting; started: Process[]; looks: { changed: (g: 
   return { hosting, started, looks, lines, ask: (q) => hosting.ask(q) };
 }
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
-const host = (settings: unknown): string => `host=${encodeURIComponent(JSON.stringify(settings))}`;
+const host = (settings: Record<string, unknown>): string => desktopOnlineQuery({ host: settings });
 
 describe('hosting from a desktop build', () => {
   it('starts one server with what the player chose, says how it is, and stops it', async () => {

@@ -3,19 +3,18 @@
  * player hosts, in a process of its own beside the window, and the search for
  * the games others host on the local network.
  *
- * The page asks with plain requests at its own origin (`ONLINE_REQUEST`), and
- * every answer is how things stand after it (`HostingState`); nothing else of
- * the machine is within its reach. The server is the same program a dedicated
- * server runs; it is told what to do and tells how it goes in messages
- * (`HostOrder`, `HostReport`).
+ * The page asks with plain requests at its own origin (`DESKTOP_ONLINE_PATH`),
+ * and every answer is how things stand after it; nothing else of the machine
+ * is within its reach. The server is the same program a dedicated server runs;
+ * it is told what to do and tells how it goes in messages (`HostOrder`,
+ * `HostReport`).
  *
  * Free of Electron: the process is started by a function the shell's main
  * module gives.
  */
-import type { LanFound } from './lan';
+import { readDesktopOnlineQuery, type DesktopOnlineState } from '@thirdlight/shared';
 
-/** What the page asks at, below the game's origin. */
-export const ONLINE_REQUEST = 'desktop/online';
+import type { LanFound } from './lan';
 
 /** What a server is told. */
 export type HostOrder =
@@ -38,22 +37,6 @@ export interface HostProcess {
   kill(): void;
 }
 
-/** A game on the local network, as the page lists it. */
-export interface HostingGame {
-  readonly name: string;
-  readonly address: string;
-  readonly players: number;
-  readonly maxPlayers: number;
-  readonly locked: boolean;
-  readonly fits: boolean;
-}
-
-export interface HostingState {
-  /** The server this game started (null: none). */
-  readonly hosted: { readonly state: 'starting' | 'open' | 'failed'; readonly port: number; readonly message: string } | null;
-  readonly games: readonly HostingGame[];
-}
-
 /** How long a server that was told to stop has to keep its game (ms). */
 const STOP_MS = 8000;
 
@@ -68,7 +51,7 @@ export interface HostingOptions {
 }
 
 export class Hosting {
-  private hosted: HostingState['hosted'] = null;
+  private hosted: DesktopOnlineState['hosted'] = null;
   private process: HostProcess | null = null;
   /** The server that was told to stop, until it is gone. */
   private leaving: Promise<void> = Promise.resolve();
@@ -80,17 +63,16 @@ export class Hosting {
   constructor(private readonly o: HostingOptions) {}
 
   /** Answer one request: what is after `?` in it. */
-  ask(query: string): HostingState {
-    const q = new URLSearchParams(query);
-    const host = q.get('host');
-    const look = q.get('look');
-    if (host !== null) this.host(host);
-    else if (q.has('stop')) void this.stop();
-    else if (look !== null) this.look(look === '' ? null : look);
+  ask(query: string): DesktopOnlineState {
+    const asked = readDesktopOnlineQuery(query);
+    if (asked === null) this.failed('The game could not be hosted: its settings are not readable.');
+    else if ('host' in asked) this.host(asked.host as Readonly<Record<string, unknown>>);
+    else if ('stop' in asked) void this.stop();
+    else if ('look' in asked) this.look(asked.look === '' ? null : (asked.look as string));
     return this.state;
   }
 
-  get state(): HostingState {
+  get state(): DesktopOnlineState {
     const { build } = this;
     return { hosted: this.hosted, games: build === null ? [] : this.found.map((g) => ({ name: g.name, address: g.address, players: g.players, maxPlayers: g.maxPlayers, locked: g.locked, fits: g.build === build })) };
   }
@@ -101,20 +83,13 @@ export class Hosting {
     await this.stop();
   }
 
-  private host(text: string): void {
+  private host(settings: Readonly<Record<string, unknown>>): void {
     if (this.process !== null) return;
-    let settings: unknown;
-    try {
-      settings = JSON.parse(text);
-    } catch {
-      settings = null;
-    }
-    if (settings === null || typeof settings !== 'object' || Array.isArray(settings)) return this.failed('The game could not be hosted: its settings are not readable.');
     const mine = { state: 'starting', port: 0, message: '' } as const;
     this.hosted = mine;
     // The one before keeps its game first: the next goes on from there.
     void this.leaving.then(() => {
-      if (this.hosted === mine) this.begin(settings as Record<string, unknown>);
+      if (this.hosted === mine) this.begin(settings);
     });
   }
 

@@ -6,10 +6,12 @@
 import { readFileSync } from 'node:fs';
 import { totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
-import { app, BrowserWindow, contentTracing, dialog, Menu, protocol, session } from 'electron';
-import { allowNavigation, allowPermission, DENIED_URL_PATTERNS, denyRequest, GAME_HOST, GAME_SCHEME, GAME_SCHEME_PRIVILEGES, gameUrlFor, graphicsGoneAction, PAGE_GONE_MESSAGE, pageGoneAction, shellKeyAction, WINDOW_OPEN_ANSWER } from './policy';
+import { app, BrowserWindow, contentTracing, dialog, Menu, protocol, session, utilityProcess } from 'electron';
+import { allowNavigation, allowPermission, deniedUrlPatterns, GAME_HOST, GAME_SCHEME, GAME_SCHEME_PRIVILEGES, gameUrlFor, graphicsGoneAction, PAGE_GONE_MESSAGE, pageGoneAction, shellKeyAction, WINDOW_OPEN_ANSWER } from './policy';
 import { installCaptureSaves } from './captures';
 import { startCpuProfiles, type CpuProfiles } from './cpu-profile';
+import { Hosting, type HostProcess } from './hosting';
+import { lookOnLan } from './lan';
 import { traceOnce } from './trace';
 import { nodeServeFs, serveRequest } from './serve';
 import { parseShellConfig, shellUserDataDir, type ShellConfig } from './shell-config';
@@ -30,6 +32,16 @@ function systemMemory(): number | null {
   } catch {
     return null;
   }
+}
+
+/** The game's server beside the window, in a process of its own. */
+function serverProcess(): HostProcess {
+  const server = utilityProcess.fork(join(app.getAppPath(), 'server', 'server.mjs'), ['--hosted'], { stdio: 'ignore', serviceName: 'game server' });
+  return {
+    tell: (order) => server.postMessage(order),
+    listen: (report, gone) => void server.on('message', report).on('exit', gone),
+    kill: () => void server.kill(),
+  };
 }
 
 function start(cfg: ShellConfig): void {
@@ -69,6 +81,16 @@ function start(cfg: ShellConfig): void {
   process.on('SIGTERM', () => app.quit());
   process.on('SIGINT', () => app.quit());
   app.on('before-quit', () => session.defaultSession.flushStorageData());
+  const { online } = cfg;
+  const hosting = online === null ? null : new Hosting({ start: serverProcess, look: (changed) => lookOnLan(online.port, cfg.projectId, changed), name: cfg.name, saves: join(app.getPath('userData'), 'server-saves'), log });
+  let left = hosting === null;
+  app.on('before-quit', (e) => {
+    if (left) return;
+    // A server the player hosts keeps its game first.
+    e.preventDefault();
+    left = true;
+    void hosting!.end().then(() => app.quit());
+  });
   app.on('window-all-closed', () => app.quit());
   app.on('web-contents-created', (_e, contents) => {
     contents.on('will-navigate', (d) => {
@@ -86,10 +108,10 @@ function start(cfg: ShellConfig): void {
     const ses = session.defaultSession;
     const root = join(app.getAppPath(), 'game');
     const fs = nodeServeFs();
-    protocol.handle(GAME_SCHEME, (req) => serveRequest(req, { root, fs, host: GAME_HOST, allowEval: cfg.allowEval }));
+    protocol.handle(GAME_SCHEME, (req) => serveRequest(req, { root, fs, host: GAME_HOST, allowEval: cfg.allowEval, ...(hosting !== null ? { online: (query) => hosting.ask(query) } : {}) }));
     ses.setPermissionRequestHandler((_wc, permission, done) => done(allowPermission(permission)));
     ses.setPermissionCheckHandler((_wc, permission) => allowPermission(permission));
-    ses.webRequest.onBeforeRequest({ urls: [...DENIED_URL_PATTERNS] }, (details, done) => done({ cancel: denyRequest(details.url) }));
+    ses.webRequest.onBeforeRequest({ urls: deniedUrlPatterns(online !== null) }, (_details, done) => done({ cancel: true }));
     // Only with --tl-capture: the page's capture downloads go into the captures folder; other downloads as before.
     // A saved capture ends the current CPU profile, if any.
     let profiles: CpuProfiles | null = null;

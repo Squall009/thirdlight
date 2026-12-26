@@ -59,3 +59,4 @@ export { bucketMemoryGiB, bucketSystemMemoryGiB, MACHINE_MEMORY_MAX_GIB, MACHINE
 export { CPU_PROFILE_FILE_PATTERN, PROFILE_CAPTURE_FILE_PATTERN, PROFILE_CAPTURE_MIN_SECONDS, PROFILE_CAPTURE_QUERY, profileCaptureFileNameAt, profileCaptureSeconds, SHELL_PAGE_FLAGS, shellPageFlag, TRACE_FILE_PATTERN } from './profile-capture-file';
 export { classifySystem, isSystemFamilies, SYSTEM_BROWSERS, SYSTEM_OSES, SYSTEM_UNKNOWN, type SystemBrowser, type SystemFamilies, type SystemOs } from './system-families';
 export { canQuitFromOrigin, GAME_HOST, GAME_ORIGIN, GAME_SCHEME, GAME_URL } from './game-origin';
+export { DESKTOP_ONLINE_PATH, desktopOnlineQuery, readDesktopOnlineQuery, type DesktopOnlineAsk, type DesktopOnlineGame, type DesktopOnlineState } from './desktop-online';
