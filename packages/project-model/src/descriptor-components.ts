@@ -32,6 +32,7 @@ import { decalLayersField } from './decal-descriptor';
 import { instancePaintField } from './vertex-paint-descriptor';
 import { controllerParkourFields } from './descriptor-climb';
 import { MAX_MATERIAL_PARAMETERS, MAX_MATERIAL_SLOTS } from './materials';
+import { COLLIDER_CAMERA_MODES } from './collider-fields';
 import { DEFAULT_COLLIDER_DEPTH, MAX_COLLIDER_DEPTH } from './shape-2d-3d';
 import { SOCKET_ATTACH_CONFLICTS, SOCKET_ATTACH_LIMITS } from './sockets';
 import { heldInViewExcludes } from './view-attach-descriptor';
@@ -252,6 +253,7 @@ export const collider: ComponentDescriptor = {
     num('depth', 'Depth', 'How deep a box without hz or a polygon is on the 3D backend (absent: 1 m).', { min: 0, minExclusive: true, max: MAX_COLLIDER_DEPTH, step: 0.1, unit: 'm', default: DEFAULT_COLLIDER_DEPTH, omitDefault: true }),
     // Absent = the implicit "default" layer (every collider is in one layer; none has to be named).
     list('layers', 'Collision layers', `The collision layers it is in (3D; absent: "default"). Script queries filter by layer; name layers in the project's collision layers.`, str('*', 'Layer', 'A collision layer: "default" or one the project names.', { format: 'identifier', minLength: 1, maxLength: 32 }), { minItems: 1, maxItems: 16, unique: true }),
+    enm('camera', 'Follow camera', 'What a follow camera does when this comes between it and its target: stops in front of it, or looks past it and stays where it is. Absent: it looks past people, animals and loose objects (a physics body) and stops at everything else.', COLLIDER_CAMERA_MODES, { labels: { stop: 'Stops in front', pass: 'Looks past' } }),
   ]),
   add: { kind: 'menu', value: { shape: { type: 'box', hx: 0.5, hy: 0.5 } } },
   // A 3 × 0.2 × 2 m shelf (a platform to land on, thin enough to jump up through), free or on a plane.

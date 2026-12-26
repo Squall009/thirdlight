@@ -529,7 +529,7 @@ const COMPONENT_BASES: Record<string, J[]> = {
   terrain: [{ tileSamples: 129, spacing: 2, heightRange: [-10, 90], tiles: [{ x: 0, z: 0 }, { x: 1, z: -1, data: 'b'.repeat(64) }], lodDistance: 300, collision: false, macroDistance: 400, streaming: { render: 1200, collision: 96, scatter: 800, hysteresis: 32 }, overview: 'c'.repeat(64), uvOrigin: [16, -8] , decalLayers: 1, seeThrough: false }],
   collider: [
     { shape: { type: 'box', hx: 0.5, hy: 0.25 }, oneWay: true, depth: 2 },
-    { shape: { type: 'box', hx: 0.5, hy: 0.25, hz: 1 }, layers: ['default', 'props'] },
+    { shape: { type: 'box', hx: 0.5, hy: 0.25, hz: 1 }, layers: ['default', 'props'], camera: 'pass' },
     { shape: { type: 'polygon', vertices: [[-1, -1], [1, -1], [1, 1], [-1, 1]] } },
     // The 3D shapes (their dimension rule is the project's, not the scene's).
     { shape: { type: 'sphere', radius: 0.5 } },
@@ -1158,8 +1158,9 @@ describe('descriptor registry', () => {
     // the unit of a pointer movement and a character facing the view, about 5.2 KB; an animator state's matching
     // motion — its clips, travel bone, feet and fade — about 2 KB; an object held in the view — its camera, place and own
     // field of view, and what cannot be held —, about 3.4 KB; an animator state's time parameter, about 0.5 KB; a
-    // character body with its ready-made people and animals, about 6.7 KB)
-    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(426_500);
+    // character body with its ready-made people and animals, about 6.7 KB; what a follow camera does at a collider, about
+    // 0.4 KB)
+    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(427_000);
     for (const c of DESCRIPTORS.components) expect(c.value.key).toBe(c.name);
   });
 
