@@ -37,7 +37,7 @@ describe('a level that changes', () => {
       work += level.map.update(1e9).read;
     }
     const once = new Level([ground()]);
-    once.map.ask(once.map.floors(GROWN), { from: at(3, 3), to: at(3, 3), radius: 0.3 });
+    once.ask({ from: at(3, 3), to: at(3, 3), radius: 0.3 }, GROWN);
     const tile = once.map.update(1e9).read;
     // Four tiles meet there; each is read at most every thirtieth step.
     expect(work).toBeGreaterThan(tile);
@@ -77,7 +77,7 @@ describe('a level that changes', () => {
     const heights = Float32Array.from({ length: (cells + 1) ** 2 }, (_, n) => Math.sin(n / 7) * 0.6);
     const mesh = body('rocks', { type: 'mesh', vertices: Float32Array.from({ length: 33 * 33 * 3 }, (_, i) => { const v = Math.floor(i / 3); return i % 3 === 0 ? Math.floor(v / 33) * 0.5 : i % 3 === 2 ? (v % 33) * 0.5 : Math.sin(v * 1.7) * 0.2; }), indices: Uint32Array.from({ length: 32 * 32 * 6 }, (_, i) => { const q = Math.floor(i / 6); const a = Math.floor(q / 32) * 33 + (q % 32); return [a, a + 1, a + 33, a + 33, a + 1, a + 34][i % 6]!; }), oriented: true }, at(-20, -20, 0.1));
     const level = new Level([ground(30), body('hills', { type: 'heightfield', cellsX: cells, cellsZ: cells, cellX: 0.5, cellZ: 0.5, heights }, at(2, 2)), mesh, ...clutter(9, 200, 28), body('slab', { type: 'box', hx: 9, hy: 0.1, hz: 9 }, at(-8, 9, 2.5), turned('x', 12))]);
-    const id = level.map.ask(level.map.floors(GROWN), { from: at(-27, -27), to: at(27, 27), radius: 0.3 });
+    const id = level.ask({ from: at(-27, -27), to: at(27, 27), radius: 0.3 }, GROWN);
     let [most, steps] = [0, 0];
     while (!level.ways.has(id)) {
       const { read, find } = level.map.update(10_000);
@@ -89,7 +89,7 @@ describe('a level that changes', () => {
   });
 
   it('keeps so many tiles and no more', () => {
-    const map = new WalkMap(() => undefined);
+    const map = new WalkMap();
     map.put(box('plain', [-2000, -1, -2000], [2000, 0, 2000]));
     const floors = map.floors(GROWN);
     for (let i = 0; i < 450; i += 1) {
@@ -105,7 +105,7 @@ describe('a level that changes', () => {
   });
 
   it('keeps the tiles somebody goes on asking about', () => {
-    const map = new WalkMap(() => undefined);
+    const map = new WalkMap();
     map.put(box('plain', [-2000, -1, -2000], [2000, 0, 2000]));
     const floors = map.floors(GROWN);
     let missing = 0;
@@ -124,7 +124,7 @@ describe('a level that changes', () => {
     const vertices = Float32Array.from({ length: (cells + 1) ** 2 * 3 }, (_, i) => { const v = Math.floor(i / 3); return i % 3 === 0 ? Math.floor(v / (cells + 1)) * 0.2 : i % 3 === 2 ? (v % (cells + 1)) * 0.2 : 0; });
     const indices = Uint32Array.from({ length: cells * cells * 6 }, (_, i) => { const q = Math.floor(i / 6); const a = Math.floor(q / cells) * (cells + 1) + (q % cells); return [a, a + 1, a + cells + 1, a + cells + 1, a + 1, a + cells + 2][i % 6]!; });
     const asked = new Map<string, number>();
-    const map = new WalkMap(() => undefined);
+    const map = new WalkMap();
     for (let i = 0; i < 40; i += 1) {
       const sheet = body(`sheet-${i}`, { type: 'mesh', vertices, indices, oriented: true }, at(i * 16, 0));
       map.put(sheet, () => {
@@ -155,7 +155,7 @@ describe('a level that changes', () => {
       // Straight through the door that is open: what the way round it needs is all still to be done.
       expect(level.way(at(-1.5, 0), to).length).toBeCloseTo(3.5, 1);
       level.settle();
-      const id = level.map.ask(level.map.floors(level.gait), { from, to, radius: 0.3 });
+      const id = level.ask({ from, to, radius: 0.3 });
       const step = (): unknown => level.map.update(read + 300, read, 300);
       for (let i = 0; i < before; i += 1) step();
       expect(level.ways.has(id)).toBe(false);
