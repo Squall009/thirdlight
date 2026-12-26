@@ -17,6 +17,7 @@ import { createResourceManager } from '@thirdlight/runtime';
 import { createModelsRealization, partsDiagnostics, type SceneAdapterModelAsset } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import type { PartSlot } from '@thirdlight/project-model';
+import { readGlb } from '@thirdlight/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { FakeEditor } from '../../../packages/backend/src/test-editor';
@@ -150,7 +151,10 @@ describe('parts over MCP', () => {
     expect(parts).toMatchObject({ characters: 3, worn: 3, loading: 0, failed: 0, culled: 0, drawnByLevel: [3], skeletonUpdates: 3, failures: [] });
     // Skinned draws a pass: each body's own mesh, and its parts.
     expect(parts['draws']).toBe(3 + 3);
-    expect(parts['meshes']).toBe(3);
+    // Each part worn has a mesh at every level of its character: those the body's import made.
+    const levels = (readGlb(new Uint8Array(files.get('body')!)) as { json: { nodes: { name?: string }[] } }).json.nodes.filter((n) => /_LOD\d$/.test(n.name ?? '')).length;
+    expect(levels).toBeGreaterThan(1);
+    expect(parts['meshes']).toBe(3 * levels);
     r.dispose();
     await tool('tl_play_stop', { playSessionId });
   });

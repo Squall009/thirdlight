@@ -141,6 +141,51 @@ describe('mesh simplifier', () => {
     expect(s.levels(plane(1))).toEqual([]);
   });
 
+  it('makes each level from the full mesh when asked: its error is its own, not the sum of the steps before it', async () => {
+    const s = await loadMeshSimplifier();
+    const mesh = sphere(1, 64, 32);
+    const [chain, direct] = [s.levels(mesh), s.levels(mesh, undefined, { fromFull: true })];
+    expect(direct).toHaveLength(MESH_LOD_RATIOS_DEFAULT.length);
+    expect(direct[0]).toEqual(chain[0]);
+    direct.slice(1).forEach((l, i) => {
+      expect(l.triangles).toBeLessThanOrEqual(Math.ceil((mesh.indices.length / 3) * MESH_LOD_RATIOS_DEFAULT[i + 1]!) + 1);
+      expect(l.error).toBeGreaterThan(direct[i]!.error);
+      expect(l.error).toBeLessThan(chain[i + 1]!.error * 0.85);
+      expect(deviation(mesh.positions, l.indices)).toBeLessThanOrEqual(l.errorAbsolute * 2);
+    });
+  });
+
+  it('puts triangles in an order that works fewer vertices out again, each triangle and its winding kept', async () => {
+    const s = await loadMeshSimplifier();
+    const mesh = sphere(1, 64, 32);
+    // The triangles dealt out like cards: each far from the ones it shares vertices with.
+    const count = mesh.indices.length / 3;
+    const dealt = Uint32Array.from({ length: count * 3 }, (_, i) => mesh.indices[((Math.floor(i / 3) * 677) % count) * 3 + (i % 3)]!);
+    const ordered = s.order(dealt);
+    /** How many vertices a GPU that keeps the last 16 works out. */
+    const work = (indices: Uint32Array): number => {
+      const kept: number[] = [];
+      let made = 0;
+      for (const v of indices) {
+        if (kept.includes(v)) continue;
+        made += 1;
+        kept.push(v);
+        if (kept.length > 16) kept.shift();
+      }
+      return made;
+    };
+    const vertices = mesh.positions.length / 3;
+    expect(work(dealt)).toBeGreaterThan(vertices * 4);
+    expect(work(ordered)).toBeLessThan(vertices * 1.5);
+    const triangles = (indices: Uint32Array): string[] =>
+      Array.from({ length: count }, (_, t) => {
+        const tri = [...indices.subarray(t * 3, t * 3 + 3)];
+        const first = tri.indexOf(Math.min(...tri));
+        return [...tri.slice(first), ...tri.slice(0, first)].join(' ');
+      }).sort();
+    expect(triangles(ordered)).toEqual(triangles(dealt));
+  });
+
   it('keeps a locked border where it is', async () => {
     const s = await loadMeshSimplifier();
     const n = 16;

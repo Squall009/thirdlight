@@ -2,20 +2,24 @@
  * Generated levels of detail ("generate LODs", an import setting):
  *
  * - in the file: a mesh node becomes `<name>_LOD0` with coarser siblings that
- *   share its vertex data; a node that cannot get simpler and a model with
- *   authored levels are left as they are; the importer accepts the result;
+ *   share its vertex data and say how far they lie from it; a dense mesh gets
+ *   more of them, and none that would never be drawn; LOD0's triangles are
+ *   put in another order only where nothing else reads them and none is lost;
+ *   a node that cannot get simpler and a model with authored levels are left
+ *   as they are; the importer accepts the result;
  * - over HTTP: a model published with `generateLods: true` is stored with its
- *   levels (`convertedFrom.lods`), one published without is stored as it was
- *   (an absent setting keeps the old behaviour), a re-import keeps the
- *   levels, the file check makes the same bytes again when the cache lost
- *   them, and a folder import generates them when asked.
+ *   levels (`convertedFrom.lods`), one without bones published without is
+ *   stored as it was, a re-import keeps the levels, the file check makes the
+ *   same bytes again when the cache lost them, and a folder import generates
+ *   them when asked (`tests/integration/parts/parts-import.test.ts`: models
+ *   with bones, which get them unasked).
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { loadMeshSimplifier } from '@thirdlight/asset-pipeline';
-import { MESH_LOD_RATIOS_DEFAULT } from '@thirdlight/project-model/limits';
+import { LOD_ERROR_SCREEN, MESH_LOD_RATIOS_DEFAULT, MODEL_LOD_LEAST_TRIANGLES, MODEL_LOD_RATIOS } from '@thirdlight/project-model/limits';
 
 import { createAssetInspector } from './asset-inspector';
 import { glbBytes, readGlb } from '@thirdlight/shared';
@@ -84,6 +88,20 @@ const jsonOf = (glb: Uint8Array): Json => {
   if (typeof parts === 'string') throw new Error(parts);
   return parts.json as Json;
 };
+/** The index list of a mesh's first primitive (16-bit). */
+const trianglesOf = (glb: Uint8Array, mesh: number): number[] => {
+  const { json, bin } = readGlb(glb) as { json: Json; bin: Uint8Array };
+  const acc = json['accessors'][json['meshes'][mesh].primitives[0].indices];
+  const from = json['bufferViews'][acc.bufferView].byteOffset + (acc.byteOffset ?? 0);
+  return Array.from({ length: acc.count }, (_, i) => new DataView(bin.buffer, bin.byteOffset).getUint16(from + i * 2, true));
+};
+/** The triangles whatever their order, each from its lowest vertex on (its winding kept). */
+const sortedTriangles = (indices: readonly number[]): string[] =>
+  Array.from({ length: indices.length / 3 }, (_, t) => {
+    const tri = indices.slice(t * 3, t * 3 + 3);
+    const first = tri.indexOf(Math.min(...tri));
+    return [...tri.slice(first), ...tri.slice(0, first)].join(' ');
+  }).sort();
 const inspect = (bytes: Uint8Array): { status: string; metrics?: { triangles: number } } => createAssetInspector()(bytes, { now: () => 0, isCancelled: () => false, proposalId: () => `p-${'0'.repeat(32)}`, stageId: () => 'extract', expiresAt: () => '2030-01-01T00:00:00Z' }, { kind: 'model' }) as never;
 
 describe('generated levels in a GLB', () => {
@@ -108,13 +126,68 @@ describe('generated levels in a GLB', () => {
     for (const n of json['nodes'].slice(3)) expect(n.translation).toEqual([0, 0, 0]);
     for (const m of levelMeshes) expect(m.primitives[0].attributes.POSITION).toBe(json['meshes'][0].primitives[0].attributes.POSITION);
     expect(levelMeshes.map((m: Json) => json['accessors'][m.primitives[0].indices].count / 3)).toEqual(report.triangles.slice(1));
-    // Everything that was in the file is kept byte for byte at the start of the binary chunk.
-    const before = readGlb(glb) as { bin: Uint8Array };
-    const after = readGlb(made.glb!) as { bin: Uint8Array };
-    expect(Buffer.from(after.bin.subarray(0, before.bin.length)).equals(Buffer.from(before.bin))).toBe(true);
+    // What was in the file is at the start of the binary chunk, byte for byte but for the order of the triangles that got levels.
+    const [before, after] = [glb, made.glb!].map((g) => readGlb(g) as { bin: Uint8Array });
+    const list = json['bufferViews'][1] as { byteOffset: number; byteLength: number };
+    expect(trianglesOf(made.glb!, 0)).not.toEqual(ball.indices);
+    expect(sortedTriangles(trianglesOf(made.glb!, 0))).toEqual(sortedTriangles(ball.indices));
+    for (const [from, to] of [[0, list.byteOffset], [list.byteOffset + list.byteLength, before!.bin.length]]) expect(Buffer.from(after!.bin.subarray(from, to)).equals(Buffer.from(before!.bin.subarray(from, to)))).toBe(true);
     const inspected = inspect(made.glb!);
     expect(inspected.status).toBe('ok');
     expect(inspected.metrics!.triangles).toBe(report.triangles.reduce((a, b) => a + b, 0) + 2);
+  });
+
+  it('each level says how far it lies from the full one; a dense mesh gets more levels, and none the next would always stand in for', async () => {
+    const s = await loadMeshSimplifier();
+    const levelsOf = (mesh: { positions: number[]; indices: number[] }): { triangles: number[]; errors: number[] } => {
+      const made = generateGlbLods(meshGlb([{ name: 'body', mesh }], 'levels'), s);
+      return { triangles: (made.report as GlbLodReport).triangles, errors: jsonOf(made.glb!)['nodes'].slice(1).map((n: Json) => n.extras.lodError) };
+    };
+    const light = levelsOf(sphere(48, 24));
+    expect(light.triangles).toHaveLength(1 + MESH_LOD_RATIOS_DEFAULT.length);
+    // With two triangles to a square of side h, their long side lies h² / 4 below a ball of radius 1 at its middle: a level is about that far off.
+    light.errors.forEach((e, i) => {
+      const below = (4 * Math.PI * 2) / light.triangles[i + 1]! / 4 / Math.hypot(2, 2, 2);
+      expect(e / below).toBeGreaterThan(1);
+      expect(e / below).toBeLessThan(4);
+    });
+    const dense = levelsOf(sphere(200, 100));
+    const last = dense.triangles.at(-1)!;
+    expect(last).toBeLessThan(dense.triangles[0]! * MESH_LOD_RATIOS_DEFAULT.at(-1)! * 0.6);
+    expect(last).toBeGreaterThan(MODEL_LOD_LEAST_TRIANGLES * 0.8);
+    for (const { errors } of [light, dense]) {
+      expect(errors).toEqual([...errors].sort((a, b) => a - b));
+      expect(errors.slice(1).every((e) => e > LOD_ERROR_SCREEN)).toBe(true);
+    }
+    // A quarter of its triangles are as good as all of them, however large it is drawn: there is no level of half.
+    expect(dense.errors[0]).toBeLessThan(LOD_ERROR_SCREEN);
+    expect(dense.triangles[1]).toBeLessThan(dense.triangles[0]! * 0.3);
+    // A flat sheet is as good at its coarsest: one level.
+    const cells = 24;
+    const at = (x: number, z: number): number => z * (cells + 1) + x;
+    const sheet = { positions: [] as number[], indices: [] as number[] };
+    for (let z = 0; z <= cells; z++) for (let x = 0; x <= cells; x++) sheet.positions.push(x, 0, z);
+    for (let z = 0; z < cells; z++) for (let x = 0; x < cells; x++) sheet.indices.push(at(x, z), at(x, z + 1), at(x + 1, z), at(x + 1, z), at(x, z + 1), at(x + 1, z + 1));
+    const flat = levelsOf(sheet);
+    expect(flat.triangles).toHaveLength(2);
+    expect(flat.errors[0]).toBeLessThan(LOD_ERROR_SCREEN / 10);
+  });
+
+  it('puts triangles in another order only where nothing else draws the same list, and never those of a see-through surface', async () => {
+    const s = await loadMeshSimplifier();
+    const ball = sphere(48, 24);
+    const parts = readGlb(meshGlb([{ name: 'glass', mesh: ball }, { name: 'rock', mesh: ball }, { name: 'half', mesh: ball }], 'e')) as { json: Json; bin: Uint8Array };
+    const j = parts.json;
+    j['materials'] = [{ alphaMode: 'BLEND' }];
+    j['meshes'][0].primitives[0].material = 0;
+    // The third draws the second half of the second's list through an accessor of its own.
+    const [whole, half] = [1, 2].map((m) => j['accessors'][j['meshes'][m].primitives[0].indices]);
+    Object.assign(half, { bufferView: whole.bufferView, byteOffset: (whole.count / 2) * 2, count: whole.count / 2 });
+    const made = generateGlbLods(glbBytes(JSON.stringify(j), parts.bin), s);
+    expect((made.report as GlbLodReport).nodes).toBe(3);
+    expect(trianglesOf(made.glb!, 0)).toEqual(ball.indices);
+    expect(trianglesOf(made.glb!, 1)).toEqual(ball.indices);
+    expect(trianglesOf(made.glb!, 2)).toEqual(ball.indices.slice(ball.indices.length / 2));
   });
 
   it('leaves a model with authored levels as it is, an animated node as it is, and says why nothing was made', async () => {
@@ -239,9 +312,9 @@ describe('generate LODs over HTTP (a project in the data root)', () => {
     expect(r.status, JSON.stringify(r.json)).toBe(200);
     const report = (r.json as { textureExtraction: { lods: GlbLodReport } }).textureExtraction.lods;
     expect(report.nodes).toBe(1);
-    expect(current('boulder').convertedFrom).toMatchObject({ format: 'glb', sourcePath: 'assets/props/boulder.glb', lods: [...MESH_LOD_RATIOS_DEFAULT] });
+    expect(current('boulder').convertedFrom).toMatchObject({ format: 'glb', sourcePath: 'assets/props/boulder.glb', lods: [...MODEL_LOD_RATIOS] });
     expect(levelNames(stored('boulder'))).toEqual(['boulder_LOD0', 'boulder_LOD1', 'boulder_LOD2', 'boulder_LOD3']);
-    // Without the setting a model is stored as it was before the setting existed.
+    // Without the setting a model nothing but its own place moves is stored as it is.
     const plain = await publish('pebble', meshGlb([{ name: 'pebble', mesh: sphere(48, 24) }], 'pebble'), {});
     expect(plain.status, JSON.stringify(plain.json)).toBe(200);
     expect(current('pebble').convertedFrom).toBeUndefined();
@@ -260,7 +333,7 @@ describe('generate LODs over HTTP (a project in the data root)', () => {
     expect(first.failed).toEqual([]);
     expect(first.reimported.map((x) => x.assetId)).toEqual(['boulder']);
     expect(current('boulder').version).toBe(2);
-    expect(current('boulder').convertedFrom?.lods).toEqual([...MESH_LOD_RATIOS_DEFAULT]);
+    expect(current('boulder').convertedFrom?.lods).toEqual([...MODEL_LOD_RATIOS]);
     const bytes = stored('boulder');
     expect(levelNames(bytes)).toHaveLength(4);
     // The cache loses the converted file: the check makes it again from the file, byte for byte.
@@ -278,7 +351,7 @@ describe('generate LODs over HTTP (a project in the data root)', () => {
     const r = await command('importAssets', { folder: 'assets/rocks', generateLods: true });
     expect(r.status, JSON.stringify(r.json)).toBe(200);
     const added = content().assets.find((a) => a.versions[0]!.convertedFrom?.sourcePath === 'assets/rocks/stone.glb')!;
-    expect(added.versions[0]!.convertedFrom?.lods).toEqual([...MESH_LOD_RATIOS_DEFAULT]);
+    expect(added.versions[0]!.convertedFrom?.lods).toEqual([...MODEL_LOD_RATIOS]);
     expect(levelNames(stored(added.assetId))).toHaveLength(4);
   });
 });

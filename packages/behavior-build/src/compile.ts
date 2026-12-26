@@ -16,7 +16,7 @@
  */
 
 import { canonicalJsonTextStrict, sha256Hex, sha256HexOfText, utf8Encode, LruCache } from '@thirdlight/shared';
-import { build as esbuildBuild, type BuildOptions, type Plugin } from 'esbuild';
+import { build as esbuildBuild, transform as esbuildTransform, type BuildOptions, type Plugin } from 'esbuild';
 import { declarationBytes, type DeclaredProperty } from '@thirdlight/project-model';
 
 import {
@@ -231,6 +231,14 @@ const defaultBuild = (options: unknown): Promise<{ outputFiles?: { path?: string
   esbuildBuild(options as BuildOptions) as unknown as Promise<{ outputFiles?: { path?: string; contents: Uint8Array }[] }>;
 
 /**
+ * Done once the pinned esbuild answers. Its process starts with the first
+ * thing asked of it, which is nearly all the time a server's first build
+ * takes, and seconds where the machine is busy or its disk is slow. One that
+ * cannot start is told by the build.
+ */
+const compilerRuns = (): Promise<unknown> => esbuildTransform('').catch(() => undefined);
+
+/**
  * The source map rides along the build (an external map names an
  * output file; nothing is written). The JavaScript bytes are the same as
  * without a map, so every recorded output digest stays valid.
@@ -248,6 +256,8 @@ export async function compileBehavior(
 ): Promise<BehaviorCompileResult> {
   const limits = withLimits(COMPILER_LIMITS, input.limits);
   const buildImpl = options.build ?? defaultBuild;
+  // The bound is on what this script takes: the compiler's own start comes before the clock.
+  if (options.now !== undefined) await (options.ready ?? compilerRuns)();
   const start = options.now !== undefined ? options.now() : null;
   const overDeadline = (): boolean =>
     start !== null && options.now !== undefined && options.now() - start > limits.timeoutMs;

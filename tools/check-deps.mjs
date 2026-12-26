@@ -74,8 +74,9 @@ export const PINS = {
   // A voxel world's heightmap import: TIFF and GeoTIFF read a strip or tile at a
   // time (integer and float samples, the GDAL no-data tag). MIT.
   geotiff: '3.0.5',
-  // Generated levels of detail: meshoptimizer's simplifier (its bundled WASM
-  // build), for models without authored levels and meshes the engine makes.
+  // Generated levels of detail: meshoptimizer's simplifier and the triangle
+  // order of its encoder (their bundled WASM builds), for models without
+  // authored levels and meshes the engine makes.
   meshoptimizer: '1.1.1',
   // `npm run lint` (root dev only): ESLint's flat config, typescript-eslint for
   // the typed rules, and the React hooks rules for the editor.
@@ -120,7 +121,7 @@ const PIN_CONSUMERS = {
   'jpeg-js': 'backend (phase 25.19: decodes JPEG sources for KTX2 encoding; decision 0006)',
   '@jsquash/webp': 'backend (decodes WebP sources for KTX2 encoding, in the encoder worker; never in a browser bundle; decision 0006)',
   geotiff: 'backend (a voxel world\'s heightmap import reads TIFF and GeoTIFF with it, a window of rows at a time; never in a browser bundle)',
-  meshoptimizer: 'asset-pipeline (the mesh simplifier: generated levels of detail at import; loaded on first use)',
+  meshoptimizer: 'asset-pipeline (the mesh simplifier and the triangle order: generated levels of detail at import; loaded on first use)',
   eslint: 'workspace lint (root dev; never in a bundle)',
   'typescript-eslint': 'workspace lint (root dev; never in a bundle)',
   'eslint-plugin-react-hooks': 'workspace lint (root dev; never in a bundle)',

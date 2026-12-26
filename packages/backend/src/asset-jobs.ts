@@ -21,7 +21,7 @@ import { holdsImported, importKeyOfConverted, keepHeader, keepImported, keptHead
 import { createAssetInspector } from './asset-inspector';
 import { modelAsksOf, type ModelAsks } from './glb-graph-materials';
 import { readGlbImages, stripGlbImages, type GlbImage } from './glb-images';
-import { generateGlbLods, type GlbLodReport } from './glb-lods';
+import { generateGlbLods, hasBones, type GlbLodReport } from './glb-lods';
 import { decodeTextureRgba, KTX2_IMAGE_PIXELS_MAX, type Ktx2Mode } from './texture-encode';
 
 export type AssetKind = 'model' | 'audio' | 'texture' | 'font';
@@ -37,8 +37,8 @@ export interface Refused {
 const refused = (code: string, message: string): Refused => ({ ok: false, code, message });
 const kept = (files: readonly (HashedFile | null)[]): HashedFile[] => files.filter((f): f is HashedFile => f !== null);
 
-/** The extraction's converter record (a new version when the stripped file it writes changes). */
-export const TEXTURE_EXTRACT = { name: 'texture-extract', version: '1.0' } as const;
+/** The extraction's converter record (a new version when the file it writes changes: the stripped one, or its generated levels). */
+export const TEXTURE_EXTRACT = { name: 'texture-extract', version: '1.1' } as const;
 
 // ---- inspecting ----------------------------------------------------------------
 
@@ -182,14 +182,20 @@ export interface ReadModel {
   byteLength: number;
   /** The model's pictures (empty: none, or they were not asked for). */
   pictures: ModelPicture[];
+  /** Bones move it (false: they do not, or it was not asked). */
+  bones: boolean;
   files: HashedFile[];
 }
 
-/** Read a model and list its pictures (`pictures` false: they stay inside, only its digest is wanted), each with the bytes its texture is made from. */
-export function readModel(job: { place: ImportPlace; source: ModelSource; folder: string; pictures: boolean }): ReadModel | Refused {
+/**
+ * Read a model and list its pictures (`pictures` false: they stay inside), each with the bytes its texture is made from,
+ * and see whether bones move it (`bones`).
+ */
+export function readModel(job: { place: ImportPlace; source: ModelSource; folder: string; pictures: boolean; bones: boolean }): ReadModel | Refused {
   const r = readModelSource(job.place, job.source);
   if (!r.ok) return r;
-  if (!job.pictures) return { ok: true, digest: r.digest, byteLength: r.bytes.length, pictures: [], files: kept([r.hashed]) };
+  const bones = job.bones && hasBones(r.bytes);
+  if (!job.pictures) return { ok: true, digest: r.digest, byteLength: r.bytes.length, pictures: [], bones, files: kept([r.hashed]) };
   const read = readGlbImages(r.bytes);
   if (!read.ok) return refused('import_rejected', `the model's images could not be read: ${read.message}`);
   const files = [r.hashed];
@@ -200,7 +206,7 @@ export function readModel(job: { place: ImportPlace; source: ModelSource; folder
     if (lossless !== null) files.push(lossless.file.hashed);
     return { index: image.index, name: image.name, mime: image.mime, mode, digest: lossless?.file.digest ?? sha256HexNative(image.bytes), byteLength: lossless?.file.bytes.length ?? image.bytes.length, lossless: lossless?.path ?? null };
   });
-  return { ok: true, digest: r.digest, byteLength: r.bytes.length, pictures, files: kept(files) };
+  return { ok: true, digest: r.digest, byteLength: r.bytes.length, pictures, bones, files: kept(files) };
 }
 
 /** The import settings a model's file brings (`asks` null: none), with the pictures its graph materials draw. */
@@ -249,7 +255,6 @@ export async function convertModel(job: {
   digest: string;
   taken: readonly number[];
   lods: readonly number[] | null;
-  skinned: boolean;
   exact?: boolean;
   converter?: { name: string; version: string };
 }): Promise<{ ok: true; model: ExtractedModelFacts | null; lods?: GlbLodReport | { error: string }; files: HashedFile[] } | Refused> {
@@ -265,7 +270,7 @@ export async function convertModel(job: {
   const tries: { bytes: Uint8Array; lods: readonly number[] | null }[] = [];
   let lods: GlbLodReport | { error: string } | undefined;
   if (job.lods !== null) {
-    const generated = generateGlbLods(stripped, await loadMeshSimplifier(), job.lods, { skinned: job.skinned });
+    const generated = generateGlbLods(stripped, await loadMeshSimplifier(), job.lods);
     lods = generated.report;
     if (generated.glb !== null) tries.push({ bytes: generated.glb, lods: job.lods });
     else if (job.exact === true) return refused('conversion_failed', `its levels of detail could not be made again${'error' in generated.report ? ` (${generated.report.error})` : ''}`);
