@@ -1,9 +1,9 @@
 # Plan: climbing and parkour
 
-**Status: being built** (owner 2026-12-26: "a climbing/parkour system … ways to mark ledges and other props in the scene
-as climbable … the controller to accurately react to them. Jump and grab a ledge that is in front. Able to jump up a wall
-to grab a ledge above. Scale along walls, climbing, jumping over objects in the scene."). One pull request a part (§6),
-merged as each is green. How it is used: `manual/features/climbing.md`.
+**Status: BUILT and merged 2026-12-26** (pull requests 40 and 48; owner 2026-12-26: "a climbing/parkour system … ways to
+mark ledges and other props in the scene as climbable … the controller to accurately react to them. Jump and grab a ledge
+that is in front. Able to jump up a wall to grab a ledge above. Scale along walls, climbing, jumping over objects in the
+scene."). How it is used: `manual/features/climbing.md`; a level made for it: `manual/guides/climbing.md`.
 
 **Generic only.** The engine learns what may be held and the moves a body makes there. Stamina, a grip that breaks, a tool
 that is needed, points and what a fall costs are a game's scripts, over the state and the calls of §5.
@@ -92,5 +92,5 @@ No new clock, window, budget or worker.
 | Part | What | State |
 |---|---|---|
 | C1, C2 | Marks (object, ledge, voxel material) through model, commands, tools and editor; grab, hang, along, corners, up, down, leap; jump up a wall, climb walls, vault | merged 2026-12-26 (pull request 40): 66 tests of the moves in the page and the worker, on blocks, moving things, voxel ground and a turned building |
-| C3 | Animator feeds, a state timed by a parameter, climbing clips for the starter character | in review 2026-12-26: four parameters the engine sets (`parkour…`), an animator state's `timeParameter`, 14 clips made by a script that puts hands and feet on the edge or the wall |
-| C4 | A playable course as a project template, its tests and pictures, the manual | in review 2026-12-26: `templates/starter-climb`, played from its start to its end by a test in the page and the worker; every move looked at in the game from behind and from the side; `manual/guides/climbing.md` |
+| C3 | Animator feeds, a state timed by a parameter, climbing clips for the starter character | merged 2026-12-26 (pull request 48): four parameters the engine sets (`parkour…`), an animator state's `timeParameter`, 14 clips made by a script that puts hands and feet on the edge or the wall |
+| C4 | A playable course as a project template, its tests and pictures, the manual | merged 2026-12-26 (pull request 48): `templates/starter-climb`, played from its start to its end by a test in the page and the worker; every move looked at in the game from behind and from the side; `manual/guides/climbing.md` |
