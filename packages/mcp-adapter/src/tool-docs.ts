@@ -245,10 +245,11 @@ export const TOOL_DETAILS = {
     '(a later item\'s parentId may name an earlier item\'s ref; the change lists the created entities in order). deleteAsset {assetId} and ' +
     'deletePrefab {prefabId} remove a record; refused (reference_in_use, the uses in details) while any object, prefab, asset, material, document ' +
     'or a script\'s string literal still names it; deleteAsset also deletes the asset\'s file and its .tlasset sidecar from the game folder ' +
-    '(one undo restores all of it). deleteBehavior {behaviorId} removes a script (and its file) the same way, refused while an object or prefab ' +
+    '(one undo restores all of it), and takes along what the import of a model made for it and nothing else uses (its pictures in <model>_textures/, its instances of the graph materials its file brings, ' +
+    'the graph or foliage material it shared once no model wears it; what somebody put there, changed, labelled or packed stays): the change is then deleteResources, listing all removed. deleteBehavior {behaviorId} removes a script (and its file) the same way, refused while an object or prefab ' +
     'carries it. For more than one item: deleteResources {items?: [{kind, id}] (kind asset or its kind, or a resource kind), folders?: ["assets/old"] (with everything the project holds in them)} ' +
     'deletes any number in one command and one undo, their files with them. What something outside the selection still uses stays (what only others of the selection use goes with them), and so does a file the project does not track, with its folder; ' +
-    'the change lists removed [{kind, ids}] and kept [{kind, id, why}] (the first 256 of keptCount); reference_in_use when nothing of it can go. ' +
+    'a model takes along what its import made for it, as with deleteAsset; the change lists removed [{kind, ids}] and kept [{kind, id, why}] (the first 256 of keptCount); reference_in_use when nothing of it can go. ' +
     'revokeBehaviorTrust {sourceDigest} withdraws an acknowledgment (refused while a published script was built from that source or ' +
     'against that library version; the next publish of it asks again). setAssetOptions {assetId, vertexColors: ' +
     '"data"|"tint"|"trim"}: COLOR_0 is shader data by default, "tint" multiplies it into the base colour, "trim" reads it as trim data ' +

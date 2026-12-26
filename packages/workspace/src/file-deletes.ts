@@ -15,6 +15,9 @@
  * string literal keeps an asset, a prefab or a sprite sheet: as for a single
  * delete, which asks `usesUnchecked`.
  *
+ * A model takes along what its import made for it (`import-made.ts`). Nobody
+ * asked for those by name, so one that something else uses stays unsaid.
+ *
  * The files follow after the command committed: the transaction removes the
  * resource files and the sidecars, `syncAssetFiles` takes the asset files
  * out, and `applyFolderDeletes` the folders that are empty then.
@@ -22,13 +25,14 @@
 import { lstatSync, mkdirSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { validateDeleteResourcesArgs, withoutRecords, type CommandError, type FolderMove, type KeptItem, type PreparedDelete } from '@thirdlight/commands';
+import { validateDeleteResourcesArgs, withoutRecords, type CommandError, type DeleteResourcesArgs, type FolderMove, type KeptItem, type PreparedDelete } from '@thirdlight/commands';
 import { composeV4, uncheckedReferenceErrors, validateContentV4, type ContentCatalogV4, type ModelErrorV3, type SceneV4 } from '@thirdlight/project-model';
 
-import { assetRoot, checkAssetFolder, fileOfRecord, isGameFolder, sidecarPath, type RecordLike } from './asset-files';
+import { assetRoot, checkAssetFolder, fileOfRecord, isGameFolder, isLeftByFileBrowser, sidecarPath, type RecordLike } from './asset-files';
 import { catalogV4Of, commandContentOf, projectRuleError } from './content-shapes';
 import type { ContentContext } from './content-store';
 import { pathRejected } from './errors';
+import { madeByImports } from './import-made';
 import type { ProjectIndex } from './project-index';
 import { ENV_PRESETS, RESOURCE_KINDS } from './resource-files';
 import { scriptLiterals, type ScriptLiterals } from './script-names';
@@ -48,8 +52,6 @@ const KIND_BY_LIST = new Map(RESOURCE_KINDS.map((k) => [k.list, k]));
 const keyOf = (i: Item): string => `${i.kind}:${i.id}`;
 const within = (path: string, folder: string): boolean => path.startsWith(`${folder}/`);
 
-/** Files an operating system's file browser leaves in a folder: nobody's work, so they do not keep a deleted folder. */
-const LEFT_BY_FILE_BROWSERS: ReadonlySet<string> = new Set(['.ds_store', 'thumbs.db', 'desktop.ini']);
 /** How many uses, and how many files left in a folder, a reason names. */
 const NAMED_IN_A_REASON = 3;
 
@@ -104,14 +106,41 @@ export function prepareFileDeletes(ctx: ContentContext, state: V4State, index: P
       selected.set(keyOf(one), one);
     }
   }
+  const asked = new Set(selected.keys());
+  const made = madeByImports(ctx, state.content, [...selected.values()].flatMap((i) => (i.kind === 'asset' && isModel(assets.get(i.id)!) ? [assets.get(i.id)!] : [])));
+  for (const m of made) for (const i of m.items) if (!asked.has(keyOf(i))) selected.set(keyOf(i), i);
   const used = stillUsed(state, selected, read);
   if (!used.ok) return { ok: false, error: projectRuleError([...used.errors]) };
-  for (const [key, why] of used.uses) kept.push({ ...selected.get(key)!, why });
-  const items = [...selected.values()].filter((i) => !used.uses.has(keyOf(i)));
-  const emptied = emptiedFolders(ctx, folders, filesOf(state, items, assets));
+  for (const [key, why] of used.uses) if (asked.has(key)) kept.push({ ...selected.get(key)!, why });
+  // What was made for a model goes only with one that goes.
+  const along = made.filter((m) => !used.uses.has(keyOf({ kind: 'asset', id: m.model })));
+  const goes = new Set([...asked, ...along.flatMap((m) => m.items.map(keyOf))]);
+  const items = [...selected.values()].filter((i) => goes.has(keyOf(i)) && !used.uses.has(keyOf(i)));
+  const files = filesOf(state, items, assets);
+  const emptied = emptiedFolders(ctx, folders, files);
   kept.push(...emptied.kept);
-  if (items.length === 0 && emptied.folders.length === 0) return { ok: false, error: nothingToDelete(kept) };
-  return { ok: true, prepared: { items, folders: emptied.folders, kept } };
+  const pictures = emptiedFolders(ctx, outermost(along.flatMap((m) => m.folders)), files);
+  // Parents before what is in them.
+  const goneFolders = [...new Set([...emptied.folders, ...pictures.folders])].sort();
+  if (items.length === 0 && goneFolders.length === 0) return { ok: false, error: nothingToDelete(kept) };
+  return { ok: true, prepared: { items, folders: goneFolders, kept } };
+}
+
+const isModel = (a: RecordLike): boolean => (a.kind ?? 'model') === 'model';
+
+/**
+ * `deleteAsset` of a model whose import made something for it, as the batch
+ * delete that is. Null: the delete of the one record says it all (nothing
+ * goes along, it is no model, or it cannot go, which that delete refuses).
+ */
+export function prepareModelDelete(ctx: ContentContext, state: V4State, index: ProjectIndex | undefined, sent: Record<string, unknown>, read: ReadSource): { args: DeleteResourcesArgs; prepared: PreparedDelete } | null {
+  const { assetId, ...others } = sent;
+  const model = (state.content.assets as unknown as RecordLike[]).find((a) => a.assetId === assetId);
+  // An argument too many is the command layer's to refuse.
+  if (model === undefined || Object.keys(others).length > 0 || !isModel(model) || (model.materials === undefined && model.textures === undefined)) return null;
+  const args = { items: [{ kind: 'asset', id: model.assetId }] };
+  const r = prepareFileDeletes(ctx, state, index, args, read);
+  return r?.ok === true && r.prepared.items.length + r.prepared.folders.length > 1 ? { args, prepared: r.prepared } : null;
 }
 
 /** The refusal of a request nothing of which can go: `reference_in_use`, naming the first ones and why. */
@@ -357,7 +386,7 @@ function emptiedFolders(ctx: ContentContext, folders: readonly string[], going: 
     for (const e of entries ?? []) {
       const path = `${rel}/${e.name}`;
       if (e.isDirectory() && !e.name.startsWith('.')) for (const s of walk(path, goes)) stays.push(s);
-      else if (!going.has(path.toLowerCase()) && !LEFT_BY_FILE_BROWSERS.has(e.name.toLowerCase())) stays.push(path);
+      else if (!going.has(path.toLowerCase()) && !isLeftByFileBrowser(e.name)) stays.push(path);
     }
     if (stays.length > 0) goes.splice(at, 1);
     return stays;
@@ -391,7 +420,7 @@ export function applyFolderDeletes(ctx: ContentContext, folders: readonly Folder
   for (const f of [...folders].reverse()) {
     if (f.from === null || f.to !== null) continue;
     try {
-      for (const name of readdirSync(abs(f.from))) if (LEFT_BY_FILE_BROWSERS.has(name.toLowerCase()) && lstatSync(join(abs(f.from), name)).isFile()) unlinkSync(join(abs(f.from), name));
+      for (const name of readdirSync(abs(f.from))) if (isLeftByFileBrowser(name) && lstatSync(join(abs(f.from), name)).isFile()) unlinkSync(join(abs(f.from), name));
       rmdirSync(abs(f.from));
     } catch {
       if (isGameFolder(ctx, f.from)) problems.push(`${f.from} was kept: it is not empty`);
