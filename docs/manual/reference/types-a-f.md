@@ -619,6 +619,22 @@ Declared in `packages/project-model/src/block-chunk-binary.ts`.
 type CellMetaValue = boolean | number | string;
 ```
 
+<a id="type-climb-mark"></a>
+### ClimbMark
+
+Declared in `packages/project-model/src/climb-marks.ts`.
+
+```ts
+interface ClimbMark {
+  /** The edges along its top can be grabbed (absent: true). */
+  ledges?: boolean;
+  /** Its sides can be climbed (absent: false). */
+  walls?: boolean;
+  /** A character jumps over it where it is low enough (absent: true). */
+  vault?: boolean;
+}
+```
+
 <a id="type-collider-from-model-args"></a>
 ### ColliderFromModelArgs
 

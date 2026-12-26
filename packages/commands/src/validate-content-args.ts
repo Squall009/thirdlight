@@ -542,6 +542,8 @@ const OWNED: readonly OwnedComponent[] = [
   'hitbox',
   'climbVolume',
   'gravity',
+  'climbable',
+  'ledge',
   'netObject',
   'netTransform',
   'cameraRegion',
@@ -596,6 +598,8 @@ const REMOVABLE: readonly OwnedComponent[] = [
   'hitbox',
   'climbVolume',
   'gravity',
+  'climbable',
+  'ledge',
   'netObject',
   'netTransform',
   'cameraRegion',
@@ -617,8 +621,9 @@ const REMOVABLE: readonly OwnedComponent[] = [
   'physicsBody',
 ];
 /** The components whose ADD value may be `{}` (playerSpawn has no fields; the controller's capsule is optional). */
-// A gravity body's fields are all optional too (the project's gravity on a 1 m body), and a physics body's (a hollow box of its size).
-const MARKER_COMPONENTS: readonly string[] = ['controller', 'playerSpawn', 'gravity', 'physicsBody'];
+// A gravity body's fields are all optional too (the project's gravity on a 1 m body), a physics body's (a hollow box of its size)
+// and a climb mark's (its ledges can be held, and it can be vaulted).
+const MARKER_COMPONENTS: readonly string[] = ['controller', 'playerSpawn', 'gravity', 'physicsBody', 'climbable'];
 const UNOWNED = ['transform', 'behavior', 'prefab'];
 
 /** Whether `setComponent` takes this component (createEntity's refusal names it). */
@@ -837,6 +842,8 @@ function validateSetComponentOne(
     component === 'hitbox' ||
     component === 'climbVolume' ||
     component === 'gravity' ||
+    component === 'climbable' ||
+    component === 'ledge' ||
     component === 'netObject' ||
     component === 'netTransform' ||
     component === 'cameraRegion' ||

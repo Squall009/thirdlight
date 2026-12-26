@@ -7,8 +7,8 @@
  *   the world grid covers have no far nodes, so no liquid channel; their sea
  *   columns (the mask's bits, which the flood marks over open air there) are
  *   merged into rectangles of 2 m columns.
- * - **Beyond the box** the page draws four flat quads out to the far draws'
- *   reach (three-adapter `voxel-far-sea.ts`): the box is all it needs.
+ * - **Beyond the box** the page draws it out to the far draws' reach by
+ *   itself (three-adapter `voxel-far-sea.ts`): the box is all it needs.
  *
  * Drawn only: no cell is composed past the mask's box, so swimmers and
  * `ctx.water` find no sea there (a game bounds play with the barrier role).

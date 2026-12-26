@@ -85,6 +85,7 @@ import { type EnvironmentBlendView } from './environment-blend';
 import { SocketSystem } from './sockets';
 import { TimelineSystem, type TimelineView } from './timeline';
 import { blocksCharacterOf, GameplayBlocks } from './blocks';
+import { voxelClimbOf } from './climb-marks';
 import { createGameControl } from './game-control';
 import { createShellControl } from './scene-list';
 import { loadOp } from './scene-control';
@@ -422,7 +423,7 @@ export class RuntimeInstance implements Runtime {
       transformOf: (id) => this.sim.curr.get(id),
       grounded: (id) => this.controllers.grounded(id),
       steering: (id) => this.controllers.steering(id),
-      carry: (id) => this.blocks?.carryDelta3(id) ?? [0, 0, 0],
+      carry: (id) => this.blocks?.carry.of(id) ?? [0, 0, 0],
       inactive: () => this.entityAccess.inactive(),
       netFeeds: () => this.net.objects.feeds(),
       stepIndex: () => this.sim.stepIndex,
@@ -485,6 +486,9 @@ export class RuntimeInstance implements Runtime {
         gravityY: this.sim.settings.gravity_y,
         maxFallSpeed: this.sim.settings.max_fall_speed,
         groundEntityId: (id) => rt.controllers.groundEntityId(id),
+        heldEntityId: (id) => rt.controllers.heldEntityId(id),
+        looseMotion: (id, at) => rt.chars.bodies.motionAt(id, at, 1 / rt.sim.hz),
+        voxels: voxelClimbOf(this.entities.voxels),
         characterPlane: (id) => rt.controllers.planeOf(id),
         // The physics world (movers posed on it, walkers' probes).
         ...(args.physics3d !== undefined ? { physics3d: args.physics3d, scriptColliders3D: () => rt.chars.colliders.poses() } : {}),

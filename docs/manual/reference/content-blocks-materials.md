@@ -188,3 +188,7 @@ Project materials.
 | `materials[].voxel.gas.interactive` | bool |  |  | **Interactive.** A subject passing through thins it (absent: off). |
 | `materials[].voxel.gas.regrowSeconds` | number |  | 0.5 – 600, step 0.5, s | **Regrow time.** Seconds a cleared spot takes to fill back, while interactive (absent: 4). |
 | `materials[].voxel.dressing` | string, id, 1–64 chars |  |  | **Scatter.** The scatter whose species grow on its surfaces (a dressingId: the stored name keeps "dressing"; absent: nothing grows; never with liquid or gas). A variant that names another one grows the same ground sparser, denser or with other plants. (format id) |
+| `materials[].voxel.climb` | object |  |  | **Climbing.** What a character may do with its cells, in the ground and in structures (absent: they are not marked; never with liquid or gas). |
+| `materials[].voxel.climb.ledges` | bool | `true` |  | **Ledges.** The edges along the top of its cells, where a side meets it, can be grabbed and hung from. |
+| `materials[].voxel.climb.walls` | bool | `false` |  | **Walls.** The sides of its cells can be climbed. |
+| `materials[].voxel.climb.vault` | bool | `true` |  | **Vault.** A character jumps over its cells with its hands on it, where it is low enough, or onto it. |

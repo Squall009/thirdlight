@@ -52,6 +52,7 @@ import { AMBIENT_OCCLUSION_KINDS, OCCLUSION_CULLING_MODES, RENDER_SCALE_MAX, REN
 import { LIGHT_TYPES, MAX_TAGS } from './types-v3';
 import { WIND_DEFAULTS, WIND_LIMITS } from './wind';
 import { asset, bool, color, enm, entity, ID, int, json, list, map, NAME, num, obj, ref, scene, str, vec2, vec3, when } from './descriptor-builders';
+import { climbMarkFields } from './descriptor-climb';
 import { NET_ADDRESS_PLAYER, NET_URL_MAX_LENGTH } from './net-endpoints';
 import { ASSET_KINDS, type ContentBlockDescriptor, type DescriptorJson, type DescriptorUnit, type FieldDescriptor, type ListFieldDescriptor, type ObjectFieldDescriptor } from './descriptor-types';
 import { MODE_ITEM } from './descriptor-components';
@@ -381,6 +382,7 @@ const MATERIAL_ITEM = obj('*', 'Material', 'A project material: a shader and ove
       num('regrowSeconds', 'Regrow time', `Seconds a cleared spot takes to fill back, while interactive (absent: ${VOXEL_MATERIAL_LIMITS.gasRegrowSecondsDefault}).`, { min: VOXEL_MATERIAL_LIMITS.gasRegrowSecondsMin, max: VOXEL_MATERIAL_LIMITS.gasRegrowSecondsMax, step: 0.5, unit: 's' }),
     ], { when: when('use', 'gas') }),
     str('dressing', 'Scatter', 'The scatter whose species grow on its surfaces (a dressingId: the stored name keeps "dressing"; absent: nothing grows; never with liquid or gas). A variant that names another one grows the same ground sparser, denser or with other plants.', ID),
+    obj('climb', 'Climbing', 'What a character may do with its cells, in the ground and in structures (absent: they are not marked; never with liquid or gas).', climbMarkFields('its cells')),
   ]),
 ]);
 

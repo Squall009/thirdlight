@@ -37,6 +37,8 @@ export const SELF_MOVING_COMPONENTS: Readonly<Record<string, boolean>> = Object.
   patrol: true,
   hitbox: false,
   climbVolume: false,
+  climbable: false,
+  ledge: false,
   gravity: true,
   netObject: false,
   netTransform: true,

@@ -4,7 +4,7 @@
  *
  * Every component of the selected object whose descriptor lists a handle
  * (`box2`, `box3`, `radius`, `capsule`, `cone`, `direction`,
- * `path`, `polygon`, `point`, `height`, `bounds`) and whose `when` holds becomes one
+ * `path`, `polygon`, `point`, `height`, `bounds`, `length`) and whose `when` holds becomes one
  * `HandleShape`: the bound fields read into a small geometric model, in the
  * handle's frame (world, or the object's position / rotation about Z /
  * rotation / whole transform — `follows`). The Scene view draws the model,
@@ -40,6 +40,8 @@ export const CONE_DISPLAY_M = 3;
 const MIN_GRIP_RADIUS_M = 0.25;
 /** The ring a height in the scene (a water level, a fill's level) draws round its seed, metres: wide enough to see on the water and grab. */
 export const SCENE_HEIGHT_RING_M = 2;
+/** How far the tick that shows a length's front (+Z) reaches (m): long enough to read, short enough to stay by a ledge. */
+export const FRONT_TICK_M = 0.3;
 
 export type Frame = 'world' | 'position' | 'rotationZ' | 'rotation' | 'transform';
 
@@ -77,6 +79,8 @@ export type HandleModel =
   | { type: 'height'; base: P3; h: number; r: number; stored?: number }
   /** An axis-aligned box between two corners; `dims` 2 draws and drags it in the XY plane (z kept). */
   | { type: 'bounds'; min: P3; max: P3; dims: 2 | 3 }
+  /** A length along the frame's X, centred on it. */
+  | { type: 'length'; l: number }
   /** A spline's points (`spline-handle.ts`). */
   | SplineHandleModel;
 
@@ -339,6 +343,11 @@ function readShape(entityId: string, component: string, handleIndex: number, h: 
       lim('max', hi.f);
       return { ...base, model: { type: 'bounds', min: p3(a[0]!, a[1]!, a[2]!), max: p3(b[0]!, b[1]!, b[2]!), dims: 3 } };
     }
+    case 'length': {
+      const l = at('length');
+      lim('length', l.f);
+      return { ...base, model: { type: 'length', l: N(l.v) } };
+    }
   }
 }
 
@@ -407,6 +416,11 @@ export function gripsOf(s: HandleShape): Grip[] {
       return [{ id: 'point', at: m.p, drag: 'plane', role: 'vertex' }];
     case 'height':
       return [{ id: 'height', at: p3(m.base.x + m.r, m.base.y + m.h, m.base.z), drag: 'axis', axis: p3(0, 1, 0), role: 'size' }];
+    case 'length':
+      return [
+        { id: 'right', at: p3(m.l / 2, 0), drag: 'axis', axis: p3(1, 0, 0), role: 'size' },
+        { id: 'left', at: p3(-m.l / 2, 0), drag: 'axis', axis: p3(1, 0, 0), role: 'size' },
+      ];
     case 'spline':
       return splineGrips(m);
     case 'bounds': {
@@ -540,6 +554,9 @@ export function dragGrip(s: HandleShape, id: string, p: P3, snap: boolean): Hand
         return { ...s, model: { ...m, h: round3(clamp(snapTo(p.y - m.base.y + m.stored, getSnapSettings().translateM, snap), lim) - m.stored) } };
       }
       return { ...s, model: { ...m, h: round3(clamp(size(p.y - m.base.y), L['height'])) } };
+    case 'length':
+      // It stays centred on the object: both ends move.
+      return { ...s, model: { ...m, l: round3(clamp(size(2 * Math.abs(p.x)), L['length'])) } };
     case 'spline':
       return { ...s, model: dragSplineGrip(m, id, p, snap, getSnapSettings().translateM, L) };
     case 'bounds': {
@@ -620,6 +637,8 @@ function fieldWrites(s: HandleShape): [string, DescriptorJson][] {
       return [[b['height']!, round3(m.h + (m.stored ?? 0))]];
     case 'bounds':
       return [[b['min']!, r3(m.min, 3)], [b['max']!, r3(m.max, 3)]];
+    case 'length':
+      return [[b['length']!, round3(m.l)]];
     case 'spline':
       return [[b['points']!, splinePointsValue(m) as DescriptorJson]];
   }
@@ -668,6 +687,11 @@ export function heightRingLines(base: P3, h: number, r: number): P3[][] {
   const y = base.y + h;
   const ring = Array.from({ length: 33 }, (_, i) => p3(base.x + r * Math.cos((i / 32) * 2 * Math.PI), y, base.z + r * Math.sin((i / 32) * 2 * Math.PI)));
   return [ring, [p3(base.x + r, base.y, base.z), p3(base.x + r, y, base.z)]];
+}
+
+/** A length along X centred on the frame, with a tick at its middle toward its front (+Z). */
+export function lengthLines(l: number): P3[][] {
+  return [[p3(-l / 2, 0), p3(l / 2, 0)], [p3(0, 0), p3(0, 0, FRONT_TICK_M)]];
 }
 
 /** The shape's outline as polylines (frame coordinates) — the drag preview. */
@@ -728,6 +752,8 @@ export function linesOf(s: HandleShape): P3[][] {
       const edges = [[a.x, a.y], [b.x, a.y], [b.x, b.y], [a.x, b.y]].map(([x, y]) => [p3(x!, y!, a.z), p3(x!, y!, b.z)]);
       return [front, back, ...edges];
     }
+    case 'length':
+      return lengthLines(m.l);
     case 'spline':
       return splineLines(m);
   }

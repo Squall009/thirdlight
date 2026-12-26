@@ -247,6 +247,8 @@ export interface IntentSet {
   readonly characterStance?: ControllerStance | null;
   /** The velocity (m/s) scripts' `ctx.character.impulse` calls add at this controller phase (summed; absent: none). */
   readonly impulse?: { readonly x: number; readonly y: number; readonly z: number };
+  /** A script's `ctx.character.letGo`: it lets go of the ledge or wall it holds at this controller phase (absent: it does not). */
+  readonly letGo?: boolean;
   /** The yaw (radians about +Y, 0 facing +Z) a placement this step faces (a spawn's yaw; absent: as it was). */
   readonly characterYaw?: number;
   /** True when a cutscene holds the character or a walk drives it this step: the player's input, its climb input included, does not reach it (absent: not held). */
@@ -269,6 +271,7 @@ export interface ControllerIntents {
   readonly characterEnabled?: boolean | null;
   readonly characterStance?: ControllerStance | null;
   readonly impulse?: { readonly x: number; readonly y: number; readonly z: number };
+  readonly letGo?: boolean;
   readonly characterYaw?: number;
   readonly inputHeld?: boolean;
 }

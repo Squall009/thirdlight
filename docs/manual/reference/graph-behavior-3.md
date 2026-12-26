@@ -119,6 +119,11 @@ Outputs:
 - `stance` (string)
 - `height` (number)
 - `facing` (number)
+- `parkour_move` "parkour move" (string)
+- `parkour_object` "parkour object" (string)
+- `parkour_progress` "parkour progress" (number)
+- `parkour_along` "parkour along" (number)
+- `parkour_up` "parkour up" (number)
 - `found` (boolean)
 
 Fields:

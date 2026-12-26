@@ -30,6 +30,7 @@ import {
 import { EFFECT_LIMITS } from './effects';
 import { decalLayersField } from './decal-descriptor';
 import { instancePaintField } from './vertex-paint-descriptor';
+import { controllerParkourFields } from './descriptor-climb';
 import { MAX_MATERIAL_PARAMETERS, MAX_MATERIAL_SLOTS } from './materials';
 import { DEFAULT_COLLIDER_DEPTH, MAX_COLLIDER_DEPTH } from './shape-2d-3d';
 import { SOCKET_ATTACH_CONFLICTS, SOCKET_ATTACH_LIMITS } from './sockets';
@@ -345,7 +346,7 @@ export const controller: ComponentDescriptor = {
     str('jumpAction', 'Jump action', 'The input action (a button) that makes it jump.', { format: 'identifier', minLength: 1, maxLength: 32, group: 'Input', default: CONTROLLER_ACTION_DEFAULTS.jumpAction }),
     str('runAction', 'Run action', 'The input action (a button) that makes it run while held.', { format: 'identifier', minLength: 1, maxLength: 32, group: 'Input', default: CONTROLLER_ACTION_DEFAULTS.runAction }),
     // Climbing (inside a climb volume) and walls (both off by default), either profile.
-    num('climbSpeed', 'Climb speed', 'How fast it moves inside a climb volume (up/down along it, sideways across it; jump leaves).', { group: 'Climbing and walls', ...CML.climbSpeed, step: 0.1, unit: 'm/s', default: CMD.climbSpeed }),
+    num('climbSpeed', 'Climb speed', 'How fast it moves inside a climb volume (up/down along it, sideways across it; jump leaves) and over a wall it climbs.', { group: 'Climbing and walls', ...CML.climbSpeed, step: 0.1, unit: 'm/s', default: CMD.climbSpeed }),
     str('climbAction', 'Climb action', 'The input action (an axis) that climbs: its value, or a 2D axis\' up/down (absent: the move action\'s up/down — a 2D project whose move is left/right only names another action here).', { format: 'identifier', minLength: 1, maxLength: 32, group: 'Climbing and walls' }),
     bool('wallSlide', 'Wall slide', 'Falling while pushing into a wall, it slides down no faster than the wall slide speed.', { group: 'Climbing and walls', default: CMD.wallSlide }),
     num('wallSlideSpeed', 'Wall slide speed', 'The fastest it slides down a wall.', { group: 'Climbing and walls', when: when('wallSlide', true), ...CML.wallSlideSpeed, step: 0.1, unit: 'm/s', default: CMD.wallSlideSpeed }),
@@ -370,6 +371,8 @@ export const controller: ComponentDescriptor = {
     bool('proneToggle', 'Lying down switches', 'A press of the prone input switches lying down on and off (off: it lasts while the input is held).', { group: 'Stances', when: when('prone', true), default: CTD.proneToggle }),
     str('proneAction', 'Prone action', 'The input action (a button) that lays it down.', { format: 'identifier', minLength: 1, maxLength: 32, group: 'Stances', when: when('prone', true), default: CTD.proneAction }),
     num('stanceTime', 'Stance time', 'How long it takes from one stance to another (0: at once).', { group: 'Stances', ...CTL.stanceTime, step: 0.05, unit: 's', default: CTD.stanceTime }),
+    // Ledges, walls and obstacles, either profile.
+    ...controllerParkourFields,
     // What it does to the physics bodies it walks into, either profile.
     num('weight', 'Weight', 'What it hits things with, what a rolling boulder has to move, and what presses on the raft it stands on.', { group: 'Pushing', ...CONTROLLER_PUSH_LIMITS.weight, step: 1, unit: 'kg', default: DEFAULT_CONTROLLER_PUSH.weight }),
     num('pushStrength', 'Push strength', 'The heaviest physics body it shoves along flat ground (one of half this goes along at speed; 0: it only bumps them).', { group: 'Pushing', ...CONTROLLER_PUSH_LIMITS.pushStrength, step: 5, unit: 'kg', default: DEFAULT_CONTROLLER_PUSH.pushStrength }),
@@ -393,6 +396,8 @@ export const controller: ComponentDescriptor = {
     { component: 'collectible', reason: 'the character collects; it is not collected' },
     { component: 'patrol', reason: 'the character moves by input, not by itself' },
     { component: 'climbVolume', reason: 'the character climbs in a climb volume; it is not one' },
+    { component: 'climbable', reason: 'the character climbs; it is not climbed' },
+    { component: 'ledge', reason: 'the character holds a ledge; it is not one' },
     { component: 'gravity', reason: 'the character falls under its own controller' },
     { component: 'netTransform', reason: 'the character moves by input, not by its server' },
   ],

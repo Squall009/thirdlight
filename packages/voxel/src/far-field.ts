@@ -464,6 +464,8 @@ export class FarField {
   private readonly look = new FarEye();
   /** Nodes drawn now (null mesh: drawn as nothing, a node of air surfaces). */
   private readonly shown = new Map<string, MipNode>();
+  /** The drawn nodes that show water. */
+  private readonly wet = new Set<string>();
   /** The drawn and made nodes' GPU bytes, and the budget's bookkeeping. */
   private readonly gpu = new FarGpuLedger();
   /** Todo nodes that refine a drawn coarser node (more GPU bytes for detail); held while over the budget. */
@@ -828,9 +830,10 @@ export class FarField {
    * the eye closing over its children: the threshold's worth, so it gives memory back before the small refinements;
    * over the GPU budget before every refinement); nearest first among equals. Nodes wholly inside the near field's
    * load cylinder go after all others: the near field draws over them once its chunks are in, so the far work goes
-   * to the nodes round its edge first. With visibility feedback a stand-in seen lately counts by the error it was
-   * seen at (its nearest pixel's), and nodes the eye has not met for a turn window go after the seen ones: what the
-   * eye sees too coarse is refined first.
+   * to the nodes round its edge first (not where the stand-in shows water: past its detail ring the near field draws
+   * ground alone, and the far water over it is in full view). With visibility feedback a stand-in seen lately counts
+   * by the error it was seen at (its nearest pixel's), and nodes the eye has not met for a turn window go after the
+   * seen ones: what the eye sees too coarse is refined first.
    */
   private todoList(): FarDrawn[] {
     if (this.todo === null) {
@@ -846,13 +849,16 @@ export class FarField {
       for (const [key, d] of this.look.target) {
         if (!this.needs(key)) continue;
         let error: number;
+        let wet = false;
         if (this.shown.has(key)) error = d.errorPixels;
         else {
           const a = drawnAbove(this.shown, d.node, this.index?.maxLevel ?? d.node.level);
           if (a !== null) {
             const cell = 2 ** a;
             const up = a - d.node.level;
-            const seenPx = fed ? this.seen.seenError({ level: a, nx: d.node.nx >> up, ny: d.node.ny >> up, nz: d.node.nz >> up }, now, ppr) : null;
+            const standIn = { level: a, nx: d.node.nx >> up, ny: d.node.ny >> up, nz: d.node.nz >> up };
+            const seenPx = fed ? this.seen.seenError(standIn, now, ppr) : null;
+            wet = this.wet.has(mipNodeKey(standIn));
             error = seenPx ?? (cell * ppr) / Math.max(d.distance, cell);
             this.refines.add(key);
           } else error = childDrawn(this.shown, d.node) ? (over ? Number.MAX_VALUE : coarsen) : Infinity;
@@ -860,7 +866,7 @@ export class FarField {
         // Only refinements wait for the eye: nothing drawn in its place is a hole, and a node closing over finer ones
         // gives memory back (first over the budget).
         const unseen = fed && this.refines.has(key) && this.seen.unseen(d.node, now);
-        list.push({ d, error, hidden: underNear(this.host.grid, d.node, this.look.eye, this.look.near), unseen });
+        list.push({ d, error, hidden: !wet && underNear(this.host.grid, d.node, this.look.eye, this.look.near), unseen });
       }
       list.sort((a, b) => Number(a.hidden) - Number(b.hidden) || Number(a.unseen) - Number(b.unseen) || b.error - a.error || a.d.distance - b.d.distance);
       this.todo = list.map((e) => e.d);
@@ -1210,6 +1216,12 @@ export class FarField {
     let fineBytes = 0;
     let cut = false;
     let moved = false;
+    const unshow = (key: string): void => {
+      removed.push(this.shown.get(key)!);
+      this.shown.delete(key);
+      this.wet.delete(key);
+      this.gpu.unshow(key);
+    };
     // Fine blocks have a budget of their own: the page builds them over frames, it does not upload them in the commit.
     const over = (b: number, f: number): boolean => (bytes > 0 && bytes + b > FAR_COMMIT_BYTES) || (fineBytes > 0 && fineBytes + f > FAR_FINE_COMMIT_BYTES);
     for (const g of [...groups.values()].sort((a, b) => a.rank - b.rank)) {
@@ -1220,11 +1232,7 @@ export class FarField {
       bytes += g.bytes;
       fineBytes += g.fine;
       moved = true;
-      for (const key of g.gone) {
-        removed.push(this.shown.get(key)!);
-        this.shown.delete(key);
-        this.gpu.unshow(key);
-      }
+      for (const key of g.gone) unshow(key);
       for (const key of g.fresh) this.show(key, added);
     }
     // Nodes an edit made stale: replaced alone (their place is drawn either way).
@@ -1241,9 +1249,7 @@ export class FarField {
       bytes += readyBytes(this.ready.get(key)!);
       fineBytes += readyFineBytes(this.ready.get(key)!);
       this.stale.delete(key);
-      removed.push(this.shown.get(key)!);
-      this.shown.delete(key);
-      this.gpu.unshow(key);
+      unshow(key);
       this.show(key, added);
     }
     if (added.length > 0 || removed.length > 0) {
@@ -1285,6 +1291,7 @@ export class FarField {
     this.shown.set(key, d.node);
     this.gpu.show(key, r.gpu);
     if (r.made !== null) {
+      if (r.made.liquid !== undefined) this.wet.add(key);
       if (r.made.mesh !== undefined) this.counters.triangles += r.made.mesh.indices.length / 3;
       if (r.made.bricks !== undefined) this.counters.bricks += r.made.bricks.samples.length / DISTANCE_BRICK_SAMPLES;
       if (r.made.fine !== undefined) {

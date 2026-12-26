@@ -15,14 +15,15 @@ import * as TSLTyped from 'three/tsl';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 
 import type { N } from './effects-tsl';
-import { applyFluidShader, FluidUniforms, type FluidEnv, type FluidSurface } from './fluid-shader';
+import { andMask } from './dither-fade';
+import { applyFluidShader, fluidOrder, FluidUniforms, type FluidEnv, type FluidGraphDraw, type FluidSurface } from './fluid-shader';
 import type { RippleField } from './fluid-ripples';
 import { fluidUnderwaterFromUrl, Underwater } from './fluid-underwater';
 import { FogMarch } from './fog-march';
 import { fogInteractiveFromUrl } from './fog-presence';
 import { pageSearch } from './renderer-factory';
 import { recordGlow } from './material-glow';
-import type { GraphFluid } from './material-graph-types';
+import type { CompiledMaterialGraph, GraphFluid } from './material-graph-types';
 import type { InteractionField } from './interaction-field';
 
 const TSL: N = TSLTyped;
@@ -48,10 +49,10 @@ export interface FluidLibrary {
   texture(assetId: string, holder: string): Promise<THREE.Texture | null>;
   release(holder: string): void;
   /**
-   * Material `materialId`'s graph compiled for a fluid draw (its `fluid` node reads `inputs`; its vertices moved by
-   * `vertexOffset`), held until its release; null: no such graph material.
+   * Material `materialId`'s graph compiled for a fluid draw (its `fluid` node reads `inputs`, and it draws as `draw`
+   * says), held until its release; null: no such graph material.
    */
-  graph(materialId: string, inputs: GraphFluid, vertexOffset: N): { readonly material: THREE.Material; release(): void } | null;
+  graph(materialId: string, inputs: GraphFluid, draw: FluidGraphDraw): { readonly material: THREE.Material; release(): void } | null;
   /** The water a mesh draws with when no material is put on it (a spline's made water): the fluid's defaults, the library's own. */
   meshWater(): THREE.Material;
   /** The eye under a fluid's surface: the views that draw liquid answer it, the post stack's underwater pass and the page's sound read it. */
@@ -65,7 +66,20 @@ export interface FluidLibrary {
  * scene's depth under it), no flow but its drift, the waves on every vertex, its texture coordinates for the detail.
  */
 export function meshFluidSurface(): FluidSurface {
-  return { depth: null, shore: null, flow: TSL.vec3(0, 0, 0), waveOn: TSL.float(1), top: TSL.smoothstep(0.3, 0.7, TSL.normalWorld.y), uv: TSL.uv(), uvFlow: TSL.vec2(0, 0) };
+  return { depth: null, shore: null, flow: null, waveOn: TSL.float(1), top: TSL.smoothstep(0.3, 0.7, TSL.normalWorld.y), uv: TSL.uv() };
+}
+
+/** Makes `material`, which draws `compiled` in a fluid's place, keep what the fluid's own `draw` keeps: its order, the waves' move of its vertices (whatever the graph's offset says), the pixels that are its own and where its corners go. */
+export function drawFluidGraph(material: THREE.Material, compiled: CompiledMaterialGraph, draw: FluidGraphDraw): void {
+  const m = material as unknown as MeshStandardNodeMaterial;
+  const { vertexOffset, keep, clip } = draw;
+  m.positionNode = vertexOffset === null ? TSL.positionGeometry : TSL.positionGeometry.add(vertexOffset);
+  if (keep !== null) {
+    m.maskNode = compiled.slots.mask;
+    andMask(m, keep);
+  }
+  if (clip != null) m.vertexNode = clip;
+  fluidOrder(m);
 }
 
 /** A compiled graph of the library's as a fluid draw takes it (its digest, its material). */
@@ -179,7 +193,7 @@ export class LibraryFluids {
    * The {@link FluidLibrary} over these: `compile` a material's graph for a fluid draw (null: none), `unused` a
    * compiled graph no fluid draw holds any more (the library drops it unless a mesh still wears it).
    */
-  library(compile: (materialId: string, inputs: GraphFluid, vertexOffset: N) => FluidGraphEntry | null, unused: (digest: string) => void): FluidLibrary {
+  library(compile: (materialId: string, inputs: GraphFluid, draw: FluidGraphDraw) => FluidGraphEntry | null, unused: (digest: string) => void): FluidLibrary {
     return {
       env: this.env,
       terms: () => this.terms(),
@@ -191,8 +205,8 @@ export class LibraryFluids {
       hold: (near) => this.hold(near),
       texture: (assetId, holder) => this.loadTexture(assetId, holder),
       release: (holder) => this.releaseTextures(holder),
-      graph: (materialId, inputs, vertexOffset) => {
-        const e = compile(materialId, inputs, vertexOffset);
+      graph: (materialId, inputs, draw) => {
+        const e = compile(materialId, inputs, draw);
         if (e === null) return null;
         const digest = e.digest;
         this.digests.set(digest, (this.digests.get(digest) ?? 0) + 1);

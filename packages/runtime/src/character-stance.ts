@@ -10,7 +10,8 @@
  * only where the whole taller capsule fits: under a table it stays low, tries
  * again every step and is up once it is out from under it. A jump gets it up
  * from a stance that was switched on, instead of jumping. While it climbs or
- * swims it stands, where it has room.
+ * swims it stands, where it has room, and a press switches nothing on: the
+ * key that lets go of a ledge may be the one that crouches.
  *
  * Every counter is whole steps and every value the simulation's, so a run
  * replays alike.
@@ -55,6 +56,11 @@ export class CharacterStance {
     this.steps = Math.max(1, Math.round(s.time * hz));
   }
 
+  /** It stands at its full height: neither low nor on its way down or up. */
+  get standing(): boolean {
+    return this.current === 'stand' && this.height === this.heights.get('stand');
+  }
+
   /** It only ever stands (its controller has no low stance). */
   private get upright(): boolean {
     return this.heights.size === 1;
@@ -78,7 +84,7 @@ export class CharacterStance {
   /** One step, before the controller moves it; `busy`: it climbs or swims, and stands where it has room. */
   step(ctx: StepContext, intents: ControllerIntents, busy: boolean): void {
     if (this.upright || ctx.capsule === undefined) return;
-    const asked = this.asked(ctx, intents);
+    const asked = this.asked(ctx, intents, busy);
     const want = busy ? 'stand' : asked;
     if (want !== this.current) this.turnTo(this.reachable(ctx, want));
     const to = this.heights.get(this.current)!;
@@ -116,8 +122,8 @@ export class CharacterStance {
     this.overruled.clear();
   }
 
-  /** The stance its input and scripts ask for this step. */
-  private asked(ctx: StepContext, intents: ControllerIntents): ControllerStance {
+  /** The stance its input and scripts ask for this step (`busy`: a press switches nothing). */
+  private asked(ctx: StepContext, intents: ControllerIntents, busy: boolean): ControllerStance {
     const given = intents.characterStance;
     if (given !== undefined && given !== null && this.heights.has(given)) {
       this.kept = given;
@@ -129,7 +135,7 @@ export class CharacterStance {
     for (const kind of LOW_STANCES) {
       const p = phase(kind);
       if (p !== 'pressed' && p !== 'held') this.overruled.delete(kind);
-      if (p !== 'pressed') continue;
+      if (p !== 'pressed' || busy) continue;
       this.kept = this.low[kind]!.toggle && this.kept !== kind ? kind : 'stand';
       for (const other of LOW_STANCES) if (other !== kind) this.overruled.add(other);
       this.overruled.delete(kind);

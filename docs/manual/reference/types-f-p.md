@@ -1058,6 +1058,8 @@ interface MaterialVoxel {
   dressing?: string;
   /** A liquid's fluid block (only with the liquid use; absent: the engine's defaults). */
   fluid?: VoxelFluid;
+  /** What a character may hold of its cells (absent: not marked; never with liquid or gas). */
+  climb?: ClimbMark;
 }
 ```
 

@@ -108,6 +108,8 @@ export {
   type BodyPlaneChange,
   type RaycastHit3D,
   type CharacterState3D,
+  type CharacterParkourState,
+  type ParkourMove,
   type StaticColliderSpec3D,
   type PhysicsVec3,
   // 3D shapes, kinematic poses, overlap queries and clearance.

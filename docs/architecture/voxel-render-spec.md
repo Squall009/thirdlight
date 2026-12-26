@@ -247,14 +247,28 @@ by the waves, flow in m/s, from the liquid part; mesh: none, its UVs for the det
 and the waves' wind (`WindField.waveSample`: the global wind, the zones' 4 m map round the view, the engine's gust
 pattern with the page's scroll), the tier's terms (the lighting tier table's `fluid` row, `LIGHTING_TIER_SETTINGS[tier]
 .fluid`: refraction at medium and high, none at low; the wave rows summed, 4 at low and 8 at medium and high). Terms:
-- **Order**: transparent, depth tested and written, both faces; a voxel liquid sorts before the other blended draws
-  (render order −1), which are then tested against its surface.
+- **Order**: transparent, depth tested and written, both faces in one draw (three draws a see-through material's back
+  faces and then its front ones otherwise); a voxel liquid sorts before the other blended draws (render order −1),
+  which are then tested against its surface.
 - **Waves**: the sum above, in TSL, over the tier's `waveRows` rows of the set with those past `count` multiplied by
   0 (a fluid counting more than its tier draws its first rows; the simulation and the waterline sum them all); each wave's period fraction fᵢ
   worked out on the page in double precision before each render (`waveFractions`) and handed in as uniforms; a
   vertex moves by (dx, height, dz) × its shore fade, smoothstep(0, 1 m, shore) on tops and on the sides' edges that
-  meet a surface (0 on bottoms and on a fall's foot over open space); its normal is the sum's, mixed by the fade. Tops
-  are cut into 0.5 m cells on the page (the vertex data blended from the quad's corners).
+  meet a surface (0 on bottoms and on a fall's foot over open space); the normal is the sum's at the pixel, over the
+  still point under it, mixed by the fade. Tops are cut into 0.5 m cells on the page (the vertex data blended from
+  the quad's corners).
+- **What a pixel shows** (three-adapter `fluid-filter.ts`; near and far alike): its footprint on the level is c = 2 ·
+  0.5 px / (P₁₁ · rows) · d across the view and a = c / sin(elevation) along it; along a wave's way, √(c² + (a² − c²) ·
+  cos²) of the angle between the two. A wave (or the detail pattern) of length L is drawn whole where that is under L/4,
+  not at all past L/2 (smoothstep of the squares), and the variance of the slopes it no longer shows, σ², widens the
+  roughness r in their place: (r⁴ + σ²)^¼. The gusts' own swing goes the same way at 8 m.
+- **Waves in the normal alone** (the far water's, and the near water's as they sink before it, below): a view ray that
+  comes to the level at P has met a wave of height h before it, so the waves (and the pattern on them) are read at P −
+  (dx, dz) − v · h / √(rise² + 4σᵥ²), v the view's way over the ground, rise its height a metre of it, σᵥ² the variance
+  along the view of the slopes drawn so (under a low view one step finds no wave: the bound keeps them in order). What
+  that leaves, the share 4σᵥ² / (rise² + 4σᵥ²) of it, turns the normal toward the eye: a slope that faces it by A is
+  drawn facing by (A + √(A² + 4σᵥ²)) / 2, which on the mean is what a normal spread of slopes shows of itself, each
+  counted by the picture it fills. So flat water mirrors the low sky no more than the same water raised does.
 - **Depth**: L = the view ray's length from the surface to the scene behind it (three's depth copy before the
   transparent draws), at most 64 m, 0 seen from below; T = exp(−absorption · L); haze = 1 − exp(−scattering · L).
 - **Colour**: deep share D = clamp(max(1 − T, haze) + (1 − |n·v|)^fresnel · T); the lit albedo is deep × D (foam
@@ -263,11 +277,19 @@ pattern with the page's scroll), the tier's terms (the lighting tier table's `fl
   the frame's size, so at the level's render scale) read at the screen point + n.xz · refraction · 0.04 · min(L, 1 m),
   straight behind where that read's depth lies in front of the surface; opaque. Without it: alpha 1 − (1 − D)(1 −
   foam) over what is drawn behind, untinted.
-- **Reflections**: the material's own (roughness `look.roughness`, metalness 0): the sky, the environment and the
-  screen-space reflections where the tier draws them.
-- **Normals**: the waves' normal plus a detail pattern (the fluid's normal map, else MaterialX noise) read at the
+- **Reflections**: the material's own (roughness `look.roughness`, metalness 0): the sky and the environment (the
+  screen-space reflections are drawn into opaque surfaces only).
+- **Normals**: the waves' normal plus a detail pattern (the fluid's normal map, else the engine's own) read at the
   surface point × `normalTiling` twice, half of `FLUID_FLOW_PERIOD_S` (2 s) apart, each dragged by (flow.xz ·
-  stretch + drift) over its period and restarting at weight 0; its xy × `normalScale` bends tops only.
+  stretch + drift) over its period and restarting at weight 0; its xy × `normalScale` bends tops only. A pixel shows
+  it by its footprint on the wave's own slope (shorter where that leans to the eye), the engine's as 1.5 repeats long, a
+  map's waves as half of one.
+- **The engine's own pattern** (three-adapter `fluid-pattern.ts`): three values of gradient noise over the water's two
+  ways and time (a cell each 13 s), read from a tile made once a page: 32 cells a side by 2 of time, meeting itself at
+  every end, 192² × 8 texels of RGBA8 (1.1 MB). Worked out at the pixel it was over half of all a water pixel took. The
+  near water reads it as a cubic B-spline over 4² texels in four reads a layer (a plain read's facets would show in what
+  the water mirrors), the far water, whose pixels are as wide as a texel, in one. The two layers read it turned 0.46 and
+  −0.87 rad from the world's axes, so its repeats lie in no rows.
 - **Ripples**: the ripple field round the camera (three-adapter `fluid-ripples.ts`; never stored) read at the
   pixel's ground point: its normal n_r gives the slope s = (n_r.x, n_r.z) / n_r.y × `foam.interaction` on tops, added
   to the normal; its height × `foam.interaction` is the graph's ripple height. Pixels only (the vertices lie 0.5 m
@@ -281,7 +303,9 @@ pattern with the page's scroll), the tier's terms (the lighting tier table's `fl
   interaction field changes or for 5 s after a splash or the last press, and only while a fluid is drawn. The texel's
   size and the wave's numbers are the same at every tier.
 - **Foam**: max(shore band, fast flow, ripples) × the pattern's breakup on tops: the band 1 − smoothstep(0, shoreWidth ·
-  (0.65 + 0.35 sin(1.3 t − 2.5 shore)), shore) (the lapping; a mesh's shore is its vertical depth), the flow
+  (0.65 + 0.35 sin(1.3 t − 2.5 shore)), shore) (the lapping; a voxel liquid's shore is the farther of its cells'
+  distance and its depth there, a mesh's its vertical depth; a band narrower than the pixel's footprint is drawn as
+  wide as that, by the share of it the band fills), the flow
   smoothstep(threshold, 2 · threshold + 0.1, |flow|), the ripples smoothstep(0.2, 0.6, |s|) (where things move); foam covers 90 % in white 0.85.
 - **Glow**: glow × deep, added unlit; the light volume's glow grids write a glowing liquid's cells as its entry so
   the voxel surfaces' emissive rule (open cells beside it glow, its faces are emitters) covers it.
@@ -1211,33 +1235,60 @@ tops from the chunks the nodes read, `@thirdlight/voxel` `far-liquid-build.ts`),
 (`voxel-far-liquid-build.ts`); a cache without it is built again. The world's **sea mask** (`sea.bin`, W3) lies in the
 same folder and ships with the cache.
 
-**The far fluid draw (49b.3)**: the far field reads a brick node's channel entry with its node (a read past
-`FAR_LIQUID_LEVELS`), the far brick job decodes it into rectangles of one height, liquid and depth band (`farLiquidRects`:
-runs along x merged down z; a band a doubling of metres, eight in all; each rectangle carries its four corners' depths,
-the mean of the same liquid's columns touching each, a bank strip's outer corners 0) beside its bricks, and the node's draw carries them; a node of water and air only (its bricks
-empty: bricks skip media) draws its surface alone. The page draws them (three-adapter `voxel-far-liquid.ts`,
-`FarLiquidView`, owned by the far view) as flat quads at the surface, grouped by 8 × 8 node columns of a level (one
-draw a group), opaque, in the main scene beside the far shade and sorted against it by depth: the far draws' depth
-(`farClipPosition`, never pushed behind the near field), the scene's lights and environment at the liquid's roughness
-(the sky reflected; no light volume read), its colour by depth, mix(shallow, deep, 1 − e^(−absorption × depth)) with
-the corners' depths interpolated (the near shader's falloff over the vertical depth), and its glow × the deep colour
-(the near fluid's block, `VoxelFluidLooks.farLook`), the scene's fog, the surface's own up normal (no waves, ripples or refraction). It is
-hidden in the chunks the near field draws at level 0 (the near cover's level mask at level 0, where the fluid shader draws the
-liquid itself) and drawn everywhere else a far node is, over the coarser near rings' ground too (they draw no
-liquid). Each rectangle is carried one column of its level further on a side, in strips of the columns beside it,
-where the node's own ground (its bricks) lies under the surface at the column's middle and stands at or above it at
-the column's outer edge (`farLiquidBankRects`, made in the far brick job; drawn only, the channel unchanged), so the
+**The far fluid draw (49b.3; its look and the hand-over 2026-12-26)**: the far field reads a brick node's channel entry
+with its node (a read past `FAR_LIQUID_LEVELS`), the far brick job decodes it into rectangles of one height, liquid and
+depth band (`farLiquidRects`: runs along x merged down z; a band a doubling of metres, eight in all; each rectangle
+carries its four corners' depths, the mean of the same liquid's columns touching each, a bank strip's outer corners 0)
+beside its bricks, and the node's draw carries them; a node of water and air only (its bricks empty: bricks skip media)
+draws its surface alone. Each rectangle is carried one column of its level further on a side, in strips of the columns
+beside it, where the node's own ground (its bricks) lies under the surface at the column's middle and stands at or above
+it at the column's outer edge (`farLiquidBankRects`, made in the far brick job; drawn only, the channel unchanged), so the
 far ground hides the strip by depth: no square edge or gap at a far shore, no flat shelf over a drop (a fall's step, a
 thin rim, the world's edge) or past the node's own columns, and no strip a hair under flat ground already over the
-surface at the column's middle (from far it is drawn through it: a pond sunk under the grass a square plate). At the detail ring's edge the two meet on a chunk face: the near surface exact, the far one rounded to an
-eighth of its node's cell (0.25 m at 2 m), in the flat look. Fine nodes (levels 0–1) and the mesh fallback draw no
-far water. The sea is drawn where far nodes are (to the world's edge) and past them (`FarSeaView`, voxel-far-sea.ts):
-the far source's sea (`FarNodeSource.sea`: its spec, mask and the region columns with files) goes to the page with the
-far change that finds it changed (`FarDrawWire.sea`, `farSeaWire`: the mask's box and the gap rectangles, the sea
-columns of region columns no file covers); the page lays them out as far rectangles at the sea's level, deep (no bed),
-with four quads round the box to `FAR_DEPTH_MAX_M` past it, and the far water draws them in its own groups with the same
-geometry, program and cover test. A far rectangle of the sea's liquid within one height step (an eighth of its cell)
-of the level is drawn at the level, at draw time only.
+surface at the column's middle (from far it is drawn through it: a pond sunk under the grass a square plate).
+- **Draws** (three-adapter `voxel-far-liquid.ts`, `FarLiquidView`, owned by the far view): one liquid is one buffer of
+  rectangles, an instance each (its ground, its corners' depths, its height, its bed's fall, how far its height may be
+  off), written again in place by a far change, however many nodes hold it. It is drawn twice: its **deep** part, what no
+  eye sees through (max(absorption, scattering) × the stored depth along the view ray > −ln 0.012), opaque, after the
+  ground (render order 2), so the depth pyramid culls what lies under it; and the **clear** rest, blended as near water,
+  right after it (−0.5). A rectangle with no pixel of a part goes in the vertex stage (`farFluidRectHolds`). A liquid with
+  a graph is one part, blended. Every program is made with the first water of its liquid and built ahead.
+- **Look** (`fluid-far-shader.ts`): the fluid shader's own functions at a pixel over a flat face: the waves in the normal
+  alone (above), the pattern, the colours by depth, the shore's foam, the glow, the refraction where the tier has it, the
+  scene's lights, shadows and fog, and the view from below; no flow (none is stored) and no ripple field. Its **shore** is
+  its depth over its bed's fall, held to 0.04 … 1 m a metre: the fall its rectangle's, or what the scene's depth says
+  from pixel to pixel where that is read, at most 2.5 times the rectangle's and 0.05 more.
+- **Two sides.** Where the near field draws the ground (its coarser rings, and its level-0 chunks past the hand-over) the
+  face writes the camera's own depth, a hair behind its place, and reads what lies under it from the scene's depth, so the
+  waterline is the drawn ground's; over the far field's ground it writes the far draws' depth (`farClipPosition`, never
+  pushed behind the near field) and takes the stored bed's. A rectangle has a quad for each, a pixel is one's, and one
+  clear of the near cover drops the near side's (`farClipPositionBeside`, `FarCover.drawn`, `FarCover.meets`).
+- **Waves of its own** (`fluid-far-waves.ts`), by the distance in ends of the near water (60 m where it has none): from 1
+  to 3.5 each wave bends by up to 0.7 of the longest, stands higher and lower in groups (± 85 %) and in patches (− 45 % at
+  most); from 0.95 to 2 half of their height goes over to a **chop**, a tile of 60 crossing waves (128² texels, 9 waves a
+  side, slopes of spread 1) read at the two sizes nearest 5 footprints a wave, from 3 m up (each size turned and run its
+  own way with the wind), 1.35 times as steep as one of the fluid's waves, less past 2.5 of its wavelengths. So a wide view
+  of the sea shows no rows of the same few waves, and a calm liquid stays calm.
+- **Heights.** The channel keeps a surface to an eighth of its node's cell. A rectangle within one such step of a level
+  its liquid is known to lie at is drawn at it: the sea's level, and those the near field's water was seen to lie at
+  (`FarLiquidView.know`, the last 64 a liquid), at draw time only.
+- **The hand-over** (`fluid-band.ts`, `voxel-fluid-handover.ts`): the near water ends E metres from the eye over the
+  ground: 0.96 of the detail ring at most, and a metre short of every side a chunk's water reaches whose neighbour the
+  near field does not draw at level 0 (the ring's ragged rim, whatever has not streamed in). E comes in at once and goes
+  out by 25 m/s. From 0.7 E to 0.88 E the near waves sink to the level, going over into the normal; from there to E the
+  near water's pixels go by the fades' dither, and the far water draws exactly those. Only water the far field holds gives
+  way: each top's vertices are looked up in the rectangles over them (a vertex attribute, 0.3 m of slack, again after a far
+  change, four chunks a frame); a brook narrower than the channel's columns, or water under a bridge, stays to its chunks'
+  edges. A chunk whose water is all past E is not drawn. The far water is hidden in level-0 chunks up to there (the near
+  cover's level mask).
+Fine nodes (levels 0–1) and the mesh fallback draw no far water. The sea is drawn where far nodes are (to the world's
+edge) and past them (`FarSeaView`, voxel-far-sea.ts): the far source's sea (`FarNodeSource.sea`: its spec, mask and the
+region columns with files) goes to the page with the far change that finds it changed (`FarDrawWire.sea`, `farSeaWire`:
+the mask's box and the gap rectangles, the sea columns of region columns no file covers); the page lays them out as far
+rectangles at the sea's level, deep (no bed), with rings of rectangles round the box to `FAR_DEPTH_MAX_M` past it (the
+innermost 256 m wide, each twice as wide as the one inside it, their pieces about as long as they are wide), in the same
+buffer as the rest of its liquid. A far face with corners on both sides of the camera keeps all of it in front of the
+camera: behind it the far depth goes on as the straight line it is near it (`farClipZOf`, far-depth.ts).
 
 ---
 

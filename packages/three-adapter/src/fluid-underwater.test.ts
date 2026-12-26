@@ -104,7 +104,7 @@ describe('the view under a fluid', () => {
     for (const tier of ['low', 'high'] as const) {
       const m = new MeshStandardNodeMaterial();
       const u = new FluidUniforms();
-      applyFluidShader(m, u, voxelFluidSurface(), stillEnv(), LIGHTING_TIER_SETTINGS[tier].fluid);
+      applyFluidShader(m, u, voxelFluidSurface(TSL.vec2(0, 0)), stillEnv(), LIGHTING_TIER_SETTINGS[tier].fluid);
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m);
       scene.add(mesh);
       const wgsl = wgslOf(wgslRenderer(), scene, mesh);

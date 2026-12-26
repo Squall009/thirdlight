@@ -421,6 +421,14 @@ export function drawnLevelsOf(draws: VoxelWorldDraws | (() => VoxelWorldDraws), 
   return { at: (world, x, y, z) => cover(world)?.levelAt(x, y, z), version: (world) => cover(world)?.version, setDrawEnds: (of, tints) => d().setDrawEnds(of, tints ?? coverTints?.()), nearReach: (x, y, z) => nearReachOf(d().fars(), x, y, z) };
 }
 
+/** Each world's near water handed over to its far water round the eye as it is now (voxel-fluid-handover.ts). True: a picture changes with it. */
+function handWater(worlds: Iterable<WorldDraw>, looks: VoxelFluidLooks, eye: readonly number[] | null, now: number): boolean {
+  if (eye !== null) looks.setEye(eye[0]!, eye[2]!);
+  let changed = false;
+  for (const w of worlds) if (!w.shared) changed = w.view.handover?.frame(eye, now) === true || changed;
+  return changed;
+}
+
 /** A view's liquid, near and far, hidden as the measurement has it now (a world made while it is hidden starts hidden). */
 function liquidHiddenIn(view: VoxelChunkView, hidden: boolean): void {
   view.liquids.setHidden(hidden);
@@ -578,6 +586,7 @@ export class VoxelWorldDraws {
       const d = of(name);
       w.surface.pieceTint.setEnd(d?.piecesEndM ?? NO_PIECES_END_M, d?.fadeBandShare ?? 0);
       w.surface.setCoverReach(d?.coverReachM ?? NO_PIECES_END_M);
+      if (w.view.handover !== null) w.view.handover.ringM = d?.coverReachM ?? null;
       if (coverTints !== undefined) w.surface.setCoverTints(coverTints);
     }
   }
@@ -785,6 +794,7 @@ export class VoxelWorldDraws {
     }
     // The far fog is handed over at the window's edge as it stands now (none: every far box drawn whole).
     for (const w of this.worlds.values()) if (!w.shared) w.view.farGasFrame();
+    if (this.fluidLooks !== null && handWater(this.worlds.values(), this.fluidLooks, eye, now)) this.opts.applied?.();
     // Cover keeps to the memory the drawn level's tier gives it (the memory budget table's `voxelCover` entry).
     this.opts.cover?.()?.setBudget(memoryBudgetBytes(this.opts.residency?.level() ?? {}, 'voxelCover'));
     this.looks.frame(now);

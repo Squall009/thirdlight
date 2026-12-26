@@ -34,7 +34,7 @@ describe('the fluid shader', () => {
     const scene = litScene();
     const programs = (['low', 'medium', 'high'] as const).map((tier) => {
       const m = new MeshStandardNodeMaterial();
-      applyFluidShader(m, new FluidUniforms(), voxelFluidSurface(), stillEnv(), LIGHTING_TIER_SETTINGS[tier].fluid);
+      applyFluidShader(m, new FluidUniforms(), voxelFluidSurface(TSL.vec2(0, 0)), stillEnv(), LIGHTING_TIER_SETTINGS[tier].fluid);
       const mesh = new THREE.Mesh(liquidGeometry(part)!.geometry, m);
       scene.add(mesh);
       return wgslOf(r, scene, mesh);
@@ -47,10 +47,10 @@ describe('the fluid shader', () => {
     // The low tier (no refraction) reads no copy of the scene's colour; medium and high read one.
     expect(LIGHTING_TIER_SETTINGS.low.fluid.refraction).toBe(false);
     expect(colourTextures(programs[1]!)).toBe(colourTextures(programs[0]!) + 1);
-    // Its vertex stage sums the tier's rows of the wave set (a sine and a cosine a row): low four, medium eight.
+    // Both its stages sum the tier's rows of the wave set (a sine and a cosine a row): low four, medium eight.
     const trig = (p: string): number => (p.match(/\b(sin|cos)\(/g) ?? []).length;
     expect([LIGHTING_TIER_SETTINGS.low.fluid.waveRows, LIGHTING_TIER_SETTINGS.medium.fluid.waveRows]).toEqual([4, 8]);
-    expect(trig(programs[1]!) - trig(programs[0]!)).toBe(2 * (8 - 4));
+    expect(trig(programs[1]!) - trig(programs[0]!)).toBe(2 * 2 * (8 - 4));
     expect(programs[2]).toBe(programs[1]);
   });
 

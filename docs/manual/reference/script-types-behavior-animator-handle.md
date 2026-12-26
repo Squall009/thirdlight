@@ -562,6 +562,12 @@ export interface BehaviorCharacter {
    */
   impulse(velocity: readonly [number, number, number], entityId?: string): boolean;
   /**
+   * Have a player character let go of the ledge or wall it holds, at its next move (`entityId`, absent: the first player controller): it falls from where it is, and holds nothing for a moment. A game's own rule for how long hands hold (stamina, a wet rope) calls it; what it holds is in `ctx.physics.characterState().parkour`. A character that holds nothing is not changed. False without that character.
+   * @graphNode Let go of ledge
+   * @graphLabel entityId player
+   */
+  letGo(entityId?: string): boolean;
+  /**
    * Put a player character at `position` [x, y, z] (m; on a plane, its coordinate along the plane's normal is the plane's) from rest, facing `facing` degrees about +Y (0 faces +Z, 90 faces +X; absent: it keeps its way) — a `character_place` after this step's intent phase (called in a later phase: the next step's). It ends a walk under way. False without that character or for a bad point.
    * @graphNode Place character at
    * @graphLabel entityId player
@@ -984,134 +990,4 @@ export type BehaviorIntent = ControlMoveIntent | ControlJumpIntent | TransformIn
 ```ts
 /** The `ctx.log` levels. */
 export type BehaviorLogLevel = 'info' | 'warn' | 'error';
-```
-
-<a id="script-type-behavior-camera"></a>
-## `BehaviorCamera`
-
-```ts
-/**
- * `ctx.camera` — the virtual cameras (the `virtualCamera`
- * component): which is live, their rig values, shake and screen↔world
- * projection. Changes take effect at the end of the step (the camera brain
- * resolves the live camera after every script has run); reads and the
- * projection use the camera as resolved at the end of the previous step.
- * The projection uses normalized screen coordinates — x 0 (left) to 1
- * (right), y 0 (top) to 1 (bottom) — and the viewport aspect the host
- * reports.
- */
-export interface BehaviorCamera {
-  /**
-   * Enable a virtual camera and bring it in front of the cameras of its priority (it goes live unless a higher priority is enabled). `false` when there is no such camera.
-   * @graphNode Activate camera
-   * @graphLabel cameraId camera
-   */
-  activate(cameraId: string, options?: CameraBlendOptions): boolean;
-  /**
-   * Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
-   * @graphNode Deactivate camera
-   * @graphLabel cameraId camera
-   */
-  deactivate(cameraId: string, options?: CameraBlendOptions): boolean;
-  /**
-   * Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
-   * @graphNode Set camera priority
-   * @graphLabel cameraId camera
-   */
-  setPriority(cameraId: string, priority: number): boolean;
-  /**
-   * Point a camera at another target entity ('' for none).
-   * @graphNode Set camera target
-   * @graphLabel cameraId camera
-   * @graphLabel entityId target
-   */
-  setTarget(cameraId: string, entityId: string): boolean;
-  /**
-   * Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset, how fast it turns (rotateSpeed: degrees a second at full input; pointerSpeed: degrees for 100 pixels of mouse movement), and a first person camera's lean (−1 left to 1 right; null gives it back to its lean action).
-   * @graphNode Set camera rig
-   * @graphLabel cameraId camera
-   */
-  set(
-    cameraId: string,
-    params: {
-      distance?: number;
-      yaw?: number;
-      pitch?: number;
-      progress?: number;
-      railSpeed?: number;
-      fovY?: number;
-      letterbox?: number;
-      point?: readonly number[];
-      targetOffset?: readonly number[];
-      rotateSpeed?: number;
-      pointerSpeed?: number;
-      lean?: number | null;
-    },
-  ): boolean;
-  /**
-   * Turn a camera by whole steps (an orbit-a-point camera: its turn step; positive turns left).
-   * @graphNode Turn camera
-   * @graphLabel cameraId camera
-   * @graphDefault steps 1
-   */
-  turn(cameraId: string, steps: number): boolean;
-  /**
-   * Shake the view: up to `amplitude` metres (and `rotation` degrees), `frequency` times a second (default 8), fading out over `seconds`. Seeded: the same run shakes the same way (`seed` picks another pattern).
-   * @graphNode Shake camera
-   * @graphDefault amplitude 0.2
-   * @graphDefault seconds 0.5
-   * @graphDefault frequency 8
-   * @graphDefault rotation 0
-   * @graphDefault seed 0
-   */
-  shake(amplitude: number, seconds: number, frequency?: number, rotation?: number, seed?: number): void;
-  /**
-   * Kick the view and let it swing back within `seconds` (default 0.3): a shot's recoil, a blow. `up`, `side` (to the right) and `roll` (tilted to the right) are degrees at its height, an eighth of the way in. Kicks add up. What a script aims through the view (`screenToRay`) goes where the kicked view looks. For a recoil the player has to pull back down, turn the camera itself too (`set` its pitch). `false` for a wrong argument.
-   * @graphNode Kick camera
-   * @graphDefault up 1
-   * @graphDefault side 0
-   * @graphDefault seconds 0.3
-   * @graphDefault roll 0
-   */
-  kick(up: number, side?: number, seconds?: number, roll?: number): boolean;
-  /**
-   * Change see-through (each field optional; the rest stay as the project or an earlier call set them): what stands between the camera and a subject thins to a dither in a soft circle round it. Whether it is on is the live camera's choice (its occlusion mode) until a call names `enabled`, which then holds over every camera; `enabled: null` gives it back to the cameras. `subjects` are entity ids (as many as you like; the view fades round the nearest few); null or an empty list goes back to the live camera's target. Radius and softness are shares of the view's height and of the radius, maxFade stays below 1, depthMargin is metres nearer the camera than the subject's body along each pixel's own view ray, fadeTime seconds, padding the metres the camera-to-body volume is widened by when the subject's occluders are found (only what stands in that volume fades). Lasts until the next call or a new run. `false` (nothing changed) for a wrong argument.
-   * @graphNode Set see-through
-   * @graphDefault enabled true
-   */
-  setSeeThrough(params: { enabled?: boolean | null; subjects?: readonly string[] | null; radius?: number; softness?: number; maxFade?: number; depthMargin?: number; fadeTime?: number; padding?: number }): boolean;
-  /**
-   * The live virtual camera, or null while none is (the view holds the default pose).
-   * @graphPure
-   * @graphNode Live camera
-   */
-  live(): string | null;
-  /**
-   * A blend between two cameras is in progress.
-   * @graphPure
-   * @graphNode Camera blending
-   */
-  blending(): boolean;
-  /**
-   * A virtual camera's live rig values, or null when there is no such camera.
-   * @graphPure
-   * @graphNode Camera state
-   * @graphLabel cameraId camera
-   */
-  get(cameraId: string): BehaviorCameraState | null;
-  /**
-   * Where a world point appears on screen (x, y 0–1 from the top left), how far in front of the camera it is, and whether it is in view.
-   * @graphPure
-   * @graphNode World to screen
-   */
-  worldToScreen(position: readonly number[]): { x: number; y: number; depth: number; onScreen: boolean };
-  /**
-   * The ray from the camera through a screen point (x, y 0–1 from the top left): its origin and unit direction.
-   * @graphPure
-   * @graphNode Screen to ray
-   * @graphDefault x 0.5
-   * @graphDefault y 0.5
-   */
-  screenToRay(x: number, y: number): { origin: readonly [number, number, number]; direction: readonly [number, number, number] };
-}
 ```

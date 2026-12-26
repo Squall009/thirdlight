@@ -498,6 +498,9 @@ export {
   type SwitchComponent,
   type TriggerComponent,
 } from './blocks';
+// What of a scene a character may hold and jump over, and what its controller does with it.
+export { CLIMB_EDGE_MAX_Y, CLIMB_MARK_DEFAULTS, CLIMB_MARK_FIELDS, CLIMB_SIDE_MAX_Y, CLIMB_TOP_MIN_Y, LEDGE_FIELDS, LEDGE_LENGTH, climbMarkOf, type ClimbMark, type LedgeComponent } from './climb-marks';
+export { CONTROLLER_PARKOUR_FIELDS, CONTROLLER_PARKOUR_LIMITS, DEFAULT_CONTROLLER_PARKOUR, PARKOUR_TAKES, controllerParkourOf, type ControllerParkourSettings, type ParkourTake } from './controller-parkour';
 // The one counter-name rule (scripts, collectibles and the save loader).
 export { COUNTER_NAME_RE, COUNTER_NAME_RULE, isCounterName } from './counter-names';
 // The generic node-graph model and the registered graph kinds.
@@ -972,7 +975,7 @@ export * from './wind';
 // The wind's gust pattern: its bytes, its scroll and how they are read (the renderer's and the simulation's one rule).
 export * from './wind-gust';
 // The fluid's waves: one function for the simulation and the fluid shader.
-export { flatWave, NUMBER_MATH, WAVE_SET, waveAt, waveFraction, waveFractions, waveHeightAt, waveHeightScale, waveSum, type FluidWaves, type WaveAnswer, type WaveInputs, type WaveMath, type WaveRow, type WaveSum, type WaveWind } from './fluid-waves';
+export { flatWave, NUMBER_MATH, WAVE_SET, waveAt, waveFraction, waveFractions, waveHeightAt, waveHeightScale, waveSum, type FluidWaves, type WaveAnswer, type WaveInputs, type WaveLine, type WaveMath, type WaveRow, type WaveSum, type WaveWind } from './fluid-waves';
 export { effectGraphOfChains, type EffectBlock, type EffectChains } from './effect-chains';
 export { FLUID_EFFECT_IDS, FLUID_EFFECT_SPRITE, FLUID_EFFECTS, type FluidEffectKind } from './fluid-effects';
 export * from './interactor';

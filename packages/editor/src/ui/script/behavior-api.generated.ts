@@ -626,6 +626,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Add `velocity` [x, y, z] (m/s, each at most 100 either way) to a player character's velocity at its next move (`entityId`, absent: the first player controller) — a push, a launch, a knock back or a bounce; its own acceleration then brings i"
     },
     {
+      "name": "letGo",
+      "kind": "method",
+      "detail": "(entityId?: string | undefined): boolean",
+      "doc": "Have a player character let go of the ledge or wall it holds, at its next move (`entityId`, absent: the first player controller): it falls from where it is, and holds nothing for a moment. A game's own rule for how long hands hold (stamina,"
+    },
+    {
       "name": "place",
       "kind": "method",
       "detail": "(position: readonly [number, number, number], facing?: number | undefined, entityId?: string | undefined): boolean",
@@ -3737,6 +3743,36 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "boolean"
     }
   ],
+  "CharacterParkourState": [
+    {
+      "name": "move",
+      "kind": "property",
+      "detail": "ParkourMove"
+    },
+    {
+      "name": "object",
+      "kind": "property",
+      "detail": "string",
+      "doc": "The object it holds or passes over (a voxel world's cells: their body's id, as for the ground)."
+    },
+    {
+      "name": "progress",
+      "kind": "property",
+      "detail": "number",
+      "doc": "How much of the move is done (0–1); a hang and a climb last as long as it holds on: 0."
+    },
+    {
+      "name": "along",
+      "kind": "property",
+      "detail": "number",
+      "doc": "How fast it moves along what it holds, to its right positive, and up it (m/s)."
+    },
+    {
+      "name": "up",
+      "kind": "property",
+      "detail": "number"
+    }
+  ],
   "CharacterState3D": [
     {
       "name": "position",
@@ -3756,7 +3792,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "grounded",
       "kind": "property",
       "detail": "boolean",
-      "doc": "Standing on something."
+      "doc": "Standing on something (not while it holds on with its hands or passes over something: `parkour`)."
     },
     {
       "name": "contacts",
@@ -3788,7 +3824,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "climbing",
       "kind": "property",
       "detail": "boolean",
-      "doc": "Climbing onto a ledge (input is ignored until it is up)."
+      "doc": "Holding a ledge or a wall, or climbing onto or over something (what it does is in `parkour`)."
     },
     {
       "name": "swimming",
@@ -3813,6 +3849,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "number",
       "doc": "The way it faces, in degrees about the up axis (0: +Z)."
+    },
+    {
+      "name": "parkour",
+      "kind": "property",
+      "detail": "CharacterParkourState | null",
+      "type": "CharacterParkourState",
+      "doc": "What it does with its hands: the ledge, wall or obstacle it holds or passes (null: nothing)."
     }
   ],
   "CharacterState3D.contacts": [
@@ -4131,6 +4174,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "The velocity (m/s) scripts' `ctx.character.impulse` calls add at this controller phase (summed; absent: none)."
     },
     {
+      "name": "letGo",
+      "kind": "property",
+      "detail": "boolean | undefined",
+      "optional": true,
+      "doc": "A script's `ctx.character.letGo`: it lets go of the ledge or wall it holds at this controller phase (absent: it does not)."
+    },
+    {
       "name": "characterYaw",
       "kind": "property",
       "detail": "number | undefined",
@@ -4265,8 +4315,8 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
     {
       "name": "stageCharacterMove",
       "kind": "method",
-      "detail": "(entityId: string, delta: Vec2): void",
-      "doc": "Controller phase only; a second stage for one entity is `duplicate_move`."
+      "detail": "(entityId: string, delta: Vec2, held?: boolean | undefined): void",
+      "doc": "Controller phase only; a second stage for one entity is `duplicate_move`. `held`: its hands hold it (it hangs, climbs, is pulled up), so it goes where it is moved and no floor close under it draws it down."
     },
     {
       "name": "characterResult",
@@ -4704,6 +4754,26 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Metres the volume from the camera to a subject's body is widened by when its occluders are found (absent: `SEE_THROUGH_DEFAULTS.padding`)."
     }
   ],
+  "Readonly<Required<ClimbMark>>": [
+    {
+      "name": "ledges",
+      "kind": "property",
+      "detail": "boolean",
+      "doc": "The edges along its top can be grabbed (absent: true)."
+    },
+    {
+      "name": "walls",
+      "kind": "property",
+      "detail": "boolean",
+      "doc": "Its sides can be climbed (absent: false)."
+    },
+    {
+      "name": "vault",
+      "kind": "property",
+      "detail": "boolean",
+      "doc": "A character jumps over it where it is low enough (absent: true)."
+    }
+  ],
   "Readonly<{ position: readonly [number, number, number]; rotation: readonly [number, number, number, number]; scale: readonly [number, number, number]; }>": [
     {
       "name": "position",
@@ -5043,6 +5113,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "GameDataJson",
       "doc": "The game's own data (null: none), never read by the engine."
+    },
+    {
+      "name": "climb",
+      "kind": "property",
+      "detail": "Readonly<Required<ClimbMark>> | null",
+      "type": "Readonly<Required<ClimbMark>>",
+      "doc": "What a character may hold of its cells (null: not marked)."
     }
   ],
   "VoxelRayHit": [

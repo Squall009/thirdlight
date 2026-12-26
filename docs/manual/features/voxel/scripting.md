@@ -6,7 +6,7 @@ ground to load, reacts to changes, and keeps the player's changes in the
 game's save. The calls:
 [`ctx.voxels`](../../reference/script-api.md#ctx-voxels) and its types
 [`BehaviorVoxels`](../../reference/script-types-behavior-animator-handle.md#script-type-behavior-voxels),
-[`BehaviorVoxelWorld`](../../reference/script-types-pointer-sample.md#script-type-behavior-voxel-world).
+[`BehaviorVoxelWorld`](../../reference/script-types-behavior-shell.md#script-type-behavior-voxel-world).
 
 `ctx.voxels` reaches the worlds of the loaded scenes (a scene names a world
 with a `voxelWorld` component). Its own calls act on the **first world
@@ -272,7 +272,7 @@ for (const a of ctx.voxels.paths) if (a.path === state.asked) {
 ## Surfaces: `surfaceAt`
 
 `surfaceAt(x, y, z)` answers what the surface under a point is, from the
-voxels alone: a [`VoxelSurface`](../../reference/script-types-control-jump-intent.md#script-type-voxel-surface),
+voxels alone: a [`VoxelSurface`](../../reference/script-types-voxel-portal-info.md#script-type-voxel-surface),
 or `null` where there is no surface there or the world is not loaded there.
 The surface is the one the point is on, in, or up to 2 m over; water and gas
 are passed whatever their depth, so a swimmer's position reads the lake's
@@ -315,10 +315,11 @@ the pointer.
 
 `materialAt(x, y, z)` gives the material record of the voxel at a point,
 `materialOf(id)` the one a voxel material id is: `{id, materialId, name,
-use, kit, physical, gameData}`, with the physics resolved against the
+use, kit, physical, gameData, climb}`, with the physics resolved against the
 material's profile (`physical.density`, `friction`, `restitution`, and
 `flowRate` for liquids) and the game's own `gameData` (the material's keys
-over its profile's), as the build ships them. Null where the world is not
+over its profile's), as the build ships them, and what may be
+[climbed](../climbing.md) of its cells (`climb`, null: not marked). Null where the world is not
 loaded, the cell is air, or no material in the build has that id. The
 engine never reads `gameData`: it is yours (a footstep sound, how many hits
 a block takes).

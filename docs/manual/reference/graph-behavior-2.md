@@ -656,6 +656,7 @@ Outputs:
 - Intents character enabled (`api.intents.characterEnabled`): The committed `character_enable` value, or null.
 - Intents character stance (`api.intents.characterStance`): The stance a script's `ctx.character.setStance` puts the character in (absent: none asked for).
 - Intents impulse (`api.intents.impulse`): The velocity (m/s) scripts' `ctx.character.impulse` calls add at this controller phase (summed; absent: none).
+- Intents let go (`api.intents.letGo`): A script's `ctx.character.letGo`: it lets go of the ledge or wall it holds at this controller phase (absent: it does not).
 - Intents character yaw (`api.intents.characterYaw`): The yaw (radians about +Y, 0 facing +Z) a placement this step faces (a spawn's yaw; absent: as it was).
 - Intents input held (`api.intents.inputHeld`): True when a cutscene holds the character or a walk drives it this step: the player's input, its climb input included, does not reach it (absent: not held).
 - Intents controllers (`api.intents.controllers`): The further player controllers' channels this step, by their object's id (present only when an intent, an impulse or a placement named one; the fields above are the first controller's). Read them with `controllerIntents`.
@@ -790,6 +791,16 @@ Outputs:
 - `x` (number)
 - `y` (number)
 - `z` (number)
+- `found` (boolean)
+
+<a id="node-behavior--api-intents-let-go"></a>
+### Intents let go (`api.intents.letGo`)
+
+A script's `ctx.character.letGo`: it lets go of the ledge or wall it holds at this controller phase (absent: it does not).
+
+Outputs:
+
+- `value` (boolean)
 - `found` (boolean)
 
 <a id="node-behavior--api-intents-character-yaw"></a>

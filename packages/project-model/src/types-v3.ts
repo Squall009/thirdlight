@@ -268,6 +268,9 @@ export interface EntityComponentsV3 extends EntityComponentsV2 {
   /** v4 only: a network identity, and motion from a server's snapshots or paths. */
   netObject?: import('./blocks').NetObjectComponent;
   netTransform?: import('./blocks').NetTransformComponent;
+  /** v4 only: what of the object a character may hold and jump over, and a ledge placed by hand. */
+  climbable?: import('./climb-marks').ClimbMark;
+  ledge?: import('./climb-marks').LedgeComponent;
   playerSpawn?: PlayerSpawnComponent;
   light?: LightComponent;
   surface?: SurfaceComponent;

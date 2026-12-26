@@ -43,7 +43,7 @@ function push3Of(move: [number, number], player: { x: number; y: number }, shape
   curr.set('player-0001', { position: [player.x, player.y, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
   const blocks = new GameplayBlocks(host, [entity]);
   blocks.beforeStep(1);
-  const [x, y, z] = blocks.carryDelta3('player-0001');
+  const [x, y, z] = blocks.carry.of('player-0001');
   return [x, y, z];
 }
 

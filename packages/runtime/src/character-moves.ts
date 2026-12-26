@@ -5,10 +5,10 @@
  */
 import type { ControllerStance } from '@thirdlight/project-model';
 
-import { actionAxis } from './actions';
+import { actionAxis, actionPhase } from './actions';
 
 import type { ControllerIntents } from './intents';
-import type { CharacterMoveResult3D, PhysicsVec3 } from './ports';
+import type { CharacterMoveResult3D, CharacterParkourState, PhysicsVec3 } from './ports';
 import type { StepContext } from './types';
 
 /**
@@ -46,6 +46,8 @@ export interface Character3DStatus {
   readonly stance: ControllerStance;
   /** m: how tall its capsule is now. */
   readonly height: number;
+  /** The ledge, wall or obstacle it holds or passes (null: none). */
+  readonly parkour: CharacterParkourState | null;
 }
 
 /** One player controller of the module: its controller and transform phases, a run restart, its status. */
@@ -148,9 +150,9 @@ export function originOf(ctx: StepContext, charId: string): PhysicsVec3 {
  * input (a `control_move` intent, else the move action) turned by the live
  * camera's yaw when the move frame is `view`, else along the world axes.
  */
-export function moveOf(ctx: StepContext, intents: ControllerIntents, names: { readonly move: string; readonly run: string }, moveFrame: 'view' | 'world'): { dx: number; dz: number; run: boolean; inputX: number } {
+export function moveOf(ctx: StepContext, intents: ControllerIntents, names: { readonly move: string; readonly run: string }, moveFrame: 'view' | 'world'): { dx: number; dz: number; run: boolean; inputX: number; inputY: number } {
   const cm = intents.characterMove;
-  if (cm !== undefined && cm !== null) return { dx: cm.x, dz: cm.z, run: cm.run, inputX: cm.x };
+  if (cm !== undefined && cm !== null) return { dx: cm.x, dz: cm.z, run: cm.run, inputX: cm.x, inputY: -cm.z };
   const [ax, ay] = actionAxis(ctx.action, names.move);
   const mx = intents.move ?? ax;
   const my = intents.move !== null ? (intents.moveY ?? 0) : ay;
@@ -159,7 +161,13 @@ export function moveOf(ctx: StepContext, intents: ControllerIntents, names: { re
   const s = Math.sin(camYaw);
   const r = ctx.action.actions?.[names.run]?.p;
   // right = (cos, 0, −sin), forward = (−sin, 0, −cos): at yaw 0, x → +X and y → −Z.
-  return { dx: mx * c - my * s, dz: -mx * s - my * c, run: r === 'pressed' || r === 'held', inputX: mx };
+  return { dx: mx * c - my * s, dz: -mx * s - my * c, run: r === 'pressed' || r === 'held', inputX: mx, inputY: my };
+}
+
+/** Whether a character lets go of what it holds: its let-go action (null: it has none) pressed this step, or a script's `ctx.character.letGo`. */
+export function letsGo(ctx: StepContext, intents: ControllerIntents, action: string | null): boolean {
+  if (intents.letGo === true) return true;
+  return action !== null && intents.inputHeld !== true && actionPhase(ctx.action, action) === 'pressed';
 }
 
 /** The climb input — the climb action's value (or y), else the move action's y (a script's control_move: its y). */

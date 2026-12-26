@@ -57,10 +57,10 @@ export interface PhysicsBoundOverrun {
 /** The restricted view handed to modules in `StepContext`. */
 export interface PhysicsStepClient {
   /**
-   * Controller phase only; a second stage for one entity is `duplicate_move`.
+   * Controller phase only; a second stage for one entity is `duplicate_move`. `held`: its hands hold it (it hangs, climbs, is pulled up), so it goes where it is moved and no floor close under it draws it down.
    * @graphNode skip scripts never run in the controller phase
    */
-  stageCharacterMove(entityId: string, delta: Vec2): void;
+  stageCharacterMove(entityId: string, delta: Vec2, held?: boolean): void;
   /**
    * A player controller's result of the last completed step (`entityId`, absent: the first player controller), or `undefined` before the first step.
    * @graphPure
@@ -162,13 +162,34 @@ export interface PhysicsStepClient {
   pickAtPointer?(maxDistance?: number, filter?: PhysicsQueryFilter): PhysicsHit | null;
 }
 
+/**
+ * What a character does with its hands: `grab` (it catches an edge or a
+ * wall), `hang` (it holds an edge, still or moving along it), `corner` (it
+ * goes round a corner of what it holds), `climbUp` (onto a top), `jumpUp` (up
+ * a wall to an edge), `leap` (from one hold to the next), `wall` (it climbs a
+ * wall) or `vault` (over an obstacle or onto it).
+ */
+export type ParkourMove = 'grab' | 'hang' | 'corner' | 'climbUp' | 'jumpUp' | 'leap' | 'wall' | 'vault';
+
+/** What a character does with its hands now, as scripts read it. */
+export interface CharacterParkourState {
+  readonly move: ParkourMove;
+  /** The object it holds or passes over (a voxel world's cells: their body's id, as for the ground). */
+  readonly object: string;
+  /** How much of the move is done (0–1); a hang and a climb last as long as it holds on: 0. */
+  readonly progress: number;
+  /** How fast it moves along what it holds, to its right positive, and up it (m/s). */
+  readonly along: number;
+  readonly up: number;
+}
+
 /** The 3D player character's state (`ctx.physics.characterState`). */
 export interface CharacterState3D {
   /** Its origin (m). */
   readonly position: PhysicsVec3;
   /** How fast it moved in the last step (m/s; its actual motion, collisions included). */
   readonly velocity: PhysicsVec3;
-  /** Standing on something. */
+  /** Standing on something (not while it holds on with its hands or passes over something: `parkour`). */
   readonly grounded: boolean;
   /** What it touched: ground, a wall, its head, a slope too steep to walk. */
   readonly contacts: { readonly ground: boolean; readonly wall: boolean; readonly head: boolean; readonly steepSlope: boolean };
@@ -178,7 +199,7 @@ export interface CharacterState3D {
   readonly groundEntityId: string | null;
   /** Its controller is on (a script may switch it off). */
   readonly enabled: boolean;
-  /** Climbing onto a ledge (input is ignored until it is up). */
+  /** Holding a ledge or a wall, or climbing onto or over something (what it does is in `parkour`). */
   readonly climbing: boolean;
   /** It swims (in a fluid deep enough: its controller's swim depth). */
   readonly swimming: boolean;
@@ -188,6 +209,8 @@ export interface CharacterState3D {
   readonly height: number;
   /** The way it faces, in degrees about the up axis (0: +Z). */
   readonly facing: number;
+  /** What it does with its hands: the ledge, wall or obstacle it holds or passes (null: nothing). */
+  readonly parkour: CharacterParkourState | null;
 }
 
 /** Which objects a 3D query sees (every part optional; absent: all colliders). */
@@ -457,9 +480,12 @@ export interface PhysicsPort3D {
   /**
    * Stage a character's move for the next step. A world with several player
    * controllers names the further characters by their object (the init
-   * config's `characters`); absent: the first character.
+   * config's `characters`); absent: the first character. `held` (absent:
+   * false): its hands hold it, not its feet: it is swept against what is in
+   * its way as ever, but a floor close under it does not draw it down, and it
+   * takes no step up.
    */
-  stageCharacterMove(delta: PhysicsVec3, characterId?: string): void;
+  stageCharacterMove(delta: PhysicsVec3, characterId?: string, held?: boolean): void;
   /** Step the world once: every character sweeps its staged move; returns the first character's result. */
   step(): CharacterMoveResult3D;
   /** A further character's result of the last step (undefined: no such character, or before the first step). */
@@ -501,6 +527,12 @@ export interface PhysicsPort3D {
   overlap?(shape: OverlapShape3D, center: PhysicsVec3, rotation?: PhysicsQuat, filter?: PhysicsQueryFilter3D): string[];
   /** Query only — the clearance of a character's capsule (absent id: the first) if its origin were at `origin`. */
   characterClearance?(origin: PhysicsVec3, characterId?: string): CharacterClearanceResult3D;
+  /**
+   * Query only — the share (0–1) of `delta` a character's capsule (absent
+   * id: the first) moves, were its origin at `origin`, before it meets a
+   * collider (1: nothing is in the way; the characters are left out).
+   */
+  characterSweep?(origin: PhysicsVec3, delta: PhysicsVec3, characterId?: string): number;
   /** Re-place a character (its origin; absent id: the first) and return its clearance there; clears its motion caches. */
   placeCharacter?(origin: PhysicsVec3, characterId?: string): CharacterClearanceResult3D;
   /**
