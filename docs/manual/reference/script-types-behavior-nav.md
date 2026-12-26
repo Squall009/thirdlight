@@ -597,8 +597,11 @@ export interface BehaviorNet {
  * player, who drives its player controllers.
  *
  * A script on a player's character (or on anything under it) reads that
- * player's input as `ctx.input`; every other script reads the first local
- * player's there.
+ * player's input as `ctx.input`, and a call of it that names no player
+ * (`ctx.character.impulse(v)`, `ctx.lifecycle.respawn()`) means that
+ * character: a character's script needs no word about who plays it. Every
+ * other script reads the first local player's input and means the first
+ * player's character.
  */
 export interface BehaviorPlayers {
   /**
@@ -667,7 +670,7 @@ export interface BehaviorPlayers {
   leave(slot: number): boolean;
   /**
    * A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has
-   * that number. A script on the object then reads that player's input, and their camera follows it.
+   * that number. A script on the object then reads that player's input.
    * @graphNode Drive object
    * @graphLabel slot player
    * @graphDefault slot 1
@@ -1115,7 +1118,7 @@ export interface BehaviorModes {
  */
 export interface BehaviorLifecycle {
   /**
-   * Move a player character (a controller's object: `entityId`, absent: the first player controller) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn.
+   * Move a player character (a controller's object: `entityId`, absent: this script's own character, else the first player's) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn.
    * @graphNode Respawn player
    * @graphLabel spawnId spawn
    * @graphLabel entityId player

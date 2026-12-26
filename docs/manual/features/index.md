@@ -25,6 +25,7 @@ The pages, and the Deployment sections each took:
 | [gameplay.md](gameplay.md) | Gameplay blocks, Generic primitives, Scene transitions, impulses, facing, camera tracking, looks and event sounds, The game shell | done |
 | [scripting.md](scripting.md) | Timers and trigger events, Spawning prefabs, Loading assets by name, Script libraries and JSON data, The Console, `ctx.entity`, Callbacks, Random numbers, Script properties, The ground at a point | done |
 | [input.md](input.md) | Input actions, Pointer input and 3D queries, Input rebinding and glyphs | done |
+| [players.md](players.md) | — (new: several players in one game: settings, who drives what, devices, joining, scripts, tests) | growing |
 | [physics.md](physics.md) | The player's collision capsule, Simulation thread (worker), 3D physics, The 3D character | done |
 | [navigation.md](navigation.md) | — (new: ways through a level for scripts: who walks, what is in the way, ground to keep away from, costs) | growing |
 | [climbing.md](climbing.md) | — (new: climbing and parkour: marks on objects, placed ledges and voxel materials, the moves, scripts, costs) | growing |

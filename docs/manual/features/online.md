@@ -180,9 +180,10 @@ arrived and the messages sent (a secret by its length), with their steps;
 nothing drawn. `{command: "recordStop"}` ends it and files it in the game
 folder as `.thirdlight/recordings/<playSessionId>-<n>.json`; the answer's
 `recording` is `{file, frames, bytes, fromStep, toStep, truncated?}` (at most
-216,000 steps are kept). The file is `{start: {system}, frames: [...]}`: the
+216,000 steps are kept). The file is `{start: {system, players?}, frames: [...]}`: the
 run's start arguments the frames do not carry (`ctx.system`, the browser and
-system families; Play's are `other`) and the frames; a file that is a bare
+system families; Play's are `other`; who was in the game at its first step,
+in a project with [player settings](players.md)) and the frames; a file that is a bare
 list of frames (from before the header) still reads. The file replays as a playtest with no server:
 
 ```json
@@ -190,8 +191,8 @@ list of frames (from before the header) still reads. The file replays as a playt
   "net": { "game": { "source": "recording", "file": ".thirdlight/recordings/play-…-1.json" } } }
 ```
 
-`tl_playtest`'s `recording` takes the recording's actions and pointer as
-its input script, at their run steps, for as many steps as the recording
+`tl_playtest`'s `recording` takes the recording's actions and pointer (every
+player's, and who joined and left) as its input script, at their run steps, for as many steps as the recording
 spans; the result's `recording.notReplayed` counts the UI events, debug
 commands and dialogue inputs a script does not send. The `net` source plays
 the server's side of the recording's first connection (a restart keeps the

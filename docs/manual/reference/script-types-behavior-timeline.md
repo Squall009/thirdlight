@@ -1110,7 +1110,7 @@ export interface CharacterWalkOptions {
   arrive?: number;
   /** Degrees about +Y to face once arrived (absent: as it walked in). */
   facing?: number;
-  /** The player controller's object (absent: the first). */
+  /** The player controller's object (absent: this script's own character, else the first player's). */
   entityId?: string;
 }
 ```

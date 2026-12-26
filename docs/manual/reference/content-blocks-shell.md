@@ -201,7 +201,7 @@ The servers the game may connect to. A script opens a connection by the id (ctx.
 <a id="content-players"></a>
 ## players — Players
 
-How many people play the game together and how they come in. Every player reads the same input actions on their own devices, drives the character placed for them (its Player number) and has their own view. Absent: a game of one player.
+How many people play the game together and how they come in. Every player reads the same input actions on their own device and drives the character placed for them (its Player number) or a copy of the Character prefab. Absent: a game of one player.
 
 - In every project: no
 - Written by: [`setPlayers`](ops-detail-r-w.md#op-setPlayers)

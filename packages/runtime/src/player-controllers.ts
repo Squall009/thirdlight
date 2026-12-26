@@ -10,8 +10,8 @@
  * adds it while the game runs (`add`), a further character of the port from
  * then on. In a project with player settings any of them can come and go
  * with its player, so each is a further character of the port from the start
- * (`allFurther`), and the one a call without a name means is the runtime's
- * choice (`setFirst`).
+ * (`allFurther`), and a call without a name means the running script's own
+ * character (`setOwn`), else the one the runtime chose (`setFirst`).
  *
  * A controller another machine moves (`setDriven`) is not stepped here: its
  * character goes where its object is put.
@@ -148,8 +148,10 @@ export class PlayerControllers {
   private readonly byId = new Map<string, ControllerState>();
   /** The moves staged in this step's controller phase. */
   private readonly staged3d = new Map<string, PhysicsVec3>();
-  /** The controller a call that names none means, as the runtime chose it (undefined: index 0). */
+  /** The first controller, as the runtime chose it (undefined: index 0). */
   private chosen: string | undefined = undefined;
+  /** The controller the running script belongs to (undefined: none, or the runtime does not say). */
+  private own: () => string | undefined = () => undefined;
 
   constructor(
     private readonly host: PlayerControllersHost,
@@ -306,12 +308,22 @@ export class PlayerControllers {
     return { weight: c.push.weight, strength: c.strength, radius: c.capsule.radius, x: c.capsule.offset.x, z: c.offsetZ, bottom: now.bottom, top: now.top, speedX: (went?.x ?? 0) * this.host.hz, speedZ: (went?.z ?? 0) * this.host.hz };
   }
 
-  /** The first controller (what a call that names none means), or undefined without one. */
+  /** The first controller, or undefined without one. */
   get first(): string | undefined {
     return this.chosen !== undefined && this.byId.has(this.chosen) ? this.chosen : this.ids[0];
   }
 
-  /** Which controller a call that names none means from now on (undefined: the first there is). */
+  /** The controller a call that names none means now: the running script's own, else the first. */
+  get meant(): string | undefined {
+    return this.own() ?? this.first;
+  }
+
+  /** How the runtime tells which controller the running script belongs to. */
+  setOwn(own: () => string | undefined): void {
+    this.own = own;
+  }
+
+  /** Which controller is the first from now on (undefined: the first there is). */
   setFirst(id: string | undefined): void {
     this.chosen = id;
   }
@@ -343,9 +355,9 @@ export class PlayerControllers {
     return this.byId.has(id);
   }
 
-  /** The controller a call names (absent or empty: the first); undefined: not a controller. */
+  /** The controller a call names (absent or empty: `meant`); undefined: not a controller. */
   resolve(id: string | undefined): string | undefined {
-    if (id === undefined || id === '') return this.first;
+    if (id === undefined || id === '') return this.meant;
     return this.byId.has(id) ? id : undefined;
   }
 

@@ -130,7 +130,7 @@ Fields:
 <a id="node-behavior--api-physics-character-state"></a>
 ### Character state (`api.physics.characterState`)
 
-A player character's state after the last completed step (`entityId`, absent: the first player controller) — position, velocity, grounding, contacts, whether its controller is on and whether it is climbing a ledge — or undefined (before the first step, or not a player controller). An empty entity means this object.
+A player character's state after the last completed step (`entityId`, absent: this script's own character, else the first player's) — position, velocity, grounding, contacts, whether its controller is on and whether it is climbing a ledge — or undefined (before the first step, or not a player controller). An empty entity means this object.
 
 Inputs:
 

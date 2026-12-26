@@ -657,13 +657,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "impulse",
       "kind": "method",
       "detail": "(velocity: readonly [number, number, number], entityId?: string | undefined): boolean",
-      "doc": "Add `velocity` [x, y, z] (m/s, each at most 100 either way) to a player character's velocity at its next move (`entityId`, absent: the first player controller) — a push, a launch, a knock back or a bounce; its own acceleration then brings i"
+      "doc": "Add `velocity` [x, y, z] (m/s, each at most 100 either way) to a player character's velocity at its next move (`entityId`, absent: this script's own character, else the first player's) — a push, a launch, a knock back or a bounce; its own a"
     },
     {
       "name": "letGo",
       "kind": "method",
       "detail": "(entityId?: string | undefined): boolean",
-      "doc": "Have a player character let go of the ledge or wall it holds, at its next move (`entityId`, absent: the first player controller): it falls from where it is, and holds nothing for a moment. A game's own rule for how long hands hold (stamina,"
+      "doc": "Have a player character let go of the ledge or wall it holds, at its next move (`entityId`, absent: this script's own character, else the first player's): it falls from where it is, and holds nothing for a moment. A game's own rule for how "
     },
     {
       "name": "place",
@@ -711,7 +711,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "setPlane",
       "kind": "method",
       "detail": "(entityId: string | null | undefined, plane: { axis: 'x' | 'z'; origin: number; } | null): boolean",
-      "doc": "Lock a player character (`entityId`, absent or null: the first player controller) to an axis-aligned plane — `{ axis: 'x' | 'z', origin }` — or free it (null), at the next step boundary: it snaps onto the plane and from then on walks, jumps"
+      "doc": "Lock a player character (`entityId`, absent or null: this script's own character, else the first player's) to an axis-aligned plane — `{ axis: 'x' | 'z', origin }` — or free it (null), at the next step boundary: it snaps onto the plane and "
     }
   ],
   "BehaviorCollectible": [
@@ -1555,7 +1555,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "method",
       "detail": "(entityId?: string | undefined): { current: number; max: number; } | null",
       "returns": "BehaviorGameState.health()",
-      "doc": "A player character's health (a controller's object: `entityId`, absent: the first player controller), or null when it has none."
+      "doc": "A player character's health (a controller's object: `entityId`, absent: this script's own character, else the first player's), or null when it has none."
     },
     {
       "name": "setVisible",
@@ -1809,7 +1809,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "respawn",
       "kind": "method",
       "detail": "(spawnId?: string | undefined, entityId?: string | undefined): boolean",
-      "doc": "Move a player character (a controller's object: `entityId`, absent: the first player controller) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a la"
+      "doc": "Move a player character (a controller's object: `entityId`, absent: this script's own character, else the first player's) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this "
     },
     {
       "name": "setSpawn",
@@ -2247,7 +2247,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "local",
       "kind": "property",
       "detail": "boolean",
-      "doc": "They play on this machine: their view is drawn here."
+      "doc": "They play on this machine."
     },
     {
       "name": "entityId",
@@ -2337,7 +2337,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "drive",
       "kind": "method",
       "detail": "(slot: number, entityId: string | null): boolean",
-      "doc": "A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has that number. A script on the object then reads that player's input, and their camera follows it."
+      "doc": "A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has that number. A script on the object then reads that player's input."
     }
   ],
   "BehaviorPointer": [
@@ -4536,7 +4536,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "method",
       "detail": "(entityId?: string | undefined): CharacterMoveResult3D | undefined",
       "returns": "CharacterMoveResult3D",
-      "doc": "A player controller's result of the last completed step (`entityId`, absent: the first player controller), or `undefined` before the first step."
+      "doc": "A player controller's result of the last completed step (`entityId`, absent: this script's own character, else the first player's), or `undefined` before the first step."
     },
     {
       "name": "setPlane",
@@ -4588,7 +4588,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "(entityId?: string | undefined): CharacterState3D | undefined",
       "returns": "CharacterState3D",
       "optional": true,
-      "doc": "A player character's state after the last completed step (`entityId`, absent: the first player controller) — position, velocity, grounding, contacts, whether its controller is on and whether it is climbing a ledge — or undefined (before the"
+      "doc": "A player character's state after the last completed step (`entityId`, absent: this script's own character, else the first player's) — position, velocity, grounding, contacts, whether its controller is on and whether it is climbing a ledge —"
     },
     {
       "name": "raycast3d",

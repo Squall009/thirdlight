@@ -34,8 +34,9 @@ export interface ControlMoveIntent {
   kind: 'control_move';
   /**
    * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: the first, so a one-player game never names it).
-   * @graphNode skip the node drives the first player controller (scripts may name another)
+   * player controllers; absent: this script's own character, else the first,
+   * so a one-player game never names it).
+   * @graphNode skip the node drives its script's own character, else the first player controller (scripts may name another)
    */
   entityId?: string;
   value: number;
@@ -57,8 +58,9 @@ export interface ControlJumpIntent {
   kind: 'control_jump';
   /**
    * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: the first, so a one-player game never names it).
-   * @graphNode skip the node drives the first player controller (scripts may name another)
+   * player controllers; absent: this script's own character, else the first,
+   * so a one-player game never names it).
+   * @graphNode skip the node drives its script's own character, else the first player controller (scripts may name another)
    */
   entityId?: string;
   value: JumpPhase;
@@ -141,8 +143,9 @@ export interface RespawnIntent {
   kind: 'respawn';
   /**
    * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: the first, so a one-player game never names it).
-   * @graphNode skip the node drives the first player controller (scripts may name another)
+   * player controllers; absent: this script's own character, else the first,
+   * so a one-player game never names it).
+   * @graphNode skip the node drives its script's own character, else the first player controller (scripts may name another)
    */
   entityId?: string;
 }
@@ -159,8 +162,9 @@ export interface CharacterMoveIntent {
   kind: 'character_move';
   /**
    * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: the first, so a one-player game never names it).
-   * @graphNode skip the node drives the first player controller (scripts may name another)
+   * player controllers; absent: this script's own character, else the first,
+   * so a one-player game never names it).
+   * @graphNode skip the node drives its script's own character, else the first player controller (scripts may name another)
    */
   entityId?: string;
   x: number;
@@ -181,8 +185,9 @@ export interface CharacterPlaceIntent {
   kind: 'character_place';
   /**
    * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: the first, so a one-player game never names it).
-   * @graphNode skip the node drives the first player controller (scripts may name another)
+   * player controllers; absent: this script's own character, else the first,
+   * so a one-player game never names it).
+   * @graphNode skip the node drives its script's own character, else the first player controller (scripts may name another)
    */
   entityId?: string;
   /** Where its origin goes, [x, y, z] (m; on a plane, its coordinate along the plane's normal is the plane's). */
@@ -207,8 +212,9 @@ export interface CharacterEnableIntent {
   kind: 'character_enable';
   /**
    * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: the first, so a one-player game never names it).
-   * @graphNode skip the node drives the first player controller (scripts may name another)
+   * player controllers; absent: this script's own character, else the first,
+   * so a one-player game never names it).
+   * @graphNode skip the node drives its script's own character, else the first player controller (scripts may name another)
    */
   entityId?: string;
   enabled: boolean;

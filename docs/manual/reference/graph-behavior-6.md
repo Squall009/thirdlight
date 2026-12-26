@@ -414,7 +414,7 @@ Fields:
 - Nearest player (`api.players.nearest`): The player whose character is nearest to a place (`[x, y, z]`), or null while nobody has one.
 - Join player (`api.players.join`): Another player joins at this machine, at the start of the next step: they get the character placed for their number or a copy of the project's character prefab, and the first gamepad nobody plays with that they press. Their number, or 0 when nobody can join (the machine or the game is full; the play log says so).
 - Remove player (`api.players.leave`): A player leaves, at the start of the next step (false: nobody has that number).
-- Drive object (`api.players.drive`): A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has that number. A script on the object then reads that player's input, and their camera follows it. An empty entity means this object.
+- Drive object (`api.players.drive`): A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has that number. A script on the object then reads that player's input. An empty entity means this object.
 
 <a id="node-behavior--api-players-count"></a>
 ### Player count (`api.players.count`)
@@ -551,7 +551,7 @@ Fields:
 <a id="node-behavior--api-players-drive"></a>
 ### Drive object (`api.players.drive`)
 
-A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has that number. A script on the object then reads that player's input, and their camera follows it. An empty entity means this object.
+A player drives this object from the next step on (a vehicle, another character), or none (null); false: nobody has that number. A script on the object then reads that player's input. An empty entity means this object.
 
 Inputs:
 

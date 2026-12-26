@@ -377,8 +377,9 @@ export interface ControlMoveIntent {
   kind: 'control_move';
   /**
    * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: the first, so a one-player game never names it).
-   * @graphNode skip the node drives the first player controller (scripts may name another)
+   * player controllers; absent: this script's own character, else the first,
+   * so a one-player game never names it).
+   * @graphNode skip the node drives its script's own character, else the first player controller (scripts may name another)
    */
   entityId?: string;
   value: number;
@@ -405,8 +406,9 @@ export interface ControlJumpIntent {
   kind: 'control_jump';
   /**
    * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: the first, so a one-player game never names it).
-   * @graphNode skip the node drives the first player controller (scripts may name another)
+   * player controllers; absent: this script's own character, else the first,
+   * so a one-player game never names it).
+   * @graphNode skip the node drives its script's own character, else the first player controller (scripts may name another)
    */
   entityId?: string;
   value: JumpPhase;
@@ -504,8 +506,9 @@ export interface RespawnIntent {
   kind: 'respawn';
   /**
    * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: the first, so a one-player game never names it).
-   * @graphNode skip the node drives the first player controller (scripts may name another)
+   * player controllers; absent: this script's own character, else the first,
+   * so a one-player game never names it).
+   * @graphNode skip the node drives its script's own character, else the first player controller (scripts may name another)
    */
   entityId?: string;
 }
@@ -527,8 +530,9 @@ export interface CharacterMoveIntent {
   kind: 'character_move';
   /**
    * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: the first, so a one-player game never names it).
-   * @graphNode skip the node drives the first player controller (scripts may name another)
+   * player controllers; absent: this script's own character, else the first,
+   * so a one-player game never names it).
+   * @graphNode skip the node drives its script's own character, else the first player controller (scripts may name another)
    */
   entityId?: string;
   x: number;
@@ -554,8 +558,9 @@ export interface CharacterPlaceIntent {
   kind: 'character_place';
   /**
    * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: the first, so a one-player game never names it).
-   * @graphNode skip the node drives the first player controller (scripts may name another)
+   * player controllers; absent: this script's own character, else the first,
+   * so a one-player game never names it).
+   * @graphNode skip the node drives its script's own character, else the first player controller (scripts may name another)
    */
   entityId?: string;
   /** Where its origin goes, [x, y, z] (m; on a plane, its coordinate along the plane's normal is the plane's). */
@@ -585,8 +590,9 @@ export interface CharacterEnableIntent {
   kind: 'character_enable';
   /**
    * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: the first, so a one-player game never names it).
-   * @graphNode skip the node drives the first player controller (scripts may name another)
+   * player controllers; absent: this script's own character, else the first,
+   * so a one-player game never names it).
+   * @graphNode skip the node drives its script's own character, else the first player controller (scripts may name another)
    */
   entityId?: string;
   enabled: boolean;
@@ -866,7 +872,7 @@ export interface BehaviorPlayer {
   readonly id: string;
   /** The name shown for them ('' for none). */
   readonly name: string;
-  /** They play on this machine: their view is drawn here. */
+  /** They play on this machine. */
   readonly local: boolean;
   /** The character (or other object) they drive now, or null. */
   readonly entityId: string | null;
@@ -1218,12 +1224,4 @@ export interface EntityWriteResult {
   readonly code: EntityWriteCode | '';
   readonly message: string;
 }
-```
-
-<a id="script-type-ui-event-kind"></a>
-## `UiEventKind`
-
-```ts
-/** What a UI event is. */
-export type UiEventKind = 'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold' | 'change' | 'cancel' | 'key' | 'dragstart' | 'drop' | 'dragcancel';
 ```
