@@ -83,6 +83,12 @@ export const REFLECTION_TRACE_INTERVAL_MAX = 8;
 export const REFLECTION_STILL_TRACE_FRAMES = 8;
 /** Frames between two choices of the spacing (each change moves every traced pixel). */
 export const REFLECTION_SPACING_FRAMES = 30;
+/** Frames on end without a pixel smooth enough for a reflection after which the passes rest (`post-reflections-watch.ts`). */
+export const REFLECTION_REST_FRAMES = 120;
+/** The side (scene pixels) of the squares a look for such a pixel reads one pixel of. */
+export const GLOSSY_LOOK_STEP = 16;
+/** Frames between two looks while the passes run (while they rest, as soon as the last one is answered). */
+export const GLOSSY_LOOK_EVERY = 8;
 
 /** What a quality level's reflections do: the screen-space march's steps and refinements, and the traced rays' GPU budget and finest spacing. */
 export interface ReflectionLevel {
@@ -96,12 +102,15 @@ export const REFLECTION_LEVELS: Readonly<Record<'medium' | 'high', ReflectionLev
   high: Object.freeze({ steps: 32, refine: 4, traceMs: 1, minSpacing: 2 }),
 });
 
-/** `?reflections=0` (none at any level), `?reflections=screen` (no traced rays): comparisons of what each costs and shows; `?reflections=view` draws the resolved reflections alone. */
+/**
+ * `?reflections=0` (none at any level), `?reflections=screen` (no traced rays), `?reflections=always` (drawn with nothing
+ * smooth in view too): comparisons of what each costs and shows; `?reflections=view` draws the resolved reflections alone.
+ */
 export const REFLECTIONS_URL_PARAM = 'reflections';
-export type ReflectionsFlag = 'off' | 'screen' | 'view' | null;
+export type ReflectionsFlag = 'off' | 'screen' | 'always' | 'view' | null;
 export function reflectionsFlag(search: string): ReflectionsFlag {
   const v = new URLSearchParams(search).get(REFLECTIONS_URL_PARAM);
-  return v === '0' || v === 'off' ? 'off' : v === 'screen' || v === 'view' ? v : null;
+  return v === '0' || v === 'off' ? 'off' : v === 'screen' || v === 'always' || v === 'view' ? v : null;
 }
 
 /** The traced pixels of a `width` × `height` trace at spacing `k` with the square's place `ox`, `oy`: the squares across and down, and the rays. */
@@ -154,6 +163,8 @@ export interface ReflectionStats {
   every: number;
   /** GPU ms of the last timed frame's traced rays (null: not timed or none). */
   traceMs: number | null;
+  /** Nothing in view is smooth enough for a reflection: the passes do not run. */
+  resting: boolean;
 }
 
 /**
@@ -171,7 +182,7 @@ export class ReflectionsLight extends ScreenHistoryLight {
   readonly depthTarget = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
   /** Read where the history is: the last frame's picture in both. */
   readonly depth: N = partTexture(this.depthTarget.texture, this.part);
-  stats: ReflectionStats = { width: 0, height: 0, spacing: 0, rays: 0, every: 1, traceMs: null };
+  stats: ReflectionStats = { width: 0, height: 0, spacing: 0, rays: 0, every: 1, traceMs: null, resting: false };
 
   constructor() {
     super('reflections', REFLECTION_HISTORY_LAYERS);

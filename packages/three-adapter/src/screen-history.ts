@@ -27,6 +27,7 @@ import * as TSLTyped from 'three/tsl';
 import type { N } from './effects-tsl';
 import { decalDrawOf } from './mesh-decals';
 import { drawInPart, partTexture, PicturePart, type ScenePicture, type TargetRoom } from './picture-part';
+import { inRehearsal } from './stack-rehearsal';
 
 const TSL: N = TSLTyped;
 const { abs, float, Fn, int, logarithmicDepthToViewZ, positionView, renderGroup, rtt, select, uniform, vec2, vec4 } = TSL;
@@ -180,8 +181,11 @@ export interface ScreenHistoryStage {
   readonly passes: N;
   /** The history's share of the screen's resolution. */
   setShare(share: number): void;
-  /** Before a frame is drawn with `camera`: the light reads the last frame's history, seen from the last frame's camera. */
-  beforeFrame(camera: THREE.Camera): void;
+  /**
+   * Before a frame is drawn with `camera`: the light reads the last frame's history, seen from the last frame's camera.
+   * `wanted` false: this frame's result would be neutral everywhere, so it is not drawn and the next frame reads none.
+   */
+  beforeFrame(camera: THREE.Camera, wanted?: boolean): void;
   /** After a frame is drawn with `camera`: its result is the next frame's history. */
   afterFrame(camera: THREE.Camera): void;
   dispose(): void;
@@ -210,13 +214,16 @@ export function buildScreenHistory(renderer: THREE.WebGPURenderer, light: Screen
   const picture: TargetRoom = { width: 1, height: 1 };
   let drawn = false;
   let made = -1;
+  let drawing = true;
   return {
     passes: history,
     setShare(next) {
       share = next;
       history.setResolutionScale(share);
     },
-    beforeFrame(cam) {
+    beforeFrame(cam, wanted = true) {
+      // A rehearsed stack makes the program it draws with once it is wanted.
+      history.autoUpdate = drawing = wanted || inRehearsal();
       if (room === null) {
         renderer.getDrawingBufferSize(size);
         picture.width = Math.max(1, Math.floor(size.x * share));
@@ -238,7 +245,7 @@ export function buildScreenHistory(renderer: THREE.WebGPURenderer, light: Screen
       owner.keep();
       lastView.copy(cam.matrixWorldInverse);
       lastViewProjection.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-      drawn = true;
+      drawn = drawing;
     },
     dispose() {
       light.active.value = 0;

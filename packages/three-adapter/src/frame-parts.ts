@@ -18,7 +18,7 @@
 import { threadProfiler as P } from '@thirdlight/shared';
 
 /** Who started a readback (`other`: a call no owner named). */
-export const READBACK_OWNERS = ['occlusion', 'timestamps', 'exposure', 'headroom', 'farFeedback', 'other'] as const;
+export const READBACK_OWNERS = ['occlusion', 'timestamps', 'exposure', 'headroom', 'farFeedback', 'reflections', 'other'] as const;
 export type ReadbackOwner = (typeof READBACK_OWNERS)[number];
 
 const SUBMIT_SPAN = P.span('queue submit', 'render');

@@ -21,6 +21,9 @@
  * light out of the scene (the level's setting off, no post effect) no pixel
  * samples it.
  *
+ * Without a sun (none shines with shadows on) nothing marches: its own
+ * history is not drawn, and a carrier's pass skips the steps.
+ *
  * Everything in the depth buffer casts, an object whose own shadow is off
  * included (the depth holds no caster flags): a contact shadow is short, and
  * the alternative, a caster mask target, costs every draw a write. Sprites do
@@ -186,20 +189,22 @@ export function buildContactShadows(renderer: THREE.WebGPURenderer, scenePass: S
     const c1 = projection.mul(vec4(e, 1)).toVar();
     const jitter = interleavedGradientNoise(screenCoordinate.xy);
     const hit = float(0).toVar();
-    for (let i = 0; i < CONTACT_SHADOW_STEPS; i += 1) {
-      const t = float(i + 1).sub(jitter).div(CONTACT_SHADOW_STEPS);
-      const c = mix(c0, c1, t);
-      const ndc = c.xy.div(c.w);
-      const quv = vec2(ndc.x.mul(0.5).add(0.5), ndc.y.mul(-0.5).add(0.5));
-      const qz = mix(p.z, e.z, t);
-      const sz = perspectiveDepthToViewZ(depth.sample(quv).x, near, far);
-      // View z is negative ahead: the depth there in front of the step by more than the bias and less than the thickness.
-      const ahead = sz.sub(qz);
-      const inside = quv.x.greaterThanEqual(0).and(quv.x.lessThanEqual(1)).and(quv.y.greaterThanEqual(0)).and(quv.y.lessThanEqual(1));
-      const shadowed = inside.and(ahead.greaterThan(qz.negate().mul(CONTACT_SHADOW_BIAS).add(CONTACT_SHADOW_BIAS_M))).and(ahead.lessThan(CONTACT_SHADOW_THICKNESS_METRES));
-      if (marks === null) hit.assign(max(hit, shadowed.select(float(1), float(0))));
-      else If(shadowed, () => void hit.assign(max(hit, holdsSprite(marks.sample(quv).level(0).a).select(float(0), float(1)))));
-    }
+    If(toSun.dot(toSun).greaterThan(0), () => {
+      for (let i = 0; i < CONTACT_SHADOW_STEPS; i += 1) {
+        const t = float(i + 1).sub(jitter).div(CONTACT_SHADOW_STEPS);
+        const c = mix(c0, c1, t);
+        const ndc = c.xy.div(c.w);
+        const quv = vec2(ndc.x.mul(0.5).add(0.5), ndc.y.mul(-0.5).add(0.5));
+        const qz = mix(p.z, e.z, t);
+        const sz = perspectiveDepthToViewZ(depth.sample(quv).x, near, far);
+        // View z is negative ahead: the depth there in front of the step by more than the bias and less than the thickness.
+        const ahead = sz.sub(qz);
+        const inside = quv.x.greaterThanEqual(0).and(quv.x.lessThanEqual(1)).and(quv.y.greaterThanEqual(0)).and(quv.y.lessThanEqual(1));
+        const shadowed = inside.and(ahead.greaterThan(qz.negate().mul(CONTACT_SHADOW_BIAS).add(CONTACT_SHADOW_BIAS_M))).and(ahead.lessThan(CONTACT_SHADOW_THICKNESS_METRES));
+        if (marks === null) hit.assign(max(hit, shadowed.select(float(1), float(0))));
+        else If(shadowed, () => void hit.assign(max(hit, holdsSprite(marks.sample(quv).level(0).a).select(float(0), float(1)))));
+      }
+    });
     const fade = float(1).sub(smoothstep(CONTACT_SHADOW_FADE_METRES[0], CONTACT_SHADOW_FADE_METRES[1], p.z.negate()));
     return float(1).sub(hit.mul(fade));
   })();
@@ -223,7 +228,7 @@ export function buildContactShadows(renderer: THREE.WebGPURenderer, scenePass: S
         dir.setFromMatrixPosition(key.matrixWorld).sub(target.setFromMatrixPosition(key.target.matrixWorld)).normalize();
         (toSun.value as THREE.Vector3).copy(dir.transformDirection(cam.matrixWorldInverse).multiplyScalar(CONTACT_SHADOW_METRES));
       }
-      history?.beforeFrame(cam);
+      history?.beforeFrame(cam, key !== null);
     },
     afterFrame(cam) {
       history?.afterFrame(cam);

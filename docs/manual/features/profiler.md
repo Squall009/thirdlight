@@ -137,7 +137,7 @@ A page that writes captures also measures what "draw submit" is made of (a playe
   (`first`, `second`) the draws three listed for the pass's camera (`listedOpaque`, `listedTransparent`), the draws
   handed on to three (`drawn`), the time of those calls with shadow maps drawn inside them left out (`objectsMs`) and
   `renders`; `submits`; `acquires`; and `readbacks` by owner (`occlusion`, `timestamps`, `exposure`, `headroom`,
-  `farFeedback`, `other`): `started`, `done`, `failed`, `inFlight`, `mostInFlight` and `msSum` (start to answer). A
+  `farFeedback`, `reflections`, `other`): `started`, `done`, `failed`, `inFlight`, `mostInFlight` and `msSum` (start to answer). A
   WebGPU readback never blocks the page's thread.
 
 ## For agents: `tl_diagnostics`

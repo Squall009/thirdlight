@@ -520,6 +520,8 @@ sky and bounce do not.
 - **What casts them** — everything in the depth buffer, an object whose own
   **Cast shadows** is off included (the depth holds no caster flags);
   transparent surfaces receive none.
+- **When they cost nothing** — while no sun shines with its shadows on (a
+  night without a moon, a scene of lamps) they are not computed.
 - **Both renderers** — WebGPU and WebGL 2 alike. Add `?contactShadows=0` to
   a game page's address to draw none at any level (to compare).
 
@@ -553,14 +555,21 @@ reflect what is around them, on WebGPU.
   high marches more steps and casts more traced rays). As
   contact shadows, they are drawn with the look's post effects; a look with
   none has none. Perspective cameras only.
+- **When it costs nothing** — once nothing as smooth as roughness 0.5 has
+  been in view for 120 frames (two seconds at 60 a second) none of this
+  runs. A small look at the drawn picture, one pixel of every 16 × 16, goes
+  on asking for a glossy one, and the reflections are back a few frames
+  after the first is met.
 - **What it is not** — WebGL 2 keeps the environment and probes (no
   reflections). The traced rays see only what the surface cache holds:
   static models; glowing boxes,
   moving objects and foliage show only where the screen shows them. Mirror-
   sharp reflections of things off screen are out of scope.
 - **Comparing** — add `?reflections=0` to a game page's address to draw none,
-  `?reflections=screen` for screen-space rays only, `?reflections=view` to
-  draw the reflections alone.
+  `?reflections=screen` for screen-space rays only, `?reflections=always` to
+  run them with nothing glossy in view too, `?reflections=view` to draw the
+  reflections alone (`renderer.environment.reflections.resting` in the
+  diagnostics says whether they run).
 
 ## Local lights per object
 
