@@ -19,7 +19,7 @@ import { DEFAULT_ASSET_FOLDER, fileStem, type AssetFileEntry, type CommandError,
 import { factsArgs, type AssetImport } from './asset-import';
 import type { AssetKind, Refused } from './asset-jobs';
 import type { FileProgress } from './file-progress';
-import type { ExtractionInput, ExtractionPlan, ModelExtraction } from './model-extraction';
+import type { ExtractionInput, ExtractionPlan, ModelExtraction, ReplacedPicture } from './model-extraction';
 import { modelConversion, type ModelConversion } from './model-textures';
 import { followImages, type GraphBinding } from './glb-graph-materials';
 import type { GlbLodOutcome } from './glb-lods';
@@ -81,6 +81,10 @@ export interface PreparedUpdate {
   readonly moved: readonly { assetId: string; from: string | null; to: string }[];
   /** Texture files written for changed models: taken back when their model stays as it was. */
   readonly written: readonly { path: string; digest: string }[];
+  /** The pictures of changed models put in the place of their old ones: the next versions of those textures, and the old files back when their models stay as they were. */
+  readonly pictures: readonly ReplacedPicture[];
+  /** A changed model with those of its pictures: they come in together or not at all. */
+  readonly together: readonly (readonly string[])[];
   /** Changed models drawn with materials of their own: their records as they are, and the pictures their files' graph materials draw. */
   readonly pictured: readonly { record: DrawnRecord; graphs: readonly GraphBinding[] }[];
   readonly outcome: UpdateOutcome;
@@ -211,6 +215,12 @@ export function createAssetUpdate(deps: AssetUpdateDeps) {
     const changed: (PreparedUpdateFile & { reported: Omit<AssetReimport, 'version'> })[] = [];
     const moved: { assetId: string; from: string | null; to: string }[] = [];
     const written: { path: string; digest: string }[] = [];
+    const pictures = [...plans.values()].flatMap((p) => p.replaced);
+    const pictureAt = new Map(pictures.map((p) => [p.path, p.assetId]));
+    const together = [...plans].flatMap(([i, p]) => {
+      const own = Object.values(p.imagePaths).flatMap((path) => pictureAt.get(path) ?? []);
+      return own.length === 0 ? [] : [[i.entry.assetId, ...new Set(own)]];
+    });
     for (const [n, i] of todo.entries()) {
       if (n % CHECKED_PER_SLICE === CHECKED_PER_SLICE - 1) await new Promise((done) => setImmediate(done));
       const { entry: e, file } = i;
@@ -260,13 +270,14 @@ export function createAssetUpdate(deps: AssetUpdateDeps) {
         return record === undefined ? [] : [imports.modelAsks(projectId, { path: c.reported.file }, c.reported.newDigest).then((asks) => ({ record, graphs: asks?.graphs ?? [] }))];
       }),
     );
-    return { added, changed, moved, written, pictured, outcome };
+    return { added, changed, moved, written, pictures, together, pictured, outcome };
   }
 
   /** Run the command (`run`) with what was prepared, and say what became of each asset; `after` runs what its models' materials need then (one undo step with it). */
   function apply<R extends CommandOutcome>(projectId: string, update: PreparedUpdate, run: () => R, after: RunOp): { run: R; outcome: UpdateOutcome } {
     const { outcome } = update;
-    const kept = service.prepareAssetUpdate(projectId, { added: update.added, changed: update.changed, moved: update.moved.map(({ assetId, to }) => ({ assetId, sourcePath: to })) });
+    const pictures = update.pictures.map((p): PreparedUpdateFile => ({ assetId: p.assetId, item: p.item as unknown as PreparedUpdateFile['item'] }));
+    const kept = service.prepareAssetUpdate(projectId, { added: update.added, changed: [...update.changed, ...pictures], moved: update.moved.map(({ assetId, to }) => ({ assetId, sourcePath: to })), together: update.together });
     const r = run();
     const change = r.ok ? (r.result.change as UpdateAssetsChange) : null;
     // A texture file whose model stays as it was goes again; one that is an asset now stays.
@@ -274,6 +285,7 @@ export function createAssetUpdate(deps: AssetUpdateDeps) {
     for (const w of update.written) if (!inUse.has(w.path.toLowerCase())) service.removeWrittenFile(projectId, w.path, w.digest);
     const why = new Map<unknown, { code: string; message: string }>(r.ok ? change!.refused.map((x) => [x.assetId, x]) : (r.error?.details ?? []).map((d) => [d.found, { code: d.code, message: d.message ?? d.code }]));
     const versions = new Map((change?.updated ?? []).map((a) => [a.assetId, a.currentVersion]));
+    for (const p of update.pictures) if (!versions.has(p.assetId)) service.putBackReplacedFile(projectId, p.path, p.digest, p.had);
     const general = r.ok ? null : { code: kept.ok ? r.code : kept.error.code, message: r.message };
     for (const c of update.changed) {
       const refused = why.get(c.assetId) ?? general;
@@ -314,10 +326,11 @@ export function recordedFile(a: RecordWithFile): string | undefined {
   return v?.convertedFrom?.sourcePath ?? v?.sourcePath;
 }
 
-/** A model's file as its conversion reads it. */
+/** A model's file as its conversion reads it, and the version it follows. */
 function modelInput({ entry, file }: UpdateItem, { extract, lods }: ModelConversion): ExtractionInput {
   const slash = file.lastIndexOf('/');
-  return { source: { path: file }, folder: slash <= 0 ? DEFAULT_ASSET_FOLDER : file.slice(0, slash), stem: fileStem(file.slice(slash + 1).replace(/\.[^.]+$/, ''), entry.assetId), extract, lods };
+  const before = entry.extract === undefined ? {} : { before: { assetId: entry.assetId, digest: entry.digest, textures: entry.extract.textures } };
+  return { source: { path: file }, folder: slash <= 0 ? DEFAULT_ASSET_FOLDER : file.slice(0, slash), stem: fileStem(file.slice(slash + 1).replace(/\.[^.]+$/, ''), entry.assetId), extract, lods, ...before };
 }
 
 export type AssetUpdate = ReturnType<typeof createAssetUpdate>;

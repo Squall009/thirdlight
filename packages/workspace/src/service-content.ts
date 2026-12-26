@@ -23,6 +23,7 @@ import {
   findSidecars,
   hasImported,
   holdBytes,
+  putBackReplaced,
   readGameFile,
   readHeld,
   removeGameFile,
@@ -82,6 +83,8 @@ import { ensureSession, type Core, type ProjectSession } from './session';
 import { checkResourceFiles } from './resource-check';
 import { locateBlob, locateSourceBlob, openBlobFile, type BlobFile, type LocateBlobResult, type OpenBlobResult } from './blob-files';
 import { FileStamps, FILE_STAMPS_NAME, type HashedFile } from './file-stamps';
+import { assetRecordOf } from './catalog-lookup';
+import { picturesMadeFor as madePictures } from './import-made';
 import type { ImportPlace } from './import-files';
 import { isWithin } from './registry';
 import { WatchedAssets, type WatchedAssetsStats } from './watched-assets';
@@ -360,6 +363,15 @@ export function contentOps(core: Core) {
     }, () => undefined);
   }
 
+  /** The texture assets a model's import made of its pictures (none: no such model, or its pictures are somebody's own files). */
+  function picturesMadeFor(projectId: string, assetId: string): string[] {
+    return withOpenSession<string[]>(projectId, (s) => {
+      const content = s.content as ContentCatalogV4 | null;
+      const model = assetRecordOf((content?.assets ?? []) as unknown as RecordLike[], assetId);
+      return content === null || model === undefined ? [] : madePictures(contentCtx(s), content, model);
+    }, () => []);
+  }
+
   /** What a game-folder file holds now (null: no file there, or one that cannot be read); one an import has just read is not read again. */
   function gameFileDigest(projectId: string, path: string): string | null {
     return withOpenSession<string | null>(projectId, (s) => {
@@ -559,6 +571,8 @@ export function contentOps(core: Core) {
         },
         () => null,
       ),
+    putBackReplacedFile: (projectId: string, path: string, written: string, had: string): void => withOpenSession(projectId, (s) => putBackReplaced(core, contentCtx(s), path, written, had), () => undefined),
+    picturesMadeFor,
     checkAssetFolder: (projectId: string, folder: string) => run(projectId, (s) => checkAssetFolder(contentCtx(s), folder)),
     checkResourceFiles: (projectId: string) => run(projectId, (s) => ({ ok: true as const, ...checkResourceFiles(core, s) })),
   };
