@@ -392,7 +392,7 @@ describe('the far view', () => {
     expect(shade).toContain('textureLoad');
     expect(samplesTop(shade), 'the gradient reads, the colour and the glow').toBe(14);
     // The edge ring's push behind the near field is the shade's alone. The target's depth holds far hits only: a march
-    // that pushed an edge-ring hit there would lose it to every far box behind it (the ground's inside shown in slabs
+    // that pushed an edge-ring hit there would lose it to the far boxes just behind it (the ground's inside shown in slabs
     // where the near field's lowest chunks, all air, lie on the ground from a camera high over it).
     expect(march, 'the march keeps the nearest far hit: its own depth').not.toContain(BEHIND_NEAR_NAME);
     expect(shade, 'the frame\'s depth goes behind the near field in its edge ring').toContain(BEHIND_NEAR_NAME);

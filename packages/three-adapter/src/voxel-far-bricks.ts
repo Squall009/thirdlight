@@ -623,8 +623,8 @@ export class FarBrickMaterial {
       if (output === 'visibility') {
         hitPayload.assign(farVisibilityOutput(textures.hitBrick(nodePage, brick.div(C)), p, view.z, select(look, float(INSIDE_FACE_CODE), entryFaceCode(face)), select(isFine, float(1), float(0))));
         // The target's depth sorts far hits among themselves only (the near field is not in it), so it is the hit's own:
-        // pushed behind the near field here, an edge-ring hit would lose to every far box behind it (ground entered
-        // under its surface), and that box's inside would show where the near field has nothing in front. The shade
+        // pushed behind the near field here, an edge-ring hit would lose to the far boxes just behind it (ground entered
+        // under its surface), and such a box's inside would show where the near field has nothing in front. The shade
         // pushes the kept hit's depth behind the near field when it writes the frame's.
         return farFragmentDepth(view.z);
       }
