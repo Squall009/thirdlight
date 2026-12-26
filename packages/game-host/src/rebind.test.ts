@@ -90,6 +90,36 @@ function memoryStorage(): SaveStorage & { data: Map<string, string> } {
 }
 
 describe('the bindings controller', () => {
+  it('says what every further player plays with, labelled for their own gamepad, whenever one of them changed', () => {
+    const f = fakeOwner();
+    const here: { slot: number; device: 'keyboard' | 'gamepad' | null; gamepadId: string | null }[] = [];
+    const b = createInputBindings({ defaults: CONFIG, input: { ...f.owner, playerDevices: () => here } });
+    f.device = 'gamepad';
+    f.padId = 'Xbox Wireless Controller';
+    expect(f.frameInput!()!.players).toBeUndefined();
+    const dualSense = 'DualSense Wireless Controller (Vendor: 054c)';
+    here.push({ slot: 2, device: 'gamepad', gamepadId: dualSense }, { slot: 3, device: null, gamepadId: null }, { slot: 5, device: 'keyboard', gamepadId: null });
+    const entry = f.frameInput!()!;
+    expect(validateInputStatus(entry).ok).toBe(true);
+    // (Sent on their own: nothing of the first player's changed.)
+    expect(Object.keys(entry)).toEqual(['players']);
+    expect(entry.players!['2']!.device).toEqual({ kind: 'gamepad', id: dualSense, family: 'playstation' });
+    expect(entry.players!['2']!.actions!.find((a) => a.name === 'jump')!.bindings[1]!.label).toBe('Cross');
+    expect(entry.players!['3']!.device).toEqual({ kind: 'gamepad', family: 'generic', missing: true });
+    expect(entry.players!['5']).toEqual({ device: { kind: 'keyboardMouse' } });
+    expect(f.frameInput!()).toBeUndefined();
+    // A forced style labels every player's gamepad alike, so nobody needs a list of their own.
+    b.setPadStyle('switch');
+    const styled = f.frameInput!()!;
+    expect(styled.players!['2']).toEqual({ device: { kind: 'gamepad', id: dualSense, family: 'switch', detectedFamily: 'playstation' } });
+    expect(styled.actions!.find((a) => a.name === 'jump')!.bindings[1]!.label).toBe('B');
+    // Their gamepad is unplugged; then everybody but the first leaves.
+    here[0] = { slot: 2, device: null, gamepadId: dualSense };
+    expect(f.frameInput!()!.players!['2']!.device).toMatchObject({ id: dualSense, missing: true });
+    here.length = 0;
+    expect(f.frameInput!()).toEqual({ players: {} });
+  });
+
   it('sends everything once, then only changes; the device switch changes glyphs and pad labels follow the family', () => {
     const f = fakeOwner();
     const b = createInputBindings({ defaults: CONFIG, input: f.owner });

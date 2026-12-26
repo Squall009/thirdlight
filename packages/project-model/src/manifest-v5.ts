@@ -187,6 +187,8 @@ export const CATALOG_BLOCK_KEYS = [
   'voxelMaterialMaps',
   // The sprite sheets objects use or scripts may load (each its record as authored): add-only.
   'spriteSheets',
+  // The players the game is for: add-only.
+  'players',
 ] as const;
 export type CatalogBlockKey = (typeof CATALOG_BLOCK_KEYS)[number];
 

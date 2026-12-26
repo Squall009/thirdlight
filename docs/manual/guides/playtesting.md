@@ -33,7 +33,9 @@ There is no editor path: the runner is a command-line and MCP tool.
      --fields mode.current,counters,scenes.loaded --at 300,599 --runs 2
    ```
    (`--project <id>` instead of the folder for a project in the data root;
-   `--origin` and `--token-file` when the backend is not the default one.)
+   `--origin` and `--token-file` when the backend is not the default one;
+   `--players 2` starts with [two players](../features/players.md#trying-it), and a
+   frame's `players` says what the second does.)
    The output lists, per run, the observations at steps 300 and 599 and
    at the end, and at the top `"deterministic": true` with no
    `mismatches`. The exit status is 0 when every run finished and they

@@ -97,7 +97,7 @@ describe('script access marks', () => {
 // person camera's fields and a player facing the view, read-only additions;
 // re-pinned for an object held in the view, its place and field of view writable;
 // re-pinned for the character body, a read-only addition).
-const PINNED_V8 = '4561d2f23d2043e6';
+const PINNED_V8 = 'fa10aa03cc8ee4f6';
 
 /** 64-bit FNV-1a (two 32-bit lanes) of a text (project-model tests use no Node builtins). */
 function fnv(text: string): string {

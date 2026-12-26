@@ -16,7 +16,7 @@
  * begins where a run begins) waits for the frame that carries the restart
  * and keeps the frames after it.
  */
-import type { ActionFrame } from '@thirdlight/runtime';
+import type { ActionFrame, RosterJoinEntry } from '@thirdlight/runtime';
 
 /** The most steps one recording keeps (30 minutes at 120 steps a second); later steps are not kept and the recording says so. */
 export const PLAY_RECORDING_MAX_STEPS = 216_000;
@@ -28,6 +28,8 @@ export interface PlayRecording {
   readonly fromStep: number;
   readonly toStep: number;
   readonly truncated: boolean;
+  /** Who was in the game at the first step kept (absent: a project without player settings). */
+  readonly players?: readonly RosterJoinEntry[];
 }
 
 /** What a recording command answered (`start`: refused while one runs; `stop`: null when none runs). */
@@ -39,6 +41,10 @@ export class PlayRecorder {
   private state: 'off' | 'armed' | 'on' = 'off';
   private frames: ActionFrame[] = [];
   private truncated = false;
+  private began: readonly RosterJoinEntry[] | null = null;
+
+  /** `players`: who is in the game now (null: a project without player settings). */
+  constructor(private readonly players: () => readonly RosterJoinEntry[] | null = () => null) {}
 
   /** Whether a recording runs (or waits for its restart). */
   get active(): boolean {
@@ -65,6 +71,7 @@ export class PlayRecorder {
       this.truncated = true;
       return;
     }
+    if (this.frames.length === 0) this.began = this.players();
     this.frames.push(frame);
   }
 
@@ -72,9 +79,11 @@ export class PlayRecorder {
   stop(): PlayRecording | null {
     if (this.state === 'off') return null;
     const frames = this.frames;
+    const players = this.began;
     this.state = 'off';
     this.frames = [];
-    return { frames, fromStep: frames[0]?.stepIndex ?? -1, toStep: frames[frames.length - 1]?.stepIndex ?? -1, truncated: this.truncated };
+    this.began = null;
+    return { ...(players !== null ? { players } : {}), frames, fromStep: frames[0]?.stepIndex ?? -1, toStep: frames[frames.length - 1]?.stepIndex ?? -1, truncated: this.truncated };
   }
 
   /** A recording command (`start` begins at the next restart when `atRestart`). */

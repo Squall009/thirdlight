@@ -46,6 +46,8 @@ export function evaluate(outputBytes: Uint8Array): Any {
   return runInContext('globalThis.__artifact', context, { timeout: 1000 });
 }
 
+const PLAYER = { slot: 2, id: 'local-2', name: 'Bo', local: true, entityId: 'hero-2', input: {} };
+
 /** A behavior context whose members record their calls (`game.add`, `animator.set`, `emit`…). */
 export function recordingContext(calls: string[], phase: 'intent' | 'transform', stepIndex: number): Any {
   const rec =
@@ -251,6 +253,21 @@ export function recordingContext(calls: string[], phase: 'intent' | 'transform',
       detach: rec('sockets.detach', true),
       attachedTo: rec('sockets.attachedTo', () => ({ target: 'box-2', nodeName: 'hand' })),
       nodePose: rec('sockets.nodePose', () => ({ position: [1, 2, 3], rotation: [0, 0, 0, 1] })),
+    },
+    // Who plays, one who joined and one who left.
+    players: {
+      list: [PLAYER],
+      local: [PLAYER],
+      joined: [PLAYER],
+      left: [{ ...PLAYER, slot: 3, entityId: null }],
+      count: 1,
+      max: 4,
+      get: rec('players.get', () => PLAYER),
+      of: rec('players.of', () => PLAYER),
+      nearest: rec('players.nearest', () => PLAYER),
+      join: rec('players.join', 2),
+      leave: rec('players.leave', true),
+      drive: rec('players.drive', true),
     },
     // Graph-material parameters per object.
     parts: {
@@ -517,8 +534,12 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'action.net',
       'action.netSent',
       'action.netTime',
+      // The other players' input is read with ctx.input on their characters' scripts.
+      'action.players',
       // The first key or pad button of a step is read with ctx.input.anyPressed.
       'action.press',
+      // Who joined, who left and who drives what arrives with the input.
+      'action.roster',
       // storage's answers arrive with the input; a migration is a function.
       'action.saves',
       // A frame's UI events are read with ctx.ui.events / ctx.ui.event.
@@ -555,6 +576,8 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'input.glyph',
       'input.rebind',
       'input.rebindEvents',
+      // Whose fields the step's merged intents are (several controllers) is read in code.
+      'intents.controller',
       'log',
       // A way's answer is an object with a list of points, at a later step: not a graph output yet.
       'nav.findPath',
@@ -579,6 +602,11 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'parts.setMany',
       'parts.slots',
       'physics.stageCharacterMove',
+      // Lists of players (Player count and Player, and the On player event).
+      'players.joined',
+      'players.left',
+      'players.list',
+      'players.local',
       'random.pick',
       'random.stream().pick',
       'saves.migration',

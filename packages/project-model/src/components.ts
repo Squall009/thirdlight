@@ -29,6 +29,7 @@ import { MAX_COLLIDER_EXTENT, colliderShapeParts, limitsError, validateColliderS
 import { canonicalPlaneField, planeLockOf, validatePlaneLock } from './plane-lock';
 import { CONTROLLER_PARKOUR_FIELDS, validateControllerParkour } from './controller-parkour';
 import { CONTROLLER_PUSH_FIELDS, CONTROLLER_PUSH_LIMITS } from './controller-push';
+import { isPlayerSlot, MAX_PLAYERS } from './players';
 
 export { COLLIDER_3D_LIMITS, COLLIDER_3D_SHAPES, CONVEX_TOL, MAX_COLLIDER_EXTENT, MAX_POLYGON_VERTICES, MIN_POLYGON_AREA, canonicalCollider, canonicalShape, colliderShapeParts, colliderShapePoints, COLLIDER_PRIMITIVE_TYPES, COLLIDER_SHAPE_TYPES } from './collider-shapes';
 import type { ColliderShape, ControllerComponent, TransformComponent } from './types-v2';
@@ -655,6 +656,8 @@ export const CONTROLLER_STANCE_LIMITS: Readonly<Record<'crouchHeight' | 'crouchS
 export const CONTROLLER_STANCE_FIELDS = ['crouch', 'crouchHeight', 'crouchSpeed', 'crouchToggle', 'crouchAction', 'prone', 'proneHeight', 'proneSpeed', 'proneToggle', 'proneAction', 'stanceTime'] as const;
 /** How it faces, in canonical order (after the stance fields). */
 export const CONTROLLER_FACING_FIELDS = ['faceView'] as const;
+/** Who drives it, in canonical order (after how it faces): the slot of a player of the game (players.ts; absent: the first). */
+export const CONTROLLER_PLAYER_FIELDS = ['player'] as const;
 const CONTROLLER_STANCE_BOOLEANS: readonly string[] = ['crouch', 'crouchToggle', 'prone', 'proneToggle'];
 const CONTROLLER_STANCE_ACTIONS: readonly string[] = ['crouchAction', 'proneAction'];
 
@@ -702,7 +705,7 @@ export function controllerStancesOf(controller: unknown): ControllerStanceSettin
 }
 
 /** Every v4 controller field, in canonical order. */
-export const CONTROLLER_FIELDS: readonly string[] = ['capsule', ...CONTROLLER_TUNING_FIELDS, ...CONTROLLER_3D_FIELDS, ...CONTROLLER_ACTION_FIELDS, ...CONTROLLER_MOVEMENT_FIELDS, ...CONTROLLER_SWIM_FIELDS, ...CONTROLLER_STANCE_FIELDS, ...CONTROLLER_PARKOUR_FIELDS, ...CONTROLLER_PUSH_FIELDS, ...CONTROLLER_FACING_FIELDS, 'plane'];
+export const CONTROLLER_FIELDS: readonly string[] = ['capsule', ...CONTROLLER_TUNING_FIELDS, ...CONTROLLER_3D_FIELDS, ...CONTROLLER_ACTION_FIELDS, ...CONTROLLER_MOVEMENT_FIELDS, ...CONTROLLER_SWIM_FIELDS, ...CONTROLLER_STANCE_FIELDS, ...CONTROLLER_PARKOUR_FIELDS, ...CONTROLLER_PUSH_FIELDS, ...CONTROLLER_FACING_FIELDS, ...CONTROLLER_PLAYER_FIELDS, 'plane'];
 
 /** The resolved 3D character settings (the controller's data, else the defaults and the project settings). */
 export interface Character3DSettings {
@@ -842,6 +845,8 @@ export function canonicalController(controller: unknown): ControllerComponent {
   for (const k of CONTROLLER_PUSH_FIELDS) if (src[k] !== undefined) out[k] = src[k];
   // How it faces (absent keeps the old canonical bytes).
   for (const k of CONTROLLER_FACING_FIELDS) if (src[k] !== undefined) out[k] = src[k];
+  // Who drives it (absent keeps the old canonical bytes).
+  for (const k of CONTROLLER_PLAYER_FIELDS) if (src[k] !== undefined) out[k] = src[k];
   // The plane lock (absent: the scene's default, and the old canonical bytes; null: free).
   const plane = canonicalPlaneField(src);
   if (plane.plane !== undefined) out['plane'] = plane.plane;
@@ -913,6 +918,8 @@ export function validateControllerComponent(c: unknown, path: string, errors: Mo
   }
   for (const key of [...CONTROLLER_STANCE_BOOLEANS, ...CONTROLLER_FACING_FIELDS]) if (c[key] !== undefined && typeof c[key] !== 'boolean') errors.push(fieldType(`${path}/${key}`, c[key], 'boolean'));
   validatePlaneLock(c['plane'], `${path}/plane`, errors);
+  // The player who drives it.
+  if (c['player'] !== undefined && !isPlayerSlot(c['player'])) errors.push(fieldValue(`${path}/player`, c['player'], `an integer 1-${MAX_PLAYERS}`, 'controller player is the slot of a player of the game'));
   // Ledges, walls and obstacles.
   validateControllerParkour(c, path, errors);
   // The input actions it reads.

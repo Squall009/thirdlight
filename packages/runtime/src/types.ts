@@ -63,6 +63,8 @@ export interface Runtime {
    */
   runStart?(): { readonly step: number; readonly spawnBase: number; readonly run?: number };
   behaviorDebug?(filter?: { behaviorId?: string; entityId?: string }): { behaviorId: string; entityId: string; debug: unknown }[];
+  /** Who plays: everybody in the game with the object each drives, and the entries that let players join, leave and drive something. */
+  readonly players?: import('./runtime-players').PlayersControl;
   /** Entities hidden (collected collectibles, `ctx.game.setVisible`; the renderer hides them). */
   hiddenEntities?(): ReadonlySet<string>;
   /** The per-object look overrides scripts set (ctx.look; the renderer applies them). */

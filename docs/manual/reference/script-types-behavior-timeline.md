@@ -1,8 +1,180 @@
-# Script API types (from `BehaviorShell`)
+# Script API types (from `BehaviorTimeline`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-timeline"></a>
+## `BehaviorTimeline`
+
+```ts
+/**
+ * `ctx.timeline` — play project timelines (sequences of camera
+ * cuts, moves, animation, sound, dialogue, effects, signals, fades) as an
+ * engine system in the simulation step. Calls take effect at the end of the
+ * step; events (started, ended, marker) are seen in the next step, so a
+ * script never waits: it reacts to the events or to the timeline's signals.
+ */
+export interface BehaviorTimeline {
+  /**
+   * Play a timeline, binding its slots to objects (`{ slot: entityId }`; unbound slots use the timeline's defaults). Returns its handle (0 when refused: no such timeline, or 8 already playing).
+   * @graphNode Play timeline
+   * @graphLabel timelineId timeline
+   */
+  play(timelineId: string, bindings?: Readonly<Record<string, string>>): number;
+  /**
+   * Pause a playing timeline (it holds its current state).
+   * @graphNode Pause timeline
+   */
+  pause(handle: number): boolean;
+  /**
+   * Resume a paused timeline.
+   * @graphNode Resume timeline
+   */
+  resume(handle: number): boolean;
+  /**
+   * Stop a timeline where it is (no end states: the sounds and effects it started stop, the cameras go back).
+   * @graphNode Stop timeline
+   */
+  stop(handle: number): boolean;
+  /**
+   * Skip to the end: every track's end state at once (cameras, transforms, music, activation; remaining signals fire unless a key says drop).
+   * @graphNode Skip timeline
+   */
+  skip(handle: number): boolean;
+  /**
+   * Jump to a time (seconds): the moves, fades and cameras there; keys in between do not fire.
+   * @graphNode Seek timeline
+   * @graphDefault seconds 0
+   */
+  seek(handle: number, seconds: number): boolean;
+  /**
+   * A play's state: playing, paused, waiting (for input or a dialogue), ended (recently), or null.
+   * @graphPure
+   * @graphNode Timeline state
+   */
+  state(handle: number): 'playing' | 'paused' | 'waiting' | 'ended' | null;
+  /**
+   * A play's time in seconds (counted in fixed steps).
+   * @graphPure
+   * @graphNode Timeline time
+   */
+  time(handle: number): number;
+  /**
+   * Whether any play of this timeline is running.
+   * @graphPure
+   * @graphNode Timeline playing
+   * @graphLabel timelineId timeline
+   */
+  isPlaying(timelineId: string): boolean;
+  /**
+   * The timeline events of the previous step (started, ended, marker), in order.
+   * @graphNode skip a list of records; the Timeline ended and Timeline marker nodes check one
+   */
+  events(): readonly BehaviorTimelineEvent[];
+  /**
+   * True in the step after a play ended (finished, skipped or stopped).
+   * @graphPure
+   * @graphNode Timeline ended
+   */
+  ended(handle: number): boolean;
+  /**
+   * True in the step after a marker with this name was reached (of the play `handle`, or of any play when 0).
+   * @graphPure
+   * @graphNode Timeline marker
+   * @graphDefault handle 0
+   */
+  marker(name: string, handle?: number): boolean;
+}
+```
+
+<a id="script-type-behavior-environment"></a>
+## `BehaviorEnvironment`
+
+```ts
+/**
+ * `ctx.environment` — switch or blend the look (sky, fog,
+ * light colours and intensities, exposure and grading) between the project's
+ * environment presets at run time. `''` names the base look (the project
+ * environment with the level's look). The blend is simulation state: it
+ * replays, runs alike in the simulation worker and can be saved.
+ */
+export interface BehaviorEnvironment {
+  /**
+   * Switch to a preset ('' = the base look), blending over `blend` seconds from the look now (an interrupted blend continues from where it is). False when there is no such preset or an option is refused.
+   * @graphNode Set environment
+   * @graphLabel presetId preset
+   * @graphLabel blend blend (seconds)
+   */
+  set(presetId: string, options?: EnvironmentChangeOptions): boolean;
+  /**
+   * Hold a mix of two presets: t = 0 shows a, 1 shows b (a timeline or a script drives t; '' = the base look). Stops a running blend.
+   * @graphNode Blend environments
+   * @graphDefault t 0.5
+   */
+  blend(a: string, b: string, t: number): boolean;
+  /**
+   * The preset the last change went to ('' = the base look), how far its blend is (0–1) and whether one is running.
+   * @graphPure
+   * @graphNode Environment state
+   */
+  state(): { target: string; progress: number; blending: boolean };
+  /**
+   * How much of a preset is in the look now (0–1; '' = the base look).
+   * @graphPure
+   * @graphNode Environment weight
+   * @graphLabel presetId preset
+   */
+  weight(presetId: string): number;
+  /**
+   * The project's environment preset ids.
+   * @graphPure
+   * @graphNode Environment presets
+   */
+  presets(): readonly string[];
+  /**
+   * Change the scene's global wind: any of its fields (direction [x, z], strength, gust, gustFrequency, turbulence, speed m/s, scale m, noise texture), added to the last change's, blending over `blend` seconds; null goes back to the scene's own wind. Wind zones keep laying their values over it. False when a value or an option is refused.
+   * @graphNode Set wind
+   * @graphLabel blend blend (seconds)
+   */
+  setWind(wind: WindChange | null, options?: { blend?: number; easing?: 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' }): boolean;
+}
+```
+
+<a id="script-type-behavior-entity-handle"></a>
+## `BehaviorEntityHandle`
+
+```ts
+/**
+ * `ctx.entity(ref)` — one loaded object, by id (an `entityRef`
+ * property's value, a spawned copy's id, `ctx.entityId`…).
+ */
+export interface BehaviorEntityHandle {
+  /**
+   * A read-only snapshot of a component's script-readable fields as they stood at the start of the step
+   * (`'object'`: the object's own fields — id, name, parentId, active, visible, static, tags). Null when the
+   * object has no such component (`'materialParams'`: when it wears no graph material with public parameters).
+   * A component scripts cannot read throws.
+   * @graphPure
+   * @graphNode Get component
+   */
+  get(component: string): Readonly<Record<string, unknown>> | null;
+  /**
+   * Write fields of a component, applied at the end of the step (in script order; a later write of the
+   * same field wins and the conflict is reported in diagnostics). Writable now: object `active` and `visible`,
+   * transform `position`/`rotation`/`scale` (not a physics body, the camera or a static object), light
+   * `color`/`intensity`/`range`, mover `speed`/`active`, `materialParams` ({ material: { parameter: value } }),
+   * `materials` ({ slot: materialId | null } on a model, box or instance set: shown once the material has loaded),
+   * interactor `strength` (how hard it bends foliage; drawn the frame after), sprite `tint`, `flash`, `flashAmount`,
+   * `cutoff`, `lightWrap`, `paletteRow` and `inFocus` (what it plays: `ctx.sprite`), viewAttach `position` ([right, up,
+   * ahead] metres in the picture), `rotation`, `scale` and `fovY` (an object held in the view), parts `slots` ({ slot: { asset } | null }
+   * on a model: the part worn there, shown once loaded; `ctx.parts` writes the same slots at once).
+   * Any other field is refused: the result names it (nothing of a refused patch is written).
+   * @graphNode Set component
+   */
+  set(component: string, patch: Readonly<Record<string, unknown>>): EntityWriteResult;
+}
+```
 
 <a id="script-type-behavior-shell"></a>
 ## `BehaviorShell`
@@ -247,6 +419,25 @@ export interface InputPress {
 }
 ```
 
+<a id="script-type-player-input"></a>
+## `PlayerInput`
+
+```ts
+/** One player's input in a step (each part absent: as a frame's own). */
+export interface PlayerInput {
+  readonly actions?: Readonly<Record<string, ActionValue>>;
+  readonly pointer?: PointerSample;
+  readonly press?: InputPress;
+}
+```
+
+<a id="script-type-roster-entry"></a>
+## `RosterEntry`
+
+```ts
+export type RosterEntry = RosterJoinEntry | RosterLeaveEntry | RosterDriveEntry;
+```
+
 <a id="script-type-debug-command-call"></a>
 ## `DebugCommandCall`
 
@@ -291,6 +482,8 @@ export interface InputStatusEntry {
   readonly profile?: string;
   /** The game's page was hidden (true: another tab, minimised) or shown again (false); sent when it changes. */
   readonly hidden?: boolean;
+  /** The devices of the players at this machine but the first (`device` is the first's), by slot: all of them whenever one changed. */
+  readonly players?: Readonly<Record<string, PlayerDeviceStatus>>;
 }
 ```
 
@@ -659,6 +852,8 @@ export interface InputDeviceStatus {
   readonly family?: GamepadFamily;
   /** The family detected from the pad's id, while the player's pad style forces another one's labels (a gamepad only). */
   readonly detectedFamily?: GamepadFamily;
+  /** No gamepad is there for this player now: theirs was unplugged, or they have pressed nothing on one yet (the next free gamepad a button is pressed on is theirs). */
+  readonly missing?: true;
 }
 ```
 
@@ -908,7 +1103,7 @@ export interface CharacterWalkOptions {
   arrive?: number;
   /** Degrees about +Y to face once arrived (absent: as it walked in). */
   facing?: number;
-  /** The player controller's object (absent: the first). */
+  /** The player controller's object (absent: this script's own character, else the first player's). */
   entityId?: string;
 }
 ```
@@ -1099,154 +1294,5 @@ export interface SplineNearestInfo {
   readonly position: readonly [number, number, number];
   /** Metres from the point to the curve. */
   readonly offset: number;
-}
-```
-
-<a id="script-type-behavior-voxel-world"></a>
-## `BehaviorVoxelWorld`
-
-```ts
-/** One voxel world of the loaded scenes. */
-export interface BehaviorVoxelWorld {
-  /** The world's name (its `voxelWorld` component's `world`). */
-  readonly name: string;
-  /**
-   * The voxel at a world position, or null where the world is not loaded there (never air for that). Inside a
-   * structure: its voxel where its cell is not air, else the world's own.
-   * @graphPure
-   * @graphNode Voxel at
-   */
-  get(x: number, y: number, z: number): VoxelValue | null;
-  /**
-   * How much of the light a cell at a world position blocks, 0 (open) to 1 (solid): the world's own voxels joined
-   * with the props marked `affectsLighting` standing in it (never part of the voxels, never saved). In a structure's
-   * cell that is not air, the structure's own coverage. Null where the world is not loaded there, or the cell's piece
-   * is not built yet.
-   * @graphPure
-   * @graphNode Light coverage at
-   */
-  coverageAt(x: number, y: number, z: number): number | null;
-  /**
-   * The first voxel a ray meets from `origin` along `direction` (metres; any length) within `maxDistance` metres,
-   * or null. The ray steps from cell face to cell face (never between two cells that touch only by an edge); past
-   * the full-detail ring it continues through the coarser levels and the far field drawn, so a ray toward a
-   * distant mountain still meets it (`far`, cells of 2 m and more there). What stops it is `options.stop`:
-   * `solid` (default: a voxel drawn as a body, what a pick hits) or `light` (one that blocks light: half covered or
-   * more). Liquid, openings and air never stop it; where nothing is loaded it passes as through air. Structures are
-   * met exactly, each in its own turned grid: `grid` names the one met (0: the world's own cells), `cell` its cell in
-   * that grid, `normal` the face in world space.
-   * @graphNode skip a ray's origin and direction are points, which a graph input cannot take yet
-   */
-  raycast(origin: readonly [number, number, number], direction: readonly [number, number, number], maxDistance: number, options?: VoxelRayOptions): VoxelRayHit | null;
-  /**
-   * The open region the cell at a world position is in: its id, whether it is enclosed, its volume (m³), whether the
-   * cell is under open sky, and its portals (door and window openings), and the structure whose box holds the point
-   * (`grid`). Null where the cell is solid, or the world is not loaded there or its regions are not stitched yet (a
-   * moment after a chunk arrives or an edit lands).
-   * @graphNode skip a region is an object, which a graph output cannot take yet
-   */
-  regionAt(x: number, y: number, z: number): VoxelRegionInfo | null;
-  /**
-   * The portals (door and window openings) of a region by its id (`regionAt`'s), each with its box and the regions
-   * it joins; of a portal's id, that portal. Empty when the id is not a region now (an edit split or joined it).
-   * @graphNode skip a portal list is a list of objects, which a graph output cannot take yet
-   */
-  portalsOf(regionId: number): readonly VoxelPortalInfo[];
-  /**
-   * Asks for a way a walker can go from `from` to `to` (world metres: where it stands or its middle; the standing
-   * place under it, to 2 m, or beside it, is taken). Returns the query's id, answered in `ctx.voxels.paths` at a
-   * later step: its waypoints, length and how it ended. Walks over standing places (free cells on what supports, as
-   * tall and as wide as the walker), one cell (0.5 m) up or down a step (stairs), round corners (never across one);
-   * through doorways, not props; into and out of structures by their doors.
-   * @graphNode skip a path's points are a list, which a graph output cannot take yet
-   */
-  findPath(from: readonly [number, number, number], to: readonly [number, number, number], options?: VoxelWalkOptions): number;
-  /**
-   * Asks for every place a walker can stand within `maxDistance` metres walked from `from`, structures' rooms
-   * through their doors included. Returns the query's id,
-   * answered in `ctx.voxels.reaches` at a later step: how many, their box and floor area (with `points: true`, each
-   * place's middle at its floor).
-   * @graphNode skip a reach's answer is an object, which a graph output cannot take yet
-   */
-  reach(from: readonly [number, number, number], maxDistance: number, options?: VoxelWalkOptions & { readonly points?: boolean }): number;
-  /**
-   * The surface at a world position and what the voxels say of it: the surface the point is on, in or up to 2 m over
-   * (open air; any depth of water or gas, so a swimmer reads the bed). A structure's surface under the point answers
-   * before the world's own (`grid`). Null where there is no surface there, or the world is not loaded there (with
-   * `distances`, anywhere within 8 m).
-   * @graphNode skip a surface is an object, which a graph output cannot take yet
-   */
-  surfaceAt(x: number, y: number, z: number, options?: VoxelSurfaceOptions): VoxelSurface | null;
-  /**
-   * The material record of the voxel at a world position (null where the world is not loaded there, the cell is air,
-   * or its id has no material record in the build).
-   * @graphNode skip a material record is an object, which a graph output cannot take yet
-   */
-  materialAt(x: number, y: number, z: number): VoxelMaterialInfo | null;
-  /**
-   * The material record a voxel material id is (null: no material in the build has that id).
-   * @graphNode skip a material record is an object, which a graph output cannot take yet
-   */
-  materialOf(id: number): VoxelMaterialInfo | null;
-  /**
-   * Write a voxel into every cell of a region (readable at once; meshes and colliders follow in one swap): a
-   * structure's cells there that are not air take it in the structure, the world's own cells everywhere else (none
-   * inside a structure's solid cell).
-   * @graphNode skip a region is a point, a box or a ball, which a graph input cannot take yet
-   */
-  set(region: VoxelRegion, voxel: VoxelWrite): VoxelEditResult;
-  /**
-   * Empty every cell of a region to air: the world's own cells and every structure's whose centres lie in it (a dig
-   * through a house's wall into the ground opens both).
-   * @graphNode skip a region is a point, a box or a ball, which a graph input cannot take yet
-   */
-  dig(region: VoxelRegion): VoxelEditResult;
-  /**
-   * Change the material or wetness of the non-air cells of a region (the world's and every structure's), keeping their
-   * shape and role (only shader data changes).
-   * @graphNode skip a region is a point, a box or a ball, which a graph input cannot take yet
-   */
-  paint(region: VoxelRegion, paint: VoxelPaint): VoxelEditResult;
-  /**
-   * Whether every cell of a region is loaded (reads give values, changes are accepted).
-   * @graphNode skip a region is a point, a box or a ball, which a graph input cannot take yet
-   */
-  isResident(region: VoxelRegion): boolean;
-  /**
-   * Waits for every cell of a region to be loaded: returns the wait's id, answered in `ctx.voxels.waits`
-   * at a later step's start (resident, or not when the world unloaded first).
-   * @graphNode skip a region is a point, a box or a ball, which a graph input cannot take yet
-   */
-  whenResident(region: VoxelRegion): number;
-  /**
-   * Which fields of the game's changes a save keeps (the world's `savedFields` until set; each run starts
-   * with them again). False when the list names something else.
-   * @graphNode skip a field list is a list of names, which a graph input cannot take yet
-   */
-  setSavedFields(fields: readonly VoxelField[]): boolean;
-  /**
-   * The distances the world streams with now (metres, the quality level applied).
-   * @graphNode skip the distances are an object, which a graph output cannot take yet
-   */
-  rings(): VoxelRings;
-  /**
-   * Change the world's distances while the game runs (merged into its scene's; null: back to the scene's own).
-   * Applied without a reload: the levels drawn change in one swap, chunks past a smaller load ring go.
-   * @graphNode skip the distances are an object, which a graph input cannot take yet
-   */
-  setRings(change: VoxelRingChange | null): VoxelRingsResult;
-  /**
-   * Make a save of the game's changes to the world (its structures' too): returns the save's id, answered in
-   * `ctx.voxels.saves` at a later step with the save's bytes (and the same as text for a save document).
-   * @graphNode Save voxel changes
-   */
-  save(): number;
-  /**
-   * Restore a save (its bytes, or its text) in place of the game's changes: loaded cells read it at once,
-   * the rest as they load. `onMismatch`: what wins where the world's files changed since the save (a structure's too;
-   * the pieces of a structure the world no longer holds are reported and left out).
-   * @graphNode skip a save is bytes, which a graph input cannot take
-   */
-  restore(save: Uint8Array | string, onMismatch: VoxelMismatchChoice): VoxelRestoreResult;
 }
 ```

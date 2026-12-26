@@ -58,6 +58,25 @@ describe('TickInputSource', () => {
     expect(src.sample(3).press).toEqual({ device: 'keyboard', code: 'KeyL' });
   });
 
+  it('goes for every player on their own: edges, holds and what a tick without a step still owes them', () => {
+    const src = new TickInputSource();
+    const jump = (p: 'pressed' | 'held' | 'released' | 'none') => ({ actions: { jump: { v: p === 'pressed' || p === 'held' ? 1 : 0, p } } });
+    src.push({ stepIndex: 0, ...jump('held'), players: { '2': { ...jump('pressed'), press: { device: 'gamepad', code: 'button0' } }, '3': jump('none') } });
+    expect(src.sample(0).players).toEqual({ '2': { ...jump('pressed'), press: { device: 'gamepad', code: 'button0' } }, '3': jump('none') });
+    expect(src.sample(1)).toEqual({ stepIndex: 1, ...jump('held'), players: { '2': jump('held'), '3': jump('none') } });
+    // Two samples before one step: the second player let go and pressed again, the third pressed and let go, a fourth came.
+    src.push({ stepIndex: 2, ...jump('held'), players: { '2': jump('released'), '3': jump('pressed') } });
+    src.push({ stepIndex: 2, ...jump('held'), players: { '2': jump('pressed'), '3': jump('released'), '4': jump('none') } });
+    const phases = (f: { players?: Readonly<Record<string, { readonly actions?: Readonly<Record<string, { readonly p: string }>> }>> }): Record<string, string> => Object.fromEntries(Object.entries(f.players!).map(([slot, i]) => [slot, i.actions!['jump']!.p]));
+    expect(phases(src.sample(2))).toEqual({ '2': 'released', '3': 'pressed', '4': 'none' });
+    expect(phases(src.sample(3))).toEqual({ '2': 'pressed', '3': 'released', '4': 'none' });
+    expect(phases(src.sample(4))).toEqual({ '2': 'held', '3': 'none', '4': 'none' });
+    // Who the newer sample does not list is gone.
+    src.push({ stepIndex: 5, players: { '2': jump('pressed'), '3': jump('held') } });
+    src.push({ stepIndex: 5, players: { '3': jump('held') } });
+    expect(phases(src.sample(5))).toEqual({ '3': 'held' });
+  });
+
   it('no sample yet: neutral; reset clears and tells the page', () => {
     const reasons: (string | undefined)[] = [];
     const src = new TickInputSource((r) => reasons.push(r));

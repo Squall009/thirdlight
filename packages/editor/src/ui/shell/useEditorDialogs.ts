@@ -4,7 +4,7 @@
  * game mode), the instance-set scatter and the snapping settings' draft.
  */
 import { useCallback, useState } from 'react';
-import { INSTANCE_DENSITY_MIN_NEW } from '@thirdlight/project-model/limits';
+import { INSTANCE_DENSITY_MIN_NEW, localJoin } from '@thirdlight/project-model/limits';
 import { browserStorage } from '../../session/browser-storage';
 import { SessionClient } from '../../session/client';
 import { scatterProblem, scatterTransforms } from '../../session/instances';
@@ -41,8 +41,8 @@ export function useEditorDialogs(deps: EditorDialogsDeps) {
   const { clientRef, play, createEntityAt } = deps;
   /** The open modal (File → Export…, Help → Shortcuts / About). */
   const [dialog, setDialog] = useState<'export' | 'cleanUp' | 'shortcuts' | 'about' | 'instances' | 'playFrom' | 'snapping' | null>(null);
-  /** The "Play from…" form (a scene, script variables as JSON, a save slot). */
-  const [playFromForm, setPlayFromForm] = useState({ sceneId: '', variables: '', saveSlot: '', mode: '', link: '', busy: false, error: null as string | null });
+  /** The "Play from…" form (a scene, script variables as JSON, a save slot, a game mode, how many players). */
+  const [playFromForm, setPlayFromForm] = useState({ sceneId: '', variables: '', saveSlot: '', mode: '', players: '', link: '', busy: false, error: null as string | null });
   /**
    * The scatter dialog's form (an instance set of one model).
    * A 20 × 20 m square (it was a 40 × 8 m side-scroller strip) —
@@ -171,6 +171,7 @@ export function useEditorDialogs(deps: EditorDialogsDeps) {
       ...(f.saveSlot !== '' ? { saveSlot: f.saveSlot } : {}),
       // The game mode the run starts in.
       ...(f.mode !== '' ? { mode: f.mode } : {}),
+      ...(f.players !== '' ? { players: Array.from({ length: Number(f.players) }, (_, i) => localJoin(i + 1)) } : {}),
     };
     setPlayFromForm((x) => ({ ...x, busy: true, error: null }));
     try {

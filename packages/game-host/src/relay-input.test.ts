@@ -16,6 +16,51 @@ function run(src: RelayActionSource, from: number, n: number): ReturnType<RelayA
   return Array.from({ length: n }, (_, k) => src.sample(from + k));
 }
 
+describe('relay test frames of several players', () => {
+  const pressed = { jump: { v: 1, p: 'pressed' as const } };
+  const held = { jump: { v: 1, p: 'held' as const } };
+
+  it('hold each player\'s input as the first\'s; who comes and goes rides on the first step that runs', () => {
+    const src = new RelayActionSource(physical);
+    const joins = [{ op: 'join', slot: 2, id: 'local-2', name: '', local: true }] as const;
+    src.beginTest([{ stepOffset: 0, steps: 3, players: { '2': { actions: pressed, press: { device: 'keyboard', code: 'KeyK' }, pointer: { x: 0.5, y: 0.5, dx: 0.1 } } }, roster: joins }, { stepOffset: 4, actions: held }], 1, () => undefined);
+    // A paused game takes no entries: they wait for its next step (its first frame stands for the neutral step before).
+    src.idle();
+    src.idle();
+    const out = run(src, 0, 4);
+    expect(out[0]).toEqual({ stepIndex: 0, players: { '2': { actions: held, pointer: { x: 0.5, y: 0.5 } } }, roster: joins });
+    expect(out[1]).toEqual({ stepIndex: 1, players: { '2': { actions: held, pointer: { x: 0.5, y: 0.5 } } } });
+    expect(out[2]).toEqual({ stepIndex: 2 });
+    expect(out[3]).toEqual({ stepIndex: 3, actions: held });
+  });
+
+  it('a pad says once whose device it is, all of them so far; a pad keyboard has every pad', () => {
+    const src = new RelayActionSource(physical);
+    const pad = { padActions: pressed, pad: true };
+    src.beginTest([{ stepOffset: 0, players: { '2': pad } }, { stepOffset: 1, players: { '2': pad, '3': pad } }, { stepOffset: 2, players: { '2': pad, '3': pad } }], 0, () => undefined);
+    const out = run(src, 0, 2);
+    const device = { kind: 'gamepad', id: expect.any(String), family: expect.any(String) };
+    expect(out[0]).toEqual({ stepIndex: 0, players: { '2': { actions: pressed } }, input: { players: { '2': { device } } } });
+    expect(out[1]!.input).toEqual({ players: { '2': { device }, '3': { device } } });
+    src.holdPad(true);
+    expect(src.sample(2)).toEqual({ stepIndex: 2, players: { '2': {}, '3': {} } });
+  });
+
+  it('a restart brings the players back to those of the start; a recording says who was in at its first step', () => {
+    const src = new RelayActionSource(physical);
+    const back = [{ op: 'leave', slot: 2 }] as const;
+    const now = [{ op: 'join', slot: 1, id: 'local-1', name: '', local: true }] as const;
+    src.setPlayers({ asAtStart: () => back, asNow: () => now });
+    src.recorder.start(true);
+    src.beginTest([{ stepOffset: 0 }], 5, () => undefined, true);
+    const restart = src.sample(5);
+    expect(restart).toEqual({ stepIndex: 5, ui: [{ kind: 'restart', doc: '', widget: '', name: '' }], roster: back });
+    src.record(restart);
+    src.record(src.sample(6));
+    expect(src.recorder.stop()).toEqual({ frames: [{ stepIndex: 6 }], fromStep: 6, toStep: 6, truncated: false, players: now });
+  });
+});
+
 describe('relay test frames', () => {
   it('a run holds its frame: pressed on the first step, held after; gaps are neutral; completion after the last run', () => {
     const src = new RelayActionSource(physical);

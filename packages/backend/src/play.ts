@@ -90,6 +90,9 @@ export type RelayOutcome =
   stepOffset: number;
   /** Named input actions (frame version 2, no fixed move/jump channels). */
   actions?: Record<string, unknown>;
+  /** What the other players do, by slot, and who comes, goes or drives something. */
+  players?: Record<string, unknown>;
+  roster?: readonly unknown[];
 }
 
 export type InputRelayOutcome =

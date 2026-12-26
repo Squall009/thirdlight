@@ -115,6 +115,8 @@ export const V3_MUTATION_OPS = [
   'setEventCues',
   // The game shell
   'setShell',
+  // The players the game is for
+  'setPlayers',
   // timelines
   'setTimeline',
   'deleteTimeline',

@@ -603,6 +603,7 @@ export function bootstrapPreviewM3(): void {
       simulation: { mode: h.threading.mode, transport: h.threading.transport, isolated: h.threading.isolated },
       ...(o.player !== undefined ? { player: { x: o.player.x, y: o.player.y, z: o.player.z } } : {}),
       ...(o.players !== undefined ? { players: o.players.map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z })) } : {}),
+      ...(o.playing !== undefined ? { playing: o.playing.map((p) => ({ ...p })) } : {}),
       ...(o.scenes !== undefined ? { scenes: { loaded: [...o.scenes.loaded], loading: [...o.scenes.loading] } } : {}),
       // The audio sources' live loops (entity id → gain).
     ...(o.loops !== undefined ? { loops: { ...o.loops } } : {}),
@@ -767,6 +768,8 @@ interface PlayStartBlock {
   projectSave?: Record<string, unknown>;
   projectSaveSlot?: number;
   mode?: string;
+  /** Who is in the game when it starts. */
+  players?: NonNullable<GameStartOptions['roster']>;
   /** Where this play's simulation runs (over the project setting). */
   threads?: 'worker' | 'single';
   /** The network link conditions of this play (a test setting). */
@@ -780,6 +783,7 @@ function hostStartOf(b: PlayStartBlock): GameStartOptions | undefined {
   if (b.spawnId !== undefined) o.spawnId = b.spawnId;
   if (b.place !== undefined) o.place = b.place;
   if (b.mode !== undefined) o.mode = b.mode;
+  if (b.players !== undefined) o.roster = b.players;
   // A project save document or slot.
   if (b.projectSave !== undefined) o.projectSave = b.projectSave as unknown as NonNullable<GameStartOptions['projectSave']>;
   if (b.projectSaveSlot !== undefined) o.projectSaveSlot = b.projectSaveSlot;
@@ -820,7 +824,7 @@ function acceptedControl(h: M3PreviewHandle, playId: string, command: GameContro
       ...(recorded !== undefined ? { recording: { frames: recorded.frames.length, fromStep: recorded.fromStep, toStep: recorded.toStep, ...(recorded.truncated ? { truncated: true } : {}) } } : {}),
     },
     // Play runs every game on the unknown families (it passes the page none), and the header says so for a replay.
-    ...(recorded !== undefined ? { recording: recordingText(recorded.frames, { system: SYSTEM_UNKNOWN }) } : {}),
+    ...(recorded !== undefined ? { recording: recordingText(recorded.frames, { system: SYSTEM_UNKNOWN, ...(recorded.players !== undefined ? { players: recorded.players } : {}) }) } : {}),
   };
 }
 

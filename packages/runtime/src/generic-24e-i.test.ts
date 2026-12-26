@@ -45,7 +45,7 @@ function harness(entities: EntityV3[]) {
     for (let k = 0; k < n; k++) {
       i += 1;
       blocks.beforeStep(i);
-      blocks.afterPhysics(frame());
+      blocks.afterPhysics(() => frame());
     }
   };
   const yawOf = (id: string): number => {
@@ -103,7 +103,7 @@ describe('a switch reads its action', () => {
     const h = harness([ent('actor', { controller: {} }, undefined, T(0, 1)), ent('lever-a', { switch: { mode: 'interact', signal: 'a', size: [2, 2], action: 'use' } }, undefined, T(0, 1)), ent('lever-b', { switch: { mode: 'interact', signal: 'b', size: [2, 2] } }, undefined, T(0, 1))]);
     const step = (actions: Record<string, { p: string; v: number }>): void => {
       h.blocks.beforeStep(h.frameAt() + 1);
-      h.blocks.afterPhysics(frame(actions));
+      h.blocks.afterPhysics(() => frame(actions));
       h.blocks.beforeStep(h.frameAt() + 2);
     };
     step({ interact: { p: 'pressed', v: 1 } });
@@ -120,7 +120,7 @@ describe('a switch reads its action', () => {
     ]);
     const signals = (actions: Record<string, { p: string; v: number }> = {}): string[] => {
       h.blocks.beforeStep(h.frameAt() + 1);
-      h.blocks.afterPhysics(frame(actions));
+      h.blocks.afterPhysics(() => frame(actions));
       h.blocks.beforeStep(h.frameAt() + 2);
       return ['plate', 'lever'].filter((n) => h.blocks.signaled(n));
     };

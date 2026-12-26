@@ -298,8 +298,8 @@ export class CharacterDirector {
 
   // ---- the step ----------------------------------------------------------------------
 
-  /** After the intent phase: each directed character's channels of this step (`held`: a game mode holds physics; `action`: the step's input). */
-  afterIntentPhase(held: boolean, action: ActionFrame): void {
+  /** After the intent phase: each directed character's channels of this step (`held`: a game mode holds physics; `actionOf`: the step's input of its player). */
+  afterIntentPhase(held: boolean, actionOf: (id: string) => ActionFrame): void {
     if (this.directed.size === 0) return;
     let changed = false;
     for (const [id, d] of this.directed) {
@@ -333,7 +333,7 @@ export class CharacterDirector {
       if (d.walk !== null) this.walkStep(id, d, t, c, held);
       else if (d.holds.size > 0) this.input(c, 0, 0, false);
       if (d.walk !== null || d.holds.size > 0) changed = true;
-      if (d.facing !== null) this.turnStep(id, d, t, c, action);
+      if (d.facing !== null) this.turnStep(id, d, t, c, actionOf(id));
       if (d.walk === null && d.holds.size === 0 && d.facing === null && d.enabled === null && d.stance === null) this.directed.delete(id);
     }
     if (changed) this.host.intentsChanged();

@@ -1,8 +1,76 @@
-# Graph: Visual script (part 5, from Set sound pitch (`api.audio.setPitch`))
+# Graph: Visual script (part 5, from Stop sound (`api.audio.stop`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-audio-stop"></a>
+### Stop sound (`api.audio.stop`)
+
+Stop a sound, fading out over `fadeSeconds` (0: now). Its finished event (reason "stopped") arrives in the step after the fade ends.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `handle` (number)
+- `fadeSeconds` "fade seconds" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+| `fadeSeconds` | fade seconds | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-audio-fade"></a>
+### Fade sound (`api.audio.fade`)
+
+Fade a sound's volume to `to` (0–1) over `seconds` (linear, whole steps).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `handle` (number)
+- `to` (number)
+- `seconds` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+| `to` | to | number | `0` | -1000000000 – 1000000000 |
+| `seconds` | seconds | number | `1` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-audio-set-volume"></a>
+### Set sound volume (`api.audio.setVolume`)
+
+Set a sound's volume (0–1) now.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `handle` (number)
+- `volume` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+| `volume` | volume | number | `1` | -1000000000 – 1000000000 |
 
 <a id="node-behavior--api-audio-set-pitch"></a>
 ### Set sound pitch (`api.audio.setPitch`)
@@ -1382,48 +1450,3 @@ Fields:
 | `entityId` | object | string | `""` | ≤ 256 chars |
 | `slot` | slot | string | `""` | ≤ 256 chars |
 | `assetId` | asset | string | `""` | ≤ 256 chars; a model asset |
-
-<a id="node-behavior--api-parts-clear"></a>
-### Take off part (`api.parts.clear`)
-
-Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an object without a model or a bad slot name. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "object" (string)
-- `slot` (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | object | string | `""` | ≤ 256 chars |
-| `slot` | slot | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-parts-get"></a>
-### Part worn (`api.parts.get`)
-
-The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object unknown. An empty entity means this object.
-
-Inputs:
-
-- `entityId` "object" (string)
-- `slot` (string)
-
-Outputs:
-
-- `value` (string)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | object | string | `""` | ≤ 256 chars |
-| `slot` | slot | string | `""` | ≤ 256 chars |

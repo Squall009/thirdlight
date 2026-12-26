@@ -62,6 +62,7 @@ import { runtimeDialogueDataProblem, type RuntimeDialogueData } from './dialogue
 import { canonicalTimelines, validateTimelines, type TimelineAsset } from './timelines';
 import { canonicalEventCues, validateEventCues, type EventCue } from './event-cues';
 import { canonicalShell, validateShell, type GameShell } from './shell';
+import { canonicalPlayers, validatePlayers, type PlayersConfig } from './players';
 import { validateMergedSceneV4, validateSceneV3, validateSceneV4 } from './scene-v3';
 import { isStoredVertexColors } from './content-assets';
 import { canonicalPrefabs, validateContentV3, validateContentV4, validatePrefabDefinitions, resolveGameplaySettings, validateTagRegistry } from './content';
@@ -147,7 +148,7 @@ export interface ManifestSceneRow {
 }
 
 /** Keys present only when they apply: tags, scenes, buffers. */
-const OPTIONAL_MANIFEST_KEYS = new Set(['tags', 'effects', 'environment', 'lighting', 'animators', 'rigs', 'modelColliders', 'prefabs', 'input', 'collisionLayers', 'saveSchema', 'uiThemes', 'timelines', 'eventCues', 'shell', 'modes', 'scenes', 'contentFiles', 'libraries', 'loadable']);
+const OPTIONAL_MANIFEST_KEYS = new Set(['tags', 'effects', 'environment', 'lighting', 'animators', 'rigs', 'modelColliders', 'prefabs', 'input', 'collisionLayers', 'saveSchema', 'uiThemes', 'timelines', 'eventCues', 'shell', 'players', 'modes', 'scenes', 'contentFiles', 'libraries', 'loadable']);
 
 /** The v2 manifest keys in their exact canonical order (`buildId` last). */
 export const MANIFEST_KEYS_V2 = [
@@ -189,6 +190,8 @@ export const MANIFEST_KEYS_V2 = [
   'eventCues',
   // The game shell (menus and HUD documents, the ordered scene list; only when the project has one).
   'shell',
+  // The players the game is for (only when the project says).
+  'players',
   // The scene artifacts (dialogue data is a content file, under `contentFiles`).
   'scenes',
   // The blocks in their own content files (materials, materialFunctions, uiDocuments, dialogue, buffers).
@@ -383,6 +386,8 @@ export interface RuntimeContentManifestV2 {
   eventCues?: EventCue[];
   /** The game shell (present only when the project has one). */
   shell?: GameShell;
+  /** The players the game is for (present only when the project says). */
+  players?: PlayersConfig;
   /** The prefab definitions scripts spawn. */
   prefabs?: PrefabDefinition[];
   /** A v4 project's scene artifacts. */
@@ -781,6 +786,8 @@ export interface CaptureManifestV2Input {
   eventCues?: readonly EventCue[];
   /** The game shell (only when the project has one). */
   shell?: GameShell;
+  /** The players the game is for (only when the project says). */
+  players?: PlayersConfig;
   environment?: EnvironmentConfig;
   /** The scenes' bakes (only when some scene has one). */
   lighting?: LightingMap;
@@ -927,6 +934,7 @@ export function canonicalManifestBlocks(input: Omit<CaptureManifestV2Input, 'ass
     ...(input.timelines !== undefined && input.timelines.length > 0 ? { timelines: canonicalTimelines(input.timelines) } : {}),
     ...(input.eventCues !== undefined && input.eventCues.length > 0 ? { eventCues: canonicalEventCues(input.eventCues) } : {}),
     ...(input.shell !== undefined ? { shell: canonicalShell(input.shell) } : {}),
+    ...(input.players !== undefined ? { players: canonicalPlayers(input.players) } : {}),
   };
   const files: Partial<Record<ManifestContentFileKey, unknown>> = {
     ...(input.materials !== undefined && input.materials.length > 0 ? { materials: canonicalMaterials(input.materials) } : {}),
@@ -1226,7 +1234,7 @@ export function validateManifestV2(doc: unknown, opts?: ValidateManifestV2Option
 /**
  * Why a manifest's project-wide blocks do not validate (null: they do): each
  * block by its own content rules (rigs, tags, timelines, event cues, shell,
- * effects, environment, lighting, animators, prefabs, input, collision
+ * players, effects, environment, lighting, animators, prefabs, input, collision
  * layers, UI themes, modes, block types, cell fields, loadable rows, save
  * schema). A v4 manifest holds them inline; a v5 catalog in its files.
  */
@@ -1265,6 +1273,12 @@ export function manifestBlocksProblem(d: Readonly<Record<string, unknown>>): Man
     const shErrors: ModelErrorV2[] = [];
     validateShell(d['shell'], '/shell', shErrors);
     if (shErrors.length > 0) return manifestError('manifest_invalid', 'shell is not valid', 'field_value');
+  }
+  // The players validate as content.players does.
+  if (d['players'] !== undefined) {
+    const plErrors: ModelErrorV2[] = [];
+    validatePlayers(d['players'], '/players', plErrors);
+    if (plErrors.length > 0) return manifestError('manifest_invalid', 'players is not valid', 'field_value');
   }
   if (d['effects'] !== undefined || d['environment'] !== undefined || d['lighting'] !== undefined || d['animators'] !== undefined || d['prefabs'] !== undefined || d['input'] !== undefined || d['collisionLayers'] !== undefined || d['uiThemes'] !== undefined || d['modes'] !== undefined) {
     const matErrors: ModelErrorV2[] = [];

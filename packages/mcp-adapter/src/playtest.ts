@@ -24,8 +24,8 @@
  * Pure: no Node builtins (the MCP adapter's boundary). The caller supplies
  * the backend client and, for a driver, the loaded function.
  */
-import { INPUT_RELAY_MAX_BODY_BYTES, INPUT_RELAY_MAX_FRAMES, INPUT_RELAY_MAX_STEPS, parseRelayGamepad, parseRelayText, parseRelayUiEdges, uiValuesProblem } from '@thirdlight/protocol';
-import { UI_INPUT_MAX_CHARS } from '@thirdlight/project-model/limits';
+import { INPUT_RELAY_MAX_BODY_BYTES, INPUT_RELAY_MAX_FRAMES, INPUT_RELAY_MAX_STEPS, parseRelayOthers, parseRelayPart, parseRelayText, parseRelayUiEdges, uiValuesProblem } from '@thirdlight/protocol';
+import { startingRoster, UI_INPUT_MAX_CHARS } from '@thirdlight/project-model/limits';
 
 import type { BackendClient, BackendResponse } from './backend-client';
 import { isPlainObject } from '@thirdlight/shared';
@@ -41,6 +41,10 @@ export interface PlaytestFrame {
   readonly pointer?: Readonly<Record<string, unknown>>;
   readonly gamepad?: Readonly<Record<string, unknown>>;
   readonly ui?: readonly string[];
+  /** What the other players do while the frame holds, by number (`{ actions?, gamepad?, pointer? }` each; one it does not list is at rest). */
+  readonly players?: Readonly<Record<string, unknown>>;
+  /** Who joins, leaves or drives something (`{ op: 'join', slot, name? }`, `{ op: 'leave', slot }`, `{ op: 'drive', slot, entityId }`), from the step after the frame's first on. */
+  readonly roster?: readonly unknown[];
   /** Text typed into the focused UI text input on the frame's first step (the run reports `typed`, never the text). */
   readonly text?: string;
   /**
@@ -102,6 +106,8 @@ export interface PlaytestSpec {
   readonly sceneId?: string;
   /** Start in this game mode. */
   readonly mode?: string;
+  /** Who is there when each run begins: how many players at this machine, or each (`[{ slot, name? }]`); absent: as the project's player settings say (a recording's: as it began). */
+  readonly players?: unknown;
   /** Script variables (ctx.save) at the start and at every restart. */
   readonly variables?: Readonly<Record<string, unknown>>;
   /** Where the simulation runs: the project's setting, a worker, the page's main thread, or both one after the other (default 'project'). */
@@ -224,7 +230,7 @@ async function withRecordingScript(backend: PlaytestBackend, spec: PlaytestSpec)
   const end = frames.reduce((n, f) => Math.max(n, f.stepOffset + (f.steps ?? 1)), 0);
   // The run lasts as long as the recording: a neutral last step where its input ended before.
   const script = end < steps ? [...frames, { stepOffset: steps - 1 }] : frames;
-  return { ok: true, spec: { ...spec, frames: script }, recording: { file: spec.recording, notReplayed: isPlainObject(body['notReplayed']) ? (body['notReplayed'] as Record<string, number>) : {} } };
+  return { ok: true, spec: { ...spec, frames: script, ...(spec.players === undefined && body['players'] !== undefined ? { players: body['players'] } : {}) }, recording: { file: spec.recording, notReplayed: isPlainObject(body['notReplayed']) ? (body['notReplayed'] as Record<string, number>) : {} } };
 }
 
 // ---- limits -------------------------------------------------------------------
@@ -242,7 +248,7 @@ const DEFAULT_TIMEOUT_MS = 600_000;
 const MAX_TIMEOUT_MS = 3_600_000;
 /** A relay body stays under the backend's bound with room for the envelope. */
 const CHUNK_BODY_BUDGET = INPUT_RELAY_MAX_BODY_BYTES - 512;
-const FRAME_FIELDS = ['stepOffset', 'steps', 'actions', 'pointer', 'gamepad', 'ui', 'text', 'waitNet'];
+const FRAME_FIELDS = ['stepOffset', 'steps', 'actions', 'pointer', 'gamepad', 'ui', 'text', 'players', 'roster', 'waitNet'];
 /** A network wait's default and largest bound (steps), and the neutral steps run between its looks at the messages. */
 const NET_WAIT_DEFAULT_STEPS = 1200;
 const NET_WAIT_CHUNK_STEPS = 12;
@@ -260,9 +266,7 @@ function checkFrame(raw: unknown, where: string): Check<PlaytestFrame> {
   if (!isInt(raw['stepOffset']) || raw['stepOffset'] < 0) return { ok: false, message: `${where}.stepOffset must be an integer >= 0` };
   const steps = raw['steps'];
   if (steps !== undefined && (!isInt(steps) || steps < 1 || steps > INPUT_RELAY_MAX_STEPS)) return { ok: false, message: `${where}.steps must be an integer 1-${INPUT_RELAY_MAX_STEPS}` };
-  if (raw['actions'] !== undefined && !isPlainObject(raw['actions'])) return { ok: false, message: `${where}.actions must be an object` };
-  if (raw['pointer'] !== undefined && !isPlainObject(raw['pointer'])) return { ok: false, message: `${where}.pointer must be an object { x, y, ... }` };
-  if (raw['gamepad'] !== undefined && parseRelayGamepad(raw['gamepad']) === null) return { ok: false, message: `${where}.gamepad must be { buttons?: up to 17 numbers 0-1, axes?: up to 4 numbers -1..1 }` };
+  for (const part of [parseRelayPart(raw), parseRelayOthers(raw)]) if (!part.ok) return { ok: false, message: `${where}${part.path.replaceAll('/', '.')}: ${part.reason}` };
   if (raw['ui'] !== undefined && parseRelayUiEdges(raw['ui']) === null) return { ok: false, message: `${where}.ui must be 1-8 of up, down, left, right, submit, cancel, pause` };
   if (raw['text'] !== undefined && parseRelayText(raw['text']) === null) return { ok: false, message: `${where}.text must be 1-${UI_INPUT_MAX_CHARS} characters` };
   const w = raw['waitNet'];
@@ -435,6 +439,8 @@ export function checkPlaytestSpec(spec: PlaytestSpec): Check<{ threads: Playtest
   if (uiKeys !== null) return { ok: false, message: `observe.${uiKeys}` };
   const timeoutMs = spec.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (!isInt(timeoutMs) || timeoutMs < 10_000 || timeoutMs > MAX_TIMEOUT_MS) return { ok: false, message: `timeoutMs must be 10000-${MAX_TIMEOUT_MS}` };
+  const there = spec.players === undefined ? null : startingRoster(spec.players);
+  if (there !== null && !there.ok) return { ok: false, message: `players: ${there.message}` };
   if (spec.variables !== undefined && !isPlainObject(spec.variables)) return { ok: false, message: 'variables must be an object {key: JSON value}' };
   if (spec.net !== undefined && !isPlainObject(spec.net)) return { ok: false, message: 'net must be an object { endpointId: { source: live | recording | mock, ... } } (the backend checks each source)' };
   if (spec.netLog !== undefined && typeof spec.netLog !== 'boolean') return { ok: false, message: 'netLog must be true or false' };
@@ -601,6 +607,7 @@ export async function runPlaytest(backend: PlaytestBackend, projectId: string, a
     const options: Record<string, unknown> = { demo: false };
     if (spec.sceneId !== undefined) options['sceneId'] = spec.sceneId;
     if (spec.mode !== undefined) options['mode'] = spec.mode;
+    if (spec.players !== undefined) options['players'] = spec.players;
     if (spec.variables !== undefined) options['variables'] = spec.variables;
     if (mode !== 'project') options['threads'] = mode;
     if (spec.link !== undefined) options['link'] = spec.link;

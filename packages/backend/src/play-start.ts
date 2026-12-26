@@ -17,10 +17,14 @@
  *   and again at every restart);
  * - `threads` (worker | single) and the network `link` conditions pass through;
  * - a mode is checked against `content.modes` when the project defines game
- *   modes, and noted as ignored otherwise.
+ *   modes, and noted as ignored otherwise;
+ * - who is there from the first step on is checked against the project's
+ *   player settings (`content.players`).
  *
  * Pure: no I/O.
  */
+import type { PlayersConfig } from '@thirdlight/project-model';
+import { resolvePlayers } from '@thirdlight/project-model/limits';
 import { sessionError, type PlayStartOptions, type PlayStartResolved, type SessionError } from '@thirdlight/protocol';
 
 interface SceneLike {
@@ -85,6 +89,16 @@ export function resolvePlayStart(options: PlayStartOptions, project: PlayStartPr
   // A play-test's threading mode passes through (the page applies it over sim_thread).
   if (options.threads !== undefined) out.threads = options.threads;
   if (options.link !== undefined) out.link = options.link;
+
+  if (options.players !== undefined) {
+    const block = project.content['players'] as PlayersConfig | undefined;
+    if (block === undefined) return invalid('/options/players', 'this project has no player settings (Project settings > Players): it is a game of one player');
+    const settings = resolvePlayers(block);
+    const over = options.players.find((p) => p.slot > settings.max);
+    if (over !== undefined) return invalid('/options/players', `this game has at most ${settings.max} players, so there is no player ${over.slot}`);
+    if (options.players.filter((p) => p.local).length > settings.local) return invalid('/options/players', `at most ${settings.local} players play on one machine in this game`);
+    out.players = options.players;
+  }
 
   if (options.mode !== undefined) {
     const modes = project.content['modes'];

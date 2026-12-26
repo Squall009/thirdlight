@@ -27,6 +27,7 @@ import type { RuntimeNet } from './net';
 import type { NavSystem } from './nav-system';
 import type { ScriptAudioControl } from './script-audio';
 import { modeControlOf, type blockControls } from './script-controls';
+import type { RuntimePlayers } from './runtime-players';
 import type { RuntimeViews } from './views';
 import type { UiState } from './ui';
 import type { RuntimeVoxels } from './voxel-worlds';
@@ -71,6 +72,8 @@ export interface ScriptContextParts {
   readonly spawnControl: BehaviorSpawnControl;
   readonly spawnerOwned: (entityId: string) => BehaviorSpawnControl;
   readonly views: RuntimeViews;
+  /** Who plays (`ctx.players`), and whose input an object's scripts read. */
+  readonly players: RuntimePlayers;
   readonly sockets: BehaviorSockets;
   /** `ctx.input.setCursor` (the cursor channel). */
   readonly cursor: unknown;
@@ -188,6 +191,12 @@ function contextFields(p: ScriptContextParts, phase: SimulationPhase, modes: Beh
   fields['save'] = { value: p.save, enumerable: true };
   fields['spawner'] = { value: p.spawnControl, enumerable: true };
   fields['spawnerOwned'] = { value: p.spawnerOwned, enumerable: true };
+  // Who plays the game (ctx.players), and the input of the player an object belongs to (ctx.input, ctx.action).
+  const players = p.players;
+  fields['players'] = { value: players.api, enumerable: true };
+  fields['actionFor'] = { value: (entityId: string) => players.frameFor(entityId), enumerable: true };
+  fields['inputFor'] = { value: (entityId: string) => players.inputFor(entityId), enumerable: true };
+  if (players.callerIs !== null) fields['callerIs'] = { value: players.callerIs, enumerable: true };
   // The virtual cameras (ctx.camera).
   fields['camera'] = { value: p.views.control, enumerable: true };
   // Sockets (ctx.sockets).

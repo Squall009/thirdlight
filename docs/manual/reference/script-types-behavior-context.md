@@ -26,7 +26,7 @@ export interface BehaviorContext {
   readonly phase: SimulationPhase;
   /** The instance's property values (declaration defaults with the object's overrides). */
   readonly properties: BehaviorProperties;
-  /** The step's sampled input frame (the same for every phase of the step). */
+  /** The step's sampled input frame (the same for every phase of the step; the input in it is the player's `input` reads). */
   readonly action: ActionFrame;
   /** The intents committed so far in this step. */
   readonly intents: IntentSet;
@@ -40,7 +40,7 @@ export interface BehaviorContext {
   readonly world: BehaviorWorldView;
   /** Load, unload and reload scenes, the way a game changes levels; `setActive` picks whose look shows (projects with a scene catalog). */
   readonly scenes?: BehaviorSceneControl;
-  /** The step's input actions by name. */
+  /** The step's input actions by name; on a player's character (or anything under it) that player's, else the first player's at this machine. */
   readonly input: BehaviorInputView;
   /** An entity's animator (`ctx.animator(id)?.set('speed', 1)`), or null when it has none. */
   readonly animator?: (entityId: string) => BehaviorAnimatorHandle | null;
@@ -178,6 +178,11 @@ export interface BehaviorContext {
    * the socket; the events arrive as input, so a recording replays them.
    */
   readonly net?: BehaviorNet;
+  /**
+   * Who plays: everybody in the game, the character each drives and their input, who joined and left since the last
+   * step; let players join, leave and drive something else (Project Settings → Players).
+   */
+  readonly players?: BehaviorPlayers;
   /** The project UI — publish view-model values, show and hide UI documents, read the step's UI events. */
   readonly ui?: BehaviorUi;
   /**
@@ -366,6 +371,20 @@ export interface ActionFrame {
    */
   press?: InputPress;
   /**
+   * Optional: the other players' input this step, by slot (the frame's own
+   * `actions`, `pointer` and `press` are the first local player's). Absent:
+   * nobody else gave any.
+   * @graphNode skip a script reads a player's input with ctx.players
+   */
+  players?: Readonly<Record<string, PlayerInput>>;
+  /**
+   * Optional: who joined, who left and which character a player drives now,
+   * in order. Part of the input so a recording replays them at the step they
+   * happened. Absent: nothing changed.
+   * @graphNode skip a script reads who is in the game with ctx.players
+   */
+  roster?: readonly RosterEntry[];
+  /**
    * Optional: the debug commands run in this step (a tool, the
    * in-game console) — part of the input so a recording replays them exactly.
    * Absent: none.
@@ -476,6 +495,11 @@ export interface IntentSet {
    * fields above are the first controller's). Read them with `controllerIntents`.
    */
   readonly controllers?: Readonly<Record<string, ControllerIntents>>;
+  /**
+   * The controller the fields above are for, where that need not be the first one there is (a game several players drive).
+   * @graphNode skip the step's fields are the first local player's; a graph reads its own intents by what it emits
+   */
+  readonly controller?: string;
 }
 ```
 
@@ -553,7 +577,7 @@ export interface PhysicsStepClient {
    */
   stageCharacterMove(entityId: string, delta: Vec2, held?: boolean): void;
   /**
-   * A player controller's result of the last completed step (`entityId`, absent: the first player controller), or `undefined` before the first step.
+   * A player controller's result of the last completed step (`entityId`, absent: this script's own character, else the first player's), or `undefined` before the first step.
    * @graphPure
    * @graphNode Character result
    * @graphLabel entityId player
@@ -602,7 +626,7 @@ export interface PhysicsStepClient {
   overlapCircle?(center: Vec2, radius: number, filter?: PhysicsQueryFilter): string[];
   /**
    * A player character's state after the last completed step
-   * (`entityId`, absent: the first player controller) — position, velocity,
+   * (`entityId`, absent: this script's own character, else the first player's) — position, velocity,
    * grounding, contacts, whether its controller is on and whether it is
    * climbing a ledge — or undefined (before the first step, or not a player
    * controller).
@@ -812,165 +836,5 @@ export interface BehaviorSceneControl {
    * @graphNode Set active scene
    */
   setActive(sceneId: string, options?: SceneActivateOptions): void;
-}
-```
-
-<a id="script-type-behavior-input-view"></a>
-## `BehaviorInputView`
-
-```ts
-/**
- * `ctx.input` — the step's input actions by name. Without named
- * actions in the frame, `move` and `jump` still answer from the frame.
- */
-export interface BehaviorInputView {
-  /**
-   * A button 0/1, a 1D axis −1..1, a 2D axis's length; 0 for an unknown name.
-   * @graphPure
-   * @graphNode Input value
-   * @graphLabel name action
-   */
-  value(name: string): number;
-  /**
-   * A 2D axis as [x, y] ([value, 0] for others).
-   * @graphPure
-   * @graphNode Input vector
-   * @graphLabel name action
-   */
-  vector(name: string): [number, number];
-  /**
-   * Pressed in this step.
-   * @graphPure
-   * @graphNode Input pressed
-   * @graphLabel name action
-   */
-  pressed(name: string): boolean;
-  /**
-   * Released in this step.
-   * @graphPure
-   * @graphNode Input released
-   * @graphLabel name action
-   */
-  released(name: string): boolean;
-  /**
-   * Down this step (pressed or held).
-   * @graphPure
-   * @graphNode Input held
-   * @graphLabel name action
-   */
-  held(name: string): boolean;
-  /**
-   * The pointer this step — where it is in the view (x, y 0–1 from the top left), how far it moved since the last step, the wheel, whether it is over the view (and entered or left it this step), whether the cursor is locked and whether it is over a UI element (`overUi`: a click there went to the UI); null before the pointer is first seen.
-   * @graphPure
-   * @graphNode Pointer
-   */
-  pointer(): BehaviorPointer | null;
-  /**
-   * A pointer button (default left) went down this step — a click.
-   * @graphPure
-   * @graphNode Pointer pressed
-   */
-  pointerPressed(button?: 'left' | 'right' | 'middle'): boolean;
-  /**
-   * A pointer button (default left) went up this step.
-   * @graphPure
-   * @graphNode Pointer released
-   */
-  pointerReleased(button?: 'left' | 'right' | 'middle'): boolean;
-  /**
-   * A pointer button (default left) is down this step.
-   * @graphPure
-   * @graphNode Pointer held
-   */
-  pointerHeld(button?: 'left' | 'right' | 'middle'): boolean;
-  /**
-   * Any key, mouse or pad button that went down this step, bound to an action or not — its device (keyboard, mouse, gamepad) and code (a key's code such as `KeyK` or `Space`, `left`/`right`/`middle`, `button0`…), or null. A key or pad button before a mouse button when several went down.
-   * @graphPure
-   * @graphNode Any button pressed
-   */
-  anyPressed(): InputPress | null;
-  /**
-   * Ask for a free or a locked cursor (locked: hidden and held in the view — its movement still counts); 'auto' goes back to the active input map's setting. Takes effect after the step (the player may have to click the view once before the browser locks it).
-   * @graphNode Set cursor
-   */
-  setCursor(mode: 'free' | 'locked' | 'auto'): void;
-  /**
-   * The device the player used last — `keyboardMouse` or `gamepad` (then with the pad's id and the family its labels show: xbox, playstation, switch or generic;
-   * the player's pad style when one is chosen, and then `detectedFamily` is the one detected from the id).
-   * @graphNode skip use Using gamepad (the id and family are for glyph choices a script makes)
-   */
-  device(): InputDeviceStatus;
-  /**
-   * The player used a gamepad last (else the keyboard or mouse).
-   * @graphPure
-   * @graphNode Using gamepad
-   */
-  usingGamepad(): boolean;
-  /**
-   * The game's page is hidden (another tab, the window minimised): the game keeps stepping at the project's hidden
-   * step rate and draws nothing. The change arrives as input, at the step it happened (a replay sees it there too).
-   * @graphPure
-   * @graphNode Page hidden
-   */
-  pageHidden(): boolean;
-  /**
-   * Every project action with the player's current bindings — per binding its device (keyboard, mouse, gamepad), kind, label and icon (and a composite's parts). A binding's position is the index `rebind` takes.
-   * @graphNode skip a list of records; a graph reads Action glyph label / icon
-   */
-  bindings(): readonly InputActionStatus[];
-  /**
-   * What to show for an action on a device (default: the device used last) — its first binding from that device as a label, an icon id of the engine's glyph set and the project's own image; null when it has none.
-   * @graphNode skip an object with parts; a graph reads Action glyph label / icon
-   */
-  glyph(action: string, device?: InputDeviceKind): InputGlyph | null;
-  /**
-   * An action's glyph label for the device used last ('' when it has no binding there) — e.g. "Space", "A", "Cross".
-   * @graphPure
-   * @graphNode Action glyph label
-   */
-  glyphLabel(action: string): string;
-  /**
-   * An action's glyph icon id for the device used last ('' when it has no binding there) — e.g. key, pad-south, mouse-left.
-   * @graphPure
-   * @graphNode Action glyph icon
-   */
-  glyphIcon(action: string): string;
-  /**
-   * What became of binding requests this step (started, rebound, cancelled, timeout, refused, reset, profile).
-   * @graphNode skip a list of records; a graph reads Rebinding
-   */
-  rebindEvents(): readonly InputRebindEvent[];
-  /**
-   * The rebind listening for input now (action, binding index, part), or null.
-   * @graphPure
-   * @graphNode Rebinding
-   */
-  rebinding(): InputRebindTarget | null;
-  /**
-   * Listen for the next key, button or axis and bind it to an action (a binding index and part, the device, the conflict policy swap/refuse/allow, the cancel key and a timeout in seconds). The host listens after the step; the outcome arrives in `rebindEvents()`.
-   * @graphNode skip its options would all be set by a node (part, device); scripts call it
-   */
-  rebind(action: string, options?: InputRebindOptions): void;
-  /**
-   * Stop listening for a rebind.
-   * @graphNode Cancel rebind
-   */
-  cancelRebind(): void;
-  /**
-   * Reset one action's bindings (or all, without a name) to the project's defaults.
-   * @graphNode Reset bindings
-   */
-  resetBindings(action?: string): void;
-  /**
-   * Use another player profile's saved bindings (a name of 1–32 letters, digits, _ or -; 'default' first).
-   * @graphNode Use binding profile
-   */
-  useBindingProfile(profile: string): void;
-  /**
-   * The player profile whose bindings are in effect.
-   * @graphPure
-   * @graphNode Binding profile
-   */
-  bindingProfile(): string;
 }
 ```
