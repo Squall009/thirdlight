@@ -10,8 +10,8 @@ one undo. You can change an asset's settings in the editor too, and see it in
 the scene while you do.
 
 All of it is optional. A game folder holds finished files: with no Studio set
-up, or while it is switched off, a game opens, plays and exports the same, and
-the editor shows nothing of this.
+up, or while it is switched off, a game opens, plays and exports the same. With
+none set up the editor shows nothing of this.
 
 ## Set it up
 
