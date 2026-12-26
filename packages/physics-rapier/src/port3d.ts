@@ -978,6 +978,28 @@ function characterOrders3D(d: { world: () => RAPIER.World; bodyOf: (characterId:
   };
 }
 
+/** What the port keeps of the bodies it made. */
+interface BodyRecords {
+  readonly bodies: Map<string, RAPIER.RigidBody>;
+  readonly staticSpecs: Map<string, StaticColliderSpec3D>;
+  readonly collidersOf: Map<string, RAPIER.Collider[]>;
+  readonly infoByHandle: Map<number, Collider3DInfo>;
+  readonly kinematicAt: Map<string, PhysicsVec3>;
+}
+
+/** Takes bodies out of the world and out of what is kept of them (one pass over the collider records for all of them). */
+function takeOut(world: RAPIER.World, entityIds: readonly string[], records: BodyRecords): void {
+  const gone = new Set<unknown>();
+  for (const id of entityIds) {
+    const body = records.bodies.get(id);
+    if (body === undefined) continue;
+    gone.add(body);
+    world.removeRigidBody(body);
+    for (const byId of [records.bodies, records.staticSpecs, records.collidersOf, records.kinematicAt]) byId.delete(id);
+  }
+  if (gone.size > 0) for (const [handle, info] of [...records.infoByHandle]) if (gone.has(info.body)) records.infoByHandle.delete(handle);
+}
+
 function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, further: Map<string, CharacterBody3D>, config: PhysicsInitConfig3D, staticSpecs: Map<string, StaticColliderSpec3D>, bodies: Map<string, RAPIER.RigidBody>, infoByHandle: Map<number, Collider3DInfo>, groups: CollisionGroups, collidersOf: Map<string, RAPIER.Collider[]>): Omit<RapierPhysicsPort3D, 'staticBodyBytes'> {
   /** The world (`restartWorld` replaces it). */
   let world = initialWorld;
@@ -1054,6 +1076,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
   let kinematicPoses: readonly KinematicPose3D[] = [];
   const kinematicAt = new Map<string, PhysicsVec3>();
   let kinematicMoved = 0;
+  const records: BodyRecords = { bodies, staticSpecs, collidersOf, infoByHandle, kinematicAt };
   /** The bodies at rest for the current sweep, with the velocities they get back after it. */
   const stilled: StilledBody[] = [];
   const assertLive = (op: string): void => {
@@ -1485,7 +1508,6 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
         for (const spec of specs) solids.changed(spec.entityId);
         return;
       }
-      const added: { id: string; body: RAPIER.RigidBody }[] = [];
       try {
         for (const spec of specs) {
           const a = addStaticBody(world, spec, groups);
@@ -1493,16 +1515,9 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
           staticSpecs.set(spec.entityId, keptSpec(spec));
           collidersOf.set(spec.entityId, a.colliders.map((c) => c.collider));
           for (const c of a.colliders) infoByHandle.set(c.collider.handle, c.info);
-          added.push({ id: spec.entityId, body: a.body });
         }
       } catch (e) {
-        for (const a of added) {
-          for (const [handle, info] of [...infoByHandle]) if (info.body === a.body) infoByHandle.delete(handle);
-          world.removeRigidBody(a.body);
-          bodies.delete(a.id);
-          staticSpecs.delete(a.id);
-          collidersOf.delete(a.id);
-        }
+        takeOut(world, specs.map((spec) => spec.entityId), records);
         relistOneWay();
         throw e;
       }
@@ -1518,19 +1533,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
         for (const id of entityIds) solids.changed(id);
         return;
       }
-      // One pass over the collider records for the whole batch.
-      const gone = new Set<unknown>();
-      for (const id of entityIds) {
-        const body = bodies.get(id);
-        if (body === undefined) continue;
-        gone.add(body);
-        world.removeRigidBody(body);
-        bodies.delete(id);
-        staticSpecs.delete(id);
-        collidersOf.delete(id);
-        kinematicAt.delete(id);
-      }
-      if (gone.size > 0) for (const [handle, info] of [...infoByHandle]) if (gone.has(info.body)) infoByHandle.delete(handle);
+      takeOut(world, entityIds, records);
       relistOneWay();
       refresh();
       for (const id of entityIds) solids.changed(id);

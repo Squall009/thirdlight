@@ -49,4 +49,22 @@ and the samples' scripts are written to be read, changed and taken along.
 
 ## Results
 
-(per part, when it is merged)
+### 1. A way through any level (2026-12-26)
+
+`ctx.nav` leads through the shooter sample's level, which was built without a thought of it: 143 solid bodies on 36 × 48 m,
+containers one gets into, stairs to a gangway, a hole to crawl through, sandbags. The picture of its floors and thirty ways
+through it was looked at; every way goes round what stands there and through every door.
+
+| What | Measured in the simulation here (one CPU core of a build machine) |
+|---|---|
+| First answer in that level | after about 60 steps (half a second) |
+| Most work in one step, the program's code still cold | 3.9 ms; warm 0.1 to 0.3 ms |
+| 60 ways asked for in one step | all answered 187 steps later |
+| A field of 60 × 60 m with a thousand crates | first answer after 170 steps at 60 Hz |
+| A level at rest, nobody asking | nothing |
+
+Tried and let go: reading a whole tile of 16 m in one go (12 to 17 ms in the step that did it, all of it code that had
+never run), and one pace for reading and searching (a crowd that asked kept the floors from being read). The work now
+goes in pieces of about a hundredth of a millisecond, and the pace of each kind starts slowly and picks up as it gets done.
+
+Found on the way: D2540.

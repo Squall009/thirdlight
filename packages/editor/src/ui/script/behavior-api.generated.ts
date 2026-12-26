@@ -1990,7 +1990,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "findPath",
       "kind": "method",
       "detail": "(from: readonly [number, number, number], to: readonly [number, number, number], options?: NavPathOptions | undefined): number",
-      "doc": "Asks for a way a walker goes from `from` to `to` (world metres; the floor under a point, down to 2 m, is meant). Returns the question's id, answered in `ctx.nav.paths` at a later step: most within a few steps, the first ones in a level or a"
+      "doc": "Asks for a way a walker goes from `from` to `to` (world metres; the floor under a point, down to 2 m, is meant). Returns the question's id, answered in `ctx.nav.paths` at a later step: most within a few steps, the first ones in a level afte"
     },
     {
       "name": "paths",

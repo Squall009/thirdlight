@@ -970,9 +970,9 @@ export interface BehaviorNav {
   /**
    * Asks for a way a walker goes from `from` to `to` (world metres; the floor under a point, down to 2 m, is meant).
    * Returns the question's id, answered in `ctx.nav.paths` at a later step: most within a few steps, the first ones in
-   * a level or a very long one within a second. It leads through every gap the walker fits through, up and down stairs
-   * and slopes it can climb, keeps some room to walls where there is room, and is at most a few per cent longer than
-   * the shortest.
+   * a level after about half a second (two or three in a very crowded one). It leads through every gap the walker fits
+   * through, up and down stairs and slopes it can climb, keeps some room to walls where there is room, and is at most
+   * a few per cent longer than the shortest.
    * @graphNode skip a way's points are a list, which a graph output cannot take yet
    */
   findPath(from: readonly [number, number, number], to: readonly [number, number, number], options?: NavPathOptions): number;
