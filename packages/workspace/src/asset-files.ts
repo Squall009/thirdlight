@@ -542,6 +542,23 @@ function putBack(core: Core, ctx: ContentContext, rel: string, digest: string, e
   return w.ok ? null : w.error.message;
 }
 
+/**
+ * Put new bytes in a game-folder file's place, while it still holds `over`:
+ * what was there is held first, so an undo puts it back, and so can whoever
+ * wrote it (`putBackReplaced`).
+ */
+export function replaceGameFile(core: Core, ctx: ContentContext, rel: string, bytes: Uint8Array, over: string): { ok: true } | { ok: false; error: CommandError } {
+  const there = readGameFile(ctx, rel);
+  if (there === null || sha256HexNative(there) !== over) return { ok: false, error: pathRejected(rel, `${rel} no longer holds what it is to replace`) };
+  const held = holdBytes(core, ctx, there);
+  return held.ok ? writeGameFile(core, ctx, rel, bytes) : held;
+}
+
+/** Take a replacement back: the held bytes `had` in the file's place again, while it still holds what was `written` (one changed since is the user's). */
+export function putBackReplaced(core: Core, ctx: ContentContext, rel: string, written: string, had: string): void {
+  if (digestOfGameFile(ctx, rel) === written) putBack(core, ctx, rel, had, null);
+}
+
 /** Renew held bytes' time: bytes an undo may still need are kept for the whole retention. */
 function touch(path: string): void {
   try {

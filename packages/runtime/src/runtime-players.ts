@@ -81,6 +81,8 @@ export interface PlayersHost {
   going(id: string): { readonly position: readonly [number, number, number]; readonly yaw: number | null } | null;
   /** In the boundary a loaded save's places took effect: the controllers it says nothing of. */
   leftBySave(): readonly string[];
+  /** What a character stands on is a platform it can drop through. */
+  readonly isOneWay: (entityId: string | null) => boolean;
   /** Make a copy of a prefab for a player, now, facing a yaw (radians); its root's id, or null (it was refused, or the run failed). */
   copy(prefabId: string, slot: number, position: readonly [number, number, number], yaw: number): string | null;
   /** Take a copy out of the game, now. */
@@ -195,9 +197,16 @@ export class RuntimePlayers implements PlayersControl {
   boundary(): boolean {
     if (this.joined.length > 0) this.joined = NO_PLAYERS;
     if (this.left.length > 0) this.left = NO_PLAYERS;
+    if (this.pending.length > 0) this.comeAndGo();
+    else if (this.stale()) this.work();
+    return !this.host.failed();
+  }
+
+  /** The entries waiting for this step take effect. */
+  private comeAndGo(): void {
     const entries = this.pending;
-    if (entries.length > 0) this.pending = [];
-    const before = this.seats.size > 0 && entries.length > 0 ? new Map(this.seats) : null;
+    this.pending = [];
+    const before = [...this.seats.values()].map((s) => s.script);
     const came: number[] = [];
     for (const e of entries) {
       const was = this.roster.get(e.slot);
@@ -205,13 +214,11 @@ export class RuntimePlayers implements PlayersControl {
       if (problem !== null) this.host.warn(`${e.op === 'join' ? 'a player did not join' : e.op === 'leave' ? 'a player did not leave' : 'a player does not drive that'}: ${problem}`);
       else if (e.op === 'join' && was === undefined) came.push(e.slot);
     }
-    this.work(false, came);
-    if (entries.length === 0) return !this.host.failed();
+    if (this.stale()) this.work(came);
     const now = (slot: number): BehaviorPlayer[] => [this.seats.get(slot)?.script].filter((p) => p !== undefined);
     if (came.length > 0) this.joined = Object.freeze(came.flatMap(now));
-    const gone = [...(before?.values() ?? [])].map((s) => s.script).filter((p) => this.roster.get(p.slot)?.id !== p.id);
+    const gone = before.filter((p) => this.roster.get(p.slot)?.id !== p.id);
     if (gone.length > 0) this.left = Object.freeze(gone);
-    return !this.host.failed();
   }
 
   /** One roster entry takes effect (why it could not; null: it did). */
@@ -243,7 +250,7 @@ export class RuntimePlayers implements PlayersControl {
     this.scripted.clear();
     this.copies.clear();
     this.lead = null;
-    this.work(true);
+    this.work();
     return !this.host.failed();
   }
 
@@ -273,13 +280,18 @@ export class RuntimePlayers implements PlayersControl {
     for (const [slot, id] of this.copies) if (ids.has(id)) this.copies.delete(slot);
   }
 
-  /** Everybody's character worked out again, when something it depends on changed (`joining`: who came in this step). */
-  private work(all: boolean, joining: readonly number[] = []): void {
+  /** Something the characters depend on changed since they were worked out. */
+  private stale(): boolean {
+    const { seen, host } = this;
+    if (seen.list !== this.roster.list || seen.order !== host.order() || seen.inactive !== host.inactive()) return true;
+    return this.short || (this.config !== null && host.leftBySave().length > 0);
+  }
+
+  /** Everybody's character worked out again (`joining`: who came in this step). */
+  private work(joining: readonly number[] = []): void {
     const c = this.config;
-    const unsaved = c !== null ? this.host.leftBySave() : [];
-    const same = !all && this.seen.list === this.roster.list && this.seen.order === this.host.order() && this.seen.inactive === this.host.inactive();
-    if (same && !this.short && unsaved.length === 0) return;
     if (c !== null) {
+      const unsaved = this.host.leftBySave();
       // Whatever switched them on (a new run, a loaded save), who waits is not there.
       this.host.switchNow([...this.waiting.keys()], false);
       this.changeOver(c, joining);
@@ -560,32 +572,36 @@ export class RuntimePlayers implements PlayersControl {
     return this.oneForAll ? this.roster.firstLocal : (this.drivers.get(id) ?? null);
   }
 
-  /** The step's frame with the input of the player who drives a controller (nobody's: every action at rest). */
-  controllerFrame(id: string): ActionFrame {
-    return this.frames.of(this.driverOf(id) ?? null);
-  }
+  /** The step's frame with the input of the player who drives a controller (nobody's: every action at rest). One function for good, which the step hands on without making any. */
+  readonly controllerFrame = (id: string): ActionFrame => this.frames.of(this.driverOf(id) ?? null);
+
+  /** The same of a controller that is moved here (null: it is not). */
+  private readonly steppedFrame = (id: string): ActionFrame | null => {
+    const slot = this.driverOf(id);
+    return slot === undefined ? null : this.frames.of(slot);
+  };
+
+  /** The step's frame without the jumps that dropped a character through a platform (null: none did yet). */
+  private released: ActionFrame | null = null;
+  private readonly releaseJump = (id: string, jump: string): void => {
+    const frame = this.released ?? this.frames.step;
+    const slot = this.driverOf(id) ?? null;
+    // Their input is under their slot, or the frame's own.
+    const at = slot !== null && frame.players?.[slot] !== undefined ? slot : null;
+    this.released = mapActions(frame, (actions, of) => (of === at ? Object.freeze({ ...actions, [jump]: RELEASED }) : actions));
+  };
 
   /**
    * A character whose player presses jump with down held on a one-way
-   * platform drops through it; the frame with those jumps released.
+   * platform drops through it; the step's frame, with those jumps released.
    */
-  dropThrough(frame: ActionFrame, isOneWay: (entityId: string | null) => boolean, steps: number): ActionFrame {
-    let out = frame;
-    this.host.controllers.dropThrough(
-      (id) => {
-        const slot = this.driverOf(id);
-        return slot === undefined ? null : this.frames.of(slot);
-      },
-      (id, jump) => {
-        const slot = this.driverOf(id) ?? null;
-        // Their input is under their slot, or the frame's own.
-        const at = slot !== null && frame.players?.[slot] !== undefined ? slot : null;
-        out = mapActions(out, (actions, of) => (of === at ? Object.freeze({ ...actions, [jump]: RELEASED }) : actions));
-      },
-      isOneWay,
-      steps,
-    );
-    return out;
+  dropThrough(steps: number): ActionFrame {
+    this.host.controllers.dropThrough(this.steppedFrame, this.releaseJump, this.host.isOneWay, steps);
+    if (this.released !== null) {
+      this.sampled(this.released);
+      this.released = null;
+    }
+    return this.frames.step;
   }
 
   /** The yaw of the view a player steers by (undefined: they have none here, so world axes). */
@@ -593,10 +609,11 @@ export class RuntimePlayers implements PlayersControl {
     return slot === null ? undefined : this.host.viewYaw(slot);
   }
 
-  /** Whether any player at this machine pressed (or holds) an action: what everybody may skip or answer. */
-  anyLocal(test: (frame: ActionFrame) => boolean): boolean {
-    return this.roster.local.some((s) => test(this.frames.of(s.slot)));
-  }
+  /** Whether any player at this machine pressed an action in this step: what everybody may skip or answer. */
+  readonly pressedHere = (action: string): boolean => {
+    for (const { slot } of this.roster.local) if (this.frames.of(slot).actions?.[action]?.p === 'pressed') return true;
+    return false;
+  };
 
   // ---- ctx.players -----------------------------------------------------------------------------
 

@@ -68,6 +68,7 @@ export function playersHostOf(rt: PlayersParts): PlayersHost {
     },
     going: (id) => placement.of(id)?.going ?? null,
     leftBySave: () => placement.leftBySave,
+    isOneWay: (entityId) => rt.blocks?.isOneWay(entityId) === true,
     copy: (prefabId, slot, position, yaw) => rt.entities.addPlayerCopy(prefabId, slot, position, yaw),
     remove: (rootId) => rt.entities.removeSpawned(rootId),
     failed: () => sim.stateName === 'failed',

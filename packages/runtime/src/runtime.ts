@@ -1426,8 +1426,7 @@ export class RuntimeInstance implements Runtime {
     else this.blocks?.beforeStep(ordinal);
     P.end(S.blocks);
     this.chars.placement.beginStep();
-    const released = this.players.dropThrough(action, (id) => this.blocks?.isOneWay(id) === true, this.timing.dropThroughSteps);
-    if (released !== action) this.players.sampled((action = released));
+    action = this.players.dropThrough(this.timing.dropThroughSteps);
     // The pre-step copy goes into the reused buffer `prev` does not hold.
     const backupMirror = this.sim.spareMirror();
     backupMirror.copyFrom(this.sim.curr, this.sim.currShape);
@@ -1445,7 +1444,7 @@ export class RuntimeInstance implements Runtime {
       P.begin(S.scripts);
       this.phases.run('intent', action);
       // The director's walks, holds and placements, then a respawn or a script's character_place, before the controller runs.
-      this.chars.director.afterIntentPhase(held, (id) => this.players.controllerFrame(id));
+      this.chars.director.afterIntentPhase(held, this.players.controllerFrame);
       this.chars.placement.afterIntentPhase();
       if (!held) {
         this.phases.run('controller', action);
@@ -1464,7 +1463,7 @@ export class RuntimeInstance implements Runtime {
       // After the transform phase the blocks test the character (triggers,
       // switches, the primitives; not while a game mode holds physics).
       P.begin(S.blocks);
-      if (!held) this.blocks?.afterPhysics((id) => this.players.controllerFrame(id));
+      if (!held) this.blocks?.afterPhysics(this.players.controllerFrame);
       if (!held) this.entities.voxels.afterPhysics(ordinal, backup, this.sim.hz, (r) => this.presentation.pushEffect(r), this.audio);
       P.end(S.blocks);
     } catch (e) {
@@ -1481,7 +1480,7 @@ export class RuntimeInstance implements Runtime {
     if (this.timelines.active) {
       try {
         P.begin(S.timelines);
-        this.timelines.step(ordinal, (name) => this.players.anyLocal((f) => f.actions?.[name]?.p === 'pressed'));
+        this.timelines.step(ordinal, this.players.pressedHere);
         P.end(S.timelines);
       } catch (e) {
         this.faults.failStopFromError(e, stepIndex);

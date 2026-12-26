@@ -1656,16 +1656,25 @@ const NO_INPUT_STATUS: InputStatusView = Object.freeze({
  * object, shared by every instance and phase of the step.
  */
 function createInputViews(): (frame: ActionFrame, src: StepContext) => BehaviorInputView {
+  // `setCursor` goes to the runtime's cursor channel (one per runtime).
+  const make = (frame: ActionFrame, src: StepContext): BehaviorInputView => inputView(frame, src.cursor?.request, src.inputStatus);
+  // The step's own frame, which nearly every script reads, and the other players' (none in a game of one).
+  let own: ActionFrame | null = null;
+  let ownView: BehaviorInputView | null = null;
+  const others = new Map<ActionFrame, BehaviorInputView>();
   let step = -1;
-  const views = new Map<ActionFrame, BehaviorInputView>();
   return (frame, src) => {
+    if (frame === src.action) {
+      if (frame === own && ownView !== null) return ownView;
+      own = frame;
+      return (ownView = make(frame, src));
+    }
     if (step !== src.stepIndex) {
       step = src.stepIndex;
-      views.clear();
+      others.clear();
     }
-    let view = views.get(frame);
-    // `setCursor` goes to the runtime's cursor channel (one per runtime).
-    if (view === undefined) views.set(frame, (view = inputView(frame, src.cursor?.request, src.inputStatus)));
+    let view = others.get(frame);
+    if (view === undefined) others.set(frame, (view = make(frame, src)));
     return view;
   };
 }

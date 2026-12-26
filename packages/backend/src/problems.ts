@@ -3,7 +3,7 @@
  * checks that fill it: what the project's open reported, its materials'
  * graphs, missing files, scripts naming unloadable assets, kits, voxel kits,
  * retired systems, vertex paint, height slots, occluders, held model images,
- * stamped objects whose cells pass with no collider and dressing species' models. Each
+ * stamped objects whose cells pass with no collider, model pieces that are gone and dressing species' models. Each
  * check runs when an editor loads the project and again after a change that
  * can matter to it.
  */
@@ -22,6 +22,7 @@ import { createBiomeProblemChecker } from './biome-problems';
 import { createHeldImagesChecker } from './held-images';
 import { createMaterialProblemChecker, materialProblemLine, type MaterialRow } from './material-problems';
 import { createMissingFiles } from './missing-files';
+import { createMissingPieceProblemChecker } from './missing-piece-problems';
 import { createOccluderProblemChecker } from './occluder-problems';
 import { createPaintProblemChecker } from './paint-problems';
 import { createScriptNameChecker } from './script-name-problems';
@@ -160,6 +161,8 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
   const occluderProblems = createOccluderProblemChecker({ service, recordProblem: as('import'), logStartup, closed });
   // Stamped objects whose cells do not collide with no collider of their own (checked on load and after changes).
   const stampPasses = createStampPassProblemChecker({ service, recordProblem: as('workspace'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
+  // Objects showing a piece their model's file no longer holds (checked on load and after changes).
+  const missingPieces = createMissingPieceProblemChecker({ service, recordProblem: as('workspace'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
   // Dressing species whose model is missing, has one level only, or ends on a heavy level (checked on load and after changes).
   const dressingModels = createDressingModelProblemChecker({ service, recordProblem: as('workspace'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
   // Sprite sheets whose images are missing, changed, or compressed with their frames too close (checked on load and after sheet and asset changes).
@@ -227,6 +230,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       heightProblems.loaded(projectId);
       occluderProblems.loaded(projectId);
       stampPasses.loaded(projectId);
+      missingPieces.loaded(projectId);
       dressingModels.loaded(projectId);
       spriteProblems.loaded(projectId);
       // A diagnostic only: regenerating is a command the designer sends (one undoable step), never done on open.
@@ -247,7 +251,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
      * Problems query, editor load or change that matters to it) records again what still holds. Nothing runs now.
      */
     cleared(projectId: string): void {
-      for (const c of [missingFiles, scriptNames, voxelKitProblems, seamProblems, heldImages, prefabProblems, migrated2D, retiredSystems, voxelSets, biomeProblems, paintProblems, heightProblems, occluderProblems, stampPasses, dressingModels, spriteProblems, splineProblems, voxelFiles]) c.forget(projectId);
+      for (const c of [missingFiles, scriptNames, voxelKitProblems, seamProblems, heldImages, prefabProblems, migrated2D, retiredSystems, voxelSets, biomeProblems, paintProblems, heightProblems, occluderProblems, stampPasses, missingPieces, dressingModels, spriteProblems, splineProblems, voxelFiles]) c.forget(projectId);
       materialChecker.forget(projectId);
     },
     /** An editor loading the project: its materials are checked (once; after that, after each change). */
@@ -278,6 +282,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       heightProblems.changed(projectId, change);
       occluderProblems.changed(projectId, change);
       stampPasses.changed(projectId);
+      missingPieces.changed(projectId);
       dressingModels.changed(projectId);
       spriteProblems.changed(projectId, change);
       for (const line of audioPlaybackProblems(change)) recordProblem(projectId, 'import', 'audio_browser_support', line);

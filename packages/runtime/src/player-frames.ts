@@ -32,10 +32,15 @@ export class PlayerFrames {
 
   /** The step's frame, and the slot its own fields are (null: nobody plays here, they are nobody's). */
   begin(frame: ActionFrame, firstLocal: number | null): void {
-    if (this.frame !== frame) this.made.clear();
+    // (Clearing an empty map would make it a new table at every step.)
+    if (this.made.size > 0 && (this.frame !== frame || this.firstLocal !== firstLocal)) this.made.clear();
     this.frame = frame;
-    if (this.firstLocal !== firstLocal) this.made.clear();
     this.firstLocal = firstLocal;
+  }
+
+  /** The step's frame as it is. */
+  get step(): ActionFrame {
+    return this.frame!;
   }
 
   /** The step's frame with a player's input as its own (null: nobody's, every action at rest). */
