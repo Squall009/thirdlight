@@ -29,7 +29,7 @@ import { finishLoose, liesStill, lockLoose, LooseBodies, looseBodyDesc, loosePro
 import { inPlane, isPlane, lockBody, onPlane, planePose } from './plane3d';
 import { markOneWay, OneWaySweeps, type OneWayShape } from './oneway3d';
 import { characterRoom3D, clearanceAt, type RoomWorld } from './room3d';
-import { createStepUp } from './step-up3d';
+import { createStepUp, type Stepping, type WallMet } from './step-up3d';
 import { resizeCharacter3D, restoreHeights3D, type CapsuleShape3D } from './resize3d';
 import { estimateStaticBodyBytes3D } from './memory3d';
 import { groundContacts3D, type InternalEdgeWorld } from './internal-edges3d';
@@ -705,10 +705,9 @@ interface CharacterBody3D {
   /**
    * A step-up in progress — the character was lifted onto a riser
    * it pushes against and moves on at that height (no snap, no fall) until
-   * the ground under its centre is the step's top; the way it went, and how
-   * many steps it has taken so far.
+   * the ground under its centre is the step's top.
    */
-  stepping: { x: number; z: number; steps: number } | null;
+  stepping: Stepping | null;
   /** The result of the last step (further characters read it with `lastResultOf`). */
   last: CharacterMoveResult3D | undefined;
   /** The walls its last walk left at its side, which the next one looks at again (ground-walk.ts; null after a step that was no walk: not known). */
@@ -870,8 +869,8 @@ function makeCapsule3D(world: RAPIER.World, ch: PhysicsInitConfig3D['character']
   controller.setMaxSlopeClimbAngle(tuning.maxSlopeClimbRad);
   controller.setMinSlopeSlideAngle(tuning.minSlopeSlideRad);
   controller.enableSnapToGround(tuning.groundSnap);
-  // Stepping up is the port's own (`stepProbe` / `stepping` in `step()`), not Rapier's
-  // autostep, which missed risers above about 0.15 m with a capsule.
+  // Stepping up is the port's own (step-up3d.ts), not Rapier's autostep,
+  // which missed risers above about 0.15 m with a capsule.
   return { collider, controller };
 }
 
@@ -1083,7 +1082,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       return id !== undefined && accept(id) === true;
     });
   };
-  const loose = new LooseBodies({ world: () => world, specs: staticSpecs, bodies, collidersOf, entityOf: (h) => infoByHandle.get(h)?.entityId, characterOf: (h) => characterOfCapsule(primary, further, h), character: (id) => bodyOf(id, 'meet'), stepsUp: (id, dx, dz, gap) => stepsUp(bodyOf(id, 'meet'), dx, dz, gap), solver: config.solver });
+  const loose = new LooseBodies({ world: () => world, specs: staticSpecs, bodies, collidersOf, entityOf: (h) => infoByHandle.get(h)?.entityId, characterOf: (h) => characterOfCapsule(primary, further, h), character: (id) => bodyOf(id, 'meet'), stepsUp: (id, toward, gap): boolean => stepsUp(bodyOf(id, 'meet'), toward, gap), solver: config.solver });
   /** What came, went or was placed is seen by the queries after a pipeline update: with loose bodies one in which no time passes (they would move on). */
   const refresh = (): void => (loose.count === 0 ? void world.step() : loose.refresh());
   const oneWays = new OneWaySweeps(); // listed again whenever colliders come or go
@@ -1168,17 +1167,18 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     const own = collider === null || collider === undefined ? undefined : infoByHandle.get(collider.handle)?.climbCos;
     return own !== undefined && own > climbCos ? own : climbCos;
   };
-  const floorUnder = (b: CharacterBody3D, p: PhysicsVec3): { normal: PhysicsVec3; climbCos: number } | null => {
-    const hit = world.castRayAndGetNormal(new RAPIER.Ray(probeFrom(b, p), down), 0.2, true, undefined, undefined, b.collider, undefined, othersOut);
+  /** The floor straight under a character at `p`, at most `below` metres under its feet. */
+  const floorUnder = (b: CharacterBody3D, p: PhysicsVec3, below = 0.15): { normal: PhysicsVec3; climbCos: number } | null => {
+    const hit = world.castRayAndGetNormal(new RAPIER.Ray(probeFrom(b, p), down), 0.05 + below, true, undefined, undefined, b.collider, undefined, othersOut);
     if (hit === null) return null;
     const len = Math.hypot(hit.normal.x, hit.normal.y, hit.normal.z);
     return len > 0 ? { normal: { x: hit.normal.x / len, y: hit.normal.y / len, z: hit.normal.z / len }, climbCos: climbCosOf(b, hit.collider) } : null;
   };
-  const walkableFloorUnder = (b: CharacterBody3D, p: PhysicsVec3): boolean => {
-    const f = floorUnder(b, p);
+  const walkableUnder = (b: CharacterBody3D, p: PhysicsVec3, below?: number): boolean => {
+    const f = floorUnder(b, p, below);
     return f !== null && f.normal.y >= f.climbCos - GROUND_NORMAL_TOLERANCE;
   };
-  const { stepProbe, stepsUp, rideStep } = createStepUp<CharacterBody3D>({ at, filter: () => othersOut, walkableFloorUnder });
+  const { stepUp, stepsUp, onTop } = createStepUp<CharacterBody3D>({ world: () => world, at, filter: () => othersOut, walkableUnder, kicks: (b, c): boolean => loose.kicks(c.handle, b), maxSteps: maxSteppingSteps });
   const room: RoomWorld = { world: () => world, characterHandles, oneWayOf: (handle) => infoByHandle.get(handle)?.oneWay, isLoose: (handle) => infoByHandle.get(handle)?.loose === true };
   const counters = (): Rapier3DDiagnostics => ({
     stallSteps,
@@ -1275,7 +1275,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     // The support normal comes from the collision results (the obstacle's outward normal), never from a floor constant.
     let best: PhysicsVec3 | null = null;
     let wall = false;
-    let wallNormal: PhysicsVec3 | null = null;
+    const walls: WallMet[] = [];
     let head = false;
     let groundOnly = true;
     const readCollisions = (): void => {
@@ -1290,7 +1290,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
         if (best === null || u.y > best.y) best = u;
         if (meetsWall(hit, climbCos)) {
           wall = true;
-          wallNormal ??= u;
+          walls.push({ normal: u, collider: hit.collider });
         }
         if (u.y < -climbCos) head = true;
         if (u.y < climbCos) groundOnly = false;
@@ -1308,8 +1308,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     }
     if (b.stepping !== null) {
       b.stepping.steps += 1;
-      // On top: the ground under its centre is walkable (the step's top) — the step-up ends.
-      if (walkableFloorUnder(b, { x: before.x + swept.x, y: before.y + swept.y, z: before.z + swept.z })) b.stepping = null;
+      if (onTop(b, { x: before.x + swept.x, y: before.y + swept.y, z: before.z + swept.z }, b.stepping.rise)) b.stepping = null;
     }
     // Stopped by nothing but the ground it stands on (settle3d.ts says how): the rest of its way is swept from there.
     if (!midStep && b.grounded && rawGrounded && groundOnly && across > 1e-9 && Math.hypot(swept.x, swept.z) < (best !== null && (best as PhysicsVec3).y > LEVEL_GROUND ? across * LEVEL_WAY_SHARE : 1e-9)) {
@@ -1318,7 +1317,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       readCollisions();
     }
     // Against a wall in the air, pushing into it (Rapier may call it grounded by the wall alone): see `offWallSweep`.
-    const off = !midStep && (!rawGrounded || commanded.y > 0 || best === null || (best as PhysicsVec3).y < climbCos) && !head && wallNormal !== null ? offWallSweep(edges, controller, characterCollider, b.overlapCapsule, before, (p) => at(b, p), commanded, swept, wallNormal, skin, othersOut) : null;
+    const off = !midStep && (!rawGrounded || commanded.y > 0 || best === null || (best as PhysicsVec3).y < climbCos) && !head && walls[0] !== undefined ? offWallSweep(edges, controller, characterCollider, b.overlapCapsule, before, (p) => at(b, p), commanded, swept, walls[0].normal, skin, othersOut) : null;
     if (off !== null) {
       swept = off;
       readCollisions();
@@ -1334,35 +1333,16 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       const under = supportUnder(b, before);
       if (under !== null && atRest(infoByHandle.get(under.handle))) swept = { x: 0, y: -settleDrop(edges, b.overlapCapsule, at(b, before), skin, snapDistance + skin), z: 0 };
     }
-    // Stepping up. Rapier's own autostep missed risers above about 0.15 m with a
-    // capsule (measured with rapier3d 0.20.0: a 0.2 m riser blocked a walking capsule of radius
-    // 0.3 m whatever its minimum width), so a grounded character whose move across is cut to
-    // less than half probes the riser (`stepProbe`): when it can stand on top, it is lifted by
-    // the rise this step (and moves across at that height), then goes on at that height until
-    // its centre is over the top (`stepping`) — the rounded bottom of a capsule would otherwise
-    // slide back off the riser's edge. A taller block or a wall is not climbed.
-    const ridden = !midStep && stepLift > 0 && b.tuning.autostepRide === true && b.grounded && commanded.y <= 0 && across > 1e-9 ? rideStep(b, before, commanded, swept) : null;
-    if (ridden !== null) {
-      swept = ridden;
+    // Onto a step that stopped it, or took some of its way (step-up3d.ts).
+    const up = stepLift > 0 && b.grounded && commanded.y <= 0 && across > 1e-9 ? stepUp(b, { before, commanded, swept, walls }, rawGrounded) : null;
+    if (up !== null) {
+      swept = up.move;
+      b.stepping = up.stepping;
       best = null;
       wall = false;
       head = false;
       readCollisions();
-      rawGrounded = controller.computedGrounded();
-    } else if (!midStep && stepLift > 0 && b.tuning.autostepRide !== true && b.grounded && rawGrounded && commanded.y <= 0 && across > 1e-9 && Math.hypot(swept.x, swept.z) < across * 0.5) {
-      const dx = commanded.x / across;
-      const dz = commanded.z / across;
-      const rise = stepProbe(b, before, dx, dz);
-      if (rise !== null) {
-        const on = sweepFrom(controller, characterCollider, at(b, { x: before.x, y: before.y + rise, z: before.z }), at(b, before), { x: commanded.x, y: 0, z: commanded.z }, othersOut, snapDistance);
-        swept = { x: on.x, y: rise + on.y, z: on.z };
-        best = null;
-        wall = false;
-        head = false;
-        readCollisions();
-        rawGrounded = true;
-        b.stepping = walkableFloorUnder(b, { x: before.x + swept.x, y: before.y + swept.y, z: before.z + swept.z }) ? null : { x: dx, z: dz, steps: 0 };
-      }
+      rawGrounded = up.grounded;
     }
     if (held) controller.enableSnapToGround(snapDistance);
     restoreMovers(stilled);

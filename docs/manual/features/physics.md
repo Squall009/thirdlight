@@ -399,11 +399,13 @@ genre:
   with the controller's coyote time, jump buffer and jump release;
 - **Collision:** Slope limit (absent: the project's max slope setting),
   **Step-up height** (0.3 m, a stair riser — steps up to it are climbed
-  without a jump, taller blocks stop the character; 0 turns it off; the
-  ground snap is at least this height, so it also walks down stairs without
-  falling), **Ledge climb** (off; when on, pushing against a ledge up to
-  **Ledge height** (1.2 m) with a walkable top and room for the capsule pulls
-  the character up onto it over **Climb time** (0.6 s)).
+  without a jump, straight on or at a slant, and stairs at full pace when
+  their treads are a little deeper than half the capsule's radius; taller
+  blocks stop the character; 0 turns it off; the ground snap is at least
+  this height, so it also walks down stairs without falling), **Ledge
+  climb** (off; when on, pushing against a ledge up to **Ledge height**
+  (1.2 m) with a walkable top and room for the capsule pulls the character
+  up onto it over **Climb time** (0.6 s)).
 
 The step-up and ledge heights have Scene-view handles above the capsule's
 feet (drag up or down; 5 cm snapping; one undo).
@@ -421,10 +423,10 @@ free in 3D or locked to a plane:
   - releasing jump while rising keeps **Jump release** of the upward speed
     and ends the jump;
   - **Autostep** (up to its **Step height**): the capsule rides up over a
-    step's edge across a few steps and loses speed doing so, where the
-    character profile is lifted onto it at once; Step-up height and Ledge
-    climb are not used, and the ground snap is as set (not raised to the
-    step height);
+    step's edge across a few steps and loses speed doing so (stairs steeper
+    than about 40° it slides back down), where the character profile is
+    lifted onto it at once; Step-up height and Ledge climb are not used, and
+    the ground snap is as set (not raised to the step height);
   - a character resting on a slope steeper than the project's slide angle
     slides down it at the run speed;
   - Face movement is off unless set;

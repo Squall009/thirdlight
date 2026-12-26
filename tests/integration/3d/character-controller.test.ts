@@ -4,7 +4,8 @@
  * recorded input — neutral graybox fixtures: a floor, risers, a wall, ramps,
  * a ledge and a staircase.
  *
- * - step-up: the default 0.3 m step-up climbs a 0.3 m riser and not a 0.6 m block;
+ * - step-up: the default 0.3 m step-up climbs a 0.3 m riser and not a 0.6 m block,
+ *   at a slant as well as straight on, and stairs of 17 cm by 28 cm;
  * - walls block, and a diagonal push slides along one;
  * - the slope limit (controller data) decides whether a 35° ramp is walked up;
  * - a ledge higher than a step is climbed only with the ledge climb on and
@@ -55,6 +56,20 @@ describe('the 3D character controller (Rapier 3D, recorded input)', () => {
     // Off (0): even a 0.2 m riser stops it.
     const off = await walk({ stepHeight: 0 }, [block('step-1', [3, 0.1, 0], [1, 0.1, 2])], 200);
     expect(off.player.position[0]).toBeLessThan(1.72);
+  }, 120_000);
+
+  it('step-up: a riser met at a slant, and stairs shallower than the character is wide', async () => {
+    const slant = { moveX: 0.7071, moveY: 0.7071 };
+    const step = await walk({}, [block('step-1', [5, 0.1, 0], [3, 0.1, 12])], 300, slant);
+    expect(step.player.position[0]).toBeGreaterThan(3);
+    expect(step.player.position[1]).toBeCloseTo(0.2 + STAND_Y, 2);
+    // Stairs as houses have them: 17 cm up, 28 cm deep.
+    const stairs = Array.from({ length: 6 }, (_, i) => block(`stair-${i + 1}`, [5 + 0.14 * i, 0.085 * (i + 1), 0], [3 - 0.14 * i, 0.085 * (i + 1), 12]));
+    for (const move of [RIGHT, slant]) {
+      const up = await walk({}, stairs, 400, move);
+      expect(up.player.position[0]).toBeGreaterThan(4);
+      expect(up.player.position[1]).toBeCloseTo(6 * 0.17 + STAND_Y, 2);
+    }
   }, 120_000);
 
   it('walls block; pushing diagonally into one slides along it', async () => {
