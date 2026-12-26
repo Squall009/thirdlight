@@ -6,6 +6,7 @@
 import type { DecalComponent } from '@thirdlight/project-model';
 
 import type { DebugCommandArg } from './actions';
+import type { HeardEventRecord, NoticeEventRecord } from './sense-api';
 import type { WalkEventRecord } from './walker-api';
 import type { FluidEventRecord } from './water-api';
 
@@ -140,7 +141,7 @@ export interface ImpactEventRecord {
   readonly stepIndex: number;
 }
 
-export type PrimitiveEventRecord = HealthEventRecord | ContactEventRecord | PatrolEventRecord | WalkEventRecord | CollectEventRecord | FluidEventRecord | ImpactEventRecord;
+export type PrimitiveEventRecord = HealthEventRecord | ContactEventRecord | PatrolEventRecord | WalkEventRecord | NoticeEventRecord | HeardEventRecord | CollectEventRecord | FluidEventRecord | ImpactEventRecord;
 
 /**
  * `ctx.timers` — named timers of one script instance, counted in

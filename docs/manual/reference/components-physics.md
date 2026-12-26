@@ -59,6 +59,7 @@ A solid shape the player stands on and bumps into (a box, a sphere, a capsule, a
 | `depth` | number | `1` | > 0, ≤ 128, step 0.1, m | **Depth.** How deep a box without hz or a polygon is on the 3D backend (absent: 1 m). (stored only when not the default; scripts read) |
 | `layers` | list of string, identifier, 1–32 chars, 1–16 items, distinct |  |  | **Collision layers.** The collision layers it is in (3D; absent: "default"). Script queries filter by layer; name layers in the project's collision layers. (scripts read) |
 | `camera` | enum: `stop`, `pass` |  |  | **Follow camera.** What a follow camera does when this comes between it and its target: stops in front of it, or looks past it and stays where it is. Absent: it looks past people, animals and loose objects (a physics body) and stops at everything else. (scripts read; choices: `stop` = Stops in front, `pass` = Looks past) |
+| `sight` | enum: `stop`, `pass` |  |  | **Eyes.** Whether those who notice others (Senses) see through it: a pane of glass, a fence, a net. Absent: it hides who is behind it. (scripts read; choices: `stop` = Stop at it, `pass` = See through it) |
 
 Scene-view handles:
 

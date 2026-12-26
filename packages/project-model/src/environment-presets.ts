@@ -28,6 +28,7 @@ import { LIGHT_TYPES } from './types-v3';
 import type { ModelErrorV2 } from './errors';
 import { canonicalSceneEnvironment, validateFog, validateHeightFog, validatePost, validateSky, validateWetness, type FogConfig, type HeightFogConfig, type PostConfig, type SkyConfig } from './materials';
 import { isPlainObject } from '@thirdlight/shared';
+import { TAG_NAME_RE } from './tag-name';
 
 /** Engine limits of environment presets (documented in docs/manual/features/environment.md). */
 export const ENVIRONMENT_PRESET_LIMITS = Object.freeze({
@@ -80,8 +81,6 @@ export interface EnvironmentPreset extends EnvironmentLookParts {
   name: string;
 }
 const COLOR_RE = /^#[0-9a-f]{6}$/;
-/** A tag name (content.ts TAG_NAME_RE). */
-const TAG_RE = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/;
 const PART_KEYS = ['sky', 'fog', 'heightFog', 'post', 'lights', 'lightmap', 'wetness'] as const;
 
 function err(errors: ModelErrorV2[], code: string, path: string, message: string, found?: unknown, expected?: string): void {
@@ -100,7 +99,7 @@ function validateLight(value: unknown, path: string, errors: ModelErrorV2[]): vo
   const targets = ['entity', 'tag', 'type'].filter((k) => value[k] !== undefined);
   if (targets.length > 1) err(errors, 'field_value', path, 'a preset light names at most one of entity, tag or type (none: every light)', targets.join(', '), 'one of entity, tag, type');
   if (value['entity'] !== undefined && (typeof value['entity'] !== 'string' || !ID_RE.test(value['entity']))) err(errors, 'id_invalid', `${path}/entity`, 'entity is an entity id', value['entity']);
-  if (value['tag'] !== undefined && (typeof value['tag'] !== 'string' || !TAG_RE.test(value['tag']))) err(errors, 'field_value', `${path}/tag`, 'tag is a tag name (a letter, then letters, digits, _ or -; 1-32 characters)', value['tag']);
+  if (value['tag'] !== undefined && (typeof value['tag'] !== 'string' || !TAG_NAME_RE.test(value['tag']))) err(errors, 'field_value', `${path}/tag`, 'tag is a tag name (a letter, then letters, digits, _ or -; 1-32 characters)', value['tag']);
   if (value['type'] !== undefined && !(ENVIRONMENT_LIGHT_TYPES as readonly unknown[]).includes(value['type'])) err(errors, 'field_value', `${path}/type`, `type is one of ${ENVIRONMENT_LIGHT_TYPES.join(', ')}`, value['type']);
   if (value['color'] !== undefined && !isColor(value['color'])) err(errors, 'field_value', `${path}/color`, 'color must be a colour "#rrggbb"', value['color']);
   if (value['groundColor'] !== undefined && !isColor(value['groundColor'])) err(errors, 'field_value', `${path}/groundColor`, 'groundColor must be a colour "#rrggbb"', value['groundColor']);

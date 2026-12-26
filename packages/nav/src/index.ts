@@ -7,4 +7,6 @@ export { REACH, TILE, type Gait } from './tile';
 export { Pace } from './work';
 export { WalkMap } from './walk-map';
 export { Walker, type Errand, type Manner, type Surroundings, type WalkerStatus } from './walker';
-export type { Avoid, Way, WayRequest, WayStatus } from './ways';
+export type { Avoid } from './patch-graph';
+export type { FoundPlace, Places, PlacesRequest } from './places';
+export type { Way, WayRequest, WayStatus } from './ways';
