@@ -1231,9 +1231,8 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     const stepLift = b.tuning.autostep && !held ? (b.tuning.autostepHeight ?? 0.25) : 0;
     b.staged = null;
     if (!isVec3(requested)) throw new Error(`staged movement must be a finite { x, y, z } (got ${JSON.stringify(requested)})`);
-    // The request is swept as it is, a grounded character's small downward part
-    // included (dropping it made Rapier's grounded status flicker every other step on flat ground — measured with a walking character; the sweep
-    // stops it on the ground and keeps it grounded).
+    // The request is swept as it is, a grounded character's small downward part included (dropping it made Rapier's grounded status
+    // flicker every other step on flat ground — measured with a walking character; the sweep stops it on the ground and keeps it grounded).
     // A character on a plane moves in it only.
     const commanded: PhysicsVec3 = b.plane !== null ? inPlane(requested, b.plane) : { x: requested.x, y: requested.y, z: requested.z };
     const across = Math.hypot(commanded.x, commanded.z);
