@@ -31,9 +31,10 @@
  */
 import type { ActionFrame } from './actions';
 import type { KinematicPose3D, PhysicsPlane, PhysicsPort3D } from './ports';
-import { BLOCK_DEFAULTS, isCounterName, SWITCH_DEFAULT_ACTION, type EntityV3 } from '@thirdlight/project-model';
+import { BLOCK_DEFAULTS, SWITCH_DEFAULT_ACTION, type EntityV3 } from '@thirdlight/project-model';
 import type { BehaviorMessage, PlayerCapsule, PrimitiveEventRecord, TransformState, TriggerEventRecord } from './types';
 import { colliderShape3DOf, shapeAabb3, solidShapeOf } from './collider-specs';
+import { GameCounters } from './counters';
 import { playerCapsuleOf } from './scene-set';
 import { ClimbMarks, type VoxelClimb } from './climb-marks';
 import { boxSpecOf, capsuleBoxOf, MoverCarry, type CharacterBoxSpec, type PosedBody } from './mover-carry';
@@ -304,7 +305,8 @@ export class GameplayBlocks {
   private inactive: ReadonlySet<string> = new Set();
   /** Models that turn to where they go. */
   readonly facers: ModelFacers;
-  private readonly counters = new Map<string, number>();
+  /** The run's named counters (`ctx.game`). */
+  readonly counters = new GameCounters();
   /** Entities whose `effect` component (re)starts or stops on a signal. */
   private readonly effectTriggers = new Map<string, { effectId: string; signal: string | null; stop: string | null }>();
   private signalsNow = new Set<string>();
@@ -364,7 +366,7 @@ export class GameplayBlocks {
       worldOf: (id) => blocks.worldOf(id),
       parentOf: (id) => blocks.parents.get(id),
       setHidden: (id, hidden) => blocks.setVisible(id, !hidden),
-      addCounter: (name, delta) => blocks.addCounter(name, delta),
+      addCounter: (name, delta) => blocks.counters.add(name, delta),
       emit: (signal, from) => blocks.emit(signal, from),
       note: (e) => {
         blocks.cueLog?.events.push({ name: e.type, entity: e.entity });
@@ -699,47 +701,6 @@ export class GameplayBlocks {
     const set = new Set([...this.hidden, ...off]);
     this.hiddenUnion = { off, version: this.hiddenVersion, set };
     return set;
-  }
-
-  countersView(): Record<string, number> {
-    return Object.fromEntries([...this.counters].sort(([a], [b]) => (a < b ? -1 : 1)));
-  }
-
-  counter(name: string): number {
-    return this.counters.get(name) ?? 0;
-  }
-
-  /** The counters as they change. */
-  countersNow(): ReadonlyMap<string, number> {
-    return this.counters;
-  }
-
-  /** A counter becomes what an online game's server says (undefined: it has none of the name). */
-  followCounter(name: string, value: number | undefined): void {
-    if (value === undefined) this.counters.delete(name);
-    else if (isCounterName(name)) this.counters.set(name, value);
-  }
-
-  /** Add to a counter (false: the name breaks the counter rule or the amount is not a number; nothing changes). */
-  addCounter(name: string, delta: number): boolean {
-    if (!isCounterName(name) || !Number.isFinite(delta)) return false;
-    this.counters.set(name, (this.counters.get(name) ?? 0) + delta);
-    return true;
-  }
-
-  /**
-   * The named counters set from a project save's components section (every
-   * other counter is cleared). Returns the names it skipped: a name the
-   * counter rule refuses or a value that is not a number.
-   */
-  setCounters(values: Readonly<Record<string, unknown>>): string[] {
-    this.counters.clear();
-    const skipped: string[] = [];
-    for (const [k, v] of Object.entries(values)) {
-      if (isCounterName(k) && typeof v === 'number' && Number.isFinite(v)) this.counters.set(k, v);
-      else skipped.push(k);
-    }
-    return skipped;
   }
 
   /** A player character's health (ctx.game.health; absent id: the first), or null when it has none. */

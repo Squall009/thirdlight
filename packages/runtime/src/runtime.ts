@@ -872,7 +872,7 @@ export class RuntimeInstance implements Runtime {
 
   /** The run's named counters and the character's health. */
   gameCounters(): { counters: Record<string, number>; health: { current: number; max: number } | null } {
-    return { counters: this.blocks?.countersView() ?? {}, health: this.blocks?.healthView() ?? null };
+    return { counters: this.blocks?.counters.view() ?? {}, health: this.blocks?.healthView() ?? null };
   }
 
   /** Every loaded animator's pose (the renderer plays these). */

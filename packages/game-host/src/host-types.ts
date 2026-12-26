@@ -243,8 +243,8 @@ export interface GameHostObservation {
   readonly player?: { readonly x: number; readonly y: number; readonly z: number };
   /** A game with several player controllers (local co-op): each one's object and position, in controller order (`player` is the first's). */
   readonly players?: readonly { readonly id: string; readonly x: number; readonly y: number; readonly z: number }[];
-  /** A project with player settings: who is in the game now, by number, with the object each drives. */
-  readonly playing?: readonly import('@thirdlight/runtime').PlayerView[];
+  /** A project with player settings: who is in the game now, by number, with the object each drives and where it is. */
+  readonly playing?: readonly (import('@thirdlight/runtime').PlayerView & { readonly x?: number; readonly y?: number; readonly z?: number })[];
   /** The loaded scenes and the ones being loaded. */
   readonly scenes?: {
     readonly loaded: readonly string[];

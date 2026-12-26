@@ -8,7 +8,7 @@
  * join input on a device that is not the first player's asks the game for
  * another player, and that device waits for them. Whoever is in the game
  * without a device (a script let them in, or their gamepad was unplugged)
- * gets the next free gamepad a button is pressed on.
+ * gets the next free gamepad somebody presses a button or pushes a stick on.
  *
  * One gamepad beside a keyboard may be the first player's or the second's.
  * It is the first's once they have played on it for a while, or when they
@@ -61,7 +61,8 @@ const LOOK_MS = 100;
 const NO_KEYS: ReadonlySet<string> = new Set();
 const NO_INPUT: RawDeviceState = { keys: NO_KEYS, pressedKeys: NO_KEYS, gamepad: null, pads: [], pointer: null };
 
-const atRest = (p: PadState): boolean => !p.buttons.includes(true) && !p.axes.some((v) => Math.abs(v) > PAD_IN_USE_AXIS);
+const pushed = (p: PadState): boolean => p.axes.some((v) => Math.abs(v) > PAD_IN_USE_AXIS);
+const atRest = (p: PadState): boolean => !p.buttons.includes(true) && !pushed(p);
 
 /** A player besides the first. */
 interface Other {
@@ -95,8 +96,8 @@ export function createPlayerDevices(given: InputConfigLike) {
   let asked: { readonly device: PlayerDevice; readonly until: number }[] = [];
   /** Gamepads nobody has until they are at rest. */
   const resting = new Set<number>();
-  /** Each gamepad's buttons at the last look (none: not seen yet, what it holds is no press). */
-  const seen = new Map<number, readonly boolean[]>();
+  /** Each gamepad's buttons at the last look, and whether a stick was pushed (none: not seen yet, what it holds is no press). */
+  const seen = new Map<number, { readonly buttons: readonly boolean[]; readonly pushed: boolean }>();
   /** Joins asked for that the game was not told of yet. */
   let requests = 0;
 
@@ -220,16 +221,17 @@ export function createPlayerDevices(given: InputConfigLike) {
           resting.delete(i);
           continue;
         }
-        seen.set(i, pad.buttons);
+        const push = pushed(pad);
+        seen.set(i, { buttons: pad.buttons, pushed: push });
         if (resting.has(i)) {
           if (atRest(pad)) resting.delete(i);
           continue;
         }
-        const downs = before === undefined ? [] : pad.buttons.flatMap((down, b) => (down && before[b] !== true ? [b] : []));
-        if (downs.length === 0) continue;
+        const downs = before === undefined ? [] : pad.buttons.flatMap((down, b) => (down && before.buttons[b] !== true ? [b] : []));
+        if (downs.length === 0 && (before === undefined || before.pushed || !push)) continue;
         const owner = ownerOf(i);
         if (owner !== null) {
-          owner.press ??= downs[0]! <= 31 ? { device: 'gamepad', code: `button${downs[0]!}` } : null;
+          if (downs.length > 0) owner.press ??= downs[0]! <= 31 ? { device: 'gamepad', code: `button${downs[0]!}` } : null;
           continue;
         }
         if (quiet || !isFree(i)) continue;

@@ -1321,14 +1321,6 @@ export function createGameHost(config: GameHostConfig): GameHost {
     if (!mounted || runtime === null) return { ok: false, error: { code: 'host_not_mounted', message: 'the host is not mounted' } };
     const snap = config.snapshot;
     const d = runtime.getDiagnostics();
-    // The start set's players, then those that arrived with later scenes, in load order (the runtime's order).
-    const controllers = [...new Set([snap.scene.entities, ...(runtime.sceneSet?.().batches.map((b) => b.entities) ?? [])].flat().filter((e) => ((e.components ?? {}) as unknown as Record<string, unknown>)['controller'] !== undefined).map((e) => e.id))];
-    const st = controllers.length > 0 ? runtime.getInterpolatedState() : null;
-    const placed = controllers.flatMap((id) => {
-      const t = st !== null && st.ok ? st.state.transforms.find((x) => x.id === id) : undefined;
-      return t !== undefined ? [{ id, x: t.position[0], y: t.position[1], z: t.position[2] }] : [];
-    });
-    const tr = placed[0]?.id === controllers[0] ? placed[0] : undefined;
     const failure = d.ok ? failureOf(d.diagnostics) : undefined;
     return {
       ok: true,
@@ -1341,8 +1333,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         ...(failure !== undefined ? { error: failure } : {}),
         sound: mapSoundStatus(config.audio),
         inputMode: 'physical',
-        ...(tr !== undefined ? { player: { x: tr.x, y: tr.y, z: tr.z } } : {}),
-        ...playersObservation(snap, runtime, placed, controllers.length > 1),
+        ...playersObservation(snap, runtime),
         ...scenesObservation(runtime, config.scenes),
         ...(hostAudio.hasLoops() && config.audio.loops !== undefined ? { loops: config.audio.loops() } : {}),
         ...cameraObservation(runtime),

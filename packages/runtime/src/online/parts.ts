@@ -190,7 +190,7 @@ export function onlineState(own: StateOwners): OnlineState {
     ],
     game: [],
     maps: [
-      named('counters', () => own.blocks()?.countersNow() ?? new Map(), (key, value) => own.blocks()?.followCounter(key, isNumber(value) ? value : undefined)),
+      named('counters', () => own.blocks()?.counters.now ?? new Map(), (key, value) => own.blocks()?.counters.follow(key, isNumber(value) ? value : undefined)),
       named('kept', () => saveStore, (key, value) => void (value === undefined ? saveStore.delete(key) : saveStore.set(key, value))),
       named('dialogue', () => dialogue.variablesNow(), (key, value) => dialogue.followVariable(key, value)),
     ],

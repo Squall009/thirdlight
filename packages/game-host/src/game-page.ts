@@ -42,6 +42,7 @@ import { voxelWorkersArriving, type ShippedVoxelWorld } from './voxel-shipped';
 import { pagePlants, type PagePlantsRead, type PlantTilesRead } from './voxel-plants-page';
 import type { FollowedVoxelPorts, PlayVoxelChange, VoxelStreamsReport } from './voxel-play';
 import { voxelMeter } from './voxel-meter';
+import { createRelayPageInput } from './relay-page';
 import { withNearLight } from './frame-stats';
 import { startAudioUnlock, type AudioUnlockTarget, type AutoplayPolicy } from './audio-unlock';
 import type { FrameDrawnInfo, RendererInfo, TextureStreamer, SceneAdapter, SceneAdapterModels, SceneAdapterOptions } from '@thirdlight/three-adapter';
@@ -94,8 +95,6 @@ import {
   type GameStartOptions,
   type HostDomNode,
   type ManifestBehaviorRow,
-  type RelayEffect,
-  RelayUiEdges,
   type RemoteSimulation,
   type SimPipelineStats,
   type RuntimeCatalog,
@@ -615,77 +614,6 @@ function materialsOptionOf(manifest: GamePageManifest, env: GamePageManifest['en
 }
 
 /**
- * Start a game from opened runtime content. A failed read, verification,
- * mount or (with `waitForModels`) model prepare throws a `GamePageError`
- * (or the underlying error) after releasing everything it attached.
- */
-type BrowserInput = ReturnType<typeof attachBrowserInput>;
-
-/**
- * The input exercise's input: its frames replace the physical input step by
- * step, its UI edges and clicks are applied at the next host frames (the
- * menu channel is read every frame); everything else is the browser's.
- */
-function relayedInput(relay: RelayActionSource, browserInput: BrowserInput, r: { readonly acts: RelayPageAct[]; readonly edges: RelayUiEdges; readonly host: { current: GameHost | null }; readonly access: { current: SimAccess | null }; readonly problem: ((code: string, message: string) => void) | undefined; configured(c: InputConfigLike): void }): GameHostConfig['input'] {
-  return {
-    sample: (stepIndex: number) => relay.sample(stepIndex),
-    record: (frame) => relay.record(frame),
-    sampleMenu: () => {
-      for (const act of r.acts.splice(0)) {
-        if ('click' in act) r.host.current?.clickUi?.(act.click);
-        else if ('pointer' in act) r.host.current?.pointerUi?.(act.pointer, act.x, act.y);
-        // Typing with no text input focused types nothing; the play says so (never the text).
-        else if (r.host.current?.typeUi?.(act.text) !== true) r.problem?.('relay_text_unfocused', `an input exercise typed ${act.text.length} characters with no UI text input focused: nothing was typed`);
-      }
-      // A frame of a paused game takes one step's place in a running exercise (its menu can be driven and resumed).
-      if (r.access.current?.inputTestActive === true && r.host.current?.playState?.() === 'paused') r.access.current.relayIdle();
-      return browserInput.sampleMenu();
-    },
-    markConfirmConsumed: () => browserInput.markConfirmConsumed(),
-    // A pad keyboard holds the pad that types out of the frames: a real pad here, an exercise's virtual pad in its relay.
-    holdPad: (on: boolean) => {
-      browserInput.holdPad(on);
-      r.access.current?.relayHoldPad(on);
-    },
-    // The page's relay keeps the style for a simulation that starts later (the worker's hears it then).
-    setPadStyle: (style: PadStyle) => {
-      relay.setPadStyle(style);
-      r.access.current?.relayPadStyle(style);
-    },
-    dispose: () => browserInput.dispose(),
-    sampleUi: (drop?: boolean) => r.edges.sample(browserInput.sampleUi(drop), drop === true),
-    captureKey: (cb: (code: string | null) => void) => browserInput.captureKey(cb),
-    capturePadButton: (cb: (button: number | null) => void) => browserInput.capturePadButton(cb),
-    configure: (c: InputConfigLike) => {
-      r.configured(c);
-      browserInput.configure(c);
-    },
-    setUiHitTest: (hit: ((x: number, y: number) => boolean) | null) => browserInput.setUiHitTest(hit),
-    setActiveMaps: (maps: readonly string[] | null) => browserInput.setActiveMaps(maps),
-    applyCursor: (mode: 'free' | 'locked') => browserInput.applyCursor(mode),
-    cursorState: () => browserInput.cursorState(),
-    captureInput: (c: Parameters<BrowserInput['captureInput']>[0], cb: Parameters<BrowserInput['captureInput']>[1]) => browserInput.captureInput(c, cb),
-    activeDevice: () => browserInput.activeDevice(),
-    activeDeviceInfo: () => browserInput.activeDeviceInfo(),
-    setFrameInput: (f: Parameters<BrowserInput['setFrameInput']>[0]) => browserInput.setFrameInput(f),
-  };
-}
-
-/** A relayed click, typed text or a pointer's press, move or release for the page's UI, applied in order at the next host frame. */
-type RelayPageAct = { readonly click: string } | { readonly text: string } | { readonly pointer: 'down' | 'move' | 'up'; readonly x: number; readonly y: number };
-
-/** Where the input exercise's effects go on the page: clicks, typed text, drags and UI edges to the next host frames, a virtual pad's use to the input owner. */
-function relayEffectSink(acts: RelayPageAct[], edges: RelayUiEdges, browserInput: BrowserInput): (e: RelayEffect) => void {
-  return (e) => {
-    if (e.kind === 'click') acts.push({ click: e.key });
-    else if (e.kind === 'pointer') acts.push({ pointer: e.phase, x: e.x, y: e.y });
-    else if (e.kind === 'text') acts.push({ text: e.text });
-    else if (e.kind === 'virtualPad') browserInput.useVirtualPad();
-    else edges.push(e.edges);
-  };
-}
-
-/**
  * The page's GPU occupancy walk for measuring runs and tests (`__tlVoxelPlay.walk`): its blocks, a check of the GPU's
  * hits against the CPU walk over the same blocks (rays of the bench's kinds round an eye, `@thirdlight/voxel`
  * walk-bench.ts, every other one stopped by solid instead of light), and the bench pass that walks a batch every frame
@@ -1024,6 +952,11 @@ function pageNotice(o: GamePageOptions, host: { readonly current: GameHost | nul
   return notice;
 }
 
+/**
+ * Start a game from opened runtime content. A failed read, verification,
+ * mount or (with `waitForModels`) model prepare throws a `GamePageError`
+ * (or the underlying error) after releasing everything it attached.
+ */
 export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle> {
   const { content, timings } = o;
   const manifest = content.manifest;
@@ -1198,12 +1131,11 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
 
     // The input exercise's relay: frames replace the physical input step by step; its UI edges and clicks are applied at the next host frames.
     const relay = o.relay === true ? new RelayActionSource(browserInput) : null;
-    const relayEdges = new RelayUiEdges();
-    const relayActs: RelayPageAct[] = [];
     const hostRef: { current: GameHost | null } = { current: null };
     const notice = pageNotice(o, hostRef, voxels?.draws, releases);
     const accessRef: { current: SimAccess | null } = { current: null };
-    const input: GameHostConfig['input'] = relay === null ? browserInput : relayedInput(relay, browserInput, { acts: relayActs, edges: relayEdges, host: hostRef, access: accessRef, problem: o.onProblem, configured: (c) => (inputConfigNow = c) });
+    const relayPage = relay !== null ? createRelayPageInput(relay, browserInput, { host: hostRef, access: accessRef, problem: o.onProblem, configured: (c) => (inputConfigNow = c) }) : null;
+    const input: GameHostConfig['input'] = relayPage?.input ?? browserInput;
     // The project's sound voice count (absent: 8).
     // Each audio file is read by its load type when something needs it (see audio-loading.ts).
     const audioFiles = pageAudio({ catalog: content.catalog, bytes: (assetId, version) => assetReader.bytes(assetId, version), ...(o.assetUrl !== undefined ? { assetUrl: o.assetUrl } : {}) });
@@ -1399,14 +1331,14 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     };
     const stepHz = fixedStepHzOf(settings);
     let access: SimAccess | null = null;
-    if (relay !== null) {
+    if (relay !== null && relayPage !== null) {
       access = remote !== null ? remote.access : createLocalSimAccess({ runtime: host.runtime, relay, ...(physics !== undefined ? { physics: physics as never } : {}), stepHz });
       accessRef.current = access;
       access.relayPadStyle(relay.padStyle);
       // The input exercise's page side: the UI hit targets and where its UI edges and clicks go.
       access.setRelayPage({
         targets: () => host.uiHitTargets?.() ?? [],
-        effect: relayEffectSink(relayActs, relayEdges, browserInput),
+        effect: relayPage.effect,
       });
     }
     return {
