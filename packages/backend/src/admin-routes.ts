@@ -39,6 +39,8 @@ export interface AdminRoutesContext {
   readonly setupVoxels?: PackVoxels & { readonly forget: (projectId: string) => Promise<void> };
   /** Accept or discard a pending external edit (the one path, shared with the project route). */
   readonly resolveExternal: ReturnType<typeof createExternalEdits>['resolve'];
+  /** Asked before a project is released or unregistered: what still writes into its folder on other threads ends first. */
+  readonly beforeProjectClosed?: (projectId: string) => Promise<void>;
   /** A project was released, taken over or unregistered: what this process holds open of it must be read again on next use. */
   readonly onProjectClosed?: (projectId: string) => void;
   /** The project's voxel worlds (an export ships the ones its scenes name). */
@@ -49,7 +51,7 @@ export interface AdminRoutesContext {
 type FolderBefore = ReadonlySet<string> | 'absent' | 'unknown';
 
 export function makeAdminRoutes(ctx: AdminRoutesContext) {
-  const { config, behaviorCompiler, service, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, ensureImported, textureSlots, packs, setupVoxels, resolveExternal, onProjectClosed, voxelWorlds } = ctx;
+  const { config, behaviorCompiler, service, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, ensureImported, textureSlots, packs, setupVoxels, resolveExternal, beforeProjectClosed, onProjectClosed, voxelWorlds } = ctx;
 
   /**
    * A project just made from a template gets the template's packs, then its
@@ -253,6 +255,7 @@ export function makeAdminRoutes(ctx: AdminRoutesContext) {
       sendError(res, authError);
       return;
     }
+    await beforeProjectClosed?.(projectId);
     const result = service.unregisterProject(projectId);
     if (!result.ok) {
       sendError(res, workspaceError(result.error), statusFor(result.error.cls));
@@ -291,6 +294,7 @@ export function makeAdminRoutes(ctx: AdminRoutesContext) {
     let result;
     switch (op) {
       case 'release':
+        await beforeProjectClosed?.(projectId);
         result = service.releaseWorkspace(projectId);
         break;
       case 'takeover':

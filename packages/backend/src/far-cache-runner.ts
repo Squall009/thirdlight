@@ -3,9 +3,11 @@
  * bakes, the large-plant set's tiles and the rebuild after each edit run on worker threads
  * (`far-cache-worker.ts`).
  * A full build gets a thread of its own, so a world of kilometres being
- * built never delays another world's edit; edits share one kept thread,
- * stopped when idle. Run from source (tests), the work runs in this thread
- * (`inProcessFarJobs`): the cache bytes are the same either way.
+ * built never delays another world's edit; the rebuilds after edits run a
+ * world a thread, kept for the next one and ended when idle, since the one
+ * after a change of a whole landscape takes minutes. Run from source
+ * (tests), the work runs in this thread (`inProcessFarJobs`): the cache
+ * bytes are the same either way.
  */
 import { Worker } from 'node:worker_threads';
 
@@ -17,85 +19,64 @@ type GridPlacement = NonNullable<Parameters<FarCacheJobs['build']>[2]>[number];
 type FarSea = Parameters<FarCacheJobs['build']>[3];
 
 import { FAR_BAKE_THREADS, threadPoolRun, type ThreadAnswer, type ThreadJob } from './far-cache-threads';
+import { createWorkerPool } from './worker-pool';
 
-/** One job for the worker. */
-type FarCacheJob =
-  | {
-      readonly kind: 'build';
-      readonly worldDir: string;
-      readonly fresh: string;
-      /** Where the world's structure grids stand (their objects' places): resampled into the far levels. */
-      readonly grids: readonly GridPlacement[];
-      /** The world's sea and its mask (null: none): composed into the cells read. */
-      readonly sea: FarSea;
-      /** The cache in use: what did not change is taken from it. */
-      readonly from?: string;
-      /** The build's stop flag (shared memory: set here, read by the worker between columns and files). */
-      readonly stop?: Int32Array;
-    }
-  | {
-      readonly kind: 'rebuild';
-      readonly worldDir: string;
-      readonly cacheDir: string;
-      readonly chunks: ReadonlyArray<{
-        readonly cx: number;
-        readonly cy: number;
-        readonly cz: number;
-      }>;
-      readonly grids: readonly GridPlacement[];
-      readonly sea: FarSea;
-      /** Chunks whose change only moved liquid, or gas: only the liquid or gas channel over them is built again. */
-      readonly channels: FarChannelChunks;
-    };
+/** A full build as posted, with the id its answer carries. */
+export interface FarBuildTask {
+  readonly kind: 'build';
+  readonly id: number;
+  readonly worldDir: string;
+  readonly fresh: string;
+  /** Where the world's structure grids stand (their objects' places): resampled into the far levels. */
+  readonly grids: readonly GridPlacement[];
+  /** The world's sea and its mask (null: none): composed into the cells read. */
+  readonly sea: FarSea;
+  /** The cache in use: what did not change is taken from it. */
+  readonly from?: string;
+  /** The build's stop flag (shared memory: set here, read by the worker between columns and files). */
+  readonly stop?: Int32Array;
+}
 
-/** A job as posted, with the id its answer carries. */
-export type FarCacheTask = FarCacheJob & { readonly id: number };
+/** A rebuild after a change as posted, with the id its answer carries. */
+export interface FarRebuildTask {
+  readonly kind: 'rebuild';
+  readonly id: number;
+  readonly worldDir: string;
+  readonly cacheDir: string;
+  readonly chunks: readonly FarChunk[];
+  readonly grids: readonly GridPlacement[];
+  readonly sea: FarSea;
+  /** Chunks whose change only moved liquid, or gas: only the liquid or gas channel over them is built again. */
+  readonly channels: FarChannelChunks;
+  /** The rebuild's stop flag (shared memory: set here, read by the worker before each node). */
+  readonly stop?: Int32Array;
+}
 
-type Answer = { id: number; ok: true; report?: FarRebuildReport; build?: FarBuildSummary } | { id: number; ok: false; error: string };
+type FarChunk = Parameters<FarCacheJobs['rebuild']>[2][number];
 
-/** Milliseconds the edits' worker is kept idle before it is stopped. */
+/** What a rebuild's thread answers. */
+export type FarRebuildAnswer = { readonly ok: true; readonly report: FarRebuildReport } | { readonly ok: false; readonly error: string };
+
+type BuildAnswer = { id: number; ok: true; build: FarBuildSummary } | { id: number; ok: false; error: string };
+
+/** Milliseconds a kept thread is idle before it is ended. */
 const IDLE_MS = 30_000;
 
-/** A worker thread answering jobs by id; `onIdle` when nothing waits on it any more. */
-class FarWorker {
-  private serial = 0;
-  private readonly waiting = new Map<number, { resolve: (a: Answer) => void; reject: (e: Error) => void }>();
-  private readonly worker: Worker;
+/** Worlds rebuilt after a change at once, a thread each: two at least, however few cores there are, so one world's minutes never hold up another's stroke. */
+const REBUILD_THREADS = Math.max(2, FAR_BAKE_THREADS);
 
-  constructor(url: URL, onExit: () => void) {
-    this.worker = new Worker(url);
-    this.worker.on('message', (a: Answer) => {
-      const p = this.waiting.get(a.id);
-      this.waiting.delete(a.id);
-      p?.resolve(a);
-    });
-    const fail = (e: Error): void => {
-      for (const p of this.waiting.values()) p.reject(e);
-      this.waiting.clear();
-      onExit();
-    };
-    this.worker.on('error', fail);
-    this.worker.on('exit', (code) => fail(new Error(`far cache worker stopped (exit ${code})`)));
-    this.worker.unref();
-  }
-
-  get busy(): boolean {
-    return this.waiting.size > 0;
-  }
-
-  async run(task: FarCacheJob): Promise<Answer & { ok: true }> {
-    const id = ++this.serial;
-    const a = await new Promise<Answer>((resolve, reject) => {
-      this.waiting.set(id, { resolve, reject });
-      this.worker.postMessage({ ...task, id });
-    });
-    if (!a.ok) throw new Error(a.error);
-    return a;
-  }
-
-  stop(): void {
-    void this.worker.terminate();
-  }
+/** A full build on a thread of its own: what it answered, and how to end it early. */
+function buildThread(url: URL, task: FarBuildTask): { readonly built: Promise<FarBuildSummary>; stop(): void } {
+  const worker = new Worker(url);
+  worker.unref();
+  const stop = (): void => void worker.terminate();
+  const built = new Promise<FarBuildSummary>((resolve, reject) => {
+    worker.on('message', (a: BuildAnswer) => (a.ok ? resolve(a.build) : reject(new Error(a.error))));
+    worker.on('error', reject);
+    worker.on('exit', (code) => reject(new Error(`far cache worker stopped (exit ${code})`)));
+    worker.postMessage(task);
+  }).finally(stop);
+  return { built, stop };
 }
 
 /**
@@ -158,49 +139,25 @@ class LayerThreads {
 /** The far cache jobs on worker threads at `workerUrl` (null: in this thread). */
 export function createFarCacheJobs(workerUrl: URL | null): FarCacheJobs {
   if (workerUrl === null) return inProcessFarJobs();
-  const builds = new Set<FarWorker>();
-  let edits: FarWorker | null = null;
+  const builds = new Set<ReturnType<typeof buildThread>>();
+  const rebuilds = createWorkerPool<FarRebuildAnswer>(workerUrl, { threads: REBUILD_THREADS, idleMs: IDLE_MS, lost: (reason) => ({ ok: false, error: `far cache worker stopped${reason === undefined ? '' : `: ${reason}`}` }) });
   const layerThreads = new LayerThreads(workerUrl);
-  let idle: ReturnType<typeof setTimeout> | null = null;
+  const plain = (chunks: readonly FarChunk[]): FarChunk[] => chunks.map(({ cx, cy, cz }) => ({ cx, cy, cz }));
   return {
     async build(worldDir, fresh, grids = [], sea = null, control = {}) {
-      const w: FarWorker = new FarWorker(workerUrl, () => builds.delete(w));
-      builds.add(w);
+      const b = buildThread(workerUrl, { kind: 'build', id: 1, worldDir, fresh, grids, sea, ...control });
+      builds.add(b);
       try {
-        return (await w.run({ kind: 'build', worldDir, fresh, grids, sea, ...control })).build;
+        return await b.built;
       } finally {
-        builds.delete(w);
-        w.stop();
+        builds.delete(b);
       }
     },
-    async rebuild(worldDir, cacheDir, chunks, grids = [], sea = null, channels = { liquid: [], gas: [] }) {
-      if (idle !== null) clearTimeout(idle);
-      const w = (edits ??= new FarWorker(workerUrl, () => {
-        if (edits === w) edits = null;
-      }));
-      try {
-        return (
-          await w.run({
-            kind: 'rebuild',
-            worldDir,
-            cacheDir,
-            chunks: chunks.map(({ cx, cy, cz }) => ({ cx, cy, cz })),
-            grids,
-            sea,
-            channels: { liquid: channels.liquid.map(({ cx, cy, cz }) => ({ cx, cy, cz })), gas: channels.gas.map(({ cx, cy, cz }) => ({ cx, cy, cz })) },
-          })
-        ).report!;
-      } finally {
-        if (!w.busy) {
-          idle = setTimeout(() => {
-            if (edits === w && !w.busy) {
-              edits = null;
-              w.stop();
-            }
-          }, IDLE_MS);
-          idle.unref();
-        }
-      }
+    async rebuild(worldDir, cacheDir, chunks, grids = [], sea = null, channels = { liquid: [], gas: [] }, stop) {
+      const task: Omit<FarRebuildTask, 'id'> = { kind: 'rebuild', worldDir, cacheDir, chunks: plain(chunks), grids, sea, channels: { liquid: plain(channels.liquid), gas: plain(channels.gas) }, ...(stop !== undefined ? { stop } : {}) };
+      const a = await rebuilds.run({ ...task }, { group: cacheDir });
+      if (!a.ok) throw new Error(a.error);
+      return a.report;
     },
     bakeFine(tasks) {
       return threadPoolRun<FarFineTask, FarFineResult>(workerUrl, 'fine', tasks);
@@ -212,11 +169,9 @@ export function createFarCacheJobs(workerUrl: URL | null): FarCacheJobs {
     layerThreads: FAR_BAKE_THREADS,
     close() {
       layerThreads.stop();
-      if (idle !== null) clearTimeout(idle);
-      for (const w of builds) w.stop();
+      for (const b of builds) b.stop();
       builds.clear();
-      edits?.stop();
-      edits = null;
+      rebuilds.dispose();
     },
   };
 }

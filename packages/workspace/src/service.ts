@@ -58,6 +58,7 @@ import {
   projectUnavailable,
   writeFailed,
 } from './errors';
+import { newerProjectHint, unknownToThisVersion } from './newer-project';
 import { createCommandRunner } from './run-command';
 import { dropFlushes, whenFlushed } from './journal-flush';
 import { completeInterruptedCreation, createProjectFrom, createProjectImpl } from './project-create';
@@ -669,7 +670,9 @@ function scanEntry(core: Core, name: string): ScanEntry {
       // The first problem says why (a removed game component names itself).
       const first = l.errors[0]?.message;
       if (first !== undefined) entry.problem = first.slice(0, 240);
-      entry.note = `v4 project does not load (${l.reason}${first !== undefined ? `: ${first.slice(0, 160)}` : ''}); retained until operator repair`;
+      const unknown = unknownToThisVersion(l.errors[0]);
+      if (unknown !== null) entry.unknown = unknown;
+      entry.note = `v4 project does not load (${l.reason}${first !== undefined ? `: ${first.slice(0, 160)}` : ''}); ${unknown === null ? 'retained until operator repair' : newerProjectHint(unknown)}`;
     }
     return entry;
   }
