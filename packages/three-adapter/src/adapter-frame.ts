@@ -28,6 +28,7 @@ import type { DecalRequestLike } from './decal-projectors';
 import { adapterError, type AdapterError } from './errors';
 import { ViewFarPlane } from './far-depth';
 import { SETTLED_PRECOMPILE, type Precompile } from './environment-nodes';
+import { ktx2FrameDrawn } from './ktx2';
 import type { LightValueOverride } from './lights-shadows';
 import { resolveVoxelWorld, type FogVolumeOverride, type InteractorOverride, type ResolvedVoxelDraw } from '@thirdlight/project-model';
 import type { MaterialMappingLike } from './material-swaps';
@@ -478,6 +479,7 @@ export class AdapterFrame {
           if (p.opts.slicedScenes === true) frameArbiter.shown(performance.now());
           // Programs being built ahead go on in what this frame leaves.
           pacer.frameDrawn(frameStart, frameArbiter.intervalMs ?? 1000 / 60);
+          ktx2FrameDrawn(pacer);
         }
       }
     } finally {

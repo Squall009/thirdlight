@@ -21,6 +21,7 @@ import { DataTexture, RGBAFormat, type CompressedTexture, type Texture } from 't
 import { pageThreads } from '@thirdlight/voxel';
 
 import { decoderFiles } from './decoder-files';
+import { TranscoderWorkers } from './transcoder-workers';
 
 /**
  * KTX2Loader picks the GPU format to transcode to from the renderer's
@@ -38,7 +39,9 @@ export function textureSupport(): { isWebGPURenderer: false; extensions: { has(n
 }
 
 let base: string | null = null;
-let shared: { base: string; loader: KTX2Loader } | null = null;
+let shared: { base: string; loader: KTX2Loader; workers: TranscoderWorkers } | null = null;
+/** The pacer of the renderer that drew last (null: no frame yet). */
+let pacing: { readonly live: boolean } | null = null;
 
 /** Where this page serves three's decoder files (`<base>basis/…`, a URL ending in `/`). */
 export function setKtx2DecoderBase(decoderBase: string): void {
@@ -48,15 +51,36 @@ export function setKtx2DecoderBase(decoderBase: string): void {
 /** Transcoder workers three's loader runs by default, and the most a page asks for. */
 const KTX2_WORKERS_MIN = 4;
 const KTX2_WORKERS_MAX = 8;
+/** The most while frames are drawn, and how many then where the browser does not say how many threads there are. */
+const KTX2_WORKERS_DRAWING_MAX = 4;
+const KTX2_WORKERS_DRAWING_UNKNOWN = 2;
 
 /**
  * The transcoder workers of a machine of `threads` threads (undefined: the browser does not say): all but the page's
  * own, between three's default and {@link KTX2_WORKERS_MAX}. A start waits on them more than on anything else: its
  * models' own textures stand in the same queue as every material's.
+ *
+ * While frames are drawn (`drawing`) a quarter of the threads, at most {@link KTX2_WORKERS_DRAWING_MAX}: the voxel
+ * workers hold all the others but the page's, the simulation's and the browser's own (`voxelWorkerCount`), and a frame
+ * whose thread has to wait for a texture's comes late. A texture that arrives a moment later shows nobody anything.
  */
-export function ktx2WorkerCount(threads: number | undefined): number {
-  if (threads === undefined || !Number.isFinite(threads)) return KTX2_WORKERS_MIN;
-  return Math.max(KTX2_WORKERS_MIN, Math.min(KTX2_WORKERS_MAX, Math.floor(threads) - 1));
+export function ktx2WorkerCount(threads: number | undefined, drawing = false): number {
+  const known = threads !== undefined && Number.isFinite(threads);
+  if (drawing) return known ? Math.max(1, Math.min(KTX2_WORKERS_DRAWING_MAX, Math.round(threads / 4))) : KTX2_WORKERS_DRAWING_UNKNOWN;
+  return known ? Math.max(KTX2_WORKERS_MIN, Math.min(KTX2_WORKERS_MAX, Math.floor(threads) - 1)) : KTX2_WORKERS_MIN;
+}
+
+/** A frame was drawn, paced by `pacer`: while it says that frames come, the transcoder leaves them the threads. */
+export function ktx2FrameDrawn(pacer: { readonly live: boolean }): void {
+  pacing = pacer;
+  shared?.workers.trim();
+}
+
+/** Has `loader` transcode on workers of ours, as many as `limit` says when a texture comes. */
+function transcodesOn(loader: KTX2Loader, limit: () => number): TranscoderWorkers {
+  const workers = new TranscoderWorkers(limit);
+  (loader as unknown as { workerPool: TranscoderWorkers }).workerPool = workers;
+  return workers;
 }
 
 /** Settles once `loader` has its transcoder's files. */
@@ -78,7 +102,7 @@ export function sharedKtx2Loader(decoderBase: string): KTX2Loader {
   shared?.loader.dispose();
   const loader = new KTX2Loader();
   loader.setTranscoderPath(`${decoderBase}basis/`);
-  loader.setWorkerLimit(ktx2WorkerCount(pageThreads()));
+  const workers = transcodesOn(loader, () => ktx2WorkerCount(pageThreads(), pacing?.live === true));
   loader.detectSupport(textureSupport() as unknown as Parameters<KTX2Loader['detectSupport']>[0]);
   // Every texture the loader makes from a transcode (texture assets and model images alike) is
   // handed over uploadable: see `uploadableKtx2Texture`.
@@ -88,7 +112,7 @@ export function sharedKtx2Loader(decoderBase: string): KTX2Loader {
     const made = createFrom(result, container);
     return made instanceof Promise ? made : uploadableKtx2Texture(made);
   };
-  shared = { base: decoderBase, loader };
+  shared = { base: decoderBase, loader, workers };
   return loader;
 }
 
@@ -155,7 +179,7 @@ export function decodeKtx2Rgba(bytes: ArrayBuffer | Uint8Array): Promise<Compres
     rgba?.loader.dispose();
     const loader = new KTX2Loader();
     loader.setTranscoderPath(`${base}basis/`);
-    loader.setWorkerLimit(1);
+    transcodesOn(loader, () => 1);
     loader.detectSupport({ isWebGPURenderer: false, extensions: { has: () => false, get: () => null } } as unknown as Parameters<KTX2Loader['detectSupport']>[0]);
     rgba = { base, loader };
   }

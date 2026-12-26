@@ -289,6 +289,12 @@ into its voxel material pool by distance, smallest levels first, within the
 quality level's `voxelMaterials` memory, not the texture budget below
 ([voxel materials](voxel/materials.md#voxel-materials)).
 
+The page transcodes on background threads: all of the machine's but one while
+a game loads (four at least, eight at most), a quarter of them (four at most)
+while frames are drawn, so that a texture on its way does not take the time a
+frame needs. A thread with nothing to transcode for ten seconds is ended, and
+its memory (16 MiB at least) with it; the next texture starts one again.
+
 ## Texture streaming
 
 A large KTX2 texture **streams its mips** in Play and the export, as Unity's
