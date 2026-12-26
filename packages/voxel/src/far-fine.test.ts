@@ -26,7 +26,7 @@ import { createWorldStore, type PaletteStore } from './palette-store';
 import { recordValue, SHAPE_FULL, VOXEL_ROLE } from './record';
 import { mipNodeKey, type MipNode } from './voxel-mips';
 import { WORLD_RULES } from './rule-registry';
-import type { WorkerPool } from './worker-pool';
+import { WorkerPool } from './worker-pool';
 
 const grid = chunkGrid(32);
 const ROCK = 7;
@@ -429,6 +429,7 @@ describe('fine far bricks: the far field', () => {
       },
       cancel: () => true,
       backgroundRoom: () => 8,
+      onClose: () => undefined,
     } as unknown as WorkerPool;
     const far = new FarField({ source, errorPixels: 8, pixelsPerRadian: 300, draw: 'bricks', fine: true }, { grid, pool, jobId: farJobId, rules: WORLD_RULES, fine: host(store) });
     const shown = new Map<string, FarNodeDraw>();
@@ -515,6 +516,7 @@ describe('a far cache behind a line that drops', () => {
       submit: () => Promise.resolve({ status: 'done', output: { side: 4, bricks: new Int32Array(64).fill(DISTANCE_BRICK_OUTSIDE), samples: new Uint8Array(0), looks: new Uint16Array(0), blocks: new Uint8Array(0), bounds: new Uint8Array(0) }, workerUs: 0, queueMs: 0, runMs: 0 }),
       cancel: () => true,
       backgroundRoom: () => 8,
+      onClose: () => undefined,
     } as unknown as WorkerPool;
     const open = (): FarField => {
       const far = new FarField({ source, errorPixels: 8, pixelsPerRadian: 300, draw: 'bricks' }, { grid, pool, jobId: farJobId, rules: WORLD_RULES });
@@ -544,6 +546,38 @@ describe('a far cache behind a line that drops', () => {
     await vi.advanceTimersByTimeAsync(UNREACHABLE_WAIT_MS * 2);
     expect(bad.metrics().problem).toBe('checksum mismatch');
     bad.close();
+  });
+});
+
+describe('a far field whose world is closed', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('ends with the pool its jobs go to: it asks for none again, leaves no timer, and lets go what it had read', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const kept = keptIndex();
+    const source: FarNodeSource = {
+      grid,
+      minLevel: 2,
+      maxLevel: 3,
+      index: () => Promise.resolve(kept),
+      read: (_level, nodes) => Promise.resolve(nodes.map((c) => ({ ...c, kind: 'air' as const }))),
+      invalidate: () => undefined,
+      memoryBytes: () => 0,
+    };
+    // Workers that never answer: the world is closed while the far field's jobs are out.
+    const pool = new WorkerPool({ size: 1, create: () => ({ post: () => undefined, listen: () => undefined, terminate: () => undefined }), timeoutMs: 600_000, maxQueued: 8 });
+    const far = new FarField({ source, errorPixels: 8, pixelsPerRadian: 300, draw: 'bricks' }, { grid, pool, jobId: () => pool.nextJobId(), rules: WORLD_RULES });
+    far.setEye(128, 76, 128);
+    far.update();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(far.metrics().jobs).toBeGreaterThan(0);
+    expect(far.bytes).toBeGreaterThan(0);
+    const asked = vi.spyOn(pool, 'submit');
+    pool.close();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(asked).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(far.bytes).toBe(0);
   });
 });
 
@@ -602,6 +636,7 @@ describe('fine far bricks: baked levels read', () => {
       },
       cancel: () => true,
       backgroundRoom: () => 8,
+      onClose: () => undefined,
       counts,
     } as unknown as WorkerPool & { counts: { baked: number; built: number } };
   }

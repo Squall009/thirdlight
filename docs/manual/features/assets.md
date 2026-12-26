@@ -172,6 +172,11 @@ one command: one step on the change feed, one undo.
   threads as the spare cores and a quarter of the memory allow (sixteen at
   most). An image many models carry is encoded once. **upload a folder…**
   sends four files at a time.
+- **Fair between projects.** One backend serves every project. When several
+  import at once, a thread that comes free takes the next file or image of
+  the project that has the fewest under way, so one picture imported here
+  waits for the images being encoded at that moment, never for all that
+  another project has waiting.
 - **Editing goes on meanwhile.** The files are worked on first, and edits made
   in that time are applied as usual; the import then goes in after them. The
   status bar of every editor with the project open counts the files

@@ -896,8 +896,10 @@ file names, sorted, each once), `props` (optional, P3), `grids` and `revision` (
   project's pipeline (no voxel is written); undo takes those commands back and moves the folders back, redo again. A
   world's other caches by name (its undo spill, an export's flattened grids) are dropped and made again. Both close
   the world in the backend first: its queued commands are waited for, a far cache build or a fine bake in flight is
-  cancelled (it lands nowhere; a later build into the same folder waits for it to end), and its strokes still on the
-  undo line are skipped and named at the next step. A name that holds no world is refused `world_not_found`.
+  cancelled (it lands nowhere; a later build into the same folder waits for it to end), a far rebuild after a change is
+  waited for when it holds fewer than `FAR_FOLLOW_BATCH_COLUMNS` chunk columns and else stopped at its next node (the
+  cache then names no revision and is built again whole), and its strokes still on the undo line are skipped and named
+  at the next step. A name that holds no world is refused `world_not_found`.
 - **A world made from a heightmap, and a heightmap imported (X8, approved by the owner 2026-12-02 with plan 49f §3;
   built 49f.11; add-only: nothing new is stored).** As worded: "`createVoxelWorld` gains a `heightmap` start and a new
   `importHeightmap` command over a box of an existing world (one undo step): an image asset (any greyscale the importer
@@ -917,8 +919,9 @@ file names, sorted, each once), `props` (optional, P3), `grids` and `revision` (
   lowest surface less two chunks, as a flat start) up to the surface, the surface's cell filled to its share
   (`fillShapeAt`, the fill rule of water), the cells above it cleared to air; columns without one and cells under the
   bottom keep what they held. Written a region tile column at a time (tile rows top to bottom), holding only the
-  image rows one tile row samples (256 m of rows and one each side) and one region file; a chunk wholly in the ground
-  is a uniform entry, one wholly over it air. An import is one step on the project's undo line: the world is closed
+  image rows one tile row samples (256 m of rows and one each side) and one region file (on several threads: those of
+  the tiles in hand, written in the same order, the same bytes); a chunk wholly in the ground is a uniform entry, one
+  wholly over it air. An import is one step on the project's undo line: the world is closed
   first (its earlier strokes skipped and named at the next step, as after a rename), each region file it replaces is
   kept aside in the project's cache (`cache/voxel-import-undo/<process>/`, derived, never shipped), the manifest
   written last at the next revision; undo and redo swap the files (exact, byte for byte) and write the manifest at the
@@ -2423,8 +2426,9 @@ file. All add-only: no region file, chunk codec or record value form version mov
   in use every column file whose key matches (a hard link) and the bricks files of level files whose bytes are
   unchanged and whose nodes no changed column reaches (`farBrickDirty`), and builds the rest; levels are written from
   the column files a level file group at a time. The files are never listed in `far.json`, never read by a page and
-  never shipped. A rebuild after an edit leaves them; the changed column's key then differs, so the next build makes
-  it again.
+  never shipped. A rebuild after an edit removes those over the chunks it was given before it writes anything, and the
+  next build makes them again: a change taken back would make an old file's key match again, and the build would keep
+  bricks baked while the column beside it held something else.
 - **Older caches.** A format-6 cache (no column files) is refused and built again once.
 
 ### 3.14 The biome resource: L10 (owner, approved 2026-12-11 with plan 56 §4; built 56.16)

@@ -25,8 +25,8 @@
  * the folders back; its redo moves them again and applies the commands again.
  *
  * Either way the world is let go first (VoxelWorlds.release: its queued
- * commands are waited for; a far cache build or a fine bake in flight is
- * cancelled, not waited for, so nothing lands under the old name after the
+ * commands are waited for; a far cache build, a fine bake or a large far
+ * rebuild in flight is cut off, so nothing lands under the old name after the
  * move) and closed, its derived caches by name (undo spill, an export's
  * flattened grids) removed. A world closed holds none of its strokes: strokes of it made before, still on the
  * line, are skipped and named at the next step, as for a world read again.
@@ -191,7 +191,7 @@ export class WorldNames {
     if (playing !== null) return { result: playing };
     const put: DeletedWorld = { world: p.world, aside: join(this.trash(projectDir), `${this.next++}-${p.world}`), ...(unfinished ? { unfinished: true as const } : {}) };
     const t0 = performance.now();
-    await this.deps.worlds.release(projectId, p.world, true);
+    await this.deps.worlds.release(projectId, p.world, { gone: true });
     const moved = this.putAside(projectDir, put);
     if (!moved.ok) return { result: moved };
     const result = answer(DELETE_WORLD_OP, p.requestId, p.world, { from: p.world, to: null }, [], performance.now() - t0);
@@ -250,7 +250,7 @@ export class WorldNames {
     if (named.length > 0) return inUse(put.world, named);
     const playing = this.inPlay(projectId, put.world, 'delete');
     if (playing !== null) return playing;
-    await this.deps.worlds.release(projectId, put.world, true);
+    await this.deps.worlds.release(projectId, put.world, { gone: true });
     const moved = this.putAside(projectDir, put);
     return moved.ok ? answer('redo', requestId, put.world, { from: put.world, to: null }, [], performance.now() - t0) : moved;
   }

@@ -160,10 +160,10 @@ export interface LayerProbeTask {
 
 export type LayerTask = LayerColumnTask | LayerCacheTask | LayerProbeTask;
 
-/** A changed chunk of a column: its codec bytes (null: air). */
-export interface LayerChunkBytes {
+/** A changed chunk of a column as its region file holds it, packed on the thread that folded it (null: air). */
+export interface LayerChunkEntry {
   readonly cy: number;
-  readonly bytes: Uint8Array | null;
+  readonly entry: RegionEntry | null;
 }
 
 export interface LayerColumnResult {
@@ -171,7 +171,7 @@ export interface LayerColumnResult {
   readonly cx: number;
   readonly cz: number;
   /** The chunks whose cells differ from the compiled files. */
-  readonly chunks: readonly LayerChunkBytes[];
+  readonly chunks: readonly LayerChunkEntry[];
   readonly cells: number;
   /** DERIVED_PART bits the changed cells feed. */
   readonly parts: number;
@@ -697,7 +697,7 @@ export function foldLayerColumn(task: LayerColumnTask): LayerColumnResult {
     const e = g.edge;
     const was = new Uint32Array(g.cellsPerChunk);
     const now = new Uint32Array(g.cellsPerChunk);
-    const chunks: LayerChunkBytes[] = [];
+    const chunks: LayerChunkEntry[] = [];
     const swaps = new Set<number>();
     let cells = 0;
     let parts = 0;
@@ -721,7 +721,8 @@ export function foldLayerColumn(task: LayerColumnTask): LayerColumnResult {
       }
       if (changed === 0) continue;
       cells += changed;
-      chunks.push({ cy, bytes: codec.bytes(task.cx, cy, task.cz, now) });
+      const bytes = codec.bytes(task.cx, cy, task.cz, now);
+      chunks.push({ cy, entry: bytes === null ? null : packRegionChunk(g, task.cx, cy, task.cz, bytes, 'zstd', zstdCompress) });
     }
     return { kind: 'column', cx: task.cx, cz: task.cz, chunks, cells, parts, materialSwaps: [...swaps].sort((a, b) => a - b), evaluated: folded?.evaluated ?? 0, cached, heldCells: folded?.held ?? 0, carried };
   } finally {

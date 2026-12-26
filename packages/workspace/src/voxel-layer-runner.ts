@@ -36,6 +36,7 @@ import { join } from 'node:path';
 import { FocusQueue } from '@thirdlight/shared';
 import { gridFolder, type VoxelWorldManifest } from './voxel-world-manifest';
 import { chunkGrid, chunksPerRegionSide, DERIVED_PART, LAYER_CACHE_BUDGET_BYTES, parseRegionFileName, WORLD_GRID_ID, type CellBox, type ChunkUndo } from '@thirdlight/voxel';
+import type { ReadTurns } from './read-turns';
 import { compiledLayers, columnKey, keyXZ, layerDirtyColumns, regionColumnFiles, regionColumnKey, regionColumns, regionKey, regionOfColumn, SourceDigests, stackRegions, type StackSplines } from './voxel-layer-keys';
 import { foldLayerColumn, type LayerBiomes, type LayerColumnResult, type LayerColumnTask, type LayerResult, type LayerTask, type LayerWorldInfo } from './voxel-layer-column';
 import { COMPILED_KEYS_FILE, LAYER_CACHE_SEGMENTS, layerCacheDir, readCompiledKeys, readLayerCacheKeys, writeCompiledKeys, writeLayerCacheKeys } from './voxel-layer-files';
@@ -344,6 +345,11 @@ export class LayerCompiler {
     // The ring round the new place goes first again.
     if (s.queue.setFocus(f)) s.first = true;
     if (s.cache !== null) s.cache.queue.setFocus(regionFocus(w.manifest, f));
+  }
+
+  /** A world is about to be answered as open: the files its keys are made of are read ahead of {@link opened}, in turns. */
+  async opening(w: OpenWorld, turns: ReadTurns): Promise<void> {
+    if (w.manifest.layers !== undefined) await this.stateOf(w).digests.readAhead(w.dir, this.layersOf(w), turns);
   }
 
   /**
@@ -725,20 +731,23 @@ export class LayerCompiler {
   }
 
   /**
-   * Imports folded columns into the world grid and writes them as one staged write, then the keys of the regions
-   * none of whose columns wait any more (after their region files), and their links. Runs in the world's queue.
+   * Puts folded columns into the world grid and writes them as one staged write, then the keys of the regions none of
+   * whose columns wait any more (after their region files), and their links. Runs in the world's queue. The chunks go
+   * into the region files as the threads packed them, so a batch costs this thread the files' writing: a file is
+   * loaded only where a body's media are followed through its cells.
    */
   private async write(s: WorldRun, results: readonly LayerColumnResult[]): Promise<LayerCompiled | null> {
     const w = s.w;
     const chunks: Array<readonly [number, number, number]> = [];
     for (const r of results) for (const c of r.chunks) chunks.push([r.cx, c.cy, r.cz]);
-    await w.world.ensure(chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })));
+    const media = this.host.mediaZones(w) !== null;
+    if (media) await w.world.ensure(chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })));
     let cells = 0;
     let parts = 0;
     const swaps = new Set<number>();
     const e = w.manifest.edge;
-    // The chunks as memory holds them before: put back if the write fails.
-    const before: ChunkUndo[] = chunks.map(([cx, cy, cz]) => ({ grid: WORLD_GRID_ID, cx, cy, cz, before: { kind: 'image', bytes: w.world.store.encodeChunk(cx, cy, cz) } }));
+    // What puts memory back if the write fails.
+    const before: ChunkUndo[] = [];
     const lo = [Infinity, Infinity, Infinity];
     const hi = [-Infinity, -Infinity, -Infinity];
     for (const r of results) {
@@ -746,8 +755,8 @@ export class LayerCompiler {
       parts |= r.parts;
       for (const sw of r.materialSwaps) swaps.add(sw);
       for (const c of r.chunks) {
-        if (c.bytes === null) w.world.store.dropChunk(r.cx, c.cy, r.cz);
-        else w.world.store.decodeChunk(r.cx, c.cy, r.cz, c.bytes);
+        const was = w.world.putPacked({ cx: r.cx, cy: c.cy, cz: r.cz }, c.entry, media);
+        if (was !== null) before.push(was);
         const at = [r.cx, c.cy, r.cz];
         for (let a = 0; a < 3; a++) {
           lo[a] = Math.min(lo[a]!, at[a]! * e);
@@ -755,9 +764,8 @@ export class LayerCompiler {
         }
       }
     }
-    w.world.markEdited(chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })));
     // The media tail over the columns whose stack cells moved (a change of materials alone moved none), in the same write.
-    const moved = mediaBox(results, e);
+    const moved = media ? mediaBox(results, e) : null;
     let tail: MediaTailWrites | null = null;
     if (moved !== null) {
       tail = await this.host.tail(w, moved);
@@ -783,13 +791,14 @@ export class LayerCompiler {
           hi[2] = Math.max(hi[2]!, tail.box.maxZ);
         }
       }
-    } else if (results.some((r) => r.chunks.length > 0)) s.stats.tailSkipped++;
+    } else if (media && results.some((r) => r.chunks.length > 0)) s.stats.tailSkipped++;
     let tags = new Map<string, string | null>();
     if (chunks.length > 0) {
       const saved = this.host.save(w);
       if (!saved.ok) {
         // The grid in memory goes back to what its files hold, and the columns wait again: a later batch writes them.
         if (tail !== null) w.world.undo([...tail.record]);
+        w.world.dropPacked(chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })));
         w.world.undo(before);
         s.stats.failedWrites++;
         for (const r of results) this.enqueue(s, columnKey(r.cx, r.cz));

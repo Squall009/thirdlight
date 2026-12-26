@@ -80,7 +80,8 @@ import {
   type SurfaceSource,
   type VoxelRecord,
 } from '@thirdlight/voxel';
-import { heightRange, HeightmapUnreadable, parseHeightmapSpec, RowCount, type HeightmapOpen, type HeightSource } from './heightmap-source';
+import { parseHeightmapSpec } from './heightmap-source';
+import type { LandscapeJobs } from './landscape-jobs';
 import { farCacheStale } from './voxel-far-cache';
 import { plantTilesAnswer } from './voxel-plants';
 import { refuse, type OpenWorld, type VoxelWorldError } from './voxel-world-answers';
@@ -110,8 +111,8 @@ export interface VoxelQueryDeps {
   /** The game folder (a heightmap read's image is read from there). */
   gameDir(projectId: string): string | null;
   scenes(projectId: string): readonly unknown[];
-  /** The heightmap readers (absent: a `heightmap` read is refused). */
-  readonly open?: HeightmapOpen;
+  /** Where an image is read (absent: a `heightmap` read is refused). */
+  readonly jobs?: LandscapeJobs;
 }
 
 /** A world as the listing answers it. */
@@ -609,24 +610,16 @@ export class VoxelQueries {
     const spec = parsed.spec;
     const gameDir = this.deps.gameDir(projectId);
     if (gameDir === null) return refuse('project_not_found', 'not_found', `project ${projectId} cannot be opened`);
-    if (this.deps.open === undefined) return refuse('heightmap_unreadable', 'internal', 'this backend reads no heightmaps');
-    let source: HeightSource;
-    try {
-      source = await this.deps.open(gameDir, spec);
-    } catch (e) {
-      if (e instanceof HeightmapUnreadable) return refuse('heightmap_unreadable', 'validation', e.message, '/args/heightmap/image');
-      throw e;
-    }
-    try {
-      const image = { format: source.format, width: source.width, height: source.height, unitMax: source.unitMax, noData: source.noData, windowed: source.windowed };
-      if (o['metresPerPixel'] === undefined) return { ok: true, op: VOXEL_QUERY_OP, heightmap: image };
-      const range = o['heights'] === undefined ? null : await heightRange(source, spec, new RowCount());
-      const m = spec.metresPerPixel;
-      const extent = { min: [spec.origin[0], spec.origin[1]], max: [spec.origin[0] + source.width * m, spec.origin[1] + source.height * m] };
-      return { ok: true, op: VOXEL_QUERY_OP, heightmap: { ...image, extent, ...(range !== null ? { heights: range } : {}) } };
-    } finally {
-      await source.close();
-    }
+    if (this.deps.jobs === undefined) return refuse('heightmap_unreadable', 'internal', 'this backend reads no heightmaps');
+    // Beside the other requests: decoding a large image and reading its range takes seconds.
+    const placed = o['metresPerPixel'] !== undefined;
+    const read = await this.deps.jobs.run('read', { gameDir, spec, at: '/args/heightmap', heights: placed && o['heights'] !== undefined });
+    if (!read.ok) return read;
+    const { image, heights } = read;
+    if (!placed) return { ok: true, op: VOXEL_QUERY_OP, heightmap: image };
+    const m = spec.metresPerPixel;
+    const extent = { min: [spec.origin[0], spec.origin[1]], max: [spec.origin[0] + image.width * m, spec.origin[1] + image.height * m] };
+    return { ok: true, op: VOXEL_QUERY_OP, heightmap: { ...image, extent, ...(heights !== null ? { heights } : {}) } };
   }
 
   /** Answers one `queryVoxels {world?, points?, distances?, heights?, plants?, roles?}` (or `{heightmap}`). */
