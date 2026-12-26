@@ -32,8 +32,8 @@ beside them, under `setup/libraries/<library id>/`, listed as
 `libraries: [{libraryId, name, files}]`. Both come with the engine, so nobody
 is asked to trust them. A project made from a template starts with nothing to
 undo.
-Six ship. Five have no game rules; the sixth, the shooter starter, is a small
-game to take apart, whose rules are scripts of the project made from it:
+Seven ship. Six have no game rules; the seventh, the shooter starter, is a
+small game to take apart, whose rules are scripts of the project made from it:
 
 - `templates/starter` ("2D starter"): a side-on level — a ground, three
   boxes, a character with the controller (the arcade movement profile), a
@@ -83,7 +83,16 @@ game to take apart, whose rules are scripts of the project made from it:
   script of the template's writes on the screen what it does. The clips are
   made by `templates/starter-climb/tools/build-clips.mts`, the setup by
   `build-template.mts` beside it.
-
+- `templates/starter-street` ("Street starter"): a street and a square full
+  of people and animals to [run into](../guides/street.md): walkers, groups
+  who talk, children, a guard, cows, dogs and hens, each with a
+  [character body](physics.md#people-and-animals-you-bump-into) set to what
+  they do; walls of crates, market stalls, and barrels to let go down a ramp.
+  The starters' character has nine more clips (staggers, ways to stand, a
+  shove), and a script of the template's shoves and lets the barrels go. The
+  animals, houses, pictures and sounds are made by
+  `templates/starter-street/tools/build-template.mts` with the setup, the
+  clips by `build-clips.mts` beside it.
 - `templates/starter-shooter` ("Shooter starter"): a training course played in
   the first person ([how it is made](../guides/first-person-shooter.md)): a
   range of steel targets, a low opening and a crawl way, a doorway to lean
