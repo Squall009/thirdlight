@@ -259,6 +259,17 @@ describe('forces', () => {
     expect(new GradientNoise(8).curl([1, 2, 3])).not.toEqual(n.curl([1, 2, 3]));
   });
 
+  it('turbulence is the curl of Perlin\'s noise: what differences of the noise at points a thousandth apart give', () => {
+    const n = new GradientNoise(7);
+    const differences: [p: Vec3, octaves: number, curl: Vec3][] = [
+      [[0.3, 1.7, -2.2], 1, [2.553178, 1.342987, -0.672162]],
+      [[5.1, 0.2, 3.3], 2, [-1.363629, -0.330473, 0.901978]],
+      [[-1.4, -3.9, 0.8], 3, [-1.274436, 0.777887, 1.29936]],
+      [[300.25, -41.5, 260.75], 1, [0.036261, 1.532219, 2.031051]],
+    ];
+    for (const [p, octaves, want] of differences) n.curl(p, octaves).forEach((x, k) => expect(x, `${p} axis ${k}`).toBeCloseTo(want[k]!, 3));
+  });
+
   it('a plane collision bounces with the bounce share of the normal speed and raises collision events', () => {
     const inst = one([{ type: 'update.gravity' }, { type: 'update.collide.plane', data: { point: [0, 0, 0], bounce: 0.5, friction: 0 } }], [{ type: 'init.position.point', data: { offset: [0, 1, 0] } }]);
     let hit = false;

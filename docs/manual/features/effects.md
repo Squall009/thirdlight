@@ -139,7 +139,7 @@ adds four effects and their three models to the project as its own items
 | Flock of birds | 160 birds | 70 × 20 × 70 m, its middle 14 m above the object |
 | Cloud of starlings | 3,000 birds of few triangles, to be seen from afar | 110 × 40 × 110 m, 36 m above |
 | Gulls | 14, gliding more than they flap, each more its own way | 60 × 16 × 60 m, 14 m above |
-| School of fish | 150 fish | 16 × 3 × 16 m round the object: put it under water |
+| School of fish | 150 fish | 16 × 3 × 16 m round the object: put it 2.5 m under the surface or deeper, or they swim out at the top |
 
 The copies are the project's own: how many (the system's **max particles**
 and the Burst's **count**, both), their colours, size, speed and area are

@@ -85,7 +85,7 @@ In the editor: **create ▾ → Flocks: birds and fish (ready-made)**, then
 **+ Add component → Effect** on an object where they should be and pick
 *Flock of birds*, *Cloud of starlings*, *Gulls* or *School of fish*. Birds
 keep to an area above the object, fish to one round it (put that object
-under water).
+2.5 m under the water's surface or deeper).
 
 Through the API: `tl_content_upload {"addPack": "flocks"}`, then
 `setComponent {"entityId": "<object>", "component": "effect", "value":

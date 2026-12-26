@@ -28,6 +28,6 @@ export {
 export { FLOCK_COUNT_BITS, FLOCK_LAYOUT, FLOCK_PLACE_STEPS, FLOCK_PUSH_MAX, FLOCK_SPEED_MAX, FLOCK_SPEED_STEPS, FlockCells, flockCells, type FlockSpec, type FlockView } from './flock';
 export { billboardAxes, flipbookFrame, flipbookRect, lightParticles, ribbonOrder } from './output';
 export { evalCurve, evalGradient, evalGradientSrgb, hexToLinear, srgbToLinear } from './curves';
-export { CURL_OFFSETS, CURL_STEP, GradientNoise } from './noise';
+export { CURL_OFFSETS, GradientNoise } from './noise';
 export { hash32, hashFloat, hashString, Rng } from './rng';
 export { IDENTITY_ORIGIN, rotate, toLocalPoint, toLocalVector, toWorldDirection, toWorldPoint, toWorldVector, type EffectOrigin, type Quat, type Vec3, type Vec4 } from './math';

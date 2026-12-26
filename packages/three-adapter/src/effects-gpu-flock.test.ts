@@ -1,17 +1,19 @@
 /**
  * A flock on the WebGPU executor (no GPU: a stub renderer records the
  * passes, three's own node builder writes their WGSL): what a step
- * dispatches, over how much of the batch, and what each pass binds. That it
- * moves as the reference does needs a GPU.
+ * dispatches, over how much of the batch, and what each pass binds; and how
+ * the turbulence it flies in is written. That it moves as the reference does
+ * needs a GPU.
  */
 import { describe, expect, it } from 'vitest';
 import type * as THREE from 'three/webgpu';
 
-import { flockCells } from '@thirdlight/effects';
+import { flockCells, Rng } from '@thirdlight/effects';
 
 import { GpuEffectBatches, GpuEffectExecutor } from './effects-gpu-batch';
 import type { EffectDefLike } from './effects-player';
-import { computeWgsl } from './test-wgsl';
+import { permutationTable } from './effects-tsl';
+import { computeProgram, computeWgsl, wgslRenderer } from './test-wgsl';
 
 type Pass = { count: number };
 const COUNT = 100;
@@ -64,5 +66,20 @@ describe('a flock\'s GPU passes', () => {
     expect(update!.match(/array< *atomic<i32>/g) ?? []).toHaveLength(1);
     expect(update).toMatch(/nearCell/);
     expect(update).toMatch(/mover/);
+  });
+});
+
+describe('turbulence on the GPU', () => {
+  it('writes its noise once in every program, a visit of it for each octave of each potential, over the effect\'s own table', () => {
+    const windy = (seed: number): EffectDefLike => ({ ...flockEffect([{ type: 'update.turbulence', data: { octaves: 3 } }, { type: 'update.turbulence' }]), seed });
+    const renderer = wgslRenderer();
+    // Two effects of one game: the second program must not take over the first one's function, which reads another table.
+    for (const seed of [1, 2]) {
+      const { wgsl, buffers } = computeProgram(step(windy(seed), 1)[0], renderer);
+      expect(wgsl.match(/fn tlNoiseSlope ?\(/g)).toHaveLength(1);
+      expect(wgsl.match(/[=+(] ?tlNoiseSlope\(/g)).toHaveLength(3 * (3 + 1));
+      const table = /fn tlNoiseSlope[^}]*?(\w+)\.value\[/.exec(wgsl)![1]!;
+      expect(Array.from(buffers[table]!)).toEqual(Array.from(permutationTable(seed, (s) => { const rng = new Rng(s); return () => rng.next(); })));
+    }
   });
 });
