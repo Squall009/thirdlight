@@ -29,7 +29,7 @@
 import { character3DSettingsOf, controllerActionsOf, controllerCapsuleOf, controllerMovementOf, controllerSwimOf, GROUND_NORMAL_TOLERANCE } from '@thirdlight/project-model';
 
 import { actionPhase } from './actions';
-import { angleDelta, besideWall, CLIMB_GRAB_INPUT, climbInputOf, moveOf, originOf, turnToward, writeFacing, yawOf, type ControllerOne, type Steering } from './character-moves';
+import { angleDelta, HeldWalls, CLIMB_GRAB_INPUT, climbInputOf, moveOf, originOf, turnToward, writeFacing, yawOf, type ControllerOne, type Steering } from './character-moves';
 import { CharacterStance } from './character-stance';
 import { CharacterSwim } from './character-swim';
 
@@ -104,6 +104,7 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
   /** This step started a jump (a consumed press is not counted down). */
   let jumpStarted = false;
   let prev: CharacterMoveResult3D | undefined;
+  const walls = new HeldWalls(hz);
   let climbing: string | null = null;
   /** The outward normal (x, z) of the wall it last touched in the air, and the steps that touch still counts for a wall jump. */
   let wallNormal: { x: number; z: number } | null = null;
@@ -341,9 +342,9 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
 
   const steering = (): Steering | null => {
     if (steer === null) return null;
-    const [toX, toZ] = besideWall(steer.x, steer.z, prev);
+    const [toX, toZ] = walls.beside(steer.x, steer.z);
     // Its speed builds up against a wall: only what the wall lets through goes anywhere.
-    const [x, z] = besideWall(vx, vz, prev);
+    const [x, z] = walls.beside(vx, vz);
     return { vx: x, vz: z, toX, toZ, acceleration: S.acceleration, deceleration: S.deceleration, turn: steer.yaw === null ? (S.faceMovement ? 0 : null) : angleDelta(yaw, steer.yaw), turnSpeed: turnStep * hz };
   };
 
@@ -352,12 +353,16 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
     controllerStep,
     transformStep(ctx: StepContext): void {
       const result = ctx.physics.characterResult(charId) as unknown as CharacterMoveResult3D | undefined;
-      if (result !== undefined) prev = result;
+      if (result !== undefined) {
+        prev = result;
+        walls.met(result);
+      }
       if (S.faceMovement) writeFacing(ctx, charId, yaw);
     },
     restart(): void {
       rest();
       steer = null;
+      walls.clear();
       stance.restart();
       coyote = coyoteSteps;
       enabled = true;

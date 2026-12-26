@@ -50,15 +50,19 @@ describe.each([['plain', {}], ['arcade', { profile: 'arcade', faceMovement: true
     expect(r.steers[letGo + 5].vx).toBeCloseTo(SPEED - 6 * 20 * DT, 6);
   }, 60_000);
 
-  it('none of it into a wall it pushes against, all of it along the wall', async () => {
-    const straight = (await walk(controller, [wall], 200, [1, 0])).steers[150];
-    // (A trace is left: the physics keeps a skin between the two.)
-    expect(Math.hypot(straight.toX, straight.toZ)).toBeLessThan(0.05 * SPEED);
-    expect(Math.abs(straight.vx)).toBeLessThan(0.05 * SPEED);
-    const along = (await walk(controller, [wall], 200, [0.7071, 0.7071])).steers[150];
-    expect(Math.abs(along.toX)).toBeLessThan(0.05);
-    expect(along.toZ).toBeCloseTo(-SPEED * 0.7071, 1);
-    expect(along.vz).toBeCloseTo(-SPEED * 0.7071, 1);
+  it('none of it into a wall it pushes against, all of it along the wall, and nowhere in a corner', async () => {
+    // (At every step from half a second after it got there, the input still held. A trace is left: the physics keeps a skin between the two.)
+    const late = async (walls: Any[], move: [number, number]): Promise<Any[]> => (await walk(controller, walls, 240, move)).steers.slice(155, 225);
+    for (const straight of await late([wall], [1, 0])) {
+      expect(Math.hypot(straight.toX, straight.toZ)).toBeLessThan(0.05 * SPEED);
+      expect(Math.abs(straight.vx)).toBeLessThan(0.05 * SPEED);
+    }
+    for (const along of await late([wall], [0.7071, 0.7071])) {
+      expect(Math.abs(along.toX)).toBeLessThan(0.05);
+      expect(along.toZ).toBeCloseTo(-SPEED * 0.7071, 1);
+      expect(along.vz).toBeLessThan(-SPEED * 0.7071 * 0.97);
+    }
+    for (const corner of await late([wall, block('wall-2', [0, 1.5, -2.25], [6, 1.5, 0.25])], [0.7071, 0.7071])) expect(Math.hypot(corner.toX, corner.toZ)).toBeLessThan(0.05);
   }, 60_000);
 
   if (profile === 'arcade') return;

@@ -3610,6 +3610,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "type": "CharacterMoveResult3D.contacts"
     },
     {
+      "name": "walls",
+      "kind": "property",
+      "detail": "readonly PhysicsVec3[] | undefined",
+      "optional": true,
+      "doc": "Which way each wall it ran into faces (length 1; the one it met first comes first). Absent: it ran into none."
+    },
+    {
       "name": "snapped",
       "kind": "property",
       "detail": "boolean"

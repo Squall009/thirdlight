@@ -36,9 +36,9 @@ What the engine offers, generated from its source: the objects, components and c
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 14 sections |
 | [Script API types (from `BehaviorAnimatorHandle`)](script-types-behavior-animator-handle.md) | 28 sections |
 | [Script API types (from `BehaviorMaterials`)](script-types-behavior-materials.md) | 31 sections |
-| [Script API types (from `AssetHandleAnswer`)](script-types-asset-handle-answer.md) | 59 sections |
-| [Script API types (from `CharacterPlaceIntent`)](script-types-character-place-intent.md) | 79 sections |
-| [Script API types (from `NetPredictMove`)](script-types-net-predict-move.md) | 31 sections |
+| [Script API types (from `AssetHandleAnswer`)](script-types-asset-handle-answer.md) | 58 sections |
+| [Script API types (from `CharacterMoveIntent`)](script-types-character-move-intent.md) | 79 sections |
+| [Script API types (from `NetPathBatch`)](script-types-net-path-batch.md) | 32 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |

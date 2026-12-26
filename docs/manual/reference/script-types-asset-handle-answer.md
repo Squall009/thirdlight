@@ -128,6 +128,8 @@ export interface CharacterMoveResult3D {
   grounded: boolean;
   supportNormal: PhysicsVec3;
   contacts: { ground: boolean; wall: boolean; head: boolean; steepSlope: boolean };
+  /** Which way each wall it ran into faces (length 1; the one it met first comes first). Absent: it ran into none. */
+  walls?: readonly PhysicsVec3[];
   snapped: boolean;
   groundEntityId?: string | null;
   /** How far a moving (kinematic) body moved into the character this step; the correction may exceed the request by this much. */
@@ -1247,31 +1249,5 @@ export interface RespawnIntent {
    * @graphNode skip the node drives the first player controller (scripts may name another)
    */
   entityId?: string;
-}
-```
-
-<a id="script-type-character-move-intent"></a>
-## `CharacterMoveIntent`
-
-```ts
-/**
- * Walk the player character this step along a
- * world direction on the ground (x, z; a length above 1 counts as 1 — its
- * length scales the walk speed), replacing the move input; `run` uses the run
- * speed. Intent phase.
- * @graphNode Walk character
- * @graphPhase intent
- */
-export interface CharacterMoveIntent {
-  kind: 'character_move';
-  /**
-   * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: the first, so a one-player game never names it).
-   * @graphNode skip the node drives the first player controller (scripts may name another)
-   */
-  entityId?: string;
-  x: number;
-  z: number;
-  run?: boolean;
 }
 ```

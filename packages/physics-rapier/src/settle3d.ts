@@ -8,16 +8,21 @@
  * (the side-view rule: its landing step ends where the fall did), whatever
  * the fall speed's phase. A moving character is kept on the ground by
  * Rapier's own snap; pulling it to the skin every step would fight that on
- * slopes and stairs. A character in the air pushing into a wall at its skin
- * is swept again from just past it (`offWallSweep`).
+ * slopes and stairs. One that sank into its ground is put back on it at the
+ * end of the same step (`sunkBy`). A character in the air pushing into a wall at its skin
+ * is swept again from just past it (`offWallSweep`); one on the ground that
+ * its floor stopped, or its floor and a wall between them, goes on from past
+ * their skins (`offFloorSweep`, `alongWall`).
  */
 import * as RAPIER from '@dimforge/rapier3d-compat';
 import type { PhysicsVec3 } from '@thirdlight/runtime';
 
-import { REST_SETTLE_TOLERANCE, SKIN_LIFT_MARGIN } from './constants';
+import { ALONG_WALL_MARGIN, ALONG_WALL_SHARE, LEVEL_GROUND, REST_SETTLE_TOLERANCE, SKIN_LIFT_MARGIN } from './constants';
 
 const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
 const DOWN = { x: 0, y: -1, z: 0 };
+/** A surface lies the way a cast goes when its normal points back along it by at least this much (within 60°). */
+const FACING = 0.5;
 
 /** What the settle reads of a world: its colliders, which the character's sweep sees, and which are fixed. */
 export interface SettleWorld {
@@ -39,6 +44,28 @@ export function settleDrop(w: SettleWorld, capsule: RAPIER.Capsule, centre: Phys
 }
 
 /**
+ * How far up a grounded capsule centred at `centre` moves to stand at its
+ * skin on the ground again (0: it does, or stands higher). `floor`: the
+ * walkable ground straight under it, `below` its lowest point.
+ *
+ * Now and then a cast of Rapier's sweep misses a surface that it starts
+ * within a tenth of a millimetre of, and the move goes into it: the few
+ * millimetres of a step's press, or up to the ground snap's whole reach.
+ * Nothing in the sweep takes that back, and ground it starts in counts as a
+ * wall straight in its way, so it sank further with every such step
+ * (measured: 18 cm, walking diagonally over a level box of 30 m).
+ */
+export function sunkBy(w: SettleWorld, capsule: RAPIER.Capsule, centre: PhysicsVec3, floor: { normal: PhysicsVec3; below: number }, skin: number): number {
+  const lack = (skin + capsule.radius) / floor.normal.y - capsule.radius - floor.below;
+  if (lack <= REST_SETTLE_TOLERANCE || floor.normal.y > LEVEL_GROUND) return lack > REST_SETTLE_TOLERANCE ? lack + SKIN_LIFT_MARGIN : 0;
+  // A slope can end before the place where the capsule would touch it (a ridge): set down on the ground from above.
+  const reach = lack + skin;
+  const hit = w.world.castShape({ x: centre.x, y: centre.y + reach, z: centre.z }, IDENTITY, DOWN, capsule, 0, reach + skin, false, undefined, undefined, undefined, undefined, w.sees);
+  const up = hit === null || hit.normal1.y < FACING ? 0 : reach - hit.time_of_impact + skin / hit.normal1.y;
+  return up > REST_SETTLE_TOLERANCE ? up + SKIN_LIFT_MARGIN : 0;
+}
+
+/**
  * How far up a capsule centred at `centre` moves to stand `SKIN_LIFT_MARGIN`
  * past its skin over the ground right under it (0: it stands farther off, or
  * nothing is under it). Rapier's sweep stops a character standing at or inside
@@ -51,15 +78,17 @@ export function skinLift(w: SettleWorld, capsule: RAPIER.Capsule, centre: Physic
 
 /**
  * How far a capsule centred at `centre` moves against `toward` (a unit
- * direction) to stand `SKIN_LIFT_MARGIN` past its skin from what lies that way
- * (0: it stands farther off, or nothing is there). The same stop as
- * `skinLift`'s, against a wall: a falling character pushing into a wall at its
- * skin was held in the air (every cast's time of impact 0).
+ * direction) to stand `margin` past its skin from what lies that way
+ * (0: it stands farther off, or nothing is there; what it already overlaps at
+ * its side is not that way). The same stop as `skinLift`'s, against a wall: a
+ * falling character pushing into a wall at its skin was held in the air
+ * (every cast's time of impact 0).
  */
-export function skinClear(w: SettleWorld, capsule: RAPIER.Capsule, centre: PhysicsVec3, skin: number, toward: PhysicsVec3): number {
-  const clear = skin + SKIN_LIFT_MARGIN;
+export function skinClear(w: SettleWorld, capsule: RAPIER.Capsule, centre: PhysicsVec3, skin: number, toward: PhysicsVec3, margin: number = SKIN_LIFT_MARGIN): number {
+  const clear = skin + margin;
   const hit = w.world.castShape(centre, IDENTITY, toward, capsule, 0, clear, false, undefined, undefined, undefined, undefined, w.sees);
-  return hit === null ? 0 : Math.max(0, clear - hit.time_of_impact);
+  if (hit === null || hit.normal1.x * toward.x + hit.normal1.y * toward.y + hit.normal1.z * toward.z > -FACING) return 0;
+  return Math.max(0, clear - hit.time_of_impact);
 }
 
 /**
@@ -86,6 +115,53 @@ export function offFloorSweep(w: SettleWorld, controller: RAPIER.KinematicCharac
   const sees = ride === null ? filter : (c: RAPIER.Collider): boolean => c.handle !== ride.handle && (filter === undefined || filter(c));
   const m = sweepFrom(controller, collider, place({ x: end.x, y: end.y + lift, z: end.z }), place(before), { x: commanded.x - swept.x, y: 0, z: commanded.z - swept.z }, sees, null);
   return { x: swept.x + m.x, y: swept.y + (ride !== null ? 0 : lift + m.y), z: swept.z + m.z };
+}
+
+/**
+ * The movement of a grounded character pushing into a wall at an angle:
+ * `swept` (its sweep, from `before`), with the rest of its way along the wall
+ * when the sweep lost some of it.
+ *
+ * Where a wall meets the ground, Rapier's sweep can use itself up without
+ * getting anywhere. It turns the rest of the move onto one of the two, which
+ * points it into the other, until it gives up; and on level ground, a normal
+ * off by rounding makes it take the way along the wall for a slip down a
+ * slope, and drop it. Measured: one step in forty along a wall lost most of
+ * its way, and a character on a ramp of 10° pushing into a slanted wall never
+ * got up along it. The line where the two meet runs into
+ * neither, so the rest goes along it, up to the first thing in its way.
+ *
+ * `wall`: the wall contact's outward normal. `floorAt`: the normal of the
+ * walkable floor straight under a centre, null when there is none.
+ */
+export function alongWall(w: SettleWorld, capsule: RAPIER.Capsule, before: PhysicsVec3, place: (centre: PhysicsVec3) => PhysicsVec3, commanded: PhysicsVec3, swept: PhysicsVec3, wall: PhysicsVec3, skin: number, floorAt: (centre: PhysicsVec3) => PhysicsVec3 | null): PhysicsVec3 {
+  const h = Math.hypot(wall.x, wall.z);
+  const away = { x: wall.x / h, z: wall.z / h };
+  const into = commanded.x * away.x + commanded.z * away.z;
+  const way = { x: commanded.x - away.x * into, z: commanded.z - away.z * into };
+  const length = Math.hypot(way.x, way.z);
+  if (into >= 0 || !(length > 1e-9)) return swept;
+  const u = { x: way.x / length, z: way.z / length };
+  const got = swept.x * u.x + swept.z * u.z;
+  if (got >= length * ALONG_WALL_SHARE) return swept;
+  const end = { x: before.x + swept.x, y: before.y + swept.y, z: before.z + swept.z };
+  const floor = floorAt(end) ?? { x: 0, y: 1, z: 0 };
+  // How far the ground rises per metre of that way. A move that goes into a slope goes on along it,
+  // as Rapier's does where no wall is near (the same speed, measured on ramps of 10° to 28°).
+  const rise = -(floor.x * u.x + floor.z * u.z) / floor.y;
+  const free = commanded.y < rise * length ? Math.min(length, (length + rise * commanded.y) / (1 + rise * rise)) : length;
+  if (got >= free * ALONG_WALL_SHARE) return swept;
+  const from = place(end);
+  const back = skinClear(w, capsule, from, skin, { x: -wall.x, y: -wall.y, z: -wall.z }, ALONG_WALL_MARGIN) / h;
+  from.x += away.x * back;
+  from.z += away.z * back;
+  from.y += skinClear(w, capsule, from, skin, { x: -floor.x, y: -floor.y, z: -floor.z }, ALONG_WALL_MARGIN) / floor.y;
+  const stretch = Math.hypot(1, rise);
+  const line = { x: u.x / stretch, y: rise / stretch, z: u.z / stretch };
+  const reach = (free - got) * stretch;
+  const gone = w.world.castShape(from, IDENTITY, line, capsule, skin, reach, false, undefined, undefined, undefined, undefined, w.sees)?.time_of_impact ?? reach;
+  const start = place(before);
+  return gone > ALONG_WALL_MARGIN ? { x: from.x + line.x * gone - start.x, y: from.y + line.y * gone - start.y, z: from.z + line.z * gone - start.z } : swept;
 }
 
 /**

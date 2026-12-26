@@ -99,15 +99,46 @@ export function speedsUp(vx: number, vz: number, tx: number, tz: number): boolea
   return speed > 1e-9 && vx * tx + vz * tz >= 0 && speed >= Math.hypot(vx, vz);
 }
 
-/** What is left of the velocity (tx, tz) along the wall the last move ran into (all of it without one). */
-export function besideWall(tx: number, tz: number, last: CharacterMoveResult3D | undefined): [number, number] {
-  if (last === undefined || !last.contacts.wall) return [tx, tz];
-  const x = last.requested.x - last.applied.x;
-  const z = last.requested.z - last.applied.z;
-  const n = Math.hypot(x, z);
-  if (n < 1e-7) return [tx, tz];
-  const into = Math.max(0, (tx * x + tz * z) / n);
-  return [tx - (x / n) * into, tz - (z / n) * into];
+/** Two contacts are of one wall when they face within this cosine of each other (about 8°: a round one turns with every step). */
+const SAME_WALL = 0.99;
+/** A wall counts for this long after the last step that ran into it (s): one slides along it now and then a hair off it. */
+const WALL_HELD_S = 0.1;
+
+/** The walls a character pushes against: which way it can go beside them. */
+export class HeldWalls {
+  private readonly walls: { x: number; z: number; left: number }[] = [];
+  private readonly steps: number;
+
+  constructor(hz: number) {
+    this.steps = Math.ceil(WALL_HELD_S * hz);
+  }
+
+  /** The last move ended (`last`: its result). */
+  met(last: CharacterMoveResult3D): void {
+    for (let i = this.walls.length - 1; i >= 0; i -= 1) if ((this.walls[i]!.left -= 1) <= 0) this.walls.splice(i, 1);
+    for (const n of last.walls ?? []) {
+      const h = Math.hypot(n.x, n.z);
+      const [x, z] = [n.x / h, n.z / h];
+      const same = this.walls.find((w) => w.x * x + w.z * z > SAME_WALL);
+      if (same === undefined) this.walls.push({ x, z, left: this.steps });
+      else [same.x, same.z, same.left] = [x, z, this.steps];
+    }
+  }
+
+  clear(): void {
+    this.walls.length = 0;
+  }
+
+  /** What is left of the velocity (x, z) along them: none of it into one, and nothing in a corner that it goes into. */
+  beside(x: number, z: number): [number, number] {
+    const into = (w: { x: number; z: number }): number => Math.min(0, x * w.x + z * w.z);
+    for (const w of this.walls) {
+      const d = into(w);
+      x -= w.x * d;
+      z -= w.z * d;
+    }
+    return this.walls.some((w) => into(w) < -1e-6) ? [0, 0] : [x, z];
+  }
 }
 
 /** Write the facing `yaw` into the character's committed rotation (about +Y only). */

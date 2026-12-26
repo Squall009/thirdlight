@@ -71,8 +71,8 @@ export const INTERNAL_EDGE_PROBE = 1 as const;
 export const INTERNAL_EDGE_CONE_EPS = 1e-3 as const;
 
 /**
- * How far above its skin a grounded character may end a step before it is
- * settled onto the skin (m): above the controller's own sub-millimetre
+ * How far above or below its skin a grounded character may end a step before
+ * it is put back on the skin (m): above the controller's own sub-millimetre
  * jitter on flat ground, below the centimetre a landing leaves.
  */
 export const REST_SETTLE_TOLERANCE = 1e-3 as const;
@@ -94,3 +94,25 @@ export const SKIN_LIFT_MARGIN = 1e-4 as const;
  */
 export const LEVEL_GROUND = 1 - 1e-6;
 export const LEVEL_WAY_SHARE = 0.999 as const;
+
+/**
+ * A grounded character pushing into a wall at an angle that got less than
+ * this share of its way along the wall lost the rest where the wall meets
+ * the ground: it goes on from this far past both skins (m), along the line
+ * where they meet. A cast alongside a surface still ends at it within f32
+ * rounding of the skin: of 25,800 steps along walls of 60 m, 59 still ended
+ * short from 0.1 mm past it, and one to three from 0.5 mm.
+ */
+export const ALONG_WALL_SHARE = 0.99 as const;
+export const ALONG_WALL_MARGIN = 5e-4 as const;
+
+/**
+ * A wall contact's normal is read from two points at least this far apart
+ * (m; a contact ends a skin away from what it meets). On a heightfield it is
+ * the face within this height of the character's contact point (m).
+ */
+export const CONTACT_POINT_EPS = 1e-4 as const;
+export const FIELD_PROBE = 0.5 as const;
+
+/** Contacts of one step are of the same wall when the cosine between their normals is over this (2.6°). */
+export const SAME_NORMAL = 0.999 as const;

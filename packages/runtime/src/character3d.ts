@@ -25,7 +25,7 @@
  */
 import { CONTROLLER_ACTION_DEFAULTS, MODULE_IDS, character3DSettingsOf, controllerActionsOf, controllerCapsuleOf, controllerCapsuleOffsetZ, controllerMovementOf, controllerSwimOf } from '@thirdlight/project-model';
 import { actionPhase } from './actions';
-import { angleDelta, approach2, besideWall, CLIMB_GRAB_INPUT, climbInputOf, moveOf, originOf, speedsUp, turnToward, writeFacing, yawOf, type Character3DStatus, type ControllerOne, type Steering } from './character-moves';
+import { angleDelta, approach2, HeldWalls, CLIMB_GRAB_INPUT, climbInputOf, moveOf, originOf, speedsUp, turnToward, writeFacing, yawOf, type Character3DStatus, type ControllerOne, type Steering } from './character-moves';
 import { createArcadeOne } from './character-arcade';
 import { CharacterStance } from './character-stance';
 import { CharacterSwim } from './character-swim';
@@ -167,6 +167,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
   let enabled = true;
   let climb: Climb | null = null;
   let prev: CharacterMoveResult3D | undefined;
+  const walls = new HeldWalls(hz);
   /** What the last step on its feet (or in the air) steered it to: the velocity, the share of the acceleration it has, and the facing (null: kept). */
   let steer: { x: number; z: number; share: number; yaw: number | null } | null = null;
 
@@ -453,6 +454,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
     const result = ctx.physics.characterResult(charId) as unknown as CharacterMoveResult3D | undefined;
     if (result !== undefined) {
       prev = result;
+      walls.met(result);
       if (climb === null && enabled) {
         // A wall took some of the move: keep only the speed it really had (no speed builds up against a wall).
         if (result.contacts.wall) {
@@ -475,6 +477,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
   /** A run restart: everything as when the module was created (the authored facing, the coyote window full, switched on). */
   const restart = (): void => {
     steer = null;
+    walls.clear();
     vx = 0;
     vz = 0;
     vy = 0;
@@ -496,7 +499,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
 
   const steering = (): Steering | null => {
     if (steer === null || climb !== null) return null;
-    const [toX, toZ] = besideWall(steer.x, steer.z, prev);
+    const [toX, toZ] = walls.beside(steer.x, steer.z);
     return { vx, vz, toX, toZ, acceleration: S.acceleration * steer.share, deceleration: S.deceleration * steer.share, turn: steer.yaw === null ? (S.faceMovement ? 0 : null) : angleDelta(yaw, steer.yaw), turnSpeed: turnStep * hz };
   };
 

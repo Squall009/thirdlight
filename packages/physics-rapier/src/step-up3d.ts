@@ -21,12 +21,12 @@ export interface StepBody {
  * The step-up sweeps of a world: `at` places a character's centre at its
  * origin plus offset, `filter` is the sweeps' collider filter now (it changes
  * with the characters a world holds), `walkableFloorUnder` whether the floor
- * straight under a point is walkable.
+ * straight under a point is walkable (its normal, else null).
  */
 export function createStepUp<B extends StepBody>(deps: {
   at: (b: B, p: PhysicsVec3) => PhysicsVec3;
   filter: () => ((c: RAPIER.Collider) => boolean) | undefined;
-  walkableFloorUnder: (b: B, p: PhysicsVec3) => boolean;
+  walkableFloorUnder: (b: B, p: PhysicsVec3) => PhysicsVec3 | null;
 }): { stepProbe: (b: B, from: PhysicsVec3, dx: number, dz: number) => number | null; rideStep: (b: B, before: PhysicsVec3, commanded: PhysicsVec3, first: PhysicsVec3) => PhysicsVec3 | null } {
   const { at, filter, walkableFloorUnder } = deps;
   /**
@@ -64,7 +64,7 @@ export function createStepUp<B extends StepBody>(deps: {
       const p3 = { x: p2.x + drop.x, y: p2.y + drop.y, z: p2.z + drop.z };
       const rise = p3.y - from.y;
       if (!(rise > 1e-3) || rise > stepLift + skin + 1e-6) return null;
-      return walkableFloorUnder(b, p3) ? rise : null;
+      return walkableFloorUnder(b, p3) !== null ? rise : null;
     } finally {
       characterCollider.setTranslation(at(b, from));
       controller.enableSnapToGround(b.tuning.groundSnap);
