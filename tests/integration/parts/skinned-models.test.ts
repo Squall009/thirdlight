@@ -22,6 +22,7 @@ import type { AttributeInstancedMesh } from '../../../packages/three-adapter/src
 import { batchRefusal, createAutoBatcher, markBatchable, type AutoBatcher } from '../../../packages/three-adapter/src/batching';
 import { modelRefsOf } from '../../../packages/three-adapter/src/entity-refs';
 import { OWN_DRAW_KEY } from '../../../packages/three-adapter/src/material-graph';
+import { installMotionVectors } from '../../../packages/three-adapter/src/motion-vectors';
 import { setEntityLook } from '../../../packages/three-adapter/src/node-materials';
 import type { PooledCharacterCounts } from '../../../packages/three-adapter/src/pooled-characters';
 import type { PoseViews } from '../../../packages/three-adapter/src/pose-seen';
@@ -195,6 +196,22 @@ describe('a crowd of ordinary models with bones', () => {
     // The clock stands (a paused game): the other half catches up once, then nothing moves.
     expect(frame(p, 0.2).uploadedBytes).toBe(30 * PALETTE_BYTES);
     expect(frame(p, 0.2)).toMatchObject({ posesWritten: 30, uploadedBytes: 0 });
+    p.models.dispose();
+    p.batcher.dispose();
+  });
+
+  it('a crowd on the move sends no list of where it stood: its bones say it', async () => {
+    installMotionVectors();
+    const p = await page(crowd(KNIGHT, 10, 'w'));
+    frame(p, 0.1);
+    p.batcher.drawn();
+    for (const c of p.placed) c.at = [c.at[0] + 0.02, 0, c.at[2]];
+    const batch = drawsOf(p, ['w0']).values().next().value!.userData[VIEW_CULL_KEY] as AttributeInstancedMesh;
+    const before = batch.getMatrixAt(0, new THREE.Matrix4()).elements[12]!;
+    frame(p, 0.2);
+    expect(batch.getMatrixAt(0, new THREE.Matrix4()).elements[12]! - before).toBeCloseTo(0.02, 6);
+    // Any list is sent through the renderer, and there is none here.
+    expect(() => p.batcher.upload(null as never)).not.toThrow();
     p.models.dispose();
     p.batcher.dispose();
   });
