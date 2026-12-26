@@ -465,6 +465,7 @@ export class RuntimeInstance implements Runtime {
         const ms = durations[id];
         return typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? ms / 1000 : null;
       },
+      () => rt.players.firstHere,
     );
     // The game modes (inert without modes) — the first run begins in the start mode.
     this.modes = new ModeState(args.modes, this.sim.hz, {
@@ -587,12 +588,12 @@ export class RuntimeInstance implements Runtime {
     // Who waits for their player is not there from the first picture on.
     this.players.begin(args.initialEntities);
     if (args.online !== undefined) {
-      const { sim, faults, kept, chars, scenes, entities, players, environment, sockets, views, script, entityAccess, materials, animators, dialogue, saveStore } = this;
+      const { sim, faults, kept, chars, scenes, entities, players, environment, sockets, views, script, entityAccess, materials, animators, dialogue, ui, saveStore } = this;
       const awayChanged = (): void => {
         script.ticks.invalidate();
         chars.colliders.markDirty();
       };
-      this.online = new RuntimeOnline(args.online, args.actions.recorded === true, { sim, faults, kept, chars, scenes, entities, players, environment, sockets, views, entityAccess, materials, animators, dialogue, saveStore, blocks: () => rt.blocks, fields: () => script.fields('intent'), startObjects: args.initialEntities, startRoster: args.roster, runNumber: () => rt.run.number, restart: () => void (rt.run.restartDue = true), awayChanged });
+      this.online = new RuntimeOnline(args.online, args.actions.recorded === true, { sim, faults, kept, chars, scenes, entities, players, environment, sockets, views, entityAccess, materials, animators, dialogue, ui, saveStore, blocks: () => rt.blocks, fields: () => script.fields('intent'), startObjects: args.initialEntities, startRoster: args.roster, runNumber: () => rt.run.number, restart: () => void (rt.run.restartDue = true), awayChanged });
     }
   }
 
@@ -1408,7 +1409,7 @@ export class RuntimeInstance implements Runtime {
         return false;
       }
       // What the other machines of an online game told is applied before anything of this step runs.
-      this.online?.receive(action);
+      if (this.online !== null) action = this.online.receive(action);
       if (this.sim.stateName === 'failed') return false;
     }
     // The actions of input maps the game mode does not activate read as released

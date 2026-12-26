@@ -15,6 +15,7 @@ import type { RuntimePlayers } from '../runtime-players';
 import type { RuntimeScenes } from '../runtime-scenes';
 import type { RuntimeSim } from '../runtime-sim';
 import type { SocketSystem } from '../sockets';
+import type { UiState } from '../ui';
 import type { RuntimeViews } from '../views';
 
 /** Where a copy that came into the game comes from. */
@@ -43,6 +44,7 @@ export interface OnlineGame {
   readonly materials: RuntimeMaterials;
   readonly animators: AnimatorSystem;
   readonly dialogue: DialogueRunner;
+  readonly ui: UiState;
   /** What the game keeps under names (`ctx.save`). */
   readonly saveStore: Map<string, unknown>;
   /** The gameplay blocks (null: not made yet). */
@@ -63,6 +65,7 @@ export interface OnlineGame {
 /**
  * What is told once: a character goes somewhere; what a player asks the server
  * for (another scene, a new run); a script's call; something that happened to
- * an object; a copy a script of a player's machine wants made.
+ * an object; a copy a script of a player's machine wants made; what a player
+ * presses, what they click, and what happens in their conversations.
  */
-export const EVENT = Object.freeze({ place: 1, ask: 2, call: 3, note: 4, spawn: 5 });
+export const EVENT = Object.freeze({ place: 1, ask: 2, call: 3, note: 4, spawn: 5, input: 6, click: 7, talk: 8 });

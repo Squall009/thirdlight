@@ -66,7 +66,7 @@ export interface InputHost {
   readonly scenes: RuntimeScenes;
   readonly blocks: GameplayBlocks | null;
   /** Who is in the game: roster entries wait there for a frame, and a frame's are delivered to it. */
-  readonly players: Pick<RuntimePlayers, 'queuedCount' | 'takeQueued' | 'deliver'>;
+  readonly players: Pick<RuntimePlayers, 'queuedCount' | 'takeQueued' | 'deliver' | 'firstHere'>;
   /** The online game (null: it cannot be played online): what its connections brought waits there for a frame. */
   readonly online: Pick<RuntimeOnline, 'inbox' | 'stamp'> | null;
   /** A run restart at the next step boundary (a restart UI event). */
@@ -266,7 +266,7 @@ export class RuntimeInput {
    */
   private deliverUiEvents(events: readonly UiEventRecord[] | undefined, stepIndex: number): void {
     const host = this.host;
-    host.ui.deliver(events?.some((e) => typeof e.secret === 'number') === true ? events.map((e) => this.withSecret(e)) : events);
+    host.ui.deliver(events?.some((e) => typeof e.secret === 'number') === true ? events.map((e) => this.withSecret(e)) : events, host.players.firstHere);
     if (events === undefined) return;
     host.modes.deliver(events, stepIndex + 1);
     for (const e of events) {

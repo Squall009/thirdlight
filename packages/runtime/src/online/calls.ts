@@ -19,6 +19,11 @@
  *   the machine it is asked on. What an object of the server's asks for is on
  *   everybody's, and on that of who joins later when it stays so.
  *
+ * A script on an object that is not networked does the same everywhere only
+ * as long as it sees the same. What a player presses is seen on their machine
+ * and on the server: what the server's copy of a script does after it read
+ * such a thing is told to everybody but that player's machine.
+ *
  * A call travels as its name and its arguments, and whoever hears it makes it
  * in their own game. The number of something a call started (a sound) is each
  * machine's own: the others keep theirs beside it.
@@ -153,6 +158,13 @@ interface Call {
   readonly make: () => unknown;
 }
 
+/**
+ * The other machines whose own copy of a script does the same as this one's (null: every one of them does, it runs
+ * everywhere alike).
+ */
+type Alike = readonly number[] | null;
+const NOBODY_ELSE: Alike = Object.freeze([]);
+
 /** Who asked for a change passes it on at most this often: objects change hands while it is on its way. */
 const PASSED_MAX = 3;
 /** Numbers of what other machines started, and of what was started here for them, kept at most. */
@@ -171,6 +183,9 @@ export interface CallsHost {
   fields(): PropertyDescriptorMap;
   /** A player leaves the game played together: whether they were in it. */
   sendAway(slot: number): boolean;
+  /** The machine a player is at (undefined: nobody has that number, or this is no server), and every player's machine. */
+  machineOf(slot: number): number | undefined;
+  machines(): ReadonlySet<number>;
 }
 
 export class OnlineCalls {
@@ -178,8 +193,10 @@ export class OnlineCalls {
   private readonly standing = new Map<string, unknown>();
   /** The object whose script runs now (null: none). */
   private acting: string | null = null;
-  /** What was started here and told (`kind:number`), and what others started (`machine:kind:number` → the number here). */
-  private readonly told = new Set<string>();
+  /** On a server: the machines of the players it read the input of. */
+  private readonly reads = new Set<number>();
+  /** What was started here and told (`kind:number` → the machines that have their own), and what others started (`machine:kind:number` → the number here). */
+  private readonly told = new Map<string, readonly number[]>();
   private readonly theirs = new Map<string, number>();
   /** The step a script of this machine last wrote a part of an object that is not networked (`part:id`). */
   private readonly wrote = new Map<string, number>();
@@ -209,6 +226,7 @@ export class OnlineCalls {
     const callerIs = fields['callerIs']?.value as ((id: string | null) => void) | undefined;
     put('callerIs', (id: string | null): void => {
       this.acting = id;
+      if (this.reads.size > 0) this.reads.clear();
       callerIs?.(id);
     });
     put('leftElsewhere', (id: string): boolean => {
@@ -229,6 +247,10 @@ export class OnlineCalls {
     if (spawnerOwned !== undefined) put('spawnerOwned', (id: string) => this.spawner(spawnerOwned(id), id));
     const parts = out['parts']?.value as Api | undefined;
     if (parts !== undefined) put('parts', withMembers(parts, { setMany: (batch: unknown) => this.setMany(parts, batch) }));
+    for (const api of ['ui', 'dialogue']) {
+      const raw = out[api]?.value as (Api & Parameters<OnlineCalls['noticing']>[0]) | undefined;
+      if (raw !== undefined) put(api, withMembers(raw, this.noticing(raw)));
+    }
     const players = out['players']?.value as Api | undefined;
     if (players !== undefined) put('players', withMembers(players, { leave: (slot: unknown) => (this.host.table() === null ? (players['leave'] as Fn)(slot) : typeof slot === 'number' && this.host.sendAway(slot)), join: (options: unknown) => (this.host.table() === null ? (players['join'] as Fn)(options) : 0) }));
     return out;
@@ -249,7 +271,7 @@ export class OnlineCalls {
       members[method] = (...args: Args) => {
         const table = this.host.table();
         if (table === null) return fn.apply(raw, args);
-        return this.route(table, rule, { api, method, args: [...first, ...args], ...(owner !== undefined ? { owner } : {}), make: () => fn.apply(raw, args) }, this.alone(table), 0);
+        return this.route(table, rule, { api, method, args: [...first, ...args], ...(owner !== undefined ? { owner } : {}), make: () => fn.apply(raw, args) }, this.alike(table), 0);
       };
     }
     const made = withMembers(raw, members);
@@ -274,7 +296,44 @@ export class OnlineCalls {
     return this.acting !== null && this.host.objects.ownerOf(table, this.acting) !== null;
   }
 
-  private route(table: Replica, rule: Rule, call: Call, alone: boolean, passed: number): unknown {
+  /** Where else the script that runs now does the same. */
+  private alike(table: Replica): Alike {
+    if (this.alone(table)) return NOBODY_ELSE;
+    return this.reads.size === 0 ? null : [...this.reads];
+  }
+
+  /** The script that runs now, on a server, found these players using an action or saw what they clicked. */
+  read(slots: readonly number[]): void {
+    for (const slot of slots) {
+      const machine = this.host.machineOf(slot);
+      if (machine !== undefined) this.reads.add(machine);
+    }
+  }
+
+  /** The machines whose screens what the script that runs now starts is on: everybody's; of a script that runs everywhere, those of whoever it heard. */
+  audience(): ReadonlySet<number> {
+    const table = this.host.table();
+    return table !== null && !this.alone(table) && this.reads.size > 0 ? new Set(this.reads) : this.host.machines();
+  }
+
+  /** What a script reads of what players at other machines did. */
+  private noticed<T extends { readonly player: number }>(events: readonly T[]): readonly T[] {
+    if (events.length > 0) this.read(events.map((e) => e.player));
+    return events;
+  }
+
+  /** The step's events of an interface or a conversation, and the one a script asks for. */
+  private noticing<T extends { readonly player: number }>(raw: { events(): readonly T[]; event(...args: never[]): T | null }): Record<string, unknown> {
+    return {
+      events: () => this.noticed(raw.events()),
+      event: (...args: never[]) => {
+        const e = raw.event(...args);
+        return e === null ? null : this.noticed([e])[0];
+      },
+    };
+  }
+
+  private route(table: Replica, rule: Rule, call: Call, alike: Alike, passed: number): unknown {
     const server = table.machine === SERVER;
     let { of } = rule;
     if (of === 'sound') {
@@ -283,27 +342,30 @@ export class OnlineCalls {
     }
     if (of === 'object' || of === 'character') {
       const id = this.subject(rule, call.args);
-      if (id !== null) return this.onObject(table, rule, call, alone, passed, id);
+      if (id !== null) return this.onObject(table, rule, call, alike, passed, id);
       if (of === 'character') return call.make();
       of = 'world';
     }
     if (of === 'game') {
       if (server) return call.make();
-      if (alone) this.ask(table, SERVER, call, passed);
+      if (alike !== null) this.ask(table, SERVER, call, passed);
       return rule.answer;
     }
     const made = call.make();
-    if (!alone || made === false || made === 0) return made;
-    if (of === 'edit') {
-      if (server) this.everybody(table, call);
+    if (made === false || made === 0) return made;
+    if (rule.takes !== undefined && typeof call.args[0] === 'number') {
+      // Who was told of its start is told how it goes on, whatever made the script do it.
+      const theirs = this.told.get(`${rule.takes}:${call.args[0]}`);
+      if (theirs !== undefined) this.others(table, call, theirs);
+    } else if (alike === null) return made;
+    else if (of === 'edit') {
+      if (server) this.others(table, call, alike);
       else this.ask(table, SERVER, call, passed);
-    } else if (rule.takes !== undefined && typeof call.args[0] === 'number') {
-      if (this.told.has(`${rule.takes}:${call.args[0]}`)) this.everybody(table, call);
-    } else if (of === 'world' || server) {
+    } else if (of === 'world' || (server && alike.length === 0)) {
       if (rule.stays !== undefined) this.stand(rule, call);
       else {
-        this.everybody(table, call, typeof made === 'number' ? made : undefined);
-        if (rule.makes !== undefined) keep(this.told, `${rule.makes}:${String(made)}`);
+        this.others(table, call, alike, typeof made === 'number' ? made : undefined);
+        if (rule.makes !== undefined) keep(this.told, `${rule.makes}:${String(made)}`, alike);
       }
     }
     return made;
@@ -316,12 +378,12 @@ export class OnlineCalls {
     return rule.of === 'character' ? this.host.game.chars.controllers.meant ?? null : null;
   }
 
-  private onObject(table: Replica, rule: Rule, call: Call, alone: boolean, passed: number, id: string): unknown {
+  private onObject(table: Replica, rule: Rule, call: Call, alike: Alike, passed: number, id: string): unknown {
     const server = table.machine === SERVER;
     const owner = table.ownerOf(id);
     if (owner === table.machine || (owner !== null && server && rule.served === true)) return call.make();
     if (owner !== null) {
-      if (alone) {
+      if (alike?.includes(owner) === false) {
         call.args[rule.arg] = id;
         this.ask(table, rule.served === true ? SERVER : owner, call, passed);
       }
@@ -331,12 +393,12 @@ export class OnlineCalls {
     if (made === false || (isPlainObject(made) && made['ok'] === false)) return made;
     const part = call.api === 'entity' ? partOf(call.args[1]) : rule.part;
     if (part === undefined || rule.each === true) {
-      if (alone) this.everybody(table, call);
+      if (alike !== null) this.others(table, call, alike);
       if (part !== undefined) this.touch(table, id, part, true);
     } else if (server) this.touch(table, id, part, false);
     else {
       keep(this.wrote, `${part}:${id}`, this.host.game.sim.stepIndex);
-      if (alone) this.ask(table, SERVER, call, passed);
+      if (alike !== null) this.ask(table, SERVER, call, passed);
     }
     return made;
   }
@@ -344,6 +406,12 @@ export class OnlineCalls {
   private touch(table: Replica, id: string, part: string, quiet: boolean): void {
     const o = table.machine === SERVER ? this.host.objects.known(table, id) : null;
     if (o !== null) table.touch(o, part, quiet);
+  }
+
+  /** A conversation at this machine set a variable: the server keeps them. */
+  variableSet(name: string, value: unknown): void {
+    const table = this.host.table();
+    if (table !== null && table.machine !== SERVER) table.tell(EVENT.call, { c: 'dialogue.set', a: [name, value] }, SERVER);
   }
 
   /** A timeline, which every machine plays, keys a part of an object. */
@@ -377,8 +445,11 @@ export class OnlineCalls {
     if (passed < PASSED_MAX) table.tell(EVENT.call, { ...pack(call), ...(passed > 0 ? { n: passed } : {}) }, machine);
   }
 
-  private everybody(table: Replica, call: Call, number?: number): void {
-    table.tell(EVENT.call, { ...pack(call), w: 1, ...(number !== undefined ? { h: number } : {}) }, EVERYBODY);
+  /** The others make a call too, but for those (`alike`) whose own script did. */
+  private others(table: Replica, call: Call, alike: readonly number[], number?: number): void {
+    const told: Told = { ...pack(call), w: 1, ...(number !== undefined ? { h: number } : {}) };
+    if (alike.length === 0) table.tell(EVENT.call, told, EVERYBODY);
+    else for (const machine of this.host.machines()) if (!alike.includes(machine)) table.tell(EVENT.call, told, machine);
   }
 
   /** A call of another machine's script. */
@@ -389,7 +460,7 @@ export class OnlineCalls {
     const rule = ruleOf(call.api, call.method)!;
     const { w, h, n } = value as Told;
     try {
-      if (w !== 1) return void this.route(table, rule, call, true, (typeof n === 'number' ? n : 0) + 1);
+      if (w !== 1) return void this.route(table, rule, call, NOBODY_ELSE, (typeof n === 'number' ? n : 0) + 1);
       if (rule.takes !== undefined && typeof call.args[0] === 'number') {
         const here = this.theirs.get(`${from}:${rule.takes}:${call.args[0]}`);
         if (here === undefined) return;
@@ -556,12 +627,9 @@ function pack(call: Call): Told {
 }
 
 /** Remember something, and forget what is oldest when there is too much of it. */
-function keep(to: Set<string>, key: string): void;
-function keep(to: Map<string, number>, key: string, value: number): void;
-function keep(to: Set<string> | Map<string, number>, key: string, value?: number): void {
+function keep<T>(to: Map<string, T>, key: string, value: T): void {
   to.delete(key);
-  if (to instanceof Set) to.add(key);
-  else to.set(key, value!);
+  to.set(key, value);
   if (to.size > NUMBERS_MAX) for (const oldest of to.keys()) {
     to.delete(oldest);
     break;

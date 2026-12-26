@@ -7,6 +7,7 @@
 import { yawOf } from '../character-moves';
 import { READY_WAIT } from '../scene-control';
 import { EVENT, type OnlineGame } from './game';
+import { InputsHeard } from './inputs';
 import type { OnlinePlayer } from './messages';
 import type { PlayerNews, ScenesNews } from './news';
 import type { OnlineObjects } from './objects';
@@ -15,8 +16,11 @@ import { ServerSession, type ServerRules, type SessionPort } from './session';
 
 export class OnlineServed {
   readonly session: ServerSession;
+  /** What the players press. */
+  readonly inputs = new InputsHeard();
   /** The machine of each player, and the object each was given. */
   private readonly machines = new Map<number, number>();
+  private everyone: ReadonlySet<number> = new Set();
   private readonly given = new Map<number, string>();
 
   constructor(
@@ -40,6 +44,7 @@ export class OnlineServed {
 
   private arrive(players: readonly OnlinePlayer[]): void {
     for (const p of players) this.machines.set(p.slot, p.machine);
+    this.everyone = new Set(this.machines.values());
     this.game.players.deliver(players.map((p) => ({ op: 'join', slot: p.slot, id: p.id, name: p.name, local: false })));
   }
 
@@ -47,13 +52,35 @@ export class OnlineServed {
     for (const p of players) {
       this.machines.delete(p.slot);
       this.given.delete(p.slot);
+      this.inputs.gone(p.slot);
+      this.game.dialogue.left(p.machine);
     }
+    this.everyone = new Set(this.machines.values());
     this.game.players.deliver(players.map((p) => ({ op: 'leave', slot: p.slot })));
+  }
+
+  /** The machines somebody plays at. */
+  get playing(): ReadonlySet<number> {
+    return this.everyone;
+  }
+
+  /** What a player's machine says a player of its own does: they press something, click something, come to something in a conversation. */
+  heard(kind: number, value: unknown, from: number): void {
+    const theirs = (slot: number): boolean => this.machines.get(slot) === from;
+    if (kind === EVENT.input) return this.inputs.heard(value, theirs);
+    if (kind === EVENT.click) {
+      const c = InputsHeard.click(value, theirs);
+      if (c !== null) this.game.ui.hear(c.event, c.slot);
+      return;
+    }
+    const v = value as readonly unknown[] | null;
+    if (Array.isArray(v) && typeof v[0] === 'number' && theirs(v[0])) this.game.dialogue.hear(from, v[0], v[1]);
   }
 
   /** The run started over: everybody gets their character again. */
   restarted(): void {
     this.given.clear();
+    this.inputs.clear();
     this.session.restarted();
   }
 

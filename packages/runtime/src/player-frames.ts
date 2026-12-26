@@ -9,9 +9,33 @@
  * object.
  */
 import type { ActionFrame } from './actions';
+import type { ActionValue } from './input-values';
 import type { PlayerInput } from './player-input';
 
 const NO_INPUT: PlayerInput = Object.freeze({});
+const PHASES = Object.freeze({ none: 0, released: 1, held: 2, pressed: 3 });
+const strength = (a: ActionValue): number => Math.max(Math.abs(a.v), Math.hypot(a.x ?? 0, a.y ?? 0));
+
+/** Several players' input as one: an action is as whoever uses it most has it, and pressed when anybody presses it. (A pointer is on one screen: there is none.) */
+function together(inputs: Iterable<PlayerInput>): PlayerInput {
+  const actions: Record<string, ActionValue> = {};
+  let press: PlayerInput['press'];
+  for (const input of inputs) {
+    press ??= input.press;
+    for (const name in input.actions) {
+      const a = input.actions[name]!;
+      const was = actions[name];
+      if (was === undefined) {
+        actions[name] = a;
+        continue;
+      }
+      const strong = strength(a) > strength(was) ? a : was;
+      const p = PHASES[a.p] > PHASES[was.p] ? a.p : was.p;
+      actions[name] = strong.p === p ? strong : Object.freeze({ ...strong, p });
+    }
+  }
+  return Object.freeze({ actions: Object.freeze(actions), ...(press !== undefined ? { press } : {}) });
+}
 
 /** A frame with one player's input in place of its own. */
 export function frameWithInput(frame: ActionFrame, input: PlayerInput): ActionFrame {
@@ -27,7 +51,7 @@ export function frameWithInput(frame: ActionFrame, input: PlayerInput): ActionFr
 export class PlayerFrames {
   private frame: ActionFrame | null = null;
   private firstLocal: number | null = null;
-  /** The frames made for this step, by slot (0: nobody's). */
+  /** The frames made for this step, by slot (0: nobody's; -1: everybody's together). */
   private readonly made = new Map<number, ActionFrame>();
 
   /** The step's frame, and the slot its own fields are (null: nobody plays here, they are nobody's). */
@@ -51,6 +75,13 @@ export class PlayerFrames {
     const key = slot ?? 0;
     let made = this.made.get(key);
     if (made === undefined) this.made.set(key, (made = frameWithInput(frame, listed ?? NO_INPUT)));
+    return made;
+  }
+
+  /** The step's frame with everybody's input as one: what belongs to nobody reads this where nobody plays (a server). */
+  everybody(): ActionFrame {
+    let made = this.made.get(-1);
+    if (made === undefined) this.made.set(-1, (made = frameWithInput(this.frame!, together(Object.values(this.frame!.players ?? {})))));
     return made;
   }
 }

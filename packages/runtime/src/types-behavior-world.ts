@@ -45,6 +45,8 @@ export interface BehaviorUiEvent extends Omit<UiEventRecord, 'secret'> {
    * observations, diagnostics and saves never hold it; keep it out of script state and send it with `{ secret: true }`.
    */
   readonly secret?: true;
+  /** Whose it is, by number: the first player at the machine it happened at (1 in a game of one player). A server of an online game hears everybody's. */
+  readonly player: number;
 }
 
 /**
@@ -427,6 +429,8 @@ export interface BehaviorDialogueEvent {
   readonly value: string;
   /** chosen: the option's index among those shown; else -1. */
   readonly index: number;
+  /** The player it was held with, by number: the first one at the machine it was read at (1 in a game of one player; on an online game's server, where everybody's are heard, 0 when nobody is left of it). */
+  readonly player: number;
 }
 
 /** The conversation now. */

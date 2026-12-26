@@ -5,11 +5,12 @@
 import type { RosterEntry } from '@thirdlight/project-model';
 
 import { READY_WAIT } from '../scene-control';
-import type { OnlineGame } from './game';
+import { EVENT, type OnlineGame } from './game';
+import { InputsTold } from './inputs';
 import type { OnlinePlayer, Refusal, Welcome } from './messages';
 import { readScenesNews, type PlayerNews, type ScenesNews } from './news';
 import type { OnlineObjects } from './objects';
-import type { Replica } from './replica';
+import { SERVER, type Replica } from './replica';
 import { PlayerSession, type JoinRequest, type SessionPort } from './session';
 
 /** How often a scene the server has is asked for before this machine gives up, and the steps between the tries (seconds of game time each). */
@@ -49,6 +50,7 @@ export class OnlineGuest {
   /** What the server was last told of the scenes here. */
   private saidReady = '';
   private readonly tries = new Map<number, { n: number; next: number }>();
+  private readonly inputs = new InputsTold();
   /** Where the server put this machine's characters (by their numbers), until its scenes are in. */
   private places: { readonly ref: number; readonly position: readonly [number, number, number]; readonly yaw: number }[] = [];
 
@@ -83,6 +85,23 @@ export class OnlineGuest {
     this.places = [];
     this.tries.clear();
     this.settled = null;
+    this.inputs.clear();
+  }
+
+  /** A step ended: what the players here did in it is the server's to know. */
+  stepped(): void {
+    const { table, session, game } = this;
+    if (table === null || session.state !== 'in') return;
+    const { frames } = game.players;
+    for (const { slot, local } of game.players.view()) {
+      if (!local) continue;
+      this.inputs.step(slot, frames.of(slot));
+      const news = session.due ? this.inputs.take(slot) : null;
+      if (news !== null) table.tell(EVENT.input, news, SERVER);
+    }
+    const first = game.players.firstHere;
+    for (const e of InputsTold.clicks(game.ui.events())) table.tell(EVENT.click, [first, e], SERVER);
+    for (const { player: _, conversation: _number, ...e } of game.dialogue.api.events()) table.tell(EVENT.talk, [first, e], SERVER);
   }
 
   heardScenes(news: ScenesNews): void {

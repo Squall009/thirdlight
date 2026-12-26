@@ -28,7 +28,7 @@ export interface PlayersParts {
   readonly blocks: GameplayBlocks | null;
   readonly input: RuntimeInput;
   /** This machine's part in an online game (null: none). */
-  readonly online: Pick<RuntimeOnline, 'placedElsewhere'> | null;
+  readonly online: Pick<RuntimeOnline, 'placedElsewhere' | 'readElsewhere'> | null;
 }
 
 export function playersHostOf(rt: PlayersParts): PlayersHost {
@@ -78,6 +78,7 @@ export function playersHostOf(rt: PlayersParts): PlayersHost {
     spawnPlace: () => chars.spawnPlace(),
     loading: () => rt.scenes.anyLoading(),
     viewYaw: () => chars.cameraYaw3D(),
+    readElsewhere: (slots) => rt.online?.readElsewhere(slots),
     warn: (message) => faults.log('thirdlight.runtime:players', 'warn', message),
   };
 }

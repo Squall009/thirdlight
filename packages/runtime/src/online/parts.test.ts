@@ -36,7 +36,7 @@ const SHEETS = [{ sheetId: 'figure', animations: [{ name: 'idle', loop: true, st
 
 /** One machine's animators and sprites: `led` ones go where another machine's go. */
 function machine(led: readonly string[] = []) {
-  const moving = new Map<string, readonly [number, number, number]>();
+  const moving = new Map<string, [number, number, number]>();
   const fired: string[] = [];
   const animators = new AnimatorSystem(
     [BODY],

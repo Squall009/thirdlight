@@ -540,10 +540,14 @@ export class PlayerSession {
     this.port.send(this.conn, encodeMessage(MSG.ready, { run: this.run, scenes } satisfies Ready));
   }
 
+  /** News leaves in this step. */
+  get due(): boolean {
+    return this.replica !== null && this.isReady && (this.state === 'loading' || this.state === 'in') && this.clock.now !== null && this.steps % this.every === 0;
+  }
+
   send(): void {
-    if (this.replica === null || !this.isReady || (this.state !== 'loading' && this.state !== 'in') || this.clock.now === null) return;
-    if (this.steps % this.every !== 0) return;
-    this.replica.capture(this.clock.now);
+    if (!this.due || this.replica === null) return;
+    this.replica.capture(this.clock.now!);
     if (this.port.buffered(this.conn) > BUFFERED_MAX_BYTES) return;
     for (const m of newsMessages(this.run, this.replica.news(SERVER, this.told))) this.port.send(this.conn, m);
     this.replica.tidy(new Map([[SERVER, this.told]]));

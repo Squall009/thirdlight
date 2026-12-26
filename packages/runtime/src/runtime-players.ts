@@ -101,6 +101,8 @@ export interface PlayersHost {
   spawnPlace(): readonly [number, number, number] | null;
   /** A scene is being loaded: who has no character yet may get one with it. */
   loading(): boolean;
+  /** A script found these players of other machines using an action. */
+  readElsewhere(slots: readonly number[]): void;
   /** The yaw of the view a player looks through (undefined: none, world axes). */
   viewYaw(slot: number): number | undefined;
   warn(message: string): void;
@@ -216,6 +218,11 @@ export class RuntimePlayers implements PlayersControl {
   /** A sampled frame's entries: they take effect at the start of the next step. */
   deliver(entries: readonly RosterEntry[] | undefined): void {
     if (entries !== undefined) this.pending.push(...entries);
+  }
+
+  /** The number of the first player at this machine: whose the interface's events and the conversations are. */
+  get firstHere(): number {
+    return this.roster.firstLocal ?? 1;
   }
 
   /** The players now, by slot (the same list until something about them changed). */
@@ -576,23 +583,39 @@ export class RuntimePlayers implements PlayersControl {
     };
   }
 
-  /** A player's input this step as scripts read it (one view per frame; null: nobody's, every action at rest). */
+  /** A player's input this step as scripts read it (one view per frame; null: nobody's, every action at rest; -1: everybody's as one). */
   private inputOf(player: number | null): BehaviorInputView {
-    const slot = player !== null && this.roster.get(player) !== undefined ? player : null;
-    const frame = this.frames.of(slot);
+    const all = player === -1;
+    const seat = player !== null && !all ? this.roster.get(player) : undefined;
+    const frame = all ? this.frames.everybody() : this.frames.of(seat?.slot ?? null);
     const made = this.inputs.get(player ?? 0);
     if (made !== undefined && made.frame === frame) return made.view;
-    const view = inputView(frame, this.host.setCursor, this.host.inputStatus(slot));
+    const view = inputView(frame, this.host.setCursor, this.host.inputStatus(seat?.slot ?? null), all || seat?.local === false ? (action) => this.host.readElsewhere(this.usersOf(action, all ? null : seat!.slot)) : undefined);
     this.inputs.set(player ?? 0, { frame, view });
     return view;
+  }
+
+  /** The players at other machines who use an action in this step ('': who pressed any key; `slot`: only this one is asked about). */
+  private usersOf(action: string, slot: number | null): readonly number[] {
+    if (slot !== null) return [slot];
+    return this.roster.list.filter((s) => {
+      const input = s.local ? undefined : this.frames.step.players?.[s.slot];
+      const a = input?.actions?.[action];
+      return action === '' ? input?.press !== undefined : a !== undefined && (a.v !== 0 || a.p !== 'none');
+    }).map((s) => s.slot);
+  }
+
+  /** Whose input an object of nobody's reads: the first local player's; where nobody plays (a server), everybody's as one. */
+  private get audience(): number | null {
+    return this.roster.firstLocal ?? (this.roster.list.length > 0 ? -1 : null);
   }
 
   /** The input a script on an object reads: its player's on a player's character (null: the step's own, the first local player's). */
   inputFor(entityId: string): BehaviorInputView | null {
     if (this.oneForAll) return null;
     const { player } = this.belongsTo(entityId);
-    const slot = player === undefined ? this.roster.firstLocal : player;
-    return this.frames.of(slot) === this.frames.step ? null : this.inputOf(slot);
+    const slot = player === undefined ? this.audience : player;
+    return slot !== -1 && this.frames.of(slot) === this.frames.step ? null : this.inputOf(slot);
   }
 
   /** Whose an object is: itself or what it hangs under, the first that somebody drives or that is a character. */
@@ -613,7 +636,8 @@ export class RuntimePlayers implements PlayersControl {
   frameFor(entityId: string): ActionFrame {
     if (this.oneForAll) return this.frames.of(this.roster.firstLocal);
     const { player } = this.belongsTo(entityId);
-    return this.frames.of(player === undefined ? this.roster.firstLocal : player);
+    const slot = player === undefined ? this.audience : player;
+    return slot === -1 ? this.frames.everybody() : this.frames.of(slot);
   }
 
   /** The player who drives a controller (null: nobody; undefined: it is not stepped here — it waits for its player, or another machine moves it). */

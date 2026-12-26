@@ -40,6 +40,7 @@ import type { TransformState } from './types';
 import type { PrimitiveEventRecord } from './types-behavior';
 
 const NOBODY: ReadonlySet<string> = new Set();
+const NO_MACHINES: ReadonlySet<number> = new Set();
 /** Further than this in one step it was put somewhere else, and is not drawn on the way there (metres). */
 const JUMP_M = 5;
 
@@ -87,7 +88,8 @@ export class RuntimeOnline implements OnlineControl {
     this.inbox = new OnlineInbox(recorded);
     this.port.bind((e) => this.inbox.heard(e));
     this.objects = new OnlineObjects(rt);
-    this.calls = new OnlineCalls({ game: rt, objects: this.objects, table: () => this.table, fields: () => (this.asked ??= rt.fields()), sendAway: (slot) => this.sendAway(slot) });
+    this.calls = new OnlineCalls({ game: rt, objects: this.objects, table: () => this.table, fields: () => (this.asked ??= rt.fields()), sendAway: (slot) => this.sendAway(slot), machineOf: (slot) => this.served?.machineOf(slot), machines: () => this.served?.playing ?? NO_MACHINES });
+    rt.dialogue.tellSets((name, value) => this.calls.variableSet(name, value));
     const state = onlineState(rt);
     // Which scenes are in and who plays come first: everything else is about them.
     const whole = { objects: state.objects.map((p) => this.patient(p)), game: [...this.wholeParts(), ...state.game], maps: [...state.maps, this.calls.map] };
@@ -95,6 +97,7 @@ export class RuntimeOnline implements OnlineControl {
     this.build = [setup.build, ...[whole.objects, whole.game, whole.maps].map((parts) => parts.map((p) => p.name).join(','))].join('|');
     this.world = this.buildWorld(whole);
     if (setup.server !== undefined) this.served = new OnlineServed(this.port, this.build, setup.server, rt, this.objects, this.tableFor(SERVER, MACHINES_MAX), (text) => setup.log?.(text));
+    if (this.served !== null) rt.dialogue.serve(() => this.calls.audience());
   }
 
   // ---- The host --------------------------------------------------------------
@@ -160,17 +163,18 @@ export class RuntimeOnline implements OnlineControl {
     this.settle(true);
   }
 
-  /** The step's frame was sampled: the session hears what it brought, and shows what is due. */
-  receive(action: ActionFrame): void {
+  /** The step's frame was sampled: the session hears what it brought, and shows what is due. The frame the step runs on has what the players at other machines press in it, on a server. */
+  receive(action: ActionFrame): ActionFrame {
     if (action.online !== undefined) for (const e of action.online) this.heed(e, action.netTime ?? this.local);
     const session = this.served?.session ?? this.joined?.session;
-    if (session === undefined) return;
+    if (session === undefined) return action;
     this.local = action.netTime ?? this.local;
     session.receive(action.session, this.local, 1000 / this.rt.sim.hz);
     for (const heard of this.waiting.values()) heard();
     this.table?.pose();
     this.settle(false);
     if (this.joined?.session.state === 'over') this.joined = null;
+    return this.served?.inputs.into(action) ?? action;
   }
 
   /** The step's copy of the transforms was made: what another machine moved is drawn on its way from where it was. */
@@ -191,6 +195,7 @@ export class RuntimeOnline implements OnlineControl {
   /** The step is done: what changed is told. */
   send(): void {
     this.objects.stepped();
+    this.joined?.stepped();
     (this.served?.session ?? this.joined?.session)?.send();
   }
 
@@ -340,6 +345,7 @@ export class RuntimeOnline implements OnlineControl {
     else if (kind === EVENT.call) this.calls.heard(value, from);
     else if (kind === EVENT.note) this.note(value);
     else if (kind === EVENT.spawn && this.served !== null) this.calls.spawnAsked(value, from);
+    else this.served?.heard(kind, value, from);
   }
 
   /** Something happened to an object on the machine that decides it: this one's scripts see it too. */
@@ -433,6 +439,11 @@ export class RuntimeOnline implements OnlineControl {
 
   hitElsewhere(id: string, amount: number, source: string): boolean {
     return this.calls.hitElsewhere(id, amount, source);
+  }
+
+  /** A script found players at other machines using an action. */
+  readElsewhere(slots: readonly number[]): void {
+    this.calls.read(slots);
   }
 
   /** A timeline keys a part of an object. */

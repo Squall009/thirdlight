@@ -748,7 +748,8 @@ export class Replica {
       }
       room();
     }
-    if (sent > 0) {
+    // Who comes later is not told what happened before; a server is told everything a player's machine has for it.
+    if (sent > 0 || this.machine !== SERVER) {
       for (const e of o.events) {
         // The server passes on what a player's machine has for another's.
         if (!isNew(e.tick) || (e.to !== EVERYBODY && e.to !== to && to !== SERVER)) continue;

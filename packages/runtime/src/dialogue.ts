@@ -43,6 +43,7 @@ import {
 } from '@thirdlight/project-model';
 
 import type { AudioPlayOptions, BehaviorDialogue, BehaviorDialogueEvent, BehaviorDialogueHistoryEntry, BehaviorDialogueState, DialogueVariableValue } from './types';
+import { OnlineTalks, readTalkEvent } from './online/talks';
 import { isPlainObject } from '@thirdlight/shared';
 
 // ---- input-frame entries -------------------------------------------------------
@@ -203,6 +204,11 @@ export class DialogueRunner {
   private published = new Map<string, string>();
   /** Something happened (the digest includes the runner only then). */
   private used = false;
+  /** On a server: the conversations at the players' machines, none is held here. */
+  private talks: OnlineTalks | null = null;
+  private heard: Parameters<OnlineTalks['step']>[1][number][] = [];
+  /** Told what a conversation sets (a variable). */
+  private onSet: ((name: string, value: DialogueValue) => void) | null = null;
   readonly api: BehaviorDialogue;
 
   constructor(
@@ -212,6 +218,8 @@ export class DialogueRunner {
     private readonly hz: number,
     /** A clip's recorded length in seconds (null: unknown). */
     private readonly durationOf: (assetId: string) => number | null,
+    /** The player conversations here are held with. */
+    private readonly player: () => number = () => 1,
   ) {
     this.byId = new Map((data?.dialogues ?? []).map((d) => [d.dialogueId, d] as const));
     this.speakers = new Map((data?.speakers ?? []).map((s) => [s.speakerId, s] as const));
@@ -221,6 +229,29 @@ export class DialogueRunner {
   /** The project has conversations. */
   get enabled(): boolean {
     return this.data !== null;
+  }
+
+  // ---- an online game ---------------------------------------------------------
+
+  /** This game's players are at other machines and hold their conversations there; `audience`: the machines a script's is held at now. */
+  serve(audience: () => ReadonlySet<number>): void {
+    this.talks = new OnlineTalks(() => (this.serial += 1), audience);
+  }
+
+  /** Something happened in a conversation at a player's machine; it is this server's scripts' to see in the next step. */
+  hear(machine: number, player: number, event: unknown): void {
+    const e = readTalkEvent(event);
+    if (e !== null) this.heard.push({ machine, player, event: e });
+  }
+
+  /** A player's machine is gone. */
+  left(machine: number): void {
+    this.talks?.left(machine);
+  }
+
+  /** What a conversation here sets is told (another machine keeps the variables). */
+  tellSets(told: (name: string, value: DialogueValue) => void): void {
+    this.onSet = told;
   }
 
   // ---- settings -------------------------------------------------------------
@@ -265,6 +296,7 @@ export class DialogueRunner {
 
   private queue(req: Request): boolean {
     if (this.data === null) return false;
+    if (this.talks !== null) return this.talks.running();
     const running = this.conv !== null || this.requests.some((q) => q.op === 'start');
     if (!running) return false;
     this.requests.push(req);
@@ -273,7 +305,7 @@ export class DialogueRunner {
   }
 
   private queueAlways(req: Request): boolean {
-    if (this.data === null) return false;
+    if (this.data === null || this.talks !== null) return false;
     this.requests.push(req);
     this.used = true;
     return true;
@@ -303,8 +335,9 @@ export class DialogueRunner {
         bindings[k] = v;
       }
     }
-    this.serial += 1;
     this.used = true;
+    if (this.talks !== null) return this.talks.start(dialogueId);
+    this.serial += 1;
     this.requests.push({ op: 'start', serial: this.serial, dialogueId, node, bindings: Object.freeze(bindings) });
     return this.serial;
   }
@@ -332,6 +365,7 @@ export class DialogueRunner {
   }
 
   private isRunning(conversation?: number): boolean {
+    if (this.talks !== null) return this.talks.running(conversation);
     const starting = this.requests.find((q) => q.op === 'start') as Extract<Request, { op: 'start' }> | undefined;
     if (conversation === undefined) return this.conv !== null || starting !== undefined;
     return (this.conv !== null && this.conv.serial === conversation) || starting?.serial === conversation;
@@ -396,6 +430,10 @@ export class DialogueRunner {
     const reqs = this.requests;
     this.requests = [];
     for (const q of reqs) this.applyRequest(q);
+    if (this.talks !== null) {
+      this.stepEvents.push(...this.talks.step(1 / this.hz, this.heard));
+      this.heard = [];
+    }
     this.publish();
     this.visible = this.stepEvents.length === 0 ? (this.visible.length === 0 ? this.visible : Object.freeze([])) : Object.freeze(this.stepEvents.map((e) => Object.freeze(e)));
   }
@@ -405,6 +443,8 @@ export class DialogueRunner {
     this.conv = null;
     // Conversation numbers count from 1 again (a script keeps them; the digest holds them).
     this.serial = 0;
+    this.talks?.clear();
+    this.heard = [];
     this.requests = [];
     this.frameInputs = [];
     this.variables = new Map();
@@ -847,7 +887,7 @@ export class DialogueRunner {
   }
 
   private emitFor(c: Conversation, e: { kind: BehaviorDialogueEvent['kind']; node: string; speaker?: string; text?: string; name: string; value?: string; index?: number }): void {
-    this.stepEvents.push({ kind: e.kind, conversation: c.serial, dialogueId: c.dialogue.dialogueId, nodeId: e.node, speaker: e.speaker ?? '', text: e.text ?? '', name: e.name, value: e.value ?? '', index: e.index ?? -1 });
+    this.stepEvents.push({ kind: e.kind, conversation: c.serial, dialogueId: c.dialogue.dialogueId, nodeId: e.node, speaker: e.speaker ?? '', text: e.text ?? '', name: e.name, value: e.value ?? '', index: e.index ?? -1, player: this.player() });
   }
 
   // ---- expressions -----------------------------------------------------------
@@ -882,7 +922,9 @@ export class DialogueRunner {
     const env = this.env(c);
     for (const eff of effs) {
       if (!this.variables.has(eff.name) && this.variables.size >= DIALOGUE_LIMITS.variables) continue;
-      this.variables.set(eff.name, applyDialogueEffect(this.variables.get(eff.name) ?? null, eff, env));
+      const value = applyDialogueEffect(this.variables.get(eff.name) ?? null, eff, env);
+      this.variables.set(eff.name, value);
+      this.onSet?.(eff.name, value);
     }
   }
 
