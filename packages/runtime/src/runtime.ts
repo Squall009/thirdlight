@@ -577,6 +577,7 @@ export class RuntimeInstance implements Runtime {
       cameraYaw: this.sim.physics3d !== undefined ? () => this.chars.cameraYaw3D() : null,
       viewFacing: (id) => this.views.facing(id),
       voxels: this.entities.voxels,
+      nav: this.chars.nav,
       system: args.system,
       app: this.run.app.api,
     });
@@ -1167,6 +1168,7 @@ export class RuntimeInstance implements Runtime {
     this.sim.entries = [];
     this.entities.voxels.dispose();
     this.net.dispose();
+    this.chars.nav.dispose();
     if (this.sim.physics3d) {
       try {
         this.sim.physics3d.dispose();
@@ -1399,6 +1401,10 @@ export class RuntimeInstance implements Runtime {
     P.end(S.blocks);
     this.chars.placement.beginStep();
     action = this.controllers.dropThrough(action, (id) => this.blocks?.isOneWay(id) === true, this.timing.dropThroughSteps);
+    // The floors follow what moved, and the ways asked for are looked for: this step's scripts read the answers.
+    P.begin(S.nav);
+    this.chars.nav.step();
+    P.end(S.nav);
     // The pre-step copy goes into the reused buffer `prev` does not hold.
     const backupMirror = this.sim.spareMirror();
     backupMirror.copyFrom(this.sim.curr, this.sim.currShape);

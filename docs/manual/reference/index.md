@@ -34,11 +34,11 @@ What the engine offers, generated from its source: the objects, components and c
 | [Types (TIMELINE_TRACK_TYPES to WindOctave)](types-t-w.md) | 65 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 14 sections |
-| [Script API types (from `BehaviorAnimatorHandle`)](script-types-behavior-animator-handle.md) | 27 sections |
+| [Script API types (from `BehaviorAnimatorHandle`)](script-types-behavior-animator-handle.md) | 28 sections |
 | [Script API types (from `BehaviorCamera`)](script-types-behavior-camera.md) | 19 sections |
 | [Script API types (from `BehaviorShell`)](script-types-behavior-shell.md) | 61 sections |
-| [Script API types (from `VoxelChange`)](script-types-voxel-change.md) | 73 sections |
-| [Script API types (from `VoxelPortalInfo`)](script-types-voxel-portal-info.md) | 54 sections |
+| [Script API types (from `VoxelChange`)](script-types-voxel-change.md) | 74 sections |
+| [Script API types (from `VoxelRegionInfo`)](script-types-voxel-region-info.md) | 57 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |
@@ -48,15 +48,15 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Visual script (part 2, from Add item (`list.add`))](graph-behavior-2.md) | Maps, Random, Debug, Script, Action, Intents, Settings, Physics |
 | [Graph: Visual script (part 3, from Raycast (`api.physics.raycast`))](graph-behavior-3.md) | Tags, World, Scenes, Input, Animator, Sprite |
 | [Graph: Visual script (part 4, from Sprite speed (`api.sprite.speed`))](graph-behavior-4.md) | Timers, Signals, Messages, Game, Health, Patrol, Hitbox, Collectible, Body, Character, Look, Audio |
-| [Graph: Visual script (part 5, from Set sound pitch (`api.audio.setPitch`))](graph-behavior-5.md) | Effects, Decals, Save, Splines, Voxels, Camera, Sockets, Materials, Parts, Saves |
-| [Graph: Visual script (part 6, from Write save document (`api.saves.write`))](graph-behavior-6.md) | Assets, UI, Stats, Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline |
-| [Graph: Visual script (part 7, from Environment)](graph-behavior-7.md) | Environment, Entity, Shell |
+| [Graph: Visual script (part 5, from Set sound pitch (`api.audio.setPitch`))](graph-behavior-5.md) | Effects, Decals, Save, Splines, Voxels, Navigation, Camera, Sockets, Materials, Parts |
+| [Graph: Visual script (part 6, from Saves)](graph-behavior-6.md) | Saves, Assets, UI, Stats, Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline |
+| [Graph: Visual script (part 7, from Seek timeline (`api.timeline.seek`))](graph-behavior-7.md) | Environment, Entity, Shell |
 | [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 31 sections |
 | [Graph: Script function (part 2, from Scenes)](graph-behavior-function-2.md) | 23 sections |
-| [Graph: Script function (part 3, from Materials)](graph-behavior-function-3.md) | 17 sections |
+| [Graph: Script function (part 3, from Sockets)](graph-behavior-function-3.md) | 18 sections |
 | [Graph: Shared script function (part 1, from Shared script function)](graph-behavior-library-1.md) | 21 sections |
 | [Graph: Shared script function (part 2, from Input)](graph-behavior-library-2.md) | 24 sections |
-| [Graph: Shared script function (part 3, from Saves)](graph-behavior-library-3.md) | 15 sections |
+| [Graph: Shared script function (part 3, from Parts)](graph-behavior-library-3.md) | 16 sections |
 | [Graph: Material graph](graph-material.md) | Material graph, Inputs, Lighting, Maths, Vectors, Textures, Utility, Functions, Output |
 | [Graph: Material function](graph-material-function.md) | Material function, Interface, Inputs, Lighting, Maths, Vectors, Textures, Utility, Functions |
 | [Graph: Particle system](graph-effect.md) | 82 sections |

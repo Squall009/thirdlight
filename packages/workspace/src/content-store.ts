@@ -14,7 +14,7 @@
  * Derived caches are regenerable and never authoritative: a write to
  * `.thirdlight/derived/**` changes no revision, no envelope and no catalog.
  */
-import { DIGEST_RE, importKindOf, isDigest, withScenePlane } from '@thirdlight/project-model';
+import { importKindOf, isDigest, withScenePlane } from '@thirdlight/project-model';
 
 import {
   closeSync,
@@ -71,7 +71,7 @@ import type { CommandError } from '@thirdlight/commands';
 import { writeAtomic, type WriteOps } from './write';
 import { FileStamps } from './file-stamps';
 import { assetRecordOf } from './catalog-lookup';
-import { assetRoot, hasImported, importedArtifactFile, importKeyOfConverted, isProjectOwnTop, PROJECT_OWN_ENTRIES, readImported, type ConvertedLike } from './asset-files';
+import { assetRoot, hasImported, importedArtifactFile, importKeyOfConverted, isProjectOwnTop, PROJECT_OWN_ENTRIES, readImported, touch, type ConvertedLike } from './asset-files';
 import { resolveStage, stageLimitError } from './content-stage';
 export { cleanupStages, discardStage, markStagePublished, resolveStage, stageContent } from './content-stage';
 export type {
@@ -438,8 +438,10 @@ export function publishBlob(
       return { ok: false, error: blobCorrupt(digest, target) };
     }
     const h = sha256HexNative(r.bytes);
-    if (h === digest) return { ok: true, digest, byteLength: bytes.length, published: false, alreadyPresent: true };
-    return { ok: false, error: blobCorrupt(digest, target, h) };
+    if (h !== digest) return { ok: false, error: blobCorrupt(digest, target, h) };
+    // Whatever names it is still to come, and may be the first in a long time (leftovers.ts).
+    touch(target);
+    return { ok: true, digest, byteLength: bytes.length, published: false, alreadyPresent: true };
   }
   // Only the disk bounds a project's files: refuse when it is short.
   const free = core.content.freeSpaceBytes(dir);
@@ -1030,8 +1032,6 @@ export interface ContentIntegritySummary {
   corrupt: number;
   unreadable: number;
   changed: number;
-  /** Authoritative files under sources/sha256/ named by no catalog version. */
-  orphanBlobs: number;
 }
 
 export type ContentIntegrityResult =
@@ -1129,14 +1129,11 @@ export function contentIntegrity(
   page?: IntegrityPage,
 ): ContentIntegrityResult {
   const entries: ContentIntegrityEntry[] = [];
-  const known = new Set<string>();
   const catalog = ctx.content;
   if (catalog !== null) {
     for (const record of catalog.assets) {
       for (const v of record.versions as readonly CatalogVersionLike[]) {
-        known.add(v.sourceDigest);
         const conv = (v as { convertedFrom?: { format: string; sourceDigest: string; sourceByteLength: number; sourcePath?: string; converter: { name: string; version: string }; encoding?: string } }).convertedFrom;
-        if (conv !== undefined && conv.sourcePath === undefined) known.add(conv.sourceDigest);
         entries.push({
           assetId: record.assetId,
           version: v.version,
@@ -1165,18 +1162,6 @@ export function contentIntegrity(
       }
     }
   }
-  // Orphan blobs (retained, harmless, reported only).
-  let orphanBlobs = 0;
-  const dir = join(ctx.dir, 'sources', 'sha256');
-  try {
-    if (lstatSync(dir).isDirectory()) {
-      for (const name of readdirSync(dir)) {
-        if (DIGEST_RE.test(name) && !known.has(name)) orphanBlobs += 1;
-      }
-    }
-  } catch {
-    // absent → 0 orphans
-  }
   const summary: ContentIntegritySummary = {
     total: entries.length,
     ok: entries.filter((e) => e.status === 'ok').length,
@@ -1184,7 +1169,6 @@ export function contentIntegrity(
     corrupt: entries.filter((e) => e.status === 'corrupt').length,
     unreadable: entries.filter((e) => e.status === 'unreadable').length,
     changed: entries.filter((e) => e.status === 'changed').length,
-    orphanBlobs,
   };
   ctx.stamps?.save();
   if (page === undefined) return { ok: true, entries, summary };

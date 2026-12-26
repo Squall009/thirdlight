@@ -89,14 +89,16 @@
             "kind": "model",
             "displayName": "Ramp",
             "currentVersion": 1,
-            "versionCount": 1
+            "versionCount": 1,
+            "importedAt": "2026-09-18T09:15:00Z"
           },
           {
             "assetId": "asset-7f3a2c9e1b4d5068",
             "kind": "model",
             "displayName": "Lantern",
             "currentVersion": 2,
-            "versionCount": 2
+            "versionCount": 2,
+            "importedAt": "2026-09-18T09:30:00Z"
           }
         ]
       }

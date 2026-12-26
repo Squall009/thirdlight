@@ -172,7 +172,7 @@ export class ContentProjection {
     const previous = this.assets.get(change.assetId);
     const pathOf = (v: unknown): string | undefined => (v as { sourcePath?: string } | undefined)?.sourcePath;
     const current = next.versions.find((v) => v.version === next.currentVersion) as
-      | { convertedFrom?: { format: 'fbx' | 'glb' | 'png' | 'jpeg' | 'webp'; sourcePath?: string; encoding?: 'color' | 'normal' | 'data' }; packedFrom?: { encoding: 'color' | 'normal' | 'data'; layers: ({ assetId?: string } | { value: number })[][] }; metrics?: unknown }
+      | { importedAt?: string; convertedFrom?: { format: 'fbx' | 'glb' | 'png' | 'jpeg' | 'webp'; sourcePath?: string; encoding?: 'color' | 'normal' | 'data' }; packedFrom?: { encoding: 'color' | 'normal' | 'data'; layers: ({ assetId?: string } | { value: number })[][] }; metrics?: unknown }
       | undefined;
     const image = next.kind === 'texture' ? (current?.metrics as { format: string; width: number; height: number; codec?: 'etc1s' | 'uastc'; levels?: number; layers?: number } | undefined) : undefined;
     // A packed texture's encoding and source assets.
@@ -187,6 +187,7 @@ export class ContentProjection {
       displayName: next.displayName,
       currentVersion: next.currentVersion,
       versionCount: next.versions.length,
+      ...(current?.importedAt !== undefined ? { importedAt: current.importedAt } : {}),
       ...(next.vertexColors !== undefined ? { vertexColors: next.vertexColors } : {}),
       ...((next as { materials?: Record<string, string> }).materials !== undefined ? { materials: { ...(next as unknown as { materials: Record<string, string> }).materials } } : {}),
       ...(typeof (next as { clipsFor?: string }).clipsFor === 'string' ? { clipsFor: (next as unknown as { clipsFor: string }).clipsFor } : {}),
@@ -262,6 +263,7 @@ function cloneSummary(a: AssetSummary): AssetSummary {
     displayName: a.displayName,
     currentVersion: a.currentVersion,
     versionCount: a.versionCount,
+    ...(a.importedAt !== undefined ? { importedAt: a.importedAt } : {}),
     ...(a.vertexColors !== undefined ? { vertexColors: a.vertexColors } : {}),
     ...(a.materials !== undefined ? { materials: { ...a.materials } } : {}),
     ...(a.clipsFor !== undefined ? { clipsFor: a.clipsFor } : {}),

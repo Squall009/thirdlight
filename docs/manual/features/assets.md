@@ -58,7 +58,8 @@ no count limit on either.
   parts of streamed textures, the file digests) is kept in
   `thirdlight/cache/imported/`, keyed by the file's digest, the importer's
   version and the settings. It is git-ignored and rebuilt when missing, so a
-  fresh clone rebuilds it on first use.
+  fresh clone rebuilds it on first use. What was made of a content that is
+  gone is removed by a [cleanup](projects.md#cleaning-up-a-project).
 - **The file is the truth.** There is no version list per asset: history is
   the game repository's, as in Unity and Godot. The editor checks the files
   when it connects, when its window gets focus back, after an import and on
@@ -111,7 +112,9 @@ scene in it, as tiles or rows (the tile-size slider, the sort menu: name,
 kind or file, either way) with a breadcrumb. The list is virtualized and
 reads the project index in pages, so tens of thousands of items scroll
 without loading them; tiles are the import cache's thumbnails (a model's
-pieces load when it is chosen, not to draw its tile).
+pieces load when it is chosen, not to draw its tile). Beside its kind an asset
+says when it last changed: "today", "Dec 25", "Dec 2025"; its tooltip has the
+time and the file.
 
 - **Search** as in Unity: `t:audio`, `t:material`, `t:scene`, Unity's type
   names (`t:AudioClip`, `t:Texture2D`, `t:Prefab`), `l:voice` (several `l:`
@@ -377,7 +380,9 @@ changes and old pictures do not pile up beside the model. A model and its
 pictures come in together or not at all, and one undo brings the old ones
 back. The new picture gets a file and a texture of its own where the old one is
 no longer only this model's: somebody painted over it since, or another model
-that stays as it is draws with it.
+that stays as it is draws with it. Pictures that piled up beside a model before
+are listed by **File → Clean up project…**
+([Cleaning up a project](projects.md#cleaning-up-a-project)).
 
 **A piece that is gone.** An object can show one named piece of a file. When a
 new version of the file leaves that piece out, or names it anew, nothing is

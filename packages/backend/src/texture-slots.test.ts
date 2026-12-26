@@ -30,7 +30,7 @@ import { encodeRgbaPng } from './image-thumbnail';
 import { KTX2_TRANSFER_SRGB, ktx2LevelData, readKtx2 } from './ktx2-container';
 import { createInlineTextureEncoder, encodeKtx2, packKtx2, SLOT_PREVIEW_SIDE, type Ktx2Mode, type PackLayer, type TextureEncoder } from './texture-encode';
 import { createTextureSlotAssembler, overEncodeLimit, slotArrayKey, SLOT_ARRAY_VERSION, type SlotLayer } from './texture-slots';
-import { api, mkRequestId, startBackend, type TestBackend } from './test-helpers';
+import { ageFiles, api, mkRequestId, startBackend, type TestBackend } from './test-helpers';
 
 const REPO = resolve(import.meta.dirname, '..', '..', '..');
 const PID = 'demo-0001';
@@ -157,6 +157,22 @@ describe('per-layer texture slots: Play and export arrays', () => {
     expect((await exportNow()).status).toBe(200);
     expect(tb.backend._test.textureSlots.stats.assembled - before.assembled).toBe(3);
     expect(cachedArrays()).toHaveLength(3);
+  }, 180_000);
+
+  it('an array says what it is made of, so removing what nothing uses keeps it; one that does not say goes once the time for finding it is over', async () => {
+    const assembled = (): number => tb.backend._test.textureSlots.stats.assembled;
+    const [silent, ...others] = cachedArrays();
+    rmSync(game('cache', 'imported', silent!, 'made-of.json'));
+    // Agreed to long ago.
+    writeFileSync(game('.thirdlight', 'leftovers.json'), JSON.stringify({ agreedAt: new Date(Date.now() - 40 * 86_400_000).toISOString() }));
+    ageFiles(game());
+    const removed = await api(`${tb.authUrl}/api/v1/admin/projects/${PID}/leftovers`, { token: tb.adminToken, origin: null });
+    expect(removed.status, JSON.stringify(removed.json)).toBe(200);
+    expect(cachedArrays()).toEqual(others);
+    const before = assembled();
+    expect((await exportNow()).status).toBe(200);
+    expect(assembled() - before).toBe(1);
+    expect(cachedArrays().sort()).toEqual([silent, ...others].sort());
   }, 180_000);
 
   it('the editor route answers the array of the slots\' current versions', async () => {

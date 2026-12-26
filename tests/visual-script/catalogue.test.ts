@@ -202,6 +202,11 @@ export function recordingContext(calls: string[], phase: 'intent' | 'transform',
       coverageAt: rec('voxels.coverageAt', 0.5),
       save: rec('voxels.save', 1),
     },
+    nav: {
+      paths: [],
+      nearest: rec('nav.nearest', () => [1, 0, 2]),
+      straight: rec('nav.straight', true),
+    },
     scatter: {
       near: rec('scatter.near', () => [{ address: 'ground#scatter:trees:1,2', source: 'ground', rule: 'trees', cell: [1, 2], position: [1, 0, 2], rotation: [0, 0, 0, 1], scale: 1, hidden: false }]),
       get: rec('scatter.get', { address: 'ground#scatter:trees:1,2', source: 'ground', rule: 'trees', cell: [1, 2], position: [1, 0, 2], rotation: [0, 0, 0, 1], scale: 1, hidden: false }),
@@ -551,6 +556,9 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'input.rebind',
       'input.rebindEvents',
       'log',
+      // A way's answer is an object with a list of points, at a later step: not a graph output yet.
+      'nav.findPath',
+      'nav.paths',
       // Connections, their messages (bytes), the server clock and the networked objects are fed from code; a decoder is code.
       'net.connection',
       'net.decoder',

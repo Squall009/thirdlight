@@ -43,7 +43,7 @@ import {
 } from './behavior-publication';
 import type { CopiedObjectsResult } from '@thirdlight/commands';
 import type { ContentJobView } from '@thirdlight/protocol';
-import type { MissingAssetFile, PropertyDeclaration, TrimPaddingProblem, TrimSheet } from '@thirdlight/project-model';
+import type { Leftovers, MissingAssetFile, PropertyDeclaration, RemovedLeftovers, TrimPaddingProblem, TrimSheet } from '@thirdlight/project-model';
 
 /** The backend's check of a trim sheet's image: its size, whether it was read from a lossy KTX2, the padding rows that differ. */
 export interface TrimCheckView {
@@ -209,6 +209,24 @@ export class SessionClient extends SessionClientCore {
     } catch (e) {
       const body = (e as { body?: unknown }).body;
       return readExportAnswer(body ?? null);
+    }
+  }
+
+  /** What the project keeps on disk that nothing uses any more (the owner's to ask). */
+  async leftovers(): Promise<{ ok: true; leftovers: Leftovers } | { ok: false; error: { code: string; message: string } }> {
+    try {
+      return { ok: true, leftovers: await this.api<Leftovers>(`/admin/projects/${this.cfg.projectId}/leftovers`) };
+    } catch (e) {
+      return { ok: false, error: this.describeError(e) };
+    }
+  }
+
+  /** Delete the copies among them, now and from now on at every open. The pictures are assets: `deleteResources` deletes those. */
+  async removeLeftovers(): Promise<{ ok: true; removed: RemovedLeftovers } | { ok: false; error: { code: string; message: string } }> {
+    try {
+      return { ok: true, removed: (await this.api<{ removed: RemovedLeftovers }>(`/admin/projects/${this.cfg.projectId}/leftovers`, {})).removed };
+    } catch (e) {
+      return { ok: false, error: this.describeError(e) };
     }
   }
 

@@ -704,6 +704,58 @@ Outputs:
 - `then` "" (exec): one wire
 - `value` (number)
 
+<a id="graph-behavior--navigation"></a>
+## Navigation
+
+- Nearest place to stand (`api.nav.nearest`): The place nearest to a point where a walker can stand, at most `within` metres away (default 2, at most 5), on the floor. Null when there is none, or the floor there has not been read yet: the first time somebody asks about a place that takes a few steps. `radius` and `height` are the walker's, as for `findPath`.
+- Can walk straight (`api.nav.straight`): Whether a walker gets from one point to another going straight: no wall, no ledge and nothing it does not fit past in between (false also as long as the floor there has not been read). `radius` and `height` are the walker's, as for `findPath`.
+
+<a id="node-behavior--api-nav-nearest"></a>
+### Nearest place to stand (`api.nav.nearest`)
+
+The place nearest to a point where a walker can stand, at most `within` metres away (default 2, at most 5), on the floor. Null when there is none, or the floor there has not been read yet: the first time somebody asks about a place that takes a few steps. `radius` and `height` are the walker's, as for `findPath`.
+
+Inputs:
+
+- `point` (vector)
+- `within` (number)
+- `radius` (number)
+- `height` (number)
+
+Outputs:
+
+- `value` (vector)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `point` | point | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+
+<a id="node-behavior--api-nav-straight"></a>
+### Can walk straight (`api.nav.straight`)
+
+Whether a walker gets from one point to another going straight: no wall, no ledge and nothing it does not fit past in between (false also as long as the floor there has not been read). `radius` and `height` are the walker's, as for `findPath`.
+
+Inputs:
+
+- `from` (vector)
+- `to` (vector)
+- `radius` (number)
+- `height` (number)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `from` | from | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+| `to` | to | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+
 <a id="graph-behavior--camera"></a>
 ## Camera
 
@@ -1375,40 +1427,3 @@ Fields:
 |---|---|---|---|---|
 | `entityId` | object | string | `""` | ≤ 256 chars |
 | `slot` | slot | string | `""` | ≤ 256 chars |
-
-<a id="graph-behavior--saves"></a>
-## Saves
-
-- Save version (`api.saves.version`): The save document's schema version (0: the project declares no save schema).
-- Save slot count (`api.saves.slotCount`): How many slots the game offers.
-- Write save document (`api.saves.write`): Replace the project's save document (any JSON value); false when it is not JSON or larger than 1 MiB.
-- Save document (`api.saves.read`): The project's save document (a copy; null before one is written or loaded).
-- Save to slot (`api.saves.save`): Save to a slot at the end of this step (the document and the engine sections of the schema); the outcome arrives in `results()`. `meta.meta`: the game's own fields for the slot card (names → texts; the record at most 4 KiB as JSON). False for a slot the game does not have or a meta that does not fit.
-- Load slot (`api.saves.load`): Load a slot: when storage answers, the document is migrated and restored at the end of that step (the outcome in `results()`).
-- Delete slot (`api.saves.delete`): Delete a slot (the outcome in `results()`).
-- Save slots (`api.saves.slots`): The used slots with what they show (title, chapter, location, play time, when, picture, the game's own `meta` fields).
-- Save slots ready (`api.saves.ready`): Whether the slot list has arrived from storage (it is empty before).
-- Save results (`api.saves.results`): The outcomes that arrived this step (saves, loads and deletes).
-- Save storage (`api.saves.storage`): The player's storage: whether the browser keeps the game's saves under disk pressure (`persisted`, asked for at the first save) and the site's `usage` and `quota` in bytes; null where the browser does not say.
-- Play time (`api.saves.playSeconds`): Play time in seconds (restored with a loaded save).
-- Setting (`api.saves.setting`): A value of the project settings document (its default until the player changes it).
-- Settings document (`api.saves.settings`): The whole project settings document (a copy).
-- Set setting (`api.saves.setSetting`): Change a value of the project settings document (kept in the player's browser; an engine setting it drives — volume, quality — applies at once). False when the key is unknown or the value does not fit.
-
-<a id="node-behavior--api-saves-version"></a>
-### Save version (`api.saves.version`)
-
-The save document's schema version (0: the project declares no save schema).
-
-Outputs:
-
-- `value` (number)
-
-<a id="node-behavior--api-saves-slot-count"></a>
-### Save slot count (`api.saves.slotCount`)
-
-How many slots the game offers.
-
-Outputs:
-
-- `value` (number)
