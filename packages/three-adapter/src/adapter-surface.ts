@@ -74,6 +74,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     p.scenes.dispose();
     channelView?.dispose();
     p.isolation.dispose();
+    p.leftOut.dispose();
     p.gpuLoad.dispose();
     models.disposePlayers();
     p.effects.dispose();

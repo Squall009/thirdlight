@@ -58,6 +58,7 @@ import { applyEntityRenderFlags } from './entity-render-flags';
 import { createGpuTiming } from './gpu-timing';
 import { GpuLoad } from './gpu-headroom';
 import { drawOwner, IsolationView } from './isolation-view';
+import { LeftOutView } from './left-out-view';
 import { addBoxLightmapUv, createLightmapSet, type LightingBakeLike, type LightmapSet } from './lightmaps';
 import { sceneTurns } from './lighting-turns';
 import { createSceneLights } from './lights-shadows';
@@ -230,6 +231,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   };
   // An editor's edit mode drawing only the objects it edits.
   const isolation = new IsolationView({ scene, entityOf: (o) => surface.entityOf?.(o) ?? null, node: (id) => graph.node(id), regroup: (o) => batcher?.touch(o), shadowsChanged: () => staticShadows?.bump() });
+  const leftOut = new LeftOutView({ nodes: (id) => graph.subtreeNodes(id), regroup: (o) => batcher?.touch(o) });
   // Redefined project materials: block chunks' UVs follow, then the meshes wearing them are grouped again.
   materials.listenReassigned(batcher === null ? null : (root) => batcher.touch(root));
   const level = createAdapterLevel({
@@ -477,7 +479,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   clustersNow = clusters;
   clusters.syncLight();
   const parts: AdapterParts = {
-    opts, scene, state, graph, materials, effects, entities, sprites, scenes, models, renderer, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, skinPalettes, viewCull, isolation, occlusion, precompile, turns, qualityControl, renderControl, gpuTiming, gpuLoad,
+    opts, scene, state, graph, materials, effects, entities, sprites, scenes, models, renderer, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, skinPalettes, viewCull, isolation, leftOut, occlusion, precompile, turns, qualityControl, renderControl, gpuTiming, gpuLoad,
     afterReady: new ProgramsAfterReady(),
     clockStart, selectLights, regroupEntity,
     environmentFrame: {

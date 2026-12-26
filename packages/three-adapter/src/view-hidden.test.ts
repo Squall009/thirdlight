@@ -15,7 +15,7 @@ import { markHostDrawing, occludeeKindOf, OccludeeRegistry } from './occludees';
 import { applyModelOccluders, standinFollowsSurfaces } from './occluders';
 import { OcclusionKeep } from './occlusion-keep';
 import { boxEdgeVertices } from './occlusion-overlay';
-import { HIDDEN_BEFORE_OCCLUSION, HIDDEN_BY_CUTAWAY, HIDDEN_BY_ISOLATION, HIDDEN_BY_OCCLUSION, HIDDEN_BY_ROOM, hideFromView, keepFromOcclusion, keptFromOcclusion, occlusionMayTest } from './view-hidden';
+import { HIDDEN_BEFORE_OCCLUSION, HIDDEN_BY_CUTAWAY, HIDDEN_BY_ISOLATION, HIDDEN_BY_OCCLUSION, HIDDEN_BY_OWN_VIEW, HIDDEN_BY_ROOM, hideFromView, keepFromOcclusion, keptFromOcclusion, occlusionMayTest } from './view-hidden';
 
 const mesh = (name = 'm'): THREE.Mesh => {
   const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new THREE.MeshStandardMaterial());
@@ -26,11 +26,11 @@ const mesh = (name = 'm'): THREE.Mesh => {
 describe('the order of culling', () => {
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
 
-  it('never tests what a cut-away, the rooms or isolation hid, and asks again what occlusion hid', () => {
-    expect(HIDDEN_BEFORE_OCCLUSION).toBe(HIDDEN_BY_CUTAWAY | HIDDEN_BY_ROOM | HIDDEN_BY_ISOLATION);
+  it('never tests what a cut-away, the rooms, isolation or the view inside of it hid, and asks again what occlusion hid', () => {
+    expect(HIDDEN_BEFORE_OCCLUSION).toBe(HIDDEN_BY_CUTAWAY | HIDDEN_BY_ROOM | HIDDEN_BY_ISOLATION | HIDDEN_BY_OWN_VIEW);
     const m = mesh();
     expect(occlusionMayTest(m, camera)).toBe(true);
-    for (const reason of [HIDDEN_BY_CUTAWAY, HIDDEN_BY_ROOM, HIDDEN_BY_ISOLATION]) {
+    for (const reason of [HIDDEN_BY_CUTAWAY, HIDDEN_BY_ROOM, HIDDEN_BY_ISOLATION, HIDDEN_BY_OWN_VIEW]) {
       hideFromView(m, reason, true);
       expect(occlusionMayTest(m, camera), `hidden by ${reason}`).toBe(false);
       // Hidden by occlusion as well (a room shut while its draw was culled): still not tested.

@@ -25,7 +25,7 @@
  */
 import { CONTROLLER_ACTION_DEFAULTS, MODULE_IDS, character3DSettingsOf, controllerActionsOf, controllerCapsuleOf, controllerCapsuleOffsetZ, controllerMovementOf, controllerSwimOf } from '@thirdlight/project-model';
 import { actionPhase } from './actions';
-import { CLIMB_GRAB_INPUT, climbInputOf, moveOf, originOf, turnToward, writeFacing, yawOf, type Character3DStatus, type ControllerOne } from './character-moves';
+import { CLIMB_GRAB_INPUT, climbInputOf, facedBy, moveOf, originOf, writeFacing, yawOf, type Character3DStatus, type ControllerOne } from './character-moves';
 import { createArcadeOne } from './character-arcade';
 import { CharacterStance } from './character-stance';
 import { CharacterSwim } from './character-swim';
@@ -294,7 +294,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
       const mag = Math.hypot(plane?.axis === 'x' ? 0 : dx, plane?.axis === 'z' ? 0 : dz);
       const ux = mag > 1e-9 ? (plane?.axis === 'x' ? 0 : dx) / mag : 0;
       const uz = mag > 1e-9 ? (plane?.axis === 'z' ? 0 : dz) / mag : 0;
-      if (S.faceMovement && mag > 1e-3) yaw = turnToward(yaw, ux, uz, turnStep);
+      yaw = facedBy(ctx, charId, S, yaw, ux, uz, mag, turnStep);
       const out = mag > 0.1 && prev?.contacts.wall === true ? findLedge(o, { x: ux, z: uz }, swum.surfaceY + SW.swimClimbOut - (o.y - feetBelowOrigin)) : null;
       if (out !== null) {
         swim.swimming = false;
@@ -429,8 +429,8 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
       }
     }
 
-    // Facing: turn toward the way it is pushed.
-    if (S.faceMovement && mag > 1e-3) yaw = turnToward(yaw, ux, uz, turnStep);
+    // Facing: turn toward the way it is pushed, or where the view looks.
+    yaw = facedBy(ctx, charId, S, yaw, ux, uz, mag, turnStep);
 
     // A ledge: pushing into a wall (the last step blocked the way it goes) with a climbable top ahead.
     if (S.ledgeClimb && mag > 0.1 && prev !== undefined && prev.contacts.wall && !jumped) {
@@ -475,7 +475,7 @@ function createOne(found: { id: string; controller: unknown; rotation: readonly 
         }
       }
     }
-    if (S.faceMovement) writeFacing(ctx, charId, yaw);
+    if (S.faceMovement || S.faceView) writeFacing(ctx, charId, yaw);
   };
 
   /** A run restart: everything as when the module was created (the authored facing, the coyote window full, switched on). */

@@ -15,6 +15,9 @@ class FakeTarget {
   attrs: Record<string, string> = {};
   style: { cursor?: string } = {};
   lockRequests = 0;
+  /** What each lock request asked for, and how the browser answers one that asks for the mouse's own movement. */
+  lockOptions: unknown[] = [];
+  rawRefusal: string | null = null;
   rect = { left: 100, top: 50, width: 800, height: 400 };
   addEventListener(type: string, handler: EventListenerOrEventListenerObject): void {
     let set = this.listeners.get(type);
@@ -33,8 +36,10 @@ class FakeTarget {
   setAttribute(k: string, v: string): void {
     this.attrs[k] = v;
   }
-  requestPointerLock(): void {
+  requestPointerLock(options?: unknown): Promise<void> {
     this.lockRequests += 1;
+    this.lockOptions.push(options);
+    return options !== undefined && this.rawRefusal !== null ? Promise.reject(Object.assign(new Error('refused'), { name: this.rawRefusal })) : Promise.resolve();
   }
 }
 
@@ -108,6 +113,24 @@ describe('pointer bindings in action maps (the evaluator)', () => {
     const a = ev.sample(keys);
     expect(a['zoom']).toEqual({ v: 1, p: 'pressed' }); // the key (1) beats the wheel (0.5); not an amount
     expect(a['turn']).toEqual({ v: 5, p: 'pressed', i: 1 }); // 50% → the 10 bound, × 0.5
+  });
+
+  it('counts a movement in hundreds of pixels where its binding says so (i = 2), a fast one uncut; the wheel still counts notches', () => {
+    const ev = createActionEvaluator({
+      actions: [
+        { name: 'look', type: 'axis2d', map: 'gameplay', bindings: [{ kind: 'pointerDelta', unit: 'pixels' }, { kind: 'gamepadStick', x: 2, y: 3 }] },
+        { name: 'turn', type: 'axis1d', map: 'gameplay', bindings: [{ kind: 'pointerAxis', axis: 'x', unit: 'pixels' }], scale: 2, invert: true },
+        { name: 'zoom', type: 'axis1d', map: 'gameplay', bindings: [{ kind: 'pointerAxis', axis: 'wheel', unit: 'pixels' }] },
+      ],
+    });
+    const at = (px: number, py: number): RawDeviceState => empty({ x: 0.5, y: 0.5, dx: px / 800, dy: py / 400, px, py, wheel: -3, buttons: 0, pressed: 0 });
+    const a = ev.sample(at(7, -24));
+    expect(a['look']).toEqual({ v: 0.25, x: 0.07, y: 0.24, p: 'none', i: 2 });
+    expect(a['turn']).toEqual({ v: -0.14, p: 'none', i: 2 });
+    expect(a['zoom']).toEqual({ v: -3, p: 'pressed', i: 1 });
+    // Far past what a share of the view may carry: a quick look round is not cut short.
+    expect(ev.sample(at(2400, 0))['look']).toMatchObject({ x: 24, y: 0, i: 2 });
+    expect(ev.sample(at(-20000, 0))['look']).toMatchObject({ x: -100, i: 2 });
   });
 
   it('finds the pointer bindings that change the view behaviour', () => {
@@ -215,6 +238,34 @@ describe('the cursor: free / locked, hidden while a gamepad drives', () => {
     expect(h.exits()).toBe(1);
     expect(h.source.cursorState()).toEqual({ mode: 'free', locked: false, hidden: false });
     expect(h.target.style.cursor).toBe('');
+  });
+
+  it('a movement counted in pixels asks the lock for the mouse\'s own movement, and does without where the system has none', async () => {
+    const pixels: InputConfigLike = { actions: [{ name: 'look', type: 'axis2d', map: 'gameplay', bindings: [{ kind: 'pointerDelta', unit: 'pixels' }] }] };
+    const raw = harness(pixels);
+    raw.source.applyCursor('locked');
+    expect(raw.target.lockOptions).toEqual([{ unadjustedMovement: true }]);
+    raw.target.dispatch('pointermove', raw.at(0.5, 0.5));
+    raw.source.sample(0);
+    raw.doc.pointerLockElement = raw.target;
+    raw.doc.dispatch('pointerlockchange', {});
+    raw.target.dispatch('pointermove', { ...raw.at(0.5, 0.5), movementX: 30, movementY: 12 });
+    raw.target.dispatch('pointermove', { ...raw.at(0.5, 0.5), movementX: -10, movementY: 0 });
+    expect(raw.source.sample(1).actions!['look']).toMatchObject({ x: 0.2, y: -0.12, i: 2 });
+    expect(raw.source.sample(2).actions!['look']).toMatchObject({ x: 0, y: 0 });
+    // Not supported: once more without it. Any other refusal (no gesture yet) waits for the next click.
+    for (const [refusal, asked] of [['NotSupportedError', [{ unadjustedMovement: true }, undefined]], ['NotAllowedError', [{ unadjustedMovement: true }]]] as const) {
+      const h = harness(pixels);
+      h.target.rawRefusal = refusal;
+      h.source.applyCursor('locked');
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(h.target.lockOptions).toEqual(asked);
+    }
+    // A movement counted in shares of the view keeps the lock it always had.
+    const shares = harness();
+    shares.source.applyCursor('locked');
+    expect(shares.target.lockOptions).toEqual([undefined]);
   });
 
   it('hidden while a gamepad was used last; shown again when the pointer moves', () => {

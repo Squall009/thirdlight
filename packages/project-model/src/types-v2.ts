@@ -321,6 +321,8 @@ export interface ControllerComponent {
   proneAction?: string;
   /** Seconds from one stance to another (absent: 0.25; 0: at once). */
   stanceTime?: number;
+  /** It faces where the live camera looks while that camera follows it, moving or not (absent: false; over `faceMovement`). */
+  faceView?: boolean;
   /** The plane the character is locked to (absent: its scene's default plane, else free; null: free). */
   plane?: PlaneLock | null;
 }

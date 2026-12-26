@@ -31,6 +31,7 @@ import { createStepUp } from './step-up3d';
 import { resizeCharacter3D, restoreHeights3D, type CapsuleShape3D } from './resize3d';
 import { estimateStaticBodyBytes3D } from './memory3d';
 import { groundContacts3D, type InternalEdgeWorld } from './internal-edges3d';
+import { groundWalk } from './ground-walk';
 import { offFloorSweep, offWallSweep, settleDrop, sweepFrom, type SettleWorld } from './settle3d';
 import { castBall } from './sweep3d';
 import { SweepStats } from './move-bound3d';
@@ -1328,6 +1329,14 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       swept = off;
       readCollisions();
       rawGrounded = groundedAt(swept);
+    }
+    // Walking over a floor or a ramp it keeps its pace and its height: see `groundWalk`.
+    if (!midStep && b.grounded && rawGrounded && commanded.y <= 0 && across > 1e-9) {
+      const walked = groundWalk(edges, { capsule: b.overlapCapsule, skin, holdCos: Math.cos(b.tuning.minSlopeSlideRad), climbCosOf: (c) => climbCosOf(b, c), sweep: (from, move) => sweepFrom(controller, characterCollider, from, at(b, before), move, othersOut, snapDistance) }, at(b, before), commanded, swept);
+      if (walked !== null) {
+        swept = walked;
+        readCollisions();
+      }
     }
     // Standing still on something that does not move: at rest exactly at its skin (settle3d.ts says why).
     if (!midStep && b.grounded && rawGrounded && across < 1e-12 && commanded.y <= 0 && Math.hypot(swept.x, swept.y, swept.z) < skin) {

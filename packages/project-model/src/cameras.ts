@@ -21,7 +21,13 @@
  *     target), moving only once the target leaves a dead zone around the
  *     point it frames, smoothed by `damping`, kept inside optional bounds
  *     (`boundsMin`/`boundsMax`, per axis) — a side view, a fixed-angle
- *     top-down or isometric view, a 3D chase that does not turn.
+ *     top-down or isometric view, a 3D chase that does not turn;
+ *   - `firstPerson`: looks through the target's eyes, `eyeDrop` under the top
+ *     of a character's capsule as tall as it is now (crouched, lying down),
+ *     turned by the mouse in degrees for a distance moved (`pointerSpeed`)
+ *     and by sticks at `rotateSpeed`, leaning sideways round a corner
+ *     (`leanAction`) as far as walls leave room. The target is left out of
+ *     the picture unless `showTarget` is on; its shadow still falls.
  *   A track camera may look ahead of a moving target
  *   (`lookAhead` seconds per axis — a vertical look-ahead is `[0, t, 0]` —
  *   capped at `lookAheadMax`, its velocity eased over `lookAheadSmoothing`),
@@ -69,7 +75,7 @@ import { ID_RE } from './validate';
 import type { ModelErrorV2 } from './errors';
 import { isPlainObject } from '@thirdlight/shared';
 
-export const VIRTUAL_CAMERA_RIGS = ['follow', 'orbitPoint', 'topDown', 'fixed', 'rail', 'track'] as const;
+export const VIRTUAL_CAMERA_RIGS = ['follow', 'orbitPoint', 'topDown', 'fixed', 'rail', 'track', 'firstPerson'] as const;
 export type VirtualCameraRig = (typeof VIRTUAL_CAMERA_RIGS)[number];
 export const CAMERA_BLENDS = ['cut', 'linear', 'eased'] as const;
 export type CameraBlendStyle = (typeof CAMERA_BLENDS)[number];
@@ -124,7 +130,19 @@ export type CameraExposureMetering = (typeof CAMERA_EXPOSURE_METERING)[number];
  * - lookAheadMax 3 m per axis: about a storey or a few strides — the ground
  *   below a fall or the way ahead shows, the target never leaves the view;
  * - lookAheadSmoothing 0.2 s: a take-off or a landing eases the look-ahead in
- *   and out instead of snapping the view.
+ *   and out instead of snapping the view;
+ * - eyeDrop 0.1 m: a person's eyes are a hand's width under the top of the
+ *   head;
+ * - pointerSpeed 6° for 100 pixels of mouse movement (first person): a full
+ *   turn in some 19 cm of desk with a common 800 dpi mouse, the middle of
+ *   what players choose; a follow camera has none, so its pointer turns it as
+ *   it always did (at `rotateSpeed`, by the share of the view crossed);
+ * - leanDistance 0.4 m and leanAngle 12°: the head clears a corner the body
+ *   stays behind (a shoulder is 0.2–0.3 m wide), tilted as a body bent at the
+ *   hips would be, short of a view that reads as falling over;
+ * - leanTime 0.2 s: a quick peek that still reads as a movement;
+ * - stepSmoothing 0.08 s: stairs read as a slope instead of a jolt a step,
+ *   while the eyes trail the feet by about a hand's width at a walk.
  */
 export const VIRTUAL_CAMERA_DEFAULTS = Object.freeze({
   priority: 0,
@@ -166,16 +184,32 @@ export const VIRTUAL_CAMERA_DEFAULTS = Object.freeze({
   exposureDarkenSpeed: 3,
   exposureMetering: 'centerWeighted' as CameraExposureMetering,
   exposureCompensation: 0,
+  eyeDrop: 0.1,
+  pointerSpeed: 6,
+  leanDistance: 0.4,
+  leanAngle: 12,
+  leanTime: 0.2,
+  stepSmoothing: 0.08,
+  showTarget: false,
 });
+
+/**
+ * Where a first person camera's defaults differ from the orbiting rigs': it
+ * starts level, and looks almost straight up and down (85°: the last degrees
+ * make a turn spin the view round its own axis).
+ */
+export const FIRST_PERSON_PITCH_DEFAULTS = Object.freeze({ pitch: 0, pitchMin: -85, pitchMax: 85 });
 
 /**
  * What a camera does about occluders: its own choice; else, for a camera that
  * never chose, the project's see-through setting when it is on (the setting
  * is the default of cameras without one, so a project that had see-through
  * keeps it), then `none` for a camera whose older `collision` is off, else
- * `pullIn`.
+ * `pullIn`. A first person camera sits in its target: nothing stands between
+ * them, so it does nothing about it.
  */
-export function virtualCameraOcclusion(c: { readonly occlusion?: unknown; readonly collision?: unknown }, projectSeeThrough: boolean): CameraOcclusion {
+export function virtualCameraOcclusion(c: { readonly rig?: unknown; readonly occlusion?: unknown; readonly collision?: unknown }, projectSeeThrough: boolean): CameraOcclusion {
+  if (c.rig === 'firstPerson') return 'none';
   if ((CAMERA_OCCLUSION_MODES as readonly unknown[]).includes(c.occlusion)) return c.occlusion as CameraOcclusion;
   if (projectSeeThrough) return 'seeThrough';
   return c.collision === false ? 'none' : VIRTUAL_CAMERA_DEFAULTS.occlusion;
@@ -264,6 +298,14 @@ export const VIRTUAL_CAMERA_LIMITS = Object.freeze({
   /** Pixels a metre, as a sprite sheet's. */
   pixelsPerMetre: SPRITE_LIMITS.pixelsPerMetre,
   exposureCompensation: { min: -8, max: 8 },
+  /** First person: the eyes under the top of the target (m), the turn for 100 pixels of mouse movement (degrees). */
+  eyeDrop: { min: 0, max: 10 },
+  pointerSpeed: { min: 0, max: 360 },
+  /** First person: the lean's reach (m), tilt (degrees) and time (s), and how long a change of the ground's height takes to show (s). */
+  leanDistance: { min: 0, max: 5 },
+  leanAngle: { min: 0, max: 45 },
+  leanTime: { min: 0, max: 10 },
+  stepSmoothing: { min: 0, max: 2 },
 });
 
 export interface VirtualCameraComponent {
@@ -349,6 +391,19 @@ export interface VirtualCameraComponent {
   exposureCompensation?: number;
   /** The picture moves in whole pixels of this many a metre, at the target's distance (absent: smoothly). */
   pixelsPerMetre?: number;
+  /** First person: how far under the top of the target character's capsule the eyes are. */
+  eyeDrop?: number;
+  /** First person and follow: degrees turned for 100 pixels of mouse movement (absent: 6 in first person; a follow camera turns at `rotateSpeed`). */
+  pointerSpeed?: number;
+  /** First person: the input action (axis, right positive) that leans, how far to the side, how much the view tilts, and how long a full lean takes. */
+  leanAction?: string;
+  leanDistance?: number;
+  leanAngle?: number;
+  leanTime?: number;
+  /** First person: how long the view takes to settle when the ground under the target changes height (0: at once). */
+  stepSmoothing?: number;
+  /** First person: draw the target itself in this view (absent: false; its shadow falls either way). */
+  showTarget?: boolean;
 }
 
 export interface CameraPathComponent {
@@ -423,7 +478,18 @@ export const VIRTUAL_CAMERA_FIELDS = [
   'exposureCompensation',
   // Last again.
   'pixelsPerMetre',
+  // Last again.
+  'eyeDrop',
+  'pointerSpeed',
+  'leanAction',
+  'leanDistance',
+  'leanAngle',
+  'leanTime',
+  'stepSmoothing',
+  'showTarget',
 ] as const;
+/** The fields only a first person camera reads (`pointerSpeed` turns a follow camera too). */
+const FIRST_PERSON_FIELDS = ['eyeDrop', 'leanAction', 'leanDistance', 'leanAngle', 'leanTime', 'stepSmoothing', 'showTarget'] as const;
 export const CAMERA_PATH_FIELDS = ['points', 'closed', 'smooth'] as const;
 export const CAMERA_PATH_LIMITS = Object.freeze({ minPoints: 2, maxPoints: 64, coordinate: 1e6 });
 
@@ -469,8 +535,14 @@ const NUMBER_FIELDS: readonly (readonly [keyof VirtualCameraComponent, { min: nu
   ['exposureDarkenSpeed', VIRTUAL_CAMERA_LIMITS.exposureSpeed],
   ['exposureCompensation', VIRTUAL_CAMERA_LIMITS.exposureCompensation],
   ['pixelsPerMetre', VIRTUAL_CAMERA_LIMITS.pixelsPerMetre],
+  ['eyeDrop', VIRTUAL_CAMERA_LIMITS.eyeDrop],
+  ['pointerSpeed', VIRTUAL_CAMERA_LIMITS.pointerSpeed],
+  ['leanDistance', VIRTUAL_CAMERA_LIMITS.leanDistance],
+  ['leanAngle', VIRTUAL_CAMERA_LIMITS.leanAngle],
+  ['leanTime', VIRTUAL_CAMERA_LIMITS.leanTime],
+  ['stepSmoothing', VIRTUAL_CAMERA_LIMITS.stepSmoothing],
 ];
-const ACTION_FIELDS = ['yawAction', 'pitchAction', 'zoomAction', 'turnLeftAction', 'turnRightAction'] as const;
+const ACTION_FIELDS = ['yawAction', 'pitchAction', 'zoomAction', 'turnLeftAction', 'turnRightAction', 'leanAction'] as const;
 
 export function validateVirtualCameraComponent(value: unknown, path: string, errors: ModelErrorV2[]): void {
   if (!isPlainObject(value)) return err(errors, 'field_type', path, 'a virtualCamera component is an object { rig, … }', value);
@@ -482,7 +554,7 @@ export function validateVirtualCameraComponent(value: unknown, path: string, err
   else if (!(VIRTUAL_CAMERA_RIGS as readonly unknown[]).includes(rig)) err(errors, 'field_value', `${path}/rig`, `rig is one of ${VIRTUAL_CAMERA_RIGS.join(', ')}`, rig);
   const p = value['priority'];
   if (p !== undefined && !(num(p, VIRTUAL_CAMERA_LIMITS.priority.min, VIRTUAL_CAMERA_LIMITS.priority.max) && Number.isInteger(p))) err(errors, 'field_value', `${path}/priority`, 'priority is a whole number −1000–1000', p);
-  for (const k of ['enabled', 'collision', 'autoExposure'] as const) {
+  for (const k of ['enabled', 'collision', 'autoExposure', 'showTarget'] as const) {
     if (value[k] !== undefined && typeof value[k] !== 'boolean') err(errors, 'field_type', `${path}/${k}`, `${k} is true or false`, value[k]);
   }
   for (const k of ['target', 'path'] as const) {
@@ -492,6 +564,10 @@ export function validateVirtualCameraComponent(value: unknown, path: string, err
   // A rail without a path is allowed (it is picked after the rig in the Inspector); it stays where it is placed.
   if (value['targetOffset'] !== undefined && !vec3(value['targetOffset'], VIRTUAL_CAMERA_LIMITS.offset.min, VIRTUAL_CAMERA_LIMITS.offset.max)) err(errors, 'field_value', `${path}/targetOffset`, 'targetOffset is [x, y, z] metres, each −1000–1000', value['targetOffset']);
   if (value['point'] !== undefined && !vec3(value['point'], VIRTUAL_CAMERA_LIMITS.point.min, VIRTUAL_CAMERA_LIMITS.point.max)) err(errors, 'field_value', `${path}/point`, 'point is [x, y, z] metres', value['point']);
+  for (const k of FIRST_PERSON_FIELDS) {
+    if (value[k] !== undefined && rig !== 'firstPerson') err(errors, 'field_unexpected', `${path}/${k}`, `only a first person camera has ${k}`, value[k]);
+  }
+  if (value['pointerSpeed'] !== undefined && rig !== 'firstPerson' && rig !== 'follow') err(errors, 'field_unexpected', `${path}/pointerSpeed`, 'only a first person or a follow camera has pointerSpeed', value['pointerSpeed']);
   // The track rig's offset, dead zone and bounds (only a track camera reads them).
   const track = rig === 'track';
   for (const k of ['trackOffset', 'deadZone', 'boundsMin', 'boundsMax', 'lookAhead', 'lookAheadMax', 'lookAheadSmoothing'] as const) {
