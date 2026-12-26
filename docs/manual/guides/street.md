@@ -57,6 +57,8 @@ staggers. The animals are presets of the Character body (**Cow**, **Dog**,
    stand) and **Face movement** (*Face velocity*). For many in one lane set
    *Loop* and give all of them the same points and speed, each its own start.
    Lanes a metre apart keep those who come out of the way of those who go.
+   With a [Walker](../features/walkers.md) beside the patrol they find the way
+   between the points by themselves, and round each other.
 3. **How they show it.** Give them the animator below and tick **Random
    start**, so that a crowd does not breathe in step.
 4. **Things.** Anything with a collider and a **Physics body** can be knocked
@@ -65,8 +67,9 @@ staggers. The animals are presets of the Character body (**Cow**, **Dog**,
    gets **Start asleep**, as the barrels over the ramp have it.
 5. **Sound.** An **Impact sound** on each, and the speed from which it is
    heard.
-6. **Kerbs and steps.** Pushed, they go up and down them. Waypoints keep the
-   height they are given, so give a walker a way on one level.
+6. **Kerbs and steps.** Pushed, they go up and down them, and so does a
+   Walker. A patrol alone keeps the height of its waypoints: give it a way on
+   one level.
 
 ## The animator
 
@@ -137,11 +140,14 @@ loaded**.
   the clip.
 - **They stand in each other.** Two who overlap when the game starts stay so
   until they have come apart. Place them at least twice their radius apart.
-- **A walker waits.** Somebody stands in their lane, or they were pushed more
-  than 1.5 m off it: the patrol waits for them.
-- **A walker floats over the road or wades in the pavement.** Waypoints keep
-  their height. Put them on one level, or use an *Edge to edge* patrol with a
-  **Gravity** component, which follows the ground.
+- **Somebody on patrol waits.** Another one stands in their lane, or they were
+  pushed more than 1.5 m off it: the patrol waits for them. With a
+  [Walker](../features/walkers.md) beside the patrol they go round whoever
+  stands there, and on from where they were pushed to.
+- **They float over the road or wade in the pavement.** Waypoints keep their
+  height. A [Walker](../features/walkers.md) follows the floor, up and down
+  kerbs; without one put the waypoints on one level, or use an *Edge to edge*
+  patrol with a **Gravity** component.
 - **Something big hides the player.** A follow camera looks past people,
   animals and loose objects, so that it stays calm in a crowd. Set **Follow
   camera** on the big one's collider to *Stops in front*.

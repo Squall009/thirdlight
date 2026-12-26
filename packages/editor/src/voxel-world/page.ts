@@ -336,6 +336,7 @@ async function main(): Promise<void> {
   const level = pageLevel(textureResidency.quality, relief.params);
   const far = pageFar(params, level);
   const streamer = new VoxelStreamer({ store: createWorldStore(grid), source: world.source, pool: world.pool, budgetBytes: level.budgetBytes, dependencyRadius: jobRadius(WORLD_RULES), derive: true, rules: WORLD_RULES, sectionEdge, pieces: kits.table, relief: level.relief, far: { source: world.far, enabled: far.enabled, ...(far.draw !== undefined ? { draw: far.draw } : {}), errorPixels: far.errorPixels, gpuBudgetBytes: level.far.gpuBudgetBytes, ...(level.far.fineHoldM !== undefined ? { fineHoldM: level.far.fineHoldM } : {}), ...(far.fine && backendName === 'webgpu' ? { fine: true } : {}) }, ...(levelsParam !== null ? { levels: levelRings(levelsParam.split(',').map(Number)) } : {}) });
+  world.streamedBy(streamer);
   relief.attach(surface, streamer.relief, level.relief);
   const fineTexture = fineTextureFromUrl(location.search);
   const meshes = new VoxelChunkView({ grid, origin, surface, renderer: renderer as unknown as VoxelGridRenderer, kits: kits.set, shadows, reliefCasters, farLooks: materials.farLooks(), ...(fineTexture !== null ? { fineTexture } : {}) });
@@ -477,7 +478,7 @@ async function main(): Promise<void> {
       notice = step === undefined ? 'undo took back a scene edit (not drawn here)' : `undo took back a stroke in world ${String(step['world'])}`;
       return { ok: true, code: step === undefined ? 'scene' : 'other_world', answerMs: performance.now() - t0 };
     }
-    const body = (step ?? r.body) as { ok: boolean; error?: { code: string }; revision: number; cells: number; chunks: Array<[number, number, number]>; box: CellBox; parts: number; materialSwaps: number[]; files: Array<{ name: string; etag: string | null }>; reread?: 'box'; ms: { apply: number; save: number } };
+    const body = (step ?? r.body) as { ok: boolean; error?: { code: string }; before: number; revision: number; cells: number; chunks: Array<[number, number, number]>; box: CellBox; parts: number; materialSwaps: number[]; files: Array<{ name: string; etag: string | null }>; reread?: 'box'; ms: { apply: number; save: number } };
     const answerMs = performance.now() - t0;
     if (!body.ok) {
       const code = body.error?.code ?? String(r.status);

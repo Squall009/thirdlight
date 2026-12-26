@@ -75,6 +75,8 @@ export class WalkMap {
   private finding: { readonly request: Request; readonly work: Generator<number, Way> } | null = null;
   private lastId = 0;
   private step = 0;
+  /** Everything that stands in the level has been put. Until then nothing is known of any floor: where nothing stands yet, something may still come. */
+  complete = true;
 
   /** `done` is told of each way asked for, during `update`. */
   constructor(private readonly done: (id: number, way: Way) => void) {}
@@ -182,7 +184,7 @@ export class WalkMap {
       k = { tx, tz, floors, tile: null, asked: true, again: false, readAt: 0 };
       known.set(key, k);
       this.wanted.push(k);
-      if (this.standing(tx, tz, false).length === 0) {
+      if (this.complete && this.standing(tx, tz, false).length === 0) {
         k.tile = { tx, tz, ...EMPTY };
         k.asked = false;
         this.wanted.pop();

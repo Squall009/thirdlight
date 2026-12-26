@@ -6,6 +6,7 @@
  * the edges they hold, and feet stand where they stand. People who are pushed
  * catch themselves with a recorded stagger and walk back, those who see
  * somebody come step aside, and nobody runs on the spot against the guard.
+ * Who finds their way by themselves walks as a player would.
  * One key takes everybody from one way of moving to the other. What was
  * pressed plays the same in the simulation worker.
  */
@@ -31,10 +32,10 @@ afterAll(() => game?.dispose());
 
 /** The clip somebody shows, unless one fades into another. */
 const shown = (p: Player, id: string): string | null => p.rt.animators.poseOf(id).clips.find((c: Any) => c.weight > 0.9)?.clip ?? null;
-const joints = (p: Player, ...names: string[]): Vec3[] =>
+const joints = ({ rt, id }: { readonly rt: Any; readonly id: string }, ...names: string[]): Vec3[] =>
   names.map((node) => {
     const at: [number, number, number] = [0, 0, 0];
-    if (p.rt.sockets.nodeWorld(p.id, node, at, [0, 0, 0, 1]) !== true) throw new Error(`no ${node}`);
+    if (rt.sockets.nodeWorld(id, node, at, [0, 0, 0, 1]) !== true) throw new Error(`no ${node}`);
     return at;
   });
 const apart = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0]! - b[0]!, a[2]! - b[2]!);
@@ -240,4 +241,43 @@ describe('the motion starter\'s yard', () => {
     await worker.dispose();
     expect(same.findIndex((x, i) => x !== digests[i])).toBe(-1);
   }, 400_000);
+
+  it('has somebody who finds their way by themselves set off, turn and stop with feet that stand', async () => {
+    // One of those on their way walks by themselves, and waits at each of three places. The others would be in the way.
+    const { snapshot } = game.config;
+    const { id, ...one } = game.objects.find((e) => e.components.patrol !== undefined)!;
+    const { faceMovement: _turns, ...own } = one.components;
+    const patrol = { mode: 'waypoints', waypoints: [[0, 0, -4], [3, 0, -4], [0, 0, 0]], loop: true, speed: 1.5, wait: 2 };
+    const entities = [...game.objects.filter((e) => e.components.patrol === undefined), { ...one, id, components: { ...own, walker: {}, patrol } }];
+    const page = await startHarness('single', { ...game.config, snapshot: { ...snapshot, scene: { ...snapshot.scene, entities } } });
+    const seen = (): { at: Vec3; hips: Vec3; toes: Vec3[] } => {
+      const [hips, ...toes] = joints({ rt: page.rt, id }, 'hips', 'toe_L', 'toe_R');
+      return { at: [...page.rt.sim.curr.get(id).position] as unknown as Vec3, hips: hips!, toes };
+    };
+    let now = 10;
+    await page.tick(now);
+    let last = seen();
+    /** m: how far the foot that moves less went while they walked, and how far they walked. */
+    let [slid, went] = [0, 0];
+    /** By stop: how far their hips were from their place once they had stood for a second and a half. */
+    const stops: number[] = [];
+    let stood = 0;
+    for (let n = 0; n < 17 * RATE; n += 1) {
+      await page.tick((now += 1 / RATE));
+      const is = seen();
+      const far = apart(is.at, last.at);
+      if (far > 0) {
+        went += far;
+        slid += Math.min(...is.toes.map((toe, i) => apart(toe, last.toes[i]!)));
+      }
+      stood = far > 0 ? 0 : stood + 1;
+      if (stood === 1.5 * RATE) stops.push(apart(is.hips, is.at));
+      last = is;
+    }
+    await page.dispose();
+    expect(went).toBeGreaterThan(10);
+    // Only watched, and not told where they want to go, the matching has them slide nearly twice as far.
+    expect(slid / went).toBeLessThan(0.033);
+    expect(stops).toEqual([expect.closeTo(0, 1.7), expect.closeTo(0, 1.7), expect.closeTo(0, 1.7)]);
+  }, 200_000);
 });

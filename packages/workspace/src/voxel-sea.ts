@@ -11,8 +11,9 @@
  * and a fill can cut one off, so the flood is always whole. A process that
  * starts without it reads the row once.
  */
-import { floodSeaMask, markSeaOpen, markSeaOpenAir, regionFilesColumns, seaMaskAt, seaSurfaceRow, SEA_COLUMN_CELLS, isGasRole, valueMaterial, valueRole, type DenseChunk, type SeaMask, type SeaSpec } from '@thirdlight/voxel';
-import { writeSeaMask, type FarWorldSource } from './voxel-far-cache';
+import { changeFeeds, floodSeaMask, markSeaOpen, markSeaOpenAir, recordValue, regionFilesColumns, seaMaskAt, seaSurfaceRow, SEA_COLUMN_CELLS, SHAPE_FULL, isGasRole, valueMaterial, valueRole, VOXEL_ROLE, type CellBox, type DenseChunk, type SeaMask, type SeaSpec } from '@thirdlight/voxel';
+import { readFarCacheManifest, writeSeaMask, type FarWorldSource } from './voxel-far-cache';
+import { chunksBox } from './voxel-props-store';
 
 /** A box of 2 m columns. */
 export interface SeaBox {
@@ -166,6 +167,21 @@ export function writeWorldSeaMask(source: FarWorldSource, cacheDir: string, sea:
   const mask = built === null ? null : { ...built.mask, revision };
   writeSeaMask(cacheDir, mask);
   return mask;
+}
+
+/**
+ * A world's sea mask written beside its far cache at the cache's revision (null: it has no sea, the file goes): the
+ * newest this process flooded, which a change made while a build of the cache ran may have moved past `mask`, the one
+ * it was built with.
+ */
+export function writeNewestSeaMask(w: { readonly dir: string; readonly farDir: string }, mask: SeaMask | null): void {
+  writeSeaMask(w.farDir, mask === null ? null : { ...(openness.get(w.dir)?.mask ?? mask), revision: readFarCacheManifest(w.farDir).revision });
+}
+
+/** The media side of the sea's chunks (of `1 << shift` cells an edge): their box and the parts air turned to liquid (or back) feeds. */
+export function seaSide(shift: number, chunks: ReadonlyArray<readonly [number, number, number]>): { readonly box: CellBox | null; readonly parts: number; readonly chunks: ReadonlyArray<readonly [number, number, number]>; readonly ms: number } {
+  const box = chunks.length === 0 ? null : chunksBox(shift, chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })));
+  return { box, parts: changeFeeds(0, recordValue(1, VOXEL_ROLE.liquid, SHAPE_FULL, 0)), chunks, ms: 0 };
 }
 
 /** Forgets what this process knows of a world's columns (its folder replaced or removed). */

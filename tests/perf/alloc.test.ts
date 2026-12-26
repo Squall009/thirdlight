@@ -11,7 +11,8 @@
  * A loop that allocates per entity costs ~1.4 KiB per entity per step (2.6
  * MiB per step here); the bound — 64 KiB per step, 32 bytes per entity — fails as soon
  * as anything per entity comes back, while leaving room for the constant
- * remainder (Rapier's JS glue, physics results, script intents; ~30 KiB).
+ * remainder (the character's sweep and Rapier's JS glue, the camera, input,
+ * script intents; about 58 KiB, up to 2 more on a loaded machine).
  */
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';

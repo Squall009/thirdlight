@@ -1,8 +1,82 @@
-# Script API types (from `UiEventKind`)
+# Script API types (from `BehaviorTimelineEvent`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-timeline-event"></a>
+## `BehaviorTimelineEvent`
+
+```ts
+/** One timeline event (seen in the step after it happened). */
+export interface BehaviorTimelineEvent {
+  /** started, ended or marker (a marker of the timeline was reached). */
+  readonly kind: 'started' | 'ended' | 'marker';
+  readonly handle: number;
+  /** The timeline's id. */
+  readonly timeline: string;
+  /** marker: its name ('' otherwise). */
+  readonly name: string;
+  /** ended: finished, skipped or stopped ('' otherwise). */
+  readonly reason: '' | 'finished' | 'skipped' | 'stopped';
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-environment-change-options"></a>
+## `EnvironmentChangeOptions`
+
+```ts
+/** How a change to an environment preset happens (`ctx.environment.set`). */
+export interface EnvironmentChangeOptions {
+  /** Seconds the blend takes (0–600; 0 or absent: at once). */
+  blend?: number;
+  /** How the blend progresses. */
+  easing?: 'linear' | 'easeIn' | 'easeOut' | 'easeInOut';
+  /** Per-field changes over the preset: { sky?, fog?, post?, lights?, lightmap? }, each merged over the preset's (a light list adds entries). */
+  override?: { readonly [part: string]: unknown };
+}
+```
+
+<a id="script-type-wind-change"></a>
+## `WindChange`
+
+```ts
+/** A change of the global wind (`ctx.environment.setWind`): any of the wind's fields. */
+export interface WindChange {
+  /** Horizontal direction [x, z], each -1–1, not both 0. */
+  direction?: readonly [number, number];
+  /** Base strength (0–10; 0: still air). */
+  strength?: number;
+  /** Extra strength at the gust pattern's peaks (0–10). */
+  gust?: number;
+  /** Gusts per second (0–10): the pattern's speed when `speed` is not given. */
+  gustFrequency?: number;
+  /** Small-scale variation (0–1). */
+  turbulence?: number;
+  /** Metres per second the gust pattern travels (0–100). */
+  speed?: number;
+  /** Metres the gust pattern spans (0.5–10000). */
+  scale?: number;
+  /** A texture asset id: the gust pattern (its red channel). */
+  noise?: string;
+}
+```
+
+<a id="script-type-entity-write-result"></a>
+## `EntityWriteResult`
+
+```ts
+/** What `set` answers: queued (`ok`), or refused with the field and why. */
+export interface EntityWriteResult {
+  readonly ok: boolean;
+  /** The refused field (`light.type`), or the component ('' when queued). */
+  readonly field: string;
+  /** Why it was refused ('' when queued). */
+  readonly code: EntityWriteCode | '';
+  readonly message: string;
+}
+```
 
 <a id="script-type-ui-event-kind"></a>
 ## `UiEventKind`
@@ -699,21 +773,6 @@ export interface VoxelBox {
 export type VoxelPathStatus = 'found' | 'partial' | 'unreachable' | 'unknown';
 ```
 
-<a id="script-type-nav-avoid"></a>
-## `NavAvoid`
-
-```ts
-/** Ground a way goes round where it can. */
-export interface NavAvoid {
-  /** Its middle. */
-  readonly at: readonly [number, number, number];
-  /** How far from its middle it reaches (m). */
-  readonly radius: number;
-  /** How much longer the way round may be: a metre through its middle counts as so many metres more, less toward its rim. */
-  readonly cost: number;
-}
-```
-
 <a id="script-type-nav-path-status"></a>
 ## `NavPathStatus`
 
@@ -724,6 +783,19 @@ export interface NavAvoid {
  * nearer, or does not stand on a floor).
  */
 export type NavPathStatus = 'found' | 'partial' | 'unreachable';
+```
+
+<a id="script-type-walk-status"></a>
+## `WalkStatus`
+
+```ts
+/**
+ * `idle`: nobody sent it anywhere (or it was told to stop). `walking`: it is
+ * on its way, or its way is being looked for. `arrived`: it is where it was
+ * sent. `blocked`: it does not get there, stands as near as it got, and tries
+ * again now and then.
+ */
+export type WalkStatus = 'idle' | 'walking' | 'arrived' | 'blocked';
 ```
 
 <a id="script-type-net-connection-state"></a>

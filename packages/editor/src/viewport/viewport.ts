@@ -96,6 +96,7 @@ import { ViewGround } from './view-ground';
 import { ViewHint } from './view-hint';
 import { SceneViewLighting } from './lighting-view';
 import { SceneVoxels, structureOnRay, type SceneVoxelsSource } from './scene-voxels';
+import type { FarView } from '../voxel-world/range-world';
 import type { VoxelsChangedPayload } from '@thirdlight/protocol';
 
 export interface ViewportCallbacks {
@@ -1137,6 +1138,8 @@ export class Viewport {
    *   through `cb`;
    * - `info`: a world's route as the backend answers it now (null: not read);
    * - `listen`: the feed's voxel changes (the structure mode's counts and misfits); returns the unsubscribe;
+   * - `listenFar`: what each world's distant view misses of its changes, whenever that changes; returns the
+   *   unsubscribe; `farNow`: a world's follows them now, those an edit mode holds too;
    * - `waterLeaks`: where the water bodies leak (the backend's reports), marked in the view (an empty list: none);
    * - `splineMarks`: the cells splines' last writes left alone or could not keep, marked the same way;
    * - `coverClear`: the boxes of the props ground cover keeps clear of, as the view last read them (null: none);
@@ -1154,6 +1157,8 @@ export class Viewport {
     brushTool: (arm: VoxelBrushArm | null, cb: VoxelBrushCallbacks | null): void => this.tools.setVoxelBrush(arm, cb),
     info: (world: string): Promise<Record<string, unknown> | null> => this.voxels.worldInfo(world),
     listen: (listener: (c: VoxelsChangedPayload) => void): (() => void) => this.voxels.listen(listener),
+    listenFar: (listener: (world: string, view: FarView) => void): (() => void) => this.voxels.farViews.listen(listener),
+    farNow: (world: string): void => this.voxels.farViews.now(world),
     waterLeaks: (marks: readonly WaterLeakMark[]): void => {
       this.voxels.waterLeaks(marks);
       // Where the marks stand (tests read them).

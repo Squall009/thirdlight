@@ -55,7 +55,12 @@ export const LAYER_COMPILE_BATCH_MS = 250;
 
 /** What a written batch (or an in-command compile) changed in the world grid. */
 export interface LayerCompiled {
+  /** The world's revision before the write, and after it. */
+  readonly before: number;
+  readonly revision: number;
   readonly chunks: Array<readonly [number, number, number]>;
+  /** Of `chunks`, those of the sea's rows in the chunk columns the write joined to the sea or cut off from it. */
+  readonly sea: ReadonlyArray<readonly [number, number, number]>;
   readonly cells: number;
   readonly parts: number;
   readonly materialSwaps: readonly number[];
@@ -793,6 +798,8 @@ export class LayerCompiler {
       }
     } else if (media && results.some((r) => r.chunks.length > 0)) s.stats.tailSkipped++;
     let tags = new Map<string, string | null>();
+    let sea: LayerCompiled['sea'] = [];
+    const revisionBefore = w.manifest.revision;
     if (chunks.length > 0) {
       const saved = this.host.save(w);
       if (!saved.ok) {
@@ -810,12 +817,13 @@ export class LayerCompiler {
       if (tail !== null) this.refoldTaken(s, tail.chunks, results);
       // A compile that joins a basin to the sea (or cuts one off) moves the sea's cells in the columns it flipped: named with it.
       const have = new Set(chunks.map((c) => c.join(',')));
-      for (const c of this.host.seaFlips(w, chunks)) if (!have.has(c.join(','))) chunks.push(c);
+      sea = this.host.seaFlips(w, chunks);
+      for (const c of sea) if (!have.has(c.join(','))) chunks.push(c);
     }
     this.writeKeys(s);
     if (chunks.length === 0) return null;
     const box: CellBox = { minX: lo[0]!, minY: lo[1]!, minZ: lo[2]!, maxX: hi[0]!, maxY: hi[1]!, maxZ: hi[2]! };
-    return { chunks, cells, parts, materialSwaps: [...swaps].sort((a, b) => a - b), box: chunks.length === 0 ? NO_BOX : box, files: [...tags].map(([name, etag]) => ({ name, etag })) };
+    return { before: revisionBefore, revision: w.manifest.revision, chunks, sea, cells, parts, materialSwaps: [...swaps].sort((a, b) => a - b), box: chunks.length === 0 ? NO_BOX : box, files: [...tags].map(([name, etag]) => ({ name, etag })) };
   }
 
   /**

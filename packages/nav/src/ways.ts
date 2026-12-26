@@ -13,6 +13,7 @@ import { grownArray, PathSearch, type SearchGraph } from '@thirdlight/shared';
 import { CELL } from './columns';
 import { NONE, UNKNOWN, type Floors, type Place } from './floors';
 import { patchesOf, type Patches } from './patches';
+import { away, flat } from './plan';
 import type { Point } from './solids';
 import { ROOMS, SIDE, type Tile } from './tile';
 import { STRETCH } from './work';
@@ -23,7 +24,12 @@ export interface Avoid {
   readonly z: number;
   readonly radius: number;
   readonly cost: number;
+  /** m: nearer to its middle than this there is no getting by (somebody stands there): a way leads through it only when there is hardly another one. */
+  readonly core?: number;
 }
+
+/** What a metre through the core of such ground counts more (m): some twenty metres round are shorter than past one who stands in a door. */
+const CORE = 15;
 
 export interface WayRequest {
   readonly from: Point;
@@ -63,6 +69,8 @@ const PROBE = 1000;
 const NEARER = 400;
 /** A way is given up after so many patches (each two metres of floor a side). */
 const MOST = 20000;
+/** So often it is looked for again when the floors change meanwhile. */
+const AGAIN = 3;
 /** Along the patches of a way, one heads for the middle of the patch so many further on. */
 const AHEAD = 2;
 /** What is still to go counts for so much more than it is: fewer places are looked at, and the way is hardly longer. */
@@ -125,8 +133,9 @@ class Met<T extends object> {
 function dearer(avoid: readonly Avoid[], x: number, z: number): number {
   let more = 0;
   for (const a of avoid) {
-    const d = Math.hypot(x - a.x, z - a.z);
+    const d = flat(x - a.x, z - a.z);
     if (d < a.radius) more += a.cost * (1 - d / a.radius);
+    if (a.core !== undefined && d < a.core) more += CORE;
   }
   return more;
 }
@@ -191,7 +200,7 @@ class PatchGraph implements SearchGraph {
   distance(node: number, to: Point): number {
     const p = this.met.owner(node);
     const i = this.met.index(node);
-    return Math.hypot(p.x[i]! - to.x, p.y[i]! - to.y, p.z[i]! - to.z);
+    return away(p.x[i]! - to.x, p.y[i]! - to.y, p.z[i]! - to.z);
   }
 
   /** The floors at a patch's rim: what `beside` looks at. */
@@ -224,7 +233,7 @@ class PatchGraph implements SearchGraph {
     const p = this.met.owner(node);
     const i = this.met.index(node);
     const known = this.beside(p, i, (q, j) => {
-      const far = Math.hypot(q.x[j]! - p.x[i]!, q.y[j]! - p.y[i]!, q.z[j]! - p.z[i]!);
+      const far = away(q.x[j]! - p.x[i]!, q.y[j]! - p.y[i]!, q.z[j]! - p.z[i]!);
       step(this.node(q, j), this.avoid.length === 0 ? far : far * (1 + dearer(this.avoid, q.x[j]!, q.z[j]!)));
     });
     return known ? undefined : 'later';
@@ -341,6 +350,16 @@ export class WayFinder {
    * before that.
    */
   *find(floors: Floors, request: WayRequest): Generator<number, Way> {
+    for (let more = AGAIN; ; more -= 1) {
+      const { anew } = floors;
+      const way = yield* this.look(floors, request, more === 0);
+      // Some of the floors were read anew meanwhile (a door has shut): what was put together from two readings of them may not hang together.
+      if (way !== null && (way.status === 'found' || floors.anew === anew || more === 0)) return way;
+    }
+  }
+
+  /** The way as the floors are now (null: one of its ends was read anew meanwhile; `anyhow`: then it is as good as it gets). */
+  private *look(floors: Floors, request: WayRequest, anyhow: boolean): Generator<number, Way | null> {
     const { radius } = request;
     const avoid = request.avoid ?? [];
     const from = yield* this.place(floors, request.from, radius);
@@ -350,7 +369,8 @@ export class WayFinder {
     if (to !== null && avoid.length === 0 && floors.straight(from, to.x, to.z, radius + BERTH) === Infinity && floors.there === to.tile && floors.floor === to.floor) return wayOver('found', [from, to]);
     try {
       this.patches.begin(floors, radius, avoid);
-      const found = yield* this.overPatches(floors, from, to, request.to, radius);
+      const found = yield* this.overPatches(floors, from, to, request.to, radius, anyhow);
+      if (found === null) return null;
       const end = found && to !== null ? to : this.nearestIn(floors, found ? this.search.target : this.search.closest, request.to, radius);
       if (end.tile === from.tile && end.floor === from.floor && !found) return nowhere(reason);
       this.graph.begin(floors, radius, avoid);
@@ -358,7 +378,6 @@ export class WayFinder {
       const { graph, walk } = this;
       walk.start(graph, { from: graph.node(from.tile, from.floor), target: graph.node(end.tile, end.floor), estimate: (n) => HURRY * graph.toGo(n), once: true });
       for (let before = 0; walk.run(STRETCH / PLACE_WORK) === 'open'; before = walk.expanded) yield (walk.expanded - before) * PLACE_WORK;
-      // What was patched together from two readings of the floors may not hang together: then there is no way for now.
       if (walk.status !== 'found') return nowhere(reason);
       const points = yield* this.straighten(floors, from, walk.path(), end, radius, avoid);
       return { ...wayOver(found ? 'found' : 'partial', points), ...(reason !== undefined ? { reason } : {}) };
@@ -380,8 +399,8 @@ export class WayFinder {
     }
   }
 
-  /** Looks for a way over the patches: whether the end is reached. */
-  private *overPatches(floors: Floors, from: Place, to: Place | null, end: Point, radius: number): Generator<number, boolean> {
+  /** Looks for a way over the patches: whether the end is reached (null: one of its ends was read anew meanwhile). */
+  private *overPatches(floors: Floors, from: Place, to: Place | null, end: Point, radius: number, anyhow: boolean): Generator<number, boolean | null> {
     const { patches, search, back, probe } = this;
     const start = yield* patches.nodeAt(from);
     const target = to !== null ? yield* patches.nodeAt(to) : undefined;
@@ -392,7 +411,9 @@ export class WayFinder {
     let since = 0;
     for (;;) {
       yield* patches.goOn(search);
-      if (search.status !== 'open') return search.status === 'found';
+      if (search.status === 'found') return true;
+      if (!anyhow && !(floors.holds(from.tile) && (to === null || floors.holds(to.tile)))) return null;
+      if (search.status !== 'open') return false;
       if (search.expanded > MOST) return false;
       if (shut) {
         const near = patches.distance(search.closest, to ?? end);
@@ -439,7 +460,7 @@ export class WayFinder {
     const last = row.length - 1;
     const rest = new Float64Array(row.length);
     const middle = (n: number): { x: number; z: number } => (n >= last ? end : { x: row[n]!.p.x[row[n]!.i]!, z: row[n]!.p.z[row[n]!.i]! });
-    for (let n = last - 1; n >= 0; n -= 1) rest[n] = rest[n + 1]! + Math.hypot(middle(n).x - middle(n + 1).x, middle(n).z - middle(n + 1).z);
+    for (let n = last - 1; n >= 0; n -= 1) rest[n] = rest[n + 1]! + flat(middle(n).x - middle(n + 1).x, middle(n).z - middle(n + 1).z);
     for (let n = last; n >= 0; n -= 1) {
       const aim = Math.min(last, n + AHEAD);
       const { x, z } = middle(aim);
@@ -467,8 +488,8 @@ export class WayFinder {
       avoid.some((a) => {
         const [dx, dz] = [p.x - here.x, p.z - here.z];
         const along = Math.min(1, Math.max(0, ((a.x - here.x) * dx + (a.z - here.z) * dz) / Math.max(1e-9, dx * dx + dz * dz)));
-        const least = Math.min(a.radius, Math.hypot(here.x - a.x, here.z - a.z), Math.hypot(p.x - a.x, p.z - a.z));
-        return Math.hypot(here.x + dx * along - a.x, here.z + dz * along - a.z) < least - CELL;
+        const least = Math.min(a.radius, flat(here.x - a.x, here.z - a.z), flat(p.x - a.x, p.z - a.z));
+        return flat(here.x + dx * along - a.x, here.z + dz * along - a.z) < least - CELL;
       });
     const clear = (j: number, room: number): boolean => {
       const p = at(j);
@@ -513,6 +534,6 @@ export class WayFinder {
 function wayOver(status: WayStatus, places: readonly Point[]): Way {
   const points = places.map((p) => ({ x: p.x, y: p.y, z: p.z }));
   let length = 0;
-  for (let i = 1; i < points.length; i += 1) length += Math.hypot(points[i]!.x - points[i - 1]!.x, points[i]!.y - points[i - 1]!.y, points[i]!.z - points[i - 1]!.z);
+  for (let i = 1; i < points.length; i += 1) length += away(points[i]!.x - points[i - 1]!.x, points[i]!.y - points[i - 1]!.y, points[i]!.z - points[i - 1]!.z);
   return { status, points, length };
 }

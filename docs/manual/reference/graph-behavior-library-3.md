@@ -1,8 +1,17 @@
-# Graph: Shared script function (part 3, from Parts)
+# Graph: Shared script function (part 3, from Materials)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Shared script function node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="graph-behavior-library--materials"></a>
+## Materials
+
+- [Set material parameter](graph-behavior-5.md#node-behavior--api-materials-set) (`api.materials.set`, as in `behavior`): Set a parameter on one object: a number (float), 2–4 numbers (vec2–4), "#rrggbb" (colour) or a texture asset id of the game ("" for none). Other objects wearing the material keep their values. False when refused. An empty entity means this object.
+- [Material parameter](graph-behavior-6.md#node-behavior--api-materials-get) (`api.materials.get`, as in `behavior`): A parameter's value on an object now: what a script set, else the object's authored override, else the material's default (null: no such parameter, or a data parameter). An empty entity means this object.
+- [Reset material parameter](graph-behavior-6.md#node-behavior--api-materials-reset) (`api.materials.reset`, as in `behavior`): Put a parameter (or, without one, every parameter scripts set) of an object back to its authored value; a data parameter back to its starting cells. An empty entity means this object.
+- [Write material data](graph-behavior-6.md#node-behavior--api-materials-set-data) (`api.materials.setData`, as in `behavior`): Write a rectangle of cells of a data parameter: x, y, width, height in cells (cell [0, 0] sits at UV (0, 0)); bytes = RGBA 0–255 per cell, row by row from y (width × height × 4 numbers). False when refused (outside the grid, wrong length). An empty entity means this object.
+- [Material data cell](graph-behavior-6.md#node-behavior--api-materials-get-data) (`api.materials.getData`, as in `behavior`): One cell of a data parameter on an object as [r, g, b, a] (0–255), or null (no such parameter or cell). An empty entity means this object.
 
 <a id="graph-behavior-library--parts"></a>
 ## Parts
@@ -128,18 +137,18 @@ The Shared script function node catalogue: port types, then each category's node
 - [Set text speed](graph-behavior-6.md#node-behavior--api-dialogue-set-text-speed) (`api.dialogue.setTextSpeed`, as in `behavior`): The player's text speed in characters per second (0: whole lines at once; null: the project's setting).
 - [Dialogue events](graph-behavior-6.md#node-behavior--api-dialogue-events) (`api.dialogue.events`, as in `behavior`): The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
 - [Dialogue event](graph-behavior-6.md#node-behavior--api-dialogue-event) (`api.dialogue.event`, as in `behavior`): The first dialogue event of the previous step of this kind (and signal name), or null.
-- [Dialogue variable](graph-behavior-6.md#node-behavior--api-dialogue-get) (`api.dialogue.get`, as in `behavior`): A dialogue variable (null when unset).
-- [Set dialogue variable](graph-behavior-6.md#node-behavior--api-dialogue-set) (`api.dialogue.set`, as in `behavior`): Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
-- [Line seen](graph-behavior-6.md#node-behavior--api-dialogue-seen) (`api.dialogue.seen`, as in `behavior`): The line (or option) was seen: "dialogueId/nodeId".
+- [Dialogue variable](graph-behavior-7.md#node-behavior--api-dialogue-get) (`api.dialogue.get`, as in `behavior`): A dialogue variable (null when unset).
+- [Set dialogue variable](graph-behavior-7.md#node-behavior--api-dialogue-set) (`api.dialogue.set`, as in `behavior`): Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
+- [Line seen](graph-behavior-7.md#node-behavior--api-dialogue-seen) (`api.dialogue.seen`, as in `behavior`): The line (or option) was seen: "dialogueId/nodeId".
 
 <a id="graph-behavior-library--modes"></a>
 ## Modes
 
-- [Current mode](graph-behavior-6.md#node-behavior--api-modes-current) (`api.modes.current`, as in `behavior`): The current game mode ('' when the project has none).
-- [Previous mode](graph-behavior-6.md#node-behavior--api-modes-previous) (`api.modes.previous`, as in `behavior`): The mode before the current one ('' at the start of a run).
-- [Mode is](graph-behavior-6.md#node-behavior--api-modes-is) (`api.modes.is`, as in `behavior`): The current mode is this one.
-- [Switch mode](graph-behavior-6.md#node-behavior--api-modes-switch) (`api.modes.switch`, as in `behavior`): Switch to a game mode at the next step (its input maps, camera, UI documents and ticking groups together; no scene load). `false` for a mode the project does not have or a bad transition.
-- [Mode events](graph-behavior-6.md#node-behavior--api-modes-events) (`api.modes.events`, as in `behavior`): This step's enter and exit events (the step a switch applied in), in order.
+- [Current mode](graph-behavior-7.md#node-behavior--api-modes-current) (`api.modes.current`, as in `behavior`): The current game mode ('' when the project has none).
+- [Previous mode](graph-behavior-7.md#node-behavior--api-modes-previous) (`api.modes.previous`, as in `behavior`): The mode before the current one ('' at the start of a run).
+- [Mode is](graph-behavior-7.md#node-behavior--api-modes-is) (`api.modes.is`, as in `behavior`): The current mode is this one.
+- [Switch mode](graph-behavior-7.md#node-behavior--api-modes-switch) (`api.modes.switch`, as in `behavior`): Switch to a game mode at the next step (its input maps, camera, UI documents and ticking groups together; no scene load). `false` for a mode the project does not have or a bad transition.
+- [Mode events](graph-behavior-7.md#node-behavior--api-modes-events) (`api.modes.events`, as in `behavior`): This step's enter and exit events (the step a switch applied in), in order.
 - [Mode entered](graph-behavior-7.md#node-behavior--api-modes-entered) (`api.modes.entered`, as in `behavior`): A mode was entered this step (this one, or any when empty).
 - [Mode exited](graph-behavior-7.md#node-behavior--api-modes-exited) (`api.modes.exited`, as in `behavior`): A mode ended this step (this one, or any when empty).
 - [Time in mode](graph-behavior-7.md#node-behavior--api-modes-time) (`api.modes.time`, as in `behavior`): Seconds since the current mode was entered.

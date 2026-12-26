@@ -69,3 +69,34 @@ never run), and one pace for reading and searching (a crowd that asked kept the 
 goes in pieces of about a hundredth of a millisecond, and the pace of each kind starts slowly and picks up as it gets done.
 
 Found on the way: D2540.
+
+### 2. Walking (2026-12-26)
+
+An object with a `walker` goes where `ctx.walker.go` sends it, or from waypoint to waypoint of its patrol. In the running
+game, page and worker alike: round a wall through the only opening, up steps and down a ramp, after the player at their
+pace, the other way when a door shuts before it, on after a push, a throw and a load of a save.
+
+Among others it tries out some forty velocities ten times a second and takes the one that leads on and runs into nobody.
+That alone was not enough: two who met in a doorway stood there for seconds and then passed through each other. So a
+place too narrow for two has a turn (`Passages`), which goes by who would be there first, and who waits stands beside
+the door. Groups from both sides through one door, six trials of each kind on open ground with one wall; the last one
+is at their place after, and the nearest any two came to each other (their middles; they touch at 0.6 m, brush at less):
+
+| Through a door of | 1 and 1 | 3 and 3 | 5 and 5 | 8 and 8 |
+|---|---|---|---|---|
+| 0.9 m | 9 s, 0.74 m | 13 s, 0.58 m | 17 s, 0.61 m | 38 s, 0.26 m |
+| 1.2 m | 9 s, 0.74 m | 13 s, 0.62 m | 20 s, 0.61 m | 36 s, 0.22 m |
+| 1.6 m | 9 s, 0.70 m | 11 s, 0.63 m | 24 s, 0.60 m | 35 s, 0.19 m |
+
+Alone the way takes 6 to 8 s. Eight from each side still brush past one another in the crush, and at an opening of 2 m,
+where two pass and nobody waits, they jam (up to a minute): lanes are not made.
+
+| What | Measured in the simulation here (one CPU core of a build machine) |
+|---|---|
+| 100 people under way at once among 40 crates on 54 × 54 m | 0.5 ms a step |
+| 300 of them | 1.6 ms a step (most: 3.4 ms in one of a hundred steps) |
+| One who stands | nothing |
+
+Tried and let go: going round those who stand as round any other ground to avoid (a gap a little too small counted as
+little as the way round it, and people squeezed through), and the nearest one first at a door (two side by side took the
+turn from each other several times a second). Found on the way: D2541, D2542.

@@ -37,8 +37,10 @@ import { editKeyAction, escapeStep, sharedKeyHints } from '../../session/edit-ke
 import { NO_INSETS } from '../../viewport/frame-view';
 import type { Viewport } from '../../viewport/viewport';
 import { iconSrc, iconTitle, objectIconFor, type IconKind, type IconTable } from '../../viewport/icons';
+import type { HeldFarView } from '../shell/useHeldFarView';
 import type { SceneViewLending } from '../shell/useSceneViewLending';
 import { isTyping } from '../workspace/EditorWindow';
+import { DistantViewNote } from './DistantViewNote';
 import { DockLayer, DockProvider, EditPanels, measuredPanelInsets, PanelsChip, useDockHost } from './docks';
 import { EditModeHeader } from './EditModeHeader';
 import { EditStatusContext, type EditStatus } from './edit-status';
@@ -64,6 +66,8 @@ export interface EditModeShellProps {
   /** `info`: something done, not a failure (another style). */
   noticeTone?: 'error' | 'info';
   onDismissNotice: () => void;
+  /** The distant view of the voxel world the mode edits, waiting for Done. */
+  farView: HeldFarView;
   /** The project window, drawn in the mode's Project panel. */
   project: () => ReactNode;
 }
@@ -255,6 +259,7 @@ export function EditModeShell(p: EditModeShellProps): JSX.Element | null {
         editorLabel={kind.label}
         objectName={name}
         {...(meta !== undefined ? { meta } : {})}
+        extra={<DistantViewNote held={p.farView} />}
         {...(scene ? (kind.note !== undefined ? { note: kind.note } : {}) : { context: state.context, onContext: p.mode.toggleContext })}
         canUndo={p.canUndo}
         canRedo={p.canRedo}

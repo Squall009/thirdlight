@@ -3,7 +3,7 @@
  * Scene view's voxel worlds (scene-voxels-worker.ts).
  */
 import { parseRegionFileName, surfacePoint, surfacePointOut, VOXEL_SIZE_M, type RegionLayout, type ChunkDrawBatch, type CoverClearBoxes, type FlowField, type PlacedGrid, type PieceKitSource, type ReliefRingSettings, type SectionEdge, type SurfacePoint, type SurfaceSource, type WorldLevelsMetres, type WorldRingMetres } from '@thirdlight/voxel';
-import type { WorldChange } from './range-world';
+import type { FarView, WorldChange } from './range-world';
 
 /** Page → worker. */
 export type SceneVoxelsIn =
@@ -28,6 +28,8 @@ export type SceneVoxelsIn =
   | { readonly t: 'map'; readonly eye: readonly [number, number, number] | null }
   /** A change the backend applied to `world` (the editor feed's `voxelsChanged`). */
   | { readonly t: 'changed'; readonly world: string; readonly change: WorldChange }
+  /** Read `world`'s far nodes over its changes again now, those an edit mode holds too (the backend builds them first). */
+  | { readonly t: 'farNow'; readonly world: string }
   /** The page's GPU bytes of drawn chunks (`[cx, cy, cz, bytes]` repeated) of a world or a structure grid (its draw name). */
   | { readonly t: 'drawn'; readonly world: string; readonly bytes: readonly number[]; readonly coarse: number; readonly kits: number }
   /** Where the open scenes' structure objects of `world` place its grids, each with its structure's box (every one; a grid left out is not drawn). */
@@ -52,6 +54,8 @@ export type SceneVoxelsOut =
   | { readonly t: 'problem'; readonly world: string; readonly message: string }
   /** What a world holds (after it settles; tests and the status read it) and its extent (its listed regions' box, metres; null: none listed). */
   | { readonly t: 'state'; readonly world: string; readonly revision: number; readonly resident: number; readonly settled: boolean; readonly bytes: number; readonly grids?: Readonly<Record<string, { readonly resident: number; readonly settled: boolean }>>; readonly extent?: WorldExtent | null; readonly farWalk?: { readonly nodes: number; readonly bytes: number }; readonly rooms?: SceneRoomsState }
+  /** What `world`'s far nodes miss of its changes, whenever that changed. */
+  | { readonly t: 'farView'; readonly world: string; readonly view: FarView }
   /** A pick's answer: the nearest stop (metres along the ray), its world and grid (0: the world grid), or none. */
   | { readonly t: 'picked'; readonly id: number; readonly hit: ScenePickHit | null }
   /** A surface read's answer (null: the world is not open). */

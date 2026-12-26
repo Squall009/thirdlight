@@ -22,6 +22,7 @@ const REASONS: Readonly<Record<(typeof VIEW_ATTACH_CONFLICTS)[number], string>> 
   netTransform: 'its server and the view would both place it',
   socketAttach: 'a socket and the view would both place it',
   characterBody: 'what is held in the view is not pushed aside',
+  walker: 'the view places a held object every step; it does not walk',
   virtualCamera: 'a camera is not held in a view',
 };
 

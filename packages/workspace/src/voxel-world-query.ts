@@ -49,6 +49,7 @@ import {
   chunksPerRegionSide,
   composePropValue,
   composeSurface,
+  gridBoxInWorld,
   GridFrame,
   parseRegionFileName,
   roleTraits,
@@ -87,7 +88,7 @@ import { plantTilesAnswer } from './voxel-plants';
 import { refuse, type OpenWorld, type VoxelWorldError } from './voxel-world-answers';
 import { VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER } from './voxel-world-manifest';
 import { queued } from './voxel-world-open';
-import { gridBoxInWorld, gridCells, worldCells } from './voxel-water';
+import { gridCells, worldCells } from './voxel-water';
 import { columnCounts, readColumns, type ColumnCounts, type ColumnGrid, type ColumnReader } from './voxel-world-columns';
 import type { RegionWorld } from './voxel-world-files';
 import type { VoxelWorlds } from './voxel-worlds';

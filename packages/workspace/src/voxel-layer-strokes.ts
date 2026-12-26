@@ -35,7 +35,7 @@ import { BIOME_LAYER_NAME, biomeLayerPlace, emptyBiomeSettings, LAYER_NAME_MAX, 
 import { layersOver } from './voxel-layer-over';
 import { worldOptions } from './voxel-world-manifest';
 import { changedRefusal } from './voxel-world-open';
-import { ANSWERS_KEPT, NO_CELLS, refuse, type HistoryEntry, type LayerAside, type LayerStack, type OpenWorld, type VoxelCommandApplied, type VoxelCommandResult, type VoxelStepDirection, type VoxelWorldError } from './voxel-world-answers';
+import { ANSWERS_KEPT, NO_CELLS, refuse, type HistoryEntry, type LayerAside, type LayerStack, type OpenWorld, type VoxelCommandApplied, type VoxelCommandResult, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError } from './voxel-world-answers';
 
 /** A layer store's prepared saves, written with the world's staged write. */
 export interface LayerStoreSave {
@@ -55,8 +55,10 @@ export interface LayerStrokeHost {
   waterWorld(w: OpenWorld): Promise<WaterWorld>;
   /** The world's water table (null: none). */
   waterTable(w: OpenWorld): WaterTableSpec | null;
-  /** The far follow of compiled chunks, as after a stroke. */
+  /** The far follow of compiled chunks, as after a stroke (`before`: the world's revision before the change). */
   farAfter(w: OpenWorld, before: number, chunks: ReadonlyArray<readonly [number, number, number]>, batch?: boolean): Promise<VoxelCommandApplied['far']>;
+  /** The media side of the sea's chunks a compile moved: their box and the parts the sea feeds. */
+  seaSide(w: OpenWorld, chunks: ReadonlyArray<readonly [number, number, number]>): VoxelWaterAnswer;
   /** Makes a world without layers a stack, inside its queue (the refusal, or nothing). */
   adopt(w: OpenWorld): Promise<{ ok: false; error: VoxelWorldError } | null>;
   /** The splines writing into the world now, in their objects' id order (the spline layer's source). */
@@ -72,6 +74,24 @@ interface HeldStores {
   listing: string;
   readonly cells: RegionWorld;
   readonly dug: RegionWorld;
+}
+
+/** What a layered change's answer is made of. */
+export interface LayerChangeMade {
+  readonly op: VoxelCommandApplied['op'];
+  readonly requestId: string | null;
+  /** The world's revision before the change's first write. */
+  readonly before: number;
+  readonly stroke: number;
+  readonly cells: number;
+  readonly box: CellBox;
+  readonly boxes: readonly CellBox[];
+  readonly compiled: { readonly compiled: LayerCompiled | null; readonly queued: number };
+  /** The layer it landed on (absent: a layer op). */
+  readonly layer?: number;
+  /** When the change began, and when its layer was written (`performance.now()`). */
+  readonly t0: number;
+  readonly t1: number;
 }
 
 /** What a stroke wrote into the view: the chunks it changed, its cells, its boxes; the kit scene's labels. */
@@ -157,6 +177,7 @@ export class LayerStrokes {
     const stores = this.storesOf(w, l);
     const into = await this.intoStores(stores, view, was, made.chunks);
     if (into.cells.length === 0 && into.dug.length === 0) return refuse('no_change', 'validation', 'the stroke changes no voxel');
+    const before = w.manifest.revision;
     const saved = this.saveStores(w, l, stores);
     if (!saved.ok) {
       stores.cells.undo(into.cells);
@@ -174,7 +195,7 @@ export class LayerStrokes {
     w.history.push({ stroke, id, cells: into.written, box, ...(made.boxes.length > 1 ? { boxes: made.boxes } : {}), parts, materialSwaps, layer: { id: l.id, dug: dugId } });
     // A new edit ends the redo of what was undone before it.
     for (const e of w.redo.splice(0)) await w.undo.drop(e.id);
-    const answer = await this.answer(w, op, requestId, stroke, into.written, box, made.boxes, compiled, l.id, t0, t1);
+    const answer = await this.answer(w, { op, requestId, before, stroke, cells: into.written, box, boxes: made.boxes, compiled, layer: l.id, t0, t1 });
     return this.remember(w, requestId, made.scene === undefined ? answer : { ...answer, scene: made.scene });
   }
 
@@ -321,6 +342,7 @@ export class LayerStrokes {
     const dugBack = inverse(stores.dug, dugRecord);
     stores.cells.undo(cellsRecord);
     stores.dug.undo(dugRecord);
+    const before = w.manifest.revision;
     const saved = this.saveStores(w, l, stores);
     if (!saved.ok) {
       stores.cells.undo(cellsBack);
@@ -332,7 +354,7 @@ export class LayerStrokes {
     const t1 = performance.now();
     const boxes = top.boxes ?? [top.box];
     const compiled = await this.host.compiler.follow(w, stack.findIndex((x) => x.id === l.id), boxes);
-    const answer = await this.answer(w, op, requestId, top.stroke, top.cells, top.box, boxes, compiled, l.id, t0, t1);
+    const answer = await this.answer(w, { op, requestId, before, stroke: top.stroke, cells: top.cells, box: top.box, boxes, compiled, layer: l.id, t0, t1 });
     return this.remember(w, requestId, answer);
   }
 
@@ -354,6 +376,7 @@ export class LayerStrokes {
     if (below !== undefined && (typeof below !== 'number' || !Number.isInteger(below) || below < 0)) return refuse('invalid_args', 'validation', 'below is the id of the layer the new one goes under', '/args/below');
     if (below !== undefined && w.manifest.layers !== undefined && !w.manifest.layers.some((l) => l.id === below)) return refuse('layer_not_found', 'not_found', `the world has no layer ${below}`, '/args/below');
     if (below === 0) return refuse('invalid_args', 'validation', 'nothing goes under the base layer', '/args/below');
+    const revision = w.manifest.revision;
     if (w.manifest.layers === undefined) {
       const adopted = await this.host.adopt(w);
       if (adopted !== null) return adopted;
@@ -371,7 +394,7 @@ export class LayerStrokes {
     const stroke = this.host.nextStroke();
     w.history.push({ stroke, id: await w.undo.put([]), cells: 0, box: { ...NO_CELLS }, parts: 0, materialSwaps: [], stack: { before, after } });
     for (const e of w.redo.splice(0)) await w.undo.drop(e.id);
-    const answer: VoxelCommandApplied = { ok: true, op: 'addVoxelLayer', requestId, world: w.name, revision: w.manifest.revision, far: null, cells: 0, chunks: [], box: { ...NO_CELLS }, parts: 0, materialSwaps: [], files: [], undoable: w.history.length, redoable: w.redo.length, stroke, duplicated: false, ms: { apply: performance.now() - t0, save: 0 }, layers: { queued: 0, layer: id } };
+    const answer = await this.answer(w, { op: 'addVoxelLayer', requestId, before: revision, stroke, cells: 0, box: { ...NO_CELLS }, boxes: [], compiled: { compiled: null, queued: 0 }, layer: id, t0, t1: performance.now() });
     return this.remember(w, requestId, answer);
   }
 
@@ -495,7 +518,11 @@ export class LayerStrokes {
     const was = w.manifest;
     w.manifest = { ...was, layers, nextLayer: Math.max(was.nextLayer ?? 1, s.nextLayer) };
     const out = this.host.save(w);
-    if (out.ok) return null;
+    if (out.ok) {
+      // The revision moved and no compiled chunk with it: what the change compiles after this joins it.
+      void this.host.farAfter(w, was.revision, [], true);
+      return null;
+    }
     if (w.manifest.revision === was.revision) w.manifest = was;
     return out.kind === 'external' ? changedRefusal(w, out.changed) : refuse('write_failed', 'internal', `voxel world ${w.name}: ${out.why}`);
   }
@@ -545,6 +572,7 @@ export class LayerStrokes {
       mkdirSync(dirname(folder.to), { recursive: true });
       renameSync(folder.from, folder.to);
     }
+    const before = w.manifest.revision;
     const refused = this.writeStack(w, target);
     if (refused !== null) {
       if (shift) renameSync(folder.to, folder.from);
@@ -552,7 +580,7 @@ export class LayerStrokes {
     }
     const compiled = boxes.length === 0 ? null : await this.host.compiler.follow(w, Math.max(0, at - 1), boxes);
     if (compiled === null) this.host.compiler.rekey(w);
-    return this.answer(w, op, requestId, stroke, 0, boxRound(boxes), boxes, compiled ?? { compiled: null, queued: 0 }, undefined, t0, performance.now());
+    return this.answer(w, { op, requestId, before, stroke, cells: 0, box: boxRound(boxes), boxes, compiled: compiled ?? { compiled: null, queued: 0 }, t0, t1: performance.now() });
   }
 
   /** What a layer's compiled cells lie in: its files' region columns, or the spline layer's splines' boxes. */
@@ -578,15 +606,16 @@ export class LayerStrokes {
   }
 
   /** A layered change's answer: the compiled chunks it wrote now (followed by the far field), the columns left queued. */
-  async answer(w: OpenWorld, op: VoxelCommandApplied['op'], requestId: string | null, stroke: number, cells: number, box: CellBox, boxes: readonly CellBox[], compiled: { compiled: LayerCompiled | null; queued: number }, layer: number | undefined, t0: number, t1: number): Promise<VoxelCommandApplied> {
-    const c = compiled.compiled;
+  async answer(w: OpenWorld, m: LayerChangeMade): Promise<VoxelCommandApplied> {
+    const { op, requestId, before, stroke, cells, box, boxes, layer } = m;
+    const c = m.compiled.compiled;
     const chunks = c?.chunks ?? [];
-    // A change whose columns are all queued wrote the world's revision with no chunk: the far follow is told (none
-    // gathered), so the compile's batches build on the cache as it was, not find it stale.
-    const far = chunks.length === 0 && compiled.queued === 0 ? null : await this.host.farAfter(w, w.manifest.revision - 1, chunks, chunks.length === 0);
+    // A change that wrote no chunk moved the world's revision all the same (its columns queued, a layer renamed): the
+    // far follow is told, none gathered, so the cache is behind by nothing it lacks and is not built whole for it.
+    const far = await this.host.farAfter(w, before, chunks, chunks.length === 0);
     // A hand edit under a layer that writes where it landed may not show: the answer names those layers.
     const over = layer !== undefined && STROKE_OPS.has(op) ? layersOver(w.dir, w.manifest, layer, boxes.length > 0 ? boxes : [box], this.host.splines(w)) : [];
-    return { ok: true, op, requestId, world: w.name, revision: w.manifest.revision, far, cells, chunks, box, ...(boxes.length > 1 ? { boxes } : {}), parts: c?.parts ?? 0, materialSwaps: c?.materialSwaps ?? [], files: c?.files ?? [], undoable: w.history.length, redoable: w.redo.length, stroke, duplicated: false, ms: { apply: t1 - t0, save: performance.now() - t1 }, layers: { queued: compiled.queued, ...(layer !== undefined ? { layer } : {}), ...(over.length > 0 ? { over } : {}) } };
+    return { ok: true, op, requestId, world: w.name, before, revision: w.manifest.revision, far, cells, chunks, ...(c !== null && c.sea.length > 0 ? { water: this.host.seaSide(w, c.sea) } : {}), box, ...(boxes.length > 1 ? { boxes } : {}), parts: c?.parts ?? 0, materialSwaps: c?.materialSwaps ?? [], files: c?.files ?? [], undoable: w.history.length, redoable: w.redo.length, stroke, duplicated: false, ms: { apply: m.t1 - m.t0, save: performance.now() - m.t1 }, layers: { queued: m.compiled.queued, ...(layer !== undefined ? { layer } : {}), ...(over.length > 0 ? { over } : {}) } };
   }
 
   remember(w: OpenWorld, requestId: string | null, answer: VoxelCommandApplied): VoxelCommandApplied {

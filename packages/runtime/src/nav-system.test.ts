@@ -83,6 +83,20 @@ describe('ctx.nav and the physics world', () => {
     expect(w.listener).toBeNull();
   });
 
+  it('says of no place that nothing is there before the world has been taken in', () => {
+    const w = new World([GROUND, ...WALL]);
+    // Somebody asks about the floor there in the very first step, and goes on asking.
+    const floors = w.nav.walker(0.3, 1.8)!.floors;
+    const told: { readonly known: boolean; readonly floor: boolean }[] = [];
+    w.step(200, () => {
+      const floor = floors.floorNear(-5, 0, 1) >= 0;
+      told.push({ known: floors.has(-1, 0), floor });
+    });
+    expect(told[0]).toEqual({ known: false, floor: false });
+    expect(told.at(-1)).toEqual({ known: true, floor: true });
+    expect(told.every((t) => t.known === t.floor)).toBe(true);
+  });
+
   it('answers that there is nothing to walk on where there is no 3D physics', () => {
     const nav = new NavSystem({ solids: () => undefined, hz: HZ, slopeDeg: 45 });
     const id = nav.api.findPath([0, 0, 0], [1, 0, 0]);

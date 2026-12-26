@@ -47,7 +47,9 @@ four columns:
   it by whole cells, Delete (or the list's delete) removes it.
 
 Each change is one `setComponent` of the structure, one undo step; MCP sends
-the same. When structures were written by an older building generator than
+the same. The building shows as it is now round the camera; its look from far
+away follows when you press **Done**, or **Update now** in the header
+([The distant view](world-editor.md#the-distant-view)). When structures were written by an older building generator than
 the engine's, the column offers **Regenerate all** (below).
 
 ## The `voxelStructure` component
