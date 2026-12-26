@@ -27,7 +27,7 @@ import type { AddedCharacter3D, BodyPlaneChange, CharacterClearanceResult3D, Cha
 
 import { finishLoose, liesStill, lockLoose, LooseBodies, looseBodyDesc, looseProblem3D, refreshWithoutTime } from './bodies3d';
 import { finite, isQuat, isVec3 } from './checks3d';
-import { ALL_BUT_STAND_INS, CollisionGroups } from './groups3d';
+import { ALL_BUT_STAND_INS, CAPSULE_IN_SOLVER, CollisionGroups } from './groups3d';
 import { inPlane, isPlane, lockBody, onPlane, planePose } from './plane3d';
 import { markOneWay, OneWaySweeps, type OneWayShape } from './oneway3d';
 import { characterRoom3D, clearanceAt, type RoomWorld } from './room3d';
@@ -868,7 +868,7 @@ function planeLocks3D(d: PlaneLockParts): Pick<RapierPhysicsPort3D, 'setBodyPlan
 /** A character's capsule collider at its origin + offset and its own Rapier controller, in `world`. */
 function makeCapsule3D(world: RAPIER.World, ch: PhysicsInitConfig3D['character'], tuning: PhysicsInitConfig3D['controller']): { collider: RAPIER.Collider; controller: RAPIER.KinematicCharacterController } {
   // PARENTLESS character collider: moved with setTranslation only (the position is the double kept here).
-  const collider = world.createCollider(RAPIER.ColliderDesc.capsule(ch.halfHeight, ch.radius).setTranslation(ch.position.x + ch.offset.x, ch.position.y + ch.offset.y, ch.position.z + ch.offset.z).setSolverGroups(ALL_BUT_STAND_INS));
+  const collider = world.createCollider(RAPIER.ColliderDesc.capsule(ch.halfHeight, ch.radius).setTranslation(ch.position.x + ch.offset.x, ch.position.y + ch.offset.y, ch.position.z + ch.offset.z).setSolverGroups(CAPSULE_IN_SOLVER));
   const controller = world.createCharacterController(tuning.offsetSkin);
   // Up is +Y (gravity along −Y).
   controller.setUp({ x: 0, y: 1, z: 0 });

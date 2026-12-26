@@ -19,6 +19,7 @@ function controllers(): PlayerControllers {
       curr: () => new Map(),
       currentPhase: () => undefined,
       carry3D: () => [0, 0, 0],
+      ride3D: () => [0, 0, 0],
       flushCollision: () => {},
       countStep: () => {},
       status3D: () => ({ steering: AHEAD, stance: 'stand', yaw: 0 }),

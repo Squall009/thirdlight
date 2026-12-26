@@ -444,6 +444,7 @@ export class RuntimeInstance implements Runtime {
       parkourOf: (id) => this.controllers.parkour(id),
       transformOf: (id) => this.sim.curr.get(id),
       grounded: (id) => this.controllers.grounded(id),
+      rideOf: (id) => this.controllers.ride(id),
       facing: (id) => this.blocks?.facers.facingOf(id) ?? null,
       going: this.chars.going,
       inactive: () => this.entityAccess.inactive(),
@@ -1069,7 +1070,7 @@ export class RuntimeInstance implements Runtime {
     return this.frame.interpolationRate();
   }
 
-  /** The simulation's clock at the moment the last frame draws (what the page plays the clips of characters far away by). */
+  /** The simulation's clock at the moment the last frame draws (what the page draws the fluids' waves at, and plays the clips of characters far away by). */
   get drawnSeconds(): number {
     return drawnSecondsAt(this.sim.stepIndex, this.interpolationAlpha, 1 / this.sim.hz);
   }
@@ -1406,7 +1407,7 @@ export class RuntimeInstance implements Runtime {
     this.modes.beginStep(ordinal);
     this.scenes.beginStep();
     P.begin(S.voxels);
-    this.entities.voxels.beginStep();
+    this.entities.voxels.beginStep(ordinal, this.sim.hz);
     P.end(S.voxels);
     // Bodies outside the rings' collision stand still this step.
     this.chars.suspendBodies();

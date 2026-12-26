@@ -94,6 +94,8 @@ interface ControllerState {
   readonly strength: number;
   /** The speed (m/s) a body that ran into it leaves it with, on its way to the next controller phase (null: none). */
   shove: Readonly<PhysicsVec3> | null;
+  /** m: how far the loose body under it takes it along in this step (null: none does). */
+  ride: Readonly<PhysicsVec3> | null;
   /** m/s: what is left of what pushes and throws gave it along the ground. */
   reels: number;
   /** m: how far along x and z people and things kept it from going in the last step. */
@@ -125,6 +127,8 @@ export interface PlayerControllersHost {
   currentPhase(): SimulationPhase | undefined;
   /** The motion of what a controller stands on this step (and a mover's push). */
   carry3D(id: string): readonly [number, number, number];
+  /** The part of that by which what it stands on or holds takes it along, without what pushes it. */
+  ride3D(id: string): readonly [number, number, number];
   /** Cells written this step collide in this step's sweep (the block layers' colliders on the port). */
   flushCollision(): void;
   /** One more physics step ran. */
@@ -204,6 +208,7 @@ export class PlayerControllers {
       strength: controllerPushOf(controller).pushStrength,
       offsetZ: controllerCapsuleOffsetZ(controller),
       shove: null,
+      ride: null,
       reels: 0,
       keptX: 0,
       keptZ: 0,
@@ -397,7 +402,15 @@ export class PlayerControllers {
     const steering = c?.driven === false ? null : (this.host.status3D(id)?.steering ?? null);
     const { reels, keptX, keptZ } = c ?? { reels: 0, keptX: 0, keptZ: 0 };
     const { hz } = this.host;
-    return { steering: steering === null ? null : { ...heldBack(steering, keptX * hz, keptZ * hz), pushed: reels > REELS }, does: this.doing(id), carry: this.host.carry3D(id), turned: 0 };
+    return { steering: steering === null ? null : { ...heldBack(steering, keptX * hz, keptZ * hz), pushed: reels > REELS }, does: this.doing(id), carry: this.ride(id), turned: 0 };
+  }
+
+  /** m: how far what a controller stands on or holds on to took it along in the last step. */
+  ride(id: string): readonly [number, number, number] {
+    const c = this.byId.get(id);
+    if (c === undefined || c.suspended) return NO_CARRY3;
+    const by = this.host.ride3D(id);
+    return c.ride === null ? by : [by[0] + c.ride.x, by[1] + c.ride.y, by[2] + c.ride.z];
   }
 
   /** Whether something carried a controller in the last step, how fast it rose, how low it is and what its hands did (on a ladder what they do on a wall). */
@@ -539,6 +552,7 @@ export class PlayerControllers {
   private meet(c: ControllerState, move: PhysicsVec3): Readonly<PhysicsVec3> | null {
     const { x, z } = move;
     const met = this.host.meet?.(move, c.push, c.portId) ?? null;
+    c.ride = met?.ride ?? null;
     if (met !== null) {
       move.x += met.move.x;
       // Lifted by the body it stands on, its own fall is cancelled (as on a mover).
@@ -729,6 +743,7 @@ export class PlayerControllers {
       c.last3D = undefined;
       c.fallSpeed3d = 0;
       c.shove = null;
+      c.ride = null;
       c.led = null;
       // It starts standing (the rebuilt world makes its capsule so).
       this.host.resized(id, c.capsule);

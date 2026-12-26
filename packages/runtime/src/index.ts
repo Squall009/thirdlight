@@ -139,6 +139,8 @@ export {
   type Bystander3D,
   type BystanderShove3D,
   type BystanderShoved3D,
+  type FluidAt3D,
+  type FluidRound3D,
   type CharacterPush3D,
   type LooseBodies3D,
   type LooseBodyMoved,

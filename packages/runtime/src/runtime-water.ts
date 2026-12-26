@@ -11,9 +11,13 @@
  * and the gravity bodies) by their lowest point, and the other objects with
  * an `interactor` (what scripts move) by their origin, after the step's physics:
  * in once it is {@link FLUID_EVENT_BAND_M} under the cells' level, out once
- * it is that far over it. The level without waves, so a body bobbing at the
- * surface in a swell does not go in and out. Nothing is saved: after a load
- * an object already in a fluid is reported going in at the first step.
+ * it is that far over it (the level without waves: one that stays where it is
+ * at the surface does not go in and out with each of them). A loose body goes
+ * by its lowest point too, wherever it lies turned, and by the surface with
+ * its waves, which it rides: where the fluid round it is looked up for the
+ * step's physics (`seen`, floating.ts), so only while it moves or somebody is
+ * near. Nothing is saved: after a load an object already in a fluid is
+ * reported going in at the first step.
  */
 import { flatWave, type FluidWaves, type WaveAnswer } from '@thirdlight/project-model';
 import type { LiquidColumnAnswer } from '@thirdlight/voxel';
@@ -49,6 +53,8 @@ export interface WaterSource {
   /** An object's position and its velocity over the last step (undefined: not loaded). */
   positionOf(id: string): readonly number[] | undefined;
   velocityOf(id: string): readonly number[] | undefined;
+  /** Whether physics alone moves an object now: a loose body. */
+  loose(id: string): boolean;
 }
 
 const UP = Object.freeze([0, 1, 0]) as unknown as readonly [number, number, number];
@@ -58,6 +64,9 @@ export class RuntimeWater {
   private readonly tracked = new Map<string, number>();
   /** The followed objects in a fluid now: id → its material. */
   private readonly inside = new Map<string, number>();
+  /** The loose bodies in a fluid (id → its material), and the events they made since the last step. */
+  private readonly bodies = new Map<string, number>();
+  private early: FluidEventRecord[] = [];
   private last: readonly FluidEventRecord[] = Object.freeze([]);
   private merged: { prims: readonly unknown[]; fluid: readonly FluidEventRecord[]; list: readonly unknown[] } | null = null;
   private readonly wave: WaveAnswer = flatWave();
@@ -141,32 +150,59 @@ export class RuntimeWater {
     for (const id of ids) {
       this.tracked.delete(id);
       this.inside.delete(id);
+      this.bodies.delete(id);
     }
   }
 
-  /** After a step's physics: the followed objects that went in or came out (the next step's `events()`). */
+  /** A loose body with its lowest point at (x, low, z), the fluid there and the height of the surface it rides, before a step's physics: what it went into or came out of is told after it. */
+  seen(id: string, at: WaterAt | null, surfaceY: number, x: number, low: number, z: number, speed: () => number, stepIndex: number): void {
+    // One a script had moved until now goes on in the fluid it was in.
+    if (this.inside.size > 0) this.handOver(id, this.inside, this.bodies);
+    const e = this.crossed(this.bodies, id, at, surfaceY, x, low, z, speed, stepIndex);
+    if (e !== null) this.early.push(e);
+  }
+
+  /** An object is no loose body any more: followed in another way it goes on in the fluid it was in, else it is in none. */
+  ashore(id: string): void {
+    if (this.tracked.has(id)) this.handOver(id, this.bodies, this.inside);
+    this.bodies.delete(id);
+  }
+
+  private handOver(id: string, from: Map<string, number>, to: Map<string, number>): void {
+    const material = from.get(id);
+    if (material === undefined) return;
+    from.delete(id);
+    to.set(id, material);
+  }
+
+  /** Whether an object with its lowest point at (x, low, z) went into the fluid there, which begins at `surfaceY`, or came out of the one it was in (`inside`: those who are in one). */
+  private crossed(inside: Map<string, number>, id: string, a: WaterAt | null, surfaceY: number, x: number, low: number, z: number, speed: () => number, stepIndex: number): FluidEventRecord | null {
+    const was = inside.get(id);
+    const level = a === null ? null : surfaceY - low;
+    let type: FluidEventRecord['type'];
+    if (was === undefined && a !== null && level! >= FLUID_EVENT_BAND_M) {
+      inside.set(id, a.material);
+      type = 'fluidEnter';
+    } else if (was !== undefined && (level === null || level <= -FLUID_EVENT_BAND_M)) {
+      inside.delete(id);
+      type = 'fluidLeave';
+    } else return null;
+    return Object.freeze({ type, entity: id, material: a?.material ?? was!, point: Object.freeze([x + 0, a?.surfaceY ?? low, z + 0]) as unknown as readonly [number, number, number], speed: speed() + 0, stepIndex });
+  }
+
+  /** After a step's physics: the loose bodies and the followed objects that went in or came out (the next step's `events()`). */
   step(stepIndex: number): void {
-    let out: FluidEventRecord[] | null = null;
+    const out = this.early;
     for (const [id, bottom] of this.tracked) {
-      const p = this.src.positionOf(id);
+      const p = this.src.loose(id) ? undefined : this.src.positionOf(id);
       if (p === undefined) continue;
       const y = p[1]! - bottom;
       const a = this.at(p[0]!, y + WATER_FOOT_LIFT_M, p[2]!);
-      const was = this.inside.get(id);
-      const level = a === null ? null : a.stillY - y;
-      let type: FluidEventRecord['type'] | null = null;
-      if (was === undefined && a !== null && level! >= FLUID_EVENT_BAND_M) {
-        this.inside.set(id, a.material);
-        type = 'fluidEnter';
-      } else if (was !== undefined && (level === null || level <= -FLUID_EVENT_BAND_M)) {
-        this.inside.delete(id);
-        type = 'fluidLeave';
-      }
-      if (type === null) continue;
-      const v = this.src.velocityOf(id);
-      (out ??= []).push(Object.freeze({ type, entity: id, material: a?.material ?? was!, point: Object.freeze([p[0]! + 0, a?.surfaceY ?? y, p[2]! + 0]) as unknown as readonly [number, number, number], speed: (v?.[1] ?? 0) + 0, stepIndex }));
+      const e = this.crossed(this.inside, id, a, a?.stillY ?? 0, p[0]!, y, p[2]!, () => this.src.velocityOf(id)?.[1] ?? 0, stepIndex);
+      if (e !== null) out.push(e);
     }
-    this.last = out === null ? EMPTY : Object.freeze(out);
+    this.last = out.length === 0 ? EMPTY : Object.freeze(out);
+    if (out.length > 0) this.early = [];
   }
 
   /**
@@ -181,7 +217,7 @@ export class RuntimeWater {
     return list;
   }
 
-  /** The followed objects in a fluid now (id → its material), in the order they went in. */
+  /** The followed objects in a fluid now (id → its material), in the order they went in: the loose bodies in one are not among them (`Floating.adrift`). */
   insideNow(): ReadonlyMap<string, number> {
     return this.inside;
   }
@@ -194,6 +230,8 @@ export class RuntimeWater {
   /** A new run: nothing is in a fluid until a step finds it there. */
   reset(): void {
     this.inside.clear();
+    this.bodies.clear();
+    this.early = [];
     this.last = EMPTY;
   }
 }

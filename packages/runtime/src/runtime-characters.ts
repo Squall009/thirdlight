@@ -75,7 +75,7 @@ export interface CharacterHost {
   /** Who plays and what each drives: several players sent to one place stand beside each other, and which characters are copies made for them. */
   readonly players: Pick<RuntimePlayers, 'view' | 'spread' | 'isCopy'>;
   /** The scenes' voxel worlds (their collision streams like the terrains'). */
-  readonly voxels: Pick<RuntimeVoxels, 'ground' | 'api'>;
+  readonly voxels: Pick<RuntimeVoxels, 'ground' | 'api' | 'floating'>;
 }
 
 export class RuntimeCharacters {
@@ -178,6 +178,8 @@ export class RuntimeCharacters {
       startsAsleep: (id) => this.colliders.startsAsleep(id),
       firstPlayer: () => this.controllers.first,
       bystanders: () => this.people.bystanders(),
+      fluids: (speedOf) => host.voxels.floating.before(sim.stepIndex, sim.hz, speedOf),
+      dropped: (id) => host.voxels.floating.forget(id),
       shoved: (id, shove) => this.people.shoved(id, shove),
       struck: (e, weight) => this.people.struck(e, weight),
       stepIndex: () => sim.stepIndex,
@@ -221,6 +223,7 @@ export class RuntimeCharacters {
       curr: () => sim.curr,
       currentPhase: () => sim.currentPhase,
       carry3D: (id) => host.blocks?.carry.of(id) ?? [0, 0, 0],
+      ride3D: (id) => host.blocks?.carry.ride(id) ?? [0, 0, 0],
       flushCollision: () => host.splines.flush(sim.physics3d),
       countStep: () => void (this.physicsSteps += 1),
       status3D: (id) => {

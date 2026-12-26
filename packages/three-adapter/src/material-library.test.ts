@@ -63,6 +63,18 @@ describe('material library', () => {
     expect(lib.animated()).toBe(true);
   });
 
+  it('gives the fluids the running game\'s clock, and the shared one where no game runs', () => {
+    const lib = createMaterialLibrary({ loadTexture: async () => null });
+    const seconds = (): number => lib.fluid.env.time.value as number;
+    lib.tick(40, 2.5);
+    expect(seconds()).toBe(2.5);
+    // Paused: the page's clock runs on, the fluids stand still with the game.
+    lib.tick(41, 2.5);
+    expect(seconds()).toBe(2.5);
+    lib.tick(42);
+    expect(seconds()).toBe(42);
+  });
+
   it('rebuilds when a definition changes and drops a vanished material', () => {
     const lib = createMaterialLibrary({ loadTexture: async () => null });
     lib.setMaterials([RED]);

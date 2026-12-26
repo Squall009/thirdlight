@@ -100,6 +100,8 @@ type FrameRuntime = {
   takeMaterialChanges?: () => MaterialRenderChangeLike[];
   materialSwaps?: () => ReadonlyMap<string, MaterialMappingLike>;
   isPaused?: boolean;
+  /** The simulation's clock at the moment drawn (absent: no game runs, as in the editor's Scene view). */
+  drawnSeconds?: number;
   /** The view on screen: the live camera and what it follows, its auto-exposure and where its target is. */
   cameraView?: () => CameraView | null;
 };
@@ -527,7 +529,7 @@ export class AdapterFrame {
     }
     const library = p.materials.library;
     const seconds = (frameTimeMs() - p.clockStart) / 1000;
-    if (library !== null && library.animated()) library.tick(seconds);
+    if (library !== null && library.animated()) library.tick(seconds, this.rt.drawnSeconds);
     // The sky's clouds on the same clock, along the global wind (still air without materials).
     p.environment.renderer?.driftClouds(seconds, library?.globalWind() ?? STILL_AIR);
   }
