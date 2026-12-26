@@ -1312,7 +1312,10 @@ work for the frames until it is, and where a larger program is on the way the sm
 nothing themselves and take no long task
 (`first-draws.ts`): a draw whose program is not there is left out of the frame, what it stands in for (a batch's or a
 merged cell's members, `STAND_INS_KEY`) drawn in its place, and its program built in the background (hurried
-past `FIRST_DRAW_HURRY_MS`; past `FIRST_DRAW_WAIT_MS` the draw builds it, one at a time). Three keys every lit program
+past `FIRST_DRAW_HURRY_MS`; past `FIRST_DRAW_WAIT_MS` the draw builds it, one at a time). It waits for its textures the
+same way (`first-textures.ts`): three sends all a draw wears in the frame that first draws it, so while a game's frames
+are shown they go ahead of it, as many a frame as the arbiter's `firstTextures` slice holds (one larger than that in a
+frame that sent nothing before it); those of a draw built ahead go before its turn. Three keys every lit program
 by the scene's lights, fog and sky, so a lamp of a new kind or a light that begins to cast makes all of them others. No
 frame waits for that either (`lighting-turns.ts`): what is on the screen goes on being drawn under the lights node it was
 made with, whose key is kept, while the warmer builds the scene's programs for the lights as they are now in the

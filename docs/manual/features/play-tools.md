@@ -310,7 +310,11 @@ most; the diagnostics' `programsAfterReady` names any shader still built
 after ready, by material and pass: the aim is none). A shader the load did not
 foresee is compiled beside the frames, by the graphics driver's own threads:
 what needs it appears a few frames later, and a shadow map drawn without it is
-drawn again; no frame waits. A lamp of a kind the scene did not have (its first
+drawn again; no frame waits. The textures of what is drawn for the first time go
+to the graphics card a few a frame too (about 4 MB at 60 Hz; a larger one in a
+frame of its own), and it appears when it has them: many new objects in one
+frame, as after a quick turn of the camera, come one after the other instead of
+stopping the picture. A lamp of a kind the scene did not have (its first
 area light, its first lamp with a shadow, a cookie or its own light layers)
 makes every lit shader another one: the game goes on with the ones it has while
 the others are built, then the objects change over a few a frame, and the new

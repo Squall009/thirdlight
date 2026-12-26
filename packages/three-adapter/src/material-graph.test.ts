@@ -11,7 +11,7 @@ import { applyGraphNodes, buildGraphMaterial, COMPILER_NODES, compileMaterialGra
 import { createResourceManager } from '@thirdlight/runtime';
 
 import { createMaterialLibrary, GRAPH_SURFACE_KEY, MATERIAL_NO_SHADOW_KEY, type MaterialDefLike } from './material-library';
-import { SAMPLED_TEXTURES_KEY } from './texture-streaming';
+import { SAMPLED_TEXTURES_KEY } from './material-textures';
 
 const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 const env = (fns: MaterialFunctionLike[] = [], extra: Partial<GraphCompileEnv> = {}): GraphCompileEnv => ({

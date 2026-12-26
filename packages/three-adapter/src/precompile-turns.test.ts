@@ -1,3 +1,4 @@
+import { frameArbiter } from '@thirdlight/shared';
 import * as THREE from 'three';
 import { mrt, output } from 'three/tsl';
 import { MeshBasicNodeMaterial, type MRTNode, WebGPURenderer } from 'three/webgpu';
@@ -128,6 +129,66 @@ describe('programs built ahead by two compiles', () => {
     expect(atRest(c)).toEqual(rest);
     await again;
     expect(atRest(c)).toEqual(rest);
+  });
+});
+
+describe('the textures of draws built ahead while a game\'s frames are shown', () => {
+  const FRAME_MS = 1000 / 60;
+  afterEach(() => {
+    frameArbiter.held();
+    frameArbiter.setInterval(null);
+  });
+
+  /** A precompile of three draws of one program, each with a picture that takes a frame's share; `frames` frames of a game are drawn meanwhile. */
+  const watched = async (frames: number): Promise<{ sent: number[]; made(): number; job: Promise<void>; quiet(): void }> => {
+    const c = await compiler();
+    const there = new Set<object>();
+    const kept = c.inner._textures as { get(t: object): object };
+    c.inner._textures = { ...kept, has: (t: object) => there.has(t), get: (t: object) => (there.has(t) ? { initialized: true } : kept.get(t)), updateTexture: (t: object) => void there.add(t) };
+    // Three sends what a draw it has the program of wears.
+    c.inner._bindings.updateForRender = (ro) => void there.add((ro as { material: MeshBasicNodeMaterial }).material.map!);
+    const draws = new THREE.Group();
+    for (let i = 0; i < 3; i += 1) {
+      const mesh = c.mesh(`worn ${i}`);
+      (mesh.material as MeshBasicNodeMaterial).map = Object.assign(new THREE.DataTexture(null, 1024, 1024), { needsUpdate: true });
+      draws.add(mesh);
+    }
+    const pacer = buildPacerOf(c.r);
+    let at = 1000;
+    vi.stubGlobal('document', { timeline: { get currentTime() { return at; } } });
+    frameArbiter.setInterval(FRAME_MS);
+    const frame = async (): Promise<void> => {
+      at += FRAME_MS;
+      frameArbiter.beginFrame(at);
+      frameArbiter.shown(at + 1);
+      frameArbiter.endFrame();
+      pacer.frameDrawn(performance.now(), FRAME_MS);
+      await new Promise((go) => setTimeout(go, 2));
+    };
+    await frame();
+    const job = c.compile(draws, null);
+    const sent: number[] = [];
+    for (let i = 0; i < frames; i += 1) {
+      await frame();
+      sent.push(there.size);
+    }
+    return { sent, made: () => Object.keys(c.made).length, job, quiet: () => pacer.quiet() };
+  };
+
+  it('go a few a frame, also where the program is there already', async () => {
+    const w = await watched(60);
+    await w.job;
+    for (const [i, n] of w.sent.entries()) expect(n - (w.sent[i - 1] ?? 0)).toBeLessThanOrEqual(1);
+    expect(w.sent.at(-1)).toBe(3);
+    expect(w.made()).toBe(3);
+  });
+
+  it('hold nothing up once no frame is drawn any more', async () => {
+    const w = await watched(1);
+    expect(w.sent[0]).toBeLessThan(3);
+    w.quiet();
+    await w.job;
+    expect(w.made()).toBe(3);
   });
 });
 

@@ -40,7 +40,7 @@
 import type { SpanCategory } from './profiler';
 
 /** The time slices the arbiter hands out. */
-export const FRAME_SLICE_IDS = ['voxelBatch', 'farSelect', 'voxelDerive', 'voxelEditDerive', 'voxelCollisionAdd', 'staticMerge', 'decalClip', 'surfacePrepare', 'probePlace', 'scenePrep', 'scatterBuild', 'farFinePack', 'voxelCover', 'fluidSettle', 'impostorBake', 'fogWindow', 'farRecolour', 'netSpawn', 'voxelMaterialUpload', 'instanceAttach', 'drawTurn', 'sceneRealize', 'skyLight', 'postStack', 'surfaceTexels', 'probeTiles'] as const;
+export const FRAME_SLICE_IDS = ['voxelBatch', 'farSelect', 'voxelDerive', 'voxelEditDerive', 'voxelCollisionAdd', 'staticMerge', 'decalClip', 'surfacePrepare', 'probePlace', 'scenePrep', 'scatterBuild', 'farFinePack', 'voxelCover', 'fluidSettle', 'impostorBake', 'fogWindow', 'farRecolour', 'netSpawn', 'voxelMaterialUpload', 'instanceAttach', 'drawTurn', 'sceneRealize', 'skyLight', 'postStack', 'surfaceTexels', 'probeTiles', 'firstTextures'] as const;
 export type FrameSliceId = (typeof FRAME_SLICE_IDS)[number];
 
 /** Frame headroom (ms) kept for draw and present when slicing incremental page work. */
@@ -130,7 +130,9 @@ export interface FrameSlice {
  * interval: some 30,000 a millisecond, where a fast GPU has time for hundreds of
  * thousands. The bricks of probes whose light changed, 5 %: a fast GPU lights
  * thousands of probes in a frame, whose bricks made and sent with them were two
- * frames' time of the page.
+ * frames' time of the page. The textures of what is drawn for the first time,
+ * 12 % (4 MiB at 60 Hz): a turn towards a street nobody had looked at yet sent
+ * all that its houses wear in one frame.
  */
 export const FRAME_SLICE_DEFAULTS: Readonly<Record<FrameSliceId, FrameSlice>> = Object.freeze({
   voxelBatch: Object.freeze({ category: 'voxelApply', thread: 'page', share: 0.25 }),
@@ -159,6 +161,7 @@ export const FRAME_SLICE_DEFAULTS: Readonly<Record<FrameSliceId, FrameSlice>> = 
   postStack: Object.freeze({ category: 'render', thread: 'page', share: 0.12 }),
   surfaceTexels: Object.freeze({ category: 'lighting', thread: 'page', share: 0.1 }),
   probeTiles: Object.freeze({ category: 'lighting', thread: 'page', share: 0.05 }),
+  firstTextures: Object.freeze({ category: 'render', thread: 'page', share: 0.12 }),
 } satisfies Record<FrameSliceId, FrameSlice>);
 
 /** A slice as a reader of the arbiter gets it: its milliseconds at the interval it was asked at. */

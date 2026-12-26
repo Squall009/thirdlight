@@ -53,6 +53,7 @@ import * as THREE from 'three';
 import { buildKtx2Subset, ktx2LevelSize, planKtx2Parts, readKtx2Layout, TEXTURE_STREAM_TAIL_PX, type Ktx2Layout, type Ktx2Range } from '@thirdlight/project-model';
 
 import { decodeKtx2, type TexelSize } from './ktx2';
+import { texturesOf } from './material-textures';
 import { planMipLevels, residentBytes, type MipCandidate } from './texture-budget';
 import { updateSceneMatrices } from './scene-matrices';
 import type { TakeTextureRenderer } from './region-texture';
@@ -72,9 +73,6 @@ export interface StreamSource {
   /** The verified bytes of part `index`. */
   read(index: number): Promise<Uint8Array>;
 }
-
-/** Material user data key: textures a node graph samples (they are not material properties). */
-export const SAMPLED_TEXTURES_KEY = 'sampledTextures';
 
 /**
  * Material user data key: textures the material samples in world space, one repeat every `tileMetres` world units
@@ -363,16 +361,6 @@ function uvDensity(g: THREE.BufferGeometry, channel: number): number {
   }
   per.set(channel, density);
   return density;
-}
-
-/** The streamed textures a material draws with (its texture properties, and what a node graph samples). */
-function streamedOf(m: THREE.Material, out: AnyStreamed[]): void {
-  for (const k in m) {
-    const v = (m as unknown as Record<string, unknown>)[k];
-    if (typeof v === 'object' && v !== null && isStreamedTexture(v) && v.stream !== null) out.push(v);
-  }
-  const sampled = (m.userData as Record<string, unknown> | undefined)?.[SAMPLED_TEXTURES_KEY];
-  if (Array.isArray(sampled)) for (const v of sampled) if (isStreamedTexture(v) && v.stream !== null) out.push(v);
 }
 
 /** Levels `first..last` of a stream, decoded from its head and the `parts` read (by their index). */
@@ -691,7 +679,7 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
           let of = byMaterial.get(m);
           if (of === undefined) {
             of = { found: [], mapped: [] };
-            streamedOf(m, of.found);
+            for (const t of texturesOf(m)) if (isStreamedTexture(t) && t.stream !== null) of.found.push(t);
             worldMappedOf(m, of.mapped);
             byMaterial.set(m, of);
           }
