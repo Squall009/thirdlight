@@ -6,7 +6,7 @@
  */
 import { expect } from 'vitest';
 
-import { physics3DConfigOf, type ActionFrame } from '@thirdlight/runtime';
+import { physics3DConfigOf, type ActionFrame, type CameraViewInfo } from '@thirdlight/runtime';
 
 import { stepDigest } from '@thirdlight/game-host';
 
@@ -57,8 +57,8 @@ export interface Run {
   errors: Any[];
   /** The player origin and grounding (1/0) after every step (single mode only). */
   path: number[][];
-  /** The player after a step (single mode only; the settle steps a run begins with are not recorded): its origin, whether it stands on something, its stance and height as scripts read them. */
-  at(step: number): { x: number; y: number; z: number; grounded: boolean; stance: string; height: number };
+  /** The player after a step (single mode only; the settle steps a run begins with are not recorded): its origin, whether it stands on something, its stance, height and facing (degrees) as scripts read them, and the view. */
+  at(step: number): { x: number; y: number; z: number; grounded: boolean; stance: string; height: number; facing: number; view: CameraViewInfo };
 }
 
 /** Run a scene with a recorded input until `steps` steps executed. */
@@ -78,7 +78,7 @@ export async function runScene(mode: Mode, scene: { snapshot: Any; physics: Any 
       const c = rt.controllers.result('player-0001');
       if (c !== undefined) path.push([c.position.x, c.position.y, c.position.z, c.grounded ? 1 : 0]);
       const state = rt.controllers.characterState('player-0001');
-      if (c !== undefined && state !== undefined) states.set(step - 1, { ...c.position, grounded: c.grounded, stance: state.stance, height: state.height });
+      if (c !== undefined && state !== undefined) states.set(step - 1, { ...c.position, grounded: c.grounded, stance: state.stance, height: state.height, facing: state.facing, view: rt.cameraView() });
       return false;
     });
   }

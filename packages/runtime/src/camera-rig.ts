@@ -56,6 +56,21 @@ export function quatFromYawPitch(yawDeg: number, pitchDeg: number, out: Q4 = [0,
   return out;
 }
 
+/** The camera rotation for a yaw, a pitch and a roll (degrees; a positive roll tilts the head to the right): the roll turns about the way it looks. */
+export function quatFromYawPitchRoll(yawDeg: number, pitchDeg: number, rollDeg: number, out: Q4 = [0, 0, 0, 1]): Q4 {
+  quatFromYawPitch(yawDeg, pitchDeg, out);
+  if (rollDeg === 0) return out;
+  const h = (-rollDeg * DEG) / 2;
+  const s = Math.sin(h);
+  const c = Math.cos(h);
+  const [x, y, z, w] = out;
+  out[0] = x * c + y * s;
+  out[1] = y * c - x * s;
+  out[2] = z * c + w * s;
+  out[3] = w * c - z * s;
+  return out;
+}
+
 /** The unit offset from the pivot to a rig camera at yaw/pitch (degrees). */
 export function orbitOffset(yawDeg: number, pitchDeg: number, distance: number, out: V3 = [0, 0, 0]): V3 {
   const y = yawDeg * DEG;

@@ -47,8 +47,34 @@ export type InputBinding =
   // up positive like a stick) or one axis of it (x, y up positive, or the wheel).
   | { kind: 'pointerButton'; button: PointerButtonName; hold?: number }
   | { kind: 'pointerPosition' }
-  | { kind: 'pointerDelta' }
-  | { kind: 'pointerAxis'; axis: PointerAxisName };
+  | { kind: 'pointerDelta'; unit?: PointerUnit }
+  | { kind: 'pointerAxis'; axis: PointerAxisName; unit?: PointerUnit };
+
+/**
+ * What a movement of the pointer counts in. `view` (absent): percent of the
+ * view, the same share of the screen whatever its size, for dragging and
+ * pointing. `pixels`: hundreds of pixels, the same turn for the same
+ * movement of the hand whatever the window's size, for looking around with
+ * the mouse; while the cursor is locked the browser is then asked for the
+ * mouse's own movement, without the system's pointer acceleration.
+ */
+export const POINTER_UNITS = ['view', 'pixels'] as const;
+export type PointerUnit = (typeof POINTER_UNITS)[number];
+
+/** The most an action's value carries in a step, each way: a stick's full push is 1, a movement across a tenth of the view 10. */
+export const MAX_ACTION_VALUE = 10;
+/**
+ * The most hundreds of pixels a pointer movement counted in pixels carries in
+ * a step, each way: a fine mouse flung across the desk passes a thousand
+ * pixels in a frame, and a cut there would turn a quick look short.
+ */
+export const MAX_PIXEL_AMOUNT = 100;
+
+/** An action value kept within what it may carry (`amount` 2: hundreds of pixels). */
+export function clampActionValue(v: number, amount?: 1 | 2): number {
+  const most = amount === 2 ? MAX_PIXEL_AMOUNT : MAX_ACTION_VALUE;
+  return v > most ? most : v < -most ? -most : v;
+}
 
 /** The pointer buttons an action binds. */
 export type PointerButtonName = 'left' | 'right' | 'middle';
@@ -215,6 +241,8 @@ const BINDING_KEYS: Record<InputBinding['kind'], readonly string[]> = {
   pointerDelta: [],
   pointerAxis: ['axis'],
 };
+/** The binding kinds whose movement counts in a unit ({@link POINTER_UNITS}). */
+export const UNIT_BINDING_KINDS = ['pointerDelta', 'pointerAxis'] as const;
 /** Which bindings fit which action type. */
 const FITS: Record<InputActionType, readonly InputBinding['kind'][]> = {
   button: ['key', 'gamepadButton', 'pointerButton'],
@@ -286,7 +314,9 @@ export function validateInput(value: unknown, path: string, errors: ModelErrorV2
       if (!FITS[type].includes(kind)) return err(errors, 'field_value', `${bp}/kind`, `a ${kind} binding does not fit a ${type} action`, kind);
       const holdable = (HOLD_BINDING_KINDS as readonly string[]).includes(kind);
       const padded = (PAD_BINDING_KINDS as readonly string[]).includes(kind);
-      for (const k of Object.keys(b)) if (k !== 'kind' && !keys.includes(k) && !(holdable && k === 'hold') && !(padded && k === 'pad')) err(errors, 'field_unexpected', `${bp}/${k}`, `unknown field "${k}"`, k, ['kind', ...keys, ...(holdable ? ['hold'] : []), ...(padded ? ['pad'] : [])].join(', '));
+      const measured = (UNIT_BINDING_KINDS as readonly string[]).includes(kind);
+      for (const k of Object.keys(b)) if (k !== 'kind' && !keys.includes(k) && !(holdable && k === 'hold') && !(padded && k === 'pad') && !(measured && k === 'unit')) err(errors, 'field_unexpected', `${bp}/${k}`, `unknown field "${k}"`, k, ['kind', ...keys, ...(holdable ? ['hold'] : []), ...(padded ? ['pad'] : []), ...(measured ? ['unit'] : [])].join(', '));
+      if (b['unit'] !== undefined && measured && !(POINTER_UNITS as readonly unknown[]).includes(b['unit'])) err(errors, 'field_value', `${bp}/unit`, `unit is one of ${POINTER_UNITS.join(', ')}`, b['unit']);
       if (b['pad'] !== undefined && padded && !(Number.isInteger(b['pad']) && (b['pad'] as number) >= 0 && (b['pad'] as number) < INPUT_PAD_SLOTS)) err(errors, 'field_value', `${bp}/pad`, `pad is a gamepad slot 0–${INPUT_PAD_SLOTS - 1}`, b['pad']);
       if (b['hold'] !== undefined && holdable && !(typeof b['hold'] === 'number' && Number.isFinite(b['hold']) && b['hold'] >= INPUT_HOLD_MIN && b['hold'] <= INPUT_HOLD_MAX)) err(errors, 'field_value', `${bp}/hold`, `hold is the seconds to hold, in [${INPUT_HOLD_MIN}, ${INPUT_HOLD_MAX}]`, b['hold']);
       if (kind === 'pointerButton' || kind === 'pointerAxis') {

@@ -18,6 +18,7 @@
  * Deterministic replays do not go through here: a recorded input (a replay,
  * the MCP input exercise) is per step and runs in the worker as recorded.
  */
+import { clampActionValue } from '@thirdlight/project-model/input';
 import { mergeInputStatus, upgradeActionFrameV1, type ActionFrame, type ActionSource, type ActionValue, type JumpPhase, type PointerSample } from '@thirdlight/runtime';
 
 /**
@@ -30,7 +31,6 @@ export function continuePointer(p: PointerSample): PointerSample {
   return { x: p.x, y: p.y, ...(p.buttons !== undefined ? { buttons: p.buttons } : {}), ...(p.over !== undefined ? { over: p.over } : {}), ...(p.locked !== undefined ? { locked: p.locked } : {}), ...(p.overUi !== undefined ? { overUi: p.overUi } : {}) };
 }
 
-const clamp10 = (v: number): number => (v > 10 ? 10 : v < -10 ? -10 : v);
 const q4 = (v: number): number => {
   const r = Math.round(v * 1e4) / 1e4;
   return r === 0 ? 0 : r;
@@ -40,9 +40,9 @@ const q4 = (v: number): number => {
 export function mergePointer(a: PointerSample | undefined, b: PointerSample | undefined): PointerSample | undefined {
   if (a === undefined) return b;
   if (b === undefined) return a;
-  const dx = q4(clamp10((a.dx ?? 0) + (b.dx ?? 0)));
-  const dy = q4(clamp10((a.dy ?? 0) + (b.dy ?? 0)));
-  const wheel = q4(clamp10((a.wheel ?? 0) + (b.wheel ?? 0)));
+  const dx = q4(clampActionValue((a.dx ?? 0) + (b.dx ?? 0)));
+  const dy = q4(clampActionValue((a.dy ?? 0) + (b.dy ?? 0)));
+  const wheel = q4(clampActionValue((a.wheel ?? 0) + (b.wheel ?? 0)));
   const pressed = (a.pressed ?? 0) | (b.pressed ?? 0);
   const released = (a.released ?? 0) | (b.released ?? 0);
   return {
@@ -62,7 +62,7 @@ export function mergePointer(a: PointerSample | undefined, b: PointerSample | un
 
 /** An action value that is an amount per sample (`i`) without its amount — what a further step of the same sample sees. */
 function spent(a: ActionValue, p: JumpPhase): ActionValue {
-  return { v: 0, ...(a.x !== undefined ? { x: 0 } : {}), ...(a.y !== undefined ? { y: 0 } : {}), p, i: 1 };
+  return { v: 0, ...(a.x !== undefined ? { x: 0 } : {}), ...(a.y !== undefined ? { y: 0 } : {}), p, i: a.i ?? 1 };
 }
 
 /** The phase a held input has on the next step when nothing new happened. */
@@ -80,7 +80,7 @@ export function continueFrame(f: ActionFrame): ActionFrame {
       const a = f.actions[name]!;
       const p = continuePhase(a.p);
       // A per-sample amount (pointer movement, wheel) is spent on the first step.
-      if (a.i === 1) actions[name] = a.v === 0 && (a.x ?? 0) === 0 && (a.y ?? 0) === 0 && p === a.p ? a : spent(a, p);
+      if (a.i !== undefined) actions[name] = a.v === 0 && (a.x ?? 0) === 0 && (a.y ?? 0) === 0 && p === a.p ? a : spent(a, p);
       else actions[name] = p === a.p ? a : { v: a.v, ...(a.x !== undefined ? { x: a.x } : {}), ...(a.y !== undefined ? { y: a.y } : {}), p };
     }
     out.actions = actions;
@@ -137,11 +137,11 @@ export class TickInputSource implements ActionSource {
         const prev = p.actions?.[name];
         // Per-sample amounts of two samples before one step add up.
         const a: ActionValue =
-          a0.i === 1 && prev?.i === 1
-            ? { v: q4(clamp10(a0.v + prev.v)), ...(a0.x !== undefined ? { x: q4(clamp10(a0.x + (prev.x ?? 0))) } : {}), ...(a0.y !== undefined ? { y: q4(clamp10(a0.y + (prev.y ?? 0))) } : {}), p: a0.p, i: 1 }
+          a0.i !== undefined && prev?.i === a0.i
+            ? { v: q4(clampActionValue(a0.v + prev.v, a0.i)), ...(a0.x !== undefined ? { x: q4(clampActionValue(a0.x + (prev.x ?? 0), a0.i)) } : {}), ...(a0.y !== undefined ? { y: q4(clampActionValue(a0.y + (prev.y ?? 0), a0.i)) } : {}), p: a0.p, i: a0.i }
             : a0;
         const m = prev !== undefined ? mergePhase(prev.p, a.p) : { now: a.p, then: null };
-        actions[name] = m.now === a.p ? a : { v: a.v, ...(a.x !== undefined ? { x: a.x } : {}), ...(a.y !== undefined ? { y: a.y } : {}), p: m.now, ...(a.i === 1 ? { i: 1 as const } : {}) };
+        actions[name] = m.now === a.p ? a : { v: a.v, ...(a.x !== undefined ? { x: a.x } : {}), ...(a.y !== undefined ? { y: a.y } : {}), p: m.now, ...(a.i !== undefined ? { i: a.i } : {}) };
         if (m.then !== null) owed.set(name, m.then);
       }
       merged.actions = actions;
@@ -168,7 +168,7 @@ export class TickInputSource implements ActionSource {
       const actions = { ...next.actions };
       for (const [name, p] of this.owedActions) {
         const a = actions[name];
-        if (a !== undefined) actions[name] = { v: a.v, ...(a.x !== undefined ? { x: a.x } : {}), ...(a.y !== undefined ? { y: a.y } : {}), p, ...(a.i === 1 ? { i: 1 as const } : {}) };
+        if (a !== undefined) actions[name] = { v: a.v, ...(a.x !== undefined ? { x: a.x } : {}), ...(a.y !== undefined ? { y: a.y } : {}), p, ...(a.i !== undefined ? { i: a.i } : {}) };
       }
       next.actions = actions;
       this.owedActions = null;

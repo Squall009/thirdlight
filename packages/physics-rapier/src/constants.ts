@@ -87,6 +87,16 @@ export const REST_SETTLE_TOLERANCE = 1e-3 as const;
 export const SKIN_LIFT_MARGIN = 1e-4 as const;
 
 /**
+ * Walking over flat ground (`groundWalk`): how much a step across may differ
+ * from what the ground's face makes of it before it is swept again, how far
+ * apart (m) two faces are the same ground, and how far over its height (m) a
+ * character is there within rounding.
+ */
+export const WALK_TOLERANCE = 1e-3 as const;
+export const SAME_GROUND = 1e-3 as const;
+export const GROUND_ROUNDING = 1e-6 as const;
+
+/**
  * Level ground: a contact whose normal points up at least this much. A
  * grounded character that touched it, and nothing steeper than it walks up,
  * has its way across free: one that got less than this share of it was

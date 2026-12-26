@@ -1,4 +1,4 @@
-# Types (FluidField to PostConfig)
+# Types (FluidField to PointerUnit)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -547,8 +547,8 @@ type InputBinding =
   // up positive like a stick) or one axis of it (x, y up positive, or the wheel).
   | { kind: 'pointerButton'; button: PointerButtonName; hold?: number }
   | { kind: 'pointerPosition' }
-  | { kind: 'pointerDelta' }
-  | { kind: 'pointerAxis'; axis: PointerAxisName };
+  | { kind: 'pointerDelta'; unit?: PointerUnit }
+  | { kind: 'pointerAxis'; axis: PointerAxisName; unit?: PointerUnit };
 ```
 
 <a id="type-input-config"></a>
@@ -1577,6 +1577,23 @@ interface PlaneLock {
 }
 ```
 
+<a id="type-pointer-units"></a>
+### POINTER_UNITS
+
+Declared in `packages/project-model/src/input.ts`.
+
+```ts
+/**
+ * What a movement of the pointer counts in. `view` (absent): percent of the
+ * view, the same share of the screen whatever its size, for dragging and
+ * pointing. `pixels`: hundreds of pixels, the same turn for the same
+ * movement of the hand whatever the window's size, for looking around with
+ * the mouse; while the cursor is locked the browser is then asked for the
+ * mouse's own movement, without the system's pointer acceleration.
+ */
+const POINTER_UNITS: readonly ["view", "pixels"];
+```
+
 <a id="type-pointer-axis-name"></a>
 ### PointerAxisName
 
@@ -1597,27 +1614,11 @@ Declared in `packages/project-model/src/input.ts`.
 type PointerButtonName = 'left' | 'right' | 'middle';
 ```
 
-<a id="type-post-config"></a>
-### PostConfig
+<a id="type-pointer-unit"></a>
+### PointerUnit
 
-Declared in `packages/project-model/src/materials.ts`.
+Declared in `packages/project-model/src/input.ts`.
 
 ```ts
-interface PostConfig {
-  toneMapping?: 'none' | 'aces' | 'agx' | 'neutral';
-  exposure?: number;
-  bloom?: { enabled: boolean; strength?: number; radius?: number; threshold?: number };
-  /**
-   * Colour grading. Lift (raises the blacks, −0.5–0.5, default 0),
-   * gamma (mid-tones, 0.2–5, default 1: >1 brightens) and gain (scales the
-   * whites, 0–4, default 1) — the defaults leave the image unchanged.
-   */
-  grading?: { contrast?: number; saturation?: number; brightness?: number; tint?: string; lut?: string; lift?: number; gamma?: number; gain?: number };
-  vignette?: { enabled: boolean; darkness?: number; offset?: number };
-  ssao?: { enabled: boolean; radius?: number; intensity?: number };
-  /** Depth of field: `followTarget` focuses on what the live camera follows or looks at, and at `focus` metres where it has no target. */
-  dof?: { enabled: boolean; focus?: number; followTarget?: boolean; aperture?: number; maxBlur?: number };
-  /** `taau`: temporal upscaling (WebGPU in Play and exports; SMAA in its place elsewhere). */
-  antialias?: AntialiasKind;
-}
+type PointerUnit = (typeof POINTER_UNITS)[number];
 ```

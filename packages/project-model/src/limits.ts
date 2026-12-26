@@ -36,7 +36,7 @@ export { MAX_INSTANCES, SCENE_LIMITS_V3 } from './types-v3';
 export { ANIMATION_ROLE_KEYS, SURFACE_PRESET_NAMES, SURFACE_PRESETS } from './types-v3';
 export { EVENT_CUE_LIMITS } from './event-cues';
 // The virtual cameras' occlusion modes, defaults and ranges (the MCP docs name them).
-export { CAMERA_EXPOSURE_METERING, CAMERA_OCCLUSION_MODES, VIRTUAL_CAMERA_DEFAULTS, VIRTUAL_CAMERA_LIMITS } from './cameras';
+export { CAMERA_EXPOSURE_METERING, CAMERA_OCCLUSION_MODES, FIRST_PERSON_PITCH_DEFAULTS, VIRTUAL_CAMERA_DEFAULTS, VIRTUAL_CAMERA_LIMITS } from './cameras';
 export { MODE_LIMITS } from './modes';
 export { MAX_ANIMATOR_LAYERS } from './animator';
 export { MATERIAL_DATA_MAX } from './material-graph-kinds';
@@ -90,7 +90,7 @@ export { TIMELINE_LIMITS, TIMELINE_TARGET_TRACKS } from './timelines';
 export { UI_INPUT_KEY_CODES, UI_INPUT_MAX_CHARS, UI_INPUT_MAX_KEYS, UI_LIMITS } from './ui-documents';
 export { MAX_LIGHTMAP_ATLASES, MAX_LIGHTMAP_ENTRIES } from './lighting';
 export { DIALOGUE_LIMITS } from './dialogue';
-export { INPUT_PAD_SLOTS, PAD_BINDING_KINDS } from './input';
+export { INPUT_PAD_SLOTS, PAD_BINDING_KINDS, UNIT_BINDING_KINDS } from './input';
 export { GRAPH_CURVE_LIMITS } from './graph';
 export { INSTANCE_BRUSH_LIMITS, INSTANCE_BRUSH_REACH } from './instance-brush';
 // The deprecated UI engine actions and what replaces them (the editor marks them).

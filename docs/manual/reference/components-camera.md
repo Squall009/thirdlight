@@ -7,7 +7,7 @@ The Camera components. Fields list the stored keys; paths with `[]` are list ite
 <a id="component-virtualCamera"></a>
 ## virtualCamera — Virtual camera
 
-A camera shot the game cuts or blends to: follow/orbit a target, orbit a point in snapped turns, top-down, fixed/look-at, along a rail, or track a target with a dead zone and bounds. The live one is the enabled camera with the highest priority (on a tie the one activated last); it is what the game shows (without one the view holds a default pose and Play warns).
+A camera shot the game cuts or blends to: follow/orbit a target, orbit a point in snapped turns, top-down, fixed/look-at, along a rail, track a target with a dead zone and bounds, or through a character's eyes. The live one is the enabled camera with the highest priority (on a tie the one activated last); it is what the game shows (without one the view holds a default pose and Play warns).
 
 - Category: Camera
 - Added: from "+ Add component", starting as `{"rig":"follow"}`
@@ -17,11 +17,11 @@ A camera shot the game cuts or blends to: follow/orbit a target, orbit a point i
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `rig` | enum: `follow`, `orbitPoint`, `topDown`, `fixed`, `rail`, `track` | `"follow"` |  | **Rig.** How the camera moves: follow/orbit a target, orbit a point, straight down onto the target, fixed where it is placed, along a camera path, or track a target without turning (dead zone, bounds). (required; scripts read; choices: `follow` = Follow / orbit, `orbitPoint` = Orbit a point, `topDown` = Top-down, `fixed` = Fixed / look-at, `rail` = Rail (path), `track` = Track (dead zone)) |
+| `rig` | enum: `follow`, `orbitPoint`, `topDown`, `fixed`, `rail`, `track`, `firstPerson` | `"follow"` |  | **Rig.** How the camera moves: follow/orbit a target, orbit a point, straight down onto the target, fixed where it is placed, along a camera path, track a target without turning (dead zone, bounds), or through the target's eyes. (required; scripts read; choices: `follow` = Follow / orbit, `orbitPoint` = Orbit a point, `topDown` = Top-down, `fixed` = Fixed / look-at, `rail` = Rail (path), `track` = Track (dead zone), `firstPerson` = First person) |
 | `priority` | int | `0` | -1000 – 1000, step 1 | **Priority.** The enabled camera with the highest priority is live (on a tie: the one activated last, then the first in the scene). (scripts read) |
 | `enabled` | bool | `true` |  | **Enabled at start.** Takes part from the start; scripts activate and deactivate cameras (ctx.camera). (scripts read) |
 | `target` | object id, any scene |  |  | **Target.** The object it follows, circles or looks at (none: the rig centres on where the camera is placed; fixed and rail cameras look ahead). (scripts read) |
-| `targetOffset` | vec3 [x, y, z] | `[0,0,0]` | -1000 – 1000, step 0.1, m | **Target offset.** Added to the target's position (e.g. a character's head height). (scripts read) |
+| `targetOffset` | vec3 [x, y, z] | `[0,0,0]` | -1000 – 1000, step 0.1, m | **Target offset.** Added to the target's position (e.g. a character's head height); first person: added to the eyes, turned with the view (+Z ahead). (scripts read) |
 | `distance` | number | `5` | 0.1 – 10000, step 0.5, m | **Distance.** How far from the target (or point) it sits; top-down: the height above it. (applies when `rig` is `follow` or `orbitPoint` or `topDown`; scripts read) |
 | `minDistance` | number | `0.5` | 0 – 10000, step 0.1, m | **Min distance.** The closest it zooms (a wall pulls it in closer when it must: it never sits inside one). (applies when `rig` is `follow` or `orbitPoint`; scripts read) |
 | `maxDistance` | number | `100` | 0.1 – 10000, step 1, m | **Max distance.** The farthest it zooms out. (applies when `rig` is `follow` or `orbitPoint`; scripts read) |
@@ -29,17 +29,31 @@ A camera shot the game cuts or blends to: follow/orbit a target, orbit a point i
 | `pitch` | number | `20` | -89 – 90, step 1, deg | **Pitch.** How far above the target it looks down (negative: from below). (applies when `rig` is `follow` or `orbitPoint`; scripts read) |
 | `pitchMin` | number | `-30` | -89 – 90, step 1, deg | **Pitch min.** The lowest a player tilts it. (applies when `rig` is `follow` or `orbitPoint`; scripts read) |
 | `pitchMax` | number | `80` | -89 – 90, step 1, deg | **Pitch max.** The highest a player tilts it. (applies when `rig` is `follow` or `orbitPoint`; scripts read) |
-| `yawAction` | string, identifier, 1–32 chars |  |  | **Turn action.** An input action (axis) that turns it around the target (a 2D axis: x turns, y tilts). (applies when `rig` is `follow`; scripts read; format identifier) |
-| `pitchAction` | string, identifier, 1–32 chars |  |  | **Tilt action.** An input action (axis) that tilts it. (applies when `rig` is `follow` or `orbitPoint`; scripts read; format identifier) |
-| `rotateSpeed` | number | `120` | 0 – 1440, step 10, deg | **Turn speed.** Turning and tilting speed at full input (degrees per second). (applies when `rig` is `follow` or `orbitPoint`; scripts read) |
+| `yaw` | number |  | -360 – 360, step 5, deg | **Yaw.** The heading it starts with (0: looking toward −Z). Absent: the way its target faces, so a spawn's facing decides. (applies when `rig` is `firstPerson`; scripts read) |
+| `pitch` | number | `0` | -89 – 90, step 1, deg | **Pitch.** How far down it looks at the start (negative: up). (applies when `rig` is `firstPerson`; scripts read) |
+| `pitchMin` | number | `-85` | -89 – 90, step 1, deg | **Pitch min.** How far up it can look (negative). (applies when `rig` is `firstPerson`; scripts read) |
+| `pitchMax` | number | `85` | -89 – 90, step 1, deg | **Pitch max.** How far down it can look. (applies when `rig` is `firstPerson`; scripts read) |
+| `eyeDrop` | number | `0.1` | 0 – 10, step 0.01, m | **Eyes below the top.** How far under the top of its target's capsule the eyes are (the capsule as tall as it is now: crouching lowers them). A target that is no character: its position and the target offset. (applies when `rig` is `firstPerson`; scripts read) |
+| `stepSmoothing` | number | `0.08` | 0 – 2, step 0.01, s | **Step smoothing.** How long the view takes to settle when the ground under its target changes height, on stairs and kerbs (0: at once). (applies when `rig` is `firstPerson`; scripts read) |
+| `showTarget` | bool | `false` |  | **Show target.** Draws the target itself in this view. Off: the eyes are inside its head, so its body is left out (its shadow still falls). (applies when `rig` is `firstPerson`; scripts read) |
+| `yawAction` | string, identifier, 1–32 chars |  |  | **Turn action.** An input action (axis) that turns it (a 2D axis: x turns, y tilts; first person: up looks up). (applies when `rig` is `follow` or `firstPerson`; scripts read; format identifier) |
+| `pitchAction` | string, identifier, 1–32 chars |  |  | **Tilt action.** An input action (axis) that tilts it. (applies when `rig` is `follow` or `orbitPoint` or `firstPerson`; scripts read; format identifier) |
+| `pointerSpeed` | number | `6` | 0 – 360, step 0.5, deg | **Mouse speed.** How far 100 pixels of mouse movement turn it; less while the view is zoomed in, so the picture moves as far. (applies when `rig` is `firstPerson`; scripts read) |
+| `pointerSpeed` | number |  | 0 – 360, step 0.5, deg | **Mouse speed.** How far 100 pixels of mouse movement turn it. Absent: the turn speed, by the share of the view the pointer crossed. (applies when `rig` is `follow`; scripts read) |
+| `rotateSpeed` | number | `120` | 0 – 1440, step 10, deg | **Turn speed.** Turning and tilting speed at full input (degrees per second). (applies when `rig` is `follow` or `orbitPoint` or `firstPerson`; scripts read) |
 | `zoomAction` | string, identifier, 1–32 chars |  |  | **Zoom action.** An input action (axis) that moves it closer (negative) or farther (positive). (applies when `rig` is `follow` or `orbitPoint`; scripts read; format identifier) |
 | `zoomSpeed` | number | `10` | 0 – 1000, step 1, m/s | **Zoom speed.** Zoom speed at full input. (applies when `rig` is `follow` or `orbitPoint`; scripts read) |
+| `leanAction` | string, identifier, 1–32 chars |  |  | **Lean action.** An input action (axis; two keys, for example) that leans the view: negative to the left, positive to the right. (applies when `rig` is `firstPerson`; scripts read; format identifier) |
+| `leanDistance` | number | `0.4` | 0 – 5, step 0.05, m | **Lean distance.** How far to the side a full lean moves the eyes; a wall stops it short. (applies when `rig` is `firstPerson`; scripts read) |
+| `leanAngle` | number | `12` | 0 – 45, step 1, deg | **Lean angle.** How far a full lean tilts the view. (applies when `rig` is `firstPerson`; scripts read) |
+| `leanTime` | number | `0.2` | 0 – 10, step 0.05, s | **Lean time.** How long a full lean takes. (applies when `rig` is `firstPerson`; scripts read) |
+| `collisionRadius` | number | `0.2` | 0 – 5, step 0.05, m | **Lean clearance.** The radius of the sphere moved to the side when it leans: how far the eyes stay from a wall. (applies when `rig` is `firstPerson`; scripts read) |
 | `turnLeftAction` | string, identifier, 1–32 chars |  |  | **Turn left action.** An input action (button): each press turns one step to the left. (applies when `rig` is `orbitPoint`; scripts read; format identifier) |
 | `turnRightAction` | string, identifier, 1–32 chars |  |  | **Turn right action.** An input action (button): each press turns one step to the right. (applies when `rig` is `orbitPoint`; scripts read; format identifier) |
 | `yawStep` | number | `90` | 1 – 180, step 5, deg | **Turn step.** How far one press turns (the yaw snaps to whole steps). (applies when `rig` is `orbitPoint`; scripts read) |
 | `turnTime` | number | `0.25` | 0 – 10, step 0.05, s | **Turn time.** How long a snapped turn takes (0: at once). (applies when `rig` is `orbitPoint`; scripts read) |
 | `point` | vec3 [x, y, z] |  | -1000000 – 1000000, step 0.5, m | **Point.** The world point it circles (absent: the target, else where the camera is placed). (applies when `rig` is `orbitPoint`; Scene handle: point; scripts read) |
-| `occlusion` | enum: `pullIn`, `seeThrough`, `cutAway`, `none` | `"pullIn"` |  | **Occlusion.** Between it and its target: pull in front of colliders (follow rig), see through it (and cut the room over the target), or none. Absent: see through if Rendering → See-through is on, else pull in. (scripts read; choices: `pullIn` = Pull in, `seeThrough` = See through, `cutAway` = Cut away, `none` = None) |
+| `occlusion` | enum: `pullIn`, `seeThrough`, `cutAway`, `none` | `"pullIn"` |  | **Occlusion.** Between it and its target: pull in front of colliders (follow rig), see through it (and cut the room over the target), or none. Absent: see through if Rendering → See-through is on, else pull in. (applies when `rig` is `follow` or `orbitPoint` or `topDown` or `fixed` or `rail` or `track`; scripts read; choices: `pullIn` = Pull in, `seeThrough` = See through, `cutAway` = Cut away, `none` = None) |
 | `collisionRadius` | number | `0.2` | 0 – 5, step 0.05, m | **Collision radius.** The radius of the sphere pulled in: its clearance from walls. (applies when `rig` is `follow` and `occlusion` is `pullIn`; scripts read) |
 | `pullInTime` | number | `0.1` | 0 – 10, step 0.05, s | **Pull-in time.** The time to move in across its whole distance (0: at once); never behind or inside a collider. (applies when `rig` is `follow` and `occlusion` is `pullIn`; scripts read) |
 | `pullHoldTime` | number | `0.3` | 0 – 10, step 0.05, s | **Hold time.** How long it holds once clear, before it eases out. (applies when `rig` is `follow` and `occlusion` is `pullIn`; scripts read) |
@@ -90,8 +104,9 @@ Presets:
 - Top-down: `{"rig":"topDown","distance":15}`
 - Fixed / look-at: `{"rig":"fixed"}`
 - Track (dead zone): `{"rig":"track","deadZone":[2,1,2],"damping":0.2}`
+- First person: `{"rig":"firstPerson"}`
 
-GameObject menu: Cameras → Camera, Cameras → Camera track
+GameObject menu: Cameras → Camera, Cameras → Camera track, Cameras → First person camera
 
 <a id="component-cameraPath"></a>
 ## cameraPath — Camera path

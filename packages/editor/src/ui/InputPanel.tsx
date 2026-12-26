@@ -8,8 +8,9 @@
  * actions shows (and plays with) the defaults.
  *
  * "+ pointer" binds a mouse button, the pointer's position or
- * movement, one movement axis or the wheel (what fits the action type); each
- * map chooses its cursor (free or locked).
+ * movement, one movement axis or the wheel (what fits the action type); a
+ * movement counts in percent of the view or in pixels (looking round with the
+ * mouse); each map chooses its cursor (free or locked).
  *
  * A key, pad button or mouse button binding takes "hold" seconds
  * (hold instead of tap); a gamepad binding may name one pad (each player of
@@ -19,9 +20,9 @@
  *
  * Browser-only (React).
  */
-import { INPUT_PAD_SLOTS, MAX_INPUT_BINDINGS, PAD_BINDING_KINDS } from '@thirdlight/project-model/limits';
+import { INPUT_PAD_SLOTS, MAX_INPUT_BINDINGS, PAD_BINDING_KINDS, UNIT_BINDING_KINDS } from '@thirdlight/project-model/limits';
 import { useEffect, useRef, useState, type JSX } from 'react';
-import type { CursorMode, InputAction, InputActionType, InputBinding, InputConfig } from '@thirdlight/project-model';
+import type { CursorMode, InputAction, InputActionType, InputBinding, InputConfig, PointerUnit } from '@thirdlight/project-model';
 import { EntryName, RefPicker, TEXTURE_KINDS } from './catalog/RefPicker';
 
 interface Props {
@@ -35,6 +36,8 @@ interface Props {
 const HOLDABLE = new Set(['key', 'gamepadButton', 'pointerButton']);
 /** The binding kinds that may name one pad (a co-op player's own). */
 const PADDED = new Set<string>(PAD_BINDING_KINDS);
+/** Whether a binding's movement counts in a unit (the wheel counts its notches). */
+const measured = (b: InputBinding): b is InputBinding & { unit?: PointerUnit } => (UNIT_BINDING_KINDS as readonly string[]).includes(b.kind) && !(b.kind === 'pointerAxis' && b.axis === 'wheel');
 const GLYPH_KEY_RE = /^(?:(?:xbox|playstation|switch|generic):)?[a-z][a-z0-9-]{0,31}(?::[A-Za-z0-9]{1,32})?$/;
 
 export function bindingLabel(b: InputBinding): string {
@@ -130,6 +133,15 @@ export function InputPanel(p: Props): JSX.Element {
       if (j !== i) return b;
       const { pad: _old, ...rest } = b as InputBinding & { pad?: number };
       return (slot === null ? rest : { ...rest, pad: slot }) as InputBinding;
+    });
+    put(a.name, { ...a, bindings });
+  };
+  /** What a pointer movement counts in (percent of the view is the stored default: no field). */
+  const setUnit = (a: InputAction, i: number, unit: PointerUnit): void => {
+    const bindings = a.bindings.map((b, j) => {
+      if (j !== i) return b;
+      const { unit: _old, ...rest } = b as InputBinding & { unit?: PointerUnit };
+      return (unit === 'view' ? rest : { ...rest, unit }) as InputBinding;
     });
     put(a.name, { ...a, bindings });
   };
@@ -266,6 +278,18 @@ export function InputPanel(p: Props): JSX.Element {
                           pad {n + 1}
                         </option>
                       ))}
+                    </select>
+                  )}
+                  {measured(b) && (
+                    <select
+                      className="tl-input tl-input--tiny"
+                      title="What the movement counts in: percent of the view (dragging, pointing), or pixels (looking round: the same movement of the hand turns as far in a window of any size)"
+                      aria-label={`unit for ${bindingLabel(b)} of ${a.name}`}
+                      value={b.unit ?? 'view'}
+                      onChange={(e) => setUnit(a, i, e.target.value as PointerUnit)}
+                    >
+                      <option value="view">% of the view</option>
+                      <option value="pixels">pixels</option>
                     </select>
                   )}
                   <button type="button" aria-label={`remove binding ${bindingLabel(b)} from ${a.name}`} onClick={() => put(a.name, { ...a, bindings: a.bindings.filter((_, j) => j !== i) })}>

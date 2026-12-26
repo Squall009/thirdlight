@@ -298,8 +298,8 @@ attached it and the fewest in between.
 
 A scene can hold **virtual cameras**: shots the game cuts or blends to.
 Add one to any object with **+ Add component → Virtual camera** (Camera
-group; presets: follow/orbit, orbit a point, top-down, fixed), or make one
-with GameObject → Cameras → Camera.
+group; presets: follow/orbit, orbit a point, top-down, fixed, first person),
+or make one with GameObject → Cameras → Camera or First person camera.
 
 **Which camera is live.** The enabled virtual camera with the highest
 **Priority** (on a tie the one activated last, then the first in the scene).
@@ -328,6 +328,57 @@ enabled virtual camera the view holds the default pose (see
   **Smooth**). **Progress** (0–1) is where it starts, **Rail speed** (m/s)
   how fast it rides, **At the end** stop, loop or back and forth. It looks at
   its target, or along the path.
+- **First person** — through the eyes of its target
+  ([below](#a-first-person-view)).
+
+### A first person view
+
+A camera with the rig **First person** looks out of its **Target**: the
+player, or any other character. Its eyes sit **Eyes below the top** (0.1 m)
+under the top of the character's capsule as tall as it is now, so crouching
+and lying down lower them; **Target offset** moves them on, in the
+character's own axes (z ahead). A target that is no character is looked out
+of where it stands, plus the offset.
+
+- **Looking.** The **Turn action** turns the view and the **Tilt action**
+  tilts it (a 2D axis on Turn does both), between **Pitch min** and **Pitch
+  max** (−85 and 85). A mouse turns it by how far it moved, not by how long:
+  **Mouse speed** degrees for 100 pixels (6), the same at any frame rate.
+  Bind the action to the pointer's movement counted in pixels
+  ([Pointer bindings](input.md#pointer-input-and-3d-queries)) and set the
+  map's cursor to locked. A stick or keys turn it at **Turn speed** (degrees
+  a second). Zoomed in (a smaller field of view set by a script), both turn
+  it less, by as much as the picture is enlarged. A follow camera has the
+  Mouse speed too; without one it turns by the pointer as it always did.
+- **Where it looks first.** The way its target faces, unless **Yaw** is set.
+  A spawn, a respawn or a script that places or turns the character turns the
+  view with it.
+- **Walking the way you look.** Turn on the player controller's **Face the
+  view** ([the 3D character](physics.md#the-3d-character)): the character
+  faces where the view looks, so it strafes and walks backwards.
+- **Leaning.** A **Lean action** (a 1D axis: −1 left, 1 right) moves the eyes
+  to the side by **Lean distance** (0.4 m), tilts them by **Lean angle**
+  (12°) and lowers them a little, over **Lean time** (0.2 s). A wall stops
+  the lean where its **Collision radius** (0.2 m) leaves no more room. The
+  character's body stays where it is: what can be hit of it while it leans is
+  the game's to decide (a script reads `ctx.camera.get(id).lean`).
+- **Stairs.** The eyes follow the ground's height over **Step smoothing**
+  (0.08 s), so a stairway reads as a slope; jumps, falls and crouching are
+  not smoothed.
+- **The character itself** is left out of the picture while the view is
+  inside it, with everything below it and what rides on its sockets; its
+  shadow still falls. **Show target** keeps it in the picture (a body
+  whose head is left out by its own model, for example).
+
+Occlusion does not apply: the view is in its target.
+
+`ctx.camera.kick(up, side?, seconds?, roll?)` pushes the view for a moment and
+lets it swing back: a shot's recoil, a blow. Kicks add up, and what a script
+aims through the view (`screenToRay(0.5, 0.5)`, the middle of the screen) goes
+where the kicked view looks. For a recoil the player pulls back down, turn the
+camera itself as well (`ctx.camera.set(id, { pitch })`).
+
+### What stands in a camera's way
 
 **Occlusion** (the camera's **Occlusion** section). Each camera chooses
 what it does about what stands between it and its target:
@@ -419,8 +470,11 @@ reports the mode in `data-tl-depth`.
 **Scripts** (`ctx.camera`, and the Camera nodes of visual scripts):
 `activate(id, {blend?, time?})`, `deactivate(id, …)`, `setPriority`,
 `setTarget`, `set(id, {distance, yaw, pitch, progress, railSpeed, fovY,
-letterbox, point, targetOffset})`, `turn(id, steps)`, `shake(amplitude,
-seconds, frequency?, rotation?, seed?)`, `live()`, `blending()`, `get(id)`,
+letterbox, point, targetOffset, rotateSpeed, pointerSpeed, lean})` (the two
+speeds are what an options menu's sensitivity sets; `lean` holds a first
+person camera's lean, null gives it back to its action), `turn(id, steps)`,
+`shake(amplitude, seconds, frequency?, rotation?, seed?)`, `kick(up, side?,
+seconds?, roll?)`, `live()`, `blending()`, `get(id)`,
 `worldToScreen(position)` and `screenToRay(x, y)` (screen coordinates 0–1
 from the top left, with the aspect of the view the game is drawn in).
 `setSeeThrough({enabled?, subjects?, radius?, softness?, maxFade?,
@@ -453,10 +507,13 @@ and camera path points are Scene handles (one undo step per drag).
 **Observing.** `tl_game_observe` (and `window.__thirdlightObserve()` in an
 export) reports `camera: { live, blend: {from, progress, style} | null,
 position, rotation, fovY, near, far, letterbox, shake, target?, focus?,
-occlusion?, seeThroughLoaded?, seeThrough?, exposure?, autoExposureLoaded? }`
+heading?, leftOut?, occlusion?, seeThroughLoaded?, seeThrough?, exposure?,
+autoExposureLoaded? }`
 while the game has virtual cameras (`target`: what the live camera follows or
 looks at; `focus`: how far along the view that is, `{distance, share}`, with a
 `share` below 1 while the view blends to or from a camera without one;
+`heading`: the way a first person view is turned, without what shakes and
+kicks it; `leftOut`: the objects it is inside of and does not show;
 `occlusion`: the mode of the camera on screen;
 `seeThroughLoaded` while a loaded camera chooses see-through; `seeThrough`
 once a script set it; `exposure`: the auto-exposure on screen, blended —

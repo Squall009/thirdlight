@@ -21,6 +21,7 @@ import type { AutoBatcher } from './batching';
 import type { Precompile } from './environment-nodes';
 import type { GpuTiming } from './gpu-timing';
 import type { IsolationView } from './isolation-view';
+import type { LeftOutView } from './left-out-view';
 import type { LightingTurns } from './lighting-turns';
 import type { LightmapSet } from './lightmaps';
 import type { SceneLights } from './lights-shadows';
@@ -81,6 +82,8 @@ export interface AdapterParts {
   readonly skinPalettes: SkinPalettes | null;
   readonly viewCull: ViewCuller;
   readonly isolation: IsolationView;
+  /** The character a first person view is inside of, left out of the picture. */
+  readonly leftOut: LeftOutView;
   readonly occlusion: OcclusionCuller;
   readonly precompile: PrecompileGate;
   /** The scene's lights as they change under the frames: what is on the screen keeps its programs until the others are built. */

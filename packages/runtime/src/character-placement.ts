@@ -82,6 +82,8 @@ export class CharacterPlacement {
   private pendingYaw: number | null = null;
   /** This step's yaw for the controller (null: none was set). */
   private stepYaw: number | null = null;
+  /** It was put somewhere else this step. */
+  private placedNow = false;
   /** The facing (radians about +Y) a script's character_place of this step asked for. */
   private placeYaw: number | null = null;
   /** An arrival (a scene transition's, a start's) waiting for its scene (then the character moves there). */
@@ -140,6 +142,7 @@ export class CharacterPlacement {
     this.restore = null;
     this.pendingYaw = null;
     this.stepYaw = null;
+    this.placedNow = false;
     this.placeYaw = null;
   }
 
@@ -150,9 +153,19 @@ export class CharacterPlacement {
     this.pendingYaw = null;
   }
 
-  /** A new step: no yaw for the controller yet. */
+  /** A new step: no yaw for the controller yet, nothing placed. */
   beginStep(): void {
     this.stepYaw = null;
+    this.placedNow = false;
+  }
+
+  /**
+   * What happened to the character this step besides its own moves (a view
+   * through its eyes goes along): the yaw it was turned to (radians; null: it
+   * was not) and whether it was put somewhere else; null: neither.
+   */
+  get moved(): { readonly yaw: number | null; readonly placed: boolean } | null {
+    return this.stepYaw === null && !this.placedNow ? null : { yaw: this.stepYaw, placed: this.placedNow };
   }
 
   /**
@@ -171,8 +184,12 @@ export class CharacterPlacement {
     const [x, y, z] = this.respawn;
     this.respawn = null;
     this.host.place3D(x, y, z);
+    this.placedNow = true;
     // A spawn's yaw turns the character as it is placed.
-    if (this.pendingYaw !== null) this.face3D(this.pendingYaw);
+    if (this.pendingYaw !== null) {
+      this.stepYaw = this.pendingYaw;
+      this.face3D(this.pendingYaw);
+    }
     this.pendingYaw = null;
   }
 
@@ -205,6 +222,7 @@ export class CharacterPlacement {
       }
       const place = intents.characterPlace;
       this.host.place3D(place.x, place.y, place.z);
+      this.placedNow = true;
     }
     this.placeYaw = null;
   }

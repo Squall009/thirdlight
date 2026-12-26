@@ -78,7 +78,8 @@ describe('the 3D character controller (Rapier 3D, recorded input)', () => {
   }, 120_000);
 
   it('a ledge higher than a step is climbed with the ledge climb on, within its height', async () => {
-    const ledge = block('ledge-1', [3, 0.5, 0], [1, 0.5, 2]);
+    // (Long enough that the walk ends on its top, not on its far rim.)
+    const ledge = block('ledge-1', [4, 0.5, 0], [2, 0.5, 2]);
     const off = await walk({}, [ledge], 300);
     expect(off.player.position[0]).toBeLessThan(1.72);
     expect(off.player.position[1]).toBeLessThan(STAND_Y + 0.02);

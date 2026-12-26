@@ -103,6 +103,24 @@ describe('threading mode', () => {
   });
 });
 
+describe('a pointer movement in the worker\'s live input', () => {
+  const look = (x: number, i: 1 | 2) => ({ stepIndex: 0, actions: { look: { v: Math.abs(x), x, y: 0, p: 'none' as const, i } } });
+
+  it('counted in pixels, it adds up over samples without a step, and is spent on the first step', () => {
+    const src = new TickInputSource();
+    for (const x of [12, 9, 0.5]) src.push(look(x, 2));
+    expect(src.sample(1).actions).toEqual({ look: { v: 21.5, x: 21.5, y: 0, p: 'none', i: 2 } });
+    expect(src.sample(2).actions).toEqual({ look: { v: 0, x: 0, y: 0, p: 'none', i: 2 } });
+    // In shares of the view the sum keeps its bound; two samples of different kinds do not add.
+    src.push(look(8, 1));
+    src.push(look(8, 1));
+    expect(src.sample(3).actions!['look']).toMatchObject({ x: 10, i: 1 });
+    src.push(look(8, 1));
+    src.push(look(3, 2));
+    expect(src.sample(4).actions!['look']).toMatchObject({ x: 3, i: 2 });
+  });
+});
+
 describe('the worker\'s live input keeps the second move axis', () => {
   it('a frame\'s moveY reaches every step of its tick and survives a merge; frames without it stay without', () => {
     const src = new TickInputSource();

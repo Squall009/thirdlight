@@ -25,6 +25,7 @@ import {
   INPUT_PAD_SLOTS,
   MAX_INPUT_BINDINGS,
   POINTER_AXES,
+  POINTER_UNITS,
   POINTER_BUTTONS,
 } from './input';
 import { EFFECT_DEFAULTS, EFFECT_LIMITS, EFFECT_PARAMETER_TYPES } from './effects';
@@ -264,6 +265,7 @@ const INPUT: FieldDescriptor = obj('input', 'Input', 'The game\'s actions and th
       int('y', 'Y axis', 'The stick\'s vertical axis index.', { required: true, when: when('kind', 'gamepadStick'), min: 0, max: 7 }),
       enm('button', 'Pointer button', 'The mouse (or pen/touch) button.', POINTER_BUTTONS, { required: true, when: when('kind', 'pointerButton'), default: 'left' }),
       enm('axis', 'Pointer axis', 'The pointer\'s movement along x or y (up positive; percent of the view per step), or the wheel (notches, positive towards the user).', POINTER_AXES, { required: true, when: when('kind', 'pointerAxis'), default: 'x' }),
+      enm('unit', 'Counts in', 'What a movement counts in: percent of the view (dragging, pointing), or hundreds of pixels (looking around: the same movement of the hand turns as far in a window of any size; a locked cursor then reads the mouse without pointer acceleration).', POINTER_UNITS, { when: when('kind', 'pointerDelta', 'pointerAxis'), default: 'view', labels: { view: 'Percent of the view', pixels: 'Pixels' } }),
       // Absent = a tap counts at once; 0.5 s is a deliberate hold most players read as "hold" (a starting value the designer tunes).
       num('hold', 'Hold', 'Hold instead of tap: the binding counts only after it has been held this long.', { when: when('kind', 'key', 'gamepadButton', 'pointerButton'), min: INPUT_HOLD_MIN, max: INPUT_HOLD_MAX, step: 0.05, unit: 's', default: 0.5 }),
       // Absent = the pad the player used last (a one-player game); a co-op game binds each player's actions to their own pad.

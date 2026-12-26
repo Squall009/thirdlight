@@ -27,13 +27,15 @@ export const HIDDEN_BY_ISOLATION = 4;
 export const HIDDEN_BY_OCCLUSION = 8;
 /** A voxel surface drawn with others as one (voxel-ground-pool.ts). */
 export const HIDDEN_BY_POOL = 16;
+/** The view is inside of it: the character a first person camera looks out of (left-out-view.ts). */
+export const HIDDEN_BY_OWN_VIEW = 32;
 
 /**
  * The reasons decided before occlusion culling runs, each frame: a cut-away,
- * the rooms' portals, an edit mode's isolation. They are exact and cheap, so
- * what they hide is never tested against the depth.
+ * the rooms' portals, an edit mode's isolation, a view's own character. They
+ * are exact and cheap, so what they hide is never tested against the depth.
  */
-export const HIDDEN_BEFORE_OCCLUSION = HIDDEN_BY_CUTAWAY | HIDDEN_BY_ROOM | HIDDEN_BY_ISOLATION;
+export const HIDDEN_BEFORE_OCCLUSION = HIDDEN_BY_CUTAWAY | HIDDEN_BY_ROOM | HIDDEN_BY_ISOLATION | HIDDEN_BY_OWN_VIEW;
 
 /** The reasons that hide a mesh from the shadow cameras as well. */
 const HIDDEN_FROM_SHADOWS = HIDDEN_BY_ISOLATION;
