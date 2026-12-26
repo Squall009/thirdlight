@@ -13,7 +13,7 @@ import { VOXEL_SIZE_M } from '../coords';
 import { LIQUID_CLOSED, LIQUID_GROUND, LIQUID_OPEN } from '../liquid-kind';
 import { SHAPE_FULL } from '../record';
 import type { CellBox } from '../stroke';
-import { liquidFlowAt, liquidTopOf, type FlowCells, type FlowField } from './flow';
+import { liquidFlowAt, liquidRuns, liquidTopOf, type FlowCells, type FlowField } from './flow';
 
 /** Metres a second over which a surface sounds as flowing (a slow drift is still water). */
 export const AMBIENT_FLOWING_MS = 0.3;
@@ -40,7 +40,8 @@ export function surfaceSoundsIn(c: FlowCells, f: FlowField | null, box: CellBox,
   const m = VOXEL_SIZE_M;
   const out: SurfaceSoundPoint[] = [];
   const first = (v: number): number => Math.ceil(v / stride) * stride;
-  for (let y = box.minY; y <= box.maxY; y++) for (let x = first(box.minX); x <= box.maxX; x += stride) for (let z = first(box.minZ); z <= box.maxZ; z += stride) {
+  const runs = liquidRuns(c, box);
+  for (let y = box.minY; y <= box.maxY; y++) for (let x = first(box.minX); x <= box.maxX; x += stride) for (const [from, to] of runs(x, y)) for (let z = first(from); z <= to; z += stride) {
     const top = liquidTopOf(c, x, y, z);
     if (top === null) continue;
     const surface = (top / SHAPE_FULL) * m;
