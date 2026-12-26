@@ -157,8 +157,9 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
       { key: 'ui', label: 'UI document', defaultName: 'New UI document' },
       { key: 'uitheme', label: 'UI theme', defaultName: 'New UI theme' },
       { key: 'biome', label: 'Biome', defaultName: 'New biome' },
-      // The engine's ready-made kit: its materials, models and dressings become the project's own items.
+      // The engine's ready-made packs: their materials, models, dressings and effects become the project's own items.
       { key: 'pack:basic-kit', label: 'Basic Kit (ready-made)', defaultName: 'Basic Kit', immediate: true },
+      { key: 'pack:flocks', label: 'Flocks: birds and fish (ready-made)', defaultName: 'Flocks', immediate: true },
     ];
   }, [graphKinds]);
 

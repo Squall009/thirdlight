@@ -58,7 +58,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Shared script function (part 3, from Assets)](graph-behavior-library-3.md) | 14 sections |
 | [Graph: Material graph](graph-material.md) | Material graph, Inputs, Lighting, Maths, Vectors, Textures, Utility, Functions, Output |
 | [Graph: Material function](graph-material-function.md) | Material function, Interface, Inputs, Lighting, Maths, Vectors, Textures, Utility, Functions |
-| [Graph: Particle system](graph-effect.md) | Particle system, Contexts, Spawn, Position, Initialize, Forces, Collision, Over life, Kill, Output, Values, Maths |
+| [Graph: Particle system](graph-effect.md) | 82 sections |
 | [Graph: Dialogue](graph-dialogue.md) | Dialogue, Flow, Lines, Logic, Events |
 | [Limits and defaults](limits.md) | By package |
 | [Limits and defaults: asset-pipeline](limits-asset-pipeline.md) | `inspect-font.ts`, `limits.ts`, `simplify.ts` |
