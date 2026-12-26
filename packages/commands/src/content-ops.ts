@@ -10,7 +10,7 @@
  * workspace: `publishAsset` takes digest-addressed facts only, and behavior
  * **source** publication is refused before any stage/digest work.
  */
-import { ID_RE, canonicalModelCapsule, canonicalModelLod, sceneObjectsAssembled } from '@thirdlight/project-model';
+import { ID_RE, canonicalModelCapsule, canonicalModelLod, isColliderOptionalField, sceneObjectsAssembled } from '@thirdlight/project-model';
 import type { ComponentFollow } from './follow-ops';
 
 import {
@@ -830,7 +830,7 @@ function planComponentWrite(input: OpInput, catalog: ContentDocument, entityId: 
     if (Object.prototype.hasOwnProperty.call(value, f)) {
       // `null` removes an optional field (e.g. v4 camera bounds);
       // the model validation below refuses removing a required one.
-      if (value[f] === null && (isV3Component(component) || (component === 'collider' && (f === 'oneWay' || f === 'layers' || f === 'plane' || f === 'depth')) || component === 'controller' || (component === 'model' && (f === 'piece' || f === 'affectsLighting' || f === 'stamp' || f === 'stampNoCollide')) || ((component === 'box' || component === 'model') && (f === 'castShadow' || f === 'receiveShadow' || f === 'lightLayers' || f === 'localLights' || f === 'decalLayers' || f === 'occluder' || f === 'seeThrough')))) delete candidate[f];
+      if (value[f] === null && (isV3Component(component) || (component === 'collider' && isColliderOptionalField(f)) || component === 'controller' || (component === 'model' && (f === 'piece' || f === 'affectsLighting' || f === 'stamp' || f === 'stampNoCollide')) || ((component === 'box' || component === 'model') && (f === 'castShadow' || f === 'receiveShadow' || f === 'lightLayers' || f === 'localLights' || f === 'decalLayers' || f === 'occluder' || f === 'seeThrough')))) delete candidate[f];
       else candidate[f] = deepClone(value[f]);
       changedFields.push(f);
     }

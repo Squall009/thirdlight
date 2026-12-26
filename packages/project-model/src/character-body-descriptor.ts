@@ -67,7 +67,7 @@ export const characterBody: ComponentDescriptor = {
   ],
   prefab: true,
   rules: [
-    'It has no collider of its own: with a collider on the object, rays hit it and crates bump into it, and players still push it aside.',
+    'It needs no collider: players, other characters and loose objects push it aside with or without one. With one, rays hit it too.',
     'Characters that already overlap when the game starts (two people hugging, a rider) are left as they are until they have come apart.',
   ],
 };

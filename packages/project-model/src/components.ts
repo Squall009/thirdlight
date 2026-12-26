@@ -24,6 +24,7 @@ import {
   withFound,
 } from './validate';
 import type { ModelErrorV2 } from './errors';
+import { COLLIDER_OPTIONAL_FIELDS, isColliderOptionalField } from './collider-fields';
 import { MAX_COLLIDER_EXTENT, colliderShapeParts, limitsError, validateColliderShape } from './collider-shapes';
 import { canonicalPlaneField, planeLockOf, validatePlaneLock } from './plane-lock';
 import { CONTROLLER_PARKOUR_FIELDS, validateControllerParkour } from './controller-parkour';
@@ -278,10 +279,10 @@ export function validateColliderLayers(v: unknown, path: string, errors: ModelEr
   });
 }
 
-/** The collider value without its extras (`oneWay`, `layers`, `plane`, `depth`), for the shape validation. */
+/** The collider value without its optional fields, for the shape validation. */
 export function colliderCore(col: unknown): unknown {
-  if (!isPlainObject(col) || (col['oneWay'] === undefined && col['layers'] === undefined && col['plane'] === undefined && col['depth'] === undefined)) return col;
-  return Object.fromEntries(Object.entries(col).filter(([k]) => k !== 'oneWay' && k !== 'layers' && k !== 'plane' && k !== 'depth'));
+  if (!isPlainObject(col) || !COLLIDER_OPTIONAL_FIELDS.some((k) => col[k] !== undefined)) return col;
+  return Object.fromEntries(Object.entries(col).filter(([k]) => !isColliderOptionalField(k)));
 }
 
 export function validateColliderComponent(c: unknown, path: string, errors: ModelErrorV2[]): void {

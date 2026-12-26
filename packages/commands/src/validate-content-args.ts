@@ -27,7 +27,7 @@ import {
   limitsExceeded,
   settingUnknown,
 } from './errors';
-import { COLLIDER_SHAPE_TYPES, MAX_BEHAVIOR_SOURCE_BYTES, MAX_IMPORT_BYTES, isValidSourcePath, modelCapsuleProblems, modelLodProblems, type ModelCapsule, type ModelLodSettings, type PropertyValue, type SettingsKeySpec, DIGEST_RE } from '@thirdlight/project-model';
+import { COLLIDER_OPTIONAL_FIELDS, COLLIDER_SHAPE_TYPES, MAX_BEHAVIOR_SOURCE_BYTES, MAX_IMPORT_BYTES, isValidSourcePath, modelCapsuleProblems, modelLodProblems, type ModelCapsule, type ModelLodSettings, type PropertyValue, type SettingsKeySpec, DIGEST_RE } from '@thirdlight/project-model';
 import { COMPONENT_FIELD_ORDER } from './v3';
 import { RETIRED_COMPONENTS, SURFACE_PRESET_NAMES } from '@thirdlight/project-model';
 import { retiredOpRefusal } from './retired-format-check';
@@ -786,9 +786,8 @@ function validateSetComponentOne(
     }
   } else if (component === 'collider') {
     const shape = value['shape'];
-    // `oneWay` alone edits the flag (the shape stays).
-    // `layers` alone edits the collision layers, `plane` alone the plane lock, `depth` alone the 2D shapes' depth (the shape stays).
-    if (shape === undefined && (value['oneWay'] !== undefined || value['layers'] !== undefined || value['plane'] !== undefined || value['depth'] !== undefined)) return { ok: true, args: { entityId: args['entityId'], component: component as OwnedComponent, value } };
+    // An optional field alone is edited (the shape stays).
+    if (shape === undefined && COLLIDER_OPTIONAL_FIELDS.some((f) => value[f] !== undefined)) return { ok: true, args: { entityId: args['entityId'], component: component as OwnedComponent, value } };
     if (!isPlainObjectStrict(shape)) {
       return { ok: false, error: fieldType('/args/value/shape', shape, 'object ({ type: "box"|"polygon"|"sphere"|"capsule"|"cylinder"|"convex"|"mesh"|"compound"|"model", ... })') };
     }

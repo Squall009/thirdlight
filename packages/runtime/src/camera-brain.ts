@@ -179,12 +179,16 @@ export type CameraBlendStyle = 'cut' | 'linear' | 'eased';
 export interface CameraWorld {
   /** An entity's world position and rotation (false: not loaded). */
   worldOf(id: string, position: number[], rotation: number[]): boolean;
-  /** The nearest collider along a ray (pull-in's fallback where no sphere is cast); `ignore`: an entity whose colliders do not count. */
-  raycast?(origin: V3, direction: V3, maxDistance: number, ignore?: string | null): { distance: number } | null;
+  /**
+   * The nearest collider along a ray (pull-in's fallback where no sphere is
+   * cast); `ignore`: an entity whose colliders do not count; `pullIn`: what a
+   * follow camera looks past does not either.
+   */
+  raycast?(origin: V3, direction: V3, maxDistance: number, ignore?: string | null, pullIn?: boolean): { distance: number } | null;
   /** How far a sphere moves along a ray before it meets a collider (absent: the ray, less the radius). */
-  castSphere?(origin: V3, direction: V3, radius: number, maxDistance: number, ignore?: string | null): { distance: number } | null;
+  castSphere?(origin: V3, direction: V3, radius: number, maxDistance: number, ignore?: string | null, pullIn?: boolean): { distance: number } | null;
   /** Whether a sphere overlaps any collider. */
-  sphereOverlaps?(center: V3, radius: number, ignore?: string | null): boolean;
+  sphereOverlaps?(center: V3, radius: number, ignore?: string | null, pullIn?: boolean): boolean;
   /** A character's capsule as tall as it is now (null: the object is no character). */
   capsuleOf?(id: string): EyeCapsule | null;
   /** What a placement or a script did to a character this step: the way it was turned to face (radians about +Y; null: it was not) and whether it was put somewhere else (null: neither). */
