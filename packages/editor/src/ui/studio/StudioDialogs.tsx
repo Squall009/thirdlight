@@ -1,7 +1,7 @@
 /**
  * What the editor asks and says about Thirdlight Studio in dialogs: the
- * question before an update that would lose something, what an update could
- * not do, and where Studio is.
+ * question before an update or changed settings would lose something, whose
+ * changed settings are, what an update could not do, and where Studio is.
  *
  * Browser-only (React).
  */
@@ -41,6 +41,59 @@ function Question(p: { ask: Extract<StudioTalk, { kind: 'ask' }>; dialogs: Studi
         )}
         <button className="tl-btn tl-btn--primary" onClick={() => dialogs.goOn('all')}>
           Update {ask.paths.length === 1 ? 'it' : 'all'} anyway
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
+/** What applying would take away. */
+function BeforeApplying(p: { ask: Extract<StudioTalk, { kind: 'apply' }>; dialogs: StudioDialogsModel }): JSX.Element {
+  const { ask, dialogs } = p;
+  return (
+    <Dialog title="Before it is applied" onClose={dialogs.close}>
+      <p>Nothing has been changed yet. With these settings, this would happen:</p>
+      <div className="tl-studio__concern">
+        <ul>
+          {ask.concerns.flatMap((c) => c.lines).map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </div>
+      <div className="tl-dialog__actions">
+        <button className="tl-btn" onClick={dialogs.close}>
+          Cancel
+        </button>
+        <button className="tl-btn tl-btn--primary" onClick={() => dialogs.apply({ ...ask.said, anyway: true })}>
+          Apply anyway
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Whose the change is, when other games have the same asset. */
+function Whose(p: { ask: Extract<StudioTalk, { kind: 'whose' }>; dialogs: StudioDialogsModel }): JSX.Element {
+  const { ask, dialogs } = p;
+  const name = dialogs.nameOf(ask.path);
+  return (
+    <Dialog title={`${name} is in other games too`} onClose={dialogs.close}>
+      <p>
+        Nothing has been changed yet. Studio has one recipe for it, and {ask.games.length === 1 ? 'another game uses' : 'other games use'} that as well: {ask.games.join(', ')}.
+      </p>
+      <ul>
+        <li>For all of them: Studio saves the new settings, and the others see that theirs is out of date. Each is updated there.</li>
+        <li>Only here: it gets settings of its own in this project. Studio and the others keep it as it is.</li>
+      </ul>
+      <div className="tl-dialog__actions">
+        <button className="tl-btn" onClick={dialogs.close}>
+          Cancel
+        </button>
+        <button className="tl-btn" onClick={() => dialogs.apply({ keep: 'game' })}>
+          Only here
+        </button>
+        <button className="tl-btn tl-btn--primary" onClick={() => dialogs.apply({ keep: 'studio' })}>
+          For all of them
         </button>
       </div>
     </Dialog>
@@ -134,6 +187,8 @@ export function StudioDialogs(p: { dialogs: StudioDialogsModel; client: SessionC
   return (
     <>
       {talk?.kind === 'ask' && <Question ask={talk} dialogs={dialogs} />}
+      {talk?.kind === 'apply' && <BeforeApplying ask={talk} dialogs={dialogs} />}
+      {talk?.kind === 'whose' && <Whose ask={talk} dialogs={dialogs} />}
       {talk?.kind === 'report' && <Report report={talk} onClose={dialogs.close} />}
       {dialogs.setting && client !== null && <Setting client={client} onClose={dialogs.closeSetting} />}
     </>

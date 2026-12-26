@@ -10,7 +10,7 @@
  */
 import type { AnimatorEventRecord, BehaviorContext } from '@thirdlight/runtime';
 
-import { TELL, add, clamp, from, length, mix, scattered, seenAt, settle, shoot, sides, smooth, stepOf, timeOf, toward, turn, unit, type Vec3 } from '@lib/combat';
+import { TELL, add, clamp, from, mix, scattered, seenAt, settle, shoot, sides, smooth, stepOf, strike, timeOf, toward, turn, type Vec3 } from '@lib/combat';
 
 export const properties = {
   title: property.string('Rifle', { group: 'Weapon', tooltip: 'What the screen calls it.' }),
@@ -27,6 +27,7 @@ export const properties = {
   range: property.number(150, { min: 1, group: 'Fire', tooltip: 'Metres.' }),
   magazine: property.number(30, { min: 1, step: 1, group: 'Fire', label: 'Rounds in a magazine' }),
   spare: property.number(120, { min: 0, step: 1, group: 'Fire', label: 'Rounds carried' }),
+  loud: property.number(45, { min: 0, group: 'Fire', label: 'Heard from', tooltip: 'Metres a shot carries to the ears of guards; walls take half of it.' }),
 
   aim_place: property.vec3([0, -0.0945, 0.24], { group: 'Aim', label: 'Place at the eye', tooltip: 'Where it is in the view while the player aims, so that the sights are in the middle.' }),
   aim_time: property.number(0.2, { min: 0.01, max: 2, group: 'Aim', tooltip: 'Seconds from the hip to the eye.' }),
@@ -93,6 +94,8 @@ const PATIENCE = 0.13;
 /** Seconds the body keeps aiming after a shot from the hip. */
 const RAISED = 0.7;
 const FIRE_CLIPS = 3;
+/** Metres a strike is heard. */
+const STRIKE_HEARD = 7;
 
 export default {
   instantiate: (_prepared: unknown, it: { properties: Readonly<Record<string, unknown>> }): State => ({
@@ -246,7 +249,8 @@ function fire(s: State, ctx: BehaviorContext, p: Record<string, any>, spread: nu
   const port = seenAt(ctx, add(held, p.port), s.own, view.fovY);
   const feet = ctx.physics.characterState(p.player).position.y - 0.9;
   ctx.effects.play('case', { position: port, params: { velocity: throwOut, floor: [0, feet + 0.006 - port[1], 0] } });
-  shoot(ctx, { origin, way: scattered(direction, spread, ctx.random), damage: p.damage, range: p.range, muzzle: out, past: [p.player] });
+  shoot(ctx, { origin, way: scattered(direction, spread, ctx.random), damage: p.damage, range: p.range, muzzle: out, by: p.player });
+  ctx.senses.noise(origin, p.loud, 'shot', p.player);
   ctx.messages.send(TELL.fired);
   const steady = mix(1, 0.62, s.aim);
   const side = ctx.random.range(-1, 1) * p.drift * steady;
@@ -256,23 +260,13 @@ function fire(s: State, ctx: BehaviorContext, p: Record<string, any>, spread: nu
   s.back = 1;
 }
 
-/** Where a strike lands: the nearest thing before the player, looked for a hand's breadth to every side. */
+/** Where a strike lands. */
 function land(ctx: BehaviorContext, p: Record<string, any>): void {
   const { origin, direction } = ctx.camera.screenToRay(0.5, 0.5);
-  const { right, up } = sides(direction);
-  const ways = [direction, ...[[0.16, 0], [-0.16, 0], [0, -0.16], [0.1, -0.3], [-0.1, -0.3]].map(([x, y]) => unit(add(add(direction, right, x), up, y)))];
-  let best: { hit: { entityId: string; point: Vec3; distance: number }; way: Vec3 } | null = null;
-  for (const way of ways) {
-    const hit = ctx.physics.raycast(origin, way, p.strike_reach, { exclude: [p.player] });
-    // What can be struck down goes before a wall that is a little nearer.
-    if (hit !== null && (best === null || hit.distance < best.hit.distance - 0.05)) best = { hit, way };
-  }
-  if (best === null) return;
-  const { hit, way } = best;
+  if (strike(ctx, origin, direction, p.strike_reach, p.strike_damage, p.player) === null) return;
   sound(ctx, p.strike_sound, 0.8);
+  ctx.senses.noise(origin, STRIKE_HEARD, 'strike', p.player);
   ctx.camera.kick(-0.6, 0.5, 0.18);
-  ctx.body.push(hit.entityId, [way[0] * p.strike_damage * 0.9, way[1] * p.strike_damage * 0.9 + 10, way[2] * p.strike_damage * 0.9], hit.point);
-  ctx.messages.send(TELL.blow, p.strike_damage, hit.entityId);
 }
 
 /** Where it is in the view: between the hip and the eye, swinging with the steps, late after the turning view, out of the way of walls. */

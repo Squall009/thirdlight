@@ -43,19 +43,24 @@ export const studioName = (a: Pick<StudioAsset, 'name'>): string => a.name.repla
 /** What sort of thing it is. */
 export const studioSort = (a: Pick<StudioAsset, 'sort' | 'kind'>): string => (a.sort ?? a.kind).replace(/_/g, ' ');
 
-const size = (bytes: number): string => (bytes >= 2 ** 20 ? `${(bytes / 2 ** 20).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
+/** A file's size as a person reads it. */
+export const fileSize = (bytes: number): string => (bytes >= 2 ** 20 ? `${(bytes / 2 ** 20).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
 /** "2.3 MB, was 2.1 MB": the files an update would write (null: it writes none). */
 export function updateSize(a: StudioAsset): string | null {
   const written = a.files.filter((f) => f.after !== null);
   if (written.length === 0) return null;
   const sum = (side: 'before' | 'after'): number => written.reduce((n, f) => n + (f[side]?.bytes ?? 0), 0);
-  const [is, was] = [size(sum('after')), size(sum('before'))];
+  const [is, was] = [fileSize(sum('after')), fileSize(sum('before'))];
   return is === was || sum('before') === 0 ? is : `${is}, was ${was}`;
 }
 
 const MODEL = /\.glb$/i;
 const PICTURE = /\.(png|jpe?g|webp)$/i;
+
+/** The project's assets that show an asset's models, each with the digest of the new file of its model (null: it has none). */
+export const modelsOf = (a: StudioAsset): { readonly assetId: string; readonly newer: string | null }[] =>
+  a.files.filter((f) => MODEL.test(f.name)).flatMap((f) => f.assetIds.map((assetId) => ({ assetId, newer: a.state === 'changed' ? (f.after?.sha256 ?? null) : null })));
 
 /** The file that shows what is new about an asset: its first new model, else its first new picture (null: nothing to be seen). */
 export function newLook(a: StudioAsset): { readonly file: StudioFile; readonly digest: string; readonly kind: 'model' | 'picture' } | null {
@@ -73,13 +78,20 @@ export function studioPage(url: string, a: Pick<StudioAsset, 'kind' | 'opens'>):
   return a.opens !== null && place !== undefined ? `${url}/#/${place}/${encodeURIComponent(a.opens)}` : `${url}/#/games`;
 }
 
-/** What became of an update, in one sentence (null: nothing was updated). */
-export function updatedLine(report: StudioUpdateReport, names: ReadonlyMap<string, string>): string | null {
+/** What became of an update, or (`applied`) of changed settings, in one sentence (null: nothing was updated). */
+export function updatedLine(report: StudioUpdateReport, names: ReadonlyMap<string, string>, applied = false): string | null {
   const [first] = report.updated;
   if (first === undefined) return null;
   const what = report.updated.length === 1 ? (names.get(first.path) ?? first.path) : `${report.updated.length} assets`;
-  return `${what} ${report.updated.length === 1 ? 'is' : 'are'} up to date. One undo takes it back.`;
+  const now = applied ? 'has its new settings' : report.updated.length === 1 ? 'is up to date' : 'are up to date';
+  return `${what} ${now}. ${report.undo ? 'One undo takes it back.' : applied ? 'They make the same model as before, so nothing in the project changed.' : 'Nothing in the project itself changed by it.'}`;
 }
+
+/** The digest of the file an asset of the project has (undefined: it is none of Studio's). */
+export const fileOf = (view: StudioView | null, assetId: string): string | undefined => view?.items.flatMap((a) => a.files).find((f) => f.assetIds.includes(assetId))?.before?.sha256;
+
+/** The files these assets have in the project, as one text to compare by. */
+export const filesOf = (view: StudioView | null, paths: readonly string[]): string => (view?.items ?? []).filter((a) => paths.includes(a.path)).map((a) => a.files.map((f) => f.before?.sha256).join()).join(';');
 
 /** What an update leaves to say: what could not be updated, and what a person may have to do. */
 export function reportLines(report: StudioUpdateReport, names: ReadonlyMap<string, string>): string[] {

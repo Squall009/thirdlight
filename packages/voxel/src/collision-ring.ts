@@ -15,13 +15,19 @@
  *
  * Inside the ring, a chunk's body follows its draw: the `chunk` event that
  * replaces its draw replaces its body in the same task (the atomic swap of
- * an edit holds for bodies and draws alike). Chunks entering the ring as
+ * an edit holds for bodies and draws alike), once the last of the chunks
+ * told of together is in: a swap over several is one change of the physics
+ * engine's world ({@link CollisionRing.flush}). Chunks entering the ring as
  * the foci move get their bodies on {@link CollisionRing.update}, nearest
- * first and within a main-thread time slice (at least one body a call); chunks
- * leaving lose theirs at once, farthest first. Each body's bytes are
+ * first and within a main-thread time slice (at least one body a call);
+ * chunks leaving lose theirs at once, farthest first. Each body's bytes are
  * registered as the chunk's `collision` part in the stream budget, so
  * physics memory is counted with the voxels and derived data it comes
  * from, and an evicted or unloaded chunk takes its body with it.
+ *
+ * What a chunk collides with is the feed's to say and the bodies' to read
+ * (`S`): its sections joined, for one body a chunk, or apart, for one each
+ * (derived-collision.ts `SectionCollision`).
  */
 import { frameSliceMs } from '@thirdlight/shared';
 
@@ -101,26 +107,28 @@ export function collisionRingBounds(r: Readonly<{ radius: number; height: number
   return Object.freeze({ radius: r.radius, height: r.height, keepRadius: r.radius + hysteresis, keepHeight: r.height + hysteresis });
 }
 
-/** The physics side: builds and drops a chunk's body. */
-export interface CollisionBodies {
+/** The physics side: builds and drops a chunk's body (or its bodies: here one thing). */
+export interface CollisionBodies<S = CollisionSource> {
   /** Replaces the chunk's body with one built from `source`; returns the bytes it costs (0: nothing to collide, no body). */
-  set(key: number, cx: number, cy: number, cz: number, source: CollisionSource): number;
+  set(key: number, cx: number, cy: number, cz: number, source: S): number;
   /** Drops the chunk's body, if any. */
   remove(key: number): void;
+  /** Hands everything set and removed since the last call to the physics engine, as one change of its world (absent: each went at once). */
+  flush?(): void;
 }
 
-/** The streaming side (VoxelStreamer has these). */
-export interface CollisionRingFeed {
+/** The streaming side. */
+export interface CollisionRingFeed<S = CollisionSource> {
   isResident(cx: number, cy: number, cz: number): boolean;
-  /** The chunk's sections joined (null: nothing derived). */
-  joinedChunk(cx: number, cy: number, cz: number): CollisionSource | null;
+  /** What the chunk collides with as it is derived now (null: nothing derived). */
+  collisionOf(cx: number, cy: number, cz: number): S | null;
   setPart(cx: number, cy: number, cz: number, part: string, bytes: number): boolean;
 }
 
-export interface CollisionRingOptions {
+export interface CollisionRingOptions<S = CollisionSource> {
   readonly grid: ChunkGrid;
-  readonly bodies: CollisionBodies;
-  readonly feed: CollisionRingFeed;
+  readonly bodies: CollisionBodies<S>;
+  readonly feed: CollisionRingFeed<S>;
   /** Default: {@link collisionRingBounds}(). */
   readonly bounds?: CollisionRingBounds;
   /**
@@ -166,21 +174,21 @@ export function chunkNearFoci(grid: ChunkGrid, foci: readonly Focus[], cx: numbe
   return false;
 }
 
-export class CollisionRing {
+export class CollisionRing<S = CollisionSource> {
   private current: CollisionRingBounds;
   private readonly grid: ChunkGrid;
-  private readonly bodies: CollisionBodies;
-  private readonly feed: CollisionRingFeed;
+  private readonly bodies: CollisionBodies<S>;
+  private readonly feed: CollisionRingFeed<S>;
   private readonly addMs: number | undefined;
   private foci: readonly Focus[] = [];
   private readonly members = new Map<number, Member>();
-  /** Bodies added and removed since the ring was made. */
+  /** Bodies added and removed since the ring was made (one made again counts in both). */
   adds = 0;
   removes = 0;
   /** Bytes of every body in the ring (what its parts add to the budget). */
   bytes = 0;
 
-  constructor(opts: CollisionRingOptions) {
+  constructor(opts: CollisionRingOptions<S>) {
     this.grid = opts.grid;
     this.bodies = opts.bodies;
     this.feed = opts.feed;
@@ -297,15 +305,21 @@ export class CollisionRing {
 
   /**
    * A chunk's sections took new results (the streamer's `chunk` event, not
-   * shader-only): inside the ring its body is replaced now, from `joined`
-   * when the caller has the join (the draw's), else joined here. Returns
-   * whether the chunk is in the ring (its body replaced or, with nothing to
-   * collide, dropped).
+   * shader-only): inside the ring its body is replaced now, from `source`
+   * when the caller has what it collides with (the draw's join), else from
+   * the feed's. Returns whether the chunk is in the ring (its body replaced
+   * or, with nothing to collide, dropped). After the last of the chunks
+   * told of together, {@link flush}.
    */
-  changed(cx: number, cy: number, cz: number, joined?: CollisionSource | null): boolean {
+  changed(cx: number, cy: number, cz: number, source?: S | null): boolean {
     if (!this.wants(cx, cy, cz) || !this.feed.isResident(cx, cy, cz)) return false;
-    this.place(cx, cy, cz, joined === undefined ? this.feed.joinedChunk(cx, cy, cz) : joined);
+    this.place(cx, cy, cz, source === undefined ? this.feed.collisionOf(cx, cy, cz) : source);
     return true;
+  }
+
+  /** The chunks that changed together are all in: their bodies go to the physics engine as one change. */
+  flush(): void {
+    this.bodies.flush?.();
   }
 
   /**
@@ -322,7 +336,7 @@ export class CollisionRing {
     this.members.delete(key);
   }
 
-  private place(cx: number, cy: number, cz: number, joined: CollisionSource | null): void {
+  private place(cx: number, cy: number, cz: number, source: S | null): void {
     const key = chunkKey(this.grid, cx, cy, cz);
     let m = this.members.get(key);
     if (m === undefined) {
@@ -330,11 +344,17 @@ export class CollisionRing {
       this.members.set(key, m);
     }
     const had = m.bytes > 0;
-    // The part is overwritten below, or cleared when no body follows.
-    if (had) this.drop(key, m, false);
-    const bytes = joined === null ? 0 : this.bodies.set(key, cx, cy, cz, joined);
+    if (had) {
+      // The body it has stands until the bodies put the new one in its place (they may keep what did not change).
+      this.bytes -= m.bytes;
+      m.bytes = 0;
+      this.removes++;
+    }
+    const bytes = source === null ? 0 : this.bodies.set(key, cx, cy, cz, source);
     if (bytes <= 0) {
-      if (had) this.feed.setPart(cx, cy, cz, COLLISION_PART, 0);
+      if (!had) return;
+      if (source === null) this.bodies.remove(key);
+      this.feed.setPart(cx, cy, cz, COLLISION_PART, 0);
       return;
     }
     // Only a resident chunk carries parts: a body the budget cannot count is not kept.
@@ -360,7 +380,8 @@ export class CollisionRing {
    * After the foci moved: bodies of chunks past the keep bounds of every
    * focus are removed (farthest first), then resident chunks within the
    * add bounds that are not in the ring get theirs (nearest first) until
-   * the time slice is spent.
+   * the time slice is spent. Each goes to the physics engine before the
+   * next is made, so the slice counts what it cost there.
    */
   update(): CollisionRingUpdate {
     const b = this.bounds;
@@ -389,9 +410,11 @@ export class CollisionRing {
       if (added > 0 && performance.now() - t0 >= addMs) break;
       done++;
       const before = this.adds;
-      this.place(c.cx, c.cy, c.cz, this.feed.joinedChunk(c.cx, c.cy, c.cz));
+      this.place(c.cx, c.cy, c.cz, this.feed.collisionOf(c.cx, c.cy, c.cz));
+      this.flush();
       added += this.adds - before;
     }
+    this.flush();
     return { added, removed, waiting: entering.length - done };
   }
 

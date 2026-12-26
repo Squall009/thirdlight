@@ -41,7 +41,9 @@ function shove(ctx: BehaviorContext): void {
     const far = Math.hypot(x, z);
     if (far > reach || Math.abs(at[1]! - me.position[1]!) > 1.5 || (x * ax + z * az) / Math.max(far, 0.01) < 0.6) continue;
     const push = Math.min(strength, (ctx.body.get(id)?.weight ?? 0) * top);
-    ctx.body.push(id, [ax * push, 0.15 * push, az * push]);
+    // Things leave the ground a little, so that they do not scrape along it; people and animals stay on their feet.
+    const up = ctx.animator(id) === null ? 0.15 * push : 0;
+    ctx.body.push(id, [ax * push, up, az * push]);
   }
 }
 

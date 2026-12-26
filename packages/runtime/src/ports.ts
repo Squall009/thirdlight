@@ -10,7 +10,7 @@ import type { ParkourMove, PlaneLock } from '@thirdlight/project-model';
 
 import type { LooseBodies3D, LooseBodySpec3D } from './ports-bodies';
 
-export type { BodyKnock3D, BodyMeeting3D, Bystander3D, BystanderShove3D, BystanderShoved3D, CharacterPush3D, LooseBodies3D, LooseBodyMoved, LooseBodySpec3D, LooseBodyState3D, LooseBodyTurn } from './ports-bodies';
+export type { BodyKnock3D, BodyMeeting3D, Bystander3D, BystanderShove3D, BystanderShoved3D, CharacterPush3D, FluidAt3D, FluidRound3D, LooseBodies3D, LooseBodyMoved, LooseBodySpec3D, LooseBodyState3D, LooseBodyTurn } from './ports-bodies';
 
 export interface Vec2 {
   x: number;
@@ -272,6 +272,14 @@ export interface PhysicsQuat {
 /** One static collider of a 3D world (the entity's full transform; root, unit scale). */
 export interface StaticColliderSpec3D {
   entityId: string;
+  /**
+   * What the collider is a piece of, when one thing of the game stands as
+   * several bodies so that a part of it is made again without the rest (a
+   * voxel chunk's or a structure's sections): whatever meets a piece is told
+   * this id. A piece is added and removed, and told of by `solids`, under its
+   * own. Absent: it is a thing of its own.
+   */
+  partOf?: string;
   /**
    * The collider's shape as the port takes it (a resolved
    * `ColliderShape3D` — the entity's scale applied, a model's collision
@@ -561,6 +569,13 @@ export interface PhysicsPort3D {
   /** A loaded / unloaded scene's static colliders (at a step boundary). */
   addStaticColliders?(specs: readonly StaticColliderSpec3D[]): void;
   removeStaticColliders?(entityIds: readonly string[]): void;
+  /**
+   * Takes colliders out and puts others in as one change of the world: no
+   * query sees it between the two, and a change of many costs what a change
+   * of one does beside the shapes it builds. An id may be in both (made
+   * again). Refused, nothing changed (absent: removed and added apart).
+   */
+  replaceStaticColliders?(entityIds: readonly string[], specs: readonly StaticColliderSpec3D[]): void;
   /** What is solid in the world now, and word of what changes (absent: the port does not tell). */
   readonly solids?: SolidBodies3D;
   /**

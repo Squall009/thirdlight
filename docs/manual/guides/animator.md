@@ -8,13 +8,14 @@ setting (layers, bone masks, blend trees, look-at, sockets):
 An **animator controller** is a state machine: **parameters** (float, int,
 bool, trigger), **states** that play a clip or a blend tree, and
 **transitions** with conditions and a crossfade. An object's **Animator**
-component names the controller. The game feeds `speed` (m/s), `grounded`,
+component names the controller. The game feeds `speed` (m/s), `velocityX` and
+`velocityZ` (to its right and forward, negative the other way), `grounded`,
 `velocityY`, `stance` (0 standing, 1 crouched, 2 lying down), a `landed`
 trigger and [what it climbs](../features/climbing.md#animating-it) to an
 animator on a player (or on a model under it) whenever the controller
 defines them. A person or an animal
 [who can be bumped into](../features/physics.md#people-and-animals-you-bump-into)
-gets `speed`, `grounded`, `velocityY` and `landed` too, and a `bumped` trigger
+gets all of these but `stance` and the climbing too, and a `bumped` trigger
 with `bumpX` and `bumpZ`.
 
 ## In the editor
@@ -87,7 +88,7 @@ run states.
   shows **×n** on its wire; the first whose conditions hold wins.
 - **Automatic parameters only reach the animators of players and of objects
   with a character body**, and only the names the controller defines (`speed`,
-  `grounded`, `velocityY` and `landed`; for a player `stance` and four for
+  `velocityX`, `velocityY`, `velocityZ`, `grounded` and `landed`; for a player `stance` and four for
   climbing, for the others `bumped`, `bumpX` and `bumpZ`); the name field of a
   new parameter lists them. Any other object's animator needs a script.
 - **A clip must be one of the model's** (or of an animation-only file set

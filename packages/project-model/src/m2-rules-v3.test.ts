@@ -275,6 +275,8 @@ describe('gameplay settings resolution', () => {
       'audio_voices',
       'music_fade_s',
       'animation_crossfade_s',
+      // How far from a player animators run in every step (m; absent: 60).
+      'animation_range_m',
       // The renderer backend (0 legacy WebGL, 1 auto, 2 WebGPU, 3 WebGL 2).
       'render_backend',
       // Where the simulation runs (1 a worker, 2 the main thread).

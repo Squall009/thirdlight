@@ -109,7 +109,7 @@ export class SceneRooms {
       this.walk = null;
       return;
     }
-    const walk = new WalkGraph(this.streamer, VOXEL_SIZE_M, { stamps: this.channel });
+    const walk = new WalkGraph(this.streamer, VOXEL_SIZE_M, this.channel);
     this.walk = walk;
     this.touchDerived((cx, cy, cz) => walk.touch(cx, cy, cz));
     this.schedule();

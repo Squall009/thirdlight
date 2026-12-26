@@ -1,9 +1,9 @@
 /**
- * Dropping a model asset: the one createEntity a drop issues.
+ * Placing a whole model file: the one createEntity it takes.
  */
 import { describe, expect, it } from 'vitest';
 
-import { parseAssetDrag, planModelDrop, type PieceFacts } from './placement';
+import { planModelDrop, type PieceFacts } from './model-drop';
 
 const piece = (name: string, width: number, collider: PieceFacts['collider'] = null, skinned = false): PieceFacts => ({
   name,
@@ -42,14 +42,5 @@ describe('planModelDrop', () => {
     expect(prop['components']).toBeDefined();
     const hero = planModelDrop({ assetId: 'a', displayName: 'hero', pieces: [piece('hero_rig', 1, null, true)], wholeCollider: BOX, position: [0, 0, 0], parentId: null }).args;
     expect(hero['components']).toBeUndefined();
-  });
-});
-
-describe('parseAssetDrag', () => {
-  it('reads {assetId, piece?} and rejects anything else', () => {
-    expect(parseAssetDrag('{"assetId":"a","piece":"rock"}')).toEqual({ assetId: 'a', piece: 'rock' });
-    expect(parseAssetDrag('{"assetId":"a"}')).toEqual({ assetId: 'a' });
-    expect(parseAssetDrag('{"piece":"rock"}')).toBeNull();
-    expect(parseAssetDrag('nope')).toBeNull();
   });
 });

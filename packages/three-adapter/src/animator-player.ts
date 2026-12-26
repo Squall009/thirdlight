@@ -60,6 +60,8 @@ export interface RenderedNodePose {
 
 export interface AnimatorPlayer {
   apply(pose: AnimatorPoseLike, compose?: boolean): void;
+  /** The pose applied last has a clip of another asset that is not available (yet). */
+  readonly waits: boolean;
   /** A `direct` player: work out where the nodes it {@link places} stand, as posed last, from where the model stands now. */
   place(): void;
   /** Whether it places a node itself (three composes the others), and how many it does. */
@@ -113,11 +115,13 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
   /** The clips of other assets by asset (made again when the asset gives another list) and by clip. */
   const foreign = new Map<string, { readonly list: readonly THREE.AnimationClip[]; readonly byName: Map<string, Source> }>();
   const foreignOrder = new Map<THREE.AnimationClip, number>();
+  let waits = false;
   const sourceOf = (clipAssetId: string, name: string): Source | null => {
     if (clipAssetId === assetId) return own.get(name) ?? null;
     const list = options.clipsOf?.(clipAssetId) ?? null;
     if (list === null) {
       foreign.delete(clipAssetId);
+      waits = true;
       return null;
     }
     let of = foreign.get(clipAssetId);
@@ -218,6 +222,7 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
   const applyClips = (pose: AnimatorPoseLike): void => {
     const layers = pose.layers ?? [];
     taken = 0;
+    waits = false;
     take(-1, pose.clips);
     if (layers.length === 0) sortTakes();
     for (let i = 0; i < layers.length; i += 1) influence[i] = clamp01(layers[i]!.weight) * Math.min(1, take(i, layers[i]!.clips));
@@ -275,6 +280,9 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
       if (!compose) return;
       model.place();
       if (turned.length > 0) root.updateMatrixWorld(true);
+    },
+    get waits() {
+      return waits;
     },
     place: () => model.place(),
     places: (o) => model.has(o),

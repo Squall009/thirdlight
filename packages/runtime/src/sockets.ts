@@ -24,6 +24,8 @@ import type { EntityV3, ModelRig } from '@thirdlight/project-model';
 import type { AnimatorPose } from './animator';
 import { composeMat4, decomposeMat4, invertMat4, mat4, mulMat4, type Mat4 } from '@thirdlight/shared';
 import { finiteVec } from './geometry3';
+import { NodeWay } from './node-way';
+import { poseAhead } from './pose-ahead';
 import { RigPoser } from './rig-pose';
 import type { TransformState } from './types';
 
@@ -41,8 +43,10 @@ export interface SocketHost {
   parentOf(id: string): string | null | undefined;
   /** The component names an entity carries (undefined: not loaded). */
   componentsOf(id: string): readonly string[] | undefined;
-  /** The entity's animator pose now (null: no animator — its model rests). */
+  /** The entity's animator pose (null: no animator — its model rests). */
   poseOf(id: string): AnimatorPose | null;
+  /** s: how long ago a pose was made that is played on (`pose-ahead.ts`; absent: none is). */
+  poseAge?(pose: AnimatorPose): number;
   warn(message: string): void;
 }
 
@@ -53,12 +57,16 @@ export interface SocketAttachment {
 }
 
 interface Attachment {
-  entityId: string;
-  target: string;
-  node: string;
-  offset: Mat4;
+  readonly entityId: string;
+  readonly target: string;
+  readonly node: string;
+  readonly offset: Mat4;
   /** The entity's own transform when it was attached (a snap-back detach restores it). */
-  restore: TransformState;
+  readonly restore: TransformState;
+  /** The target's rig, the node's place in it, and where the node goes while the target is far from everybody who plays. */
+  readonly poser: RigPoser;
+  readonly index: number;
+  readonly way: NodeWay;
 }
 
 interface Authored {
@@ -81,6 +89,8 @@ export class SocketSystem {
   private readonly authored = new Map<string, Authored>();
   private readonly live = new Map<string, Attachment>();
   private listCache: readonly SocketAttachment[] | null = Object.freeze([]);
+  /** The live ones as they are resolved, each after all it depends on (null: to be found again). */
+  private order: readonly Attachment[] | null = null;
   /** The answers of {@link ridersOf} for the list they were made from. */
   private readonly riders = new Map<string, readonly string[]>();
   private ridersOfList: readonly SocketAttachment[] | null = null;
@@ -111,6 +121,8 @@ export class SocketSystem {
   /** Loaded entities (the start set, a loaded scene, a spawned copy): their models and authored sockets. */
   add(entities: readonly EntityV3[]): void {
     const attachNow: string[] = [];
+    // (A parent may have come.)
+    this.order = null;
     for (const e of entities) {
       const c = e.components as unknown as Record<string, unknown>;
       const model = c['model'] as { asset?: { assetId?: unknown } } | undefined;
@@ -130,20 +142,21 @@ export class SocketSystem {
     for (const id of ids) {
       this.models.delete(id);
       this.authored.delete(id);
-      if (this.live.delete(id)) this.listCache = null;
+      this.live.delete(id);
     }
-    for (const [id, a] of this.live) {
-      if (ids.has(a.target)) {
-        this.live.delete(id);
-        this.listCache = null;
-      }
-    }
+    for (const [id, a] of this.live) if (ids.has(a.target)) this.live.delete(id);
+    this.changed();
+  }
+
+  private changed(): void {
+    this.listCache = null;
+    this.order = null;
   }
 
   /** A new run: the authored sockets attach again; the ones scripts made are let go where they are. */
   reset(): void {
     this.live.clear();
-    this.listCache = null;
+    this.changed();
     for (const [id, s] of this.authored) if (s.attached !== false) this.attach(id);
   }
 
@@ -201,7 +214,8 @@ export class SocketSystem {
     if (asset === undefined) return `the target "${t}" has no model`;
     const poser = this.poserOf(asset);
     if (poser === null) return `no rig data for the model of "${t}" (the game's build carries rigs only when the project uses sockets)`;
-    if (poser.nodeIndex(n) < 0) return `the model of "${t}" has no node "${n}"`;
+    const index = poser.nodeIndex(n);
+    if (index < 0) return `the model of "${t}" has no node "${n}"`;
     if (this.dependsOn(t, entityId)) return `attaching "${entityId}" to "${t}" would make a loop (the target rides on it)`;
     if (!this.live.has(entityId) && this.live.size >= MAX_SOCKET_ATTACHMENTS) return `at most ${MAX_SOCKET_ATTACHMENTS} objects ride on sockets at once`;
     const useOwn = target === undefined;
@@ -220,8 +234,8 @@ export class SocketSystem {
     const cur = this.host.curr.get(entityId);
     if (cur === undefined) return `no object "${entityId}" is loaded`;
     const before = this.live.get(entityId);
-    this.live.set(entityId, { entityId, target: t, node: n, offset, restore: before?.restore ?? cloneT(cur) });
-    this.listCache = null;
+    this.live.set(entityId, { entityId, target: t, node: n, offset, restore: before?.restore ?? cloneT(cur), poser, index, way: new NodeWay() });
+    this.changed();
     return null;
   }
 
@@ -239,7 +253,7 @@ export class SocketSystem {
     const a = this.live.get(entityId);
     if (a === undefined) return false;
     this.live.delete(entityId);
-    this.listCache = null;
+    this.changed();
     if (!keepWorld) {
       const cur = this.host.curr.get(entityId);
       if (cur !== undefined) {
@@ -257,7 +271,12 @@ export class SocketSystem {
    * is missing.
    */
   nodeWorld(target: string, node: string, position: number[], rotation: number[], scale?: number[]): boolean {
-    if (!this.nodeWorldMatrix(target, node, this.mC)) return false;
+    const poser = this.rigOf(target);
+    const index = poser?.nodeIndex(node) ?? -1;
+    if (poser === null || index < 0 || !this.worldMatrix(target, this.mB)) return false;
+    const pose = this.host.poseOf(target);
+    poser.nodeMatrix(index, pose === null ? null : poseAhead(pose, this.ageOf(pose)), this.mNode);
+    mulMat4(this.mC, this.mB, this.mNode);
     decomposeMat4(this.mC, position, rotation, scale ?? this.tS);
     return true;
   }
@@ -268,7 +287,12 @@ export class SocketSystem {
    * committed state), when there is one.
    */
   resolve(mirror?: Map<string, TransformState> | null): void {
-    if (this.live.size === 0) return;
+    this.order ??= this.inOrder();
+    for (const a of this.order) this.resolveOne(a, mirror ?? null);
+  }
+
+  private inOrder(): readonly Attachment[] {
+    const order: Attachment[] = [];
     const done = new Set<string>();
     const visiting = new Set<string>();
     const visit = (id: string): void => {
@@ -284,21 +308,26 @@ export class SocketSystem {
       for (let cur: string | null | undefined = this.host.parentOf(id), guard = 0; cur !== null && cur !== undefined && guard < 64; cur = this.host.parentOf(cur), guard += 1) {
         if (this.live.has(cur)) visit(cur);
       }
-      this.resolveOne(a, mirror ?? null);
+      order.push(a);
       visiting.delete(id);
       done.add(id);
     };
     for (const id of this.live.keys()) visit(id);
+    return order;
   }
 
   private resolveOne(a: Attachment, mirror: Map<string, TransformState> | null): void {
     const cur = this.host.curr.get(a.entityId);
     if (cur === undefined) return;
-    if (!this.nodeWorldMatrix(a.target, a.node, this.mC)) {
-      this.warnOnce(`resolve:${a.entityId}`, `socket: "${a.entityId}" cannot find node "${a.node}" of "${a.target}"; it stays where it is`);
+    if (!this.worldMatrix(a.target, this.mB)) {
+      this.warnOnce(`resolve:${a.entityId}`, `socket: "${a.entityId}" cannot find "${a.target}"; it stays where it is`);
       return;
     }
+    const pose = this.host.poseOf(a.target);
+    if (pose?.since === undefined) a.poser.nodeMatrix(a.index, pose, this.mNode);
+    else a.way.at(a.poser, a.index, pose, this.ageOf(pose), this.mNode);
     // desired world = targetWorld · node · offset
+    mulMat4(this.mC, this.mB, this.mNode);
     mulMat4(this.mA, this.mC, a.offset);
     this.placeInWorld(a.entityId, this.mA);
     const m = mirror?.get(a.entityId);
@@ -324,18 +353,8 @@ export class SocketSystem {
     for (let k = 0; k < 3; k += 1) cur.scale[k] = this.tS[k]!;
   }
 
-  /** targetWorld · node into `out` (false: something is missing). */
-  private nodeWorldMatrix(target: string, node: string, out: Mat4): boolean {
-    const asset = this.models.get(target);
-    if (asset === undefined) return false;
-    const poser = this.poserOf(asset);
-    if (poser === null) return false;
-    const idx = poser.nodeIndex(node);
-    if (idx < 0) return false;
-    if (!this.worldMatrix(target, this.mB)) return false;
-    poser.nodeMatrix(idx, this.host.poseOf(target), this.mNode);
-    mulMat4(out, this.mB, this.mNode);
-    return true;
+  private ageOf(pose: AnimatorPose): number {
+    return this.host.poseAge?.(pose) ?? 0;
   }
 
   /** The rig of an entity's model (null: no model, or no rig for it in the build). The animators' look-at reads it too. */
@@ -346,30 +365,21 @@ export class SocketSystem {
 
   /** An entity's world matrix (its transform composed up its parents) into `out`. */
   worldMatrix(id: string, out: Mat4): boolean {
-    const chain: TransformState[] = [];
-    for (let cur: string | null | undefined = id, guard = 0; cur !== null && cur !== undefined && guard < 64; cur = this.host.parentOf(cur), guard += 1) {
-      const t = this.host.drawn?.(cur) ?? this.host.curr.get(cur);
-      if (t === undefined) return chain.length > 0 ? this.compose(chain, out) : false;
-      chain.push(t);
-    }
-    return this.compose(chain, out);
-  }
-
-  private compose(chain: readonly TransformState[], out: Mat4): boolean {
-    out.fill(0);
-    out[0] = 1;
-    out[5] = 1;
-    out[10] = 1;
-    out[15] = 1;
-    const local = this.mLocal;
-    const tmp = this.mTmp;
-    for (let k = chain.length - 1; k >= 0; k -= 1) {
-      const t = chain[k]!;
-      composeMat4(local, t.position, t.rotation, t.scale);
-      mulMat4(tmp, out, local);
-      out.set(tmp);
+    const own = this.standing(id);
+    if (own === undefined) return false;
+    composeMat4(out, own.position, own.rotation, own.scale);
+    for (let up = this.host.parentOf(id), guard = 0; up !== null && up !== undefined && guard < 64; up = this.host.parentOf(up), guard += 1) {
+      const t = this.standing(up);
+      if (t === undefined) break;
+      composeMat4(this.mLocal, t.position, t.rotation, t.scale);
+      mulMat4(this.mTmp, this.mLocal, out);
+      out.set(this.mTmp);
     }
     return true;
+  }
+
+  private standing(id: string): TransformState | undefined {
+    return this.host.drawn?.(id) ?? this.host.curr.get(id);
   }
 
   /** Whether `from`'s pose depends on `on` (through parents and attachments). */

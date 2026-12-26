@@ -204,7 +204,7 @@ describe('what Thirdlight Studio delivered', () => {
     studio.lost.add(sha256(next));
     await project.look();
     // Its connector watches the same game: the approval has it write the files itself.
-    studio.onApproved = () => project.deliver('crate', { 'crate.glb': next }, '"scale": 2.0');
+    studio.onApproved = () => project.deliver('crate', { 'crate.glb': next }, '"kind": "asset", "made_with": "new", "recipe": {"kind": "crate", "scale": 2.0}');
     expect(await project.update(['crate'])).toMatchObject({ refused: [], updated: [{ assetIds: ['crate'] }] });
     expect(project.assets()).toEqual({ crate: [2, sha256(next)] });
     expect(readFileSync(project.file('art/crate.studio.json'), 'utf8')).toContain('"scale": 2.0');

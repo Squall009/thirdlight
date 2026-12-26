@@ -10,32 +10,32 @@
    "kind": "model",
    "displayName": "Movement",
    "file": "Movement.glb",
-   "sha256": "454601157aae23aaf1ee6140714e4993d0e55cb00171d6e6adbc8893d0fb17ad",
-   "bytes": 1729716
+   "sha256": "36c6d83659b4e3a4d1ed0f2c58554b7fc21273d46b612f3adb114502e769af1b",
+   "bytes": 1269008
+  },
+  {
+   "assetId": "pushes",
+   "kind": "model",
+   "displayName": "Pushes",
+   "file": "Pushes.glb",
+   "sha256": "f3784ac797e96b67f88bd431b817a5ac8036afba80c3077ee89e07f0e3eb1e5a",
+   "bytes": 461836
   },
   {
    "assetId": "climbing",
    "kind": "model",
    "displayName": "Climbing",
    "file": "Climbing.glb",
-   "sha256": "e6def0ca6d9935f76bcd384e6c07fcb02393716fe63ddf62c0af096b1b4d44bd",
+   "sha256": "409c7d3a9c94a1234a61ec7dca19f9c88b1cce396df6a44eab15b114c2069c3f",
    "bytes": 316280
   },
   {
-   "assetId": "usual-climbing",
+   "assetId": "usual",
    "kind": "model",
-   "displayName": "Climbing, made in place",
-   "file": "UsualClimbing.glb",
-   "sha256": "b0f3df4101cf4cb1aa034bcb49569c2cf01a65faa124cf78ebc1e29d70d84c70",
-   "bytes": 149008
-  },
-  {
-   "assetId": "usual-street",
-   "kind": "model",
-   "displayName": "Staggers and a shove, made in place",
-   "file": "UsualStreet.glb",
-   "sha256": "8049a85619655cc6fd028d7dadbe8760a49b717730f1754ba2bb736824adb2d3",
-   "bytes": 180976
+   "displayName": "Climbing, staggers and a shove, made in place",
+   "file": "Usual.glb",
+   "sha256": "91b61edebf244c23c416120ddc4cb02a3958687b7e64e6989ae8e4689b37d004",
+   "bytes": 203892
   },
   {
    "assetId": "floor-tiles",
@@ -84,6 +84,13 @@
   {
    "op": "setAssetOptions",
    "args": {
+    "assetId": "pushes",
+    "clipsFor": "starter-character"
+   }
+  },
+  {
+   "op": "setAssetOptions",
+   "args": {
     "assetId": "climbing",
     "clipsFor": "starter-character"
    }
@@ -91,14 +98,7 @@
   {
    "op": "setAssetOptions",
    "args": {
-    "assetId": "usual-climbing",
-    "clipsFor": "starter-character"
-   }
-  },
-  {
-   "op": "setAssetOptions",
-   "args": {
-    "assetId": "usual-street",
+    "assetId": "usual",
     "clipsFor": "starter-character"
    }
   },
@@ -377,150 +377,6 @@
          },
          {
           "assetId": "movement",
-          "clip": "Pushed hard left 1",
-          "duration": 2.133333444595337,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed hard left 2",
-          "duration": 2.3333332538604736,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed firm left 1",
-          "duration": 2.2333333492279053,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed firm left 2",
-          "duration": 2.2333333492279053,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed hard ahead left 1",
-          "duration": 2.0999999046325684,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed hard ahead left 2",
-          "duration": 2.4000000953674316,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed firm ahead left 1",
-          "duration": 2.0999999046325684,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed firm ahead left 2",
-          "duration": 2.0333333015441895,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed hard ahead 1",
-          "duration": 2.133333444595337,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed hard ahead 2",
-          "duration": 2.200000047683716,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed firm ahead 1",
-          "duration": 2.200000047683716,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed firm ahead 2",
-          "duration": 2.0999999046325684,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed light ahead 1",
-          "duration": 2.0999999046325684,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed light ahead 2",
-          "duration": 1.0333333015441895,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed hard ahead right 1",
-          "duration": 1.600000023841858,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed hard ahead right 2",
-          "duration": 2,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed firm ahead right 1",
-          "duration": 1.8666666746139526,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed firm ahead right 2",
-          "duration": 1.5,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed light ahead right 1",
-          "duration": 2.133333444595337,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed hard right 1",
-          "duration": 2.2333333492279053,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed hard right 2",
-          "duration": 2.2333333492279053,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed firm right 1",
-          "duration": 2.0333333015441895,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed light right 1",
-          "duration": 0.8999999761581421,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
-          "clip": "Pushed back",
-          "duration": 2.066666603088379,
-          "use": "pushed"
-         },
-         {
-          "assetId": "movement",
           "clip": "Leap mirrored",
           "duration": 4.099999904632568
          },
@@ -545,7 +401,151 @@
           "duration": 3
          },
          {
-          "assetId": "movement",
+          "assetId": "pushes",
+          "clip": "Pushed hard left 1",
+          "duration": 2.133333444595337,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed hard left 2",
+          "duration": 2.3333332538604736,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed firm left 1",
+          "duration": 2.2333333492279053,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed firm left 2",
+          "duration": 2.2333333492279053,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed hard ahead left 1",
+          "duration": 2.0999999046325684,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed hard ahead left 2",
+          "duration": 2.4000000953674316,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed firm ahead left 1",
+          "duration": 2.0999999046325684,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed firm ahead left 2",
+          "duration": 2.0333333015441895,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed hard ahead 1",
+          "duration": 2.133333444595337,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed hard ahead 2",
+          "duration": 2.200000047683716,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed firm ahead 1",
+          "duration": 2.200000047683716,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed firm ahead 2",
+          "duration": 2.0999999046325684,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed light ahead 1",
+          "duration": 2.0999999046325684,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed light ahead 2",
+          "duration": 1.0333333015441895,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed hard ahead right 1",
+          "duration": 1.600000023841858,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed hard ahead right 2",
+          "duration": 2,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed firm ahead right 1",
+          "duration": 1.8666666746139526,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed firm ahead right 2",
+          "duration": 1.5,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed light ahead right 1",
+          "duration": 2.133333444595337,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed hard right 1",
+          "duration": 2.2333333492279053,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed hard right 2",
+          "duration": 2.2333333492279053,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed firm right 1",
+          "duration": 2.0333333015441895,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed light right 1",
+          "duration": 0.8999999761581421,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
+          "clip": "Pushed back",
+          "duration": 2.066666603088379,
+          "use": "pushed"
+         },
+         {
+          "assetId": "pushes",
           "clip": "Pushed back mirrored",
           "duration": 2.066666603088379,
           "use": "pushed"
@@ -821,7 +821,7 @@
          {
           "threshold": -1,
           "clip": {
-           "assetId": "usual-climbing",
+           "assetId": "usual",
            "clip": "Shimmy left",
            "duration": 0.5
           },
@@ -830,7 +830,7 @@
          {
           "threshold": 0,
           "clip": {
-           "assetId": "usual-climbing",
+           "assetId": "usual",
            "clip": "Hang",
            "duration": 2.5999999046325684
           },
@@ -839,7 +839,7 @@
          {
           "threshold": 1,
           "clip": {
-           "assetId": "usual-climbing",
+           "assetId": "usual",
            "clip": "Shimmy right",
            "duration": 0.5
           },
@@ -864,7 +864,7 @@
          {
           "threshold": -2,
           "clip": {
-           "assetId": "usual-climbing",
+           "assetId": "usual",
            "clip": "Wall down",
            "duration": 0.5
           },
@@ -873,7 +873,7 @@
          {
           "threshold": 0,
           "clip": {
-           "assetId": "usual-climbing",
+           "assetId": "usual",
            "clip": "Wall",
            "duration": 2.799999952316284
           },
@@ -882,7 +882,7 @@
          {
           "threshold": 2,
           "clip": {
-           "assetId": "usual-climbing",
+           "assetId": "usual",
            "clip": "Wall up",
            "duration": 0.5
           },
@@ -907,7 +907,7 @@
          {
           "threshold": -2,
           "clip": {
-           "assetId": "usual-climbing",
+           "assetId": "usual",
            "clip": "Wall left",
            "duration": 0.30000001192092896
           },
@@ -916,7 +916,7 @@
          {
           "threshold": 0,
           "clip": {
-           "assetId": "usual-climbing",
+           "assetId": "usual",
            "clip": "Wall",
            "duration": 2.799999952316284
           },
@@ -925,7 +925,7 @@
          {
           "threshold": 2,
           "clip": {
-           "assetId": "usual-climbing",
+           "assetId": "usual",
            "clip": "Wall right",
            "duration": 0.30000001192092896
           },
@@ -946,7 +946,7 @@
        "motion": {
         "kind": "clip",
         "clip": {
-         "assetId": "usual-climbing",
+         "assetId": "usual",
          "clip": "Jump up",
          "duration": 0.4000000059604645
         }
@@ -969,7 +969,7 @@
          {
           "threshold": -1,
           "clip": {
-           "assetId": "usual-climbing",
+           "assetId": "usual",
            "clip": "Leap left",
            "duration": 0.4000000059604645
           }
@@ -977,7 +977,7 @@
          {
           "threshold": 0,
           "clip": {
-           "assetId": "usual-climbing",
+           "assetId": "usual",
            "clip": "Leap up",
            "duration": 0.4000000059604645
           }
@@ -985,7 +985,7 @@
          {
           "threshold": 1,
           "clip": {
-           "assetId": "usual-climbing",
+           "assetId": "usual",
            "clip": "Leap right",
            "duration": 0.4000000059604645
           }
@@ -1006,7 +1006,7 @@
        "motion": {
         "kind": "clip",
         "clip": {
-         "assetId": "usual-climbing",
+         "assetId": "usual",
          "clip": "Pull up",
          "duration": 0.8999999761581421
         }
@@ -1025,7 +1025,7 @@
        "motion": {
         "kind": "clip",
         "clip": {
-         "assetId": "usual-climbing",
+         "assetId": "usual",
          "clip": "Vault",
          "duration": 0.6000000238418579
         }
@@ -1345,7 +1345,7 @@
          "motion": {
           "kind": "clip",
           "clip": {
-           "assetId": "usual-street",
+           "assetId": "usual",
            "clip": "Stagger back",
            "duration": 0.949999988079071
           }
@@ -1363,7 +1363,7 @@
          "motion": {
           "kind": "clip",
           "clip": {
-           "assetId": "usual-street",
+           "assetId": "usual",
            "clip": "Stagger forward",
            "duration": 0.949999988079071
           }
@@ -1381,7 +1381,7 @@
          "motion": {
           "kind": "clip",
           "clip": {
-           "assetId": "usual-street",
+           "assetId": "usual",
            "clip": "Stagger right",
            "duration": 0.949999988079071
           }
@@ -1399,7 +1399,7 @@
          "motion": {
           "kind": "clip",
           "clip": {
-           "assetId": "usual-street",
+           "assetId": "usual",
            "clip": "Stagger left",
            "duration": 0.949999988079071
           }
@@ -1556,7 +1556,7 @@
          "motion": {
           "kind": "clip",
           "clip": {
-           "assetId": "usual-street",
+           "assetId": "usual",
            "clip": "Shove",
            "duration": 0.6000000238418579
           }
@@ -2781,7 +2781,7 @@
      "position": [
       -5.5,
       1.89,
-      -16.099999999999998
+      -16.1
      ]
     },
     "components": {
@@ -2983,7 +2983,7 @@
      "position": [
       -0.1,
       6.449999999999999,
-      -16.099999999999998
+      -16.1
      ]
     },
     "components": {

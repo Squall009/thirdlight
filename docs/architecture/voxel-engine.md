@@ -35,7 +35,7 @@ page in the same commit.
   the 16 values of the role bits; the three unassigned read as plain open space; the `barrier` row is a cover cell
   drawn nowhere that blocks walkers and collides at any shape and stops no light, kept in no coarser level: player
   bounds, written by a masked fill, shown by the editor's Barriers view; its collision boxes are their own run and
-  their own chunk body, which a camera's queries look through (`isUndrawnRole`, `isUndrawnBody`); `role-traits.ts` makes the predicates
+  a body of their own, which a camera's queries look through (`isUndrawnRole`, `isUndrawnBody`); `role-traits.ts` makes the predicates
   and lookups from the rows): drawn as a body **near** (`nearBody`: the near mesher, the rule sets, the kit cases, the
   surface fields) and **far** (`farBody`: the mips, the mesh rings, the far faces and bricks), stops light, blocks
   walkers and collides (each yes, no, or `whole`: only where the cell's shape is whole), closes the **regions** (open
@@ -196,7 +196,8 @@ page in the same commit.
   over), at most `WALK_QUERY_WAIT_SERVES` serves, after which it answers on what is made with `stale: true`; chunks not
   loaded are never waited for (past them the answer is `unknown`, never `unreachable`). With structure grids, each grid
   keeps a walk graph of its own in its own frame (exact floors, stairs and doors), the world's walker is blocked by the
-  grids' stamps and stands nowhere inside a footprint, and **links** join a grid's standable cell to the nearest world
+  grids' stamps and stands nowhere inside a footprint (a section with the stamps over it is kept until its own result
+  or its chunk's structure classes change, `walk-graph-stamp.ts`), and **links** join a grid's standable cell to the nearest world
   one a step away for each footprint span (both ends fit it, the way between read in the grid's own cells and the
   world's; a wider walker's reach a little longer: doorsteps, foundation edges), made again with either side's chunk
   (`walk-graph-links.ts`); a path between graphs takes the cheapest of the best three doors' legs, each graph's own
@@ -348,7 +349,7 @@ page in the same commit.
   its own copy of the 1/8 share, without the clamps, D796). The world grid and its grids share the world's one
   memory budget (grids first). Drawn under its place with its world's surface, its kit pieces in its world's piece
   batches turned and placed copy by copy (`voxel-world-draws.ts`, `VoxelPieceBatches`), so grids add chunk surfaces to
-  a frame, not draws a kind; collided as one compound static body a grid. **Light, sun heights and rooms see a grid
+  a frame, not draws a kind; collided as one thing, whose bodies are a derive section's each (*Collision*, below). **Light, sun heights and rooms see a grid
   through its stamp** (`structure-stamp.ts`): its resident cells (a class a cell from its record: stopping, opening,
   open; a cover cell, a table stamped in its overlay, keeps its coverage and adds that share of light to the world
   cell under every rule, never a class) sampled into the world cells where it stands at 4³ points a cell by the share rule (as props: it stops at
@@ -626,14 +627,15 @@ page in the same commit.
   runtime's `WaveWind` (the scene's and scripts' wind, the zones, the step clock; `RuntimeVoxels.wavesAt`), the
   scene's own wind reaching it through `VoxelWorldPorts.sceneWind`. The fluid shader sums the same function written
   over its arithmetic (`WaveMath`: numbers and TSL), its TSL evaluated on the CPU against
-  `tests/fixtures/fluid-waves/`; the drawn and simulated clocks differ (D911).
+  `tests/fixtures/fluid-waves/`; the page draws them at the time of the step it draws (`MaterialLibrary.tick`'s `game`).
   **Queries, events and swimming**: `ctx.water` (runtime `runtime-water.ts`, types `water-api.ts`) reads one path: a
   world's liquid column at a point (`@thirdlight/voxel` `liquidColumnAt`: in the liquid, or under the point within
   4 m through open cells; the cells' level, the bed, the flow function's answer; host `liquidAt`, the world grid's
   cells) with the fluid's waves laid on the level. `at` answers in-fluid, material, surface with waves, level,
   depth, bed, flow, normal and the fluid's density; `raycast` marches it by half voxels and halves the crossing;
   `events()` (and the owners' `ctx.events`, the primitives' channel) say when a player character's feet or a gravity
-  body's underside went 0.1 m under the level or came 0.1 m over it (no waves: no chatter), after the step's physics.
+  body's underside went 0.1 m under the level or came 0.1 m over it (no waves: no chatter), after the step's physics;
+  a loose body goes by the surface it rides.
   The 3D controller (both profiles, free or on a plane) swims while the fluid over its feet stands at its
   `swimDepth` share of its height (optional controller fields: `swimDepth`, `swimFloat`, `swimSpeed`,
   `swimClimbOut`; runtime `character-swim.ts`): no gravity, its swim speed where the input points plus the flow,
@@ -647,8 +649,19 @@ page in the same commit.
   the fluid block has no field to turn one off or name another (an owner question). The velocity an event reads is
   the step's own; an object with an `interactor` and no body (what scripts move) is followed by its origin, and its
   velocity is its move between two steps' fluid checks (a script's write lands after the check: `fluid-movers.ts`).
-  **No buoyancy for bodies**: a loose object (`physicsBody`) falls through a fluid to the bed and fires no fluid
-  event; the runtime's gravity bodies sink to the bed too and fire them.
+  **Buoyancy**: a loose body (`physicsBody`) floats, sinks and drifts. Before each physics step the port asks the
+  runtime (`FluidAt3D`, answered by `floating.ts` from the reading `ctx.water` gives) for the fluid round every body
+  in motion, and four times a second round those at rest near a player: the surface over the body's middle and its
+  slope (a body reaching further than 1 m from its middle lies on the plane through four points round it), the flow,
+  how fast the surface rises and how much of that is waves, how deep the waves stir the fluid (wavelength / 2π),
+  density and thickness. The port (`fluids3d.ts`) cuts the skin of the body's colliders with that plane
+  (`wet-shape3d.ts`, exact for boxes and hulls) and puts four things on the body as forces the solver spreads over the
+  step: the lift at the middle of what is under, a hold against the fluid's own motion that never overshoots it, the
+  waves' own acceleration less the deeper the body lies, and the mass of fluid that moves with it (without which a box
+  ten times lighter than water would leap out). A body that carries a character lets its capsule through in the solver
+  (`groups3d.ts`), which would otherwise hold the body down as a wall does; the character rides on what the body did.
+  What a player's animator and matched motion are told is their speed over what carries them (a mover, a loose body:
+  `PlayerControllers.ride`). The runtime's gravity bodies sink to the bed.
 - **Climbing and parkour** (design: `docs/plan-climbing.md`): what a character may hold or jump over is said by marks
   and nothing else (project-model `climb-marks.ts`: `climbable` on an object for its colliders and those under it, a
   structure's whole grid; `ledge`, a line placed by hand; `voxel.climb` on a material). Where the edges and sides are
@@ -1191,6 +1204,12 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   are held as one group (`stream-sections.ts`, a load group: no seams held, no `swap` reported) and the chunk is
   announced once all are in, so no draw shows it half built. Edits keep their split over the pool. Mip downsamples,
   level ≥ 1 node derives, seams and cover jobs are not cut (they have no sections; the plan's log names their cut).
+- **Edits of a running game** (`stream-edits.ts`) write their cells at once and are asked for together when the task
+  that made them ends: a step's hits on one place derive it once. An edit that reaches a section, or a drawn coarser
+  node, an earlier edit still waits for waits for that edit's swap, and what was dug meanwhile goes together in the
+  next, so digging without a pause shows each swap and throws no result away. No swap shows part of an edit: edits
+  that share a section go or wait together, what an update had no time left to send goes out before the next edit writes
+  there, and a waiting edit goes along with any other rebuild of a section it reaches. They keep no undo record.
 - **Collision** is on its own path round moving bodies; a **coarse floor** from the 2 m data stops anything
   falling through when fine collision is late. Each floor corner is the mean of the four coarse tops round it where
   they span at most a coarse cell (2 m), else the highest (a cliff's edge). A column hands its floor over when the
@@ -1204,8 +1223,15 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   (`FLOOR_LIFT_M`) where it stood on the floor over the fine ground, so it never falls the difference (runtime
   `voxel-floor.ts`). A body in a structure grid's chunk
   columns waits for that grid's collision there as well as the world's (`collisionReadyAt`, runtime
-  `voxel-grid-host.ts`): a chunk counts once its ground has been whole since it loaded and is built into the grid's
-  body.
+  `voxel-grid-host.ts`): a chunk counts once it is in the ring and its ground has been whole since it loaded.
+- **What collides is a static body a derive section** (16³ cells), the world grid's and each structure grid's alike
+  (runtime `voxel-bodies.ts` `SectionBodies`; the editor's own page keeps a body a chunk). An edit derives every
+  section in the rules' reach again, and most of them collide as they did: a body is made again only where its section's
+  collision differs (`collisionStamp`: boxes, triangles, positions; never a normal or a colour), so a dig costs the
+  sections it cuts and a hole in a wall costs that piece of the house. What a swap changes goes into the physics world as
+  one change (`PhysicsPort3D.replaceStaticColliders`, on the last of the `chunk` events told together), so its queries
+  are brought up to date once and nothing is seen without its ground. Each body is a piece of a whole
+  (`StaticColliderSpec3D.partOf`: a chunk's ground, a house): what a ray, a contact or a character's ground names.
 - **Under a map eye** (`VoxelStreamer.setMap`, the editor's world map): no chunk is read, every chunk and every
   level over level 0 is let go, and the far field is selected from the eye (the camera kilometres up) with no near
   ring; cleared, the focus is planned again from nothing. The world map is a mode of the Scene view's camera
@@ -1480,7 +1506,7 @@ in background groups a frame while frames present.
 
 ## 7. What is planned on top (see the roadmap)
 
-Water and the other fluids are liquid-role voxels with their material's fluid block, drawn, moved, settled, queried and swum in as §2 and §3 *Fluids* say; buoyancy for loose objects is not built, and fluid mixing, a sea past the far nodes and caustics under shallow water seen from above are noted for after the merge. Fog is the `gas` role with the shape bits as density
+Water and the other fluids are liquid-role voxels with their material's fluid block, drawn, moved, settled, queried and swum in, and carry loose bodies, as §2 and §3 *Fluids* say; fluid mixing, a sea past the far nodes and caustics under shallow water seen from above are noted for after the merge. Fog is the `gas` role with the shape bits as density
 and the material id as fog type: the role, its mip rule, the `gas` material use and the narrowed feed exist (47b.2,
 §2), and it is painted, erased and smoothed with the voxel brush and filled to a level by the fill shared with water
 (47b.6, §6 row 8), held as a box by a fog body that follows ground edits (47b.13, §6 row 5), and drawn near the eye by a march through its density window (51.4, §3 *Gas*; lit since 51.2; the fields a rule reads exist: §6 row 1), an interactive gas parted by movers through a presence field on the interaction field's window (51.5, §3 *Gas*); fog past the detail ring comes later in 51. Vegetation is rules hanging off the

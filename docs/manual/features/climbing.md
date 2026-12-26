@@ -11,7 +11,8 @@ their colliders. Every field:
 [The 3D character](physics.md#the-3d-character).
 
 To try it, make a project from the **Climbing starter** template: a yard
-with all of it, and a character with an animation for each move.
+with all of it, and a character that shows each move by
+[motion matching](../guides/motion-matching.md).
 [A level to climb](../guides/climbing.md) goes through it, with sizes that
 work, and builds one of your own.
 

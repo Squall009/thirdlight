@@ -478,7 +478,8 @@ export class Walker {
     if (door.waits) return this.stepAside(fast);
     if (round.length === 0) return this.straightOn();
     const care = 1 - Math.min(1, Math.max(0, this.slow - PATIENCE) / PUSHES);
-    this.among(heading.x, heading.z, fast, care);
+    const { corner } = this.follow;
+    this.among(heading.x, heading.z, fast, care, corner === null ? Infinity : between(feet, corner));
     const speed = flat(course.x, course.z);
     this.pace = speed / fast;
     if (speed === 0) return;
@@ -501,10 +502,17 @@ export class Walker {
     aside.z = course.z;
   }
 
-  /** `course` := how they go on along the unit vector (x, z), at `fast` m/s if they can, minding the others so much. */
-  private among(x: number, z: number, fast: number, care: number): void {
+  /**
+   * `course` := how they go on along the unit vector (x, z), at `fast` m/s if they can, minding the others so much. A
+   * wall further off than `far` metres, where they turn or stop, is in nobody's way.
+   */
+  private among(x: number, z: number, fast: number, care: number, far = Infinity): void {
     const { feet, manner } = this;
-    among({ x: feet.x, z: feet.z, vx: this.vx, vz: this.vz, radius: manner.radius }, round, x, z, fast, care, (dx, dz) => !feet.stands || feet.clear(dx, dz), course);
+    const free = (dx: number, dz: number): boolean => {
+      const share = Math.min(1, far / Math.max(1e-6, flat(dx, dz)));
+      return !feet.stands || feet.clear(dx * share, dz * share);
+    };
+    among({ x: feet.x, z: feet.z, vx: this.vx, vz: this.vz, radius: manner.radius }, round, x, z, fast, care, free, course);
   }
 
   private face(dt: number): void {

@@ -22,6 +22,7 @@ import { VOXEL_PIECE_SEED_KEY, VOXEL_PIECE_SEED_MAX, VOXEL_WORKERS_KEY } from '.
 import { INSTANCE_CHUNK_METERS, LOD_BIAS_DEFAULT, LOD_BIAS_MAX, LOD_BIAS_MIN, LOD_HYSTERESIS_DEFAULT, LOD_HYSTERESIS_MAX, MAX_INSTANCE_CHUNK_SIZE } from './model-lod';
 import { VIEW_LENS_DEFAULTS, VIRTUAL_CAMERA_LIMITS } from './cameras';
 import { FRAME_RATE_CAPS } from './frame-rate-cap';
+import { ANIMATION_RANGE_DEFAULT, ANIMATION_RANGE_KEY, ANIMATION_RANGE_MAX, ANIMATION_RANGE_MIN } from './animation-range';
 import { BUMP_RANGE_DEFAULT, BUMP_RANGE_KEY, BUMP_RANGE_MAX, BUMP_RANGE_MIN } from './bump-range';
 import { SEE_THROUGH_DEFAULTS, SEE_THROUGH_LIMITS, SEE_THROUGH_SETTING_KEYS } from './see-through';
 import { AMBIENT_OCCLUSION_DEFAULT, AMBIENT_OCCLUSION_NEW_PROJECT, AMBIENT_OCCLUSION_SETTING_VALUES, ambientOcclusionSettingValue, OCCLUSION_CULLING_DEFAULT, OCCLUSION_CULLING_SETTING_VALUES, occlusionCullingSettingValue, RENDER_SCALE_DEFAULT, RENDER_SCALE_MAX, RENDER_SCALE_MIN } from './render-settings';
@@ -134,6 +135,8 @@ export const M2_SETTINGS_KEYS: readonly SettingsKeySpec[] = [
   { key: 'music_fade_s', type: 'number', default: 1, min: 0, max: 10, unit: 's', optional: true, group: 'Audio', label: 'Music fade', tooltip: 'Seconds a music change crossfades (0: cut).' },
   // 0.2 s: a quick blend between two animation roles (idle, run, airborne).
   { key: 'animation_crossfade_s', type: 'number', default: 0.2, min: 0, max: 2, unit: 's', optional: true, group: 'Animation', label: 'Animation blend', tooltip: 'Seconds a model blends between its idle, run and airborne animations (animator transitions set their own).' },
+  // How far from a player animators run in every step (animation-range.ts, where the reason is).
+  { key: ANIMATION_RANGE_KEY, type: 'number', default: ANIMATION_RANGE_DEFAULT, min: ANIMATION_RANGE_MIN, max: ANIMATION_RANGE_MAX, step: 5, unit: 'm', optional: true, group: 'Animation', label: 'Animation range', tooltip: 'How far from a player or a camera (metres along the ground) animators run in every step. Farther away they run a few times a second and their clips play on smoothly in between: what somebody there does next begins up to a quarter of a second later, and they cost next to nothing, so a level can hold thousands of them. It is meant for somebody the size of a person; what is larger has a longer range in proportion. Raise it for a game that looks closely at what is far away (a scope, a telescope).' },
   // The renderer backend of Play, the export and the Scene view
   // (three-adapter RENDER_BACKEND_SETTING_VALUES). 1, auto — WebGPU
   // where the browser can start it, else WebGL 2: every browser with WebGL 2

@@ -11,7 +11,9 @@ import type { AnimatorClipRef } from '@thirdlight/project-model';
 import { clipsOf } from '../../starter-motion/tools/pieces.mts';
 import { SCENE, folder, object, script, type Command } from './commands.mts';
 import { START } from './level.mts';
-import { bodyAnimator, carried, clipsBy } from './soldier.mts';
+import { guardAnimator } from './depot.mts';
+import { bodyAnimator, carried } from './soldier.mts';
+import { clipsBy } from './states.mts';
 import { MUZZLES } from './weapons.mts';
 
 /** Moments in the clips the weapon's script waits for: [clip, seconds, what happens]. */
@@ -65,12 +67,13 @@ const WEAPONS: readonly Weapon[] = [
   },
 ];
 
-/** The weapons' and the player's clips, read from the files `build-assets.mts` made. */
+/** The weapons', the player's and the guards' clips, read from the files `build-assets.mts` made. */
 export function animators(root: string): Command[] {
   const read = (id: string, path: string): Map<string, AnimatorClipRef> => clipsOf(id, readFileSync(join(root, path)));
+  const figure = clipsBy(read('starter-character', 'assets/Character.glb'), read('figure', 'setup/assets/figure.glb'));
   return [
     { op: 'setAssetOptions', args: { assetId: 'figure', clipsFor: 'starter-character' } },
-    bodyAnimator(clipsBy(read('starter-character', 'assets/Character.glb'), read('figure', 'setup/assets/figure.glb'))),
+    bodyAnimator(figure), guardAnimator(figure),
     ...WEAPONS.map((w) => hands(w.id, w.name, read(w.id, `setup/assets/${w.id}.glb`), w.moments)),
   ];
 }

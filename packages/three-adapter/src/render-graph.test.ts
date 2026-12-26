@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { BATCH_KEY, createAutoBatcher } from './batching';
 import { applyLodGroups } from './pieces';
-import { RenderGraph } from './render-graph';
+import { movedAnything, RenderGraph } from './render-graph';
 import { STATIC_KEY } from './static-merge';
 
 const near = (a: THREE.Vector3, b: [number, number, number]): void => {
@@ -195,11 +195,13 @@ describe('RenderGraph: only what moved, one LOD level, flat model files', () => 
       for (const id of ['a', 'a1', 'b']) graph.world.setLocal(id, [0, 0, 0], [0, 0, 0, 1], [1, 1, 1]);
       graph.update();
       expect(graph.counts().matrixWrites).toEqual({ entities: 0, drawables: 0, posed: 0 });
+      expect(movedAnything(graph.writes)).toBe(false);
     }
     const total = graph.counts().matrixWritesTotal;
     graph.world.setLocal('a', [0, 2, 0], [0, 0, 0, 1], [1, 1, 1]);
     graph.update();
     expect(graph.counts().matrixWrites).toEqual({ entities: 2, drawables: 2, posed: 0 });
+    expect(movedAnything(graph.writes)).toBe(true);
     expect(graph.counts().matrixWritesTotal).toBe(total + 4);
     near(new THREE.Vector3().setFromMatrixPosition((graph.node('a1')!.children[0] as THREE.Mesh).matrixWorld), [0, 2, 0]);
   });

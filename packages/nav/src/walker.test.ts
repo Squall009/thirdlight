@@ -339,6 +339,17 @@ describe('several of them', () => {
     }
   });
 
+  it('gets to a place close before a wall, however fast, while somebody is about who is not in the way', () => {
+    for (const fast of [1.4, 4]) {
+      const town = new Town([ground(), box('wall', [-3, 0, 5], [3, 3, 5.2])]);
+      const [w] = [town.add(0.6, 0), town.add(2.4, 2)];
+      w.send(errand(0, 4.68, { fast }), town);
+      town.pass(5);
+      expect(w.status).toBe('arrived');
+      expect(from(w, 0, 4.68)).toBeLessThan(0.15);
+    }
+  });
+
   it('gets to a place between others who stand close to it', () => {
     const town = new Town([ground()]);
     for (const [x, z] of [[4, -1.1], [4, 1.1], [2.6, 0], [3, 0.9]] as const) town.people.push({ x, z, vx: 0, vz: 0, radius: 0.3 });

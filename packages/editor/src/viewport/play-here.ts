@@ -3,7 +3,8 @@
  * Scene view. The view's ray finds the nearest surface, drawn or of a voxel
  * world: ground is stood on, and a wall or a ceiling means the floor below
  * it. In a scene with a default plane (a side view) it is the point of the
- * plane itself, from which the character drops.
+ * plane itself, from which the character drops. Something new that has to
+ * stand is put there too (`spot`).
  *
  * Browser-only (three.js).
  */
@@ -79,32 +80,31 @@ export interface PlayHerePlace {
   readonly owner: string | null;
 }
 
+/** A scene's default plane: what moves in it stays on it. */
+export interface PlayHerePlane {
+  readonly axis: 'x' | 'z';
+  readonly origin: number;
+}
+
 export class PlayHere {
   constructor(private readonly host: PlayHereHost) {}
 
   /** The place at a point of the page, else under the pointer, else where the view looks; or why there is none. `plane`: the scene's default plane. */
-  async find(at: { readonly x: number; readonly y: number } | null, plane?: { readonly axis: 'x' | 'z'; readonly origin: number }): Promise<PlayHerePlace | { readonly refused: string }> {
-    const { camera, elsewhere, focus, pointer, root } = this.host;
+  async find(at: { readonly x: number; readonly y: number } | null, plane?: PlayHerePlane): Promise<PlayHerePlace | { readonly refused: string }> {
+    const { camera, elsewhere, focus, pointer } = this.host;
     const away = elsewhere();
     if (away !== null) return { refused: away };
-    const rect = root().getBoundingClientRect();
-    const middle = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    const ray = (p: { readonly x: number; readonly y: number }): { origin: Vec3; dir: Vec3 } => {
-      const caster = new THREE.Raycaster();
-      aimAtPointer(caster, camera, p.x, p.y, rect);
-      return { origin: caster.ray.origin.toArray(), dir: caster.ray.direction.toArray() };
-    };
     const pointed = at ?? pointer();
     if (plane !== undefined) {
-      const { origin, dir } = ray(pointed ?? middle);
+      const { origin, dir } = this.ray(pointed);
       const k = plane.axis === 'x' ? 0 : 2;
       const t = (plane.origin - origin[k]) / dir[k];
       return Number.isFinite(t) && t > 0 ? { position: [...along(origin, dir, t)] as [number, number, number], owner: null } : { refused: 'the view does not look at the scene\'s plane there' };
     }
     const to = focus();
     const towards = to.clone().sub(camera.position);
-    const looks = [{ ...ray(middle), reach: 2 * towards.length() }];
-    if (pointed !== null) looks.unshift({ ...ray(pointed), reach: camera.far });
+    const looks = [{ ...this.ray(null), reach: 2 * towards.length() }];
+    if (pointed !== null) looks.unshift({ ...this.ray(pointed), reach: camera.far });
     let met: MetSurface | null = null;
     for (const { origin, dir, reach } of looks) met ??= await groundOnRay(this.cast, origin, dir, reach);
     met ??= await this.cast(to.toArray(), DOWN, DOWN_M);
@@ -114,6 +114,34 @@ export class PlayHere {
       ...(Math.hypot(towards.x, towards.z) > 1e-6 ? { yaw: (Math.atan2(towards.x, towards.z) * 180) / Math.PI } : {}),
       owner: met.owner,
     };
+  }
+
+  /**
+   * Where something new is put, in whole millimetres: on what the view looks
+   * at, on the empty ground (y = 0) there while nothing is built, else at the
+   * point the view orbits.
+   */
+  async spot(plane?: PlayHerePlane): Promise<[number, number, number]> {
+    const found = await this.find(null, plane);
+    const [x, y, z] = 'position' in found ? found.position : ((plane === undefined ? this.emptyGround() : null) ?? this.host.focus().toArray());
+    const whole = (v: number): number => Math.round(v * 1000) / 1000 + 0;
+    return [whole(x), whole(y), whole(z)];
+  }
+
+  /** Where the middle of the view meets y = 0, not farther than twice as far as what it looks at. */
+  private emptyGround(): Vec3 | null {
+    const { camera, focus } = this.host;
+    const { origin, dir } = this.ray(null);
+    const t = -origin[1] / dir[1];
+    return t > 0 && t <= 2 * focus().distanceTo(camera.position) ? along(origin, dir, t) : null;
+  }
+
+  /** The view's ray through a point of the page (null: through its middle). */
+  private ray(at: { readonly x: number; readonly y: number } | null): { origin: Vec3; dir: Vec3 } {
+    const rect = this.host.root().getBoundingClientRect();
+    const caster = new THREE.Raycaster();
+    aimAtPointer(caster, this.host.camera, at?.x ?? rect.left + rect.width / 2, at?.y ?? rect.top + rect.height / 2, rect);
+    return { origin: caster.ray.origin.toArray(), dir: caster.ray.direction.toArray() };
   }
 
   /** The nearest of what is drawn and the voxel worlds' cells. */

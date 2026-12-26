@@ -12,6 +12,8 @@
  * ground is then cut into several meshes of whole triangles, each with only
  * the vertices it uses. Nothing here knows the physics engine.
  */
+import { WordHash } from '@thirdlight/shared';
+
 import { VOXEL_SIZE_M } from './coords';
 import { COLLISION_STEPS_PER_CELL, type CollisionOut } from './derived-data';
 import { POSITION_STEPS_PER_CELL, SURFACE_VERTEX_BYTES, type SurfaceBuffer } from './derived-mesh';
@@ -53,12 +55,44 @@ export interface CollisionGeometry {
   readonly bytes: number;
 }
 
-/** What a chunk's collision is made from: a derived chunk, or its sections joined (chunk-join.ts). */
+/** What a chunk's collision is made from: a derived chunk, one of its derive sections, or its sections joined (chunk-join.ts). */
 export interface CollisionSource {
-  /** The chunk's edge (cells). */
+  /** The chunk's (or section's) edge (cells). */
   readonly edge: number;
   readonly collision: CollisionOut;
   readonly ground: SurfaceBuffer;
+}
+
+/**
+ * A chunk's collision by derive section, by section id (derive-assembly.ts `sectionLocalOrigin`; null: nothing derived
+ * there, or nothing in it): made into a body a section, so an edit makes again only the bodies of the sections it
+ * changed ({@link collisionStamp}).
+ */
+export type SectionCollision = readonly (CollisionSource | null)[];
+
+/**
+ * What {@link collisionGeometry} reads of a source, as a hash: a source with the same one gives the same geometry, so
+ * the body made of the last one stands for it. An edit derives every section within the rules' reach again, and most of
+ * them collide as they did (a normal or a colour may differ: neither is read here).
+ */
+export function collisionStamp(d: CollisionSource): string {
+  const h = new WordHash();
+  h.word(d.edge);
+  h.word(d.collision.fullBoxes);
+  h.word(d.collision.undrawnBoxes ?? 0);
+  h.word(d.collision.boxes.length);
+  h.words(d.collision.boxes);
+  for (const s of [d.ground, d.collision.ramps]) {
+    h.word(s.vertexCount);
+    h.word(s.indices.length);
+    h.words(s.indices);
+    const b = s.vertices;
+    for (let v = 0, at = 0; v < s.vertexCount; v++, at += SURFACE_VERTEX_BYTES) {
+      h.word(b[at]! | (b[at + 1]! << 8) | (b[at + 2]! << 16) | (b[at + 3]! << 24));
+      h.word(b[at + 4]! | (b[at + 5]! << 8));
+    }
+  }
+  return h.digest();
 }
 
 /** Limits on one mesh (a port's); unbounded when absent. */
@@ -191,9 +225,9 @@ export function heightfieldPart(h: CollisionHeightfield, cellM = VOXEL_SIZE_M): 
 export type CollisionBodySet = 'all' | 'drawn' | 'undrawn';
 
 /**
- * A chunk's collision geometry as the parts of one static compound body
- * (the editor's page and the runtime build the same body from it), `set`
- * choosing which ({@link CollisionBodySet}).
+ * A chunk's (or a section's) collision geometry as the parts of one static
+ * compound body (the editor's page and the runtime build the same from it),
+ * `set` choosing which ({@link CollisionBodySet}).
  *
  * Physics ports split a heightfield cell from (+x, min z) to (min x, +z)
  * (Rapier's own order), the voxel ground from (min x, min z) to (+x, +z):

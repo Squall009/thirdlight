@@ -21,10 +21,12 @@
  *   meshes and colliders drawn from them) stay until every section of the
  *   group has its new one and every chunk a refresh is reading again has
  *   landed; then all are swapped in one go and a `swap` event reports the
- *   group. An edit that meets a group still open (a second blast before
- *   the first is shown) merges into it: no frame shows half an edit. The
- *   voxels themselves change at once: reads see an edit as soon as it is
- *   applied. The coarser levels' drawn nodes an edit changes swap with it
+ *   group. A change that makes a section of a group still open stale merges
+ *   its group into that one: no frame shows half a change. (An edit is held
+ *   back until such a group has swapped, stream-edits.ts: a merged group
+ *   waits for all of its results anew.) The voxels themselves change at
+ *   once: reads see an edit as soon as it is applied. The coarser levels'
+ *   drawn nodes an edit changes swap with it
  *   too (stream-mips.ts), and the seams between levels that read the
  *   group's chunks or those nodes are rebuilt from the held results before
  *   it swaps, and go in with it (stream-seams.ts).
@@ -37,6 +39,7 @@ import { payloadTransfer, type ChunkPayload } from './chunk-wire';
 import { chunkInWorld, chunkKey, chunkKeyOrNone, sectionGrid, type CellGrid, type ChunkGrid, type SectionEdge } from './coords';
 import { partsApronRadius, SURFACE_KEEPING_PARTS, type SectionResult } from './derive-assembly';
 import { cutByCost, sectionCostUnits } from './derive-cost';
+import type { SectionCollision } from './derived-collision';
 import { derivedBytes, hashDerived, type DerivedData } from './derived-data';
 import { reliefBytes, type ReliefOptions } from './relief-mesh';
 import { RELIEF_PART } from './relief-ring';
@@ -45,7 +48,7 @@ import type { DirtyTracker } from './dirty-tracker';
 import { ALL_DERIVED_PARTS, DERIVED_PART } from './record';
 import type { VoxelStoreCandidate } from './store';
 import type { ChunkBox } from './grid-place';
-import type { CellBox } from './stroke';
+import { chunkCells, type CellBox } from './stroke';
 import type { DeriveInput, DeriveOutput, JobLane } from './stream-job';
 import type { SeamSurface } from './lod-seam';
 import type { PieceTable } from './piece-table';
@@ -54,7 +57,7 @@ import { SampleRing, type WorkerPool } from './worker-pool';
 
 /** What one edit's atomic swap cost, from the edit to the swap. */
 export interface SwapReport {
-  /** The edit groups swapped together (an edit meeting an open group merges into it). */
+  /** The edit groups swapped together (edits asked for together that share a section, and what was rebuilt with them, are one group). */
   readonly groups: readonly number[];
   /** Sections whose new results were swapped in. */
   readonly sections: number;
@@ -93,16 +96,17 @@ export type SectionEvent =
    * `parts` says. `reliefOnly`: only the
    * relief meshes changed (the relief ring moved): the surfaces drawn are
    * new, but collision, navigation, light and occupancy are byte for byte
-   * what they were, so bodies stand.
+   * what they were, so bodies stand. `last`: the last of those told of
+   * together (a swap's, a job's: what goes with all of them can go now).
    */
-  | { readonly type: 'chunk'; readonly cx: number; readonly cy: number; readonly cz: number; readonly shaderOnly: boolean; readonly reliefOnly: boolean; readonly parts: number }
+  | { readonly type: 'chunk'; readonly cx: number; readonly cy: number; readonly cz: number; readonly shaderOnly: boolean; readonly reliefOnly: boolean; readonly parts: number; readonly last?: true }
   | { readonly type: 'swap'; readonly report: SwapReport };
 
 /**
  * The voxels a derive reads: the resident world as the game sees it (the
  * base chunks with the runtime overlay laid over them).
  */
-export interface DeriveView extends Pick<VoxelStoreCandidate, 'grid' | 'voxelAt'> {
+export interface DeriveView extends Pick<VoxelStoreCandidate, 'grid' | 'voxelAt' | 'chunkReader'> {
   chunkForm(cx: number, cy: number, cz: number): 'absent' | 'uniform' | 'stored';
   /** A chunk's content for a job (its own arrays: they move to the worker). */
   chunkPayload(cx: number, cy: number, cz: number): ChunkPayload;
@@ -141,6 +145,8 @@ export interface SectionHost {
   setPart(cx: number, cy: number, cz: number, part: string, bytes: number): boolean;
   emit(e: SectionEvent): void;
   poke(): void;
+  /** Wanted sections are about to be sent: what else their jobs would show joins them first (edits waiting to be asked for, stream-edits.ts). */
+  sending?(): void;
   /**
    * Whether a chunk's streaming derives go out now (absent: always). One that
    * may not keeps its sections wanted, sent once it may (an edit's always go).
@@ -153,6 +159,16 @@ export interface SectionHost {
    * `ready` when they are. Null: nothing to wait for.
    */
   seamHold?(groups: readonly number[], chunks: ReadonlyArray<readonly [number, number, number]>, surfaces: (cx: number, cy: number, cz: number, axis: number, plane: number) => SeamSurface[] | undefined, ready: () => void): EditHold | null;
+}
+
+/** The sections a change would make stale ({@link SectionDerives.reach}). */
+export interface SectionReach {
+  /** By section key. */
+  readonly sections: readonly number[];
+  /** An open group still waits for the new result of one that is not due (a cut load's does not count: it is no change, and is taken along). */
+  readonly busy: boolean;
+  /** One is wanted: it goes out with the next jobs. */
+  readonly due: boolean;
 }
 
 interface Section {
@@ -448,6 +464,11 @@ export class SectionDerives {
     return out;
   }
 
+  /** What a chunk's bodies are made of: its sections' newest collision ({@link joinedChunk}'s, apart; null: none has a result). */
+  collisionSections(cx: number, cy: number, cz: number): SectionCollision | null {
+    return this.sectionResults(cx, cy, cz);
+  }
+
   /** A chunk's sections' newest committed assembly results by section id (null: none of them has one). */
   private sectionResults(cx: number, cy: number, cz: number): Array<DerivedData | null> | null {
     const k = chunkKeyIfInt(this.host.grid, cx, cy, cz);
@@ -615,11 +636,6 @@ export class SectionDerives {
     return s !== undefined && this.host.setPart(s.cx, s.cy, s.cz, `${part}#${s.id}`, bytes);
   }
 
-  private chunkBox(cx: number, cy: number, cz: number): CellBox {
-    const sh = this.host.grid.shift;
-    return { minX: cx << sh, minY: cy << sh, minZ: cz << sh, maxX: ((cx + 1) << sh) - 1, maxY: ((cy + 1) << sh) - 1, maxZ: ((cz + 1) << sh) - 1 };
-  }
-
   /** A chunk's content landed (first load): its sections exist now, and everything within R of it is derived again. */
   chunkLanded(cx: number, cy: number, cz: number): void {
     const ck = chunkKey(this.host.grid, cx, cy, cz);
@@ -636,7 +652,7 @@ export class SectionDerives {
       }
       this.byChunk.set(ck, list);
     }
-    this.invalidate(this.chunkBox(cx, cy, cz), 'yes', ALL_DERIVED_PARTS, null);
+    this.invalidate(chunkCells(this.host.grid, cx, cy, cz), 'yes', ALL_DERIVED_PARTS, null);
     // A section's job carries its chunk's whole apron, so a section blocked on an unknown neighbour chunk may lie
     // farther than R from this one: every blocked section of the chunks around it is looked at again.
     const g = this.host.grid;
@@ -753,18 +769,36 @@ export class SectionDerives {
    */
   invalidate(box: CellBox, why: 'yes' | 'edit', parts: number, groupOrId: EditGroup | number | null): void {
     let g = typeof groupOrId === 'number' ? this.group(groupOrId) : groupOrId;
+    for (const [s, own] of this.reached(box, parts)) g = this.stale(s, why, own, g);
+  }
+
+  /** The resident sections a change feeding `parts` in `box` makes stale, each with the parts it derives again (one that comes twice: with both). */
+  private *reached(box: CellBox, parts: number): IterableIterator<readonly [Section, number]> {
     const own = parts & ALL_DERIVED_PARTS;
     if (own === 0 && (parts & PIECES_AT_CELLS) === 0) return;
     const geometry = geometryParts(own);
     for (const d of dependentChunks(this.sections, box, geometry ? this.host.radius : partsApronRadius(own))) {
       const s = this.bySection.get(chunkKey(this.sections, d.cx, d.cy, d.cz));
-      if (s !== undefined) g = this.stale(s, why, geometry ? ALL_DERIVED_PARTS : own, g);
+      if (s !== undefined) yield [s, geometry ? ALL_DERIVED_PARTS : own];
     }
     if (geometry || (parts & PIECES_AT_CELLS) === 0) return;
     for (const d of dependentChunks(this.sections, box, EDGE_REACH)) {
       const s = this.bySection.get(chunkKey(this.sections, d.cx, d.cy, d.cz));
-      if (s !== undefined) g = this.stale(s, why, ALL_DERIVED_PARTS, g);
+      if (s !== undefined) yield [s, ALL_DERIVED_PARTS];
     }
+  }
+
+  /** What {@link invalidate} would make stale. */
+  reach(box: CellBox, parts: number): SectionReach {
+    const sections: number[] = [];
+    let busy = false;
+    let due = false;
+    for (const [s] of this.reached(box, parts)) {
+      sections.push(s.key);
+      if (this.wanted.has(s)) due = true;
+      else if (s.group !== null && s.group.open && !s.group.load) busy = true;
+    }
+    return { sections, busy, due };
   }
 
   /**
@@ -1025,7 +1059,7 @@ export class SectionDerives {
     if (this.touched.size === 0) return;
     const list = [...this.touched.entries()].sort((a, b) => a[0] - b[0]);
     this.touched.clear();
-    for (const [, t] of list) this.host.emit({ type: 'chunk', cx: t.cx, cy: t.cy, cz: t.cz, shaderOnly: t.shaderOnly, reliefOnly: t.reliefOnly, parts: t.parts });
+    list.forEach(([, t], i) => this.host.emit({ type: 'chunk', cx: t.cx, cy: t.cy, cz: t.cz, shaderOnly: t.shaderOnly, reliefOnly: t.reliefOnly, parts: t.parts, ...(i === list.length - 1 ? { last: true as const } : {}) }));
   }
 
   /**
@@ -1055,20 +1089,22 @@ export class SectionDerives {
   /**
    * Sends the wanted sections' jobs: an edit's first (within
    * `editMsPerUpdate` of main-thread time), then the rest (within
-   * `msPerUpdate`), as far as the pool has room. A section whose chunk's
+   * `msPerUpdate`), as far as the pool has room. `editSpentMs`: what the
+   * same update spent on edits' jobs already. A section whose chunk's
    * neighbours are not all known waits outside the set: a neighbour's
    * landing wants it again.
    */
-  request(msPerUpdate: number, editsOnly = false, farRoomFloor = 0): void {
+  request(msPerUpdate: number, editsOnly = false, farRoomFloor = 0, editSpentMs = 0): void {
     this.releaseBlocked();
     if (this.wanted.size === 0) return;
+    this.host.sending?.();
     let room = this.host.pool.room();
     if (room <= 0) return;
     const st = this.wantedState;
     const t0 = performance.now();
     if (st.edits.size > 0) {
       const edits = [...st.edits];
-      const budget = this.editMsPerUpdate();
+      const budget = this.editMsPerUpdate() - editSpentMs;
       // An edit's work spreads over the pool: a chunk's sections are split only while there are fewer chunks than
       // workers (each job fills its chunk's neighbourhood once, so more jobs than workers only repeat that).
       const split = Math.max(1, Math.ceil(this.host.pool.size / edits.length));
@@ -1131,6 +1167,26 @@ export class SectionDerives {
       if (list === undefined) continue;
       this.host.counters.deriveChecks++;
       room = this.dispatchChunk(list, 1, room, room);
+    }
+  }
+
+  /**
+   * Sends the edit sections still wanted within R of `box` now, whatever an update's time (it ran out before them), as
+   * far as the pool has room: the cells there are about to change for another edit.
+   */
+  requestNear(box: CellBox): void {
+    const st = this.wantedState;
+    if (st.edits.size === 0) return;
+    const e = this.sections.edge;
+    const r = this.host.radius;
+    const meets = (at: number, min: number, max: number): boolean => at * e <= max + r && (at + 1) * e > min - r;
+    let room = this.host.pool.room();
+    for (const ck of [...st.edits]) {
+      if (room <= 0) return;
+      const near = st.byChunk.get(ck)?.some((s) => s.derive === 'edit' && meets(s.sx, box.minX, box.maxX) && meets(s.sy, box.minY, box.maxY) && meets(s.sz, box.minZ, box.maxZ));
+      if (near !== true) continue;
+      this.host.counters.deriveChecks++;
+      room = this.dispatchChunk(takeWantedChunk(this.wanted, st, ck)!, 1, Infinity, room);
     }
   }
 

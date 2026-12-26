@@ -37,6 +37,7 @@ import type { MaterialMappingLike } from './material-swaps';
 import type { PartWritesLike } from './part-writes';
 import { takesSeats } from './renderer-seats';
 import { setEntityLook } from './node-materials';
+import { movedAnything } from './render-graph';
 import type { AnyRenderer } from './renderer-factory';
 import { groundPoolsOf, type OwnDraws } from './voxel-ground-pool';
 import { decalBoxesSince, decalReaches, decalReachStamp, drawsDecals } from './projected-decals';
@@ -101,6 +102,8 @@ type FrameRuntime = {
   takeMaterialChanges?: () => MaterialRenderChangeLike[];
   materialSwaps?: () => ReadonlyMap<string, MaterialMappingLike>;
   isPaused?: boolean;
+  /** The simulation's clock at the moment drawn (absent: no game runs, as in the editor's Scene view). */
+  drawnSeconds?: number;
   /** The view on screen: the live camera and what it follows, its auto-exposure and where its target is. */
   cameraView?: () => CameraView | null;
 };
@@ -548,16 +551,17 @@ export class AdapterFrame {
     }
     const library = p.materials.library;
     const seconds = (frameTimeMs() - p.clockStart) / 1000;
-    if (library !== null && library.animated()) library.tick(seconds);
+    if (library !== null && library.animated()) library.tick(seconds, this.rt.drawnSeconds);
     // The sky's clouds on the same clock, along the global wind (still air without materials).
     p.environment.renderer?.driftClouds(seconds, library?.globalWind() ?? STILL_AIR);
   }
 
   /**
-   * The models' animation step for this frame's view: the role controllers step, the characters some view or shadow
-   * draws are posed (pose-seen.ts) and their hierarchies composed (their bones and drawables follow the clips).
+   * The models' animation step for this frame's view, a picture of so many `lines`: the role controllers step, the
+   * characters some view or shadow draws are posed where it shows (pose-seen.ts) and their hierarchies composed (their
+   * bones and drawables follow the clips).
    */
-  private animate(camera: THREE.PerspectiveCamera): void {
+  private animate(camera: THREE.PerspectiveCamera, lines: number): void {
     const p = this.p;
     P.begin(FS.animation);
     p.models.focusSets(camera.position);
@@ -565,7 +569,7 @@ export class AdapterFrame {
     if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
     this.poseFrustum.setFromProjectionMatrix(this.poseMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, (camera as { reversedDepth?: boolean }).reversedDepth === true);
     const occlusion = p.occlusion;
-    p.models.animate(p.graph, { frustum: this.poseFrustum, keyCover: p.lights.keyShadowCover(), lights: p.clusters.shadowCasterReach(this.poseLights), hiddenWhole: (m) => occlusion.answeredHidden(m) }, this.springView(camera));
+    p.models.animate(p.graph, { frustum: this.poseFrustum, keyCover: p.lights.keyShadowCover(), lights: p.clusters.shadowCasterReach(this.poseLights), hiddenWhole: (m) => occlusion.answeredHidden(m), lens: { camera, lines } }, this.springView(camera));
     p.graph.poseAnimated(p.models.skipped);
     P.end(FS.animation);
   }
@@ -599,7 +603,7 @@ export class AdapterFrame {
     this.farPlane.apply(camera, reach);
     camera.updateProjectionMatrix();
     // Posed once the view and the key light's maps are placed for this frame: what they draw decides who is posed.
-    this.animate(camera);
+    this.animate(camera, h * renderer.getPixelRatio());
     // What the camera sees decides which texture mips stream in or out (presentation only). Not while a GPU
     // measurement runs: a hidden pass's textures would be let go and read again, their uploads landing in the
     // measured frames.
@@ -648,7 +652,7 @@ export class AdapterFrame {
     // The sprites' pictures for this view (before the batches: another picture may be another group).
     P.begin(FS.sprites);
     p.sprites?.frame(renderer as unknown as Parameters<AdapterSprites['frame']>[0], { camera, frustum: this.poseFrustum, hidden: p.state.hiddenIds }, written);
-    p.environment.renderer?.setAnimating(p.materials.library?.animated() === true || p.sprites?.animating() === true);
+    p.environment.renderer?.setAnimating(movedAnything(graph.writes) || p.materials.library?.animated() === true || p.sprites?.animating() === true);
     P.end(FS.sprites);
     P.begin(FS.materials);
     this.materialsBeforeFrame();

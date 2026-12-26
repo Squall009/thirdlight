@@ -1,8 +1,8 @@
 /**
  * Where a structure's opening stands in the world, four ways at once: the opening's frame (`openingFrame`, what a
  * door prop is placed by), the cells the building generator writes as openings, the runtime's point read
- * (`structureAt`, the rule `ctx.voxels` reads a structure's cell by), and the grid's colliders (each chunk derived,
- * given to the grid host's own body, which places it in the real physics port), against the rule an
+ * (`structureAt`, the rule `ctx.voxels` reads a structure's cell by), and the grid's colliders (each section derived,
+ * given to the grid host's own bodies, which place it in the real physics port), against the rule an
  * author counts by: an opening `at` cells from its edge's start, toward its end, `width` cells wide.
  *
  * The house is authored from (0, 0) with a roof overhang, so the backend's anchor (a new structure's definition moved
@@ -18,10 +18,13 @@ import {
   BUILDING_GENERATOR,
   chunkGrid,
   chunkKey,
-  deriveFromStore,
+  DEFAULT_SECTION_EDGE,
+  deriveSectionFromStore,
   GridFrame,
   openingCells,
   openingFrame,
+  sectionGrid,
+  sectionsOfChunk,
   VOXEL_ROLE,
   VOXEL_SIZE_M,
   WORLD_RULES,
@@ -30,10 +33,12 @@ import {
 } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
 import { structureAt } from '../../packages/runtime/src/voxel-grid-access';
-import { GridBody, type VoxelGridHost } from '../../packages/runtime/src/voxel-grid-host';
+import { SectionBodies } from '../../packages/runtime/src/voxel-bodies';
+import type { VoxelGridHost } from '../../packages/runtime/src/voxel-grid-host';
 import { generateStructure } from './structure-houses';
 
 const grid = chunkGrid(32);
+const sections = sectionGrid(DEFAULT_SECTION_EDGE);
 const M = VOXEL_SIZE_M;
 const STONE = 9;
 const OVERHANG = 1;
@@ -134,11 +139,11 @@ describe('a structure opening where an author counts it: frame, generated cells,
       });
       if (!made.ok) throw new Error(made.error.message);
       const port = made.port;
-      // The grid's one body, built by its host's own body from each chunk's derived collision.
-      const body = new GridBody(port, grid, frame, 'house');
-      for (const k of boxChunks(grid, box)) body.set(chunkKey(grid, k.cx, k.cy, k.cz), k.cx, k.cy, k.cz, deriveFromStore(store, k.cx, k.cy, k.cz, WORLD_RULES));
-      await Promise.resolve();
-      expect(body.stats()).toMatchObject({ bodies: 1, builds: 1 });
+      // The grid's bodies, as its host makes them from each chunk's derived sections.
+      const bodies = SectionBodies.ofStructure(port, grid, frame, 'house');
+      for (const k of boxChunks(grid, box)) bodies.set(chunkKey(grid, k.cx, k.cy, k.cz), k.cx, k.cy, k.cz, sectionsOfChunk(grid, sections, k.cx, k.cy, k.cz).map((s) => deriveSectionFromStore(store, sections, s.sx, s.sy, s.sz, WORLD_RULES)));
+      bodies.flush();
+      expect(bodies.stats().bodies).toBe(port.diagnostics().worldBodyCount);
       port.step();
       try {
         for (const o of def.openings) {
@@ -170,7 +175,7 @@ describe('a structure opening where an author counts it: frame, generated cells,
           }
         }
       } finally {
-        body.clear();
+        bodies.clear();
         port.dispose();
       }
     }, 120_000);

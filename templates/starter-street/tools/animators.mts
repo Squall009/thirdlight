@@ -1,10 +1,14 @@
-/** The animators of the street: the player's, the passers-by's, and one for each animal. */
-import type { AnimatorClipRef } from '@thirdlight/project-model';
-
+/**
+ * The animators of the street: the player's, the passers-by's, and one for
+ * each animal. Whoever goes somewhere or is thrown off balance is matched, the
+ * player always; who stands about plays a clip of what they do there. That is
+ * how a street full of people stays cheap: a matched one costs about five
+ * times as much.
+ */
 import { STANDING } from './street.mts';
+import { matched, type Clips, type MatchedClips } from '../../starter-motion/tools/matched.mts';
 import type { Command } from '../../starter-motion/tools/pieces.mts';
 
-type Clips = ReadonlyMap<string, AnimatorClipRef>;
 type Json = Record<string, unknown>;
 
 /** A state that plays one clip, or one that goes over from clip to clip with the speed (m/s). */
@@ -15,62 +19,74 @@ const go = (from: string, to: string, duration: number, conditions: readonly Jso
 const is = (parameter: string, op: string, value?: number): Json => ({ parameter, op, ...(value !== undefined ? { value } : {}) });
 const animator = (controller: Json): Command => ({ op: 'setAnimator', args: { controller: { events: [], ...controller } } });
 
-const ON_FOOT = [[0, 'Idle'], [1.5, 'Walk'], [5, 'Run']] as const;
-const MOVES: readonly Json[] = [{ name: 'speed', type: 'float', default: 0 }, { name: 'grounded', type: 'bool', default: true }];
+const SPEED: Json = { name: 'speed', type: 'float', default: 0 };
+/** Of a layer that leaves the body to the one under it. */
+const nothing = (id: string, name: string, position: readonly [number, number]): Json => state(id, name, { kind: 'empty' }, position);
 
-/** The bones a shove is played on: the back and what hangs on it, over legs that go on. */
-const UPPER_BODY = ['spine', 'chest', 'neck', 'head'];
-const ARM = ['clavicle', 'upperarm', 'lowerarm', 'hand'];
-
-/** On foot, in the air, and a shove of the upper body over either. */
-export const playerAnimator = (own: Clips, street: Clips, bones: readonly string[]): Command =>
+/** Everything on foot and in the air, and a shove of the `upper` body over it. */
+export const playerAnimator = (clips: MatchedClips, street: Clips, upper: readonly string[]): Command =>
   animator({
     controllerId: 'player',
     name: 'Player',
-    parameters: [...MOVES, { name: 'shove', type: 'trigger' }],
-    states: [state('ground', 'On foot', bySpeed(own, ON_FOOT), [320, 60]), state('air', 'In the air', single(own, 'Airborne'), [560, 60])],
-    transitions: [go('ground', 'air', 0.15, [is('grounded', 'false')]), go('air', 'ground', 0.18, [is('grounded', 'true')])],
-    entry: 'ground',
+    parameters: [{ name: 'shove', type: 'trigger' }],
+    states: [matched(clips)],
+    transitions: [],
+    entry: 'matched',
     layers: [{
       name: 'Arms',
-      mask: bones.filter((b) => [...UPPER_BODY, ...ARM].some((part) => b.toLowerCase().includes(part))),
+      mask: upper,
       weight: 1,
-      states: [{ id: 'none', name: 'Nothing', motion: { kind: 'empty' }, speed: 1, loop: true, position: [320, 60] }, state('shove', 'Shove', single(street, 'Shove'), [560, 60], { loop: false })],
+      states: [nothing('none', 'Nothing', [320, 60]), state('shove', 'Shove', single(street, 'Shove'), [560, 60], { loop: false })],
       transitions: [go('none', 'shove', 0.06, [is('shove', 'trigger')]), go('shove', 'none', 0.15, [], { exitTime: 0.85 })],
       entry: 'none',
     }],
   });
 
+/** s: how long who was touched stays on their feet, so that they are back at their place, and at rest there, before they stand about again. */
+const BACK_AGAIN = 5;
+
 /**
- * Who is out in the street: they walk when they move, stand as `stands` says
- * when they do not, and stagger the way a bump sends them. `cross` are those
- * who then say what they think of it.
+ * Who is out in the street. They are matched while they go somewhere and when
+ * they are bumped into, and else stand about as `stands` says. `cross` are
+ * those who say what they think of a bump once they have caught themselves,
+ * with the `upper` body, over legs that stand where they came to stand.
  */
-export function passerByAnimator(own: Clips, street: Clips): Command {
-  const staggers = [['back', 'Stagger back', [is('bumpZ', 'less', -0.7)]], ['forward', 'Stagger forward', [is('bumpZ', 'greater', 0.7)]], ['right', 'Stagger right', [is('bumpX', 'greater', 0)]], ['left', 'Stagger left', []]] as const;
-  const stands = [['talks', 'Talk'], ['listens', 'Listen'], ['waits', 'Wait']] as const;
+export function passerByAnimator(clips: MatchedClips, street: Clips, upper: readonly string[]): Command {
+  const about = { talks: street.get('Talk')!, listens: street.get('Listen')!, waits: street.get('Wait')!, stands: clips.own.get('Idle')! };
   return animator({
     controllerId: 'passer-by',
     name: 'Passer-by',
-    parameters: [...MOVES, { name: 'bumped', type: 'trigger' }, { name: 'bumpX', type: 'float', default: 0 }, { name: 'bumpZ', type: 'float', default: 0 }, { name: 'stands', type: 'int', default: 0 }, { name: 'cross', type: 'bool', default: false }],
+    parameters: [SPEED, { name: 'bumped', type: 'trigger' }, { name: 'stands', type: 'int', default: 0 }, { name: 'cross', type: 'bool', default: false }],
     states: [
-      state('move', 'On foot', bySpeed(own, ON_FOOT), [320, 200]),
-      ...stands.map(([id, clip], i) => state(id, `${clip}s`, single(street, clip), [80, 60 + 140 * i])),
-      ...staggers.map(([id, clip], i) => state(id, clip, single(street, clip), [600, 20 + 120 * i], { loop: false })),
-      state('complain', 'Complains', single(street, 'Complain'), [860, 200], { loop: false }),
+      // First, so that each begins somewhere else in it.
+      state('about', 'Stands about', { kind: 'blend1d', parameter: 'stands', children: Object.entries(about).map(([does, clip]) => ({ threshold: STANDING[does as keyof typeof STANDING], clip })) }, [80, 200]),
+      matched(clips, { id: 'move', name: 'On foot', position: [400, 200] }),
     ],
     transitions: [
-      // From whatever they do, by where the bump sends them.
-      ...staggers.map(([id, , where]) => go('*', id, 0.08, [is('bumped', 'trigger'), ...where])),
-      ...staggers.flatMap(([id]) => [go(id, 'complain', 0.2, [is('cross', 'true')], { exitTime: 0.9 }), go(id, 'move', 0.2, [], { exitTime: 0.9 })]),
-      go('complain', 'move', 0.25, [], { exitTime: 0.92 }),
-      go('complain', 'move', 0.15, [is('speed', 'greater', 0.5)]),
-      ...stands.flatMap(([id]) => [go('move', id, 0.35, [is('stands', 'equals', STANDING[id]), is('speed', 'less', 0.06)]), go(id, 'move', 0.15, [is('speed', 'greater', 0.12)])]),
+      go('*', 'move', 0.08, [is('bumped', 'trigger')]),
+      go('about', 'move', 0, [is('stands', 'equals', 0)]),
+      go('about', 'move', 0.15, [is('speed', 'greater', 0.12)]),
+      go('move', 'about', 0.6, [is('stands', 'greater', 0), is('speed', 'less', 0.06)], { exitTime: BACK_AGAIN }),
     ],
-    entry: 'move',
+    entry: 'about',
+    layers: [{
+      name: 'Complaint',
+      mask: upper,
+      weight: 1,
+      states: [nothing('quiet', 'Nothing', [80, 60]), nothing('bumped', 'Bumped', [320, 60]), state('complains', 'Complains', single(street, 'Complain'), [560, 60], { loop: false })],
+      transitions: [
+        go('quiet', 'bumped', 0, [is('bumped', 'trigger')]),
+        // After so many seconds, if they stand by then.
+        go('bumped', 'complains', 0.25, [is('cross', 'true'), is('speed', 'less', 0.06)], { exitTime: 0.9 }),
+        go('bumped', 'quiet', 0, [], { exitTime: 1.6 }),
+        go('complains', 'quiet', 0.25, [], { exitTime: 0.92 }),
+        go('complains', 'quiet', 0.15, [is('speed', 'greater', 0.5)]),
+      ],
+      entry: 'quiet',
+    }],
   });
 }
 
 /** An animal stands about or goes: `gait` carries it at `speed` m/s, and is played faster or slower with it. */
 export const animalAnimator = (controllerId: string, name: string, clips: Clips, gait: string, speed: number): Command =>
-  animator({ controllerId, name, parameters: [MOVES[0]!], states: [state('move', 'Moves', bySpeed(clips, [[0, 'Idle'], [speed, gait]]), [320, 60])], transitions: [], entry: 'move' });
+  animator({ controllerId, name, parameters: [SPEED], states: [state('move', 'Moves', bySpeed(clips, [[0, 'Idle'], [speed, gait]]), [320, 60])], transitions: [], entry: 'move' });

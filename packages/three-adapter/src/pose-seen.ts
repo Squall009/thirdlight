@@ -23,11 +23,18 @@
  * sphere it had then is tested too: when that place is drawn (the view turns
  * to where it was), it is posed and its drawables move to where it is, so a
  * stale pose is never drawn.
+ *
+ * A character the view does draw is **kept** as it was last posed while nobody
+ * could tell: past its model's cull size it is not drawn at all, and far away
+ * what moved on it since comes to less than half a pixel. So a crowd at the
+ * other end of a large level costs next to nothing, though the view looks at
+ * it: a person a kilometre away is posed sixteen times a second.
  */
 import * as THREE from 'three';
 
 import { relativeTo } from './character-parts';
 import { heldSightOf } from './held-sight';
+import { LOD_CULL_LEVEL_KEY } from './lod-switch';
 import { CHARACTER_SPHERE_MARGIN } from './skinned-spheres';
 import { acrossLight, maxScaleOf, type ShadowCover } from './view-cull';
 
@@ -49,6 +56,15 @@ export interface PoseViews {
   readonly lights: ArrayLike<number>;
   /** Whether a mesh's view draw was hidden by occlusion at its last answer (counting only; absent: no occlusion). */
   readonly hiddenWhole?: (mesh: THREE.Object3D) => boolean;
+  /** The view's camera and how many lines its picture has (absent: every change is taken to be seen). */
+  readonly lens?: { readonly camera: THREE.PerspectiveCamera; readonly lines: number };
+}
+
+/** What is asked of the render graph the characters are in. */
+export interface PosedGraph {
+  /** Changes whenever what an object draws does. */
+  readonly revision: number;
+  endsBefore(id: string, camera: THREE.PerspectiveCamera, nearer: number): boolean;
 }
 
 /** How a character is seen: not at all, by the view, or only by a shadow. */
@@ -62,20 +78,48 @@ interface Bound {
   readonly center: THREE.Vector3;
   readonly radius: number;
   readonly meshes: readonly THREE.Mesh[];
+  /** It has a level of detail that draws nothing: its model's cull size. */
+  readonly ends: boolean;
 }
+
+/** A character as it was last posed. */
+interface Posed {
+  /** Its world sphere (x, y, z, r), its node's matrix and the meshes of its model. */
+  readonly sphere: Float64Array;
+  readonly node: Float64Array;
+  meshes: readonly THREE.Mesh[];
+  /** The moment it was posed for (s). */
+  seconds: number;
+  /** How far ahead of the clock its turns are (s): another time for each, so that a crowd is not posed in one frame. */
+  readonly ahead: number;
+}
+
+/** What may have moved in the picture, in pixels, before a character is posed again: too little for its outline to change. */
+const UNSEEN_PIXELS = 0.5;
+/** How far a part of a character moves in a second, in radii of its sphere: a hand or a foot of somebody who runs. */
+const LIMBS = 3;
+/** The meshes of one that is posed again in any case. */
+const NOT_AS_IT_WILL_BE: readonly THREE.Mesh[] = [];
+/** s: the turns of one after another are this much ahead. Its multiples lie evenly in any span of time, however many there are (the golden ratio). */
+const NEXT_AHEAD = (Math.sqrt(5) - 1) / 2;
 
 /** The frame's pose counts. */
 export interface PoseCounts {
   /** Characters with an animator posed this frame. */
   readonly posed: number;
-  /** Characters with an animator not posed this frame (no view or shadow draws them). */
+  /** Characters with an animator not posed this frame: no view or shadow draws them, */
   readonly skipped: number;
+  /** or the view does and nobody could tell: what moved on them is too small to be seen, or they are past their model's cull size. */
+  readonly kept: number;
   /** Of those posed, the ones in the view whose drawn meshes occlusion hid at their last answer. */
   readonly occluded: number;
 }
 
 const _sphere = new THREE.Sphere();
 const _m = new THREE.Matrix4();
+const square = (v: number): number => v * v;
+/** From the middle of a sphere to a point (`Math.hypot` takes several times as long). */
+const between = (sphere: Float64Array, x: number, y: number, z: number): number => Math.sqrt(square(sphere[0]! - x) + square(sphere[1]! - y) + square(sphere[2]! - z));
 
 /** Whether a world sphere (x, y, z, r) is drawn by any of `views`, and by what. */
 export function seenBy(views: PoseViews, x: number, y: number, z: number, r: number): SeenBy {
@@ -96,28 +140,40 @@ export function seenBy(views: PoseViews, x: number, y: number, z: number, r: num
 
 export class PoseSeen {
   private readonly bounds = new Map<string, Bound>();
-  /** Each character's world sphere when it was last posed (x, y, z, r). */
-  private readonly lastPosed = new Map<string, Float64Array>();
+  private readonly lastPosed = new Map<string, Posed>();
+  /** {@link Posed.ahead} of the last one that was new. */
+  private ahead = 0;
   private views: PoseViews | null = null;
-  private revision = -1;
+  private graph: PosedGraph | null = null;
+  private seconds = 0;
+  /** Where the view looks from, and the metres that may go unseen for each metre of distance. */
+  private readonly eye = new THREE.Vector3();
+  private unseen = 0;
   private posed = 0;
   private skipped = 0;
+  private kept = 0;
   private occluded = 0;
-  private last: PoseCounts = { posed: 0, skipped: 0, occluded: 0 };
+  private last: PoseCounts = { posed: 0, skipped: 0, kept: 0, occluded: 0 };
   private readonly world = new Float64Array(4);
 
-  /** A new frame: what draws in it, and the render graph's revision (a model's meshes changed: its sphere is made again). */
-  begin(views: PoseViews | null, revision: number): void {
+  /** A new frame: what draws in it, the graph they are drawn from, and the moment they are posed for (s). */
+  begin(views: PoseViews | null, graph: PosedGraph, seconds: number): void {
     this.views = views;
-    this.revision = revision;
+    this.graph = graph;
+    this.seconds = seconds;
     this.posed = 0;
     this.skipped = 0;
+    this.kept = 0;
     this.occluded = 0;
+    if (views?.lens === undefined) return;
+    const { camera, lines } = views.lens;
+    this.eye.setFromMatrixPosition(camera.matrixWorld);
+    this.unseen = (UNSEEN_PIXELS * 2 * Math.tan((camera.fov * Math.PI) / 360)) / (camera.zoom * lines);
   }
 
   /** The frame's counts are final (after every pose of it). */
   end(): void {
-    this.last = { posed: this.posed, skipped: this.skipped, occluded: this.occluded };
+    this.last = { posed: this.posed, skipped: this.skipped, kept: this.kept, occluded: this.occluded };
   }
 
   counts(): PoseCounts {
@@ -138,24 +194,59 @@ export class PoseSeen {
     // A hidden entity's drawables are out of the scene wherever they are.
     let by = hidden ? SeenBy.None : seenBy(views, w[0]!, w[1]!, w[2]!, w[3]!);
     if (by === SeenBy.None && !hidden) {
-      const was = this.lastPosed.get(id);
+      const was = this.lastPosed.get(id)?.sphere;
       if (was !== undefined) by = seenBy(views, was[0]!, was[1]!, was[2]!, was[3]!);
     }
     if (by === SeenBy.None) {
       this.skipped += 1;
       return false;
     }
+    if (views.lens !== undefined && this.keeps(id, node, b, w, by, views.lens.camera)) {
+      this.kept += 1;
+      return false;
+    }
     if (by === SeenBy.View && views.hiddenWhole !== undefined && b.meshes.length > 0 && b.meshes.every((m) => views.hiddenWhole!(m))) this.occluded += 1;
     return true;
   }
 
-  /** The character was posed this frame where its entity stands now. */
-  posedNow(id: string, node: THREE.Object3D, root: THREE.Object3D): void {
+  /** Whether a character that is seen `by` a view or a shadow, its sphere `w` now, may stay as it was last posed: nobody could tell. */
+  private keeps(id: string, node: THREE.Object3D, b: Bound, w: Float64Array, by: SeenBy, camera: THREE.PerspectiveCamera): boolean {
+    const was = this.lastPosed.get(id);
+    // (What was put on it since is nowhere yet, and another size is another distance to its levels of detail.)
+    if (was === undefined || was.meshes !== b.meshes || Math.abs(w[3]! - was.sphere[3]!) > 1e-6 * w[3]!) return false;
+    // How far something may move unseen, less what its limbs may have done. (The shadow of one out of the view may fall near.)
+    const unseen = by === SeenBy.View ? this.unseen * (between(w, this.eye.x, this.eye.y, this.eye.z) - w[3]!) : 0;
+    const passed = Math.abs(this.seconds - was.seconds);
+    const swung = LIMBS * w[3]! * passed;
+    if (swung >= unseen && !b.ends) return false;
+    // How far any of it has moved with its object: its middle, and what turns about that.
+    const e = node.matrixWorld.elements;
+    const { sphere, node: at } = was;
+    let turned = 0;
+    for (let i = 0; i < 11; i += 4) turned += square(e[i]! - at[i]!) + square(e[i + 1]! - at[i + 1]!) + square(e[i + 2]! - at[i + 2]!);
+    const moved = between(w, sphere[0]!, sphere[1]!, sphere[2]!) + b.radius * Math.sqrt(turned);
+    if (b.ends && this.graph!.endsBefore(id, camera, moved + w[3]!)) return true;
+    if (moved + swung >= unseen) return false;
+    if (passed === 0) return true;
+    // Its turns come as often as that takes, in powers of two a second, so that they stay its turns as it goes farther and nearer.
+    const often = 2 ** Math.ceil(Math.log2((moved + swung) / passed / unseen));
+    return Math.floor((this.seconds + was.ahead) * often) === Math.floor((was.seconds + was.ahead) * often);
+  }
+
+  /** The character was posed this frame where its entity stands now; `whole`: with all it plays (a clip still to come in would change it). */
+  posedNow(id: string, node: THREE.Object3D, root: THREE.Object3D, whole = true): void {
     this.posed += 1;
-    const w = this.placed(node, this.boundOf(id, node, root));
+    const b = this.boundOf(id, node, root);
+    const w = this.placed(node, b);
     let at = this.lastPosed.get(id);
-    if (at === undefined) this.lastPosed.set(id, (at = new Float64Array(4)));
-    at.set(w);
+    if (at === undefined) {
+      this.ahead += NEXT_AHEAD;
+      this.lastPosed.set(id, (at = { sphere: new Float64Array(4), node: new Float64Array(16), meshes: b.meshes, seconds: 0, ahead: this.ahead }));
+    }
+    at.sphere.set(w);
+    at.node.set(node.matrixWorld.elements);
+    at.meshes = whole ? b.meshes : NOT_AS_IT_WILL_BE;
+    at.seconds = this.seconds;
   }
 
   /** The character left the page (its player went). */
@@ -178,13 +269,16 @@ export class PoseSeen {
 
   private boundOf(id: string, node: THREE.Object3D, root: THREE.Object3D): Bound {
     const have = this.bounds.get(id);
-    if (have !== undefined && have.revision === this.revision && have.root === root) return have;
+    const revision = this.graph?.revision ?? -1;
+    if (have !== undefined && have.revision === revision && have.root === root) return have;
     const sphere = new THREE.Sphere();
     let any = false;
     const meshes: THREE.Mesh[] = [];
     const s = new THREE.Sphere();
+    let ends = false;
     root.traverse((o) => {
       const m = o as THREE.Mesh;
+      if (o.userData[LOD_CULL_LEVEL_KEY] === true) ends = true;
       if (m.isMesh !== true) return;
       meshes.push(m);
       // A character's own sphere on its skinned meshes (its bind bounds with the margin), else the geometry's bind sphere.
@@ -199,7 +293,8 @@ export class PoseSeen {
       else sphere.union(s);
       any = true;
     });
-    const b: Bound = { revision: this.revision, root, center: any ? sphere.center : new THREE.Vector3(), radius: any ? sphere.radius * (1 + CHARACTER_SPHERE_MARGIN) : 0, meshes };
+    const same = have !== undefined && have.meshes.length === meshes.length && meshes.every((m, i) => m === have.meshes[i]);
+    const b: Bound = { revision, root, center: any ? sphere.center : new THREE.Vector3(), radius: any ? sphere.radius * (1 + CHARACTER_SPHERE_MARGIN) : 0, meshes: same ? have.meshes : meshes, ends };
     this.bounds.set(id, b);
     return b;
   }

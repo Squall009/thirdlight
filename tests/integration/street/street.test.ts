@@ -3,10 +3,11 @@
  * through by a player that sees where it is and presses what a person would.
  *
  * Left alone, everybody stays where they belong. Crates that are run into
- * fall over, people stagger, say what they think of it and are back at what
- * they did, hens step aside, a cow hardly moves and the guard not at all.
- * Barrels roll through the crowd and are put back, the street can be started
- * over, and what was pressed plays the same in the simulation worker.
+ * fall over, people stagger as the recorded ones did, say what they think of
+ * it and are back at what they did, hens step aside, a cow hardly moves and
+ * the guard not at all. Only who is on their way or thrown off balance is
+ * matched. Barrels roll through the crowd and are put back, the street can be
+ * started over, and what was pressed plays the same in the simulation worker.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -81,25 +82,34 @@ function* walk(p: Player, told: Record<string, Any>): Doing {
   const standing = having('characterBody').filter((e) => e.components.patrol === undefined);
   const nearestTo = (list: readonly Any[], at: Vec3): Any => [...list].sort((a, b) => apart(p.where(a.id), at) - apart(p.where(b.id), at))[0];
   const doing = (id: string): string => p.rt.animators.poseOf(id)?.state ?? '';
+  /** What is seen of somebody who is thrown off balance: a recorded stagger (one shoved hard may leap aside instead), and what they say. */
+  const minds = (id: string, seen: Set<string>): void => {
+    const { clips = [], layers = [] } = p.rt.animators.poseOf(id) ?? {};
+    for (const { assetId } of clips) if (assetId === 'pushes') seen.add('staggers');
+    for (const { state } of layers) if (state === 'Complains') seen.add('complains');
+  };
   /** Goes up to somebody and shoves them: how far that gets them, and what they do in the seconds after it. */
-  const shove = function* (e: Any, near: number, seconds: number): Generator<Press, { far: number; does: string[] }, void> {
+  const shove = function* (e: Any, near: number, seconds: number): Generator<Press, { far: number; does: string[]; minds: string[] }, void> {
     const [x, , z] = p.where(e.id);
     yield* p.walk(x, z, { near });
     yield* p.wait(0.3);
-    const does = [doing(e.id)];
+    const [does, seen] = [[doing(e.id)], new Set<string>()];
     const far = yield* new Things(p, [e]).furthest(watched((function* (): Doing {
       yield* p.tap('shove');
       yield* p.wait(seconds);
     })(), () => {
       if (does.at(-1) !== doing(e.id)) does.push(doing(e.id));
+      minds(e.id, seen);
     }));
-    return { far: far[0]!, does };
+    return { far: far[0]!, does, minds: [...seen] };
   };
 
   yield* p.wait(0.5);
   const [people, loose] = [new Things(p, standing), new Things(p, having('physicsBody'))];
   yield* p.wait(6);
   told.leftAlone = [people.now[0], loose.now[0], p.screen('bump')];
+  told.onTheirWay = [...new Set(named('Passer-by').map((e) => doing(e.id)))];
+  told.standAbout = standing.filter((e) => doing(e.id) === 'Stands about').length / standing.filter((e) => e.components.animator?.controller === 'passer-by').length;
 
   // Through the wall of crates.
   const crates = new Things(p, named('Crate'));
@@ -108,22 +118,23 @@ function* walk(p: Player, told: Record<string, Any>): Doing {
   yield* p.wait(1.5);
   told.crates = crates.now.filter((far) => far > 0.5).length;
 
-  // Somebody who waits beside the road, and minds being shoved.
+  // Somebody who waits beside the road, and minds being shoved: along it, where nobody walks.
   const waits = nearestTo(named('Somebody who waits'), BESIDE);
   const place = new Things(p, [waits]);
+  yield* p.walk(BESIDE[0], BESIDE[2] + 1.5, { held: ['run'], near: 0.4 });
   told.shoved = yield* shove(waits, 1, 9);
   told.shoved.back = place.now[0];
 
   // Down the road, against those who come the other way.
   const walkers = named('Passer-by');
-  const [bumps, does] = [new Set<string>(), new Set<string>()];
+  const [bumps, seen] = [new Set<string>(), new Set<string>()];
   for (const z of [4, 0, -4, -7])
     yield* watched(p.walk(LANE, z, { held: ['run'], near: 0.5 }), () => {
       bumps.add(p.screen('bump'));
-      for (const e of walkers) does.add(doing(e.id));
+      for (const e of walkers) minds(e.id, seen);
     });
   told.bumps = [...bumps];
-  told.staggers = [...does].filter((state) => state.startsWith('Stagger')).length;
+  told.walkersMind = [...seen];
 
   told.cow = (yield* shove(named('Cow')[0], 1.1, 2)).far;
   const bumped = p.screen('bump');
@@ -178,12 +189,16 @@ describe('the street starter\'s street', () => {
     expect(told.leftAlone).toEqual([expect.any(Number), expect.any(Number), 'nobody yet']);
     expect(told.leftAlone[0]).toBeLessThan(0.5);
     expect(told.leftAlone[1]).toBeLessThan(0.02);
+    // Most of them play an ordinary clip of what they do there.
+    expect(told.onTheirWay).toEqual(['On foot']);
+    expect(told.standAbout).toBeGreaterThan(0.75);
     expect(told.crates).toBeGreaterThan(5);
     expect(told.shoved.far).toBeGreaterThan(1.2);
-    expect(told.shoved.does.slice(0, 5)).toEqual(['Waits', 'Stagger back', 'Complains', 'On foot', 'Waits']);
+    expect(told.shoved.does).toEqual(['Stands about', 'On foot', 'Stands about']);
+    expect(told.shoved.minds).toContain('complains');
     expect(told.shoved.back).toBeLessThan(0.1);
     expect(told.bumps.filter((b: string) => /^Passer-by, [3-9]\.\d m\/s$/.test(b)).length).toBeGreaterThan(0);
-    expect(told.staggers).toBeGreaterThan(0);
+    expect(told.walkersMind).toContain('staggers');
     // Whoever was run into is on their way again.
     expect(told.walkersGo).toBeGreaterThan(5);
     expect(told.cow).toBeLessThan(0.15);

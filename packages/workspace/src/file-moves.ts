@@ -14,13 +14,13 @@
  * follow it, and a folder left empty by a moved folder goes. Undo and redo
  * run the same steps from their change (the moves the other way).
  */
-import { mkdirSync, readdirSync, rmdirSync, lstatSync } from 'node:fs';
+import { mkdirSync, readdirSync, lstatSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { CommandError, FileMove, FolderMove, MoveResourcesChange, PreparedMoves } from '@thirdlight/commands';
 import { validateCreateFolderArgs, validateMoveResourcesArgs, validateRenameFolderArgs } from '@thirdlight/commands';
 
-import { assetRoot, checkAssetFolder, checkGamePath, fileOfRecord, gamePathTaken, isGameFolder, moveGameFile, type RecordLike } from './asset-files';
+import { assetRoot, checkAssetFolder, checkGamePath, fileOfRecord, gamePathTaken, isGameFolder, moveGameFile, removeEmptyFolder, type RecordLike } from './asset-files';
 import type { ContentContext } from './content-store';
 import { pathRejected } from './errors';
 import type { ProjectIndex } from './project-index';
@@ -228,36 +228,7 @@ function moveRest(ctx: ContentContext, from: string, to: string, problems: strin
     }
   };
   walk(from, 0);
-  removeEmpty(ctx, from);
-}
-
-/** Remove a folder when it and its subfolders hold no file (returns whether it went). */
-function removeEmpty(ctx: Pick<ContentContext, 'gameFolder' | 'dir'>, rel: string): boolean {
-  const abs = join(assetRoot(ctx), ...rel.split('/'));
-  let names: string[];
-  try {
-    names = readdirSync(abs);
-  } catch {
-    return false;
-  }
-  let empty = true;
-  for (const name of names) {
-    let st;
-    try {
-      st = lstatSync(join(abs, name));
-    } catch {
-      empty = false;
-      continue;
-    }
-    if (!st.isDirectory() || !removeEmpty(ctx, `${rel}/${name}`)) empty = false;
-  }
-  if (!empty) return false;
-  try {
-    rmdirSync(abs);
-    return true;
-  } catch {
-    return false;
-  }
+  removeEmptyFolder(ctx, from);
 }
 
 /**
@@ -286,7 +257,7 @@ export function applyFileMoves(ctx: ContentContext, change: MoveResourcesChange)
   for (const f of change.folders) {
     if (f.from === null) continue;
     if (f.to === null) {
-      if (!removeEmpty(ctx, f.from)) problems.push(`${f.from} was kept: it is not empty`);
+      if (!removeEmptyFolder(ctx, f.from)) problems.push(`${f.from} was kept: it is not empty`);
       continue;
     }
     if (isGameFolder(ctx, f.from)) moveRest(ctx, f.from, f.to, problems);

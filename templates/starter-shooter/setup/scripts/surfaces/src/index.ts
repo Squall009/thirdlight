@@ -44,7 +44,8 @@ export default {
       ctx.effects.play(p[`${kind}_effect`], { position, params: { out: normal } });
       ctx.audio.play(p[ctx.random.chance(0.5) ? `${kind}_sound` : `${kind}_other`], { position, volume: 0.9, pitch: ctx.random.range(0.92, 1.1), refDistance: 3, maxDistance: 60 });
       const hole = p[`${kind}_hole`];
-      if (hole > 0) ctx.decals.spawn('bullet-hole', { position, normal, angle: ctx.random.range(0, 360), scale: hole * ctx.random.range(0.85, 1.2), lifetime: STAYS, entityId });
+      // A guard's armour keeps none: a hole stays where it is while they move.
+      if (hole > 0 && !ctx.tags.has(entityId, ctx.tags.mask('guard'))) ctx.decals.spawn('bullet-hole', { position, normal, angle: ctx.random.range(0, 360), scale: hole * ctx.random.range(0.85, 1.2), lifetime: STAYS, entityId });
     }
   },
 };

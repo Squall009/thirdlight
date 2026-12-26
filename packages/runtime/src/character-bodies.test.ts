@@ -456,6 +456,29 @@ describe('what is told', () => {
     expect(paces[299]).toBe(0);
   });
 
+  it('its animators hear which way it goes from where it faces: aside, backward, and straight on where nobody is near to see it', () => {
+    const g = game({ npc: { at: [0, 0.9, 0], body: ADULT }, far: { at: [500, 0.9, 0], body: ADULT } }, [-5, 0], 60);
+    const feeds = g.people.feeds();
+    /** Both go at (x, z) m/s, turned by `yaw`, until their legs have taken that up. */
+    const told = (x: number, z: number, yaw = 0): unknown[] => {
+      const writes = (): void => {
+        for (const id of ['npc', 'far']) {
+          const t = g.curr.get(id)!;
+          t.position[0]! += x * DT;
+          t.position[2]! += z * DT;
+          t.rotation = [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
+          feeds.get(id);
+        }
+      };
+      for (let i = 0; i < 40; i += 1) g.go(0, 0, { writes });
+      return ['npc', 'far'].map((id) => [feeds.get(id)!.velocityX, feeds.get(id)!.velocityZ].map((v) => Math.round(v * 100) / 100 + 0));
+    };
+    expect(told(0, 1.3)).toEqual([[0, 1.3], [0, 1.3]]);
+    expect(told(1, 0)).toEqual([[-1, 0], [0, 1]]);
+    expect(told(1, 0, -Math.PI / 2)).toEqual([[0, -1], [0, 1]]);
+    expect(told(0, 0)).toEqual([[0, 0], [0, 0]]);
+  });
+
   it('one thrown up is told to be in the air, and when it lands', () => {
     const g = game({ npc: { at: [0, 0.9, 0], body: ADULT } });
     const feed = g.people.feeds().get('npc')!;

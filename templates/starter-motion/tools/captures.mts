@@ -25,6 +25,13 @@ import { length, mix, sub, type Vec3 } from './math.mts';
 
 export type Source = 'walks' | 'jumps' | 'pushes';
 
+/** What the licence of each asks a game that ships it to say. */
+export const CREDIT: Readonly<Record<Source, string>> = {
+  walks: 'Motion data: Open Motion Project by ACCAD/The Ohio State University, CC BY 3.0',
+  jumps: 'Jumps: Environment-aware Motion Matching by J. L. Ponton et al., CC BY 4.0',
+  pushes: 'Pushes: DeCIMo by T. Chatagnon et al., INRIA, CC BY 4.0',
+};
+
 /** Frames a second of what is made. */
 const RATE = 30;
 

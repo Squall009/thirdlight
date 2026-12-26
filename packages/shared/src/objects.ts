@@ -23,6 +23,15 @@ export function isPlainObjectStrict(v: unknown): v is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
+/** Whether two values of plain data (what JSON holds, and NaN) are the same, whatever the order of their keys. */
+export function sameData(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((x, i) => sameData(x, b[i]));
+  if (!isPlainObject(a) || !isPlainObject(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => k in b && sameData(a[k], b[k]));
+}
+
 /**
  * Freezes a value and everything it holds through its own enumerable keys.
  * An already-frozen object is taken as frozen all the way down and skipped,

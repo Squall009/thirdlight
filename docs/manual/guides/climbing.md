@@ -1,8 +1,8 @@
 # A level to climb
 
 **Goal:** a place a character climbs through (fences to jump over, edges to
-hang from, a wall to climb) and a character that shows each move with its
-own animation.
+hang from, a wall to climb) and a character that shows each move and goes
+from one to the next as a body does.
 
 What the moves are, how things are marked and every setting:
 [Climbing and parkour](../features/climbing.md). This page builds a level
@@ -44,7 +44,9 @@ of the controller left alone.
 The gaps are for a jump from the very edge; give a player half a metre less.
 A character of another size or speed: change the **Climbing and walls**
 settings of its [controller](../reference/components-physics.md#component-controller)
-first, then measure with it in Play.
+first, then measure with it in Play. The starter's is slower, since it walks
+and runs as fast as the people whose steps it takes (1.65 and 3.6 m/s, with
+jumps of 6 m/s): the gap in its yard is 2.6 m, and only its hands get over it.
 
 ## In the editor
 
@@ -69,9 +71,41 @@ first, then measure with it in Play.
 
 ## The character's animations
 
-The starter's animator, **Climber**, is on foot, in the air, and in one state
-for each move. Every transition starts at **Any State** and asks for a value
-of `parkour`; a corner (3) has none, so that the hands go on round it.
+The starter's animator, **Climber**, is one state, and that is all: a
+[motion matching](motion-matching.md#jumps-climbs-and-pushes) one, which goes
+from each move to the next from the pose the body is in. It has no
+transitions and no parameters. What it shows is in its list of clips, each
+**used for** something:
+
+| Used for | The starter's clips |
+|---|---|
+| On foot | 46 recorded ones: walks, runs, starts, stops, turns, sidesteps and jumps (`Movement.glb`) |
+| Grab an edge; Hang, move along | the catch; hanging, along to the left and the right, how the body swings to rest |
+| Round a corner | outer and inner corners to both sides, along an edge and on a wall |
+| Climb up; Jump up to a hold; Leap to the next hold | one; one; up, to the left and to the right |
+| Climb a wall | holding on, and eight ways to go |
+| Vault; In the air | one; a long fall |
+
+The 30 for the hands are in `Climbing.glb`, made by a script,
+`templates/starter-climb/tools/moves.mts`: hands and feet are put on the edge
+or the wall frame by frame and the limbs bent to reach. The recordings are
+from two sets under CC BY licences (the template's `provenance.json`): a game
+that keeps them keeps the credit in the corner of the screen, or gives it in
+its own credits.
+
+**With your own character:** its skeleton needs the same bone names for these
+clips to fit (set **clips for rig of** to your model on both files, see
+[animation-only files](../features/animation.md#animator-controllers)).
+Otherwise make your own to
+[the measures a matched move goes by](motion-matching.md#jumps-climbs-and-pushes).
+
+### With a state for each move
+
+An ordinary animator shows the moves too, with clips made on the spot and
+fewer of them. The **Motion starter** has one beside its matching state (press
+**M** there): on foot, in the air, and a state for each move. Every
+transition starts at **Any State** and asks for a value of `parkour`; a corner
+(3) has none, so that the hands go on round it.
 
 | State | Plays | When |
 |---|---|---|
@@ -84,22 +118,8 @@ of `parkour`; a corner (3) has none, so that the hands go on round it.
 
 A tree's numbers are the speeds its clips were drawn at, in m/s, given as
 each clip's speed as well: hands then stay on their holds when the character
-is set faster or slower.
-
-**With your own character:** its skeleton needs the same bone names for the
-starter's 14 clips to fit (`Climbing.glb`: set **clips for rig of** to your
-model, see [animation-only files](../features/animation.md#animator-controllers)).
-Otherwise draw your own to
-[the measure a climb up and a vault go by](../features/climbing.md#animating-it)
-and use the same states. The starter's are made by a script,
-`templates/starter-climb/tools/build-clips.mts`: hands and feet are put on
-the edge or the wall frame by frame and the limbs bent to reach.
-
-**Without states for the moves:** a
-[motion matching](motion-matching.md#jumps-climbs-and-pushes) state goes from
-one move to the next by itself, from the pose the body is in, and has clips
-for corners and for the catch of an edge too. The **Motion starter** climbs
-that way.
+is set faster or slower. Its 14 clips are in `Usual.glb`; draw your own to
+[the measure a climb up and a vault go by](../features/climbing.md#animating-it).
 
 ## Pitfalls
 

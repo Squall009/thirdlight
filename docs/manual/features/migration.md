@@ -432,6 +432,11 @@ engine:
   ([Play tools](play-tools.md#diagnostics-and-observations-that-fit)).
 - **3D movers push a player sideways** when they move into it (they used
   to stop against it).
+- **A respawn turns the character the way its spawn faces.** A Player spawn
+  with a **Yaw** turned only a character that arrived with a scene;
+  `ctx.lifecycle.respawn` and the `respawn` intent now do it too, and the
+  view of a character's own eyes turns along. Clear the Yaw to keep the way
+  the character had.
 - **A transform key on a plane-locked player character** places it (before: a
   warning and nothing), and a rotation key on a player character turns its
   controller too. Walk characters with the Character track

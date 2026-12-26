@@ -1,13 +1,13 @@
 {
   "template": "starter-motion",
   "generatedBy": "templates/starter-motion/tools/build-template.mts",
-  "note": "The pictures and the setup are made by the script above; the character is the 2D starter's (templates/starter/provenance.json), the clips the usual states play are the climbing and the street starter's (links to their files, made for them). The recorded motion is third-party content under licences that ask a game that ships it to credit it: the template's HUD does, and a game made from it keeps the lines or puts them in its own credits.",
+  "note": "The pictures and the setup are made by the script above; the character is the 2D starter's (templates/starter/provenance.json). The recorded motion is third-party content under licences that ask a game that ships it to credit it: the template's HUD does, and a game made from it keeps the lines or puts them in its own credits.",
   "assets": [
     {
       "id": "movement",
       "kind": "model",
       "path": "setup/assets/Movement.glb",
-      "madeBy": "templates/starter-motion/tools/build-motion.mts: recordings from three sets, cut and carried over to the starter character's skeleton (some with left and right changed)",
+      "madeBy": "templates/starter-motion/tools/build-motion.mts: recordings from two sets, cut and carried over to the starter character's skeleton (some with left and right changed)",
       "sources": [
         {
           "what": "walks, runs, starts, stops, turns, sidesteps and two of the jumps",
@@ -22,13 +22,28 @@
           "sourceUrl": "https://zenodo.org/records/17220516",
           "licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
           "credit": "Jumps: Environment-aware Motion Matching by J. L. Ponton et al., CC BY 4.0"
-        },
+        }
+      ]
+    },
+    {
+      "id": "pushes",
+      "kind": "model",
+      "path": "setup/assets/Pushes.glb",
+      "madeBy": "templates/starter-motion/tools/build-motion.mts: recordings cut and carried over to the starter character's skeleton",
+      "sources": [
         {
           "what": "people pushed off balance",
           "source": "Thomas Chatagnon et al., INRIA: the DeCIMo experiment",
           "sourceUrl": "https://zenodo.org/records/10512652",
           "licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
           "credit": "Pushes: DeCIMo by T. Chatagnon et al., INRIA, CC BY 4.0"
+        },
+        {
+          "what": "two of the clips: who comes to rest from running backwards, for people pushed from the front",
+          "source": "Open Motion Project, Advanced Computing Center for the Arts and Design (ACCAD), The Ohio State University: the \"Male 2\" set",
+          "sourceUrl": "https://accad.osu.edu/research/motion-lab/system-data",
+          "licence": "CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/)",
+          "credit": "Motion data: Open Motion Project by ACCAD/The Ohio State University, CC BY 3.0"
         }
       ]
     },
@@ -36,7 +51,13 @@
       "id": "climbing",
       "kind": "model",
       "path": "setup/assets/Climbing.glb",
-      "madeBy": "templates/starter-motion/tools/build-climb.mts: moves set by hand, made for this template and the climbing starter"
+      "madeBy": "templates/starter-climb/tools/build-clips.mts: moves set by hand, made for this template and the climbing starter (a link to its file)"
+    },
+    {
+      "id": "usual",
+      "kind": "model",
+      "path": "setup/assets/Usual.glb",
+      "madeBy": "templates/starter-motion/tools/build-usual.mts: the climbing moves, staggers and a shove set by hand and made in place, for a state for each"
     }
   ]
 }

@@ -111,15 +111,16 @@ export interface Game {
   dispose(): void;
 }
 
-/** A game on the fluid world: the player at `start` with `controller`, pushed by `input(step)` ([move x, move y], jump held), and other objects (`extra`). */
-async function game(files: Files, start: readonly number[], controller: Record<string, unknown>, input: (step: number) => { x: number; y: number; jump?: boolean } = () => ({ x: 0, y: 0 }), extra: readonly Any[] = []): Promise<Game> {
+/** A game on the fluid world: the player at `start` with `controller`, pushed by `input(step)` ([move x, move y], jump held), other objects (`extra`) and project settings besides `SETTINGS` (`more`). */
+async function game(files: Files, start: readonly number[], controller: Record<string, unknown>, input: (step: number) => { x: number; y: number; jump?: boolean } = () => ({ x: 0, y: 0 }), extra: readonly Any[] = [], more: Readonly<Record<string, number>> = {}): Promise<Game> {
+  const settings = { ...SETTINGS, ...more };
   const entities = [
     { id: 'world', components: { transform: T([0, 0, 0]), voxelWorld: { world: 'w', ring: { loadRadius: 32, loadHeight: 32 }, collision: { radius: 16, height: 16 } } } },
     { id: 'player', components: { transform: T([...start]), controller, behavior: { behaviorId: 'probe', values: {} } } },
     { id: 'river-guide', components: { transform: T([0, 0, 0]), spline: { points: [{ at: [-22, -0.5, 0] }, { at: [-2, -0.5, 0] }], width: 4, flow: { speed: 2, falloff: 1 } } } },
     ...extra,
   ];
-  const physics = physics3DConfigOf(entities, SETTINGS);
+  const physics = physics3DConfigOf(entities, settings);
   const r = await createPhysicsPort3D(physics as never);
   if (!r.ok) throw new Error(r.error.message);
   const wind = { value: CALM as unknown };
@@ -178,7 +179,7 @@ async function game(files: Files, start: readonly number[], controller: Record<s
     const f = input(i);
     return { stepIndex: i, actions: { move: { v: f.x, x: f.x, y: f.y, p: 'none' }, ...(f.jump === true ? { jump: { v: 1, p: 'held' } } : {}) } } as never;
   };
-  const res = instantiateRuntime({ snapshot, registry, modules: [spec.id, character3DSpec.id], actions: { sample: frame }, physics: r.port, settings: SETTINGS, clock: () => now.t, driver: { kind: 'manual' }, voxels: ports } as never);
+  const res = instantiateRuntime({ snapshot, registry, modules: [spec.id, character3DSpec.id], actions: { sample: frame }, physics: r.port, settings, clock: () => now.t, driver: { kind: 'manual' }, voxels: ports } as never);
   if (!res.ok) throw new Error(`instantiate failed: ${JSON.stringify(res.error)}`);
   const rt = res.runtime;
   const now = { t: 0 };
@@ -239,7 +240,7 @@ async function game(files: Files, start: readonly number[], controller: Record<s
   return g;
 }
 
-export type StartGame = (start: readonly number[], controller: Record<string, unknown>, input?: (step: number) => { x: number; y: number; jump?: boolean }, extra?: readonly Any[]) => Promise<Game>;
+export type StartGame = (start: readonly number[], controller: Record<string, unknown>, input?: (step: number) => { x: number; y: number; jump?: boolean }, extra?: readonly Any[], more?: Readonly<Record<string, number>>) => Promise<Game>;
 
 /** The world's files for the tests of one file, made before them and removed after; answers how a game on it starts. */
 export function fluidGames(name: string): StartGame {
@@ -255,5 +256,5 @@ export function fluidGames(name: string): StartGame {
     rmSync(files.dir, { recursive: true, force: true });
     rmSync(files.worker, { force: true });
   });
-  return (start, controller, input, extra) => game(files, start, controller, input, extra);
+  return (...how) => game(files, ...how);
 }

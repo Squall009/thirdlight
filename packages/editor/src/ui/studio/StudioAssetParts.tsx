@@ -8,8 +8,8 @@ import type { JSX } from 'react';
 
 import { isOutOfDate, type StudioAsset } from '@thirdlight/protocol';
 
-import { newLook, standing, studioLines, studioPage, updateSize } from '../../session/studio-assets';
-import { useStudioModel, type StudioModel } from './studio-context';
+import { modelsOf, newLook, standing, studioLines, studioPage, updateSize } from '../../session/studio-assets';
+import { useStudioModel, useTweak, type StudioModel } from './studio-context';
 
 /** How it stands, and what a person may want to know besides. */
 export function StudioStanding(p: { asset: StudioAsset; studio: StudioModel }): JSX.Element {
@@ -29,10 +29,12 @@ export function StudioStanding(p: { asset: StudioAsset; studio: StudioModel }): 
   );
 }
 
-/** What can be done about it. */
-export function StudioActions(p: { asset: StudioAsset; studio: StudioModel }): JSX.Element {
+/** What can be done about it. `onShow`: show an asset in the Inspector first, where its settings are (absent: it is shown there). */
+export function StudioActions(p: { asset: StudioAsset; studio: StudioModel; onShow?: (assetId: string) => void }): JSX.Element {
   const { asset, studio } = p;
-  const busy = studio.view.updating.includes(asset.path);
+  const tweak = useTweak(studio);
+  const busy = studio.view.updating.includes(asset.path) || tweak?.path === asset.path;
+  const model = asset.hasSettings ? modelsOf(asset)[0] : undefined;
   const due = isOutOfDate(asset);
   const small = 'tl-btn tl-btn--small';
   return (
@@ -50,6 +52,19 @@ export function StudioActions(p: { asset: StudioAsset; studio: StudioModel }): J
       {due && (
         <button className={small} disabled={busy} onClick={() => studio.leave(asset, true)} title="Keep it as it is in this project. It is offered again when Studio makes it differently once more">
           Keep as it is
+        </button>
+      )}
+      {model !== undefined && (
+        <button
+          className={small}
+          disabled={busy || tweak?.differs === true}
+          onClick={() => {
+            p.onShow?.(model.assetId);
+            studio.settings(asset);
+          }}
+          title={tweak?.differs === true ? 'Another asset has settings that are not applied: apply or cancel them first' : 'Change what it is made by and see it in the scene. Nothing in the project changes until you apply it'}
+        >
+          Change its settings
         </button>
       )}
       {asset.left && (

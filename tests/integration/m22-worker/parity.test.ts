@@ -362,6 +362,8 @@ describe('the page draws one frame behind the worker (animation frames by hand)'
         expect(a).toBeLessThan(1);
         const s = remote.runtime.getInterpolatedState();
         expect(s.ok && s.state.alpha < 1).toBe(true);
+        // The second it draws by (the fluids' waves) is where its objects are: between those two steps.
+        expect(remote.runtime.drawnSeconds).toBeCloseTo(s.ok ? (s.state.stepIndex - 1 + a) * DT : NaN, 9);
       }
     } finally {
       raf.restore();

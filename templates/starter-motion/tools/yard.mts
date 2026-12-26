@@ -5,8 +5,8 @@
  * crates to push.
  */
 import { WALKER } from './animators.mts';
-import { box, plain, type Command, type Vec3 } from './pieces.mts';
-import { course, courseColours, sill } from '../../starter-climb/tools/course.mts';
+import { box, plain, turned, type Command, type Vec3 } from './pieces.mts';
+import { course, courseColours, HALL, sill } from '../../starter-climb/tools/course.mts';
 
 export const CHARACTER = 'starter-character';
 export const SCENE = 'scene-main';
@@ -17,10 +17,6 @@ export const PEOPLE = 'people';
 export const YARD = 44;
 /** The character's origin is its middle, so it starts half its height over the floor. */
 export const STANDS = 0.91;
-/** The recorded people run slower than the climbing starter's character, and jump less high. */
-const GAP = 2.6;
-/** The hall's wall over the square: it stands behind the gap. */
-const HALL = -7 - GAP;
 
 const SUITS = [['suit-green', 'Suit: green', '#6f9468'], ['suit-purple', 'Suit: purple', '#7d6d96'], ['suit-brown', 'Suit: brown', '#94785c'], ['suit-red', 'Suit: on their way', '#b9483a'], ['suit-yellow', 'Suit: steps aside', '#dcac38'], ['suit-black', 'Suit: stands firm', '#2c2f36']] as const;
 
@@ -46,12 +42,11 @@ interface Who {
 const FELT = 1.2;
 
 function person(name: string, [x, z]: readonly [number, number], yaw: number, who: Who): Command {
-  const half = (yaw * Math.PI) / 360;
   return {
     op: 'createEntity',
     args: {
       sceneId: SCENE, kind: 'model', name, tags: [PEOPLE], model: { asset: { assetId: CHARACTER } },
-      transform: { position: [x, STANDS, z], rotation: [0, Math.sin(half), 0, Math.cos(half)] },
+      transform: { position: [x, STANDS, z], rotation: turned(yaw) },
       components: {
         // The recorded staggers lean by themselves.
         characterBody: { impactSpeed: FELT, sway: 0.3, ...who.body },
@@ -106,7 +101,7 @@ export function yard(): Command[] {
     box('Wall south', [0, 0, out], [YARD + 0.8, 1.1, 0.4], 'border'),
     box('Wall west', [-out, 0, 0], [0.4, 1.1, YARD], 'border'),
     box('Wall east', [out, 0, 0], [0.4, 1.1, YARD], 'border'),
-    ...course(GAP),
+    ...course(),
     // Up the hall by its ledges: to the right, up twice, to the left, up again, and from there to the roof.
     ledge(1, 2.2, 2.5), ledge(2, 5.7, 2.5), ledge(3, 5.7, 4.2), ledge(4, 5.7, 5.9), ledge(5, 2.2, 5.9), ledge(6, 2.2, 7.5),
     // A row to weave through.

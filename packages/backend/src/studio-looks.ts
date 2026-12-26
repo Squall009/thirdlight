@@ -13,7 +13,7 @@
 import { basename } from 'node:path';
 
 import { STUDIO_CHANGED_FRAME, type StudioAsset, type StudioFileSide, type StudioView } from '@thirdlight/protocol';
-import { receiptFilePath, type FoundReceipt, type WorkspaceService } from '@thirdlight/workspace';
+import { receiptFilePath, type FoundReceipt, type SetupContext, type WorkspaceService } from '@thirdlight/workspace';
 
 import { hashUnread } from './asset-files';
 import type { AssetImport } from './asset-import';
@@ -53,6 +53,11 @@ export interface StudioLooksDeps {
   readonly nowMs: () => number;
 }
 
+/** More than a model: a building kit is blocks with their rules, a tile sheet is painted. */
+const CHANGED_THERE: ReadonlySet<string> = new Set(['kit', 'tileset']);
+/** Whether an asset is one whose settings can be changed from a project (the other kinds are changed in Studio). */
+export const hasSettings = (kind: string, sort: unknown): boolean => kind === 'asset' && typeof sort === 'string' && !CHANGED_THERE.has(sort);
+
 const settled = (rows: readonly StudioRow[]): boolean => rows.every((r) => r.state !== 'waiting' && r.state !== 'comparing');
 
 /** The name a game goes by in Studio: its folder's, as Studio's own connector spells it, so both speak of the same game. */
@@ -83,10 +88,26 @@ export function createStudioLooks(deps: StudioLooksDeps) {
     return out;
   }
 
+  /** What a delivery's set-up file speaks of, as it is in this project: `names` are its files, beside the receipt at `path`. */
+  function namesIn(projectId: string, path: string, names: readonly string[]): Pick<SetupContext, 'content' | 'assetOf' | 'digestOf'> {
+    const byFile = assetsByFile(projectId);
+    const stems = new Map(names.flatMap((name) => (byFile.get(receiptFilePath(path, name)) ?? []).slice(0, 1).map((id) => [name.replace(/\.[^.]+$/, ''), id])));
+    const captured = service.readCapturedV3(projectId);
+    const content = captured.ok ? (captured.read.content as { assets?: readonly RecordWithFile[] } | null) : null;
+    const digestOf = (assetId: string): string | undefined => {
+      const a = content?.assets?.find((x) => x.assetId === assetId);
+      return (a?.versions.find((v) => v.version === a.currentVersion) as { sourceDigest?: string } | undefined)?.sourceDigest;
+    };
+    return { content, assetOf: (stem) => stems.get(stem), digestOf };
+  }
+
   function assetOf(row: StudioRow, byFile: ReadonlyMap<string, readonly string[]>): StudioAsset {
-    const files = row.files.map((f) => ({ ...f, path: receiptFilePath(row.path, f.name) }));
+    const files = row.files.map((f) => {
+      const at = receiptFilePath(row.path, f.name);
+      return { ...f, path: at, assetIds: byFile.get(at) ?? [] };
+    });
     const { path, name, kind, sort, state, why, error, edited, missing, opens } = row;
-    return { path, name, kind, sort, state, why, error, left: row.decision === 'leave', edited, missing, files, assetIds: files.flatMap((f) => byFile.get(f.path) ?? []), opens };
+    return { path, name, kind, sort, state, why, error, left: row.decision === 'leave', edited, missing, files, assetIds: files.flatMap((f) => f.assetIds), opens, hasSettings: hasSettings(kind, sort) };
   }
 
   /** What there is to say of a project (null: no Studio is set up). */
@@ -117,16 +138,30 @@ export function createStudioLooks(deps: StudioLooksDeps) {
 
   const nameOf = (projectId: string): string => gameNameOf(service.gameDir(projectId) ?? projectId, projectId);
 
-  /** Tell Studio what the game folder holds now, and take what it says; null: nothing in there is Studio's. */
-  async function report(projectId: string, c: StudioClient): Promise<StudioAnswer<StudioGame> | null> {
-    const p = of(projectId);
+  /** Read the receipts the game folder has now. */
+  async function readReceipts(projectId: string): Promise<StudioAnswer<readonly FoundReceipt[]>> {
     const found = await imports.run(projectId, 'findReceipts', {});
     if (!found.ok) return { ok: false, code: 'studio_unavailable', message: `the game folder could not be read: ${found.message}` };
-    p.receipts = new Map(found.receipts.map((r) => [r.path, r]));
-    if (found.receipts.length === 0) return null;
-    const files = found.receipts.map((r) => r.receipt.files.map((f) => receiptFilePath(r.path, f.name)));
+    of(projectId).receipts = new Map(found.receipts.map((r) => [r.path, r]));
+    return { ok: true, value: found.receipts };
+  }
+
+  /** The receipt that lies there: as it was read last, or now when it was not there or nobody has looked yet. */
+  async function receiptAt(projectId: string, path: string): Promise<FoundReceipt | undefined> {
+    const known = of(projectId).receipts.get(path);
+    if (known === undefined) await readReceipts(projectId);
+    return known ?? of(projectId).receipts.get(path);
+  }
+
+  /** Tell Studio what the game folder holds now, and take what it says; null: nothing in there is Studio's. */
+  async function report(projectId: string, c: StudioClient): Promise<StudioAnswer<StudioGame> | null> {
+    const found = await readReceipts(projectId);
+    if (!found.ok) return found;
+    const receipts = found.value;
+    if (receipts.length === 0) return null;
+    const files = receipts.map((r) => r.receipt.files.map((f) => receiptFilePath(r.path, f.name)));
     await hashUnread(service, imports, projectId, files.flat());
-    const items = found.receipts.map((r, i): ReportedAsset => {
+    const items = receipts.map((r, i): ReportedAsset => {
       const facts = service.gameFileFacts(projectId, files[i]!);
       return { path: r.path, text: r.text, disk: Object.fromEntries(r.receipt.files.map((f, n): [string, StudioFileSide | null] => [f.name, facts[n] == null ? null : { sha256: facts[n].digest, bytes: facts[n].byteLength }])) };
     });
@@ -182,8 +217,9 @@ export function createStudioLooks(deps: StudioLooksDeps) {
   }
 
   /** These were just updated: nothing is newer than them until Studio says so again. */
-  function done(projectId: string, paths: readonly string[]): void {
+  async function done(projectId: string, paths: readonly string[]): Promise<void> {
     const p = of(projectId);
+    await readReceipts(projectId);
     p.rows = p.rows.map((r) => (paths.includes(r.path) ? { ...r, state: 'same', why: [], error: null, edited: [], decision: null, files: r.files.map((f) => ({ ...f, before: f.after ?? f.before, after: null })) } : r));
   }
 
@@ -194,8 +230,13 @@ export function createStudioLooks(deps: StudioLooksDeps) {
     tell,
     take,
     of,
+    readReceipts,
+    receiptAt,
     assetsByFile,
+    namesIn,
     nameOf,
+    /** The folder a project's game is in, as Studio is told. */
+    gameDir: (projectId: string): string => service.gameDir(projectId) ?? '',
     report,
     until,
     /** Look again when the last time is a while ago (the editor's window was come back to). */

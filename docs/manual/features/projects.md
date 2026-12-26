@@ -74,27 +74,32 @@ small game to take apart, whose rules are scripts of the project made from it:
   sets under CC BY licences (its `provenance.json`): a game that keeps them
   keeps the credit the HUD shows, or gives it in its own credits. They were
   carried over to the character's skeleton by
-  `templates/starter-motion/tools/build-motion.mts`; the climbing moves are
-  made by `build-climb.mts` and its setup by `build-template.mts` beside it.
+  `templates/starter-motion/tools/build-motion.mts`; the climbing moves are the
+  climbing starter's, the clips of the other way are made by `build-usual.mts`
+  and the setup by `build-template.mts` beside it.
 - `templates/starter-climb` ("Climbing starter"): a yard to
   [climb through](../guides/climbing.md): fences to jump over, a terrace, a
   gap to an edge, a tower with a sill round it, a climbing wall, ledges to
   leap between, a lift, and a crate to push to a wall. Its blocks are
   [marked](climbing.md) and their colours say as what. The starters'
-  character has 14 more clips and an animator with a state for each move; a
-  script of the template's writes on the screen what it does. The clips are
-  made by `templates/starter-climb/tools/build-clips.mts`, the setup by
+  character moves by [motion matching](../guides/motion-matching.md) on 77
+  clips: the motion starter's walks, runs and jumps, to be credited as there,
+  and 30 moves with the hands. A script of the template's writes on the screen
+  what it does. The moves are made by
+  `templates/starter-climb/tools/build-clips.mts`, the setup by
   `build-template.mts` beside it.
 - `templates/starter-street` ("Street starter"): a street and a square full
   of people and animals to [run into](../guides/street.md): walkers, groups
   who talk, children, a guard, cows, dogs and hens, each with a
   [character body](physics.md#people-and-animals-you-bump-into) set to what
   they do; walls of crates, market stalls, and barrels to let go down a ramp.
-  The starters' character has nine more clips (staggers, ways to stand, a
-  shove), and a script of the template's shoves and lets the barrels go. The
-  animals, houses, pictures and sounds are made by
-  `templates/starter-street/tools/build-template.mts` with the setup, the
-  clips by `build-clips.mts` beside it.
+  The player, and whoever is on their way or run into, moves by
+  [motion matching](../guides/motion-matching.md) on the motion starter's
+  recorded walks, runs and pushes, to be credited as there; five clips made by
+  hand are for standing about, a complaint and the shove. A script of the
+  template's shoves and lets the barrels go. The animals, houses, pictures and
+  sounds are made by `templates/starter-street/tools/build-template.mts` with
+  the setup, the five clips by `build-clips.mts` beside it.
 - `templates/starter-shooter` ("Shooter starter"): a training course played in
   the first person ([how it is made](../guides/first-person-shooter.md)): a
   range of steel targets, a low opening and a crawl way, a doorway to lean

@@ -20,7 +20,9 @@ export interface AnimatorFeed {
 export const CHARACTER_FEEDS: readonly AnimatorFeed[] = Object.freeze([
   { name: 'speed', type: 'float', fed: 'both', tells: 'how fast it goes over the ground (m/s)' },
   { name: 'grounded', type: 'bool', fed: 'both', tells: 'whether it stands on something' },
+  { name: 'velocityX', type: 'float', fed: 'both', tells: 'how fast it goes to its right (m/s; negative: to its left)' },
   { name: 'velocityY', type: 'float', fed: 'both', tells: 'how fast it rises (m/s; negative: falls)' },
+  { name: 'velocityZ', type: 'float', fed: 'both', tells: 'how fast it goes forward (m/s; negative: backward)' },
   { name: 'landed', type: 'trigger', fed: 'both', tells: 'it has just come down on something' },
   { name: 'stance', type: 'int', fed: 'player', tells: '0 standing, 1 crouched, 2 lying down' },
   { name: 'parkour', type: 'int', fed: 'player', tells: 'what its hands do: 0 nothing, 1 grab an edge, 2 hang, 3 round a corner, 4 climb up onto a top, 5 jump up to a hold, 6 leap to the next hold, 7 on a wall, 8 vault' },

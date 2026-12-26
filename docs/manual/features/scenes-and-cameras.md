@@ -220,7 +220,8 @@ unique across the whole project. One command edits one scene.
     `transform(entityId, {space: 'world'})`) composes them up the parents:
     where the object is drawn. Under a parent scaled unevenly and turned,
     its scale is the length of each world axis (Unity's `lossyScale`).
-  - `ctx.lifecycle.respawn(spawnId?)` puts the character back at a spawn.
+  - `ctx.lifecycle.respawn(spawnId?)` puts the character back at a spawn,
+    facing the spawn's **Yaw**.
   - `ctx.emit({kind: 'pose', entityId, rotation: {yaw, pitch, roll}, scale})`
     (transform phase, an entity the script owns; degrees, applied yaw then
     pitch then roll; `scale` is a number or `[x, y, z]`; either may be left

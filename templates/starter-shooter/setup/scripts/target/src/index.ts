@@ -47,6 +47,12 @@ export default {
     }
     const [now, dt] = [timeOf(ctx), stepOf(ctx)];
     const { bullets, shot, blow } = hits(ctx);
+    // Whoever skips this part of the course leaves it lying down.
+    if (again === 0 && ctx.signals.on(`${group}-down`)) {
+      s.asleep = false;
+      if (s.up) s.speed = 170;
+      s.up = false;
+    }
     if (s.up && shot + blow > 0 && s.lean < 20) {
       s.up = false;
       s.speed = 170;

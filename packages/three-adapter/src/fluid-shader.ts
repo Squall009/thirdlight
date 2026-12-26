@@ -146,9 +146,9 @@ const FLUID_RIPPLE_FOAM_SLOPE = 0.6;
 /** The rows of the wave set (the most a tier's `waveRows` sums; a fluid's count switches the rest off). */
 const WAVE_ROWS = WAVE_SET.length;
 
-/** What a fluid shader draws with besides its fluid: the material library's clock and the waves' wind. */
+/** What a fluid shader draws with besides its fluid: the material library's clock for fluids and the waves' wind. */
 export interface FluidEnv {
-  /** Seconds (the shared clock the library ticks). */
+  /** Seconds (the running game's clock, else the shared one: what the library's `tick` is given). */
   readonly time: N;
   /** The wind the waves read at a world ground point (vec2 x, z): vec4(direction x, z, strength with gusts, turbulence). */
   readonly wind: WaveWindSample;

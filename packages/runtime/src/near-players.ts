@@ -11,13 +11,14 @@
  * (`NearPlayers.share`): everybody has had theirs by the time a player has
  * gone a quarter of the range, and one who is put somewhere else finds
  * everybody there looked at at once. So nobody within half the range is taken
- * for far away, however fast a player comes.
+ * for far away, however fast a player comes. What goes on far away, but not
+ * in every step, does so when its turn comes (`NearListHost.passes`).
  *
  * Distances are along the ground: a tower and a cave are near where they stand.
  */
 
 /** s: how long it takes until everybody has had their turn, while no player is fast. */
-const ROUND = 0.25;
+export const ROUND = 0.25;
 /** The share of the range a player may go meanwhile. */
 const LEAD = 0.25;
 /** Who takes part does so until they are this many times the range away. */
@@ -34,38 +35,79 @@ interface Places {
   count: number;
 }
 
-/** Where everybody who plays is, in this step. */
-export class NearPlayers {
-  /** How many of all there are to look at in this step (0–1). */
-  share = 1;
-  /** The places in this step, and in the last one. */
-  private now: Places = { xz: [], count: 0 };
+/** Where everybody who plays is, in this step and in the last one. */
+class Players {
+  now: Places = { xz: [], count: 0 };
+  /** m: how far the one went who went farthest since the last step (Infinity: nobody was anywhere). */
+  went = Infinity;
+  /** How often everything has begun anew. */
+  runs = 0;
   private before: Places = { xz: [], count: 0 };
   private anew = true;
 
-  /** `range`: m along the ground (Infinity: everybody is near); `places` names where the players and the views are. */
-  constructor(
-    readonly range: number,
-    private readonly hz: number,
-    private readonly places: (add: AddPlace) => void,
-  ) {}
+  constructor(private readonly name: (add: AddPlace) => void) {}
 
-  /** A step begins. */
   step(): void {
     const last = this.before;
     this.before = this.now;
     this.now = last;
     this.now.count = 0;
-    this.places(this.add);
-    let went = this.anew ? Infinity : 0;
-    for (let i = 0; i < this.now.count; i += 2) went = Math.max(went, nearest(this.before, this.now.xz[i]!, this.now.xz[i + 1]!));
+    this.name(this.add);
+    this.went = this.anew ? Infinity : 0;
+    for (let i = 0; i < this.now.count; i += 2) this.went = Math.max(this.went, nearest(this.before, this.now.xz[i]!, this.now.xz[i + 1]!));
     this.anew = false;
-    this.share = went === Infinity ? 1 : Math.min(1, Math.max(1 / (ROUND * this.hz), went / (LEAD * this.range)));
+  }
+
+  again(): void {
+    this.anew = true;
+    this.runs += 1;
+  }
+
+  private readonly add: AddPlace = (x, z) => {
+    const { now } = this;
+    now.xz[now.count] = x;
+    now.xz[now.count + 1] = z;
+    now.count += 2;
+  };
+}
+
+/** Everybody who plays, and a range round them. */
+export class NearPlayers {
+  private readonly players: Players;
+
+  /** `range`: m along the ground (Infinity: everybody is near); `places` names where the players and the views are. */
+  constructor(
+    readonly range: number,
+    private readonly hz: number,
+    places: ((add: AddPlace) => void) | Players,
+  ) {
+    this.players = places instanceof Players ? places : new Players(places);
+  }
+
+  /** Another range round the same players: a step of one is a step of both. */
+  withRange(range: number): NearPlayers {
+    return new NearPlayers(range, this.hz, this.players);
+  }
+
+  /** A step begins. */
+  step(): void {
+    this.players.step();
   }
 
   /** Everybody is looked at in the next step: a run starts, or a save put them where they are. */
   again(): void {
-    this.anew = true;
+    this.players.again();
+  }
+
+  /** Another number for each run, and after each save that was loaded. */
+  get run(): number {
+    return this.players.runs;
+  }
+
+  /** How many of all there are to look at in this step (0–1). */
+  get share(): number {
+    const { went } = this.players;
+    return went === Infinity ? 1 : Math.min(1, Math.max(1 / (ROUND * this.hz), went / (LEAD * this.range)));
   }
 
   /** Whether a place is within the range of somebody who plays, or no further than `more` metres outside of it. */
@@ -75,20 +117,13 @@ export class NearPlayers {
 
   /** Whether a place is within `radius` metres of somebody who plays. */
   within(x: number, z: number, radius: number): boolean {
-    return radius === Infinity || nearest(this.now, x, z) <= radius;
+    return radius === Infinity || nearest(this.players.now, x, z) <= radius;
   }
 
   /** Whether one who took part still does: somewhat farther away than who begins to, so that nobody comes and goes at the edge of the range. */
   keeps(x: number, z: number, more = 0): boolean {
     return this.has(x, z, more + (LEAVES - 1) * this.range);
   }
-
-  private readonly add: AddPlace = (x, z) => {
-    const { now } = this;
-    now.xz[now.count] = x;
-    now.xz[now.count + 1] = z;
-    now.count += 2;
-  };
 }
 
 /** m: how far (x, z) is from the nearest of the places (none: Infinity). */
@@ -118,8 +153,10 @@ export interface NearListHost<T extends Nearby> {
   /** Something goes on with it: it takes part wherever it is. */
   busy(one: T): boolean;
   /** It takes part from now on, or no longer does. */
-  comes(one: T): void;
-  goes(one: T): void;
+  comes?(one: T): void;
+  goes?(one: T): void;
+  /** Its turn came, and it takes no part: a few times a second, and in the first step after it came. */
+  passes?(one: T): void;
 }
 
 /** One of them in the list: its place in the order of turns, and where it was when it was looked at last. */
@@ -145,6 +182,8 @@ export class NearList<T extends Nearby> {
   /** All of them in the order of turns, and whose turn was last. */
   private readonly order: Slot<T>[] = [];
   private turn = 0;
+  /** The run they are the turns of. */
+  private run = -1;
   /** Those who came since the last step: they do not wait for their turn. */
   private readonly fresh = new Set<Slot<T>>();
   private readonly squares = new Map<number, Slot<T>[]>();
@@ -184,9 +223,14 @@ export class NearList<T extends Nearby> {
     this.takes(one, false);
   }
 
+  /** Where those who take part are now is found out, for who asks who is `about` a place in this step. */
+  follow(): void {
+    for (const one of this.near) this.find(this.slots.get(one)!);
+  }
+
   /** A step begins (after the players' own): those whose turn it is are looked at. */
   step(): void {
-    for (const one of this.near) this.find(this.slots.get(one)!);
+    if (this.run !== this.players.run) this.startsOver();
     if (this.players.share < 1) for (const slot of this.fresh) this.look(slot);
     this.fresh.clear();
     const { order } = this;
@@ -194,6 +238,16 @@ export class NearList<T extends Nearby> {
       this.turn = this.turn + 1 < order.length ? this.turn + 1 : 0;
       this.look(order[this.turn]!);
     }
+  }
+
+  /** The turns begin with the run: a replay of it has the same ones, whoever came and went before. */
+  private startsOver(): void {
+    this.run = this.players.run;
+    this.order.sort((a, b) => (a.one.id < b.one.id ? -1 : 1));
+    this.order.forEach((slot, i) => {
+      slot.turn = i;
+    });
+    this.turn = 0;
   }
 
   /** Something begins to go on with one: it takes part at once. */
@@ -226,6 +280,7 @@ export class NearList<T extends Nearby> {
     const { players } = this;
     const reach = this.host.reach(one);
     this.takes(one, (this.find(slot) && (one.near ? players.keeps(slot.x, slot.z, reach) : players.has(slot.x, slot.z, reach))) || this.host.busy(one));
+    if (!one.near) this.host.passes?.(one);
   }
 
   /** Where one is now is found out (false: it is nowhere). */
@@ -260,10 +315,10 @@ export class NearList<T extends Nearby> {
     const i = this.placeOf(one.id);
     if (part) {
       this.near.splice(i, 0, one);
-      this.host.comes(one);
+      this.host.comes?.(one);
     } else {
       this.near.splice(i, 1);
-      this.host.goes(one);
+      this.host.goes?.(one);
     }
   }
 

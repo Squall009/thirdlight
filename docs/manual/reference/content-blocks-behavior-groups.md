@@ -1,4 +1,4 @@
-# Content documents (behaviorGroups to behaviors)
+# Content documents (behaviorGroups to prefabs)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -282,6 +282,7 @@ Gravity, run speed, jump, slopes, and the engine settings (step rate, sound voic
 | `audio_voices` | int | `8` | 1 – 32, step 1, voices | **Sound voices.** How many sound effects play at once (a new one is dropped while all are busy; at most 32). |
 | `music_fade_s` | number | `1` | 0 – 10, step 0.1, s | **Music fade.** Seconds a music change crossfades (0: cut). |
 | `animation_crossfade_s` | number | `0.2` | 0 – 2, step 0.1, s | **Animation blend.** Seconds a model blends between its idle, run and airborne animations (animator transitions set their own). |
+| `animation_range_m` | number | `60` | 10 – 10000, step 5, m | **Animation range.** How far from a player or a camera (metres along the ground) animators run in every step. Farther away they run a few times a second and their clips play on smoothly in between: what somebody there does next begins up to a quarter of a second later, and they cost next to nothing, so a level can hold thousands of them. It is meant for somebody the size of a person; what is larger has a longer range in proportion. Raise it for a game that looks closely at what is far away (a scope, a telescope). |
 | `render_backend` | int (one of 1 = Auto (WebGPU, else WebGL 2), 2 = WebGPU, 3 = WebGL 2) | `1` | step 1 | **Renderer.** Which backend draws the game and the Scene view: WebGPU where the browser has it (else WebGL 2), WebGPU, or WebGL 2. WebGPU needs https or localhost. A page URL flag ?renderer=auto\|webgpu\|webgl2 overrides it. |
 | `sim_thread` | int (one of 1 = Worker (off the main thread), 2 = Main thread) | `1` | step 1 | **Simulation thread.** Where the game simulation (physics, gameplay, scripts) runs in Play and the export: a worker (the page thread only draws and reads input) or the page's main thread. Results are identical. A page URL flag ?threads=off\|on overrides it. |
 | `debug_console` | int (one of 0 = Off, 1 = On) | `0` | step 1 | **Debug console in export.** Whether an exported game has the debug console (the ` key: the project's debug commands). Play always has it. Leave it off for a release build. |
@@ -390,38 +391,3 @@ Captured object groups placed as linked copies: a copy follows its prefab except
 | `prefabs[].entities[].parentLocalId` | string, id, 1–64 chars |  |  | **Parent.** The parent inside the prefab (none: a root). (may be null; written by a tool; format id) |
 | `prefabs[].entities[].tags` | int |  | 0 – 4294967295, step 1 | **Tags.** The tag bits each copy carries (a 32-bit mask). (written by a tool) |
 | `prefabs[].entities[].components` | components (50 kinds) |  |  | **Components.** The prefab component vocabulary. (required; written by a tool; allowed: `transform`, `model`, `box`, `behavior`, `collider`, `controller`, `playerSpawn`, `light`, `surface`, `modelAnimation`, `materials`, `fogVolume`, `animator`, `mover`, `trigger`, `switch`, `health`, `audioSource`, `faceMovement`, `collectible`, `patrol`, `hitbox`, `climbVolume`, `gravity`, `netObject`, `netTransform`, `climbable`, `ledge`, `materialParams`, `effect`, `virtualCamera`, `cameraPath`, `blockFootprint`, `socketAttach`, `behaviorGroup`, `cameraRegion`, `probeVolume`, `spline`, `architecture`, `decal`, `windZone`, `interactor`, `voxelPortal`, `parts`, `sprite`, `physicsBody`, `viewAttach`, `characterBody`, `walker`, `senses`) |
-
-<a id="content-behaviors"></a>
-## behaviors — Behaviors
-
-Published scripts and their declared properties.
-
-- In every project: yes
-- Written by: [`publishBehavior`](ops-detail-a-r.md#op-publishBehavior), [`deleteBehavior`](ops-detail-a-r.md#op-deleteBehavior)
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `behaviors` | list of objects |  |  | **Behaviors.** The project's scripts (each its own file). (required) |
-| `behaviors[].behaviorId` | string, id, 1–64 chars |  |  | **Id.** The stable behavior id. (required; written by a tool; format id) |
-| `behaviors[].displayName` | string, name, 1–128 chars |  |  | **Name.** Shown in pickers. (required; format name) |
-| `behaviors[].declaration` | object |  |  | **Declaration.** The properties objects set. (required) |
-| `behaviors[].declaration.properties` | list of objects |  |  | **Properties.** The declared properties (none or more; the declaration is at most 32768 bytes). (required) |
-| `behaviors[].declaration.properties[]` | object |  |  | **Property.** A property the script declares (shown per object). (rules: min ≤ max; the default fits the type and its limits.) |
-| `behaviors[].declaration.properties[].key` | string, identifier, 1–64 chars |  |  | **Key.** The property key the script reads (a lowercase letter, then lowercase letters, digits or _). (required; format identifier) |
-| `behaviors[].declaration.properties[].label` | string, 1–64 chars |  |  | **Label.** Shown in the Inspector. (required) |
-| `behaviors[].declaration.properties[].type` | enum: `number`, `boolean`, `string`, `enum`, `vec3`, `entityRef`, `assetRef` | `"number"` |  | **Type.** The value type. (required; choices: `number` = Number, `boolean` = Boolean, `string` = String, `enum` = Enum, `vec3` = Vector, `entityRef` = Object, `assetRef` = Asset) |
-| `behaviors[].declaration.properties[].default` | JSON (typed by propertyType) |  |  | **Default.** The value when an object sets none (of the declared type). (required) |
-| `behaviors[].declaration.properties[].min` | number |  | -1000000000000 – 1000000000000 | **Min.** Smallest number. (applies when `type` is `number`) |
-| `behaviors[].declaration.properties[].max` | number |  | -1000000000000 – 1000000000000 | **Max.** Largest number. (applies when `type` is `number`) |
-| `behaviors[].declaration.properties[].step` | number |  | > 0, ≤ 1000000 | **Step.** Increment of the number field. (applies when `type` is `number`) |
-| `behaviors[].declaration.properties[].maxLength` | int | `256` | 1 – 1024, step 1 | **Max length.** Longest string (default 256). (applies when `type` is `string`) |
-| `behaviors[].declaration.properties[].values` | list of string, 1–64 chars, 1–32 items, distinct |  |  | **Values.** 1–32 choices. (required; applies when `type` is `enum`) |
-| `behaviors[].declaration.properties[].bounds` | object |  |  | **Bounds.** Per-axis limits of a vector. (applies when `type` is `vec3`; rules: min ≤ max per axis) |
-| `behaviors[].declaration.properties[].bounds.min` | vec3 [x, y, z] |  | -1000000 – 1000000 | **Min.** Smallest per axis. (required) |
-| `behaviors[].declaration.properties[].bounds.max` | vec3 [x, y, z] |  | -1000000 – 1000000 | **Max.** Largest per axis. (required) |
-| `behaviors[].declaration.properties[].visibility` | enum: `public`, `private` | `"public"` |  | **Visibility.** Public: shown in the Inspector of every object with this script and set per object. Private: not shown, not settable; the script reads the default. |
-| `behaviors[].declaration.properties[].group` | string, 1–64 chars |  |  | **Group.** The Inspector section the property is listed in. |
-| `behaviors[].declaration.properties[].header` | string, 1–64 chars |  |  | **Header.** A heading shown above the property in the Inspector. |
-| `behaviors[].declaration.properties[].tooltip` | string, 1–256 chars |  |  | **Tooltip.** The help shown when hovering the property. |
-| `behaviors[].source` | JSON |  |  | **Source.** The compiled source record (written by the behavior build; none: declaration only). (required; may be null; written by a tool) |
-| `behaviors[].publishedRevision` | int |  | ≥ 0, step 1 | **Published at.** The project revision it was published at. (required; written by a tool) |

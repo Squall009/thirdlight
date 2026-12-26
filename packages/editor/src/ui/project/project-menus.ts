@@ -6,7 +6,7 @@ import { isOutOfDate } from '@thirdlight/protocol';
 
 import { reimportChoices } from '../../session/asset-reimport';
 import { countOf, folderKey, isAssetKind, itemKey, selectionOf, type ProjectItem } from '../../session/project-items';
-import { studioPage } from '../../session/studio-assets';
+import { modelsOf, studioPage } from '../../session/studio-assets';
 import type { MenuEntry } from '../MenuBar';
 import type { StudioModel } from '../studio/studio-context';
 import type { BatchPanels } from './useBatchPanels';
@@ -26,8 +26,10 @@ export interface ProjectMenuDeps {
   readonly startCreate: (key: string, label: string, defaultName: string) => void;
   readonly onOpen: (item: ProjectItem) => void;
   readonly onFolder: (folder: string) => void;
+  /** Show an item in the Inspector. */
+  readonly onShow: (item: ProjectItem) => void;
   /** What came from Thirdlight Studio (null: none is set up). */
-  readonly studio: Pick<StudioModel, 'view' | 'of' | 'update'> | null;
+  readonly studio: Pick<StudioModel, 'view' | 'of' | 'update' | 'settings' | 'tweaks'> | null;
 }
 
 /** What the tile round `target` shows: a folder, an item, or neither (a piece's tile is part of its file, with no menu of its own). */
@@ -74,7 +76,7 @@ export function projectMenus(d: ProjectMenuDeps): { create(): MenuEntry[]; of(it
     ];
   };
 
-  /** Of the assets from Thirdlight Studio among what is chosen: bring the ones out of date up to date; one alone is opened there. */
+  /** Of the assets from Thirdlight Studio among what is chosen: bring the ones out of date up to date; one alone is changed here or opened there. */
   const fromStudio = (item: ProjectItem): MenuEntry[] => {
     const { studio } = d;
     if (studio === null || !isAssetKind(item.kind)) return [];
@@ -84,8 +86,14 @@ export function projectMenus(d: ProjectMenuDeps): { create(): MenuEntry[]; of(it
     const [first] = assets;
     if (first === undefined) return [];
     const due = assets.filter(isOutOfDate);
+    const [model] = first.hasSettings ? modelsOf(first) : [];
+    const settings = (assetId: string): void => {
+      d.onShow({ kind: 'asset', id: assetId });
+      studio.settings(first);
+    };
     return [
       ...(due.length > 0 ? [{ label: due.length === 1 ? 'Update from Studio' : `Update ${due.length} from Studio`, onSelect: () => studio.update(due) }] : []),
+      ...(assets.length === 1 && model !== undefined ? [{ label: 'Change its settings', disabled: studio.tweaks.get()?.differs === true, reason: 'Settings are being changed that are not applied yet: apply or cancel them first', onSelect: () => settings(model.assetId) }] : []),
       ...(assets.length === 1 ? [{ label: 'Open in Studio', onSelect: () => void window.open(studioPage(studio.view.url, first), '_blank', 'noreferrer') }] : []),
     ];
   };

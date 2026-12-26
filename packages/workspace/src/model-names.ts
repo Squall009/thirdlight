@@ -104,6 +104,25 @@ function namesInUse(content: unknown, scenes: readonly unknown[], assetId: strin
   return new Map([...out].map(([key, { kind, name, ids, users }]) => [key, { kind, name, count: ids.size, users }]));
 }
 
+/** The pieces of a model that these scenes show, or that something shows which may stand in any scene (a prefab, a plant); null: something shows its whole file. */
+export function piecesInUse(content: unknown, scenes: readonly unknown[], assetId: string): readonly string[] | null {
+  const pieces = new Set<string>();
+  let whole = false;
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) for (const x of v) walk(x);
+    if (!isPlainObject(v)) return;
+    if (assetNamed(v) === assetId) {
+      const piece = textOf(v['piece']) ?? textOf(field(v['asset'], 'piece'));
+      if (piece !== null) pieces.add(piece);
+      else if (isPlainObject(v['asset']) || typeof v['model'] === 'string') whole = true;
+    }
+    for (const x of Object.values(v)) if (typeof x === 'object') walk(x);
+  };
+  for (const sc of scenes) walk(field(sc, 'entities'));
+  for (const k of RESOURCE_KIND_TABLE) if (k.kind !== 'voxelkit') for (const r of resourceRecordsOf(content, k) ?? []) walk(r);
+  return whole ? null : [...pieces];
+}
+
 /** What the project uses of a model's names that its file has (`had`) and the one to take its place (`has`) does not. */
 export function lostNames(content: unknown, scenes: readonly unknown[], assetId: string, had: ModelNames, has: ModelNames): LostName[] {
   const gone = KINDS.flatMap((kind) => had[kind].filter((n) => !has[kind].includes(n)).map((n) => `${kind} ${n}`));

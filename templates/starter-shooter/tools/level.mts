@@ -3,8 +3,12 @@
  * the way goes toward −z):
  *
  *   −15          −3              6.6          15
- *     ┌───────────────────────────────────────┐ −36
- *     │ finish                                │
+ *     ┌───────────────────────────────────────┐ −60
+ *     │        shelter                 finish │
+ *     │             6  the depot              │
+ *     │                                       │
+ *     ├─ ⇑ ───────────────────────────────────┤ −36
+ *     │                                       │
  *     │             5  the yard               │
  *     ├──────────────┐                        │ −24
  *     │              │                        │
@@ -23,11 +27,12 @@ import type { Vec3 } from '../../starter-motion/tools/math.mts';
 import { folder, placer, type Command, type Placing } from './commands.mts';
 import { ground, type Piece } from './kit.mts';
 
-/** The yard's outer walls. */
+/** The outer walls, and the wall between the yard and the depot. */
 const WEST = -15;
 const EAST = 15;
 const SOUTH = 6;
-const NORTH = -36;
+const NORTH = -60;
+export const DEPOT = -36;
 const MIDDLE = (SOUTH + NORTH) / 2;
 /** Between the range and the course. */
 const PARTING = -3;
@@ -50,13 +55,16 @@ export function course(): Piece {
     [
       slab(WEST, PARTING, 6, 0), slab(PARTING, 3, 6, 0), slab(3, 9, 6, 0), slab(9, EAST, 6, 0),
       slab(PARTING, 3, 0, -5.4), slab(3, 9, 0, -5.4), slab(9, EAST, 0, -5.4), slab(PARTING, 1.8, -5.4, -11), slab(1.8, 6.6, -5.4, -11),
-      // In the yard: the way out, a pad under each container, the finish.
-      slab(0.6, 5.4, -11, -14.6), slab(-14.4, -10.2, -29.4, -33.6),
+      // In the yard: the way out of the house, and the way through the gate into the depot.
+      slab(0.6, 5.4, -11, -14.6), slab(-13.8, -9, -31.8, -36), slab(-13.8, -9, -36, -41),
+      // In the depot: under the shelter, and the finish.
+      slab(-8, -3.2, -54.4, -59.8), slab(-3.2, 1.6, -54.4, -59.8), slab(10.2, 14.4, -55.2, -59.4),
     ],
     [
-      // Ten, fifteen and twenty metres down the range, and the finish.
+      // Ten, fifteen and twenty metres down the range, before the gate, and the finish.
       ...[-8.4, -13.4, -18.4].map((z) => slab(WEST + 0.4, PARTING - 0.4, z + 0.06, z - 0.06)),
-      slab(-14.1, -10.5, -29.7, -29.85), slab(-14.1, -10.5, -33.15, -33.3), slab(-14.1, -13.95, -29.85, -33.15), slab(-10.65, -10.5, -29.85, -33.15),
+      slab(-12.7, -10.1, -34.4, -34.52),
+      slab(10.5, 14.1, -55.5, -55.65), slab(10.5, 14.1, -58.95, -59.1), slab(10.5, 10.65, -55.65, -58.95), slab(13.95, 14.1, -55.65, -58.95),
     ],
   );
 }
@@ -81,17 +89,21 @@ export function level(kit: Readonly<Record<string, Piece>>): Command[] {
   const range = inFolder('range');
   const house = inFolder('house');
   const cover = inFolder('yard');
+  const depot = inFolder('depot');
 
   return [
     folder('Outer walls', 'yard-walls'),
-    { op: 'createEntity', args: { sceneId: 'scene-main', kind: 'model', name: 'Ground', static: true, parentId: '$ref:yard-walls', model: { asset: { assetId: 'ground' } }, transform: { position: [0, 0, MIDDLE] }, components: { collider: { shape: { type: 'box', hx: 16, hy: 0.5, hz: 22, center: [0, -0.5, 0] } } } } },
+    { op: 'createEntity', args: { sceneId: 'scene-main', kind: 'model', name: 'Ground', static: true, parentId: '$ref:yard-walls', model: { asset: { assetId: 'ground' } }, transform: { position: [0, 0, MIDDLE] }, components: { collider: { shape: { type: 'box', hx: 16, hy: 0.5, hz: 34, center: [0, -0.5, 0] } } } } },
     ...row(yard, panels(5), [WEST, SOUTH], 'x', 1, 180),
     ...row(yard, panels(5), [WEST, NORTH], 'x', 1, 0),
-    ...row(yard, panels(7), [WEST, SOUTH], 'z', -1, 90),
-    ...row(yard, panels(7), [EAST, SOUTH], 'z', -1, -90),
+    ...row(yard, panels(11), [WEST, SOUTH], 'z', -1, 90),
+    ...row(yard, panels(11), [EAST, SOUTH], 'z', -1, -90),
     ...row(yard, panels(4), [PARTING, 0], 'z', -1, -90),
     ...row(yard, panels(2), [WEST, -24], 'x', 1, 0),
+    // Between the yard and the depot, with the gate in the first six metres.
+    ...row(yard, ['kit-wall'], [WEST, DEPOT], 'x', 1, 0), ...row(yard, ['kit-wall-half'], [-10.2, DEPOT], 'x', 1, 0), ...row(yard, panels(4), [WEST + 6, DEPOT], 'x', 1, 0),
     yard('kit-floodlight', [13.9, 0, -34.9], { turn: -45 }), yard('kit-floodlight', [-13.9, 0, -34.9], { turn: 45 }), yard('kit-floodlight', [13.9, 0, 4.9], { turn: -135 }),
+    yard('kit-floodlight', [13.9, 0, -37.1], { turn: -135 }), yard('kit-floodlight', [-13.9, 0, -58.9], { turn: 45 }), yard('kit-floodlight', [8.6, 0, -58.9], { turn: -20 }),
 
     folder('1 Range', 'range'),
     range('kit-shelter', [-9, 0, 3.3]),
@@ -134,6 +146,21 @@ export function level(kit: Readonly<Record<string, Piece>>): Command[] {
     cover('kit-container', [-3.6, 0, -30.8], { turn: 90, name: 'Container, blue', wears: { paint: 'paint-blue' } }),
     cover('kit-barrier', [2.6, 0, -33.2], { turn: 90 }), cover('kit-sandbags', [-8, 0, -27.4], { turn: 90 }), cover('kit-barrier', [-8.4, 0, -33.4], { turn: 90 }),
     cover('kit-crate', [-11, 0, -25.6], { turn: 5 }),
+    cover('kit-sign-6', [-13.8, 1.3, DEPOT + 0.07]),
+
+    // Three lanes between containers. Cover lies on both sides of every one, so whoever holds a place can be come at from another.
+    folder('6 Depot', 'depot'),
+    depot('kit-barrier', [-11.4, 0, -39.8]), depot('kit-sandbags', [-7.2, 0, -40.6]),
+    depot('kit-container', [-3.4, 0, -42.4], { turn: 90, name: 'Container, rust', wears: { paint: 'paint-rust' } }),
+    depot('kit-crate', [-13.6, 0, -44.8], { turn: 7 }), depot('kit-crate-small', [-13.5, 1.22, -44.7], { turn: -21 }), depot('kit-barrier', [-9.2, 0, -45.2], { turn: 90 }),
+    depot('kit-container', [-10.2, 0, -51.2], { name: 'Container, blue', wears: { paint: 'paint-blue' } }), depot('kit-sandbags', [-5, 0, -49.2]),
+    depot('kit-barrier', [2.2, 0, -39.4], { turn: 90 }), depot('kit-crate', [0.6, 0, -46.4], { turn: -5 }), depot('kit-crate', [1.95, 0, -46.2], { turn: 9 }), depot('kit-crate-small', [0.7, 1.22, -46.3], { turn: 28 }),
+    depot('kit-container-open', [7, 0, -43.6], { turn: 90, name: 'Container, green', wears: { paint: 'paint-green' } }),
+    depot('kit-sandbags', [11.8, 0, -41.2]), depot('kit-barrier', [11.2, 0, -47.4], { turn: 8 }),
+    depot('kit-container', [4.6, 0, -52.8], { name: 'Container, rust', wears: { paint: 'paint-rust' } }), depot('kit-crate', [9.8, 0, -51.6], { turn: 12 }), depot('kit-crate-small', [10.8, 0, -51.2], { turn: 40 }),
+    depot('kit-sandbags', [13.2, 0, -52.6]), depot('kit-barrier', [7.2, 0, -57], { turn: 90 }),
+    depot('kit-shelter', [-3.2, 0, -57.2]), depot('kit-counter', [-6, 0, -55.4]), depot('kit-barrier', [-1, 0, -55.2]), depot('kit-crate', [0.9, 0, -58.6], { turn: -8 }),
+    depot('kit-crate', [-11.8, 0, -56.6], { turn: 14 }), depot('kit-crate-small', [-10.8, 0, -57], { turn: -30 }),
   ];
 }
 

@@ -10,7 +10,7 @@
  * elsewhere.
  */
 export { utf8Decode, utf8Encode, utf8Length, utf8LengthPairingAnyHigh, utf8LengthPairingHigh } from './utf8';
-export { deepFreeze, deepFreezeAll, deepFreezeExceptViews, isPlainObject, isPlainObjectStrict } from './objects';
+export { deepFreeze, deepFreezeAll, deepFreezeExceptViews, isPlainObject, isPlainObjectStrict, sameData } from './objects';
 export { bytesToHex, hexToBytes, sha256Hex, sha256HexAsync, sha256HexOfText } from './sha256';
 export { base64ToBytes, bytesToBase64 } from './base64';
 export { bytesJsonText, parseBytesJson } from './bytes-json';
@@ -49,6 +49,7 @@ export { grownArray, grownCapacity, type GrowableArray } from './grow';
 export { MEMORY_BUDGET_IDS, ResidentBytes, residentBytes, type MemoryBudgetId, type ResidentReader, type ResidentReading } from './resident-bytes';
 export { PathSearch, type SearchGraph, type SearchRequest, type SearchStatus } from './path-search';
 export { hashText64, textDigest } from './text-hash';
+export { WordHash } from './word-hash';
 export { compareNames, hasEveryWord, NAME_RANKS, nameRank, searchText, type SearchText } from './text-match';
 export { FocusQueue } from './focus-queue';
 export { againInMs, noAnswer, reach, READ_AGAIN_WAITS_MS, readAgain, UNREACHABLE_WAIT_MS, UnreachableError } from './read-again';

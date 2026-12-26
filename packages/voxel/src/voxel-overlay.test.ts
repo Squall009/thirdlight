@@ -3,12 +3,15 @@
  * only the fields the game marks saved, merged onto the base, through the
  * save format (changed-cell masks and base hashes as for any save).
  */
+import { mulberry32 } from '@thirdlight/shared';
 import { describe, expect, it } from 'vitest';
 import {
   ALL_PLANES,
   applyEdit,
   applySave,
+  apronVoxelAt,
   baseChunkHash,
+  buildApron,
   canonicalEditCommand,
   chunkGrid,
   createWorldStore,
@@ -18,6 +21,7 @@ import {
   recordValue,
   savedValue,
   SHAPE_FULL,
+  valueOf,
   voxel,
   VOXEL_ROLE,
   VoxelOverlay,
@@ -75,6 +79,31 @@ describe('the runtime overlay', () => {
     expect(o.voxelAt(20, 7, 20, voxel()).wetness).toBe(4);
     o.clear();
     expect(o.voxelAt(20, 7, 20, voxel()).wetness).toBe(0);
+  });
+});
+
+describe('a chunk’s apron, read from the chunks round it', () => {
+  it('holds every cell within the radius as the overlay has it: stored, uniform and absent chunks, with and without overrides', () => {
+    const store = createWorldStore(grid);
+    const rnd = mulberry32(9);
+    const some = (): ReturnType<typeof voxel> => voxel(1 + Math.floor(rnd() * 5), VOXEL_ROLE.terrain, 1 + Math.floor(rnd() * SHAPE_FULL), 0);
+    // One chunk of rock alone and air beside it (z under 0); stored cells with overrides over them past it.
+    store.applyStroke({ kind: 'box', min: [-32, -32, -32], max: [-1, -1, -1], voxel: voxel(ROCK, VOXEL_ROLE.terrain, SHAPE_FULL, 0) });
+    for (let i = 0; i < 6000; i++) store.setVoxel(Math.floor(rnd() * 64) - 32, Math.floor(rnd() * 96) - 32, Math.floor(rnd() * 64), some());
+    const overlay = new VoxelOverlay(store);
+    for (let i = 0; i < 3000; i++) overlay.setVoxel(Math.floor(rnd() * 44) - 6, Math.floor(rnd() * 44) - 6, Math.floor(rnd() * 38), rnd() < 0.3 ? voxel() : some());
+    const R = 3;
+    const cellwise = { grid, voxelAt: overlay.voxelAt.bind(overlay), chunkForm: overlay.chunkForm.bind(overlay) };
+    for (const from of [overlay, cellwise]) {
+      const apron = buildApron(from, 0, 0, 0, R);
+      const wrong: string[] = [];
+      for (let x = -R; x < 32 + R; x++) for (let y = -R; y < 32 + R; y++) for (let z = -R; z < 32 + R; z++) {
+        if (Math.min(x, y, z) >= 0 && Math.max(x, y, z) < 32) continue;
+        if (valueOf(apronVoxelAt(apron, x, y, z, voxel())) !== valueOf(overlay.voxelAt(x, y, z, voxel()))) wrong.push(`${x},${y},${z}`);
+      }
+      expect(wrong).toEqual([]);
+      expect(new Set(apron.dense)).toEqual(new Set([0, 1]));
+    }
   });
 });
 

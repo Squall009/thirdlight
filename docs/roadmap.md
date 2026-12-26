@@ -227,7 +227,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 - TOP's U15 (2026-12-17): a game can quit itself (engine action `quit`, `ctx.app.quit()` after saves, `canQuit` false in Play and browsers); waits for the owner.
 - **Render bundles for the GPU-culled draws, pass-aware** (59e.1, plan-59 §9 and Results 59e.0): 94–95 % of the settled demo's main-pass draws are GPU-culled indirect draws and the draws are about three quarters of its 7–12 ms, but three r187 gives the two-pass frame's renders one render context, so a `BundleGroup` would replay the first render's set in the second; needs per-render bundle groups and the instanced occluders' two lists kept apart, checked in pictures. Also seen: the dynamic shadow map walks 1,786 objects and lists 384 to draw 37.
 - **Cutting the other long voxel jobs** (59a.3): mip downsamples (224 ms), level ≥ 1 derives (200 ms), `voxel-cover` (up to 756 ms) and seams (81 ms) still run whole on one worker; each needs a job field (octants, sections at a level, quarter footprints, face strips): a protocol step for the reviewer. They delay streaming, not frames.
-- **A structure grid's barrier cells and the camera** (fixes-7 C1): a world's chunk bodies keep barrier boxes in a body the camera looks through; a structure grid's one body (`GridBody`) still holds them with its drawn cells, so a camera pulls in before a barrier stamped in a grid.
+- **A structure grid's barrier cells and the camera** (fixes-7 C1): a world's ground keeps barrier boxes in bodies the camera looks through; a structure grid's bodies (`SectionBodies.ofStructure`) still hold them with its drawn cells, so a camera pulls in before a barrier stamped in a grid. A second kind of body there, as the world's has, is all it takes.
 - **UI forms and pointer, what fixes-6 left** (reviewer's verdict 16, 2026-12-14): key modifiers on an input's `keys` (Shift+Tab); a `blur` event; wheel scrolling of a clipped box (the game sets `scroll` today); drag groups (which targets take which sources; any drop target of the document takes any drag today); an image `rect` with `slice` (a 9-sliced atlas cell).
 - **A reusable player app** (owner, 2026-12-13; plan-58 §10): one installed Electron player that opens any plain web export (a folder or a zip), so a desktop build need not carry Electron each time; also AppImage, a Windows `.exe` icon and signing.
 - **A crowd-drawing phase** (57.11, owner's default 57 §7b Q5): 150 characters × 5 parts hold 30 Hz at the median at low on the Iris Xe, but the tail misses and the page thread is 11.6 ms: still 1,504 draws and 2,250 bone buffer writes a frame (one a part mesh a pass). Instanced parts (one part drawn across many characters), a shared bone buffer and compute skinning once a frame for all passes (plan-57 §10).
@@ -393,8 +393,8 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   it pass its 2 ms slice on this host (`overSlice`); a structure grid's liquid does not settle (world grid only).
 - From 49a.5: the waves read the engine's gust noise; a scene's own `wind.noise` texture would need its pixels on the
   simulation thread (today it bends foliage only).
-- From 49a.6: floating bodies (buoyancy and drag for loose objects) are not built; `ctx.water` reads the world grid's liquid only (a
-  structure grid's is not read); a swimmer has no animation state of its own (the animator reads `swimming` only
+- From 49a.6: `ctx.water` reads the world grid's liquid only (a
+  structure grid's is not read, so nothing floats in it); a swimmer has no animation state of its own (the animator reads `swimming` only
   through `characterState`); the scene wind's hop from the page to the simulation worker has no Node test (no test
   runs the worker with voxel ports); the fluid events are not saved (an object in a fluid at a load is reported going
   in again).
@@ -577,8 +577,8 @@ Also future:
 - **Bodies that interact** (owner, 2026-12-01 and 2026-12-26): crates, barrels and balls that fall, stack and are pushed,
   people and animals that give way, stagger and go back when they are bumped into, and the two together (they shove
   crates and go round them, barrels bowl them over) are in the engine (the `physicsBody` and `characterBody`
-  components, `manual/features/physics.md`), paid for only near a player or a view. Left of the physics pass:
-  buoyancy and drag in fluids, joints, ragdolls, people who weigh on what they stand on.
+  components, `manual/features/physics.md`), paid for only near a player or a view; what is loose floats, sinks and
+  drifts in fluids. Left of the physics pass: joints, ragdolls, people who weigh on what they stand on.
 - **The owner's own dogfood pass**: building a small game from the docs alone (deferred from 31.8).
 - The one walk graph for blocks and terrain (owner, 2026-10-22) is the voxel world's hierarchical walk graph
   (46e); the lighting phase after 41 became phases 42 and 43.
@@ -609,11 +609,6 @@ Also future:
   and sets, or keeping it past let-go, would cut both the warm's 1.3–3.4 s and the sets' wait. A load's burst of sets
   waits for every one of its groups (9.5 s mean in the town): per-set release within a frame's batch. Still built
   after ready: kit piece (cell tint) 6 shadow and 4 colour, crowd parts 4, voxel colour 1–3.
-
-- From 63.3: characters in the view's frustum but past their model's cull size or the drawing's end are posed (the
-  seen test does not ask the levels of detail, picked later in the frame from the pose's own matrices); on the
-  town walk 54 of 70 are posed a frame, the crowd lying up to 300 m ahead along the route (how many of them draw
-  nothing was not counted). Asking the character's level from its entity's place in the test would skip those.
 
 Phase 13 (material node graph) moved to phase 18, after the renderer phase,
 because the graph compiles to TSL (owner decision, 2026-09-24).

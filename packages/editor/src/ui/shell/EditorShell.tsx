@@ -141,7 +141,7 @@ function renderSceneStage(m: EditorModel): JSX.Element {
       <div ref={viewportHostRef} className="tl-viewport-host" />
       {centerTab === 'scene' && <WorldMapPanel map={m.worldMap} />}
       {centerTab === 'scene' && <SceneMenu m={m} />}
-      {centerTab === 'scene' && <StudioSceneHint />}
+      {centerTab === 'scene' && <StudioSceneHint onShow={m.assets.showAsset} />}
       {centerTab === 'game' && !playing && (
         <div className="tl-app__game-empty">Press ▶ play (Ctrl+Enter) to run the game here.</div>
       )}

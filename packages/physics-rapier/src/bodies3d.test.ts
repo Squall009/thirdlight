@@ -15,7 +15,7 @@ import { createPhysicsPort3D } from './index';
 const HZ = 60;
 const G = -19.62;
 const ID: PhysicsQuat = { x: 0, y: 0, z: 0, w: 1 };
-const WOOD: LooseBodySpec3D = { mass: null, density: 100, friction: 0.5, bounce: 0.1, drag: 0.05, spinDrag: 0.5, gravityScale: 1, turn: 'free', asleep: false, impactSpeed: 1 };
+const WOOD: LooseBodySpec3D = { mass: null, density: 100, friction: 0.5, bounce: 0.1, drag: 0.05, spinDrag: 0.5, gravityScale: 1, turn: 'free', asleep: false, impactSpeed: 1, buoyancy: 1, fluidDrag: 1 };
 type Three = readonly [number, number, number];
 const v3 = (p: Three): PhysicsVec3 => ({ x: p[0], y: p[1], z: p[2] });
 

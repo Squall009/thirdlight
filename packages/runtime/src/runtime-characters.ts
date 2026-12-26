@@ -75,7 +75,7 @@ export interface CharacterHost {
   /** Who plays and what each drives: several players sent to one place stand beside each other, and which characters are copies made for them. */
   readonly players: Pick<RuntimePlayers, 'view' | 'spread' | 'isCopy' | 'sight'>;
   /** The scenes' voxel worlds (their collision streams like the terrains'). */
-  readonly voxels: Pick<RuntimeVoxels, 'ground' | 'api'>;
+  readonly voxels: Pick<RuntimeVoxels, 'ground' | 'api' | 'floating'>;
 }
 
 export class RuntimeCharacters {
@@ -178,6 +178,8 @@ export class RuntimeCharacters {
       startsAsleep: (id) => this.colliders.startsAsleep(id),
       firstPlayer: () => this.controllers.first,
       bystanders: () => this.people.bystanders(),
+      fluids: (speedOf) => host.voxels.floating.before(sim.stepIndex, sim.hz, speedOf),
+      dropped: (id) => host.voxels.floating.forget(id),
       shoved: (id, shove) => this.people.shoved(id, shove),
       struck: (e, weight) => this.people.struck(e, weight),
       stepIndex: () => sim.stepIndex,
@@ -225,6 +227,7 @@ export class RuntimeCharacters {
       curr: () => sim.curr,
       currentPhase: () => sim.currentPhase,
       carry3D: (id) => host.blocks?.carry.of(id) ?? [0, 0, 0],
+      ride3D: (id) => host.blocks?.carry.ride(id) ?? [0, 0, 0],
       flushCollision: () => host.splines.flush(sim.physics3d),
       countStep: () => void (this.physicsSteps += 1),
       status3D: (id) => {
@@ -425,8 +428,8 @@ export class RuntimeCharacters {
 
   /** Where the active player spawn is (null: none is loaded). */
   spawnPlace(): readonly [number, number, number] | null {
-    const id = this.activeSpawn ?? this.playerSpawnIds()[0];
-    const t = id !== undefined ? this.sim.curr.get(id) : undefined;
+    const id = this.respawnSpawn();
+    const t = id !== null ? this.sim.curr.get(id) : undefined;
     return t === undefined ? null : [t.position[0], t.position[1], t.position[2]];
   }
 
@@ -437,10 +440,14 @@ export class RuntimeCharacters {
     return out;
   }
 
+  /** The spawn a respawn uses: the active one, else the first (null: there is none). */
+  private respawnSpawn(): string | null {
+    return this.activeSpawn ?? this.playerSpawnIds()[0] ?? null;
+  }
+
   /** Where a respawn puts a player controller: the spawn's position, else where it started (null: no such controller). */
   private respawnTarget(spawnId: string | null, player: string): [number, number, number] | null {
-    const id = spawnId ?? this.activeSpawn ?? this.playerSpawnIds()[0] ?? null;
-    const t = id !== null ? this.sim.curr.get(id) : undefined;
+    const t = spawnId !== null ? this.sim.curr.get(spawnId) : undefined;
     if (t !== undefined) return [t.position[0], t.position[1], t.position[2]];
     const data = this.sim.entities.get(player);
     return data === undefined ? null : [data.transform.position[0], data.transform.position[1], data.transform.position[2]];
@@ -454,9 +461,11 @@ export class RuntimeCharacters {
         if (player === undefined) return false;
         if (spawnId !== undefined && spawnId !== '' && !spawnOk(spawnId)) return false;
         if (spawnId !== undefined && spawnId !== '') this.activeSpawn = spawnId;
-        const target = this.respawnTarget(null, player);
+        const spawn = this.respawnSpawn();
+        const target = this.respawnTarget(spawn, player);
         if (target === null) return false;
-        this.placement.of(player)?.requestRespawn(target);
+        const placement = this.placement.of(player);
+        placement?.requestRespawn(target, spawn !== null ? placement.spawnYaw(spawn) : undefined);
         return true;
       },
       setSpawn: (spawnId: string): boolean => {
@@ -464,7 +473,7 @@ export class RuntimeCharacters {
         this.activeSpawn = spawnId;
         return true;
       },
-      spawnPoint: (): string => this.activeSpawn ?? this.playerSpawnIds()[0] ?? '',
+      spawnPoint: (): string => this.respawnSpawn() ?? '',
       restart: (): boolean => {
         this.host.requestRestart();
         this.faults.problem(LIFECYCLE_RESTART_DEPRECATED.code, `ctx.lifecycle.restart() is deprecated and will be removed (it restarts the whole run); use ${LIFECYCLE_RESTART_DEPRECATED.replacement} — see the migration notes`);

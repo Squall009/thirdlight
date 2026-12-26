@@ -22,8 +22,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Content documents (environment to input)](content-blocks-environment.md) | environment — Environment, input — Input |
 | [Content documents (materials to materials)](content-blocks-materials.md) | materials — Materials |
 | [Content documents (animators to modes)](content-blocks-animators.md) | animators — Animator controllers, effects — Effects, scriptLibraries — Script libraries, voxelKits — Voxel kits, dressings — Scatters, spriteSheets — Sprite sheets, biomes — Biomes, materialProfiles — Physical profiles, uiDocuments — UI documents, modes — Game modes |
-| [Content documents (behaviorGroups to behaviors)](content-blocks-behavior-groups.md) | 22 sections |
-| [Content documents (behaviorTrust to lighting)](content-blocks-behavior-trust.md) | behaviorTrust — Script trust, lighting — Baked lighting |
+| [Content documents (behaviorGroups to prefabs)](content-blocks-behavior-groups.md) | 21 sections |
+| [Content documents (behaviors to lighting)](content-blocks-behaviors.md) | behaviors — Behaviors, behaviorTrust — Script trust, lighting — Baked lighting |
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
@@ -67,8 +67,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: asset-pipeline](limits-asset-pipeline.md) | `inspect-font.ts`, `limits.ts`, `simplify.ts` |
 | [Limits and defaults: behavior-build](limits-behavior-build.md) | `limits.ts` |
 | [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `play-recording.ts`, `rebind.ts`, `storage.ts` |
-| [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 32 sections |
-| [Limits and defaults: project-model (part 2, from `input.ts`)](limits-project-model-2.md) | 26 sections |
+| [Limits and defaults: project-model (part 1, from `animation-range.ts`)](limits-project-model-1.md) | 32 sections |
+| [Limits and defaults: project-model (part 2, from `impact-fields.ts`)](limits-project-model-2.md) | 27 sections |
 | [Limits and defaults: project-model (part 3, from `quality-levels.ts`)](limits-project-model-3.md) | 28 sections |
 | [Limits and defaults: project-model (part 4, from `voxel-kit.ts`)](limits-project-model-4.md) | `voxel-kit.ts`, `voxel-materials.ts`, `voxel-pool-size.ts`, `voxel-portal.ts`, `voxel-world.ts`, `walker.ts`, `water-body.ts`, `wind.ts` |
 | [Limits and defaults: protocol](limits-protocol.md) | 13 sections |

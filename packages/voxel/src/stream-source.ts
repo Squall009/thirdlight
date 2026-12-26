@@ -25,7 +25,7 @@ import type { ChunkBox } from './grid-place';
 import type { PaletteStore } from './palette-store';
 import type { RegionChunkRead } from './region-file';
 import type { ChunkSource } from './region-source';
-import type { CellBox } from './stroke';
+import { chunkCells, type CellBox } from './stroke';
 import type { JobLane, LoadInput, LoadOutput, StoredChunk } from './stream-job';
 import { DEFAULT_STREAM_READS, motionDistance2, type StreamReadPlan, type WantedChunk } from './stream-reads';
 import { chunkDistance2, RESIDENT_CHUNK_OVERHEAD_BYTES, type Focus } from './stream-ring';
@@ -484,8 +484,7 @@ export class StreamSource {
     c.bytes = bytes;
     h.tracker.loaded(ref);
     h.counters.refreshed++;
-    const s = h.grid.shift;
-    const whole = { minX: c.cx << s, minY: c.cy << s, minZ: c.cz << s, maxX: ((c.cx + 1) << s) - 1, maxY: ((c.cy + 1) << s) - 1, maxZ: ((c.cz + 1) << s) - 1 };
+    const whole = chunkCells(h.grid, c.cx, c.cy, c.cz);
     const edits = c.refreshEdits.length === 0 ? [{ box: whole, parts: ALL_DERIVED_PARTS }] : c.refreshEdits.map((e) => ({ box: e.box ?? whole, parts: e.parts }));
     c.refreshEdits = [];
     h.swapped(c, edits);

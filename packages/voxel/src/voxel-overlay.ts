@@ -24,7 +24,7 @@ import { chunkKey, chunkOfKey, localIndex, type ChunkCoord, type ChunkGrid } fro
 import { createDenseChunk, type DenseChunk } from './dense-chunk';
 import { checkVoxel, DEFAULT_SAVED_FIELDS, readValue, valueOf, type VoxelRecord } from './record';
 import { saveChunkOf, type SaveChunk } from './save-file';
-import type { VoxelStoreCandidate } from './store';
+import { chunkReaderOf, type VoxelStoreCandidate } from './store';
 import { applyStrokeCells, type VoxelStroke } from './stroke';
 
 /** One chunk's overrides: cells ascending, a value each. */
@@ -90,13 +90,6 @@ class ChunkOverlay {
   bytes(): number {
     return this.cells.byteLength + this.values.byteLength;
   }
-}
-
-/** A chunk read a cell at a time, for a store that hands out no reader of its own. */
-function cellReader(store: VoxelStoreCandidate, cx: number, cy: number, cz: number, of: (value: number) => number): (i: number) => number {
-  const { shift: s, mask: m } = store.grid;
-  const v: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
-  return (i) => of(valueOf(store.voxelAt((cx << s) | (i >>> (s << 1)), (cy << s) | (i & m), (cz << s) | ((i >>> s) & m), v)));
 }
 
 export class VoxelOverlay implements VoxelStoreCandidate {
@@ -202,7 +195,7 @@ export class VoxelOverlay implements VoxelStoreCandidate {
 
   chunkReader(cx: number, cy: number, cz: number, of: (value: number) => number): (i: number) => number {
     const { base, grid } = this;
-    const under = base.chunkReader !== undefined ? base.chunkReader(cx, cy, cz, of) : cellReader(base, cx, cy, cz, of);
+    const under = chunkReaderOf(base, cx, cy, cz, of);
     const o = this.chunks.get(chunkKey(grid, cx, cy, cz));
     if (o === undefined) return under;
     return (i) => {

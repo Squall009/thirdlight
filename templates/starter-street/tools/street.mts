@@ -7,12 +7,10 @@
  * its height higher.
  */
 import { BAY, DEEP, heightOf, widthOf, type House } from './houses.mts';
-import { box, object, type Command, type Vec3 } from '../../starter-motion/tools/pieces.mts';
+import { AS_RECORDED, box, object, turned, type Command, type Vec3 } from '../../starter-motion/tools/pieces.mts';
 
 const SCENE = 'scene-main';
 export const CHARACTER = 'starter-character';
-type Quat = readonly [number, number, number, number];
-const turned = (yaw: number): Quat => [0, Math.sin((yaw * Math.PI) / 360), 0, Math.cos((yaw * Math.PI) / 360)];
 
 // ---- houses and ground -------------------------------------------------------------------
 
@@ -158,13 +156,14 @@ const CHILD = 0.68;
 const GATE = [2.6, FAR + 0.75] as const;
 const KIDS = [-6.8, -23.5] as const;
 
-/** What somebody does who is not on their way (the animator's `stands`). */
-export const STANDING = { idle: 0, talks: 1, listens: 2, waits: 3 } as const;
+/** What somebody does who is not on their way (the animator's `stands`; 0: they are). */
+export const STANDING = { talks: 1, listens: 2, waits: 3, stands: 4 } as const;
 /** The suits, by what who wears them does when they are walked into. */
 const STANDS_ABOUT = ['suit-green', 'suit-purple', 'suit-brown'] as const;
 
 interface Who {
   readonly suit: string;
+  /** Absent: they are on their way. */
   readonly does?: keyof typeof STANDING;
   /** They say so when they are run into. */
   readonly cross?: true;
@@ -185,8 +184,9 @@ function person(name: string, [x, y, z]: Vec3, yaw: number, who: Who): Command {
       sceneId: SCENE, kind: 'model', name, tags: ['movable'], model: { asset: { assetId: CHARACTER } },
       transform: { position: [x, y + STANDS * size, z], rotation: turned(yaw), ...(size !== 1 ? { scale: [size, size, size] } : {}) },
       components: {
-        characterBody: { impactSpeed: FELT, impactSound: 'thump', ...(who.child === true ? { weight: 30 } : {}), ...(who.cross === true ? { returnDelay: 2.7 } : {}), ...who.body },
-        animator: { controller: 'passer-by', randomStart: true, parameters: { stands: STANDING[who.does ?? 'idle'], ...(who.cross === true ? { cross: true } : {}) } },
+        // The recorded staggers lean by themselves.
+        characterBody: { impactSpeed: FELT, impactSound: 'thump', sway: 0.3, ...(who.child === true ? { weight: 30 } : {}), ...(who.cross === true ? { returnDelay: 2.7 } : {}), ...who.body },
+        animator: { controller: 'passer-by', randomStart: true, ...(who.does !== undefined ? { parameters: { stands: STANDING[who.does], ...(who.cross === true ? { cross: true } : {}) } } : {}) },
         materials: { mat_Character: who.suit },
         ...(who.way !== undefined ? { patrol: { mode: 'waypoints', waypoints: who.way.points, ...(who.way.loop === true ? { loop: true } : {}), speed: who.way.speed, wait: 0 }, faceMovement: { mode: 'velocity', turnSeconds: 0.35 } } : {}),
       },
@@ -247,15 +247,15 @@ function people(): Command[] {
     waits(-2.7, 9.2, 100), waits(2.75, 2.6, -80, { suit: 'suit-green' }), waits(-5.6, 0.6, 90), waits(5.6, 7.2, -90, { suit: 'suit-purple' }), waits(-0.1, -15.2, 20, { suit: 'suit-yellow', cross: undefined, body: { stepAside: 0.5 } }), waits(9.6, -17.2, -120),
     keeps(-FRONT + 0.4, PAVEMENT, 7.4, 90), keeps(FRONT - 0.4, PAVEMENT, -1.6, -90), keeps(-SIDES + 0.45, 0, -16, 90),
     // Those who come toward the player do so down the middle of the road.
-    ...round('Passer-by', [[1.1, 0, 14], [1.1, 0, -13], [0.05, 0, -13], [0.05, 0, 14]], 10, 1.3, 0.3),
-    ...round('Passer-by', [[-3.8, PAVEMENT, 19], [-3.8, PAVEMENT, -11]], 3, 1.2, 0.2),
-    ...round('Passer-by', [[3.8, PAVEMENT, 18], [3.8, PAVEMENT, -11]], 3, 1.25, 0.6),
+    ...round('Passer-by', [[1.1, 0, 14], [1.1, 0, -13], [0.05, 0, -13], [0.05, 0, 14]], 10, 1.45, 0.3),
+    ...round('Passer-by', [[-3.8, PAVEMENT, 19], [-3.8, PAVEMENT, -11]], 3, 1.35, 0.2),
+    ...round('Passer-by', [[3.8, PAVEMENT, 18], [3.8, PAVEMENT, -11]], 3, 1.4, 0.6),
     ...[0, 1, 2, 3].map((i) => {
       const a = (i * Math.PI) / 2 + 0.5;
-      return person('Child', [KIDS[0] + 1.7 * Math.sin(a), 0, KIDS[1] + 1.7 * Math.cos(a)], (a * 180) / Math.PI + 180, { suit: 'suit-orange', child: true });
+      return person('Child', [KIDS[0] + 1.7 * Math.sin(a), 0, KIDS[1] + 1.7 * Math.cos(a)], (a * 180) / Math.PI + 180, { suit: 'suit-orange', does: 'stands', child: true });
     }),
-    person('Child', [1.2, 0, 7.2], 200, { suit: 'suit-orange', child: true, way: { points: [[-2.4, 0, -2.4], [0.4, 0, -6], [1.6, 0, -1.6]], speed: 1.9, loop: true } }),
-    person('Guard', [GATE[0], 0, GATE[1]], 0, { suit: 'suit-black', body: { givesWay: false } }),
+    person('Child', [1.2, 0, 7.2], 200, { suit: 'suit-orange', child: true, way: { points: [[-2.4, 0, -2.4], [0.4, 0, -6], [1.6, 0, -1.6]], speed: 2, loop: true } }),
+    person('Guard', [GATE[0], 0, GATE[1]], 0, { suit: 'suit-black', does: 'stands', body: { givesWay: false } }),
   ];
 }
 
@@ -294,7 +294,7 @@ const player = (): Command[] => [
     op: 'createEntity',
     args: {
       sceneId: SCENE, kind: 'model', name: 'Player', model: { asset: { assetId: CHARACTER } }, transform: { position: START },
-      components: { controller: { acceleration: 14, deceleration: 18, turnSpeed: 540 }, animator: { controller: 'player' }, materials: { mat_Character: 'suit-blue' } },
+      components: { controller: { ...AS_RECORDED }, animator: { controller: 'player' }, materials: { mat_Character: 'suit-blue' } },
     },
     ref: 'player',
   },

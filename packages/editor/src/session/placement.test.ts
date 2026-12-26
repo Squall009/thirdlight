@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { assetPlacementAvailable, planAssetPlacement, planPrefabPlacement } from './placement';
+import { assetPlacementAvailable, parseAssetDrag, planAssetPlacement, planPrefabPlacement } from './placement';
 
 describe('whole-model placement is a typed command, never a state write', () => {
   it('plans exactly one instantiatePrefab command for a prefab copy', () => {
@@ -38,5 +38,14 @@ describe('direct whole-GLB placement plans a real createEntity', () => {
       transform: { position: [1, 0, 2] },
     });
     expect(assetPlacementAvailable()).toBe(true);
+  });
+});
+
+describe('parseAssetDrag', () => {
+  it('reads {assetId, piece?} and rejects anything else', () => {
+    expect(parseAssetDrag('{"assetId":"a","piece":"rock"}')).toEqual({ assetId: 'a', piece: 'rock' });
+    expect(parseAssetDrag('{"assetId":"a"}')).toEqual({ assetId: 'a' });
+    expect(parseAssetDrag('{"piece":"rock"}')).toBeNull();
+    expect(parseAssetDrag('nope')).toBeNull();
   });
 });

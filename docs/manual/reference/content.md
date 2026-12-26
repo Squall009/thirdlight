@@ -43,6 +43,6 @@ The project's content: one block per kind of document. Each block lists the ops 
 | [`startScenes`](content-blocks-behavior-groups.md#content-startScenes) | Start scenes | `setStartScenes` |
 | [`assets`](content-blocks-behavior-groups.md#content-assets) | Assets | `publishAsset`, `setAssetOptions`, `deleteAsset`, `deleteResources`, `importAssets`, `updateAssets`, `setLabels`, `setAddress` |
 | [`prefabs`](content-blocks-behavior-groups.md#content-prefabs) | Prefabs | `createPrefab`, `updatePrefab`, `instantiatePrefab`, `deletePrefab`, `createPrefabVariant`, `applyPrefabOverrides` |
-| [`behaviors`](content-blocks-behavior-groups.md#content-behaviors) | Behaviors | `publishBehavior`, `deleteBehavior` |
-| [`behaviorTrust`](content-blocks-behavior-trust.md#content-behaviorTrust) | Script trust | `acknowledgeBehaviorTrust`, `revokeBehaviorTrust` |
-| [`lighting`](content-blocks-behavior-trust.md#content-lighting) | Baked lighting | `setLighting` |
+| [`behaviors`](content-blocks-behaviors.md#content-behaviors) | Behaviors | `publishBehavior`, `deleteBehavior` |
+| [`behaviorTrust`](content-blocks-behaviors.md#content-behaviorTrust) | Script trust | `acknowledgeBehaviorTrust`, `revokeBehaviorTrust` |
+| [`lighting`](content-blocks-behaviors.md#content-lighting) | Baked lighting | `setLighting` |

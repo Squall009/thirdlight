@@ -1,6 +1,35 @@
 {
   "template": "starter-climb",
   "generatedBy": "templates/starter-climb/tools/build-template.mts",
-  "note": "The two pictures and the setup are made by the script above, the climbing clips by build-clips.mts beside it (hips, hands and feet set by hand, the rest solved); the character is the 2D starter's (templates/starter/provenance.json). Nothing here is third-party content.",
-  "assets": []
+  "note": "The two pictures and the setup are made by the script above; the character is the 2D starter's (templates/starter/provenance.json). The recorded motion is third-party content under licences that ask a game that ships it to credit it: the template's HUD does, and a game made from it keeps the lines or puts them in its own credits.",
+  "assets": [
+    {
+      "id": "movement",
+      "kind": "model",
+      "path": "setup/assets/Movement.glb",
+      "madeBy": "templates/starter-motion/tools/build-motion.mts: recordings from two sets, cut and carried over to the starter character's skeleton (some with left and right changed); here a link to the motion starter's file",
+      "sources": [
+        {
+          "what": "walks, runs, starts, stops, turns, sidesteps and two of the jumps",
+          "source": "Open Motion Project, Advanced Computing Center for the Arts and Design (ACCAD), The Ohio State University: the \"Male 2\" set",
+          "sourceUrl": "https://accad.osu.edu/research/motion-lab/system-data",
+          "licence": "CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/)",
+          "credit": "Motion data: Open Motion Project by ACCAD/The Ohio State University, CC BY 3.0"
+        },
+        {
+          "what": "the other jumps",
+          "source": "Jose Luis Ponton et al.: data of \"Environment-aware Motion Matching\"",
+          "sourceUrl": "https://zenodo.org/records/17220516",
+          "licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
+          "credit": "Jumps: Environment-aware Motion Matching by J. L. Ponton et al., CC BY 4.0"
+        }
+      ]
+    },
+    {
+      "id": "climbing",
+      "kind": "model",
+      "path": "setup/assets/Climbing.glb",
+      "madeBy": "templates/starter-climb/tools/build-clips.mts: moves set by hand (hips, hands and feet; the rest solved)"
+    }
+  ]
 }

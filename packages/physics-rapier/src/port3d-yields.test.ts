@@ -92,7 +92,7 @@ describe('colliders that yield on the 3D port', () => {
   });
 
   it('rays, sweeps and overlaps find it, and a loose crate comes to rest on it', async () => {
-    const crate = box('crate', [3, 2.6, 0], [0.4, 0.2, 0.4], { dynamic: { mass: 5, density: 600, friction: 0.8, bounce: 0, drag: 0, spinDrag: 0.5, gravityScale: 1, turn: 'free', asleep: false, impactSpeed: 1 } });
+    const crate = box('crate', [3, 2.6, 0], [0.4, 0.2, 0.4], { dynamic: { mass: 5, density: 600, friction: 0.8, bounce: 0, drag: 0, spinDrag: 0.5, gravityScale: 1, turn: 'free', asleep: false, impactSpeed: 1, buoyancy: 1, fluidDrag: 1 } });
     const flat = box('person', [3, 0.9, 0], [0.3, 0.9, 0.3], { kinematic: true, yields: true });
     const port = await portOf([FLOOR, flat, crate], -5);
     expect(port.raycast!({ x: 0, y: 1, z: 0 }, { x: 1, y: 0, z: 0 }, 10)?.entityId).toBe('person');

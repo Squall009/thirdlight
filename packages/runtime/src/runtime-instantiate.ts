@@ -18,7 +18,7 @@ import { cloneTransform, messageOf, type ModuleEntry } from './runtime-sim';
 import { fail, parseConfig, PHYSICS_PORT_REASON } from './runtime-config';
 import { controllersAtStart, startingPlayers } from './player-roster';
 import { deepFreeze, validateRuntimeSnapshot } from './snapshot';
-import { isUndrawnBody } from './voxel-world-host';
+import { isUndrawnBody } from './voxel-bodies';
 import { SIM_REGISTRY_BRAND, type Character3DQueries, type GameplaySettings, type ModuleConfig, type Runtime, type RuntimeSnapshot, type SimEntityData, type SimulationModule, type SimulationModuleSpec, type SimulationPhase, type SimulationPhaseModule, type TransformState } from './types';
 
 /** The character controllers' world queries over a physics port (`first`: the character the port was made with, which it knows without an id; undefined: it was made with none of its own). */

@@ -21,7 +21,7 @@
  *   delete took out of the game folder, so undo can put them back.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 
 import { audioLoadOf, DEFAULT_ASSET_FOLDER, isValidSourcePath, MAX_FOLDER_DEPTH, textureHasStreamableChain, textureStreamingOf, DIGEST_RE, isDigest } from '@thirdlight/project-model';
@@ -414,6 +414,35 @@ export function removeGameFile(ctx: ContentContext, rel: string): void {
     unlinkSync(join(assetRoot(ctx), ...rel.split('/')));
   } catch {
     // best effort: a file that cannot be removed stays (the refresh reports it)
+  }
+}
+
+/** Remove a folder when it and its subfolders hold no file (returns whether it went). */
+export function removeEmptyFolder(ctx: Pick<ContentContext, 'gameFolder' | 'dir'>, rel: string): boolean {
+  const abs = join(assetRoot(ctx), ...rel.split('/'));
+  let names: string[];
+  try {
+    names = readdirSync(abs);
+  } catch {
+    return false;
+  }
+  let empty = true;
+  for (const name of names) {
+    let st;
+    try {
+      st = lstatSync(join(abs, name));
+    } catch {
+      empty = false;
+      continue;
+    }
+    if (!st.isDirectory() || !removeEmptyFolder(ctx, `${rel}/${name}`)) empty = false;
+  }
+  if (!empty) return false;
+  try {
+    rmdirSync(abs);
+    return true;
+  } catch {
+    return false;
   }
 }
 

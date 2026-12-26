@@ -10,7 +10,7 @@
  */
 import type { CommandError } from '@thirdlight/commands';
 
-import { checkGamePath, gamePathTaken, holdBytes, holdGameFile, isHeld, putHeld, readGameFile } from './asset-files';
+import { checkGamePath, gamePathTaken, holdBytes, holdGameFile, isHeld, putHeld, readGameFile, removeEmptyFolder } from './asset-files';
 import { committedDigest, resolveProjectFile, type ContentConfig, type ContentContext } from './content-store';
 import { pathRejected } from './errors';
 import type { WriteOps } from './write';
@@ -60,5 +60,8 @@ export function placeFiles(core: { ops: WriteOps; content: ContentConfig }, ctx:
     for (const done of todo.slice(0, i).reverse()) put(done.path, done.had);
     return { ok: false, error: pathRejected(f.path, `${f.path} could not be written: ${why}`) };
   }
+  // A folder that was only there for what is gone goes with it.
+  const left = todo.filter((f) => f.want === null && f.path.includes('/')).map((f) => f.path.slice(0, f.path.lastIndexOf('/')));
+  for (const folder of [...new Set(left)].sort((a, b) => b.length - a.length)) removeEmptyFolder(ctx, folder);
   return { ok: true };
 }

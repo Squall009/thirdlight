@@ -17,6 +17,9 @@ export interface PlayOptions {
   start?: number[];
   controller?: Any;
   replay?: Any[];
+  /** What the player has besides its controller, and the project's animators. */
+  player?: Any;
+  animators?: Any[];
   saves?: boolean;
   /** The project's tags: an object with the first one has `tags: 1`, with the second one 2, with both 3. */
   tags?: string[];
@@ -30,12 +33,14 @@ export async function play(mode: Mode, extra: Any[], steps: number, o: PlayOptio
   const own = o.script !== undefined && o.on === undefined ? [{ id: 'script-obj', components: { transform: T([0, 0, 0]), ...script } }] : [];
   const scene = sceneOf(o.controller ?? {}, o.start ?? [20, STAND_Y, 20], [...extra, ...own]);
   scene.entities.forEach((e, i) => {
-    if (o.on?.includes(e.id) === true) scene.entities[i] = { ...e, components: { ...e.components, ...script } };
+    const more = { ...(e.id === 'player-0001' ? o.player : {}), ...(o.on?.includes(e.id) === true ? script : {}) };
+    if (Object.keys(more).length > 0) scene.entities[i] = { ...e, components: { ...e.components, ...more } };
   });
   Object.assign(scene.snapshot, {
     scenes: [{ sceneId: 'scene-main', start: true, entityIds: scene.entities.map((e) => e.id) }],
     sceneList: [{ scene: 'scene-main' }],
     ...(o.tags !== undefined ? { tags: o.tags.map((name, bit) => ({ name, bit })) } : {}),
+    ...(o.animators !== undefined ? { animators: o.animators } : {}),
     ...(o.saves === true ? { saveSchema: { version: 1, slots: 1, sections: ['components', 'storage'] } } : {}),
   });
   const mod = o.script === undefined ? null : behaviorModule('script', o.script);

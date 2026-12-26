@@ -745,6 +745,8 @@ export interface GameplaySettings {
   audio_voices?: number;
   music_fade_s?: number;
   animation_crossfade_s?: number;
+  /** m along the ground: how far from a player or a camera animators run in every step, not a few times a second (absent: `ANIMATION_RANGE_DEFAULT`). */
+  animation_range_m?: number;
   /** The renderer backend (0 WebGL legacy, 1 auto, 2 WebGPU, 3 WebGL 2; absent: 0). */
   render_backend?: number;
   /** Where the simulation runs in Play and the export (1 a worker, 2 the page's main thread; absent: 1). */

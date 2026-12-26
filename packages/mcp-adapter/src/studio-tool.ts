@@ -3,16 +3,26 @@
  * The backend's Studio routes do the work, the same ones the editor uses;
  * here an asset may be named by its id, its name in Studio or its receipt,
  * a look is waited for, and the answer is short enough to read: how many
- * stand how, and only those that need something.
+ * stand how, and only those that need something. What one asset is made by
+ * is `studio-settings-tool.ts`, and what else is saved in Studio
+ * `studio-saved-tool.ts`.
  */
-import { STUDIO_LOOK_WAIT_MAX_SECONDS, isOutOfDate, type StudioAsset, type StudioUpdateReport, type StudioView } from '@thirdlight/protocol';
+import { STUDIO_LOOK_WAIT_MAX_SECONDS, isOutOfDate, type StudioAsset, type StudioView } from '@thirdlight/protocol';
 import { isPlainObject } from '@thirdlight/shared';
 
-import { isAborted, type BackendClient, type BackendResponse } from './backend-client';
+import type { BackendClient, BackendResponse } from './backend-client';
 import { cutLists } from './short-lists';
+import { updated, type StudioToolAnswer } from './studio-answers';
+import { STUDIO_ADD_ARGUMENTS, STUDIO_SAVED_ARGUMENTS, addFromStudio, savedInStudio } from './studio-saved-tool';
+import { STUDIO_CHANGE_ARGUMENTS, changeSettings, settingsOf } from './studio-settings-tool';
 
-export const STUDIO_ACTIONS = ['look', 'update', 'keep', 'offer'] as const;
+export const STUDIO_ACTIONS = ['look', 'update', 'keep', 'offer', 'settings', 'change', 'saved', 'add'] as const;
 type StudioAction = (typeof STUDIO_ACTIONS)[number];
+
+/** The arguments that go with one action only. */
+const ONLY_WITH: Partial<Record<StudioAction, readonly string[]>> = { change: STUDIO_CHANGE_ARGUMENTS, saved: STUDIO_SAVED_ARGUMENTS, add: STUDIO_ADD_ARGUMENTS };
+/** The actions that need nothing named. */
+const ABOUT_ALL: readonly StudioAction[] = ['look', 'update', 'saved'];
 
 /** How long a look is waited for by default, at most, and how often it is asked for. */
 export const STUDIO_LOOK_WAIT_MS = 2 * 60_000;
@@ -20,9 +30,6 @@ export const STUDIO_LOOK_WAIT_MAX_MS = 60 * 60_000;
 const POLL_MS = 2_000;
 
 const NONE = 'No Thirdlight Studio is set up on this server, and everything of the engine works without one. The owner sets its address in the editor (File → Thirdlight Studio…).';
-
-/** What the tool answers: its own words, the backend's refusal as it came, or a refusal of its own. */
-export type StudioToolAnswer = { readonly said: Record<string, unknown> } | { readonly backend: BackendResponse } | { readonly refused: string; readonly code?: string };
 
 /** How an asset stands, in a word an agent can go by. */
 function standing(a: StudioAsset): string {
@@ -89,8 +96,12 @@ export async function studioTool(client: BackendClient, projectId: string, a: Re
   if (!STUDIO_ACTIONS.includes(action)) return { refused: `action must be one of ${STUDIO_ACTIONS.join(', ')}` };
   const [names, anyway] = [namesIn(a['assets']), namesIn(a['anyway'])];
   if (names === null || anyway === null) return { refused: 'assets and anyway are lists of asset ids (or names in Studio, or receipts)' };
-  if (anyway !== undefined && action !== 'update') return { refused: 'anyway goes with action "update"' };
-  if (names === undefined && (action === 'keep' || action === 'offer')) return { refused: `action "${action}" needs assets` };
+  if (anyway !== undefined && action !== 'update' && action !== 'change') return { refused: 'anyway goes with action "update" or "change"' };
+  if (names === undefined && !ABOUT_ALL.includes(action)) return { refused: `action "${action}" needs assets` };
+  for (const [only, args] of Object.entries(ONLY_WITH)) {
+    const stray = only === action ? undefined : args.find((k) => a[k] !== undefined);
+    if (stray !== undefined) return { refused: `${stray} goes with action "${only}"` };
+  }
   if (a['again'] !== undefined && (typeof a['again'] !== 'boolean' || action !== 'look')) return { refused: 'again is true or false, with action "look"' };
   const wait = a['timeoutMs'] ?? STUDIO_LOOK_WAIT_MS;
   if (typeof wait !== 'number' || !Number.isInteger(wait) || wait < 0 || wait > STUDIO_LOOK_WAIT_MAX_MS) return { refused: `timeoutMs must be an integer 0–${STUDIO_LOOK_WAIT_MAX_MS}` };
@@ -108,6 +119,11 @@ export async function studioTool(client: BackendClient, projectId: string, a: Re
   let got = viewIn(await client.studio(projectId));
   if ('backend' in got) return got;
   if (got.view === null) return action === 'look' ? { said: { ok: true, studio: null, note: NONE } } : { refused: NONE, code: 'studio_unavailable' };
+  if (action === 'saved') return savedInStudio(client, projectId, a);
+  if (action === 'add') {
+    const [name, second] = names!;
+    return name === undefined || second !== undefined ? { refused: 'action "add" brings in one asset at a time: assets: ["<its name in Studio>"], as action "saved" lists them' } : addFromStudio(client, projectId, name, a);
+  }
   // What is only told or changed goes by the last look, when there was one.
   if (action === 'look' || got.view.state === 'never') got = await look();
   if ('backend' in got) return got;
@@ -124,34 +140,23 @@ export async function studioTool(client: BackendClient, projectId: string, a: Re
     chosen = names === undefined ? undefined : (named(view, names) as readonly StudioAsset[]);
     return { said: told(view, chosen) };
   }
-  if (action === 'update') return update(client, projectId, view, chosen ?? view.items.filter(isOutOfDate), anyway);
+  const yes = named(view, anyway ?? []);
+  if (typeof yes === 'string') return { refused: yes, code: 'not_from_studio' };
+  if (action === 'update') return update(client, projectId, view, chosen ?? view.items.filter(isOutOfDate), yes);
+  if (action === 'settings' || action === 'change') {
+    const [one, second] = chosen!;
+    if (one === undefined || second !== undefined) return { refused: `action "${action}" is about one asset at a time${second !== undefined ? `; these are ${chosen!.length}: name it by its receipt` : ''}` };
+    return action === 'settings' ? settingsOf(client, projectId, one) : changeSettings(client, projectId, one, a, yes.includes(one));
+  }
   const kept = viewIn(await client.studioLeave(projectId, chosen!.map((x) => x.path), action === 'keep'));
   return 'backend' in kept ? kept : { said: told(kept.view!, chosen) };
 }
 
-async function update(client: BackendClient, projectId: string, view: StudioView, chosen: readonly StudioAsset[], anyway: readonly string[] | undefined): Promise<StudioToolAnswer> {
+async function update(client: BackendClient, projectId: string, view: StudioView, chosen: readonly StudioAsset[], yes: readonly StudioAsset[]): Promise<StudioToolAnswer> {
   if (chosen.length === 0) return { said: { ok: true, updated: [], note: view.state === 'unavailable' ? (view.message ?? 'Studio could not be asked') : 'Nothing from Studio is out of date.' } };
-  const yes = named(view, anyway ?? []);
-  if (typeof yes === 'string') return { refused: yes, code: 'not_from_studio' };
-  let r: BackendResponse;
-  try {
-    r = await client.studioUpdate(projectId, chosen.map((x) => x.path), yes.map((x) => x.path));
-  } catch (e) {
-    if (!isAborted(e)) throw e;
-    return { refused: 'the backend is still working on this update, and goes on with it: action "look" says when they are up to date', code: 'still_working' };
-  }
-  if (!isPlainObject(r.body) || r.body['ok'] !== true) return { backend: r };
-  const { updated, refused, confirm, revision } = r.body['update'] as StudioUpdateReport;
-  const name = (path: string): string => view.items.find((x) => x.path === path)?.name ?? path;
-  return {
-    said: cutLists({
-      ok: true,
-      updated: updated.map((u) => ({ name: name(u.path), assetIds: u.assetIds, ...(u.notes.length > 0 ? { notes: u.notes } : {}) })),
-      ...(refused.length > 0 ? { stayed: refused.map((x) => ({ name: name(x.path), why: x.why })) } : {}),
-      ...(confirm.length > 0 ? { confirm: confirm.map((c) => ({ name: name(c.path), wouldHappen: c.lines })) } : {}),
-      revision,
-      nextExpectedRevision: revision,
-      note: confirm.length > 0 ? 'Nothing was updated yet. Tell the person what would happen; with their yes, send the same again with anyway naming these assets, or leave them out of assets.' : updated.length > 0 ? 'One undo takes all of it back.' : 'Nothing was updated.',
-    }) as Record<string, unknown>,
-  };
+  const paths = (assets: readonly StudioAsset[]): string[] => assets.map((x) => x.path);
+  return updated(() => client.studioUpdate(projectId, paths(chosen), paths(yes)), (path) => view.items.find((x) => x.path === path)?.name ?? path, {
+    undo: 'One undo takes all of it back.',
+    goOn: 'send the same again with anyway naming these assets, or leave them out of assets.',
+  });
 }

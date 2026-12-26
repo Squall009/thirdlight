@@ -31,18 +31,20 @@ function sceneProblems(components: Record<string, unknown>): string[] {
 describe('physicsBody', () => {
   it('stands for a hollow wooden box of its size when nothing is set', () => {
     expect(problems({})).toEqual([]);
-    expect(physicsBodyOf({})).toEqual({ mass: null, density: 100, friction: 0.5, bounce: 0.1, drag: 0.05, spinDrag: 0.5, gravityScale: 1, turn: 'free', startAsleep: false, impactSpeed: 1 });
+    expect(physicsBodyOf({})).toEqual({ mass: null, density: 100, friction: 0.5, bounce: 0.1, drag: 0.05, spinDrag: 0.5, buoyancy: 1, fluidDrag: 1, gravityScale: 1, turn: 'free', startAsleep: false, impactSpeed: 1 });
     expect(physicsBodyOf({ mass: 12, turn: 'upright', startAsleep: true })).toMatchObject({ mass: 12, density: 100, turn: 'upright', startAsleep: true });
   });
 
   it('names each field that is not what it should be', () => {
     expect(problems(3)).toEqual(['field_type /b']);
-    expect(problems({ mass: 0, density: -1, friction: 3, bounce: 1.5, drag: 'much', spinDrag: -1, gravityScale: 11, turn: 'sideways', startAsleep: 1, impactSpeed: Infinity, impactSound: '', impactVolume: 2, impactFullSpeed: 0, impactRange: 'far', weight: 5 }).sort()).toEqual([
+    expect(problems({ mass: 0, density: -1, friction: 3, bounce: 1.5, drag: 'much', spinDrag: -1, buoyancy: 11, fluidDrag: -1, gravityScale: 11, turn: 'sideways', startAsleep: 1, impactSpeed: Infinity, impactSound: '', impactVolume: 2, impactFullSpeed: 0, impactRange: 'far', weight: 5 }).sort()).toEqual([
       'field_type /b/startAsleep',
       'field_unexpected /b/weight',
       'field_value /b/bounce',
+      'field_value /b/buoyancy',
       'field_value /b/density',
       'field_value /b/drag',
+      'field_value /b/fluidDrag',
       'field_value /b/friction',
       'field_value /b/gravityScale',
       'field_value /b/impactFullSpeed',
@@ -57,7 +59,7 @@ describe('physicsBody', () => {
   });
 
   it('is stored field by field in one order, and only what was set', () => {
-    const all = { impactRange: 5, impactFullSpeed: 4, impactVolume: 0, impactSound: 'thud', impactSpeed: 2, startAsleep: false, turn: 'free' as const, gravityScale: 0, spinDrag: 1, drag: 0, bounce: 0, friction: 1, density: 700, mass: 3 };
+    const all = { impactRange: 5, impactFullSpeed: 4, impactVolume: 0, impactSound: 'thud', impactSpeed: 2, startAsleep: false, turn: 'free' as const, gravityScale: 0, fluidDrag: 0, buoyancy: 2, spinDrag: 1, drag: 0, bounce: 0, friction: 1, density: 700, mass: 3 };
     expect(Object.keys(canonicalPhysicsBody(all))).toEqual(PHYSICS_BODY_FIELDS);
     expect(canonicalPhysicsBody(all)).toEqual(all);
     expect(JSON.stringify(canonicalPhysicsBody({}))).toBe('{}');

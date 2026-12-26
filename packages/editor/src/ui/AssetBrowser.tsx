@@ -19,6 +19,7 @@ import type { AnimationRoleKey } from '@thirdlight/project-model';
 import { TexturePackForm, type PackOutcome, type PackRequest } from './TexturePackForm';
 import type { LoadingNameActions } from './useLoadingNames';
 import { ProjectWindow } from './project/ProjectWindow';
+import { useStudioModel } from './studio/studio-context';
 import type { ProjectCommands } from './project/useProjectCommands';
 import type { ImportSettings } from './useAssetImport';
 import type { ItemActions } from './project/useItemActions';
@@ -78,6 +79,7 @@ const BUSY = new Set(['staging', 'uploading', 'inspecting', 'publishing']);
 const IMPORT_ACCEPT = [...Object.keys(IMPORT_EXTENSIONS), 'model/gltf-binary', 'audio/wav', 'image/png', 'image/jpeg', 'image/webp', 'audio/ogg', 'audio/mpeg', 'audio/flac', 'font/ttf', 'font/otf', 'font/woff2', 'font/woff'].join(',');
 
 export function AssetBrowser(p: Props): JSX.Element {
+  const studio = useStudioModel();
   const importInput = useRef<HTMLInputElement | null>(null);
   const reimportInput = useRef<HTMLInputElement | null>(null);
   const catalog = useCatalog();
@@ -174,6 +176,11 @@ export function AssetBrowser(p: Props): JSX.Element {
         {p.onPackTexture !== undefined && (
           <button className="tl-btn" aria-pressed={packing} onClick={() => setPacking((v) => !v)} title="Pack channels of PNG/JPEG textures into one KTX2 texture — several layers make a texture array (a painted terrain's layers)">
             pack texture…
+          </button>
+        )}
+        {studio !== null && (
+          <button className="tl-btn" onClick={() => studio.shelf.show(true)} title="Pick something that is saved in Thirdlight Studio and bring it into the project">
+            from Studio…
           </button>
         )}
         {p.folderImport && (

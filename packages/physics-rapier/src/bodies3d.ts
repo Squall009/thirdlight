@@ -19,7 +19,8 @@
  *   capsule already gone from in front of a heavy body, and still there in
  *   front of one that pins it to a wall.
  * - The body a character stands on carries its weight at the foot and moves
- *   it along (a seesaw, a raft, a crate on a slope).
+ *   it along (a seesaw, a raft, a crate on a slope). To that one it is no wall:
+ *   a raft that comes up out of a wave lifts who stands on it.
  *
  * After the world's step, each body that moved is read back, and a change of
  * speed no gravity explains is a knock (`BodyKnock3D`), with the hardest
@@ -27,11 +28,12 @@
  *
  * A level may hold thousands that lie still: a step costs what moves in it.
  */
-import type { BodyKnock3D, BodyMeeting3D, Bystander3D, BystanderShoved3D, CharacterPush3D, LooseBodies3D, LooseBodyMoved, LooseBodySpec3D, LooseBodyState3D, LooseBodyTurn, PhysicsPlane, PhysicsQuat, PhysicsVec3, StaticColliderSpec3D } from '@thirdlight/runtime';
+import type { BodyKnock3D, BodyMeeting3D, Bystander3D, BystanderShoved3D, CharacterPush3D, FluidAt3D, LooseBodies3D, LooseBodyMoved, LooseBodySpec3D, LooseBodyState3D, LooseBodyTurn, PhysicsPlane, PhysicsQuat, PhysicsVec3, StaticColliderSpec3D } from '@thirdlight/runtime';
 import * as RAPIER from '@dimforge/rapier3d-compat';
 
 import { Bystanders3D } from './bystanders3d';
-import { BODY_LOST_Y, BODY_SPEED_MAX, BODY_SPIN_MAX, ELBOW_ROOM, ELBOW_SIDE, ELBOW_SPEED, KNOCK_LOUDER, KNOCK_QUIET_SECONDS, LEVEL_FRICTION, MEET_GRIP_MAX, MEET_LEAN_SPEED, MEET_LIGHT_SHARE, MEET_LOW, MEET_REACH_MAX, MEET_SHOVE_MIN, STAND_LOAD_SHARE, STAND_LOAD_STEP, STILL_SPEED } from './constants';
+import { BODY_LOST_Y, BODY_SPEED_MAX, BODY_SPIN_MAX, ELBOW_ROOM, ELBOW_SIDE, ELBOW_SPEED, FLUID_LEVEL_CHANGED, KNOCK_LOUDER, KNOCK_QUIET_SECONDS, LEVEL_FRICTION, MEET_GRIP_MAX, MEET_LEAN_SPEED, MEET_LIGHT_SHARE, MEET_LOW, MEET_REACH_MAX, MEET_SHOVE_MIN, STAND_LIFT, STAND_LOAD_SHARE, STAND_LOAD_STEP, STAND_SLACK, STILL_SPEED } from './constants';
+import { Fluids3D, type FluidBody } from './fluids3d';
 import type { CollisionGroups } from './groups3d';
 import { holdOnPlane, inPlane, lockBody, onPlane, planePose } from './plane3d';
 
@@ -65,17 +67,11 @@ export interface LooseBodiesParts {
   readonly solver: { readonly hz: number; readonly gravityY: number };
 }
 
-/** One loose body and what is kept of it between steps. */
-interface Loose {
+/** One loose body and what is kept of it between steps (`free`: its last speed, and what pushed it since). */
+interface Loose extends FluidBody {
   readonly id: string;
   /** Its place among all of them, by id. */
   place: number;
-  readonly body: RAPIER.RigidBody;
-  readonly spec: LooseBodySpec3D;
-  readonly colliders: readonly RAPIER.Collider[];
-  readonly mass: number;
-  /** The speed it should have after the next step if it touches nothing (its last one, and what pushed it since). */
-  readonly free: PhysicsVec3;
   /** What touching other things did to its speed in the last step (the ground's grip on a box that slides). */
   readonly met: PhysicsVec3;
   /** m/s the characters round it gave it since: what holds it (the wall behind it, the ground under a load) takes that back without a knock. */
@@ -91,7 +87,13 @@ interface Loose {
   /** Its last reported knock: the step and how hard. */
   knockedAt: number;
   knockSpeed: number;
+  /** The height of the surface at it when it was last looked for (null: no fluid there; undefined: not yet). */
+  surface: number | null | undefined;
 }
+
+/** What the solver has to move when a body moves: itself, and the fluid that goes with it (kg). */
+const heft = (l: Loose): number => l.mass + l.added;
+const byPlace = (a: Loose, b: Loose): number => a.place - b.place;
 
 /** A character among the loose bodies, for one step. */
 interface Meeting {
@@ -125,8 +127,9 @@ interface Near {
 }
 
 const ZERO: Readonly<PhysicsVec3> = Object.freeze({ x: 0, y: 0, z: 0 });
-const NO_MEETING: BodyMeeting3D = Object.freeze({ move: ZERO, shove: ZERO });
+const NO_MEETING: BodyMeeting3D = Object.freeze({ move: ZERO, ride: ZERO, shove: ZERO });
 const NO_KNOCKS: readonly BodyKnock3D[] = Object.freeze([]);
+const NOBODY: readonly string[] = Object.freeze([]);
 const IDENTITY_Q = { x: 0, y: 0, z: 0, w: 1 };
 /** A contact this much overhead (the up part of its direction) is something the character jumps into, not something in its way. */
 const OVERHEAD = 0.7;
@@ -163,6 +166,7 @@ export function looseProblem3D(d: unknown): string | null {
   if (s['turn'] !== 'free' && s['turn'] !== 'upright' && s['turn'] !== 'fixed') return "dynamic.turn must be 'free', 'upright' or 'fixed'";
   if (typeof s['asleep'] !== 'boolean') return 'dynamic.asleep must be true or false';
   if (!within('impactSpeed', 0, 1e6)) return 'dynamic.impactSpeed must be a finite number of m/s, 0 or more';
+  if (!within('buoyancy', 0, 1e3) || !within('fluidDrag', 0, 1e3)) return 'dynamic.buoyancy and dynamic.fluidDrag must be finite numbers, 0 or more';
   return null;
 }
 
@@ -208,6 +212,8 @@ export class LooseBodies implements LooseBodies3D {
   /** Those that may move in the step to come (`awake`), and those a character stood on in the last one. */
   private readonly moving = new Set<Loose>();
   private readonly stood = new Set<Loose>();
+  /** Those a fluid was round when they were last asked for. */
+  private readonly afloatOn = new Set<Loose>();
   private readonly byId = new Map<string, Loose>();
   private readonly byBody = new Map<number, Loose>();
   private knocks: BodyKnock3D[] = [];
@@ -228,9 +234,11 @@ export class LooseBodies implements LooseBodies3D {
   private readonly w: PhysicsVec3 = { x: 0, y: 0, z: 0 };
   private readonly q: PhysicsQuat = { x: 0, y: 0, z: 0, w: 1 };
   private readonly bystanders: Bystanders3D;
+  private readonly fluids: Fluids3D;
 
   constructor(private readonly d: LooseBodiesParts) {
     this.dt = 1 / d.solver.hz;
+    this.fluids = new Fluids3D(d.solver);
     this.bystanders = new Bystanders3D({
       world: () => d.world(),
       hz: d.solver.hz,
@@ -255,6 +263,7 @@ export class LooseBodies implements LooseBodies3D {
       this.byId.clear();
       this.moving.clear();
       this.stood.clear();
+      this.afloatOn.clear();
       this.left.clear();
       this.bystanders.forget();
       this.knocks = [];
@@ -270,10 +279,11 @@ export class LooseBodies implements LooseBodies3D {
         this.byId.delete(id);
         this.moving.delete(l);
         this.stood.delete(l);
+        this.afloatOn.delete(l);
         changed = true;
       }
       if (spec === undefined || body === undefined) continue;
-      const made: Loose = { id, place: 0, body, spec, colliders: this.d.collidersOf.get(id) ?? [], mass: body.mass(), free: { x: 0, y: 0, z: 0 }, met: { x: 0, y: 0, z: 0 }, pushed: { x: 0, y: 0, z: 0 }, awake: false, active: false, off: false, foot: null, stoodAt: -1, knockedAt: -Infinity, knockSpeed: 0 };
+      const made: Loose = { id, place: 0, body, spec, colliders: this.d.collidersOf.get(id) ?? [], mass: body.mass(), free: { x: 0, y: 0, z: 0 }, met: { x: 0, y: 0, z: 0 }, pushed: { x: 0, y: 0, z: 0 }, awake: false, active: false, off: false, foot: null, stoodAt: -1, knockedAt: -Infinity, knockSpeed: 0, added: 0, wet: null, placed: true, pressed: false, planned: null, surface: undefined };
       if (!body.isSleeping()) this.wakes(made);
       this.byId.set(id, made);
       changed = true;
@@ -315,6 +325,49 @@ export class LooseBodies implements LooseBodies3D {
     return this.bystanders.handles();
   }
 
+  // ---- the fluids they are in ------------------------------------------------------------
+
+  afloat(fluid: FluidAt3D | null, resting: readonly string[] = NOBODY): void {
+    if (fluid === null) {
+      // There is none left: what lay on it falls.
+      for (const l of this.afloatOn) {
+        this.fluids.leave(l);
+        l.surface = null;
+        if (!l.off && l.body.isSleeping()) l.body.wakeUp();
+      }
+      this.afloatOn.clear();
+      return;
+    }
+    for (const l of [...this.moving].sort(byPlace)) if (!l.off) this.soak(l, fluid, l.body.isSleeping());
+    for (const id of resting) {
+      const l = this.byId.get(id);
+      if (l !== undefined && !l.off && !l.awake) this.soak(l, fluid, true);
+    }
+  }
+
+  /** The fluid round one body in this step. */
+  private soak(l: Loose, fluid: FluidAt3D, rests: boolean): void {
+    const middle = l.body.worldCom(this.t);
+    const { reach } = this.fluids.shapeOf(l);
+    const f = fluid(l.id, middle, this.fluids.lowest(l), reach);
+    // How high the surface is as far as the body can tell: to one that is wholly under it is all the same.
+    const surface = f === null ? null : Math.min(f.surfaceY, middle.y + reach);
+    const was = l.surface;
+    // It came to rest with the surface where it was: another one, one that is gone or a new one moves it on.
+    if (rests && (was === null ? surface === null : was !== undefined && surface !== null && Math.abs(surface - was) <= FLUID_LEVEL_CHANGED)) return;
+    l.surface = surface;
+    if (f === null) this.afloatOn.delete(l);
+    else this.afloatOn.add(l);
+    // One that was laid down at rest has not been asked for yet.
+    if (rests && was === undefined) return;
+    if (rests) {
+      l.body.wakeUp();
+      this.wakes(l);
+    }
+    if (f === null) this.fluids.leave(l);
+    else this.fluids.act(l, f);
+  }
+
   // ---- what a character and the bodies round it do to each other -------------------------
 
   /** Whether a collider is a loose body no heavier than a character: it gets up under one, its head lifting it. */
@@ -345,16 +398,21 @@ export class LooseBodies implements LooseBodies3D {
     const brings = b.last !== undefined && left?.at === this.steps - 1 && dot(left.speed, want) > dot(had, want) ? left.speed : had;
     const grounded = b.last?.grounded === true;
     const under = grounded && typeof b.last?.groundEntityId === 'string' ? (this.byId.get(b.last.groundEntityId) ?? null) : null;
-    const out = { move: { x: 0, y: 0, z: 0 }, shove: { x: 0, y: 0, z: 0 } };
-    if (under !== null && !under.off) this.stand(under, { x: centre.x, y: centre.y - halfHeight - radius, z: centre.z }, push.weight, out.move);
+    const out = { move: vec(ZERO), ride: vec(ZERO), shove: vec(ZERO) };
     const reach = Math.min(MEET_REACH_MAX, b.tuning.offsetSkin + 0.05 + (len(want) + this.fastest) * 1.5 * this.dt);
+    const all = this.around(centre, radius, halfHeight, reach);
+    if (under !== null && !under.off) {
+      const foot = { x: centre.x, y: centre.y - halfHeight - radius, z: centre.z };
+      const on = all.find((k) => k.loose === under && k.n.y < 0);
+      this.stand(under, foot, push.weight, on === undefined ? 0 : b.tuning.offsetSkin - on.distance, out);
+    }
     // Its strength is there once a step, however many bodies are in the way, and only from the ground.
     const who: Meeting = { push, strength: grounded ? 1 : 0, want, brings: vec(brings), gave: false, centre, half: halfHeight + radius, skin: b.tuning.offsetSkin, climbCos: Math.cos(b.tuning.maxSlopeClimbRad), radius, stepsUp: grounded ? null : false, plane: b.plane, id: characterId };
     // What is in its way first: what is at its sides gets of its strength what is left.
-    const near = this.around(centre, radius, halfHeight, reach).filter((k) => k.loose !== under);
+    const near = all.filter((k) => k.loose !== under);
     for (const beside of [false, true]) for (const k of near) if (atSide(k.n, want) === beside) this.touch(k, who, out);
     if (who.gave) this.left.set(characterId, { speed: who.brings, at: this.steps });
-    if (b.plane !== null) return { move: inPlane(out.move, b.plane), shove: inPlane(out.shove, b.plane) };
+    if (b.plane !== null) return { move: inPlane(out.move, b.plane), ride: inPlane(out.ride, b.plane), shove: inPlane(out.shove, b.plane) };
     return out;
   }
 
@@ -377,25 +435,40 @@ export class LooseBodies implements LooseBodies3D {
     return [...found.values()].sort((a, b) => a.distance - b.distance || (a.loose.id < b.loose.id ? -1 : 1));
   }
 
-  /** The body a character stands on moves it along, and carries its weight where the foot is. */
-  private stand(l: Loose, foot: PhysicsVec3, weight: number, move: PhysicsVec3): void {
+  /**
+   * A character stands on the body from now on, or no longer. The solver knows the capsule as a wall, which would hold down
+   * what comes up under a foot (and hold it back by its grip): it lets the capsule through what carries it.
+   */
+  private carries(l: Loose, on: boolean): void {
+    if (on) this.stood.add(l);
+    else this.stood.delete(l);
+    for (const c of l.colliders) this.d.groups.carries(c, on);
+  }
+
+  /** The body a character stands on moves it along, and carries its weight where the foot is (`into`: m the foot is nearer than its skin allows). */
+  private stand(l: Loose, foot: PhysicsVec3, weight: number, into: number, { move, ride }: { move: PhysicsVec3; ride: PhysicsVec3 }): void {
     if (!liesStill(l.body)) {
       const v = l.body.velocityAtPoint(foot, this.v);
-      move.x += v.x * this.dt;
-      move.z += v.z * this.dt;
+      ride.x = v.x * this.dt;
+      ride.y = v.y * this.dt;
+      ride.z = v.z * this.dt;
+      move.x += ride.x;
+      move.z += ride.z;
       // Going down, the character's own fall and its ground snap keep it on.
-      if (v.y > 0) move.y += v.y * this.dt;
+      if (ride.y > 0) move.y += ride.y;
     }
+    // The body came up faster than it went with it.
+    if (into > STAND_SLACK) move.y += Math.min(into, STAND_LIFT * this.dt);
     // A foot that stays where it is lets the body come to rest under it, and a body at rest carries it without being asked again.
     const fresh = l.foot === null || l.stoodAt < this.steps - 1 || Math.hypot(foot.x - l.foot.x, foot.y - l.foot.y, foot.z - l.foot.z) > STAND_LOAD_STEP;
     if (fresh) l.foot = foot;
     l.stoodAt = this.steps;
-    this.stood.add(l);
+    if (!this.stood.has(l)) this.carries(l, true);
     if (!fresh && l.body.isSleeping()) return;
     // As a force the solver spreads over the step, as it does gravity: the whole of it at once would make a light body shake.
-    const load = Math.min(weight, STAND_LOAD_SHARE * l.mass) * this.d.solver.gravityY;
+    const load = Math.min(weight, STAND_LOAD_SHARE * heft(l)) * this.d.solver.gravityY;
     l.body.addForceAtPoint({ x: 0, y: load, z: 0 }, foot, fresh);
-    l.pushed.y += (load * this.dt) / l.mass;
+    l.pushed.y += (load * this.dt) / heft(l);
   }
 
   /** One body near a character: what each does to the other in this step. */
@@ -446,7 +519,7 @@ export class LooseBodies implements LooseBodies3D {
     }
     if (!(j > 0)) return;
     this.impulse(l, { x: d.x * j, y: d.y * j, z: d.z * j }, at, l.pushed);
-    this.knock(l, hit / l.mass, who.id ?? null, true, k.point, d);
+    this.knock(l, hit / heft(l), who.id ?? null, true, k.point, d);
     // A body that came by itself moves the character on with its share of the blow (its legs answer for its own), and keeps
     // it moving for as long as it comes: a boulder stopped by a capsule that stands still would be a boulder on a wall.
     const own = Math.max(0, -speed);
@@ -465,7 +538,7 @@ export class LooseBodies implements LooseBodies3D {
   /** How far a body's mass lies from the upright line through its middle (m): small for what a foot kicks (a ball, a can), large for what it stands on (a plank). */
   private spread(l: Loose): number {
     const turns = l.body.effectiveWorldInvInertia().m22;
-    return turns > 0 ? Math.sqrt(1 / (turns * l.mass)) : 0;
+    return turns > 0 ? Math.sqrt(1 / (turns * heft(l))) : 0;
   }
 
   /** How heavy a body is to a push along `d` at a point (one off its middle turns it instead of moving it); null: nothing moves it that way. */
@@ -517,14 +590,20 @@ export class LooseBodies implements LooseBodies3D {
       l.body.resetForces(false);
       l.body.resetTorques(false);
       if (l.foot !== null && l.stoodAt === this.steps) continue;
-      this.stood.delete(l);
+      this.carries(l, false);
       // Nobody stands on it any more: a body that came to rest under a load moves on without it.
       if (l.foot !== null && !l.active && !l.off) l.body.wakeUp();
       l.foot = null;
     }
     this.fastest = 0;
     this.moving.clear();
-    for (const l of moves.sort((a, b) => a.place - b.place)) {
+    for (const l of moves.sort(byPlace)) {
+      if (l.pressed) {
+        // What the fluid did in this step is over too.
+        l.pressed = false;
+        l.body.resetForces(false);
+        l.body.resetTorques(false);
+      }
       if (!l.off) this.read(l, moved);
       l.awake = false;
       if (l.active) this.wakes(l);
@@ -664,6 +743,9 @@ export class LooseBodies implements LooseBodies3D {
     l.body.setRotation(pose.rotation, true);
     this.setVelocity(entityId, s.velocity, s.spin);
     l.foot = null;
+    l.placed = true;
+    l.planned = null;
+    l.surface = undefined;
     if (s.asleep) l.body.sleep();
     this.d.moved(entityId);
     return true;

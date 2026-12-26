@@ -3,9 +3,8 @@
  * navigation, light or shader data, so a chunk round a moving body that has
  * no derived result yet gets a collision-only derive (derived-data.ts
  * `deriveCollision`: the same evaluation and code as the full derive, its
- * `collision` and `ground` byte for byte, joined as the full join joins
- * them) ahead of the drawing work, round the bodies and along their way, not
- * round the camera.
+ * `collision` and `ground` byte for byte, section by section) ahead of the
+ * drawing work, round the bodies and along their way, not round the camera.
  *
  * - **What is asked for.** The host names the collision foci each update
  *   (the bodies that move and points ahead of them along their velocity,
@@ -20,19 +19,18 @@
  *   result's stale copy is kept the same way while it is rebuilt) and asked
  *   for again.
  * - **Hand-over.** Once every section of the chunk has its full result of
- *   its inputs as they are now, the collision-only result goes: the body is
- *   then made from the full join, the same surface, so nothing that stands
- *   on it moves. Until then a current collision-only result is preferred to
- *   a full one being rebuilt ({@link CollisionDerives.fresh}).
+ *   its inputs as they are now, the collision-only result goes: the full
+ *   sections collide as it did, so the bodies made of it stand and nothing
+ *   on them moves. Until then a current collision-only result is preferred
+ *   to a full one being rebuilt ({@link CollisionDerives.fresh}).
  * - **Budget.** A result is counted as its chunk's {@link COLLISION_ALONE_PART}
  *   and goes with the chunk.
  */
 import { apronTransfer, buildApron } from './apron';
 import { rulesRef, type AssemblyRuleSet } from './assembly';
-import { joinCollisionParts } from './chunk-join';
 import { payloadTransfer } from './chunk-wire';
 import { chunkInWorld, chunkKey, type ChunkGrid, type SectionEdge } from './coords';
-import type { CollisionSource } from './derived-collision';
+import type { SectionCollision } from './derived-collision';
 import { collisionPartBytes, type CollisionPart } from './derived-data';
 import type { DirtyTracker } from './dirty-tracker';
 import type { ChunkBox } from './grid-place';
@@ -89,16 +87,13 @@ interface Entry {
   readonly cx: number;
   readonly cy: number;
   readonly cz: number;
-  /** The newest result's join (null: none yet). */
-  source: CollisionSource | null;
+  /** The newest result (null: none yet). */
+  source: SectionCollision | null;
   /** The section stamps the newest result was derived from. */
   stamps: readonly number[] | null;
   /** Live job (0: none). */
   job: number;
 }
-
-const EMPTY_SURFACE = Object.freeze({ vertexCount: 0, vertices: new Uint8Array(0), indices: new Uint16Array(0) });
-const EMPTY_COLLISION = Object.freeze({ boxes: new Uint16Array(0), fullBoxes: 0, ramps: EMPTY_SURFACE });
 
 const sameStamps = (a: readonly number[] | null, b: readonly number[] | null): boolean => a !== null && b !== null && a.length === b.length && a.every((v, i) => v === b[i]);
 
@@ -129,8 +124,8 @@ export class CollisionDerives {
     return n;
   }
 
-  /** A chunk's collision-only join, current or not (null: none, or its full result took over). */
-  source(cx: number, cy: number, cz: number): CollisionSource | null {
+  /** A chunk's collision-only result by section, current or not (null: none, or its full result took over). */
+  source(cx: number, cy: number, cz: number): SectionCollision | null {
     if (!chunkInWorld(this.host.grid, cx, cy, cz)) return null;
     return this.entries.get(chunkKey(this.host.grid, cx, cy, cz))?.source ?? null;
   }
@@ -247,7 +242,7 @@ export class CollisionDerives {
     const apron = buildApron(h.store, cx, cy, cz, h.radius);
     if (h.store.chunkForm(cx, cy, cz) === 'absent' && apron.dense.every((d, k) => d === 0 && apron.uniform[k] === 0)) {
       // Air with air all round collides with nothing: answered here, as the full derive answers it.
-      this.landed(en, { edge: g.edge, ground: EMPTY_SURFACE, collision: EMPTY_COLLISION }, stamps, 0);
+      this.landed(en, ids.map(() => null), stamps);
       h.counters.collisionAir++;
       return;
     }
@@ -286,12 +281,12 @@ export class CollisionDerives {
       const parts: Array<CollisionPart | null> = new Array<CollisionPart | null>(n).fill(null);
       for (const r of out.sections ?? []) parts[r.id] = r.collision ?? null;
       h.counters.collisionDerives++;
-      this.landed(e, joinCollisionParts(g.edge, h.sectionEdge, parts), stamps, parts.reduce((s, p) => s + (p === null ? 0 : collisionPartBytes(p)), 0));
+      this.landed(e, parts, stamps);
     });
   }
 
   /** A chunk's collision-only result is in: kept and announced, unless its full result landed meanwhile (the same surface, newer). */
-  private landed(e: Entry, joined: CollisionSource, stamps: readonly number[] | null, bytes: number): void {
+  private landed(e: Entry, parts: readonly (CollisionPart | null)[], stamps: readonly number[] | null): void {
     const h = this.host;
     const { cx, cy, cz } = e;
     if (h.fullCurrent(cx, cy, cz)) {
@@ -299,9 +294,9 @@ export class CollisionDerives {
       h.setPart(cx, cy, cz, COLLISION_ALONE_PART, 0);
       return;
     }
-    e.source = joined;
+    e.source = parts;
     e.stamps = stamps;
-    h.setPart(cx, cy, cz, COLLISION_ALONE_PART, bytes);
+    h.setPart(cx, cy, cz, COLLISION_ALONE_PART, parts.reduce((n, p) => n + (p === null ? 0 : collisionPartBytes(p)), 0));
     h.emit({ type: 'collision', cx, cy, cz });
   }
 }

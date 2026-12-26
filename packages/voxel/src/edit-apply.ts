@@ -36,7 +36,7 @@ import { changedFields, changeFeeds, DENSITY_FULL, heldWetness, isConstructionRo
 import { isGasRole, isMediumRole } from './role-traits';
 import type { StampResolver, StampShape } from './stamp-shape';
 import type { VoxelStoreCandidate } from './store';
-import type { CellBox } from './stroke';
+import { emptyBox, growBox, type CellBox } from './stroke';
 import { fillLeaks, type CellWrites, type FillLeak } from './water/body';
 import { FILL_OUTSIDE } from './water/level-fill';
 import { writeCells } from './water/write-cells';
@@ -53,25 +53,31 @@ export interface EditOptions {
   readonly budgetBytes?: number;
   /** When given, every chunk the edit can touch must be loaded; otherwise the edit is refused before any write. */
   readonly loaded?: (gridId: number, cx: number, cy: number, cz: number) => boolean;
+  /** False: nobody undoes the edit (a running game's), so its changed chunks are listed without their before-images. */
+  readonly undo?: boolean;
 }
 
 /** One chunk as it was before an edit: its changed cells' old voxels, or its whole image (null: it was absent, all air). */
 export type ChunkBefore = { readonly kind: 'delta'; readonly delta: CellDelta } | { readonly kind: 'image'; readonly bytes: Uint8Array | null };
 
-/** A chunk an edit changed, with what undoing it writes back. */
-export interface ChunkUndo {
+/** A chunk an edit changed. */
+export interface EditedChunk {
   readonly grid: number;
   readonly cx: number;
   readonly cy: number;
   readonly cz: number;
+}
+
+/** A chunk an edit changed, with what undoing it writes back. */
+export interface ChunkUndo extends EditedChunk {
   readonly before: ChunkBefore;
 }
 
-export interface EditOutcome {
+export interface EditOutcome<Changed extends EditedChunk = ChunkUndo> {
   /** Cells whose voxel changed (0: the command changed nothing). */
   readonly cells: number;
   /** Changed chunks in key order: the undo record and the chunks to rebuild and save. */
-  readonly chunks: readonly ChunkUndo[];
+  readonly chunks: readonly Changed[];
   /** The fields (a PLANE_BIT mask, record.ts) that changed in any cell. */
   readonly fields: number;
   /**
@@ -173,19 +179,6 @@ interface Plan {
   readonly copy?: { readonly cmd: CopyEdit; readonly touched: readonly CellBox[]; readonly written: readonly CellBox[] };
 }
 
-function emptyBox(): CellBox {
-  return { minX: Infinity, minY: Infinity, minZ: Infinity, maxX: -Infinity, maxY: -Infinity, maxZ: -Infinity };
-}
-
-function grow(b: CellBox, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
-  b.minX = Math.min(b.minX, x0);
-  b.minY = Math.min(b.minY, y0);
-  b.minZ = Math.min(b.minZ, z0);
-  b.maxX = Math.max(b.maxX, x1);
-  b.maxY = Math.max(b.maxY, y1);
-  b.maxZ = Math.max(b.maxZ, z1);
-}
-
 /** What a stroke computed whole reads past the world's edge (the level fill's own mark for it). */
 const OUTSIDE = FILL_OUTSIDE;
 
@@ -272,7 +265,7 @@ function brushPlan(c: BrushEdit): Plan {
   const p = c.points;
   const box = emptyBox();
   // Cells whose centre lies within extent + half a cell of a dab.
-  for (let i = 0; i < p.length; i += 3) grow(box, Math.ceil(p[i]! - ex - 1), Math.ceil(p[i + 1]! - ey - 1), Math.ceil(p[i + 2]! - ez - 1), Math.floor(p[i]! + ex), Math.floor(p[i + 1]! + ey), Math.floor(p[i + 2]! + ez));
+  for (let i = 0; i < p.length; i += 3) growBox(box, Math.ceil(p[i]! - ex - 1), Math.ceil(p[i + 1]! - ey - 1), Math.ceil(p[i + 2]! - ez - 1), Math.floor(p[i]! + ex), Math.floor(p[i + 1]! + ey), Math.floor(p[i + 2]! + ez));
   const cover = (grid: ChunkGrid, cx: number, cy: number, cz: number): Cover | null => {
     const e = grid.edge;
     const x0 = cx * e;
@@ -309,7 +302,7 @@ function stampPlan(c: StampEdit, shape: StampShape): Plan {
     const wx = ox + k * (co * lx - si * lz);
     const wy = oy + k * ly;
     const wz = oz + k * (si * lx + co * lz);
-    grow(box, Math.floor(wx - 1), Math.floor(wy - 1), Math.floor(wz - 1), Math.floor(wx), Math.floor(wy), Math.floor(wz));
+    growBox(box, Math.floor(wx - 1), Math.floor(wy - 1), Math.floor(wz - 1), Math.floor(wx), Math.floor(wy), Math.floor(wz));
   }
   const cov = shape.coverage;
   // Nearest sample of the shape under the cell's centre, mapped back into the stamp's frame.
@@ -335,7 +328,7 @@ function listPlan(grid: ChunkGrid, cells: readonly number[], mode: EditMode, vox
     const x = cells[i]!;
     const y = cells[i + 1]!;
     const z = cells[i + 2]!;
-    grow(box, x, y, z, x, y, z);
+    growBox(box, x, y, z, x, y, z);
     const key = chunkKey(grid, x >> s, y >> s, z >> s);
     let list = byChunk.get(key);
     if (list === undefined) byChunk.set(key, (list = []));
@@ -404,7 +397,7 @@ function fillCover(cmd: FillEdit): Plan['cover'] {
 function copyPlan(cmd: CopyEdit): Plan {
   const { source, written } = copyBoxes(cmd);
   const box = emptyBox();
-  for (const b of written) grow(box, b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ);
+  for (const b of written) growBox(box, b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ);
   return { box, mode: 'place', smooth: false, copy: { cmd, touched: [written[0]!, source], written } };
 }
 
@@ -652,7 +645,9 @@ function planChunks(grid: ChunkGrid, plan: Plan): ChunkCoord[] {
  * returns the changed cells and the undo record. Refuses with
  * {@link EditRefused} before writing anything.
  */
-export function applyEdit(grids: EditGrids, cmd: VoxelEditCommand, opts: EditOptions = {}): EditOutcome {
+export function applyEdit(grids: EditGrids, cmd: VoxelEditCommand, opts: EditOptions & { readonly undo: false }): EditOutcome<EditedChunk>;
+export function applyEdit(grids: EditGrids, cmd: VoxelEditCommand, opts?: EditOptions): EditOutcome;
+export function applyEdit(grids: EditGrids, cmd: VoxelEditCommand, opts: EditOptions = {}): EditOutcome<EditedChunk> {
   const store = grids.store(cmd.grid);
   if (store === undefined) throw new EditRefused('grid_unknown', `grid ${cmd.grid} is not loaded`);
   const grid = store.grid;
@@ -673,7 +668,7 @@ export function applyEdit(grids: EditGrids, cmd: VoxelEditCommand, opts: EditOpt
   const next: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
   // A copy reads its whole source before the first write: what each written cell takes.
   const copied = plan.copy === undefined ? null : copyValues(plan.copy.cmd, (x, y, z) => valueOf(store.voxelAt(x, y, z, old)));
-  const undo: ChunkUndo[] = [];
+  const edited: (EditedChunk | ChunkUndo)[] = [];
   let changed = 0;
   let fields = 0;
   let parts = 0;
@@ -747,9 +742,10 @@ export function applyEdit(grids: EditGrids, cmd: VoxelEditCommand, opts: EditOpt
     }
     if (delta.count === 0) continue;
     changed += delta.count;
-    undo.push({ grid: cmd.grid, cx: c.cx, cy: c.cy, cz: c.cz, before: beforeOf(store, c, delta, form) });
+    const at: EditedChunk = { grid: cmd.grid, cx: c.cx, cy: c.cy, cz: c.cz };
+    edited.push(opts.undo === false ? at : { ...at, before: beforeOf(store, c, delta, form) });
   }
-  return { cells: changed, chunks: undo, fields, parts, materialSwaps: [...swaps].sort((a, b) => a - b) };
+  return { cells: changed, chunks: edited, fields, parts, materialSwaps: [...swaps].sort((a, b) => a - b) };
 }
 
 /**

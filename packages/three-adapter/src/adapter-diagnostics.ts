@@ -34,10 +34,10 @@ const renderObjectsOf = (renderer: unknown): RenderObjects | undefined => (rende
  */
 export function partsDiagnostics(realization: Pick<ModelsRealization, 'partsCounters' | 'failures'>, poses: PoseCounts | null = null, springs: { readonly characters: number; readonly joints: number } | null = null): SceneAdapterDiagnostics['parts'] {
   const parts = realization.partsCounters();
-  const posing = poses !== null && poses.posed + poses.skipped > 0;
+  const posing = poses !== null && poses.posed + poses.skipped + poses.kept > 0;
   if (parts.characters === 0 && parts.failed === 0 && !posing) return undefined;
   const failures = [...realization.failures()].filter(([, f]) => f.code.startsWith('part_')).slice(0, PARTS_FAILURES_LISTED).map(([assetId, f]) => ({ assetId, code: f.code, message: f.message }));
-  return { ...parts, failures, ...(poses !== null ? { posed: poses.posed, poseSkipped: poses.skipped, poseOccluded: poses.occluded } : {}), ...(springs !== null && springs.characters > 0 ? { springs: springs.characters, springJoints: springs.joints } : {}) };
+  return { ...parts, failures, ...(poses !== null ? { posed: poses.posed, poseSkipped: poses.skipped, poseKept: poses.kept, poseOccluded: poses.occluded } : {}), ...(springs !== null && springs.characters > 0 ? { springs: springs.characters, springJoints: springs.joints } : {}) };
 }
 
 export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneAdapterDiagnostics {

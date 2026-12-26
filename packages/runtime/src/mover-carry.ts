@@ -57,20 +57,35 @@ export interface CarryHost {
 }
 
 const NO_CARRY: Readonly<Vec3> = Object.freeze([0, 0, 0]) as unknown as Readonly<Vec3>;
-const NO_CARRIES: ReadonlyMap<string, Readonly<Vec3>> = new Map();
+const NO_CARRIES: ReadonlyMap<string, Carried> = new Map();
+
+/** What the movers do to a character in a step (m): how far the one it stands on or holds takes it along, and that with the pushes of the others. */
+interface Carried {
+  readonly ride: Readonly<Vec3>;
+  readonly all: Readonly<Vec3>;
+}
 
 export class MoverCarry {
   /** What moved in this step and how far. */
   private readonly motions = new Map<string, Readonly<Vec3>>();
   /** Where each collider that follows an object was posed last. */
   private readonly followed = new Map<string, Vec3>();
-  private carries: ReadonlyMap<string, Readonly<Vec3>> = NO_CARRIES;
+  private carries: ReadonlyMap<string, Carried> = NO_CARRIES;
 
   constructor(private readonly host: CarryHost) {}
 
   /** A player character's carried motion (and a mover's push) this step, added to its move. */
   of(characterId: string): Readonly<Vec3> {
-    const c = this.carries.get(characterId) ?? NO_CARRY;
+    return this.withHeld(characterId, this.carries.get(characterId)?.all ?? NO_CARRY);
+  }
+
+  /** The part of that by which what it stands on or holds with its hands takes it along: nothing that pushes it. (A body physics moves takes along who stands on it in the physics port.) */
+  ride(characterId: string): Readonly<Vec3> {
+    return this.withHeld(characterId, this.carries.get(characterId)?.ride ?? NO_CARRY);
+  }
+
+  /** `c`, and what a body physics moves adds whose part the character holds. */
+  private withHeld(characterId: string, c: Readonly<Vec3>): Readonly<Vec3> {
     const held = this.host.heldEntityId(characterId);
     const at = held === null ? undefined : this.host.curr.get(characterId)?.position;
     const loose = at === undefined ? null : this.looseAt(held!, [at[0], at[1], at[2]]);
@@ -158,7 +173,7 @@ export class MoverCarry {
    * plane's normal, so a flat mover (1 m deep by default) whose shallowest
    * way out is that normal would not move it at all.
    */
-  private carry(c: CharacterBoxSpec, moved: readonly PosedBody[]): Readonly<Vec3> {
+  private carry(c: CharacterBoxSpec, moved: readonly PosedBody[]): Carried {
     const held = this.host.heldEntityId(c.id);
     // What it holds by its hands may be a part of what moves (a ledge on a lift).
     const ground = held !== null ? this.moverOf(held) : this.host.groundEntityId(c.id);
@@ -187,6 +202,6 @@ export class MoverCarry {
       // What moves as one with what it holds (the rest of a lift, a wagon's other walls) keeps its place beside it.
       else if (held === null || ground === null || !this.movesAs(m.id, ground)) push(m);
     }
-    return [carried[0] + pushed[0], carried[1] + pushed[1], carried[2] + pushed[2]];
+    return { ride: carried, all: [carried[0] + pushed[0], carried[1] + pushed[1], carried[2] + pushed[2]] };
   }
 }

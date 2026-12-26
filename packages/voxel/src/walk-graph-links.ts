@@ -18,8 +18,8 @@
  * only where both sides fit it. A link is made for the default walker's
  * height; a taller one takes it where both ends have room. The world's graph must not
  * walk the footprint itself: its walker is blocked by the grid's stamp and
- * stands nowhere inside it (walk-graph-stamp.ts without `supports`), so a
- * link is the one way between the two.
+ * stands nowhere inside it (walk-graph-stamp.ts), so a link is the one way
+ * between the two.
  *
  * Links are derived and never stored. A grid's chunk's links are made again
  * when its part is made again or dropped, or when a world chunk under the

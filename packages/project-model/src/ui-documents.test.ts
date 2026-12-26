@@ -287,7 +287,8 @@ describe('UI preloadImages', () => {
 });
 
 describe('a UI document for each player', () => {
-  const split = { screen: { mode: 'split' as const } };
+  const one = { max: 4 };
+  const split = { ...one, screen: { mode: 'split' as const } };
   const shows: UiDocument = { uiDocumentId: 'health', name: 'Health', root: { type: 'bar', value: { bind: 'hp' } } };
 
   it('a game with a picture for each player gives each of them what only shows something, and all of them once what somebody uses', () => {
@@ -303,7 +304,7 @@ describe('a UI document for each player', () => {
   });
 
   it('one picture for all of them, or no players at all, has it once', () => {
-    expect(uiDocumentPerPlayer(shows, {})).toBe(false);
+    expect(uiDocumentPerPlayer(shows, one)).toBe(false);
     expect(uiDocumentPerPlayer(shows, undefined)).toBe(false);
   });
 
@@ -311,7 +312,7 @@ describe('a UI document for each player', () => {
     const own = { ...shows, modal: true, perPlayer: true };
     expect(errs(own)).toEqual([]);
     expect(canonicalUiDocument(own).perPlayer).toBe(true);
-    expect([uiDocumentPerPlayer(own, split), uiDocumentPerPlayer(own, {}), uiDocumentPerPlayer(own, undefined)]).toEqual([true, true, false]);
+    expect([uiDocumentPerPlayer(own, split), uiDocumentPerPlayer(own, one), uiDocumentPerPlayer(own, undefined)]).toEqual([true, true, false]);
     expect(uiDocumentPerPlayer({ ...shows, perPlayer: false }, split)).toBe(false);
     expect(errs({ ...shows, perPlayer: 'yes' }).map((e) => e.path)).toEqual(['/perPlayer']);
     expect(uiDocumentsForRuntime([own], split)).toEqual([{ uiDocumentId: 'health', layer: 0, modal: true, perPlayer: true }]);

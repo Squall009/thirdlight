@@ -66,7 +66,7 @@ export function AssetInspector(p: AssetInspectorProps): JSX.Element | null {
             {a.convertedFrom.sourcePath !== undefined ? `: ${a.convertedFrom.sourcePath}` : ' (uploaded)'}
           </div>
         )}
-        <StudioSection assetId={a.assetId} kind={a.kind} path={a.convertedFrom?.sourcePath ?? a.sourcePath} thumbnails={p.thumbnails} />
+        <StudioSection assetId={a.assetId} thumbnails={p.thumbnails} />
         {a.labels !== undefined && (
           <div className="tl-assets__source tl-assets__labels" data-testid="asset-labels" title="Labels a script may load this asset by, together with every other asset carrying them">
             labels: {a.labels.join(', ')}

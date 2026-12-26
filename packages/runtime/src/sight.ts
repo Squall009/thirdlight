@@ -11,7 +11,7 @@
  */
 import { isUnder } from './parent-frame';
 import { WHAT_HOLDS, type PhysicsPort3D, type PhysicsVec3 } from './ports';
-import { isUndrawnBody, voxelWorldOf } from './voxel-world-host';
+import { isUndrawnBody, voxelWorldOf } from './voxel-bodies';
 
 /** m: what is so near to the point one looks at is that point: the floor somebody lies on, the wall a picture hangs on. */
 const NEXT_TO = 0.02;

@@ -25,6 +25,12 @@
  * - `spinDrag` 0.5 1/s: a ball kicked along a floor slows down and comes to
  *   rest instead of rolling on for ever.
  * - `gravityScale` 1, `turn` free, awake at the start.
+ * - `buoyancy` 1: a fluid lifts it by the weight of what it pushes aside, so
+ *   what is lighter for its size than water floats (the hollow box a tenth
+ *   under). 0 sinks whatever it weighs; more is for what holds more air than
+ *   its collider says, or has to carry more than it could.
+ * - `fluidDrag` 1: a fluid holds it back, and takes it along where it flows,
+ *   as a thing of its size and shape. 0 lets it glide through.
  *
  * What a knock is and what it sounds like: `impact-fields.ts`; here it is a
  * change of the body's own speed.
@@ -52,6 +58,10 @@ export interface PhysicsBodyComponent extends ImpactFields {
   drag?: number;
   /** 1/s: how quickly its spin fades (absent: 0.5). */
   spinDrag?: number;
+  /** How strongly a fluid lifts it: a factor on the weight of what it pushes aside (absent: 1). */
+  buoyancy?: number;
+  /** How strongly a fluid holds it back and takes it along: a factor (absent: 1). */
+  fluidDrag?: number;
   /** Multiplies the project's gravity for it (absent: 1; 0: it hangs in the air; below 0: it rises). */
   gravityScale?: number;
   /** How it turns (absent: `free`). */
@@ -68,7 +78,7 @@ export interface PhysicsBodyComponent extends ImpactFields {
 export const PHYSICS_BODY_CONFLICTS = Object.freeze(['mover', 'netTransform', 'faceMovement'] as const);
 
 /** The component's fields in canonical order. */
-export const PHYSICS_BODY_FIELDS: readonly string[] = Object.freeze(['mass', 'density', 'friction', 'bounce', 'drag', 'spinDrag', 'gravityScale', 'turn', 'startAsleep', ...IMPACT_FIELDS]);
+export const PHYSICS_BODY_FIELDS: readonly string[] = Object.freeze(['mass', 'density', 'friction', 'bounce', 'drag', 'spinDrag', 'buoyancy', 'fluidDrag', 'gravityScale', 'turn', 'startAsleep', ...IMPACT_FIELDS]);
 
 /** The values of absent fields (the header says why; `mass` has none). */
 export const PHYSICS_BODY_DEFAULTS = Object.freeze({
@@ -77,6 +87,8 @@ export const PHYSICS_BODY_DEFAULTS = Object.freeze({
   bounce: 0.1,
   drag: 0.05,
   spinDrag: 0.5,
+  buoyancy: 1,
+  fluidDrag: 1,
   gravityScale: 1,
   turn: 'free' as PhysicsBodyTurn,
   startAsleep: false,
@@ -87,7 +99,8 @@ export const PHYSICS_BODY_DEFAULTS = Object.freeze({
  * The number fields' ranges. A gram to a thousand tonnes covers what a game
  * throws about; the densest matter is under 23 000 kg/m³; the level itself
  * grips at 2, so more would change nothing; a drag of 100 stops a body
- * within a few steps.
+ * within a few steps; a fluid that lifts and holds ten times as strongly makes
+ * a raft of a stone, and a wall of water.
  */
 export const PHYSICS_BODY_LIMITS = Object.freeze({
   mass: Object.freeze({ min: 0.001, max: 1_000_000 }),
@@ -96,13 +109,15 @@ export const PHYSICS_BODY_LIMITS = Object.freeze({
   bounce: Object.freeze({ min: 0, max: 1 }),
   drag: Object.freeze({ min: 0, max: 100 }),
   spinDrag: Object.freeze({ min: 0, max: 100 }),
+  buoyancy: Object.freeze({ min: 0, max: 10 }),
+  fluidDrag: Object.freeze({ min: 0, max: 10 }),
   gravityScale: Object.freeze({ min: -10, max: 10 }),
   ...IMPACT_LIMITS,
 });
 
 type NumberField = keyof typeof PHYSICS_BODY_LIMITS;
 const NUMBER_FIELDS = Object.keys(PHYSICS_BODY_LIMITS) as readonly NumberField[];
-const UNITS: Readonly<Record<NumberField, string>> = { mass: 'kg', density: 'kg/m³', friction: 'a factor', bounce: 'a share', drag: '1/s', spinDrag: '1/s', gravityScale: 'a factor', ...IMPACT_UNITS };
+const UNITS: Readonly<Record<NumberField, string>> = { mass: 'kg', density: 'kg/m³', friction: 'a factor', bounce: 'a share', drag: '1/s', spinDrag: '1/s', buoyancy: 'a factor', fluidDrag: 'a factor', gravityScale: 'a factor', ...IMPACT_UNITS };
 
 const inRange = (v: unknown, r: { readonly min: number; readonly max: number }): v is number => typeof v === 'number' && Number.isFinite(v) && v >= r.min && v <= r.max;
 const isTurn = (v: unknown): v is PhysicsBodyTurn => (PHYSICS_BODY_TURNS as readonly unknown[]).includes(v);
@@ -138,6 +153,8 @@ export function canonicalPhysicsBody(c: PhysicsBodyComponent): PhysicsBodyCompon
     ...(c.bounce !== undefined ? { bounce: c.bounce } : {}),
     ...(c.drag !== undefined ? { drag: c.drag } : {}),
     ...(c.spinDrag !== undefined ? { spinDrag: c.spinDrag } : {}),
+    ...(c.buoyancy !== undefined ? { buoyancy: c.buoyancy } : {}),
+    ...(c.fluidDrag !== undefined ? { fluidDrag: c.fluidDrag } : {}),
     ...(c.gravityScale !== undefined ? { gravityScale: c.gravityScale } : {}),
     ...(c.turn !== undefined ? { turn: c.turn } : {}),
     ...(c.startAsleep !== undefined ? { startAsleep: c.startAsleep } : {}),
@@ -153,6 +170,8 @@ export interface PhysicsBodySettings {
   readonly bounce: number;
   readonly drag: number;
   readonly spinDrag: number;
+  readonly buoyancy: number;
+  readonly fluidDrag: number;
   readonly gravityScale: number;
   readonly turn: PhysicsBodyTurn;
   readonly startAsleep: boolean;
@@ -171,6 +190,8 @@ export function physicsBodyOf(component: unknown): PhysicsBodySettings {
     bounce: pick('bounce'),
     drag: pick('drag'),
     spinDrag: pick('spinDrag'),
+    buoyancy: pick('buoyancy'),
+    fluidDrag: pick('fluidDrag'),
     gravityScale: pick('gravityScale'),
     turn: isTurn(c['turn']) ? c['turn'] : D.turn,
     startAsleep: typeof c['startAsleep'] === 'boolean' ? c['startAsleep'] : D.startAsleep,

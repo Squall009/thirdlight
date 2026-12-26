@@ -13,7 +13,7 @@
  * fields (revision, currentRevision, session IDs).
  */
 
-import { isFileWorkOp } from '@thirdlight/protocol';
+import { isFileWorkOp, type StudioKeep, type StudioRecipe } from '@thirdlight/protocol';
 
 export interface BackendClientOptions {
   /** The backend authoring origin, e.g. `http://127.0.0.1:8501` (no trailing slash). */
@@ -439,6 +439,26 @@ export class BackendClient {
   /** POST bring these up to date (their files are fetched, converted and encoded before the answer). */
   studioUpdate(projectId: string, paths: readonly string[], anyway: readonly string[]): Promise<BackendResponse> {
     return this.studioRoute('POST', projectId, '/update', { paths, anyway }, this.convertMs);
+  }
+
+  /** GET what is saved in Studio, and what of it the project has. */
+  studioSaved(projectId: string): Promise<BackendResponse> {
+    return this.studioRoute('GET', projectId, '/saved');
+  }
+
+  /** POST bring in what is saved there, set up, and into a scene at `place` if asked (Studio makes it before the answer). */
+  studioAdd(projectId: string, what: { readonly name: string; readonly folder?: unknown; readonly place?: unknown }): Promise<BackendResponse> {
+    return this.studioRoute('POST', projectId, '/add', what, this.convertMs);
+  }
+
+  /** POST what an asset is made by, with everything that can be set about it. */
+  studioOpen(projectId: string, path: string): Promise<BackendResponse> {
+    return this.studioRoute('POST', projectId, '/open', { path });
+  }
+
+  /** POST make an asset by a changed recipe and put it in the place of the one in the project. */
+  studioChange(projectId: string, change: { readonly path: string; readonly recipe: StudioRecipe; readonly version: number | null; readonly keep?: StudioKeep; readonly anyway: boolean }): Promise<BackendResponse> {
+    return this.studioRoute('POST', projectId, '/change', change, this.convertMs);
   }
 }
 

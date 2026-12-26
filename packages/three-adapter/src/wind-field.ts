@@ -96,6 +96,9 @@ export class WindField {
   private readonly globalB = uniform(new THREE.Vector4(6, WIND_DEFAULTS.scale, 0.3, 0)).setGroup(TSL.renderGroup);
   /** The global pattern's scroll now, each layer's (tile units, wrapped): [layer 1 u, v, layer 2 u, v]. */
   private readonly scroll = uniform(new THREE.Vector4()).setGroup(TSL.renderGroup);
+  /** The same for the fluids' waves, and the seconds they are at: they go by the running game's clock (`tick`). */
+  private readonly waveScroll = uniform(new THREE.Vector4()).setGroup(TSL.renderGroup);
+  private readonly waveTime = uniform(0).setGroup(TSL.renderGroup);
   /** The second layer's size and speed shares. */
   private readonly octave = uniform(new THREE.Vector2(WIND_DEFAULTS.octave.scale, WIND_DEFAULTS.octave.speed)).setGroup(TSL.renderGroup);
   /** Where the map lies round the camera (its rect is on when a zone reaches it). */
@@ -121,8 +124,9 @@ export class WindField {
   /** The noise texture asset in use (null: the engine's). */
   private noiseId: string | null = null;
   private noiseAsset: THREE.Texture | null = null;
-  /** The global pattern's scroll, kept as the simulation keeps its own (project-model `WindScroll`). */
+  /** The global pattern's scroll, kept as the simulation keeps its own (project-model `WindScroll`), and the waves'. */
   private readonly scrolled = new WindScroll();
+  private readonly waveScrolled = new WindScroll();
 
   /**
    * `time`: the shared clock uniform (seconds). `loadNoise`: a texture
@@ -196,10 +200,16 @@ export class WindField {
    * the wind changes (a blend changes it every frame) the scroll so far is
    * kept and the new velocity carries on from there, as the clouds' travel
    * does, so the pattern never jumps or races.
+   *
+   * `game`: the running game's clock (absent: none runs), which the wind the
+   * fluids' waves read goes by, as the simulation's own does.
    */
-  tick(seconds: number): void {
+  tick(seconds: number, game: number = seconds): void {
     const n = this.scrolled.tick(this.values, this.octaveShares, seconds);
     (this.scroll.value as THREE.Vector4).set(n[0]!, n[1]!, n[2]!, n[3]!);
+    const w = this.waveScrolled.tick(this.values, this.octaveShares, game);
+    (this.waveScroll.value as THREE.Vector4).set(w[0]!, w[1]!, w[2]!, w[3]!);
+    this.waveTime.value = game;
   }
 
   /** The global wind now (unit direction, speed in metres per second): what the sky's clouds drift with. */
@@ -276,19 +286,20 @@ export class WindField {
    * The wind at a world ground point `p` (vec2 x, z), in the vertex stage:
    * vec4(direction x, direction z, strength with gusts, turbulence).
    */
-  readonly sample: WindSample = this.sampler(() => this.noiseNode, false);
+  readonly sample: WindSample = this.sampler(false);
 
   /**
    * The wind as the fluids' waves read it: as {@link sample}, but the gust pattern always the engine's own (project-model
-   * `makeWindNoise`), never a scene's noise texture, since the simulation's waves (`windGust`) can read only that one.
+   * `makeWindNoise`), never a scene's noise texture, since the simulation's waves (`windGust`) can read only that one,
+   * and moved by the running game's clock.
    */
   readonly waveSample: WaveWindSample = (p, gusts = float(1)) => this.waveWind(p, gusts);
-  private readonly waveWind: (p: N, gusts: N) => N = this.sampler(() => this.engineNoiseNode, true);
+  private readonly waveWind: (p: N, gusts: N) => N = this.sampler(true);
 
-  /** `shared`: a second value given with the place says how much of the gusts' swing is drawn (their mean the rest). */
-  private sampler(noiseOf: () => N, shared: boolean): (...args: N[]) => N {
+  /** `waves`: the waves' wind, where a second value given with the place says how much of the gusts' swing is drawn (their mean the rest). */
+  private sampler(waves: boolean): (...args: N[]) => N {
     return Fn(([p, gusts]: N[]): N => {
-    const noise = noiseOf();
+    const noise = waves ? this.engineNoiseNode : this.noiseNode;
     const a = vec4(this.globalA).toVar();
     const b = vec4(this.globalB).toVar();
     If(this.window.rect.w.greaterThan(0), () => {
@@ -306,13 +317,13 @@ export class WindField {
     const pattern = (): N => {
       const gb = this.globalB;
       // The global pattern: its scroll is the page's (exact), so it reads the same everywhere zones leave it.
-      const s = this.scroll;
+      const s = waves ? this.waveScroll : this.scroll;
       const first = noise.sample(p.div(gb.y).sub(s.xy)).level(0).r;
       const second = noise.sample(p.div(gb.y.mul(this.octave.x)).sub(s.zw).add(vec2(WIND_SECOND_LAYER_SHIFT[0], WIND_SECOND_LAYER_SHIFT[1]))).level(0).r;
       const gust = first.mul(WIND_LAYER_SHARE[0]).add(second.mul(WIND_LAYER_SHARE[1])).toVar();
       // Where a zone moved the pattern: two flowing reads half a period apart, blended in by the zone's weight.
       If(b.w.greaterThan(0), () => {
-        const phase = this.time.div(WIND_FLOW_PERIOD_S);
+        const phase = (waves ? this.waveTime : this.time).div(WIND_FLOW_PERIOD_S);
         const flow = (k: number): { n: N; w: N } => {
           const f = fract(phase.add(k));
           const restart = fract(floor(phase.add(k)).mul(vec2(WIND_FLOW_RESTART[0], WIND_FLOW_RESTART[1])));
@@ -327,7 +338,7 @@ export class WindField {
       });
       return gust;
     };
-    if (!shared) return vec4(dir, a.z.add(a.w.mul(pattern())), b.z);
+    if (!waves) return vec4(dir, a.z.add(a.w.mul(pattern())), b.z);
     // None of the swing drawn: the pattern is not read at all.
     const gust = float(this.gustMean).toVar();
     If(gusts.greaterThan(0), () => void gust.assign(mix(gust, pattern(), gusts)));

@@ -155,9 +155,13 @@ export interface ProfileParts {
   readonly alone: number;
   readonly aloneBy: Readonly<Record<string, number>>;
   readonly palettes: number;
-  /** Characters with an animator posed in the frame, not posed (nothing draws them), and posed in view but occluded (absent: older captures, `?poseSkip=off`). */
+  /**
+   * Characters with an animator posed in the frame, not posed (nothing draws them), kept as they were posed (nobody could tell in the picture;
+   * absent: older captures), and posed in view but occluded (all absent: older captures, `?poseSkip=off`).
+   */
   readonly posed?: number;
   readonly poseSkipped?: number;
+  readonly poseKept?: number;
   readonly poseOccluded?: number;
 }
 
@@ -598,7 +602,7 @@ export class PageProfile {
         memory,
         ...(frameParts !== undefined ? { frameParts } : {}),
         characters: characters !== undefined ? { ...characters, aloneBy: { ...characters.aloneBy } } : null,
-        parts: parts !== undefined ? { characters: parts.characters, draws: parts.draws, instanced: parts.instanced, alone: parts.alone, aloneBy: { ...parts.aloneBy }, palettes: parts.palettes, ...(parts.posed !== undefined ? { posed: parts.posed, poseSkipped: parts.poseSkipped ?? 0, poseOccluded: parts.poseOccluded ?? 0 } : {}) } : null,
+        parts: parts !== undefined ? { characters: parts.characters, draws: parts.draws, instanced: parts.instanced, alone: parts.alone, aloneBy: { ...parts.aloneBy }, palettes: parts.palettes, ...(parts.posed !== undefined ? { posed: parts.posed, poseSkipped: parts.poseSkipped ?? 0, ...(parts.poseKept !== undefined ? { poseKept: parts.poseKept } : {}), poseOccluded: parts.poseOccluded ?? 0 } : {}) } : null,
         coverRows: rows?.cover !== undefined ? { sets: rows.cover.sets, points: rows.cover.copies, rows: rows.cover.rows, lists: rows.cover.lists, inView: rows.cover.inView, drawn: rows.cover.drawn, triangles: rows.cover.triangles } : null,
       },
       gpu: {

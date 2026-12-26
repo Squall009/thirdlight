@@ -9,7 +9,7 @@
  */
 import type { ChunkGrid } from './coords';
 import type { DenseChunk } from './dense-chunk';
-import type { VoxelPlane, VoxelRecord } from './record';
+import { valueOf, type VoxelPlane, type VoxelRecord } from './record';
 import type { VoxelStroke } from './stroke';
 
 export interface VoxelStoreCandidate {
@@ -70,6 +70,14 @@ export interface VoxelStoreCandidate {
 
   /** Bytes the store's chunk data occupies in memory (its arrays; what the report states it counts). */
   memoryBytes(): number;
+}
+
+/** A store's {@link VoxelStoreCandidate.chunkReader}, or for one that hands out none, its chunk read a cell at a time. */
+export function chunkReaderOf(store: Pick<VoxelStoreCandidate, 'grid' | 'voxelAt' | 'chunkReader'>, cx: number, cy: number, cz: number, of: (value: number) => number): (i: number) => number {
+  if (store.chunkReader !== undefined) return store.chunkReader(cx, cy, cz, of);
+  const { shift: s, mask: m } = store.grid;
+  const v: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
+  return (i) => of(valueOf(store.voxelAt((cx << s) | (i >>> (s << 1)), (cy << s) | (i & m), (cz << s) | ((i >>> s) & m), v)));
 }
 
 /** Makes an empty store of one candidate for a chunk layout. */

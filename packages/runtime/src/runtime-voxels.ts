@@ -46,6 +46,7 @@ export function runtimeVoxels(args: RuntimeArgs, rt: RuntimeVoxelsOwner): Runtim
       const hz = rt.sim.hz;
       return [(b[0]! - a[0]!) * hz, (b[1]! - a[1]!) * hz, (b[2]! - a[2]!) * hz];
     },
+    loose: (id) => rt.chars.bodies.has(id),
     worldTransform: (id) => worldTransformOf(id, rt.sim.curr, (x) => rt.sim.parentOf(x)),
     propShape: (id, components, world) => propLightShape(id, components, world, rt.chars.colliders.ctx, args.modelBounds)?.shape ?? null,
     stampBox: (components, world) => modelBoundsBox(components, world, args.modelBounds),

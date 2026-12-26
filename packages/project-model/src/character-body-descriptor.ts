@@ -36,7 +36,7 @@ export const characterBody: ComponentDescriptor = {
     bool('returns', 'Goes back', 'It goes back to where it was pushed from, or to its way if it is walking one. Off: it stays where it was pushed to.', { group: 'Way back', default: D.returns }),
     num('returnDelay', 'After', 'How long after the last push it starts back (while it goes back at all).', { group: 'Way back', min: L.returnDelay.min, max: L.returnDelay.max, step: 0.1, unit: 's', default: D.returnDelay }),
     num('returnSpeed', 'Speed', 'How fast it goes back.', { group: 'Way back', min: L.returnSpeed.min, max: L.returnSpeed.max, step: 0.1, unit: 'm/s', default: D.returnSpeed }),
-    bool('animate', 'Drives animators', 'The animators on it and on what is below it get "speed", "grounded" and "velocityY" as a player\'s do, and the trigger "bumped" with "bumpX" and "bumpZ" (where it was pushed to, from its own point of view: 1 is right and 1 is forward). Off: scripts set them.', { group: 'Animation', default: D.animate }),
+    bool('animate', 'Drives animators', 'The animators on it and on what is below it get "speed", "velocityX", "velocityY", "velocityZ" and "grounded" as a player\'s do, and the trigger "bumped" with "bumpX" and "bumpZ" (where it was pushed to, from its own point of view: 1 is right and 1 is forward). Off: scripts set them.', { group: 'Animation', default: D.animate }),
     ...impactFieldDescriptors({
       speed: 'A bump in which the two come together at least this fast is heard, and sends the "impact" event to both (scripts, event sounds).',
       full: 'A bump this fast or faster is at full volume, a softer one quieter in proportion.',

@@ -287,7 +287,7 @@ export class SessionClientCore extends SessionProjectState {
     this.cb = cb;
     this.sessionId = sessionId ?? tabSessionId(cfg.projectId);
     this.scenes = new OpenScenes(this.projection, cfg.projectId);
-    this.studio = new StudioLink({ projectId: cfg.projectId, request: (path, init) => this.request(path, init), bytes: (path) => this.bytes(path), describe: (e) => this.describeError(e) });
+    this.studio = new StudioLink({ projectId: cfg.projectId, request: (path, init) => this.request(path, init), bytes: (path, asks) => this.bytes(path, asks), describe: (e) => this.describeError(e) });
     this.play = new PlayLink({
       projectId: cfg.projectId,
       previewOrigin: cfg.previewOrigin,
@@ -389,9 +389,10 @@ export class SessionClientCore extends SessionProjectState {
     return (text.length === 0 ? null : JSON.parse(text)) as T;
   }
 
-  /** A file the backend serves. */
-  private async bytes(path: string): Promise<Uint8Array> {
-    const res = await fetch(`${this.cfg.authoringOrigin}/api/v1${path}`, { headers: { authorization: `Bearer ${this.cfg.authoringToken}`, origin: this.cfg.authoringOrigin } });
+  /** A file the backend serves, or makes by what is asked of it (`asks`). */
+  private async bytes(path: string, asks?: object): Promise<Uint8Array> {
+    const headers = { authorization: `Bearer ${this.cfg.authoringToken}`, origin: this.cfg.authoringOrigin };
+    const res = await fetch(`${this.cfg.authoringOrigin}/api/v1${path}`, asks === undefined ? { headers } : { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(asks) });
     if (!res.ok) throw { status: res.status, body: await res.json().catch(() => null) };
     return new Uint8Array(await res.arrayBuffer());
   }

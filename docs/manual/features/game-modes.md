@@ -31,7 +31,7 @@ through MCP. The first mode is the one a run starts in.
   resume, reloadScene or the game's own events), the game shell's pause screen or the engine's
   small pause panel; a mode that does not allow the pause keeps it closed.
 - Every game has these lifecycle calls: `ctx.lifecycle.respawn(spawnId?)` puts the character at a
-  Player spawn object (from rest), `setSpawn` picks the spawn respawns use
+  Player spawn object (from rest, facing its **Yaw** if it has one), `setSpawn` picks the spawn respawns use
   (`restart()` is deprecated: see [Migration notes](migration.md#the-run-restart-and-the-engines-new-game-deprecated); `ctx.scenes.reload`
   puts a scene back as authored). What winning, losing or a death means is the
   game's own scripts.

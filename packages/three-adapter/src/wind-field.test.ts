@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import * as TSL from 'three/tsl';
 import { describe, expect, it } from 'vitest';
-import { fillWindMap, makeWindNoise, orderWindZones, placeWindZone, windAt, windValues, windZoneWeight, WIND_MAP_CHANNELS, WIND_NOISE_TEXELS, type WindZoneComponent } from '@thirdlight/project-model';
+import { fillWindMap, makeWindNoise, orderWindZones, placeWindZone, windAt, windValues, windZoneWeight, WIND_DEFAULTS, WIND_MAP_CHANNELS, WIND_NOISE_TEXELS, WindScroll, type WindZoneComponent } from '@thirdlight/project-model';
 
 import { createMaterialLibrary } from './material-library';
 import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
@@ -153,6 +153,26 @@ describe('the wind map', () => {
     expect(step()).toBeLessThanOrEqual(10 * dt + 1e-6);
     field.tick((t += dt));
     expect(step()).toBeCloseTo(10 * dt, 6);
+    field.dispose();
+  });
+
+  it('moves the gusts the fluids\' waves read by the running game\'s clock, as the simulation moves its own', () => {
+    const field = new WindField(TSL.uniform(0), async () => null, () => {}, () => {});
+    const read = (name: 'scroll' | 'waveScroll'): number[] => (field as unknown as Record<string, { value: THREE.Vector4 }>)[name]!.value.toArray();
+    field.setGlobal({ ...GLOBAL, speed: 6 } as never);
+    const steady = (seconds: number): number[] => [...new WindScroll().tick(field.global(), WIND_DEFAULTS.octave, seconds)];
+    // The page was open for ten minutes when the game started.
+    field.tick(600, 0);
+    field.tick(601.5, 1.5);
+    expect(read('waveScroll')).toEqual(steady(1.5));
+    steady(601.5).forEach((v, i) => expect(read('scroll')[i]).toBeCloseTo(v, 9));
+    // The game paused: its gusts stand still, the foliage's go on.
+    field.tick(604, 1.5);
+    expect(read('waveScroll')).toEqual(steady(1.5));
+    steady(604).forEach((v, i) => expect(read('scroll')[i]).toBeCloseTo(v, 9));
+    // No game (the editor's Scene view): one clock for both.
+    field.tick(605);
+    expect(read('waveScroll')).toEqual(steady(605));
     field.dispose();
   });
 

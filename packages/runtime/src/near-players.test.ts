@@ -22,6 +22,7 @@ function level(at: readonly (readonly [number, number])[], range = RANGE) {
   const ones = at.map(([x, z], i): One => ({ id: `n${String(i).padStart(5, '0')}`, near: false, x, z, busy: false, size: 0.3 }));
   const places: { x: number; z: number }[] = [];
   const told: string[] = [];
+  const passed: string[] = [];
   let looks = 0;
   const players = new NearPlayers(range, HZ, (add) => places.forEach((p) => add(p.x, p.z)));
   const list = new NearList<One>(players, {
@@ -35,17 +36,20 @@ function level(at: readonly (readonly [number, number])[], range = RANGE) {
     busy: (one) => one.busy,
     comes: (one) => void told.push(`+${one.id}`),
     goes: (one) => void told.push(`-${one.id}`),
+    passes: (one) => void passed.push(one.id),
   });
   for (const one of ones) list.add(one);
   /** A step, and how many were looked at in it. */
   const step = (): number => {
     looks = 0;
+    passed.length = 0;
     players.step();
+    list.follow();
     list.step();
     return looks;
   };
   const far = (one: One): number => Math.min(...places.map((p) => Math.hypot(one.x - p.x, one.z - p.z)));
-  return { ones, places, players, list, told, step, far };
+  return { ones, places, players, list, told, passed, step, far };
 }
 
 /** `n` places on a grid with `gap` metres between them, its corner at (0, 0). */
@@ -167,6 +171,26 @@ describe('what it takes', () => {
     g.step();
     expect(g.ones[0]!.near).toBe(true);
     expect(g.ones.filter((one) => one.near)).toEqual(g.list.here);
+  });
+});
+
+describe('a run that starts over', () => {
+  it('begins with a look at everybody, and those far away have the same turns as in the first', () => {
+    const g = level(grid(3000, 10));
+    g.places.push({ x: 0, z: 0 });
+    const run = (): string[][] => {
+      g.players.again();
+      return Array.from({ length: 40 }, () => {
+        g.step();
+        return [...g.passed];
+      });
+    };
+    const first = run();
+    expect(first[0]!.length).toBe(3000 - g.list.here.length);
+    expect(first[1]!.length).toBeLessThanOrEqual(100);
+    // It stops in the middle of a round.
+    for (let i = 0; i < 11; i += 1) g.step();
+    expect(run()).toEqual(first);
   });
 });
 

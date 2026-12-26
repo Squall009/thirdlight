@@ -1,7 +1,9 @@
 /**
- * What people in the street do besides walking: how they stagger when they
- * are bumped into, by where that sends them, how they stand about, and how
- * the player shoves somebody.
+ * What people in the street do besides walking and catching themselves: how
+ * they stand about, what they say to a bump, and how the player shoves
+ * somebody. And how somebody staggers, by where a bump sends them, for an
+ * animator with a state for each way: the street's people are matched and
+ * need none, the motion starter shows both.
  *
  * The ground is at height 0, +Z is the way they face and +X their left. In a
  * stagger the game moves the character's object; a foot that stands goes back
@@ -204,7 +206,7 @@ const complain: BodyClip = {
 // ---- the player --------------------------------------------------------------------------
 
 /** Both hands to the chest, and out. Only the upper body of it is played, over whatever the legs do. */
-const shove: BodyClip = {
+export const SHOVE: BodyClip = {
   name: 'Shove',
   seconds: 0.6,
   loop: false,
@@ -220,5 +222,7 @@ const shove: BodyClip = {
   }),
 };
 
-/** The staggers by where they are sent, then the ways to stand about, then the two that are asked for. */
-export const CLIPS: readonly BodyClip[] = [back, forward, left, flipped(left, 'Stagger right'), talk, listen, wait, complain, shove];
+/** By where they are sent. */
+export const STAGGERS: readonly BodyClip[] = [back, forward, left, flipped(left, 'Stagger right')];
+/** The ways to stand about, then the two that are asked for. */
+export const CLIPS: readonly BodyClip[] = [talk, listen, wait, complain, SHOVE];

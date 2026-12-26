@@ -51,9 +51,9 @@ export function useAssetsWindow(deps: AssetsWindowDeps) {
   useEffect(() => {
     selectedAssetIdRef.current = selectedAssetId;
   }, [selectedAssetId]);
-  // An asset an import brings (a new one, or new bytes for one) is chosen and shows in the Inspector.
+  // Choose an asset and show it in the Inspector; so is one an import brings (a new one, or new bytes for one).
   const { inspect } = openers;
-  const chooseImported = useCallback(
+  const showAsset = useCallback(
     (id: string | null) => {
       setSelectedAssetId(id);
       if (id !== null) inspect({ kind: 'asset', id });
@@ -77,7 +77,7 @@ export function useAssetsWindow(deps: AssetsWindowDeps) {
     importStateRef,
     selectedAssetIdRef,
     setImportState,
-    setSelectedAssetId: chooseImported,
+    setSelectedAssetId: showAsset,
     reimportRoles,
     setReimportRoles,
     reimportEntity,
@@ -105,7 +105,7 @@ export function useAssetsWindow(deps: AssetsWindowDeps) {
   const assetSourceMaterials = selectedAsset.sourceMaterials;
 
   return {
-    importState, selectedAssetId, setSelectedAssetId, selectedAssetIdRef, mediaPendingRef, reimportRoles, setReimportRoles, reimportEntity, setReimportEntity, assetPreview,
+    importState, selectedAssetId, setSelectedAssetId, showAsset, selectedAssetIdRef, mediaPendingRef, reimportRoles, setReimportRoles, reimportEntity, setReimportEntity, assetPreview,
     filePicker, setFilePicker, loadProjectFiles, importSettings, textureEncoding, reimportWithExtract, uploadFolder, setUploadFolder, importFile, importFromFolder, publish,
     reimportIssue, cancelImportFlow, discardImportFlow, projectWindow, itemOpener, assetOptions, loadingNames, selectedAsset, assetSourceMaterials,
   };

@@ -224,8 +224,12 @@ export interface MaterialLibrary {
   setViewEye(x: number, y: number, z: number): void;
   /** The scene's wetness (0–1) the Scene wetness node reads. */
   setWetness(wetness: number): void;
-  /** Advance the shared clock (seconds since start). */
-  tick(seconds: number): void;
+  /**
+   * Advance the shared clock (seconds since start). `game`: the running game's own clock at the moment drawn, which the
+   * fluids go by (absent: none runs, they go by the shared one). Their waves are then where the simulation has them, for
+   * everything that swims or floats, and they slow down and stand still with it.
+   */
+  tick(seconds: number, game?: number): void;
   /**
    * Hold the wind still (an editor view without its wind preview): foliage and the wind field keep the pose of
    * the moment they were held while the rest of the clock (water, graphs' time) runs on, and foliage no longer
@@ -328,6 +332,8 @@ function createNodeGlobals() {
     time: TSL.uniform(0).setGroup(TSL.renderGroup),
     // The clock at the frame before (graph vertex offsets' last place, for motion vectors).
     timePrevious: TSL.uniform(0).setGroup(TSL.renderGroup),
+    // The fluids' clock: the running game's (what swims and floats goes by its waves), the shared one where none runs.
+    fluidTime: TSL.uniform(0).setGroup(TSL.renderGroup),
     // The wind's own clock: the shared clock unless the wind is held (an editor view without wind preview).
     windTime: TSL.uniform(0).setGroup(TSL.renderGroup),
     // The wind's clock at the frame before (the sway's last place, for motion vectors).
@@ -416,13 +422,14 @@ function clockMethods(nodeGlobals: ReturnType<typeof createNodeGlobals>, windFie
   return {
     held: () => held,
     methods: {
-      tick(seconds) {
+      tick(seconds, game = seconds) {
         nodeGlobals.timePrevious.value = nodeGlobals.time.value;
         nodeGlobals.time.value = seconds;
+        nodeGlobals.fluidTime.value = game;
         nodeGlobals.windTimePrevious.value = nodeGlobals.windTime.value;
         if (held) return;
         nodeGlobals.windTime.value = seconds;
-        windField.tick(seconds);
+        windField.tick(seconds, game);
       },
       setWindHeld(on) {
         if (held === on) return;
@@ -560,7 +567,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
   const nodeRefresh = new WeakMap<THREE.Material, () => void>();
   const refreshNodes = (m: THREE.Material): void => void nodeRefresh.get(m)?.();
   /** The fluid shader's side: its clock and the waves' wind, the tier, the clock's holds, the graphs fluid draws hold. */
-  const fluids = new LibraryFluids({ time: nodeGlobals.time, wind: windField.waveSample, ripples: new RippleField(interaction), interaction, windNow: () => windField.global() }, (id, holder) => texture(id, holder), (holder) => holds.releaseHolder(holder), () => options.onChange?.());
+  const fluids = new LibraryFluids({ time: nodeGlobals.fluidTime, wind: windField.waveSample, ripples: new RippleField(interaction), interaction, windNow: () => windField.global() }, (id, holder) => texture(id, holder), (holder) => holds.releaseHolder(holder), () => options.onChange?.());
 
   /** What a built material depends on: its definition, and a decal's trim sheet (its cell and textures are read from there). */
   const defKeyOf = (d: MaterialDefLike): string => {

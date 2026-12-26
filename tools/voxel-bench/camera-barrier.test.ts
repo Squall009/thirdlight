@@ -2,7 +2,7 @@
  * A follow camera and a barrier (cells drawn nowhere) against real boundaries: a world of flat ground and two rooms
  * written as region files on disk, one of drawn wall cells and one of barrier cells, a streamer deriving it with the
  * world rules in `worker_threads` workers, and the engine's physics backend (Rapier through physics-rapier's port)
- * holding the runtime's chunk bodies (`PortBodies`, the voxel host's). A player stands 1 m from a room's wall, the
+ * holding the runtime's bodies of them (`SectionBodies`, the voxel host's). A player stands 1 m from a room's wall, the
  * camera 6 m behind it across the wall: in the barrier room the camera stays at 6 m (its queries look through what
  * nothing draws); in the drawn room it pulls in as before. A walker still stops at the barrier, and a query made
  * without the camera's filter (a script's) still meets it. See-through never thins a barrier cell and cut-away never
@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CameraBrain, type CameraWorld } from '../../packages/runtime/src/camera-brain';
 import { cameraPhysics } from '../../packages/runtime/src/camera-physics';
 import type { PhysicsPort3D } from '../../packages/runtime/src/ports';
-import { isUndrawnBody, PortBodies } from '../../packages/runtime/src/voxel-world-host';
+import { isUndrawnBody, SectionBodies } from '../../packages/runtime/src/voxel-bodies';
 import { RegionSet } from './regions';
 import { bundleWorker, DiskRegions, nodePoolWorker, REPO } from './stream-node';
 import { putVoxel } from './scenes';
@@ -41,7 +41,7 @@ let streamer: VoxelStreamer;
 /** The world as written (what the regions' in-process derive reads). */
 let world: PaletteStore;
 let port: RapierPhysicsPort3D;
-let bodies: PortBodies;
+let bodies: SectionBodies;
 const pools: WorkerPool[] = [];
 const disks: DiskRegions[] = [];
 /** Cells written per room's role. */
@@ -91,14 +91,15 @@ beforeAll(async () => {
   });
   if (!r.ok) throw new Error(r.error.message);
   port = r.port;
-  // The voxel host's bodies, as Play builds them from the streamer's joined collision.
-  bodies = new PortBodies(port as unknown as PhysicsPort3D, grid, 'voxel:w:');
+  // The voxel host's bodies, as Play builds them from the streamer's sections.
+  bodies = SectionBodies.ofWorld(port as unknown as PhysicsPort3D, grid, 'w');
   let key = 0;
   for (const cx of CHUNKS) for (const cy of CHUNKS) for (const cz of CHUNKS) {
-    const j = streamer.joinedChunk(cx, cy, cz);
-    expect(j).not.toBeNull();
-    bodies.set(key++, cx, cy, cz, j!);
+    const sections = streamer.collisionSections(cx, cy, cz);
+    expect(sections).not.toBeNull();
+    bodies.set(key++, cx, cy, cz, sections!);
   }
+  bodies.flush();
 }, 120_000);
 
 afterAll(async () => {

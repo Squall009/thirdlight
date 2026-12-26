@@ -307,23 +307,20 @@ describe('ctx.lifecycle.respawn', () => {
     const r = createSimulationRegistry();
     registerSimulationModule(r, spec.id, spec);
     const now = { t: 0 };
+    const entities = [
+      { id: 'cam-main', components: { transform: at(0, 4, 12), camera: { type: 'perspective', fovY: 45, near: 0.1, far: 100 } } },
+      { id: 'player-0001', components: { transform: at(0, 5), controller: {} } },
+      { id: 'spawn-a', components: { transform: at(2, 1), playerSpawn: {} } },
+      { id: 'spawn-b', components: { transform: at(8, 3), playerSpawn: { yaw: 90 } } },
+      { id: 'box-keeper', components: { transform: at(0, -5), box: { size: [1, 1, 1], material: { color: '#ffffff' } }, behavior: { behaviorId: 'keeper', values: {} } } },
+    ];
     const res = instantiateRuntime({
       snapshot: {
         snapshotId: 'respawn@r1',
         projectId: 'respawn',
         revision: 1,
-        scene: {
-          schemaVersion: 4,
-          sceneId: 'scene-main',
-          revision: 1,
-          entities: [
-            { id: 'cam-main', components: { transform: at(0, 4, 12), camera: { type: 'perspective', fovY: 45, near: 0.1, far: 100 } } },
-            { id: 'player-0001', components: { transform: at(0, 5), controller: {} } },
-            { id: 'spawn-a', components: { transform: at(2, 1), playerSpawn: {} } },
-            { id: 'spawn-b', components: { transform: at(8, 3), playerSpawn: {} } },
-            { id: 'box-keeper', components: { transform: at(0, -5), box: { size: [1, 1, 1], material: { color: '#ffffff' } }, behavior: { behaviorId: 'keeper', values: {} } } },
-          ],
-        },
+        scene: { schemaVersion: 4, sceneId: 'scene-main', revision: 1, entities },
+        scenes: [{ sceneId: 'scene-main', start: true, entityIds: entities.map((e) => e.id) }],
       },
       registry: r,
       modules: [spec.id],
@@ -345,13 +342,44 @@ describe('ctx.lifecycle.respawn', () => {
         if (!t.ok) throw new Error(`tick failed: ${JSON.stringify(t.error)} ${JSON.stringify(rt.getDiagnostics())}`);
       }
     };
-    const character = (): number[] => {
+    const transform = () => {
       const s = rt.getInterpolatedState();
       if (!s.ok) throw new Error('no state');
-      return [...s.state.transforms.find((x) => x.id === 'player-0001')!.position];
+      return s.state.transforms.find((x) => x.id === 'player-0001')!;
     };
-    return { rt, tick, placed, character };
+    const character = (): number[] => [...transform().position];
+    /** The way the character faces: degrees about +Y, 0 along +Z. */
+    const facing = (): number => {
+      const [x, y, z, w] = transform().rotation as [number, number, number, number];
+      return Math.round((Math.atan2(2 * (x * z + w * y), 1 - 2 * (x * x + y * y)) * 180) / Math.PI);
+    };
+    return { rt, tick, placed, character, facing };
   }
+
+  it('turns the character the way the spawn faces; a spawn without a yaw leaves it as it is', () => {
+    const asks: (string | undefined)[][] = [];
+    const h = run((ctx) => {
+      if (ctx.phase === 'intent') for (const spawn of asks.shift() ?? []) expect(ctx.lifecycle.respawn(spawn)).toBe(true);
+    });
+    const after = (...spawns: (string | undefined)[]): number => {
+      asks.push(spawns);
+      h.tick(3);
+      return h.facing();
+    };
+    h.tick(2);
+    expect(h.facing()).toBe(0);
+    expect(after('spawn-a')).toBe(0);
+    expect(after('spawn-b')).toBe(90);
+    // At the active spawn, which is that one now.
+    expect(after(undefined)).toBe(90);
+    expect(after('spawn-a')).toBe(90);
+    // The last of a step's respawns counts, with its facing or without.
+    const other = run((ctx) => {
+      if (ctx.phase === 'intent' && ctx.stepIndex === 3) for (const spawn of ['spawn-b', 'spawn-a']) ctx.lifecycle.respawn(spawn);
+    });
+    other.tick(6);
+    expect([other.character()[0], other.facing()]).toEqual([2, 0]);
+  });
 
   it('moves the character to the active spawn after the step\'s intent phase; a named spawn becomes the active one', () => {
     const seen: string[] = [];

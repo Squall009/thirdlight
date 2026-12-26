@@ -1,10 +1,10 @@
 # Fluids in a game
 
 What a running game (Play or an export) does with
-[fluids](fluids.md): characters swim, scripts read the water with
-`ctx.water`, the camera sees under the surface, splashes, wakes and mist
-play, water sounds, and a material can draw its fluid with a graph of its
-own. Part of the [voxel chapter](index.md).
+[fluids](fluids.md): characters swim, crates and rafts float and drift,
+scripts read the water with `ctx.water`, the camera sees under the surface,
+splashes, wakes and mist play, water sounds, and a material can draw its
+fluid with a graph of its own. Part of the [voxel chapter](index.md).
 
 ## Swimming
 
@@ -29,12 +29,55 @@ Its numbers are optional controller fields
 
 ## Buoyancy
 
-**Not built.** [Loose objects](../physics.md#loose-objects-crates-barrels-balls)
-do not float, sink by their density or drift with the
-flow: they fall through a fluid to its bed, as a `gravity` body does (its
-going in and out are still reported, below); a swimming character is the
-one thing carried by the flow. A boat is a game's: move it with a script
-that reads `ctx.water.at` under it.
+[Loose objects](../physics.md#loose-objects-crates-barrels-balls) (what has
+a **Physics body**) float, sink and drift by their weight and their shape,
+with nothing to set up. A fluid does three things to them:
+
+- **It lifts them** by the weight of what they push aside. What is lighter
+  for its size than the fluid floats, as deep as its weight asks for, and
+  turns until it lies steadily: a hollow crate (100 kg/m³) a tenth under
+  water, solid wood (600 kg/m³) more than half, a barrel on its side. Stone
+  sinks.
+- **It holds them back.** What falls in is slowed, what drifts comes to
+  rest, and a thick fluid (lava, or any with a low `flowRate`) holds back
+  much more than water does.
+- **It takes them along** where it flows: crates go down a river at its
+  speed, and gather where it is still. A swimming player is taken along the
+  same way.
+
+They ride the waves `ctx.water` reads and the page draws. A light crate
+follows each of them; a raft lies across them; what is under water moves
+with them less the deeper it is, and what lies on a deep bed lies still.
+
+**A raft** is a flat box with a Physics body. It carries who stands on it
+along and gives way under their weight, and it bears what its volume of
+water weighs more than itself: 3 x 2.4 x 0.3 m of wood is 2,160 litres,
+weighs 1,300 kg, and bears 860 kg before its top is under. Two fields of the
+body, in its group **In water**, say otherwise:
+
+| Field | Default | What it is |
+|---|---|---|
+| **Buoyancy** (`buoyancy`) | 1 | How strongly a fluid lifts it. 0: it sinks whatever it weighs. 2: it holds more air than its collider shows (a deck on barrels), or has to bear more. |
+| **Water drag** (`fluidDrag`) | 1 | How strongly a fluid slows it and takes it along. 0: it glides through, and stays where it is in a stream. |
+
+A fluid's own weight is its material's (`physical.density`; 1,000 kg/m³ when
+it says nothing, as water): give your lava 3,000 and stone floats on it.
+
+**A boat** is a game's: a loose object whose script pushes it at the stern
+([`ctx.body.push`](../physics.md#loose-objects-crates-barrels-balls)), beside
+the middle to steer.
+
+**Not built.** A fluid lifts what has its middle over it, with open air or
+more of the fluid above: a plank that lies on the bank with the larger half
+is not lifted, and nothing floats in a flooded pipe or under the ceiling of a
+sunken room. People, animals and `gravity` bodies do not float: they go down
+to the bed.
+
+**Cost.** Afloat on a rough sea, 100 crates near the player took 3.3 ms a
+step where this was measured (loose on land, colliding, 0.6); on still water
+they come to rest and cost next to nothing. Far from every player what floats
+goes on for 20 seconds and then waits where it is until somebody comes near
+([Far from the players](../physics.md#far-from-the-players)).
 
 ## `ctx.water`
 
@@ -53,11 +96,13 @@ no voxel world is loaded):
   `material`, and `fromBelow` when the ray came up out of the fluid.
 - `ctx.water.events()`: the previous step's `fluidEnter` and `fluidLeave`
   events, in order: the object, the fluid's material, where it crossed and
-  its vertical speed. Player characters (by their feet), gravity bodies
-  (by their underside) and every other object with an `interactor` (by its
-  origin: what a script moves, such as a wading animal or a boat) are
-  followed; an event fires 0.1 m under the level
-  going in and 0.1 m over it coming out, so waves do not make it chatter.
+  its vertical speed. Player characters (by their feet), gravity bodies and
+  loose objects (by their underside) and every other object with an
+  `interactor` (by its origin: what a script moves, such as a wading animal)
+  are followed; an event fires 0.1 m under the level
+  going in and 0.1 m over it coming out, so waves do not make it chatter. A
+  loose object goes in and out by the waves it rides instead: a crate that
+  floats is in the water, on a crest and in a trough.
   The same events reach the owning scripts' `ctx.events`. They are not
   saved: after a load an object in a fluid is reported going in at the
   first step.
@@ -121,7 +166,8 @@ The engine plays three effects of the Basic Kit (add it with `addPack
   the ripples on the surface);
 - a **wake** behind something moving through a fluid faster than 0.5 m/s
   against its flow (an object a script moves needs an `interactor` to be
-  followed; its speed is its move from one step to the next);
+  followed; its speed is its move from one step to the next; of the loose
+  objects the 16 nearest to the camera make one);
 - **mist** at the foot of the nearest falls of a metre or more round the
   camera.
 

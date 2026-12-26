@@ -8,7 +8,7 @@
  *   feet, holds on to an edge or a wall, or makes a move once (a jump, a
  *   vault, a leap; `match-once.ts`). When that changes, the next clip is taken
  *   from the pose the last one left the body in.
- * - **Looking.** Every tenth of a second, at once when the player asks for
+ * - **Looking.** Every tenth of a second, at once when somebody asks for
  *   something else, and before a clip ends, the frame is looked for that fits
  *   the body as it is now and the path ahead (`motion-frames.ts`,
  *   `motion-path.ts`). One that fits clearly better than going on is faded in.
@@ -40,8 +40,9 @@ import type { MotionFrames } from './motion-frames';
 import type { MotionPath } from './motion-path';
 import { goOn, seen, stepTo, type PathPoint } from './path-point';
 
-/** Seconds between two searches. */
+/** Seconds between two searches, and the steps where those are long: far from everybody who plays a few are made in a second. */
 const EVERY = 0.1;
+const EVERY_STEPS = 2;
 /** Seconds before a clip's end the next one is looked for. */
 const BEFORE_END = 0.25;
 /** A found frame must be this much nearer (of the distance of going on, and in all) to be taken. */
@@ -103,6 +104,8 @@ interface Part {
   time: number;
   age: number;
   readonly fade: number;
+  /** How many of its seconds went by in one, in the last step. */
+  pace: number;
   /** Where the object is in the space of a move made once (null: on the clip's path). */
   at: PathPoint | null;
 }
@@ -133,6 +136,8 @@ export class MotionMatch implements AnimatorMatch {
   private settles = false;
   /** What the heaviest part played in the last step. */
   private last: ReturnType<AnimatorMatch['played']> = [];
+  /** How many seconds of a fade go by in one. */
+  private rate = 1;
   /** How often another frame was taken. */
   taken = 0;
 
@@ -178,7 +183,9 @@ export class MotionMatch implements AnimatorMatch {
   private goesOn(dt: number, rate: number): void {
     this.lookIn -= dt;
     const ending = this.frames.lasts(this.newest.clip, this.newest.time) < BEFORE_END;
-    if (this.lookIn <= 0 || ending || this.askedAnew()) this.look(ending, rate);
+    if (this.lookIn > 0 && !ending && !this.askedAnew()) return;
+    this.look(ending, rate);
+    this.lookIn = Math.max(EVERY, EVERY_STEPS * dt);
   }
 
   // ---- what it does ------------------------------------------------------------------------
@@ -251,8 +258,8 @@ export class MotionMatch implements AnimatorMatch {
     this.push({ clip: play.piece.clip, time: play.time, age: 0, fade: Math.min(this.blend, Math.max(FADES_IN, long * FADED_AFTER)), at: play.at });
   }
 
-  private push(part: Part): void {
-    this.parts.push(part);
+  private push(part: Omit<Part, 'pace'>): void {
+    this.parts.push({ ...part, pace: this.newest.pace });
     if (this.parts.length > MATCH_PARTS) this.parts.shift();
     this.taken += 1;
   }
@@ -290,14 +297,14 @@ export class MotionMatch implements AnimatorMatch {
     this.use = this.usedNow(0);
     this.play = this.begun(this.use, null);
     if (this.play !== null) {
-      this.parts = [{ clip: this.play.piece.clip, time: this.play.time, age: Infinity, fade: this.blend, at: this.play.at }];
+      this.parts = [{ clip: this.play.piece.clip, time: this.play.time, age: Infinity, fade: this.blend, pace: 1, at: this.play.at }];
       return;
     }
     const search = frames.search(this.use) ?? frames.search('stand')!;
     this.lookAhead(1);
     search.want(this.wanted, null, this.ahead);
     const at = frames.whereIs(search.nearest(this.wanted, Infinity, path.pushed)?.frame ?? 0);
-    this.parts = [{ clip: at.clip, time: at.time, age: Infinity, fade: this.blend, at: null }];
+    this.parts = [{ clip: at.clip, time: at.time, age: Infinity, fade: this.blend, pace: 1, at: null }];
   }
 
   /** Describe the path ahead as clips at `rate` times their speed are to go it: over the ground as seen from the body, or across the wall it holds on to. */
@@ -378,6 +385,7 @@ export class MotionMatch implements AnimatorMatch {
     const { frames, path } = this;
     const weights = this.weights();
     const played = dt * rate;
+    this.rate = rate;
     // A little faster or slower when the object is: only while both go somewhere.
     const plain = this.ownStep(played, weights);
     const legs = frames.legs * path.scale;
@@ -390,10 +398,13 @@ export class MotionMatch implements AnimatorMatch {
     this.parts.forEach((p, i) => {
       const { assetId, clip, duration, loops, goes } = frames.clips[p.clip]!;
       const from = p.time;
+      p.pace = 0;
       if (this.play !== null && p === this.newest) {
         if (played > 0) this.time(p, this.play, dt);
+        p.pace = Math.max(0, p.time - from) / dt;
       } else if (goes !== 'once') {
-        const to = from + played * (goes === 'wall' ? this.holdPace(p, played) : this.keepUp);
+        p.pace = rate * (goes === 'wall' ? this.holdPace(p, played) : this.keepUp);
+        const to = from + dt * p.pace;
         p.time = loops ? to % duration : Math.min(to, duration);
       }
       p.age += played;
@@ -485,6 +496,15 @@ export class MotionMatch implements AnimatorMatch {
     });
   }
 
+  comes(): ReturnType<AnimatorMatch['comes']> {
+    const { time, pace, age, fade, clip } = this.newest;
+    const { assetId, clip: name, duration, loops } = this.frames.clips[clip]!;
+    return {
+      clip: { assetId, clip: name, time, weight: 1, ...(pace > 0 ? { rate: pace, length: duration, ...(loops ? { loops } : {}) } : {}) },
+      in: this.parts.length > 1 && this.rate > 0 ? (fade - age) / this.rate : 0,
+    };
+  }
+
   played(): ReturnType<AnimatorMatch['played']> {
     return this.last;
   }
@@ -494,14 +514,14 @@ export class MotionMatch implements AnimatorMatch {
     this.body.z += z;
   }
 
-  /** The root bone's own translation and rotation: the parts' mixed, with the body where it is about the object. */
-  root(): ReturnType<AnimatorMatch['root']> {
+  /** The root bone's own translation and rotation: the parts' mixed (`ahead`: the newest one's by itself), with the body where it is about the object. */
+  root(ahead?: number): ReturnType<AnimatorMatch['root']> {
     const { frames, path } = this;
-    const weights = this.weights();
+    const weights = ahead === undefined ? this.weights() : [1];
     const sum = [0, 0, 0, 0, 0, 0, 0];
     const one = [0, 0, 0, 0, 0, 0, 0];
-    this.parts.forEach((p, i) => {
-      frames.rootAt(p.clip, p.time, one);
+    (ahead === undefined ? this.parts : [this.newest]).forEach((p, i) => {
+      frames.rootAt(p.clip, ahead === undefined ? p.time : this.timeIn(p, ahead), one);
       if (p.at !== null) about(one, p.at);
       const same = sum[3]! * one[3]! + sum[4]! * one[4]! + sum[5]! * one[5]! + sum[6]! * one[6]!;
       for (let k = 0; k < 7; k += 1) sum[k]! += (k >= 3 && same < 0 ? -1 : 1) * one[k]! * weights[i]!;
@@ -511,6 +531,14 @@ export class MotionMatch implements AnimatorMatch {
     const n = 1 / Math.hypot(sum[3]!, sum[4]!, sum[5]!, sum[6]!);
     const turned = turn(off.yaw, sum[3]! * n, sum[4]! * n, sum[5]! * n, sum[6]! * n);
     return { node: frames.root, ...frames.underParent([at.x, sum[1]!, at.z, ...turned]) };
+  }
+
+  /** Where a part is `ahead` seconds from now. (A move made once goes with the object, in the clip as well.) */
+  private timeIn({ clip, time, pace, at }: Part, ahead: number): number {
+    if (at !== null) return time;
+    const { duration, loops } = this.frames.clips[clip]!;
+    const to = time + pace * ahead;
+    return loops ? to % duration : Math.min(to, duration);
   }
 
   /** How far the body is from the object (metres) and turned from it (radians). */
