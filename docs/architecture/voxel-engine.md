@@ -196,7 +196,8 @@ page in the same commit.
   over), at most `WALK_QUERY_WAIT_SERVES` serves, after which it answers on what is made with `stale: true`; chunks not
   loaded are never waited for (past them the answer is `unknown`, never `unreachable`). With structure grids, each grid
   keeps a walk graph of its own in its own frame (exact floors, stairs and doors), the world's walker is blocked by the
-  grids' stamps and stands nowhere inside a footprint, and **links** join a grid's standable cell to the nearest world
+  grids' stamps and stands nowhere inside a footprint (a section with the stamps over it is kept until its own result
+  or its chunk's structure classes change, `walk-graph-stamp.ts`), and **links** join a grid's standable cell to the nearest world
   one a step away for each footprint span (both ends fit it, the way between read in the grid's own cells and the
   world's; a wider walker's reach a little longer: doorsteps, foundation edges), made again with either side's chunk
   (`walk-graph-links.ts`); a path between graphs takes the cheapest of the best three doors' legs, each graph's own
@@ -1196,7 +1197,7 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   node, an earlier edit still waits for waits for that edit's swap, and what was dug meanwhile goes together in the
   next, so digging without a pause shows each swap and throws no result away. No swap shows part of an edit: edits
   that share a section go or wait together, what an update had no time left to send goes out before the next edit writes
-  there, and a waiting edit goes along with any other rebuild of a section it reaches.
+  there, and a waiting edit goes along with any other rebuild of a section it reaches. They keep no undo record.
 - **Collision** is on its own path round moving bodies; a **coarse floor** from the 2 m data stops anything
   falling through when fine collision is late. Each floor corner is the mean of the four coarse tops round it where
   they span at most a coarse cell (2 m), else the highest (a cliff's edge). A column hands its floor over when the
