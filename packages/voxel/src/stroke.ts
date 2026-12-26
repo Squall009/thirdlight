@@ -7,7 +7,7 @@
  * them. (Brush falloff, partial density at a stroke's rim and stamps come
  * with the edit commands; a stroke here writes whole cells.)
  */
-import { cellInWorld } from './coords';
+import { cellInWorld, type CellGrid } from './coords';
 import { checkVoxel, type VoxelRecord } from './record';
 
 /** What {@link applyStrokeCells} writes through: a store's single-cell write. */
@@ -44,6 +44,27 @@ export interface CellBox {
   maxX: number;
   maxY: number;
   maxZ: number;
+}
+
+/** A box of no cells: grown by the first box put into it. */
+export function emptyBox(): CellBox {
+  return { minX: Infinity, minY: Infinity, minZ: Infinity, maxX: -Infinity, maxY: -Infinity, maxZ: -Infinity };
+}
+
+/** Grows a box to hold the cells (x0, y0, z0) … (x1, y1, z1). */
+export function growBox(b: CellBox, x0: number, y0: number, z0: number, x1 = x0, y1 = y0, z1 = z0): void {
+  b.minX = Math.min(b.minX, x0);
+  b.minY = Math.min(b.minY, y0);
+  b.minZ = Math.min(b.minZ, z0);
+  b.maxX = Math.max(b.maxX, x1);
+  b.maxY = Math.max(b.maxY, y1);
+  b.maxZ = Math.max(b.maxZ, z1);
+}
+
+/** A chunk's own cells (or a section's, on the grid of sections). */
+export function chunkCells(grid: CellGrid, cx: number, cy: number, cz: number): CellBox {
+  const s = grid.shift;
+  return { minX: cx << s, minY: cy << s, minZ: cz << s, maxX: ((cx + 1) << s) - 1, maxY: ((cy + 1) << s) - 1, maxZ: ((cz + 1) << s) - 1 };
 }
 
 /** Throws unless the stroke is well formed and inside the world. */

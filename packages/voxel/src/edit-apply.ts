@@ -36,7 +36,7 @@ import { changedFields, changeFeeds, DENSITY_FULL, heldWetness, isConstructionRo
 import { isGasRole, isMediumRole } from './role-traits';
 import type { StampResolver, StampShape } from './stamp-shape';
 import type { VoxelStoreCandidate } from './store';
-import type { CellBox } from './stroke';
+import { emptyBox, growBox, type CellBox } from './stroke';
 import { fillLeaks, type CellWrites, type FillLeak } from './water/body';
 import { FILL_OUTSIDE } from './water/level-fill';
 import { writeCells } from './water/write-cells';
@@ -173,19 +173,6 @@ interface Plan {
   readonly copy?: { readonly cmd: CopyEdit; readonly touched: readonly CellBox[]; readonly written: readonly CellBox[] };
 }
 
-function emptyBox(): CellBox {
-  return { minX: Infinity, minY: Infinity, minZ: Infinity, maxX: -Infinity, maxY: -Infinity, maxZ: -Infinity };
-}
-
-function grow(b: CellBox, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
-  b.minX = Math.min(b.minX, x0);
-  b.minY = Math.min(b.minY, y0);
-  b.minZ = Math.min(b.minZ, z0);
-  b.maxX = Math.max(b.maxX, x1);
-  b.maxY = Math.max(b.maxY, y1);
-  b.maxZ = Math.max(b.maxZ, z1);
-}
-
 /** What a stroke computed whole reads past the world's edge (the level fill's own mark for it). */
 const OUTSIDE = FILL_OUTSIDE;
 
@@ -272,7 +259,7 @@ function brushPlan(c: BrushEdit): Plan {
   const p = c.points;
   const box = emptyBox();
   // Cells whose centre lies within extent + half a cell of a dab.
-  for (let i = 0; i < p.length; i += 3) grow(box, Math.ceil(p[i]! - ex - 1), Math.ceil(p[i + 1]! - ey - 1), Math.ceil(p[i + 2]! - ez - 1), Math.floor(p[i]! + ex), Math.floor(p[i + 1]! + ey), Math.floor(p[i + 2]! + ez));
+  for (let i = 0; i < p.length; i += 3) growBox(box, Math.ceil(p[i]! - ex - 1), Math.ceil(p[i + 1]! - ey - 1), Math.ceil(p[i + 2]! - ez - 1), Math.floor(p[i]! + ex), Math.floor(p[i + 1]! + ey), Math.floor(p[i + 2]! + ez));
   const cover = (grid: ChunkGrid, cx: number, cy: number, cz: number): Cover | null => {
     const e = grid.edge;
     const x0 = cx * e;
@@ -309,7 +296,7 @@ function stampPlan(c: StampEdit, shape: StampShape): Plan {
     const wx = ox + k * (co * lx - si * lz);
     const wy = oy + k * ly;
     const wz = oz + k * (si * lx + co * lz);
-    grow(box, Math.floor(wx - 1), Math.floor(wy - 1), Math.floor(wz - 1), Math.floor(wx), Math.floor(wy), Math.floor(wz));
+    growBox(box, Math.floor(wx - 1), Math.floor(wy - 1), Math.floor(wz - 1), Math.floor(wx), Math.floor(wy), Math.floor(wz));
   }
   const cov = shape.coverage;
   // Nearest sample of the shape under the cell's centre, mapped back into the stamp's frame.
@@ -335,7 +322,7 @@ function listPlan(grid: ChunkGrid, cells: readonly number[], mode: EditMode, vox
     const x = cells[i]!;
     const y = cells[i + 1]!;
     const z = cells[i + 2]!;
-    grow(box, x, y, z, x, y, z);
+    growBox(box, x, y, z, x, y, z);
     const key = chunkKey(grid, x >> s, y >> s, z >> s);
     let list = byChunk.get(key);
     if (list === undefined) byChunk.set(key, (list = []));
@@ -404,7 +391,7 @@ function fillCover(cmd: FillEdit): Plan['cover'] {
 function copyPlan(cmd: CopyEdit): Plan {
   const { source, written } = copyBoxes(cmd);
   const box = emptyBox();
-  for (const b of written) grow(box, b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ);
+  for (const b of written) growBox(box, b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ);
   return { box, mode: 'place', smooth: false, copy: { cmd, touched: [written[0]!, source], written } };
 }
 

@@ -294,38 +294,38 @@ describe('streamer (workers, region files on disk)', () => {
   });
 
   it('rebuilds every derived result within R of an edit at a chunk corner, across chunk and region boundaries; refuses stale results', async () => {
-    // No time cap on aprons: every rebuild is sent in the one update, so the second edit finds them all in flight.
+    // No time cap on aprons: every rebuild is sent in the one update, so what comes after it finds them all in flight.
     const s = streamer(pool(2), { derive: true, deriveMs: 10_000 });
     const truth = copyOracle();
     s.setFocus(0, 40, 0);
     await s.settle();
     const before = new Map([...s.derivedChunks()].map((d) => [chunkKey(grid, d.cx, d.cy, d.cz), d.result.hash]));
     // A 3-cell box at the corner where 8 chunks meet (and four regions, and two stacks): R = 2 reaches all 8.
-    const corner = fill([-1, -1, -1], [1, 1, 1], 40);
-    s.edit(corner);
-    applyEdit({ store: () => truth }, corner);
+    s.edit(fill([-1, -1, -1], [1, 1, 1], 40));
+    // Start the rebuilds, then drop the edit before they answer: every section in flight is one the clear reaches, so
+    // each answer comes back stale whichever ones the pool sent first.
+    s.update();
+    expect(s.metrics().deriving).toBeGreaterThan(0);
+    s.clearOverlay();
+    for (let i = 0; i < 500 && s.metrics().deriving > 0; i++) await sleep(10);
+    await s.settle();
+    expect(s.counters.staleRefused).toBeGreaterThan(0);
+    expect(expectDerivedEqual(s, oracle)).toBeGreaterThan(30);
     const rebuilt = new Set<string>();
     s.on((e) => {
       if (e.type === 'derived') rebuilt.add(`${e.cx},${e.cy},${e.cz}`);
     });
-    // Start the rebuilds, then edit the same corner again before they answer: every section in flight is one the
-    // second edit reaches, so each answer comes back stale whichever ones the pool sent first. (An edit beside the
-    // corner reached only some of them, and the ones sent first were not always among those.)
-    s.update();
-    expect(s.metrics().deriving).toBeGreaterThan(0);
     const again = fill([-1, -1, -1], [0, 0, 0], 41);
     s.edit(again);
     applyEdit({ store: () => truth }, again);
-    for (let i = 0; i < 500 && s.metrics().deriving > 0; i++) await sleep(10);
     await s.settle();
-    expect(s.counters.staleRefused).toBeGreaterThan(0);
     for (const dx of [-1, 0]) for (const dy of [-1, 0]) for (const dz of [-1, 0]) expect(rebuilt.has(`${dx},${dy},${dz}`)).toBe(true);
     expect(expectChunksEqual(s, truth)).toBeGreaterThan(30);
     expect(expectDerivedEqual(s, truth)).toBeGreaterThan(30);
     // Chunks far from the edits kept their results.
     const after = new Map([...s.derivedChunks()].map((d) => [chunkKey(grid, d.cx, d.cy, d.cz), d.result.hash]));
     expect(after.get(chunkKey(grid, 2, 1, 2))).toBe(before.get(chunkKey(grid, 2, 1, 2)));
-    // The edits are in the overlay: the base still holds the files' content, so no chunk is dirty.
+    // The edit is in the overlay: the base still holds the files' content, so no chunk is dirty.
     expect(expectStoreEqual(s, s.store, oracle)).toBeGreaterThan(30);
     expect(s.tracker.isDirty({ grid: 0, key: chunkKey(grid, -1, -1, -1) })).toBe(false);
   });
@@ -505,7 +505,7 @@ describe('streamer (workers, region files on disk)', () => {
       // Fewer cells than the 4 whole chunks a whole-chunk derive rebuilds (4 · (32 / edge)³ sections).
       expect(want.length).toBeLessThan(4 * (32 / edge) ** 3);
 
-      // Two blasts in a row, the second before the first is shown: they merge and swap as one.
+      // Two blasts of one task that share sections: asked for together, they swap as one.
       const b1 = canonicalEditCommand({ v: 2, grid: 0, kind: 'brush', shape: 'sphere', size: [2, 2, 2], points: [20, 40, 20], mode: 'place', voxel: { material: 41, role: 5, wetness: 0 }, smooth: false });
       const b2 = canonicalEditCommand({ v: 2, grid: 0, kind: 'brush', shape: 'sphere', size: [2, 2, 2], points: [22, 40, 20], mode: 'place', voxel: { material: 42, role: 5, wetness: 0 }, smooth: false });
       swaps.length = 0;

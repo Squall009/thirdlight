@@ -1191,6 +1191,12 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   are held as one group (`stream-sections.ts`, a load group: no seams held, no `swap` reported) and the chunk is
   announced once all are in, so no draw shows it half built. Edits keep their split over the pool. Mip downsamples,
   level ≥ 1 node derives, seams and cover jobs are not cut (they have no sections; the plan's log names their cut).
+- **Edits of a running game** (`stream-edits.ts`) write their cells at once and are asked for together when the task
+  that made them ends: a step's hits on one place derive it once. An edit that reaches a section, or a drawn coarser
+  node, an earlier edit still waits for waits for that edit's swap, and what was dug meanwhile goes together in the
+  next, so digging without a pause shows each swap and throws no result away. No swap shows part of an edit: edits
+  that share a section go or wait together, what an update had no time left to send goes out before the next edit writes
+  there, and a waiting edit goes along with any other rebuild of a section it reaches.
 - **Collision** is on its own path round moving bodies; a **coarse floor** from the 2 m data stops anything
   falling through when fine collision is late. Each floor corner is the mean of the four coarse tops round it where
   they span at most a coarse cell (2 m), else the highest (a cliff's edge). A column hands its floor over when the

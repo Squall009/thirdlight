@@ -33,8 +33,9 @@
  * whose chunk was edited, reloaded or had a neighbour within R change
  * meanwhile is refused, and a reply for a cancelled or timed-out job is
  * ignored. Edits (on the main thread, or as `edit` jobs) bump the edited
- * chunks and invalidate every chunk within R of the edit, whose derived
- * results are then rebuilt in the `edit` lane.
+ * chunks; the derived results of everything within R of the edit are then
+ * rebuilt in the `edit` lane, a task's edits together and never over an
+ * earlier edit's that are still on their way (stream-edits.ts).
  *
  * A map eye ({@link VoxelStreamer.setMap}: a camera high over the world, the
  * editor's world map) lets the near field go: while it is set no chunk is
@@ -65,6 +66,7 @@
 import { frameSliceMs } from '@thirdlight/shared';
 
 import { StreamDetail } from './stream-detail';
+import { feedsLevels, StreamEdits } from './stream-edits';
 import { CollisionDerives, type CollisionEvent } from './stream-collision';
 import { CollisionPasses } from './collision-pass';
 import { copyCoverage, countGround, emptyCoverage, type GroundCoverage, type GroundQuery } from './stream-coverage';
@@ -72,7 +74,7 @@ import { checkRadius } from './apron';
 import type { JoinedChunk, JoinedDraw, JoinTimes } from './chunk-join';
 import type { SectionCollision } from './derived-collision';
 import { jobRadius, type AssemblyRuleSet } from './assembly';
-import { ALL_DERIVED_PARTS, DEFAULT_SAVED_FIELDS, DERIVED_PART, MATERIAL_AIR, type VoxelRecord } from './record';
+import { ALL_DERIVED_PARTS, DEFAULT_SAVED_FIELDS, MATERIAL_AIR, type VoxelRecord } from './record';
 import { payloadTransfer } from './chunk-wire';
 import type { PieceTable } from './piece-table';
 import { StreamPieces } from './stream-pieces';
@@ -94,13 +96,13 @@ import { createWorldStore, type PaletteStore } from './palette-store';
 import type { ChunkSource } from './region-source';
 import type { MismatchChoice, SaveChunk } from './save-file';
 import { stampShapeHash, type StampShape } from './stamp-shape';
-import type { CellBox } from './stroke';
+import { emptyBox, growBox, type CellBox } from './stroke';
 import type { DeriveOutput, EditInput, EditOutput } from './stream-job';
 import { StreamMips, type MipEvent } from './stream-mips';
 import type { LevelEvent } from './stream-lod';
 import type { SeamEvent } from './stream-seams';
 import type { LevelRings } from './lod-select';
-import { geometryParts, SectionDerives, type DeriveView, type SectionEvent } from './stream-sections';
+import { SectionDerives, type DeriveView, type SectionEvent } from './stream-sections';
 import { motionDistance2, readOrder, STREAM_PREFETCH_SECONDS, StreamReadPlan } from './stream-reads';
 import { checkRing, chunkDistance2, DEFAULT_LEVEL_RINGS, DEFAULT_STREAM_RING, mipRingsFor, type Focus, type MipRing, type StreamRing } from './stream-ring';
 import { chunkUndos, decodeUndoRecord } from './undo-store';
@@ -162,10 +164,10 @@ export interface VoxelStreamerOptions {
    */
   readonly deriveMsPerUpdate?: number;
   /**
-   * Main-thread milliseconds an update (or an edit) may spend building the
-   * jobs of an edit's rebuilds (default: the arbiter's `voxelEditDerive`
-   * slice): an edit is waited on, so its jobs go out first and get more room
-   * than streaming's.
+   * Main-thread milliseconds an update (or a task's edits, when no update
+   * comes with it) may spend building the jobs of edits' rebuilds (default:
+   * the arbiter's `voxelEditDerive` slice): an edit is waited on, so its
+   * jobs go out first and get more room than streaming's.
    */
   readonly editDeriveMsPerUpdate?: number;
   /**
@@ -276,13 +278,6 @@ const SETTLE_POLL_MS = 4;
 
 /** Main-thread ms an update may spend building derive jobs now (the option, else the frame arbiter's slice). */
 const deriveMsOf = (opts: VoxelStreamerOptions): number => opts.deriveMsPerUpdate ?? frameSliceMs('voxelDerive');
-
-/**
- * Whether a change feeding `parts` (DERIVED_PART bits) reaches the coarser levels and the fine far bricks: anything
- * but the liquid part alone (they draw no liquid and read it as air), the shader data included (a node wears the
- * material its surface shows).
- */
-const feedsLevels = (parts: number): boolean => geometryParts(parts) || (parts & DERIVED_PART.shader) !== 0;
 
 /** Fraction of the budget eviction brings the total down to, and below which loading resumes past the eviction horizon. */
 const EVICT_TO = 0.95;
@@ -475,6 +470,8 @@ export class VoxelStreamer {
   readonly collision: CollisionDerives | null;
   /** The objects whose whole prop cells give no collision ({@link setCollisionPass}). */
   private readonly passes = new CollisionPasses();
+  /** What edits feed, on its way to the derives (stream-edits.ts). */
+  private readonly edits: StreamEdits;
 
   constructor(opts: VoxelStreamerOptions) {
     this.opts = opts;
@@ -661,6 +658,7 @@ export class VoxelStreamer {
                 }
               },
               poke: () => this.poke(),
+              sending: () => this.edits.follow(),
               deriveNow: (cx, cy, cz) => this.detail.deriveNow(cx, cy, cz),
               seamHold: (groups, chunks, surfaces, ready) => this.mips?.holdEdit(groups, chunks, surfaces, ready) ?? null,
             },
@@ -756,6 +754,19 @@ export class VoxelStreamer {
     };
     this.far = opts.far !== undefined && opts.rules !== undefined ? new FarField(opts.far, { grid: this.grid, pool: opts.pool, jobId: () => opts.pool.nextJobId(), rules: opts.rules, fine: fineHost, indexed: () => fineLevelsChanged(this) }) : null;
     if (this.far?.fineNodes.wanted === true) setNearOnly(this, true);
+    this.edits = new StreamEdits({
+      grid: this.grid,
+      gridId: this.gridId,
+      tracker: this.tracker,
+      overlay: this.overlay,
+      derives: this.derives,
+      mips: this.mips,
+      far: this.far,
+      wrote: () => {
+        this.held.overlay = this.overlay.memoryBytes() + this.restoring.bytes;
+        this.poke();
+      },
+    });
     const merged = this.merged;
     this.pieces = new StreamPieces(
       {
@@ -828,7 +839,7 @@ export class VoxelStreamer {
       else this.restoring.put(chunkKey(this.grid, e.cx, e.cy, e.cz), e);
     }
     this.held.overlay = this.overlay.memoryBytes() + this.restoring.bytes;
-    this.settleRebuild(group);
+    this.edits.ask([group]);
     return group;
   }
 
@@ -843,7 +854,7 @@ export class VoxelStreamer {
       this.counters.mismatches++;
       this.emit({ type: 'mismatch', cx: e.cx, cy: e.cy, cz: e.cz, applied: out.applied });
     }
-    if (group !== 0) this.rebuildOverrides(e, group);
+    if (group !== 0) this.edits.overrides(e, group);
     return out.baseNow;
   }
 
@@ -1029,6 +1040,8 @@ export class VoxelStreamer {
 
   /** One planning step (see the file comment); cheap when the focus stays in its chunk. */
   update(): void {
+    // Before anything streamed: an edit is waited on.
+    const editMs = this.edits.send();
     if (this.map !== null) return this.mapUpdate();
     const t0 = performance.now();
     this.tick++;
@@ -1106,7 +1119,7 @@ export class VoxelStreamer {
         this.mips.pending(false);
       farRoomFloor = visibleBusy ? Infinity : Math.floor(this.opts.pool.capacity * FAR_DERIVE_ROOM_RESERVE_SHARE);
     }
-    this.derives?.request(deriveMs, false, farRoomFloor);
+    this.derives?.request(deriveMs, false, farRoomFloor, editMs);
     this.mips?.request(deriveMs);
     // The far field selects from the focus too; its jobs go last in the pool.
     this.far?.setEye(this.focus.x, this.focus.y, this.focus.z, { radius: this.ring.loadRadius, height: this.ring.loadHeight, drawn: (cx, cy, cz) => nearDrawn(this.mips, cx, cy, cz, () => this.chunks.get(chunkKey(this.grid, cx, cy, cz))?.phase === 'resident') });
@@ -1176,6 +1189,7 @@ export class VoxelStreamer {
    * moves: how a host streaming many grids skips a grid's update.
    */
   idle(quiet = false): boolean {
+    if (this.edits.pending) return false;
     // Under a map eye nothing is asked and nothing held: idle once the reads already out have come back.
     if (this.map !== null) return this.source.reads === 0 && this.chunks.size === 0;
     if (quiet) {
@@ -1284,47 +1298,20 @@ export class VoxelStreamer {
   }
 
   /**
-   * After an edit changed `changed` in the overlay: move their input stamps
-   * (jobs reading them are stale; they do not become dirty, the base is
-   * unchanged), recount the overlay, and rebuild what the changed fields
-   * feed in the edit's group: the shader data alone of the sections within
-   * the shader border of `box` when only material or wetness changed (and
-   * the sections holding `box` whole when the paint moved cells to another
-   * kit's pieces), else every section within R of `box`. The jobs go out at once (an edit is
-   * waited on), and the group swaps when all are back.
-   */
-  private afterEdit(changed: readonly ChunkCoord[], box: CellBox, parts: number): number {
-    for (const ch of changed) this.tracker.invalidated(jobRef(this, ch));
-    this.held.overlay = this.overlay.memoryBytes();
-    const d = this.derives;
-    if (d === null) return 0;
-    const group = d.newGroup();
-    if (changed.length > 0) {
-      d.invalidate(box, 'edit', parts, group);
-      if (feedsLevels(parts)) {
-        this.mips?.changed(changed, box, group);
-        this.far?.fineNodes.changed(changed, true);
-      }
-    }
-    d.request(deriveMsOf(this.opts), true);
-    // The drawn nodes the edit changed swap with it: their rebuilds go out now, in the edit lane.
-    this.mips?.advanceEdits();
-    d.settleGroup(group);
-    return group;
-  }
-
-  /**
    * Applies an edit command to the overlay on the main thread (small
    * strokes: tens of µs). Every chunk it can touch must be resident, else
    * it is refused before any write; every section within R of the edit (or
    * within the shader border, for a material or wetness change) is rebuilt
-   * in the edit lane. Reads see the edit at once; the rebuilt sections swap
-   * in together (the `swap` event naming `group`).
+   * in the edit lane, with those of the task's other edits (stream-edits.ts).
+   * Reads see the edit at once; the rebuilt sections swap in together (the
+   * `swap` event naming `group`).
    */
   edit(cmd: VoxelEditCommand, stamps?: readonly { readonly id: string; readonly shape: StampShape }[]): EditOutcome & { readonly group: number } {
     const resolve = resolver(stamps);
+    const box = editBounds(this.grid, cmd, resolve);
+    this.edits.before(box);
     const outcome = applyEdit({ store: (g) => (g === this.gridId ? this.overlay : undefined) }, cmd, { stamps: resolve, loaded: (g, cx, cy, cz) => g === this.gridId && this.isResident(cx, cy, cz) });
-    const group = this.afterEdit(outcome.chunks, editBounds(this.grid, cmd, resolve), this.pieces.feeds(outcome.parts, outcome.materialSwaps));
+    const group = this.edits.changed(outcome.chunks, box, this.pieces.feeds(outcome.parts, outcome.materialSwaps));
     return { ...outcome, group };
   }
 
@@ -1335,13 +1322,16 @@ export class VoxelStreamer {
    * resident (the caller read the cells from it).
    */
   editCells(writes: CellWrites): { readonly cells: number; readonly group: number } {
+    const box = emptyBox();
     for (let i = 0; i < writes.cells.length; i += 3) {
       const s = this.grid.shift;
       if (!this.isResident(writes.cells[i]! >> s, writes.cells[i + 1]! >> s, writes.cells[i + 2]! >> s)) throw new EditRefused('chunk_not_loaded', `cell (${writes.cells[i]}, ${writes.cells[i + 1]}, ${writes.cells[i + 2]}) is not loaded`);
+      growBox(box, writes.cells[i]!, writes.cells[i + 1]!, writes.cells[i + 2]!);
     }
+    this.edits.before(box);
     const done = writeCells(this.overlay, this.gridId, writes);
     if (done.cells === 0) return { cells: 0, group: 0 };
-    const group = this.afterEdit(done.chunks, done.box!, this.pieces.feeds(done.parts, done.materialSwaps));
+    const group = this.edits.changed(done.chunks, done.box!, this.pieces.feeds(done.parts, done.materialSwaps));
     return { cells: done.cells, group };
   }
 
@@ -1369,13 +1359,15 @@ export class VoxelStreamer {
       this.counters.staleRefused++;
       return { status: 'superseded', message: 'a chunk changed while the edit ran' };
     }
+    const box = editBounds(this.grid, cmd, resolve);
+    this.edits.before(box);
     const changed: ChunkCoord[] = [];
     for (const ch of o.output.chunks) {
       const { cx, cy, cz } = ch.chunk;
       this.merged.adoptEdited(cx, cy, cz, ch.payload);
       changed.push({ cx, cy, cz });
     }
-    const group = this.afterEdit(changed, editBounds(this.grid, cmd, resolve), this.pieces.feeds(o.output.parts, o.output.materialSwaps));
+    const group = this.edits.changed(changed, box, this.pieces.feeds(o.output.parts, o.output.materialSwaps));
     return { status: 'done', cells: o.output.cells, undo: chunkUndos(decodeUndoRecord(this.grid, o.output.undo)), group };
   }
 
@@ -1492,45 +1484,12 @@ export class VoxelStreamer {
    */
   clearOverlay(settle = true): number {
     const group = this.derives?.newGroup() ?? 0;
-    for (const c of this.overlay.changedChunks()) if (this.isResident(c.cx, c.cy, c.cz)) this.rebuildOverrides(c, group);
+    for (const c of this.overlay.changedChunks()) if (this.isResident(c.cx, c.cy, c.cz)) this.edits.overrides(c, group);
     this.overlay.clear();
     this.restoring.clear();
     this.held.overlay = 0;
-    if (settle) this.settleRebuild(group);
+    if (settle) this.edits.ask([group]);
     return group;
-  }
-
-  /** Invalidates a resident chunk's jobs and rebuilds, in `group`, the sections around the cells it overrides (bounded by them, as for an edit). */
-  private rebuildOverrides(c: ChunkCoord, group: number): void {
-    const o = this.overlay.chunkOverrides(c.cx, c.cy, c.cz);
-    if (o === null) return;
-    this.tracker.invalidated(jobRef(this, c));
-    const g = this.grid;
-    const s = g.shift;
-    const box = { minX: Infinity, minY: Infinity, minZ: Infinity, maxX: -Infinity, maxY: -Infinity, maxZ: -Infinity };
-    for (let k = 0; k < o.count; k++) {
-      const i = o.cells[k]!;
-      const x = (c.cx << s) | (i >>> (s << 1));
-      const y = (c.cy << s) | (i & g.mask);
-      const z = (c.cz << s) | ((i >>> s) & g.mask);
-      box.minX = Math.min(box.minX, x);
-      box.minY = Math.min(box.minY, y);
-      box.minZ = Math.min(box.minZ, z);
-      box.maxX = Math.max(box.maxX, x);
-      box.maxY = Math.max(box.maxY, y);
-      box.maxZ = Math.max(box.maxZ, z);
-    }
-    this.derives?.invalidate(box, 'edit', ALL_DERIVED_PARTS, group);
-    this.mips?.changed([c], box, group);
-    this.far?.fineNodes.changed([c], true);
-  }
-
-  private settleRebuild(group: number): void {
-    const d = this.derives;
-    if (d === null) return;
-    d.request(deriveMsOf(this.opts), true);
-    this.mips?.advanceEdits();
-    d.settleGroup(group);
   }
 
   /**
