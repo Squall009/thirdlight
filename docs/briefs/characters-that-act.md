@@ -51,15 +51,16 @@ and the samples' scripts are written to be read, changed and taken along.
 
 ### 1. A way through any level (2026-12-26)
 
-`ctx.nav` leads through the shooter sample's level, which was built without a thought of it: 143 solid bodies on 36 × 48 m,
-containers one gets into, stairs to a gangway, a hole to crawl through, sandbags. The picture of its floors and thirty ways
-through it was looked at; every way goes round what stands there and through every door.
+`ctx.nav` leads through the shooter sample's level, which was built without a thought of it: 143 solid bodies on 30 × 42 m,
+walls with doorways, a low opening and a crawl way, crates, sandbags, barriers, containers and a shelter. The picture of its
+floors and sixty ways between places picked at random was looked at: each goes round what stands there and through the
+doorways, and where only a hole to crawl through joins two places it ends as near as somebody upright gets.
 
 | What | Measured in the simulation here (one CPU core of a build machine) |
 |---|---|
 | First answer in that level | after about 60 steps (half a second) |
 | Most work in one step, the program's code still cold | 3.9 ms; warm 0.1 to 0.3 ms |
-| 60 ways asked for in one step | all answered 187 steps later |
+| 60 ways asked for in one step | all answered 80 to 190 steps later |
 | A field of 60 × 60 m with a thousand crates | first answer after 170 steps at 60 Hz |
 | A level at rest, nobody asking | nothing |
 
