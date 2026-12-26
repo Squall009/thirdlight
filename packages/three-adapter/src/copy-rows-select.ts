@@ -13,7 +13,8 @@
  * 2. **Outputs**: each list's two counts kept for the frame's draws (the
  *    counters zeroed for the next frame).
  * 3. **Rows**: each table row a list feeds gets its indirect arguments: the
- *    view's (the copies in view) and the other cameras' (every copy listed).
+ *    view's (the copies in view) and the other cameras' (every copy listed),
+ *    each as its own mesh draws them and as its merged group does.
  *    On the depth pyramid's path the table's own dispatches then compact the
  *    view's lists by last frame's visibility and by the pyramid.
  */
@@ -26,6 +27,7 @@ import { COPY_FADE_FULL, COPY_GONE_FULL, copyGoneSteps, copySphereCentre } from 
 import { coverShareSteps } from './cover-placement';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
+import { writeRowArgs } from './occlusion-dispatches';
 
 const TSL: N = TSLTyped;
 
@@ -109,16 +111,18 @@ export interface SelectView {
   readonly outputCount: N;
 }
 
-/** The table's row layout as the rows pass reads it (`occlusion-instances.ts` owns it). */
+/** The table's row layout as the rows pass reads it (`occlusion-dispatches.ts` owns it). */
 export interface SelectTableLayout {
   readonly stride: number;
   readonly argsStride: number;
   readonly argsOther: number;
+  readonly argsPooled: number;
   readonly flagSelected: number;
   readonly flagNonIndexed: number;
   readonly outputField: number;
-  readonly baseVertexField: number;
+  readonly pooledBaseVertexField: number;
   readonly firstInstanceField: number;
+  readonly pooledFirstField: number;
 }
 
 /**
@@ -294,18 +298,18 @@ export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTabl
         const cap = table.element(row.add(2)).toVar();
         table.element(row.add(1)).assign(TSL.min(front, cap));
         const all = front.add(counts.element(out.add(1)));
-        const count = table.element(row.add(4)).toVar();
-        const first = table.element(row.add(5)).toVar();
-        const baseVertex = table.element(row.add(t.baseVertexField)).toVar();
-        const firstInstance = table.element(row.add(t.firstInstanceField)).toVar();
-        const nonIndexed = flags.bitAnd(t.flagNonIndexed).notEqual(0);
+        const field = (i: number): N => table.element(row.add(i)).toVar();
+        const drawn = {
+          count: field(4),
+          first: field(5),
+          pooledFirst: field(t.pooledFirstField),
+          pooledBaseVertex: field(t.pooledBaseVertexField),
+          firstInstance: field(t.firstInstanceField),
+          nonIndexed: flags.bitAnd(t.flagNonIndexed).notEqual(0),
+        };
         const a = r.mul(t.argsStride).toVar();
         for (const [at, n] of [[0, front], [t.argsOther, all]] as const) {
-          args.element(a.add(at)).assign(count);
-          args.element(a.add(at + 1)).assign(TSL.min(n, cap));
-          args.element(a.add(at + 2)).assign(first);
-          args.element(a.add(at + 3)).assign(TSL.select(nonIndexed, firstInstance, baseVertex));
-          args.element(a.add(at + 4)).assign(TSL.select(nonIndexed, TSL.uint(0), firstInstance));
+          writeRowArgs(args, a.add(at).toVar(), t.argsPooled, { ...drawn, instances: TSL.min(n, cap).toVar() });
         }
       });
     });

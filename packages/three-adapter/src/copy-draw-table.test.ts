@@ -26,22 +26,12 @@ import { copySelectKernels } from './copy-rows-select';
 import { COPY_ROW_KEY, COPY_ROW_TINT_KEY, COPY_ROWS_ATTRIBUTE, installCopyRows, rowsPlacement, type CopyRowDraw } from './copy-rows-draw';
 import { COVER_DRAW_KEY, installCoverPlacement } from './cover-gpu';
 import { LodTuning } from './lod-switch';
+import { COPY_ROWS_LAYOUT as LAYOUT } from './occlusion-dispatches';
 import { InstanceOcclusion } from './occlusion-instances';
 import { rowMergeFromUrl, selectCopyMergedPath, type CopyMergedPath } from './occlusion-instances-rule';
 import { RangeAllocator } from './range-allocator';
 import { computeWgsl, litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { kernelsOf } from './two-pass-fixture';
-
-const LAYOUT = {
-  stride: 12,
-  argsStride: 15,
-  argsOther: 10,
-  flagSelected: 32,
-  flagNonIndexed: 256,
-  outputField: 7,
-  baseVertexField: 9,
-  firstInstanceField: 10,
-};
 
 function makeHost(initial = 4096): CopyRowsHost {
   const alloc = new RangeAllocator(initial);
@@ -195,12 +185,12 @@ describe('per-draw table and range space', () => {
     table.setRowParams(r0, { shrinkReach: 42.5 });
     assertMirrors(r0);
 
-    // Change 5: geometry pool placement (firstIndex / baseVertex) updated.
-    table.setRowParams(r0, { firstIndex: 12, baseVertex: 100 });
-    expect(table.drawTable.readRow(r0.tableIndex).firstIndex).toBe(12);
-    expect(table.drawTable.readRow(r0.tableIndex).baseVertex).toBe(100);
-    expect(table.drawTable.readStaticArgs(r0.tableIndex).first).toBe(12);
-    expect(table.drawTable.readStaticArgs(r0.tableIndex).baseVertex).toBe(100);
+    // Change 5: what it draws of its geometry updated, in its own buffers and in its pool's.
+    table.setRowParams(r0, { firstIndex: 12, indexCount: 6 });
+    const own = table.drawTable.readStaticArgs(r0.tableIndex);
+    const pooled = table.drawTable.readStaticArgs(r0.tableIndex, true);
+    expect([own.first, own.count, own.baseVertex]).toEqual([12, 6, 0]);
+    expect([pooled.first, pooled.count, pooled.baseVertex]).toEqual([r0.poolLease!.indexOffset + 12, 6, r0.poolLease!.baseVertex]);
 
     // Change 6: set hidden (unplaced) clears listBase, copiesFirst, state, output, range.
     shown = false;
@@ -280,7 +270,7 @@ describe('per-draw table and range space', () => {
 
     const dt = new CopyDrawTable({ compute: () => undefined } as never, 'first-instance');
     const idx = dt.allocRow();
-    expect(() => dt.writeStaticArgs(idx, 36, 9, 0, 0, 0, true, 8)).toThrow(/exceeds row cap/);
+    expect(() => dt.writeStaticArgs(idx, { cap: 8, firstIndex: 0, indexCount: 36, indexed: true, pooledFirst: 0, pooledBaseVertex: 0 }, 9, 0)).toThrow(/exceeds row cap/);
     dt.dispose();
 
     // Static-only set: drawn() === false, castsStatic() === true.
@@ -458,7 +448,8 @@ describe('per-draw table WGSL', () => {
       bend: 1,
       shrinkReach: 0,
       firstIndex: 0,
-      baseVertex: 0,
+      pooledFirst: 0,
+      pooledBaseVertex: 0,
       indexCount: 6,
       indexed: true,
       placed: true,
@@ -478,7 +469,8 @@ describe('per-draw table WGSL', () => {
       shrinkReach: 0,
       color: [0.25, 0.5, 0.75],
       firstIndex: 0,
-      baseVertex: 0,
+      pooledFirst: 0,
+      pooledBaseVertex: 0,
       indexCount: 6,
       indexed: true,
       placed: true,
@@ -607,7 +599,7 @@ describe('per-draw table WGSL', () => {
     const u32 = (n: number): StorageBufferAttribute => new StorageBufferAttribute(new Uint32Array(n), 1);
     const f32 = (n: number): StorageBufferAttribute => new StorageBufferAttribute(new Float32Array(n), 1);
     const sel = copySelectKernels(
-      { matrices: h.matrices, spheres: h.spheres, visible: h.visible, slots: h.slots, data: u32(64), floats: f32(64), tally: u32(16), counts: u32(16), table: u32(12 * 16), args: u32(15 * 16) },
+      { matrices: h.matrices, spheres: h.spheres, visible: h.visible, slots: h.slots, data: u32(64), floats: f32(64), tally: u32(16), counts: u32(16), table: u32(LAYOUT.stride * 16), args: u32(LAYOUT.argsStride * 16) },
       {
         eye: TSL.uniform(new THREE.Vector3()),
         planes: TSL.uniformArray(Array.from({ length: 6 }, () => new THREE.Vector4())),
@@ -693,7 +685,8 @@ describe('per-draw table WGSL', () => {
       shrinkReach: 0,
       local: new THREE.Matrix4().elements,
       firstIndex: 0,
-      baseVertex: 0,
+      pooledFirst: 0,
+      pooledBaseVertex: 0,
       indexed: true,
       placed: true,
       staticAll: true,
@@ -747,7 +740,8 @@ describe('per-draw table WGSL', () => {
         shrinkReach: 0,
         local: new THREE.Matrix4().elements,
         firstIndex: 0,
-        baseVertex: 0,
+        pooledFirst: 0,
+        pooledBaseVertex: 0,
         indexed: true,
         placed: true,
         staticAll: false,
@@ -786,7 +780,8 @@ describe('per-draw table WGSL', () => {
         shrinkReach: 0,
         local: new THREE.Matrix4().elements,
         firstIndex: 0,
-        baseVertex: 0,
+        pooledFirst: 0,
+        pooledBaseVertex: 0,
         indexed: true,
         placed: true,
         staticAll: false,
