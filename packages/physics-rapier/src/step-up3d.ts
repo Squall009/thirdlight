@@ -1,7 +1,8 @@
 /**
  * Stepping a 3D character up a step it walks into, the two ways the port
- * does it: it lifts it onto the step at once, or (the arcade rule) rides it
- * up over the step's edge.
+ * does it: it goes on at the step's height at once, its body following over
+ * the edge without losing any of its way, or (the arcade rule) it rides up
+ * over the edge and loses speed doing so.
  *
  * Whether it can stand on what it walked into is looked for the way the step
  * faces, not the way the character goes: one that comes at a slant slides
@@ -14,18 +15,26 @@ import type { PhysicsInitConfig3D, PhysicsVec3 } from '@thirdlight/runtime';
 
 import { STEP_FOOT, STEP_PUSH_EPS, STEP_ROOM, STEP_STOPPED } from './constants';
 import { sweepFrom } from './settle3d';
+import type { WallLine, WallWalk } from './wall-slide';
 
 const IDENTITY_Q = { x: 0, y: 0, z: 0, w: 1 };
 
-/** A step-up in progress: the level way onto the step (unit), how high the step is (m) and how many steps of the world it has taken so far. */
+/**
+ * A step-up in progress: the level way onto the step (unit) and where along
+ * it the step's edge is, how high the step is (m), how many steps of the
+ * world it has taken so far, and how far under the height it is lifted to
+ * its body is (m).
+ */
 export interface Stepping {
   readonly x: number;
   readonly z: number;
+  readonly edge: number;
   readonly rise: number;
   steps: number;
+  under: number;
 }
 
-/** What stepping reads of a character: its capsule, its own Rapier controller, its tuning, radius and centre offset, where it is and whether it is just being lifted onto a step. */
+/** What stepping reads of a character: its capsule, its own Rapier controller, its tuning, radius and centre offset, where it is, whether it is just being lifted onto a step, and the walls it goes along (which it keeps up to date meanwhile). */
 export interface StepBody {
   readonly collider: RAPIER.Collider;
   readonly controller: RAPIER.KinematicCharacterController;
@@ -33,6 +42,7 @@ export interface StepBody {
   readonly shape: { readonly radius: number; readonly halfHeight: number; readonly offset: PhysicsVec3 };
   readonly position: PhysicsVec3;
   readonly stepping: Stepping | null;
+  beside: readonly WallLine[] | null;
 }
 
 /** A wall a character's sweep met: its unit normal (toward the character) and what it belongs to. */
@@ -67,23 +77,30 @@ interface Way {
  * The step-ups of a world. `at` places a character's centre at its origin
  * plus offset, `filter` is the sweeps' collider filter now (it changes with
  * the characters a world holds), `walkableUnder` whether the floor straight
- * under a point is walkable, at most `below` metres under its feet, `kicks`
- * whether its feet kick a collider on, and `maxSteps` how many steps of the
- * world a step-up may take.
+ * under a point is walkable, at most `below` metres under its feet, `slide`
+ * where a level way from a point ends beside walls and `held` a sweep from it
+ * taken back from the walls it went along (wall-slide.ts), `kicks` whether
+ * its feet kick a collider on, and `maxSteps` how many steps of the world a
+ * step-up may take.
  */
 export function createStepUp<B extends StepBody>(deps: {
   world: () => RAPIER.World;
   at: (b: B, p: PhysicsVec3) => PhysicsVec3;
   filter: () => ((c: RAPIER.Collider) => boolean) | undefined;
   walkableUnder: (b: B, p: PhysicsVec3, below?: number) => boolean;
+  slide: (b: B, p: PhysicsVec3, by: PhysicsVec3) => WallWalk | 'open' | 'other';
+  held: (b: B, p: PhysicsVec3, swept: PhysicsVec3) => PhysicsVec3;
   kicks: (b: B, c: RAPIER.Collider) => boolean;
   maxSteps: number;
 }): {
   stepUp: (b: B, walk: StepWalk, standing: boolean) => SteppedUp | null;
   stepsUp: (b: B, toward: PhysicsVec3, gap: number) => boolean;
   onTop: (b: B, p: PhysicsVec3, rise: number) => boolean;
+  levelWay: (b: B, p: PhysicsVec3, by: PhysicsVec3, sweep: () => PhysicsVec3) => PhysicsVec3;
+  liftedFrom: (b: B) => PhysicsVec3;
+  overEdge: (b: B, from: PhysicsVec3, move: PhysicsVec3) => PhysicsVec3;
 } {
-  const { world, at, filter, walkableUnder, kicks, maxSteps } = deps;
+  const { world, at, filter, walkableUnder, slide, held, kicks, maxSteps } = deps;
   const stepLiftOf = (b: B): number => (b.tuning.autostep ? (b.tuning.autostepHeight ?? 0.25) : 0);
 
   /** Whether a character lifted by `rise` to `p` has the step's top under its centre (nearer than the ground it came from). */
@@ -116,10 +133,10 @@ export function createStepUp<B extends StepBody>(deps: {
   /** How far a character goes on until it is far enough over an edge `off` metres before its middle to stand on it. */
   const untilItStands = (b: B, off: number): number => Math.max(0, off - b.shape.radius * Math.sin(b.tuning.maxSlopeClimbRad));
 
-  /** The part of the way `by` that a capsule `radius` wide and as high as the character gets from where the character is at `p`, before it touches anything. */
+  /** The part of the way `by` that a capsule `radius` wide and as high as the character gets from where the character is at `p`, before it goes into anything (out of what it stands in, it goes). */
   const free = (b: B, radius: number, p: PhysicsVec3, by: PhysicsVec3): number => {
     const body = new RAPIER.Capsule(b.shape.halfHeight + b.shape.radius - radius, radius);
-    return world().castShape(at(b, p), IDENTITY_Q, by, body, 0, 1, true, undefined, undefined, b.collider, undefined, filter())?.time_of_impact ?? 1;
+    return world().castShape(at(b, p), IDENTITY_Q, by, body, 0, 1, false, undefined, undefined, b.collider, undefined, filter())?.time_of_impact ?? 1;
   };
 
   /**
@@ -146,7 +163,9 @@ export function createStepUp<B extends StepBody>(deps: {
     const { radius } = b.shape;
     const skin = b.tuning.offsetSkin;
     const stepLift = stepLiftOf(b);
-    const up = sweepFrom(b.controller, b.collider, at(b, from), at(b, b.position), { x: 0, y: stepLift + 2 * skin, z: 0 }, filter(), b.tuning.groundSnap).y;
+    const high = stepLift + 2 * skin;
+    const room = free(b, radius, from, { x: 0, y: high, z: 0 });
+    const up = room < 1 ? high * room - skin : high;
     if (!(up > 1e-3)) return null;
     const foot = radius * STEP_FOOT;
     const over = radius + 2 * skin;
@@ -161,9 +180,10 @@ export function createStepUp<B extends StepBody>(deps: {
       return rise > 1e-3 && rise <= stepLift + skin + 1e-6 && onTop(b, above(far, rise), rise) ? rise : null;
     };
     const rise = standsAt(on);
-    // High over the floor it came down on something beside it, on steep stairs the next one's edge: as near as it can stand, then.
     const near = way.edge + 1e-3;
-    return rise !== null && near < on && !walkableUnder(b, above(on, rise), 2 * skin) ? (standsAt(near) ?? rise) : rise;
+    if (near >= on || (rise !== null && walkableUnder(b, above(on, rise), 2 * skin))) return rise;
+    // It came down on something beside it, not on the floor under it (on steep stairs the next one's edge): as near as it can stand, then.
+    return standsAt(near) ?? rise;
   };
 
   /** The ways onto what a character walked into that is not a wall to it, where this step's move goes on into it by at least `least` metres. */
@@ -191,31 +211,69 @@ export function createStepUp<B extends StepBody>(deps: {
   };
 
   /**
+   * How far a character at `p` gets of the level way `by`: beside walls as
+   * they let it, before anything else as far as `sweep` says (which misses a
+   * wall it goes along now and then, and goes into it).
+   */
+  const levelWay = (b: B, p: PhysicsVec3, by: PhysicsVec3, sweep: () => PhysicsVec3): PhysicsVec3 => {
+    const end = slide(b, p, by);
+    if (end === 'open') return by;
+    if (end === 'other') return held(b, p, sweep());
+    b.beside = end.beside ?? b.beside;
+    return { x: end.x, y: 0, z: end.z };
+  };
+
+  /** Where a character goes on from: while it is lifted onto a step from the height it is lifted to, not from where its body rests. */
+  const liftedFrom = (b: B): PhysicsVec3 => (b.stepping === null ? b.position : { x: b.position.x, y: b.position.y + b.stepping.under, z: b.position.z });
+
+  /**
+   * What `move` from there is for its body: on its way up it is where its
+   * round bottom touches the step's edge, never lower than it was. So it goes
+   * up over the edge by and by, as it comes down over one, and stands on it
+   * when it stops halfway. (Worked out: a cast down along a wall it touches
+   * ends at once now and then.)
+   */
+  const overEdge = (b: B, from: PhysicsVec3, move: PhysicsVec3): PhysicsVec3 => {
+    const { stepping } = b;
+    const up = from.y + move.y - b.position.y;
+    if (stepping === null) return { x: move.x, y: up, z: move.z };
+    const round = b.shape.radius + b.tuning.offsetSkin;
+    const before = stepping.edge - (from.x + move.x) * stepping.x - (from.z + move.z) * stepping.z;
+    const under = before > 0 ? round - Math.sqrt(Math.max(0, round * round - before * before)) : 0;
+    stepping.under = Math.max(0, Math.min(under, up));
+    return { x: move.x, y: up - stepping.under, z: move.z };
+  };
+
+  /**
    * The port's own way up (Rapier's autostep missed risers above about
    * 0.15 m with a capsule, measured with rapier3d 0.20.0: a 0.2 m riser
    * blocked a walking capsule of radius 0.3 m whatever its minimum width):
    * a character that a step stopped, or took some of its way, is lifted by
-   * the step's height at once and has the rest of its way up there, then
-   * goes on at that height until its centre is over the top (`stepping`) —
-   * the rounded bottom of a capsule would otherwise slide back off the edge.
-   * On stairs it goes on from one step to the next the same way. A taller
-   * block or a wall is not climbed.
+   * the step's height and has the rest of its way up there, then goes on at
+   * that height until its centre is over the top (`stepping`) — the rounded
+   * bottom of a capsule would otherwise slide back off the edge. Its body
+   * follows on the edge (`overEdge`). On stairs it goes on from one step to
+   * the next the same way. A taller block or a wall is not climbed.
    */
   const liftUp = (b: B, walk: StepWalk): SteppedUp | null => {
-    const { before, commanded, swept } = walk;
-    const met = { x: before.x + swept.x, y: before.y + swept.y, z: before.z + swept.z };
+    const { before, commanded } = walk;
     // A push so slight that it would not get it far enough over an edge in the time a step-up may take goes along the step.
-    for (const way of waysOnto(b, walk, untilItStands(b, b.shape.radius + b.tuning.offsetSkin) / maxSteps)) {
+    const ways = waysOnto(b, walk, untilItStands(b, b.shape.radius + b.tuning.offsetSkin) / maxSteps);
+    if (ways.length === 0) return null;
+    const swept = held(b, before, walk.swept);
+    const met = { x: before.x + swept.x, y: before.y + swept.y, z: before.z + swept.z };
+    for (const way of ways) {
       const rise = stepProbe(b, met, way);
       if (rise === null) continue;
       const lifted = { x: met.x, y: met.y + rise, z: met.z };
       // Its own body has to get onto the edge as well (between two posts the narrower one passes).
       const far = untilItStands(b, way.edge) + b.tuning.offsetSkin;
       if (free(b, b.shape.radius, lifted, { x: way.x * far, y: 0, z: way.z * far }) < 1) continue;
-      const on = sweepFrom(b.controller, b.collider, at(b, lifted), at(b, before), { x: commanded.x - swept.x, y: 0, z: commanded.z - swept.z }, filter(), b.tuning.groundSnap);
+      const rest = { x: commanded.x - swept.x, y: 0, z: commanded.z - swept.z };
+      const on = levelWay(b, lifted, rest, () => sweepFrom(b.controller, b.collider, at(b, lifted), at(b, before), rest, filter(), b.tuning.groundSnap));
       const move = { x: swept.x + on.x, y: swept.y + rise + on.y, z: swept.z + on.z };
       const top = onTop(b, { x: before.x + move.x, y: before.y + move.y, z: before.z + move.z }, rise);
-      return { move, grounded: true, stepping: top ? null : { x: way.x, z: way.z, rise, steps: 0 } };
+      return { move, grounded: true, stepping: top ? null : { x: way.x, z: way.z, edge: met.x * way.x + met.z * way.z + way.edge, rise, steps: 0, under: 0 } };
     }
     return null;
   };
@@ -265,5 +323,5 @@ export function createStepUp<B extends StepBody>(deps: {
 
   /** A grounded character's move up the step that stopped it or took some of its way (null: there is none it gets up). `standing`: whether its sweep ended on the ground. */
   const stepUp = (b: B, walk: StepWalk, standing: boolean): SteppedUp | null => (b.tuning.autostepRide === true ? rideUp(b, walk) : standing ? liftUp(b, walk) : null);
-  return { stepUp, stepsUp, onTop };
+  return { stepUp, stepsUp, onTop, levelWay, liftedFrom, overEdge };
 }

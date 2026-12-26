@@ -29,13 +29,13 @@ const stairs = (n: number, rise: number, tread: number): StaticColliderSpec3D[] 
   Array.from({ length: n }, (_, i) => box(`stair-${i}`, [2 + i * tread, -0.5, -40], [i === n - 1 ? 40 : 2 + (i + 1) * tread, (i + 1) * rise, 40]));
 
 interface Walked {
-  readonly path: readonly { readonly x: number; readonly y: number; readonly z: number }[];
+  readonly path: readonly { readonly x: number; readonly y: number; readonly z: number; readonly grounded: boolean }[];
   /** Seconds from touching what stands at x = 2 to standing `height` over the floor (Infinity: never). */
   up(height: number): number;
 }
 
-/** Walk from (1, 0) for `seconds`, `deg` off the way along what stands at x = 2 (90: straight at it). */
-async function walk(statics: StaticColliderSpec3D[], deg: number, ride: boolean, seconds = 1.5, hz = 120): Promise<Walked> {
+/** Walk from (1, 0) for `seconds`, `deg` off the way along what stands at x = 2 (90: straight at it), at `pace` times its speed in each step. */
+async function walk(statics: StaticColliderSpec3D[], deg: number, ride: boolean, seconds = 1.5, hz = 120, pace = (_i: number): number => 1): Promise<Walked> {
   const made = await createPhysicsPort3D({
     character: { position: { x: 1, y: REST, z: 0 }, radius: 0.3, halfHeight: 0.6, offset: { x: 0, y: 0, z: 0 } },
     statics: [FLOOR, ...statics],
@@ -45,13 +45,14 @@ async function walk(statics: StaticColliderSpec3D[], deg: number, ride: boolean,
   if (!made.ok) throw new Error(JSON.stringify(made.error));
   const { port } = made;
   const a = (deg * Math.PI) / 180;
-  const path: { x: number; y: number; z: number }[] = [];
+  const path: { x: number; y: number; z: number; grounded: boolean }[] = [];
   let fall = G / hz;
   for (let i = 0; i < seconds * hz; i += 1) {
-    port.stageCharacterMove({ x: (SPEED * Math.sin(a)) / hz, y: fall / hz, z: (-SPEED * Math.cos(a)) / hz });
+    const across = (SPEED * pace(i)) / hz;
+    port.stageCharacterMove({ x: across * Math.sin(a), y: fall / hz, z: -across * Math.cos(a) });
     const r = port.step();
     fall = r.grounded ? G / hz : fall + G / hz;
-    path.push({ ...r.position });
+    path.push({ ...r.position, grounded: r.grounded });
   }
   port.dispose();
   const touched = path.findIndex((p) => p.x > 2 - 0.3 - 0.015);
@@ -71,12 +72,30 @@ describe('walking up steps', () => {
     for (const hz of [60, 120]) for (const deg of [90, 70, 45, 15]) {
       const free = last(await walk([], deg, false, 1.5, hz));
       const lift = await walk([step(0.2)], deg, false, 1.5, hz);
-      expect(lift.up(0.2)).toBeLessThan(0.06);
+      // It is up there as soon as its middle is.
+      expect(lift.path.find((p) => p.x > 2.01)!.y).toBeGreaterThan(REST + 0.197);
       expect(last(lift).y).toBeCloseTo(REST + 0.2, 2);
       expect(Math.hypot(last(lift).x - free.x, last(lift).z - free.z)).toBeLessThan(0.03);
       const ride = await walk([step(0.2)], deg, true, 1.5, hz);
       expect(ride.up(0.2)).toBeLessThan(0.6);
       expect(last(ride).y).toBeCloseTo(REST + 0.2, 2);
+    }
+  });
+
+  it('goes up over the edge of a step by and by, and stands on it wherever it stops or turns back', async () => {
+    const flight = stairs(8, 0.17, 0.28);
+    const rises = (await walk(flight, 90, false)).path.map((p, i, all) => p.y - (all[i - 1]?.y ?? p.y));
+    // (Its round bottom rises 6 cm at most over an edge this high in 3.3 cm of way; the whole step at once would be 17.)
+    expect(Math.max(...rises)).toBeLessThan(0.06);
+    expect(Math.min(...rises)).toBeGreaterThan(-0.001);
+    // Halfway up the flight, at every place of one step of it.
+    for (let at = 45; at < 45 + (0.28 / SPEED) * 120; at += 1) for (const then of [0, -1]) {
+      const w = await walk(flight, 90, false, 1.2, 120, (i) => (i < at ? 1 : then));
+      expect(w.path.every((p) => p.grounded)).toBe(true);
+      expect(w.path[at - 1]!.y).toBeGreaterThan(REST + 0.3);
+      // (It settles onto its skin: some millimetres.)
+      if (then === 0) expect(last(w).y).toBeGreaterThan(w.path[at - 1]!.y - 0.012);
+      else expect(last(w).y).toBeCloseTo(REST, 2);
     }
   });
 
@@ -90,6 +109,20 @@ describe('walking up steps', () => {
         expect(last(w).y).toBeCloseTo(REST + 8 * rise, 2);
         if (!ride) expect(Math.hypot(last(w).x - free.x, last(w).z - free.z)).toBeLessThan(0.05);
       }
+    }
+  });
+
+  it('goes up stairs between walls, along the wall it leans on, without going into it', async () => {
+    const wide = 0.42;
+    const walls = [box('left', [-20, -1, wide], [40, 9, wide + 1]), box('right', [-20, -1, -wide - 1], [40, 9, -wide])];
+    for (const hz of [60, 120]) for (const deg of [75, 60, 45, 35]) for (const [rise, tread] of [[0.17, 0.28], [0.2, 0.25], [0.265, 0.21]] as const) {
+      const w = await walk([...stairs(8, rise, tread), ...walls], deg, false, 1.8, hz);
+      const what = `${rise}/${tread} at ${deg}° and ${hz} Hz`;
+      expect(last(w).y, what).toBeCloseTo(REST + 8 * rise, 2);
+      expect(w.path.every((p) => p.grounded), what).toBe(true);
+      expect(Math.max(...w.path.map((p) => Math.abs(p.z))), what).toBeLessThan(wide - 0.31 + 0.001);
+      // Nothing but the wall takes some of its way.
+      expect(last(w).x, what).toBeGreaterThan(1 + 1.8 * SPEED * Math.sin((deg * Math.PI) / 180) - 0.05);
     }
   });
 

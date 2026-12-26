@@ -423,10 +423,10 @@ free in 3D or locked to a plane:
   - releasing jump while rising keeps **Jump release** of the upward speed
     and ends the jump;
   - **Autostep** (up to its **Step height**): the capsule rides up over a
-    step's edge across a few steps and loses speed doing so (stairs steeper
-    than about 40° it slides back down), where the character profile is
-    lifted onto it at once; Step-up height and Ledge climb are not used, and
-    the ground snap is as set (not raised to the step height);
+    step's edge and loses speed doing so (stairs steeper than about 40° it
+    slides back down), where the character profile keeps its pace; Step-up
+    height and Ledge climb are not used, and the ground snap is as set (not
+    raised to the step height);
   - a character resting on a slope steeper than the project's slide angle
     slides down it at the run speed;
   - Face movement is off unless set;

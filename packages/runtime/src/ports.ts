@@ -417,11 +417,11 @@ export interface CharacterControllerTuning {
   autostep: boolean;
   autostepHeight?: number;
   /**
-   * How the port climbs a step. Absent or false: lifted onto it at once.
-   * True: the arcade profile's rule — lifted to the step's
-   * top and moved on by its radius, after which the rest of the move drops
-   * it back onto the edge, so it rides up over the edge across several
-   * steps and loses speed doing so.
+   * How the port climbs a step. Absent or false: at full pace, the body
+   * going up over the edge by and by. True: the arcade profile's rule —
+   * lifted to the step's top and moved on by its radius, after which the
+   * rest of the move drops it back onto the edge, so it rides up over the
+   * edge across several steps and loses speed doing so.
    */
   autostepRide?: boolean;
 }

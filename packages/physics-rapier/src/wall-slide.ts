@@ -149,6 +149,21 @@ function endBefore(stops: readonly Stop[], rooms: readonly number[], wanted: rea
 }
 
 /**
+ * A sweep from `start` (the capsule's middle) taken back to its skin from the
+ * walls its last step went along (`along`): one that meets something else as
+ * well (a step) misses such a wall now and then, and goes up to its whole way
+ * into it.
+ */
+export function heldBeside(w: SettleWorld, c: WallWalker, start: PhysicsVec3, swept: PhysicsVec3, along: readonly WallLine[]): PhysicsVec3 {
+  let end: readonly [number, number] = [start.x + swept.x, start.z + swept.z];
+  for (const l of along) {
+    const wall = roomAt(l, end[0], end[1]) < 0 ? stillBeside(w, c, start, l) : null;
+    if (wall !== null) end = heldBy(wall, end, Math.min(0, roomAt(wall, start.x, start.z) + REST_SETTLE_TOLERANCE));
+  }
+  return { x: end[0] - start.x, y: swept.y, z: end[1] - start.z };
+}
+
+/**
  * Where a walk from `start` (the capsule's middle) by `walk` over flat ground
  * (`ground`: its normal) ends beside walls: those its last step went along
  * (`along`) and those it meets. `open`: nothing is in its way. `other`:
