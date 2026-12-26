@@ -78,6 +78,8 @@ export interface AnimatorSystemHost {
   transformOf(id: string): TransformState | undefined;
   /** Whether a player character stands on the ground (its controller's last move). */
   grounded(id: string): boolean;
+  /** m: how far what a player character stands on or holds on to took it along in the last step (absent: nothing moves under them). */
+  rideOf?(id: string): readonly [number, number, number];
   /** The way the model of a player character faces that turns by itself (rad about +Y; null or absent: it faces as its object does). */
   facing?(id: string): number | null;
   /** Those whose way is known by what moves them: what their matching states choose their clips by (absent, or an object that is none of them: it is only watched). */
@@ -185,6 +187,7 @@ export interface AnimationSave {
 
 const NO_FEEDS: ReadonlyMap<string, never> = new Map<string, never>();
 const NOBODY: ReadonlySet<string> = new Set();
+const NO_RIDE = [0, 0, 0] as const;
 /** Stands for a pose until somebody asks for it. */
 const NOT_POSED: AnimatorPose = Object.freeze({ state: '', clips: [] });
 
@@ -551,7 +554,9 @@ export class AnimatorSystem {
 
   /**
    * A player character's motion over the last step: horizontal speed (x and
-   * z), vertical velocity, its controller's grounding and whether it landed.
+   * z) and vertical velocity, both as seen from what it stands on or holds
+   * on to (who stands still on a raft that drifts does not walk), its
+   * controller's grounding and whether it landed.
    */
   private characterMotion(id: string): { speed: number; vx: number; vy: number; vz: number; grounded: boolean; landed: boolean } {
     let m = this.motion.get(id);
@@ -570,10 +575,11 @@ export class AnimatorSystem {
     m.lastPos = [p[0], p[1], p[2]];
     if (last === null) return still;
     const { hz } = this.host;
-    const [x, z] = [(p[0] - last[0]) * hz, (p[2] - last[2]) * hz];
+    const [rx, ry, rz] = this.host.rideOf?.(id) ?? NO_RIDE;
+    const [x, y, z] = [(p[0] - last[0] - rx) * hz, (p[1] - last[1] - ry) * hz, (p[2] - last[2] - rz) * hz];
     const yaw = this.host.facing?.(id) ?? 2 * Math.atan2(t.rotation[1], t.rotation[3]);
     const [ax, az] = [Math.sin(yaw), Math.cos(yaw)];
-    return { speed: Math.hypot(x, z), vx: z * ax - x * az, vy: (p[1] - last[1]) * hz, vz: x * ax + z * az, grounded, landed };
+    return { speed: Math.hypot(x, z), vx: z * ax - x * az, vy: y, vz: x * ax + z * az, grounded, landed };
   }
 
   /** Advance every animator and every sprite by one fixed step. */

@@ -5,10 +5,11 @@
  *
  * - **Each step.** Before its sweep a player character meets the bodies round
  *   it (`meet`), and before the world's step the bodies are told who else is
- *   among them (`beforePhysics`). After it every body that moved is written to
- *   its object's transform, what the bodies did to people and animals is
- *   passed on, and what knocked a body becomes an `impact` event, for the body
- *   and for what it met (a wall has no body to say so itself).
+ *   among them and what fluid is round each (`beforePhysics`). After it every
+ *   body that moved is written to its object's transform, what the bodies did
+ *   to people and animals is passed on, and what knocked a body becomes an
+ *   `impact` event, for the body and for what it met (a wall has no body to
+ *   say so itself).
  * - **Under a parent.** A body moves in the world, never with its parent. Its
  *   object's transform is local, so it is worked out anew from where the body
  *   is whenever the parent moved (`settle`).
@@ -22,7 +23,8 @@
  *   move are looked at. Whether ground came or went under the others, and
  *   whether somebody came near them, is asked some times a second (`LOOKS`),
  *   of all of them in the same step: one crate let go before those under it
- *   would bring the heap down.
+ *   would bring the heap down. Whether the water rose or fell round one that
+ *   lies still is asked near somebody only.
  * - **A run starts** with each body where its object is, at rest.
  * - **A save** keeps the bodies physics has moved: where each is, how it lies
  *   and how it moves. Loading one puts the others back where they started; a
@@ -38,7 +40,7 @@ import { finiteVec, xyz, xyzw, type V3 } from './geometry3';
 import type { NearPlayers } from './near-players';
 import { ParentFrame, through } from './parent-frame';
 import type { PhysicsPort3D, PhysicsQuat, PhysicsVec3 } from './ports';
-import type { BodyMeeting3D, Bystander3D, BystanderShove3D, CharacterPush3D, LooseBodies3D, LooseBodyState3D } from './ports-bodies';
+import type { BodyMeeting3D, Bystander3D, BystanderShove3D, CharacterPush3D, FluidAt3D, LooseBodies3D, LooseBodyState3D } from './ports-bodies';
 import type { ImpactEventRecord } from './types-behavior';
 import type { TransformState } from './types-simulation';
 import { worldTransformOf } from './world-transform';
@@ -79,6 +81,10 @@ export interface LooseBodyHost {
   bystanders(): readonly Bystander3D[];
   /** What the bodies did to one of them: the impact it was (null: none). */
   shoved(id: string, shove: BystanderShove3D): ImpactEventRecord | null;
+  /** The fluids round the bodies in the coming step (null: there are none); `speedOf`: how fast a body goes up or down (m/s). */
+  fluids(speedOf: (id: string) => number): FluidAt3D | null;
+  /** An object is no loose body any more: it left the game, or something else moves it now. */
+  dropped(id: string): void;
   /** An impact with a body of `weight` kg, as what the body met tells it (somebody feels it by their own weight; null: they do not tell it). */
   struck(e: ImpactEventRecord, weight: number): ImpactEventRecord | null;
   stepIndex(): number;
@@ -101,6 +107,8 @@ const LINE = 0.02;
 const LOOKS = 15;
 /** s: how long a body in motion goes on where nobody is near: what was thrown lands, what rolls down a hill comes to rest. */
 const GOES_ON = 20;
+/** 1/s: how often one that lies still near somebody looks whether the water round it rose or fell. */
+const DIPS = 4;
 
 /** The bodies under one parent, and where it was when their transforms were worked out last. */
 interface Group {
@@ -133,6 +141,9 @@ export class LooseBodySystem {
   private listed: readonly string[] | null = null;
   /** Those that moved in the last step, and those that came since. */
   private readonly going: Loose[] = [];
+  /** Those that lie still near somebody where a fluid may be, and those of them whose turn it is in the step. */
+  private readonly still: string[] = [];
+  private readonly turn: string[] = [];
   private readonly groups = new Map<string, Group>();
   private steps = 0;
   /** Whether ground was loaded as the players went in the last step. */
@@ -218,6 +229,7 @@ export class LooseBodySystem {
 
   private drop(one: Loose): void {
     if (one.waits) this.host.waits(one.id, false);
+    this.host.dropped(one.id);
     one.group?.bodies.delete(one);
     if (one.group?.bodies.size === 0) this.groups.delete(one.group.parent);
     this.all.delete(one.id);
@@ -262,10 +274,13 @@ export class LooseBodySystem {
       // Somebody is somewhere else at once: so are the ground and what is near.
       const every = this.steps % Math.max(1, Math.round(hz / LOOKS)) === 0 || nearby.share === 1 || active !== this.loads;
       const reach = active ? ground.collisionReach : Infinity;
+      if (every) this.still.length = 0;
       for (const one of every ? all.values() : this.going) {
         // One that waits far from everybody has no ground yet.
         if ((active || one.waits) && (!one.waits || nearby.within(one.x, one.z, reach + one.reach))) this.waits(bodies, one, active && !this.grounded(one));
-        if (every && !one.waits) this.goesOrLies(bodies, one);
+        if (!every || one.waits) continue;
+        this.goesOrLies(bodies, one);
+        if (active && one.movedAt < this.steps - 1 && nearby.has(one.x, one.z, one.reach)) this.still.push(one.id);
       }
       if (active && ground.handsOver) for (const one of all.values()) if (!one.waits) this.rise(bodies, one);
     }
@@ -327,11 +342,21 @@ export class LooseBodySystem {
     return bodies === undefined || bodies.count === 0 ? null : bodies.meet(move, push, portId);
   }
 
-  /** The physics world is about to step: who is among the bodies. */
+  /** The physics world is about to step: who is among the bodies, and what they float in. */
   beforePhysics(): void {
     const bodies = this.bodies;
-    if (bodies !== undefined && bodies.count > 0) bodies.among(this.host.bystanders());
+    if (bodies === undefined || bodies.count === 0) return;
+    bodies.among(this.host.bystanders());
+    // Of those that lie still a few in each step.
+    const { still, turn } = this;
+    const turns = Math.max(1, Math.round(this.host.hz / DIPS));
+    turn.length = 0;
+    for (let i = this.steps % turns; i < still.length; i += turns) turn.push(still[i]!);
+    bodies.afloat(this.host.fluids(this.climbs), turn);
   }
+
+  /** m/s a body goes up (below 0: down). */
+  private readonly climbs = (id: string): number => this.state(id)?.velocity.y ?? 0;
 
   /** The physics world stepped: the bodies that moved are written to their objects, what they did to people is passed on, their knocks are told. */
   afterPhysics(): void {
@@ -442,6 +467,11 @@ export class LooseBodySystem {
     const [x, y, z] = [at[0] - s.position.x, at[1] - s.position.y, at[2] - s.position.z];
     const { velocity: v, spin: w } = s;
     return [(v.x + w.y * z - w.z * y) * seconds, (v.y + w.z * x - w.x * z) * seconds, (v.z + w.x * y - w.y * x) * seconds];
+  }
+
+  /** Whether physics alone moves an object now. */
+  has(id: string): boolean {
+    return this.weightOf(id) !== undefined;
   }
 
   /** kg (undefined: no loose body). */

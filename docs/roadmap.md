@@ -393,8 +393,8 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   it pass its 2 ms slice on this host (`overSlice`); a structure grid's liquid does not settle (world grid only).
 - From 49a.5: the waves read the engine's gust noise; a scene's own `wind.noise` texture would need its pixels on the
   simulation thread (today it bends foliage only).
-- From 49a.6: floating bodies (buoyancy and drag for loose objects) are not built; `ctx.water` reads the world grid's liquid only (a
-  structure grid's is not read); a swimmer has no animation state of its own (the animator reads `swimming` only
+- From 49a.6: `ctx.water` reads the world grid's liquid only (a
+  structure grid's is not read, so nothing floats in it); a swimmer has no animation state of its own (the animator reads `swimming` only
   through `characterState`); the scene wind's hop from the page to the simulation worker has no Node test (no test
   runs the worker with voxel ports); the fluid events are not saved (an object in a fluid at a load is reported going
   in again).
@@ -577,8 +577,8 @@ Also future:
 - **Bodies that interact** (owner, 2026-12-01 and 2026-12-26): crates, barrels and balls that fall, stack and are pushed,
   people and animals that give way, stagger and go back when they are bumped into, and the two together (they shove
   crates and go round them, barrels bowl them over) are in the engine (the `physicsBody` and `characterBody`
-  components, `manual/features/physics.md`), paid for only near a player or a view. Left of the physics pass:
-  buoyancy and drag in fluids, joints, ragdolls, people who weigh on what they stand on.
+  components, `manual/features/physics.md`), paid for only near a player or a view; what is loose floats, sinks and
+  drifts in fluids. Left of the physics pass: joints, ragdolls, people who weigh on what they stand on.
 - **The owner's own dogfood pass**: building a small game from the docs alone (deferred from 31.8).
 - The one walk graph for blocks and terrain (owner, 2026-10-22) is the voxel world's hierarchical walk graph
   (46e); the lighting phase after 41 became phases 42 and 43.

@@ -3,7 +3,8 @@
  * lake, a river, a pool that pours over its rim), and a script reading `ctx.water`.
  *
  * - `ctx.water.at` over the lake, in it, in the river (its flow), on dry ground; a ray down onto and up through the
- *   lake's surface; the scene's own wind reaches the waves (a calm scene flat, a gale not).
+ *   lake's surface; the scene's own wind reaches the waves (a calm scene flat, a gale not), which roll on by the
+ *   step's clock; water a script lets out of the lake runs until it lies level.
  * - A character walking into the lake swims, floats at its float depth, crosses and climbs out over the far bank;
  *   its fluid events fire once each way, in `ctx.water.events()` and in its own script's `ctx.events`; a gravity
  *   body dropped in goes in once. The same walk locked to a plane (2D) alike, never leaving its plane.
@@ -18,10 +19,10 @@
  * Counts and positions, never times.
  */
 import { type AudioCommand, type EffectRequest, type WaterAt, type WaterHit, AMBIENT_MAX_EMITTERS, AMBIENT_SPATIAL, MIST_MAX_PLAYS, SPLASH_MIN_SPEED_MS, WAKE_INTERVAL_S, WAKE_MIN_SPEED_MS } from '@thirdlight/runtime';
-import { FLUID_EFFECT_IDS, fixedStepHzOf } from '@thirdlight/project-model';
+import { FLUID_EFFECT_IDS, fixedStepHzOf, fluidWavesById, waveHeightAt } from '@thirdlight/project-model';
 import { FALL_SEARCH_CELLS, VOXEL_SIZE_M } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
-import { fluidGames, GALE, HZ, SETTINGS, sleep, STAND_Y, T, type Any, type Game } from './fluid-kit';
+import { fluidGames, GALE, HZ, MATERIALS, SETTINGS, sleep, STAND_Y, T, type Any, type Game } from './fluid-kit';
 import { MAT } from './world-kit';
 
 const game = fluidGames('fluid-physics');
@@ -66,6 +67,35 @@ describe('ctx.water on a real world', () => {
       const gale: number[] = [];
       for (let i = 0; i < 20; i++) gale.push(await g.inStep((ctx) => ctx.water.at(6, 1, 0).surfaceY));
       expect(gale.filter((y) => Math.abs(y + 0.5) > 0.01).length).toBeGreaterThan(10);
+      // Its waves roll on: each step reads the wave sum at that step's second.
+      const waves = fluidWavesById(MATERIALS as never).get(MAT.water)!;
+      const hz = fixedStepHzOf({});
+      const rolling: number[] = [];
+      for (let i = 0; i < 60; i++) {
+        const r = await g.inStep((ctx) => ({ step: ctx.stepIndex as number, y: ctx.water.at(6, 1, 0).surfaceY as number }));
+        expect(r.y).toBeCloseTo(-0.5 + waveHeightAt(waves, { dirX: 1, dirZ: 0, amount: 1 }, 6, 0, (r.step + 1) / hz).height, 6);
+        rolling.push(r.y);
+      }
+      expect(Math.max(...rolling) - Math.min(...rolling)).toBeGreaterThan(0.1);
+    } finally {
+      g.dispose();
+    }
+  });
+
+  it('a channel a script digs off the lake fills until its water lies level with the lake', { timeout: 120_000 }, async () => {
+    const g = await game([-2, STAND_Y, 10], {});
+    try {
+      await g.ready();
+      const channel = (ctx: Any): WaterAt | null => ctx.water.at(5.75, -1.25, 9.25);
+      const before = await g.inStep((ctx) => ({ channel: channel(ctx), dug: ctx.voxels.dig({ min: [5, -1.75, 6], max: [6.25, -0.25, 9.75] }) }));
+      expect(before.channel).toBeNull();
+      expect(before.dug, JSON.stringify(before.dug)).toMatchObject({ ok: true });
+      expect(await g.inStep(channel), 'dry as it was dug').toBeNull();
+      await g.steps(600);
+      const after = await g.inStep((ctx) => ({ channel: channel(ctx), lake: ctx.water.at(6, -1, 0) as WaterAt }));
+      expect(after.channel).toMatchObject({ inFluid: true, material: MAT.water });
+      // A cell's fill has steps of an eighth of it at the finest: level within one.
+      expect(Math.abs(after.channel!.stillY - after.lake.stillY)).toBeLessThanOrEqual(VOXEL_SIZE_M / 4);
     } finally {
       g.dispose();
     }

@@ -526,7 +526,7 @@ const COMPONENT_BASES: Record<string, J[]> = {
   probeVolume: [{ size: [16, 6, 16], spacing: 1.5 }],
   windZone: [{ shape: 'box', size: [20, 10, 20], blend: 2, priority: 3, direction: [0, 1], strength: 2, gust: 1, turbulence: 0.5, speed: 8, scale: 30 }, { shape: 'sphere', radius: 10 }],
   interactor: [{ radius: 0.8, strength: 1.5, recovery: 2 }, {}],
-  physicsBody: [{ mass: 20, density: 700, friction: 0.6, bounce: 0.2, drag: 0.1, spinDrag: 1, gravityScale: 0.5, turn: 'upright', startAsleep: true, impactSpeed: 2, impactSound: 'thud', impactVolume: 0.5, impactFullSpeed: 6, impactRange: 40 }, {}],
+  physicsBody: [{ mass: 20, density: 700, friction: 0.6, bounce: 0.2, drag: 0.1, spinDrag: 1, buoyancy: 1.5, fluidDrag: 0.5, gravityScale: 0.5, turn: 'upright', startAsleep: true, impactSpeed: 2, impactSound: 'thud', impactVolume: 0.5, impactFullSpeed: 6, impactRange: 40 }, {}],
   characterBody: [{ capsule: { radius: 0.35, height: 1.5, offset: [0, 0.75, 0.1] }, length: 2.3, weight: 600, givesWay: false, balance: 5, sway: 0.5, stepAside: 0.3, returns: false, returnDelay: 2, returnSpeed: 0.8, animate: false, impactSpeed: 2, impactSound: 'thud', impactVolume: 0.5, impactFullSpeed: 6, impactRange: 40 }, {}],
   walker: [{ speed: 2, acceleration: 8, turnSpeed: 200, avoids: false }, {}],
   senses: [{ sight: 30, angle: 120, near: 2, hearing: 1.5, notices: 1, remembers: 30, eyes: [0, 1.6, 0.1], players: false, tags: ['Lamps'] }, {}],
@@ -1181,9 +1181,9 @@ describe('descriptor registry', () => {
     // character body with its ready-made people and animals, about 6.7 KB; what a follow camera does at a collider, about
     // 0.4 KB; how far from a player anybody is bumped into, about 0.6 KB; the players a game is for and the player who
     // drives a character, about 2.9 KB; a walker with its paces, about 3.8 KB; senses — eyes, ears, memory, whom they look
-    // out for — and a collider one sees through, about 4.8 KB; online play with a server's options and where it starts,
-    // and who decides an object, about 5.7 KB)
-    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(446_000);
+    // out for — and a collider one sees through, about 4.8 KB; how water lifts and holds a physics body, about 0.8 KB;
+    // online play with a server's options and where it starts, and who decides an object, about 5.7 KB)
+    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(447_000);
     for (const c of DESCRIPTORS.components) expect(c.value.key).toBe(c.name);
   });
 
