@@ -69,13 +69,17 @@ with an automatic layout, columns by distance from the entry state.
 
 The game steps animators with the simulation (deterministic; a replay looks
 the same). An animator on the player (or on a model under the player) gets
-`speed` (horizontal m/s), `grounded`, `velocityY`, `stance` (0 standing, 1
-crouched, 2 lying down: [Stances](physics.md#the-3d-character)), a `landed`
-trigger and four parameters about [climbing](climbing.md#animating-it)
-automatically, when its controller defines them. People and animals
-[you bump into](physics.md#people-and-animals-you-bump-into) get the first
-three and `landed` as well, with a `bumped` trigger and where the bump sent
-them. Scripts use
+`speed` (horizontal m/s), `velocityX` and `velocityZ` (the same, to its right
+and forward from the way it faces; negative: to its left and backward),
+`grounded`, `velocityY`, `stance` (0 standing, 1 crouched, 2 lying down:
+[Stances](physics.md#the-3d-character)), a `landed` trigger and four
+parameters about [climbing](climbing.md#animating-it) automatically, when its
+controller defines them. A 1D blend tree on `velocityZ` with a clip for steps
+back at a negative value and one on `velocityX` for steps to either side let
+somebody keep their face to one thing while they walk another way. People and
+animals [you bump into](physics.md#people-and-animals-you-bump-into) get the
+first five and `landed` as well, with a `bumped` trigger and where the bump
+sent them. Scripts use
 `ctx.animator(entityId)?.set(name, value)`, `.trigger(name)`, `.state()`;
 clip events of the previous step are in `ctx.events`. MCP: `setAnimator` /
 `deleteAnimator` through `tl_command`, or the graph ops through `graphEdit

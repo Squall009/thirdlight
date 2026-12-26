@@ -1,7 +1,7 @@
 /**
  * What the animators of somebody who can be bumped into are told: how fast
- * they go over the ground, whether they stand on it, and a bump as they feel
- * it (from the left, from behind).
+ * they go over the ground and which way from where they face, whether they
+ * stand on it, and a bump as they feel it (from the left, from behind).
  */
 import type { BodyAnimatorFeed } from './animator-system';
 
@@ -10,18 +10,25 @@ const LOST_GROUND = 1.5;
 /** m/s²: how quickly the pace follows. A push sets somebody going at once, and their legs would jump from standing into a run. */
 const QUICKENS = 15;
 
+/** `now` nearer to `to` by at most `most`. */
+const toward = (now: number, to: number, most: number): number => now + Math.max(-most, Math.min(most, to - now));
+
 export class BumpTold implements BodyAnimatorFeed {
   pace = 0;
   grounded = true;
+  velocityX = 0;
   velocityY = 0;
+  velocityZ = 0;
   landed = false;
   bumped = false;
   bumpX = 0;
   bumpZ = 0;
   /** m: how much room they still have to make for somebody. */
   room = 0;
-  /** m/s: how fast they went over the ground in this step. */
+  /** m/s: how fast they went over the ground in this step, and how much of that to their right and forward. */
   private speed = 0;
+  private right = 0;
+  private ahead = 0;
   /** The way this step's bumps send them (world, any length). */
   private feltX = 0;
   private feltZ = 0;
@@ -30,7 +37,7 @@ export class BumpTold implements BodyAnimatorFeed {
 
   /** They stand on the ground, at rest. */
   reset(): void {
-    this.pace = this.speed = this.velocityY = this.feltX = this.feltZ = this.room = 0;
+    this.pace = this.speed = this.right = this.ahead = this.velocityX = this.velocityY = this.velocityZ = this.feltX = this.feltZ = this.room = 0;
     this.landed = this.bumped = false;
     this.grounded = true;
     this.aloneAt = -1;
@@ -39,14 +46,18 @@ export class BumpTold implements BodyAnimatorFeed {
   /** A new step (of `dt` s): their pace follows how they went in the last one, and as far as is known they stand and nothing happens to them. */
   next(dt: number): void {
     const most = QUICKENS * dt;
-    this.pace += Math.max(-most, Math.min(most, this.speed - this.pace));
-    this.speed = 0;
+    this.pace = toward(this.pace, this.speed, most);
+    this.velocityX = toward(this.velocityX, this.right, most);
+    this.velocityZ = toward(this.velocityZ, this.ahead, most);
+    this.speed = this.right = this.ahead = 0;
     this.landed = this.bumped = false;
   }
 
-  /** They went at `speed` m/s over what they stand on. */
-  goes(speed: number): void {
-    this.speed = speed;
+  /** They went at (x, z) m/s over what they stand on, facing along the unit vector (ax, az). */
+  goes(x: number, z: number, ax: number, az: number): void {
+    this.speed = Math.hypot(x, z);
+    this.right = z * ax - x * az;
+    this.ahead = x * ax + z * az;
   }
 
   /** Nothing happens to them, and nobody follows how they move: by step `step` (of `dt` s) their object went from `from` to `to`, falling at `falling` m/s. Who asks now and then hears what came of all the steps since. */
@@ -55,7 +66,8 @@ export class BumpTold implements BodyAnimatorFeed {
     const since = this.aloneAt < 0 ? 1 : step - this.aloneAt;
     this.aloneAt = step;
     this.next(dt * since);
-    this.goes(Math.hypot(to[0]! - from[0]!, to[2]! - from[2]!) / dt);
+    // From so far away nobody sees that somebody goes sideways: they face the way they go.
+    this.goes(0, Math.hypot(to[0]! - from[0]!, to[2]! - from[2]!) / dt, 0, 1);
     this.height(0, 0, falling);
   }
 

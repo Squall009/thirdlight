@@ -444,6 +444,7 @@ export class RuntimeInstance implements Runtime {
       parkourOf: (id) => this.controllers.parkour(id),
       transformOf: (id) => this.sim.curr.get(id),
       grounded: (id) => this.controllers.grounded(id),
+      facing: (id) => this.blocks?.facers.facingOf(id) ?? null,
       going: this.chars.going,
       inactive: () => this.entityAccess.inactive(),
       netFeeds: () => this.net.objects.feeds(),

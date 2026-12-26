@@ -31,7 +31,7 @@ const PERSON: AnimatorControllerLike = {
   events: [{ assetId: 'person', clip: 'walk', time: 0.1, name: 'left' }, { assetId: 'person', clip: 'walk', time: 0.62, name: 'right' }],
 };
 
-const STANDS: BodyAnimatorFeed = { pace: 0, grounded: true, velocityY: 0, landed: false, bumped: false, bumpX: 0, bumpZ: 0 };
+const STANDS: BodyAnimatorFeed = { pace: 0, grounded: true, velocityX: 0, velocityY: 0, velocityZ: 0, landed: false, bumped: false, bumpX: 0, bumpZ: 0 };
 
 /** A level with a player at the origin, and people by their place along x: each has a model under them that is animated. */
 function level(at: Readonly<Record<string, number>>, more: Partial<AnimatorSystemHost> = {}, start = 0) {
