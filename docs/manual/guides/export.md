@@ -11,7 +11,8 @@ game code (`js/`, with source maps), the physics engine's WebAssembly,
 asset files in `content/`. It needs no Thirdlight backend, editor or MCP
 server. To hand players a program for Windows, Linux or the Steam Deck
 instead, see [desktop export](desktop-export.md): the same export inside a
-desktop build.
+desktop build. A server for others to join is a third thing the dialog makes:
+[a dedicated server](dedicated-server.md).
 
 ## In the editor
 
@@ -98,5 +99,5 @@ players get.
 - **Change the game's id and its players lose their saves**: the save
   namespace is the project id.
 
-Related: [desktop export](desktop-export.md), [play-testing](playtesting.md), [saves](saves.md),
+Related: [desktop export](desktop-export.md), [a dedicated server](dedicated-server.md), [play-testing](playtesting.md), [saves](saves.md),
 [performance](performance.md).

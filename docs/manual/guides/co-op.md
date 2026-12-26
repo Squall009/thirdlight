@@ -2,6 +2,7 @@
 
 **Goal:** a friend picks up a second gamepad, presses Start and plays along.
 Everything about several players: [Several players](../features/players.md).
+Friends on machines of their own: [Put your game online](online-coop.md).
 
 Everybody uses the game's one set of input actions, each on their own
 device, so a game made for one player needs no second set of keys and no
@@ -79,4 +80,4 @@ and **Jump action** to them. Both are there from the start and nobody joins
 or leaves; [Several player controllers](../features/scenes-and-cameras.md#several-player-controllers-local-co-op)
 has the details.
 
-Related: [input and rebinding](input.md), [cameras](cameras.md).
+Related: [put your game online](online-coop.md), [input and rebinding](input.md), [cameras](cameras.md).
