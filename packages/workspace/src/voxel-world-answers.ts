@@ -659,6 +659,8 @@ export interface VoxelWorldsOptions {
   readonly writeOps?: WriteOps;
   /** Store bytes each open world keeps of its clean region files (default {@link REGION_WORLD_RESIDENT_BYTES}). */
   readonly residentBytes?: number;
+  /** Bytes of a world's files read in one turn of the thread as it is opened (default `READ_TURN_BYTES`). */
+  readonly readTurnBytes?: number;
   /** Where far cache builds and rebuilds run (the backend's worker thread; default this thread). */
   readonly farJobs?: FarCacheJobs;
   /** How long an export waits for a far cache being built (default {@link FAR_EXPORT_WAIT_MS}). */

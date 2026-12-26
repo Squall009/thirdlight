@@ -2,10 +2,12 @@
  * A heightmap imported over a box of an existing world (`importHeightmap
  * {world, image, metresPerPixel, heights, origin?, noData?, material,
  * size?}`), one step on the project's undo line, as a world's delete or
- * rename is (voxel-world-names.ts): the world is let go first
- * (VoxelWorlds.release), its grid's region files rewritten a tile column at
- * a time (heightmap-write.ts), then its manifest at the next revision; its
- * far cache is built again after.
+ * rename is (voxel-world-names.ts): the world is let go first and held
+ * closed (VoxelWorlds.hold), its grid's region files rewritten a tile column
+ * at a time by a job on threads of its own (landscape-jobs.ts,
+ * heightmap-write.ts), then its manifest at the next revision; its far cache
+ * is built again after. An import that stops part way (a failed write, its
+ * thread ended with the backend) puts the files back as they were.
  *
  * Its undo is exact, however large the import: each region file the import
  * replaced is kept aside as it was (moved into the project's cache,
@@ -34,23 +36,24 @@
  * does), nor are a scene's objects moved.
  */
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseOrigin } from '@thirdlight/commands';
-import { resolvedVoxelParts, type MaterialDef } from '@thirdlight/project-model';
+import type { MaterialDef } from '@thirdlight/project-model';
 import { REQUEST_ID_RE } from '@thirdlight/project-model/request-id';
-import { ALL_DERIVED_PARTS, BIOME_GRID, BIOME_ID_MAX, chunkGrid, MATERIAL_ID_MAX, VOXEL_WORLD_NAME_RE, WORLD_CELL_MAX_XZ, WORLD_CELL_MAX_Y, WORLD_CELL_MIN_XZ, WORLD_CELL_MIN_Y, WORLD_GRID_ID, type CellBox } from '@thirdlight/voxel';
+import { ALL_DERIVED_PARTS, BIOME_GRID, BIOME_ID_MAX, chunkGrid, VOXEL_WORLD_NAME_RE, WORLD_CELL_MAX_Y, WORLD_CELL_MIN_Y, WORLD_GRID_ID, type CellBox } from '@thirdlight/voxel';
 import { hexToBytes } from '@thirdlight/shared';
 import { sha256HexNative } from './digest';
-import { coveredCells, HEIGHTMAP_MATERIALS_FORMATS, heightRange, HeightmapUnreadable, parseHeightmapSpec, RowCount, type HeightmapOpen, type HeightmapSpec } from './heightmap-source';
-import { heightmapBox, newWriteCounts, writeHeightmapTiles, type HeightmapFileWrite, type HeightmapGrid, type HeightmapMaterialsRead, type HeightmapWriteCounts } from './heightmap-write';
-import { fileSha256, HEIGHTMAP_LAYER_NAME, heightmapLayerEntry, heightmapSettings, imagePath, writeHeightmapLevels, type HeightmapLevelsPut } from './heightmap-layer';
+import { terrainMaterialRefusal } from './heightmap-ground';
+import { parseHeightmapSpec } from './heightmap-source';
+import { HEIGHTMAP_LAYER_NAME, heightmapLayerEntry, heightmapSettings } from './heightmap-layer';
+import { ASIDE_BEFORE, type ImportedFile, type ImportTarget, type LandscapeJobs } from './landscape-jobs';
 import { ANSWERS_KEPT, NO_STROKE, refuse, type VoxelCommandApplied, type VoxelCommandResult, type VoxelStepDirection, type VoxelWorldError } from './voxel-world-answers';
 import { replaceFile } from './voxel-world-files';
 import { gridFolder, manifestBytes, readVoxelWorldManifest, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER, type VoxelWorldManifest } from './voxel-world-manifest';
 import type { VoxelWorlds } from './voxel-worlds';
 import { BIOME_LAYER_NAME, biomeLayerPlace, biomeTableId, emptyBiomeSettings, layerFolder, layerJson, withBiomes, type VoxelLayer } from './voxel-world-layers';
-import { biomeMapBox, parseBiomeMapSpec, writeBiomeMapGrids } from './biome-map';
+import { biomeMapBox, parseBiomeMapSpec } from './biome-map';
 
 export const IMPORT_HEIGHTMAP_OP = 'importHeightmap';
 /** A biome map imported into a world's biome layer (biome-map.ts): a step of the project's line as a heightmap import is. */
@@ -59,107 +62,14 @@ export const IMPORT_BIOME_MAP_OP = 'importBiomeMap';
 /** Where an import's replaced region files wait for its undo, in its project (a folder per process under it). */
 export const IMPORT_UNDO_SEGMENTS = ['cache', 'voxel-import-undo'] as const;
 
-/** A heightmap's write into a world's grid: what it wrote, what it held. */
-export interface HeightmapWritten {
-  readonly box: CellBox;
-  readonly cells: number;
-  readonly regions: ReadonlySet<string>;
-  readonly format: string;
-  readonly counts: HeightmapWriteCounts;
-  /** With a materials image: the columns written by material id. */
-  readonly materials?: Readonly<Record<string, number>>;
-}
-
-/** Refused unless `material` may be a column's ground (the project's terrain material check, at `path`). */
-export type HeightmapMaterialCheck = (material: number, path: string) => { ok: false; error: VoxelWorldError } | null;
-
-/** Refused unless the project has a terrain voxel material of that id. */
-export function terrainMaterialRefusal(materials: readonly MaterialDef[], material: number, path: string): { ok: false; error: VoxelWorldError } | null {
-  const uses = [...resolvedVoxelParts(materials).values()].filter((v) => v.id === material).map((v) => v.use);
-  if (uses.length === 0) return refuse('material_not_found', 'validation', `no material of the project has voxel id ${material}`, path);
-  if (!uses.includes('terrain')) return refuse('material_not_terrain', 'validation', `voxel material ${material} is for ${uses.join(', ')}, not terrain: the ground takes a material whose voxel use is terrain`, path);
-  return null;
-}
-
-/**
- * Reads the heightmap and writes it into the grid's folder (`existing`: the grid's region files now): the image opened,
- * its height range read in one pass, the box checked against the world's cells, then the tiles written. `at`: where
- * the spec sits in the arguments (a refusal's path). A materials image (`spec.materials`, not into a heightmap layer)
- * is opened beside it and its distinct values collected in the same pass, each passed by `check` before any write.
- * Nothing is written when it is refused.
- */
-export async function writeHeightmapGround(gameDir: string, gridDir: string, g: HeightmapGrid, spec: HeightmapSpec, open: HeightmapOpen, existing: ReadonlySet<string>, put: HeightmapFileWrite, at: string, levels?: HeightmapLevelsWrite, check?: HeightmapMaterialCheck): Promise<{ ok: true; written: HeightmapWritten } | { ok: false; error: VoxelWorldError }> {
-  let source: Awaited<ReturnType<HeightmapOpen>>;
-  try {
-    source = await open(gameDir, spec);
-  } catch (e) {
-    if (e instanceof HeightmapUnreadable) return refuse('heightmap_unreadable', 'validation', e.message, `${at}/image`);
-    throw e;
-  }
-  let matSource: Awaited<ReturnType<HeightmapOpen>> | null = null;
-  try {
-    const counts = newWriteCounts();
-    let mats: HeightmapMaterialsRead | undefined;
-    const seen = new Set<number>();
-    if (spec.materials !== undefined) {
-      if (levels !== undefined || check === undefined) throw new Error('a materials image is written into a world grid only, its values checked');
-      const path = `${at}/materials/image`;
-      try {
-        matSource = await open(gameDir, { image: spec.materials.image, ...(spec.size !== undefined ? { size: spec.size } : {}) });
-      } catch (e) {
-        if (e instanceof HeightmapUnreadable) return refuse('materials_unreadable', 'validation', e.message, path);
-        throw e;
-      }
-      if (!HEIGHTMAP_MATERIALS_FORMATS.includes(matSource.format) || matSource.unitMax === 1) return refuse('materials_unreadable', 'validation', `${spec.materials.image} is ${matSource.unitMax === 1 ? 'a float' : `a ${matSource.format}`} image: a materials image is an integer lossless format (PNG 8 or 16 bit, integer TIFF, BMP, PGM, raw 16-bit), each sample a material id`, path);
-      if (matSource.width !== source.width || matSource.height !== source.height) return refuse('materials_size', 'validation', `${spec.materials.image} is ${matSource.width} × ${matSource.height} pixels, the heights ${source.width} × ${source.height}: a materials image has the heights' pixel size (and their origin and metres per pixel)`, path);
-      mats = { source: matSource, rows: new RowCount(), columns: new Float64Array(MATERIAL_ID_MAX + 1) };
-    }
-    const range = await heightRange(source, spec, counts.rows, matSource === null ? undefined : { source: matSource, seen });
-    // Every value a column takes is checked before any write: 0 is the import's own material.
-    for (const v of [...seen].sort((a, b) => a - b)) {
-      if (v === 0) continue;
-      const path = `${at}/materials/image`;
-      const r = Number.isInteger(v) && v >= 1 && v <= MATERIAL_ID_MAX ? check!(v, path) : refuse('material_not_found', 'validation', `no voxel material has id ${v} (ids are 1 … ${MATERIAL_ID_MAX})`, path);
-      if (r !== null) return refuse(r.error.code, r.error.cls, `${spec.materials!.image} holds the value ${v}: ${r.error.message}`, path);
-    }
-    if (range === null) return refuse('no_change', 'validation', `every sample of ${spec.image} is the no-data value: nothing to write`, `${at}/noData`);
-    const box = heightmapBox(coveredCells(spec, source.width, source.height), range, g.grid.edge);
-    if (box.minX < WORLD_CELL_MIN_XZ || box.minZ < WORLD_CELL_MIN_XZ || box.maxX > WORLD_CELL_MAX_XZ || box.maxZ > WORLD_CELL_MAX_XZ) return refuse('invalid_request', 'validation', `the image's ${source.width} × ${source.height} pixels at ${spec.metresPerPixel} m from [${spec.origin.join(', ')}] leave the world's cells (x and z ${WORLD_CELL_MIN_XZ * 0.5} … ${(WORLD_CELL_MAX_XZ + 1) * 0.5} m)`, `${at}/origin`);
-    if (box.minY < WORLD_CELL_MIN_Y || box.maxY > WORLD_CELL_MAX_Y) return refuse('invalid_request', 'validation', `the heights ${range.min.toFixed(2)} … ${range.max.toFixed(2)} m (with the ground under them) leave the world's cells (y ${WORLD_CELL_MIN_Y * 0.5} … ${(WORLD_CELL_MAX_Y + 1) * 0.5} m)`, `${at}/heights`);
-    if (box.minX > box.maxX || box.minZ > box.maxZ) return refuse('no_change', 'validation', 'the image covers no cell centre: nothing to write', `${at}/metresPerPixel`);
-    if (levels !== undefined) {
-      const names = await writeHeightmapLevels(g, levels.layerId, source, spec, box, levels.put, counts);
-      return { ok: true, written: { box, cells: (box.maxX - box.minX + 1) * (box.maxZ - box.minZ + 1), regions: names, format: source.format, counts } };
-    }
-    const w = await writeHeightmapTiles(gridDir, g, source, spec, box, existing, put, counts, mats);
-    return { ok: true, written: { box: { ...box, maxY: w.top }, cells: w.cells, regions: w.regions, format: source.format, counts, ...(mats !== undefined ? { materials: columnsByMaterial(mats.columns) } : {}) } };
-  } finally {
-    await source.close();
-    await matSource?.close();
-  }
-}
-
-/** The columns a materials import wrote, by material id (those it wrote any of). */
-function columnsByMaterial(columns: Float64Array): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (let id = 1; id < columns.length; id++) if (columns[id]! > 0) out[String(id)] = columns[id]!;
-  return out;
-}
-
-/** Where an import into a heightmap layer writes: the layer's id (its grids' header) and each grid file made. */
-export interface HeightmapLevelsWrite {
-  readonly layerId: number;
-  readonly put: HeightmapLevelsPut;
-}
-
 /** An import applied: where its files wait, and the manifests each way (an undo or redo checks the world is as the other left it). */
 export interface ImportedHeightmap {
   readonly world: string;
   /** The folder of the world written (the world grid's, or a layered world's base layer's). */
   readonly folder: string;
   readonly aside: string;
-  /** The region files the import replaced, added or removed. */
-  readonly names: readonly string[];
+  /** The files the import replaced, added or removed. */
+  readonly files: readonly ImportedFile[];
   readonly box: CellBox;
   readonly cells: number;
   /** The world's manifest before the import and after it (its regions; the revision moves on at every step). */
@@ -177,7 +87,8 @@ export interface HeightmapImportsDeps {
   /** The project's biome resource ids (a biome map's table names them). */
   biomes?(projectId: string): readonly string[];
   readonly worlds: Pick<VoxelWorlds, 'release'> & { readonly layers?: Pick<VoxelWorlds['layers'], 'adopt'> };
-  readonly open?: HeightmapOpen;
+  /** Where the images are read and the files written (absent: this backend reads no images). */
+  readonly jobs?: LandscapeJobs;
   /** Told after every write (the far cache's build). */
   written?(projectId: string, world: string): void;
   playing?(projectId: string, world: string): string | null;
@@ -231,82 +142,76 @@ export class HeightmapImports {
     if (material !== null) return { result: material };
     const play = this.deps.playing?.(projectId, world) ?? null;
     if (play !== null) return { result: refuse('world_in_play', 'conflict', `voxel world ${world} is read by the running Play (${play}): stop the Play, then import into it`, '/args/world') };
+    const { jobs } = this.deps;
     const gameDir = this.deps.gameDir(projectId);
-    if (this.deps.open === undefined || gameDir === null) return { result: refuse('heightmap_unreadable', 'internal', 'this backend reads no heightmaps') };
-    // A layered world takes the image as a heightmap layer: the one named, else its lowest, else a new one on the base.
+    if (jobs === undefined || gameDir === null) return { result: refuse('heightmap_unreadable', 'internal', 'this backend reads no heightmaps') };
     if (spec.materials !== undefined && m.layers !== undefined) return { result: refuse('materials_layered', 'conflict', `voxel world ${world} is a layer stack: its heightmap layer compiles one material; a materials image is imported into a world that is no stack`, '/args/materials') };
+    // A layered world takes the image as a heightmap layer: the one named, else its lowest, else a new one on the base.
     const target = m.layers === undefined ? null : heightmapTarget(m, args.layer as number | undefined);
     if (target !== null && !target.ok) return { result: target };
     const t0 = performance.now();
-    await this.deps.worlds.release(projectId, world);
-    const aside = this.aside(projectDir);
-    // Made now: an import that replaces no file (a new heightmap layer) still has its files kept here for its steps.
-    mkdirSync(aside, { recursive: true });
     const layerId = target === null ? null : target.id;
     const folder = layerId !== null ? layerFolder(layerId) : gridFolder(WORLD_GRID_ID);
-    const gridDir = join(dir, folder);
-    mkdirSync(gridDir, { recursive: true });
-    const names: string[] = [];
-    const files: Array<{ name: string; etag: string | null }> = [];
-    const put: HeightmapFileWrite = (name, before, after) => {
-      if (before !== null) {
-        mkdirSync(join(aside, 'before'), { recursive: true });
-        writeFileSync(join(aside, 'before', name), before);
-      }
-      names.push(name);
-      const r = replaceFile(gridDir, name, after, before === null ? null : sha256HexNative(before));
-      if (!r.ok) throw new Error(`${gridFolder(WORLD_GRID_ID)}/${name}: ${r.why}`);
-      files.push({ name, etag: r.hash });
-    };
-    const g: HeightmapGrid = { grid: chunkGrid(m.edge), layout: m.layout, footprint: m.footprint, worldId: hexToBytes(m.worldId) };
-    const had = target?.ok === true ? (target.layer?.files ?? []) : m.regions;
-    const levels: HeightmapLevelsWrite | undefined =
-      layerId === null
-        ? undefined
-        : {
-            layerId,
-            put: (name, bytes) => {
-              const path = join(gridDir, name);
-              put(name, existsSync(path) ? new Uint8Array(readFileSync(path)) : null, bytes);
-            },
-          };
-    let out: Awaited<ReturnType<typeof writeHeightmapGround>>;
-    try {
-      const projectMaterials = this.deps.materials(projectId);
-      out = await writeHeightmapGround(gameDir, gridDir, g, spec, this.deps.open, new Set(had), put, '/args', levels, (v, path) => terrainMaterialRefusal(projectMaterials, v, path));
-      // A heightmap layer's grids the new image no longer reaches go.
-      if (levels !== undefined && out.ok) for (const name of had) if (!out.written.regions.has(name)) levels.put(name, null);
-    } catch (e) {
-      // What was written goes back: the files kept aside return, the new ones go.
-      this.swap(gridDir, aside, names, 'before', null);
-      rmSync(aside, { recursive: true, force: true });
-      return { result: refuse('write_failed', 'internal', `voxels/${world}/ could not be written: ${e instanceof Error ? e.message : String(e)}`) };
-    }
-    if (!out.ok) return { result: out };
-    const listed = [...out.written.regions].sort();
-    let after: VoxelWorldManifest = { ...m, revision: m.revision + 1, regions: listed };
-    if (target?.ok === true) {
-      const entry = heightmapLayerEntry(target.id, target.layer?.name ?? HEIGHTMAP_LAYER_NAME, listed, heightmapSettings(spec, fileSha256(imagePath(gameDir, spec)), out.written.box.minY), target.layer ?? undefined);
-      const layers = target.layer === null ? [m.layers![0]!, entry, ...m.layers!.slice(1)] : m.layers!.map((l) => (l.id === target.id ? entry : l));
-      after = { ...m, revision: m.revision + 1, layers, nextLayer: target.layer === null ? target.id + 1 : m.nextLayer };
-    }
-    const left = this.writeManifest(dir, after);
-    if (!left.ok) {
-      this.swap(gridDir, aside, names, 'before', null);
-      return { result: left };
-    }
+    const materials = this.deps.materials(projectId);
+    const written = await this.write(projectId, projectDir, world, folder, async (now, to) => {
+      const out = await jobs.run('heightmap', { gameDir, spec, target: { ...to, listed: target === null ? now.regions : (target.layer?.files ?? []) }, layerId, materials });
+      if (!out.ok) return out;
+      if (target === null) return { ok: true, out, files: out.files, next: { ...now, regions: out.written.regions } };
+      const entry = heightmapLayerEntry(target.id, target.layer?.name ?? HEIGHTMAP_LAYER_NAME, out.written.levels, heightmapSettings(spec, out.digest!, out.written.box.minY), target.layer ?? undefined);
+      const layers = target.layer === null ? [now.layers![0]!, entry, ...now.layers!.slice(1)] : now.layers!.map((l) => (l.id === target.id ? entry : l));
+      return { ok: true, out, files: out.files, next: { ...now, layers, nextLayer: target.layer === null ? target.id + 1 : now.nextLayer } };
+    });
+    if (!written.ok) return { result: written };
     this.deps.written?.(projectId, world);
-    const made: ImportedHeightmap = { world, folder, aside, names, box: out.written.box, cells: out.written.cells, before: m, after, left: after.layers === undefined ? left.hash : stackDigest(after) };
-    const result: VoxelCommandApplied = {
-      ...answer(IMPORT_HEIGHTMAP_OP, typeof rid === 'string' ? rid : null, made, after.revision, files, performance.now() - t0),
-      heightmap: { format: out.written.format, rows: out.written.counts.rows.most, regions: out.written.counts.regionsMost, tiles: out.written.counts.tiles, built: out.written.counts.built, uniform: out.written.counts.uniform },
-      ...(out.written.materials !== undefined ? { materials: out.written.materials } : {}),
-    };
-    if (typeof rid === 'string') {
-      this.answers.set(rid, result);
-      if (this.answers.size > ANSWERS_KEPT) this.answers.delete(this.answers.keys().next().value!);
-    }
+    const { heightmap, box, cells, materials: columns } = written.out.written;
+    const made: ImportedHeightmap = { ...written.step, box, cells };
+    const result: VoxelCommandApplied = { ...answer(IMPORT_HEIGHTMAP_OP, typeof rid === 'string' ? rid : null, made, made.after.revision, 'after', performance.now() - t0), heightmap, ...(columns !== undefined ? { materials: columns } : {}) };
+    this.keep(rid, result);
     return { result, made };
+  }
+
+  /** An answer kept for the same request sent again. */
+  private keep(rid: unknown, result: VoxelCommandApplied): void {
+    if (typeof rid !== 'string') return;
+    this.answers.set(rid, result);
+    if (this.answers.size > ANSWERS_KEPT) this.answers.delete(this.answers.keys().next().value!);
+  }
+
+  /**
+   * An import's files and manifest written: `job` writes the files of the world's `folder` from its manifest as it is
+   * now, and answers the manifest that lists them (written at the next revision). The world is held closed meanwhile:
+   * a read of it waits, rather than open files half written over. Whatever stops it (a refusal, a failed write, the
+   * job's thread ended), the folder is put back as it was.
+   */
+  private async write<T>(projectId: string, projectDir: string, world: string, folder: string, job: (now: VoxelWorldManifest, to: Omit<ImportTarget, 'listed'>) => Promise<{ readonly ok: true; readonly out: T; readonly files: readonly ImportedFile[]; readonly next: VoxelWorldManifest } | { ok: false; error: VoxelWorldError }>): Promise<{ ok: true; out: T; step: Omit<ImportedHeightmap, 'box' | 'cells'> } | { ok: false; error: VoxelWorldError }> {
+    const letGo = await this.deps.worlds.release(projectId, world, { held: true });
+    try {
+      const dir = join(projectDir, VOXEL_WORLDS_FOLDER, world);
+      const now = readVoxelWorldManifest(dir);
+      const aside = this.aside(projectDir);
+      // Made now: an import that replaces no file (a new heightmap layer) still has its files kept here for its steps.
+      mkdirSync(aside, { recursive: true });
+      const to = join(dir, folder);
+      mkdirSync(to, { recursive: true });
+      const had = new Set(readdirSync(to));
+      const undone = <R extends { ok: false; error: VoxelWorldError }>(r: R): R => {
+        putBack(to, aside, had);
+        return r;
+      };
+      let r: Awaited<ReturnType<typeof job>>;
+      try {
+        r = await job(now, { dir: to, folder, aside, grid: { grid: chunkGrid(now.edge), layout: now.layout, footprint: now.footprint, worldId: hexToBytes(now.worldId) } });
+      } catch (e) {
+        return undone(refuse('write_failed', 'internal', `voxels/${world}/ could not be written: ${e instanceof Error ? e.message : String(e)}`));
+      }
+      if (!r.ok) return undone(r);
+      const after: VoxelWorldManifest = { ...r.next, revision: now.revision + 1 };
+      const left = this.writeManifest(dir, after);
+      if (!left.ok) return undone(left);
+      return { ok: true, out: r.out, step: { world, folder, aside, files: r.files, before: now, after, left: after.layers === undefined ? left.hash : stackDigest(after) } };
+    } finally {
+      letGo();
+    }
   }
 
   /**
@@ -348,8 +253,9 @@ export class HeightmapImports {
     if (missing >= 0) return { result: refuse('biome_not_found', 'not_found', `the project has no biome ${spec.colours[missing]!.biome}`, `/args/colours/${missing}/biome`) };
     const play = this.deps.playing?.(projectId, world) ?? null;
     if (play !== null) return { result: refuse('world_in_play', 'conflict', `voxel world ${world} is read by the running Play (${play}): stop the Play, then import into it`, '/args/world') };
+    const { jobs } = this.deps;
     const gameDir = this.deps.gameDir(projectId);
-    if (this.deps.open === undefined || gameDir === null) return { result: refuse('heightmap_unreadable', 'internal', 'this backend reads no images') };
+    if (jobs === undefined || gameDir === null) return { result: refuse('heightmap_unreadable', 'internal', 'this backend reads no images') };
     if (m.layers === undefined) {
       if (this.deps.worlds.layers === undefined) return { result: refuse('layer_not_found', 'conflict', `voxel world ${world} is no layer stack`, '/args/world') };
       const adopted = await this.deps.worlds.layers.adopt(projectId, world);
@@ -363,68 +269,20 @@ export class HeightmapImports {
     if (settings.nextBiome > BIOME_ID_MAX + 1) return { result: refuse('invalid_request', 'validation', `a biome layer names at most ${BIOME_ID_MAX} biomes over its life`, '/args/colours') };
     const ids = new Map(spec.colours.map((c) => [c.biome, biomeTableId(settings, c.biome)!] as const));
     const t0 = performance.now();
-    await this.deps.worlds.release(projectId, world);
-    const aside = this.aside(projectDir);
-    mkdirSync(aside, { recursive: true });
-    const folder = layerFolder(target.id);
-    const gridDir = join(dir, folder);
-    mkdirSync(gridDir, { recursive: true });
-    const names: string[] = [];
-    const files: Array<{ name: string; etag: string | null }> = [];
-    const put: HeightmapLevelsPut = (name, bytes) => {
-      const path = join(gridDir, name);
-      const before = existsSync(path) ? new Uint8Array(readFileSync(path)) : null;
-      if (before !== null) {
-        mkdirSync(join(aside, 'before'), { recursive: true });
-        writeFileSync(join(aside, 'before', name), before);
-      }
-      names.push(name);
-      const r = replaceFile(gridDir, name, bytes, before === null ? null : sha256HexNative(before));
-      if (!r.ok) throw new Error(`${folder}/${name}: ${r.why}`);
-      files.push({ name, etag: r.hash });
-    };
-    const g: HeightmapGrid = { grid: chunkGrid(m.edge), layout: m.layout, footprint: m.footprint, worldId: hexToBytes(m.worldId) };
-    let out: Awaited<ReturnType<typeof writeBiomeMapGrids>>;
-    let format = '';
-    try {
-      let source: Awaited<ReturnType<HeightmapOpen>>;
-      try {
-        source = await this.deps.open(gameDir, { image: spec.image, colour: true });
-      } catch (e) {
-        if (e instanceof HeightmapUnreadable) return { result: refuse('heightmap_unreadable', 'validation', e.message, '/args/image') };
-        throw e;
-      }
-      try {
-        format = source.format;
-        out = await writeBiomeMapGrids(g, target.id, source, spec, ids, put, newWriteCounts());
-      } finally {
-        await source.close();
-      }
-      // The grids the new map no longer reaches go.
-      for (const name of target.layer?.files ?? []) if (!out.names.has(name)) put(name, null);
-    } catch (e) {
-      this.swap(gridDir, aside, names, 'before', null);
-      rmSync(aside, { recursive: true, force: true });
-      return { result: refuse('write_failed', 'internal', `voxels/${world}/ could not be written: ${e instanceof Error ? e.message : String(e)}`) };
-    }
-    const listed = [...out.names].sort();
-    const entry = { id: target.id, kind: 'biome', name: target.layer?.name ?? BIOME_LAYER_NAME, on: target.layer?.on ?? true, files: listed, ...(target.layer?.mask !== undefined ? { mask: target.layer.mask } : {}), settings } as VoxelLayer;
-    const layers = target.layer === null ? [...m.layers!.slice(0, target.at), entry, ...m.layers!.slice(target.at)] : m.layers!.map((l) => (l.id === target.id ? entry : l));
-    const after: VoxelWorldManifest = { ...m, revision: m.revision + 1, layers, nextLayer: target.layer === null ? target.id + 1 : m.nextLayer };
-    const left = this.writeManifest(dir, after);
-    if (!left.ok) {
-      this.swap(gridDir, aside, names, 'before', null);
-      return { result: left };
-    }
+    const written = await this.write(projectId, projectDir, world, layerFolder(target.id), async (now, to) => {
+      const out = await jobs.run('biomes', { gameDir, spec, target: { ...to, listed: target.layer?.files ?? [] }, layerId: target.id, ids });
+      if (!out.ok) return out;
+      const entry = { id: target.id, kind: 'biome', name: target.layer?.name ?? BIOME_LAYER_NAME, on: target.layer?.on ?? true, files: out.names, ...(target.layer?.mask !== undefined ? { mask: target.layer.mask } : {}), settings } as VoxelLayer;
+      const layers = target.layer === null ? [...now.layers!.slice(0, target.at), entry, ...now.layers!.slice(target.at)] : now.layers!.map((l) => (l.id === target.id ? entry : l));
+      return { ok: true, out, files: out.files, next: { ...now, layers, nextLayer: target.layer === null ? target.id + 1 : now.nextLayer } };
+    });
+    if (!written.ok) return { result: written };
     this.deps.written?.(projectId, world);
-    const r = out.report;
-    const box = biomeMapBox(spec, r.width, r.height, { minY: WORLD_CELL_MIN_Y, maxY: WORLD_CELL_MAX_Y });
-    const made: ImportedHeightmap = { world, folder, aside, names, box, cells: r.samples * BIOME_GRID.sampleCells ** 2, before: m, after, left: stackDigest(after) };
-    const result: VoxelCommandApplied = { ...answer(IMPORT_BIOME_MAP_OP, typeof rid === 'string' ? rid : null, made, after.revision, files, performance.now() - t0), biomeMap: { ...r, format }, layers: { queued: 0, layer: target.id } };
-    if (typeof rid === 'string') {
-      this.answers.set(rid, result);
-      if (this.answers.size > ANSWERS_KEPT) this.answers.delete(this.answers.keys().next().value!);
-    }
+    const { report } = written.out;
+    const box = biomeMapBox(spec, report.width, report.height, { minY: WORLD_CELL_MIN_Y, maxY: WORLD_CELL_MAX_Y });
+    const made: ImportedHeightmap = { ...written.step, box, cells: report.samples * BIOME_GRID.sampleCells ** 2 };
+    const result: VoxelCommandApplied = { ...answer(IMPORT_BIOME_MAP_OP, typeof rid === 'string' ? rid : null, made, made.after.revision, 'after', performance.now() - t0), biomeMap: report, layers: { queued: 0, layer: target.id } };
+    this.keep(rid, result);
     return { result, made };
   }
 
@@ -446,33 +304,27 @@ export class HeightmapImports {
     const gridDir = join(dir, made.folder);
     const now = readVoxelWorldManifest(dir);
     // Undo: the import's files go to `after/`, the old ones come back from `before/`; redo the other way.
-    const [from, to] = op === 'undo' ? (['before', 'after'] as const) : (['after', 'before'] as const);
-    this.swap(gridDir, made.aside, made.names, from, to);
+    const [back, away] = op === 'undo' ? ([ASIDE_BEFORE, 'after'] as const) : (['after', ASIDE_BEFORE] as const);
+    this.swap(gridDir, made, back, away);
     const target = op === 'undo' ? made.before : made.after;
     const next: VoxelWorldManifest = target.layers === undefined ? { ...target, revision: now.revision + 1 } : { ...now, revision: now.revision + 1, layers: target.layers };
     const left = this.writeManifest(dir, next);
     if (!left.ok) {
-      this.swap(gridDir, made.aside, made.names, to, from);
+      this.swap(gridDir, made, away, back);
       return left;
     }
     made.left = next.layers === undefined ? left.hash : stackDigest(next);
     this.deps.written?.(projectId, made.world);
-    const files = made.names.map((name) => ({ name, etag: existsSync(join(gridDir, name)) ? sha256HexNative(readFileSync(join(gridDir, name))) : null }));
-    return answer(op, requestId, made, next.revision, files, performance.now() - t0);
+    return answer(op, requestId, made, next.revision, back, performance.now() - t0);
   }
 
-  /** The grid's files of `names` moved into `aside/<out>/` (null: removed), and those kept in `aside/<back>/` moved into the grid. */
-  private swap(gridDir: string, aside: string, names: readonly string[], back: 'before' | 'after', out: 'before' | 'after' | null): void {
-    for (const name of names) {
+  /** The import's files moved out of the grid's folder into `<aside>/<away>/`, and those kept in `<aside>/<back>/` moved into it. */
+  private swap(gridDir: string, made: ImportedHeightmap, back: 'before' | 'after', away: 'before' | 'after'): void {
+    mkdirSync(join(made.aside, away), { recursive: true });
+    for (const { name } of made.files) {
       const here = join(gridDir, name);
-      if (existsSync(here)) {
-        if (out === null) rmSync(here, { force: true });
-        else {
-          mkdirSync(join(aside, out), { recursive: true });
-          renameSync(here, join(aside, out, name));
-        }
-      }
-      const kept = join(aside, back, name);
+      if (existsSync(here)) renameSync(here, join(made.aside, away, name));
+      const kept = join(made.aside, back, name);
       if (existsSync(kept)) renameSync(kept, here);
     }
   }
@@ -482,6 +334,17 @@ export class HeightmapImports {
     const r = replaceFile(dir, VOXEL_WORLD_MANIFEST, manifestBytes(next), sha256HexNative(readFileSync(join(dir, VOXEL_WORLD_MANIFEST))));
     return r.ok ? { ok: true, hash: r.hash! } : refuse('write_failed', 'internal', `${VOXEL_WORLD_MANIFEST}: ${r.why}`);
   }
+}
+
+/**
+ * A folder put back as it was before an import wrote into it (`had`: the names in it then): the files kept aside
+ * return, and what the import added goes.
+ */
+function putBack(dir: string, aside: string, had: ReadonlySet<string>): void {
+  const before = join(aside, ASIDE_BEFORE);
+  if (existsSync(before)) for (const name of readdirSync(before)) renameSync(join(before, name), join(dir, name));
+  for (const name of readdirSync(dir)) if (!had.has(name)) rmSync(join(dir, name), { recursive: true, force: true });
+  rmSync(aside, { recursive: true, force: true });
 }
 
 /**
@@ -522,9 +385,10 @@ function stackDigest(m: VoxelWorldManifest): string {
 }
 
 /**
- * An import's (or its step's) answer: the box written and the region files, never its chunks (millions over a few km):
- * `reread: 'box'` tells a client to read again what it holds in the box. Every derived part made stale.
+ * An import's (or its step's) answer: the box written and the files as they are after it (`side`: the import's own, or
+ * the ones before it), never its chunks (millions over a few km): `reread: 'box'` tells a client to read again what it
+ * holds in the box. Every derived part made stale.
  */
-function answer(op: VoxelCommandApplied['op'], requestId: string | null, made: Pick<ImportedHeightmap, 'world' | 'box' | 'cells'>, revision: number, files: ReadonlyArray<{ name: string; etag: string | null }>, ms: number): VoxelCommandApplied {
-  return { ok: true, op, requestId, world: made.world, revision, far: null, cells: made.cells, chunks: [], reread: 'box', box: made.box, parts: ALL_DERIVED_PARTS, materialSwaps: [], files, undoable: 0, redoable: 0, stroke: NO_STROKE, duplicated: false, ms: { apply: 0, save: ms } };
+function answer(op: VoxelCommandApplied['op'], requestId: string | null, made: Pick<ImportedHeightmap, 'world' | 'box' | 'cells' | 'files'>, revision: number, side: 'before' | 'after', ms: number): VoxelCommandApplied {
+  return { ok: true, op, requestId, world: made.world, revision, far: null, cells: made.cells, chunks: [], reread: 'box', box: made.box, parts: ALL_DERIVED_PARTS, materialSwaps: [], files: made.files.map((f) => ({ name: f.name, etag: f[side] })), undoable: 0, redoable: 0, stroke: NO_STROKE, duplicated: false, ms: { apply: 0, save: ms } };
 }

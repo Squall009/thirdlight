@@ -4,14 +4,16 @@
  * worker writes the same files a build in this thread does, an edit's
  * rebuild there leaves the cache equal to a full build of the edited world,
  * the event loop keeps running while a build is under way, a job that
- * fails is answered as an error, a world's fine levels bake on its threads
- * to the same files as in this thread, and an export that stops waiting for
- * a build ships the world without its far cache with a warning saying so.
+ * fails is answered as an error, each world's rebuild has a thread of its
+ * own and ends part way when it is stopped, a world's fine levels bake on
+ * its threads to the same files as in this thread, and an export that stops
+ * waiting for a build ships the world without its far cache with a warning
+ * saying so.
  */
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildFarCache, farCacheDir, FAR_COLUMNS_FOLDER, FAR_REBUILT_FOLDER, gridFolder, inProcessFarJobs, VoxelWorlds, writeVoxelWorldManifest, type FarCacheJobs } from '@thirdlight/workspace';
+import { buildFarCache, farBuildStop, farCacheDir, FAR_COLUMNS_FOLDER, FAR_REBUILT_FOLDER, gridFolder, inProcessFarJobs, stopFarBuild, VoxelWorlds, writeVoxelWorldManifest, type FarCacheJobs } from '@thirdlight/workspace';
 import { afterAll, describe, expect, it } from 'vitest';
 import { shipVoxelWorlds } from '@thirdlight/exporter';
 import { createFarCacheJobs } from './far-cache-runner';
@@ -104,6 +106,25 @@ describe('the far cache worker', () => {
     await expect(jobs.build(join(root, 'no-world'), join(root, 'no-world.building'))).rejects.toThrow(/world\.json|ENOENT/);
     await expect(jobs.rebuild(join(root, 'no-world'), join(root, 'no-cache'), [{ cx: 0, cy: 0, cz: 0 }])).rejects.toThrow();
   });
+
+  it('runs each world\'s rebuild in a thread of its own, and ends one part way when it is stopped', async () => {
+    const worldDir = join(root, 'p', 'voxels', 'w');
+    const [long, short] = [join(root, 'rebuild-long'), join(root, 'rebuild-short')];
+    await buildFarCache(worldDir, long);
+    cpSync(long, short, { recursive: true });
+    // Every one of these chunks lies in a node of its own: far more work than the other world's one node.
+    const many = Array.from({ length: 300 * 300 }, (_, i) => ({ cx: (i % 300) * 4, cy: 0, cz: Math.floor(i / 300) * 4 }));
+    const stop = farBuildStop();
+    let ended = false;
+    const stopped = jobs.rebuild(worldDir, long, many, [], null, undefined, stop).then(
+      () => 'ran to its end',
+      (e: Error) => e.message,
+    ).finally(() => (ended = true));
+    await jobs.rebuild(worldDir, short, [{ cx: 0, cy: 0, cz: 0 }]);
+    expect(ended, 'the short rebuild waited for the long one').toBe(false);
+    stopFarBuild(stop);
+    expect(await stopped).toBe('the far build was stopped');
+  }, 60_000);
 
   it('bakes a world\'s fine levels on its threads, a region column a job, exactly as this thread does', async () => {
     const baked = async (name: string, farJobs: FarCacheJobs): Promise<Record<string, string>> => {

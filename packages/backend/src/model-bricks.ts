@@ -3,12 +3,14 @@
  * objects' writer to find ready: after a change that adds or re-imports
  * model files, each new file's distance-field bricks and prop stamp are made
  * on the import's threads and kept in the project's import cache, off the
- * command's path. A failure is only a log line: whatever reads them makes
- * them itself, or says why in Problems.
+ * command's path (the projects take turns: one's folder of models never
+ * keeps another's one waiting for them all). A failure is only a log line:
+ * whatever reads them makes them itself, or says why in Problems.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { parseAssetByteParams, sessionError, type SessionError } from '@thirdlight/protocol';
+import { FairLine } from '@thirdlight/shared';
 import type { BlobFile, CommandError, WorkspaceService } from '@thirdlight/workspace';
 import { modelBricksKey } from '@thirdlight/workspace/import-files';
 
@@ -40,7 +42,7 @@ export function createModelBrickImports(deps: { service: WorkspaceService; worke
   const { service, workers } = deps;
   /** How many models are worked on at once: a thread stays free for the files of the next import. */
   const atOnce = Math.max(1, workers.parallelism - 1);
-  const queue: { projectId: string; assetId: string; version: number }[] = [];
+  const queue = new FairLine<{ projectId: string; assetId: string; version: number }>();
   let running = 0;
   let waiters: (() => void)[] = [];
   let disposed = false;
@@ -48,7 +50,7 @@ export function createModelBrickImports(deps: { service: WorkspaceService; worke
   const run = async (job: 'modelBricks' | 'modelStamp', projectId: string, file: BlobFile): Promise<{ ok: true; made: boolean; notes: string[] } | Refused> => {
     const place = service.importPlace(projectId);
     if (place === null) return { ok: false, code: 'project_not_found', message: 'the project is not open' };
-    const r = await workers.run(job, { place, real: file.real, digest: file.digest }, { holds: file.byteLength });
+    const r = await workers.run(projectId, job, { place, real: file.real, digest: file.digest }, { holds: file.byteLength });
     if (r.ok && r.files.length > 0) service.rememberHashedFiles(projectId, r.files);
     return r;
   };
@@ -64,7 +66,7 @@ export function createModelBrickImports(deps: { service: WorkspaceService; worke
     }
   };
   const next = (): void => {
-    const job = disposed ? undefined : queue.shift();
+    const job = disposed ? undefined : queue.take();
     if (job === undefined) {
       running -= 1;
       if (running === 0) for (const w of waiters.splice(0)) w();
@@ -73,14 +75,17 @@ export function createModelBrickImports(deps: { service: WorkspaceService; worke
     void make(job)
       .catch((e: unknown) => deps.log?.(`model bricks: ${job.assetId}: ${e instanceof Error ? e.message : String(e)}`))
       // One file per turn of the event loop: a folder of models never holds up the commands behind it.
-      .finally(() => setTimeout(next, 0));
+      .finally(() => {
+        queue.ended(job.projectId);
+        setTimeout(next, 0);
+      });
   };
   return {
     bricks: (projectId, file) => run('modelBricks', projectId, file),
     changed(projectId, change) {
       if (disposed) return;
-      for (const f of importedModelFiles(change)) queue.push({ projectId, assetId: f.assetId, version: f.version });
-      for (let n = Math.min(atOnce - running, queue.length); n > 0; n -= 1) {
+      for (const f of importedModelFiles(change)) queue.add(projectId, { projectId, assetId: f.assetId, version: f.version });
+      for (let n = Math.min(atOnce - running, queue.size); n > 0; n -= 1) {
         running += 1;
         setTimeout(next, 0);
       }
@@ -90,7 +95,7 @@ export function createModelBrickImports(deps: { service: WorkspaceService; worke
     },
     dispose() {
       disposed = true;
-      queue.length = 0;
+      queue.clear();
       for (const w of waiters.splice(0)) w();
       waiters = [];
     },

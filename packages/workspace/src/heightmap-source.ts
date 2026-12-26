@@ -224,52 +224,87 @@ export class RowCount {
   }
 }
 
+/** An image's samples by pixel, as far as its rows are held: what the surface under a column is mixed from. */
+export interface HeightSamples {
+  /** Sample (i, j); its row must be held. */
+  at(i: number, j: number): number;
+}
+
+/**
+ * Rows of an image side by side (`first`: the row the samples begin with), in memory that threads share: a region tile
+ * is sampled from them on whichever thread makes it, and nothing is copied to hand them over.
+ */
+export interface RowBand {
+  readonly first: number;
+  readonly width: number;
+  readonly samples: Float64Array;
+}
+
+/** The rows a band holds. */
+export const bandRows = (b: RowBand): number => b.samples.length / b.width;
+
+/** A band read by pixel. */
+export class BandSamples implements HeightSamples {
+  private readonly first: number;
+  private readonly width: number;
+  private readonly samples: Float64Array;
+
+  constructor(band: RowBand) {
+    this.first = band.first;
+    this.width = band.width;
+    this.samples = band.samples;
+  }
+
+  at(i: number, j: number): number {
+    const v = this.samples[(j - this.first) * this.width + i];
+    if (v === undefined) throw new Error(`heightmap row ${j} is not held (rows ${this.first} … ${this.first + this.samples.length / this.width - 1})`);
+    return v;
+  }
+}
+
 /**
  * The rows of an image a region tile row needs, read as they are asked for
- * (top to bottom) and dropped once the tiles below no longer need them.
+ * (top to bottom) and dropped once the tiles below no longer need them. Each
+ * {@link need} makes a new band (the rows both hold are copied): a tile still
+ * being made on another thread keeps the one it was given.
  */
-export class RowWindow {
-  private first = 0;
-  private rows: Float64Array[] = [];
+export class RowWindow implements HeightSamples {
+  private samples: BandSamples | null = null;
+  private held: RowBand | null = null;
 
   constructor(
-    private readonly source: HeightSource,
-    private readonly held: RowCount,
+    private readonly source: Pick<HeightSource, 'width' | 'height' | 'rows'>,
+    private readonly count: RowCount,
   ) {}
 
   /** Rows `lo` … `hi` (clamped to the image) held; rows above `lo` dropped. */
-  async need(lo: number, hi: number): Promise<void> {
-    const h = this.source.height;
-    const a = Math.max(0, Math.min(h - 1, lo));
-    const b = Math.max(0, Math.min(h - 1, hi));
-    if (a < this.first) {
-      // Rows above the ones held are read again (the tiles are written top to bottom, so only a new pass does this).
-      this.rows = [];
-      this.first = a;
-    } else if (a > this.first) {
-      this.rows.splice(0, Math.min(this.rows.length, a - this.first));
-      this.first = a;
-    }
-    if (this.rows.length === 0) this.first = a;
-    const next = this.first + this.rows.length;
-    if (b >= next) {
-      const got = await this.source.rows(next, b - next + 1);
-      const w = this.source.width;
-      for (let r = 0; r < b - next + 1; r++) this.rows.push(got.slice(r * w, (r + 1) * w));
-    }
-    this.held.hold(this.rows.length);
+  async need(lo: number, hi: number): Promise<RowBand> {
+    const { width, height } = this.source;
+    const a = Math.max(0, Math.min(height - 1, lo));
+    const b = Math.max(0, Math.min(height - 1, hi));
+    const had = this.held;
+    const end = had === null ? 0 : had.first + bandRows(had);
+    // Rows above the ones held are read again (the tiles are written top to bottom, so only a new pass does this).
+    const kept = had === null || a < had.first || a >= end ? 0 : end - a;
+    const rows = Math.max(b - a + 1, kept);
+    const samples = new Float64Array(new SharedArrayBuffer(rows * width * Float64Array.BYTES_PER_ELEMENT));
+    if (kept > 0) samples.set(had!.samples.subarray((a - had!.first) * width));
+    if (rows > kept) samples.set(await this.source.rows(a + kept, rows - kept), kept * width);
+    this.held = { first: a, width, samples };
+    this.samples = new BandSamples(this.held);
+    this.count.hold(rows);
+    return this.held;
   }
 
-  /** Sample (i, j); the row must be held. */
   at(i: number, j: number): number {
-    const row = this.rows[j - this.first];
-    if (row === undefined) throw new Error(`heightmap row ${j} is not held (rows ${this.first} … ${this.first + this.rows.length - 1})`);
-    return row[i]!;
+    if (this.samples === null) throw new Error(`heightmap row ${j} is not held (no row is)`);
+    return this.samples.at(i, j);
   }
 
   release(): void {
-    this.rows = [];
-    this.held.hold(0);
+    this.held = null;
+    this.samples = null;
+    this.count.hold(0);
   }
 }
 
@@ -288,7 +323,7 @@ export function rowSpan(spec: Pick<HeightmapSpec, 'origin' | 'metresPerPixel'>, 
  * The surface under cell column (x, z) in metres, from the held rows: the bilinear mix of the four samples round the
  * column's centre over those that hold data; NaN when the nearest one holds none.
  */
-export function heightAt(window: RowWindow, source: Pick<HeightSource, 'width' | 'height' | 'unitMax'>, spec: HeightmapSpec, noData: number | null, x: number, z: number): number {
+export function heightAt(window: HeightSamples, source: Pick<HeightSource, 'width' | 'height' | 'unitMax'>, spec: HeightmapSpec, noData: number | null, x: number, z: number): number {
   const u = Math.min(source.width - 1, Math.max(0, ((x + 0.5) * VOXEL_SIZE_M - spec.origin[0]) / spec.metresPerPixel - 0.5));
   const v = Math.min(source.height - 1, Math.max(0, ((z + 0.5) * VOXEL_SIZE_M - spec.origin[1]) / spec.metresPerPixel - 0.5));
   const i0 = Math.floor(u);

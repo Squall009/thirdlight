@@ -50,18 +50,28 @@ the four round it (heights snapped to 1/4096 m). The ground reaches from two
 chunks under the lowest surface up to the surface; above it, in the
 columns the image covers, everything is cleared to air (an import replaces
 the ground of those columns; columns outside the image or under no-data
-pixels keep what they held). The write goes a 256 m region tile at a time,
-holding only the image rows one row of tiles needs, so a 4 km map takes the
-same memory as a small one; PNG, JPEG, WebP, ASCII PGM and EXR are decoded
-whole first (up to 8192 × 8192 pixels; use TIFF, PGM, PFM or raw for
-larger). An import's answer, its undo and redo and the editor's
+pixels keep what they held). The ground is made in tiles of 256 m, several side by
+side: one on each core but one, as many as an eighth of the memory holds at
+360 MiB each, eight at most. Only the image rows of the tiles in hand are
+kept, so a 4 km map takes little more memory than one of 1 km; PNG, JPEG,
+WebP, ASCII PGM and EXR are decoded whole first (up to 8192 × 8192 pixels;
+use TIFF, PGM, PFM or raw for larger). An import's answer, its undo and redo and the editor's
 `voxelsChanged` name the box written and the region files, never its chunks
 (`chunks` is empty and `reread` is `"box"`: an 8 km map writes millions of
 chunks): an editor reads again the chunks it holds in the box and the far
 nodes over it once the far cache is built again. An import closes the world
 in the backend: strokes made on it before are skipped (and named) at the
 next undo, as after a rename; its undo puts every region file back as it
-was. Water and fog bodies are not written
+was. Whoever asks for the world while its files are written (an editor, a
+tool, a command) waits for them and never meets one half written; other
+worlds and other projects go on meanwhile, answered as at any time. An
+import that fails, or that the backend's stop cuts off, leaves the world as
+it was, and a new world's folder is taken away again. An undo of an import,
+or another import, sent while the far cache still follows the last one stops
+that work and does not wait for it: the far cache is then built for the
+ground as it is now (done about 23 s after the undo at 512 × 512 m on four
+cores, later over more ground), and an open editor keeps the far field it
+shows until then. Water and fog bodies are not written
 again by an import: an edit near them, or setting them again, does.
 
 **A world made from a heightmap is a stack** ([Layers](layers.md)): an empty
@@ -171,9 +181,10 @@ step, and its undo puts every name and file back as it was.
   are moved aside into the project's `cache/voxel-trash/`, so the undo is
   exact however large the world; after a backend restart (the undo line is
   gone) the next delete or rename removes them.
-  A folder a write left without its `world.json` (an import cut short) is
-  no world yet holds the name (a create there is refused `world_exists`,
-  saying so): `deleteVoxelWorld` removes it the same way, one undo step. The
+  A folder a write left without its `world.json` (the machine lost power
+  while a world was made) is no world yet holds the name (a create there is
+  refused `world_exists`, saying so): `deleteVoxelWorld` removes it the same
+  way, one undo step. The
   Inspector's list offers worlds only; send the command (MCP) for such a
   folder.
 - While a Play runs, a world it reads (any world its scenes named when it
@@ -182,8 +193,9 @@ step, and its undo puts every name and file back as it was.
   first.
 - Either one closes the world in the backend: its strokes made before, still
   on the undo line, are skipped (and named) at the next undo. A far cache
-  being built at that moment is dropped and built again for the world under
-  its new name, or when the undo brings it back.
+  being built at that moment, or following a change of a large part of the
+  world, is stopped and built again for the world under its new name, or when
+  the undo brings it back.
 
 ## The `voxelWorld` component
 

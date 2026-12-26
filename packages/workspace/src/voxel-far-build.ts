@@ -20,7 +20,7 @@
  * cache's column files whose keys match, and its bricks files whose level file is unchanged and that no changed
  * column's nodes reach (`farBrickDirty`): a cache left behind its world by a lost rebuild is built again for the
  * columns that changed, not whole. Column files stay in the cache (`columns/`): they are the build's memory, never
- * read by a page and never shipped. A stop flag ({@link farBuildStop}) ends a build at its next column or file.
+ * read by a page and never shipped. A stop flag (voxel-far-stop.ts) ends a build at its next column or file.
  */
 import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -62,6 +62,7 @@ import { hexToBytes } from '@thirdlight/shared';
 import { gridFolder, propsFolder } from './voxel-world-manifest';
 import { pickStore, zstdCompress, zstdDecompress } from './voxel-world-files';
 import { farBricksFolder, inThreadFarBake, type FarBakeRunner, type FarBakeTask } from './voxel-far-bake';
+import { farGoOn } from './voxel-far-stop';
 import {
   bricksRecord,
   bricksStale,
@@ -110,28 +111,6 @@ const columnId = (rx: number, rz: number): string => `${rx},${rz}`;
 
 /** The marker a build writes once its levels are written from the column files whose keys it names. */
 const LEVELS_MARKER = 'levels.done';
-
-/** A full build was stopped (paused or cancelled) by its flag: its folder is left as it is, for a later build to go on. */
-export class FarBuildStopped extends Error {
-  constructor() {
-    super('the far build was stopped');
-  }
-}
-
-/** A stop flag a build reads between columns and files (shared with its thread): set with {@link stopFarBuild}. */
-export function farBuildStop(): Int32Array {
-  return new Int32Array(new SharedArrayBuffer(4));
-}
-
-/** Sets a stop flag: the build ends at its next column or file. */
-export function stopFarBuild(flag: Int32Array): void {
-  Atomics.store(flag, 0, 1);
-}
-
-/** Whether a stop flag is set. */
-export function farBuildStopped(flag: Int32Array | undefined): boolean {
-  return flag !== undefined && Atomics.load(flag, 0) !== 0;
-}
 
 /**
  * Each region column's content key: the build's versions, the column's region files of the world grid and its prop
@@ -213,7 +192,7 @@ export function encodeFarColumn(key: string, r: FarColumnResult): Uint8Array {
 }
 
 /** A column file's key (null: not a column file of this version). */
-export function farColumnFileKey(bytes: Uint8Array): string | null {
+function farColumnFileKey(bytes: Uint8Array): string | null {
   if (bytes.length < COLUMN_HEAD_BYTES) return null;
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (v.getUint32(0, true) !== COLUMN_MAGIC || bytes[4] !== FAR_COLUMN_FILE_VERSION) return null;
@@ -342,7 +321,7 @@ export interface FarBuildOptions {
   readonly bake?: FarBakeRunner;
   /** The cache in use (its folder): its column files and bricks files are taken where nothing they read changed. */
   readonly from?: string;
-  /** Set to stop the build at its next column or file ({@link farBuildStop}). */
+  /** Set to stop the build at its next column or file (voxel-far-stop.ts). */
   readonly stop?: Int32Array;
 }
 
@@ -392,7 +371,7 @@ function usableFrom(from: string | undefined, world: FarWorldSource, minLevel: n
 /**
  * Builds a world's whole far cache into `fresh`, going on from what a cut build left there and taking from the cache
  * in use (`opts.from`) what did not change; the cache in use is left untouched: what a worker thread runs while the
- * backend serves the old cache and commands go on. Throws {@link FarBuildStopped} when its stop flag is set.
+ * backend serves the old cache and commands go on. Throws `FarBuildStopped` when its stop flag is set.
  */
 export async function buildFarCacheInto(worldDir: string, fresh: string, opts: FarBuildOptions = {}): Promise<FarBuildReport> {
   const t0 = performance.now();
@@ -409,9 +388,7 @@ export async function buildFarCacheInto(worldDir: string, fresh: string, opts: F
   const maxLevel = Math.max(columnLevel, farTopLevel(span, minLevel));
   const keys = farColumnKeys(world, minLevel);
   const from = usableFrom(opts.from, world, minLevel, maxLevel);
-  const stop = (): void => {
-    if (farBuildStopped(opts.stop)) throw new FarBuildStopped();
-  };
+  const stop = (): void => farGoOn(opts.stop);
 
   // 1. Columns: kept from a cut build, taken from the cache in use, or built now and written as they land.
   const colDir = join(fresh, FAR_COLUMNS_FOLDER);
@@ -676,7 +653,7 @@ async function bakeLevelFiles(fresh: string, grid: ChunkGrid, worldId: Uint8Arra
       // Written whole through the durable write: a bricks file present is one a cut build may keep.
       writeFarCacheFile(join(fresh, farBricksFolder(r.level)), r.region, writeRegion({ worldId, gridId: WORLD_GRID_ID, layout: FAR_LAYOUT, grid, footprint, rx: at.rx, ry: at.ry, rz: at.rz, compressor: 'zstd' }, r.entries));
       baked++;
-      if (farBuildStopped(stopFlag)) throw new FarBuildStopped();
+      farGoOn(stopFlag);
     }
   }
   const levels = m.levels.map((lv) => countFarLevel(join(fresh, farBricksFolder(lv.level)), grid, worldId, footprint, lv.level, [...lv.regions].filter((r) => existsSync(join(fresh, farBricksFolder(lv.level), r))).sort()));
@@ -690,8 +667,10 @@ function sameBytes(a: Uint8Array, path: string): boolean {
 }
 
 /**
- * The column files of the region columns holding `chunks`, taken out of a cache: a change that landed while a build
- * read them may be in their nodes under the key from before it, so the next build makes them again.
+ * The column files of the region columns holding `chunks`, taken out of a cache, so the next build makes them again and
+ * bakes the bricks they reach: after a change that landed while a build read them (it may be in their nodes under the
+ * key from before it), and before a rebuild over them (the bricks beside them are then no longer the ones baked with
+ * them, though the world may come back to what their key names).
  */
 export function forgetFarColumns(cacheDir: string, grid: ChunkGrid, footprint: RegionFootprint, chunks: Iterable<{ readonly cx: number; readonly cz: number }>): void {
   const side = chunksPerRegionSide(grid, footprint);

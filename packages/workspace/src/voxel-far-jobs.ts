@@ -5,9 +5,11 @@
  * milliseconds) never hold its event loop; from source all run in this
  * thread.
  */
-import type { GridPlacement } from '@thirdlight/voxel';
-import { rebuildFarCache, type FarRebuildReport, type FarSea } from './voxel-far-cache';
-import { buildFarCacheInto, yieldingFarRunner, type FarBuildReport } from './voxel-far-build';
+import { chunkGrid, type GridPlacement } from '@thirdlight/voxel';
+import { readVoxelWorldManifest } from './voxel-world-manifest';
+import { readFarCacheManifest, rebuildFarCache, writeFarCacheManifest, type FarRebuildPart, type FarRebuildReport, type FarSea } from './voxel-far-cache';
+import { buildFarCacheInto, forgetFarColumns, yieldingFarRunner, type FarBuildReport } from './voxel-far-build';
+import { farGoOn } from './voxel-far-stop';
 import { rebuildFarLiquid } from './voxel-far-liquid-build';
 import { rebuildFarGas } from './voxel-far-gas-build';
 import type { FarChannelChunks } from './voxel-far-follow';
@@ -40,8 +42,9 @@ export interface FarCacheJobs {
   /**
    * The kept ancestors of `chunks` and the baked fine nodes over them built again in place ({@link rebuildFarWorldCache}), the grids where `grids`
    * place them; the liquid channel over them and over `channels.liquid` (chunks whose change only moved liquid), the gas channel over `channels.gas` (every chunk whose change moved gas).
+   * `stop` ends it at its next node (it throws, and the cache is left stale and part way: `farCacheCut`).
    */
-  rebuild(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids?: readonly GridPlacement[], sea?: FarSea | null, channels?: FarChannelChunks): Promise<FarRebuildReport>;
+  rebuild(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids?: readonly GridPlacement[], sea?: FarSea | null, channels?: FarChannelChunks, stop?: Int32Array): Promise<FarRebuildReport>;
   /** Fine bake jobs (voxel-far-fine.ts), each answered as it is built (nothing is written: the caller writes the columns). */
   bakeFine(tasks: readonly FarFineTask[]): AsyncIterable<FarFineResult>;
   /** Tile jobs of the large-plant set (voxel-plants.ts), each answered as it is made (nothing is written: the caller writes the lists); absent: run in this thread. */
@@ -70,14 +73,27 @@ export function runLayerTaskHere(task: LayerTask): Promise<LayerResult> {
  * built where no gas was or is leaves it as it is): for the channels' own
  * chunks no node or brick is built, and a channel with no chunk is not
  * touched.
+ *
+ * The manifest names the world's revision once every part is written, so a
+ * rebuild cut short (stopped by `goOn`, called before each node, or its
+ * process gone) leaves a cache that reads as stale. The column files over the
+ * chunks go first: a whole build takes the bricks of a column whose file
+ * matches the world, and these are no longer the ones baked with it. With no
+ * chunk at all (a change that moved the world's revision and no cell) the
+ * manifest alone moves on.
  */
-export function rebuildFarWorldCache(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids: readonly GridPlacement[] = [], sea: FarSea | null = null, channels: FarChannelChunks = { liquid: [], gas: [] }): FarRebuildReport {
+export function rebuildFarWorldCache(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids: readonly GridPlacement[] = [], sea: FarSea | null = null, channels: FarChannelChunks = { liquid: [], gas: [] }, goOn: () => void = () => undefined): FarRebuildReport {
   const t0 = performance.now();
-  const coarse: FarRebuildReport = chunks.length > 0 ? rebuildFarCache(worldDir, cacheDir, chunks, grids, sea) : { rebuilt: [], files: [], ms: 0 };
-  const fine = chunks.length > 0 ? rebakeFarFine(worldDir, cacheDir, chunks, undefined, grids, sea) : undefined;
   const wet = [...chunks, ...channels.liquid];
-  const liquid = wet.length > 0 ? rebuildFarLiquid(worldDir, cacheDir, wet, grids, sea) : undefined;
-  const gas = channels.gas.length > 0 ? rebuildFarGas(worldDir, cacheDir, channels.gas, sea) : undefined;
+  goOn();
+  const m = readFarCacheManifest(cacheDir);
+  forgetFarColumns(cacheDir, chunkGrid(m.edge as 16 | 32), m.footprint, [...wet, ...channels.gas]);
+  const part: FarRebuildPart = { goOn, revision: m.revision };
+  const coarse: FarRebuildReport = chunks.length > 0 ? rebuildFarCache(worldDir, cacheDir, chunks, grids, sea, part) : { rebuilt: [], files: [], ms: 0 };
+  const fine = chunks.length > 0 ? rebakeFarFine(worldDir, cacheDir, chunks, undefined, grids, sea, goOn) : undefined;
+  const liquid = wet.length > 0 ? rebuildFarLiquid(worldDir, cacheDir, wet, grids, sea, part) : undefined;
+  const gas = channels.gas.length > 0 ? rebuildFarGas(worldDir, cacheDir, channels.gas, sea, part) : undefined;
+  writeFarCacheManifest(cacheDir, { ...readFarCacheManifest(cacheDir), revision: readVoxelWorldManifest(worldDir).revision });
   return { ...coarse, ms: performance.now() - t0, ...(fine !== undefined ? { fine } : {}), ...(liquid !== undefined ? { liquid } : {}), ...(gas !== undefined ? { gas } : {}) };
 }
 
@@ -85,7 +101,7 @@ export function rebuildFarWorldCache(worldDir: string, cacheDir: string, chunks:
 export function inProcessFarJobs(): FarCacheJobs {
   return {
     build: async (worldDir, fresh, grids = [], sea = null, control = {}) => farBuildSummary(await buildFarCacheInto(worldDir, fresh, { run: yieldingFarRunner(worldDir, grids, sea), grids, sea, ...control })),
-    rebuild: (worldDir, cacheDir, chunks, grids = [], sea = null, channels = { liquid: [], gas: [] }) => Promise.resolve(rebuildFarWorldCache(worldDir, cacheDir, chunks, grids, sea, channels)),
+    rebuild: async (worldDir, cacheDir, chunks, grids = [], sea = null, channels = { liquid: [], gas: [] }, stop) => rebuildFarWorldCache(worldDir, cacheDir, chunks, grids, sea, channels, () => farGoOn(stop)),
     bakeFine: (tasks) => inThreadFarFine()(tasks),
     plants: (tasks) => inThreadPlantTiles(tasks),
     layers: runLayerTaskHere,

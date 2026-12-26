@@ -13,12 +13,12 @@
  * reads a cache a command has made stale. A change made while a rebuild is
  * under way is not in it, and that rebuild writes the revision it read: it is
  * gathered for a rebuild that runs once the first lands, on the revision it
- * wrote. What the far cache records stays its world's revision: an edit
- * gathered here and lost with the process (a restart before the rebuild)
- * leaves the cache at an older revision than the world's, and the next read
- * builds it again, taking every region column whose content key still
- * matches (voxel-far-build.ts): only the changed columns are built and only
- * the bricks they reach baked. A structure moved, made or deleted changes no
+ * wrote. The far cache never names a revision with a change it does not hold
+ * ({@link FarRun.behind}): an edit gathered here and lost with the process (a
+ * restart before the rebuild) leaves the cache at an older revision than the
+ * world's, and the next read builds it again, taking every region column
+ * whose content key still matches (voxel-far-build.ts): only the changed
+ * columns are built and only the bricks they reach baked. A structure moved, made or deleted changes no
  * revision, so a rebuild lost with the process leaves its old place in the
  * far field until the cache is next built (its columns' keys name the
  * structures over them).
@@ -29,6 +29,7 @@
  * change reaches the far field round the camera before the horizon, a few rebuilds in all.
  */
 import { FAR_FOLLOW_BATCH_COLUMNS, FAR_FOLLOW_BATCH_MS, FAR_FOLLOW_SETTLE_MS, type ChunkCoord } from '@thirdlight/voxel';
+import { farBuildStop, stopFarBuild } from './voxel-far-stop';
 
 /** When a layer compile's gathered far changes are built: at `columns` chunk columns gathered, or `ms` after the first. */
 export interface FarFollowBatch {
@@ -38,6 +39,18 @@ export interface FarFollowBatch {
 
 /** What a rebuild of gathered chunks answered (the far answer of an applied command, or null: no far cache). */
 export type FarFollowResult<R> = R | null;
+
+/** A rebuild under way, as the work that runs it sees it. */
+export interface FarRun {
+  /** Set to end it at its next node (voxel-far-stop.ts). */
+  readonly stop: Int32Array;
+  /**
+   * The world's revision before the first change gathered since this rebuild took its own (undefined: none was). The
+   * files it reads may hold that change; its chunks are the next rebuild's, so the cache this one writes is of the
+   * revision before it.
+   */
+  behind(): number | undefined;
+}
 
 /** A rebuild landed: its answer, and the world revision it wrote the far cache at (null: it wrote none). */
 export interface FarFollowLanded<R> {
@@ -51,6 +64,8 @@ interface Gathered<R> {
    * was under way, the revision that rebuild wrote once it lands (until then the one it started from).
    */
   before: number;
+  /** The world's revision before the first change gathered. */
+  readonly since: number;
   readonly chunks: Map<string, ChunkCoord>;
   /** Chunks whose every gathered change only moved liquid or gas (none of {@link chunks}): only their liquid channel is built. */
   readonly liquid: Map<string, ChunkCoord>;
@@ -66,8 +81,7 @@ interface Gathered<R> {
   timer: ReturnType<typeof setTimeout> | null;
   /**
    * The rebuild under way when the first change was gathered: this one runs after it lands. A change made while a
-   * rebuild runs is not in it, and the cache that rebuild writes claims the world's revision, so its chunks must be
-   * built on what it wrote.
+   * rebuild runs is not in it, though the files it read may hold it, so its chunks must be built on what it wrote.
    */
   readonly after: Running<R> | null;
   readonly done: Promise<FarFollowResult<R>>;
@@ -77,6 +91,7 @@ interface Gathered<R> {
 interface Running<R> {
   readonly g: Gathered<R>;
   readonly landed: Promise<FarFollowLanded<R>>;
+  readonly stop: Int32Array;
 }
 
 /** Which far side channels alone a change moved (null where it moved more: its nodes and bricks are built too). */
@@ -113,7 +128,7 @@ export class FarFollow<R> {
 
   constructor(
     /** Runs a rebuild of `chunks` (and of the liquid and gas channels alone over `channels`) for world `key` whose far cache had revision `before` when they were gathered. */
-    private readonly rebuild: (key: string, before: number, chunks: ChunkCoord[], channels: FarChannelChunks) => Promise<FarFollowLanded<R>>,
+    private readonly rebuild: (key: string, before: number, chunks: ChunkCoord[], channels: FarChannelChunks, run: FarRun) => Promise<FarFollowLanded<R>>,
     private readonly settleMs = FAR_FOLLOW_SETTLE_MS,
     private readonly batch: FarFollowBatch = { columns: FAR_FOLLOW_BATCH_COLUMNS, ms: FAR_FOLLOW_BATCH_MS },
   ) {}
@@ -129,7 +144,7 @@ export class FarFollow<R> {
   }
 
   /**
-   * Gathers a command's chunks (`before`: the far cache's revision if none are gathered yet; `only`: the side channels
+   * Gathers a command's chunks (`before`: the world's revision before it, the far cache's if none are gathered or being built yet; `only`: the side channels
    * the command alone moved there, null: more; `gasMoved`, for a change that moved more: whether it moved gas too);
    * answers how many wait.
    */
@@ -165,7 +180,7 @@ export class FarFollow<R> {
     if (g === undefined) {
       let resolve!: (r: FarFollowResult<R>) => void;
       const done = new Promise<FarFollowResult<R>>((ok) => (resolve = ok));
-      this.gathered.set(key, (g = { before, chunks: new Map(), liquid: new Map(), gas: new Map(), commands: 0, columns: new Set(), timer: null, after: this.running.get(key) ?? null, done, resolve }));
+      this.gathered.set(key, (g = { before: this.before(key) ?? before, since: before, chunks: new Map(), liquid: new Map(), gas: new Map(), commands: 0, columns: new Set(), timer: null, after: this.running.get(key) ?? null, done, resolve }));
     }
     for (const c of chunks) {
       g.columns.add(`${c.cx},${c.cz}`);
@@ -234,12 +249,43 @@ export class FarFollow<R> {
     g.resolve(null);
   }
 
+  /**
+   * The world is let go of (its files are written over, or its folder goes): what it gathered is dropped, and what is
+   * being built ends. A rebuild of fewer chunk columns than a compile's batch is let finish: it takes a second or so,
+   * and the cache stays current for a world that is only renamed. A larger one, up to minutes of a world-wide change,
+   * is stopped. Resolves once no rebuild of the world runs.
+   */
+  async end(key: string): Promise<void> {
+    this.drop(key);
+    const last = this.running.get(key);
+    this.stop(last, this.batch.columns);
+    await last?.landed;
+  }
+
+  /** The process ends, and the threads with it: nothing gathered starts any more, and a rebuild whose thread goes is one stopped, not one that failed. */
+  close(): void {
+    for (const key of [...this.gathered.keys()]) this.drop(key);
+    for (const run of this.running.values()) this.stop(run, 0);
+  }
+
+  /** Stops a rebuild under way and those before it that still run, each of at least `columns` chunk columns. */
+  private stop(last: Running<R> | undefined, columns: number): void {
+    for (let run = last ?? null; run !== null; run = run.g.after) if (run.g.columns.size >= columns) stopFarBuild(run.stop);
+  }
+
   private start(key: string, g: Gathered<R>): Promise<FarFollowResult<R>> {
     if (this.gathered.get(key) !== g) return g.done;
     if (g.timer !== null) clearTimeout(g.timer);
     g.timer = null;
     this.gathered.delete(key);
     const prev = g.after;
+    const stop = farBuildStop();
+    const behind = (): number | undefined => {
+      // The changes gathered last, then back to those that wait for this rebuild itself.
+      let next = this.gathered.get(key) ?? this.running.get(key)?.g;
+      while (next !== undefined && next !== g && next.after !== run) next = next.after?.g;
+      return next === g ? undefined : next?.since;
+    };
     const ready =
       prev === null
         ? Promise.resolve()
@@ -247,7 +293,7 @@ export class FarFollow<R> {
             if (l.revision !== null) g.before = l.revision;
           });
     const landed = ready
-      .then(() => this.rebuild(key, g.before, [...g.chunks.values()], { liquid: [...g.liquid.values()], gas: [...g.gas.values()] }))
+      .then(() => this.rebuild(key, g.before, [...g.chunks.values()], { liquid: [...g.liquid.values()], gas: [...g.gas.values()] }, { stop, behind }))
       .then(
         (l) => {
           this.last.set(key, { result: l.result, commands: g.commands, chunks: waiting(g), at: Date.now() });
@@ -255,7 +301,7 @@ export class FarFollow<R> {
         },
         (): FarFollowLanded<R> => ({ result: null, revision: null }),
       );
-    const run: Running<R> = { g, landed };
+    const run: Running<R> = { g, landed, stop };
     this.running.set(key, run);
     void landed.then((l) => {
       if (this.running.get(key) === run) this.running.delete(key);
