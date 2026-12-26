@@ -30,15 +30,15 @@ What the engine offers, generated from its source: the objects, components and c
 | [Command op arguments (revokeBehaviorTrust to writeKitTestScene)](ops-detail-r-w.md) | 50 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to FloodValue)](types-a-f.md) | 96 sections |
 | [Types (FLUID_FIELDS to PATH_PAINT_SIDES)](types-f-p.md) | 93 sections |
-| [Types (PathPaintGrid to TimelineAsset)](types-p-t.md) | 92 sections |
-| [Types (TimelineEasing to WindOctave)](types-t-w.md) | 63 sections |
+| [Types (PathPaintGrid to TIMELINE_EASINGS)](types-p-t.md) | 92 sections |
+| [Types (TIMELINE_TRACK_TYPES to WindOctave)](types-t-w.md) | 65 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 14 sections |
-| [Script API types (from `BehaviorAnimatorHandle`)](script-types-behavior-animator-handle.md) | 28 sections |
-| [Script API types (from `BehaviorSockets`)](script-types-behavior-sockets.md) | 27 sections |
-| [Script API types (from `PointerSample`)](script-types-pointer-sample.md) | 60 sections |
-| [Script API types (from `ControlMoveIntent`)](script-types-control-move-intent.md) | 75 sections |
-| [Script API types (from `VoxelRings`)](script-types-voxel-rings.md) | 44 sections |
+| [Script API types (from `BehaviorAnimatorHandle`)](script-types-behavior-animator-handle.md) | 27 sections |
+| [Script API types (from `BehaviorCamera`)](script-types-behavior-camera.md) | 19 sections |
+| [Script API types (from `BehaviorShell`)](script-types-behavior-shell.md) | 61 sections |
+| [Script API types (from `VoxelChange`)](script-types-voxel-change.md) | 73 sections |
+| [Script API types (from `VoxelPortalInfo`)](script-types-voxel-portal-info.md) | 54 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |
@@ -49,8 +49,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Visual script (part 3, from Raycast (`api.physics.raycast`))](graph-behavior-3.md) | Tags, World, Scenes, Input, Animator, Sprite |
 | [Graph: Visual script (part 4, from Sprite speed (`api.sprite.speed`))](graph-behavior-4.md) | Timers, Signals, Messages, Game, Health, Patrol, Hitbox, Collectible, Body, Character, Look, Audio |
 | [Graph: Visual script (part 5, from Sound volume (`api.audio.volumeOf`))](graph-behavior-5.md) | Effects, Decals, Save, Splines, Voxels, Camera, Sockets, Materials, Parts, Saves |
-| [Graph: Visual script (part 6, from Save storage (`api.saves.storage`))](graph-behavior-6.md) | Assets, UI, Stats, Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment |
-| [Graph: Visual script (part 7, from Set wind (`api.environment.setWind`))](graph-behavior-7.md) | Entity, Shell |
+| [Graph: Visual script (part 6, from Save to slot (`api.saves.save`))](graph-behavior-6.md) | Assets, UI, Stats, Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline |
+| [Graph: Visual script (part 7, from Environment)](graph-behavior-7.md) | Environment, Entity, Shell |
 | [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 31 sections |
 | [Graph: Script function (part 2, from Scenes)](graph-behavior-function-2.md) | 23 sections |
 | [Graph: Script function (part 3, from Materials)](graph-behavior-function-3.md) | 17 sections |

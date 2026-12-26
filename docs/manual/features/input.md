@@ -35,10 +35,15 @@ The mouse (or pen/touch) is part of the game's input.
 
 **Pointer bindings.** In the **Input** window, **+ pointer** adds what fits
 the action: a mouse button (left/right/middle) to a button or 1D axis, the
-pointer's movement along x or y (up positive, percent of the view per step)
-or the wheel (notches) to a 1D axis, the pointer's **position** (x, y 0–1
-from the top left) or **movement** to a 2D axis. Movement and wheel are
-amounts per step (a second step in the same frame sees 0). A binding of the
+pointer's movement along x or y (up positive) or the wheel (notches) to a 1D
+axis, the pointer's **position** (x, y 0–1 from the top left) or **movement**
+to a 2D axis. Movement and wheel are amounts per step (a second step in the
+same frame sees 0). A movement is **counted in** percent of the view (the
+default: the same share of the screen on every display, right for dragging and
+panning) or in **hundreds of pixels** (right for looking around with a locked
+cursor: a hand's movement turns the view alike whatever the window's size).
+While the cursor is locked, a movement counted in pixels is the mouse's own,
+without the system's pointer acceleration where the browser can give it. A binding of the
 right button keeps the browser's context menu off the view; a wheel binding
 keeps the wheel from scrolling the page.
 

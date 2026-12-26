@@ -1,8 +1,107 @@
-# Graph: Visual script (part 6, from Save storage (`api.saves.storage`))
+# Graph: Visual script (part 6, from Save to slot (`api.saves.save`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-saves-save"></a>
+### Save to slot (`api.saves.save`)
+
+Save to a slot at the end of this step (the document and the engine sections of the schema); the outcome arrives in `results()`. `meta.meta`: the game's own fields for the slot card (names → texts; the record at most 4 KiB as JSON). False for a slot the game does not have or a meta that does not fit.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `slot` (number)
+- `title` (string)
+- `chapter` (string)
+- `location` (string)
+- `thumbnail` (boolean)
+- `meta` (map)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `slot` | slot | number | `0` | -1000000000 – 1000000000 |
+| `title` | title | string | `""` | ≤ 256 chars |
+| `chapter` | chapter | string | `""` | ≤ 256 chars |
+| `location` | location | string | `""` | ≤ 256 chars |
+| `thumbnail` | thumbnail | boolean | `false` |  |
+
+<a id="node-behavior--api-saves-load"></a>
+### Load slot (`api.saves.load`)
+
+Load a slot: when storage answers, the document is migrated and restored at the end of that step (the outcome in `results()`).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `slot` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `slot` | slot | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-saves-delete"></a>
+### Delete slot (`api.saves.delete`)
+
+Delete a slot (the outcome in `results()`).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `slot` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `slot` | slot | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-saves-slots"></a>
+### Save slots (`api.saves.slots`)
+
+The used slots with what they show (title, chapter, location, play time, when, picture, the game's own `meta` fields).
+
+Outputs:
+
+- `value` (list)
+
+<a id="node-behavior--api-saves-ready"></a>
+### Save slots ready (`api.saves.ready`)
+
+Whether the slot list has arrived from storage (it is empty before).
+
+Outputs:
+
+- `value` (boolean)
+
+<a id="node-behavior--api-saves-results"></a>
+### Save results (`api.saves.results`)
+
+The outcomes that arrived this step (saves, loads and deletes).
+
+Outputs:
+
+- `value` (list)
 
 <a id="node-behavior--api-saves-storage"></a>
 ### Save storage (`api.saves.storage`)
@@ -1508,101 +1607,3 @@ Fields:
 |---|---|---|---|---|
 | `name` | name | string | `""` | ≤ 256 chars |
 | `handle` | handle | number | `0` | -1000000000 – 1000000000 |
-
-<a id="graph-behavior--environment"></a>
-## Environment
-
-- Set environment (`api.environment.set`): Switch to a preset ('' = the base look), blending over `blend` seconds from the look now (an interrupted blend continues from where it is). False when there is no such preset or an option is refused.
-- Blend environments (`api.environment.blend`): Hold a mix of two presets: t = 0 shows a, 1 shows b (a timeline or a script drives t; '' = the base look). Stops a running blend.
-- Environment state (`api.environment.state`): The preset the last change went to ('' = the base look), how far its blend is (0–1) and whether one is running.
-- Environment weight (`api.environment.weight`): How much of a preset is in the look now (0–1; '' = the base look).
-- Environment presets (`api.environment.presets`): The project's environment preset ids.
-- Set wind (`api.environment.setWind`): Change the scene's global wind: any of its fields (direction [x, z], strength, gust, gustFrequency, turbulence, speed m/s, scale m, noise texture), added to the last change's, blending over `blend` seconds; null goes back to the scene's own wind. Wind zones keep laying their values over it. False when a value or an option is refused.
-
-<a id="node-behavior--api-environment-set"></a>
-### Set environment (`api.environment.set`)
-
-Switch to a preset ('' = the base look), blending over `blend` seconds from the look now (an interrupted blend continues from where it is). False when there is no such preset or an option is refused.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `presetId` "preset" (string)
-- `blend` "blend (seconds)" (number)
-- `override` (map)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `presetId` | preset | string | `""` | ≤ 256 chars |
-| `easing` | easing | enum | `"linear"` | `linear`, `easeIn`, `easeOut`, `easeInOut`, `none` |
-
-<a id="node-behavior--api-environment-blend"></a>
-### Blend environments (`api.environment.blend`)
-
-Hold a mix of two presets: t = 0 shows a, 1 shows b (a timeline or a script drives t; '' = the base look). Stops a running blend.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `a` (string)
-- `b` (string)
-- `t` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `a` | a | string | `""` | ≤ 256 chars |
-| `b` | b | string | `""` | ≤ 256 chars |
-| `t` | t | number | `0.5` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-environment-state"></a>
-### Environment state (`api.environment.state`)
-
-The preset the last change went to ('' = the base look), how far its blend is (0–1) and whether one is running.
-
-Outputs:
-
-- `target` (string)
-- `progress` (number)
-- `blending` (boolean)
-
-<a id="node-behavior--api-environment-weight"></a>
-### Environment weight (`api.environment.weight`)
-
-How much of a preset is in the look now (0–1; '' = the base look).
-
-Inputs:
-
-- `presetId` "preset" (string)
-
-Outputs:
-
-- `value` (number)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `presetId` | preset | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-environment-presets"></a>
-### Environment presets (`api.environment.presets`)
-
-The project's environment preset ids.
-
-Outputs:
-
-- `value` (list)

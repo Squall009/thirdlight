@@ -560,8 +560,8 @@ type InputBinding =
   // up positive like a stick) or one axis of it (x, y up positive, or the wheel).
   | { kind: 'pointerButton'; button: PointerButtonName; hold?: number }
   | { kind: 'pointerPosition' }
-  | { kind: 'pointerDelta' }
-  | { kind: 'pointerAxis'; axis: PointerAxisName };
+  | { kind: 'pointerDelta'; unit?: PointerUnit }
+  | { kind: 'pointerAxis'; axis: PointerAxisName; unit?: PointerUnit };
 ```
 
 <a id="type-input-config"></a>

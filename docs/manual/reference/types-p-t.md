@@ -1,4 +1,4 @@
-# Types (PathPaintGrid to TimelineAsset)
+# Types (PathPaintGrid to TIMELINE_EASINGS)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -84,6 +84,23 @@ interface PlaneLock {
 }
 ```
 
+<a id="type-pointer-units"></a>
+### POINTER_UNITS
+
+Declared in `packages/project-model/src/input.ts`.
+
+```ts
+/**
+ * What a movement of the pointer counts in. `view` (absent): percent of the
+ * view, the same share of the screen whatever its size, for dragging and
+ * pointing. `pixels`: hundreds of pixels, the same turn for the same
+ * movement of the hand whatever the window's size, for looking around with
+ * the mouse; while the cursor is locked the browser is then asked for the
+ * mouse's own movement, without the system's pointer acceleration.
+ */
+const POINTER_UNITS: readonly ["view", "pixels"];
+```
+
 <a id="type-pointer-axis-name"></a>
 ### PointerAxisName
 
@@ -102,6 +119,15 @@ Declared in `packages/project-model/src/input.ts`.
 ```ts
 /** The pointer buttons an action binds. */
 type PointerButtonName = 'left' | 'right' | 'middle';
+```
+
+<a id="type-pointer-unit"></a>
+### PointerUnit
+
+Declared in `packages/project-model/src/input.ts`.
+
+```ts
+type PointerUnit = (typeof POINTER_UNITS)[number];
 ```
 
 <a id="type-post-config"></a>
@@ -1517,35 +1543,4 @@ Declared in `packages/project-model/src/timelines.ts`.
 ```ts
 /** How a value moves from the previous key to this one (`step`: holds the previous value, then jumps). */
 const TIMELINE_EASINGS: readonly ["linear", "step", "easeIn", "easeOut", "easeInOut"];
-```
-
-<a id="type-timeline-track-types"></a>
-### TIMELINE_TRACK_TYPES
-
-Declared in `packages/project-model/src/timelines.ts`.
-
-```ts
-const TIMELINE_TRACK_TYPES: readonly ["camera", "transform", "animator", "sprite", "audio", "dialogue", "effect", "activation", "signal", "fade", "letterbox", "wait", "material", "materialSwap", "environment", "mode", "character"];
-```
-
-<a id="type-timeline-asset"></a>
-### TimelineAsset
-
-Declared in `packages/project-model/src/timelines.ts`.
-
-```ts
-interface TimelineAsset {
-  timelineId: string;
-  name: string;
-  duration: number;
-  slots?: TimelineSlot[];
-  markers?: TimelineMarker[];
-  tracks: TimelineTrack[];
-  /** An input action that skips the timeline while it plays. */
-  skipAction?: string;
-  /** Plays when a run starts (default bindings). */
-  playOnStart?: boolean;
-  /** Plays when this signal fires (default bindings). */
-  playOnSignal?: string;
-}
 ```

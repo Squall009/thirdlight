@@ -14,7 +14,9 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-input-hold-max"></a>`INPUT_HOLD_MAX` | `10` |  |
 | <a id="limit-input-hold-min"></a>`INPUT_HOLD_MIN` | `0.05` | A binding's hold modifier — the binding counts only after it has been held this long (seconds): a hold instead of a tap. 0.05 s is about three frames at 60 Hz (shorter is indistinguishable from a tap); 10 s bounds a deliberate long hold. |
 | <a id="limit-input-settings-max-bytes"></a>`INPUT_SETTINGS_MAX_BYTES` | `65536` | The input settings' size: no count of actions, maps or glyphs, since a game with many abilities, hotbar slots or modes names as many as it needs. The settings are one value that one `setInput` writes whole, so they are bounded by the request's bytes, and a project file is held to the same bytes so every bound derived from them holds for what is on disk too. |
+| <a id="limit-max-action-value"></a>`MAX_ACTION_VALUE` | `10` | The most an action's value carries in a step, each way: a stick's full push is 1, a movement across a tenth of the view 10. |
 | <a id="limit-max-input-bindings"></a>`MAX_INPUT_BINDINGS` | `8` |  |
+| <a id="limit-max-pixel-amount"></a>`MAX_PIXEL_AMOUNT` | `100` | The most hundreds of pixels a pointer movement counted in pixels carries in a step, each way: a fine mouse flung across the desk passes a thousand pixels in a frame, and a cut there would turn a quick look short. |
 
 <a id="limits-project-model--instance-brush"></a>
 ## `instance-brush.ts`

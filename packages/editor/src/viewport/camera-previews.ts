@@ -8,7 +8,7 @@
  * Browser-only (three.js).
  */
 import * as THREE from 'three';
-import { CameraBrain, type CameraPose } from '@thirdlight/runtime';
+import { CameraBrain, controllerCapsuleOf, type CameraPose } from '@thirdlight/runtime';
 
 import type { ProjectedEntity } from '../session/projection';
 
@@ -58,6 +58,13 @@ export function virtualCameraPreviews(
       rot[2] = r.z;
       rot[3] = r.w;
       return true;
+    },
+    // A first person camera looks from under the top of its character's capsule.
+    capsuleOf: (id: string) => {
+      const controller = byId.get(id)?.components['controller'];
+      if (controller === undefined) return null;
+      const { height, offset } = controllerCapsuleOf(controller);
+      return { bottom: offset[1] - height / 2, top: offset[1] + height / 2, grounded: true };
     },
   };
   const out: { id: string; pose: CameraPose; lines: THREE.LineSegments }[] = [];

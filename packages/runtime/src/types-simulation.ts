@@ -326,6 +326,12 @@ export interface StepContext {
    * Absent: world axes (the input's y pushes along −Z, its x along +X).
    */
   readonly cameraYaw?: number;
+  /**
+   * The way an object faces to look where the view does (radians about +Y, 0
+   * facing +Z), while the live camera's target is that object; undefined
+   * otherwise. A controller that faces the view reads it.
+   */
+  readonly viewFacing?: (entityId: string) => number | undefined;
   /** The virtual cameras (`ctx.camera`; a scene without one answers false/null). */
   readonly camera?: BehaviorCamera;
   /** Sockets (`ctx.sockets`). */

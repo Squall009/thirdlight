@@ -1,8 +1,198 @@
-# Script API types (from `PointerSample`)
+# Script API types (from `BehaviorShell`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-shell"></a>
+## `BehaviorShell`
+
+```ts
+/**
+ * `ctx.shell` — the game shell's scene list (`content.shell`) from scripts. Deprecated: a game changes levels with
+ * `ctx.scenes.load` / `unload` and picks the look with `ctx.scenes.setActive`; every call writes one Problems line
+ * per Play.
+ */
+export interface BehaviorShell {
+  /**
+   * Deprecated (one Problems line per Play): moves to the next entry of the shell's scene list at the next step
+   * boundary, as the shell's `nextScene` UI action (the previous listed scene unloads unless it is a start scene,
+   * the entry's scene loads, the character arrives at its spawn). False when the list has no next entry; a second
+   * call in the same step asks for the same move.
+   * @deprecated Use `ctx.scenes.load(next, {unload: [current]})` and `ctx.scenes.setActive(next)`.
+   * @graphNode Next scene (deprecated)
+   */
+  nextScene(): boolean;
+  /**
+   * Deprecated (one Problems line per Play): the scene list entry the run is at (-1: none); only the list's own
+   * moves change it.
+   * @deprecated Keep the game's own level order; `ctx.scenes.loaded()` and `ctx.scenes.active()` say where it is.
+   * @graphPure
+   * @graphNode Scene list entry (deprecated)
+   */
+  sceneIndex(): number;
+  /**
+   * Deprecated (one Problems line per Play): how many entries the shell's scene list has (0: none).
+   * @deprecated Keep the game's own level order.
+   * @graphPure
+   * @graphNode Scene list length (deprecated)
+   */
+  sceneCount(): number;
+}
+```
+
+<a id="script-type-contact-event-record"></a>
+## `ContactEventRecord`
+
+```ts
+/** A hitbox began or stopped touching another hitbox or the character. */
+export interface ContactEventRecord {
+  readonly type: 'contact' | 'separate';
+  /** This side (a hitbox's object, or the character). */
+  readonly entity: string;
+  /** The other side. */
+  readonly other: string;
+  /** Unit vector from this side toward the other at the contact ([0, 0, 0] on separate). */
+  readonly normal: readonly [number, number, number];
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-impact-event-record"></a>
+## `ImpactEventRecord`
+
+```ts
+/**
+ * An object with a physics body hit something, or was hit, harder than its
+ * body's `impactSpeed`. What it met gets an event too: a wall, the floor or a
+ * player character this one the other way round, another physics body its own
+ * (when that one was hit hard enough for it).
+ */
+export interface ImpactEventRecord {
+  readonly type: 'impact';
+  /** The object this event is for: the physics body, or what it met. */
+  readonly entity: string;
+  /** The other side: an object's id, a player character's, a voxel world's ground as ray hits name it ('' when nothing touches it any more). */
+  readonly other: string;
+  /** How hard: how much the speed of the physics body changed (m/s). */
+  readonly speed: number;
+  /** Where they met (world). */
+  readonly point: readonly [number, number, number];
+  /** Unit vector from the other side toward `entity`. */
+  readonly normal: readonly [number, number, number];
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-behavior-message"></a>
+## `BehaviorMessage`
+
+```ts
+/** One message a script sent (`ctx.messages`). */
+export interface BehaviorMessage {
+  readonly name: string;
+  /** The payload (a number, text or true/false), or null when none was sent. */
+  readonly value: number | string | boolean | null;
+  /** The entity whose script sent it. */
+  readonly from: string;
+  /** The step it was sent in (scripts see it in the next step). */
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-ui-event-record"></a>
+## `UiEventRecord`
+
+```ts
+/** One UI event carried by an input frame (and read by scripts). */
+export interface UiEventRecord {
+  /**
+   * click (a button's event action), submit (an input), focus (the focus moved to `widget`), custom, show, hide,
+   * toggle; mode (a mode action: `value` is the mode), restart (the engine's restart), scene (the game shell's move
+   * along its scene list: `value` is the entry), reload / load / unload (a scene engine action: `value` is the scene),
+   * hold (a shell screen holding play); change (an input's text changed), cancel (Escape in an input, or its pad
+   * keyboard closed without done), key (a key the input passes on: `value` is its code); dragstart (the pointer
+   * began dragging `widget`), drop (it was let go over the drop target `widget`, `from` the dragged one), dragcancel
+   * (it was let go anywhere else: `widget` is the dragged one).
+   */
+  readonly kind: UiEventKind;
+  /** The document it happened in (show/hide/toggle: the document shown or hidden). */
+  readonly doc: string;
+  /** The widget it happened on ('' for none). */
+  readonly widget: string;
+  /** The event name (a button's or an input's event action; '' for focus, show, hide, key). */
+  readonly name: string;
+  /** Its value (a button action's value, an input's text, a key's code). */
+  readonly value?: number | string | boolean | null;
+  /** The list item it happened in (the item's index), when it came from a list template. */
+  readonly index?: number;
+  /** A password input's change or cancel: the text's length, never the text (there is no `value`). */
+  readonly length?: number;
+  /**
+   * A password input's submit. As the host queues it: `true`, with the text as `value`. In an input frame (and so
+   * in a recording): the text's length, with no value. As a script reads it, in that step only: `true`, with the
+   * text (a replay, which never had it, reads as many `*`).
+   */
+  readonly secret?: true | number;
+  /** A drop: the widget dragged onto `widget` (of the same document), and its list item. */
+  readonly from?: UiDragSource;
+}
+```
+
+<a id="script-type-property-declaration"></a>
+## `PropertyDeclaration`
+
+```ts
+export interface PropertyDeclaration {
+  properties: DeclaredProperty[];
+}
+```
+
+<a id="script-type-behavior-engine-pin"></a>
+## `BehaviorEnginePin`
+
+```ts
+/** One compiled engine pin the manifest carries (read-only here). */
+export interface BehaviorEnginePin {
+  id: string;
+  version: string;
+  apiVersion: number;
+}
+```
+
+<a id="script-type-property-value"></a>
+## `PropertyValue`
+
+```ts
+/** Seven-type property value vocabulary. */
+export type PropertyValue =
+  | number
+  | boolean
+  | string
+  | [number, number, number]
+  | null;
+```
+
+<a id="script-type-action-value"></a>
+## `ActionValue`
+
+```ts
+/** One input action's value in a step. */
+export interface ActionValue {
+  readonly v: number;
+  readonly x?: number;
+  readonly y?: number;
+  readonly p: JumpPhase;
+  /**
+   * Set when the value is an amount per sample (pointer movement, wheel)
+   * rather than a level: a further step of the same sample sees 0, and two
+   * samples merged before a step add up. 1: percent of the view, or the
+   * wheel's notches; 2: hundreds of pixels (a movement bound with the unit
+   * `pixels`), which may reach `MAX_PIXEL_AMOUNT`.
+   */
+  readonly i?: 1 | 2;
+}
+```
 
 <a id="script-type-pointer-sample"></a>
 ## `PointerSample`
@@ -1057,179 +1247,5 @@ export interface BehaviorVoxelWorld {
    * @graphNode skip a save is bytes, which a graph input cannot take
    */
   restore(save: Uint8Array | string, onMismatch: VoxelMismatchChoice): VoxelRestoreResult;
-}
-```
-
-<a id="script-type-voxel-change"></a>
-## `VoxelChange`
-
-```ts
-/** A change whose meshes, colliders and shader data were swapped in, or pieces of a world that arrived or left since the previous step. */
-export interface VoxelChange {
-  readonly world: string;
-  readonly kind: VoxelChangeKind;
-  /** The id the change's call answered with (0: a `loaded` or `unloaded` entry, which no call made). */
-  readonly edit: number;
-  /** The world's pieces whose derived data the swap replaced, or that arrived or left (each one's box; a structure's pieces as world boxes). */
-  readonly chunks: readonly VoxelBox[];
-  /** Meshes and colliders stand: only the shader data (a change of material or wetness) or the liquid's faces (a change only between air and liquid, or of a liquid's fill or material) were replaced. False on `loaded` and `unloaded`. */
-  readonly shaderOnly: boolean;
-}
-```
-
-<a id="script-type-voxel-wait-answer"></a>
-## `VoxelWaitAnswer`
-
-```ts
-/** A `whenResident` wait's answer. */
-export interface VoxelWaitAnswer {
-  readonly wait: number;
-  /** True: the region is loaded; false: its world unloaded first (or the region was not one). */
-  readonly resident: boolean;
-}
-```
-
-<a id="script-type-voxel-save-answer"></a>
-## `VoxelSaveAnswer`
-
-```ts
-/** A `save()` answered. */
-export interface VoxelSaveAnswer {
-  readonly save: number;
-  readonly world: string;
-  readonly ok: boolean;
-  /** The save (null when it failed): give it back to `restore`. */
-  readonly bytes: Uint8Array | null;
-  /** The same bytes as base64 text, for a save document (which holds JSON only); `restore` takes it too. */
-  readonly text: string | null;
-  /** The changed pieces of the world it holds. */
-  readonly chunks: number;
-  /** Why it failed. */
-  readonly message?: string;
-}
-```
-
-<a id="script-type-voxel-path-answer"></a>
-## `VoxelPathAnswer`
-
-```ts
-/** A `findPath` answered (in `ctx.voxels.paths` at a later step). */
-export interface VoxelPathAnswer {
-  /** The id `findPath` returned. */
-  readonly path: number;
-  readonly world: string;
-  readonly status: VoxelPathStatus;
-  /**
-   * Present (true) when the query read chunks whose walk was not made yet after waiting its bound: an answer asked
-   * just after an edit waits for the edit to be in the walk (a few steps) and starts over; under edits that never stop
-   * it answers from the world as it was, saying so here.
-   */
-  readonly stale?: true;
-  /** Why nothing was walked: no place to stand near the start (`from`) or the end (`to`), a malformed point or option (`invalid`), no voxel world loaded (`no_world`). */
-  readonly reason?: 'from' | 'to' | 'invalid' | 'no_world';
-  /**
-   * Its way as waypoints (world metres), start to end: each the middle of a standing cell at its floor, where the way
-   * turns (a straight run is one segment; corners are kept, not pulled tight).
-   */
-  readonly points: readonly (readonly [number, number, number])[];
-  /** Its length (m) along the cells walked. */
-  readonly length: number;
-  /** Places searched for it, steps it was served over and its ms in them. */
-  readonly searched: number;
-  readonly steps: number;
-  readonly ms: number;
-}
-```
-
-<a id="script-type-voxel-reach-answer"></a>
-## `VoxelReachAnswer`
-
-```ts
-/** A `reach` answered (in `ctx.voxels.reaches` at a later step): the places a walker can stand within the distance. */
-export interface VoxelReachAnswer {
-  /** The id `reach` returned. */
-  readonly reach: number;
-  readonly world: string;
-  /** `found`: every way within the distance is known; `unknown`: some way may go on into chunks not loaded yet; `unreachable`: no place to stand near the start. */
-  readonly status: 'found' | 'unreachable' | 'unknown';
-  readonly reason?: 'from' | 'invalid' | 'no_world';
-  /** Present (true) as a path's {@link VoxelPathAnswer.stale}. */
-  readonly stale?: true;
-  /** The places (standing cells of 0.5 × 0.5 m) and the floor area they cover (m²). */
-  readonly count: number;
-  readonly area: number;
-  /** The box of the places (their cells, world metres; null: none). */
-  readonly bounds: VoxelBox | null;
-  /** Each place's middle at its floor (world metres), when asked for (`points: true`), else null. */
-  readonly points: readonly (readonly [number, number, number])[] | null;
-  readonly searched: number;
-  readonly steps: number;
-  readonly ms: number;
-}
-```
-
-<a id="script-type-voxel-mismatch"></a>
-## `VoxelMismatch`
-
-```ts
-/** A restored piece of the world whose files changed since its save. */
-export interface VoxelMismatch {
-  readonly world: string;
-  /**
-   * Whose piece: 0 the world's own cells, else a structure's grid id. A piece of a structure the running world does
-   * not hold (removed since the save) is reported and never applied (`kept` false): there are no cells to put it in.
-   */
-  readonly grid: number;
-  /** The piece's box in world metres (a structure's turned box's bounds; of a structure not held, its box in its own grid's metres). */
-  readonly chunk: VoxelBox;
-  /** True: the player's cells were kept over the new files (`save`); false: the new files stand (`base`). */
-  readonly kept: boolean;
-}
-```
-
-<a id="script-type-water-at"></a>
-## `WaterAt`
-
-```ts
-/** The fluid at a point (`ctx.water.at`). */
-export interface WaterAt {
-  /** The point is under the surface (the waves included). */
-  readonly inFluid: boolean;
-  /** The fluid's voxel material id (`ctx.voxels.materialOf` names it). */
-  readonly material: number;
-  /** The surface's height over the point with the waves the fluid draws (world metres). */
-  readonly surfaceY: number;
-  /** The surface's height as the cells hold it, without waves (world metres). */
-  readonly stillY: number;
-  /** How far the point is under the surface (metres; negative: over it). */
-  readonly depth: number;
-  /** The bottom of the fluid in the point's column (world metres): its bed. */
-  readonly bedY: number;
-  /** The fluid's flow at the surface over the point (m/s, x, y, z; y is 0 but in a fall). */
-  readonly flow: readonly [number, number, number];
-  /** Its speed (m/s). */
-  readonly speed: number;
-  /** The surface's normal there with the waves (unit). */
-  readonly normal: readonly [number, number, number];
-  /** The fluid's density (kg/m³, its material's physics). */
-  readonly density: number;
-}
-```
-
-<a id="script-type-water-hit"></a>
-## `WaterHit`
-
-```ts
-/** The first fluid surface a ray crosses (`ctx.water.raycast`). */
-export interface WaterHit {
-  /** Where it crosses (world metres). */
-  readonly point: readonly [number, number, number];
-  /** The surface's normal there with the waves (unit, up out of the fluid). */
-  readonly normal: readonly [number, number, number];
-  /** Metres along the ray. */
-  readonly distance: number;
-  readonly material: number;
-  /** The ray came up out of the fluid (it started under the surface). */
-  readonly fromBelow: boolean;
 }
 ```

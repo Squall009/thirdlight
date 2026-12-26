@@ -79,6 +79,8 @@ export class SocketSystem {
   private readonly authored = new Map<string, Authored>();
   private readonly live = new Map<string, Attachment>();
   private listCache: readonly SocketAttachment[] | null = Object.freeze([]);
+  /** The last answer of {@link ridersOf}. */
+  private riders: { readonly list: readonly SocketAttachment[]; readonly of: string; readonly ids: readonly string[] } | null = null;
   private readonly warned = new Set<string>();
   // Scratch (no allocation per step).
   private readonly mA = mat4();
@@ -146,6 +148,21 @@ export class SocketSystem {
   list(): readonly SocketAttachment[] {
     if (this.listCache === null) this.listCache = Object.freeze([...this.live.values()].map((a) => Object.freeze({ entityId: a.entityId, target: a.target, node: a.node })));
     return this.listCache;
+  }
+
+  /** What rides on an entity's sockets, and on theirs (empty: nothing; the same array while nothing changes and the same entity is asked about). */
+  ridersOf(entityId: string): readonly string[] {
+    const list = this.list();
+    const was = this.riders;
+    if (was !== null && was.list === list && was.of === entityId) return was.ids;
+    const ids: string[] = [];
+    // An attachment may name a target attached after it: again until nothing joins.
+    for (let before = -1; before !== ids.length; ) {
+      before = ids.length;
+      for (const a of list) if ((a.target === entityId || ids.includes(a.target)) && !ids.includes(a.entityId)) ids.push(a.entityId);
+    }
+    this.riders = { list, of: entityId, ids: Object.freeze(ids) };
+    return this.riders.ids;
   }
 
   attachedTo(entityId: string): SocketAttachment | null {

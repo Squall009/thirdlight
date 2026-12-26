@@ -51,6 +51,8 @@ export interface PointerHost {
   /** An action binds the wheel / the right button: the page keeps neither. */
   suppressWheel(): boolean;
   suppressContextMenu(): boolean;
+  /** An action counts the movement in pixels: a lock asks for the mouse's own movement, without the system's acceleration. */
+  rawMovement(): boolean;
 }
 
 export function createPointerChannel(target: EventTarget | null, doc: Document | null, host: PointerHost) {
@@ -64,13 +66,16 @@ export function createPointerChannel(target: EventTarget | null, doc: Document |
   let pointerReleased = 0;
   let pointerDx = 0;
   let pointerDy = 0;
+  /** The same movement in pixels. */
+  let pointerPx = 0;
+  let pointerPy = 0;
   let pointerWheel = 0;
   let cursorMode: 'free' | 'locked' = 'free';
   let cursorHidden = false;
   let cursorShown = '';
   /** The UI hit test (the host's). */
   let uiHit: ((x: number, y: number) => boolean) | null = null;
-  const targetEl = target as (EventTarget & { getBoundingClientRect?: () => { left: number; top: number; width: number; height: number }; requestPointerLock?: () => unknown; style?: { cursor?: string }; setAttribute?: (k: string, v: string) => void }) | null;
+  const targetEl = target as (EventTarget & { getBoundingClientRect?: () => { left: number; top: number; width: number; height: number }; requestPointerLock?: (options?: { unadjustedMovement?: boolean }) => unknown; style?: { cursor?: string }; setAttribute?: (k: string, v: string) => void }) | null;
   const rectOf = (): { left: number; top: number; width: number; height: number } | null => {
     try {
       const r = targetEl?.getBoundingClientRect?.();
@@ -86,8 +91,12 @@ export function createPointerChannel(target: EventTarget | null, doc: Document |
     if (r === null) return;
     if (isLocked()) {
       // Locked: the position stays at the centre; only the movement counts.
-      pointerDx += finiteOr0(e.movementX) / r.width;
-      pointerDy += finiteOr0(e.movementY) / r.height;
+      const mx = finiteOr0(e.movementX);
+      const my = finiteOr0(e.movementY);
+      pointerDx += mx / r.width;
+      pointerDy += my / r.height;
+      pointerPx += mx;
+      pointerPy += my;
       pointerX = 0.5;
       pointerY = 0.5;
     } else {
@@ -96,6 +105,8 @@ export function createPointerChannel(target: EventTarget | null, doc: Document |
       if (pointerSeen) {
         pointerDx += x - pointerX;
         pointerDy += y - pointerY;
+        pointerPx += (x - pointerX) * r.width;
+        pointerPy += (y - pointerY) * r.height;
       }
       pointerX = x;
       pointerY = y;
@@ -184,11 +195,16 @@ export function createPointerChannel(target: EventTarget | null, doc: Document |
     const e = event as unknown as PointerEventLike;
     if (typeof e.preventDefault === 'function') e.preventDefault();
   };
-  const requestLock = (): void => {
+  const requestLock = (raw: boolean = host.rawMovement()): void => {
     try {
-      const r = targetEl?.requestPointerLock?.() as { catch?: (f: () => void) => void } | undefined;
-      // The promise form rejects without a user gesture; the next click in the view asks again.
-      if (r !== undefined && r !== null && typeof r.catch === 'function') r.catch(() => undefined);
+      const r = (raw ? targetEl?.requestPointerLock?.({ unadjustedMovement: true }) : targetEl?.requestPointerLock?.()) as { catch?: (f: (e?: unknown) => void) => void } | undefined;
+      // The promise form rejects without a user gesture (the next click in the view asks again), and
+      // where the system cannot give the mouse's own movement (the lock is asked for without it).
+      if (r !== undefined && r !== null && typeof r.catch === 'function') {
+        r.catch((e) => {
+          if (raw && (e as { name?: unknown } | undefined)?.name === 'NotSupportedError' && cursorMode === 'locked') requestLock(false);
+        });
+      }
     } catch {
       // an environment without pointer lock keeps the cursor free (the mode is still reported)
     }
@@ -231,12 +247,14 @@ export function createPointerChannel(target: EventTarget | null, doc: Document |
   /** The pointer part of one sample (null before the pointer is first seen); the accumulators are cleared. */
   const takePointer = (): RawPointerState | null => {
     if (!pointerSeen) return null;
-    const out: RawPointerState = { x: pointerX, y: pointerY, dx: pointerDx, dy: pointerDy, wheel: pointerWheel, buttons: pointerButtons, pressed: pointerPressed };
+    const out: RawPointerState = { x: pointerX, y: pointerY, dx: pointerDx, dy: pointerDy, px: pointerPx, py: pointerPy, wheel: pointerWheel, buttons: pointerButtons, pressed: pointerPressed };
     return out;
   };
   const clearPointerEdges = (): void => {
     pointerDx = 0;
     pointerDy = 0;
+    pointerPx = 0;
+    pointerPy = 0;
     pointerWheel = 0;
     pointerPressed = 0;
     pointerReleased = 0;
@@ -285,6 +303,8 @@ export function createPointerChannel(target: EventTarget | null, doc: Document |
       pointerPressed = 0;
       pointerDx = 0;
       pointerDy = 0;
+      pointerPx = 0;
+      pointerPy = 0;
       pointerWheel = 0;
     },
     /** Detach: give the cursor back and forget the pointer. */

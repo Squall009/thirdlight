@@ -93,8 +93,9 @@ describe('script access marks', () => {
 // re-pinned for the sprite component, its look values writable;
 // re-pinned for the model's optional `springs`, a read-only addition;
 // re-pinned for the climb mark and ledge components and the controller's ledge fields, read-only additions;
-// re-pinned for the physics body component and the controller's weight and push strength, read-only additions).
-const PINNED_V8 = 'f0d2228b64acd842';
+// re-pinned for the physics body component and the controller's weight and push strength, and for a first
+// person camera's fields and a player facing the view, read-only additions).
+const PINNED_V8 = '20a130228e60e89d';
 
 /** 64-bit FNV-1a (two 32-bit lanes) of a text (project-model tests use no Node builtins). */
 function fnv(text: string): string {

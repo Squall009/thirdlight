@@ -29,7 +29,7 @@
 import { character3DSettingsOf, controllerActionsOf, controllerCapsuleOf, controllerMovementOf, controllerSwimOf, GROUND_NORMAL_TOLERANCE } from '@thirdlight/project-model';
 
 import { actionPhase } from './actions';
-import { CLIMB_GRAB_INPUT, climbInputOf, letsGo, moveOf, originOf, turnToward, writeFacing, yawOf, type ControllerOne } from './character-moves';
+import { CLIMB_GRAB_INPUT, climbInputOf, facedBy, letsGo, moveOf, originOf, writeFacing, yawOf, type ControllerOne } from './character-moves';
 import { parkourOf } from './character-parkour';
 import { CharacterStance } from './character-stance';
 import { CharacterSwim } from './character-swim';
@@ -274,7 +274,7 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
         vy = S.jumpSpeed;
         airborne = true;
       }
-      if (S.faceMovement && Math.hypot(ix, iz) > 1e-3) yaw = turnToward(yaw, ix, iz, turnStep);
+      yaw = facedBy(ctx, charId, S, yaw, ix, iz, Math.hypot(ix, iz), turnStep);
       stage(ctx, right);
       return;
     }
@@ -371,7 +371,7 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
       vx = approachAxis(vx, tx, up, down);
       vz = -approachAxis(-vz, -tz, up, down);
     }
-    if (S.faceMovement && Math.hypot(ix, iz) > 1e-3) yaw = turnToward(yaw, ix, iz, turnStep);
+    yaw = facedBy(ctx, charId, S, yaw, ix, iz, Math.hypot(ix, iz), turnStep);
     stage(ctx, right, right === null && groundedPrev && !airborne);
     if (!groundedPrev) coyote = Math.max(0, coyote - 1);
     if (!jumpStarted) buffer = Math.max(0, buffer - 1);
@@ -383,7 +383,7 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
     transformStep(ctx: StepContext): void {
       const result = ctx.physics.characterResult(charId) as unknown as CharacterMoveResult3D | undefined;
       if (result !== undefined) prev = result;
-      if (S.faceMovement) writeFacing(ctx, charId, yaw);
+      if (S.faceMovement || S.faceView) writeFacing(ctx, charId, yaw);
     },
     restart(): void {
       rest();

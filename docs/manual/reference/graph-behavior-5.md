@@ -648,9 +648,10 @@ Outputs:
 - Deactivate camera (`api.camera.deactivate`): Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
 - Set camera priority (`api.camera.setPriority`): Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
 - Set camera target (`api.camera.setTarget`): Point a camera at another target entity ('' for none). An empty entity means this object.
-- Set camera rig (`api.camera.set`): Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset.
+- Set camera rig (`api.camera.set`): Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset, how fast it turns (rotateSpeed: degrees a second at full input; pointerSpeed: degrees for 100 pixels of mouse movement), and a first person camera's lean (−1 left to 1 right; null gives it back to its
 - Turn camera (`api.camera.turn`): Turn a camera by whole steps (an orbit-a-point camera: its turn step; positive turns left).
 - Shake camera (`api.camera.shake`): Shake the view: up to `amplitude` metres (and `rotation` degrees), `frequency` times a second (default 8), fading out over `seconds`. Seeded: the same run shakes the same way (`seed` picks another pattern).
+- Kick camera (`api.camera.kick`): Kick the view and let it swing back within `seconds` (default 0.3): a shot's recoil, a blow. `up`, `side` (to the right) and `roll` (tilted to the right) are degrees at its height, an eighth of the way in. Kicks add up. What a script aims through the view (`screenToRay`) goes where the kicked view looks. For a recoil the player has to pull back down, turn the camera itself too (`set` its pitch). `
 - Set see-through (`api.camera.setSeeThrough`): Change see-through (each field optional; the rest stay as the project or an earlier call set them): what stands between the camera and a subject thins to a dither in a soft circle round it. Whether it is on is the live camera's choice (its occlusion mode) until a call names `enabled`, which then holds over every camera; `enabled: null` gives it back to the cameras. `subjects` are entity ids (as ma
 - Live camera (`api.camera.live`): The live virtual camera, or null while none is (the view holds the default pose).
 - Camera blending (`api.camera.blending`): A blend between two cameras is in progress.
@@ -753,7 +754,7 @@ Fields:
 <a id="node-behavior--api-camera-set"></a>
 ### Set camera rig (`api.camera.set`)
 
-Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset.
+Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset, how fast it turns (rotateSpeed: degrees a second at full input; pointerSpeed: degrees for 100 pixels of mouse movement), and a first person camera's lean (−1 left to 1 right; null gives it back to its
 
 Inputs:
 
@@ -768,6 +769,9 @@ Inputs:
 - `letterbox` (number)
 - `point` (vector)
 - `targetOffset` "target offset" (vector)
+- `rotateSpeed` "rotate speed" (number)
+- `pointerSpeed` "pointer speed" (number)
+- `lean` (number)
 
 Outputs:
 
@@ -830,6 +834,33 @@ Fields:
 | `frequency` | frequency | number | `8` | -1000000000 – 1000000000 |
 | `rotation` | rotation | number | `0` | -1000000000 – 1000000000 |
 | `seed` | seed | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-camera-kick"></a>
+### Kick camera (`api.camera.kick`)
+
+Kick the view and let it swing back within `seconds` (default 0.3): a shot's recoil, a blow. `up`, `side` (to the right) and `roll` (tilted to the right) are degrees at its height, an eighth of the way in. Kicks add up. What a script aims through the view (`screenToRay`) goes where the kicked view looks. For a recoil the player has to pull back down, turn the camera itself too (`set` its pitch). `
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `up` (number)
+- `side` (number)
+- `seconds` (number)
+- `roll` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `up` | up | number | `1` | -1000000000 – 1000000000 |
+| `side` | side | number | `0` | -1000000000 – 1000000000 |
+| `seconds` | seconds | number | `0.3` | -1000000000 – 1000000000 |
+| `roll` | roll | number | `0` | -1000000000 – 1000000000 |
 
 <a id="node-behavior--api-camera-set-see-through"></a>
 ### Set see-through (`api.camera.setSeeThrough`)
@@ -901,6 +932,7 @@ Outputs:
 - `railSpeed` "rail speed" (number)
 - `fovY` "fov y" (number)
 - `letterbox` (number)
+- `lean` (number)
 - `found` (boolean)
 
 Fields:
@@ -1354,102 +1386,3 @@ Fields:
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
 | `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
-
-<a id="node-behavior--api-saves-save"></a>
-### Save to slot (`api.saves.save`)
-
-Save to a slot at the end of this step (the document and the engine sections of the schema); the outcome arrives in `results()`. `meta.meta`: the game's own fields for the slot card (names → texts; the record at most 4 KiB as JSON). False for a slot the game does not have or a meta that does not fit.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `slot` (number)
-- `title` (string)
-- `chapter` (string)
-- `location` (string)
-- `thumbnail` (boolean)
-- `meta` (map)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `slot` | slot | number | `0` | -1000000000 – 1000000000 |
-| `title` | title | string | `""` | ≤ 256 chars |
-| `chapter` | chapter | string | `""` | ≤ 256 chars |
-| `location` | location | string | `""` | ≤ 256 chars |
-| `thumbnail` | thumbnail | boolean | `false` |  |
-
-<a id="node-behavior--api-saves-load"></a>
-### Load slot (`api.saves.load`)
-
-Load a slot: when storage answers, the document is migrated and restored at the end of that step (the outcome in `results()`).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `slot` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `slot` | slot | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-saves-delete"></a>
-### Delete slot (`api.saves.delete`)
-
-Delete a slot (the outcome in `results()`).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `slot` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `slot` | slot | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-saves-slots"></a>
-### Save slots (`api.saves.slots`)
-
-The used slots with what they show (title, chapter, location, play time, when, picture, the game's own `meta` fields).
-
-Outputs:
-
-- `value` (list)
-
-<a id="node-behavior--api-saves-ready"></a>
-### Save slots ready (`api.saves.ready`)
-
-Whether the slot list has arrived from storage (it is empty before).
-
-Outputs:
-
-- `value` (boolean)
-
-<a id="node-behavior--api-saves-results"></a>
-### Save results (`api.saves.results`)
-
-The outcomes that arrived this step (saves, loads and deletes).
-
-Outputs:
-
-- `value` (list)

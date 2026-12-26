@@ -396,7 +396,8 @@ export const CONTROLLER_TUNING_FIELDS = ['acceleration', 'deceleration', 'coyote
  * ledge climb is off (not every game climbs) and, when on, pulls up onto
  * ledges up to 1.2 m (chest height of the default 1.8 m capsule) in 0.6 s;
  * 720°/s turns a half circle in a quarter second (responsive, never a snap)
- * and the character faces where it moves; the move input is read relative to
+ * and the character faces where it moves, not where the camera looks (a game
+ * whose character strafes turns "face the view" on); the move input is read relative to
  * the live camera's heading (pushing up walks away from the camera, as most
  * third-person controllers do; `world` reads it along the world axes). Run speed, jump speed and the
  * slope limit are absent: the project's `run_speed`, `jump_velocity` and
@@ -413,6 +414,7 @@ export const DEFAULT_CHARACTER_3D: Readonly<{
   ledgeClimbTime: number;
   turnSpeed: number;
   faceMovement: boolean;
+  faceView: boolean;
   moveFrame: CharacterMoveFrame;
 }> = Object.freeze({
   walkSpeed: 2,
@@ -425,6 +427,7 @@ export const DEFAULT_CHARACTER_3D: Readonly<{
   ledgeClimbTime: 0.6,
   turnSpeed: 720,
   faceMovement: true,
+  faceView: false,
   moveFrame: 'view',
 });
 
@@ -649,6 +652,8 @@ export const CONTROLLER_STANCE_LIMITS: Readonly<Record<'crouchHeight' | 'crouchS
 });
 /** The stance fields, in canonical order (after the swim fields). */
 export const CONTROLLER_STANCE_FIELDS = ['crouch', 'crouchHeight', 'crouchSpeed', 'crouchToggle', 'crouchAction', 'prone', 'proneHeight', 'proneSpeed', 'proneToggle', 'proneAction', 'stanceTime'] as const;
+/** How it faces, in canonical order (after the stance fields). */
+export const CONTROLLER_FACING_FIELDS = ['faceView'] as const;
 const CONTROLLER_STANCE_BOOLEANS: readonly string[] = ['crouch', 'crouchToggle', 'prone', 'proneToggle'];
 const CONTROLLER_STANCE_ACTIONS: readonly string[] = ['crouchAction', 'proneAction'];
 
@@ -696,7 +701,7 @@ export function controllerStancesOf(controller: unknown): ControllerStanceSettin
 }
 
 /** Every v4 controller field, in canonical order. */
-export const CONTROLLER_FIELDS: readonly string[] = ['capsule', ...CONTROLLER_TUNING_FIELDS, ...CONTROLLER_3D_FIELDS, ...CONTROLLER_ACTION_FIELDS, ...CONTROLLER_MOVEMENT_FIELDS, ...CONTROLLER_SWIM_FIELDS, ...CONTROLLER_STANCE_FIELDS, ...CONTROLLER_PARKOUR_FIELDS, ...CONTROLLER_PUSH_FIELDS, 'plane'];
+export const CONTROLLER_FIELDS: readonly string[] = ['capsule', ...CONTROLLER_TUNING_FIELDS, ...CONTROLLER_3D_FIELDS, ...CONTROLLER_ACTION_FIELDS, ...CONTROLLER_MOVEMENT_FIELDS, ...CONTROLLER_SWIM_FIELDS, ...CONTROLLER_STANCE_FIELDS, ...CONTROLLER_PARKOUR_FIELDS, ...CONTROLLER_PUSH_FIELDS, ...CONTROLLER_FACING_FIELDS, 'plane'];
 
 /** The resolved 3D character settings (the controller's data, else the defaults and the project settings). */
 export interface Character3DSettings {
@@ -727,6 +732,8 @@ export interface Character3DSettings {
   /** Degrees per second, 0 = at once. */
   turnSpeed: number;
   faceMovement: boolean;
+  /** It faces where the live camera looks while that camera follows it. */
+  faceView: boolean;
   moveFrame: CharacterMoveFrame;
   profile: ControllerProfile;
 }
@@ -777,6 +784,7 @@ export function character3DSettingsOf(controller: unknown, settings: { run_speed
     ledgeClimbTime: num('ledgeClimbTime', d.ledgeClimbTime),
     turnSpeed: num('turnSpeed', d.turnSpeed),
     faceMovement: bool('faceMovement', profile === 'arcade' ? false : d.faceMovement),
+    faceView: bool('faceView', d.faceView),
     moveFrame: (CHARACTER_MOVE_FRAMES as readonly unknown[]).includes(c['moveFrame']) ? (c['moveFrame'] as CharacterMoveFrame) : d.moveFrame,
     profile,
   };
@@ -831,6 +839,8 @@ export function canonicalController(controller: unknown): ControllerComponent {
   for (const k of CONTROLLER_PARKOUR_FIELDS) if (src[k] !== undefined) out[k] = src[k];
   // Weight and push strength (absent keeps the old canonical bytes).
   for (const k of CONTROLLER_PUSH_FIELDS) if (src[k] !== undefined) out[k] = src[k];
+  // How it faces (absent keeps the old canonical bytes).
+  for (const k of CONTROLLER_FACING_FIELDS) if (src[k] !== undefined) out[k] = src[k];
   // The plane lock (absent: the scene's default, and the old canonical bytes; null: free).
   const plane = canonicalPlaneField(src);
   if (plane.plane !== undefined) out['plane'] = plane.plane;
@@ -892,7 +902,6 @@ export function validateControllerComponent(c: unknown, path: string, errors: Mo
       errors.push(fieldValue(`${path}/${key}`, v, `a number ${lim.min}-${lim.max}`, `controller ${key} must be ${lim.min}-${lim.max}`));
     }
   }
-  for (const key of CONTROLLER_STANCE_BOOLEANS) if (c[key] !== undefined && typeof c[key] !== 'boolean') errors.push(fieldType(`${path}/${key}`, c[key], 'boolean'));
   // Weight and push strength.
   for (const [key, lim] of Object.entries(CONTROLLER_PUSH_LIMITS)) {
     const v = c[key];
@@ -901,6 +910,7 @@ export function validateControllerComponent(c: unknown, path: string, errors: Mo
       errors.push(fieldValue(`${path}/${key}`, v, `a number ${lim.min}-${lim.max}`, `controller ${key} must be ${lim.min}-${lim.max}`));
     }
   }
+  for (const key of [...CONTROLLER_STANCE_BOOLEANS, ...CONTROLLER_FACING_FIELDS]) if (c[key] !== undefined && typeof c[key] !== 'boolean') errors.push(fieldType(`${path}/${key}`, c[key], 'boolean'));
   validatePlaneLock(c['plane'], `${path}/plane`, errors);
   // Ledges, walls and obstacles.
   validateControllerParkour(c, path, errors);
