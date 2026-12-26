@@ -148,14 +148,15 @@ describe('what a view reads of the key light\'s map', () => {
   });
 
   it('is told how far aside of its place anything looks its shadow up', () => {
-    const [near, far] = [{ shadowLookupM: 0.5 }, { shadowLookupM: 4 }];
+    // The files run before in this worker may have left sprites that do: these look farther.
     const before = lookupAsideM();
+    const [near, far] = [{ shadowLookupM: before + 0.5 }, { shadowLookupM: before + 4 }];
     const ends = [near, far].map(looksUpAside);
-    expect([before, lookupAsideM()]).toEqual([0, 4]);
+    expect(lookupAsideM()).toBe(before + 4);
     ends[1]!();
-    expect(lookupAsideM()).toBe(0.5);
+    expect(lookupAsideM()).toBe(before + 0.5);
     ends[0]!();
-    expect(lookupAsideM()).toBe(0);
+    expect(lookupAsideM()).toBe(before);
   });
 
   it('answers "not known" for a camera of several views or one with no finite matrix, and the page flag turns it off', () => {
