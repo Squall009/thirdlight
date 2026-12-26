@@ -156,9 +156,9 @@ describe('a picture whose sides end inside a compressed block', () => {
     expect(made(await p.decodeKtx2(levels(even, 4, 6), { sizes: [] }))).toMatchObject({ plain: false, format: THREE.RGBA_BPTC_Format, levels: [[4, 2, 16], [2, 1, 16], [1, 1, 16]] });
   });
 
-  it('has one format at every level it streams, plain where one of them ends inside a block', async () => {
-    // 600 × 344 is whole blocks, and so is its half; the levels its tail begins with are not.
-    for (const [features, plain, width, height] of [[[], true, 600, 344], [['texture-compression-unaligned'], false, 600, 344]] as const) {
+  it('has one format and its own size at every level it streams, plain where one of them ends inside a block', async () => {
+    // 600 × 344 is whole blocks, and so is its half; the levels its tail begins with are not. 598 × 342 is not itself.
+    for (const [features, plain, width, height] of [[[], true, 600, 344], [['texture-compression-unaligned'], false, 600, 344], [['texture-compression-unaligned'], false, 598, 342]] as const) {
       const file = await picture(width, height);
       const p = await page(features);
       let clock = 0;

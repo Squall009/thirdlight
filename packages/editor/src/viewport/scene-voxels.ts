@@ -62,8 +62,7 @@ import { structureGridBox } from '@thirdlight/project-model/voxel-structure';
 import type { VoxelTextureMap } from '@thirdlight/project-model/voxel-materials';
 import { CHUNK_EDGES, flowFieldKey, GridFrame, type CoverClearBoxes, gridDrawName, gridPlacementProblem, VOXEL_SIZE_M, WORLD_GRID_ID, worldReliefRing, type GridPlacement, type PlacedGrid, type ReliefRingSettings } from '@thirdlight/voxel';
 import type { VoxelsChangedPayload } from '@thirdlight/protocol';
-import { CoverTintsHeld, createTextureStreamer, VoxelKitMeshes, VoxelWorldDraws, drawnLevelsOf, type VoxelDrawnLevels, MAP_FILE_UNLISTED, wholeFileSource, type SceneAdapter, type StreamSource, type VoxelMapFile, type TextureStreamer, type VoxelGridRenderer, type VoxelKitSet, type VoxelLookRecord } from '@thirdlight/three-adapter';
-import { memoryBudgetBytes } from '@thirdlight/project-model/limits';
+import { CoverTintsHeld, VoxelKitMeshes, VoxelWorldDraws, drawnLevelsOf, type VoxelDrawnLevels, MAP_FILE_UNLISTED, wholeFileSource, type SceneAdapter, type StreamSource, type VoxelMapFile, type VoxelGridRenderer, type VoxelKitSet, type VoxelLookRecord } from '@thirdlight/three-adapter';
 import { backendCoverTintHost, pageKitPieces, readVoxelKits, type KitRoute, type ProjectVoxelKits } from '../voxel-world/kit-pieces';
 import * as THREE from 'three';
 import type { ProjectedEntity } from '../session/projection';
@@ -228,9 +227,6 @@ export class SceneVoxels {
   /** Structure draws moved to their objects (a move, a turn, a drag's frame) and the ms it took in all (diagnostics). */
   private readonly moved = { count: 0, ms: 0, lastMs: 0 };
 
-  /** The view's texture streamer: the voxel arrays are its only streamed textures (the view's asset textures load whole). */
-  readonly textureStreamer: TextureStreamer;
-
   /** Where the water bodies leak, marked over the scene (the backend's reports). */
   private readonly leaks: WaterLeakMarkers | null;
   /** The cells splines' last writes left alone or could not keep. */
@@ -247,7 +243,6 @@ export class SceneVoxels {
   private coverTintsKey: string | null = null;
 
   constructor(private readonly host: SceneVoxelsHost) {
-    this.textureStreamer = createTextureStreamer({ budgetBytes: memoryBudgetBytes({}, 'textures'), onChange: () => host.requestRender() });
     this.views = new SceneVoxelViews(() => host.overlay ?? null, (m) => this.post(m), () => host.requestRender());
     this.draws = this.makeDraws();
     this.leaks = host.overlay === undefined ? null : new WaterLeakMarkers(host.overlay);
@@ -535,8 +530,6 @@ export class SceneVoxels {
     const wanted = new Map<string, string>();
     const settings = new Map<string, ReturnType<typeof resolveVoxelWorld>>();
     const level = this.host.adapter().qualityLevelSettings?.() ?? null;
-    // The kits' streamed textures hold the level's budget on the page's machine.
-    this.textureStreamer.setBudget(memoryBudgetBytes(level ?? {}, 'textures', this.host.adapter().pageMemory?.()?.machine()));
     for (const e of entities) {
       const c = e.components['voxelWorld'] as VoxelWorldComponent | undefined;
       if (c === undefined || typeof c.world !== 'string' || wanted.has(c.world)) continue;
@@ -852,7 +845,6 @@ export class SceneVoxels {
     this.worker?.terminate();
     this.worker = null;
     this.draws.dispose();
-    this.textureStreamer.dispose();
     this.kitMeshes?.dispose();
     this.kitMeshes = null;
     this.kits = null;

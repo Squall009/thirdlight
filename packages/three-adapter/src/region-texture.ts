@@ -246,13 +246,13 @@ export function isOnGpu(renderer: TakeTextureRenderer, t: THREE.Texture): boolea
  * Gives `texture` the GPU texture made for `next` (its size and levels too) and lets both the old one and `next` go:
  * what draws with `texture` draws from the new one from the next frame, with nothing copied or sent. three makes a
  * texture's storage once, so `texture` is let go (its bind groups with it) and made again one block large, and that
- * stand-in is exchanged before anything binds it. WebGPU only; the caller gives `texture` its real image afterwards,
- * with its source not ready (nothing on the CPU backs it).
+ * stand-in is exchanged before anything binds it. WebGPU only; the caller gives `texture` its real image and levels
+ * afterwards, without marking it changed (three would send them), and its source not ready where nothing backs it.
  */
-export function takeGpuTexture(renderer: TakeTextureRenderer, texture: THREE.CompressedArrayTexture, next: THREE.CompressedArrayTexture): void {
+export function takeGpuTexture(renderer: TakeTextureRenderer, texture: THREE.Texture, next: THREE.Texture): void {
   texture.dispatchEvent({ type: 'dispose' });
   texture.source.dataReady = false;
-  texture.image = { width: 4, height: 4, depth: next.image.depth };
+  texture.image = { ...(next.image as object), width: 4, height: 4 };
   texture.mipmaps = [{ data: new Uint8Array(0), width: 4, height: 4 }] as unknown as THREE.CompressedTexture['mipmaps'];
   texture.needsUpdate = true;
   renderer.initTexture(texture);

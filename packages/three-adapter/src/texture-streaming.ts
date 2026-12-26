@@ -23,9 +23,10 @@
  *   texture is let go on the GPU (its `dispose` event, which also drops the
  *   bind groups that pointed at it) and uploaded again with the new chain.
  *   A base/max-level window over a full-size allocation would keep the
- *   memory the budget is there to save, and WebGPU has no such window. An
- *   array's change is tens of megabytes, so on WebGPU it is filled over
- *   frames and exchanged when whole (`texture-array-stage.ts`).
+ *   memory the budget is there to save, and WebGPU has no such window. A
+ *   change of more than a few megabytes (an array's, a large picture's) is
+ *   filled over frames on WebGPU and exchanged when whole
+ *   (`texture-stages.ts`).
  * - The decoded texture is shared by every user; users that sample it
  *   their own way draw with a copy (`clone`), and each copy is a GPU texture
  *   of its own in three's WebGPURenderer. A copy of a streamed texture
@@ -55,7 +56,7 @@ import { decodeKtx2, type TexelSize } from './ktx2';
 import { planMipLevels, residentBytes, type MipCandidate } from './texture-budget';
 import { updateSceneMatrices } from './scene-matrices';
 import type { TakeTextureRenderer } from './region-texture';
-import { ArrayStages, type StagedArray } from './texture-array-stage';
+import { TextureStages } from './texture-stages';
 
 /** One part of a streamed texture's file (the catalog's `mipParts` row). */
 export interface MipPartRef {
@@ -266,8 +267,6 @@ export interface TextureStreamerOptions {
   readonly textureBytes?: () => number;
   /** A streamed texture's resident bytes (one copy) changed (the resource manager's entry). */
   readonly onResize?: (id: string, texture: AnyStreamed, bytes: number) => void;
-  /** Something the page draws changed (a level arrived or went): draw a frame. */
-  readonly onChange?: () => void;
   /** Level reads and decodes at once. */
   readonly inFlight?: number;
   /** How often the needs are worked out again (ms). */
@@ -299,7 +298,7 @@ export interface TextureStreamer {
    * drawing a frame). `also`: meshes drawn through a batch outside the
    * scene's children (each is measured where it is; the batch's own mesh,
    * `userData.tlBatch`, is not). `renderer`: what draws the frame; with it
-   * an array's levels change over frames (WebGPU), so call it every frame.
+   * large changes are spread over frames (WebGPU), so call it every frame.
    */
   update(scene: THREE.Object3D, camera: THREE.Camera, heightPx: number, force?: boolean, also?: Iterable<THREE.Object3D>, renderer?: unknown): void;
   /** The budget (bytes): the quality level's on the page's machine, under the project's bound. */
@@ -322,8 +321,8 @@ function fillingRenderer(renderer: unknown): TakeTextureRenderer | null {
   return b != null && b.isWebGLBackend !== true && b.device != null && typeof b.has === 'function' ? (renderer as TakeTextureRenderer) : null;
 }
 
-/** The stream as an array changed over frames (null: not an array). */
-const stagedOf = (s: TextureStream): (TextureStream & StagedArray) | null => (s.root instanceof StreamedArrayTexture ? (s as TextureStream & StagedArray) : null);
+/** Whether a stream is of an array: its levels are on the GPU alone once drawn there (`texture-stages.ts`). */
+const isArray = (s: TextureStream): boolean => s.root instanceof StreamedArrayTexture;
 
 const TRIANGLE_SAMPLES = 4096;
 /** After a level failed to read or decode, the texture waits this long before the next try (a lost connection is not hammered). */
@@ -376,6 +375,26 @@ function streamedOf(m: THREE.Material, out: AnyStreamed[]): void {
   if (Array.isArray(sampled)) for (const v of sampled) if (isStreamedTexture(v) && v.stream !== null) out.push(v);
 }
 
+/** Levels `first..last` of a stream, decoded from its head and the `parts` read (by their index). */
+async function decodeLevels(decode: NonNullable<TextureStreamerOptions['decode']>, s: TextureStream, first: number, last: number, parts: ReadonlyMap<number, Uint8Array>): Promise<Mip[]> {
+  const read = (range: Ktx2Range): Uint8Array => {
+    if (range.offset + range.length <= s.head.length) return s.head.subarray(range.offset, range.offset + range.length);
+    for (const [i, bytes] of parts) {
+      const p = s.source.parts[i]!;
+      if (range.offset >= p.offset && range.offset + range.length <= p.offset + p.byteLength) return bytes.subarray(range.offset - p.offset, range.offset - p.offset + range.length);
+    }
+    throw new RangeError(`bytes ${range.offset}+${range.length} of ${s.id} are in no part read`);
+  };
+  const t = await decode(buildKtx2Subset(s.layout, first, last, read), madeAt(s.sizes, s.tail));
+  try {
+    if (t.format !== s.format) throw new Error(`${s.id}: level ${first} transcoded to another format`);
+    // As large as the file says: the loader rounds a single level up to whole blocks.
+    return (t.mipmaps as unknown as Mip[]).slice(0, last - first + 1).map((m, i) => ({ data: m.data, ...s.sizes[first + i]! }));
+  } finally {
+    t.dispose();
+  }
+}
+
 export function createTextureStreamer(options: TextureStreamerOptions): TextureStreamer {
   const bound = options.boundBytes ?? Infinity;
   let budget = Math.max(0, Math.min(bound, options.budgetBytes));
@@ -390,8 +409,8 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
   let target = new Map<TextureStream, number>();
   let disposed = false;
   const decode = options.decode ?? ((bytes: Uint8Array, sizes: readonly TexelSize[]) => decodeKtx2(bytes, { give: true, sizes }));
-  const stages = new ArrayStages();
-  /** The renderer of the frame, where arrays change over frames (null: every change is a whole upload). */
+  const stages = new TextureStages();
+  /** The renderer of the frame, where large changes are spread over frames (null: every change is a whole upload). */
   let gpu: TakeTextureRenderer | null = null;
 
   const bytesOf = (s: TextureStream, level: number): number => residentBytes({ levelBytes: s.levelBytes, copies: 1 }, level);
@@ -404,13 +423,13 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
   };
   const copiesOf = (s: TextureStream): number => Math.max(1, s.copies.size);
 
-  const changed = (s: TextureStream): void => {
-    options.onResize?.(s.id, s.root, bytesOf(s, s.resident));
-    options.onChange?.();
-  };
+  const changed = (s: TextureStream): void => options.onResize?.(s.id, s.root, bytesOf(s, s.resident));
 
-  /** Every user's texture gets the chain from the resident level down, as a new GPU texture of that size. */
-  const apply = (s: TextureStream): void => {
+  /**
+   * Every user's texture gets the chain from the resident level down, as a new GPU texture of that size (`taken`: those
+   * that have theirs).
+   */
+  const apply = (s: TextureStream, taken?: ReadonlySet<THREE.Texture>): void => {
     const mips: Mip[] = [];
     for (let l = s.resident; l < s.levels.length; l++) {
       const m = s.levels[l];
@@ -420,9 +439,11 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
     const top = mips[0];
     if (top === undefined) return;
     // The source (its image) is shared by the texture and every copy; a data texture's image holds its top level.
-    s.root.image = s.root instanceof StreamedDataTexture ? { data: top.data as Uint8Array, width: top.width, height: top.height } : s.root instanceof StreamedArrayTexture ? { width: top.width, height: top.height, depth: s.layers } : { width: top.width, height: top.height };
+    s.root.image = s.root instanceof StreamedDataTexture ? { data: top.data as Uint8Array, width: top.width, height: top.height } : isArray(s) ? { width: top.width, height: top.height, depth: s.layers } : { width: top.width, height: top.height };
+    s.root.source.dataReady = true;
     for (const t of [s.root, ...s.copies]) {
       t.mipmaps = mips as unknown as THREE.CompressedTexture['mipmaps'];
+      if (taken?.has(t) === true) continue;
       // Let the GPU texture go (and the bind groups using it); the next draw uploads the new chain.
       t.dispatchEvent({ type: 'dispose' });
       t.needsUpdate = true;
@@ -430,23 +451,8 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
     changed(s);
   };
 
-  const decodeLevels = async (s: TextureStream, first: number, last: number, parts: Map<number, Uint8Array>): Promise<Mip[]> => {
-    const read = (range: Ktx2Range): Uint8Array => {
-      if (range.offset + range.length <= s.head.length) return s.head.subarray(range.offset, range.offset + range.length);
-      for (const [i, bytes] of parts) {
-        const p = s.source.parts[i]!;
-        if (range.offset >= p.offset && range.offset + range.length <= p.offset + p.byteLength) return bytes.subarray(range.offset - p.offset, range.offset - p.offset + range.length);
-      }
-      throw new RangeError(`bytes ${range.offset}+${range.length} of ${s.id} are in no part read`);
-    };
-    const t = await decode(buildKtx2Subset(s.layout, first, last, read), madeAt(s.sizes, s.tail));
-    try {
-      if (t.format !== s.format) throw new Error(`${s.id}: level ${first} transcoded to another format`);
-      return (t.mipmaps as unknown as Mip[]).slice(0, last - first + 1);
-    } finally {
-      t.dispose();
-    }
-  };
+  /** `s` is drawn from what its stages made (`taken`): an array's textures have all of it already. */
+  const drawn = (s: TextureStream, taken: ReadonlySet<THREE.Texture>): void => (isArray(s) ? changed(s) : apply(s, taken));
 
   const partOf = (s: TextureStream, level: number): number => s.source.parts.findIndex((p) => p.levels.includes(level));
 
@@ -468,27 +474,28 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
         if (index < 0) throw new Error(`${s.id}: no part holds level ${level}`);
         const bytes = await s.source.read(index);
         if (s.closed || disposed) return;
-        const [mip] = await decodeLevels(s, level, level, new Map([[index, bytes]]));
+        const [mip] = await decodeLevels(decode, s, level, level, new Map([[index, bytes]]));
         if (s.closed || disposed || mip === undefined) return;
         // Still wanted at this size (the plan may have moved on while it loaded).
         const t = target.get(s);
         if (t === undefined || t > level || s.resident !== level + 1) return;
-        const array = gpu !== null ? stagedOf(s) : null;
-        if (array !== null) {
-          if (!stages.ready(gpu!, array)) return;
+        if (gpu !== null && stages.takes(gpu, s, level)) {
           s.levels[level] = mip;
           staged = true;
-          stages.begin(gpu!, array, level, (how) => {
-            s.levels[level] = null;
+          stages.begin(gpu, s, level, (how, taken) => {
             if (how === 'drawn') {
               upgrades += 1;
-              changed(s);
+              drawn(s, taken);
+            } else {
+              s.levels[level] = null;
               // The device has no room for this size: the plan asks for no more of it.
-            } else if (how === 'refused') s.top = Math.max(s.top, level + 1);
+              if (how === 'refused') s.top = Math.max(s.top, level + 1);
+            }
             finish();
           });
           return;
         }
+        if (!canLoad(s)) return;
         s.levels[level] = mip;
         s.resident = level;
         upgrades += 1;
@@ -502,19 +509,24 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
     })();
   };
 
-  /** Whether a larger level of `s` can be taken now: an array changed over frames is filled beside one that is drawn. */
+  /**
+   * Whether a larger level of `s` can be taken now: a change for several frames is made beside what is drawn, so it
+   * waits until something of it is (what is pinned is not drawn every frame, and is sent whole then).
+   */
   const canLoad = (s: TextureStream): boolean => {
-    const array = gpu !== null ? stagedOf(s) : null;
-    return array === null || stages.ready(gpu!, array);
+    if (gpu === null || stages.takes(gpu, s, s.resident - 1)) return true;
+    return (s.pinned && !isArray(s)) || !stages.spreads(s, s.resident - 1, copiesOf(s));
   };
 
   /** Start the loads the plan asks for (neediest first), up to the in-flight limit. */
   const pump = (): void => {
     if (loads >= inFlight) return;
-    // The texture furthest below what it needs first, then the larger on screen.
     const at = now();
-    const waiting = [...target].filter(([s, t]) => !s.closed && s.loading === null && t < s.resident && at >= s.retryAt && canLoad(s)).sort(([a], [b]) => b.resident - b.wanted - (a.resident - a.wanted) || b.weight - a.weight);
-    for (const [s] of waiting) {
+    const waiting: TextureStream[] = [];
+    for (const [s, t] of target) if (!s.closed && s.loading === null && t < s.resident && at >= s.retryAt && canLoad(s)) waiting.push(s);
+    // The texture furthest below what it needs first, then the larger on screen.
+    waiting.sort((a, b) => b.resident - b.wanted - (a.resident - a.wanted) || b.weight - a.weight);
+    for (const s of waiting) {
       if (loads >= inFlight) break;
       loadNext(s);
     }
@@ -531,8 +543,7 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
   const recover = (): void => {
     if (gpu === null) return;
     for (const s of streams) {
-      const array = stagedOf(s);
-      if (array === null || !stages.lost(gpu, array)) continue;
+      if (!stages.lost(gpu, s)) continue;
       s.resident = s.tail;
       apply(s);
     }
@@ -555,14 +566,12 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
     for (const [s, t] of target) {
       if (t <= s.resident) continue;
       drops += 1;
-      const array = gpu !== null ? stagedOf(s) : null;
-      if (array !== null && stages.drop(gpu!, array, t)) {
-        changed(s);
-        continue;
-      }
-      for (let l = s.resident; l < t; l++) s.levels[l] = null;
+      const from = s.resident;
+      const taken = gpu !== null ? stages.drop(gpu, s, t) : null;
+      for (let l = from; l < t; l++) s.levels[l] = null;
       s.resident = t;
-      apply(s);
+      if (taken !== null) drawn(s, taken);
+      else apply(s);
     }
     pump();
   };
@@ -648,8 +657,7 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
       for (const s of streams) {
         if (!s.closed) continue;
         streams.delete(s);
-        const array = stagedOf(s);
-        if (array !== null) stages.forget(array);
+        stages.forget(s);
       }
       if (streams.size === 0) return;
       if (gpu !== null) stages.step(gpu);
@@ -786,9 +794,8 @@ function worldMappedOf(m: THREE.Material, out: [AnyStreamed, number][]): void {
 }
 
 /**
- * A stream source over a whole KTX2 already in memory (a host that fetched the file whole, as the editor's views
- * fetch assembled arrays): its parts as a build cuts them, so the GPU holds only the levels the plan keeps. Null when
- * the file has nothing to stream (one level, every level in the tail, not a KTX2).
+ * A stream source over a whole KTX2 already in memory: its parts as a build cuts them, so the GPU holds only the levels
+ * the plan keeps. Null when the file has nothing to stream (one level, every level in the tail, not a KTX2).
  */
 export function wholeKtx2Source(bytes: Uint8Array): StreamSource | null {
   const r = readKtx2Layout(bytes);

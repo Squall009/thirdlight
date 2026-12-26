@@ -1344,8 +1344,9 @@ so the next frame builds them anew. A game's asset files are read and digested, 
 its model files parsed, in the mesh worker (`model-file-worker.ts`), which hands the bytes over: the page compares length
 and digest with the catalog's row, and reads a file itself only when that worker cannot run. The
 occlusion pools hold copies and places apart (`pool-places.ts`), and a pool that grows is copied on the GPU, not sent
-again (`storage-growth.ts`). A streamed texture array changes levels the same way (`texture-array-stage.ts`): the larger array is
-filled beside the drawn one over frames, then exchanged for it, and only its mip tail stays on the CPU. Fog's march and the underwater view are built into the post stack while their gas or liquid
+again (`storage-growth.ts`). A streamed texture changes levels the same way where that sends more than a frame's share
+(`texture-stages.ts`: an array, a large picture): the larger one is filled beside the drawn one over frames, then exchanged
+for it; of an array only the mip tail stays on the CPU. Fog's march and the underwater view are built into the post stack while their gas or liquid
 is in the world and rest, drawing nothing, until a view is in it. The stack (`environment-post.ts`) is built for what it
 holds, never for a number or a colour table: bloom, the grading, the depth of field and the fog volumes rest in it too,
 those of the project's look, the presets and the loaded scenes' looks from the first picture, others from when a look or a
