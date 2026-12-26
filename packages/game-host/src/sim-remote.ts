@@ -30,7 +30,7 @@
  */
 import { DrawClock } from './draw-clock';
 import { debugCallRefusal, ENGINE_DEBUG_COMMANDS, FramePacer, frameRateCapOf, projectFrameRateCap, validateAssetAnswers, validateDebugCommandCall, validateSaveEvents, type AssetHandleAnswer, type SaveEvent, type SplineSimData } from '@thirdlight/runtime';
-import { cameraBlendOf, engineStatsReportOf, fixedStepHzOf, interpolateCameraPose, uiViewOf, validateDialogueInput, validateUiEvent, type DialogueInputRecord, type DrawnLens, type NetMessageLogView, type VoxelWorldObservation } from '@thirdlight/runtime';
+import { cameraBlendOf, drawnSecondsAt, engineStatsReportOf, fixedStepHzOf, interpolateCameraPose, uiViewOf, validateDialogueInput, validateUiEvent, type DialogueInputRecord, type DrawnLens, type NetMessageLogView, type VoxelWorldObservation } from '@thirdlight/runtime';
 import type {
   UiEventRecord,
   UiOutput,
@@ -525,12 +525,9 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
       mirror.setPaused(paused === true, seq);
       command({ op: 'setPaused', paused: paused === true });
     },
-    get isPaused() {
-      return mirror.paused;
-    },
-    get interpolationAlpha() {
-      return mirror.alpha;
-    },
+    get isPaused() { return mirror.paused; },
+    get interpolationAlpha() { return mirror.alpha; },
+    get drawnSeconds() { return drawnSecondsAt(mirror.stepIndex, mirror.alpha, mirror.stepSeconds); },
     setDebugHold: (hold: boolean) => {
       mirror.setDebugHeld(hold === true, seq);
       void ask({ op: 'debug.control', command: hold ? 'debugPause' : 'debugResume' });

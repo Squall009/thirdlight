@@ -41,7 +41,7 @@ import type { AnyRenderer, RendererFactoryDeps, RendererInfo, RendererMemoryCoun
  * which answers the same calls without a simulation. Everything the adapter
  * reads beyond these is optional (cast where read).
  */
-export type SceneRuntime = Pick<Runtime, 'getInterpolatedState'> & Partial<Pick<Runtime, 'getDiagnostics' | 'forEachInterpolated' | 'forEachMoved' | 'sceneSet' | 'hiddenEntities' | 'entityLooks' | 'readCameraView' | 'writtenVisuals'>>;
+export type SceneRuntime = Pick<Runtime, 'getInterpolatedState'> & Partial<Pick<Runtime, 'getDiagnostics' | 'forEachInterpolated' | 'forEachMoved' | 'sceneSet' | 'hiddenEntities' | 'entityLooks' | 'readCameraView' | 'writtenVisuals' | 'drawnSeconds'>>;
 
 /** The runtime instance driving this scene (frame source + camera). */
 export interface SceneAdapterOptions {
@@ -419,9 +419,14 @@ export interface SceneAdapterDiagnostics {
    */
   parts?: import('./character-parts').CharacterPartsCounters & {
     readonly failures: readonly { readonly assetId: string; readonly code: string; readonly message: string }[];
-    /** Characters with an animator posed in the last frame, not posed (no view or shadow draws them), and of those posed the ones in view that occlusion hid (absent: `?poseSkip=off`). */
+    /**
+     * Characters with an animator posed in the last frame, not posed (no view or shadow draws them), kept as they were
+     * (in view, but nobody could tell: pose-seen.ts), and of those posed the ones in view that occlusion hid (absent:
+     * `?poseSkip=off`).
+     */
     readonly posed?: number;
     readonly poseSkipped?: number;
+    readonly poseKept?: number;
     readonly poseOccluded?: number;
     /** Of those posed, the characters whose spring joints swung in the last frame, and their joints (spring-bones.ts; absent: none). */
     readonly springs?: number;

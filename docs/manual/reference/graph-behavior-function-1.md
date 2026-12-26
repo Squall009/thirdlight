@@ -383,6 +383,7 @@ Fields:
 - [Settings audio voices](graph-behavior-2.md#node-behavior--api-settings-audio-voices) (`api.settings.audio_voices`, as in `behavior`): 
 - [Settings music fade s](graph-behavior-2.md#node-behavior--api-settings-music-fade-s) (`api.settings.music_fade_s`, as in `behavior`): 
 - [Settings animation crossfade s](graph-behavior-2.md#node-behavior--api-settings-animation-crossfade-s) (`api.settings.animation_crossfade_s`, as in `behavior`): 
+- [Settings animation range m](graph-behavior-2.md#node-behavior--api-settings-animation-range-m) (`api.settings.animation_range_m`, as in `behavior`): m along the ground: how far from a player or a camera animators run in every step, not a few times a second (absent: `ANIMATION_RANGE_DEFAULT`).
 - [Settings render backend](graph-behavior-2.md#node-behavior--api-settings-render-backend) (`api.settings.render_backend`, as in `behavior`): The renderer backend (0 WebGL legacy, 1 auto, 2 WebGPU, 3 WebGL 2; absent: 0).
 - [Settings sim thread](graph-behavior-2.md#node-behavior--api-settings-sim-thread) (`api.settings.sim_thread`, as in `behavior`): Where the simulation runs in Play and the export (1 a worker, 2 the page's main thread; absent: 1).
 - [Settings texture budget mb](graph-behavior-2.md#node-behavior--api-settings-texture-budget-mb) (`api.settings.texture_budget_mb`, as in `behavior`): An upper bound on the texture budget of Play and the export in MiB (absent: the machine's budget, at least `TEXTURE_BUDGET_DEFAULT_MB`).

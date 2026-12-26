@@ -329,13 +329,25 @@ margin, placed where its object stands this frame) meets the view, the key
 light's moving-caster shadow map or a shadowed lamp's reach. Others keep
 their last pose untouched until one of these reaches them; that frame they
 are posed from the animator's newest pose, so the animation never freezes or
-jumps (the animator runs in the simulation either way). A character behind
+jumps (the animator goes on in the simulation). A character behind
 a wall stays posed. Sockets, animation events and transforms come from the
 simulation and are unchanged; a page read of a model's nodes
-(`renderedNodes`) poses a skipped character first. `?poseSkip=off` on the
-page (`--tl-page=poseSkip=off` on a desktop build) poses every character
-every frame, for comparison. Counted in `parts` as `posed`, `poseSkipped`
-and `poseOccluded` (posed in view, hidden by occlusion at its last answer;
+(`renderedNodes`) poses a skipped character first.
+
+**Far away in the view a pose is kept while nobody could tell.** A character
+past its model's cull size is not drawn, so it is not posed. One that is
+drawn is posed again once what has moved on it since comes to half a pixel of
+the picture: at 1080 lines a person who walks is posed in every frame up to
+300 m away, some sixteen times a second at 1 km and four times a second at
+7 km. It goes by the picture, so a zoom lens or a sharper screen poses them
+more often, and a crowd is posed evenly over the frames. Of 1,000 people in
+the view, where this was measured, posing and sorting took the page 16 ms a
+frame at 20 m, 7 ms at 1 km, 4 ms at 3 km and 2 ms past their cull size.
+
+`?poseSkip=off` on the page (`--tl-page=poseSkip=off` on a desktop build)
+poses every character every frame, for comparison. Counted in `parts` as
+`posed`, `poseSkipped`, `poseKept` (in the view, left as it was) and
+`poseOccluded` (posed in view, hidden by occlusion at its last answer;
 characters drawn alone only).
 
 **Observing.** `tl_game_observe` reports `characters`: the models with bones
@@ -344,6 +356,54 @@ in, those drawn `alone` with `aloneBy` naming why, and the poses and bytes sent
 to the graphics card in the last frame. `tl_diagnostics` reports the same block,
 and the Profiler tab has a row for it. `?batching=off` on the page draws every
 mesh by itself, for comparison.
+
+### Far from the players
+
+Near somebody who plays an animator runs in every step of the simulation.
+Farther away it runs a few times a second, each time for all the time that
+has gone by, and the page plays its clips on in between. It is told of an
+animator there only when that starts to do something else. So a level may hold
+thousands of animated people and animals over kilometres, and pays for those
+round the player.
+
+**What is near** is what is within the **Animation range** (File → Project
+Settings… → Animation; 60 m along the ground) of a player character or
+whatever else a player drives, of a camera, or of what a camera follows. With
+[several players](players.md) that is round each of them. The range is said
+for somebody the size of a person; a model twice as large has twice the range.
+Who takes part in bumping
+([the bumping range](physics.md#far-from-the-players)) counts as near, too.
+
+**What stays the same**: the states and their transitions, the pace of every
+clip, the beat of its events (footsteps), a look-at, matched movements, and an
+object in somebody's hand, which goes with the hand in every step. Scripts and
+timelines read and set these animators like any other. A push or a blast that
+throws somebody is felt in the step it happens in. Runs, replays, the page and
+the worker compute the same.
+
+**What is different**: what somebody does next begins up to a quarter of a
+second later, and so do the clip events and what a script sets. A new state
+takes at least 0.2 s to replace the last. The turn of a look-at, the weight of
+a layer and a face (morph targets) change as often as the animator runs, with
+nothing between. Matched movements do not hold a standing foot to the ground.
+
+**What to set.** At 60 m a person is about 35 pixels tall on a 1080p screen,
+and none of this can be made out. A game that looks closer (a telescope, a
+rifle's scope) needs more; one with a crowd round the player and little time
+to spare can do with less.
+
+What the animators of 1,000 people add to each step of the simulation, where
+this was measured:
+
+| 1,000 of these | Far away | Near a player |
+|---|---|---|
+| People who stand | 0.2 ms | 1.3 ms |
+| People who walk | 0.3 ms | 2.2 ms |
+| People who walk and hold something | 2.9 ms | 12 ms |
+| People who walk by matched movements | 2.3 ms | 35 ms |
+
+What the page is told of 1,000 walkers near a player takes another 3 ms a
+frame, and of those far away nothing.
 
 ## Sockets (objects on model nodes)
 

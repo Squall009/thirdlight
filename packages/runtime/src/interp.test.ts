@@ -200,3 +200,32 @@ describe('the camera and the objects read the same step at the same alpha', () =
     expect(clampAlpha(0.5)).toBe(0.5);
   });
 });
+
+describe('the second a frame draws', () => {
+  it('is where the drawn objects are between the last two steps, one step behind the clock', () => {
+    const rt = makeRuntime();
+    expect(rt.drawnSeconds, 'nothing has run').toBe(0);
+    for (const t of [0.004, DT, 0.0201, 0.0333, 0.05, 0.0711, 0.1]) {
+      rt.tick(t);
+      expect(rt.drawnSeconds).toBeCloseTo(Math.max(0, t - DT), 9);
+      const st = rt.getInterpolatedState();
+      if (!st.ok) throw new Error('no state');
+      expect(rt.drawnSeconds).toBeCloseTo(Math.max(0, st.state.simTime - (1 - st.state.alpha) * DT), 9);
+    }
+  });
+
+  it('stands still while the game is paused, and goes on from there', () => {
+    const rt = makeRuntime();
+    rt.tick(0.5);
+    const at = rt.drawnSeconds!;
+    rt.setPaused!(true);
+    rt.tick(0.7);
+    rt.tick(3);
+    expect(rt.drawnSeconds).toBe(at);
+    rt.setPaused!(false);
+    // The frame after the pause takes up the clock again; what it stood still for is not made up.
+    rt.tick(3.1);
+    rt.tick(3.3);
+    expect(rt.drawnSeconds! - at).toBeCloseTo(0.2, 9);
+  });
+});

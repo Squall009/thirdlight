@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deepFreeze, deepFreezeAll, deepFreezeExceptViews, isPlainObject, isPlainObjectStrict } from './objects';
+import { deepFreeze, deepFreezeAll, deepFreezeExceptViews, isPlainObject, isPlainObjectStrict, sameData } from './objects';
 import { utf8Encode, utf8Length, utf8LengthPairingAnyHigh, utf8LengthPairingHigh } from './utf8';
 
 describe('object checks', () => {
@@ -15,6 +15,16 @@ describe('object checks', () => {
     for (const v of [null, undefined, [], [1], 'a', 1, true]) {
       expect(isPlainObject(v)).toBe(false);
       expect(isPlainObjectStrict(v)).toBe(false);
+    }
+  });
+});
+
+describe('two values of plain data', () => {
+  it('are the same when all they hold is, in whatever order their keys stand', () => {
+    for (const [a, b] of [[1, 1], ['a', 'a'], [null, null], [Number.NaN, Number.NaN], [[], []], [{}, {}], [{ a: 1, b: [2, { c: null }] }, { b: [2, { c: null }], a: 1 }]]) expect(sameData(a, b)).toBe(true);
+    for (const [a, b] of [[1, 2], [1, '1'], [null, undefined], [null, {}], [[], {}], [[1], [1, 2]], [{ a: 1 }, { b: 1 }], [{ a: undefined }, { b: undefined }], [{ a: 1 }, { a: 1, b: 2 }], [{ a: [1, 2] }, { a: [2, 1] }]]) {
+      expect(sameData(a, b)).toBe(false);
+      expect(sameData(b, a)).toBe(false);
     }
   });
 });

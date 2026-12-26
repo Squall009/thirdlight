@@ -43,6 +43,8 @@ export interface Runtime {
   readonly interpolationAlpha?: number;
   /** Sim seconds the drawn state advances per wall second after the last frame (0 while paused, held or stopped). */
   readonly interpolationRate?: number;
+  /** The simulation's clock (seconds) at the moment the last frame draws: between its last two steps, by the alpha. */
+  readonly drawnSeconds?: number;
   /**
    * Play debugging: hold the simulation at a step boundary or
    * release it; while held, `debugStep` runs exactly one more step; a step

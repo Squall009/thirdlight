@@ -82,6 +82,16 @@ export function clampAlpha(v: number): number {
   return v;
 }
 
+/**
+ * The simulation's second a draw stands at: `alpha` of the way from the step
+ * before the last of `stepIndex` steps to the last (each `stepSeconds` long).
+ * What the page draws by the simulation's clock (the clips of characters far
+ * away, whose poses come now and then) is then where the drawn objects are.
+ */
+export function drawnSecondsAt(stepIndex: number, alpha: number, stepSeconds: number): number {
+  return Math.max(0, stepIndex - 1 + alpha) * stepSeconds;
+}
+
 export class FrameClock {
   private anchor: WallAnchor | null = null;
   /** The mode's time scale the clock was anchored with (a change re-anchors it). */
