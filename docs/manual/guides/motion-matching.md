@@ -27,9 +27,9 @@ to the usual way, a state for each move, and back.
 - **Every way the character can move is in them**: standing; walking and
   running straight on; starting from standing; stopping; turning left and
   right at each pace; turning round. What no clip holds, the state cannot
-  show: it takes the nearest there is. The Motion starter has 40 clips (two
+  show: it takes the nearest there is. The Motion starter has 46 clips (two
   and a half minutes) for what it does on foot, sidesteps and jumps with them,
-  26 of people who are pushed, and 31 for climbing and falling.
+  25 of people who are pushed, and 31 for climbing and falling.
 - **They are as fast as the character.** Set the controller's walk and run
   speed to what the clips do (the Motion starter: 1.65 and 3.6 m/s; people
   walk and run more slowly than most game characters). The clips play up to a
@@ -176,7 +176,9 @@ a blend tree.
   seconds in the state.
 - **Something no controller steers** (an object a script or a timeline
   moves) is matched by how it has been moving: it starts and stops a moment
-  later than a player, who is known to be about to.
+  later than a player, who is known to be about to. Send people about with a
+  [Walker](../features/walkers.md): where they want to go and where they will
+  stop is known as well, and their feet slide about half as much.
 - **An exported game carries the clips twice**: in the model file it draws
   and as numbers the simulation looks through (the Motion starter: 2 MB and
   4 MB before compression).
