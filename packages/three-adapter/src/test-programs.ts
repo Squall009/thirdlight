@@ -3,6 +3,7 @@ import { RenderObjectRefreshType, WebGPURenderer } from 'three/webgpu';
 
 interface NodesLike {
   getForRender(ro: object, between?: () => Promise<void>): object;
+  updateBefore(ro: object): void;
   updateForRender(ro: object): void;
   needsRefresh(ro: object): number;
   nodeFrame: { renderId: number };
@@ -53,6 +54,7 @@ export async function programRenderer(install?: (renderer: WebGPURenderer) => vo
     const ro = objectOf(mesh, mesh.material as THREE.Material);
     inner._nodes.nodeFrame.renderId += 1;
     const answer = inner._nodes.needsRefresh(ro);
+    if (answer !== RenderObjectRefreshType.NONE) inner._nodes.updateBefore(ro);
     if (answer === RenderObjectRefreshType.FULL) inner._nodes.updateForRender(ro);
     return answer;
   };

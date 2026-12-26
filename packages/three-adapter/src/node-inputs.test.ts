@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { attributeArray, instanceIndex, positionLocal, texture, uniform, uniformArray, vec3 } from 'three/tsl';
-import { MeshStandardNodeMaterial, RenderObjectRefreshType } from 'three/webgpu';
+import { MeshStandardNodeMaterial, Node, NodeUpdateType, RenderObjectRefreshType } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { setInputRefresh } from './node-inputs';
@@ -114,6 +114,45 @@ describe('draws of materials with nodes', () => {
     expect(sent).toEqual([buffer]);
     rows.value = attributeArray(8, 'vec4').value;
     expect(renders(mesh, 2)).toEqual([true, false]);
+  });
+
+  it('are refreshed in the very render whose own work before the draw changed what they read', () => {
+    /** A picture drawn by a pass of its own before the first draw that shows it, as each of the post stack's is. */
+    class Picture extends Node {
+      work: ((frame: { object: THREE.Object3D }) => void) | null = null;
+      constructor(readonly shown: ReturnType<typeof texture>) {
+        super('vec4');
+        this.updateBeforeType = NodeUpdateType.RENDER;
+      }
+      override updateBefore(frame: unknown): undefined {
+        this.work?.(frame as never);
+        this.work = null;
+      }
+      override setup(): never {
+        return this.shown as never;
+      }
+    }
+    const picture = new Picture(texture(pixel()));
+    const lift = uniform(0).onObjectUpdate(({ object }) => (object as THREE.Object3D).userData['lift'] as number);
+    const m = new MeshStandardNodeMaterial();
+    m.colorNode = picture as never;
+    m.positionNode = positionLocal.add(vec3(0, lift, 0));
+    const mesh = meshOf(m);
+    mesh.userData['lift'] = 1;
+    draw(mesh);
+    renders(mesh, 3);
+    expect(renders(mesh, 2)).toEqual([false, false]);
+    // At a new size it is made again: the same texture, whose last one on the graphics card is gone.
+    picture.work = () => picture.shown.value.dispose();
+    expect(renders(mesh, 2)).toEqual([true, false]);
+    picture.work = () => void (picture.shown.value = pixel());
+    expect(renders(mesh, 2)).toEqual([true, false]);
+    // What the pass draws is another object: the values of the draw that waited for it are still its own.
+    const other = meshOf(new MeshStandardNodeMaterial());
+    other.userData['lift'] = 7;
+    picture.work = () => void draw(other);
+    expect(renders(mesh, 2)).toEqual([false, false]);
+    expect(lift.value).toBe(1);
   });
 
   it('each keep a record of their own: two meshes of one material with different values settle side by side', () => {

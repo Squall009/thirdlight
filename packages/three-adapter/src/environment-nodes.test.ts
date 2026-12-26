@@ -380,6 +380,8 @@ describe('environment renderer on WebGPURenderer', () => {
   });
 
   it('lets a still view hold its picture but in the frames in which the look, the sun or something in view changes', () => {
+    // A sky's light takes as many frames as its drawing takes time: none here, however busy the machine.
+    vi.spyOn(performance, 'now').mockReturnValue(1000);
     let onScreen = false;
     const turns = { stamp: 0, over: (n: number) => n !== Number.POSITIVE_INFINITY || !onScreen, retire: (dispose: () => void) => dispose() };
     const env = createEnvironmentRenderer(Object.assign(nodeRenderer(), { backend: { isWebGPUBackend: true }, copyTextureToTexture: () => undefined }), new THREE.Scene(), { loadTexture: async () => null, ahead: { turns, toCome: () => [] } });
