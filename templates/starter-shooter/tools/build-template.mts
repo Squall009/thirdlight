@@ -42,7 +42,7 @@ interface PackAsset { assetId: string; kind: Kind; displayName: string; file: st
 const NAMES: Readonly<Record<string, string>> = {
   'concrete-picture': 'Concrete', 'concrete-normal': 'Concrete (normal map)', 'gravel-picture': 'Gravel', 'gravel-normal': 'Gravel (normal map)', 'wood-picture': 'Wood', 'wood-normal': 'Wood (normal map)',
   'canvas-picture': 'Canvas', 'canvas-normal': 'Canvas (normal map)', 'bullet-hole-picture': 'Bullet hole', 'bullet-hole-normal': 'Bullet hole (normal map)', paintwork: 'Paintwork', 'muzzle-flash-picture': 'Muzzle flash', dust: 'Dust', glow: 'Glow', 'hurt-edges': 'Red edges',
-  rifle: 'Rifle', pistol: 'Pistol', knife: 'Knife', ground: 'Ground',
+  rifle: 'Rifle', pistol: 'Pistol', knife: 'Knife', 'rifle-carried': 'Rifle (carried)', 'pistol-carried': 'Pistol (carried)', 'knife-carried': 'Knife (carried)', figure: 'Movements with a weapon', ground: 'Ground',
 };
 const PICTURES = ['concrete', 'gravel', 'wood', 'canvas', 'bullet-hole', 'muzzle-flash'];
 
@@ -85,7 +85,7 @@ async function main(): Promise<void> {
   const listed = assets({ ...NAMES, ...Object.fromEntries([...Object.entries(pieces), ...Object.entries(sounds())].map(([id, p]) => [id, p.name])) });
   const commands: Command[] = [
     CONTROLS, { op: 'setSettings', args: { settings: { audio_voices: VOICES } } }, { op: 'setTags', args: { tags: TAGS.map((name) => ({ name })) } },
-    ...MATERIALS, HOLE, ...LOOK, ...EFFECTS, ...SCREEN, ...animators(ROOT), ...level(pieces), ...player(), ...loadout(), ...things(pieces),
+    ...MATERIALS, HOLE, ...LOOK, ...EFFECTS, ...SCREEN, ...animators(ROOT), ...level(pieces), ...player(), ...loadout(ROOT), ...things(pieces),
   ];
   const pack = {
     format: 1,

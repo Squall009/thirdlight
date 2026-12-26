@@ -68,6 +68,7 @@ import {
   type VisualResourceHandle,
   type VisualResourceStore,
   createVisualResourceStore,
+  isVersionNumber,
 } from './visual';
 import { buildGpuCopySet, setImpostorLevels, type CopyBandEnd, type GpuCopySetHandle, type GpuCopySetOptions } from './copies-gpu';
 import type { SetCasterCounts } from './set-static-cast';
@@ -571,7 +572,7 @@ export function validateModelsBlock(ctx: {
     if (typeof row.assetId !== 'string' || row.assetId.length === 0 || row.assetId.length > 128) {
       return adapterError('models_config_invalid', 'a models assets row carries no valid assetId');
     }
-    if (!Number.isInteger(row.version) || row.version < 1 || row.version > 32) {
+    if (!isVersionNumber(row.version)) {
       return adapterError('models_config_invalid', `models assets row ${row.assetId} carries no valid version`);
     }
     if (!isDigest(row.sourceDigest)) {
