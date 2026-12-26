@@ -129,8 +129,10 @@ A project directory holds:
   `retry_record_dropped` and never stops the project opening);
 - `scenes/<sceneId>.json`: one file per scene, unless it was created in a
   folder of the game folder or moved there (below);
-- `sources/sha256/<digest>`: script sources and instance-set buffers (and
-  asset versions an older project stored there).
+- `sources/sha256/<digest>`: script sources, instance-set buffers and painted
+  vertices (and asset versions an older project stored there). A change writes
+  a new file; the old one is there for undo until it is
+  [cleaned up](#cleaning-up-a-project).
 
 In the game folder (a project in the data root is its own), each asset is a
 file with its `.tlasset` sidecar, which holds the asset's record (id, kind,
@@ -261,6 +263,44 @@ calls with the owner's token: `GET` and `POST
 /api/v1/admin/projects/<id>/backups`, and `POST
 /api/v1/admin/projects/<id>/backups/restore` with `{"backup": "<id>",
 "name": "<name>"}`.
+
+### Cleaning up a project
+
+A change that writes a new file leaves the old one where it is, because undo
+may put it back: a stroke of the vertex brush, moved scatter, a new course of
+a road, a published script, what was converted of a picture or a model that
+has changed since. Once undo cannot need such a file any more, nothing does.
+**File → Clean up project…** counts them, says how much room they take, and
+deletes them when you say so:
+
+- **Copies from earlier edits** and **converted copies** are deleted for good.
+- **Pictures that earlier updates of a model left in the project** are listed
+  by file, and stay when you clear their box. They are assets, so they are
+  deleted as [any other](assets.md#deleting-assets-prefabs-and-scripts): one
+  undo brings them back, so their room is free only when the server opens the
+  project a day or more later.
+
+The editor asks by itself when a project keeps a megabyte or more, until
+somebody agreed once. From then on the server deletes the copies by itself
+each time it opens the project; the pictures it leaves to you.
+
+These stay:
+
+- what the project, a step undo or redo can still take, or any of the
+  project's files on the disk names;
+- what was written or asked for within the last day;
+- the last copy of a file that is gone from the game folder.
+
+Nothing is deleted while a file changed outside the editor waits for your
+answer. In a git repository the deleted copies are deleted files to commit,
+and its history keeps them: to go back to an older scene by hand, check
+`sources/` out of the same commit. A backup keeps the copies it was made with,
+and a project made from one asks again.
+
+An agent uses the same calls with the owner's token: `GET
+/api/v1/admin/projects/<id>/leftovers` counts, and `POST` to the same address
+agrees and deletes the copies. The pictures it lists go with an ordinary
+`deleteResources`.
 
 ### What a project can hold
 

@@ -22,7 +22,7 @@ import type {
   MutationSuccess,
   Origin,
 } from '@thirdlight/commands';
-import type { EntityV3, Manifest } from '@thirdlight/project-model';
+import type { EntityV3, Leftovers, Manifest, RemovedLeftovers } from '@thirdlight/project-model';
 import type { LoadDetail } from './errors';
 
 import type { UnavailableReason } from './errors';
@@ -542,6 +542,16 @@ export interface WorkspaceService {
    * the next `importResources` command (`prepared`).
    */
   checkResourceFiles(projectId: string): { ok: true; report: import('./resource-check').ResourceCheckReport; prepared: boolean } | { ok: false; error: CommandError };
+  /** What the project keeps on disk that nothing uses any more, counted (nothing is changed; leftovers.ts). */
+  leftovers(projectId: string): Promise<{ ok: true; leftovers: Leftovers } | { ok: false; error: CommandError }>;
+  /**
+   * Delete the stored and the converted copies nothing uses any more, not even
+   * undo. Somebody agreed to that by asking for it: from now on the project
+   * does it by itself at every open.
+   */
+  removeLeftovers(projectId: string): Promise<{ ok: true; removed: RemovedLeftovers } | { ok: false; error: CommandError }>;
+  /** The same by itself, for the first file check after an open (null: nobody agreed to it, or it ran since the open). */
+  removeLeftoversAtOpen(projectId: string): Promise<{ ok: true; removed: RemovedLeftovers } | { ok: false; error: CommandError } | null>;
   /** What the open's format upgrade did (each line once: the caller reports it). */
   takeUpgradeNotes(projectId: string): string[];
   /** What the open put back of lost sidecars, or could not (each once, with its Problems code). */

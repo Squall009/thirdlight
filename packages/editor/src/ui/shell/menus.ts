@@ -75,6 +75,8 @@ export interface EditorMenuInput {
   /** GameObject → Structure: the pointer draws the building's rectangle on the voxel world's ground. */
   createStructure: () => void;
   resync: () => void;
+  /** Open the Clean up dialog (what the project keeps that nothing uses any more). */
+  openCleanUp: () => void;
   scene: SceneEditing;
   entity: EntityEditing;
   dialogs: EditorDialogsState;
@@ -144,6 +146,7 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
         { label: 'Export game…', onSelect: openExport },
         'separator',
         { label: 'Project Settings…', onSelect: () => openProjectSettings() },
+        { label: 'Clean up project…', onSelect: input.openCleanUp },
         { label: 'Reload from disk', onSelect: () => resync() },
       ],
     },

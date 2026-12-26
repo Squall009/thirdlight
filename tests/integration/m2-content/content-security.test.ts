@@ -7,7 +7,7 @@
  */
 import { request as httpRequest } from 'node:http';
 import { createHash } from 'node:crypto';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -190,6 +190,9 @@ describe('content transport security', () => {
   it('a malformed GLB leaves no durable source blob and no durable effect (GF-5)', async () => {
     const before = await mcp.call('tl_inspect', { target: 'project' });
     const beforeRevision = Number(before.body.revision);
+    const sources = join(root.projectDir, 'sources', 'sha256');
+    const stored = (): string[] => (existsSync(sources) ? readdirSync(sources).sort() : []);
+    const storedBefore = stored();
     const stageId = await createStage();
     const bad = fixtureBytes('truncated.glb');
     const upload = await uploadFrame(stageId, 0, bad.length, bad);
@@ -208,12 +211,10 @@ describe('content transport security', () => {
     });
     expect(inspect.status).toBe(400);
     expect(errorCode(inspect.body as Record<string, unknown>)).toBe('import_rejected');
-    // ... and the refusal leaves NO durable blob, nothing held for a publish
-    // and NO new orphan blob (durable effect "none").
-    expect(existsSync(join(root.projectDir, 'sources', 'sha256', uploadDigest))).toBe(false);
+    // ... and the refusal leaves NO new durable blob and nothing held for a
+    // publish (durable effect "none").
+    expect(stored()).toEqual(storedBefore);
     expect(existsSync(join(root.projectDir, '.thirdlight', 'held', uploadDigest))).toBe(false);
-    const integrity = await mcp.call('tl_content_query', { target: 'integrity' });
-    expect((integrity.body.summary as { orphanBlobs?: number }).orphanBlobs).toBe(0);
     // No durable effect at all: the revision is unchanged.
     const after = await mcp.call('tl_inspect', { target: 'project' });
     expect(Number(after.body.revision)).toBe(beforeRevision);

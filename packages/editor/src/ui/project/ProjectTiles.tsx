@@ -10,6 +10,7 @@
 import { useEffect, type DragEvent, type JSX, type MouseEvent } from 'react';
 
 import type { IndexEntryView } from '../../session/catalog';
+import { when, whenShort } from '../../session/format-when';
 import type { TileThumbnails } from '../../viewport/thumbnails';
 import { useAssetSummaries, useCatalog } from '../catalog/catalog-context';
 import { prefabPicture } from '../../session/prefab-copy';
@@ -80,6 +81,8 @@ export function AssetTile(p: Common & { e: IndexEntryView; primary: boolean; pie
   const [a] = useAssetSummaries([p.e.id]);
   const kind = p.e.kind;
   const multi = kind === 'model' && p.pieces !== null && p.pieces.length >= 2;
+  const changed = a?.importedAt;
+  const path = a?.sourcePath ?? p.e.path ?? '';
   return (
     <li
       className={classOf('', { ...p, chosen: p.chosen || p.primary })}
@@ -97,9 +100,9 @@ export function AssetTile(p: Common & { e: IndexEntryView; primary: boolean; pie
       </span>
       <span className="tl-tile__name">{p.e.name}</span>
       {p.view === 'list' && <span className="tl-project__cell tl-project__cell--path">{p.e.path ?? ''}</span>}
-      <span className={p.view === 'grid' ? 'tl-tile__meta' : 'tl-project__cell tl-project__cell--kind'} title={a !== undefined ? `${a.versionCount} version(s)${a.sourcePath !== undefined ? ` · ${a.sourcePath}` : ''}` : (p.e.path ?? '')}>
+      <span className={p.view === 'grid' ? 'tl-tile__meta' : 'tl-project__cell tl-project__cell--kind'} title={changed !== undefined ? `last changed ${when(changed, Date.now())}${path !== '' ? ` · ${path}` : ''}` : path}>
         {kind}
-        {a !== undefined ? ` · v${a.currentVersion}` : ''}
+        {changed !== undefined && <span className="tl-tile__when"> · {whenShort(changed, Date.now())}</span>}
         {multi && (
           <button
             className="tl-tile__pieces"

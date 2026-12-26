@@ -1,6 +1,6 @@
 /**
- * The editor's modal dialogs: Export game, Play from…, Snapping settings,
- * Keyboard shortcuts, Instance set and About.
+ * The editor's modal dialogs: Export game, Clean up, Play from…, Snapping
+ * settings, Keyboard shortcuts, Instance set and About.
  */
 import type { JSX, MutableRefObject } from 'react';
 import { readEditorConfig } from '../../config';
@@ -11,10 +11,13 @@ import type { SceneHeaderView } from '../Hierarchy';
 import { MODEL_KINDS, RefPicker } from '../catalog/RefPicker';
 import { DEFAULT_SNAP_SETTINGS, saveSnapSettings, snapSettingError, type SnapSettings } from '../../session/snapping';
 import type { EditorDialogsState } from './useEditorDialogs';
+import { CleanUpDialogBody } from './CleanUpDialog';
 import { ExportDialogBody } from './ExportDialog';
+import type { CleanUp } from './useCleanUp';
 
 export interface EditorDialogsProps {
   dialogs: EditorDialogsState;
+  cleanUp: CleanUp;
   cfg: MutableRefObject<ReturnType<typeof readEditorConfig>>;
   /** The project revision (About). */
   revision: number;
@@ -38,6 +41,11 @@ export function EditorDialogs(props: EditorDialogsProps): JSX.Element {
     {dialog === 'export' && (
       <Dialog title="Export game" onClose={() => setDialog(null)}>
         <ExportDialogBody state={exportState} exportGame={exportGame} setDesktopPlatform={setDesktopPlatform} downloadExport={downloadExport} downloadDesktopBuild={downloadDesktopBuild} />
+      </Dialog>
+    )}
+    {dialog === 'cleanUp' && (
+      <Dialog title="Clean up project" onClose={() => setDialog(null)}>
+        <CleanUpDialogBody cleanUp={props.cleanUp} close={() => setDialog(null)} />
       </Dialog>
     )}
     {dialog === 'playFrom' && (
