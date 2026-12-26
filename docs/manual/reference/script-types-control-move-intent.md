@@ -1,8 +1,155 @@
-# Script API types (from `CharacterMoveIntent`)
+# Script API types (from `ControlMoveIntent`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-control-move-intent"></a>
+## `ControlMoveIntent`
+
+```ts
+/**
+ * `−1 ≤ value ≤ 1`, quantized at commit.
+ * @graphNode Control move
+ * @graphPhase intent
+ */
+export interface ControlMoveIntent {
+  kind: 'control_move';
+  /**
+   * The player controller it drives — its object's id (a game with several
+   * player controllers; absent: the first, so a one-player game never names it).
+   * @graphNode skip the node drives the first player controller (scripts may name another)
+   */
+  entityId?: string;
+  value: number;
+  /**
+   * The move vector's second axis (forward, like a stick pushed up;
+   * −1..1) — a 3D character walks along (value, y) as along the move input,
+   * relative to the camera. Absent: 0.
+   * @graphNode skip the node sets the move along one axis (scripts may pass y)
+   */
+  y?: number;
+}
+```
+
+<a id="script-type-control-jump-intent"></a>
+## `ControlJumpIntent`
+
+```ts
+/**
+ * One `JumpPhase` value.
+ * @graphNode Control jump
+ * @graphPhase intent
+ */
+export interface ControlJumpIntent {
+  kind: 'control_jump';
+  /**
+   * The player controller it drives — its object's id (a game with several
+   * player controllers; absent: the first, so a one-player game never names it).
+   * @graphNode skip the node drives the first player controller (scripts may name another)
+   */
+  entityId?: string;
+  value: JumpPhase;
+}
+```
+
+<a id="script-type-transform-intent"></a>
+## `TransformIntent`
+
+```ts
+/**
+ * A position write on ONE owned entity axis set.
+ * It may also set the rotation, as a `quaternion` or a `facing`
+ * direction (fields in the order kind, entityId, position, quaternion, facing, up).
+ * @graphNode Move object
+ * @graphPhase transform
+ */
+export interface TransformIntent {
+  kind: 'transform';
+  entityId: string;
+  position: { x?: number; y?: number; z?: number };
+  /**
+   * The rotation as a quaternion [x, y, z, w] (normalized when applied; not all zero).
+   * One rotation form per intent.
+   * @graphNode skip a quaternion is set by scripts; the node takes angles
+   */
+  quaternion?: readonly [number, number, number, number];
+  /**
+   * Turn the entity so its forward axis (+Z, the glTF forward) points along
+   * this direction [x, y, z] (not all zero), its top towards `up`. One rotation form per intent.
+   * @graphNode skip a facing is set by scripts; the node takes angles
+   */
+  facing?: readonly [number, number, number];
+  /**
+   * With `facing`, the direction the entity's top (+Y) leans towards
+   * (default [0, 1, 0]; must not be parallel to `facing`).
+   * @graphNode skip a facing is set by scripts; the node takes angles
+   */
+  up?: readonly [number, number, number];
+}
+```
+
+<a id="script-type-pose-intent"></a>
+## `PoseIntent`
+
+```ts
+/**
+ * An owned entity's rotation (degrees: yaw about +Y,
+ * pitch about +X, roll about +Z, applied yaw · pitch · roll; missing axes are
+ * 0) and/or scale (one number, or [x, y, z]) — transform phase only, visual
+ * (colliders keep their shape). Fields in the order kind, entityId,
+ * rotation, scale; at least one of rotation and scale.
+ * The rotation may instead be a `quaternion` or a `facing`
+ * direction (order kind, entityId, rotation, quaternion, facing, up, scale;
+ * exactly one of rotation, quaternion and facing when turning).
+ * @graphNode Pose object
+ * @graphPhase transform
+ */
+export interface PoseIntent {
+  kind: 'pose';
+  entityId: string;
+  rotation?: { yaw?: number; pitch?: number; roll?: number };
+  /**
+   * The rotation as a quaternion [x, y, z, w] (normalized when applied; not all zero).
+   * One rotation form per intent.
+   * @graphNode skip a quaternion is set by scripts; the node takes angles
+   */
+  quaternion?: readonly [number, number, number, number];
+  /**
+   * Turn the entity so its forward axis (+Z, the glTF forward) points along
+   * this direction [x, y, z] (not all zero), its top towards `up`. One rotation form per intent.
+   * @graphNode skip a facing is set by scripts; the node takes angles
+   */
+  facing?: readonly [number, number, number];
+  /**
+   * With `facing`, the direction the entity's top (+Y) leans towards
+   * (default [0, 1, 0]; must not be parallel to `facing`).
+   * @graphNode skip a facing is set by scripts; the node takes angles
+   */
+  up?: readonly [number, number, number];
+  scale?: number | [number, number, number];
+}
+```
+
+<a id="script-type-respawn-intent"></a>
+## `RespawnIntent`
+
+```ts
+/**
+ * Kill the player (intent phase; ignored unless the run is playing).
+ * @graphNode Respawn player
+ * @graphPhase intent
+ */
+export interface RespawnIntent {
+  kind: 'respawn';
+  /**
+   * The player controller it drives — its object's id (a game with several
+   * player controllers; absent: the first, so a one-player game never names it).
+   * @graphNode skip the node drives the first player controller (scripts may name another)
+   */
+  entityId?: string;
+}
+```
 
 <a id="script-type-character-move-intent"></a>
 ## `CharacterMoveIntent`
@@ -1210,108 +1357,4 @@ export interface VoxelPaint {
 ```ts
 /** A field of a voxel (what a save keeps of a change is chosen by field). */
 export type VoxelField = 'material' | 'role' | 'shape' | 'wetness';
-```
-
-<a id="script-type-voxel-rings"></a>
-## `VoxelRings`
-
-```ts
-/** The distances a world streams with now (metres, after the quality level), the level they are for and its memory budget. */
-export interface VoxelRings {
-  readonly ring: { readonly loadRadius: number; readonly unloadRadius: number; readonly loadHeight: number; readonly unloadHeight: number };
-  readonly collision: { readonly radius: number; readonly height: number };
-  readonly levels: { readonly level0: number; readonly level1: number; readonly relief: number };
-  /** The quality level (null: the page has not reported one yet; the scene's own distances apply). */
-  readonly quality: string | null;
-  /** The stream memory budget in bytes (null: the host's). */
-  readonly budgetBytes: number | null;
-  /** Relief lattice steps a cell within `levels.relief` (the quality level's; 0: no relief). */
-  readonly reliefSteps: number;
-}
-```
-
-<a id="script-type-voxel-ring-change"></a>
-## `VoxelRingChange`
-
-```ts
-/** A change to a world's distances in metres (each group and field optional; what is left out stays). */
-export interface VoxelRingChange {
-  /** Where chunks load (`loadRadius`, `loadHeight`) and how far past it they stay (`unloadRadius`, `unloadHeight`). */
-  readonly ring?: { readonly loadRadius?: number; readonly unloadRadius?: number; readonly loadHeight?: number; readonly unloadHeight?: number };
-  /** Where loaded chunks have colliders round a focus. */
-  readonly collision?: { readonly radius?: number; readonly height?: number };
-  /** Where level 0 (full detail, with the kit pieces) and level 1 are drawn, past level 1 level 2; within `relief` (0: none) surfaces are drawn with relief. */
-  readonly levels?: { readonly level0?: number; readonly level1?: number; readonly relief?: number };
-}
-```
-
-<a id="script-type-voxel-rings-result"></a>
-## `VoxelRingsResult`
-
-```ts
-/** A ring change's answer: the distances now in use, or why nothing changed. */
-export type VoxelRingsResult = { readonly ok: true; readonly rings: VoxelRings } | VoxelRefused;
-```
-
-<a id="script-type-voxel-mismatch-choice"></a>
-## `VoxelMismatchChoice`
-
-```ts
-/**
- * What wins where a save was made on other world files than the running
- * game's (a re-exported world changed the chunk): the player's changed
- * cells over the new files (`save`), or the new files alone (`base`).
- */
-export type VoxelMismatchChoice = 'save' | 'base';
-```
-
-<a id="script-type-voxel-restore-result"></a>
-## `VoxelRestoreResult`
-
-```ts
-/** A restore's answer: its id (named again in `changes` once the loaded pieces it changed are swapped in) and the save's changed pieces. */
-export type VoxelRestoreResult = { readonly ok: true; readonly edit: number; readonly chunks: number } | VoxelRefused;
-```
-
-<a id="script-type-voxel-change-kind"></a>
-## `VoxelChangeKind`
-
-```ts
-/**
- * What a change is: a change of the game's swapped in (`edit`), or pieces of the world arriving round the focus
- * (`loaded`: their cells read and take changes, `isResident` is true there) or leaving it (`unloaded`) as the rings move.
- */
-export type VoxelChangeKind = 'edit' | 'loaded' | 'unloaded';
-```
-
-<a id="script-type-voxel-box"></a>
-## `VoxelBox`
-
-```ts
-/** A box in world metres. */
-export interface VoxelBox {
-  readonly min: readonly [number, number, number];
-  readonly max: readonly [number, number, number];
-}
-```
-
-<a id="script-type-voxel-path-status"></a>
-## `VoxelPathStatus`
-
-```ts
-/**
- * How a path query ended: `found` (the cheapest way, or within a few per cent of it on a long path), `partial` (its
- * `maxNodes` was spent: the way to where it got closest), `unreachable` (every way out of the start is known and none
- * reaches the end), `unknown` (it ran into chunks not loaded yet: the way to where the known world ends nearest the
- * end, or no world loaded).
- */
-export type VoxelPathStatus = 'found' | 'partial' | 'unreachable' | 'unknown';
-```
-
-<a id="script-type-net-connection-state"></a>
-## `NetConnectionState`
-
-```ts
-/** A connection's state as a script reads it. */
-export type NetConnectionState = 'connecting' | 'open' | 'closing' | 'closed';
 ```

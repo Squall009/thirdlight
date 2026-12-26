@@ -185,6 +185,14 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-controller-parkour-limits"></a>`CONTROLLER_PARKOUR_LIMITS` | `{"ledgeReach":{"min":-1,"max":3},"ledgeSpeed":{"min":0.1,"max":50},"ledgeJump":{"min":0,"max":50},"ledgeLeap":{"min":0,"max":50},"climbUpTime":{"min":0.05,"max":10},"vaultHeight":{"min":0.1,"max":10},"vaultDepth":{"min":0,"max":20}}` | The number fields' ranges (m, m/s, s). |
 | <a id="limit-default-controller-parkour"></a>`DEFAULT_CONTROLLER_PARKOUR` | `{"ledgeGrab":"marked","wallClimb":"marked","vault":"marked","ledgeReach":0.25,"ledgeSpeed":1.2,"ledgeJump":3.5,"ledgeLeap":2,"climbUpTime":0.9,"vaultHeight":1.2,"vaultDepth":1.2}` |  |
 
+<a id="limits-project-model--controller-push"></a>
+## `controller-push.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-controller-push-limits"></a>`CONTROLLER_PUSH_LIMITS` | `{"weight":{"min":0.1,"max":100000},"pushStrength":{"min":0,"max":100000}}` | The fields' ranges (kg; a strength of 0 only bumps things, it never shoves them). |
+| <a id="limit-default-controller-push"></a>`DEFAULT_CONTROLLER_PUSH` | `{"weight":80,"pushStrength":100}` |  |
+
 <a id="limits-project-model--cover-points"></a>
 ## `cover-points.ts`
 

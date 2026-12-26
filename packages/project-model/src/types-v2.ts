@@ -341,6 +341,10 @@ export interface ControllerComponent {
   vaultDepth?: number;
   /** The input action that lets go of a ledge or a wall (absent: none). */
   letGoAction?: string;
+  /** kg: what it hits things with, and what presses on what it stands on (absent: 80). */
+  weight?: number;
+  /** kg: the heaviest thing it shoves along flat ground (absent: 100; 0: it only bumps things). */
+  pushStrength?: number;
   /** The plane the character is locked to (absent: its scene's default plane, else free; null: free). */
   plane?: PlaneLock | null;
 }
@@ -594,6 +598,7 @@ export interface PrefabComponentsV4Extra {
   probeVolume?: EntityComponentsV3['probeVolume'];
   windZone?: EntityComponentsV3['windZone'];
   interactor?: EntityComponentsV3['interactor'];
+  physicsBody?: EntityComponentsV3['physicsBody'];
   socketAttach?: EntityComponentsV3['socketAttach'];
   parts?: EntityComponentsV3['parts'];
   sprite?: EntityComponentsV3['sprite'];

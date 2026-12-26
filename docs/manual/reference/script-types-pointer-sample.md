@@ -1,8 +1,119 @@
-# Script API types (from `AssetHandleAnswer`)
+# Script API types (from `PointerSample`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-pointer-sample"></a>
+## `PointerSample`
+
+```ts
+/**
+ * One pointer sample. Positions are fractions of the game view
+ * (x 0 left → 1 right, y 0 top → 1 bottom — the camera's screen
+ * coordinates), quantized to 1e-4; with a locked cursor the position is the
+ * view's centre and only the movement counts. Buttons are bits: 1 left,
+ * 2 right, 4 middle.
+ */
+export interface PointerSample {
+  readonly x: number;
+  readonly y: number;
+  /** Movement since the last sample, as fractions of the view's width / height (y down); absent 0. */
+  readonly dx?: number;
+  readonly dy?: number;
+  /** Wheel notches since the last sample (positive towards the user); absent 0. */
+  readonly wheel?: number;
+  /** Buttons held now (bits); absent 0. */
+  readonly buttons?: number;
+  /** Buttons that went down / up since the last sample (a click between two samples sets both); absent 0. The runtime also derives them from `buttons`. */
+  readonly pressed?: number;
+  readonly released?: number;
+  /** The pointer is over the game view; absent true. */
+  readonly over?: boolean;
+  /** The cursor is locked (hidden, held in the view); absent false. */
+  readonly locked?: boolean;
+  /**
+   * The pointer is over a UI element that takes it (a project UI
+   * document's button, input or modal backdrop, the engine pause panel) — a
+   * press there went to the UI, not the game; absent false.
+   */
+  readonly overUi?: boolean;
+}
+```
+
+<a id="script-type-input-press"></a>
+## `InputPress`
+
+```ts
+/**
+ * A button that went down (`ctx.input.anyPressed()`): its device and code —
+ * a key's `KeyboardEvent.code` (`KeyK`, `Space`), a mouse button (`left`,
+ * `right`, `middle`) or a standard-layout pad button (`button0` … `button31`).
+ */
+export interface InputPress {
+  readonly device: 'keyboard' | 'mouse' | 'gamepad';
+  readonly code: string;
+}
+```
+
+<a id="script-type-debug-command-call"></a>
+## `DebugCommandCall`
+
+```ts
+/** One debug command call carried by an input frame. */
+export interface DebugCommandCall {
+  /** The command a script registered (`ctx.debug.command(name, …)`). */
+  readonly name: string;
+  /** Its arguments by name: numbers, text (≤ 256 characters) or true/false. */
+  readonly args: Readonly<Record<string, DebugCommandArg>>;
+}
+```
+
+<a id="script-type-save-event"></a>
+## `SaveEvent`
+
+```ts
+/**
+ * One storage entry of an input frame (the host's answer to a request, or the
+ * slot list): part of the input, so a recording replays it.
+ */
+export type SaveEvent =
+  | { readonly kind: 'slots'; readonly slots: readonly SaveSlotInfo[] }
+  | { readonly kind: 'saved'; readonly slot: number; readonly ok: boolean; readonly reason?: string; readonly code?: SaveStorageCode }
+  | { readonly kind: 'deleted'; readonly slot: number; readonly ok: boolean; readonly reason?: string; readonly code?: SaveStorageCode }
+  | { readonly kind: 'loaded'; readonly slot: number; readonly ok: boolean; readonly reason?: string; readonly save?: ProjectSaveFile; readonly code?: SaveStorageCode }
+  /** The settings document was not kept (it still applies for this session). */
+  | { readonly kind: 'settings'; readonly ok: false; readonly reason: string; readonly code: SaveStorageCode }
+  | ({ readonly kind: 'storage' } & SaveStorageInfo);
+```
+
+<a id="script-type-input-status-entry"></a>
+## `InputStatusEntry`
+
+```ts
+/** The frame entry (every field optional; sent when it changed). */
+export interface InputStatusEntry {
+  readonly device?: InputDeviceStatus;
+  readonly actions?: readonly InputActionStatus[];
+  readonly events?: readonly InputRebindEvent[];
+  /** The player profile whose bindings are in effect. */
+  readonly profile?: string;
+  /** The game's page was hidden (true: another tab, minimised) or shown again (false); sent when it changes. */
+  readonly hidden?: boolean;
+}
+```
+
+<a id="script-type-dialogue-input-record"></a>
+## `DialogueInputRecord`
+
+```ts
+/** One dialogue input carried by an input frame (from the dialogue UI's buttons, a tool, a test). */
+export interface DialogueInputRecord {
+  readonly kind: DialogueInputKind;
+  /** choose: the option's index among those shown. */
+  readonly index?: number;
+}
+```
 
 <a id="script-type-asset-handle-answer"></a>
 ## `AssetHandleAnswer`
@@ -577,6 +688,23 @@ export interface BehaviorRandomStream {
 }
 ```
 
+<a id="script-type-body-motion"></a>
+## `BodyMotion`
+
+```ts
+/** How an object with a physics body moves (`ctx.body.get`). */
+export interface BodyMotion {
+  /** m/s. */
+  readonly velocity: readonly [number, number, number];
+  /** rad/s about each world axis. */
+  readonly spin: readonly [number, number, number];
+  /** kg (its parts' included). */
+  readonly weight: number;
+  /** It came to rest: nothing moves it until something touches it. */
+  readonly asleep: boolean;
+}
+```
+
 <a id="script-type-character-walk-options"></a>
 ## `CharacterWalkOptions`
 
@@ -1103,152 +1231,5 @@ export interface WaterHit {
   readonly material: number;
   /** The ray came up out of the fluid (it started under the surface). */
   readonly fromBelow: boolean;
-}
-```
-
-<a id="script-type-control-move-intent"></a>
-## `ControlMoveIntent`
-
-```ts
-/**
- * `−1 ≤ value ≤ 1`, quantized at commit.
- * @graphNode Control move
- * @graphPhase intent
- */
-export interface ControlMoveIntent {
-  kind: 'control_move';
-  /**
-   * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: the first, so a one-player game never names it).
-   * @graphNode skip the node drives the first player controller (scripts may name another)
-   */
-  entityId?: string;
-  value: number;
-  /**
-   * The move vector's second axis (forward, like a stick pushed up;
-   * −1..1) — a 3D character walks along (value, y) as along the move input,
-   * relative to the camera. Absent: 0.
-   * @graphNode skip the node sets the move along one axis (scripts may pass y)
-   */
-  y?: number;
-}
-```
-
-<a id="script-type-control-jump-intent"></a>
-## `ControlJumpIntent`
-
-```ts
-/**
- * One `JumpPhase` value.
- * @graphNode Control jump
- * @graphPhase intent
- */
-export interface ControlJumpIntent {
-  kind: 'control_jump';
-  /**
-   * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: the first, so a one-player game never names it).
-   * @graphNode skip the node drives the first player controller (scripts may name another)
-   */
-  entityId?: string;
-  value: JumpPhase;
-}
-```
-
-<a id="script-type-transform-intent"></a>
-## `TransformIntent`
-
-```ts
-/**
- * A position write on ONE owned entity axis set.
- * It may also set the rotation, as a `quaternion` or a `facing`
- * direction (fields in the order kind, entityId, position, quaternion, facing, up).
- * @graphNode Move object
- * @graphPhase transform
- */
-export interface TransformIntent {
-  kind: 'transform';
-  entityId: string;
-  position: { x?: number; y?: number; z?: number };
-  /**
-   * The rotation as a quaternion [x, y, z, w] (normalized when applied; not all zero).
-   * One rotation form per intent.
-   * @graphNode skip a quaternion is set by scripts; the node takes angles
-   */
-  quaternion?: readonly [number, number, number, number];
-  /**
-   * Turn the entity so its forward axis (+Z, the glTF forward) points along
-   * this direction [x, y, z] (not all zero), its top towards `up`. One rotation form per intent.
-   * @graphNode skip a facing is set by scripts; the node takes angles
-   */
-  facing?: readonly [number, number, number];
-  /**
-   * With `facing`, the direction the entity's top (+Y) leans towards
-   * (default [0, 1, 0]; must not be parallel to `facing`).
-   * @graphNode skip a facing is set by scripts; the node takes angles
-   */
-  up?: readonly [number, number, number];
-}
-```
-
-<a id="script-type-pose-intent"></a>
-## `PoseIntent`
-
-```ts
-/**
- * An owned entity's rotation (degrees: yaw about +Y,
- * pitch about +X, roll about +Z, applied yaw · pitch · roll; missing axes are
- * 0) and/or scale (one number, or [x, y, z]) — transform phase only, visual
- * (colliders keep their shape). Fields in the order kind, entityId,
- * rotation, scale; at least one of rotation and scale.
- * The rotation may instead be a `quaternion` or a `facing`
- * direction (order kind, entityId, rotation, quaternion, facing, up, scale;
- * exactly one of rotation, quaternion and facing when turning).
- * @graphNode Pose object
- * @graphPhase transform
- */
-export interface PoseIntent {
-  kind: 'pose';
-  entityId: string;
-  rotation?: { yaw?: number; pitch?: number; roll?: number };
-  /**
-   * The rotation as a quaternion [x, y, z, w] (normalized when applied; not all zero).
-   * One rotation form per intent.
-   * @graphNode skip a quaternion is set by scripts; the node takes angles
-   */
-  quaternion?: readonly [number, number, number, number];
-  /**
-   * Turn the entity so its forward axis (+Z, the glTF forward) points along
-   * this direction [x, y, z] (not all zero), its top towards `up`. One rotation form per intent.
-   * @graphNode skip a facing is set by scripts; the node takes angles
-   */
-  facing?: readonly [number, number, number];
-  /**
-   * With `facing`, the direction the entity's top (+Y) leans towards
-   * (default [0, 1, 0]; must not be parallel to `facing`).
-   * @graphNode skip a facing is set by scripts; the node takes angles
-   */
-  up?: readonly [number, number, number];
-  scale?: number | [number, number, number];
-}
-```
-
-<a id="script-type-respawn-intent"></a>
-## `RespawnIntent`
-
-```ts
-/**
- * Kill the player (intent phase; ignored unless the run is playing).
- * @graphNode Respawn player
- * @graphPhase intent
- */
-export interface RespawnIntent {
-  kind: 'respawn';
-  /**
-   * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: the first, so a one-player game never names it).
-   * @graphNode skip the node drives the first player controller (scripts may name another)
-   */
-  entityId?: string;
 }
 ```

@@ -274,6 +274,13 @@ export function createHookRunner(input: HookRunnerInput): HookRunner {
         if ((e.type === 'contact' || e.type === 'separate') && ownsTrigger(instance, e.entity)) callback(instance, 'onContact', src, e);
       }
     }
+    if (spec.onImpact !== undefined) {
+      const list = src.primitiveEvents;
+      if (list !== undefined) for (let i = 0; i < list.length; i += 1) {
+        const e = list[i]!;
+        if (e.type === 'impact' && ownsTrigger(instance, e.entity)) callback(instance, 'onImpact', src, e);
+      }
+    }
     if (spec.onMessage !== undefined) {
       const list = src.messages?.all?.(instance.entityId);
       if (list !== undefined) for (let i = 0; i < list.length; i += 1) callback(instance, 'onMessage', src, list[i]);

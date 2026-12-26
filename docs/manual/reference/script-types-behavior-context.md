@@ -74,6 +74,8 @@ export interface BehaviorContext {
   readonly hitbox?: BehaviorHitbox;
   /** Collectibles — collected or not, bring one back. */
   readonly collectible?: BehaviorCollectible;
+  /** The objects with a physics body — push, throw and place them, how they move; what they hit arrives in `ctx.events`. */
+  readonly body?: BehaviorBody;
   /** The player characters — push, place, walk, turn and switch them off and on. */
   readonly character?: BehaviorCharacter;
   /** Per-object look overrides — a glow or a tint, set and cleared. */
@@ -242,8 +244,8 @@ export interface BehaviorContext {
  *
  * Callbacks run inside the step's intent phase, before the instance's `step`,
  * in a fixed order: `onEnable`/`onDisable`, then `onTriggerEnter`/`onTriggerExit`,
- * `onContact`, `onMessage`, `onUiEvent`, `onAnimatorEvent` (each in the
- * order the events happened); the scripts of objects that left the game get
+ * `onContact`, `onImpact`, `onMessage`, `onUiEvent`, `onAnimatorEvent` (each in
+ * the order the events happened); the scripts of objects that left the game get
  * `onDisable` and `onDestroy` first. They report the same events `ctx.events`,
  * `ctx.messages` and `ctx.ui` list (those lists stay), so a replay runs them alike.
  */
@@ -271,6 +273,8 @@ export interface BehaviorSpec<State = unknown, Prepared = unknown> {
   onTriggerExit?(state: State, event: TriggerEventRecord, ctx: BehaviorContext): void;
   /** A hitbox this script owns began (`type: 'contact'`) or stopped (`'separate'`) touching something in the last step. */
   onContact?(state: State, event: ContactEventRecord, ctx: BehaviorContext): void;
+  /** An object this script owns (its object, one below it, or one named by its object properties) hit something, or was hit, in the last step: a physics body harder than its `impactSpeed`, or anything such a body ran into. */
+  onImpact?(state: State, event: ImpactEventRecord, ctx: BehaviorContext): void;
   /** A message sent in the last step to every script or to this object (`ctx.messages.send`). */
   onMessage?(state: State, message: BehaviorMessage, ctx: BehaviorContext): void;
   /** A UI event of this step (a button, a submitted input, a document shown or hidden). */

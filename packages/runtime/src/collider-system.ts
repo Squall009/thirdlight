@@ -14,9 +14,17 @@
  * belongs on a kinematic body; Godot's AnimatableBody does the same. A mesh
  * collider has no inside and stays static (the port refuses moving meshes):
  * one log line says so.
+ *
+ * A loose body (`physicsBody`) is moved by physics (`loose-bodies.ts`), and
+ * never follows its parents. A script that owns it and a timeline that writes
+ * it still move it: it is a kinematic body for as long, and pushes the others
+ * instead of being pushed. The colliders under it are part of it
+ * (`body-shapes.ts`): when one comes, goes or is switched, the body is made
+ * anew with the motion it has.
  */
-import type { ModelColliderTable } from '@thirdlight/project-model';
+import { physicsBodyOf, physicsBodySoundOf, type ModelColliderTable, type PhysicsBodySound } from '@thirdlight/project-model';
 
+import { carrierKindOf, carrierOf, isSolid, partProblem, withParts, type CarrierKind } from './body-shapes';
 import { colliderSpecs3D, shapeAabb3, staticColliderOf3D, type ColliderContext } from './collider-specs';
 import type { ColliderShape3D, PhysicsPlane, PhysicsPort3D, StaticColliderSpec3D } from './ports';
 import type { TransformState } from './types-simulation';
@@ -24,6 +32,7 @@ import { worldTransformOf } from './world-transform';
 
 /** Parent chains deeper than this are not followed (a cycle cannot hang a step). */
 const MAX_CHAIN = 64;
+const NONE: ReadonlySet<string> = new Set();
 
 /** What the collider system reads from the runtime. */
 export interface ColliderSystemHost {
@@ -67,8 +76,21 @@ export class ColliderSystem {
   private readonly netMoved = new Set<string>();
   /** Objects a timeline moved. */
   private readonly timelineMoved = new Set<string>();
-  /** Mesh colliders already reported as unable to follow. */
-  private readonly meshWarned = new Set<string>();
+  /** Colliders already reported as unable to follow what moves them. */
+  private readonly warned = new Set<string>();
+  /** What each object is to the colliders under it (absent: nothing). */
+  private readonly kinds = new Map<string, CarrierKind>();
+  /** Colliders that are part of a loose body, and each body's parts. */
+  private readonly bodyOf = new Map<string, string>();
+  private readonly partsOf = new Map<string, Set<string>>();
+  /** Loose bodies whose parts changed. */
+  private readonly reshaped = new Set<string>();
+  /** Loose bodies a timeline wrote since the last boundary, and those it holds in this step. */
+  private written = new Set<string>();
+  private held: ReadonlySet<string> = NONE;
+  /** The loose bodies nothing but physics moves, by id (null: to be listed again). */
+  private looseNow: readonly string[] | null = null;
+  private readonly reaches = new Map<string, number>();
   /** The moving set must be brought up to date before the next step. */
   private dirty = true;
   readonly ctx: ColliderContext;
@@ -76,7 +98,7 @@ export class ColliderSystem {
   constructor(private readonly host: ColliderSystemHost, modelColliders?: ModelColliderTable) {
     this.ctx = {
       ...(modelColliders !== undefined ? { modelColliders } : {}),
-      outside: { transform: (id) => host.curr().get(id), parentOf: (id) => host.parentOf(id) },
+      outside: { transform: (id) => host.curr().get(id), parentOf: (id) => host.parentOf(id), kindOf: (id) => this.kinds.get(id) ?? null },
       planeOf: (id) => host.planeOf?.(id),
     };
   }
@@ -115,24 +137,110 @@ export class ColliderSystem {
   /** Attached objects: their colliders and movers are known from now on. */
   track(entities: readonly { id: string; components?: unknown }[]): void {
     if (this.host.physics3d === undefined) return;
+    const arrived = new Set<string>();
     for (const e of entities) {
       const c = (e.components ?? {}) as Readonly<Record<string, unknown>>;
       if (c['collider'] !== undefined && c['controller'] === undefined) this.components.set(e.id, c);
       if (c['mover'] !== undefined) this.movers.add(e.id);
       if (c['netTransform'] !== undefined) this.netMoved.add(e.id);
+      const kind = carrierKindOf(c);
+      if (kind !== null) this.kinds.set(e.id, kind);
+      if (kind === 'body') this.looseNow = null;
+      arrived.add(e.id);
     }
+    for (const e of entities) if (this.components.has(e.id)) this.trackPart(e.id, arrived);
     this.dirty = true;
   }
 
+  /** An arrived collider under a loose body is part of it (a body that was here before is made anew with it). */
+  private trackPart(id: string, arrived: ReadonlySet<string>): void {
+    const body = carrierOf(id, (x) => this.host.parentOf(x), (x) => this.kinds.get(x) ?? null);
+    if (body === null) return;
+    this.bodyOf.set(id, body);
+    const parts = this.partsOf.get(body);
+    if (parts === undefined) this.partsOf.set(body, new Set([id]));
+    else parts.add(id);
+    if (!arrived.has(body)) this.reshaped.add(body);
+    this.reaches.delete(body);
+    const spec = staticColliderOf3D(id, this.components.get(id)!, false, undefined, this.ctx);
+    const problem = spec === null ? null : partProblem(spec);
+    if (problem !== null) this.warnOnce(id, `the collider of "${id}" is left out of the physics body "${body}" it is under: ${problem}`);
+  }
+
   /** Detached objects (their bodies are removed with them). */
-  forget(ids: Iterable<string>): void {
+  forget(ids: ReadonlySet<string>): void {
     for (const id of ids) {
-      this.components.delete(id);
-      this.movers.delete(id);
-      this.netMoved.delete(id);
-      this.moving.delete(id);
-      this.timelineMoved.delete(id);
+      const body = this.bodyOf.get(id);
+      if (body !== undefined) {
+        this.bodyOf.delete(id);
+        this.partsOf.get(body)?.delete(id);
+        if (!ids.has(body)) this.reshaped.add(body);
+      }
+      if (this.kinds.get(id) === 'body') this.looseNow = null;
+      for (const kept of [this.components, this.movers, this.netMoved, this.moving, this.timelineMoved, this.kinds, this.partsOf, this.reshaped, this.written, this.reaches]) kept.delete(id);
     }
+  }
+
+  private warnOnce(id: string, message: string): void {
+    if (this.warned.has(id)) return;
+    this.warned.add(id);
+    this.host.warn(message);
+  }
+
+  // ---- loose bodies --------------------------------------------------------------------------
+
+  /** The loose bodies nothing but physics moves now, by id. */
+  loose(): readonly string[] {
+    if (this.looseNow === null) {
+      const off = this.host.inactive();
+      this.looseNow = [...this.kinds].filter(([id, kind]) => kind === 'body' && !this.moving.has(id) && !off.has(id)).map(([id]) => id).sort();
+    }
+    return this.looseNow;
+  }
+
+  /** How far a loose body reaches from its position, whichever way it lies (m). */
+  reachOf(id: string): number {
+    let r = this.reaches.get(id);
+    if (r === undefined) {
+      const spec = this.specOf(id, false);
+      const box = spec === null ? null : shapeAabb3(spec.shape as ColliderShape3D, [0, 0, 0, 1]);
+      r = box === null ? 0 : Math.hypot(...[0, 1, 2].map((k) => Math.max(-box.min[k]!, box.max[k]!)));
+      this.reaches.set(id, r);
+    }
+    return r;
+  }
+
+  /** Whether a loose body lies as it was placed until something touches it. */
+  startsAsleep(id: string): boolean {
+    return physicsBodyOf(this.components.get(id)?.['physicsBody']).startAsleep;
+  }
+
+  /** What a loose body sounds like when it is knocked (null: nothing, or it is none). */
+  soundOf(id: string): PhysicsBodySound | null {
+    return this.kinds.get(id) === 'body' ? physicsBodySoundOf(this.components.get(id)?.['physicsBody']) : null;
+  }
+
+  /** The box round a loose body lying as `rotation` says, relative to its position (null: it has no shape). */
+  boxOf(id: string, rotation: readonly number[]): { min: [number, number, number]; max: [number, number, number] } | null {
+    const spec = this.specOf(id, false);
+    return spec === null ? null : shapeAabb3(spec.shape as ColliderShape3D, rotation);
+  }
+
+  /** What the port makes of a tracked collider where its object is now (a loose body with its parts). */
+  private specOf(id: string, kinematic: boolean): StaticColliderSpec3D | null {
+    const at = (x: string): ReturnType<typeof worldTransformOf> => worldTransformOf(x, this.host.curr(), (y) => this.host.parentOf(y));
+    const own = staticColliderOf3D(id, this.components.get(id) ?? {}, kinematic, at(id), this.ctx);
+    const parts = this.partsOf.get(id);
+    if (own === null || parts === undefined) return own;
+    const off = this.host.inactive();
+    const specs = [...parts].filter((p) => !off.has(p)).sort().map((p) => staticColliderOf3D(p, this.components.get(p) ?? {}, false, at(p), this.ctx));
+    return withParts(own, specs.filter((s): s is StaticColliderSpec3D => s !== null && partProblem(s) === null));
+  }
+
+  /** A run starts: no timeline holds a body any more, and each collider is what it is in the step to come before the world is made anew, so the first run and every later one build the same world. */
+  startRun(): string | null {
+    this.written.clear();
+    return this.needsSync ? this.sync() : null;
   }
 
   /** A module's owners changed, or objects came back: check which colliders move at the next boundary. */
@@ -142,18 +250,21 @@ export class ColliderSystem {
 
   /** Whether the moving set must be brought up to date before the next step. */
   get needsSync(): boolean {
-    return this.dirty;
+    return this.dirty || this.reshaped.size > 0 || this.written.size > 0 || this.held.size > 0;
   }
 
   /** A timeline wrote an object's transform (its colliders, and its children's, follow it from the next step). */
   timelineMove(id: string): void {
-    if (this.host.physics3d === undefined || this.timelineMoved.has(id)) return;
+    if (this.host.physics3d === undefined) return;
+    if (this.kinds.get(id) === 'body') this.written.add(id);
+    if (this.timelineMoved.has(id)) return;
     this.timelineMoved.add(id);
     this.dirty = true;
   }
 
-  /** Whether `id` or a parent of it is moved by a script, a timeline, its server or a mover (its own mover does not count). */
+  /** Whether `id` or a parent of it is moved by a script, a timeline, its server or a mover (its own mover does not count); a loose body: itself, by a script or while a timeline writes it. */
   private followsMovement(id: string, owned: ReadonlySet<string>): boolean {
+    if (this.kinds.get(id) === 'body') return owned.has(id) || this.held.has(id);
     let at: string | null | undefined = id;
     for (let depth = 0; at !== null && at !== undefined && depth < MAX_CHAIN; depth += 1) {
       if (owned.has(at) || this.timelineMoved.has(at) || this.netMoved.has(at) || (at !== id && this.movers.has(at))) return true;
@@ -165,41 +276,57 @@ export class ColliderSystem {
   /**
    * Bring the moving colliders up to date (at a step boundary): a collider
    * whose object (or a parent) is now moved and that is still a fixed body
-   * is re-added as a kinematic one where it is. Returns an error message for
-   * the runtime's fail-stop, or null.
+   * is re-added as a kinematic one where it is; so is a loose body that is
+   * held now, and one let go is loose again. A loose body whose parts changed
+   * is made anew. Returns an error message for the runtime's fail-stop, or null.
    */
   sync(): string | null {
     this.dirty = false;
     const port = this.host.physics3d;
     if (port === undefined) return null;
+    this.held = this.written.size > 0 ? this.written : NONE;
+    this.written = new Set();
     const owned = new Set(this.host.ownedIds());
     const off = this.host.inactive();
     const add: StaticColliderSpec3D[] = [];
     for (const id of [...this.components.keys()].sort()) {
-      if (this.moving.has(id) || off.has(id)) continue;
-      const comps = this.components.get(id)!;
-      if (comps['mover'] !== undefined || !this.followsMovement(id, owned)) continue;
-      const spec = staticColliderOf3D(id, comps, true, worldTransformOf(id, this.host.curr(), (x) => this.host.parentOf(x)), this.ctx);
-      if (spec === null) continue;
-      const shape = spec.shape as ColliderShape3D;
-      if (shape.type === 'mesh' || (shape.type === 'compound' && shape.parts.some((p) => p.shape.type === 'mesh'))) {
-        if (!this.meshWarned.has(id)) {
-          this.meshWarned.add(id);
-          this.host.warn(`the mesh collider of "${id}" stays where it was: a mesh collider is static level geometry (a moving one uses box, sphere, capsule or convex)`);
-        }
+      if (off.has(id) || this.components.get(id)!['mover'] !== undefined) continue;
+      const body = this.bodyOf.get(id);
+      if (body !== undefined) {
+        if (owned.has(id) || this.timelineMoved.has(id)) this.warnOnce(id, `the collider of "${id}" is part of the physics body "${body}" and stays where it was on it: give "${id}" a physics body of its own to move it by itself`);
         continue;
       }
+      const loose = this.kinds.get(id) === 'body';
+      if (this.moving.has(id) && !loose) continue;
+      const moves = this.followsMovement(id, owned);
+      if (loose ? moves === this.moving.has(id) && !this.reshaped.has(id) : !moves) continue;
+      const spec = this.specOf(id, moves);
+      if (spec === null) continue;
+      if (moves && !isSolid(spec.shape)) {
+        this.warnOnce(id, `the mesh collider of "${id}" stays where it was: a mesh collider is static level geometry (a moving one uses box, sphere, capsule or convex)`);
+        continue;
+      }
+      if (loose && owned.has(id)) this.warnOnce(id, `the physics body "${id}" is moved by the script that owns its transform: it pushes other things and nothing pushes it (a script that lets physics move it pushes it with ctx.body instead)`);
       add.push(spec);
     }
+    this.reshaped.clear();
     if (add.length === 0) return null;
+    this.looseNow = null;
     if (typeof port.addStaticColliders !== 'function' || typeof port.removeStaticColliders !== 'function' || typeof port.setKinematicPoses !== 'function') return 'the physics port cannot pose moving colliders';
     try {
+      // A body made anew goes on as it was moving.
+      const motion = add.map((sp) => (sp.dynamic !== undefined ? port.bodies?.state(sp.entityId) : undefined));
       port.removeStaticColliders(add.map((sp) => sp.entityId));
       port.addStaticColliders(add);
+      add.forEach((sp, i) => motion[i] !== undefined && port.bodies?.restore(sp.entityId, { ...motion[i], asleep: false }));
     } catch (e) {
       return `making the moving colliders kinematic failed: ${e instanceof Error ? e.message : String(e)}`;
     }
-    for (const sp of add) this.moving.set(sp.entityId, (sp as Shaped).shape as ColliderShape3D);
+    for (const sp of add) {
+      if (sp.kinematic === true) this.moving.set(sp.entityId, (sp as Shaped).shape as ColliderShape3D);
+      else this.moving.delete(sp.entityId);
+      this.reaches.delete(sp.entityId);
+    }
     return null;
   }
 
@@ -222,16 +349,28 @@ export class ColliderSystem {
    * kinematic again at the next boundary). Returns an error message, or null.
    */
   activeChanged(leaving: readonly string[], coming: readonly string[]): string | null {
+    this.looseNow = null;
+    // A part goes and comes with its body; alone, it changes the body's shape.
+    const alone = (ids: readonly string[]): string[] => {
+      const all = new Set(ids);
+      return ids.filter((id) => {
+        const body = this.bodyOf.get(id);
+        if (body !== undefined && !all.has(body)) this.reshaped.add(body);
+        return body === undefined;
+      });
+    };
+    const off = alone(leaving);
+    const on = alone(coming);
     try {
-      if (leaving.length > 0) {
-        this.host.physics3d?.removeStaticColliders?.(leaving);
-        for (const id of leaving) this.moving.delete(id);
+      if (off.length > 0) {
+        this.host.physics3d?.removeStaticColliders?.(off);
+        for (const id of off) this.moving.delete(id);
       }
-      if (coming.length === 0) return null;
+      if (on.length === 0) return null;
       const curr = this.host.curr();
       const worldOf = (id: string): ReturnType<typeof worldTransformOf> => worldTransformOf(id, curr, (x) => this.host.parentOf(x));
       if (this.host.physics3d !== undefined) {
-        const specs = coming.map((id) => staticColliderOf3D(id, this.host.componentsOf(id) ?? {}, false, worldOf(id), this.ctx)).filter((x): x is StaticColliderSpec3D => x !== null);
+        const specs = on.map((id) => (this.kinds.get(id) === 'body' ? this.specOf(id, false) : staticColliderOf3D(id, this.host.componentsOf(id) ?? {}, false, worldOf(id), this.ctx))).filter((x): x is StaticColliderSpec3D => x !== null);
         if (specs.length > 0) this.host.physics3d.addStaticColliders?.(specs);
         this.dirty = true;
       }

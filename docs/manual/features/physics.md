@@ -265,10 +265,110 @@ about it.
 - The camera and the input are the game's: a side view is a camera the
   script switches to (`ctx.camera`).
 
+### Loose objects: crates, barrels, balls
+
+A collider stands where it was placed. Give its object a **Physics body**
+(+ Add component → Physics; GameObject → Gameplay → **Crate to push** makes a
+ready crate) and it is loose: it falls, slides, rolls and stacks, characters
+knock it over and shove it along, and it stays where it comes to rest.
+
+- **Its shape** is its collider's, with the colliders on its children: a
+  table and its four legs are one body, until a child gets a physics body of
+  its own. Box, sphere, capsule, cylinder, convex hull and compounds of them
+  work; a triangle mesh (it has no inside) and a one-way platform do not.
+- **Its weight** decides who moves whom. It is the size of its shapes times
+  the **Density** (100 kg/m³, a hollow crate; the presets offer solid wood,
+  stone, metal and glass, and a ball), or the **Mass** you set.
+- **How it moves**: **Friction** (0 slides as on ice), **Bounce** (0.8 is a
+  rubber ball), **Drag** and **Spin drag** (what slows it down and stops it
+  rolling), **Gravity scale** (below 0 it rises), **Turns** (any way, only
+  about its upright axis so that it never falls over, or never) and **Start
+  asleep** (it stays exactly as placed until something touches it: a wall
+  of bricks, a rock on a ledge).
+- **Only physics moves it.** It may sit under a parent, but it does not
+  follow it. An object whose transform a script owns, or while a timeline
+  moves it, is not loose: it goes where it is told and pushes the loose ones
+  in its way (a script that wants both uses `ctx.body`, below; the Console
+  says so once). It cannot share its object with a mover.
+- **Over ground that is not loaded** it waits, and goes on as it was moving
+  when the ground arrives ([below](#bodies-outside-the-loaded-world)).
+- **A plane** (its collider's, its scene's or a script's) holds it like any
+  other body ([Plane locks](#plane-locks)).
+
+**What characters do with them.** The Player controller's **Pushing** group
+says what a character weighs (**Weight**, 80 kg) and how heavy a thing it
+shoves along flat ground (**Push strength**, 100 kg; 0: it only bumps
+things). A character running at 4 m/s with these values into a crate 0.8 m
+across:
+
+| The crate weighs | What happens |
+|---|---|
+| up to 60 kg | It flies ahead; the runner hardly slows down. |
+| 80 kg | The runner shoves it along at about 3 m/s. |
+| 100 kg | The runner shoves it along, slower and slower: 2 m/s after a second. |
+| 150 kg | It slides a metre, then the runner stands. |
+| 400 kg and more | It stops the runner as a wall does. |
+
+Several at once count together: a small pile is run through, a big one holds.
+What is low enough to step onto is stepped onto, and small light things (a
+ball, a can) are kicked on. The other way round the same law holds: a light
+ball bounces off a character, a boulder takes it along. A loose object
+carries who stands on it and gives way under their weight, so a plank on a
+block is a seesaw. A crouched character gets up under a loose object no
+heavier than itself, lifting it.
+
+**What hits what.** A knock that changes a body's speed by at least its
+**Impact speed** (1 m/s) is an `impact` event for both sides, in the next
+step: scripts get `onImpact(state, e, ctx)` (visual scripts: **On impact**;
+`ctx.events` lists them too) with the object (`entity`), the `other` side,
+how hard it was (`speed`, m/s), where (`point`) and from which side
+(`normal`). So a pot breaks when it lands hard, and a wall knows that a
+crate flew into it. **Impact sound** plays a sound where it hit, at
+**Impact volume** from **Full volume at** (8 m/s) on and quieter in
+proportion below, heard within **Heard within** (30 m). A pile that comes
+down plays the loudest of its thuds, not hundreds of them.
+
+**Scripts** move loose objects with `ctx.body`
+([all of it](../reference/script-api.md#ctx-body)); each call answers false
+(`get`: null) for an object that is not loose:
+
+```ts
+export default {
+  step(_state, ctx) {
+    if (ctx.phase !== 'intent') return;
+    if (ctx.input.pressed('attack')) {
+      // Throw the stone: 12 m/s ahead, a little up, tumbling.
+      ctx.body.setVelocity('stone', [0, 3, -12], [4, 0, 0]);
+      // 60 kg·m/s against the crate's upper edge: it falls over.
+      ctx.body.push('crate', [60, 0, 0], [0, 1, 0]);
+    }
+    if (ctx.signals.on('boom')) {
+      // Everything loose within 6 m, players too; the ids of what flew.
+      const hit = ctx.body.blast([4, 0, 2], 6, 12);
+    }
+  },
+};
+```
+
+`ctx.body.get(id)` reads its velocity, spin, weight and whether it lies
+still; `place(id, position, rotation?)` puts it somewhere, at rest.
+
+**Saves.** *Objects' state* ([Saves](saves.md)) keeps where each one lies
+and how it moves; loading a save puts the ones the save does not name back
+where they started.
+
+**Cost.** A body at rest costs nothing. 100 crates falling, colliding and
+being pushed took 0.6 ms a step where this was measured, 300 took 1.7 ms.
+Runs, replays, the page and the worker compute the same motion.
+
+**Not built.** They do not float: water does not carry or slow them. Joints
+(a chain, a hinged door), ragdolls, and a crate pushing a trigger or a
+switch down: a script can do these with the events above.
+
 ### Bodies outside the loaded world
 
 A voxel world's collision is loaded only round the camera, its target and
-the players. A player character, patrol or gravity body over ground whose
+the players. A player character, patrol, gravity body or loose object over ground whose
 collision is not loaded is suspended (no gravity, movement or
 contacts, its state kept) and resumes in the step that ground's collision
 arrives; `ctx.physics.isSuspended(id)` reads it. See

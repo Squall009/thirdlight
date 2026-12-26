@@ -1,8 +1,112 @@
-# Script API types (from `NetSnapshotBatch`)
+# Script API types (from `VoxelRings`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-voxel-rings"></a>
+## `VoxelRings`
+
+```ts
+/** The distances a world streams with now (metres, after the quality level), the level they are for and its memory budget. */
+export interface VoxelRings {
+  readonly ring: { readonly loadRadius: number; readonly unloadRadius: number; readonly loadHeight: number; readonly unloadHeight: number };
+  readonly collision: { readonly radius: number; readonly height: number };
+  readonly levels: { readonly level0: number; readonly level1: number; readonly relief: number };
+  /** The quality level (null: the page has not reported one yet; the scene's own distances apply). */
+  readonly quality: string | null;
+  /** The stream memory budget in bytes (null: the host's). */
+  readonly budgetBytes: number | null;
+  /** Relief lattice steps a cell within `levels.relief` (the quality level's; 0: no relief). */
+  readonly reliefSteps: number;
+}
+```
+
+<a id="script-type-voxel-ring-change"></a>
+## `VoxelRingChange`
+
+```ts
+/** A change to a world's distances in metres (each group and field optional; what is left out stays). */
+export interface VoxelRingChange {
+  /** Where chunks load (`loadRadius`, `loadHeight`) and how far past it they stay (`unloadRadius`, `unloadHeight`). */
+  readonly ring?: { readonly loadRadius?: number; readonly unloadRadius?: number; readonly loadHeight?: number; readonly unloadHeight?: number };
+  /** Where loaded chunks have colliders round a focus. */
+  readonly collision?: { readonly radius?: number; readonly height?: number };
+  /** Where level 0 (full detail, with the kit pieces) and level 1 are drawn, past level 1 level 2; within `relief` (0: none) surfaces are drawn with relief. */
+  readonly levels?: { readonly level0?: number; readonly level1?: number; readonly relief?: number };
+}
+```
+
+<a id="script-type-voxel-rings-result"></a>
+## `VoxelRingsResult`
+
+```ts
+/** A ring change's answer: the distances now in use, or why nothing changed. */
+export type VoxelRingsResult = { readonly ok: true; readonly rings: VoxelRings } | VoxelRefused;
+```
+
+<a id="script-type-voxel-mismatch-choice"></a>
+## `VoxelMismatchChoice`
+
+```ts
+/**
+ * What wins where a save was made on other world files than the running
+ * game's (a re-exported world changed the chunk): the player's changed
+ * cells over the new files (`save`), or the new files alone (`base`).
+ */
+export type VoxelMismatchChoice = 'save' | 'base';
+```
+
+<a id="script-type-voxel-restore-result"></a>
+## `VoxelRestoreResult`
+
+```ts
+/** A restore's answer: its id (named again in `changes` once the loaded pieces it changed are swapped in) and the save's changed pieces. */
+export type VoxelRestoreResult = { readonly ok: true; readonly edit: number; readonly chunks: number } | VoxelRefused;
+```
+
+<a id="script-type-voxel-change-kind"></a>
+## `VoxelChangeKind`
+
+```ts
+/**
+ * What a change is: a change of the game's swapped in (`edit`), or pieces of the world arriving round the focus
+ * (`loaded`: their cells read and take changes, `isResident` is true there) or leaving it (`unloaded`) as the rings move.
+ */
+export type VoxelChangeKind = 'edit' | 'loaded' | 'unloaded';
+```
+
+<a id="script-type-voxel-box"></a>
+## `VoxelBox`
+
+```ts
+/** A box in world metres. */
+export interface VoxelBox {
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
+}
+```
+
+<a id="script-type-voxel-path-status"></a>
+## `VoxelPathStatus`
+
+```ts
+/**
+ * How a path query ended: `found` (the cheapest way, or within a few per cent of it on a long path), `partial` (its
+ * `maxNodes` was spent: the way to where it got closest), `unreachable` (every way out of the start is known and none
+ * reaches the end), `unknown` (it ran into chunks not loaded yet: the way to where the known world ends nearest the
+ * end, or no world loaded).
+ */
+export type VoxelPathStatus = 'found' | 'partial' | 'unreachable' | 'unknown';
+```
+
+<a id="script-type-net-connection-state"></a>
+## `NetConnectionState`
+
+```ts
+/** A connection's state as a script reads it. */
+export type NetConnectionState = 'connecting' | 'open' | 'closing' | 'closed';
+```
 
 <a id="script-type-net-snapshot-batch"></a>
 ## `NetSnapshotBatch`

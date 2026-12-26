@@ -9,7 +9,7 @@
  * Characters are never in the way of one another. A one-way collider never
  * blocks (the character passes through it from below and the sides) and
  * supports only a capsule whose lowest point along its up is on or above its
- * top.
+ * top. A loose body supports, and never blocks: it is pushed off the place.
  */
 import * as RAPIER from '@dimforge/rapier3d-compat';
 import type { CharacterClearanceResult3D, PhysicsPort3D, PhysicsVec3 } from '@thirdlight/runtime';
@@ -48,7 +48,12 @@ export interface RoomWorld {
   readonly characterHandles: ReadonlySet<number>;
   /** A collider's one-way top and reach (undefined: it holds from every side). */
   oneWayOf(handle: number): OneWayShape | undefined;
+  /** Whether a collider is a loose body's (bodies3d.ts). */
+  isLoose(handle: number): boolean;
 }
+
+/** What keeps a character out: neither another character, nor a one-way collider, nor a loose body. */
+const blocks = (w: RoomWorld) => (collider: RAPIER.Collider): boolean => !w.characterHandles.has(collider.handle) && w.oneWayOf(collider.handle) === undefined && !w.isLoose(collider.handle);
 
 /**
  * The clearance of a character's capsule if its centre were at `c`: blocked
@@ -64,7 +69,7 @@ export function clearanceAt(w: RoomWorld, shape: RoomCapsule, c: PhysicsVec3): C
     const contact = collider.contactShape(capsule, c, IDENTITY_Q, 0);
     if (contact !== null && contact.distance < -CLEARANCE_PENETRATION_EPS) maxPenetration = Math.max(maxPenetration, -contact.distance);
     return true;
-  }, undefined, undefined, undefined, undefined, (collider) => !w.characterHandles.has(collider.handle) && w.oneWayOf(collider.handle) === undefined);
+  }, undefined, undefined, undefined, undefined, blocks(w));
   if (maxPenetration > 0) return { ok: false, reason: 'blocked', penetration: maxPenetration };
   const supports = (collider: RAPIER.Collider): boolean => {
     if (w.characterHandles.has(collider.handle)) return false;
@@ -87,7 +92,7 @@ export function sweepShare(w: RoomWorld, shape: RoomCapsule, c: PhysicsVec3, del
   if (!(Math.hypot(delta.x, delta.y, delta.z) > 1e-9)) return 1;
   const world = w.world();
   const capsule = new RAPIER.Capsule(shape.halfHeight, Math.max(shape.radius * 0.5, shape.radius - CAST_INSET));
-  const solid = (collider: RAPIER.Collider): boolean => !w.characterHandles.has(collider.handle) && w.oneWayOf(collider.handle) === undefined;
+  const solid = blocks(w);
   const casts = Math.max(1, Math.ceil(Math.hypot(delta.x, delta.z) / CAST_STRIDE));
   const part = { x: delta.x / casts, y: delta.y / casts, z: delta.z / casts };
   for (let i = 0; i < casts; i += 1) {

@@ -389,6 +389,39 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Stop every sound on `bus` (sfx, music, voice, ui; every bus when absent) over `fadeSeconds` (0), whoever started it; on the music bus (or every bus) the scripts' music track is released too. Returns how many sounds it stopped."
     }
   ],
+  "BehaviorBody": [
+    {
+      "name": "get",
+      "kind": "method",
+      "detail": "(entityId: string): BodyMotion | null",
+      "returns": "BodyMotion",
+      "doc": "How an object with a physics body moves now, what it weighs and whether it lies still, or null when it is no loose body."
+    },
+    {
+      "name": "push",
+      "kind": "method",
+      "detail": "(entityId: string, impulse: readonly [number, number, number], at?: readonly [number, number, number] | undefined): boolean",
+      "doc": "Push an object with a physics body by `impulse` [x, y, z] in kg·m/s (a 20 kg crate pushed with 100 goes 5 m/s faster), at the world point `at` (what is hit off its middle turns; absent: its middle). An impulse of 0 only wakes it. False when"
+    },
+    {
+      "name": "setVelocity",
+      "kind": "method",
+      "detail": "(entityId: string, velocity: readonly [number, number, number], spin?: readonly [number, number, number] | undefined): boolean",
+      "doc": "Give an object with a physics body a velocity [x, y, z] (m/s), and a spin (rad/s about each world axis; absent: it keeps its own) — a throw. False when it is no loose body, stands over ground that is not loaded, or for a bad vector."
+    },
+    {
+      "name": "place",
+      "kind": "method",
+      "detail": "(entityId: string, position: readonly [number, number, number], rotation?: readonly [number, number, number, number] | undefined): boolean",
+      "doc": "Put an object with a physics body at `position` [x, y, z] (m, in the world), at rest, turned as `rotation` (a quaternion [x, y, z, w]; absent: as it is). False when it is no loose body or for a bad point."
+    },
+    {
+      "name": "blast",
+      "kind": "method",
+      "detail": "(center: readonly [number, number, number], radius: number, speed: number, lift?: number | undefined): readonly string[]",
+      "doc": "Throw everything loose within `radius` metres away from a point — an explosion, a shock wave: objects with a physics body and player characters. `speed` (m/s) is what a thing of 100 kg right at the centre gets; it fades to nothing at `radiu"
+    }
+  ],
   "BehaviorCamera": [
     {
       "name": "activate",
@@ -828,6 +861,14 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "type": "BehaviorCollectible",
       "optional": true,
       "doc": "Collectibles — collected or not, bring one back."
+    },
+    {
+      "name": "body",
+      "kind": "property",
+      "detail": "BehaviorBody | undefined",
+      "type": "BehaviorBody",
+      "optional": true,
+      "doc": "The objects with a physics body — push, throw and place them, how they move; what they hit arrives in `ctx.events`."
     },
     {
       "name": "character",
@@ -2591,6 +2632,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "A hitbox this script owns began (`type: 'contact'`) or stopped (`'separate'`) touching something in the last step."
     },
     {
+      "name": "onImpact",
+      "kind": "method",
+      "detail": "(state: State, event: ImpactEventRecord, ctx: BehaviorContext): void",
+      "optional": true,
+      "doc": "An object this script owns (its object, one below it, or one named by its object properties) hit something, or was hit, in the last step: a physics body harder than its `impactSpeed`, or anything such a body ran into."
+    },
+    {
       "name": "onMessage",
       "kind": "method",
       "detail": "(state: State, message: BehaviorMessage, ctx: BehaviorContext): void",
@@ -3579,6 +3627,32 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Every loaded entity carrying a component of this kind (as stored on the entity, e.g. `'collider'`, `'light'`, `'behavior'`), in load order (spawned copies included)."
     }
   ],
+  "BodyMotion": [
+    {
+      "name": "velocity",
+      "kind": "property",
+      "detail": "readonly [number, number, number]",
+      "doc": "m/s."
+    },
+    {
+      "name": "spin",
+      "kind": "property",
+      "detail": "readonly [number, number, number]",
+      "doc": "rad/s about each world axis."
+    },
+    {
+      "name": "weight",
+      "kind": "property",
+      "detail": "number",
+      "doc": "kg (its parts' included)."
+    },
+    {
+      "name": "asleep",
+      "kind": "property",
+      "detail": "boolean",
+      "doc": "It came to rest: nothing moves it until something touches it."
+    }
+  ],
   "CharacterMoveResult3D": [
     {
       "name": "requested",
@@ -3845,6 +3919,48 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "message",
       "kind": "property",
       "detail": "string"
+    }
+  ],
+  "ImpactEventRecord": [
+    {
+      "name": "type",
+      "kind": "property",
+      "detail": "'impact'"
+    },
+    {
+      "name": "entity",
+      "kind": "property",
+      "detail": "string",
+      "doc": "The object this event is for: the physics body, or what it met."
+    },
+    {
+      "name": "other",
+      "kind": "property",
+      "detail": "string",
+      "doc": "The other side: an object's id, a player character's, a voxel world's ground as ray hits name it ('' when nothing touches it any more)."
+    },
+    {
+      "name": "speed",
+      "kind": "property",
+      "detail": "number",
+      "doc": "How hard: how much the speed of the physics body changed (m/s)."
+    },
+    {
+      "name": "point",
+      "kind": "property",
+      "detail": "readonly [number, number, number]",
+      "doc": "Where they met (world)."
+    },
+    {
+      "name": "normal",
+      "kind": "property",
+      "detail": "readonly [number, number, number]",
+      "doc": "Unit vector from the other side toward `entity`."
+    },
+    {
+      "name": "stepIndex",
+      "kind": "property",
+      "detail": "number"
     }
   ],
   "InputDeviceStatus": [

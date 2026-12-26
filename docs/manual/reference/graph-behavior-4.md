@@ -1,8 +1,50 @@
-# Graph: Visual script (part 4, from Turn sprite to (`api.sprite.face`))
+# Graph: Visual script (part 4, from Sprite speed (`api.sprite.speed`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-sprite-speed"></a>
+### Sprite speed (`api.sprite.speed`)
+
+The playback speed. An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+
+Outputs:
+
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-sprite-set-direction"></a>
+### Set sprite direction (`api.sprite.setDirection`)
+
+Where the figure faces: `object` (as its object is turned), `movement` (the way it last moved), or one side every view sees: `front`, `front-right`, `right`, `back-right`, `back`, `back-left`, `left`, `front-left`. False for another word. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `direction` (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `direction` | direction | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-sprite-face"></a>
 ### Turn sprite to (`api.sprite.face`)
@@ -682,6 +724,136 @@ Fields:
 |---|---|---|---|---|
 | `entityId` | object | string | `""` | ≤ 256 chars |
 
+<a id="graph-behavior--body"></a>
+## Body
+
+- Body motion (`api.body.get`): How an object with a physics body moves now, what it weighs and whether it lies still, or null when it is no loose body. An empty entity means this object.
+- Push body (`api.body.push`): Push an object with a physics body by `impulse` [x, y, z] in kg·m/s (a 20 kg crate pushed with 100 goes 5 m/s faster), at the world point `at` (what is hit off its middle turns; absent: its middle). An impulse of 0 only wakes it. False when it is no loose body, stands over ground that is not loaded, or for a bad vector. An empty entity means this object.
+- Set body velocity (`api.body.setVelocity`): Give an object with a physics body a velocity [x, y, z] (m/s), and a spin (rad/s about each world axis; absent: it keeps its own) — a throw. False when it is no loose body, stands over ground that is not loaded, or for a bad vector. An empty entity means this object.
+- Place body at (`api.body.place`): Put an object with a physics body at `position` [x, y, z] (m, in the world), at rest, turned as `rotation` (a quaternion [x, y, z, w]; absent: as it is). False when it is no loose body or for a bad point. An empty entity means this object.
+- Blast (`api.body.blast`): Throw everything loose within `radius` metres away from a point — an explosion, a shock wave: objects with a physics body and player characters. `speed` (m/s) is what a thing of 100 kg right at the centre gets; it fades to nothing at `radius`, and lighter things fly faster, heavier ones slower. `lift` (0–1; absent: 0.3) is how much of the throw goes up, so that what stands on the ground flies inst
+
+<a id="node-behavior--api-body-get"></a>
+### Body motion (`api.body.get`)
+
+How an object with a physics body moves now, what it weighs and whether it lies still, or null when it is no loose body. An empty entity means this object.
+
+Inputs:
+
+- `entityId` "object" (string)
+
+Outputs:
+
+- `velocity` (vector)
+- `spin` (vector)
+- `weight` (number)
+- `asleep` (boolean)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-body-push"></a>
+### Push body (`api.body.push`)
+
+Push an object with a physics body by `impulse` [x, y, z] in kg·m/s (a 20 kg crate pushed with 100 goes 5 m/s faster), at the world point `at` (what is hit off its middle turns; absent: its middle). An impulse of 0 only wakes it. False when it is no loose body, stands over ground that is not loaded, or for a bad vector. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "object" (string)
+- `impulse` (vector)
+- `at` (vector)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
+| `impulse` | impulse | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+
+<a id="node-behavior--api-body-set-velocity"></a>
+### Set body velocity (`api.body.setVelocity`)
+
+Give an object with a physics body a velocity [x, y, z] (m/s), and a spin (rad/s about each world axis; absent: it keeps its own) — a throw. False when it is no loose body, stands over ground that is not loaded, or for a bad vector. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "object" (string)
+- `velocity` (vector)
+- `spin` (vector)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
+| `velocity` | velocity | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+
+<a id="node-behavior--api-body-place"></a>
+### Place body at (`api.body.place`)
+
+Put an object with a physics body at `position` [x, y, z] (m, in the world), at rest, turned as `rotation` (a quaternion [x, y, z, w]; absent: as it is). False when it is no loose body or for a bad point. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "object" (string)
+- `position` (vector)
+- `rotation` (list)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
+| `position` | position | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+
+<a id="node-behavior--api-body-blast"></a>
+### Blast (`api.body.blast`)
+
+Throw everything loose within `radius` metres away from a point — an explosion, a shock wave: objects with a physics body and player characters. `speed` (m/s) is what a thing of 100 kg right at the centre gets; it fades to nothing at `radius`, and lighter things fly faster, heavier ones slower. `lift` (0–1; absent: 0.3) is how much of the throw goes up, so that what stands on the ground flies inst
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `center` "centre" (vector)
+- `radius` (number)
+- `speed` (number)
+- `lift` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (list)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `center` | centre | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+| `radius` | radius | number | `5` | -1000000000 – 1000000000 |
+| `speed` | speed | number | `10` | -1000000000 – 1000000000 |
+
 <a id="graph-behavior--character"></a>
 ## Character
 
@@ -1190,230 +1362,3 @@ Fields:
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
 | `handle` | handle | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-audio-volume-of"></a>
-### Sound volume (`api.audio.volumeOf`)
-
-A sound's volume now (its fade included; 0 when it is not playing).
-
-Inputs:
-
-- `handle` (number)
-
-Outputs:
-
-- `value` (number)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-audio-finished"></a>
-### Sound finished (`api.audio.finished`)
-
-True in the step after a sound finished (it ended or was stopped).
-
-Inputs:
-
-- `handle` (number)
-
-Outputs:
-
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-audio-music"></a>
-### Set music (`api.audio.music`)
-
-Play an audio asset as the music track (looped), crossfading over `fadeSeconds` (1); null fades to silence. The scripts then own the music until `releaseMusic`. The track belongs to the script's object (`options.owner`: `scene`, `none`): when that goes, the music is released over the same fade.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `assetId` "track" (string)
-- `fadeSeconds` "fade seconds" (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `assetId` | track | string | `""` | ≤ 256 chars; a audio asset |
-| `fadeSeconds` | fade seconds | number | `1` | -1000000000 – 1000000000 |
-| `owner` | owner | enum | `"object"` | `object`, `scene`, `none`, `none` |
-
-<a id="node-behavior--api-audio-release-music"></a>
-### Release music (`api.audio.releaseMusic`)
-
-Give the music back to the host (silence: the engine has no level-flow music), crossfading over `fadeSeconds` (1).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `fadeSeconds` "fade seconds" (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `fadeSeconds` | fade seconds | number | `1` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-audio-stinger"></a>
-### Play stinger (`api.audio.stinger`)
-
-Play a stinger (a short musical phrase) once over the music: the track ducks to `duck` (0.3) while it plays and comes back after it, both over `fade` seconds (0.25). Returns its handle.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `assetId` "sound" (string)
-- `volume` (number)
-- `duck` (number)
-- `fade` (number)
-- `maxLateMs` "max late ms" (number)
-- `fadeOut` "fade out" (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (number)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `assetId` | sound | string | `""` | ≤ 256 chars; a audio asset |
-| `owner` | owner | enum | `"object"` | `object`, `scene`, `none`, `none` |
-
-<a id="node-behavior--api-audio-duck"></a>
-### Duck music (`api.audio.duck`)
-
-Duck the music to `level` (0–1; 0.3) over `seconds` (0.25) until `unduck`. The deepest duck alive wins (a stinger's, dialogue voice's).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `level` (number)
-- `seconds` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `level` | level | number | `0.3` | -1000000000 – 1000000000 |
-| `seconds` | seconds | number | `0.25` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-audio-unduck"></a>
-### Unduck music (`api.audio.unduck`)
-
-End the script's music duck over `seconds` (0.25).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `seconds` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `seconds` | seconds | number | `0.25` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-audio-music-state"></a>
-### Music state (`api.audio.musicState`)
-
-Who picks the music (the scripts or the host), the scripts' track and the duck now.
-
-Outputs:
-
-- `owner` (string)
-- `track` (string)
-- `duck` (number)
-
-<a id="node-behavior--api-audio-set-bus-volume"></a>
-### Set bus volume (`api.audio.setBusVolume`)
-
-Mix a bus (sfx, music, voice, ui) or the master over them all to `volume` (0–1) over `seconds` (0), on top of the player's volume setting.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `volume` (number)
-- `seconds` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `bus` | bus | enum | `"sfx"` | `sfx`, `music`, `voice`, `ui`, `master` |
-| `volume` | volume | number | `1` | -1000000000 – 1000000000 |
-| `seconds` | seconds | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-audio-bus-volume"></a>
-### Bus volume (`api.audio.busVolume`)
-
-The scripts' mix of a bus now (1 unless set).
-
-Outputs:
-
-- `value` (number)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `bus` | bus | enum | `"sfx"` | `sfx`, `music`, `voice`, `ui`, `master` |
-
-<a id="node-behavior--api-audio-stop-all"></a>
-### Stop all sounds (`api.audio.stopAll`)
-
-Stop every sound on `bus` (sfx, music, voice, ui; every bus when absent) over `fadeSeconds` (0), whoever started it; on the music bus (or every bus) the scripts' music track is released too. Returns how many sounds it stopped.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `fadeSeconds` "fade seconds" (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (number)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `bus` | bus | enum | `"sfx"` | `sfx`, `music`, `voice`, `ui` |
-| `fadeSeconds` | fade seconds | number | `0` | -1000000000 – 1000000000 |
-
-<a id="graph-behavior--effects"></a>
-## Effects
-
-- Play effect (`api.effects.play`): Play a project effect (particles) once: on `entityId` (it follows the object; `position` is then an offset from it) or, without one, at `position` in world metres. `params` override its public parameters. Returns a handle for `stop`, or 0 when refused (a bad id, more than 32 plays in one step). An empty entity means this object.
-- Stop effect (`api.effects.stop`): Stop spawning: a play's handle, or an object's id (every effect playing on it, its effect component included). Living particles finish their lifetimes.

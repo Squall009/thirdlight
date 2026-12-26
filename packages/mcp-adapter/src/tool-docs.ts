@@ -33,6 +33,9 @@ import { CONTENT_CONVERT_WAIT_MS } from './backend-client';
 import { LISTED_MAX } from './short-lists';
 import {
   ENGINE_MATERIAL_PROFILES,
+  DEFAULT_CONTROLLER_PUSH,
+  PHYSICS_BODY_DEFAULTS,
+  PHYSICS_BODY_TURNS,
   PHYSICAL_LIMITS,
   VOXEL_MATERIAL_LIMITS,
   VOXEL_MATERIAL_USES,
@@ -108,6 +111,7 @@ import {
   MODE_LIMITS,
   PAINT_BRUSH_LIMITS,
   SAVE_LIMITS,
+  SAVE_SECTIONS,
   SCRIPT_LIBRARY_LIMITS,
   INSTANCE_BRUSH_LIMITS,
   PATH_PAINT_CELL,
@@ -170,7 +174,7 @@ export const TOOL_DETAILS = {
     '(below). Exec ports (type exec) carry the flow from events along one wire per exec output (flow.sequence has several outputs). Events (field phase: intent, or ' +
     'transform for scripts that move objects): event.start (first step of every run), event.step, event.signal {signal}, event.trigger {when: enter|exit, trigger?} (triggers ' +
     'the script owns), event.overlap / event.raycast (a query around this object every step: enter|exit|each), event.input {action, when: pressed|released|held}, ' +
-    'event.animator {event?, entity?}, event.timer {timer}, event.message {message, type} (sent with api.messages.send); callback events (intent phase, before the others): event.enable, event.disable, event.destroy (the object switched on, off, gone), event.contact {when: contact|separate, entity?} (hitboxes the script owns), event.ui {name?, type} (the step\'s UI events). Flow: flow.branch, sequence, for, foreach, while ' +
+    'event.animator {event?, entity?}, event.timer {timer}, event.message {message, type} (sent with api.messages.send); callback events (intent phase, before the others): event.enable, event.disable, event.destroy (the object switched on, off, gone), event.contact {when: contact|separate, entity?} (hitboxes the script owns), event.impact {entity?} (this object, or one it names, hit something or was hit: outputs entity, other, speed, point, normal), event.ui {name?, type} (the step\'s UI events). Flow: flow.branch, sequence, for, foreach, while ' +
     `(loops: at most ${BEHAVIOR_GRAPH_LIMITS.loopIterationsPerStep} iterations per step in all, more is a script error with the node id), gate (enter/open/close/toggle), doonce (in/reset), delay {seconds} ` +
     '(step-counted, a timer "vs.delay.<n>"), switch {on: text|int, cases: "a, b, c" (comma separated, up to 32; outputs case1..caseN)} (+ default), select. Data ports: number, boolean, string, vector [x,y,z], list and map ' +
     `(bounded: ${BEHAVIOR_GRAPH_LIMITS.listItems} items, ${BEHAVIOR_GRAPH_LIMITS.mapEntries} entries; list/map nodes return new values) with conversions number→string, boolean→string, boolean→number, number→vector, vector→string; ` +
@@ -371,8 +375,12 @@ export const TOOL_DETAILS = {
     'Collider shapes: every primitive takes center? [x,y,z] m and rotation? [x,y,z,w] (its place in the object\'s frame); ' +
     '{type: "compound", shapes: [primitives]} puts several on one body; {type: "model"} is every convex part (each mesh) of the object\'s own model\'s <piece>_COL node, read when the game is built (Play/export warn collider_model when a model has none). ' +
     'A collider may sit on a child object: it follows its parents (kinematic once one of them is moved by a script, a timeline or a mover; a mesh collider stays static). ' +
+    `physicsBody {mass? kg (absent: its size times density), density? kg/m³ (${PHYSICS_BODY_DEFAULTS.density}), friction? (${PHYSICS_BODY_DEFAULTS.friction}), bounce? 0-1 (${PHYSICS_BODY_DEFAULTS.bounce}), drag? and spinDrag? 1/s, gravityScale? (${PHYSICS_BODY_DEFAULTS.gravityScale}), turn?: ${PHYSICS_BODY_TURNS.join('|')}, startAsleep?, impactSpeed? m/s (${PHYSICS_BODY_DEFAULTS.impactSpeed}: a softer knock is no impact), impactSound? (an audio assetId, played where it hit), impactVolume? 0-1 (${PHYSICS_BODY_DEFAULTS.impactVolume}), impactFullSpeed? m/s (${PHYSICS_BODY_DEFAULTS.impactFullSpeed}: full volume), impactRange? m (${PHYSICS_BODY_DEFAULTS.impactRange})} beside a collider (not a mesh, not one-way) makes the object loose: it falls, rolls, stacks and is pushed, with the colliders of its children as part of it (a child with a physicsBody of its own is its own thing). ` +
+    `Only physics moves it, not its parent; one a script owns or a timeline moves pushes what is in its way instead. Player characters push by their controller's weight? kg (${DEFAULT_CONTROLLER_PUSH.weight}) and pushStrength? kg (${DEFAULT_CONTROLLER_PUSH.pushStrength}: the heaviest thing it shoves along flat ground; 0: it only bumps things). ` +
+    'Scripts: ctx.body.get(id) {velocity, spin, weight, asleep} | null, push(id, impulse N·s, at?), setVelocity(id, velocity, spin?), place(id, position, rotation?), blast(center, radius, speed, lift?) (every loose object and player character in reach; returns their ids). ' +
+    'A knock is an "impact" event for both sides (onImpact(state, e, ctx), ctx.events, setEventCues {on: "event", name: "impact"}). The components section of a save keeps where each lies and how it moves. ' +
     'colliderFromModel {entityId, kind: box|convex|mesh|polygon|compound} makes the object\'s collider from its model file, as the editor\'s button does (box around the render geometry, centred; convex/mesh from the _COL node, else the geometry; polygon: its XY outline as a prism; compound: one hull per _COL part) — one undo. ' +
-    `Project saves (v4): setSaveSchema {schema: {version (1+), slots (1-${SAVE_LIMITS.slots}), migrations?: [{from, name}], sections?: [grid|materials|spawned|storage|dialogue], ` +
+    `Project saves (v4): setSaveSchema {schema: {version (1+), slots (1-${SAVE_LIMITS.slots}), migrations?: [{from, name}], sections?: [${SAVE_SECTIONS.join('|')}] (components: health, collectibles, patrols, hitboxes, physics bodies), ` +
     `thumbnail?: {width, height (16-${SAVE_LIMITS.thumbnailSide} px), format: jpeg|webp, quality?}, settings?: [{key, type: bool|number|string|enum, default, label?, min?, max?, values?, ` +
     'engine?: music|sfx|ui|quality}]} | null}; scripts use ctx.saves.write(doc)/read()/save(slot, {title?, chapter?, location?, thumbnail?})/load(slot)/' +
     `delete(slot)/slots()/results()/migration(name, fn)/setting(key)/setSetting(key, value) (${SAVE_LIMITS.documentBytes / 1_048_576} MiB per slot; saves live in the browser). ` +
@@ -845,7 +853,7 @@ const COMMAND_AREAS: readonly { id: string; title: string; from: string }[] = [
   { id: 'input', title: 'Input actions and the cursor', from: 'Input: setInput' },
   { id: 'physics-queries', title: 'Physics queries and collision layers', from: 'Queries: ctx.physics.raycast/overlapBox' },
   { id: 'light-layers', title: 'Light layers and local lights', from: 'Light layers (' },
-  { id: 'colliders', title: 'Collider shapes and colliderFromModel', from: 'Collider shapes: every primitive' },
+  { id: 'colliders', title: 'Collider shapes, loose objects (physicsBody) and colliderFromModel', from: 'Collider shapes: every primitive' },
   { id: 'saves', title: 'Project saves', from: 'Project saves (v4): setSaveSchema' },
   { id: 'gameplay-blocks', title: 'Gameplay blocks: mover, trigger, switch, controller, spawn, audio source', from: 'Gameplay blocks (v4;' },
   { id: 'script-api', title: 'Script calls: signals, physics, audio, save, spawn, timers, events', from: 'Scripts use ctx.signals.emit' },

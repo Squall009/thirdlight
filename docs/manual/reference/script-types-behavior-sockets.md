@@ -1,8 +1,52 @@
-# Script API types (from `BehaviorMaterials`)
+# Script API types (from `BehaviorSockets`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-sockets"></a>
+## `BehaviorSockets`
+
+```ts
+/**
+ * `ctx.sockets` — objects riding on named nodes (bones or any
+ * node) of other objects' models. The simulation places an attached object
+ * at the end of every step, after the animators, so it follows the target's
+ * animation in Play, the worker and the export alike.
+ */
+export interface BehaviorSockets {
+  /**
+   * Attach an object to a node of the target's model, with an optional offset in the node's space (position [x, y, z], rotation quaternion [x, y, z, w], scale [x, y, z]). Without a target the object's own Socket component is used. False (and a warning in the play log) when refused: an unknown object, target or node, a loop, or a physics body.
+   * @graphNode Attach to socket
+   * @graphLabel entityId object
+   * @graphLabel targetId target
+   * @graphLabel node node
+   */
+  attach(entityId: string, targetId?: string, node?: string, position?: readonly number[], rotation?: readonly number[], scale?: readonly number[]): boolean;
+  /**
+   * Detach an object from its socket: it stays where the node left it (keepWorld, the default) or snaps back to its transform from before the attach. False when it was not attached.
+   * @graphNode Detach from socket
+   * @graphLabel entityId object
+   * @graphDefault keepWorld true
+   */
+  detach(entityId: string, keepWorld?: boolean): boolean;
+  /**
+   * The socket an object rides on (the target object and the node's name), or null.
+   * @graphPure
+   * @graphNode Socket of
+   * @graphLabel entityId object
+   */
+  attachedTo(entityId: string): { readonly target: string; readonly nodeName: string } | null;
+  /**
+   * A node's world position and rotation now (the target's model posed by its animator), or null when the target, its model or the node is missing — e.g. where a muzzle or a hand is.
+   * @graphPure
+   * @graphNode Node pose
+   * @graphLabel targetId target
+   * @graphLabel node node
+   */
+  nodePose(targetId: string, node: string): { readonly position: readonly [number, number, number]; readonly rotation: readonly [number, number, number, number] } | null;
+}
+```
 
 <a id="script-type-behavior-materials"></a>
 ## `BehaviorMaterials`
@@ -1016,6 +1060,32 @@ export interface ContactEventRecord {
 }
 ```
 
+<a id="script-type-impact-event-record"></a>
+## `ImpactEventRecord`
+
+```ts
+/**
+ * An object with a physics body hit something, or was hit, harder than its
+ * body's `impactSpeed`. What it met gets an event too: a wall, the floor or a
+ * player character this one the other way round, another physics body its own
+ * (when that one was hit hard enough for it).
+ */
+export interface ImpactEventRecord {
+  readonly type: 'impact';
+  /** The object this event is for: the physics body, or what it met. */
+  readonly entity: string;
+  /** The other side: an object's id, a player character's, a voxel world's ground as ray hits name it ('' when nothing touches it any more). */
+  readonly other: string;
+  /** How hard: how much the speed of the physics body changed (m/s). */
+  readonly speed: number;
+  /** Where they met (world). */
+  readonly point: readonly [number, number, number];
+  /** Unit vector from the other side toward `entity`. */
+  readonly normal: readonly [number, number, number];
+  readonly stepIndex: number;
+}
+```
+
 <a id="script-type-behavior-message"></a>
 ## `BehaviorMessage`
 
@@ -1121,116 +1191,5 @@ export interface ActionValue {
    * and two samples merged before a step add up.
    */
   readonly i?: 1;
-}
-```
-
-<a id="script-type-pointer-sample"></a>
-## `PointerSample`
-
-```ts
-/**
- * One pointer sample. Positions are fractions of the game view
- * (x 0 left → 1 right, y 0 top → 1 bottom — the camera's screen
- * coordinates), quantized to 1e-4; with a locked cursor the position is the
- * view's centre and only the movement counts. Buttons are bits: 1 left,
- * 2 right, 4 middle.
- */
-export interface PointerSample {
-  readonly x: number;
-  readonly y: number;
-  /** Movement since the last sample, as fractions of the view's width / height (y down); absent 0. */
-  readonly dx?: number;
-  readonly dy?: number;
-  /** Wheel notches since the last sample (positive towards the user); absent 0. */
-  readonly wheel?: number;
-  /** Buttons held now (bits); absent 0. */
-  readonly buttons?: number;
-  /** Buttons that went down / up since the last sample (a click between two samples sets both); absent 0. The runtime also derives them from `buttons`. */
-  readonly pressed?: number;
-  readonly released?: number;
-  /** The pointer is over the game view; absent true. */
-  readonly over?: boolean;
-  /** The cursor is locked (hidden, held in the view); absent false. */
-  readonly locked?: boolean;
-  /**
-   * The pointer is over a UI element that takes it (a project UI
-   * document's button, input or modal backdrop, the engine pause panel) — a
-   * press there went to the UI, not the game; absent false.
-   */
-  readonly overUi?: boolean;
-}
-```
-
-<a id="script-type-input-press"></a>
-## `InputPress`
-
-```ts
-/**
- * A button that went down (`ctx.input.anyPressed()`): its device and code —
- * a key's `KeyboardEvent.code` (`KeyK`, `Space`), a mouse button (`left`,
- * `right`, `middle`) or a standard-layout pad button (`button0` … `button31`).
- */
-export interface InputPress {
-  readonly device: 'keyboard' | 'mouse' | 'gamepad';
-  readonly code: string;
-}
-```
-
-<a id="script-type-debug-command-call"></a>
-## `DebugCommandCall`
-
-```ts
-/** One debug command call carried by an input frame. */
-export interface DebugCommandCall {
-  /** The command a script registered (`ctx.debug.command(name, …)`). */
-  readonly name: string;
-  /** Its arguments by name: numbers, text (≤ 256 characters) or true/false. */
-  readonly args: Readonly<Record<string, DebugCommandArg>>;
-}
-```
-
-<a id="script-type-save-event"></a>
-## `SaveEvent`
-
-```ts
-/**
- * One storage entry of an input frame (the host's answer to a request, or the
- * slot list): part of the input, so a recording replays it.
- */
-export type SaveEvent =
-  | { readonly kind: 'slots'; readonly slots: readonly SaveSlotInfo[] }
-  | { readonly kind: 'saved'; readonly slot: number; readonly ok: boolean; readonly reason?: string; readonly code?: SaveStorageCode }
-  | { readonly kind: 'deleted'; readonly slot: number; readonly ok: boolean; readonly reason?: string; readonly code?: SaveStorageCode }
-  | { readonly kind: 'loaded'; readonly slot: number; readonly ok: boolean; readonly reason?: string; readonly save?: ProjectSaveFile; readonly code?: SaveStorageCode }
-  /** The settings document was not kept (it still applies for this session). */
-  | { readonly kind: 'settings'; readonly ok: false; readonly reason: string; readonly code: SaveStorageCode }
-  | ({ readonly kind: 'storage' } & SaveStorageInfo);
-```
-
-<a id="script-type-input-status-entry"></a>
-## `InputStatusEntry`
-
-```ts
-/** The frame entry (every field optional; sent when it changed). */
-export interface InputStatusEntry {
-  readonly device?: InputDeviceStatus;
-  readonly actions?: readonly InputActionStatus[];
-  readonly events?: readonly InputRebindEvent[];
-  /** The player profile whose bindings are in effect. */
-  readonly profile?: string;
-  /** The game's page was hidden (true: another tab, minimised) or shown again (false); sent when it changes. */
-  readonly hidden?: boolean;
-}
-```
-
-<a id="script-type-dialogue-input-record"></a>
-## `DialogueInputRecord`
-
-```ts
-/** One dialogue input carried by an input frame (from the dialogue UI's buttons, a tool, a test). */
-export interface DialogueInputRecord {
-  readonly kind: DialogueInputKind;
-  /** choose: the option's index among those shown. */
-  readonly index?: number;
 }
 ```

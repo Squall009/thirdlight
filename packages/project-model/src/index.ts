@@ -967,6 +967,9 @@ export { flatWave, NUMBER_MATH, WAVE_SET, waveAt, waveFraction, waveFractions, w
 export { effectGraphOfChains, type EffectBlock, type EffectChains } from './effect-chains';
 export { FLUID_EFFECT_IDS, FLUID_EFFECT_SPRITE, FLUID_EFFECTS, type FluidEffectKind } from './fluid-effects';
 export * from './interactor';
+// Physics bodies, and the weight and strength a character pushes them with.
+export * from './physics-body';
+export * from './controller-push';
 // A scene's voxel world: which world streams and its settings over the voxel format's defaults.
 export * from './voxel-world';
 export * from './voxel-draw';

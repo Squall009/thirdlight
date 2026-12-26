@@ -1,8 +1,235 @@
-# Graph: Visual script (part 5, from Play effect (`api.effects.play`))
+# Graph: Visual script (part 5, from Sound volume (`api.audio.volumeOf`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-audio-volume-of"></a>
+### Sound volume (`api.audio.volumeOf`)
+
+A sound's volume now (its fade included; 0 when it is not playing).
+
+Inputs:
+
+- `handle` (number)
+
+Outputs:
+
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-audio-finished"></a>
+### Sound finished (`api.audio.finished`)
+
+True in the step after a sound finished (it ended or was stopped).
+
+Inputs:
+
+- `handle` (number)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-audio-music"></a>
+### Set music (`api.audio.music`)
+
+Play an audio asset as the music track (looped), crossfading over `fadeSeconds` (1); null fades to silence. The scripts then own the music until `releaseMusic`. The track belongs to the script's object (`options.owner`: `scene`, `none`): when that goes, the music is released over the same fade.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `assetId` "track" (string)
+- `fadeSeconds` "fade seconds" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `assetId` | track | string | `""` | ≤ 256 chars; a audio asset |
+| `fadeSeconds` | fade seconds | number | `1` | -1000000000 – 1000000000 |
+| `owner` | owner | enum | `"object"` | `object`, `scene`, `none`, `none` |
+
+<a id="node-behavior--api-audio-release-music"></a>
+### Release music (`api.audio.releaseMusic`)
+
+Give the music back to the host (silence: the engine has no level-flow music), crossfading over `fadeSeconds` (1).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `fadeSeconds` "fade seconds" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `fadeSeconds` | fade seconds | number | `1` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-audio-stinger"></a>
+### Play stinger (`api.audio.stinger`)
+
+Play a stinger (a short musical phrase) once over the music: the track ducks to `duck` (0.3) while it plays and comes back after it, both over `fade` seconds (0.25). Returns its handle.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `assetId` "sound" (string)
+- `volume` (number)
+- `duck` (number)
+- `fade` (number)
+- `maxLateMs` "max late ms" (number)
+- `fadeOut` "fade out" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `assetId` | sound | string | `""` | ≤ 256 chars; a audio asset |
+| `owner` | owner | enum | `"object"` | `object`, `scene`, `none`, `none` |
+
+<a id="node-behavior--api-audio-duck"></a>
+### Duck music (`api.audio.duck`)
+
+Duck the music to `level` (0–1; 0.3) over `seconds` (0.25) until `unduck`. The deepest duck alive wins (a stinger's, dialogue voice's).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `level` (number)
+- `seconds` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `level` | level | number | `0.3` | -1000000000 – 1000000000 |
+| `seconds` | seconds | number | `0.25` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-audio-unduck"></a>
+### Unduck music (`api.audio.unduck`)
+
+End the script's music duck over `seconds` (0.25).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `seconds` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `seconds` | seconds | number | `0.25` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-audio-music-state"></a>
+### Music state (`api.audio.musicState`)
+
+Who picks the music (the scripts or the host), the scripts' track and the duck now.
+
+Outputs:
+
+- `owner` (string)
+- `track` (string)
+- `duck` (number)
+
+<a id="node-behavior--api-audio-set-bus-volume"></a>
+### Set bus volume (`api.audio.setBusVolume`)
+
+Mix a bus (sfx, music, voice, ui) or the master over them all to `volume` (0–1) over `seconds` (0), on top of the player's volume setting.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `volume` (number)
+- `seconds` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `bus` | bus | enum | `"sfx"` | `sfx`, `music`, `voice`, `ui`, `master` |
+| `volume` | volume | number | `1` | -1000000000 – 1000000000 |
+| `seconds` | seconds | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-audio-bus-volume"></a>
+### Bus volume (`api.audio.busVolume`)
+
+The scripts' mix of a bus now (1 unless set).
+
+Outputs:
+
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `bus` | bus | enum | `"sfx"` | `sfx`, `music`, `voice`, `ui`, `master` |
+
+<a id="node-behavior--api-audio-stop-all"></a>
+### Stop all sounds (`api.audio.stopAll`)
+
+Stop every sound on `bus` (sfx, music, voice, ui; every bus when absent) over `fadeSeconds` (0), whoever started it; on the music bus (or every bus) the scripts' music track is released too. Returns how many sounds it stopped.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `fadeSeconds` "fade seconds" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `bus` | bus | enum | `"sfx"` | `sfx`, `music`, `voice`, `ui` |
+| `fadeSeconds` | fade seconds | number | `0` | -1000000000 – 1000000000 |
+
+<a id="graph-behavior--effects"></a>
+## Effects
+
+- Play effect (`api.effects.play`): Play a project effect (particles) once: on `entityId` (it follows the object; `position` is then an offset from it) or, without one, at `position` in world metres. `params` override its public parameters. Returns a handle for `stop`, or 0 when refused (a bad id, more than 32 plays in one step). An empty entity means this object.
+- Stop effect (`api.effects.stop`): Stop spawning: a play's handle, or an object's id (every effect playing on it, its effect component included). Living particles finish their lifetimes.
 
 <a id="node-behavior--api-effects-play"></a>
 ### Play effect (`api.effects.play`)
@@ -1226,185 +1453,3 @@ The outcomes that arrived this step (saves, loads and deletes).
 Outputs:
 
 - `value` (list)
-
-<a id="node-behavior--api-saves-storage"></a>
-### Save storage (`api.saves.storage`)
-
-The player's storage: whether the browser keeps the game's saves under disk pressure (`persisted`, asked for at the first save) and the site's `usage` and `quota` in bytes; null where the browser does not say.
-
-Outputs:
-
-- `persisted` (boolean)
-- `usage` (number)
-- `quota` (number)
-
-<a id="node-behavior--api-saves-play-seconds"></a>
-### Play time (`api.saves.playSeconds`)
-
-Play time in seconds (restored with a loaded save).
-
-Outputs:
-
-- `value` (number)
-
-<a id="node-behavior--api-saves-setting"></a>
-### Setting (`api.saves.setting`)
-
-A value of the project settings document (its default until the player changes it).
-
-Inputs:
-
-- `key` (string)
-
-Outputs:
-
-- `value` (number): type from field `value_type`
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `key` | key | string | `""` | ≤ 256 chars |
-| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
-
-<a id="node-behavior--api-saves-settings"></a>
-### Settings document (`api.saves.settings`)
-
-The whole project settings document (a copy).
-
-Outputs:
-
-- `value` (map)
-
-<a id="node-behavior--api-saves-set-setting"></a>
-### Set setting (`api.saves.setSetting`)
-
-Change a value of the project settings document (kept in the player's browser; an engine setting it drives — volume, quality — applies at once). False when the key is unknown or the value does not fit.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `key` (string)
-- `value` (number): type from field `value_type`
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `key` | key | string | `""` | ≤ 256 chars |
-| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
-| `value` | value | string | `""` | ≤ 256 chars |
-
-<a id="graph-behavior--assets"></a>
-## Assets
-
-- Load assets (`api.assets.load`): Start loading the asset or resource with this id or address, or every one with this label. Returns the handle (0 when the key is not an id, an address or a label). The state is 'loading' until the assets are ready, a later step.
-- Release assets (`api.assets.release`): Let go of what a handle loaded (a handle still loading is let go once it arrives). False for an unknown or released handle.
-- Assets state (`api.assets.state`): A handle's state: 'loading', 'ready', 'failed', or null for an unknown or released handle.
-- Assets ready (`api.assets.ready`): True once a handle's assets are loaded.
-- Assets error (`api.assets.error`): Why a failed handle failed ('' otherwise).
-
-<a id="node-behavior--api-assets-load"></a>
-### Load assets (`api.assets.load`)
-
-Start loading the asset or resource with this id or address, or every one with this label. Returns the handle (0 when the key is not an id, an address or a label). The state is 'loading' until the assets are ready, a later step.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `key` "id, address or label" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (number)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `key` | id, address or label | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-assets-release"></a>
-### Release assets (`api.assets.release`)
-
-Let go of what a handle loaded (a handle still loading is let go once it arrives). False for an unknown or released handle.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `handle` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-assets-state"></a>
-### Assets state (`api.assets.state`)
-
-A handle's state: 'loading', 'ready', 'failed', or null for an unknown or released handle.
-
-Inputs:
-
-- `handle` (number)
-
-Outputs:
-
-- `value` (string)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-assets-ready"></a>
-### Assets ready (`api.assets.ready`)
-
-True once a handle's assets are loaded.
-
-Inputs:
-
-- `handle` (number)
-
-Outputs:
-
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `handle` | handle | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-assets-error"></a>
-### Assets error (`api.assets.error`)
-
-Why a failed handle failed ('' otherwise).
-
-Inputs:
-
-- `handle` (number)
-
-Outputs:
-
-- `value` (string)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `handle` | handle | number | `0` | -1000000000 – 1000000000 |

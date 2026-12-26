@@ -1,8 +1,39 @@
-# Graph: Visual script (part 3, from Overlap box (`api.physics.overlapBox`))
+# Graph: Visual script (part 3, from Raycast (`api.physics.raycast`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-physics-raycast"></a>
+### Raycast (`api.physics.raycast`)
+
+A ray on the caller's plane: `origin` and `direction` are 2D ({x, y}: x along the plane's right, y up), the ray runs in the plane the calling object is locked to (else z = 0) and hits the colliders that cross it — the nearest one's object, its distance and the surface normal in the plane, or null. `[x, y, z]` arrays make it a 3D ray (the next form). Counted with the other queries (at most 1,024 a
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `origin` (vector)
+- `direction` (vector)
+- `maxDistance` "max distance" (number)
+- `tags` (list)
+- `layers` (list)
+- `exclude` (list)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `entityId` "entity" (string)
+- `distance` (number)
+- `normal` (vector)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `origin` | origin | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+| `direction` | direction | vector | `[1,0,0]` | -1000000000 – 1000000000; 3 components |
+| `maxDistance` | max distance | number | `10` | -1000000000 – 1000000000 |
 
 <a id="node-behavior--api-physics-overlap-box"></a>
 ### Overlap box (`api.physics.overlapBox`)
@@ -1423,45 +1454,3 @@ Fields:
 |---|---|---|---|---|
 | `entityId` | entity | string | `""` | ≤ 256 chars |
 | `speed` | speed | number | `1` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-sprite-speed"></a>
-### Sprite speed (`api.sprite.speed`)
-
-The playback speed. An empty entity means this object.
-
-Inputs:
-
-- `entityId` "entity" (string)
-
-Outputs:
-
-- `value` (number)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-sprite-set-direction"></a>
-### Set sprite direction (`api.sprite.setDirection`)
-
-Where the figure faces: `object` (as its object is turned), `movement` (the way it last moved), or one side every view sees: `front`, `front-right`, `right`, `back-right`, `back`, `back-left`, `left`, `front-left`. False for another word. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `direction` (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `direction` | direction | string | `""` | ≤ 256 chars |

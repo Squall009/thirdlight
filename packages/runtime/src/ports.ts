@@ -8,6 +8,10 @@
  */
 import type { PlaneLock } from '@thirdlight/project-model';
 
+import type { LooseBodies3D, LooseBodySpec3D } from './ports-bodies';
+
+export type { BodyKnock3D, BodyMeeting3D, CharacterPush3D, LooseBodies3D, LooseBodyMoved, LooseBodySpec3D, LooseBodyState3D, LooseBodyTurn } from './ports-bodies';
+
 export interface Vec2 {
   x: number;
   y: number;
@@ -296,6 +300,12 @@ export interface StaticColliderSpec3D {
    * the sides).
    */
   oneWay?: boolean;
+  /**
+   * A loose body: it falls, rolls, stacks and is pushed (the port's
+   * `bodies`). Never with `kinematic`, and never a mesh or a heightfield
+   * (they have no inside).
+   */
+  dynamic?: LooseBodySpec3D;
 }
 
 /**
@@ -564,6 +574,8 @@ export interface PhysicsPort3D {
   setCharacterPlane?(plane: PhysicsPlane | null, characterId?: string): PhysicsVec3;
   /** Let a character (absent id: the first) pass every one-way collider for the next `steps` steps. */
   dropThrough?(steps: number, characterId?: string): void;
+  /** The loose bodies of the world (`StaticColliderSpec3D.dynamic`; absent: the port has none). */
+  readonly bodies?: LooseBodies3D;
   dispose(): void;
 }
 

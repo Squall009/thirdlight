@@ -23,6 +23,7 @@ import type { EntityV3, ModelRig } from '@thirdlight/project-model';
 
 import type { AnimatorPose } from './animator';
 import { composeMat4, decomposeMat4, invertMat4, mat4, mulMat4, type Mat4 } from '@thirdlight/shared';
+import { finiteVec } from './geometry3';
 import { RigPoser } from './rig-pose';
 import type { TransformState } from './types';
 
@@ -68,7 +69,6 @@ interface Authored {
 }
 
 const cloneT = (t: TransformState): TransformState => ({ position: [t.position[0], t.position[1], t.position[2]], rotation: [t.rotation[0], t.rotation[1], t.rotation[2], t.rotation[3]], scale: [t.scale[0], t.scale[1], t.scale[2]] });
-const finiteVec = (v: unknown, n: number): v is number[] => Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number' && Number.isFinite(x));
 
 export class SocketSystem {
   private readonly rigs: ReadonlyMap<string, ModelRig>;

@@ -235,6 +235,8 @@ export interface EntityComponentsV3 extends EntityComponentsV2 {
   waterBody?: import('./water-body').WaterBodyComponent;
   /** v4 only: a bank of fog as a box (size, gas, density, fade; it stands on the object's position), its gas voxels written by the backend. */
   fogBody?: import('./fog-body').FogBodyComponent;
+  /** v4 only: its collider falls, rolls, stacks and is pushed by the characters. */
+  physicsBody?: import('./physics-body').PhysicsBodyComponent;
   /** v4 only: the parts the object's model wears, by slot (`parts.ts`). */
   parts?: import('./parts').PartsComponent;
   /** v4 only: a flat figure from a sprite sheet, standing on the object's place. */

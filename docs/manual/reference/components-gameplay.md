@@ -37,6 +37,7 @@ Moves the object along waypoints (a moving platform, a door); with a collider it
 - Cannot share an object with [`patrol`](#component-patrol): a mover and a patrol would both move it
 - Cannot share an object with [`gravity`](#component-gravity): a mover sets its position itself
 - Cannot share an object with [`netTransform`](components-scripting.md#component-netTransform): a mover and its server would both move it
+- Cannot share an object with [`physicsBody`](components-physics.md#component-physicsBody): a mover follows its waypoints, whatever is in its way
 - Icon: mover
 - Rule: startOn, stopOn and toggleOn name different signals.
 

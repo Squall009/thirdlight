@@ -29,9 +29,9 @@ Its numbers are optional controller fields
 
 ## Buoyancy
 
-**Not built.** Bodies do not float, sink by their density or drift with the
-flow: the engine has no dynamic physics bodies yet, and floating waits for
-that physics pass. A `gravity` body falls through a fluid to its bed (its
+**Not built.** [Loose objects](../physics.md#loose-objects-crates-barrels-balls)
+do not float, sink by their density or drift with the
+flow: they fall through a fluid to its bed, as a `gravity` body does (its
 going in and out are still reported, below); a swimming character is the
 one thing carried by the flow. A boat is a game's: move it with a script
 that reads `ctx.water.at` under it.
