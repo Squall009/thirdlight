@@ -69,6 +69,7 @@ What `step(state, ctx)` and the other callbacks receive. A member's own page sec
 | `ctx.debug?` | property | `BehaviorDebug \| undefined` | [`BehaviorDebug`](script-types-behavior-animator-handle.md#script-type-behavior-debug) | Project debug commands (run by tools and the in-game console, recorded with the input). |
 | `ctx.splines?` | property | `BehaviorSplines \| undefined` | [`BehaviorSplines`](script-types-behavior-animator-handle.md#script-type-behavior-splines) | The splines of the loaded scenes — a place and cross-section along one, its length, the nearest place on it. |
 | `ctx.voxels?` | property | `BehaviorVoxels \| undefined` | [`BehaviorVoxels`](script-types-behavior-animator-handle.md#script-type-behavior-voxels) | The voxel worlds of the loaded scenes — read a voxel at a world position (null where the world is not loaded), set, dig and paint regions (read at once; meshes and colliders follow in one swap), wait for a region to load, and the changes swapped in. |
+| `ctx.nav?` | property | `BehaviorNav \| undefined` | [`BehaviorNav`](script-types-behavior-animator-handle.md#script-type-behavior-nav) | Ways over what is solid in the loaded scenes — the way a walker of a size goes from one place to another, the nearest place to stand, whether one can walk straight. |
 | `ctx.water?` | property | `BehaviorWater \| undefined` | [`BehaviorWater`](script-types-behavior-animator-handle.md#script-type-behavior-water) | The fluids of the loaded voxel worlds — the fluid at a point (depth, surface height with its waves, flow), the first surface a ray crosses, and the objects that went in or came out. |
 | `ctx.spawn?` | method | `(prefabId: string, options: { position: readonly number[]; rotation?: readonly number[] \| undefined; scale?: number \| readonly number[] \| undefined; properties?: Readonly<Record<string, unknown>> \| undefined; }): string \| null` |  | Copy a project prefab into the running game; returns the new root id (or null at an engine limit). |
 | `ctx.destroy?` | method | `(entityId: string): boolean` |  | Remove a spawned entity at the next step boundary. |
@@ -173,6 +174,9 @@ those its object properties name).
 regions (read at once; meshes and colliders follow in one swap), wait for a region to load, and the changes swapped in.
 Always there in Play and in an exported game, also without voxel worlds (reads then give null and edits are
 refused); optional, like `grid` and `surface`, because contexts made outside the runtime (tools, tests) may leave it out.
+
+<a id="ctx-nav"></a>**`ctx.nav`** — Ways over what is solid in the loaded scenes — the way a walker of a size goes from one place to another, the nearest
+place to stand, whether one can walk straight. Optional like `voxels`.
 
 <a id="ctx-water"></a>**`ctx.water`** — The fluids of the loaded voxel worlds — the fluid at a point (depth, surface height with its waves, flow), the first
 surface a ray crosses, and the objects that went in or came out. Optional like `voxels`.

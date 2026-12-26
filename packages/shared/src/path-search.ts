@@ -9,6 +9,9 @@
  *   and returns `open` when it stopped with work left; the next `run` goes
  *   on from there with nothing lost, so a long query is spread over frames
  *   and the result is the one an uncut run gives.
+ * - **It waits for what is not there yet.** A graph that is still being read
+ *   answers a node's steps with `later`: the node stays open and `run`
+ *   returns, to be called again once the graph knows more.
  * - **No allocation per node.** The state (cost so far, estimate, parent,
  *   the open list's positions) is kept in typed arrays indexed by node, reused
  *   from search to search: a generation stamp a node marks it as met by the
@@ -22,14 +25,17 @@
  * - **Optimal** while the estimate never exceeds the cost still to go (it is
  *   admissible); a node met again by a cheaper way after it was expanded is
  *   opened again, so an estimate that is admissible but not consistent still
- *   gives the cheapest path.
+ *   gives the cheapest path. (`once` gives that up for speed.)
  */
 import { grownArray, grownCapacity } from './grow';
 
 /** A graph a search walks: nodes are integers from 0. */
 export interface SearchGraph {
-  /** Calls `step(to, cost)` once for each step out of `node` (`cost` ≥ 0 and finite; a step of another cost is skipped). */
-  steps(node: number, step: (to: number, cost: number) => void): void;
+  /**
+   * Calls `step(to, cost)` once for each step out of `node` (`cost` ≥ 0 and finite; a step of another cost is skipped).
+   * `later`: not all of them are known yet, and the node is asked again (steps given already count).
+   */
+  steps(node: number, step: (to: number, cost: number) => void): void | 'later';
 }
 
 /** What a search is asked: where it starts, what it heads for and how far it may go. */
@@ -42,6 +48,11 @@ export interface SearchRequest {
   readonly estimate?: (node: number) => number;
   /** Nodes past this cost are never opened (default: none). */
   readonly maxCost?: number;
+  /**
+   * An expanded node is not opened again when a cheaper way to it turns up. For an estimate made larger than it is
+   * on purpose, to look at far fewer nodes: made larger by a fifth, the path costs a fifth more than the cheapest at most.
+   */
+  readonly once?: boolean;
 }
 
 /**
@@ -80,7 +91,9 @@ export class PathSearch {
   private targetTest: ((node: number) => boolean) | null = null;
   private estimate: ((node: number) => number) | null = null;
   private maxCost = Infinity;
+  private once = false;
   private state: SearchStatus = 'done';
+  private held = false;
   private found = NONE;
   private best = NONE;
   private expandedCount = 0;
@@ -99,7 +112,7 @@ export class PathSearch {
         this.meet(to, ng, this.cur);
         return;
       }
-      if (ng >= this.g[to]! - COST_EPS) return;
+      if (ng >= this.g[to]! - COST_EPS || (this.once && this.pos[to] === CLOSED)) return;
       this.g[to] = ng;
       this.f[to] = ng + this.h[to]!;
       this.parent[to] = this.cur;
@@ -127,6 +140,7 @@ export class PathSearch {
     this.targetTest = typeof target === 'function' ? target : null;
     this.estimate = request.estimate ?? null;
     this.maxCost = request.maxCost ?? Infinity;
+    this.once = request.once === true;
     this.state = 'open';
     const from = typeof request.from === 'number' ? [request.from] : request.from;
     for (const s of from) {
@@ -139,12 +153,13 @@ export class PathSearch {
 
   /**
    * Expands up to `budget` nodes (at least one while any is open) and says where the search stands: `open` means run
-   * it again to go on. A search that is `found` or `done` stays so.
+   * it again to go on (at once, or when `waiting`, once the graph knows more). A search that is `found` or `done` stays so.
    */
   run(budget = Infinity): SearchStatus {
     if (this.state !== 'open') return this.state;
     const graph = this.graph!;
     let left = Math.max(1, budget);
+    this.held = false;
     while (this.heapSize > 0) {
       if (left <= 0) return this.state;
       const n = this.pop();
@@ -165,7 +180,14 @@ export class PathSearch {
       }
       this.cur = n;
       this.curG = this.g[n]!;
-      graph.steps(n, this.relax);
+      if (graph.steps(n, this.relax) === 'later') {
+        this.order[--this.orderSize] = NONE;
+        this.at[n] = NONE;
+        this.expandedCount--;
+        this.push(n);
+        this.held = true;
+        return this.state;
+      }
     }
     this.state = 'done';
     return this.state;
@@ -174,6 +196,11 @@ export class PathSearch {
   /** Where the search stands (as `run` last said). */
   get status(): SearchStatus {
     return this.state;
+  }
+
+  /** Whether the last `run` stopped at a node whose steps are not all known yet. */
+  get waiting(): boolean {
+    return this.held;
   }
 
   /** Nodes expanded so far by this search. */

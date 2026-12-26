@@ -58,6 +58,8 @@ export interface LooseBodiesParts {
   readonly groups: CollisionGroups;
   /** Stand-ins of bystanders came or went (`standIns`). */
   standInsChanged(): void;
+  /** A body is somewhere else, or no longer in the world, or back in it. */
+  moved(id: string): void;
   readonly solver: { readonly hz: number; readonly gravityY: number };
 }
 
@@ -541,6 +543,7 @@ export class LooseBodies implements LooseBodies3D {
     l.free.z = v.z;
     Object.assign(l.pushed, ZERO);
     moved(l.id, at, l.body.rotation(this.q));
+    this.d.moved(l.id);
     if (at.y < BODY_LOST_Y) this.suspend(l.id, true);
   }
 
@@ -636,6 +639,7 @@ export class LooseBodies implements LooseBodies3D {
     this.setVelocity(entityId, s.velocity, s.spin);
     l.foot = null;
     if (s.asleep) l.body.sleep();
+    this.d.moved(entityId);
     return true;
   }
 
@@ -649,6 +653,7 @@ export class LooseBodies implements LooseBodies3D {
     l.off = suspended;
     l.body.setEnabled(!suspended);
     if (!suspended) l.awake = true;
+    this.d.moved(entityId);
   }
 
   startAt(entityId: string, position: Readonly<PhysicsVec3>, rotation: Readonly<PhysicsQuat>): void {
