@@ -794,6 +794,15 @@ export {
   type SocketAttachComponent,
 } from './sockets';
 export {
+  VIEW_ATTACH_CONFLICTS,
+  VIEW_ATTACH_FIELDS,
+  VIEW_ATTACH_LIMITS,
+  canonicalViewAttach,
+  validateViewAttachComponent,
+  type ViewAttachComponent,
+  type ViewAttachOverride,
+} from './view-attach';
+export {
   MODEL_SKELETON_MODES,
   PART_BONES_LISTED,
   PART_SLOT_RE,

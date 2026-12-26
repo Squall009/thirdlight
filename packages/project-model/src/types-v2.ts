@@ -602,6 +602,7 @@ export interface PrefabComponentsV4Extra {
   interactor?: EntityComponentsV3['interactor'];
   physicsBody?: EntityComponentsV3['physicsBody'];
   socketAttach?: EntityComponentsV3['socketAttach'];
+  viewAttach?: EntityComponentsV3['viewAttach'];
   parts?: EntityComponentsV3['parts'];
   sprite?: EntityComponentsV3['sprite'];
   spline?: EntityComponentsV3['spline'];

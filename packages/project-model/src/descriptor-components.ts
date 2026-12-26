@@ -34,6 +34,7 @@ import { controllerParkourFields } from './descriptor-climb';
 import { MAX_MATERIAL_PARAMETERS, MAX_MATERIAL_SLOTS } from './materials';
 import { DEFAULT_COLLIDER_DEPTH, MAX_COLLIDER_DEPTH } from './shape-2d-3d';
 import { SOCKET_ATTACH_CONFLICTS, SOCKET_ATTACH_LIMITS } from './sockets';
+import { heldInViewExcludes } from './view-attach-descriptor';
 import { MODEL_SKELETON_MODES } from './parts';
 import { MODE_BLENDS, MODE_DEFAULTS, MODE_LIMITS, MODE_PHYSICS, MODE_UNGROUPED } from './modes';
 import { CAMERA_BLENDS, CAMERA_EXPOSURE_METERING, CAMERA_OCCLUSION_MODES, CAMERA_PATH_LIMITS, CAMERA_RAIL_MODES, CAMERA_REGION_DEFAULTS, CAMERA_REGION_LIMITS, FIRST_PERSON_PITCH_DEFAULTS as FPD, VIRTUAL_CAMERA_DEFAULTS as VCD, VIRTUAL_CAMERA_LIMITS as VCL, VIRTUAL_CAMERA_RIGS } from './cameras';
@@ -278,6 +279,7 @@ export const collider: ComponentDescriptor = {
   ],
   excludes: [
     { component: 'socketAttach', reason: 'a socket poses the object every step; a physics body is posed by physics' },
+    heldInViewExcludes('collider'),
     { component: 'controller', reason: 'the player controller has its own capsule' },
     { component: 'playerSpawn', reason: 'a player spawn is a marker' },
     { component: 'instances', reason: 'an instance set is scenery without its own body' },
@@ -389,6 +391,7 @@ export const controller: ComponentDescriptor = {
   ],
   excludes: [
     { component: 'socketAttach', reason: 'a socket poses the object every step; the player is moved by its controller' },
+    heldInViewExcludes('controller'),
     { component: 'collider', reason: 'the player controller has its own capsule' },
     { component: 'mover', reason: 'the player moves by input, not along waypoints' },
     { component: 'playerSpawn', reason: 'the spawn marks where the player starts' },
@@ -544,7 +547,7 @@ export const virtualCamera: ComponentDescriptor = {
     { kind: 'box3', label: 'Dead zone', bind: { size: 'deadZone' }, space: 'local', when: TRACK, anchor: { entity: 'target', offset: 'targetOffset' } },
     { kind: 'bounds', label: 'Bounds', bind: { min: 'boundsMin', max: 'boundsMax' }, space: 'world', when: TRACK },
   ],
-  excludes: [],
+  excludes: [heldInViewExcludes('virtualCamera')],
   prefab: true,
 };
 
@@ -615,7 +618,7 @@ export const socketAttach: ComponentDescriptor = {
   // A socket needs its target (picked first; the node starts as a placeholder name picked from the target's list next).
   add: { kind: 'pick', value: {}, pick: ['target'] },
   handles: [],
-  excludes: SOCKET_ATTACH_CONFLICTS.map((c) => ({ component: c, reason: 'a physics body is posed by physics, not by a socket' })),
+  excludes: [...SOCKET_ATTACH_CONFLICTS.map((c) => ({ component: c, reason: 'a physics body is posed by physics, not by a socket' })), heldInViewExcludes('socketAttach')],
   prefab: true,
 };
 
@@ -1001,7 +1004,7 @@ export const mover: ComponentDescriptor = {
   ],
   icon: 'mover',
   handles: [{ kind: 'path', label: 'Waypoints', bind: { points: 'waypoints' }, space: 'local', loop: when('mode', 'loop') }],
-  excludes: [{ component: 'controller', reason: 'the player moves by input, not along waypoints' }, { component: 'socketAttach', reason: 'a socket poses the object every step; a mover follows its waypoints' }, { component: 'patrol', reason: 'a mover and a patrol would both move it' }, { component: 'gravity', reason: 'a mover sets its position itself' }, { component: 'netTransform', reason: 'a mover and its server would both move it' }, { component: 'physicsBody', reason: 'a mover follows its waypoints, whatever is in its way' }],
+  excludes: [{ component: 'controller', reason: 'the player moves by input, not along waypoints' }, { component: 'socketAttach', reason: 'a socket poses the object every step; a mover follows its waypoints' }, { component: 'patrol', reason: 'a mover and a patrol would both move it' }, { component: 'gravity', reason: 'a mover sets its position itself' }, { component: 'netTransform', reason: 'a mover and its server would both move it' }, { component: 'physicsBody', reason: 'a mover follows its waypoints, whatever is in its way' }, heldInViewExcludes('mover')],
   prefab: true,
 };
 
@@ -1162,6 +1165,7 @@ export const patrol: ComponentDescriptor = {
     { component: 'mover', reason: 'a mover and a patrol would both move it' },
     { component: 'collider', reason: 'a patroller is not a physics body (give it a hitbox)' },
     { component: 'netTransform', reason: 'a patrol and its server would both move it' },
+    heldInViewExcludes('patrol'),
   ],
   prefab: true,
 };
@@ -1205,6 +1209,7 @@ export const gravityC: ComponentDescriptor = {
     { component: 'mover', reason: 'a mover sets its position itself' },
     { component: 'collider', reason: 'a gravity body is not a physics body (give it a hitbox)' },
     { component: 'netTransform', reason: 'its server sets its height' },
+    heldInViewExcludes('gravity'),
   ],
   prefab: true,
 };
@@ -1282,7 +1287,7 @@ export const faceMovement: ComponentDescriptor = {
     { label: 'Face velocity', value: { mode: 'velocity', turnSeconds: 0.12 } },
   ],
   handles: [],
-  excludes: [{ component: 'physicsBody', reason: 'physics turns it' }],
+  excludes: [{ component: 'physicsBody', reason: 'physics turns it' }, heldInViewExcludes('faceMovement')],
   prefab: true,
 };
 
@@ -1334,6 +1339,7 @@ export const netTransform: ComponentDescriptor = {
     { component: 'patrol', reason: 'a patrol and its server would both move it' },
     { component: 'gravity', reason: 'its server sets its height' },
     { component: 'physicsBody', reason: 'its server moves it, not physics' },
+    heldInViewExcludes('netTransform'),
   ],
   prefab: true,
 };

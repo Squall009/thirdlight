@@ -2,7 +2,8 @@
  * What the renderer hides is one set: the objects scripts hid
  * (`ctx.game.setVisible`) joined with the objects switched off. A one-for-one
  * swap (hide one, show another in the same step) keeps the hidden set's size,
- * so the joined set must follow its members, not its size.
+ * so the joined set must follow its members, not its size, and never change
+ * once it was handed out.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -93,5 +94,27 @@ describe('the hidden set the renderer reads', () => {
     swapAt = last + 5;
     h.tick(30);
     expect([...h.rt.hiddenEntities!()].sort()).toEqual(['model-a', 'night-1']);
+  });
+
+  it('is another set after a swap with nothing switched off: the renderer tells a change by the set and its size', () => {
+    let swapAt = -1;
+    let last = 0;
+    const h = run((ctx) => {
+      last = ctx.stepIndex;
+      if (ctx.stepIndex !== swapAt) return;
+      ctx.game.setVisible('model-a', false);
+      ctx.game.setVisible('model-b', true);
+    });
+    h.tick(10);
+    const before = h.rt.hiddenEntities!();
+    expect([...before]).toEqual(['model-b']);
+    h.tick(1);
+    expect(h.rt.hiddenEntities!(), 'nothing changed: the same set').toBe(before);
+    swapAt = last + 5;
+    h.tick(30);
+    const after = h.rt.hiddenEntities!();
+    expect(after).not.toBe(before);
+    expect([...after]).toEqual(['model-a']);
+    expect([...before], 'what was handed out stays as it was').toEqual(['model-b']);
   });
 });

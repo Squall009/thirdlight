@@ -24,7 +24,7 @@ describe('script access marks', () => {
   it('writable fields are exactly the listed first set, all of them readable', () => {
     const t = scriptAccessTable();
     const writable = Object.entries(t.components).filter(([, a]) => a.write.length > 0).map(([c, a]) => `${c}:${a.write.join(',')}`);
-    expect(writable).toEqual(['object:active,visible,keepLoaded', 'transform:position,rotation,scale', 'sprite:tint,paletteRow,flash,flashAmount,cutoff,lightWrap,inFocus', 'materials:*', 'materialParams:*', 'fogVolume:density,color', 'interactor:strength', 'light:color,intensity,range,lightMask,shadowCasterMask', 'mover:speed,active', 'parts:slots', 'voxelPortal:open']);
+    expect(writable).toEqual(['object:active,visible,keepLoaded', 'transform:position,rotation,scale', 'sprite:tint,paletteRow,flash,flashAmount,cutoff,lightWrap,inFocus', 'materials:*', 'materialParams:*', 'fogVolume:density,color', 'interactor:strength', 'viewAttach:position,rotation,scale,fovY', 'light:color,intensity,range,lightMask,shadowCasterMask', 'mover:speed,active', 'parts:slots', 'voxelPortal:open']);
     for (const a of Object.values(t.components)) for (const w of a.write) expect(a.read).toContain(w);
   });
 
@@ -94,8 +94,9 @@ describe('script access marks', () => {
 // re-pinned for the model's optional `springs`, a read-only addition;
 // re-pinned for the climb mark and ledge components and the controller's ledge fields, read-only additions;
 // re-pinned for the physics body component and the controller's weight and push strength, and for a first
-// person camera's fields and a player facing the view, read-only additions).
-const PINNED_V8 = '20a130228e60e89d';
+// person camera's fields and a player facing the view, read-only additions;
+// re-pinned for an object held in the view, its place and field of view writable).
+const PINNED_V8 = 'cfb58d2e05d94fd8';
 
 /** 64-bit FNV-1a (two 32-bit lanes) of a text (project-model tests use no Node builtins). */
 function fnv(text: string): string {

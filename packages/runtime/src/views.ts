@@ -19,11 +19,12 @@ import { DEFAULT_VIEW_ID, DEFAULT_VIEW_POSE, GROUND_FORWARD_MIN, SEE_THROUGH_DEF
 
 import type { ActionFrame } from './actions';
 import { CameraBrain, type BaseLens, type CameraViewInfo, type CameraWorld } from './camera-brain';
+import { HeldInView, type HeldHost } from './held-view';
 import { SeeThroughScript } from './see-through-control';
 import { screenToRay as poseScreenToRay, worldToScreen as poseWorldToScreen, type CameraPose } from './camera-rig';
 import type { BehaviorCamera, CameraInfo } from './types';
 
-export interface ViewHost extends CameraWorld {
+export interface ViewHost extends CameraWorld, HeldHost {
   /** A camera warning for the play log. */
   warn(message: string): void;
 }
@@ -36,6 +37,8 @@ export class RuntimeViews {
   private readonly seeThrough = new Map<string, SeeThroughScript>();
   /** Each view's yaw since it was last resolved: every script that steers by the view asks for it, some many times a step. */
   private readonly yaws = new Map<string, number | undefined>();
+  /** What is held in the main view (an object has one place, so one view holds it). */
+  readonly held = new HeldInView();
   readonly control: BehaviorCamera;
 
   constructor(
@@ -59,14 +62,16 @@ export class RuntimeViews {
     return this.brains.get(DEFAULT_VIEW_ID)!;
   }
 
-  /** Entities came in (the start set, a scene load, spawns): their shots, paths and regions. */
+  /** Entities came in (the start set, a scene load, spawns): their shots, paths and regions, and what of them is held in the view. */
   add(entities: readonly { id: string; components: unknown }[]): void {
     for (const b of this.brains.values()) b.add(entities);
+    this.held.add(entities);
   }
 
   /** Entities left. */
   remove(ids: ReadonlySet<string>): void {
     for (const b of this.brains.values()) b.remove(ids);
+    this.held.remove(ids);
     this.yaws.clear();
   }
 
@@ -74,14 +79,18 @@ export class RuntimeViews {
   reset(): void {
     for (const b of this.brains.values()) b.reset();
     for (const s of this.seeThrough.values()) s.reset();
+    this.held.reset();
     this.yaws.clear();
   }
 
-  /** One step of every view on the step's committed transforms. */
+  /** One step of every view on the step's committed transforms, and of what is held in the main one. */
   step(action: ActionFrame | null): void {
     const base = { position: this.basePosition, rotation: this.baseRotation };
     for (const b of this.brains.values()) b.step(base, action, this.host);
     this.yaws.clear();
+    if (!this.held.active) return;
+    const v = this.main.view();
+    this.held.step({ position: v.position, rotation: v.rotation, at: v.at ?? null }, this.host);
   }
 
   /** A view's resolved pose interpolated by `alpha` (its lens returned; the base pose before its first step), or null for an unknown view. */
@@ -99,7 +108,8 @@ export class RuntimeViews {
     const b = this.brains.get(view);
     if (b === undefined || !b.hasView()) return null;
     const seeThrough = this.seeThrough.get(view)?.current() ?? null;
-    return seeThrough === null ? b.view() : { ...b.view(), seeThrough };
+    const held = view === DEFAULT_VIEW_ID ? this.held.list() : null;
+    return seeThrough === null && held === null ? b.view() : { ...b.view(), ...(seeThrough !== null ? { seeThrough } : {}), ...(held !== null ? { held } : {}) };
   }
 
   /** The viewport a view is drawn in (its projection's aspect). */

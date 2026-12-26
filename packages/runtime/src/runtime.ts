@@ -444,6 +444,8 @@ export class RuntimeInstance implements Runtime {
       capsuleOf: (id) => this.controllers.capsuleNow(id),
       moved: (id) => this.chars.placement.of(id)?.moved ?? null,
       ridersOf: (id) => this.sockets.ridersOf(id),
+      placeInWorld: (id, world) => this.sockets.placeInWorld(id, world),
+      heldPlaces: () => this.entityAccess.heldPlaces(),
       warn: (message) => this.faults.log('thirdlight.runtime:camera', 'warn', message),
     }, seeThroughSettingsOfProject(args.settings));
     this.views.add(args.initialEntities);
@@ -803,10 +805,11 @@ export class RuntimeInstance implements Runtime {
 
   /**
    * Entities hidden (collected collectibles, ctx.game.setVisible; the renderer hides them).
-   * With the objects scripts switched off (and their children), which are not drawn either.
+   * With the objects scripts switched off (and their children) and those held in a view that is not on screen, which
+   * are not drawn either.
    */
   hiddenEntities(): ReadonlySet<string> {
-    const off = this.entityAccess.inactive();
+    const off = this.views.held.hiddenWith(this.entityAccess.inactive());
     return this.blocks?.hiddenWith(off) ?? off;
   }
 
