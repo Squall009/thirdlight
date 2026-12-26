@@ -104,6 +104,12 @@ export interface SkinnedFigureOptions {
   color?: readonly [number, number, number];
   /** A second clip `walk` beside `idle`: the chain swung wider at twice the rate (crowds playing two clips). */
   walk?: boolean;
+  /**
+   * Morph targets of every mesh, by name: the mesh is cut into as many stretches as there are targets, from its foot
+   * up, and target t swells the t-th by half its radius, the normals turned with it. `rest`: their weights as the file
+   * has them (default 0). `talk` adds a clip that has each work in its turn.
+   */
+  face?: { readonly targets: readonly string[]; readonly rest?: readonly number[]; readonly talk?: boolean };
 }
 
 /** A skinned figure on a joint chain (see the module comment). */
@@ -142,6 +148,7 @@ export function skinnedFigureGlb(o: SkinnedFigureOptions): Uint8Array {
     const nrm = new Float32Array(verts * 3);
     const jnt = new Uint8Array(verts * 4);
     const wgt = new Float32Array(verts * 4);
+    const targets = (o.face?.targets ?? []).map(() => ({ pos: new Float32Array(verts * 3), nrm: new Float32Array(verts * 3) }));
     let k = 0;
     const lo = [Infinity, Infinity, Infinity];
     const hi = [-Infinity, -Infinity, -Infinity];
@@ -169,6 +176,14 @@ export function skinnedFigureGlb(o: SkinnedFigureOptions): Uint8Array {
         }
         pos.set(p, k * 3);
         nrm.set(n, k * 3);
+        if (targets.length > 0) {
+          const along = (r / rings) * targets.length;
+          const t = Math.min(targets.length - 1, Math.floor(along));
+          const swell = 0.5 * rad * Math.sin((along - t) * Math.PI) ** 2;
+          const lean = -Math.sin((along - t) * Math.PI * 2);
+          targets[t]!.pos.set(n.map((x) => x * swell), k * 3);
+          targets[t]!.nrm.set([0, lean, 0], k * 3);
+        }
         for (let i = 0; i < 3; i += 1) {
           lo[i] = Math.min(lo[i]!, pos[k * 3 + i]!);
           hi[i] = Math.max(hi[i]!, pos[k * 3 + i]!);
@@ -197,7 +212,9 @@ export function skinnedFigureGlb(o: SkinnedFigureOptions): Uint8Array {
     const WGT = g.accessor(wgt, FLOAT, verts, 'VEC4', {}, ARRAY);
     const IDX = g.accessor(idx, U16, idx.length, 'SCALAR', {}, ELEMENTS);
     const meshName = span.level !== undefined ? `figure_LOD${span.level}` : spans.length === 1 ? 'figure' : `figure${m}`;
-    meshes.push({ name: meshName, primitives: [{ attributes: { POSITION: POS, NORMAL: NRM, ...(withSkin ? { JOINTS_0: JNT, WEIGHTS_0: WGT } : {}) }, indices: IDX, material: 0 }] });
+    const span3 = (a: Float32Array): Record<string, unknown> => ({ min: [0, 1, 2].map((c) => a.reduce((v, x, i) => (i % 3 === c ? Math.min(v, x) : v), Infinity)), max: [0, 1, 2].map((c) => a.reduce((v, x, i) => (i % 3 === c ? Math.max(v, x) : v), -Infinity)) });
+    const morphs = targets.map((t) => ({ POSITION: g.accessor(t.pos, FLOAT, verts, 'VEC3', span3(t.pos), ARRAY), NORMAL: g.accessor(t.nrm, FLOAT, verts, 'VEC3', {}, ARRAY) }));
+    meshes.push({ name: meshName, primitives: [{ attributes: { POSITION: POS, NORMAL: NRM, ...(withSkin ? { JOINTS_0: JNT, WEIGHTS_0: WGT } : {}) }, indices: IDX, material: 0, ...(morphs.length > 0 ? { targets: morphs } : {}) }], ...(morphs.length > 0 ? { extras: { targetNames: [...o.face!.targets] }, ...(o.face!.rest !== undefined ? { weights: [...o.face!.rest] } : {}) } : {}) });
     nodes.push({ name: meshName, mesh: m, ...(withSkin ? { skin: 0 } : {}) });
   });
   // Joint j sits at j × segment; its inverse bind matrix moves it back to the origin (column-major).
@@ -242,7 +259,15 @@ export function skinnedFigureGlb(o: SkinnedFigureOptions): Uint8Array {
       walkChannels.push({ sampler: j, target: { node: first + j, path: 'rotation' } });
     }
   }
-  const animations = [...(channels.length > 0 ? [{ name: 'idle', samplers, channels }] : []), ...(walkChannels.length > 0 ? [{ name: 'walk', samplers: walkSamplers, channels: walkChannels }] : [])];
+  const talk: { samplers: Record<string, unknown>[]; channels: Record<string, unknown>[] } = { samplers: [], channels: [] };
+  if (o.face?.talk === true) {
+    // At key t + 1 target t is all there is of the face; at the first and the last it is at rest.
+    const [n, keys] = [o.face.targets.length, o.face.targets.length + 2];
+    const TIMES = g.accessor(Float32Array.from({ length: keys }, (_, i) => (i * FIGURE_CLIP_SECONDS) / (keys - 1)), FLOAT, keys, 'SCALAR', { min: [0], max: [FIGURE_CLIP_SECONDS] });
+    talk.samplers.push({ input: TIMES, output: g.accessor(Float32Array.from({ length: keys * n }, (_, i) => (Math.floor(i / n) - 1 === i % n ? 1 : 0)), FLOAT, keys * n, 'SCALAR'), interpolation: 'LINEAR' });
+    spans.forEach((_, m) => talk.channels.push({ sampler: 0, target: { node: m, path: 'weights' } }));
+  }
+  const animations = [...(channels.length > 0 ? [{ name: 'idle', samplers, channels }] : []), ...(walkChannels.length > 0 ? [{ name: 'walk', samplers: walkSamplers, channels: walkChannels }] : []), ...(talk.channels.length > 0 ? [{ name: 'talk', ...talk }] : [])];
   const bin = g.bin();
   return packGlbBytes(
     {

@@ -22,7 +22,7 @@ import { lodCullSizeOf, lodScreenSizesFor, type ModelLodSettings } from '@thirdl
 import * as THREE from 'three';
 
 import { LOD_CULL_LEVEL_KEY, LOD_LEVEL_KEY, LOD_MODEL_SCALE_KEY } from './lod-switch';
-import { addLevels, growByBind, levelErrorIn, type PieceLevel } from './pieces';
+import { addLevels, growByBind, levelErrorIn, takeMorphWeights, type PieceLevel } from './pieces';
 import { isDrawable } from './render-graph';
 
 /** The character's one switch's name. */
@@ -82,7 +82,7 @@ export function takeRigMeshes(glbRoot: THREE.Object3D): RigLodMesh[] {
   return out;
 }
 
-/** A copy of a skinned mesh on the same skeleton, geometry, material and bind (its look kept: userData copied). */
+/** A copy of a skinned mesh on the same skeleton, geometry, material, bind and morph weights (its look kept: userData copied). */
 export function copySkinned(mesh: THREE.SkinnedMesh): THREE.SkinnedMesh {
   const copy = new THREE.SkinnedMesh(mesh.geometry, mesh.material);
   copy.name = mesh.name;
@@ -93,6 +93,7 @@ export function copySkinned(mesh: THREE.SkinnedMesh): THREE.SkinnedMesh {
   copy.scale.copy(mesh.scale);
   Object.assign(copy.userData, mesh.userData);
   copy.bind(mesh.skeleton, mesh.bindMatrix);
+  takeMorphWeights(copy, mesh);
   return copy;
 }
 

@@ -67,6 +67,8 @@ export const MAX_PASS_RAYS = 1 << 21;
 export const MIN_PASS_RAYS = 1 << 16;
 
 const WORKGROUP = 64;
+/** A sky that gives no light. */
+const NO_SKY = new Float32Array(12);
 
 const SCATTER_WGSL = /* wgsl */ `
 @group(0) @binding(0) var<uniform> N: vec4u;
@@ -129,8 +131,11 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
   /** The scene the passes trace and the tables of its light. */
   readonly scene: SurfaceSceneGpu;
   private viewOn = false;
-  /** The sky the probes see where nothing is hit (radiance SH: `SkyProbe`'s). */
-  sky = new Float32Array(12);
+  /**
+   * The sky the probes see where nothing is hit (radiance SH: `SkyProbe`'s). Null: it is not known yet, and no probe
+   * is lit before it is (`AdapterLiveProbes.giveSky`).
+   */
+  sky: Float32Array | null = new Float32Array(12);
   /** The suns' colour of the moment that texels hold only their share of (`sunLight`): the probes and the reflections add it. */
   sun: readonly number[] = [0, 0, 0];
   /** Hears each timed probe update (GPU ms, probes, the parts: rays, trace, resolve, gather). */
@@ -254,12 +259,13 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
   /** The stale probes nearest the eye, within their share of the budget (one update on the GPU at a time). */
   private updateProbes(now: number, waits: boolean): void {
     const probes = this.host.probes;
+    const { sky } = this;
     probes.tick(this.host.relight.isSettled);
-    if (waits || probes.count === 0 || this.probePass.busy) return;
+    if (waits || sky === null || probes.count === 0 || this.probePass.busy) return;
     const slots = probes.plan(this.host.eye, now);
     if (slots.length === 0) return;
     const layout = probes.layout;
-    this.probePass.run({ probes, slots, sky: this.sky, sun: this.sun, rooms: null, atlas: this.atlas!, rings: this.rings!, albedo: this.albedoForProbes().buffer, albedoRingsAt: this.albedoForProbes().ringsAt }, (values, ms, passes) => {
+    this.probePass.run({ probes, slots, sky, sun: this.sun, rooms: null, atlas: this.atlas!, rings: this.rings!, albedo: this.albedoForProbes().buffer, albedoRingsAt: this.albedoForProbes().ringsAt }, (values, ms, passes) => {
       if (probes.layout !== layout) return;
       probes.accept(slots, values, this.host.relight.isSettled, performance.now());
       if (ms === null) return;
@@ -284,7 +290,7 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
     if (!this.scene.ready || this.atlas === null || this.rings === null) return false;
     const albedo = this.albedoForProbes();
     const probes = this.host.probes;
-    this.reflectionPass.run({ rays, out, count, probes, records: this.probePass.recordsFor(probes), sky: this.sky, sun: this.sun, rooms: null, atlas: this.atlas, rings: this.rings, albedo: albedo.buffer, albedoRingsAt: albedo.ringsAt, resolve: this.probePass.resolve });
+    this.reflectionPass.run({ rays, out, count, probes, records: this.probePass.recordsFor(probes), sky: this.sky ?? NO_SKY, sun: this.sun, rooms: null, atlas: this.atlas, rings: this.rings, albedo: albedo.buffer, albedoRingsAt: albedo.ringsAt, resolve: this.probePass.resolve });
     return true;
   }
 

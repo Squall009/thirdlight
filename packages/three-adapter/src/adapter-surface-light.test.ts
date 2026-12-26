@@ -9,11 +9,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AdapterSurfaceLight } from './adapter-surface-light';
 import { computeTestDevice } from './compute-device-fixture';
+import type { ProbeLightingHost } from './probe-grids';
 import { SurfaceCacheHost } from './surface-cache-host';
 import { SURFACE_READ, lookupSurfaceCpu } from './surface-cache-lookup';
 import { SURFACE_READ_LIVE_KEY, type SurfaceCacheTextures } from './surface-cache-read';
+import { SurfaceProbePass } from './surface-probe-pass';
 
 const world = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 1, 5, 1];
+
+/** A model file of a metre-wide box standing on the origin. */
+function crate(): Uint8Array {
+  const positions = Array.from({ length: 8 }, (_, i) => [(i & 1) - 0.5, (i >> 1) & 1, (i >> 2) - 0.5] as [number, number, number]);
+  const quads = [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]];
+  return encodeDistanceBricks({ sets: [buildDistanceBrickSet('', [{ positions, triangles: quads.flatMap(([a, b, c, d]) => [[a, b, c], [a, c, d]] as [number, number, number][]), uv1: null }])!] });
+}
 
 /** A page with one static model, on a renderer with no device; `frame` runs a frame's surface light, listing each time. */
 function page(): { host: SurfaceCacheHost; light: AdapterSurfaceLight; alive: Set<string>; reads: () => number; frame: () => void } {
@@ -96,15 +105,49 @@ describe('the live light on a graphics device that was lost while it started', (
   });
 });
 
+describe('the light of the sky on the live probes', () => {
+  it('is waited for: a probe lit without it would show the dark where the scene starts until its turn came again', async () => {
+    const gpu = computeTestDevice();
+    /** The sky's light on its way back from the GPU: it is there once called. */
+    let give: (() => void) | null = null;
+    const renderer = {
+      backend: { isWebGPUBackend: true, device: gpu.device, get: () => ({ texture: { createView: () => ({}) }, buffer: {} }) },
+      initTexture: () => undefined, getRenderTarget: () => null, setRenderTarget: () => undefined, render: () => undefined,
+      readRenderTargetPixelsAsync: (_t: unknown, _x: number, _y: number, w: number) => new Promise((there) => (give = () => there(new Float32Array(w * 4).fill(2)))),
+    };
+    /** The model's file, read once the light runs: the frame that places the probes then has the light to light them. */
+    let read: (() => void) | null = null;
+    const host = new SurfaceCacheHost({ models: () => [{ id: 'crate', assetId: 'crate', version: 1, piece: null, world }], bricks: () => new Promise((there) => (read = () => there(crate()))) }, 1024 * 1024);
+    const scene = new THREE.Scene();
+    scene.environment = new THREE.Texture();
+    const probes = { setLive: () => undefined, light: () => null, behind: false } as unknown as ProbeLightingHost;
+    const light = new AdapterSurfaceLight(host, scene, new Map(), { worldMatrixOf: () => false } as never, probes);
+    host.setRelightBudget(1.5);
+    const given = vi.spyOn(SurfaceProbePass.prototype, 'run');
+    const draw = async (frames: number): Promise<void> => {
+      for (let i = 0; i < frames; i += 1) {
+        light.prepare(renderer as never);
+        light.beforeFrame(renderer as never, { forEachLight: () => undefined } as never, [5, 1, 3]);
+        await gpu.give();
+      }
+    };
+    for (let i = 0; i < 40 && !(light.live && read !== null); i += 1) await draw(1);
+    expect([light.live, host.probes.count]).toEqual([true, 0]);
+    read!();
+    for (let i = 0; i < 80 && host.probes.count === 0; i += 1) await draw(1);
+    await draw(5);
+    expect([host.probes.count > 0, give !== null, given.mock.calls.length]).toEqual([true, true, 0]);
+    give!();
+    await draw(2);
+    expect(given.mock.calls.length).toBeGreaterThan(0);
+    for (const [input] of given.mock.calls) expect(input.sky[0]).toBeGreaterThan(0);
+    given.mockRestore();
+    light.dispose();
+  });
+});
+
 describe('the live light of a view drawn on demand', () => {
   afterEach(() => void vi.restoreAllMocks());
-
-  /** A model file of a metre-wide box standing on the origin. */
-  function crate(): Uint8Array {
-    const positions = Array.from({ length: 8 }, (_, i) => [(i & 1) - 0.5, (i >> 1) & 1, (i >> 2) - 0.5] as [number, number, number]);
-    const quads = [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]];
-    return encodeDistanceBricks({ sets: [buildDistanceBrickSet('', [{ positions, triangles: quads.flatMap(([a, b, c, d]) => [[a, b, c], [a, c, d]] as [number, number, number][]), uv1: null }])!] });
-  }
 
   it('says that more is to come until every prop is lit and in the table the materials read it by, and again once one moved', async () => {
     let now = 0;

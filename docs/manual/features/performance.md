@@ -425,11 +425,11 @@ page needs no extra headers for this (no SharedArrayBuffer is used).
   picking, the gizmo, bounds, bakes and per-object looks (the selection
   tint, a look override, a fade, a lightmap, per-object graph material
   parameters) work as for any object; an object with its own look is drawn on its
-  own. A group needs at least four members; transparent and morphed objects are
-  always drawn on their own; detailed geometry (256 triangles
-  and up) is grouped per 64 m cell so off-screen parts are still culled.
-  Characters are grouped too, copies of a model and the parts they wear
-  ([Crowds](animation.md#crowds)).
+  own. A group needs at least four members; transparent objects, and those with
+  morph targets but no bones, are always drawn on their own; detailed geometry
+  (256 triangles and up) is grouped per 64 m cell so off-screen parts are still
+  culled. Characters are grouped too, copies of a model and the parts they wear,
+  faces and all ([Crowds](animation.md#crowds)).
   `?batching=off` on the editor, Play or export URL draws one object per
   draw call (for comparisons).
 - *Instance sets* are drawn in chunks of about 2048 copies (at most 64 per

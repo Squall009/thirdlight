@@ -154,6 +154,7 @@ export function stripCollisionNodes(root: THREE.Object3D): void {
  * {@link LOD_SCREEN_FRACTIONS}). With a cull size, an empty last level
  * takes over below it (levels that would only show past it are left out),
  * and a model without levels gets one LOD around all of it for that.
+ * The levels of a piece wear one face ({@link shareMorphWeights}).
  */
 export function applyLodGroups(root: THREE.Object3D, lod?: ModelLodSettings): number {
   const sets = new Map<THREE.Object3D, Map<string, { level: number; object: THREE.Object3D }[]>>();
@@ -186,6 +187,7 @@ export function applyLodGroups(root: THREE.Object3D, lod?: ModelLodSettings): nu
       const group = new THREE.LOD();
       group.name = `${base}_LOD`;
       for (const l of list) parent.remove(l.object);
+      shareMorphWeights(list.map((l) => l.object));
       addLevels(group, list.map((l) => l.object), radius, sizes, cullSize);
       group.userData[LOD_MODEL_SCALE_KEY] = maxScaleOf(parent.matrixWorld.elements);
       parent.add(group);
@@ -211,6 +213,43 @@ export function applyLodGroups(root: THREE.Object3D, lod?: ModelLodSettings): nu
     made = 1;
   }
   return made;
+}
+
+/** The meshes under `root` that have morph targets. */
+function morphedUnder(root: THREE.Object3D): THREE.Mesh[] {
+  const out: THREE.Mesh[] = [];
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.isMesh === true && (mesh.morphTargetInfluences?.length ?? 0) > 0) out.push(mesh);
+  });
+  return out;
+}
+
+/**
+ * The levels of a piece (the finest first) keep one list of morph weights: what a clip or a script says of a face by
+ * its node or by a target's name is said once, whichever level is drawn. A mesh of a coarser level takes the list of
+ * the finest one's that has the same targets (of several, each the next).
+ */
+function shareMorphWeights(levels: readonly THREE.Object3D[]): void {
+  const [finest, ...coarser] = levels;
+  const faces = morphedUnder(finest!);
+  if (faces.length === 0) return;
+  const names = (mesh: THREE.Mesh): string => JSON.stringify(Object.entries(mesh.morphTargetDictionary ?? {}));
+  for (const level of coarser) {
+    const left = [...faces];
+    for (const mesh of morphedUnder(level)) {
+      const at = left.findIndex((f) => f.morphTargetInfluences!.length === mesh.morphTargetInfluences!.length && names(f) === names(mesh));
+      if (at < 0) continue;
+      takeMorphWeights(mesh, left.splice(at, 1)[0]!);
+    }
+  }
+}
+
+/** Have `mesh` morph as `from` does, for good: they keep one list of weights. */
+export function takeMorphWeights(mesh: THREE.Mesh, from: THREE.Mesh): void {
+  if (from.morphTargetInfluences === undefined) return;
+  mesh.morphTargetInfluences = from.morphTargetInfluences;
+  if (from.morphTargetDictionary !== undefined) mesh.morphTargetDictionary = from.morphTargetDictionary;
 }
 
 /**

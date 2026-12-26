@@ -2,15 +2,18 @@
  * A crowd of ordinary models with bones (no parts, no option set on them), on real skinned GLB files made in code,
  * through the real models realization, animator players, render graph and batcher, each frame in the adapter's order:
  *
- * - every copy of a model draws in one draw a mesh and level, whatever each one's pose, size and place;
- * - a level of detail is a draw of its own, and those past the levels are in none;
- * - a character that cannot share a draw (morph targets, a look of its own, a material that reads object space, …) is
+ * - every copy of a model draws in one draw a mesh and level, whatever each one's pose, size and place, and whatever
+ *   its face does: each instance is given its own bones and its own morph weights;
+ * - a level of detail is a draw of its own, and those past the levels are in none; whichever is drawn has the face;
+ * - a part is worn with the face its file has, which the animator then moves, put on early or late;
+ * - a character that cannot share a draw (a look of its own, a material that reads object space, …) is
  *   drawn by itself, counted by its reason, and has its programs built ahead as any mesh has;
  * - only the characters posed this frame are written, and only what changed of them is uploaded;
  * - one that leaves the scene, or is given parts, takes its place on the pool with it.
  */
 import * as THREE from 'three';
 import { createResourceManager } from '@thirdlight/runtime';
+import { residentBytes } from '@thirdlight/shared';
 import { SkinPalettes, type SceneAdapterModelAsset } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { describe, expect, it } from 'vitest';
@@ -37,6 +40,9 @@ const KNIGHT = 'asset-knight';
 const HORSE = 'asset-horse';
 const GUARD = 'asset-guard';
 const SHIELD = 'asset-shield';
+const TALKER = 'asset-talker';
+const SINGER = 'asset-singer';
+const MASK = 'asset-mask';
 const FILES: Record<string, Uint8Array> = {
   // Body and cloak, on one skin.
   [KNIGHT]: skinnedFigureGlb({ seed: 7, jointCount: JOINTS, meshes: [{ from: 0, to: 12 }, { from: 12, to: 22 }] }),
@@ -44,12 +50,19 @@ const FILES: Record<string, Uint8Array> = {
   // Three levels of detail.
   [GUARD]: skinnedFigureGlb({ seed: 9, jointCount: JOINTS, levels: 3 }),
   [SHIELD]: skinnedFigureGlb({ seed: 1, jointCount: JOINTS, from: 10, to: 16, clip: false, materialName: 'shield' }),
+  // Body and head, each with the same targets, which a clip moves; and three levels of a body whose face moves.
+  [TALKER]: skinnedFigureGlb({ seed: 3, jointCount: JOINTS, meshes: [{ from: 0, to: 12 }, { from: 12, to: 22 }], face: { targets: ['smile', 'blink', 'open'], talk: true } }),
+  [SINGER]: skinnedFigureGlb({ seed: 4, jointCount: JOINTS, levels: 3, face: { targets: ['smile', 'open'] } }),
+  [MASK]: skinnedFigureGlb({ seed: 2, jointCount: JOINTS, from: 16, to: 22, clip: false, materialName: 'mask', face: { targets: ['frown', 'smile'], rest: [0.3, 0] } }),
 };
 const ROWS: SceneAdapterModelAsset[] = [
   { assetId: KNIGHT, version: 1, sourceDigest: 'ab'.repeat(32) },
   { assetId: HORSE, version: 1, sourceDigest: 'ab'.repeat(32) },
   { assetId: GUARD, version: 1, sourceDigest: 'ab'.repeat(32), lod: { screenSizes: [0.3, 0.1], cullSize: 0.02 } },
   { assetId: SHIELD, version: 1, sourceDigest: 'ab'.repeat(32), partFor: KNIGHT },
+  { assetId: TALKER, version: 1, sourceDigest: 'ab'.repeat(32) },
+  { assetId: SINGER, version: 1, sourceDigest: 'ab'.repeat(32), lod: { screenSizes: [0.3, 0.1], cullSize: 0.02 } },
+  { assetId: MASK, version: 1, sourceDigest: 'ab'.repeat(32), partFor: KNIGHT },
 ];
 /** A key light straight down that reaches 30 m of moving casters round the eye. */
 const KEY: ShadowCover = { point: [0, 0, 0], direction: [0, -1, 0], across: 90, moving: 30 };
@@ -61,6 +74,9 @@ interface Placed {
   at: [number, number, number];
   scale?: [number, number, number];
   readonly components?: Record<string, unknown>;
+  /** What its animator plays (default its `idle` clip), and the morph weights it sets by name. */
+  clip?: string;
+  morphs?: Record<string, number>;
 }
 
 interface Page {
@@ -128,7 +144,7 @@ function frame(p: Page, t: number): PooledCharacterCounts {
   for (const [i, c] of p.placed.entries()) {
     p.graph.world.setLocal(c.id, c.at, [0, 0, 0, 1], c.scale ?? [1, 1, 1]);
     // Each at its own time of its own clip.
-    p.poses.set(c.id, { clips: [{ assetId: c.asset, clip: 'idle', time: (t + i * 0.137) % 2, weight: 1 }] });
+    p.poses.set(c.id, { clips: [{ assetId: c.asset, clip: c.clip ?? 'idle', time: (t + i * 0.137) % 2, weight: 1 }], ...(c.morphs !== undefined ? { morphs: c.morphs } : {}) });
   }
   p.graph.update();
   p.models.animate(p.graph, viewsOf(p.camera));
@@ -250,6 +266,95 @@ describe('a crowd of ordinary models with bones', () => {
     expect(counts).toMatchObject({ drawn: 8, meshes: 16, batches: 2, alone: 8, aloneBy: { 'morph targets': 2, 'own material': 2, 'reads object space or index': 2, bind: 2 }, posesWritten: 4 });
     for (const id of ['k0', 'k1', 'k2', 'k3']) expect(meshesBelow(p.graph.node(id)!)).toEqual(skinnedOf(p, id));
     for (const id of ['k4', 'k7']) expect(meshesBelow(p.graph.node(id)!)).toEqual([]);
+    p.models.dispose();
+    p.batcher.dispose();
+  });
+
+  it('copies of a model with morph targets are drawn together as those without are, each with a face of its own', async () => {
+    const p = await page([...crowd(TALKER, 40, 't'), ...crowd(KNIGHT, 20, 'k', -14)]);
+    for (const [i, c] of p.placed.entries()) if (c.asset === TALKER) Object.assign(c, { clip: 'talk', ...(i % 4 === 0 ? { morphs: { smile: 0.25 } } : {}) });
+    // Where the targets move the vertices was worked out as the models came, not in the frame that draws them first.
+    const made = residentBytes.read().sceneObjects;
+    const counts = frame(p, 0.3);
+    expect(residentBytes.read().sceneObjects).toBe(made);
+    expect(counts).toMatchObject({ characters: 60, drawn: 60, meshes: 120, batches: 4, alone: 0, aloneBy: {} });
+    const talkers = p.placed.filter((c) => c.asset === TALKER).map((c) => skinnedOf(p, c.id));
+    const floats = p.pool.attribute.array as Float32Array;
+    const [half, perHalf] = [p.pool.frameValue & 1, p.pool.frameValue >>> 1];
+    /** The weights in the pool from a base on, this frame's: what each target there weighs. */
+    const facesAt = (base: number): Record<number, number> => {
+      const at = (half * perHalf + base) * 16;
+      return Object.fromEntries(Array.from({ length: floats[at]! }, (_, i) => [floats[at + 4 + i * 2]!, floats[at + 5 + i * 2]!]));
+    };
+    const seen = new Set<string>();
+    for (const [mesh, first] of talkers[0]!.entries()) {
+      const batch = p.batcher.drawOf(first)!.userData[VIEW_CULL_KEY] as AttributeInstancedMesh;
+      expect(batch.count).toBe(40);
+      for (let slot = 0; slot < 40; slot += 1) {
+        // Whoever's bones the instance has, it has that one's face, and of that one's meshes this one's.
+        const own = talkers.find((t) => p.pool.baseOf(t[mesh]!.skeleton) === batch.paletteBases![slot])![mesh]!;
+        const weights = own.morphTargetInfluences!;
+        const drawn = facesAt(batch.morphBases![slot]!);
+        expect(drawn).toEqual(Object.fromEntries([...weights.entries()].filter(([, w]) => w !== 0).map(([t, w]) => [t, Math.fround(w)])));
+        seen.add(JSON.stringify(drawn));
+      }
+    }
+    expect(seen.size).toBeGreaterThan(20);
+    // Those told to smile do, whatever their clip says of it.
+    expect(talkers.filter((_, i) => i % 4 === 0).every((t) => t.every((m) => m.morphTargetInfluences![0] === 0.25))).toBe(true);
+    // The knights' draws know of no faces.
+    expect([...drawsOf(p, ['k0'])].map((d) => (d!.userData[VIEW_CULL_KEY] as AttributeInstancedMesh).morphBases)).toEqual([null, null]);
+    // A paused game's faces and bones cost no upload once both halves have them.
+    frame(p, 0.3);
+    expect(frame(p, 0.3)).toMatchObject({ posesWritten: 60, uploadedBytes: 0 });
+    p.models.dispose();
+    expect(p.pool.counts()).toMatchObject({ characters: 0, used: 0, bytes: 0 });
+    p.batcher.dispose();
+  });
+
+  it('a character far away shows its face as well: its levels read one list', async () => {
+    const p = await page([2, 9, 30].map((z, i) => ({ id: `s${i}`, asset: SINGER, at: [0, 0, -z] as [number, number, number], morphs: { open: (i + 1) / 4 } })));
+    expect(frame(p, 0.1)).toMatchObject({ characters: 3, drawn: 3, meshes: 3, batches: 3, alone: 0 });
+    p.placed.forEach((c, i) => {
+      const levels = skinnedOf(p, c.id);
+      expect(new Set(levels.map((m) => m.morphTargetInfluences)).size).toBe(1);
+      expect(levels[0]!.morphTargetInfluences).toEqual([0, (i + 1) / 4]);
+      // The one drawn is in a draw that has it.
+      const draw = [...drawsOf(p, [c.id])].find((d) => d !== null);
+      expect((draw!.userData[VIEW_CULL_KEY] as AttributeInstancedMesh).morphBases![0]).toBe(p.pool.morphBaseOf(levels[0]!.morphTargetInfluences!));
+    });
+    expect(p.pool.counts().used).toBe(3 * (JOINTS + 1));
+    p.models.dispose();
+    p.batcher.dispose();
+  });
+
+  it('a part is worn with the face its file has, and the animator moves it whenever it was put on', async () => {
+    const wearing = (slots: Record<string, string>): Record<string, unknown> => ({ slots: Object.fromEntries(Object.entries(slots).map(([slot, asset]) => [slot, { asset }])) });
+    const p = await page(Array.from({ length: 4 }, (_, i) => ({ id: `k${i}`, asset: KNIGHT, at: [i - 2, 0, -5] as [number, number, number], ...(i < 2 ? { components: { parts: wearing({ face: MASK }) } } : {}) })));
+    const loaded = async (): Promise<void> => {
+      for (let i = 0; i < 100 && p.models.realization!.partsCounters().loading > 0; i++) await new Promise((res) => setTimeout(res, 20));
+    };
+    const maskOf = (id: string): THREE.SkinnedMesh => skinnedOf(p, id).find((m) => (m.material as THREE.Material).name === 'mask')!;
+    await loaded();
+    p.placed[1]!.morphs = { smile: 0.5 };
+    expect(frame(p, 0.1)).toMatchObject({ characters: 4, drawn: 4, meshes: 10, batches: 3, alone: 0 });
+    expect(['k0', 'k1'].map((id) => maskOf(id).morphTargetInfluences)).toEqual([[0.3, 0], [0.3, 0.5]]);
+    // One that smiles already puts the mask on, and one with a mask takes up a shield: the masks smile and stay as they were.
+    p.placed[2]!.morphs = { smile: 0.75 };
+    frame(p, 0.2);
+    const worn = maskOf('k1').morphTargetInfluences;
+    p.models.realization!.setParts('k2', { face: { asset: MASK } });
+    p.models.realization!.setParts('k1', { face: { asset: MASK }, arm: { asset: SHIELD } });
+    await loaded();
+    expect(maskOf('k2').morphTargetInfluences).toEqual([0.3, 0.75]);
+    expect(maskOf('k1').morphTargetInfluences).toBe(worn);
+    p.placed[2]!.morphs = { smile: 1, frown: 0 };
+    expect(frame(p, 0.3)).toMatchObject({ drawn: 4, meshes: 12, batches: 4, alone: 0 });
+    expect(['k1', 'k2'].map((id) => maskOf(id).morphTargetInfluences)).toEqual([[0.3, 0.5], [0, 1]]);
+    // The mask is off: what it kept in the pool goes with it.
+    const used = p.pool.counts().used;
+    p.models.realization!.setParts('k2', null);
+    expect(p.pool.counts().used).toBe(used - 1);
     p.models.dispose();
     p.batcher.dispose();
   });

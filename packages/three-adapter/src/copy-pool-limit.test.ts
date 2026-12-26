@@ -10,12 +10,11 @@ import { StorageBufferAttribute } from 'three/webgpu';
 import { CopyRowsTable, type CopyRowsHost, type CopyRowsSource } from './copy-rows';
 import { COPY_LEVELS_LIMIT_PROBLEM, COPY_STATE_LEVELS } from './copy-rows-rule';
 import { LodTuning } from './lod-switch';
+import { COPY_ROWS_LAYOUT as LAYOUT } from './occlusion-dispatches';
 import { InstanceOcclusion } from './occlusion-instances';
 import { COPY_FLOATS, poolCopiesLimit } from './occlusion-instances-rule';
 import { RangeAllocator } from './range-allocator';
 import { wgslRenderer } from './test-wgsl';
-
-const LAYOUT = { stride: 12, argsStride: 15, argsOther: 10, flagSelected: 32, flagNonIndexed: 256, outputField: 7, baseVertexField: 9, firstInstanceField: 10 };
 
 /** A cover set of `count` places with one level (its places: the copies and one list). */
 function cover(name: string, count: number): CopyRowsSource {

@@ -341,7 +341,8 @@ only where something changed:
   frame, and the ones that kept their place keep their light; a new brick lights things once all its
   probes have light, and the wider brick around it does until then. Each stale probe casts rays that read the
   cache's light where they hit, the probes' own light there and the sky
-  where they hit nothing, so bounces build up over a few updates. The
+  where they hit nothing, so bounces build up over a few updates. None is
+  lit before the sky's own light is known, a few frames into a scene. The
   updates share the level's GPU time: a third of it while the surface light
   has stale work, all of it once that is done; an update that costs more
   (its least cost is its slowest rays, through models' distance fields)

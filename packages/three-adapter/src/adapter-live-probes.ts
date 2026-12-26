@@ -105,20 +105,27 @@ export class AdapterLiveProbes {
     return this.on && (this.sky.behind || this.sky.version !== this.skyVersion || this.probes.behind);
   }
 
-  /** After the light runtime's frame (null: not running yet). */
-  frame(renderer: unknown, runtime: SurfaceLightRuntime | null, now = performance.now()): void {
-    if (runtime !== null && this.on) {
-      // What a bake saved may have stood in while the light started.
-      this.probes.setLive(this.bricks);
-      this.sky.update(renderer, this.scene as never, now);
-      // A runtime made again (another budget, a bake's run) starts with no sky: it takes the one seen so far.
-      if (this.sky.version !== this.skyVersion || runtime !== this.skyRuntime) {
-        this.skyVersion = this.sky.version;
-        this.skyRuntime = runtime;
-        runtime.sky = this.sky.coefficients.slice();
-        this.host.probes.markBox(null, null);
-      }
-    }
+  /**
+   * Before the light runtime's frame: the sky its probes see. An environment map's light is read back from the GPU, so
+   * it is there some frames later, and no probe is lit until then: one lit without it holds the dark and is drawn with
+   * it until its turn comes again, after every probe that has no light yet. The first ones lit are the nearest to the
+   * eye, so it was the place a scene starts at that stayed dark.
+   */
+  giveSky(renderer: unknown, runtime: SurfaceLightRuntime, now = performance.now()): void {
+    if (!this.enabled || this.host.probes.count === 0) return;
+    this.sky.update(renderer, this.scene as never, now);
+    // A runtime made again (another budget, a bake's run) has none of its own: it takes the one seen so far.
+    if (this.sky.version === this.skyVersion && runtime === this.skyRuntime) return;
+    this.skyVersion = this.sky.version;
+    this.skyRuntime = runtime;
+    runtime.sky = this.sky.version === 0 ? null : this.sky.coefficients.slice();
+    this.host.probes.markBox(null, null);
+  }
+
+  /** After the light runtime's frame (`live`: it runs). */
+  frame(live: boolean): void {
+    // What a bake saved may have stood in while the light started.
+    if (live && this.on) this.probes.setLive(this.bricks);
     // Not live: the view draws the bakes' probes.
     this.drawView();
   }
