@@ -83,6 +83,7 @@ async function opened(c: Any): Promise<Game> {
     effectParameters: effectParametersOf(m.effects),
     uiDocuments: uiDocumentsForRuntime(m.uiDocuments),
     audioDurations: audioDurationsFromAssetRows(open.facts as never),
+    ...(m.rigs !== undefined ? { rigs: m.rigs } : {}),
   } as never) as Any;
   return {
     config: {

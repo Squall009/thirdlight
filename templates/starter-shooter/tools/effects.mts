@@ -115,13 +115,13 @@ export const EFFECTS: readonly Command[] = [
     },
   }]),
   // Ten and more of these a second light the wall before the player: enough to be seen, not enough to flicker the whole view.
-  effect('muzzle-light', 'Light at the muzzle', 13, 8, [], [light('#ffb55e', 2, 7, 0.05)]),
+  effect('muzzle-light', 'Light at the muzzle', 13, 8, [], [light('#ffb55e', 1.5, 7, 0.05)]),
   effect('gun-flash', 'Flash of a training gun', 14, 8, [OUT], [
-    light('#ffb55e', 6, 6, 0.05),
+    light('#ffb55e', 4.5, 6, 0.05),
     { id: 'flash', name: 'Flash', most: 3, chains: { spawn: [burst(3)], initialize: [...thrown(1, 3, 0.2), life(0.03, 0.05), size(0.16, 0.3), colour('#ffd08a'), block('init.rotation', { angleMin: -180, angleMax: 180 })], update: [fade(0.5)], output: [block('output.billboard', { texture: 'glow', blend: 'additive' })] } },
   ]),
   effect('hit-stone', 'Hit: stone', 21, 3, [OUT], [dust(7, '#b9b2a6', 0.5, 0.42, 2.6), bits(9, '#8d877c', 0.006, 0.018, 4)]),
   effect('hit-wood', 'Hit: wood', 22, 3, [OUT], [dust(5, '#cdb48e', 0.38, 0.3, 2), bits(12, '#b88d58', 0.008, 0.024, 3.6)]),
-  effect('hit-metal', 'Hit: metal', 23, 3, [OUT], [sparks(16, 6), dust(2, '#9b9a98', 0.22, 0.24, 1.4), light('#ffb050', 2.5, 2.5, 0.07)]),
+  effect('hit-metal', 'Hit: metal', 23, 3, [OUT], [sparks(16, 6), dust(2, '#9b9a98', 0.22, 0.24, 1.4), light('#ffb050', 1.9, 2.5, 0.07)]),
   effect('hit-soft', 'Hit: cloth', 24, 3, [OUT], [dust(6, '#a99a7c', 0.45, 0.34, 1.6), bits(4, '#8e7f5e', 0.006, 0.014, 2)]),
 ];

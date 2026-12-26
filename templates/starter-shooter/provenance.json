@@ -1,6 +1,6 @@
 {
   "template": "starter-shooter",
   "generatedBy": "templates/starter-shooter/tools/build-assets.mts, templates/starter-shooter/tools/build-template.mts",
-  "note": "Every model, picture and sound is made by the first script (shapes built from numbers, pictures drawn, sounds computed; no recording, scan or drawing of anybody's), the setup by the second. The course and what is in it, the weapons and their movements are made up: they copy no real make. The character is the 2D starter's (templates/starter/provenance.json). Nothing here is third-party content.",
+  "note": "Every model, picture and sound is made by the first script (shapes built from numbers, pictures drawn, sounds computed; no recording, scan or drawing of anybody's), the setup by the second. The course and what is in it, the weapons, their movements and the player's are made up: they copy no real make and are no recording of anybody. The character is the 2D starter's (templates/starter/provenance.json). Nothing here is third-party content.",
   "assets": []
 }
