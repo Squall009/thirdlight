@@ -1,0 +1,6 @@
+{
+  "name": "Shooter starter",
+  "description": "A small first person shooter to play and take apart: a rifle, a pistol and a knife, a reticle that opens with your aim, leaning, crouching, lying down, and cover you fire over or round. A range, a doorway to lean round, boards to strike through and a yard that fires back. Its rules are scripts, yours to change.",
+  "picture": "picture.webp",
+  "requiredModules": []
+}

@@ -9,9 +9,9 @@
  * Two rules read it: an asset, prefab or sprite sheet a script names is not
  * deleted, and a script that names an asset or a sheet which is not loadable
  * (no address, no label) is a Problem, since a build ships only what scenes
- * reference and what is loadable.
+ * reference, what scripts' asset fields start with and what is loadable.
  */
-import { isLoadable, type ContentCatalogV4 } from '@thirdlight/project-model';
+import { behaviorStartAssets, isLoadable, type BehaviorRecord, type ContentCatalogV4 } from '@thirdlight/project-model';
 import type { ContentDocument } from '@thirdlight/commands';
 
 /** One script's text and where it is (for the messages). */
@@ -99,6 +99,8 @@ export interface ScriptNamedItem {
   readonly id: string;
   readonly kind: 'asset' | 'spritesheet';
   readonly loadable: boolean;
+  /** Some script has an asset field that starts with it: a build takes it along. */
+  readonly inField: boolean;
   /** The scripts that name it. */
   readonly scripts: readonly string[];
 }
@@ -110,8 +112,9 @@ export interface ScriptNamedItem {
  */
 export function scriptNamedItems(read: Read, content: ContentLike, cache?: Map<string, Set<string>>): ScriptNamedItem[] {
   type Record = { address?: string; labels?: readonly string[] };
-  const items = new Map<string, { kind: ScriptNamedItem['kind']; loadable: boolean; scripts: string[] }>();
-  const note = (id: string, kind: ScriptNamedItem['kind'], record: Record): void => void items.set(id, { kind, loadable: isLoadable(record), scripts: [] });
+  const items = new Map<string, { kind: ScriptNamedItem['kind']; loadable: boolean; inField: boolean; scripts: string[] }>();
+  const inFields = new Set(behaviorStartAssets(content.behaviors as readonly Pick<BehaviorRecord, 'declaration'>[]));
+  const note = (id: string, kind: ScriptNamedItem['kind'], record: Record): void => void items.set(id, { kind, loadable: isLoadable(record), inField: kind === 'asset' && inFields.has(id), scripts: [] });
   for (const s of (content as { spriteSheets?: readonly (Record & { sheetId: string })[] }).spriteSheets ?? []) note(s.sheetId, 'spritesheet', s);
   for (const a of content.assets as readonly (Record & { assetId: string })[]) note(a.assetId, 'asset', a);
   for (const s of scriptTexts(read, content)) {

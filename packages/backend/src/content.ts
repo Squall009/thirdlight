@@ -20,6 +20,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { performance } from 'node:perf_hooks';
 
 /** An instance set's copies (float32 each) and the inline bound of the buffer route. */
 const INSTANCES_MAX = MAX_INSTANCES;
@@ -140,14 +141,21 @@ export function commandErrorToSession(e: CommandError): SessionError {
 // ---- the injected compiler ----------------------------------------------------
 
 /**
+ * How long this thread has waited for others since it began: what a script's build is timed with. The bound is there for
+ * a build that never comes back; a save, an import or an undo this thread worked on in the meantime is no reason to
+ * refuse the script.
+ */
+const waitedMs = (): number => performance.eventLoopUtilization().idle;
+
+/**
  * Build the workspace-injected behavior-source compiler (`backend`
- * constructs the `behavior-build` compiler and injects it). The injected clock is the only time source the cooperative
- * compile bound uses; the compiler itself reads no clock.
+ * constructs the `behavior-build` compiler and injects it). The injected clocks are the only time sources its
+ * cooperative bounds use (`now`: a type check's); the compiler itself reads no clock.
  * The pinned module table travels with the instance, so the prepared manifest
  * records the host's actual pins.
  */
 export function createBehaviorCompilerPort(now: () => number, typeCheckWorker: URL | null = null): BehaviorCompiler {
-  const compiler = createBehaviorCompiler({ now });
+  const compiler = createBehaviorCompiler({ now, buildClock: waitedMs });
   if (typeCheckWorker === null || compiler.typeCheck === undefined) return compiler;
   // The type check runs on its worker thread (the compiler's own check is the fallback from source).
   const runner = createTypeCheckRunner(typeCheckWorker, compiler.typeCheck.bind(compiler));

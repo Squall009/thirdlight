@@ -446,14 +446,21 @@ describe('the 3D starters', () => {
       named: (n: string): { id: string; components: Record<string, any> } => entities.find((e) => e.name === n)!,
     };
   };
-  /** The one script a template brings: published, its source the readable file beside the setup, which compiles and type-checks. */
-  const expectScript = async (template: string, projectId: string, behaviorId: string, content: Record<string, any>): Promise<void> => {
-    expect(content['behaviors'].map((b: Record<string, any>) => [b['behaviorId'], b['source'] !== null])).toEqual([[behaviorId, true]]);
-    const text = readFileSync(join(REPO_ROOT, 'templates', template, 'setup', 'scripts', behaviorId, 'src', 'index.ts'), 'utf8');
-    const check = await fetch(`${base}/api/v1/projects/${projectId}/content/behaviors/source`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json', origin: AUTHORING_ORIGIN }, body: JSON.stringify({ check: true, behaviorId, container: { files: [{ path: 'src/index.ts', text }] } }) });
-    const checked = (await check.json()) as Record<string, any>;
-    expect(checked, JSON.stringify(checked).slice(0, 900)).toMatchObject({ compiled: true, typeChecked: true });
-    expect(content['behaviors'][0].source.sourceDigest).toBe(checked['sourceDigest']);
+  /** The scripts a template brings: published, their sources the readable files beside the setup, which compile and type-check. */
+  const expectScripts = async (template: string, projectId: string, content: Record<string, any>): Promise<void> => {
+    const setup = join(REPO_ROOT, 'templates', template, 'setup');
+    const there = readdirSync(join(setup, 'scripts')).sort();
+    const listed = readJson(join(setup, 'pack.json'))['scripts'] as { behaviorId: string; ownedTransforms?: string[] }[];
+    const published = new Map((content['behaviors'] as Record<string, any>[]).map((b) => [b['behaviorId'] as string, b['source'] as { sourceDigest: string } | null]));
+    expect([...published.keys()].sort()).toEqual(there);
+    for (const behaviorId of there) {
+      const text = readFileSync(join(setup, 'scripts', behaviorId, 'src', 'index.ts'), 'utf8');
+      const ownedTransforms = listed.find((l) => l.behaviorId === behaviorId)?.ownedTransforms;
+      const check = await fetch(`${base}/api/v1/projects/${projectId}/content/behaviors/source`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json', origin: AUTHORING_ORIGIN }, body: JSON.stringify({ check: true, behaviorId, container: { files: [{ path: 'src/index.ts', text }], ...(ownedTransforms !== undefined ? { ownedTransforms } : {}) } }) });
+      const checked = (await check.json()) as Record<string, any>;
+      expect(checked, `${behaviorId}: ${JSON.stringify(checked).slice(0, 900)}`).toMatchObject({ compiled: true, typeChecked: true });
+      expect(published.get(behaviorId)?.sourceDigest, behaviorId).toBe(checked['sourceDigest']);
+    }
   };
   /** How a starter leaves a new project: no problem to show, nothing to upgrade, nothing to undo. */
   const expectReady = async (template: string, projectId: string): Promise<void> => {
@@ -480,7 +487,7 @@ describe('the 3D starters', () => {
     expect(player.components['animator']).toMatchObject({ controller: 'walker' });
     expect(named('Follow camera').components['virtualCamera']).toMatchObject({ rig: 'follow', target: player.id });
     expect(player.components['behavior']).toMatchObject({ behaviorId: 'switch-movement' });
-    await expectScript('starter-motion', 'mo', 'switch-movement', content);
+    await expectScripts('starter-motion', 'mo', content);
     await expectReady('starter-motion', 'mo');
   }, 120000);
 
@@ -507,7 +514,41 @@ describe('the 3D starters', () => {
     const marks = Object.fromEntries(entities.filter((e) => e.components['climbable'] !== undefined).map((e) => [e.name, e.components['climbable']]));
     expect(marks).toMatchObject({ Fence: { ledges: false }, 'Low wall': {}, Terrace: { vault: false }, 'Tower sill': { vault: false }, 'Climbing wall': { walls: true, vault: false }, Lift: { vault: false }, Crate: {} });
     expect(marks).not.toHaveProperty('Tower');
-    await expectScript('starter-climb', 'cl', 'show-move', content);
+    await expectScripts('starter-climb', 'cl', content);
     await expectReady('starter-climb', 'cl');
+  }, 120000);
+
+  it('the shooter starter: its setup brings weapons held in the view with every movement their scripts ask for, its rules as scripts, and targets and guns as copies of prefabs', async () => {
+    const { listed, content, entities, named } = await madeFrom('starter-shooter', 'sh');
+    expect(listed).toMatchObject({ name: 'Shooter starter', packs: [] });
+    expect(listed.picture).toMatch(/^data:image\/webp;base64,/);
+    const [player, eyes] = [named('Player'), named('Eyes')];
+    expect(eyes.components['virtualCamera']).toMatchObject({ rig: 'firstPerson', target: player.id });
+    expect(player.components['controller']).toMatchObject({ faceView: true, crouch: true, prone: true });
+    // Every movement of a weapon is in its file, as long as the animator says, and has the moments its script waits for.
+    const asked = [...readFileSync(join(REPO_ROOT, 'templates', 'starter-shooter', 'setup', 'scripts', 'weapon', 'src', 'index.ts'), 'utf8').matchAll(/e\.name === '(\w+)'/g)].map((m) => m[1]!);
+    expect([...new Set(asked)].sort()).toEqual(['bolt', 'lands', 'magazineIn', 'magazineOut']);
+    for (const [slot, name] of ['Rifle', 'Pistol', 'Knife'].entries()) {
+      const id = name.toLowerCase();
+      const weapon = named(name);
+      expect(weapon.components['viewAttach'], name).toMatchObject({ camera: eyes.id });
+      expect(weapon.components['behavior'], name).toMatchObject({ behaviorId: 'weapon', values: { slot: slot + 1, player: player.id, eyes: eyes.id } });
+      const hands = content['animators'].find((a: { controllerId: string }) => a.controllerId === id) as { states: { motion: { clip: unknown } }[]; events: { name: string; clip: string; time: number }[] };
+      const drawn = clipsInGlb(readFileSync(join(REPO_ROOT, 'templates', 'starter-shooter', 'setup', 'assets', `${id}.glb`)));
+      expect(hands.states.map((s) => s.motion.clip), name).toEqual(drawn.map((c) => ({ assetId: id, ...c })));
+      const movements = name === 'Knife' ? ['Strike', 'StrikeBack'] : ['Fire1', 'Fire2', 'Fire3', 'FireLast', 'Reload', 'ReloadEmpty', 'Strike', 'Empty'];
+      expect(drawn.map((c) => c.clip), name).toEqual(expect.arrayContaining(['Idle', 'Draw', 'Stow', ...movements]));
+      expect([...new Set(hands.events.map((e) => e.name))].sort(), name).toEqual(name === 'Knife' ? ['lands'] : [...new Set(asked)].sort());
+      for (const e of hands.events) expect(e.time, `${name} ${e.clip} ${e.name}`).toBeLessThan(drawn.find((c) => c.clip === e.clip)!.duration);
+    }
+    // What is put down is copies of two prefabs, named and counted for their part of the course.
+    const groups = (behaviorId: string): string[] => entities.filter((e) => e.components['behavior']?.behaviorId === behaviorId).map((e) => String(e.components['behavior'].values.group)).sort();
+    expect(groups('target')).toEqual([...Array<string>(5).fill('range'), ...Array<string>(7).fill('yard')]);
+    expect(groups('sentry')).toEqual(['sentries', 'sentries', 'yard', 'yard', 'yard']);
+    expect((content['prefabs'] as { prefabId: string }[]).map((p) => p.prefabId).sort()).toEqual(['board-left', 'board-right', 'bullet-hole', 'target', 'training-gun']);
+    for (const name of ['Target 1', 'Target 5, moving', 'Pop-up 7', 'Training gun 5']) expect(named(name), name).toBeDefined();
+    expect((content['libraries'] ?? content['scriptLibraries']).map((l: Record<string, any>) => l['libraryId'])).toEqual(['combat']);
+    await expectScripts('starter-shooter', 'sh', content);
+    await expectReady('starter-shooter', 'sh');
   }, 120000);
 });

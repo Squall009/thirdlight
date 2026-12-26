@@ -286,8 +286,11 @@ goes into a prefab ([Prefabs](../concepts/prefabs.md#what-can-be-in-a-prefab)).
   object carrying that script — placed in the editor or spawned — may then
   write its own transform and pose with `ctx.emit({ kind: "transform",
   entityId: ctx.entityId, position: { x } })` in the transform phase (never
-  another object's; not on the camera or an object with a collider or the
-  player controller). A mover or a patrol component moves objects too.
+  another object's; not on the camera, the player controller or a mover's
+  object with a collider). Its collider goes along and pushes characters as
+  a mover does. To turn an object where it is, emit `{ kind: "pose",
+  entityId: ctx.entityId, quaternion: [x, y, z, w] }`. A mover or a patrol
+  component moves objects too.
 
 `tl_game_observe` reports `spawned: { count, ids }` (the first 64 ids). Play
 and the export carry the project's prefabs with the game.

@@ -134,7 +134,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
   // The missing asset files (read at the first problems query and after each file check or asset change).
   const missingFiles = createMissingFiles({ service, recordProblem: as('workspace'), logStartup, closed });
   // Scripts that name an asset that is not loadable (checked on load and after a change that can matter).
-  const scriptNames = createScriptNameChecker({ service, recordProblem: as('compile'), logStartup, closed });
+  const scriptNames = createScriptNameChecker({ service, recordProblem: as('compile'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
   // Voxel kits against the case catalogue, their meshes' files and (opted in) the draft trim layout.
   const voxelKitProblems = createVoxelKitProblemChecker({ service, recordProblem: as('workspace'), logStartup, closed });
   // Material seams both materials' kits dress (no winner rule): the two materials and a place, until one kit leaves the slot.

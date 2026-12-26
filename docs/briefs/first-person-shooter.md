@@ -16,7 +16,7 @@ the reticle, enemies, melee, scores) is the sample's own, in scripts a user can 
 | Even walking | one to three steps of a hundred on flat ground came out short, the height wavered by millimetres (a ramp by a centimetre), and along a wall it jumped by up to 15 mm: a camera at the eyes shows all of it | a walk over a floor or a ramp keeps its pace and its height, and its distance from a wall (part 2) |
 | The weapon in the hands | an object can hang on another object's bone, never on the view | an object held in the view, with its own field of view, never cutting into a wall, placed by eye in the Scene view (part 3) |
 | A template that is a game | templates bring models, textures and worlds; no scripts, no sounds | templates bring scripts (with motion matching, 2026-12-26) and sounds (part 4) |
-| Shots, ricochet marks, sparks, hit points, sounds, a HUD | all there: rays, `ctx.health`, decals, effects, audio, UI documents | used by the sample (part 5) |
+| Shots, ricochet marks, sparks, hit points, sounds, a HUD | all there: rays, `ctx.health`, decals, effects, audio, UI documents | used by the sample's scripts (part 5) |
 
 ## Parts, one pull request each
 
@@ -30,10 +30,13 @@ the reticle, enemies, melee, scores) is the sample's own, in scripts a user can 
    its front reaches into one.
 4. **Templates with sounds.** A template's scripts arrive as readable sources, already trusted (the engine ships them),
    and publish like the user's own; its sounds beside them.
-5. **The sample.** A small training ground: a yard with cover, a crawl gap, corners to lean round, targets and enemies
-   that use cover; a rifle and a pistol with their own spread, recoil and magazines, a knife; a reticle that opens
-   with the spread and marks a hit; a HUD; sounds and effects made by script, nothing downloaded.
-6. **The manual** page on how it is made, and pictures looked at.
+5. **The sample**, the template **Shooter starter**: a training course (range, low opening and crawl way, a doorway to
+   lean round, boards to break, a yard with cover), steel targets and guns that fire back; a rifle and a pistol with
+   their own spread, recoil and magazines, a knife; a reticle that opens with the spread and marks a hit; a HUD, a
+   result; sounds, models and effects made by script, nothing downloaded. With its manual page and its test: a player
+   that sees and presses goes through it from the start to the end, in the page and in the worker.
+6. **Guards that use cover**: figures that walk from cover to cover, look over it and fire; and the player's own
+   shadow crouched and lying down (it stands upright until then).
 
 ## Choices
 
@@ -50,3 +53,14 @@ the reticle, enemies, melee, scores) is the sample's own, in scripts a user can 
   camera, a cutscene or another player still sees it.
 - **Hitscan in the sample's scripts.** Bullets as rays need nothing new. Slow projectiles are copies the pool already
   makes.
+- **Cover is found, not marked.** Rays from the eyes tell whether something wide enough stands close ahead and whether
+  the way over it or round it is free. Whoever builds a level places walls and crates and is done.
+- **Guns, not people, in the first version.** They show sight, bursts, hit zones and being shot at without a character
+  that needs a behaviour of its own; the guards come after them.
+- **No light baked into the template.** It would be wrong with the first thing moved; at medium and high the scene
+  lights itself.
+
+## Not verified
+
+Looked at in pictures from a software renderer at low, medium and high. Nobody has played it on a real screen yet: how
+it feels (mouse speed, recoil, how hard the guns are), how it sounds, and what it costs a real graphics card are open.
