@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_QUALITY_LEVELS, levelLighting, resolveVoxelWorld } from '@thirdlight/project-model';
 
 import { BATCH_KEY, createAutoBatcher } from './batching';
-import { checkStaticCasters, StaticMapSchedule } from './cached-shadow';
+import { checkStaticCasters, StaticMapSchedule } from './cached-shadow-schedule';
 import type { SceneAdapterModels } from './models';
 import { PartFades } from './part-fades';
 import { RenderGraph } from './render-graph';

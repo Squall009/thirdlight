@@ -54,6 +54,7 @@ import { DECAL_FADE, DECAL_LAYERS_ALL } from '@thirdlight/project-model';
 import { DECAL_HASH, DECAL_ROW_TEXELS, DECAL_TEXTURE_WIDTH } from './decal-index';
 import { decalProgramsOf } from './decal-programs';
 import type { N } from './effects-tsl';
+import { heldSightOf } from './held-sight';
 import { isLit } from './local-lights';
 import { MaterialVariants, renderCallOf } from './material-variant';
 import { NO_FIXED_NODES_KEY } from './observer-refresh';
@@ -76,8 +77,9 @@ export const DECAL_LAYERS_KEY = '__tlDecalLayers';
  */
 export const DECAL_SURFACE_KEY = '__tlDecalSurface';
 
-/** The decal layers a drawable is in. */
+/** The decal layers a drawable is in (held in the view: none, a mark on a wall does not run over what is held before it). */
 export function objectDecalLayers(o: THREE.Object3D): number {
+  if (heldSightOf(o) !== undefined) return 0;
   const v = o.userData[DECAL_LAYERS_KEY] as number | undefined;
   if (v !== undefined) return v;
   return (o as THREE.SkinnedMesh).isSkinnedMesh === true ? 0 : DECAL_LAYERS_ALL;

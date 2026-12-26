@@ -10,7 +10,8 @@
  *    neighbours take turns with the points of one spiral;
  * 4. *even* (half size): each 3 × 3 averaged, so every pixel has them all;
  * 5. *picture* (full size): each pixel between its layers. One that always stays sharp (a sprite marked so,
- *    `sprite-mark.ts`) takes none of them; where something blurred stands before it, it gathers that by itself.
+ *    `sprite-mark.ts`; what is held in the view, before which nothing stands) takes none of them; where something
+ *    blurred stands before it, it gathers that by itself.
  *
  * A stage of the engine's own because three's takes every pixel round one that is blurred: the colours of what is
  * sharp run out of it as a halo.
@@ -43,6 +44,7 @@ import {
 } from './dof-gather';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS as O } from './field-ops';
+import { isHeldDepth } from './held-draws';
 import { drawIntoOwnTarget } from './own-target-draw';
 import { drawInPart, partTexture, type PictureRooms, type ScenePicture, type TargetRoom } from './picture-part';
 import { staysSharp } from './sprite-mark';
@@ -153,12 +155,13 @@ export function buildDof(inputs: DofInputs): DofStage {
 
   const pixelAt = (texel: N): DofPixel<N, N> => {
     const c = color.load(ivec2(texel)).toVar();
+    const d = depth.load(ivec2(texel)).x.toVar();
     return {
       // Nothing endless goes into an average.
       rgb: clamp(c.rgb, 0, DOF_FAR_AWAY),
       alpha: clamp(c.a, 0, 1),
-      at: perspectiveDepthToViewZ(depth.load(ivec2(texel)).x, picture._cameraNear, picture._cameraFar).negate().toVar(),
-      keeps: inputs.pictures ? staysSharp(scene.load(ivec2(texel)).a).toVar() : TSL.bool(false),
+      at: perspectiveDepthToViewZ(d, picture._cameraNear, picture._cameraFar).negate().toVar(),
+      keeps: (inputs.pictures ? isHeldDepth(d, picture).or(staysSharp(scene.load(ivec2(texel)).a)) : isHeldDepth(d, picture)).toVar(),
     };
   };
   /** The texel of the source `at` a place over it, and what it is. */
@@ -263,7 +266,7 @@ export function buildDof(inputs: DofInputs): DofStage {
         const { rgb, alpha } = dofShown(O, p, sumOf(near), sumOf(far), lens);
         out.assign(vec4(rgb, alpha));
       };
-      if (!inputs.pictures) return void blurred();
+      if (!inputs.pictures) return void If(p.keeps.not(), blurred);
       If(p.keeps, () => {
         If(about.z.lessThan(p.at.sub(DOF_BEFORE.from)), () => {
           // What stands before it is nearer than the focus, or blurs less than it would itself.

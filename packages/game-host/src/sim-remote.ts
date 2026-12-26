@@ -30,7 +30,7 @@
  */
 import { DrawClock } from './draw-clock';
 import { debugCallRefusal, ENGINE_DEBUG_COMMANDS, FramePacer, frameRateCapOf, projectFrameRateCap, validateAssetAnswers, validateDebugCommandCall, validateSaveEvents, type AssetHandleAnswer, type SaveEvent, type SplineSimData } from '@thirdlight/runtime';
-import { cameraBlendOf, engineStatsReportOf, fixedStepHzOf, interpolateCameraPose, uiViewOf, validateDialogueInput, validateUiEvent, type DialogueInputRecord, type NetMessageLogView, type VoxelWorldObservation } from '@thirdlight/runtime';
+import { cameraBlendOf, engineStatsReportOf, fixedStepHzOf, interpolateCameraPose, uiViewOf, validateDialogueInput, validateUiEvent, type DialogueInputRecord, type DrawnLens, type NetMessageLogView, type VoxelWorldObservation } from '@thirdlight/runtime';
 import type {
   UiEventRecord,
   UiOutput,
@@ -485,7 +485,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
   // ---- the mirror runtime ------------------------------------------------------
 
   const position: number[] = [0, 0, 0];
-  const camLens = { fovY: 60, near: 0.1, far: 100, letterbox: 0 };
+  const camLens: DrawnLens = { fovY: 60, near: 0.1, far: 100, letterbox: 0 };
   const rotation: number[] = [0, 0, 0, 1];
   const scale: number[] = [1, 1, 1];
   const readAt = (i: number): void => mirror.readRow(i, position, rotation, scale);

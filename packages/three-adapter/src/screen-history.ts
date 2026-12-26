@@ -25,6 +25,7 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
 import type { N } from './effects-tsl';
+import { isHeldDraw } from './held-sight';
 import { decalDrawOf } from './mesh-decals';
 import { drawInPart, partTexture, PicturePart, type ScenePicture, type TargetRoom } from './picture-part';
 import { inRehearsal } from './stack-rehearsal';
@@ -146,9 +147,12 @@ export class ScreenHistoryLight extends THREE.Light {
  */
 export const NO_SCREEN_HISTORY_KEY = '__tlNoScreenHistory';
 
-/** Whether a build takes a screen history (opaque materials and mesh decals). */
+/**
+ * Whether a build takes a screen history (opaque materials and mesh decals). What is held in the view takes none: its
+ * depth is not its distance (held-draws.ts), so what the screen says is around it is not.
+ */
 export function takesScreenHistory(builder: N): boolean {
-  if (builder.material?.userData?.[NO_SCREEN_HISTORY_KEY] === true) return false;
+  if (builder.material?.userData?.[NO_SCREEN_HISTORY_KEY] === true || isHeldDraw(builder.material)) return false;
   return !(builder.material?.transparent === true && decalDrawOf(builder.material) === null);
 }
 

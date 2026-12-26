@@ -5,16 +5,18 @@
  * the timeline tab's scrub preview — the bound objects at the timeline's
  * time (the runtime's own evaluation, `evaluateTimelineAt`), what their
  * sprites show there (`scene-sprites.ts`) and the live camera's frustum.
- * Presentation only: nothing is written to the project. The game's aspect and
- * the project's lens shape the frustums.
+ * What is held in a camera's view is drawn where that camera holds it
+ * (`held-places.ts`). Presentation only: nothing is written to the project. The
+ * game's aspect and the project's lens shape the frustums.
  *
  * Browser-only (three.js).
  */
 import type { TimelineAsset } from '@thirdlight/project-model';
 import * as THREE from 'three';
-import { VIEW_LENS_DEFAULTS } from '@thirdlight/runtime';
+import { VIEW_LENS_DEFAULTS, type CameraPose } from '@thirdlight/runtime';
 import type { ProjectedEntity } from '../session/projection';
-import { virtualCameraPreviews } from './camera-previews';
+import { cameraLiveAtStart, virtualCameraPreviews } from './camera-previews';
+import { HeldPlaces } from './held-places';
 import type { SceneSource } from './scene-source';
 
 /** The game's aspect before the Scene view is told one (16:9, the common screen shape). */
@@ -33,6 +35,8 @@ export interface CameraOverlayHost {
   readonly selectedId: () => string | null;
   /** The gizmo drags this entity now (its drawn transform is the drag's). */
   readonly dragged: (id: string) => boolean;
+  /** It is drawn where a released drag left it, until what the drag stored is here. */
+  readonly settling: (id: string) => boolean;
   readonly requestRender: () => void;
 }
 
@@ -44,20 +48,24 @@ export class CameraOverlay {
   private gameAspect = DEFAULT_GAME_ASPECT;
   /** The project's lens (its camera settings; the engine defaults until the project's arrive). */
   private viewLens: { fovY: number; near: number; far: number } = { ...VIEW_LENS_DEFAULTS };
+  /** What is held in a camera's view, before it. */
+  readonly held: HeldPlaces;
 
-  constructor(private readonly host: CameraOverlayHost) {}
+  constructor(private readonly host: CameraOverlayHost) {
+    this.held = new HeldPlaces({ entity: (id) => host.synced.get(id), localOf: (id) => host.source.localOf(id) });
+  }
 
   /** A timeline scrub preview is shown. */
   get scrubbing(): boolean {
     return this.timeline !== null;
   }
 
-  /** The timeline preview draws this entity (it keeps its override). */
+  /** The timeline preview or a camera's view places this entity (it keeps its override). */
   previews(id: string): boolean {
-    return this.timelinePreviewed.has(id);
+    return this.timelinePreviewed.has(id) || this.held.has(id);
   }
 
-  /** The virtual cameras' previews, made again from the entities. */
+  /** The virtual cameras' previews and what is held in their views, made again from the entities. */
   syncCameras(entities: readonly ProjectedEntity[]): void {
     for (const c of [...this.vcamPreviews.children]) {
       this.vcamPreviews.remove(c);
@@ -69,18 +77,23 @@ export class CameraOverlay {
       this.vcamPreviews.name = 'virtual-camera-previews';
       this.host.overlay.add(this.vcamPreviews);
     }
-    const selected = this.host.selectedId();
-    for (const v of previews) {
-      v.lines.visible = selected === v.id;
-      this.vcamPreviews.add(v.lines);
-    }
+    for (const v of previews) this.vcamPreviews.add(v.lines);
+    this.placeHeld(entities, new Map(previews.map((v) => [v.id, v.pose])));
     this.showSelected();
   }
 
-  /** The selected virtual camera's preview shows (`data-virtual-camera` says which). */
+  /** Draw what is held in a camera's view where the camera at its pose has it. */
+  private placeHeld(entities: readonly ProjectedEntity[], poses: ReadonlyMap<string, CameraPose>): void {
+    const { source, dragged, settling } = this.host;
+    for (const id of this.held.sync(entities, poses, () => cameraLiveAtStart(entities))) source.setOverride(id, null);
+    for (const id of this.held.ids()) if (!dragged(id) && !settling(id)) source.setOverride(id, this.held.localOf(id));
+  }
+
+  /** The preview of the selected virtual camera, or of the one that holds the selected object, shows (`data-virtual-camera` says which). */
   showSelected(): void {
     let shown: unknown = null;
-    const selected = this.host.selectedId();
+    const chosen = this.host.selectedId();
+    const selected = chosen === null ? null : (this.held.cameraOf(chosen) ?? chosen);
     for (const c of this.vcamPreviews.children) {
       const on = c.userData['virtualCameraFrustum']?.id === selected;
       c.visible = on;
@@ -114,7 +127,7 @@ export class CameraOverlay {
   /** Draw the scrub preview over the synced transforms again. */
   applyTimeline(): void {
     const { source, root } = this.host;
-    for (const id of this.timelinePreviewed) if (!this.host.dragged(id)) source.setOverride(id, null);
+    for (const id of this.timelinePreviewed) if (!this.host.dragged(id)) source.setOverride(id, this.held.localOf(id));
     this.timelinePreviewed.clear();
     if (this.timelineFrustum !== null) {
       this.timelineFrustum.removeFromParent();

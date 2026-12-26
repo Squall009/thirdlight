@@ -75,7 +75,7 @@ import { randomSeedOf } from './random';
 import { AudioMixer, type AudioCommand } from './audio-mixer';
 import { createScriptAudio } from './script-audio';
 import { DialogueRunner, type DialogueInputRecord } from './dialogue';
-import { cameraBlendOf, type CameraViewInfo } from './camera-brain';
+import { cameraBlendOf, type CameraViewInfo, type DrawnLens } from './camera-brain';
 import { cameraPhysics } from './camera-physics';
 import { isUndrawnBody } from './voxel-world-host';
 import { RuntimeViews } from './views';
@@ -445,6 +445,9 @@ export class RuntimeInstance implements Runtime {
       capsuleOf: (id) => this.controllers.capsuleNow(id),
       moved: (id) => this.chars.placement.of(id)?.moved ?? null,
       ridersOf: (id) => this.sockets.ridersOf(id),
+      placeInWorld: (id, world) => this.sockets.placeInWorld(id, world),
+      worldMatrix: (id, out) => this.sockets.worldMatrix(id, out),
+      heldPlaces: () => this.entityAccess.heldPlaces(),
       warn: (message) => this.faults.log('thirdlight.runtime:camera', 'warn', message),
     }, seeThroughSettingsOfProject(args.settings));
     this.views.add(args.initialEntities);
@@ -804,10 +807,11 @@ export class RuntimeInstance implements Runtime {
 
   /**
    * Entities hidden (collected collectibles, ctx.game.setVisible; the renderer hides them).
-   * With the objects scripts switched off (and their children), which are not drawn either.
+   * With the objects scripts switched off (and their children) and those held in a view that is not on screen, which
+   * are not drawn either.
    */
   hiddenEntities(): ReadonlySet<string> {
-    const off = this.entityAccess.inactive();
+    const off = this.views.held.hiddenWith(this.entityAccess.inactive());
     return this.blocks?.hiddenWith(off) ?? off;
   }
 
@@ -1044,13 +1048,13 @@ export class RuntimeInstance implements Runtime {
    * transforms (`position`, `rotation` written; its lens returned; the base
    * pose before the brain's first step), or null for an unknown view.
    */
-  readCameraView(position: number[], rotation: number[], view?: string): { fovY: number; near: number; far: number; letterbox: number } | null {
+  readCameraView(position: number[], rotation: number[], view?: string): DrawnLens | null {
     if (this.sim.stateName === 'disposed') return null;
     return this.views.readInterpolated(this.sim.stateName === 'failed' ? 1 : cameraBlendOf(this.frame.clock.alpha), position, rotation, view);
   }
 
   /** `readCameraView` at a given alpha between the last two steps (0 the step before, 1 the last; a failed runtime reads its last step). */
-  readCameraViewAt(alpha: number, position: number[], rotation: number[], view?: string): { fovY: number; near: number; far: number; letterbox: number } | null {
+  readCameraViewAt(alpha: number, position: number[], rotation: number[], view?: string): DrawnLens | null {
     if (this.sim.stateName === 'disposed') return null;
     return this.views.readInterpolated(this.sim.stateName === 'failed' ? 1 : alpha, position, rotation, view);
   }
@@ -1312,6 +1316,7 @@ export class RuntimeInstance implements Runtime {
     this.animators.step();
     // Attached entities follow their nodes (posed by the animators just stepped).
     if (this.sockets.active) this.sockets.resolve(null);
+    this.views.carry();
     P.end(S.animation);
     // What changed after the physics phase collides from the next step.
     this.splines.flush(this.sim.physics3d);
@@ -1486,6 +1491,7 @@ export class RuntimeInstance implements Runtime {
       this.sockets.resolve(this.sim.committed);
       this.chars.bodies.settle(this.sim.committed);
     }
+    this.views.carry();
     P.end(S.animation);
     // The step's scene requests commit with it.
     this.scenes.commitStep();

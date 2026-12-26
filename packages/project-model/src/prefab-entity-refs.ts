@@ -17,6 +17,7 @@ export const COMPONENT_ENTITY_REFS: readonly string[] = Object.freeze([
   'virtualCamera/path',
   'cameraRegion/camera',
   'socketAttach/target',
+  'viewAttach/camera',
   'animator/lookAt/target',
   'trigger/sceneTransition/spawn',
   'blockFootprint/layer',

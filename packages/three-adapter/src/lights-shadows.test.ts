@@ -10,7 +10,7 @@ import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_QUALITY_LEVELS, levelLighting } from '@thirdlight/project-model';
 
-import type { StaticMapSchedule } from './cached-shadow';
+import type { StaticMapSchedule } from './cached-shadow-schedule';
 import { isLayeredLight } from './light-layers';
 import { createSceneLights } from './lights-shadows';
 import { StaticShadowRevision } from './shadow-casters';

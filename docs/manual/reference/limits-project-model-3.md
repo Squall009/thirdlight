@@ -248,6 +248,13 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-vertex-paint-limits"></a>`VERTEX_PAINT_LIMITS` | `{"meshKey":512,"vertices":4000000,"along":400000,"across":4000}` | What one painted mesh and one path's paint grid may hold: a mesh's name, its vertices (as many as a model read decodes, so any mesh the engine draws can be painted), and a path grid's points along and across its path. Bounds of one record, not a cap on painted objects. |
 
+<a id="limits-project-model--view-attach"></a>
+## `view-attach.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-view-attach-limits"></a>`VIEW_ATTACH_LIMITS` | `{"offset":100,"scaleMin":0.001,"scaleMax":1000,"fovY":{"min":1,"max":179}}` | Engine limits: within 100 m of the camera (a cockpit's walls, a sign across the view; what is farther belongs to the scene); a scale as a socket's; a field of view as a camera's. |
+
 <a id="limits-project-model--voxel-fluid"></a>
 ## `voxel-fluid.ts`
 
@@ -270,10 +277,3 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | Constant | Value | What it is |
 |---|---|---|
 | <a id="limit-voxel-material-limits"></a>`VOXEL_MATERIAL_LIMITS` | `{"idMin":1,"idMax":4095,"tileMetresMin":0.5,"tileMetresMax":64,"heightDepthMax":0.25,"heightDepthDefault":0.02,"blendMetresMax":0.5,"blendMetresDefault":0.25,"gasColorDefault":"#ffffff","gasDensityDefault":0.5,"gasDensityMax":8,"gasLitDefault":1,"gasGlowMax":4,"gasNoiseMetresMin":0.5,"gasNoiseMetresMax":64,"gasRegrowSecondsMin":0.5,"gasRegrowSecondsMax":600,"gasRegrowSecondsDefault":4}` |  |
-
-<a id="limits-project-model--voxel-pool-size"></a>
-## `voxel-pool-size.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-voxel-pool-max-layers"></a>`VOXEL_POOL_MAX_LAYERS` | `256` | The array layers a voxel material pool asks for at most where the device says nothing (WebGPU's default limit). |

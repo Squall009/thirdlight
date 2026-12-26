@@ -8,7 +8,8 @@ import * as THREE from 'three';
 import { RenderTarget, WebGPUCoordinateSystem } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
-import { CachedShadowNode, snapToLightGrid, StaticMapSchedule, staticShadowSize, type StaticReachMode } from './cached-shadow';
+import { CachedShadowNode, staticShadowSize, type StaticReachMode } from './cached-shadow';
+import { snapToLightGrid, StaticMapSchedule } from './cached-shadow-schedule';
 import { StaticShadowRevision } from './shadow-casters';
 import { wgslRenderer } from './test-wgsl';
 

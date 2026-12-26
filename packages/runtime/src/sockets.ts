@@ -79,8 +79,9 @@ export class SocketSystem {
   private readonly authored = new Map<string, Authored>();
   private readonly live = new Map<string, Attachment>();
   private listCache: readonly SocketAttachment[] | null = Object.freeze([]);
-  /** The last answer of {@link ridersOf}. */
-  private riders: { readonly list: readonly SocketAttachment[]; readonly of: string; readonly ids: readonly string[] } | null = null;
+  /** The answers of {@link ridersOf} for the list they were made from. */
+  private readonly riders = new Map<string, readonly string[]>();
+  private ridersOfList: readonly SocketAttachment[] | null = null;
   private readonly warned = new Set<string>();
   // Scratch (no allocation per step).
   private readonly mA = mat4();
@@ -150,19 +151,27 @@ export class SocketSystem {
     return this.listCache;
   }
 
-  /** What rides on an entity's sockets, and on theirs (empty: nothing; the same array while nothing changes and the same entity is asked about). */
+  /** What rides on the sockets of an entity and of all below it, and on theirs (empty: nothing; the same array while nothing changes). */
   ridersOf(entityId: string): readonly string[] {
     const list = this.list();
-    const was = this.riders;
-    if (was !== null && was.list === list && was.of === entityId) return was.ids;
+    if (this.ridersOfList !== list) {
+      this.riders.clear();
+      this.ridersOfList = list;
+    }
+    const known = this.riders.get(entityId);
+    if (known !== undefined) return known;
     const ids: string[] = [];
+    const carried = (id: string): boolean => {
+      for (let cur: string | null | undefined = id, guard = 0; cur !== null && cur !== undefined && guard < 64; cur = this.host.parentOf(cur), guard += 1) if (cur === entityId || ids.includes(cur)) return true;
+      return false;
+    };
     // An attachment may name a target attached after it: again until nothing joins.
     for (let before = -1; before !== ids.length; ) {
       before = ids.length;
-      for (const a of list) if ((a.target === entityId || ids.includes(a.target)) && !ids.includes(a.entityId)) ids.push(a.entityId);
+      for (const a of list) if (!ids.includes(a.entityId) && carried(a.target)) ids.push(a.entityId);
     }
-    this.riders = { list, of: entityId, ids: Object.freeze(ids) };
-    return this.riders.ids;
+    this.riders.set(entityId, Object.freeze(ids));
+    return ids;
   }
 
   attachedTo(entityId: string): SocketAttachment | null {
@@ -289,21 +298,28 @@ export class SocketSystem {
     }
     // desired world = targetWorld · node · offset
     mulMat4(this.mA, this.mC, a.offset);
-    const parent = this.host.parentOf(a.entityId);
-    if (parent !== null && parent !== undefined && this.worldMatrix(parent, this.mB)) {
-      invertMat4(this.mC, this.mB);
-      mulMat4(this.mB, this.mC, this.mA);
-      decomposeMat4(this.mB, this.tP, this.tR, this.tS);
-    } else decomposeMat4(this.mA, this.tP, this.tR, this.tS);
-    for (let k = 0; k < 3; k += 1) cur.position[k] = this.tP[k]!;
-    for (let k = 0; k < 4; k += 1) cur.rotation[k] = this.tR[k]!;
-    for (let k = 0; k < 3; k += 1) cur.scale[k] = this.tS[k]!;
+    this.placeInWorld(a.entityId, this.mA);
     const m = mirror?.get(a.entityId);
     if (m !== undefined) {
       for (let k = 0; k < 3; k += 1) m.position[k] = cur.position[k]!;
       for (let k = 0; k < 4; k += 1) m.rotation[k] = cur.rotation[k]!;
       for (let k = 0; k < 3; k += 1) m.scale[k] = cur.scale[k]!;
     }
+  }
+
+  /** Write an entity's own transform (relative to its parent) so that it stands at `world`. */
+  placeInWorld(id: string, world: Mat4): void {
+    const cur = this.host.curr.get(id);
+    if (cur === undefined) return;
+    const parent = this.host.parentOf(id);
+    if (parent !== null && parent !== undefined && this.worldMatrix(parent, this.mB)) {
+      invertMat4(this.mC, this.mB);
+      mulMat4(this.mB, this.mC, world);
+      decomposeMat4(this.mB, this.tP, this.tR, this.tS);
+    } else decomposeMat4(world, this.tP, this.tR, this.tS);
+    for (let k = 0; k < 3; k += 1) cur.position[k] = this.tP[k]!;
+    for (let k = 0; k < 4; k += 1) cur.rotation[k] = this.tR[k]!;
+    for (let k = 0; k < 3; k += 1) cur.scale[k] = this.tS[k]!;
   }
 
   /** targetWorld · node into `out` (false: something is missing). */
