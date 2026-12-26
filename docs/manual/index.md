@@ -77,6 +77,7 @@ use and why.
   - [Saves](guides/saves.md)
   - [Climbing and parkour: ledges, walls, obstacles](features/climbing.md)
   - [A level to climb](guides/climbing.md)
+  - [A street full of people: who is bumped into and how they show it](guides/street.md)
   - [A first person shooter: the Shooter starter, how it works, how to change it](guides/first-person-shooter.md)
   - [Input and rebinding](guides/input.md)
   - [Local co-op players](guides/co-op.md)

@@ -12,6 +12,7 @@
 import type { Body, Foot, Hand } from './body.mts';
 import type { BodyClip } from './clip-file.mts';
 import { numbers, places, still, type Track } from './keys.mts';
+import { bodyOf, eased, flipped, mirrored, side, wave, wrap } from './poses.mts';
 import { mix, type Vec3 } from '../../starter-motion/tools/math.mts';
 
 export type ClimbClip = BodyClip;
@@ -20,52 +21,11 @@ export type ClimbClip = BodyClip;
 export const HANG: Vec3 = [0, -1.15, -0.33];
 export const BESIDE: Vec3 = [0, 0, -0.33];
 
-interface Rig {
-  readonly hips: Track<Vec3>;
-  readonly pelvis?: Track<Vec3>;
-  readonly back?: Track<Vec3>;
-  readonly head?: Track<Vec3>;
-  readonly hands: readonly [Track<Hand>, Track<Hand>];
-  readonly feet: readonly [Track<Foot>, Track<Foot>];
-}
-
-const NONE: Track<Vec3> = still([0, 0, 0]);
-const bodyOf = (r: Rig): Track<Body> => (t) => ({
-  hips: r.hips(t),
-  pelvis: (r.pelvis ?? NONE)(t),
-  back: (r.back ?? NONE)(t),
-  head: (r.head ?? NONE)(t),
-  hands: [r.hands[0](t), r.hands[1](t)],
-  feet: [r.feet[0](t), r.feet[1](t)],
-});
-
-const mirrored = ([x, y, z]: Vec3): Vec3 => [-x, y, z];
-/** The same clip with left and right changed. */
-export function flipped(c: ClimbClip, name: string): ClimbClip {
-  const turn = ([nod, yaw, lean]: Vec3): Vec3 => [nod, -yaw, -lean];
-  const hand = (h: Hand): Hand => ({ at: mirrored(h.at), fingers: mirrored(h.fingers), palm: mirrored(h.palm), elbow: mirrored(h.elbow) });
-  const foot = (f: Foot): Foot => ({ at: mirrored(f.at), turn: turn(f.turn), toes: f.toes, knee: mirrored(f.knee) });
-  return {
-    ...c,
-    name,
-    origin: (t) => mirrored(c.origin(t)),
-    body: (t) => {
-      const b = c.body(t);
-      return { hips: mirrored(b.hips), pelvis: turn(b.pelvis), back: turn(b.back), head: turn(b.head), hands: [hand(b.hands[1]), hand(b.hands[0])], feet: [foot(b.feet[1]), foot(b.feet[0])] };
-    },
-  };
-}
-
-const wave = (t: number, by = 0): number => Math.sin(2 * Math.PI * (t + by));
-const eased = (u: number): number => u * u * (3 - 2 * u);
-const wrap = (t: number): number => t - Math.floor(t);
-
 /** Fingers over an edge, the palm on its front. */
 const OVER_EDGE = { fingers: [0, 0.62, 0.78] as Vec3, palm: [0, -0.78, 0.62] as Vec3 };
 const HANG_ELBOW: Vec3 = [0.75, -0.55, -0.35];
 const HOLD_X = 0.25;
 const HOLD: Vec3 = [HOLD_X, -0.055, -0.05];
-const side = (s: 0 | 1, v: Vec3): Vec3 => (s === 0 ? v : mirrored(v));
 
 // ---- hanging -----------------------------------------------------------------------------
 
@@ -625,7 +585,7 @@ const jumpUp: ClimbClip = {
   name: 'Jump up',
   seconds: 0.4,
   loop: false,
-  origin: NONE,
+  origin: still([0, 0, 0]),
   body: bodyOf({
     hips: places([
       [0, [0, -0.2, -0.06]],
@@ -701,7 +661,7 @@ function leap(name: string, left: number): ClimbClip {
     name,
     seconds: 0.4,
     loop: false,
-    origin: NONE,
+    origin: still([0, 0, 0]),
     body: bodyOf({
       hips: places([
         [0, HUNG_HIPS],

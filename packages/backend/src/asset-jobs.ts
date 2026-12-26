@@ -16,7 +16,7 @@ import { randomBytes } from 'node:crypto';
 
 import { AUDIO_TOOLCHAIN, FONT_TOOLCHAIN, IMAGE_TOOLCHAIN, M2_GLTF_TOOLCHAIN, imageDimensions, loadMeshSimplifier, type ImportJobPort } from '@thirdlight/asset-pipeline';
 import { MAX_CONVERTED_SOURCE_BYTES, MAX_IMPORT_BYTES } from '@thirdlight/project-model/limits';
-import { holdsImported, importedFile, importKeyOfConverted, keepHeader, keepImported, keptHeader, keptImported, modelBricksBlob, modelBricksKey, propStampBlob, propStampKey, readGameFolderFile, readWholeFile, sha256HexNative, writeNewGameFile, type HashedFile, type ImportKey, type ImportPlace, type ReadFile, type StampImageDecode } from '@thirdlight/workspace/import-files';
+import { heldFile, holdsImported, importedFile, importKeyOfConverted, keepHeader, keepImported, keptHeader, keptImported, modelBricksBlob, modelBricksKey, propStampBlob, propStampKey, readGameFolderFile, readWholeFile, replaceGameFolderFile, sha256HexNative, writeNewGameFile, type HashedFile, type ImportKey, type ImportPlace, type ReadFile, type StampImageDecode } from '@thirdlight/workspace/import-files';
 
 import { createAssetInspector } from './asset-inspector';
 import { modelAsksOf, type ModelAsks } from './glb-graph-materials';
@@ -132,6 +132,40 @@ export interface ModelPicture {
   readonly lossless: string | null;
 }
 
+/** A picture of a model file as an import knows it again when the next version of the file comes in. */
+export interface KnownPicture {
+  readonly index: number;
+  readonly name: string | null;
+  readonly mime: GlbImage['mime'];
+  readonly mode: Ktx2Mode | null;
+  /** The picture's own bytes. */
+  readonly digest: string;
+}
+
+/** The KTX2 encoding an image's use asks for (null: it is KTX2 already; only that is GPU-compressed). */
+const modeOf = (image: GlbImage): Ktx2Mode | null => (image.mime === 'image/ktx2' ? null : encodingOf(image));
+
+/** Where the import cache keeps the list of a model file's pictures. */
+const knownPicturesKey = (digest: string): ImportKey => ({ sourceDigest: digest, importer: 'model-pictures', importerVersion: '1', settings: {} });
+
+const knownOf = (images: readonly GlbImage[]): KnownPicture[] => images.map((i) => ({ index: i.index, name: i.name, mime: i.mime, mode: modeOf(i), digest: sha256HexNative(i.bytes) }));
+
+/** Keep the list of a model file's pictures: once the file has changed, only it says which texture is still as the file made it. */
+function keepKnownPictures(place: ImportPlace, digest: string, images: readonly GlbImage[]): void {
+  const key = knownPicturesKey(digest);
+  // A list that cannot be kept only costs the next version's pictures new names.
+  if (images.length > 0 && !holdsImported(place, key)) keepImported(place, key, new TextEncoder().encode(JSON.stringify(knownOf(images))));
+}
+
+/** The pictures of a model file this project imported before, from its list or from the file itself where that is still held (null: neither is there). */
+export function knownPictures(job: { place: ImportPlace; digest: string }): { ok: true; pictures: KnownPicture[] | null } | Refused {
+  const list = keptImported(job.place, knownPicturesKey(job.digest));
+  if (list !== null) return { ok: true, pictures: JSON.parse(new TextDecoder().decode(list.bytes)) as KnownPicture[] };
+  const file = heldFile(job.place, job.digest);
+  const read = file === null ? null : readGlbImages(file);
+  return { ok: true, pictures: read?.ok === true ? knownOf(read.images) : null };
+}
+
 /** Where a lossy image's lossless original may sit, relative to the model's folder (Blender's and most exporters' layouts). */
 const LOSSLESS_DIRS = ['', 'textures/'] as const;
 
@@ -198,10 +232,10 @@ export function readModel(job: { place: ImportPlace; source: ModelSource; folder
   if (!job.pictures) return { ok: true, digest: r.digest, byteLength: r.bytes.length, pictures: [], bones, files: kept([r.hashed]) };
   const read = readGlbImages(r.bytes);
   if (!read.ok) return refused('import_rejected', `the model's images could not be read: ${read.message}`);
+  keepKnownPictures(job.place, r.digest, read.images);
   const files = [r.hashed];
   const pictures = read.images.map((image): ModelPicture => {
-    // Only a KTX2 is already GPU-compressed; every other image is encoded.
-    const mode = image.mime === 'image/ktx2' ? null : encodingOf(image);
+    const mode = modeOf(image);
     const lossless = mode !== null && image.mime !== 'image/png' ? losslessBeside(job.place, job.folder, image) : null;
     if (lossless !== null) files.push(lossless.file.hashed);
     return { index: image.index, name: image.name, mime: image.mime, mode, digest: lossless?.file.digest ?? sha256HexNative(image.bytes), byteLength: lossless?.file.bytes.length ?? image.bytes.length, lossless: lossless?.path ?? null };
@@ -218,8 +252,11 @@ export function readAsks(job: { place: ImportPlace; source: ModelSource }): { ok
 /** Why a job stops when the model is no longer the file that was read. */
 const changedMeanwhile = (source: ModelSource): Refused => refused('asset_source_changed', `${'path' in source ? source.path : 'the model'} changed while it was imported; import it again`);
 
-/** Write pictures of a model as files of the game folder (never over another file); `why`: one that could not be written. */
-export function writePictures(job: { place: ImportPlace; source: ModelSource; digest: string; pictures: readonly { index: number; path: string }[] }): { ok: true; pictures: { index: number; written: boolean; why?: string }[]; files: HashedFile[] } | Refused {
+/**
+ * Write pictures of a model as files of the game folder: new ones (never over another file), or in the place of the file
+ * that holds `over` (its bytes are held). `why`: one that could not be written.
+ */
+export function writePictures(job: { place: ImportPlace; source: ModelSource; digest: string; pictures: readonly { index: number; path: string; over?: string }[] }): { ok: true; pictures: { index: number; written: boolean; why?: string }[]; files: HashedFile[] } | Refused {
   const r = readModelSource(job.place, job.source);
   if (!r.ok) return r;
   if (r.digest !== job.digest) return changedMeanwhile(job.source);
@@ -228,7 +265,8 @@ export function writePictures(job: { place: ImportPlace; source: ModelSource; di
   const byIndex = new Map(read.images.map((i) => [i.index, i]));
   const files: (HashedFile | null)[] = [];
   const pictures = job.pictures.map((p) => {
-    const w = writeNewGameFile(job.place, p.path, byIndex.get(p.index)!.bytes);
+    const { bytes } = byIndex.get(p.index)!;
+    const w = p.over === undefined ? writeNewGameFile(job.place, p.path, bytes) : replaceGameFolderFile(job.place, p.path, bytes, p.over);
     if (!w.ok) return { index: p.index, written: false, why: w.error.message ?? w.error.code };
     files.push(w.file);
     return { index: p.index, written: w.written };
@@ -305,6 +343,7 @@ export async function convertModel(job: {
   const read = readGlbImages(r.bytes);
   if (!read.ok) return refused('conversion_failed', read.message);
   const taken = new Set(job.taken);
+  if (taken.size > 0) keepKnownPictures(job.place, r.digest, read.images);
   const stripped = taken.size > 0 ? stripGlbImages(r.bytes, read.images, taken) : r.bytes;
   if (stripped === null) return refused('conversion_failed', "the file's binary layout shares an image's bytes with other data: the images stay inside");
   const from: ModelConvertedFrom = {
@@ -383,7 +422,7 @@ export const modelBricks = (job: LocatedModel) => productOf(job, modelBricksKey(
 export const modelStamp = (job: LocatedModel) => productOf(job, propStampKey(job.digest), (glb) => propStampBlob(glb, stampImageDecode));
 
 /** Every job a thread runs, by name. */
-export const ASSET_JOBS = { inspectFile, readSource, hashFiles, readModel, readAsks, writePictures, convertModel, keepConverted, keepMade, keptMade, modelBricks, modelStamp } as const;
+export const ASSET_JOBS = { inspectFile, readSource, hashFiles, readModel, knownPictures, readAsks, writePictures, convertModel, keepConverted, keepMade, keptMade, modelBricks, modelStamp } as const;
 export type AssetJobs = typeof ASSET_JOBS;
 export type AssetJobName = keyof AssetJobs;
 export type AssetJobInput<K extends AssetJobName> = Parameters<AssetJobs[K]>[0];

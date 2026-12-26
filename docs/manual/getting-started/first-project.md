@@ -14,7 +14,9 @@ lamp on a square of blocks (see [Sprites](../features/sprites.md)). For a
 character that moves as a recorded person does pick the **Motion starter**
 (see [Motion matching](../guides/motion-matching.md)), for one that climbs
 and jumps over things the **Climbing starter**
-(see [A level to climb](../guides/climbing.md)). For a small game that is
+(see [A level to climb](../guides/climbing.md)), for a crowd that gives way
+and staggers when it is run into the **Street starter**
+(see [A street full of people](../guides/street.md)). For a small game that is
 already one pick the **Shooter starter**: a course played in the first
 person, with weapons, targets and rules to change
 (see [A first person shooter](../guides/first-person-shooter.md)). The steps
@@ -38,7 +40,8 @@ is the first step, before any sculpting.
      lights and the physical sky, the *3D starter* a 3D world to walk in, the
      *Sprite starter* one with pixel-art figures, the *Motion starter* a yard
      to try recorded movement in, the *Climbing starter* one to climb about,
-     the *Shooter starter* a course to play in the first person.
+     the *Street starter* a street full of people to run into, the *Shooter
+     starter* a course to play in the first person.
 3. Press **Create and open**. The editor opens on the new project.
 
 ## What you see
@@ -89,8 +92,8 @@ curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8501/api/v1/templates
 
 # Create the project from the 2D starter ("starter-3d" for the 3D starter,
 # "starter-sprites" for the sprite starter, "starter-motion" for the motion
-# starter, "starter-climb" for the climbing starter, "starter-shooter" for the
-# shooter starter).
+# starter, "starter-climb" for the climbing starter, "starter-street" for the
+# street starter, "starter-shooter" for the shooter starter).
 curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -d '{"projectId": "my-first-game", "name": "My first game", "template": "starter"}' \
   http://127.0.0.1:8501/api/v1/admin/projects
