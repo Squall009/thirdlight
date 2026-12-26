@@ -2,7 +2,7 @@ import { mulberry32 } from '@thirdlight/shared';
 import { describe, expect, it } from 'vitest';
 
 import { nearestOn, piecesOf, type ConvexPiece, type Point, type Solid } from './solids';
-import { at, box, clutter, ground, Level } from './test-helpers';
+import { at, box, clutter, GROWN, ground, Level } from './test-helpers';
 import { whole } from './work';
 
 /** A house of two storeys: walls three metres high round (−5, −5)–(5, 5) with a door in the east, and a stair in its south-west corner up to a floor with a hole over it. */
@@ -30,6 +30,16 @@ describe('a way', () => {
     const way = new Level([ground()]).way(at(-7.3, 2.1), at(9.2, -4.4));
     expect(way).toMatchObject({ status: 'found', points: [at(-7.3, 2.1), at(9.2, -4.4)] });
     expect(way.length).toBeCloseTo(Math.hypot(16.5, 6.5));
+  });
+
+  it('begins where one stands, also when only the floor beside that is known yet', () => {
+    // The floors are read in pieces that meet at z = 0: here the northern one is known when somebody just south of it asks.
+    const level = new Level([ground()]);
+    const floors = level.map.floors(GROWN);
+    level.map.nearest(floors, at(-6, -4), 0.3);
+    level.settle();
+    expect(level.map.nearest(floors, at(-6, 1), 0.3)).toBeUndefined();
+    expect(level.way(at(-6, 1), at(6, 2)).points).toEqual([at(-6, 1), at(6, 2)]);
   });
 
   it('goes through the door, and up the stairs when that is where the point is', () => {

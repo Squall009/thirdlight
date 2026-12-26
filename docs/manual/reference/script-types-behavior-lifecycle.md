@@ -1,8 +1,48 @@
-# Script API types (from `BehaviorTimeline`)
+# Script API types (from `BehaviorLifecycle`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-lifecycle"></a>
+## `BehaviorLifecycle`
+
+```ts
+/**
+ * `ctx.lifecycle` — the engine's run lifecycle: respawn the
+ * character at a player spawn and restart the run. Winning, losing and what a
+ * death means are the game's own rules (scripts); this is only the mechanism.
+ */
+export interface BehaviorLifecycle {
+  /**
+   * Move a player character (a controller's object: `entityId`, absent: this script's own character, else the first player's) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn.
+   * @graphNode Respawn player
+   * @graphLabel spawnId spawn
+   * @graphLabel entityId player
+   */
+  respawn(spawnId?: string, entityId?: string): boolean;
+  /**
+   * Make a player spawn (an object with the Player spawn component) the one respawn uses.
+   * @graphNode Set spawn point
+   * @graphLabel spawnId spawn
+   */
+  setSpawn(spawnId: string): boolean;
+  /**
+   * The active player spawn ('' when there is none: respawn then uses where the player started).
+   * @graphPure
+   * @graphNode Spawn point
+   */
+  spawnPoint(): string;
+  /**
+   * Deprecated: the engine does not know what a run restart is. Restarts the run at the next step (scenes,
+   * objects, scripts, cameras, UI and the start mode as at the start) and writes one Problems line per Play;
+   * reload scenes with `ctx.scenes.reload` and reset what the game keeps itself.
+   * @deprecated Use `ctx.scenes.reload(sceneId)`.
+   * @graphNode Restart run (deprecated)
+   */
+  restart(): boolean;
+}
+```
 
 <a id="script-type-behavior-timeline"></a>
 ## `BehaviorTimeline`
@@ -991,6 +1031,19 @@ export interface PatrolEventRecord {
 }
 ```
 
+<a id="script-type-walk-event-record"></a>
+## `WalkEventRecord`
+
+```ts
+/** A walker got where it was sent, or finds no way there (in `ctx.events`, seen in the step after). */
+export interface WalkEventRecord {
+  readonly type: 'arrived' | 'blocked';
+  /** The walker. */
+  readonly entity: string;
+  readonly stepIndex: number;
+}
+```
+
 <a id="script-type-collect-event-record"></a>
 ## `CollectEventRecord`
 
@@ -1261,38 +1314,4 @@ export interface DebugCommandOptions {
 ```ts
 /** The arguments of one debug command call. */
 export type DebugCommandArgs = Readonly<Record<string, DebugCommandArg>>;
-```
-
-<a id="script-type-spline-pose"></a>
-## `SplinePose`
-
-```ts
-/** A place on a spline and its cross-section (world metres, unit vectors). */
-export interface SplinePose {
-  /** Metres along the curve from its start (wrapped on a closed curve, clamped on an open one). */
-  readonly distance: number;
-  readonly position: readonly [number, number, number];
-  /** Along the curve. */
-  readonly tangent: readonly [number, number, number];
-  /** Across to the right, turned by the roll. */
-  readonly right: readonly [number, number, number];
-  readonly up: readonly [number, number, number];
-  /** Metres across, and degrees of roll. */
-  readonly width: number;
-  readonly roll: number;
-}
-```
-
-<a id="script-type-spline-nearest-info"></a>
-## `SplineNearestInfo`
-
-```ts
-/** The nearest place on a spline to a point. */
-export interface SplineNearestInfo {
-  /** Metres along the curve. */
-  readonly distance: number;
-  readonly position: readonly [number, number, number];
-  /** Metres from the point to the curve. */
-  readonly offset: number;
-}
 ```

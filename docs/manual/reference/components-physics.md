@@ -96,6 +96,7 @@ Lets this object fall, roll, stack and be pushed: characters knock it over by th
 - Cannot share an object with [`netTransform`](components-scripting.md#component-netTransform): its server moves it
 - Cannot share an object with [`faceMovement`](components-animation.md#component-faceMovement): physics turns it
 - Cannot share an object with [`characterBody`](#component-characterBody): physics moves it: a character body is a person or an animal who stands and walks
+- Cannot share an object with [`walker`](components-gameplay.md#component-walker): physics moves it
 - Rule: It needs a collider that is not a triangle mesh and not one-way.
 - Rule: Colliders on its children become part of it, until they carry a physics body of their own.
 - Rule: It may sit under a parent object, but only physics moves it: it does not follow its parent. An object a script or a timeline moves pushes what is in its way instead of being pushed.
@@ -150,6 +151,7 @@ Makes this object the player: it runs, jumps and collides with a capsule.
 - Cannot share an object with [`gravity`](components-gameplay.md#component-gravity): the character falls under its own controller
 - Cannot share an object with [`netTransform`](components-scripting.md#component-netTransform): the character moves by input, not by its server
 - Cannot share an object with [`characterBody`](#component-characterBody): the controller says how big, heavy and strong the character is
+- Cannot share an object with [`walker`](components-gameplay.md#component-walker): a player walks by input, not by itself
 - Rule: A collider takes any rotation and the scale its shape can (a sphere, capsule or cylinder a uniform one); the player controller stays at unit scale and upright; the player controller and a mover are root objects; a collider on a child follows its parent.
 - Rule: The steepest walkable slope is the project setting max_slope_climb_deg; run speed, jump speed and gravity are project settings too (a 3D character may override them).
 

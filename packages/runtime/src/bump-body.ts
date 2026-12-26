@@ -235,6 +235,15 @@ export class BumpBody implements Nearby {
     if (t !== undefined) this.at.place(t.position as number[], at);
   }
 
+  /** It walks by itself (`walking-object.ts`) and goes on from where it stands by (x, y, z) in the world: whatever pushed it there, it belongs there now. */
+  stride(t: TransformState, x: number, y: number, z: number): void {
+    this.stance.inward(vec, x, y, z);
+    this.at.stride(t.position as number[], vec[0]!, vec[1]!, vec[2]!);
+    this.stance.move(x, y, z);
+    this.offX = this.offZ = 0;
+    this.back.reset();
+  }
+
   // ---- while it takes no part ----------------------------------------------------------------
 
   /** It takes part from now on, or no longer does, and nobody did anything to it: it stands where its object is, and its animators go on as they were. */

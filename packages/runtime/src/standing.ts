@@ -84,6 +84,17 @@ export class Standing {
     this.belongs(p, at);
   }
 
+  /**
+   * It walks by itself, from wherever it stands, by (dx, dy, dz): what pushed
+   * it there is part of its way now, and it belongs where it is.
+   */
+  stride(p: number[], dx: number, dy: number, dz: number): void {
+    this.walk(dx, dz);
+    this.takes(p, 0, dx);
+    this.takes(p, 1, dy);
+    this.takes(p, 2, dz);
+  }
+
   /** Pushed by nobody, it went by itself to where its transform `p` is. */
   strolls(p: number[]): void {
     this.place(p, p);
@@ -178,6 +189,12 @@ export class Standing {
     }
     if (path) this.reading = OWN;
     else if (now > STEP_NOISE && least < CLEARLY * now) this.reading = best;
+  }
+
+  /** Along one coordinate it goes on from where it stands, and belongs there. */
+  private takes(p: number[], k: number, by: number): void {
+    this.off[k] = 0;
+    this.home[k] = this.wrote[k] = this.left[k] = p[k] = this.left[k]! + by;
   }
 
   /** Its home is at `at`, the push on top. */

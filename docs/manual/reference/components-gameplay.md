@@ -4,6 +4,40 @@ _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit
 
 The Gameplay components. Fields list the stored keys; paths with `[]` are list items and `{}` map values.
 
+<a id="component-walker"></a>
+## walker — Walker
+
+Walks to places by itself: a script sends it somewhere (ctx.walker.go), or a patrol on the same object to its waypoints, and it finds the way round walls, through doors and up stairs, keeps out of other people's way and turns to where it goes. Its character body says how wide and tall it is.
+
+- Category: Gameplay
+- Added: from "+ Add component", starting as `{}`
+- On prefab objects: yes
+- Cannot share an object with [`controller`](components-physics.md#component-controller): a player walks by input, not by itself
+- Cannot share an object with [`mover`](#component-mover): a mover follows its waypoints, whatever is in its way
+- Cannot share an object with [`physicsBody`](components-physics.md#component-physicsBody): physics moves it
+- Cannot share an object with [`socketAttach`](components-object.md#component-socketAttach): a socket poses the object every step
+- Cannot share an object with [`netTransform`](components-scripting.md#component-netTransform): its server says where it is
+- Cannot share an object with [`viewAttach`](components-object.md#component-viewAttach): the view places a held object every step; it does not walk
+- Rule: It walks on what is solid: ground, floors and stairs with a collider, terrain and voxels. Steps up to 0.3 m are climbed; slopes up to the project's steepest.
+- Rule: With a collider of its own it needs a character body too: that is what others meet, and what tells its own collider from a wall.
+- Rule: A model that turns to where it goes (Face movement) faces the way it says; without one the object itself turns.
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `speed` | number | `1.4` | 0.01 – 50, step 0.1, m/s | **Speed.** How fast it walks, unless whoever sends it says otherwise. People walk at 1.4, jog at 3 and run at 5. (scripts read) |
+| `acceleration` | number | `5` | 0.1 – 500, step 0.5, m/s² | **Acceleration.** How quickly it gets up to its pace, stops and changes direction. The higher, the closer it keeps to a corner at a run. (scripts read) |
+| `turnSpeed` | number | `360` | 5 – 3600, step 10, deg/s | **Turn speed.** How fast it turns to where it goes, or to what it is told to face. (scripts read) |
+| `avoids` | bool | `true` |  | **Goes round others.** It keeps out of the way of players, people and animals, and they of it when they walk too. Off: it walks straight on, whoever is before it. (scripts read) |
+
+Presets:
+
+- Walks: `{}`
+- Strolls: `{"speed":0.9,"acceleration":3,"turnSpeed":200}`
+- Runs: `{"speed":4.5,"acceleration":9,"turnSpeed":540}`
+- Heavy animal: `{"speed":1.1,"acceleration":1.5,"turnSpeed":70}`
+
+GameObject menu: Gameplay → Person who walks
+
 <a id="component-playerSpawn"></a>
 ## playerSpawn — Player spawn
 
@@ -39,6 +73,7 @@ Moves the object along waypoints (a moving platform, a door); with a collider it
 - Cannot share an object with [`netTransform`](components-scripting.md#component-netTransform): a mover and its server would both move it
 - Cannot share an object with [`physicsBody`](components-physics.md#component-physicsBody): a mover follows its waypoints, whatever is in its way
 - Cannot share an object with [`viewAttach`](components-object.md#component-viewAttach): a mover and the view would both place it
+- Cannot share an object with [`walker`](#component-walker): a mover follows its waypoints, whatever is in its way
 - Icon: mover
 - Rule: startOn, stopOn and toggleOn name different signals.
 

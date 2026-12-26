@@ -56,6 +56,22 @@ describe('a level that changes', () => {
     expect(level.way(at(0, 0), at(5, 5)).status).toBe('unreachable');
   });
 
+  it('nothing is known of a level whose bodies are still coming', () => {
+    const level = new Level();
+    level.map.complete = false;
+    const floors = level.map.floors(GROWN);
+    expect(level.map.nearest(floors, at(0, 0), 0.3)).toBeUndefined();
+    level.map.put(ground());
+    level.map.complete = true;
+    // Asked for before anything stood there, it is no empty place meanwhile.
+    for (let step = 0; step < 100 && !floors.has(0, 0); step += 1) {
+      expect(level.map.nearest(floors, at(1, 1), 0.3)).toBeUndefined();
+      level.map.update(500);
+    }
+    level.settle();
+    expect(level.map.nearest(floors, at(1, 1), 0.3)).toMatchObject(at(1, 1));
+  });
+
   it('is read in pieces: a step does what it is asked for and little more', () => {
     const cells = 40;
     const heights = Float32Array.from({ length: (cells + 1) ** 2 }, (_, n) => Math.sin(n / 7) * 0.6);
@@ -130,5 +146,26 @@ describe('a level that changes', () => {
     map.update(1e9);
     expect(asked.get('sheet-0')).toBe(2);
     expect(asked.get('sheet-39')).toBe(1);
+  });
+
+  it('starts over when the floors under either end are read anew while a way is looked for', () => {
+    const [from, to] = [at(-1.5, 3), at(2, 0)];
+    for (const [before, read] of [[0, 20_000], [10, 20_000], [25, 20_000], [0, 3000], [15, 3000]] as const) {
+      const level = new Level([ground(), box('a', [-0.1, 0, -20], [0.1, 2, -7]), box('b', [-0.1, 0, -5.8], [0.1, 2, -0.6]), walls[1]!]);
+      // Straight through the door that is open: what the way round it needs is all still to be done.
+      expect(level.way(at(-1.5, 0), to).length).toBeCloseTo(3.5, 1);
+      level.settle();
+      const id = level.map.ask(level.map.floors(level.gait), { from, to, radius: 0.3 });
+      const step = (): unknown => level.map.update(read + 300, read, 300);
+      for (let i = 0; i < before; i += 1) step();
+      expect(level.ways.has(id)).toBe(false);
+      level.map.put(door);
+      for (let steps = 0; !level.ways.has(id) && steps < 1000; steps += 1) step();
+      // By the other door, and all the way.
+      const way = level.ways.get(id)!;
+      expect(way.status, `${before}, ${read}`).toBe('found');
+      expect(way.length, `${before}, ${read}`).toBeGreaterThan(14);
+      expect(way.points.at(-1), `${before}, ${read}`).toEqual({ x: 2, y: 0, z: 0 });
+    }
   });
 });

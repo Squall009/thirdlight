@@ -217,6 +217,14 @@ The Shared script function node catalogue: port types, then each category's node
 - [Nearest place to stand](graph-behavior-5.md#node-behavior--api-nav-nearest) (`api.nav.nearest`, as in `behavior`): The place nearest to a point where a walker can stand, at most `within` metres away (default 2, at most 5), on the floor. Null when there is none, or the floor there has not been read yet: the first time somebody asks about a place that takes a few steps. `radius` and `height` are the walker's, as for `findPath`.
 - [Can walk straight](graph-behavior-5.md#node-behavior--api-nav-straight) (`api.nav.straight`, as in `behavior`): Whether a walker gets from one point to another going straight: no wall, no ledge and nothing it does not fit past in between (false also as long as the floor there has not been read). `radius` and `height` are the walker's, as for `findPath`.
 
+<a id="graph-behavior-library--walker"></a>
+## Walker
+
+- [Walk to](graph-behavior-5.md#node-behavior--api-walker-go) (`api.walker.go`, as in `behavior`): Sends a walker to a point (world metres; the floor under it, down to 2 m, is meant). `speed` (m/s): its own when absent. `within` (m, default 0.1): this near is near enough. When it is there `ctx.events` has `arrived`, when there is no way there `blocked`. An empty entity means this object.
+- [Stop walking](graph-behavior-5.md#node-behavior--api-walker-stop) (`api.walker.stop`, as in `behavior`): A walker stops where it is, and its patrol too. An empty entity means this object.
+- [Face a point](graph-behavior-5.md#node-behavior--api-walker-face) (`api.walker.face`, as in `behavior`): A walker faces a point (world metres), standing or walking, until it is told to face something else: call it every step for something that moves. Without a point it faces where it goes again, and stays as it is while it stands. An empty entity means this object.
+- [Walker state](graph-behavior-5.md#node-behavior--api-walker-get) (`api.walker.get`, as in `behavior`): What a walker does now (null: the object is none). An empty entity means this object.
+
 <a id="graph-behavior-library--camera"></a>
 ## Camera
 
@@ -242,12 +250,3 @@ The Shared script function node catalogue: port types, then each category's node
 - [Detach from socket](graph-behavior-5.md#node-behavior--api-sockets-detach) (`api.sockets.detach`, as in `behavior`): Detach an object from its socket: it stays where the node left it (keepWorld, the default) or snaps back to its transform from before the attach. False when it was not attached. An empty entity means this object.
 - [Socket of](graph-behavior-5.md#node-behavior--api-sockets-attached-to) (`api.sockets.attachedTo`, as in `behavior`): The socket an object rides on (the target object and the node's name), or null. An empty entity means this object.
 - [Node pose](graph-behavior-5.md#node-behavior--api-sockets-node-pose) (`api.sockets.nodePose`, as in `behavior`): A node's world position and rotation now (the target's model posed by its animator), or null when the target, its model or the node is missing — e.g. where a muzzle or a hand is.
-
-<a id="graph-behavior-library--materials"></a>
-## Materials
-
-- [Set material parameter](graph-behavior-5.md#node-behavior--api-materials-set) (`api.materials.set`, as in `behavior`): Set a parameter on one object: a number (float), 2–4 numbers (vec2–4), "#rrggbb" (colour) or a texture asset id of the game ("" for none). Other objects wearing the material keep their values. False when refused. An empty entity means this object.
-- [Material parameter](graph-behavior-5.md#node-behavior--api-materials-get) (`api.materials.get`, as in `behavior`): A parameter's value on an object now: what a script set, else the object's authored override, else the material's default (null: no such parameter, or a data parameter). An empty entity means this object.
-- [Reset material parameter](graph-behavior-5.md#node-behavior--api-materials-reset) (`api.materials.reset`, as in `behavior`): Put a parameter (or, without one, every parameter scripts set) of an object back to its authored value; a data parameter back to its starting cells. An empty entity means this object.
-- [Write material data](graph-behavior-5.md#node-behavior--api-materials-set-data) (`api.materials.setData`, as in `behavior`): Write a rectangle of cells of a data parameter: x, y, width, height in cells (cell [0, 0] sits at UV (0, 0)); bytes = RGBA 0–255 per cell, row by row from y (width × height × 4 numbers). False when refused (outside the grid, wrong length). An empty entity means this object.
-- [Material data cell](graph-behavior-5.md#node-behavior--api-materials-get-data) (`api.materials.getData`, as in `behavior`): One cell of a data parameter on an object as [r, g, b, a] (0–255), or null (no such parameter or cell). An empty entity means this object.

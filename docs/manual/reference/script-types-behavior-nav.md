@@ -49,6 +49,54 @@ export interface BehaviorNav {
 }
 ```
 
+<a id="script-type-behavior-walker"></a>
+## `BehaviorWalker`
+
+```ts
+/**
+ * Walkers: objects that go to places by themselves (the `walker` component).
+ * One is sent somewhere once; it finds the way round walls, through doors and
+ * up stairs, goes round those who stand and walk there, and looks for another
+ * way when a door shuts before it. Every call answers false for an object
+ * that is none.
+ */
+export interface BehaviorWalker {
+  /**
+   * Sends a walker to a point (world metres; the floor under it, down to 2 m, is meant). `speed` (m/s): its own when
+   * absent. `within` (m, default 0.1): this near is near enough. When it is there `ctx.events` has `arrived`, when
+   * there is no way there `blocked`.
+   *
+   * Sent again to a place that moves (who it follows), it changes its way as it goes: a script may do so every step.
+   * A patrol of its own stops; `ctx.patrol.setActive(entityId, true)` takes it up again.
+   * @graphNode Walk to
+   */
+  go(entityId: string, to: readonly [number, number, number], speed?: number, within?: number): boolean;
+  /**
+   * A walker stops where it is, and its patrol too.
+   * @graphNode Stop walking
+   */
+  stop(entityId: string): boolean;
+  /**
+   * A walker faces a point (world metres), standing or walking, until it is told to face something else: call it every
+   * step for something that moves. Without a point it faces where it goes again, and stays as it is while it stands.
+   * @graphNode Face a point
+   */
+  face(entityId: string, at?: readonly [number, number, number] | null): boolean;
+  /**
+   * Ground a walker rather goes round from its next way on (at most 8 rounds, as for `ctx.nav.findPath`; an empty list:
+   * none): where a fight is, or in front of who is on guard.
+   * @graphNode skip a round is an object, which a graph input cannot take yet
+   */
+  avoid(entityId: string, rounds: readonly NavAvoid[]): boolean;
+  /**
+   * What a walker does now (null: the object is none).
+   * @graphNode Walker state
+   * @graphPure
+   */
+  get(entityId: string): WalkerState | null;
+}
+```
+
 <a id="script-type-behavior-water"></a>
 ## `BehaviorWater`
 
@@ -1104,45 +1152,5 @@ export interface BehaviorModes {
    * @graphNode Time in mode
    */
   time(): number;
-}
-```
-
-<a id="script-type-behavior-lifecycle"></a>
-## `BehaviorLifecycle`
-
-```ts
-/**
- * `ctx.lifecycle` — the engine's run lifecycle: respawn the
- * character at a player spawn and restart the run. Winning, losing and what a
- * death means are the game's own rules (scripts); this is only the mechanism.
- */
-export interface BehaviorLifecycle {
-  /**
-   * Move a player character (a controller's object: `entityId`, absent: this script's own character, else the first player's) to a player spawn and stop it — the active spawn, or the one named (which becomes the active one). Applied after this step's intent phase (a later phase: the next step). `false` without that character or for an unknown spawn.
-   * @graphNode Respawn player
-   * @graphLabel spawnId spawn
-   * @graphLabel entityId player
-   */
-  respawn(spawnId?: string, entityId?: string): boolean;
-  /**
-   * Make a player spawn (an object with the Player spawn component) the one respawn uses.
-   * @graphNode Set spawn point
-   * @graphLabel spawnId spawn
-   */
-  setSpawn(spawnId: string): boolean;
-  /**
-   * The active player spawn ('' when there is none: respawn then uses where the player started).
-   * @graphPure
-   * @graphNode Spawn point
-   */
-  spawnPoint(): string;
-  /**
-   * Deprecated: the engine does not know what a run restart is. Restarts the run at the next step (scenes,
-   * objects, scripts, cameras, UI and the start mode as at the start) and writes one Problems line per Play;
-   * reload scenes with `ctx.scenes.reload` and reset what the game keeps itself.
-   * @deprecated Use `ctx.scenes.reload(sceneId)`.
-   * @graphNode Restart run (deprecated)
-   */
-  restart(): boolean;
 }
 ```

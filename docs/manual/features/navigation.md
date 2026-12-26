@@ -3,7 +3,8 @@
 A script asks for the way from one place to another and gets the corners to
 walk to: through doors and gaps, up stairs and slopes, round crates, along
 whatever stands in the level **now**. Nothing in a level is marked, painted
-or baked for it. Every call: [`ctx.nav`](../reference/script-api.md#ctx-nav)
+or baked for it. An object that is to walk there by itself needs no script for
+that: give it a [Walker](walkers.md), and send it. Every call here: [`ctx.nav`](../reference/script-api.md#ctx-nav)
 and its types [`BehaviorNav`](../reference/script-types-behavior-nav.md#script-type-behavior-nav).
 
 ## Ask, and read the answer some steps later
@@ -89,7 +90,8 @@ a collider is walked through.
   counts as the round it sweeps.
 - **Loose bodies** (crates, barrels) count while they lie still.
 - **People and animals** (a Character body) and player characters do not
-  count: they are walked round where they are met, not planned round.
+  count: they are walked round where they are met, not planned round
+  ([Walkers](walkers.md) do that by themselves).
 - A **one-way** platform is a floor and blocks nobody.
 
 ## Voxel worlds have a path finder of their own

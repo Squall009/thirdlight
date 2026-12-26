@@ -35,6 +35,21 @@ describe('PlanStance', () => {
     expect(s.shape.half).toBeCloseTo(2.3 - 0.7, 9);
   });
 
+  it('tipped over onto its face or its back it stands the way it did before', () => {
+    const { s, t, look } = cow();
+    for (const tip of [-1, 1]) {
+      for (const yaw of [0, 1, -2.5]) {
+        // A quarter over, sideways to where it faces, and then turned about the upright.
+        const [h, c] = [Math.sin(yaw / 2), Math.cos(yaw / 2)];
+        const q = tip * Math.SQRT1_2;
+        Object.assign(t, { rotation: [c * q, h * Math.SQRT1_2, -h * q, c * Math.SQRT1_2] });
+        look();
+        expect(s.shape.ax).toBeCloseTo(Math.sin(yaw), 9);
+        expect(s.shape.az).toBeCloseTo(Math.cos(yaw), 9);
+      }
+    }
+  });
+
   it('looks again only when something changed, or it was put there', () => {
     const { s, t, look, face } = cow();
     look();

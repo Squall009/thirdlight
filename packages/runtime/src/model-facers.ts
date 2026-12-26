@@ -6,6 +6,7 @@
  */
 import type { EntityV3 } from '@thirdlight/project-model';
 
+import { isUnder } from './parent-frame';
 import type { TransformState } from './types-simulation';
 
 export interface ModelFacerHost {
@@ -28,6 +29,8 @@ interface Facer {
   /** What it looks at, and where that was in the last step (null: it was put somewhere). */
   readonly follow: string;
   last: readonly [number, number] | null;
+  /** What it follows said in this step which way to face. */
+  led: boolean;
 }
 
 /** m in a step: slower than this, what a model follows stands. */
@@ -39,8 +42,8 @@ const wrapped = (yaw: number): number => Math.atan2(Math.sin(yaw), Math.cos(yaw)
 
 export class ModelFacers {
   private readonly facers = new Map<string, Facer>();
-  /** The first of them that follows each object (null: to be listed again). */
-  private of: Map<string, Facer> | null = null;
+  /** Those that follow each object, by their ids (null: to be listed again). */
+  private of: Map<string, string[]> | null = null;
 
   constructor(private readonly host: ModelFacerHost) {}
 
@@ -57,7 +60,7 @@ export class ModelFacers {
     const turn = num(face['turnSeconds'], 0.12);
     const q = e.components.transform.rotation;
     const yaw = 2 * Math.atan2(q[1] ?? 0, q[3] ?? 1);
-    this.facers.set(e.id, { yaw, startYaw: yaw, offset: radians(offset), rate: turn > 0 ? Math.PI / turn : Infinity, follow: e.parentId ?? e.id, last: null });
+    this.facers.set(e.id, { yaw, startYaw: yaw, offset: radians(offset), rate: turn > 0 ? Math.PI / turn : Infinity, follow: e.parentId ?? e.id, last: null, led: false });
     this.of = null;
   }
 
@@ -70,18 +73,19 @@ export class ModelFacers {
     for (const f of this.facers.values()) {
       f.yaw = f.startYaw;
       f.last = null;
+      f.led = false;
     }
   }
 
   /** What is under `rootId` was placed: that is not read as a move, and its models keep their yaw. */
   placed(rootId: string): void {
-    for (const [id, f] of this.facers) if (this.isUnder(id, rootId)) f.last = null;
+    for (const [id, f] of this.facers) if (this.under(id, rootId)) f.last = null;
   }
 
   /** The models under `rootId` face `yaw` (rad about +Y) at once, plus their offset, as if it had just moved that way. */
   face(rootId: string, yaw: number): void {
     for (const [id, f] of this.facers) {
-      if (!this.isUnder(id, rootId)) continue;
+      if (!this.under(id, rootId)) continue;
       f.yaw = yaw + f.offset;
       f.last = null;
       this.turned(id, f);
@@ -90,13 +94,37 @@ export class ModelFacers {
 
   /** rad about +Y: the way the model faces that turns to where an object goes (its own or one under it; null: none does). */
   facingOf(id: string): number | null {
-    if (this.facers.size === 0) return null;
+    const first = this.followers(id)?.[0];
+    if (first === undefined) return null;
+    const f = this.facers.get(first)!;
+    return f.yaw - f.offset;
+  }
+
+  /** An object knows which way it faces (rad about +Y): the models that turn to where it goes face that way in this step. False: there are none. */
+  lead(id: string, yaw: number): boolean {
+    const models = this.followers(id);
+    if (models === undefined) return false;
+    for (const model of models) {
+      const f = this.facers.get(model)!;
+      f.yaw = yaw + f.offset;
+      f.led = true;
+      this.turned(model, f);
+    }
+    return true;
+  }
+
+  /** The models that turn to where an object goes. */
+  private followers(id: string): readonly string[] | undefined {
+    if (this.facers.size === 0) return undefined;
     if (this.of === null) {
       this.of = new Map();
-      for (const f of this.facers.values()) if (!this.of.has(f.follow)) this.of.set(f.follow, f);
+      for (const [model, f] of this.facers) {
+        const same = this.of.get(f.follow);
+        if (same === undefined) this.of.set(f.follow, [model]);
+        else same.push(model);
+      }
     }
-    const f = this.of.get(id);
-    return f === undefined ? null : f.yaw - f.offset;
+    return this.of.get(id);
   }
 
   /** A step of `dt` s: each but those switched off turns to where what it follows went. */
@@ -109,6 +137,10 @@ export class ModelFacers {
     if (at === null) return;
     const { last } = f;
     f.last = at;
+    if (f.led) {
+      f.led = false;
+      return;
+    }
     const [dx, dz] = last === null ? [0, 0] : [at[0] - last[0], at[1] - last[1]];
     if (Math.hypot(dx, dz) > STANDS) {
       const left = wrapped(Math.atan2(dx, dz) + f.offset - f.yaw);
@@ -136,12 +168,8 @@ export class ModelFacers {
     t.rotation[3] = Math.cos(f.yaw / 2);
   }
 
-  private isUnder(id: string, rootId: string): boolean {
-    let up = this.host.parentOf(id);
-    for (let guard = 0; up !== undefined && guard < 64; guard += 1) {
-      if (up === rootId) return true;
-      up = this.host.parentOf(up);
-    }
-    return false;
+  /** Whether a model is somewhere under an object (not the object itself). */
+  private under(id: string, rootId: string): boolean {
+    return id !== rootId && isUnder(id, rootId, (x) => this.host.parentOf(x));
   }
 }

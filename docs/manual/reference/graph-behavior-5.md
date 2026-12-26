@@ -862,6 +862,105 @@ Fields:
 | `from` | from | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
 | `to` | to | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
 
+<a id="graph-behavior--walker"></a>
+## Walker
+
+- Walk to (`api.walker.go`): Sends a walker to a point (world metres; the floor under it, down to 2 m, is meant). `speed` (m/s): its own when absent. `within` (m, default 0.1): this near is near enough. When it is there `ctx.events` has `arrived`, when there is no way there `blocked`. An empty entity means this object.
+- Stop walking (`api.walker.stop`): A walker stops where it is, and its patrol too. An empty entity means this object.
+- Face a point (`api.walker.face`): A walker faces a point (world metres), standing or walking, until it is told to face something else: call it every step for something that moves. Without a point it faces where it goes again, and stays as it is while it stands. An empty entity means this object.
+- Walker state (`api.walker.get`): What a walker does now (null: the object is none). An empty entity means this object.
+
+<a id="node-behavior--api-walker-go"></a>
+### Walk to (`api.walker.go`)
+
+Sends a walker to a point (world metres; the floor under it, down to 2 m, is meant). `speed` (m/s): its own when absent. `within` (m, default 0.1): this near is near enough. When it is there `ctx.events` has `arrived`, when there is no way there `blocked`. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `to` (vector)
+- `speed` (number)
+- `within` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `to` | to | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+
+<a id="node-behavior--api-walker-stop"></a>
+### Stop walking (`api.walker.stop`)
+
+A walker stops where it is, and its patrol too. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-walker-face"></a>
+### Face a point (`api.walker.face`)
+
+A walker faces a point (world metres), standing or walking, until it is told to face something else: call it every step for something that moves. Without a point it faces where it goes again, and stays as it is while it stands. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `at` (vector)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-walker-get"></a>
+### Walker state (`api.walker.get`)
+
+What a walker does now (null: the object is none). An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+
+Outputs:
+
+- `status` (string)
+- `speed` (number)
+- `left` (number)
+- `to` (vector)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+
 <a id="graph-behavior--camera"></a>
 ## Camera
 
@@ -1344,115 +1443,4 @@ Fields:
 | `param` | parameter | string | `""` | ≤ 256 chars |
 | `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
 | `value` | value | string | `""` | ≤ 256 chars |
-| `materialId` | material | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-materials-get"></a>
-### Material parameter (`api.materials.get`)
-
-A parameter's value on an object now: what a script set, else the object's authored override, else the material's default (null: no such parameter, or a data parameter). An empty entity means this object.
-
-Inputs:
-
-- `entityId` "entity" (string)
-- `param` "parameter" (string)
-- `materialId` "material" (string)
-
-Outputs:
-
-- `value` (number): type from field `value_type`
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `param` | parameter | string | `""` | ≤ 256 chars |
-| `materialId` | material | string | `""` | ≤ 256 chars |
-| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
-
-<a id="node-behavior--api-materials-reset"></a>
-### Reset material parameter (`api.materials.reset`)
-
-Put a parameter (or, without one, every parameter scripts set) of an object back to its authored value; a data parameter back to its starting cells. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `param` "parameter" (string)
-- `materialId` "material" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `param` | parameter | string | `""` | ≤ 256 chars |
-| `materialId` | material | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-materials-set-data"></a>
-### Write material data (`api.materials.setData`)
-
-Write a rectangle of cells of a data parameter: x, y, width, height in cells (cell [0, 0] sits at UV (0, 0)); bytes = RGBA 0–255 per cell, row by row from y (width × height × 4 numbers). False when refused (outside the grid, wrong length). An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `param` "parameter" (string)
-- `x` (number)
-- `y` (number)
-- `w` (number)
-- `h` (number)
-- `bytes` (list)
-- `materialId` "material" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `param` | parameter | string | `""` | ≤ 256 chars |
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `y` | y | number | `0` | -1000000000 – 1000000000 |
-| `w` | w | number | `1` | -1000000000 – 1000000000 |
-| `h` | h | number | `1` | -1000000000 – 1000000000 |
-| `materialId` | material | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-materials-get-data"></a>
-### Material data cell (`api.materials.getData`)
-
-One cell of a data parameter on an object as [r, g, b, a] (0–255), or null (no such parameter or cell). An empty entity means this object.
-
-Inputs:
-
-- `entityId` "entity" (string)
-- `param` "parameter" (string)
-- `x` (number)
-- `y` (number)
-- `materialId` "material" (string)
-
-Outputs:
-
-- `value` (vector)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `param` | parameter | string | `""` | ≤ 256 chars |
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `y` | y | number | `0` | -1000000000 – 1000000000 |
 | `materialId` | material | string | `""` | ≤ 256 chars |

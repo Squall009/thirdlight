@@ -96,8 +96,8 @@ describe('script access marks', () => {
 // re-pinned for the physics body component and the controller's weight and push strength, and for a first
 // person camera's fields and a player facing the view, read-only additions;
 // re-pinned for an object held in the view, its place and field of view writable;
-// re-pinned for the character body, a read-only addition).
-const PINNED_V8 = 'fa10aa03cc8ee4f6';
+// re-pinned for the character body and for the walker, read-only additions).
+const PINNED_V8 = '89e8ec65f3cc70ff';
 
 /** 64-bit FNV-1a (two 32-bit lanes) of a text (project-model tests use no Node builtins). */
 function fnv(text: string): string {
