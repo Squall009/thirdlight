@@ -1,8 +1,76 @@
-# Types (StructureStair to WindOctave)
+# Types (StampEdit to VoxelLightMode)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-stamp-edit"></a>
+### StampEdit
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/**
+ * A voxelized mesh placed with a transform: world = origin + scale × yaw(local),
+ * yaw about the vertical axis given as [cos, sin] (resolved by the tool).
+ * `stamp.hash` names the exact shape (stampShapeHash), so a changed stamp
+ * asset is refused rather than silently giving different voxels.
+ */
+interface StampEdit extends EditBase, PaintOnly {
+  readonly kind: 'stamp';
+  readonly stamp: { readonly id: string; readonly hash: string };
+  readonly origin: readonly [number, number, number];
+  readonly yaw: readonly [number, number];
+  readonly scale: number;
+  readonly mode: EditMode;
+  readonly voxel?: EditVoxel;
+  readonly smooth: boolean;
+}
+```
+
+<a id="type-stored-vertex-colors"></a>
+### StoredVertexColors
+
+Declared in `packages/project-model/src/types-v3.ts`.
+
+```ts
+/** A model's stored COLOR_0 setting (absent: data); see `AssetRecordV3.vertexColors`. */
+type StoredVertexColors = 'tint' | 'trim';
+```
+
+<a id="type-stroke-surface-sample"></a>
+### StrokeSurfaceSample
+
+Declared in `packages/project-model/src/instance-brush.ts`.
+
+```ts
+/** The surface under one candidate: its height and the normal's X and Z (Y follows); null: nothing there. */
+type StrokeSurfaceSample = [number, number, number] | null;
+```
+
+<a id="type-structure-opening"></a>
+### StructureOpening
+
+Declared in `packages/voxel/src/structures/definition.ts`.
+
+```ts
+interface StructureOpening {
+  readonly id: string;
+  /** The polygon whose edge it is on. */
+  readonly polygon: string;
+  /** Edge k of that polygon: point k to point k + 1. */
+  readonly edge: number;
+  readonly storey: number;
+  /** Cells from the edge's start to the opening's first cell. */
+  readonly at: number;
+  readonly width: number;
+  readonly height: number;
+  /** Cells between the storey's floor and the opening's bottom (0: a door). */
+  readonly sill: number;
+  /** The id of the child object of the structure that fills it (a door leaf, a window pane, with a `voxelPortal`), never a model id; one naming no such child is dropped with an `opening_prop_dropped` warning. */
+  readonly prop?: string;
+}
+```
 
 <a id="type-structure-stair"></a>
 ### StructureStair
@@ -554,6 +622,8 @@ type UiEngineAction =
   // The game shell — open one of its screens (`screen`); move on to the next listed scene (deprecated: the game loads its levels).
   | 'open'
   | 'nextScene'
+  // The engine's own screens for playing online: joining and hosting, who plays, leaving (a game with `content.online`).
+  | 'online'
   // A scene's objects as authored again (`scene`; absent: the active scene) — `ctx.scenes.reload`.
   | 'reloadScene'
   // Load or unload the scene named by `scene` — `ctx.scenes.load` / `ctx.scenes.unload` for a button.
@@ -1052,7 +1122,9 @@ type V3OwnedComponent =
   /** v4 scenes only: it walks to places by itself. */
   | 'walker'
   /** v4 scenes only: it sees and hears others. */
-  | 'senses';
+  | 'senses'
+  /** v4 scenes only: who decides the object in an online game. */
+  | 'sharing';
 ```
 
 <a id="type-vec3"></a>
@@ -1392,83 +1464,4 @@ Declared in `packages/project-model/src/quality-levels.ts`.
 
 ```ts
 type VoxelLightMode = (typeof VOXEL_LIGHT_MODES)[number];
-```
-
-<a id="type-voxel-material-use"></a>
-### VoxelMaterialUse
-
-Declared in `packages/project-model/src/voxel-materials.ts`.
-
-```ts
-type VoxelMaterialUse = (typeof VOXEL_MATERIAL_USES)[number];
-```
-
-<a id="type-voxel-surface"></a>
-### VoxelSurface
-
-Declared in `packages/project-model/src/voxel-materials.ts`.
-
-```ts
-type VoxelSurface = (typeof VOXEL_SURFACES)[number];
-```
-
-<a id="type-voxel-texture-map"></a>
-### VoxelTextureMap
-
-Declared in `packages/project-model/src/voxel-materials.ts`.
-
-```ts
-type VoxelTextureMap = (typeof VOXEL_TEXTURE_MAPS)[number];
-```
-
-<a id="type-voxel-texture-set"></a>
-### VoxelTextureSet
-
-Declared in `packages/project-model/src/voxel-materials.ts`.
-
-```ts
-/** One texture set: a texture asset per map (a map left out: the engine's flat stand-in). */
-type VoxelTextureSet = Partial<Record<VoxelTextureMap, string>>;
-```
-
-<a id="type-wind-config"></a>
-### WindConfig
-
-Declared in `packages/project-model/src/materials.ts`.
-
-```ts
-interface WindConfig {
-  /** Horizontal direction [x, z] (normalized by the runtime; not both zero). */
-  direction: [number, number];
-  /** Base strength (0 = still air). */
-  strength: number;
-  /** Extra strength of gusts. */
-  gust: number;
-  /** Gusts per second. */
-  gustFrequency: number;
-  /** Small-scale variation over space (0-1). */
-  turbulence: number;
-  /** The gust pattern: a texture asset read top-down over the world, its red channel 0–1 (absent: the engine's neutral noise). Global only. */
-  noise?: string;
-  /** Metres per second the gust pattern travels along the direction (absent: `gustFrequency` × `scale`, so as many gusts pass a point a second as before). */
-  speed?: number;
-  /** Metres the gust pattern spans before it repeats (absent: {@link WIND_DEFAULTS}). */
-  scale?: number;
-  /** A second, finer layer of the pattern so it does not visibly repeat: its size and speed as shares of the first (absent: {@link WIND_DEFAULTS}). Global only. */
-  octave?: WindOctave;
-}
-```
-
-<a id="type-wind-octave"></a>
-### WindOctave
-
-Declared in `packages/project-model/src/materials.ts`.
-
-```ts
-interface WindOctave {
-  /** Its size as a share of `scale`. */
-  scale: number;
-  /** Its speed as a share of `speed`. */
-  speed: number;
-}
 ```

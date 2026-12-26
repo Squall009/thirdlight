@@ -11,7 +11,7 @@ import { DEFAULT_PROJECT_SUBDIR, MARKER_FILE, type CommandError, type WorkspaceS
 import { type BackendConfig } from './config';
 import { createBehaviorCompilerPort } from './content';
 import { nodeGzip } from './gzip-port';
-import { desktopExportAnswer } from './desktop/package';
+import { packagedExportAnswer } from './desktop/package';
 
 import type { Problem } from './backend';
 import type { createExternalEdits } from './external-edits';
@@ -420,14 +420,15 @@ export function makeAdminRoutes(ctx: AdminRoutesContext) {
     });
     if (result.ok) {
       for (const w of result.warnings ?? []) recordProblem(projectId, 'export', w.code, `Export: ${w.message}`);
-      const platforms = request.request.desktop?.platforms;
-      if (platforms === undefined) {
-        sendJson(res, 200, result);
+      const asked = request.request;
+      if (asked.desktop === undefined && asked.server === undefined) {
+        const { online: _online, ...answer } = result;
+        sendJson(res, 200, answer);
         return;
       }
-      // Desktop builds are made from the folder just published, after the export, in the same request.
-      const answer = await desktopExportAnswer(config, engineRoot, result, name, platforms);
-      if (answer.problem !== undefined) recordProblem(projectId, 'export', 'desktop_package_failed', answer.problem);
+      // Desktop builds and dedicated servers are made from the folder just published, after the export, in the same request.
+      const answer = await packagedExportAnswer(config, engineRoot, result, name, asked);
+      if (answer.problem !== undefined) recordProblem(projectId, 'export', answer.problem.code, answer.problem.message);
       sendJson(res, answer.status, answer.body);
       return;
     }

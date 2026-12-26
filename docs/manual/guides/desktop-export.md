@@ -6,8 +6,9 @@ or the Steam Deck, with no browser and no web server. Read
 inside a copy of Electron (a Chromium build that runs one window).
 
 The game does not know it runs on a desktop: it is the same export,
-scanned the same way, and plays as it does in a browser. There is no
-macOS build: Mac players use the web export in their browser.
+scanned the same way, and plays as it does in a browser. One thing it can do
+only here: [host a game](#hosting-a-game) for others. There is no macOS build:
+Mac players use the web export in their browser.
 
 ## Make a build
 
@@ -31,7 +32,9 @@ Through the API (the owner's token; MCP has no export tool):
 `{"desktop": {"platforms": ["windows-x64", "linux-x64"]}}` answers the web
 export plus `desktop: [{platform, file, bytes}]` and `pruned: [{file,
 bytes}]`, or 503 `desktop_package_failed` naming the `platform` and the
-`reason`. `GET /api/v1/projects/<id>/exports` lists the builds under
+`reason`. (`"server"` beside `"desktop"` asks for
+[dedicated servers](dedicated-server.md) in the same way.)
+`GET /api/v1/projects/<id>/exports` lists the builds under
 `desktop`; `GET …/exports/desktop/<file>` downloads one.
 
 ## Sizes and what is kept
@@ -133,8 +136,26 @@ first. The on-screen keyboard is Steam's.
   cannot tell a graphics card's own memory; a player's texture memory
   setting may raise it there.
 - **Network**: nothing loads from the internet. The game's own `wss://`
-  sockets ([networking](../features/online.md)) work; every other web
-  address is refused.
+  sockets ([networking](../features/online.md)) and the servers a player joins
+  work; every other web address is refused.
+
+## Hosting a game
+
+In a game that is [played online](../features/playing-online.md), **Play online
+→ Host a game** starts a server beside the game: a program without a window,
+which ends with the game or when the player presses **Stop the game**. The
+game joins it, and others on the network find it in their list.
+
+- **The first time** Windows asks whether the program may be reached over the
+  network. Without a yes only this machine can join. On Linux a firewall that is
+  on has to let the port through (TCP and UDP 27750, or the project's).
+- **Over the internet** the router has to pass that TCP port on to this machine;
+  friends then type the address the router has. For a game that is always there,
+  use [a dedicated server](dedicated-server.md).
+- **Its saves** are in the game's user-data folder under `server-saves`, apart from the
+  player's own.
+- A slow machine does both at once, the game and the server: whoever has the
+  fastest one hosts.
 
 ## `flags.txt`
 

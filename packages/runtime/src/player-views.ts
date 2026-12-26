@@ -78,6 +78,10 @@ export class PlayerViews implements ViewPlayers {
     return this.players.belongsTo(id).player;
   }
 
+  drives(slot: number): boolean {
+    return this.drivenBy(slot) !== undefined;
+  }
+
   standsFor(id: string, slot: number | null): string {
     const { player, character } = this.players.belongsTo(id);
     const root = character ?? (player === undefined || player === null ? undefined : this.drivenBy(player));

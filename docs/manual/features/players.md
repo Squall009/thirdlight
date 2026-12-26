@@ -1,7 +1,8 @@
 # Several players
 
 Several people in one game: up to four at one machine, each on a device of
-their own, and up to 64 in the game once other machines take part.
+their own, and up to 64 in the game once other machines take part
+([Playing together online](playing-online.md)).
 Everybody plays with the project's one set of input actions, drives a
 character of their own, and can join while the game runs. Step by step:
 [the co-op guide](../guides/co-op.md).
@@ -110,7 +111,8 @@ const all = ctx.players.list.every((p) => p.input.held('interact')); // everybod
   the last step.
 - `join({ name? })`, `leave(slot)` and `drive(slot, entityId)` change it, from
   the start of the next step on. `join` answers the new player's number, or 0
-  when the machine or the game is full (the play log says which).
+  when the machine or the game is full (the play log says which) and while the
+  machine plays on a server. There `leave` sends that player's machine away.
 - A player has a `slot` (their number, the same on every machine), an `id`, a
   `name`, `local` (at this machine), `entityId` (what they drive, or null) and
   `input`.

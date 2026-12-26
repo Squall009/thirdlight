@@ -64,6 +64,13 @@ export interface InstantiateConfig {
    * with (one without settings); `[]` for a machine nobody plays at.
    */
   roster?: readonly import('@thirdlight/project-model').RosterEntry[];
+  /**
+   * What a game that can be played online gets from its host: the sockets of
+   * its sessions and, on a machine that runs the game for others, the
+   * server's rules. The project needs player settings. Absent: it is played
+   * on this machine only.
+   */
+  online?: import('./online/setup').OnlineSetup;
 }
 
 /**
@@ -408,12 +415,16 @@ export interface StepContext {
   readonly capsule?: CapsuleControl;
   /** Who plays the game (`ctx.players`). */
   readonly players?: import('./types-players').BehaviorPlayers;
+  /** Playing with others over a network (`ctx.online`). */
+  readonly online?: import('./types-online').BehaviorOnline;
   /** This step's frame with the input of the player an object belongs to in place of its own (absent: everybody reads `action`). */
   readonly actionFor?: (entityId: string) => ActionFrame;
   /** That player's input as scripts read it, with their own device (null: the object's is the step's own, `action`). */
   readonly inputFor?: (entityId: string) => import('./behavior').BehaviorInputView | null;
   /** Told which object's script hook runs, and null after it: a call that names no player means the character that script is on or under (absent: the first player's, whatever calls). */
   readonly callerIs?: (entityId: string | null) => void;
+  /** An object that left the game was another machine's in an online game: what its script does on leaving is done there (absent: none was). */
+  readonly leftElsewhere?: (entityId: string) => boolean;
   /**
    * This context as one player controller reads it: its own player's input
    * and view in place of the first local player's; null for a controller

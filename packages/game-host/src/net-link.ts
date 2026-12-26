@@ -139,6 +139,7 @@ export function conditionedTransport(inner: NetTransport, conditions: NetLinkCon
           });
           return 'sent';
         },
+        buffered: () => waiting + link.buffered(),
         close(code?: number, reason?: string): void {
           if (dropped || closedByUs) return;
           closedByUs = true;

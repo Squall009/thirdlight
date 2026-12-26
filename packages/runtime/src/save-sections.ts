@@ -102,7 +102,7 @@ export function saveSectionsPort(o: SaveSectionOwners): SaveSectionsPort {
           const blocks = o.blocks();
           // The named counters travel with the objects' state (a collectible's total with it being collected).
           const state = blocks?.primitives.saveState() ?? {};
-          const counters = blocks?.countersView() ?? {};
+          const counters = blocks?.counters.view() ?? {};
           // The fields scripts wrote (ctx.entity(id).set), only when there are any.
           const fields = o.entityAccess.saveState();
           const bodies = o.bodies.saveState();
@@ -213,7 +213,7 @@ export function saveSectionsPort(o: SaveSectionOwners): SaveSectionsPort {
           const { counters, fields, bodies, pushed, walkers, senses, animators, sprites, ...rest } = (value ?? {}) as Record<string, unknown>;
           const blocks = o.blocks();
           blocks?.primitives.restoreState(rest as PrimitivesSaveState);
-          const skipped = blocks?.setCounters((counters ?? {}) as Record<string, unknown>) ?? [];
+          const skipped = blocks?.counters.replace((counters ?? {}) as Record<string, unknown>) ?? [];
           o.entityAccess.restoreState(fields as EntityFieldsSave | undefined);
           o.bodies.restoreState(bodies as BodiesSave | undefined);
           o.walkers.restoreState(walkers as WalkersSave | undefined);

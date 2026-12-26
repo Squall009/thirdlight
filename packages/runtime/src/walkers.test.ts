@@ -47,6 +47,7 @@ function game(objects: Record<string, Some>, solids: readonly StaticColliderSpec
   const parents = new Map<string, string>();
   const inactive = new Set<string>();
   const suspended = new Set<string>();
+  const elsewhere = new Set<string>();
   const falls = new Map<string, number>();
   const models = new Map<string, number>();
   const told: WalkEventRecord[] = [];
@@ -76,6 +77,8 @@ function game(objects: Record<string, Some>, solids: readonly StaticColliderSpec
     facers: () => ({ facingOf: (id: string) => models.get(id) ?? null, lead: (id: string, yaw: number) => models.has(id) && models.set(id, yaw) !== undefined }) as never,
     endPatrol: (id) => void ended.push(id),
     tell: (e) => void told.push(e),
+    elsewhere: (id) => elsewhere.has(id),
+    speedOf: (id) => Math.hypot(...[0, 2].map((i) => curr.get(id)!.position[i]! - prev.get(id)!.position[i]!)) * HZ,
   });
   const { api } = walkers;
   /** Objects come into the game. */
@@ -134,7 +137,7 @@ function game(objects: Record<string, Some>, solids: readonly StaticColliderSpec
     level.delete(id);
     changed?.(id);
   };
-  return { walkers, api, people, go, sets, until, at, yaw, come, put, take, curr, parents, inactive, suspended, falls, models, told, ended };
+  return { walkers, api, people, go, sets, until, at, yaw, come, put, take, curr, parents, inactive, suspended, elsewhere, falls, models, told, ended };
 }
 
 const flat = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0]! - b[0]!, a[2]! - b[2]!);
@@ -688,6 +691,25 @@ describe.each([{ where: 'near a player', near: Infinity }, { where: 'far from ev
         [{ a: { at, yaw: 0, to: [1] } }, 'to is'], [{ a: { at, yaw: 0, speed: -1 } }, 'speed'], [{ a: { at, yaw: 0, within: Number.NaN } }, 'within'],
       ] as const) expect(walkersSaveProblem(v), JSON.stringify(v)).toContain(why);
     });
+  });
+
+  it('one that another machine decides walks there: here it is where it is put, and does what it is said to do', () => {
+    const g = game({ npc: { at: [-3, 0, 0], body: BODY } });
+    g.api.go('npc', [3, 0, 0]);
+    g.go(20);
+    const on = g.walkers.tells('npc');
+    expect(on).toEqual(['walking', [3, 0, 0]]);
+    const at = g.at('npc');
+    g.elsewhere.add('npc');
+    expect(g.api.get('npc')).toMatchObject({ status: 'idle', to: null });
+    g.walkers.follow('npc', on);
+    g.go(20);
+    expect(g.at('npc')).toEqual(at);
+    expect(g.api.get('npc')).toEqual({ status: 'walking', speed: 0, left: null, to: [3, 0, 0] });
+    // It is this machine's again: it goes on.
+    g.elsewhere.delete('npc');
+    g.until('npc', 'arrived');
+    expect(g.walkers.tells('npc')[0]).toBe('arrived');
   });
 
   describe('what it costs', () => {

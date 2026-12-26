@@ -2,7 +2,8 @@
  * One request for the game's folder → one response. The desktop window loads the game from this handler only, so
  * it is where the build's headers live: cross-origin isolation (the simulation worker shares memory with the page
  * only when isolated), no type sniffing, and a content security policy that lets the game load nothing but its own
- * files, its workers and decoders' blob and data URLs, and its own `wss://` sockets.
+ * files, its workers and decoders' blob and data URLs, and its own sockets. A game that is played online asks at one
+ * address more, for hosting and for the games on the local network (hosting.ts).
  *
  * Pure over an injected file reader, so the same function serves the boot check's export over HTTP in Node and the
  * `tlgame://` scheme inside Electron. It never serves a path that resolves outside the root, symlinks included.
@@ -12,18 +13,26 @@ import { realpath, stat } from 'node:fs/promises';
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 
-/**
- * The policy a desktop build's page runs under (blob workers and images for the loaders, data fonts for the UI layer).
- * `allowEval` adds 'unsafe-eval': three's Basis transcoder (Emscripten embind), which every KTX2 texture goes through,
- * builds functions at run time, and its worker inherits this policy. Only a build that ships the transcoder gets it;
- * scripts still come from the game's own folder only.
- */
-export function shellCsp(allowEval: boolean): string {
+import { DESKTOP_ONLINE_PATH, type DesktopOnlineState } from '@thirdlight/shared';
+
+/** What a build's page may do beyond every build's. */
+export interface PageRules {
+  /**
+   * It ships three's Basis transcoder (Emscripten embind), which every KTX2 texture goes through: that builds functions
+   * at run time, and its worker inherits the page's policy. Scripts still come from the game's own folder only.
+   */
+  readonly allowEval: boolean;
+  /** It is played online: most servers people run for each other have no certificate, so it may open plain sockets too. */
+  readonly online: boolean;
+}
+
+/** The policy a desktop build's page runs under (blob workers and images for the loaders, data fonts for the UI layer). */
+export function shellCsp({ allowEval, online }: PageRules): string {
   return [
     "default-src 'self'",
     `script-src 'self' 'wasm-unsafe-eval'${allowEval ? " 'unsafe-eval'" : ''}`,
     "worker-src 'self' blob:",
-    "connect-src 'self' blob: data: wss:",
+    `connect-src 'self' blob: data: wss:${online ? ' ws:' : ''}`,
     "img-src 'self' data: blob:",
     "media-src 'self' blob: data:",
     "font-src 'self' data: blob:",
@@ -35,13 +44,13 @@ export function shellCsp(allowEval: boolean): string {
 }
 
 /** Sent on every answer, refusals included, so an error page is held to the same rules as the game. */
-export function shellHeaders(allowEval: boolean): Readonly<Record<string, string>> {
+export function shellHeaders(rules: PageRules): Readonly<Record<string, string>> {
   return {
     'cross-origin-opener-policy': 'same-origin',
     'cross-origin-embedder-policy': 'require-corp',
     'cross-origin-resource-policy': 'same-origin',
     'x-content-type-options': 'nosniff',
-    'content-security-policy': shellCsp(allowEval),
+    'content-security-policy': shellCsp(rules),
   };
 }
 
@@ -102,8 +111,10 @@ export interface ServeOptions {
   /** The game's folder. */
   root: string;
   fs: ServeFs;
-  /** The build ships three's Basis transcoder: the policy allows 'unsafe-eval' (see `shellCsp`). */
+  /** The build ships three's Basis transcoder (`PageRules.allowEval`). */
   allowEval: boolean;
+  /** The game is played online: what answers its page's questions about it (`Hosting.ask`). */
+  online?: (query: string) => DesktopOnlineState;
   /** When set, a request for another host is not found (the desktop origin's host is fixed). */
   host?: string;
 }
@@ -114,8 +125,8 @@ export interface ServeRequest {
   readonly url: string;
 }
 
-function answer(allowEval: boolean, status: number, extra: Record<string, string> = {}, body: ReadableStream<Uint8Array> | null = null): Response {
-  return new Response(body, { status, headers: { ...shellHeaders(allowEval), ...extra } });
+function answer(o: ServeOptions, status: number, extra: Record<string, string> = {}, body: ReadableStream<Uint8Array> | string | null = null): Response {
+  return new Response(body, { status, headers: { ...shellHeaders({ allowEval: o.allowEval, online: o.online !== undefined }), ...extra } });
 }
 
 /** The content type for a file name. */
@@ -150,16 +161,20 @@ export async function resolveServed(urlPath: string, root: string, fs: ServeFs):
 
 /** Answer one request for the game's folder: GET and HEAD of a file inside it; every answer carries the headers. */
 export async function serveRequest(req: ServeRequest, o: ServeOptions): Promise<Response> {
-  if (req.method !== 'GET' && req.method !== 'HEAD') return answer(o.allowEval, 405, { allow: 'GET, HEAD' });
+  if (req.method !== 'GET' && req.method !== 'HEAD') return answer(o, 405, { allow: 'GET, HEAD' });
   let url: URL;
   try {
     url = new URL(req.url);
   } catch {
-    return answer(o.allowEval, 404);
+    return answer(o, 404);
   }
-  if (o.host !== undefined && url.host !== o.host) return answer(o.allowEval, 404);
+  if (o.host !== undefined && url.host !== o.host) return answer(o, 404);
+  if (o.online !== undefined && url.pathname === `/${DESKTOP_ONLINE_PATH}`) {
+    if (req.method !== 'GET') return answer(o, 405, { allow: 'GET' });
+    return answer(o, 200, { 'content-type': SHELL_TYPES['.json']!, 'cache-control': 'no-store' }, JSON.stringify(o.online(url.search)));
+  }
   const file = await resolveServed(url.pathname, o.root, o.fs);
-  if (file === null) return answer(o.allowEval, 404);
+  if (file === null) return answer(o, 404);
   const headers = { 'content-type': shellContentType(file.path), 'content-length': String(file.size) };
-  return answer(o.allowEval, 200, headers, req.method === 'HEAD' ? null : o.fs.open(file.path));
+  return answer(o, 200, headers, req.method === 'HEAD' ? null : o.fs.open(file.path));
 }

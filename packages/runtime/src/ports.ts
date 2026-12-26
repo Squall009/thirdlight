@@ -10,7 +10,7 @@ import type { ParkourMove, PlaneLock } from '@thirdlight/project-model';
 
 import type { LooseBodies3D, LooseBodySpec3D } from './ports-bodies';
 
-export type { BodyKnock3D, BodyMeeting3D, Bystander3D, BystanderShove3D, BystanderShoved3D, CharacterPush3D, FluidAt3D, FluidRound3D, LooseBodies3D, LooseBodyMoved, LooseBodySpec3D, LooseBodyState3D, LooseBodyTurn } from './ports-bodies';
+export type { BodyKnock3D, BodyMeeting3D, Bystander3D, BystanderShove3D, BystanderShoved3D, CharacterPush3D, FluidAt3D, FluidRound3D, LedCharacter3D, LooseBodies3D, LooseBodyMoved, LooseBodySpec3D, LooseBodyState3D, LooseBodyTurn } from './ports-bodies';
 
 export interface Vec2 {
   x: number;

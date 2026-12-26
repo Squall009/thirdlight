@@ -53,6 +53,22 @@ export interface SpriteSave extends SpritePlayState {
 }
 export type SpritesSave = Readonly<Record<string, SpriteSave>>;
 
+/** What a sprite shows, for the one of another machine that shows the same (`starts`: how often an animation was started; absent: its animator says what plays). */
+export interface SpriteTold extends SpriteSave {
+  readonly starts?: number;
+}
+
+/** Why a sprite's record, a save's or another machine's, cannot be read (null: it can). */
+export function spriteRecordProblem(row: unknown): string | null {
+  const problem = spritePlayStateProblem(row);
+  if (problem !== null) return problem;
+  const { sheet, direction, heading, starts } = row as Record<string, unknown>;
+  if (sheet !== undefined && typeof sheet !== 'string') return 'names its sheet by its id';
+  if (direction !== undefined && !isDirection(direction) && !Number.isFinite(direction)) return 'faces a direction or a heading';
+  if (heading !== undefined && !Number.isFinite(heading)) return 'has a heading in radians';
+  return starts === undefined || Number.isSafeInteger(starts) ? null : 'counts its starts in whole numbers';
+}
+
 export interface SpriteSystemHost {
   readonly hz: number;
   readonly seed: number;
@@ -74,6 +90,8 @@ interface Playing {
   readonly from: { x: number; z: number; known: boolean };
   /** Something other than its component has played it: a save keeps where it stands. */
   driven: boolean;
+  /** How often a script changed its sheet or the way it faces. */
+  turned: number;
   /** What the state of its object's animator has it play (null: no animator plays it). */
   state: { readonly animation: string; readonly loop: boolean; readonly lacking: boolean } | null;
   handle: BehaviorSpriteHandle | null;
@@ -161,7 +179,7 @@ export class SpriteSystem {
         this.warnOnce(`sprite "${e.id}": the sprite sheet "${c.sheet}" is not in the game`);
         continue;
       }
-      const s: Playing = { id: e.id, component: c, player: new SpritePlayer(timing, this.host.hz), sheet: c.sheet, direction: 'object', heading: null, from: { x: 0, z: 0, known: false }, driven: false, state: null, handle: null };
+      const s: Playing = { id: e.id, component: c, player: new SpritePlayer(timing, this.host.hz), sheet: c.sheet, direction: 'object', heading: null, from: { x: 0, z: 0, known: false }, driven: false, turned: 0, state: null, handle: null };
       this.start(s);
       this.playing.set(e.id, s);
       this.show(s);
@@ -185,6 +203,10 @@ export class SpriteSystem {
       setRate: (rate) => s.player.setSpeed(Math.min(max, Math.max(min, Number.isFinite(rate) ? rate * own : 0))),
       // What cannot be shown is over at once: a state must not wait for its end.
       progress: () => (s.state?.lacking === true ? 1 : s.player.progress()),
+      pass: (steps) => {
+        s.player.pass(steps);
+        this.show(s);
+      },
     };
   }
 
@@ -245,6 +267,8 @@ export class SpriteSystem {
     s.from.known = false;
     s.driven = false;
     s.state = null;
+    p.starts = 0;
+    s.turned = 0;
   }
 
   /** Note what a sprite shows now, when it is something else than before. */
@@ -281,8 +305,14 @@ export class SpriteSystem {
     this.warnOnce(`sprite "${id}": its sprite sheet "${sheet}" has no animation "${animation.slice(0, 64)}"; its picture stays`);
   }
 
+  private face(s: Playing, direction: Playing['direction']): void {
+    if (direction !== s.direction) s.turned += 1;
+    s.direction = direction;
+  }
+
   /** Go on from another sheet. An animator's state whose animation the last sheet lacked, or this one does, starts here. */
   private wear(s: Playing, timing: SpriteTiming): void {
+    if (s.sheet !== timing.sheetId) s.turned += 1;
     s.player.setSheet(timing);
     s.sheet = timing.sheetId;
     if (s.state !== null && (s.state.lacking || s.player.animation() !== s.state.animation)) this.perform(s, s.state.animation, s.state.loop, 0);
@@ -328,12 +358,12 @@ export class SpriteSystem {
       speed: () => p.speed(),
       setDirection: (direction: string) => {
         if (!isDirection(direction)) return false;
-        s.direction = direction;
+        this.face(s, direction);
         return did(true);
       },
       face: (x: number, z: number) => {
         if (typeof x !== 'number' || typeof z !== 'number' || !Number.isFinite(x) || !Number.isFinite(z) || (x === 0 && z === 0)) return false;
-        s.direction = headingOf(x, z);
+        this.face(s, headingOf(x, z));
         return did(true);
       },
       setSheet: (sheetId: string) => {
@@ -351,6 +381,43 @@ export class SpriteSystem {
       time: () => p.time(),
       playing: () => p.playing(),
     });
+  }
+
+  // ---- another machine's -------------------------------------------------------
+
+  /** Another number whenever `told` may say something else (undefined: the object has no sprite). */
+  changesOn(id: string): number | undefined {
+    const s = this.playing.get(id);
+    return s === undefined ? undefined : s.turned + s.player.changes;
+  }
+
+  /** Whether one that has just been started comes to where it is by itself (what its animator plays, that one tells). */
+  asStarted(id: string): boolean {
+    const s = this.playing.get(id);
+    return s === undefined || (s.state !== null ? s.turned === 0 : !s.driven && !s.player.ends());
+  }
+
+  /** What a sprite shows, for the one of another machine. */
+  told(id: string): SpriteTold {
+    const s = this.playing.get(id)!;
+    const c = s.component;
+    return {
+      ...(s.state === null ? { ...s.player.save(), starts: s.player.starts } : {}),
+      ...(s.sheet !== c.sheet ? { sheet: s.sheet } : {}),
+      ...(s.direction !== (c.direction ?? 'object') ? { direction: s.direction } : {}),
+    };
+  }
+
+  /** Show what another machine's shows; it stood so `late` steps ago. */
+  follow(id: string, v: SpriteTold, late: number): void {
+    const s = this.playing.get(id);
+    if (s === undefined) return;
+    const timing = this.timings.get(v.sheet ?? s.component.sheet);
+    if (timing !== undefined && timing.sheetId !== s.sheet) this.wear(s, timing);
+    this.face(s, v.direction ?? s.component.direction ?? 'object');
+    if (s.state === null && v.starts !== undefined) s.player.follow(v, v.starts, late);
+    s.driven = true;
+    this.show(s);
   }
 
   // ---- saves -------------------------------------------------------------------
@@ -380,13 +447,8 @@ export class SpriteSystem {
   checkState(v: unknown): string | null {
     if (typeof v !== 'object' || v === null || Array.isArray(v)) return "the components section's sprites map objects to where their sprites stood";
     for (const [id, row] of Object.entries(v as Record<string, unknown>)) {
-      const bad = (what: string): string => `the sprite of "${id.slice(0, 64)}" ${what}`;
-      const problem = spritePlayStateProblem(row);
-      if (problem !== null) return bad(problem);
-      const { sheet, direction, heading } = row as Record<string, unknown>;
-      if (sheet !== undefined && typeof sheet !== 'string') return bad('names its sheet by its id');
-      if (direction !== undefined && !isDirection(direction) && !Number.isFinite(direction)) return bad('faces a direction or a heading');
-      if (heading !== undefined && !Number.isFinite(heading)) return bad('has a heading in radians');
+      const problem = spriteRecordProblem(row);
+      if (problem !== null) return `the sprite of "${id.slice(0, 64)}" ${problem}`;
     }
     return null;
   }

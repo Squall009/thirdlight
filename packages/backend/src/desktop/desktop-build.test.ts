@@ -14,8 +14,8 @@ import { testTempBase } from '../testing';
 import { zipEntries, zipRead } from '../zip-read';
 import { assembleDesktopBuild, type DesktopBuildInput } from './assemble';
 import { DESKTOP_PLATFORMS, electronZip, electronZipName, readElectronPin, type DesktopPlatform } from './cache';
-import { fakeElectronFiles, fakeElectronZip, fakeExport, fakePin, readTar } from './fixtures';
-import { DESKTOP_BUILD_DIR, listDesktopBuilds, pruneDesktopBuilds } from './prune';
+import { fakeElectronFiles, fakeElectronZip, fakeEngine, fakeExport, fakePin, readTar } from './fixtures';
+import { DESKTOP_BUILD_DIR, listBuilds, pruneBuilds } from './prune';
 
 const REPO = resolve(import.meta.dirname, '..', '..', '..', '..');
 const SHELL = join(REPO, 'packages/desktop-shell/dist/shell/main.cjs');
@@ -121,6 +121,7 @@ describe('desktop builds', () => {
     exportDir,
     projectName: NAME,
     shellBundle: SHELL,
+    engineRoot: REPO,
     scan: SCAN,
     ...over,
   });
@@ -162,8 +163,8 @@ describe('desktop builds', () => {
     expect(sha(read(`${top}/LICENSE`))).toBe(sha(src.find((f) => f.name === 'LICENSE')!.bytes));
     for (const [rel, bytes] of Object.entries(ex.files)) expect(sha(read(`${top}/resources/app/game/${rel}`)), rel).toBe(sha(bytes));
     expect(sha(read(`${top}/resources/app/main.cjs`))).toBe(sha(readFileSync(SHELL)));
-    expect(JSON.parse(new TextDecoder().decode(read(`${top}/resources/app/app.json`)))).toEqual({ projectId: PID, name: top, revision: 4, buildId: 'build-4', debug: true, allowEval: true, shellVersion: 2 });
-    expect(JSON.parse(new TextDecoder().decode(read(`${top}/resources/app/package.json`))).main).toBe('main.cjs');
+    expect(JSON.parse(new TextDecoder().decode(read(`${top}/resources/app/app.json`)))).toEqual({ projectId: PID, name: top, revision: 4, buildId: 'build-4', debug: true, allowEval: true, online: null, shellVersion: 3 });
+    expect(JSON.parse(new TextDecoder().decode(read(`${top}/resources/app/package.json`)))).toEqual({ name: PID, productName: top, version: '1.0.4', private: true, main: 'main.cjs' });
     const readme = new TextDecoder().decode(read(`${top}/README.txt`));
     for (const line of ['Unblock', 'Extract the WHOLE zip', 'Run anyway', `%APPDATA%\\Thirdlight\\${PID}`, 'flags.txt']) expect(readme).toContain(line);
     expect(readdirSync(join(exportRoot, DESKTOP_BUILD_DIR))).toEqual([r.file]);
@@ -214,6 +215,20 @@ describe('desktop builds', () => {
     expect(JSON.parse(new TextDecoder().decode(byName.get(`${top}/resources/app/app.json`)!.data))).toMatchObject({ debug: false, allowEval: false });
   });
 
+  it('a game that is played online brings the server its player hosts with', async () => {
+    const exportRoot = join(root, 'online');
+    const ex = fakeExport(exportRoot, PID, 5);
+    const engineRoot = fakeEngine(join(root, 'engine'));
+    const r = await assembleDesktopBuild(input(exportRoot, ex.dir, 'linux-x64', { onlinePort: 27_750, engineRoot }));
+    if (!r.ok) throw new Error(r.message);
+    const entries = new Map(readTar(gunzipSync(readFileSync(join(exportRoot, DESKTOP_BUILD_DIR, r.file)))).map((e) => [e.name.slice(e.name.indexOf('/') + 1), e]));
+    const json = (name: string): Record<string, unknown> => JSON.parse(new TextDecoder().decode(entries.get(name)!.data)) as Record<string, unknown>;
+    expect(json('resources/app/app.json')['online']).toEqual({ port: 27_750 });
+    // The game's scripts are ES modules to the server that imports them.
+    expect(json('resources/app/package.json')['type']).toBe('module');
+    for (const f of ['server.mjs', 'voxel-worker.mjs']) expect(new TextDecoder().decode(entries.get(`resources/app/server/${f}`)!.data)).toBe(`// ${f}\n`);
+  });
+
   it('refuses a shell file holding a token or a web address, and leaves no temp file', async () => {
     const exportRoot = join(root, 'token');
     const ex = fakeExport(exportRoot, PID, 1);
@@ -257,13 +272,13 @@ describe('desktop builds', () => {
         const r = await assembleDesktopBuild(input(exportRoot, ex.dir, platform));
         if (!r.ok) throw new Error(r.message);
         sizes.set(r.file, r.bytes);
-        pruned[platform].push(...(await pruneDesktopBuilds(exportRoot, PID, platform, r.file)));
+        pruned[platform].push(...(await pruneBuilds(exportRoot, PID, 'desktop', platform, r.file)));
       }
     }
     // Another project's build is never touched.
     const other = fakeExport(exportRoot, 'other-game', 1);
     expect((await assembleDesktopBuild(input(exportRoot, other.dir, 'linux-x64'))).ok).toBe(true);
-    const left = await listDesktopBuilds(exportRoot, PID);
+    const left = await listBuilds(exportRoot, PID);
     expect(left.map((b) => b.file).sort()).toEqual([`${PID}@r3-linux-x64.tar.gz`, `${PID}@r3-windows-x64.zip`]);
     for (const platform of ['windows-x64', 'linux-x64'] as const) {
       expect(pruned[platform].map((p) => p.file).sort()).toEqual([1, 2].map((rev) => (platform === 'windows-x64' ? `${PID}@r${rev}-windows-x64.zip` : `${PID}@r${rev}-linux-x64.tar.gz`)));

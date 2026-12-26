@@ -1188,6 +1188,8 @@ export function serveQueryV4(s: ProjectSession, op: QueryOp, projectId: string, 
         shell: (state.content as { shell?: unknown }).shell !== undefined ? (JSON.parse(JSON.stringify((state.content as { shell?: unknown }).shell)) as unknown) : null,
         // The players the game is for (null: one).
         players: (state.content as { players?: unknown }).players !== undefined ? (JSON.parse(JSON.stringify((state.content as { players?: unknown }).players)) as unknown) : null,
+        // How the game is played online (null: on one machine).
+        online: (state.content as { online?: unknown }).online !== undefined ? (JSON.parse(JSON.stringify((state.content as { online?: unknown }).online)) as unknown) : null,
         // The project save schema (null: no project saves).
         saveSchema: (state.content as { saveSchema?: unknown }).saveSchema !== undefined ? (JSON.parse(JSON.stringify((state.content as { saveSchema?: unknown }).saveSchema)) as unknown) : null,
         // Conversations, the speaker registry and the dialogue settings (null: the defaults).

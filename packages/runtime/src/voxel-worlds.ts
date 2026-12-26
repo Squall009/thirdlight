@@ -64,6 +64,8 @@ export interface VoxelWorldsView {
   positionOf(entityId: string): readonly number[] | undefined;
   /** The characters' objects (the player controllers). */
   characters(): readonly string[];
+  /** Whether a character's surroundings stay loaded wherever the camera looks (absent: none's do). */
+  keepsRound?(entityId: string): boolean;
   /** An object's velocity over the last step (m/s; undefined: not known): bodies get their collision ahead of them. */
   velocityOf?(entityId: string): readonly number[] | undefined;
   /** Whether physics alone moves an object now, a loose body (absent: none is). */
@@ -102,6 +104,8 @@ interface HeldWorld {
    * light is read only from a report made after that, so one sent before the page drew the chunks is never taken.
    */
   drawnAt?: number | null;
+  /** Its changes are still on their way from the server of an online game. */
+  awaited?: boolean;
 }
 
 /**
@@ -500,10 +504,11 @@ export class RuntimeVoxels {
   /**
    * A step's start: every world streams around its focus and answers the
    * waits whose regions are loaded; the changes swapped and the waits
-   * answered since the last step become `changes` and `waits`.
+   * answered since the last step become `changes` and `waits`. `ahead`: s
+   * the clock the waves go by is ahead of the steps.
    */
-  beginStep(step?: number, hz?: number): void {
-    if (step !== undefined && hz !== undefined) this.seconds = step / hz;
+  beginStep(step?: number, hz?: number, ahead = 0): void {
+    if (step !== undefined && hz !== undefined) this.seconds = step / hz + ahead;
     this.followSceneWind();
     this.streamAll();
     // The settle after streaming (the chunks that arrived wake what was parked on them), before the step's scripts.
@@ -565,10 +570,12 @@ export class RuntimeVoxels {
     const v = this.view;
     const characters: (readonly [number, number, number])[] = [];
     const velocities: (readonly [number, number, number])[] = [];
+    const keep: boolean[] = [];
     for (const id of v.characters()) {
       const p = v.positionOf(id);
       if (p === undefined) continue;
       characters.push([p[0]!, p[1]!, p[2]!]);
+      keep.push(v.keepsRound?.(id) === true);
       const u = v.velocityOf?.(id);
       velocities.push(u === undefined ? [0, 0, 0] : [u[0]!, u[1]!, u[2]!]);
     }
@@ -584,7 +591,7 @@ export class RuntimeVoxels {
     const later = rounds === null ? undefined : (round: () => void): void => rounds.add(round);
     for (const held of this.worlds.values()) {
       const at = camera ?? v.positionOf(held.objects[0]!) ?? [0, 0, 0];
-      held.host.step({ stream: [at[0]!, at[1]!, at[2]!], collide: characters, collideVelocity: velocities }, later);
+      held.host.step({ stream: [at[0]!, at[1]!, at[2]!], collide: characters, collideVelocity: velocities, collideKeep: keep }, later);
     }
   }
 
@@ -761,6 +768,12 @@ export class RuntimeVoxels {
     return this.waitsFor(ids, light, once, false).length === 0;
   }
 
+  /** Whether a world's changes are still on their way from the server of an online game: nothing stands on it until they are in. */
+  awaitChanges(name: string, awaited: boolean): void {
+    const held = this.worlds.get(name);
+    if (held !== undefined) held.awaited = awaited;
+  }
+
   /** What {@link readyFor} still waits for (empty: ready); `all` names every world's wait, else it stops at the first. */
   waitsFor(ids: ReadonlySet<string>, light: NearLightReport, once = false, all = true): string[] {
     const v = this.view;
@@ -779,7 +792,7 @@ export class RuntimeVoxels {
       if (!held.objects.some((o) => ids.has(o))) continue;
       if (held.host.stream?.far?.building === true) farBuilding = true;
       const at = camera ?? v.positionOf(held.objects[0]!) ?? [0, 0, 0];
-      const wait = worldWaitAround(held.host, at, characters, !once);
+      const wait = held.awaited === true ? 'its changes from the server' : worldWaitAround(held.host, at, characters, !once);
       if (wait !== null) {
         held.drawnAt = null;
         waits.add(wait);

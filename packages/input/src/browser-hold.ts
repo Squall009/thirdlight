@@ -13,6 +13,8 @@ const atRest = (p: PadState): PadState => ({ buttons: p.buttons.map(() => false)
 export function createPadHold() {
   /** The held pads, by their poll slot. */
   const held = new Set<number>();
+  /** Whose keyboard types with which pad (undefined: one that is everybody's); two may share a pad. */
+  const typing = new Map<number | undefined, number>();
   /** After a hold: which of a pad's controls wait for their release. */
   const after = new Map<number, { buttons: boolean[]; axes: boolean[] }>();
 
@@ -27,14 +29,21 @@ export function createPadHold() {
   };
 
   return {
-    /** Hold the pad at this slot. */
-    hold(slot: number): void {
+    /** A player's keyboard opened: hold the pad at this slot for it (null: they have none). */
+    hold(slot: number | null, player?: number): void {
+      if (slot === null) return;
+      typing.set(player, slot);
       held.add(slot);
       after.delete(slot);
     },
-    /** End a pad's hold; `now` is the pad as it is (what is down waits for its release; null: it is gone). */
-    release(slot: number, now: PadState | null): void {
-      if (held.delete(slot) && now !== null) after.set(slot, { buttons: [...now.buttons], axes: now.axes.map((v) => Math.abs(v) > PAD_IN_USE_AXIS) });
+    /** A player's keyboard closed: end its pad's hold; `pads` are the pads as they are (what is down waits for its release). */
+    release(pads: readonly (PadState | null)[], player?: number): void {
+      const slot = typing.get(player);
+      typing.delete(player);
+      if (slot === undefined || [...typing.values()].includes(slot)) return;
+      held.delete(slot);
+      const now = pads[slot] ?? null;
+      if (now !== null) after.set(slot, { buttons: [...now.buttons], axes: now.axes.map((v) => Math.abs(v) > PAD_IN_USE_AXIS) });
     },
     /** The pad is held (its presses are not the frame's). */
     holds: (slot: number): boolean => held.has(slot),

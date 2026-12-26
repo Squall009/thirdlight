@@ -88,6 +88,8 @@ export {
   parseAdminExportRequest,
   DESKTOP_PLATFORMS,
   type DesktopPlatform,
+  SERVER_PLATFORMS,
+  type ServerPlatform,
   type AdminExportRequest,
   parseCommandEnvelope,
   parseEstablishRequest,

@@ -31,6 +31,7 @@ import { validateUiEvents, type UiEventRecord } from './ui';
 import { validateDialogueInputs, type DialogueInputRecord } from './dialogue';
 import { validateAssetAnswers, type AssetHandleAnswer } from './asset-handles';
 import { validateNetEvents, validateNetSent, type NetEventRecord, type NetSentRecord } from './net';
+import { validateOnlineEntries, type OnlineEntry } from './online/entries';
 import { isPlainObject } from '@thirdlight/shared';
 
 export { JUMP_PHASES, MAX_FRAME_ACTIONS, MOVE_QUANTUM, POINTER_BUTTON_BITS, quantizeMove, validateInputPress, validatePointerSample } from './input-values';
@@ -146,6 +147,18 @@ export interface ActionFrame {
    * @graphNode skip a script reads it with ctx.net.time.now
    */
   netTime?: number;
+  /**
+   * Optional: what an online game's connections brought in this step (the
+   * other machines' news), as `net` carries the scripts' own. Absent: nothing.
+   * @graphNode skip the engine's own: scripts see its effect
+   */
+  session?: readonly NetEventRecord[];
+  /**
+   * Optional: servers joined and left from this step on — part of the input
+   * so a recording enters and leaves at the same steps. Absent: none.
+   * @graphNode skip the engine's own: a script joins with ctx.online
+   */
+  online?: readonly OnlineEntry[];
 }
 
 /** One debug command call carried by an input frame. */
@@ -305,7 +318,7 @@ export function validateActionFrame(
     return { ok: false, field: '', message: 'action frame must be an object' };
   }
   for (const key in value) {
-    if (!hasOwn.call(value, key) || key === 'actions' || key === 'pointer' || key === 'commands' || key === 'saves' || key === 'ui' || key === 'input' || key === 'dialogue' || key === 'assets' || key === 'net' || key === 'netSent' || key === 'netTime' || key === 'press' || key === 'players' || key === 'roster') continue;
+    if (!hasOwn.call(value, key) || key === 'actions' || key === 'pointer' || key === 'commands' || key === 'saves' || key === 'ui' || key === 'input' || key === 'dialogue' || key === 'assets' || key === 'net' || key === 'netSent' || key === 'netTime' || key === 'press' || key === 'players' || key === 'roster' || key === 'session' || key === 'online') continue;
     if (!FRAME_KEYS.has(key)) {
       return { ok: false, field: key, message: V1_CHANNELS.has(key) ? `action frame field "${key}" is a version 1 channel (upgradeActionFrameV1)` : `unknown action frame field "${key}" (strict shape)` };
     }
@@ -415,6 +428,19 @@ export function validateActionFrame(
     if (!r.ok) return r;
     roster = r.entries;
   }
+  // What an online game's connections brought, and what was asked of it (validated and frozen).
+  let session: readonly NetEventRecord[] | undefined;
+  if (value['session'] !== undefined) {
+    const n = validateNetEvents(value['session'], 'session');
+    if (!n.ok) return n;
+    session = n.events;
+  }
+  let online: readonly OnlineEntry[] | undefined;
+  if (value['online'] !== undefined) {
+    const o = validateOnlineEntries(value['online']);
+    if (!o.ok) return o;
+    online = o.entries;
+  }
   let actions: ActionFrame['actions'];
   if (value['actions'] !== undefined) {
     const checked = validateActionValues(value['actions'], previous?.actions);
@@ -436,6 +462,8 @@ export function validateActionFrame(
   if (netTime !== undefined) frame.netTime = netTime;
   if (players !== undefined) frame.players = players;
   if (roster !== undefined) frame.roster = roster;
+  if (session !== undefined) frame.session = session;
+  if (online !== undefined) frame.online = online;
   return { ok: true, frame };
 }
 

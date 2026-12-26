@@ -82,6 +82,7 @@ const DOC: UiDocument = {
       { id: 'hp', type: 'bar', value: { bind: 'player.hp' }, max: { bind: 'player.max' } },
       { id: 'buy', type: 'button', text: 'Buy', style: 'btn', onClick: { do: 'event', name: 'buy', value: 5 } },
       { id: 'secret', type: 'button', text: 'Secret', visible: { bind: 'flags.secret' } },
+      { id: 'costs', type: 'stack', direction: 'row', visible: { bind: 'flags.secret' }, children: [{ type: 'text', text: 'Costs' }, { type: 'text', text: '5' }] },
       { id: 'goods', type: 'list', items: { bind: 'goods' }, template: { id: 'good', type: 'button', text: '{$item.name}', onClick: { do: 'event', name: 'pick', value: { bind: '$index' } } } },
       { id: 'resume', type: 'button', text: 'Resume', onClick: { do: 'engine', action: 'resume' } },
     ],
@@ -152,10 +153,13 @@ describe('the UI layer', () => {
     expect(widget(doc, 'hp').attrs['data-value']).toBe('0.75');
     expect(find(doc, (e) => e.attrs['data-widget'] === 'good').map((e) => e.text())).toEqual(['Apple', 'Pear']);
     expect(widget(doc, 'secret').style['display']).toBe('none');
+    expect(widget(doc, 'costs').style['display']).toBe('none');
     apply({ set: [['wallet.gold', 7], ['flags', { secret: true }], ['goods', [{ name: 'Fig' }]]] });
     l.frame();
     expect(widget(doc, 'title').text()).toBe('Gold: 7');
     expect(widget(doc, 'secret').style['display']).toBe('');
+    // A row that was hidden is a row again.
+    expect(widget(doc, 'costs').style['display']).toBe('flex');
     expect(find(doc, (e) => e.attrs['data-widget'] === 'good').map((e) => e.text())).toEqual(['Fig']);
     apply({ shown: [] });
     expect(find(container, (e) => e.attrs['data-tl-ui-doc'] === 'shop')).toHaveLength(0);

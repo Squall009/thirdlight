@@ -23,7 +23,7 @@ export interface BehaviorPlayer {
    */
   readonly input: BehaviorInputView;
   /**
-   * The cameras of the view they look through, as `ctx.camera` (at this machine; calls for a player elsewhere change nothing).
+   * The cameras of the view they look through, as `ctx.camera` (what it reads is of a view at this machine).
    * @graphNode skip a script on a player's own character moves that player's view as `ctx.camera`
    */
   readonly camera: BehaviorCamera;

@@ -176,8 +176,9 @@ describe('M3 export bundle re-measurement + production parity', () => {
 
     // d = the recorded baseline (three core) + the page's one relative reader
     //    (the manifest, the scene, the catalog's files and the assets all go
-    //    through it, by the paths their rows give; the bundle names no
-    //    artifact). game-host adds 0. The compressed-GLB loaders add 1: three's
+    //    through it, by the paths their rows give, and so does what it asks
+    //    the desktop program it runs in; the bundle names no artifact).
+    //    game-host adds 0. The compressed-GLB loaders add 1: three's
     //    zstddec, pulled in by KTX2Loader, fetches its own embedded
     //    `data:application/wasm` URL (no network). The physics engine is not in
     //    the page bundle (it loads from its own file).
@@ -208,7 +209,9 @@ describe('M3 export bundle re-measurement + production parity', () => {
     //    namespace in the table), an identifier in data: URL images, never fetched.
     //    The screenshot overlay adds +2: the SVG and XHTML namespaces of the
     //    foreignObject image it draws the page's UI into (identifiers, never fetched).
-    expect(c.h).toBe(ref.h + 12 + 1 + 1 + 2);
+    //    Online play adds +2: the scheme a server's address, as a player typed it, is taken apart with (never
+    //    fetched), and the sentence that names the secure ones.
+    expect(c.h).toBe(ref.h + 12 + 1 + 1 + 2 + 2);
     expect(count(text, 'GLTFLoader')).toBe(37);
 
     // The graph rows: the export graph reaches the `./gltf-loader`

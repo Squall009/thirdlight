@@ -78,7 +78,7 @@ Named styles and icons UI documents share.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `uiThemes` | list of JSON: `UiTheme` ([UiTheme](types-s-w.md#type-ui-theme)) | `[]` |  | **UI themes.** The project's themes (each its own file). |
+| `uiThemes` | list of JSON: `UiTheme` ([UiTheme](types-s-v.md#type-ui-theme)) | `[]` |  | **UI themes.** The project's themes (each its own file). |
 
 <a id="content-dialogues"></a>
 ## dialogues — Dialogues
@@ -126,7 +126,7 @@ Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals an
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `timelines` | list of JSON: `TimelineAsset` ([TimelineAsset](types-s-w.md#type-timeline-asset)) | `[]` |  | **Timelines.** The project's timelines (each its own file). |
+| `timelines` | list of JSON: `TimelineAsset` ([TimelineAsset](types-s-v.md#type-timeline-asset)) | `[]` |  | **Timelines.** The project's timelines (each its own file). |
 
 <a id="content-graphs"></a>
 ## graphs — Graphs
@@ -235,6 +235,36 @@ How many people play the game together and how they come in. Every player reads 
 | `screen.four` | enum: `quarters`, `sideBySide`, `stacked` | `"quarters"` |  | **Four players.** How the screen is parted for four players. (choices: `quarters` = A quarter each, `sideBySide` = Side by side, `stacked` = One above the other) |
 | `screen.line` | int | `4` | 0 – 64, step 1, px | **Line.** The width of the line between two pictures (0: none). |
 | `screen.lineColor` | color | `"#000000"` |  | **Line color.** The color of the line between the pictures. |
+
+<a id="content-online"></a>
+## online — Online play
+
+Several machines play one game: over the internet with a server of its own, or on a home network with one player hosting. The server decides what everybody shares (an object's Online sharing). How many can play is Players → Most players. Absent: the game is played on one machine.
+
+- In every project: no
+- Written by: [`setOnline`](ops-detail-r-w.md#op-setOnline)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `port` | int | `27750` | 1024 – 65535, step 1 | **Port.** Where a server listens when its settings name no other. |
+| `rate` | int | `30` | 5 – 60, step 1 | **News per second.** How many times a second every machine is told what changed. More is smoother and sends more. |
+| `menu` | bool | `true` |  | **Ready-made screens.** The game shows the engine's screens for joining, hosting and who plays (from its title menu and its pause menu). Off: the game's scripts do it (ctx.online). |
+| `scene` | scene id |  |  | **Server starts in.** The scene a server starts the game with, where the game itself opens on a title screen (absent: the game's start scenes). |
+| `mode` | mode id |  |  | **Server's start mode.** The game mode a server starts the game with (absent: the first mode). |
+| `options` | list of objects | `[]` |  | **Game options.** What whoever runs a server may choose: each is a line in the server's settings file and a field on the host's screen, and scripts read it. |
+| `options[]` | object |  |  | **Option.** Something whoever runs a server may choose. (rules: smallest ≤ default ≤ largest; the default is one of the choices) |
+| `options[].id` | string, identifier, 1–32 chars | `"option"` |  | **Name in scripts.** How scripts (ctx.online.option) and the server's settings file spell it: a lower-case letter, then lower-case letters, digits or _. (required; format identifier) |
+| `options[].type` | enum: `switch`, `number`, `text`, `choice` | `"switch"` |  | **Kind.** What kind of value it has. (required; choices: `switch` = On or off, `number` = Number, `text` = Text, `choice` = One of several) |
+| `options[].label` | string, 1–64 chars |  |  | **Label.** Its name on the host's screen (absent: its name in scripts). |
+| `options[].help` | string, 1–256 chars |  |  | **What it does.** One sentence, beside the field on the host's screen and above its line in the server's settings file. |
+| `options[].choices` | list of string, 1–64 chars, 1–32 items, distinct | `["normal"]` |  | **Choices.** What can be chosen. (required; applies when `type` is `choice`) |
+| `options[].min` | number |  |  | **Smallest.** The smallest number it can be. (applies when `type` is `number`) |
+| `options[].max` | number |  |  | **Largest.** The largest number it can be. (applies when `type` is `number`) |
+| `options[].whole` | bool | `false` |  | **Whole numbers.** It has no fraction. (applies when `type` is `number`) |
+| `options[].default` | bool | `false` |  | **Default.** What it is when whoever runs the server sets nothing. (required; applies when `type` is `switch`) |
+| `options[].default` | number | `1` |  | **Default.** What it is when whoever runs the server sets nothing. (required; applies when `type` is `number`) |
+| `options[].default` | string, ≤ 256 chars | `""` |  | **Default.** What it is when whoever runs the server sets nothing. (required; applies when `type` is `text`) |
+| `options[].default` | string, 1–64 chars | `"normal"` |  | **Default.** What it is when whoever runs the server sets nothing. One of the choices. (required; applies when `type` is `choice`) |
 
 <a id="content-saveSchema"></a>
 ## saveSchema — Project saves
@@ -390,4 +420,4 @@ Captured object groups placed as linked copies: a copy follows its prefab except
 | `prefabs[].entities[].name` | string, name, 1–128 chars |  |  | **Name.** The object name. (written by a tool; format name) |
 | `prefabs[].entities[].parentLocalId` | string, id, 1–64 chars |  |  | **Parent.** The parent inside the prefab (none: a root). (may be null; written by a tool; format id) |
 | `prefabs[].entities[].tags` | int |  | 0 – 4294967295, step 1 | **Tags.** The tag bits each copy carries (a 32-bit mask). (written by a tool) |
-| `prefabs[].entities[].components` | components (50 kinds) |  |  | **Components.** The prefab component vocabulary. (required; written by a tool; allowed: `transform`, `model`, `box`, `behavior`, `collider`, `controller`, `playerSpawn`, `light`, `surface`, `modelAnimation`, `materials`, `fogVolume`, `animator`, `mover`, `trigger`, `switch`, `health`, `audioSource`, `faceMovement`, `collectible`, `patrol`, `hitbox`, `climbVolume`, `gravity`, `netObject`, `netTransform`, `climbable`, `ledge`, `materialParams`, `effect`, `virtualCamera`, `cameraPath`, `blockFootprint`, `socketAttach`, `behaviorGroup`, `cameraRegion`, `probeVolume`, `spline`, `architecture`, `decal`, `windZone`, `interactor`, `voxelPortal`, `parts`, `sprite`, `physicsBody`, `viewAttach`, `characterBody`, `walker`, `senses`) |
+| `prefabs[].entities[].components` | components (51 kinds) |  |  | **Components.** The prefab component vocabulary. (required; written by a tool; allowed: `transform`, `model`, `box`, `behavior`, `collider`, `controller`, `playerSpawn`, `light`, `surface`, `modelAnimation`, `materials`, `fogVolume`, `animator`, `mover`, `trigger`, `switch`, `health`, `audioSource`, `faceMovement`, `collectible`, `patrol`, `hitbox`, `climbVolume`, `gravity`, `netObject`, `netTransform`, `climbable`, `ledge`, `materialParams`, `effect`, `virtualCamera`, `cameraPath`, `blockFootprint`, `socketAttach`, `behaviorGroup`, `cameraRegion`, `probeVolume`, `spline`, `architecture`, `decal`, `windZone`, `interactor`, `voxelPortal`, `parts`, `sprite`, `physicsBody`, `viewAttach`, `characterBody`, `walker`, `senses`, `sharing`) |

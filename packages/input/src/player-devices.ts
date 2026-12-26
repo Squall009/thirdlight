@@ -295,9 +295,11 @@ export function createPlayerDevices(given: InputConfigLike) {
       config = next;
       for (const o of others.values()) o.evaluator = newcomer();
     },
-    /** Every other player's evaluator (a suspension, a map switched back on). */
-    each(change: (evaluator: Evaluator, slot: number) => void): void {
-      for (const o of others.values()) change(o.evaluator, o.slot);
+    /** What reads the actions for a player besides the first (undefined: they are not here). */
+    evaluatorOf: (slot: number): Evaluator | undefined => others.get(slot)?.evaluator,
+    /** Every other player's evaluator (a suspension). */
+    each(change: (evaluator: Evaluator) => void): void {
+      for (const o of others.values()) change(o.evaluator);
     },
   };
 }

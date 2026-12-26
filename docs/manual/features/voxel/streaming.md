@@ -11,8 +11,12 @@ of the [voxel chapter](index.md).
 - **The focus.** A world loads round where the live camera looks (its
   target, else the camera itself); with no camera, round the first object
   naming the world. Colliders are kept round the focus and round every
-  player character, so a character far from the camera still stands on
-  built ground.
+  player character.
+- **Every player.** A player far from there keeps the ground round their own
+  character loaded, about 90 m with the default collision distance, so everybody
+  can go where they like. In an [online game](../playing-online.md#block-worlds)
+  the server does this for all of them, and each machine for its own. Characters
+  nobody plays wait where nothing is loaded.
 - **Nothing to fall through.** A character over voxel ground that has not
   loaded yet waits there until the ground's colliders are in, then lands.
 - **Reads.** Chunks are read from the world's files nearest first, a ring

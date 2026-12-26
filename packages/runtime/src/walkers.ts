@@ -28,7 +28,7 @@ import type { NavAvoid } from './nav-api';
 import { roundsOf, type NavSystem } from './nav-system';
 import { STEP_SPAN } from './step-spans';
 import type { TransformState } from './types-simulation';
-import type { BehaviorWalker, WalkEventRecord, WalkerState } from './walker-api';
+import type { BehaviorWalker, WalkEventRecord, WalkerState, WalkStatus } from './walker-api';
 import { Neighbours } from './walker-neighbours';
 import { WalkingObject, type WalkingWorld } from './walking-object';
 
@@ -48,11 +48,15 @@ export interface WalkerHost {
   parentOf(id: string): string | null | undefined;
   inactive(): ReadonlySet<string>;
   suspended(id: string): boolean;
+  /** Another machine of an online game decides the object: it walks there. */
+  elsewhere(id: string): boolean;
   stepIndex(): number;
   /** The models that turn to where their objects go (null: there are none yet). */
   facers(): ModelFacers | null;
   /** How fast an object falls by itself (null: it does not). */
   fallSpeed(id: string): number | null;
+  /** m/s: how fast an object went over the ground in the last step. */
+  speedOf(id: string): number;
   /** The patrol of an object stops. */
   endPatrol(id: string): void;
   tell(e: WalkEventRecord): void;
@@ -68,6 +72,10 @@ export interface SavedWalker {
 }
 export type WalkersSave = Readonly<Record<string, SavedWalker>>;
 
+/** What a walker does and where it was sent last, for the machines of an online game that only show it. */
+export type WalkerTold = readonly [status: WalkStatus, to: readonly [number, number, number] | null];
+const RESTS: WalkerTold = Object.freeze(['idle', null] as const);
+
 interface Start {
   readonly position: readonly number[];
   readonly rotation: readonly number[];
@@ -80,6 +88,8 @@ export class WalkerSystem {
   private readonly starts = new Map<string, Start>();
   /** Those switched on, by id (null: to be listed again). */
   private here: readonly WalkingObject[] | null = null;
+  /** What those do whom another machine decides. */
+  private readonly told = new Map<string, WalkerTold>();
   /** Those a timeline has moved since they walked last. */
   private readonly held = new Set<string>();
   private readonly neighbours: Neighbours;
@@ -151,6 +161,7 @@ export class WalkerSystem {
     for (const id of ids) {
       this.all.get(id)?.stop();
       if (this.all.delete(id)) this.here = null;
+      this.told.delete(id);
       this.starts.delete(id);
       this.held.delete(id);
     }
@@ -164,6 +175,7 @@ export class WalkerSystem {
   /** A run starts: everybody stands where they were put, and nobody has sent them anywhere. */
   startRun(): void {
     for (const o of this.all.values()) o.reset();
+    this.told.clear();
     this.straight.clear();
     this.held.clear();
     this.awaited.clear();
@@ -207,7 +219,7 @@ export class WalkerSystem {
     for (const o of this.present()) {
       o.onFloor = false;
       if (o.rests) continue;
-      if (this.held.has(o.id) || this.host.suspended(o.id)) {
+      if (this.held.has(o.id) || this.host.suspended(o.id) || this.host.elsewhere(o.id)) {
         o.holds();
         continue;
       }
@@ -291,16 +303,26 @@ export class WalkerSystem {
       get: (id: string): WalkerState | null => {
         const o = of(id);
         if (o === null) return null;
-        const w = o.walker;
-        const to = w?.errand?.to;
-        return Object.freeze({
-          status: w?.status ?? 'idle',
-          speed: w?.speed ?? 0,
-          left: w === null || !Number.isFinite(w.left) ? null : w.left,
-          to: to === undefined ? null : Object.freeze([to.x, to.y, to.z] as [number, number, number]),
-        });
+        // One that walks elsewhere: how fast its object goes here, and nobody knows its way.
+        const elsewhere = this.host.elsewhere(id);
+        const w = elsewhere ? null : o.walker;
+        const [status, to] = this.tells(id);
+        return Object.freeze({ status, speed: elsewhere ? this.host.speedOf(id) : (w?.speed ?? 0), left: w === null || !Number.isFinite(w.left) ? null : w.left, to: to === null ? null : Object.freeze([...to] as [number, number, number]) });
       },
     });
+  }
+
+  /** What a walker does and where it was sent last, whoever decides it. */
+  tells(id: string): WalkerTold {
+    if (this.host.elsewhere(id)) return this.told.get(id) ?? RESTS;
+    const w = this.all.get(id)?.walker ?? null;
+    const to = w?.errand?.to;
+    return w === null || (w.status === 'idle' && to === undefined) ? RESTS : [w.status, to === undefined ? null : [to.x, to.y, to.z]];
+  }
+
+  /** The machine that decides a walker says what it does. */
+  follow(id: string, told: WalkerTold): void {
+    if (this.all.has(id)) this.told.set(id, told);
   }
 
   /** Where an object is taking itself (null: it is none of these, or something else moves it). */

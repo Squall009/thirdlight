@@ -37,6 +37,8 @@ export interface NetLinkEvents {
 /** One open link. `send` says whether the message went, or why not. */
 export interface NetLink {
   send(data: Uint8Array): 'sent' | 'full' | 'closed';
+  /** Bytes that wait to leave. */
+  buffered(): number;
   close(code?: number, reason?: string): void;
 }
 
@@ -81,6 +83,7 @@ export function recordedTransport(): NetTransport & { readonly counts: RecordedT
           counts.bytes += data.byteLength;
           return 'sent';
         },
+        buffered: () => 0,
         close(): void {
           /* nothing to close: the recording carries the close */
         },

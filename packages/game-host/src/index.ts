@@ -138,6 +138,9 @@ export {
 } from './scene-catalog';
 // A build's runtime content: the manifest and the catalog, read as the game needs it (v5; a v4 build opens the same way).
 export { openRuntimeContent, partRigsOf, type CatalogRow, type RuntimeCatalog, type RuntimeContent } from './runtime-content';
+// What a build's simulation is made of, and the build's game run with no page (a game server's, a test's).
+export { loadableNamesOf, moduleIdsOf, onlineBuildOf, physicsConfigOf, runtimeSnapshotOf, type GamePageManifest, type LoadableEntryLike, type LoadableNames } from './game-content';
+export { headlessCatchUpSeconds, startHeadlessGame, type HeadlessGame, type HeadlessGameOptions } from './headless-game';
 // A terrain's tiles read from their blobs (renderer, colliders and queries ask the field).
 // Scene loads prepared before they are handed to the simulation, and scenes read ahead.
 export { createScenePreloader, pageScenePreparation, SCENES_READ_AHEAD, SCENE_PREPARE_WAIT_MS, type ScenePreloader, type ScenePreparation, type ScenePreparingAdapter, type ScenePreloadHooks } from './scene-preload';
@@ -146,6 +149,9 @@ export { runSimWorker, type SimWorkerDeps } from './sim-worker';
 export { conditionedTransport, linkTransport, threadLinkClock, type LinkClock } from './net-link';
 export { NetHost, recordedTransport, type NetLink, type NetHostConfig, type NetLinkEvents, type NetTransport, type RecordedTransportCounts } from './net-host';
 export { socketTransport } from './net-socket';
+// The way of a machine to a game's server: the address as a player types it, and the sockets of its online session.
+export { serverAddresses, type ServerAddresses, type ServerAddressOptions } from './online-address';
+export { JoinPort } from './online-port';
 export { gridPlacementsFromUrl, voxelDetailHeldFromUrl, gridPlacementsOf, gridStampFromUrl, presentVoxelWorlds, type FollowedVoxelPorts, type PlayVoxelChange, type VoxelPresentation, type VoxelStreamsReport } from './voxel-play';
 export { shippedVoxelPorts, type ShippedVoxelPortsOptions } from './voxel-shipped';
 export { startRemoteSimulation, remoteStartError, type RemoteSimulation, type RemoteSimulationOptions, type SimPipelineStats } from './sim-remote';
@@ -171,7 +177,7 @@ export { hitUiTargets, type UiHitTarget } from './ui-hit';
 export type { UiElementObservation } from './ui-layer';
 export { actionPrompts, actionWords, keyBindingLabel, keyLabel, padButtonLabel, resolveCursorMode, type ActionPrompt, type InputConfigLike } from './bindings';
 // Project save documents (the page owns the slots: IndexedDB; the settings document: localStorage).
-export { browserDeviceStorage, browserProjectSaveBackend, createProjectSaveService, memoryProjectSaveBackend, unavailableProjectSaveBackend, type DeviceStorage, readProjectSettings, type ProjectSaveBackend, type ProjectSaveService, type ProjectSlotObservation, type SaveThumbnailInfo, type ThumbnailCapture } from './project-saves';
+export { browserDeviceStorage, browserProjectSaveBackend, createProjectSaveService, memoryProjectSaveBackend, unavailableProjectSaveBackend, type DeviceStorage, readProjectSettings, type ProjectSaveBackend, type ProjectSaveService, type ProjectSlotObservation, type SaveStorageKind, type SaveThumbnailInfo, type ThumbnailCapture } from './project-saves';
 export type { ProjectSavesObservation } from './host';
 // The rebinding API (list, listen, conflicts, reset, profiles), device detection and glyphs.
 export { createInputBindings, REBIND_DEFAULT_CANCEL, REBIND_DEFAULT_POLICY, REBIND_DEFAULT_TIMEOUT_S, type BindingsControllerDeps, type BindingsInputOwner, type InputBindingsController, type ListenOptions } from './rebind';

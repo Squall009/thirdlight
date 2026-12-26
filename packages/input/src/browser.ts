@@ -37,6 +37,7 @@ import { createInputStatus } from './browser-status';
 import { createPadHold } from './browser-hold';
 import { createUiChannel, uiKeys, type UiKeys, type UiSample } from './browser-ui';
 import { createPlayerDevices, type LocalPlayers } from './player-devices';
+import { createPlayerMaps } from './player-maps';
 import { VIRTUAL_PAD_ID } from '@thirdlight/project-model/input';
 import { PAD_IN_USE_AXIS } from './virtual-pad';
 import type { InputBindingOptions } from './types';
@@ -257,9 +258,8 @@ export function attachBrowserInput(
   let polledPads: (PadState | null)[] = [];
   /** The pads' ids at the last poll, by slot. */
   let padIds: (string | null)[] = [];
-  /** The pads that pad keyboards hold out of the frames, and whose keyboard types with which (undefined: one that is everybody's). */
+  /** The pads that pad keyboards hold out of the frames. */
   const padHold = createPadHold();
-  const typing = new Map<number | undefined, number>();
   /** Whose device is whose in a game with several players at this machine. */
   const devices = createPlayerDevices(options.inputConfig ?? DEFAULT_INPUT_CONFIG);
   /** The first key or pad button that went down since the last sample (`ActionFrame.press`, for `ctx.input.anyPressed`). */
@@ -276,14 +276,12 @@ export function attachBrowserInput(
   /** The host's frame entry source. */
   let frameInput: (() => InputStatusEntry | undefined) | null = null;
   const clock: () => number = options.now ?? (() => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now()));
-  /** The active action maps (null: all), and those of players who have others of their own. */
-  let activeMaps: ReadonlySet<string> | null = null;
-  const ownMaps = new Map<number, ReadonlySet<string>>();
-  const mapsOf = (player: number | null): ReadonlySet<string> | null => (player === null ? undefined : ownMaps.get(player)) ?? activeMaps;
-  const activeFor = (player: number | null): ((a: { map: string }) => boolean) | undefined => {
-    const maps = mapsOf(player);
-    return maps === null ? undefined : (a) => maps.has(a.map);
-  };
+  /** The action maps each player here may use now. */
+  const maps = createPlayerMaps({
+    first: devices.first,
+    others: () => devices.devices().map((d) => d.slot),
+    back: (player) => (player === null || player === devices.first() ? cfg.evaluator : devices.evaluatorOf(player))?.holdUntilReleased(),
+  });
 
   let detached = false;
   let suspendPending = false;
@@ -524,7 +522,7 @@ export function attachBrowserInput(
     const rawPointer = pointer.take();
     pointer.present();
     const now = clock();
-    const others = devices.sample(gamepadEnabled ? lastPads : [], { keys: keys.actionHeld, pressedKeys: keys.actionPressed, pointer: rawPointer, sample: pointerFrame }, now, activeFor);
+    const others = devices.sample(gamepadEnabled ? lastPads : [], { keys: keys.actionHeld, pressedKeys: keys.actionPressed, pointer: rawPointer, sample: pointerFrame }, now, maps.active);
     // The first player's actions read every device nobody else has.
     const taken = devices.keyboardTaken;
     if (!taken && (keys.actionHeld.size > 0 || (rawPointer !== null && rawPointer.pressed !== 0))) devices.firstPlaysOn('keyboard', now);
@@ -537,7 +535,7 @@ export function attachBrowserInput(
     // A consumed menu confirm still held: the game's actions must not see that press until it
     // is released (the ui map's own actions still do).
     const game = suppressed.keyboard || suppressed.gamepad ? withoutConfirm(raw, suppressed, activeSlot) : undefined;
-    const actions = cfg.evaluator.sample(raw, activeFor(devices.first()), game);
+    const actions = cfg.evaluator.sample(raw, maps.active(devices.first()), game);
     keys.actionPressed.clear();
     pointer.clearEdges();
     return { stepIndex, actions, ...(pointerFrame !== null && !taken ? { pointer: pointerFrame } : {}), ...(others !== null ? { players: others } : {}) };
@@ -593,30 +591,10 @@ export function attachBrowserInput(
       return ui.sample(gamepadEnabled && !detached ? pollGamepads : null, drop === true);
     },
     holdPad(on: boolean, player?: number): void {
-      if (on) {
-        const slot = player === undefined ? ui.padSlot() : player === devices.first() ? ui.firstPad() : devices.padOf(player);
-        if (slot === null) return;
-        typing.set(player, slot);
-        padHold.hold(slot);
-        return;
-      }
-      const slot = typing.get(player);
-      typing.delete(player);
-      if (slot !== undefined && ![...typing.values()].includes(slot)) padHold.release(slot, polledPads[slot] ?? null);
+      if (on) padHold.hold(player === undefined ? ui.padSlot() : player === devices.first() ? ui.firstPad() : devices.padOf(player), player);
+      else padHold.release(polledPads, player);
     },
-    setActiveMaps(maps: readonly string[] | null, player?: number): void {
-      const inGame = (slot: number | null): boolean => mapsOf(slot)?.has('gameplay') ?? true;
-      const before = new Map([devices.first(), ...devices.devices().map((d) => d.slot)].map((slot) => [slot, inGame(slot)]));
-      if (player === undefined) activeMaps = maps === null ? null : new Set(maps);
-      else if (maps === null) ownMaps.delete(player);
-      else ownMaps.set(player, new Set(maps));
-      // Back to gameplay: a key or button still held from the menu must be released before it moves or jumps.
-      const back = (slot: number | null): boolean => before.get(slot) === false && inGame(slot);
-      if (back(devices.first())) cfg.evaluator.holdUntilReleased();
-      devices.each((e, slot) => {
-        if (back(slot)) e.holdUntilReleased();
-      });
-    },
+    setActiveMaps: maps.set,
     configure(inputConfig: InputConfigLike): void {
       cfg = bindingConfig(inputConfig);
       devices.configure(inputConfig);

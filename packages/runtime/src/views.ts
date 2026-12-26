@@ -46,6 +46,8 @@ export interface ViewPlayers {
   calling(): number | null | undefined;
   /** Whose an object is, the same way. */
   ownerOf(id: string): number | null | undefined;
+  /** Whether a player has something they drive. */
+  drives(slot: number): boolean;
   /** What stands in a player's view for the object a camera follows. */
   standsFor(id: string, slot: number | null): string;
 }
@@ -68,6 +70,8 @@ interface SeatedView {
   readonly held: HeldInView;
   /** Its yaw since it was last resolved (null: not asked for yet): every script that steers by the view asks for it, some many times a step. */
   yaw: { readonly at: number | undefined } | null;
+  /** Its player drove something in the last step. */
+  driven: boolean;
   /** Whose it is and which held objects are in its hands (null: a game without player settings). */
   readonly owner: (ViewOwner & { holds(id: string): boolean }) | null;
   /** This one, as a list. */
@@ -110,6 +114,7 @@ export class RuntimeViews {
       seeThrough: new SeeThroughScript(this.seeThrough),
       held: new HeldInView(),
       yaw: null,
+      driven: false,
       owner:
         players === null
           ? null
@@ -218,6 +223,10 @@ export class RuntimeViews {
     const base = { position: this.basePosition, rotation: this.baseRotation };
     const { players } = this;
     for (const v of this.seated) {
+      // Who comes into the game starts at their own character, without a flight from where the view was.
+      const driven = v.slot !== null && players?.drives(v.slot) === true;
+      if (driven && !v.driven) v.brain.cuts();
+      v.driven = driven;
       v.brain.step(base, action === null || players === null ? action : players.frameOf(v.slot), this.host, v.owner);
       v.yaw = null;
     }
@@ -226,6 +235,11 @@ export class RuntimeViews {
       const v = brain.view();
       held.step({ position: v.position, rotation: v.rotation, at: v.at ?? null }, this.host, owner);
     }
+  }
+
+  /** Whether an object is held in a camera's view, which says where it is. */
+  isHeld(id: string): boolean {
+    return this.seated[0]!.held.has(id);
   }
 
   /** The step's sockets are in their places: so is what rides on what is held in a view. */

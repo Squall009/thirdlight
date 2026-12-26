@@ -238,12 +238,12 @@ const KINDS: readonly NetEventKind[] = ['open', 'message', 'close', 'error'];
 const NO_EVENTS: readonly NetEvent[] = Object.freeze([]);
 
 /** Validate a frame's `net` entries (the host's events). */
-export function validateNetEvents(value: unknown): { ok: true; events: readonly NetEventRecord[] } | { ok: false; field: string; message: string } {
-  if (!Array.isArray(value) || value.length > MAX_FRAME_NET_EVENTS) return { ok: false, field: 'net', message: `net is a list of at most ${MAX_FRAME_NET_EVENTS} events` };
+export function validateNetEvents(value: unknown, of: 'net' | 'session' = 'net'): { ok: true; events: readonly NetEventRecord[] } | { ok: false; field: string; message: string } {
+  if (!Array.isArray(value) || value.length > MAX_FRAME_NET_EVENTS) return { ok: false, field: of, message: `${of} is a list of at most ${MAX_FRAME_NET_EVENTS} events` };
   const out: NetEventRecord[] = [];
   for (let i = 0; i < value.length; i += 1) {
     const e: unknown = value[i];
-    const field = `net/${i}`;
+    const field = `${of}/${i}`;
     if (!isPlainObject(e) || !Number.isSafeInteger(e['c']) || (e['c'] as number) < 1 || !KINDS.includes(e['k'] as NetEventKind) || typeof e['t'] !== 'number' || !Number.isFinite(e['t'])) {
       return { ok: false, field, message: 'a net event is { c (a connection number), k: open | message | close | error, t (ms), d?, code?, reason? }' };
     }
@@ -257,6 +257,22 @@ export function validateNetEvents(value: unknown): { ok: true; events: readonly 
     out.push(Object.freeze({ c: e['c'] as number, k: e['k'] as NetEventKind, t: e['t'], ...(d !== undefined ? { d: d as Uint8Array } : {}), ...(code !== undefined ? { code: code as number } : {}), ...(reason !== undefined ? { reason: reason as string } : {}) }));
   }
   return { ok: true, events: Object.freeze(out) };
+}
+
+/**
+ * Up to `room` waiting events, oldest first, within the step's byte budget
+ * (`NET_STEP_EVENT_BYTES`; the first always rides): they ride on the step's
+ * input frame, the rest wait for the next.
+ */
+export function takeNetEvents(waiting: NetEventRecord[], room: number): NetEventRecord[] {
+  let n = 0;
+  let bytes = 0;
+  while (n < room && n < waiting.length) {
+    bytes += waiting[n]!.d?.byteLength ?? 0;
+    if (n > 0 && bytes > NET_STEP_EVENT_BYTES) break;
+    n += 1;
+  }
+  return waiting.splice(0, n);
 }
 
 /** Validate a recorded frame's `netSent` entries (what the step sent; a replay compares, never applies them). */
@@ -346,20 +362,8 @@ export class RuntimeNet {
     return this.waiting.length;
   }
 
-  /**
-   * Up to `room` waiting events, oldest first, within the step's byte budget
-   * (`NET_STEP_EVENT_BYTES`; the first always rides): they ride on the step's
-   * input frame, the rest wait for the next.
-   */
   take(room: number): NetEventRecord[] {
-    let n = 0;
-    let bytes = 0;
-    while (n < room && n < this.waiting.length) {
-      bytes += this.waiting[n]!.d?.byteLength ?? 0;
-      if (n > 0 && bytes > NET_STEP_EVENT_BYTES) break;
-      n += 1;
-    }
-    return this.waiting.splice(0, n);
+    return takeNetEvents(this.waiting, room);
   }
 
   /**

@@ -21,7 +21,7 @@ import type { RuntimeUiDocumentRow } from '@thirdlight/project-model';
 
 import type { BehaviorPlayerUi } from './types-players';
 import { createUiControl } from './ui-control';
-import { applyShownEvent, readUiPath, stackOf, uiPathSegments, UiState, uiViewOf, withOwnUi, type PlayerUiOutput, type UiEventRecord, type UiOutput, type UiShownDocument, type UiStateView, type UiSurface, type UiView } from './ui';
+import { applyShownEvent, readUiPath, stackOf, uiPathSegments, UiState, uiViewOf, withOwnUi, type PlayerUiOutput, type HeardUiEvent, type UiEventRecord, type UiOutput, type UiShownDocument, type UiStateView, type UiSurface, type UiView } from './ui';
 
 /** What the UI knows of the players. */
 export interface UiPlayers {
@@ -93,7 +93,7 @@ class PlayerUi implements UiSurface {
   private readonly seen: { all: unknown; own: unknown; hidden: number; list: readonly UiShownDocument[]; told: readonly UiShownDocument[] | null } = { all: null, own: null, hidden: -1, list: NOTHING, told: null };
   private hides = 0;
   private drawnOver: UiView | null = null;
-  private heard: { of: readonly UiEventRecord[]; mine: readonly UiEventRecord[] } = { of: NOTHING, mine: NOTHING };
+  private heard: { of: readonly HeardUiEvent[]; mine: readonly HeardUiEvent[] } = { of: NOTHING, mine: NOTHING };
 
   constructor(
     private readonly game: GameUi,
@@ -188,9 +188,12 @@ class PlayerUi implements UiSurface {
   }
 
   /** The step's events but those of other players' own documents. */
-  events(): readonly UiEventRecord[] {
+  events(): readonly HeardUiEvent[] {
     const of = this.game.events();
-    if (this.heard.of !== of) this.heard = { of, mine: of.some((e) => e.player !== undefined && e.player !== this.slot) ? Object.freeze(of.filter((e) => e.player === undefined || e.player === this.slot)) : of };
+    if (this.heard.of !== of) {
+      const others = (e: HeardUiEvent): boolean => e.own === true && e.player !== this.slot;
+      this.heard = { of, mine: of.some(others) ? Object.freeze(of.filter((e) => !others(e))) : of };
+    }
     return this.heard.mine;
   }
 
@@ -222,7 +225,7 @@ export class GameUi implements UiSurface {
   private readonly gone = new Set<number>();
   private readonly count = { shown: 0 };
   private readonly perPlayerDocs: ReadonlySet<unknown>;
-  private stepEvents: readonly UiEventRecord[] = NOTHING;
+  private stepEvents: readonly HeardUiEvent[] = NOTHING;
 
   constructor(
     private readonly rows: readonly RuntimeUiDocumentRow[] | undefined,
@@ -265,10 +268,10 @@ export class GameUi implements UiSurface {
     return this.own.get(slot) ?? null;
   }
 
-  /** What the script that runs now means by `ctx.ui`. */
+  /** What the script that runs now means by `ctx.ui`. (A character that nobody plays, whose player left say, has nobody to tell.) */
   mine(): UiSurface {
     const slot = this.players?.calling();
-    return typeof slot === 'number' ? (this.playerOf(slot) ?? this) : this;
+    return slot === undefined ? this : ((slot === null ? null : this.playerOf(slot)) ?? NOBODYS);
   }
 
   /** A player's as scripts read it (`player.ui`). */
@@ -348,13 +351,22 @@ export class GameUi implements UiSurface {
 
   // ---- the step and the host --------------------------------------------------------------
 
-  /** A sampled frame's UI entries: show, hide and toggle take effect now, before the scripts run; every entry is this step's event for scripts. */
-  deliver(events: readonly UiEventRecord[] | undefined): void {
-    this.stepEvents = events ?? NOTHING;
-    for (const e of this.stepEvents) applyShownEvent(e.player === undefined ? this : (this.playerOf(e.player) ?? NOBODYS), e);
+  /**
+   * A sampled frame's UI entries: show, hide and toggle take effect now, before the scripts run (for one player what
+   * they did in their own part of the screen); every entry is this step's event for scripts. Whose none says is
+   * `player`'s, the first one here.
+   */
+  deliver(events: readonly UiEventRecord[] | undefined, player = 1): void {
+    this.stepEvents = events === undefined || events.length === 0 ? NOTHING : Object.freeze(events.map((e) => Object.freeze({ player, ...e })));
+    for (const e of this.stepEvents) applyShownEvent(e.own === true ? (this.playerOf(e.player) ?? NOBODYS) : this, e);
   }
 
-  events(): readonly UiEventRecord[] {
+  /** A player at another machine of an online game did something in this step: this server's scripts read it too. */
+  hear(event: UiEventRecord, player: number): void {
+    this.stepEvents = Object.freeze([...this.stepEvents, Object.freeze({ ...event, player })]);
+  }
+
+  events(): readonly HeardUiEvent[] {
     return this.stepEvents;
   }
 

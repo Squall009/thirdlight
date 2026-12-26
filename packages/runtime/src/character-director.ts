@@ -69,6 +69,8 @@ export interface CharacterDirectorHost {
   setPlane(id: string, plane: unknown): boolean;
   /** An object's transform this step. */
   transform(id: string): TransformState | undefined;
+  /** Another machine of an online game moves a character. */
+  elsewhere(id: string): boolean;
   /** A controller's document (its tuning). */
   entityDocument(id: string): EntityV3 | undefined;
   /** Whether a controller has a stance (standing: every one). */
@@ -308,6 +310,10 @@ export class CharacterDirector {
         this.absent(id, d);
         continue;
       }
+      if (this.host.elsewhere(id)) {
+        this.follow(id, d, t, held);
+        continue;
+      }
       const c = this.host.channels(id);
       // A held step runs no controller: the switch waits for one that does.
       if (d.enabled !== null && !held) {
@@ -359,8 +365,16 @@ export class CharacterDirector {
     } else if (d.enabled === null && d.place === null && d.stance === null) this.directed.delete(id);
   }
 
-  /** One step of a walk: arrived, blocked, or the controller's input toward the mark. */
-  private walkStep(id: string, d: Directed, t: TransformState, c: MutableControllerChannels, held: boolean): void {
+  /** A character another machine moves does there what is asked of it: here a walk is only seen to come to its end. */
+  private follow(id: string, d: Directed, t: TransformState, held: boolean): void {
+    Object.assign(d, { place: null, placeFacing: null, facing: null, enabled: null, stance: null });
+    if (d.walk !== null) this.walkStep(id, d, t, null, held);
+    d.facing = null;
+    if (d.walk === null && d.holds.size === 0) this.directed.delete(id);
+  }
+
+  /** One step of a walk: arrived, blocked, or the controller's input toward the mark (`c` null: another machine walks it). */
+  private walkStep(id: string, d: Directed, t: TransformState, c: MutableControllerChannels | null, held: boolean): void {
     const w = d.walk!;
     const dx = w.target[0] - t.position[0];
     const dz = w.target[2] - t.position[2];
@@ -392,7 +406,8 @@ export class CharacterDirector {
   }
 
   /** The controller's input of this step: a world direction (and the move axis); no jump. */
-  private input(c: MutableControllerChannels, x: number, z: number, run: boolean): void {
+  private input(c: MutableControllerChannels | null, x: number, z: number, run: boolean): void {
+    if (c === null) return;
     // The climb input too: a held or walking character does not take hold of a ladder.
     c.inputHeld = true;
     c.characterMove = { x, z, run };

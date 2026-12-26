@@ -25,7 +25,7 @@ import { deepFreeze, sha256Hex } from '@thirdlight/shared';
 import type { SaveSchema } from '@thirdlight/project-model';
 import { dialogueForRuntime, instancePaintBlobs, vertexPaintBlobs, type DialogueDocument, type DialogueSettings, type DialogueSpeaker, type InstancePaint, type VertexPaintComponent } from '@thirdlight/project-model';
 import { boundVoxelKits, type DressingDef, type GameMode, type ShippedVoxelWorld, type VoxelKit } from '@thirdlight/project-model';
-import type { EventCue, GameShell, PlayersConfig, TimelineAsset } from '@thirdlight/project-model';
+import type { EventCue, GameShell, OnlineConfig, PlayersConfig, TimelineAsset } from '@thirdlight/project-model';
 import type { AnimatorController, EnvironmentConfig, PrefabDefinition, InputConfig, LightingMap, MaterialDef, UiDocument, UiTheme } from '@thirdlight/project-model';
 import { animatorMatches, animatorsForRuntime, effectsForRuntime, type EffectDef, materialFunctionsForRuntime, materialsForRuntime, type GraphDocument, captureContentViewV3, captureManifestV5, restampManifestV5, type CatalogFile, dependencyTables, scanDependencies, M3_ENGINE_PINS, resolveMediaIdentityV3, type GameplaySettings, type ManifestAssetInputV2, type ManifestAssetInputV5, type ManifestBehaviorInput, type MediaBlock, type RuntimeContentManifestV5, type ManifestSceneRow, planeLockOf, type PlaneLock, resolveRequiredModules, materialsInUse, decalSheetsOf, resolveMaterialInstances, hasTextureSlots, hasVoxelSurfaceTextures, withAssembledSlots, withLayerSheetRows, textureSlotSetKey, loadableAssetIds, loadableResourceIds, loadableRows, scriptLibraryContainerText, scriptLibraryDigest, shippedSpriteSheets, type ScriptLibrary } from '@thirdlight/project-model';
 import { partBindChecks } from './closure-parts';
@@ -660,6 +660,8 @@ interface GameBlocks {
   shell?: GameShell;
   /** The players the game is for (the host takes them in on their devices; the runtime gives each a character). */
   players?: PlayersConfig;
+  /** How the game is played online (the host offers it; a server reads its port and its options). */
+  online?: OnlineConfig;
   /** The input actions (the game's input binding reads them). */
   input?: InputConfig;
   /** The project save schema (the runtime builds and restores save documents with it; the host keeps the slots). */
@@ -668,7 +670,7 @@ interface GameBlocks {
 
 function gameBlocks(content: Readonly<Record<string, unknown>>): GameBlocks {
   const out: Record<string, unknown> = {};
-  for (const key of ['modes', 'timelines', 'eventCues', 'shell', 'players', 'input', 'saveSchema'] as const satisfies readonly (keyof GameBlocks)[]) if (content[key] !== undefined) out[key] = content[key];
+  for (const key of ['modes', 'timelines', 'eventCues', 'shell', 'players', 'online', 'input', 'saveSchema'] as const satisfies readonly (keyof GameBlocks)[]) if (content[key] !== undefined) out[key] = content[key];
   return out as GameBlocks;
 }
 

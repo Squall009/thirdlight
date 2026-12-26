@@ -44,13 +44,16 @@ export function instantiateRuntime(
 ): { ok: true; runtime: Runtime } | { ok: false; error: RuntimeError } {
   const parsed = parseConfig(config);
   if ('error' in parsed) return { ok: false, error: parsed.error };
-  const { snapshot, registry, modules, actions, physics3d, voxels, net, settings, clock, clockLabel, driverKind, hz, onFrame, variables, projectSettings, startMode, system, canQuit, roster } = parsed.cfg;
+  const { snapshot, registry, modules, actions, physics3d, voxels, net, settings, clock, clockLabel, driverKind, hz, onFrame, variables, projectSettings, startMode, system, canQuit, roster, online } = parsed.cfg;
 
   const snap = validateRuntimeSnapshot(snapshot);
   if ('error' in snap) return { ok: false, error: snap.error };
   // A start mode names one of the project's modes (ignored without modes).
   if (startMode !== undefined && snap.modes !== undefined && !snap.modes.modes.some((m) => m.modeId === startMode)) {
     return { ok: false, error: fail('config_invalid', `config field "startMode": the project has no game mode "${startMode}"`, { reason: 'reference', path: '/startMode' }) };
+  }
+  if (online !== undefined && snap.players === null) {
+    return { ok: false, error: fail('config_invalid', 'config field "online": the project has no player settings (content.players)', { reason: 'reference', path: '/online' }) };
   }
   const { scene, sceneVersion, snapshotId, revision } = snap;
   // The scene catalog (v4 only; null: one fixed scene).
@@ -100,7 +103,8 @@ export function instantiateRuntime(
     }
   }
 
-  const isM2 = selected.some((s) => s.phases !== undefined);
+  // An online game is stepped in full, whatever its modules: what the other machines tell is part of every step.
+  const isM2 = online !== undefined || selected.some((s) => s.phases !== undefined);
   // Deep-freeze the snapshot (normative) — the input is
   // never written to; all mutable data is in the simulation state.
   // For a v3 scene, modules see the scene with folders and
@@ -358,6 +362,7 @@ export function instantiateRuntime(
     controllerEntityIds,
     players: snap.players,
     roster: first,
+    ...(online !== undefined ? { online } : {}),
     order,
     entities,
     viewLens,

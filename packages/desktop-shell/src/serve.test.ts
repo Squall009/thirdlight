@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { nodeServeFs, serveRequest, shellCsp, shellHeaders, type ServeFs } from './serve';
+import { DESKTOP_ONLINE_PATH, desktopOnlineQuery } from '@thirdlight/shared';
+import { nodeServeFs, serveRequest, shellCsp, shellHeaders, type PageRules, type ServeFs } from './serve';
+
+const PLAIN: PageRules = { allowEval: false, online: false };
 
 /** Test roots on disk, never under /tmp (RAM on this host). */
 function testBase(): string {
@@ -38,7 +41,7 @@ afterAll(() => rmSync(base, { recursive: true, force: true }));
 const get = (path: string, method = 'GET', allowEval = false): Promise<Response> => serveRequest({ method, url: `tlgame://game${path}` }, { root, fs, host: 'game', allowEval });
 
 function expectShellHeaders(res: Response, allowEval = false): void {
-  for (const [k, v] of Object.entries(shellHeaders(allowEval))) expect(res.headers.get(k), k).toBe(v);
+  for (const [k, v] of Object.entries(shellHeaders({ ...PLAIN, allowEval }))) expect(res.headers.get(k), k).toBe(v);
 }
 
 describe('serve: the desktop shell answers one request for the game folder', () => {
@@ -54,16 +57,16 @@ describe('serve: the desktop shell answers one request for the game folder', () 
     expect(res.headers.get('cross-origin-resource-policy')).toBe('same-origin');
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
     // A build without the Basis transcoder never lets scripts build functions at run time.
-    expect(shellCsp(false)).toContain("script-src 'self' 'wasm-unsafe-eval';");
-    expect(shellCsp(false)).not.toMatch(/ 'unsafe-eval'/);
-    expect(shellCsp(false)).toContain('connect-src \'self\' blob: data: wss:');
+    expect(shellCsp(PLAIN)).toContain("script-src 'self' 'wasm-unsafe-eval';");
+    expect(shellCsp(PLAIN)).not.toMatch(/ 'unsafe-eval'/);
+    expect(shellCsp(PLAIN)).toContain('connect-src \'self\' blob: data: wss:');
     // The transcoder every KTX2 texture goes through builds functions at run time: a build that ships it allows that,
     // and nothing else of the policy changes.
     const evalRes = await get('/js/main.js', 'GET', true);
     expectShellHeaders(evalRes, true);
     expect(evalRes.headers.get('content-security-policy')).toContain("script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval';");
-    expect(shellCsp(true).replace(" 'unsafe-eval'", '')).toBe(shellCsp(false));
-    expect((await get('/missing', 'GET', true)).headers.get('content-security-policy')).toBe(shellCsp(true));
+    expect(shellCsp({ ...PLAIN, allowEval: true }).replace(" 'unsafe-eval'", '')).toBe(shellCsp(PLAIN));
+    expect((await get('/missing', 'GET', true)).headers.get('content-security-policy')).toBe(shellCsp({ ...PLAIN, allowEval: true }));
     const wasm = await get('/data/a.wasm');
     expect(wasm.headers.get('content-type')).toBe('application/wasm');
     expect((await get('/data/blob.xyz')).headers.get('content-type')).toBe('application/octet-stream');
@@ -114,5 +117,20 @@ describe('serve: the desktop shell answers one request for the game folder', () 
     expect(post.headers.get('allow')).toBe('GET, HEAD');
     expectShellHeaders(post);
     expect(opened).toEqual([]);
+  });
+
+  it('answers what the page of a game played online asks, and lets it open plain sockets', async () => {
+    const asked: string[] = [];
+    const state = { hosted: null, games: [] };
+    const ask = (path: string, method = 'GET'): Promise<Response> => serveRequest({ method, url: `tlgame://game${path}` }, { root, fs, host: 'game', allowEval: false, online: (q) => (asked.push(q), state) });
+    const res = await ask(`/${DESKTOP_ONLINE_PATH}?${desktopOnlineQuery({ look: 'b1' })}`);
+    expect([res.status, res.headers.get('content-type'), res.headers.get('cache-control'), await res.json()]).toEqual([200, 'application/json', 'no-store', state]);
+    expect(asked).toEqual(['?look=b1']);
+    expect((await ask(`/${DESKTOP_ONLINE_PATH}`, 'POST')).status).toBe(405);
+    expect(res.headers.get('content-security-policy')).toContain("connect-src 'self' blob: data: wss: ws:;");
+    // Every file of such a game is under the same rules, and a game for one machine has nothing there.
+    expect((await ask('/js/main.js')).headers.get('content-security-policy')).toBe(res.headers.get('content-security-policy'));
+    expect((await get(`/${DESKTOP_ONLINE_PATH}`)).status).toBe(404);
+    expect(asked.length).toBe(1);
   });
 });

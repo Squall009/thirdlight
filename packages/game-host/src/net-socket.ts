@@ -55,6 +55,7 @@ export function socketTransport(): NetTransport | null {
           s.send(data);
           return 'sent';
         },
+        buffered: () => s.bufferedAmount,
         close(code?: number, reason?: string): void {
           s.close(code, reason);
         },

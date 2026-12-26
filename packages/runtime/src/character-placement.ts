@@ -270,6 +270,21 @@ export class CharacterPlacement {
     return this.restore !== null;
   }
 
+  /** Where the character was to be put in this step and the yaw it gets there (radians; null: as it is); null: nowhere. Nothing of it is left: another machine does it. */
+  takeGoing(): { readonly position: Readonly<Vec3>; readonly yaw: number | null } | null {
+    const intents = this.host.intents();
+    const place = intents.characterPlace;
+    const to = place !== null ? { position: [place.x, place.y, place.z] as const, yaw: this.placeYaw } : this.going;
+    if (place !== null) {
+      intents.characterPlace = null;
+      this.host.intentsChanged();
+    }
+    this.respawn = null;
+    this.pendingYaw = null;
+    this.placeYaw = null;
+    return to;
+  }
+
   /** Turn the character to a yaw (radians about +Y) — its transform now, its controller with the placement. */
   private face3D(yaw: number): void {
     const id = this.host.controllerId();
@@ -335,6 +350,18 @@ export class CharacterPlacement {
   }
 }
 
+/** The machines of an online game, as the placements know them: some characters are another one's to put. */
+export interface PlacementElsewhere {
+  /** The objects another machine decides. */
+  readonly away: ReadonlySet<string>;
+  /** This is a player's machine: the server says where everybody arrives. */
+  readonly guest: boolean;
+  /** A character another machine decides goes somewhere (a yaw in radians; absent: as it is): it is told, or left to it. */
+  placedElsewhere(id: string, position: readonly [number, number, number], yaw?: number): boolean;
+  /** Something here throws a character another machine decides (m/s): that machine is told. */
+  thrownElsewhere(id: string, velocity: readonly [number, number, number]): void;
+}
+
 /** Degrees in [-180, 180) (a facing as a save keeps it). */
 function normalizedDegrees(d: number): number {
   const x = ((((d + 180) % 360) + 360) % 360) - 180;
@@ -367,8 +394,8 @@ export class ControllerPlacements {
     ids: readonly string[],
     private readonly make: (id: string) => CharacterPlacement,
     private readonly sceneLoading: (sceneId: string) => boolean,
-    /** The controller a call that names none means, and which ones are a player's copy of the character prefab. */
-    private readonly players: { first(): string | undefined; isCopy(id: string): boolean },
+    /** The controller a call that names none means, which ones are a player's copy of the character prefab, and who puts those another machine decides (null: there are none). */
+    private readonly players: { first(): string | undefined; isCopy(id: string): boolean; elsewhere(): PlacementElsewhere | null },
   ) {
     this.list = ids.map((id) => ({ id, placement: make(id) }));
   }
@@ -380,6 +407,16 @@ export class ControllerPlacements {
     if (this.waitingSave !== null) this.restoreOne(this.waitingSave, id, placement);
     if (this.waitingStart !== null) placement.arriveAt(this.waitingStart.to, this.waitingStart.waitFor);
     this.waitingStart = null;
+  }
+
+  /** What was to put a character another machine decides goes to that machine. */
+  private handOver(): void {
+    const elsewhere = this.players.elsewhere();
+    if (elsewhere === null || elsewhere.away.size === 0) return;
+    for (const { id, placement } of this.list) {
+      const to = elsewhere.away.has(id) ? placement.takeGoing() : null;
+      if (to !== null) elsewhere.placedElsewhere(id, to.position, to.yaw ?? undefined);
+    }
   }
 
   /** A controller that left the game for good. */
@@ -417,6 +454,7 @@ export class ControllerPlacements {
   /** At a step boundary, every controller's waiting arrival and save placement. */
   atBoundary(): void {
     for (const x of this.list) x.placement.atBoundary();
+    this.handOver();
     this.leftNow = NONE;
     if (this.waitingSave === null || this.waitingSave.scenes.some((sceneId) => this.sceneLoading(sceneId))) return;
     this.waitingSave = null;
@@ -430,6 +468,7 @@ export class ControllerPlacements {
 
   /** After the intent phase: each controller's respawn or script placement (throws a port failure). */
   afterIntentPhase(): void {
+    this.handOver();
     for (const x of this.list) x.placement.afterIntentPhase();
   }
 
@@ -455,6 +494,7 @@ export class ControllerPlacements {
 
   /** Every controller arrives at a spawn once a scene is loaded (a transition, the scene list). */
   arriveAt(spawnId: string, waitFor: string): void {
+    if (this.players.elsewhere()?.guest === true) return;
     for (const x of this.list) x.placement.arriveAt({ spawnId }, waitFor);
   }
 
@@ -466,6 +506,7 @@ export class ControllerPlacements {
 
   /** Every kept controller arrives at a listed scene's spawn when it loads. */
   arriveAtListedSpawn(sceneId: string): void {
+    if (this.players.elsewhere()?.guest === true) return;
     for (const x of this.list) x.placement.arriveAtListedSpawn(sceneId);
   }
 

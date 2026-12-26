@@ -10,13 +10,13 @@ import { ambientOcclusionOf, renderScaleOf, type Runtime, type SaveSchema, type 
 import { padStyleOf, type PadStyle } from '@thirdlight/project-model';
 
 import type { ShellDeps } from './shell';
-import { createProjectSaveService, memoryProjectSaveBackend, type DeviceStorage, type ProjectSaveBackend, type ProjectSaveService, type ProjectSlotObservation, type ThumbnailCapture } from './project-saves';
+import { createProjectSaveService, memoryProjectSaveBackend, type DeviceStorage, type ProjectSaveBackend, type ProjectSaveService, type ProjectSlotObservation, type SaveStorageKind, type ThumbnailCapture } from './project-saves';
 import type { SaveStorage } from './storage';
 
 /** The project saves as observers see them (a project with a save schema). */
 export interface ProjectSavesObservation extends SaveStorageInfo {
   readonly slotCount: number;
-  readonly storage: 'indexeddb' | 'memory' | 'unavailable';
+  readonly storage: SaveStorageKind;
   /** Whether persistent storage was asked for (at the first save). */
   readonly persistAsked: boolean;
   /** The first 32 used slots. */

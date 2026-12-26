@@ -32,7 +32,12 @@ about 280 MB, never the repo or `/tmp`), checked against the engine's
 `electron-pin.json`; the builds go to the export root's `desktop/`, the newest
 per game and platform kept. The server needs outbound HTTPS to GitHub's
 releases for the first build of each platform. How players run them:
-[Desktop export](manual/guides/desktop-export.md).
+[Desktop export](manual/guides/desktop-export.md). The dialog's **Dedicated
+server** boxes do the same with Node's releases from nodejs.org (the folder
+`node/` in there when the variable is set, else `thirdlight/node` in the cache
+folder; 30 to 60 MB a platform, checked against `node-pin.json`). They are for
+whoever runs a game's server, on any machine:
+[A dedicated server](manual/guides/dedicated-server.md).
 
 **Baking.** "Bake lighting" runs in the editor page on its WebGPU renderer
 (an agent's `tl_bake_lighting` asks the connected editor, else the headless

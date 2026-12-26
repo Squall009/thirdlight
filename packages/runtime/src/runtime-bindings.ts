@@ -21,7 +21,8 @@ import type { PresentationRequests } from './presentation-requests';
 import type { RuntimeFaults } from './runtime-faults';
 import type { RuntimeSim } from './runtime-sim';
 import type { blockControls } from './script-controls';
-import type { TimelineHost } from './timeline';
+import type { RuntimeOnline } from './runtime-online';
+import type { TimelineAnimator, TimelineHost } from './timeline';
 import type { RuntimeEventCue } from './types';
 import type { RuntimeViews } from './views';
 
@@ -41,15 +42,29 @@ export interface TimelineParts {
   readonly modes: ModeState;
   readonly environment: EnvironmentDirector;
   readonly dialogue: DialogueRunner;
+  /** This machine's part in an online game (null: it is in none). */
+  readonly online: () => Pick<RuntimeOnline, 'away' | 'keyed'> | null;
 }
+
+/** An animator another machine's timeline keys. */
+const NOBODYS_ANIMATOR: TimelineAnimator = Object.freeze({ set: () => true, trigger: () => true, play: () => true });
 
 /** What the sequencer drives — the runtime's own channels. */
 export function timelineHostOf(p: TimelineParts): TimelineHost {
   const { sim, chars, views, animators, audio } = p;
+  /** Every machine of an online game plays a timeline by itself: each keys what it decides, and what is nobody's. */
+  const here = (id: string, part: string): boolean => {
+    const online = p.online();
+    if (online === null) return true;
+    if (online.away.has(id)) return false;
+    online.keyed(id, part);
+    return true;
+  };
   const warn = (message: string): void => p.faults.log('thirdlight.runtime:timeline', 'warn', message);
   return {
     writeTransform: (id, pose) => {
       const t = sim.curr.get(id);
+      if (t !== undefined && !here(id, 'place')) return true;
       // A player character turns with a rotation key (its controller too).
       if (t === undefined || chars.director.timelinePose(id, pose)) return t !== undefined;
       // A player controller's body moves with it (as a script's character_place does), onto its plane if it has one.
@@ -72,6 +87,7 @@ export function timelineHostOf(p: TimelineParts): TimelineHost {
     animator: (id) => {
       const m = animators.machine(id);
       if (m === undefined) return null;
+      if (!here(id, 'animator')) return NOBODYS_ANIMATOR;
       return { set: (name, value) => m.set(name, value), trigger: (name) => m.trigger(name), play: (state, fade, layer) => m.play(state, fade, layer) };
     },
     audio: {
@@ -87,12 +103,12 @@ export function timelineHostOf(p: TimelineParts): TimelineHost {
       stop: (handle) => p.presentation.effects.stop(handle),
     },
     setVisible: (id, visible) => {
-      if (sim.curr.has(id)) p.blocks()?.setVisible(id, visible);
+      if (sim.curr.has(id) && here(id, 'shown')) p.blocks()?.setVisible(id, visible);
     },
     emitSignal: (name) => p.signals.emit(name),
     signaled: (name) => p.signals.on(name),
-    setMaterial: (id, param, value, materialId) => p.materials.api.set(id, param, value, materialId),
-    swapMaterials: (id, materials) => p.entityAccess.swapNow(id, materials),
+    setMaterial: (id, param, value, materialId) => !here(id, 'materials') || p.materials.api.set(id, param, value, materialId),
+    swapMaterials: (id, materials) => (here(id, 'fields') ? p.entityAccess.swapNow(id, materials) : null),
     // The same path as ctx.modes.switch (applies at the next step boundary).
     switchMode: (modeId, transition) => p.modes.request(modeId, transition),
     // The environment track switches presets through ctx.environment's own path.
@@ -100,7 +116,10 @@ export function timelineHostOf(p: TimelineParts): TimelineHost {
     // The dialogue track runs a node through the dialogue runner and waits while it runs.
     ...(p.dialogue.enabled ? { dialogue: p.dialogue.timelinePort() } : {}),
     character: chars.director.timelinePort,
-    sprite: animators.sprites.timelinePort,
+    sprite: {
+      cue: (id, key) => !here(id, 'sprite') || animators.sprites.timelinePort.cue(id, key),
+      pass: (id, steps) => animators.sprites.timelinePort.pass(id, steps),
+    },
     warn,
   };
 }

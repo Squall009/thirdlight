@@ -22,7 +22,7 @@ export function createGameControl(host: GameControlHost): BehaviorGameState {
   // Each refused name is reported once a run: a script adding every step would flood the log.
   const reported = new Set<string>();
   return Object.freeze({
-    counter: (name: string): number => host.blocks()?.counter(String(name)) ?? 0,
+    counter: (name: string): number => host.blocks()?.counters.of(String(name)) ?? 0,
     add: (name: unknown, amount: number): boolean => {
       if (!isCounterName(name)) {
         const key = typeof name === 'string' ? name.slice(0, 64) : `(${typeof name})`;
@@ -32,7 +32,7 @@ export function createGameControl(host: GameControlHost): BehaviorGameState {
         }
         return false;
       }
-      return host.blocks()?.addCounter(name, Number(amount)) ?? false;
+      return host.blocks()?.counters.add(name, Number(amount)) ?? false;
     },
     health: (entityId?: string): { current: number; max: number } | null => (entityId === undefined || typeof entityId === 'string' ? (host.blocks()?.healthView(entityId) ?? null) : null),
     setVisible: (entityId: string, visible: boolean): void => {

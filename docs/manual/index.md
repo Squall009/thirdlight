@@ -86,7 +86,9 @@ use and why.
   - [Input and rebinding](guides/input.md)
   - [Local co-op players](guides/co-op.md)
   - [Several players: settings, devices, joining, scripts](features/players.md)
-  - [Online games: a connection, messages in the step, networked objects, testing without a server](features/online.md)
+  - [Put your game online: friends join from their own machines](guides/online-coop.md)
+  - [Playing together online: what everybody shares, hosting and joining, scripts, saves](features/playing-online.md)
+  - [Online games with a server of their own: a connection, messages in the step, networked objects, testing without a server](features/online.md)
 - Presentation
   - [A HUD and menus with UI documents](guides/ui-documents.md)
   - [Dialogue](guides/dialogue.md)
@@ -97,13 +99,14 @@ use and why.
   - [Measure and budget performance](guides/performance.md)
   - [Export](guides/export.md)
   - [Desktop export: Windows, Linux, Steam Deck](guides/desktop-export.md)
+  - [A dedicated server: settings, commands, browsers, saves](guides/dedicated-server.md)
   - [Limits](guides/limits.md)
 
 ## Features
 
 [Features](features/index.md) holds the full description of each feature
 area, one page per area: everything a feature does, its settings and its
-edge cases. New: [Thirdlight Studio in the editor](features/studio.md), [Several players](features/players.md), [Characters that walk by themselves](features/walkers.md), [Characters that notice others](features/senses.md), [Ways through a level](features/navigation.md), [Climbing and parkour](features/climbing.md), [Online games](features/online.md), [Voxel worlds](features/voxel/index.md), [Occlusion culling](features/occlusion.md). Growing now: [Sprites](features/sprites.md), [Decals](features/decals.md) and
+edge cases. New: [Thirdlight Studio in the editor](features/studio.md), [Several players](features/players.md), [Playing together online](features/playing-online.md), [Characters that walk by themselves](features/walkers.md), [Characters that notice others](features/senses.md), [Ways through a level](features/navigation.md), [Climbing and parkour](features/climbing.md), [Online games](features/online.md), [Voxel worlds](features/voxel/index.md), [Occlusion culling](features/occlusion.md). Growing now: [Sprites](features/sprites.md), [Decals](features/decals.md) and
 [Vertex paint](features/vertex-paint.md) (painted in the Scene view or over
 MCP and drawn; the phase's acceptance follows).
 

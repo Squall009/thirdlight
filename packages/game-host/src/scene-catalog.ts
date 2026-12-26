@@ -86,6 +86,34 @@ export async function prepareSceneCatalog(
   return { rows: out, loadScene };
 }
 
+/**
+ * A build's scenes and its start document for a game that starts in another
+ * scene than the project's own start (a server's): that scene, and with it
+ * the start scenes that hold a player's character when neither it nor the
+ * project (`players`: its settings give a player without one a character)
+ * has any.
+ */
+export async function startingIn(sceneId: string, build: { readonly revision: number; readonly rows: readonly ManifestSceneRow[]; readonly players: boolean }, io: SceneCatalogIo): Promise<{ readonly rows: readonly ManifestSceneRow[]; readonly scene: unknown }> {
+  const { rows } = build;
+  const chosen = rows.find((r) => r.sceneId === sceneId);
+  if (chosen === undefined) throw new Error(`this build has no scene "${sceneId}"`);
+  const { loadScene } = await prepareSceneCatalog(rows.map((r) => ({ ...r, start: false })), io);
+  const plays = (entities: LoadedSceneBatch['entities']): boolean => entities.some((e) => (e.components as { readonly controller?: unknown }).controller !== undefined);
+  const starts = new Map([[sceneId, await loadScene(sceneId)]]);
+  if (!build.players && !plays(starts.get(sceneId)!)) {
+    for (const r of rows) {
+      if (!r.start || starts.has(r.sceneId)) continue;
+      const entities = await loadScene(r.sceneId);
+      if (plays(entities)) starts.set(r.sceneId, entities);
+    }
+  }
+  // The scene the game is about comes first: its look is the one shown.
+  return {
+    rows: [chosen, ...rows.filter((r) => r !== chosen)].map((r) => ({ ...r, start: starts.has(r.sceneId) })),
+    scene: { schemaVersion: 4, sceneId, revision: build.revision, entities: [...starts.values()].flat() },
+  };
+}
+
 /** A scene's look as its document carries it (sky, fog, post, wind; project-model `SceneEnvironment`). */
 export interface SceneLookLike {
   readonly sky?: unknown;

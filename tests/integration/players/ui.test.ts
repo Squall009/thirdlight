@@ -43,11 +43,11 @@ const game: Level = {
   scripts: { hero: HERO, level: LEVEL },
   snapshot: { uiDocuments: [row('bag', { perPlayer: true }), row('hud', { perPlayer: true }), row('talk')] },
 };
-const click = (doc: string, name: string, player?: number): UiEventRecord => ({ kind: 'click', doc, widget: 'b', name, ...(player !== undefined ? { player } : {}) });
+const click = (doc: string, name: string, player?: number): UiEventRecord => ({ kind: 'click', doc, widget: 'b', name, ...(player !== undefined ? { player, own: true as const } : {}) });
 
 describe('the UI of several players', () => {
   it('is a character\'s script\'s for its player alone, any other script\'s for all; page and worker agree', async () => {
-    const ui: Record<number, UiEventRecord[]> = { 90: [click('talk', 'next')], 110: [click('bag', 'close', 2)], 120: [{ kind: 'show', doc: 'bag', widget: '', name: '', player: 1 }] };
+    const ui: Record<number, UiEventRecord[]> = { 90: [click('talk', 'next')], 110: [click('bag', 'close', 2)], 120: [{ kind: 'show', doc: 'bag', widget: '', name: '', player: 1, own: true }] };
     const at = (s: number): Happens =>
       s === 60 ? { others: { 2: { jump: pressed } } } : s === 150 ? { roster: [leave(2)] } : s === 180 ? { roster: [join(2)] } : ui[s] !== undefined ? { ui: ui[s] } : {};
     const looks = [50, 80, 115, 125, 140, 170, 200];
@@ -69,10 +69,10 @@ describe('the UI of several players', () => {
     expect(shown(80)).toEqual([['hud', 'talk'], [1, 'hud'], [2, 'hud', 'bag']]);
     expect(shown(115)).toEqual([['hud', 'talk'], [1, 'hud'], [2, 'hud']]);
     expect(shown(125)).toEqual([['hud', 'talk'], [1, 'hud', 'bag'], [2, 'hud']]);
-    expect(page.notes['hero-2']).toEqual([['talk', 'next', null], ['bag', 'close', 2]]);
-    expect(page.notes['hero-1']).toEqual([['talk', 'next', null], ['bag', '', 1]]);
+    expect(page.notes['hero-2']).toEqual([['talk', 'next', 1], ['bag', 'close', 2]]);
+    expect(page.notes['hero-1']).toEqual([['talk', 'next', 1], ['bag', '', 1]]);
     // (Who is nobody's character's script hears all of them.)
-    expect(page.notes['level']).toEqual([['talk', 'next', null], ['bag', 'close', 2], ['bag', '', 1]]);
+    expect(page.notes['level']).toEqual([['talk', 'next', 1], ['bag', 'close', 2], ['bag', '', 1]]);
     // One of them told something else than the rest; gone with them, and not there for who comes next.
     expect(page.seen[140]!.players!.map((p) => (p.model['hud'] as Any).note)).toEqual([undefined, 'yours']);
     expect(shown(170)).toEqual([['hud', 'talk'], [1, 'hud', 'bag']]);

@@ -27,6 +27,7 @@ The pages, and the Deployment sections each took:
 | [scripting.md](scripting.md) | Timers and trigger events, Spawning prefabs, Loading assets by name, Script libraries and JSON data, The Console, `ctx.entity`, Callbacks, Random numbers, Script properties, The ground at a point | done |
 | [input.md](input.md) | Input actions, Pointer input and 3D queries, Input rebinding and glyphs | done |
 | [players.md](players.md) | — (new: several players in one game: settings, who drives what, devices, joining, scripts, tests) | growing |
+| [playing-online.md](playing-online.md) | — (new: one game on several machines: settings, what everybody shares, hosting and joining, scripts, saves, block worlds) | growing |
 | [physics.md](physics.md) | The player's collision capsule, Simulation thread (worker), 3D physics, The 3D character | done |
 | [navigation.md](navigation.md) | — (new: ways through a level for scripts: who walks, what is in the way, ground to keep away from, places to go to (cover, a flank), costs) | growing |
 | [walkers.md](walkers.md) | — (new: characters that walk by themselves: sending them, patrols that find their way, what they do on the way, saves, costs) | growing |
@@ -47,7 +48,7 @@ The pages, and the Deployment sections each took:
 | [game-modes.md](game-modes.md) | Game modes | done |
 | [dialogue.md](dialogue.md) | Dialogue | done |
 | [voxel/](voxel/index.md) | — (new: the voxel chapter, read in order: cells, materials and kits, creating a world, the world editor, structures, water and fog, splines, props, plants and scatter, the map and views, streaming, edits and undo, exports and saves, scripting, agents, limits) | growing |
-| [online.md](online.md) | — (new: online games: endpoints, the connection, messages in the step, the server's clock, networked objects, testing without a server) | done |
+| [online.md](online.md) | — (new: online games with a server of their own: endpoints, the connection, messages in the step, the server's clock, networked objects, testing without a server) | done |
 | [migration.md](migration.md) | Migration notes | done |
 
 Deployment keeps running the server: requirements, starting, the service,

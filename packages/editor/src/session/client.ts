@@ -11,7 +11,7 @@ import type { FolderImportView } from './folder-upload';
 import { makeRequestId, type MutationResponse, type Origin } from './envelope';
 import { type AssetView } from './content-projection';
 import type { DecalAtlasView } from './decal-atlas';
-import { exportRequestBody, readDesktopListing, readExportAnswer, type DesktopPlatform, type ExportOutcome, type ListedDesktopBuild } from './desktop-export';
+import { exportRequestBody, NO_BUILDS, readBuildListing, readExportAnswer, type BuildChoice, type ExportOutcome, type ListedBuild } from './export-builds';
 import type { PrefabCopyView } from './prefab-copy';
 import {
   beginImport,
@@ -200,12 +200,12 @@ export class SessionClient extends SessionClientCore {
   }
 
   /**
-   * Export the current revision as a standalone web game (the admin export route), with a desktop build for each of
-   * `platforms` made from it in the same request. A failed platform still answers the web export and the builds made.
+   * Export the current revision as a standalone web game (the admin export route), with the builds `asked` packed from
+   * it in the same request. When one of them fails, the answer still has the web export and the builds made before it.
    */
-  async exportProject(platforms: readonly DesktopPlatform[] = []): Promise<ExportOutcome> {
+  async exportProject(asked: BuildChoice = NO_BUILDS): Promise<ExportOutcome> {
     try {
-      return readExportAnswer(await this.api<unknown>(`/admin/projects/${this.cfg.projectId}/export`, exportRequestBody(platforms)));
+      return readExportAnswer(await this.api<unknown>(`/admin/projects/${this.cfg.projectId}/export`, exportRequestBody(asked)));
     } catch (e) {
       const body = (e as { body?: unknown }).body;
       return readExportAnswer(body ?? null);
@@ -230,10 +230,10 @@ export class SessionClient extends SessionClientCore {
     }
   }
 
-  /** The project's desktop builds on the server (the exports listing). */
-  async listDesktopBuilds(): Promise<{ ok: true; builds: ListedDesktopBuild[] } | { ok: false; error: { code: string; message: string } }> {
+  /** The project's desktop builds and dedicated servers kept from its exports (the exports listing). */
+  async listBuilds(): Promise<{ ok: true; builds: ListedBuild[] } | { ok: false; error: { code: string; message: string } }> {
     try {
-      return { ok: true, builds: readDesktopListing(await this.api<unknown>(`/projects/${this.cfg.projectId}/exports`)) };
+      return { ok: true, builds: readBuildListing(await this.api<unknown>(`/projects/${this.cfg.projectId}/exports`)) };
     } catch (e) {
       return { ok: false, error: this.describeError(e) };
     }
@@ -244,8 +244,8 @@ export class SessionClient extends SessionClientCore {
     return this.fetchExportFile(`${encodeURIComponent(dir)}/zip`);
   }
 
-  /** One desktop build's file (the caller turns it into a download). */
-  async fetchDesktopBuild(file: string): Promise<Blob> {
+  /** One build's file (the caller turns it into a download). */
+  async fetchBuild(file: string): Promise<Blob> {
     return this.fetchExportFile(`desktop/${encodeURIComponent(file)}`);
   }
 

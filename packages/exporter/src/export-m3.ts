@@ -44,6 +44,9 @@ import {
   RETIRED_SYSTEMS_PROBLEM,
   retiredSystemsProblemLines,
   type RuntimeContentManifestV5,
+  serverGameOf,
+  type ServerManifest,
+  serverSettingsText,
 } from '@thirdlight/project-model';
 
 import { canonicalDocument } from './canonical';
@@ -454,12 +457,21 @@ export async function exportProjectM3(
       buildId: closure.buildId,
       contentDigest: parsedManifest.contentDigest,
       outputDigest: written.outputDigest,
+      ...onlineOf(ctx, captured),
       ...(closure.checks.length + voxels.notes.length + retired.length > 0 ? { warnings: [...closure.checks.map((c) => ({ code: c.code, message: c.message })), ...voxels.notes, ...retired] } : {}),
     };
   } catch (e) {
     staging.abort();
     return fail('export_output_not_writable', 'unavailable', `the export output writes failed: ${e instanceof Error ? e.message : String(e)}`);
   }
+}
+
+/** How the exported game is played online (nothing: on one machine only). */
+function onlineOf(ctx: ExportContext, captured: { readonly content: unknown; readonly scenes?: readonly unknown[] }): { online?: { port: number; settings: string } } {
+  const content = captured.content as Pick<ServerManifest, 'online' | 'players' | 'saveSchema'>;
+  if (content.online === undefined) return {};
+  const game = serverGameOf({ ...content, projectId: ctx.projectId, scenes: (captured.scenes ?? []) as { sceneId: string }[] }, ctx.title);
+  return { online: { port: game.online.port, settings: serverSettingsText(game) } };
 }
 
 /** Why a located file could not be copied (it changed or went missing since the build found it). */

@@ -35,6 +35,8 @@ The pieces:
    - Resume: engine action `resume`.
    - Restart level: event `restart-level`, then engine action `resume`.
    - Quit to title: event `quit-to-title`, then engine action `resume`.
+   - In a game played [online](online-coop.md), a button of its own on both
+     menus: engine action `online`.
 
    Set **Modal** and **First focus** on Title and Pause, so the keyboard
    and pad reach their buttons. See [the UI documents guide](ui-documents.md).

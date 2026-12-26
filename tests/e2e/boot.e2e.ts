@@ -20,7 +20,7 @@ import { join, resolve } from 'node:path';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { BASIS_TRANSCODER_PATH } from '@thirdlight/exporter';
+import { BASIS_TRANSCODER_PATH } from '@thirdlight/shared';
 import { chunkGrid, createWorldStore } from '@thirdlight/voxel';
 import { VOXEL_WORLDS_FOLDER, writeVoxelWorld } from '@thirdlight/workspace';
 

@@ -12,6 +12,7 @@ import type { RuntimeCharacters } from './runtime-characters';
 import type { RuntimeEntities } from './runtime-entities';
 import type { RuntimeFaults } from './runtime-faults';
 import type { RuntimeInput } from './runtime-input';
+import type { RuntimeOnline } from './runtime-online';
 import type { PlayersHost } from './runtime-players';
 import type { RuntimeScenes } from './runtime-scenes';
 import type { RuntimeSim } from './runtime-sim';
@@ -30,6 +31,8 @@ export interface PlayersParts {
   readonly input: RuntimeInput;
   readonly views: RuntimeViews;
   readonly ui: GameUi;
+  /** This machine's part in an online game (null: none). */
+  readonly online: Pick<RuntimeOnline, 'placedElsewhere' | 'readElsewhere' | 'ownOf'> | null;
 }
 
 export function playersHostOf(rt: PlayersParts): PlayersHost {
@@ -64,6 +67,7 @@ export function playersHostOf(rt: PlayersParts): PlayersHost {
     enter: (entity) => physical(() => void enterPlayer(entity, parts())),
     exit: (id) => void physical(() => leavePlayer(id, parts())),
     place: (id, position, yaw) => {
+      if (rt.online?.placedElsewhere(id, position, yaw) === true) return;
       // At once (who comes beside them looks for a free place in this very boundary), and as a respawn, which starts its controller from rest.
       if (sim.physics3d !== undefined && !physical(() => controllers.place3D(id, position[0], position[1], position[2]))) return;
       placement.of(id)?.requestRespawn([position[0], position[1], position[2]], yaw);
@@ -79,8 +83,9 @@ export function playersHostOf(rt: PlayersParts): PlayersHost {
     loading: () => rt.scenes.anyLoading(),
     viewYaw: (slot) => chars.cameraYaw3D(slot),
     views: () => rt.views.list,
-    camera: (slot) => rt.views.controlOf(slot),
-    ui: (slot) => rt.ui.controlOf(slot),
+    camera: (slot) => rt.online?.ownOf('camera', slot, rt.views.controlOf(slot)) ?? rt.views.controlOf(slot),
+    ui: (slot) => rt.online?.ownOf('ui', slot, rt.ui.controlOf(slot)) ?? rt.ui.controlOf(slot),
+    readElsewhere: (slots) => rt.online?.readElsewhere(slots),
     warn: (message) => faults.log('thirdlight.runtime:players', 'warn', message),
   };
 }

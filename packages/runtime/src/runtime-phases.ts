@@ -41,6 +41,8 @@ export interface PhaseHost {
   readonly physicsQueries: StepContext['physics'];
   /** The step context's members past the step's own, for one phase (made once per module and phase). */
   contextFields(phase: SimulationPhase): PropertyDescriptorMap;
+  /** The objects another machine of an online game decides (null: there are none): where they are is not a script's here to say. */
+  away(): ReadonlySet<string> | null;
 }
 
 export class RuntimePhases {
@@ -341,6 +343,7 @@ export class RuntimePhases {
     if (transform === undefined) {
       throw new BehaviorIntentError('behavior_transform_forbidden', 'not_owner', `entity "${intent.entityId}" does not exist`);
     }
+    if (this.host.away()?.has(intent.entityId) === true) return;
     // The written channels of an entity are bits in one map entry
     // tagged with the step (x/y/z 1/2/4, rotation 8, scale 16): no key strings per intent.
     const axes = this.intents.axes;

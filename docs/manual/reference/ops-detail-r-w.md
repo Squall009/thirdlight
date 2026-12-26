@@ -426,6 +426,19 @@ Arguments (`args`):
 
 Types: [`NetEndpoint`](types-f-p.md#type-net-endpoint).
 
+<a id="op-setOnline"></a>
+## setOnline
+
+Writes: [`content.online`](content-blocks-behavior-groups.md#content-online).
+
+Arguments (`args`):
+
+```ts
+SetOnlineArgs
+```
+
+Types: [`SetOnlineArgs`](types-p-s.md#type-set-online-args).
+
 <a id="op-setPlayers"></a>
 ## setPlayers
 
@@ -576,7 +589,7 @@ Arguments (`args`):
 { timeline: TimelineAsset }
 ```
 
-Types: [`TimelineAsset`](types-s-w.md#type-timeline-asset).
+Types: [`TimelineAsset`](types-s-v.md#type-timeline-asset).
 
 <a id="op-setTransform"></a>
 ## setTransform
@@ -609,7 +622,7 @@ Arguments (`args`):
 { document: UiDocument }
 ```
 
-Types: [`UiDocument`](types-s-w.md#type-ui-document).
+Types: [`UiDocument`](types-s-v.md#type-ui-document).
 
 <a id="op-setUiTheme"></a>
 ## setUiTheme
@@ -622,7 +635,7 @@ Arguments (`args`):
 { theme: UiTheme }
 ```
 
-Types: [`UiTheme`](types-s-w.md#type-ui-theme).
+Types: [`UiTheme`](types-s-v.md#type-ui-theme).
 
 <a id="op-setVoxelKit"></a>
 ## setVoxelKit
@@ -635,7 +648,7 @@ Arguments (`args`):
 { kit: VoxelKit }
 ```
 
-Types: [`VoxelKit`](types-s-w.md#type-voxel-kit).
+Types: [`VoxelKit`](types-s-v.md#type-voxel-kit).
 
 <a id="op-setVoxelLayer"></a>
 ## setVoxelLayer

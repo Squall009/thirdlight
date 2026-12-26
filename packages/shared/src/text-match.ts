@@ -75,3 +75,28 @@ export function nameRank(text: SearchText, name: string): number {
   }
   return begins ? NAME_RANKS.words : NAME_RANKS.inside;
 }
+
+/** How many letters have to change, come or go to make one word of another. */
+function lettersApart(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i += 1) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j += 1) next.push(Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1)));
+    row = next;
+  }
+  return row[b.length]!;
+}
+
+/** The word a misspelt one was meant to be: the closest of `among`, when no more than a third of its letters are wrong (null: none is). */
+export function closestText(word: string, among: Iterable<string>): string | null {
+  let best: string | null = null;
+  let least = Infinity;
+  for (const w of among) {
+    const apart = lettersApart(word.toLowerCase(), w.toLowerCase());
+    if (apart < least && apart <= Math.ceil(w.length / 3)) {
+      least = apart;
+      best = w;
+    }
+  }
+  return best;
+}

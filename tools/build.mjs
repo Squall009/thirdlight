@@ -27,6 +27,7 @@ import process from 'node:process';
 import { spawnSync } from 'node:child_process';
 import { freezeExportEngine } from './export-engine.mjs';
 import { buildDesktopShell, DESKTOP_SHELL_ENTRY, DESKTOP_SHELL_OUT, foreignShellImports } from './desktop-shell.mjs';
+import { buildGameServer, foreignServerImports, GAME_SERVER_OUT } from './game-server.mjs';
 
 const root = process.cwd();
 
@@ -246,6 +247,18 @@ if (existsSync(join(root, DESKTOP_SHELL_ENTRY))) {
     process.exit(1);
   }
   console.log(`build: desktop shell: ${DESKTOP_SHELL_ENTRY} -> ${DESKTOP_SHELL_OUT}`);
+  built += 1;
+}
+
+// The game server's program: what a dedicated server's export and a desktop build copy (it is linked, never imported).
+if (existsSync(join(root, 'packages/game-server/src/main.ts'))) {
+  const r = await buildGameServer(root);
+  const foreign = foreignServerImports(r.metafile);
+  if (foreign.length > 0) {
+    console.error(`build: the game server imports ${foreign.join(', ')}: only Node's built-ins may stay external`);
+    process.exit(1);
+  }
+  console.log(`build: game server: packages/game-server -> ${GAME_SERVER_OUT}`);
   built += 1;
 }
 

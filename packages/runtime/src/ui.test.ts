@@ -15,6 +15,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { GameUi } from './player-ui';
+
 import {
   MAX_FRAME_UI_EVENTS,
   UI_MODEL_MAX_BYTES,
@@ -126,15 +128,15 @@ describe('UiState: the view model, shown documents and the step diff (pure)', ()
   });
 
   it('shows by layer, then show order; a second show brings a document to the top of its layer; frame entries show/hide/toggle', () => {
-    const ui = new UiState(ROWS);
+    const ui = new GameUi(ROWS, null);
     ui.show('menu');
     ui.show('hud');
     ui.show('toast');
-    expect(ui.shown().map((s) => s.doc)).toEqual(['hud', 'toast', 'menu']);
+    expect(ui.all.shown().map((s) => s.doc)).toEqual(['hud', 'toast', 'menu']);
     ui.show('hud');
-    expect(ui.shown().map((s) => s.doc)).toEqual(['toast', 'hud', 'menu']);
+    expect(ui.all.shown().map((s) => s.doc)).toEqual(['toast', 'hud', 'menu']);
     ui.show('toast', { layer: 50, modal: true });
-    expect(ui.shown().map((s) => [s.doc, s.layer, s.modal])).toEqual([['hud', 0, false], ['menu', 10, true], ['toast', 50, true]]);
+    expect(ui.all.shown().map((s) => [s.doc, s.layer, s.modal])).toEqual([['hud', 0, false], ['menu', 10, true], ['toast', 50, true]]);
     expect(ui.hide('menu')).toBe(true);
     expect(ui.hide('menu')).toBe(false);
     ui.deliver([
@@ -142,8 +144,9 @@ describe('UiState: the view model, shown documents and the step diff (pure)', ()
       { kind: 'hide', doc: 'hud', widget: '', name: '' },
       { kind: 'click', doc: 'menu', widget: 'buy', name: 'buy', value: 2 },
     ]);
-    expect(ui.shown().map((s) => s.doc)).toEqual(['menu', 'toast']);
-    expect(ui.events().map((e) => e.name)).toEqual(['', '', 'buy']);
+    expect(ui.all.shown().map((s) => s.doc)).toEqual(['menu', 'toast']);
+    // Whose none says is the first player's here.
+    expect(ui.events().map((e) => [e.name, e.player])).toEqual([['', 1], ['', 1], ['buy', 1]]);
     ui.deliver(undefined);
     expect(ui.events()).toEqual([]);
   });

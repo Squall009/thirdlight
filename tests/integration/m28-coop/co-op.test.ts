@@ -106,7 +106,7 @@ async function run(mode: Mode, steps: number): Promise<{ log: Any[]; events: Any
     const values = await h.storage();
     const log = Array.from({ length: Math.ceil(steps / 100) + 1 }, (_, i) => (values[`log${i}`] ?? []) as Any[]).flat();
     // Where the play stands as a save keeps it (the page runtime's own capture).
-    const world = mode === 'single' ? (h.rt as Any).captureWorld() : null;
+    const world = mode === 'single' ? (h.rt as Any).buildSaveSections().captureWorld() : null;
     return { log, events: (values['events'] ?? []) as Any[], digests: h.digests.slice(0, steps), errors: d.ok ? d.diagnostics.errors.filter((e: Any) => e.code !== 'behavior_log') : [d], world };
   } finally {
     await h.dispose();

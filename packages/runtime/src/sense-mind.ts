@@ -107,6 +107,12 @@ export class Mind {
     this.shows = this.known = 0;
   }
 
+  /** Another machine looks for them: whether anything of them shows there. */
+  shown(seen: boolean): void {
+    this.shows = this.known = seen ? 1 : 0;
+    this.watched = seen && this.noticed;
+  }
+
   private next(): number {
     const spot = this.spots === SPOTS ? SPOT_ORDER[this.upNext]! : this.upNext;
     this.upNext = (this.upNext + 1) % this.spots;

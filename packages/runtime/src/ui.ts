@@ -76,9 +76,14 @@ export interface UiEventRecord {
   readonly secret?: true | number;
   /** A drop: the widget dragged onto `widget` (of the same document), and its list item. */
   readonly from?: UiDragSource;
-  /** Whose document it happened in: the player's number, where each player has one of their own (absent: everybody's). */
+  /** Who did it: the player's number (absent: the first player at the machine it happened at). */
   readonly player?: number;
+  /** It happened in this player's own part of the screen, in a document each player has for themselves: it is theirs alone. */
+  readonly own?: true;
 }
+
+/** A UI event as scripts hear it. */
+export type HeardUiEvent = UiEventRecord & { readonly player: number };
 
 /** Engine limits of UI events and the view model. */
 export const MAX_FRAME_UI_EVENTS = 16;
@@ -172,7 +177,7 @@ export function validateUiEvents(raw: unknown): { ok: true; events: readonly UiE
  */
 export function validateUiEvent(raw: unknown, queued = false): { ok: true; event: UiEventRecord } | { ok: false; field: string; message: string } {
   if (!isPlainObject(raw)) return { ok: false, field: '', message: 'a UI event is { kind, doc, widget, name, value?, index?, length?, secret?, from? }' };
-  for (const k in raw) if (hasOwn.call(raw, k) && !['kind', 'doc', 'widget', 'name', 'value', 'index', 'length', 'secret', 'from', 'player'].includes(k)) return { ok: false, field: k, message: `unknown UI event field "${k}"` };
+  for (const k in raw) if (hasOwn.call(raw, k) && !['kind', 'doc', 'widget', 'name', 'value', 'index', 'length', 'secret', 'from', 'player', 'own'].includes(k)) return { ok: false, field: k, message: `unknown UI event field "${k}"` };
   const secret = raw['secret'];
   if (secret !== undefined) {
     const ok = queued ? secret === true && raw['kind'] === 'submit' && typeof raw['value'] === 'string' : Number.isInteger(secret) && (secret as number) >= 0 && (secret as number) <= UI_SECRET_MAX_CHARS && raw['kind'] === 'submit' && raw['value'] === undefined;
@@ -203,7 +208,9 @@ export function validateUiEvent(raw: unknown, queued = false): { ok: true; event
   const from = dragSourceOf(raw['from']);
   if ((kind === 'drop') !== (from !== undefined) || from === null) return { ok: false, field: 'from', message: "from is a drop's dragged widget { widget, index? } (a drop has one, no other event does)" };
   const player = raw['player'];
-  if (player !== undefined && !isPlayerSlot(player)) return { ok: false, field: 'player', message: 'player is the number of the player whose document it is' };
+  if (player !== undefined && !isPlayerSlot(player)) return { ok: false, field: 'player', message: 'player is the number of the player who did it' };
+  const own = raw['own'];
+  if (own !== undefined && (own !== true || player === undefined)) return { ok: false, field: 'own', message: "own is true on what a player did in their own part of the screen (`player`: who)" };
   const ev: UiEventRecord = Object.freeze({
     kind: kind as UiEventKind,
     doc,
@@ -215,6 +222,7 @@ export function validateUiEvent(raw: unknown, queued = false): { ok: true; event
     ...(secret !== undefined ? { secret: secret as true | number } : {}),
     ...(from !== undefined ? { from } : {}),
     ...(player !== undefined ? { player } : {}),
+    ...(own !== undefined ? { own } : {}),
   });
   return { ok: true, event: ev };
 }
@@ -356,7 +364,8 @@ export interface UiSurface {
   setText(doc: unknown, widget: unknown, text: unknown, index?: unknown): boolean;
   preloadImages(assetIds: unknown): boolean;
   screenView(): UiView;
-  events(): readonly UiEventRecord[];
+  /** This step's UI events (from its input frame). */
+  events(): readonly HeardUiEvent[];
 }
 
 /** A frame's show, hide or toggle entry applied (any other changes nothing). */
@@ -377,7 +386,7 @@ export function stackOf(entries: readonly UiShownEntry[]): readonly UiShownDocum
 }
 
 /** One UI state: the values published, the documents shown, and what of both the host has not taken yet. */
-export class UiState implements UiSurface {
+export class UiState implements Omit<UiSurface, 'events'> {
   private readonly docs: ReadonlyMap<string, RuntimeUiDocumentRow>;
   private model: Record<string, unknown> = {};
   /** JSON text length per top-level key (the model's size without re-serializing it). */
@@ -388,7 +397,6 @@ export class UiState implements UiSurface {
   private pendingShown = false;
   private pendingReset = false;
   private pendingCommands: UiCommand[] = [];
-  private stepEvents: readonly UiEventRecord[] = Object.freeze([]);
   private shownCache: readonly UiShownDocument[] | null = null;
   private viewCache: UiStateView | null = null;
   private drawnOver: UiView = UI_DEFAULT_VIEW;
@@ -579,24 +587,6 @@ export class UiState implements UiSurface {
     if (this.pendingCommands.length > UI_MAX_COMMANDS) this.pendingCommands.splice(0, this.pendingCommands.length - UI_MAX_COMMANDS);
   }
 
-  /**
-   * A sampled frame's UI entries: show/hide/toggle apply to the stack now
-   * (before scripts run); every entry is this step's events for scripts.
-   */
-  deliver(events: readonly UiEventRecord[] | undefined): void {
-    if (events === undefined || events.length === 0) {
-      if (this.stepEvents.length > 0) this.stepEvents = Object.freeze([]);
-      return;
-    }
-    for (const e of events) applyShownEvent(this, e);
-    this.stepEvents = events;
-  }
-
-  /** This step's UI events (from its input frame). */
-  events(): readonly UiEventRecord[] {
-    return this.stepEvents;
-  }
-
   /** A new run (start, replay): an empty view model, nothing shown. */
   resetRun(): void {
     this.model = Object.freeze({});
@@ -606,7 +596,6 @@ export class UiState implements UiSurface {
     this.pendingSet = new Map();
     this.pendingCommands = [];
     this.pendingReset = true;
-    this.stepEvents = Object.freeze([]);
     this.shownChanged();
   }
 

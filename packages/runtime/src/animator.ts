@@ -96,6 +96,8 @@ export interface AnimatorSpriteStage {
   setRate(rate: number): void;
   /** How often the animation will have gone through with the step to come (1: once). */
   progress(): number;
+  /** Steps that went by unseen. */
+  pass(steps: number): void;
 }
 
 /** The body a controller's matching states move. Without one (a preview without the model's rig) such a state shows its first clip. */
@@ -330,6 +332,40 @@ function waysOf(graph: GraphLike): Ways {
   return ways;
 }
 
+/**
+ * Where an animator stands, for the one of another machine that goes where it
+ * goes (`AnimatorMachine.follow`). What the motion of its object gives it and
+ * a trigger that waits are not in it: the first every machine works out by
+ * itself, the second only matters where the transitions are picked.
+ */
+export interface AnimatorTold {
+  /** The parameters that stand elsewhere than at the start. */
+  readonly p?: Readonly<Record<string, AnimatorValue>>;
+  /** Each layer: its state's place in the list, how often one was entered, over how long it faded in (s), where in it it started, and how many steps ago. */
+  readonly l: readonly (readonly [state: number, entered: number, fade: number, start: number, steps: number])[];
+  /** The playback speed and the morph weights scripts set. */
+  readonly s?: number;
+  readonly m?: Readonly<Record<string, number>>;
+  /** What a script has it look at, and how much. */
+  readonly t?: string | readonly [number, number, number] | null;
+  readonly w?: number;
+}
+
+/** Why what another machine said of an animator cannot be read (null: it can). */
+export function animatorToldProblem(v: unknown): string | null {
+  const map = (x: unknown, fits: (y: unknown) => boolean): boolean => x === undefined || (typeof x === 'object' && x !== null && !Array.isArray(x) && Object.values(x).every(fits));
+  if (typeof v !== 'object' || v === null) return 'is not an object';
+  const { p, l, s, m, t, w } = v as Record<string, unknown>;
+  if (!map(p, (x) => typeof x === 'boolean' || Number.isFinite(x)) || !map(m, Number.isFinite)) return 'has numbers for its parameters and morphs';
+  if (!Array.isArray(l) || !l.every((row) => Array.isArray(row) && row.length === 5 && row.every((x) => typeof x === 'number' && Number.isFinite(x) && x >= 0))) return 'has five numbers for a layer';
+  if (s !== undefined && !Number.isFinite(s)) return 'has a number for its speed';
+  if (t !== undefined && t !== null && typeof t !== 'string' && !(Array.isArray(t) && t.length === 3 && t.every(Number.isFinite))) return 'looks at an object, a point or nothing';
+  return w === undefined || Number.isFinite(w) ? null : 'looks with a weight';
+}
+
+/** One that follows is where it should be when it is no further behind than this (s): its own steps have brought it there. */
+const FOLLOWS_WITHIN = 0.5;
+
 /** One layer's state machine (the base layer or an override layer). */
 class LayerGraph {
   private readonly states = new Map<string, StateLike>();
@@ -338,6 +374,11 @@ class LayerGraph {
   private next: { to: Playing; elapsed: number; duration: number; transition: TransitionLike } | null = null;
   /** A transition has fired, or a script or a timeline has played a state: it is no longer where it started. */
   private moved = false;
+  /** How often a state was entered, how the last one was (`AnimatorTold`), and how long ago (s). */
+  private entered = 0;
+  private fade = 0;
+  private from = 0;
+  private age = 0;
 
   constructor(
     private readonly graph: GraphLike,
@@ -434,7 +475,11 @@ class LayerGraph {
     if (to === undefined) return;
     const target: Playing = { state: to, nt: startAt };
     this.moved = true;
-    if (t.duration <= 0 || to.motion.kind === 'sprite') {
+    this.entered += 1;
+    this.age = 0;
+    this.from = startAt;
+    this.fade = t.duration <= 0 || to.motion.kind === 'sprite' ? 0 : t.duration;
+    if (this.fade === 0) {
       this.current = target;
       this.next = null;
       this.stageCurrent();
@@ -472,12 +517,12 @@ class LayerGraph {
     return null;
   }
 
-  /** s: how long until something else than time may go by at `speed`: the state on its way in is there, or this one is left (Infinity: never by itself). */
-  quiet(speed: number): number {
+  /** s: how long until something else than time may go by at `speed`: the state on its way in is there, or this one is left (Infinity: never by itself; `led`: another machine's says when). */
+  quiet(speed: number, led: boolean): number {
     const { current: from, next } = this;
     if (!(speed > 0)) return Infinity;
     let soonest = next === null ? Infinity : (next.duration - next.elapsed) / speed;
-    if (next !== null && next.transition.interruption !== 'source') return Math.max(PIECE, soonest);
+    if (led || (next !== null && next.transition.interruption !== 'source')) return Math.max(PIECE, soonest);
     const rate = speed * this.perSecond(from.state);
     const look = (t: TransitionLike): void => {
       if (t === next?.transition || !this.allowed(t)) return;
@@ -581,6 +626,7 @@ class LayerGraph {
 
   /** Advance by `seconds` at `speed` (after this step's transition fired); collects clip events when `withEvents`. */
   advance(seconds: number, speed: number, events: AnimatorEventFired[], withEvents: boolean): void {
+    this.age += seconds;
     // ×1 keeps the step exact.
     const dt = speed === 1 ? seconds : seconds * speed;
     const go = (p: Playing): void => {
@@ -667,6 +713,39 @@ class LayerGraph {
     return { state: (next !== null && next.elapsed >= next.duration ? next.to : this.current).state.name, clips, ...(settles > 0 ? { settles } : {}) };
   }
 
+  // ---- another machine's -------------------------------------------------------
+
+  /** `unseen`: how many steps (of `hz` a second) went by since it ran last. */
+  told(hz: number, unseen: number): AnimatorTold['l'][number] {
+    return [this.graph.states.indexOf((this.next?.to ?? this.current).state), this.entered, this.fade, this.from, Math.round(this.age * hz) + unseen];
+  }
+
+  /** Go where another machine's is; it said so `late` steps of `dt` seconds ago (below 0: this one has as many to go before it is now). */
+  follow([state, entered, fade, start, steps]: AnimatorTold['l'][number], late: number, dt: number, speed: number): void {
+    const to = this.graph.states[state];
+    if (to === undefined) return;
+    const ago = Math.max(0, steps + late) * dt;
+    if (entered === this.entered && to === (this.next?.to ?? this.current).state) {
+      if (ago - this.age > FOLLOWS_WITHIN) this.pass(ago - this.age, dt, speed);
+    } else {
+      this.fire({ from: this.current.state.id, to: to.id, conditions: [], duration: fade }, start);
+      this.pass(ago, dt, speed);
+    }
+    this.entered = entered;
+    this.age = ago;
+  }
+
+  /** Time that went by unseen. What moves a body finds its place by itself: only its fade is over. */
+  private pass(seconds: number, dt: number, speed: number): void {
+    if (seconds <= 0) return;
+    if (this.stage !== null && this.current.state.motion.kind === 'sprite') this.stage.pass(Math.round(seconds / dt));
+    else if (this.shown().every(([p]) => p.state.motion.kind !== 'match')) this.advance(seconds, speed, [], false);
+    else if (this.next !== null && seconds * speed >= this.next.duration) {
+      this.current = this.next.to;
+      this.next = null;
+    }
+  }
+
   // ---- saves -------------------------------------------------------------------
 
   /** Whether it stands elsewhere than a fresh start comes to by itself: one that loops (or matches) in its first state does not. */
@@ -714,6 +793,11 @@ export class AnimatorMachine {
   private readonly scriptMorphs = new Map<string, number>();
   /** The parameters it started with. */
   private readonly authored: ReadonlyMap<string, AnimatorValue>;
+  /** The parameters its object's motion gives, and the triggers. */
+  private readonly fed = new Set<string>();
+  private readonly triggers: readonly string[];
+  /** Another number whenever `told` may say something else. */
+  version = 0;
 
   /** `start`: the normalized time every layer's entry state starts at (0: its beginning); `stage`: the sprite it plays on; `body`: what its matching states move. */
   constructor(controller: AnimatorControllerLike, overrides: Readonly<Record<string, AnimatorValue>> = {}, start = 0, private readonly stage: AnimatorSpriteStage | null = null, body: AnimatorMatchStage | null = null) {
@@ -723,6 +807,7 @@ export class AnimatorMachine {
     }
     for (const [k, v] of Object.entries(overrides)) if (this.types.has(k)) this.set(k, v);
     this.authored = new Map(this.params);
+    this.triggers = [...this.types].filter(([, type]) => type === 'trigger').map(([name]) => name);
     const store: Params = {
       num: (name) => this.num(name),
       value: (name) => this.params.get(name),
@@ -742,6 +827,7 @@ export class AnimatorMachine {
    */
   setSpeed(value: number): boolean {
     if (typeof value !== 'number' || !Number.isFinite(value) || value < ANIMATOR_SPEED_LIMITS.min || value > ANIMATOR_SPEED_LIMITS.max) return false;
+    if (value !== this.speedMul) this.version += 1;
     this.speedMul = value;
     return true;
   }
@@ -759,7 +845,9 @@ export class AnimatorMachine {
   setMorph(name: string, weight: number): boolean {
     if (typeof name !== 'string' || name.length === 0 || name.length > 128 || typeof weight !== 'number' || !Number.isFinite(weight)) return false;
     if (!this.scriptMorphs.has(name) && this.scriptMorphs.size >= MAX_SCRIPT_MORPHS) return false;
-    this.scriptMorphs.set(name, Math.min(1, Math.max(0, weight)));
+    const now = Math.min(1, Math.max(0, weight));
+    if (now !== this.scriptMorphs.get(name)) this.version += 1;
+    this.scriptMorphs.set(name, now);
     return true;
   }
 
@@ -781,6 +869,18 @@ export class AnimatorMachine {
 
   /** Set a parameter (an unknown name or a wrong type is ignored; numbers are clamped to finite). */
   set(name: string, value: AnimatorValue): boolean {
+    const before = this.params.get(name);
+    if (!this.put(name, value)) return false;
+    if (this.params.get(name) !== before && this.types.get(name) !== 'trigger') this.version += 1;
+    return true;
+  }
+
+  /** Its object's motion sets a parameter. */
+  feed(name: string, value: AnimatorValue): void {
+    if (this.put(name, value)) this.fed.add(name);
+  }
+
+  private put(name: string, value: AnimatorValue): boolean {
     const type = this.types.get(name);
     if (type === undefined) return false;
     if (type === 'bool' || type === 'trigger') {
@@ -812,7 +912,9 @@ export class AnimatorMachine {
   play(state: string, fade = 0, layer = 0, time = 0): boolean {
     const g = this.graphs[layer];
     if (typeof time !== 'number' || !Number.isFinite(time) || time < 0) return false;
-    return g !== undefined && typeof state === 'string' && g.play(state, fade, time);
+    if (g === undefined || typeof state !== 'string' || !g.play(state, fade, time)) return false;
+    this.version += 1;
+    return true;
   }
 
   /**
@@ -840,14 +942,15 @@ export class AnimatorMachine {
     return Math.min(1, Math.max(0, Number.isFinite(w) ? w : 0));
   }
 
-  /** Advance one step of `dt` seconds; returns the clip events passed in it. */
-  step(dt: number): AnimatorEventFired[] {
+  /** Advance one step of `dt` seconds; returns the clip events passed in it. `led`: another machine's says which states it goes to (`follow`). */
+  step(dt: number, led = false): AnimatorEventFired[] {
     const events: AnimatorEventFired[] = [];
+    if (led) for (const name of this.triggers) this.params.set(name, false);
     let left = dt;
     do {
-      this.leaves();
+      if (!led) this.leaves();
       // (A little past the moment: it has come then, whatever the rounding.)
-      const now = dt <= ONE_STEP ? left : Math.min(left, 1e-9 + Math.min(...this.graphs.map((g) => g.quiet(this.speedMul))));
+      const now = dt <= ONE_STEP ? left : Math.min(left, 1e-9 + Math.min(...this.graphs.map((g) => g.quiet(this.speedMul, led))));
       left -= now;
       this.advance(now, left, events);
     } while (left > 0);
@@ -860,7 +963,9 @@ export class AnimatorMachine {
     // Every layer picks first, then they fire (a trigger reaches every layer that tests it).
     const picks = this.graphs.map((g) => g.pickTransition());
     picks.forEach((t, i) => {
-      if (t !== null) this.graphs[i]!.fire(t);
+      if (t === null) return;
+      this.graphs[i]!.fire(t);
+      this.version += 1;
     });
   }
 
@@ -896,6 +1001,44 @@ export class AnimatorMachine {
   /** The parameters that stand elsewhere than at the start. */
   private changed(): [string, AnimatorValue][] {
     return [...this.params].filter(([k, v]) => v !== this.authored.get(k));
+  }
+
+  // ---- another machine's -------------------------------------------------------
+
+  /** The parameters `told` names. */
+  private setParameters(): [string, AnimatorValue][] {
+    return this.changed().filter(([k]) => !this.fed.has(k) && this.types.get(k) !== 'trigger');
+  }
+
+  /** Whether one that has just been started comes to where it is by itself. */
+  asStarted(): boolean {
+    return this.speedMul === 1 && this.scriptMorphs.size === 0 && !this.graphs.some((g) => g.kept()) && this.setParameters().length === 0;
+  }
+
+  /** Where it stands; `unseen`: how many steps (of `hz` a second) went by since it ran last. */
+  told(hz: number, unseen: number): AnimatorTold {
+    const p = this.setParameters();
+    return {
+      ...(p.length > 0 ? { p: Object.fromEntries(p) } : {}),
+      l: this.graphs.map((g) => g.told(hz, unseen)),
+      ...(this.speedMul !== 1 ? { s: this.speedMul } : {}),
+      ...(this.scriptMorphs.size > 0 ? { m: Object.fromEntries(this.scriptMorphs) } : {}),
+    };
+  }
+
+  /** Go where another machine's is; it said so `late` steps of `dt` seconds ago (below 0: this one has as many to go before it is now). */
+  follow(v: AnimatorTold, late: number, dt: number): void {
+    for (const [k] of this.setParameters()) if (v.p?.[k] === undefined) this.params.set(k, this.authored.get(k)!);
+    for (const [k, value] of Object.entries(v.p ?? {})) this.set(k, value);
+    this.setSpeed(v.s ?? 1);
+    for (const k of [...this.scriptMorphs.keys()]) if (v.m?.[k] === undefined) this.scriptMorphs.delete(k);
+    for (const [k, weight] of Object.entries(v.m ?? {})) this.setMorph(k, weight);
+    this.graphs.forEach((g, i) => {
+      const row = v.l[i];
+      if (row !== undefined) g.follow(row, late, dt, this.speedMul);
+    });
+    this.version += 1;
+    this.stage?.setRate(this.speedMul * this.graphs[0]!.rateNow());
   }
 
   /** Whether it stands elsewhere than a fresh start comes to by itself. */

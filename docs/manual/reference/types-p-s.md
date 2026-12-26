@@ -1,8 +1,70 @@
-# Types (PATH_PAINT_SIDES to StructureOpening)
+# Types (PartialTransformArgs to StairFacing)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-partial-transform-args"></a>
+### PartialTransformArgs
+
+Declared in `packages/commands/src/entity-types.ts`.
+
+```ts
+/**
+ * Partial transform args: any non-empty subset; a present field replaces the
+ * whole field (arrays are never merged component-wise). Element values
+ * (length, finiteness, ranges, quaternion norm) are re-checked by the
+ * project-model validation of the resulting scene.
+ */
+interface PartialTransformArgs {
+  position?: readonly number[];
+  rotation?: readonly number[];
+  scale?: readonly number[];
+}
+```
+
+<a id="type-pasted-object"></a>
+### PastedObject
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+/** An object's value as a paste takes it: what it is stored as, or read as (`queryEntities {copyOf}`). */
+interface PastedObject {
+  id: string;
+  parentId?: string;
+  components: Record<string, unknown>;
+  [field: string]: unknown;
+}
+```
+
+<a id="type-paste-entities-args"></a>
+### PasteEntitiesArgs
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+/**
+ * `pasteEntities`: create copies of objects in one transaction (Duplicate,
+ * Copy/Paste — also across scenes). The objects are named (`entityIds`) or
+ * their values given (`entities`): one of the two. See `paste-ops.ts`.
+ */
+interface PasteEntitiesArgs {
+  /** Copies of these values, each with a new id. A root without a place of its own in the scene stands where its transform says. */
+  entities?: PastedObject[];
+  /**
+   * Copies of these objects and everything under them, in document order,
+   * each under its original's parent, at its original's place, and named a copy
+   * of it ("Crate copy"). In another scene (`sceneId`) they stand at the same
+   * place in the world.
+   */
+  entityIds?: string[];
+  /** The parent of the pasted roots (null = scene root), where they stay where they are in the world; absent = each root's own parentId. */
+  parentId?: string | null;
+  /** Moves the copies by this much in the world. */
+  offset?: [number, number, number];
+}
+```
 
 <a id="type-path-paint-sides"></a>
 ### PATH_PAINT_SIDES
@@ -1093,6 +1155,18 @@ interface SetLabelsArgs {
 }
 ```
 
+<a id="type-set-online-args"></a>
+### SetOnlineArgs
+
+Declared in `packages/commands/src/online-ops.ts`.
+
+```ts
+/** `setOnline {online}` (the whole block; null: a game played on one machine). */
+interface SetOnlineArgs {
+  online: OnlineConfig | null;
+}
+```
+
 <a id="type-set-players-args"></a>
 ### SetPlayersArgs
 
@@ -1515,72 +1589,4 @@ Declared in `packages/voxel/src/structures/definition.ts`.
 ```ts
 /** Which way a stair climbs. */
 type StairFacing = '+x' | '-x' | '+z' | '-z';
-```
-
-<a id="type-stamp-edit"></a>
-### StampEdit
-
-Declared in `packages/voxel/src/edit-command.ts`.
-
-```ts
-/**
- * A voxelized mesh placed with a transform: world = origin + scale × yaw(local),
- * yaw about the vertical axis given as [cos, sin] (resolved by the tool).
- * `stamp.hash` names the exact shape (stampShapeHash), so a changed stamp
- * asset is refused rather than silently giving different voxels.
- */
-interface StampEdit extends EditBase, PaintOnly {
-  readonly kind: 'stamp';
-  readonly stamp: { readonly id: string; readonly hash: string };
-  readonly origin: readonly [number, number, number];
-  readonly yaw: readonly [number, number];
-  readonly scale: number;
-  readonly mode: EditMode;
-  readonly voxel?: EditVoxel;
-  readonly smooth: boolean;
-}
-```
-
-<a id="type-stored-vertex-colors"></a>
-### StoredVertexColors
-
-Declared in `packages/project-model/src/types-v3.ts`.
-
-```ts
-/** A model's stored COLOR_0 setting (absent: data); see `AssetRecordV3.vertexColors`. */
-type StoredVertexColors = 'tint' | 'trim';
-```
-
-<a id="type-stroke-surface-sample"></a>
-### StrokeSurfaceSample
-
-Declared in `packages/project-model/src/instance-brush.ts`.
-
-```ts
-/** The surface under one candidate: its height and the normal's X and Z (Y follows); null: nothing there. */
-type StrokeSurfaceSample = [number, number, number] | null;
-```
-
-<a id="type-structure-opening"></a>
-### StructureOpening
-
-Declared in `packages/voxel/src/structures/definition.ts`.
-
-```ts
-interface StructureOpening {
-  readonly id: string;
-  /** The polygon whose edge it is on. */
-  readonly polygon: string;
-  /** Edge k of that polygon: point k to point k + 1. */
-  readonly edge: number;
-  readonly storey: number;
-  /** Cells from the edge's start to the opening's first cell. */
-  readonly at: number;
-  readonly width: number;
-  readonly height: number;
-  /** Cells between the storey's floor and the opening's bottom (0: a door). */
-  readonly sill: number;
-  /** The id of the child object of the structure that fills it (a door leaf, a window pane, with a `voxelPortal`), never a model id; one naming no such child is dropped with an `opening_prop_dropped` warning. */
-  readonly prop?: string;
-}
 ```

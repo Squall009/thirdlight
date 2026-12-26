@@ -189,7 +189,7 @@ describe('FrameMirror draws between the last two steps by the page clock', () =>
     const m = new FrameMirror();
     m.stepSeconds = DT;
     s.step = 4;
-    const state = enc.encode(rt as never, 1, {}).state;
+    const state = enc.encode({ ...rt, diagnosticsHead: () => ({ state: 'running', stepIndex: 4, simTime: 4 * DT, frameCount: 4, errorCount: 0, clockAhead: 90 }) } as never, 1, {}).state;
     expect(state.rate).toBe(1);
     m.apply(state, 10);
     m.present(10);
@@ -199,6 +199,8 @@ describe('FrameMirror draws between the last two steps by the page clock', () =>
     m.present(10 + DT / 2);
     expect(m.alpha).toBeCloseTo(0.75, 12);
     expect(xAt(m, 1)).toBeCloseTo(3.75, 12);
+    // What goes by the clock alone is drawn as far on: by a clock another machine keeps, here 90 s ahead.
+    expect(m.drawnSeconds).toBeCloseTo(90 + 3.75 * DT, 9);
     // Past the last finished step it waits there (never ahead of the simulation), the alpha just below 1.
     m.present(10 + DT * 3);
     expect(m.alpha).toBeLessThan(1);

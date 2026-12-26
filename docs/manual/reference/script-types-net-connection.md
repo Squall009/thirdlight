@@ -1,8 +1,75 @@
-# Script API types (from `BehaviorNetObjects`)
+# Script API types (from `NetConnection`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-net-connection"></a>
+## `NetConnection`
+
+```ts
+/** A connection a script opened. */
+export interface NetConnection {
+  /** The connection's number (unique for the play). */
+  readonly id: number;
+  /** The endpoint id it was opened by. */
+  readonly endpoint: string;
+  /** 'connecting', 'open', 'closing' or 'closed'. */
+  readonly state: NetConnectionState;
+  /**
+   * Send one binary message (at most 1 MiB). Never blocks: the message leaves at the end of the step. False when
+   * the connection is not open, the message is too long, the step's sends would pass the connection's buffer
+   * (1 MiB) or the step already made 1,024 sends. `secret` marks a message a recording keeps only the length of
+   * (a password).
+   */
+  send(data: Uint8Array, options?: { readonly secret?: boolean }): boolean;
+  /** Close it (an optional code 1000 or 3000–4999 and a reason of up to 123 characters); its `close` event follows. */
+  close(code?: number, reason?: string): void;
+}
+```
+
+<a id="script-type-net-event"></a>
+## `NetEvent`
+
+```ts
+/** One event as a script reads it. */
+export interface NetEvent {
+  /** The endpoint id of its connection. */
+  readonly endpoint: string;
+  /** 'open', 'message', 'close' or 'error'. */
+  readonly kind: NetEventKind;
+  /** When it arrived (ms on the host's clock). */
+  readonly time: number;
+  /** A message's bytes (null for the other kinds). */
+  readonly data: Uint8Array | null;
+  /** A close's code (0 for the other kinds). */
+  readonly code: number;
+  /** A close's reason or an error's message ('' when none). */
+  readonly reason: string;
+}
+```
+
+<a id="script-type-behavior-net-time"></a>
+## `BehaviorNetTime`
+
+```ts
+/** `ctx.net.time` — the local clock and the samples of the game's own ping and pong. */
+export interface BehaviorNetTime {
+  /**
+   * This step's local time (ms, the clock events' `time` is on): the stamp a ping carries. Null until a connection
+   * was opened.
+   * @graphNode skip the clock is fed from code
+   */
+  now(): number | null;
+  /**
+   * One round trip of the game's ping: `sent` the local time the ping carried, `server` the server's time in its
+   * answer, `received` the answer's arrival (absent: the newest message event of the endpoint this step). False
+   * (said in the play log) for numbers that are not a round trip.
+   * @graphNode skip the clock is fed from code
+   */
+  sample(endpoint: string, sent: number, server: number, received?: number): boolean;
+}
+```
 
 <a id="script-type-behavior-net-objects"></a>
 ## `BehaviorNetObjects`
@@ -90,7 +157,7 @@ export interface BehaviorPlayer {
    */
   readonly input: BehaviorInputView;
   /**
-   * The cameras of the view they look through, as `ctx.camera` (at this machine; calls for a player elsewhere change nothing).
+   * The cameras of the view they look through, as `ctx.camera` (what it reads is of a view at this machine).
    * @graphNode skip a script on a player's own character moves that player's view as `ctx.camera`
    */
   readonly camera: BehaviorCamera;
@@ -111,6 +178,85 @@ export interface BehaviorPlayer {
 export interface PlayerJoinOptions {
   /** The name shown for them (up to 32 characters). */
   readonly name?: string;
+}
+```
+
+<a id="script-type-online-state"></a>
+## `OnlineState`
+
+```ts
+/** Where a game stands: 'alone': played on this machine only; 'server': it runs the game for others; otherwise a player's machine, on its way in or playing. */
+export type OnlineState = 'alone' | 'server' | Exclude<JoinState, 'over'>;
+```
+
+<a id="script-type-online-option-value"></a>
+## `OnlineOptionValue`
+
+```ts
+/** A value of one of the game's options (the project's Online play settings). */
+export type OnlineOptionValue = boolean | number | string;
+```
+
+<a id="script-type-online-join-options"></a>
+## `OnlineJoinOptions`
+
+```ts
+/** What `ctx.online.join` takes. */
+export interface OnlineJoinOptions {
+  readonly password?: string;
+  /** The name of the first player at this machine (up to 32 characters; absent: as they are called now). */
+  readonly name?: string;
+}
+```
+
+<a id="script-type-online-host-options"></a>
+## `OnlineHostOptions`
+
+```ts
+/** What `ctx.online.host` takes; what is absent is as the project has it. */
+export interface OnlineHostOptions {
+  /** The game's name in the lists of others (absent: the game's own). */
+  readonly name?: string;
+  /** Who joins has to know it ('' or absent: anybody can). */
+  readonly password?: string;
+  readonly maxPlayers?: number;
+  /** Where others connect (absent: the project's port, or any free one when that is taken). */
+  readonly port?: number;
+  /** Go on from the last game hosted here, when the game keeps saves (absent: yes). */
+  readonly continue?: boolean;
+  /** Values of the game's options, by name. */
+  readonly options?: Readonly<Record<string, OnlineOptionValue>>;
+}
+```
+
+<a id="script-type-online-hosted"></a>
+## `OnlineHosted`
+
+```ts
+/** The game this machine hosts. */
+export interface OnlineHosted {
+  /** `starting`, `open` (others can join), `failed` (`message` says why). */
+  readonly state: 'starting' | 'open' | 'failed';
+  readonly port: number;
+  readonly message: string;
+}
+```
+
+<a id="script-type-online-game-found"></a>
+## `OnlineGameFound`
+
+```ts
+/** A game somebody hosts on the local network. */
+export interface OnlineGameFound {
+  readonly name: string;
+  /** What `ctx.online.join` takes. */
+  readonly address: string;
+  readonly players: number;
+  readonly maxPlayers: number;
+  /** It asks for a password. */
+  readonly locked: boolean;
+  /** It runs the same build of the game: only then can it be joined. */
+  readonly fits: boolean;
 }
 ```
 
@@ -141,6 +287,8 @@ export interface BehaviorUiEvent extends Omit<UiEventRecord, 'secret'> {
    * observations, diagnostics and saves never hold it; keep it out of script state and send it with `{ secret: true }`.
    */
   readonly secret?: true;
+  /** Whose it is, by number: the first player at the machine it happened at (1 in a game of one player). A server of an online game hears everybody's. */
+  readonly player: number;
 }
 ```
 
@@ -319,6 +467,8 @@ export interface BehaviorDialogueEvent {
   readonly value: string;
   /** chosen: the option's index among those shown; else -1. */
   readonly index: number;
+  /** The player it was held with, by number: the first one at the machine it was read at (1 in a game of one player; on an online game's server, where everybody's are heard, 0 when nobody is left of it). */
+  readonly player: number;
 }
 ```
 
@@ -602,6 +752,52 @@ export type DialogueInputKind = 'advance' | 'choose' | 'skip' | 'auto' | 'backlo
 ```ts
 /** What happened to a connection. */
 export type NetEventKind = 'open' | 'message' | 'close' | 'error';
+```
+
+<a id="script-type-online-join-entry"></a>
+## `OnlineJoinEntry`
+
+```ts
+/** Join a server. */
+export interface OnlineJoinEntry {
+  readonly op: 'join';
+  readonly address: string;
+  readonly names?: readonly string[];
+}
+```
+
+<a id="script-type-online-leave-entry"></a>
+## `OnlineLeaveEntry`
+
+```ts
+/** Leave it. */
+export interface OnlineLeaveEntry {
+  readonly op: 'leave';
+}
+```
+
+<a id="script-type-online-hosted-entry"></a>
+## `OnlineHostedEntry`
+
+```ts
+/** How the server this machine started beside its game is (`hosted` null: there is none any more); once it is open the game joins it at `address`, its players called `names`. */
+export interface OnlineHostedEntry {
+  readonly op: 'hosted';
+  readonly hosted: OnlineHosted | null;
+  readonly address?: string;
+  readonly names?: readonly string[];
+}
+```
+
+<a id="script-type-online-games-entry"></a>
+## `OnlineGamesEntry`
+
+```ts
+/** The games found on the local network now. */
+export interface OnlineGamesEntry {
+  readonly op: 'games';
+  readonly games: readonly OnlineGameFound[];
+}
 ```
 
 <a id="script-type-controller-stances"></a>
@@ -1138,185 +1334,4 @@ export interface VoxelBox {
  * end, or no world loaded).
  */
 export type VoxelPathStatus = 'found' | 'partial' | 'unreachable' | 'unknown';
-```
-
-<a id="script-type-nav-path-status"></a>
-## `NavPathStatus`
-
-```ts
-/**
- * How a question for a way ended: `found` (it leads to the point, or to the place nearest to it within 2 m where the
- * walker fits), `partial` (one cannot get there: it leads as near as one gets), `unreachable` (one cannot get any
- * nearer, or does not stand on a floor).
- */
-export type NavPathStatus = 'found' | 'partial' | 'unreachable';
-```
-
-<a id="script-type-nav-place"></a>
-## `NavPlace`
-
-```ts
-/** A place `findPlaces` found. */
-export interface NavPlace {
-  /** Where one stands (world metres, on the floor). */
-  readonly at: readonly [number, number, number];
-  /** About how long the way there is (m). */
-  readonly way: number;
-  /** Where one stands to see the points of `sees`: at the place, upright, or a step beside it (null: nothing was to be seen). */
-  readonly look: readonly [number, number, number] | null;
-}
-```
-
-<a id="script-type-walk-status"></a>
-## `WalkStatus`
-
-```ts
-/**
- * `idle`: nobody sent it anywhere (or it was told to stop). `walking`: it is
- * on its way, or its way is being looked for. `arrived`: it is where it was
- * sent. `blocked`: it does not get there, stands as near as it got, and tries
- * again now and then.
- */
-export type WalkStatus = 'idle' | 'walking' | 'arrived' | 'blocked';
-```
-
-<a id="script-type-net-connection-state"></a>
-## `NetConnectionState`
-
-```ts
-/** A connection's state as a script reads it. */
-export type NetConnectionState = 'connecting' | 'open' | 'closing' | 'closed';
-```
-
-<a id="script-type-net-snapshot-batch"></a>
-## `NetSnapshotBatch`
-
-```ts
-/**
- * Snapshots for `ctx.net.objects.snapshots`, as typed arrays (any array of numbers is taken): `n` objects.
- *
- * - `ids` — n network ids (e.g. a `Uint32Array`);
- * - `times` — n server times (ms on the server's clock; a `Float64Array`);
- * - `positions` — 3n numbers, x, y, z per object (metres; a `Float32Array` or `Float64Array`; with the transform's
- *   `ground`, y only seeds where the surface is looked for);
- * - `rotations` — optional, 4n numbers, a quaternion x, y, z, w per object;
- * - `yaws` — optional instead of `rotations`, n yaws (radians about +Y, 0 facing +Z).
- *
- * Without either, the object keeps its rotation.
- */
-export interface NetSnapshotBatch {
-  readonly ids: ArrayLike<number>;
-  readonly times: ArrayLike<number>;
-  readonly positions: ArrayLike<number>;
-  readonly rotations?: ArrayLike<number>;
-  readonly yaws?: ArrayLike<number>;
-}
-```
-
-<a id="script-type-net-path-batch"></a>
-## `NetPathBatch`
-
-```ts
-/**
- * Paths for `ctx.net.objects.paths`, as typed arrays (any array of numbers is taken): `n` objects.
- *
- * - `ids` — n network ids;
- * - `starts` — n server times (ms) at which each leaves its first point;
- * - `speeds` — n speeds (m/s);
- * - `counts` — n point counts (1–64 each);
- * - `points` — 3 × (the counts' sum) numbers, x, y, z per point, each path's points in turn (world metres; with the
- *   transform's `ground`, y only seeds where the surface is looked for);
- * - `facings` — optional, n yaws (radians about +Y, 0 facing +Z); NaN (or absent): it faces along its travel.
- */
-export interface NetPathBatch {
-  readonly ids: ArrayLike<number>;
-  readonly starts: ArrayLike<number>;
-  readonly speeds: ArrayLike<number>;
-  readonly counts: ArrayLike<number>;
-  readonly points: ArrayLike<number>;
-  readonly facings?: ArrayLike<number>;
-}
-```
-
-<a id="script-type-net-predict-move"></a>
-## `NetPredictMove`
-
-```ts
-/** A predicted move: a velocity, or points to walk through at a speed. */
-export interface NetPredictMove {
-  /** Metres a second, x y z (with the transform's `ground`, y is the surface's). `[0, 0, 0]` stops it. */
-  readonly velocity?: ArrayLike<number>;
-  /** Points to walk through from where it stands, x y z in turn (1–64 points). */
-  readonly points?: ArrayLike<number>;
-  /** The walk's speed (m/s), with `points`. */
-  readonly speed?: number;
-  /** A set yaw (radians about +Y, 0 facing +Z); absent: it faces its travel. */
-  readonly facing?: number;
-}
-```
-
-<a id="script-type-net-spawn-batch"></a>
-## `NetSpawnBatch`
-
-```ts
-/**
- * Copies for `ctx.net.objects.spawn`, as arrays (typed or not): `n` copies of one prefab.
- *
- * - `prefab` — the prefab's id (its root has a `netObject`; the copies take its space and these ids);
- * - `ids` — n network ids;
- * - `positions` — 3n numbers, each copy's root position x, y, z (world metres);
- * - `yaws` — optional, n yaws (radians about +Y, 0 facing +Z), or `rotations` — optional, 4n quaternion numbers;
- *   neither: the prefab root's rotation;
- * - `properties` — optional, n objects (or null): each copy's root script's property values over the prefab's.
- */
-export interface NetSpawnBatch {
-  readonly prefab: string;
-  readonly ids: ArrayLike<number>;
-  readonly positions: ArrayLike<number>;
-  readonly yaws?: ArrayLike<number>;
-  readonly rotations?: ArrayLike<number>;
-  readonly properties?: readonly (Readonly<Record<string, unknown>> | null | undefined)[];
-}
-```
-
-<a id="script-type-net-object-event"></a>
-## `NetObjectEvent`
-
-```ts
-/**
- * A waypoint reached or a path's end arrived at, in the step the server's time reached it; or a predicted object
- * corrected by its server.
- */
-export interface NetObjectEvent {
-  readonly space: string;
-  readonly netId: number;
-  /** The object. */
-  readonly entity: string;
-  /**
-   * 'waypoint': it reached the path's point `index`; 'arrived': it reached the path's last point; 'corrected': its
-   * server put a predicted object elsewhere (`error` metres; `snapped`: at once, past its correction distance).
-   */
-  readonly kind: 'waypoint' | 'arrived' | 'corrected';
-  /** The point's index in the path (the last one's for an arrival; -1 for a correction). */
-  readonly index: number;
-  /** A correction's distance (m). */
-  readonly error?: number;
-  /** A correction put it there at once. */
-  readonly snapped?: boolean;
-}
-```
-
-<a id="script-type-net-message-direction"></a>
-## `NetMessageDirection`
-
-```ts
-export type NetMessageDirection = 'in' | 'out';
-```
-
-<a id="script-type-behavior-player-ui"></a>
-## `BehaviorPlayerUi`
-
-```ts
-/** `player.ui`: `ctx.ui` for what one player alone sees (its events are in `ctx.ui.events()`, with their `player`). */
-export type BehaviorPlayerUi = Omit<BehaviorUi, 'events' | 'event'>;
 ```

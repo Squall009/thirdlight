@@ -43,7 +43,7 @@
  */
 import { animatorFamily, animatorMatches, ANIMATION_RANGE_SIZE, PARKOUR_MOVES, type EntityV3, type SpriteTiming } from '@thirdlight/project-model';
 
-import { AnimatorMachine, animatorSaveProblem, type AnimatorControllerLike, type AnimatorEventFired, type AnimatorMachineSave, type AnimatorMatchLike, type AnimatorPose } from './animator';
+import { AnimatorMachine, animatorSaveProblem, type AnimatorControllerLike, type AnimatorEventFired, type AnimatorMachineSave, type AnimatorMatchLike, type AnimatorPose, type AnimatorTold } from './animator';
 import { AnimatorTurns, type Turning } from './animator-turns';
 import { MatchedBody } from './matched-body';
 import { MotionFrames } from './motion-frames';
@@ -86,6 +86,8 @@ export interface AnimatorSystemHost {
   readonly going?: { has(id: string): boolean; of(id: string): Going };
   /** Switched-off objects (their animators hold their pose). */
   inactive(): ReadonlySet<string>;
+  /** The objects whose animators go where another machine's go (absent, undefined: none). */
+  led?(): ReadonlySet<string> | undefined;
   /** The networked objects moved this step, with the parameters they feed (none: no networked transform). */
   netFeeds?(): ReadonlyMap<string, NetAnimatorFeed>;
   /** Those who can be bumped into and drive their animators, as they moved in this step (absent: nobody). */
@@ -169,6 +171,7 @@ interface StepNow {
   readonly net: ReadonlyMap<string, NetAnimatorFeed>;
   readonly bodies: BodyFeeds;
   readonly off: ReadonlySet<string>;
+  readonly led: ReadonlySet<string>;
 }
 
 /** An animator's record in a save. */
@@ -183,6 +186,7 @@ export interface AnimationSave {
 }
 
 const NO_FEEDS: ReadonlyMap<string, never> = new Map<string, never>();
+const NOBODY: ReadonlySet<string> = new Set();
 const NO_RIDE = [0, 0, 0] as const;
 /** Stands for a pose until somebody asks for it. */
 const NOT_POSED: AnimatorPose = Object.freeze({ state: '', clips: [] });
@@ -195,21 +199,21 @@ function withLook(pose: AnimatorPose, { look }: Animated): AnimatorPose {
 
 /** Tell an animator how the networked object it belongs to moves. */
 function feedNet(machine: AnimatorMachine, f: NetAnimatorFeed): void {
-  if (f.speedParam !== '') machine.set(f.speedParam, f.speed);
-  if (f.movingParam !== '') machine.set(f.movingParam, f.moving);
+  if (f.speedParam !== '') machine.feed(f.speedParam, f.speed);
+  if (f.movingParam !== '') machine.feed(f.movingParam, f.moving);
 }
 
 /** Tell an animator how the body it belongs to moves. */
 function feedBody(machine: AnimatorMachine, f: BodyAnimatorFeed): void {
-  machine.set('speed', f.pace);
-  machine.set('grounded', f.grounded);
-  machine.set('velocityX', f.velocityX);
-  machine.set('velocityY', f.velocityY);
-  machine.set('velocityZ', f.velocityZ);
+  machine.feed('speed', f.pace);
+  machine.feed('grounded', f.grounded);
+  machine.feed('velocityX', f.velocityX);
+  machine.feed('velocityY', f.velocityY);
+  machine.feed('velocityZ', f.velocityZ);
   if (f.landed) machine.trigger('landed');
   if (!f.bumped) return;
-  machine.set('bumpX', f.bumpX);
-  machine.set('bumpZ', f.bumpZ);
+  machine.feed('bumpX', f.bumpX);
+  machine.feed('bumpZ', f.bumpZ);
   machine.trigger('bumped');
 }
 
@@ -272,16 +276,19 @@ export class AnimatorSystem {
         return Object.freeze({
           setLookTarget: (entityId: string | null) => {
             if (look === null || (entityId !== null && (typeof entityId !== 'string' || entityId.length === 0))) return false;
+            if (look.target !== entityId) m.version += 1;
             look.target = entityId;
             return true;
           },
           setLookPoint: (point: readonly [number, number, number]) => {
             if (look === null || !Array.isArray(point) || point.length !== 3 || !point.every((x) => typeof x === 'number' && Number.isFinite(x))) return false;
             look.target = [point[0], point[1], point[2]] as const;
+            m.version += 1;
             return true;
           },
           setLookWeight: (weight: number) => {
             if (look === null || typeof weight !== 'number' || !Number.isFinite(weight) || weight < 0 || weight > 1) return false;
+            if (look.weight !== weight) m.version += 1;
             look.weight = weight;
             return true;
           },
@@ -453,6 +460,38 @@ export class AnimatorSystem {
     this.addMachines([...this.machines.values()].map((r) => r.entity));
   }
 
+  // ---- another machine's -------------------------------------------------------
+
+  /** Another number whenever `told` may say something else (undefined: the object has no animator). */
+  changesOn(id: string): number | undefined {
+    return this.machines.get(id)?.machine.version;
+  }
+
+  /** Whether one that has just been started comes to where an object's animator is by itself. */
+  asStarted(id: string): boolean {
+    const rec = this.machines.get(id);
+    return rec === undefined || (rec.machine.asStarted() && rec.look?.kept() !== true);
+  }
+
+  /** Where an object's animator stands, for the one of another machine. */
+  told(id: string): AnimatorTold {
+    const rec = this.machines.get(id)!;
+    const { machine, look } = rec;
+    return { ...machine.told(this.host.hz, this.turns.ago(rec)), ...(look?.target !== undefined ? { t: look.target } : {}), ...(look?.weight !== undefined ? { w: look.weight } : {}) };
+  }
+
+  /** Go where another machine's animator of an object is; it said so `late` steps ago. */
+  follow(id: string, v: AnimatorTold, late: number): void {
+    const rec = this.machines.get(id);
+    if (rec === undefined) return;
+    // (One that is far away has the steps since its last turn still to go.)
+    rec.machine.follow(v, late - this.turns.ago(rec), 1 / this.host.hz);
+    if (!rec.playsOn) this.moved.add(rec);
+    if (rec.look === null) return;
+    rec.look.target = v.t;
+    rec.look.weight = v.w;
+  }
+
   // ---- saves -------------------------------------------------------------------
 
   saveState(): AnimationSave {
@@ -561,6 +600,7 @@ export class AnimatorSystem {
       net: this.host.netFeeds?.() ?? NO_FEEDS,
       bodies: this.host.bodyFeeds?.() ?? NO_FEEDS,
       off: this.host.inactive(),
+      led: this.host.led?.() ?? NOBODY,
     };
     // A bump is felt when it happens, also by who was far from everybody until then.
     for (const id of now.bodies.take?.() ?? []) for (const rec of this.animatorsOf(id, now.bodies)) this.turns.joins(rec);
@@ -593,7 +633,8 @@ export class AnimatorSystem {
     const { hz } = this.host;
     // Who has come near went on as they did until this step: what they are told now begins in it.
     const before = rec.near ? steps - 1 : 0;
-    if (before > 0) this.tells(rec, machine.step(before / hz), steps, now);
+    const led = now.led.has(id);
+    if (before > 0) this.tells(rec, machine.step(before / hz, led), steps, now);
     const character = this.characterOf(id, now.motions);
     if (character !== null) this.feedCharacter(machine, character, now.motions.get(character)!);
     const body = this.characterOf(id, now.bodies);
@@ -606,7 +647,7 @@ export class AnimatorSystem {
       const of = going === undefined ? null : this.characterOf(id, going);
       rec.body.move(machine.matches(), of === null ? ONLY_SEEN : going!.of(of), dt);
     }
-    this.tells(rec, machine.step((steps - before) / hz), steps, now);
+    this.tells(rec, machine.step((steps - before) / hz, led), steps, now);
     if (rec.near) rec.body?.place(machine.pose(), machine.matches(), dt);
     if (rec.look !== null) this.stepLook(id, rec, rec.look, dt);
     rec.playsOn = last !== null;
@@ -632,17 +673,17 @@ export class AnimatorSystem {
   }
 
   private feedCharacter(machine: AnimatorMachine, id: string, { speed, vx, vy, vz, grounded, landed }: ReturnType<AnimatorSystem['characterMotion']>): void {
-    machine.set('speed', speed);
-    machine.set('grounded', grounded);
-    machine.set('velocityX', vx);
-    machine.set('velocityY', vy);
-    machine.set('velocityZ', vz);
-    machine.set('stance', this.host.stanceOf?.(id) ?? 0);
+    machine.feed('speed', speed);
+    machine.feed('grounded', grounded);
+    machine.feed('velocityX', vx);
+    machine.feed('velocityY', vy);
+    machine.feed('velocityZ', vz);
+    machine.feed('stance', this.host.stanceOf?.(id) ?? 0);
     const hands = this.host.parkourOf?.(id) ?? null;
-    machine.set('parkour', hands === null ? 0 : PARKOUR_MOVES.indexOf(hands.move) + 1);
-    machine.set('parkourProgress', hands?.progress ?? 1);
-    machine.set('parkourAlong', hands?.along ?? 0);
-    machine.set('parkourUp', hands?.up ?? 0);
+    machine.feed('parkour', hands === null ? 0 : PARKOUR_MOVES.indexOf(hands.move) + 1);
+    machine.feed('parkourProgress', hands?.progress ?? 1);
+    machine.feed('parkourAlong', hands?.along ?? 0);
+    machine.feed('parkourUp', hands?.up ?? 0);
     if (landed) machine.trigger('landed');
   }
 

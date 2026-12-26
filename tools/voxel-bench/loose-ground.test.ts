@@ -29,6 +29,14 @@ async function until(g: Game, yes: () => Promise<boolean>): Promise<void> {
   }
   throw new Error('it never came to that');
 }
+/** Steps until all the ground that is loaded from where the player is has come in. */
+const rests = (g: Game): Promise<void> =>
+  until(g, async () => {
+    await new Promise((r) => setTimeout(r, 5));
+    const d = g.rt.getDiagnostics();
+    const { stream, pool } = (d.ok ? d.diagnostics.voxelWorlds?.[0] : undefined) as Any;
+    return stream.reading + stream.decoding + stream.deriving + pool.queued + pool.inFlight === 0;
+  });
 
 describe('in a landscape that is loaded round the player', () => {
   it('a heap far away waits as it was put, stands when the player comes, and waits where it lies when they leave', { timeout: 120_000 }, async () => {
@@ -72,7 +80,7 @@ describe('in a landscape that is loaded round the player', () => {
     try {
       await g.ready();
       await until(g, async () => !(await waits(g, ['sled']))[0]);
-      await g.steps(30);
+      await rests(g);
       await g.inStep((ctx) => ctx.body.setVelocity('sled', [5, 0, 0]));
       await until(g, async () => (await waits(g, ['sled']))[0]!);
       const held = (await at(g, 'sled')).position;
@@ -98,6 +106,7 @@ describe('in a landscape that is loaded round the player', () => {
       const g = await game(HOME, {}, undefined, things);
       try {
         await g.ready();
+        await rests(g);
         await g.steps(240);
         asked.mockClear();
         await g.steps(120);

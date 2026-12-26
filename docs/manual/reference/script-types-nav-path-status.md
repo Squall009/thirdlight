@@ -1,8 +1,197 @@
-# Script API types (from `EntityWriteCode`)
+# Script API types (from `NavPathStatus`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-nav-path-status"></a>
+## `NavPathStatus`
+
+```ts
+/**
+ * How a question for a way ended: `found` (it leads to the point, or to the place nearest to it within 2 m where the
+ * walker fits), `partial` (one cannot get there: it leads as near as one gets), `unreachable` (one cannot get any
+ * nearer, or does not stand on a floor).
+ */
+export type NavPathStatus = 'found' | 'partial' | 'unreachable';
+```
+
+<a id="script-type-nav-place"></a>
+## `NavPlace`
+
+```ts
+/** A place `findPlaces` found. */
+export interface NavPlace {
+  /** Where one stands (world metres, on the floor). */
+  readonly at: readonly [number, number, number];
+  /** About how long the way there is (m). */
+  readonly way: number;
+  /** Where one stands to see the points of `sees`: at the place, upright, or a step beside it (null: nothing was to be seen). */
+  readonly look: readonly [number, number, number] | null;
+}
+```
+
+<a id="script-type-walk-status"></a>
+## `WalkStatus`
+
+```ts
+/**
+ * `idle`: nobody sent it anywhere (or it was told to stop). `walking`: it is
+ * on its way, or its way is being looked for. `arrived`: it is where it was
+ * sent. `blocked`: it does not get there, stands as near as it got, and tries
+ * again now and then.
+ */
+export type WalkStatus = 'idle' | 'walking' | 'arrived' | 'blocked';
+```
+
+<a id="script-type-net-connection-state"></a>
+## `NetConnectionState`
+
+```ts
+/** A connection's state as a script reads it. */
+export type NetConnectionState = 'connecting' | 'open' | 'closing' | 'closed';
+```
+
+<a id="script-type-net-snapshot-batch"></a>
+## `NetSnapshotBatch`
+
+```ts
+/**
+ * Snapshots for `ctx.net.objects.snapshots`, as typed arrays (any array of numbers is taken): `n` objects.
+ *
+ * - `ids` — n network ids (e.g. a `Uint32Array`);
+ * - `times` — n server times (ms on the server's clock; a `Float64Array`);
+ * - `positions` — 3n numbers, x, y, z per object (metres; a `Float32Array` or `Float64Array`; with the transform's
+ *   `ground`, y only seeds where the surface is looked for);
+ * - `rotations` — optional, 4n numbers, a quaternion x, y, z, w per object;
+ * - `yaws` — optional instead of `rotations`, n yaws (radians about +Y, 0 facing +Z).
+ *
+ * Without either, the object keeps its rotation.
+ */
+export interface NetSnapshotBatch {
+  readonly ids: ArrayLike<number>;
+  readonly times: ArrayLike<number>;
+  readonly positions: ArrayLike<number>;
+  readonly rotations?: ArrayLike<number>;
+  readonly yaws?: ArrayLike<number>;
+}
+```
+
+<a id="script-type-net-path-batch"></a>
+## `NetPathBatch`
+
+```ts
+/**
+ * Paths for `ctx.net.objects.paths`, as typed arrays (any array of numbers is taken): `n` objects.
+ *
+ * - `ids` — n network ids;
+ * - `starts` — n server times (ms) at which each leaves its first point;
+ * - `speeds` — n speeds (m/s);
+ * - `counts` — n point counts (1–64 each);
+ * - `points` — 3 × (the counts' sum) numbers, x, y, z per point, each path's points in turn (world metres; with the
+ *   transform's `ground`, y only seeds where the surface is looked for);
+ * - `facings` — optional, n yaws (radians about +Y, 0 facing +Z); NaN (or absent): it faces along its travel.
+ */
+export interface NetPathBatch {
+  readonly ids: ArrayLike<number>;
+  readonly starts: ArrayLike<number>;
+  readonly speeds: ArrayLike<number>;
+  readonly counts: ArrayLike<number>;
+  readonly points: ArrayLike<number>;
+  readonly facings?: ArrayLike<number>;
+}
+```
+
+<a id="script-type-net-predict-move"></a>
+## `NetPredictMove`
+
+```ts
+/** A predicted move: a velocity, or points to walk through at a speed. */
+export interface NetPredictMove {
+  /** Metres a second, x y z (with the transform's `ground`, y is the surface's). `[0, 0, 0]` stops it. */
+  readonly velocity?: ArrayLike<number>;
+  /** Points to walk through from where it stands, x y z in turn (1–64 points). */
+  readonly points?: ArrayLike<number>;
+  /** The walk's speed (m/s), with `points`. */
+  readonly speed?: number;
+  /** A set yaw (radians about +Y, 0 facing +Z); absent: it faces its travel. */
+  readonly facing?: number;
+}
+```
+
+<a id="script-type-net-spawn-batch"></a>
+## `NetSpawnBatch`
+
+```ts
+/**
+ * Copies for `ctx.net.objects.spawn`, as arrays (typed or not): `n` copies of one prefab.
+ *
+ * - `prefab` — the prefab's id (its root has a `netObject`; the copies take its space and these ids);
+ * - `ids` — n network ids;
+ * - `positions` — 3n numbers, each copy's root position x, y, z (world metres);
+ * - `yaws` — optional, n yaws (radians about +Y, 0 facing +Z), or `rotations` — optional, 4n quaternion numbers;
+ *   neither: the prefab root's rotation;
+ * - `properties` — optional, n objects (or null): each copy's root script's property values over the prefab's.
+ */
+export interface NetSpawnBatch {
+  readonly prefab: string;
+  readonly ids: ArrayLike<number>;
+  readonly positions: ArrayLike<number>;
+  readonly yaws?: ArrayLike<number>;
+  readonly rotations?: ArrayLike<number>;
+  readonly properties?: readonly (Readonly<Record<string, unknown>> | null | undefined)[];
+}
+```
+
+<a id="script-type-net-object-event"></a>
+## `NetObjectEvent`
+
+```ts
+/**
+ * A waypoint reached or a path's end arrived at, in the step the server's time reached it; or a predicted object
+ * corrected by its server.
+ */
+export interface NetObjectEvent {
+  readonly space: string;
+  readonly netId: number;
+  /** The object. */
+  readonly entity: string;
+  /**
+   * 'waypoint': it reached the path's point `index`; 'arrived': it reached the path's last point; 'corrected': its
+   * server put a predicted object elsewhere (`error` metres; `snapped`: at once, past its correction distance).
+   */
+  readonly kind: 'waypoint' | 'arrived' | 'corrected';
+  /** The point's index in the path (the last one's for an arrival; -1 for a correction). */
+  readonly index: number;
+  /** A correction's distance (m). */
+  readonly error?: number;
+  /** A correction put it there at once. */
+  readonly snapped?: boolean;
+}
+```
+
+<a id="script-type-net-message-direction"></a>
+## `NetMessageDirection`
+
+```ts
+export type NetMessageDirection = 'in' | 'out';
+```
+
+<a id="script-type-behavior-player-ui"></a>
+## `BehaviorPlayerUi`
+
+```ts
+/** `player.ui`: `ctx.ui` for what one player alone sees (its events are in `ctx.ui.events()`, with their `player`). */
+export type BehaviorPlayerUi = Omit<BehaviorUi, 'events' | 'event'>;
+```
+
+<a id="script-type-join-state"></a>
+## `JoinState`
+
+```ts
+/** 'connecting': no answer yet; 'loading': let in, the run is being loaded; 'in': playing; 'lost': the connection is gone and tried again; 'over': out. */
+export type JoinState = 'connecting' | 'loading' | 'in' | 'lost' | 'over';
+```
 
 <a id="script-type-entity-write-code"></a>
 ## `EntityWriteCode`

@@ -529,6 +529,10 @@ None of this is planned or sized. Each line says what it is and what in 54 it bu
   after the rest. First question: is input per player today (54.0 reads it). Taken up 2026-12-26: players, their
   devices, joining and leaving are built (`manual/features/players.md`), on slots that online players use too; the
   split screen follows.
+- **M2 to M6 online co-op** were taken up 2026-12-26 and built for co-op in `docs/plan-online-coop.md` (replication, a
+  headless server export, hosting, joining mid-game, reconnecting; one game a server process, web sockets only). Not
+  in it: interest (M3), more transports (M6), M7 and M8's checks on what a client sends. The lines below are the
+  first notes.
 - **M2 Replication.** Authority as an add-only field on `netObject` (host, or an owning player; absent =
   external), the engine sending and applying state itself: transforms, an animator's state, a script's chosen
   variables (new sync components an object opts into), spawns and despawns, ownership moving between players,

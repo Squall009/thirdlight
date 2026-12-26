@@ -40,6 +40,7 @@ import {
   type ModelErrorV2,
   type PlaneLock,
   validatePlaneLock,
+  ONLINE_FIELDS,
   PLAYERS_FIELDS,
 } from '@thirdlight/project-model';
 import {
@@ -504,6 +505,7 @@ export type ValidatedOpArgs =
   | { op: 'setEventCues'; args: { cues: import('@thirdlight/project-model').EventCue[] } }
   | { op: 'setShell'; args: { shell: import('@thirdlight/project-model').GameShell | null } }
   | { op: 'setPlayers'; args: import('./players-ops').SetPlayersArgs }
+  | { op: 'setOnline'; args: import('./online-ops').SetOnlineArgs }
   | { op: 'deleteUiTheme'; args: { uiThemeId: string } }
   | { op: 'setTimeline'; args: { timeline: import('@thirdlight/project-model').TimelineAsset } }
   | { op: 'deleteTimeline'; args: { timelineId: string } }
@@ -825,6 +827,13 @@ export function validateOpArgs(
       for (const k of Object.keys(args)) if (k !== 'players') return { ok: false, error: fieldUnexpected(`/args/${pointerSegment(k)}`, k, 'players') };
       if (args['players'] === undefined) return { ok: false, error: fieldMissing('/args/players', 'players') };
       if (args['players'] !== null && !isPlainObjectStrict(args['players'])) return { ok: false, error: fieldType('/args/players', args['players'], `object ({ ${PLAYERS_FIELDS.join(', ')} }; max required) or null (a game of one player)`) };
+      return { ok: true, validated: { op, args } as unknown as ValidatedOpArgs };
+    }
+    case 'setOnline': {
+      // setOnline {online} (the whole block; null = a game played on one machine).
+      for (const k of Object.keys(args)) if (k !== 'online') return { ok: false, error: fieldUnexpected(`/args/${pointerSegment(k)}`, k, 'online') };
+      if (args['online'] === undefined) return { ok: false, error: fieldMissing('/args/online', 'online') };
+      if (args['online'] !== null && !isPlainObjectStrict(args['online'])) return { ok: false, error: fieldType('/args/online', args['online'], `object ({ ${ONLINE_FIELDS.join(', ')} }) or null (a game played on one machine)`) };
       return { ok: true, validated: { op, args } as unknown as ValidatedOpArgs };
     }
     case 'setAnimator':

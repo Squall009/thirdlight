@@ -187,6 +187,14 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-net-source-recording-max-bytes"></a>`NET_SOURCE_RECORDING_MAX_BYTES` | `67108864` | The largest recording a source reads (bytes). |
 
+<a id="limits-project-model--online"></a>
+## `online.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-online-defaults"></a>`ONLINE_DEFAULTS` | `{"port":27750,"rate":30,"menu":true}` | 27750: no registered service listens there, and a server somebody runs needs no privileges for it. 30 times a second: a player's step at a run is 20 cm, which the machines that show it fill in. |
+| <a id="limit-online-limits"></a>`ONLINE_LIMITS` | `{"port":{"min":1024,"max":65535},"rate":{"min":5,"max":60},"label":64,"help":256,"text":256,"choices":32,"choice":64}` |  |
+
 <a id="limits-project-model--paint-brush"></a>
 ## `paint-brush.ts`
 

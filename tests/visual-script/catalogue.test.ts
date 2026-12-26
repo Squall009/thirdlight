@@ -286,6 +286,22 @@ export function recordingContext(calls: string[], phase: 'intent' | 'transform',
       leave: rec('players.leave', true),
       drive: rec('players.drive', true),
     },
+    // On a server, one game of its own hosted.
+    online: {
+      state: 'in',
+      server: { name: 'Meadow', message: 'Welcome' },
+      ping: 40,
+      ended: { code: 'kicked', message: 'You were asked to leave.' },
+      canHost: true,
+      hosted: { state: 'open', port: 27_750, message: '' },
+      games: [],
+      option: rec('online.option', 3),
+      join: rec('online.join', true),
+      leave: rec('online.leave'),
+      host: rec('online.host', true),
+      find: rec('online.find', true),
+      showTo: rec('online.showTo', true),
+    },
     // Graph-material parameters per object.
     parts: {
       set: rec('parts.set', true),
@@ -554,6 +570,8 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'action.net',
       'action.netSent',
       'action.netTime',
+      // How the game stands online arrives with the input (scripts read ctx.online).
+      'action.online',
       // The other players' input is read with ctx.input on their characters' scripts.
       'action.players',
       // The first key or pad button of a step is read with ctx.input.anyPressed.
@@ -562,6 +580,8 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'action.roster',
       // storage's answers arrive with the input; a migration is a function.
       'action.saves',
+      // What the other machines of a game sent arrives with the input; a script sees its effect.
+      'action.session',
       // A frame's UI events are read with ctx.ui.events / ctx.ui.event.
       'action.ui',
       // Quit returns a result union the graph cannot represent.
@@ -620,6 +640,8 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'net.serverTime',
       'net.time.now',
       'net.time.sample',
+      // The games found on the local network are a list of records, read in code.
+      'online.games',
       // A crowd's slot writes (a list) and an object's slot map are read and written in code (Wear part, Part worn per slot).
       'parts.setMany',
       'parts.slots',

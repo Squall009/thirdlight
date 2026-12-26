@@ -269,6 +269,8 @@ export class EntityAccess {
   readonly parts: RuntimeParts;
   /** The same maps, as the renderer reads them (kept in place: a frame reads them as they are now). */
   readonly visuals: WrittenVisuals;
+  /** How often each object was written on, besides whether it is on, seen and where. */
+  private readonly written = new Map<string, number>();
   /** The handles made (see `control.handle`). */
   private readonly handles = new Map<string, BehaviorEntityHandle>();
   applied = 0;
@@ -278,7 +280,7 @@ export class EntityAccess {
 
   constructor(private readonly host: EntityAccessHost) {
     const access = this;
-    this.parts = new RuntimeParts({ doc: (id) => host.doc(id), partRigs: () => host.partRigs(), warn: (message) => host.warnParts(message) });
+    this.parts = new RuntimeParts({ doc: (id) => host.doc(id), partRigs: () => host.partRigs(), warn: (message) => host.warnParts(message), wrote: (id) => this.wrote(id) });
     this.visuals = { fogVolumes: this.patches.fogVolume, interactors: this.patches.interactor, sprites: this.patches.sprite, parts: this.parts };
     this.control = Object.freeze({
       handle(writer: string, ref: unknown): BehaviorEntityHandle | null {
@@ -571,6 +573,7 @@ export class EntityAccess {
     }
     if (Object.keys(next).length === 0) this.swaps.delete(id);
     else this.swaps.set(id, Object.freeze(next));
+    this.wrote(id);
     this.host.materialsSwapped(id, this.swaps.get(id) ?? null);
   }
 
@@ -654,6 +657,7 @@ export class EntityAccess {
         }
         this.host.setMover(w.id, patch);
         this.moverWrites.set(w.id, { ...(this.moverWrites.get(w.id) ?? {}), ...patch });
+        this.wrote(w.id);
         return false;
       }
       case 'materials':
@@ -661,6 +665,7 @@ export class EntityAccess {
         return false;
       case 'voxelPortal':
         for (const [key, value] of w.fields) if (key === 'open') this.portals.set(w.id, value === true);
+        this.wrote(w.id);
         return false;
       case 'parts':
         for (const [slot, v] of Object.entries(w.fields[0]![1] as Record<string, { asset: string | null; castShadow?: boolean } | null>)) this.parts.write(w.id, slot, v === null ? null : { asset: v.asset, ...(v.castShadow === false ? { castShadow: false as const } : {}) });
@@ -672,6 +677,7 @@ export class EntityAccess {
       }
       default:
         if (isPatched(w.component)) (this.patches[w.component] as Map<string, Patch>).set(w.id, Object.freeze({ ...this.patches[w.component].get(w.id), ...Object.fromEntries(w.fields) }));
+        this.wrote(w.id);
         return false;
     }
   }
@@ -762,29 +768,68 @@ export class EntityAccess {
     const ids = new Set([...off, ...this.visibleWrites.keys(), ...this.moverWrites.keys(), ...this.swaps.keys(), ...this.portals.keys(), ...PATCHED.flatMap((k) => [...this.patches[k].keys()]), ...this.parts.ids()]);
     const out: Record<string, EntityFieldsSave[string]> = {};
     for (const id of [...ids].sort()) {
-      const patch = (k: keyof Patches): Patch => {
-        const v = this.patches[k].get(id);
-        return v !== undefined ? { [k]: { ...v } } : {};
-      };
-      const mover = this.moverWrites.get(id);
       const visible = this.visibleWrites.get(id);
-      const swap = this.swaps.get(id);
-      const parts = this.parts.saved(id);
-      out[id] = {
-        ...(off.includes(id) ? { active: false as const } : {}),
-        ...(visible !== undefined ? { visible } : {}),
-        ...patch('light'),
-        ...(mover !== undefined ? { mover: { ...mover } } : {}),
-        ...(swap !== undefined ? { materials: { ...swap } } : {}),
-        ...(this.portals.has(id) ? { voxelPortal: { open: this.portals.get(id)! } } : {}),
-        ...patch('fogVolume'),
-        ...patch('interactor'),
-        ...patch('sprite'),
-        ...patch('viewAttach'),
-        ...(parts !== undefined ? { parts } : {}),
-      };
+      out[id] = { ...(off.includes(id) ? { active: false as const } : {}), ...(visible !== undefined ? { visible } : {}), ...this.fieldsOf(id) };
     }
     return out;
+  }
+
+  /** What was written on one object, besides whether it is on and seen. */
+  fieldsOf(id: string): EntityFieldsSave[string] {
+    const patch = (k: keyof Patches): Patch => {
+      const v = this.patches[k].get(id);
+      return v !== undefined ? { [k]: { ...v } } : {};
+    };
+    const mover = this.moverWrites.get(id);
+    const swap = this.swaps.get(id);
+    const parts = this.parts.saved(id);
+    return {
+      ...patch('light'),
+      ...(mover !== undefined ? { mover: { ...mover } } : {}),
+      ...(swap !== undefined ? { materials: { ...swap } } : {}),
+      ...(this.portals.has(id) ? { voxelPortal: { open: this.portals.get(id)! } } : {}),
+      ...patch('fogVolume'),
+      ...patch('interactor'),
+      ...patch('sprite'),
+      ...patch('viewAttach'),
+      ...(parts !== undefined ? { parts } : {}),
+    };
+  }
+
+  /** How often something was written on an object that `fieldsOf` tells of. */
+  writesOn(id: string): number {
+    return this.written.get(id) ?? 0;
+  }
+
+  /** What is written on an object becomes this (checked with `checkState`), as another machine of an online game has it. */
+  follow(id: string, r: EntityFieldsSave[string]): void {
+    for (const k of PATCHED) this.patches[k].delete(id);
+    this.portals.delete(id);
+    const swap = Object.keys(this.swaps.get(id) ?? {}).filter((slot) => r.materials?.[slot] === undefined);
+    if (swap.length > 0) this.applySwap(id, Object.fromEntries(swap.map((slot) => [slot, null])));
+    for (const slot of Object.keys(this.parts.slots.get(id) ?? {})) if (r.parts?.[slot] === undefined) this.parts.write(id, slot, null);
+    this.put(id, r);
+  }
+
+  /** Whether an object itself is switched off. */
+  isOff(id: string): boolean {
+    return this.selfInactive.has(id);
+  }
+
+  private put(id: string, r: EntityFieldsSave[string]): void {
+    for (const k of PATCHED) if (r[k] !== undefined) (this.patches[k] as Map<string, Patch>).set(id, Object.freeze({ ...r[k] }));
+    if (r.mover !== undefined) {
+      this.host.setMover(id, r.mover);
+      this.moverWrites.set(id, { ...r.mover });
+    }
+    if (r.materials !== undefined) this.applySwap(id, r.materials);
+    if (r.voxelPortal !== undefined) this.portals.set(id, r.voxelPortal.open);
+    for (const [slot, v] of Object.entries(r.parts ?? {})) this.parts.write(id, slot, v);
+    this.wrote(id);
+  }
+
+  private wrote(id: string): void {
+    this.written.set(id, (this.written.get(id) ?? 0) + 1);
   }
 
   /** Why a saved `fields` record cannot be restored in this game (null: it can). */
@@ -834,14 +879,7 @@ export class EntityAccess {
         this.host.setVisible(id, r.visible);
         this.visibleWrites.set(id, r.visible);
       }
-      for (const k of PATCHED) if (r[k] !== undefined) (this.patches[k] as Map<string, Patch>).set(id, Object.freeze({ ...r[k] }));
-      if (r.mover !== undefined) {
-        this.host.setMover(id, r.mover);
-        this.moverWrites.set(id, { ...r.mover });
-      }
-      if (r.materials !== undefined) this.applySwap(id, r.materials);
-      if (r.voxelPortal !== undefined) this.portals.set(id, r.voxelPortal.open);
-      for (const [slot, v] of Object.entries(r.parts ?? {})) this.parts.write(id, slot, v);
+      this.put(id, r);
     }
     this.refreshInactive();
   }

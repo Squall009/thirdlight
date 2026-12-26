@@ -71,6 +71,8 @@ export interface SensesHost extends FiguresHost {
   readonly tags: BehaviorTagQuery | null;
   inactive(): ReadonlySet<string>;
   suspended(id: string): boolean;
+  /** Another machine of an online game decides the object: it looks about there. */
+  elsewhere(id: string): boolean;
   stepIndex(): number;
   /** The models that turn to where their objects go (null: there are none yet). */
   facers(): ModelFacers | null;
@@ -92,6 +94,8 @@ interface Watcher {
   waits: boolean;
   /** The last noise it heard, or did not, and when. */
   heard: { readonly key: string; readonly step: number; readonly there: boolean } | null;
+  /** What it tells the other machines of an online game (null: to be told anew). */
+  told: { readonly mark: string; readonly what: readonly SensedTold[] } | null;
 }
 
 interface Noise {
@@ -124,6 +128,11 @@ export interface SensesSave {
   readonly tall?: Readonly<Record<string, number>>;
   readonly ease?: Readonly<Record<string, number>>;
 }
+
+/** What one knows of somebody, for the machines of an online game that only show it: as a save keeps it, and whether it sees them now. */
+export type SensedTold = SavedSensed & { readonly seen: boolean };
+/** How tall an object is just now (null: as its body), and how easy to notice (1: as anybody). */
+export type SeenAs = readonly [tall: number | null, ease: number];
 
 const eye: PhysicsVec3 = { x: 0, y: 0, z: 0 };
 const spot: PhysicsVec3 = { x: 0, y: 0, z: 0 };
@@ -165,7 +174,7 @@ export class SensesSystem {
     for (const { id, components } of entities) {
       const c = (components as { senses?: unknown } | undefined)?.senses;
       if (c === undefined) continue;
-      const w: Watcher = { id, settings: sensesOf(c), mask: null, minds: new Map(), at: null, looked: this.now, waits: false, heard: null };
+      const w: Watcher = { id, settings: sensesOf(c), mask: null, minds: new Map(), at: null, looked: this.now, waits: false, heard: null, told: null };
       this.all.set(id, w);
       this.here = null;
       const saved = this.awaited.get(id);
@@ -208,7 +217,7 @@ export class SensesSystem {
 
   private empties(w: Watcher): void {
     w.minds.clear();
-    w.at = w.heard = null;
+    w.at = w.heard = w.told = null;
     w.waits = false;
     w.looked = this.now;
   }
@@ -232,7 +241,7 @@ export class SensesSystem {
     threadProfiler.begin(STEP_SPAN.noticing);
     const { host, now } = this;
     this.present().forEach((w, i) => {
-      if (w.waits || (now + i) % this.every !== 0) return;
+      if (w.waits || (now + i) % this.every !== 0 || host.elsewhere(w.id)) return;
       if (now - w.looked < SELDOM * this.every && !this.isNear(w)) return;
       w.waits = true;
       this.turns.push(w);
@@ -247,6 +256,7 @@ export class SensesSystem {
       w.waits = false;
       if (!host.inactive().has(w.id) && !host.suspended(w.id)) this.looks(w, now);
       w.looked = now;
+      w.told = null;
     }
     this.turns.splice(0, done);
     threadProfiler.end(STEP_SPAN.noticing);
@@ -433,7 +443,7 @@ export class SensesSystem {
     for (const w of this.present()) {
       const reach = noise.reach * w.settings.hearing;
       const f = reach > 0 ? this.figures.of(w.id) : null;
-      if (f === null || this.host.suspended(w.id) || (noise.from !== '' && isUnder(noise.from, w.id, parentOf))) continue;
+      if (f === null || this.host.suspended(w.id) || this.host.elsewhere(w.id) || (noise.from !== '' && isUnder(noise.from, w.id, parentOf))) continue;
       const far = Math.hypot(noise.at.x - f.shape.x, noise.at.y - f.shape.low, noise.at.z - f.shape.z);
       if (far > reach) continue;
       const key = `${noise.from}\n${noise.name}`;
@@ -465,6 +475,7 @@ export class SensesSystem {
 
   private hears(w: Watcher, { at, name, from }: Noise, tells: boolean): void {
     if (from !== '' && this.minds(w, from)) this.mindOf(w, from).learns(this.now, 'hearing', at.x, at.y, at.z, HEARD);
+    w.told = null;
     if (tells) this.host.tell({ type: 'heard', entity: w.id, other: from, at: frozen([at.x, at.y, at.z]), name, stepIndex: this.host.stepIndex() });
   }
 
@@ -516,6 +527,7 @@ export class SensesSystem {
         const p = at ?? (s === undefined ? null : [s.x, s.low, s.z]);
         if (p === null) return false;
         this.mindOf(w, other).learns(this.now, 'told', p[0]!, p[1]!, p[2]!, sure);
+        w.told = null;
         return true;
       },
       forget: (id: string, other?: string) => {
@@ -523,6 +535,7 @@ export class SensesSystem {
         if (w === null) return false;
         if (other === undefined) w.minds.clear();
         else w.minds.delete(other);
+        w.told = null;
         return true;
       },
       look: (id: string, at?: Vec3 | null) => {
@@ -562,13 +575,61 @@ export class SensesSystem {
     return m.seen ? 0 : (this.now - m.news) / this.host.hz;
   }
 
+  // ---- an online game --------------------------------------------------------------------------
+
+  has(id: string): boolean {
+    return this.all.has(id);
+  }
+
+  /**
+   * What one tells of those it knows of, most on its mind first, and a mark that is another one when it changed: the
+   * players and whom it thinks of first. Of a crowd it knows, that is all anybody else asks about.
+   */
+  knows(id: string): { readonly mark: string; readonly what: readonly SensedTold[] } {
+    const w = this.all.get(id);
+    if (w === undefined || w.minds.size === 0) return NOTHING_TOLD;
+    if (w.told === null) {
+      const what = this.inOrder(w)
+        .filter((m, i) => i === 0 || this.figures.playersNow().some((p) => p.id === m.other))
+        .map((m): SensedTold => ({ ...this.saves(m), sure: Math.max(0.05, Math.floor(m.sure * 10) / 10), seen: m.seen }));
+      // Whom it sees everybody else sees as well, where they are now.
+      w.told = { mark: what.map((s) => [s.other, s.seen, s.sure, s.by, ...(s.seen ? [] : s.at)].join()).join(';'), what };
+    }
+    return w.told;
+  }
+
+  /** The machine that decides one says what it knows. */
+  follow(id: string, told: readonly SensedTold[]): void {
+    const w = this.all.get(id);
+    if (w === undefined) return;
+    w.minds.clear();
+    w.told = null;
+    this.recalls(w, told);
+    told.forEach((s, i) => {
+      const mind = w.minds.get(s.other)!;
+      mind.shown(s.seen);
+      // They stay in the order they were told in.
+      mind.far = i;
+    });
+  }
+
+  /** How tall an object is just now (null: as its body) and how easy to notice, where a script said so. */
+  seenAs(id: string): SeenAs {
+    return [this.tall.get(id) ?? null, this.ease.get(id) ?? 1];
+  }
+
+  followSeenAs(id: string, [tall, ease]: SeenAs): void {
+    this.api.crouch(id, tall);
+    this.api.visible(id, ease);
+  }
+
   // ---- saves -----------------------------------------------------------------------------------
 
   /** Whom everybody knows of, and how tall and how easy to notice somebody is (null: nothing to keep). */
   saveState(): SensesSave | null {
     const minds = new Map(this.awaited);
     for (const w of this.all.values()) {
-      const some = known(w).map((m): SavedSensed => ({ other: m.other, sure: m.sure, at: [...m.at], height: m.height, since: this.since(m), by: m.by }));
+      const some = known(w).map((m) => this.saves(m));
       if (some.length > 0) minds.set(w.id, some);
     }
     const out: SensesSave = { ...(minds.size > 0 ? { minds: inOrderOfIds(minds) } : {}), ...(this.tall.size > 0 ? { tall: inOrderOfIds(this.tall) } : {}), ...(this.ease.size > 0 ? { ease: inOrderOfIds(this.ease) } : {}) };
@@ -591,6 +652,10 @@ export class SensesSystem {
     }
   }
 
+  private saves(m: Mind): SavedSensed {
+    return { other: m.other, sure: m.sure, at: [...m.at], height: m.height, since: this.since(m), by: m.by };
+  }
+
   private recalls(w: Watcher, saved: readonly SavedSensed[]): void {
     this.awaited.delete(w.id);
     for (const s of saved) {
@@ -605,6 +670,7 @@ export class SensesSystem {
 }
 
 const NOBODY: readonly SensedOther[] = Object.freeze([]);
+const NOTHING_TOLD = Object.freeze({ mark: '', what: Object.freeze([]) });
 /** Those one knows of: of whoever is only in front of one behind something, nothing has shown yet. */
 const known = (w: Watcher): Mind[] => [...w.minds.values()].filter((m) => m.sure > 0);
 const clamp = (min: number, v: number, max: number): number => Math.max(min, Math.min(max, v));
@@ -639,6 +705,8 @@ export function sensesSaveProblem(v: unknown): string | null {
   }
   return null;
 }
+
+export const isSensedTold = (v: unknown): boolean => Array.isArray(v) && v.every((s) => isSaved(s) && typeof (s as { seen?: unknown }).seen === 'boolean');
 
 function isSaved(v: unknown): boolean {
   if (!isPlainObject(v)) return false;

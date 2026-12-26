@@ -10,25 +10,17 @@ import { SessionClient } from '../../session/client';
 import { scatterProblem, scatterTransforms } from '../../session/instances';
 import { editorWorkers } from '../../workers/editor-workers';
 import type { ClientRef } from './commands';
-import {
-  desktopDownloadName,
-  loadDesktopChoice,
-  saveDesktopChoice,
-  toggleDesktopPlatform,
-  type DesktopPlatform,
-  type ExportOutcome,
-  type ListedDesktopBuild,
-} from '../../session/desktop-export';
+import { buildDownloadName, loadBuildChoice, saveBuildChoice, toggleBuild, type BuildChoice, type BuildKind, type ExportOutcome, type ListedBuild } from '../../session/export-builds';
 
-/** File → Export game…'s state: the desktop choice, the last export's outcome, the server's desktop builds. */
+/** File → Export game…'s state: what is packed beside the web export, the last export's outcome, the builds kept. */
 export interface ExportDialogState {
   busy: boolean;
   outcome: ExportOutcome | null;
   /** A download that failed. */
   error: string | null;
-  choice: DesktopPlatform[];
+  choice: BuildChoice;
   /** null until the listing has been read. */
-  listing: ListedDesktopBuild[] | null;
+  listing: ListedBuild[] | null;
 }
 
 export interface EditorDialogsDeps {
@@ -50,32 +42,31 @@ export function useEditorDialogs(deps: EditorDialogsDeps) {
    * as a natural scatter of props at any scale.
    */
   const [scatter, setScatter] = useState({ assetId: '', count: '200', width: '20', depth: '20', scaleMin: '0.7', scaleMax: '1.3', randomYaw: true, seed: '1', busy: false, error: null as string | null });
-  const [exportState, setExportState] = useState<ExportDialogState>(() => ({ busy: false, outcome: null, error: null, choice: loadDesktopChoice(browserStorage()), listing: null }));
-  /** File → Export game…: a fresh dialog with the last desktop choice, and the desktop builds already on the server. */
+  const [exportState, setExportState] = useState<ExportDialogState>(() => ({ busy: false, outcome: null, error: null, choice: loadBuildChoice(browserStorage()), listing: null }));
+  /** File → Export game…: a fresh dialog with the last choice of builds, and the builds kept from earlier exports. */
   const openExport = useCallback(() => {
-    setExportState({ busy: false, outcome: null, error: null, choice: loadDesktopChoice(browserStorage()), listing: null });
+    setExportState({ busy: false, outcome: null, error: null, choice: loadBuildChoice(browserStorage()), listing: null });
     setDialog('export');
     const c = clientRef.current;
     if (!c) return;
-    void c.listDesktopBuilds().then((r) => {
+    void c.listBuilds().then((r) => {
       if (r.ok) setExportState((st) => ({ ...st, listing: r.builds }));
     });
   }, [clientRef]);
-  /** Turn one desktop platform on or off (remembered for the next export). */
-  const setDesktopPlatform = useCallback((platform: DesktopPlatform, on: boolean) => {
-    setExportState((st) => ({ ...st, choice: saveDesktopChoice(browserStorage(), toggleDesktopPlatform(st.choice, platform, on)) }));
+  /** Turn one build on or off (remembered for the next export). */
+  const setBuild = useCallback((kind: BuildKind, platform: string, on: boolean) => {
+    setExportState((st) => ({ ...st, choice: saveBuildChoice(browserStorage(), toggleBuild(st.choice, kind, platform, on)) }));
   }, []);
-  /** The admin export route with the chosen desktop platforms, then the listing again (builds made and pruned). */
-  const exportGame = useCallback(async () => {
+  /** The admin export route with the builds asked, then the listing again (builds made and pruned). */
+  const exportGame = useCallback(async (asked: BuildChoice) => {
     const c = clientRef.current;
     if (!c) return;
-    const choice = exportState.choice;
     setExportState((st) => ({ ...st, busy: true, outcome: null, error: null }));
-    const outcome = await c.exportProject(choice);
+    const outcome = await c.exportProject(asked);
     setExportState((st) => ({ ...st, busy: false, outcome }));
-    const listed = await c.listDesktopBuilds();
+    const listed = await c.listBuilds();
     if (listed.ok) setExportState((st) => ({ ...st, listing: listed.builds }));
-  }, [clientRef, exportState.choice]);
+  }, [clientRef]);
   const saveBlob = useCallback(async (fetchBlob: () => Promise<Blob>, name: string) => {
     try {
       const url = URL.createObjectURL(await fetchBlob());
@@ -94,9 +85,9 @@ export function useEditorDialogs(deps: EditorDialogsDeps) {
     const c = clientRef.current;
     if (c) await saveBlob(() => c.fetchExportZip(dir), `${dir.replace('@', '-')}.zip`);
   }, [clientRef, saveBlob]);
-  const downloadDesktopBuild = useCallback(async (file: string) => {
+  const downloadBuild = useCallback(async (file: string) => {
     const c = clientRef.current;
-    if (c) await saveBlob(() => c.fetchDesktopBuild(file), desktopDownloadName(file));
+    if (c) await saveBlob(() => c.fetchBuild(file), buildDownloadName(file));
   }, [clientRef, saveBlob]);
   /** Scatter copies of one model into a new instance set at the point the camera looks at. */
   const createInstanceSet = useCallback(async () => {
@@ -187,7 +178,7 @@ export function useEditorDialogs(deps: EditorDialogsDeps) {
   // The snapping settings' form while the dialog is open.
   const [snapDraft, setSnapDraft] = useState<{ translateM: string; rotateDeg: string; scale: string } | null>(null);
 
-  return { dialog, setDialog, playFromForm, setPlayFromForm, scatter, setScatter, exportState, openExport, setDesktopPlatform, snapDraft, setSnapDraft, exportGame, downloadExport, downloadDesktopBuild, createInstanceSet, playFrom };
+  return { dialog, setDialog, playFromForm, setPlayFromForm, scatter, setScatter, exportState, openExport, setBuild, snapDraft, setSnapDraft, exportGame, downloadExport, downloadBuild, createInstanceSet, playFrom };
 }
 
 export type EditorDialogsState = ReturnType<typeof useEditorDialogs>;

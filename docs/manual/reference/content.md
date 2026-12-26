@@ -37,6 +37,7 @@ The project's content: one block per kind of document. Each block lists the ops 
 | [`lightLayers`](content-blocks-behavior-groups.md#content-lightLayers) | Light layers | `setLightLayers` |
 | [`netEndpoints`](content-blocks-behavior-groups.md#content-netEndpoints) | Network endpoints | `setNetEndpoints` |
 | [`players`](content-blocks-behavior-groups.md#content-players) | Players | `setPlayers` |
+| [`online`](content-blocks-behavior-groups.md#content-online) | Online play | `setOnline` |
 | [`saveSchema`](content-blocks-behavior-groups.md#content-saveSchema) | Project saves | `setSaveSchema` |
 | [`settings`](content-blocks-behavior-groups.md#content-settings) | Gameplay settings | `setSettings` |
 | [`scenes`](content-blocks-behavior-groups.md#content-scenes) | Scenes | `createScene`, `renameScene`, `deleteScene` |

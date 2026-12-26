@@ -19,9 +19,15 @@
  *   one waypoint follower (path-follower.ts).
  * - **Ground.** With `ground`, a snapshot object's and a path's position
  *   stands on the world's surface under it (one read, `groundAt`).
+ * - **What it stands on.** A snapshot may be taken in the frame of another
+ *   object (a platform a character rides): it is read where that object is
+ *   now, so both keep together however late either is drawn.
  *
  * No I/O, no three.js.
  */
+import { quatMultiply } from '@thirdlight/shared';
+
+import { rotate3 } from './geometry3';
 import { slerpQuatInto } from './interp';
 import { pathLengths, seekPath, type PathState } from './path-follower';
 import type { TransformState } from './types';
@@ -31,8 +37,9 @@ type Quat = [number, number, number, number];
 
 /** Snapshots an object keeps (the newest; an older one past them is dropped). */
 export const NET_SNAPSHOT_SLOTS = 32;
-/** Numbers a snapshot takes in the buffer: time, position (3), rotation (4). */
-const SLOT = 8;
+/** Numbers a snapshot takes in the buffer: time, position (3), rotation (4), the object it is relative to (0: none). */
+const SLOT = 9;
+const ON = 8;
 
 /** A networked transform's tuning, in the units the motion runs in (ms, metres). */
 export interface NetMotionTuning {
@@ -85,10 +92,23 @@ export function yawRotation(yaw: number, out: number[]): void {
   out[3] = Math.cos(yaw / 2);
 }
 
+/** Where a snapshot told on another object is told from: a place and a turn of that one now, and the turn its own goes along with. */
+export interface CarrierFrame {
+  readonly position: Readonly<Vec3>;
+  readonly rotation: Readonly<Quat>;
+  readonly turn: Readonly<Quat>;
+}
+/** The frame of an object that carries others, by its number (null: it is not here). */
+export type CarrierPose = (on: number) => CarrierFrame | null;
+const NO_CARRIER: CarrierPose = () => null;
+
 /** An object's snapshots, oldest first. */
 export class SnapshotBuffer {
   private readonly data = new Float64Array(NET_SNAPSHOT_SLOTS * SLOT);
   private n = 0;
+  /** Two snapshots as they stand in the world (see `stand`). */
+  private readonly a: { readonly p: Vec3; readonly q: Quat } = { p: [0, 0, 0], q: [0, 0, 0, 1] };
+  private readonly b: { readonly p: Vec3; readonly q: Quat } = { p: [0, 0, 0], q: [0, 0, 0, 1] };
   /** Standing at the newest until a snapshot reaches the draw time (after a hidden page). */
   holding = false;
   /** With `ground`: the surface height last read under it and its column (see `groundAt`). */
@@ -105,8 +125,8 @@ export class SnapshotBuffer {
     return this.n === 0 ? -Infinity : this.data[(this.n - 1) * SLOT]!;
   }
 
-  /** Add one snapshot in time order (one at the time of another replaces it; one older than a full buffer's oldest is dropped). */
-  add(t: number, x: number, y: number, z: number, q: ArrayLike<number> | null, qi: number): void {
+  /** Add one snapshot in time order (one at the time of another replaces it; one older than a full buffer's oldest is dropped); `on`: the object it is relative to (0: none). */
+  add(t: number, x: number, y: number, z: number, q: ArrayLike<number> | null, qi: number, on = 0): void {
     const d = this.data;
     let i = this.n;
     while (i > 0 && d[(i - 1) * SLOT]! > t) i -= 1;
@@ -128,6 +148,7 @@ export class SnapshotBuffer {
     d[o + 1] = x;
     d[o + 2] = y;
     d[o + 3] = z;
+    d[o + ON] = on;
     if (q !== null) {
       d[o + 4] = q[qi]!;
       d[o + 5] = q[qi + 1]!;
@@ -149,13 +170,14 @@ export class SnapshotBuffer {
   /**
    * Pose the transform at draw time `r` (ms on the server's clock; null: no
    * clock yet, so it stands at the newest). Snapshots no longer needed (two
-   * older than the draw time) are dropped.
+   * older than the draw time) are dropped. `carrier` says where the objects
+   * are that snapshots are relative to.
    */
-  pose(r: number | null, tune: NetMotionTuning, out: TransformState): void {
+  pose(r: number | null, tune: Pick<NetMotionTuning, 'snap' | 'extrapolateMs'>, out: TransformState, carrier: CarrierPose = NO_CARRIER): void {
     const d = this.data;
     if (this.n === 0) return;
     if (this.holding && r !== null && this.newest >= r) this.holding = false;
-    if (r === null || this.holding) return this.write(this.n - 1, out);
+    if (r === null || this.holding) return this.write(this.n - 1, out, carrier);
     // Snapshots wholly behind the draw time go (the one just before it stays, and the last two always do).
     let drop = 0;
     while (drop + 2 < this.n && d[(drop + 1) * SLOT]! <= r) drop += 1;
@@ -164,57 +186,58 @@ export class SnapshotBuffer {
       this.n -= drop;
     }
     const t0 = d[0]!;
-    if (r <= t0 || this.n === 1) return this.write(0, out);
-    if (r < d[SLOT]!) {
-      // Between the first two.
-      if (this.apart(0, 1) > tune.snap) return this.write(0, out);
-      const u = (r - t0) / (d[SLOT]! - t0);
-      return this.blend(0, 1, u, out);
-    }
+    if (r <= t0 || this.n === 1) return this.write(0, out, carrier);
+    const between = r < d[SLOT]!;
+    // Between the first two, or past the newest: there the last two say how it goes on.
+    const i = between ? 0 : this.n - 2;
+    const known = this.stand(i, this.a, carrier) && this.stand(i + 1, this.b, carrier);
+    const jumped = !known || Math.hypot(this.b.p[0] - this.a.p[0], this.b.p[1] - this.a.p[1], this.b.p[2] - this.a.p[2]) > tune.snap;
+    if (between) return jumped ? this.write(0, out, carrier) : this.blend(i, (r - t0) / (d[SLOT]! - t0), out);
     // Past the newest: carry on at the last velocity for at most the bound, then stop.
-    const last = this.n - 1;
-    this.write(last, out);
-    if (last < 1 || this.apart(last - 1, last) > tune.snap) return;
-    const a = (last - 1) * SLOT;
-    const b = last * SLOT;
-    const span = d[b]! - d[a]!;
-    if (span <= 0) return;
-    const ahead = Math.min(r - d[b]!, tune.extrapolateMs);
-    const k = ahead / span;
-    for (let i = 0; i < 3; i++) out.position[i] = d[b + 1 + i]! + (d[b + 1 + i]! - d[a + 1 + i]!) * k;
+    const span = d[SLOT * (i + 1)]! - d[SLOT * i]!;
+    // What it left or came to stand on in between says nothing of where it goes.
+    const on = !jumped && span > 0 && d[SLOT * i + ON] === d[SLOT * (i + 1) + ON];
+    const k = on ? Math.min(r - d[SLOT * (i + 1)]!, tune.extrapolateMs) / span : 0;
+    const ax = this.a.p[0], ay = this.a.p[1], az = this.a.p[2];
+    this.write(i + 1, out, carrier);
+    if (!on) return;
+    const { p } = this.b;
+    out.position[0] = p[0] + (p[0] - ax) * k;
+    out.position[1] = p[1] + (p[1] - ay) * k;
+    out.position[2] = p[2] + (p[2] - az) * k;
   }
 
-  private apart(i: number, j: number): number {
+  /** A snapshot where it stands in the world now (false: what it is relative to is not here). */
+  private stand(i: number, into: { readonly p: Vec3; readonly q: Quat }, carrier: CarrierPose): boolean {
     const d = this.data;
-    const a = i * SLOT;
-    const b = j * SLOT;
-    return Math.hypot(d[b + 1]! - d[a + 1]!, d[b + 2]! - d[a + 2]!, d[b + 3]! - d[a + 3]!);
-  }
-
-  private write(i: number, out: TransformState): void {
     const o = i * SLOT;
-    const d = this.data;
-    out.position[0] = d[o + 1]!;
-    out.position[1] = d[o + 2]!;
-    out.position[2] = d[o + 3]!;
-    if (!Number.isNaN(d[o + 4]!)) {
-      out.rotation[0] = d[o + 4]!;
-      out.rotation[1] = d[o + 5]!;
-      out.rotation[2] = d[o + 6]!;
-      out.rotation[3] = d[o + 7]!;
-    }
+    const { p, q } = into;
+    for (let c = 0; c < 3; c++) p[c] = d[o + 1 + c]!;
+    for (let c = 0; c < 4; c++) q[c] = d[o + 4 + c]!;
+    const on = d[o + ON]!;
+    if (on === 0) return true;
+    const under = carrier(on);
+    if (under === null) return false;
+    const at = rotate3(under.rotation, p);
+    for (let c = 0; c < 3; c++) p[c] = under.position[c]! + at[c]!;
+    quatMultiply(under.turn, q, q);
+    return true;
   }
 
-  private blend(i: number, j: number, u: number, out: TransformState): void {
-    const d = this.data;
-    const a = i * SLOT;
-    const b = j * SLOT;
-    for (let k = 1; k <= 3; k++) out.position[k - 1] = d[a + k]! + (d[b + k]! - d[a + k]!) * u;
+  private write(i: number, out: TransformState, carrier: CarrierPose): void {
+    // Relative to something that is not here: it stays where it is.
+    if (!this.stand(i, this.b, carrier)) return;
+    const { p, q } = this.b;
+    for (let c = 0; c < 3; c++) out.position[c] = p[c]!;
+    if (!Number.isNaN(q[0])) for (let c = 0; c < 4; c++) out.rotation[c] = q[c]!;
+  }
+
+  /** Between the two snapshots `pose` made stand in the world, the first of them `i`. */
+  private blend(i: number, u: number, out: TransformState): void {
+    for (let c = 0; c < 3; c++) out.position[c] = this.a.p[c]! + (this.b.p[c]! - this.a.p[c]!) * u;
     // A snapshot without a rotation keeps the object's own.
-    if (Number.isNaN(d[a + 4]!) || Number.isNaN(d[b + 4]!)) return;
-    const qa: Quat = [d[a + 4]!, d[a + 5]!, d[a + 6]!, d[a + 7]!];
-    const qb: Quat = [d[b + 4]!, d[b + 5]!, d[b + 6]!, d[b + 7]!];
-    slerpQuatInto(out.rotation, qa, qb, u);
+    if (Number.isNaN(this.data[i * SLOT + 4]!) || Number.isNaN(this.data[(i + 1) * SLOT + 4]!)) return;
+    slerpQuatInto(out.rotation, this.a.q, this.b.q, u);
   }
 }
 

@@ -9,7 +9,7 @@ import { JobQueue } from './job-queue';
 import { createWorldStore, type PaletteStore } from './palette-store';
 import { MATERIAL_AIR, SHAPE_FULL, VOXEL_ROLE, voxel, type VoxelRecord } from './record';
 import { deriveNow } from './stream-handlers';
-import { FocusMotion, readOrder, StreamReadPlan, STREAM_STOPPED_MS, STREAM_WIDEN_AFTER_MS } from './stream-reads';
+import { FocusMotion, readOrder, StreamReadPlan, STREAM_STOPPED_MS, STREAM_WIDEN_AFTER_MS, type KeptRound } from './stream-reads';
 import { chunkDistance2, DEFAULT_STREAM_RING, inLoadRing, pastUnloadRing, ringChunks } from './stream-ring';
 
 const grid = chunkGrid(32);
@@ -312,6 +312,36 @@ describe('read order and prefetch', () => {
     // Ahead of the focus past its ring (x 384..544 cells) is wanted; the first columns are around the lead point.
     expect(list.some((w) => (w.cx << 5) > f.x + ring.loadRadius)).toBe(true);
     expect(Math.abs((list[0]!.cx << 5) + 16 - lead.x)).toBeLessThanOrEqual(32);
+  });
+
+  it('wants what is round other points too, each chunk by the nearest of them, and keeps it while they stay', () => {
+    const f = { x: 0, y: 120, z: 0 };
+    const points = [{ x: 2000, y: 40, z: 300 }, { x: 2060, y: 200, z: 300 }];
+    const plan = new StreamReadPlan<never>(g, ring, 1);
+    const updated = (round?: KeptRound): boolean => (plan.moved(f, 1000), plan.keep(f, round), plan.update(f, 1000));
+    updated();
+    const there = ringChunks(g, { ...ring, loadRadius: 120, loadHeight: 80 }, points[0]!)[0]!;
+    expect([plan.wants(f, there.cx, there.cy, there.cz), plan.near(f, there.cx, there.cz), plan.pastUnload(f, there.cx, there.cy, there.cz)]).toEqual([false, false, true]);
+    // One beside the focus has what it needs anyway.
+    expect(updated({ points: [{ x: 60, y: 120, z: 0 }], radius: 120, height: 80 })).toBe(false);
+    const round = { points, radius: 120, height: 80 };
+    expect([updated(round), updated(round)]).toEqual([true, false]);
+    expect([plan.wants(f, there.cx, there.cy, there.cz), plan.near(f, there.cx, there.cz), plan.pastUnload(f, there.cx, there.cy, there.cz)]).toEqual([true, true, false]);
+
+    const { others } = plan;
+    const list = readOrder(g, ring, f, f, undefined, null, others);
+    const keyOf = (w: { cx: number; cy: number; cz: number }): number => chunkKey(g, w.cx, w.cy, w.cz);
+    const both = points.map((p) => ringChunks(g, others.ring, p));
+    expect(new Set(list.map(keyOf))).toEqual(new Set([ringChunks(g, ring, f), ...both].flat().map(keyOf)));
+    expect(new Set(list.map(keyOf)).size).toBe(list.length);
+    for (const w of list) expect(w.d2).toBe(Math.min(...[f, ...points].map((p) => chunkDistance2(g, p, w.cx, w.cy, w.cz))));
+    // What is under each of them comes before anything half a ring from all.
+    const first = [f, ...points].map((p) => list.findIndex((w) => w.cx === p.x >> 5 && w.cz === p.z >> 5));
+    expect(Math.max(...first)).toBeLessThan(list.findIndex((w) => [f, ...points].every((p) => Math.hypot((w.cx << 5) + 16 - p.x, (w.cz << 5) + 16 - p.z) > 100)));
+
+    // One goes on into the next chunk: planned again, and nothing it leaves behind goes yet.
+    expect(updated({ ...round, points: [{ ...points[0]!, x: points[0]!.x + 32 }, points[1]!] })).toBe(true);
+    expect(both[0]!.some((w) => plan.pastUnload(f, w.cx, w.cy, w.cz))).toBe(false);
   });
 
   it('puts the lead a second ahead of steady motion, capped; a jump or a pause is not motion', () => {

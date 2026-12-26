@@ -185,7 +185,8 @@ just some place to stroll to.
 ## Several players, saves, starting over
 
 - With [several players](players.md) it looks out for each of them. `other` is
-  the id of the one it means.
+  the id of the one it means. [Online](playing-online.md) the server does the
+  noticing, and everybody sees the same guard.
 - A save's *objects' state* keeps whom everybody knows of, how sure they are,
   where that was and how long ago, and who was crouched or hard to see. Loaded,
   they are still after you.

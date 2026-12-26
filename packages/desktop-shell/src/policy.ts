@@ -1,6 +1,7 @@
 /**
  * What the desktop window lets through. The game is a page from one fixed origin; it never navigates elsewhere,
- * opens windows or embeds webviews, and the only network it reaches is its own `wss://` sockets. Permissions are
+ * opens windows or embeds webviews, and the only network it reaches is its own `wss://` sockets (a game played online:
+ * `ws://` ones too, for the servers people run for each other). Permissions are
  * the two a game asks for (fullscreen and pointer lock; gamepads need none). Pure, so each rule is tested in Node;
  * the shell's main module only hands Electron's events to these functions.
  */
@@ -53,14 +54,11 @@ export function allowPermission(permission: string): boolean {
   return ALLOWED_PERMISSIONS.includes(permission);
 }
 
-/** The schemes no request may use (the filter given to `session.webRequest.onBeforeRequest`); `wss://` is not one. */
-export const DENIED_URL_PATTERNS: readonly string[] = Object.freeze(['http://*/*', 'https://*/*', 'ws://*/*', 'file://*/*', 'ftp://*/*']);
-const DENIED_SCHEMES = DENIED_URL_PATTERNS.map((p) => p.slice(0, p.indexOf(':') + 1));
+const DENIED_SCHEMES: readonly string[] = ['http', 'https', 'ws', 'file', 'ftp'];
 
-/** Is this request cancelled? Every request of a denied scheme is. */
-export function denyRequest(url: string): boolean {
-  const colon = url.indexOf(':');
-  return colon > 0 && DENIED_SCHEMES.includes(url.slice(0, colon + 1).toLowerCase());
+/** The schemes no request may use, as the filter given to `session.webRequest.onBeforeRequest`; `wss://` is not one (`online`: nor is `ws://`). */
+export function deniedUrlPatterns(online: boolean): string[] {
+  return DENIED_SCHEMES.filter((s) => !(online && s === 'ws')).map((s) => `${s}://*/*`);
 }
 
 /** A new window: always refused. */

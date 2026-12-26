@@ -199,6 +199,19 @@ declare module 'electron' {
     onBeforeRequest(filter: WebRequestFilter, listener: ((details: OnBeforeRequestListenerDetails, callback: (response: CallbackResponse) => void) => void) | null): void;
   }
 
+  interface ForkOptions {
+    stdio?: Array<'pipe' | 'ignore' | 'inherit'> | string;
+    serviceName?: string;
+  }
+
+  class UtilityProcess {
+    static fork(modulePath: string, args?: string[], options?: ForkOptions): UtilityProcess;
+    on(event: 'exit', listener: (code: number) => void): this;
+    on(event: 'message', listener: (message: any) => void): this;
+    kill(): boolean;
+    postMessage(message: any): void;
+  }
+
   type PermissionName = string;
 
   class DownloadItem {
@@ -222,4 +235,5 @@ declare module 'electron' {
   const dialog: Dialog;
   const protocol: Protocol;
   const session: typeof Session;
+  const utilityProcess: typeof UtilityProcess;
 }

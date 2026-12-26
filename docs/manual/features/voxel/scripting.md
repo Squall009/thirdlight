@@ -6,7 +6,7 @@ ground to load, reacts to changes, and keeps the player's changes in the
 game's save. The calls:
 [`ctx.voxels`](../../reference/script-api.md#ctx-voxels) and its types
 [`BehaviorVoxels`](../../reference/script-types-behavior-input-view.md#script-type-behavior-voxels),
-[`BehaviorVoxelWorld`](../../reference/script-types-behavior-random-stream.md#script-type-behavior-voxel-world).
+[`BehaviorVoxelWorld`](../../reference/script-types-input-rebind-options.md#script-type-behavior-voxel-world).
 
 `ctx.voxels` reaches the worlds of the loaded scenes (a scene names a world
 with a `voxelWorld` component). Its own calls act on the **first world
@@ -132,6 +132,10 @@ export default {
 
 Rain is a paint: `voxels.paint({min: [0, 0, 0], max: [64, 20, 64]},
 {wetness: 5})`; it never touches meshes or colliders.
+
+**In an online game** a change is everybody's: it shows at once where it was
+made, and all machines make the same changes in the server's order
+([block worlds online](../playing-online.md#block-worlds)).
 
 ## Light coverage: `coverageAt`
 
@@ -275,7 +279,7 @@ for (const a of ctx.voxels.paths) if (a.path === state.asked) {
 ## Surfaces: `surfaceAt`
 
 `surfaceAt(x, y, z)` answers what the surface under a point is, from the
-voxels alone: a [`VoxelSurface`](../../reference/script-types-behavior-net-objects.md#script-type-voxel-surface),
+voxels alone: a [`VoxelSurface`](../../reference/script-types-net-connection.md#script-type-voxel-surface),
 or `null` where there is no surface there or the world is not loaded there.
 The surface is the one the point is on, in, or up to 2 m over; water and gas
 are passed whatever their depth, so a swimmer's position reads the lake's
@@ -388,6 +392,11 @@ for (const r of ctx.saves?.results() ?? []) {
 ```
 
 A save is not compressed, and `restore` refuses a compressed one.
+
+**In an online game** save and restore on the server: in a script on an object
+whose [Online sharing](../playing-online.md#what-is-the-same-for-everybody) is the
+server's. Everybody gets the restored world; on a player's machine `restore`
+answers `invalid`.
 
 ## Visual scripts
 

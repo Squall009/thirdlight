@@ -60,6 +60,9 @@ export class SpritePlayer {
   private units = SPEED_UNITS;
   private single: string | null = null;
   private waiting: string[] = [];
+  /** How often an animation was started, and how often something other than the time changed what it shows. */
+  starts = 0;
+  changes = 0;
 
   constructor(
     private timing: SpriteTiming,
@@ -93,6 +96,8 @@ export class SpritePlayer {
   }
 
   private begin(a: SpriteAnimationTiming | null, loop: boolean | null = null): void {
+    this.starts += 1;
+    this.changes += 1;
     this.now = a;
     this.at = 0;
     this.spent = NOT_BEGUN;
@@ -106,6 +111,7 @@ export class SpritePlayer {
   /** Play from the start: one by its name, or the sheet's first. The one that plays goes on, unless `restart`. False: the sheet lacks it, and nothing changed. */
   play(name?: string, restart = false): boolean {
     if (name === undefined && this.now !== null && !restart) {
+      if (this.held || this.single !== null || this.waiting.length > 0) this.changes += 1;
       this.waiting = [];
       if (this.ended) this.begin(this.now);
       this.held = false;
@@ -114,6 +120,7 @@ export class SpritePlayer {
     }
     const a = name === undefined ? (this.now ?? this.timing.animations[0]) : this.find(name);
     if (a === undefined) return false;
+    if (this.waiting.length > 0) this.changes += 1;
     this.waiting = [];
     if (a !== this.now || !this.playing() || restart) this.begin(a);
     return true;
@@ -134,23 +141,30 @@ export class SpritePlayer {
   queue(name: string): boolean {
     const a = this.find(name);
     if (a === undefined) return false;
-    if (this.playing()) this.waiting.push(name);
-    else this.begin(a);
+    if (!this.playing()) this.begin(a);
+    else {
+      this.waiting.push(name);
+      this.changes += 1;
+    }
     return true;
   }
 
   stop(): void {
+    if (!this.held) this.changes += 1;
     this.held = true;
   }
 
   /** Show one frame of the sheet until an animation is played. */
   show(frame: string): void {
+    if (this.single !== frame || this.waiting.length > 0) this.changes += 1;
     this.single = frame;
     this.waiting = [];
   }
 
   setSpeed(speed: number): void {
-    this.units = Math.round(speed * SPEED_UNITS);
+    const units = Math.round(speed * SPEED_UNITS);
+    if (units !== this.units) this.changes += 1;
+    this.units = units;
   }
 
   speed(): number {
@@ -166,6 +180,24 @@ export class SpritePlayer {
     if (same !== undefined) return this.place(same, this.at, this.spent, this.ended);
     this.begin(timing.animations[0] ?? null);
     this.single = single;
+  }
+
+  /**
+   * Play what another machine's plays; it stood so `late` steps ago. The same
+   * one as here, started as often, goes on where it is here, unless it is far
+   * behind.
+   */
+  follow(s: SpritePlayState, starts: number, late: number): void {
+    if (starts === this.starts && s.animation === this.now?.name && late < this.hz / 2) {
+      this.setSpeed(s.speed ?? 1);
+      this.single = s.frame ?? null;
+      this.held = s.held === true;
+      this.waiting = (s.queue ?? []).filter((n) => this.find(n) !== undefined);
+    } else {
+      this.restore(s);
+      this.pass(late);
+    }
+    this.starts = starts;
   }
 
   /** Stand at a place of an animation that may have changed since: past its end is its start, and one that had ended stands at its end. */

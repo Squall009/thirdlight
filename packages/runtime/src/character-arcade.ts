@@ -388,7 +388,7 @@ export function createArcadeOne(found: { id: string; controller: unknown; rotati
     const [toX, toZ] = besideWall(steer.x, steer.z, against);
     // Its speed builds up against a wall: only what the wall lets through goes anywhere.
     const [x, z] = besideWall(vx, vz, against);
-    return { vx: x, vz: z, toX, toZ, against, acceleration: S.acceleration, deceleration: S.deceleration, turn: steer.yaw === null ? (S.faceMovement || S.faceView ? 0 : null) : angleDelta(yaw, steer.yaw), turnSpeed: turnStep * hz };
+    return { vx: x, vz: z, toX, toZ, wish: [steer.x, steer.z], against, acceleration: S.acceleration, deceleration: S.deceleration, turn: steer.yaw === null ? (S.faceMovement || S.faceView ? 0 : null) : angleDelta(yaw, steer.yaw), turnSpeed: turnStep * hz };
   };
 
   return {

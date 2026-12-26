@@ -11,7 +11,8 @@ import type { VoxelWorldHost } from './voxel-world-host';
 type Host = Pick<VoxelWorldHost, 'collisionReadyAt' | 'collisionReach' | 'handsOver' | 'riseAt'>;
 
 export class VoxelGround {
-  constructor(private readonly worlds: ReadonlyMap<string, { readonly host: Host }>) {}
+  /** `awaited`: a world whose changes are still on their way from the server of an online game; nothing stands on it yet. */
+  constructor(private readonly worlds: ReadonlyMap<string, { readonly host: Host; readonly awaited?: boolean }>) {}
 
   /** Whether any world is loaded (bodies then wait for its collision: body-suspension.ts). */
   get active(): boolean {
@@ -30,7 +31,7 @@ export class VoxelGround {
 
   /** Whether every loaded world's collision under a point (world metres; `y`: the body's height, when known) is in place. */
   loadedAt(x: number, z: number, y?: number): boolean {
-    for (const { host } of this.worlds.values()) if (!host.collisionReadyAt(x, z, y)) return false;
+    for (const { host, awaited } of this.worlds.values()) if (awaited === true || !host.collisionReadyAt(x, z, y)) return false;
     return true;
   }
 

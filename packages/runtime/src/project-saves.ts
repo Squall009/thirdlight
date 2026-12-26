@@ -227,7 +227,9 @@ export type SaveRequest =
     }
   | { readonly op: 'load'; readonly slot: number }
   | { readonly op: 'delete'; readonly slot: number }
-  | { readonly op: 'settings'; readonly values: Readonly<Record<string, SettingsFieldValue>> };
+  | { readonly op: 'settings'; readonly values: Readonly<Record<string, SettingsFieldValue>> }
+  /** What became of a save that was loaded (null: it is in the game), for whoever asked for it at the host. */
+  | { readonly op: 'loaded'; readonly slot: number; readonly reason: string | null };
 
 /**
  * `ctx.saves` — the project's save document and its slots, and the project
@@ -577,6 +579,7 @@ export class RuntimeSaves {
         const reason = e.ok ? this.restore(e.save!) : (e.reason ?? 'the slot could not be read');
         if (reason !== null) this.log(`save slot ${e.slot} was not loaded: ${reason}`);
         this.carried.push(Object.freeze({ op: 'load' as const, slot: e.slot, ok: reason === null, ...(reason !== null ? { reason } : {}), ...(!e.ok && e.code !== undefined ? { code: e.code } : {}) }));
+        this.ready.push({ op: 'loaded', slot: e.slot, reason });
       }
     }
     if (this.settingsDirty) {

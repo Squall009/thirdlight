@@ -32,6 +32,7 @@ import { PHYSICS_MEMORY_CAP_BYTES, type FrameState, type MainToWorker, type SimC
 import { stepDigest } from './step-digest';
 import { NetHost, recordedTransport, type NetTransport } from './net-host';
 import { linkTransport, type LinkClock } from './net-link';
+import { hostingOver, onlineSetupOf } from './online-wire';
 import { socketTransport } from './net-socket';
 import { TickInputSource } from './tick-input';
 import { applySimCommand } from './sim-worker-commands';
@@ -245,6 +246,8 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
       if (m.voxels !== undefined) pageVoxelWorkers.setArriving(true);
       if (m.voxels !== undefined && deps.voxelPorts !== undefined) voxels = presentVoxelWorlds(deps.voxelPorts(m.voxels.root, m.voxels.worlds ?? [], (worlds) => post({ t: 'voxels.streams', worlds: [...worlds] })), (batch) => post({ t: 'voxels', batch }, chunkDrawBatchTransfer(batch)), m.voxels.kits ?? [], m.voxels.pieceSeed ?? 0, m.voxels.qualityLevels, m.voxels.materials, m.voxels.fineBricks === true, m.voxels.walkFeed ?? 0, gridPlacementsOf(m.voxels.grids), m.voxels.gridStamp, m.voxels.cover, m.voxels.stampedModels, m.voxels.detailHeld === true, m.voxels.propCellsLevel);
       const composed = composeGameRuntime({
+        // The sockets of an online game's session; a replay's frames hold what came over them.
+        ...(m.online !== undefined ? { online: onlineSetupOf(m.online, m.replay !== undefined ? null : linkTransport(deps.netTransport !== undefined ? deps.netTransport : socketTransport(), m.net?.link, deps.linkClock), hostingOver((what) => post({ t: 'online.hosting', what })), deps.linkClock) } : {}),
         snapshot: m.snapshot,
         settings: m.settings,
         ...(port !== undefined ? { physics: port } : {}),

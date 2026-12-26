@@ -126,11 +126,19 @@ describe('the UI of several players', () => {
 
   it('takes a document\'s events to its player and to scripts that are nobody\'s', () => {
     const g = game([1, 2]);
-    const click = (doc: string, player?: number): any => ({ kind: 'click', doc, widget: 'b', name: `${doc}-${player ?? 'all'}`, ...(player !== undefined ? { player } : {}) });
-    g.ui.deliver([{ kind: 'show', doc: 'hint', widget: '', name: '', player: 2 }, click('talk'), click('hint', 2), { kind: 'toggle', doc: 'hud', widget: '', name: '', player: 1 }]);
+    const click = (doc: string, player?: number): any => ({ kind: 'click', doc, widget: 'b', name: `${doc}-${player ?? 'all'}`, ...(player !== undefined ? { player, own: true } : {}) });
+    g.ui.deliver([{ kind: 'show', doc: 'hint', widget: '', name: '', player: 2, own: true }, click('talk'), click('hint', 2), { kind: 'toggle', doc: 'hud', widget: '', name: '', player: 1, own: true }]);
     const names = (slot: number | null): string[] => g.as(slot, (ui) => ui.events().filter((e) => e.kind === 'click').map((e) => e.name));
     expect([names(1), names(2), names(null)]).toEqual([['talk-all'], ['talk-all', 'hint-2'], ['talk-all', 'hint-2']]);
     expect([1, 2].map((s) => g.as(s, (ui) => [ui.isShown('hint'), ui.isShown('hud')]))).toEqual([[false, true], [true, false]]);
+    // What one of them does in a document over the whole screen is everybody's to hear, and what it shows everybody's.
+    g.ui.deliver([{ kind: 'show', doc: 'hint', widget: '', name: '', player: 2 }, { kind: 'click', doc: 'talk', widget: 'b', name: 'next', player: 2 }]);
+    expect([1, 2, null].map((s) => g.as(s, (ui) => ui.events().map((e) => [e.name, e.player])))).toEqual([[['', 2], ['next', 2]], [['', 2], ['next', 2]], [['', 2], ['next', 2]]]);
+    expect(g.as(1, (ui) => ui.isShown('hint'))).toBe(true);
+    // A server hears what players at other machines did.
+    g.ui.deliver(undefined);
+    g.ui.hear({ kind: 'click', doc: 'talk', widget: 'b', name: 'buy' }, 5);
+    expect(g.as(null, (ui) => ui.events())).toEqual([{ kind: 'click', doc: 'talk', widget: 'b', name: 'buy', player: 5 }]);
     g.ui.deliver(undefined);
     expect(names(2)).toEqual([]);
   });

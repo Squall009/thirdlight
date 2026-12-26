@@ -13,6 +13,7 @@ export { utf8Decode, utf8Encode, utf8Length, utf8LengthPairingAnyHigh, utf8Lengt
 export { deepFreeze, deepFreezeAll, deepFreezeExceptViews, isPlainObject, isPlainObjectStrict, sameData } from './objects';
 export { bytesToHex, hexToBytes, sha256Hex, sha256HexAsync, sha256HexOfText } from './sha256';
 export { base64ToBytes, bytesToBase64 } from './base64';
+export { BASIS_TRANSCODER_PATH } from './build-paths';
 export { bytesJsonText, parseBytesJson } from './bytes-json';
 export {
   canonicalJsonKey,
@@ -37,8 +38,10 @@ export { distanceAttenuation, smoothstep, smoothstepSteps } from './falloff';
 export { LruCache } from './lru';
 export { copyNames } from './copy-names';
 export { FairLine, mapLimited, orderedLimited, taskLimiter } from './limited';
+export { parseToml, tomlText, type TomlEntry, type TomlProblem, type TomlValue } from './toml';
 export { escapePointer, hasUtf8Bom, JSON_DEPTH_LIMIT, parseStrictJsonText, type StrictJsonFailure, type StrictJsonOptions, type StrictJsonResult } from './strict-json';
-export { pageFlagOn } from './page-flags';
+export { JOIN_QUERY, pageFlagOn } from './page-flags';
+export { isNearHost, isOwnHost } from './near-host';
 export { wallClock } from './clock';
 export { PROFILE_FRAMES, PROFILE_SPANS_PER_FRAME, PROFILER_THREADS, SPAN_CATEGORIES, SpanRecorder, threadProfiler, type PackedProfile, type ProfileFrame, type ProfileSpan, type ProfilerThread, type SpanCategory, type SpanId } from './profiler';
 export { FRAME_SHADOW_RESERVE_MS, FRAME_SLICE_DEFAULTS, FRAME_SLICE_IDS, FRAME_WORK_RESERVE_MS, FrameArbiter, FrameSpending, frameArbiter, frameSliceMs, type FrameSlice, type FrameSliceId, type FrameSliceReading } from './frame-arbiter';
@@ -50,10 +53,11 @@ export { MEMORY_BUDGET_IDS, ResidentBytes, residentBytes, type MemoryBudgetId, t
 export { PathSearch, type SearchGraph, type SearchRequest, type SearchStatus } from './path-search';
 export { hashText64, textDigest } from './text-hash';
 export { WordHash } from './word-hash';
-export { compareNames, hasEveryWord, NAME_RANKS, nameRank, searchText, type SearchText } from './text-match';
+export { closestText, compareNames, hasEveryWord, NAME_RANKS, nameRank, searchText, type SearchText } from './text-match';
 export { FocusQueue } from './focus-queue';
 export { againInMs, noAnswer, reach, READ_AGAIN_WAITS_MS, readAgain, UNREACHABLE_WAIT_MS, UnreachableError } from './read-again';
 export { bucketMemoryGiB, bucketSystemMemoryGiB, MACHINE_MEMORY_MAX_GIB, MACHINE_MEMORY_URL_PARAMS, machineMemoryFromQuery, machineMemoryQuery, SYSTEM_MEMORY_MARGIN, type MachineMemoryFigures } from './machine-memory';
 export { CPU_PROFILE_FILE_PATTERN, PROFILE_CAPTURE_FILE_PATTERN, PROFILE_CAPTURE_MIN_SECONDS, PROFILE_CAPTURE_QUERY, profileCaptureFileNameAt, profileCaptureSeconds, SHELL_PAGE_FLAGS, shellPageFlag, TRACE_FILE_PATTERN } from './profile-capture-file';
 export { classifySystem, isSystemFamilies, SYSTEM_BROWSERS, SYSTEM_OSES, SYSTEM_UNKNOWN, type SystemBrowser, type SystemFamilies, type SystemOs } from './system-families';
 export { canQuitFromOrigin, GAME_HOST, GAME_ORIGIN, GAME_SCHEME, GAME_URL } from './game-origin';
+export { DESKTOP_ONLINE_PATH, desktopOnlineQuery, readDesktopOnlineQuery, type DesktopOnlineAsk, type DesktopOnlineGame, type DesktopOnlineState } from './desktop-online';
