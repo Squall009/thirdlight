@@ -53,6 +53,11 @@ export function madeByImports(ctx: ContentContext, content: ContentCatalogV4, mo
   });
 }
 
+/** The texture assets a model's import made of its pictures, by the same rule. */
+export function picturesMadeFor(ctx: ContentContext, content: ContentCatalogV4, model: RecordLike): string[] {
+  return importedPictures(ctx, content.assets as unknown as readonly RecordLike[])(model).map((p) => p.id);
+}
+
 // ---- materials -----------------------------------------------------------------
 
 /** The ids of the materials made for each of `models`. */

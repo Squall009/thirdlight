@@ -623,14 +623,15 @@ describe('createSceneAdapter with the models block (M4 C64-4)', () => {
 // ---- the resource manager: files held by entities and prepared scenes ------
 
 describe('models in the resource manager', () => {
-  const realize = (resources: ReturnType<typeof createResourceManager>, port: GlbLoaderPort) => {
+  const realize = (resources: ReturnType<typeof createResourceManager>, port: GlbLoaderPort, pieces?: ReadonlyMap<string, string>) => {
     const scene = v3Scene({ withRoles: false });
     const holders = new Map<string, THREE.Object3D>();
     const r = createModelsRealization({
       schemaVersion: 3,
       models: { ...modelsBlock(scene, GLB_BYTES), animation: [] },
       loader: port,
-      modelEntities: new Map([['a1', 'asset-courier']]),
+      modelEntities: new Map([['a1', 'asset-courier'], ...[...(pieces ?? [])].map(([id]) => [id, 'asset-courier'] as const)]),
+      ...(pieces !== undefined ? { modelPieces: pieces } : {}),
       modelAnimationEntities: new Map(),
       allowAbsent: true,
       resources,
@@ -674,6 +675,17 @@ describe('models in the resource manager', () => {
     resources.settle();
     expect(resources.observe().resident).toEqual({});
     expect(counter.releases).toBe(2);
+  });
+
+  it('a piece its file no longer holds leaves out that object only: the rest is drawn and starts, and the failure is listed until the object goes', async () => {
+    const r = realize(createResourceManager(), createGltfLoaderPort(), new Map([['stump', 'gone']]));
+    expect(await waitSettled(r.settled())).toMatchObject({ ok: true, instances: 1 });
+    expect(r.instanceOf('a1')).not.toBeNull();
+    expect(r.instanceOf('stump')).toBeNull();
+    expect(r.failures().get('asset-courier')).toMatchObject({ code: 'model_piece_missing', message: expect.stringContaining("'gone'") as unknown });
+    r.removeEntities(new Set(['stump']));
+    expect(r.failures().size).toBe(0);
+    r.dispose();
   });
 
   it('a scene being prepared holds its files until it is released', async () => {
