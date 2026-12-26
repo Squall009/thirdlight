@@ -73,7 +73,7 @@ export const COVER_FED_BY = SURFACE_FIELDS_FED_BY & ~DERIVED_PART.gas;
 export const COVER_POINT_BYTES = 16;
 
 /** ms before a column that could not be asked (the pool's queue full, or work of the near field waiting) is asked again. */
-const RETRY_MS = 250;
+export const COVER_RETRY_MS = 250;
 
 /**
  * The boxes rule plants keep clear of, each named by what keeps it clear (a prop's object id, unique in the list):
@@ -440,7 +440,7 @@ export class ChunkCoverStream {
     this.retry = setTimeout(() => {
       this.retry = null;
       this.submit();
-    }, RETRY_MS);
+    }, COVER_RETRY_MS);
   }
 
   private ask(c: Column): void {
