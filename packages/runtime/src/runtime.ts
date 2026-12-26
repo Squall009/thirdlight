@@ -420,6 +420,7 @@ export class RuntimeInstance implements Runtime {
       seed: randomSeedOf(this.sim.settings),
       characterIds: () => this.controllers.ids,
       stanceOf: (id) => this.controllers.stance(id),
+      parkourOf: (id) => this.controllers.parkour(id),
       transformOf: (id) => this.sim.curr.get(id),
       grounded: (id) => this.controllers.grounded(id),
       steering: (id) => this.controllers.steering(id),

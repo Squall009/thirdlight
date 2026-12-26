@@ -146,12 +146,11 @@ describe('landscape threads', () => {
       expect((await command('createVoxelWorld', { world: 'w', start: { kind: 'flat', height: 2, material: GROUND, min: [-300, -300], max: [20, 20] } })).ok).toBe(true);
       const dir = join(projectDir, 'voxels', 'w');
       const was = filesOf(dir);
+      // Counted by name while the threads write: a file listed under its temporary name may be renamed before it is read.
+      const names = (): number => readdirSync(dir, { recursive: true }).length;
+      const before = names();
       const importing = command('importHeightmap', { world: 'w', ...picture(side) });
-      let found = was;
-      while (Object.keys(found).length <= Object.keys(was).length) {
-        await new Promise((next) => setTimeout(next, 5));
-        found = filesOf(dir);
-      }
+      while (names() <= before) await new Promise((next) => setTimeout(next, 5));
       threads.dispose();
       const r = await importing;
       expect(r.ok === false && r.error.code, JSON.stringify(r).slice(0, 300)).toBe('write_failed');

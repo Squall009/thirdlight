@@ -307,6 +307,23 @@ describe('blend tree ground speed (homogeneous speed)', () => {
     });
   }
 
+  it('below 0 goes as fast the other way: a clip to the left keeps step like one to the right', () => {
+    // A step of 0.5 m to either side in half a second, and standing between them.
+    const child = (threshold: number, name: string, duration: number, speed: number) => ({ threshold, clip: clip(name, duration), speed });
+    const sideways = controller({
+      parameters: [{ name: 'side', type: 'float', default: 0 }],
+      states: [{ id: 'side', name: 'Side', motion: { kind: 'blend1d', parameter: 'side', children: [child(-1, 'left', 0.5, 1), child(0, 'stand', 2, 0), child(1, 'right', 0.5, 1)] }, speed: 1, loop: true }],
+      transitions: [],
+      entry: 'side',
+    });
+    for (const [side, name] of [[-1.2, 'left'], [1.2, 'right']] as const) {
+      const m = new AnimatorMachine(sideways, { side });
+      run(m, 0.25);
+      expect(m.pose().clips.map((c) => c.clip)).toEqual([name]);
+      expect(m.pose().clips[0]!.time).toBeCloseTo(0.3, 2);
+    }
+  });
+
   it('a state speed and the machine speed still scale the matched rate', () => {
     const m = new AnimatorMachine(locomotion(true), { speed: 1.8 });
     m.setSpeed(2);
@@ -330,6 +347,94 @@ describe('blend tree ground speed (homogeneous speed)', () => {
     const m = new AnimatorMachine(c, { speed: 0 });
     run(m, 0.5);
     expect(m.pose().clips[0]!.time).toBeCloseTo(0.5, 2);
+  });
+});
+
+describe('a state whose time follows a parameter', () => {
+  const climb = (loop = false): AnimatorControllerLike =>
+    controller({
+      parameters: [{ name: 'climbing', type: 'bool' }, { name: 'done', type: 'float', default: 0 }],
+      states: [
+        { id: 'idle', name: 'Idle', motion: { kind: 'clip', clip: clip('idle', 2) }, speed: 1, loop: true },
+        { id: 'climb', name: 'Climb', motion: { kind: 'clip', clip: clip('climb', 4) }, speed: 3, timeParameter: 'done', loop },
+      ],
+      transitions: [
+        { from: 'idle', to: 'climb', conditions: [{ parameter: 'climbing', op: 'true' }], duration: 0 },
+        { from: 'climb', to: 'idle', conditions: [{ parameter: 'climbing', op: 'false' }], duration: 0.2 },
+      ],
+      events: [{ assetId: 'asset-0001', clip: 'climb', time: 2, name: 'step' }],
+    });
+  const climbTime = (m: AnimatorMachine): number | undefined => m.pose().clips.find((c) => c.clip === 'climb')?.time;
+  const at = (m: AnimatorMachine, done: number): string[] => {
+    m.set('done', done);
+    return m.step(DT).map((e) => e.name);
+  };
+
+  it('is where the parameter says, whatever time passes and its speed, up to the ends of its clip', () => {
+    const m = new AnimatorMachine(climb());
+    m.set('climbing', true);
+    at(m, 0.25);
+    expect(climbTime(m)).toBe(1);
+    run(m, 1);
+    expect(climbTime(m)).toBe(1);
+    at(m, 0.75);
+    expect(climbTime(m)).toBe(3);
+    at(m, 1.5);
+    expect(climbTime(m)).toBe(4);
+    at(m, -1);
+    expect(climbTime(m)).toBe(0);
+  });
+
+  it('goes round where it loops, forward and back', () => {
+    const m = new AnimatorMachine(climb(true));
+    m.set('climbing', true);
+    at(m, 2.25);
+    expect(climbTime(m)).toBe(1);
+    at(m, -0.25);
+    expect(climbTime(m)).toBe(3);
+  });
+
+  it('stays where it was while it is left, though the parameter speaks of something else by then', () => {
+    const m = new AnimatorMachine(climb());
+    m.set('climbing', true);
+    at(m, 0.5);
+    m.set('climbing', false);
+    at(m, 0);
+    expect(climbTime(m)).toBe(2);
+    expect(weightOf(m, 'climb')).toBeGreaterThan(0.8);
+    run(m, 0.1);
+    expect(climbTime(m)).toBe(2);
+    run(m, 0.2);
+    expect(climbTime(m)).toBeUndefined();
+  });
+
+  it('fires the events the parameter passes, once, and none on the way back', () => {
+    const m = new AnimatorMachine(climb());
+    m.set('climbing', true);
+    expect(at(m, 0.4)).toEqual([]);
+    expect(at(m, 0.6)).toEqual(['step']);
+    expect(at(m, 0.6)).toEqual([]);
+    expect(at(m, 0.3)).toEqual([]);
+    expect(at(m, 1)).toEqual(['step']);
+  });
+
+  it('can be left at an exit time, holds still with the animator, and goes on from a save', () => {
+    const c = climb();
+    const m = new AnimatorMachine({ ...c, transitions: [c.transitions[0]!, { from: 'climb', to: 'idle', conditions: [], duration: 0, exitTime: 0.9 }] });
+    m.set('climbing', true);
+    at(m, 0.5);
+    m.setSpeed(0);
+    at(m, 0.7);
+    expect(climbTime(m)).toBe(2);
+    const again = new AnimatorMachine(c);
+    again.restore(m.save());
+    expect(climbTime(again)).toBe(2);
+    m.setSpeed(1);
+    at(m, 0.95);
+    expect(m.stateName()).toBe('Climb');
+    m.set('climbing', false);
+    at(m, 0.95);
+    expect(m.stateName()).toBe('Idle');
   });
 });
 

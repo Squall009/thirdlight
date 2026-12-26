@@ -9,9 +9,10 @@ An **animator controller** is a state machine: **parameters** (float, int,
 bool, trigger), **states** that play a clip or a blend tree, and
 **transitions** with conditions and a crossfade. An object's **Animator**
 component names the controller. The game feeds `speed` (m/s), `grounded`,
-`velocityY`, `stance` (0 standing, 1 crouched, 2 lying down) and a `landed`
-trigger to an animator on a player (or on a model under it) whenever the
-controller defines them.
+`velocityY`, `stance` (0 standing, 1 crouched, 2 lying down), a `landed`
+trigger and [what it climbs](../features/climbing.md#animating-it) to an
+animator on a player (or on a model under it) whenever the controller
+defines them.
 
 ## In the editor
 
@@ -83,7 +84,8 @@ run states.
   shows **×n** on its wire; the first whose conditions hold wins.
 - **Automatic parameters only reach the player's animators**, and only the
   names the controller defines (`speed`, `grounded`, `velocityY`,
-  `stance`, `landed`). Any other object's animator needs a script.
+  `stance`, `landed`, and four for climbing); the name field of a new
+  parameter lists them. Any other object's animator needs a script.
 - **A clip must be one of the model's** (or of an animation-only file set
   as **clips for rig of** that model).
 - **Up to three override layers** on top of the base layer; an override

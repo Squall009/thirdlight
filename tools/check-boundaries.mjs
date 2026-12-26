@@ -463,6 +463,7 @@ export const NODE_SIDE_ALLOWED = {
         'layered-surface', // the editor makes the very material the renderer draws trim materials as
         'material-schema', // the inspector is built from the table the model validates against
         'graph', // the graph editor's projection is the backend's own op code
+        'animator-feeds', // the Animator tab offers the parameters the engine sets on a player character by their names
         'animator-graph', // the Animator tab shows the graph the backend applies its edits to
         'sprite-sheet-edit', // an edited sprite sheet is worked out by the patch code the backend applies, and its images are the ones a build lists
         'sprite-sheet-check', // the sheet editor marks on the page what Problems says of the sheet

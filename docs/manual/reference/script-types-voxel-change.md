@@ -1148,9 +1148,14 @@ export interface CharacterParkourState {
   readonly move: ParkourMove;
   /** The object it holds or passes over (a voxel world's cells: their body's id, as for the ground). */
   readonly object: string;
-  /** How much of the move is done (0–1); a hang and a climb last as long as it holds on: 0. */
+  /**
+   * How much of the move is done (0–1; 1 while it just holds on). A climb up
+   * and a vault count where its body is over the edge, not the time: 0.85 of
+   * a climb up is straight over the edge, and one onto something low starts
+   * part of the way; a vault is over the obstacle from 1/3 to 2/3.
+   */
   readonly progress: number;
-  /** How fast it moves along what it holds, to its right positive, and up it (m/s). */
+  /** How fast it moves to its right (to its left: negative) and up (m/s). */
   readonly along: number;
   readonly up: number;
 }

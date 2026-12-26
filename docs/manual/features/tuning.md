@@ -61,7 +61,7 @@ its reason (the same line is next to its constant in the code):
 | Spawns | 64 per step (a spawn costs about 0.1 ms with 16,384 alive); 16,384 alive (one scene's entity capacity) | Runtime budget per step; spawned copies live like a scene's entities |
 | Timers | 64 per script instance | Named timers of one script, saved with it; a script needing more keeps a list |
 | Script intents (move, jump, transform, pose, respawn) | 40 per script instance per step (a transform and a pose on each of its 16 owned entities and its control intents); per step at most 64 or 40 × the running script instances, whichever is larger | Defense in depth against a runaway script |
-| Script entity writes (`ctx.world.entity(id).set`) | 65,536 per step (four for every entity of a full scene) | Runtime budget against a runaway loop |
+| Script entity writes (`ctx.entity(id).set`) | 65,536 per step (four for every entity of a full scene) | Runtime budget against a runaway loop |
 | Colliders | none of their own: every entity may carry one (16,384 static colliders step in about 3 ms in Rapier, measured); 3D hull and mesh points 1,048,576 per scene (a thousand full meshes build in about 2 s at load) | The load cost of mesh colliders |
 | Scenes / entities | As many scenes as the game needs; as many objects in a scene as its memory budget holds (`SCENE_OBJECT_BUDGET_BYTES`, 32 MiB of scene document, about four times 16,384 plain objects; `tl_inspect target="project"` shows each scene's `objectBytes`); a big world is several scenes loaded together | A scene is one load unit and one file; no count of objects |
 | Prefabs | 1,024 entities and 16 levels per prefab; 1 MiB (the content file cap) | One definition is one file and one command's copy |

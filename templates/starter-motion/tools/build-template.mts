@@ -18,46 +18,17 @@
  *     --external:ktx2-encoder --outfile=node_modules/.cache/tl-starter-motion-setup.mjs \
  *     && node node_modules/.cache/tl-starter-motion-setup.mjs
  */
-import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import * as ktx2 from 'ktx2-encoder';
+import { DEFAULT_INPUT_3D, type AnimatorClipRef } from '@thirdlight/project-model';
 
-import { DEFAULT_INPUT_3D, NEW_PROJECT_ENVIRONMENT, readModelRig, type AnimatorClipRef } from '@thirdlight/project-model';
+import { box, clipsOf, floorTiles, LOOK, object, packAsset, plain, type Command, type Vec3 } from './pieces.mts';
 
 // Bundled elsewhere, so the folders come from the working directory (the repo root).
 const ROOT = resolve('templates', 'starter-motion');
 const TEMPLATE = 'starter-motion';
 const SCENE = 'scene-main';
-
-type Vec3 = readonly [number, number, number];
-type Command = { op: string; args: Record<string, unknown>; ref?: string };
-
-/* ------------------------------------------------------------ files --- */
-
-interface PackAsset { assetId: string; kind: 'texture' | 'model'; displayName: string; file: string; sha256: string; bytes: number }
-const assets: PackAsset[] = [];
-
-const listed = (assetId: string, kind: PackAsset['kind'], displayName: string, file: string, bytes: Uint8Array): void => {
-  assets.push({ assetId, kind, displayName, file, sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.byteLength });
-};
-
-/** The floor: two by two tiles of a metre, one pair darker, thin joints between them. */
-async function floorTiles(): Promise<Uint8Array> {
-  const side = 512;
-  const joint = 3;
-  const data = new Uint8Array(side * side * 4);
-  for (let y = 0; y < side; y += 1) {
-    for (let x = 0; x < side; x += 1) {
-      const half = side / 2;
-      const inJoint = x % half < joint || y % half < joint;
-      const dark = (x < half) !== (y < half);
-      data.set(inJoint ? [118, 124, 132, 255] : dark ? [172, 178, 186, 255] : [203, 207, 212, 255], (y * side + x) * 4);
-    }
-  }
-  return await ktx2.encodeToKTX2(new Uint8Array(0), { imageDecoder: async () => ({ width: side, height: side, data }), isUASTC: false, generateMipmap: true, isKTX2File: true, isNormalMap: false, isPerceptual: true, isSetKTX2SRGBTransferFunc: true, qualityLevel: 255, enableDebug: false });
-}
 
 /* --------------------------------------------------------- movement --- */
 
@@ -66,13 +37,6 @@ const MOVEMENT = 'movement';
 /** How fast the recorded actor walks and runs: the character moves at the same speeds. */
 const WALK = 1.65;
 const RUN = 3.6;
-
-/** A model file's clips by name, as animator states name them. */
-function clipsOf(assetId: string, bytes: Uint8Array): Map<string, AnimatorClipRef> {
-  const read = readModelRig(bytes, assetId);
-  if (!read.ok) throw new Error(read.message);
-  return new Map(read.rig.clips.map((c) => [c.name, { assetId, clip: c.name, duration: c.duration }]));
-}
 
 /**
  * Two ways to move, chosen by `matching`: the recorded motion, and the character's usual clips on a blend tree (each
@@ -157,22 +121,6 @@ const HUD: Command = {
 
 /* ----------------------------------------------------------- objects --- */
 
-const plain = (materialId: string, name: string, color: string, more: Record<string, unknown> = {}, textures: Record<string, string> = {}): Command => ({ op: 'setMaterial', args: { material: { materialId, name, shader: 'standard', params: { color, roughness: 0.85, ...more }, textures } } });
-
-/** A solid box standing on `at` (the middle of its underside). */
-const box = (name: string, at: Vec3, size: Vec3, material: string): Command => ({
-  op: 'createEntity',
-  args: {
-    sceneId: SCENE, kind: 'box', name, static: true, box: { size },
-    transform: { position: [at[0], at[1] + size[1] / 2, at[2]] },
-    components: { materials: { '*': material }, collider: { shape: { type: 'box', hx: size[0] / 2, hy: size[1] / 2, hz: size[2] / 2 } } },
-  },
-});
-const object = (name: string, at: Vec3, components: Record<string, unknown>, more: Record<string, unknown> = {}): Command => {
-  const { ref, ...rest } = more as { ref?: string };
-  return { op: 'createEntity', args: { sceneId: SCENE, kind: 'group', name, transform: { position: at }, components, ...rest }, ...(ref !== undefined ? { ref } : {}) };
-};
-
 /** The yard's side, metres. */
 const YARD = 40;
 /** The character's origin is its middle, so it starts half its height over the floor. */
@@ -212,11 +160,6 @@ const PLAYER: Command[] = [
   object('Follow camera', [0, 3, 5], { virtualCamera: { rig: 'follow', target: '$ref:player', targetOffset: [0, 0.2, 0], distance: 4.5, minDistance: 1.5, maxDistance: 12, pitch: 14, yawAction: 'look', damping: 0.12, fovY: 45, priority: 10 } }, { keepLoaded: true }),
 ];
 
-const LOOK: Command = {
-  op: 'setEnvironment',
-  args: { sceneId: SCENE, environment: { sky: { ...NEW_PROJECT_ENVIRONMENT.sky }, fog: { mode: 'exp2', color: '#b9cbe0', density: 0.004 }, post: { antialias: 'smaa' } } },
-};
-
 /* ------------------------------------------------------------- main --- */
 
 async function main(): Promise<void> {
@@ -224,8 +167,7 @@ async function main(): Promise<void> {
   const motion = readFileSync(file('Movement.glb'));
   const tiles = await floorTiles();
   writeFileSync(file('floor.ktx2'), tiles);
-  listed(MOVEMENT, 'model', 'Movement', 'Movement.glb', motion);
-  listed('floor-tiles', 'texture', 'Floor tiles', 'floor.ktx2', tiles);
+  const assets = [packAsset(MOVEMENT, 'model', 'Movement', 'Movement.glb', motion), packAsset('floor-tiles', 'texture', 'Floor tiles', 'floor.ktx2', tiles)];
 
   const pack = {
     format: 1,

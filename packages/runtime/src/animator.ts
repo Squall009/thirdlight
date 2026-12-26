@@ -19,8 +19,13 @@
  *   and scales time so the blended clips cover the ground at the parameter's
  *   speed (each clip's speed × the rate it plays at, weighted) everywhere in the
  *   range, below the first and past the last threshold too (Unity's "adjust
- *   time scale: homogeneous speed"). Where the blended speed is 0 (a standing
- *   clip alone) the tree plays as authored.
+ *   time scale: homogeneous speed"). Below 0 it goes as fast the other way (a
+ *   step to the left has a threshold of its own). Where the blended speed is 0
+ *   (a standing clip alone) the tree plays as authored.
+ * - Time by a parameter: a state may take its normalized time from a float
+ *   parameter instead (a move the game times), looping on past 1 when it
+ *   loops. While it is being left it stays where it was: the parameter may
+ *   speak of the next move by then.
  * - Start time: each layer's entry state starts at the machine's start
  *   (normalized), and `play` may name the time the new state starts at.
  * - Clip events fire when a playing clip (weight > 0) passes their time.
@@ -111,6 +116,8 @@ interface StateLike {
   readonly motion: MotionLike;
   readonly speed: number;
   readonly speedParameter?: string;
+  /** The float parameter its time follows (0–1), in place of time going on. */
+  readonly timeParameter?: string;
   readonly loop: boolean;
 }
 
@@ -446,7 +453,7 @@ class LayerGraph {
    * plays `rate × dᵢ / L` of its seconds a second (L = Σ wᵢ·dᵢ, the
    * blend-weighted length) and covers sᵢ metres a second of its own time, so
    * the blend covers rate × Σ wᵢ·sᵢ·dᵢ / L; the scale makes that the
-   * parameter.
+   * parameter, whichever way it goes.
    */
   private groundScale(state: StateLike): number {
     const m = state.motion;
@@ -458,7 +465,13 @@ class LayerGraph {
       length += w.weight * w.clip.duration;
     }
     if (!(ground > 1e-9)) return 1;
-    return (Math.max(0, this.params.num(m.parameter)) * length) / ground;
+    return (Math.abs(this.params.num(m.parameter)) * length) / ground;
+  }
+
+  /** The normalized time a state's parameter says: any time from 0 on where it loops, else up to its end. */
+  private timeFrom(state: StateLike, parameter: string): number {
+    const at = this.params.num(parameter);
+    return state.loop ? at - Math.min(0, Math.floor(at)) : Math.min(1, Math.max(0, at));
   }
 
   private clipTime(p: Playing, clip: AnimatorClipLike): number {
@@ -474,6 +487,12 @@ class LayerGraph {
     const go = (p: Playing): void => {
       if (this.stage !== null && p.state.motion.kind === 'sprite') return;
       const before = p.nt;
+      if (p.state.timeParameter !== undefined) {
+        // An animator held still (speed 0) keeps its pose, and a state that is left the one it had.
+        if (dt > 0 && (this.next === null || p === this.next.to)) p.nt = this.timeFrom(p.state, p.state.timeParameter);
+        if (withEvents && this.events.length > 0) this.collectEvents(p, before, events);
+        return;
+      }
       const rate = this.rate(p.state);
       p.nt += (dt * rate) / this.length(p.state);
       const match = this.matchOf(p);

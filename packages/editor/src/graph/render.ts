@@ -356,7 +356,7 @@ function drawNode(ctx: CanvasRenderingContext2D, scene: Scene, n: GraphNode, r: 
   }
   if (detail && n.collapsed !== true && def.fields !== undefined) {
     const rows = Math.max(own.inputs.length, own.outputs.length);
-    shownFields(def).forEach((f, i) => {
+    shownFields(def, n).forEach((f, i) => {
       const v = fieldValue(n, f);
       ctx.fillStyle = COLORS.dim;
       ctx.font = '11px sans-serif';

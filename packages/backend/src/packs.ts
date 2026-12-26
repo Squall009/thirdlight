@@ -43,7 +43,7 @@ import { join } from 'node:path';
 
 import { ID_RE } from '@thirdlight/project-model/limits';
 import { isVoxelWorldOp } from '@thirdlight/protocol';
-import { RETIRED_FORMAT_CODE, type MutationSuccess, type StructureCommandOutcome, type VoxelCommandResult, type WorkspaceService } from '@thirdlight/workspace';
+import { RETIRED_FORMAT_CODE, type CommandError, type MutationSuccess, type StructureCommandOutcome, type VoxelCommandResult, type WorkspaceService } from '@thirdlight/workspace';
 
 import { runCommandNow } from './asset-files';
 import { factsOfBytes, type Facts } from './asset-jobs';
@@ -203,6 +203,12 @@ export function loadPackDir(dir: string, id: string): LoadedPack {
   return { ok: true, pack, files };
 }
 
+/** What was wrong and where, for a refusal that says only that the result is not valid. */
+function firstReason(error: CommandError | undefined): string {
+  const first = error?.details?.[0];
+  return first === undefined ? '' : ` (${first.path}: ${first.message})`;
+}
+
 /** The ids a pack adds, per content list, for the "already there" check. */
 function packIds(pack: Pack): { list: string; key: string; id: string }[] {
   const out = [
@@ -349,7 +355,7 @@ export function createPackInstaller(deps: PackInstallerDeps) {
     };
     const run = (op: string, args: Record<string, unknown>, id: string, ref?: string): PackAddResult | null => {
       const r = runCommandNow(service, projectId, op, withRefs(args, refs) as Record<string, unknown>, origin);
-      if (!r.ok) return { ok: false, status: 400, code: r.code, message: `${op} ${id}: ${r.message}`, added };
+      if (!r.ok) return { ok: false, status: 400, code: r.code, message: `${op} ${id}: ${r.message}${firstReason(r.error)}`, added };
       applied(r.result, id, ref);
       return null;
     };

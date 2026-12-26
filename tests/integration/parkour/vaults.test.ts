@@ -57,7 +57,7 @@ describe('a low obstacle', () => {
   it('too deep to pass over is landed on', async () => {
     const deep = marked(block('deck-0001', [0, 0.45, -4.9], [2, 0.45, 2]));
     const p = await over({}, [deep], forward(66, true, 110), 200);
-    expect(movesOf(p.steps)).toEqual(['vault']);
+    expect(movesOf(p.steps)).toEqual(['climbUp']);
     expect(p.steps[199]).toMatchObject({ grounded: true });
     expect(p.steps[199]!.y).toBeCloseTo(0.9 + STAND_Y, 2);
   });
@@ -93,7 +93,7 @@ describe('what is behind it', () => {
     const tower = block('tower-0001', [0, 5, 0], [3, 5, 3]);
     const rim = marked(block('parapet-0001', [0, 10.4, -2.9], [3, 0.4, 0.1]));
     const p = await play('single', sceneOf({}, [0, 10 + STAND_Y, 0], [tower, rim]), forward(120, false, 150), 260);
-    expect(movesOf(p.steps)).toEqual(['vault']);
+    expect(movesOf(p.steps)).toEqual(['climbUp']);
     expect(p.steps[259]).toMatchObject({ grounded: true });
     expect(p.steps[259]!.y).toBeCloseTo(10.8 + STAND_Y, 2);
   });

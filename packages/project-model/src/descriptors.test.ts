@@ -817,6 +817,8 @@ function animatorBase(o: { firstParam: 'float' | 'int' | 'bool' | 'trigger'; fir
   const first = params.findIndex((p) => p.type === o.firstParam);
   const ordered = [params[first]!, ...params.filter((_, i) => i !== first)];
   const motion = (kind: string, n: string) => (kind === 'clip' ? { kind: 'clip', clip: CLIP(n) } : kind === 'blend1d' ? { kind: 'blend1d', parameter: 'speed', children: [{ threshold: 0, clip: CLIP(`${n}-a`), speed: 0, position: [0, 0] }, { threshold: 1, clip: CLIP(`${n}-b`), speed: 1.4 }] } : kind === 'match' ? { kind: 'match', clips: [CLIP(`${n}-a`), CLIP(`${n}-b`)], root: 'root', feet: ['foot_L', 'foot_R'], blend: 0.3, plantFeet: false } : { kind: 'empty' });
+  // A matching state and an empty one keep their own time.
+  const time = (kind: string) => (kind === 'clip' || kind === 'blend1d' ? { timeParameter: 'speed' } : {});
   const cond = o.cond === 'number' ? { parameter: 'speed', op: 'greater', value: 0.1 } : o.cond === 'bool' ? { parameter: 'grounded', op: 'true' } : { parameter: 'attack', op: 'trigger' };
   return [
     {
@@ -824,7 +826,7 @@ function animatorBase(o: { firstParam: 'float' | 'int' | 'bool' | 'trigger'; fir
       name: 'Controller',
       parameters: ordered,
       states: [
-        { id: 'idle', name: 'Idle', motion: motion(o.firstState, 'idle'), speed: 1, speedParameter: 'speed', loop: true, position: [10, 20] },
+        { id: 'idle', name: 'Idle', motion: motion(o.firstState, 'idle'), speed: 1, speedParameter: 'speed', ...time(o.firstState), loop: true, position: [10, 20] },
         { id: 'run', name: 'Run', motion: motion('clip', 'run'), speed: 1, loop: true },
       ],
       transitions: [{ from: 'idle', to: 'run', conditions: [cond], duration: 0.2, exitTime: 0.5, interruption: 'source' }],
@@ -839,7 +841,7 @@ function animatorBase(o: { firstParam: 'float' | 'int' | 'bool' | 'trigger'; fir
           weight: 1,
           weightParameter: 'speed',
           states: [
-            { id: 'l-first', name: 'First', motion: motion(o.layerFirst, 'l-first'), speed: 1, speedParameter: 'speed', loop: false, position: [0, 0] },
+            { id: 'l-first', name: 'First', motion: motion(o.layerFirst, 'l-first'), speed: 1, speedParameter: 'speed', ...time(o.layerFirst), loop: false, position: [0, 0] },
             { id: 'l-none', name: 'None', motion: motion('empty', 'x'), speed: 1, loop: true },
           ],
           transitions: [{ from: '*', to: 'l-none', conditions: [cond], duration: 0.1, exitTime: 1, interruption: 'none' }],
@@ -1152,8 +1154,8 @@ describe('descriptor registry', () => {
     // weighs and how hard it pushes, about 5.9 KB; a first person camera — its eyes, mouse speed, lean and smoothing —,
     // the unit of a pointer movement and a character facing the view, about 5.2 KB; an animator state's matching
     // motion — its clips, travel bone, feet and fade — about 2 KB; an object held in the view — its camera, place and own
-    // field of view, and what cannot be held —, about 3.4 KB)
-    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(418_800);
+    // field of view, and what cannot be held —, about 3.4 KB; an animator state's time parameter, about 0.5 KB)
+    expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(419_300);
     for (const c of DESCRIPTORS.components) expect(c.value.key).toBe(c.name);
   });
 

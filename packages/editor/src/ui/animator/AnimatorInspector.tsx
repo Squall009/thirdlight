@@ -244,17 +244,40 @@ function StateFields({ controller: c, state: s, node, kind, clips, bones, model,
       )}
       {/* On the base layer only. */}
       {s.motion.kind === 'match' && <MatchFields motion={s.motion} clips={clips} bones={bones} onChange={(motion) => onSave({ ...c, states: c.states.map((x) => (x.id === s.id ? { ...x, motion } : x)) })} />}
-      <label className="tl-field">
-        <span>Speed</span>
-        <NumberField label="state speed" value={s.speed} min={0} max={10} outOfRange="clamp" onCommit={(v) => set({ speed: v })} />
-      </label>
-      <label className="tl-field">
-        <span>× parameter</span>
-        <select className="tl-input" aria-label="state speed parameter" value={s.speedParameter ?? ''} onChange={(e) => set({ speedParameter: e.target.value })}>
-          <option value="">— none —</option>
-          {paramOptions(c, ['float'])}
-        </select>
-      </label>
+      {(s.motion.kind === 'clip' || s.motion.kind === 'blend1d') && (
+        <label className="tl-field">
+          <span>Time</span>
+          <select
+            className="tl-input"
+            aria-label="state time parameter"
+            title="What says where in its clips the state is: the time that passes, or a parameter (0: their start, 1: their end)"
+            value={s.timeParameter ?? ''}
+            onChange={(e) => set({ timeParameter: e.target.value })}
+          >
+            <option value="">passes at a speed</option>
+            {c.parameters.filter((x) => x.type === 'float').map((x) => (
+              <option key={x.name} value={x.name}>
+                {`is ${x.name}`}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {s.timeParameter === undefined && (
+        <>
+          <label className="tl-field">
+            <span>Speed</span>
+            <NumberField label="state speed" value={s.speed} min={0} max={10} outOfRange="clamp" onCommit={(v) => set({ speed: v })} />
+          </label>
+          <label className="tl-field">
+            <span>× parameter</span>
+            <select className="tl-input" aria-label="state speed parameter" value={s.speedParameter ?? ''} onChange={(e) => set({ speedParameter: e.target.value })}>
+              <option value="">— none —</option>
+              {paramOptions(c, ['float'])}
+            </select>
+          </label>
+        </>
+      )}
       {s.motion.kind !== 'match' && (
         <label className="tl-field tl-field--check">
           <input type="checkbox" aria-label="state loops" checked={s.loop} onChange={(e) => set({ loop: e.target.checked })} />
